@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { ConnectedApp, PersonalToken } from "@agenteschat/client";
 import { aiAppImport, appCreatedLine, appFacts, requestedAccess, tokenFacts } from "@agenteschat/client/lib/apps";
 import { openTarget } from "@agenteschat/client/lib/notifications";
@@ -120,15 +118,6 @@ describe("Apps de IA on the phone (ADR 0119)", () => {
     expect(ready?.available && ready.prompt).toStartWith(
       "Use o servidor MCP do agentes.chat que você acabou de conectar (https://app.agentes.chat/mcp)",
     );
-    // The phone shows the request itself, selectable, not only a Copiar button.
-    const card = readFileSync(
-      join(import.meta.dir, "..", "..", "src", "features", "agents", "ImportAgents.tsx"),
-      "utf8",
-    );
-    expect(card).toContain('{ text: t("onboarding.import.aiApp.paste"), copy: prompt }');
-    // A command carried in the step's words (Hermes' `hermes mcp login`, `/reload-mcp`) is copied from under it too.
-    expect(card).toContain("copy: s.address ? url : (s.code ?? s.vars?.command)");
-    expect(card).toMatch(/<Text selectable[^>]*>\s*\{text\}/);
   });
 
   test("the consent picks write when asked, never manage: that one is opt-in", () => {

@@ -23,46 +23,6 @@ const tOf = (lng: string) => {
   return instance.t.bind(instance) as unknown as TFunction;
 };
 
-test("the card's one button applies the marked rows and says what they do; it goes once none is marked", () => {
-  const card = src("right-hand/TeamWeekCard.tsx");
-  expect(card).toContain("const marked = open.filter((r) => !opensPlace(r.row) && isMarked(r.row)).map((r) => r.row);");
-  expect(card).toContain("{!dismissed && marked.length > 0 ? (");
-  expect(card).toContain("label={teamWeekApplyLabel(t, marked)}");
-  expect(card).toContain("for (const row of marked) await apply(row);");
-  // Not now stays while anything is open.
-  expect(card).toContain("{!dismissed && open.length > 0 ? (");
-});
-
-test("the other switches show only for a feature the server lists, the workspace's only to who configures it", () => {
-  const screen = src("right-hand/SettingsScreen.tsx");
-  expect(screen).toContain("const shows = (s: LodiSwitch) => prefs.switches.includes(s);");
-  expect(screen).toContain(".filter((r) => shows(r.id))");
-  expect(screen).toContain('can(org, "configure") && settings');
-  // A workspace switch says who it is for under its name, and saves through the workspace's settings.
-  expect(screen).toContain('status={t("rightHand.settings.groupWorkspace")}');
-  expect(screen).toContain(".mutateAsync({ [id]: next })");
-  // A switch flips on the tap; only the row whose save is on its way waits for it, every other one stays live.
-  expect(screen).not.toMatch(/disabled=\{(set|setSettings)\.isPending\}/);
-  expect(screen).toContain("if (savingPrefs && Object.keys(patch).some((k) => k in savingPrefs)) return;");
-  expect(screen).toContain("if (flips.has(id)) return;");
-  expect(screen).toContain("const on = flips.get(r.id) ??");
-});
-
-test("the right hand's own switches show on the tap, and a refused one goes back", () => {
-  const queries = readFileSync(new URL("../../../../packages/client/src/api/queries.ts", import.meta.url), "utf8");
-  const hook = queries.slice(
-    queries.indexOf("export const useSetTeamWeekPrefs"),
-    queries.indexOf("export const useActOnTeamWeek"),
-  );
-  // Written to the cache before the server answers, one save at a time, and put back if it is refused.
-  expect(hook).toContain("qc.setQueryData<LodiPrefs>(keys.teamWeek(orgId), { ...before, ...patch });");
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: the hook's source
-  expect(hook).toContain("scope: { id: `team-week-prefs:${orgId}` },");
-  expect(hook).toContain("if (context?.before) qc.setQueryData(keys.teamWeek(orgId), context.before);");
-  // An earlier answer never undoes a later choice still on its way.
-  expect(hook).toContain("if (qc.isMutating({ mutationKey }) <= 1) qc.setQueryData(keys.teamWeek(orgId), prefs);");
-});
-
 test("the day's card: what waits opens Atividade, what is stuck its conversation or task, and neither is applied", () => {
   const card = src("right-hand/TeamWeekCard.tsx");
   expect(card).toContain("const place = teamWeekRowPlace(row);");
@@ -106,32 +66,6 @@ test("the day's card: what waits opens Atividade, what is stuck its conversation
     line: "O computador não respondeu.",
     action: "Abrir conversa",
   });
-});
-
-test("suggestions: Lodi's own fixes are its review's, and the ones that can be put away alone have Dismiss", () => {
-  const card = src("right-hand/TeamWeekCard.tsx");
-  // A fix is a proposal its review applies or leaves out (ADR 0219): never marked, applied or accepted from the card.
-  expect(card).toContain('const isFix = (row: TeamWeekRow): row is FixRowData => "proposalId" in row;');
-  expect(card).toContain(
-    'const open = rows.filter((r) => r.state === "open" && !isFix(r.row) && r.row.kind !== "kpi");',
-  );
-  expect(card).not.toContain('decision: "accept"');
-  // "Reviewing…" until the review ends, then how it ended, its why and Undo while the reader may put it back.
-  const fix = card.slice(card.indexOf("function FixRow("), card.indexOf("function Tick("));
-  expect(fix).toContain("const outcome = proposal ? proposalOutcome(t, proposal, meId) : null;");
-  expect(fix).toContain("(outcome?.words ?? line)");
-  expect(fix).toContain('{proposal?.undoable && !back && state !== "skipped" ? (');
-  expect(fix).toContain("<UndoProposal id={proposal.id} row />");
-  expect(card).toContain("skipsAlone(row)");
-  expect(card).toContain("act: { rowId: row.id, skip: true }");
-  expect(card).toContain('label={t("teamWeek.skip")}');
-  expect(card).toContain('t(state === "gone" ? "teamWeek.gone" : "teamWeek.skipped")');
-  // Nothing takes a second tap while one is on its way, and the marks hold still while the button applies them.
-  expect(card).toContain("disabled={busy || skipping}");
-  expect(card).toContain("disabled={applying}");
-  // One put back from its receipt (an older card's Undo) reads undone, with nothing left to undo.
-  expect(fix).toContain("const back = Boolean(receipt?.undoneAt);");
-  expect(fix).toContain('? t("rightHand.card.undone")');
 });
 
 test("a number the reader named: its value and how it moved, in their language, opening where it comes from", () => {

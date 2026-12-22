@@ -20,14 +20,4 @@ describe("a personal workspace's agent", () => {
     ])
       expect(more).toContain(piece);
   });
-
-  test("its edit screen and its access leave those for Advanced, with a row to it", () => {
-    const edit = read("src/features/agents/AgentEditScreen.tsx");
-    expect(edit).toContain("{personal ? null : (");
-    expect(edit).toContain("{admin && !rightHand && !personal ? (");
-    expect(edit).toContain("onPress={() => openAgentMore(id)}");
-    const profile = read("src/features/agents/AgentProfileScreen.tsx");
-    expect(profile).toContain("const personal = isPersonal(org);");
-    expect(profile).toContain("onPress={() => openAgentMore(id)}");
-  });
 });

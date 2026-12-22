@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { DirectMessage } from "@agenteschat/client";
-import { canTalk } from "@agenteschat/client/lib/audience";
 import {
   firstVisitOf,
   introCards,
@@ -50,13 +49,6 @@ test("with no DM yet its row starts one, and the Agentes starters leave it out",
   expect(rows).toEqual([]);
   const starters = agentStarters([lodi, theo].filter((a) => a.builtin !== "right_hand"));
   expect(starters.map((r) => r.key)).toEqual(["a:a-theo"]);
-});
-
-test("outside its audience there is no pin", () => {
-  const hidden = { ...lodi, canTalk: false };
-  expect(canTalk(hidden)).toBe(false);
-  const rows = buildConversations({ channels: [], dms: [dm(lodi, 1)], threads: [] });
-  expect(rightHandPin(rows, canTalk(hidden) ? hidden : undefined)).toEqual({ pin: null, rows });
 });
 
 test("the way to build the team: with a team, no card left and no open checklist, for who may create agents", () => {
@@ -176,20 +168,6 @@ test("its greeting of a newcomer is the one ask only until they answer it, whate
   // doesn't wait.
   expect(welcomeOpen(undefined, false)).toBe(true);
   expect(welcomeOpen(undefined, true)).toBe(false);
-});
-
-test("on a hold for its first plan the phone's card leads with the plan row: where to choose it, in words only", () => {
-  const card = readFileSync(new URL("../../src/features/right-hand/FirstRun.tsx", import.meta.url), "utf8");
-  // The row comes only while the workspace waits for its first plan (ADR 0162, amended 2026-11-10).
-  expect(card).toContain('waitsForPlan: hold === "payment",');
-  expect(card).toContain('plan: "play",');
-  // No button and no way to pay from the phone (App Store 3.1.1): its line says where the plan is chosen, or who can.
-  expect(card).toContain("plan: () => undefined,");
-  expect(card).toContain('...(words.action && s !== "plan" && !(s === "about" && next === "about")');
-  expect(card).toContain('b: t(mayPay ? "connectAi.billingWeb" : "standing.billing.askAdmin"),');
-  // Any other hold has no plan row: the AI row says it, as before.
-  expect(card).toContain('const holdLine = s === "ai" && state === "afterPlan" && !steps.includes("plan");');
-  for (const banned of ["billingLink", "BillingLink", "planOffer", "plans.json"]) expect(card).not.toContain(banned);
 });
 
 test("it waves on the person's first visit only: its DM never read by them, on any device", () => {

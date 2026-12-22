@@ -66,38 +66,6 @@ describe("the phone's request, read in the order it is decided (ADR 0273)", () =
     expect(askKindWords(t, "approval", approvalAsksMe({ canDecide: false }))).toBe("Pede aprovação");
   });
 
-  test("a secret's card says only what the person needs: what, where they know it, the field, one Vault line", () => {
-    const card = read("chat/SecretCard.tsx");
-    // What it is on the card's head, in words; where only when it's a place the person knows; never how it travels. No
-    // icon on a tile inside the card.
-    expect(card).toContain("heading={{ title: label, where: where || null }}");
-    for (const gone of ["SiteIcon", "IconTile"]) expect([gone, card.includes(gone)]).toEqual([gone, false]);
-    expect(card).toContain('r.username ? t("secret.accountShort", { username: r.username }) : null');
-    for (const gone of ["secretWhere", "secret.private", "mobile.vault.card.codeNote", "ExpiryLine", "ToggleSwitch"])
-      expect([gone, card.includes(gone)]).toEqual([gone, false]);
-    // The Vault in one line naming the agent that asked, its box on the words' first line, nothing to choose.
-    expect(card).toContain('t("vault.card.saveFor", { agent: agentName })');
-    expect(card).toContain('<LineIcon variant="footnote" size={18} mark>');
-    for (const gone of ["vault.card.change", "AgentPickSheet", "Segmented", "setScope"])
-      expect([gone, card.includes(gone)]).toEqual([gone, false]);
-    // A username only where the agent named no account for a site's login, and what the Vault keeps before any field.
-    expect(card).toContain("const withUsername = asksUsername(r);");
-    expect(card).toContain("{typing && withUsername ? (");
-    expect(card).toContain('t("vault.card.already", { agent: agentName })');
-    // Send, the card's one strong button, then Decline beside it, a key of the card: the request cards' decision. With
-    // what the Vault keeps to pick from, "Use another" is the last of those lines and Decline stands alone.
-    const foot = card.slice(card.indexOf("<AskButtons"), card.indexOf("</AskFoot>")).replace("typing ? (", "");
-    expect(foot).toMatch(/^<AskButtons\s+request\s/);
-    expect(foot.indexOf('label={t("secret.send")}')).toBeLessThan(foot.indexOf('label={t("secret.decline")}'));
-    expect(foot).not.toContain(" wide");
-    expect(foot).not.toContain("tint=");
-    expect(foot).not.toContain("vault.card.another");
-    expect(foot).toContain('variant="ghost"');
-    expect(card).toContain(
-      'other={another ? null : { label: t("vault.card.another"), onPress: () => setAnother(true) }}',
-    );
-  });
-
   test("the phases the web and the phone read a request by live in the client, one word each", () => {
     expect(approvalPhase(approval({ id: "p" }))).toBe("waiting");
     const now = Date.now();

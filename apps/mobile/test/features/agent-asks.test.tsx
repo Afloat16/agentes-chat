@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { generateSecretKeyPair } from "@agenteschat/adapters/secret-box";
+import { generateSecretKeyPair, openSecret, secretAad } from "@agenteschat/adapters/secret-box";
 import { ApiError, type Approval, type SecretRequest } from "@agenteschat/client";
 import { useState } from "react";
 import {
@@ -8,16 +8,18 @@ import {
   controls,
   ENG_ID,
   field,
+  ORG_ID,
   on,
   press,
   pressable,
   seedState,
+  settle,
   show,
   type,
   until,
   words,
 } from "../render";
-import { approval } from "./fixtures";
+import { approval, message } from "./fixtures";
 
 const { OfferApprovals } = await import("../../src/features/ai/OfferApprovals");
 const { ReturnsSheet } = await import("../../src/features/chat/Returns");
@@ -47,7 +49,7 @@ describe("the digest of what waits for me", () => {
   });
 });
 
-const { publicKey } = await generateSecretKeyPair();
+const { publicKey, privateKey } = await generateSecretKeyPair();
 
 describe("a secret an agent asks for", () => {
   const request: SecretRequest = {
@@ -93,6 +95,98 @@ describe("a secret an agent asks for", () => {
     expect(words()).toContain("Only João can answer.");
     expect(on().queryByLabelText("Pages")).toBeNull();
     expect(controls()).toEqual([]);
+  });
+
+  /** The card in a conversation of the fake server, which answers it as the server does. */
+  const answering = (over: Partial<SecretRequest>, kept: object[] = []) => {
+    const state = seedState();
+    const asks = { ...request, ...over };
+    state.messages = [message({ id: "m-s1", channelId: ENG_ID, meta: { secretRequest: asks } })];
+    return show(<SecretCard request={asks} />, {
+      state,
+      server: (api) => {
+        api.secrets.saved = async () => kept as never;
+      },
+    });
+  };
+  const onSite: Partial<SecretRequest> = { target: { kind: "site", site: "https://www.example.com" } };
+
+  test("sent, it opens on the computer alone, for this request and the name the agent gave, and shows nowhere", async () => {
+    const { state } = await answering({});
+    expect(words()).not.toContain("DEPLOY_KEY");
+    await type("Pages", "correct horse");
+    await press("Send");
+    await until(() => expect(asked(state, "secrets.deliver")).toHaveLength(1));
+    const [, id, box] = asked(state, "secrets.deliver")[0] as [string, string, Parameters<typeof openSecret>[1]];
+    expect(id).toBe("s1");
+    const aad = { requestId: "s1", orgId: ORG_ID, name: "DEPLOY_KEY", target: request.target };
+    expect(await openSecret(privateKey, box, secretAad(aad))).toBe("correct horse");
+    expect(JSON.stringify(state.calls.filter((call) => call.method !== "secrets.saveToVault"))).not.toContain(
+      "correct horse",
+    );
+  });
+
+  test("its card says what it is, where only when the person knows the place, and which account", async () => {
+    await answering({ ...onSite, username: "ada@example.com" });
+    expect(words()).toContain("example.com · account ada@example.com");
+    await answering({ target: { kind: "file", path: "keys/pages.pem" } });
+    expect(words()).toContain("keys/pages.pem");
+    await answering({});
+    expect(words()).not.toContain("·");
+    // Nothing else to choose: who may use it is the agent that asked.
+    expect(controls()).toEqual(["Save to the Vault for Ada", "Send", "Decline"]);
+  });
+
+  test("a username is asked only for a site's login the agent named no account for, and goes with it", async () => {
+    const asksUser = () => on().queryAllByRole("textbox", { name: "Email or username" }).length;
+    for (const over of [{}, { ...onSite, username: "ada@example.com" }, { ...onSite, codeDigits: 6 }]) {
+      await answering(over);
+      expect(asksUser()).toBe(0);
+    }
+    const { state } = await answering(onSite);
+    expect(asksUser()).toBe(1);
+    await type("Email or username", "ada@example.com");
+    await type("Pages", "correct horse");
+    await press("Send");
+    await until(() => expect(asked(state, "secrets.deliver").map((args) => args[3])).toEqual(["ada@example.com"]));
+  });
+
+  test("the Vault keeps it for the agent that asked, unless the person takes the check off", async () => {
+    for (const keeps of [true, false]) {
+      const { state } = await answering({});
+      if (!keeps) await press("Save to the Vault for Ada");
+      await type("Pages", "correct horse");
+      await press("Send");
+      await until(() => expect(asked(state, "secrets.deliver")).toHaveLength(1));
+      await settle();
+      expect(asked(state, "secrets.saveToVault").map((args) => args[2])).toEqual(
+        keeps ? [{ value: "correct horse", scope: "personal", allAgents: false, agentIds: [ADA_ID] }] : [],
+      );
+    }
+  });
+
+  test("what the Vault already keeps is shared in one press, before any field; typing another one is the last choice", async () => {
+    const kept = [{ id: "v1", title: "Acme", username: "ada@example.com" }];
+    const { state } = await answering(onSite, kept);
+    expect(words()).toContain("Already in the Vault. Share it with Ada:");
+    expect(controls()).toEqual(["ada@example.com. Acme", "Type another one", "Decline"]);
+    expect(on().queryByLabelText("Pages")).toBeNull();
+    expect(on().queryAllByRole("textbox")).toHaveLength(0);
+    await press("Type another one");
+    expect(pressable("Type another one")).toBeNull();
+    expect(field("Pages").type).toBe("password");
+    expect(controls().slice(-2)).toEqual(["Send", "Decline"]);
+    await press("ada@example.com. Acme");
+    expect(asked(state, "secrets.share")).toEqual([[ORG_ID, "s1", "v1"]]);
+  });
+
+  test("Decline tells the agent no, and sends nothing typed", async () => {
+    const { state } = await answering({});
+    await type("Pages", "correct horse");
+    await press("Decline");
+    expect(asked(state, "secrets.decline")).toEqual([[ORG_ID, "s1"]]);
+    expect(asked(state, "secrets.deliver")).toEqual([]);
+    expect(words()).toContain("Declined. Ada goes on without it.");
   });
 
   test("once the request ends, what was typed is gone from the card, not only out of sight", async () => {

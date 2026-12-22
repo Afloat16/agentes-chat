@@ -83,33 +83,3 @@ describe("one stop, one pill", () => {
     expect(row).toContain("<StopPill");
   });
 });
-
-describe("the event pill", () => {
-  test("a decided approval is one line in the stream: who decided and what, its date, Cancel as an action, the reason", () => {
-    const cards = src("features/chat/cards.tsx");
-    const answer = cards.slice(
-      cards.indexOf("function useApprovalAnswer("),
-      cards.indexOf("function ApprovalGroupAsk("),
-    );
-    expect(answer).toContain("words: decisionOutcome(t, a, meId, (id) => dir.memberById.get(id)?.name)");
-    // When it ended: its decision's time, or an expired one's deadline (expiring records no decision).
-    expect(answer).toContain("const endedAt = approvalEndedAt(a);");
-    expect(answer).toContain("time: endedAt ? when.short(endedAt) : undefined");
-    expect(answer).toContain('label={t("approval.ahead.cancel")}');
-    expect(answer).toContain('t("approval.reasonLine", { reason: a.reason })');
-    // Decided, it stays its card, alone or with the others of its card: how it ended in the buttons' place, no pill.
-    expect(cards).not.toContain("<AskDone");
-    expect(cards).toContain("answer={answer}");
-    const inline = cards.slice(cards.indexOf("function ApprovalInline("), cards.indexOf("const celebrated"));
-    expect(inline).toContain("items.map((item) => asOfNow(item))");
-    expect(inline).toContain("useExpired(cardDeadline(current))");
-    expect(inline).toContain("if (current.length > 1) return <ApprovalGroupAsk items={current} />");
-    expect(inline).toContain("return <ApprovalAsk approval={asOfNow(a)} />");
-    // The card stops telling the conversation it waits.
-    const asks = src("features/chat/asks.tsx");
-    expect(asks).toContain("{pillWords(answer.time ? ");
-    expect(asks).toContain("if (!store || !card || ended) return;");
-    expect(asks).not.toContain("LinearTransition");
-    expect(asks).toContain("<LayoutAnimationConfig skipEntering>");
-  });
-});

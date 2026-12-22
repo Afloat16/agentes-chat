@@ -129,22 +129,8 @@ describe("Atividade", () => {
     expect(question).toMatch(/onSuccess: \(\) => \{[\s\S]*?goBack\(\);/);
   });
 
-  test("the filters are the bar's menu, with what acts on the whole list; decided requests are their own list", async () => {
+  test("every filter of the menu has its word; decided requests are their own list", async () => {
     expect([...ACTIVITY_FILTERS]).toEqual(["all", "waiting", "mentions", "unread", "requests", "proposals", "done"]);
-    const screen = readFileSync(join(import.meta.dir, "../../src/features/activity/ActivityScreen.tsx"), "utf8");
-    // One action in the bar: the system's menu on iOS, the app's sheet of the same items on Android. No pills.
-    expect(screen).toContain("...ACTIVITY_FILTERS.map((f) => ({");
-    expect(screen).toContain("onPress: () => setFilter(f),");
-    expect(screen).toMatch(/const filters: HeaderAction = \{[\s\S]*?menu,\s*onPress: \(\) =>\s*chooseAction\(/);
-    expect(screen).toContain("const header = { ...tabHeader, actions: [filters, ...tabHeader.actions] };");
-    expect(screen).not.toContain("<Filters");
-    // "Mark all as read" and "Clear all" close the same menu.
-    const menu = screen.slice(
-      screen.indexOf("const menu: HeaderMenuItem[] = ["),
-      screen.indexOf("const filters: HeaderAction"),
-    );
-    expect(menu).toContain('label: t("notifications.readAll"),');
-    expect(menu).toContain("label: clearAll.label, onPress: clearAll.onPress");
     // Every filter has its word in both languages.
     for (const lng of ["pt-BR", "en"] as const) {
       const t = (await translator(lng)) as unknown as (key: string) => string;
@@ -154,15 +140,8 @@ describe("Atividade", () => {
       }
     }
     expect((await translator("en"))("notifications.filter.requests")).toBe("Decided requests");
-    // The decided requests come from the approvals' list, newest first, each opening the request with how it ended.
+    // A list of their own, of what was decided.
     expect(ACTIVITY_FILTERS.filter(isHistoryFilter)).toEqual(["requests", "proposals"]);
-    const decided = screen.slice(screen.indexOf("function DecidedRequests("), screen.indexOf("function AllClear("));
-    expect(decided).toContain('.filter((a) => a.status !== "pending")');
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: the screen's own template, read as source text
-    expect(decided).toContain("onPress={() => router.push(`/approval/${a.id}`)}");
-    // How it ended, in one word after what it was (the request screen's status lines are whole sentences).
-    expect(decided).toContain("t(`approvals.status.");
-    expect(decided).not.toContain("mobile.approval.status");
     // The notifications behind them stay where they were: the other filters sort them as before.
     expect(activitySections(items, "requests", NOW).waiting.map((n) => n.id)).toEqual(["question", "approval"]);
   });

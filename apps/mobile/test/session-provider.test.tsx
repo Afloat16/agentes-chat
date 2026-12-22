@@ -82,8 +82,9 @@ test("the first request waits for the session kept on the phone, and goes with i
     sent.push(new Headers(init?.headers).get("cookie"));
     return Response.json(null);
   }) as never;
-  session.cookie = "session=example";
-  const api = createApi("https://first.example.com");
+  const server = "https://first.example.com";
+  session.cookies[server] = "session=example";
+  const api = createApi(server);
   await api.account.me();
   await api.account.me();
   expect(sent).toEqual(["session=example", "session=example"]);

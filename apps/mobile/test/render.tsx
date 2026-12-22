@@ -67,6 +67,7 @@ beforeAll(() => {
 });
 afterEach(() => {
   cleanup();
+  session.cookies = {};
   // The app takes the same push twice in a moment as one double tap: the last test's is not this one's.
   router.push("/");
   resetPhone();

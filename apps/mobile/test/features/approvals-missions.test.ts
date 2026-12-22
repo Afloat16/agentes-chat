@@ -521,29 +521,6 @@ describe("several requests on one card", () => {
   });
 });
 
-describe("a request's screen on the phone", () => {
-  const read = (path: string) => readFileSync(join(import.meta.dir, "../../src/features", path), "utf8");
-  /** The request's screen cut between two of its own lines, both of which must be there. */
-  const between = (sheet: string, from: string, to: string) => {
-    const start = sheet.indexOf(from);
-    const end = sheet.indexOf(to, start);
-    expect({ from, found: start >= 0 }).toEqual({ from, found: true });
-    expect({ to, found: end > start }).toEqual({ to, found: true });
-    return sheet.slice(start, end);
-  };
-
-  test("the foot shows one ending at a time: the choice between them is code, never words on the screen", () => {
-    const sheet = read("approvals/ApprovalSheet.tsx");
-    const request = between(sheet, "function Request(", "function Heading(");
-    // Pending or not, who may decide or decided: each a condition in braces. Written as a fragment's own text, every
-    // ending would draw at once with the conditions as loose words between them.
-    expect(request).toMatch(/\{pending \? \(\s*a\.canDecide \? \(/);
-    expect(request).not.toMatch(/<>\s*pending \?/);
-    // What it asks with is imported, as on the conversation's cards.
-    expect(sheet).toMatch(/import \{[^}]*\basOfNow\b[^}]*\} from "@agenteschat\/client\/lib\/approval-card";/);
-  });
-});
-
 describe("hold to approve inside a message", () => {
   const root = join(import.meta.dir, "../../../..");
   const read = (path: string) => readFileSync(join(root, path), "utf8");

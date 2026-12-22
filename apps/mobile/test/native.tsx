@@ -251,7 +251,8 @@ function View({ ref, children, ...p }: Props) {
   const activates = p.accessibilityActions?.some((a: { name: string }) => a.name === "activate");
   const activate = () => p.onAccessibilityAction({ nativeEvent: { actionName: "activate" } });
   // Laid out once, as wide as the window: a part that waits to be measured draws then. One that fills its parent is as
-  // tall as the window too; any other has no height, so nothing that measures its own text takes it for a long one.
+  // tall as the window too (so is one that only fills a row's width: `flex` alone doesn't tell them apart); any other has
+  // no height, so nothing that measures its own text takes it for a long one.
   useEffect(() => {
     const height = flatten(p.style).flex ? WINDOW.height : 0;
     p.onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: WINDOW.width, height } } });
@@ -267,7 +268,12 @@ function View({ ref, children, ...p }: Props) {
 function Text({ ref, children, onPress, ...p }: Props) {
   return (
     // biome-ignore lint: the stand-in of a native text, pressable or not
-    <span ref={useNative(ref)} {...aria(p)} onClick={onPress && !p.disabled ? () => onPress(press()) : undefined}>
+    <span
+      ref={useNative(ref)}
+      {...aria(p)}
+      data-selectable={p.selectable ? "" : undefined}
+      onClick={onPress && !p.disabled ? () => onPress(press()) : undefined}
+    >
       {children}
     </span>
   );
@@ -318,8 +324,8 @@ function TextInput({ ref, value, defaultValue, onChangeText, onSubmitEditing, ed
     defaultValue,
     placeholder: p.placeholder,
     maxLength: p.maxLength,
-    disabled: !editable,
     autoFocus: p.autoFocus,
+    disabled: !editable,
     onChange: (e: Any) => onChangeText?.(e.target.value),
     onFocus: () => p.onFocus?.(press()),
     onBlur: () => p.onBlur?.(press()),
@@ -697,9 +703,12 @@ standIn("@expo/ui/swift-ui", () => ({
   Menu: (p: Props) => <Menu name={modified(p).accessibilityLabel}>{p.children}</Menu>,
 }));
 
-/** A native sheet: on screen between `present` (or as it mounts, with `initialDetentIndex`) and `dismiss`. */
+/** A native sheet: on screen between `present` and `dismiss`, or from its start with `initialDetentIndex`. */
 class TrueSheet extends React.Component<Props, { up: boolean }> {
-  override state = { up: (this.props.initialDetentIndex ?? -1) >= 0 };
+  override state = { up: false };
+  override componentDidMount() {
+    if (this.props.initialDetentIndex >= 0) void this.present();
+  }
   present = async () => {
     this.setState({ up: true }, () => this.props.onDidPresent?.({ nativeEvent: {} }));
   };
@@ -853,7 +862,14 @@ standIn("react-native-svg", () => ({
   SvgXml: nothing,
   ...Object.fromEntries(SVG.map((name) => [name, nothing])),
 }));
-const picture = (p: Props) => <div {...aria(p)} role={p.accessibilityLabel ? "img" : undefined} />;
+/** `data-picture`: what it loads and how, as no one reads it on the screen. */
+const picture = ({ source, cachePolicy, recyclingKey, transition, ...p }: Props) => (
+  <div
+    {...aria(p)}
+    role={p.accessibilityLabel ? "img" : undefined}
+    data-picture={JSON.stringify({ source, cachePolicy, recyclingKey, transition })}
+  />
+);
 standIn("expo-image", () => ({
   Image: Object.assign(picture, {
     prefetch: async () => true,
@@ -937,6 +953,8 @@ standIn("expo-crypto", () => ({
   getRandomBytes: (n: number) => crypto.getRandomValues(new Uint8Array(n)),
   getRandomValues: (a: Uint8Array<ArrayBuffer>) => crypto.getRandomValues(a),
 }));
+standIn("expo-status-bar", () => ({ StatusBar: () => null }));
+standIn("expo-system-ui", () => ({ setBackgroundColorAsync: async () => undefined }));
 standIn("expo-network", () => ({
   useNetworkState: () => ({ isConnected: true, isInternetReachable: true }),
   addNetworkStateListener: listener,
@@ -952,12 +970,13 @@ standIn("expo-secure-store", () => ({
 }));
 type Refusal = { status: number; code?: string } | null;
 /**
- * Signed in as the made-up workspace's person (`render.tsx` says who); another one is there once the app reads its
- * session again (`read`: a session that came by itself). `asked`: what the app asked of the sign-in's server, and `answer`, its refusal of one (null: done).
+ * Signed in as the made-up workspace's person (`render.tsx` says who), each server's cookie by its address (`cookies`).
+ * Another person is there once the app reads its session again (`read`: a session that came by itself). `asked`: what
+ * the app asked of the sign-in's server, and `answer`, its refusal of one (null: done).
  */
 export const session = {
   user: null as { id: string; name: string; email: string } | null,
-  cookie: "",
+  cookies: {} as Record<string, string | Promise<string>>,
   asked: [] as [what: string, input: unknown][],
   answer: null as ((what: string) => Refusal | Promise<Refusal>) | null,
   read: async () => {},
@@ -970,7 +989,7 @@ const signInRequest = (what: string) => async (input: unknown) => {
 standIn("expo-apple-authentication", () => ({ isAvailableAsync: async () => false }));
 standIn("@better-auth/expo/client", () => ({ expoClient: nothing }));
 standIn("better-auth/react", () => ({
-  createAuthClient: () =>
+  createAuthClient: ({ baseURL }: { baseURL: string }) =>
     only("authClient", {
       useSession: () => {
         const [, setReads] = useState(0);
@@ -980,7 +999,7 @@ standIn("better-auth/react", () => ({
       },
       $store: { listen: noop },
       $fetch: (path: string, { body }: { body: unknown }) => signInRequest(path)(body),
-      getCookie: () => session.cookie,
+      getCookie: () => session.cookies[baseURL] ?? "",
       signOut: async () => {},
       signIn: only("authClient.signIn", {
         email: signInRequest("signIn"),

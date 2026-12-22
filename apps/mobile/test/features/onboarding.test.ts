@@ -127,7 +127,12 @@ test("the phone's plan step: the agent asleep and when it wakes, with no price, 
     "onboarding.flow.plan.cta",
     "onboarding.flow.plan.all",
   ];
-  for (const file of ["onboarding/steps.tsx", "onboarding/screens.tsx", "onboarding/OnboardingFlow.tsx"]) {
+  for (const file of [
+    "onboarding/steps.tsx",
+    "onboarding/screens.tsx",
+    "onboarding/OnboardingFlow.tsx",
+    "right-hand/FirstRun.tsx",
+  ]) {
     const code = src(file);
     expect({ file, found: banned.filter((b) => code.includes(b)) }).toEqual({ file, found: [] });
   }

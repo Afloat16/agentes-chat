@@ -1,10 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { workPlaceOf } from "../../src/features/chat/logic";
-
-/** A file of the app, as text: where a reply's parts go lives in components the tests can't render. */
-const source = (path: string) => readFileSync(join(import.meta.dir, "../../src/features/chat", path), "utf8");
+import { files, read } from "../../../web/test/ratchet";
+import { hidesBody, workPlaceOf } from "../../src/features/chat/logic";
+import { message } from "./fixtures";
 
 describe("a done reply's work says itself on its name's line, its lines before the words", () => {
   test("where its quiet line stands, look by look (`workPlaceOf`)", () => {
@@ -21,52 +20,21 @@ describe("a done reply's work says itself on its name's line, its lines before t
   });
 });
 
-describe("what agents did under each reply: the person's own setting, off by default", () => {
-  test("Você has the row and its page, and a secret request's card shows without its text", () => {
-    const me = readFileSync(join(import.meta.dir, "../../src/features/me/MeScreen.tsx"), "utf8");
-    expect(me).toContain('onPress={() => open("/me/activity")}');
-    const route = readFileSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/me/activity.tsx"), "utf8");
-    expect(route).toContain("<ActivityPage />");
-    expect(source("logic.ts")).toMatch(/hidesBody = [^;]*secretRequestOf\(m\.meta\)/);
-  });
-});
-
-describe("a plan account on the phone (IA e uso): its own usage screen, opened from the account", () => {
-  const screen = source("../usage/UsageScreen.tsx");
-
-  test("no budget on plans alone: the API per agent, its spend by kind and the default budget wait for the API", () => {
-    expect(screen).toContain("const usesApi = useWorkspaceUsesApi(orgId);");
-    expect(screen).toContain("{usesApi ? <ApiCard data={data} /> : null}");
-    expect(screen).toContain('{view === "summary" && allowed && usesApi && report.data ? (');
-    expect(screen).toContain('{view === "summary" && allowed && usesApi ? <DefaultBudgetCard /> : null}');
-    expect(screen).toContain("useUsageReport(orgId, allowed && usesApi)");
-  });
-});
-
-describe("the secret card on the phone", () => {
-  const card = source("SecretCard.tsx");
-
-  test("people read its label: its internal name only binds the box", () => {
-    expect(card.match(/\br\.name\b/g)).toHaveLength(1);
-    expect(card).toContain("secretAad({ requestId: r.id, orgId, name: r.name, target: r.target })");
-    expect(card).toContain("title: label");
-    expect(card).toContain("accessibilityLabel={label}");
-  });
+test("a message that asks for a secret shows its card alone, never its text", () => {
+  const ask = {
+    id: "s1",
+    name: "DEPLOY_KEY",
+    agentId: "a-ada",
+    requestedForUserId: "u-ana",
+    target: { kind: "env" },
+    status: "pending",
+    expiresAt: "2026-12-01T10:00:00Z",
+  };
+  expect(hidesBody(message({ body: "I need the deploy key", meta: { secretRequest: ask } }))).toBe(true);
+  expect(hidesBody(message({ body: "I need the deploy key" }))).toBe(false);
 });
 
 describe("an agent's offer card is done for everyone once it's done", () => {
-  test("the skill library is read whatever the viewer may do, and anyone installs (a member as their own)", () => {
-    const offer = readFileSync(join(import.meta.dir, "../../src/features/ai/OfferCard.tsx"), "utf8");
-    const install = offer.slice(offer.indexOf("function InstallSkill("), offer.indexOf("\nfunction UpdateSkills("));
-    expect(install).toContain("useSkills(orgId)");
-    expect(install).toContain('action={t("actionCard.install_skill.open")}');
-    // Its screen's row turns what installs on for the agent that posted it, as on the web: its link, or its .zip.
-    expect(install).toContain("const source = card.file?.id ?? card.url");
-    expect(install).toContain("openedFromCard({ url: source, agentId })");
-    expect(install).toContain("/settings/skills/new?file=");
-    expect(install).toContain("&agent=");
-  });
-
   test("Instalar skill's route keeps the agent only when that agent's card opened it, for the card's own link", async () => {
     const { openedFromCard, routeAgent } = await import("../../src/features/settings/install-from-card");
     const link = "https://github.com/acme/skills/tree/main/excel";
@@ -96,23 +64,10 @@ describe("an agent's offer card is done for everyone once it's done", () => {
   });
 });
 
-describe("no colored bar at a left edge: quotes and plates on the scale's corner", () => {
-  test("quotes, reports and opened notices sit on a plate with the plates' room, never a left bar", () => {
-    const fromSrc = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
-    const files = [
-      "features/chat/MessageText.tsx",
-      "features/chat/MessageRow.tsx",
-      "features/chat/QuoteLine.tsx",
-      "ui/EventPill.tsx",
-      "features/live-files/document/DocumentScreen.tsx",
-      "features/wiki/WikiDoc.tsx",
-    ];
-    for (const file of files) {
-      const text = fromSrc(file);
-      // Only the reply's curve to its face draws a left line (a joint, not a bar on a card).
-      const bars = (text.match(/borderLeftWidth: [2-9]/g) ?? []).length;
-      expect({ file, bars }).toEqual({ file, bars: file.endsWith("QuoteLine.tsx") ? 1 : 0 });
-      expect({ file, corner: /borderRadius: RADIUS(\.md)?\b/.test(text) }).toEqual({ file, corner: true });
-    }
-  });
+test("no colored bar at a card's left edge: only a quote's curve to its face and a speech bubble's tail draw there", () => {
+  const thick = files("apps/mobile/{src,app}/**/*.tsx").filter((path) => /borderLeftWidth: (?!1\b)\d/.test(read(path)));
+  expect(thick).toEqual([
+    "apps/mobile/src/features/chat/QuoteLine.tsx",
+    "apps/mobile/src/features/dashboards/WidgetView.tsx",
+  ]);
 });

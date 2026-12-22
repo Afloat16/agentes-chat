@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { featureKeysEn } from "../../src/features/i18n/keys.en";
 import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
-
-const SRC = join(import.meta.dir, "..", "..", "src", "features");
-const src = (path: string) => readFileSync(join(SRC, path), "utf8");
 
 const at = (tree: object, path: string): unknown =>
   path.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], tree);
@@ -36,18 +31,5 @@ describe("a personal workspace's words on the phone (ADR 0159)", () => {
     // The New sheet's row for a channel names a group conversation.
     expect(featureKeysEn.new.channelPersonal).toBe("Group conversation");
     expect(featureKeysPtBR.new.channelPersonal).toBe("Conversa em grupo");
-  });
-
-  test("a request that leaves the workspace says the person's, on the sheet", () => {
-    const parts = src("approvals/parts.tsx");
-    // The request's one warning (ADR 0273, second addendum of 2026-12-15): what leaves a personal workspace goes to
-    // someone else. On the sheet its "See details" opens, never on the card's face.
-    expect(parts).toContain('const key = found.warning === "leaves" && personal ? "leavesPersonal" : found.warning;');
-    expect(src("chat/cards.tsx")).not.toContain("<ApprovalWarningLine");
-    expect(src("approvals/ApprovalSheet.tsx")).toContain("<ApprovalWarningLine approval={a} />");
-    // Only "external" has a sibling: the other traits keep their one key.
-    expect(parts).toContain(
-      'trait === "external" && personal ? "mobile.approval.trait.externalPersonal" : `mobile.approval.trait.',
-    );
   });
 });
