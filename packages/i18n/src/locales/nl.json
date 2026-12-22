@@ -14141,8 +14141,6 @@
     "stopAgent": "{{name}} stoppen",
     "stopped": "Hier gestopt",
     "continueRun": "Doorgaan",
-    "stepLimit": "Op de stappenlimiet",
-    "stuck": "Gestopt omdat hij vastliep",
     "steer": {
       "waiting": "{{name}} leest het bij de volgende pauze",
       "computer": "{{name}} leest het zodra de computer vrij is",
@@ -22075,8 +22073,6 @@
       "stretch_paused_runs_other": "{{agents}} stopten even om met je te overleggen voordat ze verdergaan",
       "stretch_paused_spend_one": "{{agents}} stopte om met je te overleggen · gebruikte {{percent}}% van het maandbudget",
       "stretch_paused_spend_other": "{{agents}} stopten om met je te overleggen · elk gebruikte {{percent}}% van het maandbudget",
-      "stretch_paused_spend_cost_one": "{{agents}} stopte om met je te overleggen · gebruikte {{amount}} ({{percent}}% van het maandbudget)",
-      "stretch_paused_spend_cost_other": "{{agents}} stopten om met je te overleggen · elk gebruikte {{amount}} ({{percent}}% van het maandbudget)",
       "memory": {
         "proposed": "Voorstel gemaakt: {{text}}",
         "forgot": "Geheugen bijgewerkt: “{{text}}” vergeten.",

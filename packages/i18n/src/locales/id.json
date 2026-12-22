@@ -13565,8 +13565,6 @@
     "stopAgent_female": "Hentikan {{name}}",
     "stopped": "Berhenti di sini",
     "continueRun": "Lanjutkan",
-    "stepLimit": "Mencapai batas langkah",
-    "stuck": "Dihentikan karena macet",
     "steer": {
       "waiting": "{{name}} membacanya di jeda berikutnya",
       "computer": "{{name}} membacanya saat mendapat komputer",
@@ -21342,7 +21340,6 @@
       "no_reply_limit": "AI mencapai batas keluarannya sebelum menulis balasan. Yang diubahnya ada di bawah. Minta lagi jawabannya.",
       "stretch_paused_runs_other": "{{agents}} berhenti sebentar untuk memastikan denganmu sebelum lanjut",
       "stretch_paused_spend_other": "{{agents}} berhenti untuk memastikan denganmu · memakai {{percent}}% anggaran bulan ini",
-      "stretch_paused_spend_cost_other": "{{agents}} berhenti untuk memastikan denganmu · memakai {{amount}} ({{percent}}% anggaran bulan ini)",
       "memory": {
         "proposed": "Usulan dibuat: {{text}}",
         "forgot": "Memori diperbarui: melupakan \"{{text}}\".",

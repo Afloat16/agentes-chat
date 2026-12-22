@@ -362,8 +362,7 @@ export async function receiptsFor(db: Database, orgId: string, list: Message[]):
   const noAi = new Set(decisions.filter((d) => d.error === NO_AI).map((d) => d.messageId));
   const capped = new Set(decisions.filter((d) => d.error === PLATFORM_CAP).map((d) => d.messageId));
   const strategyOf = new Map(decisions.map((d) => [d.messageId, d.strategy]));
-  // An agent's mentions the judge was sure need nothing (`delegatedAgents`); the ones it woke that a stretch's limit
-  // held are its pause card's to explain.
+  // An agent's mentions the judge was sure need nothing (`delegatedAgents`).
   const handedOff = new Map(
     decisions.filter((d) => d.strategy.startsWith("mention-")).map((d) => [d.messageId, d.selected]),
   );

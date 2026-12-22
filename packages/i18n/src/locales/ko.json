@@ -13503,8 +13503,6 @@
     "stopAgent_female": "{{name}} 중지",
     "stopped": "여기서 멈춤",
     "continueRun": "계속",
-    "stepLimit": "단계 한도 도달",
-    "stuck": "막혀서 중지됐어요",
     "steer": {
       "waiting": "{{name}}이(가) 다음 쉬는 지점에서 읽어요",
       "computer": "{{name}}이(가) 컴퓨터를 쓰게 되면 읽어요",
@@ -21277,7 +21275,6 @@
       "no_reply_limit": "AI가 답장을 쓰기 전에 출력 한도에 도달했어요. 바뀐 내용은 아래에 있어요. 답을 다시 요청하세요.",
       "stretch_paused_runs_other": "{{agents}}이(가) 계속하기 전에 확인하려고 멈췄어요",
       "stretch_paused_spend_other": "{{agents}}이(가) 확인하려고 멈췄어요 · 각자 이번 달 예산의 {{percent}}%를 사용",
-      "stretch_paused_spend_cost_other": "{{agents}}이(가) 확인하려고 멈췄어요 · 각자 {{amount}}(이번 달 예산의 {{percent}}%)를 사용",
       "memory": {
         "proposed": "제안을 만들었어요: {{text}}",
         "forgot": "메모리 업데이트: \"{{text}}\"을(를) 잊었어요.",

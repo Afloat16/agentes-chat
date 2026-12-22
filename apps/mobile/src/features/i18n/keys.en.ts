@@ -453,8 +453,6 @@ export const featureKeysEn = {
     stopped: {
       by: "{{name}} stopped here",
       plain: "Stopped here",
-      limit: "At the step limit",
-      stuck: "Stopped because it got stuck",
       continue: "Continue",
       failed: "Couldn't continue. Try again.",
     },

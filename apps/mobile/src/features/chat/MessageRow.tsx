@@ -24,13 +24,7 @@ import {
   useWaiting,
   type WorkView,
 } from "@agenteschat/client";
-import {
-  actionCardOf,
-  agentProposalOf,
-  costlyProposalOf,
-  stretchCardOf,
-  teamProposalOf,
-} from "@agenteschat/client/lib/action-cards";
+import { actionCardOf, agentProposalOf, costlyProposalOf, teamProposalOf } from "@agenteschat/client/lib/action-cards";
 import { APP_BRANDS } from "@agenteschat/client/lib/apps";
 import { artifactRefs, talkFileOf } from "@agenteschat/client/lib/artifacts";
 import { managesAgent } from "@agenteschat/client/lib/audience";
@@ -122,7 +116,6 @@ import { ProposalCard } from "../agents/ProposalCard";
 import { CostlyProposalCard } from "../ai/CostlyProposalCard";
 import { NoAiCard } from "../ai/NoAiCard";
 import { OfferCard } from "../ai/OfferCard";
-import { StretchCard } from "../ai/StretchCard";
 import { UsagePauseCard, UsageWaitCancel } from "../ai/UsagePauseCard";
 import { HandoffCard } from "../browser/HandoffCard";
 import { TrailCard } from "../browser/TrailCard";
@@ -233,7 +226,7 @@ import { TalkAskLines } from "./TalkAsks";
 import { TeamChecks } from "./TeamChecks";
 import { keptWorkVia, SavedTools, savedWorkVia, TurnTools, WorkViaLine } from "./ToolCalls";
 import { ThreadBubbleVeil, ThreadRootMark, useLandingEntrance } from "./thread-open";
-import { keptTurn, stepLimitOf, stoppedOf, turnOpener } from "./turn";
+import { keptTurn, stoppedOf, turnOpener } from "./turn";
 import { HandedWorkLines, MessageWorkLine, RoutineRunBubble } from "./WorkLine";
 
 /** A run's message asks whether a take over still holds its browser only this recently (older: events only). */
@@ -550,10 +543,8 @@ function RowBody({
     </Text>
   ) : null;
   const stopped = isAgent && m.agentRunId && !mediaAfter ? stoppedOf(meta) : null;
-  // The reply of a run that reached its step limit: the same line, with Continuar.
-  const atLimit = isAgent && m.agentRunId && !stopped && !mediaAfter ? stepLimitOf(meta) : null;
   // A long work's end after its AI provider failed: Continuar under it too.
-  const providerCut = isAgent && m.agentRunId && !stopped && !atLimit ? workContinuable(meta) : null;
+  const providerCut = isAgent && m.agentRunId && !stopped ? workContinuable(meta) : null;
   const approvalId = approvalIdOf(meta);
   const question = isAgent ? questionOf(meta) : null;
   // An agent asks a person for a secret for its computer (ADR 0027).
@@ -1466,7 +1457,7 @@ function RowBody({
                   {isAgent && meta?.speedFallback === true ? <SpeedFallbackLine message={m} /> : null}
                   {isAgent && standIn ? <ModelStandInLine message={m} text={standIn} /> : null}
                   {spilled ? <SpilledLine text={spilled} /> : null}
-                  {(stopped || atLimit || providerCut) && m.agentRunId ? (
+                  {(stopped || providerCut) && m.agentRunId ? (
                     <EventPillUnderName.Provider value={stopUnderName ? (bubbled ? 0 : rhythm.part - NAME_GAP) : null}>
                       <StoppedLine
                         message={m}
@@ -1477,10 +1468,10 @@ function RowBody({
                             byUserId: null,
                             byAgentId: null,
                             code: null,
-                            continuedRunId: atLimit?.continuedRunId ?? providerCut?.continuedRunId ?? null,
+                            continuedRunId: providerCut?.continuedRunId ?? null,
                           }
                         }
-                        limit={providerCut ? "failed" : atLimit ? (atLimit.stuck ? "stuck" : "steps") : undefined}
+                        limit={providerCut ? "failed" : undefined}
                       />
                     </EventPillUnderName.Provider>
                   ) : null}
@@ -1530,7 +1521,6 @@ function RowBody({
                     message that carries it: under every agent's message, a scroll paid for all of them on each row.
                     A card that draws nothing for a message without it isn't mounted on one either. */}
                   {isAgent && noAiCardOf(meta) ? <NoAiCard message={m} /> : null}
-                  {isAgent && stretchCardOf(meta) ? <StretchCard message={m} /> : null}
                   {isAgent && costlyProposalOf(meta) ? <CostlyProposalCard message={m} /> : null}
                   {isAgent && usagePauseCardOf(meta) ? <UsagePauseCard message={m} /> : null}
                   {isAgent && usageWaitOf(meta) ? <UsageWaitCancel message={m} /> : null}
@@ -1692,8 +1682,8 @@ function Sending({
 }
 
 /**
- * A reply someone stopped: what it wrote stays, with one pill under it, "You stopped Ada · 14:16 | Continue" ("At
- * the step limit | Continue" under the reply of a run that reached its step limit). The run's stop notice, when the
+ * A reply someone stopped: what it wrote stays, with one pill under it, "You stopped Ada · 14:16 | Continue" (Continue
+ * alone under a long work's end its AI provider cut off). The run's stop notice, when the
  * conversation has it, gives the pill its words (who, the reason given with the stop) and draws nothing
  * itself (`stoppedRunsOf`). Continue picks up from where it stopped (a new run) and goes away once it did, for
  * everyone.
@@ -1710,11 +1700,8 @@ function StoppedLine({
   /** From the words' edge to where the name starts, when no bubble is behind the line (Bolhas). */
   inset?: number;
   stopped: ReplyStop & { continuedRunId: string | null };
-  /**
-   * It ended at its step limit, or because it got stuck, or its long work failed on its AI provider (the end's text
-   * already says so, so the actions stand alone): nobody stopped it.
-   */
-  limit?: "steps" | "stuck" | "failed";
+  /** Its long work failed on its AI provider (the end's text already says so, so the actions stand alone): nobody stopped it. */
+  limit?: "failed";
 }) {
   const { t } = useRowEnv();
   const orgId = useOrgId();
@@ -1730,12 +1717,10 @@ function StoppedLine({
   const continued = useContinuedRun(m.id) ?? stopped.continuedRunId;
   const by = limit ? null : stop?.notice.byUserId || stopped.byUserId;
   const byMe = Boolean(meId) && by === meId;
-  // The pill names whoever it can (`stopLine`); these are its words when it can't: the step limit, stuck, the plain
-  // stop, or its cause when no person stopped it (an archived agent, a closed workspace).
+  // The pill names whoever it can (`stopLine`); these are its words when it can't: the plain stop, or its cause when
+  // no person stopped it (an archived agent, a closed workspace).
   const fallback = limit
-    ? limit === "failed"
-      ? null
-      : t(limit === "stuck" ? "mobile.chat.stopped.stuck" : "mobile.chat.stopped.limit")
+    ? null
     : by
       ? t("mobile.chat.stopped.plain")
       : (runErrorText(t, stopped.code) ?? t("mobile.chat.stopped.plain"));
@@ -1757,6 +1742,7 @@ function StoppedLine({
     );
   // The agent works here again, or wrote after the stop: it went on, the stop offers nothing.
   const movedOn = useStopMovedOn(runId);
+  // Only a stop a person made (also through the right hand) or a provider-cut work picks up again: never the system's.
   const recovery = recoveryActions({ limit, by, may, continued, busy, movedOn });
   const onContinue = () => {
     setBusy(true);

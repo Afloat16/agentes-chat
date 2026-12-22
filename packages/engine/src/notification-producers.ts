@@ -33,7 +33,6 @@ import {
 import { maySql, type RolePermission } from "./permissions";
 import { replyThreadOf } from "./runs";
 import { secretLabelOf } from "./secrets";
-import { stretchCardOf, stretchPausedGroup } from "./stretch";
 import { adminChannelSql, fileConversationReaderSql, taskReadersAmong } from "./task-access";
 
 /**
@@ -112,14 +111,6 @@ export async function humanBehindRun(
   runId: string | null,
 ): Promise<string | null> {
   return runId ? (await runAuthorityById(deps.db, orgId, runId)).personId : null;
-}
-
-async function isOrgMember(deps: Pick<NotificationDeps, "db">, orgId: string, userId: string) {
-  const [row] = await deps.db
-    .select({ userId: organizationMembers.userId })
-    .from(organizationMembers)
-    .where(and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.userId, userId)));
-  return Boolean(row);
 }
 
 /**
@@ -227,47 +218,31 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
     message.authorType === "agent" && message.agentRunId && !meta.viaRoutine && !meta.canceled && !meta.agentDm
       ? await humanBehindRun(deps, orgId, message.agentRunId)
       : null;
-  // A stretch's pause card (ADR 0089) also tells the routine's creator when nobody asked for the work, and when
-  // nobody is behind it at all, the owner of the agent it last stopped at (ADR 0053, addendum of 2026-10-31): they
-  // hear it in any public channel of the workspace, joined or not, since they answer for their agent's work there.
-  const card = message.authorType === "agent" ? stretchCardOf(meta) : null;
-  const stoppedAt = card?.agentIds.at(-1);
-  // Its owner, or everyone holding its owner role (ADR 0085, addendum of 2026-11-21).
-  const owners = !behind && !card?.forUserId && stoppedAt ? await agentOwners(deps, stoppedAt) : [];
   // The autonomy brakes' proposal card, digest and loop stop (ADR 0131) are for the person they name. One that names
-  // nobody because a role answers for its agent is for whoever holds that role now.
-  const named = behind ?? card?.forUserId ?? proposalCardOf(meta)?.forUserId ?? autonomyNoteFor(meta);
+  // nobody because a role answers for its agent is for whoever holds that role now (ADR 0085, addendum of 2026-11-21).
+  const named = behind ?? proposalCardOf(meta)?.forUserId ?? autonomyNoteFor(meta);
   const braked =
-    !named && owners.length === 0 && message.authorAgentId && (proposalCardOf(meta) || meta.autonomyNote)
+    !named && message.authorAgentId && (proposalCardOf(meta) || meta.autonomyNote)
       ? await agentOwners(deps, message.authorAgentId)
       : [];
-  const askers = unasked ? [] : named ? [named] : owners.length > 0 ? owners : braked;
+  const askers = unasked ? [] : named ? [named] : braked;
   // A long work's report (ADR 0121) is news of its own, never merged into the conversation's open reply.
   const workEnd = (meta.workEnd as { id?: unknown } | undefined)?.id;
   for (const asker of askers) {
-    const ownerSees =
-      owners.includes(asker) &&
-      channel.kind === "channel" &&
-      channel.visibility === "public" &&
-      (await isOrgMember(deps, orgId, asker));
     if (
       done.has(asker) ||
       message.mentionedUserIds.includes(asker) ||
       // A work the person stopped themselves tells them nothing new.
       (meta.workEnd as { byUserId?: unknown } | undefined)?.byUserId === asker ||
-      !(ownerSees || (await inChannel(deps, message.channelId, [asker])).length > 0)
+      (await inChannel(deps, message.channelId, [asker])).length === 0
     )
       continue;
     await notify(deps, {
       orgId,
       userIds: [asker],
       kind: "agent_reply",
-      // A pause card is a row of its own, so it pushes even while the conversation's earlier answers sit unread.
-      groupKey: card
-        ? stretchPausedGroup(card.stretchId)
-        : typeof workEnd === "string"
-          ? `work_end:${workEnd}`
-          : agentReplyGroup(message.channelId, message.threadId),
+      groupKey:
+        typeof workEnd === "string" ? `work_end:${workEnd}` : agentReplyGroup(message.channelId, message.threadId),
       actor,
       source: { ...where, ...(label ? { label } : {}) },
       latest,

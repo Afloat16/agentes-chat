@@ -402,8 +402,6 @@
     "stopped": {
       "by": "{{name}} stopte hier",
       "plain": "Hier gestopt",
-      "limit": "Stappenlimiet bereikt",
-      "stuck": "Gestopt omdat hij vastliep",
       "continue": "Doorgaan",
       "failed": "Doorgaan lukte niet. Probeer het opnieuw."
     },

@@ -27,7 +27,7 @@ import { ANSWER_NUDGE } from "./reply-policy";
 import { deliverNoticeToRun } from "./run-resume";
 import type { AgentRun } from "./runs";
 import { isSayNow } from "./say-now";
-import { runStretchOf, STRETCH } from "./stretch";
+import { runStretchOf } from "./stretch";
 import { handOverStep } from "./tools/directory";
 import { type PolicyTool, toolKind } from "./tools/run-policy";
 import { neutralizeUntrusted, untrustedBlock } from "./untrusted";
@@ -41,7 +41,7 @@ import { neutralizeUntrusted, untrustedBlock } from "./untrusted";
 /**
  * Extra turns one run may be given, every kind counted together (the decision nudge, the answer nudge and the
  * continue nudges), plus one ask nudge. A promise is nudged on past them while the run still works between nudges
- * (`progressed`): only one that stopped working is told to ask, bounded by the run's turn cap.
+ * (`progressed`): only one that stopped working is told to ask; one that goes in circles ends stuck (`stuck.ts`).
  */
 export const CONTINUE = { maxPerRun: 2, routineMaxPerRun: 1 } as const;
 
@@ -213,6 +213,9 @@ export async function noNewsOnReturn(
   return answers?.read?.choice === "same_wait";
 }
 
+// How far back `chainReply` walks a follow-up chain, one wake (a run) a step.
+const CHAIN_DEPTH = 50;
+
 /**
  * The last reply of a follow-up's chain where `run` answers: what `setBy`, the run that set the follow-up that woke
  * `run`, posted there; or, when it posted nothing (an earlier wake of its own that had no news), what the run that set
@@ -236,7 +239,7 @@ async function chainReply(db: Database, run: AgentRun, setBy: string | null, thr
       select (w.meta->'notice'->'refs'->>'runId')::uuid, c.depth + 1 from chain c
       join ${schema.agentRuns} r on r.id = c.run_id and r.org_id = ${run.orgId}::uuid
       join ${m} w on w.id = r.trigger_message_id and w.org_id = r.org_id
-      where c.depth < ${STRETCH.selfWakes} and ${selfWakeSql(sql`w`, sql`${run.agentId}::uuid`)}
+      where c.depth < ${CHAIN_DEPTH} and ${selfWakeSql(sql`w`, sql`${run.agentId}::uuid`)}
         and not exists (select 1 from ${m} where ${m.agentRunId} = c.run_id and ${here})
     ) select run_id from chain order by depth desc limit 1)`;
   for (const where of setBy ? [and(here, chained), here] : [here]) {
@@ -276,10 +279,10 @@ const isSafetyCode = (code: unknown) => typeof code === "string" && SAFETY_CODES
 export const RULE_TAG = "[refused by a rule]";
 
 /**
- * Refusal codes of our own rules, not errors: a skill made in a turn that read outside content, the agents' limit
- * since a person last wrote. Final like a safety refusal: no other way is left to try.
+ * Refusal codes of our own rules, not errors: a skill made in a turn that read outside content. Final like a safety
+ * refusal: no other way is left to try.
  */
-const RULE_CODES = new Set(["skill.outside_content", "stretch.limit"]);
+const RULE_CODES = new Set(["skill.outside_content"]);
 
 /**
  * What a tried line starts with when the run's policy refused its tool (`tool.not_allowed`: what a routine's or an
@@ -968,7 +971,7 @@ export interface TurnEnd {
   kind: TurnKind;
   /** Tool calls executed so far in the run. */
   executed: number;
-  /** A bound already ended it: stuck, the step backstop, the turn cap. */
+  /** A bound already ended it: stuck, or a routine run at its stuck end (`turn_cap`). */
   bound: string | null;
   /** It passed, used the silence word, or a reaction, a GIF or a report card is its answer. */
   quiet: boolean;
@@ -1054,7 +1057,6 @@ export async function decideTurnEnd(t: TurnEnd): Promise<TurnEndDecision> {
 const UNPOSTED = new Set([
   "pause",
   "stuck",
-  "step_limit",
   "widget",
   "quiet",
   "decision",

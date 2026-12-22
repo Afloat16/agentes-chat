@@ -220,65 +220,25 @@ describe("an agent's card to connect an app or an MCP server, and to invite peop
   });
 });
 
-describe("a stretch's pause card (ADR 0089)", () => {
-  /** The card a stretch's limit posts as Atlas in #eng, for the agents it holds. */
-  const pause = (id: string, actionCard: Record<string, unknown>, minute = 0): Message => ({
-    ...card(id, {}, minute),
-    body: "Ada and Atlas stopped to check with you: server text",
-    meta: {
-      bodyCode: `stretch_paused_${actionCard.reason}`,
-      actionCard: {
-        kind: "stretch_paused",
-        stretchId: "s-1",
-        state: "paused",
-        forUserId: "u-joao",
-        held: [],
-        continuedByUserId: null,
-        continuedAt: null,
-        ...actionCard,
+describe("an older pause card (ADR 0089)", () => {
+  test("a plain past line in my language, with no Continuar", async () => {
+    const state = seedState();
+    state.messages.push({
+      ...card("p-runs", {}),
+      body: "Ada and Atlas stopped to check with you: server text",
+      meta: {
+        bodyCode: "stretch_paused_runs",
+        bodyParams: { agents: "Ada, Atlas", count: 2 },
+        actionCard: { kind: "stretch_paused", stretchId: "s-1", state: "paused", reason: "runs", limit: 50 },
       },
-    },
-  });
-
-  test("who stopped and why, in place of its text; Continuar lets them go on", async () => {
-    const state = seedState();
-    state.messages.push(pause("p-runs", { reason: "runs", limit: 50, agentIds: [ADA_ID, ATLAS_ID] }));
+    });
     await open(state);
-    const row = cardRow("Ada e Atlas pararam para checar com você antes de continuar");
+    const row = screen()
+      .getAllByRole("article")
+      .find((a) => a.textContent?.includes("pararam para checar com você antes de continuar")) as HTMLElement;
+    expect(row).toBeTruthy();
     expect(row.textContent).not.toContain("server text");
-    expect(row.textContent).not.toContain("passos");
-    await click(within(row).getByRole("button", { name: "Continuar" }));
-    expect(state.calls.some((c) => c.method === "chat.answerNow" && c.args[1] === "p-runs")).toBe(true);
-  });
-
-  test("an agent's budget share in money for who can see costs; once continued, one quiet line and no button", async () => {
-    const state = seedState();
-    state.messages.push(
-      pause("p-spend", { reason: "spend", limit: 20, agentIds: [ADA_ID] }),
-      pause(
-        "p-done",
-        {
-          reason: "runs",
-          limit: 10,
-          agentIds: [ATLAS_ID],
-          state: "continued",
-          continuedByUserId: "u-walter",
-          continuedAt: NOW.toISOString(),
-        },
-        1,
-      ),
-    );
-    await open(state);
-    // Ada's own budget is US$\u00a040: 20% of it.
-    const spend = cardRow("Ada parou para checar com você · usou US$\u00a08 (20% do orçamento do mês)");
-    expect(within(spend).getByRole("button", { name: "Continuar" })).toBeTruthy();
-    const done = cardRow("Você deixou continuar");
-    // The card folds: who let them go on and when, the pause itself only as the line's name.
-    expect(done.querySelector(".rq-open")).toBeNull();
-    expect(
-      within(done).getByRole("group", { name: "Atlas parou para checar com você antes de continuar" }),
-    ).toBeTruthy();
-    expect(within(done).queryByRole("button", { name: "Continuar" })).toBeNull();
+    expect(within(row).queryByRole("button", { name: "Continuar" })).toBeNull();
   });
 });
 

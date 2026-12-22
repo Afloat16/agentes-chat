@@ -416,8 +416,6 @@
     "stopped": {
       "by": "{{name}} l'ha fermato qui",
       "plain": "Fermato qui",
-      "limit": "Al limite di passaggi",
-      "stuck": "Fermato perché si è bloccato",
       "continue": "Continua",
       "failed": "Non è stato possibile continuare. Riprova."
     },

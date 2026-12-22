@@ -14004,8 +14004,6 @@
     "stopAgent": "{{name}} durdur",
     "stopped": "Burada durdu",
     "continueRun": "Devam et",
-    "stepLimit": "Adım sınırında",
-    "stuck": "Takıldığı için durdu",
     "steer": {
       "waiting": "{{name}} bir sonraki arada okuyacak",
       "computer": "{{name}} bilgisayarı alınca okuyacak",
@@ -21920,8 +21918,6 @@
       "stretch_paused_runs_other": "{{agents}} devam etmeden önce size danışmak için durdu",
       "stretch_paused_spend_one": "{{agents}} size danışmak için durdu · aylık bütçenin %{{percent}} kadarını kullandı",
       "stretch_paused_spend_other": "{{agents}} size danışmak için durdu · her biri aylık bütçenin %{{percent}} kadarını kullandı",
-      "stretch_paused_spend_cost_one": "{{agents}} size danışmak için durdu · {{amount}} kullandı (aylık bütçenin %{{percent}} kadarı)",
-      "stretch_paused_spend_cost_other": "{{agents}} size danışmak için durdu · her biri {{amount}} kullandı (aylık bütçenin %{{percent}} kadarı)",
       "memory": {
         "proposed": "Öneri oluşturuldu: {{text}}",
         "forgot": "Bellek güncellendi: \"{{text}}\" unutuldu.",

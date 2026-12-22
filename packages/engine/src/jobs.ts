@@ -178,7 +178,6 @@ import type { SkillDeps } from "./skills";
 import { FIRST_DELIVERY_JOB, SURFACE_PLAN_JOB, TEAM_HELLO_JOB } from "./standing";
 import { ROUTE_RELEASED_JOB } from "./steering";
 import { purgeOrgFiles, purgeUserFiles, runMigration, type StorageDeps } from "./storage";
-import { postStretchCard, STRETCH_JOB, type StretchHold } from "./stretch";
 import { forgetReplyWords } from "./support-requests";
 import {
   fallBack,
@@ -803,7 +802,7 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
         // started their runs in the same statement as the message (postPersonMessage).
         const [outside, refused] = await Promise.all([outsideAgents(message), refusedReach(message)]);
         if (message.mentionedAgentIds.length > 0) {
-          // No cap on hand-offs between agents: the stretch's limits hold a run agents start (`startOrJoinRun`).
+          // No cap on hand-offs between agents but the silent depth backstop (`maxHops`) and the budgets.
           const handed = await delegatedAgents(message, outside, { wakeAll: Boolean(actingRoutine) });
           // An agent the run already asked or handed this to (ask_agent, tell_agent) has it: the mention doesn't wake it
           // again, or it would answer the person here too, besides the agent that asked.
@@ -969,10 +968,6 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     [MENTION_REPORT_JOB]: async (job) => {
       const p = job.payload as { replyId: string; triggerId: string; agentId: string; look: number };
       await reportMentionReplies(deps.db, orgOf(job), p, { maxHops: deps.maxHops });
-    },
-    // A stretch's limit held a wake-up: its pause card, with Continuar (ADR 0089).
-    [STRETCH_JOB]: async (job) => {
-      await postStretchCard({ db: deps.db, pubsub: deps.pubsub }, orgOf(job), job.payload as unknown as StretchHold);
     },
     // A vote's time came: it closes and the agent hears the result (ADR 0113).
     [POLL_CLOSE_JOB]: async (job) => {

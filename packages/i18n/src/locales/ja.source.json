@@ -34198,12 +34198,6 @@
   "run.continueRun": {
     "value": "Continue"
   },
-  "run.stepLimit": {
-    "value": "At the step limit"
-  },
-  "run.stuck": {
-    "value": "Stopped because it got stuck"
-  },
   "run.steer.waiting": {
     "value": "{{name}} reads it at the next pause"
   },
@@ -53962,12 +53956,6 @@
     "value": {
       "one": "{{agents}} paused to check with you · used {{percent}}% of the month's budget",
       "other": "{{agents}} paused to check with you · each used {{percent}}% of the month's budget"
-    }
-  },
-  "chat.body.stretch_paused_spend_cost": {
-    "value": {
-      "one": "{{agents}} paused to check with you · used {{amount}} ({{percent}}% of the month's budget)",
-      "other": "{{agents}} paused to check with you · each used {{amount}} ({{percent}}% of the month's budget)"
     }
   },
   "chat.body.memory.proposed": {

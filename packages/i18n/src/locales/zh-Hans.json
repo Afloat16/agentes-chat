@@ -13579,8 +13579,6 @@
     "stopAgent": "停止 {{name}}",
     "stopped": "在这里停止",
     "continueRun": "继续",
-    "stepLimit": "已达到步骤上限",
-    "stuck": "因卡住而停止",
     "steer": {
       "waiting": "{{name}} 会在下次暂停时阅读",
       "computer": "{{name}} 拿到电脑后会阅读",
@@ -21363,7 +21361,6 @@
       "no_reply_limit": "AI 在写回复前就达到了输出上限。它所做的更改在下方。请再次向它要回复。",
       "stretch_paused_runs_other": "{{agents}} 暂停下来，先向你确认再继续",
       "stretch_paused_spend_other": "{{agents}} 暂停下来向你确认 · 每个已用掉本月预算的 {{percent}}%",
-      "stretch_paused_spend_cost_other": "{{agents}} 暂停下来向你确认 · 每个已用掉 {{amount}}（本月预算的 {{percent}}%）",
       "memory": {
         "proposed": "已创建提议：{{text}}",
         "forgot": "记忆已更新：忘记了“{{text}}”。",

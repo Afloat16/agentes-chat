@@ -961,12 +961,6 @@
   "chat.stopped.plain": {
     "value": "Stopped here"
   },
-  "chat.stopped.limit": {
-    "value": "At the step limit"
-  },
-  "chat.stopped.stuck": {
-    "value": "Stopped because it got stuck"
-  },
   "chat.stopped.continue": {
     "value": "Continue"
   },

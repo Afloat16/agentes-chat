@@ -15123,8 +15123,6 @@
     "stopAgent": "Zatrzymaj {{name}}",
     "stopped": "Zatrzymano tutaj",
     "continueRun": "Kontynuuj",
-    "stepLimit": "Osiągnięto limit kroków",
-    "stuck": "Zatrzymane, bo utknęło",
     "steer": {
       "waiting": "{{name}} przeczyta to przy następnej przerwie",
       "computer": "{{name}} przeczyta to, gdy dostanie komputer",
@@ -23358,10 +23356,6 @@
       "stretch_paused_spend_few": "{{agents}} zatrzymują się, żeby sprawdzić to z tobą · każdy zużył {{percent}}% budżetu na ten miesiąc",
       "stretch_paused_spend_many": "{{agents}} zatrzymują się, żeby sprawdzić to z tobą · każdy zużył {{percent}}% budżetu na ten miesiąc",
       "stretch_paused_spend_other": "{{agents}} zatrzymują się, żeby sprawdzić to z tobą · każdy zużył {{percent}}% budżetu na ten miesiąc",
-      "stretch_paused_spend_cost_one": "{{agents}} zatrzymuje się, żeby sprawdzić to z tobą · zużył {{amount}} ({{percent}}% budżetu na ten miesiąc)",
-      "stretch_paused_spend_cost_few": "{{agents}} zatrzymują się, żeby sprawdzić to z tobą · każdy zużył {{amount}} ({{percent}}% budżetu na ten miesiąc)",
-      "stretch_paused_spend_cost_many": "{{agents}} zatrzymują się, żeby sprawdzić to z tobą · każdy zużył {{amount}} ({{percent}}% budżetu na ten miesiąc)",
-      "stretch_paused_spend_cost_other": "{{agents}} zatrzymują się, żeby sprawdzić to z tobą · każdy zużył {{amount}} ({{percent}}% budżetu na ten miesiąc)",
       "memory": {
         "proposed": "Utworzono propozycję: {{text}}",
         "forgot": "Zaktualizowano pamięć: zapomniano „{{text}}”.",

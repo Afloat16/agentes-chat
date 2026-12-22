@@ -70,7 +70,6 @@ import {
   outputTail,
   recentTurn,
   rememberTurn,
-  stepLimitOf,
   stoppedOf,
   turnItems,
   turnOpener,
@@ -967,10 +966,10 @@ describe("an agent's question (ask_user)", () => {
       message({ id: "a6", author: { type: "agent", id: "lodi" }, meta: { actionCard: rule(key) } });
     expect(hidesBody(ruleRow("all"))).toBe(true);
     expect(hidesBody(ruleRow("line"))).toBe(true);
-    // A stretch's pause card says who stopped and why itself (ADR 0089).
+    // An older pause card (ADR 0089) is no card: its words show, a plain past line.
     const paused = { kind: "stretch_paused", state: "paused", reason: "runs", limit: 50, agentIds: ["ada"] };
     expect(hidesBody(message({ id: "a3", author: { type: "agent", id: "dev" }, meta: { actionCard: paused } }))).toBe(
-      true,
+      false,
     );
     const rows = buildRows([message({ id: "p", author: { type: "agent", id: "dev" }, createdAt: at(11) }), asked]);
     expect(rows.filter((r) => r.kind === "message").map((r) => r.kind === "message" && r.grouped)).toEqual([
@@ -1197,22 +1196,6 @@ describe("an agent's turn: nothing drawn while it works, its work kept for the r
     const next = withContinued({ canceled: { byUserId: "u1", text: "Oi" }, other: 1 }, "r2");
     expect(next).toEqual({ canceled: { byUserId: "u1", text: "Oi", continuedRunId: "r2" }, other: 1 });
     expect(stoppedOf(next)?.continuedRunId).toBe("r2");
-  });
-
-  test("a reply at the step limit: whether it was continued, marked in its own meta", () => {
-    expect(stepLimitOf({ stepLimit: {}, bodyCode: "step_limit" })).toEqual({ continuedRunId: null, stuck: false });
-    expect(stepLimitOf({ canceled: { byUserId: "u1" } })).toBeNull();
-    expect(stepLimitOf({})).toBeNull();
-    const next = withContinued({ stepLimit: {}, bodyCode: "step_limit" }, "r3");
-    expect(next).toEqual({ stepLimit: { continuedRunId: "r3" }, bodyCode: "step_limit" });
-    expect(stepLimitOf(next)?.continuedRunId).toBe("r3");
-    expect(stoppedOf(next)).toBeNull();
-  });
-
-  test("a reply of a run that stopped because it got stuck: said apart, and still once it was continued", () => {
-    const stuck = { stepLimit: { stuck: true }, bodyCode: "stuck" };
-    expect(stepLimitOf(stuck)).toEqual({ continuedRunId: null, stuck: true });
-    expect(stepLimitOf(withContinued(stuck, "r4"))).toEqual({ continuedRunId: "r4", stuck: true });
   });
 
   test("a continuation identifies the actual interruption and leaves unrelated metadata alone", () => {

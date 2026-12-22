@@ -15,7 +15,7 @@ import type {
   WorkView,
 } from "@agenteschat/client";
 import { codingAcknowledged, codingTaskId, codingUpdateLabel } from "@agenteschat/client";
-import { actionCardOf, agentProposalOf, costlyProposalOf, stretchCardOf } from "@agenteschat/client/lib/action-cards";
+import { actionCardOf, agentProposalOf, costlyProposalOf } from "@agenteschat/client/lib/action-cards";
 import { type ActivityEntry, barEntries, type barWords, markedPieces, markInk } from "@agenteschat/client/lib/activity";
 import { splitChannelRefs } from "@agenteschat/client/lib/channel-refs";
 import { type RunPosition, runPosition } from "@agenteschat/client/lib/chat";
@@ -829,7 +829,6 @@ export const hidesBody = (m: Message) =>
       cardSaysItAll(m.meta) ||
       secretRequestOf(m.meta) ||
       agentProposalOf(m.meta) ||
-      stretchCardOf(m.meta) ||
       costlyProposalOf(m.meta) ||
       usagePauseCardOf(m.meta) ||
       m.meta?.missionStart ||
@@ -913,7 +912,7 @@ export function mayStopRun(
 
 /** A continuation on any device retires the recovery row. Without permission to continue, help for a failure stays. */
 export function recoveryActions(stop: {
-  limit?: "steps" | "stuck" | "failed";
+  limit?: "failed";
   by: string | null;
   may: boolean;
   continued: string | null;

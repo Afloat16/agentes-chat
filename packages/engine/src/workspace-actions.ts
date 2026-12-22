@@ -1877,7 +1877,7 @@ const stopWorkAction: WorkspaceAction = {
 
 const continueWorkAction: WorkspaceAction = {
   id: "continue_work",
-  does: "Let an agent go on with work it stopped: stopped by a person, at its step limit, or cut off by its AI.",
+  does: "Let an agent go on with work it stopped: stopped by a person, or cut off by its AI.",
   input: { type: "object", properties: { agent: agentRef }, required: ["agent"], additionalProperties: false },
   mode: "now",
   needs: null,

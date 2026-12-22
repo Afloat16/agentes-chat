@@ -13509,8 +13509,6 @@
     "stopAgent_female": "{{name}}を停止",
     "stopped": "ここで停止",
     "continueRun": "続ける",
-    "stepLimit": "ステップ上限に達しました",
-    "stuck": "行き詰まったため停止しました",
     "steer": {
       "waiting": "{{name}}は次の区切りで読みます",
       "computer": "{{name}}はコンピューターが使えるようになったら読みます",
@@ -21285,7 +21283,6 @@
       "no_reply_limit": "AIが返信を書く前に出力の上限に達しました。変更した内容は下にあります。もう一度回答を求めてください。",
       "stretch_paused_runs_other": "{{agents}}は続ける前にあなたに確認するため一時停止しました",
       "stretch_paused_spend_other": "{{agents}}はあなたに確認するため一時停止しました · それぞれ今月の予算の{{percent}}%を使用",
-      "stretch_paused_spend_cost_other": "{{agents}}はあなたに確認するため一時停止しました · それぞれ{{amount}}（今月の予算の{{percent}}%）を使用",
       "memory": {
         "proposed": "提案を作成しました: {{text}}",
         "forgot": "メモリを更新しました: 「{{text}}」を忘れました。",

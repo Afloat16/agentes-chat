@@ -5,7 +5,6 @@ import { textOf } from "@agenteschat/providers";
 import {
   actionHash,
   canonicalJson,
-  createJobHandlers,
   createToolGateway,
   decideApproval,
   decidedByLine,
@@ -928,18 +927,18 @@ describe("approval flow (end to end)", () => {
     expect(gh.executed.map((e) => e.tool)).toEqual(["github_get_pr", "github_merge_pr"]);
   });
 
-  test("tool loops are capped per run", async () => {
+  test("a tool loop that repeats is ended by stuck detection, not by a count of calls", async () => {
     const gh = fakeGithub();
     f = await setup({
       toolSources: [gh.source],
+      judge: (kind) => (kind === "stuck_run" ? 0.9 : undefined),
       reply: () => ({ chunks: [], toolUses: [{ name: "github_get_pr", input: { repo: "a/b", pr: 1 } }] }),
     });
     await grantScopes(f.db, f.org.id, f.agent.id, ALL_GITHUB_SCOPES);
     await post(f, "@dev loop forever");
-    await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, maxToolTurns: 4 }));
+    await drainOutbox(f.db, f.handlers);
     const [run] = await f.db.select().from(schema.agentRuns);
-    // It ends saying it ran out of steps, with Continuar, never as a failure (step-limit.test.ts). A judge that
-    // reads it as stuck stops it sooner (stuck.test.ts).
-    expect([run?.status, run?.error, run?.turns]).toEqual(["done", null, 4]);
+    // Stuck at its 3rd call, stuck again at its 6th, two calls to say where it stands (stuck.test.ts): never a failure.
+    expect([run?.status, run?.error, run?.turns]).toEqual(["done", null, 8]);
   });
 });

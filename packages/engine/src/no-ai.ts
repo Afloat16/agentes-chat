@@ -22,7 +22,6 @@ import { inChannelRun } from "./run-scope";
 import { bodyCode } from "./run-tools";
 import { type AgentRun, NO_AI, replyThreadOf, runErrorDetail } from "./runs";
 import { assertCanWork, billingHold } from "./standing";
-import { continueStretch, stretchCardOf } from "./stretch";
 import { redactCredentials } from "./tool-detail";
 import { continueUsagePause, usagePauseCardOf } from "./usage-pause";
 import { withWikiLinks } from "./wiki-links";
@@ -548,7 +547,7 @@ async function runRoutineAgain(deps: AnswerNowDeps, userId: string, orgId: strin
  * copy of the message); a failed one it can't restart (long work, background) isn't returned. The
  * same people as "Continuar" (`mayStopRun`). 409 `ai.still_missing` while there's still none;
  * 403 `audience.*` when the agent no longer answers who asked; pressed again, it returns what answers the
- * message. On a stretch's pause card it is that card's Continuar (`continueStretch`, ADR 0089).
+ * message.
  */
 export async function answerNow(
   deps: AnswerNowDeps,
@@ -567,8 +566,6 @@ export async function answerNow(
     : (await requireChannelAccess(deps.db, userId, orgId, message.channelId)).membership;
   // Refused here, first: a key saved earlier reads as ready, and the restarted run would only be refused again.
   await assertCanWork(deps.db, orgId);
-  const paused = message.authorType === "agent" ? stretchCardOf(message.meta) : null;
-  if (paused) return continueStretch(deps, userId, membership, message, paused);
   if (usage) return continueUsagePause(deps, userId, membership, message, usage);
   const card = noAiCardOf(message);
   if (card?.routineId) return runRoutineAgain(deps, userId, orgId, card);

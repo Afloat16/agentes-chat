@@ -25,6 +25,7 @@ import {
   type RunAuthority,
   replyPolicyFor,
   runAuthorityById,
+  stopError,
   type ToolContext,
   type ToolSource,
   taskNotice,
@@ -419,7 +420,7 @@ describe("work that comes back goes on for the person behind it", () => {
 
   test("Continuar keeps the person who wrote into the stopped run behind the work", async () => {
     f = await setup();
-    // A run its own line started, that Ana wrote into while it worked, ended at its step limit.
+    // A run its own line started, that Ana wrote into while it worked, stopped by her.
     const own = await agentLine("Lembrete: revisar o PR #12.");
     const [stopped] = await f.db
       .insert(schema.agentRuns)
@@ -431,7 +432,8 @@ describe("work that comes back goes on for the person behind it", () => {
         triggerMessageId: own.id,
         trigger: "mention",
         hop: 1,
-        status: "done",
+        status: "canceled",
+        error: stopError({ type: "person", id: f.owner.id }),
         transcript: {
           system: [{ text: "You are Dev." }],
           messages: [{ role: "assistant", content: [{ type: "text", text: "Revisei metade do PR." }] }],
@@ -449,7 +451,7 @@ describe("work that comes back goes on for the person behind it", () => {
       threadId: own.id,
       author: { type: "agent", agentId: f.agent.id, runId: stopped.id, hop: 1 },
       body: "Revisei metade do PR.",
-      meta: { stepLimit: {} },
+      meta: { canceled: { byUserId: f.owner.id } },
     });
     await f.db.update(schema.agentRuns).set({ replyMessageId: reply.id }).where(eq(schema.agentRuns.id, stopped.id));
     expect((await howItWorks(stopped.id)).behind).toEqual({ kind: "person", personId: f.owner.id });

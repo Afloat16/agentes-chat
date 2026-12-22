@@ -430,8 +430,6 @@
     "stopped": {
       "by": "{{name}} zatrzymał(a) tutaj",
       "plain": "Zatrzymano tutaj",
-      "limit": "Osiągnięto limit kroków",
-      "stuck": "Zatrzymano, bo praca utknęła",
       "continue": "Kontynuuj",
       "failed": "Nie udało się kontynuować. Spróbuj ponownie."
     },

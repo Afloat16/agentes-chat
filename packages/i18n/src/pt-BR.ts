@@ -15025,8 +15025,6 @@ export const ptBR = {
     stopAgent_female: "Parar a {{name}}",
     stopped: "Parou aqui",
     continueRun: "Continuar",
-    stepLimit: "No limite de passos",
-    stuck: "Parou porque travou",
     steer: {
       waiting: "{{name}} lê na próxima pausa",
       computer: "{{name}} lê quando conseguir o computador",
@@ -23132,10 +23130,6 @@ export const ptBR = {
       stretch_paused_spend_one: "{{agents}} parou para checar com você · usou {{percent}}% do orçamento do mês",
       stretch_paused_spend_other:
         "{{agents}} pararam para checar com você · cada um usou {{percent}}% do orçamento do mês",
-      stretch_paused_spend_cost_one:
-        "{{agents}} parou para checar com você · usou {{amount}} ({{percent}}% do orçamento do mês)",
-      stretch_paused_spend_cost_other:
-        "{{agents}} pararam para checar com você · cada um usou {{amount}} ({{percent}}% do orçamento do mês)",
       memory: {
         proposed: "Proposta criada: {{text}}",
         forgot: 'Memória atualizada: esqueci "{{text}}".',

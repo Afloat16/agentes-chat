@@ -432,8 +432,6 @@ export const featureKeysPtBR = {
     stopped: {
       by: "{{name}} parou aqui",
       plain: "Parou aqui",
-      limit: "No limite de passos",
-      stuck: "Parou porque travou",
       continue: "Continuar",
       failed: "Não deu para continuar. Tente de novo.",
     },

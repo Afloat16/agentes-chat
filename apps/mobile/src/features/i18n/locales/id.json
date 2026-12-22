@@ -388,8 +388,6 @@
     "stopped": {
       "by": "{{name}} menghentikannya di sini",
       "plain": "Berhenti di sini",
-      "limit": "Mencapai batas langkah",
-      "stuck": "Berhenti karena macet",
       "continue": "Lanjutkan",
       "failed": "Tidak bisa melanjutkan. Coba lagi."
     },

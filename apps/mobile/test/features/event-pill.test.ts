@@ -61,9 +61,7 @@ describe("one stop, one pill", () => {
     expect(recoveryActions({ ...stop, movedOn: true })?.showContinue).toBe(false);
     expect(recoveryActions({ ...stop, may: false })?.showContinue).toBe(false);
     expect(recoveryActions({ ...stop, by: null })?.showContinue).toBe(false);
-    for (const limit of ["steps", "stuck", "failed"] as const) {
-      expect(recoveryActions({ ...stop, by: null, limit })?.showContinue).toBe(true);
-    }
+    expect(recoveryActions({ ...stop, by: null, limit: "failed" })?.showContinue).toBe(true);
   });
 
   test("a provider failure keeps its other actions until a continuation arrives, even on another device", () => {

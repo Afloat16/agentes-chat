@@ -14512,8 +14512,6 @@
     "stopAgent_female": "Detener a {{name}}",
     "stopped": "Se detuvo aquí",
     "continueRun": "Continuar",
-    "stepLimit": "En el límite de pasos",
-    "stuck": "Se detuvo porque se trabó",
     "steer": {
       "waiting": "{{name}} lo lee en la próxima pausa",
       "computer": "{{name}} lo lee cuando tenga la computadora",
@@ -22579,9 +22577,6 @@
       "stretch_paused_spend_one": "{{agents}} se detuvo para consultarte · usó el {{percent}}% del presupuesto del mes",
       "stretch_paused_spend_many": "{{agents}} se detuvieron para consultarte · cada uno usó el {{percent}}% del presupuesto del mes",
       "stretch_paused_spend_other": "{{agents}} se detuvieron para consultarte · cada uno usó el {{percent}}% del presupuesto del mes",
-      "stretch_paused_spend_cost_one": "{{agents}} se detuvo para consultarte · usó {{amount}} ({{percent}}% del presupuesto del mes)",
-      "stretch_paused_spend_cost_many": "{{agents}} se detuvieron para consultarte · cada uno usó {{amount}} ({{percent}}% del presupuesto del mes)",
-      "stretch_paused_spend_cost_other": "{{agents}} se detuvieron para consultarte · cada uno usó {{amount}} ({{percent}}% del presupuesto del mes)",
       "memory": {
         "proposed": "Propuesta creada: {{text}}",
         "forgot": "Memoria actualizada: olvidé \"{{text}}\".",

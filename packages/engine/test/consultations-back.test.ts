@@ -4,7 +4,6 @@ import { type ModelRequest, systemText } from "@agenteschat/providers";
 import type { FakeReply } from "@agenteschat/providers/testing";
 import {
   type AgentRun,
-  answerNow,
   answerQuestion,
   CONSULTATION_HUNG_MS,
   CONSULTATION_TTL_MS,
@@ -34,11 +33,8 @@ import {
   postPersonMessage,
   releaseInbox,
   reportHandOffs,
-  STRETCH,
   sendNote,
   startNoteRun,
-  startOrJoinRun,
-  stretchCardOf,
   type ToolContext,
   taskNotice,
   wakesLater,
@@ -1551,65 +1547,6 @@ describe("tell_agent: what comes of work handed off comes back by itself (ADR 00
     expect(events.slice(mark)).toContainEqual(expect.objectContaining({ type: "agent.consultation", runId: dev.id }));
     // QA still waits on what it handed on: Max's "never got to it" waits to go out with the rest.
     expect(await notesBack()).toEqual([]);
-  });
-
-  test("a note the stretch held is taken by the run Continuar starts, and its result comes back", async () => {
-    f = await setup({
-      askAgent: true,
-      judge: notesMatter,
-      reply: (req) => (youAre(req, "Infra") ? answer("Feito: fila limpa.") : answer("ok")),
-    });
-    const infra = await addInfra();
-    const dev = await devRun("@dev pede ao infra para limpar a fila");
-    // Ana's stretch is at its limit: agents already started 50 runs on their own.
-    await f.db.insert(schema.agentRuns).values(
-      Array.from({ length: STRETCH.runs }, () => ({
-        orgId: f.org.id,
-        agentId: f.agent.id,
-        channelId: f.general.id,
-        threadRootId: dev.threadRootId,
-        triggerMessageId: Bun.randomUUIDv7(),
-        trigger: "mention" as const,
-        hop: 2,
-        stretchId: dev.stretchId,
-        status: "done" as const,
-      })),
-    );
-    const dm = await openAgentDm(f.db, f.org.id, f.agent.id, infra.id);
-    const id = Bun.randomUUIDv7();
-    // Past the tool's own check, the wake-up is held (another wake-up took the last run meanwhile).
-    await f.db.transaction(async (tx) => {
-      const note = await insertMessage(tx, {
-        orgId: f.org.id,
-        channelId: dm.id,
-        author: { type: "agent", agentId: f.agent.id, runId: dev.id, hop: dev.hop },
-        body: "Limpa a fila de jobs.",
-        meta: { agentNote: { runId: dev.id }, consultation: { id } },
-      });
-      expect(await startOrJoinRun(tx, note, infra.id, "dm")).toBeNull();
-      await tx.insert(schema.agentConsultations).values({
-        id,
-        orgId: f.org.id,
-        kind: "note",
-        askerRunId: dev.id,
-        askerAgentId: f.agent.id,
-        targetAgentId: infra.id,
-        channelId: dm.id,
-        messageId: note.id,
-        targetRunId: null,
-        waitId: `async:${Bun.randomUUIDv7()}`,
-        question: note.body,
-        chain: [f.agent.id],
-        expiresAt: new Date(Date.now() + CONSULTATION_TTL_MS),
-      });
-    });
-    await drainOutbox(f.db, f.handlers);
-    const card = (await f.db.select().from(schema.messages)).find((m) => stretchCardOf(m.meta));
-    if (!card) throw new Error("no card");
-    const go = await answerNow({ db: f.db, pubsub: f.pubsub, gateway: f.gateway }, f.owner.id, f.org.id, card.id);
-    expect((await consultations())[0]?.targetRunId).toBe(go.runs[0]?.runId ?? "");
-    await drainOutbox(f.db, f.handlers);
-    expect((await consultations())[0]).toMatchObject({ status: "answered", answer: "Feito: fila limpa." });
   });
 
   test("a note sent before notes were rows still comes back as before; one with a row never comes back that way", async () => {

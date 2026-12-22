@@ -14585,8 +14585,6 @@
     "stopAgent_female": "Arrêter {{name}}",
     "stopped": "Arrêté ici",
     "continueRun": "Continuer",
-    "stepLimit": "Limite d'étapes atteinte",
-    "stuck": "Arrêté car il était bloqué",
     "steer": {
       "waiting": "{{name}} le lira à la prochaine pause",
       "computer": "{{name}} le lira dès qu'il aura l'ordinateur",
@@ -22669,9 +22667,6 @@
       "stretch_paused_spend_one": "{{agents}} s'est arrêté pour faire le point avec vous · a utilisé {{percent}} % du budget du mois",
       "stretch_paused_spend_many": "{{agents}} se sont arrêtés pour faire le point avec vous · chacun a utilisé {{percent}} % du budget du mois",
       "stretch_paused_spend_other": "{{agents}} se sont arrêtés pour faire le point avec vous · chacun a utilisé {{percent}} % du budget du mois",
-      "stretch_paused_spend_cost_one": "{{agents}} s'est arrêté pour faire le point avec vous · a utilisé {{amount}} ({{percent}} % du budget du mois)",
-      "stretch_paused_spend_cost_many": "{{agents}} se sont arrêtés pour faire le point avec vous · chacun a utilisé {{amount}} ({{percent}} % du budget du mois)",
-      "stretch_paused_spend_cost_other": "{{agents}} se sont arrêtés pour faire le point avec vous · chacun a utilisé {{amount}} ({{percent}} % du budget du mois)",
       "memory": {
         "proposed": "Proposition créée : {{text}}",
         "forgot": "Mémoire mise à jour : « {{text}} » oublié.",

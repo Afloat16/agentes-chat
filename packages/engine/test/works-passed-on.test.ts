@@ -660,36 +660,22 @@ test("a turn a work's own notice starts is for the person who asked the work: it
   expect(told.map((n) => n.kind)).toEqual(["agent_reply"]);
 });
 
-test("a work that ends at its step cap keeps what its asker passed on to it and it never read, for Continuar", async () => {
-  f = await setup({
-    workTools: true,
-    reply: (req) => (lastText(req).includes("posta o resumo") ? steerTo(req) : { chunks: ["Passei para o trabalho."] }),
+test("a work that fails keeps what its asker passed on to it and it never read, for Continuar", async () => {
+  f = await setup({ workTools: true });
+  const { run, asked } = await passedOn();
+  const failed = await finishRun(run.id, {
+    status: "failed",
+    error: "provider_error: down@Claude: overloaded",
+    transcript: TRANSCRIPT,
   });
-  const run = await working("@dev roda a migração da cobrança");
-  await f.db.update(schema.agentRuns).set({ turns: 1 }).where(eq(schema.agentRuns.id, run.id));
-  const { anchor } = await moved(run, { title: "Migração" });
-  await f.db.delete(schema.outbox).where(eq(schema.outbox.kind, "agent_run.execute"));
-  const steering = answerSteering(f, run);
-  const asked = await ask("depois posta o resumo no #time", anchor.id);
-  await drainOutbox(f.db, f.handlers);
-  steering.close();
-  // Its next step is past its cap: it ends there, its inbox unread. The reply turn's own message can't start a run.
-  await f.db.update(schema.agentRuns).set({ turns: 200 }).where(eq(schema.agentRuns.id, run.id));
-  await enqueue(f.db, {
-    orgId: f.org.id,
-    kind: "agent_run.execute",
-    payload: { runId: run.id },
-    dedupeKey: `agent_run.execute:${run.id}:again`,
-  });
-  await drainOutbox(f.db, f.handlers);
-  expect((await works())[0]?.status).toBe("failed");
+  expect((await endWork(deps(), failed, "failed"))?.status).toBe("failed");
   expect(await followUpJobs()).toEqual([]);
   const stopped = await runById(run.id);
   expect(stopped?.pendingMessageIds).toEqual([]);
-  expect(stopped?.transcript?.unreadAsks).toEqual([asked.id]);
+  expect(stopped?.transcript?.unreadAsks).toEqual([asked]);
 
   const continued = await continueRun(deps(), f.owner.id, f.org.id, run.id);
-  expect((await runById(continued.runId))?.pendingMessageIds).toEqual([asked.id]);
+  expect((await runById(continued.runId))?.pendingMessageIds).toEqual([asked]);
 });
 
 test("a failed work's asks go on with Continuar, and its done end then follows them all up once", async () => {

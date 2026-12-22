@@ -402,8 +402,6 @@
     "stopped": {
       "by": "{{name}} burada durdurdu",
       "plain": "Burada durdu",
-      "limit": "Adım sınırına ulaştı",
-      "stuck": "Takıldığı için durdu",
       "continue": "Devam et",
       "failed": "Devam edilemedi. Tekrar deneyin."
     },

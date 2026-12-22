@@ -189,9 +189,9 @@ test("a permission prompt that let a command run is no call of its own; one that
 
   // Our own rule turning a call down on purpose is final, like a safety refusal.
   const toolUseId = crypto.randomUUID();
-  await addRunStep(f.db, run, "tool_call", { toolUseId, name: "tell_agent", input: { message: "go on" } });
-  const refusal = { content: "You and the other agents did what you may do.", isError: true };
-  await addRunStep(f.db, run, "tool_result", { toolUseId, ...refusal, data: { code: "stretch.limit" } });
+  await addRunStep(f.db, run, "tool_call", { toolUseId, name: "create_skill", input: { name: "deploy" } });
+  const refusal = { content: "A skill can't be made in a turn that read outside content.", isError: true };
+  await addRunStep(f.db, run, "tool_result", { toolUseId, ...refusal, data: { code: "skill.outside_content" } });
   const ruled = (await triedCalls(f.db, run)).filter((l) => l.includes("→ failed: "));
   expect(ruled).toHaveLength(1);
   expect(ruled[0]?.startsWith(RULE_TAG)).toBe(true);

@@ -766,7 +766,7 @@ export const UNREQUESTED_OPEN_PER_SLOT = 5;
  * Whether an agent already has as many unrequested runs going as its settings allow. The cap bounds runs at work
  * (queued or running): one parked on a person, an approval, its plan or its computer doesn't block the next item. Parked
  * ones still count toward a looser ceiling (`UNREQUESTED_OPEN_PER_SLOT`), so a burst of distinct items can't open a card
- * for a person each. Separate items each root their own stretch, so the stretch limits don't bound this.
+ * for a person each.
  */
 async function unrequestedAtCap(db: Executor, orgId: string, agentId: string) {
   const [agent] = await db

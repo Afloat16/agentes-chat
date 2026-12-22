@@ -351,52 +351,31 @@ describe("in the channel", () => {
     expect(within(line()).queryByRole("button", { name: "Continuar" })).toBeNull();
   });
 
-  test("a reply at the step limit says so in my language, with Continuar", async () => {
+  test("an older reply at the step limit, or a run that stopped stuck: a plain past line, no Continuar", async () => {
     const state = seedState();
-    state.messages.push({
-      id: "m-limit",
-      channelId: ENG_ID,
-      threadId: null,
-      author: { type: "agent", id: ADA_ID },
-      body: "I ran out of steps before finishing.",
-      mentionedAgentIds: [],
-      agentRunId: "r-limit",
-      meta: { bodyCode: "step_limit", stepLimit: {} },
-      createdAt: new Date().toISOString(),
-    } as Message);
+    const reply = (id: string, body: string, meta: Record<string, unknown>, minute: number) =>
+      ({
+        id,
+        channelId: ENG_ID,
+        threadId: null,
+        author: { type: "agent", id: ADA_ID },
+        body,
+        mentionedAgentIds: [],
+        agentRunId: `r-${id}`,
+        meta,
+        createdAt: new Date(Date.now() - (10 - minute) * 60_000).toISOString(),
+      }) as Message;
+    state.messages.push(
+      reply("m-limit", "I ran out of steps before finishing.", { bodyCode: "step_limit", stepLimit: {} }, 0),
+      reply("m-stuck", "I got stuck and stopped before finishing.", { bodyCode: "stuck" }, 1),
+    );
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(5);
-    const msg = screen().getByText("Meus passos acabaram antes de eu terminar.").closest(".ac-msg") as HTMLElement;
-    const line = msg.querySelector(".run-canceled") as HTMLElement;
-    expect(line.textContent).toContain("No limite de passos");
-    await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Continuar" })));
-    await settle(3);
-    expect(state.calls.find((c) => c.method === "agents.continueRun")?.args).toEqual([ORG_ID, "r-limit"]);
-    expect(within(msg).queryByRole("button", { name: "Continuar" })).toBeNull();
-  });
-
-  test("a reply of a run that stopped because it got stuck says so in my language, with Continuar", async () => {
-    const state = seedState();
-    state.messages.push({
-      id: "m-stuck",
-      channelId: ENG_ID,
-      threadId: null,
-      author: { type: "agent", id: ADA_ID },
-      body: "I got stuck and stopped before finishing.",
-      mentionedAgentIds: [],
-      agentRunId: "r-stuck",
-      meta: { bodyCode: "stuck", stepLimit: { stuck: true } },
-      createdAt: new Date().toISOString(),
-    } as Message);
-    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
-    await settle(5);
-    const msg = screen().getByText("Travei e parei antes de terminar.").closest(".ac-msg") as HTMLElement;
-    const line = msg.querySelector(".run-canceled") as HTMLElement;
-    expect(line.textContent).toContain("Parou porque travou");
-    expect(line.textContent).not.toContain("No limite de passos");
-    await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Continuar" })));
-    await settle(3);
-    expect(state.calls.find((c) => c.method === "agents.continueRun")?.args).toEqual([ORG_ID, "r-stuck"]);
+    for (const words of ["Meus passos acabaram antes de eu terminar.", "Travei e parei antes de terminar."]) {
+      const msg = screen().getByText(words).closest(".ac-msg") as HTMLElement;
+      expect(msg.querySelector(".run-canceled")).toBeNull();
+      expect(within(msg).queryByRole("button", { name: "Continuar" })).toBeNull();
+    }
   });
 
   test("Parar on a run that already finished (409 run_finished): the row just goes away", async () => {
