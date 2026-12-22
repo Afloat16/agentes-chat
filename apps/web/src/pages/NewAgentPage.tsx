@@ -36,6 +36,7 @@ import {
   brainPickValue,
   needsOwnSignIn,
   newPlanAccountOption,
+  ownSignInOption,
   planAccountOption,
 } from "@agenteschat/client/lib/brain-picker";
 import { type ConnectedItem, itemName, personalAllowed } from "@agenteschat/client/lib/connected";
@@ -510,19 +511,25 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
   };
   const connectedHere = optionsBefore ? newPlanAccountOption(brainOptions, optionsBefore) : undefined;
   // A plan account of mine that can think for it (one connected in place from the model step, or before I had any
-  // agent), with nothing else to think with or no last setup to start from: the agent thinks with it. A default, not
-  // a pick: another owner drops it.
+  // agent), else a computer of mine whose Claude Code or Codex is signed in on its own, with nothing else to think
+  // with or no last setup to start from: the agent thinks with it. A default, not a pick: another owner drops it.
   const ownPlan =
     connectedHere ??
     (connectAfter || (!aiPicked && plan === null && connectPlan === null && startOf(me.user.id) === null)
-      ? planAccountOption(brainOptions)
+      ? (planAccountOption(brainOptions) ??
+        (owner === me.user.id ? ownSignInOption(brainOptions, aiAccounts.data?.computers) : undefined))
       : undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once an account shows up, after what it starts with
   useEffect(() => {
     const p = ownPlan?.pick;
-    if (!startsReady || !started.current || !p || !("accountId" in p) || !p.accountId) return;
+    if (!startsReady || !started.current || !p || p.kind === "model" || p.kind === "connect") return;
     setModel(AUTO);
-    setPlan({ kind: p.kind, machineId: p.machineId, accountId: p.accountId, label: p.account, model: AUTO });
+    setPlan({
+      kind: p.kind,
+      machineId: p.machineId,
+      ...(p.accountId ? { accountId: p.accountId, label: p.account } : {}),
+      model: AUTO,
+    });
   }, [ownPlan?.value, startsReady]);
   const check: DraftCheck = {
     role,

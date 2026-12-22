@@ -4218,6 +4218,7 @@ export const ptBR = {
     action: "Conectar",
     locked: "Quem conecta a IA de {{name}}: um admin, com uma chave de API, ou {{owner}}, com o próprio plano.",
     lockedAdmins: "Só um admin pode conectar uma IA.",
+    useOwn: "Usar {{plan}} em {{computer}}",
     /** The agent's owner is a role: whoever holds it connects the AI too. */
     lockedRole: "Quem conecta a IA de {{name}}: um admin ou quem tem {{role}}.",
     lockedOwner: "Só o dono do agente conecta um plano para ele.",

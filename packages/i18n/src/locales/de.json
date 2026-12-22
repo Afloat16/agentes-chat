@@ -3896,6 +3896,7 @@
     "action": "Verbinden",
     "locked": "Wer die KI von {{name}} verbindet: ein Admin, mit einem API-Schlüssel, oder {{owner}}, mit dem eigenen Abo.",
     "lockedAdmins": "Nur ein Admin kann eine KI verbinden.",
+    "useOwn": "{{plan}} auf {{computer}} nutzen",
     "lockedRole": "Wer die KI von {{name}} verbindet: ein Admin oder Personen mit der Rolle {{role}}.",
     "lockedOwner": "Nur die Person, der der Agent gehört, verbindet ein Abo für ihn.",
     "rightHand": {

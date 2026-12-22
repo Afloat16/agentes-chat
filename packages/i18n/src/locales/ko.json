@@ -3719,6 +3719,7 @@
     "action": "연결",
     "locked": "{{name}}의 AI를 연결할 수 있는 사람: API 키로는 관리자, 자기 요금제로는 {{owner}} 님.",
     "lockedAdmins": "관리자만 AI를 연결할 수 있어요.",
+    "useOwn": "{{computer}}의 {{plan}} 사용",
     "lockedRole": "{{name}}의 AI를 연결할 수 있는 사람: 관리자 또는 {{role}} 역할이 있는 사람.",
     "lockedOwner": "에이전트 소유자만 플랜을 연결할 수 있어요.",
     "rightHand": {

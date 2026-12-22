@@ -610,10 +610,12 @@ describe("Criar agente: what gets created", () => {
     await startAs("Assistente");
     await proceed(4);
     expect(title()).toBe("Modelo e orçamento");
-    // No key: the API can't think, and Codex isn't on any computer. Nothing blocks: Connect is right here.
+    // No key and Codex on no computer, but his Mac mini's Claude Code is signed in on its own: it starts there, with
+    // nothing to connect first.
+    expect(brainBox().textContent).toStartWith("Plano do Claude");
     expect(
-      screen().getByText("O workspace ainda não tem uma IA. Conecte uma agora, ou crie o agente e conecte depois."),
-    ).toBeTruthy();
+      screen().queryByText("O workspace ainda não tem uma IA. Conecte uma agora, ou crie o agente e conecte depois."),
+    ).toBeNull();
     const list = await openBrain();
     expect(optionsIn(list, "Plano do ChatGPT")[0]?.textContent).toBe("ChatGPTIndisponível");
     expect(optionsIn(list, "Plano do ChatGPT")[0]?.getAttribute("aria-disabled")).toBe("true");

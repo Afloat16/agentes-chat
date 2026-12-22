@@ -48,6 +48,7 @@ import {
   noAiReceiptLine,
   noAiStatusKey,
   onlyOwnerReplies,
+  ownSignInElsewhere,
   ownSignInFor,
   PLAN_CHOICES,
   type PlanChoice,
@@ -135,6 +136,36 @@ const MAC: AiComputer = {
   keys: true,
   brains: { claude_code: true, codex: true },
 };
+
+describe("ownSignInElsewhere: one click onto a computer of the owner's whose CLI is signed in", () => {
+  const server: AiComputer = { ...MAC, machineId: "host", name: "Server", mine: false };
+  const signedIn: AiComputer = { ...MAC, own: { claude_code: { plan: "max" }, codex: {} } };
+  const at = (patch: Partial<Parameters<typeof ownSignInElsewhere>[0]> = {}) =>
+    ownSignInElsewhere({
+      agent: { ownerUserId: "u1" },
+      meId: "u1",
+      computers: [server, signedIn],
+      edition: "selfhost",
+      ...patch,
+    });
+
+  test("the owner's own signed-in computer, Claude Code first unless the card asked for ChatGPT", () => {
+    expect(at()).toEqual({ machineId: "m1", name: "MacBook", kind: "claude_code" });
+    expect(at({ kind: "codex" })).toEqual({ machineId: "m1", name: "MacBook", kind: "codex" });
+    expect(at({ computers: [server, { ...MAC, own: { codex: {} } }] })?.kind).toBe("codex");
+  });
+
+  test("nothing where it couldn't think: offline, not signed in, not the viewer's, another person's agent, the right hand, the Cloud", () => {
+    expect(at({ computers: [server, { ...signedIn, online: false }] })).toBeNull();
+    expect(at({ computers: [server, MAC] })).toBeNull();
+    expect(at({ computers: [{ ...signedIn, mine: false }] })).toBeNull();
+    expect(at({ agent: { ownerUserId: "u2" } })).toBeNull();
+    // The right hand is the workspace owner's, but the server never moves it to a computer.
+    expect(at({ agent: { ownerUserId: "u1", builtin: "right_hand" } })).toBeNull();
+    expect(at({ edition: "cloud" })).toBeNull();
+    expect(at({ edition: null })).toBeNull();
+  });
+});
 
 const gate = (patch: Partial<Parameters<typeof planGate>[0]> = {}) =>
   planGate({ choice: "claude", edition: "selfhost", setup: null, brain: brain(), computer: MAC, ...patch });

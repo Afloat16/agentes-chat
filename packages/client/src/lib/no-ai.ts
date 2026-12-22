@@ -1,5 +1,6 @@
 import { CLI_UPDATE_COMMAND } from "@agenteschat/providers/cli-floors";
 import type { TFunction } from "i18next";
+import type { ApiClient } from "../api/client";
 import type {
   Agent,
   AgentBrain,
@@ -716,6 +717,55 @@ export const freePlanAccount = <
  */
 export const ownSignInFor = (choice: PlanChoice, brain: AgentBrain | undefined, computer: AiComputer | undefined) =>
   !isPlanId(choice) && ownSignInReady(brain, computer, kindOf(choice));
+
+/** A computer the viewer connected whose own Claude Code or Codex sign-in can think for their agent there. */
+export interface OwnSignInElsewhere {
+  machineId: string;
+  name: string;
+  kind: "claude_code" | "codex";
+}
+
+/**
+ * The one-click way out of "no AI" on a self-hosted server (`thinkOnOwnSignIn`): a computer the viewer connected,
+ * online, whose Claude Code or Codex is signed in on its own (`AiComputer.own`, which only whoever connected it sees).
+ * New agents live on the server's own computer, where usually no CLI is signed in, and a computer's own sign-in thinks
+ * only for its pairer's agents on that computer: so only for the agent's owner. Not on the Cloud, where agents live on
+ * the workspace's computer only (`mayBeHome`). Not for the right hand: the server refuses to move it, and each
+ * person's own computer's sign-in already thinks for them there (`thinkingAgent`). `kind` (the plan the card asked
+ * for) goes first.
+ */
+export function ownSignInElsewhere({
+  agent,
+  meId,
+  computers,
+  edition,
+  kind,
+}: {
+  agent: Pick<Agent, "ownerUserId" | "builtin"> | undefined;
+  meId: string | null | undefined;
+  computers: readonly AiComputer[] | undefined;
+  edition: Edition | null;
+  kind?: MachineAccountKind | null;
+}): OwnSignInElsewhere | null {
+  if (edition !== "selfhost" || !meId || agent?.ownerUserId !== meId || isRightHand(agent)) return null;
+  const kinds = kind === "codex" ? (["codex", "claude_code"] as const) : (["claude_code", "codex"] as const);
+  for (const k of kinds) {
+    const c = computers?.find((c) => c.mine && c.online && c.brains[k] && c.own?.[k] !== undefined);
+    if (c) return { machineId: c.machineId, name: c.name, kind: k };
+  }
+  return null;
+}
+
+/** The agent onto that computer's own sign-in (`ownSignInElsewhere`): its computer first, then who thinks. */
+export async function thinkOnOwnSignIn(
+  api: Pick<ApiClient, "sandbox" | "agents">,
+  orgId: string,
+  agentId: string,
+  to: Pick<OwnSignInElsewhere, "machineId" | "kind">,
+) {
+  await api.sandbox.setTarget(orgId, agentId, to.machineId);
+  return api.agents.setBrain(orgId, agentId, { brain: to.kind, account: null });
+}
 
 /** A plan tile reads dimmed when its plan can't sign in there at all (it still opens its panel, which says why). */
 export const gateDims = (gate: PlanGate) =>

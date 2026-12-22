@@ -669,6 +669,12 @@ describe("the agent's AI", () => {
     );
   });
 
+  test("self-host: the one-press move to the owner's own signed-in computer reads as the web's", async () => {
+    // Which computer and whether it may are pinned by the client's tests of `ownSignInElsewhere`.
+    const pt = await translator("pt-BR");
+    expect(pt("noAi.useOwn", { plan: "Claude", computer: "MacBook" })).toBe("Usar Claude em MacBook");
+  });
+
   test("nothing to pick on someone else's computer says who adds sign-ins there; Conectar opens on the agent's plan", async () => {
     const read = (path: string) => Bun.file(new URL(`../../src/${path}`, import.meta.url).pathname).text();
     const [screen, grouped, card, connect, profile] = await Promise.all([
@@ -688,7 +694,7 @@ describe("the agent's AI", () => {
     // Still waiting, a waiting pill (its sentence wraps to two or three lines on a phone): the breathing mark and
     // Connect tinted for who may connect, a quiet bolt and who can for anyone else.
     expect(card).toMatch(
-      /<AskWaiting\s+forMe=\{action !== null\}\s+mark="bolt"\s+words=\{title\}\s+actions=\{action\}\s+below=\{action \|\| fix === "retry" \? null : locked\}\s+\/>/,
+      /<AskWaiting\s+forMe=\{action !== null\}\s+mark="bolt"\s+words=\{title\}\s+actions=\{ownAction \? \[ownAction, action\] : action\}\s+below=\{action \|\| fix === "retry" \? null : locked\}\s+\/>/,
     );
     // No kit button in the pill: the only ones in the file are the kept card's, a house note (the plan hold), where
     // Conectar is again only for who may connect and anyone else reads who can.
@@ -1350,9 +1356,12 @@ describe("the agent's AI", () => {
     expect(screen).toMatch(/<AiChoiceFields\s+target=\{NEW_AGENT\}/);
     expect(screen).toContain("onChange={(next) => editNewAgent({ aiPick: next, optionsBefore: null })}");
     expect(screen).not.toContain('from "./brain-pick"');
-    // No last setup: a plan account of mine (one connected before I had an agent) thinks for it, as on the web.
+    // No last setup: a plan account of mine (one connected before I had an agent) thinks for it, as on the web, else
+    // a computer of mine whose Claude Code or Codex is signed in on its own.
     expect(screen).toContain("(proposed || start ? null : (ownPlan ?? null))");
-    expect(screen).toContain("const ownPlan = planAccountOption(brainOptions);");
+    expect(screen).toContain(
+      "const ownPlan = planAccountOption(brainOptions) ?? ownSignInOption(brainOptions, aiAccounts.data?.computers);",
+    );
   });
 
   test("Criar agente's one AI choice: what it shows first, and what a pick sends, as the web's", () => {

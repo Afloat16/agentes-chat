@@ -9566,6 +9566,9 @@
   "noAi.lockedAdmins": {
     "value": "Only an admin can connect an AI."
   },
+  "noAi.useOwn": {
+    "value": "Use {{plan}} on {{computer}}"
+  },
   "noAi.lockedRole": {
     "value": "Who connects {{name}}'s AI: an admin or whoever holds {{role}}."
   },
