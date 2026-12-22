@@ -428,6 +428,42 @@ describe("one device's media through the forwarding unit", () => {
   });
 });
 
+describe("how long a description waits for network routes", () => {
+  /** A join whose gathering never ends, as where a TURN address doesn't answer. */
+  const join = (gatherMs: number) => {
+    const server = fakeSfuServer([track("u:bo", "mic")]);
+    const peer = new FakePeer<Track>();
+    peer.iceGatheringState = "gathering";
+    const opened = openSfu<Track>(
+      { media: server.media, createPeer: () => peer, iceServers: [], identity: ME, gatherMs },
+      { mic: mic() },
+    );
+    return { server, peer, opened };
+  };
+
+  for (const typ of ["srflx", "relay"] as const)
+    test(`the first ${typ} route sends the offer, and the answer after it waits for nothing`, async () => {
+      const { server, peer, opened } = join(60_000);
+      await settle();
+      peer.foundRoute("host");
+      await settle();
+      expect(server.ops()).toEqual([]);
+      peer.foundRoute(typ);
+      await until(() => server.ops().includes("answer"));
+      expect(server.ops()).toEqual(["open", "subscribe", "answer"]);
+      expect(server.requests[0]).toMatchObject({ offer: { sdp: expect.stringContaining(`typ ${typ}`) } });
+      await (await opened).close();
+    });
+
+  test("with no route from outside, the offer still goes at the limit", async () => {
+    const { server, peer, opened } = join(5);
+    peer.foundRoute("host");
+    await until(() => server.ops().includes("open"));
+    expect(server.ops()[0]).toBe("open");
+    await (await opened).close();
+  });
+});
+
 test("the largest layer any view asks for wins; no view, no camera", () => {
   expect(bestLayer(["q", "h", "q"])).toBe("h");
   expect(bestLayer(["f", "q"])).toBe("f");
