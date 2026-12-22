@@ -36,7 +36,7 @@ import type { MemoryUpdate } from "../events";
 import { cutText } from "../format";
 import { type DescribedMessage, describeMessages, messageIdOf } from "../message-links";
 import { announceMessageMemories } from "../message-memories";
-import { ownTyped } from "../message-origin";
+import { ownTyped, ownTypedSql } from "../message-origin";
 import { quietNoticeSql } from "../notices";
 import { can, getMembership } from "../organizations";
 import { personWords, runReadOutsideById, UNASKED_DESTINATION, unaskedDestination } from "../outside";
@@ -1366,8 +1366,10 @@ const notRequested = {
  * In a run that read outside content, what vouches for the text to keep (ADR 0167): `theirs` when the person's own
  * message says it in whole sentences (`saysSentences`), `agreed` when the message of this agent's they answered (the
  * one they quoted, else the one right before theirs) or a card of this run they said yes to (`agreedOnCard`) proposed
- * it, `message` when their whole message is to be kept as their words instead, and `neither` when that can't be it: a
- * quote reply to this agent, or a message with fewer words than the text (a "yes, keep it").
+ * it, `theirs` too when one of their own recent messages here says it in whole sentences (`saidEarlier`: a rule they
+ * wrote before asking why it wasn't kept), `message` when their whole message is to be kept as their words instead, and
+ * `neither` when that can't be it: a quote reply to this agent, or a message with fewer words than the text (a "yes,
+ * keep it").
  * Case, accents, punctuation and markdown don't count.
  */
 async function vouchedText(
@@ -1380,6 +1382,7 @@ async function vouchedText(
   const answered = await answeredProposal(ctx);
   if (saysWords(answered.body, text)) return "agreed";
   if (await agreedOnCard(ctx, person, text)) return "agreed";
+  if (await saidEarlier(ctx, person, text)) return "theirs";
   // ponytail: word count tells a confirmation from a statement; a model judging the reply would catch more.
   return answered.quoted || wordList(words).length < wordList(text).length ? "neither" : "message";
 }
@@ -1435,11 +1438,39 @@ async function agreedOnCard(ctx: ToolContext, person: string, text: string) {
   return false;
 }
 
+/** How far back `saidEarlier` looks: the person's last messages in this channel, within a day. */
+const EARLIER_OWN_MESSAGES = 50;
+const EARLIER_OWN_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * `text` is whole sentences (`saysSentences`) of one of `person`'s own recent messages in this channel, at the top or
+ * in any of its threads (`ownTypedSql`): never an agent's, another person's, a relayed message or a passage they quoted.
+ */
+async function saidEarlier(ctx: ToolContext, person: string, text: string) {
+  const rows = await ctx.db
+    .select({ body: messages.body })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, ctx.orgId),
+        eq(messages.channelId, ctx.channelId),
+        eq(messages.authorUserId, person),
+        ownTypedSql(),
+        isNull(messages.deletedAt),
+        gt(messages.createdAt, new Date(Date.now() - EARLIER_OWN_MS)),
+      ),
+    )
+    .orderBy(desc(messages.createdAt))
+    .limit(EARLIER_OWN_MESSAGES);
+  // Markdown quote lines ("Citar") are someone else's words, not theirs.
+  return rows.some((r) => saysSentences(r.body.replace(/^[ \t]*>.*$/gm, ""), text));
+}
+
 /** A person's message as a memory's text (ADR 0167): their words as written, within an item's length. */
 const quoteOf = (body: string) => cutText(body.trim(), 2000);
 
 const NOT_VOUCHED =
-  "Not saved: this conversation read outside content, so a memory keeps only text the person wrote or agreed to, and this text is neither in their message nor in the message of yours they answered. Copy the part to keep exactly as they wrote it, or show them the exact text you would save and save it once they agree.";
+  "Not saved: this conversation read outside content, so a memory keeps only text the person wrote or agreed to, and this text is not in their message, in their own messages in this channel from the last day, or in the message of yours they answered. Copy whole sentences to keep exactly as they wrote them in one of their own messages here, or show them the exact text you would save and save it once they agree.";
 
 /** The message this run answers is another agent's (`tell_agent`, `ask_agent`, a mention). */
 async function triggerFromAgent(ctx: ToolContext) {
