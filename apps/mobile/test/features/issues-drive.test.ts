@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Artifact, Issue, IssueColumn } from "@agenteschat/client";
 import { githubLinkLabel, isGithubLink } from "@agenteschat/client/lib/github-link";
 import { conversationLine, withoutOwnNumber } from "@agenteschat/client/lib/issues";
@@ -30,7 +28,6 @@ import {
   passesFilter,
   taskConversationHref,
   taskListSections,
-  taskTitleText,
   waitsOnYou,
   workLines,
 } from "../../src/features/issues/logic";
@@ -549,30 +546,6 @@ describe("drive", () => {
 
 const read = (file: string) => Bun.file(new URL(`../../src/features/${file}`, import.meta.url).pathname).text();
 
-describe("a task's number and title on one row; its conversation on the card", () => {
-  test("a row in the list says the card's one state in its words, else its due date; the title in the rows' type", async () => {
-    const screen = await read("issues/IssuesScreen.tsx");
-    const row = screen.slice(screen.indexOf("function TaskRow("), screen.indexOf("function Board("));
-    expect(row).toContain("useCardState(i)");
-    expect(row).toContain("<StateWords state={state} words={words} />");
-    // At work, who has it says so by the face in its aura, the words alone after it (ADR 0084 §26).
-    expect(row).toContain("<AssigneeFace issue={i} size={20} live={live} ring={c.bg} running={running} />");
-    expect(row).not.toContain("mobile.issues.waitsYou");
-    // The app's list row and its own title (no bold title of a size of its own), two lines at most, its marks left out.
-    expect(row).toContain("<ListRow");
-    expect(row).toContain("const title = taskTitleText(i.title);");
-    expect(row).toMatch(/title=\{title\}\s*titleLines=\{2\}/);
-    expect(row).not.toContain("TaskTitle");
-    expect(row).not.toContain("numberOfLines");
-    // The check in the lead column, where the app's other lists put a face.
-    expect(row).toContain(
-      'leading={<Icon name={done ? "checkc" : "circle"} size={CHECK} color={done ? c.ok : c.faint} />}',
-    );
-    expect(screen).toMatch(/subLine: \{ flexDirection: "row", flexWrap: "wrap",/);
-    expect(taskTitleText("Fix the `login` **now**")).toBe("Fix the login now");
-  });
-});
-
 describe("a task's GitHub link", () => {
   test("its chip says the repository and the number; only an issue or a PR is a link", () => {
     expect(githubLinkLabel("https://github.com/acme/app/pull/40/files")).toBe("app#40");
@@ -580,37 +553,6 @@ describe("a task's GitHub link", () => {
     expect(isGithubLink("https://github.com/acme/app/issues/12")).toBe(true);
     expect(isGithubLink("https://github.com/acme/app")).toBe(false);
     expect(isGithubLink("https://evil.example/acme/app/issues/1")).toBe(false);
-  });
-});
-
-describe("an agent picked for a task that couldn't start", () => {
-  test("Nova tarefa and Responsável start it through one hook, which says why with Pedir de novo", () => {
-    const src = (f: string) => readFileSync(join(import.meta.dir, "../../src/features/issues", f), "utf8");
-    // The first agent picked for a new task; on a task, the first agent it gets (the others it has stay).
-    expect(src("NewIssueForm.tsx")).toContain("start.run(issue, starter.id, { created: true })");
-    expect(src("NewIssueForm.tsx")).toContain('const starter = who.find((a) => a.type === "agent");');
-    expect(src("IssueScreen.tsx")).toContain("const starter = firstAgentAdded(was, next);");
-    expect(src("IssueScreen.tsx")).toContain(
-      'if (starter) return start.run({ ...i, assignees: was }, starter.id, { done: t("mobile.issues.changed") });',
-    );
-    const hook = src("useStartAgent.ts");
-    for (const piece of [
-      "useStartAgentOnTask(",
-      "errorText(t, error)",
-      't("issues.form.askAgain")',
-      't("issues.form.notStarted"',
-      't("issues.notStarted"',
-    ])
-      expect([piece, hook.includes(piece)]).toEqual([piece, true]);
-  });
-});
-
-describe("the Drive past what loaded", () => {
-  test("Mostrar mais shows more, and the server's next page comes by itself once the loaded files are shown", () => {
-    const screen = readFileSync(join(import.meta.dir, "../../src/features/drive/DriveScreen.tsx"), "utf8");
-    expect(screen).toContain("if (looking) void fetchNextPage();");
-    expect(screen).toContain("visible < matches.length || hasNextPage");
-    expect(screen).toMatch(/onPress=\{\(\) => \{\n\s+setShown\(\(n\) => n \+ PAGE\);/);
   });
 });
 

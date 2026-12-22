@@ -23,9 +23,3 @@ test("IA e uso: an account opens its usage screen, where its owner chooses whom 
   // Its note opens AI accounts, where the account and its usage screen are.
   expect(notificationHref({ kind: "plan_serves", source: { accountId: "a1" } })).toBe("/ai-accounts");
 });
-
-test("a routine's page lists the Vault keys its commands use, each taken out on its own", () => {
-  const screen = source("routines/RoutineScreen.tsx");
-  expect(screen).toContain('t("routines.vaultKeys.title")');
-  expect(screen).toContain("(r.ownActions ?? []).filter((a) => routineVaultKey(a) !== key)");
-});

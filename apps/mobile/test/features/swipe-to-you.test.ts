@@ -343,32 +343,4 @@ describe("only on Chats' compact root, and never stuck over the screen", () => {
     youArrived();
     expect(reset).toEqual(["current"]);
   });
-
-  test("a push that never happened, leaving, the background and a timeout all take the sky and the cover away", () => {
-    const host = read("src/features/you-sky/SwipeToYou.tsx");
-    expect(host).toContain("if (inFront.current) rest();");
-    expect(host).toContain('if (state === "background") rest();');
-    const cover = read("src/features/you-sky/YouSkyCover.tsx");
-    expect(cover).toContain("const timer = setTimeout(() => setGone(true), COVER_MAX_MS);");
-    expect(cover).toContain('if (state === "background") setGone(true);');
-    expect(cover).toContain("if (!focused) setGone(true);");
-    // Neither ever takes a touch or a screen reader's focus.
-    for (const file of [host, cover]) {
-      expect(file).toContain('pointerEvents="none"');
-      expect(file).toContain('importantForAccessibility="no-hide-descendants"');
-    }
-  });
-
-  test("while a row waits open on its panes, a right swipe closes it and pulls no sky", () => {
-    const row = read("src/ui/SwipeRow.tsx");
-    expect(row).toContain("noteWaiting(ref, true);");
-    expect(row).toContain("noteWaiting(ref, false);");
-    expect(row).toContain("useEffect(() => () => noteWaiting(ref, false), []);");
-    expect(row).toContain("for (const row of [...waitingRows]) row.current?.close();");
-    const host = read("src/features/you-sky/SwipeToYou.tsx");
-    expect(host).toContain("rowsWaiting.value = rowOpen;");
-    expect(host).toContain("closingRows.value = rowsWaiting.value;");
-    expect(host).toContain("scheduleOnRN(closeWaitingRows);");
-    expect(host).toContain("if (opening.value || closingRows.value) return;");
-  });
 });

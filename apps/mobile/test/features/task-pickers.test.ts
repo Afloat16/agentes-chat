@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   audienceReady,
   closeTaskPick,
@@ -10,8 +8,6 @@ import {
   taskPickNow,
   toggleActor,
 } from "../../src/features/issues/pick";
-
-const src = (path: string) => readFileSync(join(import.meta.dir, "../../src/features", path), "utf8");
 
 describe("a task's fields picked on their own screen", () => {
   test("the pick holds what is picked and how it goes back, until its screen closes", () => {
@@ -55,15 +51,5 @@ describe("a task's fields picked on their own screen", () => {
     expect(firstAgentAdded([ana], [ana, bia])).toBeNull();
     expect(firstAgentAdded([], [me])).toBeNull();
     expect(firstAgentAdded([me, ana], [me])).toBeNull();
-  });
-});
-
-describe("the other screens of tasks, requests and missions", () => {
-  test("an agent's whole waiting line is dropped after the system's alert, never a confirmation opened in the sheet", () => {
-    const sheet = src("queue/UsageQueueSheet.tsx");
-    const stopAll = sheet.slice(sheet.indexOf("function StopAll("), sheet.indexOf("const N_WIDTH"));
-    expect(stopAll).toContain("confirmAction({");
-    expect(stopAll).toContain('action: t("usageQueue.yesDontRun"),');
-    expect(stopAll).not.toContain("useState");
   });
 });

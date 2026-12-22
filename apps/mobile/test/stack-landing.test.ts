@@ -118,13 +118,6 @@ describe("a web link", () => {
     expect(read("app/+native-intent.tsx")).toContain("appLinkFromUrl(path, workspaceOnScreen())");
     expect(read("app/(app)/_layout.tsx")).toContain("noteWorkspaceOnScreen(orgId);");
   });
-
-  test("one that waits has the bar's back, and gives up after a while as one that failed", () => {
-    const link = read("app/(app)/(main,sheet)/link.tsx");
-    expect(link).toContain("const LINK_WAIT_MS = 10_000;");
-    expect(link).toContain("failedRef.current(new NetworkError(");
-    expect(ownOptionsOf("link")).toBe('{ ...solid, animation: "none" },');
-  });
 });
 
 describe("a thread opened from anywhere else has its conversation under it", () => {

@@ -27,15 +27,6 @@ describe("the agents' Live Activity (ADR 0210)", () => {
     expect(src("app/+native-intent.tsx")).toContain("const island = liveActivityLinkHref(path, workspaceOnScreen());");
   });
 
-  test("iOS only: Android never loads expo-widgets, and the switch has nothing native", () => {
-    expect(src("src/features/live-activity/useLiveActivity.ts")).not.toContain('from "expo-widgets"');
-    expect(src("src/features/live-activity/switch.ts")).not.toContain('from "expo-widgets"');
-    expect(src("src/features/me/PreferencePages.tsx")).toContain(
-      'import { setLiveActivityOn, useLiveActivityOn } from "@/features/live-activity/switch";',
-    );
-    expect(src("src/features/live-activity/useLiveActivity.ios.ts")).toContain("addPushToStartTokenListener");
-  });
-
   test("the Home Screen shares the extension with the Live Activity and its pushes", () => {
     const plugins = config({ config: {} } as never).plugins ?? [];
     const extension = plugins.findIndex((p) => Array.isArray(p) && p[0] === "expo-widgets");
@@ -63,15 +54,6 @@ describe("the agents' Live Activity (ADR 0210)", () => {
       "expandedBottom:",
     ])
       expect([region, layout.includes(region)]).toEqual([region, true]);
-  });
-
-  test("the app registers its push-to-start token and every running activity's token, and stops when off", () => {
-    const hook = src("src/features/live-activity/useLiveActivity.ios.ts");
-    expect(hook).toContain("void api.push.liveActivityOff(id).catch(() => undefined);");
-    expect(hook).toContain('activity.end("immediate")');
-    expect(hook).toContain("activity.addPushTokenListener(");
-    expect(hook).toContain("const token = await activity.getPushToken().catch(() => null);");
-    expect(src("app/(app)/_layout.tsx")).toContain("<LiveActivityWork />");
   });
 
   test("iOS 18 and later take a start on a broadcast channel; an activity a push started hands its token over in the background", () => {

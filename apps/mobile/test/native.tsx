@@ -173,6 +173,8 @@ function aria(p: Props): Props {
     ...(style.display === "none" ? { hidden: true, style: { display: "none" } } : {}),
     // No finger reaches it, nor anything in it (`isOff`, render.tsx).
     "data-untouchable": (p.pointerEvents ?? style.pointerEvents) === "none" ? "" : undefined,
+    // A mark that loops by itself: "running", or "paused" where it is.
+    "data-loops": style.animationName ? style.animationPlayState : undefined,
     role: role && (ROLES[role] ?? role),
     id: p.nativeID ?? p.id,
     "data-testid": p.testID,
@@ -183,6 +185,11 @@ function aria(p: Props): Props {
     "aria-hidden":
       p["aria-hidden"] || p.accessibilityElementsHidden || p.importantForAccessibility === "no-hide-descendants"
         ? true
+        : undefined,
+    // Kept from a screen reader on both systems: each has its own prop, and `aria-hidden` above takes either.
+    "data-unread":
+      p["aria-hidden"] || (p.accessibilityElementsHidden && p.importantForAccessibility === "no-hide-descendants")
+        ? ""
         : undefined,
     // As React Native says it: the `disabled` prop over the state.
     "aria-disabled": (p.disabled ?? p["aria-disabled"] ?? state.disabled) ? true : undefined,
@@ -243,8 +250,12 @@ function View({ ref, children, ...p }: Props) {
   // A part pressed by a gesture (a toast's Undo) says so to screen readers: their double tap is its press here.
   const activates = p.accessibilityActions?.some((a: { name: string }) => a.name === "activate");
   const activate = () => p.onAccessibilityAction({ nativeEvent: { actionName: "activate" } });
-  // Laid out once, as wide as the window: a part that waits to be measured draws then.
-  useEffect(() => p.onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: phone.width, height: 0 } } }), []);
+  // Laid out once, as wide as the window: a part that waits to be measured draws then. One that fills its parent is as
+  // tall as the window too; any other has no height, so nothing that measures its own text takes it for a long one.
+  useEffect(() => {
+    const height = flatten(p.style).flex ? WINDOW.height : 0;
+    p.onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: WINDOW.width, height } } });
+  }, []);
   return (
     // biome-ignore lint: the stand-in of a native view, whose role is the app's own
     <div ref={own} {...aria(p)} onTouchStart={p.onTouchStart} onClick={activates ? activate : undefined}>
@@ -349,6 +360,8 @@ function FlatList({ data, renderItem, keyExtractor, ItemSeparatorComponent: _i, 
 const flatten = (style: Any): Props =>
   Array.isArray(style) ? Object.assign({}, ...style.map(flatten)) : style && typeof style === "object" ? style : {};
 
+/** Less motion is asked of the phone, so nothing plays in a test unless it says otherwise. */
+export const motion = { less: true };
 /** A pull down the list on screen, which asks for it again. */
 let refresh: (() => void) | null = null;
 export const pullDown = () => {
@@ -426,7 +439,7 @@ standIn("react-native", () => ({
   AppState: { currentState: "active", addEventListener: listener },
   AccessibilityInfo: only("AccessibilityInfo", {
     announceForAccessibility: (text: string) => void phone.said.push(text),
-    isReduceMotionEnabled: async () => true,
+    isReduceMotionEnabled: async () => motion.less,
     isScreenReaderEnabled: async () => false,
     isReduceTransparencyEnabled: async () => false,
     isDarkerSystemColorsEnabled: async () => false,
@@ -684,9 +697,9 @@ standIn("@expo/ui/swift-ui", () => ({
   Menu: (p: Props) => <Menu name={modified(p).accessibilityLabel}>{p.children}</Menu>,
 }));
 
-/** A native sheet: on screen between `present` and `dismiss`. */
+/** A native sheet: on screen between `present` (or as it mounts, with `initialDetentIndex`) and `dismiss`. */
 class TrueSheet extends React.Component<Props, { up: boolean }> {
-  override state = { up: false };
+  override state = { up: (this.props.initialDetentIndex ?? -1) >= 0 };
   present = async () => {
     this.setState({ up: true }, () => this.props.onDidPresent?.({ nativeEvent: {} }));
   };
@@ -759,7 +772,7 @@ standIn("react-native-reanimated", () => ({
   useEvent: () => noop,
   useFrameCallback: () => ({ setActive: noop, isActive: false }),
   useScrollOffset: () => useShared(0),
-  useReducedMotion: () => true,
+  useReducedMotion: () => motion.less,
   LayoutAnimationConfig: ({ children }: Props) => <>{children}</>,
   withTiming: ends,
   withSpring: ends,
@@ -944,6 +957,7 @@ type Refusal = { status: number; code?: string } | null;
  */
 export const session = {
   user: null as { id: string; name: string; email: string } | null,
+  cookie: "",
   asked: [] as [what: string, input: unknown][],
   answer: null as ((what: string) => Refusal | Promise<Refusal>) | null,
   read: async () => {},
@@ -966,7 +980,7 @@ standIn("better-auth/react", () => ({
       },
       $store: { listen: noop },
       $fetch: (path: string, { body }: { body: unknown }) => signInRequest(path)(body),
-      getCookie: () => "",
+      getCookie: () => session.cookie,
       signOut: async () => {},
       signIn: only("authClient.signIn", {
         email: signInRequest("signIn"),
@@ -980,7 +994,45 @@ standIn("better-auth/react", () => ({
 }));
 
 standIn("@legendapp/list/react-native", () => ({ useSyncLayout: () => noop }));
-standIn("@legendapp/list/keyboard", () => ({ KeyboardAwareLegendList: FlatList }));
+/**
+ * A conversation's list: every row drawn, at its end (`gap` points short of it when a test says so). `moves`: where it
+ * was sent, in order. `props`: what the screen handed it, for a test to scroll it (`onStartReached`).
+ */
+export const chatList = { gap: 0, ready: true, moves: [] as Props[], props: {} as Props };
+function LegendList({ ref, refScrollView: _s, ...props }: Props) {
+  chatList.props = props;
+  const indexByKey = (key: string) => {
+    const at = chatList.props.data.findIndex((row: unknown, i: number) => props.keyExtractor(row, i) === key);
+    return at < 0 ? undefined : at;
+  };
+  const move = (to: string) => async (how: Props) => void chatList.moves.push({ to, ...how });
+  useImperativeHandle(ref, () =>
+    only("the list", {
+      getState: () =>
+        only("the list's state", {
+          distanceFromEnd: chatList.gap,
+          isAtEnd: chatList.gap === 0,
+          isFollowingEnd: chatList.gap === 0,
+          scroll: 0,
+          scrollLength: WINDOW.height,
+          start: 0,
+          end: chatList.props.data.length - 1,
+          indexByKey,
+          positionByKey: () => 0,
+          sizeAtIndex: () => 72,
+          listen: () => noop,
+        }),
+      scrollToEnd: move("end"),
+      scrollToIndex: move("index"),
+      scrollToOffset: move("offset"),
+      anchorVisibleContent: () => null,
+      reportContentInset: noop,
+    }),
+  );
+  useEffect(() => void (chatList.ready && props.onReady?.()), []);
+  return <FlatList {...props} />;
+}
+standIn("@legendapp/list/keyboard", () => ({ KeyboardAwareLegendList: LegendList }));
 
 standIn("expo-router/native-tabs", () => ({ NativeTabs: ({ children }: Props) => <>{children}</> }));
 /** A permission the person was never asked for. */

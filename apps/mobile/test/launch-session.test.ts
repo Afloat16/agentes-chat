@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { createCookieCache } from "../src/lib/cookie-cache";
 import { cacheStep } from "../src/providers/session-cache";
-
-const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8").replace(/\s+/g, " ");
 
 describe("the session cookie in memory", () => {
   test("read from storage once, however many requests ask for it at once", async () => {
@@ -107,14 +104,5 @@ describe("the cache as the session becomes known", () => {
     expect(cacheStep(undefined, "u1", null)).toBe("reload");
     expect(cacheStep("u1", "u2", "u1")).toBe("clear-reload");
     expect(cacheStep(undefined, "u2", "u1")).toBe("clear-reload");
-  });
-
-  test("the session provider waits for the session before touching the cache, and the API sends the kept cookie", () => {
-    const session = src("providers/session.tsx");
-    expect(session).toContain("if (!known) return;");
-    expect(session).not.toContain("queryClient.invalidateQueries()); } else queryClient.clear();");
-    expect(session).toContain("const user = session.data?.user ?? (answered ? null : remembered);");
-    const api = src("lib/api.ts");
-    expect(api).toContain("return cookie === undefined ? readCookie(place).then(appHeaders) : appHeaders(cookie);");
   });
 });

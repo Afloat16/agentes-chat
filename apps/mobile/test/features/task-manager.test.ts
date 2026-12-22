@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { EndedTask, ManagedTask } from "@agenteschat/client";
 import {
   computerRoomText,
@@ -99,7 +97,6 @@ describe("a task's row (ADR 0128)", () => {
 });
 
 describe("by how each stands (direction A)", () => {
-  const read = (f: string) => readFileSync(join(import.meta.dir, "../../src/features/task-manager", f), "utf8");
   const work = (state: NonNullable<ManagedTask["work"]>["state"], since = "2026-11-02T14:00:00.000Z") => ({
     state,
     since,
@@ -210,46 +207,6 @@ describe("by how each stands (direction A)", () => {
     ]);
     // Not working (it waits on you, or it ended): the held call stays held.
     expect(taskStepLines(data, false).map((s) => s.line.state)).toEqual(["done", "stop"]);
-  });
-
-  test("a task's screen: the title whole, the agent's group, what it asks with Aprovar and Recusar, its steps", () => {
-    const page = read("TaskScreen.tsx");
-    expect(page).toContain('<Text variant="display2" style={styles.title}>');
-    expect(page).toContain('<PushedHeader title="" solid={false} grouped />');
-    expect(page).toContain('<AgentFace agentId={agentId} size={WHO_FACE} mode={working ? "run" : "idle"} />');
-    expect(page).toContain("const WHO_FACE = 36;");
-    expect(page).toContain('<GroupedField label={t("taskManager.now")} stacked>');
-    // "Now" only before the first step: after it, the live step says it.
-    expect(page).toContain("now={working && task.steps === 0 ? taskNowWords(t, i18n.language, task) : null}");
-    // What it asks: the server's own request and its actions, no new endpoint.
-    expect(page).toContain("useApproveNow(a)");
-    expect(page).toContain("useRefuseApproval(a)");
-    expect(page).toContain('t("mobile.taskManager.approveNote", agentGrammar(name))');
-    // Steps as rows of a group, the last few and the rest in place.
-    expect(page).toContain("taskStepLines(run.data, live)");
-    expect(page).toContain('t("mobile.taskManager.allSteps", { count: lines.length })');
-    // "Stop task": a centred red row alone in its group, asked first, its note under it. On Android it is a list item
-    // at the start led by the stop glyph (iOS draws no glyph beside a centred row's words).
-    expect(page).toContain("const ask = () => askToStop(t, task, title, name, stop);");
-    expect(page).toContain(
-      '<GroupedRow label={t("taskManager.actions.stopTask")} danger centered icon="stop" onPress={stop} />',
-    );
-    expect(page).toContain("{stopNote ? <GroupedFooter>{stopNote}</GroupedFooter> : null}");
-    // Its computer's line opens from here.
-    expect(page).toContain("onPress={() => openQueue(line)}");
-  });
-
-  test("stopping several asks once, in the system's alert: how many and whose, never a card opened in place", () => {
-    const list = read("AgentTasksScreen.tsx");
-    expect(list).toContain("Alert.alert(");
-    expect(list).toContain('text: t("taskManager.confirm.stop", { count: stoppable.length }),');
-    expect(list).toContain('t("mobile.taskManager.stopAll", { count: stoppable.length })');
-    // A task's time is its clock at work, how long it has waited otherwise: never "82:07:59".
-    expect(read("rows.tsx")).toContain("taskTime(t, task, now)");
-    expect(read("parts.tsx")).not.toContain("taskClock");
-    for (const other of ["TaskManagerScreen.tsx", "TaskScreen.tsx", "AgentTasksScreen.tsx", "AgentTasksButton.tsx"])
-      expect(read(other)).not.toContain("doneToday: true");
-    expect(read("hooks.ts")).toContain("doneToday: options.doneToday ?? false,");
   });
 });
 
