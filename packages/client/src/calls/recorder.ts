@@ -1,11 +1,11 @@
 import { sseData } from "@agenteschat/providers/sse";
-import type { FetchLike } from "../api/http";
+import { enc, type FetchLike } from "../api/http";
 import type { SocketLike } from "../realtime/connection";
 import type { RecorderSession } from "./types";
 
 /**
- * The hidden recording view's one way to the server: `/api/recorder/v1/*` with the recorder's own token, never a
- * cookie, and nothing else. Every other request the app's code might make there is refused here, before the network.
+ * The hidden recording view's one way to the server: `/api/recorder/v1/*` with the recorder's own token, never the
+ * app's cookie, and nothing else. Every other request the app's code might make there is refused here, before the network.
  */
 export const RECORDER_API = "/api/recorder/v1/";
 
@@ -29,15 +29,20 @@ export interface RecorderClient {
   events(listener: (event: { type: string }) => void, signal: AbortSignal): Promise<void>;
   /** A `fetch` for the app's own API client: the recorder's routes with its token, everything else refused. */
   fetch: FetchLike;
-  /** The socket of an agent's computer the call shows (`/api/desktop`, watch only), opened with the token. */
+  /** The socket of what the call shows, watch only, opened with the token: an agent's computer or its live file. */
   socket(url: string): SocketLike;
+  /** The address of a picture or a font of the live file the call shows (`LiveApi.assetUrl`). */
+  assetUrl(orgId: string, fileId: string, assetId: string): string;
 }
 
 export const RECORDER_STOP = "recorder.stop";
-/** The desktop socket's subprotocol for the recording view; the token is the second. */
+/** The sockets' subprotocol for the recording view; the token is the second. */
 export const RECORDER_SOCKET_PROTOCOL = "agentes.recorder";
 /** An agent's desktop state as the app asks it, answered by the recorder's own route. */
 const DESKTOP_STATUS = /^\/api\/app\/organizations\/[^/]+\/agents\/([^/]+)\/desktop$/;
+/** A live file as the app asks it (itself, its state, its fonts), answered for the one on the call's stage. */
+const FILE = /^\/api\/app\/organizations\/[^/]+\/artifacts\/([^/]+(?:\/(?:live|fonts))?)$/;
+const SOCKETS = new Set(["/api/desktop", "/api/live"]);
 /** How long the events wait before connecting again after a drop (ms). */
 export const RECORDER_EVENTS_RETRY_MS = 2000;
 
@@ -61,11 +66,13 @@ export function createRecorderClient(
 ): RecorderClient {
   const guarded: FetchLike = (asked, init) => {
     const desktop = DESKTOP_STATUS.exec(pathOf(asked))?.[1];
-    const input = desktop ? `${RECORDER_API}desktop/${desktop}` : asked;
+    const file = FILE.exec(pathOf(asked))?.[1];
+    const input = desktop ? `${RECORDER_API}desktop/${desktop}` : file ? `${RECORDER_API}files/${file}` : asked;
     if (!pathOf(input).startsWith(RECORDER_API)) return Promise.reject(new RecorderRefused(input));
     const headers = new Headers(init.headers);
     headers.set("authorization", `Bearer ${token}`);
-    return send(input, { ...init, headers, credentials: "omit" });
+    // The file's answer sets the cookie its pictures and fonts are loaded with.
+    return send(input, { ...init, headers, credentials: file ? "same-origin" : "omit" });
   };
   const json = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
     const res = await guarded(`${RECORDER_API}${path}`, init);
@@ -75,9 +82,10 @@ export function createRecorderClient(
   return {
     fetch: guarded,
     socket(url) {
-      if (pathOf(url) !== "/api/desktop") throw new RecorderRefused(url);
+      if (!SOCKETS.has(pathOf(url))) throw new RecorderRefused(url);
       return new WebSocket(url, [RECORDER_SOCKET_PROTOCOL, token]) as unknown as SocketLike;
     },
+    assetUrl: (_orgId, fileId, assetId) => `${RECORDER_API}files/${enc(fileId)}/assets/${enc(assetId)}`,
     session: () => json<RecorderSession>("session"),
     media: <R>(request: object) =>
       json<R>("media", {

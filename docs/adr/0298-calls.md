@@ -192,8 +192,11 @@ the newest file wins, and the agent leaving that file or the call takes it off. 
 show the real file there, read-only and following the agent's cursor with the live files' island (Stop, then Follow
 again), "Open the file" to edit it beside the conversation, and everyone in a strip of small tiles under it, on the
 web as on the phone. A person who may not open the file keeps the tiles. The talker's notes say what is on the stage,
-so the agent working in it can ask "are you seeing it?" as someone sharing a screen would. No screen is shared and
-nothing is recorded.
+so the agent working in it can ask "are you seeing it?" as someone sharing a screen would. No screen is shared.
+A recording of the call films the file too: its viewer has no person of its own, so its secret opens that one file,
+read-only and only while the stage shows it (`callViewFile`: its reads under `/api/recorder/v1/files`, its socket
+`/api/live`), and only when everyone who reads the conversation reads the file, since the video is posted there. It
+sees the agents' cursors, never the people's, and nobody sees it in the file. Any other file is tiles in the film.
 
 **Realtime.** A call's roster goes only on its conversation's topic (`call.started`, `call.updated`, `call.ended`),
 where every subscriber passed the access check; rings on the callee's own topic; and the sidebar's lists hear an

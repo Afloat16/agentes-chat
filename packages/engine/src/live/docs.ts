@@ -800,11 +800,13 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
   }
 
   function agentHere(a: AgentHere, here: boolean) {
-    deps
-      .onAgentHere?.({ orgId: a.orgId, fileId: a.fileId, agentId: a.user.id, here })
-      .catch((error: unknown) =>
+    const told = deps.onAgentHere?.({ orgId: a.orgId, fileId: a.fileId, agentId: a.user.id, here });
+    if (!told) return;
+    inBackground(
+      told.catch((error: unknown) =>
         log.warn("live agent presence hook failed", { fileId: a.fileId, error: String(error) }),
-      );
+      ),
+    );
   }
 
   async function setAgent(
@@ -1573,9 +1575,9 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
         }
       }
       await Promise.all(held.map((h) => lastStore(h)));
+      for (const list of [...agents.values()]) for (const a of [...list.values()]) removeAgent(a);
       // What the documents started on their own ends before the database closes after this (`startServer`'s stop).
       await Promise.race([Promise.allSettled([...background]), Bun.sleep(timing.stopRetryMs)]);
-      for (const list of [...agents.values()]) for (const a of [...list.values()]) removeAgent(a);
       await board.stop();
       for (const h of held) if (h.users === 0) dispose(h);
     },

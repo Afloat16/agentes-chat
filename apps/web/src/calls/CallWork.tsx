@@ -1,8 +1,9 @@
-import { type CallWork, useArtifact, useLivePeers } from "@agenteschat/client";
+import { type CallWork, keys, useArtifact, useLivePeers } from "@agenteschat/client";
 import { KIND_ICON } from "@agenteschat/client/lib/artifacts";
 import { stageAgentPeer } from "@agenteschat/client/lib/call-room";
 import { Button, Icon } from "@agenteschat/ui";
-import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EDITORS, EditorSkeleton } from "@/components/live/LiveFilePage";
 import { useOpenLive } from "@/components/live/open";
@@ -10,6 +11,7 @@ import { FollowingIsland } from "@/components/live/peers";
 import { useLiveRoomWeb } from "@/components/live/useLiveRoomWeb";
 import { useOrg } from "@/components/org-context";
 import { useCallName } from "./CallTile";
+import { StageActs } from "./stage-work";
 import "@/components/live/live.css";
 
 const noop = () => {};
@@ -21,6 +23,8 @@ const noop = () => {};
 export default function CallWorkView({ work }: { work: CallWork }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
+  const qc = useQueryClient();
+  const acts = useContext(StageActs);
   const open = useOpenLive();
   const name = useCallName()("agent", work.agentId);
   const artifact = useArtifact(org.id, work.fileId).data;
@@ -35,8 +39,15 @@ export default function CallWorkView({ work }: { work: CallWork }) {
   useEffect(() => {
     live.room?.setLocal({ following: following?.clientId ?? undefined });
   }, [live.room, following?.clientId]);
+  // Closed for good: the file can't be read here any more. Its contents go now, and asking for it again tells the
+  // stage, which goes back to the tiles.
+  const closed = live.status === "closed";
+  useEffect(() => {
+    if (closed) void qc.invalidateQueries({ queryKey: keys.artifact(org.id, work.fileId) });
+  }, [closed, qc, org.id, work.fileId]);
+  const stop = () => setStopped(acts);
   const Editor = EDITORS[work.kind] ?? null;
-  const ready = Boolean(artifact && live.room && live.loaded && Editor);
+  const ready = Boolean(artifact && live.room && live.loaded && !closed && Editor);
   const title = artifact?.title ?? "";
   return (
     <section className="call-work" aria-label={t("call.work.label", { name, title })}>
@@ -48,20 +59,22 @@ export default function CallWorkView({ work }: { work: CallWork }) {
             <b>{title}</b>
           </span>
         )}
-        <span className="call-work__acts">
-          {stopped && agent && (
-            <Button size="sm" onClick={() => setStopped(false)}>
-              {t("call.work.follow", { name })}
+        {acts && (
+          <span className="call-work__acts">
+            {stopped && agent && (
+              <Button size="sm" onClick={() => setStopped(false)}>
+                {t("call.work.follow", { name })}
+              </Button>
+            )}
+            <Button size="sm" icon="external" onClick={() => open(work.fileId)}>
+              {t("call.work.open")}
             </Button>
-          )}
-          <Button size="sm" icon="external" onClick={() => open(work.fileId)}>
-            {t("call.work.open")}
-          </Button>
-        </span>
+          </span>
+        )}
       </header>
       <div className="call-work__file lf-page" data-kind={work.kind} data-compact>
         <div className="lf-stage">
-          {following && <FollowingIsland peer={following} onStop={() => setStopped(true)} />}
+          {acts && following && <FollowingIsland peer={following} onStop={stop} />}
           {ready && Editor && live.room && artifact ? (
             <div className="lf-editor" data-kind={work.kind}>
               <Editor
@@ -73,7 +86,7 @@ export default function CallWorkView({ work }: { work: CallWork }) {
                 search={{}}
                 onSearch={noop}
                 following={following}
-                onStopFollowing={() => setStopped(true)}
+                onStopFollowing={stop}
                 onSelection={noop}
               />
             </div>

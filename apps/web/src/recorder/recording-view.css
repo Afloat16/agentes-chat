@@ -38,3 +38,8 @@
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   overflow: hidden;
 }
+
+/* A document's "who made it, when": the view's directory holds only who was in the call, so a maker outside it has no name. */
+.rec-view .lf-meta {
+  display: none;
+}

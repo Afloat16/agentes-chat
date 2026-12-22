@@ -170,6 +170,7 @@ describe("the recording view's client", () => {
     } as unknown as typeof WebSocket;
     try {
       client.socket("wss://app.example.com/api/desktop?orgId=o1&agentId=a1&preview=1&mode=watch");
+      client.socket("wss://app.example.com/api/live?orgId=o1&fileId=f1");
       expect(() => client.socket("wss://app.example.com/api/terminal?orgId=o1&agentId=a1")).toThrow(RecorderRefused);
     } finally {
       globalThis.WebSocket = real;
@@ -179,7 +180,24 @@ describe("the recording view's client", () => {
         url: "wss://app.example.com/api/desktop?orgId=o1&agentId=a1&preview=1&mode=watch",
         protocols: ["agentes.recorder", "rec.secret"],
       },
+      { url: "wss://app.example.com/api/live?orgId=o1&fileId=f1", protocols: ["agentes.recorder", "rec.secret"] },
     ]);
+  });
+
+  test("the live file the call shows: its three reads and its pictures from the recorder's routes, nothing else of it", async () => {
+    const sent: string[] = [];
+    const client = createRecorderClient("rec.secret", async (url, init) => {
+      sent.push(`${url} ${init.credentials}`);
+      return new Response("{}", { status: 200 });
+    });
+    const file = "/api/app/organizations/o1/artifacts/f1";
+    for (const path of ["", "/live", "/fonts"]) await client.fetch(`${file}${path}`, {});
+    // Its answers set the cookie that opens the pictures, so they may bring one.
+    expect(sent).toEqual(["", "/live", "/fonts"].map((path) => `/api/recorder/v1/files/f1${path} same-origin`));
+    expect(client.assetUrl("o1", "f1", "p1")).toBe("/api/recorder/v1/files/f1/assets/p1");
+    for (const path of ["/live/versions", "/live/rename", "/conversation", "/versions", "/sharing"]) {
+      await expect(client.fetch(`${file}${path}`, {})).rejects.toBeInstanceOf(RecorderRefused);
+    }
   });
 
   test("the events: each data line's event, in order, and a stop", async () => {
