@@ -1,7 +1,7 @@
 name: Chrome for Testing
 description: >-
   A fixed Chrome for Testing, cached, and CHROME_BIN pointing at it (scripts/geometry/check.ts `findChrome`): a runner
-  image update must not change every picture, nor what the picture scripts' tests see.
+  image update must not change what the picture scripts' tests see.
 inputs:
   version:
     description: "The Chrome for Testing build"

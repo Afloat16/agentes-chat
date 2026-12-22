@@ -480,7 +480,7 @@ function fakeMedia(room: FakeMediaRoom, input: MediaInput): MediaResponse {
   }
 }
 
-/** In memory, for tests and the picture builds: calls on for every workspace unless told otherwise. */
+/** In memory, for tests: calls on for every workspace unless told otherwise. */
 export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): FakeVoiceService {
   let config: VoiceServiceConfig = { calls: "on", orgs: "all", recording: "on", ...initial };
   let recordingAnswer: "starting" | "busy" | "off" = "starting";
