@@ -54,6 +54,9 @@ export interface StoredModelList {
     maxOutputTokens?: number;
     efforts?: string[];
     reasoningContent?: true;
+    leastThinking?: "off";
+    structuredOutput?: false;
+    line?: string;
   }[];
 }
 
@@ -114,6 +117,18 @@ export const modelOutputLimits = pgTable(
   },
   (t) => [primaryKey({ columns: [t.credentialId, t.model] }), index().on(t.orgId)],
 );
+
+/**
+ * Models newer than the catalog whose prices two public price lists agreed on (`MODEL_FEEDS`), as `ModelInfo` rows
+ * from `@agenteschat/providers`: installation-wide, so every process prices them alike and a restart knows them at
+ * once. A list that later drops a model leaves its agreed price; one that gives another price, with no two agreeing,
+ * deletes the row (`refreshLearnedModels`).
+ */
+export const learnedModels = pgTable("learned_models", {
+  model: text().primaryKey(),
+  info: jsonb().$type<Record<string, unknown>>().notNull(),
+  agreedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
 
 /**
  * A named group of the workspace's agents, shared by everyone in it (ADR 0083): the sidebar's sections. Shown as a

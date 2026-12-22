@@ -31,6 +31,7 @@ import { summarizeGrants } from "./capabilities";
 import { isConfidential } from "./confidential";
 import { quotedLine, quotesLine } from "./context";
 import { addAgentReaction, isValidReaction, normalizeReaction } from "./context/feedback";
+import { loadLearnedModels } from "./credentials";
 import { createAgentRuns, requesterOf } from "./dispatch";
 import { type DecidedBy, MENTION_NEEDED } from "./events";
 import { cutText, hasQuestionMark, wordCount } from "./format";
@@ -637,6 +638,7 @@ export async function smallModelFor(
       .where(eq(organizationSettings.orgId, orgId));
     const keys = await orgKeyProviders(deps.db, orgId);
     if (keys.has("openrouter")) await ensureOpenRouterModels();
+    await loadLearnedModels(deps.db);
     // Its own model only while it can be priced: one OpenRouter no longer lists (or before its list) is passed over.
     if (settings?.model && isKnownModel(settings.model) && (await reachable(settings.model))) return settings.model;
     for (const provider of new Set([await orgModelProvider(deps.db, orgId), ...SMALL_MODEL_ORDER])) {

@@ -65,7 +65,7 @@ export function endpointOutputLimit(body: unknown, model: string): number | null
 }
 
 /** A response's body as JSON, read up to `max` bytes: a longer one fails. */
-async function cappedJson(res: Response, max: number): Promise<unknown> {
+export async function cappedJson(res: Response, max: number): Promise<unknown> {
   const reader = res.body?.getReader();
   if (!reader) return null;
   const chunks: Uint8Array[] = [];

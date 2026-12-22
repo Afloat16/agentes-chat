@@ -1,4 +1,4 @@
-import { DATED, isOlderModelLine, MODEL_CATALOG } from "./catalog";
+import { DATED, isOlderModelLine, MODEL_CATALOG, REASONING_EFFORTS } from "./catalog";
 import { readModelList } from "./custom";
 
 /**
@@ -14,6 +14,12 @@ export interface ListedModel {
   label?: string;
   contextWindow?: number;
   maxOutputTokens?: number;
+  /** Anthropic's `capabilities`: the efforts it takes, whether thinking turns off, whether it follows a schema. */
+  efforts?: string[];
+  leastThinking?: "off";
+  structuredOutput?: false;
+  /** Anthropic's model line (`opus`), which its estimate is priced by rather than words in its id. */
+  line?: string;
 }
 
 /** What a key is sent with besides itself (`provider_credentials.workspace_id` and `options`). */
@@ -76,6 +82,21 @@ type Raw = Record<string, unknown>;
 const obj = (v: unknown): Raw | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Raw) : null);
 const positive = (v: unknown) => (typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : undefined);
 const text = (v: unknown) => (typeof v === "string" && v.trim() && v.length <= 120 ? v.trim() : undefined);
+const supported = (v: unknown) => obj(v)?.supported === true;
+
+/** Anthropic's `capabilities` and `line` (absent from other lists, and from an older answer: nothing is assumed). */
+function capabilitiesOf(r: Raw): Pick<ListedModel, "efforts" | "leastThinking" | "structuredOutput" | "line"> {
+  const caps = obj(r.capabilities);
+  const effort = obj(caps?.effort);
+  const efforts = effort?.supported === true ? REASONING_EFFORTS.filter((e) => supported(effort[e])) : [];
+  const structured = obj(caps?.structured_outputs)?.supported;
+  return {
+    ...(efforts.length > 0 ? { efforts } : {}),
+    ...(supported(obj(obj(caps?.thinking)?.types)?.disabled) ? { leastThinking: "off" as const } : {}),
+    ...(structured === false ? { structuredOutput: false as const } : {}),
+    ...(typeof r.line === "string" && /^[a-z]{1,20}$/.test(r.line) ? { line: r.line } : {}),
+  };
+}
 
 /**
  * A provider's model list as chat models: `{ data: [{ id, display_name?, max_input_tokens?, max_tokens? }] }`
@@ -101,6 +122,7 @@ export function parseProviderModels(provider: ListedProvider, body: unknown): Li
       ...(label ? { label } : {}),
       ...(window ? { contextWindow: window } : {}),
       ...(output ? { maxOutputTokens: output } : {}),
+      ...capabilitiesOf(r),
     });
   }
   const undatedKnown = (id: string) => out.has(id) || Object.hasOwn(MODEL_CATALOG, id);

@@ -121,7 +121,7 @@ import {
   widenDmHowTos,
 } from "@agenteschat/engine";
 import { type AgentesModule, type Edition, type ModuleContext, resolveAdapters } from "@agenteschat/modules";
-import { createModelProviders, enableOpenRouterModels } from "@agenteschat/providers";
+import { createModelProviders, enableModelFeeds, enableOpenRouterModels } from "@agenteschat/providers";
 import { DRIVE_FILE_BYTES } from "@agenteschat/tokens/files";
 import { createApp } from "./app";
 import { approvalWording } from "./approval-words";
@@ -495,6 +495,8 @@ async function boot(
   shareCacheInvalidations(adapters.pubsub);
   // OpenRouter's public model list (ADR 0087): read only while a workspace has an OpenRouter key.
   enableOpenRouterModels(fetch);
+  // Public model price lists (`MODEL_FEEDS`): a new model runs on the platform key once its prices agree.
+  enableModelFeeds(config.MODEL_FEEDS === "on" ? fetch : null);
   // Each workspace key's own model list (openai, anthropic, gemini, deepseek, moonshot), read at most hourly per key.
   enableModelListing({ keyWrappers: () => [adapters.keyWrapper], fetch, endpointFetch });
   applyBootSwitches(config);

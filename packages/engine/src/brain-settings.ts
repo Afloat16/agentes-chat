@@ -435,7 +435,9 @@ function withNewestClaude(choices: BrainModelOption[], listed: readonly { resolv
   for (const [family, id] of newestClaudeModels()) {
     if (runs.some((r) => claudeFamilyOf(r) === family && !isNewerModel(id, r))) continue;
     const at = out.findIndex((o) => o.value === family);
-    out.splice(at < 0 ? out.length : at, 0, { value: id, label: modelLabelOf(id), modelId: id });
+    // A family Claude Code has no alias for (one offered to verified organizations only) is never offered.
+    if (at < 0) continue;
+    out.splice(at, 0, { value: id, label: modelLabelOf(id), modelId: id });
   }
   return out;
 }

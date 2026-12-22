@@ -989,6 +989,7 @@ ones a self-hosted instance usually touches:
 | `LOG_FORMAT` | `json` | `gcp` for Google Cloud Logging (`severity` and `message`). |
 | `TELEMETRY` | `on` | `off` stops the anonymous usage report (Optional services and what they receive). |
 | `PROBLEM_REPORT_URL` | `https://telemetry.agentes.chat/v1/problem-report` | Where **Send a report** sends a report someone chose to send. `off`: it only copies it (Optional services and what they receive). |
+| `MODEL_FEEDS` | `on` | `off` stops reading the public model price lists (Optional services and what they receive). |
 | `FEEDBACK_RELAY` | `true` | The apps' feedback form sends what a person writes to the agentes.chat team. `false`: no form (Optional services and what they receive). |
 | `TYPESAFE_API_KEY` | | Your TypeSafe key for Jev, or an OpenRouter key (`sk-or-…`) to call the same Jev through OpenRouter (AI: plans and keys). Wins over the key added in Settings → AI and usage. |
 | `COMPOSIO_API_KEY`, `COMPOSIO_WEBHOOK_SECRET` | | Your Composio project: Gmail and Outlook mailboxes and the services connected through Composio (below). |
@@ -1409,6 +1410,15 @@ referrer, but, like any request a page makes to another site, it carries this in
 `Origin` header) and the browser's IP. A newer release shows there with the upgrade commands (Upgrades, below)
 and, once per release, as a notice. It also says when the program on some of the workspace's computers is
 newer than the instance: those computers keep working, and what's new in them comes with the instance's update.
+
+**Model prices.** Every hour the instance reads two public price lists, models.dev's
+(`https://models.dev/api.json`) and LiteLLM's (on `raw.githubusercontent.com`), with no key and nothing about your
+server but its IP. A model newer than your version then runs on the server's own keys once two of the lists (these two
+and OpenRouter's) give it exactly the same prices, and its usage is recorded at those prices; the agreed prices are kept
+in the database, so every replica and restart uses them. When a list later gives another price and no two agree, the
+model is refused on the server's keys again until two do. A list that is down changes nothing: a model no two lists
+priced is refused on the server's keys, as without the lists. `MODEL_FEEDS=off` stops the reads: only the models your
+version knows run on the server's keys.
 
 **Help pages.** The app's help links ("How computers work", "About this computer") open the public docs at
 `https://agentes.chat/docs`, in the reader's language (`/pt/docs`, `/zh/docs`, `/fr/docs`…), the same pages for

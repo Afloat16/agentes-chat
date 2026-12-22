@@ -152,3 +152,48 @@ test("an estimated model costs its family's dearest catalog rates, else its prov
   expect(isKnownModel("gpt-7-nova")).toBe(false);
   setEstimatedModels("org-estimated", {});
 });
+
+test("Anthropic's capabilities give an estimate its efforts, thinking that turns off and its line's prices", () => {
+  const [listed] = parseProviderModels("anthropic", {
+    data: [
+      {
+        id: "claude-zephyr-9",
+        display_name: "Claude Zephyr 9",
+        line: "opus",
+        capabilities: {
+          effort: {
+            supported: true,
+            low: { supported: true },
+            medium: { supported: true },
+            high: { supported: true },
+            xhigh: null,
+            max: { supported: true },
+          },
+          thinking: { supported: true, types: { disabled: { supported: true }, adaptive: { supported: true } } },
+          structured_outputs: { supported: false },
+        },
+      },
+    ],
+  });
+  expect(listed).toEqual({
+    id: "claude-zephyr-9",
+    label: "Claude Zephyr 9",
+    efforts: ["low", "medium", "high", "max"],
+    leastThinking: "off",
+    structuredOutput: false,
+    line: "opus",
+  });
+  const info = estimatedModelInfo("anthropic", listed as NonNullable<typeof listed>);
+  expect(info).toMatchObject({ efforts: ["low", "medium", "high", "max"], leastThinking: "off", estimated: true });
+  // Priced by its line (Opus), not by the words of an id no family has.
+  expect(info?.prices).toEqual(estimatedModelInfo("anthropic", { id: "claude-opus-99" })?.prices as never);
+});
+
+test("a list without capabilities (another provider, an older answer) assumes nothing", () => {
+  expect(
+    parseProviderModels("anthropic", {
+      data: [{ id: "claude-zephyr-9", capabilities: { effort: { supported: false, high: { supported: true } } } }],
+    }),
+  ).toEqual([{ id: "claude-zephyr-9" }]);
+  expect(estimatedModelInfo("anthropic", { id: "claude-zephyr-9" })?.efforts).toBeUndefined();
+});

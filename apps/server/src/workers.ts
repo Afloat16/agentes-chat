@@ -75,6 +75,7 @@ import {
   reconcileComposioConnectors,
   reconcileWorks,
   recoverStaleRuns,
+  refreshLearnedModels,
   refreshNativeTokens,
   refreshPlanModels,
   releaseJobs,
@@ -340,6 +341,8 @@ export const WORKER_INTERVALS_MS = {
   rightHand: 10 * 60_000,
   /** The coding plans' public lists of models, each replica for itself: also at boot. */
   planModels: 3600_000,
+  /** The public model price lists (`MODEL_FEEDS`), each replica (what they agree on is kept for all): also at boot. */
+  modelFeeds: 3600_000,
   /** The coding CLIs' vendor releases (ADR 0327): one job an hour, whichever process queues it first. */
   cliReleases: 3600_000,
   /**
@@ -471,6 +474,7 @@ export function startWorkers(deps: WorkerDeps) {
     });
   }
   every("planModels", WORKER_INTERVALS_MS.planModels, () => refreshPlanModels());
+  every("modelFeeds", WORKER_INTERVALS_MS.modelFeeds, () => refreshLearnedModels(deps.db));
   if (deps.cliReleases) {
     every(
       "cliReleases",

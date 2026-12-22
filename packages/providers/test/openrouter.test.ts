@@ -146,6 +146,8 @@ describe("OpenRouter's model list", () => {
       cacheWrite: 300,
     });
     expect(m["deepseek/deepseek-v4.1-flash-1017"]?.longContext).toBeUndefined();
+    expect(m["deepseek/deepseek-v4.1-flash-1017"]?.variablePrices).toBe(true);
+    expect(m["openai/gpt-6-luna"]?.variablePrices).toBeUndefined();
     // GPT-6 Luna: dearer from 272K prompt tokens on.
     expect(m["openai/gpt-6-luna"]?.longContext).toEqual({
       aboveInputTokens: 271_999,
