@@ -3974,26 +3974,7 @@
     }
   },
   "routing": {
-    "title": "Quién elige a los agentes",
-    "reflectionOff": "La memoria aún no aprende de las conversaciones terminadas: para eso necesita una clave de proveedor, arriba.",
-    "how": "Cómo se elige a los agentes",
-    "by": {
-      "jev": "Jev elige quién responde cada mensaje sin mención.",
-      "model": "{{model}} elige quién responde cada mensaje sin mención.",
-      "plans": "Cada plan elige solo para los mensajes de su dueño.",
-      "rules": "Los agentes responden menciones, respuestas y seguimientos. El agente responsable de un canal también responde lo que se dice a todos.",
-      "off": "Los agentes responden solo cuando se los menciona.",
-      "noSmall": "{{provider}} no tiene un modelo pequeño para esto. Los agentes responden menciones, respuestas y seguimientos. El agente responsable de un canal también responde lo que se dice a todos."
-    },
-    "checks": {
-      "label": "Revisión de respuestas",
-      "jev": "Jev revisa cada respuesta antes de que un agente termine.",
-      "model": "{{model}} revisa cada respuesta antes de que un agente termine.",
-      "plan": "Tu plan de {{plan}} revisa cada respuesta para ti antes de que un agente termine.",
-      "agentPlan": "El plan con el que piensa cada agente revisa sus respuestas antes de que termine.",
-      "off": "Las respuestas no se revisan antes de que un agente termine: añade una clave de Jev o una clave de proveedor.",
-      "hint": "Antes de que un agente termine, un segundo vistazo rápido lee su respuesta: ¿hizo de verdad lo que se pidió, o se detuvo a mitad, dijo que seguiría después sin nada en marcha, o te pidió aprobar algo que nunca te mostró? Entonces el agente vuelve y termina primero. Recibes respuestas completas y casi nunca tienes que pedir dos veces. Cada revisión usa un poco del plan o la clave que la hace."
-    }
+    "how": "Cómo se elige a los agentes"
   },
   "noAi": {
     "banner": {

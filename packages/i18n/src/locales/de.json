@@ -3821,26 +3821,7 @@
     }
   },
   "routing": {
-    "title": "Wer die Agenten auswählt",
-    "reflectionOff": "Das Gedächtnis lernt noch nicht aus beendeten Gesprächen: Dafür braucht es oben einen Anbieter-Schlüssel.",
-    "how": "Wie Agenten ausgewählt werden",
-    "by": {
-      "jev": "Jev wählt aus, wer auf jede Nachricht ohne Erwähnung antwortet.",
-      "model": "{{model}} wählt aus, wer auf jede Nachricht ohne Erwähnung antwortet.",
-      "plans": "Jedes Abo wählt nur für die Nachrichten seines Inhabers aus.",
-      "rules": "Agenten antworten auf Erwähnungen, Antworten und Nachfragen. Der für einen Kanal verantwortliche Agent antwortet auch auf das, was an alle gerichtet ist.",
-      "off": "Agenten antworten nur, wenn sie erwähnt werden.",
-      "noSmall": "{{provider}} hat dafür kein kleines Modell. Agenten antworten auf Erwähnungen, Antworten und Nachfragen. Der für einen Kanal verantwortliche Agent antwortet auch auf das, was an alle gerichtet ist."
-    },
-    "checks": {
-      "label": "Antwortprüfung",
-      "jev": "Jev prüft jede Antwort, bevor ein Agent fertig ist.",
-      "model": "{{model}} prüft jede Antwort, bevor ein Agent fertig ist.",
-      "plan": "Dein {{plan}}-Abo prüft jede Antwort an dich, bevor ein Agent fertig ist.",
-      "agentPlan": "Das Abo, mit dem jeder Agent denkt, prüft seine Antworten, bevor er fertig ist.",
-      "off": "Antworten werden nicht geprüft, bevor ein Agent fertig ist: Füge einen Jev-Schlüssel oder einen Anbieter-Schlüssel hinzu.",
-      "hint": "Bevor ein Agent fertig ist, liest ein kurzer zweiter Blick seine Antwort: Hat er wirklich getan, worum gebeten wurde, oder hat er auf halbem Weg aufgehört, gesagt, er mache später weiter, obwohl nichts läuft, oder dich um Freigabe für etwas gebeten, das er dir nie gezeigt hat? Dann geht der Agent zurück und macht es zuerst fertig. Du bekommst vollständige Antworten und musst selten zweimal fragen. Jede Prüfung verbraucht ein wenig vom Abo oder Schlüssel, der sie ausführt."
-    }
+    "how": "Wie Agenten ausgewählt werden"
   },
   "noAi": {
     "banner": {

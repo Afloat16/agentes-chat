@@ -3973,26 +3973,7 @@
     }
   },
   "routing": {
-    "title": "Chi sceglie gli agenti",
-    "reflectionOff": "La memoria non impara ancora dalle conversazioni concluse: serve una chiave di un fornitore, qui sopra.",
-    "how": "Come vengono scelti gli agenti",
-    "by": {
-      "jev": "Jev sceglie chi risponde a ogni messaggio senza menzione.",
-      "model": "{{model}} sceglie chi risponde a ogni messaggio senza menzione.",
-      "plans": "Ogni piano sceglie solo per i messaggi del suo titolare.",
-      "rules": "Gli agenti rispondono a menzioni, risposte e seguiti. L'agente responsabile di un canale risponde anche a ciò che viene detto a tutti.",
-      "off": "Gli agenti rispondono solo quando vengono menzionati.",
-      "noSmall": "{{provider}} non ha un modello piccolo per questo. Gli agenti rispondono a menzioni, risposte e seguiti. L'agente responsabile di un canale risponde anche a ciò che viene detto a tutti."
-    },
-    "checks": {
-      "label": "Controllo delle risposte",
-      "jev": "Jev controlla ogni risposta prima che un agente finisca.",
-      "model": "{{model}} controlla ogni risposta prima che un agente finisca.",
-      "plan": "Il tuo piano {{plan}} controlla ogni risposta per te prima che un agente finisca.",
-      "agentPlan": "Il piano con cui ragiona ogni agente controlla le sue risposte prima che finisca.",
-      "off": "Le risposte non vengono controllate prima che un agente finisca: aggiungi una chiave Jev o una chiave di un fornitore.",
-      "hint": "Prima che un agente finisca, una rapida seconda occhiata legge la sua risposta: ha fatto davvero quello che era stato chiesto, o si è fermato a metà, ha detto che avrebbe continuato dopo senza niente in corso, o ti ha chiesto di approvare qualcosa che non ti ha mai mostrato? Allora l’agente torna indietro e finisce prima. Ricevi risposte complete e raramente devi chiedere due volte. Ogni controllo usa un po’ del piano o della chiave che lo esegue."
-    }
+    "how": "Come vengono scelti gli agenti"
   },
   "noAi": {
     "banner": {

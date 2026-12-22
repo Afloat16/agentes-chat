@@ -4138,26 +4138,7 @@
     }
   },
   "routing": {
-    "title": "Kto wybiera agentów",
-    "reflectionOff": "Pamięć jeszcze nie uczy się z zakończonych rozmów: do tego potrzebny jest klucz dostawcy, powyżej.",
-    "how": "Jak wybierani są agenci",
-    "by": {
-      "jev": "Jev wybiera, kto odpowie na każdą wiadomość bez wzmianki.",
-      "model": "{{model}} wybiera, kto odpowie na każdą wiadomość bez wzmianki.",
-      "plans": "Każdy plan wybiera tylko dla wiadomości swojego właściciela.",
-      "rules": "Agenci odpowiadają na wzmianki, odpowiedzi i kontynuacje. Agent odpowiedzialny za kanał odpowiada też na to, co mówi się do wszystkich.",
-      "off": "Agenci odpowiadają tylko na wzmianki.",
-      "noSmall": "{{provider}} nie ma do tego małego modelu. Agenci odpowiadają na wzmianki, odpowiedzi i kontynuacje. Agent odpowiedzialny za kanał odpowiada też na to, co mówi się do wszystkich."
-    },
-    "checks": {
-      "label": "Sprawdzanie odpowiedzi",
-      "jev": "Jev sprawdza każdą odpowiedź, zanim agent skończy.",
-      "model": "{{model}} sprawdza każdą odpowiedź, zanim agent skończy.",
-      "plan": "Twój plan {{plan}} sprawdza każdą odpowiedź do ciebie, zanim agent skończy.",
-      "agentPlan": "Plan, którym myśli każdy agent, sprawdza jego odpowiedzi, zanim skończy.",
-      "off": "Odpowiedzi nie są sprawdzane, zanim agent skończy: dodaj klucz Jev albo klucz dostawcy.",
-      "hint": "Zanim agent skończy, szybkie drugie spojrzenie czyta jego odpowiedź: czy naprawdę zrobił to, o co proszono, czy zatrzymał się w połowie, powiedział, że dokończy później, choć nic nie działa, albo poprosił cię o zatwierdzenie czegoś, czego nigdy ci nie pokazał? Wtedy agent wraca i najpierw to kończy. Dostajesz pełne odpowiedzi i rzadko musisz prosić dwa razy. Każde sprawdzenie zużywa trochę planu lub klucza, który je wykonuje."
-    }
+    "how": "Jak wybierani są agenci"
   },
   "noAi": {
     "banner": {

@@ -3813,26 +3813,7 @@
     }
   },
   "routing": {
-    "title": "Ajanları kim seçer",
-    "reflectionOff": "Hafıza henüz biten konuşmalardan öğrenmiyor: bunun için yukarıda bir sağlayıcı anahtarı gerekir.",
-    "how": "Ajanlar nasıl seçilir",
-    "by": {
-      "jev": "Bahsetme olmayan her mesajı kimin yanıtlayacağını Jev seçer.",
-      "model": "Bahsetme olmayan her mesajı kimin yanıtlayacağını {{model}} seçer.",
-      "plans": "Her plan yalnızca kendi sahibinin mesajları için seçer.",
-      "rules": "Ajanlar bahsetmelere, yanıtlara ve devam mesajlarına yanıt verir. Kanalın sorumlusu olan ajan, herkese söylenenlere de yanıt verir.",
-      "off": "Ajanlar yalnızca kendilerinden bahsedildiğinde yanıt verir.",
-      "noSmall": "{{provider}} bunun için küçük bir model sunmuyor. Ajanlar bahsetmelere, yanıtlara ve devam mesajlarına yanıt verir. Kanalın sorumlusu olan ajan, herkese söylenenlere de yanıt verir."
-    },
-    "checks": {
-      "label": "Yanıt kontrolü",
-      "jev": "Bir ajan bitirmeden önce Jev her yanıtı kontrol eder.",
-      "model": "Bir ajan bitirmeden önce {{model}} her yanıtı kontrol eder.",
-      "plan": "Bir ajan bitirmeden önce {{plan}} planın sana gelen her yanıtı kontrol eder.",
-      "agentPlan": "Her ajanın düşünmek için kullandığı plan, o bitirmeden önce yanıtlarını kontrol eder.",
-      "off": "Bir ajan bitirmeden önce yanıtlar kontrol edilmiyor: bir Jev anahtarı ya da sağlayıcı anahtarı ekle.",
-      "hint": "Bir ajan bitirmeden önce, hızlı bir ikinci bakış yanıtını okur: istenen şeyi gerçekten yaptı mı, yoksa yarıda mı kaldı, hiçbir şey çalışmıyorken sonra devam edeceğini mi söyledi, ya da sana hiç göstermediği bir şeyi onaylamanı mı istedi? Öyleyse ajan geri döner ve önce işi bitirir. Eksiksiz yanıtlar alırsın ve nadiren iki kez sorman gerekir. Her kontrol, onu yapan plandan ya da anahtardan biraz kullanır."
-    }
+    "how": "Ajanlar nasıl seçilir"
   },
   "noAi": {
     "banner": {

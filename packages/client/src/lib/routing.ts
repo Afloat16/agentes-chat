@@ -1,9 +1,7 @@
 import type { TFunction } from "i18next";
-import type { AiRouting, AiStatus, DecidedBy } from "../api/types";
+import type { AiRouting, DecidedBy } from "../api/types";
 import type { ReceiptView } from "../realtime/receipts";
 import { agentGrammar } from "./grammar";
-import { planLabel } from "./no-ai";
-import { providerLabel } from "./providers";
 
 /**
  * Whether something reads this person's messages that mention nobody (Jev, a small model, or their own plan), so an
@@ -25,40 +23,6 @@ export const replyAloneKey = (routing: AiRouting | undefined) =>
     : routing?.mine === "off"
       ? "channelMembers.replyAloneOff"
       : "channelMembers.replyAloneRules";
-
-/**
- * The line on who picks the agents now, by `ai-status`: its key and words. Null while it loads, in a workspace with
- * no AI, and for a small model the catalog can't name.
- */
-export function routingLineOf(status: AiStatus | undefined, modelLabel: (id: string) => string | null) {
-  const routing = status?.any ? status.routing : undefined;
-  if (!routing) return null;
-  if (routing.by === "model") {
-    const model = routing.model ? modelLabel(routing.model) : null;
-    return model ? { key: "routing.by.model" as const, params: { model } } : null;
-  }
-  if (routing.by === "rules" && routing.noSmallModel)
-    return { key: "routing.by.noSmall" as const, params: { provider: providerLabel(routing.noSmallModel) } };
-  return { key: `routing.by.${routing.by}` as const, params: {} };
-}
-
-/**
- * The line on what checks an agent's reply at the end of its turn, by `ai-status`: its key and words. Null where the
- * routing line is (`routingLineOf`), from an older server, and for a small model the catalog can't name.
- */
-export function checksLineOf(t: TFunction, status: AiStatus | undefined, modelLabel: (id: string) => string | null) {
-  const checks = status?.any ? status.checks : undefined;
-  if (!checks) return null;
-  if (checks.by === "model") {
-    const model = checks.model ? modelLabel(checks.model) : null;
-    return model ? { key: "routing.checks.model" as const, params: { model } } : null;
-  }
-  if (checks.by === "plan")
-    return checks.plan
-      ? { key: "routing.checks.plan" as const, params: { plan: planLabel(t, checks.plan) } }
-      : { key: "routing.checks.agentPlan" as const, params: {} };
-  return { key: `routing.checks.${checks.by}` as const, params: {} };
-}
 
 /** Why the agent was picked, as the receipt's last line: the rule it followed (ADR 0074). */
 export interface Decider {

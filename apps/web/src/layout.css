@@ -12993,21 +12993,11 @@ html:not([data-pointer]) .ac-typing__see:focus-visible {
 .ai-accounts__name {
   font-weight: 600;
 }
-/* Who picks the agents (Settings › AI and usage): the title with how they are picked beside it, one line on who picks
-   now, and Jev's key under it for the installation's owner. */
-.who-card .ac-card__action > .ac-link,
-.jev__foot {
-  font-size: 13px;
-  line-height: 18px;
-}
-.who-line,
+/* Jev's key (Settings › AI and usage), for the installation's owner. */
 .jev__foot {
   margin: 0;
-}
-.who-line {
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--ink-muted);
+  font-size: 13px;
+  line-height: 18px;
 }
 .jev {
   display: flex;

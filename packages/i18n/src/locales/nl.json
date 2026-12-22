@@ -3817,26 +3817,7 @@
     }
   },
   "routing": {
-    "title": "Wie de agents kiest",
-    "reflectionOff": "Het geheugen leert nog niet van afgeronde gesprekken: daarvoor is een sleutel van een aanbieder nodig, hierboven.",
-    "how": "Hoe agents worden gekozen",
-    "by": {
-      "jev": "Jev kiest wie elk bericht zonder vermelding beantwoordt.",
-      "model": "{{model}} kiest wie elk bericht zonder vermelding beantwoordt.",
-      "plans": "Elk abonnement kiest alleen voor de berichten van zijn eigenaar.",
-      "rules": "Agents beantwoorden vermeldingen, antwoorden en vervolgvragen. De verantwoordelijke agent van een kanaal beantwoordt ook wat tegen iedereen wordt gezegd.",
-      "off": "Agents antwoorden alleen als ze worden genoemd.",
-      "noSmall": "{{provider}} heeft hiervoor geen klein model. Agents beantwoorden vermeldingen, antwoorden en vervolgvragen. De verantwoordelijke agent van een kanaal beantwoordt ook wat tegen iedereen wordt gezegd."
-    },
-    "checks": {
-      "label": "Antwoordcontrole",
-      "jev": "Jev controleert elk antwoord voordat een agent klaar is.",
-      "model": "{{model}} controleert elk antwoord voordat een agent klaar is.",
-      "plan": "Jouw {{plan}}-abonnement controleert elk antwoord aan jou voordat een agent klaar is.",
-      "agentPlan": "Het abonnement waarmee elke agent denkt, controleert zijn antwoorden voordat hij klaar is.",
-      "off": "Antwoorden worden niet gecontroleerd voordat een agent klaar is: voeg een Jev-sleutel of een sleutel van een aanbieder toe.",
-      "hint": "Voordat een agent klaar is, leest een snelle tweede blik zijn antwoord: heeft hij echt gedaan wat gevraagd was, of stopte hij halverwege, zei hij dat hij later verdergaat terwijl er niets loopt, of vroeg hij je iets goed te keuren dat hij je nooit liet zien? Dan gaat de agent terug en maakt het eerst af. Je krijgt volledige antwoorden en hoeft zelden twee keer te vragen. Elke controle gebruikt een beetje van het abonnement of de sleutel die hem uitvoert."
-    }
+    "how": "Hoe agents worden gekozen"
   },
   "noAi": {
     "banner": {

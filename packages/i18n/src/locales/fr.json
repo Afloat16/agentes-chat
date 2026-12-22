@@ -3979,26 +3979,7 @@
     }
   },
   "routing": {
-    "title": "Qui choisit les agents",
-    "reflectionOff": "La mémoire n’apprend pas encore des conversations terminées : il faut pour cela une clé de fournisseur, ci-dessus.",
-    "how": "Comment les agents sont choisis",
-    "by": {
-      "jev": "Jev choisit qui répond à chaque message sans mention.",
-      "model": "{{model}} choisit qui répond à chaque message sans mention.",
-      "plans": "Chaque abonnement choisit seulement pour les messages de son propriétaire.",
-      "rules": "Les agents répondent aux mentions, aux réponses et aux suites de conversation. L'agent responsable d'un canal répond aussi à ce qui est dit à tout le monde.",
-      "off": "Les agents ne répondent que lorsqu'ils sont mentionnés.",
-      "noSmall": "{{provider}} n'a pas de petit modèle pour cela. Les agents répondent aux mentions, aux réponses et aux suites de conversation. L'agent responsable d'un canal répond aussi à ce qui est dit à tout le monde."
-    },
-    "checks": {
-      "label": "Vérification des réponses",
-      "jev": "Jev vérifie chaque réponse avant qu’un agent ne termine.",
-      "model": "{{model}} vérifie chaque réponse avant qu’un agent ne termine.",
-      "plan": "Votre abonnement {{plan}} vérifie chaque réponse qui vous est adressée avant qu’un agent ne termine.",
-      "agentPlan": "L’abonnement avec lequel chaque agent réfléchit vérifie ses réponses avant qu’il ne termine.",
-      "off": "Les réponses ne sont pas vérifiées avant qu’un agent ne termine : ajoutez une clé Jev ou une clé de fournisseur.",
-      "hint": "Avant qu’un agent ne termine, un rapide second regard lit sa réponse : a-t-il vraiment fait ce qui était demandé, ou s’est-il arrêté à mi-chemin, a-t-il dit qu’il continuerait plus tard alors que rien ne tourne, ou vous a-t-il demandé d’approuver quelque chose qu’il ne vous a jamais montré ? Alors l’agent revient et termine d’abord. Vous recevez des réponses complètes et n’avez presque jamais à redemander. Chaque vérification utilise un peu de l’abonnement ou de la clé qui la fait."
-    }
+    "how": "Comment les agents sont choisis"
   },
   "noAi": {
     "banner": {

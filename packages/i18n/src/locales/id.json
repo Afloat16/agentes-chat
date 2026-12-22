@@ -3659,26 +3659,7 @@
     }
   },
   "routing": {
-    "title": "Siapa yang memilih agen",
-    "reflectionOff": "Memori belum belajar dari percakapan yang selesai: untuk itu perlu kunci penyedia, di atas.",
-    "how": "Cara agen dipilih",
-    "by": {
-      "jev": "Jev memilih siapa yang menjawab tiap pesan tanpa sebutan.",
-      "model": "{{model}} memilih siapa yang menjawab tiap pesan tanpa sebutan.",
-      "plans": "Setiap paket hanya memilih untuk pesan pemiliknya.",
-      "rules": "Agen menjawab sebutan, balasan, dan tindak lanjut. Agen penanggung jawab kanal juga menjawab hal yang disampaikan ke semua orang.",
-      "off": "Agen hanya menjawab saat disebut.",
-      "noSmall": "{{provider}} tidak punya model kecil untuk ini. Agen menjawab sebutan, balasan, dan tindak lanjut. Agen penanggung jawab kanal juga menjawab hal yang disampaikan ke semua orang."
-    },
-    "checks": {
-      "label": "Pemeriksaan balasan",
-      "jev": "Jev memeriksa setiap balasan sebelum agen selesai.",
-      "model": "{{model}} memeriksa setiap balasan sebelum agen selesai.",
-      "plan": "Paket {{plan}} milik Anda memeriksa setiap balasan untuk Anda sebelum agen selesai.",
-      "agentPlan": "Paket yang dipakai tiap agen untuk berpikir memeriksa balasannya sebelum ia selesai.",
-      "off": "Balasan tidak diperiksa sebelum agen selesai: tambahkan kunci Jev atau kunci penyedia.",
-      "hint": "Sebelum agen selesai, satu tinjauan kedua yang cepat membaca balasannya: apakah ia benar-benar melakukan yang diminta, atau berhenti di tengah jalan, bilang akan lanjut nanti padahal tidak ada yang berjalan, atau meminta Anda menyetujui sesuatu yang tidak pernah ia tunjukkan? Jika begitu, agen kembali dan menyelesaikannya dulu. Anda mendapat jawaban yang lengkap dan jarang perlu bertanya dua kali. Setiap pemeriksaan memakai sedikit dari paket atau kunci yang menjalankannya."
-    }
+    "how": "Cara agen dipilih"
   },
   "noAi": {
     "banner": {

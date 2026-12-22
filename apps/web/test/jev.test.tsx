@@ -43,8 +43,6 @@ const calls = (state: ReturnType<typeof seedState>, method: string) =>
 
 /** [Portuguese, English] */
 type Words = readonly [string, string];
-const SECTION: Words = ["Quem escolhe os agentes", "Who picks the agents"];
-const HOW_PICKED: Words = ["Como os agentes são escolhidos", "How agents are picked"];
 const ABOUT: Words = ["Sobre Jev", "About Jev"];
 const HOW_JEV: Words = ["Como o Jev funciona", "How Jev works"];
 const THIS_MONTH: Words = [
@@ -128,55 +126,14 @@ const STATES: {
 ];
 
 describe("Jev's key in Configurações › IA e uso", () => {
-  test("nobody but the server's owner sees it: who picks, and no Jev", async () => {
+  test("nobody but the server's owner sees it", async () => {
     await open({ aiStatus: routed("plans") });
-    const section = screen().getByRole("region", { name: "Quem escolhe os agentes" });
-    expect(section.textContent).toContain("Cada plano escolhe só nas mensagens de quem o conectou.");
-    expect(within(section).getByRole("link", { name: "Como os agentes são escolhidos" }).getAttribute("href")).toBe(
-      "https://agentes.chat/pt/docs/who-answers",
-    );
     expect(screen().queryByRole("region", { name: "Jev" })).toBeNull();
     expect(document.body.textContent).not.toMatch(/jev|typesafe/i);
   });
 
-  test("what checks replies: the viewer's own plan, else each agent's, with an ⓘ saying what the check is for", async () => {
-    const section = () => screen().getByRole("region", { name: "Quem escolhe os agentes" });
-    await open({ aiStatus: { ...routed("plans"), checks: { by: "plan", model: null, plan: "chatgpt" } } });
-    const line = [...section().querySelectorAll(".who-line")].find((p) => p.textContent?.includes("ChatGPT"));
-    expect(line?.textContent).toContain(
-      "Seu plano do ChatGPT confere cada resposta para você antes de um agente terminar.",
-    );
-    const about = within(section()).getByRole("button", { name: "Sobre Conferência das respostas" });
-    expect(line?.contains(about)).toBe(true);
-    expect(document.getElementById(about.getAttribute("aria-describedby") ?? "")?.textContent).toContain(
-      "uma segunda olhada rápida lê a resposta",
-    );
-    cleanup();
-    await open({ aiStatus: { ...routed("rules"), checks: { by: "plan", model: null, plan: null } } });
-    expect(section().textContent).toContain("O plano com que cada agente pensa confere as respostas dele");
-    cleanup();
-    // An older server says nothing: no line.
-    await open({ aiStatus: routed("plans") });
-    expect(within(section()).queryByRole("button", { name: "Sobre Conferência das respostas" })).toBeNull();
-  });
-
-  test("memory that can't reflect asks for a provider key only off agentes.chat Cloud", async () => {
-    const note = "A memória ainda não aprende com as conversas encerradas";
-    const section = () => screen().getByRole("region", { name: "Quem escolhe os agentes" });
-    // The Cloud asks a workspace for no key: the note would ask for something there is no need to give.
-    await open({ aiStatus: { ...routed("plans"), reflection: false } });
-    expect(section().textContent).not.toContain(note);
-    cleanup();
-    await open({ aiStatus: { ...routed("plans"), reflection: false }, instance: { cloud: false } });
-    expect(section().textContent).toContain(note);
-  });
-
   test("off: Set up Jev, then its steps in place, each with its link; a short key isn't offered", async () => {
     const { state } = await open({ aiStatus: routed("rules"), jev: OFF });
-    // Under who picks now, in the same section.
-    const section = screen().getByRole("region", { name: "Quem escolhe os agentes" });
-    expect(section.contains(card())).toBe(true);
-    expect(section.textContent).toContain("Os agentes respondem a menções, respostas e continuações.");
     expect(card().querySelector(".ac-brand")?.getAttribute("data-mark")).toBe("typesafe");
     expect(card().querySelector(".ac-chip")?.textContent).toBe("Desligado");
     expect(card().textContent).not.toContain("Ajuda os agentes a trabalhar em equipe.");
@@ -245,9 +202,6 @@ describe("Jev's key in Configurações › IA e uso", () => {
 
   test("on: its last 4 and this month's use; Trocar a chave asks only for the new key; Apagar asks first", async () => {
     const { state } = await open({ aiStatus: routed("jev"), jev: ON });
-    expect(screen().getByRole("region", { name: "Quem escolhe os agentes" }).textContent).toContain(
-      "O Jev escolhe quem responde cada mensagem sem menção.",
-    );
     expect(card().querySelector(".ac-chip")?.textContent).toBe("Ligado");
     expect(card().textContent).toContain("Chave da TypeSafe");
     expect(card().textContent).toContain("Termina em 9f2c · 1.240 decisões este mês · US$\u00a00,13");
@@ -279,14 +233,12 @@ describe("Jev's key in Configurações › IA e uso", () => {
     expect(field().value).toBe("");
   });
 
-  test("with the router off, who picks now is said to admins only, also for an owner who isn't an admin", async () => {
+  test("the server's owner who isn't an admin still has Jev's key", async () => {
     const state = seedState({ aiStatus: routed("off"), jev: OFF });
     if (state.me?.organizations[0]) state.me.organizations[0].role = "member";
     await renderApp(`/org/${ORG_ID}/settings/keys`, { api: createFakeApi(state) });
     await settle(5);
     expect(card()).toBeTruthy();
-    // Who picks now is said to admins only.
-    expect(screen().getByRole("region", { name: "Quem escolhe os agentes" }).querySelector(".who-line")).toBeNull();
   });
 
   test("a key not accepted, out of credit: the state, what to do, and the console where it's done", async () => {
@@ -357,8 +309,6 @@ describe("Jev's key in Configurações › IA e uso", () => {
           });
           await settle(3);
         }
-        const section = screen().getByRole("region", { name: SECTION[i] });
-        expect(within(section).getByRole("link", { name: HOW_PICKED[i] })).toBeTruthy();
         expect({
           state: c.state,
           chip: card().querySelector(".ac-chip")?.textContent,
