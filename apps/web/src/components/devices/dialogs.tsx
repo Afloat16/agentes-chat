@@ -262,7 +262,8 @@ export function Joined({
   server,
   onClose,
 }: {
-  joined: { machineId: string; name: string; request: DeviceJoinRequest };
+  /** `request`: what it says about itself, from its request to join or its own row. */
+  joined: { machineId: string; name: string; request: Parameters<typeof joinFacts>[1] };
   server: boolean;
   onClose: () => void;
 }) {

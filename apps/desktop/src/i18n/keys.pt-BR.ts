@@ -653,6 +653,7 @@ export const desktopPtBR = {
     linkBody: "Se não foi você que pediu, escolha Agora não.",
     waiting: "Esperando {{by}} deixar entrar…",
     done: "Conectado a {{org}}",
+    already: "Este {{device}} já está conectado a {{org}}",
     doneLead: "Os agentes já podem trabalhar neste {{device}}.",
     share: "Deixar o workspace todo usar",
     internet: "Agentes usam a internet deste computador",

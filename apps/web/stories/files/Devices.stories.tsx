@@ -1,5 +1,7 @@
+import { platformOf } from "@agenteschat/client/lib/machines";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
+import { rememberPublicUrl } from "@/lib/public-origin";
 import { fakeDevicesOf, fakeMachinesOf, NOW } from "../../test/fake-api";
 import { acmeDevices, acmeState, BUILD_PC, IMAC, IPHONE, MAC, ORG_ID, PIXEL } from "../../test/fixtures/devices";
 import { storyI18n } from "../app";
@@ -207,6 +209,40 @@ export const ConnectComputer: StoryObj = withDevices(devices, async () => {
     timeout: 5000,
   });
 });
+
+/**
+ * This computer, from a browser. The app takes links to an https address only, so the story's server has one, and the
+ * person's own computer runs this browser's system.
+ */
+const thisComputer = (joins: boolean): StoryObj => {
+  const os = { mac: "darwin", windows: "windows", linux: "linux" }[platformOf(navigator.userAgent)];
+  const list = acmeDevices(NOW);
+  const mine = list.devices.filter((d) => d.id === MAC).map((d) => ({ ...d, os, phones: [] }));
+  return screen(devices, {
+    state,
+    prepare: (api) => {
+      rememberPublicUrl("https://app.agentes.chat");
+      fakeDevicesOf.get(api)?.set({ devices: joins ? [] : mine, requests: [] });
+      if (!joins) return;
+      // The app on this computer pairs on its own while the dialog waits for its link.
+      const read = api.devices.list;
+      let reads = 0;
+      api.devices.list = async (orgId) => ({ ...(await read(orgId)), ...(++reads > 2 ? { devices: mine } : {}) });
+    },
+    play: async () => {
+      await press("Connect a device");
+      await press(/^This (Mac|PC|computer)/);
+      if (joins) await dialogOpen("Sam's MacBook Pro is connected");
+      else await expect(await page().findByText(/^Already connected/)).toBeVisible();
+    },
+  });
+};
+
+/** One of the person's computers of this system works here already: named before anything else. */
+export const ThisComputerAlready: StoryObj = thisComputer(false);
+
+/** The app, opened by hand, connected this computer without the dialog's link. */
+export const ThisComputerJoined: StoryObj = thisComputer(true);
 
 /** A Mac's page: its specs, toolchains, who can use it and its phones. */
 export const Computer: StoryObj = {

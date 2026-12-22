@@ -621,6 +621,7 @@
     "linkBody": "Kalau kamu tidak memintanya, pilih Nanti saja.",
     "waiting": "Menunggu {{by}} mengizinkannya masuk…",
     "done": "Terhubung ke {{org}}",
+    "already": "{{device}} ini sudah terhubung ke {{org}}",
     "doneLead": "Agennya sekarang bisa bekerja di {{device}} ini.",
     "share": "Izinkan seluruh ruang kerja memakainya",
     "internet": "Agen memakai internet komputer ini",

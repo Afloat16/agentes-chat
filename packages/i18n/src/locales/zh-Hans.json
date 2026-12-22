@@ -18597,6 +18597,7 @@
       "noApp": "无法在上面安装应用？改用终端里的一行命令"
     },
     "thisApp": {
+      "already": "已连接：{{name}}",
       "text": "agentes.chat 应用一键即可连接，并会先征求你的同意。",
       "open": "打开 agentes.chat 应用",
       "browserAsks": "浏览器会询问是否打开：选择“打开”，如果有“始终允许”也一并选择。",

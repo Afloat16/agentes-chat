@@ -60,12 +60,13 @@ rejects the base, check that the reference resolves to a commit in the project o
    to run code. Anyone who requests work on a separate paired device
    needs ongoing access under that device's sharing settings.
 2. Open a local Git repository in Orca. Keep Orca running under the same OS account as the runner, with a default
-   coding agent installed and signed in. Check that `orca` on macOS or `orca-ide` on Linux is on the runner's PATH.
+   coding agent installed and signed in. On a Mac, the runner finds the command inside `Orca.app` in Applications,
+   registered or not. On Linux, `orca-ide` must be on the runner's PATH (in Orca, **Settings → General → Orca CLI**).
    Use a build with [Orca Orchestration](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/cli/orchestration.mdx)
    enabled. That CLI feature is experimental and may be missing in some builds.
-3. The runner checks for the CLI at startup and every six hours without opening Orca. Once it reports
-   the CLI, the agent can discover Orca automatically. **Settings → Apps** lists each computer
-   that reports the CLI and lets you run commands. To use it before the next check, ask
+3. The runner checks for the CLI every minute without opening Orca. Once it reports the CLI, the agent can
+   discover Orca automatically. **Settings → Apps** lists each computer
+   that reports the CLI and lets you run commands. To use it, ask
    “Use Orca on the Mac to add PDF receipts in Shop.” The agent can also find a computer from a previous
    Orca session or a saved preference. To set one, select **Orca** under **Coding app**, choose a computer
    and optionally a repository, then save.

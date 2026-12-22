@@ -627,6 +627,7 @@
     "linkBody": "Si no lo pediste, elige Ahora no.",
     "waiting": "Esperando a que {{by}} la deje entrar…",
     "done": "Conectada a {{org}}",
+    "already": "Esta {{device}} ya está conectada a {{org}}",
     "doneLead": "Sus agentes ya pueden trabajar en esta {{device}}.",
     "share": "Dejar que todo el espacio de trabajo lo use",
     "internet": "Los agentes usan el internet de esta computadora",

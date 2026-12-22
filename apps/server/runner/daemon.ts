@@ -225,7 +225,7 @@ import {
 } from "./supervisor";
 import { roomNews, type SettledTask, TaskManager, type TaskRoomReading } from "./tasks";
 import { runnerTerminalUser, systemTerminalUser, Terminals, type TerminalUser } from "./terminal";
-import { appleToolchains, cachedToolchains, TOOLCHAINS_FILE, xcodeBlocked } from "./toolchains";
+import { cachedToolchains, quickToolchains, TOOLCHAINS_FILE, xcodeBlocked } from "./toolchains";
 import { XcodeFixer, type XcodeFixOptions } from "./xcode-fix";
 
 /**
@@ -679,7 +679,7 @@ export class RunnerDaemon implements RequestObserver {
   /** The desktops' and desktop use's availability the last `hello` carried (JSON). */
   private toldScreens = "";
   /** What this computer builds with, cached (`hello.toolchains`); looked at from the first session on. */
-  private toolchains: { get(): RunnerToolchains | undefined; stop(): void; lookApple?(): Promise<void> } | null = null;
+  private toolchains: { get(): RunnerToolchains | undefined; stop(): void; lookQuick?(): Promise<void> } | null = null;
   /** The Mac's side of an iPhone's setup (the desktop app asks), made on its first request. */
   private iphone: IphoneSetup | null = null;
   /** The OS permissions agents' work waits on here: the app asks the person, the server shows the wait. */
@@ -1973,7 +1973,15 @@ export class RunnerDaemon implements RequestObserver {
     this.toolchains ??= this.opts.toolchains
       ? { get: this.opts.toolchains, stop: () => {} }
       : cachedToolchains(path.join(home, TOOLCHAINS_FILE), undefined, {
-          ...(process.platform === "darwin" ? { look: () => appleToolchains() } : {}),
+          ...(process.platform === "win32"
+            ? {}
+            : {
+                look: () => {
+                  // Installed since the start: agents' commands find it too, not only this look.
+                  if (config.mode !== "system") addUsualDirs();
+                  return quickToolchains();
+                },
+              }),
           // An older server drops the frame: its next hello carries the same.
           onChange: (toolchains) => this.send({ type: "toolchains.changed", toolchains }),
         });
@@ -3086,7 +3094,7 @@ export class RunnerDaemon implements RequestObserver {
     this.fixer ??= new XcodeFixer({
       log: this.opts.log,
       onDone: async () => {
-        await this.toolchains?.lookApple?.();
+        await this.toolchains?.lookQuick?.();
         return xcodeBlocked({});
       },
       ...this.opts.xcodeFix,

@@ -603,6 +603,55 @@ describe("Connect a device", () => {
     });
   });
 
+  test("this computer, connected by the app on its own instead of the link: the dialog says so and ends", async () => {
+    servedAt("https://app.agentes.chat/");
+    const { devices, services } = await open(`/org/${ORG_ID}/settings/devices`);
+    await click(screen().getByRole("button", { name: "Connect a device" }));
+    await click(screen().getByRole("button", { name: /This computer/ }));
+    const dialog = screen().getByRole("dialog", { name: "This computer" });
+    expect(dialog.textContent).toContain("Waiting for the app on this computer…");
+
+    const list = acmeDevices();
+    const mac = list.devices.find((d) => d.id === MAC);
+    if (!mac) throw new Error("no Mac");
+    // Opened by hand and signed in, the app pairs with the person's own session: the link stays unused.
+    devices.set({
+      ...list,
+      devices: [...list.devices, { ...mac, id: "m-sam-new", name: "Sam's Mac mini", phones: [] }],
+    });
+    await refetch(services);
+    expect(screen().getByRole("dialog", { name: "Sam's Mac mini is connected" })).toBe(dialog);
+    expect(dialog.textContent).not.toContain("Waiting for the app on this computer…");
+    expect(within(dialog).getByRole("switch", { name: "Let the whole workspace use it" })).toBeTruthy();
+    await click(within(dialog).getByRole("button", { name: "Done" }));
+    expect(screen().queryByRole("dialog")).toBeNull();
+  });
+
+  test("this computer, already connected: named with its page before anything else, someone else's never", async () => {
+    servedAt("https://app.agentes.chat/");
+    Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Macintosh" });
+    try {
+      const { devices, services } = await open(`/org/${ORG_ID}/settings/devices`);
+      const list = acmeDevices();
+      const mine = list.devices.find((d) => d.id === MAC);
+      if (!mine) throw new Error("no Mac");
+      await click(screen().getByRole("button", { name: "Connect a device" }));
+      await click(screen().getByRole("button", { name: /This Mac/ }));
+      const dialog = screen().getByRole("dialog", { name: "This Mac" });
+      expect(dialog.textContent).toContain(`Already connected: ${mine.name}`);
+      expect(within(dialog).getByRole("link", { name: "Open its page" }).getAttribute("href")).toBe(
+        `/org/${ORG_ID}/settings/devices/${MAC}`,
+      );
+      // Another Mac of mine can still be connected from here.
+      expect(within(dialog).getByRole("link", { name: "Open the agentes.chat app" })).toBeTruthy();
+      devices.set({ ...list, devices: list.devices.map((d) => (d.id === MAC ? { ...d, ownerUserId: ANA } : d)) });
+      await refetch(services);
+      expect(dialog.textContent).not.toContain("Already connected");
+    } finally {
+      Reflect.deleteProperty(navigator, "userAgent");
+    }
+  });
+
   test("this computer without the app: one line for its terminal, or a server's", async () => {
     servedAt("https://app.agentes.chat/");
     await open(`/org/${ORG_ID}/settings/devices`);

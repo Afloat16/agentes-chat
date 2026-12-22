@@ -20557,6 +20557,7 @@ export const en = {
     },
     /** This computer, from a browser: the desktop app on it opens a link, asks the person, then asks to join. */
     thisApp: {
+      already: "Already connected: {{name}}.",
       text: "The agentes.chat app connects it in one click, and asks you first.",
       open: "Open the agentes.chat app",
       browserAsks: "Your browser asks to open it: choose Open, and Always allow if it offers.",

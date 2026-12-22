@@ -862,7 +862,7 @@ export function registerConnectLinkInfo(api: OpenAPIHono, deps: AppDeps) {
         200: json(
           z
             .object({
-              org: z.object({ name: z.string() }),
+              org: z.object({ id: z.string(), name: z.string() }),
               by: z.object({ name: z.string() }),
               kind: z.enum(["server", "computer"]),
               expiresAt: z.string(),

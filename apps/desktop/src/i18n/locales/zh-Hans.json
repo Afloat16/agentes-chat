@@ -621,6 +621,7 @@
     "linkBody": "如果不是你发起的请求，请选择“以后再说”。",
     "waiting": "正在等待 {{by}} 允许加入…",
     "done": "已连接到 {{org}}",
+    "already": "这台 {{device}} 已连接到 {{org}}",
     "doneLead": "智能体现在可以在这台 {{device}} 上工作了。",
     "share": "让整个工作区使用",
     "internet": "智能体使用这台电脑的网络",

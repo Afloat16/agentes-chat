@@ -19724,6 +19724,7 @@
       "noApp": "¿No puedes instalar la app en ella? Usa una línea en la terminal"
     },
     "thisApp": {
+      "already": "Ya conectado: {{name}}.",
       "text": "La app de agentes.chat la conecta con un clic, y te pregunta antes.",
       "open": "Abrir la app de agentes.chat",
       "browserAsks": "Tu navegador pregunta si puede abrirla: elige Abrir, y Permitir siempre si lo ofrece.",

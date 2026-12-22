@@ -19799,6 +19799,7 @@
       "noApp": "Impossible d'y installer l'app ? Utilisez une ligne de terminal"
     },
     "thisApp": {
+      "already": "Déjà connecté : {{name}}.",
       "text": "L'app agentes.chat le connecte en un clic, et vous demande d'abord.",
       "open": "Ouvrir l'app agentes.chat",
       "browserAsks": "Votre navigateur demande s'il peut l'ouvrir : choisissez Ouvrir, et Toujours autoriser s'il le propose.",

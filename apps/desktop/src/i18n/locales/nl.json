@@ -624,6 +624,7 @@
     "linkBody": "Heb je hier niet om gevraagd, kies dan Niet nu.",
     "waiting": "Wachten tot {{by}} hem binnenlaat…",
     "done": "Verbonden met {{org}}",
+    "already": "Deze {{device}} is al verbonden met {{org}}",
     "doneLead": "De agents kunnen nu op deze {{device}} werken.",
     "share": "Laat de hele werkruimte hem gebruiken",
     "internet": "Agents gebruiken het internet van deze computer",

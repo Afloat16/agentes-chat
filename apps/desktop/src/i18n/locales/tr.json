@@ -624,6 +624,7 @@
     "linkBody": "Bunu sen istemediysen Şimdi değil seçeneğini seç.",
     "waiting": "{{by}} kişisinin içeri almasını bekliyor…",
     "done": "{{org}} ile bağlandı",
+    "already": "Bu {{device}} zaten {{org}} ile bağlı",
     "doneLead": "Ajanlar artık bu {{device}} üzerinde çalışabilir.",
     "share": "Tüm çalışma alanı kullansın",
     "internet": "Ajanlar bu bilgisayarın internetini kullanır",

@@ -3,14 +3,15 @@
  * read from its server. Connect starts the runner with the link and waits for its maker to let it in on the web; once
  * in, agentes.chat opens at login and, on a Mac with a permission still off, Prepare follows (route `prepare`), so the
  * sheet says where it is in that setup as Get this Mac ready does. What agents can do here is a switch each, as the
- * link's maker may not be the person at this computer. A link that can't go on says what happened in its title, and
+ * link's maker may not be the person at this computer. A computer that works for that workspace already says so and
+ * asks nothing: connecting again would make a second computer of it. A link that can't go on says what happened in its title, and
  * the way forward is the primary button.
  */
 import { Button, Icon, type IconName, ProviderLogo, Switch } from "@agenteschat/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useSnapshot, useStore } from "../../app";
-import { type LinkFailure, type LinkInfo, pairWithLink } from "../../control/pair";
+import { type LinkFailure, type LinkInfo, pairWithLink, worksFor } from "../../control/pair";
 import { serverName } from "../../control/server";
 import { type PairTools, pairTools, toolsFound } from "../../control/this-mac";
 import { useOpenPrefs } from "../../hooks";
@@ -108,6 +109,7 @@ export function PairLinkSheet({ server, code, onClose }: { server: string; code:
   const [asked, setAsked] = useState(0);
   const [tools, setTools] = useState<Partial<PairTools>>({});
   const from = serverName(server);
+  const snap = useSnapshot();
   const openPrefs = useOpenPrefs();
   // The sheet gone (Cancel, Esc, a newer link): the runner stops asking, even if it hadn't started yet.
   const pairing = useRef<{ cancel: () => Promise<void> } | null>(null);
@@ -243,6 +245,17 @@ export function PairLinkSheet({ server, code, onClose }: { server: string; code:
     );
 
   const { info } = state;
+  // Read as the runners say it: one still starting, opened by this very link, may be the home that is paired.
+  if (state.kind === "ask" && worksFor(snap, server, info.orgId))
+    return (
+      <Sheet
+        screen="pairLink"
+        art={<ConnectArt org={info.org} kind={host.platform} />}
+        title={t("desktop.pair.already", { org: info.org })}
+        lead={t("desktop.pair.doneLead")}
+        acts={close(true)}
+      />
+    );
   // Who made the link and where from, as one line: the picture already says it is this computer.
   const facts = <p className="dk-help dk-sh__facts">{`${info.by} · ${from}`}</p>;
   const title = t("desktop.pair.linkTitle", { org: info.org });

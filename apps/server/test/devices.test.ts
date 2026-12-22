@@ -97,7 +97,7 @@ test("a connect link's info, with no session: the workspace and its maker; one 4
   const live = await info(link.code);
   expect(live.status).toBe(200);
   expect(await live.json()).toEqual({
-    org: { name: "Acme" },
+    org: { id: expect.any(String), name: "Acme" },
     by: { name: "sam" },
     kind: "computer",
     expiresAt: link.expiresAt,

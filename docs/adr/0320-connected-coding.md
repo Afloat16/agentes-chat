@@ -40,7 +40,8 @@ and setup text keys. The API, database types and both clients use the same catal
 [registry](../../packages/engine/src/coding/registry.ts) binds each id to an adapter for its connection kind.
 Discovery checks active workspace connections for the advertised launch tool and verifies the grants for
 each operation. The runner reports the presence of the Orca CLI (`orca-ide` on Linux, `orca` on macOS)
-without launching it. The agent can also use an explicit request, a prior session or a saved preference
+without launching it, looking every minute, since a person sets Orca up while the store waits for it. On macOS the
+command ships inside `Orca.app`, and the runner finds it there (`usualDirs`): registering it in Orca's settings is not a step. The agent can also use an explicit request, a prior session or a saved preference
 to identify a candidate computer. Discovery reads local records without opening remote sessions or running commands.
 
 The app store lists coding apps under Development. Each listing opens the existing team connection or

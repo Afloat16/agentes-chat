@@ -624,6 +624,7 @@
     "linkBody": "Wenn du das nicht angefragt hast, wähle Nicht jetzt.",
     "waiting": "Warte, bis {{by}} ihn hereinlässt…",
     "done": "Mit {{org}} verbunden",
+    "already": "Dieser {{device}} ist bereits mit {{org}} verbunden",
     "doneLead": "Die Agenten können jetzt auf diesem {{device}} arbeiten.",
     "share": "Den ganzen Workspace nutzen lassen",
     "internet": "Agenten nutzen die Internetverbindung dieses Computers",

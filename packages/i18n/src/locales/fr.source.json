@@ -46834,6 +46834,9 @@
   "devices.computer.noApp": {
     "value": "Can't install the app on it? Use a terminal line"
   },
+  "devices.thisApp.already": {
+    "value": "Already connected: {{name}}."
+  },
   "devices.thisApp.text": {
     "value": "The agentes.chat app connects it in one click, and asks you first."
   },

@@ -20440,6 +20440,7 @@
       "noApp": "Nie możesz zainstalować na nim aplikacji? Użyj polecenia w terminalu"
     },
     "thisApp": {
+      "already": "Już połączono: {{name}}.",
       "text": "Aplikacja agentes.chat połączy go jednym kliknięciem i najpierw zapyta.",
       "open": "Otwórz aplikację agentes.chat",
       "browserAsks": "Przeglądarka zapyta, czy może ją otworzyć: wybierz Otwórz, a jeśli zaproponuje, także Zawsze zezwalaj.",

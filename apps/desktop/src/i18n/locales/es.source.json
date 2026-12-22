@@ -1580,6 +1580,9 @@
   "pair.done": {
     "value": "Connected to {{org}}"
   },
+  "pair.already": {
+    "value": "This {{device}} is already connected to {{org}}"
+  },
   "pair.doneLead": {
     "value": "Its agents can work on this {{device}} now."
   },

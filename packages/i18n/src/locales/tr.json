@@ -19119,6 +19119,7 @@
       "noApp": "Uygulamayı ona yükleyemiyor musunuz? Terminalde bir satır kullanın"
     },
     "thisApp": {
+      "already": "Zaten bağlı: {{name}}.",
       "text": "agentes.chat uygulaması onu tek tıkla bağlar ve önce size sorar.",
       "open": "agentes.chat uygulamasını aç",
       "browserAsks": "Tarayıcınız açmak için izin ister: Aç'ı seçin, sunarsa Her zaman izin ver'i de seçin.",

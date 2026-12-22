@@ -496,6 +496,17 @@ describe("pairing from the app", () => {
       { macReady: true },
     ));
 
+  test("a pair link to a workspace this Mac works for already: said at once, and no second computer is made", () =>
+    mount({ screen: "pairLink", server: FAKE_SERVER, code: FAKE_LINKS.here }, layer, async (el, host, store) => {
+      await until(() => el.querySelector("h1")?.textContent === "This Mac is already connected to Acme");
+      expect(el.querySelector(".dk-sh__lead")?.textContent).toBe("Its agents can work on this Mac now.");
+      expect(button(el, "Connect")).toBeUndefined();
+      const homes = store.getSnapshot().homes.length;
+      await act(async () => button(el, "Close")?.click());
+      expect(host.layer.route).toBeNull();
+      expect(store.getSnapshot().homes).toHaveLength(homes);
+    }));
+
   test("a pair link on a Mac with a permission off: once it's in, Prepare follows as its own route", () =>
     mount({ screen: "pairLink", server: FAKE_SERVER, code: FAKE_LINKS.live }, layer, async (el, host) => {
       await until(() => button(el, "Connect"));

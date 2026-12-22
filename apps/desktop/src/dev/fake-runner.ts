@@ -232,7 +232,7 @@ const joinedSeed = (org: { id: string; name: string }): FakeOrgSeed => ({
 });
 
 /** Pair links the fake knows: the live one joins Estúdio Norte, the other one's maker says no. */
-export const FAKE_LINKS = { live: "ABCDEFGH", denied: "HGFEDCBA" } as const;
+export const FAKE_LINKS = { live: "ABCDEFGH", denied: "HGFEDCBA", here: "HEREHERE" } as const;
 const LINK_ORG = { id: "o-norte", name: "Estúdio Norte" };
 
 /** Organizations a fake sign-in can land in, in order. */

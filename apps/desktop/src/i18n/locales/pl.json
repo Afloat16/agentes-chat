@@ -630,6 +630,7 @@
     "linkBody": "Jeśli to nie Ty prosisz, wybierz Nie teraz.",
     "waiting": "Czekam na zgodę od {{by}}…",
     "done": "Połączono z {{org}}",
+    "already": "To urządzenie ({{device}}) jest już połączone z {{org}}",
     "doneLead": "Agenci mogą już pracować na tym urządzeniu ({{device}}).",
     "share": "Pozwól całej przestrzeni roboczej z niego korzystać",
     "internet": "Agenci korzystają z internetu tego komputera",
