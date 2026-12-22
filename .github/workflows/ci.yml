@@ -187,13 +187,16 @@ jobs:
               - ".dockerignore"
               - "docker-compose*.yml"
               - "deploy/backup/**"
-            # What isolation-root runs: the runner's bundle, which takes in parts of these two packages (and names,
-            # colors and the model catalog of others, which isolate nothing), and the test.
+            # What isolation-root runs: the runner's bundle, which takes in parts of these three packages (and names,
+            # colors and languages of others, which isolate nothing), and the test.
             isolation:
               - "apps/server/runner/**"
               - "apps/server/test/runner/isolation.root.test.ts"
               - "packages/adapters/src/**"
               - "packages/setup/src/**"
+              - "packages/providers/src/cli-pins.ts"
+              - "packages/providers/src/plans.ts"
+              - "packages/providers/src/catalog.ts"
               - "scripts/isolation-vm.sh"
               - "package.json"
               - "bun.lock"
