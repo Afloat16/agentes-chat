@@ -220,7 +220,9 @@ pub fn show_url(app: &AppHandle, url: Url) -> Result<(), String> {
     }
     if let Some(page) = app.get_webview(LABEL) {
         let shows_it = page.url().is_ok_and(|u| same_site(&u, &url));
-        if !shows_it || url.fragment().is_some() {
+        // Under its cover the page never painted (the server was down, its load failed): asked for again, it is a
+        // retry (the settings' Try again), so it loads again rather than only bringing the window up.
+        if !shows_it || url.fragment().is_some() || crate::cover::covering(app) {
             page.navigate(url).map_err(|e| e.to_string())?;
             return front(app);
         }
