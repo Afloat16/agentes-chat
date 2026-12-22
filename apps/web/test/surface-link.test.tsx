@@ -882,6 +882,7 @@ describe("a message written on the outside chat app", () => {
     state.messages.push({
       ...(state.messages[1] as Message),
       id: "m4",
+      createdAt: new Date().toISOString(),
       meta: {
         via: {
           kind: "surface",
