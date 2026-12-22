@@ -23,7 +23,6 @@ import { AppProviders, type AppServices } from "./app/providers";
 import { createQueryClient } from "./app/query-client";
 import { backToSignIn } from "./app/unauthorized";
 import { createBetterAuthClient } from "./auth/better-auth";
-import { copyPillAddresses } from "./chat/link-pill-copy";
 import { mountWindowButtons } from "./components/DesktopWindowButtons";
 import { ErrorScreen } from "./components/ErrorScreen";
 import { onUnknownHost, showUnknownHost } from "./components/UnknownHost";
@@ -264,7 +263,6 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") void checkAppVersion();
 });
 window.addEventListener("online", () => void checkAppVersion());
-document.addEventListener("copy", copyPillAddresses);
 holdSelectionsToWords();
 setInterval(() => void checkAppVersion(), VERSION_CHECK_MS);
 

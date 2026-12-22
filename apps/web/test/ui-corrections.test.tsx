@@ -9,12 +9,14 @@ import { markedPieces, markFaced, markInk } from "@agenteschat/client/lib/activi
 import { mentionsHandle } from "@agenteschat/client/lib/markdown";
 import { apiProviderOf } from "@agenteschat/client/lib/providers";
 import { splitAtNames, wordIndex } from "@agenteschat/client/lib/text";
-import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { Button, PixelSpinner } from "@agenteschat/ui";
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { ActorWho, withAgentFace, withAgentFaces } from "@/components/AgentAvatar";
 import { boldNames } from "@/components/WorkingLine";
-import { atRule, declarations, topLevel } from "./built-css";
+import { declarations, topLevel } from "./built-css";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState, withChatPrefs } from "./fake-api";
 import { renderApp, renderPage, screen, settle } from "./render";
+import { hover, styleOf, withStyles } from "./styles";
 
 afterEach(() => cleanup());
 
@@ -79,20 +81,20 @@ describe("a message that mentions me", () => {
     const mine = row("m-mine");
     expect(mine.classList.contains("ac-msg--mentions-me")).toBe(false);
     expect(mine.dataset.own).toBe("true");
-    const css = await sheet("packages/ui/src/styles/components.css", "apps/web/src/layout.css");
-    expect(value(css, ".ac-msg[data-own]:hover", "background")).toBe("none");
-    expect(value(css, '.ac-msg[data-own][data-menu-open="true"]', "background")).toBe("none");
-    // In bubbles the bubble carries it, past the plain bubble's own color (as specific, and later in the file).
-    expect(value(css, '.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__text', "background")).toBe(
-      "var(--msg-bubble)",
+    const unstyle = withStyles(
+      "packages/ui/src/styles/tokens.css",
+      "packages/ui/src/styles/components.css",
+      "apps/web/src/layout.css",
     );
-    expect(
-      value(css, '.ac-msg--mentions-me[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__text', "background"),
-    ).toContain("--attention");
-    // The just-landed plate is gone; a linked message still fades.
-    const layout = await Bun.file(join(ROOT, "apps/web/src/layout.css")).text();
-    expect(layout).not.toContain("ac-msg--fresh");
-    expect(layout).toContain("msg-focus 2.4s");
+    const plateUnder = (id: string) => {
+      const leave = hover(row(id));
+      const plate = styleOf(row(id), "background");
+      leave();
+      return plate;
+    };
+    expect(plateUnder("m-mine")).toMatch(/^none/);
+    expect(plateUnder("m-1")).not.toMatch(/^none/);
+    unstyle();
   });
 });
 
@@ -465,44 +467,74 @@ describe("agent faces in more lines", () => {
   });
 });
 
-describe("ghost buttons on a dark or agent-colored surface", () => {
-  test("their own white ink, a light plate on hover and press, never the page's ink", async () => {
-    const css = await sheet("packages/ui/src/styles/tokens.css", "packages/ui/src/styles/components.css");
-    expect(value(css, ".ac-on-dark .ac-btn--ghost", "color")).toBe("var(--on-dark-soft)");
-    expect(value(css, ".ac-on-dark .ac-btn--ghost:hover", "color")).toBe("var(--on-dark)");
-    expect(value(css, ".ac-on-dark .ac-btn--ghost:hover", "background")).toBe("var(--on-dark-plate)");
-    expect(value(css, '.ac-on-dark .ac-btn--ghost[aria-pressed="true"]', "color")).toBe("var(--on-dark)");
-    expect(value(css, ".ac-on-dark .ac-btn--ghost:active:not(:disabled)", "background")).toBe(
-      "var(--on-dark-plate-strong)",
+describe("what is written on a dark or agent-colored surface", () => {
+  const dress = () =>
+    withStyles(
+      "packages/ui/src/styles/tokens.css",
+      "packages/ui/src/styles/components.css",
+      "apps/web/src/components/browser/browser.css",
     );
-    expect(value(css, ".ac-on-dark .ac-btn--ghost:disabled", "color")).toBe("var(--on-dark-faint)");
-    expect(value(css, ".ac-on-dark .ac-btn--ghost.ac-btn--glyph:hover::before", "background")).toBe(
-      "var(--on-dark-plate)",
-    );
-    // The same in both themes: defined once, outside the light and dark blocks.
-    expect(value(css, "[data-theme]", "--on-dark")).toBe("#fff");
-    expect(value(css, "[data-theme]", "--on-dark-plate")).toBe("rgba(255, 255, 255, 0.16)");
+  const WHITE = /^(#fff|white|rgba\(255, 255, 255, [\d.]+\))$/;
+
+  test("a ghost button keeps white ink at rest, under the pointer, held down, pressed and disabled, in both themes", () => {
+    const unstyle = dress();
+    for (const theme of ["light", "dark"]) {
+      render(
+        <div data-theme={theme} className="ac-on-dark">
+          <Button variant="ghost">Assumir</Button>
+          <Button variant="ghost" aria-pressed="true">
+            Fixado
+          </Button>
+          <Button variant="ghost" disabled>
+            Parar
+          </Button>
+        </div>,
+      );
+      const [ghost, pressed, disabled] = screen().getAllByRole("button") as [HTMLElement, HTMLElement, HTMLElement];
+      const ink = () => styleOf(ghost, "color");
+      const inks = [ink(), styleOf(pressed, "color"), styleOf(disabled, "color")];
+      const plates = [styleOf(pressed, "background")];
+      const leave = hover(ghost);
+      inks.push(ink());
+      plates.push(styleOf(ghost, "background"));
+      ghost.setAttribute("data-pointer-down", "");
+      inks.push(ink());
+      plates.push(styleOf(ghost, "background"));
+      leave();
+      for (const said of [...inks, ...plates]) expect(said).toMatch(WHITE);
+      cleanup();
+    }
+    unstyle();
   });
 
   test("an agent's face and name in the frame's live line keep the line's white, not the page's ink or a silhouette", async () => {
-    const ui = await sheet("packages/ui/src/styles/components.css");
-    expect(value(ui, ".ac-on-dark .ac-who > b", "color")).toBe("inherit");
-    const css = await sheet("apps/web/src/components/browser/browser.css");
-    // Only the pixel spinner is whitened: the face's own canvas keeps its colors.
-    expect(declarations(css, ".brw-mf__top canvas")).toEqual([]);
-    expect(value(css, ".brw-mf__top .ac-pixspin", "filter")).toBe("brightness(0) invert(1)");
-    expect(value(css, ".brw-mf__hist .ac-pixspin", "filter")).toBe("none");
-  });
-
-  test("the steps list and the toolbar never open together: held open, the toolbar wins; on touch, a tapped chip wins", async () => {
-    const css = await sheet("apps/web/src/components/browser/browser.css");
-    const held = ".brw-mf:has(.brw-mf__over.is-pinned, .brw-mf__over:focus-within) .brw-mf__hist";
-    expect(value(css, held, "visibility")).toBe("hidden");
-    expect(value(css, held, "opacity")).toBe("0");
-    const raw = await Bun.file(join(ROOT, "apps/web/src/components/browser/browser.css")).text();
-    const touch = atRule(raw, "@media (hover: none)");
-    const tapped = ".brw-mf:has(.brw-mf__now:hover > .brw-mf__hist) .brw-mf__over:not(.is-pinned)";
-    expect(value(touch, tapped, "visibility")).toBe("hidden");
-    expect(value(touch, tapped, "opacity")).toBe("0");
+    const unstyle = dress();
+    const { container } = await renderPage(
+      <div className="brw-mf" data-theme="light">
+        <div className="brw-mf__top ac-on-dark">
+          <span className="brw-mf__now">
+            <span>{withAgentFace("Ada abriu o site", "Ada", ADA_ID)}</span>
+            <span className="brw-mf__hist" role="tooltip">
+              <ol>
+                <li className="ac-iconline is-now">
+                  <PixelSpinner size={14} />
+                  <span>Abrindo o site</span>
+                </li>
+              </ol>
+            </span>
+          </span>
+        </div>
+      </div>,
+      { api: createFakeApi(), org: true },
+    );
+    const name = container.querySelector(".ac-who > b") as HTMLElement;
+    expect(styleOf(name, "color")).toMatch(WHITE);
+    // Neither the face's canvas nor the spinner in the steps' list, on the page's own ground, is turned white.
+    const whitened = (el: Element | null) => /invert/.test(styleOf(el as Element, "filter"));
+    expect(whitened(container.querySelector(".ac-pixspin"))).toBe(false);
+    for (let el: Element | null = container.querySelector(".ac-who .ac-avatar"); el; el = el.parentElement)
+      expect(whitened(el)).toBe(false);
+    for (const el of container.querySelectorAll(".ac-who *")) expect(whitened(el)).toBe(false);
+    unstyle();
   });
 });

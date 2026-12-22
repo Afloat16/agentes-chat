@@ -8,6 +8,8 @@ setupDom();
 import { setWindowSeen, sight, watchSight } from "@agenteschat/ui";
 import { desktopRenderer, desktopReportTags, followWindowSeen } from "@/lib/desktop";
 import { atRule } from "./built-css";
+import { read } from "./ratchet";
+import { declaredFor, type Pseudo } from "./styles";
 
 const app = (bridge: object | undefined) => {
   (window as { __agentesDesktop?: object }).__agentesDesktop = bridge;
@@ -81,18 +83,32 @@ test("a Windows app says when its window can be seen; one that doesn't is out of
   }
 });
 
-test("painted on the CPU, glass is solid and nothing blurs or loops", () => {
-  const css = readFileSync(path.join(import.meta.dir, "../src/desktop.css"), "utf8");
-  const rule = (selector: string) => {
-    const at = css.indexOf(`${selector} {`);
-    expect(at).toBeGreaterThan(-1);
-    return css.slice(at, css.indexOf("}", at));
-  };
-  expect(rule('html[data-desktop-renderer="cpu"] [data-theme]')).toContain("--glass: var(--glass-solid)");
-  const all = rule('html[data-desktop-renderer="cpu"] *::after');
-  expect(all).toContain("backdrop-filter: none !important");
-  expect(all).toContain("-webkit-backdrop-filter: none !important");
-  expect(all).toContain("animation-iteration-count: 1 !important");
+const decided = (el: Element, property: string, pseudo?: Pseudo) =>
+  declaredFor(el, read("apps/web/src/desktop.css"), property, pseudo);
+const PARTS = [undefined, ":before", ":after"] as const;
+
+/** An element inside a themed page whose <html> carries `data`. */
+const inPage = (data: Record<string, string>) => {
+  const doc = document.implementation.createHTMLDocument();
+  Object.assign(doc.documentElement.dataset, data);
+  doc.body.innerHTML = '<div data-theme="light"><p></p></div>';
+  return { theme: doc.querySelector("[data-theme]") as Element, el: doc.querySelector("p") as Element };
+};
+
+test("painted on the CPU, glass is solid and nothing blurs or loops; on the GPU both stay", () => {
+  const cpu = inPage({ desktopRenderer: "cpu" });
+  const gpu = inPage({ desktopRenderer: "gpu" });
+  expect(decided(cpu.theme, "--glass")).toContain("--glass-solid");
+  expect(decided(gpu.theme, "--glass")).toBeUndefined();
+  for (const part of PARTS)
+    for (const [property, off] of [
+      ["backdrop-filter", "none"],
+      ["-webkit-backdrop-filter", "none"],
+      ["animation-iteration-count", "1"],
+    ] as const) {
+      expect([part, property, decided(cpu.el, property, part)]).toEqual([part, property, off]);
+      expect([part, property, decided(gpu.el, property, part)]).toEqual([part, property, undefined]);
+    }
 });
 
 test("Drive previews appear at once on the CPU and keep their entrance on the GPU and the web", () => {
@@ -115,13 +131,7 @@ test("Drive previews appear at once on the CPU and keep their entrance on the GP
 });
 
 test("out of sight, endless loops end their round; behind another window or merely idle, they keep going", () => {
-  const css = readFileSync(path.join(import.meta.dir, "../src/desktop.css"), "utf8");
-  const at = css.indexOf('html[data-sight="hidden"] *,');
-  expect(at).toBeGreaterThan(-1);
-  const rule = css.slice(at, css.indexOf("}", at));
-  for (const part of ["*", "*::before", "*::after"]) expect(rule).toContain(`html[data-sight="hidden"] ${part}`);
-  expect(rule).toContain("animation-iteration-count: 1 !important");
-  expect(css).not.toContain('html[data-sight="away"] *');
-  expect(css).not.toContain('html[data-sight="idle"]');
-  expect(css).not.toContain("html[data-sight] *");
+  const rounds = (sight: string) => PARTS.map((p) => decided(inPage({ sight }).el, "animation-iteration-count", p));
+  expect(rounds("hidden")).toEqual(["1", "1", "1"]);
+  for (const sight of ["seen", "idle", "away"]) expect(rounds(sight)).toEqual([undefined, undefined, undefined]);
 });

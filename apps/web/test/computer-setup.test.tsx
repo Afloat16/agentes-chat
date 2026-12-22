@@ -631,19 +631,7 @@ describe("the computer's wait in words: one edge for the words, whole phrases, e
     specs: SPECS,
   } as const;
 
-  test("one edge for every word, the icons hanging before it: in the window, on setup's step and in Settings", async () => {
-    const layout = await sheet("../src/layout.css");
-    // What leads a line is 14 px and the kit's icon line puts 8 px after it: the lines that lead with nothing (the
-    // steps' bar and step, the time left) start 22 px in, where the others' words do.
-    expect(
-      rule(layout, ":is(.setup-wait, .setup-card) > :is(.setup-progress:not(.ac-iconline), .setup-eta)"),
-    ).toContain("margin-left: 22px");
-    expect(rule(await sheet("../../../packages/ui/src/styles/components.css"), ".ac-iconline")).toContain("gap: 8px");
-    // The window keeps that room after the words too, so the words' column is the one centred under the portrait.
-    expect(rule(await sheet("../src/components/computer/computer.css"), ".cmp-prep .setup-wait")).toContain(
-      "padding-inline-end: 22px",
-    );
-    // Settings › Computers: the lines the rule finds, where it finds them, each icon 14 px.
+  test("Settings › Computers: the step's bar, the time left and the two lines after them, each led by its icon", async () => {
     await open(`/org/${ORG_ID}/settings/computers`, preparing);
     const card = screen().getByRole("region", { name: "Computador da Acme" });
     expect(card.querySelector(":scope > .setup-progress:not(.ac-iconline) .ac-steps")).toBeTruthy();

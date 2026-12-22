@@ -1,36 +1,87 @@
-import { expect, test } from "bun:test";
-import { join } from "node:path";
-import { declarations } from "./built-css";
+import { afterEach, expect, test } from "bun:test";
+import { setupDom } from "@agenteschat/ui/testing/dom";
 
-const css = await Bun.file(join(import.meta.dir, "../src/layout.css")).text();
-const value = (selector: string, property: string) =>
-  declarations(css, selector).findLast(([p]) => p === property)?.[1];
+setupDom();
 
-test("a row's hover buttons get their own room instead of covering the name and role, and Tab shows them", () => {
-  // Each button is 24px, from 4px before the row's end.
-  const open = '.sidebar__row[data-acts]:is(:hover, :focus-within, :has([data-state="open"]))';
-  expect(value(`${open} > .sidebar__row-acts`, "opacity")).toBe("1");
-  // Not in the rail, which has no such buttons: room kept there would push the mark out of its plate.
-  const wide = `.sidebar:not([data-rail="true"]) ${open} > .sidebar__item`;
-  expect(value(wide, "padding-right")).toBe("var(--acts-room, 32px)");
-  expect(value(`${open} > .sidebar__item`, "padding-right")).toBeUndefined();
-  // Two: the words 8 from the first icon, as from one (the icons 16 apart).
-  expect(value('.sidebar__row[data-acts="2"]', "--acts-room")).toBe("64px");
-  expect(value(".sidebar__row-acts", "opacity")).toBe("0");
-  // Centred on the row, as the face is, on a two-line row too.
-  expect([value(".sidebar__row-acts", "top"), value(".sidebar__row-acts", "translate")]).toEqual(["50%", "0 -50%"]);
-  expect(value('.sidebar[data-rail="true"] .sidebar__row-acts', "display")).toBe("none");
+import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { askSidebarRoom } from "@/components/sidebar-state";
+import { ADA_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedDm, seedState, withRightHand } from "./fake-api";
+import { renderApp, screen, settle } from "./render";
+import { hover, isShown, styleOf, withStyles } from "./styles";
+
+let unstyle = () => {};
+afterEach(() => {
+  cleanup();
+  askSidebarRoom(false);
+  unstyle();
+  localStorage.clear();
 });
 
-test("the right hand stays in sight in a closed Agentes, a plain row like any agent's", () => {
-  expect(value('.sidebar__section[data-open="false"] .sidebar__section-body > [data-right-hand]', "display")).toBe(
-    "flex",
-  );
-  expect(declarations(css, '.sidebar__item[data-right-hand]:not([data-status="active"])')).toEqual([]);
-  expect(declarations(css, '.sidebar__item[data-right-hand]:not([data-status="active"]):hover')).toEqual([]);
+const go = async (state = seedState()) => {
+  unstyle = withStyles("apps/web/src/layout.css");
+  await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: createFakeApi(state) });
+  await settle(8);
+};
+const nav = () => screen().getByRole("navigation", { name: "Navegação do workspace" });
+const button = (name: string) => within(nav()).getByRole("button", { name });
+/** #eng's row, which isn't the open one: its link and the buttons over its end. */
+const channel = () => {
+  const link = nav().querySelector(`a[href="/org/${ORG_ID}/c/${ENG_ID}"]`) as HTMLElement;
+  return { link, acts: link.parentElement?.querySelector(".sidebar__row-acts") as HTMLElement };
+};
+const seen = (acts: Element) => isShown(acts) && styleOf(acts, "opacity") !== "0";
+const takesPresses = (acts: Element) => styleOf(acts, "pointer-events") !== "none";
+/** The room the words leave at the row's end, in px. */
+const room = (link: Element) => Number.parseFloat(styleOf(link, "padding-right")) || 0;
+
+test("a row's buttons show under the pointer and on Tab, in room of their own; at rest they neither show nor take a press", async () => {
+  await go();
+  const { link, acts } = channel();
+  const buttons = within(acts).getAllByRole("button");
+  const rest = room(link);
+  expect([seen(acts), takesPresses(acts)]).toEqual([false, false]);
+  const open = () => {
+    expect([seen(acts), takesPresses(acts)]).toEqual([true, true]);
+    // The words stop before the buttons, 24px each.
+    expect(room(link)).toBeGreaterThanOrEqual(24 * buttons.length);
+    expect(room(link)).toBeGreaterThan(rest);
+  };
+  const leave = hover(link);
+  open();
+  leave();
+  expect([seen(acts), takesPresses(acts)]).toEqual([false, false]);
+  await act(async () => buttons[0]?.focus());
+  open();
+  await act(async () => buttons[0]?.blur());
+  expect([seen(acts), takesPresses(acts)]).toEqual([false, false]);
+  // Its menu open: the pointer and the focus are in the menu, away from the row.
+  buttons[0]?.setAttribute("data-state", "open");
+  open();
 });
 
-test("a row's hidden hover buttons don't catch the pointer, so a drag over a row's end lands before or after it", () => {
-  const shown = '.sidebar__row[data-acts]:is(:hover, :focus-within, :has([data-state="open"])) > .sidebar__row-acts';
-  expect([value(".sidebar__row-acts", "pointer-events"), value(shown, "pointer-events")]).toEqual(["none", "auto"]);
+test("in the collapsed sidebar a row has no buttons over its icon, and keeps no room for them", async () => {
+  await go();
+  act(() => askSidebarRoom(true));
+  expect(nav().dataset.rail).toBe("true");
+  const { link, acts } = channel();
+  const rest = room(link);
+  const none = () => expect([isShown(acts), room(link)]).toEqual([false, rest]);
+  none();
+  const leave = hover(link);
+  none();
+  leave();
+  await act(async () => link.focus());
+  none();
+});
+
+test("closing Mensagens diretas leaves the right hand in sight, and the others not", async () => {
+  const state = withRightHand(seedState());
+  seedDm(state, { type: "agent", id: ADA_ID }, { ago: 5 });
+  await go(state);
+  const hand = nav().querySelector("a[data-right-hand]") as HTMLElement;
+  const ada = nav().querySelector(`[data-agent-row="${ADA_ID}"]`) as HTMLElement;
+  expect([isShown(hand), isShown(ada)]).toEqual([true, true]);
+  await act(async () => fireEvent.click(button("Mensagens diretas")));
+  await settle(4);
+  expect([isShown(hand), isShown(ada)]).toEqual([true, false]);
 });

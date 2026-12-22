@@ -24,6 +24,7 @@ import { keys, TASK_MANAGER_POLL_MS } from "@agenteschat/client";
 import { formatTime } from "@agenteschat/client/lib/format";
 import { usageWhenShort } from "@agenteschat/client/lib/plan-usage";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { atRule } from "./built-css";
 import {
   ADA_ID,
   ATLAS_ID,
@@ -36,7 +37,9 @@ import {
   seedState,
   withRightHand,
 } from "./fake-api";
+import { read } from "./ratchet";
 import { renderApp, screen, settle, showIn } from "./render";
+import { isShown, withStyles } from "./styles";
 
 afterEach(() => {
   cleanup();
@@ -1817,12 +1820,15 @@ describe("why a task waits", () => {
         taskManager: view([
           waiting("r1", "Aprovar o envio do relatório", undefined, null, { status: "waiting_approval", routine }),
           waiting("r2", "Montar o relatório da semana", undefined, null, { status: "running", routine }),
+          waiting("r3", "Ler os e-mails da manhã", undefined, null, { status: "waiting_approval", background: false }),
         ]),
       }),
       "task-manager",
     );
     const asks = rowOf("Aprovar o envio do relatório");
     const works = rowOf("Montar o relatório da semana");
+    await act(async () => fireEvent.click(agentToggle("Ada")));
+    const alone = rowOf("Ler os e-mails da manhã");
     for (const row of [asks, works]) {
       expect(row.dataset.look).toBe("flat");
       expect(row.querySelector(".tm-cell--name .tm-mark")).toBeNull();
@@ -1832,12 +1838,22 @@ describe("why a task waits", () => {
     expect(asks.querySelector(".tm-cell--state > .tm-mark .rq-wait")).not.toBeNull();
     expect(works.querySelector(".tm-cell--state > .tm-mark")).toBeNull();
     expect(works.querySelector(".tm-cell--name .ac-avatar--running")).not.toBeNull();
-    const css = readFileSync(join(import.meta.dir, "../src/pages/task-manager.css"), "utf8");
-    const narrow = css.slice(css.indexOf("@container tm (max-width: 760px)"));
-    expect(narrow).toContain('.tm-row:not(.tm-row--agent, .tm-row--ended, [data-look="flat"]) > .tm-cell--state,');
-    expect(narrow).toMatch(
-      /\.tm-row\[data-look="flat"\] \{\s*grid-template-columns: minmax\(0, 1fr\) auto auto var\(--tm-act\);/,
-    );
+    // With no room for the columns a row its agent leads keeps that cell; one that tells its agent apart drops it.
+    const css = read("apps/web/src/pages/task-manager.css");
+    const states = () =>
+      [asks, works, alone].map((row) => isShown(row.querySelector(".tm-cell--state") as HTMLElement));
+    const unstyle = withStyles(css);
+    expect(states()).toEqual([true, true, true]);
+    const narrow = withStyles(atRule(css, "@container tm (max-width: 760px)"));
+    expect(states()).toEqual([true, true, false]);
+    // The mark shows by itself there: the words beside it go.
+    const parts = [...(asks.querySelector(".tm-cell--state") as HTMLElement).children];
+    expect(parts.map((el) => [el.matches(".tm-mark"), isShown(el)])).toEqual([
+      [false, false],
+      [true, true],
+    ]);
+    narrow();
+    unstyle();
   });
 
   test("a paused conversation says how long it has been paused, never a clock of days", async () => {

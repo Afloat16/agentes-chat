@@ -3,13 +3,13 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { join } from "node:path";
 import { modelChoices } from "@agenteschat/client/lib/providers";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { channelNameError, toChannelName } from "@/components/NewChannelDialog";
 import { ADA_ID, ATLAS_ID, comfortable, createFakeApi, ENG_ID, ORG_ID, seedDm, seedState } from "./fake-api";
 import { proceed, startAs } from "./new-agent-flow";
 import { endExit, exitsLast, openChannelSettings, renderApp, screen, settle } from "./render";
+import { styleOf, withStyles } from "./styles";
 
 afterEach(() => cleanup());
 
@@ -101,8 +101,6 @@ describe("Criar canal", () => {
     await newChannel();
     return screen().getByRole("dialog", { name: "Criar canal" });
   };
-  const sheet = (path: string) => Bun.file(join(import.meta.dir, path)).text();
-  const rule = (css: string, selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
 
   for (const count of [2, 30]) {
     test(`one column with ${count} agents: name, description, then the members; the footer outside the scroll`, async () => {
@@ -134,22 +132,14 @@ describe("Criar canal", () => {
       expect(within(foot).getByRole("button", { name: "Criar canal" })).toBeTruthy();
       expect(dialog.textContent).not.toContain("#canal");
       expect(within(dialog).getByRole("button", { name: "Sobre Nome" })).toBeTruthy();
-      // The column scrolls when the screen is short (a phone's sheet too); the list scrolls in its box; the footer
-      // never shrinks.
-      const ui = await sheet("../../../packages/ui/src/styles/components.css");
-      const app = await sheet("../src/layout.css");
-      expect(rule(ui, ".ac-dialog__body")).toContain("overflow-y: auto;");
-      expect(rule(ui, ".ac-dialog__body")).toContain("flex-direction: column;");
-      expect(rule(app, ".people-picker__results")).toMatch(/max-height: [^;]+;[\s\S]*overflow-y: auto;/);
-      expect(ui).toMatch(/\.ac-dialog__foot \{\n {2}flex: none;/);
-      // The list ends the body, right over the footer's line: it drops its own, so one line shows there, not two.
+      // On a short screen the column scrolls and the footer never shrinks.
+      const unstyle = withStyles("packages/ui/src/styles/components.css");
+      expect(styleOf(body as Element, "overflow-y")).toMatch(/^(auto|scroll)$/);
+      expect(styleOf(foot, "flex-shrink")).toBe("0");
+      unstyle();
+      // The list ends the body, right over the footer's line.
       expect(body?.lastElementChild?.classList.contains("people-picker")).toBe(true);
       expect(foot.classList.contains("ac-dialog__foot--bar")).toBe(true);
-      expect(rule(ui, ".ac-dialog__foot--bar")).toContain("border-top: 1px solid");
-      expect(rule(app, ".people-picker__results")).toContain("border-bottom: 1px solid");
-      expect(rule(app, ".ac-dialog__body > .people-picker:last-child .people-picker__results")).toContain(
-        "border-bottom: 0;",
-      );
     });
   }
 

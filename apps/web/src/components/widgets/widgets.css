@@ -17,7 +17,7 @@
 /* ── The side panel: from the right edge, the page still in view ───────── */
 @media (min-width: 641px) {
   .ac-dialog.wd {
-    top: 12px;
+    top: calc(12px + var(--window-top));
     right: 12px;
     bottom: 12px;
     left: auto;

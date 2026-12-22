@@ -215,8 +215,11 @@ describe("Esperando sua resposta, in the chat", () => {
         approval: { askedOf: ["u-walter"], messageId: "ask" },
       }),
     );
+    const lit = () => document.querySelector("[data-message-focus]")?.getAttribute("data-message-id");
+    expect(lit()).toBeUndefined();
     await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Ver pedido" })));
     await settle(4);
+    expect(lit()).toBe("ask");
     expect(document.querySelector(".thread-panel")).toBeNull();
     expect(within(line).queryByRole("button", { name: "Abrir thread" })).toBeNull();
   });

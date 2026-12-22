@@ -68,15 +68,15 @@ function loadFontFace() {
 
 /** Close to the viewport, with room to spare: a long conversation keeps only the frames near what is on screen. */
 function useNearScreen<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
+  // Kept as state: the box comes only once the person runs the page, after the first effect.
+  const [el, ref] = useState<T | null>(null);
   const [near, setNear] = useState(typeof IntersectionObserver !== "function");
   useEffect(() => {
-    const el = ref.current;
     if (!el || typeof IntersectionObserver !== "function") return;
     const seen = new IntersectionObserver(([e]) => setNear(e?.isIntersecting ?? true), { rootMargin: "600px 0px" });
     seen.observe(el);
     return () => seen.disconnect();
-  }, []);
+  }, [el]);
   return { ref, near };
 }
 

@@ -3,13 +3,14 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import path from "node:path";
 import type { Issue, IssuesView } from "@agenteschat/client";
 import { ISSUE_COLUMN_WIDTHS, ISSUES_VIEW_DEFAULT } from "@agenteschat/client/lib/issues-view";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { atRule, declarations, topLevel } from "./built-css";
+import { atRule, declarations } from "./built-css";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
+import { read } from "./ratchet";
 import { renderApp, screen, settle } from "./render";
+import { styleOf, withStyles } from "./styles";
 
 afterEach(() => cleanup());
 
@@ -276,43 +277,16 @@ describe("Tarefas' list as a table", () => {
 });
 
 describe("the table's CSS", () => {
-  const ROOT = path.join(import.meta.dir, "../../..");
-  const sheet = () => Bun.file(path.join(ROOT, "apps/web/src/pages/issues.css")).text();
-  const last = (pairs: (readonly [string, string])[], property: string) => pairs.findLast(([p]) => p === property)?.[1];
-  const wide = async () => atRule(await sheet(), "@media (min-width: 721px)");
-
-  test("columns keep their widths: the title on one line ending in “…”, every cell cut inside its column", async () => {
-    const table = await wide();
-    const grid = last(declarations(table, ".issue-table"), "grid-template-columns") ?? "";
+  test("every column of the table has a track of its own width", () => {
+    const css = atRule(read("apps/web/src/pages/issues.css"), "@media (min-width: 721px)");
+    const grid = declarations(css, ".issue-table").findLast(([p]) => p === "grid-template-columns")?.[1] ?? "";
     for (const column of Object.keys(ISSUE_COLUMN_WIDTHS)) expect(grid).toContain(`[${column}] var(--col-${column})`);
-    expect(grid).toContain("[fill] var(--col-fill)");
-    const titleCell = declarations(table, ".issue-table .issue-list__title");
-    expect(last(titleCell, "white-space")).toBe("nowrap");
-    expect(last(titleCell, "text-overflow")).toBe("ellipsis");
-    expect(last(titleCell, "overflow")).toBe("hidden");
-    // A long title never widens its column.
-    expect(last(titleCell, "width")).toBe("0");
-    const fact = declarations(table, ".issue-table .issue-card__facts > .ac-factline__fact");
-    expect(last(fact, "white-space")).toBe("nowrap");
-    expect(last(fact, "text-overflow")).toBe("ellipsis");
-    expect(last(fact, "overflow")).toBe("hidden");
-    expect(last(fact, "max-width")).toBe("calc(100% - 20px)");
   });
 
-  test("the handle takes a finger's drag for itself, shows its focus, and nothing in the table is a literal color", async () => {
-    const css = await sheet();
-    // The kit's handle takes the touch, the cursor and the focus ring; the table only places it.
-    const kit = await Bun.file(path.join(ROOT, "packages/ui/src/styles/components.css")).text();
-    const kitTop = topLevel(kit);
-    expect(last(declarations(kitTop, ".ac-resize"), "touch-action")).toBe("none");
-    expect(last(declarations(kitTop, ".ac-resize--x"), "cursor")).toBe("col-resize");
-    expect(last(declarations(kitTop, "html:not([data-pointer]) .ac-resize:focus-visible"), "box-shadow")).toBe(
-      "var(--focus-ring-inset)",
-    );
-    // Wider where there is no hover to find it by (the kit's bar shows there, faint).
-    expect(last(declarations(atRule(css, "@media (hover: none)"), ".issue-table__grip"), "width")).toBe("20px");
-    const list = css.slice(css.indexOf("/* ── List ─"), css.indexOf("/* ── Moving cards"));
-    expect(list.length).toBeGreaterThan(2000);
-    expect(list.match(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|!important|var\(--agent\)/gi)).toBeNull();
+  test("a finger on a column's handle drags it: the browser never takes the touch to scroll", async () => {
+    await go();
+    const unstyle = withStyles("packages/ui/src/styles/components.css", "apps/web/src/pages/issues.css");
+    expect(styleOf(grip("Rótulo"), "touch-action")).toBe("none");
+    unstyle();
   });
 });

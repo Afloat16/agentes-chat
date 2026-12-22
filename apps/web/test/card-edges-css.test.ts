@@ -1,24 +1,34 @@
 import { expect, test } from "bun:test";
-import path from "node:path";
-import { declarations } from "./built-css";
+import { setupDom } from "@agenteschat/ui/testing/dom";
 
-const ROOT = path.join(import.meta.dir, "../../..");
-const sheet = (file: string) => Bun.file(path.join(ROOT, file)).text();
-const last = (pairs: (readonly [string, string])[], property: string) => pairs.findLast(([p]) => p === property)?.[1];
+setupDom();
 
-test("a version's note longer than its line breaks instead of running past its card", async () => {
-  const kit = await sheet("packages/ui/src/styles/components.css");
-  // "alerta confirmado15:15:57Brasília,link/ts/ação" ran past the version card's right edge in the file viewer's
-  // versions. break-word, not anywhere: no box sizes itself differently for it.
-  expect(last(declarations(kit, ".ac-navcard"), "overflow-wrap")).toBe("break-word");
-  // The wiki's versions and how a request ended in its card (an agent's quoted reason, a long answer): text in a flex
-  // row, which only anywhere lets shrink below its longest word.
-  const wiki = await sheet("apps/web/src/pages/wiki.css");
-  const request = await sheet("apps/web/src/components/request-card.css");
-  expect(last(declarations(wiki, ".wiki-history__item"), "overflow-wrap")).toBe("anywhere");
-  expect(last(declarations(request, ".rq__result-line"), "overflow-wrap")).toBe("anywhere");
-  // A toast's names and titles (a setor someone named) ran under its × and past its edge.
-  expect(last(declarations(kit, ".ac-toast__text"), "overflow-wrap")).toBe("break-word");
+import { styleOf, withStyles } from "./styles";
+
+/** The boxes that hold what a person or an agent wrote, by the class their component gives them. */
+const WRITTEN = {
+  "a version's note": "ac-navcard",
+  "a wiki version's note": "wiki-history__item",
+  "how a request ended": "rq__result-line",
+  "a toast": "ac-toast__text",
+};
+
+test("a word longer than its line breaks instead of running past its card", () => {
+  const unstyle = withStyles(
+    "packages/ui/src/styles/components.css",
+    "apps/web/src/layout.css",
+    "apps/web/src/pages/wiki.css",
+    "apps/web/src/components/request-card.css",
+  );
+  const breaks = (className = "") => {
+    const box = document.createElement("div");
+    box.className = className;
+    document.body.replaceChildren(box);
+    return /^(anywhere|break-word)$/.test(styleOf(box, "overflow-wrap"));
+  };
+  for (const [what, box] of Object.entries(WRITTEN)) expect([what, breaks(box)]).toEqual([what, true]);
   // Not the whole app: a word in an already squeezed box would break letter by letter.
-  expect(last(declarations(kit, "body"), "overflow-wrap")).toBeUndefined();
+  expect(breaks() || /^(anywhere|break-word)$/.test(styleOf(document.body, "overflow-wrap"))).toBe(false);
+  document.body.replaceChildren();
+  unstyle();
 });
