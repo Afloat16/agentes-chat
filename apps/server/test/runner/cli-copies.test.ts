@@ -851,3 +851,80 @@ test("a background fetch that failed waits RETRY_MS before a turn starts another
   expect(calls).toBe(4);
   expect(pickedCli("agy")).toBe(running);
 });
+
+test("a pin moved back during a first download: the copy that runs is kept with its own pin, and no turn goes below it", async () => {
+  const newer = tarball("antigravity", "10.0.0");
+  let land = () => {};
+  const landed = new Promise<void>((done) => {
+    land = done;
+  });
+  const urls: string[] = [];
+  const { cli, home } = copies({
+    wanted: [],
+    pins: pinsFor(newer, "10.0.0"),
+    fetch: (async (url: string) => {
+      urls.push(url);
+      await landed;
+      return new Response(newer.bytes);
+    }) as unknown as typeof fetch,
+    bytes: newer.bytes,
+    sha256: newer.sha256,
+  });
+  const turn = cli.ensure("antigravity");
+  for (let i = 0; i < 200 && urls.length === 0; i++) await new Promise((done) => setTimeout(done, 10));
+  await cli.setPins(pinsFor(tarball("antigravity", "1.0.0"), "1.0.0"));
+  land();
+  await turn;
+  const running = pickedCli("agy") as string;
+  expect(running).toContain("antigravity-10.0.0");
+  const ran = JSON.parse(readFileSync(path.join(home, "cli-ran.json"), "utf8"));
+  expect(ran.antigravity.version).toBe("10.0.0");
+
+  await cli.ensure("antigravity");
+  await cli.check();
+  expect(pickedCli("agy")).toBe(running);
+  expect(urls).toHaveLength(1);
+  expect(JSON.parse(readFileSync(path.join(home, "cli-pins.json"), "utf8")).antigravity.version).toBe("10.0.0");
+});
+
+test("after a restart, the copy that last ran isn't run over the person's own when theirs is newer", async () => {
+  const v8 = tarball("antigravity", "8.0.0");
+  const first = copies({ bytes: v8.bytes, sha256: v8.sha256, pins: pinsFor(v8, "8.0.0") });
+  await first.cli.check();
+  const ranCopy = first.cli.file("antigravity") as string;
+  expect(pickedCli("agy")).toBe(ranCopy);
+
+  const restart = (own: string) => {
+    setCliPick("agy", undefined);
+    return copies({
+      home: first.home,
+      pins: pinsFor(tarball("antigravity", "10.0.0"), "10.0.0"),
+      own: async (c: PinCli) => (c === "antigravity" ? { file: "/usr/local/bin/agy", version: own } : null),
+      fetch: (async () => {
+        throw Object.assign(new Error("offline"), { code: "ENOTFOUND" });
+      }) as unknown as typeof fetch,
+    });
+  };
+  // Theirs is 9.9.9: it ran after 8.0.0, so the turn runs theirs, not the older runner copy.
+  await restart("agy 9.9.9").cli.ensure("antigravity");
+  expect(pickedCli("agy")).toBeUndefined();
+  // Theirs is older than the copy that last ran: that copy runs while 10.0.0 downloads.
+  await restart("agy 7.0.0").cli.ensure("antigravity");
+  expect(pickedCli("agy")).toBe(ranCopy);
+});
+
+test("a pin with no build for this system never replaces one with it, across a restart", async () => {
+  const { cli, home } = copies();
+  await cli.check();
+  const running = cli.file("antigravity") as string;
+  const other = tarball("antigravity", "10.0.0");
+  const next = pinsFor(other, "10.0.0");
+  const build = next.antigravity.builds["linux-x64"];
+  next.antigravity = { version: "10.0.0", builds: { "darwin-arm64": build } };
+  await cli.setPins(next);
+  expect(cli.file("antigravity")).toBe(running);
+  expect(cli.file("codex")).toContain("codex-10.0.0");
+
+  const again = copies({ home, pins: undefined });
+  expect(again.cli.file("antigravity")).toBe(running);
+});

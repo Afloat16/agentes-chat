@@ -14,6 +14,7 @@ import {
   liveCanaries,
   MACHINE_CONTROL_TOPIC,
   type MachineHub,
+  RELEASE_CLIS,
   setCliReleaseState,
 } from "../src";
 import { type Fixture, setup } from "./fixtures";
@@ -82,9 +83,12 @@ function cursorSite() {
   return { version, routes };
 }
 
+/** The alerts, those for a vendor not read (every CLI's but Claude Code's is down here) apart. */
 function recorder() {
   const alerts: string[] = [];
-  return { alerts, errors: { capture: (e: unknown) => void alerts.push(String(e)), flush: async () => true } };
+  const unread: string[] = [];
+  const capture = (e: unknown) => void (String(e).includes("hasn't been read") ? unread : alerts).push(String(e));
+  return { alerts, unread, errors: { capture, flush: async () => true } };
 }
 
 async function check(now: number, over: Partial<CliReleaseSettings> = {}, routes: Record<string, unknown> = {}) {
@@ -97,8 +101,16 @@ async function check(now: number, over: Partial<CliReleaseSettings> = {}, routes
     errors: r.errors,
     now: () => now,
   });
-  return { ...out, alerts: r.alerts };
+  return { ...out, alerts: r.alerts, unread: r.unread };
 }
+
+/** Claude Code's vendor at `version`. */
+const claudeAt = (version: string) => ({
+  [`${CLAUDE}/stable`]: version,
+  [`${CLAUDE}/${version}/manifest.json`]: {
+    platforms: Object.fromEntries(Object.keys(CLI_PINS.claude.builds).map((p) => [p, { checksum: HEX }])),
+  },
+});
 
 const release = async (cli = "claude", version = NEW) =>
   (await f.db.select().from(schema.cliReleases).where(eq(schema.cliReleases.version, version))).find(
@@ -248,6 +260,78 @@ test("a canary a newer confirmed release took over leaves the canary state", asy
   const rows = await f.db.select().from(schema.cliReleases);
   expect(liveCanaries(rows).map((r) => r.version)).toEqual([newer]);
   expect(effectivePins(rows, CANARY_ORG, settings()).pins.claude.version).toBe(newer);
+});
+
+test("a vendor not read for two days: one alert per CLI, again two days later, and none once it reads again", async () => {
+  f = await setup();
+  const t0 = Date.parse("2026-12-01T00:00:00Z");
+  const down = { [`${CLAUDE}/stable`]: undefined };
+  await check(t0, {}, down);
+  expect((await check(t0 + 47 * HOUR, {}, down)).unread).toEqual([]);
+  const late = await check(t0 + 48 * HOUR, {}, down);
+  expect(late.unread).toHaveLength(RELEASE_CLIS.length);
+  expect(late.unread.find((a) => a.includes("claude's vendor release"))).toContain("HTTP 503");
+  expect((await check(t0 + 49 * HOUR, {}, down)).unread).toEqual([]);
+  expect((await check(t0 + 97 * HOUR, {}, down)).unread).toHaveLength(RELEASE_CLIS.length);
+  // Claude Code read again: no alert for it; the others' keep coming every two days.
+  const after = await check(t0 + 146 * HOUR);
+  expect(after.unread).toHaveLength(RELEASE_CLIS.length - 1);
+  expect(after.unread.some((a) => a.includes("claude's"))).toBe(false);
+});
+
+test("releases faster than the soak: the newest that finished its soak with its turns reaches every computer", async () => {
+  f = await setup();
+  const t0 = Date.parse("2026-12-01T00:00:00Z");
+  await check(t0);
+  await turns("2.1.0", 40, 2, t0 + HOUR);
+  await turns(NEW, CANARY_TURNS, 1, t0 + HOUR);
+  // A newer one under the soak: the first is replaced after 5 h, too short a canary to go anywhere.
+  const quick = await check(t0 + 5 * HOUR, {}, claudeAt("9.0.1"));
+  expect(quick.fleet).toEqual([]);
+  expect(await release()).toMatchObject({ state: "replaced" });
+  expect((await check(t0 + 12 * HOUR, {}, claudeAt("9.0.1"))).fleet).toEqual([]);
+
+  // Replaced only after its soak, with its turns: it goes to every computer all the same.
+  await check(t0 + 13 * HOUR, {}, claudeAt("9.0.1"));
+  await turns("9.0.1", CANARY_TURNS, 0, t0 + 13 * HOUR);
+  const next = await check(t0 + 14 * HOUR, {}, claudeAt("9.0.2"));
+  expect(next.found).toEqual(["claude 9.0.2"]);
+  expect(next.fleet).toEqual(["claude 9.0.1"]);
+  const rows = await f.db.select().from(schema.cliReleases);
+  expect(effectivePins(rows, f.org.id, settings()).pins.claude.version).toBe("9.0.1");
+  expect(effectivePins(rows, CANARY_ORG, settings()).pins.claude.version).toBe("9.0.2");
+});
+
+test("a canary replaced by one that is then held is a canary again, and reaches every computer", async () => {
+  f = await setup();
+  const t0 = Date.parse("2026-12-01T00:00:00Z");
+  await check(t0);
+  await turns("2.1.0", 40, 2, t0 + HOUR);
+  await turns(NEW, 10, 0, t0 + HOUR);
+  await check(t0 + 2 * HOUR, {}, claudeAt("9.0.1"));
+  expect(await release()).toMatchObject({ state: "replaced" });
+  await turns("9.0.1", CANARY_TURNS, 10, t0 + 3 * HOUR);
+  expect((await check(t0 + 4 * HOUR, {}, claudeAt("9.0.1"))).held).toEqual(["claude 9.0.1"]);
+  // The next hour: canary computers are sent the earlier one again, so it is a canary again.
+  await check(t0 + 5 * HOUR, {}, claudeAt("9.0.1"));
+  expect(await release()).toMatchObject({ state: "canary" });
+  const rows = await f.db.select().from(schema.cliReleases);
+  expect(effectivePins(rows, CANARY_ORG, settings()).pins.claude.version).toBe(NEW);
+  await turns(NEW, 10, 0, t0 + 5 * HOUR);
+  expect((await check(t0 + 7 * HOUR, {}, claudeAt("9.0.1"))).fleet).toEqual([`claude ${NEW}`]);
+});
+
+test("nothing reaching every computer for 7 days: one alert, counted from the oldest release waiting", async () => {
+  f = await setup();
+  const t0 = Date.parse("2026-12-01T00:00:00Z");
+  const day = 24 * HOUR;
+  await check(t0);
+  expect((await check(t0 + 6 * day, {}, claudeAt("9.0.1"))).alerts).toEqual([]);
+  const late = await check(t0 + 7 * day, {}, claudeAt("9.0.2"));
+  const waited = late.alerts.filter((a) => a.includes("for 7 days"));
+  expect(waited).toHaveLength(1);
+  expect(waited[0]).toContain("the newest waiting, 9.0.2");
+  expect((await check(t0 + 7 * day + HOUR, {}, claudeAt("9.0.2"))).alerts).toEqual([]);
 });
 
 test("a build hashed here waits for a second download that matches; a mismatch is held at once with an alert", async () => {

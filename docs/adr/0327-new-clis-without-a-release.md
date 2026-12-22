@@ -39,22 +39,29 @@ the way `scripts/cli-pins.ts` does, from the same module (`readCliRelease`):
 - Git for Windows stays on the code's pin: it thinks for no agent, so no turn could prove a release of it.
 
 A release newer than every pin known, with a build for every system the code's pin has, is kept in `cli_releases` as
-`canary`; one still missing a system is read again the next hour. A canary the code's pin caught up with goes to no
-computer, so it is neither judged nor alerted on.
+`canary`; one still missing a system is read again the next hour. A system the vendor publishes no build for at all
+(the Antigravity CLI's per-system manifest answering 404, which names no version, unlike a release part-way out) is
+left out instead, and a runner on that system keeps the pin it has (§3). A canary the code's pin caught up with goes to
+no computer, so it is neither judged nor alerted on. A CLI whose release can't be read for 48 hours raises one alert,
+and another each 48 hours it stays so (when each CLI was last read: `server_tasks`, `clis.read:<cli>`).
 
 ### 2. Canary, soak, then every computer
 
 - **Canary.** The computers of the workspaces in `CLI_CANARY_ORGS` are sent it at once. With none named (a
   self-hosted server, typically), every computer on the server is a canary one: the server's own turns are the
   evidence.
-- **Every computer** (`fleet`) once it is `CLI_SOAK_HOURS` (6) on the canary and at least 20 turns that ended with it
+- **Every computer** (`fleet`) once it was `CLI_SOAK_HOURS` (6) on the canary and at least 20 turns that ended with it
   (`agent_runs.cli`, the CLI and version a run thought with) fail no more often than the same CLI's other versions over
   the same time (`failureRise`: half again more and 5 points, or past one turn in four when too few ran on the others).
   Age alone never promotes: a canary no turn ran stays one. Turns are counted over 7 days at most.
 - **Held** on a rise, with one alert (the error reports and the log): it reaches no computer that doesn't have it. A
   release still waiting two days after it was found raises one alert too. A person decides what happens next.
-- **Replaced.** A canary a newer confirmed release took over leaves the canary state (`replaced`): nothing is left
-  to prove, and only live canaries are counted.
+- **Replaced.** A canary a newer confirmed release not held took over leaves the canary state (`replaced`). Its soak
+  ends there, but its turns still count: of the releases above what every computer has, the newest that finished its
+  soak with its turns and no rise goes to every computer, so a vendor releasing faster than the soak still reaches the
+  fleet. When every newer release was held, canary computers are sent it again and it is a canary again. A release of
+  a CLI waiting 7 days with none reaching every computer (counted from the oldest waiting, or the last that reached
+  every computer when that came later) raises one alert, and another each 7 days it stays so.
 - **Watched after.** For 7 days after it went to every computer, the newest `fleet` release of each CLI is checked the
   same way; a rise raises one alert. Computers keep it; holding it stops it reaching more.
 
@@ -71,13 +78,17 @@ What a computer is sent can go down: a release held after it went out, `CLI_RELE
 - **A lower pin is ignored** for a CLI whose copy at the current pin is on the disk, or below the pin whose copy last
   ran while a newer one still downloads; it is taken where no copy ran above it (sent, then held before the computer's
   moment to download it), so a hold stops a release from spreading and takes nothing back. A download that lands after
-  its pin was taken back isn't used. There is no rollback, as a rollback is a downgrade.
+  its pin was taken back isn't used, unless a turn waited for it (a first download): that turn runs it, and it is
+  then this CLI's pin, recorded as the one that ran. There is no rollback, as a rollback is a downgrade.
+- **A pin with no build for this system** (a vendor that stopped publishing one) never replaces one that has it, and a
+  kept one with it stays over a built-in one without across a restart.
 - **`released` is kept for good.** Once a CLI was named released, a system-mode runner keeps reading its image's copy
   by its real version, so a code pin that catches up with a release (and so names it no longer) doesn't send turns
   back to the image's older copy.
 - **All three are on disk** (`cli-pins.json`, `cli-released.json`, and the pin that last ran in `cli-ran.json`), so a
   restart runs on them before the server's list comes, and a turn right after one runs the copy that last ran while
-  the new pin's copy downloads. The pins kept there and the runner's built-in ones meet at the newer of each.
+  the new pin's copy downloads, unless the person's own copy is newer than it (theirs ran since). The pins kept there
+  and the runner's built-in ones meet at the newer of each.
 - **An older runner** would take any pin it is sent: below `CLI_RELEASES_PROTOCOL` it gets the code's pins alone, as
   before.
 - **Earlier copies stay** while a turn may still start them by their path (`copiesToRemove`, ADR 0228 §6), so a pin
@@ -112,7 +123,8 @@ What a computer is sent can go down: a release held after it went out, `CLI_RELE
 - An operator reads the releases at `GET /api/operator/v1/clis/releases` (each live canary with its turns) and holds
   one or sends it to every computer at `PUT /api/operator/v1/clis/releases/{cli}/{version}/state` (`held`, `fleet`).
   Every hub hears it at once. Holding one that already went to every computer stops it reaching more; computers that
-  have it keep it (§3). A release whose hash never held can't go to every computer (409 `unconfirmed`). The hourly job
+  have it keep it (§3). A release whose hash never held can't go to every computer (409 `unconfirmed`), so holding one
+  before its hash is confirmed is final: the job stops checking its hash. The hourly job
   changes a release only from the state it read, so a person's hold or promotion made while it runs stands.
 - `GET /api/machines/cli-pins`, public and rate limited, gives the pins every computer is sent (no canary's), from the
   hub's cached rows: what a machine image installs before its runner connects, so a new computer starts on them.

@@ -103,6 +103,9 @@ test("a hold and a promotion change the release and tell every hub; an unconfirm
   expect(((await unconfirmed.json()) as { error: { code: string } }).error.code).toBe("unconfirmed");
   expect((await put("cursor", "9.9.9", "held")).status).toBe(404);
   expect((await put("cursor", "9.2.0", "canary")).status).toBe(400);
+  // Held before its hash was confirmed: final, as the route says, and `fleet` stays refused.
+  expect((await put("cursor", "9.2.0", "held")).status).toBe(200);
+  expect((await put("cursor", "9.2.0", "fleet")).status).toBe(409);
 });
 
 test("the public pins: the code's own, or a newer release that went to every computer; never a canary's", async () => {

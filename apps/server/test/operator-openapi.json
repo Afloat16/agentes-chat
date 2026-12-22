@@ -10430,7 +10430,7 @@
               }
             },
             "required": ["runs", "failed", "baseRuns", "baseFailed"],
-            "description": "A live canary's turns that ended since it took its state (7 days at most), and the same CLI's other versions' over that time (`baseRuns`, `baseFailed`). Null for a release that isn't a live canary."
+            "description": "A live canary's turns that ended since it first went to the canary computers (7 days at most), and the same CLI's other versions' over that time (`baseRuns`, `baseFailed`). Null for a release that isn't a live canary."
           }
         },
         "required": ["cli", "version", "channel", "state", "foundAt", "stateAt", "confirmedAt", "reason", "turns"]
@@ -18563,7 +18563,7 @@
       "get": {
         "tags": ["Operator"],
         "summary": "The coding CLIs' vendor releases and where each went",
-        "description": "How this server follows the coding CLIs' vendor releases (ADR 0327), and the 100 newest it found: `canary` goes to the canary computers (every computer when no canary workspace is named), `fleet` to every computer, `held` to no computer that doesn't have it, `replaced` is a canary a newer release took over. A computer that has a release keeps it whatever its state.",
+        "description": "How this server follows the coding CLIs' vendor releases (ADR 0327), and the 100 newest it found: `canary` goes to the canary computers (every computer when no canary workspace is named), `fleet` to every computer, `held` to no computer that doesn't have it, `replaced` is a canary a newer release took over (one that finished its soak may still go to every computer, and one whose newer releases were all held is a canary again). A computer that has a release keeps it whatever its state.",
         "responses": {
           "200": {
             "description": "OK",
@@ -18592,7 +18592,7 @@
       "put": {
         "tags": ["Operator"],
         "summary": "Hold a coding CLI's release, or send it to every computer",
-        "description": "`held`: no computer that doesn't have it gets it, and the hourly job never moves it on. Held after it went to every computer, it stops reaching more computers: a computer that has it keeps it, since its runner never switches to an older version, so this is no rollback. `fleet`: every computer is sent it at once, without waiting out its soak or its turns (each downloads it within its own 30 minutes), and it is watched for a rise for 7 days. 404: no such release. 409 `unconfirmed`: `fleet` for a release whose hash never held.",
+        "description": "`held`: no computer that doesn't have it gets it, and the hourly job never moves it on. Holding a release whose hash isn't confirmed yet (`confirmedAt` null) is final: the job stops checking its hash, so it can't be confirmed, and `fleet` then answers 409 `unconfirmed`. Held after it went to every computer, it stops reaching more computers: a computer that has it keeps it, since its runner never switches to an older version, so this is no rollback. `fleet`: every computer is sent it at once, without waiting out its soak or its turns (each downloads it within its own 30 minutes), and it is watched for a rise for 7 days. 404: no such release. 409 `unconfirmed`: `fleet` for a release whose hash never held.",
         "parameters": [
           {
             "schema": {

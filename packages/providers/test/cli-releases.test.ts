@@ -60,6 +60,33 @@ test("a release lacking a system the code's pin has is refused until the vendor 
   await expect(readCliRelease("claude", { fetch: site.get })).rejects.toThrow("has no darwin-arm64 build yet");
 });
 
+test("Antigravity: a system whose manifest is gone is left out, and the rest is still a release", async () => {
+  const AGY = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests";
+  const manifest = (name: string, version = "3000.1.0") => ({
+    version,
+    url: `https://storage.googleapis.com/antigravity-public/antigravity-cli/${version}/${name}.tar.gz`,
+    sha512: "c".repeat(128),
+  });
+  const names = ["darwin_arm64", "darwin_amd64", "linux_amd64", "linux_arm64", "windows_amd64", "windows_arm64"];
+  const routes = Object.fromEntries(names.map((n) => [`${AGY}/${n}.json`, manifest(n)]));
+  const pin = await readCliRelease("antigravity", { fetch: vendor(routes).get });
+  expect(pin.version).toBe("3000.1.0");
+  expect(Object.keys(pin.builds)).toHaveLength(6);
+  expect(pin.builds["linux-x64-musl"]).toBeUndefined();
+  expect(pin).not.toHaveProperty("unpublished");
+
+  // Any other failure, or a system part-way to a new version, still refuses the read.
+  const down = (async (input: string | URL) =>
+    String(input).endsWith("linux_amd64_musl.json")
+      ? new Response("down", { status: 503 })
+      : new Response(JSON.stringify(routes[String(input)] ?? {}), {
+          status: routes[String(input)] ? 200 : 404,
+        })) as unknown as typeof fetch;
+  await expect(readCliRelease("antigravity", { fetch: down })).rejects.toThrow("HTTP 503");
+  const behind = { ...routes, [`${AGY}/linux_arm64.json`]: manifest("linux_arm64", "3000.0.9") };
+  await expect(readCliRelease("antigravity", { fetch: vendor(behind).get })).rejects.toThrow("is at 3000.0.9");
+});
+
 test("a build anywhere but the vendor's own address is refused", async () => {
   const manifest = {
     version: "3001.0.0",

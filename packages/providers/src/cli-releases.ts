@@ -67,6 +67,22 @@ export function atVendorAddress(cli: PinCli, url: string): boolean {
 
 const GITHUB = "https://api.github.com/repos";
 
+/** A vendor's answer that isn't 2xx. */
+class HttpError extends Error {
+  constructor(
+    url: string,
+    readonly status: number,
+  ) {
+    super(`${url}: HTTP ${status}`);
+  }
+}
+
+/**
+ * A release as a reader finds it. `unpublished`: systems the vendor says it has no build for at all (its manifest for
+ * that system is gone, not one version's file), left out rather than waited for.
+ */
+type Read = CliPin & { unpublished?: PinPlatform[] };
+
 interface Reader {
   text(url: string): Promise<string>;
   json<T>(url: string, init?: RequestInit): Promise<T>;
@@ -79,12 +95,12 @@ function readerOf(o: ReleaseReadOptions): Reader {
   const reader: Reader = {
     async text(url) {
       const res = await get(url, { redirect: "follow", signal: AbortSignal.timeout(60_000) });
-      if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+      if (!res.ok) throw new HttpError(url, res.status);
       return (await res.text()).trim();
     },
     async json<T>(url: string, init: RequestInit = {}) {
       const res = await get(url, { redirect: "follow", signal: AbortSignal.timeout(60_000), ...init });
-      if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+      if (!res.ok) throw new HttpError(url, res.status);
       return (await res.json()) as T;
     },
     sha256Of: (url) => hashOf(url, "sha256", get),
@@ -244,9 +260,13 @@ async function cursor(r: Reader, o: ReleaseReadOptions): Promise<CliPin> {
   return { version, builds };
 }
 
-/** The Antigravity CLI: the manifest per platform its installers read (`install.sh`, `install.ps1`), with its sha512. */
+/**
+ * The Antigravity CLI: the manifest per platform its installers read (`install.sh`, `install.ps1`), with its sha512.
+ * A manifest that answers 404 is a system the vendor publishes no build for (its musl ones, at times), not one still
+ * uploading: those name no version, so a release part-way out shows as two versions instead.
+ */
 const AGY_MANIFESTS = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests";
-async function antigravity(r: Reader): Promise<CliPin> {
+async function antigravity(r: Reader): Promise<Read> {
   const systems: [PinPlatform, string][] = [
     ["darwin-arm64", "darwin_arm64"],
     ["darwin-x64", "darwin_amd64"],
@@ -258,9 +278,19 @@ async function antigravity(r: Reader): Promise<CliPin> {
     ["win32-arm64", "windows_arm64"],
   ];
   const builds: CliPin["builds"] = {};
+  const unpublished: PinPlatform[] = [];
   let version = "";
   for (const [platform, name] of systems) {
-    const m = await r.json<{ version: string; url: string; sha512: string }>(`${AGY_MANIFESTS}/${name}.json`);
+    const m = await r
+      .json<{ version: string; url: string; sha512: string }>(`${AGY_MANIFESTS}/${name}.json`)
+      .catch((err: unknown) => {
+        if (err instanceof HttpError && err.status === 404) return null;
+        throw err;
+      });
+    if (!m) {
+      unpublished.push(platform);
+      continue;
+    }
     if (version && m.version !== version) throw new Error(`antigravity: ${name} is at ${m.version}, others ${version}`);
     version = m.version;
     if (!m.url.startsWith("https://") || !/^[0-9a-f]{128}$/i.test(m.sha512)) throw new Error(`antigravity: ${name}`);
@@ -273,7 +303,7 @@ async function antigravity(r: Reader): Promise<CliPin> {
     };
   }
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`antigravity: unexpected version "${version}"`);
-  return { version, builds };
+  return { version, builds, unpublished };
 }
 
 /**
@@ -346,7 +376,7 @@ async function grok(r: Reader, o: ReleaseReadOptions): Promise<CliPin> {
   return { version, builds };
 }
 
-const READERS: Record<PinCli, (r: Reader, o: ReleaseReadOptions) => Promise<CliPin>> = {
+const READERS: Record<PinCli, (r: Reader, o: ReleaseReadOptions) => Promise<Read>> = {
   claude,
   codex,
   cursor,
@@ -359,17 +389,22 @@ const READERS: Record<PinCli, (r: Reader, o: ReleaseReadOptions) => Promise<CliP
 
 /**
  * `cli`'s newest release from its vendor. Throws when the vendor can't be read, or when the release isn't one a runner
- * would take (`parseCliPins`), lacks a system the code's pin has (a computer there would lose its copy; the next read
- * tries again) or names a build outside `CLI_VENDOR_URLS`: nothing half-checked is ever returned.
+ * would take (`parseCliPins`), lacks a system the code's pin has (the next read tries again; one the vendor publishes
+ * no build for at all is left out, and a runner there keeps the pin it has) or names a build outside
+ * `CLI_VENDOR_URLS`: nothing half-checked is ever returned.
  */
 export async function readCliRelease(cli: PinCli, o: ReleaseReadOptions = {}): Promise<CliPin> {
-  const pin = await READERS[cli](readerOf(o), o);
+  const read = await READERS[cli](readerOf(o), o);
+  const unpublished = read.unpublished ?? [];
+  const pin: CliPin = read.unpublished ? { version: read.version, builds: read.builds } : read;
   const checked = parseCliPins({ [cli]: pin })?.[cli];
   const builds = Object.entries(pin.builds) as [PinPlatform, CliBuild][];
   if (!checked || !builds.length || Object.keys(checked.builds).length !== builds.length) {
     throw new Error(`${cli}: ${pin.version} isn't a release a runner would take`);
   }
-  const missing = Object.keys(CLI_PINS[cli].builds).find((p) => !(p in checked.builds));
+  const missing = (Object.keys(CLI_PINS[cli].builds) as PinPlatform[]).find(
+    (p) => !(p in checked.builds) && !unpublished.includes(p),
+  );
   if (missing) throw new Error(`${cli}: ${pin.version} has no ${missing} build yet`);
   const outside = builds.find(([, b]) => !atVendorAddress(cli, b.url));
   if (outside) throw new Error(`${cli}: ${pin.version}'s ${outside[0]} build isn't at its vendor's address`);

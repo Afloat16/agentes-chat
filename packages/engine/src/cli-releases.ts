@@ -10,6 +10,7 @@ import {
 } from "@agenteschat/providers/cli-releases";
 import { ConflictError, NotFoundError } from "./errors";
 import { MACHINE_CONTROL_TOPIC } from "./machines";
+import { claimSweep } from "./server-tasks";
 
 /**
  * The coding CLIs follow their vendors' releases behind a canary (ADR 0327): `clis.releases` finds a release newer
@@ -43,6 +44,10 @@ export const CANARY_TURNS = 20;
 export const CONFIRM_AFTER_MS = 30 * 60_000;
 /** A canary still not proven this long after it was found: one alert. */
 export const UNPROVEN_ALERT_MS = 48 * 3600_000;
+/** A CLI whose vendor release can't be read this long: one alert, and one more each time as long again passes. */
+export const UNREAD_ALERT_MS = 48 * 3600_000;
+/** A release of a CLI waiting this long with none reaching every computer: one alert, and one more each such stretch. */
+export const FLEET_WAIT_ALERT_MS = 7 * 24 * 3600_000;
 /**
  * Turns are counted over this long at most, so a count never reads ever older runs; a release that reached every
  * computer is watched for a rise this long after.
@@ -53,6 +58,9 @@ export const CLI_RELEASES_JOB = "clis.releases";
 export const CLI_RELEASES_EVENT = "clis.releases";
 
 export type CliReleaseRow = typeof schema.cliReleases.$inferSelect;
+
+/** `server_tasks`' row of when `cli`'s vendor release was last read, or first failed to be with none read before. */
+const readKey = (cli: PinCli) => `clis.read:${cli}`;
 
 const pinOf = (row: CliReleaseRow): CliPin | undefined =>
   parseCliPins({ [row.cli]: { version: row.version, builds: row.builds } })?.[row.cli as PinCli];
@@ -203,6 +211,10 @@ export async function checkCliReleases(
     deps.errors?.capture(new Error(message), { cli: row.cli, cli_version: row.version });
     deps.log?.warn(message, { cli: row.cli, version: row.version });
   };
+  const alertCli = (cli: PinCli, message: string) => {
+    deps.errors?.capture(new Error(message), { cli });
+    deps.log?.warn(message, { cli });
+  };
   const known = await db.select().from(schema.cliReleases);
 
   for (const cli of RELEASE_CLIS) {
@@ -220,8 +232,28 @@ export async function checkCliReleases(
       });
     } catch (error) {
       deps.log?.warn("couldn't read a coding CLI's release", { cli, error: String(error) });
+      await db
+        .insert(schema.serverTasks)
+        .values({ name: readKey(cli), ranAt: at })
+        .onConflictDoNothing();
+      const [read] = await db
+        .select({ at: schema.serverTasks.ranAt })
+        .from(schema.serverTasks)
+        .where(eq(schema.serverTasks.name, readKey(cli)));
+      if (read && now - read.at.getTime() >= UNREAD_ALERT_MS) {
+        if (await claimSweep(db, `clis.unread:${cli}`, UNREAD_ALERT_MS, at)) {
+          alertCli(
+            cli,
+            `${cli}'s vendor release hasn't been read for two days (${String(error)}); its computers stay on what they have.`,
+          );
+        }
+      }
       continue;
     }
+    await db
+      .insert(schema.serverTasks)
+      .values({ name: readKey(cli), ranAt: at })
+      .onConflictDoUpdate({ target: schema.serverTasks.name, set: { ranAt: at } });
     if (!isNewerVersion(release.version, newest.version)) continue;
     const confirmed = !HASHED_HERE.has(cli);
     const added = await db
@@ -262,76 +294,117 @@ export async function checkCliReleases(
     if (done.length) Object.assign(row, values);
     return done.length > 0;
   };
-  for (const row of all) {
-    // A newer confirmed release of its CLI took over: nothing left to prove, and it is no live canary.
-    if (
-      row.state === "canary" &&
-      all.some((n) => n.cli === row.cli && n.confirmedAt && isNewerVersion(n.version, row.version))
-    ) {
-      await set(row, { state: "replaced", stateAt: at });
+  for (const cli of RELEASE_CLIS) {
+    const rows = all.filter((r) => r.cli === cli);
+    const newerSent = (row: CliReleaseRow) =>
+      rows.some((n) => n.confirmedAt && n.state !== "held" && isNewerVersion(n.version, row.version));
+    for (const row of rows) {
+      // A newer confirmed release not held took over: canary computers are sent that one (`effectivePins`).
+      if (row.state === "canary" && newerSent(row)) await set(row, { state: "replaced", stateAt: at });
+      // Every newer one was held: canary computers are sent this one again, so it is a canary again.
+      else if (
+        row.state === "replaced" &&
+        row.confirmedAt &&
+        !newerSent(row) &&
+        isNewerVersion(row.version, CLI_PINS[cli].version)
+      ) {
+        await set(row, { state: "canary", stateAt: at, reason: null });
+      }
     }
-  }
-  // A canary the code's pin caught up with goes to no computer (`effectivePins`): nothing to prove, nothing to alert.
-  const judged = all.filter(
-    (r) => r.state === "canary" && isNewerVersion(r.version, CLI_PINS[r.cli as PinCli]?.version ?? ""),
-  );
-  for (const row of judged) {
-    const name = `${row.cli} ${row.version}`;
-    if (!row.confirmedAt) {
-      const pin = pinOf(row);
-      if (pin && now - row.foundAt.getTime() >= CONFIRM_AFTER_MS) {
-        const holds = await hashesHold(pin, deps.fetch).catch(() => null);
-        if (holds) {
-          if (!(await set(row, { confirmedAt: at, stateAt: at, reason: null }))) continue;
-          changed = true;
-        } else if (holds === false) {
-          // Final: the same address served other bytes, which a person looks at now.
-          const held = await set(row, {
-            state: "held",
-            stateAt: at,
-            alertedAt: at,
-            reason: "a second download of it didn't match the first",
-          });
-          if (held) {
-            alert(row, `${name} is held: a second download of it didn't match the first. It went to no computer.`);
-            out.held.push(name);
+    const floor = rows
+      .filter((r) => r.state === "fleet")
+      .reduce((v, r) => (isNewerVersion(r.version, v) ? r.version : v), CLI_PINS[cli].version);
+    // Newest first, each above what every computer has (a canary the code's pin caught up with goes to no computer).
+    // A replaced one that finished its soak may still be promoted: releases coming faster than the soak, or a newer one
+    // held, don't keep a proven one from every computer.
+    const waiting = rows
+      .filter((r) => (r.state === "canary" || r.state === "replaced") && isNewerVersion(r.version, floor))
+      .sort((a, b) => (isNewerVersion(a.version, b.version) ? -1 : 1));
+    let promoted = false;
+    for (const row of waiting) {
+      const name = `${row.cli} ${row.version}`;
+      if (!row.confirmedAt) {
+        if (row.state !== "canary") continue;
+        const pin = pinOf(row);
+        if (pin && now - row.foundAt.getTime() >= CONFIRM_AFTER_MS) {
+          const holds = await hashesHold(pin, deps.fetch).catch(() => null);
+          if (holds) {
+            if (!(await set(row, { confirmedAt: at, stateAt: at, reason: null }))) continue;
+            changed = true;
+          } else if (holds === false) {
+            // Final: the same address served other bytes, which a person looks at now.
+            const held = await set(row, {
+              state: "held",
+              stateAt: at,
+              alertedAt: at,
+              reason: "a second download of it didn't match the first",
+            });
+            if (held) {
+              alert(row, `${name} is held: a second download of it didn't match the first. It went to no computer.`);
+              out.held.push(name);
+            }
+            continue;
           }
-          continue;
         }
+        if (!row.alertedAt && now - row.foundAt.getTime() >= UNPROVEN_ALERT_MS && (await set(row, { alertedAt: at }))) {
+          alert(row, `${name} still isn't confirmed by a second download after two days; it went to no computer.`);
+        }
+        continue;
       }
+      // Its soak: from when it first went to the canary computers until a newer one took over (now, for a live one).
+      const live = row.state === "canary";
+      const soaked = (live ? now : row.stateAt.getTime()) - row.confirmedAt.getTime() >= settings.soakHours * 3600_000;
+      if (!live && !soaked) continue;
+      const turns = await canaryTurns(db, row.cli, row.version, row.confirmedAt, now);
+      if (failureRise(turns)) {
+        const held = await set(row, {
+          state: "held",
+          stateAt: at,
+          alertedAt: at,
+          reason: `${turns.failed} of ${turns.runs} turns with it failed, ${turns.baseFailed} of ${turns.baseRuns} with the versions before`,
+        });
+        if (held) {
+          alert(
+            row,
+            `${name} is held: ${row.reason}. No computer that doesn't have it gets it; those that do keep it.`,
+          );
+          out.held.push(name);
+          changed = true;
+        }
+        continue;
+      }
+      // Age alone never promotes: a canary no turn ran stays one.
+      if (soaked && turns.runs >= CANARY_TURNS) {
+        if (await set(row, { state: "fleet", stateAt: at, reason: null, alertedAt: null })) {
+          deps.log?.info("a coding CLI's release goes to every computer", { cli: row.cli, version: row.version });
+          out.fleet.push(name);
+          changed = true;
+          promoted = true;
+          break;
+        }
+        continue;
+      }
+      if (!live || !(await set(row, { reason: `${turns.runs} turns with it so far` }))) continue;
       if (!row.alertedAt && now - row.foundAt.getTime() >= UNPROVEN_ALERT_MS && (await set(row, { alertedAt: at }))) {
-        alert(row, `${name} still isn't confirmed by a second download after two days; it went to no computer.`);
+        alert(row, `${name} has been on the canary computers for two days and isn't proven yet: ${row.reason}.`);
       }
-      continue;
     }
-    const turns = await canaryTurns(db, row.cli, row.version, row.stateAt, now);
-    if (failureRise(turns)) {
-      const held = await set(row, {
-        state: "held",
-        stateAt: at,
-        alertedAt: at,
-        reason: `${turns.failed} of ${turns.runs} turns with it failed, ${turns.baseFailed} of ${turns.baseRuns} with the versions before`,
-      });
-      if (held) {
-        alert(row, `${name} is held: ${row.reason}. No computer that doesn't have it gets it; those that do keep it.`);
-        out.held.push(name);
-        changed = true;
-      }
-      continue;
-    }
-    // Age alone never promotes: a canary no turn ran stays one.
-    const soaked = now - row.stateAt.getTime() >= settings.soakHours * 3600_000;
-    if (soaked && turns.runs >= CANARY_TURNS) {
-      if (await set(row, { state: "fleet", stateAt: at, reason: null, alertedAt: null })) {
-        deps.log?.info("a coding CLI's release goes to every computer", { cli: row.cli, version: row.version });
-        out.fleet.push(name);
-        changed = true;
-      }
-      continue;
-    }
-    if (!(await set(row, { reason: `${turns.runs} turns with it so far` }))) continue;
-    if (!row.alertedAt && now - row.foundAt.getTime() >= UNPROVEN_ALERT_MS && (await set(row, { alertedAt: at }))) {
-      alert(row, `${name} has been on the canary computers for two days and isn't proven yet: ${row.reason}.`);
+    // Each canary's own two-day alert restarts with every newer one: this one counts from the oldest still waiting, or
+    // from the last release that reached every computer when that came later.
+    const since = Math.max(
+      Math.min(...waiting.flatMap((r) => (r.confirmedAt ? [r.confirmedAt.getTime()] : []))),
+      ...rows.filter((r) => r.state === "fleet").map((r) => r.stateAt.getTime()),
+    );
+    if (
+      !promoted &&
+      now - since >= FLEET_WAIT_ALERT_MS &&
+      (await claimSweep(db, `clis.fleet-wait:${cli}`, FLEET_WAIT_ALERT_MS, at))
+    ) {
+      const top = waiting[0];
+      alertCli(
+        cli,
+        `No release of ${cli} has reached every computer for 7 days; the newest waiting, ${top?.version}: ${top?.reason ?? "not proven yet"}.`,
+      );
     }
   }
   // The release every computer gets is still watched for a while: a rise raises one alert, and a person decides.
