@@ -345,6 +345,10 @@
               },
               "screenOn": {
                 "type": ["boolean", "null"]
+              },
+              "screenAsked": {
+                "type": "boolean",
+                "description": "An agent's screen is on because someone asked for it: it stays when its work ends, even if that work had opened it."
               }
             },
             "required": ["id", "type", "callId", "identity", "micOn", "cameraOn", "screenOn"],

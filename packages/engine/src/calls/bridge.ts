@@ -19,7 +19,6 @@ import { modelInfo } from "@agenteschat/providers";
 import { CAMERA_SCENES } from "@agenteschat/ui/camera/catalog";
 import { plainLine } from "@agenteschat/ui/markdown";
 import { type ArtifactDeps, createFileArtifact } from "../artifacts";
-import { browserOnDesktop } from "../browser/handoff";
 import { findMember, plainName } from "../chat-tools";
 import { isConfidential, stubOf } from "../confidential";
 import { nowLine, zoneOf } from "../context";
@@ -48,11 +47,12 @@ import {
   personLeft,
   publishCall,
   setCallMedia,
+  setScreenBy,
 } from "./calls";
 import { agentCamera, officeLinks } from "./camera";
 import { markedLine } from "./recap";
 import { applyRecordingEvent, liveRecordingOf, startRecording, stopRecording } from "./recordings";
-import { callScreenOffJob } from "./tools";
+import { callScreenOffJob, callScreenShows } from "./tools";
 import type { CallRoomEvent, VoiceEvent } from "./types";
 import {
   parseAside,
@@ -225,7 +225,9 @@ async function applyOne(deps: BridgeDeps, call: CallRow, event: VoiceEvent): Pro
       const who = identityOf(event.identity);
       if (!who) return false;
       const { micOn, cameraOn, screenOn } = event;
-      return setCallMedia(db, call.id, who, { micOn, cameraOn, screenOn });
+      const changed = await setCallMedia(db, call.id, who, { micOn, cameraOn, screenOn });
+      if (event.screenAsked && screenOn && who.kind === "agent") await setScreenBy(db, call.id, who.id, "ask");
+      return changed;
     }
     case "activity": {
       if (call.state !== "live") return false;
@@ -475,8 +477,7 @@ export async function voiceContext(deps: BridgeDeps, callId: string, agentId: st
       persona: agent.instructions.slice(0, CONTEXT_TEXT),
       // It may show its computer's screen in the call when asked (the apps show its live view on its tile).
       computer: (await toolMachineId(db, agent)) !== null,
-      // Its browser runs on its desktop, the one view a call's tile shows: else nothing it does there can show.
-      screen: await browserOnDesktop(db, call.orgId, agentId),
+      screen: await callScreenShows({ db, orgId: call.orgId, agentId, channelId: call.channelId }),
       // The room its camera shows, so it knows where people see it.
       ...(camera ? { camera } : {}),
       // Another agent in the call with a link in common sits in its shared office, when both rooms are offices.

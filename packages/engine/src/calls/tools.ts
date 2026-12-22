@@ -1,10 +1,14 @@
 import type { VoiceService, VoiceWord } from "@agenteschat/adapters";
-import { and, type Executor, eq, inArray, isNull, ne, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, inArray, isNull, ne, schema, sql } from "@agenteschat/db";
+import { getAgentCached } from "../agents";
 import { browserOnDesktop } from "../browser/handoff";
+import { runBrowserProfile } from "../browser/profiles";
+import { caches } from "../cache";
 import { clockOf } from "../format";
+import { type RunRef, toolMachineId } from "../right-hand-seats";
 import type { ToolContext, ToolDefinition, ToolSource } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
-import { CALL_SCREEN_OFF_JOB } from "./calls";
+import { CALL_SCREEN_OFF_JOB, setScreenBy } from "./calls";
 import { callChannel, callTranscript, markedLine } from "./recap";
 
 const { agents, agentRuns, calls, callParticipants, messages } = schema;
@@ -52,22 +56,25 @@ export async function callOfRun(
   db: Executor,
   run: { orgId: string; agentId: string; triggerMessageId: string },
 ): Promise<string | null> {
-  const [m] = await db
-    .select({
-      authorAgentId: messages.authorAgentId,
-      kind: sql<string | null>`${messages.meta}->'notice'->>'kind'`,
-      callId: sql<string | null>`${messages.meta}->'notice'->'refs'->>'callId'`,
-    })
-    .from(messages)
-    .where(and(eq(messages.id, run.triggerMessageId), eq(messages.orgId, run.orgId)));
-  if (m?.kind !== "call_ask" || m.authorAgentId !== run.agentId || !m.callId) return null;
-  return (await liveCallOf(db, run.orgId, run.agentId, { id: m.callId }))?.id ?? null;
+  const ask = await caches.callAsks.getOrLoad(`${run.orgId}:${run.triggerMessageId}`, async () => {
+    const [m] = await db
+      .select({
+        agentId: messages.authorAgentId,
+        kind: sql<string | null>`${messages.meta}->'notice'->>'kind'`,
+        callId: sql<string | null>`${messages.meta}->'notice'->'refs'->>'callId'`,
+      })
+      .from(messages)
+      .where(and(eq(messages.id, run.triggerMessageId), eq(messages.orgId, run.orgId)));
+    return m?.kind === "call_ask" && m.agentId && m.callId ? { callId: m.callId, agentId: m.agentId } : null;
+  });
+  if (ask?.agentId !== run.agentId) return null;
+  return (await liveCallOf(db, run.orgId, run.agentId, { id: ask.callId }))?.id ?? null;
 }
 
 /** The live call (by id, or in a conversation) the agent is in now. */
 async function liveCallOf(db: Executor, orgId: string, agentId: string, where: { id: string } | { channelId: string }) {
   const [live] = await db
-    .select({ id: calls.id, channelId: calls.channelId })
+    .select({ id: calls.id, channelId: calls.channelId, screenBy: callParticipants.screenBy })
     .from(calls)
     .innerJoin(
       callParticipants,
@@ -88,9 +95,18 @@ async function liveCallOf(db: Executor, orgId: string, agentId: string, where: {
   return live ?? null;
 }
 
-/** Whether people in a call can watch what the agent does on its computer: its desktop, where its browser runs too. */
-const screenShows = (ctx: Pick<ToolContext, "db" | "orgId" | "agentId">, tool: string) =>
-  tool.startsWith("desktop_") ? Promise.resolve(true) : browserOnDesktop(ctx.db, ctx.orgId, ctx.agentId);
+/**
+ * Whether people in a call can watch the agent's browser: its tile shows its desktop, so only a browser that runs
+ * there. Asked of the computer its work in the call goes to, not the one its browser last ran on (a mission's, or one
+ * it left), and never of a shared profile's browser, which no desktop shows.
+ */
+export async function callScreenShows(at: { db: Database; orgId: string; agentId: string } & RunRef) {
+  const { db, orgId, agentId, runId } = at;
+  const agent = await getAgentCached(db, orgId, agentId);
+  const machineId = await toolMachineId(db, agent, at);
+  if (!machineId || !(await browserOnDesktop(db, orgId, agentId, machineId))) return false;
+  return !(runId ? await runBrowserProfile(db, { orgId, agentId, runId }) : agent?.browserProfileId);
+}
 
 /** Runs whose screen went on already, so the next tool call reads nothing. */
 const shownRuns = new Set<string>();
@@ -102,26 +118,34 @@ const SHOWN_RUNS_MAX = 2000;
  */
 export async function callScreenInUse(
   voice: Pick<VoiceService, "shareAgent">,
-  ctx: Pick<ToolContext, "db" | "orgId" | "agentId" | "runId" | "triggerMessageId">,
+  ctx: Pick<ToolContext, "db" | "orgId" | "agentId" | "channelId" | "runId" | "triggerMessageId">,
   tool: string,
 ) {
   if (!ctx.runId || shownRuns.has(ctx.runId)) return;
   if (shownRuns.size >= SHOWN_RUNS_MAX) shownRuns.clear();
   shownRuns.add(ctx.runId);
   const callId = await callOfRun(ctx.db, ctx);
-  if (callId && (await screenShows(ctx, tool))) await voice.shareAgent(ctx.orgId, callId, ctx.agentId, true);
+  if (!callId) return;
+  if (!tool.startsWith("desktop_") && !(await callScreenShows(ctx))) {
+    // Out of sight now: it may still go on to its desktop, or back from a profile to its own browser.
+    shownRuns.delete(ctx.runId);
+    return;
+  }
+  await setScreenBy(ctx.db, callId, ctx.agentId, "work");
+  await voice.shareAgent(ctx.orgId, callId, ctx.agentId, true);
 }
 
 /**
- * The `call.screen_off` job, `SCREEN_KEPT_MS` after an agent's work for the call ended: its screen leaves its tile,
- * unless other work of its in that conversation still runs (that one's end turns it off).
+ * The `call.screen_off` job, `SCREEN_KEPT_MS` after an agent's work for the call ended: the screen that work opened
+ * leaves its tile, unless other work of its in that conversation still runs (that one's end turns it off). One someone
+ * asked for stays.
  */
 export async function callScreenIdle(
   deps: { db: Executor; voice: Pick<VoiceService, "shareAgent"> },
   input: { orgId: string; callId: string; agentId: string; runId: string },
 ) {
   const live = await liveCallOf(deps.db, input.orgId, input.agentId, { id: input.callId });
-  if (!live) return;
+  if (live?.screenBy !== "work") return;
   const [busy] = await deps.db
     .select({ id: agentRuns.id })
     .from(agentRuns)
@@ -135,7 +159,9 @@ export async function callScreenIdle(
       ),
     )
     .limit(1);
-  if (!busy) await deps.voice.shareAgent(input.orgId, input.callId, input.agentId, false);
+  if (busy) return;
+  await deps.voice.shareAgent(input.orgId, input.callId, input.agentId, false);
+  await setScreenBy(deps.db, input.callId, input.agentId, null);
 }
 
 /** What `call.say` enqueues once a run's work for the call is over: its screen goes off a moment later. */
@@ -211,7 +237,7 @@ export function createCallVoiceToolSource(voice: Pick<VoiceService, "voices" | "
   const share: ToolDefinition = {
     name: SHARE_CALL_SCREEN_TOOL,
     description:
-      "Show your computer's screen on your tile in this call (show: true), or stop showing it (show: false) when someone asks you to stop sharing, close it, or when you're done showing it. Your screen also shows by itself while your work for the call uses your browser or desktop, and leaves a minute after that work ends.",
+      "Show your computer's screen on your tile in this call (show: true), or stop showing it (show: false) when someone asks you to stop sharing, close it, or when you're done showing it. A screen you show stays until you stop it. Your screen also shows by itself while your work for the call uses your browser or desktop, and that one leaves a minute after the work ends.",
     scope: "",
     inputSchema: {
       type: "object",
@@ -224,13 +250,14 @@ export function createCallVoiceToolSource(voice: Pick<VoiceService, "voices" | "
       const show = input.show !== false;
       const live = await liveCallOf(ctx.db, ctx.orgId, ctx.agentId, { channelId: ctx.channelId });
       if (!live) return { content: "You aren't in a call in this conversation now.", isError: true };
-      if (show && !(await screenShows(ctx, ""))) {
+      if (show && !(await callScreenShows(ctx))) {
         return {
           content: "Your browser works out of sight, so your screen can't show in calls. Say so in a few words.",
           isError: true,
         };
       }
       await voice.shareAgent(ctx.orgId, live.id, ctx.agentId, show);
+      await setScreenBy(ctx.db, live.id, ctx.agentId, show ? "ask" : null);
       return { content: show ? "Your screen shows in the call now." : "Your screen no longer shows in the call." };
     },
   };

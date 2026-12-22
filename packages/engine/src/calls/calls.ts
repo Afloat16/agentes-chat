@@ -628,8 +628,7 @@ async function notifyMissed(deps: CallsDeps, call: CallRow, userId: string, from
   }).catch(() => []);
 }
 
-/** Someone spoke or said they are still there: the idle end starts over. */
-const NO_MEDIA: CallMediaView = { micOn: null, cameraOn: null, screenOn: null };
+const NO_MEDIA = { micOn: null, cameraOn: null, screenOn: null, screenBy: null };
 
 /**
  * Someone in the call says what their microphone, camera and screen are doing now; true when it changed. Only while
@@ -647,8 +646,30 @@ export async function setCallMedia(
     inArray(callParticipants.state, ["joining", "in"]),
     sql`(${callParticipants.micOn}, ${callParticipants.cameraOn}, ${callParticipants.screenOn}) is distinct from (${media.micOn}::boolean, ${media.cameraOn}::boolean, ${media.screenOn}::boolean)`,
   );
-  const changed = await db.update(callParticipants).set(media).where(same).returning({ id: callParticipants.id });
+  // A screen that went off is nobody's anymore; one not on yet keeps why it was asked to show.
+  const screenBy = sql`case when ${callParticipants.screenOn} and ${media.screenOn}::boolean is not true then null else ${callParticipants.screenBy} end`;
+  const changed = await db
+    .update(callParticipants)
+    .set({ ...media, screenBy })
+    .where(same)
+    .returning({ id: callParticipants.id });
   return changed.length > 0;
+}
+
+/** Why an agent's screen shows in the call (`call_participants.screen_by`). `work` never replaces another reason. */
+export async function setScreenBy(db: Executor, callId: string, agentId: string, by: "ask" | "work" | null) {
+  await db
+    .update(callParticipants)
+    .set({ screenBy: by })
+    .where(
+      and(
+        eq(callParticipants.callId, callId),
+        eq(callParticipants.agentId, agentId),
+        by === "work"
+          ? and(isNull(callParticipants.screenBy), sql`${callParticipants.screenOn} is not true`)
+          : undefined,
+      ),
+    );
 }
 
 /** My microphone, camera and screen in a live call, as my device says them. */
@@ -660,6 +681,7 @@ export async function callMedia(deps: CallsDeps, userId: string, orgId: string, 
   }
 }
 
+/** Someone spoke or said they are still there: the idle end starts over. */
 export async function callActivity(deps: CallsDeps, userId: string, orgId: string, callId: string) {
   const { call } = await callFor(deps, userId, orgId, callId);
   if (call.state !== "live") return;

@@ -151,6 +151,14 @@ change (`POST /calls/{id}/media`, one request at a time, the newest state next),
 agent's from its seat (a `media` event). Both land in `call_participants.mic_on`, `camera_on` and `screen_on` (null:
 not said yet), cleared when the person or agent leaves, and travel in the call's view with `call.updated`.
 
+**How long an agent's screen stays.** `call_participants.screen_by` says why it shows. One someone asked for
+(`share_call_screen`, or a `media` event with `screenAsked`) stays until someone stops it, the agent does, or the call
+ends. One its own work opened (`work`) leaves a minute after that work ends (`call.screen_off`). A screen the voice
+service turned on by itself is not core's to take down.
+
+**Long work asked in a call** never moves to the background while the agent is in the live call (`workEligible`): the
+people there wait to hear it, and the move posts lines in the call's chat.
+
 **Marks.** What a tile shows beyond its tracks (a raised hand; an agent quieted, showing its computer's screen, its
 camera off or moved to another room) is one shape on every device, `CallMarks` in
 `packages/client/src/lib/call-room.ts`. The voice service keeps them in the call's media list (`marks`, by

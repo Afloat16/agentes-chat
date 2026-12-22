@@ -3312,6 +3312,13 @@
       "when": 1797961369539,
       "tag": "0502_browser_desktop_app",
       "breakpoints": true
+    },
+    {
+      "idx": 503,
+      "version": "7",
+      "when": 1797975838969,
+      "tag": "0503_call_screen_by",
+      "breakpoints": true
     }
   ]
 }

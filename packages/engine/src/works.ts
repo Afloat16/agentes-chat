@@ -20,6 +20,7 @@ import { plainLines } from "@agenteschat/ui/markdown";
 import { linkRunActions, publishMessageActions } from "./agent-actions";
 import { notifiedIds } from "./approvals";
 import { type AuthorityRun, runAuthority, samePrincipal } from "./authority";
+import { callOfRun } from "./calls/tools";
 import { confidentialThreadSql, threadIsConfidential } from "./confidential";
 import { answersHandOffs, consultationOrigin, settleHandedWorkTrace } from "./consultations";
 import { getChannelCached } from "./context";
@@ -631,11 +632,13 @@ type RunLike = Pick<
 
 /**
  * Whether a run may become long work (§1): a person is behind it, in a channel or DM people read,
- * not a mission's thread, not a routine's run and not one that already is.
+ * not a mission's thread, not a routine's run, not work a live call waits to hear and not one that already is.
  */
 export async function workEligible(db: Executor, run: RunLike): Promise<boolean> {
   if (run.workId || isTerminal(run.status)) return false;
-  return (await movableRun(db, run)) || Boolean(await handedHome(db, run));
+  // Asked out loud in a call: people wait to hear it there, and its move would post lines in the call's chat.
+  if (await movableRun(db, run)) return (await callOfRun(db, run)) === null;
+  return Boolean(await handedHome(db, run));
 }
 
 /**

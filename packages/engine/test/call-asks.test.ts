@@ -7,12 +7,14 @@ import {
   type CallsEngine,
   callScreenIdle,
   callScreenInUse,
+  callScreenShows,
   createCallVoiceToolSource,
   createChannel,
   createJobHandlers,
   drainOutbox,
   endCall,
   forgetVoiceConfig,
+  grantScopes,
   insertMessage,
   inviteAgent,
   runAuthorityById,
@@ -21,7 +23,9 @@ import {
   spokenRunEnded,
   startOrJoinCall,
   type ToolContext,
+  voiceContext,
   voiceHandoff,
+  workEligible,
 } from "../src";
 import { saidWhole, voiceChat } from "../src/calls/bridge";
 import { isAgentOnlyNotice } from "../src/notices";
@@ -326,13 +330,14 @@ test("the agent's tile shows its computer while its work for the call uses it, a
   });
   const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, messageId));
   if (!run) throw new Error("no run");
-  const ctx = { db: f.db, orgId: f.org.id, agentId: f.agent.id, runId: run.id, triggerMessageId: messageId };
+  const at = { db: f.db, orgId: f.org.id, agentId: f.agent.id, channelId: room.id };
+  const ctx = { ...at, runId: run.id, triggerMessageId: messageId };
   // A browser that runs out of sight (not on its desktop) can't show on the tile: nothing turns on.
   await callScreenInUse(voice, ctx, "browser_open");
   expect(voice.shared).toEqual([]);
-  // Its desktop at work for the call: the tile shows it, once per run.
-  await callScreenInUse(voice, { ...ctx, runId: `${run.id}-2` }, "desktop_click");
-  await callScreenInUse(voice, { ...ctx, runId: `${run.id}-2` }, "desktop_type");
+  // Its desktop at work for the call, in that same run: the tile shows it, once per run.
+  await callScreenInUse(voice, ctx, "desktop_click");
+  await callScreenInUse(voice, ctx, "desktop_type");
   expect(voice.shared).toEqual([{ callId: call.id, agentId: f.agent.id, on: true }]);
   // Work a person's chat message woke (no call ask) never touches the tile.
   const chat = await insertMessage(f.db, {
@@ -391,6 +396,122 @@ test("an agent in a call stops sharing its screen when asked, and can't show one
   expect(on.isError).toBe(true);
   expect(voice.shared).toHaveLength(1);
   await endCall(calls, call.id, "empty");
+});
+
+/** The agent's own computer, one that serves desktops, with its browser on its desktop. */
+async function onDesktopComputer() {
+  const [machine] = await f.db
+    .insert(schema.machines)
+    .values({
+      orgId: f.org.id,
+      name: "Desk",
+      protocol: 200,
+      access: { folders: [], tools: { claude: true, codex: true, commands: true, browser: true, desktop: true } },
+      executors: { browser: { available: true }, desktop: { available: true } },
+    })
+    .returning();
+  if (!machine) throw new Error("no machine");
+  await f.db.update(schema.agents).set({ machineId: machine.id }).where(eq(schema.agents.id, f.agent.id));
+  const scopes = ["browser:use", "desktop:use"].map((scope) => ({ connectionId: null, scope }));
+  await grantScopes(f.db, f.org.id, f.agent.id, scopes);
+  return machine;
+}
+
+const screenEvent = (id: string, callId: string, screenOn: boolean, asked = false) => ({
+  id,
+  type: "media" as const,
+  callId,
+  identity: `a:${f.agent.id}`,
+  micOn: true,
+  cameraOn: true,
+  screenOn,
+  ...(asked ? { screenAsked: true } : {}),
+});
+
+test("a screen someone asked for stays when the agent's work ends; one only its work opened leaves", async () => {
+  await onDesktopComputer();
+  const { room, call } = await callWithAgent("asks-keeps-screen");
+  const ctx = { db: f.db, orgId: f.org.id, agentId: f.agent.id, channelId: room.id, runId: "" } as ToolContext;
+  const share = (await createCallVoiceToolSource(voice).tools(ctx)).find((t) => t.name === "share_call_screen");
+  if (!share) throw new Error("not listed in the call");
+  let work = 0;
+  /** Whether its screen still shows after a piece of work on its desktop for the call, and the minute after it. */
+  const staysAfterWork = async (during?: () => Promise<unknown>) => {
+    const { messageId } = await voiceHandoff(calls, {
+      callId: call.id,
+      agentId: f.agent.id,
+      speaker: `u:${f.owner.id}`,
+      text: "Open the dashboard for us",
+    });
+    const runId = crypto.randomUUID();
+    await callScreenInUse(voice, { ...ctx, runId, triggerMessageId: messageId }, "desktop_click");
+    await applyVoiceEvents(calls, [screenEvent(`work-${work++}`, call.id, true)]);
+    await during?.();
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.agentId, f.agent.id));
+    await callScreenIdle(calls, { orgId: f.org.id, callId: call.id, agentId: f.agent.id, runId });
+    const on = voice.shared.at(-1)?.on === true;
+    if (!on) await applyVoiceEvents(calls, [screenEvent(`off-${work}`, call.id, false)]);
+    return on;
+  };
+  const stop = async () => {
+    await share.execute({ show: false }, ctx);
+    await applyVoiceEvents(calls, [screenEvent(`stop-${work}`, call.id, false)]);
+  };
+  expect(await staysAfterWork()).toBe(false);
+  // Asked for before the work, through as many pieces of work as follow.
+  expect((await share.execute({ show: true }, ctx)).isError).toBeFalsy();
+  expect(await staysAfterWork()).toBe(true);
+  expect(await staysAfterWork()).toBe(true);
+  // Stopped: what its work opens next leaves again.
+  await stop();
+  expect(await staysAfterWork()).toBe(false);
+  // Turned on by the voice service itself.
+  await applyVoiceEvents(calls, [screenEvent("talker", call.id, true)]);
+  expect(await staysAfterWork()).toBe(true);
+  await stop();
+  // Asked for while its work already had it open: by the agent's tool, or said by the voice service.
+  expect(await staysAfterWork(() => share.execute({ show: true }, ctx))).toBe(true);
+  await stop();
+  expect(await staysAfterWork(() => applyVoiceEvents(calls, [screenEvent("said", call.id, true, true)]))).toBe(true);
+  await endCall(calls, call.id, "empty");
+});
+
+test("whether its browser shows in a call is asked of the browser its work there uses", async () => {
+  await onDesktopComputer();
+  const { room, call } = await callWithAgent("asks-which-browser");
+  const at = { db: f.db, orgId: f.org.id, agentId: f.agent.id, channelId: room.id };
+  const set = (values: Partial<typeof schema.agents.$inferInsert>) =>
+    f.db.update(schema.agents).set(values).where(eq(schema.agents.id, f.agent.id));
+  const [other] = await f.db.insert(schema.machines).values({ orgId: f.org.id, name: "Old" }).returning();
+  // Its browser last ran on a computer it left: its work in the call opens it on its own.
+  await set({ browserMachineId: other?.id ?? null });
+  expect(await callScreenShows(at)).toBe(true);
+  expect((await voiceContext(calls, call.id, f.agent.id)).agent.screen).toBe(true);
+  // A shared profile's browser is on no desktop: the tile would show an empty one.
+  const [profile] = await f.db
+    .insert(schema.browserProfiles)
+    .values({ orgId: f.org.id, name: "Shop", machineId: other?.id as string })
+    .returning();
+  await set({ browserProfileId: profile?.id ?? null });
+  expect(await callScreenShows(at)).toBe(false);
+  await set({ browserMachineId: null, browserProfileId: null });
+  await endCall(calls, call.id, "empty");
+});
+
+test("work asked out loud stays off the background while the call waits to hear it", async () => {
+  const { call } = await callWithAgent("asks-long");
+  const { messageId } = await voiceHandoff(calls, {
+    callId: call.id,
+    agentId: f.agent.id,
+    speaker: `u:${f.owner.id}`,
+    text: "Compare the two reports",
+  });
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, messageId));
+  if (!run) throw new Error("no run");
+  expect(await workEligible(f.db, run)).toBe(false);
+  // Nobody hears it there anymore: long work as in any conversation.
+  await endCall(calls, call.id, "empty");
+  expect(await workEligible(f.db, run)).toBe(true);
 });
 
 /** Agent messages in the call's conversation other than notices: what people read in its chat. */
