@@ -2708,7 +2708,10 @@
       "share1": "チーム",
       "share2": "個人",
       "share3": "企業",
-      "share4": "無料"
+      "share4": "無料",
+      "customUnit": "日",
+      "customCaption": "最高記録: {record}日",
+      "customButton": "リセット"
     },
     "formatAuto": "{{name}}が最適なものを選びます",
     "newWidget": {

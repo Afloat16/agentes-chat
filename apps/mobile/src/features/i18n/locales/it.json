@@ -2948,7 +2948,10 @@
       "share1": "Team",
       "share2": "Personale",
       "share3": "Azienda",
-      "share4": "Gratis"
+      "share4": "Gratis",
+      "customUnit": "giorni",
+      "customCaption": "Record: {record} giorni",
+      "customButton": "Azzera"
     },
     "formatAuto": "{{name}} sceglie il migliore",
     "newWidget": {

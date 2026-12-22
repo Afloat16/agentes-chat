@@ -3083,7 +3083,10 @@
       "share1": "Команда",
       "share2": "Личный",
       "share3": "Компания",
-      "share4": "Бесплатный"
+      "share4": "Бесплатный",
+      "customUnit": "дней",
+      "customCaption": "Рекорд: {record} дней",
+      "customButton": "Сбросить"
     },
     "formatAuto": "{{name}} выберет лучший",
     "newWidget": {

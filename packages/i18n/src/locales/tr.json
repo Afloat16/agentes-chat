@@ -23623,7 +23623,8 @@
       "days": "Günler",
       "status": "Durum",
       "funnel": "Huni",
-      "share": "Bütünün parçaları"
+      "share": "Bütünün parçaları",
+      "custom": "Serbest"
     },
     "schedules": {
       "half": "30 dakikada bir",
@@ -23670,7 +23671,56 @@
     "kindWords": {
       "went": "{{pct}} devam etti",
       "fewer": "az",
-      "more": "çok"
+      "more": "çok",
+      "leftDays": "gün",
+      "leftHours": "saat",
+      "leftMinutes": "dk",
+      "leftSeconds": "sn",
+      "leftDone": "Şimdi",
+      "stars": "5 üzerinden {{value}}",
+      "checked": "{{done}}/{{total}}"
+    },
+    "look": {
+      "label": "Görünüm",
+      "standard": "Standart",
+      "hint": "Bu arka plan, widget’ı açtığınızda veya telefonunuzun ana ekranına sabitlediğinizde görünür. Bu cihazdaki panonuzda da görmek için Renkli’yi seçin.",
+      "ground": "Arka plan",
+      "voice": "Yazı tipi",
+      "texture": "Doku",
+      "layout": "Düzen",
+      "layouts": {
+        "agent": "Ajan",
+        "score": "Skor",
+        "simple": "Sade"
+      },
+      "grounds": {
+        "paper": "Kâğıt",
+        "graphite": "Grafit",
+        "night": "Gece",
+        "sea": "Deniz",
+        "leaf": "Yaprak",
+        "lime": "Misket limonu",
+        "sun": "Güneş",
+        "clay": "Kil",
+        "plum": "Erik",
+        "sand": "Kum"
+      },
+      "voices": {
+        "sans": "Sans",
+        "display": "Display",
+        "mono": "Mono",
+        "dots": "Noktalar"
+      },
+      "textures": {
+        "plain": "Düz",
+        "dots": "Noktalı"
+      }
+    },
+    "press": {
+      "button": "{{name}}, “{{label}}” düğmesine bastı",
+      "ticked": "{{name}}, “{{item}}” öğesini işaretledi",
+      "unticked": "{{name}}, “{{item}}” öğesinin işaretini kaldırdı",
+      "someone": "Biri"
     },
     "failure": {
       "resolve": "Çöz",
@@ -23777,6 +23827,16 @@
       "sent": "{{name}} widget'ı yeniden yapıyor.",
       "updated": "Güncellendi",
       "rename": "Yeniden adlandır",
+      "edit": "Widget’ı düzenle",
+      "editShort": "Düzenle",
+      "preview": "Önizleme",
+      "expanded": "Açık",
+      "boardStyle": "Panomda",
+      "clean": "Sade",
+      "colorful": "Renkli",
+      "showColor": "Renkli göster",
+      "showClean": "Sade görünüme dön",
+      "onBoard": "Panelde",
       "titleLabel": "Widget başlığı"
     },
     "notice": {
@@ -24032,7 +24092,8 @@
         "days": "Haftalar boyunca günde bir kare",
         "status": "Her hizmetin durumu ve son kontrolleri",
         "funnel": "Yolda insan kaybeden adımlar",
-        "share": "Bir bütünün parçaları"
+        "share": "Bir bütünün parçaları",
+        "custom": "İstediğiniz gibi kendi parçaları ve düğmeleri"
       }
     },
     "pinTop": "En üste sabitle",
@@ -24067,7 +24128,10 @@
       "notAgentMessage": "Yalnızca bir ajanın grafiği sabitlenebilir.",
       "promptRequired": "Widget'ın ne göstermesi gerektiğini yazın.",
       "notTested": "Önce test edin: widget, testi başarılı olunca oluşturulur.",
-      "needsAi": "{{agentName}} bu widget'ı henüz güncelleyemiyor. Nedeni widget'ta yazıyor."
+      "needsAi": "{{agentName}} bu widget'ı henüz güncelleyemiyor. Nedeni widget'ta yazıyor.",
+      "invalidLook": "Widget'larda böyle bir görünüm yok.",
+      "pressInvalid": "Bu widget bu arada değişti. Yeniden deneyin.",
+      "pressNotReady": "Widget hazır olana kadar bekleyin, sonra yeniden basın."
     }
   },
   "teamPlan": {

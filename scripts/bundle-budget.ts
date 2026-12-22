@@ -46,9 +46,10 @@ export const BUDGET = {
    * webhook or an app's message started, and that refusal's reason; 383: an agent with no internet, its line, receipt,
    * inbox item and the computer's way back to its usual connection, ADR 0237; 385: voice calls, their ring, small
    * window, recap and settings card, ADR 0298; 389: 32 more one-click MCP servers with their asks, and the sign-in
-   * through the computer, ADR 0299).
+   * through the computer, ADR 0299). The 52 strings for widget looks and actions (ADR 0324) add 678 bytes to the
+   * largest compressed dictionary, Russian, bringing it to 390 KiB.
    */
-  locale: 389,
+  locale: 390,
 } as const;
 
 const kib = (bytes: number) => Math.round(bytes / 1024);

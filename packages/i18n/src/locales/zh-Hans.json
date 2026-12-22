@@ -23139,7 +23139,8 @@
       "days": "按天",
       "status": "运行状态",
       "funnel": "漏斗",
-      "share": "占比"
+      "share": "占比",
+      "custom": "自定义"
     },
     "schedules": {
       "half": "每 30 分钟",
@@ -23185,7 +23186,56 @@
     "kindWords": {
       "went": "{{pct}} 进入下一步",
       "fewer": "少",
-      "more": "多"
+      "more": "多",
+      "leftDays": "天",
+      "leftHours": "小时",
+      "leftMinutes": "分",
+      "leftSeconds": "秒",
+      "leftDone": "现在",
+      "stars": "{{value}}/5",
+      "checked": "{{done}}/{{total}}"
+    },
+    "look": {
+      "label": "外观",
+      "standard": "标准",
+      "hint": "打开小组件或将它固定到手机主屏幕时会显示此背景。选择“彩色”后，在这台设备的仪表板上也能看到此背景。",
+      "ground": "背景",
+      "voice": "字体",
+      "texture": "纹理",
+      "layout": "布局",
+      "layouts": {
+        "agent": "智能体",
+        "score": "计分板",
+        "simple": "简洁"
+      },
+      "grounds": {
+        "paper": "纸",
+        "graphite": "石墨",
+        "night": "夜",
+        "sea": "海",
+        "leaf": "叶",
+        "lime": "青柠",
+        "sun": "日",
+        "clay": "陶土",
+        "plum": "李子",
+        "sand": "沙"
+      },
+      "voices": {
+        "sans": "无衬线",
+        "display": "展示",
+        "mono": "等宽",
+        "dots": "点阵"
+      },
+      "textures": {
+        "plain": "纯色",
+        "dots": "点阵"
+      }
+    },
+    "press": {
+      "button": "{{name}} 按下了“{{label}}”",
+      "ticked": "{{name}} 勾选了“{{item}}”",
+      "unticked": "{{name}} 取消勾选了“{{item}}”",
+      "someone": "有人"
     },
     "failure": {
       "resolve": "解决",
@@ -23292,6 +23342,16 @@
       "sent": "{{name}} 正在重做小组件。",
       "updated": "已更新",
       "rename": "重命名",
+      "edit": "编辑小组件",
+      "editShort": "编辑",
+      "preview": "预览",
+      "expanded": "展开后",
+      "boardStyle": "在我的仪表板上",
+      "clean": "简洁",
+      "colorful": "彩色",
+      "showColor": "显示为彩色",
+      "showClean": "恢复简洁样式",
+      "onBoard": "在看板上",
       "titleLabel": "小组件标题"
     },
     "notice": {
@@ -23542,7 +23602,8 @@
         "days": "每天一格，持续数周",
         "status": "每个服务的状态和最近的检查",
         "funnel": "沿途流失用户的各个步骤",
-        "share": "整体的各个部分"
+        "share": "整体的各个部分",
+        "custom": "按你的要求，用自己的部件和按钮"
       }
     },
     "pinTop": "置顶",
@@ -23577,7 +23638,10 @@
       "notAgentMessage": "只能固定智能体的图表。",
       "promptRequired": "说说小组件应该显示什么。",
       "notTested": "请先测试：测试成功后才会创建小组件。",
-      "needsAi": "{{agentName}} 还无法更新这个小组件。原因见小组件上的说明。"
+      "needsAi": "{{agentName}} 还无法更新这个小组件。原因见小组件上的说明。",
+      "invalidLook": "小组件没有这种外观。",
+      "pressInvalid": "这个小组件刚刚变了。请重试。",
+      "pressNotReady": "请等小组件准备好后再按一次。"
     }
   },
   "teamPlan": {

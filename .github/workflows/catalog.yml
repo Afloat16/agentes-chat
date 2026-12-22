@@ -154,7 +154,8 @@ jobs:
     name: Screenshots of every screen (${{ matrix.shard }} of 4)
     needs: base
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # A PR can spend as long on the throttled retakes as on the first pass, then up to 10 min swapping sample data.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 50 || 30 }}
     strategy:
       fail-fast: false
       matrix:

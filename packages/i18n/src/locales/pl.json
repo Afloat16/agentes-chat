@@ -25195,7 +25195,8 @@
       "days": "Dni",
       "status": "Stan",
       "funnel": "Lejek",
-      "share": "Części całości"
+      "share": "Części całości",
+      "custom": "Dowolny"
     },
     "schedules": {
       "half": "Co 30 minut",
@@ -25244,7 +25245,56 @@
     "kindWords": {
       "went": "{{pct}} poszło dalej",
       "fewer": "mniej",
-      "more": "więcej"
+      "more": "więcej",
+      "leftDays": "dni",
+      "leftHours": "godz.",
+      "leftMinutes": "min",
+      "leftSeconds": "sek.",
+      "leftDone": "Teraz",
+      "stars": "{{value}} z 5",
+      "checked": "{{done}} z {{total}}"
+    },
+    "look": {
+      "label": "Wygląd",
+      "standard": "Standardowy",
+      "hint": "To tło widać po otwarciu widżetu lub przypięciu go do ekranu głównego telefonu. Wybierz opcję Kolorowy, aby zobaczyć je też na swoim pulpicie na tym urządzeniu.",
+      "ground": "Tło",
+      "voice": "Czcionka",
+      "texture": "Faktura",
+      "layout": "Układ",
+      "layouts": {
+        "agent": "Agent",
+        "score": "Wynik",
+        "simple": "Prosty"
+      },
+      "grounds": {
+        "paper": "Papier",
+        "graphite": "Grafit",
+        "night": "Noc",
+        "sea": "Morze",
+        "leaf": "Liść",
+        "lime": "Limonka",
+        "sun": "Słońce",
+        "clay": "Glina",
+        "plum": "Śliwka",
+        "sand": "Piasek"
+      },
+      "voices": {
+        "sans": "Sans",
+        "display": "Display",
+        "mono": "Mono",
+        "dots": "Kropki"
+      },
+      "textures": {
+        "plain": "Gładka",
+        "dots": "Kropkowana"
+      }
+    },
+    "press": {
+      "button": "{{name}} naciska „{{label}}”",
+      "ticked": "{{name}} odhacza „{{item}}”",
+      "unticked": "{{name}} odznacza „{{item}}”",
+      "someone": "Ktoś"
     },
     "failure": {
       "resolve": "Rozwiąż",
@@ -25351,6 +25401,16 @@
       "sent": "{{name}} tworzy widżet od nowa.",
       "updated": "Zaktualizowano",
       "rename": "Zmień nazwę",
+      "edit": "Edytuj widżet",
+      "editShort": "Edytuj",
+      "preview": "Podgląd",
+      "expanded": "Po otwarciu",
+      "boardStyle": "Na moim pulpicie",
+      "clean": "Prosty",
+      "colorful": "Kolorowy",
+      "showColor": "Pokaż w kolorze",
+      "showClean": "Wróć do prostego stylu",
+      "onBoard": "Na pulpicie",
       "titleLabel": "Tytuł widżetu"
     },
     "notice": {
@@ -25616,7 +25676,8 @@
         "days": "Jeden kwadrat na dzień, przez tygodnie",
         "status": "Stan każdej usługi z ostatnimi sprawdzeniami",
         "funnel": "Kroki, na których ludzie odpadają",
-        "share": "Części całości"
+        "share": "Części całości",
+        "custom": "Własne części i przyciski, tak jak poprosisz"
       }
     },
     "pinTop": "Przypnij na górze",
@@ -25651,7 +25712,10 @@
       "notAgentMessage": "Przypiąć można tylko wykres agenta.",
       "promptRequired": "Napisz, co ma pokazywać widżet.",
       "notTested": "Najpierw przetestuj: widżet powstaje, gdy test się uda.",
-      "needsAi": "{{agentName}} nie może jeszcze zaktualizować tego widżetu. Widżet podaje powód."
+      "needsAi": "{{agentName}} nie może jeszcze zaktualizować tego widżetu. Widżet podaje powód.",
+      "invalidLook": "Widżety nie mają takiego wyglądu.",
+      "pressInvalid": "Ten widżet w międzyczasie się zmienił. Spróbuj ponownie.",
+      "pressNotReady": "Poczekaj, aż widżet będzie gotowy, i naciśnij ponownie."
     }
   },
   "teamPlan": {

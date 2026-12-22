@@ -662,6 +662,7 @@ const APP_ONLY: Record<string, string> = {
   "PATCH /widgets/:widgetId": GAP_DASHBOARDS,
   "POST /widgets/:widgetId/change": GAP_DASHBOARDS,
   "POST /widgets/:widgetId/confirm": GAP_DASHBOARDS,
+  "POST /widgets/:widgetId/press": GAP_DASHBOARDS,
   "POST /widgets/:widgetId/refresh": GAP_DASHBOARDS,
   // GAP_ENDPOINTS
   "PUT /credentials/:credentialId/models": GAP_ENDPOINTS,

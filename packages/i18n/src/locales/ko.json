@@ -22947,7 +22947,8 @@
       "days": "일별",
       "status": "상태",
       "funnel": "퍼널",
-      "share": "구성 비율"
+      "share": "구성 비율",
+      "custom": "자유 형식"
     },
     "schedules": {
       "half": "30분마다",
@@ -22993,7 +22994,56 @@
     "kindWords": {
       "went": "{{pct}} 다음 단계로",
       "fewer": "적음",
-      "more": "많음"
+      "more": "많음",
+      "leftDays": "일",
+      "leftHours": "시간",
+      "leftMinutes": "분",
+      "leftSeconds": "초",
+      "leftDone": "지금",
+      "stars": "5점 중 {{value}}점",
+      "checked": "{{total}}개 중 {{done}}개"
+    },
+    "look": {
+      "label": "모양",
+      "standard": "기본",
+      "hint": "위젯을 열거나 휴대전화 홈 화면에 고정하면 이 배경이 표시됩니다. 컬러를 선택하면 이 기기의 대시보드에서도 볼 수 있습니다.",
+      "ground": "배경",
+      "voice": "글꼴",
+      "texture": "질감",
+      "layout": "레이아웃",
+      "layouts": {
+        "agent": "에이전트",
+        "score": "점수판",
+        "simple": "심플"
+      },
+      "grounds": {
+        "paper": "종이",
+        "graphite": "흑연",
+        "night": "밤",
+        "sea": "바다",
+        "leaf": "잎",
+        "lime": "라임",
+        "sun": "해",
+        "clay": "점토",
+        "plum": "자두",
+        "sand": "모래"
+      },
+      "voices": {
+        "sans": "산세리프",
+        "display": "디스플레이",
+        "mono": "고정폭",
+        "dots": "도트"
+      },
+      "textures": {
+        "plain": "단색",
+        "dots": "도트"
+      }
+    },
+    "press": {
+      "button": "{{name}}이(가) “{{label}}”을(를) 눌렀어요",
+      "ticked": "{{name}}이(가) “{{item}}”에 체크했어요",
+      "unticked": "{{name}}이(가) “{{item}}”의 체크를 해제했어요",
+      "someone": "누군가"
     },
     "failure": {
       "resolve": "해결",
@@ -23100,6 +23150,16 @@
       "sent": "{{name}}이(가) 위젯을 다시 만들고 있어요.",
       "updated": "업데이트됨",
       "rename": "이름 변경",
+      "edit": "위젯 편집",
+      "editShort": "편집",
+      "preview": "미리보기",
+      "expanded": "열었을 때",
+      "boardStyle": "내 대시보드에서",
+      "clean": "기본",
+      "colorful": "컬러",
+      "showColor": "컬러로 표시",
+      "showClean": "기본 스타일로 돌아가기",
+      "onBoard": "대시보드에서",
       "titleLabel": "위젯 제목"
     },
     "notice": {
@@ -23350,7 +23410,8 @@
         "days": "하루 한 칸, 몇 주 동안",
         "status": "서비스별 상태와 최근 점검",
         "funnel": "중간에 사람이 빠져나가는 단계",
-        "share": "전체를 이루는 부분"
+        "share": "전체를 이루는 부분",
+        "custom": "요청한 대로 만든 부분과 버튼"
       }
     },
     "pinTop": "맨 위에 고정",
@@ -23385,7 +23446,10 @@
       "notAgentMessage": "에이전트의 차트만 고정할 수 있어요.",
       "promptRequired": "위젯에 무엇을 보여 줄지 말해 주세요.",
       "notTested": "먼저 테스트하세요. 테스트가 성공하면 위젯이 만들어져요.",
-      "needsAi": "{{agentName}}이(가) 아직 이 위젯을 업데이트할 수 없어요. 이유는 위젯에 나와 있어요."
+      "needsAi": "{{agentName}}이(가) 아직 이 위젯을 업데이트할 수 없어요. 이유는 위젯에 나와 있어요.",
+      "invalidLook": "위젯에 없는 모양이에요.",
+      "pressInvalid": "그사이에 이 위젯이 바뀌었어요. 다시 시도하세요.",
+      "pressNotReady": "위젯이 준비될 때까지 기다렸다가 다시 눌러 주세요."
     }
   },
   "teamPlan": {

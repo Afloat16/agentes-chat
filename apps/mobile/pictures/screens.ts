@@ -8,6 +8,7 @@ import {
   CALL_RINGING_ID,
   CALL_STAGE_ID,
   CONSULTATION_ID,
+  CUSTOM_WIDGET_ID,
   DESIGN_ID,
   DM_ADA_ID,
   DM_LODI_ID,
@@ -24,19 +25,24 @@ import {
   INVITED_BENTO,
   ISSUE_NUMBER,
   LIVE,
+  LOOK_WIDGET_ID,
+  LOOKS_BOARD_ID,
   MACHINE_ID,
   NOT_FOUND_PATH,
+  NUMBER_WIDGET_ID,
   OFFER_THREADS,
   PHONE_ID,
   PLUGIN_INSTALL_ID,
   QUESTION_ID,
   REPORTS_FOLDER_ID,
   RUNNING_TASK_ID,
+  SCORE_WIDGET_ID,
   SECTOR_ID,
   SESSION_ID,
   SHOP_FOLDER,
   SIGN_IN_FLOWS,
   TEMPLATE_ID,
+  TIMER_WIDGET_ID,
   VAULT_CONNECTION_ID,
   VAULT_ITEM_ID,
   WIDGET_ID,
@@ -244,7 +250,7 @@ const WORK: Shot[] = [
   W("Files", "Share board", "Loaded", main("board-share/[id].tsx"), `/board-share/${BOARD_ID}`),
   W("Files", "New board", "Blank", main("board-new.tsx"), "/board-new"),
   W("Files", "Widget", "Revenue", main("widget/[id].tsx"), `/widget/${WIDGET_ID}`),
-  W("Files", "Edit widget", "Title", main("widget-edit/[id].tsx"), `/widget-edit/${WIDGET_ID}`),
+  W("Files", "Edit widget", "Settings", main("widget-edit/[id].tsx"), `/widget-edit/${WIDGET_ID}`),
   W("Files", "Edit widget", "Alert", main("widget-edit/[id].tsx"), `/widget-edit/${WIDGET_ID}?field=alert`),
   W("Files", "New widget", "On a board", main("widget-new.tsx"), `/widget-new?dashboardId=${BOARD_ID}`),
   W("Files", "Wiki", "Loaded", main("wiki/index.tsx"), "/wiki"),
@@ -881,6 +887,23 @@ const STATUS: Shot[] = [
   AS("Chat", "Conversation", "Ada's line in the header", main("chat/[channelId].tsx"), `/chat/${DM_ADA_ID}`),
   AS("Chat", "Channel members", "Agents' lines", main("channel-members.tsx"), `/channel-members?channelId=${ENG_ID}`),
   AS("Agents", "Agent profile", "Ada's line", main("agent/[id].tsx"), `/agent/${ADA_ID}`),
+];
+
+/**
+ * A widget's look (ADR 0324): a board at rest, a number on its own screen and in the editor's preview,
+ * the custom kind's countdown and checklist, and Ada's reply that made it.
+ */
+const LK = inWorld("looks");
+const LOOKS: Shot[] = [
+  LK("Files", "Board", "Looks at rest", main("board/[id].tsx"), `/board/${LOOKS_BOARD_ID}`),
+  LK("Files", "Widget", "A countdown over a day", main("widget/[id].tsx"), `/widget/${TIMER_WIDGET_ID}`),
+  LK("Files", "Widget", "Score digits", main("widget/[id].tsx"), `/widget/${NUMBER_WIDGET_ID}`),
+  LK("Files", "Widget", "Scoreboard", main("widget/[id].tsx"), `/widget/${SCORE_WIDGET_ID}`),
+  LK("Files", "Edit widget", "Reading layouts", main("widget-edit/[id].tsx"), `/widget-edit/${TIMER_WIDGET_ID}`),
+  LK("Files", "Widget", "Night look", main("widget/[id].tsx"), `/widget/${LOOK_WIDGET_ID}`),
+  LK("Files", "Edit widget", "Night look", main("widget-edit/[id].tsx"), `/widget-edit/${LOOK_WIDGET_ID}`),
+  LK("Files", "Widget", "A launch's countdown", main("widget/[id].tsx"), `/widget/${CUSTOM_WIDGET_ID}`),
+  LK("Chat", "Conversation", "A widget in Ada's reply", main("chat/[channelId].tsx"), `/chat/${DM_ADA_ID}`),
 ];
 
 /** The first channel of a new day greets on the composer: what Ada and Atlas left overnight and what waits. */
@@ -1687,6 +1710,7 @@ export const SHOTS: Shot[] = [
   ...CALLS,
   ...STATUS,
   ...DAY_GREETING,
+  ...LOOKS,
   inWorld("wiki-git-setup")("Files", "Wiki Git sync", "Setup", main("wiki-git-sync.tsx"), "/wiki-git-sync"),
   inWorld("wiki-git")("Files", "Wiki Git sync", "Connected", main("wiki-git-sync.tsx"), "/wiki-git-sync"),
   inWorld("gallery")("Chat", "Conversation", "Image mosaic", main("chat/[channelId].tsx"), `/chat/${DM_ADA_ID}`),

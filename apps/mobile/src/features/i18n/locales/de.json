@@ -2833,7 +2833,10 @@
       "share1": "Team",
       "share2": "Privat",
       "share3": "Unternehmen",
-      "share4": "Kostenlos"
+      "share4": "Kostenlos",
+      "customUnit": "Tage",
+      "customCaption": "Rekord: {record} Tage",
+      "customButton": "Zurücksetzen"
     },
     "formatAuto": "{{name}} wählt die beste aus",
     "newWidget": {

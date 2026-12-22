@@ -13047,6 +13047,7 @@ html:not([data-pointer]) .ac-recur__day:focus-visible {
   gap: 8px;
   min-width: 0;
 }
+.ac-pagehead__label,
 .ac-pagehead__title {
   margin: 0;
   min-width: 0;
@@ -13058,6 +13059,20 @@ html:not([data-pointer]) .ac-recur__day:focus-visible {
   color: var(--ink);
   text-wrap: balance;
   overflow-wrap: anywhere;
+}
+/* The hint follows the last word in the title's type. Reserve its target and gap on every
+   line so that even a title filling its last line never sends the mark to a line of its own. */
+.ac-pagehead__label {
+  --hint-room: calc(var(--space-6) + var(--space-1));
+  display: block;
+  padding-inline-end: var(--hint-room);
+}
+.ac-pagehead__label > .ac-hint {
+  margin-inline: var(--space-1) calc(-1 * var(--hint-room));
+  /* "middle" is half an x-height above the baseline. Raise it to the capitals' middle
+     on both title sizes, including on engines without the lh unit. */
+  vertical-align: middle;
+  translate: 0 calc(0.5ex + var(--cap-mid) - var(--cap-top));
 }
 /* Its words never widen the header: only the title decides when the buttons go under it. A line that wraps never
    leaves its last word alone under it. */
@@ -13077,6 +13092,7 @@ html:not([data-pointer]) .ac-recur__day:focus-visible {
   row-gap: 0;
 }
 .ac-pagehead__titleline > .ac-pagehead__title:has(+ .ac-pagehead__count),
+.ac-pagehead__titleline > .ac-pagehead__label:has(+ .ac-pagehead__count),
 .ac-pagehead__count {
   align-self: baseline;
 }
@@ -13132,6 +13148,7 @@ html:not([data-pointer]) .ac-recur__day:focus-visible {
 }
 /* A phone: the buttons take their own row under the title, as wide as it, without their keys. */
 @media (max-width: 760px) {
+  .ac-pagehead__label,
   .ac-pagehead__title {
     font-size: 24px;
     line-height: 36px;

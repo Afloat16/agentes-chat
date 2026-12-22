@@ -382,7 +382,12 @@
       "usageOverview.bar.days",
       "usageOverview.bar.daysHours",
       "routines.script.title",
-      "agentPackage.skillsOf"
+      "agentPackage.skillsOf",
+      "widgets.kindWords.leftMinutes",
+      "widgets.look.layout",
+      "widgets.look.voices.sans",
+      "widgets.look.voices.display",
+      "widgets.look.voices.mono"
     ],
     "es": [
       "approval.planAsk.no",
@@ -707,7 +712,12 @@
       "usageOverview.bar.hoursMinutes",
       "usageOverview.bar.days",
       "usageOverview.bar.daysHours",
-      "routines.script.title"
+      "routines.script.title",
+      "widgets.kindWords.leftMinutes",
+      "widgets.look.layouts.simple",
+      "widgets.look.voices.sans",
+      "widgets.look.voices.display",
+      "widgets.look.voices.mono"
     ],
     "fr": [
       "call.voice.noise.standard",
@@ -1289,7 +1299,16 @@
       "routines.script.title",
       "call.background.choice.agents",
       "agentPackage.agents",
-      "agentPackage.instructions"
+      "agentPackage.instructions",
+      "widgets.kindWords.leftMinutes",
+      "widgets.look.standard",
+      "widgets.look.texture",
+      "widgets.look.grounds.graphite",
+      "widgets.look.layouts.agent",
+      "widgets.look.layouts.simple",
+      "widgets.look.voices.sans",
+      "widgets.look.voices.display",
+      "widgets.look.voices.mono"
     ],
     "de": [
       "connectors.store.apps",
@@ -1857,7 +1876,14 @@
       "wiki.scene.live",
       "usageOverview.bar.budget",
       "agentPackage.name",
-      "agentPackage.skillsOf"
+      "agentPackage.skillsOf",
+      "widgets.look.standard",
+      "widgets.look.grounds.sand",
+      "widgets.look.layout",
+      "widgets.look.layouts.agent",
+      "widgets.look.voices.sans",
+      "widgets.look.voices.display",
+      "widgets.look.voices.mono"
     ],
     "it": [
       "call.voice.noise.standard",
@@ -2309,7 +2335,13 @@
       "usageOverview.bar.minutes",
       "usageOverview.bar.hours",
       "usageOverview.bar.hoursMinutes",
-      "routines.script.title"
+      "routines.script.title",
+      "widgets.kindWords.leftMinutes",
+      "widgets.look.standard",
+      "widgets.look.grounds.lime",
+      "widgets.look.voices.sans",
+      "widgets.look.voices.display",
+      "widgets.look.voices.mono"
     ],
     "nl": [
       "call.voice.camera",
@@ -3062,7 +3094,13 @@
       "routines.script.title",
       "call.background.choice.agents",
       "agentPackage.agents",
-      "agentPackage.skillsOf"
+      "agentPackage.skillsOf",
+      "widgets.kindWords.leftMinutes",
+      "widgets.kindWords.leftSeconds",
+      "widgets.look.layouts.agent",
+      "widgets.look.voices.sans",
+      "widgets.look.voices.display",
+      "widgets.look.voices.mono"
     ],
     "ja": [
       "artifacts.versionShort",
@@ -3998,7 +4036,10 @@
       "settings.sounds.volume",
       "settings.sounds.volumeNormal",
       "agentPage.camera.scenes.studio",
-      "agentPackage.edit"
+      "agentPackage.edit",
+      "widgets.look.voices.sans",
+      "widgets.look.voices.display",
+      "widgets.look.voices.mono"
     ],
     "tr": [
       "artifacts.versionShort",
@@ -4233,7 +4274,10 @@
       "plugins.appStoreConnect.name",
       "plugins.googlePlay.name",
       "plugins.heygen.name",
-      "settings.sounds.volumeNormal"
+      "settings.sounds.volumeNormal",
+      "widgets.look.voices.sans",
+      "widgets.look.voices.display",
+      "widgets.look.voices.mono"
     ],
     "pl": [
       "call.page.agent",
@@ -4594,7 +4638,12 @@
       "live.conversation.what.element",
       "usageOverview.chart.limit",
       "agentPage.camera.scenes.studio",
-      "usageOverview.bar.minutes"
+      "usageOverview.bar.minutes",
+      "widgets.kindWords.leftMinutes",
+      "widgets.look.layouts.agent",
+      "widgets.look.voices.sans",
+      "widgets.look.voices.display",
+      "widgets.look.voices.mono"
     ],
     "ru": [
       "artifacts.versionShort",
@@ -4782,7 +4831,10 @@
       "plugins.telegram.name",
       "plugins.appStoreConnect.name",
       "plugins.googlePlay.name",
-      "plugins.heygen.name"
+      "plugins.heygen.name",
+      "widgets.look.voices.sans",
+      "widgets.look.voices.display",
+      "widgets.look.voices.mono"
     ]
   },
   "mobile-base": {

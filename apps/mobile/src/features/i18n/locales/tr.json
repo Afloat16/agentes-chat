@@ -2833,7 +2833,10 @@
       "share1": "Ekip",
       "share2": "Kişisel",
       "share3": "Şirket",
-      "share4": "Ücretsiz"
+      "share4": "Ücretsiz",
+      "customUnit": "gün",
+      "customCaption": "Rekor: {record} gün",
+      "customButton": "Sıfırla"
     },
     "formatAuto": "En iyisini {{name}} seçer",
     "newWidget": {

@@ -2708,7 +2708,10 @@
       "share1": "团队",
       "share2": "个人",
       "share3": "企业",
-      "share4": "免费"
+      "share4": "免费",
+      "customUnit": "天",
+      "customCaption": "纪录：{record} 天",
+      "customButton": "重置"
     },
     "formatAuto": "{{name}} 会选最合适的",
     "newWidget": {

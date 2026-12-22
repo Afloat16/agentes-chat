@@ -2708,7 +2708,10 @@
       "share1": "Tim",
       "share2": "Pribadi",
       "share3": "Perusahaan",
-      "share4": "Gratis"
+      "share4": "Gratis",
+      "customUnit": "hari",
+      "customCaption": "Rekor: {record} hari",
+      "customButton": "Atur ulang"
     },
     "formatAuto": "{{name}} memilih yang terbaik",
     "newWidget": {

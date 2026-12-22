@@ -3083,7 +3083,10 @@
       "share1": "Zespół",
       "share2": "Osobisty",
       "share3": "Firma",
-      "share4": "Darmowy"
+      "share4": "Darmowy",
+      "customUnit": "dni",
+      "customCaption": "Rekord: {record} dni",
+      "customButton": "Wyzeruj"
     },
     "formatAuto": "{{name}} wybiera najlepszą",
     "newWidget": {

@@ -166,9 +166,12 @@ describe("a board's page", () => {
         owner: { kind: "person", id: "u-walter", name: "Walter" },
       });
     });
-    expect(screen().getByRole("heading", { name: "Metas", level: 1 })).toBeTruthy();
+    const title = screen().getByRole("heading", { name: "Metas", level: 1 });
+    // Visibility follows the title in its own line of type, outside the heading's accessible name.
+    const visibility = screen().getByRole("button", { name: "Quem vê" });
+    expect(title.nextElementSibling).toBe(visibility);
     expect(screen().getByText("O que importa neste trimestre.")).toBeTruthy();
-    const meta = document.querySelector(".db-meta") as HTMLElement;
+    const meta = document.getElementById(visibility.getAttribute("aria-describedby") ?? "") as HTMLElement;
     expect(meta.textContent).toContain("Todo o workspace");
     expect(meta.textContent).toContain("Criado por você");
     // Portuguese counts 0 as one ("0 widget").

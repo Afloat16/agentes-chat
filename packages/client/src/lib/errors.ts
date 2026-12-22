@@ -569,6 +569,10 @@ const KNOWN = {
   "widget.prompt_required": "dashboards.errors.promptRequired",
   "widget.not_tested": "dashboards.errors.notTested",
   "widget.needs_ai": "dashboards.errors.needsAi",
+  // Looks and a custom widget's presses (ADR 0324).
+  "widget.invalid_look": "dashboards.errors.invalidLook",
+  "widget.press_invalid": "dashboards.errors.pressInvalid",
+  "widget.press_not_ready": "dashboards.errors.pressNotReady",
   // Worded with its wait by `knownErrorText` (`widgetWaitText`); this line only names its family.
   "widget.waiting": "widgets.wait.planUnknown",
   // The Vault (ADR 0144): what a person typed, who may see or use an item, an import, a card's "Save to the Vault".

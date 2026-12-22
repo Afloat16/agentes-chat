@@ -296,6 +296,7 @@ const LODI_APP_ONLY: Record<string, string> = {
   "POST /right-hand-decisions/:decisionId/undo": CARD_TAP,
   "POST /team-week/:messageId": CARD_TAP,
   "POST /widgets/:widgetId/confirm": CARD_TAP,
+  "POST /widgets/:widgetId/press": CARD_TAP,
   "POST /skills/:skillId/update/approve": CARD_TAP,
   "POST /skills/:skillId/update/dismiss": CARD_TAP,
   "POST /skills/:skillId/update/reopen": CARD_TAP,

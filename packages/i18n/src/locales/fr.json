@@ -24511,7 +24511,8 @@
       "days": "Jours",
       "status": "État",
       "funnel": "Entonnoir",
-      "share": "Parts d'un tout"
+      "share": "Parts d'un tout",
+      "custom": "Libre"
     },
     "schedules": {
       "half": "Toutes les 30 minutes",
@@ -24559,7 +24560,56 @@
     "kindWords": {
       "went": "{{pct}} ont continué",
       "fewer": "moins",
-      "more": "plus"
+      "more": "plus",
+      "leftDays": "jours",
+      "leftHours": "heures",
+      "leftMinutes": "min",
+      "leftSeconds": "s",
+      "leftDone": "Maintenant",
+      "stars": "{{value}} sur 5",
+      "checked": "{{done}} sur {{total}}"
+    },
+    "look": {
+      "label": "Apparence",
+      "standard": "Standard",
+      "hint": "Ce fond apparaît quand vous ouvrez le widget ou l’épinglez à l’écran d’accueil du téléphone. Choisissez Coloré pour le voir aussi sur votre tableau de bord sur cet appareil.",
+      "ground": "Fond",
+      "voice": "Police",
+      "texture": "Texture",
+      "layout": "Disposition",
+      "layouts": {
+        "agent": "Agent",
+        "score": "Score",
+        "simple": "Simple"
+      },
+      "grounds": {
+        "paper": "Papier",
+        "graphite": "Graphite",
+        "night": "Nuit",
+        "sea": "Mer",
+        "leaf": "Feuille",
+        "lime": "Citron vert",
+        "sun": "Soleil",
+        "clay": "Argile",
+        "plum": "Prune",
+        "sand": "Sable"
+      },
+      "voices": {
+        "sans": "Sans",
+        "display": "Display",
+        "mono": "Mono",
+        "dots": "Points"
+      },
+      "textures": {
+        "plain": "Unie",
+        "dots": "Pointillée"
+      }
+    },
+    "press": {
+      "button": "{{name}} a appuyé sur « {{label}} »",
+      "ticked": "{{name}} a coché « {{item}} »",
+      "unticked": "{{name}} a décoché « {{item}} »",
+      "someone": "Quelqu'un"
     },
     "failure": {
       "resolve": "Résoudre",
@@ -24666,6 +24716,16 @@
       "sent": "{{name}} refait le widget.",
       "updated": "Mis à jour",
       "rename": "Renommer",
+      "edit": "Modifier le widget",
+      "editShort": "Modifier",
+      "preview": "Aperçu",
+      "expanded": "Ouvert",
+      "boardStyle": "Sur mon tableau de bord",
+      "clean": "Sobre",
+      "colorful": "Coloré",
+      "showColor": "Afficher en couleur",
+      "showClean": "Revenir au style sobre",
+      "onBoard": "Sur le tableau de bord",
       "titleLabel": "Titre du widget"
     },
     "notice": {
@@ -24926,7 +24986,8 @@
         "days": "Un carré par jour, sur des semaines",
         "status": "L'état de chaque service, avec ses derniers contrôles",
         "funnel": "Des étapes qui perdent du monde en route",
-        "share": "Les parts d'un tout"
+        "share": "Les parts d'un tout",
+        "custom": "Ses propres éléments et boutons, comme vous le demandez"
       }
     },
     "pinTop": "Épingler en haut",
@@ -24961,7 +25022,10 @@
       "notAgentMessage": "Seul le graphique d'un agent peut être épinglé.",
       "promptRequired": "Dites ce que le widget doit afficher.",
       "notTested": "Testez d'abord : le widget est créé une fois le test réussi.",
-      "needsAi": "{{agentName}} ne peut pas encore mettre à jour ce widget. Le widget indique pourquoi."
+      "needsAi": "{{agentName}} ne peut pas encore mettre à jour ce widget. Le widget indique pourquoi.",
+      "invalidLook": "Cette apparence n'existe pas pour un widget.",
+      "pressInvalid": "Ce widget a changé entre-temps. Réessayez.",
+      "pressNotReady": "Attendez que le widget soit prêt, puis appuyez à nouveau."
     }
   },
   "teamPlan": {

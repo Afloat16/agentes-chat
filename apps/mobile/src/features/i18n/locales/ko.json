@@ -2708,7 +2708,10 @@
       "share1": "팀",
       "share2": "개인",
       "share3": "기업",
-      "share4": "무료"
+      "share4": "무료",
+      "customUnit": "일",
+      "customCaption": "최고 기록: {record}일",
+      "customButton": "초기화"
     },
     "formatAuto": "{{name}}이(가) 가장 좋은 걸 골라요",
     "newWidget": {

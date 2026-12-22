@@ -31,6 +31,7 @@ import {
   sheetLocale,
   writeDocument,
 } from "@agenteschat/live";
+import type { CustomWidgetSpec } from "@agenteschat/ui/widgets/custom";
 import { type ExampleWords, exampleWidgetSpec } from "@agenteschat/ui/widgets/spec";
 import { macWith, planAccount, used } from "../../web/stories/agents/limits";
 import {
@@ -396,6 +397,13 @@ export const SECTOR_ID = "sector-eng";
 export const BOARD_ID = "board-team";
 export const EMPTY_BOARD_ID = "board-empty";
 export const WIDGET_ID = "widget-revenue";
+/** The looks world's board (ADR 0324): a number, a launch's countdown and a goal, each in a look of its own. */
+export const LOOKS_BOARD_ID = "board-studio";
+export const LOOK_WIDGET_ID = "widget-signups";
+export const CUSTOM_WIDGET_ID = "widget-launch";
+export const TIMER_WIDGET_ID = "widget-countdown";
+export const SCORE_WIDGET_ID = "widget-resolved";
+export const NUMBER_WIDGET_ID = "widget-number";
 export const MACHINE_ID = "00000000-0000-4000-8000-000000000951";
 export const OFFICE_PC_ID = "00000000-0000-4000-8000-000000000952";
 export const AUDIT_ID = "audit-merge";
@@ -1258,6 +1266,146 @@ const workWorld: World = {
   },
   made: workMade,
 };
+
+/**
+ * A launch five hours and forty-two minutes away, as a clock under a day (the pictures' clock is `NOW`), its checklist
+ * with who each step is for, its buttons and the tape along its foot (ADR 0324 §4).
+ */
+const LAUNCH: CustomWidgetSpec = {
+  kind: "custom",
+  parts: [
+    { type: "countdown", key: "launch", done: "We're live" },
+    { type: "caption", text: "Acme 2.0 goes out at 6 pm" },
+    { type: "checklist", key: "steps" },
+    { type: "tape" },
+  ],
+  buttons: [
+    { label: "Open the plan", primary: true, action: { open: "https://example.com/launch" } },
+    { label: "Ask Ada", action: { ask: "@ada", text: "What's left before the launch?" } },
+  ],
+  data: {
+    launch: new Date(NOW.getTime() + (5 * 60 + 42) * 60_000).toISOString(),
+    steps: [
+      { text: "Final QA pass", done: true, who: "João Reis" },
+      { text: "Press kit to the newsroom", done: true, who: "Bento Alves" },
+      { text: "Store listing live", done: false, who: "Walter Lima" },
+    ],
+  },
+};
+
+/** The work world with Ada's reply in her DM: the launch's countdown she made, as it is now on the Studio board. */
+function looks(state: FakeState) {
+  work(state);
+  const me = state.me?.user.id ?? "u-walter";
+  state.messages.push(
+    {
+      id: "looks-ask",
+      channelId: DM_ADA_ID,
+      threadId: null,
+      author: { type: "person", id: me },
+      agentRunId: null,
+      body: "Can you put a countdown to the launch on the Studio board, with what's left to do?",
+      mentionedAgentIds: [],
+      createdAt: ago(7),
+    } as (typeof state.messages)[number],
+    {
+      id: "looks-reply",
+      channelId: DM_ADA_ID,
+      threadId: null,
+      author: { type: "agent", id: ADA_ID },
+      agentRunId: null,
+      body: "Done. It counts down to 6 pm and ticks off each step as you finish it.",
+      mentionedAgentIds: [],
+      meta: { widgets: [{ id: CUSTOM_WIDGET_ID, dashboardId: LOOKS_BOARD_ID }] },
+      createdAt: ago(6),
+    } as (typeof state.messages)[number],
+  );
+  return state;
+}
+
+/** The Studio board: a number on the night ground, the launch on the sun one, a goal on the leaf one. */
+function looksApi(api: ApiClient) {
+  workApi(api);
+  const boards = fakeDashboardsOf.get(api);
+  boards?.addBoard({
+    id: LOOKS_BOARD_ID,
+    title: "Studio",
+    audience: "workspace",
+    owner: { kind: "person", id: "u-walter", name: "Walter" },
+  });
+  boards?.addWidget(LOOKS_BOARD_ID, {
+    id: LOOK_WIDGET_ID,
+    agentId: ADA_ID,
+    title: "Sign-ups today",
+    layout: { position: 0, w: 4, h: 2 },
+    spec: {
+      kind: "kpi",
+      value: 1284,
+      delta: { text: "18% more than yesterday", up: true },
+      spark: [620, 700, 680, 810, 940, 1010, 1284],
+      note: "Best day since the beta opened.",
+    },
+    look: { ground: "night", voice: "display", texture: "dots" },
+  });
+  boards?.addWidget(LOOKS_BOARD_ID, {
+    agentId: ATLAS_ID,
+    title: "Test coverage",
+    layout: { position: 1, w: 4, h: 2 },
+    spec: { kind: "goal", pct: 72, line: "72 of 100 suites" },
+    look: { ground: "leaf", voice: "mono", texture: "plain" },
+  });
+  boards?.addWidget(LOOKS_BOARD_ID, {
+    id: CUSTOM_WIDGET_ID,
+    agentId: ADA_ID,
+    title: "Launch",
+    layout: { position: 2, w: 8, h: 2 },
+    spec: LAUNCH,
+    look: { ground: "sun", voice: "dots", texture: "plain" },
+  });
+  boards?.addWidget(LOOKS_BOARD_ID, {
+    id: TIMER_WIDGET_ID,
+    agentId: ADA_ID,
+    title: "Acme 2.0",
+    layout: { position: 3, w: 8, h: 2 },
+    spec: {
+      kind: "custom",
+      parts: [
+        {
+          type: "countdown",
+          to: new Date(NOW.getTime() + (2 * 24 + 4) * 3_600_000 + 16 * 60_000).toISOString(),
+          done: "We're live",
+        },
+        { type: "caption", text: "Launch at 6 pm" },
+      ],
+      note: "I sent the invitations.",
+      buttons: [{ label: "Open the plan", primary: true, action: { open: "https://example.com/launch" } }],
+    },
+    look: { ground: "night", voice: "display", texture: "dots" },
+  });
+  boards?.addWidget(LOOKS_BOARD_ID, {
+    id: SCORE_WIDGET_ID,
+    agentId: ATLAS_ID,
+    title: "Inbox today",
+    layout: { position: 4, w: 4, h: 2 },
+    spec: {
+      kind: "stats",
+      items: [
+        { label: "Resolved", value: 28 },
+        { label: "Open", value: 4 },
+      ],
+      note: "I took the last four.",
+    },
+    look: { ground: "lime", voice: "mono", texture: "plain", layout: "score" },
+  });
+  boards?.addWidget(LOOKS_BOARD_ID, {
+    id: NUMBER_WIDGET_ID,
+    agentId: ADA_ID,
+    title: "New signups",
+    layout: { position: 5, w: 4, h: 2 },
+    spec: { kind: "kpi", value: 128, delta: { text: "+12%", up: true }, note: "Best day this month!" },
+    look: { ground: "sun", voice: "mono", texture: "plain", layout: "score" },
+  });
+}
 
 /** A live file of each kind in the team's Drive (the fake's live server answers their sockets), as Ada wrote them. */
 async function liveMade(api: ApiClient): Promise<Record<string, string | undefined>> {
@@ -2213,6 +2361,8 @@ export const WORLDS: Record<string, World> = {
     prepare: teamApi,
   },
   work: workWorld,
+  /** The work world with a board of looks and Ada's reply that made a widget (ADR 0324). */
+  looks: { ...workWorld, state: looks, prepare: looksApi },
   "wiki-git-setup": {
     ...workWorld,
     locale: "pt-BR",

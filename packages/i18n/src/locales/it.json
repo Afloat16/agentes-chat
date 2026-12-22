@@ -24531,7 +24531,8 @@
       "days": "Giorni",
       "status": "Stato",
       "funnel": "Imbuto",
-      "share": "Parti di un tutto"
+      "share": "Parti di un tutto",
+      "custom": "Libero"
     },
     "schedules": {
       "half": "Ogni 30 minuti",
@@ -24579,7 +24580,56 @@
     "kindWords": {
       "went": "{{pct}} ha proseguito",
       "fewer": "meno",
-      "more": "più"
+      "more": "più",
+      "leftDays": "giorni",
+      "leftHours": "ore",
+      "leftMinutes": "min",
+      "leftSeconds": "s",
+      "leftDone": "Ora",
+      "stars": "{{value}} su 5",
+      "checked": "{{done}} su {{total}}"
+    },
+    "look": {
+      "label": "Aspetto",
+      "standard": "Standard",
+      "hint": "Questo sfondo appare quando apri il widget o lo aggiungi alla schermata iniziale del telefono. Scegli Colorato per vederlo anche nel pannello su questo dispositivo.",
+      "ground": "Sfondo",
+      "voice": "Carattere",
+      "texture": "Trama",
+      "layout": "Disposizione",
+      "layouts": {
+        "agent": "Agente",
+        "score": "Tabellone",
+        "simple": "Semplice"
+      },
+      "grounds": {
+        "paper": "Carta",
+        "graphite": "Grafite",
+        "night": "Notte",
+        "sea": "Mare",
+        "leaf": "Foglia",
+        "lime": "Lime",
+        "sun": "Sole",
+        "clay": "Argilla",
+        "plum": "Prugna",
+        "sand": "Sabbia"
+      },
+      "voices": {
+        "sans": "Sans",
+        "display": "Display",
+        "mono": "Mono",
+        "dots": "Punti"
+      },
+      "textures": {
+        "plain": "Liscia",
+        "dots": "Puntinata"
+      }
+    },
+    "press": {
+      "button": "{{name}} ha premuto “{{label}}”",
+      "ticked": "{{name}} ha spuntato “{{item}}”",
+      "unticked": "{{name}} ha tolto la spunta a “{{item}}”",
+      "someone": "Qualcuno"
     },
     "failure": {
       "resolve": "Risolvi",
@@ -24686,6 +24736,16 @@
       "sent": "{{name}} sta rifacendo il widget.",
       "updated": "Aggiornato",
       "rename": "Rinomina",
+      "edit": "Modifica widget",
+      "editShort": "Modifica",
+      "preview": "Anteprima",
+      "expanded": "Aperto",
+      "boardStyle": "Nel mio pannello",
+      "clean": "Sobrio",
+      "colorful": "Colorato",
+      "showColor": "Mostra a colori",
+      "showClean": "Torna allo stile sobrio",
+      "onBoard": "Nella dashboard",
       "titleLabel": "Titolo del widget"
     },
     "notice": {
@@ -24946,7 +25006,8 @@
         "days": "Un quadrato al giorno, per settimane",
         "status": "Come sta ogni servizio, con gli ultimi controlli",
         "funnel": "Passaggi che perdono persone per strada",
-        "share": "Le parti di un tutto"
+        "share": "Le parti di un tutto",
+        "custom": "Parti e pulsanti suoi, come li chiedi"
       }
     },
     "pinTop": "Fissa in alto",
@@ -24981,7 +25042,10 @@
       "notAgentMessage": "Si può fissare solo il grafico di un agente.",
       "promptRequired": "Di' cosa deve mostrare il widget.",
       "notTested": "Provalo prima: il widget viene creato quando la prova va a buon fine.",
-      "needsAi": "{{agentName}} non può ancora aggiornare questo widget. Il widget dice perché."
+      "needsAi": "{{agentName}} non può ancora aggiornare questo widget. Il widget dice perché.",
+      "invalidLook": "Questo aspetto non è tra quelli di un widget.",
+      "pressInvalid": "Questo widget è cambiato nel frattempo. Riprova.",
+      "pressNotReady": "Aspetta che il widget sia pronto, poi premi di nuovo."
     }
   },
   "teamPlan": {

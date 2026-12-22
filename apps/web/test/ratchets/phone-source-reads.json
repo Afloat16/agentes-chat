@@ -212,6 +212,7 @@
   "apps/mobile/test/go-back.test.ts": 2,
   "apps/mobile/test/grouped-motion.test.ts": 2,
   "apps/mobile/test/hints.test.ts": 1,
+  "apps/mobile/test/home-widget-layout.test.ts": 1,
   "apps/mobile/test/i18n-guard.test.ts": 1,
   "apps/mobile/test/i18n-keys.test.ts": 2,
   "apps/mobile/test/island-faces.test.ts": 1,

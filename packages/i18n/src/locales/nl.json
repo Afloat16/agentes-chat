@@ -23884,7 +23884,8 @@
       "days": "Dagen",
       "status": "Status",
       "funnel": "Trechter",
-      "share": "Delen van een geheel"
+      "share": "Delen van een geheel",
+      "custom": "Vrij"
     },
     "schedules": {
       "half": "Elke 30 minuten",
@@ -23931,7 +23932,56 @@
     "kindWords": {
       "went": "{{pct}} ging door",
       "fewer": "minder",
-      "more": "meer"
+      "more": "meer",
+      "leftDays": "dagen",
+      "leftHours": "uur",
+      "leftMinutes": "min",
+      "leftSeconds": "sec",
+      "leftDone": "Nu",
+      "stars": "{{value}} van 5",
+      "checked": "{{done}} van {{total}}"
+    },
+    "look": {
+      "label": "Uiterlijk",
+      "standard": "Standaard",
+      "hint": "Je ziet deze achtergrond als je de widget opent of op het startscherm van je telefoon zet. Kies Kleurrijk om hem op dit apparaat ook op je dashboard te zien.",
+      "ground": "Achtergrond",
+      "voice": "Letter",
+      "texture": "Textuur",
+      "layout": "Indeling",
+      "layouts": {
+        "agent": "Agent",
+        "score": "Scorebord",
+        "simple": "Eenvoudig"
+      },
+      "grounds": {
+        "paper": "Papier",
+        "graphite": "Grafiet",
+        "night": "Nacht",
+        "sea": "Zee",
+        "leaf": "Blad",
+        "lime": "Limoen",
+        "sun": "Zon",
+        "clay": "Klei",
+        "plum": "Pruim",
+        "sand": "Zand"
+      },
+      "voices": {
+        "sans": "Sans",
+        "display": "Display",
+        "mono": "Mono",
+        "dots": "Stippen"
+      },
+      "textures": {
+        "plain": "Effen",
+        "dots": "Gestippeld"
+      }
+    },
+    "press": {
+      "button": "{{name}} drukte op “{{label}}”",
+      "ticked": "{{name}} vinkte “{{item}}” aan",
+      "unticked": "{{name}} vinkte “{{item}}” uit",
+      "someone": "Iemand"
     },
     "failure": {
       "resolve": "Oplossen",
@@ -24038,6 +24088,16 @@
       "sent": "{{name}} maakt de widget opnieuw.",
       "updated": "Bijgewerkt",
       "rename": "Hernoemen",
+      "edit": "Widget bewerken",
+      "editShort": "Bewerken",
+      "preview": "Voorbeeld",
+      "expanded": "Geopend",
+      "boardStyle": "Op mijn dashboard",
+      "clean": "Rustig",
+      "colorful": "Kleurrijk",
+      "showColor": "In kleur tonen",
+      "showClean": "Rustige stijl gebruiken",
+      "onBoard": "Op dashboard",
       "titleLabel": "Titel van de widget"
     },
     "notice": {
@@ -24293,7 +24353,8 @@
         "days": "Eén vakje per dag, over weken",
         "status": "Hoe elke dienst ervoor staat, met de laatste controles",
         "funnel": "Stappen waarin mensen onderweg afhaken",
-        "share": "De delen van een geheel"
+        "share": "De delen van een geheel",
+        "custom": "Eigen onderdelen en knoppen, zoals je het vraagt"
       }
     },
     "pinTop": "Bovenaan vastzetten",
@@ -24328,7 +24389,10 @@
       "notAgentMessage": "Alleen de grafiek van een agent kan worden vastgezet.",
       "promptRequired": "Zeg wat de widget moet tonen.",
       "notTested": "Test hem eerst: de widget wordt gemaakt zodra de test lukt.",
-      "needsAi": "{{agentName}} kan deze widget nog niet bijwerken. De widget zegt waarom."
+      "needsAi": "{{agentName}} kan deze widget nog niet bijwerken. De widget zegt waarom.",
+      "invalidLook": "Dat uiterlijk bestaat niet voor een widget.",
+      "pressInvalid": "Deze widget is intussen veranderd. Probeer het opnieuw.",
+      "pressNotReady": "Wacht tot de widget klaar is en druk dan opnieuw."
     }
   },
   "teamPlan": {

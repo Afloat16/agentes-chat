@@ -6926,6 +6926,15 @@
   "dashboards.example.share4": {
     "value": "Free"
   },
+  "dashboards.example.customUnit": {
+    "value": "days"
+  },
+  "dashboards.example.customCaption": {
+    "value": "Record: {record} days"
+  },
+  "dashboards.example.customButton": {
+    "value": "Reset"
+  },
   "dashboards.formatAuto": {
     "value": "{{name}} picks the best one"
   },
