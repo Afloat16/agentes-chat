@@ -26,7 +26,6 @@ import {
   LOAD_SAMPLE_MS,
   MACHINE_PROTOCOL_VERSION,
   type MachineAgent,
-  type MachineEgress,
   type MachineOs,
   type MachineReplies,
   type MachineRequest,
@@ -565,8 +564,8 @@ export class RunnerDaemon implements RequestObserver {
   private refused: { token: string; reason: ConnectionOutcome["reason"] } | null = null;
   private agents: MachineAgent[] = [];
   private egress = new EgressObservation();
-  /** The address every start page was last written with; undefined after a write that failed. */
-  private startPagesEgress: MachineEgress | null | undefined = null;
+  /** The start pages couldn't be written: the next look at the network tries again. */
+  private startPagesFailed = false;
   private probingEgress = false;
   /** The agent and network last looked through, and the regular looks passed over since (`EGRESS_IDLE_SKIPS`). */
   private egressLook = { through: "", skipped: 0 };
@@ -2477,14 +2476,14 @@ export class RunnerDaemon implements RequestObserver {
       if (this.session === session && generation === this.egressGeneration) {
         const egress = this.egress.current;
         if (egress && egress !== before) session.connection.send({ type: "pong", at: this.now(), egress });
-        if (egress !== this.startPagesEgress) this.updateStartPages();
+        if (this.startPagesFailed) this.updateStartPages();
       } else if (this.session && !this.stopped) void this.sampleEgress();
     }
   }
 
   private startPageData(agentId: string): StartPageData {
     const { locale, look, accent } = this.agents.find((a) => a.id === agentId) ?? {};
-    return { locale, look, accent, egress: this.egress.current };
+    return { locale, look, accent };
   }
 
   private updateStartPages() {
@@ -2496,9 +2495,9 @@ export class RunnerDaemon implements RequestObserver {
           if (agent) prepareSystemStartPage(user, agent, this.startPageData(agent.id));
         }
       } else this.session.browser.updateStartPages();
-      this.startPagesEgress = this.egress.current;
+      this.startPagesFailed = false;
     } catch {
-      this.startPagesEgress = undefined;
+      this.startPagesFailed = true;
       this.opts.log("Could not update the browser start page");
     }
   }

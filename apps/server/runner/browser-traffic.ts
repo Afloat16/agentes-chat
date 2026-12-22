@@ -71,8 +71,10 @@ import { urlCarries } from "./vault";
  *
  * It also takes a new tab a person opens (Chrome's + or its shortcut) to the
  * agent's start page (`startPage`): a tab that opened while this connection
- * was up and whose first address is Chrome's own new tab page goes there with
- * `Page.navigate`, while its current entry is still that page (or blank). No
+ * was up and whose first address is Chrome's own new tab page goes to a blank
+ * page with `Page.navigate`, while its current entry is still that page (or
+ * blank), and the start page is written into it, as into the blank tab Chrome
+ * starts on: neither shows an address of this computer. No
  * flag, policy or extension: what sites see of the browser stays the same. A
  * tab whose first address is anything else, or that the person already moved
  * on, is never touched, nor one that was open before this connection.
@@ -400,21 +402,22 @@ function requestBytes(headers: unknown): number {
 
 /**
  * Counts the Chrome whose browser endpoint is `wsUrl` (`ws://127.0.0.1:<port>/devtools/browser/<id>`). `onPage` hears
- * of each tab it has or opens, and whether another page opened it (a popup: `window.open`, a sign-in window);
+ * of each tab it has or opens, whether another page opened it and can be reached from it (a popup: `window.open`, a
+ * sign-in window), and which tab opened it (a link's new tab names it too; null: none did);
  * `onPageClosed` of each that closes. `skipContext`: browser contexts that aren't the agent's (a screen's layout, ADR
  * 0276), whose targets it never attaches to, counts or resizes. `onReconnect` hears, the first time only, that the
- * connection had closed under a Chrome still running and was made again, with the close code. `startPage`: the
- * address a person's new tab goes to (null: it stays Chrome's).
+ * connection had closed under a Chrome still running and was made again, with the close code. `startPage`: the script
+ * that shows the start page in a blank tab (null: the tab stays as it is); `first` for the one Chrome started on.
  */
 export function countChromeTraffic(
   wsUrl: string,
   open: (url: string) => StreamSocket = (url) => new WebSocket(url) as unknown as StreamSocket,
   onCrash?: (page: CrashedPage) => void,
-  onPage?: (targetId: string, popup: boolean) => void,
+  onPage?: (targetId: string, popup: boolean, openerId: string | null) => void,
   onPageClosed?: (targetId: string) => void,
   skipContext?: (browserContextId: string) => boolean,
   onReconnect?: (code: number | null) => void,
-  startPage?: () => string | null,
+  startPage?: (first: boolean) => string | null,
   /** `headlessIdentity`: on every page first, its `Network` command on every other session too. */
   identity?: CdpCommand[] | null,
 ): TrafficCounter {
@@ -515,14 +518,16 @@ export function countChromeTraffic(
   const opening = new Set<string>();
   const newTabs = new Set<string>();
   const toStartPage = (sessionId: string) => {
-    const url = startPage?.();
-    if (!url) return;
+    const expression = startPage?.(false);
+    if (!expression) return;
     send("Page.getNavigationHistory", {}, sessionId, (history) => {
       const entries = Array.isArray(history.entries) ? history.entries : [];
       const current: unknown = entries[typeof history.currentIndex === "number" ? history.currentIndex : 0];
       const at = isObject(current) && typeof current.url === "string" ? current.url : "";
       if (at === "" || at === "about:blank" || isNewTabPage(at)) {
-        send("Page.navigate", { url, transitionType: "auto_toplevel" }, sessionId);
+        send("Page.navigate", { url: "about:blank", transitionType: "auto_toplevel" }, sessionId, () =>
+          send("Runtime.evaluate", { expression }, sessionId),
+        );
       }
     });
   };
@@ -767,12 +772,12 @@ export function countChromeTraffic(
         if (!sessionId && target.type === "page" && typeof target.targetId === "string") {
           pages.set(p.sessionId, target.targetId);
           if (!told.has(target.targetId)) {
+            const start = told.size === 0 && (!target.url || target.url === "about:blank") ? startPage?.(true) : null;
+            if (start) send("Runtime.evaluate", { expression: start }, p.sessionId);
             told.add(target.targetId);
             // A link's new tab (noopener, as `target=_blank` is by default) names its opener too, but can't reach it.
-            onPage?.(
-              target.targetId,
-              typeof target.openerId === "string" && target.openerId !== "" && target.canAccessOpener !== false,
-            );
+            const openerId = typeof target.openerId === "string" && target.openerId ? target.openerId : null;
+            onPage?.(target.targetId, openerId !== null && target.canAccessOpener !== false, openerId);
           }
           for (const c of [...pageIdentity, ...NO_PASSKEYS, ...ownUserAgent(emulation ?? [])]) {
             send(c.method, c.params, p.sessionId);

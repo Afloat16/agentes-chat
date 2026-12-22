@@ -940,9 +940,9 @@ test("each frame of each tab runs an expression in an isolated world: a tab's fr
   expect(await failed).toBeNull();
 });
 
-const START = "file:///home/runner/start/dev/agentes-start.html";
+const START = "writes the start page";
 
-/** A counter whose person's new tabs go to `START` (null: no start page), connected, Chrome's targets then told of. */
+/** A counter whose blank tabs get `START` (null: no start page), connected, Chrome's targets then told of. */
 function startPageCounter(before: () => void = () => {}, startPage: string | null = START) {
   let cdp: FakeCdp | undefined;
   countChromeTraffic(
@@ -974,13 +974,20 @@ function startPageCounter(before: () => void = () => {}, startPage: string | nul
   const moved = (targetId: string, url: string) =>
     chrome.event("Target.targetInfoChanged", { targetInfo: { targetId, type: "page", url } });
   const page = (targetId: string) =>
-    chrome.sent.filter((m) => m.sessionId === `s-${targetId}` && m.method.startsWith("Page."));
+    chrome.sent.filter((m) => m.sessionId === `s-${targetId}` && /^(Page|Runtime)\./.test(m.method));
   const history = (targetId: string, url: string) => {
     const asked = page(targetId).find((m) => m.method === "Page.getNavigationHistory");
     if (!asked) throw new Error("history not asked");
     chrome.reply(asked.id, { currentIndex: 0, entries: [{ id: 1, url, title: "" }] });
+    const went = page(targetId).at(-1);
+    if (went?.method === "Page.navigate") chrome.reply(went.id, { frameId: "main" });
   };
-  return { cdp: chrome, opened, attached, moved, page, history };
+  /** The last two things asked of it: a blank page, then the start page written there. */
+  const written = (targetId: string) =>
+    page(targetId)
+      .slice(-2)
+      .map((m) => m.params);
+  return { cdp: chrome, opened, attached, moved, page, history, written };
 }
 
 test("a new tab a person opens goes to the agent's start page, once, on its own session", () => {
@@ -991,20 +998,30 @@ test("a new tab a person opens goes to the agent's start page, once, on its own 
   t.attached("plus", "chrome://newtab/");
   expect(t.page("plus").map((m) => m.method)).toEqual(["Page.getNavigationHistory"]);
   t.history("plus", "chrome://new-tab-page/");
-  expect(t.page("plus").at(-1)).toMatchObject({
-    method: "Page.navigate",
-    params: { url: START, transitionType: "auto_toplevel" },
-  });
+  expect(t.written("plus")).toEqual([{ url: "about:blank", transitionType: "auto_toplevel" }, { expression: START }]);
   // Its address changing after isn't a new tab again.
   t.moved("plus", "chrome://newtab/");
-  expect(t.page("plus")).toHaveLength(2);
+  expect(t.page("plus")).toHaveLength(3);
 
   // A tab Chrome names only once attached (blank first, then the new tab page).
   t.opened("later", "");
   t.attached("later", "about:blank");
   t.moved("later", "chrome://new-tab-page/");
   t.history("later", "about:blank");
-  expect(t.page("later").at(-1)).toMatchObject({ method: "Page.navigate", params: { url: START } });
+  expect(t.written("later").at(-1)).toEqual({ expression: START });
+});
+
+test("the blank tab Chrome starts on gets the start page once, and no other blank tab does", () => {
+  const t = startPageCounter();
+  t.attached("first", "about:blank");
+  expect(t.page("first").map((m) => [m.method, m.params])).toEqual([["Runtime.evaluate", { expression: START }]]);
+  t.opened("popup", "about:blank");
+  t.attached("popup", "about:blank");
+  expect(t.page("popup")).toEqual([]);
+  // Chrome started on a page to open again.
+  const site = startPageCounter();
+  site.attached("first", "https://shop.example/");
+  expect(site.page("first")).toEqual([]);
 });
 
 test("a tab is left alone when it is already on a site, opened on one, open before the connection, or without a start page", () => {

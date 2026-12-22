@@ -255,7 +255,7 @@ test("what agents get while the computer borrows: proxy settings, the model serv
   expect(hasOwnProxy({}, {})).toBe(false);
 
   // Chrome: through the proxy, names resolved by the lending computer, WebRTC kept off UDP.
-  const args = chromeLaunchArgs("130.0.0.0", "/p", "linux", null, false, "about:blank", 0, undefined, true, [
+  const args = chromeLaunchArgs("130.0.0.0", "/p", "linux", null, false, "about:blank", 0, true, [
     ...egressProxyChromeArgs(),
   ]);
   expect(args).toContain("--proxy-server=socks5://127.0.0.1:41234");

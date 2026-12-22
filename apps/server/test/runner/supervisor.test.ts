@@ -4241,12 +4241,10 @@ test.if(posix)("three idle samples clear the exit IP until an agent context resu
     await sample();
     await sample();
     expect(socket.of("pong")).toHaveLength(observed);
-    // Nothing the pages show changed: not written again.
-    expect(pageUpdates.mock.calls).toHaveLength(written);
-    const updated = pageUpdates.mock.calls.length;
     await sample();
     expect(socket.of("pong").at(-1)?.egress).toEqual({ ip: null });
-    expect(pageUpdates.mock.calls.length).toBeGreaterThan(updated);
+    // The pages never show the address: none is written again for it.
+    expect(pageUpdates.mock.calls).toHaveLength(written);
     expect(probes).toBe(sampled);
     expect(workers).toBe(0);
     await sample();

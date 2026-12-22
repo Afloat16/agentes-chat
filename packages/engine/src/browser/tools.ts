@@ -58,8 +58,10 @@ import {
   formatPlanReport,
   KNOWN_LOOK_MS,
   MAX_CODE_BOXES,
+  MAX_PRESSES,
   MAX_WAIT_MS,
   type PlanReport,
+  PRESS_INTERVAL_MS,
   resolveTarget,
   runPlan,
   type ScreenImage,
@@ -635,6 +637,12 @@ function emulatedLine(v: NonNullable<BrowserViewport> | undefined): string {
     : "";
 }
 
+/** What the agent is told while its browser runs with no window on the desktop it belongs on; "" otherwise. */
+const offDesktopLine = (off: boolean) =>
+  off
+    ? "\nYour browser has no window on your desktop right now, so whoever watches your screen doesn't see this page."
+    : "";
+
 /**
  * The agent's tabs, when it has more than one or the runner closed some: how many, which one it is on, the others by
  * title (the sites' words: data) and host.
@@ -742,6 +750,22 @@ const VERBS: readonly ScreenVerb[] = [
   "read",
 ];
 
+/** A key pressed again and again in one step. */
+const PRESS_PROPS = {
+  count: {
+    type: "integer",
+    minimum: 1,
+    maximum: MAX_PRESSES,
+    description: "`press`: how many times in a row (a game, a list, a slider), in one step. Default 1.",
+  },
+  interval_ms: {
+    type: "integer",
+    minimum: PRESS_INTERVAL_MS.min,
+    maximum: PRESS_INTERVAL_MS.max,
+    description: `\`press\` with \`count\`: milliseconds between two presses. Default ${PRESS_INTERVAL_MS.usual}.`,
+  },
+} as const;
+
 /** One step of `browser_do`. */
 const STEP_SCHEMA: JsonSchema = {
   type: "object",
@@ -756,6 +780,7 @@ const STEP_SCHEMA: JsonSchema = {
     },
     value: { type: "string", description: "`select`: the option's value or visible text.", maxLength: 1000 },
     key: { type: "string", description: "`press`: `Enter`, `Tab`, `Escape`, `Control+a`…", maxLength: 64 },
+    ...PRESS_PROPS,
     secret: {
       type: "string",
       description: "`type_secret`: the secret's name, asked with request_secret for this site.",
@@ -910,6 +935,8 @@ export function createBrowserToolSource(
         profile: { id: string; name: string } | null;
         /** The page size its browser emulated at its last answer (protocol 52); undefined at its own. */
         emulated: () => NonNullable<BrowserViewport> | undefined;
+        /** Its browser ran with no window at its last answer, although it belongs on the agent's desktop. */
+        offDesktop: () => boolean;
         /** Its tabs at its last answer; undefined from a runner that doesn't say. */
         tabs: () => BrowserTabs | undefined;
         /** What a request of another kind carries (ADR 0276): the agent, its sites, its desktop, the profile. */
@@ -1000,6 +1027,7 @@ export function createBrowserToolSource(
     const fast = status.protocol >= BROWSER_FAST_PROTOCOL;
     let reached = false;
     let emulated: NonNullable<BrowserViewport> | undefined;
+    let offDesktop = false;
     let tabs: BrowserTabs | undefined;
     // The live view, take over and Stop follow the computer the browser runs on (a mission's or the agent's own).
     const reachedOnce = async () => {
@@ -1039,6 +1067,7 @@ export function createBrowserToolSource(
       }
       addSetup(reply);
       emulated = emulatedOf(reply.emulated);
+      offDesktop = reply.offDesktop === true;
       tabs = browserTabsOf(reply.tabs);
       await reachedOnce();
       return reply.success ? { ok: true, data: reply.data } : failed(reply.error, reply.code);
@@ -1093,6 +1122,7 @@ export function createBrowserToolSource(
         }
         addSetup(reply);
         emulated = emulatedOf(reply.emulated);
+        offDesktop = reply.offDesktop === true;
         tabs = browserTabsOf(reply.tabs);
         await reachedOnce();
         return reply.answers.map((a) => (a.success ? { ok: true, data: a.data } : failed(a.error, a.code)));
@@ -1138,6 +1168,7 @@ export function createBrowserToolSource(
       setup,
       profile: turn ? { id: turn.profile.id, name: turn.profile.name } : null,
       emulated: () => emulated,
+      offDesktop: () => offDesktop,
       tabs: () => tabs,
       target: {
         agent: scope,
@@ -1162,7 +1193,7 @@ export function createBrowserToolSource(
     if (!r.ok) return { content: neutralizeUntrusted(r.text), isError: true };
     const url = urlOf(r.data);
     return {
-      content: `${done(r.data)}${emulatedLine(linked.emulated())}${tabsLine(linked.tabs())}`,
+      content: `${done(r.data)}${emulatedLine(linked.emulated())}${offDesktopLine(linked.offDesktop())}${tabsLine(linked.tabs())}`,
       data: { ...(url ? { url } : {}), ...profileData(linked.profile), ...(extra?.(r.data) ?? {}) },
     };
   }
@@ -1357,7 +1388,7 @@ export function createBrowserToolSource(
     }
     const f = formatPlanReport(report);
     // Said on every answer while it lasts: a later run, or another agent on a profile, didn't choose it.
-    const summary = `${f.summary}${emulatedLine(linked.emulated())}${tabsLine(linked.tabs())}`;
+    const summary = `${f.summary}${emulatedLine(linked.emulated())}${offDesktopLine(linked.offDesktop())}${tabsLine(linked.tabs())}`;
     const content = f.screen ? `${summary}\n${wrapPage(f.screen)}` : summary;
     const url = report.after?.url ?? null;
     const timing = {
@@ -2009,11 +2040,12 @@ export function createBrowserToolSource(
         type: "object",
         properties: {
           key: { type: "string", description: "`Enter`, `Tab`, `Escape`, `Control+a`…", maxLength: 64 },
+          ...PRESS_PROPS,
         },
         required: ["key"],
         additionalProperties: false,
       },
-      (input) => ({ do: "press", key: str(input.key) }),
+      (input) => screenStepOf({ ...input, do: "press" }, ["press"]) as ScreenStep,
     ),
     step(
       "browser_scroll",

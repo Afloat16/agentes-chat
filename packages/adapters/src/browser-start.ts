@@ -1,4 +1,7 @@
-/** The agent's start page: a file the runner writes for each agent, which its Chrome opens on (protocol 33). */
+/**
+ * The agent's start page: a file the runner writes for each agent. An older runner's Chrome opens on it (protocol 33);
+ * today's shows it in a blank tab.
+ */
 export const START_FILE = "agentes-start.html";
 /** A new tab: Chrome's own new tab page. */
 export const NEW_TAB_URL = "chrome://newtab/";
