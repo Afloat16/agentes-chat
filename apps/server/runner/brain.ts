@@ -1056,7 +1056,12 @@ function noticeText(n: ToolNotice) {
   ].join("\n");
 }
 
-const GIT_CONTEXT_MS = 5000;
+/**
+ * How long a new session's start waits for the folder's git: the CLI only starts after it. In a large checkout nobody
+ * read lately, `git status` takes many seconds of disk.
+ */
+const GIT_CONTEXT_MS = 1000;
+const GIT_UNREAD = "(not read: run git yourself for it)";
 const GIT_STATUS_MAX = 2000;
 
 /**
@@ -1064,19 +1069,32 @@ const GIT_STATUS_MAX = 2000;
  * hardened git: the folder's config is the agent's to write.
  */
 async function gitContext(cwd: string): Promise<string> {
+  // Null: git refused. `GIT_UNREAD`: no answer in time, never taken for a clean folder.
   const git = (...args: string[]) =>
     new Promise<string | null>((resolve) => {
       const argv = [...HARDENED_GIT_ARGS, "--no-optional-locks", ...args];
-      execFile("git", argv, { cwd, timeout: GIT_CONTEXT_MS }, (err, stdout) => resolve(err ? null : stdout.trim()));
+      // Answered at the limit even if git, waiting on the disk, takes longer to end.
+      const late = setTimeout(() => {
+        resolve(GIT_UNREAD);
+        child.kill("SIGKILL");
+      }, GIT_CONTEXT_MS);
+      const child = execFile("git", argv, { cwd }, (err, stdout) => {
+        clearTimeout(late);
+        resolve(err ? null : stdout.trim());
+      });
     });
-  const branch = await git("rev-parse", "--abbrev-ref", "HEAD");
-  if (branch === null) return "";
-  const [status, log] = await Promise.all([git("status", "--short"), git("log", "--oneline", "-n", "5")]);
+  const [branch, status, log] = await Promise.all([
+    git("rev-parse", "--abbrev-ref", "HEAD"),
+    git("status", "--short"),
+    git("log", "--oneline", "-n", "5"),
+  ]);
+  // Nothing answered: it may be no repository at all.
+  if (branch === null || [branch, status, log].every((said) => said === null || said === GIT_UNREAD)) return "";
   return [
     "\n\n# Git status at the start of this conversation",
     "The working directory is a git repository, whatever the environment section above says.",
     `Current branch: ${branch}`,
-    `Status:\n${(status ?? "").slice(0, GIT_STATUS_MAX) || "(clean)"}`,
+    `Status:\n${status === null ? GIT_UNREAD : status.slice(0, GIT_STATUS_MAX) || "(clean)"}`,
     `Recent commits:\n${log ?? ""}`,
   ].join("\n");
 }
@@ -3538,10 +3556,11 @@ export class BrainManager {
     // Protocol 40: what holds for the conversation opens the session's first message instead (`turnPrompt`). The
     // checkout's instructions stay at the end of this text, under Claude Code's last cache breakpoint that sessions
     // share: everything after it (the first message) is written again for each new session.
-    const told = withRepo && delegated ? neutralizeFileMentions(await delegated.text(cwd)) : null;
-    const started = this.sessionSystem(keptSystem, resume, () =>
-      withRepo ? system + (told ?? repoInstructions(cwd)) : system,
-    );
+    // Delegated: read by the worker, and only when the session has no text kept (its git may take a while).
+    const started = await this.sessionSystem(keptSystem, resume, async () => {
+      if (!withRepo) return system;
+      return system + (delegated ? neutralizeFileMentions(await delegated.text(cwd)) : repoInstructions(cwd));
+    });
     writeFileSync(systemFile, started.text, { mode: fileMode });
     let mcpConfigFile: string | undefined;
     // A `chat` or `files` turn never holds the agent's secrets (it has no shell to use them), nor loads the plan's
@@ -3831,7 +3850,11 @@ export class BrainManager {
    * prompt from it, so a resume with other bytes would write the whole cached prefix again instead of reading it.
    * Kept per agent, account, session and folder; dropped `SESSION_SYSTEM_KEEP_MS` after its last use (the cache is gone).
    */
-  private sessionSystem(file: string, resume: boolean, fresh: () => string): { text: string; kept: boolean } {
+  private async sessionSystem(
+    file: string,
+    resume: boolean,
+    fresh: () => Promise<string>,
+  ): Promise<{ text: string; kept: boolean }> {
     const dir = path.dirname(file);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const now = Date.now();
@@ -3855,7 +3878,7 @@ export class BrainManager {
         // not kept (a new runner, or past the cache): this text becomes the session's
       }
     }
-    const text = fresh();
+    const text = await fresh();
     writeFileSync(file, text, { mode: 0o600 });
     return { text, kept: false };
   }

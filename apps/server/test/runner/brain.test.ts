@@ -3282,6 +3282,26 @@ test.if(posix)("delegated: root reads nothing of the folder; what it writes come
   expect(JSON.stringify(again.final)).not.toContain("planted");
 });
 
+test.if(posix)("delegated: a resumed session starts with the text it kept, the folder not read again", async () => {
+  let reads = 0;
+  const s = delegatedSetup({
+    text: async () => {
+      reads++;
+      return `\n\n# Read ${reads}`;
+    },
+  });
+  await s.turn(1, "hi", { keepAlive: false });
+  expect(reads).toBe(1);
+  const file = claudeSessionFile(s.configDir, s.ws, SESSION(1));
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, "");
+  await s.turn(1, "again", { keepAlive: false });
+  const [first, second] = s.spawns() as unknown as { args: string[]; system: string }[];
+  expect(second?.args).toContain("--resume");
+  expect(second?.system).toBe(first?.system as string);
+  expect(reads).toBe(1);
+});
+
 test.if(posix)("delegated: the turn's tools are the worker's to ask for, never asked here too", async () => {
   const asked: string[] = [];
   const { turn, frames } = delegatedSetup({}, { prefetchTools: (id) => void asked.push(id) });
@@ -3794,6 +3814,42 @@ test.if(posix)("turn.context: the worker's answer: the folder as the agent resol
   expect(said).toContain("Current branch: work");
   expect(said).toContain("?? CLAUDE.md");
   expect(said).toContain("first");
+});
+
+test.if(posix)("turn.context: a slow git status never holds the start, nor passes for a clean folder", async () => {
+  const folder = realpath(tempDir("turn-context-slow-"));
+  const bin = tempDir("slow-git-");
+  dirs.push(folder, bin);
+  execFileSync("git", ["init", "-b", "work"], { cwd: folder, stdio: "ignore" });
+  writeFileSync(path.join(folder, "notes.md"), "changed");
+  const git = execFileSync("sh", ["-c", "command -v git"]).toString().trim();
+  // A checkout whose status takes long to read; the rest answers.
+  writeFileSync(
+    path.join(bin, "git"),
+    `#!/bin/sh\nfor a in "$@"; do [ "$a" = status ] && exec sleep 20; done\nexec "${git}" "$@"\n`,
+    { mode: 0o755 },
+  );
+  const PATH = process.env.PATH;
+  process.env.PATH = `${bin}:${PATH}`;
+  try {
+    execFileSync(
+      git,
+      ["-c", "user.name=Ada", "-c", "user.email=ada@example.com", "commit", "--allow-empty", "-m", "first"],
+      {
+        cwd: folder,
+        stdio: "ignore",
+      },
+    );
+    const from = performance.now();
+    const said = (await turnContext({ folder, grants: [], text: true })).text;
+    expect(performance.now() - from).toBeLessThan(4000);
+    expect(said).toContain("Current branch: work");
+    expect(said).toContain("first");
+    expect(said).toContain("Status:\n(not read");
+    expect(said).not.toContain("(clean)");
+  } finally {
+    process.env.PATH = PATH;
+  }
 });
 
 // ── Idle time across sleep, and warm starts (protocol 74) ────────────────────
