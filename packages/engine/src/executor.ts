@@ -107,6 +107,7 @@ import {
   forgetModelLimit,
   forgetPlanLimit,
   type ModelScope,
+  movedSession,
   NO_AI_CODES,
   NO_INTERNET_CODES,
   noteAnswered,
@@ -4969,8 +4970,9 @@ async function executeRunInner(
   /** Accounts this claim thought with or was refused on: each at most once (a park with a timer separates claims). */
   const triedThisClaim = new Set<string>();
   /**
-   * At its plan's limit the run goes on with the next account of the workspace's order (ADR 0041 §6), in a fresh
-   * session there with the conversation so far, quietly: the reply goes on, so no line in the chat, which would also
+   * At its plan's limit the run goes on with the next account of the workspace's order (ADR 0041 §6), in the
+   * conversation's recent session there while the run did nothing yet (`movedSession`), else in a fresh one with the
+   * conversation so far, quietly: the reply goes on, so no line in the chat, which would also
    * end the run's working row in the apps (a message of the run reads as its reply). The run's details and Atividade
    * show it (`Transcript.accountSwitch`). Never a turn parked as cut (`turnStaysOnItsComputer`: its session finishes
    * it), nor a spilled run; a turn the plan cuts in this claim asks here before it parks, its calls kept in
@@ -4993,7 +4995,17 @@ async function executeRunInner(
     triedThisClaim.add(homeId);
     const tried = [...triedThisClaim];
     const person = isRightHand(agent) ? await rightHandPerson(db, agent, run) : null;
+    const kind = plan.kind;
+    // What the run already did is only in the session it leaves: a fresh one is told of it (`noteMoved`).
+    const started = run.turns > 0 || (await doneInRun()).length > 0;
     const next = await nextAccountPlan(deps, await planAgent(), plan, tried, {
+      session: async (machineId, accountId) =>
+        started
+          ? null
+          : movedSession(db, agent, run, kind, replyThreadId ?? run.channelId, machineId, accountId, {
+              fresh: Boolean(viaRoutine),
+              ...(t.promptKey ? { promptKey: t.promptKey } : {}),
+            }),
       ...(room ? { room } : {}),
       // Already going on into its owner's paid usage: only a free account is worth a move.
       ...(cause === "extra" ? { free: true } : {}),
@@ -5019,7 +5031,8 @@ async function executeRunInner(
         ...(next.lentBy ? { lentBy: next.lentBy } : {}),
         tried: [...tried, toId],
       };
-    t.freshSession = next.plan.session.id;
+    if (next.plan.session.resume) delete t.freshSession;
+    else t.freshSession = next.plan.session.id;
     await noteMoved();
     later(() => addRunStep(db, run, "context", { accountMove: t.accountMove }));
     await deferred;

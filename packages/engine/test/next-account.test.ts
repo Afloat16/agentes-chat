@@ -912,6 +912,105 @@ test("the next run in a conversation back on its own account starts a fresh sess
   expect(seen[1]?.session?.id).not.toBe(seen[0]?.session?.id ?? "");
 });
 
+/** Asks in the owner's DM with the agent, one at a time: each one's turn, as the brain got it. */
+async function asksInDm(fx: Fixture, brain: Brain, seen: BrainTurn[]) {
+  const dm = await openPersonAgentDm(fx.db, fx.org.id, fx.owner.id, fx.agent.id);
+  return async (body: string) => {
+    const before = seen.length;
+    await postPersonMessage({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, dm.id, { body });
+    await drainOutbox(fx.db, handlersWith(fx, brain));
+    return seen.slice(before).map((t) => ({ account: t.account?.id, id: t.session?.id, resume: t.session?.resume }));
+  };
+}
+
+test("asks moved to the same account go on in its session there, by the rules an ask that never moved keeps one", async () => {
+  const { fx, account, usage } = await world();
+  await account(OWN2, fx.owner.id);
+  await usage(OWN1, 100);
+  const { brain, seen } = scripted(() => answers);
+  const say = await asksInDm(fx, brain, seen);
+  const [first] = await say("oi");
+  expect(first).toMatchObject({ account: OWN2, resume: false });
+  expect(await say("e agora?")).toEqual([{ account: OWN2, id: first?.id, resume: true }]);
+  const [, second] = await runs(fx);
+  expect(second?.brainSessionId).toBe(first?.id ?? "");
+  expect(moveOf(second)).toMatchObject({ from: OWN1, to: OWN2 });
+
+  // Edited instructions: a session keeps the ones it started with, so a new one starts.
+  await fx.db
+    .update(schema.agents)
+    .set({ instructions: "Responda em uma linha." })
+    .where(eq(schema.agents.id, fx.agent.id));
+  const [edited] = await say("mais uma");
+  expect(edited).toMatchObject({ account: OWN2, resume: false });
+  expect(edited?.id).not.toBe(first?.id);
+
+  // Older than an hour: a new one too.
+  await fx.db
+    .update(schema.agentRuns)
+    .set({ finishedAt: later(-2 * 3600_000), updatedAt: later(-2 * 3600_000), createdAt: later(-2 * 3600_000) });
+  await fx.db.update(schema.usageRecords).set({ createdAt: later(-2 * 3600_000) });
+  expect(await say("voltei")).toMatchObject([{ account: OWN2, resume: false }]);
+});
+
+test("a moved ask never takes the session of the sign-in it left, nor one that missed what was said on another", async () => {
+  const { fx, machineId, account, usage } = await world({ brainAccountId: null });
+  await account(OWN2, fx.owner.id, { status: "signed_out" });
+  const { brain, seen } = scripted(() => answers);
+  const say = await asksInDm(fx, brain, seen);
+  // On the computer's own sign-in, whose usage names no account.
+  const [own] = await say("oi");
+  expect(own).toMatchObject({ account: undefined, resume: false });
+  await ownReading(fx, machineId, 100);
+  const [moved] = await say("e agora?");
+  expect(moved).toMatchObject({ account: OWN1, resume: false });
+  expect(moved?.id).not.toBe(own?.id);
+
+  // Another account answered in between: the session on the first one never read that exchange.
+  await fx.db.update(schema.machineAccounts).set({ status: "active" }).where(eq(schema.machineAccounts.id, OWN2));
+  await usage(OWN1, 100);
+  expect(await say("e isto?")).toMatchObject([{ account: OWN2, resume: false }]);
+  await usage(OWN1, 10);
+  clearPlanLimits();
+  const [back] = await say("e aquilo?");
+  expect(back).toMatchObject({ account: OWN1, resume: false });
+  expect(back?.id).not.toBe(moved?.id);
+});
+
+test("a moved ask that ended before its turn leaves no session of that account to the agent's own", async () => {
+  const { fx, account, usage } = await world();
+  await account(OWN2, fx.owner.id);
+  await usage(OWN1, 100);
+  const { brain, seen } = scripted((n) =>
+    n === 1 ? [{ type: "error", code: "brain_failed", message: "It could not start." }] : answers,
+  );
+  const say = await asksInDm(fx, brain, seen);
+  const [first] = await say("oi");
+  expect(await say("e agora?")).toMatchObject([{ account: OWN2, id: first?.id, resume: true }]);
+  await usage(OWN1, 10);
+  clearPlanLimits();
+  const [back] = await say("e aquilo?");
+  expect(back).toMatchObject({ account: OWN1, resume: false });
+  expect(back?.id).not.toBe(first?.id);
+});
+
+test("a run that already worked moves into a fresh session, told what it ran, though the next account has a recent one here", async () => {
+  const { fx, account, usage } = await world();
+  await account(OWN2, fx.owner.id);
+  await usage(OWN1, 100);
+  const { brain, seen } = scripted((n) => (n === 1 ? pushThenCut : answers));
+  const say = await asksInDm(fx, brain, seen);
+  const [first] = await say("oi");
+  await usage(OWN1, 10);
+  clearPlanLimits();
+  const [cut, next] = await say("publique");
+  expect(cut?.account).toBe(OWN1);
+  expect(next).toMatchObject({ account: OWN2, resume: false });
+  expect(next?.id).not.toBe(first?.id);
+  const prompts = (await runs(fx)).map((r) => (r.transcript as { turnPrompt?: string }).turnPrompt ?? "");
+  expect(prompts[1]).toContain("git push origin main");
+});
+
 /** A brain whose first turn runs `git push` and then asks the person a question: the run waits for the answer. */
 function pushesThenAsks(fx: Fixture, machineId: string) {
   const seen: BrainTurn[] = [];
