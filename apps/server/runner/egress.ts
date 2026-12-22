@@ -66,23 +66,36 @@ export function parseEgress(value: unknown): MachineEgress | null {
 /** The observation survives an occasional failed lookup, but never an extended outage. */
 export class EgressObservation {
   private failed = 0;
+  /** Lookups in a row that answered what was already known. */
+  private same = 0;
   private value: MachineEgress | null = null;
   get current() {
     return this.value;
+  }
+  /** Known, and two lookups in a row since then (or since `doubt`) said the same. */
+  get steady() {
+    return this.same >= 2;
+  }
+  /** The route may have changed: the address stays until the next lookups say. */
+  doubt() {
+    this.same = 0;
   }
   record(answer: unknown) {
     const parsed = parseEgress(answer);
     this.failed = parsed ? 0 : this.failed + 1;
     const next = parsed ?? (this.failed >= 3 ? { ip: null } : this.value);
-    if (JSON.stringify(next) !== JSON.stringify(this.value)) this.value = next;
+    const changed = JSON.stringify(next) !== JSON.stringify(this.value);
+    this.same = parsed && !changed ? this.same + 1 : 0;
+    if (changed) this.value = next;
     return this.value;
   }
   reset() {
-    this.failed = 0;
+    this.failed = this.same = 0;
     this.value = null;
   }
   clear() {
     this.failed = 3;
+    this.same = 0;
     this.value = { ip: null };
   }
 }

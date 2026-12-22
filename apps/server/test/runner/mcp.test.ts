@@ -31,6 +31,7 @@ import {
   cleanRules,
   fdBase,
   handleMcpMessage,
+  type IpcReply,
   ipcCall,
   MCP_CUT_OFF,
   McpBridge,
@@ -842,13 +843,14 @@ test("with a server token the bridge asks the server for the list and relays any
   expect(list).toMatchObject({ type: "mcp.list", taskId: TASK, token: SERVER_TOKEN });
   const tool = { name: "github_get_pr", description: "Read a PR", inputSchema: { type: "object", properties: {} } };
   b.tools({ type: "mcp.tools", callId: list.callId, ok: true, tools: [tool, { name: "bad name!" } as never] });
-  expect(await listing).toEqual({ ok: true, text: "", tools: [tool], memo: true });
+  expect(await listing).toEqual({ ok: true, text: "", tools: [tool], memo: true, rev: expect.any(String) });
   // Asked again for the same run (each MCP process asks every second): answered here, the server isn't asked.
   expect(await b.handle({ taskId: TASK, token: "secret-token-1", tool: "", args: {}, kind: "list" })).toEqual({
     ok: true,
     text: "",
     tools: [tool],
     memo: true,
+    rev: expect.any(String),
   });
   expect(frames.filter((f) => f.type === "mcp.list")).toHaveLength(1);
 
@@ -883,7 +885,7 @@ test("a brain run's list is asked when its turn starts: the CLI's own ask joins 
   const listing = b.handle({ taskId: TASK, token: "secret-token-1", tool: "", args: {}, kind: "list" });
   const tool = { name: "react", description: "React", inputSchema: { type: "object" } };
   b.tools({ type: "mcp.tools", callId: (frames[0] as { callId: string }).callId, ok: true, tools: [tool] });
-  expect(await listing).toEqual({ ok: true, text: "", tools: [tool], memo: true });
+  expect(await listing).toEqual({ ok: true, text: "", tools: [tool], memo: true, rev: expect.any(String) });
   expect(frames).toHaveLength(1);
 });
 
@@ -961,6 +963,50 @@ test("without a server token (an older server) the list is the fixed mission too
     ok: false,
     error: "Unknown tool github_get_pr",
   });
+});
+
+test("an MCP process that has the list is told so, not sent it again, between turns too; another list comes whole", async () => {
+  const info: McpTaskInfo = {
+    token: "secret-token-1",
+    missionId: "",
+    running: true,
+    agentId: "a1",
+    runId: "0193aaaa-0000-7000-8000-0000000000b1",
+    serverToken: SERVER_TOKEN,
+  };
+  const b = new McpBridge({ socketPath: "unused", task: () => info });
+  let name = "react";
+  b.attach((f) => {
+    if (f.type !== "mcp.list") return;
+    const tools = [{ name, description: name, inputSchema: { type: "object" } }];
+    queueMicrotask(() => b.tools({ type: "mcp.tools", callId: f.callId, ok: true, tools }));
+  });
+  const replies: IpcReply[] = [];
+  let changes = 0;
+  const cache = new McpToolCache(
+    async (have) => {
+      const reply = await b.handle({ taskId: TASK, token: "secret-token-1", tool: "", args: {}, kind: "list", have });
+      replies.push(reply);
+      return reply;
+    },
+    { onChange: () => changes++ },
+  );
+  const names = async () => (await cache.get()).map((t) => t.name);
+  const same = { ok: true, text: "", memo: true, unchanged: true } as const;
+  expect(await names()).toEqual(["react"]);
+  expect(await cache.refresh()).toBe(false);
+  expect(replies.at(-1)).toEqual(same);
+  Object.assign(info, { running: false, idle: true });
+  expect(await cache.refresh()).toBe(false);
+  expect(replies.at(-1)).toEqual(same);
+  expect(cache.local).toBe(true);
+  expect(await names()).toEqual(["react"]);
+  // The next turn has other tools: its first ask brings them, announced.
+  name = "vote";
+  Object.assign(info, { running: true, idle: false, runId: "0193aaaa-0000-7000-8000-0000000000b2" });
+  expect(await cache.refresh()).toBe(true);
+  expect(changes).toBe(1);
+  expect(await names()).toEqual(["vote"]);
 });
 
 test("the MCP process caches the run's list, refreshes it and notices a change; a failed ask keeps the last list", async () => {
