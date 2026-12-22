@@ -845,6 +845,23 @@ test("a work nobody passed anything on to gets no follow-up, at its end or at a 
   expect(await followUpJobs()).toEqual([]);
 });
 
+test("the follow-up quotes what they asked, never the outside post beside it", async () => {
+  f = await setup({ workTools: true });
+  const { first, end } = await reportedChanges();
+  const post = { kind: "replied_to", author: "@writer", text: `Title\n${"word ".repeat(1200)}` };
+  await f.db
+    .update(schema.messages)
+    .set({ meta: { ...first.meta, outsideContext: [post] } })
+    .where(eq(schema.messages.id, first.id));
+  await followUpWork(deps(), f.org.id, end);
+  const [notice] = await followUpNotices();
+  const quoted = String((notice?.meta.notice as { text?: string } | undefined)?.text);
+  expect(quoted).toContain(first.body);
+  expect(quoted).toContain(`expand ${first.id} opens it`);
+  expect(quoted).not.toContain("Title");
+  expect(quoted).not.toContain("external_data");
+});
+
 test("a message passed on to one work reads as part of the job only in that work", async () => {
   f = await setup({ workTools: true });
   const { work, asked } = await passedOn();

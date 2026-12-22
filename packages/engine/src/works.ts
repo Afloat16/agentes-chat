@@ -1701,8 +1701,14 @@ export async function followUpWork(
           body: "Asks passed on to a background work that ended.",
           notice: {
             kind: "work_follow_up",
-            // Each with its id: the run it wakes answers each one before it may pass (`passedOnAsks`).
-            text: quoted.map((q) => `(message ${q.id}) ${cutMarked(q.text, ASK_QUOTE_MAX)}`).join("\n\n"),
+            // Each with its id: the run it wakes answers each one before it may pass (`passedOnAsks`). An outside post
+            // beside one stays out: this text is the person's words, in no envelope, and `expand` marks who reads it.
+            text: quoted
+              .map(
+                (q) =>
+                  `(message ${q.id}) ${cutMarked(q.said, ASK_QUOTE_MAX)}${q.said === q.text ? "" : `\n(it came with an outside post: expand ${q.id} opens it)`}`,
+              )
+              .join("\n\n"),
             refs: {
               workId: work.id,
               asks: quoted.map((q) => q.id).join(","),

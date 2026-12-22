@@ -29,7 +29,7 @@ import { isChannelMember, onlyReaderOf, peopleAllIn, personReach } from "../chan
 import { cliStepOf, cliWorkLine, cliWorkSql } from "../cli-work";
 import { sessionChannelsReadByAll } from "../code-session-readers";
 import { codeSessionOf } from "../code-sessions";
-import { CONFIDENTIAL_STUB, confidentialThreadSql, isConfidential } from "../confidential";
+import { CONFIDENTIAL_STUB, confidentialThreadSql, isConfidential, stubOf } from "../confidential";
 import { agentsDmsOf, consultationOrigin } from "../consultations";
 import { personAgentDmKey } from "../dms";
 import type { MemoryUpdate } from "../events";
@@ -547,10 +547,11 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         const dm = await agentsDmReads(ctx.db, ctx.orgId, ctx.channelId, () => readerOfCall(ctx));
         if (!item) {
           // A long old message the history showed cut short (token-trim B9): whole, where the agent may read.
-          const [message] = await ctx.db
+          const [stored] = await ctx.db
             .select({ body: messages.body, channelId: messages.channelId, meta: messages.meta })
             .from(messages)
             .where(and(eq(messages.orgId, ctx.orgId), eq(messages.id, id), isNull(messages.deletedAt)));
+          const message = stored && stubOf(stored);
           if (
             !message ||
             !allowed.includes(message.channelId) ||

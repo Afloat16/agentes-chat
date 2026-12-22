@@ -248,8 +248,14 @@ test("long articles are read whole, then as their starts once old, and expand re
   };
   expect(read(0).match(/END-\d/g)).toEqual(["END-1", "END-2", "END-3"]);
   expect(read(0)).not.toContain("only the start of a longer post");
-  // Sent while the agent was already at work.
-  expect((await renderSteered(f.db, f.org.id, [m.id]))[0]?.text.match(/END-\d/g)).toHaveLength(3);
+  // Sent while the agent was already at work: between its turns, whole; into a turn, whose text is cut to a size, their
+  // starts. What it asks is told apart from them.
+  const [between] = await renderSteered(f.db, f.org.id, [m.id], { wholePosts: true });
+  expect(between?.text.match(/END-\d/g)).toHaveLength(3);
+  const [midTurn] = await renderSteered(f.db, f.org.id, [m.id]);
+  expect(midTurn?.text).toContain(`expand ${m.id}#3 reopens it`);
+  expect(midTurn?.text.length).toBeLessThan(5000);
+  expect(midTurn?.said).toEndWith("while you were working]: summarize these");
   const old = read(30);
   expect(old).not.toMatch(/END-\d/);
   expect(old).toContain("Title 3");
@@ -273,6 +279,13 @@ test("long articles are read whole, then as their starts once old, and expand re
   expect(whole?.content).toContain(`expand ${m.id}#1 reopens it`);
   expect(whole?.content).toEndWith("\nsummarize these");
   expect((await open(`${m.id}#4`))?.isError).toBe(true);
+  // In a confidential thread, neither the words nor the posts.
+  await f.db
+    .update(messages)
+    .set({ meta: { ...m.meta, confidential: true } })
+    .where(eq(messages.id, m.id));
+  expect((await open(m.id))?.content).not.toContain("Title 1");
+  expect((await open(`${m.id}#3`))?.isError).toBe(true);
 });
 
 test("an article the service cut is told as only its start, a hidden key in it or not", async () => {
