@@ -813,6 +813,11 @@ export interface Transcript {
    */
   held?: string;
   /**
+   * `held` was written before the run called any tool: an "I can't" it never tried. Once a call ran after it, the
+   * run's next words replace it, never joined to it.
+   */
+  heldBlind?: true;
+  /**
    * `held` carries a reply held beside a return of its own (`meanwhile`), whose nudge says it goes out with what the run
    * adds (`RETURN_MEANWHILE_NUDGE`): the next words go out below it, or it goes alone, never in its place (`heldWords`).
    */
@@ -3200,6 +3205,7 @@ async function executeRunInner(
       transcript.lastPosted = body.trim();
       // Its words went out, the held reply with them or in their place (`heldWords`), or before them (`closeWith`).
       delete transcript.held;
+      delete transcript.heldBlind;
       delete transcript.heldMeanwhile;
       delete transcript.heldWording;
       delete transcript.workDraft;
@@ -3241,6 +3247,8 @@ async function executeRunInner(
     if (!held) return words;
     if (!words || words.trim() === held.trim()) return held;
     const r = await read(held);
+    // A blind give-up (`heldBlind`) is never joined to what the retry got: only kept when the retry adds nothing.
+    if (transcript?.heldBlind && transcript.executedCalls) return r === "held" ? held : words;
     return r === "held" ? held : r === "reply" && !transcript?.heldMeanwhile ? words : `${held}\n\n${words}`;
   };
 
@@ -4729,6 +4737,7 @@ async function executeRunInner(
     const t = transcript as Transcript;
     const held = t.held || t.heldWording || "";
     delete t.held;
+    delete t.heldBlind;
     delete t.heldWording;
     return closeWith(held, null, { held: true });
   };
@@ -4820,6 +4829,7 @@ async function executeRunInner(
     t.pending = { calls: [{ toolUseId, name: ASK_USER_TOOL, questionId, bridged: true }] };
     // Its question carries the reply it held back (`heldWords`), and is its next words.
     delete t.held;
+    delete t.heldBlind;
     delete t.heldMeanwhile;
     delete t.heldWording;
     let leadMessage: Message | null = null;
@@ -8584,14 +8594,25 @@ async function executeRunInner(
       let addsTo: Transcript["addsTo"];
       if (decision.outcome === "continue" && decision.nudge) {
         // A foreground reply can already be visible while the agent tries again or keeps a promise.
-        // Calls and agents' DMs hold an untried reply. A background job keeps its draft and files
-        // together below, so its next turn must never be told the person has already read that draft.
-        const holdUntried = decision.rule === "untried" && (betweenAgents || Boolean(callAsk));
+        // Calls and agents' DMs hold an untried reply, and so does a run that called no tool yet: its "I can't" or
+        // "that tool isn't available" was never tried, and the retry almost always does it (`heldBlind`). A background
+        // job keeps its draft and files together below, so its next turn must never be told the person has already
+        // read that draft.
+        const blind = decision.rule === "untried" && !t.executedCalls && !decision.judgeError && !run.workId;
+        const holdUntried = decision.rule === "untried" && (betweenAgents || Boolean(callAsk) || blind);
         const shown =
-          (decision.rule === "untried" || decision.rule === "promise") && !betweenAgents && !callAsk && !run.workId;
+          (decision.rule === "untried" || decision.rule === "promise") &&
+          !holdUntried &&
+          !betweenAgents &&
+          !callAsk &&
+          !run.workId;
         // A reply beside a return of its own waits for the work it goes on with now (`RETURN_MEANWHILE_NUDGE`); held
         // again later with what that work added, it keeps its mark (`heldMeanwhile`).
-        if (holdUntried || decision.rule === "meanwhile") t.held = text;
+        if (holdUntried || decision.rule === "meanwhile") {
+          t.held = text;
+          if (blind) t.heldBlind = true;
+          else delete t.heldBlind;
+        }
         if (decision.rule === "meanwhile") t.heldMeanwhile = true;
         // A check that couldn't run says so in its own nudge (`uncheckedNudge`).
         const nudge = withLanguageLine(
@@ -8604,8 +8625,8 @@ async function executeRunInner(
         );
         appendUserText(t, nudge);
         if (plan.kind !== "model") nextPrompt = nudge;
-        // Nothing to post first: it simply goes on. A give-up judged untried in an agents' DM isn't posted either: it
-        // would send the other agent after something the next turn may do itself.
+        // Nothing to post first: it simply goes on. A give-up judged untried in an agents' DM, or before any call,
+        // isn't posted either: it would send its reader after something the next turn may do itself.
         // Nor a secret asked in the chat (ADR 0109 addendum).
         // Nor a result it claims that no call produced (ADR 0167), nor an ask to approve what nobody here can see.
         // Nor a reply naming its tools to a person, nor one citing files on its computer, which nobody else can open,
@@ -8638,6 +8659,7 @@ async function executeRunInner(
           if (wording) {
             t.heldWording = await publishable(db, replyThreadId, text);
             delete t.held;
+            delete t.heldBlind;
             delete t.heldMeanwhile;
           }
           await saveTranscript(db, t);

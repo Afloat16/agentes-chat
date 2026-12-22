@@ -211,7 +211,7 @@ describe("a run", () => {
     expect((await nudges(asked, "language")) + (await nudges(english, "language"))).toBe(0);
   });
 
-  test("after a nudge to keep trying, its next reply in English is written again; the nudge ends with the language line", async () => {
+  test("a give-up held before any call, then a reply in English: it is written again and goes out alone; the nudge ends with the language line", async () => {
     const gaveUp = "Não consegui abrir o painel de deploy agora: o login pediu um código.";
     const w = await world({
       agents: ["rui"],
@@ -220,9 +220,9 @@ describe("a run", () => {
     });
     await w.say(ASK);
     await w.settle();
-    expect((await w.posts("rui")).map((p) => p.body)).toEqual([gaveUp, PORTUGUESE]);
+    expect((await w.posts("rui")).map((p) => p.body)).toEqual([PORTUGUESE]);
     const [, kept, rewrite] = lastReadBy(w, "rui");
-    expect(kept).toStartWith("Posted: they have read your reply above. You ended saying you couldn't");
+    expect(kept).toStartWith("Not posted yet: nobody has seen your reply above. You ended saying you couldn't");
     expect(kept).toContain(`\n\n${PERSON_LINE}`);
     expect(rewrite).toStartWith(languageNudge("pt", "people"));
     expect(await nudges(w, "untried")).toBe(1);

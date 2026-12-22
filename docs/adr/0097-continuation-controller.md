@@ -123,6 +123,14 @@ An agent in the middle of a review stopped after a few reads, set itself a retur
 
 Tests: autonomy S69 (a pause canceled, its "back at" reply never posted, the work done in the same run, nothing wakes at its time), S70 (three promises after work: no ask), S41 (a deploy's return judged a wait, with its note and minutes); the rules and bounds in `follow-through.test.ts`. Eval: 5 cases in `bun run eval:turn-end` set themselves returns (2 pauses, one naming its clock time; 3 waits: a CI run, a deploy, an hour the person gave).
 
+## Addendum (2026-12-16): no "I can't" before trying
+
+A run that called no tool at all ended saying it couldn't, or that a tool wasn't available. Posted at once (§ 2026-11-21), the person read the wrong "I can't" while the nudged turn found the tool and did the work below it.
+
+1. **Never tried is `untried`.** The judge's `untried` names a reply that says it can't, or that a tool, a connector or an access isn't available, with `tried` empty; `done` says such a reply is not it.
+2. **Held while the run tries.** In a person's conversation too, a reply judged `untried` before the run executed any call is held (`Transcript.held`, read with `heldNudge`) instead of posted. Once a call ran after it (`Transcript.heldBlind`), the run's next words replace it, never joined to it; a turn that writes nothing new, the same words, or words that only say there is nothing to add (`heldReplyRead`), posts it as it was. A reply on a rule or a deliberate refusal stays `done`. A reply judged after a call still goes out at once, and so does the check that couldn't run. A background job keeps its draft as before (`workDraft`).
+
+Tests: `kept-replies.test.ts` (a give-up before any call held, then only the answer; a retry adding nothing or the same give-up again: posted once), S65–S68 (the QR code "can't" held, then the final reply alone), `message-place.test.ts` and the criteria in `needs-person.test.ts`.
 
 ## Addendum (2026-12-19): a blocker ends as its ask, and a return never stops work that needs nothing from it
 
