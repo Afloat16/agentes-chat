@@ -18,6 +18,7 @@ const groups = [
   "call",
   "channel",
   "chat",
+  "coding",
   "common",
   "computerSetup",
   "connectAi",
