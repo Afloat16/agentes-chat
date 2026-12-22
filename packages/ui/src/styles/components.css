@@ -4464,6 +4464,13 @@ html:not([data-pointer]) .ac-dialog__navitem:focus-visible {
   padding: 0;
   list-style: none;
 }
+/* Meters side by side while each keeps its label and value on one line (the longest, "Almacenamiento" beside
+   "999,9 GB de 1000 GB", fits 240px), one per row below that. */
+.ac-meters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--space-3) var(--space-6);
+}
 .ac-planmeter__window {
   display: grid;
   /* max-content, not auto: the lines spanning both columns (the note, the reset) never resize the
