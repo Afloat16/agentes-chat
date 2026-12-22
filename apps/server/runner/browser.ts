@@ -2024,6 +2024,8 @@ interface Session {
   tabsRecorded?: string;
   /** When a sweep last tidied its tabs while it was kept and idle. */
   tidiedAt?: number;
+  /** The agent's start page file its running Chrome started with: where its new tabs open. */
+  startPage?: string;
 }
 
 /** One Chrome in `chromes.json`. */
@@ -2064,6 +2066,9 @@ const DOING: Record<string, ControlBrowserDoing> = {
 
 /** How a tidy closes tabs (`tidyTabs`). */
 type TabsClosing = "all" | "idle" | "none";
+
+/** The address of the agent's start page its Chrome started with, where its new tabs open. */
+const startPageUrl = (session: Session) => (session.startPage ? pathToFileURL(session.startPage).href : null);
 
 /** A tab with nothing in it: the agent's start page, Chrome's new tab, a blank page. */
 const isEmptyTab = (url: string) => url === "about:blank" || isStartPage(url);
@@ -3835,6 +3840,7 @@ export class BrowserManager {
         const startPage = this.opts.startPageDirectory
           ? path.join(this.opts.startPageDirectory, START_FILE)
           : prepareStartPage(this.startDir(agent, session.folder, exe), agent, this.opts.startPageData?.(agent));
+        session.startPage = startPage;
         await forgetTabs(profile);
         const args = chromeLaunchArgs(
           version,
@@ -3971,6 +3977,7 @@ export class BrowserManager {
         this.opts.log(
           `the browser of ${session.name}: the runner's connection to Chrome closed (${code ?? "no code"}) while it ran, and was made again`,
         ),
+      () => startPageUrl(session),
     );
     this.counters.set(chrome, counter);
     if (session.viewport) counter.emulate(emulationCommands(session.viewport, session.version ?? null));
@@ -5050,7 +5057,7 @@ export class BrowserManager {
       const shown = await this.ensureOwnChrome(agent, session, true, [], true);
       session.lastUsed = this.now();
       if (shown === before) {
-        return (await this.activate(shown))
+        return (await this.activate(shown, startPageUrl(session) ?? NEW_TAB_URL))
           ? "already open: brought to the front"
           : "already open; it didn't come to the front";
       }
@@ -5093,9 +5100,9 @@ export class BrowserManager {
 
   /**
    * Chrome's window in front, on its most recent tab, through Chrome's own debugging endpoint; a Chrome with no
-   * tab left gets a blank one, in a window of its own. False when Chrome didn't take it.
+   * tab left gets a new one on `page`, in a window of its own. False when Chrome didn't take it.
    */
-  private async activate(chrome: OwnChrome): Promise<boolean> {
+  private async activate(chrome: OwnChrome, page: string): Promise<boolean> {
     const at = `http://127.0.0.1:${chrome.port}/json`;
     const call = (p: string, method = "GET") =>
       (this.opts.fetch ?? fetch)(`${at}/${p}`, {
@@ -5105,11 +5112,13 @@ export class BrowserManager {
       });
     try {
       const targets = (await (await call("list")).json()) as unknown;
-      const page = Array.isArray(targets)
+      const tab = Array.isArray(targets)
         ? targets.find((t): t is { id: string } => isRecord(t) && t.type === "page" && typeof t.id === "string")
         : undefined;
       // Chrome takes a new tab only by PUT.
-      return (await (page ? call(`activate/${encodeURIComponent(page.id)}`) : call(`new?${NEW_TAB_URL}`, "PUT"))).ok;
+      return (
+        await (tab ? call(`activate/${encodeURIComponent(tab.id)}`) : call(`new?${encodeURIComponent(page)}`, "PUT"))
+      ).ok;
     } catch {
       // It stays where it is: on the desktop, behind whatever is in front.
       return false;

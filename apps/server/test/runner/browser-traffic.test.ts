@@ -847,3 +847,98 @@ test("each frame of each tab runs an expression in an isolated world: a tab's fr
   const failed = c.inFrame({ sessionId: "frame-x", contextId: 9 }, "fill()", 20);
   expect(await failed).toBeNull();
 });
+
+const START = "file:///home/runner/start/dev/agentes-start.html";
+
+/** A counter whose person's new tabs go to `START` (null: no start page), connected, Chrome's targets then told of. */
+function startPageCounter(before: () => void = () => {}, startPage: string | null = START) {
+  let cdp: FakeCdp | undefined;
+  countChromeTraffic(
+    "ws://127.0.0.1:9222/devtools/browser/abc",
+    (url) => {
+      cdp = new FakeCdp(url);
+      return cdp;
+    },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    () => startPage,
+  );
+  if (!cdp) throw new Error("no socket");
+  const chrome = cdp;
+  chrome.onopen?.();
+  before.call(chrome);
+  chrome.reply(1);
+  const opened = (targetId: string, url: string) =>
+    chrome.event("Target.targetCreated", { targetInfo: { targetId, type: "page", url } });
+  const attached = (targetId: string, url: string) =>
+    chrome.event("Target.attachedToTarget", {
+      sessionId: `s-${targetId}`,
+      targetInfo: { targetId, type: "page", url },
+      waitingForDebugger: false,
+    });
+  const moved = (targetId: string, url: string) =>
+    chrome.event("Target.targetInfoChanged", { targetInfo: { targetId, type: "page", url } });
+  const page = (targetId: string) =>
+    chrome.sent.filter((m) => m.sessionId === `s-${targetId}` && m.method.startsWith("Page."));
+  const history = (targetId: string, url: string) => {
+    const asked = page(targetId).find((m) => m.method === "Page.getNavigationHistory");
+    if (!asked) throw new Error("history not asked");
+    chrome.reply(asked.id, { currentIndex: 0, entries: [{ id: 1, url, title: "" }] });
+  };
+  return { cdp: chrome, opened, attached, moved, page, history };
+}
+
+test("a new tab a person opens goes to the agent's start page, once, on its own session", () => {
+  const t = startPageCounter();
+  t.opened("plus", "chrome://newtab/");
+  // Asked only once attached.
+  expect(t.page("plus")).toEqual([]);
+  t.attached("plus", "chrome://newtab/");
+  expect(t.page("plus").map((m) => m.method)).toEqual(["Page.getNavigationHistory"]);
+  t.history("plus", "chrome://new-tab-page/");
+  expect(t.page("plus").at(-1)).toMatchObject({
+    method: "Page.navigate",
+    params: { url: START, transitionType: "auto_toplevel" },
+  });
+  // Its address changing after isn't a new tab again.
+  t.moved("plus", "chrome://newtab/");
+  expect(t.page("plus")).toHaveLength(2);
+
+  // A tab Chrome names only once attached (blank first, then the new tab page).
+  t.opened("later", "");
+  t.attached("later", "about:blank");
+  t.moved("later", "chrome://new-tab-page/");
+  t.history("later", "about:blank");
+  expect(t.page("later").at(-1)).toMatchObject({ method: "Page.navigate", params: { url: START } });
+});
+
+test("a tab is left alone when it is already on a site, opened on one, open before the connection, or without a start page", () => {
+  // Open before the counter connected: Chrome tells of it before it answers.
+  const t = startPageCounter(function (this: FakeCdp) {
+    this.event("Target.targetCreated", { targetInfo: { targetId: "old", type: "page", url: "chrome://newtab/" } });
+  });
+  t.attached("old", "chrome://newtab/");
+  expect(t.page("old")).toEqual([]);
+
+  // The person already moved on (typed an address) by the time Chrome answers.
+  t.opened("typed", "chrome://newtab/");
+  t.attached("typed", "chrome://newtab/");
+  t.history("typed", "https://shop.example/");
+  expect(t.page("typed").map((m) => m.method)).toEqual(["Page.getNavigationHistory"]);
+
+  // Its first address is a site (a link's tab, the agent's own): never touched, even on Chrome's new tab later.
+  t.opened("site", "about:blank");
+  t.attached("site", "about:blank");
+  t.moved("site", "https://shop.example/");
+  t.moved("site", "chrome://newtab/");
+  expect(t.page("site")).toEqual([]);
+
+  // A Chrome that started without a start page keeps Chrome's new tab.
+  const none = startPageCounter(undefined, null);
+  none.opened("plus", "chrome://newtab/");
+  none.attached("plus", "chrome://newtab/");
+  expect(none.page("plus")).toEqual([]);
+});

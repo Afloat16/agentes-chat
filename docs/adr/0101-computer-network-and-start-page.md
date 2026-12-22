@@ -133,3 +133,13 @@ again, the runner rewrites the file, and an open tab shows it when it next becom
 Nothing is drawn between minutes: the sky is two still canvases drawn again only at a new time of day or size, and
 each minute moves the clock and blinks the agent once (never with reduced motion). The page looks at the time every
 30 seconds, as before, so a computer back from sleep soon shows the right sky. A hidden tab has no timer.
+
+## Addendum: new tabs open the start page
+
+A tab the runner opens for the agent (`/json/new`, when its Chrome has no tab left) opens the agent's start page
+file. A tab a person opens in the agent's Chrome (its + button or shortcut) is taken there by the runner's existing
+DevTools connection (`browser-traffic.ts`): a page target created while that connection is up whose first address is
+Chrome's new tab page gets `Page.navigate` to the start file, after `Page.getNavigationHistory` shows it still on that
+page (or blank). Tabs open before the connection, tabs whose first address is anything else, and tabs already moved
+on are never touched. There is no flag, policy or extension, Chrome isn't restarted, and web pages see nothing new:
+their targets get no command they didn't get before. Blank tabs and start pages are tidied as before.

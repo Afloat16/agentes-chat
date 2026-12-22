@@ -1,3 +1,4 @@
+import { isNewTabPage } from "@agenteschat/adapters/browser-start";
 import { BROWSER_DEVICE_SIZES, type BrowserViewport, isObject } from "@agenteschat/adapters/machine-protocol";
 import type { StreamSocket } from "./browser";
 import { urlCarries } from "./vault";
@@ -66,6 +67,14 @@ import { urlCarries } from "./vault";
  * Measured 2026-11-18 on Chrome for Testing 156: rejected within 40 ms, popups
  * too; back to hanging once this socket closed (Chrome drops a session's
  * authenticators when it detaches).
+ *
+ * It also takes a new tab a person opens (Chrome's + or its shortcut) to the
+ * agent's start page (`startPage`): a tab that opened while this connection
+ * was up and whose first address is Chrome's own new tab page goes there with
+ * `Page.navigate`, while its current entry is still that page (or blank). No
+ * flag, policy or extension: what sites see of the browser stays the same. A
+ * tab whose first address is anything else, or that the person already moved
+ * on, is never touched, nor one that was open before this connection.
  */
 
 /** What Chrome tells of at the browser's level: every target but its own UI and the tabs' wrappers. */
@@ -315,7 +324,8 @@ function requestBytes(headers: unknown): number {
  * of each tab it has or opens, and whether another page opened it (a popup: `window.open`, a sign-in window);
  * `onPageClosed` of each that closes. `skipContext`: browser contexts that aren't the agent's (a screen's layout, ADR
  * 0276), whose targets it never attaches to, counts or resizes. `onReconnect` hears, the first time only, that the
- * connection had closed under a Chrome still running and was made again, with the close code.
+ * connection had closed under a Chrome still running and was made again, with the close code. `startPage`: the
+ * address a person's new tab goes to (null: it stays Chrome's).
  */
 export function countChromeTraffic(
   wsUrl: string,
@@ -325,6 +335,7 @@ export function countChromeTraffic(
   onPageClosed?: (targetId: string) => void,
   skipContext?: (browserContextId: string) => boolean,
   onReconnect?: (code: number | null) => void,
+  startPage?: () => string | null,
 ): TrafficCounter {
   let up = 0;
   let down = 0;
@@ -410,7 +421,33 @@ export function countChromeTraffic(
     for (const id of [...told]) if (!open.has(id)) pageClosed(id);
   };
   const pageClosed = (targetId: string) => {
+    opening.delete(targetId);
+    newTabs.delete(targetId);
     if (told.delete(targetId)) onPageClosed?.(targetId);
+  };
+  /** Tabs that opened while connected whose first address isn't known yet, and new tabs not attached yet. */
+  const opening = new Set<string>();
+  const newTabs = new Set<string>();
+  const toStartPage = (sessionId: string) => {
+    const url = startPage?.();
+    if (!url) return;
+    send("Page.getNavigationHistory", {}, sessionId, (history) => {
+      const entries = Array.isArray(history.entries) ? history.entries : [];
+      const current: unknown = entries[typeof history.currentIndex === "number" ? history.currentIndex : 0];
+      const at = isObject(current) && typeof current.url === "string" ? current.url : "";
+      if (at === "" || at === "about:blank" || isNewTabPage(at)) {
+        send("Page.navigate", { url, transitionType: "auto_toplevel" }, sessionId);
+      }
+    });
+  };
+  /** A tab that opened while connected has its first address: a new tab page goes to the start page. */
+  const firstAddress = (targetId: string, url: unknown) => {
+    if (!opening.has(targetId) || typeof url !== "string" || url === "" || url === "about:blank") return;
+    opening.delete(targetId);
+    if (!isNewTabPage(url)) return;
+    const sessionId = [...pages].find(([, t]) => t === targetId)?.[0];
+    if (sessionId) toStartPage(sessionId);
+    else newTabs.add(targetId);
   };
   const attach = (targetId: string) => {
     attaching++;
@@ -622,7 +659,17 @@ export function countChromeTraffic(
         const target = isObject(p.targetInfo) ? p.targetInfo : {};
         if (sessionId || typeof target.targetId !== "string" || !TOP_LEVEL.has(String(target.type))) return;
         if (typeof target.browserContextId === "string" && skipContext?.(target.browserContextId)) return;
+        // Chrome tells of the targets it already has before it answers `first`: only those after are new.
+        if (discovered && target.type === "page") {
+          opening.add(target.targetId);
+          firstAddress(target.targetId, target.url);
+        }
         attach(target.targetId);
+        return;
+      }
+      case "Target.targetInfoChanged": {
+        const target = isObject(p.targetInfo) ? p.targetInfo : {};
+        if (!sessionId && typeof target.targetId === "string") firstAddress(target.targetId, target.url);
         return;
       }
       case "Target.attachedToTarget": {
@@ -642,6 +689,8 @@ export function countChromeTraffic(
             );
           }
           for (const c of [...NO_PASSKEYS, ...(emulation ?? [])]) send(c.method, c.params, p.sessionId);
+          if (newTabs.delete(target.targetId)) toStartPage(p.sessionId);
+          else firstAddress(target.targetId, target.url);
         }
         if (NO_FETCH.has(String(target.type))) workers.add(p.sessionId);
         if (target.type === "page" || target.type === "iframe") framed.add(p.sessionId);
@@ -715,7 +764,19 @@ export function countChromeTraffic(
   const drop = (code: number | null) => {
     socket = null;
     for (const waiter of [...closeWaiters]) waiter();
-    for (const held of [closeWaiters, fetchStates, pages, topLevel, types, workers, framed, answers, acks])
+    for (const held of [
+      closeWaiters,
+      fetchStates,
+      pages,
+      topLevel,
+      types,
+      workers,
+      framed,
+      answers,
+      acks,
+      opening,
+      newTabs,
+    ])
       held.clear();
     sessions.clear();
     sessions.set("", new Map());
