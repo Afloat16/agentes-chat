@@ -48,4 +48,4 @@ commit it sits on). [advisory]: nothing fails yet. [judgment]: a reviewer decide
   [advisory: `bun run check:catalog` lists what has none]
 - CI type-checks and builds the stories. When a part's props change, its stories change in the same pull request. A part
   that takes its size from its parent gets a parent with the size the app gives it, or its story is blank. How stories
-  work: `tools/catalog/README.md`. [CI's check job fails on a story that no longer compiles]
+  work: `tools/catalog/README.md`. [CI's `catalog` job fails on a story that no longer compiles]

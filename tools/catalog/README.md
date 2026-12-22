@@ -34,7 +34,7 @@ bun run catalog:compare --head catalog-out/head/manifest.json --base catalog-out
 ```
 
 On every pull request that touches the kit, the web app, the phone app, the desktop app, the tokens, the translations,
-the catalog or a dependency, CI's check job type-checks the stories, builds the catalog, checks that every story file is
+the catalog or a dependency, CI's catalog job type-checks the stories, builds the catalog, checks that every story file is
 in its index and runs the picture scripts' tests. You never need to build it to open a pull request.
 
 ## A kit story
