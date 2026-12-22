@@ -3,12 +3,13 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { Message } from "@agenteschat/client";
+import type { CodingTask, Message } from "@agenteschat/client";
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { click, press } from "./new-agent-flow";
 import { renderApp, screen, settle } from "./render";
 
-/** Following a thread on the web: the thread header's bell and the root's right click. */
+/** Following a thread on the web: the thread header's bell, a coding session's menu and the root's right click. */
 
 afterEach(() => cleanup());
 
@@ -103,4 +104,47 @@ test("the thread's header has a bell, pushed in while I follow it", async () => 
   await settle(4);
   expect(calls(state).at(-1)).toEqual(["threadFollows.unfollow", "m-1"]);
   expect(within(panel).getByRole("button", { name: "Seguir thread" }).getAttribute("aria-pressed")).toBe("false");
+});
+
+test("a coding session's thread is followed and unfollowed from its bar's menu", async () => {
+  const { state, api } = await withThread();
+  const root = state.messages.find((m) => m.id === "m-1") as Message;
+  // An agent's message that started a coding task: its thread is the session's.
+  root.author = { type: "agent", id: ADA_ID };
+  root.meta = { codingTask: { id: "ct1" } };
+  api.code.task = async () =>
+    ({
+      id: "ct1",
+      threadId: "m-1",
+      provider: "t3",
+      title: "Corrigir o total do carrinho",
+      project: "acme/shop",
+      state: "working",
+      text: null,
+      url: null,
+      prUrl: null,
+      prState: null,
+      ci: null,
+      canControl: true,
+      updatedAt: new Date().toISOString(),
+    }) satisfies CodingTask;
+  await renderApp(`/org/${ORG_ID}/c/${ENG_ID}?thread=m-1`, { api });
+  await settle(10);
+  const panel = within(screen().getByRole("complementary", { name: "Thread" }));
+  // The bar has no bell here, so the menu is the only way.
+  expect(panel.queryAllByRole("button", { name: "Seguir thread" }).length).toBe(0);
+  const choose = async (name: string) => {
+    await press(panel.getByRole("button", { name: "Mais ações da thread" }), "Enter");
+    await settle(4);
+    await click(within(screen().getByRole("menu")).getByRole("menuitem", { name }));
+    await settle(6);
+  };
+
+  await choose("Seguir thread");
+  expect(calls(state)).toEqual([["threadFollows.follow", "m-1"]]);
+  await choose("Deixar de seguir thread");
+  expect(calls(state)).toEqual([
+    ["threadFollows.follow", "m-1"],
+    ["threadFollows.unfollow", "m-1"],
+  ]);
 });
