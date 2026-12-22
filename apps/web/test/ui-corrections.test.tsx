@@ -10,13 +10,14 @@ import { mentionsHandle } from "@agenteschat/client/lib/markdown";
 import { apiProviderOf } from "@agenteschat/client/lib/providers";
 import { splitAtNames, wordIndex } from "@agenteschat/client/lib/text";
 import { Button, PixelSpinner } from "@agenteschat/ui";
+import { applyStyles, hover, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { ActorWho, withAgentFace, withAgentFaces } from "@/components/AgentAvatar";
 import { boldNames } from "@/components/WorkingLine";
+import { appCss } from "./app-css";
 import { declarations, topLevel } from "./built-css";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState, withChatPrefs } from "./fake-api";
 import { renderApp, renderPage, screen, settle } from "./render";
-import { hover, styleOf, withStyles } from "./styles";
 
 afterEach(() => cleanup());
 
@@ -81,11 +82,7 @@ describe("a message that mentions me", () => {
     const mine = row("m-mine");
     expect(mine.classList.contains("ac-msg--mentions-me")).toBe(false);
     expect(mine.dataset.own).toBe("true");
-    const unstyle = withStyles(
-      "packages/ui/src/styles/tokens.css",
-      "packages/ui/src/styles/components.css",
-      "apps/web/src/layout.css",
-    );
+    const unstyle = applyStyles(await appCss());
     const plateUnder = (id: string) => {
       const leave = hover(row(id));
       const plate = styleOf(row(id), "background");
@@ -468,16 +465,11 @@ describe("agent faces in more lines", () => {
 });
 
 describe("what is written on a dark or agent-colored surface", () => {
-  const dress = () =>
-    withStyles(
-      "packages/ui/src/styles/tokens.css",
-      "packages/ui/src/styles/components.css",
-      "apps/web/src/components/browser/browser.css",
-    );
+  const dress = async () => applyStyles(await appCss("components/browser/browser.css"));
   const WHITE = /^(#fff|white|rgba\(255, 255, 255, [\d.]+\))$/;
 
-  test("a ghost button keeps white ink at rest, under the pointer, held down, pressed and disabled, in both themes", () => {
-    const unstyle = dress();
+  test("a ghost button keeps white ink at rest, under the pointer, held down, pressed and disabled, in both themes", async () => {
+    const unstyle = await dress();
     for (const theme of ["light", "dark"]) {
       render(
         <div data-theme={theme} className="ac-on-dark">
@@ -508,7 +500,7 @@ describe("what is written on a dark or agent-colored surface", () => {
   });
 
   test("an agent's face and name in the frame's live line keep the line's white, not the page's ink or a silhouette", async () => {
-    const unstyle = dress();
+    const unstyle = await dress();
     const { container } = await renderPage(
       <div className="brw-mf" data-theme="light">
         <div className="brw-mf__top ac-on-dark">

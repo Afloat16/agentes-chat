@@ -6,16 +6,17 @@ setupDom();
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ApiError, type InvitationPreview, NetworkError, type SignInOptions } from "@agenteschat/client";
+import { applyStyles, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createBetterAuthClient } from "@/auth/better-auth";
 import { rememberSignIn } from "@/components/SocialButtons";
 import { setNavigateAway } from "@/lib/navigate";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
+import { appCss } from "./app-css";
 import { ADA_ID, createFakeApi, fakeMachinesOf, ORG_ID, seedState } from "./fake-api";
 import { createFakeAuth } from "./fake-auth";
 import { installTurnstile, removeTurnstile } from "./fake-turnstile";
 import { renderApp, screen, settle, showIn } from "./render";
-import { isShown, styleOf, withStyles } from "./styles";
 
 afterEach(() => {
   cleanup();
@@ -1797,7 +1798,7 @@ describe("Onboarding: the first question, then a team's name, which make the wor
 
   test("the onboarding clears the desktop app's title bar: its top bar under the window's buttons, no strip under the system's", async () => {
     await start();
-    const unstyle = withStyles("apps/web/src/pages/onboarding/shell.css", "apps/web/src/desktop.css");
+    const unstyle = applyStyles(await appCss("desktop.css", "pages/onboarding/shell.css"));
     const html = document.documentElement;
     const bar = document.querySelector(".onbw__top") as HTMLElement;
     const add = (className: string) => {
@@ -1812,7 +1813,7 @@ describe("Onboarding: the first question, then a team's name, which make the wor
         html.removeAttribute(`data-${name}`);
       for (const said of window) html.setAttribute(`data-${said.split("=")[0]}`, said.split("=")[1] ?? "");
       const [height, padding] = [styleOf(bar, "height"), styleOf(bar, "padding-top")];
-      return { height, padding, rail: styleOf(rail, "padding-top"), strip: isShown(strip) };
+      return { height, padding, rail: styleOf(rail, "padding-top"), strip: styleOf(strip, "display") !== "none" };
     };
     const browser = at();
     const title = styleOf(html, "--titlebar-h");

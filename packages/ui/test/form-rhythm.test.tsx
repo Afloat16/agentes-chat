@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyStyles, px } from "../testing";
+import { applyStyles, px, styleOf } from "../testing";
 import { setupDom } from "../testing/dom";
 
 setupDom();
@@ -65,12 +65,11 @@ describe("a form's rhythm", () => {
     try {
       const body = document.querySelector(".ac-dialog__body") as HTMLElement;
       expect(body.contains(screen.getByRole("button", { name: "Salvar" }))).toBe(false);
-      const bodyStyle = getComputedStyle(body);
-      expect([bodyStyle.overflowY, px(bodyStyle.minHeight)]).toEqual(["auto", 0]);
+      expect([styleOf(body, "overflow-y"), px(styleOf(body, "min-height"))]).toEqual(["auto", 0]);
       // A wrapper with a box of its own is as tall as its content, and pushes the footer out of a short window.
       for (let el = body.parentElement; el && !el.matches(".ac-dialog"); el = el.parentElement) {
-        const { display, minHeight } = getComputedStyle(el);
-        expect([el.tagName, display === "contents" || px(minHeight) === 0]).toEqual([el.tagName, true]);
+        const shrinks = styleOf(el, "display") === "contents" || px(styleOf(el, "min-height")) === 0;
+        expect([el.tagName, shrinks]).toEqual([el.tagName, true]);
       }
     } finally {
       undo();

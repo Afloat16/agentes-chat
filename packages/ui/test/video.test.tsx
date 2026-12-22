@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import { applyStyles } from "../testing";
+import { applyStyles, styleOf } from "../testing";
 import { setupDom } from "../testing/dom";
 
 setupDom();
@@ -271,29 +271,21 @@ describe("full screen", () => {
   });
 
   test("a chat tile keeps its fixed box only outside full screen, where the video then fills the screen whole", () => {
-    const undo = applyStyles(css);
+    // A player with room for every part.
+    const undo = applyStyles(css, { container: 480 });
     try {
       // With the size the server read, and without.
       for (const ratio of [undefined, 9 / 16]) {
         player({ ratio, onOpen: () => undefined });
         const root = document.querySelector(".ac-video") as HTMLElement;
-        const media = () => getComputedStyle(root.querySelector(".ac-video__media") as Element);
-        /** Out of the player; a changed attribute has happy-dom read its style again. */
-        const taken = (part: string) => {
-          const el = root.querySelector(part) as Element;
-          el.toggleAttribute("data-read");
-          return getComputedStyle(el).display === "none";
-        };
-        expect(media().width).not.toBe("100%");
+        const of = (part: string, property: string) => styleOf(root.querySelector(part) as Element, property);
+        /** Out of the player. */
+        const taken = (part: string) => of(part, "display") === "none";
+        expect(of(".ac-video__media", "width")).not.toBe("100%");
         expect([taken(".ac-video__acts"), taken(".ac-video__total")]).toEqual([false, true]);
         root.setAttribute("data-full", "");
-        const { width, height, objectFit } = media();
-        expect({ ratio, width, height, objectFit }).toEqual({
-          ratio,
-          width: "100%",
-          height: "100%",
-          objectFit: "contain",
-        });
+        const whole = ["width", "height", "object-fit"].map((p) => of(".ac-video__media", p));
+        expect([ratio, ...whole]).toEqual([ratio, "100%", "100%", "contain"]);
         // The viewer and the menus the corner opens would land behind the full screen; the total time has its room.
         expect([taken(".ac-video__acts"), taken(".ac-video__total")]).toEqual([true, false]);
         cleanup();

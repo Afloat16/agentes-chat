@@ -6,7 +6,7 @@ setupDom();
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { codeAndBold, MessageText } from "@agenteschat/ui";
-import { applyStyles, px } from "@agenteschat/ui/testing";
+import { applyStyles, px, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { Glob } from "bun";
 import { MessageBody } from "@/chat/MessageBody";
@@ -34,9 +34,8 @@ describe("message Markdown", () => {
     const code = container.querySelector("pre") as HTMLElement;
     const undo = applyStyles(await appCss());
     try {
-      const { maxHeight, overflowY } = getComputedStyle(code);
-      expect(px(maxHeight)).toBeGreaterThan(0);
-      expect(overflowY).toBe("auto");
+      expect(px(styleOf(code, "max-height"))).toBeGreaterThan(0);
+      expect(styleOf(code, "overflow-y")).toBe("auto");
     } finally {
       undo();
     }

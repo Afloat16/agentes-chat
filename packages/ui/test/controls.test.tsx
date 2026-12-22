@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { applyStyles, kitCss } from "../testing";
+import { applyStyles, kitCss, styleOf } from "../testing";
 import { setupDom } from "../testing/dom";
 
 setupDom();
@@ -240,7 +240,7 @@ describe("RadioCard", () => {
     const undo = applyStyles(await kitCss());
     try {
       const faded = (part: string) =>
-        [...document.querySelectorAll(part)].map((el) => Number(getComputedStyle(el).opacity || 1) < 1);
+        [...document.querySelectorAll(part)].map((el) => Number(styleOf(el, "opacity") || 1) < 1);
       expect(faded(".ac-option__title")).toEqual([false, true]);
       expect(faded(".ac-option, .ac-option__head, .ac-option__aside, .ac-option__aside > *")).not.toContain(true);
     } finally {

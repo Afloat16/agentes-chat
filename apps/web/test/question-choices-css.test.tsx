@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { applyStyles } from "@agenteschat/ui/testing";
+import { applyStyles, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent } from "@testing-library/react";
 import { island } from "@/lib/island";
 import { appCss } from "./app-css";
@@ -39,10 +39,9 @@ test("the island's open list ends above the window's foot and scrolls to its las
   try {
     const list = items[0]?.parentElement as Element;
     expect(items.every((item) => item.parentElement === list)).toBe(true);
-    const { maxHeight, overflow } = getComputedStyle(list);
     // Of the window, so a short one still holds the whole list.
-    expect(maxHeight).toMatch(/\d[ds]?vh/);
-    expect(["auto", "scroll"]).toContain(overflow);
+    expect(styleOf(list, "max-height")).toMatch(/\d[ds]?vh/);
+    expect(["auto", "scroll"]).toContain(styleOf(list, "overflow-y"));
   } finally {
     undo();
   }

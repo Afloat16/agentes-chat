@@ -501,7 +501,8 @@ async function orderFindings(tab: Tab, reverse: Tab): Promise<Finding[]> {
 
 /**
  * Every rule fires on each of its fixture's offenders (`bad-<rule>`, `bad-<rule>--<case>`) and stays quiet on each
- * sound twin (`good-…`), and what opens from another layer is the topmost thing at its center (`geometry.layers`).
+ * sound twin (`good-…`), what opens from another layer is the topmost thing at its center (`geometry.layers`), and a
+ * focus ring too long for `focusring` stops the check.
  */
 async function selfTest(tab: Tab, reverse: Tab) {
   const fixture = readFileSync(join(HERE, "fixture.html"), "utf8");
@@ -533,6 +534,14 @@ async function selfTest(tab: Tab, reverse: Tab) {
       for (const layer of await t.run<string[]>("geometry.layers()"))
         wrong.push(`layers@${width} (${order} order): ${layer} opens under what opened it`);
   }
+  // A ring longer than the rule looks for room for stops the check, rather than be cut unseen on a control farther off.
+  const long = '<style>.fx-long:focus { outline: 40px solid }</style><button class="fx-long">Abrir</button>';
+  await tab.run(`geometry.load(${JSON.stringify(long)})`);
+  const stopped = await tab.run('geometry.detect(["focusring"])').then(
+    () => "",
+    (e: Error) => e.message,
+  );
+  if (!stopped.includes("RING_ROOM")) wrong.push("focusring let a ring longer than RING_ROOM through");
   if (wrong.length) throw new Error(`Self-test: ${wrong.join(", ")}`);
 }
 

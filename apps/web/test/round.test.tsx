@@ -4,12 +4,12 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { modelChoices } from "@agenteschat/client/lib/providers";
+import { applyStyles, kitCss, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { channelNameError, toChannelName } from "@/components/NewChannelDialog";
 import { ADA_ID, ATLAS_ID, comfortable, createFakeApi, ENG_ID, ORG_ID, seedDm, seedState } from "./fake-api";
 import { proceed, startAs } from "./new-agent-flow";
 import { endExit, exitsLast, openChannelSettings, renderApp, screen, settle } from "./render";
-import { styleOf, withStyles } from "./styles";
 
 afterEach(() => cleanup());
 
@@ -133,7 +133,7 @@ describe("Criar canal", () => {
       expect(dialog.textContent).not.toContain("#canal");
       expect(within(dialog).getByRole("button", { name: "Sobre Nome" })).toBeTruthy();
       // On a short screen the column scrolls and the footer never shrinks.
-      const unstyle = withStyles("packages/ui/src/styles/components.css");
+      const unstyle = applyStyles(await kitCss());
       expect(styleOf(body as Element, "overflow-y")).toMatch(/^(auto|scroll)$/);
       expect(styleOf(foot, "flex-shrink")).toBe("0");
       unstyle();

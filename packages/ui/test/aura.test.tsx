@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { applyStyles, kitCss } from "../testing";
+import { applyStyles, kitCss, styleOf } from "../testing";
 import { setupDom } from "../testing/dom";
 
 setupDom();
@@ -83,8 +83,7 @@ test("a fine line right outside the face at every size, the web's widths the sha
     for (const [size, side] of Object.entries(sizes) as [keyof typeof sizes, number][]) {
       const { container } = render(<Avatar kind="agent" name="Ada" size={size} running />);
       const aura = container.querySelector(".ac-aura") as HTMLElement;
-      const width = getComputedStyle(aura).getPropertyValue("--aura-width");
-      expect([size, width]).toEqual([size, `${workAuraWidth(side)}px`]);
+      expect([size, styleOf(aura, "--aura-width")]).toEqual([size, `${workAuraWidth(side)}px`]);
     }
   } finally {
     undo();

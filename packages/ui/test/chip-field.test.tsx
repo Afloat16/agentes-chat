@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { applyStyles, kitCss, px } from "../testing";
+import { applyStyles, kitCss, px, styleOf } from "../testing";
 import { setupDom } from "../testing/dom";
 
 setupDom();
@@ -223,7 +223,7 @@ test("on a phone or a touch screen every field's words are 16px or more: iOS zoo
   for (const device of [{ touch: true }, { touch: true, width: 390 }]) {
     const undo = applyStyles(css, device);
     for (const field of fields) {
-      const size = px(getComputedStyle(field).fontSize);
+      const size = px(styleOf(field, "font-size"));
       expect([field.getAttribute("aria-label"), size >= 16]).toEqual([field.getAttribute("aria-label"), true]);
     }
     undo();

@@ -5,9 +5,11 @@ setupDom();
 
 import { ApiError, keys, type Message } from "@agenteschat/client";
 import { LONG_MESSAGE, MAX_MESSAGE_LENGTH } from "@agenteschat/client/lib/message-length";
+import { applyStyles, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { LiveBlock } from "@/components/blocks/LiveBlock";
 import { SpecBlock } from "@/components/blocks/SpecBlock";
+import { appCss } from "./app-css";
 import {
   ADA_ID,
   comfortable,
@@ -20,7 +22,6 @@ import {
   withChatPrefs,
 } from "./fake-api";
 import { onScreen, renderApp, renderPage, screen, settle } from "./render";
-import { styleOf, withStyles } from "./styles";
 
 const TALL = "Relatório longo do trimestre";
 
@@ -301,7 +302,7 @@ describe("a tall message in the conversation", () => {
   });
 
   test("a cut message is as tall as the rule it is measured by says", async () => {
-    const unstyle = withStyles("apps/web/src/layout.css");
+    const unstyle = applyStyles(await appCss());
     await open(seedState({ messages: [said("a1", ADA_ID, body, 2), later] }));
     const words = row("a1").querySelector(".msg-clip--cut") as HTMLElement;
     expect(styleOf(words, "max-height")).toBe(`${LONG_MESSAGE.shows}px`);

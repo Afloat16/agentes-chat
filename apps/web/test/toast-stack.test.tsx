@@ -3,17 +3,16 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
+import { applyStyles, kitCss, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, render } from "@testing-library/react";
 import { createToastStore, ToastProvider, toastLifts } from "@/lib/toast";
 import { atRule } from "./built-css";
-import { read } from "./ratchet";
 import { screen } from "./render";
-import { styleOf, withStyles } from "./styles";
 
 let undo: (() => void)[] = [];
 afterEach(() => {
   cleanup();
-  for (const u of undo) u();
+  for (const u of undo.reverse()) u();
   undo = [];
 });
 
@@ -37,12 +36,9 @@ test("an older toast stands clear of the newer one, so its button can be pressed
   const HEIGHT = 44;
   const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight") as PropertyDescriptor;
   Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => HEIGHT });
-  const kit = "packages/ui/src/styles/components.css";
-  const motion = atRule(read(kit), "@media (prefers-reduced-motion: no-preference)");
-  undo.push(
-    () => Object.defineProperty(HTMLElement.prototype, "offsetHeight", own),
-    withStyles("packages/ui/src/styles/tokens.css", kit),
-  );
+  const kit = await kitCss();
+  const motion = atRule(kit, "@media (prefers-reduced-motion: no-preference)");
+  undo.push(() => Object.defineProperty(HTMLElement.prototype, "offsetHeight", own), applyStyles(kit));
   const store = createToastStore();
   render(
     <ToastProvider store={store} closeLabel="Fechar">
@@ -69,11 +65,11 @@ test("an older toast stands clear of the newer one, so its button can be pressed
   apart();
   // Coming in and leaving move it a little, from where it stands and not from the foot.
   const shown = toasts.map(lift);
-  const entering = withStyles(atRule(motion, "@starting-style"));
+  const entering = applyStyles(atRule(motion, "@starting-style"));
   apart();
   expect(toasts.map(lift)).not.toEqual(shown);
   entering();
-  undo.push(withStyles(motion.replace(/@starting-style\s*\{[^{}]*\{[^{}]*\}\s*\}/g, "")));
+  undo.push(applyStyles(motion));
   for (const toast of toasts) toast.setAttribute("data-leaving", "true");
   apart();
   expect(toasts.map(lift)).not.toEqual(shown);

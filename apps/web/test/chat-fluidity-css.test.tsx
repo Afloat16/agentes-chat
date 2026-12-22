@@ -4,14 +4,15 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import type { ArtifactDetail, ArtifactRef } from "@agenteschat/client";
+import { applyStyles, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup } from "@testing-library/react";
 import { ArtifactCard } from "@/components/artifacts/ArtifactCard";
 import { ArtifactViewerProvider } from "@/components/artifacts/viewer-context";
-import { atRule, builtCss, declarations, topLevel } from "./built-css";
+import { appCss } from "./app-css";
+import { builtCss, declarations, topLevel } from "./built-css";
 import { createFakeApi } from "./fake-api";
 import { read } from "./ratchet";
 import { renderPage, settle } from "./render";
-import { styleOf, withStyles } from "./styles";
 
 afterEach(() => cleanup());
 
@@ -49,11 +50,7 @@ describe("an attachment's box is the same before and after what it holds loads: 
 
   /** One old attachment, whose message names it and no more: its boxes before its details come, and after. */
   async function loading(name: string, contentType: string, boxes: string[]) {
-    const unstyle = withStyles(
-      "packages/ui/src/styles/components.css",
-      "apps/web/src/layout.css",
-      atRule(read("apps/web/src/components/artifacts/attachment-tiles.css"), "@layer base"),
-    );
+    const unstyle = applyStyles(await appCss("components/artifacts/attachment-tiles.css"));
     const api = createFakeApi();
     const details = Promise.withResolvers<ArtifactDetail>();
     api.artifacts.get = () => details.promise;

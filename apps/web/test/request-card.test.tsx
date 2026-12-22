@@ -4,7 +4,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { Button } from "@agenteschat/ui";
-import { applyStyles, finger, px } from "@agenteschat/ui/testing";
+import { applyStyles, finger, px, styleOf } from "@agenteschat/ui/testing";
 import { cleanup, render } from "@testing-library/react";
 import { RequestCard } from "../src/components/RequestCard";
 import { appCss } from "./app-css";
@@ -40,7 +40,7 @@ describe("a request card on the compact rhythm", () => {
     );
     const undo = applyStyles(await appCss("components/request-card.css"), { touch: true, width: 390 });
     try {
-      const target = px(getComputedStyle(document.documentElement).getPropertyValue("--touch-target"));
+      const target = px(styleOf(document.documentElement, "--touch-target"));
       const decisions = [...container.querySelectorAll(".ac-btn")].map((b) => [
         b.textContent,
         finger(b).height >= target,

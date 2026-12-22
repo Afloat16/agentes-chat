@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { setupDom } from "@agenteschat/ui/testing/dom";
+import { applyStyles, setupDom, styleOf } from "@agenteschat/ui/testing";
+import { appCss } from "./app-css";
 import { atRule, declarations, rules, topLevel } from "./built-css";
 import { cssText, files } from "./ratchet";
-import { styleOf, withStyles } from "./styles";
 
 setupDom();
 
@@ -103,11 +103,7 @@ test("whatever is fixed to the window starts under the window's buttons and neve
 });
 
 test("the app's bar moves the floating panels down by its own height", async () => {
-  const unstyle = withStyles(
-    "apps/web/src/layout.css",
-    "apps/web/src/desktop.css",
-    "apps/web/src/components/threads/threads.css",
-  );
+  const unstyle = applyStyles(await appCss("desktop.css", "components/threads/threads.css"));
   const panel = document.createElement("aside");
   panel.className = "thread-panel";
   document.body.append(panel);

@@ -6,10 +6,10 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { setWindowSeen, sight, watchSight } from "@agenteschat/ui";
+import { applyStyles, drawn, styleOf } from "@agenteschat/ui/testing";
 import { desktopRenderer, desktopReportTags, followWindowSeen } from "@/lib/desktop";
+import { appCss } from "./app-css";
 import { atRule } from "./built-css";
-import { read } from "./ratchet";
-import { declaredFor, type Pseudo } from "./styles";
 
 const app = (bridge: object | undefined) => {
   (window as { __agentesDesktop?: object }).__agentesDesktop = bridge;
@@ -83,32 +83,34 @@ test("a Windows app says when its window can be seen; one that doesn't is out of
   }
 });
 
-const decided = (el: Element, property: string, pseudo?: Pseudo) =>
-  declaredFor(el, read("apps/web/src/desktop.css"), property, pseudo);
-const PARTS = [undefined, ":before", ":after"] as const;
-
-/** An element inside a themed page whose <html> carries `data`. */
-const inPage = (data: Record<string, string>) => {
-  const doc = document.implementation.createHTMLDocument();
-  Object.assign(doc.documentElement.dataset, data);
-  doc.body.innerHTML = '<div data-theme="light"><p></p></div>';
-  return { theme: doc.querySelector("[data-theme]") as Element, el: doc.querySelector("p") as Element };
+const css = await appCss("desktop.css");
+/** What `look` reads in a themed page whose <html> carries `data`: on the page, a box in it and what that box draws. */
+const inPage = <T>(data: Record<string, string>, look: (page: Element, parts: Element[]) => T) => {
+  const { dataset } = document.documentElement;
+  Object.assign(dataset, data);
+  document.body.innerHTML = '<div data-theme="light"><p></p></div>';
+  const [page, box] = document.body.querySelectorAll("*") as unknown as [Element, Element];
+  const undo = applyStyles(css);
+  try {
+    return look(page, [box, drawn(box, "before"), drawn(box, "after")]);
+  } finally {
+    undo();
+    document.body.innerHTML = "";
+    for (const name of Object.keys(data)) delete dataset[name];
+  }
 };
 
 test("painted on the CPU, glass is solid and nothing blurs or loops; on the GPU both stay", () => {
-  const cpu = inPage({ desktopRenderer: "cpu" });
-  const gpu = inPage({ desktopRenderer: "gpu" });
-  expect(decided(cpu.theme, "--glass")).toContain("--glass-solid");
-  expect(decided(gpu.theme, "--glass")).toBeUndefined();
-  for (const part of PARTS)
-    for (const [property, off] of [
-      ["backdrop-filter", "none"],
-      ["-webkit-backdrop-filter", "none"],
-      ["animation-iteration-count", "1"],
-    ] as const) {
-      expect([part, property, decided(cpu.el, property, part)]).toEqual([part, property, off]);
-      expect([part, property, decided(gpu.el, property, part)]).toEqual([part, property, undefined]);
-    }
+  const drawnOn = (desktopRenderer: string) =>
+    inPage({ desktopRenderer }, (page, parts) => ({
+      solid: styleOf(page, "--glass") === styleOf(page, "--glass-solid"),
+      parts: ["backdrop-filter", "-webkit-backdrop-filter", "animation-iteration-count"].map((property) =>
+        parts.map((part) => styleOf(part, property)),
+      ),
+    }));
+  const each = (value: string) => [value, value, value];
+  expect(drawnOn("cpu")).toEqual({ solid: true, parts: [each("none"), each("none"), each("1")] });
+  expect(drawnOn("gpu")).toEqual({ solid: false, parts: [each(""), each(""), each("")] });
 });
 
 test("Drive previews appear at once on the CPU and keep their entrance on the GPU and the web", () => {
@@ -131,7 +133,8 @@ test("Drive previews appear at once on the CPU and keep their entrance on the GP
 });
 
 test("out of sight, endless loops end their round; behind another window or merely idle, they keep going", () => {
-  const rounds = (sight: string) => PARTS.map((p) => decided(inPage({ sight }).el, "animation-iteration-count", p));
+  const rounds = (sight: string) =>
+    inPage({ sight }, (_, parts) => parts.map((part) => styleOf(part, "animation-iteration-count")));
   expect(rounds("hidden")).toEqual(["1", "1", "1"]);
-  for (const sight of ["seen", "idle", "away"]) expect(rounds(sight)).toEqual([undefined, undefined, undefined]);
+  for (const sight of ["seen", "idle", "away"]) expect(rounds(sight)).toEqual(["", "", ""]);
 });

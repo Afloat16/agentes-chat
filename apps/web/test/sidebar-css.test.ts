@@ -3,11 +3,12 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
+import { applyStyles, hover, seen, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { askSidebarRoom } from "@/components/sidebar-state";
+import { appCss } from "./app-css";
 import { ADA_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedDm, seedState, withRightHand } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
-import { hover, isShown, styleOf, withStyles } from "./styles";
 
 let unstyle = () => {};
 afterEach(() => {
@@ -18,7 +19,7 @@ afterEach(() => {
 });
 
 const go = async (state = seedState()) => {
-  unstyle = withStyles("apps/web/src/layout.css");
+  unstyle = applyStyles(await appCss());
   await renderApp(`/org/${ORG_ID}/c/${GENERAL_ID}`, { api: createFakeApi(state) });
   await settle(8);
 };
@@ -29,7 +30,6 @@ const channel = () => {
   const link = nav().querySelector(`a[href="/org/${ORG_ID}/c/${ENG_ID}"]`) as HTMLElement;
   return { link, acts: link.parentElement?.querySelector(".sidebar__row-acts") as HTMLElement };
 };
-const seen = (acts: Element) => isShown(acts) && styleOf(acts, "opacity") !== "0";
 const takesPresses = (acts: Element) => styleOf(acts, "pointer-events") !== "none";
 /** The room the words leave at the row's end, in px. */
 const room = (link: Element) => Number.parseFloat(styleOf(link, "padding-right")) || 0;
@@ -65,7 +65,7 @@ test("in the collapsed sidebar a row has no buttons over its icon, and keeps no 
   expect(nav().dataset.rail).toBe("true");
   const { link, acts } = channel();
   const rest = room(link);
-  const none = () => expect([isShown(acts), room(link)]).toEqual([false, rest]);
+  const none = () => expect([styleOf(acts, "display"), room(link)]).toEqual(["none", rest]);
   none();
   const leave = hover(link);
   none();
@@ -80,8 +80,8 @@ test("closing Mensagens diretas leaves the right hand in sight, and the others n
   await go(state);
   const hand = nav().querySelector("a[data-right-hand]") as HTMLElement;
   const ada = nav().querySelector(`[data-agent-row="${ADA_ID}"]`) as HTMLElement;
-  expect([isShown(hand), isShown(ada)]).toEqual([true, true]);
+  expect([seen(hand), seen(ada)]).toEqual([true, true]);
   await act(async () => fireEvent.click(button("Mensagens diretas")));
   await settle(4);
-  expect([isShown(hand), isShown(ada)]).toEqual([true, false]);
+  expect([seen(hand), styleOf(ada, "display")]).toEqual([true, "none"]);
 });

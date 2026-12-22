@@ -32,15 +32,16 @@ import {
   type SocketFactory,
 } from "@agenteschat/client";
 import { icons, isApple } from "@agenteschat/ui";
+import { applyStyles, hover, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { useState } from "react";
 import { BrowserCard, titleKind } from "@/components/browser/BrowserCard";
 import { BrowserHandoffCard } from "@/components/browser/BrowserHandoffCard";
 import { HandBackFoot } from "@/components/computer/control";
+import { appCss } from "./app-css";
 import { ADA_ID, createFakeApi, ENG_ID, fakeBrowserOf, ORG_ID, seedState } from "./fake-api";
 import { fakeSockets } from "./fake-socket";
 import { onScreen, renderApp, renderPage, screen, settle } from "./render";
-import { hover, styleOf, touchScreen, withStyles } from "./styles";
 
 let untouch: (() => void) | undefined;
 afterEach(() => {
@@ -910,12 +911,12 @@ describe("the frame's stop", () => {
   test("the steps list and the toolbar never open together: held open, the toolbar wins; on touch, a tapped chip wins", async () => {
     const { card, over } = await working();
     const stop = within(over).getByRole("button", { name: "Parar" });
-    const unstyle = withStyles("apps/web/src/components/browser/browser.css");
+    const css = await appCss("components/browser/browser.css");
+    let unstyle = applyStyles(css);
     const chip = card.querySelector(".brw-mf__now") as HTMLElement;
     const steps = chip.querySelector(".brw-mf__hist") as HTMLElement;
     const isOpen = (el: Element) => styleOf(el, "opacity") === "1" && styleOf(el, "visibility") !== "hidden";
     const open = () => ({ steps: isOpen(steps), toolbar: isOpen(over) });
-    let untouchable = () => {};
     try {
       let leave = hover(chip);
       expect(open()).toEqual({ steps: true, toolbar: false });
@@ -924,7 +925,8 @@ describe("the frame's stop", () => {
       act(() => (document.activeElement as HTMLElement).blur());
       leave();
 
-      untouchable = touchScreen();
+      unstyle();
+      unstyle = applyStyles(css, { touch: true });
       expect(open()).toEqual({ steps: false, toolbar: true });
       leave = hover(chip);
       expect(open()).toEqual({ steps: true, toolbar: false });
@@ -936,7 +938,6 @@ describe("the frame's stop", () => {
       expect(open()).toEqual({ steps: false, toolbar: true });
       leave();
     } finally {
-      untouchable();
       unstyle();
     }
   });

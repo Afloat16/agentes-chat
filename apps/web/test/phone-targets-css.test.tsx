@@ -4,7 +4,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { DatePicker, Select } from "@agenteschat/ui";
-import { applyStyles, finger, px } from "@agenteschat/ui/testing";
+import { applyStyles, finger, px, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { appCss } from "./app-css";
 import { createFakeApi, seedState } from "./fake-api";
@@ -18,7 +18,7 @@ const css = await appCss("components/auth.css");
 function reach(selector: string) {
   const undo = applyStyles(css, { touch: true, width: 390 });
   try {
-    const target = px(getComputedStyle(document.documentElement).getPropertyValue("--touch-target"));
+    const target = px(styleOf(document.documentElement, "--touch-target"));
     expect(target).toBeGreaterThanOrEqual(44);
     const found = [...document.querySelectorAll(selector)];
     expect([selector, found.length > 0]).toEqual([selector, true]);

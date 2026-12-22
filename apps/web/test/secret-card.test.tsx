@@ -6,7 +6,7 @@ setupDom();
 import type { SecretBox, SecretRequest, SecretRequestSaved, SecretTarget } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
 import { secretAad } from "@agenteschat/client/lib/secret-box";
-import { applyStyles } from "@agenteschat/ui/testing";
+import { applyStyles, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 // The computer's side, from the server code: what the card seals must open there.
 import { generateSecretKeyPair, openSecret } from "../../../packages/adapters/src/secret-box";
@@ -263,15 +263,13 @@ describe("secret requests (ADR 0027)", () => {
       expect([words, holders.length > 0]).toEqual([words, true]);
       const undo = applyStyles(css, { width: 390 });
       try {
-        const styles = holders.map((el) => getComputedStyle(el));
-        expect([words, styles.findLast((s) => s.overflowWrap)?.overflowWrap]).toEqual([
+        const each = (property: string) => holders.map((el) => styleOf(el, property));
+        expect([words, each("overflow-wrap").findLast(Boolean)]).toEqual([
           words,
           expect.stringMatching(/^(anywhere|break-word)$/),
         ]);
-        for (const { whiteSpace, textOverflow } of styles) {
-          expect(["nowrap", "pre"]).not.toContain(whiteSpace);
-          expect(textOverflow).not.toBe("ellipsis");
-        }
+        for (const space of ["nowrap", "pre"]) expect(each("white-space")).not.toContain(space);
+        expect(each("text-overflow")).not.toContain("ellipsis");
       } finally {
         undo();
       }

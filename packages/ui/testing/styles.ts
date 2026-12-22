@@ -1,10 +1,11 @@
 import { domWindow } from "./dom";
 
 const STYLES = new URL("../src/styles/", import.meta.url).pathname;
+const SHEETS = ["tokens", "layers", "pieces", "components", "widgets"];
 
-/** The kit's stylesheets, tokens first, as its `styles.css` loads them. */
+/** The kit's stylesheets, in the order its `styles.css` loads them. */
 export const kitCss = async () =>
-  (await Promise.all(["tokens.css", "components.css"].map((name) => Bun.file(STYLES + name).text()))).join("\n");
+  (await Promise.all(SHEETS.map((name) => Bun.file(`${STYLES}${name}.css`).text()))).join("\n");
 
 /** A selector list's parts, split at the commas outside its parentheses. */
 function parts(list: string) {
@@ -29,40 +30,82 @@ const written = (selector: string) => {
   return parts(list).map((part) => (name === "is" ? part : part.replace(/[^\s>+~]+/g, ":where($&)")) + rest);
 };
 
+/** happy-dom skips an `inherit` that beats another rule: this colour, which no sheet uses, says one won. */
+const INHERITED = "#010203";
+
+/** Whether a `@media` condition holds, lists and nested ones too, which happy-dom misreads. */
+const holds = (query: string): boolean =>
+  new Function(
+    `return ${query
+      .replace(/\([^()]*\)/g, (feature) => String(matchMedia(feature).matches))
+      .replace(/\bnot\b/g, "!")
+      .replace(/\band\b/g, "&&")
+      .replace(/\bor\b|,/g, "||")}`,
+  )();
+
+const media = (on: boolean) => `@media ${on ? "all" : "print"}{`;
+
+interface Page {
+  width?: number;
+  height?: number;
+  touch?: boolean;
+  /** How wide the box is that each `@container` asks about. */
+  container?: number;
+}
+
 /**
- * Stylesheets on the test's page, so `getComputedStyle` answers what the cascade gives an element there: selectors,
- * weights, variables and media queries, on a window `width` wide, under a finger or a mouse. A `data-hover` attribute
- * is the pointer over an element. Returns the undo.
+ * Stylesheets on the test's page, so `styleOf` answers what the cascade gives an element there: selectors, weights,
+ * variables and media queries, on a window of that size, under a finger or a mouse. Returns the undo.
  *
- * happy-dom lays nothing out and knows no container query, no cascade layer and no pseudo-element: `::before` and
- * `::after` become a child of their element (`drawn` gives it), which matches with the same weight. It also takes a
- * media query's comma for "and" and weighs a selector list by its first match: each part is written out as its own.
+ * What happy-dom lacks is written as what it has. The pointer is a mark (`hover` puts it on; `data-pointer-down` is
+ * `:active`), `::before` and `::after` are a child of their element (`drawn` gives it), which matches with the same
+ * weight, and each part of a selector list, which it weighs by its first match, is a rule of its own. It lays nothing
+ * out: with no `container`, `styleOf` throws where a `@container` rule could change the answer. A `@layer`'s rules
+ * weigh as any other's.
  */
-export function applyStyles(css: string, { width = 1280, touch = false } = {}) {
-  const { happyDOM, innerWidth } = domWindow();
+export function applyStyles(css: string, { width = 1280, height = 900, touch = false, container }: Page = {}) {
+  const { happyDOM, innerWidth, innerHeight } = domWindow();
   const points = Object.getOwnPropertyDescriptor(navigator, "maxTouchPoints");
-  happyDOM.setViewport({ width });
+  let text = css
+    .split("/*")
+    .map((part, i) => (i === 0 ? part : part.slice(part.indexOf("*/") + 2)))
+    .join("");
+  if (container !== undefined) {
+    happyDOM.setViewport({ width: container });
+    text = text.replace(/@container ([^{@]*)\{/g, (rule, query) =>
+      /\bwidth\b/.test(query) ? media(holds(query.replace(/^(?!not\b)[\w-]+/, ""))) : rule,
+    );
+  }
+  happyDOM.setViewport({ width, height });
   Object.defineProperty(navigator, "maxTouchPoints", { configurable: true, value: touch ? 5 : 0 });
   const sheet = document.createElement("style");
-  sheet.textContent = css
-    .split("/*")
-    .map((text, i) => (i === 0 ? text : text.slice(text.indexOf("*/") + 2)))
-    .join("")
-    .replace(/@media ([^@{]*)\{/g, (_, list: string) => {
-      const queries = list.split(",");
-      return `@media ${queries.find((q) => matchMedia(q.trim()).matches) ?? queries[0]}{`;
-    })
+  sheet.textContent = text
+    .replace(/@media (?!all\{|print\{)([^{]*)\{/g, (_, query) => media(holds(query)))
+    .replace(/@layer [\w-]+\s*\{/g, media(true))
+    .replace(/@supports not\b[^{]*\{/g, media(false))
     .replace(/::(before|after)\b/g, ">x-$1")
-    .replace(/(?<!\(hover):hover\b/g, "[data-hover]")
-    .replace(/:focus-within\b/g, ":is(:focus,:has(:focus))")
+    .replace(/:hover\b/g, "[data-pointer-over]")
+    .replace(/:active\b/g, "[data-pointer-down]")
+    .replace(/:focus-within\b/g, "[data-focus-within]")
     .replace(/:read-write\b/g, ":is(input,textarea)")
+    .replace(/(?<![-\w])color:\s*inherit\b/g, `color: ${INHERITED}`)
+    // It keeps only the properties it knows, and those of a custom name.
+    .replace(/(?<![-\w])-webkit-([\w-]+:)/g, "--webkit-$1")
+    // It keeps `overflow` apart from the two it stands for.
+    .replace(
+      /(?<![-\w])overflow:\s*(\w+)(?:\s+(\w+))?(\s*!important)?/g,
+      (_, x, y = x, wins = "") => `overflow-x: ${x}${wins}; overflow-y: ${y}${wins}`,
+    )
     .split("}")
     .map((block) => {
       const open = block.lastIndexOf("{");
       const start = Math.max(block.lastIndexOf("{", open - 1), block.lastIndexOf(";", open - 1)) + 1;
       const list = block.slice(start, open);
       if (open < 0 || list.trim().startsWith("@")) return block;
-      const rules = parts(list).flatMap(written);
+      const rules = parts(list)
+        .flatMap(written)
+        // No pseudo-element is what a `*` picks.
+        .map((selector) => selector.replace(/\*(?!=)/g, ":where(:not(x-before,x-after))"));
       return block.slice(0, start) + rules.map((selector) => selector + block.slice(open)).join("}\n");
     })
     .join("}");
@@ -71,25 +114,68 @@ export function applyStyles(css: string, { width = 1280, touch = false } = {}) {
     sheet.remove();
     // A part left in a flex row takes its gap.
     for (const part of document.querySelectorAll("x-before, x-after")) part.remove();
-    happyDOM.setViewport({ width: innerWidth });
+    happyDOM.setViewport({ width: innerWidth, height: innerHeight });
     if (points) Object.defineProperty(navigator, "maxTouchPoints", points);
     else Reflect.deleteProperty(navigator, "maxTouchPoints");
   };
 }
 
-/** The style of what `el` draws `before` or `after` its content, under `applyStyles`. */
-export function drawn(el: Element, where: "before" | "after") {
-  const part = el.querySelector(`:scope > x-${where}`) ?? el.appendChild(document.createElement(`x-${where}`));
-  return getComputedStyle(part);
+const around = (el: Element | null): Element[] => (el ? [el, ...around(el.parentElement)] : []);
+
+/** The pointer over `el`, and so over everything that holds it. Returns what moves it away. */
+export function hover(el: Element) {
+  const over = around(el);
+  for (const e of over) e.setAttribute("data-pointer-over", "");
+  return () => {
+    for (const e of over) e.removeAttribute("data-pointer-over");
+  };
 }
+
+/** `el`'s style read afresh: happy-dom keeps an answer until an attribute of the element's own changes. */
+function refresh(el: Element) {
+  for (const e of document.querySelectorAll("[data-focus-within]")) e.removeAttribute("data-focus-within");
+  for (const e of around(document.activeElement)) e.setAttribute("data-focus-within", "");
+  for (const e of around(el)) {
+    e.setAttribute("data-style-read", "");
+    e.removeAttribute("data-style-read");
+  }
+}
+
+/** The style rules inside the `@container` blocks of `rules`. */
+const contained = (rules: Iterable<CSSRule>, within = ""): [string, CSSStyleRule][] =>
+  [...rules].flatMap((rule) => {
+    if (rule instanceof CSSStyleRule) return within ? [[within, rule]] : [];
+    const { cssRules = [], conditionText } = rule as CSSContainerRule;
+    return contained(cssRules, rule instanceof CSSContainerRule ? conditionText : within);
+  });
+
+function read(el: Element, name: string): string {
+  const property = name.replace(/^-webkit-/, "--webkit-");
+  for (const [box, rule] of [...document.styleSheets].flatMap((sheet) => contained(sheet.cssRules)))
+    if (rule.style.getPropertyValue(property) && el.matches(rule.selectorText))
+      throw new Error(
+        `${name} of ${rule.selectorText} depends on @container ${box}: say how wide its \`container\` is`,
+      );
+  const value = getComputedStyle(el).getPropertyValue(property);
+  return value === INHERITED && el.parentElement ? read(el.parentElement, name) : value;
+}
+
+/** What `el` gets for `property` under `applyStyles`, once every rule has had its say. */
+export function styleOf(el: Element, property: string) {
+  refresh(el);
+  return read(el, property);
+}
+
+/** What `el` draws `before` or `after` its content under `applyStyles`, for `styleOf`. */
+export const drawn = (el: Element, where: "before" | "after") =>
+  el.querySelector(`:scope > x-${where}`) ?? el.appendChild(document.createElement(`x-${where}`));
 
 /** Whether a person sees `el` under `applyStyles`: nothing around it hides it or fades it out. */
 export function seen(el: Element) {
-  for (let e: Element | null = el; e; e = e.parentElement) {
-    const style = getComputedStyle(e);
-    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false;
-  }
-  return true;
+  refresh(el);
+  return around(el).every(
+    (e) => read(e, "display") !== "none" && read(e, "visibility") !== "hidden" && read(e, "opacity") !== "0",
+  );
 }
 
 /** A length in px, `calc()` included. */
@@ -104,12 +190,13 @@ export function px(length: string) {
  * spreads over whatever box around it is: no part of this target.
  */
 export function finger(el: Element) {
-  const { height, minHeight, lineHeight, position: placed } = getComputedStyle(el);
-  const own = [height, minHeight, lineHeight].map(px).find((n) => n > 0) ?? Number.NaN;
-  const { content, position, inset } = drawn(el, "after");
-  const holds = placed !== "" && placed !== "static";
-  if (!holds || !content || content === "none" || position !== "absolute") return { height: own, side: 0 };
-  const sides = inset.replaceAll("1lh", lineHeight);
+  const own = ["height", "min-height", "line-height"].map((p) => px(styleOf(el, p))).find((n) => n > 0) ?? Number.NaN;
+  const placed = styleOf(el, "position");
+  const after = drawn(el, "after");
+  const content = styleOf(after, "content");
+  if (/^(|static)$/.test(placed) || /^(|none)$/.test(content) || styleOf(after, "position") !== "absolute")
+    return { height: own, side: 0 };
+  const sides = styleOf(after, "inset").replaceAll("1lh", styleOf(el, "line-height"));
   const [top = "", right = top, bottom = top] = sides.match(/calc\((?:[^()]|\([^()]*\))*\)|\S+/g) ?? [];
   return { height: own - px(top) - px(bottom), side: -px(right) };
 }

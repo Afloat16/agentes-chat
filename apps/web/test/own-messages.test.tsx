@@ -4,12 +4,11 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import type { Message } from "@agenteschat/client";
+import { applyStyles, hover, seen, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { atRule } from "./built-css";
+import { appCss } from "./app-css";
 import { ADA_ID, comfortable, createFakeApi, ENG_ID, NOW, ORG_ID, seedState } from "./fake-api";
-import { read } from "./ratchet";
 import { renderApp, screen, settle } from "./render";
-import { hover, isShown, styleOf, touchScreen, windowSize, withStyles } from "./styles";
 
 afterEach(() => cleanup());
 
@@ -149,48 +148,41 @@ describe("my own messages sit on the right", () => {
 });
 
 describe("own message styles", () => {
-  const styled = () =>
-    withStyles("packages/ui/src/styles/tokens.css", "packages/ui/src/styles/components.css", "apps/web/src/layout.css");
-
   test("the bar stands wholly left of the bubble, in room its row keeps at any width; on touch it sits over its edge", async () => {
     await open([said("w1", "u-walter", "Vi o alerta também", 9)]);
-    const unstyle = styled();
+    const css = await appCss();
     const bar = row("w1").querySelector(".ac-msg__actions") as HTMLElement;
     const buttons = [...bar.querySelectorAll("button")];
     /** How far left of the bubble's left edge the bar ends, or null for one over the bubble. */
     const past = () => styleOf(bar, "right").match(/^calc\(100% \+ ([\d.]+)px\)$/)?.[1] ?? null;
-    for (const px of [1280, 420]) {
-      const back = windowSize(px);
+    for (const width of [1280, 420]) {
+      const undo = applyStyles(css, { width });
       const room = buttons.reduce((sum, b) => sum + Number.parseFloat(styleOf(b, "width")), Number(past()));
       expect(past()).not.toBeNull();
       expect(room).toBeGreaterThan(0);
       expect(Number.parseFloat(styleOf(row("w1"), "padding-left"))).toBeGreaterThanOrEqual(room);
-      back();
+      undo();
     }
     // A finger has no hover to bring the bar in with and a phone's row keeps less room beside it.
-    const mouse = touchScreen();
-    for (const px of [1280, 420]) {
-      const back = windowSize(px);
+    for (const width of [1280, 420]) {
+      const undo = applyStyles(css, { width, touch: true });
       expect(past()).toBeNull();
-      back();
+      undo();
     }
-    mouse();
-    unstyle();
   });
 
   test("the time and the check under my words stay on screen, hovered, focused or with the menu open", async () => {
     await open([said("w1", "u-walter", "Vi o alerta também", 9)]);
-    const unstyle = styled();
+    const unstyle = applyStyles(await appCss());
     const foot = row("w1").querySelector(".ac-msg__own-foot") as HTMLElement;
-    const seen = () =>
-      isShown(foot) && !/^0/.test(styleOf(foot, "opacity")) && styleOf(foot, "visibility") !== "hidden";
-    expect(seen()).toBe(true);
+    const shown = () => seen(foot) && !/^0/.test(styleOf(foot, "opacity"));
+    expect(shown()).toBe(true);
     const leave = hover(row("w1"));
-    expect(seen()).toBe(true);
+    expect(shown()).toBe(true);
     act(() => (row("w1").querySelector(".ac-msg__actions button") as HTMLElement).focus());
-    expect(seen()).toBe(true);
+    expect(shown()).toBe(true);
     row("w1").dataset.menuOpen = "true";
-    expect(seen()).toBe(true);
+    expect(shown()).toBe(true);
     leave();
     unstyle();
   });
@@ -235,18 +227,19 @@ describe("code, tables and reactions on my bubble", () => {
         reactions: [{ reaction: "+1", count: 1, userIds: ["u-joao"] }] as Message["reactions"],
       }),
     ]);
-    const unstyle = withStyles("packages/ui/src/styles/components.css");
+    const css = await appCss();
     const add = (id: string) => styleOf(row(id).querySelector(".ac-reacts .ac-react--add") as HTMLElement, "opacity");
     for (const id of ["j1", "w1"]) {
+      const mouse = applyStyles(css);
       expect(add(id)).toBe("0");
       const leave = hover(row(id));
       expect(add(id)).toBe("1");
       leave();
-      const mouse = touchScreen();
-      expect(add(id)).toBe("1");
       mouse();
+      const finger = applyStyles(css, { touch: true });
+      expect(add(id)).toBe("1");
+      finger();
     }
-    unstyle();
   });
 });
 
@@ -294,10 +287,7 @@ describe("the bar hugs my message, a GIF or a picture too", () => {
         api.artifacts.get = () => new Promise(() => {});
       },
     );
-    const unstyle = withStyles(
-      "packages/ui/src/styles/components.css",
-      atRule(read("apps/web/src/components/artifacts/attachment-tiles.css"), "@layer base"),
-    );
+    const unstyle = applyStyles(await appCss("components/artifacts/attachment-tiles.css"));
     expect(styleOf(row("w1").querySelector(".ac-gif") as HTMLElement, "width")).toMatch(LENGTH);
     expect(styleOf(row("w2").querySelector(".artifact-tile") as HTMLElement, "width")).toMatch(LENGTH);
     unstyle();

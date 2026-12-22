@@ -3,29 +3,25 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
+import { applyStyles, styleOf } from "@agenteschat/ui/testing";
 import { cleanup } from "@testing-library/react";
+import { appCss } from "./app-css";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { renderApp, settle } from "./render";
-import { styleOf, windowSize, withStyles } from "./styles";
 
-let undo: (() => void)[] = [];
-afterEach(() => {
-  cleanup();
-  for (const u of undo) u();
-  undo = [];
-});
+afterEach(() => cleanup());
 
-/** The page at `path` with the app's styles; `at` gives the window a size for what it reads. */
+/** The page at `path`; `at` gives it the app's styles, in a window of a size, for what it reads. */
 const go = async (path: string) => {
-  undo.push(withStyles("apps/web/src/layout.css", "apps/web/src/over-pages.css", "apps/web/src/pages/issues.css"));
+  const css = await appCss("over-pages.css", "pages/issues.css");
   await renderApp(`/org/${ORG_ID}/${path}`, { api: createFakeApi(seedState()) });
   await settle(8);
   return function at<T>(width: number, height: number, look: () => T) {
-    const back = windowSize(width, height);
+    const undo = applyStyles(css, { width, height });
     try {
       return look();
     } finally {
-      back();
+      undo();
     }
   };
 };

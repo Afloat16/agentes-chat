@@ -4,11 +4,12 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { LOGO_PLATES } from "@agenteschat/ui/org-logo";
+import { applyStyles, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { clampCrop, cropRect, encode, OrgMark, VIEW_PX } from "@/components/ProfilePhoto";
+import { appCss } from "./app-css";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
-import { styleOf, withStyles } from "./styles";
 
 afterEach(() => cleanup());
 
@@ -95,8 +96,8 @@ describe("profile photo", () => {
 });
 
 describe("workspace logo", () => {
-  test("a logo shows whole, on a plate only where the surface would hide its ink (a wordmark arrives uncropped)", () => {
-    const unstyle = withStyles("apps/web/src/layout.css");
+  test("a logo shows whole, on a plate only where the surface would hide its ink (a wordmark arrives uncropped)", async () => {
+    const unstyle = applyStyles(await appCss());
     const logo = "/api/app/org-logos/o1/0123456789abcdef.png";
     const marks = render(
       <>

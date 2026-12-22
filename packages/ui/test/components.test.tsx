@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { applyStyles, finger, kitCss, px, seen } from "../testing";
+import { applyStyles, finger, hover, kitCss, px, seen, styleOf } from "../testing";
 import { setupDom } from "../testing/dom";
 
 setupDom();
@@ -1327,13 +1327,13 @@ describe("Message aside and foot", () => {
     );
     const undo = applyStyles(await kitCss(), { touch: true });
     try {
-      const target = px(getComputedStyle(document.documentElement).getPropertyValue("--touch-target"));
+      const target = px(styleOf(document.documentElement, "--touch-target"));
       expect(target).toBeGreaterThanOrEqual(44);
       const [first] = [...container.querySelectorAll("button")].map((button) => {
         expect([button.className, finger(button).height]).toEqual([button.className, target]);
         return button;
       });
-      const gap = px(getComputedStyle(container.querySelector(".ac-msg__actions") as Element).gap);
+      const gap = px(styleOf(container.querySelector(".ac-msg__actions") as Element, "gap"));
       expect(gap).toBeGreaterThanOrEqual(2 * finger(first as Element).side);
     } finally {
       undo();
@@ -1688,29 +1688,26 @@ describe("Message on touch", () => {
     const html = document.documentElement;
     const shows = (touch: boolean) => {
       const undo = applyStyles(css, { touch });
-      // A changed attribute has happy-dom match the bar again: it doesn't see what changed inside it.
-      bar.toggleAttribute("data-read");
       try {
-        const { opacity, pointerEvents } = getComputedStyle(bar);
-        return opacity === "1" && pointerEvents !== "none";
+        return styleOf(bar, "opacity") === "1" && styleOf(bar, "pointer-events") !== "none";
       } finally {
         undo();
       }
     };
     // The hover a tap leaves behind, and the focus a tap gives a field in the row.
     html.setAttribute("data-pointer", "");
-    row.setAttribute("data-hover", "");
+    const leave = hover(row);
     expect([shows(false), shows(true)]).toEqual([true, false]);
     row.querySelector("textarea")?.focus();
     expect(shows(true)).toBe(false);
-    row.removeAttribute("data-hover");
+    leave();
     html.removeAttribute("data-pointer");
     row.querySelector("button")?.focus();
     expect(shows(true)).toBe(true);
     (document.activeElement as HTMLElement).blur();
     expect(shows(true)).toBe(false);
     // A picker opened from the bar by a finger, then the dialog one opens.
-    row.setAttribute("data-hover", "");
+    hover(row);
     html.setAttribute("data-pointer", "");
     bar.querySelector("button")?.setAttribute("aria-expanded", "true");
     expect(shows(true)).toBe(true);

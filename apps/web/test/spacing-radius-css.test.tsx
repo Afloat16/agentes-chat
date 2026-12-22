@@ -28,20 +28,15 @@ test("where nothing drags, on a phone's width or under a finger, a role's row sh
   const more = row?.querySelector(".roles-row__more > button") as Element;
   const grip = row?.querySelector(".roles-row__grip") as Element;
   const css = await appCss("components/roles/roles.css");
-  const shown = (sheet: string, touch: boolean) => {
-    const undo = applyStyles(sheet, { touch });
+  const shown = (container: number, touch: boolean) => {
+    const undo = applyStyles(css, { container, touch });
     try {
       return { more: seen(more), grip: seen(grip) };
     } finally {
       undo();
     }
   };
-  // A list 400 wide: happy-dom measures no container.
-  const narrow = css.replace(
-    /@container \(max-width: (\d+)px\)/g,
-    (_, max) => `@media ${max >= 400 ? "all" : "not all"}`,
-  );
-  expect(shown(css, false)).toEqual({ more: false, grip: true });
-  expect(shown(css, true)).toEqual({ more: true, grip: false });
-  expect(shown(narrow, false)).toEqual({ more: true, grip: false });
+  expect(shown(900, false)).toEqual({ more: false, grip: true });
+  expect(shown(900, true)).toEqual({ more: true, grip: false });
+  expect(shown(400, false)).toEqual({ more: true, grip: false });
 });

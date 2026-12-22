@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { applyStyles, kitCss } from "../testing";
+import { applyStyles, kitCss, styleOf } from "../testing";
 import { setupDom } from "../testing/dom";
 
 setupDom();
@@ -78,10 +78,9 @@ describe("focus rings only for the keys", () => {
     );
     const undo = applyStyles(await kitCss());
     const html = document.documentElement;
-    /** What the control draws around itself; a changed attribute has happy-dom read its style again. */
+    /** What the control draws around itself. */
     const drawnRing = (el: HTMLElement) => {
-      el.toggleAttribute("data-read");
-      const { outline, boxShadow } = getComputedStyle(el);
+      const [outline, boxShadow] = [styleOf(el, "outline"), styleOf(el, "box-shadow")];
       return { outline: /^(none|$)/.test(outline) ? "" : outline, shadow: boxShadow === "none" ? "" : boxShadow };
     };
     try {
@@ -96,7 +95,7 @@ describe("focus rings only for the keys", () => {
           const ring = focused.outline !== "" || (focused.shadow !== "" && focused.shadow !== rest.shadow);
           expect({ what, pointer, ring }).toEqual({ what, pointer, ring: !pointer });
           // A browser draws its own ring unless a rule says none; happy-dom draws none and leaves this empty.
-          if (pointer) expect([what, getComputedStyle(el).outlineStyle]).toEqual([what, "none"]);
+          if (pointer) expect([what, styleOf(el, "outline-style")]).toEqual([what, "none"]);
         }
       }
     } finally {

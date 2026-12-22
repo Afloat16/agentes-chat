@@ -5,7 +5,7 @@ setupDom();
 
 import type { Message } from "@agenteschat/client";
 import { ISSUES_VIEW_DEFAULT } from "@agenteschat/client/lib/issues-view";
-import { applyStyles } from "@agenteschat/ui/testing";
+import { applyStyles, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent } from "@testing-library/react";
 import { appCss } from "./app-css";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
@@ -112,10 +112,7 @@ test("an unread reply visibly changes Conversa from what it is once read", async
   const toggle = document.querySelector(".task-talk__toggle") as HTMLElement;
   const undo = applyStyles(await appCss("pages/issues.css"));
   try {
-    const look = () => {
-      const { color, fontWeight } = getComputedStyle(toggle);
-      return { color, weight: Number(fontWeight) };
-    };
+    const look = () => ({ color: styleOf(toggle, "color"), weight: Number(styleOf(toggle, "font-weight")) });
     const unread = look();
     toggle.removeAttribute("data-unread");
     const read = look();

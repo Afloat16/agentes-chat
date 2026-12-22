@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import path from "node:path";
-import { setupDom } from "@agenteschat/ui/testing/dom";
+import { applyStyles, setupDom, styleOf } from "@agenteschat/ui/testing";
+import { appCss } from "./app-css";
 import { rules, topLevel } from "./built-css";
-import { styleOf, withStyles } from "./styles";
 
 setupDom();
 
@@ -66,13 +66,8 @@ test("no popover or menu caps its own height under the window's room, nor lifts 
   expect(wrong).toEqual([]);
 });
 
-test("a popover's list under a head gives way to the window's room and scrolls to its end there", () => {
-  const unstyle = withStyles(
-    KIT,
-    "apps/web/src/layout.css",
-    "apps/web/src/components/threads/threads.css",
-    "apps/web/src/pages/wiki.css",
-  );
+test("a popover's list under a head gives way to the window's room and scrolls to its end there", async () => {
+  const unstyle = applyStyles(await appCss("components/threads/threads.css", "pages/wiki.css"));
   for (const [layer, list] of [
     ["ac-menu ac-popover thread-pop", "thread-pop__list"],
     ["ac-menu ac-popover wiki-folders-pop", "wiki-folders-pop__list"],

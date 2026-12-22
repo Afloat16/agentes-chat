@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { applyStyles, kitCss } from "../testing";
+import { applyStyles, kitCss, styleOf } from "../testing";
 import { setupDom } from "../testing/dom";
 
 setupDom();
@@ -101,9 +101,7 @@ describe("Button loading", () => {
   });
 
   test("the label's text never shows under the spinner, disabled or not, whatever the variant; the spinner does", async () => {
-    // The text fill inherits and wins over `color`; happy-dom reads it back only under a name of ours.
-    const css = (await kitCss()).replaceAll("-webkit-text-fill-color", "--text-fill");
-    const undo = applyStyles(css);
+    const undo = applyStyles(await kitCss());
     try {
       for (const variant of ["default", "primary", "agent", "danger", "ghost", "quiet", "well"] as const) {
         const { container, unmount } = render(
@@ -113,15 +111,15 @@ describe("Button loading", () => {
         );
         const button = container.querySelector("button") as HTMLButtonElement;
         const spinner = button.querySelector(".ac-btn__spinner") as HTMLElement;
-        const fill = (el: Element) =>
-          getComputedStyle(el).getPropertyValue("--text-fill") || getComputedStyle(el).color;
+        // The text fill wins over `color`.
+        const fill = (el: Element) => styleOf(el, "-webkit-text-fill-color") || styleOf(el, "color");
         for (const off of ["disabled", "aria-disabled", "neither"]) {
           button.disabled = off === "disabled";
           button.toggleAttribute("aria-disabled", false);
           if (off === "aria-disabled") button.setAttribute("aria-disabled", "true");
           expect([variant, off, fill(button)]).toEqual([variant, off, "transparent"]);
           expect(fill(spinner)).not.toBe("transparent");
-          expect(getComputedStyle(spinner).color).toMatch(/^#|^rgb/);
+          expect(styleOf(spinner, "color")).toMatch(/^#|^rgb/);
         }
         unmount();
       }
