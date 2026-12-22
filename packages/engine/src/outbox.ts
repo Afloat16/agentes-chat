@@ -302,11 +302,22 @@ const turnKey = sql`coalesce(${outbox.orgId}::text, ${outbox.kind}) collate "C"`
 function claimWhere(db: Database, options: ClaimOptions, now: Date, filter: SQL, limit: number, cap?: number) {
   const leaseUntil = new Date(now.getTime() + (options.leaseMs ?? DEFAULT_LEASE_MS));
   const at = sql`${now.toISOString()}::timestamptz`;
-  const due = sql`((${outbox.status} = 'pending' and ${outbox.nextAttemptAt} <= ${at})
-      or (${outbox.status} = 'processing' and ${outbox.lockedUntil} < ${at} and not ${orphanedRunJobSql}))
+  const mine = sql`not (${outbox.status} = 'processing' and ${orphanedRunJobSql})
     and ${filter} and ${handledSql(options.kinds)}`;
-  // ponytail: every due job of the lane is read and sorted by workspace (the claim read them all before turns too: the
-  // due condition's two states can't come in order from the partial indexes); about 60 ms for 100,000 on PGlite. Past
+  const due = sql`((${outbox.status} = 'pending' and ${outbox.nextAttemptAt} <= ${at})
+      or (${outbox.status} = 'processing' and ${outbox.lockedUntil} < ${at})) and ${mine}`;
+  // Each state read alone, in the order of its own partial index, and only then filtered (`offset 0` keeps the two
+  // apart): a plain index scan. It clears the entries of finished jobs it walks past, which stay in these indexes until
+  // the next vacuum of a table that keeps every done job for days. As one condition Postgres reads bitmaps, which
+  // never clear any: each claim walked every job finished since that vacuum.
+  const dueJobs = sql`(
+      (select * from ${outbox} where ${outbox.status} = 'pending' and ${outbox.nextAttemptAt} <= ${at}
+        order by ${outbox.nextAttemptAt} offset 0)
+      union all
+      (select * from ${outbox} where ${outbox.status} = 'processing' and ${outbox.lockedUntil} < ${at}
+        order by ${outbox.lockedUntil} offset 0)
+    ) as ${outbox}`;
+  // ponytail: every due job of the lane is read and sorted by workspace; about 60 ms for 100,000 on PGlite. Past
   // backlogs like that, an index on (workspace, due) and a lateral per workspace.
   const room = limit * 2 + 64;
   // ponytail: the cap is checked as the claim ranks, not under its locks: workers claiming at the same instant may each
@@ -334,7 +345,7 @@ function claimWhere(db: Database, options: ClaimOptions, now: Date, filter: SQL,
           select * from (
             select ${outbox.id} as id, ${turnKey} as key, ${outbox.nextAttemptAt} as due_at,
               row_number() over (partition by ${turnKey} order by ${outbox.nextAttemptAt}, ${outbox.id}) as nth
-            from ${outbox} where ${due}
+            from ${dueJobs} where ${mine}
           ) c where c.nth <= ${room}
         ), turns as materialized (
           select c.id, c.due_at, coalesce(b.n, 0) + c.nth as turn
