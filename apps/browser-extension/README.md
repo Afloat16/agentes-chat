@@ -10,24 +10,35 @@ Use a workspace running this version of the app and server. The server applies t
 startup. For a development instance, see [Run it for development](../../CONTRIBUTING.md#run-it-for-development).
 The browser needs to reach the app over HTTPS or on this computer via HTTP on `localhost` or `127.0.0.1`.
 
-1. In your desktop browser, open **Settings → Devices → Connect a device → Browser**.
-2. Select **Add to Chrome**. The extension's page in the
+It connects to agentes.chat Cloud and to a server of your own alike.
+
+1. In the app, open **Settings → Devices → Connect a device → Browser extension**. **Settings → agentes.chat apps**
+   and the command menu (search for "extension") lead there too.
+2. Check the agents allowed on this device. Your agents start with access on. Switch off any you don't want here. They
+   act only on your own requests in your direct conversation.
+   - In the desktop app, select **Continue in the browser**. A page of your server opens in your browser. You don't need
+     to be signed in there.
+   - In the browser itself, select **Connect**.
+3. Without the extension, the page offers **Add to Chrome**. The extension's page in the
    [Chrome Web Store](https://chromewebstore.google.com/detail/agenteschat/kbpkamjgahkhjnilkigfbcejngjomeid)
-   opens in a new tab. Add it to the browser there. Chrome, Edge, Brave and the other Chromium browsers install it
-   from the same page. Edge first asks you to allow extensions from other stores. The link stays available during
-   setup, including while you connect with a code. On your phone, use **Copy extension link** to open it on your
-   computer.
-3. Go back to the app and select **I’ve installed it**. Open **agentes.chat** from the extensions menu.
-   Check the workspace and address and choose **Connect**.
-4. In the app, check the agents allowed on this device. Your agents start with access on; switch off any you
-   don't want here and save. They still act only on your own requests in your direct conversation.
+   opens in a new tab. Chrome, Edge, Brave and the other Chromium browsers install it from the same page. Edge first
+   asks you to allow extensions from other stores. Go back to the first tab, which goes on by itself.
+4. The extension opens beside the page. Check the workspace and the address, and choose **Connect** there. The browser is
+   ready as it connects.
+
+You can also start from the extension: open it, say where you use agentes.chat (type your server's address if it is your
+own) and it takes you to step 2.
 
 The toolbar shortcut is **Ctrl+Shift+Y** (**Command+Shift+Y** on macOS) when the browser has it available.
 Pin the icon for quicker access. With no side panel available, the extension tries to open a separate window.
 
-If the extension cannot see the open Devices dialog, select **Use a code** in the app. If you see **Generate
-code**, use that instead. Paste the entire entry into the extension. A code lasts five minutes and works
-once. Keep it private. You can also pair this way from a different device if the browser can reach the address.
+To connect a browser on another computer, select **Use a code** in the app and paste the entire entry (your server's
+address and a one-time code) into the extension, under **I have a code**. A code lasts five minutes and works once. Keep
+it private. On your phone, the app makes the code, and **Copy extension link** sends the extension to your computer.
+The code in **Open on another device** is a different one: it signs you in to your account.
+
+After connecting from the desktop app, **Ask in the app** and **Manage access** open that app. Its page in the
+browser also offers the same place there.
 
 ## Ask the agent to open a site
 

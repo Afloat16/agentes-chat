@@ -19,17 +19,26 @@ import { copyText } from "../shared/parts";
 import { DeviceNameField, StatusLine } from "./parts";
 import { useDeviceMutation, useDevices } from "./queries";
 
-/** A profile can be paired from the phone, but site and action confirmations stay in the browser itself. */
+/**
+ * A profile can be paired from the phone, but site and action confirmations stay in the browser itself. The agents go
+ * with the code, so the browser is ready as it connects.
+ */
 export function BrowserScreen({ profile }: { profile?: string }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const toast = useToast();
-  const make = useDeviceMutation((api, id, _: undefined) => api.devices.pairBrowser(id));
+  const make = useDeviceMutation((api, id, agentIds: string[]) => api.devices.pairBrowser(id, { agentIds }));
+  const [chosen, setChosen] = useState<string[]>();
   const pair = make.data;
   const now = useNow(pair ? 1000 : 60_000);
   const expired = !!pair && Date.parse(pair.expiresAt) <= now;
   const list = useDevices(pair && !expired ? LINK_POLL_MS : "browsers");
   const browser = list.data?.browsers?.find((b) => b.id === (profile ?? pair?.id));
+  // Empty from a server that doesn't take them with the code: they are chosen once the browser connects.
+  const agents = list.data?.browserAgents ?? [];
+  const offered = agents.map((a) => a.id);
+  // They start on, as on a browser connected by code alone: the person switches off the ones they don't want here.
+  const allowed = (chosen ?? offered).filter((id) => offered.includes(id));
   // The phone can't install it: the person opens the Chrome Web Store link on their computer.
   const copyStoreLink = async () => {
     const copied = await copyText(BROWSER_EXTENSION_STORE_URL, {
@@ -70,14 +79,20 @@ export function BrowserScreen({ profile }: { profile?: string }) {
               <Note icon={expired ? "x" : "globe"}>
                 {t(expired ? "devices.browser.expired" : "devices.browser.access")}
               </Note>
+              {agents.length ? (
+                <>
+                  <GroupedHeader>{t("devices.browser.agents")}</GroupedHeader>
+                  <AgentToggles agents={agents} allowed={allowed} onChange={setChosen} />
+                </>
+              ) : null}
               <Gap />
               <Button
                 variant="primary"
                 wide
                 label={t("devices.browser.generate")}
-                disabled={!can(org, "pair_computers")}
+                disabled={!can(org, "pair_computers") || !list.data || (agents.length > 0 && !allowed.length)}
                 loading={make.isPending}
-                onPress={() => make.mutate(undefined)}
+                onPress={() => make.mutate(allowed)}
               />
             </>
           )}
@@ -93,6 +108,32 @@ export function BrowserScreen({ profile }: { profile?: string }) {
         </>
       )}
     </SettingsPage>
+  );
+}
+
+/** The agents that may use a browser of the person's. */
+function AgentToggles({
+  agents,
+  allowed,
+  onChange,
+}: {
+  agents: NonNullable<DevicesList["browserAgents"]>;
+  allowed: string[];
+  onChange: (ids: string[]) => void;
+}) {
+  return (
+    <GroupedList>
+      {agents.map((a) => (
+        <GroupedRow
+          key={a.id}
+          label={a.name}
+          leading={<Face who={{ type: "agent", id: a.id }} size={26} live={false} />}
+          labelLines={2}
+          toggle={allowed.includes(a.id)}
+          onPress={() => onChange(allowed.includes(a.id) ? allowed.filter((id) => id !== a.id) : [...allowed, a.id])}
+        />
+      ))}
+    </GroupedList>
   );
 }
 
@@ -143,20 +184,7 @@ function Profile({ browser, list }: { browser: PersonalBrowser; list: DevicesLis
         </GroupedList>
         <GroupedHeader>{t("devices.browser.agents")}</GroupedHeader>
         {list.browserAgents?.length ? (
-          <GroupedList>
-            {list.browserAgents.map((a) => (
-              <GroupedRow
-                key={a.id}
-                label={a.name}
-                leading={<Face who={{ type: "agent", id: a.id }} size={26} live={false} />}
-                labelLines={2}
-                toggle={agents.includes(a.id)}
-                onPress={() =>
-                  setAgents((ids) => (ids.includes(a.id) ? ids.filter((id) => id !== a.id) : [...ids, a.id]))
-                }
-              />
-            ))}
-          </GroupedList>
+          <AgentToggles agents={list.browserAgents} allowed={agents} onChange={setAgents} />
         ) : (
           <GroupedFooter>{t("devices.browser.empty")}</GroupedFooter>
         )}

@@ -378,6 +378,34 @@ describe("in the browser, for the app", () => {
     }
   });
 
+  test("the browser extension's way to the app: the conversation opens there, or here without the app", async () => {
+    const assign = recordAssign();
+    const org = "0197f0a2-5b1c-7c3e-9a10-2f4b6c8d0e12";
+    const agent = "0197f0a2-6d2e-7f41-8b20-3a5c7d9e1f34";
+    const link = (query: Record<string, string>) => `agenteschat://desktop/signed-in?${new URLSearchParams(query)}`;
+    const server = window.location.origin;
+    try {
+      for (const [query, here] of [
+        [{ server, org, agent }, `/org/${org}/dm/agent/${agent}`],
+        [{ server, org }, `/org/${org}/settings/devices`],
+        [{ server: "https://other.example.com", org, agent }, undefined],
+        [{ server, org: "../admin" }, undefined],
+      ] as const) {
+        await renderApp(`/desktop/back#${encodeURIComponent(link(query))}`, {
+          api: createFakeApi(seedState({ me: null })),
+        });
+        await settle(3);
+        expect(assign.urls.at(-1)).toBe(link(query));
+        expect(screen().queryByRole("link", { name: "Abrir neste navegador" })?.getAttribute("href") ?? undefined).toBe(
+          here,
+        );
+        cleanup();
+      }
+    } finally {
+      assign.restore();
+    }
+  });
+
   test("the tab closes as the app comes forward, never on the blur of the browser's own question", async () => {
     const assign = recordAssign();
     const closed = spyOn(window, "close").mockImplementation(() => undefined);

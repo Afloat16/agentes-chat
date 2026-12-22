@@ -231,7 +231,7 @@ function Chooser({
                       option(
                         "browser",
                         <FlowMark step="browser" />,
-                        t("devices.browser.title"),
+                        t("devices.browser.extension"),
                         t("devices.browser.line"),
                       ),
                     ]

@@ -1616,6 +1616,9 @@
   "auth.desktop.openApp": {
     "value": "Open the app"
   },
+  "auth.desktop.openHere": {
+    "value": "Open in this browser"
+  },
   "auth.desktop.expired": {
     "value": "This request expired."
   },
@@ -6182,6 +6185,12 @@
   },
   "appsDownload.phoneText": {
     "value": "Notifications in your pocket, to answer from anywhere."
+  },
+  "appsDownload.browser": {
+    "value": "Browser"
+  },
+  "appsDownload.browserText": {
+    "value": "The Chrome extension. Your agents work in the tabs you share with them."
   },
   "appsDownload.testFlight": {
     "value": "TestFlight"
@@ -31040,6 +31049,9 @@
   "palette.vaultKeywords": {
     "value": "password login key secret credential vault cofre senha"
   },
+  "palette.extensionKeywords": {
+    "value": "browser extension chrome edge brave chromium"
+  },
   "palette.themeOption": {
     "value": "Theme: {{theme}}"
   },
@@ -45844,6 +45856,9 @@
   "devices.browser.title": {
     "value": "Browser"
   },
+  "devices.browser.extension": {
+    "value": "Browser extension"
+  },
   "devices.browser.line": {
     "value": "Share selected tabs with your agents in Chrome or another Chromium browser."
   },
@@ -45868,6 +45883,66 @@
   "devices.browser.useCode": {
     "value": "Use a code"
   },
+  "devices.browser.go": {
+    "value": "Connect"
+  },
+  "devices.browser.inBrowser": {
+    "value": "Continue in the browser"
+  },
+  "devices.browser.inBrowserText": {
+    "value": "Confirm on the page that opened."
+  },
+  "devices.browser.again": {
+    "value": "Open again"
+  },
+  "devices.browser.confirmHere": {
+    "value": "Confirm in the extension"
+  },
+  "devices.browser.confirmText": {
+    "value": "It opened beside this page, with this server’s address."
+  },
+  "devices.browser.open": {
+    "value": "Open the extension"
+  },
+  "devices.browser.busy": {
+    "value": "This browser is already connected"
+  },
+  "devices.browser.busyText": {
+    "value": "To use it in another workspace, disconnect it in the extension’s settings."
+  },
+  "devices.browser.another": {
+    "value": "Connect another browser"
+  },
+  "devices.browser.page.title": {
+    "value": "Connect this browser"
+  },
+  "devices.browser.page.install": {
+    "value": "Add the extension to this browser"
+  },
+  "devices.browser.page.installText": {
+    "value": "Come back to this tab after installing. It goes on by itself."
+  },
+  "devices.browser.page.chrome": {
+    "value": "Open this page in Chrome"
+  },
+  "devices.browser.page.chromeText": {
+    "value": "The extension also works in Edge, Brave and other Chromium browsers."
+  },
+  "devices.browser.page.copy": {
+    "value": "Copy link"
+  },
+  "devices.browser.page.app": {
+    "value": "Go on in the app"
+  },
+  "devices.browser.page.appText": {
+    "value": "In Devices, choose which agents can use this browser."
+  },
+  "devices.browser.page.signIn": {
+    "value": "Sign in here"
+  },
+  "devices.browser.page.doneText": {
+    "value": "You can go back to the app and ask there."
+  },
   "devices.browser.private": {
     "value": "The agent works only in the tabs it opens or you share."
   },
@@ -45878,13 +45953,22 @@
     "value": "Open the agentes.chat extension in the browser profile you want to connect."
   },
   "devices.browser.paste": {
-    "value": "Paste this code into the extension within 5 minutes. It works once. Keep it private."
+    "value": "Open agentes.chat in the browser’s extensions menu and paste this within 5 minutes. It’s this server’s address and a one-time code. Keep it private."
+  },
+  "devices.browser.https": {
+    "value": "The extension needs this server on an https address."
   },
   "devices.browser.expired": {
     "value": "This code expired. Generate another one."
   },
   "devices.browser.choose": {
     "value": "Choose your agents"
+  },
+  "devices.browser.ready": {
+    "value": "Browser connected"
+  },
+  "devices.browser.talk": {
+    "value": "Talk to {{name}}"
   },
   "devices.browser.agents": {
     "value": "Allowed agents"

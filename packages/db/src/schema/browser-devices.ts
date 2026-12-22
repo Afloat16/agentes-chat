@@ -18,6 +18,8 @@ export const browserDevices = pgTable(
     pairExpiresAt: timestamp({ withTimezone: true }),
     lastSeenAt: timestamp({ withTimezone: true }),
     paused: boolean().notNull().default(false),
+    /** Its code was made in the desktop app: that is where the owner is signed in, so the extension opens that app. */
+    desktopApp: boolean().notNull().default(false),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

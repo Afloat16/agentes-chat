@@ -65,7 +65,12 @@ export function browserDeviceSettings(deps: AppDeps) {
       tags,
       security,
       summary: "Create a one-use browser pairing code, good for five minutes",
-      request: { params: OrgParams, body: body(z.object({})) },
+      description:
+        "`agentIds`: the agents the browser is connected for, each one the person can talk to and that has browser access. Left out, every such agent. `desktopApp`: made in the desktop app, so the extension opens that app instead of the web app.",
+      request: {
+        params: OrgParams,
+        body: body(z.object({ agentIds: z.array(z.uuid()).max(100).optional(), desktopApp: z.boolean().optional() })),
+      },
       responses: {
         201: json(z.object({ id: z.uuid(), code: z.string(), server: z.string(), expiresAt: z.string() })),
         ...errors,
@@ -79,7 +84,8 @@ export function browserDeviceSettings(deps: AppDeps) {
       }
       const server = await requestBaseUrl(deps, c.req.raw.headers);
       c.header("Cache-Control", "no-store");
-      return c.json({ server, ...(await createBrowserPairing(db, c.req.valid("param").orgId, userId)) }, 201);
+      const { orgId } = c.req.valid("param");
+      return c.json({ server, ...(await createBrowserPairing(db, orgId, userId, c.req.valid("json"))) }, 201);
     },
   );
   app.openapi(
@@ -126,6 +132,7 @@ const Browser = z.object({
   workspace: z.string(),
   orgId: z.uuid(),
   agents: z.array(Agent),
+  desktopApp: z.boolean().optional(),
 });
 const Domains = z.array(z.string()).nullable();
 const Offer = z.object({

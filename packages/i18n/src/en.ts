@@ -729,6 +729,8 @@ export const en = {
       back: "Going back to the app.",
       /** The button that opens the desktop app when the browser didn't, or the person dismissed its question. */
       openApp: "Open the app",
+      /** Under openApp: the same page in this browser, for a computer without the app. */
+      openHere: "Open in this browser",
       expired: "This request expired.",
       expiredLead: "Go back to the app and choose {{provider}} again.",
       handover: "Signing in with your account from the other device…",
@@ -2808,6 +2810,8 @@ export const en = {
     howTo: "How to install",
     phone: "Phone",
     phoneText: "Notifications in your pocket, to answer from anywhere.",
+    browser: "Browser",
+    browserText: "The Chrome extension. Your agents work in the tabs you share with them.",
     /** The iPhone app's public beta, only on agentes.chat's own servers. */
     testFlight: "TestFlight",
     googlePlay: "Google Play",
@@ -13919,6 +13923,8 @@ export const en = {
     keysKeywords: "model ai api key plan claude codex chatgpt provider",
     /** Finds the Vault in ⌘K: what it keeps, in this language, with the English and Portuguese words people also type. */
     vaultKeywords: "password login key secret credential vault cofre senha",
+    /** Settings › Devices and agentes.chat apps: where the browser extension is found. */
+    extensionKeywords: "browser extension chrome edge brave chromium",
     themeOption: "Theme: {{theme}}",
     themeKeywords: "theme appearance light dark night mode",
     accountKeywords: "theme appearance light dark night mode language idioma",
@@ -20139,6 +20145,8 @@ export const en = {
   devices: {
     browser: {
       title: "Browser",
+      /** The way in to connect one, in Connect a device: people look for the extension by that name. */
+      extension: "Browser extension",
       line: "Share selected tabs with your agents in Chrome or another Chromium browser.",
       connect: "Connect a browser",
       /** Opens the extension's page in the Chrome Web Store in a new tab, whose own button says the same. */
@@ -20148,12 +20156,45 @@ export const en = {
       confirm: "Open agentes.chat",
       toolbar: "In the browser’s extensions menu, select agentes.chat and click Connect.",
       useCode: "Use a code",
+      /** The one button when the extension is in this browser: it opens beside the page, and the person confirms there. */
+      go: "Connect",
+      /** From the desktop app: opens a page of this server in the person's browser, which connects it. Also that step's title. */
+      inBrowser: "Continue in the browser",
+      inBrowserText: "Confirm on the page that opened.",
+      again: "Open again",
+      confirmHere: "Confirm in the extension",
+      confirmText: "It opened beside this page, with this server’s address.",
+      open: "Open the extension",
+      /** The extension here is connected already, to this workspace or another. */
+      busy: "This browser is already connected",
+      busyText: "To use it in another workspace, disconnect it in the extension’s settings.",
+      another: "Connect another browser",
+      /** The page in the browser itself (`/connect/browser`), for a person signed in to the desktop app alone. */
+      page: {
+        title: "Connect this browser",
+        install: "Add the extension to this browser",
+        installText: "Come back to this tab after installing. It goes on by itself.",
+        chrome: "Open this page in Chrome",
+        chromeText: "The extension also works in Edge, Brave and other Chromium browsers.",
+        copy: "Copy link",
+        app: "Go on in the app",
+        appText: "In Devices, choose which agents can use this browser.",
+        signIn: "Sign in here",
+        doneText: "You can go back to the app and ask there.",
+      },
       private: "The agent works only in the tabs it opens or you share.",
       generate: "Generate code",
       setup: "Open the agentes.chat extension in the browser profile you want to connect.",
-      paste: "Paste this code into the extension within 5 minutes. It works once. Keep it private.",
+      /** Under the text to copy: this server's address and the code, so it reads as an address first. */
+      paste:
+        "Open agentes.chat in the browser’s extensions menu and paste this within 5 minutes. It’s this server’s address and a one-time code. Keep it private.",
+      /** On a server people open at a plain http address: the extension refuses it. A link to how follows. */
+      https: "The extension needs this server on an https address.",
       expired: "This code expired. Generate another one.",
       choose: "Choose your agents",
+      /** The extension used the code: the browser is connected, with the agents chosen before. */
+      ready: "Browser connected",
+      talk: "Talk to {{name}}",
       agents: "Allowed agents",
       access: "Ask in a direct message. The agent opens the sites it needs and you can take over at any time.",
       none: "No agents allowed",

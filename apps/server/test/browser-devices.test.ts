@@ -43,8 +43,8 @@ async function setup() {
   await grantScopes(t.db, orgId, agentId, [{ connectionId: null, scope: "browser:use" }]);
   const path = `/api/app/organizations/${orgId}/devices`;
   const pairPath = `${path}/browsers`;
-  const issue = async () =>
-    read<{ id: string; code: string; server: string; expiresAt: string }>(await owner(pairPath, { json: {} }), 201);
+  const issue = async (choice: { agentIds?: string[]; desktopApp?: boolean } = {}) =>
+    read<{ id: string; code: string; server: string; expiresAt: string }>(await owner(pairPath, { json: choice }), 201);
   const redeem = (code: string) => client()("pair", { code, name: "Work" });
   const pair = async () => {
     const { id, code } = await issue();
@@ -114,6 +114,45 @@ test("pair once, on for the owner's agents, and keep browser names and tokens pr
   expect((await redeem(expired.code)).status).toBe(401);
 });
 
+test("a code carries the agents its owner chose, so the browser connects ready for them", async () => {
+  const { owner, orgId, agentId, issue, redeem, list, pairPath } = await setup();
+  // Offered before there is any browser: the choice comes first.
+  const before = await list();
+  expect(before.browsers).toEqual([]);
+  expect(before.browserAgents.map((a) => a.id)).toContain(agentId);
+  // An agent without browser access can't come in by the code either, and no code is made for the refused choice.
+  const other = await read<{ id: string }>(
+    await owner(`/api/app/organizations/${orgId}/agents`, { json: { name: "Mel", handle: "mel" } }),
+    201,
+  );
+  const noBrowser = [{ scope: "deny:personal_browser", connectionId: null }];
+  await grantScopes(t.db, orgId, other.id, noBrowser);
+  expect((await owner(pairPath, { json: { agentIds: [agentId, other.id] } })).status).toBe(403);
+  expect(await t.db.select().from(schema.browserDevices)).toEqual([]);
+
+  const paired = async (choice: Parameters<typeof issue>[0]) =>
+    read<{ token: string; browser: PairedBrowser }>(await redeem((await issue(choice)).code));
+  const { token, browser: ready } = await paired({ agentIds: [agentId, agentId], desktopApp: true });
+  expect(ready).toMatchObject({ agents: [{ id: agentId, name: "Dev" }], desktopApp: true });
+  expect(await read<PairedBrowser>(await client(token)("status"))).toMatchObject({
+    agents: [{ id: agentId }],
+    desktopApp: true,
+  });
+  expect((await list()).browsers).toMatchObject([{ id: ready.id, agentIds: [agentId] }]);
+
+  // The choice holds for its own code: a replaced one leaves nothing behind for the next.
+  await issue({ agentIds: [agentId], desktopApp: true });
+  const plain = (await paired({ agentIds: [] })).browser;
+  expect(plain.agents).toEqual([]);
+  expect(plain).not.toHaveProperty("desktopApp");
+
+  // An agent that lost its browser access before the code was used doesn't come in.
+  const late = await issue({ agentIds: [agentId] });
+  await grantScopes(t.db, orgId, agentId, noBrowser);
+  const { browser: without } = await read<{ browser: PairedBrowser }>(await redeem(late.code));
+  expect(without.agents).toEqual([]);
+});
+
 async function chatting() {
   const fixture = await setup();
   const { orgId, agentId } = fixture;
@@ -152,6 +191,16 @@ async function chatting() {
     (await read<{ offer: BrowserOffer | null }>(await extension("poll", { wait }))).offer;
   return { ...fixture, ...device, ctx, invoke, poll };
 }
+
+test("an agent chosen with a code sees no browser until the code is used", async () => {
+  const { issue, redeem, agentId, browser, invoke } = await chatting();
+  const { id, code } = await issue({ agentIds: [agentId] });
+  const devices = async () => (await invoke({ action: "devices" })).content;
+  expect(await devices()).toContain(browser.id);
+  expect(await devices()).not.toContain(id);
+  expect((await redeem(code)).status).toBe(200);
+  expect(await devices()).toContain(id);
+});
 
 for (const action of ["resetting the workspace", "deleting the agent"]) {
   test(`${action} keeps the browser paired but removes the grant and pending action`, async () => {

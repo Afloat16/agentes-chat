@@ -151,6 +151,8 @@ export const STORAGE_KEYS = {
   newAgentDraft: "agentes.newAgent.draft",
   /** In `sessionStore`: the last page this tab showed outside a flow, where the flow's exits go (lib/return-to.ts). */
   flowReturn: "agentes.flow.return",
+  /** In `sessionStore`: the browser this tab was opened to connect (lib/browser-extension.ts), kept through a reload. */
+  browserInvite: "agentes.browserInvite",
   /** In `sessionStore`: my messages waiting for the connection (the shared `outbox`), kept through a reload. */
   outbox: "agentes.outbox",
   /** In `sessionStore`: this tab is loading again as another of the browser's accounts (lib/accounts.ts, ADR 0183). */

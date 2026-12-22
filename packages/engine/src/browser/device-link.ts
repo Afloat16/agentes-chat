@@ -68,6 +68,8 @@ export async function browsersForRun(db: Database, ctx: Run, deviceId?: string) 
       and(
         eq(grants.orgId, orgId),
         eq(grants.agentId, agentId),
+        // A code's grants wait for the browser it is for.
+        isNull(devices.pairExpiresAt),
         deviceId ? eq(devices.id, deviceId) : undefined,
         eq(channels.kind, "dm"),
         eq(channels.dmKey, sql`'a:' || ${agents.id}::text || '|u:' || ${devices.ownerUserId}`),

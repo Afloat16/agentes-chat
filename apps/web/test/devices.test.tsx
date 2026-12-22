@@ -192,9 +192,9 @@ describe("Settings › Devices", () => {
     expect(store()).toBeTruthy();
     const issue = api.devices.pairBrowser;
     const pending = Promise.withResolvers<void>();
-    api.devices.pairBrowser = async (orgId) => {
+    api.devices.pairBrowser = async (orgId, input) => {
       await pending.promise;
-      return issue(orgId);
+      return issue(orgId, input);
     };
     await click(screen().getByRole("button", { name: "Generate code" }));
     await click(screen().getByRole("button", { name: "Back" }));
@@ -206,6 +206,77 @@ describe("Settings › Devices", () => {
     expect(calls(state, "devices.pairBrowser")).toHaveLength(2);
   });
 
+  const profile = {
+    id: "browser-pair",
+    name: "Office",
+    agentIds: [] as string[],
+    online: true,
+    paused: false,
+    lastSeenAt: null,
+  };
+  const pairedWith = (state: Parameters<typeof calls>[0]) => calls(state, "devices.pairBrowser").map((c) => c.args[1]);
+
+  test("the agents come before the code and go with it, so the extension's side has nothing left to choose", async () => {
+    const { state, devices, services } = await open(`/org/${ORG_ID}/settings/devices`, (d) =>
+      d.set({
+        devices: [],
+        requests: [],
+        browsers: [],
+        browserAgents: [
+          { id: "guide", name: "Guide" },
+          { id: "writer", name: "Writer" },
+        ],
+      }),
+    );
+    await click(screen().getByRole("button", { name: "Connect a device" }));
+    await click(screen().getByRole("button", { name: /^Browser/ }));
+    await click(screen().getByRole("button", { name: "I’ve installed it" }));
+    const dialog = () => within(screen().getByRole("dialog"));
+    expect(calls(state, "devices.pairBrowser")).toHaveLength(0);
+    // Every agent starts on, and a browser with none has nobody to work in it.
+    for (const name of ["Guide", "Writer"]) {
+      expect(dialog().getByRole("switch", { name }).getAttribute("aria-checked")).toBe("true");
+      await click(dialog().getByRole("switch", { name }));
+    }
+    expect(dialog().getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(true);
+    await click(dialog().getByRole("switch", { name: "Guide" }));
+    await click(dialog().getByRole("button", { name: "Continue" }));
+    expect(screen().getByRole("dialog").textContent).toContain("https://example.com acbp_");
+
+    // Back with the same choice keeps the code that may be on the clipboard. Another choice is another code.
+    await click(dialog().getByRole("button", { name: "Back" }));
+    await click(dialog().getByRole("button", { name: "Continue" }));
+    expect(pairedWith(state)).toEqual([{ agentIds: ["guide"], desktopApp: false }]);
+    await click(dialog().getByRole("button", { name: "Back" }));
+    await click(dialog().getByRole("switch", { name: "Writer" }));
+    await click(dialog().getByRole("switch", { name: "Guide" }));
+    await click(dialog().getByRole("button", { name: "Continue" }));
+    expect(pairedWith(state)[1]).toEqual({ agentIds: ["writer"], desktopApp: false });
+
+    devices.set({ ...devices.list(), browsers: [{ ...profile, agentIds: ["writer"] }] });
+    await refetch(services);
+    expect(dialog().getByRole("status").textContent).toBe("Browser connected");
+    expect(dialog().queryByRole("switch")).toBeNull();
+    expect(dialog().getByRole("link", { name: "Talk to Writer" }).getAttribute("href")).toBe(
+      `/org/${ORG_ID}/dm/agent/writer`,
+    );
+    await click(dialog().getAllByRole("button", { name: "Close" }).at(-1) as HTMLElement);
+    expect(screen().queryByRole("dialog")).toBeNull();
+  });
+
+  test("a server at a plain http address says what the extension needs, before anyone installs it", async () => {
+    const path = `/org/${ORG_ID}/settings/devices`;
+    servedAt(`http://192.168.0.20:3000${path}`);
+    const { state } = await open(path);
+    await click(screen().getByRole("button", { name: "Connect a device" }));
+    await click(screen().getByRole("button", { name: /^Browser/ }));
+    const dialog = within(screen().getByRole("dialog"));
+    expect(screen().getByRole("dialog").textContent).toContain("https address");
+    expect(dialog.queryByRole("link", { name: "Add to Chrome" })).toBeNull();
+    expect(dialog.queryByRole("button", { name: "I’ve installed it" })).toBeNull();
+    expect(calls(state, "devices.pairBrowser")).toHaveLength(0);
+  });
+
   test("one browser code opens only its profile, then lets the owner choose an agent and disconnect", async () => {
     const { state, devices, services } = await open(`/org/${ORG_ID}/settings/devices`);
     await click(screen().getByRole("button", { name: "Connect a device" }));
@@ -213,19 +284,16 @@ describe("Settings › Devices", () => {
     await click(screen().getByRole("button", { name: "I’ve installed it" }));
     expect(screen().getByRole("dialog").textContent).toContain("https://example.com acbp_");
     expect(calls(state, "devices.pairBrowser")).toHaveLength(1);
-    const profile = {
-      id: "unrelated",
-      name: "Office",
-      agentIds: [] as string[],
-      online: true,
-      paused: false,
-      lastSeenAt: null,
+    const list = {
+      devices: [],
+      requests: [],
+      browserAgents: [{ id: "guide", name: "Guide" }],
+      browsers: [{ ...profile, id: "unrelated" }],
     };
-    const list = { devices: [], requests: [], browserAgents: [{ id: "guide", name: "Guide" }], browsers: [profile] };
     devices.set(list);
     await refetch(services);
     expect(screen().getByRole("dialog").textContent).toContain("acbp_");
-    devices.set({ ...list, browsers: [{ ...profile, id: "browser-pair" }] });
+    devices.set({ ...list, browsers: [profile] });
     await refetch(services);
     const dialog = within(screen().getByRole("dialog", { name: "Choose your agents" }));
     const grant = dialog.getByRole("switch", { name: "Guide" });
@@ -574,7 +642,7 @@ describe("Connect a device", () => {
       "This computer",
       "Another computer",
       "A server or VPS",
-      "Browser",
+      "Browser extension",
     ]);
     // Served over plain http here: the app wouldn't take a link to it, so this computer gets its one line.
     await click(screen().getByRole("button", { name: /This computer/ }));

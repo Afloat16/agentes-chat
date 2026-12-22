@@ -1589,7 +1589,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         }),
     },
     devices: {
-      pairBrowser: (orgId) => request<BrowserPairing>(`${org(orgId)}/devices/browsers`, { json: {} }),
+      pairBrowser: (orgId, input = {}) => request<BrowserPairing>(`${org(orgId)}/devices/browsers`, { json: input }),
       updateBrowser: (orgId, id, input) =>
         request<void>(`${org(orgId)}/devices/browsers/${enc(id)}`, { method: "PATCH", json: input }),
       removeBrowser: (orgId, id) => request<void>(`${org(orgId)}/devices/browsers/${enc(id)}`, { method: "DELETE" }),

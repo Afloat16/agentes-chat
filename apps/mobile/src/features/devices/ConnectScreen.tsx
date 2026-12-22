@@ -79,7 +79,7 @@ export function ConnectScreen({
         {browsers ? (
           <GroupedRow
             icon="globe"
-            label={t("devices.browser.title")}
+            label={t("devices.browser.extension")}
             sub={t("devices.browser.line")}
             chevron
             onPress={() => openConnect("browser")}

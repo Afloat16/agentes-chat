@@ -1,4 +1,5 @@
 import type {
+  BrowserPairingInput,
   ComputerDevice,
   ComputerDeviceInput,
   DeviceAudience,
@@ -75,7 +76,11 @@ const phoneEdit = (orgId: string, id: string, change: (p: PhoneDevice) => PhoneD
 
 export function usePairBrowser(orgId: string) {
   const api = useApi();
-  return useMutation({ mutationFn: () => api.devices.pairBrowser(orgId), gcTime: 0, meta: { silent: true } });
+  return useMutation({
+    mutationFn: (input: BrowserPairingInput) => api.devices.pairBrowser(orgId, input),
+    gcTime: 0,
+    meta: { silent: true },
+  });
 }
 export function useUpdateBrowser(orgId: string) {
   const api = useApi();

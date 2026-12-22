@@ -3305,6 +3305,13 @@
       "when": 1797957476704,
       "tag": "0498_file_uploads",
       "breakpoints": true
+    },
+    {
+      "idx": 502,
+      "version": "7",
+      "when": 1797961369539,
+      "tag": "0502_browser_desktop_app",
+      "breakpoints": true
     }
   ]
 }

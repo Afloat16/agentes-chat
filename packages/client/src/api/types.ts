@@ -10675,6 +10675,13 @@ export interface PersonalBrowser {
   lastSeenAt: string | null;
 }
 
+/** What a browser's code is made with: the agents it connects for, and whether the desktop app made it. */
+export interface BrowserPairingInput {
+  agentIds?: string[];
+  /** The extension then opens the desktop app, where its person is signed in, instead of the web app. */
+  desktopApp?: boolean;
+}
+
 export interface BrowserPairing {
   id: string;
   server: string;

@@ -137,12 +137,33 @@ export async function listPersonalBrowsers(db: Database, orgId: string, userId: 
   }
   return {
     browsers: [...seen.values()],
-    browserAgents: rows.length && can(member, "pair_computers") ? await eligible(db, member, userId) : [],
+    // Without a browser yet too: its agents are chosen before its code is made.
+    browserAgents: can(member, "pair_computers") ? await eligible(db, member, userId) : [],
   };
 }
 
-export async function createBrowserPairing(db: Database, orgId: string, userId: string) {
-  await requireChangePermission(db, userId, orgId, "pair_computers");
+/** The agents the person may choose, each once. One they can't is refused, so a stale list never grants less than shown. */
+async function chosenAgents(db: Executor, member: Membership, userId: string, agentIds: string[]) {
+  const ids = [...new Set(agentIds)];
+  if (!ids.length) return ids;
+  const allowed = new Set((await eligible(db, member, userId)).map((a) => a.id));
+  if (ids.some((id) => !allowed.has(id))) throw new ForbiddenError();
+  return ids;
+}
+
+/**
+ * A code its owner makes in the app, good once and for five minutes. It carries the agents they chose there, so the
+ * browser is ready as it connects, with nothing left to do back in the app. An app that names none (one from before the
+ * choice) gives every agent its owner may: only the owner's own request in their DM drives a browser (ADR 0303 §2).
+ * `desktopApp`: made in the desktop app.
+ */
+export async function createBrowserPairing(
+  db: Database,
+  orgId: string,
+  userId: string,
+  { agentIds, desktopApp = false }: { agentIds?: string[]; desktopApp?: boolean } = {},
+) {
+  const member = await requireChangePermission(db, userId, orgId, "pair_computers");
   const code = `acbp_${randomToken()}`;
   const expiresAt = new Date(Date.now() + PAIR_MS);
   const id = await db.transaction(async (tx) => {
@@ -158,9 +179,13 @@ export async function createBrowserPairing(db: Database, orgId: string, userId: 
       .where(and(eq(devices.orgId, orgId), eq(devices.ownerUserId, userId), isNotNull(devices.pairExpiresAt)));
     const [created] = await tx
       .insert(devices)
-      .values({ orgId, ownerUserId: userId, pairExpiresAt: expiresAt, tokenHash: sha256(code) })
+      .values({ orgId, ownerUserId: userId, pairExpiresAt: expiresAt, tokenHash: sha256(code), desktopApp })
       .returning({ id: devices.id });
     if (!created) throw new Error("Could not create browser pairing");
+    const ids = agentIds
+      ? await chosenAgents(tx, member, userId, agentIds)
+      : (await eligible(tx, member, userId)).map((a) => a.id);
+    if (ids.length) await tx.insert(grants).values(ids.map((agentId) => ({ orgId, deviceId: created.id, agentId })));
     return created.id;
   });
   return { id, code, expiresAt: expiresAt.toISOString() };
@@ -182,6 +207,12 @@ function audit(db: Executor, device: BrowserDeviceRow, action: string, details?:
   });
 }
 
+/** What the extension knows of itself: its name, its workspace and the agents its owner gave it. */
+function pairedView(device: BrowserDeviceRow, member: Membership, agents: PairedBrowser["agents"]): PairedBrowser {
+  const { id, name, orgId, desktopApp } = device;
+  return { id, name, orgId, workspace: member.orgName, agents, ...(desktopApp ? { desktopApp } : {}) };
+}
+
 export async function pairBrowser(deps: BrowserDeviceDeps, code: string, name: string) {
   const token = `acbd_${randomToken(32)}`;
   const result = await deps.db.transaction(async (tx) => {
@@ -197,27 +228,14 @@ export async function pairBrowser(deps: BrowserDeviceDeps, code: string, name: s
       .returning();
     if (!device) throw new UnauthorizedError("The pairing code is invalid or expired");
     const member = await requireChangePermission(tx, device.ownerUserId, device.orgId, "pair_computers");
-    // On by default for the owner's agents. Only the owner's own request in their DM still drives it (ADR 0303 §2).
-    const agents = await eligible(tx, member, device.ownerUserId);
-    if (agents.length)
-      await tx
-        .insert(grants)
-        .values(agents.map((a) => ({ orgId: device.orgId, deviceId: device.id, agentId: a.id })))
-        .onConflictDoNothing();
-    await audit(tx, device, "paired", { agentIds: agents.map((a) => a.id) });
-    return { device, workspace: member.orgName, agents };
+    // The agents chosen with the code, but one that lost its browser access or its owner's reach since.
+    const browser = pairedView(device, member, await eligible(tx, member, device.ownerUserId, device.id));
+    const agentIds = browser.agents.map((a) => a.id);
+    await audit(tx, device, "paired", agentIds.length ? { agentIds } : undefined);
+    return { device, browser };
   });
   await notifyBrowser(deps, result.device);
-  return {
-    token,
-    browser: {
-      id: result.device.id,
-      name: result.device.name,
-      workspace: result.workspace,
-      orgId: result.device.orgId,
-      agents: result.agents,
-    } satisfies PairedBrowser,
-  };
+  return { token, browser: result.browser };
 }
 
 export async function authenticateBrowser(db: Database, token: string): Promise<BrowserDeviceRow> {
@@ -232,9 +250,9 @@ export async function authenticateBrowser(db: Database, token: string): Promise<
 }
 
 export async function pairedBrowser(db: Database, device: BrowserDeviceRow): Promise<PairedBrowser> {
-  const { orgId, ownerUserId, id, name } = device;
+  const { orgId, ownerUserId, id } = device;
   const member = await requireChangePermission(db, ownerUserId, orgId, "pair_computers");
-  return { id, name, orgId, workspace: member.orgName, agents: await eligible(db, member, ownerUserId, id) };
+  return pairedView(device, member, await eligible(db, member, ownerUserId, id));
 }
 
 export async function updatePersonalBrowser(
@@ -260,9 +278,7 @@ export async function updatePersonalBrowser(
         .where(and(eq(devices.orgId, orgId), eq(devices.id, id)));
     }
     if (patch.agentIds) {
-      const ids = [...new Set(patch.agentIds)];
-      const allowed = new Set((await eligible(tx, member, userId)).map((a) => a.id));
-      if (ids.some((agentId) => !allowed.has(agentId))) throw new ForbiddenError();
+      const ids = await chosenAgents(tx, member, userId, patch.agentIds);
       // Removing a grant also cancels its pending command. A rename must not interrupt a task.
       await tx
         .delete(grants)
