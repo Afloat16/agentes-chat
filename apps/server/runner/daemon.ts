@@ -478,6 +478,8 @@ export interface DaemonOptions {
   executors?: () => RunnerInfo["executors"];
   /** App mode: takes the login shell's PATH again before "Check again" looks for the coding CLIs. */
   refreshPath?: () => void;
+  /** Tests: this computer's model and kind of box, and when they land. */
+  device?: () => Promise<MachineDevice>;
   /** Tests: how the coding CLIs' looks run (the background cache stays real). */
   executorRun?: ExecutorRun;
   /** Tests (system mode): how a CLI's `--version` runs as the agents (`agentsReach`). */
@@ -712,9 +714,11 @@ export class RunnerDaemon implements RequestObserver {
   private readonly specs = cpuAndSystem();
   /**
    * `hello.size.model` and `formFactor`, read once in the background (Windows' answer takes seconds): a hello sent
-   * before it lands says neither, and the server keeps what an earlier one said.
+   * before it lands says neither, the server keeps what an earlier one said, and `sayDevice` tells it after.
    */
   private device: MachineDevice | null = null;
+  /** `device` as this session's server last heard it. */
+  private toldDevice = "{}";
 
   constructor(private readonly opts: DaemonOptions) {
     this.uidNetworks = new AgentNetworks({}, readNetworkPins(opts.home));
@@ -1117,9 +1121,10 @@ export class RunnerDaemon implements RequestObserver {
   start() {
     if (this.booted) return;
     this.booted = true;
-    void machineDevice().then((d) => {
+    void (this.opts.device ?? machineDevice)().then((d) => {
       this.device = d;
       this.queueStatus();
+      this.sayDevice();
     });
     this.agents = readAgents(this.opts.home);
     this.logo = readCachedLogo(this.opts.home);
@@ -2175,6 +2180,7 @@ export class RunnerDaemon implements RequestObserver {
         this.permissionNeeds.start();
         this.syncLogo(config);
         this.executorsChanged();
+        this.sayDevice();
         const accounts = this.accounts.snapshot();
         const usage = this.ownUsage();
         if (accounts && JSON.stringify([accounts, usage]) !== told) {
@@ -2686,6 +2692,8 @@ export class RunnerDaemon implements RequestObserver {
   /** What `hello` says (asked again on each connection). */
   private info(workspaceReal: string): RunnerInfo {
     const access = this.access();
+    const device = this.deviceSaid();
+    this.toldDevice = JSON.stringify(device);
     return {
       version: RUNNER_VERSION,
       protocol: MACHINE_PROTOCOL_VERSION,
@@ -2700,8 +2708,7 @@ export class RunnerDaemon implements RequestObserver {
       size: {
         ...machineSize(agentsDisk(workspaceReal, this.stored?.mode === "system")),
         ...this.specs,
-        ...(this.device?.model ? { model: this.device.model } : {}),
-        ...(this.device?.formFactor ? { formFactor: this.device.formFactor } : {}),
+        ...device,
         maxTasks: this.taskLimit(this.stored),
         ...this.taskRoom(),
       },
@@ -2709,6 +2716,20 @@ export class RunnerDaemon implements RequestObserver {
       ...(this.accounts.authEgressGroup() ? { authEgressGroup: true as const } : {}),
       ...(this.stored?.managedBy === "desktop" ? { app: true as const } : {}),
     };
+  }
+
+  /** What is known of its model and kind of box. */
+  private deviceSaid() {
+    const { model, formFactor } = this.device ?? {};
+    return { ...(model ? { model } : {}), ...(formFactor ? { formFactor } : {}) };
+  }
+
+  /** Read after `hello`: the server hears it now, or with `welcome` when it landed between the two. */
+  private sayDevice() {
+    const device = this.deviceSaid();
+    const said = JSON.stringify(device);
+    if (said === "{}" || said === this.toldDevice) return;
+    if (this.send({ type: "runner.state", paused: this.pauseState(), device })) this.toldDevice = said;
   }
 
   /** The computer's own sign-ins' usage, when anything is known (`hello`, `accounts.changed`). */

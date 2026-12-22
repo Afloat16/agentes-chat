@@ -134,6 +134,7 @@ import {
   shownMoving,
   shownStandby,
   usesOnlyLent,
+  withDevice,
   withTaskLimit,
 } from "./machines";
 import { DISK_LAST_USE, diskWarnLevel, notifyComputerDiskFull, notifyComputerNoChrome } from "./notification-producers";
@@ -1307,12 +1308,14 @@ export function createMachineHub(deps: MachineHubDeps) {
 
   /**
    * `runner.state` (protocol 9): paused, resumed or a new `until`; stored and told to the org. `TASK_LIMIT_PROTOCOL`:
-   * or its task limit changed (kept with its size, as `hello` said it).
+   * or its task limit changed (kept with its size, as `hello` said it), or its model was read after `hello`.
    */
   async function runnerState(conn: MachineConnection, frame: Extract<RunnerFrame, { type: "runner.state" }>) {
     const machineId = conn.machineId as string;
     const wasPaused = pauseActive(conn.pause);
     const said = pauseOf(frame.paused);
+    const limit = frame.maxTasks ? withTaskLimit(frame.maxTasks, frame.room) : undefined;
+    const size = frame.device ? withDevice(frame.device, limit) : limit;
     conn.pause = conn.orgId ? await memberPause(db, conn.orgId, said) : said && { ...said, by: null };
     const [row] = await db
       .update(machines)
@@ -1320,13 +1323,13 @@ export function createMachineHub(deps: MachineHubDeps) {
         paused: conn.pause !== null,
         pausedUntil: conn.pause?.until ? new Date(conn.pause.until) : null,
         pausedByUserId: conn.pause?.by ?? null,
-        ...(frame.maxTasks ? { size: withTaskLimit(frame.maxTasks, frame.room) } : {}),
+        ...(size ? { size } : {}),
         updatedAt: new Date(),
       })
       .where(eq(machines.id, machineId))
       .returning({ orgId: machines.orgId });
     if (!row) return;
-    if (frame.maxTasks) await publishDevicesChanged(pubsub, row.orgId);
+    if (size) await publishDevicesChanged(pubsub, row.orgId);
     await publishMachineUpdated(pubsub, row.orgId, machineId, {
       paused: await pauseForApps(db, row.orgId, conn.pause),
     });

@@ -13,6 +13,7 @@ import {
   MIN_RUNNER_PROTOCOL,
   type PubSub,
   REMOTE_PAUSE_PROTOCOL,
+  type ReportedDevice,
   RUNNER_STOPPED_CLOSE,
   type TaskRoomReport,
 } from "@agenteschat/adapters";
@@ -27,6 +28,7 @@ import {
   isNotNull,
   isNull,
   or,
+  type SQL,
   schema,
   sql,
 } from "@agenteschat/db";
@@ -1118,6 +1120,10 @@ export const withTaskLimit = (maxTasks: number, room?: TaskRoomReport) => {
   const limit = sql`jsonb_set(${machines.size}, '{maxTasks}', to_jsonb(${maxTasks}::int))`;
   return room ? sql`jsonb_set(${limit}, '{room}', ${JSON.stringify(room)}::jsonb)` : limit;
 };
+
+/** `size` (the column, or it with a new task limit) with the model and kind of box its runner read after `hello`. */
+export const withDevice = (device: ReportedDevice, size: SQL | typeof machines.size = machines.size) =>
+  sql`${size} || ${JSON.stringify(device)}::jsonb`;
 
 /** `machine.updated` to every member: what changed (no access details: those are for admins and the pairer). */
 

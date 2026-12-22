@@ -333,6 +333,9 @@ export interface MachineSize {
 export const FORM_FACTORS = ["laptop", "desktop", "server"] as const;
 export type FormFactor = (typeof FORM_FACTORS)[number];
 
+/** The part of a computer's size that says which one it is (`runner.state.device`). */
+export type ReportedDevice = Pick<MachineSize, "model" | "formFactor">;
+
 /** A memory size as `MachineSize` says it: in GB (2^30 bytes), to 0.5. */
 export const halfGb = (bytes: number) => Math.round((bytes / 2 ** 30) * 2) / 2;
 
@@ -4964,6 +4967,8 @@ export type RunnerFrame =
       maxTasks?: number;
       /** `TASK_ROOM_PROTOCOL`: the room for tasks, sent when it changed. */
       room?: TaskRoomReport;
+      /** Its model and kind of box, when they were read after `hello` went out. An older server leaves them out. */
+      device?: ReportedDevice;
     }
   /** Protocol 10: what the machine allows changed (the person granted, removed, or turned a tool on or off). */
   | { type: "access.changed"; access: RunnerAccess }
@@ -5774,11 +5779,13 @@ export function parseRunnerFrame(raw: string): RunnerFrame | null {
       const paused = parsePause(f.paused);
       if (!paused) return null;
       const room = parseTaskRoom(f.room);
+      const device = parseReportedDevice(f.device);
       return {
         type: "runner.state",
         paused,
         ...(taskLimit(f.maxTasks) ? { maxTasks: f.maxTasks } : {}),
         ...(room ? { room } : {}),
+        ...(device.model || device.formFactor ? { device } : {}),
       };
     }
     case "access.changed": {
@@ -6504,8 +6511,6 @@ export function parseMachineSize(v: unknown): MachineSize | null {
   const room = parseTaskRoom(v.room);
   const cpuModel = sizeName(v.cpuModel);
   const system = sizeName(v.system);
-  const model = sizeName(v.model);
-  const formFactor = FORM_FACTORS.find((f) => f === v.formFactor);
   return {
     cpus: v.cpus,
     memoryGb: v.memoryGb,
@@ -6516,9 +6521,16 @@ export function parseMachineSize(v: unknown): MachineSize | null {
     ...(cpuModel ? { cpuModel } : {}),
     ...(inRange(v.cores, [1, v.cpus]) ? { cores: v.cores } : {}),
     ...(system ? { system } : {}),
-    ...(model ? { model } : {}),
-    ...(formFactor ? { formFactor } : {}),
+    ...parseReportedDevice(v),
   };
+}
+
+/** A computer's model and kind of box, each only when it is a sane one. */
+function parseReportedDevice(v: unknown): ReportedDevice {
+  if (!isObject(v)) return {};
+  const model = sizeName(v.model);
+  const formFactor = FORM_FACTORS.find((f) => f === v.formFactor);
+  return { ...(model ? { model } : {}), ...(formFactor ? { formFactor } : {}) };
 }
 
 /** `MachineSize.cpuModel`, `system` and `model`: one printable line of at most 80 characters, else none. */
