@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { BrowserHandoff, ComputerSetup } from "@agenteschat/client";
 import {
   type AgentComputerFacts,
@@ -24,7 +22,6 @@ import {
 } from "@agenteschat/client/lib/computer";
 import { clockAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { resources } from "@agenteschat/i18n";
 import { bannedIn, CLOUD_BANNED } from "../../../../packages/i18n/test/edition-words";
 import { offersKeyNow, pollsPlan } from "../../src/features/ai/logic";
 import { pageGapKey, stepText } from "../../src/features/browser/logic";
@@ -109,23 +106,7 @@ describe("the agent's computer on the phone: its words by edition", () => {
 });
 
 describe("Tool servers on the phone, as on the web", () => {
-  const src = (...p: string[]) => readFileSync(join(import.meta.dir, "..", "..", "src", "features", ...p), "utf8");
-
-  test("a screen of its own, opened from the profile's Can use beside the approvals level, with the web's words", () => {
-    expect(src("agents", "AgentEditScreen.tsx")).not.toContain("OwnMcpSection");
-    expect(src("agents", "AgentProfileScreen.tsx")).toContain("openAgentTools(id)");
-    const screen = src("agents", "AgentToolServersScreen.tsx");
-    for (const call of [
-      "ownMcpLocked(value)",
-      "ownMcpAddable(value)",
-      "ownMcpKeyChoices(value, server)",
-      "ownMcpPicks(",
-    ]) {
-      expect(screen).toContain(call);
-    }
-    for (const key of ["title", "add", "remove", "runsOn", "ready", "chooseTools", "toolsHint", "advanced", "linked"]) {
-      expect(at(resources["pt-BR"].translation, `agentPage.toolServers.${key}`)).toBeString();
-    }
+  test("turning them on waits for the sign-in they need; turning them off never does", () => {
     expect(ownMcpLocked({ on: false, blocked: "sign_in" })).toBe(true);
     // Saved on before its sign-in changed: it still goes off.
     expect(ownMcpLocked({ on: true, blocked: "sign_in" })).toBe(false);

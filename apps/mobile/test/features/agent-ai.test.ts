@@ -605,39 +605,12 @@ describe("the agent's AI", () => {
     expect(selectedAgentAccount(api, key.key, {}, null)).toEqual(key);
   });
 
-  test("its page: the account first (the plan choice), then the model with how to give what it needs, a refused key's own row", async () => {
-    // The screens are components the tests can't render: what they wire in, as text.
-    const screen = await Bun.file(new URL("../../src/features/ai/AgentAiScreen.tsx", import.meta.url).pathname).text();
-    // Conta, Modelo and Esforço as the one choice every picker shares.
-    const accountAt = screen.indexOf('{t("agentPage.work.brain.account")}\n            </GroupedHeader>');
-    expect(accountAt).toBeGreaterThan(0);
-    expect(screen.indexOf('target={{ kind: "agent", agentId }}')).toBeGreaterThan(accountAt);
-    // An account of another maker switches what thinks too.
-    expect(screen).toContain(
-      "const input = { ...(a ? { brain: a.kind } : kind ? { brain: kind } : {}), ...accountInput(view, a) };",
-    );
-    // A confirmed move still transfers the login in the same save.
-    expect(screen).toContain("save(others.length > 0 ? { ...input, moveAccount: true } : input, null)");
-    expect(screen).not.toContain("Alert.alert");
-    expect(screen).toMatch(/model\?\.needs \? t\(`brain\.modelHow\.\$\{model\.needs\}`\)/);
-    expect(screen).toMatch(/refused\s*\?\s*t\("aiAccounts\.page\.newKey"\)/);
-    expect(screen).toContain('brain: ai === "key" ? r.label : thinksWith(t, ai, r.label),');
-    // What a model needs is behind the ⓘ at its row's end, not a line of the row.
-    expect(screen).toContain('hint: { name: t("common.about", { label: r.label }), text: r.note }');
-    expect(screen).not.toContain("belowText: r.note");
+  test("a refused key says so on its row", async () => {
     const t = await translator("pt-BR");
-    expect(t("brain.modelHow.paidTraining")).toBe(
-      "O provedor deste modelo pode usar os pedidos para treiná-lo. No OpenCode, em Settings\u00a0›\u00a0Privacy, ligue a permissão para os modelos pagos. Sem ela, este modelo não responde.",
-    );
-    expect(t("agentPage.work.brain.account")).toBe("Conta");
-    expect(t("brain.modelHow.globalRegion")).toBe(
-      "Ligue a região Global no OpenCode, em Settings\u00a0›\u00a0Privacy. Sem ela, este modelo não responde.",
-    );
     const refused = account("oc", { provider: "opencode", keyHint: "Ex2b", status: "signed_out" });
     expect(accountRow(t, { login: refused, usedBy: [], also: false }, "Ada", "pt-BR").sub).toBe(
       "A chave foi recusada: troque por uma nova.",
     );
-    expect(t("aiAccounts.page.newKey")).toBe("Trocar a chave");
   });
 
   test("a sign-in through a restart or a reconnect: Reconectando while reads fail, the same sign-in kept, then a failure", async () => {

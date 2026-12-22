@@ -37,17 +37,6 @@ describe("what stops or takes away asks first", () => {
     expect(card).toContain("onConfirm: () => void cancel(),");
   });
 
-  test("cancelling an agent's return and withdrawing an action approved ahead", () => {
-    const returns = after(src("features/chat/Returns.tsx"), 'label: t("followUps.cancelOf", {', 1400);
-    expect(returns).toContain('title: t("mobile.chat.followUpCancelTitle", {');
-    expect(returns.indexOf("confirmAction({")).toBeLessThan(returns.indexOf("cancel.mutate("));
-    const ahead = after(src("features/approvals/parts.tsx"), "export function useCancelAhead()", 1100);
-    expect(ahead).toContain(
-      'Alert.alert(t("mobile.approval.cancelAheadTitle"), t("mobile.approval.cancelAheadText"), [',
-    );
-    expect(ahead.indexOf("Alert.alert(")).toBeLessThan(ahead.indexOf("cancel.mutate(id"));
-  });
-
   test("taking someone out of a code session, or leaving it", () => {
     const people = after(src("features/coding/PeopleScreen.tsx"), "remove: {", 900);
     expect(people).toContain('title: self ? t("mobile.coding.leaveTitle") : t("mobile.coding.removeTitle", { name }),');

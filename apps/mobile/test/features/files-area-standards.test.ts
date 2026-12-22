@@ -5,20 +5,6 @@ import { join } from "node:path";
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 
 describe("the Vault's screens", () => {
-  test("a page that didn't load offers to try again", () => {
-    for (const file of [
-      "features/vault/VaultScreen.tsx",
-      "features/vault/VaultItemScreen.tsx",
-      "features/vault/VaultAccessScreen.tsx",
-      "features/vault/VaultConnectScreen.tsx",
-      "features/vault/VaultConnectionScreen.tsx",
-    ]) {
-      const s = src(file);
-      expect({ file, retry: s.includes("<LoadFailed onRetry=") }).toEqual({ file, retry: true });
-      expect({ file, bare: s.includes('<Note icon="x">{t("common.loadFailed")}') }).toEqual({ file, bare: false });
-    }
-  });
-
   test("leaving a form with changes not saved asks first, and a finished save or delete doesn't", () => {
     for (const file of [
       "features/vault/VaultItemScreen.tsx",

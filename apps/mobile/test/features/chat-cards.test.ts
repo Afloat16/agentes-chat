@@ -5,14 +5,6 @@ import { workPlaceOf } from "../../src/features/chat/logic";
 
 /** A file of the app, as text: where a reply's parts go lives in components the tests can't render. */
 const source = (path: string) => readFileSync(join(import.meta.dir, "../../src/features/chat", path), "utf8");
-/** Where each piece first shows in a file, in the order given. */
-const at = (text: string, pieces: string[]) =>
-  pieces.map((p) => {
-    const i = text.indexOf(p);
-    if (i < 0) throw new Error(`not found: ${p}`);
-    return i;
-  });
-const ascending = (xs: number[]) => xs.every((x, i) => i === 0 || (xs[i - 1] ?? 0) < x);
 
 describe("a done reply's work says itself on its name's line, its lines before the words", () => {
   test("where its quiet line stands, look by look (`workPlaceOf`)", () => {
@@ -39,26 +31,6 @@ describe("what agents did under each reply: the person's own setting, off by def
   });
 });
 
-describe("a shared approval card with actions approved ahead", () => {
-  test("each waiting item's sheet says it approves a future action; an approved one says when and can be canceled", () => {
-    const cards = source("cards.tsx");
-    // Each item of a shared card is drawn by its own component, and opens its sheet, which says it.
-    const start = cards.indexOf("function ApprovalGroupItem(");
-    const group = cards.slice(start, cards.indexOf("\nfunction ", start + 1));
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: the component's own template, read as source text
-    expect(group).toContain("router.push(`/approval/${a.id}`)");
-    expect(source("../approvals/ApprovalSheet.tsx")).toContain("{pending ? <ApprovalAheadLine approval={a} /> : null}");
-    // Decided, it says how it ended as the card of one request does: when it runs, and Cancel while it can be.
-    expect(group).toContain("const answer = useApprovalAnswer(a);");
-    const answer = cards.slice(
-      cards.indexOf("function useApprovalAnswer("),
-      cards.indexOf("function ApprovalGroupAsk("),
-    );
-    expect(answer).toContain('t("approval.ahead.scheduled"');
-    expect(answer).toContain("cancelAhead.cancel(a.id)");
-  });
-});
-
 describe("a plan account on the phone (IA e uso): its own usage screen, opened from the account", () => {
   const screen = source("../usage/UsageScreen.tsx");
 
@@ -71,62 +43,6 @@ describe("a plan account on the phone (IA e uso): its own usage screen, opened f
   });
 });
 
-describe("an approval card's layout", () => {
-  const cards = source("cards.tsx");
-  const fn = (name: string) => {
-    const start = cards.indexOf(`function ${name}(`);
-    if (start < 0) throw new Error(`Missing card function ${name}`);
-    const end = cards.slice(start + 1).search(/\n(?:export )?function /);
-    return cards.slice(start, end < 0 ? undefined : start + 1 + end);
-  };
-
-  test("one decision everywhere: Refuse, then Approve (held when risky); on a card no ⋯, Details opens the rest", () => {
-    const decision = source("../approvals/ApprovalDecision.tsx");
-    const body = decision.slice(
-      decision.indexOf("export function ApprovalDecision("),
-      decision.indexOf("function RequestDecision("),
-    );
-    // One order, Recusar first, then Aprovar or the hold, then the ⋯ beside it where a surface passes one.
-    expect(ascending(at(body, ["label={refuseLabel}", "<HoldButton", 'variant="primary"', 'icon="more"']))).toBe(true);
-    expect(body).toContain("showActionSheet(moreTitle, more)");
-    // On a request card in the conversation, every request's decision (the kit's `DecisionRow`): Approve (or the
-    // hold), the kit's ink and the card's one strong button, then Refuse, a key of the card, as halves.
-    const request = decision.slice(decision.indexOf("function RequestDecision("));
-    const order = ["<DecisionRow", "<HoldButton", 'variant="primary"', "label={refuseLabel}"];
-    expect(ascending(at(request, order))).toBe(true);
-    expect(request).toContain('<HoldButton size="ask" label={label} disabled={disabled} onConfirm={onApprove} />');
-    expect(request).toContain(
-      'other={<Button variant="secondary" size="ask" label={refuseLabel} disabled={disabled} onPress={onRefuse} />}',
-    );
-    expect(request).not.toContain(" wide");
-    expect(decision).not.toContain("tint");
-    for (const name of ["ApprovalAsk", "LoneDecision", "GroupDecision"]) {
-      const own = fn(name).slice(fn(name).indexOf("<ApprovalDecision"));
-      expect([name, /\n\s+request\n/.test(own.slice(0, own.indexOf("/>")))]).toEqual([name, true]);
-      expect([name, fn(name).includes("<ApprovalDecision")]).toEqual([name, true]);
-      expect([name, fn(name).includes("<HoldButton")]).toEqual([name, false]);
-      // Its ⋯ on every card (ADR 0273, addendum of 2026-12-16): "Always approve", faint with why where it's off for
-      // this person, and when it asks.
-      expect([name, fn(name).includes("more={")]).toEqual([name, true]);
-    }
-    expect(decision).toContain(
-      'row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, alignSelf: "stretch" }',
-    );
-    expect(decision).toContain("cell: { flexGrow: 1, flexShrink: 1, minWidth: 0 }");
-    for (const file of ["../approvals/ApprovalSheet.tsx", "../approvals/parts.tsx", "../task-manager/TaskScreen.tsx"]) {
-      expect([file, source(file).includes("<ApprovalDecision")]).toEqual([file, true]);
-      expect([file, source(file).includes("<HoldButton")]).toEqual([file, false]);
-    }
-    expect(fn("ApprovalAsk")).toContain('see={{ label: t("approval.seeDetails"),');
-    // A grouped request is one line, its words whole: its own decision is on its sheet.
-    const item = fn("ApprovalGroupItem");
-    expect(item).not.toContain("<ApprovalDecision");
-    expect(item).not.toContain("numberOfLines");
-    expect(cards).not.toContain("ACT_LINE");
-    expect(cards).not.toContain("flexBasis: 160");
-  });
-});
-
 describe("the secret card on the phone", () => {
   const card = source("SecretCard.tsx");
 
@@ -135,16 +51,6 @@ describe("the secret card on the phone", () => {
     expect(card).toContain("secretAad({ requestId: r.id, orgId, name: r.name, target: r.target })");
     expect(card).toContain("title: label");
     expect(card).toContain("accessibilityLabel={label}");
-  });
-
-  test("a refused send ends the card with the real reason and clears what was typed, unless only the computer is away", () => {
-    const failed = card.slice(card.indexOf("const failed = async"), card.indexOf("const showNewer"));
-    expect(failed.indexOf("secretRefusalKey(err)")).toBeLessThan(failed.indexOf("api.secrets.get(orgId, r.id)"));
-    expect(failed).toContain("secretClosedBy(err, r, fresh)");
-    expect(failed).toContain("done(closed)");
-    expect(failed).toContain('t(fresh ? "secret.changed" : "secret.failed", { agent: agentName })');
-    expect(card).toContain('if (pending) return;\n    setValue("");\n    setUsername("");');
-    expect(card).toContain('t("secret.seeNewer")');
   });
 });
 

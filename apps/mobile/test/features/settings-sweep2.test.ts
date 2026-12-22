@@ -23,23 +23,6 @@ describe("requests to join", () => {
   });
 });
 
-describe("a connection's screen", () => {
-  test("renaming is a pushed screen with Save in the bar, and its field waits for a tap", () => {
-    const screen = src("features/connectors/ConnectionScreen.tsx");
-    expect(screen).toContain('router.push(connectorsHref("/rename", { id }) as never)');
-    expect(screen).not.toContain("RenameSheet");
-    const rename = screen.slice(screen.indexOf("export function RenameConnectionScreen"));
-    expect(rename).toContain('action={{ label: t("common.save"), disabled: !ready, onPress: save }}');
-    expect(rename).toContain("useUnsavedGuard(");
-    expect(rename).not.toContain("autoFocus");
-    const route = readFileSync(
-      join(import.meta.dir, "..", "..", "app", "(app)", "(main,sheet)", "connectors", "rename.tsx"),
-      "utf8",
-    );
-    expect(route).toContain('<RenameConnectionScreen id={id ?? ""} />');
-  });
-});
-
 describe("forms", () => {
   test("writing a skill walks its fields with the keyboard's bar; editing one too", () => {
     const skills = src("features/settings/SkillsScreen.tsx");

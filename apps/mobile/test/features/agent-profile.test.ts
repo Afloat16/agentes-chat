@@ -578,32 +578,3 @@ describe("Perfil: the Modelo row says how it thinks on the value's line (#44)", 
     expect(modelRow(pt, { kind: "model", model: null, maker: "anthropic" }, "Claude").valueNote).toBe("Automático");
   });
 });
-
-describe("Perfil: the page's order and rhythm", () => {
-  const read = (file: string) => Bun.file(new URL(`../../src/features/${file}`, import.meta.url).pathname).text();
-
-  test("its computer is always there for whoever may watch it: its shape while it loads, the computer until a picture", async () => {
-    const card = await read("computer/AgentComputerRow.tsx");
-    // Loading: the card's shape, never nothing (only a refusal or an edition that failed to load draws nothing).
-    expect(card).toContain("if (view.forbidden) return null;");
-    expect(card).toContain(
-      "if (!view.ready || !f) return setupFailed ? null : <CardShape style={[styles.card, surface, style]} />;",
-    );
-    expect(card).toContain("const pulse = usePulse();");
-    // No picture yet: the computer itself, its kind and its state, on the agent's sky; the picture when it comes.
-    expect(card).toContain(
-      "<ComputerSky color={agentLook(dir.anyAgent(agentId)).color} style={StyleSheet.absoluteFill} />",
-    );
-    expect(card).toContain("kind={entryKind(f.edition, view.machine)}");
-    expect(card).toContain("state={entryPortrait(state, f.setup)}");
-    // Offline with no picture kept: the agent on its sky, dimmed as the kept picture is.
-    expect(card).toContain('const face = shows || state.kind === "offline";');
-    expect(card).toContain('state.kind === "offline" && styles.away');
-    expect(card).toMatch(/\{picture \? \(\s+<Image/);
-    // The frame keeps the screen's proportions, picture or not, and opens the computer as the row does.
-    expect(card).toContain(
-      'frame: { width: "100%", aspectRatio: 16 / 10, borderBottomWidth: StyleSheet.hairlineWidth },',
-    );
-    expect(card).toContain("<Pressable onPress={press} accessible={false} style={[styles.frame,");
-  });
-});

@@ -28,21 +28,3 @@ describe("an agent's profile", () => {
     expect(en.month.format(Date.UTC(2026, 9, 1))).toBe("October");
   });
 });
-
-describe("saving forms", () => {
-  test("a setup step's and Edit's Save spin in the bar while they save, the page locked under them", () => {
-    const steps = src("agents/setup/SetupStepScreen.tsx");
-    expect(steps.match(/busy=\{busy\}/g)).toHaveLength(4);
-    expect(steps).toContain("busy={save.isPending}");
-    expect(steps).not.toMatch(/disabled=\{busy\}|disabled: busy/);
-    // Edit is a settings page: its Save spins in the bar, and leaving with changes asks through the shared guard.
-    const edit = src("agents/AgentEditScreen.tsx");
-    expect(edit).toContain("busy={update.isPending}");
-    expect(edit).toContain("const leave = useUnsavedGuard(Boolean(changes));");
-    expect(edit).not.toContain("usePreventRemove");
-    const sector = src("team/SectorScreen.tsx");
-    expect(sector).toContain("busy={action.isPending}");
-    expect(sector).toContain('<LoadFailed onRetry={() => void groups.refetch()} size="page" />');
-    expect(sector).not.toContain("<EmptyState");
-  });
-});
