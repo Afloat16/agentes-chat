@@ -54,6 +54,7 @@ import {
 } from "../notification-producers";
 import { can, getMembership } from "../organizations";
 import { enqueue } from "../outbox";
+import { place } from "../places";
 import { isRightHand, isRightHandId } from "../right-hand";
 import {
   machineScope,
@@ -72,6 +73,7 @@ import { SandboxUnavailableError } from "../sandbox";
 import { closedRefusal } from "../standing";
 import { grantedScopeKeys, isAllowed, toolAccess } from "../tools/scopes";
 import type { ListedFor, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
+import { browsersForRun } from "./device-link";
 import { getBrowserProfile, runBrowserProfile } from "./profiles";
 import { agentBrowserStatus, browserUnavailableText } from "./status";
 import {
@@ -81,6 +83,7 @@ import {
   type BrowserPage,
   DESKTOP_SCOPE,
   DESKTOP_TOOL_INFO,
+  PERSONAL_BROWSER,
 } from "./types";
 
 const { browserHandoffs, agentRuns, agents, channelMembers, channels, machines, messages, users } = schema;
@@ -265,6 +268,17 @@ export function handoffResultText(
   return `${outcomeText(result, kind, screen)}${factsText(result, facts, screen)}`;
 }
 
+/**
+ * A site whose check (a captcha, Cloudflare's) refuses the agent's browser even after a person passed it there, or that
+ * a person couldn't get past in it: asking again only loops. The person's own browser is what the site trusts.
+ */
+const siteRefusesText = (personal: boolean | null) =>
+  personal === true
+    ? `The site refuses your browser, so don't ask a person again: do this step in the person's own browser (${PERSONAL_BROWSER}), the one they use every day.`
+    : personal === false
+      ? `The site refuses your browser, so don't ask a person again: say in one reply that they can do it in their own Chrome, which they connect to you under ${place("devices")}, then ask you again.`
+      : `If the site's check comes back (it refuses your browser), don't ask a person again: do the step in the person's own browser (${PERSONAL_BROWSER}) when you have it, else say in one reply that they can connect their Chrome under ${place("devices")}.`;
+
 function outcomeText(result: BrowserHandoffResult, kind: "ask" | "takeover", screen: ScreenKind): string {
   const { what, thing, read } = SCREENS[screen];
   if (kind === "takeover") {
@@ -276,17 +290,37 @@ function outcomeText(result: BrowserHandoffResult, kind: "ask" | "takeover", scr
     }
     return `A person used your ${what} and handed it back. The ${thing} may have changed: read it again (${read}) before acting.`;
   }
+  const refused = screen === "browser" ? ` ${siteRefusesText(null)}` : "";
   if (result.result === "done") {
-    return `The person says it's done. Read the ${thing} again (${read}) and check it worked before going on; if it didn't, say so instead of carrying on.`;
+    return `The person says it's done. Read the ${thing} again (${read}) and check it worked before going on; if it didn't, say so instead of carrying on.${refused}`;
   }
   if (result.result === "failed") {
-    return `The person couldn't do it. Read the ${thing} again and decide what to do; if you are stuck, say what you need in your reply.`;
+    return `The person couldn't do it. Read the ${thing} again and decide what to do; if you are stuck, say what you need in your reply.${refused}`;
   }
   if (result.result === "withdrawn") return "You withdrew this request: nobody will do it.";
   if (result.result === "cancelled") {
     return `A person canceled the request. Read the ${thing} again and decide what to do; if you are stuck, say what you need in your reply.`;
   }
   return `No one did it in time. Read the ${thing} again; if it still needs a person, say so in your reply instead of asking again right away.`;
+}
+
+/** Whether this run's last browser request to a person ended with them unable to do it. */
+async function lastAskFailed(db: Database, orgId: string, runId: string): Promise<boolean> {
+  const [last] = await db
+    .select({ status: browserHandoffs.status })
+    .from(browserHandoffs)
+    .where(
+      and(
+        eq(browserHandoffs.orgId, orgId),
+        eq(browserHandoffs.runId, runId),
+        eq(browserHandoffs.screen, "browser"),
+        eq(browserHandoffs.kind, "ask"),
+        isNotNull(browserHandoffs.resolvedAt),
+      ),
+    )
+    .orderBy(desc(browserHandoffs.createdAt))
+    .limit(1);
+  return last?.status === "failed";
 }
 
 /** A page as the agent reads it: the title (the site's words, quoted) and the address. */
@@ -1040,6 +1074,13 @@ export function createBrowserHandoffToolSource(
       .from(agentRuns)
       .where(and(eq(agentRuns.id, ctx.runId), eq(agentRuns.orgId, ctx.orgId)));
     if (!run) return { content: "This call can't wait for a person here.", isError: true };
+    if (screen === "browser" && (await lastAskFailed(ctx.db, ctx.orgId, ctx.runId))) {
+      const personal = (await browsersForRun(ctx.db, ctx)).length > 0;
+      return {
+        content: `Nothing was asked: a person already couldn't do it in your browser. ${siteRefusesText(personal)}`,
+        isError: true,
+      };
+    }
     const open = await openHandoffOn(ctx.db, ctx.orgId, ctx.agentId, screen, person);
     if (open) {
       return {

@@ -874,7 +874,7 @@ export const COMPUTER_WAIT_S = 90;
 
 export interface ThisMachine {
   platform: Platform;
-  /** `process.arch`: on Linux on ARM the agents' browser is Chromium (ADR 0153). */
+  /** `process.arch`. */
   arch: string;
   /** In bytes. */
   memory: number;
@@ -1132,7 +1132,6 @@ export function checkRequirements(m: {
       },
     ];
   }
-  const arm = m.arch === "arm64";
   const has = (name: string) => any([`/usr/local/bin/${name}`, `/usr/bin/${name}`]);
   // Match cli_whole in the computers' installer. Older installs put only the binary here, without its helpers.
   const codex = "/usr/local/bin/codex";
@@ -1145,10 +1144,8 @@ export function checkRequirements(m: {
   const screens: RequirementCheck[] = [
     {
       id: "browser",
-      label: arm
-        ? "Chromium (the agents' browser; Google makes no Chrome for Linux on ARM)"
-        : "Google Chrome (the agents' browser)",
-      present: any(["/opt/google/chrome/chrome", ...(arm ? ["/usr/bin/chromium", "/snap/bin/chromium"] : [])]),
+      label: "Google Chrome (the agents' browser)",
+      present: any(["/opt/google/chrome/chrome"]),
       withComputer: !m.simple,
     },
     {

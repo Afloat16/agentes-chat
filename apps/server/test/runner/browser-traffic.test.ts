@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import type { StreamSocket } from "../../runner/browser";
-import { type CrashedPage, countChromeTraffic, emulationCommands } from "../../runner/browser-traffic";
+import {
+  type CrashedPage,
+  chromeBrands,
+  countChromeTraffic,
+  emulationCommands,
+  headlessIdentity,
+} from "../../runner/browser-traffic";
 
 /** Chrome's end of the counter's DevTools socket: what the counter sent, and events pushed to it. */
 class FakeCdp implements StreamSocket {
@@ -763,6 +769,92 @@ test("a phone is mobile with touch and Chrome on Android of the same version; a 
   // Chrome's version unknown: the size and touch, never a made-up version.
   const unknown = emulationCommands({ device: "phone", width: 390, height: 844 }, null);
   expect(unknown[2]).toEqual({ method: "Emulation.setUserAgentOverride", params: { userAgent: "" } });
+});
+
+test("client hint brands as Google Chrome makes them: its GREASE brand and order for each major version", () => {
+  // As Chrome 120, 124 and 131 send them (Sec-CH-UA).
+  expect(chromeBrands("120.0.6099.71")).toEqual([
+    { brand: "Not_A Brand", version: "8" },
+    { brand: "Chromium", version: "120" },
+    { brand: "Google Chrome", version: "120" },
+  ]);
+  expect(chromeBrands("124.0.6367.60").map((b) => b.brand)).toEqual(["Chromium", "Google Chrome", "Not-A.Brand"]);
+  expect(chromeBrands("131.0.6778.85")).toEqual([
+    { brand: "Google Chrome", version: "131" },
+    { brand: "Chromium", version: "131" },
+    { brand: "Not_A Brand", version: "24" },
+  ]);
+  expect(chromeBrands("131.0.6778.85", true)[2]).toEqual({ brand: "Not_A Brand", version: "24.0.0.0" });
+  // A phone's emulation names the same brands, never "HeadlessChrome".
+  const phone = emulationCommands({ device: "phone", width: 390, height: 844 }, "131.0.6778.85");
+  expect(phone[2]?.params.userAgentMetadata).toMatchObject({ brands: chromeBrands("131.0.6778.85") });
+});
+
+test("a headless Chrome's client hints match the user agent it starts with, on every tab, frame and worker", () => {
+  const ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
+  const identity = headlessIdentity(ua, "159.0.8154.113", "linux", "x64", "6.12.48-1-amd64", "America/New_York");
+  expect(identity?.map((c) => c.method)).toEqual([
+    "Emulation.setUserAgentOverride",
+    "Emulation.setTimezoneOverride",
+    "Network.setUserAgentOverride",
+  ]);
+  expect(identity?.[0]?.params).toMatchObject({
+    userAgent: ua,
+    platform: "Linux x86_64",
+    userAgentMetadata: {
+      brands: chromeBrands("159.0.8154.113"),
+      fullVersion: "159.0.8154.113",
+      platform: "Linux",
+      platformVersion: "6.12.48",
+      architecture: "x86",
+      mobile: false,
+    },
+  });
+  expect(identity?.[1]?.params).toEqual({ timezoneId: "America/New_York" });
+  const mac = headlessIdentity(ua, "159.0.8154.113", "darwin", "arm64", "25.6.0", "UTC");
+  expect(mac?.[0]?.params).toMatchObject({
+    platform: "MacIntel",
+    userAgentMetadata: { platform: "macOS", platformVersion: "26.6.0", architecture: "arm" },
+  });
+  expect(headlessIdentity(ua, "159.0.8154.113", "darwin", "x64", "24.6.0", "UTC")?.[0]?.params).toMatchObject({
+    userAgentMetadata: { platformVersion: "15.6.0" },
+  });
+  expect(headlessIdentity(null, "159.0.8154.113")).toBeNull();
+  expect(headlessIdentity(ua, null)).toBeNull();
+
+  let cdp: FakeCdp | undefined;
+  const c = countChromeTraffic(
+    "ws://127.0.0.1:9222/devtools/browser/abc",
+    (url) => {
+      cdp = new FakeCdp(url);
+      return cdp;
+    },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    identity,
+  );
+  if (!cdp) throw new Error("no socket");
+  const fake = cdp;
+  fake.onopen?.();
+  const on = (sessionId: string) =>
+    fake.sent.filter((m) => m.sessionId === sessionId && /UserAgent|Timezone/.test(m.method)).map((m) => m.method);
+  fake.attach("page-1");
+  // First on a tab, before anything else of ours.
+  expect(fake.sent.find((m) => m.sessionId === "page-1")?.method).toBe("Emulation.setUserAgentOverride");
+  expect(on("page-1")).toEqual(["Emulation.setUserAgentOverride", "Emulation.setTimezoneOverride"]);
+  fake.event("Target.attachedToTarget", { sessionId: "frame-1", targetInfo: { type: "iframe" } }, "page-1");
+  fake.attach("worker-1", "service_worker");
+  expect(on("frame-1")).toEqual(["Network.setUserAgentOverride"]);
+  expect(on("worker-1")).toEqual(["Network.setUserAgentOverride"]);
+  // A desktop size, or the end of a phone's, goes back to this identity, not to what headless Chrome says.
+  const at = fake.sent.length;
+  c.emulate(null);
+  const back = fake.sent.slice(at).find((m) => m.method === "Emulation.setUserAgentOverride");
+  expect(back?.params).toEqual(identity?.[0]?.params);
 });
 
 test("every tab refuses passkeys at once: a virtual authenticator that never consents, before anything else; frames and workers get none", () => {

@@ -543,7 +543,7 @@ describe("Preparing the agents' programs", () => {
       async (screen) => {
         await toPrograms(screen);
         const text = () => screen.el.querySelector(".dk-first__rowtext");
-        expect(text()?.querySelector("small")?.textContent).toBe("Chrome for Testing");
+        expect(text()?.querySelector("small")?.textContent).toBe("Google Chrome");
         await screen.press("Install and continue");
         expect(text()?.children).toHaveLength(2);
         expect(text()?.querySelector("small")?.textContent).toBe("Installing…");

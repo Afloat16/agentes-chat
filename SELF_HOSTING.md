@@ -1627,8 +1627,9 @@ files and a terminal, that you watch live and take control of) takes one more st
 The details (memory, the look, who may take control) are under **Desktops and terminal (Linux)** below.
 
 The computer runs the agents' commands and their browser. Each agent uses a profile of its own.
-The desktop app can download Chrome for Testing when it finds no compatible browser. In **Folders
-and tools**, you can also install the coding programs available for your platform.
+Agents' browsers run on Google Chrome, the one people use every day (never Chrome for Testing or Chromium).
+On a Mac or a PC without it, the runner installs Google Chrome stable from Google's own installer (checking
+Google's signature first), and it keeps itself up to date. In **Folders and tools**, you can also install the coding programs available for your platform.
 These include Claude Code, Codex, Cursor CLI, OpenCode, xAI's Grok Build, Google's Antigravity CLI and
 Cognition's Devin CLI. Sign in to the subscription you want your agents to use. OpenCode's free models
 need no sign-in.
@@ -1690,15 +1691,18 @@ On a Linux server, the installer's `--system` option (below) installs Google Chr
 repository (its signing key checked against its fingerprint) when the computer has none, with a
 systemd timer (`agentes-chrome-update.timer`) that upgrades it, and nothing else, every 6 hours. With the command
 above, install Google Chrome yourself (on Debian and Ubuntu, the `.deb` from google.com/chrome adds
-Google's repository). Computers that ran Chrome for Testing for their agents move to Google Chrome when
-the installer runs again (or the runner updates, outside `--system`), and the agents stay signed in.
-Without root nothing installs Chrome for you: `agentes-runner update` and the installer say so, with
-where to get it, and when a computer's runner connects without a Chrome, whoever connected it gets a
-notification once (with the browser switched on there).
+Google's repository). Computers that ran Chrome for Testing or Chromium for their agents move to Google
+Chrome when the installer runs again (or the runner updates, outside `--system`), and the agents stay
+signed in. Without root on Linux nothing installs Chrome for you: `agentes-runner update`,
+`agentes-runner doctor` and the installer say so, with the command that installs it:
 
-Google makes no Chrome for Linux on ARM, so there (an arm64 server or VM) the agents' browser is the
-computer's Chromium: Debian's (`sudo apt install chromium`) or Ubuntu's snap (`sudo snap install chromium`).
-`--system` installs Debian's with the same update timer, and agent-browser's arm64 build.
+```sh
+curl -fsSLo /tmp/google-chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_$(dpkg --print-architecture).deb && sudo apt-get install -y /tmp/google-chrome.deb
+```
+
+When a computer's runner connects without a Chrome, whoever connected it gets a notification once (with
+the browser switched on there). Linux on ARM (an arm64 server or VM) gets Google Chrome too, from the same
+repository; `--system` also installs agent-browser's arm64 build.
 
 **Desktops and terminal (Linux).** On a Linux computer each agent can have a desktop of its own, with
 its browser on it, that people watch live from the agent's page and take control of when it needs a
@@ -2033,7 +2037,7 @@ it takes the defaults. Use `--requirements all`, `--requirements none` or a comm
 
 | Group | What the setup prepares |
 | --- | --- |
-| `browser` | Google Chrome, or on ARM Chromium from Debian's apt or Ubuntu's snap. |
+| `browser` | Google Chrome stable from Google's apt repository (x86_64 and arm64). |
 | `desktop` | TigerVNC (the Xvnc server is called `Xtigervnc`), XFCE, the file manager and terminal. The runner starts a screen when needed. |
 | `claude` | Claude Code from Anthropic's installer, copied to `/usr/local/bin`. |
 | `codex` | The latest Codex release from OpenAI's GitHub, including its helpers, in `/usr/local/lib/codex` and linked from `/usr/local/bin`. |
@@ -2618,7 +2622,7 @@ that computer: its `Desktops` and `Terminal` lines say what is missing (the runn
 newer, the packages, or the switch), as in Agent computers above.
 
 **An agent says "Google Chrome isn't installed on this computer".** Install Google Chrome there
-(google.com/chrome), or Chromium on Linux on ARM (as the message says); on a computer installed with
+(google.com/chrome, or the command the message gives on Linux); on a computer installed with
 `--system`, run that same install command again.
 The next request works, no restart needed. "Google Chrome didn't start" names the system libraries it
 lacks when that is why, and the runner's log keeps what Chrome printed. Each of these is also sent to

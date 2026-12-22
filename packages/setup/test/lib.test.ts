@@ -1623,15 +1623,16 @@ describe("what the agents need", () => {
       ["codex", false, false],
       ["tools", false, false],
     ]);
-    expect(nothing[0]?.label).toStartWith("Chromium");
+    // Google Chrome on ARM too, never Chromium.
+    expect(nothing[0]?.label).toStartWith("Google Chrome");
     expect(askableRequirements(nothing).map((c) => c.id)).toEqual(all.filter((c) => c !== "desktop-use"));
-    // Ubuntu's snap Chromium on ARM, the screens' packages and Claude Code there already.
+    // Google Chrome on ARM, the screens' packages and Claude Code there already.
     const some = checkRequirements({
       mac: false,
       simple: true,
       arch: "arm64",
       exists: has([
-        "/snap/bin/chromium",
+        "/opt/google/chrome/chrome",
         ...DESKTOP_PROGRAMS.map(([cmd]) => `/usr/bin/${cmd}`),
         "/usr/local/bin/claude",
         "/usr/bin/git",
@@ -1644,8 +1645,8 @@ describe("what the agents need", () => {
     const nodeHost = checkRequirements({ mac: false, simple: true, needsBun: true, arch: "x64", exists: () => true });
     expect(askableRequirements(nodeHost).map((c) => c.id)).toEqual(["desktop"]);
     expect(nodeHost[1]?.label).toContain("Bun");
-    // On x86_64 only Google Chrome counts.
-    const x64 = checkRequirements({ mac: false, simple: true, arch: "x64", exists: has(["/usr/bin/chromium"]) });
+    // Only Google Chrome counts.
+    const x64 = checkRequirements({ mac: false, simple: true, arch: "arm64", exists: has(["/usr/bin/chromium"]) });
     expect(x64[0]).toMatchObject({ present: false, label: expect.stringMatching(/^Google Chrome/) });
     // System mode brings the browser and the screen itself. Desktop controls need its separate users.
     const system = checkRequirements({ mac: false, simple: false, arch: "x64", exists: has([]) });

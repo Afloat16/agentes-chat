@@ -117,7 +117,6 @@ import {
   prepareAgentsInBackground,
 } from "./browser-bind-policy";
 import { BrowserViews } from "./browser-views";
-import { ChromeForTesting } from "./chrome-for-testing";
 import {
   CLI_COMMAND,
   CLI_OF_BRAIN,
@@ -1730,12 +1729,8 @@ export class RunnerDaemon implements RequestObserver {
       desktops: this.desktops,
       startPageData: (agent) => this.startPageData(agent.id),
       locale: (agent) => this.agents.find((a) => a.id === agent.id)?.locale,
-      // System mode: the agents' workers serve the browser on the Chrome root installed, never a copy in root's home.
-      ...(config.mode === "system"
-        ? { chromeForTesting: false as const }
-        : typeof this.opts.cliCopies === "object" && this.opts.cliCopies.preparedHome
-          ? { chromeForTesting: new ChromeForTesting({ home, log, preparedHome: this.opts.cliCopies.preparedHome }) }
-          : {}),
+      // System mode: the agents' workers serve the browser on the Chrome root installed.
+      ...(config.mode === "system" ? { chromeInstall: false as const } : {}),
       // An older server drops it: its next hello carries the same.
       infoChanged: (info) => this.send({ type: "browser.changed", browser: info }),
     });
