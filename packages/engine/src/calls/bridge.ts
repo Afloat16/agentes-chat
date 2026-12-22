@@ -5,6 +5,7 @@ import {
   type Executor,
   eq,
   inArray,
+  isNotNull,
   isNull,
   notInArray,
   or,
@@ -1044,8 +1045,14 @@ export async function sayRunAnswer(
     return;
   }
   if (call?.state !== "live" || p?.state !== "in") return;
-  const line = async (key: string, vars?: Record<string, string>) =>
-    serverText(await personLocale(db, input.personId ?? null), `call.spoken.${key}`, vars);
+  const line = async (key: string, vars?: Record<string, string>) => {
+    const person = input.personId ?? null;
+    return serverText(
+      await personLocale(db, person, await spokenLang(db, call.id, person)),
+      `call.spoken.${key}`,
+      vars,
+    );
+  };
   let text = "";
   if (status === "done") {
     const [answer] = await db
@@ -1075,6 +1082,19 @@ export async function sayRunAnswer(
   } else if (status === "waiting_approval") text = await line("approval");
   else if (status === "failed") text = await line("failed");
   await deps.voice.say(call.orgId, call.id, input.agentId, text, p.voiceId);
+}
+
+/** The language a person speaks in a call: the one most of their last lines are in, which need not be their app's. */
+async function spokenLang(db: Executor, callId: string, userId: string | null) {
+  if (!userId) return null;
+  const last = await db
+    .select({ lang: callUtterances.lang })
+    .from(callUtterances)
+    .where(and(eq(callUtterances.callId, callId), eq(callUtterances.userId, userId), isNotNull(callUtterances.lang)))
+    .orderBy(desc(callUtterances.startMs))
+    .limit(5);
+  const times = (lang: string | null) => last.filter((l) => l.lang === lang).length;
+  return last.reduce<string | null>((best, l) => (times(l.lang) > times(best) ? l.lang : best), null);
 }
 
 /**

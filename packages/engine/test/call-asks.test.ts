@@ -245,6 +245,20 @@ test("a run that stops on a person or fails says so in the call, in the language
   } finally {
     await f.db.update(schema.users).set({ locale: null }).where(eq(schema.users.id, f.owner.id));
   }
+  // Their app is in English, and they speak Portuguese in this call but for one line.
+  await f.db.insert(schema.callUtterances).values(
+    ["pt", "pt", null, "en"].map((lang, i) => ({
+      orgId: f.org.id,
+      callId: call.id,
+      speaker: `u:${f.owner.id}`,
+      userId: f.owner.id,
+      startMs: i * 1000,
+      endMs: i * 1000 + 500,
+      text: "line",
+      lang,
+    })),
+  );
+  expect(await say("waiting_approval", f.owner.id)).toBe("Preciso do seu OK no chat para continuar.");
   await endCall(calls, call.id, "empty");
 });
 
