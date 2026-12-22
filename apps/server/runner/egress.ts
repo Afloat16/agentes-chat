@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { BlockList, isIP } from "node:net";
+import { BlockList, isIP, type Socket } from "node:net";
 import { type NetworkInterfaceInfo, networkInterfaces } from "node:os";
 import { embeddedIpv4, ipv6Groups, opaqueTranslation } from "@agenteschat/adapters/ip-address";
 import type { MachineEgress } from "@agenteschat/adapters/machine-protocol";
@@ -52,6 +52,60 @@ export function onOwnNetwork(
     }
   }
   return own.check(ip, family === 6 ? "ipv6" : "ipv4");
+}
+
+/** How long an address may stay silent before the next one is tried beside it (RFC 8305). */
+const NEXT_ADDRESS_MS = 250;
+
+/**
+ * A connection to the first of a name's `addresses` that answers, as browsers do: a computer with no IPv6 route still
+ * resolves IPv6 addresses, often first. The other family's first address goes second, and `timeoutMs` covers them all.
+ * The caller has checked every address.
+ */
+export function dialAny(
+  addresses: string[],
+  port: number,
+  connect: (host: string, port: number) => Socket,
+  timeoutMs: number,
+): Promise<Socket> {
+  const [first = "", ...rest] = addresses;
+  const other = rest.find((ip) => isIP(ip) !== isIP(first));
+  const queue = other ? [first, other, ...rest.filter((ip) => ip !== other)] : [...addresses];
+  return new Promise((resolve, reject) => {
+    const trying = new Set<Socket>();
+    let next: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      clearTimeout(next);
+      clearTimeout(deadline);
+      for (const tcp of trying) tcp.destroy();
+      trying.clear();
+    };
+    const deadline = setTimeout(() => {
+      stop();
+      reject(new Error("The site didn't answer in time"));
+    }, timeoutMs);
+    const tryNext = () => {
+      clearTimeout(next);
+      const address = queue.shift();
+      if (!address) {
+        if (trying.size > 0) return;
+        stop();
+        return reject(new Error("The site refused the connection"));
+      }
+      const tcp = connect(address, port);
+      trying.add(tcp);
+      tcp.once("connect", () => {
+        if (!trying.delete(tcp)) return;
+        stop();
+        resolve(tcp);
+      });
+      tcp.once("error", () => {
+        if (trying.delete(tcp)) tryNext();
+      });
+      if (queue.length > 0) next = setTimeout(tryNext, NEXT_ADDRESS_MS);
+    };
+    tryNext();
+  });
 }
 
 export function parseEgress(value: unknown): MachineEgress | null {

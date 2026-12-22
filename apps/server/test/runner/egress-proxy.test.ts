@@ -199,6 +199,27 @@ test("not lent: everything goes the computer's own way; the port is kept across 
   expect(again.port).toBe(first.port);
 });
 
+test("the computer's own way: a site whose IPv6 address can't be reached opens by its IPv4 one", async () => {
+  const target = await site();
+  const gone = createServer();
+  await new Promise<void>((r) => gone.listen(0, "127.0.0.1", () => r()));
+  const { port: closed } = gone.address() as { port: number };
+  await new Promise((done) => gone.close(done));
+  const proxy = await startEgressProxy({
+    home: home(),
+    lent: () => false,
+    resolve: async () => ["2606:4700::1", "93.184.216.34"],
+    connect: (host) => connect(host === "93.184.216.34" ? target.port : closed, "127.0.0.1"),
+    dial: async () => {
+      throw new Error("never asked");
+    },
+  });
+  cleanup.push(() => proxy.close());
+  const { got } = await ask(proxy.port, CONNECT("shop.example:443"), "ping");
+  await until(() => got().includes("direct!"), "the site");
+  expect(got()).toStartWith("HTTP/1.1 200");
+});
+
 test("what agents get while the computer borrows: proxy settings, the model services and private ranges direct", async () => {
   expect(egressProxyEnv()).toEqual({});
   expect(egressProxyChromeArgs()).toEqual([]);
