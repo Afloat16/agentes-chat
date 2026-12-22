@@ -12585,13 +12585,15 @@ html:not([data-pointer]) .ac-tools__via:focus-visible {
   inset: -50%;
   background: conic-gradient(var(--aura-sweep));
 }
+/* Both move in steps, 14 a second, together: a masked line redrawn on every frame of the screen keeps the graphics
+   chip busy for as long as anyone works, and at this width the steps don't show. */
 @media (prefers-reduced-motion: no-preference) {
   .ac-aura {
-    animation: ac-aura-breathe var(--aura-lap) ease-in-out infinite;
+    animation: ac-aura-breathe var(--aura-lap) steps(10) infinite;
     animation-delay: var(--aura-phase);
   }
   .ac-aura__light {
-    animation: ac-aura-lap var(--aura-lap) linear infinite;
+    animation: ac-aura-lap var(--aura-lap) steps(40) infinite;
     animation-delay: var(--aura-phase);
   }
   .ac-aura[data-paused="true"],
@@ -17624,11 +17626,6 @@ html:not([data-pointer]) .ac-call-tile__muted:focus-visible {
     --aura-glow-alpha: 0.85;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .ac-call-tile__aura .ac-aura__light {
-    animation-timing-function: steps(40);
-  }
-}
 /* The whole tile as one button (`pick`): over the face and the video, under the marks and the ⋯. */
 .ac-call-tile__pick {
   position: absolute;
@@ -17975,8 +17972,9 @@ html:not([data-pointer]) .ac-voice-conn__place:focus-visible {
   background: var(--plate);
 }
 
-/* The call's bar (CallControls): its start (the time), the toggles in the middle, leave at the end. Narrow, invite and
-   leave keep only their icons, and under 400 the time goes. */
+/* The call's bar (CallControls): its start (the time), the toggles in the middle, leave at the end. Every
+   toggle beside the longest words for invite and leave (Russian) takes 635: narrower, those two keep only their icons,
+   or leave would drop to a row of its own, and under 400 the time goes. */
 .ac-call-controls {
   container: call-controls / inline-size;
 }
@@ -18049,7 +18047,7 @@ html:not([data-pointer]) .ac-voice-conn__place:focus-visible {
 .ac-call-controls .ac-call-controls__leave .ac-btn__spinner {
   color: var(--on-dark);
 }
-@container call-controls (max-width: 559px) {
+@container call-controls (max-width: 639px) {
   .ac-call-controls__start,
   .ac-call-controls__end {
     flex: 0 0 auto;
