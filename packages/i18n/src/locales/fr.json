@@ -13362,6 +13362,8 @@
     "openForDecision": "Ouvrez {{app}} pour examiner la demande.",
     "launch": {
       "worktree": "{{app}} n’a pas pu créer l’arbre de travail. La référence de base est absente ou non valide.",
+      "chooseModel": "Aucun modèle par défaut n’est défini dans T3 Code pour {{project}}. Quel modèle voulez-vous utiliser pour cette session ? Vous pouvez saisir fournisseur/modèle.",
+      "missingModel": "{{app}} n’a pas pu démarrer la session sans modèle par défaut. Choisissez-en un dans les paramètres du projet et réessayez.",
       "parameters": "{{app}} a refusé les paramètres de la session. Vérifiez l’intégration avant de réessayer.",
       "unconfirmed": "{{app}} n’a pas confirmé le démarrage de la session. Vérifiez dans l’application avant de réessayer."
     },

@@ -13760,6 +13760,10 @@ export const ptBR = {
     openForDecision: "Abra o {{app}} para revisar o pedido.",
     launch: {
       worktree: "O {{app}} não conseguiu criar a worktree. A referência de base está ausente ou é inválida.",
+      chooseModel:
+        "O T3 Code está sem modelo padrão para {{project}}. Qual modelo você quer usar nesta sessão? Você pode digitar provedor/modelo.",
+      missingModel:
+        "O {{app}} não iniciou a sessão porque falta um modelo padrão. Escolha um nas configurações do projeto e tente de novo.",
       parameters: "O {{app}} recusou os parâmetros da sessão. Confira a integração antes de tentar de novo.",
       unconfirmed: "O {{app}} não confirmou se a sessão começou. Confira no app antes de tentar de novo.",
     },

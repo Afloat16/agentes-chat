@@ -2,6 +2,7 @@ import type { Database, schema } from "@agenteschat/db";
 import type { ToolImage } from "@agenteschat/providers";
 import type { RunAuthority } from "../authority";
 import type { CodeSessionContext } from "../code-sessions";
+import type { CodingModelQuestion } from "../coding/provider";
 import type { OutcomeKind } from "../context/outcomes";
 import type { ScriptDelivery } from "../routine-scripts/guards";
 import type { JsonSchema } from "./json-schema";
@@ -140,15 +141,17 @@ export interface ToolOutput {
   /** Ground truth this call produced (tests passed, PR merged…), recorded by the gateway. */
   outcome?: { kind: OutcomeKind; subject?: string; summary?: string; details?: Record<string, unknown> };
   /**
-   * Built-in `ask_user`, `ask_location` and skill audience choices: suspend the run until a person answers (its `why` is
-   * the gateway's). `kind: "location"`: the person shares their location instead (ADR 0277).
+   * Built-in questions and managed coding launches suspend the run until a person answers.
+   * A coding continuation stays off the wire and out of step and approval results.
    */
-  waitForAnswer?: {
-    text: string;
-    choices: string[] | null;
-    requestedForUserId: string | null;
-    kind?: "location" | "skill";
-  };
+  waitForAnswer?:
+    | CodingModelQuestion
+    | {
+        text: string;
+        choices: string[] | null;
+        requestedForUserId: string | null;
+        kind?: "location" | "skill";
+      };
   /** `request_secret` only: suspend the run until the person answers this request (ADR 0027). */
   waitForSecret?: { requestId: string };
   /** `schedule_action` only: suspend the run until a person decides this approval (`prepareAhead` made it). */

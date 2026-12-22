@@ -13289,6 +13289,8 @@
     "openForDecision": "Abre {{app}} para revisar la solicitud.",
     "launch": {
       "worktree": "{{app}} no pudo crear el árbol de trabajo. Falta la referencia de base o no es válida.",
+      "chooseModel": "T3 Code no tiene un modelo predeterminado para {{project}}. ¿Qué modelo quieres usar en esta sesión? Puedes escribir proveedor/modelo.",
+      "missingModel": "{{app}} no pudo iniciar la sesión porque falta un modelo predeterminado. Elige uno en la configuración del proyecto y vuelve a intentarlo.",
       "parameters": "{{app}} rechazó los parámetros de la sesión. Revisa la integración antes de volver a intentarlo.",
       "unconfirmed": "{{app}} no confirmó si se inició la sesión. Compruébalo en la aplicación antes de volver a intentarlo."
     },

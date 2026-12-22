@@ -205,6 +205,8 @@ export async function codingOptions(deps: CodingDeps, ctx: ToolContext, userId: 
 export interface CodingAccess {
   provider: CodingProvider;
   projectImport?: ProjectImport;
+  /** Optional read grant. Only used after a definite refusal for lack of a default. */
+  listModels?: (search?: string) => Promise<string[]>;
   mcp?: { prefix: string; key: string; adapter: McpCodingAdapter };
   /** A write that goes through the gateway must carry the same approval as the underlying action. */
   asks: (op: "start" | "send" | "stop") => boolean;

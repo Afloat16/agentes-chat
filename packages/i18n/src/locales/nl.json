@@ -12959,6 +12959,8 @@
     "openForDecision": "Open {{app}} om het verzoek te beoordelen.",
     "launch": {
       "worktree": "{{app}} kon de worktree niet maken. De basisreferentie ontbreekt of is ongeldig.",
+      "chooseModel": "In T3 Code is geen standaardmodel ingesteld voor {{project}}. Welk model wil je voor deze sessie gebruiken? Je kunt aanbieder/model invoeren.",
+      "missingModel": "{{app}} kon de sessie niet starten zonder standaardmodel. Kies er een in de projectinstellingen en probeer het opnieuw.",
       "parameters": "{{app}} heeft de sessieparameters geweigerd. Controleer de integratie voordat je het opnieuw probeert.",
       "unconfirmed": "{{app}} heeft niet bevestigd of de sessie is gestart. Controleer dit in de app voordat je het opnieuw probeert."
     },

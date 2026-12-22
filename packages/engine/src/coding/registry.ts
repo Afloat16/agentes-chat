@@ -15,6 +15,7 @@ import { maestriPairing, maestriProvider } from "./maestri";
 import { orcaProvider } from "./orca";
 import type { CodingMcpCall, CodingProvider, McpCodingAdapter, ProjectImport, ProjectImportActions } from "./provider";
 import { t3Adapter } from "./t3";
+import { T3_MODELS, t3Models } from "./t3-models";
 
 interface ComputerCodingAdapter {
   target: "computer";
@@ -82,8 +83,14 @@ export function bindCodingMcp(
       throw new ForbiddenError(`Check the agent's access to ${name} in the ${label} connector`);
   }
   const pending = question && allowed(question.name);
+  const models = adapter === t3Adapter && allowed(T3_MODELS);
   return {
     projectImport: adapter.projectImport && bindProjectImport(adapter.projectImport.actions, allowed, call),
+    ...(models &&
+      models.access === "read" &&
+      !models.asks && {
+        listModels: (search?: string) => t3Models(call, search),
+      }),
     asks: (op: "start" | "send" | "stop") => !!allowed(actions[op])?.asks || (op === "send" && !!pending?.asks),
     provider: adapter.create(async (name, args) => {
       if (question && name === question.name) {

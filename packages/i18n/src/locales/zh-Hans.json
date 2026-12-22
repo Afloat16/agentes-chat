@@ -12458,6 +12458,8 @@
     "openForDecision": "打开 {{app}} 查看请求。",
     "launch": {
       "worktree": "{{app}} 无法创建工作树。基准引用缺失或无效。",
+      "chooseModel": "T3 Code 尚未为 {{project}} 设置默认模型。本次会话要使用哪个模型？你可以输入“提供商/模型”。",
+      "missingModel": "未设置默认模型，{{app}} 无法启动会话。请在项目设置中选择默认模型，然后重试。",
       "parameters": "{{app}} 拒绝了会话参数。请检查集成设置后再试。",
       "unconfirmed": "{{app}} 未确认会话是否已启动。请先在应用中查看，再决定是否重试。"
     },

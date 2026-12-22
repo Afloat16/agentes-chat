@@ -18,9 +18,25 @@ export interface CodingProject {
 
 export type CodingSession = schema.CodingTurn;
 
+/** Only the paused run keeps the approved brief. Never put it on the model picker or in a tool result. */
+export interface PendingCodingLaunch {
+  taskId: string;
+  prompt: string;
+  approved: boolean;
+  posted?: { messageId: string; text: string };
+}
+
+export interface CodingModelQuestion {
+  kind: "coding";
+  text: string;
+  choices: string[] | null;
+  requestedForUserId: string;
+  launch: PendingCodingLaunch;
+}
+
 /** Only a known refusal can be distinguished from a lost reply. Never relay an MCP error body. */
 export class CodingLaunchRejected extends Error {
-  constructor(readonly reason: "worktree" | "parameters") {
+  constructor(readonly reason: "worktree" | "missingModel" | "parameters") {
     super("The coding app rejected the launch");
   }
 }
@@ -33,6 +49,7 @@ export interface CodingProvider {
     title: string;
     prompt: string;
     requestId: string;
+    modelSelection?: { instanceId: string; model: string };
   }): Promise<CodingSession>;
   read(session: CodingSession): Promise<CodingSession>;
   send(session: CodingSession, prompt: string, requestId: string): Promise<CodingSession>;

@@ -54,6 +54,14 @@ retain their original provider and target across preference changes. Revoking th
 removes access. A new protocol needs an explicit authorization path. An unknown id cannot fall back to
 another provider.
 
+Only T3 Code knows whether the environment supplies a default when a project has none. Its explicit
+missing-model refusal precedes thread creation. On this refusal the same run asks the requester for a
+model using the ordinary question card. An optional read grant allows the agent to offer available
+models. The run keeps the approved brief off the card. A valid answer resumes the same task once,
+after checking the requester, project and grants again, with the same request id and supervision.
+The selection applies to this launch only. Skipping or canceling ends the pending launch. An uncertain
+outcome never triggers a model question or an automatic retry.
+
 Resolve an explicit project against the destination's live inventory by exact title, repository identity or
 absolute folder. A preference can only fill an omitted project. An ambiguous name, a missing default or a
 failed lookup stops launch. The agent can use the normal question flow to disambiguate. Check the requester's

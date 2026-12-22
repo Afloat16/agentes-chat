@@ -13819,6 +13819,8 @@
     "openForDecision": "Otwórz {{app}}, aby sprawdzić prośbę.",
     "launch": {
       "worktree": "Nie udało się utworzyć drzewa roboczego w {{app}}. Brakuje odwołania do podstawy lub jest ono nieprawidłowe.",
+      "chooseModel": "W T3 Code nie ustawiono domyślnego modelu dla projektu {{project}}. Którego modelu użyć w tej sesji? Możesz wpisać dostawca/model.",
+      "missingModel": "Nie udało się rozpocząć sesji w {{app}}, bo brakuje modelu domyślnego. Wybierz go w ustawieniach projektu i spróbuj ponownie.",
       "parameters": "Odrzucono parametry sesji w {{app}}. Sprawdź integrację przed ponowną próbą.",
       "unconfirmed": "Brak potwierdzenia rozpoczęcia sesji w {{app}}. Sprawdź to w aplikacji przed ponowną próbą."
     },

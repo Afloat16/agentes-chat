@@ -12822,6 +12822,8 @@
     "openForDecision": "İsteği incelemek için {{app}} uygulamasını açın.",
     "launch": {
       "worktree": "{{app}} çalışma ağacını oluşturamadı. Temel referans eksik veya geçersiz.",
+      "chooseModel": "T3 Code’da {{project}} için varsayılan model ayarlanmamış. Bu oturumda hangi modeli kullanmamı istersiniz? Sağlayıcı/model biçiminde yazabilirsiniz.",
+      "missingModel": "Varsayılan model seçilmediği için {{app}} oturumu başlatamadı. Proje ayarlarından varsayılan bir model seçip tekrar deneyin.",
       "parameters": "{{app}} oturum parametrelerini reddetti. Tekrar denemeden önce entegrasyonu kontrol edin.",
       "unconfirmed": "{{app}} oturumun başlayıp başlamadığını doğrulamadı. Tekrar denemeden önce uygulamadan kontrol edin."
     },

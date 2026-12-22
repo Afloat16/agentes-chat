@@ -26,7 +26,11 @@ opens a chat with the selected agent.
 3. Authorize supervised work in T3 Code. Check which agents can use the connection and the access each
    one has. The team connection can initially include every agent. Limit it to those who need it.
    Under **Review access**, verify the tools below. Start with approval for changes.
-4. Ask the agent in chat. To set a preference, open the agent's **Settings → Computer → Coding app**,
+4. Optionally set a default model in T3 Code for the project or the environment. The project's choice
+   takes precedence. If neither is set, the agent asks you in chat which model to use for this session.
+   Select an option or enter `provider/model`. Only the requester can answer. Skipping cancels the launch.
+   Your choice leaves the defaults unchanged.
+5. Ask the agent in chat. To set a preference, open the agent's **Settings → Computer → Coding app**,
    choose T3 Code, its connection and an optional default project, then save.
 
 | Tool | Access | Purpose |
@@ -36,6 +40,7 @@ opens a chat with the selected agent.
 | `t3_thread_launch` | Approval or write | Start a supervised thread in a worktree |
 | `t3_thread_send` | Approval or write | Continue in that thread |
 | `t3_thread_interrupt` | Approval or write | Request a stop |
+| `orchestrator_capabilities` | Optional read | Offer up to four available models when there is no default. Without this permission, enter `provider/model` in the answer. |
 | `t3_pending_request` | Optional write | Read and answer a single question in the thread |
 | `t3_project_create` | Optional approval or write | Register an existing folder on this computer |
 | `t3_project_clone` | Optional approval or write | Clone a GitHub repository before registration. Requires `t3_project_create` too. |

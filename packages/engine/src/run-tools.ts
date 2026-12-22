@@ -713,8 +713,11 @@ export async function invokeWithChip(
     });
   return scope.tools.invoke(ctx, call).then(
     async (outcome) => {
+      // A managed launch has already gone through the normal action audit, even when it needs a model.
+      const ask = outcome.type === "result" && outcome.output.waitForAnswer;
+      const modelQuestion = ask && ask.kind === "coding" ? ask : null;
       await ended(
-        outcome.type !== "result"
+        outcome.type !== "result" || modelQuestion
           ? { held: true }
           : prompt
             ? promptEnd(outcome.output)
@@ -730,6 +733,7 @@ export async function invokeWithChip(
       if (outcome.type === "result" && outcome.ran && deps.pubsub) {
         await publishApproval({ db: deps.db, pubsub: deps.pubsub }, outcome.ran, "approval.decided").catch(() => {});
       }
+      if (modelQuestion) return { type: "question" as const, why: "", ...modelQuestion };
       return outcome;
     },
     async (error: unknown) => {
@@ -975,8 +979,8 @@ export interface PauseRequests {
     /** The person the agent said it is for; else `impliedAddressee` reads it from the run. */
     requestedForUserId?: string | null;
     why?: string;
-    /** Only the requester may give a location or choose who can see their skill. */
-    kind?: "location" | "skill";
+    /** Only the requester may give a location, choose a skill audience or select a coding model. */
+    kind?: "location" | "skill" | "coding";
   }[];
   secretRequestIds: string[];
 }
@@ -1154,9 +1158,9 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
   const reader = async (userId: string | null | undefined) =>
     userId && (await readableChannelIds(tx, run.orgId, userId, [asked.channelId])).size > 0 ? userId : null;
   for (const ask of requests.questions) {
-    // A location (ADR 0277) or a skill audience is the requester’s choice alone, even in a room they left.
+    // These choices are the requester’s alone, even in a room they left.
     const requestedForUserId =
-      ask.kind === "location" || ask.kind === "skill"
+      ask.kind === "location" || ask.kind === "skill" || ask.kind === "coding"
         ? (ask.requestedForUserId ?? null)
         : ((await reader(ask.requestedForUserId)) ??
           (await impliedAddressee(tx, run, asked, ask.text)) ??
@@ -1353,6 +1357,7 @@ export async function suspendRunForTool(
       inTurn: true,
       ...(gated.type === "approval" ? { approvalId: gated.approval.id } : {}),
       ...(questionId ? { questionId, askedAt: Date.now() } : {}),
+      ...(gated.type === "question" && gated.kind === "coding" ? { codingLaunch: gated.launch } : {}),
       ...(gated.type === "secret" ? { secretRequestId: gated.requestId } : {}),
       ...(gated.type === "wait" ? { waitId: gated.id } : {}),
     };

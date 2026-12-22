@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { codingAppIds, codingApps } from "@agenteschat/providers/coding";
 import type { CodingMcpCall, McpCodingAdapter } from "../src/coding/provider";
 import { bindCodingMcp, codingAdapters, codingLaunchTools } from "../src/coding/registry";
+import { t3Adapter } from "../src/coding/t3";
 import { ForbiddenError } from "../src/errors";
 
 test("the registered apps use their declared transports and advertise only their own MCP launch tool", () => {
@@ -48,6 +49,31 @@ const allowed = (name: string) => {
   if (name === actions.send) return { access: "write", asks: false } as const;
   return { access: "approval", asks: true } as const;
 };
+
+test("model discovery is optional and requires an unprotected read grant on the same T3 connection", async () => {
+  const calls: string[] = [];
+  const bind = (grant: ReturnType<Parameters<typeof bindCodingMcp>[2]>) =>
+    bindCodingMcp(
+      t3Adapter,
+      "T3 Code",
+      (name) => {
+        if (name === "orchestrator_capabilities") return grant;
+        const read = name === t3Adapter.actions.projects || name === t3Adapter.actions.read;
+        return { access: read ? "read" : "write", asks: false };
+      },
+      async (name) => {
+        calls.push(name);
+        return { content: "", isError: false, structuredContent: { providers: [] } };
+      },
+    );
+  expect(bind(null).listModels).toBeUndefined();
+  expect(bind({ access: "approval", asks: true }).listModels).toBeUndefined();
+  expect(bind({ access: "write", asks: false }).listModels).toBeUndefined();
+  expect(bind({ access: "read", asks: true }).listModels).toBeUndefined();
+  expect(calls).toEqual([]);
+  expect(await bind({ access: "read", asks: false }).listModels?.()).toEqual([]);
+  expect(calls).toEqual(["orchestrator_capabilities"]);
+});
 
 test("another MCP app runs the five operations using its own tool names, grants and session handle", async () => {
   const calls: [string, Record<string, unknown>][] = [];

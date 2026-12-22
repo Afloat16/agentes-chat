@@ -1,5 +1,5 @@
 import { providerAppealUrl } from "@agenteschat/adapters";
-import { and, type Executor, eq, notInArray, type SQL, schema, sql } from "@agenteschat/db";
+import { and, type Executor, eq, isNull, notInArray, type SQL, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import type { AppLocale } from "@agenteschat/i18n/locale";
 import { PROVIDERS, type ProviderCause, ProviderError, providerCause } from "@agenteschat/providers";
@@ -743,6 +743,17 @@ export async function transitionRun(
         : undefined,
     );
     await releaseProfileTurns(db, row.id);
+    // Canceling a model choice ends only the launch still waiting for it. Remote work lives past the run.
+    const pending = (row.transcript as { pending?: { calls?: { codingLaunch?: unknown }[] } } | null)?.pending;
+    if (pending?.calls?.some((call) => call.codingLaunch)) {
+      const tasks = schema.codingTasks;
+      await db
+        .update(tasks)
+        .set({ state: "stopped", updatedAt: now, revision: sql`${tasks.revision} + 1` })
+        .where(
+          and(eq(tasks.orgId, row.orgId), eq(tasks.runId, row.id), eq(tasks.state, "waiting"), isNull(tasks.session)),
+        );
+    }
     // Failed or stopped, its requests no longer hold the agent's later actions on their cards (ADR 0182). A run that
     // ends done settled its own on resuming (and woke the line there): no query on every reply.
     if (to !== "done") await wakeLineOfRun(db, row.id);

@@ -734,14 +734,7 @@ export type InvokeResult =
   /** `offers`: what its card offers (`cardOffers`), for an agent that reads a result while it waits. */
   | { type: "approval"; approval: Approval; offers?: string }
   /** `ask_user`: the executor posts the question and suspends the run. */
-  | {
-      type: "question";
-      text: string;
-      choices: string[] | null;
-      requestedForUserId: string | null;
-      why: string;
-      kind?: "location" | "skill";
-    }
+  | ({ type: "question"; why: string } & NonNullable<ToolOutput["waitForAnswer"]>)
   /** `request_secret`: the executor posts the card and suspends the run. */
   | { type: "secret"; requestId: string };
 

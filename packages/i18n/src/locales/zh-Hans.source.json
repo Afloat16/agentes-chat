@@ -31346,6 +31346,12 @@
   "coding.launch.worktree": {
     "value": "{{app}} couldn't create the worktree. The base reference is missing or invalid."
   },
+  "coding.launch.chooseModel": {
+    "value": "T3 Code has no default model for {{project}}. Which model should I use for this session? You can enter provider/model."
+  },
+  "coding.launch.missingModel": {
+    "value": "{{app}} couldn't start the session without a default model. Choose one in the project settings and try again."
+  },
   "coding.launch.parameters": {
     "value": "{{app}} rejected the session parameters. Check the integration before trying again."
   },
