@@ -462,6 +462,23 @@ test("the viewer's event stream carries this call's changes and closes at the st
   await until("event: ready");
   await s.event(rec.id, { state: "recording", at: new Date().toISOString() });
   await until("event: call");
+  // What the agents show live and the media list reach the film too: its captions, their "thinking", who shares.
+  await s.api(s.owner, "/agents", { json: { agentId: s.agentId } });
+  const from = `a:${s.agentId}`;
+  const caption = { id: "s1", speaker: from, text: "The build is green.", final: true, lang: "en" };
+  const live = [
+    { from, kind: "activity", activity: "thinking" },
+    { from, kind: "caption", caption },
+  ];
+  await s.voiceApi("/room", { callId: s.callId, events: live });
+  await until(`"kind":"caption"`);
+  expect(text).toContain(`"type":"call.room"`);
+  expect(text).toContain(`"activity":"thinking"`);
+  expect(text).toContain("The build is green.");
+  const list = { version: 2, members: [from], tracks: [] };
+  await s.voiceApi("/events", { events: [{ id: "list-2", type: "media", callId: s.callId, list }] });
+  await until(`"type":"call.media"`);
+  expect(text).toContain(`"version":2`);
   await s.api(s.owner, `/recordings/${rec.id}`, { method: "DELETE" });
   await until("event: recorder.stop");
   // Each event's data is what a person in the call gets, its type included, so the view applies it the same way.

@@ -145,7 +145,7 @@ import { BROWSER_SCOPE } from "./browser/types";
 import { tellBudgetPause } from "./budget-pause";
 import { resolveEarlierBudgetPaused } from "./budget-paused-rows";
 import { typingLogFor, waitWhileTyping } from "./burst";
-import { type CallsEngine, callHears, saidWhole, spokenRunEnded } from "./calls/bridge";
+import { type CallsEngine, callAnswer, spokenRunEnded } from "./calls/bridge";
 import {
   isShutdown,
   REROUTED,
@@ -1837,7 +1837,7 @@ async function executeRunInner(
   // So is work asked out loud in a call, from its first event: a device that missed the delivery's mark still hears it.
   let bg: { background?: true } =
     run.background || run.workId || callAskOf(claimedTrigger?.meta) ? { background: true as const } : {};
-  /** Its answer kept out of the chat for the call to say (`saidWhole`): `finished` hands it to the call. */
+  /** Its answer for the call to say (`callAnswer`), handed over by `finished`. */
   let unsaid: string | null = null;
   if (!askingForRoom) {
     await publishChannelEvent(deps.pubsub, { type: "agent.thinking", ...where, ...bg });
@@ -2780,7 +2780,7 @@ async function executeRunInner(
   /** Woken by a person's first delivery (`first-delivery.ts`): its replies carry `meta.firstDelivery`. */
   const firstDelivery = triggerNotice === "first_delivery";
   // Work asked out loud in a call: the call shows it at work (its tile) and hears its answer, so it holds no working
-  // row in the conversation, and the chat gets only what can't be said (`saidWhole`).
+  // row in the conversation, and the chat gets only what can't be said (`callAnswer`).
   const callAsk = callAskOf(triggerMessage?.meta);
   if (
     !ctx.confidential &&
@@ -8703,29 +8703,31 @@ async function executeRunInner(
         // Long work (ADR 0121): its report goes home, where it was asked, as a reply that notifies; one found stuck
         // twice didn't finish.
         const home = workEnd(t.stuck?.endAt !== undefined ? "run.stuck" : undefined);
-        // Asked out loud in a call that still hears it: an answer said whole stays out of the chat (`saidWhole`).
-        // One that made changes (their receipts), saved files or memory, or stopped short, is posted for what it shows.
-        unsaid =
-          text &&
-          callAsk &&
-          !ctx.confidential &&
-          t.stuck?.endAt === undefined &&
-          !(t.artifacts ?? []).length &&
-          !(t.memoryUpdates ?? []).length &&
-          saidWhole(text, {}) &&
-          !(await hasUnpostedReceipts(tx, run)) &&
-          (await callHears(tx, callAsk.callId, run.agentId))
-            ? text
-            : null;
-        const message =
-          text && !unsaid
-            ? await post(
-                tx,
-                await workThread(tx),
+        // Asked out loud in a call that still hears it: what is said stays out of the chat (`callAnswer`). One that
+        // made changes (their receipts), saved files or memory, or stopped short, is posted for what it shows.
+        const answer =
+          text && callAsk
+            ? await callAnswer(tx, {
+                callId: callAsk.callId,
+                agentId: run.agentId,
                 text,
-                withFallback(t, withCode({ ...takeMemoryUpdates(t), ...home }, code)),
-              )
-            : null;
+                confidential: ctx.confidential === true,
+                keep:
+                  t.stuck?.endAt !== undefined ||
+                  (t.artifacts ?? []).length > 0 ||
+                  (t.memoryUpdates ?? []).length > 0 ||
+                  (await hasUnpostedReceipts(tx, run)),
+              })
+            : { say: null, post: text };
+        unsaid = answer.say;
+        const message = answer.post
+          ? await post(
+              tx,
+              await workThread(tx),
+              answer.post,
+              withFallback(t, withCode({ ...takeMemoryUpdates(t), ...home }, code)),
+            )
+          : null;
         t.postedUpTo = t.messages.length;
         if (message) t.postedCount++;
         if (message) {

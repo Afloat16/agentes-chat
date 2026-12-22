@@ -27,7 +27,7 @@ import {
   voiceHandoff,
   workEligible,
 } from "../src";
-import { saidWhole, voiceChat } from "../src/calls/bridge";
+import { callAnswer, saidWhole, voiceChat } from "../src/calls/bridge";
 import { isAgentOnlyNotice } from "../src/notices";
 import { activeRunsIn } from "../src/recovery";
 import { sayNowApplies } from "../src/say-now";
@@ -57,7 +57,9 @@ beforeAll(async () => {
           }
         : JSON.stringify(req.messages.at(-1)?.content).includes("send me the link")
           ? { chunks: ["It's in the chat now.\n\nhttps://example.com/report"] }
-          : { chunks: ["Sure."] },
+          : JSON.stringify(req.messages.at(-1)?.content).includes("write the plan here")
+            ? { chunks: ["It's in the chat.\n\n---\n\nFreeze on Tuesday, then the release on Friday."] }
+            : { chunks: ["Sure."] },
   });
 });
 afterAll(() => f.close());
@@ -586,6 +588,62 @@ test("an answer with a link goes to the chat, its spoken lines to the call; a ca
   await endCall(calls, later.call.id, "empty");
   await drainOutbox(f.db, handlers);
   expect((await chatOf(later.room.id)).map((m) => m.body)).toEqual(["Sure."]);
+  await endCall(calls, call.id, "empty");
+});
+
+test("words asked for in the chat go there alone, their spoken line to the call; all of it is posted once nobody hears it", async () => {
+  const { room, call } = await callWithAgent("asks-write");
+  const handlers = createJobHandlers({ ...f.jobDeps, calls });
+  const ask = (callId: string) =>
+    voiceHandoff(calls, {
+      callId,
+      agentId: f.agent.id,
+      speaker: `u:${f.owner.id}`,
+      text: "Can you write the plan here?",
+    });
+  const { messageId } = await ask(call.id);
+  await drainOutbox(f.db, handlers);
+  const plan = "Freeze on Tuesday, then the release on Friday.";
+  expect((await chatOf(room.id)).map((m) => m.body)).toEqual([plan]);
+  expect(voice.said.at(-1)).toMatchObject({ callId: call.id, text: "It's in the chat.", unposted: true });
+  // The agent left before its line was said: what it says may be more than "it's there", so it is posted too.
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, messageId));
+  await f.db
+    .update(schema.callParticipants)
+    .set({ state: "left" })
+    .where(and(eq(schema.callParticipants.callId, call.id), eq(schema.callParticipants.agentId, f.agent.id)));
+  const at = { callId: call.id, agentId: f.agent.id, runId: run?.id ?? "" };
+  await sayRunAnswer(calls, { ...at, text: "It's in the chat: two weeks in all." });
+  expect((await chatOf(room.id)).map((m) => m.body)).toEqual([plan, "It's in the chat: two weeks in all."]);
+  await endCall(calls, call.id, "empty");
+
+  const later = await callWithAgent("asks-write-ended");
+  await ask(later.call.id);
+  await endCall(calls, later.call.id, "empty");
+  await drainOutbox(f.db, handlers);
+  expect((await chatOf(later.room.id)).map((m) => m.body)).toEqual([`It's in the chat.\n\n${plan}`]);
+});
+
+test("where an answer goes: the voice, the chat or both", async () => {
+  const { call } = await callWithAgent("asks-where");
+  const goes = (text: string, more: { confidential?: boolean; keep?: boolean } = {}) =>
+    callAnswer(f.db, { callId: call.id, agentId: f.agent.id, text, confidential: false, keep: false, ...more });
+  expect(await goes("It's green.")).toEqual({ say: "It's green.", post: "" });
+  expect(await goes("It's green.\n---")).toEqual({ say: "It's green.", post: "" });
+  expect(await goes("It's green.", { keep: true })).toEqual({ say: null, post: "It's green." });
+  expect(await goes("The link is there.\n\n---\nhttps://example.com", { keep: true })).toEqual({
+    say: "The link is there.",
+    post: "https://example.com",
+  });
+  expect(await goes("It's there.\n---\nThe plan.", { confidential: true })).toEqual({
+    say: null,
+    post: "It's there.\n\nThe plan.",
+  });
+  // Only for the chat, with nothing to say: posted, never held back.
+  expect(await goes("---\nThe plan.")).toEqual({ say: null, post: "The plan." });
+  // A code block's own line of dashes splits nothing.
+  const code = "Here it is:\n\n```yaml\n---\nname: demo\n```";
+  expect(await goes(code)).toEqual({ say: null, post: code });
   await endCall(calls, call.id, "empty");
 });
 

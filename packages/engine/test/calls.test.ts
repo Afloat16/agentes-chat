@@ -52,9 +52,9 @@ import {
 import { addMember, type Fixture, setup } from "./fixtures";
 
 const RECAP = {
-  actionItems: [{ text: "Ship the login fix", owner: "", due: "2027-01-08" }],
-  decisions: ["Release on Friday"],
-  sections: [{ title: "The deploy", text: "What failed and why.", atMs: 0 }],
+  actionItems: [{ at: "0:00", text: "Ship the login fix", owner: "", due: "2027-01-08" }],
+  decisions: [{ at: "0:00", text: "Release on Friday" }],
+  sections: [{ at: "0:00", title: "The deploy", text: "What failed and why." }],
 };
 
 /** What the recap's model answers next, in order; then the whole RECAP. */
@@ -861,7 +861,7 @@ test("the recap: the right hand posts the card once, and Make tasks makes them o
     actionItems: [],
     words: 51,
   });
-  RECAP.actionItems[0] = { text: "Ship the login fix", owner: `u:${f.owner.id}`, due: "2027-01-08" };
+  RECAP.actionItems[0] = { at: "0:00", text: "Ship the login fix", owner: "u1", due: "2027-01-08" };
   const messageId = await postCallRecap({ ...calls, resolveModel: calls.recapModel }, call.id);
   // Filled in where it stands, never a second message.
   expect(messageId).toBe(writing?.id as string);
@@ -1013,15 +1013,22 @@ test("the recap reads every line, cut ones too, with the workspace's names and p
   ]);
   await endCall(calls, call.id, "empty");
   recapRead.length = 0;
-  const many = Array.from({ length: 30 }, (_, i) => ({ text: `Problem ${i + 1}`, owner: null, due: null }));
+  const many = Array.from({ length: 30 }, (_, i) => ({
+    at: "0:00",
+    text: `Problem ${i + 1}`,
+    owner: null,
+    due: null,
+  }));
   recapReplies.push({ chunks: [JSON.stringify({ ...RECAP, actionItems: many })] });
   const messageId = await postCallRecap({ ...calls, resolveModel: calls.recapModel }, call.id);
   const [read] = recapRead;
   expect(read?.system).toContain("every distinct problem");
+  expect(read?.system).toContain("Something praised, or said to work, is no problem and no item.");
   expect(read?.content).toContain("I looked at the build logs and the slowest step—");
   const [names] = read?.content.split("\n") ?? [];
   expect(names).toStartWith("Names and products: ");
-  for (const word of [f.owner.name, f.agent.name, f.org.name, "Claude Code"]) expect(names).toContain(word);
+  for (const word of [f.owner.name, f.agent.name, f.org.name, "Claude Code", "Haiku", "Opus"])
+    expect(names).toContain(word);
   const [posted] = await f.db
     .select()
     .from(schema.messages)
@@ -1029,6 +1036,90 @@ test("the recap reads every line, cut ones too, with the workspace's names and p
   const card = callRecapOf(posted?.meta as Record<string, unknown>);
   expect(card?.actionItems).toHaveLength(30);
   expect(card?.actionItems.every((i) => i.owner === null)).toBe(true);
+});
+
+test("each thing in the recap names the line it comes from: its time is that line's, and one no line backs is dropped", async () => {
+  const room = await channel("recap-times");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, agentId: f.agent.id });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  await arrive(call.id, f.owner.id);
+  await inviteAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id);
+  const words = "the export button on the settings page does nothing and the report comes out empty";
+  await applyVoiceEvents(calls, [
+    {
+      id: "times1",
+      type: "utterances",
+      callId: call.id,
+      items: [2_300, 245_300, 3_723_900].map((startMs) => ({
+        speaker: `u:${f.owner.id}`,
+        startMs,
+        endMs: startMs + 4000,
+        text: words,
+        lang: "en",
+      })),
+    },
+  ]);
+  await endCall(calls, call.id, "empty");
+  recapRead.length = 0;
+  const section = (at: string, title: string) => ({ at, title, text: "What was said." });
+  recapReplies.push({
+    chunks: [
+      JSON.stringify({
+        actionItems: [
+          { at: "4:05-4:09", text: "Fix the export button", owner: null, due: null },
+          { at: "9:59", text: "Look into the slow sign-in", owner: null, due: null },
+          { at: "", text: "Check the import", owner: null, due: null },
+        ],
+        decisions: [
+          { at: "1:02:03", text: "Release on Friday" },
+          { at: "7:77", text: "Drop the old report" },
+        ],
+        sections: [
+          section("0:02", "Opening"),
+          section("[4:05]", "Export"),
+          section("1:02:03", "Release"),
+          section("245300", "?"),
+        ],
+      }),
+    ],
+  });
+  const messageId = await postCallRecap({ ...calls, resolveModel: calls.recapModel }, call.id);
+  for (const time of ["[0:02]", "[4:05]", "[1:02:03]"]) expect(recapRead[0]?.content).toContain(time);
+  const [posted] = await f.db
+    .select()
+    .from(schema.messages)
+    .where(eq(schema.messages.id, messageId as string));
+  const card = callRecapOf(posted?.meta as Record<string, unknown>);
+  expect(card?.sections.map((s) => s.atMs)).toEqual([2_300, 245_300, 3_723_900, null]);
+  expect(card?.actionItems.map((i) => i.text)).toEqual(["Fix the export button"]);
+  expect(card?.decisions).toEqual(["Release on Friday"]);
+});
+
+test("the recap reads a two-hour call to its last line, with the call's date and a short id for who speaks", async () => {
+  const room = await channel("recap-long");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, agentId: f.agent.id });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  await arrive(call.id, f.owner.id);
+  await inviteAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id);
+  await f.db.insert(schema.callUtterances).values(
+    Array.from({ length: 1500 }, (_, i) => ({
+      orgId: f.org.id,
+      callId: call.id,
+      speaker: `u:${f.owner.id}`,
+      userId: f.owner.id,
+      startMs: i * 5000,
+      endMs: i * 5000 + 4000,
+      text: `Line ${i + 1}: the export button does nothing and the report is empty.`,
+      lang: "en",
+    })),
+  );
+  await endCall(calls, call.id, "empty");
+  recapRead.length = 0;
+  await postCallRecap({ ...calls, resolveModel: calls.recapModel }, call.id);
+  const content = recapRead[0]?.content ?? "";
+  expect(content).toContain(`[2:04:55] u1 ${f.owner.name}: Line 1500: `);
+  expect(content).not.toContain(f.owner.id);
+  expect(content).toMatch(/\nThe call's date: \w+day, \w+ \d+, \d{4}\n/);
 });
 
 test("a short call gets no recap, a greeting an agent answered included", async () => {

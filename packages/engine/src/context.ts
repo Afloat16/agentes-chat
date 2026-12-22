@@ -2477,7 +2477,7 @@ async function lastSaidBy(db: Database, run: AgentRun, person: string) {
 }
 
 /** A zone the formatter knows, else "UTC". */
-function safeZone(zone: string) {
+export function safeZone(zone: string) {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: zone });
     return zone;
