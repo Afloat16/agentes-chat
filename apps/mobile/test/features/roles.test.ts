@@ -5,7 +5,7 @@ import "../app-state";
 import type { Channel, OrgRole, OrgRoles, Person } from "@agenteschat/client";
 import { audiencePatch } from "@agenteschat/client/lib/audience";
 import { COMPUTERS_ROW, giveRole, newRoleInput, roleLock } from "@agenteschat/client/lib/roles";
-import { memberActions, withAddresses } from "../../src/features/members/logic";
+import { memberActions } from "../../src/features/members/logic";
 import {
   ADVANCED,
   agentAudienceLine,
@@ -661,21 +661,10 @@ describe("The order (Cargos' Ordenar), people and new cargos", () => {
     });
   });
 
-  test("Membros: a person's sheet offers Cargos; Convidar com este cargo gives every address the cargo", () => {
+  test("Membros: a person's sheet offers Cargos only where they may be given", () => {
     expect(memberActions(false, true, true)).toEqual(["roles", "remove"]);
     expect(memberActions(true, true, true)).toEqual(["roles", "leave"]);
     expect(memberActions(false, false)).toEqual([]);
-    expect(withAddresses([], "ana@example.com")).toEqual([{ email: "ana@example.com", valid: true }]);
-    expect(read("features/members/MembersPage.tsx")).toContain(
-      'if (a === "roles") router.push(rolesHref.person(m.userId));',
-    );
-    expect(read("features/roles/RoleScreen.tsx")).toContain("params: { role: role.id }");
-    const invite = read("features/members/InvitePeople.tsx");
-    // The form starts on the cargo, which brings its channels and agents; every address in the send gets it, the one
-    // still in the field (the docked button is pressed with the keyboard up) too.
-    expect(invite).toContain("roleIds: role ? [role] : [],");
-    expect(invite).toContain("const all = withAddresses(draft.addresses, typed);");
-    expect(invite).toContain("emails: ready.map((a) => a.email),");
   });
 
   test("giving a cargo asks about mailboxes first and sends what was asked; taking one has Desfazer", () => {

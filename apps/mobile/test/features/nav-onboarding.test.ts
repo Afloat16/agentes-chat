@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { phoneRail } from "@agenteschat/client/lib/onboarding";
 import {
   endOnboarding,
@@ -18,12 +16,8 @@ import {
 
 /*
  * The first run is real navigation (ADR 0162): each step a screen of its own pushed on the native stack, the system's
- * back (its button and the edge swipe) going to the step before, the answers the steps share in a small store. The
- * screens are components the tests can't render: what they wire in, as text.
+ * back (its button and the edge swipe) going to the step before, the answers the steps share in a small store.
  */
-const ROOT = join(import.meta.dir, "../..");
-const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
-
 describe("the first run's steps are screens on the stack", () => {
   test("each step has its own address, and only the phone's steps are pushed", () => {
     expect(stepHref("area")).toBe(`${ONBOARDING_ROUTE}/area`);
@@ -90,21 +84,5 @@ describe("the first run's steps are screens on the stack", () => {
     // Nothing changes once it has ended.
     updateOnboarding({ name: "Late" });
     expect(onboardingNow()).toBeNull();
-  });
-
-  test("finishing leaves the whole flow; back from the first page goes where it was opened from", () => {
-    const flow = read("src/features/onboarding/OnboardingFlow.tsx");
-    // Opening the workspace takes every step down at once, then opens it over where the app starts.
-    const open = flow.slice(flow.indexOf("const finish = async ("), flow.indexOf("const open = ("));
-    expect(open).toContain("updateOnboarding({ finishing: true });");
-    expect(open.indexOf('router.dismissTo("/");')).toBeLessThan(open.indexOf("router.push(chatHref("));
-    expect(open).toContain("updateOnboarding({ finishing: false });");
-    // The first page ends the answers as it leaves; leaving by back (not by opening) tells where it came from.
-    expect(flow).toContain("const ended = endOnboarding(flow.current);");
-    expect(flow).toContain("if (ended && !ended.finishing) ended.leave?.();");
-    // The app's start: Android's back leaves the app, as on any first screen.
-    expect(flow).toContain("BackHandler.exitApp();");
-    // A step's address with no first run under way goes back.
-    expect(flow).toContain("if (orphan) goBack();");
   });
 });

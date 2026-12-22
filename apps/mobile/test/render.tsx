@@ -15,10 +15,10 @@
 import { afterEach, beforeAll } from "bun:test";
 import type { ApiClient } from "@agenteschat/client";
 import { setupDom } from "@agenteschat/ui/testing/dom";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import * as testing from "../../../packages/ui/node_modules/@testing-library/react";
 import { createFakeApi, createFakeHttpApi, type FakeState, ORG_ID, seedState } from "../../web/test/fake-api";
-import { back, phone, resetPhone, ScreenBar, SystemAlerts, session, spokenActions } from "./native";
+import { back, phone, pullDown, resetPhone, ScreenBar, Stacked, SystemAlerts, session, spokenActions } from "./native";
 
 export {
   ADA_ID,
@@ -31,7 +31,7 @@ export {
   ORG_ID,
   seedState,
 } from "../../web/test/fake-api";
-export { phone };
+export { phone, Stacked, session };
 
 setupDom();
 
@@ -40,8 +40,9 @@ const { ApiProvider } = await import("@agenteschat/client");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { I18nextProvider } = await import("react-i18next");
 const { setupI18n } = await import("../src/providers/i18n");
-const { SessionProvider } = await import("../src/providers/session");
+const { SessionProvider, useSession } = await import("../src/providers/session");
 const { OrgProvider, useOrgGate } = await import("../src/providers/org");
+const { router } = await import("../src/ui/navigation");
 const { authClient } = await import("../src/lib/auth");
 const { WorkspaceRowData } = await import("../src/features/chat/row-data");
 const { RowEnvProvider } = await import("../src/features/chat/row-env");
@@ -66,6 +67,8 @@ beforeAll(() => {
 });
 afterEach(() => {
   cleanup();
+  // The app takes the same push twice in a moment as one double tap: the last test's is not this one's.
+  router.push("/");
   resetPhone();
 });
 
@@ -84,14 +87,22 @@ export async function settle(times = 4) {
 /** Waits for `check` to pass: for what takes real time (sealing a secret). */
 export const until = (check: () => void) => testing.waitFor(check, { timeout: 10_000 });
 
-/** As the app's gate: a screen draws once its workspace is known. */
+/** As the app's gate: a screen draws once its workspace is known, those before the sign-in at once, and stays. */
 function InWorkspace({ children }: { children: ReactNode }) {
-  return useOrgGate().state ? children : null;
+  const [open, setOpen] = useState(false);
+  const { state } = useOrgGate();
+  const { signedIn } = useSession();
+  // After the session's own effects, which empty what an earlier session left in the cache.
+  useEffect(() => {
+    if (state || !signedIn) setOpen(true);
+  }, [state, signedIn]);
+  return open ? children : null;
 }
 
 /**
  * Draws `ui` for the person `state` has signed in (the seed's: an owner of "Acme"), on its fake server. `server` changes
- * what that one answers; `seed: false` leaves out the content it makes up (files, tasks, wiki pages).
+ * what that one answers; `width`: the window's (`phone.width`); `seed: false` leaves out the content it makes up (files,
+ * tasks, wiki pages).
  */
 export async function show(
   ui: ReactNode,
@@ -99,6 +110,7 @@ export async function show(
     state?: FakeState;
     server?: (api: ApiClient) => void;
     params?: Record<string, string>;
+    width?: number;
     seed?: boolean;
   } = {},
 ) {
@@ -106,8 +118,11 @@ export async function show(
   const api = createFakeApi(state, { seed: options.seed ?? true });
   server?.(api);
   cleanup();
+  // The app takes the same push twice in a moment as one double tap: the last test's is not this one's.
+  router.push("/");
   resetPhone();
   phone.params = params;
+  if (options.width) phone.width = options.width;
   session.user = state.me?.user ?? null;
   if (state.me) state.me.user = { locale: "en", localeAuto: false, ...state.me.user };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -176,7 +191,10 @@ const isOff = (el: HTMLElement) =>
 export async function press(target: string | RegExp | HTMLElement, { hold = 0 } = {}) {
   const el = typeof target === "string" || target instanceof RegExp ? pressable(target) : target;
   if (!el || isOff(el)) throw new Error(`nothing to press is named ${target}. On screen: ${controls().join(" | ")}`);
-  await act(async () => void fireEvent.mouseDown(el));
+  await act(async () => {
+    fireEvent.touchStart(el);
+    fireEvent.mouseDown(el);
+  });
   if (hold) await act(() => new Promise((r) => setTimeout(r, hold)));
   await act(async () => {
     if (hold) fireEvent.contextMenu(el);
@@ -189,6 +207,12 @@ export async function press(target: string | RegExp | HTMLElement, { hold = 0 } 
 /** Goes back as the edge's swipe does: a form with something not saved asks first (`phone.back` counts who left). */
 export async function swipeBack() {
   await act(async () => back());
+  await settle();
+}
+
+/** Pulls the list on screen down, to read it again. */
+export async function pull() {
+  await act(async () => pullDown());
   await settle();
 }
 
@@ -219,6 +243,16 @@ export async function type(name: string | RegExp, text: string) {
   if (isOff(el)) throw new Error(`the field named ${name} is off`);
   await act(async () => void fireEvent.change(el, { target: { value: text } }));
   await settle(1);
+}
+
+/** The keyboard's own Done or Next on the field with this name. */
+export async function submit(name: string | RegExp) {
+  const el = field(name);
+  await act(async () => {
+    el.focus();
+    fireEvent.keyDown(el, { key: "Enter" });
+  });
+  await settle();
 }
 
 /** The words on screen, in reading order. */

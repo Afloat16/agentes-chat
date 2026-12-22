@@ -1,24 +1,27 @@
-import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
+/** A screen of its own, where nothing comes under the scroller: a code card's full screen, a consultation's choices. */
+const NOT_IN_A_MESSAGE = ["CodeCard.tsx styles.sheetBody", "ConsultationScreen.tsx styles.pad"];
 
-describe("a message's sideways scrollers never grow downward", () => {
-  test("a table's scroller and its unseen copy, and a code card's, take no height they aren't given", () => {
-    // React Native's scroll view takes `flexGrow: 1`: inside a message it grew into the row's height on every layout,
-    // an empty block under the words that never ended.
-    const spans = src("features/chat/MessageSpans.tsx");
-    expect(spans).toContain("sideways: { flexGrow: 0 },");
-    expect(spans).toMatch(
-      /<ScrollView horizontal scrollEnabled=\{false\} showsHorizontalScrollIndicator=\{false\} style=\{styles\.sideways\}>/,
-    );
-    // In a message (not the full screen's, which fills it), the table's own scroller.
-    expect(spans).toMatch(/<TableScroller\s+horizontal\s+style=\{full \? styles\.fill : styles\.sideways\}/);
-    const code = src("features/chat/CodeCard.tsx");
-    expect(code).toContain("sideways: { flexGrow: 0 },");
-    expect(code).toMatch(
-      /<ScrollView\s+horizontal\s+showsHorizontalScrollIndicator=\{false\}\s+style=\{styles\.sideways\}\s+contentContainerStyle=\{styles\.body\}/,
-    );
-  });
+test("a sideways scroller in a message never grows downward", () => {
+  // React Native's scroll view takes `flexGrow: 1`: inside a message it grew into the row's height on every layout, an
+  // empty block under the words that never ended.
+  const chat = join(import.meta.dir, "../../src/features/chat");
+  const grows: string[] = [];
+  let still = 0;
+  for (const file of readdirSync(chat)) {
+    if (!file.endsWith(".tsx")) continue;
+    const source = readFileSync(join(chat, file), "utf8");
+    for (const element of source.split(/<(?=[A-Z])/)) {
+      if (!/^[\w.]+[^<]*?\shorizontal[\s>]/.test(element)) continue;
+      const [, style = ""] = /\sstyle=\{([^}]*)\}/.exec(element) ?? [];
+      const names = [...style.matchAll(/styles\.(\w+)/g)].map(([, name]) => name);
+      if (names.some((name) => new RegExp(`\\b${name}: \\{[^}]*flexGrow: 0\\b`).test(source))) still++;
+      else grows.push(`${file} ${/contentContainerStyle=\{([^}]*)\}/.exec(element)?.[1] ?? style}`);
+    }
+  }
+  expect(grows.sort()).toEqual(NOT_IN_A_MESSAGE);
+  expect(still).toBeGreaterThan(2);
 });

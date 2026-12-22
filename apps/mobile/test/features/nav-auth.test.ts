@@ -26,8 +26,7 @@ import {
  * QR scanner) on real navigation: each step a screen pushed on the native stack, the system's back (the bar's button,
  * the edge swipe) going to the one before, never a back drawn on the sky. The one exception is the sign-in's own
  * stages (the e-mail, the password, the name), which come in place on one screen with the keyboard up, its bar's back
- * (and Android's) going one stage back. The screens are components the tests can't render: what they wire in, as
- * text, and the shared drafts themselves.
+ * (and Android's) going one stage back. What those screens do is drawn in `before-the-app.test.tsx`.
  */
 
 const ROOT = join(import.meta.dir, "../..");
@@ -74,36 +73,6 @@ describe("signing in: the e-mail, the password and the name on one screen, each 
       'router.push(signInStepHref(step, flow, 1, from === "password" ? "password" : undefined) as never);',
     );
   });
-
-  test("an account with no password: where the server emails, a code to its address signs it in", () => {
-    const steps = flat(`${AUTH}/SignInSteps.tsx`);
-    expect(steps).toContain('authClient().$fetch("/sign-in/email-code/send", {');
-    expect(steps).toContain('if (!refused || refused.code === "reauth.code_wait") return true;');
-    expect(steps).toContain('step.push("emailCode", "noPassword")');
-    expect(steps).toContain('step.push("emailCode", "social")');
-    expect(steps).toContain(
-      'authClient().$fetch("/sign-in/email-code", { method: "POST", body: { email, code: value } })',
-    );
-    // A provider that can't run here can still sign in on a computer and pass the session by QR.
-    const scan =
-      '<Button variant="primary" wide label={t("mobile.auth.server.scan")} onPress={() => router.push("/scan")}';
-    expect(steps).toContain(
-      `if (way === "scan") return ( <AuthScaffold title={t("auth.flow.noPasswordEmail")} subtitle={t("mobile.auth.social.scanLead")}> ${scan}`,
-    );
-    // The desktop app's words only where the server sends no email.
-    expect(steps).toContain(
-      `if (way === "desktop") return ( <AuthScaffold title={t("auth.flow.noPassword")} subtitle={t("mobile.auth.flow.noPasswordScan")}> ${scan}`,
-    );
-  });
-
-  test("a server the app runs on a computer: its owner's way in (that computer's QR) comes before the email", () => {
-    const screen = flat(`${AUTH}/SignInScreen.tsx`);
-    expect(screen).toContain('const ownerElsewhere = mode === "in" && config.data?.ownerOnItsComputer === true;');
-    expect(screen).toContain('(ownerElsewhere ? t("mobile.auth.flow.ownerElsewhere") : null)');
-    expect(screen).toContain(
-      '{ownerElsewhere ? ( <Quiet label={t("mobile.auth.server.scan")} onPress={() => router.push("/scan")} /> ) : null}',
-    );
-  });
 });
 
 describe("an invitation's link: its first screen, and each step pushed over it", () => {
@@ -130,17 +99,6 @@ describe("an invitation's link: its first screen, and each step pushed over it",
         file,
         ends: true,
       });
-  });
-
-  test("joining and the wait stay the first screen's: a step signs in or asks, then goes back to it", () => {
-    const steps = flat(`${AUTH}/InviteSteps.tsx`);
-    expect(steps).toContain("updateEmailInvite(token, { joinOnSession: true }); router.back();");
-    expect(steps).toContain("router.back(); flow.onAsked({");
-    // Proven, the person's screen takes the code's place: back from it is the e-mail, never a code already typed.
-    expect(steps).toContain('router.replace(inviteStepHref(token, "you"));');
-    const first = flat(`${AUTH}/EmailSteps.tsx`);
-    expect(first).toContain("if (!viaProvider.current && !shared?.joinOnSession) return;");
-    expect(first).toContain("if (!session.signedIn || !focused) return;");
   });
 });
 

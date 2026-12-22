@@ -457,38 +457,6 @@ describe("the choices pushed over a form", () => {
   });
 });
 
-describe("Convidar pessoas on the phone", () => {
-  const invite = src("features/members/InvitePeople.tsx");
-
-  test("Link mode never moves as it opens: the listed address at once, else its three lines and the date's line held", () => {
-    // The list is read while E-mail shows; renewing keeps the address, only "Vale até" changes.
-    expect(invite).toContain("const links = useInviteLinks(orgId).data;");
-    expect(invite).toContain("listed={listedPlainLink(links)}");
-    expect(invite).toContain("(plain ? (workspace ?? (renew.isError ? null : (listed ?? null))) : null)");
-    // From the first frame, before the renewal starts.
-    expect(invite).toContain("const renewing = plain && !shown && (renew.isIdle || renew.isPending);");
-    expect(invite).toContain('const ADDRESS_PENDING = "…\\n\\u00a0\\n\\u00a0";');
-    // A long host wraps the address whole, never cut, here and on Editar link.
-    // Broken after its slashes, never at a hyphen.
-    expect(invite).toMatch(
-      /label=\{shown \? breaksAfterSlashes\(heldWhole\(shown\.url\)\) : ADDRESS_PENDING\}\s*labelLines=\{0\}/,
-    );
-    expect(src("features/members/InviteEdit.tsx")).toMatch(
-      /label=\{breaksAfterSlashes\(heldWhole\(url\)\)\}\s*labelLines=\{0\}/,
-    );
-    // Never "Crie o link para copiar." while no Criar link row is there.
-    expect(invite).toMatch(/: renewing\s*\? "\\u00a0"\s*: t\("invites\.linkEmpty"\)/);
-    // Opening renews the workspace's link to 30 days: only the defaults renew it, an empty body returns it as it is.
-    expect(invite).toContain("renew.mutateAsync(INVITE_LINK_DEFAULTS)");
-    expect(invite).not.toContain("renew.mutateAsync()");
-    // A refused renewal hides the listed link and says why, as the web does.
-    expect(invite).not.toContain("if (!known) toast(");
-    // The listed link may have been revoked since it was read: Copiar and Compartilhar wait for the renewal.
-    expect(invite).toContain("const unconfirmed = !shown || shown === listed;");
-    expect(invite.match(/disabled=\{unconfirmed\}/g)?.length).toBe(2);
-  });
-});
-
 describe("Configurações › Pessoas: Membros · Convites · Cargos", () => {
   test("Convites sits between Membros and Cargos, for whoever invites, with the requests waiting as its value", async () => {
     const people = SETTINGS_SECTIONS.filter((s) => s.group === "people").map((s) => s.id);

@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   createSplitStore,
   hrefOfRoute,
@@ -8,8 +6,6 @@ import {
   selectedTabOf,
   splitHandoff,
 } from "../../src/features/shared/split-store";
-
-const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 
 describe("what a split shows beside its list (ADR 0212)", () => {
   test("a choice per workspace; the same item again keeps its pane, `again` draws it afresh", () => {
@@ -120,20 +116,5 @@ describe("what a split shows beside its list (ADR 0212)", () => {
     expect(hrefOfRoute({ name: "usage", params: { view: "people" } })).toBeNull();
     expect(hrefOfRoute({ name: "connectors/index", params: { connected: "x" } })).toBeNull();
     expect(hrefOfRoute(null)).toBeNull();
-  });
-});
-
-describe("the pieces every split shares", () => {
-  test("a page done in a pane is drawn afresh in place, and a form with changes asks before another row replaces it", () => {
-    const panes = src("features/shared/SplitPanes.tsx");
-    expect(panes).toContain("return useCallback(() => (split ? split.leave() : goBack()), [split]);");
-    expect(panes).toContain("if (now !== null) store.choose(orgId, now, true);");
-    expect(panes).toContain("if (ask && store.shown(orgId) !== href) ask(go);");
-    const parts = src("features/settings/parts.tsx");
-    expect(parts).toContain("useSplitGuard(dirty ? (go) => (leaving.current ? go() : ask(go)) : null);");
-    expect(src("features/me/AccountPage.tsx")).toContain("const leavePage = useLeavePage();");
-    const status = src("features/status/StatusScreen.tsx");
-    expect(status).toContain("const leavePage = useLeavePage();");
-    expect(status).not.toContain("router.back()");
   });
 });

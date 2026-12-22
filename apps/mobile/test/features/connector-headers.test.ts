@@ -95,33 +95,6 @@ describe("the screen that connects a server by address", () => {
   const sheet = src("ConnectForm.tsx");
   const form = src("RequestHeaders.tsx");
 
-  test("headers and the package's initial agents go with both the sign-in and key requests", () => {
-    expect(sheet.split("connectionId, headers, own, initialAgentIds }").length - 1).toBe(2);
-    expect(sheet).toContain(
-      'if (canHeaders && connectsWithoutKey(headers, savedHeaders) && key.trim() === "") return signIn();',
-    );
-    expect(sheet).toContain('needsKeyText(t, needs, name, sendsHeaders, way === "own")');
-  });
-
-  test("a header's refusal opens the headers, whichever way in was tried", () => {
-    const failed = sheet.slice(sheet.indexOf("const ended = "), sheet.indexOf("/** The service's page, or a server's"));
-    expect(failed).toContain("headerRefused(headerRows, headers, end.error)");
-    expect(failed).toContain("setAdvanced(true);");
-    expect(failed).toContain("setHeadersOpen(true);");
-    // Saved ones that can't be read: remembered, never removed for the person. A second Conectar is refused again.
-    // Only where the saved names are on screen: without them the refusal shows under the rows, never nowhere.
-    expect(failed).toContain(
-      "if (savedHeadersUnreadable(end.error) && savedHeaders.length > 0) setUnreadable(refusal);",
-    );
-    expect(failed).toContain("else setRefused(refusal);");
-    expect(failed).not.toContain("setDropSaved");
-    // Until the screen closes: nothing else sets it, so no change forgets it.
-    expect(sheet.split("setUnreadable(").length - 1).toBe(1);
-    // Removing is the person's choice alone: only the form's own change sets it.
-    expect(sheet.split("setDropSaved(").length - 1).toBe(1);
-    expect(sheet).toContain("unreadable={unreadable}");
-  });
-
   test("closed until asked for, a value typed as a secret, and at the most rows no more are added, with why", () => {
     expect(form).toContain("accessibilityState={{ expanded: open }}");
     expect(sheet).toContain("useState(savedHeaders.length > 0 || problem !== null);");

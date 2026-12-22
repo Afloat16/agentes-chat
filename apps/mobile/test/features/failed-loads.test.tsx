@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { type ApiClient, ApiError } from "@agenteschat/client";
 import type { ReactNode } from "react";
-import { press, show, words } from "../render";
+import { press, show, until, words } from "../render";
 
 const { ActivityScreen } = await import("../../src/features/activity/ActivityScreen");
 const { ConversationListScreen } = await import("../../src/features/chats/ConversationListScreen");
@@ -16,6 +16,7 @@ const { DriveScreen } = await import("../../src/features/drive/DriveScreen");
 const { IssuesScreen } = await import("../../src/features/issues/IssuesScreen");
 const { MemoryScreen } = await import("../../src/features/memory/MemoryScreen");
 const { RoutinesScreen } = await import("../../src/features/routines/RoutinesScreen");
+const { SearchResults } = await import("../../src/features/search/SearchResults");
 const { SectorScreen } = await import("../../src/features/team/SectorScreen");
 const { TeamScreen } = await import("../../src/features/team/TeamScreen");
 const { VaultAccessScreen } = await import("../../src/features/vault/VaultAccessScreen");
@@ -70,3 +71,21 @@ test.each(SCREENS)(
     expect(asked).toBeGreaterThan(before);
   },
 );
+
+test("a search that failed says so, never that nothing was found, and Try again asks again", async () => {
+  let down = true;
+  await show(<SearchResults q="zebra" onClear={() => {}} />, {
+    server: (api) => {
+      const query = api.search.query;
+      api.search.query = async (...input) => {
+        if (down) throw new ApiError(500, "internal", "Down");
+        return query(...input);
+      };
+    },
+  });
+  await until(() => expect(words()).toContain("Couldn't load this"));
+  expect(words()).not.toContain("Nothing for");
+  down = false;
+  await press("Try again");
+  expect(words()).toContain("Nothing for “zebra”");
+});

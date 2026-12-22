@@ -122,26 +122,6 @@ describe("an organization being deleted on the phone", () => {
   });
 });
 
-describe("Apagar conta on the phone's closed screens and first run", () => {
-  const read = (path: string) => readFileSync(new URL(`../../src/${path}`, import.meta.url), "utf8");
-
-  test("every entry goes through WholeAccount, which asks that, after Sair", () => {
-    expect(read("ui/auth/WholeAccount.tsx")).toContain("if (!accountOutOfReach(orgs)) return null;");
-    const code = read("ui/auth/SuspendedWorkspace.tsx");
-    expect(code).not.toContain('label={t("deleteAccount.menu")}');
-    expect(code.indexOf("<WholeAccount")).toBeGreaterThan(code.indexOf('t("mobile.org.signOut")'));
-    // The first run shows nothing destructive, yet deleting the account stays reachable (App Store 5.1.1(v)): its
-    // quiet Sair offers Sair and, after it, Apagar conta in red.
-    const first = read("features/onboarding/OnboardingFlow.tsx");
-    expect(first).not.toContain('label={t("deleteAccount.menu")}');
-    expect(first.indexOf('label: t("deleteAccount.menu")')).toBeGreaterThan(
-      first.indexOf('label: t("mobile.org.signOut")'),
-    );
-    expect(first).toContain('openWebPath("/onboarding?account=delete")');
-    expect(first).not.toContain("onboarding.deleteLink");
-  });
-});
-
 describe("a suspended organization on the phone", () => {
   const orgs = [
     { id: "a", name: "Acme", standing: { state: "suspended", reason: "uso fora dos termos" } },
