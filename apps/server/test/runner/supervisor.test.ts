@@ -32,7 +32,7 @@ import { BrainManager, PERSONAL_MCP_REFUSED } from "../../runner/brain";
 import { BrowserManager } from "../../runner/browser";
 import { type StoredConfig, writeConfig } from "../../runner/config";
 import type { Dial, Socket, SocketHandlers } from "../../runner/connection";
-import { RunnerDaemon } from "../../runner/daemon";
+import { type DaemonOptions, RunnerDaemon } from "../../runner/daemon";
 import { DesktopSessions } from "../../runner/desktop-session";
 import { RunnerError } from "../../runner/errors";
 import { type HandlerContext, handleRequest, type RequestScope } from "../../runner/handlers";
@@ -289,6 +289,67 @@ test("system boot guards ports and prepares every persisted UID before restoring
   );
   t.sup.boot();
   expect(order).toEqual(["guard", "policy", "worker"]);
+});
+
+test("with checks in the background, a restored task, agentReady, secret and showBrowser each wait for their agent's own; close stops the checks", async () => {
+  const home = newHome();
+  writeFileSync(
+    path.join(home, WORKER_TASKS_FILE),
+    JSON.stringify({ "task-ana-0001": { agentId: ANA.id, startedAt: new Date().toISOString() } }),
+  );
+  const gates = new Map<string, ReturnType<typeof Promise.withResolvers<void>>>();
+  const gate = (id: string) => {
+    const known = gates.get(id);
+    if (known) return known;
+    const made = Promise.withResolvers<void>();
+    gates.set(id, made);
+    return made;
+  };
+  let checks: AbortSignal | undefined;
+  const t = setup(
+    {
+      prepareExisting: (_users, signal) => {
+        checks = signal;
+        return (agentId) => gate(agentId).promise;
+      },
+    },
+    home,
+  );
+  t.sup.boot();
+  t.sup.attach();
+  const settled = <T>(p: Promise<T>) => {
+    const state = { done: false };
+    void p.then(
+      () => (state.done = true),
+      () => (state.done = true),
+    );
+    return state;
+  };
+
+  // The restored task's worker starts only once Ana's check is done.
+  await sleep(20);
+  expect(t.of(ANA.id)).toHaveLength(0);
+  gate(ANA.id).resolve();
+  await waitFor(() => t.of(ANA.id).length === 1);
+
+  // Bia's work waits for Bia's check alone.
+  const ready = settled(t.sup.agentReady(BIA, new AbortController().signal));
+  const secret = settled(
+    t.sup.secret({ op: "secret", agent: BIA, action: "keypair", requestId: "gate-0001-aaaa" }, scope().scope),
+  );
+  const shown = settled(t.sup.showBrowser(BIA, () => {}));
+  await sleep(20);
+  expect(t.of(BIA.id)).toHaveLength(0);
+  expect([ready.done, secret.done, shown.done]).toEqual([false, false, false]);
+  gate(BIA.id).resolve();
+  await waitFor(() => t.of(BIA.id).length === 1);
+  await waitFor(() => secret.done);
+  t.last(BIA.id).hello();
+  await waitFor(() => ready.done);
+
+  expect(checks?.aborted).toBe(false);
+  await t.sup.close(0);
+  expect(checks?.aborted).toBe(true);
 });
 
 test("a worker that can't start fails what waits for it at once, saying why; another agent's still serves", async () => {
@@ -2762,6 +2823,158 @@ test.if(posix)(
       await waitFor(() => s.sent.some((f) => f.id === "r2"));
       expect(s.sent.find((f) => f.id === "r2")).toMatchObject({ ok: false, error: { code: "paused" } });
       expect(ana.of("request")).toHaveLength(3);
+    } finally {
+      await daemon.stop();
+    }
+  },
+);
+
+/** A system-mode daemon with `count` listed agents, its checks `check`, connected and welcomed. */
+async function systemDaemon(count: number, check: NonNullable<NonNullable<DaemonOptions["workers"]>["check"]>) {
+  const agents = Array.from({ length: count }, (_, i) => {
+    const n = String(i).padStart(2, "0");
+    return { id: `c0ffee${n}-0000-4000-8000-0000000000${n}`, handle: `agent${n}`, name: `Agent ${n}` };
+  });
+  const users: AgentUser[] = agents.map((a, i) => ({ id: a.id, user: `ag-${a.id.slice(0, 8)}`, uid: 21000 + i }));
+  const home = newHome();
+  writeFileSync(path.join(home, AGENT_USERS_FILE), JSON.stringify(users));
+  const ws = tempDir("root-ws-");
+  dirs.push(ws);
+  writeConfig(
+    {
+      server: "https://agentes.test",
+      machineId: "m1",
+      name: "box",
+      token: "agm_machine_token_never_shown_123456",
+      workspace: ws,
+      exec: true,
+      mode: "system",
+      agentUidRange: [21000, 21099],
+      access: { folders: [], tools: { claude: false, codex: false, commands: true } },
+    },
+    home,
+  );
+  const workers: FakeWorker[] = [];
+  const sockets: FakeSocket[] = [];
+  const daemon = new RunnerDaemon({
+    probeEgress: async () => null,
+    home,
+    mode: "start",
+    log: () => {},
+    watch: false,
+    executors: () => ({}),
+    self: { command: ["/opt/agentes-runner/agentes-runner"], compiled: true },
+    caffeinate: false,
+    dial: (_url, handlers) => {
+      const s = new FakeSocket(handlers);
+      sockets.push(s);
+      return s;
+    },
+    workers: {
+      user: (agent) => {
+        const u = users.find((x) => x.id === agent.id);
+        if (!u) throw new RunnerError("bad_request", "No such agent");
+        return u;
+      },
+      start: (user) => {
+        const w = new FakeWorker(user);
+        workers.push(w);
+        return w;
+      },
+      check,
+    },
+  });
+  daemon.start();
+  await waitFor(() => sockets.length === 1);
+  const s = sockets[0] as FakeSocket;
+  s.handlers.onOpen();
+  await waitFor(() => s.of("hello").length === 1);
+  return { agents, daemon, s, workers };
+}
+
+test.if(posix)(
+  "a system-mode runner with 60 agents says hello before their checks, runs 8 at a time, and an agent's work waits only for its own",
+  async () => {
+    // Each agent's check (its slice, its network's transport, its probe) is slow: here it ends when the test says.
+    const checks = new Map<string, { promise: Promise<void>; resolve: () => void }>();
+    const checked = new Set<string>();
+    let running = 0;
+    let most = 0;
+    const { agents, daemon, s, workers } = await systemDaemon(60, {
+      background: async (user) => {
+        const check = Promise.withResolvers<void>();
+        checks.set(user.id, check);
+        most = Math.max(most, ++running);
+        await check.promise;
+        running--;
+        checked.add(user.id);
+      },
+      now: () => {},
+    });
+    const finish = (agent: { id: string }) => checks.get(agent.id)?.resolve();
+    try {
+      // Hello went out with no agent checked yet, and only the first 8 checks started.
+      expect(checked.size).toBe(0);
+      expect(checks.size).toBe(8);
+      s.frame({ type: "welcome", machineId: "m1", name: "box", heartbeatMs: 25_000 });
+      // Work for the last agent in the list: its check goes to the front of the queue, not behind the other 51.
+      const [first, last] = [agents[0], agents[59]] as [(typeof agents)[0], (typeof agents)[0]];
+      s.frame({ type: "request", id: "r1", ...exec(last) });
+      await sleep(50);
+      expect(checks.has(last.id)).toBe(false);
+      finish(first);
+      await waitFor(() => checks.has(last.id));
+      expect(checks.size).toBe(9);
+      // Its worker waits for its own check alone.
+      await sleep(50);
+      expect(workers).toHaveLength(0);
+      finish(last);
+      await waitFor(() => workers.length === 1);
+      const w = workers[0] as FakeWorker;
+      expect(w.user.id).toBe(last.id);
+      expect(checked).toEqual(new Set([first.id, last.id]));
+      w.hello();
+      const q = await requestOn(w);
+      w.send({ type: "result", id: q.id, ok: true, data: execDone });
+      await waitFor(() => s.sent.some((f) => f.id === "r1"));
+      expect(s.sent.find((f) => f.id === "r1")).toMatchObject({ ok: true });
+
+      // The rest finish in the background, never more than 8 at once.
+      await waitFor(() => {
+        for (const check of checks.values()) check.resolve();
+        return checked.size === 60;
+      });
+      expect(most).toBe(8);
+    } finally {
+      for (const check of checks.values()) check.resolve();
+      await daemon.stop();
+    }
+  },
+);
+
+test.if(posix)(
+  "a system-mode runner: an agent whose check failed in the background is checked synchronously as its worker starts",
+  async () => {
+    const now: string[] = [];
+    const { agents, daemon, s, workers } = await systemDaemon(2, {
+      background: async (user) => {
+        if (user.uid === 21000) throw new Error("bind-check: no answer");
+      },
+      now: (user) => void now.push(user.id),
+    });
+    const [failed, passed] = agents as [(typeof agents)[0], (typeof agents)[0]];
+    try {
+      s.frame({ type: "welcome", machineId: "m1", name: "box", heartbeatMs: 25_000 });
+      for (const [i, agent] of [failed, passed].entries()) {
+        s.frame({ type: "request", id: `r${i}`, ...exec(agent) });
+        await waitFor(() => workers.length === i + 1);
+        const w = workers[i] as FakeWorker;
+        w.hello();
+        const q = await requestOn(w);
+        w.send({ type: "result", id: q.id, ok: true, data: execDone });
+        await waitFor(() => s.sent.some((f) => f.id === `r${i}`));
+      }
+      expect(now).toEqual([failed.id]);
     } finally {
       await daemon.stop();
     }
