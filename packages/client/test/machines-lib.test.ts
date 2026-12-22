@@ -5,6 +5,7 @@ import { keys } from "../src/api/keys";
 import type { AccountLoginStatus, AppNotification, Machine, MachineAccount } from "../src/api/types";
 import {
   type AccountLoginInput,
+  agentsOnDisk,
   allowedFolders,
   allowFolderCommand,
   allowsInApp,
@@ -564,6 +565,21 @@ describe("the shared folder (ADR 0115)", () => {
       'machines.shared.size{"size":"3.2 GB"} · machines.shared.free{"free":"43 GB"}',
     );
     expect(sharedFolderFacts(t, "en", null)).toBe("machines.shared.measuring");
+  });
+
+  test("what each agent keeps: the reader's agents alone, the largest first", () => {
+    const agents = [
+      { id: "a", name: "Ada" },
+      { id: "b", name: "Bob" },
+      { id: "c", name: "Cy" },
+    ];
+    const disk = { freeGb: 20, use: 0.8, sharedGb: null, agents: { a: 2.5, b: 40, gone: 99 } };
+    expect(agentsOnDisk(disk, agents).map((r) => [r.agent.name, r.gb])).toEqual([
+      ["Bob", 40],
+      ["Ada", 2.5],
+    ]);
+    expect(agentsOnDisk({ freeGb: 20, use: 0.8, sharedGb: null }, agents)).toEqual([]);
+    expect(agentsOnDisk(null, agents)).toEqual([]);
   });
 
   test("a computer's storage: its size, what is in use, what takes it by kind with the rest as Other, and when it fills up", () => {

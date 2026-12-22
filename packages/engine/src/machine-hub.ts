@@ -1757,6 +1757,7 @@ export function createMachineHub(deps: MachineHubDeps) {
             ...(prev.sharedGb === undefined ? {} : { sharedGb: prev.sharedGb }),
             ...(prev.diskGb === undefined ? {} : { diskGb: prev.diskGb }),
             ...(prev.diskParts === undefined ? {} : { diskParts: prev.diskParts }),
+            ...(prev.diskAgents === undefined ? {} : { diskAgents: prev.diskAgents }),
           }
         : load;
     const wasWarned = diskWarnLevel(prev?.diskWarned, undefined);

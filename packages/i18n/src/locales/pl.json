@@ -15952,7 +15952,9 @@
       },
       "full": "Prawie pełny, zostało {{free}}. Agent może wyczyścić pamięć podręczną i pliki tymczasowe oraz usunąć to, czego nikt już nie używa.",
       "ask": "Zwolnij miejsce na komputerze przestrzeni roboczej: wyczyść pamięć podręczną i pliki tymczasowe (menedżery pakietów, przeglądarki, narzędzia do budowania), foldery node_modules i obrazy kontenerów, których nikt nie używa, a potem powiedz mi, co jeszcze zajmuje najwięcej miejsca.",
-      "bigger": "Inny plan ma {{gb}} GB miejsca."
+      "bigger": "Inny plan ma {{gb}} GB miejsca.",
+      "agents": "Miejsce według agenta",
+      "agentsAll": "Zobacz wszystkie ({{count}})"
     },
     "usage": {
       "files": "{{size}} plików",

@@ -14757,7 +14757,9 @@
       },
       "full": "Neredeyse dolu, {{free}} kaldı. Bir ajan önbellekleri ve geçici dosyaları temizleyebilir, kimsenin artık kullanmadığını silebilir.",
       "ask": "Çalışma alanının bilgisayarında yer aç: önbellekleri ve geçici dosyaları (paket yöneticileri, tarayıcılar, derleme araçları), kimsenin kullanmadığı node_modules klasörlerini ve kapsayıcı imajlarını temizle, sonra başka neyin en çok yer kapladığını söyle.",
-      "bigger": "Başka bir plan {{gb}} GB depolama ile gelir."
+      "bigger": "Başka bir plan {{gb}} GB depolama ile gelir.",
+      "agents": "Ajana göre depolama",
+      "agentsAll": "{{count}} tanesini gör"
     },
     "usage": {
       "files": "{{size}} dosya",

@@ -15372,7 +15372,9 @@
       },
       "full": "Presque plein, il reste {{free}}. Un agent peut vider les caches et les fichiers temporaires et supprimer ce que plus personne n'utilise.",
       "ask": "Libère de l'espace sur l'ordinateur de l'espace de travail : vide les caches et les fichiers temporaires (gestionnaires de paquets, navigateurs, outils de build), les dossiers node_modules et les images de conteneurs que personne n'utilise, puis dis-moi ce qui prend le plus de place à part ça.",
-      "bigger": "Une autre offre inclut {{gb}} Go de stockage."
+      "bigger": "Une autre offre inclut {{gb}} Go de stockage.",
+      "agents": "Stockage par agent",
+      "agentsAll": "Voir les {{count}}"
     },
     "usage": {
       "files": "{{size}} de fichiers",

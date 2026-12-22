@@ -36085,6 +36085,12 @@
   "storage.computer.bigger": {
     "value": "Another plan comes with {{gb}} GB of storage."
   },
+  "storage.computer.agents": {
+    "value": "Storage by agent"
+  },
+  "storage.computer.agentsAll": {
+    "value": "See all {{count}}"
+  },
   "storage.usage.files": {
     "value": "{{size}} of files"
   },

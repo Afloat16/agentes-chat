@@ -15400,7 +15400,9 @@
       },
       "full": "Quasi pieno, restano {{free}}. Un agente può svuotare cache e file temporanei ed eliminare ciò che nessuno usa più.",
       "ask": "Libera spazio sul computer dello spazio di lavoro: svuota cache e file temporanei (gestori di pacchetti, browser, strumenti di build), cartelle node_modules e immagini di container che nessuno usa, poi dimmi cos'altro occupa più spazio.",
-      "bigger": "Un altro piano include {{gb}} GB di archiviazione."
+      "bigger": "Un altro piano include {{gb}} GB di archiviazione.",
+      "agents": "Archiviazione per agente",
+      "agentsAll": "Vedi tutti e {{count}}"
     },
     "usage": {
       "files": "{{size}} di file",

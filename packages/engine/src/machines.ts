@@ -865,6 +865,24 @@ export function egressOnRoute(m: Pick<MachineRow, "egress" | "egressVia">, lende
 }
 
 /**
+ * What each agent keeps on a computer's disk as one person may see it: only the agents shown to them there, and the
+ * right hand's seats added up under its own id, so no seat's (one person's) figure goes out.
+ */
+function diskByAgent(
+  gb: Record<string, number>,
+  shown: ReadonlySet<string>,
+  seats: ReadonlySet<string>,
+  rightHandId: string | undefined,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [id, n] of Object.entries(gb)) {
+    const as = seats.has(id) || id === rightHandId ? rightHandId : shown.has(id) ? id : undefined;
+    if (as) out[as] = Math.round(((out[as] ?? 0) + n) * 10) / 10;
+  }
+  return out;
+}
+
+/**
  * The machines of an org as one person sees them: every member sees them;
  * the workspace path and the access report only admins and the pairer.
  */
@@ -904,8 +922,19 @@ async function machineViews(db: Database, actorId: string, orgId: string, only?:
   const homeRow = rows.find((r) => r.machine.id === home)?.machine;
   const placeId = (await seatPlaceOf(db, orgId, actorId)).machineId;
   const placeRow = rows.find((r) => r.machine.id === placeId)?.machine;
+  // A seat's home is measured under the seat's id (`diskAgents`): the disk counts it as the right hand's.
+  const seatIds = new Set(
+    rows.some(({ machine: m }) => m.load?.diskAgents)
+      ? (
+          await db
+            .select({ id: schema.rightHandSeats.id })
+            .from(schema.rightHandSeats)
+            .where(eq(schema.rightHandSeats.orgId, orgId))
+        ).map((s) => s.id)
+      : [],
+  );
   const [rightHand] =
-    homeRow || placeRow
+    homeRow || placeRow || seatIds.size > 0
       ? await db
           .select({ id: agents.id, name: agents.name, handle: agents.handle, owner: agents.ownerUserId })
           .from(agents)
@@ -941,6 +970,8 @@ async function machineViews(db: Database, actorId: string, orgId: string, only?:
     const online = shownOnline(m, now);
     const viaId = egressViaNow(m.egressVia, now);
     const via = viaId ? rows.find((r) => r.machine.id === viaId) : undefined;
+    // A private agent stays out for whom it is unlisted (`listsAgentTo`), but not on the computer of who paired it.
+    const shown = using.filter((a) => a.machineId === m.id && (a.listed || mine));
     return {
       id: m.id,
       name: m.name,
@@ -1034,10 +1065,7 @@ async function machineViews(db: Database, actorId: string, orgId: string, only?:
       /** What holds Codex's commands on a Windows computer (`CODEX_UNELEVATED_PROTOCOL`); null elsewhere or unknown. */
       codexSandbox: m.os === "windows" ? (m.executors?.codex?.sandbox ?? null) : null,
       pairedBy: m.pairedByUserId ? { id: m.pairedByUserId, name: pairedByName ?? "" } : null,
-      // A private agent stays out for whom it is unlisted (`listsAgentTo`), but not on the computer of who paired it.
-      agents: using
-        .filter((a) => a.machineId === m.id && (a.listed || mine))
-        .map((a) => ({ id: a.id, name: a.name, handle: a.handle })),
+      agents: shown.map((a) => ({ id: a.id, name: a.name, handle: a.handle })),
       /**
        * The right hand's id where this computer holds its shared seat (ADR 0175) and this person may open it, as they
        * may any agent's computer here; null otherwise.
@@ -1059,6 +1087,9 @@ async function machineViews(db: Database, actorId: string, orgId: string, only?:
               sharedGb: m.load.sharedGb ?? null,
               sizeGb: m.load.diskGb ?? null,
               parts: m.load.diskParts ?? null,
+              agents: m.load.diskAgents
+                ? diskByAgent(m.load.diskAgents, new Set(shown.map((a) => a.id)), seatIds, rightHand?.id)
+                : null,
             }
           : null,
       /** Whether the agent browser can run there (protocol 12, ADR 0040); null when its runner doesn't say. */

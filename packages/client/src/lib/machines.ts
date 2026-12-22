@@ -409,6 +409,27 @@ export function computerStorage(disk: Machine["disk"]): ComputerStorage | null {
   return { sizeGb, usedGb, freeGb: disk.freeGb, full: usedGb / sizeGb >= COMPUTER_DISK_FULL, parts };
 }
 
+/** How many agents a computer's storage lists before "See all". */
+export const DISK_AGENTS_INLINE = 5;
+
+/**
+ * What each agent keeps on a computer's disk (`Machine.disk.agents`), the largest first: only the agents in `agents`
+ * (the reader's directory), so an agent removed since the measure, or one they don't see, isn't listed.
+ */
+export function agentsOnDisk<A extends { id: string }>(
+  disk: Machine["disk"],
+  agents: readonly A[],
+): { agent: A; gb: number }[] {
+  const by = disk?.agents;
+  if (!by) return [];
+  return agents
+    .flatMap((agent) => {
+      const gb = by[agent.id];
+      return gb ? [{ agent, gb }] : [];
+    })
+    .sort((a, b) => b.gb - a.gb);
+}
+
 /** Paused now: `until` absent or still ahead. */
 export function isPaused(m: Pick<Machine, "paused">, now = Date.now()): boolean {
   const p = m.paused;

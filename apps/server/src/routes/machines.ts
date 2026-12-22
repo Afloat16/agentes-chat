@@ -373,6 +373,10 @@ export const Machine = z
             description:
               "What takes the disk by kind, in GB (projects and code, apps and tools, the agents' files, caches and temporary files, the system), measured every few hours on the workspace's own computer; the rest in use is everything else. Null elsewhere, or before the first measure.",
           }),
+        agents: z.record(z.string(), z.number()).nullable().optional().openapi({
+          description:
+            "What each agent's home holds, all kinds together, in GB by agent id (the largest 200), measured with `parts`. Null or absent elsewhere, or before the first measure.",
+        }),
       })
       .nullable()
       .openapi({

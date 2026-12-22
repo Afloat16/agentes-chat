@@ -20,7 +20,6 @@ import {
   type AgentScope,
   ALL_AGENTS,
   DISK_PARTS_MS,
-  type DiskParts,
   isAccountId,
   isAccountKind,
   isOsPermission,
@@ -150,7 +149,7 @@ import {
 import { type ConnectionOutcome, type Dial, RunnerConnection } from "./connection";
 import { DesktopManager } from "./desktop";
 import { DesktopSessions, type DesktopUser, runnerUser, systemDesktopUser } from "./desktop-session";
-import { agentsDisk, diskLayout, keepDiskParts, keptDiskParts, measureDiskParts } from "./disk-parts";
+import { agentsDisk, type DiskMeasure, diskLayout, keepDiskParts, keptDiskParts, measureDiskParts } from "./disk-parts";
 import { EgressObservation, probeEgress } from "./egress";
 import {
   EGRESS_RELAY_SOCKET,
@@ -615,8 +614,8 @@ export class RunnerDaemon implements RequestObserver {
   /** The computer's shared folder (ADR 0115) once the session made it, and its last measured size. */
   private shared: string | null = null;
   private sharedGb: number | undefined;
-  /** What takes the workspace disk by kind (`disk-parts.ts`), once measured or kept from before a restart. */
-  private diskParts: DiskParts | null = null;
+  /** What takes the workspace disk by kind and by agent (`disk-parts.ts`), once measured or kept from before a restart. */
+  private diskParts: DiskMeasure | null = null;
   private measuringDisk = false;
   /** System mode's folder (real path) and group, for `shareFiles`; null elsewhere. */
   private sharedGroup: Required<SharedSpec> | null = null;
@@ -1187,7 +1186,7 @@ export class RunnerDaemon implements RequestObserver {
             this.load.add(l && oomKills !== undefined ? { ...l, oomKills } : l, undefined, {
               ...diskFigures(d),
               ...(this.sharedGb === undefined ? {} : { sharedGb: this.sharedGb }),
-              ...(this.diskParts ? { diskParts: this.diskParts } : {}),
+              ...(this.diskParts ? { diskParts: this.diskParts.parts, diskAgents: this.diskParts.agents } : {}),
               ...(this.stored?.mode === "system" && process.platform === "linux"
                 ? { agentTmpRamGb: Math.round((agentTmpMemoryBytes() / 2 ** 30) * 10) / 10 }
                 : {}),
@@ -2629,7 +2628,7 @@ export class RunnerDaemon implements RequestObserver {
     if (kept) this.diskParts ??= keptDiskParts(this.opts.home, DISK_PARTS_MS);
     if (kept && this.diskParts) return;
     this.measuringDisk = true;
-    void measureDiskParts(diskLayout(workspace))
+    void measureDiskParts(diskLayout(workspace, readAgentUsers(this.opts.home)))
       .then((parts) => {
         if (!parts) return;
         this.diskParts = parts;

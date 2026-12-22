@@ -258,6 +258,8 @@ export interface MachineLoadRecord {
   /** The workspace disk's size in GB, and what takes it by kind (`MachineLoad.diskGb`, `diskParts`). */
   diskGb?: number;
   diskParts?: { projects: number; apps: number; agents: number; caches: number; system: number };
+  /** What each agent's home holds, GB by agent id (`MachineLoad.diskAgents`). */
+  diskAgents?: Record<string, number>;
   /** What the agents' temporary folders held in memory, GB (`MachineLoad.agentTmpRamGb`). */
   agentTmpRamGb?: number;
   /**

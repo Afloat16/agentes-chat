@@ -14282,7 +14282,9 @@
       },
       "full": "Hampir penuh, tersisa {{free}}. Agen bisa membersihkan cache dan file sementara serta menghapus yang tidak dipakai lagi.",
       "ask": "Kosongkan ruang di komputer ruang kerja: bersihkan cache dan file sementara (manajer paket, browser, alat build), folder node_modules, dan image kontainer yang tidak dipakai siapa pun, lalu beri tahu saya apa lagi yang paling banyak memakai ruang.",
-      "bigger": "Paket lain punya penyimpanan {{gb}} GB."
+      "bigger": "Paket lain punya penyimpanan {{gb}} GB.",
+      "agents": "Penyimpanan per agen",
+      "agentsAll": "Lihat semua {{count}}"
     },
     "usage": {
       "files": "{{size}} file",
