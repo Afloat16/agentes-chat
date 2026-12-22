@@ -200,6 +200,11 @@ export interface VoiceService {
 }
 
 const TIMEOUT_MS = 5000;
+/**
+ * A media step that carries an offer or answer waits on the media server's own API, which takes seconds when it is
+ * busy. Given up early, it may still be taken there (the seat moved, the session made) while the device rebuilds.
+ */
+const SDP_TIMEOUT_MS = 15_000;
 
 export function createVoiceService(options: {
   url?: string;
@@ -211,7 +216,8 @@ export function createVoiceService(options: {
   const token = options.token;
   const http = options.fetch ?? fetch;
 
-  async function send(method: string, path: string, init: { orgId?: string; body?: unknown; retry?: boolean } = {}) {
+  type SendInit = { orgId?: string; body?: unknown; retry?: boolean; timeoutMs?: number };
+  async function send(method: string, path: string, init: SendInit = {}) {
     const retry = init.retry ?? true;
     const headers: Record<string, string> = { authorization: `Bearer ${token}` };
     if (init.orgId) headers["x-agentes-org"] = init.orgId;
@@ -223,7 +229,7 @@ export function createVoiceService(options: {
           method,
           headers,
           body: init.body === undefined ? undefined : JSON.stringify(init.body),
-          signal: AbortSignal.timeout(TIMEOUT_MS),
+          signal: AbortSignal.timeout(init.timeoutMs ?? TIMEOUT_MS),
         });
       } catch (err) {
         if (attempt === 0 && retry) {
@@ -240,11 +246,7 @@ export function createVoiceService(options: {
     }
   }
 
-  async function json<T>(
-    method: string,
-    path: string,
-    init: { orgId?: string; body?: unknown; retry?: boolean } = {},
-  ): Promise<T> {
+  async function json<T>(method: string, path: string, init: SendInit = {}): Promise<T> {
     const res = await send(method, path, init);
     if (!res.ok) {
       const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
@@ -266,8 +268,15 @@ export function createVoiceService(options: {
     async token(orgId, callId, input) {
       return asJoin(await json<Record<string, unknown>>("POST", `${call(callId)}/tokens`, { orgId, body: input }));
     },
-    media: (orgId, callId, input) =>
-      json("POST", `${call(callId)}/media`, { orgId, body: input, retry: !NO_RETRY.has(input.request.op) }),
+    media: (orgId, callId, input) => {
+      const sdp = NO_RETRY.has(input.request.op);
+      return json("POST", `${call(callId)}/media`, {
+        orgId,
+        body: input,
+        retry: !sdp,
+        ...(sdp ? { timeoutMs: SDP_TIMEOUT_MS } : {}),
+      });
+    },
     addAgent: (orgId, callId, input) => json("POST", `${call(callId)}/agents`, { orgId, body: input }),
     async removeAgent(orgId, callId, agentId) {
       const res = await send("DELETE", `${call(callId)}/agents/${encodeURIComponent(agentId)}`, { orgId });

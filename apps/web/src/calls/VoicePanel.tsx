@@ -13,6 +13,7 @@ import {
   VoiceLevel,
   VoiceToggle,
 } from "@agenteschat/ui";
+import { useRouterState } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -147,12 +148,21 @@ function useRtt(connected: boolean) {
 /**
  * At the sidebar's foot while this tab is in a call or joining one, and only then: the connection's state as it moves
  * (Connecting…, Connected, Reconnecting…) and its strength (the round trip in its tip), where the call is (which opens
- * it), Leave, then the microphone and the sound, the camera and sharing the screen.
+ * it), Leave, then the microphone and the sound, the camera and sharing the screen. Not while that call's own page
+ * shows: its bar has every one of these.
  */
 export function VoiceConnectionPanel() {
   const calls = useCalls();
   const channelId = useCallState((s) => (s.callId || s.status === "connecting" ? s.channelId : null));
-  if (!calls || !channelId) return null;
+  const onCallPage = useRouterState({
+    select: (r) =>
+      channelId !== null &&
+      r.matches.some(
+        (m) =>
+          m.routeId === "/org/$orgId/call/$channelId" && (m.params as { channelId?: string }).channelId === channelId,
+      ),
+  });
+  if (!calls || !channelId || onCallPage) return null;
   return <Connection channelId={channelId} />;
 }
 
@@ -193,7 +203,7 @@ function Connection({ channelId }: { channelId: string }) {
     >
       <Toggles />
       {/* The call bar's split control: the camera, and its chevron's preview, device and backgrounds. */}
-      <div className="ac-voice-toggle ac-split">
+      <div className="ac-voice-toggle ac-split" data-off={cameraOn ? undefined : ""}>
         <Button
           size="sm"
           variant="ghost"

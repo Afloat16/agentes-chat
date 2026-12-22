@@ -556,7 +556,7 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
       viewer={session.me}
       backCamera={session.facing === "environment"}
       still={reduced}
-      dropped={callDropOf(session.status)}
+      dropped={tile.identity === session.me ? callDropOf(session.status) : undefined}
       silenced={session.silenced.includes(tile.identity)}
       onCapped={setTipFor}
       onMenu={() => tileMenu(tile)}

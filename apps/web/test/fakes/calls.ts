@@ -163,9 +163,16 @@ export function createFakeCalls(
         };
         calls().live = [...calls().live, call];
       }
-      const people = call.participants.filter((p) => !(p.kind === "person" && p.id === me()));
+      const mine = (p: CallView["participants"][number]) => p.kind === "person" && p.id === me();
+      // As the server answers: on my way, unless my other device is in already. The media server's word that I
+      // arrived follows at once here.
+      const already = call.participants.find(mine)?.state === "in";
+      const people = call.participants.filter((p) => !mine(p));
       call = set(call, { participants: [...people, { kind: "person", id: me(), state: "in", voice: null }] });
-      return { call, join: join() };
+      const answer = already
+        ? call
+        : { ...call, participants: call.participants.map((p) => (mine(p) ? { ...p, state: "joining" as const } : p)) };
+      return { call: answer, join: join() };
     },
     token: async (_orgId, callId) => {
       record("calls.token", callId);

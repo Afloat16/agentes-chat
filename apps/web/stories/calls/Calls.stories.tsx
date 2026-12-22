@@ -502,6 +502,13 @@ const joinWithDrawer = async () => {
   await openNav();
 };
 
+/** Joins (which opens the call's page, whose bar has every control), then reads #general: the sidebar's card shows. */
+const joinAwayWithDrawer = async (context: unknown) => {
+  await press("Join");
+  await goTo(context as never, `/org/${ORG_ID}/c/${GENERAL_ID}`);
+  await openNav();
+};
+
 /**
  * In the call, the sidebar's tree under #eng: Ada speaking (her branch in full colour, the ring on her face), my
  * microphone off while I share my screen, João's camera on. On a phone, with the drawer open.
@@ -1207,8 +1214,8 @@ export const VoicePanel: StoryObj = screen(ENG, {
 /** In the call, the microphone's chevron: its devices, the system's first. */
 export const VoicePanelDevices: StoryObj = screen(ENG, {
   state: standup(),
-  play: async () => {
-    await joinWithDrawer();
+  play: async (context) => {
+    await joinAwayWithDrawer(context);
     await openMenu("Microphone options");
   },
 });
@@ -1216,21 +1223,21 @@ export const VoicePanelDevices: StoryObj = screen(ENG, {
 /** Joining: Connecting… over the person, its bars unlit, the camera and the screen waiting. */
 export const VoicePanelConnecting: StoryObj = screen(ENG, {
   state: standup({ hang: true }),
-  play: joinWithDrawer,
+  play: joinAwayWithDrawer,
 });
 
 /** In the call: Connected with three bars (42 ms round trip), the channel's name that opens it, Leave, the camera and the
  * screen; "In a call" under the person's name. */
 export const VoicePanelConnected: StoryObj = screen(ENG, {
   state: standup(speaking),
-  play: joinWithDrawer,
+  play: joinAwayWithDrawer,
 });
 
 /** Deafened in the call: the headphones and the microphone struck through in red; a slow connection's two bars. */
 export const VoicePanelDeafened: StoryObj = screen(ENG, {
   state: standup({ ...speaking, rtt: 220 }),
-  play: async () => {
-    await joinWithDrawer();
+  play: async (context) => {
+    await joinAwayWithDrawer(context);
     await press("Mute what you hear");
   },
 });
@@ -1243,5 +1250,5 @@ export const VoicePanelLongNames: StoryObj = screen(ENG, {
     if (eng) eng.name = "engineering-platform-reliability-and-incident-review";
     return standup(speaking)(s);
   },
-  play: joinWithDrawer,
+  play: joinAwayWithDrawer,
 });

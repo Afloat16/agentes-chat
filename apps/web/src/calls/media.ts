@@ -30,6 +30,8 @@ export interface CallMediaHandlers {
   speaking(): void;
   /** My microphone went off: I turned it off, or an owner or admin did for everyone. */
   micOff(): void;
+  /** My camera or my shared screen stopped by itself (the browser's own Stop sharing, a camera unplugged). */
+  videoEnded(source: "camera" | "screen"): void;
   /** My camera turned on plain: the background picked for it couldn't start on this device. */
   backgroundFailed(): void;
   /** I have been talking with my microphone off. */
@@ -117,6 +119,13 @@ export const screenShareSupported = () =>
 
 export const isMicBlocked = (error: unknown) =>
   error instanceof Error && (error.name === "NotAllowedError" || error.name === "SecurityError");
+
+/** The microphones as the system lists them; on the default, the call reopens it only when this changes. */
+export const micListKey = (devices: MediaDeviceInfo[]) =>
+  devices
+    .filter((d) => d.kind === "audioinput")
+    .map((d) => `${d.deviceId}|${d.groupId}|${d.label}`)
+    .join(",");
 
 export const connectRoomMedia: ConnectCallMedia = async (join, options) => {
   if (webrtcMissing()) throw new CallMediaError("no_webrtc");

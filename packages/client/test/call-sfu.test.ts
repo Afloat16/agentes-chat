@@ -278,6 +278,30 @@ describe("one device's media through the forwarding unit", () => {
     expect(server.ops().filter((op) => op === "open")).toHaveLength(1);
   });
 
+  test("out of the call after heartbeats that didn't arrive, my media still up: a drop, joined again", async () => {
+    let joins = 0;
+    const refresh = async () => {
+      joins++;
+      return { iceServers: [], expiresAt: new Date(Date.now() + 3600_000).toISOString() };
+    };
+    const { server, peers, statuses, session } = await setup([], { mic: mic() }, { refresh });
+    peers[0]?.setConnection("connected");
+    const beat = () => session.setState({ mic: true, camera: false, screen: false });
+    server.failNext = { op: "state", code: "call.service_down" };
+    beat();
+    await settle();
+    server.failNext = { op: "state", code: "call.not_in" };
+    beat();
+    await until(() => statuses.at(-1) === "connected");
+    expect(statuses).toEqual(["reconnecting", "connected"]);
+    expect(joins).toBe(1);
+    // Back in, a removal is a removal again.
+    server.failNext = { op: "state", code: "call.not_in" };
+    beat();
+    await settle();
+    expect(statuses.at(-1)).toBe("ended");
+  });
+
   test("a track asked again is unsubscribed and subscribed anew", async () => {
     const { server, got, session } = await setup([track("u:bo", "camera", 1, ["h"])]);
     session.want("u:bo", "camera", "h");

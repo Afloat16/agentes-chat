@@ -1,3 +1,4 @@
+import { pointIn } from "@agenteschat/ui";
 import {
   type CSSProperties,
   type DragEvent as ReactDragEvent,
@@ -109,8 +110,6 @@ const frame = (run: () => void) =>
   typeof requestAnimationFrame === "function" ? requestAnimationFrame(run) : window.setTimeout(run, 16);
 const cancelFrame = (id: number) =>
   typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(id) : window.clearTimeout(id);
-
-const inside = (r: DOMRect, x: number, y: number) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
 
 /** Where an element sits in the layout, without the slide it may be in the middle of. */
 function restRect(el: Element): DOMRect {
@@ -366,13 +365,13 @@ function createEngine<T extends GridItem>(ctx: EngineContext<T>) {
     const el = ctx.root.current;
     if (!g || !el) return;
     const spot = el.querySelector<HTMLElement>("[data-spot]");
-    if (spot && inside(restRect(spot), g.x, g.y)) {
+    if (spot && pointIn(restRect(spot), g.x, g.y)) {
       g.over = null;
       return;
     }
     const others = g.base.filter((id) => id !== g.id);
     const cells = slots();
-    const under = cells.find((s) => inside(restRect(s), g.x, g.y));
+    const under = cells.find((s) => pointIn(restRect(s), g.x, g.y));
     let index: number;
     let over: string | null = null;
     if (under) {

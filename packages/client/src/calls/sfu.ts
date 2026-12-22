@@ -69,6 +69,12 @@ export interface SfuSession<T extends SfuTrack> {
   readonly sessionId: string;
   /** The newest media list. */
   readonly list: CallMediaList;
+  /**
+   * A state that turns my microphone on or off is on its way: until its answer, a list may still show it as it was
+   * (muted just after I turned it back on), so a mute in it says nothing of what someone else changed. Heartbeats and
+   * states that change only the hand or video don't count: an owner's mute landing during one is still told.
+   */
+  readonly micPending: boolean;
   publish(name: TrackName, track: T, layers?: LayerSpec[]): Promise<void>;
   unpublish(name: TrackName): Promise<void>;
   /** Sends `track` in a published one's place (a camera's background on or off), with no new offer. */
@@ -155,6 +161,8 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
   let syncFails = 0;
   /** A subscription's offer is applied here but the media server hasn't taken my answer yet. */
   let halfDone = false;
+  /** My last heartbeat didn't arrive: the media server may have let me go for it, which is a drop, not a removal. */
+  let beatMissed = false;
   /** Keys to unsubscribe and subscribe again (`resubscribe`). */
   const stale = new Set<string>();
   /** While a rebuild opens the new session, the old connection and what it received, still playing. */
@@ -359,11 +367,12 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
 
   /**
    * Ends the session when `error` says the call is over for this device; false when it doesn't. Out of the call while
-   * my connection was down is the media server's presence window passing: a new join (`refresh`) brings me back.
+   * my connection was down, or after heartbeats that never arrived (a flaky link whose media held), is the media
+   * server's presence window passing: a new join (`refresh`) brings me back.
    */
   const over = (error: unknown) => {
     const code = String(codeOf(error));
-    if (code === NOT_IN && (rebuilding || status === "reconnecting") && deps.refresh) return false;
+    if (code === NOT_IN && (rebuilding || status === "reconnecting" || beatMissed) && deps.refresh) return false;
     if (code === REPLACED) end("moved");
     else if (ENDED.has(code)) end();
     else return false;
@@ -461,6 +470,7 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
         () => {
           rebuilding = false;
           syncFails = 0;
+          beatMissed = false;
           if (closed) return;
           setStatus("connected");
           scheduleSync();
@@ -476,19 +486,27 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
     attempt(0);
   }
 
-  const sendState = () => {
+  let micTurns = 0;
+  const sendState = (micTurned = false) => {
     if (closed) return;
+    if (micTurned) micTurns++;
     run(async () => {
       if (rebuilding) return;
       const res = (await deps.media({ op: "state", sessionId, ...state })) as Extract<MediaResponse, { op: "state" }>;
+      beatMissed = false;
       takeList(res);
-    }).catch((error) => {
-      // A heartbeat that didn't arrive is sent again in 10 s; only a lost or taken session, or an ended call, matter.
-      const code = String(codeOf(error));
-      if (ENDED.has(code) || code === GONE || code === REPLACED) failed(error);
-    });
+    })
+      .catch((error) => {
+        // A heartbeat that didn't arrive is sent again in 10 s; only a lost or taken session, or an ended call, matter.
+        const code = String(codeOf(error));
+        if (ENDED.has(code) || code === GONE || code === REPLACED) failed(error);
+        else beatMissed = true;
+      })
+      .finally(() => {
+        if (micTurned) micTurns--;
+      });
   };
-  const heartbeat = setInterval(sendState, HEARTBEAT_MS);
+  const heartbeat = setInterval(() => sendState(), HEARTBEAT_MS);
   const stopTimers = () => {
     clearInterval(heartbeat);
     clearTimeout(dropTimer);
@@ -523,6 +541,9 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
     },
     get list() {
       return list;
+    },
+    get micPending() {
+      return micTurns > 0;
     },
     publish: (name, track, layers) =>
       negotiate(async () => {
@@ -567,8 +588,9 @@ export async function openSfu<T extends SfuTrack>(deps: SfuDeps<T>, first: { mic
         });
       }),
     setState(next) {
+      const micTurned = next.mic !== state.mic;
       state = { ...next };
-      sendState();
+      sendState(micTurned);
     },
     want(identity, name, layer) {
       if (name === "mic") return;

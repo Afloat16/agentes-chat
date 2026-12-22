@@ -121,6 +121,8 @@ export function fakeSfuServer(initial: CallTrack[] = []) {
     failTracks: false,
     /** Who this device is: its state's hand becomes its marks, its published tracks join the list. */
     me: "u:me",
+    /** A state sets my microphone's mute from its `mic`, as the media server does. */
+    stateMutes: false,
     /** Tracks of mine the next open leaves out of the list, as if the media server lost them. */
     dropOnOpen: [] as CallTrack["name"][],
     mids: new Map<string, CallTrack["name"]>(),
@@ -187,12 +189,18 @@ export function fakeSfuServer(initial: CallTrack[] = []) {
             tracks,
           };
         }
-        case "state":
+        case "state": {
+          const myMic = s.stateMutes ? s.tracks.find((t) => t.identity === s.me && t.name === "mic") : undefined;
+          if (myMic && myMic.muted === req.mic) {
+            myMic.muted = !req.mic;
+            s.version++;
+          }
           if (req.hand !== undefined && (s.marks[s.me]?.hand ?? null) !== req.hand) {
             s.marks = { ...s.marks, [s.me]: { hand: req.hand } };
             s.version++;
           }
           return { op: "state", ...s.list() };
+        }
         default:
           return { op: req.op } as MediaResponse;
       }

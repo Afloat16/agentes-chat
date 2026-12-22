@@ -19,6 +19,7 @@ import {
   isAtWork,
   MY_SPEECH_IDLE,
   mySpeechAfter,
+  seatHeld,
   speakerOrder,
   stageAgentPeer,
   stampSpeakers,
@@ -158,6 +159,17 @@ test("let go by the media server: taken out when my seat is left, my other devic
   expect(takenOut(seat("joining"), "u:me")).toBe(false);
   // An agent with the same id is not me.
   expect(takenOut({ participants: [agent] }, "u:me")).toBe(true);
+});
+
+test("my seat held when this device joins: only an arrived seat, never one on its way or an agent's", () => {
+  const agent = { kind: "agent" as const, id: "me", state: "in" as const, voice: "on" as const };
+  const seat = (state: "in" | "joining" | "left") => ({
+    participants: [agent, { kind: "person" as const, id: "me", state, voice: null }],
+  });
+  expect(seatHeld(seat("in"), "u:me")).toBe(true);
+  expect(seatHeld(seat("joining"), "u:me")).toBe(false);
+  expect(seatHeld(seat("left"), "u:me")).toBe(false);
+  expect(seatHeld({ participants: [agent] }, "u:me")).toBe(false);
 });
 
 test("the stage follows the agent's own presence in its file: editing first, never someone else", () => {

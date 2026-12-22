@@ -54,6 +54,11 @@ export interface CallTileProps extends HTMLAttributes<HTMLDivElement> {
   handColor?: AgentColorName;
   /** What sits in the tile's top corner: its ⋯ (shown on hover and focus, always on a touch screen). */
   actions?: ReactNode;
+  /**
+   * The whole tile pressed pins it to the stage's main place, or lets it go (`pressed`): a button under the tile's
+   * marks and ⋯, over its face or video. `label` names what pressing it does, with whose tile it is.
+   */
+  pick?: { label: string; pressed: boolean; onPick: () => void };
 }
 
 /**
@@ -79,6 +84,7 @@ export function CallTile({
   handPlace,
   handColor,
   actions,
+  pick,
   className,
   style,
   ...rest
@@ -108,6 +114,16 @@ export function CallTile({
         </div>
       )}
       {(!video || videoHidden) && <div className="ac-call-tile__face">{face}</div>}
+      {pick && (
+        <button
+          type="button"
+          className="ac-call-tile__pick"
+          aria-label={pick.label}
+          title={pick.label}
+          aria-pressed={pick.pressed}
+          onClick={pick.onPick}
+        />
+      )}
       {dropped && (
         <span className="ac-call-tile__dropped" role="img" aria-label={dropped.words} title={dropped.words}>
           {dropped.trying ? <PixelSpinner size={24} /> : <Icon name="alert" size={20} />}

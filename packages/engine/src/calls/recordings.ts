@@ -125,14 +125,21 @@ async function tell(
 const actorOf = (userId: string | null, agentId?: string | null): CallRecordingEvent["by"] =>
   agentId ? { kind: "agent", id: agentId } : userId ? { kind: "person", id: userId } : null;
 
-async function requireRecorder(deps: Deps, userId: string, orgId: string, callId: string) {
+/**
+ * Who may start or stop the call's recording: someone in it with the role's permission. In it is their seat in the
+ * call, on whichever of their devices: a device on its way counts as for its media steps. `heard`: an agent moves the
+ * recording for a person the voice service just heard speak in the call, which proves them there.
+ */
+async function requireRecorder(deps: Deps, userId: string, orgId: string, callId: string, heard = false) {
   const { call, membership } = await callFor(deps, userId, orgId, callId);
   if (call.state !== "live") throw new ConflictError("This call has ended", "call.ended");
   const [me] = await deps.db
     .select({ state: callParticipants.state })
     .from(callParticipants)
     .where(and(eq(callParticipants.callId, call.id), eq(callParticipants.userId, userId)));
-  if (me?.state !== "in") throw new ForbiddenError("Join the call to record it", "call.not_in");
+  if (!heard && me?.state !== "in" && me?.state !== "joining") {
+    throw new ForbiddenError("Join the call to record it", "call.not_in");
+  }
   if (!can(membership, "record_calls")) {
     throw new ForbiddenError("Your role can't record calls. An admin can allow it in Roles.", "recording.forbidden");
   }
@@ -151,7 +158,7 @@ export async function startRecording(
   input: { captions: boolean; theme: "light" | "dark"; agentId?: string },
 ): Promise<CallRecordingView> {
   const { db } = deps;
-  const call = await requireRecorder(deps, userId, orgId, callId);
+  const call = await requireRecorder(deps, userId, orgId, callId, Boolean(input.agentId));
   const config = await voiceConfig(deps);
   if (!deps.recordings || config.recording !== "on") {
     throw new ConflictError("Call recording isn't turned on here.", "recording.off");
@@ -243,7 +250,7 @@ export async function stopRecording(
   recordingId: string,
   agentId?: string,
 ): Promise<CallRecordingView> {
-  const call = await requireRecorder(deps, userId, orgId, callId);
+  const call = await requireRecorder(deps, userId, orgId, callId, Boolean(agentId));
   const [row] = await deps.db
     .select()
     .from(callRecordings)

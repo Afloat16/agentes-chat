@@ -6,6 +6,8 @@ import { Button } from "./Button";
 export interface CallControlsWords {
   /** The microphone toggle, pressed while muted ("Mute"). */
   mute: string;
+  /** What I hear, pressed while it is off ("Mute what you hear"). */
+  deafen?: string;
   /** The camera toggle, pressed while it is off ("Turn off camera"). */
   cameraOff: string;
   /** Pressed while the screen is shared ("Share your screen"). */
@@ -28,6 +30,9 @@ export interface CallControlsProps {
   onMute: () => void;
   /** The microphone's chevron, the app's own control (its panel of devices, level and noise suppression). */
   afterMic?: ReactNode;
+  /** Left out: no button for what I hear. On: the call's voices are silent on this device. */
+  deafened?: boolean;
+  onDeafen?: () => void;
   /** Left out: no camera button (a call where cameras are off). */
   cameraOff?: boolean;
   onCamera?: () => void;
@@ -63,7 +68,7 @@ export interface CallControlsProps {
 }
 
 /**
- * The call's bar: the microphone, the camera, share the screen, captions, record, invite an agent, and leave at the end. Each
+ * The call's bar: the microphone, what I hear, the camera, share the screen, captions, record, invite an agent, and leave at the end. Each
  * toggle's icon says its state (a crossed microphone or camera while off) and its plate stays while it is on.
  */
 export function CallControls({
@@ -71,6 +76,8 @@ export function CallControls({
   muted,
   onMute,
   afterMic,
+  deafened,
+  onDeafen,
   cameraOff,
   onCamera,
   afterCamera,
@@ -130,6 +137,17 @@ export function CallControls({
               onClick={onMute}
             />,
             afterMic,
+          )}
+          {onDeafen && words.deafen && (
+            <Button
+              {...toggle}
+              icon={deafened ? "headphonesOff" : "headphones"}
+              aria-pressed={!!deafened}
+              aria-label={words.deafen}
+              title={words.deafen}
+              data-off={deafened ? "" : undefined}
+              onClick={onDeafen}
+            />
           )}
           {camera && split(camera, afterCamera)}
           {onShare && (

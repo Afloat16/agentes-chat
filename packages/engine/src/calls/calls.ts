@@ -325,19 +325,47 @@ async function setPerson(
 }
 
 /**
- * This device is joining: the person is on their way until the media server says they arrived. One device per person
- * in a call, the newest: a session they still have in the room is let go first, so everyone else sees a plain leave
- * and a join rather than the media server swapping two sessions under one name, and the old device says why it left.
+ * This device is joining: the person is on their way until the media server seats it. One device per person in a
+ * call, the newest: its `open` takes the seat and the older device is told `media_replaced` ("moved"). A person already
+ * in stays in meanwhile: letting the older session go here instead made that device rejoin with a token of its own,
+ * which let the newer one go in turn, and the two took the seat from each other until one dropped out of the call.
+ * The stamp moves either way, so a leave the media server stamped before this join doesn't take them out.
  */
 async function takeSeat(deps: CallsDeps, call: CallRow, userId: string, now: Date) {
   const [row] = await deps.db
     .select({ state: callParticipants.state })
     .from(callParticipants)
     .where(and(eq(callParticipants.callId, call.id), eq(callParticipants.userId, userId)));
-  if (row?.state === "in" || row?.state === "joining") {
-    await deps.voice.removePerson(call.orgId, call.id, `u:${userId}`).catch(() => {});
-  }
-  await setPerson(deps.db, call, userId, "joining", now);
+  if (row?.state !== "in") return setPerson(deps.db, call, userId, "joining", now);
+  await deps.db
+    .update(callParticipants)
+    .set({ updatedAt: now })
+    .where(and(eq(callParticipants.callId, call.id), eq(callParticipants.userId, userId)));
+}
+
+/**
+ * The media server seated one of this person's devices (its `open` was answered): they are in, whatever events from
+ * it are still on their way. Its `participant` event comes only when the person had no session there yet, so a
+ * device taking the seat from their other one would otherwise stay `joining` until the sweep marked them gone.
+ * Only from `joining`: an `open` answered after the person left must not put them back, and a real rejoin takes the
+ * seat again first.
+ */
+export async function personSeated(deps: Pick<CallsDeps, "db" | "pubsub" | "now">, call: CallRow, userId: string) {
+  const now = nowOf(deps);
+  const seated = await deps.db
+    .update(callParticipants)
+    .set({ state: "in", joinedAt: now, leftAt: null, updatedAt: now })
+    .where(
+      and(
+        eq(callParticipants.callId, call.id),
+        eq(callParticipants.userId, userId),
+        eq(callParticipants.state, "joining"),
+      ),
+    )
+    .returning({ id: callParticipants.id });
+  if (!seated.length) return;
+  await deps.db.update(calls).set({ lastActivityAt: now }).where(eq(calls.id, call.id));
+  await publishCall(deps, call, "call.updated");
 }
 
 /**

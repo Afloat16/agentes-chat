@@ -702,6 +702,18 @@ test("a tab in the background comes to the front before a command; one that show
   now += 1_001;
   expect(await t.act("snapshot")).toMatchObject({ success: true });
   expect(calls().filter((c) => c === "tab t1")).toHaveLength(2);
+  // Hidden again after its switch (Chrome put the page it started on back in front): brought up again, later.
+  now += 30_000;
+  expect(await t.act("snapshot")).toMatchObject({ success: true });
+  expect(calls().filter((c) => c === "tab t1")).toHaveLength(3);
+  // Still hidden after that second switch: it can't come up, and is left.
+  now += 1_001;
+  expect(await t.act("snapshot")).toMatchObject({ success: true });
+  now += 30_001;
+  expect(await t.act("snapshot")).toMatchObject({ success: true });
+  now += 30_001;
+  expect(await t.act("snapshot")).toMatchObject({ success: true });
+  expect(calls().filter((c) => c === "tab t1")).toHaveLength(3);
   // Once it shows again, the next time it hides it is brought up as before.
   t.page({ hidden: false, staysHidden: false });
   now += 30_000;
@@ -709,7 +721,7 @@ test("a tab in the background comes to the front before a command; one that show
   t.page({ hidden: true });
   now += 1_001;
   expect(await t.act("snapshot")).toMatchObject({ success: true });
-  expect(calls().filter((c) => c === "tab t1")).toHaveLength(3);
+  expect(calls().filter((c) => c === "tab t1")).toHaveLength(4);
 
   // Switching tabs and waiting need no page in front.
   const before = calls().filter((c) => c === LOOK).length;

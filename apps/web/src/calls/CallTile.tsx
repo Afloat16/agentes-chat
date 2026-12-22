@@ -23,7 +23,17 @@ import {
   playAgentReaction,
 } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
-import { lazy, type RefObject, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  lazy,
+  type RefObject,
+  Suspense,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
 import { useOpenAgentPanel } from "@/components/agent-panel-context";
@@ -50,6 +60,12 @@ const seedOf = (id: string) => {
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 997;
   return h / 97;
 };
+
+/**
+ * The tile pinned to the stage's main place by this person (a click on a tile, or its menu's Pin), as a meeting app's
+ * pin: for them alone. Only the call's page gives one.
+ */
+export const StagePin = createContext<{ pinned: string | null; toggle: (identity: string) => void } | null>(null);
 
 /** A participant's name as the workspace knows it. */
 export function useCallName() {
@@ -89,10 +105,22 @@ export function useTileMenu(member: CallMember, name: string, profile: RefObject
   const removePerson = useRemovePersonFromCall(callOrg, callId);
   const mutePerson = useMutePersonInCall(callOrg, callId);
   const host = member.kind === "person" && can(org, "manage_members");
+  const pin = useContext(StagePin);
   const failed = (error: unknown) => toast.show(errorText(t, error));
   const mine = member.kind === "person" && member.id === me.user.id;
   return (): MenuEntry[] => {
     if (!calls) return [];
+    const pinEntry: MenuEntry[] = pin
+      ? [
+          {
+            kind: "item",
+            id: "pin",
+            label: pin.pinned === member.identity ? t("call.tile.unpin") : t("call.tile.pin"),
+            icon: "pin",
+            run: () => pin.toggle(member.identity),
+          },
+        ]
+      : [];
     const agent = member.kind === "agent" ? dir.anyAgent(member.id) : undefined;
     const talks = member.kind === "agent" && agent?.canTalk !== false;
     const viewProfile: MenuEntry = {
@@ -117,6 +145,7 @@ export function useTileMenu(member: CallMember, name: string, profile: RefObject
           icon: "hand",
           run: calls.toggleHand,
         },
+        ...pinEntry,
         viewProfile,
       ];
     }
@@ -155,6 +184,7 @@ export function useTileMenu(member: CallMember, name: string, profile: RefObject
             },
           ] satisfies MenuEntry[])
         : []),
+      ...pinEntry,
       {
         kind: "item",
         id: "silence",
@@ -249,10 +279,12 @@ export function CallTile({
     if (!showVideo || !el || !calls) return;
     return calls.attachVideo(member.identity, source, el);
   }, [calls, member.identity, showVideo, source]);
-  // An agent's screen shows while it opens and once live; one this person may not watch leaves the face.
+  // An agent's screen shows once its picture is live: while it opens (waking its computer can take a while) its camera
+  // or face stays, never a dark tile. One this person may not watch leaves the face.
   const [screenView, setScreenView] = useState<DesktopViewState>("connecting");
   const agentScreen = member.kind === "agent" && member.screenOn && !joining;
-  const showScreen = agentScreen && (screenView === "connecting" || screenView === "live");
+  const showScreen = agentScreen && screenView === "live";
+  const screenComing = agentScreen && (showScreen || screenView === "connecting");
   const reactionKey = `call:${member.identity}`;
   const nod = face?.nodKey ?? 0;
   const amp = face?.nodAmp;
@@ -286,8 +318,8 @@ export function CallTile({
         ? t("call.chip.thinking")
         : state === "working"
           ? t("call.chip.working")
-          : // An agent's screen mounted here but not showing (this person can't watch it) isn't said to be shared.
-            member.screenOn && !(agentScreen && !showScreen)
+          : // An agent's screen this person can't watch isn't said to be shared; one still opening is.
+            member.screenOn && (!agentScreen || screenComing)
             ? t("call.sharing", { name: me ? t("call.you") : name })
             : undefined;
   const muted =
@@ -342,6 +374,8 @@ export function CallTile({
   const faceGaze: readonly [number, number] | null =
     handUp && member.activity !== "speaking" && member.activity !== "thinking" ? HAND_GAZE : gaze;
   const onMenu = joining || plain ? undefined : contextMenuHandler(menu);
+  const pin = useContext(StagePin);
+  const pickable = pin && !joining && !plain;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the right click's menu; the tile's ⋯ is the keyboard way
     <div
@@ -349,6 +383,7 @@ export function CallTile({
       className="call-tile-slot"
       data-call-identity={member.identity}
       data-own-menu={joining || plain ? undefined : ""}
+      data-pinned={pin?.pinned === member.identity ? "" : undefined}
       onContextMenu={onMenu}
       // An agent's screen is noVNC's canvas, which stops every right click on it: the tile's menu is taken before it.
       onContextMenuCapture={
@@ -376,18 +411,33 @@ export function CallTile({
         muted={muted}
         camera={member.cameraOn && !joining ? t("call.roster.camera") : undefined}
         dropped={
-          status === "reconnecting"
-            ? { words: t("call.reconnecting"), trying: true }
-            : status === "connecting"
-              ? { words: t("call.connecting"), trying: true }
-              : status === "lost"
-                ? { words: t("call.drop.lost"), trying: false }
-                : undefined
+          status === "connecting"
+            ? { words: t("call.connecting"), trying: true }
+            : // A drop is this device's: my own tile says so, and the call's line says Reconnecting for the rest.
+              !me
+              ? undefined
+              : status === "reconnecting"
+                ? { words: t("call.reconnecting"), trying: true }
+                : status === "lost"
+                  ? { words: t("call.drop.lost"), trying: false }
+                  : undefined
         }
         silenced={silenced ? t("call.tile.mutedForYou") : undefined}
         hand={hand}
         handPlace={handPlace || undefined}
         handColor={member.kind === "agent" ? color : undefined}
+        pick={
+          pickable
+            ? {
+                label:
+                  pin.pinned === member.identity
+                    ? t("call.tile.unpinName", { name: shown })
+                    : t("call.tile.pinName", { name: shown }),
+                pressed: pin.pinned === member.identity,
+                onPick: () => pin.toggle(member.identity),
+              }
+            : undefined
+        }
         actions={
           joining || plain ? undefined : (
             <MoreMenu label={t("call.tile.actions", { name })} align="end">

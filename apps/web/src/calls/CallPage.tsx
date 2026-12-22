@@ -14,7 +14,7 @@ import {
   PixelSpinner,
   ScrollArea,
 } from "@agenteschat/ui";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
 import { MenuEntries } from "@/components/DesktopMenus";
@@ -23,6 +23,7 @@ import { useOrg } from "@/components/org-context";
 import { type GripDock, PanelGrip } from "@/components/PanelGrip";
 import { ProfileTrigger } from "@/components/ProfileCard";
 import { useDirectory } from "@/hooks/useDirectory";
+import { nearerEsc } from "@/hooks/useEscClose";
 import { lookOf } from "@/lib/look";
 import { usePageTitle } from "@/lib/page-title";
 import { STORAGE_KEYS } from "@/lib/storage";
@@ -33,6 +34,7 @@ import { CallClock, CallStage, useStageMembers } from "./CallStage";
 import { useCallName, useTileMenu } from "./CallTile";
 import { ConversationCall } from "./ConversationCall";
 import { useConversationName, useIsDm, useOpenConversation } from "./conversation";
+import { askPopOut, popOutKind } from "./pop-out";
 import { RecordingBadge } from "./recording";
 
 type Side = "chat" | "people";
@@ -171,12 +173,35 @@ function useFullScreen(el: RefObject<HTMLElement | null>) {
   return { on, supported, toggle };
 }
 
+/** Esc leaves the focus view, unless something nearer takes it (a menu, a dialog, a field with words in it). */
+function useEscLeaves(on: boolean, leave: () => void) {
+  useEffect(() => {
+    if (!on) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.fullscreenElement || nearerEsc(e)) return;
+      e.preventDefault();
+      leave();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [on, leave]);
+}
+
 /**
  * A conversation's call on a page of its own: the tiles as big as the room allows under the call's header, its chat or
  * its people in the column beside them (over the tiles on a narrow window). Not in this call: Join, how the last one
- * ended or what stopped it, as over the conversation.
+ * ended or what stopped it, as over the conversation. `focus`: its focus view, the call alone in the app's window (the
+ * sidebar stepped aside), apart from the screen's full screen.
  */
-export function CallPage({ channelId }: { channelId: string }) {
+export function CallPage({
+  channelId,
+  focus = false,
+  onFocus,
+}: {
+  channelId: string;
+  focus?: boolean;
+  onFocus?: (on: boolean) => void;
+}) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const calls = useCalls();
@@ -222,17 +247,28 @@ export function CallPage({ channelId }: { channelId: string }) {
         ? "lock"
         : "channel";
   const toggle = (to: Side) => setSide((now) => (now === to ? null : to));
+  const leaveFocus = useCallback(() => onFocus?.(false), [onFocus]);
+  useEscLeaves(focus && inCall, leaveFocus);
+  // Its focus view opened while not in the call (a reload, a restored or shared address) would have no way out: the
+  // sidebar, the menu button and the focus button are all gone until Join.
+  useEffect(() => {
+    if (focus && !inCall && !left) leaveFocus();
+  }, [focus, inCall, left, leaveFocus]);
+  const pops = inCall && popOutKind() !== null;
   return (
     <main ref={page} className="shell__main shell__main--chat call-page" aria-label={title}>
       <header className="channel__header">
-        <NavToggle />
+        {!focus && <NavToggle />}
         <div className="ac-actline channel__line">
           <div className="channel__head-text">
             <h1 className="channel__title">
-              <span className="call-page__title">
-                <Icon name={icon} className="channel__title-hash" />
-                <span>{title}</span>
-              </span>
+              {/* Its mark with its name: before the name loads, a mark alone would stand beside the call's facts. */}
+              {title && (
+                <span className="call-page__title">
+                  <Icon name={icon} className="channel__title-hash" />
+                  <span>{title}</span>
+                </span>
+              )}
             </h1>
             {inCall && (
               <span className="call-page__facts">
@@ -250,12 +286,37 @@ export function CallPage({ channelId }: { channelId: string }) {
           </div>
           {inCall && (
             <div className="channel__acts">
+              {pops && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  iconOnly
+                  icon="external"
+                  className="channel__icon"
+                  aria-label={t("call.popOut")}
+                  title={t("call.popOut")}
+                  onClick={askPopOut}
+                />
+              )}
+              {onFocus && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  iconOnly
+                  icon="sidebar"
+                  className="channel__icon"
+                  aria-pressed={focus}
+                  aria-label={t("call.page.focus")}
+                  title={t("call.page.focus")}
+                  onClick={() => onFocus(!focus)}
+                />
+              )}
               {full.supported && (
                 <Button
                   size="sm"
                   variant="ghost"
                   iconOnly
-                  icon="fullscreen"
+                  icon={full.on ? "fullscreenExit" : "fullscreen"}
                   className="channel__icon"
                   aria-pressed={full.on}
                   aria-label={t("call.page.fullScreen")}

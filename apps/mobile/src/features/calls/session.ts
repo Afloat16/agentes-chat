@@ -13,6 +13,7 @@ import {
   MY_SPEECH_IDLE,
   type MySpeech,
   mySpeechAfter,
+  seatHeld,
   takenOut,
 } from "@agenteschat/client/lib/call-room";
 import { callMediaReporter } from "@agenteschat/client/lib/call-roster";
@@ -320,7 +321,13 @@ export async function joinCall(input: {
     startCallService(i18n.t("mobile.phoneCall.ongoing"), mic.granted, false);
     idleTimer = setInterval(tick, 5_000);
   } catch {
-    if (!stale()) await leaveCall("failed");
+    if (stale()) return;
+    // My other device in the call keeps it: a leave from here would take the call from that device.
+    const held = await input.calls.get(input.orgId, callId).then(
+      (call) => seatHeld(call, `u:${input.meId}`),
+      () => false,
+    );
+    if (!stale()) await leaveCall("failed", held);
   }
 }
 
@@ -504,8 +511,11 @@ async function whyLetGo(calls: CallsApi, orgId: string, callId: string, me: stri
   if (!stale()) await leaveCall(why);
 }
 
-/** Leaves the call: the room, the server, the audio session back to the app's sounds, the notification gone. */
-export async function leaveCall(reason: CallEnd = "left") {
+/**
+ * Leaves the call: the room, the server, the audio session back to the app's sounds, the notification gone.
+ * `seatElsewhere`: my other device is in the call, so the server isn't told (it would take the call from it).
+ */
+export async function leaveCall(reason: CallEnd = "left", seatElsewhere = false) {
   const was = current;
   if (!was || was.status === "ended") return;
   if (idleTimer) clearInterval(idleTimer);
@@ -518,7 +528,7 @@ export async function leaveCall(reason: CallEnd = "left") {
   room = null;
   watched.set(null);
   await r?.disconnect().catch(() => undefined);
-  if (endTellsServer(reason) && api) await api.leave(was.orgId, was.callId).catch(() => undefined);
+  if (!seatElsewhere && endTellsServer(reason) && api) await api.leave(was.orgId, was.callId).catch(() => undefined);
   stopCallService();
   await endCallAudio();
   await endNotice(reason);

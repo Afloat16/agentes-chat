@@ -17629,6 +17629,21 @@ html:not([data-pointer]) .ac-call-tile__muted:focus-visible {
     animation-timing-function: steps(40);
   }
 }
+/* The whole tile as one button (`pick`): over the face and the video, under the marks and the ⋯. */
+.ac-call-tile__pick {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-raised);
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+html:not([data-pointer]) .ac-call-tile__pick:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
 /* The top row: a raised hand at the start, the tile's ⋯ at the end. */
 .ac-call-tile__top {
   position: absolute;

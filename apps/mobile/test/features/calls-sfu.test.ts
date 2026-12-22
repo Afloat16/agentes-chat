@@ -66,9 +66,13 @@ function fakeEngine() {
   const calls: unknown[][] = [];
   const cbs = { track: [] as ((...a: never[]) => void)[], list: [] as Listener[], status: [] as Listener[] };
   let first: unknown;
+  let micPending = false;
   const session: SfuSession = {
     sessionId: "s1",
     list: { version: 0, members: [], tracks: [] },
+    get micPending() {
+      return micPending;
+    },
     publish: async (...a) => {
       calls.push(["publish", a[0], a[2]]);
       if (a[0] === "camera") cameras.push(a[1] as unknown as FakeTrack);
@@ -98,6 +102,9 @@ function fakeEngine() {
   return {
     calls,
     first: () => first,
+    pending: (p: boolean) => {
+      micPending = p;
+    },
     track: (identity: string, name: string, track: unknown) => {
       for (const cb of cbs.track) (cb as (a: string, b: string, c: unknown) => void)(identity, name, track);
     },
@@ -152,6 +159,7 @@ function handlers() {
     data: [] as string[][],
     status: [] as string[],
     spoke: 0,
+    micOff: 0,
     link: [] as { poor: boolean; cameraStuck: boolean }[],
   };
   return {
@@ -165,7 +173,9 @@ function handlers() {
       },
       onData: (topic: string, from: string, text: string) => void out.data.push([topic, from, text]),
       onStatus: (s: "connected" | "reconnecting" | "ended") => void out.status.push(s),
-      onMicOff: () => undefined,
+      onMicOff: () => {
+        out.micOff += 1;
+      },
       onLink: (l: { poor: boolean; cameraStuck: boolean }) => void out.link.push(l),
     },
   };
@@ -251,6 +261,38 @@ describe("the phone's call over our own media signaling", () => {
     expect(mic.stopped).toBe(false);
     expect(engine.calls.at(-1)).toEqual(["state", { mic: false, camera: false, screen: false, hand: null }]);
     expect(out.members[0]?.mic).toBe(false);
+  });
+
+  test("an owner or admin muting me for everyone turns my microphone off on this phone, once", async () => {
+    const { engine, rt, out } = await connect();
+    const mine = (muted: boolean, version: number): CallMediaList => ({
+      ...list,
+      version,
+      tracks: [...list.tracks, { identity: "u:me", name: "mic", gen: 1, muted, layers: [] }],
+    });
+    rt.user({ type: "call.media", callId: "call-1", list: mine(false, 2) });
+    expect(out.micOff).toBe(0);
+    rt.user({ type: "call.media", callId: "call-1", list: mine(true, 3) });
+    expect(out.micOff).toBe(1);
+    expect((engine.first() as { mic: FakeTrack }).mic.enabled).toBe(false);
+    expect(engine.calls.at(-1)).toEqual(["state", { mic: false, camera: false, screen: false, hand: null }]);
+    expect(out.members.find((m) => m.identity === "u:me")?.mic).toBe(false);
+    rt.user({ type: "call.media", callId: "call-1", list: mine(true, 4) });
+    expect(out.micOff).toBe(1);
+  });
+
+  test("a list muting me while a state of mine is on its way is my own mute's answer, not an owner's mute", async () => {
+    const { engine, rt, out } = await connect();
+    const mine = (muted: boolean, version: number): CallMediaList => ({
+      ...list,
+      version,
+      tracks: [...list.tracks, { identity: "u:me", name: "mic", gen: 1, muted, layers: [] }],
+    });
+    rt.user({ type: "call.media", callId: "call-1", list: mine(false, 2) });
+    engine.pending(true);
+    rt.user({ type: "call.media", callId: "call-1", list: mine(true, 3) });
+    expect(out.micOff).toBe(0);
+    expect((engine.first() as { mic: FakeTrack }).mic.enabled).toBe(true);
   });
 
   test("my raised hand goes out with my state and shows on my tile; lowered the same way", async () => {

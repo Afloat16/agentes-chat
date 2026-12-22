@@ -194,7 +194,18 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
 
   const offs: (() => void)[] = [
     sfu.onList((next) => {
+      const myMic = (l: CallMediaList) => l.tracks.find((t) => t.identity === o.me && t.name === "mic");
+      // My microphone went from on to muted in the room though I didn't turn it: an owner or admin did, for everyone. It
+      // stops sending here too, or the others would still hear it and my next state would turn it back on. Not while a
+      // state turning my microphone is on its way: the list may answer my own mute, a click before my unmute.
+      const hostMuted = !sfu.micPending && mic && myMic(list)?.muted === false && myMic(next)?.muted === true;
       list = next;
+      if (hostMuted) {
+        if (micTrack) micTrack.enabled = false;
+        mic = false;
+        state();
+        h.onMicOff();
+      }
       members();
     }),
     sfu.onTrack((identity, name, track) => {

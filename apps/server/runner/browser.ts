@@ -1288,6 +1288,8 @@ const HELD_PRESS_MS = 33_000;
 const SHOWN_MS = 1_000;
 /** How long before a tab that couldn't be told, or brought to the front, is looked at again. */
 const SHOWN_RETRY_MS = 30_000;
+/** Times a hidden tab is brought to the front before it is taken to be one that can't show. */
+const BRING_UPS = 2;
 /** Commands that need no page showing: they change which tab it is, or only wait. */
 const NO_PAGE = new Set(["tab", "wait", "dialog", "agentes:viewport"]);
 const VIEWPORT = "[window.innerWidth, window.innerHeight]";
@@ -1969,6 +1971,8 @@ interface Session {
   shownUntil?: number;
   /** Its tab was brought to the front and hasn't been seen showing since. */
   broughtUp?: boolean;
+  /** How many times it was brought to the front since it last showed: after `BRING_UPS`, one still hidden is left. */
+  bringUps?: number;
   /** Where its `hover` left it. While that is still `pointer` (the same object), a menu it opened is taken to be open. */
   hovered?: Point;
   /**
@@ -3449,10 +3453,17 @@ export class BrowserManager {
       if (state !== "visible") return later();
       session.shownUntil = this.now() + SHOWN_MS;
       session.broughtUp = false;
+      session.bringUps = 0;
       return;
     }
-    // Brought to the front the last time, and still hidden: it can't show now.
-    if (session.broughtUp) return later();
+    // Brought to the front the last time, and still hidden: it can't show now. Chrome may put the page it was started
+    // on in front once more as it comes up, after that first switch, so it is brought up once more at the next look;
+    // without that the agent's work went on out of sight, its desktop showing only that page. One still hidden after
+    // that can't come up (a window someone minimized) and is left.
+    if (session.broughtUp) {
+      if ((session.bringUps ?? 0) < BRING_UPS) session.broughtUp = false;
+      return later();
+    }
     const tabs = await this.run(session, ["tab"], opts);
     const list = isRecord(tabs.data) && Array.isArray(tabs.data.tabs) ? tabs.data.tabs : [];
     const held = list.find((t) => isRecord(t) && t.active === true);
@@ -3460,6 +3471,7 @@ export class BrowserManager {
     if (!id || !(await this.run(session, ["tab", id], opts)).success) return later();
     session.shownUntil = this.now() + SHOWN_MS;
     session.broughtUp = true;
+    session.bringUps = (session.bringUps ?? 0) + 1;
     this.opts.log(`the browser of ${session.agent.handle} brought its tab to the front`);
   }
 
@@ -3911,6 +3923,7 @@ export class BrowserManager {
       session.aliveAt = null;
       session.shownUntil = undefined;
       session.broughtUp = false;
+      session.bringUps = 0;
       session.memory = this.memoryCounters();
       await this.rememberChrome(chrome.pid, profile, chrome.display);
       const launchedAt = this.now();

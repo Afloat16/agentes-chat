@@ -55,6 +55,23 @@ test("a step whose lost answer can't be replayed is sent once; a heartbeat is re
   expect(down.asked).toHaveLength(3);
 });
 
+test("a step with an offer waits out a slow media server instead of giving up on an answer it may already have", async () => {
+  const voice = createVoiceService({
+    url: "http://voice.example.com/",
+    token: "voice-test-token",
+    fetch: ((_url: string | URL | Request, init?: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        const answered = setTimeout(() => resolve(Response.json({ op: "open", sessionId: "s1" })), 5_600);
+        init?.signal?.addEventListener("abort", () => {
+          clearTimeout(answered);
+          reject(init.signal?.reason);
+        });
+      })) as typeof fetch,
+  });
+  const opened = await voice?.media("o", "c", step({ op: "open" }));
+  expect(opened).toMatchObject({ op: "open", sessionId: "s1" });
+}, 10_000);
+
 const ORG = "0193a3a0-0000-7000-8000-000000000001";
 
 test("the voice list and a voice's sample are asked for the workspace: each may have its own voices", async () => {

@@ -1,7 +1,7 @@
 import { type MediaInput, VoiceServiceError } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import { ConflictError, ForbiddenError, ValidationError } from "../errors";
-import { type CallsDeps, callFor, PERSON_PUBLISH, personName } from "./calls";
+import { type CallsDeps, callFor, PERSON_PUBLISH, personName, personSeated } from "./calls";
 import { recorderAuth } from "./recordings";
 import type { MediaRequest, MediaResponse } from "./types";
 
@@ -27,12 +27,14 @@ export async function callMediaStep(
     .where(and(eq(callParticipants.callId, call.id), eq(callParticipants.userId, userId)));
   // A join on its way (`joining`) takes its steps too: its first `open` is how it reaches the call.
   if (me?.state !== "in" && me?.state !== "joining") throw new ForbiddenError("You aren't in this call", "call.not_in");
-  return await mediaStep(deps, call, {
+  const answer = await mediaStep(deps, call, {
     identity: `u:${userId}`,
     name: await personName(deps.db, userId),
     publish: PERSON_PUBLISH,
     request,
   });
+  if (answer.op === "open") await personSeated(deps, call, userId);
+  return answer;
 }
 
 /** The hidden recording view's media steps: receive-only, opened by the recording's secret while it is live. */

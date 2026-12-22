@@ -37,7 +37,7 @@ import {
   startReconnectSounds,
   startRejoin,
 } from "@agenteschat/client/lib/call-reconnect";
-import { HAND_SPEECH_MS, handComesDown, takenOut } from "@agenteschat/client/lib/call-room";
+import { HAND_SPEECH_MS, handComesDown, seatHeld, takenOut } from "@agenteschat/client/lib/call-room";
 import { callMediaReporter } from "@agenteschat/client/lib/call-roster";
 import {
   callSoundsBetween,
@@ -312,6 +312,10 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
           micOff: () => {
             if (current()) store.set({ micOn: false });
           },
+          // The call's own buttons follow: a share stopped from the browser's bar no longer reads as sharing.
+          videoEnded: (source) => {
+            if (current()) store.set(source === "camera" ? { cameraOn: false } : { screenOn: false });
+          },
           backgroundFailed: () => toast.show(t("call.background.failed"), "error"),
           mutedSpeech: () => {
             if (!current() || store.get().micOn) return;
@@ -372,8 +376,10 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       if (now.callId) leave();
       stopVoicePlayback();
       store.set({ ...idleSnapshot(now.audio), orgId, channelId, status: "connecting" });
+      let held = false;
       try {
         const { call, join } = await api.calls.start(orgId, channelId, clientId);
+        held = seatHeld(call, me);
         if (store.get().channelId !== channelId) {
           // Left (or moved to another call) while this one was starting.
           void api.calls.leave(orgId, call.id).catch(() => {});
@@ -398,13 +404,15 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         media.current?.disconnect();
         media.current = null;
         videos.set(null);
-        // Started on the server but never connected here: leave it, or it rings and holds a seat for nobody.
+        // Started on the server but never connected here: leave it, or it rings and holds a seat for nobody. A seat my
+        // other device holds stays with it.
         const started = store.get().callId;
-        if (started && store.get().channelId === channelId) void api.calls.leave(orgId, started).catch(() => {});
+        if (started && !held && store.get().channelId === channelId)
+          void api.calls.leave(orgId, started).catch(() => {});
         store.set({ status: "idle", callId: null, problem: problemOf(error) });
       }
     },
-    [api, clientId, connectMedia, leave, orgId, qc, store, videos],
+    [api, clientId, connectMedia, leave, me, orgId, qc, store, videos],
   );
 
   // A recording of the call started or stopped: the toast, the sound and the mark.

@@ -156,6 +156,7 @@ function RecorderCalls({
         backgroundFailed: () => {},
         mutedSpeech: () => {},
         noiseFellBack: () => {},
+        videoEnded: () => {},
         link: () => {},
       },
     };

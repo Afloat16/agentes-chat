@@ -27,6 +27,11 @@ export type PopOutKind = "window" | "desktop" | null;
 /** How this device pops a call out, if it can. */
 export const popOutKind = (): PopOutKind => (desktopFloatsCalls() ? "desktop" : documentPip() ? "window" : null);
 
+const POP_OUT_EVENT = "agentes:call-pop-out";
+
+/** Pops this tab's call out from anywhere (the call page's header): run in the click, which the browser's window needs. */
+export const askPopOut = () => window.dispatchEvent(new Event(POP_OUT_EVENT));
+
 /** The size the popped-out window opens at. */
 export const POP_OUT_SIZE = { width: 360, height: 270 } as const;
 
@@ -95,6 +100,13 @@ export function usePopOut(inCall: boolean): PopOut {
   useEffect(() => {
     if (!inCall && (win || floating)) close();
   }, [inCall, win, floating, close]);
+
+  useEffect(() => {
+    if (!inCall || !kind) return;
+    const onAsk = () => void open().catch(() => {});
+    window.addEventListener(POP_OUT_EVENT, onAsk);
+    return () => window.removeEventListener(POP_OUT_EVENT, onAsk);
+  }, [inCall, kind, open]);
 
   // Switching tabs mid-call opens the call's window by itself, where the browser offers it.
   useEffect(() => {

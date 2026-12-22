@@ -271,6 +271,48 @@ test("who may record: in the call, and a role that holds record_calls", async ()
   );
 });
 
+test("in the call on any device records: a second device joining keeps the seat; out of it, refused", async () => {
+  const s = await start();
+  const seat = async (userId: string) =>
+    (
+      await s.server.db
+        .select({ state: schema.callParticipants.state })
+        .from(schema.callParticipants)
+        .where(and(eq(schema.callParticipants.callId, s.callId), eq(schema.callParticipants.userId, userId)))
+    )[0]?.state;
+  // The owner's phone joins the call their laptop is in: still in, and nothing let go behind their back.
+  const phone = browser(s.server);
+  await phone("/api/auth/sign-in/email", { json: { email: "owner@example.com", password: "correct horse battery" } });
+  expect(
+    (await phone(`/api/app/organizations/${s.orgId}/channels/${s.channelId}/call`, { json: { clientId: "phone" } }))
+      .status,
+  ).toBe(200);
+  expect(await seat(s.ids.owner)).toBe("in");
+  expect(s.voice.removed).toEqual([]);
+  const started = await s.api(s.owner, "/recordings", { json: {} });
+  expect(started.status).toBe(202);
+  const { id } = (await started.json()) as { id: string };
+  await s.event(id, { state: "recording", at: new Date().toISOString() });
+  await s.api(s.ana, "/leave", { json: {} });
+  const refused = await s.api(s.ana, `/recordings/${id}`, { method: "DELETE" });
+  expect(refused.status).toBe(403);
+  expect(await code(refused)).toBe("call.not_in");
+  // An agent stops it for the person it just heard in the call, though their seat reads as gone meanwhile.
+  await s.api(s.owner, "/agents", { json: { agentId: s.agentId } });
+  await s.server.db
+    .update(schema.callParticipants)
+    .set({ state: "left" })
+    .where(and(eq(schema.callParticipants.callId, s.callId), eq(schema.callParticipants.userId, s.ids.owner)));
+  const control = await s.voiceApi("/control", {
+    callId: s.callId,
+    agentId: s.agentId,
+    speaker: `u:${s.ids.owner}`,
+    action: "stop_recording",
+  });
+  expect(control.status).toBe(200);
+  expect((await s.row(id))?.state).toBe("processing");
+});
+
 test("the call's end stops it and the recap links it; a start that never films fails for its starter only", async () => {
   const s = await start();
   const rec = (await (await s.api(s.owner, "/recordings", { json: {} })).json()) as View;

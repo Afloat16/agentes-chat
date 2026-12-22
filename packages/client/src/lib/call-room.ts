@@ -119,6 +119,13 @@ export const handComesDown = (hand: number | null, speakingSince: number | null,
 export const takenOut = (call: Pick<CallView, "participants">, me: string) =>
   !call.participants.some((p) => callIdentity(p.kind, p.id) === me && (p.state === "in" || p.state === "joining"));
 
+/**
+ * Whether I was already in the call when this device asked to join: my other device holds the seat. A device that
+ * then fails to connect leaves that seat alone: a leave would take the call from the device still in it.
+ */
+export const seatHeld = (call: Pick<CallView, "participants">, me: string) =>
+  call.participants.some((p) => callIdentity(p.kind, p.id) === me && p.state === "in");
+
 /** An agent's own presence in the live file on the call's stage: the one editing first, else the one looking. */
 export function stageAgentPeer<P extends { user: { kind: string; id: string }; state: { mode?: string } }>(
   peers: readonly P[],
