@@ -19,7 +19,7 @@ const RELEASES_LISTED = 100;
 
 const Turns = z.object({ runs: Count, failed: Count, baseRuns: Count, baseFailed: Count }).openapi({
   description:
-    "The turns that ended with the release every computer has since it went to them, while it is watched (7 days), and the same CLI's other versions' over that time (`baseRuns`, `baseFailed`). Null for any other release.",
+    "The turns that ended with the release every computer has since it went to them, while it is watched (7 days), and the same CLI's other versions' in the 7 days before it did (`baseRuns`, `baseFailed`). Null for any other release.",
 });
 
 const Release = z

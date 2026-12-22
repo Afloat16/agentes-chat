@@ -78,10 +78,20 @@ class HttpError extends Error {
 }
 
 /**
+ * A vendor's release. `behind`: the version its channel is at now, when that is older than `known` and its builds, hashed
+ * only here, weren't downloaded for it; the release is then `known` itself.
+ */
+export type CliRelease = CliPin & { behind?: string };
+
+/** `known` as it is, for a version not newer than it: nothing to download. */
+const notNewer = (known: CliPin, version: string): CliRelease =>
+  isNewerVersion(known.version, version) ? { ...known, behind: version } : known;
+
+/**
  * A release as a reader finds it. `unpublished`: systems the vendor says it has no build for at all (its manifest for
  * that system is gone, not one version's file), left out rather than waited for.
  */
-type Read = CliPin & { unpublished?: PinPlatform[] };
+type Read = CliRelease & { unpublished?: PinPlatform[] };
 
 interface Reader {
   text(url: string): Promise<string>;
@@ -220,11 +230,11 @@ async function opencode(r: Reader): Promise<CliPin> {
   return { version: rel.tag.replace(/^v/, ""), builds };
 }
 
-async function cursor(r: Reader, o: ReleaseReadOptions): Promise<CliPin> {
+async function cursor(r: Reader, o: ReleaseReadOptions): Promise<Read> {
   const script = await r.text("https://cursor.com/install");
   const version = /downloads\.cursor\.com\/lab\/([\w.-]+)\//.exec(script)?.[1];
   if (!version) throw new Error("cursor: no version in its installer");
-  if (o.known && !isNewerVersion(version, o.known.version)) return o.known;
+  if (o.known && !isNewerVersion(version, o.known.version)) return notNewer(o.known, version);
   const builds: CliPin["builds"] = {};
   const systems: [PinPlatform, string][] = [
     ["darwin-arm64", "darwin/arm64"],
@@ -356,10 +366,10 @@ async function git(r: Reader): Promise<CliPin> {
   return { version, builds };
 }
 
-async function grok(r: Reader, o: ReleaseReadOptions): Promise<CliPin> {
+async function grok(r: Reader, o: ReleaseReadOptions): Promise<Read> {
   const version = (await r.text("https://x.ai/cli/stable")).split("\n")[0]?.trim() ?? "";
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`grok: unexpected version "${version}"`);
-  if (o.known && !isNewerVersion(version, o.known.version)) return o.known;
+  if (o.known && !isNewerVersion(version, o.known.version)) return notNewer(o.known, version);
   const builds: CliPin["builds"] = {};
   const systems: [PinPlatform, string, string][] = [
     ["darwin-arm64", "macos-aarch64", "grok"],
@@ -393,10 +403,10 @@ const READERS: Record<PinCli, (r: Reader, o: ReleaseReadOptions) => Promise<Read
  * no build for at all is left out, and a runner there keeps the pin it has) or names a build outside
  * `CLI_VENDOR_URLS`: nothing half-checked is ever returned.
  */
-export async function readCliRelease(cli: PinCli, o: ReleaseReadOptions = {}): Promise<CliPin> {
+export async function readCliRelease(cli: PinCli, o: ReleaseReadOptions = {}): Promise<CliRelease> {
   const read = await READERS[cli](readerOf(o), o);
   const unpublished = read.unpublished ?? [];
-  const pin: CliPin = read.unpublished ? { version: read.version, builds: read.builds } : read;
+  const pin: CliRelease = read.unpublished ? { version: read.version, builds: read.builds } : read;
   const checked = parseCliPins({ [cli]: pin })?.[cli];
   const builds = Object.entries(pin.builds) as [PinPlatform, CliBuild][];
   if (!checked || !builds.length || Object.keys(checked.builds).length !== builds.length) {

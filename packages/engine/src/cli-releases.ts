@@ -3,6 +3,7 @@ import { and, type Database, eq, rowsOf, schema, sql } from "@agenteschat/db";
 import { CLI_PINS, type CliPin, type CliPins, type PinCli, parseCliPins } from "@agenteschat/providers/cli-pins";
 import {
   type CliChannel,
+  type CliRelease,
   HASHED_HERE,
   hashesHold,
   isNewerVersion,
@@ -44,8 +45,8 @@ export const UNCONFIRMED_ALERT_MS = 48 * 3600_000;
 /** A CLI whose vendor release can't be read this long: one alert, and one more each time as long again passes. */
 export const UNREAD_ALERT_MS = 48 * 3600_000;
 /**
- * Turns are counted over this long at most, so a count never reads ever older runs; a release that reached every
- * computer is watched for a rise this long after.
+ * A release that reached every computer is watched for a rise this long after, against the other versions' turns this
+ * long before: a count never reads further back than the two together.
  */
 export const TURNS_WINDOW_MS = 7 * 24 * 3600_000;
 export const CLI_RELEASES_JOB = "clis.releases";
@@ -124,14 +125,14 @@ export function cliReleaseRows(db: Database, ttlMs = 5 * 60_000) {
 export interface ReleaseTurns {
   runs: number;
   failed: number;
-  /** The same CLI's other versions over the same time. */
+  /** The same CLI's other versions in the `TURNS_WINDOW_MS` before the release went out. */
   baseRuns: number;
   baseFailed: number;
 }
 
 /**
  * Whether a release fails more than the versions before it, once it ran `WATCH_TURNS`: by half again and 5 points
- * more, or past one turn in four when too few turns ran on the others to compare.
+ * more, or past one turn in four when too few turns ran before it to compare.
  */
 export function failureRise(t: ReleaseTurns): boolean {
   if (t.runs < WATCH_TURNS) return false;
@@ -142,8 +143,10 @@ export function failureRise(t: ReleaseTurns): boolean {
 }
 
 /**
- * The turns that ended since `since` (no further back than `TURNS_WINDOW_MS` before `now`) with `cli`
- * (`agent_runs.cli`, `<cli> <version>`), at `version` and at any other.
+ * The turns that ended with `cli` (`agent_runs.cli`, `<cli> <version>`): at `version` since `since`, when it went to
+ * every computer (no further back than `TURNS_WINDOW_MS` before `now`), and at any other version in the
+ * `TURNS_WINDOW_MS` before `since`. Not the others' since: every computer moves within the hour, so too few are left
+ * on them to compare with.
  */
 export async function releaseTurns(
   db: Database,
@@ -153,15 +156,18 @@ export async function releaseTurns(
   now = Date.now(),
 ): Promise<ReleaseTurns> {
   const tag = `${cli} ${version}`;
-  const from = new Date(Math.max(since.getTime(), now - TURNS_WINDOW_MS));
+  const from = new Date(Math.max(since.getTime(), now - TURNS_WINDOW_MS)).toISOString();
+  const baseFrom = new Date(since.getTime() - TURNS_WINDOW_MS).toISOString();
+  const its = sql`cli = ${tag} and created_at >= ${from}::timestamptz`;
+  const base = sql`cli <> ${tag} and created_at < ${since.toISOString()}::timestamptz`;
   const [row] = rowsOf<ReleaseTurns>(
     await db.execute(sql`select
-        (count(*) filter (where cli = ${tag}))::int as "runs",
-        (count(*) filter (where cli = ${tag} and status = 'failed'))::int as "failed",
-        (count(*) filter (where cli <> ${tag}))::int as "baseRuns",
-        (count(*) filter (where cli <> ${tag} and status = 'failed'))::int as "baseFailed"
+        (count(*) filter (where ${its}))::int as "runs",
+        (count(*) filter (where ${its} and status = 'failed'))::int as "failed",
+        (count(*) filter (where ${base}))::int as "baseRuns",
+        (count(*) filter (where ${base} and status = 'failed'))::int as "baseFailed"
       from agent_runs
-      where created_at >= ${from.toISOString()}::timestamptz and status in ('done', 'failed')
+      where created_at >= ${baseFrom}::timestamptz and status in ('done', 'failed')
         and cli like ${`${cli} %`}`),
   );
   return row ?? { runs: 0, failed: 0, baseRuns: 0, baseFailed: 0 };
@@ -181,7 +187,7 @@ export interface CliReleaseDeps {
 }
 
 /** Where on its way to the computers a CLI release failed, as its error reports' `cli_stage` tag says. */
-export type CliStage = "read" | "confirm" | "checksum" | "download" | "install" | "turn";
+export type CliStage = "read" | "withdrawn" | "confirm" | "checksum" | "download" | "install" | "turn";
 
 /** The stage a runner's failed fetch (`cli.fetch`) failed at. */
 export const FETCH_STAGE: Readonly<Record<CliFetchFailure, CliStage>> = {
@@ -192,7 +198,14 @@ export const FETCH_STAGE: Readonly<Record<CliFetchFailure, CliStage>> = {
   disk_full: "install",
 };
 
-/** A CLI release's failure as an error report, grouped by its stage and CLI; tags hold the CLI, version and stage. */
+/** The stages told once per release: another version's is another group, never an old one's next event. */
+const ONCE_PER_RELEASE: ReadonlySet<CliStage> = new Set<CliStage>(["withdrawn", "turn"]);
+
+/**
+ * A CLI release's failure as an error report, grouped by its stage, CLI and level (an error never joins its own
+ * warnings), and by version where a release is told of once; tags hold the CLI, version and stage. The reporter drops
+ * a report whose message is the last one's: what tells two apart (the computer) goes in the message too.
+ */
 export function reportCliFailure(
   errors: ErrorReporter | undefined,
   stage: CliStage,
@@ -201,10 +214,11 @@ export function reportCliFailure(
   message: string,
   extra: { level?: ReportedError["level"]; tags?: Record<string, string | undefined> } = {},
 ) {
+  const level = extra.level ?? "error";
   const error: ReportedError = Object.assign(new Error(message), {
     name: "CliReleaseFailed",
-    level: extra.level ?? "error",
-    fingerprint: ["cli_release", stage, cli],
+    level,
+    fingerprint: ["cli_release", stage, cli, level, ...(version && ONCE_PER_RELEASE.has(stage) ? [version] : [])],
   });
   errors?.capture(error, { cli, cli_version: version, cli_stage: stage, ...extra.tags });
 }
@@ -235,10 +249,11 @@ export async function checkCliReleases(
       const pin = row.cli === cli && isNewerVersion(row.version, newest.version) ? pinOf(row) : undefined;
       if (pin) newest = pin;
     }
-    let release: CliPin;
+    const channel = cli === "claude" ? settings.channel : "stable";
+    let release: CliRelease;
     try {
       release = await readCliRelease(cli, {
-        channel: cli === "claude" ? settings.channel : "stable",
+        channel,
         known: newest,
         ...(deps.fetch ? { fetch: deps.fetch } : {}),
       });
@@ -269,6 +284,33 @@ export async function checkCliReleases(
       .insert(schema.serverTasks)
       .values({ name: readKey(cli), ranAt: at })
       .onConflictDoUpdate({ target: schema.serverTasks.name, set: { ranAt: at } });
+    // The release every computer is sent, and the vendor's channel now below it: the vendor took it back. Only a
+    // person's hold stops it, so they are told, once each time. A server moved to another channel isn't that.
+    const sent = known
+      .filter((r) => r.cli === cli && r.state === "fleet" && isNewerVersion(r.version, CLI_PINS[cli].version))
+      .reduce<CliReleaseRow | undefined>((a, r) => (a && !isNewerVersion(r.version, a.version) ? a : r), undefined);
+    if (sent?.channel === channel) {
+      const offered = release.behind ?? release.version;
+      const name = `clis.withdrawn:${cli}:${sent.version}`;
+      if (!isNewerVersion(sent.version, offered)) {
+        await db.delete(schema.serverTasks).where(eq(schema.serverTasks.name, name));
+      } else {
+        const first = await db
+          .insert(schema.serverTasks)
+          .values({ name, ranAt: at })
+          .onConflictDoNothing()
+          .returning({ name: schema.serverTasks.name });
+        if (first.length) {
+          alert(
+            "withdrawn",
+            cli,
+            sent.version,
+            `${cli}'s vendor went back to ${offered}, and every computer is still sent ${sent.version}. Holding it stops it reaching more; computers that have it keep it.`,
+            "warning",
+          );
+        }
+      }
+    }
     if (!isNewerVersion(release.version, newest.version)) continue;
     // A vendor's own hash is confirmed at once; one taken here waits for its second download (below).
     const confirmed = !HASHED_HERE.has(cli);
@@ -277,7 +319,7 @@ export async function checkCliReleases(
       .values({
         cli,
         version: release.version,
-        channel: cli === "claude" ? settings.channel : "stable",
+        channel,
         builds: release.builds as Record<string, unknown>,
         foundAt: at,
         state: "canary",
@@ -321,7 +363,6 @@ export async function checkCliReleases(
     for (const row of waiting) {
       const name = `${row.cli} ${row.version}`;
       if (!row.confirmedAt) {
-        if (row.state !== "canary") continue;
         const pin = pinOf(row);
         if (pin && now - row.foundAt.getTime() >= CONFIRM_AFTER_MS) {
           const holds = await hashesHold(pin, deps.fetch).catch((error: unknown) => {
@@ -383,10 +424,10 @@ export async function checkCliReleases(
         break;
       }
     }
-    // Confirmed ones below what every computer has now go to no computer: they were replaced.
+    // Those not above what every computer has now go to no computer, confirmed or not: they were replaced.
     const floor = floorOf();
     for (const row of rows) {
-      if (row.state === "canary" && row.confirmedAt && !isNewerVersion(row.version, floor)) {
+      if (row.state === "canary" && !isNewerVersion(row.version, floor)) {
         await set(row, { state: "replaced", stateAt: at });
       }
     }
@@ -396,7 +437,7 @@ export async function checkCliReleases(
     if (fleet.alertedAt) continue;
     const turns = await releaseTurns(db, fleet.cli, fleet.version, fleet.stateAt, now);
     if (!failureRise(turns)) continue;
-    const reason = `${turns.failed} of ${turns.runs} turns with it failed, ${turns.baseFailed} of ${turns.baseRuns} with the versions before`;
+    const reason = `${turns.failed} of ${turns.runs} turns with it failed, ${turns.baseFailed} of ${turns.baseRuns} with the versions before it, in the 7 days before`;
     if (!(await set(fleet, { alertedAt: at, reason }))) continue;
     alert(
       "turn",

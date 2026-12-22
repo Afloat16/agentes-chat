@@ -148,7 +148,7 @@ test("Cursor: hashed here on a newer version, not downloaded for the one already
   // A vendor version that differs but isn't newer than the one known: nothing downloaded either.
   const ahead = { ...pin, version: "2100.01.01-abcdef0" };
   const behind = vendor(routes);
-  expect(await readCliRelease("cursor", { fetch: behind.get, known: ahead })).toBe(ahead);
+  expect(await readCliRelease("cursor", { fetch: behind.get, known: ahead })).toEqual({ ...ahead, behind: version });
   expect(behind.asked).toEqual(["https://cursor.com/install"]);
 
   // The second download: the same bytes hold; other bytes at the same address don't.

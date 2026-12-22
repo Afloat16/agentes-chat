@@ -11,7 +11,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CLI_PINS, type CliBuild, type CliPin, PIN_CLIS, type PinCli } from "../packages/providers/src/cli-pins";
-import { isNewerVersion, readCliRelease } from "../packages/providers/src/cli-releases";
+import { type CliRelease, isNewerVersion, readCliRelease } from "../packages/providers/src/cli-releases";
 
 const FILE = path.join(import.meta.dir, "../packages/providers/src/cli-pins.ts");
 
@@ -39,7 +39,7 @@ const check = process.argv.includes("--check");
 let source = readFileSync(FILE, "utf8");
 const changed: string[] = [];
 for (const cli of PIN_CLIS) {
-  let next: CliPin;
+  let next: CliRelease;
   try {
     next = await readCliRelease(cli, { known: CLI_PINS[cli], githubToken: process.env.GITHUB_TOKEN });
   } catch (err) {
@@ -48,8 +48,9 @@ for (const cli of PIN_CLIS) {
   }
   if (JSON.stringify(next) === JSON.stringify(CLI_PINS[cli])) continue;
   // A pin never goes down: a vendor that moved back is waited out.
-  if (isNewerVersion(CLI_PINS[cli].version, next.version)) {
-    console.error(`${cli}: kept ${CLI_PINS[cli].version} (the vendor's ${next.version} is older)`);
+  const offered = next.behind ?? next.version;
+  if (isNewerVersion(CLI_PINS[cli].version, offered)) {
+    console.error(`${cli}: kept ${CLI_PINS[cli].version} (the vendor's ${offered} is older)`);
     continue;
   }
   changed.push(`${cli} ${CLI_PINS[cli].version} → ${next.version}`);

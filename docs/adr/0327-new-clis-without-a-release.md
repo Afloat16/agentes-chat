@@ -54,19 +54,25 @@ read for 48 hours raises one error, and another each 48 hours it stays so (when 
 - **Every computer** (`fleet`) is sent a release as soon as its hashes are confirmed: within the hour for a vendor's
   own hash, after the second download for Cursor and Grok Build. There is no canary stage and no soak: a stable
   release reaches every computer the hour it is read, and runners download it each at its own moment (§4). Of the
-  releases above what every computer has, the newest confirmed one not held goes; the confirmed ones below it are
-  `replaced`.
-- **Every failure is an error report** (`reportCliFailure`, ADR 0104), grouped by stage and CLI, tagged `cli`,
-  `cli_version` and `cli_stage`, never a secret: `read` (a vendor's release not read: a warning each hour, an error
-  after 48 hours), `confirm` (the second download couldn't be made: a warning, tried again next hour), `checksum` (a
-  second download that didn't match: held for good; or still unconfirmed after two days), `download`, `checksum` and
-  `install` from a computer's runner (`cli.fetch` failed: `offline` and `no_build` as warnings), and `turn` (below).
-  Every failed brain turn's own report carries its run's `cli` and `cli_version` too (`agent_runs.cli`), so a new
-  version's failures can be told apart in the error server.
+  releases above what every computer has, the newest confirmed one not held goes; the ones below it, confirmed or not,
+  are `replaced`. If a hold later leaves a replaced one above what every computer is sent, it goes as any other would,
+  its hash confirmed first.
+- **Every failure is an error report** (`reportCliFailure`, ADR 0104), grouped by stage, CLI and level (so an error
+  never joins its own warnings), and by version too for the stages told once per release (`withdrawn`, `turn`), tagged
+  `cli`, `cli_version` and `cli_stage`, never a secret: `read` (a vendor's release not read: a warning each hour, an
+  error after 48 hours), `withdrawn` (the vendor's channel went back below the release every computer is sent: one
+  warning each time it does, since only a person's hold stops that release; not when the server itself moved to
+  another `CLI_CHANNEL`), `confirm` (the second download couldn't be made: a warning, tried again next hour),
+  `checksum` (a second download that didn't match: held for good; or still unconfirmed after two days), `download`,
+  `checksum` and `install` from a computer's runner (`cli.fetch` failed: `offline` and `no_build` as warnings; the
+  computer's id is in the message, as the reporter drops a report identical to the last and ten computers would show
+  as one), and `turn` (below). Every failed brain turn's own report carries its run's `cli` and `cli_version` too
+  (`agent_runs.cli`), so a new version's failures can be told apart in the error server.
 - **Watched after.** For 7 days after it went to every computer, the newest `fleet` release of each CLI is checked
-  against the same CLI's other versions over the same time (`failureRise`, at least 20 turns: half again more and 5
-  points, or past one turn in four when too few ran on the others): a rise raises one error report (`cli_stage`
-  `turn`). Computers keep it; a person decides, and holding it stops it reaching more.
+  against the same CLI's other versions in the 7 days before it did (`failureRise`, at least 20 turns: half again more
+  and 5 points, or past one turn in four when too few ran before it). Not against their turns since: every computer
+  moves at once, so too few are left on them. A rise raises one error report (`cli_stage` `turn`). Computers keep it;
+  a person decides, and holding it stops it reaching more.
 - **Held** by a person (`PUT …/state`, below), or by a checksum mismatch: it reaches no computer that doesn't have it,
   and the newest confirmed release below it, if any is above what every computer has, goes instead.
 

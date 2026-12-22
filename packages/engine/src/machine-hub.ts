@@ -2062,8 +2062,10 @@ export function createMachineHub(deps: MachineHubDeps) {
         }
         if (frame.fetch.state === "failed") {
           const { reason, version } = frame.fetch;
+          // Each computer's own report (its id in the message), so a release that fails on many shows how many.
+          const message = `${frame.cli} ${version}: ${reason} on computer ${conn.machineId}`;
           // Offline and no build here are the computer's, not the release's: warnings.
-          reportCliFailure(deps.errors, FETCH_STAGE[reason], frame.cli, version, `${frame.cli} ${version}: ${reason}`, {
+          reportCliFailure(deps.errors, FETCH_STAGE[reason], frame.cli, version, message, {
             level: reason === "offline" || reason === "no_build" ? "warning" : "error",
             tags: { reason, machine_id: conn.machineId ?? undefined, org_id: conn.orgId ?? undefined },
           });

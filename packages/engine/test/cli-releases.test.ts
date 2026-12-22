@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { CLI_RELEASES_PROTOCOL, type ServerFrame } from "@agenteschat/adapters";
+import { CLI_RELEASES_PROTOCOL, createErrorReporter, type ServerFrame } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import { CLI_PINS } from "@agenteschat/providers/cli-pins";
 import {
@@ -12,6 +12,8 @@ import {
   MACHINE_CONTROL_TOPIC,
   type MachineHub,
   RELEASE_CLIS,
+  releaseTurns,
+  reportCliFailure,
   setCliReleaseState,
   WATCH_TURNS,
   watchedReleases,
@@ -235,8 +237,8 @@ test("a release the code's pin caught up with goes nowhere and raises no alert",
 test("a release every computer has that then fails more: one error report tagged with its stage, computers keep it", async () => {
   f = await setup();
   const t0 = Date.parse("2026-12-01T00:00:00Z");
+  await turns("2.1.0", 40, 2, t0 - HOUR);
   await check(t0);
-  await turns("2.1.0", 40, 2, t0 + HOUR);
   await turns(NEW, WATCH_TURNS, 10, t0 + HOUR);
   expect(watchedReleases(await f.db.select().from(schema.cliReleases), t0 + 2 * HOUR).map((r) => r.version)).toEqual([
     NEW,
@@ -246,13 +248,120 @@ test("a release every computer has that then fails more: one error report tagged
   expect(rise.alerts[0]).toContain("went to every computer and fails more often since: 10 of 20 turns with it failed");
   expect(rise.reports.find((r) => r.message === rise.alerts[0])).toMatchObject({
     level: "error",
-    fingerprint: ["cli_release", "turn", "claude"],
+    fingerprint: ["cli_release", "turn", "claude", "error", NEW],
     tags: { cli: "claude", cli_version: NEW, cli_stage: "turn" },
   });
   expect(await release()).toMatchObject({ state: "fleet" });
   expect((await check(t0 + 3 * HOUR)).alerts).toEqual([]);
   // Past its 7 days it is no longer watched.
   expect(watchedReleases(await f.db.select().from(schema.cliReleases), t0 + 8 * 24 * HOUR)).toEqual([]);
+});
+
+test("a rise is seen against the 7 days before the release, when every computer moved at once", async () => {
+  f = await setup();
+  const t0 = Date.parse("2026-12-01T00:00:00Z");
+  await turns("2.1.0", 100, 5, t0 - 6 * 24 * HOUR);
+  // Neither counts: older than the 7 days before, and made on an old version after the release went out.
+  await turns("2.0.0", 30, 30, t0 - 8 * 24 * HOUR);
+  await check(t0);
+  await turns("2.1.0", 5, 5, t0 + HOUR);
+  await turns(NEW, 50, 10, t0 + HOUR);
+  const now = t0 + 2 * HOUR;
+  expect(await releaseTurns(f.db, "claude", NEW, new Date(t0), now)).toEqual({
+    runs: 50,
+    failed: 10,
+    baseRuns: 100,
+    baseFailed: 5,
+  });
+  // 5% before, 20% since: under the one in four that stands with nothing to compare.
+  const rise = await check(now);
+  expect(rise.alerts).toHaveLength(1);
+  expect(rise.alerts[0]).toContain("10 of 50 turns with it failed, 5 of 100 with the versions before it");
+  // Its last day watched still reads the whole 7 days before it.
+  expect(await releaseTurns(f.db, "claude", NEW, new Date(t0), t0 + 7 * 24 * HOUR)).toMatchObject({ baseRuns: 100 });
+});
+
+test("a vendor that goes back below what every computer is sent: one warning each time it does", async () => {
+  f = await setup();
+  const t0 = Date.parse("2026-12-01T00:00:00Z");
+  const withdrawn = (out: Awaited<ReturnType<typeof check>>) =>
+    out.reports.filter((r) => r.tags.cli_stage === "withdrawn");
+  expect(withdrawn(await check(t0))).toEqual([]);
+  const back = await check(t0 + HOUR, {}, claudeAt("8.9.9"));
+  expect(withdrawn(back)).toEqual([
+    {
+      message: `claude's vendor went back to 8.9.9, and every computer is still sent ${NEW}. Holding it stops it reaching more; computers that have it keep it.`,
+      level: "warning",
+      fingerprint: ["cli_release", "withdrawn", "claude", "warning", NEW],
+      tags: { cli: "claude", cli_version: NEW, cli_stage: "withdrawn" },
+    },
+  ]);
+  expect(await release()).toMatchObject({ state: "fleet", alertedAt: null });
+  expect(withdrawn(await check(t0 + 2 * HOUR, {}, claudeAt("8.9.9")))).toEqual([]);
+  // Offered again, then taken back again: told again.
+  expect(withdrawn(await check(t0 + 3 * HOUR))).toEqual([]);
+  expect(withdrawn(await check(t0 + 4 * HOUR, {}, claudeAt("8.9.9")))).toHaveLength(1);
+  // The server's own move to a channel that is behind isn't the vendor's.
+  await check(t0 + 5 * HOUR);
+  const latest = { ...claudeAt("8.9.9"), [`${CLAUDE}/latest`]: "8.9.9" };
+  expect(withdrawn(await check(t0 + 6 * HOUR, { channel: "latest" }, latest))).toEqual([]);
+  // Held: no computer new gets it, so there is nothing left to tell.
+  await setCliReleaseState({ db: f.db, pubsub: f.pubsub }, "claude", NEW, "held");
+  expect(withdrawn(await check(t0 + 7 * HOUR, {}, claudeAt("8.9.9")))).toEqual([]);
+});
+
+test("a vendor behind the code's own pin is no withdrawal", async () => {
+  f = await setup();
+  const out = await check(Date.parse("2026-12-01T00:00:00Z"), {}, claudeAt("1.0.0"));
+  expect(out.reports.filter((r) => r.tags.cli === "claude")).toEqual([]);
+});
+
+test("a withdrawal is seen for a CLI hashed here too, whose older builds are never downloaded", async () => {
+  f = await setup();
+  const { version, routes } = cursorSite();
+  const t0 = Date.parse("2026-12-01T00:00:00Z");
+  await check(t0, {}, routes);
+  await check(t0 + HOUR, {}, routes);
+  expect(await release("cursor", version)).toMatchObject({ state: "fleet" });
+  const older = "2098.01.01-abcdef0";
+  const back = await check(
+    t0 + 2 * HOUR,
+    {},
+    {
+      "https://cursor.com/install": `https://downloads.cursor.com/lab/${older}/linux/x64/agent-cli-package.tar.gz`,
+    },
+  );
+  expect(back.reports.filter((r) => r.tags.cli === "cursor").map((r) => r.message)).toEqual([
+    expect.stringContaining(`cursor's vendor went back to ${older}, and every computer is still sent ${version}`),
+  ]);
+});
+
+test("an unconfirmed release below what every computer has is replaced; a hold of the newer one brings it back", async () => {
+  f = await setup();
+  const { version, routes } = cursorSite();
+  const newer = "2099.01.02-abcdef0";
+  const t0 = Date.parse("2026-12-01T00:00:00Z");
+  await check(t0, {}, routes);
+  await f.db.insert(schema.cliReleases).values({
+    cli: "cursor",
+    version: newer,
+    channel: "stable",
+    builds: CLI_PINS.cursor.builds as Record<string, unknown>,
+    foundAt: new Date(t0),
+    state: "canary",
+    stateAt: new Date(t0),
+    confirmedAt: new Date(t0),
+  });
+  expect((await check(t0 + 10 * 60_000, {}, routes)).fleet).toEqual([`cursor ${newer}`]);
+  expect(await release("cursor", version)).toMatchObject({ state: "replaced", confirmedAt: null });
+  // Below what every computer has it is neither downloaded again nor told of, however long.
+  expect((await check(t0 + 50 * HOUR, {}, routes)).alerts).toEqual([]);
+  expect(await release("cursor", version)).toMatchObject({ state: "replaced", confirmedAt: null });
+  // Held: the one below it goes instead, once its second download matched.
+  await setCliReleaseState({ db: f.db, pubsub: f.pubsub }, "cursor", newer, "held");
+  const at = t0 + 51 * HOUR;
+  expect((await check(at, {}, routes)).fleet).toEqual([`cursor ${version}`]);
+  expect(await release("cursor", version)).toMatchObject({ state: "fleet", confirmedAt: new Date(at) });
 });
 
 test("each failed read is a warning; a vendor not read for two days: one error per CLI, again two days later", async () => {
@@ -262,7 +371,7 @@ test("each failed read is a warning; a vendor not read for two days: one error p
   const first = await check(t0, {}, down);
   expect(first.reports.find((r) => r.tags.cli === "claude")).toMatchObject({
     level: "warning",
-    fingerprint: ["cli_release", "read", "claude"],
+    fingerprint: ["cli_release", "read", "claude", "warning"],
     tags: { cli: "claude", cli_stage: "read" },
   });
   expect(first.reports.filter((r) => r.level === "warning")).toHaveLength(RELEASE_CLIS.length);
@@ -270,6 +379,13 @@ test("each failed read is a warning; a vendor not read for two days: one error p
   const late = await check(t0 + 48 * HOUR, {}, down);
   expect(late.unread).toHaveLength(RELEASE_CLIS.length);
   expect(late.unread.find((a) => a.includes("claude's vendor release"))).toContain("HTTP 503");
+  // The error is a group of its own, not one more event of the hourly warnings'.
+  expect(late.reports.find((r) => r.tags.cli === "claude" && r.level === "error")?.fingerprint).toEqual([
+    "cli_release",
+    "read",
+    "claude",
+    "error",
+  ]);
   expect((await check(t0 + 49 * HOUR, {}, down)).unread).toEqual([]);
   expect((await check(t0 + 97 * HOUR, {}, down)).unread).toHaveLength(RELEASE_CLIS.length);
   // Claude Code read again: no alert for it; the others' keep coming every two days.
@@ -486,9 +602,9 @@ test("a computer's failed download is an error report tagged with the CLI, versi
   await runner.frame({ type: "cli.fetch", cli: "claude", fetch: { state: "ready", version: NEW } });
   expect(r.reports).toEqual([
     {
-      message: `claude ${NEW}: hash_mismatch`,
+      message: `claude ${NEW}: hash_mismatch on computer ${paired.machineId}`,
       level: "error",
-      fingerprint: ["cli_release", "checksum", "claude"],
+      fingerprint: ["cli_release", "checksum", "claude", "error"],
       tags: expect.objectContaining({
         cli: "claude",
         cli_version: NEW,
@@ -497,11 +613,66 @@ test("a computer's failed download is an error report tagged with the CLI, versi
       }),
     },
     {
-      message: "codex 0.200.0: offline",
+      message: `codex 0.200.0: offline on computer ${paired.machineId}`,
       level: "warning",
-      fingerprint: ["cli_release", "download", "codex"],
+      fingerprint: ["cli_release", "download", "codex", "warning"],
       tags: expect.objectContaining({ cli: "codex", cli_version: "0.200.0", cli_stage: "download" }),
     },
+  ]);
+});
+
+test("one version failing on several computers in a row reaches the error server once for each", async () => {
+  f = await setup();
+  const sent: string[] = [];
+  const errors = await createErrorReporter({
+    dsn: "https://key@errors.example.com/1",
+    environment: "test",
+    release: "test",
+    runtime: { name: "bun" },
+    fetch: (async (_url: unknown, init: { body: string }) => {
+      sent.push(init.body);
+      return new Response("{}");
+    }) as unknown as typeof fetch,
+  });
+  const hub = createMachineHub({
+    db: f.db,
+    pubsub: f.pubsub,
+    replicaId: "replica-a",
+    cliReleases: settings(),
+    errors,
+  });
+  hubs.push(hub);
+  const ids: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const paired = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { ...RUNNER, exec: true });
+    const runner = fakeRunner(hub);
+    await runner.hello(paired.token, { protocol: Math.max(RUNNER.protocol, CLI_RELEASES_PROTOCOL) });
+    await runner.frame({
+      type: "cli.fetch",
+      cli: "claude",
+      fetch: { state: "failed", version: NEW, reason: "hash_mismatch" },
+    });
+    ids.push(paired.machineId);
+  }
+  await errors.flush(2000);
+  expect(sent).toHaveLength(3);
+  for (const [i, id] of ids.entries()) expect(sent[i]).toContain(`hash_mismatch on computer ${id}`);
+  // One group for them all.
+  const groups = sent.map((body) => JSON.stringify(JSON.parse(body.split("\n")[2] ?? "{}").fingerprint));
+  expect(new Set(groups).size).toBe(1);
+});
+
+test("reports group by level, and by version only where a release is told of once", () => {
+  const r = recorder();
+  reportCliFailure(r.errors, "turn", "claude", "9.0.0", "a rise");
+  reportCliFailure(r.errors, "turn", "claude", "9.0.1", "a rise");
+  reportCliFailure(r.errors, "download", "claude", "9.0.0", "failed");
+  reportCliFailure(r.errors, "download", "claude", "9.0.1", "offline", { level: "warning" });
+  expect(r.reports.map((x) => x.fingerprint?.slice(1))).toEqual([
+    ["turn", "claude", "error", "9.0.0"],
+    ["turn", "claude", "error", "9.0.1"],
+    ["download", "claude", "error"],
+    ["download", "claude", "warning"],
   ]);
 });
 
