@@ -9937,8 +9937,15 @@ html:not([data-pointer]) .newag__addrow:focus-visible {
   margin-inline-end: calc((var(--control-h-md) - var(--control-h-sm)) / 2);
 }
 .endpoint-model__prices,
+.endpoint-model__images,
 .endpoint-model__error {
   grid-column: 2 / -1;
+}
+/* "Reads images" under the prices: its box, its words and its ⓘ on one line. */
+.endpoint-model__images {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 .endpoint-model__prices {
   display: grid;

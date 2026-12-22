@@ -234,6 +234,16 @@ describe("brain settings", () => {
     // A runner that lists nothing (older than protocol 110) shows the catalog's alone.
     expect(brainOptions(mac()).find((o) => o.kind === "codex")?.models).toEqual(brainModelOptions("codex"));
     expect(withListed(CLAUDE_CODE_MODELS)).toEqual([...CLAUDE_CODE_MODELS]);
+    // The levels the CLI lists for a model reach its picker, in the apps' words only.
+    expect(
+      withListed(CLAUDE_CODE_MODELS, [
+        { id: "opus", efforts: ["low", "max", "ultra"] },
+        { id: "zephyr", efforts: ["medium"] },
+      ]).filter((m) => m.value === "opus" || m.value === "zephyr"),
+    ).toEqual([
+      expect.objectContaining({ value: "opus", efforts: ["low", "max"] }),
+      { value: "zephyr", label: "zephyr", efforts: ["medium"] },
+    ]);
     // A listed model with no catalog row is picked and saved as is, and runs as is on Claude's own sign-in.
     expect(normalizeBrainModel("claude_code", "zephyr")).toBe("zephyr");
     expect(claudeCodeModel(undefined, "zephyr")).toBe("zephyr");

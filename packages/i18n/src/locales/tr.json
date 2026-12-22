@@ -4284,6 +4284,7 @@
     "line": "{{when}}, plan sıfırlanınca devam eder. Hızlı yanıtlar sürer.",
     "changeModel": "Modeli değiştir",
     "changeAccount": "Başka hesap seç",
+    "chooseTools": "Araçları seç",
     "addAccount": "Başka hesap ekle",
     "chooseBrain": "Kimin düşüneceğini seç",
     "raiseBudget": "Bütçeyi artır",
@@ -7361,6 +7362,7 @@
         "provider_timeout": "{{provider}} zamanında yanıt vermedi. Birazdan yeniden isteyin.",
         "provider_unreachable": "Sunucumuzun {{provider}} bağlantısı başarısız oldu. Birazdan yeniden isteyin.",
         "provider_said": "{{provider}} yanıtı: {{detail}}",
+        "provider_too_many_tools": "{{provider}}, geri kalanlar aramaya bırakıldıktan sonra bile çok fazla araç olduğu için isteği reddetti. Bu ajanın ihtiyaç duymadığı araçları kapatın.",
         "canceled": "Biri görevi durdurdu.",
         "interrupted": "Sunucu yeniden başlatıldığı için kesildi.",
         "captcha_budget_mismatch": "CAPTCHA bütçesi beklenmedik şekilde değişti. Başka ücret alınmadı. Denemenin incelenmesi gerekiyor.",
@@ -11282,6 +11284,9 @@
     "priceUnit": "Milyon token başına US$",
     "priceBoth": "Girişi ve çıkışı doldurun ya da ikisini de boş bırakın.",
     "priceInvalid": "0.50 gibi bir sayı kullanın",
+    "images": "Görselleri okur",
+    "imagesFor": "{{model}} görselleri okur",
+    "imagesHelp": "Ajanın açtığı görseller, örneğin ekran görüntüleri ve fotoğraflar, bu modele gider. Yalnızca görsel okuyan bir model için açın: okuyamayan bir model isteği reddedebilir.",
     "unpriced": "Fiyatı olmayan bir model bütçelerde bir şey tutmaz: yalnızca token'ları sayılır.",
     "save": "Kaydet ve test et",
     "saveModels": "Kaydet ve yeniden test et",
@@ -21441,6 +21446,11 @@
           "creator": "Bu kişiye Rutin oluşturma izni olan bir rol verin.",
           "vault": "Ayarlar, Vault bölümünde anahtarın bu ajanla paylaşıldığını kontrol edin."
         }
+      },
+      "toolsCapped": {
+        "line": "Bu yapay zekâ istek başına en fazla {{max}} araç alır: bu ajanın {{total}} aracından {{max}} tanesini gördü, diğerlerini gerektiğinde arar.",
+        "lineNoTotal": "Bu yapay zekâ istek başına en fazla {{max}} araç alır: ajanın diğer araçlarını gerektiğinde arar.",
+        "choose": "Araçları seç"
       },
       "error": "hata",
       "seconds": "{{n}} sn",

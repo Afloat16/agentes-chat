@@ -403,6 +403,10 @@ export const EndpointModel = z
       .enum(["ok", "no_tools", "failed"])
       .optional()
       .openapi({ description: "The last test call: it called a tool, answered without one, or failed." }),
+    images: z.boolean().optional().openapi({
+      description:
+        "Tools' pictures go to it (\"Reads images\"). Absent: as the endpoint's model list says, and none when it says nothing.",
+    }),
   })
   .openapi("EndpointModel");
 

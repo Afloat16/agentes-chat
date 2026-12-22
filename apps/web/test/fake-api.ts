@@ -687,7 +687,7 @@ export interface FakeState {
   /** Its `params`: the provider's name and words. */
   keyRefusalParams?: Record<string, unknown>;
   /** What an endpoint lists (ADR 0146); absent: nothing. */
-  endpointList?: { baseURL: string; models: { id: string }[]; error?: string };
+  endpointList?: { baseURL: string; models: { id: string; images?: boolean }[]; error?: string };
   /** The coding plans' models as the server read them from their makers' lists; absent: an older server. */
   planModels?: Partial<Record<string, readonly PlanModel[]>>;
   /** Each model's test result when an endpoint is saved; absent: `ok`. */

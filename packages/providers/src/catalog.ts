@@ -147,10 +147,11 @@ export interface ModelInfo {
   /** It can't follow an `outputSchema`: never a pick for routing, the judge or summaries. */
   structuredOutput?: false;
   /**
-   * Reads tool results' pictures (no PDFs) through its provider's Anthropic-compatible endpoint (`ProviderInfo.compat`),
-   * which otherwise gets them left out.
+   * Reads tool results' pictures (no PDFs) through an API that otherwise gets them left out: its provider's
+   * Anthropic-compatible endpoint (`ProviderInfo.compat`), OpenRouter's Chat Completions, a workspace endpoint (where
+   * `false` is its admin saying it doesn't).
    */
-  images?: true;
+  images?: boolean;
   /**
    * `false`: the pickers offer it only to a workspace with its provider's key (OpenRouter's long list, Command Code's).
    * `true`: a long list's good pick, shown first, greyed without a key. Absent: a catalog model.
@@ -898,6 +899,14 @@ export function parseCustomModel(id: string): { credentialId: string; model: str
 }
 
 export const isCustomModel = (id: string) => CUSTOM_ID.test(id);
+
+/**
+ * Whether an endpoint's model reads images when neither the admin nor its list says: Claude does wherever it is served
+ * (Amazon Bedrock's runtime and Mantle, a gateway) on an Anthropic-compatible endpoint, and its ids all name it
+ * (`global.anthropic.claude-sonnet-5-5`). Another company's model isn't trusted to (`ModelInfo.images`).
+ */
+export const endpointReadsImages = (style: "openai" | "anthropic", model: string) =>
+  style === "anthropic" && /claude/i.test(model);
 
 /** Agents work by tool calls: a model that made one first, then an untested one, then one that only talked, then failed. */
 const CHECK_RANK = { ok: 0, unchecked: 1, no_tools: 2, failed: 3 } as const;

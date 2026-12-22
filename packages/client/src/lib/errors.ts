@@ -1572,14 +1572,16 @@ export const planLinkOf = (failure: { code?: string | null; params?: Record<stri
 
 /**
  * The one thing to do about a failed run, by its code, for someone who can: another key (`keys`: who manages them),
- * another model or another account (the agent's owner or who manages agents). Null when nothing fixes it or it's
- * someone else's to do.
+ * another model, another account or fewer tools (the agent's owner or who manages agents). Null when nothing fixes it
+ * or it's someone else's to do.
  */
 export function failedRunFix(
   code: string | null | undefined,
   who: { keys: boolean; admin: boolean; owner: boolean },
-): "useKey" | "changeModel" | "changeAccount" | null {
+): "useKey" | "changeModel" | "changeAccount" | "chooseTools" | null {
   if (CHANGE_MODEL_FAILURES.has(code ?? "")) return who.admin || who.owner ? "changeModel" : null;
+  // Its AI refused even the tools left after the rest moved behind tool search: fewer connectors or tools fix it.
+  if (code === "run.provider_too_many_tools") return who.admin || who.owner ? "chooseTools" : null;
   if (code === "run.account_missing" || code === "run.plan_not_shared" || code === PLAN_NO_ACCESS)
     return who.admin || who.owner ? "changeAccount" : null;
   return code && KEY_FAILURES.has(code) && who.keys ? "useKey" : null;

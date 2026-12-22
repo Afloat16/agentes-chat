@@ -4624,6 +4624,7 @@
     "line": "Wznowi {{when}}, gdy plan się odnowi. Szybkie odpowiedzi działają dalej.",
     "changeModel": "Zmień model",
     "changeAccount": "Wybierz inne konto",
+    "chooseTools": "Wybierz narzędzia",
     "addAccount": "Dodaj kolejne konto",
     "chooseBrain": "Wybierz, kto myśli",
     "raiseBudget": "Zwiększ budżet",
@@ -7966,6 +7967,7 @@
         "provider_timeout": "Brak odpowiedzi od {{provider}} na czas. Poproś ponownie za chwilę.",
         "provider_unreachable": "Połączenie naszego serwera z {{provider}} się nie powiodło. Poproś ponownie za chwilę.",
         "provider_said": "Odpowiedź od {{provider}}: {{detail}}",
+        "provider_too_many_tools": "{{provider}} odrzucił żądanie z powodu zbyt wielu narzędzi, nawet po pozostawieniu reszty wyszukiwaniu. Wyłącz narzędzia, których ten agent nie potrzebuje.",
         "canceled": "Ktoś zatrzymał zadanie.",
         "interrupted": "Przerwane przez restart serwera.",
         "captcha_budget_mismatch": "Budżet CAPTCHA zmienił się nieoczekiwanie. Nie pobrano kolejnej opłaty. Próba wymaga przeglądu.",
@@ -12184,6 +12186,9 @@
     "priceUnit": "US$ za milion tokenów",
     "priceBoth": "Wpisz wejście i wyjście albo żadne z nich.",
     "priceInvalid": "Użyj liczby, na przykład 0.50",
+    "images": "Czyta obrazy",
+    "imagesFor": "{{model}} czyta obrazy",
+    "imagesHelp": "Obrazy, które otwiera agent, na przykład zrzuty ekranu i zdjęcia, trafiają do tego modelu. Włącz to tylko dla modelu, który czyta obrazy: model, który tego nie potrafi, może odrzucić żądanie.",
     "unpriced": "Model bez cen nic nie kosztuje w budżetach: liczone są tylko jego tokeny.",
     "save": "Zapisz i przetestuj",
     "saveModels": "Zapisz i przetestuj ponownie",
@@ -22872,6 +22877,11 @@
           "creator": "Nadaj tej osobie rolę z uprawnieniem Tworzenie rutyn.",
           "vault": "Sprawdź w Ustawieniach, Vault, czy klucz jest udostępniony temu agentowi."
         }
+      },
+      "toolsCapped": {
+        "line": "Ta AI przyjmuje najwyżej {{max}} narzędzi na żądanie: zobaczyła {{max}} z {{total}} narzędzi tego agenta, a pozostałe wyszukuje, gdy któregoś potrzebuje.",
+        "lineNoTotal": "Ta AI przyjmuje najwyżej {{max}} narzędzi na żądanie: pozostałe narzędzia agenta wyszukuje, gdy któregoś potrzebuje.",
+        "choose": "Wybierz narzędzia"
       },
       "error": "błąd",
       "seconds": "{{n}} s",

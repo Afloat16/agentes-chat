@@ -379,16 +379,21 @@ export const codexModels = (): BrainModelOption[] =>
  */
 export function withListed(
   reserve: readonly BrainModelOption[],
-  listed: readonly { id: string; label?: string; resolved?: string; overflow?: boolean }[] = [],
+  listed: readonly { id: string; label?: string; resolved?: string; overflow?: boolean; efforts?: string[] }[] = [],
   current?: string | null,
 ): BrainModelOption[] {
+  // The levels the CLI says a model takes (protocol 110 and later), in the apps' words: its picker shows only those.
+  const levelsOf = (value: string) => {
+    const efforts = listed.find((m) => m.id === value)?.efforts?.filter(isBrainEffort) ?? [];
+    return efforts.length ? { efforts } : {};
+  };
   const out: BrainModelOption[] = [];
   /** The model each choice runs now. */
   const runs: string[] = [];
   for (const r of reserve) {
     const resolved = listed.find((m) => m.id === r.value)?.resolved;
     if (!resolved || !r.modelId || (catalogModelOf(resolved) ?? resolved) === r.modelId) {
-      out.push(r);
+      out.push({ ...r, ...levelsOf(r.value) });
       runs.push(r.modelId ?? r.value);
       continue;
     }
@@ -397,7 +402,10 @@ export function withListed(
     // Claude Code calls an alias by its family alone ("Opus"): named by the model it runs, never the bare alias.
     const said = listed.find((m) => m.id === r.value)?.label;
     const label = modelLabelOf(resolved, said && said.toLowerCase() !== r.value ? said : undefined);
-    out.push({ ...alias, label, ...(now ? { modelId: now } : {}) }, { value: before, label: r.label, modelId: before });
+    out.push(
+      { ...alias, label, ...(now ? { modelId: now } : {}), ...levelsOf(r.value) },
+      { value: before, label: r.label, modelId: before },
+    );
     runs.push(resolved, before);
   }
   const shown = listed.filter((m) => !m.overflow || m.id === current);
@@ -419,7 +427,7 @@ export function withListed(
       : !bare && m.label && /\d/.test(m.label)
         ? m.label
         : name;
-    out.push({ value: m.id, label, ...(modelId ? { modelId } : {}) });
+    out.push({ value: m.id, label, ...(modelId ? { modelId } : {}), ...levelsOf(m.id) });
   }
   return out;
 }

@@ -4702,6 +4702,7 @@ export const ptBR = {
     /** Buttons under a wait's note, to the agent's page. */
     changeModel: "Trocar modelo",
     changeAccount: "Escolher outra conta",
+    chooseTools: "Escolher ferramentas",
     addAccount: "Adicionar outra conta",
     /** An agent left without what it thought with (a plan not saved, its owner's plan gone): its "Quem pensa". */
     chooseBrain: "Escolher quem pensa",
@@ -8061,6 +8062,8 @@ export const ptBR = {
         provider_timeout: "Sem resposta de {{provider}} a tempo. Peça de novo daqui a pouco.",
         provider_unreachable: "A conexão do nosso servidor com {{provider}} falhou. Peça de novo daqui a pouco.",
         provider_said: "A resposta de {{provider}}: {{detail}}",
+        provider_too_many_tools:
+          "{{provider}} recusou o pedido por ferramentas demais, mesmo com as extras deixadas para busca. Desligue as ferramentas de que este agente não precisa.",
         canceled: "Alguém parou a tarefa.",
         interrupted: "Interrompida porque o servidor reiniciou.",
         captcha_budget_mismatch:
@@ -12107,6 +12110,10 @@ export const ptBR = {
     priceUnit: "US$ por milhão de tokens",
     priceBoth: "Preencha entrada e saída, ou nenhum dos dois.",
     priceInvalid: "Use um número, como 0.50",
+    images: "Lê imagens",
+    imagesFor: "{{model}} lê imagens",
+    imagesHelp:
+      "As imagens que o agente abre, como capturas de tela e fotos, vão para este modelo. Ligue só para um modelo que lê imagens: um que não lê pode recusar o pedido.",
     unpriced: "Um modelo sem preço não custa nada nos orçamentos: só os tokens dele são contados.",
     save: "Salvar e testar",
     saveModels: "Salvar e testar de novo",
@@ -22585,6 +22592,12 @@ export const ptBR = {
           creator: "Dê a essa pessoa um cargo com Criar rotinas.",
           vault: "Confira em Configurações, Cofre se a chave está compartilhada com este agente.",
         },
+      },
+      toolsCapped: {
+        line: "Esta IA aceita no máximo {{max}} ferramentas por pedido: viu {{max}} das {{total}} deste agente e busca as outras quando precisa de uma.",
+        lineNoTotal:
+          "Esta IA aceita no máximo {{max}} ferramentas por pedido: as outras ferramentas do agente ficam para ela buscar quando precisar.",
+        choose: "Escolher ferramentas",
       },
       error: "erro",
       seconds: "{{n}} s",

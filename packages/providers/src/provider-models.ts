@@ -35,14 +35,15 @@ const MODEL_ID = /^[\w.:/@+-]{1,200}$/;
 
 /**
  * Chat models the adapters can run, less the catalog's older lines (`isOlderModelLine`). OpenAI's list also has audio,
- * speech, image, embedding and moderation models, and `-pro` ones priced far above any catalog row.
+ * speech, image, embedding and moderation models, and `-pro` ones priced far above any catalog row; Gemini's has its
+ * image models, some named "nano-banana" with no "image" in the id.
  */
 const CHAT: Record<ListedProvider, (id: string) => boolean> = {
   openai: (id) =>
     /^(gpt-|o\d)/.test(id) &&
     !/(audio|realtime|tts|transcribe|image|search|embedding|moderation|deep-research|-pro\b)/.test(id),
   anthropic: (id) => id.startsWith("claude-"),
-  gemini: (id) => id.startsWith("gemini-") && !/(embedding|image|tts|audio|live)/.test(id),
+  gemini: (id) => id.startsWith("gemini-") && !/(embedding|image|banana|tts|audio|live)/.test(id),
   deepseek: (id) => id.startsWith("deepseek-"),
   moonshot: (id) => id.startsWith("kimi-") && !id.includes("vision"),
   // Its list also has other makers' models it serves (`DeepSeek-Flash`), priced by none of its rows.

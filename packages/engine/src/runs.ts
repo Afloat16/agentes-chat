@@ -392,7 +392,7 @@ const PLAN_BRAINS: ReadonlySet<ComputerBrainKind> = new Set(["claude_code", "cod
 
 /** `cause@Provider: detail`, after a stored `provider_error:` or `gave_up:`. Older rows hold only the detail. */
 const PROVIDER_FAILURE =
-  /^(no_credit|invalid_key|no_access|plan_no_access|model_unavailable|rate_limit|down|timeout|unreachable|said|ours)@(.*?): ([\s\S]*)$/;
+  /^(no_credit|invalid_key|no_access|plan_no_access|model_unavailable|rate_limit|down|timeout|unreachable|too_many_tools|said|ours)@(.*?): ([\s\S]*)$/;
 
 /** A provider failure as a run stores it (`runErrorDetail` reads it back). */
 export function providerFailureText(kind: "provider_error" | "gave_up", error: ProviderError) {

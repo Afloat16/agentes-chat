@@ -229,6 +229,7 @@ export function parseOpenRouterModels(body: unknown): Record<string, ModelInfo> 
         ...pricing,
         contextWindow: window,
         ...(typeof maxOut === "number" && Number.isInteger(maxOut) && maxOut > 0 ? { maxOutputTokens: maxOut } : {}),
+        ...(strings(obj(m.architecture)?.input_modalities).includes("image") ? { images: true } : {}),
         serverSideFallback: false,
         ...(efforts.length > 0 ? { reasoning: true } : {}),
         ...(Array.isArray(listed) ? { efforts } : {}),
@@ -374,9 +375,11 @@ interface Chunk {
   }[];
 }
 
+type UserPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+
 type Message =
   | { role: "system"; content: { type: "text"; text: string; cache_control?: { type: "ephemeral"; ttl?: "1h" } }[] }
-  | { role: "user"; content: string }
+  | { role: "user"; content: string | UserPart[] }
   | { role: "tool"; tool_call_id: string; content: string }
   | {
       role: "assistant";
@@ -419,7 +422,18 @@ interface CompatibleEndpoint {
   info?: ModelInfo;
 }
 
-function toMessages(request: ModelRequest, claude: boolean, scope: string, replay: boolean): Message[] {
+/**
+ * The messages as Chat Completions takes them. `pictures`: the model reads them, so tool results' pictures go as
+ * `image_url` parts of a user message right after the tool messages (a tool message takes text only); else they are
+ * left out with a note (`withoutImages`). PDFs go as their text either way.
+ */
+function toMessages(
+  request: ModelRequest,
+  claude: boolean,
+  scope: string,
+  replay: boolean,
+  pictures: boolean,
+): Message[] {
   const blocks = typeof request.system === "string" ? [{ text: request.system, cache: true }] : request.system;
   const system = blocks
     .filter((b) => b.text.length > 0)
@@ -434,8 +448,7 @@ function toMessages(request: ModelRequest, claude: boolean, scope: string, repla
         : {}),
     }));
   const out: Message[] = system.length > 0 ? [{ role: "system", content: system }] : [];
-  // ponytail: images left out for every model; send them once the catalog knows which OpenRouter models read images.
-  for (const m of withoutImages(request.messages, request.model)) {
+  for (const m of withoutImages(request.messages, request.model, pictures)) {
     const parts: ContentBlock[] = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
     const text = parts.flatMap((b) => (b.type === "text" && b.text ? [b.text] : [])).join("\n\n");
     if (m.role === "assistant") {
@@ -459,11 +472,16 @@ function toMessages(request: ModelRequest, claude: boolean, scope: string, repla
       });
       continue;
     }
+    const images: UserPart[] = [];
     for (const b of parts) {
-      if (b.type === "tool_result")
-        out.push({ role: "tool", tool_call_id: b.toolUseId, content: b.isError ? `ERROR: ${b.content}` : b.content });
+      if (b.type !== "tool_result") continue;
+      out.push({ role: "tool", tool_call_id: b.toolUseId, content: b.isError ? `ERROR: ${b.content}` : b.content });
+      for (const i of b.images ?? [])
+        images.push({ type: "image_url", image_url: { url: `data:${i.mediaType};base64,${i.data}` } });
     }
-    if (text) out.push({ role: "user", content: text });
+    if (images.length > 0)
+      out.push({ role: "user", content: [...(text ? [{ type: "text" as const, text }] : []), ...images] });
+    else if (text) out.push({ role: "user", content: text });
   }
   return out;
 }
@@ -515,6 +533,10 @@ function effortRefusal(error: unknown): { wanted: string; supported: string[] } 
 /** What each endpoint said it takes, per `${baseURL}|${model}`: learned once, so the refusal costs one turn, not every. */
 const effortSupport = new Map<string, readonly string[]>();
 
+/** Whether the model reads pictures: its endpoint's row, or OpenRouter's list (`input_modalities`). */
+const readsPictures = (request: ModelRequest, compatible: CompatibleEndpoint | undefined) =>
+  (compatible ? compatible.info : modelInfo(request.model))?.images === true;
+
 function toBody(request: ModelRequest, compatible: CompatibleEndpoint | undefined, scope: string, replay: boolean) {
   const caching = !compatible && isClaude(request.model) && request.promptCache !== false;
   const reasoning = compatible ? undefined : reasoningFor(request.effort, modelInfo(request.model));
@@ -526,7 +548,7 @@ function toBody(request: ModelRequest, compatible: CompatibleEndpoint | undefine
       : undefined;
   return {
     model: request.model,
-    messages: toMessages(request, caching, scope, replay),
+    messages: toMessages(request, caching, scope, replay, readsPictures(request, compatible)),
     max_tokens: request.maxTokens,
     stream: true as const,
     ...(request.tools && request.tools.length > 0
@@ -795,7 +817,9 @@ export function createOpenRouterProvider(
                 cacheWriteTokens: 0,
               },
           ...(cost !== undefined ? { costNanoUsd: cost } : {}),
-          ...(hasToolImages(request.messages, lostWithoutImages()) ? { imagesLeftOut: true as const } : {}),
+          ...(hasToolImages(request.messages, lostWithoutImages(readsPictures(request, compatible)))
+            ? { imagesLeftOut: true as const }
+            : {}),
         };
       } catch (error) {
         const mapped = request.signal?.aborted

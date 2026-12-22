@@ -4306,6 +4306,7 @@
     "line": "Gaat {{when}} verder, als het abonnement opnieuw begint. Snelle antwoorden gaan door.",
     "changeModel": "Model wijzigen",
     "changeAccount": "Ander account kiezen",
+    "chooseTools": "Tools kiezen",
     "addAccount": "Nog een account toevoegen",
     "chooseBrain": "Kiezen wie denkt",
     "raiseBudget": "Budget verhogen",
@@ -7421,6 +7422,7 @@
         "provider_timeout": "Geen tijdig antwoord van {{provider}}. Vraag het over een poosje opnieuw.",
         "provider_unreachable": "De verbinding van onze server met {{provider}} is mislukt. Vraag het over een poosje opnieuw.",
         "provider_said": "Het antwoord van {{provider}}: {{detail}}",
+        "provider_too_many_tools": "{{provider}} weigerde het verzoek om te veel tools, ook nadat de rest aan zoeken was overgelaten. Zet tools uit die deze agent niet nodig heeft.",
         "canceled": "Iemand heeft de taak gestopt.",
         "interrupted": "Onderbroken door een herstart van de server.",
         "captcha_budget_mismatch": "Het CAPTCHA-budget is onverwacht gewijzigd. Er is geen verdere kost gemaakt. De poging moet worden beoordeeld.",
@@ -11389,6 +11391,9 @@
     "priceUnit": "US$ per miljoen tokens",
     "priceBoth": "Vul invoer en uitvoer in, of geen van beide.",
     "priceInvalid": "Gebruik een getal, zoals 0.50",
+    "images": "Leest afbeeldingen",
+    "imagesFor": "{{model}} leest afbeeldingen",
+    "imagesHelp": "Afbeeldingen die de agent opent, zoals schermafbeeldingen en foto's, gaan naar dit model. Zet het alleen aan voor een model dat afbeeldingen leest: een model dat dat niet kan, weigert het verzoek misschien.",
     "unpriced": "Een model zonder prijzen kost niets in budgetten: alleen de tokens worden geteld.",
     "save": "Opslaan en testen",
     "saveModels": "Opslaan en opnieuw testen",
@@ -21595,6 +21600,11 @@
           "creator": "Geef die persoon een rol met Routines maken.",
           "vault": "Controleer in Instellingen, Vault of de sleutel gedeeld is met deze agent."
         }
+      },
+      "toolsCapped": {
+        "line": "Deze AI neemt hoogstens {{max}} tools per verzoek: hij zag {{max}} van de {{total}} van deze agent en zoekt de andere op als hij er een nodig heeft.",
+        "lineNoTotal": "Deze AI neemt hoogstens {{max}} tools per verzoek: de andere tools van de agent zoekt hij op als hij er een nodig heeft.",
+        "choose": "Tools kiezen"
       },
       "error": "fout",
       "seconds": "{{n}} s",

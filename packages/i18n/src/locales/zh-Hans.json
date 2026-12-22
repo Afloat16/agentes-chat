@@ -4125,6 +4125,7 @@
     "line": "套餐重置后，将于{{when}}继续。快速回复不受影响。",
     "changeModel": "更换模型",
     "changeAccount": "选择其他账号",
+    "chooseTools": "选择工具",
     "addAccount": "再添加一个账号",
     "chooseBrain": "选择由谁思考",
     "raiseBudget": "提高预算",
@@ -7122,6 +7123,7 @@
         "provider_timeout": "{{provider}} 没有及时响应。请稍后再提一次。",
         "provider_unreachable": "我们的服务器连接 {{provider}} 失败。请稍后再提一次。",
         "provider_said": "{{provider}} 的回复：{{detail}}",
+        "provider_too_many_tools": "{{provider}} 因工具过多拒绝了请求，即使其余工具已留给搜索也是如此。请关闭这个智能体用不到的工具。",
         "canceled": "有人停止了这项任务。",
         "interrupted": "因服务器重启而中断。",
         "captcha_budget_mismatch": "CAPTCHA 预算发生了意外变化。未产生进一步费用，需要审核此次尝试。",
@@ -10923,6 +10925,9 @@
     "priceUnit": "每百万 token 的 US$",
     "priceBoth": "请同时填写输入和输出，或都不填。",
     "priceInvalid": "请使用数字，例如 0.50",
+    "images": "可读图片",
+    "imagesFor": "{{model}} 可读图片",
+    "imagesHelp": "智能体打开的图片（如截图和照片）会发给这个模型。只为能读图片的模型打开：不能读图片的模型可能会拒绝请求。",
     "unpriced": "没有价格的模型在预算中不计费用：只统计它的 token。",
     "save": "保存并测试",
     "saveModels": "保存并重新测试",
@@ -20886,6 +20891,11 @@
           "creator": "请给此人一个带有“创建例行工作”的角色。",
           "vault": "请在设置的 Vault 中确认密钥已与此智能体共享。"
         }
+      },
+      "toolsCapped": {
+        "line": "这个 AI 每次请求最多接受 {{max}} 个工具：它看到了这个智能体 {{total}} 个工具中的 {{max}} 个，需要其他工具时再搜索。",
+        "lineNoTotal": "这个 AI 每次请求最多接受 {{max}} 个工具：智能体的其他工具在需要时再搜索。",
+        "choose": "选择工具"
       },
       "error": "错误",
       "seconds": "{{n}} 秒",

@@ -4121,6 +4121,7 @@
     "line": "요금제가 초기화되는 {{when}}에 이어서 해요. 간단한 답변은 계속돼요.",
     "changeModel": "모델 변경",
     "changeAccount": "다른 계정 선택",
+    "chooseTools": "도구 선택",
     "addAccount": "다른 계정 추가",
     "chooseBrain": "생각할 대상 선택",
     "raiseBudget": "예산 늘리기",
@@ -7087,6 +7088,7 @@
         "provider_timeout": "{{provider}}에서 제때 응답이 없었어요. 잠시 후 다시 요청해 주세요.",
         "provider_unreachable": "저희 서버와 {{provider}}의 연결이 실패했어요. 잠시 후 다시 요청해 주세요.",
         "provider_said": "{{provider}}의 응답: {{detail}}",
+        "provider_too_many_tools": "{{provider}}이(가) 도구가 너무 많다며 요청을 거부했어요. 나머지를 검색으로 넘긴 뒤에도 마찬가지였어요. 이 에이전트에 필요 없는 도구를 꺼 주세요.",
         "canceled": "누군가 작업을 중지했어요.",
         "interrupted": "서버 재시작으로 중단됐어요.",
         "captcha_budget_mismatch": "CAPTCHA 허용량이 예상치 못하게 변경되었습니다. 추가 요금은 청구되지 않았으며 이 시도는 검토가 필요합니다.",
@@ -10874,6 +10876,9 @@
     "priceUnit": "100만 토큰당 US$",
     "priceBoth": "입력과 출력을 모두 채우거나 둘 다 비워 두세요.",
     "priceInvalid": "0.50 같은 숫자를 쓰세요",
+    "images": "이미지 읽기",
+    "imagesFor": "{{model}} 이미지 읽기",
+    "imagesHelp": "에이전트가 여는 이미지(스크린샷, 사진 등)가 이 모델로 전달돼요. 이미지를 읽는 모델에만 켜 주세요. 읽지 못하는 모델은 요청을 거부할 수 있어요.",
     "unpriced": "가격이 없는 모델은 예산에서 비용이 들지 않습니다. 토큰만 집계됩니다.",
     "save": "저장하고 테스트",
     "saveModels": "저장하고 다시 테스트",
@@ -20801,6 +20806,11 @@
           "creator": "그 사람에게 루틴 만들기가 있는 역할을 주세요.",
           "vault": "설정의 Vault에서 키가 이 에이전트와 공유되어 있는지 확인하세요."
         }
+      },
+      "toolsCapped": {
+        "line": "이 AI는 요청 한 번에 도구를 최대 {{max}}개까지 받아요. 이 에이전트의 도구 {{total}}개 중 {{max}}개를 보고, 나머지는 필요할 때 검색해요.",
+        "lineNoTotal": "이 AI는 요청 한 번에 도구를 최대 {{max}}개까지 받아요. 에이전트의 나머지 도구는 필요할 때 검색해요.",
+        "choose": "도구 선택"
       },
       "error": "오류",
       "seconds": "{{n}}초",

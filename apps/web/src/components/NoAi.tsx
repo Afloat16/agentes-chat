@@ -601,6 +601,17 @@ export function FailedRunFix({
       </Button>
     );
   }
+  if (fix === "chooseTools")
+    return (
+      <Link
+        to="/org/$orgId/agents/$agentId"
+        params={{ orgId: org.id, agentId }}
+        search={{ tab: "access" }}
+        className={className ?? "ac-btn ac-btn--sm"}
+      >
+        {t("usageCard.chooseTools")}
+      </Link>
+    );
   if (fix !== "changeModel" && fix !== "changeAccount") return null;
   return (
     <Link

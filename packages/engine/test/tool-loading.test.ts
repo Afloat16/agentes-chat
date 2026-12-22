@@ -692,6 +692,8 @@ test("a judge that fails on an endpoint that takes 150 tools: the run lists the 
   const [context] = await f.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.kind, "context"));
   expect(context?.data.toolGroups).toMatchObject({ source: "error" });
   expect(context?.data.toolsCapped).toMatchObject({ max: COMPATIBLE_MAX_TOOLS, groups });
+  // The run's details say how many it would have listed.
+  expect((context?.data.toolsCapped as { total?: number } | undefined)?.total).toBeGreaterThan(COMPATIBLE_MAX_TOOLS);
 });
 
 test("an endpoint that refuses a request for its number of tools: the turn goes again once with that many", async () => {
@@ -728,4 +730,20 @@ test("an endpoint that refuses a request for its number of tools: the turn goes 
   expect(JSON.stringify(f.provider.calls[2]?.request.messages.at(-1)?.content)).toContain("area19_action_3 ok");
   const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, f.agent.id));
   expect(run?.status).toBe("done");
+  // The run's details say the refused cap and how many tools it would have listed.
+  const contexts = await f.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.kind, "context"));
+  const refused = contexts.map(
+    (s) => s.data.toolsCapped as { max?: number; total?: number; refused?: boolean } | undefined,
+  );
+  expect(refused).toContainEqual(expect.objectContaining({ max: 40, refused: true }));
+  expect(refused.find((c) => c?.refused)?.total).toBeGreaterThan(COMPATIBLE_MAX_TOOLS);
+
+  // The next run on that key and model lists within it from its first turn: no refusal to pay for again.
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+    body: "@dev roda de novo",
+  });
+  await drainOutbox(f.db, f.handlers);
+  const again = f.provider.calls.slice(3).map((c) => c.request.tools?.length ?? 0);
+  expect(again.length).toBeGreaterThan(0);
+  expect(again.every((n) => n > 0 && n <= 40)).toBe(true);
 });

@@ -43,6 +43,7 @@ import {
   type SystemBlock,
   type ToolImage,
   textOf,
+  toolCapKey,
   toolLimitOf,
 } from "@agenteschat/providers";
 import { codingToolBaseName } from "@agenteschat/providers/coding";
@@ -2508,11 +2509,14 @@ async function executeRunInner(
   };
   /** The groups this run lists since its tools were cut to a provider's cap (`fewerTools`); null: never cut. */
   let capped: readonly string[] | null = null;
+  /** How many tools the run would list before the first cut (the run's details say "150 of 212"). */
+  let toolsTotal: number | null = null;
   /**
    * The run's tools within `max`, a provider's cap on tools per request: the last groups behind `find_tools`
    * (`groupsWithin`), for this turn and the next ones, and a hard cut when the core tools alone are over.
    */
   const fewerTools = (max: number) => {
+    toolsTotal ??= tools.length;
     const groups = groupsWithin(granted, isSensitive, ctx.loadedGroups, max);
     if (groups !== ctx.loadedGroups) {
       capped = groups ?? [];
@@ -2522,6 +2526,13 @@ async function executeRunInner(
     }
     tools = capTools(tools, max);
     return tools;
+  };
+  /** `fewerTools` after a provider refused a turn for listing too many: the run's details say it from then on. */
+  const refusedTools = (max: number) => {
+    const listed = fewerTools(max);
+    const step = { toolsCapped: { max, groups: capped ?? [], total: toolsTotal, refused: true } };
+    later(() => addRunStep(db, run, "context", step));
+    return listed;
   };
   const trigger = triggerRows[0];
   // A welcome to a newcomer (`member_joined`): a light turn, words or a pass, no tools.
@@ -3397,7 +3408,7 @@ async function executeRunInner(
     }
     // A model whose API takes fewer tools per request than this run would list (`toolLimitOf`): the last groups wait
     // behind `find_tools`, the same in every turn (`ctx.loadedGroups`) and when the run resumes (`toolGroups`).
-    const toolCap = every ? null : toolLimitOf(agent.model);
+    const toolCap = every ? null : toolLimitOf(agent.model, toolCapKey(agent));
     if (toolCap && tools.length > toolCap) fewerTools(toolCap);
     // Its thread turned confidential after the claim read the message that asked: it is a run of that thread now.
     if (context.confidential && !ctx.confidential) {
@@ -3528,7 +3539,7 @@ async function executeRunInner(
       model: agent.model,
       tools: tools.map((t) => t.name),
       ...(toolChoice ? { toolGroups: toolChoice } : {}),
-      ...(capped ? { toolsCapped: { max: toolCap, groups: capped } } : {}),
+      ...(capped ? { toolsCapped: { max: toolCap, groups: capped, total: toolsTotal } } : {}),
       memoryItems: memory.itemIds,
       // The memory holdout's arm (ADR 0167): its scorecard compares the two.
       memoryArm: memoryArmOf(run.id),
@@ -4569,7 +4580,7 @@ async function executeRunInner(
     }
     return true;
   };
-  let brain = createBrain(deps, thinker, run, plan.kind, turnToken, () => transcript as Transcript, fewerTools);
+  let brain = createBrain(deps, thinker, run, plan.kind, turnToken, () => transcript as Transcript, refusedTools);
   /**
    * What the key stands in for since this claim's stand-in for the right hand, until it answers a turn: the plan and
    * the tools it listed, taken back if the key is refused first (`backToOwnBrain`).
@@ -5317,7 +5328,7 @@ async function executeRunInner(
         ...(plan.missionId ? { missionId: plan.missionId } : {}),
         ...(autoEffort ? { effort: autoEffort } : {}),
       };
-      brain = createBrain(deps, thinker, run, "model", turnToken, () => transcript as Transcript, fewerTools);
+      brain = createBrain(deps, thinker, run, "model", turnToken, () => transcript as Transcript, refusedTools);
       onDemandForOtherBrain(t);
       await saveTranscript(db, t);
       await recordRunBrain(db, run.id, "model");

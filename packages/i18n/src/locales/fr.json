@@ -4460,6 +4460,7 @@
     "line": "Reprend {{when}}, au renouvellement de l'abonnement. Les réponses rapides continuent.",
     "changeModel": "Changer de modèle",
     "changeAccount": "Choisir un autre compte",
+    "chooseTools": "Choisir les outils",
     "addAccount": "Ajouter un autre compte",
     "chooseBrain": "Choisir qui réfléchit",
     "raiseBudget": "Augmenter le budget",
@@ -7668,6 +7669,7 @@
         "provider_timeout": "Pas de réponse de {{provider}} à temps. Redemandez dans un moment.",
         "provider_unreachable": "La connexion de notre serveur à {{provider}} a échoué. Redemandez dans un moment.",
         "provider_said": "La réponse de {{provider}} : {{detail}}",
+        "provider_too_many_tools": "{{provider}} a refusé la requête pour trop d'outils, même avec les autres laissés à la recherche. Désactive les outils dont cet agent n'a pas besoin.",
         "canceled": "Quelqu'un a arrêté la tâche.",
         "interrupted": "Interrompue par un redémarrage du serveur.",
         "captcha_budget_mismatch": "Le plafond CAPTCHA a changé de façon inattendue. Aucun autre frais n’a été facturé. La tentative doit être examinée.",
@@ -11761,6 +11763,9 @@
     "priceUnit": "US$ par million de tokens",
     "priceBoth": "Remplissez l'entrée et la sortie, ou aucune des deux.",
     "priceInvalid": "Utilisez un nombre, comme 0.50",
+    "images": "Lit les images",
+    "imagesFor": "{{model}} lit les images",
+    "imagesHelp": "Les images que l'agent ouvre, comme des captures d'écran et des photos, sont envoyées à ce modèle. Active-le seulement pour un modèle qui lit les images : un modèle qui ne les lit pas peut refuser la requête.",
     "unpriced": "Un modèle sans prix ne coûte rien dans les budgets : seuls ses tokens sont comptés.",
     "save": "Enregistrer et tester",
     "saveModels": "Enregistrer et tester à nouveau",
@@ -22186,6 +22191,11 @@
           "creator": "Donnez-lui un rôle avec Créer des routines.",
           "vault": "Vérifiez dans Paramètres, Vault que la clé est partagée avec cet agent."
         }
+      },
+      "toolsCapped": {
+        "line": "Cette IA accepte au plus {{max}} outils par requête : elle a vu {{max}} des {{total}} de cet agent et cherche les autres quand elle en a besoin.",
+        "lineNoTotal": "Cette IA accepte au plus {{max}} outils par requête : elle cherche les autres outils de l'agent quand elle en a besoin.",
+        "choose": "Choisir les outils"
       },
       "error": "erreur",
       "seconds": "{{n}} s",

@@ -350,3 +350,15 @@ test("a brain refused for its computer's system reads as that, in the person's w
     errorParams: { brain: "Grok Build" },
   });
 });
+
+test("a provider refusing the tool count, even after the rest moved behind tool search, has a line of its own", () => {
+  const said = "Too many tools: at most 40 per request";
+  const stored = providerFailureText(
+    "provider_error",
+    failure(`provider rejected the request (400): ${said}`, 400, said),
+  );
+  expect(runErrorDetail(stored)).toEqual({
+    errorCode: "run.provider_too_many_tools",
+    errorParams: { provider: "OpenRouter", detail: said },
+  });
+});

@@ -934,7 +934,8 @@ async function claudeModels(run: Run, version: string, auth: string): Promise<Cu
 
 /**
  * The models in Claude Code's answer to `initialize` (`value`, `displayName`, `resolvedModel` when an alias, `overflow`
- * for its older ones), `default` left out: an agent with no model already runs the brain's default.
+ * for its older ones, `supportedEffortLevels` where it says them), `default` left out: an agent with no model already
+ * runs the brain's default.
  */
 export function parseClaudeModels(output: string): CursorModelInfo[] {
   for (const line of output.split(/\r?\n/)) {
@@ -948,8 +949,15 @@ export function parseClaudeModels(output: string): CursorModelInfo[] {
     if (!Array.isArray(models)) continue;
     return models
       .filter(
-        (m): m is { value: string; displayName?: unknown; resolvedModel?: unknown; overflow?: unknown } =>
-          typeof m?.value === "string" && m.value !== "default",
+        (
+          m,
+        ): m is {
+          value: string;
+          displayName?: unknown;
+          resolvedModel?: unknown;
+          overflow?: unknown;
+          supportedEffortLevels?: unknown;
+        } => typeof m?.value === "string" && m.value !== "default",
       )
       .slice(0, CURSOR_MODEL_LIMITS.models)
       .map((m) => ({
@@ -957,6 +965,9 @@ export function parseClaudeModels(output: string): CursorModelInfo[] {
         ...(typeof m.displayName === "string" ? { label: m.displayName } : {}),
         ...(typeof m.resolvedModel === "string" && m.resolvedModel !== m.value ? { resolved: m.resolvedModel } : {}),
         ...(m.overflow === true ? { overflow: true } : {}),
+        ...(Array.isArray(m.supportedEffortLevels) && m.supportedEffortLevels.length
+          ? { efforts: m.supportedEffortLevels.filter((e): e is string => typeof e === "string") }
+          : {}),
       }));
   }
   return [];

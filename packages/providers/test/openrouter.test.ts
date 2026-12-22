@@ -267,6 +267,59 @@ describe("OpenRouter adapter (Chat Completions, scripted transport)", () => {
     expect(JSON.stringify(requests[1]?.body.messages)).toContain("The picture is not shown to you: this agent's AI");
   });
 
+  test("a model that reads pictures gets a tool result's picture as an image part right after the tool message", async () => {
+    const { fetcher, requests } = scripted({ body: sse([delta({ content: "a bar chart" }, "stop")]) });
+    const info = {
+      provider: "custom" as const,
+      label: "vision-small",
+      prices: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      serverSideFallback: false,
+    };
+    const turn = (images: boolean) =>
+      createOpenRouterProvider({
+        fetch: fetcher,
+        maxRetries: 0,
+        compatible: { id: "custom", baseURL: "https://gw.example.com/v1", info: { ...info, images } },
+      }).stream(
+        {
+          model: "vision-small",
+          system: "s",
+          maxTokens: 900,
+          messages: [
+            { role: "user", content: "what is it?" },
+            { role: "assistant", content: [{ type: "tool_use", id: "call_0", name: "read_artifact", input: {} }] },
+            {
+              role: "user",
+              content: [
+                {
+                  type: "tool_result",
+                  toolUseId: "call_0",
+                  content: "chart.png",
+                  images: [{ mediaType: "image/png", data: "UE5H" }],
+                },
+                { type: "text", text: "and this one?" },
+              ],
+            },
+          ],
+        },
+        { apiKey: "gw-test-key", onDelta: () => {} },
+      );
+    expect((await turn(true)).imagesLeftOut).toBeUndefined();
+    const sent = requests[0]?.body.messages as Record<string, unknown>[];
+    expect(sent.slice(-2)).toEqual([
+      { role: "tool", tool_call_id: "call_0", content: "chart.png" },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "and this one?" },
+          { type: "image_url", image_url: { url: "data:image/png;base64,UE5H" } },
+        ],
+      },
+    ]);
+    expect((await turn(false)).imagesLeftOut).toBe(true);
+    expect(JSON.stringify(requests[1]?.body.messages)).not.toContain("image_url");
+  });
+
   test("the request: attribution, the key, system and tools, tool round trips, its own reasoning sent back", async () => {
     setOpenRouterModels(models());
     const reasoning = [{ type: "reasoning.text", text: "Look at the PR.", signature: "sig-1", index: 0, format: "x" }];

@@ -151,12 +151,45 @@ export function leftOutLine(t: TFunction, l: LeftOutServer): string {
     : t("chat.work.leftOut.lineFix", { name, why, fix: t(`chat.work.leftOut.fix.${reason}`) });
 }
 
+/**
+ * A run whose tools were cut to what its AI takes in one request (the engine's `toolsCapped`): at most `max`, of the
+ * `total` it would have listed (absent on runs saved before it was counted); the rest wait behind tool search.
+ */
+export interface ToolsCapped {
+  max: number;
+  total: number | null;
+}
+
+/** The run's last `toolsCapped` (a refusal later in the run lowers it), or null when its tools were never cut. */
+function toolsCappedOf(steps: readonly RunStep[]): ToolsCapped | null {
+  let found = null as ToolsCapped | null;
+  for (const s of steps) {
+    const c = s.kind === "context" ? (s.data.toolsCapped as { max?: unknown; total?: unknown } | undefined) : undefined;
+    if (typeof c?.max !== "number" || c.max < 1) continue;
+    const total: number | null = typeof c.total === "number" && c.total > c.max ? c.total : (found?.total ?? null);
+    found = { max: c.max, total };
+  }
+  return found;
+}
+
+/**
+ * "This AI takes at most 150 tools per request: it saw 150 of the agent's 212, the others one search away": why an
+ * agent may look a tool up before using it, and the provider's own limit as the reason.
+ */
+export function toolsCappedLine(t: TFunction, c: ToolsCapped): string {
+  return c.total !== null
+    ? t("chat.work.toolsCapped.line", { max: c.max, total: c.total })
+    : t("chat.work.toolsCapped.lineNoTotal", { max: c.max });
+}
+
 export interface Work {
   steps: WorkItem[];
   /** The narration between tool calls, in order. */
   narration: WorkNarration[];
   /** The agent's own MCP servers the run didn't load, each once. */
   leftOut: LeftOutServer[];
+  /** Its tools were cut to what its AI takes in one request (`toolsCappedLine`). */
+  toolsCapped: ToolsCapped | null;
   /** Apps it used ("himetrica", "Drive"), in order of first use. */
   connectors: string[];
   durationMs: number | null;
@@ -406,7 +439,7 @@ export function workFromSteps(
       : first && last
         ? Math.max(0, time(last.createdAt) - time(first.createdAt))
         : null;
-  return { steps: items, narration, connectors, leftOut, durationMs };
+  return { steps: items, narration, connectors, leftOut, toolsCapped: toolsCappedOf(steps), durationMs };
 }
 
 /**
