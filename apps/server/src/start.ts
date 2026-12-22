@@ -58,7 +58,9 @@ import {
   type Database,
   type DatabaseHandle,
   ensureMessagePartitions,
+  eq,
   MigrationMismatchError,
+  schema,
 } from "@agenteschat/db";
 import {
   APP_JOB_KINDS,
@@ -539,7 +541,18 @@ async function boot(
     onTiming: (name, ms, attrs) => log.info("latency", { metric: name, ms, ...attrs }),
     onRunProfile: (p) => {
       log.debug("run profile", { ...p });
-      void reportRunProfile(errors, p, async (id) => (await engine.machineHub.status(id))?.protocol).catch(() => {});
+      void reportRunProfile(
+        errors,
+        p,
+        async (id) => (await engine.machineHub.status(id))?.protocol,
+        async (runId) =>
+          (
+            await database.db
+              .select({ cli: schema.agentRuns.cli })
+              .from(schema.agentRuns)
+              .where(eq(schema.agentRuns.id, runId))
+          )[0]?.cli,
+      ).catch(() => {});
     },
     emailArt,
     log,

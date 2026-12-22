@@ -56,7 +56,15 @@ import { UUID } from "./authority";
 import { noteCaptchaSent } from "./browser/captcha-jobs";
 import { TtlCache } from "./cache";
 import { CLI_OF_KIND, storeCliFetch } from "./cli-fetch";
-import { CLI_RELEASES_EVENT, type CliReleaseSettings, cliReleaseRows, effectivePins, fleetPins } from "./cli-releases";
+import {
+  CLI_RELEASES_EVENT,
+  type CliReleaseSettings,
+  cliReleaseRows,
+  effectivePins,
+  FETCH_STAGE,
+  fleetPins,
+  reportCliFailure,
+} from "./cli-releases";
 import { noticeComputerBack, queueDownChecks } from "./computer-down";
 import { openSecret, type SealedSecret, sealSecret } from "./crypto";
 import { internetSharedGroup, type MachinePhoneRow, publishDevicesChanged, syncMachinePhones } from "./devices";
@@ -744,7 +752,7 @@ export function createMachineHub(deps: MachineHubDeps) {
     // Unread, nothing is sent: the runner keeps the list it was sent last.
     const rows = follows ? await releases.rows().catch(() => null) : [];
     if (!rows) return;
-    const { pins, released } = effectivePins(rows, conn.orgId, deps.cliReleases);
+    const { pins, released } = effectivePins(rows, deps.cliReleases);
     send(conn, { type: "clis.pins", pins: pins as unknown as Record<string, unknown>, released });
   };
 
@@ -2051,6 +2059,14 @@ export function createMachineHub(deps: MachineHubDeps) {
             p.touch?.();
             runIds.push(brain.runId);
           }
+        }
+        if (frame.fetch.state === "failed") {
+          const { reason, version } = frame.fetch;
+          // Offline and no build here are the computer's, not the release's: warnings.
+          reportCliFailure(deps.errors, FETCH_STAGE[reason], frame.cli, version, `${frame.cli} ${version}: ${reason}`, {
+            level: reason === "offline" || reason === "no_build" ? "warning" : "error",
+            tags: { reason, machine_id: conn.machineId ?? undefined, org_id: conn.orgId ?? undefined },
+          });
         }
         await storeCliFetch({ db, pubsub }, conn.machineId as string, frame.cli, frame.fetch, runIds).catch((error) =>
           deps.log?.warn("cli.fetch failed", { machineId: conn.machineId, cli: frame.cli, error: String(error) }),

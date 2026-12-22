@@ -268,8 +268,6 @@ export interface EngineOptions {
 export const cliReleaseSettingsOf = (config: Config): CliReleaseSettings => ({
   on: config.CLI_RELEASES,
   channel: config.CLI_CHANNEL,
-  canaryOrgs: config.CLI_CANARY_ORGS,
-  soakHours: config.CLI_SOAK_HOURS,
 });
 
 /**

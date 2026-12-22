@@ -1,16 +1,17 @@
-# 0327. New coding CLIs without a release: the server follows the vendors, behind a canary
+# 0327. New coding CLIs without a release: the server follows the vendors
 
 - Status: Accepted
-- Date: 2026-12-21
+- Date: 2026-12-21 (amended 2026-12-22: no canary or soak; a confirmed release goes to every computer, and every
+  failure on its way is an error report)
 - Amends: ADR 0228 §6 (the pins and how they keep up)
 - Code: providers `packages/providers/src/cli-releases.ts` (`readCliRelease`, `CLI_VENDOR_URLS`, `HASHED_HERE`,
   `hashesHold`, `atVendorAddress`), `cli-pins.ts` (`isNewerVersion`), `scripts/cli-pins.ts` (now reads through it);
-  engine `packages/engine/src/cli-releases.ts` (`checkCliReleases`, `effectivePins`, `isCanaryOrg`, `liveCanaries`,
-  `failureRise`, `cliReleaseRows`), `machine-hub.ts` (`sendPins`), `jobs.ts` (`clis.releases`), `outbox.ts`; server
-  `apps/server/src/workers.ts`, `engine.ts`; adapters `machine-protocol.ts` (`clis.pins` `released`,
+  engine `packages/engine/src/cli-releases.ts` (`checkCliReleases`, `effectivePins`, `watchedReleases`,
+  `failureRise`, `reportCliFailure`, `cliReleaseRows`), `machine-hub.ts` (`sendPins`, `cli.fetch`), `jobs.ts` (`clis.releases`), `outbox.ts`; server
+  `apps/server/src/workers.ts`, `engine.ts`, `run-reports.ts`; adapters `machine-protocol.ts` (`clis.pins` `released`,
   `CLI_RELEASES_PROTOCOL`); runner `apps/server/runner/cli-copies.ts` (`pinJitterMs`, `systemCopy`, `setPins`,
-  `copiesToRemove`), `daemon.ts`, `connection.ts`; config `CLI_RELEASES`, `CLI_CHANNEL`,
-  `CLI_CANARY_ORGS`, `CLI_SOAK_HOURS`; db `cli_releases` (migration 0495)
+  `copiesToRemove`), `daemon.ts`, `connection.ts`; config `CLI_RELEASES`, `CLI_CHANNEL`; db `cli_releases`
+  (migration 0495)
 
 ## Context
 
@@ -35,45 +36,48 @@ the way `scripts/cli-pins.ts` does, from the same module (`readCliRelease`):
   Cursor and Grok Build, which publish none, the server downloads and hashes every build, and downloads them again at
   least 30 minutes later (`HASHED_HERE`): the release is sent to no computer until both match. A mismatch holds it at
   once, for good, with one alert: the same address served other bytes, which a person looks at.
-- **Channel.** `CLI_CHANNEL` picks Claude Code's `stable` (default) or `latest`; the other CLIs have one.
+- **Channel.** `CLI_CHANNEL` picks Claude Code's `stable` (default) or `latest`; the other CLIs have one. `stable`
+  lags `latest` by days, so a model that needs Claude Code's newest version reaches computers when `stable` does.
 - Git for Windows stays on the code's pin: it thinks for no agent, so no turn could prove a release of it.
 
-A release newer than every pin known, with a build for every system the code's pin has, is kept in `cli_releases` as
-`canary`; one still missing a system is read again the next hour. A system the vendor publishes no build for at all
+A release newer than every pin known, with a build for every system the code's pin has, is kept in `cli_releases`
+(state `canary` until its hashes are confirmed: the name is the table's, kept with no canary stage); one still missing
+a system is read again the next hour. A system the vendor publishes no build for at all
 (the Antigravity CLI's per-system manifest answering 404, which names no version, unlike a release part-way out) is
-left out instead, and a runner on that system keeps the pin it has (§3). A canary the code's pin caught up with goes to
-no computer, so it is neither judged nor alerted on. A CLI whose release can't be read for 48 hours raises one alert,
-and another each 48 hours it stays so (when each CLI was last read: `server_tasks`, `clis.read:<cli>`).
+left out instead, and a runner on that system keeps the pin it has (§3). A release the code's pin caught up with goes
+to no computer (`replaced`) and raises no alert. Each failed read is a warning report; a CLI whose release can't be
+read for 48 hours raises one error, and another each 48 hours it stays so (when each CLI was last read:
+`server_tasks`, `clis.read:<cli>`).
 
-### 2. Canary, soak, then every computer
+### 2. Confirmed, then every computer
 
-- **Canary.** The computers of the workspaces in `CLI_CANARY_ORGS` are sent it at once. With none named (a
-  self-hosted server, typically), every computer on the server is a canary one: the server's own turns are the
-  evidence.
-- **Every computer** (`fleet`) once it was `CLI_SOAK_HOURS` (6) on the canary and at least 20 turns that ended with it
-  (`agent_runs.cli`, the CLI and version a run thought with) fail no more often than the same CLI's other versions over
-  the same time (`failureRise`: half again more and 5 points, or past one turn in four when too few ran on the others).
-  Age alone never promotes: a canary no turn ran stays one. Turns are counted over 7 days at most.
-- **Held** on a rise, with one alert (the error reports and the log): it reaches no computer that doesn't have it. A
-  release still waiting two days after it was found raises one alert too. A person decides what happens next.
-- **Replaced.** A canary a newer confirmed release not held took over leaves the canary state (`replaced`). Its soak
-  ends there, but its turns still count: of the releases above what every computer has, the newest that finished its
-  soak with its turns and no rise goes to every computer, so a vendor releasing faster than the soak still reaches the
-  fleet. When every newer release was held, canary computers are sent it again and it is a canary again. A release of
-  a CLI waiting 7 days with none reaching every computer (counted from the oldest waiting, or the last that reached
-  every computer when that came later) raises one alert, and another each 7 days it stays so.
-- **Watched after.** For 7 days after it went to every computer, the newest `fleet` release of each CLI is checked the
-  same way; a rise raises one alert. Computers keep it; holding it stops it reaching more.
+- **Every computer** (`fleet`) is sent a release as soon as its hashes are confirmed: within the hour for a vendor's
+  own hash, after the second download for Cursor and Grok Build. There is no canary stage and no soak: a stable
+  release reaches every computer the hour it is read, and runners download it each at its own moment (§4). Of the
+  releases above what every computer has, the newest confirmed one not held goes; the confirmed ones below it are
+  `replaced`.
+- **Every failure is an error report** (`reportCliFailure`, ADR 0104), grouped by stage and CLI, tagged `cli`,
+  `cli_version` and `cli_stage`, never a secret: `read` (a vendor's release not read: a warning each hour, an error
+  after 48 hours), `confirm` (the second download couldn't be made: a warning, tried again next hour), `checksum` (a
+  second download that didn't match: held for good; or still unconfirmed after two days), `download`, `checksum` and
+  `install` from a computer's runner (`cli.fetch` failed: `offline` and `no_build` as warnings), and `turn` (below).
+  Every failed brain turn's own report carries its run's `cli` and `cli_version` too (`agent_runs.cli`), so a new
+  version's failures can be told apart in the error server.
+- **Watched after.** For 7 days after it went to every computer, the newest `fleet` release of each CLI is checked
+  against the same CLI's other versions over the same time (`failureRise`, at least 20 turns: half again more and 5
+  points, or past one turn in four when too few ran on the others): a rise raises one error report (`cli_stage`
+  `turn`). Computers keep it; a person decides, and holding it stops it reaching more.
+- **Held** by a person (`PUT …/state`, below), or by a checksum mismatch: it reaches no computer that doesn't have it,
+  and the newest confirmed release below it, if any is above what every computer has, goes instead.
 
 ### 3. What a computer is sent, and what it keeps
 
-`effectivePins` gives each computer the higher of the code's pin and the newest `fleet` release; a canary computer
-gets the newest confirmed release not held. Never older than the code's pins. Every replica's hub sends its computers
+`effectivePins` gives every computer the higher of the code's pin and the newest `fleet` release. Never older than the
+code's pins. Every replica's hub sends its computers
 their pins again when a release changes state (`machines:control`, `clis.releases`). `CLI_RELEASES=off` sends the
 code's pins alone.
 
-What a computer is sent can go down: a release held after it went out, `CLI_RELEASES=off`, a workspace taken out of
-`CLI_CANARY_ORGS`. What it runs never does, and the runner is where that holds (`CLI_RELEASES_PROTOCOL`):
+What a computer is sent can go down: a release held after it went out, or `CLI_RELEASES=off`. What it runs never does, and the runner is where that holds (`CLI_RELEASES_PROTOCOL`):
 
 - **A lower pin is ignored** for a CLI whose copy at the current pin is on the disk, or below the pin whose copy last
   ran while a newer one still downloads; it is taken where no copy ran above it (sent, then held before the computer's
@@ -110,22 +114,25 @@ What a computer is sent can go down: a release held after it went out, `CLI_RELE
 
 ## Consequences
 
-- A new CLI version reaches the canary computers within the hour, and every computer once 20 turns and the soak
-  proved it, with no deploy, on the Cloud and on every self-hosted server alike. A self-hosted server with no canary
-  workspaces sends it to all its computers at once and promotes it only on its own turns.
-- A bad release stops spreading at the canary. The canary computers keep it, and carry the risk of each new version
-  first.
+- A new CLI version on the channel reaches every computer within the hour (two for Cursor and Grok Build), with no
+  deploy, on the Cloud and on every self-hosted server alike. A server's computers' model lists follow at once: a
+  runner that switches to a new copy reads its CLIs and their models again and tells the server
+  (`executors.changed`).
+- A bad release reaches every computer before anyone sees it fail. What stands in for a canary: the vendor's own
+  `stable` channel for Claude Code, the error reports at every stage, the rise watch, and a person's hold, which stops
+  it reaching more computers (no rollback: computers that have it keep it).
 - Every server reads the vendors hourly while `CLI_RELEASES` is on (SELF_HOSTING.md, Optional services).
 - Cursor and Grok Build cost the server two downloads of every build per new version.
 - Before: a CLI's turns ran the pins of the deployed code. Now the runs' CLI versions can move between deploys;
   `agent_runs.cli` records which one each run used.
 - The desktop app keeps the list bundled in it (ADR 0265 §3): moving it too needs signed pin lists.
-- An operator reads the releases at `GET /api/operator/v1/clis/releases` (each live canary with its turns) and holds
+- An operator reads the releases at `GET /api/operator/v1/clis/releases` (the release each CLI's computers were last sent, with its turns while it is watched) and holds
   one or sends it to every computer at `PUT /api/operator/v1/clis/releases/{cli}/{version}/state` (`held`, `fleet`).
   Every hub hears it at once. Holding one that already went to every computer stops it reaching more; computers that
   have it keep it (§3). A release whose hash never held can't go to every computer (409 `unconfirmed`), so holding one
   before its hash is confirmed is final: the job stops checking its hash. The hourly job
   changes a release only from the state it read, so a person's hold or promotion made while it runs stands.
-- `GET /api/machines/cli-pins`, public and rate limited, gives the pins every computer is sent (no canary's), from the
+- `GET /api/machines/cli-pins`, public and rate limited, gives the pins every computer is sent, from the
   hub's cached rows: what a machine image installs before its runner connects, so a new computer starts on them.
-- Not built: a gradual ramp across the fleet, and rolling a release back.
+- Not built: a canary or gradual ramp across the fleet (`CLI_CANARY_ORGS` and `CLI_SOAK_HOURS` were removed; a server
+  that still sets them ignores them), and rolling a release back.

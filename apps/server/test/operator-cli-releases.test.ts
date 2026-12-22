@@ -57,6 +57,8 @@ beforeAll(async () => {
       stateAt: at,
       confirmedAt: at,
     },
+    // Went to every computer just now: watched for a rise, so its turns are counted.
+    { cli: "opencode", version: "9.3.0", channel: "stable", builds: {}, state: "fleet", confirmedAt: at },
   ]);
 });
 afterAll(async () => {
@@ -70,19 +72,22 @@ const put = (cli: string, version: string, state: string, token = TOKEN) =>
     body: JSON.stringify({ state }),
   });
 
-test("the read token lists the releases with the server's settings and each canary's turns", async () => {
+test("the read token lists the releases with the server's settings and the watched release's turns", async () => {
   const res = await app.request("/api/operator/v1/clis/releases", { headers: { authorization: `Bearer ${READ}` } });
   expect(res.status).toBe(200);
-  const body = (await res.json()) as { on: boolean; canaryOrgs: number; releases: Record<string, unknown>[] };
-  expect(body.on).toBe(true);
-  expect(body.canaryOrgs).toBe(0);
-  expect(body.releases.find((r) => r.cli === "codex")).toMatchObject({
-    version: "9.1.0",
-    state: "canary",
-    confirmedAt: "2026-12-20T10:00:00.000Z",
+  const body = (await res.json()) as { on: boolean; channel: string; releases: Record<string, unknown>[] };
+  expect(body).toMatchObject({ on: true, channel: "stable" });
+  expect(body).not.toHaveProperty("canaryOrgs");
+  expect(body.releases.find((r) => r.cli === "opencode")).toMatchObject({
+    state: "fleet",
     turns: { runs: 0, failed: 0, baseRuns: 0, baseFailed: 0 },
   });
-  // Only live canaries are counted: a replaced one and an unconfirmed one aren't.
+  // Only the release every computer was last sent is counted, while it is watched.
+  expect(body.releases.find((r) => r.version === "9.1.0")).toMatchObject({
+    state: "canary",
+    confirmedAt: "2026-12-20T10:00:00.000Z",
+    turns: null,
+  });
   expect(body.releases.find((r) => r.version === "9.0.0")).toMatchObject({ state: "replaced", turns: null });
   expect(body.releases.find((r) => r.cli === "cursor")).toMatchObject({ state: "canary", turns: null });
   expect((await put("codex", "9.1.0", "held", READ)).status).toBe(403);
