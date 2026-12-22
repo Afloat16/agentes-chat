@@ -11,6 +11,7 @@ import {
   notInArray,
   or,
   rowsOf,
+  type SQL,
   schema,
   sql,
 } from "@agenteschat/db";
@@ -1286,71 +1287,91 @@ export async function buildRunContext(
   const separateThreads = channel.kind === "channel" || (channel.kind === "dm" && !agentsDm);
   const sameConversation = inConversationRun(sql`r`, flat ? null : run.threadRootId);
   // Each part reads the steps of its latest runs only, found through the runs' own indexes: joined first, the steps
-  // of every run of a busy conversation (or of an agent's 14 days) were read and sorted to keep the last few.
-  const actionRows = rowsOf<ActionRow>(
-    await db.execute(sql`with here_readers as materialized ${everyReaderSql(sql`${run.orgId}::uuid`, sql`${run.channelId}::uuid`)},
-      here_runs as materialized (
-        (select r.id from agent_runs r
-          where r.org_id = ${run.orgId}::uuid and r.channel_id = ${run.channelId}::uuid and r.id <> ${run.id}::uuid
-            ${separateThreads ? sql`and ${sameConversation}` : sql``}
-          order by r.created_at desc limit ${RECENT_RUNS_READ})
-        ${
-          separateThreads && quotedId
-            ? sql`union select q.agent_run_id from messages q where q.id = ${quotedId}::uuid and q.org_id = ${run.orgId}::uuid
-                and q.agent_run_id is not null`
-            : sql``
-        }),
+  // of every run of a busy conversation (or of an agent's 14 days) were read and sorted to keep the last few. And it
+  // sorts them before it looks inside: `data` is mostly stored out of line, and unpacking every step of 50 runs to
+  // keep the last 40 was most of the statement's time. `offset 0` keeps the two apart (else Postgres merges them).
+  // A run of an unattended kind, or one for nobody, reads nothing of elsewhere: its parts are left out, not run empty.
+  const readsElsewhere = !!workedFor && !options.routine && !background;
+  // The main timeline's last runs are nearly the conversation's last, so its index is best walked from the end. Postgres
+  // reads and sorts them all instead: it takes the workspace for one more independent condition (a channel has just
+  // one) and the timeline's two-column test for a rare one. Inside `coalesce` they are tests like any other.
+  const ownRuns = sql`r.channel_id = ${run.channelId}::uuid and r.id <> ${run.id}::uuid and ${
+    separateThreads && !flat
+      ? sql`r.org_id = ${run.orgId}::uuid and ${sameConversation}`
+      : sql`coalesce(r.org_id = ${run.orgId}::uuid${separateThreads ? sql` and ${sameConversation}` : sql``}, false)`
+  }`;
+  // In their own DM with the agent the person it works for is the only reader, and a member of every conversation read.
+  const othersRead = !workedFor || channel.dmKey !== personAgentDmKey(workedFor, agent.id);
+  const elsewhereRuns = sql`,
+      ${othersRead ? sql`here_readers as materialized ${everyReaderSql(sql`${run.orgId}::uuid`, sql`${run.channelId}::uuid`, channel.kind)},` : sql``}
       elsewhere_runs as materialized (
         select r.id from agent_runs r
         join channels c on c.id = r.channel_id
         where r.org_id = ${run.orgId}::uuid and r.agent_id = ${agent.id}::uuid
           and r.created_at > now() - interval '14 days'
-          and ${workedFor && !options.routine && !background ? sql`true` : sql`false`}
           and not (r.channel_id = ${run.channelId}::uuid
             ${separateThreads ? sql`and ${sameConversation}` : sql``})
           and exists (select 1 from channel_members m
             where m.channel_id = r.channel_id and m.user_id = ${workedFor ?? ""})
-          -- Everyone who may read here (the whole workspace in a public channel, administrators outside a channel too)
-          -- reads the reply: what stayed in a DM or a private channel shows only if they all read it there too.
-          and ((c.kind = 'channel' and c.visibility = 'public') or not exists (
-            select 1 from here_readers h where not ${channelReaderSql(sql`r.channel_id`, sql`h.user_id`)}))
-        order by r.created_at desc limit ${RECENT_RUNS_READ})
+          ${
+            // Everyone who may read here (the whole workspace in a public channel, administrators outside a channel
+            // too) reads the reply: what stayed in a DM or a private channel shows only if they all read it there too.
+            othersRead
+              ? sql`and ((c.kind = 'channel' and c.visibility = 'public') or not exists (
+            select 1 from here_readers h where not ${channelReaderSql(sql`r.channel_id`, sql`h.user_id`)}))`
+              : sql``
+          }
+        order by r.created_at desc limit ${RECENT_RUNS_READ}),
+      elsewhere_steps as materialized (
+        select s.run_id, s.kind, s.data, s.created_at from elsewhere_runs er
+        join agent_run_steps s on s.run_id = er.id
+        where s.kind in ('tool_result', 'context')
+        order by s.created_at desc)`;
+  const elsewhereSteps = (limit: number, which: SQL) => sql`
+      union all
+      (select s.data, s.created_at, null as handle, true as elsewhere, c.kind, c.name, r.id as run_id,
+          ${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)} as confidential, cs.title as session_title
+        from (select * from elsewhere_steps s where ${which} order by s.created_at desc limit ${limit}) s
+        join agent_runs r on r.id = s.run_id
+        join channels c on c.id = r.channel_id
+        left join code_sessions cs on cs.org_id = r.org_id and cs.channel_id = r.channel_id)`;
+  const actionRows = rowsOf<ActionRow>(
+    await db.execute(sql`with here_runs as materialized (
+        (select r.id from agent_runs r where ${ownRuns}
+          order by r.created_at desc limit ${RECENT_RUNS_READ})
+        ${
+          separateThreads && quotedId
+            ? sql`union select r.id from messages q join agent_runs r on r.id = q.agent_run_id
+                where q.id = ${quotedId}::uuid and q.org_id = ${run.orgId}::uuid
+                  and r.org_id = ${run.orgId}::uuid and r.channel_id = ${run.channelId}::uuid and r.id <> ${run.id}::uuid`
+            : sql``
+        })${readsElsewhere ? elsewhereRuns : sql``}
       (select s.data, s.created_at, a.handle, false as elsewhere, c.kind, c.name, r.id as run_id,
           ${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)} as confidential, null::text as session_title
-        from here_runs hr
-        join agent_runs r on r.id = hr.id
-        join agent_run_steps s on s.run_id = r.id
+        from (select * from (select s.run_id, s.kind, s.data, s.created_at from here_runs hr
+              join agent_run_steps s on s.run_id = hr.id
+              where s.kind in ('tool_result', 'context') order by s.created_at desc offset 0) s
+            where s.kind = 'tool_result' or ${cliWorkSql("s")}
+            order by s.created_at desc limit 40) s
+        join agent_runs r on r.id = s.run_id
         join agents a on a.id = r.agent_id
-        join channels c on c.id = r.channel_id
-        where r.org_id = ${run.orgId}::uuid and r.channel_id = ${run.channelId}::uuid and r.id <> ${run.id}::uuid
-          and (s.kind = 'tool_result' or ${cliWorkSql("s")})
-        order by s.created_at desc limit 40)
-      union all
-      (select s.data, s.created_at, null as handle, true as elsewhere, c.kind, c.name, r.id as run_id,
-          ${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)} as confidential, cs.title as session_title
-        from elsewhere_runs er
-        join agent_runs r on r.id = er.id
-        join agent_run_steps s on s.run_id = r.id
-        join channels c on c.id = r.channel_id
-        left join code_sessions cs on cs.org_id = r.org_id and cs.channel_id = r.channel_id
-        where s.kind = 'tool_result'
-          and coalesce(s.data->>'name', '') not in (${sql.join(
-            QUIET_TOOLS.map((n) => sql`${n}`),
-            sql`, `,
-          )})
-          and coalesce((s.data->>'isError')::boolean, false) = false
-        order by s.created_at desc limit 30)
-      union all
-      -- The work its CLI did right in code sessions there (ADR 0215 §7), from the same runs.
-      (select s.data, s.created_at, null as handle, true as elsewhere, c.kind, c.name, r.id as run_id,
-          ${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)} as confidential, cs.title as session_title
-        from elsewhere_runs er
-        join agent_runs r on r.id = er.id
-        join agent_run_steps s on s.run_id = r.id
-        join channels c on c.id = r.channel_id
-        left join code_sessions cs on cs.org_id = r.org_id and cs.channel_id = r.channel_id
-        where ${cliWorkSql("s")} and coalesce((s.data->'cliTool'->>'ok')::boolean, true)
-        order by s.created_at desc limit 15)`),
+        join channels c on c.id = r.channel_id)
+      ${
+        readsElsewhere
+          ? sql`${elsewhereSteps(
+              30,
+              sql`s.kind = 'tool_result'
+              and coalesce(s.data->>'name', '') not in (${sql.join(
+                QUIET_TOOLS.map((n) => sql`${n}`),
+                sql`, `,
+              )})
+              and coalesce((s.data->>'isError')::boolean, false) = false`,
+            )}${
+              // The work its CLI did right in code sessions there (ADR 0215 §7), from the same runs.
+              elsewhereSteps(15, sql`${cliWorkSql("s")} and coalesce((s.data->'cliTool'->>'ok')::boolean, true)`)
+            }`
+          : sql``
+      }`),
   );
   // A result read from outside never shows here (ADR 0117): only that the tool read it. Nor does anything a run of
   // a confidential thread did (ADR 0190): what it called next may repeat what it read.

@@ -821,6 +821,8 @@ async function sessionUsed(db: Executor, run: AgentRun, kind: BrainKind, session
         eq(usageRecords.orgId, run.orgId),
         eq(usageRecords.agentId, run.agentId),
         eq(usageRecords.provider, kind),
+        // Its workspace too: the index of sessions starts with it, and without it every usage row of the agent is read.
+        eq(agentRuns.orgId, run.orgId),
         eq(agentRuns.brainSessionId, sessionId),
       ),
     )
@@ -900,6 +902,12 @@ async function sessionFor(
           inConversationRun(sql`${agentRuns}`, threadId),
           isNotNull(agentRuns.brainSessionId),
           ne(agentRuns.id, run.id),
+          // Only a session used within the hour is picked up (`recent` below), so nothing older than the oldest run of
+          // this conversation that ended within it can matter: a long conversation's thousands of runs aren't checked.
+          sql`"agent_runs"."created_at" >= (select min(r0.created_at) from ${agentRuns} r0
+            where r0.org_id = ${run.orgId}::uuid and r0.agent_id = ${run.agentId}::uuid
+              and r0.channel_id = ${run.channelId}::uuid
+              and r0.finished_at > ${new Date(now.getTime() - SESSION_IDLE_MS).toISOString()}::timestamptz)`,
           // Never a session a run still going on uses (a paused long job picks up there, ADR 0118), nor background
           // work's (ADR 0121: its process may be mid-turn): whichever row carries it, an earlier finished one included.
           sql`not exists (select 1 from ${agentRuns} r3

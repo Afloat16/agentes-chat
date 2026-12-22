@@ -5,7 +5,7 @@ import {
   MACHINE_PROTOCOL_VERSION,
   OPENCODE_ACP_PROTOCOL,
 } from "@agenteschat/adapters";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, eq, schema, sql } from "@agenteschat/db";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
@@ -471,24 +471,30 @@ test("computer sessions: the conversation's session goes on while recent and sma
   expect(seen[5]?.session?.resume).toBe(false);
   expect(seen[5]?.session?.id).not.toBe(seen[4]?.session?.id);
 
+  // A run that began long ago and ended just now left a recent session.
+  await f.db.update(schema.agentRuns).set({ createdAt: sql`${schema.agentRuns.createdAt} - interval '5 hours'` });
+  await reply("@dev ainda aí?");
+  await drainOutbox(f.db, handlers);
+  expect(seen[6]?.session).toMatchObject({ id: seen[5]?.session?.id, resume: true });
+
   // Idle past the cache: a fresh one too.
   const stale = new Date(Date.now() - SESSION_IDLE_MS - 1000);
   await f.db.update(schema.agentRuns).set({ finishedAt: stale, updatedAt: stale });
   await reply("@dev voltei");
   await drainOutbox(f.db, handlers);
-  expect(seen[6]?.session?.resume).toBe(false);
-  expect(seen[6]?.session?.id).not.toBe(seen[5]?.session?.id);
+  expect(seen[7]?.session?.resume).toBe(false);
+  expect(seen[7]?.session?.id).not.toBe(seen[6]?.session?.id);
 
   // A routine run never picks up the conversation's session.
   const [agent] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id));
   const runs = await f.db.select().from(schema.agentRuns);
-  const last = runs.find((r) => r.brainSessionId === seen[6]?.session?.id);
+  const last = runs.find((r) => r.brainSessionId === seen[7]?.session?.id);
   if (!agent || !last) throw new Error("missing rows");
   const routineRun = { ...last, id: Bun.randomUUIDv7(), brainSessionId: null };
   await f.db.insert(schema.agentRuns).values({ ...routineRun, triggerMessageId: Bun.randomUUIDv7() });
   const plan = await resolveBrain({ db: f.db }, agent, routineRun, question.id, { fresh: true });
   expect(plan.session).toMatchObject({ resume: false, machineId });
-  expect(plan.session?.id).not.toBe(seen[6]?.session?.id);
+  expect(plan.session?.id).not.toBe(seen[7]?.session?.id);
 });
 
 test("computer sessions: the cap reads the session's real context, not the turn's calls added up", async () => {
