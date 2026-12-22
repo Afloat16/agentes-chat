@@ -63,9 +63,12 @@ async function runOn(id: string, options: { background?: boolean } = {}) {
   return run;
 }
 
-/** Ana asks @dev in #general: a run she is behind. */
-const anaAsks = async (body = "@dev faz o deploy de staging") =>
-  runOn(
+/**
+ * Ana asks @dev in #general: a run she is behind, whose turn is over by the time what it set going comes back (at work,
+ * it would take that in instead of a run of its own).
+ */
+const anaAsks = async (body = "@dev faz o deploy de staging") => {
+  const run = await runOn(
     (
       await insertMessage(f.db, {
         orgId: f.org.id,
@@ -75,6 +78,12 @@ const anaAsks = async (body = "@dev faz o deploy de staging") =>
       })
     ).id,
   );
+  await f.db
+    .update(schema.agentRuns)
+    .set({ status: "done", finishedAt: new Date() })
+    .where(eq(schema.agentRuns.id, run.id));
+  return run;
+};
 
 /** A line @dev wrote on its own (a reminder, an offline notice): nobody is behind what it wakes. */
 const agentLine = (body: string) =>

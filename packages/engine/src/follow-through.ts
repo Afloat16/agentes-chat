@@ -23,6 +23,7 @@ import { runAuthority } from "./authority";
 import { askStillOpen, unrequested } from "./brakes";
 import { caches } from "./cache";
 import { requireChannelAccess } from "./channels";
+import { confidentialThreadSql } from "./confidential";
 import { handOffsFrom, sentOpen } from "./consultations";
 import { getChannelCached } from "./context";
 import { publishDelivery } from "./delivery";
@@ -30,7 +31,7 @@ import { eligibleChannelAgents } from "./dispatch";
 import { isAgentOnlyDm } from "./dms";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors";
 import { publishMessageCreated } from "./events";
-import { cutText, cutTextEnd } from "./format";
+import { cutText, cutTextEnd, numberRefs } from "./format";
 import type { Judge } from "./judge";
 import { getMessage, insertMessage, type Message, messageView } from "./messages";
 import { isWithdrawnHandoff } from "./open-requests";
@@ -64,9 +65,18 @@ export const FOLLOW_UP_JOB = "agent.follow_up";
 export const ASK_HOLD_MS = 10 * 60_000;
 /**
  * How near and how far ahead one goes, how many one run sets, how many wait at once in one conversation. Nearer than
- * `minMinutes` it is a pause in the agent's own work, not a wait on something outside it.
+ * `minMinutes` it is a pause in the agent's own work, not a wait on something outside it. Two naming the same alert or
+ * pull request less than `mergeMinutes` apart are one (`twinFollowUp`).
  */
-export const FOLLOW_UP_LIMITS = { minMinutes: 3, maxMinutes: 24 * 60, perRun: 2, perConversation: 3 } as const;
+export const FOLLOW_UP_LIMITS = {
+  minMinutes: 3,
+  maxMinutes: 24 * 60,
+  perRun: 2,
+  perConversation: 3,
+  mergeMinutes: 10,
+} as const;
+/** A line notes were merged into keeps this much of them, its first words first. */
+const MERGED_NOTE_MAX = 3000;
 
 export type FollowUpState = "pending" | "done" | "canceled";
 
@@ -189,6 +199,51 @@ async function pendingFollowUps(
       ),
     );
 }
+
+/**
+ * Another follow-up of the agent still to come, anywhere, for the same person (or nobody), due less than
+ * `FOLLOW_UP_LIMITS.mergeMinutes` from `due` and naming one of the same alert or pull request numbers (`numberRefs`):
+ * two lines that would wake the agent twice for the same thing at about the same time, its runs then working side by
+ * side. Only a conversation's own return (`refs.own`, not a routine's resume); for a person, only where they read;
+ * never in a confidential thread (ADR 0190). Locked: its wake waits.
+ */
+async function twinFollowUp(
+  tx: Executor,
+  run: Pick<AgentRun, "orgId" | "agentId">,
+  input: { due: number; refs: string[]; personId: string | null },
+) {
+  if (input.refs.length === 0) return null;
+  const refs = sql`${messages.meta}->'notice'->'refs'`;
+  const rows = await tx
+    .select({ id: messages.id, channelId: messages.channelId, threadId: messages.threadId, meta: messages.meta })
+    .from(messages)
+    .where(
+      and(
+        sql`${messages.id} in ${queuedWakes(run.orgId)}`,
+        eq(messages.orgId, run.orgId),
+        eq(messages.authorAgentId, run.agentId),
+        isNull(messages.deletedAt),
+        gt(messages.createdAt, new Date(Date.now() - RETURN_LIVES_MS)),
+        sql`${messages.meta}->'notice'->>'kind' = 'follow_up'`,
+        sql`${refs}->>'state' = 'pending' and ${refs}->>'own' = '1'`,
+        sql`coalesce(${refs}->>'personId', '') = ${input.personId ?? ""}`,
+        sql`not exists (select 1 from ${agentRuns} br where br.id = (${refs}->>'runId')::uuid and br.background)`,
+        sql`(${messages.threadId} is null or not ${confidentialThreadSql(sql`${messages.orgId}`, sql`${messages.threadId}`)})`,
+        input.personId ? channelReaderSql(sql`${messages.channelId}`, sql`${input.personId}::text`) : undefined,
+      ),
+    )
+    .for("update");
+  return (
+    rows.find((r) => {
+      const refs = refsOf(r);
+      const near = Math.abs(Date.parse(refs.at ?? "") - input.due) < FOLLOW_UP_LIMITS.mergeMinutes * 60_000;
+      return near && numberRefs(`${refs.about ?? ""}\n${noteOf(r)}`).some((n) => input.refs.includes(n));
+    }) ?? null
+  );
+}
+
+/** A follow-up line's note, for the agent. */
+const noteOf = (m: Pick<Message, "meta">) => str((m.meta.notice as { text?: unknown } | undefined)?.text);
 
 /** Reminders of the agent that run it in this conversation at their time (`schedule_reminder` with `ask_agent`). */
 const wakingReminders = (db: Executor, run: Pick<AgentRun, "orgId" | "agentId" | "channelId">, since?: Date) =>
@@ -540,6 +595,27 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
         const at = new Date(due).toISOString();
         const { personId } = place;
         const line = await ctx.db.transaction(async (tx) => {
+          // A routine's resume, a hand-off's return and a confidential thread's keep their own.
+          const twin =
+            run.confidential || run.background || !place.own
+              ? null
+              : await twinFollowUp(tx, run, { due, refs: numberRefs(`${about}\n${note}`), personId });
+          if (twin) {
+            // Waiting here too, it takes this note as well; words never go on to another conversation.
+            const here = twin.channelId === place.channelId && twin.threadId === place.threadId;
+            const before = noteOf(twin);
+            if (here && !before.includes(note)) {
+              const text = cutText(`${before}\n\n${note}`, MERGED_NOTE_MAX);
+              await tx
+                .update(messages)
+                .set({
+                  body: text,
+                  meta: sql`jsonb_set(${messages.meta}, '{notice,text}', ${JSON.stringify(text)}::jsonb)`,
+                })
+                .where(and(eq(messages.orgId, run.orgId), eq(messages.id, twin.id)));
+            }
+            return { twin, here };
+          }
           const pending = await pendingFollowUps(tx, run, place, personId);
           if (pending.filter((p) => p.runId === run.id).length >= FOLLOW_UP_LIMITS.perRun) return "run" as const;
           if (pending.length >= FOLLOW_UP_LIMITS.perConversation) return "conversation" as const;
@@ -586,6 +662,20 @@ export function createFollowUpToolSource(deps: { pubsub?: PubSub }): ToolSource 
           return notSet(
             `${FOLLOW_UP_LIMITS.perConversation} follow-ups already wait in this conversation: cancel one first (cancel_follow_up) or do it now.`,
           );
+        if ("twin" in line) {
+          const { twin, here } = line;
+          const when = refsOf(twin).at ?? "";
+          const channel = here ? null : await getChannelCached(ctx.db, run.orgId, twin.channelId);
+          const where = channel
+            ? returnPlace({ channel_kind: channel.kind, channel_name: channel.name, thread_id: twin.threadId })
+            : "here";
+          return {
+            content: here
+              ? `Merged into follow-up ${twin.id}, due ${when} here for the same alert or pull request: your note was added to it, and you'll be woken once then, with both.`
+              : `Merged into follow-up ${twin.id}, due ${when} ${where} for the same alert or pull request: you'll be woken once then, there, with its own note. Nothing was set here: if the people here wait for the result, tell them where it will come.`,
+            data: { followUp: { id: twin.id, at: when, merged: true } },
+          };
+        }
         await publishLine(deps.pubsub, line);
         // The lists say "retorno às …" for it now (`pendingReturns`).
         await announceAgentStatus(deps.pubsub, run.orgId, run.agentId);
@@ -706,7 +796,7 @@ export async function wakeFollowUp(deps: { db: Database; pubsub?: PubSub }, orgI
       run,
       {
         kind: "follow_up",
-        text: str((line.meta.notice as { text?: unknown }).text) || line.body,
+        text: noteOf(line) || line.body,
         refs: {
           runId: run.id,
           followUpId: line.id,
@@ -987,7 +1077,7 @@ export const RETURNS_BRIEF_HEADING = "# Your returns still to come";
 const BRIEF_RETURNS = 5;
 
 /** Where a return waits, as the block says it to the agent. */
-function returnPlace(r: ReturnRow) {
+function returnPlace(r: { channel_kind: string; channel_name: string | null; thread_id: string | null }) {
   const thread = r.thread_id ? ", in a thread" : "";
   if (r.channel_kind === "channel") return `in #${r.channel_name ?? ""}${thread}`;
   if (r.channel_kind === "dm") return `in a direct message${thread}`;

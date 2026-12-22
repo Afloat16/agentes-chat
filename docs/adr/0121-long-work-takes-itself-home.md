@@ -191,6 +191,21 @@ another agent handed it) was never heard by it, and the agent went on with the o
   reaches that work's run at its next step (`deliverNoticeToRun`), not a second run beside it. A work held on a decision
   (its own merge's approval) still gets one: that run reads nothing new until the decision comes.
 
+## Addendum 2026-12-20: what agents send waits for the work, never beside it
+
+An agent's own follow-ups and notices, and another agent's mentions and asks, each started a run of their own in a
+channel's main timeline while the agent already had a turn at work there, and one beside a work asked inside a thread.
+Several turns of one agent then did the same reads and posted the same result, each unaware of the others.
+
+- **A message an agent wrote reaches the agent's turn at work as a person's does** (`startOrJoinRun`): in a channel's
+  main timeline it joins the queued or running turn that answers there, as the router's pick of a person's message does.
+  `mayJoin` still keeps principals apart: what is for someone else gets a turn of its own.
+- **In the thread of a work that leaves it to the agent's other runs** (asked inside a thread, `workKeepsThread`), it
+  waits for the work's end (`afterMessageIds`, `waitOnRun`) and then gets a run of its own that reads what the work did
+  and leaves alone what it already did. A person's message there still gets a reply turn at once, and a Continuar never
+  waits.
+- Tests: `delivery.test.ts`, `works.test.ts`.
+
 ## Addendum 2026-12-20. Background work stays in the conversation
 
 A person could ask in a DM, see progress and a question move under an unfamiliar message, get the answer back

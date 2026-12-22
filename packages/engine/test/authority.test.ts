@@ -54,6 +54,11 @@ const runFor = async (messageId: string, options: { background?: boolean } = {})
     createAgentRuns(tx, message as never, [f.agent.id], "mention", options.background ? { background: true } : {}),
   );
   if (!run) throw new Error("no run");
+  // It ends with what it writes: the next message of a chain starts a run of its own instead of joining this turn.
+  await f.db
+    .update(schema.agentRuns)
+    .set({ status: "done", finishedAt: new Date() })
+    .where(eq(schema.agentRuns.id, run.id));
   return run;
 };
 const brief = (over: Partial<RoutineBrief> = {}): RoutineBrief => ({

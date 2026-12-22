@@ -710,6 +710,55 @@ test("a run ends only its own person's returns elsewhere, even behind someone wh
   expect(await lineState(f, line)).toBe("pending");
 });
 
+test("one naming the same alert or pull request as another due within 10 minutes is merged into it: one wake", async () => {
+  f = await setup({ followUps: true });
+  await ask(f, "@dev acompanha o PR #4821");
+  const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, dm.id, { body: "e o #4821?" });
+  const [first, inDm] = await f.db.select().from(schema.agentRuns).orderBy(schema.agentRuns.createdAt);
+  if (!first || !inDm) throw new Error("no runs");
+  let n = 0;
+  const set = (runId: string, minutes: number, note: string, about: string) =>
+    invokeToolForRun(
+      { db: f.db, pubsub: f.pubsub, tools: f.tools },
+      { orgId: f.org.id, agentId: f.agent.id, runId, machineId: "" },
+      { id: `fu-${++n}`, name: FOLLOW_UP_TOOL, input: { minutes, note, about } },
+    );
+  const lines = async () =>
+    (await f.db.select().from(schema.messages).orderBy(schema.messages.createdAt)).filter(
+      (m) =>
+        (m.meta.notice as { kind?: string; refs?: { wake?: string } } | undefined)?.kind === "follow_up" &&
+        !(m.meta.notice as { refs?: { wake?: string } }).refs?.wake,
+    );
+  const wakes = async () => (await f.db.select().from(schema.outbox)).filter((j) => j.kind === FOLLOW_UP_JOB);
+
+  expect(
+    (await set(first.id, 15, "Check the CI of PR #4821; merge it when green.", "ver o PR #4821")).result.isError,
+  ).toBeUndefined();
+  const [line] = await lines();
+  // Here again, 6 minutes after it: its note goes into that line, which wakes the agent once.
+  const again = await set(first.id, 21, "Then tell the team it went out.", "avisar o time do PR 4821");
+  expect(again.result.isError).toBeUndefined();
+  expect(again.result.content).toContain(`Merged into follow-up ${line?.id}`);
+  expect(again.result.content).toContain("you'll be woken once then, with both");
+  expect(await lines()).toHaveLength(1);
+  expect(await wakes()).toHaveLength(1);
+  const both = "Check the CI of PR #4821; merge it when green.\n\nThen tell the team it went out.";
+  expect((await lines())[0]?.meta.notice).toMatchObject({ text: both });
+  // Elsewhere for the same person: nothing set there, and its note doesn't go on to that line.
+  const elsewhere = await set(inDm.id, 12, "Look at alert 4821 again.", "rever o #4821");
+  expect(elsewhere.result.content).toContain(`Merged into follow-up ${line?.id}`);
+  expect(elsewhere.result.content).toContain("in #general");
+  expect(elsewhere.result.content).toContain("tell them where it will come");
+  expect(await lines()).toHaveLength(1);
+  expect((await lines())[0]?.meta.notice).toMatchObject({ text: both });
+  // Another pull request, or the same one more than 10 minutes away: each a line of its own.
+  expect((await set(inDm.id, 12, "Check the CI of PR #4822.", "ver o PR #4822")).result.content).toContain("set for");
+  expect((await set(inDm.id, 40, "Look at PR #4821 once more.", "rever o #4821")).result.content).toContain("set for");
+  expect(await lines()).toHaveLength(3);
+  expect(await wakes()).toHaveLength(3);
+});
+
 test("a run moved elsewhere after it set a follow-up still counts on it, and wakes where it answers now", async () => {
   f = await setup({ followUps: true });
   await ask(f, "@dev acompanha o deploy");

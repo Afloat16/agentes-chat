@@ -25,7 +25,7 @@ import { enqueue } from "./outbox";
 import { routineCreatorOf } from "./requester";
 import { rightHandReaches } from "./right-hand";
 import { holdsMessages } from "./run-hold";
-import { ACTIVE_RUN_STATUSES, queueOnRun } from "./run-inbox";
+import { ACTIVE_RUN_STATUSES, queueOnRun, waitOnRun } from "./run-inbox";
 import {
   type Arrival,
   joinsRun,
@@ -104,7 +104,7 @@ export interface StartRunOptions {
   /**
    * A person's new message in the channel (the router picked the agent): it also joins the agent's
    * run that answers in the channel itself (ADR 0029) when that run serves the same person (`mayJoin`).
-   * Routines, agents' messages and consultations keep one run per message.
+   * A message an agent wrote always does (`startOrJoinRun`).
    */
   joinChannelRun?: boolean;
   /**
@@ -141,7 +141,8 @@ export interface StartRunOptions {
 
 /**
  * One agent and one message: the message joins the agent's active run in that conversation (read
- * at its next step; `joined`), or a run starts on it (`created`). Null: nothing to do (a
+ * at its next step; `joined`), or a run starts on it (`created`). `waits`: a message an agent wrote
+ * waits instead for the end of the agent's background work there (`waitOnRun`). Null: nothing to do (a
  * redelivered event), or a run agents started on their own would pass its stretch's limits
  * (`stretchStop`): the wake-up is held for the pause card (ADR 0089). A run that ends between the
  * lookup and the append is never appended to: the message starts a run of its own instead.
@@ -152,7 +153,11 @@ export async function startOrJoinRun(
   agentId: string,
   trigger: RunTrigger,
   options: StartRunOptions = {},
-): Promise<{ created: AgentRun } | { joined: string } | null> {
+): Promise<{ created: AgentRun } | { joined: string; waits?: true } | null> {
+  // An agent wrote it (its own notice or follow-up, another agent's run, a routine's post): it reaches the agent's run
+  // at work in its conversation as a person's message does, a channel's main timeline included, instead of starting a
+  // second run beside it. `mayJoin` still decides whose run it may reach.
+  const fromAgent = Boolean(message.authorAgentId);
   const place = options.after ? placeAfter(options.after, message) : null;
   const threadRootId = place?.threadRootId ?? message.threadId ?? message.id;
   // Where the message reaches the agent's runs from (`joinsRun`): the main timeline, new there or handed on from a run
@@ -177,6 +182,7 @@ export async function startOrJoinRun(
         ? sql<boolean>`false`
         : sql<boolean>`(${agentRuns.status} = 'waiting_input' and (${agentRuns.waitingMachineId} is not null or ${waitsOnUsage(sql`${agentRuns}`)}) and ${joinsRun(sql`${agentRuns}`, main)}
           and not exists (select 1 from ${channels} c where c.id = ${message.channelId}::uuid and c.kind = 'dm'))`;
+    const keepsThread = workKeepsThread(sql`${agentRuns}`);
     const active = await tx
       .select({
         id: agentRuns.id,
@@ -185,6 +191,7 @@ export async function startOrJoinRun(
         triggerMessageId: agentRuns.triggerMessageId,
         waitingForComputer,
         inLine: sql<boolean>`coalesce(${runState}->'waitingForBrain'->>'code' = 'busy', false)`,
+        keepsThread: sql<boolean>`${keepsThread}`,
       })
       .from(agentRuns)
       .where(
@@ -195,14 +202,17 @@ export async function startOrJoinRun(
           inArray(agentRuns.status, [...ACTIVE_RUN_STATUSES]),
           eq(agentRuns.background, false),
           sql`not ${parkedLong(sql`${agentRuns}`)}`,
-          // A person's message never goes to background work at work: a reply turn answers it (agents' still join).
+          // A person's message never goes to background work at work: a reply turn answers it. An agent's waits for
+          // the end of one that leaves this conversation to the agent's other runs (below).
           message.authorUserId
             ? workTakesPersonMessage(
                 sql`${agentRuns}`,
                 message.authorUserId,
                 sql`${message.meta?.replyToWorkId ?? null}::text`,
               )
-            : workKeepsThread(sql`${agentRuns}`),
+            : fromAgent
+              ? undefined
+              : keepsThread,
           // In a DM the main timeline is one conversation; each thread (a mission's) is its own.
           sql`(${joinsRun(sql`${agentRuns}`, { thread: threadRootId })} or ${
             !main
@@ -211,14 +221,15 @@ export async function startOrJoinRun(
             select 1 from channels c where c.id = ${message.channelId}::uuid and c.kind = 'dm'))`
           }
             or ${
-              options.joinChannelRun && main
+              (options.joinChannelRun || fromAgent) && main
                 ? sql`(${agentRuns.status} in ('queued', 'running') and ${joinsRun(sql`${agentRuns}`, main)})`
                 : sql`false`
             }
             or ${waitingForComputer})`,
         ),
       )
-      .orderBy(sql`${agentRuns.createdAt} desc`)
+      // A run at work takes it before background work it would wait for.
+      .orderBy(sql`${keepsThread} desc`, sql`${agentRuns.createdAt} desc`)
       .limit(10);
     for (const run of active) {
       if (
@@ -227,6 +238,13 @@ export async function startOrJoinRun(
         !(await mayJoin(tx, message, run.id))
       )
         continue;
+      if (!run.keepsThread) {
+        // Background work that leaves this conversation to the agent's other runs: an agent's message waits for its
+        // end, then gets a run of its own that reads what the work did, instead of a second one working beside it. A
+        // person's Continuar never waits.
+        if (!options.granted && (await waitOnRun(tx, run.id, message.id))) return { joined: run.id, waits: true };
+        continue;
+      }
       if (!(await queueOnRun(tx, run.id, message.id))) break;
       if (run.waitingForComputer && message.hop >= 1) {
         // An agent's message keeps its depth: the run's replies carry its hop, so the hop limit still holds.

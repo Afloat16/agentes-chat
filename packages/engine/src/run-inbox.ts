@@ -132,6 +132,23 @@ export async function queueOnRun(tx: Executor, runId: string, messageId: string)
 }
 
 /**
+ * Keeps a message for after the run's task (`afterMessageIds`), never read by its steps, only while the run is still
+ * active: its end hands it on to a run of its own (`takeToHandOn`). Idempotent. False: the run ended.
+ */
+export async function waitOnRun(tx: Executor, runId: string, messageId: string): Promise<boolean> {
+  const kept = await tx
+    .update(agentRuns)
+    .set({
+      afterMessageIds: sql`case when ${messageId}::uuid = any(${agentRuns.afterMessageIds})
+        then ${agentRuns.afterMessageIds} else array_append(${agentRuns.afterMessageIds}, ${messageId}::uuid) end`,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(agentRuns.id, runId), inArray(agentRuns.status, [...ACTIVE_RUN_STATUSES])))
+    .returning({ id: agentRuns.id });
+  return kept.length > 0;
+}
+
+/**
  * A separate request sent while the run works (ADR 0112 addendum, `steerHandling` `queue`): out of what its steps read
  * and kept for after its task (`afterMessageIds`), only while it is still unread and the run running. Every ending
  * hands it on with the unread messages (`takeToHandOn`): a run of its own, its own answer. False: read already, or
@@ -651,9 +668,12 @@ async function handOn(
         if (own) await adopt("created" in own ? own.created.id : own.joined, [m.id]);
         continue;
       }
-      // Joined a run that already read its context: the rest go to it too. A new run reads them in its conversation,
-      // but for what it took from outside the thread it answers in: that comes to its inbox.
-      if ("joined" in out || (thread && m.id !== thread && m.threadId !== thread)) await queueOnRun(tx, taker, m.id);
+      // Joined a run that already read its context: the rest go to it too, or wait with the first for the end of the
+      // background work it waits for (`waits`). A new run reads them in its conversation, but for what it took from
+      // outside the thread it answers in: that comes to its inbox.
+      if ("joined" in out && out.waits) await waitOnRun(tx, taker, m.id);
+      else if ("joined" in out || (thread && m.id !== thread && m.threadId !== thread))
+        await queueOnRun(tx, taker, m.id);
       taken.push(m.id);
     }
     await adopt(taker, taken);

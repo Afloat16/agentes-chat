@@ -241,6 +241,11 @@ export const cutTextEnd = (text: string, max: number) =>
 /** `text` matched literally inside a `RegExp`. */
 export const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** The alert and pull request numbers a text names ("#4120", "PR 77", "alerta 4120", "…/pull/77"), each once. */
+export const numberRefs = (text: string): string[] => [
+  ...new Set([...text.matchAll(/(?:#|\b(?:alerta?s?|prs?|pull)[\s/#:-]*)(\d{2,})\b/gi)].map((m) => m[1] ?? "")),
+];
+
 const foldedUnits = new Map<string, string>();
 /**
  * `text` without accents ("Preço" → "Preco") and of the same length: a unit whose base letter isn't one unit (a Hangul

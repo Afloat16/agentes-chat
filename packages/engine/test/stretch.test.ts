@@ -366,6 +366,11 @@ test("a person's message read mid-run sets hop 1 and a new stretch: the count st
       body: "@theo sua vez",
     });
     await startOrJoinRun(tx, m, theo.id, "mention");
+    // Its reply ends Ada's run: what Theo says next starts one of hers, not her turn at work.
+    await tx
+      .update(schema.agentRuns)
+      .set({ status: "done", finishedAt: new Date() })
+      .where(eq(schema.agentRuns.id, adaAt?.id ?? ""));
     return m;
   });
   const [theoRun] = await f.db
