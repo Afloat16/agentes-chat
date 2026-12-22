@@ -1417,6 +1417,64 @@ test.if(posix)(
   },
 );
 
+test.if(posix)(
+  "onParked: a process between turns, never one with a turn, with work of the agent's or gone",
+  async () => {
+    const said: number[][] = [];
+    /** Whether the CLI had a turn each time. */
+    const during: boolean[] = [];
+    const { m, spawns, turn } = setup({
+      onParked: (pids) => {
+        said.push(pids);
+        during.push(Boolean(m.process(AGENT.id, SESSION(1))?.turn));
+      },
+    });
+    await turn(1, "first");
+    const pid = spawns()[0]?.pid ?? 0;
+    expect(said).toEqual([[pid]]);
+    // Off the list before the turn's prompt is written to it.
+    const proc = m.process(AGENT.id, SESSION(1));
+    if (!proc) throw new Error("no process");
+    const write = proc.write.bind(proc);
+    const atWrite: unknown[] = [];
+    proc.write = (text) => {
+      atWrite.push(said.at(-1));
+      write(text);
+    };
+    await turn(2, "second");
+    expect(atWrite).toEqual([[]]);
+    expect(said).toEqual([[pid], [], [pid]]);
+    // A dev server keeps it off after the turn.
+    await turn(3, "SERVE the app");
+    expect(said.slice(3)).toEqual([[]]);
+    expect(during).toEqual([false, false, false, false]);
+    expect(proc.holdsWork).toBe(true);
+    await turn(4, "UNSERVE");
+    expect(said.slice(4)).toEqual([[pid]]);
+    process.kill(pid, "SIGKILL");
+    await waitFor(() => said.length === 6);
+    expect(said[5]).toEqual([]);
+    // A background turn's one-shot is never listed.
+    await turn(5, "routine", { keepAlive: false });
+    expect(said).toHaveLength(6);
+  },
+);
+
+test.if(posix)("onParked: a turn the CLI starts by itself takes it off the list until that turn ends", async () => {
+  const said: number[][] = [];
+  const { m, turn } = delegatedSetup({}, { onParked: (pids) => said.push(pids) });
+  await turn(1, "hi");
+  const proc = m.process(AGENT.id, SESSION(1));
+  const pid = proc?.child.pid ?? 0;
+  m.toolNotice(AGENT.id, shell("running"));
+  expect(said).toEqual([[pid], []]);
+  m.toolNotice(AGENT.id, shell("completed"));
+  expect(said).toHaveLength(2);
+  await waitFor(() => proc?.ownTurns === 1);
+  await waitFor(() => said.length === 3);
+  expect(said[2]).toEqual([pid]);
+});
+
 test.if(posix)("reclaimIdle: the least recently used idle process closes, and resolves once it exited", async () => {
   const { m, turn } = setup({ maxProcesses: 3 });
   for (const n of [1, 2, 3]) await turn(n, `t${n}`, { session: { id: SESSION(n), resume: false } });

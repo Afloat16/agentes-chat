@@ -114,6 +114,7 @@ export interface AccountBrainsOptions {
   recheck: () => Promise<void>;
   idleMs?: number;
   maxProcesses?: number;
+  onParked?: (pids: number[]) => void;
   log?: (line: string) => void;
   /** Tests. */
   stores?: string;
@@ -135,6 +136,7 @@ export class AccountBrains {
       ...(o.idleMs !== undefined ? { idleMs: o.idleMs } : {}),
       ...(o.maxProcesses !== undefined ? { maxProcesses: o.maxProcesses } : {}),
       ...(o.deltaMs !== undefined ? { deltaMs: o.deltaMs } : {}),
+      ...(o.onParked ? { onParked: o.onParked } : {}),
       ...(o.log ? { log: o.log } : {}),
     });
   }

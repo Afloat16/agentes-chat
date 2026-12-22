@@ -1401,6 +1401,8 @@ export class ClaudeProcess {
    * back. Anything it names kills the process at once and is the turn's answer (`breach`).
    */
   lock: ((init: Record<string, unknown>) => string | null) | null = null;
+  /** It printed a line while no turn listened, already read: whether it holds work may have changed. */
+  onIdleLine: (() => void) | null = null;
   /** Each `system` `init`, read: the tools of the owner's servers it lists (`localToolsOf`). */
   onInit: ((init: Record<string, unknown>) => void) | null = null;
   breach: string | null = null;
@@ -1513,6 +1515,10 @@ export class ClaudeProcess {
         if (line.includes('"task_')) this.noteTask(line);
         if (this.lineHandler) this.lineHandler(line);
         else this.noteIdle(line);
+      });
+      // After the reader above, whichever way it returned.
+      (rl as unknown as EventEmitter).on("line", () => {
+        if (!this.lineHandler) this.onIdleLine?.();
       });
     }
     const decoder = new ConsoleDecoder();
@@ -2203,6 +2209,8 @@ export interface BrainManagerOptions {
   maxProcesses?: number;
   /** Whether the computer has room for a ready process now (`readyRoom`); none without it. */
   readyRoom?: () => boolean;
+  /** The pids of the processes that only wait for their next turn (`ParkedClis`), all of them, on each change. */
+  onParked?: (pids: number[]) => void;
   /** Tests: the awake time idle processes are measured in. */
   clock?: Pick<AwakeClock, "read">;
   deltaMs?: number;
@@ -2429,6 +2437,8 @@ export class BrainManager {
   /** Claude Code versions that left a control request of ours unanswered: they get a new process at once instead. */
   private readonly silentControls = new Set<string>();
   private closed = false;
+  /** The pids `onParked` last heard. */
+  private parked: number[] = [];
   /** The accounts its agent thinks with, as root last said (`keepAccount`); undefined: not said. */
   private keep: ReadonlySet<string> | undefined;
   /** The same per agent, where one manager runs several agents' CLIs (root's). */
@@ -2732,7 +2742,10 @@ export class BrainManager {
   toolNotice(agentId: string, n: ToolNotice) {
     const key = brainKey(agentId, n.session);
     const live = this.live.get(key);
-    if (live && !live.proc.exited) return live.proc.toolNotice(n);
+    if (live && !live.proc.exited) {
+      live.proc.toolNotice(n);
+      return this.noteParked();
+    }
     if (n.status === "running") return;
     const held = this.notices.get(key) ?? [];
     if (held.length >= NOTICES_KEPT || (!held.length && this.notices.size >= NOTICE_SESSIONS_KEPT)) return;
@@ -2836,11 +2849,29 @@ export class BrainManager {
     const prev = this.chains.get(key) ?? Promise.resolve();
     const run = prev.catch(() => undefined).then(() => next(key));
     this.chains.set(key, run);
+    this.noteParked();
     try {
       return await run;
     } finally {
       if (this.chains.get(key) === run) this.chains.delete(key);
+      this.noteParked();
     }
+  }
+
+  /**
+   * Says which processes only wait for their next turn, when that changed. Every turn, warm start and switch of a
+   * process runs in its session's queue, so one leaves the list before anything is written to it.
+   */
+  private noteParked() {
+    if (!this.opts.onParked) return;
+    const now = [...this.live.values()].flatMap((l) =>
+      l.persistent && !l.busy && !this.chains.has(l.key) && !l.proc.exited && !l.proc.holdsWork && l.proc.child.pid
+        ? [l.proc.child.pid]
+        : [],
+    );
+    if (now.join() === this.parked.join()) return;
+    this.parked = now;
+    this.opts.onParked(now);
   }
 
   /**
@@ -3770,6 +3801,7 @@ export class BrainManager {
     // Compacted in an earlier process that closed or crashed before the next turn read the conversation again.
     if (resume && started.kept && existsSync(compactedMark(keptSystem))) proc.parser.compacted = true;
     proc.parser.onCompacted = () => this.keepCompacted(live);
+    proc.onIdleLine = () => this.noteParked();
     if (persistent) this.live.set(key, live);
     // Crashed while idle: forgotten; the next turn starts it again (resumed).
     proc.onExit(() => {
@@ -3948,6 +3980,7 @@ export class BrainManager {
     if (this.live.get(live.key) === live) {
       this.live.delete(live.key);
       this.noteGone(live.key, cause);
+      this.noteParked();
     }
     if (live.ready && this.ready.get(live.agentId) === live.key.slice(live.agentId.length + 1))
       this.ready.delete(live.agentId);

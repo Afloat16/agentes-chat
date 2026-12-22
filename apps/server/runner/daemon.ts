@@ -194,6 +194,7 @@ import { type CachedLogo, logoDataUrl, readCachedLogo, removeCachedLogo, syncOrg
 import { fullDiskAccess, PERMISSION_NEEDS_FILE, PermissionNeeds, screenAllowed, screenShimDir } from "./os-permissions";
 import { type DeviceGrant, devicePair, type FetchFn, LINK_CODE, PairingError, uniqueWorkspace } from "./pairing";
 import { ackPark, takePark } from "./park";
+import { ParkedClis, parkedClis } from "./parked-clis";
 import { agentId8, agentWorkspace } from "./paths";
 import { iphonesWifiFileOf, PhoneManager, type PhoneManagerOptions } from "./phones";
 import { agentSecrets, secretValue } from "./secrets";
@@ -683,6 +684,8 @@ export class RunnerDaemon implements RequestObserver {
   private readonly permissionNeeds: PermissionNeeds;
   /** System mode under systemd: the agents' holds (ADR 0176), which outlive sessions and this process. */
   private holds: Holds | null = null;
+  /** System mode under systemd: `parked-clis.json`. */
+  private parkedClis: ParkedClis | null = null;
   /** An operator's standby is in force (ADR 0176): no link to the server, everything else runs. */
   private standby = false;
   /** The last standby ask answered (`standby-ack.json`). */
@@ -1862,6 +1865,8 @@ export class RunnerDaemon implements RequestObserver {
               ],
               log,
             });
+      if (!this.opts.workers && systemdBooted()) this.parkedClis ??= new ParkedClis({ home, log });
+      const parked = this.parkedClis;
       supervisor = new Supervisor({
         home,
         requireRootBroker: !this.opts.workers,
@@ -1911,6 +1916,7 @@ export class RunnerDaemon implements RequestObserver {
         views,
         state: () => this.workerState(),
         relayed: this.relayed,
+        ...(parked ? { parked } : {}),
         log,
       });
       // The locks need logind (systemd), and each agent its own user to take them as.
@@ -1940,6 +1946,7 @@ export class RunnerDaemon implements RequestObserver {
           recheck: () => this.recheckSharedLogin(),
           idleMs: (config.brainIdleMinutes ?? DEFAULT_LIMITS.brainIdleMinutes) * 60_000,
           maxProcesses: config.brainMaxProcesses ?? DEFAULT_LIMITS.brainMaxProcesses,
+          ...(parked ? { onParked: (pids) => parked.set("", parkedClis(pids)) } : {}),
           log,
         });
       }
@@ -2547,6 +2554,7 @@ export class RunnerDaemon implements RequestObserver {
     s.tasks.close();
     s.brains.close();
     s.accountBrains?.brains.close();
+    this.parkedClis?.clear();
     s.codexApp.close();
     await s.browser.close().catch(() => undefined);
     await s.mcp.close().catch(() => undefined);

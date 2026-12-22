@@ -43,6 +43,7 @@ import type { RequestScope } from "./handlers";
 import { readJson, writeJson } from "./json-file";
 import { readLines } from "./lines";
 import { type NetworkConfig, networkConfig, networkKey } from "./network-state";
+import { type ParkedCli, type ParkedClis, parseParked } from "./parked-clis";
 import { PULL_TIMEOUT_MS } from "./pull";
 import { type FetchLike, UPLOAD_TIMEOUT_MS, uploadUrl } from "./push";
 import type { ScopeKind } from "./scope-gate";
@@ -313,6 +314,8 @@ export type WorkerLinkFrame =
   | ({ type: "tool.notice" } & ToolNotice)
   /** From the worker: its process `pid`, held until the answer, into the agent's slice for `kind` (`scope-gate.ts`). */
   | { type: "scope.enter"; enterId: string; pid: number; kind: ScopeKind }
+  /** From the worker: its AI CLIs that only wait for their next turn (`ParkedClis`), all of them, on each change. */
+  | { type: "brain.parked"; clis: ParkedCli[] }
   /** To the worker: it is there, or why not (it starts where it is either way). */
   | { type: "scope.entered"; enterId: string; error?: string }
   /** From the worker: one of the computer's clone slots (ADR 0116), until it sends `clone.release`. */
@@ -423,6 +426,8 @@ export interface SupervisorOptions {
   reclaimMs?: number;
   /** What root relayed, `relayed.json` (the live view of the agents' browsers is counted here). */
   relayed?: RelayCount;
+  /** System mode under systemd: `parked-clis.json`. */
+  parked?: Pick<ParkedClis, "set">;
   /** Tests: where processes are read (`/proc`), and how systemd is asked to move one. */
   proc?: string;
   busctl?: (args: string[]) => Promise<{ code: number; output: string }>;
@@ -482,6 +487,8 @@ interface Worker {
   grokAuths: Set<string>;
   /** When it asked for its processes to be moved, in the last minute (`scope.enter`). */
   enters: number[];
+  /** What it last said of its parked CLIs (`brain.parked`). */
+  parked: ParkedCli[];
   /** Its clone slots, by its id (`release` once it has one): a worker that stops gives them back. */
   slots: Map<string, { release?: () => void }>;
   /** `brain.reclaim`s it hasn't answered, by this side's id. */
@@ -633,6 +640,7 @@ export class Supervisor {
         settle: (outcome) => {
           if (w.inflight.get(id) !== entry) return;
           w.inflight.delete(id);
+          if (req.op === "brain.turn") this.noteParked(w);
           scope.signal.removeEventListener("abort", onAbort);
           if (!outcome.ok) reject(outcome.error);
           else if (worker < 10 || !isObject(outcome.data)) resolve(outcome.data);
@@ -643,6 +651,7 @@ export class Supervisor {
         },
       };
       w.inflight.set(id, entry);
+      if (req.op === "brain.turn") this.noteParked(w);
       scope.signal.addEventListener("abort", onAbort, { once: true });
       this.send(w, { ...req, type: "request", id, ...(grant ? { grant } : {}) } as ServerFrame);
     });
@@ -1162,6 +1171,7 @@ export class Supervisor {
         codexAuths: new Set(),
         grokAuths: new Set(),
         enters: [],
+        parked: [],
         slots: new Map(),
         reclaims: new Map(),
         hosted: new Set(),
@@ -1298,6 +1308,8 @@ export class Supervisor {
       true,
     );
     this.endShows(w, "The agent's worker stopped on this computer. Try again.");
+    w.parked = [];
+    this.noteParked(w);
     for (const slot of w.slots.values()) slot.release?.();
     w.slots.clear();
     w.attempt = retired || Date.now() - w.startedAt >= WORKER_STABLE_MS ? 0 : w.attempt + 1;
@@ -1570,6 +1582,12 @@ export class Supervisor {
       );
       return;
     }
+    // Its CLIs outlive its session too.
+    if (f?.type === "brain.parked") {
+      w.parked = parseParked(f.clis);
+      this.noteParked(w);
+      return;
+    }
     // A clone outlives the worker's session (ADR 0116): its slot and its cache too.
     if (f?.type === "clone.slot") return this.cloneSlot(w, typeof f.slotId === "string" ? f.slotId.slice(0, 64) : "");
     if (f?.type === "clone.release") {
@@ -1706,6 +1724,12 @@ export class Supervisor {
           })
         : this.upload(req, body, f, e.scope.signal);
     void reply.then((r) => this.send(w, { type: "upload.reply", uploadId, ...r }));
+  }
+
+  /** While a turn runs in the worker none of its CLIs is parked: root knows before the worker does. */
+  private noteParked(w: Worker) {
+    const turn = [...w.inflight.values()].some((e) => e.req.op === "brain.turn");
+    this.opts.parked?.set(w.user.id, turn ? [] : w.parked, w.user.uid);
   }
 
   /**
