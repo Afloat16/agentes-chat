@@ -215,6 +215,12 @@ const hitColumns = {
 };
 type HitRow = { [K in keyof typeof hitColumns]: (typeof t.$inferSelect)[K] };
 
+/** Whether every document has its folded words stored. */
+const allStored = async (db: Database) =>
+  rowsOf<{ ok: boolean }>(
+    await db.execute(sql`select not exists (select 1 from ${t} where ${t.foldTsv} is null) as ok`),
+  )[0]?.ok === true;
+
 /**
  * Fills `fold_tsv` on rows from before migration 0443, a batch at a time (the trigger computes it on any write of
  * `title`). Rows written meanwhile already have it and are skipped. Returns how many it filled.
@@ -232,7 +238,8 @@ export async function backfillFoldedSearch(db: Database, batch = 500, minPauseMs
         select ${t.id} from ${t} where ${t.foldTsv} is null order by ${t.id} limit ${batch})
         and ${t.foldTsv} is null returning 1`),
     );
-    if (rows.length === 0) return filled;
+    // An empty batch may be one another process filled while this one waited for its rows: only no row left is the end.
+    if (rows.length === 0 && (await allStored(db))) return filled;
     filled += rows.length;
     await Bun.sleep(Math.max(minPauseMs, Date.now() - started));
   }
@@ -288,11 +295,7 @@ export function createPostgresSearchResolver(
   const trigrams = once(sql`select true as ok from pg_extension where extname = 'pg_trgm'`);
   // Asked again until the backfill is done: until then, rows without stored words are matched on their text.
   let allFolded = false;
-  const folded = async () =>
-    (allFolded ||=
-      rowsOf<{ ok: boolean }>(
-        await db.execute(sql`select not exists (select 1 from ${t} where ${t.foldTsv} is null) as ok`),
-      )[0]?.ok === true);
+  const folded = async () => (allFolded ||= await allStored(db));
   /** The documents `ranked` finds (their `id`s, a few dozen at most), by `order` of its columns, in one statement. */
   const rowsOfRanked = (on: Executor, ranked: SQL, order: SQL): Promise<HitRow[]> =>
     on.select(hitColumns).from(t).innerJoin(sql`(${ranked}) ranked`, sql`${t.id} = ranked.id`).orderBy(order).execute();

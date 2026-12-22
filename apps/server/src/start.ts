@@ -662,8 +662,9 @@ async function boot(
       },
     },
     // Search's stored folded words for rows from before migration 0443. Last: on a big database it takes a while.
+    // Numbered: under its first name it could be recorded as done with rows left.
     {
-      name: "search-fold-tsv",
+      name: "search-fold-tsv-2",
       once: true,
       run: async () => {
         const filled = await backfillFoldedSearch(database.db);
