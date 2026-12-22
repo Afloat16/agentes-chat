@@ -70,6 +70,8 @@ const SPEAKING_HOLD_MS = 300;
  */
 const MIC_TRIES = 3;
 const MIC_RETRY_MS = 400;
+/** Signaling writes have no deadline of their own: a join still unanswered after this failed, never a wait for good. */
+export const OPEN_LIMIT_MS = 30_000;
 /** Quarter, half and full size: each viewer gets the layer its tile needs. */
 const CAMERA_LAYERS: LayerSpec[] = [
   { rid: "q", scaleResolutionDownBy: 4, maxBitrate: 150_000 },
@@ -361,9 +363,10 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
     void ctx?.close().catch(() => {});
   };
 
+  let openTimer: ReturnType<typeof setTimeout> | undefined;
   try {
     const pending = list;
-    session = await openSfu<MediaStreamTrack>(
+    const opening = openSfu<MediaStreamTrack>(
       {
         media: options.media,
         createPeer: (iceServers) => {
@@ -377,11 +380,23 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
       },
       { mic: firstMic ? (firstMic.filter?.track ?? firstMic.raw) : null },
     );
+    session = await Promise.race([
+      opening,
+      new Promise<never>((_, reject) => {
+        openTimer = setTimeout(() => {
+          // Answered after all, it holds a seat nobody is in.
+          void opening.then((late) => late.close()).catch(() => {});
+          reject(new CallMediaError("connect"));
+        }, OPEN_LIMIT_MS);
+      }),
+    ]);
     if (pending.version >= 0) session.apply(pending);
   } catch {
     if (firstMic) dropMic(firstMic.raw, firstMic.filter, null);
     cleanup();
     throw new CallMediaError("connect");
+  } finally {
+    clearTimeout(openTimer);
   }
   const s = session;
   list = s.list;
@@ -394,32 +409,47 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
    * My microphone opened again (another device picked, one unplugged, the suppression changed) and swapped into the
    * call in place, with no new offer: the old one stops only once the new one goes out.
    */
-  let moving: Promise<OpenedMic> | null = null;
-  const moveMic = async (): Promise<OpenedMic | null> => {
+  const reopenMic = async (): Promise<OpenedMic | null> => {
     const old = local.mic;
-    if (!old) return null;
-    if (moving) return moving;
-    const run = (async () => {
-      const oldFilter = filter;
-      const oldCopy = micCopy;
-      const next = await openMic();
-      next.raw.enabled = old.enabled;
-      try {
-        await s.replace("mic", next.filter?.track ?? next.raw);
-      } catch (error) {
-        dropMic(next.raw, next.filter, null);
-        throw error;
-      }
-      takeMic(next);
-      dropMic(old, oldFilter, oldCopy);
-      return next;
-    })();
-    moving = run;
-    try {
-      return await run;
-    } finally {
-      moving = null;
+    if (!old || leaving) return null;
+    const oldFilter = filter;
+    const oldCopy = micCopy;
+    const next = await openMic();
+    if (leaving) {
+      dropMic(next.raw, next.filter, null);
+      return null;
     }
+    next.raw.enabled = old.enabled;
+    try {
+      await s.replace("mic", next.filter?.track ?? next.raw);
+    } catch (error) {
+      dropMic(next.raw, next.filter, null);
+      throw error;
+    }
+    takeMic(next);
+    dropMic(old, oldFilter, oldCopy);
+    return next;
+  };
+  let moving: Promise<OpenedMic | null> | null = null;
+  let movingNext: Promise<OpenedMic | null> | null = null;
+  /**
+   * Asked while one is opening, it opens again after it: the one on its way may be the very device just unplugged, or
+   * the one picked before.
+   */
+  const moveMic = (): Promise<OpenedMic | null> => {
+    if (moving) {
+      movingNext ??= moving
+        .catch(() => {})
+        .then(() => {
+          movingNext = null;
+          return moveMic();
+        });
+      return movingNext;
+    }
+    moving = reopenMic().finally(() => {
+      moving = null;
+    });
+    return moving;
   };
   /** No microphone at all any more: off, as if muted, until the person turns it on again. */
   const micLost = () => {
@@ -453,18 +483,18 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
     })
     .catch(() => {});
   const onDevices = () => {
-    const mic = local.mic;
-    if (!mic) return;
     void navigator.mediaDevices
       ?.enumerateDevices?.()
       .then((all) => {
+        // Read now, not when the devices changed: a move that ended meanwhile may have opened the old one.
+        const mic = local.mic;
+        if (!mic) return;
         const mine = mic.getSettings?.() ?? {};
         const inputs = all.filter((d) => d.kind === "audioinput");
         const list = micListKey(all);
         const changed = list !== micList;
         micList = list;
         const gone = !!mine.deviceId && !inputs.some((d) => d.deviceId === mine.deviceId);
-        if (local.mic !== mic) return;
         // Lost before (unplugged, nothing to move to): the same device plugged back keeps its id, so only this tells.
         if (mic.readyState === "ended") return recoverMic(mic, () => {});
         if (gone) return recoverMic(mic, micLost);
@@ -693,9 +723,14 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
         if (!cutout) return;
         await s.replace("camera", raw);
         dropCutout();
+      } else if (next.kind === "blur" && cutout?.kind === "blur") {
+        // Another strength is one number for the running cut-out. A new one loads its model and draws its first
+        // picture on the page's own thread, which stops the page meanwhile.
+        await cutout.switchTo(next);
+        return;
       } else {
         // What goes out now (the plain camera, or the last background) keeps going until the new cut-out has its
-        // first picture, then the sent track is swapped: switching a running cut-out in place froze the camera.
+        // first picture, then the sent track is swapped: switching a running one to a picture froze the camera.
         const old = cutout;
         const cut = await cutoutFor(raw);
         if (!cut) return;

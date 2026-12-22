@@ -108,6 +108,8 @@ const FIRST_FRAME_MS = 8_000;
 export interface Cutout {
   /** The camera with `background` behind the person, already drawing. */
   track: MediaStreamTrack;
+  /** What it draws behind the person now. */
+  readonly kind: "blur" | "art";
   switchTo(background: Exclude<CallBackground, { kind: "off" }>): Promise<void>;
   stop(): Promise<void>;
 }
@@ -139,7 +141,7 @@ export async function startCutout(
     const track = processor.processedTrack;
     if (!track) throw new BackgroundError(new Error("no processed track"));
     await firstFrame(track);
-    return { track, stop, switchTo: async (next) => processor.switchTo(await modeOf(next)) };
+    return { track, kind: background.kind, stop, switchTo: async (next) => processor.switchTo(await modeOf(next)) };
   } catch (error) {
     await stop().catch(() => {});
     throw error instanceof BackgroundError ? error : new BackgroundError(error);

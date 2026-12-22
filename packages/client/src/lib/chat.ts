@@ -61,8 +61,11 @@ export const runAround = (run: RunPosition, aboveHangs: boolean, hangs: boolean)
 
 /** Close enough to the bottom to keep following new messages. */
 export const NEAR_BOTTOM_PX = 120;
-export const nearBottom = (el: { scrollHeight: number; scrollTop: number; clientHeight: number }) =>
-  el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
+/** `within`: for a box too short for the conversation's distance, which would count all of it as its bottom. */
+export const nearBottom = (
+  el: { scrollHeight: number; scrollTop: number; clientHeight: number },
+  within = NEAR_BOTTOM_PX,
+) => el.scrollHeight - el.scrollTop - el.clientHeight < within;
 /** More than one screen of conversation below what is shown: the round "to the latest" button appears. */
 export const screenAboveEnd = (distanceFromEnd: number, viewport: number) => distanceFromEnd > viewport;
 

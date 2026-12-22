@@ -5,6 +5,7 @@
  * on every display frame: each frame asked of the browser (120 a second on a fast screen) is compositor work too.
  * The rooms' code loads the first time a camera shows.
  */
+import { pageHidden } from "../sight";
 import type { CameraFrame } from "./draw";
 import { HAND_UP_MS } from "./hand";
 
@@ -66,7 +67,7 @@ export function loadCamera(): Promise<void> {
 
 function frame() {
   timer = undefined;
-  if (cams.size === 0 || !draw || document.hidden) return;
+  if (cams.size === 0 || !draw || pageHidden()) return;
   const still = reduced();
   const now = performance.now();
   let wait = Number.POSITIVE_INFINITY;

@@ -7,6 +7,7 @@ import type { CallRecapCard, Message, SocketFactory } from "@agenteschat/client"
 import { formatTime } from "@agenteschat/client/lib/format";
 import { type SoundName, setSoundPlayer } from "@agenteschat/client/lib/sounds";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { popOutKind } from "../src/calls/pop-out";
 import { openMenu } from "./catalog";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, fakeBrowserOf, GENERAL_ID, NOW, ORG_ID, seedState } from "./fake-api";
 import { fakeSockets } from "./fake-socket";
@@ -513,6 +514,21 @@ describe("calls in a conversation", () => {
     expect(callPage().queryByRole("button", { name: "Abrir em janela" })).toBeNull();
   });
 
+  test("in the desktop app a call pops out only where the app floats it without stopping, never in a browser window", () => {
+    const win = window as { __agentesDesktop?: unknown };
+    Object.defineProperty(window, "documentPictureInPicture", { configurable: true, value: { window: null } });
+    try {
+      expect(popOutKind()).toBe("window");
+      win.__agentesDesktop = { version: "0.9.21", callFloat: true };
+      expect(popOutKind()).toBeNull();
+      win.__agentesDesktop = { version: "0.9.22", callFloat: 2 };
+      expect(popOutKind()).toBe("desktop");
+    } finally {
+      delete win.__agentesDesktop;
+      Reflect.deleteProperty(window, "documentPictureInPicture");
+    }
+  });
+
   test("a screen someone shares takes the main tile, everyone else a strip under it; mine does too", async () => {
     await open(withCall(seedState(), { screens: ["u:u-joao"] }, [ADA_ID], ["u-joao"]));
     await click(screen().getByRole("button", { name: "Entrar" }));
@@ -610,6 +626,45 @@ describe("calls in a conversation", () => {
     } finally {
       if (tall) Object.defineProperty(HTMLElement.prototype, "scrollHeight", tall);
       else delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
+    }
+  });
+
+  test("new captions leave someone reading earlier ones where they are, and follow again from the end", async () => {
+    const line = (i: number) => ({ id: `k${i}`, speaker: `a:${ADA_ID}`, text: `Linha ${i}`, final: true, lang: "pt" });
+    const sizes = { scrollHeight: 600, clientHeight: 120 };
+    const own = Object.keys(sizes).map(
+      (name) => [name, Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)] as const,
+    );
+    for (const [name, size] of Object.entries(sizes))
+      Object.defineProperty(HTMLElement.prototype, name, {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.classList.contains("call-captions") ? size : 0;
+        },
+      });
+    try {
+      await open(withCall(seedState(), { captions: [line(0), line(1)] }));
+      await click(screen().getByRole("button", { name: "Entrar" }));
+      await click(within(stage()).getByRole("button", { name: "Legendas" }));
+      const box = within(stage()).getByRole("region", { name: "Legendas" });
+      const scrollTo = async (top: number) => {
+        box.scrollTop = top;
+        await act(async () => void fireEvent.scroll(box));
+      };
+      const say = async (i: number) => {
+        await act(async () => fakeMediaRooms.at(-1)?.caption(line(i)));
+      };
+      // Two lines up.
+      await scrollTo(440);
+      await say(2);
+      expect(box.scrollTop).toBe(440);
+      await scrollTo(480);
+      await say(3);
+      expect(box.scrollTop).toBe(600);
+    } finally {
+      for (const [name, was] of own)
+        if (was) Object.defineProperty(HTMLElement.prototype, name, was);
+        else Reflect.deleteProperty(HTMLElement.prototype, name);
     }
   });
 
@@ -1164,6 +1219,42 @@ describe("calls in a conversation", () => {
     expect(mini.style.left).toBe("16px");
     expect(mini.style.top).toBe(`${kept.y}px`);
     localStorage.removeItem("agentes.call.mini");
+  });
+
+  test("a join that never finishes can be left from the call's page, and its seat goes", async () => {
+    const state = withCall(seedState(), { hang: true });
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const leave = within(stage()).getByRole("button", { name: "Sair" }) as HTMLButtonElement;
+    expect(leave.disabled).toBe(false);
+    expect((within(stage()).getByRole("button", { name: "Silenciar" }) as HTMLButtonElement).disabled).toBe(true);
+    await click(leave);
+    expect(state.calls.filter((c) => c.method === "calls.leave")).toHaveLength(1);
+    expect(conversation().getByRole("button", { name: "Entrar" })).toBeTruthy();
+  });
+
+  test("leaving before the server answered the join lets its seat go once it does", async () => {
+    const state = withCall(seedState());
+    const api = createFakeApi(state);
+    const start = api.calls.start;
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    api.calls.start = async (...args) => {
+      await held;
+      return start(...args);
+    };
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(6);
+    const rooms = fakeMediaRooms.length;
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    await click(within(stage()).getByRole("button", { name: "Sair" }));
+    await act(async () => answer());
+    await settle(8);
+    expect(fakeMediaRooms).toHaveLength(rooms);
+    expect(state.calls.some((c) => c.method === "calls.leave")).toBe(true);
+    expect(document.querySelector("main.call-page")).toBeNull();
   });
 
   test("no WebRTC here: the way out is the browser, and the call started on the server is left at once", async () => {

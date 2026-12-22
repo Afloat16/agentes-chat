@@ -189,6 +189,9 @@ export function CallDrop({ inline = false }: { inline?: boolean }) {
   );
 }
 
+/** The captions' box is five lines tall: only at its very end does it follow the newest. */
+const CAPTIONS_END_PX = 8;
+
 /**
  * The captions under the tiles: each line the speaker's face, name and words, the newest at the bottom. A line shows
  * as soon as the hearing hears someone speak, with the voice's bars until its first words, and grows while they talk.
@@ -222,7 +225,7 @@ export function CallCaptions() {
       aria-label={t("call.captions")}
       aria-live="polite"
       onScroll={(e) => {
-        pinned.current = nearBottom(e.currentTarget);
+        pinned.current = nearBottom(e.currentTarget, CAPTIONS_END_PX);
       }}
     >
       {captions.map((c) => {
@@ -386,7 +389,8 @@ export function CallControls({
   const handUp = useCallState((x) => x.members.some((m) => m.identity === meId && m.hand !== null));
   const [inviting, setInviting] = useState(false);
   const record = useRecordControl();
-  if (!calls || !callId) return null;
+  const connecting = status === "connecting";
+  if (!calls || (!callId && !connecting)) return null;
   const hasAgent = agentIds !== "";
   const present = new Set(hasAgent ? agentIds.split(" ") : []);
   return (
@@ -425,10 +429,10 @@ export function CallControls({
         onRecord={compact ? undefined : record.onRecord}
         onInvite={compact ? undefined : () => setInviting(true)}
         onLeave={() => calls.leave()}
-        leaving={status === "connecting"}
+        connecting={connecting}
       />
       {record.dialog}
-      {inviting && channelId && (
+      {inviting && callId && channelId && (
         <InviteDialog
           callId={callId}
           channelId={channelId}

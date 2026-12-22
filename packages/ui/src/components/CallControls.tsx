@@ -56,8 +56,8 @@ export interface CallControlsProps {
   /** Left out: no invite button (no agent may be invited). */
   onInvite?: () => void;
   onLeave: () => void;
-  /** Leaving: the leave button spins and every control waits. */
-  leaving?: boolean;
+  /** On the way into the call: every control waits but Leave, the way out of a join that never ends. */
+  connecting?: boolean;
   /** What sits at the bar's start (the call's time). */
   start?: ReactNode;
   /** What sits after leave, in the same row (open the call). */
@@ -91,13 +91,13 @@ export function CallControls({
   onRecord,
   onInvite,
   onLeave,
-  leaving,
+  connecting,
   start,
   end,
   size = "md",
   className,
 }: CallControlsProps) {
-  const toggle = { size, iconOnly: true, disabled: leaving } as const;
+  const toggle = { size, iconOnly: true, disabled: connecting } as const;
   const compact = size === "sm";
   /** A toggle and its chevron joined as one split control, as a desktop meeting app's microphone and camera. */
   const split = (toggle: ReactNode, after: ReactNode) =>
@@ -189,7 +189,7 @@ export function CallControls({
               title={recording === "on" ? (words.stopRecording ?? words.record) : words.record}
               data-recording={recording === "on" ? "" : undefined}
               loading={recording === "starting"}
-              disabled={leaving || recording === "starting"}
+              disabled={connecting || recording === "starting"}
               onClick={onRecord}
             />
           )}
@@ -201,7 +201,7 @@ export function CallControls({
               className="ac-call-controls__icon-narrow"
               aria-label={words.invite}
               title={compact ? words.invite : undefined}
-              disabled={leaving}
+              disabled={connecting}
               onClick={onInvite}
             >
               {words.invite}
@@ -216,7 +216,6 @@ export function CallControls({
             aria-label={words.leave}
             title={compact ? words.leave : undefined}
             icon="leave"
-            loading={leaving}
             onClick={onLeave}
           >
             {words.leave}

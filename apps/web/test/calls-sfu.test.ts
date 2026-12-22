@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -9,7 +9,7 @@ import { CALL_BACKGROUND_KEY, type CallBackground } from "@agenteschat/client/li
 import type { FaceEvent } from "@agenteschat/client/lib/call-faces";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { type CallMedia, CallMediaError, type CallMediaHandlers } from "../src/calls/media";
-import { connectSfu } from "../src/calls/media-sfu";
+import { connectSfu, OPEN_LIMIT_MS } from "../src/calls/media-sfu";
 
 class FakeMediaTrack {
   enabled = true;
@@ -68,6 +68,7 @@ mock.module("../src/calls/backgrounds", () => ({
     cutouts.push(c);
     return {
       track: c.track,
+      kind: background.kind,
       switchTo: async (next: CallBackground) => void c.switched.push(next.id),
       stop: async () => {
         c.stopped = true;
@@ -169,6 +170,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
+const realTimeout = globalThis.setTimeout;
 const settle = () => new Promise((r) => setTimeout(r, 30));
 /** Up to 3 s for `done`: a microphone that won't start is tried again after a growing wait. */
 const until = async (done: () => boolean) => {
@@ -352,6 +354,39 @@ describe("call media through the forwarding unit (web)", () => {
     expect(sent()).toBe(reopened);
     expect(micAsked.length).toBe(asked);
     media.disconnect();
+  });
+
+  test("devices that change while a microphone is still opening open it once more: that one may be the one unplugged", async () => {
+    const { media } = await join([]);
+    const { getUserMedia } = navigator.mediaDevices;
+    let open = () => {};
+    const slow = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    navigator.mediaDevices.getUserMedia = async (c) => {
+      const stream = await getUserMedia(c);
+      await slow;
+      return stream;
+    };
+    try {
+      const sent = () => peers[0]?.transceivers[0]?.sent;
+      sent()?.end();
+      await settle();
+      // Asked for before the system had switched: the old default.
+      const stale = made.at(-1);
+      devices = [{ kind: "audioinput", deviceId: "built-in", groupId: "built-in" }];
+      for (const cb of deviceListeners) cb();
+      const picked = media.setDevice?.("audioinput", "built-in");
+      await settle();
+      open();
+      await picked;
+      expect(stale?.stopped).toBe(true);
+      expect(sent()?.deviceId).toBe("built-in");
+      expect(sent()?.readyState).toBe("live");
+    } finally {
+      navigator.mediaDevices.getUserMedia = getUserMedia;
+      media.disconnect();
+    }
   });
 
   test("strong suppression sends my microphone filtered; off asks for no noise filter", async () => {
@@ -595,6 +630,28 @@ describe("call media through the forwarding unit (web)", () => {
     ).rejects.toEqual(new CallMediaError("connect"));
     expect(made.find((t) => t.id === "my-mic")?.stopped).toBe(true);
   });
+
+  test("a join the server never answers fails with the limit instead of connecting for good, and leaves no mic on", async () => {
+    const wait = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number) =>
+      realTimeout(run, ms === OPEN_LIMIT_MS ? 0 : ms)) as typeof setTimeout);
+    try {
+      const joining = connectSfu(
+        { kind: "sfu", iceServers: [], expiresAt: "2030-01-01T00:00:00Z" },
+        {
+          on: {} as CallMediaHandlers,
+          callId: "call-1",
+          identity: ME,
+          media: () => new Promise(() => {}),
+          events: () => () => {},
+        },
+      );
+      const forGood = new Promise((resolve) => realTimeout(resolve, 1000, "still connecting"));
+      await expect(Promise.race([joining, forGood])).rejects.toEqual(new CallMediaError("connect"));
+      expect(made.find((t) => t.id === "my-mic")?.stopped).toBe(true);
+    } finally {
+      wait.mockRestore();
+    }
+  });
 });
 
 /** Someone's tile as the media builds it, from the marks the service keeps. */
@@ -735,10 +792,16 @@ describe("camera backgrounds on the forwarding unit's media (web)", () => {
     await media.setCamera(true);
     expect(sending()).toBe("sky-on-my-camera-2");
 
+    // Another strength of the blur is the running cut-out's own number: no new one, which stops the page as it starts.
+    await media.setBackground({ id: "blur-light", kind: "blur", radius: 5 });
+    await media.setBackground({ id: "blur-strong", kind: "blur", radius: 16 });
+    expect(sending()).toBe("blur-light-on-my-camera-3");
+    expect(cutouts[3]).toMatchObject({ switched: ["blur-strong"], stopped: false });
+
     await media.setBackground({ id: "off", kind: "off" });
     expect(sending()).toBe("my-camera");
     expect(myTile(media)).toBe("my-camera");
-    expect(cutouts[2]?.stopped).toBe(true);
+    expect(cutouts[3]?.stopped).toBe(true);
     media.disconnect();
   });
 });

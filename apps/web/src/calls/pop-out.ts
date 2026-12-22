@@ -18,14 +18,18 @@ const documentPip = (): DocumentPip | null =>
     ? ((window as { documentPictureInPicture?: DocumentPip }).documentPictureInPicture ?? null)
     : null;
 
-/** The desktop app floats its window for a call (`callFloat` in `window.__agentesDesktop`); older apps don't. */
+/**
+ * The desktop app floats its window for a call (`callFloat` in `window.__agentesDesktop`). Older apps don't, and those
+ * that say `true` could stop for good doing it with the window maximized or in full screen.
+ */
 export const desktopFloatsCalls = () =>
-  inDesktopApp() && (window as { __agentesDesktop?: { callFloat?: unknown } }).__agentesDesktop?.callFloat === true;
+  inDesktopApp() && (window as { __agentesDesktop?: { callFloat?: unknown } }).__agentesDesktop?.callFloat === 2;
 
 export type PopOutKind = "window" | "desktop" | null;
 
-/** How this device pops a call out, if it can. */
-export const popOutKind = (): PopOutKind => (desktopFloatsCalls() ? "desktop" : documentPip() ? "window" : null);
+/** How this device pops a call out, if it can. The desktop app's web view never opens the browser's window. */
+export const popOutKind = (): PopOutKind =>
+  inDesktopApp() ? (desktopFloatsCalls() ? "desktop" : null) : documentPip() ? "window" : null;
 
 const POP_OUT_EVENT = "agentes:call-pop-out";
 

@@ -71,11 +71,12 @@ describe("CallControls", () => {
     expect(names).toEqual(["Mute", "Leave"]);
   });
 
-  test("leaving: every control waits", () => {
+  test("connecting: every control waits but leave, the way out", () => {
     const { container } = render(
-      <CallControls words={words} muted={false} onMute={noop} onInvite={noop} onLeave={noop} leaving />,
+      <CallControls words={words} muted={false} onMute={noop} onInvite={noop} onLeave={noop} connecting />,
     );
-    for (const b of within(container).getAllByRole("button")) expect((b as HTMLButtonElement).disabled).toBe(true);
+    for (const b of within(container).getAllByRole("button"))
+      expect((b as HTMLButtonElement).disabled).toBe(b.getAttribute("aria-label") !== words.leave);
   });
 
   test("a bar's controls (sm): icons only, each named in its tip, what comes after leave in the same row", () => {

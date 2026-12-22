@@ -233,6 +233,10 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
   const rejoiner = useRef<Rejoiner | null>(null);
   /** Each room this tab connects gets the next number: a room let go of can't move the call any more. */
   const generation = useRef(0);
+  /** Each join gets the next number: one left (or replaced) while it was still connecting stops there. */
+  const joins = useRef(0);
+  /** Joining a call my other device is in: until this one connects, leaving here must not take the seat from it. */
+  const seatElsewhere = useRef(false);
   const onMediaStatus = useRef<(status: CallMediaStatus) => void>(() => {});
   /** The media's own last word was Reconnecting: the browser back online doesn't end the drop by itself. */
   const mediaDown = useRef(false);
@@ -349,6 +353,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       rejoiner.current?.stop();
       rejoiner.current = null;
       generation.current++;
+      joins.current++;
       media.current?.disconnect();
       media.current = null;
       videos.set(null);
@@ -363,7 +368,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
     (reason: "left" | "idle" = "left") => {
       // The call's own workspace: the person may have switched to another one since it started.
       const { callId, orgId: callOrg } = store.get();
-      if (callId) void api.calls.leave(callOrg ?? orgId, callId).catch(() => {});
+      if (callId && !seatElsewhere.current) void api.calls.leave(callOrg ?? orgId, callId).catch(() => {});
       finish(reason);
     },
     [api, finish, orgId, store],
@@ -372,26 +377,33 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
   const start = useCallback(
     async (channelId: string) => {
       const now = store.get();
-      if (now.callId && now.channelId === channelId) return;
+      if (now.channelId === channelId && (now.callId || now.status === "connecting")) return;
       if (now.callId) leave();
+      const mine = ++joins.current;
+      const current = () => mine === joins.current;
+      seatElsewhere.current = false;
       stopVoicePlayback();
       store.set({ ...idleSnapshot(now.audio), orgId, channelId, status: "connecting" });
-      let held = false;
       try {
         const { call, join } = await api.calls.start(orgId, channelId, clientId);
-        held = seatHeld(call, me);
-        if (store.get().channelId !== channelId) {
-          // Left (or moved to another call) while this one was starting.
-          void api.calls.leave(orgId, call.id).catch(() => {});
+        const held = seatHeld(call, me);
+        if (!current()) {
+          // Left (or moved to another call) while this one was starting. Joined again meanwhile, the seat is that
+          // join's.
+          const s = store.get();
+          const again = s.channelId === channelId && (s.callId !== null || s.status === "connecting");
+          if (!held && !again) void api.calls.leave(orgId, call.id).catch(() => {});
           return;
         }
+        seatElsewhere.current = held;
         store.set({ callId: call.id, kind: call.kind, startedAt: call.startedAt });
         idle.current = callIdleStart(Date.now());
         const handle = await connectMedia(join, call.id);
-        if (store.get().channelId !== channelId) {
+        if (!current()) {
           handle.disconnect();
           return;
         }
+        seatElsewhere.current = false;
         media.current = handle;
         videos.set(handle);
         mediaDown.current = false;
@@ -401,14 +413,14 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         const mic = store.get().micOn;
         await handle.setMic(mic).catch((error) => store.set({ micOn: false, problem: mic ? problemOf(error) : null }));
       } catch (error) {
+        if (!current()) return;
         media.current?.disconnect();
         media.current = null;
         videos.set(null);
         // Started on the server but never connected here: leave it, or it rings and holds a seat for nobody. A seat my
         // other device holds stays with it.
         const started = store.get().callId;
-        if (started && !held && store.get().channelId === channelId)
-          void api.calls.leave(orgId, started).catch(() => {});
+        if (started && !seatElsewhere.current) void api.calls.leave(orgId, started).catch(() => {});
         store.set({ status: "idle", callId: null, problem: problemOf(error) });
       }
     },
