@@ -1,6 +1,6 @@
 # 0322. Several surfaces on one server, and a surface whose replies stay in the app
 
-- Status: Accepted
+- Status: Accepted (a message goes to the workspace it is about: ADR 0326)
 - Date: 2026-12-20 (§6 to §10 added the same day)
 - Extends: ADR 0187 (outside chat surfaces), ADR 0117 (outside content), ADR 0250 (whose words count)
 - Code: config `packages/config/src/schema.ts` (`SURFACES`) and its rules in `index.ts`; engine

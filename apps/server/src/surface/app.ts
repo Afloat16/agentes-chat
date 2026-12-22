@@ -52,6 +52,8 @@ export interface SurfaceAudit {
   userId?: string;
   orgId?: string;
   externalId?: string;
+  routedBy?: "judge" | "current";
+  switched?: boolean;
 }
 
 /** `surface`: the one the call's bearer token speaks for (ADR 0322). */
@@ -319,6 +321,23 @@ const Posted = z
     }),
     workspaces: WorkspaceCount,
     ...amongAccounts,
+    workspace: z
+      .object({
+        id: z.uuid(),
+        name: z.string().openapi({ description: "As its owner named it. Untrusted." }),
+        linkId: z.uuid().openapi({
+          description:
+            "The sender's link that is current after this message: another of their linked accounts' link when the message moved them to that account's workspace.",
+        }),
+        switched: z.boolean().openapi({
+          description:
+            'The message looked like it was about another of the sender\'s places than the one they talked to, so core posted it there and the sender talks to that one now, as after `PUT /links/{linkId}/workspace`. A chat may tell the person in a line of its own ("Now in Acme"); a public surface never names a workspace.',
+        }),
+      })
+      .openapi({
+        description:
+          "Where the message went. For a sender who can talk to several workspaces, core picks the one the message is about when it is clear, and otherwise keeps the current one.",
+      }),
     keyHidden: z.literal(true).optional().openapi({
       description:
         "A key in `text` was taken out before core kept the message. Keep nothing of the text either (no digest, no copy): the person's own chat still shows it. Absent: none was.",
@@ -659,6 +678,8 @@ export function createSurfaceApp(deps: AppDeps, surfaces: readonly BridgedSurfac
           userId: audit.userId ?? null,
           orgId: audit.orgId ?? null,
           externalHash: audit.externalId ? sha256(audit.externalId).slice(0, 16) : null,
+          routedBy: audit.routedBy ?? null,
+          switched: audit.switched ?? null,
         });
       } catch (error) {
         deps.log?.warn("surface call not recorded", { error, route: routeOf(c), status });
@@ -1025,7 +1046,16 @@ export function createSurfaceApp(deps: AppDeps, surfaces: readonly BridgedSurfac
         surface,
       );
       deps.wakeWorkers?.();
-      return c.json(amongOf(posted), 201);
+      const { routedBy, ...answer } = posted;
+      // Where it went, the sender's new place when it moved them (ADR 0326): whom the call touched in the end.
+      const moved = answer.workspace.switched ? await activeLink(deps.db, form.externalId, surface) : null;
+      if (moved) Object.assign(audit, { linkId: moved.id, userId: moved.userId });
+      Object.assign(audit, {
+        orgId: answer.orgId,
+        routedBy,
+        switched: routedBy ? answer.workspace.switched : undefined,
+      });
+      return c.json(amongOf(answer), 201);
     },
   );
 
