@@ -13671,6 +13671,8 @@ export const en = {
     blockedWeb: "The microphone is blocked. Allow it from the lock next to the site's address.",
     noMic: "No microphone found.",
     failed: "Couldn't open the microphone. Try again.",
+    /** The microphone was pressed and the browser is still asking the person (sometimes only an icon by the address). */
+    asking: "Your browser is asking for the microphone. Allow it next to the site's address to start recording.",
     noPlayback: "Can't play it right now. You can still send it or keep recording.",
     /** Under a voice message that failed to load or play, before "Try again" (`common.retry`). */
     cantPlay: "Couldn't play the audio.",

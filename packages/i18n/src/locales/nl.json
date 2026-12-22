@@ -12622,6 +12622,7 @@
     "blockedWeb": "De microfoon is geblokkeerd. Sta hem toe via het slotje naast het adres van de site.",
     "noMic": "Geen microfoon gevonden.",
     "failed": "Kon de microfoon niet openen. Probeer het opnieuw.",
+    "asking": "Je browser vraagt om de microfoon. Sta hem toe naast het adres van de site om te beginnen met opnemen.",
     "noPlayback": "Kan nu niet afspelen. Je kunt het nog steeds versturen of verder opnemen.",
     "cantPlay": "Kon de audio niet afspelen.",
     "settings": {

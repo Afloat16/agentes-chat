@@ -12952,6 +12952,7 @@
     "blockedWeb": "El micrófono está bloqueado. Permítelo desde el candado junto a la dirección del sitio.",
     "noMic": "No se encontró ningún micrófono.",
     "failed": "No se pudo abrir el micrófono. Inténtalo de nuevo.",
+    "asking": "Tu navegador está pidiendo el micrófono. Permítelo junto a la dirección del sitio para empezar a grabar.",
     "noPlayback": "No se puede reproducir ahora. Igual puedes enviarlo o seguir grabando.",
     "cantPlay": "No se pudo reproducir el audio.",
     "settings": {

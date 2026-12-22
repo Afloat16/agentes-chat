@@ -30485,6 +30485,9 @@
   "voice.failed": {
     "value": "Couldn't open the microphone. Try again."
   },
+  "voice.asking": {
+    "value": "Your browser is asking for the microphone. Allow it next to the site's address to start recording."
+  },
   "voice.noPlayback": {
     "value": "Can't play it right now. You can still send it or keep recording."
   },

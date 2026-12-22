@@ -10461,6 +10461,15 @@ html:not([data-pointer]) .ac-composer__send:focus-visible {
   touch-action: none;
   -webkit-touch-callout: none;
 }
+/* Pressed, while the microphone opens (the browser may be asking the person): the press shows it was taken. */
+.ac-composer__mic[data-starting] {
+  color: var(--danger);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ac-composer__mic[data-starting] {
+    animation: ac-pixstop-breathe 1.6s ease-in-out infinite;
+  }
+}
 
 /* A voice message takes its message column's width (as wide as any card under a message, never under 240), the wave
    filling what play, the clock and the speed leave. */
