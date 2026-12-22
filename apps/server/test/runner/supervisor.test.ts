@@ -2815,6 +2815,44 @@ test.if(posix)(
   },
 );
 
+test.if(posix)("a worker asks for a turn's tools as its bridge opens, before the CLI dials", async () => {
+  const agentHome = tempDir("agent-home-");
+  const ownHome = tempDir("worker-home-");
+  dirs.push(agentHome, ownHome);
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const frames: Got[] = [];
+  readLines(
+    output,
+    1 << 26,
+    (line) => frames.push(JSON.parse(line) as Got),
+    () => {},
+  );
+  const of = (type: string) => frames.filter((f) => f.type === type);
+  const done = runWorker({ agentId: ANA.id, home: ownHome, dir: agentHome, input, output, log: () => {} });
+  try {
+    const send = (f: object) => input.write(`${JSON.stringify(f)}\n`);
+    await waitFor(() => of("hello").length === 1);
+    send({ type: "welcome", machineId: ANA.id, name: "ag-a1b2c3d4", heartbeatMs: 25_000 });
+    send({ type: "worker.state", ...STATE });
+    const process = "proc-0001";
+    const bridge = { type: "bridge.token", process, token: "bridge-token-0001", agent: ANA, session: "session-0001" };
+    // The process between turns: no run, so there is no list to ask for.
+    send({ ...bridge, cwd: agentHome });
+    await waitFor(() => of("bridge.ready").length === 1);
+    expect(of("mcp.list")).toEqual([]);
+    // A turn begins. No CLI ever connects here, so only the worker itself can be asking.
+    send({ ...bridge, cwd: agentHome, runId: "run-ana-0001", serverToken: "agr_ana-token-0000000000" });
+    await waitFor(() => of("bridge.ready").length === 2);
+    await waitFor(() => of("mcp.list").length === 1);
+    expect(of("bridge.ready").some((f) => "error" in f)).toBe(false);
+    expect(of("mcp.list")[0]).toMatchObject({ taskId: "run-ana-0001", token: "agr_ana-token-0000000000" });
+  } finally {
+    input.end();
+    await done;
+  }
+});
+
 test.if(posix)(
   "a system-mode runner: hello lists its workers' tasks, agents' requests go to their workers, pause stops new work first",
   async () => {
