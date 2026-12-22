@@ -753,7 +753,11 @@ export const desktopEn = {
     ready: {
       title: "Get this {{device}} ready for {{org}}'s agents?",
       browser: "The agents' own browser",
-      browserDesc: "Without your logins and passwords.",
+      browserDesc:
+        "Without your logins and passwords. Connect your own Chrome in Devices for them to use when you ask.",
+      /** App control through the system's accessibility (ADR 0258): the way left when no browser can do a task. */
+      apps: "Your apps, when no browser can",
+      appsDesc: "Agents use them through the system's accessibility, never your mouse or keyboard.",
       code: "Commands and coding tools",
       /** `tool`, `a`, `b`: the coding tools found on this computer (Claude Code, Codex). */
       codeOne: "{{tool}}, already here. They run as your user.",
@@ -767,14 +771,15 @@ export const desktopEn = {
       loginDesc: "So agents come back without you having to remember.",
       allow: "Get it ready",
     },
-    /** Right after, on a Mac: the three permissions agents need, one row each. */
+    /** Right after, on a Mac: the four permissions agents need, one row each. */
     prepare: {
-      title: "macOS asks three things, once",
+      title: "macOS asks four things, once",
       /** macOS's notifications, as a row's title. */
       notifications: "Notifications",
       notificationsDesc: "When an agent needs you.",
       screenDesc: "So agents can see what they do on the screen.",
       diskDesc: "To open the folders you allow without macOS asking again.",
+      accessibilityDesc: "So agents can use your apps without your mouse or keyboard.",
       /** Under the row the person is turning on in System Settings, while the app waits for it. */
       waitList: "In the System Settings that opened, turn on agentes.chat in the list.",
       waitNotifications: "In the System Settings that opened, allow notifications for agentes.chat.",
@@ -792,6 +797,8 @@ export const desktopEn = {
     /** macOS's own name for the permission (System Settings › Privacy & Security). */
     disk: "Full Disk Access",
     diskDesc: "Lets agents open your files without macOS asking for each folder.",
+    /** macOS's own name for the permission (System Settings › Privacy & Security). */
+    accessibility: "Accessibility",
     /** macOS's name for the app's notifications (System Settings › Notifications). */
     notifications: "Notifications",
     notificationsDesc: "Tells you when agents need you, and when something on this {{device}} stops working.",

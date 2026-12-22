@@ -574,7 +574,7 @@ export function buildEngine(o: EngineOptions) {
       // The person shares where they are, once, from a card (ADR 0277).
       createAskLocationToolSource(),
       // Missing something a request needs: ask for it (an approval card) instead of failing.
-      createPermissionToolSource(),
+      createPermissionToolSource({ pubsub: adapters.pubsub }),
       // The agent browser asks a person for help (ADR 0040 §6).
       createBrowserHandoffToolSource({ pubsub: adapters.pubsub, machines: { hub: machineHub } }),
       // The agent takes back a request for a person it no longer needs (listed while it has one open).
@@ -780,7 +780,7 @@ export function buildEngine(o: EngineOptions) {
         publicUrl: config.PUBLIC_URL,
       }),
       // The person's own apps on their connected computer (ADR 0258): with Run code, when its runner serves them.
-      createPersonAppsToolSource({ machines: { hub: machineHub } }),
+      createPersonAppsToolSource({ machines: { hub: machineHub }, pubsub: adapters.pubsub }),
       // Git through our proxy (ADR 0024): connected machines clone and push through the runner's `git.sync`
       // (only our credential reaches the machine; nothing global changes there).
       createGitToolSource({

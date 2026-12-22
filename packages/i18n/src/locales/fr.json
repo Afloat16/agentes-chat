@@ -6074,6 +6074,10 @@
       "other": "Approuver"
     },
     "refuse": "Refuser",
+    "allow": "Autoriser",
+    "onlyCanAllow": "{{name}} est la seule personne à pouvoir l’autoriser",
+    "personalBrowser": "ton navigateur « {{name}} »",
+    "personalBrowserLasts": "Ton propre Chrome, connecté à tes comptes, pour cet agent dans tes conversations avec lui. Retire-le quand tu veux dans Appareils.",
     "viewDiff": "Voir le diff",
     "viewInChannel": "Voir dans le canal",
     "group": "Demande d'approbation",
@@ -20122,6 +20126,7 @@
         "movedOn": "Poursuivi sans lui",
         "allowed": "{{owner}} a dit oui pour {{deviceName}}",
         "allowedAny": "Autorisé à utiliser {{deviceName}}",
+        "permissionAllowed": "Autorisé : {{permission}} sur {{deviceName}}",
         "denied": "{{owner}} a dit non pour {{deviceName}}",
         "deniedAny": "Pas autorisé à utiliser {{deviceName}}",
         "gaveUp": "Attente de {{deviceName}} arrêtée après un jour",

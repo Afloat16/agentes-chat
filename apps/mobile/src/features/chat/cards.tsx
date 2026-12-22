@@ -64,11 +64,12 @@ import {
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { ApprovalDecision, type DecisionEntry, useApprovalEntries } from "../approvals/ApprovalDecision";
-import { approvalAction, approvalRisk, approveAlwaysGroupEntries } from "../approvals/logic";
+import { approvalRisk, approveAlwaysGroupEntries } from "../approvals/logic";
 import {
   ApprovalAheadLine,
   ApprovalMark,
   approvalHeadline,
+  decisionLabels,
   HeldLine,
   useApprovalWhere,
   useApproveAlwaysWith,
@@ -454,8 +455,7 @@ function LoneDecision({ approval: a, name }: { approval: Approval; name: string 
   return (
     <ApprovalDecision
       high={high}
-      label={high ? t("mobile.approval.hold") : t("mobile.approval.approve")}
-      refuseLabel={t("mobile.approval.refuse")}
+      {...decisionLabels(t, a, high)}
       onApprove={() => approve()}
       onRefuse={refuse}
       disabled={pending || refusing}
@@ -597,14 +597,7 @@ export function ApprovalAsk({
             ) : a.canDecide ? (
               <ApprovalDecision
                 high={high}
-                label={
-                  high
-                    ? t("mobile.approval.hold")
-                    : approvalAction(a) === "draft"
-                      ? t("approval.approve.draft")
-                      : t("mobile.approval.approve")
-                }
-                refuseLabel={t("mobile.approval.refuse")}
+                {...decisionLabels(t, a, high)}
                 onApprove={() => approve()}
                 onRefuse={refuse}
                 disabled={pending || refusing}

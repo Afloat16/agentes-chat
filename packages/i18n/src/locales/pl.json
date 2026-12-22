@@ -6304,6 +6304,10 @@
       "other": "Zatwierdź"
     },
     "refuse": "Odrzuć",
+    "allow": "Zezwól",
+    "onlyCanAllow": "Tylko {{name}} może na to zezwolić",
+    "personalBrowser": "Twoja przeglądarka „{{name}}”",
+    "personalBrowserLasts": "Twój własny Chrome, zalogowany na Twoje konta, dla tego agenta w Twoich czatach z nim. Usuń go kiedy chcesz w Urządzeniach.",
     "viewDiff": "Zobacz diff",
     "viewInChannel": "Zobacz na kanale",
     "group": "Prośba o zatwierdzenie",
@@ -20763,6 +20767,7 @@
         "movedOn": "Praca poszła dalej bez niego",
         "allowed": "{{owner}} zgadza się na {{deviceName}}",
         "allowedAny": "Zgoda na użycie {{deviceName}}",
+        "permissionAllowed": "Zezwolono: {{permission}} na {{deviceName}}",
         "denied": "{{owner}} nie zgadza się na {{deviceName}}",
         "deniedAny": "Brak zgody na użycie {{deviceName}}",
         "gaveUp": "Koniec czekania na {{deviceName}} po dobie",

@@ -5655,6 +5655,10 @@
       "other": "승인"
     },
     "refuse": "거절",
+    "allow": "허용",
+    "onlyCanAllow": "{{name}}님만 허용할 수 있어요",
+    "personalBrowser": "내 브라우저 “{{name}}”",
+    "personalBrowserLasts": "내 계정에 로그인된 내 Chrome을 이 에이전트와의 채팅에서 쓸 수 있어요. 기기에서 언제든 뺄 수 있어요.",
     "viewDiff": "diff 보기",
     "viewInChannel": "채널에서 보기",
     "group": "승인 요청",
@@ -18843,6 +18847,7 @@
         "movedOn": "그 기기 없이 진행했어요",
         "allowed": "{{owner}} 님이 {{deviceName}} 사용을 허락했어요",
         "allowedAny": "{{deviceName}} 사용이 허락됐어요",
+        "permissionAllowed": "허용됨: {{deviceName}}의 {{permission}}",
         "denied": "{{owner}} 님이 {{deviceName}} 사용을 거절했어요",
         "deniedAny": "{{deviceName}} 사용이 허락되지 않았어요",
         "gaveUp": "하루가 지나 {{deviceName}} 기다리기를 멈췄어요",

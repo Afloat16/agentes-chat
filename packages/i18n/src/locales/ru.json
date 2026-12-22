@@ -6299,6 +6299,10 @@
       "other": "Одобрить"
     },
     "refuse": "Отклонить",
+    "allow": "Разрешить",
+    "onlyCanAllow": "Разрешить может только {{name}}",
+    "personalBrowser": "ваш браузер «{{name}}»",
+    "personalBrowserLasts": "Ваш собственный Chrome с вашими аккаунтами — для этого агента в ваших чатах с ним. Убрать можно в любой момент в разделе «Устройства».",
     "viewDiff": "Посмотреть diff",
     "viewInChannel": "Посмотреть в канале",
     "group": "Запрос на одобрение",
@@ -20702,6 +20706,7 @@
         "movedOn": "Работа продолжена без него",
         "allowed": "{{owner}} разрешает использовать {{deviceName}}",
         "allowedAny": "Можно использовать {{deviceName}}",
+        "permissionAllowed": "Разрешено: {{permission}} на {{deviceName}}",
         "denied": "{{owner}} не разрешает использовать {{deviceName}}",
         "deniedAny": "Нельзя использовать {{deviceName}}",
         "gaveUp": "Ожидание {{deviceName}} остановлено через сутки",

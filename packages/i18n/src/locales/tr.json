@@ -5864,6 +5864,10 @@
       "other": "Onayla"
     },
     "refuse": "Reddet",
+    "allow": "İzin ver",
+    "onlyCanAllow": "Buna yalnızca {{name}} izin verebilir",
+    "personalBrowser": "tarayıcın “{{name}}”",
+    "personalBrowserLasts": "Hesaplarında oturumu açık kendi Chrome’un, bu ajanla yaptığın sohbetlerde onun için. İstediğin zaman Cihazlar’dan kaldır.",
     "viewDiff": "Farkları gör",
     "viewInChannel": "Kanalda gör",
     "group": "Onay isteği",
@@ -19442,6 +19446,7 @@
         "movedOn": "Onsuz devam edildi",
         "allowed": "{{owner}}, {{deviceName}} için evet dedi",
         "allowedAny": "{{deviceName}} kullanımına izin verildi",
+        "permissionAllowed": "İzin verildi: {{deviceName}} üzerinde {{permission}}",
         "denied": "{{owner}}, {{deviceName}} için hayır dedi",
         "deniedAny": "{{deviceName}} kullanımına izin verilmedi",
         "gaveUp": "{{deviceName}} için bekleme bir gün sonra bırakıldı",

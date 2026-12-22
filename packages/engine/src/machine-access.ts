@@ -18,6 +18,7 @@ import { and, type Database, eq, isNull, lt, type SQL, schema, sql } from "@agen
 import { getAgentCached } from "./agents";
 import { recordAudit } from "./audit";
 import { publishDelivery } from "./delivery";
+import { endPermissionWaits } from "./device-waits";
 import { createAgentRuns, eligibleChannelAgents } from "./dispatch";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent, publishMessageCreated } from "./events";
@@ -238,6 +239,8 @@ export async function storeMachinePermissions(
   if (!before) return;
   for (const permission of allowed) {
     const need = before.executors?.permissions?.find((n) => n.permission === permission && n.agentId);
+    // A run parked on its card (`startPermissionWait`) goes on from there; one that only read the wait is told.
+    if (await endPermissionWaits(deps, before.orgId, machineId, before.name, permission).catch(() => false)) continue;
     if (need?.agentId) await wakePermissionWaiter(deps, before.orgId, before.name, permission, need);
   }
 }

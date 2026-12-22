@@ -1062,6 +1062,8 @@ const WAIT_STATES = new Set<string>([
  */
 export interface DeviceWait {
   runId: string | null;
+  /** Whom the agent works for. */
+  requesterUserId: string | null;
   deviceName: string;
   hostName: string | null;
   kind: "computer" | "phone";
@@ -1069,10 +1071,12 @@ export interface DeviceWait {
   /** The phone's id, or the computer's. */
   deviceId: string | null;
   ownerUserId: string | null;
-  /** `offline`, `missing`, `busy`, `needs_you`, `preparing` or `asked`. */
+  /** `offline`, `missing`, `busy`, `needs_you`, `preparing`, `asked` or `permission`. */
   reason: string;
-  /** A phone's reason code (`PhoneReason`), for `needs_you` and `preparing`. */
+  /** A phone's reason code (`PhoneReason`), for `needs_you` and `preparing`; the OS permission, for `permission`. */
   detail: string | null;
+  /** With `asked`: the access request its owner answers on the card itself. */
+  requestId: string | null;
   lastSeenAt: string | null;
   until: string | null;
   state: DeviceWaitState;
@@ -1091,6 +1095,7 @@ export function deviceWaitOf(meta: Record<string, unknown> | null | undefined): 
   const state = str(x.state) ?? "waiting";
   return {
     runId: str(x.runId),
+    requesterUserId: str(x.requesterUserId),
     deviceName,
     hostName: str(x.hostName) ?? str(device.hostName),
     kind: device.kind === "phone" ? "phone" : "computer",
@@ -1099,6 +1104,7 @@ export function deviceWaitOf(meta: Record<string, unknown> | null | undefined): 
     ownerUserId: str(device.ownerUserId),
     reason: str(x.reason) ?? "offline",
     detail: str(x.detail),
+    requestId: str(x.requestId),
     lastSeenAt: str(x.lastSeenAt),
     until: str(x.until),
     state: (WAIT_STATES.has(state) ? state : "waiting") as DeviceWaitState,
@@ -1122,6 +1128,24 @@ export function deviceWaitEventOf(event: { type: string }): {
 }
 
 /**
+ * Who alone ends a wait with a yes: the device's owner, for a wait on their answer (`asked`) or on an OS permission on
+ * their computer (`permission`); null for a wait on the device itself.
+ */
+export const waitDecider = (w: Pick<DeviceWait, "reason" | "ownerUserId">) =>
+  w.reason === "asked" || w.reason === "permission" ? w.ownerUserId : null;
+
+/** The OS permission a `permission` wait is for, in the person's language. */
+const permissionName = (t: TFunction, w: Pick<DeviceWait, "detail">) =>
+  say(t, `devices.permission.names.${w.detail ?? ""}`);
+
+/** The card's one sentence. */
+export function waitTitle(t: TFunction, w: DeviceWait): string {
+  return w.reason === "permission"
+    ? t("devices.permission.title", { permission: permissionName(t, w), computer: w.deviceName })
+    : t("devices.wait.title", { deviceName: w.deviceName });
+}
+
+/**
  * The sentence under the waiting card: why it can't use the device now, and that it starts when it can. `owner`: the
  * device owner's name, for an access it asked for.
  */
@@ -1133,6 +1157,7 @@ export function waitText(
 ): string {
   const seen = w.lastSeenAt ? clockAt(locale, w.lastSeenAt, options.now ?? new Date()) : null;
   const deviceName = w.deviceName;
+  if (w.reason === "permission") return t("devices.permission.next");
   if (w.reason === "asked")
     return options.owner
       ? t("devices.wait.asked", { deviceName, owner: firstName(options.owner) })
@@ -1165,6 +1190,8 @@ export function waitEndedText(t: TFunction, w: DeviceWait, owner?: string | null
     case "moved_on":
       return t("devices.wait.ended.movedOn");
     case "allowed":
+      if (w.reason === "permission")
+        return t("devices.wait.ended.permissionAllowed", { permission: permissionName(t, w), deviceName });
       return who
         ? t("devices.wait.ended.allowed", { owner: who, deviceName })
         : t("devices.wait.ended.allowedAny", { deviceName });

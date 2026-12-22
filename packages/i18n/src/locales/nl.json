@@ -5889,6 +5889,10 @@
       "other": "Goedkeuren"
     },
     "refuse": "Weigeren",
+    "allow": "Toestaan",
+    "onlyCanAllow": "Alleen {{name}} kan dit toestaan",
+    "personalBrowser": "je browser ‘{{name}}’",
+    "personalBrowserLasts": "Je eigen Chrome, ingelogd op je accounts, voor deze agent in je chats met hem. Haal hem altijd weg via Apparaten.",
     "viewDiff": "Diff bekijken",
     "viewInChannel": "Bekijken in kanaal",
     "group": "Goedkeuringsverzoek",
@@ -19582,6 +19586,7 @@
         "movedOn": "Zonder verder gegaan",
         "allowed": "{{owner}} zei ja tegen {{deviceName}}",
         "allowedAny": "Mag {{deviceName}} gebruiken",
+        "permissionAllowed": "Toegestaan: {{permission}} op {{deviceName}}",
         "denied": "{{owner}} zei nee tegen {{deviceName}}",
         "deniedAny": "Mag {{deviceName}} niet gebruiken",
         "gaveUp": "Na een dag gestopt met wachten op {{deviceName}}",

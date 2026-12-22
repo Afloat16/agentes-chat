@@ -48,7 +48,8 @@ export const BUDGET = {
    * window, recap and settings card, ADR 0298; 389: 32 more one-click MCP servers with their asks, and the sign-in
    * through the computer, ADR 0299). The 52 strings for widget looks and actions (ADR 0324) add 678 bytes to the
    * largest compressed dictionary, Russian, bringing it to 390 KiB; 391: a model that reads images on an endpoint,
-   * and the tools left for search when an AI caps them, ADR 0146 and 0087.
+   * and the tools left for search when an AI caps them, ADR 0146 and 0087, and five strings for allowing a switched-off
+   * capability or browser from the chat in one click and an OS permission allowed on the computer, ADR 0303.
    */
   locale: 391,
 } as const;

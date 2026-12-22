@@ -3,12 +3,14 @@ import {
   type AppsCommand,
   type AppsRunReply,
   PERSON_APPS_PROTOCOL,
+  type PubSub,
   permissionWaitText,
 } from "@agenteschat/adapters";
 import type { Database } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
 import { MAX_PAGE_TEXT } from "../browser/tools";
 import { DESKTOP_SCOPE } from "../browser/types";
+import { startPermissionWait } from "../device-waits";
 import { callWhenBack, type MachineCaller, MachineRequestError } from "../machine-hub";
 import { REMOVED_COMPUTER_MESSAGE } from "../machines";
 import { machineScope, type RunRef, toolMachineId } from "../right-hand-seats";
@@ -204,6 +206,8 @@ function explain(error: unknown, machineName: string): string {
 
 export interface PersonAppsToolDeps {
   machines?: { hub: MachineCaller };
+  /** The permission wait's card, live (`startPermissionWait`). */
+  pubsub?: PubSub;
 }
 
 const ACT_SCHEMA: JsonSchema = {
@@ -325,7 +329,7 @@ export function createPersonAppsToolSource(deps: PersonAppsToolDeps): ToolSource
     command: AppsCommand,
     args: string[],
     text?: string,
-  ): Promise<{ reply: AppsRunReply; machineName: string } | { refused: string }> {
+  ): Promise<{ reply: AppsRunReply; machineId: string; machineName: string } | { refused: string }> {
     const g = await gate(ctx);
     if ("refused" in g) return { refused: g.refused };
     if (!hub) return { refused: "Connected computers are not available on this server." };
@@ -345,18 +349,32 @@ export function createPersonAppsToolSource(deps: PersonAppsToolDeps): ToolSource
           ),
         ctx.signal,
       );
-      return { reply, machineName: status.machineName };
+      return { reply, machineId: status.machineId, machineName: status.machineName };
     } catch (error) {
       if (error instanceof SandboxUnavailableError) return { refused: error.message };
       return { refused: explain(error, status.machineName) };
     }
   }
 
+  /**
+   * A command `agent-desktop` refused. Accessibility off: the run waits on a card in its conversation while the app
+   * there asks the person, and goes on by itself once they allow it (`startPermissionWait`).
+   */
+  async function failed(
+    ctx: ToolContext,
+    error: Extract<AppsRunReply, { ok: false }>["error"],
+    at: { machineId: string; machineName: string },
+  ): Promise<ToolOutput> {
+    if (error.code === "PERM_DENIED")
+      return startPermissionWait({ db: ctx.db, pubsub: deps.pubsub }, ctx, at.machineId, "accessibility");
+    return { content: failureText(error, at.machineName), isError: true };
+  }
+
   /** An app read (`snapshot` or `find`) as the agent's screen text, its refs remembered. */
   async function read(ctx: ToolContext, app: string, args: string[], find: boolean): Promise<ToolOutput> {
     const done = await run(ctx, find ? "find" : "snapshot", ["--app", app, ...args]);
     if ("refused" in done) return { content: done.refused, isError: true };
-    if (!done.reply.ok) return { content: failureText(done.reply.error, done.machineName), isError: true };
+    if (!done.reply.ok) return failed(ctx, done.reply.error, done);
     const seen = appsText(done.reply.data);
     remember(seen.refs, app);
     if (!seen.text) {
@@ -398,7 +416,7 @@ export function createPersonAppsToolSource(deps: PersonAppsToolDeps): ToolSource
       async (_input, ctx) => {
         const done = await run(ctx, "list-apps", []);
         if ("refused" in done) return { content: done.refused, isError: true };
-        if (!done.reply.ok) return { content: failureText(done.reply.error, done.machineName), isError: true };
+        if (!done.reply.ok) return failed(ctx, done.reply.error, done);
         const data = isRecord(done.reply.data) ? done.reply.data : {};
         const names = (Array.isArray(data.apps) ? data.apps : [])
           .map((a) => (isRecord(a) ? oneLine(a.name, 100) : ""))
@@ -445,7 +463,7 @@ export function createPersonAppsToolSource(deps: PersonAppsToolDeps): ToolSource
         if (typeof shaped === "string") return { content: shaped, isError: true };
         const done = await run(ctx, shaped.command, shaped.args, shaped.text);
         if ("refused" in done) return { content: done.refused, isError: true };
-        if (!done.reply.ok) return { content: failureText(done.reply.error, done.machineName), isError: true };
+        if (!done.reply.ok) return failed(ctx, done.reply.error, done);
         const snap = snapshotOf(str(input.ref).trim());
         const app = (snap && snapshotApps.get(snap)) || str(input.app).trim();
         const did = `Done: ${input.do}${app ? ` in ${app}` : ""}. Nothing proves it worked until you see it.`;

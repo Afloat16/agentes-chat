@@ -997,6 +997,7 @@ export function createBrowserHandoffToolSource(
       const s = await agentBrowserStatus(ctx.db, hub, ctx.orgId, ctx.agentId, missionMachine, {
         ...ctx,
         computer: run?.computer,
+        browserMachine: run?.browserMachine,
       });
       return s.available
         ? { machineId: s.machineId, name: s.machineName, online: s.online }

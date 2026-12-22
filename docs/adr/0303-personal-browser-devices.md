@@ -105,3 +105,12 @@ The extension updates from the Chrome Web Store at its own pace and servers at t
 opens on the web as before, one that doesn't know `?open=browser` opens its home, and an extension that doesn't say it is
 there leaves the app's own steps as they were: install, "I've installed it", then its panel reads the open dialog or takes
 the code.
+
+## Addendum 2026-12-22: allowed from the chat in one click
+
+- A person's paired, unpaused browser that an agent may be given but isn't is offered by `request_permission` as
+  `personal-browser:<id>`, only on that person's own request in their DM with the agent (`browsersForRun` with
+  `granted` false). Anywhere else it isn't listed.
+- Its card is theirs alone (`ownerApprovers`, `required` and `personal`): no admin, owner role or cover decides it.
+  Allow writes the grant, the same row the Devices page writes, and the run goes on with `personal_browser`; Not now
+  leaves it off with no reason asked. Who the personal browser serves is unchanged.

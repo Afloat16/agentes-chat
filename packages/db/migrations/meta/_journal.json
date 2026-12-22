@@ -3319,6 +3319,13 @@
       "when": 1797975838969,
       "tag": "0503_call_screen_by",
       "breakpoints": true
+    },
+    {
+      "idx": 506,
+      "version": "7",
+      "when": 1797982992073,
+      "tag": "0506_agent_run_browser_machine",
+      "breakpoints": true
     }
   ]
 }

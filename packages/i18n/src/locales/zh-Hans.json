@@ -5657,6 +5657,10 @@
       "other": "批准"
     },
     "refuse": "拒绝",
+    "allow": "允许",
+    "onlyCanAllow": "只有 {{name}} 可以允许",
+    "personalBrowser": "你的浏览器“{{name}}”",
+    "personalBrowserLasts": "你自己的 Chrome（已登录你的账号），供这个代理在你与它的聊天中使用。可随时在“设备”中移除。",
     "viewDiff": "查看差异",
     "viewInChannel": "在频道中查看",
     "group": "审批请求",
@@ -18920,6 +18924,7 @@
         "movedOn": "没有等它，继续进行",
         "allowed": "{{owner}} 同意使用 {{deviceName}}",
         "allowedAny": "已获准使用 {{deviceName}}",
+        "permissionAllowed": "已允许：{{deviceName}} 上的{{permission}}",
         "denied": "{{owner}} 没有同意使用 {{deviceName}}",
         "deniedAny": "未获准使用 {{deviceName}}",
         "gaveUp": "等待 {{deviceName}} 一天后已停止",

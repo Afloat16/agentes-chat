@@ -80,6 +80,7 @@ const COMMANDS: &[&str] = &[
     "screen_access",
     "screen_request",
     "disk_access",
+    "accessibility_access",
     "network_ask",
     "privacy_open",
     "setup_state_get",

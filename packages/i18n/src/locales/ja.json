@@ -5657,6 +5657,10 @@
       "other": "承認"
     },
     "refuse": "却下",
+    "allow": "許可",
+    "onlyCanAllow": "許可できるのは{{name}}さんだけです",
+    "personalBrowser": "あなたのブラウザ「{{name}}」",
+    "personalBrowserLasts": "あなた自身のChrome（あなたのアカウントにログイン済み）を、このエージェントとのチャットで使えます。デバイスからいつでも外せます。",
     "viewDiff": "差分を見る",
     "viewInChannel": "チャンネルで見る",
     "group": "承認リクエスト",
@@ -18851,6 +18855,7 @@
         "movedOn": "使わずに進めました",
         "allowed": "{{owner}}が{{deviceName}}の使用を許可しました",
         "allowedAny": "{{deviceName}}の使用が許可されました",
+        "permissionAllowed": "許可済み: {{deviceName}}の{{permission}}",
         "denied": "{{owner}}が{{deviceName}}の使用を断りました",
         "deniedAny": "{{deviceName}}の使用は許可されませんでした",
         "gaveUp": "1日待ったので、{{deviceName}}を待つのをやめました",

@@ -46,9 +46,12 @@ import {
 import { recordAudit } from "./audit";
 import { fedByRoutine, runAuthorityById } from "./authority";
 import { sniffModelImage } from "./avatars";
+import { browsersForRun } from "./browser/device-link";
+import { agentBrowserStatus, browserUnavailableText } from "./browser/status";
 import { codeSessionWriter, READ_ONLY, whoWrites } from "./code-session-write";
 import { codeSessionOfChannel } from "./code-sessions";
 import { getChannelCached } from "./context";
+import { agentPersonAppsStatus } from "./desktop/person-apps";
 import { autoComputer, deviceRoster, devicesForRequester, rosterFacts, secretsMayGo } from "./device-resolve";
 import { ToolOffError } from "./errors";
 import { publishChannelEvent } from "./events";
@@ -851,6 +854,28 @@ export function createSandboxToolSource(
   };
 
   const pathProp = { type: "string", minLength: 1, maxLength: 300, description: "Path inside the workspace" };
+  /**
+   * `computer_status` on the agent's own computer: its browser, the person's own Chrome in this chat, and their apps
+   * (ADR 0258), each ready or why not, so the agent knows its ways to a page before it tries one.
+   */
+  const ownComputerCan = async (ctx: ToolContext, name: string) => {
+    const hub = deps.machines?.hub;
+    const [browser, apps, personal] = await Promise.all([
+      agentBrowserStatus(ctx.db, hub, ctx.orgId, ctx.agentId, null, ctx),
+      agentPersonAppsStatus(ctx.db, hub, ctx.orgId, ctx.agentId, ctx),
+      browsersForRun(ctx.db, ctx).catch(() => []),
+    ]);
+    const away =
+      browser.available && browser.machineName !== name ? ` (this run's go to "${browser.machineName}")` : "";
+    return `${[
+      `Browser: ${browser.available ? `ready${away}.` : browserUnavailableText(browser)}`,
+      personal.length > 0 ? "The person's own Chrome: yours to use in this chat (personal_browser)." : "",
+      `Their apps (apps tools): ${apps.available ? "ready." : apps.text}`,
+    ]
+      .filter(Boolean)
+      .join(" ")} `;
+  };
+
   /** `computer` where the workspace has devices besides the agent's own (bring your own devices). */
   const computerProp = (devices: boolean) =>
     devices
@@ -1185,8 +1210,9 @@ export function createSandboxToolSource(
             const where = target.managed
               ? `You are on "${target.name}", this workspace's own computer (${os}), always on: ${target.maintenance ? `${target.online ? "answering, and " : ""}${maintenancePhrase(target.maintenance)} (tell the people so, never that it is offline)` : target.online ? "answering now" : "not answering right now (it usually comes back within minutes; tell the people)"}.`
               : `You are on the connected computer "${target.name}" (${os}), ${target.online ? "online" : "offline (ask its owner to start agentes.chat there)"}.`;
+            const can = await ownComputerCan(ctx, target.name);
             return {
-              content: `${where} Paths are relative to its workspace folder. Commands: ${target.execAllowed ? "allowed" : "turned off (files and uploads only)"}. Network: the machine's own.${more}`,
+              content: `${where} Paths are relative to its workspace folder. Commands: ${target.execAllowed ? "allowed" : "turned off (files and uploads only)"}. ${can}Network: the machine's own.${more}`,
               data: {
                 computer: {
                   kind: "machine",

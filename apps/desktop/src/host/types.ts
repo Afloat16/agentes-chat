@@ -372,6 +372,8 @@ export interface Host {
   requestScreenAccess(): Promise<boolean>;
   /** macOS: whether the app has Full Disk Access (asks nothing, and no prompt can ask for it). True elsewhere. */
   diskAccess(): Promise<boolean>;
+  /** macOS: whether the app, and the runners it starts, may use other apps' controls (asks nothing). True elsewhere. */
+  accessibilityAccess(): Promise<boolean>;
   /** macOS: a short Bonjour browse, which raises the Local Network prompt the first time. Nothing says the answer. */
   askLocalNetwork(): Promise<void>;
   /** System Settings › Privacy & Security on the permission's own list (the microphone: for voice messages). */

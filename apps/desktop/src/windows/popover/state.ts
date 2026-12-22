@@ -114,7 +114,7 @@ export type FixPlan =
   | { kind: "autostart" }
   /** The system's prompt; once it was answered no, the app's page in System Settings › Notifications. */
   | { kind: "notifications" }
-  | { kind: "privacy"; pane: "screen" | "disk" }
+  | { kind: "privacy"; pane: "screen" | "disk" | "accessibility" }
   | { kind: "autoUpdate" }
   | { kind: "restart" }
   | { kind: "layer"; route: LayerRoute };

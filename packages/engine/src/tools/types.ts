@@ -373,6 +373,8 @@ export interface ListedFor {
   profiles?(): ReturnType<typeof browserProfilesFor>;
   /** The computer the run's agent works on (`toolMachineId`): for the listing alone, a call finds its own again. */
   computer?(): Promise<string | null>;
+  /** The other computer the run moved its browser to (`runBrowserMachine`), from the run as listed. */
+  browserMachine?(): Promise<string | null>;
 }
 
 /** Supplies tools for a run. The gateway filters them by the agent's scopes. */

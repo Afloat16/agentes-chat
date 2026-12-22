@@ -684,7 +684,10 @@ export const desktopPtBR = {
     ready: {
       title: "Deixar este {{device}} pronto para os agentes de {{org}}?",
       browser: "Navegador próprio dos agentes",
-      browserDesc: "Sem os seus logins e senhas.",
+      browserDesc:
+        "Sem os seus logins e senhas. Conecte o seu Chrome em Dispositivos para eles usarem quando você pedir.",
+      apps: "Seus apps, quando nenhum navegador consegue",
+      appsDesc: "Os agentes usam pela acessibilidade do sistema, nunca pelo seu mouse ou teclado.",
       code: "Comandos e ferramentas de código",
       codeOne: "{{tool}}, que já está aqui. Rodam com o seu usuário.",
       codeTwo: "{{a}} e {{b}}, que já estão aqui. Rodam com o seu usuário.",
@@ -697,11 +700,12 @@ export const desktopPtBR = {
       allow: "Deixar pronto",
     },
     prepare: {
-      title: "O macOS pergunta três coisas, uma vez",
+      title: "O macOS pergunta quatro coisas, uma vez",
       notifications: "Avisos",
       notificationsDesc: "Quando um agente precisar de você.",
       screenDesc: "Para os agentes verem o que fazem na tela.",
       diskDesc: "Para abrir as pastas que você liberar sem o macOS pedir de novo.",
+      accessibilityDesc: "Para os agentes usarem seus apps sem o seu mouse nem teclado.",
       waitList: "Nos Ajustes que abriram, ligue o agentes.chat na lista.",
       waitNotifications: "Nos Ajustes que abriram, permita os avisos do agentes.chat.",
       later: "Fazer depois",
@@ -715,6 +719,7 @@ export const desktopPtBR = {
     screenAgain: "O macOS pergunta de novo mais ou menos uma vez por mês. Escolha Permitir.",
     disk: "Acesso Total ao Disco",
     diskDesc: "Deixa os agentes abrirem seus arquivos sem o macOS pedir pasta por pasta.",
+    accessibility: "Acessibilidade",
     notifications: "Notificações",
     notificationsDesc: "Avisa quando os agentes precisam de você e quando algo neste {{device}} para de funcionar.",
     diskHow: "Nos Ajustes, ligue o agentes.chat na lista, ou adicione com +.",

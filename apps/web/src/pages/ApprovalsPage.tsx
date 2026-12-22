@@ -336,7 +336,9 @@ export function ApproveButton({ approval, block, tip }: { approval: Approval; bl
   const decide = useDecideApproval(org.id);
   return (
     <HoldToApprove
-      label={t(`approval.approve.${approvalAction(approval)}`)}
+      label={
+        approval.tool === "request_permission" ? t("approval.allow") : t(`approval.approve.${approvalAction(approval)}`)
+      }
       high={approvalRisk(approval) === "high"}
       block={block}
       id={approval.id}
@@ -614,6 +616,40 @@ export function approveAllPartial(t: TFunction, items: Approval[], who: string |
 }
 
 const SUGGESTIONS = ["later", "review", "tests", "smaller"] as const;
+
+/**
+ * Refuse, beside Approve: opens the reason box (`onRefusing`). A switch the agent asks to have turned on
+ * (`request_permission`) says Not now instead and leaves it off at once, with nothing to explain.
+ */
+export function RefuseButton({
+  approval,
+  onRefusing,
+  kbd,
+}: {
+  approval: Approval;
+  onRefusing: () => void;
+  kbd?: string[];
+}) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const decide = useDecideApproval(org.id);
+  if (approval.tool !== "request_permission")
+    return (
+      <Button size="sm" kbd={kbd} onClick={onRefusing}>
+        {t("approval.refuse")}
+      </Button>
+    );
+  return (
+    <Button
+      size="sm"
+      kbd={kbd}
+      loading={decide.isPending}
+      onClick={() => decide.mutate({ id: approval.id, decision: "refuse" })}
+    >
+      {t("approval.notNow")}
+    </Button>
+  );
+}
 
 /** Refuse with a reason the agent reads (and keeps as a lesson). */
 export function RefuseBox({ approval, agent, onCancel }: { approval: Approval; agent?: Agent; onCancel: () => void }) {
@@ -1144,9 +1180,7 @@ function DecisionBar({
       <div className="ap-bar__acts ac-tail">
         <Locked when={deciding}>
           <ApprovalMore approval={a} agent={agent} also={also} />
-          <Button size="sm" kbd={["R"]} onClick={onRefuse}>
-            {t("approval.refuse")}
-          </Button>
+          <RefuseButton approval={a} kbd={["R"]} onRefusing={onRefuse} />
           <ApproveButton approval={a} tip={note} />
         </Locked>
       </div>

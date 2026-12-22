@@ -11,8 +11,8 @@
  * computer, its organization's agents too); `?link=` makes any scenario start with that link waiting. A pair link
  * (`agenteschat://pair?server=…&link=ABCDEFGH`) joins Estúdio Norte once its maker lets it in, `HGFEDCBA`'s maker
  * says no, and any other code expired.
- * `?mac=ready`: notifications, Screen Recording and Full Disk Access allowed already (Prepare this Mac is skipped);
- * `?mac=notifications,screen` allows only those, and `?asked=disk` (or `screen`) says it was asked in this version
+ * `?mac=ready`: notifications, Screen Recording, Full Disk Access and Accessibility allowed already (Prepare this Mac
+ * is skipped); `?mac=notifications,screen` allows only those, and `?asked=disk` (or `screen`) says it was asked in this version
  * and is still off (Prepare waits on it in System Settings). The sheets: `?tools=` (`claude`, `none`) is which coding
  * tools this computer has (both by default), `?ask=<permission>` (`disk`, `automation`…) makes an agent's work here
  * wait on that permission, and a pair link from chat.example.com can't be read (its server doesn't answer).
@@ -148,12 +148,13 @@ export interface FakeHost extends Host {
   onDev(cb: () => void): () => void;
   setVersion(version: string): void;
   /**
-   * This Mac's permissions: Screen Recording, Full Disk Access, the app's notifications (`?mac=ready`: all three on),
-   * the notification and Local Network prompts raised, the setup kept, the panes opened.
+   * This Mac's permissions: Screen Recording, Full Disk Access, Accessibility, the app's notifications (`?mac=ready`:
+   * all four on), the notification and Local Network prompts raised, the setup kept, the panes opened.
    */
   readonly mac: {
     screen: boolean;
     disk: boolean;
+    accessibility: boolean;
     notifications: NotifyPermission;
     notifyAsks: number;
     networkAsks: number;
@@ -234,7 +235,7 @@ export function createFakeHost(
     someCommands?: boolean;
     /** The app layer's first route (`?route=`); by default the first run, or settings once a server is chosen. */
     route?: LayerRoute | null;
-    /** Screen Recording and Full Disk Access allowed already (`?mac=ready`). */
+    /** Every Mac permission allowed already (`?mac=ready`). */
     macReady?: boolean;
     /** Only these of the Mac's permissions allowed already (`?mac=notifications,screen`). */
     macOn?: readonly MacPermission[];
@@ -1061,6 +1062,7 @@ export function createFakeHost(
     mac: {
       screen: macOn("screen"),
       disk: macOn("disk"),
+      accessibility: macOn("accessibility"),
       notifications: macOn("notifications") ? "granted" : "notDetermined",
       notifyAsks: 0,
       networkAsks: 0,
@@ -1076,6 +1078,7 @@ export function createFakeHost(
       return false;
     },
     diskAccess: async () => platform !== "mac" || host.mac.disk,
+    accessibilityAccess: async () => platform !== "mac" || host.mac.accessibility,
     askLocalNetwork: async () => {
       host.mac.networkAsks++;
     },

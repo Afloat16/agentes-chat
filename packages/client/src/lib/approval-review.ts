@@ -158,6 +158,8 @@ export function approvalDetail(
 ): string {
   if (t && approval.tool === "request_permission") {
     const permission = approval.params?.permission;
+    if (typeof permission === "string" && permission.startsWith("personal-browser:"))
+      return t("approval.personalBrowserLasts");
     return typeof permission === "string" && permission.startsWith("connector:")
       ? t("approval.connectorPermission")
       : t("approval.permissionLasts");

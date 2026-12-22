@@ -590,6 +590,8 @@ export type ScopeContext = Pick<ToolContext, "orgId" | "agentId"> &
 export type RunRef = Partial<Pick<ToolContext, "channelId" | "runId" | "triggerMessageId">> & {
   /** This run's `toolMachineId`, shared by the sources of one listing (`ListedFor.computer`). */
   computer?: () => Promise<string | null>;
+  /** This run's `runBrowserMachine`, shared the same way (`ListedFor.browserMachine`). */
+  browserMachine?: () => Promise<string | null>;
 };
 
 /**

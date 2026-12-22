@@ -6068,6 +6068,10 @@
       "other": "Aprobar"
     },
     "refuse": "Rechazar",
+    "allow": "Permitir",
+    "onlyCanAllow": "Solo {{name}} puede permitirlo",
+    "personalBrowser": "tu navegador «{{name}}»",
+    "personalBrowserLasts": "Tu propio Chrome, con tus cuentas abiertas, para este agente en tus chats con él. Quítalo cuando quieras en Dispositivos.",
     "viewDiff": "Ver diff",
     "viewInChannel": "Ver en el canal",
     "group": "Solicitud de aprobación",
@@ -20047,6 +20051,7 @@
         "movedOn": "Siguió sin él",
         "allowed": "{{owner}} dijo que sí a {{deviceName}}",
         "allowedAny": "Con permiso para usar {{deviceName}}",
+        "permissionAllowed": "Permitido: {{permission}} en {{deviceName}}",
         "denied": "{{owner}} dijo que no a {{deviceName}}",
         "deniedAny": "Sin permiso para usar {{deviceName}}",
         "gaveUp": "Dejó de esperar a {{deviceName}} después de un día",

@@ -319,6 +319,9 @@ export function digestLine(t: TFunction, counts: { waiting: number; routine: num
 function permissionLabel(t: TFunction, permission: string, title: string) {
   const fromServer = title.replace(/^Turn on: /, "");
   if (!permission || permission.startsWith("connector:")) return fromServer;
+  // The person's own browser, by the name the server quoted (`Your own browser "Work"`).
+  if (permission.startsWith("personal-browser:"))
+    return t("approval.personalBrowser", { name: /"(.*)"$/.exec(fromServer)?.[1] ?? "Chrome" });
   return (t as unknown as Tt)(`scopes.${permission.replace(/[^a-zA-Z0-9]/g, "_")}.label`, { defaultValue: fromServer });
 }
 

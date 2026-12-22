@@ -1,7 +1,7 @@
 /**
  * "Get this Mac ready for Acme's agents?" (route `pairOffer`, ADR 0265 §7): shown once after sign-in for a workspace
  * this computer doesn't work for yet. The card is the ask, so no system dialog follows. It names what agents get here
- * in four rows, each one's meaning behind its ⓘ, and asks nothing else: no switches (the tools start open, `pairTools`, and change in Settings), no
+ * in five rows, each one's meaning behind its ⓘ, and asks nothing else: no switches (the tools start open, `pairTools`, and change in Settings), no
  * checkbox (a computer made ready opens agentes.chat at login). Get it ready pairs it with the main window's session,
  * then goes on to Prepare on a Mac with a permission still off (route `prepare`), else the sheet steps aside.
  */
@@ -104,6 +104,9 @@ export function ReadySheet({ target, onClose }: { target: PairTarget; onClose: (
       <div className="dk-sh__rows">
         <Line icon="globe" title={t("desktop.sheets.ready.browser")}>
           {t("desktop.sheets.ready.browserDesc")}
+        </Line>
+        <Line icon="apps" title={t("desktop.sheets.ready.apps")}>
+          {t("desktop.sheets.ready.appsDesc")}
         </Line>
         <Line icon="code" title={t("desktop.sheets.ready.code")}>
           {code}
