@@ -67,9 +67,12 @@ const mac = (patch: Record<string, unknown> = {}) => ({
 
 describe("brain settings", () => {
   test("a coding plan's models: any of them by id, its aliases named after what they run there", () => {
+    // Each family's newest model no alias runs yet by its full id, before its alias.
     expect(brainModelOptions("claude_code").map((o) => o.label)).toEqual([
       "Fable 5.2",
+      "Opus 5.6",
       "Opus 5.5",
+      "Sonnet 5.6",
       "Sonnet 5.5",
       "Haiku 5.5",
     ]);
@@ -198,7 +201,9 @@ describe("brain settings", () => {
     // new alias's full id once, as the alias); its older models (overflow) are left out.
     expect(claude.map((o) => [o.value, o.label, o.modelId ?? null])).toEqual([
       ["fable", "Fable 5.2", "claude-fable-5-2"],
+      ["claude-opus-5-6", "Opus 5.6", "claude-opus-5-6"],
       ["opus", "Opus 5.5", "claude-opus-5-5"],
+      ["claude-sonnet-5-6", "Sonnet 5.6", "claude-sonnet-5-6"],
       ["sonnet", "Sonnet 5.5", "claude-sonnet-5-5"],
       ["haiku", "Haiku 5.5", "claude-haiku-5-5"],
       ["zephyr", "Zephyr 1", null],
@@ -320,13 +325,22 @@ describe("brain settings", () => {
     expect(shown(listing)).toEqual(moved);
     // A computer that listed nothing goes by its CLI's version.
     expect(shown(on("2.1.354 (Claude Code)"))).toEqual(moved);
-    expect(shown(on("2.1.325"))).toEqual(CLAUDE_CODE_MODELS.map((o) => [o.value, o.label, o.modelId ?? null]));
+    // An older CLI runs the new models by their full ids.
+    const older = [
+      ["fable", "Fable 5.2", "claude-fable-5-2"],
+      ["claude-opus-5-6", "Opus 5.6", "claude-opus-5-6"],
+      ["opus", "Opus 5.5", "claude-opus-5-5"],
+      ["claude-sonnet-5-6", "Sonnet 5.6", "claude-sonnet-5-6"],
+      ["sonnet", "Sonnet 5.5", "claude-sonnet-5-5"],
+      ["haiku", "Haiku 5.5", "claude-haiku-5-5"],
+    ];
+    expect(shown(on("2.1.325"))).toEqual(older);
     // Its own list wins over the version (a plan that keeps the aliases on 5.5).
     const kept = on("2.1.354", [
       { id: "opus", label: "Opus", resolved: "claude-opus-5-5" },
       { id: "sonnet", label: "Sonnet", resolved: "claude-sonnet-5-5" },
     ]);
-    expect(shown(kept)).toEqual(CLAUDE_CODE_MODELS.map((o) => [o.value, o.label, o.modelId ?? null]));
+    expect(shown(kept)).toEqual(older);
     // The chat header says the same, and a pinned 5.6 reads as such where the CLI doesn't list it.
     expect(brainModelLabel("claude_code", "opus", null, listing)).toBe("Opus 5.6");
     expect(brainModelLabel("claude_code", "opus", null, on("2.1.325"))).toBe("Opus 5.5");
@@ -334,11 +348,23 @@ describe("brain settings", () => {
     expect(brainModelLabel("claude_code", "claude-opus-5-6", null, on("2.1.325"))).toBe("Opus 5.6");
     expect(normalizeBrainModel("claude_code", "claude-opus-5-6", null, listing)).toBe("opus");
     expect(normalizeBrainModel("claude_code", "claude-opus-5-5", null, listing)).toBe("claude-opus-5-5");
-    // A model with no catalog row yet: its CLI's name when it says more than the alias, else its id.
+    // A model with no catalog row yet: named off its id, never by the family alone.
     expect(withListed(CLAUDE_CODE_MODELS, [{ id: "opus", label: "Opus", resolved: "claude-opus-9" }])[1]).toEqual({
       value: "opus",
-      label: "claude-opus-9",
+      label: "Opus 9",
     });
+    expect(withListed(CLAUDE_CODE_MODELS, [{ id: "claude-opus-9-1", label: "Opus" }]).at(-1)).toEqual({
+      value: "claude-opus-9-1",
+      label: "Opus 9.1",
+    });
+    // An alias already on a model newer than the family's newest row: no older full id listed above it.
+    const ahead = shown(on("2.1.354", [{ id: "opus", label: "Opus", resolved: "claude-opus-9" }]));
+    expect(ahead.slice(0, 3)).toEqual([
+      ["fable", "Fable 5.2", "claude-fable-5-2"],
+      ["opus", "Opus 9", null],
+      ["claude-opus-5-5", "Opus 5.5", "claude-opus-5-5"],
+    ]);
+    expect(ahead.some(([value]) => value === "claude-opus-5-6")).toBe(false);
   });
 
   test("options: on Windows, Codex needs a runner that runs its turns there", () => {

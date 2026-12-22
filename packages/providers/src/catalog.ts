@@ -810,10 +810,13 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
 
 /** Models a provider lists at run time (OpenRouter's, `openrouter.ts`), beside the fixed catalog. */
 let listed = new Map<string, ModelInfo>();
+/** Bumped whenever `listedModels()` may change, so what is worked out from it (`newestClaudeModels`) is worked out again. */
+let listedGeneration = 0;
 
 /** Replaces the models listed at run time. A catalog id is never shadowed. */
 export function setListedModels(models: Record<string, ModelInfo>) {
   listed = new Map(Object.entries(models).filter(([id]) => !Object.hasOwn(MODEL_CATALOG, id)));
+  listedGeneration++;
 }
 
 /**
@@ -1046,6 +1049,27 @@ export function catalogModelOf(model: string | null | undefined): string | null 
   return base && isKnownModel(base) ? base : null;
 }
 
+/**
+ * A model's name without the maker ("Opus 5.6"): its row's label (catalog, a list, a key's list), else for a Claude id
+ * one read off the id (`claude-opus-5-6` → "Opus 5.6", a variant or a date cut), else `said` (what a CLI called it),
+ * else the id. Read off the id before `said`, since Claude Code names a model by its family alone ("Opus").
+ */
+export function modelLabelOf(id: string, said?: string): string {
+  const base = withoutBracketSuffix(id).replace(/-\d{8}$/, "");
+  const row = modelInfo(base)?.label;
+  if (row && row !== base) return row.replace(/^Claude /, "");
+  if (/^claude-[a-z0-9-]+$/.test(base)) {
+    const words = base.slice("claude-".length).split("-");
+    const out: string[] = [];
+    for (const w of words) {
+      if (/^\d+$/.test(w) && /\d$/.test(out.at(-1) ?? "")) out[out.length - 1] += `.${w}`;
+      else out.push(w.charAt(0).toUpperCase() + w.slice(1));
+    }
+    return out.join(" ");
+  }
+  return said || id;
+}
+
 const MAKER_NAMES: readonly (readonly [RegExp, string])[] = [
   [/^(claude-|(fable|opus|sonnet|haiku)$)/i, "anthropic"],
   [/^(gpt-|o\d)/i, "openai"],
@@ -1072,16 +1096,44 @@ const FAMILIES: Record<string, readonly (readonly [string, ModelTier?])[]> = {
 };
 
 const nameWords = (name: string) => name.toLowerCase().split(/[^a-z0-9]+/);
-/** A catalog id's version, by its numbers in order (`gpt-6.2-sol` → 6, 2; `claude-fable-5-2` → 5, 2). */
-const versionOf = (id: string) => (id.match(/\d+/g) ?? []).map(Number);
-function newer(a: string, b: string) {
+/** A provider's dated copy of a model (`claude-opus-5-20270101`, `gpt-4o-2024-08-06`). */
+export const DATED = /-(\d{8}|\d{4}-\d{2}-\d{2})$/;
+/**
+ * A model id's version, by its numbers in order (`gpt-6.2-sol` → 6, 2; `claude-fable-5-2` → 5, 2). A date or a variant
+ * (`[1m]`) is no version: `claude-opus-5-20270101` is 5.
+ */
+const versionOf = (id: string) => (withoutBracketSuffix(id).replace(DATED, "").match(/\d+/g) ?? []).map(Number);
+/** `a`'s version is above `b`'s, by their numbers in order (`claude-opus-5-6` over `claude-opus-5-5`). */
+export function isNewerModel(a: string, b: string) {
   const [x, y] = [versionOf(a), versionOf(b)];
   for (let i = 0; i < Math.max(x.length, y.length); i++)
     if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
   return false;
 }
-const newest = (ids: string[]) =>
-  ids.reduce<string | undefined>((best, id) => (!best || newer(id, best) ? id : best), undefined);
+/** The newest of some model ids by their version numbers (`claude-opus-5-6` over `claude-opus-5-5`). */
+export const newestModel = (ids: string[]) =>
+  ids.reduce<string | undefined>((best, id) => (!best || isNewerModel(id, best) ? id : best), undefined);
+
+/** A Claude id's family (`claude-opus-5-6` → "opus"); undefined for any other id. */
+export const claudeFamilyOf = (id: string) => id.match(/^claude-([a-z]+)-\d/)?.[1];
+
+let newestClaude: { of: number; families: Map<string, string> } | undefined;
+/**
+ * Each Claude family's newest model a person may pick, the catalog's or a listed one ("opus" → `claude-opus-5-6`).
+ * Kept until the listed models change: the catalog is fixed at run time.
+ */
+export function newestClaudeModels(): ReadonlyMap<string, string> {
+  if (newestClaude?.of === listedGeneration) return newestClaude.families;
+  const families = new Map<string, string>();
+  for (const [id, m] of listedModels()) {
+    const family = claudeFamilyOf(id);
+    if (!family || m.provider !== "anthropic" || m.pick === false) continue;
+    const best = families.get(family);
+    if (!best || isNewerModel(id, best)) families.set(family, id);
+  }
+  newestClaude = { of: listedGeneration, families };
+  return families;
+}
 
 /**
  * The catalog rows a model the catalog lacks is priced by: its family's (a new `claude-haiku-6` by Haiku's), else that
@@ -1115,7 +1167,7 @@ function estimatedPriceRows(model: string, maker: string | null): { rows: string
 export function estimatedPriceRow(model: string, maker: string | null = makerOfModel(model)): string | null {
   const { rows, kin } = estimatedPriceRows(model, maker);
   if (rows.length === 0) return null;
-  if (kin) return newest(rows) ?? null;
+  if (kin) return newestModel(rows) ?? null;
   const output = (id: string) => MODEL_CATALOG[id]?.prices.output ?? 0;
   return rows.reduce((top, id) => (output(id) > output(top) ? id : top));
 }

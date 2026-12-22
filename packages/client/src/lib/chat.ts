@@ -1,3 +1,4 @@
+import { modelLabelOf } from "@agenteschat/providers/catalog";
 import type { TFunction } from "i18next";
 import { formatInt, shortModel } from "./format";
 
@@ -30,7 +31,7 @@ export function messageUsage(m: object): MessageUsage | null {
 /** "sonnet 5.5 · 1.240 tokens" (money only in the admins' usage report). */
 export function usageLine(t: TFunction, locale: string, usage: MessageUsage, options: { modelLabel?: string } = {}) {
   return [
-    shortModel(options.modelLabel ?? usage.model),
+    shortModel(options.modelLabel ?? modelLabelOf(usage.model)),
     t("chat.tokens", { value: formatInt(locale, usage.inputTokens + usage.outputTokens) }),
   ].join(" · ");
 }

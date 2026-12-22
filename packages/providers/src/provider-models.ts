@@ -1,4 +1,4 @@
-import { isOlderModelLine, MODEL_CATALOG } from "./catalog";
+import { DATED, isOlderModelLine, MODEL_CATALOG } from "./catalog";
 import { readModelList } from "./custom";
 
 /**
@@ -26,7 +26,6 @@ export interface ListKey {
 
 const MAX_LISTED = 200;
 const MODEL_ID = /^[\w.:/@+-]{1,200}$/;
-const DATED = /-(\d{8}|\d{4}-\d{2}-\d{2})$/;
 
 /**
  * Chat models the adapters can run, less the catalog's older lines (`isOlderModelLine`). OpenAI's list also has audio,

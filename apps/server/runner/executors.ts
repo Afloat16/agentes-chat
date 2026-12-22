@@ -916,7 +916,7 @@ export const CLAUDE_MODELS_ARGS = [
 ];
 const CLAUDE_MODELS_REQUEST = `${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`;
 /** Its list changes with its version or sign-in, and now and then with what Anthropic rolls out: asked again this often. */
-const CLAUDE_MODELS_TTL_MS = 3 * 60 * 60_000;
+const CLAUDE_MODELS_TTL_MS = 60 * 60_000;
 let claudeListed: { key: string; version: string; at: number; models: CursorModelInfo[] } | undefined;
 
 async function claudeModels(run: Run, version: string, auth: string): Promise<CursorModelInfo[]> {
