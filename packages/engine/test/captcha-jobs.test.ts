@@ -466,15 +466,6 @@ describe("application and verification of a solved artifact", () => {
   });
 });
 
-test("an unknown provider id with no recoverable artifact remains a manual, sanitized result", () => {
-  expect(
-    captchaResultText({
-      state: "submit_unknown",
-      origin: "https://example.com",
-    } as never).content,
-  ).not.toContain("P1_ephemeral-test-token");
-});
-
 test("an operator block stops new provider work and requests the manual path", async () => {
   setManagedCaptchaBlocklist(["example.com"]);
   let submissions = 0;

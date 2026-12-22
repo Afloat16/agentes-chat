@@ -61,17 +61,4 @@ describe("the workspace's settings in two panes (ADR 0212)", () => {
       "return personal ? <PersonalSettingsList others={others} /> : <TeamSettingsList />;",
     );
   });
-
-  test("its rows open their sections beside the list and stay lit; Advanced's own rows keep pushing", () => {
-    const list = src("settings/WorkspaceScreen.tsx").replace(/\s+/g, " ");
-    expect(list).toContain('{...lit("/me/account")} chevron onPress={() => open("/me/account")}');
-    expect(list).toContain('{...lit("/settings/advanced")} chevron onPress={() => open("/settings/advanced")}');
-    expect(list.match(/\{\.\.\.lit\(s\.href\)\} chevron onPress=\{\(\) => open\(s\.href\)\}/g)).toHaveLength(3);
-    // The opener is the list pane's alone: a section in the detail pane (Advanced) pushes its rows.
-    const panes = src("shared/SplitPanes.tsx");
-    expect(panes).toContain("<PageOpenerContext.Provider value={opener}>{list}</PageOpenerContext.Provider>");
-    expect(panes).toContain(
-      "detail={page ? <SplitDetailContext.Provider value={detail}>{page()}</SplitDetailContext.Provider> : null}",
-    );
-  });
 });

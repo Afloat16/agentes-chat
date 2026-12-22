@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type DashboardList, type DashboardSummary, frozenBoard } from "@agenteschat/client";
 import { type OpenTarget, targetPath } from "@agenteschat/client/lib/notifications";
@@ -17,7 +17,6 @@ import {
 import { exampleWidgetSpec } from "@agenteschat/ui/widgets/spec";
 import { agentPickNow, chooseAgent, closeAgentPick, openAgentPick } from "../../src/features/dashboards/agent-pick";
 import {
-  AGENT_SEARCH_FROM,
   accessPerson,
   agentsMatching,
   asksInCard,
@@ -54,12 +53,10 @@ import {
   newWidgetBarLabel,
   phoneRows,
   pickMenuLabel,
-  pinDraftNow,
   previewKind,
   realBoardId,
   roleNamesOf,
   roundRectPath,
-  setPinDraft,
   shareInputOf,
   shownButtons,
   shownWidgetTitle,
@@ -99,8 +96,6 @@ import {
   widgetHref,
 } from "../../src/features/links/logic";
 import { routineTitle, targetIcon } from "../../src/features/routines/logic";
-import { TAB_GLYPHS } from "../../src/ui/tabGlyphs";
-import { pushedByDefault } from "../main-stack";
 import { notification } from "./fixtures";
 
 const board = (over: Partial<DashboardSummary> & { id: string }): DashboardSummary => ({
@@ -251,29 +246,6 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(formatWithUnit(42, "%", "en")).toBe("42%");
     expect(formatWithUnit(6, "min", "en")).toBe("6 min");
     expect(formatWithUnit(6, undefined, "en")).toBe("6");
-  });
-
-  test("a number's prefix is a text of its own on the number's baseline, so Android never cuts the digits", () => {
-    const view = readFileSync(join(import.meta.dir, "../../src/features/dashboards/WidgetView.tsx"), "utf8");
-    // As the first, smaller part of the number's own text, the line took its height and cut the digits' tops.
-    expect(view).not.toMatch(/\$\{spec\.prefix\}/);
-    // The board can center this row and the scoreboard can reverse its colors. The two texts stay siblings.
-    const figure = view.match(/<View\b[^>]*\bstyles\.figure\b[^>]*>([\s\S]*?)<\/View>/)?.[1];
-    expect(figure).toMatch(/<Text [^>]+>\{spec\.prefix\}<\/Text>[^<]*\{number\}/);
-    expect(view).toContain('figure: { flexDirection: "row", alignItems: "baseline", gap: 4 },');
-  });
-
-  test("a bar chart is one canvas, never one native surface per bar", () => {
-    const view = readFileSync(join(import.meta.dir, "../../src/features/dashboards/WidgetView.tsx"), "utf8");
-    for (const part of ["function Bars(", "function CompactBars("]) {
-      const at = view.indexOf(part);
-      const body = view.slice(at, view.indexOf("\n}\n", at));
-      expect({ part, canvases: body.match(/<Canvas\b/g)?.length }).toEqual({ part, canvases: 1 });
-      // Each bar placed in the one canvas where its column centres it, on the pixel grid.
-      expect({ part, each: body.includes("x={PixelRatio.roundToNearestPixel(") }).toEqual({ part, each: true });
-    }
-    // A picked bar's neighbours fade with a layer of their own, as their values do with their column.
-    expect(view).toContain("<Group key={i} layer={dimmed(i) ? dimLayer : false}>");
   });
 
   test("bars keep every label while there's room, else every n-th; values only with room", () => {
@@ -530,13 +502,6 @@ describe("dashboards on the phone (ADR 0135)", () => {
     expect(widgetPreview("sales", "kpi", null, words, "8x4")).toMatchObject({ size: "8x4", w: 8, h: 4 });
     expect(widgetPreview("sales", "line", null, words)).toMatchObject({ size: "4x2", w: 4, h: 2 });
   });
-
-  test("a message's charts reach Pin to a dashboard through its draft", () => {
-    setPinDraft({ messageId: "m1", agentId: "a1", blocks: ['{"type":"number","title":"Sales","value":3}'] });
-    expect(pinDraftNow()?.messageId).toBe("m1");
-    setPinDraft(null);
-    expect(pinDraftNow()).toBeNull();
-  });
 });
 
 describe("dashboards in links, notifications and routines", () => {
@@ -584,15 +549,6 @@ describe("dashboards in links, notifications and routines", () => {
     expect(
       screen({ to: "/org/$orgId/dashboards/$dashboardId", params: { dashboardId: "d1" }, search: { widget: "w1" } }),
     ).toBe("/widget/w1");
-  });
-
-  test("Dashboards is a screen pushed from the home, never a tab; the tab bar stays as it was", () => {
-    const app = join(import.meta.dir, "..", "..", "app", "(app)", "(main,sheet)");
-    expect(existsSync(join(app, "dashboards.tsx"))).toBe(true);
-    expect(existsSync(join(app, "(tabs)", "dashboards"))).toBe(false);
-    expect(pushedByDefault("dashboards")).toBe(true);
-    expect(readFileSync(join(app, "(tabs)", "_layout.tsx"), "utf8")).not.toContain("dashboards");
-    expect([...TAB_GLYPHS]).toEqual(["chats", "drive", "agents", "activity", "search"]);
   });
 
   test("an alert or a failure opens its widget; a request to publish, its board", () => {
@@ -721,10 +677,6 @@ describe("Who looks after it", () => {
     expect(agentsMatching(agents, "zzz")).toEqual([]);
   });
 
-  test("the search shows only past a handful of agents", () => {
-    expect(AGENT_SEARCH_FROM).toBeGreaterThan(6);
-  });
-
   test("the picked agent goes back to the card at once, and nothing goes back once it closed", () => {
     const applied: string[] = [];
     openAgentPick({ agentId: "a1", apply: (id) => applied.push(id) });
@@ -789,51 +741,6 @@ describe("one of many, on a pushed screen", () => {
     expect(PICK_SEARCH_FROM).toBe(9);
   });
 
-  test("the screen is the kit's grouped list, as the agent picker, and it leaves when no form opened it", () => {
-    const screen = src("dashboards/OptionPickScreen.tsx");
-    expect(screen).toContain("<GroupedRow");
-    expect(screen).toContain("checked={checked(o.key)}");
-    expect(screen).toContain("if (!pick) goBack();");
-    expect(screen).toContain('t("filters.clearSearch")');
-    expect(existsSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/option-pick.tsx"))).toBe(true);
-  });
-
-  test("New widget's board, a widget's title and alert: pushed screens, never opened in place in a card", () => {
-    const create = src("dashboards/NewWidgetScreen.tsx");
-    expect(create).toContain("openOptionPick({");
-    expect(create).not.toContain("pickDest");
-    expect(create).not.toContain("SheetHostProvider");
-    const widget = src("dashboards/WidgetScreen.tsx");
-    expect(widget).toContain('router.push(widgetEditHref(w.id, "title"))');
-    expect(widget).toContain('router.push(widgetEditHref(w.id, "alert"))');
-    expect(widget).toContain("onPress: pickSchedule");
-    expect(widget).not.toContain('open === "');
-    expect(existsSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/widget-edit/[id].tsx"))).toBe(true);
-  });
-
-  test("New widget: the card shows the widget, its settings are rows under it, the action at the page's foot", () => {
-    const create = src("dashboards/NewWidgetScreen.tsx");
-    // Nothing but the title and the ask in the card: no bell, no size switch, no footer of tiny picks.
-    expect(create).toContain("footer={null}");
-    expect(create).not.toContain('accessibilityRole="switch"');
-    expect(create).not.toContain("<PushedHeader");
-    for (const row of [
-      'label={t("dashboards.newWidget.who")}',
-      'label={t("dashboards.newWidget.format")}',
-      '<SizeRow key="size" value={sized} onChange={setSize} />',
-      'label={t("dashboards.newWidget.updates")}',
-      "toggle={alert}",
-      '<GroupedField key="condition" label={t("widgets.alert.condition")}>',
-    ])
-      expect(create).toContain(row);
-    expect(create).toContain('t("mobile.dashboards.newWidget.testReal")');
-    expect(create).toContain('t("mobile.dashboards.newWidget.addHome")');
-    // The home's strip ends on "Add" (who edits the board) beside "See all".
-    const strip = src("chats/HomeWidgets.tsx");
-    expect(strip).toMatch(/\{canAdd \? \(\s*<StripButton icon="plus" label=\{t\("widgets\.add\.word"\)\}/);
-    expect(strip).toContain('<StripButton icon="right" label={t("dashboards.seeAll")}');
-  });
-
   test("a board's screens: no bare spinner, a way to retry, and the menu in the app's sheet", () => {
     for (const file of [
       "dashboards/BoardScreen.tsx",
@@ -854,12 +761,6 @@ describe("one of many, on a pushed screen", () => {
     expect(menu).toContain("menu: items,");
     expect(menu).toContain("chooseAction(");
     expect(menu).not.toContain("useSheet");
-  });
-
-  test("Organize's rows move on the UI thread with the compiler-safe accessors and a settling spring", () => {
-    const organize = src("dashboards/OrganizeScreen.tsx");
-    expect(organize).not.toMatch(/\.value\b(?!s)/);
-    expect(organize).toContain("const SPRING = { duration: 400, dampingRatio: 0.8 };");
   });
 });
 

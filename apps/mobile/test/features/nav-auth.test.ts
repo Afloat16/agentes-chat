@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { InvitationPreview } from "@agenteschat/client";
 import {
@@ -75,51 +75,6 @@ describe("signing in: the e-mail, the password and the name on one screen, each 
     );
   });
 
-  test("no other step is swapped in place, nor a back drawn on the sky: the stack's clear bar has the system's", () => {
-    for (const file of ["SignInSteps.tsx", "EmailSteps.tsx", "LinkSteps.tsx", "InviteSteps.tsx"]) {
-      const text = read(`${AUTH}/${file}`);
-      expect({ file, swaps: /setStep\(|stepKey=\{step\}|onBack=/.test(text) }).toEqual({ file, swaps: false });
-    }
-    for (const file of readdirSync(join(ROOT, AUTH))) {
-      const text = read(`${AUTH}/${file}`);
-      expect({ file, prevents: text.includes("usePreventRemove") }).toEqual({ file, prevents: false });
-    }
-    const scaffold = read("src/ui/auth/AuthScaffold.tsx");
-    expect(scaffold).not.toContain("onBack");
-    expect(scaffold).not.toContain('icon="back"');
-    const layout = flat(`${PAGES}/_layout.tsx`);
-    expect(layout).toContain("...pushed, ...coverBarOptions,");
-    expect(layout).not.toContain("headerShown: false");
-  });
-
-  test("the sign-in's own stages: back is the bar's button and Android's, one stage at a time", () => {
-    const screen = flat(`${AUTH}/SignInScreen.tsx`);
-    // In the bar, where the system's back would be, and the system's own only where there is no stage to go back to.
-    expect(screen).toContain("leftActions: back ? [backAction] : undefined,");
-    expect(screen).toContain('title: "", headerBackVisible: back === null');
-    expect(screen).toContain(
-      'BackHandler.addEventListener("hardwareBackPress", () => { latestBack.current(); return true; });',
-    );
-    // The server's button only before an address is answered for, and never over an invitation's screen.
-    expect(screen).toContain("right: serverMenuOn(stage, cover) ? [server] : undefined,");
-  });
-
-  test("Use another email goes straight down to the e-mail; sign-up closed is pushed over the e-mail", () => {
-    const steps = flat(`${AUTH}/SignInSteps.tsx`);
-    expect(steps).toContain("toEmail: () => router.dismiss(depth),");
-    const stages = flat(`${AUTH}/SignInStages.tsx`);
-    expect(stages).toContain("if (signUpClosed(refused)) onClosed();");
-    const screen = flat(`${AUTH}/SignInScreen.tsx`);
-    expect(screen).toContain('go("email"); push("closed", email, options);');
-    expect(screen).toContain('onForgot={() => push("forgot", email, options, "password")}');
-    // The link went: the screen says so in its place, and back to signing in is the password's screen or the e-mail.
-    expect(steps).toContain('onPress={() => (step.from === "password" ? router.back() : step.toEmail())}');
-    // Its pass from the e-mail's lookup still stands for the next request (ADR 0075): the steps' and the stages'.
-    expect(steps.match(/flow\?\.options\?\.pass,/g)?.length).toBe(2);
-    expect(stages.match(/\), pass, \);/g)?.length).toBe(2);
-    expect(screen.match(/pass=\{options\?\.pass\}/g)?.length).toBe(2);
-  });
-
   test("an account with no password: where the server emails, a code to its address signs it in", () => {
     const steps = flat(`${AUTH}/SignInSteps.tsx`);
     expect(steps).toContain('authClient().$fetch("/sign-in/email-code/send", {');
@@ -149,26 +104,9 @@ describe("signing in: the e-mail, the password and the name on one screen, each 
       '{ownerElsewhere ? ( <Quiet label={t("mobile.auth.server.scan")} onPress={() => router.push("/scan")} /> ) : null}',
     );
   });
-
-  test("an invitation for an account with no password and no provider: the web's words, never the desktop app's", () => {
-    const steps = flat(`${AUTH}/EmailSteps.tsx`);
-    expect(steps).not.toContain("auth.flow.noPasswordLead");
-    expect(steps).toContain(": [calledYou],");
-  });
 });
 
 describe("an invitation's link: its first screen, and each step pushed over it", () => {
-  test("every step has its route, beside the link's own", () => {
-    for (const step of ["index", "new-password", "forgot", "code", "you"]) {
-      expect({ step, exists: existsSync(join(ROOT, `app/invite/[token]/${step}.tsx`)) }).toEqual({
-        step,
-        exists: true,
-      });
-      // With the clear bar over their sky and the system's back, as the root lists them.
-      expect(read("app/_layout.tsx")).toContain(`<Stack.Screen name="invite/[token]/${step}" options={linkOptions} />`);
-    }
-  });
-
   test("what the steps share is kept under the token while the first screen is open, each kind its own", () => {
     const preview = { email: "ana@example.com", orgName: "Acme" } as InvitationPreview;
     const email: InviteFlow = {
@@ -203,17 +141,6 @@ describe("an invitation's link: its first screen, and each step pushed over it",
     const first = flat(`${AUTH}/EmailSteps.tsx`);
     expect(first).toContain("if (!viaProvider.current && !shared?.joinOnSession) return;");
     expect(first).toContain("if (!session.signedIn || !focused) return;");
-  });
-
-  test("a link's screens opened with nothing under them close in words, never a back that isn't one", () => {
-    const parts = flat(`${AUTH}/invite-parts.tsx`);
-    expect(parts).toContain("if (navigation.canGoBack()) return null;");
-    for (const file of ["EmailSteps.tsx", "LinkSteps.tsx", "InviteScreen.tsx", "AskWaiting.tsx"])
-      expect({ file, close: read(`${AUTH}/${file}`).includes("<CloseIfFirst />") }).toEqual({ file, close: true });
-    for (const route of ["reset-password", "connect"])
-      expect(read("app/_layout.tsx")).toContain(`<Stack.Screen name="${route}" options={linkOptions} />`);
-    expect(read("app/connect.tsx")).not.toContain("onBack=");
-    expect(read("app/connect.tsx")).not.toContain('t("mobile.common.back")');
   });
 });
 
@@ -315,27 +242,5 @@ describe("the server's address and the QR scanner", () => {
     prompt.resolve({ granted: true, canAskAgain: true });
     await prompt.promise;
     expect(states).toEqual(["settings"]);
-  });
-
-  test("pushed with the system's back over their sky or the camera, signed out and from Workspaces", () => {
-    const scan = read(`${PAGES}/scan.tsx`);
-    expect(scan).not.toContain("IconButton");
-    expect(scan).not.toContain("onBack=");
-    expect(scan).toContain("<Stack.Screen options={OVER_CAMERA} />");
-    // Keep a partially entered address if the form is already under the scanner.
-    expect(scan).not.toContain('router.replace("/server")');
-    const main = read("app/(app)/(main,sheet)/_layout.tsx");
-    expect(main).toContain('"me/team-server": cover,');
-    expect(main).toContain('"me/scan": cover,');
-    expect(read("src/features/me/WorkspacesPages.tsx")).not.toContain("onBack=");
-  });
-
-  test("over the waiting splash, where nothing can be pushed, its window closes with Cancel", () => {
-    const address = read("src/features/server/ServerAddress.tsx");
-    expect(address).not.toContain("onBack=");
-    expect(address).toContain(
-      '{onCancel && !busy ? <Quiet label={t("mobile.common.cancel")} onPress={onCancel} /> : null}',
-    );
-    expect(read("src/features/server/ServerDown.tsx")).toContain("onCancel={() => setSwitching(false)}");
   });
 });

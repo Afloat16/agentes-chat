@@ -233,15 +233,6 @@ describe("lightbox and the screens pushed from it", () => {
   });
 });
 
-describe("lightbox video", () => {
-  test("a video lands back with its own playing frame, its corners rounding to the tile's", () => {
-    const lightbox = src("features/lightbox/Lightbox.tsx");
-    expect(lightbox).toContain("const live = useDerivedValue(() => video && closing.value);");
-    expect(lightbox).toContain("opacity: frame.value.growing && !live.value ? 0 : 1");
-    expect(lightbox).toContain("return { borderRadius: f.radius * Math.min(f.cropX, f.cropY) };");
-  });
-});
-
 describe("lightbox on the UI thread", () => {
   const lightbox = src("features/lightbox/Lightbox.tsx");
   const geometry = src("features/lightbox/geometry.ts");

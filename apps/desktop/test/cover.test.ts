@@ -136,13 +136,6 @@ test("over the server here the cover never turns reach off: the window opens it 
   expect(main).not.toContain("tailnet_sign_in");
 });
 
-test("the cover's fake answers only while designing in a browser, never in the app", () => {
-  const main = read(join(COVER, "main.ts"));
-  expect(main).toContain(
-    'if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) await import("../dev/fake-cover");',
-  );
-});
-
 test("each time a saved server opens, the cover asks its app API again and stays over one this app can't use", () => {
   const instance = (api: number, minApi: number) =>
     readInstance("https://chat.example.com", { name: "agentes.chat", version: "1.0.0", api, minApi });

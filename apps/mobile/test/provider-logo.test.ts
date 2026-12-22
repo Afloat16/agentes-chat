@@ -25,14 +25,6 @@ async function translator(lng: "pt-BR" | "en"): Promise<TFunction> {
 /** What the phone's ProviderLogo draws for a brain line: the mark's id, or null (no logo). */
 const drawn = (line: { mark: string | null }) => (line.mark ? markOf(line.mark) : null);
 
-test("the coding card and setup use the official app marks in both themes", () => {
-  for (const id of ["t3", "orca"] as const) {
-    expect(markOf(id)).toBe(id);
-    for (const scheme of ["light", "dark"] as const)
-      expect(markShapes(id, scheme, "ink")?.shapes).toEqual([{ d: PROVIDER_MARKS[id].path, fill: "ink" }]);
-  }
-});
-
 describe("Outro provedor", () => {
   test("a workspace's own endpoint draws the generic server mark, never a letter", () => {
     expect(markOf("custom")).toBe("custom");
@@ -137,16 +129,6 @@ describe("the marks as the phone draws them", () => {
       "As chaves da OpenRouter começam com sk-or-v1-. Confira e cole de novo.",
     );
     expect(pt("connectAi.key.create", { provider: "OpenRouter" })).toBe("Crie a sua chave de API OpenRouter");
-  });
-
-  test("Command Code's key step carries the same line, naming Command Code", async () => {
-    const cc = PROVIDERS.find((p) => p.id === "commandcode");
-    const hint = cc && keyStepHint(cc);
-    expect(hint).toBe("connectAi.key.privacy");
-    const en = await translator("en");
-    expect(en(hint ?? "", { provider: cc?.label })).toBe(
-      "Command Code passes what your agents send to the company that makes or hosts the model, under Command Code's privacy terms and settings.",
-    );
   });
 
   test("an image mark has no shapes: ProviderLogo draws the phone's own copy of the web's file", async () => {

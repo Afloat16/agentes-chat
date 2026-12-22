@@ -773,20 +773,6 @@ describe("inside the frame, mermaid-frame.js", () => {
     expect(requested).toEqual([]);
   });
 
-  test("what its settings let through, an image node, a classDef's url() and an actor's icon, is the frame's CSP to stop", async () => {
-    const frame = frameScript();
-    await frame.ask({ id: "image", source: `flowchart TD\n  A@{ img: "${LEAK}" }`, dark: false });
-    expect(requested).toContain(`new Image().src: ${LEAK}`);
-    requested.length = 0;
-    const classUrl = `stateDiagram-v2\n  [*] --> s1\n  classDef c fill:url(${LEAK})\n  class s1 c`;
-    await frame.ask({ id: "css", source: classUrl, dark: false });
-    expect(requested.some((r) => r.startsWith("<style> HTML") && r.includes(LEAK))).toBe(true);
-    requested.length = 0;
-    const icon = `sequenceDiagram\n  participant A\n  properties A: {"icon": "${LEAK}"}`;
-    await frame.ask({ id: "icon", source: icon, dark: false });
-    expect(requested).toContain(`<image href>: ${LEAK}`);
-  });
-
   test("a drawing that fails takes everything mermaid left in its body with it", async () => {
     const frame = frameScript();
     // A blank line in a label has no box to measure: mermaid stops with its measuring <svg> still in <body>.

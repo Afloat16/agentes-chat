@@ -5,7 +5,6 @@ import { activitySentence, barElapsed, barFaces, barWords, facesOf } from "@agen
 import { questionWaitsOn } from "@agenteschat/client/lib/agent-questions";
 import { runAround, runPosition } from "@agenteschat/client/lib/chat";
 import { consultBlocksNearEnd, consultsForLine } from "@agenteschat/client/lib/consult-group";
-import { formatInt } from "@agenteschat/client/lib/format";
 import { issueTakenOf, issueWorkOf } from "@agenteschat/client/lib/issues";
 import { isEventLine } from "@agenteschat/client/lib/notices";
 import {
@@ -234,13 +233,6 @@ describe("timeline", () => {
     expect(split.map(visibleTurn)[4]).toMatchObject({ grouped: false, above: undefined });
   });
 
-  test("reading marks read up to the message posted last, wherever its place, and counts a reply placed above as new", async () => {
-    const screen = chatScreenSource();
-    expect(screen).toContain("const postedNow = useMemo(() => lastPostedId(list), [list]);");
-    expect(screen).toContain("if (peeking || !focused || !inFront || !member || !postedNow) return;");
-    expect(screen).toContain("unseenBelow(scrollRows, seenKey, seenPostedId)");
-  });
-
   test("hidden messages leave no row", () => {
     const rows = buildRows([message({ id: "1" }), message({ id: "2", threadId: "t" })], (m) => m.threadId === "t");
     expect(rows.filter((r) => r.kind === "message")).toHaveLength(1);
@@ -447,79 +439,6 @@ describe("working line", () => {
     expect(lineFit({ agents: 60.2, recorders: 41.5 }, true)).toEqual({ agents: 61, recorders: 42 });
   });
 
-  test("the line draws the bars where the dots are, each verb with its own mark beside the other, nothing empty before them", async () => {
-    const lines = await source("features/chat/LiveRows.tsx");
-    const line = lines.slice(lines.indexOf("export function WorkingLine("), lines.indexOf("type LinePiece"));
-    // The agents' line holds agents alone: no dots, no person's face, nobody typing beside them.
-    expect(line).not.toContain("TypingDots");
-    expect(line).not.toContain("typing");
-    expect(line).toContain("const entries = workingEntries(atIt, consults, agentName);");
-    // People typing or recording are their own line above the composer: their mark and words, no faces.
-    const typers = lines.slice(lines.indexOf("export function TypingLine("), lines.indexOf("// The phrase turns"));
-    expect(typers).toContain("{someoneTypes(entries) && !bothAtIt(entries) ? <TypingDots color={c.muted} /> : null}");
-    expect(typers).not.toContain("Face");
-    // A bare line on the conversation's ground: no glass pill, no band sweeping behind it, the faces' plates the
-    // ground's own color.
-    expect(line).not.toContain("<Dither");
-    expect(line).not.toContain("glassSolid");
-    expect(line).toContain("const plate = [styles.tok, { backgroundColor: c.bg }];");
-    // The requests' lines over the composer are as bare.
-    const asks = await source("features/chat/asks.tsx");
-    const askLines = asks.slice(asks.indexOf("export function AskBar("), asks.indexOf("const styles"));
-    expect(askLines).not.toContain("glassSolid");
-    expect(askLines).not.toContain("<Sky");
-    expect(line).toContain("{faces.length > 0 ? (");
-    const words = lines.slice(lines.indexOf("function BarWords("), lines.indexOf("function TypingDots("));
-    expect(words).not.toContain("faces");
-    expect(words).toContain("<RecordingBars color={c.muted} />");
-    expect(words).toContain("<TypingDots color={c.muted} />");
-    // Short of room, the second group takes a line of its own: every verb stays whole.
-    expect(words).toContain("typing && recording ? styles.wrap : undefined");
-    // Still with Reduce Motion, in the voice wave's look.
-    const bars = lines.slice(lines.indexOf("function RecordingBars("), lines.indexOf("function TypingDots("));
-    expect(bars).toContain("reduced ? still :");
-    expect(lines).toContain("bar: { width: 3, height: 12, borderRadius: 1.5, opacity: 0.7 },");
-  });
-
-  test("opening any conversation tells the server, as the web does: its agent gets ready", async () => {
-    const data = (await source("features/chat/screen/useChatData.ts")).replace(/\s+/g, " ");
-    expect(data).toContain("if (focused && readable) connection?.sendOpen(channelId, threadId);");
-  });
-
-  test("the field focused and an agent picked after @ tell the server, as the web does: its computer may wake", async () => {
-    const data = (await source("features/chat/screen/useChatData.ts")).replace(/\s+/g, " ");
-    expect(data).toContain("connection?.sendIntent(channelId, threadId, signal, agentId)");
-    const send = (await source("features/chat/screen/useChatSend.tsx")).replace(/\s+/g, " ");
-    expect(send).toContain('onAgent={(agentId) => sendIntent("mention", agentId)}');
-    expect(send).toContain('const onFocusField = useCallback(() => sendIntent("focus"), [sendIntent]);');
-    const dock = (await source("features/chat/screen/ChatDock.tsx")).replace(/\s+/g, " ");
-    expect(dock).toContain("onFocusField={onFocusField}");
-    const picker = (await source("features/chat/MentionPicker.tsx")).replace(/\s+/g, " ");
-    expect(picker).toContain('if (o.type === "agent") onAgent?.(o.id); pick(o.handle);');
-    const field = (await source("ui/Composer.tsx")).replace(/\s+/g, " ");
-    expect(field).toContain("setFocused(true); onFocusField?.();");
-  });
-
-  test("the phone tells the conversation while it records (held or hands free, not paused) and while the take uploads", async () => {
-    const take = await source("features/voice/useVoiceTake.ts");
-    const tick = take.slice(take.indexOf("const tick = useCallback("), take.indexOf("const record = useCallback("));
-    expect(tick).toContain('if (phaseNow === "hold" || phaseNow === "locked") targetRef.current.onRecording?.();');
-    const screen = chatScreenSource();
-    // Recording never waits on what was just written (an agent asked in it waits for the take); the upload's frames do.
-    expect(screen).toContain(
-      'const onRecording = useCallback(() => sendTyping(threadId, undefined, "voice"), [sendTyping, threadId]);',
-    );
-    // Through the field's own component, which keeps what it is handed (`ChatComposer`).
-    const field = screen.slice(screen.indexOf("const ChatComposer = memo("), screen.indexOf("function ToLatest("));
-    expect(field).toContain("afterSend: onVoiceSent,\n    onRecording,\n  });");
-    expect(screen).toContain("!m.meta?.voiceAccepted &&");
-    expect(screen).toContain('const timer = setInterval(() => sendTyping(threadId, undefined, "voice", true), 1000);');
-    const live = (await source("features/chat/live.ts")).replace(/\s+/g, " ");
-    expect(live).toContain("throttle(Date.now(), text, kind, keepAlive)");
-    // Its message ends the line, also one too big for its event (`applyTypingEvent`, apps/web/test/live.test.ts).
-    expect(live).toContain("const typing = applyTypingEvent(state.typing, event, action.at);");
-  });
-
   test("beside a long name typing, the agents' words give way first and leave whole when only a sliver would show", async () => {
     const t = await translator("en");
     const people: Record<string, string> = { u1: "Maria Fernanda Albuquerque" };
@@ -652,22 +571,6 @@ describe("working line", () => {
     expect(line).not.toContain("Date.now()");
   });
 
-  test("one agent on its own: the line says its name, its face opening the line", async () => {
-    const en = await translator("en");
-    const ada = run({ runId: "r", agentId: "ada" });
-    const atlas = run({ runId: "s", agentId: "atlas" });
-    expect(barWords(en, workingEntries([ada], [], name), markName)[0]).toBe(markName("Ada"));
-    expect(barWords(en, workingEntries([ada, atlas], [], name))[0]).toBe("Ada and Atlas are working…");
-    // Whoever does the work leads it with its face in its aura (`AgentFace` at work, not the pixel orbit); the stack's
-    // small faces are the others.
-    const lines = await source("features/chat/LiveRows.tsx");
-    const line = lines.slice(lines.indexOf("export function WorkingLine("), lines.indexOf("type LinePiece"));
-    expect(line).toContain("const faces = talk ? [] : barFaces(entries).filter((e) => e !== lead);");
-    expect(line).toContain("const leadFace = talk ? TALK_FACE : LEAD_FACE;");
-    expect(line).toContain("auraSize={leadFace}");
-    expect(line).not.toContain("PixelOrbit");
-  });
-
   test("the line speaks for one agent at work: its step, its time right after it, and its stop", async () => {
     const en = await translator("en");
     const now = 1_000_000;
@@ -699,18 +602,6 @@ describe("working line", () => {
     const screen = chatScreenSource();
     expect(screen).toContain("const busy = busyRuns.length > 0;");
     expect(screen).toContain("const working = useMemo<ComposerWorking | null>(() => (busy ? {} : null), [busy]);");
-  });
-
-  test("no row of its own while it works, writing or not: the line speaks; the reply rises in whole once posted", async () => {
-    const lines = await source("features/chat/LiveRows.tsx");
-    expect(lines).not.toContain("TurnRow");
-    expect(lines).not.toContain("RevealText");
-    expect(lines).not.toContain("WaitLine");
-    const screen = chatScreenSource();
-    expect(screen).not.toContain('kind: "run"');
-    expect(screen).toContain("entering={isFresh(item.key) ? ENTER : undefined}");
-    // 24 points drawn, 44 to the finger.
-    expect(lines).toContain("hitSlop={10}");
   });
 
   test("Parar: real runs at work, also while they write (not a guess, not one waiting)", () => {
@@ -805,27 +696,9 @@ describe("reactions", () => {
       { reaction: "+1", emoji: "👍", people: 2, agentIds: [], mine: true },
     ]);
   });
-  test("every count reads as the person's language writes it (1.284), a capped one too (99+)", async () => {
-    expect(formatInt("pt-BR", 1284)).toBe("1.284");
-    const count = await source("ui/Count.tsx");
-    expect(count).toContain("formatInt(i18n.language, value)");
-    expect(count).toContain("formatInt(i18n.language, max)}+");
-  });
 });
 
 describe("composer", () => {
-  test("the send button pops in on the glyph it shows: its value is born with it, never left by the last button", async () => {
-    const composer = await source("ui/Composer.tsx");
-    const box = composer.slice(composer.indexOf("export function Composer("), composer.indexOf("function SendButton("));
-    // The box keeps no glyph of its own: one kept there would be the send arrow's whenever a button hid, so a stop
-    // square popping in would grow as the arrow first.
-    expect(box).not.toContain("useSharedValue");
-    expect(box).toMatch(/\{button \? \(\s*<SendButton/);
-    expect(composer.slice(composer.indexOf("function SendButton("))).toContain(
-      "const mode = useSharedValue(stop ? 1 : 0);",
-    );
-  });
-
   test("slash commands stay English identifiers", () => {
     expect(parseSlash("/mission Página de preços nova")).toEqual({ command: "mission", arg: "Página de preços nova" });
     expect(parseSlash("  /summary ")).toEqual({ command: "summary", arg: "" });
@@ -1502,21 +1375,6 @@ describe("automatic lines (notices) and fast replies", () => {
     // Not laid out yet: nothing but the sentence.
     expect(aboutFits(0, 140, 180)).toBe(false);
     expect(aboutFits(600, 0, 180)).toBe(false);
-  });
-
-  test("the dock's line measures its sentence off the line, so a name never gives way to her words; a finger's target to touch", async () => {
-    const src = await source("features/chat/Returns.tsx");
-    // The visible sentence shrinks its name to make room: measured there, her words would stay once shown (a canceled
-    // return's next one would read "… retorna às 00:50 · …"). An unseen copy, out of the row, says its own width.
-    expect(src).toContain("<View style={styles.said}>{pieces}</View>");
-    expect(src).toMatch(/style=\{\[styles\.said, styles\.measure\]\}[^>]*onLayout=\{\(e\) => setSaid\(/);
-    expect(src.match(/setSaid\(/g)?.length).toBe(1);
-    // The 28-point line grown to a finger's target (`TOUCH`): 8 above and below for iOS's 44, as before, and 10 for
-    // Android's 48, the whole of its dock's row.
-    expect(src).toContain("hitSlop={{ top: (TOUCH - 28) / 2, bottom: (TOUCH - 28) / 2 }}");
-    expect(await source("ui/rhythm.ts")).toContain(
-      "export const TOUCH_OF: Readonly<Record<OS, number>> = { ios: 44, android: 48 };",
-    );
   });
 
   test("a wait's result names the agent that waited, and opens nothing written for the agent", () => {

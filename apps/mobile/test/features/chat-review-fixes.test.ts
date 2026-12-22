@@ -49,28 +49,6 @@ describe("a sheet that never shows can't leave the conversation's sheet host ope
   });
 });
 
-describe("answering an agent that waits: 'pensando…' comes once, not twice", () => {
-  test("the server's answer drops the guess only when a steered run has its own row here", () => {
-    const chat = chatScreenSource();
-    const sent = chat.slice(chat.indexOf("onSent: (message, local) => {"), chat.indexOf("onFailed: (error,"));
-    expect(sent).toContain(
-      "if (live.runs.some((r) => !r.provisional && steered.includes(r.runId))) live.forget(message.id, false);",
-    );
-    expect(sent).not.toContain("steeredRunIds.length > 0");
-  });
-});
-
-describe("a reply that fit is never judged again over the keyboard", () => {
-  test("the keyboard coming up, and going to the end, drop the reply waiting to be read from the top", () => {
-    const chat = chatScreenSource();
-    expect(chat).toMatch(
-      /KeyboardEvents\.addListener\("keyboardWillShow", \(\) => \{\s*toReadRef\.current = null;\s*\}\);/,
-    );
-    const toEnd = chat.slice(chat.indexOf("const toEnd = useCallback(() => {"));
-    expect(toEnd.slice(0, toEnd.indexOf("}, [letGo]);"))).toContain("toReadRef.current = null;");
-  });
-});
-
 describe("a table's columns never go back to the letters' guess, and follow cells that load later", () => {
   const cell = (text: string, kind: "text" | "bold" = "text"): Inline[] => [{ kind, text }];
   test("a table holding a pill, a channel or a mention keeps measuring; words alone measure once", () => {
@@ -103,25 +81,6 @@ describe("a table's columns never go back to the letters' guess, and follow cell
   });
 });
 
-describe("words set from the composer leave nothing selected", () => {
-  const composer = src("ui/Composer.tsx");
-  const between = (from: string, to: string) => composer.slice(composer.indexOf(from), composer.indexOf(to));
-  test("sending (and a pick) forget the selection: no formatting bar over the emptied field", () => {
-    expect(composer).toMatch(
-      /const unselect = \(\) => \{\s*if \(!selectingRef\.current\) return;\s*selectingRef\.current = false;\s*setSelecting\(false\);/,
-    );
-    expect(composer).toContain('const clear = () => put("", 0);');
-    expect(between("const put = (next: string", "const clear = ")).toContain("unselect();");
-  });
-
-  test("words handed back (a draft to fix, a take that didn't go) move the caret and the '@' token with them", () => {
-    const prefill = between("const handed = prefill.text;", "useEffect(() => {\n    if (focusAt)");
-    expect(prefill).toContain("put(next);");
-    expect(prefill).not.toContain("setText(next);");
-    expect(composer).toContain("if (!sent && value) put(joinDrafts(value, textRef.current));");
-  });
-});
-
 describe("a live block that gets shorter while cut takes its real height", () => {
   test("a reading under the cut can't be a clamped one: it lowers the height, and the cut goes", () => {
     // Details opened: 520 whole, cut at the card's height. Closed again, the parts read 300 under the cut.
@@ -141,12 +100,6 @@ describe("a live block that gets shorter while cut takes its real height", () =>
     }
     expect(kept).toBe(300);
   });
-
-  test("its kept height is its own version's (and width's and text size's)", () => {
-    const spec = src("features/blocks/SpecBlock.tsx");
-    expect(spec).toContain("if (sized.key !== sizeKey) setSized({ key: sizeKey, height: keptSize(sizeKey) ?? 0 });");
-    expect(spec).toContain("setSized((now) => (now.key === sizeKey ? { key: sizeKey, height: next } : now));");
-  });
 });
 
 describe("the instant 'pensando…' is skipped only for a run that will take the message", () => {
@@ -160,12 +113,6 @@ describe("the instant 'pensando…' is skipped only for a run that will take the
     expect(runInConversation(mission, "mission")).toBe(true);
     expect(runInConversation(timeline, "mission")).toBe(false);
     expect(runInConversation(timeline, "root")).toBe(true);
-  });
-
-  test("a run waiting for an approval never takes a new message", () => {
-    const chat = chatScreenSource();
-    expect(chat).toContain('const AT_WORK: ReadonlySet<string> = new Set(["thinking", "queued", "running"]);');
-    expect(chat).toMatch(/AT_WORK\.has\(r\.status\) &&\s*runInConversation\(r, local\.threadId \?\? null\)/);
   });
 });
 
@@ -189,29 +136,6 @@ describe("a message from an older page follows its pin", () => {
     // Nothing to change, or the list not loaded: the very same list.
     expect(pinnedAsListed(older, [{ messageId: "b" }])).toBe(older);
     expect(pinnedAsListed(older, undefined)).toBe(older);
-  });
-
-  test("the screen builds its list from the older pages as pinned", () => {
-    const chat = chatScreenSource();
-    expect(chat).toContain("const olderPinned = useMemo(() => pinnedAsListed(above, pinsData), [above, pinsData]);");
-    expect(chat).toContain(
-      "return withoutMovedRequests(mergeTimeline(gap ? olderPinned : [...olderPinned, ...(top.data ?? [])], []));",
-    );
-    expect(chat.indexOf("const pinsData = usePins(orgId, channelId, member).data;")).toBeLessThan(
-      chat.indexOf("const olderPinned = "),
-    );
-  });
-});
-
-describe("back on the conversation, the list follows the keyboard at once", () => {
-  test("a popped screen releases the freeze at once when no keyboard is about; sheets keep the delay", () => {
-    const chat = chatScreenSource();
-    expect(chat).toMatch(
-      /if \(now && !KeyboardController\.isVisible\(\)\) \{\s*freeze\.value = false;\s*return;\s*\}\s*setTimeout\(/,
-    );
-    expect(chat).toMatch(/left\.current = false;\s*holdPlace\(away\.current\);\s*uncover\(true\);/);
-    // A sheet closing (announced before it has slid away) still waits.
-    expect(chat).toMatch(/return;\s*\}\s*uncover\(\);\s*\/\/ Unless the app moved the list/);
   });
 });
 

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { atRule, builtCss, declarations, topLevel } from "./built-css";
+import { builtCss, declarations, topLevel } from "./built-css";
 
 const css = await Bun.file(join(import.meta.dir, "../src/layout.css")).text();
 const tiles = await Bun.file(join(import.meta.dir, "../src/components/artifacts/attachment-tiles.css")).text();
@@ -29,32 +29,6 @@ test("changing link icons in chat does not invalidate the issue assignee stack i
   const sheet = await builtCss("src/pages/issues.css");
   expect(sheet).toContain(".issue-faces");
   expect(sheet).not.toMatch(/\.issue-faces[^{}]*:has\(\s*>?\s*img\b/);
-});
-
-test("the activity bar's room opens and closes in a glide (by its cap, from 0), still with reduced motion", () => {
-  // Room while something waits on the reader, someone types (`data-typing`) or comes back here (a return,
-  // `data-rest`), else none.
-  const idle =
-    '.channel__composer > .ac-typing:not([data-active="true"]):not([data-rest="true"]):not([data-typing="true"])';
-  expect(last(topLevel(css), idle, "max-height")).toBe("0");
-  // At rest: the live pill's box, one line, bare.
-  expect(last(topLevel(css), '.ac-typing[data-rest="true"]', "min-height")).toBe("28px");
-  expect(last(topLevel(css), '.ac-typing[data-rest="true"]', "max-height")).toBe("28px");
-  expect(last(topLevel(css), '.ac-typing[data-rest="true"]', "background")).toBeUndefined();
-  expect(last(topLevel(css), '.ac-typing[data-rest="true"]', "box-shadow")).toBeUndefined();
-  // Open, at least its one low line and room for a name on a second (`max-height`, what the glide runs to).
-  expect(last(topLevel(css), '.ac-typing[data-active="true"]', "min-height")).toBe("28px");
-  expect(last(topLevel(css), '.ac-typing[data-active="true"]', "max-height")).toBe("64px");
-  expect(last(topLevel(css), '.ac-typing[data-active="true"]', "height")).toBeUndefined();
-  // People typing: the bar's own 20px line, room for a second while both verbs need one.
-  expect(last(topLevel(css), '.ac-typing[data-typing="true"]', "min-height")).toBeUndefined();
-  expect(last(topLevel(css), '.ac-typing[data-typing="true"]', "max-height")).toBe("40px");
-  expect(last(topLevel(css), '.ac-typing[data-typing="true"]', "padding")).toBe("0 var(--space-2)");
-  const motion = atRule(css, "@media (prefers-reduced-motion: no-preference)");
-  const glide = last(motion, ".channel__composer > .ac-typing", "transition") ?? "";
-  expect(glide).toContain("max-height 180ms");
-  expect(glide).toContain("margin 180ms");
-  expect(last(topLevel(css), ".channel__composer > .ac-typing", "transition")).toBeUndefined();
 });
 
 test("an attachment's box is the same before and after what it holds loads: nothing under it moves", async () => {

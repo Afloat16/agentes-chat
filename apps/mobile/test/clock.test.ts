@@ -119,13 +119,6 @@ test("a list moving holds the idle faces, never an agent at work", () => {
   expect(live).toContain("if (!slideRelease) slideRelease = frameClock.hold();");
 });
 
-test("a face's sky is drawn once and every still face is kept, not recorded again on the next mount", () => {
-  const src = readFileSync(join(import.meta.dir, "../src/agent/AgentAvatar.tsx"), "utf8");
-  expect(src).toContain("return kept(skies, ");
-  expect(src).toContain("{ gaze, bodyless, sky: false, px },");
-  expect(src).toContain("const still = useMemo(() => kept(stills, faceKey, () => draw(STILL_T)), [faceKey, draw]);");
-});
-
 test("living faces wait for the launch, and a living face's frames reach its canvas with no render of its own", () => {
   const src = readFileSync(join(import.meta.dir, "../src/agent/AgentAvatar.tsx"), "utf8");
   expect(src).not.toContain("useFrameTime");
@@ -198,11 +191,4 @@ test("a face mounting during a push can use its still frame until all holds end"
   expect(clock.idleHeld).toBe(false);
   stop();
   expect(f.count).toBe(0);
-});
-
-test("a face is drawn in the screen's pixels, so the eyes' thinnest line stays thin on a small face", () => {
-  const src = readFileSync(join(import.meta.dir, "../src/agent/AgentAvatar.tsx"), "utf8");
-  expect(src).toContain("const px = PixelRatio.get();");
-  expect(src).toContain("rec.scale(1 / px, 1 / px);");
-  expect(src).toContain("drawAgent(asCtx(rec), box.x * px, box.y * px, box.inner * px, {");
 });

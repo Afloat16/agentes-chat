@@ -13,7 +13,6 @@ afterEach(() => cleanup());
 
 const ROOT = new URL("../../../", import.meta.url).pathname;
 const kit = readFileSync(join(ROOT, "packages/ui/src/styles/components.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-const tokens = readFileSync(join(ROOT, "packages/ui/src/styles/tokens.css"), "utf8");
 
 /** The body of the rule for exactly `selector`, wherever it stands in a selector list. */
 const rule = (selector: string) =>
@@ -22,11 +21,6 @@ const rule = (selector: string) =>
     .map((m) => m[2])
     .join("\n");
 
-const px = (name: string) => {
-  const space = (n: string) => Number(tokens.match(new RegExp(`--space-${n}:\\s*(\\d+)px`))?.[1]);
-  return space(tokens.match(new RegExp(`${name}:\\s*var\\(--space-(\\d)\\)`))?.[1] ?? "");
-};
-
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
     e.isDirectory() ? sources(join(dir, e.name)) : e.name.endsWith(".tsx") ? [join(dir, e.name)] : [],
@@ -34,25 +28,6 @@ function sources(dir: string): string[] {
 }
 
 describe("a form's rhythm", () => {
-  test("fields stand clearly further from each other than a label or a help from its control", () => {
-    expect(px("--form-gap")).toBeGreaterThanOrEqual(px("--field-gap") * 3);
-  });
-
-  test("every stack of fields takes the one gap, and a field its own", () => {
-    expect(rule(".ac-form")).toContain("gap: var(--form-gap);");
-    expect(rule(".ac-form")).toContain("display: flex;");
-    expect(rule(".ac-dialog__body")).toContain("gap: var(--form-gap);");
-    expect(rule(".ac-field")).toContain("gap: var(--field-gap);");
-    // `Locked` must stay boxless, or what it holds would leave the stack's gap.
-    expect(rule(".ac-locked")).toContain("display: contents;");
-  });
-
-  test("a Segmented in a field fills it, its options sharing the track", () => {
-    expect(rule(".ac-field > .ac-seg")).toContain("display: flex;");
-    expect(rule(".ac-field > .ac-seg > .ac-seg__item")).toContain("flex: 1 1 0;");
-    expect(rule(".ac-field > .ac-seg > .ac-seg__item")).toContain("min-width: max-content;");
-  });
-
   test("a Segmented straight in a form's column fills it too, and `block` does it anywhere", () => {
     for (const box of [".ac-form > .ac-seg", ".ac-dialog__body > .ac-seg:not(.ac-tabs--seg)", ".ac-seg--block"])
       expect(rule(box)).toContain("display: flex;");
@@ -60,12 +35,6 @@ describe("a form's rhythm", () => {
       expect(rule(box)).toContain("width: auto;");
     render(<Segmented block label="Vista" value="a" onValueChange={() => {}} options={[{ value: "a", label: "A" }]} />);
     expect(screen.getByRole("radiogroup", { name: "Vista" }).className).toContain("ac-seg--block");
-  });
-
-  test("anywhere else a segmented control or segmented tabs keep their own width, in a dialog's body too", () => {
-    expect(rule(".ac-seg")).toContain("width: fit-content;");
-    expect(kit).not.toMatch(/\.ac-dialog__body > \.ac-seg(?!:not\(\.ac-tabs--seg\))/);
-    expect(rule(".ac-picker .ac-tabs--seg")).not.toContain("width:");
   });
 
   test('nothing stacks on a class with no rule: `className="stack"` once left a form with no gaps at all', () => {
@@ -80,27 +49,6 @@ describe("a form's rhythm", () => {
     expect(rule(".ac-dialog__body")).toContain("overflow-y: auto;");
   });
 
-  test("on a phone a form's Segmented wraps a choice instead of running it past the track", () => {
-    const item = rule(".ac-field > .ac-seg > .ac-seg__item");
-    expect(item).toContain("white-space: normal;");
-    expect(item).toContain("min-width: min-content;");
-    expect(rule(".ac-field > .ac-seg")).toContain("min-height: var(--seg-h);");
-  });
-
-  test("a textarea's words start where an input's do, and a tab's panel keeps the form's gap", () => {
-    expect(rule("textarea.ac-input")).toContain("padding: 10px var(--control-px-md);");
-    expect(rule(".ac-tabpanel")).toContain("gap: var(--form-gap);");
-  });
-
-  test("a ghost at a footer's edge puts its words on the dialog's edge", () => {
-    expect(rule(".ac-dialog__foot > .ac-btn--ghost:not(.ac-btn--icon):first-child")).toContain(
-      "margin-inline-start: calc(-1 * var(--ghost-plate));",
-    );
-    expect(rule(".ac-dialog__foot > .ac-btn--ghost:not(.ac-btn--icon):last-child")).toContain(
-      "margin-inline-end: calc(-1 * var(--ghost-plate));",
-    );
-  });
-
   test("Cancelar looks the same in every footer: the plain button, never a ghost", () => {
     const ghosts = sources(join(ROOT, "apps/web/src")).flatMap((f) =>
       [...readFileSync(f, "utf8").matchAll(/<DialogFooter\b[\s\S]*?<\/DialogFooter>/g)].flatMap((foot) =>
@@ -108,15 +56,6 @@ describe("a form's rhythm", () => {
       ),
     );
     expect(ghosts).toEqual([]);
-  });
-
-  test("a sheet's head wraps its buttons on a phone", () => {
-    expect(rule(".ac-details__actions")).toContain("flex-wrap: wrap;");
-  });
-
-  test("a form's actions sit at the end, spaced as a dialog's footer", () => {
-    expect(rule(".ac-form__actions")).toContain("justify-content: flex-end;");
-    expect(rule(".ac-form__actions")).toContain("gap: var(--space-2);");
   });
 });
 

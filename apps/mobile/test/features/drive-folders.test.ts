@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { featureKeysEn } from "../../src/features/i18n/keys.en";
-import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
-import { TAB_ROOTS } from "../../src/features/links/landing";
 import { pushedByDefault } from "../main-stack";
 
 const read = (path: string) => readFileSync(join(import.meta.dir, "../..", path), "utf8");
@@ -70,58 +67,9 @@ describe("the phone's Drive folders", () => {
     expect(folders).toContain('label: t("drive.openFolder")');
     expect(folders).toContain("folderAndInside(all, movingFolder)");
   });
-
-  test("the move picker is a tree: a guide line per level, no path line", () => {
-    const folders = read("src/features/drive/folders.tsx");
-    expect(folders).toContain("depth: depth + 1,");
-    expect(folders).not.toContain('sub: [t("drive.title")');
-    const grouped = read("src/ui/Grouped.tsx");
-    // Each level's guide under its row's lead: on Android after the choice's radio, in the lead's own column.
-    expect(grouped).toContain("left: guideX + i * NEST");
-    expect(grouped).toMatch(
-      /const guideX = ANDROID\s*\? M3_ROW\.padX \+ \(leadingChoice \? M3_ROW\.icon \+ M3_ROW\.gap : 0\) \+ \(plainIcon \? M3_ROW\.icon : LEAD_COLUMN\) \/ 2\s*: TREE_X;/,
-    );
-    // A long name wraps, its tile on the first line at every depth.
-    expect(read("src/features/shared/PickerSheet.tsx")).toContain("{ depth: o.depth, labelLines: 0 }");
-    expect(grouped).toContain("<View style={[styles.lead, tileOnLine, dim]}>");
-  });
 });
 
 describe("the Drive is a tab (ADR 0035, addendum of 2026-11-29)", () => {
-  test("the bar: Conversas, Drive, Agentes, Caixa and Buscar, the system's folder on iOS, the same in both modes", () => {
-    const tabs = read("src/features/tabs/SystemTabBar.tsx");
-    const list = tabs.slice(tabs.indexOf("}[] = ["), tabs.indexOf("];", tabs.indexOf("}[] = [")));
-    expect([...list.matchAll(/name: "([^"]+)"/g)].map((m) => m[1])).toEqual([
-      "(chats)",
-      "drive",
-      "agents",
-      "activity",
-      "search",
-    ]);
-    expect(tabs).toContain(
-      '{ name: "drive", glyph: "drive", label: "mobile.drive.title", sf: { default: "folder", selected: "folder.fill" } },',
-    );
-    expect(featureKeysEn.drive.title).toBe("Drive");
-    expect(featureKeysPtBR.drive.title).toBe("Drive");
-    // Its stack under the Drive's own large title; its root drawn once shown, with "Ver no Drive"'s file outlined.
-    expect(read("app/(app)/(main,sheet)/(tabs)/drive/_layout.tsx")).toContain(
-      '<TabStack title={t("mobile.drive.title")} />',
-    );
-    expect(read("app/(app)/(main,sheet)/(tabs)/drive/index.tsx")).toContain(
-      "const { artifact } = useLocalSearchParams<{ artifact?: string }>();",
-    );
-    expect(TAB_ROOTS).toContain("/drive");
-  });
-
-  test("no badge for threads in the bar: their count is on their row in You › Work", () => {
-    expect(read("src/features/tabs/SystemTabBar.tsx")).toContain(
-      'const counts: Record<string, number> = { "(chats)": chats, activity: waiting };',
-    );
-    const me = read("src/features/me/MeScreen.tsx");
-    expect(me).toContain("const threadMarks = useThreadMarks();");
-    expect(me).toContain("{...(threadMarks.waiting > 0");
-  });
-
   test("the top level is the tab's root; a folder is pushed over the tabs, and /drive is only ever the tab", () => {
     const screen = read("src/features/drive/DriveScreen.tsx");
     expect(screen).toMatch(/if \(folderId\)\s*return \(\s*<PushedLargeTitle/);

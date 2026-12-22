@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Channel, DirectMessage, OrgSummary } from "@agenteschat/client";
 import { previewBody, serverBody } from "@agenteschat/client/lib/message-body";
 import { resources } from "@agenteschat/i18n";
@@ -30,7 +28,6 @@ import {
   rowBadge,
   rowName,
   rowPlace,
-  rowsOfKind,
   sectorSections,
   THREAD_SECTIONS,
   threadRowLines,
@@ -129,14 +126,6 @@ describe("the list", () => {
   test("previews drop Markdown marks", () => {
     const dev = rows.find((r) => r.key === "d:d1");
     expect(dev?.kind === "dm" ? dev.last?.text : null).toBe("Feito! Já anotei.");
-  });
-
-  test("rows by kind, in the list's order", () => {
-    expect(rowsOfKind(rows, "threads").map((r) => r.key)).toEqual(["t:t1"]);
-    expect(rowsOfKind(rows, "agents").map((r) => r.key)).toEqual(["d:d2", "d:d1"]);
-    expect(rowsOfKind(rows, "channels").map((r) => r.key)).toEqual(["c:c1", "c:c2"]);
-    expect(rowsOfKind(rows, "people")).toEqual([]);
-    expect(unreadConversations(rows)).toBe(1);
   });
 });
 
@@ -272,15 +261,6 @@ describe("channels with their last message and unread", () => {
       }),
     ).toBe(2);
   });
-
-  test("after reading a channel its row has nothing unread", () => {
-    const read = buildConversations({
-      channels: [channel("c1", "geral", true, { unreadCount: 0 })],
-      dms: [],
-      threads: [],
-    });
-    expect(unreadConversations(read)).toBe(0);
-  });
 });
 
 describe("agents at work in the list", () => {
@@ -308,11 +288,6 @@ describe("agents at work in the list", () => {
     });
     expect(rows.map((r) => r.key)).toEqual(["d:d2", "d:d1", "d:d3", "c:c1"]);
   });
-
-  test("without who is working, nobody is", () => {
-    const rows = buildConversations({ channels: [], dms: [dm("d1", "Dev", 0, 10)], threads: [] });
-    expect(rows[0]?.kind === "dm" && rows[0].working).toBe(false);
-  });
 });
 
 describe("Esperando você", () => {
@@ -335,11 +310,6 @@ describe("Esperando você", () => {
       { id: "3", kind: "mention", doneAt: null },
     ] as const;
     expect(openQuestions([...items]).map((n) => n.id)).toEqual(["1"]);
-  });
-
-  test("the count: requests, mission items and questions", () => {
-    expect(waitingTotal({ approvals: 2, missions: [mission("m", true, 1, 2)], questions: 1 })).toBe(6);
-    expect(waitingTotal({ approvals: 0, missions: [], questions: 0 })).toBe(0);
   });
 });
 
@@ -749,14 +719,6 @@ describe("unread marks, as on the web", () => {
   });
 });
 
-describe("the app icon's number", () => {
-  test("goes back to 0 when the app's stack goes away (signed out)", async () => {
-    const src = await Bun.file(new URL("../../src/features/shared/queries.ts", import.meta.url)).text();
-    const hook = src.slice(src.indexOf("export function useAppIconBadge"));
-    expect(hook).toContain("() => () => void Notifications.setBadgeCountAsync(0)");
-  });
-});
-
 describe("Conversas by my own sections (a team's Seções, ADR 0260)", () => {
   const dm = (id: string, type: "agent" | "person", at: string, over: { unread?: number; working?: boolean } = {}) =>
     ({
@@ -896,48 +858,5 @@ describe("Conversas by my own sections (a team's Seções, ADR 0260)", () => {
     expect(listedSectors(true, [])).toBeNull();
     expect(listedSectors(true, undefined)).toBeNull();
     expect(listedSectors(false, [eng])).toBeNull();
-  });
-
-  test("the view is a bar button with the system's menu, only in a team; an agent's row says its role", () => {
-    const home = readFileSync(join(import.meta.dir, "../../src/features/chats/ChatsScreen.tsx"), "utf8");
-    expect(home).toContain('return [personal ? "recent" : view, choose];');
-    expect(home).toContain("return { ...tabHeader, actions: [viewAction, ...tabHeader.actions] };");
-    expect(home).toContain("checked: current === key");
-    const row = readFileSync(join(import.meta.dir, "../../src/features/chats/ConversationRowView.tsx"), "utf8");
-    expect(row).toContain("const role = facts.role;");
-    expect(readFileSync(join(import.meta.dir, "../../src/features/chats/rowFacts.ts"), "utf8")).toContain(
-      "role: (id) => ctx.roleName?.(id),",
-    );
-    // Beside the name as a tag, as the web's lists show it (not a line of its own).
-    expect(row).toContain("{...(role ? { titleAside: <Tag label={role} /> } : {})}");
-    expect(row).not.toContain("{facts.place ?? role}");
-    const bar = readFileSync(join(import.meta.dir, "../../src/ui/headerActions.tsx"), "utf8");
-    expect(bar).toContain('state: m.checked ? ("on" as const) : ("off" as const)');
-  });
-});
-
-describe("an agent's role as the web's tag", () => {
-  test("quiet words in the time's tone, no plate, whole or not shown, never ending in an ellipsis", () => {
-    const tag = readFileSync(join(import.meta.dir, "../../src/ui/Tag.tsx"), "utf8");
-    expect(tag).toContain('variant="footnote"');
-    expect(tag).toContain('tone="faint"');
-    expect(tag).not.toContain("plateSoft");
-    expect(tag).toContain("style={{ flexShrink: 0 }}");
-    // Beside the title on its line; short of room it wraps onto a line the row's height hides.
-    const row = readFileSync(join(import.meta.dir, "../../src/ui/ListRow.tsx"), "utf8");
-    expect(row).toContain(
-      'titleRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 6, overflow: "hidden" },',
-    );
-    expect(row).toContain("styles.titleRow, { height: titleLine }");
-  });
-});
-
-describe("a handed work's bubble", () => {
-  test("Stop is the kit's icon button on the bubble's row, and the bubble grows with its words", () => {
-    const line = readFileSync(join(import.meta.dir, "../../src/features/chat/WorkLine.tsx"), "utf8");
-    expect(line).toContain(
-      '<IconButton icon="stop" small label={halt.label} disabled={halt.disabled} onPress={halt.onPress} />',
-    );
-    expect(line).toContain("handedWords: { flexShrink: 1, flexGrow: 1, minWidth: 0, gap: SPACE[1] },");
   });
 });

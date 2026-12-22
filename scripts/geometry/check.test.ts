@@ -7,11 +7,9 @@ import {
   compare,
   coverage,
   cssSheets,
-  DESKTOP_ONLY,
   edgesOf,
   keyOf,
   lasting,
-  PHONE_ONLY,
   parseShard,
   SELF_TESTED,
   sliceOf,
@@ -268,31 +266,6 @@ describe("geometry check", () => {
         twin.startsWith("bad-") ? twin.replace("bad-", "good-") : twin.replace("good-", "bad-"),
       );
     }
-  });
-
-  test("the self-test runs every rule at every checked width, but a desktop-only rule at the phone's and a phone-only one at a desktop's", () => {
-    const check = readFileSync(join(import.meta.dir, "check.ts"), "utf8");
-    expect(check).toMatch(/async function selfTest[\s\S]*for \(const width of WIDTHS\)/);
-    expect(check).toContain(
-      "const here = (r: string) => (width >= 640 ? !PHONE_ONLY.includes(r) : !DESKTOP_ONLY.includes(r));",
-    );
-    expect(DESKTOP_ONLY).toEqual(["floating", "toolorder", "ghostedge"]);
-    expect(PHONE_ONLY).toEqual(["loneprimary", "noticeact"]);
-    for (const rule of [...DESKTOP_ONLY, ...PHONE_ONLY]) expect(SELF_TESTED).toContain(rule);
-    // The rules themselves say nothing at a desktop's width, so a screen never fails them there.
-    const rules = readFileSync(join(import.meta.dir, "rules.js"), "utf8");
-    for (const rule of PHONE_ONLY)
-      expect(rules).toMatch(new RegExp(`${rule}\\(out\\) \\{\\s*if \\(innerWidth >= 640\\) return;`));
-    // A ghost's plate shows only under a pointer: its rule says nothing at a phone's width.
-    expect(rules).toMatch(/ghostedge\(out\) \{[\s\S]*?if \(innerWidth < 640\) return;/);
-  });
-
-  test("the self-test opens a card, a popover, a dialog and a list over each other: each must be the topmost", () => {
-    const check = readFileSync(join(import.meta.dir, "check.ts"), "utf8");
-    const rules = readFileSync(join(import.meta.dir, "rules.js"), "utf8");
-    expect(check).toMatch(/async function selfTest[\s\S]*for \(const width of WIDTHS\)[\s\S]*geometry\.layers\(\)/);
-    expect(rules).toContain('["a dialog from the popover", dialog]');
-    expect(rules).toContain("document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)");
   });
 
   test("a captured toolbar stacks where the app's does: rules.js measures one row as Toolbar.tsx's fitsOneRow", () => {

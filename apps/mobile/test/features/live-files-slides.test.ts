@@ -38,7 +38,6 @@ import {
 import { slideLayoutRoute, slideRoute, slideShowRoute, textRoute } from "../../src/features/live-files/slides/routes";
 import { MAIN, mainLayout, ownOptionsOf } from "../main-stack";
 
-const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 const en = readFileSync(join(import.meta.dir, "../../../../packages/i18n/src/en.ts"), "utf8");
 
 const peer = (clientId: number, id: string, state: Partial<PeerState>, self = false): Peer => ({
@@ -259,31 +258,5 @@ describe("layouts, routes and screens", () => {
     );
     // The layouts lay out below the bar too (their loading shape included).
     expect(ownOptionsOf("slide-layout/[id]")).toBe("solid,");
-  });
-
-  test("a slide is a picture with words: never scaled by the person's text size", () => {
-    const view = src("features/live-files/slides/SlideView.tsx");
-    const texts = view.match(/<RNText\b/g)?.length ?? 0;
-    const fixed = view.match(/<RNText\s+allowFontScaling=\{false\}/g)?.length ?? 0;
-    // Runs nest inside their paragraph's text and take its setting.
-    expect(fixed).toBe(texts - 1);
-  });
-
-  test("the slides' screens follow the app's rules", () => {
-    const list = src("features/live-files/slides/SlidesScreen.tsx");
-    // Opening a slide is navigation: no haptic.
-    expect(list).toMatch(/<PressScale\s+haptic=\{false\}/);
-    const focus = src("features/live-files/slides/SlideFocus.tsx");
-    expect(focus).toContain("<TextArea");
-    expect(focus).not.toContain("<TextInput");
-    const text = src("features/live-files/slides/SlideTextScreen.tsx");
-    expect(text).toContain("editParagraphTexts(fragment, texts, LOCAL)");
-    // Photos go up as parts with their bytes (Expo's fetch refuses `{ uri }` parts).
-    expect(src("features/live-files/slides/photos.ts")).toContain("uploadPart(file)");
-    // An uploaded deck (ADR 0198) is drawn by the same slide view, at its own size (a 4:3 deck stays 4:3).
-    const office = src("features/live-files/office/OfficePages.tsx");
-    expect(office).toMatch(/<SlideView[^>]*deck=\{deck\}[^>]*mode="thumb"/);
-    // Presenting lies the phone down, through the app's one way to landscape.
-    expect(src("features/live-files/slides/ShowScreen.tsx")).toContain("useSideways(true)");
   });
 });

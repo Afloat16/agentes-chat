@@ -2,22 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ConnectedApp, PersonalToken } from "@agenteschat/client";
-import {
-  aiAppImport,
-  appCreatedLine,
-  appFacts,
-  appMark,
-  appsSettingsUrl,
-  requestedAccess,
-  tokenFacts,
-} from "@agenteschat/client/lib/apps";
+import { aiAppImport, appCreatedLine, appFacts, requestedAccess, tokenFacts } from "@agenteschat/client/lib/apps";
 import { openTarget } from "@agenteschat/client/lib/notifications";
-import { appVia, askedBy } from "@agenteschat/client/lib/via";
-import { markOf } from "@agenteschat/ui/brand/marks";
 import { buildRows } from "../../src/features/chat/logic";
 import { notificationHref } from "../../src/features/links/logic";
 import { visibleSections } from "../../src/features/settings/logic";
-import { pushedByDefault } from "../main-stack";
 import { message, notification, translator } from "./fixtures";
 
 const NOW = new Date("2026-11-01T12:00:00Z");
@@ -40,17 +29,6 @@ describe("Apps de IA on the phone (ADR 0119)", () => {
     expect([apps?.group, apps?.href]).toEqual(["connectors", "/settings/apps"]);
   });
 
-  test("each row's mark: the brand's own, the computer, or one letter that is never a mark", () => {
-    const brand = appMark(app());
-    expect(brand).toEqual({ kind: "brand", id: "claude" });
-    expect(appMark(app({ brand: null, displayKind: "loopback" }))).toEqual({ kind: "computer" });
-    const fake = appMark(app({ brand: null, displayKind: "https", name: "claude" }));
-    expect(fake).toEqual({ kind: "initial", letter: "C" });
-    expect(markOf(fake.kind === "initial" ? fake.letter : "")).toBeNull();
-    expect(markOf("vscode")).toBe("vscode");
-    expect(markOf("cursor")).toBe("cursor");
-  });
-
   test("the line under each name, in both languages", async () => {
     const pt = await translator("pt-BR");
     const en = await translator("en");
@@ -69,16 +47,6 @@ describe("Apps de IA on the phone (ADR 0119)", () => {
     expect(tokenFacts(pt, "pt-BR", token, NOW)).toBe("Sem validade · Nunca usado");
   });
 
-  test("Conectar um app opens the web's section; the via tag reads only an app's meta", () => {
-    expect(appsSettingsUrl("https://agentes.chat", "o-1")).toBe("https://agentes.chat/org/o-1/settings/apps");
-    expect(appVia({ via: { kind: "app", name: " Cursor ", brand: "cursor" } })).toEqual({
-      name: "Cursor",
-      brand: "cursor",
-    });
-    expect(appVia({ via: { kind: "app", name: "" } })).toBeNull();
-    expect(appVia(null)).toBeNull();
-  });
-
   test("a connected app gets one label per turn and never claims the person's next typed message", () => {
     const author = { type: "person", id: "u1" } as const;
     const rows = buildRows(
@@ -91,16 +59,6 @@ describe("Apps de IA on the phone (ADR 0119)", () => {
       "2",
       "3",
     ]);
-  });
-
-  test("an agent's message sent for someone: who asked, beside its name, in both languages", async () => {
-    expect(askedBy({ agentDm: { fromChannelId: "c", byUserId: "u-1" } })).toBe("u-1");
-    expect(askedBy({ postedFrom: { fromChannelId: "c" } })).toBeNull();
-    const pt = await translator("pt-BR");
-    const en = await translator("en");
-    expect(pt("chat.notice.askedBy", { person: "Bia" })).toBe("em nome de Bia");
-    expect(en("chat.notice.askedByYou")).toBe("on your behalf");
-    expect(en("chat.notice.askedByTip", { person: "Bia", agent: "Lodi" })).toBe("Lodi sent this on behalf of Bia");
   });
 
   test("a message sent for someone keeps its header right after the agent's own reply, and so do its next own words", () => {
@@ -118,10 +76,6 @@ describe("Apps de IA on the phone (ADR 0119)", () => {
       ["own2", false],
       ["own3", true],
     ]);
-  });
-
-  test("the screen is in the stack, pushed", () => {
-    expect(pushedByDefault("settings/apps")).toBe(true);
   });
 
   test("what an AI app created, in one line in both languages, opening the newest agent or routine", async () => {

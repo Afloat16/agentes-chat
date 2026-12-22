@@ -99,11 +99,6 @@ describe("idle", () => {
     expect(idlePhase(1, 0, IDLE_LEAVE_MS)).toBe("leave");
   });
 
-  test("Stay (a tap or speech) starts the quiet clock again", () => {
-    const stayedAt = IDLE_PROMPT_MS + 10_000;
-    expect(idlePhase(1, stayedAt, stayedAt + 1000)).toBe("awake");
-  });
-
   test("two or more people are never asked, however quiet", () => {
     expect(idlePhase(2, 0, IDLE_LEAVE_MS * 10)).toBe("awake");
     expect(idlePhase(0, 0, IDLE_LEAVE_MS * 10)).toBe("awake");

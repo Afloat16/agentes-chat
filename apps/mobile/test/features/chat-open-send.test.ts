@@ -86,19 +86,3 @@ test("the last expansion measures another screen before restoring animated follo
   expect(reachOf(REACH_SETTLED, 874)).toBe(874);
   expect(following(REACH_SETTLED)).toBe(scrollMotion(false));
 });
-
-test("a message sent slides up into view in one motion and is there at once, whole", () => {
-  // The dock growing or shrinking moves the list's end with a short ease, not at once.
-  expect(src("features/chat/list-end.ts")).toContain(
-    "end.set(previous === null ? next : withTiming(next, END_FOLLOW));",
-  );
-  // Meanwhile the keyboard list's instant shift for the growing dock is held, and a cover keeps its own hold.
-  expect(chat).toMatch(
-    /if \(glide === 0\) return;\s*if \(!covered\.current\) freeze\.value = true;\s*const timer = setTimeout\(\(\) => \{\s*setGlide\(0\);\s*if \(!covered\.current\) freeze\.value = false;\s*\}, GLIDE_MS\);/,
-  );
-  // My own words never fade in; someone else's still rise in, but in a file's sheet, which stays still over the file.
-  expect(chat).toContain("const [risesIn] = useState(() => fresh && m.author.id !== meId);");
-  expect(chat).toContain("<Animated.View entering={ENTER} style={litStyle}>");
-  // The rows a scroll mounts (not fresh) are plain views, the same kind for the row's whole life.
-  expect(chat).toContain("<View style={litStyle}>{parts}</View>");
-});

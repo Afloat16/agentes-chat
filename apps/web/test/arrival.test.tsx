@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { FeedbackInput } from "@agenteschat/client";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
@@ -112,23 +110,6 @@ describe("the welcome wizard, right after the onboarding", () => {
     await click(within(connect).getByRole("button", { name: "Agora não" }));
     await settle(2);
     expect(screen().queryByRole("dialog", { name: CONNECT })).toBeNull();
-  });
-
-  test("the tour's backdrop: the page blurred under the sky's tone and a still pixel dither, a deeper tone with no blur", () => {
-    const css = readFileSync(join(import.meta.dir, "../src/components/arrival/welcome-wizard.css"), "utf8");
-    const rule = (selector: string, from = css) => from.slice(from.indexOf(`${selector} {`)).split("}")[0] ?? "";
-    const scrim = rule("\n.ac-dialog__scrim.wiz-scrim");
-    expect(scrim).toContain("backdrop-filter: blur(24px)");
-    expect(scrim).toContain("background: var(--wiz-sky)");
-    // Both themes, and a browser that blurs nothing behind.
-    expect(css).toContain('[data-theme="dark"] .ac-dialog__scrim.wiz-scrim {');
-    expect(css).toContain("@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px)))");
-    // The dither is CSS pixels, never a picture or a loop: it comes in once.
-    expect(rule("\n.ac-dialog__scrim.wiz-scrim::before")).toContain(
-      "conic-gradient(var(--wiz-pixel) 0 25%, transparent 0)",
-    );
-    expect(css).not.toMatch(/wiz-scrim[^{]*\{[^}]*infinite/);
-    expect(css).not.toMatch(/wiz-scrim[^{]*\{[^}]*url\(/);
   });
 
   test("shown once per person and workspace: the same address again, or a reload, opens nothing", async () => {

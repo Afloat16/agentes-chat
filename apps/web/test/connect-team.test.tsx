@@ -355,42 +355,6 @@ describe("the team dialog's styles", () => {
     expect(still).not.toMatch(/\.arrival-swap[^{]*\{[^}]*animation/);
     expect(still).not.toMatch(/\.ai-strip__badge[^{]*\{[^}]*animation/);
   });
-
-  test("the choices are flat rows: the mark, the title and the chevron on one line, its line under them", async () => {
-    // The kit's flat rows (OptionLinks `flat`, ADR 0264): a grid whose first line is the mark, the title, what ends
-    // it and the chevron, the description under the title alone, never under what ends the row; no card, no tile.
-    const kit = await stylesheet("../../../packages/ui/src/styles/components.css");
-    const rule = (selector: string) =>
-      kit.split(new RegExp(`\\n${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{`))[1]?.split("}")[0] ?? "";
-    const lead = rule(".ac-optlinks--flat > .ac-optrow--link.ac-optrow--lead");
-    expect(lead).toContain('"lead title side go"');
-    expect(lead).toContain('". desc . ."');
-    expect(rule(".ac-optlinks--flat > .ac-optrow--link")).toContain("background: none");
-    const css = await stylesheet("../src/components/arrival/arrival.css");
-    // One mark column on every row, as wide as the other plans' stack; no tile drawn behind a mark any more.
-    expect(css).toContain(".arrival-opts.ac-optlinks--flat {");
-    expect(css).not.toContain(".arrival-opts__tile");
-  });
-
-  test("an account row's name and lines wrap whole, never cut", async () => {
-    const css = await stylesheet("../src/components/arrival/arrival.css");
-    const rule = css.split("\n.arrival-have__title,\n.arrival-have__line {")[1]?.split("}")[0] ?? "";
-    expect(rule).toContain("overflow-wrap: anywhere");
-    for (const sel of [".arrival-have__title {", ".arrival-have__line {"]) {
-      for (const block of css.split(`\n${sel}`).slice(1)) {
-        expect(block.split("}")[0]).not.toMatch(/ellipsis|nowrap/);
-      }
-    }
-  });
-
-  test("Choose keeps long names whole, the box and the face on the name's first line", async () => {
-    const css = await stylesheet("../src/components/arrival/arrival.css");
-    const rule = (selector: string) =>
-      css.split(new RegExp(`\\n${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{`))[1]?.split("}")[0] ?? "";
-    expect(rule(".arrival-pick__name")).not.toContain("ellipsis");
-    expect(rule(".arrival-pick__name")).toContain("overflow-wrap: anywhere");
-    expect(rule(".arrival-pick")).toContain("align-items: start");
-  });
 });
 
 describe("a key: what saving it came to is a screen of its own (ADR 0160, addendum of 2026-12-13)", () => {

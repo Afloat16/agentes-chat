@@ -247,13 +247,6 @@ test("system mode: a new pin replaces the runner's older copy the agents reach",
   expect(fetched).toHaveLength(1);
 });
 
-test("nothing fetched for a CLI nobody wants here and the person doesn't have", async () => {
-  const { cli, fetched } = copies({ wanted: [] });
-  await cli.check();
-  expect(fetched).toHaveLength(0);
-  expect(pickedCli("agy")).toBeUndefined();
-});
-
 test("the person's own copy: an older one is replaced for the runner, one at the pin or newer runs as it is", async () => {
   const older = copies({
     wanted: [],

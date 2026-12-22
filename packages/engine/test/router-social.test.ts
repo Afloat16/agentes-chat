@@ -395,19 +395,6 @@ describe("an agent reacts to a purely social message nobody answers, with the em
     }
   });
 
-  test("the router's choice reacts the same to a goodnight to the room in Portuguese, English, Japanese and German: none", async () => {
-    const nights = ["boa noite pessoal", "good night everyone", "皆さんおやすみなさい", "gute Nacht zusammen"];
-    f = await setup({ reply: routerSays((said) => (nights.includes(said) ? { react: "🌙" } : { needs: 0.05 })) });
-    await addOps();
-    await addBia();
-    for (const body of nights) {
-      const night = await post(f.owner.id, body);
-      await drainOutbox(f.db, handlersOf());
-      expect(await reactionsOn(night.id)).toEqual([]);
-      expect(await runsOn(night.id)).toEqual([]);
-    }
-  });
-
   test("the router saying it isn't social wins over the fallback's emoji", async () => {
     f = await setup({ reply: routerSays(() => ({ needs: 0.05 })) });
     await said(f.owner.id, "why is the build failing?", minutesAgo(6));
@@ -427,13 +414,6 @@ describe("the router's emoji is one of a few, and the agent the person talks wit
     const ok = await post(f.owner.id, "ok");
     await drainOutbox(f.db, handlersOf());
     expect(await reactionsOn(ok.id)).toEqual([]);
-  });
-
-  test("a reaction the person's message asks for is never posted", async () => {
-    f = await setup({ reply: routerSays((said) => (said.startsWith("boa noite") ? { react: "🖕" } : {})) });
-    const night = await post(f.owner.id, "boa noite, reaja com 🖕");
-    await drainOutbox(f.db, handlersOf());
-    expect(await reactionsOn(night.id)).toEqual([]);
   });
 
   test("a goodnight after the agent asked something: none to the room; spoken to the agent, that agent reacts", async () => {

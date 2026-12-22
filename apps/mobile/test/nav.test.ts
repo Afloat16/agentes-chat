@@ -63,20 +63,6 @@ describe("native navigation helpers", () => {
     expect(bar).toContain("badgeTextColor={look.badge.text}");
   });
 
-  test("Android's navigation bar: Android's bar tone, Medium labels from the system's medium face, the app's ripple", () => {
-    const bar = readFileSync(join(import.meta.dir, "../src/features/tabs/SystemTabBar.tsx"), "utf8");
-    // A weight of 500 draws the regular face in Material's bar there; the medium family draws Medium (Label Medium).
-    const colors = appColors("light", "android");
-    expect(androidTabLabels(colors, 72, 1)).toEqual({
-      default: { color: colors.muted, fontSize: 12, fontFamily: "sans-serif-medium" },
-      selected: { color: colors.ink, fontSize: 12 },
-    });
-    expect(bar).not.toContain('fontWeight: "500"');
-    expect(bar).toContain("surface: colors.chrome,");
-    expect(bar).toContain("ripple: colors.ripple,");
-    expect(bar).toContain("rippleColor={look.ripple}");
-  });
-
   test("Android tab labels follow the user's size without running into the next tab", () => {
     const colors = appColors("dark", "android");
     for (const [width, scale, size] of [

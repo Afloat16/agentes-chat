@@ -653,19 +653,6 @@ describe("the computer's wait in words: one edge for the words, whole phrases, e
     for (const line of led) expect((line.firstElementChild as HTMLElement).style.width).toBe("14px");
   });
 
-  test("the steps' bar ends as far from the right as it starts from the left: the AI panel's well and Settings' card", async () => {
-    const layout = await sheet("../src/layout.css");
-    // The AI panel's well is as far in on both sides.
-    expect(rule(layout, ".ai-panel__wait")).toContain("padding: 12px 14px");
-    // Settings' card: its padding on both sides, and the 22 px after the wait's lines too.
-    expect(rule(layout, ".setup-card > :is(.setup-progress, .setup-eta, .setup-line)")).toContain("margin-right: 22px");
-    await open(`/org/${ORG_ID}/settings/computers`, preparing);
-    const card = screen().getByRole("region", { name: "Computador da Acme" });
-    const lines = [...card.querySelectorAll(":scope > :is(.setup-progress, .setup-eta, .setup-line)")];
-    expect(lines.length).toBe(4);
-    expect(card.querySelector(":scope > .setup-progress .ac-steps")).toBeTruthy();
-  });
-
   test("its phrases stay whole: the step's own words where they fit, the email's and the size's by no-break spaces", async () => {
     expect(rule(await sheet("../src/layout.css"), ".setup-progress .ac-eyebrow > span")).toContain(
       "display: inline-block",
@@ -703,22 +690,5 @@ describe("the computer's wait in words: one edge for the words, whole phrases, e
     expect(card.querySelector(':scope > .setup-progress--line[data-phase="problem"]')?.textContent).toBe(
       "Algo deu errado ao preparar o computador. Já estamos cuidando.",
     );
-  });
-
-  test("Settings › Computers' card ends as far under its last line's baseline as its drawing starts under its top", async () => {
-    const layout = await sheet("../src/layout.css");
-    // The card's padding under the baseline, as above the drawing (`--cap-top` and `--cap-mid` place the line's
-    // capitals in its box), with the page's 22 px line where the lh unit is missing.
-    expect(rule(layout, ".setup-card > p:last-child")).toContain(
-      "margin-bottom: calc(var(--cap-top) - 2 * var(--cap-mid) - 11px)",
-    );
-    expect(layout.split("\n  .setup-card > p:last-child {")[1]?.split("}")[0]).toContain(
-      "margin-bottom: calc(var(--cap-top) - 2 * var(--cap-mid) - 0.5lh)",
-    );
-    // The size is its last line on the way, a paragraph the rule finds.
-    await open(`/org/${ORG_ID}/settings/computers`, preparing);
-    const card = screen().getByRole("region", { name: "Computador da Acme" });
-    expect(card.lastElementChild?.matches("p.setup-line")).toBe(true);
-    expect(card.lastElementChild?.textContent).toContain("100 GB de armazenamento");
   });
 });

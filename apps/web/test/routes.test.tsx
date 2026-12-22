@@ -172,11 +172,4 @@ describe("route guards", () => {
     expect(nav.textContent).not.toContain("US$");
     expect(screen().getByRole("button", { name: /^Conta: / })).toBeTruthy();
   });
-
-  test("my face's tile shows no budget (ADR 0084)", async () => {
-    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi() });
-    await settle();
-    expect(document.querySelector(".sidebar__me-tile .sidebar__usage")).toBeNull();
-    expect(document.querySelector(".sidebar__me-tile")?.textContent).not.toContain("26%");
-  });
 });

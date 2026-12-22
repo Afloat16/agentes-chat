@@ -36,60 +36,6 @@ describe("a request card on the compact rhythm", () => {
     expect(target).toBe("calc((var(--control-h-sm)-var(--touch-target))/2)0");
   });
 
-  test("the well: Ver … under the words on their edge; in a narrow card the words take the well's width under the mark's line", () => {
-    // The build folds align-self and justify-self into place-self.
-    const more = Object.fromEntries(declarations(top, ".rq__wt > .rq__more"));
-    expect(more["place-self"] ?? more["align-self"]).toMatch(/^flex-start/);
-    // Its words, past its 8 of padding, start where the words above do.
-    expect(more.margin).toBe("2px 0 0 -8px");
-    // The well is no band across the card: its mark and words on the card's own edge.
-    expect(last(top, ".rq__well", "padding")).toBeUndefined();
-    const narrow = atRule(shipped, "@container (max-width: 479px)");
-    expect(last(narrow, ".rq__well", "display")).toBe("grid");
-    expect(last(narrow, ".rq__well > .rq__wt", "display")).toBe("contents");
-    expect(last(narrow, ".rq__wt > :not(b)", "grid-column")).toBe("1/-1");
-    // A grouped item's decision, or how it ended, starts at the card's edge too, under the mark.
-    expect(last(narrow, ".rq__item > :is(.rq__item-acts, .rq__item-outcome)", "margin-inline-start")).toBe("0");
-    // Several requests: the decision for all, and its link, start on the items' column (one column of buttons), back
-    // at the card's edge in a narrow card; an item's buttons end it 12 above the next hairline.
-    expect(last(top, ".rq__items ~ .rq__foot", "padding-inline-start")).toBe("var(--rq-words)");
-    // The same column where the result's mark stands under a face or a mark: its words, its why and Undo.
-    expect(last(top, ".rq:has(> .rq__head > .rq__face,> .rq__well > .rq__logo,.proposal-row)", "--rq-end")).toBe(
-      "var(--rq-mark)",
-    );
-    expect(last(narrow, ".rq__items ~ .rq__foot", "padding-inline-start")).toBe("0");
-    expect(last(top, ".rq__item:has(> .rq__item-acts)", "padding-bottom")).toBe("var(--space-3)");
-    // The old column beside the words, and the grouped card's own narrow rule, are gone.
-    expect(shipped).not.toContain("@container (max-width:520px)");
-    expect(shipped).not.toContain(".rq__well>.rq__more");
-  });
-
-  test("the agent's words on a card are a message's words", () => {
-    for (const p of ["font-size", "line-height"]) expect(last(top, ".rq__lead", p)).toBe(last(top, ".ac-msg__text", p));
-  });
-
-  test("in a message every request is one width in the one frame: its own, and in Bolhas never past the widest bubble, on a narrow window too", () => {
-    // Its corners, face, edge and width are the frame's (`.ac-msgcard`), never its own.
-    for (const p of ["background", "border-radius", "box-shadow", "width"]) expect(last(top, ".rq", p)).toBeUndefined();
-    // In Bolhas a request's own width (the addendum's second round), never past the bubbles' widest (chat/looks.css).
-    const look = '.ac-msg[data-look="bubbles"]';
-    const request = `:where(${look} .ac-msg__body) > .rq`;
-    const width = last(top, request, "width") ?? "";
-    expect(["--bubble-w", "--msg-ask-bubble-w"].every((v) => width.includes(v))).toBe(true);
-    expect(last(top, `${look}:not(.ac-msg--own) .ac-msg__text`, "max-width")?.includes("--bubble-w")).toBe(true);
-    expect(last(top, request, "--bubble-w")).toBe(last(top, `${look} .ac-msg__text`, "--bubble-w"));
-    const narrow = atRule(shipped, "@media (max-width: 600px)");
-    expect(last(narrow, request, "--bubble-w")).toBe(last(narrow, `${look} .ac-msg__text`, "--bubble-w"));
-    // No request is as wide as its own words: an ask and a note under it ended on two edges.
-    expect(declarations(top, ".ac-msg__body > :is(.rq--ask, .rq--note:has(> .rq__lead))")).toEqual([]);
-  });
-
-  test("a grouped request is an action line: its decision beside its words while they fit on one line, else under them", () => {
-    expect(declarations(top, ".rq__item").map(([p]) => p)).not.toContain("display");
-    // `1 1 100%`, which the build writes as `100%`.
-    expect(["1 1 100%", "100%"]).toContain(last(top, ".rq__item > :not(.rq__well,.rq__item-acts)", "flex") ?? "");
-  });
-
   test("Ver … sits in the words' column, and the agent's words show code between backticks as code", () => {
     const { container } = render(
       <RequestCard

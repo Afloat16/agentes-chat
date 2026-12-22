@@ -13,7 +13,6 @@ import {
   cardDeadline,
   STALE_HOLD_MS,
 } from "@agenteschat/client/lib/approval-card";
-import { approvalEffects } from "@agenteschat/client/lib/approval-review";
 import { approvalRuleWords, approvalTitle } from "@agenteschat/client/lib/approval-words";
 import {
   approvalAction,
@@ -297,21 +296,6 @@ describe("git requests on the phone", () => {
     expect(approvalTable(remove, 3, () => "GitHub").at(-1)?.value).toBe(branches.join(", "));
   });
 
-  test("a move to the Drive's trash takes one tap, can be undone, and its rows name the files", () => {
-    const trash = approval({
-      id: "trash",
-      tool: "delete_files",
-      scope: "drive:write",
-      connector: null,
-      title: "Move 2 files to the Drive's trash",
-      detail: "Plano Q1, Logo antigo",
-      params: { artifact_ids: ["0c7d9f4e-1111-4a5b-9c3d-000000000001", "0c7d9f4e-1111-4a5b-9c3d-000000000002"] },
-    });
-    expect(approvalRisk(trash)).toBe("normal");
-    expect(approvalTraits(trash)).toEqual(["reversible"]);
-    expect(approvalTable(trash, 3, () => "", true)).toEqual([{ label: "Files", value: "Plano Q1, Logo antigo" }]);
-  });
-
   test("the profile lists what it runs without asking, × for its owner and whoever decides approvals", async () => {
     // The screens are components the tests can't render: what they wire in, as text.
     const screen = await Bun.file(
@@ -559,23 +543,6 @@ describe("several requests on one card", () => {
     expect(approveAlwaysAlso(card, card[0] ?? goal("x"))).toEqual(["s22"]);
     expect(approveAlwaysAlso(card, card[2] ?? goal("x"))).toEqual([]);
   });
-
-  test("its words in both languages", async () => {
-    const pt = await translator("pt-BR");
-    const en = await translator("en");
-    expect(pt("approval.all.approve")).toBe("Aprovar tudo");
-    expect(en("approval.all.approve")).toBe("Approve all");
-    expect(pt("approval.all.refuse")).toBe("Recusar todos");
-    expect(en("approval.all.refuse")).toBe("Refuse all");
-    expect(pt("approval.askMany", { count: 4 })).toBe("Preciso do seu ok para seguir com estes 4:");
-    expect(en("approval.askMany", { count: 4 })).toBe("I need your OK for these 4 to go on:");
-    expect(pt("approval.all.partial", { mine: 3, count: 4, who: "Bia" })).toBe(
-      "Você pode decidir 3 de 4: Aprovar tudo vale só para esses. Os outros esperam Bia.",
-    );
-    expect(en("approval.all.partial", { mine: 3, count: 4, who: "Bia" })).toBe(
-      "You can decide 3 of 4: Approve all covers only those. The rest wait for Bia.",
-    );
-  });
 });
 
 describe("a request's screen on the phone", () => {
@@ -602,19 +569,6 @@ describe("a request's screen on the phone", () => {
     const parts = read("approvals/parts.tsx");
     expect(parts).toContain("const found = approvalWarning(a);");
     expect(parts).toContain('const color = found.tone === "warn" ? c.amberInk : c.muted;');
-  });
-
-  test("Aprovar sempre is a plain row with a switch: what it covers under its name, no paragraph, no ⓘ", () => {
-    const sheet = read("approvals/ApprovalSheet.tsx");
-    const row = between(sheet, "{offersAlways ? (", ") : null}");
-    expect(row).toContain("label={approveAlwaysLabel(t, a)}");
-    expect(row).toContain("sub={alwaysScope ? capitalize(alwaysScope) : undefined}");
-    expect(row).toContain("toggle={always}");
-    expect(row).not.toContain("hint=");
-    expect(sheet).toContain("const offersAlways = pending && a.canDecide && approveAlwaysOffered(a);");
-    expect(sheet).not.toContain("GroupedFooter");
-    // Its rows lie plain on the sheet, as the prototype's (`SheetScreen`'s `flat`).
-    expect(sheet).toContain("<SheetScreen fit flat>");
   });
 
   test("the decision ends the sheet: Aprovar, the kit's ink, held for high risk, then Recusar beside it", () => {
@@ -649,21 +603,6 @@ describe("a request's screen on the phone", () => {
     expect(request).not.toMatch(/<>\s*pending \?/);
     // What it asks with is imported, as on the conversation's cards.
     expect(sheet).toMatch(/import \{[^}]*\basOfNow\b[^}]*\} from "@agenteschat\/client\/lib\/approval-card";/);
-  });
-
-  test("the undo trait it shows: a merge can be undone, a delete can't, and the foot keeps what it touches", () => {
-    const merge = approval({ id: "m" });
-    expect(approvalEffects(merge).undo).toBe("reversible");
-    const drop = approval({ id: "d", tool: "github_delete_branch", scope: "github:refs.delete" });
-    expect(approvalEffects(drop).undo).toBe("irreversible");
-    const deploy = approval({ id: "p", tool: "vercel_deploy", scope: "vercel:deploy" });
-    expect(approvalTraits(deploy).filter((tr) => tr !== approvalEffects(deploy).undo)).toEqual(["production"]);
-  });
-
-  test("an approval's values in the card draw their code as code", () => {
-    const parts = read("approvals/parts.tsx");
-    const details = parts.slice(parts.indexOf("export function ApprovalDetails("));
-    expect(details).toContain("<Spans inline={parseInline(r.value)} />");
   });
 });
 

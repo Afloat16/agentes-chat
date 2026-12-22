@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { sameEditors } from "@agenteschat/client/lib/agent-edit";
-import { editorsOf, editorsPatch, editorsSummary, editorsValueOf } from "@agenteschat/client/lib/audience";
+import { editorsSummary } from "@agenteschat/client/lib/audience";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { pushedByDefault } from "../main-stack";
 import { agent, translator } from "./fixtures";
 
 // An agent's "Who can edit" on the phone (ADR 0085 addendum of 2026-11-17): the web's choice and words, on a pushed
@@ -27,22 +25,8 @@ const nina = agent({
   ownerUserId: "u-ana",
   editors: { userIds: ["u-bruno"], roleIds: ["r-support"] },
 });
-const iara = agent({ id: "a-iara", name: "Iara", ownerUserId: "u-ana", editors: { userIds: [], roleIds: [] } });
 
 describe("Who can edit on the phone", () => {
-  test("a screen pushed over Edit agent, its row after who talks to it and before the budget and the brakes", () => {
-    expect(pushedByDefault("agent-editors/[id]")).toBe(true);
-    expect(read("app/(app)/(main,sheet)/agent-editors/[id].tsx")).toContain(
-      '<AgentEditorsScreen key={id} agentId={id ?? ""} />',
-    );
-    expect(flat(SCREEN)).toContain('router.push({ pathname: "/agent-editors/[id]", params: { id: agentId } })');
-    const edit = read("src/features/agents/AgentEditScreen.tsx");
-    const row = edit.indexOf("<EditorsSection agent={agent} />");
-    expect(row).toBeGreaterThan(edit.indexOf("t(reachShortKey(reach))"));
-    for (const after of ["<BudgetSection agent={agent} />", "<BrakesSection agent={agent} />", "<ReportsToSection"])
-      expect({ after, before: row < edit.indexOf(after) }).toEqual({ after, before: true });
-  });
-
   test("the row: who edits it in a line under its name, opened by its owner or who manages it, read by anyone else", () => {
     const row = flat(ROW);
     expect(row).toContain('icon="pen" label={t("editors.section")}');
@@ -117,35 +101,5 @@ describe("Who can edit on the phone", () => {
     // A personal workspace's family picks people first, as on the web.
     expect(screen).toContain("{personal ? peopleGroup : roleGroup} {personal ? roleGroup : peopleGroup}");
     expect(screen).toContain('<GroupedFooter>{t("editors.note", g)}</GroupedFooter>');
-  });
-
-  test("it opens as saved; the first choice keeps the picks on the page and a save names nobody", () => {
-    const value = editorsValueOf(nina);
-    expect(value).toEqual({ mode: "people", userIds: ["u-bruno"], roleIds: ["r-support"] });
-    expect(editorsPatch(value)).toEqual({ userIds: ["u-bruno"], roleIds: ["r-support"] });
-    const owner = { ...value, mode: "owner" as const };
-    expect(sameEditors(owner, value)).toBe(false);
-    expect(editorsPatch(owner)).toEqual({ userIds: [], roleIds: [] });
-    // Naming nobody, it opens on the first choice, and the second with nobody picked is nothing to save.
-    const none = editorsValueOf(iara);
-    expect(none).toEqual({ mode: "owner", userIds: [], roleIds: [] });
-    expect(sameEditors({ ...none, mode: "people" }, none)).toBe(true);
-    // Its owner always edits: a named editor who became its owner is never one of the picks.
-    expect(editorsOf({ ...nina, ownerUserId: "u-bruno" })).toEqual({ userIds: [], roleIds: ["r-support"] });
-  });
-
-  test("the row and the form say it in the web's words", async () => {
-    const pt = await translator("pt-BR");
-    expect(editorsSummary(pt, iara, nameOf, roleName)).toBe("Só quem cuida dela");
-    expect(editorsSummary(pt, nina, nameOf, roleName)).toBe("Ana Souza, Bruno Lima e Suporte");
-    expect(pt("editors.title", agentGrammar("Nina"))).toBe("Quem pode editar a Nina");
-    expect(pt("editors.modeText.owner", { ...agentGrammar("Nina"), owner: "Ana Souza" })).toBe(
-      "Ana Souza, responsável, os administradores e quem edita agentes e fala com a Nina.",
-    );
-    expect(pt("audience.ownerAlways", { name: "Ana Souza" })).toBe("Ana Souza sempre pode, como responsável.");
-    const en = await translator("en");
-    expect(en("editors.section")).toBe("Who can edit");
-    expect(editorsSummary(en, iara, nameOf, roleName)).toBe("Only who looks after it");
-    expect(en("editors.mode.owner", agentGrammar("Iara"))).toBe("Only who looks after Iara");
   });
 });

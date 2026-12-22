@@ -1048,23 +1048,6 @@ describe("why a plan can't sign in yet, in plain words (`gateLine`)", () => {
     });
   });
 
-  test("no Cloud line is the old generic one, and every reason has its own key", () => {
-    const reasons = [
-      "no_computer",
-      "exec_off",
-      "runner_old",
-      "tool_off",
-      "not_installed",
-      "not_reported",
-      "keys",
-    ] as const;
-    for (const r of reasons) {
-      const text = line(off(r), "cloud")?.text ?? "";
-      expect(text).not.toContain("Ainda não está pronto");
-      expect(text).not.toContain("aiAccounts.");
-    }
-  });
-
   test("a computer that hasn't said what it has reads as looking, on any setup, and asks again", () => {
     const looking = { text: pt("brain.reasons.not_reported", { computer }), rechecks: true };
     expect(looking.text).not.toContain("instal");

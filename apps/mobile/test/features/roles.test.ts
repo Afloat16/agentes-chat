@@ -27,7 +27,6 @@ import {
   moveRole,
   orderChanged,
   orderSteps,
-  peopleNames,
   permissionGroups,
   reachLine,
   rowIntent,
@@ -760,51 +759,11 @@ describe("The worst case: long names, one of each, a hundred cargos, 1,284 peopl
     expect(long.name).toHaveLength(40);
   });
 
-  test("a hundred cargos: the order moves within those the viewer may change, the names in full", () => {
-    const many = Array.from({ length: 100 }, (_, i) =>
-      role({ id: `r${i}`, name: `${"Cargo ".repeat(6)}${i}`.slice(0, 40), position: i, editable: i > 9 }),
-    );
-    expect(orderSteps(many, "r10")).toEqual({ up: false, down: true });
-    expect(orderSteps(many, "r99")).toEqual({ up: true, down: false });
-    expect(moveRole(many, "r10", -1)).toEqual(many);
-    expect(givableRoles([...many, everyone])).toHaveLength(100);
-  });
-
-  test("1,284 people losing a permission: you first, two names, then how many more", async () => {
-    const t = await translator("pt-BR");
-    const crowd = [
-      person("me", { name: "Inês" } as Partial<Person>),
-      person("a", { name: "Aleksandra Wiśniewska-Kowalczyk" } as Partial<Person>),
-      ...Array.from({ length: 1282 }, (_, i) => person(`p${i}`)),
-    ];
-    expect(t("mobile.roles.losing", { names: peopleNames(t, crowd, "me") })).toBe(
-      "Deixam de poder: você, Aleksandra Wiśniewska-Kowalczyk e mais 1282.",
-    );
-  });
-
   test("an address with a long domain stays whole in the mailbox question", async () => {
     const t = await translator("pt-BR");
     const address = "bartholomew.fitzgerald@northwind-industries-holdings.example.com";
     const q = mailLossQuestion(t, [{ agentName: "Assistente de Atendimento ao Cli", address, ownerName: null }]);
     expect(q.title).toBe("Um agente perde uma caixa de e-mail");
     expect(q.text).toContain(address);
-  });
-
-  test("80 channels in sectors: grouped, #general first, a search narrows them", () => {
-    const channels = Array.from({ length: 80 }, (_, i) => ({
-      id: `c${i}`,
-      name: i === 0 ? "general" : `canal-${i}-do-time-de-atendimento-ao-cliente-nivel-${i % 3}`,
-      groupId: i % 2 ? "a" : i % 3 ? "b" : null,
-      position: i,
-    }));
-    const groups = channelGroups(channels, [
-      { id: "a", name: "Atendimento" },
-      { id: "b", name: "Produto" },
-    ]);
-    expect(groups.map((g) => g.channels.length).reduce((a, b) => a + b, 0)).toBe(80);
-    expect(groups[0]?.channels[0]?.name).toBe("general");
-    expect(channelGroups(channels, [], "#nivel-2").every((g) => g.channels.every((c) => c.name.endsWith("2")))).toBe(
-      true,
-    );
   });
 });

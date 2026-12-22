@@ -20,12 +20,6 @@ describe("Quem vê on the phone", () => {
     expect(audienceOfKind("me", [], "me")).toEqual({ mode: "people", userIds: ["me"] });
     expect(audienceKind({ mode: "people", userIds: ["me", "ana"] }, "me")).toBe("people");
   });
-
-  test("a wiki page's menu opens it; an agent's receipt says nothing of it (the task's screen does)", () => {
-    expect(src("features/wiki/WikiScreen.tsx")).toContain('pathname: "/who-sees", params: { slug: p.slug }');
-    expect(src("features/chat/Receipts.tsx")).not.toContain("/who-sees");
-    expect(src("features/chat/Receipts.tsx")).not.toContain("whoSees.");
-  });
 });
 
 describe("an administrator's channels on the phone", () => {

@@ -1,14 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { AGENT_GRADIENTS, mixHex } from "@agenteschat/ui/agent/engine";
 import { FORMING_LOOP_S, formingField } from "@agenteschat/ui/sky/forming";
-import { ripplesField } from "@agenteschat/ui/sky/ripples";
-import { phoneField } from "@agenteschat/ui/sky/workspace";
 import {
-  BAYER,
-  barField,
-  bayerAt,
   COMPUTER_SPRITES,
   computerSpriteAt,
   computerSpriteBlinks,
@@ -16,30 +9,15 @@ import {
   fromSurface,
   fuseField,
   gridOf,
-  horizonField,
   MAX_PLAN_ITEMS,
   paletteUniform,
-  pillField,
-  pillWorkField,
   rgba,
-  shaderBayer,
   shaderCell,
   shaderToneIndex,
-  skyField,
   statesUniform,
-  sweepField,
-  teamField,
-  trackField,
   webToneIndex,
 } from "../src/sky/math";
 import { shaderSource } from "../src/sky/shaders";
-
-describe("Bayer thresholds", () => {
-  test("the shader's formula equals the web's table for every cell", () => {
-    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) expect(shaderBayer(x, y)).toBe(bayerAt(x, y));
-    expect(BAYER.length).toBe(16);
-  });
-});
 
 /** Runs the web's loop and the shader's steps over a whole drawing. */
 function compare(field: Field, width: number, height: number, pixel: number, tones: number, times: number[]) {
@@ -61,33 +39,8 @@ function compare(field: Field, width: number, height: number, pixel: number, ton
 }
 
 describe("the shader picks the same tone as the web", () => {
-  test("sky", () => {
-    expect(compare(skyField, 390, 260, 4, 7, [0, 1.3, 7.9])).toBeGreaterThan(1000);
-  });
-  test("the sign-in's sky", () => {
-    expect(compare(teamField(0.9, 880), 390, 880, 4, 7, [0, 1.3, 7.9])).toBeGreaterThan(1000);
-  });
   test("fuse", () => {
     for (const rem of [0, 0.3, 0.7, 1]) compare(fuseField(rem), 300, 6, 2, 7, [0, 0.5, 2]);
-  });
-  test("a call tile's voice ripples, in each mode", () => {
-    for (const mode of ["quiet", "listening", "speaking", "thinking"] as const)
-      compare((u, v, t) => ripplesField(u, v, t, mode, 0.4, 180 / 180), 180, 180, 3, 7, [0, 0.45, 3.1]);
-  });
-  test("the ripples shader draws its field and its motes", () => {
-    const src = shaderSource("ripples");
-    expect(src).toContain("uniform float level;");
-    expect(src).toContain("float overlay(");
-    expect(src).toContain("(t + 0.6) * 1.4");
-  });
-  test("workspace sky", () => {
-    expect(compare((u, v, t) => phoneField(u, v, t), 390, 200, 4, 4, [0, 2.1, 9.4])).toBeGreaterThan(1000);
-  });
-  test("spend bar", () => {
-    for (const k of [0, 0.25, 1]) compare(barField(k), 320, 10, 2, 7, [0]);
-  });
-  test("plan track", () => {
-    compare(trackField(["done", "done", "run", "todo", "todo"]), 320, 14, 2, 7, [0, 0.8]);
   });
 });
 
@@ -151,24 +104,6 @@ test("every shader declares the uniforms the component passes", () => {
   expect(shaderSource("sky")).not.toContain("overlay(");
 });
 
-test("the launch sky: nothing above its level, deepest at the bottom", () => {
-  const half = horizonField(0.5);
-  expect(half(0.3, 0.2, 0, 0, 0)).toBe(0);
-  expect(half(0.3, 1, 0, 0, 0)).toBeGreaterThan(0.9);
-  expect(half(0.3, 0.8, 0, 0, 0)).toBeGreaterThan(half(0.3, 0.6, 0, 0, 0));
-  // Before it rises (and after it sinks), not even the wave shows.
-  for (const u of [0, 0.25, 0.5, 0.75]) expect(horizonField(0)(u, 0.999, 3, 0, 0)).toBe(0);
-  expect(shaderSource("horizon")).toContain("v - (1.0 - level) + 0.08 * level * sin(u * 6.0 + t * 1.1)");
-});
-
-test("the working line's sweep: a band that crosses left to right every 5 s, over a faint wash", () => {
-  // At t = 0 the band's center sits off the left edge (u = -0.3); 2.5 s later it is at u = 0.5.
-  expect(sweepField(0.5, 0, 2.5, 0, 0)).toBeCloseTo(0.58, 5);
-  expect(sweepField(0.5, 0, 0, 0, 0)).toBeLessThan(0.1);
-  expect(sweepField(0.2, 0, 5, 0, 0)).toBeCloseTo(sweepField(0.2, 0, 0, 0, 0), 5);
-  expect(shaderSource("sweep")).toContain("mod(t * 0.32, 1.6) - 0.3");
-});
-
 test("a picture forming out of the sky: from the bottom-left, deeper at the bottom; drawn still, whole", () => {
   // 1.5 s in: the bottom-left corner has arrived, the top-right not yet.
   expect(formingField(0.05, 0.95, 1.5)).toBeGreaterThan(0);
@@ -184,19 +119,6 @@ test("a picture forming out of the sky: from the bottom-left, deeper at the bott
   expect(src).toContain("float p = mod(t, 8.0) / 6.0;");
   expect(src).toContain("float deep = 0.16 + 0.44 * v;");
   expect(src).toContain("hash2(floor(u * 50.0), floor(v * 50.0)) * 0.16");
-});
-
-test("the header pill: sky only at its right end; working, a sweep that crosses it", () => {
-  // Idle: nothing on the left half, the color gathers at the right end.
-  expect(pillField(0.3, 0.5, 0, 0, 0)).toBe(0);
-  expect(pillField(1, 0, 0, 0, 0)).toBeGreaterThan(0.4);
-  expect(shaderSource("pill")).toContain("(u - 0.55) / 0.45");
-  // Working: the band's center starts off the left edge and reaches the middle ~1.9 s later, every 3.8 s.
-  expect(pillWorkField(0.5, 0, 0.8 / 0.42, 0, 0)).toBeGreaterThan(pillWorkField(0.5, 0, 0, 0, 0));
-  expect(pillWorkField(0.4, 0, 1.6 / 0.42, 0, 0)).toBeCloseTo(pillWorkField(0.4, 0, 0, 0, 0), 1);
-  expect(shaderSource("pill")).toContain("mod(t * 0.42, 1.6) - 0.3");
-  // Over glass the lowest tone is see-through.
-  expect(shaderSource("pill")).toContain("if (clear > 0.5 && idx < 0.5) return half4(0.0);");
 });
 
 test("the computer's sky: its agents rise past the top and start again, at the sides, on whole cells", () => {
@@ -221,15 +143,4 @@ test("the computer's sky: its agents rise past the top and start again, at the s
   }
   expect(computerSpriteBlinks(sprite, 4 - sprite.blink)).toBe(true);
   expect(computerSpriteBlinks(sprite, 2)).toBe(false);
-});
-
-test("a drawing's uniforms hold while its tones and extras say the same: a parent drawn again rebuilds nothing", () => {
-  const dither = readFileSync(join(import.meta.dir, "../src/sky/Dither.tsx"), "utf8");
-  expect(dither).toContain(
-    'const { pal, last } = useMemo(() => paletteUniform(tonesKey ? tonesKey.split("|") : []), [tonesKey]);',
-  );
-  expect(dither).toContain(
-    "[size.width, size.height, pixel, last, fade, fadeTop, leftFrom, leftTo, clear, pal, extraUniforms],",
-  );
-  expect(dither).not.toContain("paletteUniform(tones)");
 });

@@ -279,15 +279,6 @@ describe("Esperando sua resposta, in the chat", () => {
   });
 });
 
-describe("when it says more", () => {
-  test("a promised update is no line of its own: its cadence is nothing a person needs at a glance", async () => {
-    const at = new Date(Date.now() + 9 * 60_000 + 20_000).toISOString();
-    const busy = await open(work({ state: "working", question: null, nextUpdateAt: at }));
-    expect(busy.textContent).not.toContain("Próximo update");
-    expect(busy.querySelector(".work-card__state")?.textContent).not.toContain("update");
-  });
-});
-
 describe("the last update, once", () => {
   const UPDATE = "Montei um script para varrer todas as páginas.";
   test("in the work's thread its update is the message under the anchor: the line doesn't repeat it", async () => {

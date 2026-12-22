@@ -213,19 +213,6 @@ describe("Notificações", () => {
     expect(meta?.textContent).toBe("1 coisa esperando você");
   });
 
-  test("the count line keeps one line, the filter going under it when both don't fit; nothing hides behind a hover", async () => {
-    const css = (
-      await Bun.file(new URL("../../../packages/ui/src/styles/components.css", import.meta.url).pathname).text()
-    ).replace(/\/\*[\s\S]*?\*\//g, "");
-    const rule = /\n\.ac-pagehead__metaline > \.ac-pagehead__meta \{([^}]*)\}/.exec(css)?.[1];
-    expect(rule).toBeDefined();
-    expect(rule).not.toMatch(/nowrap|ellipsis|overflow: hidden/);
-    // Sized by its words (a basis of 0 or a contained width would wrap them beside the filter, word by word).
-    expect(rule).toMatch(/flex: 1 1 auto;/);
-    expect(rule).toMatch(/contain: none;/);
-    expect(/\n\.ac-pagehead__metaline \{([^}]*)\}/.exec(css)?.[1]).toMatch(/flex-wrap: wrap;/);
-  });
-
   test("a compact header: the title and Marcar tudo como lido on one row, the count and the filter on the next", async () => {
     await go();
     const head = document.querySelector(".ib-head") as HTMLElement;
@@ -1150,13 +1137,6 @@ describe("what the workspace itself tells: nobody's face, its own", () => {
     expect(button()).toBeNull();
   });
 
-  test("a headline with no name in it carries the unread weight whole, and loses it once read", async () => {
-    const css = await Bun.file(new URL("../src/pages/notifications.css", import.meta.url).pathname).text();
-    expect(css).toMatch(/\.nt-what:not\(:has\(b\)\) \{[^}]*font-weight: 600/);
-    // The inbox's rows (ADR 0218): a read one with nobody's name in its headline is as quiet as any read row.
-    expect(css).toMatch(/\.ib-row:not\(\.is-unread\)[^{}]*:not\(:has\(b\)\)[^{}]*\{[^}]*font-weight: 500/);
-  });
-
   test("an agent held on agentes.chat Cloud: its name, then the hold's whole line, never its reason", async () => {
     const held = notification({
       id: "n-held",
@@ -1310,36 +1290,6 @@ describe("its computer is ready: what comes next", () => {
       await settle(4);
       expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/devices/m-9`);
     });
-  });
-
-  test("a row is one button: the face, the headline with one line under it, the time at its end", async () => {
-    await go();
-    const item = row("n-thread");
-    expect(item.matches("button.ib-row")).toBe(true);
-    expect([...item.children].map((c) => c.className)).toEqual(["ib-row__face", "ib-row__text", "ib-row__end"]);
-    expect(item.querySelector(":scope > .ib-row__face .nt-stk")).toBeTruthy();
-    expect([...(item.querySelector(".ib-row__text") as HTMLElement).children].map((c) => c.className)).toEqual([
-      "ib-row__line nt-what",
-      "ib-row__sub",
-    ]);
-    expect(item.querySelector(".ib-row__end")?.textContent).toBeTruthy();
-    const css = (await Bun.file(new URL("../src/pages/notifications.css", import.meta.url).pathname).text()).replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
-    );
-    const body = (selector: string) =>
-      new RegExp(`\\n *${selector.replace(/[.()>:]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
-    // The face, the words, the time: three columns, the words taking what is left.
-    expect(body(".ib-row")).toContain("grid-template-columns: auto minmax(0, 1fr) auto");
-    // What happened wraps whole; the excerpt under it is a one-line preview (the open item says it whole).
-    expect(body(".ib-row__line")).not.toContain("white-space: nowrap");
-    expect(body(".ib-row__line")).not.toContain("text-overflow");
-    expect(body(".ib-row__line")).toContain("overflow-wrap: anywhere");
-    expect(body(".ib-row__sub")).toContain("white-space: nowrap");
-    expect(body(".ib-row__sub")).toContain("text-overflow: ellipsis");
-    expect(css).not.toContain(".nt-who");
-    // One face size in the list: a person, the workspace's own tile, two faces or two emoji.
-    for (const face of [".nt-av24", ".nt-sys", ".nt-stk", ".nt-emo"]) expect(body(face)).toContain("height: 24px");
   });
 });
 

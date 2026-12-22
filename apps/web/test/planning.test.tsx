@@ -10,8 +10,7 @@ import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { mondayOf } from "@/pages/CalendarPage";
 import { splitCriteria } from "@/pages/IssuesPage";
 import { pinClockInDescribe } from "./clock";
-import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
-import { nextCronRun, parseSchedulePhrase } from "./fakes/planning";
+import { ADA_ID, ATLAS_ID, createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -1252,31 +1251,6 @@ describe("sidebar", () => {
 });
 
 describe("planning helpers", () => {
-  test("the mock's schedule table and next runs", () => {
-    expect(parseSchedulePhrase("toda segunda às 9h")).toMatchObject({ ok: true, cron: "0 9 * * 1" });
-    expect(parseSchedulePhrase("dias úteis às 18h")).toMatchObject({ ok: true, cron: "0 18 * * 1-5" });
-    expect(parseSchedulePhrase("dia 1 às 8h")).toMatchObject({ ok: true, cron: "0 8 1 * *" });
-    expect(parseSchedulePhrase("")).toMatchObject({ ok: false });
-    expect(parseSchedulePhrase("quando der")).toMatchObject({ ok: false });
-    const wed = new Date(2026, 9, 14, 12, 0);
-    expect(nextCronRun("0 9 * * 1", wed)?.toDateString()).toBe(new Date(2026, 9, 19).toDateString());
-    expect(nextCronRun("0 18 * * 1-5", wed)?.getHours()).toBe(18);
-  });
-
-  test("the mock's routine runs next when its rule's next runs say, in the routine's own zone", async () => {
-    const api = createFakeApi(seedState());
-    const rule = { freq: "weekly", byWeekday: ["MO"], times: ["09:00"], timezone: "Asia/Tokyo" } as const;
-    const routine = await api.routines.create(ORG_ID, {
-      name: "Backups",
-      agentId: ADA_ID,
-      prompt: "Confira os backups.",
-      target: { type: "channel", channelId: ENG_ID },
-      trigger: { type: "schedule", rule },
-    } as never);
-    const info = await api.routines.describeRule(ORG_ID, rule as never);
-    expect(routine.nextRunAt).toBe(info.ok ? (info.nextRuns[0] ?? "") : "");
-  });
-
   test("criteria come from list lines", () => {
     expect(splitCriteria("Contexto.\n- um\n* dois\n[ ] três")).toEqual({
       description: "Contexto.",

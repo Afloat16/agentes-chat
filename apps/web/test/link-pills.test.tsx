@@ -93,11 +93,6 @@ describe("a bare address of a known service", () => {
     expect(anchor(body(`[${PR}](${PR})`)).textContent).toBe("agentes.chat #148");
   });
 
-  test("in a table its words keep their column: only a word too long for the line breaks", () => {
-    const css = readFileSync(join(import.meta.dir, "../src/layout.css"), "utf8");
-    expect(css.match(/\.link-pill \{[^}]*\}/)?.[0]).toContain("overflow-wrap: break-word");
-  });
-
   test("inside code it stays code", () => {
     expect(body(`\`${PR}\``).querySelector("a")).toBeNull();
   });

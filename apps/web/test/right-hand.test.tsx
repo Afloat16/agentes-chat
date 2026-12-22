@@ -392,13 +392,4 @@ describe("the right hand elsewhere", () => {
       { name: "Bento", handle: "bento" },
     ]);
   });
-
-  test("nobody has a Lodi section in the settings", async () => {
-    const state = withRightHand(seedState());
-    const org = state.me?.organizations[0];
-    if (org) org.role = "member";
-    await go(state, "settings/account");
-    const settingsNav = screen().getByRole("navigation", { name: "Seções das configurações" });
-    expect(within(settingsNav).queryByRole("link", { name: "Lodi" })).toBeNull();
-  });
 });

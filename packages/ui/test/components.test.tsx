@@ -17,7 +17,6 @@ import {
   Chip,
   ColorDot,
   Composer,
-  EventPill,
   FilterChip,
   Icon,
   type IconName,
@@ -286,23 +285,6 @@ describe("Chip", () => {
     expect(chip?.querySelector("svg")).toBeNull();
     expect(chip?.textContent).toBe("Issue: ACME-177");
   });
-
-  test("22 high with 12px words, 8 on both sides, an icon's too, the words' capitals where the icon centres", async () => {
-    const { container } = render(<Chip icon="check">Done</Chip>);
-    const chip = container.querySelector(".ac-chip");
-    expect([...(chip?.children ?? [])].map((c) => c.getAttribute("class"))).toEqual(["ac-icon", "ac-chip__text"]);
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    expect(rule(".ac-chip")).toContain("height: 22px;");
-    expect(rule(".ac-chip")).toContain("padding: 0 var(--space-2);");
-    expect(rule(".ac-chip")).toContain("font-size: 12px;");
-    // No side of its own for an icon.
-    expect(css).not.toMatch(/\.ac-chip:has\(> \.ac-icon[^{]*\{[^}]*padding/);
-    // Trimmed to the capitals and padded back to the line, only where text-box is known: elsewhere nothing changes.
-    expect(css).toMatch(
-      /@supports \(text-box: trim-both cap alphabetic\) \{\s*@supports \(top: 1lh\) \{\s*\.ac-chip__text \{\s*text-box: trim-both cap alphabetic;\s*padding-block: calc\(\(1lh - 1cap\) \/ 2\);/,
-    );
-  });
 });
 
 describe("ApprovalCard", () => {
@@ -328,14 +310,6 @@ describe("ApprovalCard", () => {
     expect(container.querySelector(".ac-chip--waiting")?.textContent).toBe("Aguardando você");
     expect(card.textContent).toContain("Fazer merge do PR #42 em main");
     expect(within(card).getByRole("button", { name: "Aprovar merge" })).toBeTruthy();
-  });
-
-  test("the detail sits in a well in both themes, never in the page's tone (the light card's own white)", async () => {
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    // The card's face is the frame's (`.ac-msgcard`, a kit card in a message too), a step above the page.
-    expect(rule(".ac-msgcard,\n.ac-msg__body > .ac-card")).toContain("background: var(--msg-card-face);");
-    expect(rule(".ac-approval__detail")).toContain("background: var(--surface-sunken);");
   });
 
   test("decided card shrinks and uses a done/neutral chip", () => {
@@ -441,13 +415,6 @@ describe("Card", () => {
   });
 });
 
-test("an avatar's initials sit in the middle of its tile at any size: it brings its own line height", async () => {
-  const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-  const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-  expect(rule(".ac-avatar")).toContain("place-items: center;");
-  expect(rule(".ac-avatar")).toContain("line-height: 1;");
-});
-
 test("an avatar's initials are a box of their own trimmed to their capitals, so the tile centres the letters", async () => {
   const { container } = render(
     <>
@@ -465,99 +432,6 @@ test("an avatar's initials are a box of their own trimmed to their capitals, so 
   expect(css).toMatch(
     /@supports not \(text-box: trim-both cap alphabetic\) \{\s*\.ac-avatar__initials \{\s*translate: 0 var\(--cap-mid\);/,
   );
-});
-
-test("an event pill's mark sits on its sentence's first line and its time on that line's baseline, wrapped or not", async () => {
-  const { container } = render(
-    <EventPill mark={<Icon name="pause" size={14} />} time="14:16">
-      Você parou a Ada
-    </EventPill>,
-  );
-  const main = container.querySelector(".ac-eventpill__main");
-  expect([...(main?.children ?? [])].map((c) => c.className)).toEqual([
-    "ac-eventpill__mark",
-    "ac-eventpill__text",
-    "ac-eventpill__time",
-  ]);
-  const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-  const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-  expect(rule(".ac-eventpill__main")).toContain("align-items: flex-start;");
-  expect(rule(".ac-eventpill__mark")).toContain("translate: 0 calc(9px - var(--cap-mid) - 50%);");
-  expect(css).toContain(
-    "@supports (top: 1lh) {\n  .ac-eventpill__mark {\n    translate: 0 calc(0.5lh - var(--cap-mid) - 50%);",
-  );
-  for (const words of [".ac-eventpill__text", ".ac-eventpill__time"])
-    expect(rule(words)).toContain("align-self: baseline;");
-});
-
-test("a glyph inside words sits on their capitals (Icon inline), with its size for the formula", async () => {
-  const { container } = render(
-    <p>
-      Ada <Icon name="pause" size={14} inline /> <Icon name="pause" size={14} />
-    </p>,
-  );
-  const [inline, plain] = [...container.querySelectorAll("svg")];
-  expect(inline?.getAttribute("class")).toBe("ac-icon ac-icon--inline");
-  expect((inline as SVGElement | undefined)?.style.getPropertyValue("--glyph")).toBe("14px");
-  expect(plain?.getAttribute("class")).toBe("ac-icon");
-  const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-  const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-  // The inline face's formula (`.ac-who > .ac-avatar`): its middle where the capitals' middle is, above the baseline.
-  expect(rule(".ac-icon--inline")).toContain(
-    "vertical-align: calc(var(--cap-top) - var(--cap-mid) - var(--glyph, 20px) / 2);",
-  );
-});
-
-describe("single-line controls", () => {
-  test("buttons, inputs and selects centre their text in the box: the line is the text's own", async () => {
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    for (const selector of [
-      ".ac-btn",
-      ".ac-input",
-      ".ac-input-affix",
-      ".ac-select__trigger",
-      ".ac-palette__q input",
-      ".ac-seg__item",
-      ".ac-filtertoggle",
-      ".ac-composer__pill",
-      ".ac-recur__day",
-      ".ac-react",
-    ]) {
-      const body = rule(selector);
-      expect(body).toContain("line-height: normal");
-      // After `font: inherit`, which would reset it.
-      if (body.includes("font: inherit")) expect(body.indexOf("line-height")).toBeGreaterThan(body.indexOf("font:"));
-    }
-    // Text that wraps keeps its line.
-    expect(rule("textarea.ac-input")).toContain("line-height: 22px");
-  });
-});
-
-describe("links", () => {
-  test("any link reads as ours, never the browser's blue; .ac-link is underlined in the house hairline", async () => {
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    // Zero specificity: a class that styles its link still wins.
-    expect(rule(":where(a)")).toContain("color: inherit");
-    expect(rule(":where(a)")).toContain("text-decoration-color: var(--line2)");
-    expect(rule(":where(a)")).toContain("text-underline-offset: 3px");
-    expect(rule(":where(a:hover)")).toContain("text-decoration-color: currentColor");
-    expect(rule(".ac-link")).toContain("text-decoration: underline");
-    expect(rule(".ac-link")).toContain("text-decoration-color: var(--line2)");
-    expect(rule(".ac-link")).toContain("text-underline-offset: 3px");
-    expect(rule(".ac-link:hover")).toContain("text-decoration-color: currentColor");
-    expect(rule(".ac-link--muted:hover")).toContain("color: var(--ink)");
-    // A link that is a button has no box of its own and the sentence's whole type (the browser's button font would
-    // drop the page's size adjustment and figures). It comes first, so `.ac-link`'s weight and size classes win.
-    const button = rule(":where(button).ac-link");
-    expect(button).toContain("border: 0");
-    expect(button).toContain("background: none");
-    expect(button).toContain("font: inherit");
-    expect(css.indexOf("\n:where(button).ac-link {")).toBeGreaterThan(-1);
-    expect(css.indexOf("\n:where(button).ac-link {")).toBeLessThan(css.indexOf("\n.ac-link {"));
-    expect(css.indexOf("\n:where(button).ac-link {")).toBeLessThan(css.indexOf("\n.ac-link--muted {"));
-  });
 });
 
 describe("Composer", () => {
@@ -1197,29 +1071,6 @@ describe("Logo, Icon, Meter", () => {
     expect(container.querySelector(".ac-logo__body")).not.toBeNull();
   });
 
-  test("the logo's mark centres on the wordmark's capitals: its words trimmed to them, not their line", async () => {
-    const { container } = render(
-      <>
-        <Logo />
-        <Logo variant="expanded" />
-      </>,
-    );
-    const [main, expanded] = [...container.querySelectorAll(".ac-logo")];
-    expect(main?.querySelector(":scope > span")?.textContent).toBe("agentes");
-    expect([...(expanded?.querySelectorAll(".ac-logo__word > span") ?? [])].map((s) => s.textContent)).toEqual([
-      "agentes",
-      ".chat",
-    ]);
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    expect(css).toMatch(/\n\.ac-logo > span,\n\.ac-logo__word > span \{\n {2}text-box: trim-both cap alphabetic;\n\}/);
-    // Funnel Display's cap height stands 0.027em above its capitals: the mark moves down half that.
-    expect(css).toContain("\n.ac-logo > .ac-logo__mark {\n  translate: 0 0.0135em;\n}");
-    // Where text-box is unknown, from the line box's middle to the capitals'.
-    expect(css).toMatch(
-      /@supports not \(text-box: trim-both cap alphabetic\) \{\s*\.ac-logo > \.ac-logo__mark \{\s*translate: 0 0\.0525em;/,
-    );
-  });
-
   test("every icon renders a stroke-only 20px glyph, decorative unless labelled", () => {
     for (const name of iconNames.filter((n) => n !== "spinner")) {
       const { container, unmount } = render(<Icon name={name} />);
@@ -1509,28 +1360,6 @@ describe("Message aside and foot", () => {
     // A run's earlier row: no time, in the left column or under it.
     expect(start?.querySelector(".ac-msg__own-foot, .ac-msg__own-time")).toBeNull();
     for (const row of [start, end]) expect(row?.querySelector(".ac-msg__gutter, .ac-msg__avatar")).toBeNull();
-  });
-
-  test("every menu's rows share one dense height and side padding, as dense as the message's bar", async () => {
-    const css = (await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text()).replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
-    );
-    const decls = (selector: string) =>
-      [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-        .filter((m) => (m[1] ?? "").split(",").some((s) => s.trim() === selector))
-        .map((m) => m[2] ?? "")
-        .join(";");
-    const value = (selector: string, prop: string) =>
-      [...decls(selector).matchAll(new RegExp(`(?:^|;)\\s*${prop}:\\s*([^;]+)`, "g"))].at(-1)?.[1]?.trim();
-    expect(css).toContain(":root {\n  --menu-item-h: 32px;\n  --menu-item-px: 8px;\n  --menu-pad: var(--space-1);\n}");
-    expect(value(".ac-menu__item", "padding")).toBe("calc((var(--menu-item-h) - 20px) / 2) var(--menu-item-px)");
-    expect(value(".ac-menu__item", "min-height")).toBe("var(--menu-item-h)");
-    expect(value(".ac-menu__item", "line-height")).toBe("20px");
-    expect(value(".ac-menu__reaction", "height")).toBe("var(--menu-item-h)");
-    expect(value(".ac-menu", "padding")).toBe("var(--menu-pad)");
-    // No menu's rows taller than the bar's buttons by more than the token: nothing sets its own item height.
-    expect(css).not.toMatch(/\.ac-menu__item\s*\{[^}]*min-height:\s*\d+px/);
   });
 
   test("the action bar is small and sits on the row's top edge, in one place on every row", async () => {

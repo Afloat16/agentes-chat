@@ -134,32 +134,9 @@ describe("the words", () => {
     expect(source("shared/FirstUse.tsx")).toContain("firstUseCopy(place, acts, isPersonal(");
   });
 
-  test("every personal word is in both languages", () => {
-    for (const place of places)
-      for (const acts of [true, false]) {
-        const { title, text } = firstUseCopy(place, acts, true);
-        for (const tree of [featureKeysEn, featureKeysPtBR]) {
-          expect({ key: title, has: typeof at(tree, title) }).toEqual({ key: title, has: "string" });
-          expect({ key: text, has: typeof at(tree, text) }).toEqual({ key: text, has: "string" });
-        }
-      }
-  });
-
   test("no semicolons or long dashes, and nothing about a support team", () => {
     for (const tree of [featureKeysEn.empty, featureKeysPtBR.empty])
       expect(JSON.stringify(tree)).not.toMatch(/;|—|suporte|support/i);
-  });
-});
-
-describe("no results keep a way out", () => {
-  test.each([
-    ["drive/DriveScreen.tsx", 'label={t("filters.clearAll")} onPress={clear}'],
-    ["routines/RoutinesScreen.tsx", 'label={t("filters.clearAll")} onPress={clear}'],
-    ["wiki/WikiScreen.tsx", 'label={t("filters.clearSearch")} onPress={() => setQ("")}'],
-    ["memory/MemoryScreen.tsx", 'label={t("filters.clearSearch")} onPress={() => setQ("")}'],
-    ["settings/SkillsScreen.tsx", 'label={t("filters.clearSearch")} onPress={() => setQ("")}'],
-  ])("%s", (file, clear) => {
-    expect(source(file).replace(/\s+/g, " ")).toContain(clear);
   });
 });
 

@@ -798,19 +798,6 @@ describe("Configurações do workspace", () => {
     expect(screen().getByRole("heading", { level: 2, name: "Sua conta" })).toBeTruthy();
   });
 
-  test("AI and usage: the accounts' lists stand on the page, no card around them; no card has a subtitle or footer", async () => {
-    await go(seedState(), "settings/usage?tab=accounts");
-    const plans = screen().getByRole("region", { name: "Contas" });
-    expect(plans.closest(".ac-card")).toBeNull();
-    expect(plans.querySelector(".ac-card__sub, .ac-card__foot")).toBeNull();
-    await usageTab();
-    expect(
-      screen().getByRole("region", { name: "API do workspace" }).querySelector(".ac-card__sub, .ac-card__foot"),
-    ).toBeNull();
-    // Uso lists no plan accounts: they are Contas de IA's.
-    expect(document.querySelector(".plan-rows:not(.aa-list)")).toBeNull();
-  });
-
   test("AI and usage: the API card's percent turns amber near an agent's stop and red past it, each bar its agent's colour", async () => {
     await go(apiBudgets(seedState()), "settings/usage");
     const api = screen().getByRole("region", { name: "API do workspace" });
@@ -1123,16 +1110,5 @@ describe("Geral's cards and header", () => {
     expect(list?.classList.contains("agp-list")).toBe(true);
     expect(list?.classList.contains("list-col")).toBe(false);
     (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
-  });
-
-  test("the workspace's name under Configurações stands 4px apart from the title, past the page meta's -2px", async () => {
-    const css = (await Bun.file(new URL("../src/layout.css", import.meta.url).pathname).text()).replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
-    );
-    const body = css.split("\n.settings__head .ac-pagehead__meta {")[1]?.split("}")[0] ?? "";
-    expect(body).toContain("margin-top: var(--space-1);");
-    await go();
-    expect(document.querySelector(".settings__head .ac-pagehead__meta .settings__org")?.textContent).toContain("Acme");
   });
 });

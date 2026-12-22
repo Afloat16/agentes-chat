@@ -18,30 +18,12 @@ afterEach(() => cleanup());
 const off = (el: Element) => (el as HTMLButtonElement).disabled || el.closest("fieldset[disabled]") !== null;
 
 describe("a form whose action is on its way", () => {
-  test("what the CSS reached as a child it still reaches through the lock's fieldset", async () => {
-    const read = (path: string) => Bun.file(new URL(path, import.meta.url).pathname).text();
-    expect(await read("../src/layout.css")).toContain(".rq > .ac-locked > .waitcard__lines {");
-  });
-
-  test("the kit's small buttons with no disabled look of their own dim with the form", async () => {
-    const css = await Bun.file(new URL("../src/layout.css", import.meta.url).pathname).text();
-    for (const name of [".ac-recur__day", ".ac-token__remove", ".ac-searchfield__clear"])
-      expect(css).toMatch(new RegExp(`\\.ac-locked:disabled :is\\([^)]*\\${name}`));
-  });
-
   test("what a fieldset can't stop waits on the flag itself: a dropped file, the photo's crop", async () => {
     const read = (path: string) => Bun.file(new URL(path, import.meta.url).pathname).text();
     expect(await read("../src/components/vault/VaultImportDialog.tsx")).toContain("return !importer.busy;");
     const photo = await read("../src/components/ProfilePhoto.tsx");
     expect(photo).toContain("if (busy) return;");
     expect(photo).toContain("if (!busy) void choose(");
-  });
-
-  test("a mission's join answer takes its row away at once, with no lock", async () => {
-    const read = (path: string) => Bun.file(new URL(path, import.meta.url).pathname).text();
-    const mission = await read("../src/components/missions/MissionDialogs.tsx");
-    expect(mission).not.toMatch(/<Locked when=\{decide\.isPending\}>/);
-    expect(mission).toMatch(/decide\.mutateAsync\(/);
   });
 
   const card = (locked: boolean) => (

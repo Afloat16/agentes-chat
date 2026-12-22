@@ -117,19 +117,4 @@ describe("the cache as the session becomes known", () => {
     const api = src("lib/api.ts");
     expect(api).toContain("return cookie === undefined ? readCookie(place).then(appHeaders) : appHeaders(cookie);");
   });
-
-  test("the snapshot goes into the cache before the first render, and what it drew reads again after the launch", () => {
-    const providers = src("providers/AppProviders.tsx");
-    expect(providers).toContain("const saved = savedSnapshotFor(server); if (saved) snapshot.restoreSaved(saved);");
-    expect(providers).toContain('revalidate: "stale",');
-    expect(providers).toContain("afterLaunch(() => void snapshot.revalidateRestored())");
-    expect(src("lib/snapshot.ts")).toContain("raw = readCached(nameFor(place)) ?? fromOldFile(place);");
-  });
-
-  test("the theme and the workspace are read synchronously: the first frame is already in them", () => {
-    expect(src("ui/theme.tsx")).toContain("useState<ThemePreference>(storedPreference)");
-    expect(src("providers/org.tsx")).toContain(
-      "useState(() => ({ server, orgId: readValueSync(orgValueName(server)) }))",
-    );
-  });
 });

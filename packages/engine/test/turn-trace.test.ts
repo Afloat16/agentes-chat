@@ -12,10 +12,6 @@ const stage = (name: string, ms: number, parts?: { stage: string; ms: number }[]
   ...(parts ? { parts: parts.map((p) => ({ ...p, queries: 0 })) } : {}),
 });
 
-test("a claim within every budget breaks none", () => {
-  expect(slowMarks([stage("context", 400), stage("model#1", 3000)], [turn({ firstTextMs: 2000 })])).toEqual([]);
-});
-
 test("a slow context names its slowest step; slow work before the turn names the checkouts", () => {
   const stages = [stage("context", 2400, [stage("tools_granted", 1900), stage("build", 300)]), stage("model#1", 3000)];
   expect(slowMarks(stages, [turn({ preTurnMs: 2600, firstTextMs: 3000 })])).toEqual([

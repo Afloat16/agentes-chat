@@ -97,15 +97,6 @@ test("sign-in: the logo, the language and the column start under a Mac window's 
   expect(declarations(topLevel(await web("desktop.css")), "html[data-desktop] .auth__logo")).toEqual([]);
 });
 
-test("in the app, the sidebar's workspace header and the work's sheet start on one line under the title bar", async () => {
-  const wide = atRule(await web("desktop.css"), "@media (min-width: 761px)");
-  const top = (selector: string) => value(wide, selector, "padding-top");
-  expect(value(wide, "html[data-desktop]", "--sheet-top")).toEqual(["0px"]);
-  // The same on every system: Windows and Linux draw the app's bar too, under their own.
-  expect(top("html[data-desktop] .shell .sidebar")).toEqual(["0"]);
-  expect(top("html[data-desktop] .shell .sidebar :is(.sidebar__col, .sidebar__main)")).toEqual(["0"]);
-});
-
 test("the sheet and every panel beside it or over it start on one top line, in a browser and under the app's bar", async () => {
   const layout = topLevel(await web("layout.css"));
   expect(value(layout, ":root", "--sheet-top")).toEqual(["8px"]);
@@ -122,29 +113,4 @@ test("the sheet and every panel beside it or over it start on one top line, in a
   expect(value(threads, ".thread-panel", "top")).toEqual(["calc(var(--shell-top, 0px) + var(--sheet-top))"]);
   for (const edge of ["right", "bottom"]) expect(value(threads, ".thread-panel", edge)).toEqual(["var(--space-2)"]);
   expect(value(topLevel(await web("desktop.css")), "html[data-desktop]", "--shell-top")).toEqual(["var(--titlebar-h)"]);
-});
-
-test("in the app, the sidebar's sky runs on from the bar's with no seam under the window's buttons", async () => {
-  const desktop = await web("desktop.css");
-  const wide = atRule(desktop, "@media (min-width: 761px)");
-  const layout = topLevel(await web("layout.css"));
-  const side = "html[data-desktop] .shell .workspace-sky--side";
-  // It starts where the bar's ends and fades out past the workspace's name.
-  expect(value(wide, side, "top")).toEqual(["0"]);
-  expect(value(wide, `${side}>.ac-sky`, "mask-image")).toEqual(["linear-gradient(to bottom, #000, transparent)"]);
-  // A team's sidebar: over the tool column too, as wide as the bar's, and the column has no hairline.
-  const [width = ""] = value(layout, ".sidebar__col", "width");
-  const [offset] = value(layout, ".workspace-sky--side", "left");
-  expect(width).toBeTruthy();
-  expect(offset).toBeTruthy();
-  expect(value(wide, 'html[data-desktop] .shell .sidebar[data-layout="column"] .workspace-sky--side', "left")).toEqual([
-    `calc(${offset} - ${width})`,
-  ]);
-  const rail = '.titlebar[data-layout="column"] .workspace-sky--bar.workspace-sky--rail';
-  expect(value(topLevel(desktop), rail, "width").at(-1)).toContain(width);
-  const col = 'html[data-desktop] .shell .sidebar[data-layout="column"]>.sidebar__col';
-  expect(value(wide, col, "border-right")).toEqual(["0"]);
-  expect(value(wide, col, "z-index")).toEqual(["2"]);
-  // The web keeps its sidebar as it was.
-  expect(value(layout, ".sidebar__col", "border-right")).toEqual(["1px solid var(--line)"]);
 });

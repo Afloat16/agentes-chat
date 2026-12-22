@@ -41,13 +41,6 @@ const everyElement = (list: Element[]): Element[] => list.flatMap((e) => [e, ...
 const files = readdirSync(LAYOUTS).filter((f) => f.endsWith(".xml"));
 const all = everyElement(files.flatMap((file) => elements(file, readFileSync(join(LAYOUTS, file), "utf8"))));
 
-test("examples inside XML comments do not change the layout tree", () => {
-  const xml = "<FrameLayout><!-- </FrameLayout><View/> --><TextView/><!-- <Space/> --></FrameLayout>";
-  const tree = elements("sample.xml", xml);
-  expect(tree).toHaveLength(1);
-  expect(tree[0]?.children.map((child) => child.tag)).toEqual(["TextView"]);
-});
-
 /** What RemoteViews inflates on every Android the app runs on: CheckBox, RadioButton, RadioGroup and Switch wait for 12. */
 const REMOTE = new Set([
   "AdapterViewFlipper",

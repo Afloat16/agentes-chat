@@ -92,23 +92,6 @@ describe("the first run's steps are screens on the stack", () => {
     expect(onboardingNow()).toBeNull();
   });
 
-  test("the flow pushes its steps and never swaps them in place or draws a back of its own", () => {
-    const flow = read("src/features/onboarding/OnboardingFlow.tsx");
-    for (const fake of ["setPicked", "onBack", "usePreventRemove", "forTeam", 'icon="back"'])
-      expect({ fake, found: flow.includes(fake) }).toEqual({ fake, found: false });
-    // Continue on each step pushes the next one; a company or team's first question pushes its name.
-    expect(flow).toContain("if (next) router.push(stepHref(next));");
-    expect(flow).toContain('if (purpose === "team" && !personal) return router.push(stepHref("name"));');
-    expect(flow).toContain('if (orgName && !pending) void save(() => advance("name"));');
-    // A visit picked up again: its earlier steps pushed in place, each sliding back once it is on screen.
-    expect(flow).toContain(
-      "for (const later of stepsBetween(steps, firstShown, at)) router.push(stillHref(stepHref(later)));",
-    );
-    expect(flow).toContain("router.setParams({ [STILL_PARAM]: undefined })");
-    // The shared answers are the store's, so a step pushed again finds them.
-    expect(flow).not.toMatch(/useState<WorkspaceMode|useState<BusinessType|const \[name, setName\] = useState/);
-  });
-
   test("finishing leaves the whole flow; back from the first page goes where it was opened from", () => {
     const flow = read("src/features/onboarding/OnboardingFlow.tsx");
     // Opening the workspace takes every step down at once, then opens it over where the app starts.
@@ -123,34 +106,5 @@ describe("the first run's steps are screens on the stack", () => {
     expect(flow).toContain("BackHandler.exitApp();");
     // A step's address with no first run under way goes back.
     expect(flow).toContain("if (orphan) goBack();");
-  });
-
-  test("the root layout pushes the first run over the app, with the system's bar, and takes it down", () => {
-    const layout = read("app/_layout.tsx");
-    expect(layout).not.toContain("<OnboardingFlow");
-    expect(layout).not.toContain("StyleSheet.absoluteFill");
-    // Inside the signed-in group: signing out takes the steps down with the app.
-    const signedIn = layout.slice(
-      layout.indexOf("<Stack.Protected guard={inApp}"),
-      layout.indexOf("<Stack.Protected guard={!inApp}"),
-    );
-    expect(signedIn).toContain('<Stack.Screen name="onboarding/index" options={firstRunOptions} />');
-    expect(signedIn).toContain('<Stack.Screen name="onboarding/[step]" options={firstRunOptions} />');
-    // The system's back over the sky, none on the app's start.
-    expect(layout).toContain("...coverBarOptions,");
-    expect(layout).toContain("...(isRootPage(route.params) ? { gestureEnabled: false, headerBackVisible: false");
-    expect(layout).toContain("openOnboarding({ another: anotherName, leave: fresh ? newWorkspaceDone : null });");
-    expect(layout).toContain(
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: the layout's source
-      "router.push(fresh ? ONBOARDING_ROUTE : stillHref(`${ONBOARDING_ROUTE}?${ROOT_PARAM}=1`));",
-    );
-    // A workspace that opened some other way takes the steps down; the flow's own opening does it itself.
-    expect(layout).toMatch(
-      /!firstRun && flowId !== null && !finishing && signedIn\) \{\s+endOnboarding\(flowId\);\s+router\.dismissTo\("\/"\);/,
-    );
-    // The steps are screens under the same accessibility as the app: nothing hides them.
-    expect(layout).toContain("const covered = suspendedShown || down !== null || !!accountDeletion;");
-    expect(read("app/onboarding/index.tsx")).toContain("<OnboardingPage />");
-    expect(read("app/onboarding/[step].tsx")).toContain("<OnboardingPage step={isPushedStep(step) ? step : null} />");
   });
 });

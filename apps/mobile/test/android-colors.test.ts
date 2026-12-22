@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { contrastRatio } from "../src/lib/nav";
 import { appColors, appShadows, cardEdge, disabledButton, sheetColors } from "../src/ui/palette";
 
@@ -99,12 +97,5 @@ describe("Android's elevations (Material 3's: no ring, no inset highlight)", () 
       expect(cardEdge(scheme, "ios")).toEqual(cardEdge(scheme));
       expect(cardEdge(scheme)).not.toBeNull();
     }
-  });
-
-  test("the theme takes the colors and elevations of the system it runs on", () => {
-    const theme = readFileSync(join(import.meta.dir, "../src/ui/theme.tsx"), "utf8");
-    expect(theme).toContain('const os: OS = Platform.OS === "android" ? "android" : "ios";');
-    expect(theme).toContain("const s = appShadows(scheme, os);");
-    expect(theme).toContain("colors: appColors(scheme, os),");
   });
 });

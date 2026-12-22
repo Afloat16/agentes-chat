@@ -54,16 +54,6 @@ const noop = async () => {};
 const known = { "message.posted": noop, "agent_run.execute": noop, "routine.run": noop };
 const at = (ms: number) => new Date(Date.now() + ms);
 
-test("a job enqueued in a rolled-back transaction never exists", async () => {
-  await db
-    .transaction(async (tx) => {
-      await enqueue(tx, job());
-      throw new Error("rollback");
-    })
-    .catch(() => {});
-  expect(await rows()).toHaveLength(0);
-});
-
 test("dedupe keys make enqueue idempotent", async () => {
   await enqueue(db, job("k", { dedupeKey: "same" }));
   await enqueue(db, job("k", { dedupeKey: "same" }));

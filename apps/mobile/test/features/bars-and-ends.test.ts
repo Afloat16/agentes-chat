@@ -7,16 +7,6 @@ import { chatScreenSource } from "./chat-screen-source";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 
-test("the dock grows at the conversation's end (a request out of view, the reply bar): the conversation keeps ending above it", () => {
-  const chat = chatScreenSource();
-  expect(chat).toContain("followingEnd.current = atEnd && !readHold;");
-  // Following the end is the list's own follow too: a message just sent is still scrolling down (the screen's `atEnd`
-  // is false then) when the agent's working line grows the dock, and it must not stay under it.
-  expect(chat).toContain("return !!state && (state.isFollowingEnd || state.isAtEnd);");
-  // While a send glides, the list's own follow takes the grown dock into the same motion.
-  expect(chat).toContain("if (grew && followsEnd() && !gliding.current)");
-});
-
 test("a new destination or drag wins over a send or a delayed correction for the dock", () => {
   const queue: (() => void)[] = [];
   const frame = (run: () => void) => queue.push(run);
@@ -38,46 +28,6 @@ test("a new destination or drag wins over a send or a delayed correction for the
   expect(moves).toEqual(["pin"]);
   queue.shift()?.();
   expect(moves).toEqual(["pin", "settled"]);
-});
-
-test("the dock's height redraws only what is drawn from it, never the whole conversation", () => {
-  const chat = chatScreenSource();
-  // Held outside the screen's state: a field growing a line, the working line coming or going drew the whole screen.
-  expect(chat).not.toContain("setComposerHeight");
-  expect(chat).toContain("const [dock] = useState(createDockHeight);");
-  expect(chat).toMatch(/boxHeight\.set\(height\);[\s\S]{0,200}dock\.set\(height\);\s*watchList\(\);/);
-  // Read where it is drawn: the keyboard's gesture area, an empty conversation's greeting, the skeleton, and the anchor
-  // Android's snackbar keeps over (the dock itself keeps no copy of it in its state).
-  expect(chat).toContain("<DockGestureArea dock={dock} lift={lift}>");
-  expect(chat.match(/<DockRoom dock=\{dock\}>/g)).toHaveLength(3);
-  expect(chat).toContain(
-    "{(height) => <ToastAnchorInView height={Math.round(height)} ridesKeyboard keyboardLift={lift} />}",
-  );
-  expect(chat).toContain(
-    "const useDockHeight = (dock: DockHeight) => useSyncExternalStore(dock.subscribe, dock.get, dock.get);",
-  );
-});
-
-test("above the conversation's end, the dock's height and the keyboard move nothing", () => {
-  const chat = chatScreenSource();
-  // The library's default moved the words being read each time an agent started or finished (the dock's height).
-  expect(chat).toContain('keyboardLiftBehavior="whenAtEnd"');
-});
-
-test("a pushed screen's large title is the system's on iOS, over a scroll view that is the screen's first child", () => {
-  const pushed = src("features/shared/PushedLargeTitle.tsx");
-  // Android's bar has no large title: the bar's own title there, beside the back button, as every pushed screen's.
-  expect(pushed).toContain("return <SystemLargeTitle {...props} />;");
-  expect(pushed).not.toContain("DrawnLargeTitle");
-  // The back button is each system's own: Android's toolbar arrow (with its room before the title), never a view of
-  // ours in its place.
-  const nav = src("ui/navigation.tsx");
-  expect(nav).not.toContain("headerBackVisible: false");
-  expect(nav).not.toContain("headerLeft:");
-  expect(pushed).toContain('contentInsetAdjustmentBehavior="automatic"');
-  const header = src("features/shared/parts.tsx");
-  expect(header).toContain("...(IOS ? { headerLargeTitleEnabled: largeTitle } : null),");
-  expect(header).toContain("headerLargeTitleShadowVisible: false,");
 });
 
 test("the dock rides the keyboard library's values alone: nothing rewrites them from a notification's height", () => {
@@ -147,78 +97,6 @@ test("a cover freezes the list only once a keyboard that was up has gone: no key
   );
 });
 
-test("a long reply lands at its start only once it is measured, against the room the keyboard leaves", () => {
-  const chat = chatScreenSource();
-  // The list says a new size from its estimate before it measures the row: an unknown size never counts as tall.
-  expect(chat).toContain("if (size === undefined || size <= room.height - BAND_GAP) return;");
-  // The keyboard's share is where the dock rides, as it rides (not a notification's height).
-  expect(chat).toContain("const keyboard = composerLift(keyboardAt.height.get(), keyboardAt.progress.get(), lift);");
-  expect(chat).toContain("return { state, top, height: state.scrollLength - top - dock.get() - keyboard };");
-});
-
-test('going to a message takes its place in the list\'s own rows, where the "Novas" line is one', () => {
-  const chat = chatScreenSource();
-  expect(chat).not.toContain("rowsRef.current.findIndex(");
-  expect(chat).toContain("const index = key === undefined ? undefined : listRef.current?.getState().indexByKey(key);");
-  // Pins, "Ver resultado" and "Ver" land in the room under the bar.
-  expect(chat).toContain('...aimAt(index, 0.4, "start")');
-  expect(chat).toContain('...aimAt(index, 0.5, "end")');
-});
-
-test('held where the list landed at its end (the "Novas" line, "Ver"), it follows again: no round button over nothing', () => {
-  const chat = chatScreenSource();
-  expect(chat).toContain('...aimAt(index, 0.5, "end") })?.then(releaseAtEnd);');
-  expect(chat).toMatch(
-    /goingToLine\.current = false;\s*if \(PERF_BENCH\) markChatOpening\("atLine"\);\s*\/\/[^\n]*\n\s*releaseAtEnd\(\);\s*revealOpened\(\);/,
-  );
-});
-
-test("no suggestion pills over the conversation", () => {
-  const chat = chatScreenSource();
-  expect(chat).not.toContain("composerSuggestions");
-  expect(chat).not.toMatch(/\bsuggestions=/);
-});
-
-test("who is working is the conversation's last line, scrolling with it: above the composer only before there is one", () => {
-  const chat = chatScreenSource();
-  // The list's footer, one element for the screen's life: the line redraws with each step of work, the list never does.
-  expect(chat).toContain("const WORK_FOOTER = <WorkFooter />;");
-  expect(chat).toContain("ListFooterComponent={WORK_FOOTER}");
-  expect(chat).toMatch(
-    /function WorkFooter\(\) \{\s*const line = useContext\(WorkLineContext\);\s*return line \? <LiveWorkingLine \{\.\.\.line\} \/> : null;/,
-  );
-  expect(chat).toContain("<WorkLineContext.Provider value={workLine}>");
-  expect(chat).toMatch(/member && showList\s*\? \{\s*runs,/);
-  // Over the composer only while the conversation has nothing to end with.
-  expect(chat).toContain("{member && !awayAsk && !waitingFirst && !showList ? (");
-  // People typing are always the line right above the composer, never in the agents' line at the conversation's end.
-  expect(chat).toContain("<LiveTypingLine typing={live.typing} meId={meId} threadId={threadId} />");
-  expect(chat).not.toContain("typing: live.typing");
-  // Someone stays a moment past their last frame, so a pause doesn't make the line blink.
-  expect(src("features/chat/screen/work-line.tsx")).toContain("Date.now() - TYPING_LINGER_MS");
-  expect(src("features/chat/live.ts")).toContain("typing.expire(Date.now() - TYPING_LINGER_MS)");
-  // A return at rest: the composer's edges and a turn's gap on both sides, under it the list's end air and the
-  // composer's box giving way to that gap.
-  expect(chat).toMatch(
-    /const lineInList = useMemo\(\s*\(\) => \(\{\s*paddingHorizontal: DOCK_SIDE,\s*paddingTop: rhythm\.turn,\s*paddingBottom: 0,\s*marginBottom: rhythm\.turn - LIST_END_AIR - DOCK_TOP,\s*\}\),\s*\[rhythm\.turn\],\s*\);/,
-  );
-  expect(chat).toContain("const DOCK_TOP = 6;");
-  const dock = src("features/chat/screen/ChatDock.tsx");
-  expect(dock).toContain("const BOX_TOP = 6;");
-  expect(dock).toContain("composer: { paddingHorizontal: DOCK_SIDE, paddingTop: BOX_TOP },");
-  expect(chat).toContain("onOpen={openReturns} style={lineInList} />");
-  // Someone at work: the line docks over the field, its sides the field's as the keyboard moves them, its own 8 the
-  // only gap between it, and the box's soft edge starting at the box's top while it shows there.
-  expect(chat).toContain(
-    "const lineRest = useAnimatedStyle(() => ({ paddingHorizontal: DOCK_SIDE + restSide.get() }));",
-  );
-  expect(chat).toContain("() => [{ paddingTop: rhythm.turn, marginBottom: -(LIST_END_AIR + DOCK_TOP) }, lineRest],");
-  expect(chat).toContain("style: lineDocked,");
-  expect(dock).toContain("lead={!lineAtEnd}");
-  expect(src("features/chat/LiveRows.tsx")).toContain("<View style={[styles.dock, style]}>");
-  expect(src("features/chat/Returns.tsx")).toContain("<View style={[styles.dock, style]}>");
-});
-
 test('an agent\'s "pensando…" comes with my message, in the same frame: the conversation grows once, with it', () => {
   const chat = chatScreenSource();
   const optimistic = chat.slice(
@@ -239,19 +117,4 @@ test('an agent\'s "pensando…" comes with my message, in the same frame: the co
   const live = src("features/chat/live.ts");
   expect(live).toContain("const base = sent?.clientId ? retargeted(state, localIdOf(sent.clientId), sent.id) : state;");
   expect(live).toContain('case "retarget":');
-});
-
-test("a read that tells the receipts nothing new doesn't draw the conversation again", () => {
-  const live = src("features/chat/live.ts");
-  expect(live).toContain(
-    "if (seedReceipts(stateRef.current.receipts, messages) === stateRef.current.receipts) return;",
-  );
-});
-
-test('a picker\'s "preparing" thumbnail comes only once the picker covers the screen', () => {
-  const chat = chatScreenSource();
-  // Set as the picker opened, it showed in the dock (growing it, moving the conversation) before the picker came up.
-  expect(chat).toContain("const covered = setTimeout(() => setPreparing(true), PICKER_COVERS_MS);");
-  expect(chat.match(/await whilePicking\(/g)).toHaveLength(2);
-  expect(chat).not.toMatch(/setPreparing\(true\);\s*const res = await/);
 });

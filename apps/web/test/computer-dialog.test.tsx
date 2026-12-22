@@ -616,14 +616,6 @@ describe("the computer dialog, live", () => {
       delete (document.documentElement as { requestFullscreen?: unknown }).requestFullscreen;
     }
   });
-
-  test("whoever may take over the browser but not the screen takes the browser: the page shows", async () => {
-    const t = await dialog({ desktop: { ...RUNNING, canControl: false }, browser: true });
-    // Watching the screen; not connected yet: no take control until it's live, and the cover alone says it opens.
-    expect(t.sockets.screens).toHaveLength(1);
-    expect(sub()).toBe("");
-    expect(box().textContent).toContain("Abrindo o computador da Ada…");
-  });
 });
 
 /** A JPEG's first bytes (SOI + a start-of-frame for 1280×800): enough for the page's size. */

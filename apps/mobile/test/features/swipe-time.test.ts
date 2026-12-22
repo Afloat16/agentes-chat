@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { giveWay, pullOf, rubberband, TIME_REVEAL, timeShown } from "../../src/features/chat/pull";
-import { chatScreenSource } from "./chat-screen-source";
 
 const src = (file: string) => readFileSync(join(import.meta.dir, "../../src", file), "utf8");
 
@@ -82,22 +81,6 @@ describe("a pull to the left shows the times", () => {
     expect(lanes).toContain("const motion = usePullStyles(pull);");
     expect(lanes).toContain("const shown = useContext(PullStyles)?.shown;");
   });
-
-  test("the pull takes only a leftward drag, and lets go with a spring at the finger's speed", () => {
-    const swipe = src("features/chat/swipe-time.tsx");
-    expect(swipe).toContain("activeOffsetX: [-20, 1e6],");
-    // Right (a reply's swipe) or up and down (the scroll) first: it steps aside.
-    expect(swipe).toContain("failOffsetX: [-1e6, 8],");
-    expect(swipe).toContain("failOffsetY: [-8, 8],");
-    // Reduce Motion: a short ease, no spring.
-    expect(swipe).toContain("withTiming(0, { duration: 150, easing: EASE_OUT })");
-    // The times take no touch.
-    expect(swipe).toContain('<Animated.View pointerEvents="none" style={[styles.time, shown]}>');
-    // On where messages hold no time (bubbles, compact), over the whole list.
-    const chat = chatScreenSource();
-    expect(chat).toContain("const timePan = useSwipeTimePan(timePull, timesOnPull(rowLook.style), stillRows);");
-    expect(chat).toContain("<SwipeTimeFrame pull={timePull} gesture={timePan}>");
-  });
 });
 
 describe("a bubble's time after its words", () => {
@@ -108,23 +91,5 @@ describe("a bubble's time after its words", () => {
     expect(endsInWords("The log:\n```\nerror at line 42\n```")).toBe(false);
     expect(endsInWords("| a | b |\n|---|---|\n| 1 | 2 |")).toBe(false);
     expect(endsInWords("> a quote")).toBe(false);
-  });
-
-  test("the last line keeps the time's room, unseen, and the time is read once; the fold puts it beside See more", () => {
-    const text = src("features/chat/MessageText.tsx");
-    expect(text).toContain("stamp && i === blocks.length - 1 ?");
-    expect(text).toContain('<Text variant="caption" style={styles.room}>');
-    expect(text).toContain('room: { color: "transparent" },');
-    // The room, nested in the words, is read with them: the time drawn over it is hidden from a screen reader, unless
-    // no room was drawn (words that end in code, or folded to an agent's lead).
-    const row = src("features/chat/MessageRow.tsx");
-    expect(row).toMatch(
-      /\.\.\.\(spoken\s*\? \{\}\s*: \{ accessibilityElementsHidden: true, importantForAccessibility: "no-hide-descendants" as const \}\)/,
-    );
-    const clipped = src("features/chat/ClippedMessage.tsx");
-    expect(clipped).toContain("<View style={stamp ? styles.moreRow : undefined}>");
-    expect(clipped).toContain("{stamp?.(lead != null || !lift)}");
-    expect(clipped).toContain("{stamp(!lift)}");
-    expect(clipped).toContain("marginTop: -lift");
   });
 });

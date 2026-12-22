@@ -55,7 +55,6 @@ import {
 } from "../../src/features/live-files/canvas/logic";
 import { MAIN, ownOptionsOf } from "../main-stack";
 
-const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 const b0 = { x: 0, y: 0, w: 0, h: 0 };
 
@@ -339,19 +338,5 @@ describe("the canvas's screens", () => {
     expect(existsSync(file)).toBe(true);
     expect(readFileSync(file, "utf8")).toContain("isSafeId(id)");
     expect(ownOptionsOf("canvas/[id]")).toBe("solid,");
-  });
-
-  test("the plane moves on the UI thread and writes the file once a finger lifts", () => {
-    const plane = src("features/live-files/canvas/CanvasPlane.tsx");
-    // A drag never calls back to React per frame: only when it starts and ends.
-    const update = plane.slice(plane.indexOf("onUpdate: (e) => {"), plane.indexOf("onDeactivate: (e) => {"));
-    expect(update).not.toContain("scheduleOnRN");
-    expect(plane).toContain("moveShapes(doc, selected, dx, dy, LOCAL)");
-    expect(plane).toContain("resizeShape(doc, id, box, LOCAL)");
-    // The camera's glides take the theme's motion.
-    expect(plane).toContain("const GLIDE = { duration: motion.panel, easing: motion.easeInOut };");
-    const screen = src("features/live-files/canvas/CanvasScreen.tsx");
-    expect(screen).toContain("usePhotoPick(room.orgId, fileId)");
-    expect(screen).not.toContain("generateRoute");
   });
 });

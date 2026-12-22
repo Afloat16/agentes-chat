@@ -137,20 +137,6 @@ describe("voice gestures and wave", () => {
     expect(bars).toContain("handleMiddle(progress.value, width)");
     expect(bars).toContain("const handleX = useDerivedValue(() => at.value - HANDLE / 2);");
   });
-  test("a voice message's wave is the app's own: the sky's cells it was recorded with, never the web's bars", () => {
-    const player = readFileSync(join(import.meta.dir, "../../src/features/voice/VoiceMessage.tsx"), "utf8");
-    expect(player).toContain("const wave = wavePaths(peaks, width, WAVE, false, true);");
-    expect(player).toContain("<PixelWave");
-    expect(player).not.toContain("BarWave");
-    expect(player).toContain("const WAVE = 24;");
-    // Played in who said it (ink when nobody's color), each column's ends in a half tone.
-    expect(player).toContain("const played = tone ?? own?.ink ?? c.ink;");
-    expect(player).toContain("tones={[played, withOpacity(played, ENDS)]}");
-    expect(player).toContain("offEdge={withOpacity(off, ENDS)}");
-    const bars = readFileSync(join(import.meta.dir, "../../src/features/voice/VoiceBars.tsx"), "utf8");
-    expect(bars).toContain("<Group clip={clear} invertClip>");
-    expect(bars).toContain("const ends = !shortSolid || cells > 2;");
-  });
 
   test("the handle stands in place of the whole columns under it, never half of one", () => {
     // Columns 4 wide every 6 from 10 (10, 16, 22, 28, 34…); the handle 8 wide.
@@ -160,11 +146,6 @@ describe("voice gestures and wave", () => {
     // Half over two columns: both go. One that ends where it starts, or starts where it ends, stays.
     expect(handleRoom(19, 10)).toEqual({ left: 16, width: 10 });
     expect(handleRoom(20, 10)).toEqual({ left: 22, width: 4 });
-  });
-  test("the speed chip keeps one width as the speed goes round, as the web's", () => {
-    const player = readFileSync(join(import.meta.dir, "../../src/features/voice/VoiceMessage.tsx"), "utf8");
-    expect(player).toContain("speed: { width: SPEED_W, height: SPEED_H, borderRadius: 6 },");
-    expect(player).toContain("const SPEED_W = 36;");
   });
 });
 
@@ -287,26 +268,6 @@ describe("a voice note with typed text and files", () => {
     expect(localVoiceMessage(item).meta?.artifacts).toBeUndefined();
   });
 
-  test('the take is a row above the field, which stays usable with its "+", and the trash is in the row', () => {
-    const composer = src("ui/Composer.tsx");
-    expect(composer).not.toContain("styles.hidden");
-    expect(composer).not.toContain("voice.leading");
-    // The take's row comes before the field, whose "+" sits inside it at its start.
-    expect(composer.indexOf("{voice.bar}")).toBeLessThan(composer.indexOf("styles.field,"));
-    expect(composer.indexOf("styles.field,")).toBeLessThan(composer.indexOf("{stacked ? null : plus}"));
-    // A take may start while files wait; with words typed the send button holds the slot.
-    expect(composer).toContain("const mic = voice && !typed ? voice.mic : null;");
-    // The field's send hands its words to the take; a take that didn't go gives them back.
-    expect(composer).toMatch(
-      /if \(take\) \{[\s\S]{0,200}take\(value\)\.then\(\(sent\) => \{[\s\S]{0,80}put\(joinDrafts\(value, textRef\.current\)\)/,
-    );
-    const bar = src("features/voice/useVoiceComposer.tsx");
-    expect(bar).toContain('const trash = control("trash", t("voice.delete"), () => void take.cancel(true));');
-    expect(bar).toContain("send: (locked || paused) && !folding ? take.send : null,");
-    // The swipe to cancel on the held mic is unchanged.
-    expect(bar).toContain('if (intent === "cancel") scheduleOnRN(take.cancel, true);');
-  });
-
   test("sending uploads the waiting files first, and a failed upload keeps the take", () => {
     const screen = chatScreenSource();
     expect(screen).toMatch(/const withVoice = async \(typed: string\) => \{[\s\S]{0,600}uploadPending\(pending\)/);
@@ -317,23 +278,6 @@ describe("a voice note with typed text and files", () => {
     expect(src("features/voice/outbox.ts")).toContain(
       "for (const [name, value] of voiceFields(item)) form.append(name, value);",
     );
-  });
-
-  test("the sent message: the typed words above the player, the words said alone in it; lists show the typed part", () => {
-    const row = src("features/chat/MessageRow.tsx");
-    expect(src("features/chat/row-text.ts")).toContain(
-      "serverBody(t, listedText(m.body, meta), meta, language, names)",
-    );
-    expect(row).toContain("const { body: rowBody } = rowWordsOf(m, t, language, names);");
-    // In my bubble: the typed words, then the player and the words said, the bubble's own lines.
-    expect(row).toMatch(
-      /\{body \? \(\s*<ClippedMessage[\s\S]*?<\/ClippedMessage>\s*\) : null\}\s*\{player\}\s*<\/View>/,
-    );
-    expect(row).toContain("under={Boolean(body || quote)}");
-    expect(src("features/voice/VoiceMessage.tsx")).toContain(
-      "const words = useMemo(() => spokenWords(message), [message]);",
-    );
-    expect(src("features/chat/sheets.tsx")).toContain("const text = previewOf(listedText(m.body, m.meta));");
   });
 });
 

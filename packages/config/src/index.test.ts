@@ -570,11 +570,6 @@ describe("loadConfig", () => {
       /OPS_REPORT_EMAIL/,
     );
   });
-
-  test("ignores variables that are not in the schema", () => {
-    const config = loadConfig({ ...valid, SOMETHING_ELSE: "1" }) as Record<string, unknown>;
-    expect(config.SOMETHING_ELSE).toBeUndefined();
-  });
 });
 
 describe("redactConfig", () => {

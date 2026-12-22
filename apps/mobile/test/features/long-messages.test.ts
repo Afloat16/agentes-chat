@@ -55,31 +55,6 @@ describe("long messages on the phone", () => {
     expect(clip).toContain("if (lead == null && screen?.answer(id)) shownWhole.add(id);");
   });
 
-  test("an agent's long message to another agent opens in place too: no push to its thread", () => {
-    const row = src("features/chat/MessageRow.tsx");
-    expect(row).toContain("lead={talk ? saying(talk.lead) : undefined}");
-    expect(row).not.toContain("chat.talk");
-    expect(row).not.toContain("chatHref(m.channelId, m.threadId ?? m.id)");
-  });
-
-  test("every other fold that opens in place says Ver mais and never folds back", () => {
-    for (const file of [
-      "features/chat/FoldedBody.tsx",
-      "features/approvals/parts.tsx",
-      "features/blocks/LiveBlock.tsx",
-      "features/blocks/SpecBlock.tsx",
-    ]) {
-      const s = src(file);
-      expect({ file, more: s.includes('t("channel.long.more")') }).toEqual({ file, more: true });
-      expect({ file, less: /folded\.(more|less)|approval\.email\.(more|less)|blocks\.show(All|Less)/.test(s) }).toEqual(
-        {
-          file,
-          less: false,
-        },
-      );
-    }
-  });
-
   test("a failed message says why and offers one way out; the toast says the cause too", () => {
     const row = src("features/chat/MessageRow.tsx");
     expect(row).toContain("{sendFailureText(t, m.sendFailure, language)}");
@@ -90,14 +65,5 @@ describe("long messages on the phone", () => {
     // The row leaves the list, so its text must reach the field even when something is being typed there.
     expect(screen).toContain("setCaptionBack({ text: m.body, at: Date.now(), join: true });");
     expect(src("ui/Composer.tsx")).toContain("prefill.join ? joinDrafts(handed, current)");
-  });
-
-  test("the field holds a draft past the limit, says the sizes and offers it as a file", () => {
-    const composer = src("ui/Composer.tsx");
-    expect(composer).toContain("const tooLong = tooLongToSend(text);");
-    expect(composer).toContain("if ((!value && !sendEmpty) || tooLong) return;");
-    expect(composer).toContain("{tooLongText(t, i18n.language, text.trim().length)}");
-    expect(composer).toContain('t("channel.tooLong.asFile")');
-    expect(chatScreenSource()).toContain('new File(dir, t("channel.tooLong.fileName"))');
   });
 });

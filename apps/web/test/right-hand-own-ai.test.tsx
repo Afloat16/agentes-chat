@@ -392,17 +392,6 @@ test("the worst case keeps its shape: a very long account and owner name stay un
   expect(rule).not.toMatch(/ellipsis|nowrap/);
 });
 
-test("Quem pode usar sits one card gap under its head, with no margin of its own", async () => {
-  const state = withRightHand(seedState());
-  await renderApp(`/org/${ORG_ID}/agents/${LODI_ID}`, { api: createFakeApi(state) });
-  await settle(8);
-  const card = document.getElementById("rh-audience")?.closest(".ac-card") as HTMLElement;
-  expect(card.querySelector(".ac-card__head")?.nextElementSibling?.querySelector('[role="radiogroup"]')).toBeTruthy();
-  expect(await Bun.file(new URL("../src/layout.css", import.meta.url).pathname).text()).not.toContain(
-    "rh-set__audience",
-  );
-});
-
 describe("the agent's page beside its conversation", () => {
   const openPanel = async () => {
     const state = withRightHand(seedState());

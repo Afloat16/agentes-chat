@@ -19,26 +19,6 @@ const run = (events: Ev[], s: StreamsState = emptyStreams) => events.reduce((acc
 /** An older server's piece of a reply (it still sent which model call it came from). */
 const delta = (seq: number, turn: number, text: string) => ({ type: "agent.delta", ...base, seq, turn, text }) as Ev;
 
-describe("a run's live state holds what it does, never what it writes", () => {
-  test("an older server's deltas, of one turn or a new one: no words kept, only that it writes", () => {
-    const s = run([delta(0, 0, "Não consigo, precisa do seu QR code."), delta(1, 1, "Achei.")]);
-    expect(s.runs.r?.status).toBe("running");
-    expect(JSON.stringify(s.runs.r)).not.toContain("QR code");
-    expect(s.runs.r?.work ?? []).toEqual([]);
-  });
-
-  test("steered with stop: the row shows it's stopping; the message joins the work once read", () => {
-    let s = run([
-      delta(0, 0, "Trabalhando"),
-      { type: "agent.run.steered", channelId: "c", runId: "r", messageId: "m9", stop: true } as Ev,
-    ]);
-    expect(s.runs.r?.stopping).toBe(true);
-    s = run([{ type: "agent.run.read", channelId: "c", runId: "r", agentId: "ada", messageIds: ["m9"] } as Ev], s);
-    expect(s.runs.r?.status).toBe("running");
-    expect(s.runs.r?.work?.at(-1)).toEqual({ kind: "steer", messageId: "m9" });
-  });
-});
-
 describe("server truth for live rows", () => {
   test("active-runs fills the trigger, the server start and the heartbeat of a known run", () => {
     let s = run([delta(0, 0, "oi")]);

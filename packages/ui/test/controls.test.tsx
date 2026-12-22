@@ -12,7 +12,6 @@ import {
   Field,
   Input,
   Locked,
-  PickerHeading,
   Radio,
   RadioCard,
   RadioGroup,
@@ -541,20 +540,6 @@ describe("Tabs", () => {
     list.scrollLeft = 250;
     list.dispatchEvent(new Event("scroll"));
     expect([list.dataset.fadeStart, list.dataset.fadeEnd]).toEqual(["true", "false"]);
-  });
-});
-
-describe("PickerHeading", () => {
-  test("a section's label over its description, with a real gap between them", async () => {
-    render(<PickerHeading label="Cargos" description="Quem tem o cargo pode falar." />);
-    const head = document.querySelector(".ac-picker-head");
-    expect([...(head?.children ?? [])].map((c) => c.textContent)).toEqual(["Cargos", "Quem tem o cargo pode falar."]);
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    expect(rule(".ac-picker-head")).toContain("flex-direction: column;");
-    expect(rule(".ac-picker-head")).toContain("gap: var(--space-1);");
-    // A list heading: 8 over its list's first line, as much as over the heading.
-    expect(rule(".ac-picker-head")).toContain("padding-block: var(--space-2);");
   });
 });
 

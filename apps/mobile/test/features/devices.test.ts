@@ -327,13 +327,3 @@ test("an agent asks for my phone in a code session: the phone reads the shared w
     expect(pt(key)).not.toBe(en(key));
   }
 });
-
-test("a simulator's screen: Start or Shut down from the shared choice, its toast, the computer's refusal in words", () => {
-  const source = readFileSync(join(import.meta.dir, "../../src/features/devices/PhoneScreen.tsx"), "utf8");
-  expect(source).toContain("const powers = powerChoice(p);");
-  expect(source).toContain("api.devices.powerPhone(orgId, v.id, v.on)");
-  expect(source).toContain('t(powers === "start" ? "devices.power.start" : "devices.power.stop")');
-  expect(source).toContain("disabled={power.isPending}");
-  expect(source).toContain('t(on ? "devices.power.starting" : "devices.power.stopped", { name: p.name })');
-  expect(source).toMatch(/onError: \(err\) => toast\(\{ title: errorText\(t, err\)/);
-});

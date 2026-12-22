@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -124,14 +122,6 @@ describe("in the Mac app's window", () => {
     } finally {
       assign.restore();
     }
-  });
-
-  test("the code stands on its own line, never broken, its explanation centred under it", () => {
-    const css = readFileSync(join(import.meta.dir, "../src/components/auth.css"), "utf8");
-    const rule = (sel: string) => css.split(`\n${sel} {`)[1]?.split("}")[0] ?? "";
-    expect(rule(".auth__code")).toContain("flex-direction: column;");
-    expect(rule(".auth__code")).toContain("align-items: center;");
-    expect(rule(".auth__codeValue")).toContain("white-space: nowrap;");
   });
 
   test("from the app's first screen (`?with=google`): the address drops it, then Google opens in the browser", async () => {

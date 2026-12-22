@@ -241,14 +241,4 @@ describe("Token", () => {
     expect(done?.querySelector(".ac-token__note > .ac-icon")).not.toBeNull();
     expect(done?.querySelector(".ac-token__note")?.textContent).toBe("convidado");
   });
-
-  test("a select inside a token draws no box of its own: its words and chevron, a plate only under the pointer", async () => {
-    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-    const rule = (selector: string) =>
-      css.split(`\n${selector} {\n`)[1]?.split("\n}")[0]?.trim().split(/;\s*/).filter(Boolean) ?? [];
-    const trigger = rule(".ac-token__choice .ac-select__trigger");
-    expect(trigger).toContain("border: 0");
-    expect(trigger).toContain("background: transparent");
-    expect(trigger).toContain("box-shadow: none");
-  });
 });

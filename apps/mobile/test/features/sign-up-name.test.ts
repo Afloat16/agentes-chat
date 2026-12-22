@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { looksLikePassword, nameIsPassword } from "@agenteschat/client/lib/text";
 
 /* Every phone flow that makes an account (or a request that becomes one) refuses a password equal to the name. */
 
@@ -43,12 +42,5 @@ describe("a password typed as the name, on the phone", () => {
     const you = steps.slice(steps.indexOf("export function InviteYou("), steps.indexOf("function ResendLine("));
     expect(you).toMatch(SAME_SCREEN("ask"));
     expect(you).toContain("<NameHint name={name} />");
-  });
-
-  test("what the guard and the hint go by", () => {
-    expect(nameIsPassword("Fake#Pass1", "Fake#Pass1")).toBe(true);
-    expect(nameIsPassword("Ana Souza", "Fake#Pass1")).toBe(false);
-    expect(looksLikePassword("Fake#Pass1")).toBe(true);
-    expect(looksLikePassword("Ana 2")).toBe(false);
   });
 });

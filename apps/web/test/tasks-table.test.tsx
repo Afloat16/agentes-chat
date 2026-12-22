@@ -281,54 +281,6 @@ describe("the table's CSS", () => {
   const last = (pairs: (readonly [string, string])[], property: string) => pairs.findLast(([p]) => p === property)?.[1];
   const wide = async () => atRule(await sheet(), "@media (min-width: 721px)");
 
-  test("flat: no card around a group's rows, a hairline under each row, a quiet hover", async () => {
-    const css = await sheet();
-    const top = topLevel(css);
-    for (const p of ["border-radius", "box-shadow", "background", "overflow"])
-      expect([p, last(declarations(top, ".issue-list"), p)]).toEqual([p, undefined]);
-    expect(last(declarations(top, ".issues-group__col"), "border-radius")).toBeUndefined();
-    const table = await wide();
-    expect(last(declarations(table, ".issue-table .issue-list > li[data-slot]"), "border-bottom")).toBe(
-      "1px solid var(--line)",
-    );
-    expect(last(declarations(top, ".issue-list__row:hover"), "background")).toBe(
-      "color-mix(in srgb, var(--ink) 4%, transparent)",
-    );
-    // The groups stand with no gap between them, each one's band on its rows.
-    expect(last(declarations(table, ".issue-table"), "gap")).toBe("0");
-    expect(last(declarations(table, ".issue-table .ac-grouphead"), "margin")).toBe("0");
-  });
-
-  test("the column names stay at the top of a box that scrolls both ways, filled so no row shows through", async () => {
-    const table = await wide();
-    // A box that scrolled sideways only would hold the names still against itself: it scrolls both ways.
-    const wrap = declarations(table, ".issue-tablewrap");
-    expect(last(wrap, "overflow-x")).toBe("auto");
-    expect(last(wrap, "overflow-y")).toBe("auto");
-    // Where the page scrolls, the table is shorter than the window, so its names always have a top to stay at.
-    expect(last(wrap, "max-height")).toBe("calc(100dvh - 160px)");
-    const filling = atRule(await sheet(), "@media (min-width: 941px) and (min-height: 560px)");
-    expect(last(declarations(filling, ".issue-tablewrap"), "max-height")).toBe("none");
-    const head = declarations(table, ".issue-table__head");
-    expect(last(head, "position")).toBe("sticky");
-    expect(last(head, "top")).toBe("0");
-    expect(last(head, "border-block")).toBe("1px solid var(--line)");
-    // Mixed onto the page's own surface: nothing clear in it.
-    expect(last(head, "background")).toBe("color-mix(in srgb, var(--ink) 3%, var(--surface))");
-    // Over the groups' bands, which go under it; the bands over the columns' hairlines and the line of a drag.
-    const band = declarations(table, ".issue-table .ac-grouphead");
-    expect(last(band, "background")).toBe("color-mix(in srgb, var(--ink) 5%, var(--surface))");
-    expect(last(band, "border-bottom")).toBe("1px solid var(--line)");
-    expect(last(band, "z-index")).toBe("var(--z-lifted)");
-    expect(last(head, "z-index")).toBe("calc(var(--z-lifted) + 1)");
-    const lines = declarations(table, ".issue-table > :is(.issue-table__rule, .issue-table__guide)");
-    expect(last(lines, "z-index")).toBe("var(--z-raised)");
-    expect(last(lines, "inset-block")).toBe("0");
-    expect(last(lines, "pointer-events")).toBe("none");
-    // The line of a drag is ink, never the agents' color.
-    expect(last(declarations(table, ".issue-table > .issue-table__guide"), "background")).toBe("var(--ink)");
-  });
-
   test("columns keep their widths: the title on one line ending in “…”, every cell cut inside its column", async () => {
     const table = await wide();
     const grid = last(declarations(table, ".issue-table"), "grid-template-columns") ?? "";

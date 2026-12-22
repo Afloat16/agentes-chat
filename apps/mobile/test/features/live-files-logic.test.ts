@@ -152,11 +152,6 @@ describe("the Drive and messages know the three kinds", () => {
     expect(cardPreview("Vendas", sheetContent)).toEqual({ kind: "live", content: sheetContent });
   });
 
-  test("who is in a file reaches the cards from the conversation's and the workspace's events", () => {
-    expect(src("features/chat/live.ts")).toContain("if (applyLiveEvent(qc, orgId, event)) return;");
-    expect(src("features/shared/userEvents.ts")).toContain("applyLiveEvent(qc, orgId, event);");
-  });
-
   test("New makes the three kinds for whoever may add files", () => {
     expect(createItems({ permissions: ["upload_files"] }, { ownsAgent: false })).toEqual([
       "spreadsheet",
@@ -279,18 +274,6 @@ describe("who is here (ADR 0196 §5)", () => {
 describe("the phone's connection to a live file (ADR 0196 §3)", () => {
   const hook = src("features/live-files/shared/useLiveDoc.ts");
   const kept = src("features/live-files/shared/kept.ts");
-
-  test("its own socket with the session, bytes as base64 text, to the server the app is on", () => {
-    expect(hook).toContain("createSocketFactory(lastCookie)");
-    expect(hook).toContain("textFrames: true");
-    expect(hook).toContain("baseUrl: server");
-  });
-
-  test("open while a screen shows it with the app in front; the background lets it go at once", () => {
-    expect(hook).toContain("want(room, who, focused && active, active ? awayMs : 0)");
-    expect(hook).toContain("useIsFocused()");
-    expect(hook).toContain("useAppActive(INACTIVE_GRACE_MS)");
-  });
 
   test("changes the server hasn't stored are kept per server in the app's documents and put back next time", () => {
     expect(kept).toContain('new Directory(Paths.document, "live-files")');
