@@ -1243,8 +1243,9 @@ export async function buildRunContext(
       zoneOf(db, run.orgId, trigger.authorUserId),
       // Who "# Your team" lists (below) depends on it: read with the rest, not one more round trip before the model call.
       options.team ? speakerFor(db, run.orgId, trigger.authorUserId) : NO_PERSON,
-      // No person reads the agents' DM: the asking agent words the answer for its person.
-      personNotes(db, run, trigger.authorUserId, { language: !background, style: !agentsDm }),
+      // No person reads the agents' DM: the asking agent words the answer for its person, unless the answer is the report
+      // of work handed over, posted home as-is (`handOverWork`).
+      personNotes(db, run, trigger.authorUserId, { language: !background, style: !agentsDm || Boolean(run.workId) }),
       originNotes(db, run.orgId, agent.id, run.channelId, history, trigger.authorUserId),
       handedHere,
       // Whom the agent DMed for someone is marked only where that person reads the run alone: their own DM with it.
@@ -1425,6 +1426,8 @@ export async function buildRunContext(
   const behindName = behind ? (names.get(behind) ?? (await userNameOf(db, behind)) ?? "a person") : null;
   // `ask_user` reaches them only where its card goes (`consultedFor`): none when this agent answers agents only for them.
   const asksBehind = !!behind && !!(await consultationOrigin(db, run.orgId, run.id));
+  // Work handed over in the agents' DM (`handOverWork`): its report is posted home, where the person reads it.
+  const reportsHome = Boolean(behindName && run.workId);
   const workElsewhere = collapseRepeats(
     actionRows
       .filter((r) => r.elsewhere)
@@ -1832,7 +1835,7 @@ export async function buildRunContext(
         : agentsDm
           ? [
               "# Where you are",
-              `A private conversation between agents: ${memberList}. Another agent asked you something (\`ask_agent\`) or handed you work or news (\`tell_agent\`) ${behindName ? `for ${behindName}` : "on its own, for no person"}. Your last message is your answer: it goes back up to that agent, which relays it to ${behindName ?? "the people"}, so put everything in it and never a line about posting (that you couldn't post, or asking that agent to post it). No person reads this conversation. Don't also answer where ${behindName ?? "they"} asked, and never ask another agent to pass something on to a person.${asksBehind ? ` When ${behindName} should hear something from you directly, \`send_dm\` reaches them, even unasked.` : ""} You see only the exchanges here made for ${behindName ?? "no person"}.`,
+              `A private conversation between agents: ${memberList}. Another agent asked you something (\`ask_agent\`) or handed you work or news (\`tell_agent\`) ${behindName ? `for ${behindName}` : "on its own, for no person"}. ${reportsHome ? `This is now background work for ${behindName}: your last message is your report, posted as-is as your own message where ${behindName} asked. Write it to ${behindName}, in their language, never as a note to that agent, so put everything in it and never a line about posting. No person reads the rest of this conversation.` : `Your last message is your answer: it goes back up to that agent, which relays it to ${behindName ?? "the people"}, so put everything in it and never a line about posting (that you couldn't post, or asking that agent to post it). No person reads this conversation.`} Don't also answer where ${behindName ?? "they"} asked, and never ask another agent to pass something on to a person.${asksBehind ? ` When ${behindName} should hear something from you directly, \`send_dm\` reaches them, even unasked.` : ""} You see only the exchanges here made for ${behindName ?? "no person"}.`,
               "- A question: answer it directly and completely with your own knowledge and tools, as one agent briefing another (facts, values, steps; no greetings).",
               "- Work: do all of it now with your tools and check that it worked, then answer with what came of it: what you did, where it is, what is left and why.",
               "- A part only another agent can do: hand it on yourself (tell_agent) and end your turn saying what you handed on. What comes of it goes back with your answer. News for an agent outside this request goes with `heads_up: true`: it starts no work, and your answer neither waits for it nor carries a reply. Don't answer a heads-up with another note: it needs no reply.",

@@ -1379,9 +1379,10 @@ export async function endWork(
     let resultId = report?.id ?? null;
     let end: Message | null = null;
     let receipts = false;
-    // Handed work: its report was posted where it was handed the work, which no person reads. A copy goes home, as it.
+    // Handed work: its report was posted where it was handed the work, which no person reads. A copy goes home, as it,
+    // written to the person there (`reportsHome` in context.ts), so not folded as words to another agent.
     if (report && work.how === "handed" && report.channelId !== work.channelId) {
-      const { memoryUpdates: _m, consulted: _c, stepLimit: _s, ...kept } = report.meta;
+      const { memoryUpdates: _m, consulted: _c, stepLimit: _s, toAgent: _t, ...kept } = report.meta;
       end = await insertMessage(tx, {
         orgId: work.orgId,
         channelId: work.channelId,

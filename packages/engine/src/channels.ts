@@ -32,7 +32,7 @@ import {
   previewMeta,
   readableBody,
 } from "./message-preview";
-import { quietNoticeSql } from "./notices";
+import { agentAnswerNoticeSql, quietNoticeSql } from "./notices";
 import { clearChannelNotifications, notificationSnippet } from "./notifications";
 import {
   can,
@@ -487,7 +487,7 @@ export async function listChannels(db: Database, userId: string, orgId: string):
         where cm.id is not null and m.org_id = ${orgId}::uuid and m.channel_id = c.id
           and m.thread_id is null and m.deleted_at is null
           and not (m.author_type = 'person' and m.meta->'routine' is not null)
-          and not ${quietNoticeSql(sql`m.meta`)}
+          and not ${quietNoticeSql(sql`m.meta`)} and not ${agentAnswerNoticeSql(sql`m.meta`)}
           -- An agent's sticker or GIF after its own reply (ADR 0091) is part of that reply: the reply is the preview.
           and m.meta->>'mediaAfter' is null
         order by m.created_at desc, m.id desc

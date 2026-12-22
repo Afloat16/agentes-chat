@@ -37,7 +37,7 @@ import {
   snippetOf,
 } from "./message-preview";
 import type { MessageView, ReactionCount } from "./messages";
-import { isQuietNotice } from "./notices";
+import { isAgentAnswerNotice, isAgentsTalk, isQuietNotice } from "./notices";
 import { stripSentinel } from "./reply-policy";
 import type { TeamProposalCard } from "./team-proposals";
 import { redactCredentials } from "./tool-detail";
@@ -882,6 +882,8 @@ export interface ActivityLine {
   createdAt: string;
   /** It counts as unread for whoever hears it: not a quiet notice, nor an agent's sticker after its own reply. */
   counts: boolean;
+  /** Agents talking to each other (`isAgentsTalk`): a DM's row keeps its last line, the count still goes up. */
+  agentsTalk?: true;
   /** Its line, when it may be the last one: a channel's top-level message, any of a DM's. Absent: a routine's call. */
   last?: {
     authorType: "person" | "agent" | "app";
@@ -904,12 +906,14 @@ export function activityLine(message: MessageView): ActivityLine | null {
   if (isConfidential(meta)) return null;
   const counts = !isQuietNotice(meta) && meta.mediaAfter == null;
   // A routine's call is hidden in the chat: the agent's answer is the line.
-  const shown = counts && !(message.author.type === "person" && meta.routine !== undefined);
+  const shown =
+    counts && !(message.author.type === "person" && meta.routine !== undefined) && !isAgentAnswerNotice(meta);
   const words = readableBody(wordsOf(message.body, meta), meta);
   const line: ActivityLine = {
     id: message.id,
     createdAt: message.createdAt,
     counts,
+    ...(isAgentsTalk(meta) ? { agentsTalk: true as const } : {}),
     ...(shown
       ? {
           last: {

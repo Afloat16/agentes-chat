@@ -169,6 +169,26 @@ export const quietNoticeSql = (meta: SQL): SQL =>
     sql`, `,
   )}))`;
 
+/**
+ * Another agent's answer posted under the asking agent's name (`consult_reply`): a conversation list's line would
+ * read it as the asker's words, so it is never one. It still counts as unread.
+ */
+export const isAgentAnswerNotice = (meta: Record<string, unknown> | null | undefined) =>
+  (meta?.notice as { kind?: unknown } | undefined)?.kind === "consult_reply";
+
+export const agentAnswerNoticeSql = (meta: SQL): SQL => sql`coalesce(${meta}->'notice'->>'kind', '') = 'consult_reply'`;
+
+/**
+ * Agents talking to each other in a person's DM with one of them: a message to another agent (`toAgent`), a
+ * colleague's report copied home (`handedReport`) or an answer's notice. A DM's line shows under its agent's name,
+ * whoever wrote it, so none of them is the DM's last line.
+ */
+export const isAgentsTalk = (meta: Record<string, unknown> | null | undefined) =>
+  meta?.toAgent != null || meta?.handedReport != null || isAgentAnswerNotice(meta);
+
+export const agentsTalkSql = (meta: SQL): SQL =>
+  sql`(${meta} ? 'toAgent' or ${meta} ? 'handedReport' or ${agentAnswerNoticeSql(meta)})`;
+
 /** A reply that keeps a thread in the list. Quiet notices are invisible and a trailing GIF or
  * sticker is part of its agent's previous reply (ADR 0091). */
 export const threadActivitySql = (meta: SQL): SQL =>
