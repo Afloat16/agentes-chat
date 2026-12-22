@@ -59,9 +59,8 @@ test("one frame for every card in a message, the bubbles' material in every look
     "features/chat/asks.tsx",
     "features/chat/issue-work.tsx",
     "features/missions/cards.tsx",
-    "features/files/MessageFiles.tsx",
+    "features/files/FileRow.tsx",
     "features/browser/HandoffCard.tsx",
-    "features/live-files/LiveFileCard.tsx",
   ];
   for (const file of framed) {
     const text = src(file);
@@ -82,12 +81,7 @@ test("one frame for every card in a message, the bubbles' material in every look
   expect(src("ui/RowAction.tsx")).toContain(
     "export const ROW_CARD_INSET = { paddingLeft: MESSAGE_CARD_X, paddingRight: MESSAGE_CARD_X - FACE_PAD } as const;",
   );
-  for (const file of [
-    "features/chat/asks.tsx",
-    "features/chat/issue-work.tsx",
-    "features/missions/cards.tsx",
-    "features/files/MessageFiles.tsx",
-  ])
+  for (const file of ["features/chat/asks.tsx", "features/chat/issue-work.tsx", "features/missions/cards.tsx"])
     expect([file, src(file).includes("paddingHorizontal: MESSAGE_CARD_X")]).toEqual([file, true]);
   // A tool block's head and rows on the same 16 (the lines' 4 and a row's own 12).
   expect(src("features/chat/ToolCalls.tsx")).toContain("const ROW_PAD = 12;");
@@ -115,15 +109,11 @@ test("one hierarchy for the words of every card in a message", () => {
     "features/chat/asks.tsx",
     "features/chat/issue-work.tsx",
     "features/missions/cards.tsx",
-    "features/files/MessageFiles.tsx",
+    "features/files/FileRow.tsx",
   ];
   for (const file of titled) expect([file, src(file).includes('variant="cardTitle"')]).toEqual([file, true]);
   // Never the message's own size for a card's title, nor a caption for what it is.
-  for (const file of [
-    "features/missions/cards.tsx",
-    "features/files/MessageFiles.tsx",
-    "features/chat/issue-work.tsx",
-  ]) {
+  for (const file of ["features/missions/cards.tsx", "features/files/FileRow.tsx", "features/chat/issue-work.tsx"]) {
     const card = src(file);
     expect([file, /<Text variant="(body|callout)"/.test(card)]).toEqual([file, false]);
     expect([file, card.includes('variant="caption" tone="muted" style={styles.bold}')]).toEqual([file, false]);

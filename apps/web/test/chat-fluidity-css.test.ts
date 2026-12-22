@@ -59,7 +59,7 @@ test("the activity bar's room opens and closes in a glide (by its cap, from 0), 
 
 test("an attachment's box is the same before and after what it holds loads: nothing under it moves", async () => {
   const sheet = topLevel(css + tiles);
-  // A tile still loading is the cover and the name it will keep (`LoadingTile`), never a height of its own.
+  // A tile still loading is the cover it will keep (`LoadingTile`), never a height of its own.
   expect(last(sheet, ".artifact-tile--loading", "height")).toBeUndefined();
   expect(last(sheet, ".artifact-tile__cover", "height")).toBe("var(--tile-cover)");
   // Old pictures without dimensions never resize their box after decoding.
@@ -78,26 +78,6 @@ test("an attachment's box is the same before and after what it holds loads: noth
   expect(last(kit, ".ac-video--tile:not([data-full]) .ac-video__media", "max-width")).toBe("100%");
   expect(kit).not.toContain(".ac-video--tile[data-tall]");
   expect(kit).not.toContain(".ac-video--tile:not([data-ready])");
-});
-
-test("a file's name wraps whole, never ending in …; on a phone a file takes the row, pictures two to a row (#51)", () => {
-  for (const part of [".artifact-tile__title", ".artifact-tile__meta"]) {
-    expect(last(topLevel(css), part, "overflow-wrap")).toBe("anywhere");
-    expect(last(topLevel(css), part, "text-overflow")).toBeUndefined();
-    expect(last(topLevel(css), part, "white-space")).toBeUndefined();
-  }
-  const phone = atRule(tiles, "@media (max-width: 640px)");
-  expect(last(phone, ".artifact-tile", "--tile-w")).toBe("calc(50% - 5px)");
-  // A tile still loading too: it knows whether it is a picture, so it has its row before its details arrive.
-  expect(last(phone, ".artifact-tile:not([data-media])", "--tile-w")).toBe("100%");
-});
-
-test("two tiles to a row on a small phone: a document's cover is drawn smaller, its lines keeping their words", () => {
-  // At 120px (a 320px phone) a document's words at their size wrap one or two a line.
-  const cover = ".artifact-tile__cover:has(> :is(.artifact-tile__doc, .artifact-tile__text))";
-  expect(last(topLevel(tiles), cover, "container")).toBe("tile-cover / inline-size");
-  const narrow = atRule(tiles, "@container tile-cover (max-width: 150px)");
-  expect(last(narrow, ":is(.artifact-tile__doc, .artifact-tile__text)", "zoom")).toBe("0.75");
 });
 
 test("the newest rows are never skipped: a message I send is its own height when the glide down reads the end", () => {

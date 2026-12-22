@@ -7,7 +7,7 @@ const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", pa
 describe("presses in the files, the blocks and the Drive are the kit's", () => {
   test("a file, a picture or a video opened from a message or the Drive gives under the finger, with no tap", () => {
     for (const file of [
-      "features/files/AttachmentTile.tsx",
+      "features/files/FileRow.tsx",
       "features/files/MessageFiles.tsx",
       "features/files/VideoPlayer.tsx",
       "features/drive/DriveCard.tsx",

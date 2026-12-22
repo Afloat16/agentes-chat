@@ -42,6 +42,7 @@ test("the cards in a message share one width: the tools, a lone call's line, the
   expect(value(".ac-msgcard", "max-width")).toBe("var(--msg-card-w)");
   for (const selector of [".ag-chg", ".correction-ask", ".iw-card", ".brw-ac", ".rq", ".mi-card"])
     expect([selector, value(selector, "max-width")]).toEqual([selector, undefined]);
+  // Never past the column it is in: on a phone a list of files of one's own ran off the screen's left edge.
   for (const selector of [
     ".ac-tools",
     ".ag-rc",
@@ -63,7 +64,10 @@ test("the cards in a message share one width: the tools, a lone call's line, the
     // a wide window's column.
     ".brw-ac.brw-mf",
   ])
-    expect([selector, value(selector, "max-width")]).toEqual([selector, "var(--msg-card-w)"]);
+    expect([selector, value(selector, "max-width")]).toEqual([
+      selector,
+      selector === ".artifact-cards" ? "min(100%, var(--msg-card-w))" : "var(--msg-card-w)",
+    ]);
 });
 
 test("nothing in a message wears the hover plate's own gray: cards a step up, wells a tint that darkens with it", () => {
@@ -119,7 +123,11 @@ test("a row's sentence and a tool's line wrap, whole; what an agent changed too,
   // A receipt is the width of every other card in a message (its tools, a request), never past the column.
   for (const selector of [".ag-rc", ".ag-rcg"]) {
     expect([selector, value(selector, "width")]).toEqual([selector, "100%"]);
-    expect([selector, value(selector, "max-width")]).toEqual([selector, "var(--msg-card-w)"]);
+    // Never past the column it is in: on a phone a list of files of one's own ran off the screen's left edge.
+    expect([selector, value(selector, "max-width")]).toEqual([
+      selector,
+      selector === ".artifact-cards" ? "min(100%, var(--msg-card-w))" : "var(--msg-card-w)",
+    ]);
     expect([selector, value(selector, "box-sizing")]).toEqual([selector, "border-box"]);
   }
   // The report offer is the cards' width from the start, as a request is: its report opening inside never widens it,

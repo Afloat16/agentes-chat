@@ -55,11 +55,7 @@ test("a picture already in the phone's image cache is drawn from there, with no 
 });
 
 test("every picture tile reads the server's small copy at its pixels, the whole file only when there is none", () => {
-  for (const file of [
-    "features/files/MessageFiles.tsx",
-    "features/files/AttachmentTile.tsx",
-    "features/drive/DriveCard.tsx",
-  ]) {
+  for (const file of ["features/files/MessageFiles.tsx", "features/drive/DriveCard.tsx"]) {
     const tile = src(file);
     expect({ file, small: tile.includes("useTilePicture(") }).toEqual({ file, small: true });
     // No link and no look at the disk for a tile: its small copy has an address of its own.

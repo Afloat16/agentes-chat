@@ -274,7 +274,7 @@ describe("Responder on a media-only message that just arrived", () => {
     ["a sticker", { media: { kind: "sticker", agentId: ADA_ID, mood: "love" } }, "canvas[role=img]"],
     // One picture or one PDF alone opens its comments instead (file-comments.test.tsx): two pictures, a zip.
     ["two images", "image", ".artifact-tile[data-media] img"],
-    ["a file", "file", ".artifact-tile[data-kind='file']"],
+    ["a file", "file", ".artifact-item"],
     ["a voice message", { voice: { clipId: "clip-1", durationMs: 4000, peaks: [0.2, 0.6, 0.4] } }, ".ac-voice"],
   ] as const;
   for (const [what, meta, selector] of kinds) {
@@ -505,16 +505,21 @@ describe("a message with many files", () => {
     ).toBeTruthy();
   });
 
-  test("past six: five tiles and a '+ N arquivos' tile, which opens the viewer on the sixth, to page through all", async () => {
-    const { ids } = await withFiles(Array.from({ length: 9 }, (_, i) => [`notas-${i + 1}.txt`, "text/plain"]));
+  test("past six: five rows and a '+ N arquivos' one, which lists them all and asks for no more details", async () => {
+    const { ids, asked } = await withFiles(
+      Array.from({ length: 9 }, (_, i) => [`notas-${i + 1}.txt`, "text/plain"]),
+      "As notas",
+    );
     expect(tiles()).toBe(6);
     await click(within(row("m-files")).getByRole("button", { name: "+ 4 arquivos" }));
+    await settle(4);
+    const list = screen().getByRole("dialog", { name: "9 arquivos" });
+    expect([...asked].sort()).toEqual(ids.slice(0, 5).sort());
+    await click(within(list).getByRole("button", { name: /notas-9\.txt/ }));
     await settle(6);
-    const viewer = screen().getByRole("dialog", { name: /notas-6\.txt/ });
-    expect(within(viewer).getByText("6 de 9")).toBeTruthy();
+    expect(screen().getByRole("dialog", { name: /notas-9\.txt/ })).toBeTruthy();
     // The message itself keeps its fold.
     expect(tiles()).toBe(6);
-    expect(ids).toHaveLength(9);
   });
 
   test("six files show all six; no '+ 1'", async () => {

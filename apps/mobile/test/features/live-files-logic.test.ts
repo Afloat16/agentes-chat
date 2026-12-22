@@ -152,15 +152,6 @@ describe("the Drive and messages know the three kinds", () => {
     expect(cardPreview("Vendas", sheetContent)).toEqual({ kind: "live", content: sheetContent });
   });
 
-  test("a message's live file is its own card, opening no document", () => {
-    const files = src("features/files/MessageFiles.tsx");
-    expect(files).toContain("if (detail && opensLive(detail.kind)) {");
-    expect(files).toContain("<LiveFileCard detail={d} width={blockWidth} onHold={onHold} />");
-    const card = src("features/live-files/LiveFileCard.tsx");
-    expect(card).not.toContain("useLiveDoc");
-    expect(card).toContain("useLivePresence(orgId, [detail.id])");
-  });
-
   test("who is in a file reaches the cards from the conversation's and the workspace's events", () => {
     expect(src("features/chat/live.ts")).toContain("if (applyLiveEvent(qc, orgId, event)) return;");
     expect(src("features/shared/userEvents.ts")).toContain("applyLiveEvent(qc, orgId, event);");

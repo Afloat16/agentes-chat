@@ -1586,33 +1586,25 @@ html:not([data-pointer]) .member-row--add:focus-visible {
 
 /* ── Artifacts: chat card, viewer, Drive ─────────────────────────────────── */
 /* Attachment sizing, media and album layouts load with ArtifactCard (components/artifacts/attachment-tiles.css). */
-/* ── Attachments on a message: tiles of one size, side by side ─────────────
-   Each a cover on top (what it holds, drawn small: a document's start, a table's first rows, a change's files, a
-   diagram, a page) and its name with its kind and size under it. One surface: a hairline and the cut corner, nothing
-   raised inside. A picture is only its cover, its name and size in its tip. Alone on its message a tile is wider; a
-   tall photo is cropped to a portrait preview. */
+/* ── Attachments on a message ──────────────────────────────────────────────
+   Pictures and videos are tiles, each only its cover, its name and size in its tip. The files after them are one
+   list (`FileRow`, components/artifacts/file-rows.css). A lone tall photo is cropped to a portrait preview. */
 .artifact-cards {
+  --cards-gap: var(--space-2h);
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: 10px;
-  max-width: var(--msg-card-w);
+  gap: var(--cards-gap);
+  max-width: min(100%, var(--msg-card-w));
 }
 /* What isn't a tile (a live block, a vote, a choice) takes the whole row. */
 .artifact-cards > * {
   flex: 1 1 100%;
   min-width: 0;
 }
-.artifact-cards > :is(.artifact-tile, .artifact-card--removed) {
+.artifact-cards > .artifact-tile {
   flex: none;
   max-width: 100%;
-}
-.artifact-card--missing {
-  display: block;
-  padding: 10px 14px;
-  border-radius: var(--msg-card-r);
-  border-start-start-radius: var(--msg-card-cut);
-  box-shadow: var(--msg-card-edge);
 }
 .artifact-tile__cover {
   position: relative;
@@ -1621,36 +1613,7 @@ html:not([data-pointer]) .member-row--add:focus-visible {
   border-bottom: 1px solid var(--line);
   pointer-events: none;
 }
-/* `.ac-iconline`: its icon on the title's capitals, the title's line its line. */
-.artifact-tile__foot {
-  min-height: 52px;
-  box-sizing: border-box;
-  padding: 9px 12px 10px;
-  font-size: 13.5px;
-  line-height: 18px;
-  color: var(--faint);
-}
-.artifact-tile__name {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-/* A file's name whole, wrapping (a tile beside it keeps its own height), never cut with "…". */
-.artifact-tile__title {
-  font-size: 13.5px;
-  font-weight: 650;
-  line-height: 18px;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-.artifact-tile__meta {
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--faint);
-  overflow-wrap: anywhere;
-}
-/* Download and More over the cover's corner on hover. A touch screen keeps them on file cards. */
+/* Open and More over the cover's corner on hover. */
 .artifact-tile__acts {
   position: absolute;
   top: 8px;
@@ -1675,140 +1638,6 @@ html:not([data-pointer]) .member-row--add:focus-visible {
     opacity: 1;
   }
 }
-/* The covers. A document: its own headings, paragraphs and lists, smaller, fading at the foot. */
-.artifact-tile__cover .artifact-tile__doc {
-  height: 100%;
-  box-sizing: border-box;
-  padding: 10px 12px 0;
-  overflow: hidden;
-  font-size: 12px;
-  line-height: 17px;
-  color: var(--ink2);
-  -webkit-mask-image: linear-gradient(#000 55%, transparent);
-  mask-image: linear-gradient(#000 55%, transparent);
-}
-.artifact-tile__cover .artifact-tile__doc > * {
-  margin: 0 0 6px;
-  font-size: 12px;
-  line-height: 17px;
-}
-.artifact-tile__cover .artifact-tile__doc > :is(h1, h2, h3, h4, h5, h6) {
-  margin: 2px 0 4px;
-  font-size: 12.5px;
-  font-weight: 650;
-  color: var(--ink);
-}
-.artifact-tile__cover .artifact-tile__doc :is(ul, ol) {
-  padding-left: 16px;
-}
-/* A table's first rows: numbers on the right, a signed percentage in its tone. */
-.artifact-tile__table {
-  width: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
-  font-size: 11.5px;
-}
-.artifact-tile__table :is(th, td) {
-  padding: 5px 8px 5px 0;
-  overflow: hidden;
-  border-bottom: 1px solid var(--line);
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.artifact-tile__table th {
-  padding-top: 7px;
-  font-weight: 600;
-  color: var(--faint);
-}
-.artifact-tile__table td {
-  color: var(--ink2);
-}
-.artifact-tile__table :is(th, td):first-child {
-  padding-left: 12px;
-}
-.artifact-tile__table :is(th, td):last-child {
-  padding-right: 12px;
-}
-.artifact-tile__table .is-num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.artifact-tile__table .is-up {
-  color: var(--ok);
-}
-.artifact-tile__table .is-down {
-  color: var(--danger);
-}
-/* A code change: its files with their counts. */
-.artifact-tile__files {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.artifact-tile__files li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--line);
-  font-size: 11.5px;
-  font-weight: 600;
-}
-/* A path keeps its file's name whole: the folders before it give way first. */
-.artifact-tile__files code {
-  flex: 1;
-  display: flex;
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-variant-ligatures: none;
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--ink2);
-  white-space: nowrap;
-}
-.artifact-tile__dir {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--faint);
-}
-.artifact-tile__files code > :last-child {
-  flex: none;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-.artifact-tile__added {
-  color: var(--ok);
-}
-.artifact-tile__removed {
-  color: var(--danger);
-}
-/* A text file's first lines (code in the code font). */
-.artifact-tile__code,
-.artifact-tile__text {
-  height: 100%;
-  box-sizing: border-box;
-  margin: 0;
-  padding: 10px 12px;
-  overflow: hidden;
-  color: var(--ink2);
-  mask-image: linear-gradient(#000 40%, transparent calc(100% - 1.25em));
-}
-.artifact-tile__code {
-  font-family: var(--font-mono);
-  font-variant-ligatures: none;
-  font-size: 11px;
-  line-height: 16px;
-  white-space: pre;
-}
-.artifact-tile__text {
-  font-size: 12px;
-  line-height: 17px;
-  white-space: pre-line;
-}
 /* No preview: the type's icon and extension, quiet in the middle. */
 .artifact-tile__type {
   display: flex;
@@ -1827,8 +1656,7 @@ html:not([data-pointer]) .member-row--add:focus-visible {
   width: 28px;
   height: 28px;
 }
-/* A PDF's first page (`PdfCover`): the type's cover until it is drawn, then on a tile the page's top across it, on
-   its own white. */
+/* A PDF's first page (`PdfCover`): the type's cover until it is drawn. */
 .pdf-cover {
   position: absolute;
   inset: 0;
@@ -1845,9 +1673,6 @@ html:not([data-pointer]) .member-row--add:focus-visible {
 }
 .pdf-cover[data-drawn] canvas {
   opacity: 1;
-}
-.artifact-tile__cover .pdf-cover[data-drawn] {
-  background: #fff;
 }
 @media (prefers-reduced-motion: no-preference) {
   .pdf-cover[data-drawn] canvas {
@@ -7396,17 +7221,6 @@ p.run-canceled {
 .artifact-sheet__lock {
   margin-inline-start: -1px;
 }
-.artifact-card--removed {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  border-radius: var(--radius-lg);
-  background: var(--sunken);
-  box-shadow: var(--sunken-edge, none);
-  color: var(--muted);
-}
-
 /* ---------- The pixel sky in the app ----------
  * The sky is the agents' world: the same blue in both themes, ink on it is
  * the deep sky ink. It shows only where the subject is the agents. */
