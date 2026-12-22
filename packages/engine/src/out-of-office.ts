@@ -265,9 +265,9 @@ export async function outOfOfficeIds(
 }
 
 /**
- * The minute's look (`planRechecks`): an agent with people's conversations parked on one sign-in's limit while the
- * readings give it room on another (`officeOf`) has them go on there now (`wakeLimitWaitsElsewhere`), instead of at
- * the old sign-in's reset, days away maybe. A turn of the agent going through elsewhere wakes them too (the executor).
+ * The minute's look (`planRechecks`): an agent with runs (people's conversations, routines) parked on one sign-in's
+ * limit while the readings give it room on another (`officeOf`) has them go on there now (`wakeLimitWaitsElsewhere`),
+ * instead of at the old sign-in's reset, days away maybe. A turn of the agent going through elsewhere wakes them too (the executor).
  */
 export async function wakeParkedWithRoom(db: Database, now = Date.now()): Promise<string[]> {
   const { agents, agentRuns } = schema;
@@ -291,7 +291,6 @@ export async function wakeParkedWithRoom(db: Database, now = Date.now()): Promis
     .where(
       and(
         eq(agentRuns.status, "waiting_input"),
-        eq(agentRuns.background, false),
         isNull(agentRuns.workId),
         sql`${runState}->'waitingForBrain'->>'code' = 'plan_limit'`,
         sql`not (${runState}->'waitingForBrain' ? 'scope')`,
@@ -310,7 +309,7 @@ export async function wakeParkedWithRoom(db: Database, now = Date.now()): Promis
       { now: new Date(now) },
     );
     for (const [agentId, key] of roomOn) {
-      woken.push(...(await wakeLimitWaitsElsewhere(db, orgId, agentId, key, { now, conversations: true })));
+      woken.push(...(await wakeLimitWaitsElsewhere(db, orgId, agentId, key, { now, skipWork: true })));
     }
   }
   return woken;

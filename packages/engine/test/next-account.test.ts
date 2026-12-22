@@ -2492,3 +2492,49 @@ test("a turn the plan cut, parked on its account's limit, goes on with an accoun
   expect(run?.status).toBe("done");
   expect(moveOf(run)).toMatchObject({ from: OWN1, to: OWN2 });
 });
+
+test("a member's routine parked on its plan's limit goes on with an account that answers them once it has room", async () => {
+  const { fx, walter, account, usage } = await world();
+  // The agent thinks on Walter's plan, which answers him; his other plan is full too when the routine fires.
+  await account(WALTER_ALL, walter.id);
+  await account(WALTER_ONLY, walter.id);
+  await fx.db.update(schema.agents).set({ brainAccountId: WALTER_ALL }).where(eq(schema.agents.id, fx.agent.id));
+  await usage(WALTER_ALL, 100, iso(3 * 24 * 3600_000));
+  await usage(WALTER_ONLY, 100);
+  const { brain, seen } = scripted(() => answers);
+  const handlers = handlersWith(fx, brain);
+  const { fire } = await routineOf(fx, walter.id, { type: "dm" });
+  await fire();
+  await drainOutbox(fx.db, handlers);
+  const [run] = await agentRunsOf(fx);
+  expect(run?.status).toBe("waiting_input");
+  expect(seen).toHaveLength(0);
+
+  // His other plan's window resets: the minute's look wakes the routine's run there, days before the first resets.
+  await usage(WALTER_ONLY, 10);
+  expect(await wakeParkedWithRoom(fx.db)).toEqual([run?.id ?? ""]);
+  await drainOutbox(fx.db, handlers);
+  expect(seen.map((t) => t.account?.id)).toEqual([WALTER_ONLY]);
+  expect((await runById(fx, run?.id ?? ""))?.status).toBe("done");
+});
+
+test("a member's routine parked with no account that answers them with room: woken once, it parks again and stays quiet", async () => {
+  const { fx, walter, account, usage } = await world();
+  // Only the owner's own plan has room, and it doesn't answer Walter: his routine's run waits for his plan.
+  await account(WALTER_ALL, walter.id);
+  await fx.db.update(schema.agents).set({ brainAccountId: WALTER_ALL }).where(eq(schema.agents.id, fx.agent.id));
+  await usage(WALTER_ALL, 100, iso(3 * 24 * 3600_000));
+  const { brain, seen } = scripted(() => answers);
+  const handlers = handlersWith(fx, brain);
+  const { fire } = await routineOf(fx, walter.id, { type: "dm" });
+  await fire();
+  await drainOutbox(fx.db, handlers);
+  const [run] = await agentRunsOf(fx);
+  expect(run?.status).toBe("waiting_input");
+
+  expect(await wakeParkedWithRoom(fx.db)).toEqual([run?.id ?? ""]);
+  await drainOutbox(fx.db, handlers);
+  expect(seen).toHaveLength(0);
+  expect((await runById(fx, run?.id ?? ""))?.status).toBe("waiting_input");
+  expect(await wakeParkedWithRoom(fx.db)).toEqual([]);
+});
