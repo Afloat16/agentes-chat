@@ -4051,125 +4051,6 @@ html:not([data-pointer]) .link-preview:focus-visible {
   align-items: center;
   gap: 8px;
 }
-/* The levels scroll sideways inside the box (`LevelMatrix`) when they don't fit; the agents' column stays put, and the
-   side with more levels past it fades. */
-.level-matrix {
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-}
-.level-matrix:is([data-more="end"], [data-more="both"]) > .md__table-scroll {
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent), var(--scroll-strip-x);
-  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent), var(--scroll-strip-x);
-}
-.level-matrix table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
-}
-.level-matrix tr > :first-child {
-  position: sticky;
-  left: 0;
-  z-index: var(--z-raised);
-  background: var(--surface-raised);
-}
-.level-matrix th,
-.level-matrix td {
-  padding: 10px 12px;
-  text-align: left;
-  vertical-align: middle;
-  white-space: nowrap;
-  border-bottom: 1px solid var(--line);
-}
-.level-matrix tbody tr:last-child th,
-.level-matrix tbody tr:last-child td {
-  border-bottom: 0;
-}
-.level-matrix thead th {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ink-muted);
-}
-.level-matrix tbody th {
-  font-weight: 600;
-}
-/* An agent's name and role, and a connector's name, wrap by words, their face or icon on the first line: a long one
-   keeps the levels in the table instead of pushing them past its edge. A level stays whole. Breaking anywhere would let
-   the table squeeze them a letter a line. */
-.level-matrix th {
-  white-space: normal;
-  overflow-wrap: break-word;
-}
-/* The agents' column keeps room for a name and its role on the face's line: with more levels than the box holds, the
-   table gave it only its longest word ("Ada ·" over "Dev"), and the levels scroll under it anyway. */
-.level-matrix__agent {
-  min-width: 8.5rem;
-}
-/* On a phone a long name and role wrap under the face, which leads their first line: beside them it owned a column of
-   three lines. */
-@media (max-width: 760px) {
-  .level-matrix__agent {
-    display: block;
-  }
-  .level-matrix__agent > :first-child {
-    display: inline-flex;
-    margin-inline-end: var(--space-2);
-    vertical-align: middle;
-    translate: none;
-  }
-}
-.level-matrix__head .connector-icon {
-  width: 24px;
-  height: 24px;
-  font-size: 11px;
-}
-/* A level you press to change: a compact control of the ruler. */
-.level-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: var(--control-h-sm);
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--control-r-sm);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  line-height: normal;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-.level-pill .ac-icon {
-  width: 14px;
-  height: 14px;
-}
-html:not([data-pointer]) .level-pill:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-.level-pill:disabled {
-  cursor: progress;
-  opacity: 0.6;
-}
-.level-pill[data-level="none"] {
-  background: transparent;
-  color: var(--faint);
-  box-shadow: inset 0 0 0 1px var(--line2);
-}
-.level-pill[data-level="read"],
-.level-pill[data-level="custom"] {
-  background: var(--tray, var(--surface-sunken));
-  color: var(--ink2);
-}
-.level-pill[data-level="custom"] {
-  box-shadow: inset 0 0 0 1px var(--line2);
-}
-.level-pill[data-level="write"] {
-  background: var(--ink);
-  color: var(--bg);
-}
 
 /* Skills: pills, picks, diffs, the file viewer, the picker */
 .skill-pill {
@@ -13869,6 +13750,8 @@ html:not([data-pointer]) .store-open:focus-visible {
   flex-direction: column;
 }
 .store-item {
+  /* Between a row's mark, or face, and its name. */
+  --store-gap: 14px;
   position: relative;
   display: flex;
   align-items: center;
@@ -13889,7 +13772,7 @@ html:not([data-pointer]) .store-open:focus-visible {
   /* The name's capitals start at the mark's top (`.ac-captop` on the name), as a chat name starts at its face; the pair
      sits in the middle of the line, as the state or the button at its end does. */
   align-items: flex-start;
-  gap: 14px;
+  gap: var(--store-gap);
   align-self: center;
   padding-block: 14px;
 }
@@ -13972,6 +13855,14 @@ html:not([data-pointer]) .store-item__open:focus-visible {
   content: "";
   position: absolute;
   inset: 0;
+  border-radius: var(--radius-md);
+}
+/* The ring is the row's, as its click is: round the button alone it ran into the words at the row's end. */
+html:not([data-pointer]) .store-item--link .store-item__open:focus-visible {
+  box-shadow: none;
+}
+html:not([data-pointer]) .store-item--link .store-item__open:focus-visible::after {
+  box-shadow: var(--focus-ring);
 }
 .store-item--link > .store-state {
   min-width: 0;

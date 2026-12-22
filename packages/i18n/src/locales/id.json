@@ -13838,16 +13838,11 @@
     }
   },
   "access": {
-    "matrixTitle": "Akses agen",
-    "matrixHint": "Secara default, tindakan sensitif (merge, deploy, berbagi, bayar) meminta persetujuan. Untuk mengaturnya per alat, buka aplikasinya di Aplikasi.",
-    "matrixHow": "Klik sel untuk mengubah levelnya.",
     "openConnectors": "Buka Aplikasi",
-    "kindLabel": "Tampilkan",
     "kind": {
       "connectors": "Aplikasi",
       "builtin": "Bawaan"
     },
-    "agentCol": "Agen",
     "level": {
       "none": "Tanpa akses",
       "read": "Baca",
@@ -13856,8 +13851,7 @@
       "files": "Hanya file"
     },
     "levelOf": "Level di {{name}}",
-    "cell": "{{agent}} di {{resource}}: {{level}}",
-    "cellAsks": "{{agent}} di {{resource}}: {{level}}, tindakan sensitif meminta persetujuan",
+    "levelNow": "{{agent}} di {{resource}}: {{level}}",
     "asksList": "Meminta persetujuan: {{tools}}",
     "asksMore_other": "dan {{count}} lainnya",
     "asksLegend": "meminta persetujuan",
@@ -13872,6 +13866,11 @@
     },
     "noTools": "Belum ada alat.",
     "toolsMore_other": "{{tools}} dan {{count}} lainnya",
+    "uses": {
+      "none": "Belum ada aplikasi",
+      "all_other": "Semua {{count}} aplikasi",
+      "more_other": "{{names}} dan {{count}} lainnya"
+    },
     "noAgents": "Buat agen untuk menentukan aplikasi yang dipakainya dan apa yang dilakukannya di tiap aplikasi.",
     "noAgentsTitle": "Beri setiap agen akses yang tepat",
     "noConnectors": "Hubungkan aplikasi ruang kerja sekali dan atur akses setiap agen di sini.",

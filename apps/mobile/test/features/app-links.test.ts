@@ -110,6 +110,10 @@ describe("web addresses → the app's screens", () => {
     expect(to("/settings/approvals")).toBe("/me/approvals");
     expect(to("/settings/right_hand")).toBe("/settings/right-hand");
     expect(to("/settings/roles")).toBe("/settings/roles");
+    // Agents and access, and the web's dialog of one agent: that agent's own screen here.
+    expect(to("/settings/access")).toBe("/settings/access");
+    expect(to("/settings/access?agent=a1")).toBe("/settings/access/a1");
+    expect(to("/settings/access?agent=..%2Froles")).toBe("/settings/access");
     expect(to("/settings/vault")).toBe("/settings/vault");
     expect(to("/settings/about")).toBe("/me/about");
     expect(to("/task-manager")).toBe("/task-manager");

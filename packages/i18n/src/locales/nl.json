@@ -14425,16 +14425,11 @@
     }
   },
   "access": {
-    "matrixTitle": "Toegang van agents",
-    "matrixHint": "Standaard vragen gevoelige acties (merge, deploy, delen, betalen) om goedkeuring. Wil je het per tool instellen? Open dan de app bij Apps.",
-    "matrixHow": "Klik op een cel om het niveau te wijzigen.",
     "openConnectors": "Apps openen",
-    "kindLabel": "Toon",
     "kind": {
       "connectors": "Apps",
       "builtin": "Ingebouwd"
     },
-    "agentCol": "Agent",
     "level": {
       "none": "Geen toegang",
       "read": "Lezen",
@@ -14443,8 +14438,7 @@
       "files": "Alleen bestanden"
     },
     "levelOf": "Niveau in {{name}}",
-    "cell": "{{agent}} in {{resource}}: {{level}}",
-    "cellAsks": "{{agent}} in {{resource}}: {{level}}, gevoelige acties vragen om goedkeuring",
+    "levelNow": "{{agent}} in {{resource}}: {{level}}",
     "asksList": "Vraagt om goedkeuring: {{tools}}",
     "asksMore_one": "en nog {{count}}",
     "asksMore_other": "en nog {{count}}",
@@ -14461,6 +14455,13 @@
     "noTools": "Nog geen tools.",
     "toolsMore_one": "{{tools}} en nog {{count}}",
     "toolsMore_other": "{{tools}} en nog {{count}}",
+    "uses": {
+      "none": "Nog geen apps",
+      "all_one": "De {{count}} app",
+      "all_other": "Alle {{count}} apps",
+      "more_one": "{{names}} en nog {{count}}",
+      "more_other": "{{names}} en nog {{count}}"
+    },
     "noAgents": "Maak een agent om te bepalen welke apps hij gebruikt en wat hij daarin doet.",
     "noAgentsTitle": "Geef elke agent de juiste toegang",
     "noConnectors": "Verbind de apps van de werkruimte één keer en stel hier de toegang van elke agent in.",

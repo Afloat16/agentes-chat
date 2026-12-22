@@ -34855,29 +34855,14 @@
   "queue.fan.chip.failed": {
     "value": "didn't answer"
   },
-  "access.matrixTitle": {
-    "value": "Agent access"
-  },
-  "access.matrixHint": {
-    "value": "By default, sensitive actions (merge, deploy, share, pay) ask for approval. To set it tool by tool, open the app in Apps."
-  },
-  "access.matrixHow": {
-    "value": "Click a cell to change its level."
-  },
   "access.openConnectors": {
     "value": "Open Apps"
-  },
-  "access.kindLabel": {
-    "value": "Show"
   },
   "access.kind.connectors": {
     "value": "Apps"
   },
   "access.kind.builtin": {
     "value": "Built-in"
-  },
-  "access.agentCol": {
-    "value": "Agent"
   },
   "access.level.none": {
     "value": "No access"
@@ -34897,11 +34882,8 @@
   "access.levelOf": {
     "value": "Level in {{name}}"
   },
-  "access.cell": {
+  "access.levelNow": {
     "value": "{{agent}} in {{resource}}: {{level}}"
-  },
-  "access.cellAsks": {
-    "value": "{{agent}} in {{resource}}: {{level}}, sensitive actions ask for approval"
   },
   "access.asksList": {
     "value": "Asks for approval: {{tools}}"
@@ -34943,6 +34925,21 @@
     "value": {
       "one": "{{tools}} and {{count}} more",
       "other": "{{tools}} and {{count}} more"
+    }
+  },
+  "access.uses.none": {
+    "value": "No apps yet"
+  },
+  "access.uses.all": {
+    "value": {
+      "one": "The {{count}} app",
+      "other": "All {{count}} apps"
+    }
+  },
+  "access.uses.more": {
+    "value": {
+      "one": "{{names}} and {{count}} more",
+      "other": "{{names}} and {{count}} more"
     }
   },
   "access.noAgents": {

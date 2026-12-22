@@ -14285,16 +14285,11 @@
     }
   },
   "access": {
-    "matrixTitle": "Ajan erişimi",
-    "matrixHint": "Varsayılan olarak hassas işlemler (birleştirme, dağıtım, paylaşım, ödeme) onay ister. Araç araç ayarlamak için uygulamayı Uygulamalar bölümünde açın.",
-    "matrixHow": "Seviyeyi değiştirmek için bir hücreye tıklayın.",
     "openConnectors": "Uygulamalar'ı aç",
-    "kindLabel": "Göster",
     "kind": {
       "connectors": "Uygulamalar",
       "builtin": "Yerleşik"
     },
-    "agentCol": "Ajan",
     "level": {
       "none": "Erişim yok",
       "read": "Okuma",
@@ -14303,8 +14298,7 @@
       "files": "Yalnızca dosyalar"
     },
     "levelOf": "{{name}} içindeki düzey",
-    "cell": "{{agent}}, {{resource}} içinde: {{level}}",
-    "cellAsks": "{{agent}}, {{resource}} içinde: {{level}}, hassas işlemler onay ister",
+    "levelNow": "{{agent}}, {{resource}} içinde: {{level}}",
     "asksList": "Onay ister: {{tools}}",
     "asksMore_one": "ve {{count}} tane daha",
     "asksMore_other": "ve {{count}} tane daha",
@@ -14321,6 +14315,13 @@
     "noTools": "Henüz araç yok.",
     "toolsMore_one": "{{tools}} ve {{count}} tane daha",
     "toolsMore_other": "{{tools}} ve {{count}} tane daha",
+    "uses": {
+      "none": "Henüz uygulama yok",
+      "all_one": "{{count}} uygulama",
+      "all_other": "{{count}} uygulamanın tümü",
+      "more_one": "{{names}} ve {{count}} tane daha",
+      "more_other": "{{names}} ve {{count}} tane daha"
+    },
     "noAgents": "Hangi uygulamaları kullanacağına ve her birinde ne yapacağına karar vermek için bir ajan oluşturun.",
     "noAgentsTitle": "Her ajana doğru erişimi verin",
     "noConnectors": "Çalışma alanının uygulamalarını bir kez bağlayın ve her ajanın erişimini burada ayarlayın.",

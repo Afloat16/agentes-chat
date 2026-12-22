@@ -289,7 +289,8 @@ describe("a workspace being deleted opens as ever, read-only, under a line on to
     cleanup();
     await open(`/org/${ORG_ID}/settings/access`, { deletion: deletion(soon(6)) });
     expect(frozen()).toBeNull();
-    expect(screen().getByRole("radio", { name: "Nativos" })).toBeTruthy();
+    await click(within(screen().getByRole("list", { name: "Agentes e acesso" })).getByRole("button", { name: /^Ada/ }));
+    expect(within(screen().getByRole("dialog", { name: "Ada" })).getAllByRole("radiogroup").length).toBeGreaterThan(0);
     // Importar e exportar keeps the workspace as a file and brings no agent in.
     const card = (name: string) => screen().queryByRole("region", { name });
     cleanup();

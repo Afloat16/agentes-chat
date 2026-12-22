@@ -14,6 +14,7 @@ describe("the workspace's settings: one header standard", () => {
     expect(parts).toContain("<PushedLargeTitle title={title} grouped");
     for (const file of [
       "features/settings/WorkspaceScreen.tsx",
+      "features/settings/AccessScreen.tsx",
       "features/settings/SkillsScreen.tsx",
       "features/settings/AuditScreen.tsx",
     ])
@@ -66,15 +67,6 @@ describe("the workspace's settings: one header standard", () => {
 });
 
 describe("choosing: pushed pickers and the app's short menu, never a list grown in place", () => {
-  test("an agent's level of access is picked from its levels, the one in use checked", () => {
-    const access = flat("features/settings/AccessScreen.tsx");
-    expect(access).toMatch(
-      /r\.levels\.map\(\(level\) => \(\{ label: t\(`access\.level\.\$\{levelWord\(r\.area, level\)\}`\), checked: level === current,/,
-    );
-    expect(access).toContain("menu disabled={busyAgents.has(a.id)} onPress={() => chooseLevel(a, r, name, level)}");
-    expect(access).not.toContain("nextLevel");
-  });
-
   test("the audit's agent is picked on the shared agent picker's screen and taken off with the row's ×", () => {
     const audit = flat("features/settings/AuditScreen.tsx");
     expect(audit).toContain(

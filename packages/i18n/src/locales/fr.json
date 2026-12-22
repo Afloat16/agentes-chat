@@ -14872,16 +14872,11 @@
     }
   },
   "access": {
-    "matrixTitle": "Accès des agents",
-    "matrixHint": "Par défaut, les actions sensibles (merge, déploiement, partage, paiement) demandent une approbation. Pour régler outil par outil, ouvrez l'app dans Applications.",
-    "matrixHow": "Cliquez sur une cellule pour changer le niveau.",
     "openConnectors": "Ouvrir Applications",
-    "kindLabel": "Afficher",
     "kind": {
       "connectors": "Applications",
       "builtin": "Intégrés"
     },
-    "agentCol": "Agent",
     "level": {
       "none": "Aucun accès",
       "read": "Lecture",
@@ -14890,8 +14885,7 @@
       "files": "Fichiers seulement"
     },
     "levelOf": "Niveau dans {{name}}",
-    "cell": "{{agent}} dans {{resource}} : {{level}}",
-    "cellAsks": "{{agent}} dans {{resource}} : {{level}}, les actions sensibles demandent une approbation",
+    "levelNow": "{{agent}} dans {{resource}} : {{level}}",
     "asksList": "Demande une approbation : {{tools}}",
     "asksMore_one": "et {{count}} autre",
     "asksMore_many": "et {{count}} autres",
@@ -14910,6 +14904,15 @@
     "toolsMore_one": "{{tools}} et {{count}} autre",
     "toolsMore_many": "{{tools}} et {{count}} autres",
     "toolsMore_other": "{{tools}} et {{count}} autres",
+    "uses": {
+      "none": "Aucune application pour l'instant",
+      "all_one": "{{count}} application",
+      "all_many": "Les {{count}} applications",
+      "all_other": "Les {{count}} applications",
+      "more_one": "{{names}} et {{count}} autre",
+      "more_many": "{{names}} et {{count}} autres",
+      "more_other": "{{names}} et {{count}} autres"
+    },
     "noAgents": "Créez un agent pour décider quelles applications il utilise et ce qu'il y fait.",
     "noAgentsTitle": "Donnez à chaque agent le bon accès",
     "noConnectors": "Connectez les applications de l'espace de travail une fois et définissez ici l'accès de chaque agent.",

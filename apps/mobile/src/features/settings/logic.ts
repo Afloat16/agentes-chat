@@ -1,6 +1,5 @@
 import type {
   Agent,
-  AgentAccess,
   Machine,
   MachineAccessReduce,
   MachineOs,
@@ -12,8 +11,9 @@ import type {
   StorageConfig,
   StoragePlatform,
 } from "@agenteschat/client";
-import { type AccessResource, resourcesOf } from "@agenteschat/client/lib/access-levels";
+import { type AccessResource, asksAt, type LevelState } from "@agenteschat/client/lib/access-levels";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
+import { runCodeNote } from "@agenteschat/client/lib/brain";
 import { type NoComputer, noComputerChoice, type SetupView, setupPending } from "@agenteschat/client/lib/computer";
 import { clockAt, formatInt, formatPercent, relativeTime, upperFirst } from "@agenteschat/client/lib/format";
 import { folderName, hostDescKey, isPaused } from "@agenteschat/client/lib/machines";
@@ -271,11 +271,29 @@ export const zoneLabel = (zone: string, locale: string) =>
 
 // ── Acesso ──────────────────────────────────────────────────────────────────
 
-export type AccessKind = "connector" | "builtin";
-
-/** The columns of the web's matrix: the resources of that kind, from the first agent's tree (all agents share them). */
-export const accessColumns = (first: AgentAccess | undefined, kind: AccessKind): AccessResource[] =>
-  first ? resourcesOf(first).filter((r) => r.kind === kind) : [];
+/**
+ * What a row of an agent's access says besides its level, at the level it shows. Under the name (`line`): that the app
+ * is the person's own, that something the level gives asks for approval, and what running code leaves an agent that
+ * thinks with a coding program (`runCodeNote`). Behind an ⓘ (`hint`): when a personal app works, or what
+ * "Personalizado" is.
+ */
+export function accessFacts(
+  t: TFunction,
+  r: AccessResource,
+  level: LevelState,
+  brain: Parameters<typeof runCodeNote>[2],
+  locale: string,
+): { line: string; hint: string | null } {
+  const facts = [
+    r.personal ? t("vault.tab.personal") : null,
+    asksAt(r, level).length > 0 ? t("access.asksLegend") : null,
+    runCodeNote(t, r.area, brain, level),
+  ];
+  return {
+    line: upperFirst(facts.filter(Boolean).join(" · "), locale),
+    hint: r.personal ? t("connectors.personal.worksWhenAsked") : level === "custom" ? t("access.customText") : null,
+  };
+}
 
 /** A built-in area's icon (the web's `AREA_ICON`, in the phone's set). */
 export const AREA_ICON: Record<string, IconName> = {

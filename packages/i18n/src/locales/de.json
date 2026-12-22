@@ -14357,16 +14357,11 @@
     }
   },
   "access": {
-    "matrixTitle": "Zugriff der Agenten",
-    "matrixHint": "Standardmäßig fragen sensible Aktionen (Merge, Deploy, Teilen, Bezahlen) nach einer Freigabe. Um es pro Tool festzulegen, öffne die App unter Apps.",
-    "matrixHow": "Klicke auf eine Zelle, um die Stufe zu ändern.",
     "openConnectors": "Apps öffnen",
-    "kindLabel": "Anzeigen",
     "kind": {
       "connectors": "Apps",
       "builtin": "Integriert"
     },
-    "agentCol": "Agent",
     "level": {
       "none": "Kein Zugriff",
       "read": "Lesen",
@@ -14375,8 +14370,7 @@
       "files": "Nur Dateien"
     },
     "levelOf": "Stufe in {{name}}",
-    "cell": "{{agent}} in {{resource}}: {{level}}",
-    "cellAsks": "{{agent}} in {{resource}}: {{level}}, sensible Aktionen fragen nach einer Freigabe",
+    "levelNow": "{{agent}} in {{resource}}: {{level}}",
     "asksList": "Fragt nach einer Freigabe: {{tools}}",
     "asksMore_one": "und {{count}} weiteres",
     "asksMore_other": "und {{count}} weitere",
@@ -14393,6 +14387,13 @@
     "noTools": "Noch keine Tools.",
     "toolsMore_one": "{{tools}} und {{count}} weiteres",
     "toolsMore_other": "{{tools}} und {{count}} weitere",
+    "uses": {
+      "none": "Noch keine Apps",
+      "all_one": "Die {{count}} App",
+      "all_other": "Alle {{count}} Apps",
+      "more_one": "{{names}} und {{count}} weitere",
+      "more_other": "{{names}} und {{count}} weitere"
+    },
     "noAgents": "Erstelle einen Agenten, um zu entscheiden, welche Apps er nutzt und was er darin tut.",
     "noAgentsTitle": "Gib jedem Agenten den passenden Zugriff",
     "noConnectors": "Verbinde die Apps des Workspace einmal und lege hier den Zugriff jedes Agenten fest.",

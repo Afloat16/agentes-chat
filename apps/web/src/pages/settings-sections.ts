@@ -182,7 +182,7 @@ export function settingsNavModel(
  * `?request={id}&do=approve|deny` (a request to join, from the admins' email),
  * `?delete=1` (the dialog that deletes the workspace, from Geral or Sua conta), `?create=1` (Cargos' Criar cargo, from ⌘K), `?install={link}` (Skills, back from connecting GitHub
  * in Instalar skill: the link to read again, with `agent` when an agent's card opened it) and `?agent={id}`
- * (Auditoria filtered to that agent).
+ * (Auditoria filtered to that agent, Agentes e acesso with it open).
  */
 export const settingsSearch = (
   search: Record<string, unknown>,

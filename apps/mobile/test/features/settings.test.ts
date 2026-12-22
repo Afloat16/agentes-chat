@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AuditRow, AuthConfig, ComputerSetup, Machine, StorageConfig } from "@agenteschat/client";
 import { showsAbout } from "@agenteschat/client/lib/about";
+import type { AccessResource } from "@agenteschat/client/lib/access-levels";
 import {
   auditDetailEntries,
   auditOutcome,
@@ -17,6 +18,7 @@ import { changedByText, changesSinceLink, skillPendingViews, skillUpdateWords } 
 import { storageUsageLine } from "@agenteschat/client/lib/storage";
 import { showPlanReplies } from "../../src/features/ai/logic";
 import {
+  accessFacts,
   advancedScreenParts,
   agentComputerPick,
   areaValues,
@@ -346,6 +348,73 @@ describe("the workspace's page: one short value per row", () => {
     expect(loneGroup("Connectors", ["Connectors", "Skills"])).toBe(false);
     expect(loneGroup("People", ["Members"])).toBe(false);
     expect(loneGroup(null, ["Vault"])).toBe(false);
+  });
+});
+
+describe("Agentes e acesso: what a row of an agent's access says under its name", () => {
+  const tool = (scope: string, sensitive = false): AccessResource["tools"][number] => ({
+    name: scope,
+    label: scope,
+    description: "",
+    readOnly: scope.endsWith(":read"),
+    connectionId: null,
+    scope,
+    sensitive,
+    state: "off",
+  });
+  const app = (over: Partial<AccessResource> = {}): AccessResource => ({
+    id: "connector:c1",
+    kind: "connector",
+    connectionId: "c1",
+    connector: "github",
+    area: null,
+    label: "GitHub",
+    custom: false,
+    levels: ["none", "read", "write"],
+    readScopes: ["github:read"],
+    writeScopes: [],
+    scopes: ["github:read", "github:write"],
+    tools: [tool("github:read"), tool("github:write"), tool("github:write", true)],
+    whole: false,
+    notInAll: false,
+    personal: false,
+    ...over,
+  });
+  const area = (name: string): AccessResource =>
+    app({ id: `area:${name}`, kind: "builtin", connectionId: null, connector: null, area: name });
+
+  test("that it asks for approval, only at a level that gives something sensitive", async () => {
+    const t = await translator("pt-BR");
+    const at = (level: Parameters<typeof accessFacts>[2]) => accessFacts(t, app(), level, "model", "pt-BR");
+    expect(at("write")).toEqual({ line: "Pede aprovação", hint: null });
+    expect(at("read")).toEqual({ line: "", hint: null });
+    expect(at("none")).toEqual({ line: "", hint: null });
+  });
+
+  test("an app of the person's own says so first, and when it works behind its ⓘ", async () => {
+    const t = await translator("pt-BR");
+    const mine = app({ personal: true });
+    expect(accessFacts(t, mine, "write", "model", "pt-BR")).toEqual({
+      line: "Pessoal · pede aprovação",
+      hint: "Só funciona quando você pede.",
+    });
+    expect(accessFacts(t, mine, "none", "model", "pt-BR").line).toBe("Pessoal");
+  });
+
+  test("picked tool by tool, the ⓘ says what that is", async () => {
+    const t = await translator("en");
+    expect(accessFacts(t, app(), "custom", "model", "en")).toEqual({
+      line: "",
+      hint: "Granted tool by tool. Pick a level to simplify it.",
+    });
+  });
+
+  test("running code says what it leaves an agent that thinks with a coding program, and no other area does", async () => {
+    const t = await translator("en");
+    expect(accessFacts(t, area("sandbox"), "none", "claude_code", "en").line).toBe(t("access.lockedShell"));
+    expect(accessFacts(t, area("sandbox"), "read", "claude_code", "en").line).toBe(t("access.filesOnlyShell"));
+    expect(accessFacts(t, area("sandbox"), "none", "model", "en").line).toBe("");
+    expect(accessFacts(t, area("drive"), "none", "claude_code", "en").line).toBe("");
   });
 });
 

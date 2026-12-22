@@ -13781,16 +13781,11 @@
     }
   },
   "access": {
-    "matrixTitle": "エージェントのアクセス",
-    "matrixHint": "既定では、重要な操作（マージ、デプロイ、共有、支払い）は承認を求めます。ツールごとに設定するには、設定 › アプリでそのアプリを開いてください。",
-    "matrixHow": "セルをクリックするとレベルを変更できます。",
     "openConnectors": "「アプリ」を開く",
-    "kindLabel": "表示",
     "kind": {
       "connectors": "アプリ",
       "builtin": "組み込み"
     },
-    "agentCol": "エージェント",
     "level": {
       "none": "アクセスなし",
       "read": "読み取り",
@@ -13799,8 +13794,7 @@
       "files": "ファイルのみ"
     },
     "levelOf": "{{name}}でのレベル",
-    "cell": "{{resource}}での{{agent}}: {{level}}",
-    "cellAsks": "{{resource}}での{{agent}}: {{level}}、重要な操作は承認が必要",
+    "levelNow": "{{resource}}での{{agent}}: {{level}}",
     "asksList": "承認が必要: {{tools}}",
     "asksMore_other": "ほか{{count}}件",
     "asksLegend": "承認が必要",
@@ -13815,6 +13809,11 @@
     },
     "noTools": "ツールはまだありません。",
     "toolsMore_other": "{{tools}}ほか{{count}}件",
+    "uses": {
+      "none": "まだアプリはありません",
+      "all_other": "{{count}}個のアプリすべて",
+      "more_other": "{{names}}ほか{{count}}個"
+    },
     "noAgents": "エージェントを作成すると、使うアプリとそこでできることを決められます。",
     "noAgentsTitle": "エージェントごとに適切なアクセスを",
     "noConnectors": "ワークスペースのアプリを一度接続し、ここで各エージェントのアクセスを設定します。",

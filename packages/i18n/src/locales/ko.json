@@ -13775,16 +13775,11 @@
     }
   },
   "access": {
-    "matrixTitle": "에이전트 접근 권한",
-    "matrixHint": "기본적으로 민감한 작업(머지, 배포, 공유, 결제)은 승인을 요청해요. 도구별로 설정하려면 설정 › 앱에서 해당 앱을 여세요.",
-    "matrixHow": "셀을 클릭하면 수준을 바꿀 수 있어요.",
     "openConnectors": "‘앱’ 열기",
-    "kindLabel": "표시",
     "kind": {
       "connectors": "앱",
       "builtin": "기본 제공"
     },
-    "agentCol": "에이전트",
     "level": {
       "none": "접근 안 함",
       "read": "읽기",
@@ -13793,8 +13788,7 @@
       "files": "파일만"
     },
     "levelOf": "{{name}}의 수준",
-    "cell": "{{resource}}의 {{agent}}: {{level}}",
-    "cellAsks": "{{resource}}의 {{agent}}: {{level}}, 민감한 작업은 승인을 요청해요",
+    "levelNow": "{{resource}}의 {{agent}}: {{level}}",
     "asksList": "승인 요청: {{tools}}",
     "asksMore_other": "외 {{count}}개",
     "asksLegend": "승인 요청",
@@ -13809,6 +13803,11 @@
     },
     "noTools": "아직 도구가 없어요.",
     "toolsMore_other": "{{tools}} 외 {{count}}개",
+    "uses": {
+      "none": "아직 앱이 없어요",
+      "all_other": "앱 {{count}}개 전체",
+      "more_other": "{{names}} 외 {{count}}개"
+    },
     "noAgents": "에이전트를 만들면 쓸 앱과 앱별로 할 일을 정할 수 있어요.",
     "noAgentsTitle": "에이전트마다 알맞은 권한을 주세요",
     "noConnectors": "워크스페이스의 앱을 한 번 연결하고 여기서 에이전트별 접근 권한을 정하세요.",

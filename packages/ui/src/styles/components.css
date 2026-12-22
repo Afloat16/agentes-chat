@@ -7803,8 +7803,7 @@ html:not([data-pointer]) .ac-btn--primary:focus-visible {
    start edge of every row, scrolling or not. With reduced motion the row keeps its plain edge, as such a browser's. */
 @media (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: scroll()) {
-    .ac-toolbar__filters > .ac-filterbar,
-    .level-matrix {
+    .ac-toolbar__filters > .ac-filterbar {
       --ac-fade: linear-gradient(
         to right,
         transparent,
