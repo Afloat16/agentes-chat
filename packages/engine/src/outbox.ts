@@ -164,6 +164,8 @@ export const LONG_JOB_KINDS = [
   "captcha.poll",
   // A coding CLI's new release without a vendor hash is downloaded whole to hash it.
   "clis.releases",
+  // A file uploaded in parts is read whole, as a stream, for its hash.
+  "file.hash",
 ];
 
 const longJobSql = inArray(outbox.kind, LONG_JOB_KINDS);

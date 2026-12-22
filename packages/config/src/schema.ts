@@ -1368,6 +1368,13 @@ export const envVars = {
     section: "Storage",
     example: "/data/files",
   },
+  MAX_FILE_MB: {
+    schema: z.coerce.number().int().min(1).max(102_400).optional(),
+    description:
+      "The largest file people and agents may add, in MB. Files over 8 MB go up in parts, straight to the bucket where browsers reach it, so this server never holds one whole. Unset: 10240 (10 GB) with a bucket or `FILES_DIR`, 1024 when files are stored in Postgres.",
+    section: "Storage",
+    example: "10240",
+  },
   S3_ENDPOINT: {
     schema: z.url().optional(),
     description:
@@ -1405,7 +1412,7 @@ export const envVars = {
   S3_PRESIGNED_URLS: {
     schema: z.stringbool().default(true),
     description:
-      "Browsers and the apps download files of the platform bucket straight from it, by short-lived presigned links the server hands out after its own checks (videos and downloads; previews still come through the server). Only for an `https` `S3_ENDPOINT`: an `http` one is never linked to. Set to `false` when browsers can't reach `S3_ENDPOINT` (a bucket on a private network): the server then sends every file itself.",
+      "Browsers and the apps download files of the platform bucket straight from it, by short-lived presigned links the server hands out after its own checks (videos and downloads; previews still come through the server), and send it big files in parts the same way (the bucket's CORS must allow `PUT` from this server's address, else the parts come through the server). Only for an `https` `S3_ENDPOINT`: an `http` one is never linked to. Set to `false` when browsers can't reach `S3_ENDPOINT` (a bucket on a private network): the server then sends every file itself.",
     section: "Storage",
   },
   HOST_COMPUTER_TOKEN: {

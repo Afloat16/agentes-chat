@@ -1810,6 +1810,44 @@ test("push: the worker's bytes go out from here with the machine token, only to 
   expect(await errorCode(() => odd)).toBe("upload_failed");
 });
 
+test("push in parts: each step goes to its own address under the upload, one after the other; no other step does", async () => {
+  const sent: string[] = [];
+  const fetch: FetchLike = async (url, init) => {
+    sent.push(`${init.method} ${url} ${Buffer.from(init.body as Uint8Array).toString()}`);
+    return new Response("{}", { status: 200 });
+  };
+  const t = setup({ fetch, server: "http://127.0.0.1:3000" });
+  t.sup.boot();
+  t.sup.attach();
+  const uploadId = "11111111-1111-4111-8111-111111111111";
+  const url = "https://agentes.test/api/machines/uploads/1";
+  const req = { op: "push", path: "a.bin", url, uploadId, maxBytes: 1000, partSize: 4, agent: ANA } as MachineRequest;
+  const push = handleRequest(t.ctx, req, scope().scope);
+  await waitFor(() => t.workers.length === 1);
+  const ana = t.last(ANA.id);
+  ana.hello();
+  const q = await requestOn(ana);
+  const steps = ["start", "1", "2", "finish", "../../../accounts", "0"];
+  for (const [i, step] of steps.entries()) {
+    ana.send({ type: "upload.chunk", uploadId, data: Buffer.from(step).toString("base64") });
+    ana.send({ type: "upload.end", uploadId, contentType: "", name: "", sha256: "", step });
+    await waitFor(() => ana.of("upload.reply").length === i + 1);
+  }
+  const at = "http://127.0.0.1:3000/api/machines/uploads/1";
+  expect(sent).toEqual([
+    `POST ${at}/parts start`,
+    `PUT ${at}/parts/1 1`,
+    `PUT ${at}/parts/2 2`,
+    `POST ${at}/finish finish`,
+  ]);
+  expect(ana.of("upload.reply").slice(4)).toEqual([
+    { type: "upload.reply", uploadId, error: "Unknown upload step" },
+    { type: "upload.reply", uploadId, error: "Unknown upload step" },
+  ]);
+  ana.send({ type: "result", id: q.id, ok: true, data: {} });
+  await push;
+});
+
 test("a worker gets its agent's desktop from root only while it serves a request the server sent that uses it", async () => {
   const asked: [AgentScope, string][] = [];
   const desktop: WorkerDesktop = {

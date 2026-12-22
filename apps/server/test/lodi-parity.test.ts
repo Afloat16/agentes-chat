@@ -36,6 +36,12 @@ const INSTALL = "install-level settings of the server (self-hosted), not a works
 const OWN_WORDS = "the person's own words in the chat: Lodi speaks as itself, never as the person";
 
 const LODI_APP_ONLY: Record<string, string> = {
+  // A large file in parts (ADR 0328): bytes on their way from a device, never an agent's.
+  "POST /uploads": "bytes from a device, in parts",
+  "POST /uploads/:uploadId/links": "bytes from a device, in parts",
+  "PUT /uploads/:uploadId/parts/:number": "bytes from a device, in parts",
+  "POST /uploads/:uploadId/finish": "bytes from a device, in parts",
+  "DELETE /uploads/:uploadId": "bytes from a device, in parts",
   "PUT /captcha": WORKSPACE_SWITCH,
   "POST /captcha/:attemptId/cancel": WORKSPACE_SWITCH,
   "POST /api/app/account/email": PROVES_WHO,

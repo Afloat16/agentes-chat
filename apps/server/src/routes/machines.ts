@@ -23,6 +23,7 @@ import {
   DeviceCodeLimitError,
   deleteMachine,
   denyDeviceCode,
+  finishMachineParts,
   fleetPins,
   getDeviceCode,
   hostComputerState,
@@ -38,6 +39,7 @@ import {
   PROVISIONING_STATES,
   PROVISIONING_STEPS,
   pollDeviceToken,
+  putMachinePart,
   receiveMachineUpload,
   reduceMachineAccess,
   refuseFolderRequest,
@@ -51,15 +53,18 @@ import {
   setRightHandPlace,
   startDeviceCode,
   startLinkedDeviceCode,
+  startMachineParts,
   syncHostComputer,
   UUID,
   ValidationError,
 } from "@agenteschat/engine";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
+import type { Context } from "hono";
 import { installScript, withoutTrailingSlashes } from "../../runner/install-script";
 import { cliReleaseSettingsOf } from "../engine";
 import { requestIp, requestLimitIp } from "../http/client-ip";
 import { apiError, domainErrorResponse, errorResponse } from "../http/errors";
+import { readBytes } from "../http/read-bytes";
 import {
   type AppDeps,
   body,
@@ -1365,6 +1370,13 @@ async function readCapped(req: Request, max: number): Promise<Uint8Array | null>
   return out;
 }
 
+const UploadPartsStart = z.object({
+  name: z.string().min(1).max(255),
+  size: z.number().int().min(1),
+  contentType: z.string().max(200).nullable(),
+});
+const UploadPartsFinish = z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/) });
+
 const DeviceBody = z.object({
   name: z.string().max(80).default(""),
   os: z.string().max(20).default("other"),
@@ -1423,7 +1435,8 @@ const DEVICE_POLL_LIMIT = { limit: 60, windowMs: 60_000 };
  * What the runner calls, with no session (ADR 0025, ADR 0036): the
  * device-code connection (`POST /api/machines/device`, `…/device/token`;
  * rate limited per address), the server's own computer's sync
- * (`POST /api/machines/host/sync`, its `HOST_COMPUTER_TOKEN`), `PUT /api/machines/uploads/{uploadId}` and
+ * (`POST /api/machines/host/sync`, its `HOST_COMPUTER_TOKEN`), `PUT /api/machines/uploads/{uploadId}` with a large
+ * file's `POST …/parts`, `PUT …/parts/{number}` and `POST …/finish` (ADR 0328), and
  * `GET /api/machines/org-logo` (its machine token) and
  * `GET /api/machines/install.sh`. No CSRF: no cookie is
  * read here. The WebSocket `/api/machines/connect` lives in `Bun.serve`
@@ -1648,6 +1661,58 @@ export function registerMachinePublicRoutes(api: OpenAPIHono, deps: AppDeps) {
       throw error;
     }
   });
+
+  // The same upload in parts, for a file too large for one request (ADR 0328): start, each part, finish.
+  const uploadDeps = () => ({ db, artifacts: deps.extras?.artifacts ?? missingArtifacts(), pubsub: adapters.pubsub });
+  /** Checks the machine's token and the upload's id, and answers a refusal as every route does. */
+  const uploadStep = async (c: Context, run: (id: { uploadId: string; machineId: string }) => Promise<Response>) => {
+    const auth = c.req.header("authorization") ?? "";
+    const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+    const machine = token ? await authenticateMachine(db, token) : null;
+    if (!machine) return apiError(c, 401, "machine.unauthorized", "This computer's token is not valid");
+    const uploadId = c.req.param("uploadId") ?? "";
+    if (!UUID.test(uploadId)) return apiError(c, 404, "upload.not_found", "Upload not found");
+    try {
+      return await run({ uploadId, machineId: machine.id });
+    } catch (error) {
+      const mapped = domainErrorResponse(error, c);
+      if (mapped) return mapped;
+      throw error;
+    }
+  };
+  /** A step's small JSON body, checked; null when it isn't one. */
+  const stepBody = async <T>(c: Context, schema: z.ZodType<T>): Promise<T | null> => {
+    const bytes = await readCapped(c.req.raw, 4096);
+    try {
+      return bytes ? (schema.safeParse(JSON.parse(new TextDecoder().decode(bytes))).data ?? null) : null;
+    } catch {
+      return null;
+    }
+  };
+  const badStep = (c: Context) => apiError(c, 400, "invalid_request", "The body isn't this step's");
+
+  api.post("/machines/uploads/:uploadId/parts", (c) =>
+    uploadStep(c, async (id) => {
+      const body = await stepBody(c, UploadPartsStart);
+      if (!body) return badStep(c);
+      const { partSize, parts } = await startMachineParts(uploadDeps(), { ...id, ...body });
+      return c.json({ partSize, parts }, 201);
+    }),
+  );
+  api.put("/machines/uploads/:uploadId/parts/:number", (c) =>
+    uploadStep(c, async (id) => {
+      const part = { ...id, number: Number(c.req.param("number")), sha256: c.req.header("x-agentes-sha256") ?? null };
+      await putMachinePart(uploadDeps(), part, (bytes) => readBytes(c.req.raw, bytes));
+      return c.body(null, 204);
+    }),
+  );
+  api.post("/machines/uploads/:uploadId/finish", (c) =>
+    uploadStep(c, async (id) => {
+      const body = await stepBody(c, UploadPartsFinish);
+      if (!body) return badStep(c);
+      return c.json({ ok: true, ...(await finishMachineParts(uploadDeps(), { ...id, ...body })) }, 200);
+    }),
+  );
 
   // The bytes of a file this machine was told to fetch (`pull`), straight from storage.
   api.get("/machines/pulls/:pullId", async (c) => {

@@ -26,6 +26,7 @@ export * from "./api/outbox";
 export * from "./api/queries";
 export * from "./api/snapshot";
 export * from "./api/types";
+export type { DiskFile } from "./api/upload";
 export {
   AGENT_ARROW,
   applyBrowserHandoff,

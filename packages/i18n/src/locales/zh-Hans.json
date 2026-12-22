@@ -9214,7 +9214,7 @@
       "addCriterion": "添加标准",
       "removeCriterion": "移除这条标准",
       "drop": "松开即可附加到任务",
-      "dropText": "照片、视频、PDF、表格……每个最大 {{max}} MB。",
+      "dropText": "照片、视频、PDF、表格……每个最大 {{max}}。",
       "createHint": "{{keys}} 创建任务"
     },
     "back": "任务",
@@ -14220,6 +14220,8 @@
     "uploadDone": "已完成",
     "uploadFailed": "失败",
     "hideUploads": "隐藏上传",
+    "cancelUpload": "取消上传 {{name}}",
+    "uploadsFailed_other": "{{count}} 个文件未上传",
     "dropText": "图片、PDF、电子表格，任何文件都可以。要发送到频道，请拖到对话中。",
     "trashNote": "创建者、请智能体创建它的人、智能体负责人或管理员可以恢复它。",
     "trashEmptyText": "在 Drive 中删除的内容会在这里保留 30 天。",
@@ -17241,7 +17243,7 @@
     "uploaded": "“{{name}}”已在 Drive 中。",
     "uploadVersion": "上传新版本",
     "uploadingVersion": "正在上传…",
-    "tooLarge": "“{{name}}”超过 {{max}} MB，这是单个文件的上限。",
+    "tooLarge": "“{{name}}”超过 {{max}}，这是单个文件的上限。",
     "dropHint": "松开即可上传到 Drive",
     "previewLoading": "正在加载预览…",
     "previewFailed": "无法显示预览，请下载文件后打开。",
@@ -17445,6 +17447,7 @@
       "testFirst": "开启之前，请先用这些设置测试连接。",
       "voiceLength": "录音太长或太短。",
       "sendAgain": "文件没有完整送达。请重新发送。",
+      "tooManyUploads": "同时上传的文件过多。请等部分文件完成后重试。",
       "serverKey": "这个密钥在服务器的设置中。",
       "input": "没有成功。请检查填写的内容后重试。",
       "conflict": "现在无法这样做。请刷新后重试。",
@@ -17699,7 +17702,7 @@
       "answerForbidden": "只有提问者、智能体负责人或管理员可以执行此操作。"
     },
     "artifact": {
-      "fileTooLarge": "文件超过 {{max}} MB，这是单个文件的上限。",
+      "fileTooLarge": "文件超过 {{max}}，这是单个文件的上限。",
       "notVersioned": "图片、视频或录音没有版本。请作为新文件发送。",
       "fileRequired": "请选择要上传的文件。",
       "fileNameRequired": "文件需要一个名称。",

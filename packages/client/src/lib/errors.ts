@@ -4,7 +4,7 @@ import type { AuthConfig, OrgStanding } from "../api/types";
 import { widgetWaitOf, widgetWaitText } from "../dashboards/lib";
 import { refusalText } from "./audience";
 import { billingHoldOf } from "./billing";
-import { MAX_UPLOAD_MB } from "./files";
+import { formatBytes, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from "./files";
 import { joinNames, lowerFirst } from "./format";
 import { agentGrammar } from "./grammar";
 import { limitRefusalText } from "./limits";
@@ -852,6 +852,12 @@ const KNOWN = {
   "feedback.files_gone": "errors.feedback.filesGone",
   "feedback.files_pending": "errors.feedback.filesPending",
   "upload.sha_mismatch": "errors.said.sendAgain",
+  "upload.closed": "errors.said.sendAgain",
+  "upload.finishing": "errors.said.sendAgain",
+  "upload.incomplete": "errors.said.sendAgain",
+  "upload.no_such_part": "errors.said.sendAgain",
+  "upload.part_size": "errors.said.sendAgain",
+  "upload.too_many": "errors.said.tooManyUploads",
   gif_key_env: "errors.said.serverKey",
   jev_key_env: "errors.said.serverKey",
   "oauth.link_expired": "oauthReturn.expired",
@@ -1217,6 +1223,12 @@ export function knownErrorText(t: TFunction, error: unknown, locale = "en"): str
     const wait = widgetWaitOf(error.params);
     const name = typeof error.params?.agentName === "string" ? error.params.agentName : "";
     return wait ? widgetWaitText(t, locale, wait, name) : t("widgets.wait.planUnknown", { name });
+  }
+  // The server's limit, in the unit it reads best in ("10 GB").
+  if (error.code === "artifact.file_too_large") {
+    const maxMb = error.params?.maxMb;
+    const max = typeof maxMb === "number" ? maxMb * 1024 * 1024 : MAX_UPLOAD_BYTES;
+    return t("errors.artifact.fileTooLarge", { max: formatBytes(locale, max) });
   }
   // Own keys only: a code from an address (`/login?error=toString`) names no line of Object's.
   const key = Object.hasOwn(KNOWN, error.code) ? KNOWN[error.code as keyof typeof KNOWN] : undefined;

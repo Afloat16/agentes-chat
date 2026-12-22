@@ -3,6 +3,7 @@ import { createCallsApi } from "../calls/api";
 import { createCodeApi } from "../code/api";
 import { createDashboardsApi } from "../dashboards/api";
 import type { ChatPrefs } from "../lib/chat-look";
+import { goesInParts } from "../lib/files";
 import { humanCheckHeaders } from "../lib/human-check";
 import type { OnboardingStepId } from "../lib/onboarding";
 import { type LodiPrefs, lodiPrefsOf } from "../lib/right-hand-prefs";
@@ -343,6 +344,7 @@ import type {
   WorkThreadResult,
   XcodeFixView,
 } from "./types";
+import { createPartUploads, formOptions } from "./upload";
 
 /** Search filters as query parameters (lists comma-separated). */
 const filterQuery = (f: SearchFilterInput | undefined) =>
@@ -405,6 +407,7 @@ const artifactQuery = (f: ArtifactFilters) => ({
 export function createHttpApi(options: TransportOptions = {}): HttpApi {
   const request = createRequester(options);
   const files = createFileRequester(options);
+  const inParts = createPartUploads(request, files);
   // agentes.chat itself, for its public answers (the desktop app's newest build): another origin, no cookie.
   const cloud = createRequester({ baseUrl: CLOUD_SERVER, ...(options.fetch ? { fetch: options.fetch } : {}) });
   /** Prefix for URLs the platform opens itself (file links); "" on the web. */
@@ -1983,20 +1986,29 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       },
       thumbUrl: (orgId, id, { version, width }) =>
         `${base}${org(orgId)}/artifacts/${enc(id)}/thumb?version=${version}&w=${width}`,
-      upload: (orgId, file, options = {}, upload) => {
+      upload: async (orgId, file, options = {}, upload) => {
+        const sent = goesInParts(file) ? await inParts(org(orgId), file, options, upload) : null;
+        if (sent) return sent;
         const form = new FormData();
         form.append("file", file, file.name);
         if (options.title) form.append("title", options.title);
         if (options.channelId) form.append("channelId", options.channelId);
         if (options.threadId) form.append("threadId", options.threadId);
         if (options.folderId) form.append("folderId", options.folderId);
-        return files.upload<ArtifactDetail>(`${org(orgId)}/artifacts/files`, form, upload);
+        return files.upload<ArtifactDetail>(`${org(orgId)}/artifacts/files`, form, formOptions(file, upload));
       },
-      uploadVersion: (orgId, id, file, options = {}) => {
+      uploadVersion: async (orgId, id, file, options = {}, upload) => {
+        const target = { artifactId: id, ...options };
+        const sent = goesInParts(file) ? await inParts(org(orgId), file, target, upload) : null;
+        if (sent) return sent;
         const form = new FormData();
         form.append("file", file, file.name);
         if (options.note) form.append("note", options.note);
-        return files.upload<ArtifactDetail>(`${org(orgId)}/artifacts/${enc(id)}/files`, form);
+        return files.upload<ArtifactDetail>(
+          `${org(orgId)}/artifacts/${enc(id)}/files`,
+          form,
+          formOptions(file, upload),
+        );
       },
       fileBlob: (orgId, id, version) =>
         files.blob(`${org(orgId)}/artifacts/${enc(id)}/file${version ? `?version=${version}` : ""}`),

@@ -4,6 +4,7 @@ import {
   ConfigError,
   envVars,
   loadConfig,
+  maxFileBytes,
   mcpCallerIdentity,
   productAnalyticsOf,
   redactConfig,
@@ -28,6 +29,17 @@ function vapidPair() {
   ]);
   return { WEB_PUSH_VAPID_PUBLIC_KEY: point.toString("base64url"), WEB_PUSH_VAPID_PRIVATE_KEY: jwk.d ?? "" };
 }
+
+test("the largest file: 10 GB with a bucket or a folder, 1 GB in Postgres, or what MAX_FILE_MB says", () => {
+  const GB = 1024 ** 3;
+  const of = (env: Record<string, string>) => maxFileBytes(loadConfig({ ...valid, ...env }));
+  const bucket = { S3_ENDPOINT: "https://s3.example.com", S3_BUCKET: "files", S3_ACCESS_KEY_ID: "a" };
+  expect(of({})).toBe(GB);
+  expect(of({ FILES_DIR: "/data/files" })).toBe(10 * GB);
+  expect(of({ ...bucket, S3_SECRET_ACCESS_KEY: "b" })).toBe(10 * GB);
+  expect(of({ FILES_DIR: "/data/files", MAX_FILE_MB: "500" })).toBe(500 * 1024 ** 2);
+  expect(() => of({ MAX_FILE_MB: "0" })).toThrow(ConfigError);
+});
 
 describe("loadConfig", () => {
   test("applies defaults", () => {

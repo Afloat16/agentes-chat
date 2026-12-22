@@ -36,7 +36,7 @@ import { readLines } from "./lines";
 import { McpBridge, type McpTaskInfo, mcpSocketPath } from "./mcp";
 import { type ParkedCli, parkedClis } from "./parked-clis";
 import { agentWorkspace } from "./paths";
-import type { FetchLike } from "./push";
+import { type FetchLike, PUSH_STEP_HEADER } from "./push";
 import { ENTER_MS, type ScopeKind, type Spawn, spawnGated } from "./scope-gate";
 import { type ActivatedSecret, agentSecrets, handleSecret, secretValue } from "./secrets";
 import { AGENTS_CGROUP, agentCgroup, systemdBooted } from "./service";
@@ -515,6 +515,7 @@ export class WorkerLink {
           contentType: headers.get("content-type") ?? "",
           name: headers.get("x-agentes-file-name") ?? "",
           sha256: headers.get("x-agentes-sha256") ?? "",
+          ...(headers.has(PUSH_STEP_HEADER) ? { step: headers.get(PUSH_STEP_HEADER) ?? "" } : {}),
         } satisfies WorkerLinkFrame),
       );
     });

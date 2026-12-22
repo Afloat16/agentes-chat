@@ -505,8 +505,8 @@ point the proxy at `127.0.0.1:3000`. The proxy must:
 
 - upgrade WebSockets on `/api/ws` (browsers), `/api/machines/connect` (connected computers), and
   `/api/desktop`, `/api/terminal` and `/api/machines/stream` (agents' screens and terminals);
-- allow request bodies of at least 257 MiB for Drive uploads (256 MiB per file plus multipart headers).
-  Skill archives can use about 194 MiB on the wire, including base64. A smaller proxy limit still blocks those requests;
+- allow request bodies of at least 32 MiB. A Drive file of any size goes up in parts of 8 MiB. Skill archives can use
+  about 194 MiB on the wire, including base64, and agent packages 257 MiB: a smaller limit blocks the larger ones;
 - keep sockets open: the app and its clients exchange a ping at least every 30 s, so a read timeout
   of 60 s (nginx's default) or more works;
 - send the client's address in `X-Forwarded-For`.
@@ -983,7 +983,8 @@ ones a self-hosted instance usually touches:
 | `EMAIL_FROM`, `EMAIL_REPLY_TO` | `agentes.chat <ping@HOST>`, HOST being the host of `PUBLIC_URL` | Sender of the app's emails. Its domain must be verified with your email provider. |
 | `EMAIL_ART` | `auto` | Where emails get their pictures (the logo, agents' faces): from this server's `/email/` when its address is public, else attached to each message. `attach` always attaches them, for a public address people outside still can't open (an access proxy, a VPN, an IP allowlist). |
 | `FILES_DIR` | `/data/files`, set by the compose file | Folder for uploaded files, on the `files` volume. |
-| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | | Files in an S3-compatible bucket instead, when all four are set. `S3_REGION` (default `auto`); `S3_PATH_STYLE=true` for MinIO and Garage. Videos and downloads then come straight from the bucket by short-lived signed links (an `https` endpoint only; an `http` one always goes through the server): set `S3_PRESIGNED_URLS=false` when browsers can't reach `S3_ENDPOINT` (a bucket on a private network), and the server sends every file itself. |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | | Files in an S3-compatible bucket instead, when all four are set. `S3_REGION` (default `auto`); `S3_PATH_STYLE=true` for MinIO and Garage. Videos and downloads then come straight from the bucket by short-lived signed links (an `https` endpoint only; an `http` one always goes through the server): set `S3_PRESIGNED_URLS=false` when browsers can't reach `S3_ENDPOINT` (a bucket on a private network), and the server sends every file itself. Uploads over 8 MB go straight to the bucket too, once it has a CORS rule for your address (below, **Files**). |
+| `MAX_FILE_MB` | `10240`, or `1024` with files in Postgres | The largest file people and agents may add, in MB. |
 | `RUN_MIGRATIONS_ON_BOOT` | `true` | `false` only if you run `docker compose run --rm agentes migrate` yourself before each start. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
 | `LOG_FORMAT` | `json` | `gcp` for Google Cloud Logging (`severity` and `message`). |
@@ -1117,6 +1118,26 @@ The model may give at most 1024 numbers per vector; fewer are padded with zeros.
 volume. With all four `S3_*` variables set they go to that bucket instead, and with neither, into
 Postgres. Choose before the first upload: a file stays in the store it was written to. An
 organization can also keep its files in a bucket of its own (**Settings → Storage**).
+
+A file can have up to 10 GB (`MAX_FILE_MB`), 1 GB when files are in Postgres. Over 8 MB it goes up in parts, so the
+server never holds one whole, a proxy's body limit (Cloudflare's 100 MB) doesn't stop it, and a dropped connection sends
+again only the part that failed. With a bucket the parts go straight from the browser to it, when the bucket has a CORS
+rule for your address. Without the rule they go through the server, which works too and uses its bandwidth. The rule, on
+Cloudflare R2 (**Settings → CORS policy**; other stores take the same fields):
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://chat.example.com"],
+    "AllowedMethods": ["PUT"],
+    "AllowedHeaders": ["*"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+An upload nobody finished leaves the bucket after 24 hours by itself. A lifecycle rule that aborts incomplete multipart
+uploads after 2 days covers a server that was off meanwhile (R2 has one of 7 days already).
 
 **Social and ads connectors of our own (optional).** Telegram needs nothing from you: each workspace makes a bot with
 @BotFather and pastes its token in **Add connector → Telegram**. X, Threads, Meta Ads and TikTok each need a developer

@@ -1625,7 +1625,7 @@ export function createSandboxToolSource(
     },
     {
       name: "upload_file",
-      description: `Share a file from your computer in this conversation: it goes to the Drive as is and is attached to your reply, so people in the channel or chat see it. Send or attach any file this way (an image, a screenshot, a PDF, a zip, Office files, anything), up to ${ARTIFACT_LIMITS.fileBytes / 1024 / 1024} MB; a folder goes as a .zip. The bytes go straight to the Drive and never through you. With artifact_id, saves a new version of that uploaded file (not of an image, a video or a recording, which have no versions: share a new one without artifact_id). The path is relative to your workspace; a file elsewhere on the machine must be copied into the workspace first (run_code, e.g. \`cp ~/x/report.pdf .\`). An .html file up to ${ARTIFACT_LIMITS.htmlBytes / 1_000_000} MB goes as a page people open here, as export_file saves it (a new version of an uploaded .html stays a file); to turn another text file into a native document, spreadsheet or diagram, use export_file. To file it in the Drive without posting it (organizing, archiving), set folder or shared_drive: filing never attaches the file to your reply unless you also set post.`,
+      description: `Share a file from your computer in this conversation: it goes to the Drive as is and is attached to your reply, so people in the channel or chat see it. Send or attach any file this way (an image, a screenshot, a PDF, a zip, Office files, anything), up to ${formatBytes(deps.artifacts.maxFileBytes ?? ARTIFACT_LIMITS.fileBytes)}; a folder goes as a .zip, up to ${formatBytes(ARTIFACT_LIMITS.fileBytes)}. The bytes go straight to the Drive and never through you. With artifact_id, saves a new version of that uploaded file (not of an image, a video or a recording, which have no versions: share a new one without artifact_id). The path is relative to your workspace; a file elsewhere on the machine must be copied into the workspace first (run_code, e.g. \`cp ~/x/report.pdf .\`). An .html file up to ${ARTIFACT_LIMITS.htmlBytes / 1_000_000} MB goes as a page people open here, as export_file saves it (a new version of an uploaded .html stays a file); to turn another text file into a native document, spreadsheet or diagram, use export_file. To file it in the Drive without posting it (organizing, archiving), set folder or shared_drive: filing never attaches the file to your reply unless you also set post.`,
       scope: SANDBOX_SCOPE,
       inputSchema: {
         type: "object",
@@ -1692,7 +1692,7 @@ export function createSandboxToolSource(
             ctx,
             async (c) => {
               await refuseSecretPath(ctx, c, path);
-              return uploadFromComputer(deps, ctx, c, path, {
+              return uploadFromComputer({ ...deps, maxFileBytes: deps.artifacts.maxFileBytes }, ctx, c, path, {
                 title: str(input.title) || str(input.name) || null,
                 note: str(input.note) || null,
                 targetArtifactId,

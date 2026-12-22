@@ -139,6 +139,7 @@ async function uploadFromTask(
     machineId: task.machineId,
     path,
     title,
+    maxBytes: deps.artifacts.maxFileBytes,
   });
   const agent = await getAgentCached(deps.db, mission.orgId, mission.agentId);
   try {

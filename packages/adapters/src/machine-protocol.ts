@@ -8,7 +8,7 @@ import type { PageLayout, PageLayoutRequest, PageSnapshot } from "./page-layout"
  */
 
 /** Bumped on breaking changes; the server refuses runners older than `MIN_RUNNER_PROTOCOL`. */
-export const MACHINE_PROTOCOL_VERSION = 122;
+export const MACHINE_PROTOCOL_VERSION = 123;
 export const MIN_RUNNER_PROTOCOL = 1;
 /** From this protocol on, requests carry `agent` and each agent works in its own folder. */
 export const AGENT_FOLDERS_PROTOCOL = 2;
@@ -1084,6 +1084,12 @@ export const ORCA_STDIN_PROTOCOL = 121;
  * would take any pin it is sent, so it only ever gets the server's own code pins.
  */
 export const CLI_RELEASES_PROTOCOL = 122;
+/**
+ * From this protocol on (ADR 0328), `push` may say `partSize`: a file larger than it goes in parts (`POST` the upload's
+ * URL + `/parts`, `PUT` each `/parts/{number}`, `POST` `/finish`), read from the disk one part at a time. An older
+ * runner reads the file whole and sends it in one request, so the server asks it for 256 MB at most.
+ */
+export const PUSH_PARTS_PROTOCOL = 123;
 /** A form summary's bounds: its fields, its submit controls and one label, in characters. */
 export const CAPTCHA_FORM_LIMITS = { fields: 24, submits: 8, label: 120 } as const;
 /** The most UTF-8 bytes one serialized CAPTCHA challenge takes. */
@@ -4207,6 +4213,8 @@ export type MachineRequest = (
       url: string;
       uploadId: string;
       maxBytes: number;
+      /** `PUSH_PARTS_PROTOCOL`: a file larger than this goes in parts. A folder's .zip never does. */
+      partSize?: number;
     }
   /** Protocol 47 (`FILE_PULL_PROTOCOL`): `write`'s path rules, the bytes fetched from `url` instead of sent here. */
   | {

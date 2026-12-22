@@ -85,6 +85,7 @@ import {
   sweepEndedInboxes,
   sweepExpiredVoice,
   sweepFeedbackFiles,
+  sweepFileUploads,
   sweepLiveActivityChannels,
   sweepPlugins,
   sweepSupportRequests,
@@ -649,6 +650,17 @@ export function startWorkers(deps: WorkerDeps) {
       const purged = await purgeDeletedArtifacts(files);
       if (purged > 0) log.info("deleted files purged", { versions: purged });
     });
+    // Uploads in parts nobody finished in a day give their room and their parts back (ADR 0328).
+    every(
+      "fileUploads",
+      SWEEP_LOOK_MS,
+      async () => {
+        if (!(await sweepsHere(db, deps.role))) return;
+        const { dropped, failed } = await sweepFileUploads(files);
+        if (dropped > 0) log.info("uploads past their time dropped", { dropped, failed });
+      },
+      bootDelay,
+    );
   }
 
   const feedbackFiles = deps.feedbackFiles;

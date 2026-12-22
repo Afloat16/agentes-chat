@@ -114,7 +114,7 @@ function contentFrom(kind: ArtifactKind, input: Record<string, unknown>): unknow
 function asText(content: ArtifactContent, opened?: ModelFile): string {
   switch (content.kind) {
     case "file": {
-      const head = `File ${content.name} (${content.contentType}, ${content.size} bytes, sha256 ${content.sha256}).`;
+      const head = `File ${content.name} (${content.contentType}, ${content.size} bytes${content.sha256 ? `, sha256 ${content.sha256}` : ""}).`;
       const text = opened ? opened.text : content.text;
       return [`${head}${opened?.note ? ` ${opened.note}` : ""}`, text].filter((t) => t !== undefined).join("\n");
     }

@@ -45,7 +45,7 @@ import { readLines } from "./lines";
 import { type NetworkConfig, networkConfig, networkKey } from "./network-state";
 import { type ParkedCli, type ParkedClis, parseParked } from "./parked-clis";
 import { PULL_TIMEOUT_MS } from "./pull";
-import { type FetchLike, UPLOAD_TIMEOUT_MS, uploadUrl } from "./push";
+import { type FetchLike, FOLDER_ZIP_BYTES, pushStep, UPLOAD_TIMEOUT_MS, uploadUrl } from "./push";
 import type { ScopeKind } from "./scope-gate";
 import { type ActivatedSecret, activatedSecret, handedSiteSecret, handleSecret, handOffSiteSecret } from "./secrets";
 import { agentCategorySlice, agentSlice, scopeOomPolicy } from "./service";
@@ -241,7 +241,7 @@ export type WorkerLinkFrame =
   /** From the worker: a piece of a `push`'s bytes (base64). */
   | { type: "upload.chunk"; uploadId: string; data: string }
   /** From the worker: every piece was sent; upload them. */
-  | { type: "upload.end"; uploadId: string; contentType: string; name: string; sha256: string }
+  | { type: "upload.end"; uploadId: string; contentType: string; name: string; sha256: string; step?: string }
   /** From the worker: fetch the file of its `pull` request of this id, whose URL root takes from the request itself. */
   | { type: "pull.start"; pullId: string }
   /** To the worker: the server's status for its `pull`; the body's pieces follow. */
@@ -1704,7 +1704,8 @@ export class Supervisor {
     e.upload ??= { parts: [], size: 0, sent: false };
     const u = e.upload;
     if (u.sent) return;
-    const max = Math.max(0, Math.floor(Number(req.maxBytes) || 0));
+    // One request's body: a whole small file, a folder's .zip or one part. Root holds it, so no worker makes it larger.
+    const max = Math.min(FOLDER_ZIP_BYTES, Math.max(0, Math.floor(Number(req.maxBytes) || 0)));
     if (f.type === "upload.chunk") {
       const bytes = typeof f.data === "string" ? Buffer.from(f.data, "base64") : Buffer.alloc(0);
       u.size += bytes.length;
@@ -1723,7 +1724,11 @@ export class Supervisor {
             body: JSON.stringify({ error: { message: `The file is larger than ${max} bytes` } }),
           })
         : this.upload(req, body, f, e.scope.signal);
-    void reply.then((r) => this.send(w, { type: "upload.reply", uploadId, ...r }));
+    void reply.then((r) => {
+      // A step of an upload in parts: the next one's bytes come after its answer.
+      if (typeof f.step === "string") e.upload = undefined;
+      this.send(w, { type: "upload.reply", uploadId, ...r });
+    });
   }
 
   /** While a turn runs in the worker none of its CLIs is parked: root knows before the worker does. */
@@ -1897,13 +1902,17 @@ export class Supervisor {
 
   /** To the request's upload on the server this computer is paired with, with the machine token; from the worker only the file's name, type and hash. */
   private async upload(req: Push, body: Buffer, end: Record<string, unknown>, signal: AbortSignal) {
-    const target = uploadUrl(this.opts.server, req.url);
-    if (!target) return { error: "The upload URL must be http(s)" };
+    const base = uploadUrl(this.opts.server, req.url);
+    if (!base) return { error: "The upload URL must be http(s)" };
+    // Only the steps an upload has: from the worker comes which one, never an address.
+    const step = typeof end.step === "string" ? pushStep(end.step) : { method: "PUT", path: "" };
+    if (!step) return { error: "Unknown upload step" };
+    const target = `${base}${step.path}`;
     const doFetch: FetchLike = this.opts.fetch ?? ((url, init) => fetch(url, init));
     const sha256 = typeof end.sha256 === "string" && /^[0-9a-f]{64}$/.test(end.sha256) ? end.sha256 : "";
     try {
       const res = await doFetch(target, {
-        method: "PUT",
+        method: step.method,
         body: body as unknown as RequestInit["body"],
         headers: {
           authorization: `Bearer ${this.opts.token}`,

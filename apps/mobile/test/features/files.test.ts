@@ -453,11 +453,11 @@ describe("viewer", () => {
     // Expo's fetch refuses `{ uri, name, type }` ("Unsupported FormDataPart implementation"): no upload ever left.
     // A message's files go up from `send-files.ts`, from the chat and from what waits for the connection alike.
     const sending = src("features/chat/send-files.ts");
-    expect(sending).toContain("api.artifacts.upload(orgId, uploadPart(file), {");
+    expect(sending).toContain("uploadPart(file),");
     for (const code of [chatScreenSource(), sending])
       expect(code).not.toContain("as unknown as Parameters<typeof api.artifacts.upload>[1]");
     expect(src("features/drive/useDriveUpload.ts")).toContain(
-      "api.artifacts.upload(orgId, uploadPart(file), folderId ? { folderId } : {})",
+      "api.artifacts.upload(orgId, uploadPart(file), folderId ? { folderId } : {}, {",
     );
     expect(src("features/files/upload-part.ts")).toContain("bytes: () => source.bytes()");
   });

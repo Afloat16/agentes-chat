@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   check,
   foreignKey,
@@ -852,7 +853,7 @@ export const machineFilePulls = pgTable(
       .references(() => machines.id, { onDelete: "cascade" }),
     storageConfigId: uuid(),
     blobKey: text().notNull(),
-    size: integer().notNull(),
+    size: bigint({ mode: "number" }).notNull(),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },

@@ -339,6 +339,19 @@ export function configFacts(config: Config): Record<string, string> {
   return facts;
 }
 
+/** The largest file people and agents may add, in bytes (`MAX_FILE_MB`, ADR 0328). */
+export function maxFileBytes(
+  config: Pick<
+    Config,
+    "MAX_FILE_MB" | "FILES_DIR" | "S3_ENDPOINT" | "S3_BUCKET" | "S3_ACCESS_KEY_ID" | "S3_SECRET_ACCESS_KEY"
+  >,
+): number {
+  const bucket = config.S3_ENDPOINT && config.S3_BUCKET && config.S3_ACCESS_KEY_ID && config.S3_SECRET_ACCESS_KEY;
+  // In Postgres a file weighs on every backup and on the database's own disk.
+  const mb = config.MAX_FILE_MB ?? (bucket || config.FILES_DIR ? 10 * 1024 : 1024);
+  return mb * 1024 * 1024;
+}
+
 /**
  * Config for tests: fixed secret, no real database. Never use outside tests.
  * Lets `bun test` run with no `.env` present.

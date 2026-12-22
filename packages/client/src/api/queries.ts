@@ -61,6 +61,7 @@ import {
   sessionEnded,
   withServerTries,
 } from "../lib/errors";
+import { MAX_UPLOAD_BYTES } from "../lib/files";
 import { ISSUES_VIEW_DEFAULT, type IssuesViewChange, withIssuesView } from "../lib/issues-view";
 import { CLI_INSTALL_POLL_MS, LoginReadError, loginReadPasses } from "../lib/machines";
 import { GIF_PAGE, isMediaAfterReply, messageMediaOf, postedMedia } from "../lib/media";
@@ -607,6 +608,9 @@ function onQueryEvent(cache: QueryCache, hash: string, types: readonly QueryEven
   };
 }
 export const useAuthConfig = () => useQuery(authConfigQuery(useApi()));
+
+/** The largest file this server takes, in bytes (ADR 0328); 256 MB until it says, and for one too old to say. */
+export const useMaxFileBytes = () => useAuthConfig().data?.maxFileBytes ?? MAX_UPLOAD_BYTES;
 
 /** Who I am to the support chat (`AuthConfig.supportChat`), read once per session: it only changes with who I am. */
 export function useSupportChatIdentity() {
@@ -6907,14 +6911,16 @@ export function useUploadFile(orgId: string) {
       folderId?: string | null;
       artifactId?: string;
       note?: string;
+      upload?: UploadOptions;
     }): Promise<ArtifactDetail> =>
       input.artifactId
-        ? api.artifacts.uploadVersion(orgId, input.artifactId, input.file, { note: input.note })
-        : api.artifacts.upload(orgId, input.file, {
-            title: input.title,
-            channelId: input.channelId,
-            folderId: input.folderId,
-          }),
+        ? api.artifacts.uploadVersion(orgId, input.artifactId, input.file, { note: input.note }, input.upload)
+        : api.artifacts.upload(
+            orgId,
+            input.file,
+            { title: input.title, channelId: input.channelId, folderId: input.folderId },
+            input.upload,
+          ),
     meta: { silent: true },
     onSettled: () => qc.invalidateQueries({ queryKey: keys.artifacts(orgId) }),
   });

@@ -9168,7 +9168,7 @@
       "addCriterion": "조건 추가",
       "removeCriterion": "조건 빼기",
       "drop": "놓으면 작업에 첨부돼요",
-      "dropText": "사진, 동영상, PDF, 스프레드시트 등 파일당 최대 {{max}} MB.",
+      "dropText": "사진, 동영상, PDF, 스프레드시트 등 파일당 최대 {{max}}.",
       "createHint": "{{keys}}로 작업 만들기"
     },
     "back": "작업",
@@ -14141,6 +14141,8 @@
     "uploadDone": "완료",
     "uploadFailed": "실패",
     "hideUploads": "업로드 숨기기",
+    "cancelUpload": "{{name}} 업로드 취소",
+    "uploadsFailed_other": "파일 {{count}}개를 업로드하지 못했어요",
     "dropText": "이미지, PDF, 스프레드시트 등 어떤 파일이든 괜찮아요. 채널에 보내려면 대화에 끌어다 놓으세요.",
     "trashNote": "만든 사람, 에이전트에게 요청한 사람, 에이전트 소유자 또는 관리자가 복원할 수 있어요.",
     "trashEmptyText": "Drive에서 삭제한 항목은 30일 동안 여기에 남아요.",
@@ -17166,7 +17168,7 @@
     "uploaded": "“{{name}}”이(가) Drive에 있어요.",
     "uploadVersion": "새 버전 업로드",
     "uploadingVersion": "업로드 중…",
-    "tooLarge": "“{{name}}”이(가) 파일당 한도인 {{max}}MB를 넘어요.",
+    "tooLarge": "“{{name}}”이(가) 파일당 한도인 {{max}}를 넘어요.",
     "dropHint": "놓으면 Drive에 업로드돼요",
     "previewLoading": "미리보기를 불러오는 중…",
     "previewFailed": "미리보기를 표시하지 못했어요. 파일을 다운로드해서 여세요.",
@@ -17370,6 +17372,7 @@
       "testFirst": "켜기 전에 이 설정으로 연결을 테스트해 주세요.",
       "voiceLength": "녹음이 너무 길거나 너무 짧아요.",
       "sendAgain": "파일이 온전히 도착하지 않았어요. 다시 보내 주세요.",
+      "tooManyUploads": "한꺼번에 업로드 중인 파일이 너무 많아요. 몇 개가 끝난 뒤 다시 시도해 주세요.",
       "serverKey": "이 키는 서버 설정에 있어요.",
       "input": "잘 되지 않았어요. 입력한 내용을 확인하고 다시 시도해 주세요.",
       "conflict": "지금은 할 수 없어요. 새로고침하고 다시 시도해 주세요.",
@@ -17624,7 +17627,7 @@
       "answerForbidden": "요청한 사람, 에이전트 소유자 또는 관리자만 할 수 있어요."
     },
     "artifact": {
-      "fileTooLarge": "파일이 파일당 한도인 {{max}}MB를 넘어요.",
+      "fileTooLarge": "파일이 파일당 한도인 {{max}}를 넘어요.",
       "notVersioned": "이미지, 동영상, 녹음에는 버전이 없어요. 새 파일로 보내 주세요.",
       "fileRequired": "업로드할 파일을 고르세요.",
       "fileNameRequired": "파일에 이름이 필요해요.",

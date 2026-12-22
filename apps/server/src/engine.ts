@@ -12,6 +12,7 @@ import {
   connectorOAuthApps,
   emailHelpOf,
   githubAppConfig,
+  maxFileBytes,
   mcpCallerIdentity,
   supportChatOf,
 } from "@agenteschat/config";
@@ -411,7 +412,12 @@ export function buildEngine(o: EngineOptions) {
     fetch: o.s3Fetch,
     resolveHost: o.resolveHost,
   };
-  const artifacts: ArtifactDeps = { db, blobs: createBlobStoreResolver(storage), pubsub: adapters.pubsub };
+  const artifacts: ArtifactDeps = {
+    db,
+    blobs: createBlobStoreResolver(storage),
+    pubsub: adapters.pubsub,
+    maxFileBytes: maxFileBytes(config),
+  };
   // The coding CLIs follow their vendors' releases behind a canary (ADR 0327).
   const cliReleases = cliReleaseSettingsOf(config);
   // Agents' computers (ADR 0025): connected machines, through the hub that holds their sockets.

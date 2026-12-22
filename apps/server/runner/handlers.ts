@@ -1210,6 +1210,7 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
         url: requireString(req.url, "url"),
         uploadId: requireString(req.uploadId, "uploadId"),
         maxBytes: clampInt(req.maxBytes, 0, Number.MAX_SAFE_INTEGER, 0),
+        partSize: clampInt(req.partSize, 0, Number.MAX_SAFE_INTEGER, 0),
         fetch: ctx.fetch,
         signal: scope.signal,
         resolve: (p) => resolveToRead(ctx, p),
