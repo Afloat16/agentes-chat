@@ -1,7 +1,7 @@
 import type { ComputerMaintenance, MachineOs } from "@agenteschat/client";
 import { useMachines } from "@agenteschat/client";
 import { maintenanceDetails, maintenanceShort } from "@agenteschat/client/lib/computer-maintenance";
-import { computerKind } from "@agenteschat/client/lib/machines";
+import { computerShape } from "@agenteschat/client/lib/machines";
 import { Button, Chip, ComputerIcon, Disclosure, Icon, type IconName, InfoHint } from "@agenteschat/ui";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -21,7 +21,7 @@ export function MachineIcon({ machineId, size = 14 }: { machineId: string | null
   const { org } = useOrg();
   const machines = useMachines(org.id, Boolean(machineId));
   const m = machineId ? machines.data?.find((x) => x.id === machineId) : undefined;
-  return m ? <ComputerIcon kind={computerKind(m.os)} size={size} /> : <Icon name="computer" size={size} />;
+  return m ? <ComputerIcon kind={computerShape(m)} size={size} /> : <Icon name="computer" size={size} />;
 }
 
 const MAINTENANCE_ICON: Record<string, IconName> = {

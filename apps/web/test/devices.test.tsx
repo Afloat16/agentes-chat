@@ -268,6 +268,9 @@ describe("Settings › Devices", () => {
       "Ana's iMac",
       "Ana's iPhone 15",
     ]);
+    // Each computer drawn as what it is: the iMac an iMac, not the MacBook every Mac was.
+    const kinds = rows.map((r) => r.querySelector("canvas.ac-computer")?.getAttribute("data-kind"));
+    expect(kinds).toEqual(["linux", "mac", "android", "iphone", "windows", "linux", "imac", "iphone"]);
     // Whose it is and who can use it: one icon, its hint's words.
     const access = (r: Element | undefined) => r?.querySelector(".dv-row__people [hidden]")?.textContent;
     expect(rows[2]?.querySelector(".dv-row__people button")?.getAttribute("aria-label")).toBe("Who can use it");

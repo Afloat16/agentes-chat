@@ -536,6 +536,28 @@ export function computerKind(os: string | null | undefined): ComputerKind {
   return "linux";
 }
 
+/** What a computer looks like; same names as `ComputerShape` in @agenteschat/ui. */
+export type ComputerShape = ComputerKind | "macMini" | "macStudio" | "imac" | "windowsLaptop" | "linuxLaptop";
+
+/**
+ * A computer's portrait and icon, from its system, model and kind of box: a Mac mini, Studio (or Pro) and iMac by
+ * their model, a PC laptop by its kind of box. A MacBook, a Windows monitor or a Linux tower when nothing says more.
+ */
+export function computerShape(
+  m: { os?: string | null; model?: string | null; formFactor?: string | null } | null | undefined,
+): ComputerShape {
+  const kind = computerKind(m?.os);
+  const model = (m?.model ?? "").toLowerCase();
+  if (kind === "mac") {
+    if (model.includes("mac mini")) return "macMini";
+    if (model.includes("mac studio") || model.includes("mac pro")) return "macStudio";
+    if (model.includes("imac")) return "imac";
+    return m?.formFactor === "desktop" ? "macMini" : "mac";
+  }
+  if (m?.formFactor !== "laptop") return kind;
+  return kind === "windows" ? "windowsLaptop" : "linuxLaptop";
+}
+
 /**
  * Who may turn a tool off or take a folder away here: an admin or whoever connected it, never on the
  * workspace's own computer, where nobody in the workspace could turn them back on (ADR 0056 §10).

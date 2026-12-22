@@ -256,6 +256,10 @@ describe("protocol 22 on the wire", () => {
     expect((hello({ size: odd }) as { size: object }).size).toEqual(size);
     const long = hello({ size: { ...size, cpuModel: "A".repeat(200) } }) as { size: { cpuModel: string } };
     expect(long.size.cpuModel).toHaveLength(80);
+    // Its model and kind of box: a printable name, one of three kinds.
+    const device = { model: "Mac mini", formFactor: "desktop" };
+    expect((hello({ size: { ...size, ...device } }) as { size: object }).size).toEqual({ ...size, ...device });
+    expect((hello({ size: { ...size, model: 7, formFactor: "tablet" } }) as { size: object }).size).toEqual(size);
     // Physical cores: a whole number, no more than the logical CPUs.
     expect((hello({ size: { ...size, cores: 10 } }) as { size: object }).size).toEqual({ ...size, cores: 10 });
     for (const cores of [0, 15, 2.5, "10"])

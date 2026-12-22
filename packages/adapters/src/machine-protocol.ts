@@ -324,7 +324,14 @@ export interface MachineSize {
   cores?: number;
   /** The system and its version (`macOS 26.1`, `Ubuntu 24.04`, `Windows 11`). Absent from an older runner. */
   system?: string;
+  /** Its maker's model (`Mac mini`, `ThinkPad X1 Carbon Gen 9`), where the firmware says one. Absent: older runner. */
+  model?: string;
+  /** What kind of box it is, from the model on a Mac and the firmware's chassis type elsewhere. Absent: unknown. */
+  formFactor?: FormFactor;
 }
+
+export const FORM_FACTORS = ["laptop", "desktop", "server"] as const;
+export type FormFactor = (typeof FORM_FACTORS)[number];
 
 /** A memory size as `MachineSize` says it: in GB (2^30 bytes), to 0.5. */
 export const halfGb = (bytes: number) => Math.round((bytes / 2 ** 30) * 2) / 2;
@@ -6488,6 +6495,8 @@ export function parseMachineSize(v: unknown): MachineSize | null {
   const room = parseTaskRoom(v.room);
   const cpuModel = sizeName(v.cpuModel);
   const system = sizeName(v.system);
+  const model = sizeName(v.model);
+  const formFactor = FORM_FACTORS.find((f) => f === v.formFactor);
   return {
     cpus: v.cpus,
     memoryGb: v.memoryGb,
@@ -6498,10 +6507,12 @@ export function parseMachineSize(v: unknown): MachineSize | null {
     ...(cpuModel ? { cpuModel } : {}),
     ...(inRange(v.cores, [1, v.cpus]) ? { cores: v.cores } : {}),
     ...(system ? { system } : {}),
+    ...(model ? { model } : {}),
+    ...(formFactor ? { formFactor } : {}),
   };
 }
 
-/** `MachineSize.cpuModel` and `system`: one printable line of at most 80 characters, else none. */
+/** `MachineSize.cpuModel`, `system` and `model`: one printable line of at most 80 characters, else none. */
 const sizeName = (v: unknown) => {
   const s = typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 80) : "";
   return s && /^[\p{L}\p{N}\p{P}\p{Zs}+]+$/u.test(s) ? s : undefined;

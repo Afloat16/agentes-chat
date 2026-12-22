@@ -39,6 +39,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { useHost } from "../../app";
 import type { LocalServerStatus, PhoneLink } from "../../control/local-server";
 import { useLocalServer, useNoPassword, usePending } from "../../hooks";
+import { useThisComputerShape } from "../../ui/bits";
 import { CopyDetails } from "../../ui/here";
 import { PageHead } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";
@@ -445,11 +446,11 @@ function ServerHead({
   line?: ReactNode;
   actions?: ReactNode;
 }) {
-  const host = useHost();
+  const shape = useThisComputerShape();
   return (
     <div className="dk-sx__top">
       <div className="dk-sx__head">
-        <ComputerPortrait className="dk-sx__portrait" kind={host.platform} state={screen} size={96} />
+        <ComputerPortrait className="dk-sx__portrait" kind={shape} state={screen} size={96} />
         <div className="dk-sx__headtext">
           <h2>
             <span>{title}</span>

@@ -172,6 +172,14 @@ export const Machine = z
     hostname: z.string(),
     os: z.string().openapi({ description: "`linux`, `darwin`, `windows` or `other`." }),
     arch: z.string(),
+    model: z.string().nullable().openapi({
+      description:
+        "Its maker's model (`Mac mini`), from its runner or a Mac's host name; null: unknown, or the workspace's own computer.",
+    }),
+    formFactor: z
+      .enum(["laptop", "desktop", "server"])
+      .nullable()
+      .openapi({ description: "What kind of box it is, as its runner read it; null: unknown." }),
     mode: z.enum(["system", "single"]).openapi({
       description:
         "`system`: each agent works as its own OS user, in its own folder (ADR 0057); `single`: every agent as the runner's user.",
@@ -481,6 +489,7 @@ const DeviceCode = z
     os: z.string(),
     arch: z.string(),
     hostname: z.string(),
+    model: z.string().nullable().openapi({ description: "Its maker's model (`Mac mini`), when known." }),
     version: z.string(),
     approxLocation: z.string().nullable().openapi({ description: "Roughly where the request came from, when known." }),
     createdAt: z.string(),

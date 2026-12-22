@@ -1130,8 +1130,11 @@ export function createMachineHub(deps: MachineHubDeps) {
         pausedByUserId: conn.pause?.by ?? null,
         // Protocol 10: what the machine allows (an older runner reports nothing: unknown).
         access: frame.access ?? null,
-        // Protocol 22: its size (an older runner says nothing: kept, unknown if it never did).
-        ...(frame.size ? { size: frame.size } : {}),
+        // Protocol 22: its size (an older runner says nothing: kept, unknown if it never did). Its model and kind of
+        // box are read in the background there, so a hello sent before they land keeps the last ones said.
+        ...(frame.size
+          ? { size: { model: machine.size?.model, formFactor: machine.size?.formFactor, ...frame.size } }
+          : {}),
         updatedAt: now,
       })
       .where(eq(machines.id, machine.id));

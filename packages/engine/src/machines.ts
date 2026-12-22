@@ -39,6 +39,7 @@ import { caches } from "./cache";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishOrgEvent } from "./events";
 import { untilClock } from "./format";
+import { knownModel } from "./machine-names";
 import { can, requireActiveMembership, requirePermission } from "./organizations";
 import { maySql } from "./permissions";
 import { isRightHand, RIGHT_HAND } from "./right-hand";
@@ -980,6 +981,9 @@ async function machineViews(db: Database, actorId: string, orgId: string, only?:
       hostname: managed ? "" : m.hostname,
       os: managed ? "other" : m.os,
       arch: managed ? "" : m.arch,
+      /** Its model and kind of box, which the apps draw it by; null: unknown, or the workspace's own. */
+      model: managed ? null : knownModel({ hostname: m.hostname, model: m.size?.model }) || null,
+      formFactor: managed ? null : (m.size?.formFactor ?? null),
       /** `system`: each agent works as its own OS user (ADR 0057); `single`: all as the runner's user. */
       mode: m.executors?.mode === "system" ? ("system" as const) : ("single" as const),
       runnerVersion: m.runnerVersion,

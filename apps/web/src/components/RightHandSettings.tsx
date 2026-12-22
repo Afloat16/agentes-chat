@@ -22,7 +22,7 @@ import { WORKSPACE_COMPUTER_KIND } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { usdSign } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { computerKind } from "@agenteschat/client/lib/machines";
+import { computerShape } from "@agenteschat/client/lib/machines";
 import { handleAfterRename, workspaceBudgetText } from "@agenteschat/client/lib/new-agent";
 import { planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -317,7 +317,7 @@ function RightHandComputerRow({ agent }: { agent: Agent }) {
       value: m.machineId,
       label: m.name,
       description: `${m.online ? t("rightHand.place.online") : t("rightHand.place.offline")} · ${t(placeAudienceKey(m.audience), g)}`,
-      leading: <ComputerIcon kind={computerKind(m.os)} size={16} />,
+      leading: <ComputerIcon kind={computerShape(m)} size={16} />,
     })),
   ];
   const picker =

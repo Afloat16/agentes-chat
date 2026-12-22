@@ -6462,6 +6462,9 @@ export interface Machine {
   /** `linux`, `darwin`, `windows` or `other` (`MachineOs`). */
   os: string;
   arch: string;
+  /** Its maker's model (`Mac mini`) and kind of box, which its portrait is drawn by. Null or absent: unknown. */
+  model?: string | null;
+  formFactor?: FormFactor | null;
   /** `system`: each agent works as its own OS user, in its own folder (ADR 0057). Absent on older servers: `single`. */
   mode?: "system" | "single";
   runnerVersion: string;
@@ -6731,6 +6734,9 @@ export type AdminAsk =
 /** A switch on a computer (`RunnerTools`' keys): `POST …/access/allow` turns one on, `…/access/reduce` off. */
 export type MachineTool = MachineToolName | "browser" | "desktop" | "terminal";
 
+/** What kind of box a computer is, as its runner read it. */
+export type FormFactor = "laptop" | "desktop" | "server";
+
 /** Approximate location of the computer that asked for a code (best effort, from its IP). */
 export type DeviceLocation = string | { city?: string | null; region?: string | null; country?: string | null };
 
@@ -6740,6 +6746,8 @@ export interface DeviceRequest {
   os: string;
   arch: string;
   hostname: string;
+  /** Its maker's model (`Mac mini`), which its portrait is drawn by. Null or absent (an older server): unknown. */
+  model?: string | null;
   version: string;
   approxLocation?: DeviceLocation | null;
   createdAt: string;
@@ -10600,6 +10608,9 @@ export interface ComputerDevice {
   cores?: number | null;
   /** The system and its version (`macOS 26.1`); null: an older runner or the workspace's own computer. */
   system?: string | null;
+  /** Its maker's model (`Mac mini`) and kind of box, which its portrait is drawn by. Null or absent: unknown. */
+  model?: string | null;
+  formFactor?: FormFactor | null;
   memoryGb: number | null;
   ownerUserId: string | null;
   belongsToWorkspace: boolean;

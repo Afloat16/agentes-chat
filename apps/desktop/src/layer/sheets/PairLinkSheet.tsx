@@ -15,6 +15,7 @@ import { type LinkFailure, type LinkInfo, pairWithLink, worksFor } from "../../c
 import { serverName } from "../../control/server";
 import { type PairTools, pairTools, toolsFound } from "../../control/this-mac";
 import { useOpenPrefs } from "../../hooks";
+import { useThisComputerShape } from "../../ui/bits";
 import { needsPrepare } from "../../ui/permissions";
 import { CardTitle, hintFor, PrefRow } from "../../ui/settings";
 import { ConnectArt, Sheet, SheetIcon, SheetWaiting } from "./SheetFrame";
@@ -104,6 +105,7 @@ const isFailure = (code: string): code is LinkFailure =>
 export function PairLinkSheet({ server, code, onClose }: { server: string; code: string; onClose: () => void }) {
   const { t } = useTranslation();
   const host = useHost();
+  const shape = useThisComputerShape();
   const store = useStore();
   const [state, setState] = useState<LinkState>({ kind: "checking" });
   const [asked, setAsked] = useState(0);
@@ -232,7 +234,7 @@ export function PairLinkSheet({ server, code, onClose }: { server: string; code:
     return (
       <Sheet
         screen="pairLink"
-        art={<ConnectArt org={state.org} kind={host.platform} />}
+        art={<ConnectArt org={state.org} kind={shape} />}
         title={t("desktop.pair.done", { org: state.org })}
         lead={t("desktop.pair.doneLead")}
         acts={
@@ -259,7 +261,7 @@ export function PairLinkSheet({ server, code, onClose }: { server: string; code:
   // Who made the link and where from, as one line: the picture already says it is this computer.
   const facts = <p className="dk-help dk-sh__facts">{`${info.by} · ${from}`}</p>;
   const title = t("desktop.pair.linkTitle", { org: info.org });
-  const art = <ConnectArt org={info.org} kind={host.platform} />;
+  const art = <ConnectArt org={info.org} kind={shape} />;
   if (state.kind === "waiting")
     return (
       <Sheet screen="pairLink" step={step} art={art} title={title} acts={cancel}>

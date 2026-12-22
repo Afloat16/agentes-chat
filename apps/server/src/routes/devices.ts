@@ -152,6 +152,13 @@ const Computer = z
     system: z.string().nullable().openapi({
       description: "The system and its version (`macOS 26.1`); null: an older runner or the workspace's own computer.",
     }),
+    model: z.string().nullable().openapi({
+      description: "Its maker's model (`Mac mini`), from its runner or a Mac's host name; null: unknown.",
+    }),
+    formFactor: z
+      .enum(["laptop", "desktop", "server"])
+      .nullable()
+      .openapi({ description: "What kind of box it is, as its runner read it; null: unknown." }),
     memoryGb: z.number().nullable(),
     ownerUserId: z.string().nullable(),
     belongsToWorkspace: z.boolean(),

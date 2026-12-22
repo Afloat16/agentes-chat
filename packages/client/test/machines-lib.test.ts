@@ -21,6 +21,7 @@ import {
   codexSandboxNote,
   commandInReason,
   computerKind,
+  computerShape,
   computerState,
   computerStorage,
   desktopTargetOf,
@@ -212,6 +213,20 @@ describe("connected computers helpers (ADR 0036)", () => {
     expect(computerKind("linux")).toBe("linux");
     expect(computerKind("other")).toBe("linux");
     expect(computerKind(null)).toBe("linux");
+    // The shape: a Mac by its model, a PC laptop by its kind of box; its system's own when nothing says more.
+    expect(computerShape({ os: "darwin", model: "MacBook Air" })).toBe("mac");
+    expect(computerShape({ os: "darwin", model: "Mac mini" })).toBe("macMini");
+    expect(computerShape({ os: "darwin", model: "Mac Studio" })).toBe("macStudio");
+    expect(computerShape({ os: "darwin", model: "Mac Pro" })).toBe("macStudio");
+    expect(computerShape({ os: "darwin", model: "MacBook Pro" })).toBe("mac");
+    expect(computerShape({ os: "darwin", model: "iMac" })).toBe("imac");
+    expect(computerShape({ os: "darwin", model: null, formFactor: "desktop" })).toBe("macMini");
+    expect(computerShape({ os: "darwin" })).toBe("mac");
+    expect(computerShape({ os: "windows", formFactor: "laptop" })).toBe("windowsLaptop");
+    expect(computerShape({ os: "windows", formFactor: "desktop" })).toBe("windows");
+    expect(computerShape({ os: "linux", formFactor: "laptop" })).toBe("linuxLaptop");
+    expect(computerShape({ os: "linux", formFactor: "server" })).toBe("linux");
+    expect(computerShape(null)).toBe("linux");
     expect(computerState({ online: true, paused: null })).toBe("online");
     expect(computerState({ online: false, paused: null })).toBe("offline");
     expect(computerState({ online: true, paused: { until: null } })).toBe("paused");

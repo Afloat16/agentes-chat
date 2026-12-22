@@ -43,6 +43,7 @@ import {
   codexSandboxNote,
   commandInReason,
   computerKind,
+  computerShape,
   computerState,
   egressOfflineText,
   egressViaText,
@@ -315,7 +316,7 @@ function MachinePage({ machineId }: { machineId: string }) {
     <SettingsPage title={title} largeTitle>
       <GroupedList>
         <GroupedRow
-          leading={<ComputerPortrait kind={computerKind(m.os)} state={computerState(m)} size={48} />}
+          leading={<ComputerPortrait kind={computerShape(m)} state={computerState(m)} size={48} />}
           label={state.label}
           labelTone={state.tone}
           {...(what ? { sub: what } : {})}

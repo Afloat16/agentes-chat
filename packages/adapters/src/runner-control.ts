@@ -14,6 +14,7 @@ import type {
   AccountLoginState,
   CliInstall,
   CliName,
+  FormFactor,
   InstallableCli,
   OsPermission,
   PermissionNeed,
@@ -114,6 +115,8 @@ export interface ControlStatus {
    */
   org?: { id: string; name: string; logoEtag?: string };
   machine?: { id: string; name: string };
+  /** This computer's model and kind of box (`MachineSize.model`, `formFactor`), once read; absent: older runner. */
+  device?: { model: string; formFactor?: FormFactor };
   /**
    * `unpaired`: no config yet; `connecting`/`online`/`offline`: the socket;
    * `refused`: the server closed it for good (`refusedReason`); `outdated`:

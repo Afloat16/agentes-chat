@@ -29,7 +29,7 @@ import {
 import { helpingDevices, withHelping } from "@agenteschat/client/lib/devices";
 import { clockAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { computerKind, isPaused } from "@agenteschat/client/lib/machines";
+import { computerKind, computerShape, isPaused } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { useSeat } from "@agenteschat/client/lib/seat-context";
@@ -538,7 +538,7 @@ export function ComputerStage({
         <Stage>
           <Cover
             color={color}
-            art={<ComputerPortrait kind={computerKind(machine.os)} state="offline" size={96} />}
+            art={<ComputerPortrait kind={computerShape(machine)} state="offline" size={96} />}
             text={t("agentComputer.state.offline", { computer })}
             // The head already says since when.
             help={withHelping(t, t("agentComputer.state.offlineHelpPlain", g), helping)}
