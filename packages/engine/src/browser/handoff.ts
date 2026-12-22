@@ -960,14 +960,17 @@ export function createBrowserHandoffToolSource(
     // The same computer and checks as the other browser tools: the mission's in a mission thread, else the agent's.
     async browser(ctx, run) {
       const missionMachine = (await (run?.mission?.() ?? missionOfRun(ctx)))?.machineId ?? null;
-      const s = await agentBrowserStatus(ctx.db, hub, ctx.orgId, ctx.agentId, missionMachine, ctx);
+      const s = await agentBrowserStatus(ctx.db, hub, ctx.orgId, ctx.agentId, missionMachine, {
+        ...ctx,
+        computer: run?.computer,
+      });
       return s.available
         ? { machineId: s.machineId, name: s.machineName, online: s.online }
         : { unavailable: browserUnavailableText(s) };
     },
-    async desktop(ctx) {
+    async desktop(ctx, run) {
       const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
-      const machineId = await toolMachineId(ctx.db, agent, ctx);
+      const machineId = await toolMachineId(ctx.db, agent, { ...ctx, computer: run?.computer });
       const s = machineId && hub ? await hub.status(machineId) : null;
       if (!s || s.orgId !== ctx.orgId) {
         return { unavailable: "Your desktop only runs on a connected computer, and you don't use one. Say so." };

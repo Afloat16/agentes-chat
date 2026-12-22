@@ -547,6 +547,26 @@ export async function appConversationOfRun(db: Executor, orgId: string, runId: s
   return root?.kind === "app" ? root.conversation : null;
 }
 
+/** `runAuthorityById` of a run already read: its trigger and `background` never change, who wrote into it is read now. */
+export async function authorityOfRun(
+  db: Executor,
+  { id, orgId, triggerMessageId, background }: Pick<AuthorityRun, "id" | "orgId" | "triggerMessageId" | "background">,
+): Promise<RunAuthority> {
+  const authority = await runAuthority(db, { id, orgId, triggerMessageId, background });
+  const steerable =
+    authority.kind === "unattended"
+      ? authority.reason !== "app" && !fedByWebhook(authority) && !fedByInbound(authority)
+      : authority.kind === "person" && Boolean(authority.answerOnly);
+  if (!steerable) return authority;
+  // `steeredBy` (read off the run's state copy) only for a run no person is behind yet, or only to answer.
+  const [steered] = await db
+    .select({ transcript: transcriptKeys("steeredBy") })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, id)));
+  const steeredBy = steeredByOf(steered?.transcript);
+  return steeredBy ? steeredAuthority(db, { id, orgId }, steeredBy, null) : authority;
+}
+
 /** Who is behind a run, by its id (the tool context's `runId`); unattended when the run is gone. */
 export async function runAuthorityById(db: Executor, orgId: string, runId: string): Promise<RunAuthority> {
   if (!UUID.test(runId)) return { kind: "unattended", personId: null, reason: "agent" };
@@ -559,20 +579,7 @@ export async function runAuthorityById(db: Executor, orgId: string, runId: strin
     })
     .from(agentRuns)
     .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
-  if (!run) return { kind: "unattended", personId: null, reason: "agent" };
-  const authority = await runAuthority(db, run);
-  const steerable =
-    authority.kind === "unattended"
-      ? authority.reason !== "app" && !fedByWebhook(authority) && !fedByInbound(authority)
-      : authority.kind === "person" && Boolean(authority.answerOnly);
-  if (!steerable) return authority;
-  // `steeredBy` (read off the run's state copy) only for a run no person is behind yet, or only to answer.
-  const [steered] = await db
-    .select({ transcript: transcriptKeys("steeredBy") })
-    .from(agentRuns)
-    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
-  const steeredBy = steeredByOf(steered?.transcript);
-  return steeredBy ? steeredAuthority(db, { id: runId, orgId }, steeredBy, null) : authority;
+  return run ? authorityOfRun(db, run) : { kind: "unattended", personId: null, reason: "agent" };
 }
 
 /**

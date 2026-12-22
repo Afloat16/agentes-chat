@@ -465,7 +465,8 @@ export function createPersonAppsToolSource(deps: PersonAppsToolDeps): ToolSource
       if (!definitions.some((t) => isAllowed(accessWithNeeds(granted, t).state))) return definitions;
       const g = await gate(ctx, granted, run);
       if ("refused" in g) return [];
-      if (!(await agentPersonAppsStatus(ctx.db, hub, ctx.orgId, ctx.agentId, ctx)).available) return [];
+      const at = { ...ctx, computer: run?.computer };
+      if (!(await agentPersonAppsStatus(ctx.db, hub, ctx.orgId, ctx.agentId, at)).available) return [];
       // Where every command asks a person first, so does every action in an app.
       return g.approvals
         ? definitions.map((t) => (t.name === "apps_act" ? { ...t, asksNobody: undefined } : t))

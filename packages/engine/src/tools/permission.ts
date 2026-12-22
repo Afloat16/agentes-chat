@@ -1,5 +1,5 @@
-import { and, eq, isNull, schema, sql } from "@agenteschat/db";
-import { grantBrowserProfile, onSingleModeMachine } from "../browser/profiles";
+import { and, eq, isNull, schema } from "@agenteschat/db";
+import { browserProfilesFor, grantBrowserProfile } from "../browser/profiles";
 import {
   ALL_TOOLS,
   BUILTIN_SCOPES,
@@ -11,7 +11,7 @@ import {
   mailConnectionIds,
   NOT_IN_ALL,
 } from "./scopes";
-import type { ToolContext, ToolDefinition, ToolSource } from "./types";
+import type { ListedFor, ToolContext, ToolDefinition, ToolSource } from "./types";
 
 export const REQUEST_PERMISSION_TOOL = "request_permission";
 
@@ -30,7 +30,7 @@ export interface MissingPermission {
  * through "all tools" or a write scope), and the org's connectors it has no
  * grant on at all (mailboxes and databases have their own screens).
  */
-export async function missingPermissions(ctx: Pick<ToolContext, "db" | "orgId" | "agentId">) {
+export async function missingPermissions(ctx: Pick<ToolContext, "db" | "orgId" | "agentId">, run?: ListedFor) {
   const granted = await grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId);
   const all = granted.has(grantKey(null, ALL_TOOLS));
   const out: MissingPermission[] = [];
@@ -41,6 +41,28 @@ export async function missingPermissions(ctx: Pick<ToolContext, "db" | "orgId" |
     if (all && !NOT_IN_ALL.has(scope)) continue;
     out.push({ id: scope, label: info.label, connectionId: null, scope });
   }
+  const [connections, { others }] = await Promise.all([
+    all ? [] : connectionsToGive(ctx, granted),
+    run?.profiles?.() ?? browserProfilesFor(ctx.db, ctx.orgId, ctx.agentId),
+  ]);
+  for (const c of connections) {
+    out.push({ id: `connector:${c.id}`, label: c.label, connectionId: c.id, scope: CONNECTOR_ALL });
+  }
+  for (const pr of others) {
+    out.push({
+      id: `browser-profile:${pr.id}`,
+      label: `Browser profile "${pr.name}"`,
+      connectionId: null,
+      scope: "",
+      profileId: pr.id,
+    });
+  }
+  return out;
+}
+
+/** The team's connectors the agent has no grant on at all, mailboxes and databases aside. */
+async function connectionsToGive(ctx: Pick<ToolContext, "db" | "orgId">, granted: Set<string>) {
+  const held = new Set([...granted].map((k) => k.split("|")[0]));
   const connections = await ctx.db
     .select({ id: schema.connectorConnections.id, label: schema.connectorConnections.label })
     .from(schema.connectorConnections)
@@ -52,38 +74,13 @@ export async function missingPermissions(ctx: Pick<ToolContext, "db" | "orgId" |
         isNull(schema.connectorConnections.ownerUserId),
       ),
     );
+  const free = connections.filter((c) => !held.has(c.id));
   const own = await mailConnectionIds(
     ctx.db,
     ctx.orgId,
-    connections.map((c) => c.id),
+    free.map((c) => c.id),
   );
-  const held = new Set([...granted].map((k) => k.split("|")[0]));
-  for (const c of connections) {
-    if (own.has(c.id) || held.has(c.id) || all) continue;
-    out.push({ id: `connector:${c.id}`, label: c.label, connectionId: c.id, scope: CONNECTOR_ALL });
-  }
-  const { browserProfiles: p, browserProfileGrants: g } = schema;
-  const profiles = await ctx.db
-    .select({ id: p.id, name: p.name })
-    .from(p)
-    .where(
-      and(
-        eq(p.orgId, ctx.orgId),
-        isNull(p.deletedAt),
-        onSingleModeMachine,
-        sql`not exists (select 1 from ${g} where ${g.profileId} = ${p.id} and ${g.agentId} = ${ctx.agentId})`,
-      ),
-    );
-  for (const pr of profiles) {
-    out.push({
-      id: `browser-profile:${pr.id}`,
-      label: `Browser profile "${pr.name}"`,
-      connectionId: null,
-      scope: "",
-      profileId: pr.id,
-    });
-  }
-  return out;
+  return free.filter((c) => !own.has(c.id));
 }
 
 /**
@@ -97,8 +94,8 @@ export async function missingPermissions(ctx: Pick<ToolContext, "db" | "orgId" |
 export function createPermissionToolSource(): ToolSource {
   return {
     name: "permissions",
-    async tools(ctx) {
-      const missing = await missingPermissions(ctx).catch(() => []);
+    async tools(ctx, run) {
+      const missing = await missingPermissions(ctx, run).catch(() => []);
       const labels = new Map(missing.map((m) => [m.id, m.label]));
       const tool: ToolDefinition = {
         name: REQUEST_PERMISSION_TOOL,

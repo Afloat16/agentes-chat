@@ -2507,7 +2507,7 @@ export function createSandboxToolSource(
         ctx.orgId,
         ctx.agentId,
         mission ? { machineId: mission.machineId } : place ? { machineId: place.machineId } : null,
-        ctx,
+        { ...ctx, computer: run?.computer },
       );
       const { others: devices } = rosterFacts(
         await deviceRoster(ctx.db, ctx.orgId),

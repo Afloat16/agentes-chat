@@ -166,6 +166,11 @@ export const caches = {
    * (a follow-up, CI, an approval) walks only its newest links, never the whole chain again (2 queries a link).
    */
   messageRoots: new TtlCache<unknown>(24 * 3600_000, 20_000),
+  /**
+   * Whether an agent is the workspace's right hand (`isRightHandId`): its built-in role never changes while it lives,
+   * and a reset, which ends it, forgets the workspace (`invalidateOrg`).
+   */
+  rightHands: new TtlCache<boolean>(TTL_MS, 20_000),
   /** Runs that read outside content (`runReadOutside`): only `true` is kept, since it never turns false. */
   readOutsideRuns: new TtlCache<true>(3600_000, 20_000),
   /** The workspace's devices by name (`deviceRoster`): a run's prompt and its tool lists read it once. */

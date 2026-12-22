@@ -11,6 +11,7 @@ import { recordAudit } from "./audit";
 import { accountablePerson, fedByRoutine, fedByWebhook, personOfMessage, runAuthorityById } from "./authority";
 import type { BrainUnavailability, ModelScope } from "./brains/select";
 import { isComputerBrain } from "./brains/types";
+import { caches } from "./cache";
 import { ForbiddenError } from "./errors";
 import type { ModelGateway } from "./gateway";
 import type { MachineStatus } from "./machine-hub";
@@ -239,11 +240,13 @@ export const RIGHT_HAND_EDITABLE: ReadonlySet<string> = new Set([
 
 /** Whether `agentId` is the workspace's right hand, for a caller that holds only its id. */
 export async function isRightHandId(db: Executor, orgId: string, agentId: string) {
-  const [row] = await db
-    .select({ builtin: agents.builtin })
-    .from(agents)
-    .where(and(eq(agents.orgId, orgId), eq(agents.id, agentId)));
-  return isRightHand(row);
+  return caches.rightHands.getOrLoad(`${orgId}:${agentId}`, async () => {
+    const [row] = await db
+      .select({ builtin: agents.builtin })
+      .from(agents)
+      .where(and(eq(agents.orgId, orgId), eq(agents.id, agentId)));
+    return isRightHand(row);
+  });
 }
 
 /** Refuses `what` for the right hand: archived, deleted. */

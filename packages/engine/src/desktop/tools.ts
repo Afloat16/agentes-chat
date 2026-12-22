@@ -588,7 +588,8 @@ export function createDesktopToolSource(deps: DesktopToolDeps): ToolSource {
       if (!definitions.some((t) => isAllowed(accessWithNeeds(granted, t).state))) return definitions;
       const gate = await gateOf(ctx, granted, run);
       if ("refused" in gate) return [];
-      if (!(await agentDesktopUseStatus(ctx.db, hub, ctx.orgId, ctx.agentId, ctx)).available) return [];
+      const at = { ...ctx, computer: run?.computer };
+      if (!(await agentDesktopUseStatus(ctx.db, hub, ctx.orgId, ctx.agentId, at)).available) return [];
       // Where every command asks a person first, so does driving the desktop.
       return gate.approvals
         ? definitions.map((t) => (t.name === "desktop_do" ? { ...t, sensitive: true } : t))

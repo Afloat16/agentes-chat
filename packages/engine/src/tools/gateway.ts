@@ -32,6 +32,7 @@ import {
 } from "../approval-rules";
 import { type AgentOwnerFields, NO_OWNER, OWNER_COLUMNS } from "../audience";
 import {
+  authorityOfRun,
   fedByRoutine,
   fedByWebhook,
   MAX_AUTHORITY_CHAIN,
@@ -42,6 +43,7 @@ import {
   UUID,
 } from "../authority";
 import { type CostKind, costlyGate, costlyKind, LONG_STEPS, unrequested } from "../brakes";
+import { browserProfilesFor } from "../browser/profiles";
 import { SEND_DM_TOOL } from "../chat-tools";
 import { CODE_SESSION_HIDDEN_TOOLS } from "../code-session-tools";
 import {
@@ -73,6 +75,7 @@ import { localizePlaces, namesPlace, place } from "../places";
 import { connectorToolUsed, productEventsOn } from "../product-events";
 import { lineLocale, relayedRefusal, routineCreatorOf } from "../requester";
 import { isRightHand, RIGHT_HAND_NOT_OFFERED } from "../right-hand";
+import { toolMachineId } from "../right-hand-seats";
 import { type RoutineBrief, routineBriefOf } from "../routine-brief";
 import { keysOfCall, RUN_CODE_TOOL, routineKeysAllowed, routineKeysKind } from "../routine-keys";
 import type { RunRow } from "../run-state";
@@ -672,8 +675,10 @@ async function costOf(ctx: ToolContext, name: string, input: Record<string, unkn
 }
 
 /** Who is behind the call's run (ADR 0053). Null for a mission task's call: no run, the mission's own gates. */
-const authorityOf = (ctx: ToolContext): Promise<RunAuthority | null> =>
-  ctx.runId ? runAuthorityById(ctx.db, ctx.orgId, ctx.runId) : Promise.resolve(null);
+const authorityOf = (ctx: ToolContext): Promise<RunAuthority | null> => {
+  if (ctx.readRun) return authorityOfRun(ctx.db, ctx.readRun);
+  return ctx.runId ? runAuthorityById(ctx.db, ctx.orgId, ctx.runId) : Promise.resolve(null);
+};
 
 const ALLOWED: PolicyDecision = { action: "allow" };
 const policyFor = (
@@ -821,18 +826,23 @@ export function createToolGateway(deps: {
 
   /**
    * Every source's tools, by name. `authority`: who is behind the run, as this listing or call reads it anyway, handed
-   * to the sources (`ListedFor`) so none reads the run again. `claimed`: the run itself, when the caller just claimed it.
+   * to the sources (`ListedFor`) so none reads the run again. `claimed`: the run itself, when the caller just read it.
    */
   async function allTools(ctx: ToolContext, authority?: Promise<RunAuthority | null>, claimed?: RunRow) {
     const byName = new Map<string, ToolDefinition>();
     let mission: ReturnType<typeof missionOfRun> | undefined;
     let sandbox: ReturnType<typeof getSandboxSettings> | undefined;
+    let profiles: ReturnType<typeof browserProfilesFor> | undefined;
+    let computer: ReturnType<typeof toolMachineId> | undefined;
     const run: ListedFor | undefined = authority
       ? {
           authority,
           claimed,
           mission: () => (mission ??= missionOfRun(ctx)),
           sandbox: () => (sandbox ??= getSandboxSettings(ctx.db, ctx.orgId)),
+          profiles: () => (profiles ??= browserProfilesFor(ctx.db, ctx.orgId, ctx.agentId)),
+          computer: () =>
+            (computer ??= getAgentCached(ctx.db, ctx.orgId, ctx.agentId).then((a) => toolMachineId(ctx.db, a, ctx))),
         }
       : undefined;
     // Sources are independent reads: all run at once, and the merge below keeps their order.
@@ -878,7 +888,7 @@ export function createToolGateway(deps: {
    * Every tool this agent may call now: every source, filtered by granted scopes and by the run's
    * policy (a refused tool isn't listed), by name. Tools that ask a person carry the required `why`.
    * `heldBack` collects the names its scopes grant that the run's policy refused. `claimed`: the run and who is
-   * behind it, from the executor that just claimed it, which nobody else writes to.
+   * behind it, from the executor that just claimed it or the bridge that just read it.
    */
   async function granted(
     ctx: ToolContext,
@@ -892,17 +902,18 @@ export function createToolGateway(deps: {
     return grantedFor(ctx, await behind, all, heldBack);
   }
 
-  /** `known`: this call's `allTools`. */
+  /** `known`: this call's `allTools`. `asks`: its `levelAndWholeToolRules`, when the call read them already. */
   async function grantedFor(
     ctx: ToolContext,
     authority: RunAuthority | null,
     known: Map<string, ToolDefinition> | Promise<Map<string, ToolDefinition>>,
     heldBack?: string[],
+    asks?: Awaited<ReturnType<typeof levelAndWholeToolRules>>,
   ): Promise<ToolDefinition[]> {
     const [keys, all, [level, rules], decides] = await Promise.all([
       grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId),
       known,
-      levelAndWholeToolRules(ctx, Boolean(authority)),
+      asks ?? levelAndWholeToolRules(ctx, Boolean(authority)),
       creatorDecides(ctx, authority),
     ]);
     // Rules are kept, and read by a call, only at "Só o que é arriscado" (`rememberKinds`).
@@ -973,8 +984,8 @@ export function createToolGateway(deps: {
    * (`ctx.loadedGroups`, ADR 0043) the groups not loaded behind `find_tools` /
    * `use_tool` (tools/directory.ts).
    */
-  async function list(ctx: ToolContext): Promise<ToolDefinition[]> {
-    return presentTools(await granted(ctx), isSensitive, ctx.loadedGroups);
+  async function list(ctx: ToolContext, read?: Parameters<typeof granted>[2]): Promise<ToolDefinition[]> {
+    return presentTools(await granted(ctx, undefined, read), isSensitive, ctx.loadedGroups);
   }
 
   /** A connector's call counts toward its usage (ADR 0103), whatever it returned. `approvalsGiven` 1: an approved one. */
@@ -1657,10 +1668,10 @@ export function createToolGateway(deps: {
       // Who is behind the run decides what it may do: listing already hid refused tools, this is the call. Read once,
       // for the sources too.
       const behind = authorityOf(ctx);
-      const [all, authority, level, sealed] = await Promise.all([
-        allTools(ctx, behind),
+      const [all, authority, [level, rules], sealed] = await Promise.all([
+        allTools(ctx, behind, ctx.readRun),
         behind,
-        approvalsLevelOf(ctx.db, ctx.orgId, ctx.agentId),
+        levelAndWholeToolRules(ctx, ctx.runId !== ""),
         ctx.runId ? runConfidentiality(ctx.db, ctx.orgId, ctx.runId) : null,
       ]);
       // The caller's own context hears it too: where the run posts next follows its thread (`replyThreadOf`).
@@ -1699,7 +1710,7 @@ export function createToolGateway(deps: {
       let directoryTool: ToolDefinition | undefined;
       let unknownInDirectory: string | null = null;
       if (!all.has(call.name)) {
-        const usable = await grantedFor(ctx, authority, all);
+        const usable = await grantedFor(ctx, authority, all, undefined, [level, rules]);
         const blocked = async () => {
           const [tools, connectors] = await Promise.all([
             notAllowed(ctx, authority, all).catch(() => []),
@@ -2362,7 +2373,8 @@ export function createToolGateway(deps: {
             : null;
         return askPerson(why, own ?? remember);
       }
-      const runCtx: ToolContext = { ...ctx, toolUseId: call.toolUseId };
+      // `readRun` ends here: a tool may work for minutes and call others, which read the run as it then is.
+      const runCtx: ToolContext = { ...ctx, toolUseId: call.toolUseId, readRun: undefined };
       // Our own tools only (`schedule_action`), never a connected server's.
       if (!tool.connectionId) runCtx.prepareAhead = (request) => prepareAhead(runCtx, authority, request);
       let output = withRepo(await run(tool, call.input, runCtx));
