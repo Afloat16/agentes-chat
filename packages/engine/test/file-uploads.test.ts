@@ -282,6 +282,18 @@ describe("a bucket's finish cut short after the parts were joined", () => {
     expect((await finish(id, d)).content).toMatchObject({ text: "inteiro" });
   });
 
+  test("says every part came to an app that goes on with it", async () => {
+    const { d, id, key, objects, state } = await joined();
+    const received = () => getFileUpload(d, mine(), f.org.id, id).then((up) => up.received);
+    expect(await received()).toEqual([1]);
+    state.down = true;
+    await expect(received()).rejects.toMatchObject({ name: "StorageError" });
+    state.down = false;
+    // Neither the parts nor the object: the app is told to start again.
+    objects?.delete(key);
+    expect(await codeOf(received())).toBe("upload.not_found");
+  });
+
   test("is given up only when the object isn't there either", async () => {
     const { d, id, key, objects } = await joined();
     objects?.delete(key);

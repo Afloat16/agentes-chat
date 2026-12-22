@@ -208,7 +208,14 @@ export async function getFileUpload(deps: ArtifactDeps, owner: UploadOwner, orgI
     size: partLength(row, i + 1),
     etag: "",
   }));
-  return viewOf(store, row, row.status === "open" ? await store.parts.list(atStore(row)) : all);
+  if (row.status !== "open") return viewOf(store, row, all);
+  const received = await store.parts.list(atStore(row)).catch(async (error: unknown) => {
+    if (!storeGone(error)) throw error;
+    // A finish cut short after the parts were joined: nothing is left to send, only the finish to ask for again.
+    if (await isStored(store, row.blobKey)) return all;
+    throw notFound();
+  });
+  return viewOf(store, row, received);
 }
 
 /** Links that take these parts straight to the bucket; null where the store signs none (they come through us). */
