@@ -138,21 +138,35 @@ function shownValue(v: unknown) {
  * case and a closing period aside), every number within `NUMBER_TOLERANCE` of the other, every flag the same.
  */
 export function widgetDataDiff(mine: unknown, theirs: unknown, max = 5): string[] {
-  const out: string[] = [];
+  return compareWidgetData(mine, theirs, max).map((d) => d.detail);
+}
+
+/** Only the category survives settlement. A trial may show the differences to the agent that just made the update. */
+export function widgetMismatch(mine: unknown, theirs: unknown) {
+  return compareWidgetData(mine, theirs, 1)[0]?.kind;
+}
+
+type WidgetMismatch = "widget_number" | "widget_text" | "widget_structure" | "widget_note";
+
+function compareWidgetData(mine: unknown, theirs: unknown, max: number) {
+  const out: { kind: WidgetMismatch; detail: string }[] = [];
   const walk = (a: unknown, b: unknown, path: string) => {
     if (out.length >= max) return;
     const at = path || "data";
+    const differ = (kind: WidgetMismatch) => {
+      out.push({ kind: path === "note" ? "widget_note" : kind, detail: `${at}: ${shownValue(a)} vs ${shownValue(b)}` });
+    };
     if (typeof a === "number" && typeof b === "number") {
-      if (!near(a, b)) out.push(`${at}: ${shownValue(a)} vs ${shownValue(b)}`);
+      if (!near(a, b)) differ("widget_number");
       return;
     }
     if (typeof a === "string" && typeof b === "string") {
-      if (words(a) !== words(b)) out.push(`${at}: ${shownValue(a)} vs ${shownValue(b)}`);
+      if (words(a) !== words(b)) differ("widget_text");
       return;
     }
     if (Array.isArray(a) && Array.isArray(b)) {
       if (a.length !== b.length) {
-        out.push(`${at}: ${a.length} items vs ${b.length}`);
+        out.push({ kind: "widget_structure", detail: `${at}: ${a.length} items vs ${b.length}` });
         return;
       }
       for (const [i, x] of a.entries()) walk(x, b[i], `${path}[${i}]`);
@@ -169,7 +183,7 @@ export function widgetDataDiff(mine: unknown, theirs: unknown, max = 5): string[
       }
       return;
     }
-    if (a !== b) out.push(`${at}: ${shownValue(a)} vs ${shownValue(b)}`);
+    if (a !== b) differ("widget_structure");
   };
   walk(mine, theirs, "");
   return out;

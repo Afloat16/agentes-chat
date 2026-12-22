@@ -6125,7 +6125,7 @@
                 },
                 "code": {
                   "type": ["string", "null"],
-                  "description": "An error's, or a tool result's own (`tool.unknown`, `tool.invalid_input`, `tool.failed`, `tool.not_allowed`…). On an error whose `reason` is `no_ai`: why the run had nothing to think with, one of `no_key`, `not_signed_in`, `no_computer`, `cli_missing`, `computer_away`, `computer_failed`, `cli_failed`, `plan_limit`, `model_limit`, `model_region`, `model_off`, `plan_inactive`, `commands_off`, `plan_not_shared`, `plans_not_yours`, `runner_outdated`, `plan_tools`, `account_on_hold`, `plan_hold`, `plan_unattended`; null on a run from before the server kept it. On an error whose `reason` is `brain_stalled` (the computer stopped the CLI after it said nothing for too long): where it was, `model` (waiting for the model's answer), `tool` (in one of its own tools, `tool`) or `compacting`. On an error whose `reason` is `brain_refused` (the CLI refused a call of its own before it ran or reached the bridge): who refused it, `auto_review` (Codex's automatic approval review) or `codex` (Codex itself, as an MCP call it declined)."
+                  "description": "A script trial or firing uses the form `script.<phase>.<result>`, such as `script.trial.differs`, `script.shadow.widget_note` or `script.active.report`. Other codes are an error's or a tool result's own (`tool.unknown`, `tool.invalid_input`, `tool.failed`, `tool.not_allowed`…). On an error whose `reason` is `no_ai`: why the run had nothing to think with, one of `no_key`, `not_signed_in`, `no_computer`, `cli_missing`, `computer_away`, `computer_failed`, `cli_failed`, `plan_limit`, `model_limit`, `model_region`, `model_off`, `plan_inactive`, `commands_off`, `plan_not_shared`, `plans_not_yours`, `runner_outdated`, `plan_tools`, `account_on_hold`, `plan_hold`, `plan_unattended`; null on a run from before the server kept it. On an error whose `reason` is `brain_stalled` (the computer stopped the CLI after it said nothing for too long): where it was, `model` (waiting for the model's answer), `tool` (in one of its own tools, `tool`) or `compacting`. On an error whose `reason` is `brain_refused` (the CLI refused a call of its own before it ran or reached the bridge): who refused it, `auto_review` (Codex's automatic approval review) or `codex` (Codex itself, as an MCP call it declined)."
                 },
                 "errorClass": {
                   "type": ["string", "null"],
@@ -8804,6 +8804,63 @@
                   "type": "boolean",
                   "description": "On. Off: paused by a person, or by itself (`pausedReason`)."
                 },
+                "scriptsAllowed": {
+                  "type": "boolean",
+                  "description": "Whether people allow a script for this routine."
+                },
+                "script": {
+                  "type": ["object", "null"],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": ["shadow", "active", "retired"]
+                    },
+                    "agreements": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Confirmed comparisons during validation."
+                    },
+                    "failuresInRow": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "finished": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Firings this version completed on its own while active."
+                    },
+                    "escalated": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Firings this version handed to the agent while active."
+                    },
+                    "retiredReason": {
+                      "type": ["string", "null"],
+                      "enum": ["failing", "disagreed", "edited", "agent_changed", "replaced", "undone", "off", null]
+                    },
+                    "sourceRunId": {
+                      "type": ["string", "null"],
+                      "format": "uuid",
+                      "description": "The agent run that proposed it."
+                    },
+                    "lastAttemptRunId": {
+                      "type": ["string", "null"],
+                      "format": "uuid",
+                      "description": "The latest run that tried this version. Its trace carries the result, even for an older firing."
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "agreements",
+                    "failuresInRow",
+                    "finished",
+                    "escalated",
+                    "retiredReason",
+                    "sourceRunId",
+                    "lastAttemptRunId"
+                  ],
+                  "description": "The latest script and its progress, without code, state or widget data."
+                },
                 "pausedReason": {
                   "type": ["string", "null"],
                   "description": "Why it paused itself, as a code."
@@ -8900,6 +8957,8 @@
                 "timezone",
                 "event",
                 "active",
+                "scriptsAllowed",
+                "script",
                 "pausedReason",
                 "target",
                 "nextRunAt",

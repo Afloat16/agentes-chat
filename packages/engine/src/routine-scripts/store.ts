@@ -4,7 +4,7 @@ import type { Judge } from "../judge";
 import { ruleOccurrences, type ScheduleRule } from "../rrule";
 import { firingReportVerdict, type ReportVerdict } from "./compare";
 import { lockScriptDelivery, lockScriptWork } from "./guards";
-import { ownUpdate, widgetDataDiff, widgetFingerprint } from "./widget";
+import { ownUpdate, widgetFingerprint, widgetMismatch } from "./widget";
 
 /**
  * A routine's script on record (ADR 0317 §3, §4): saving a proposal, the mode each scheduled firing runs it in, what a
@@ -26,7 +26,7 @@ export const RETIRE_AFTER_FAILURES = 3;
 
 /** Why a script was retired, a code the app translates. */
 export const RETIRE_REASONS = [
-  /** It failed: once in shadow, `RETIRE_AFTER_FAILURES` times in a row while active. */
+  /** It broke in shadow, or reached the consecutive failure limit. */
   "failing",
   /** Its ending didn't match the agent's in shadow or at a recheck. */
   "disagreed",
@@ -325,7 +325,7 @@ export async function widgetChanged(
 
 /**
  * Record the attempt. Active reports already committed their cursor with delivery. Other successful endings
- * only propose a cursor until the routine closes. Failures retire immediately so the agent can repair them.
+ * only propose a cursor until the routine closes. A failed read may recover on the next scheduled firing.
  * A stale silence must hand the firing to the agent.
  */
 export async function recordFiring(
@@ -337,6 +337,8 @@ export async function recordFiring(
     mode: ScriptMode;
     outcome: ScriptOutcome;
     code?: string;
+    /** A read failed in the host, as distinct from a script ignoring the source or throwing its own error. */
+    readFailed?: boolean;
     calls: number;
     choices: number;
     ms: number;
@@ -408,7 +410,9 @@ export async function recordFiring(
         ),
       )
       .returning({ failures: routineScripts.failuresInRow });
-    if (row && (mode === "shadow" || row.failures >= RETIRE_AFTER_FAILURES)) {
+    // A failed answer throws a ToolError in the VM. A rejected host call throws a plain Error there.
+    const failedRead = input.readFailed && (input.code === "script.tool" || input.code === "script.threw");
+    if (row && ((mode === "shadow" && !failedRead) || row.failures >= RETIRE_AFTER_FAILURES)) {
       await retireScript(
         tx,
         { orgId: script.orgId, routineId: script.routineId, reason: "failing", scriptId: script.id },
@@ -494,19 +498,28 @@ export async function settleFiring(
     const current = !!script && (!pending || (script.lastRunAt?.toISOString() ?? null) === pending.previous);
     const target = run.target as { type?: unknown; widgetId?: unknown };
     let verdict: Settled["verdict"] = null;
-    if (incompatible && !active) verdict = "disagreed";
+    let mismatch: RoutineRunScript["mismatch"];
+    if (incompatible && !active) mismatch = "agent_action";
     else if (!active && completed && current && (line.outcome === "report" || line.outcome === "silent")) {
       if (target.type === "widget") {
         const theirs =
           data && typeof target.widgetId === "string"
             ? await ownUpdate(tx, ended.orgId, target.widgetId, ended.routineRunId)
             : null;
-        if (theirs && data) verdict = widgetDataDiff(data, theirs, 1).length === 0 ? "agreed" : "disagreed";
+        if (theirs && data) {
+          mismatch = widgetMismatch(data, theirs);
+          if (!mismatch) verdict = "agreed";
+        }
       } else {
         const reported = line.outcome === "report";
-        if (reported !== (ended.status === "reported")) verdict = "disagreed";
+        if (reported !== (ended.status === "reported")) mismatch = "delivery";
         else verdict = reported ? (message === held ? said : null) : "agreed";
+        if (verdict === "disagreed") mismatch = "report";
       }
+    }
+    if (mismatch) {
+      verdict = "disagreed";
+      kept.mismatch = mismatch;
     }
     await tx
       .update(routineRuns)

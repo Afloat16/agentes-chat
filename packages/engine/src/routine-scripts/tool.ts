@@ -8,6 +8,7 @@ import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../too
 import { untrustedBlock } from "../untrusted";
 import { agentReport, compareReports } from "./compare";
 import { scriptWork } from "./guards";
+import { widgetRepair } from "./repair";
 import { handedOver, scriptableBrief, scriptableRoutine, scriptHost } from "./run";
 import { checkScript, runScript, SCRIPT_LIMITS, ScriptError, type ScriptRun } from "./sandbox";
 import {
@@ -121,7 +122,11 @@ async function offeredIn(ctx: ToolContext, routine: ScriptRoutine): Promise<bool
   if (routine.live && routine.live.status !== "active") return false;
   if ((await handedOver(ctx.db, ctx.orgId, ctx.runId)) !== null) return true;
   if (routine.live) return false;
-  return askable(ctx.db, routine.routine, new Date());
+  const now = new Date();
+  if (await askable(ctx.db, routine.routine, now)) return true;
+  return !!(
+    routine.widget && (await widgetRepair(ctx.db, routine.routine, routine.widget.fingerprint, ctx.runId, now, "offer"))
+  );
 }
 
 /** Which tool a firing is offered: a routine's, or a widget's (its own words). */

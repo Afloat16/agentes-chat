@@ -295,6 +295,17 @@ export interface RoutineRunScript {
    * for an escalation, a failure, an agent that didn't finish, or two reports nobody could tell apart or alike.
    */
   verdict?: "agreed" | "disagreed";
+  /** What disagreed, without a field path, a value, the report or any other content. Absent on older runs. */
+  mismatch?:
+    | "widget_note"
+    | "widget_number"
+    | "widget_text"
+    | "widget_structure"
+    | "agent_action"
+    | "delivery"
+    | "report";
+  /** The one scheduled agent run offered an early repair of this failed shadow proof. */
+  repairRunId?: string;
   /** Until the firing closes, its proposed cursor and the cursor it was computed from. Never sent to clients. */
   pending?: { previous: string | null; readAt: string; state: Record<string, unknown> };
   /** An inconclusive proof is settled once too. */
@@ -395,7 +406,7 @@ export const routineScripts = pgTable(
     status: text().notNull().default("shadow"),
     /** Confirmed agreements with the agent while in shadow. */
     agreements: integer().notNull().default(0),
-    /** Consecutive failures or inconclusive comparisons. An execution error in shadow retires it at once. */
+    /** Consecutive failures or inconclusive comparisons, including failed reads in shadow. */
     failuresInRow: integer().notNull().default(0),
     /** While active: firings it finished alone, and firings it handed to the agent. */
     finished: integer().notNull().default(0),

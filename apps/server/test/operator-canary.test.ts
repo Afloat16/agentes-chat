@@ -167,6 +167,10 @@ const PLACES: [what: string, table: string, value: string, where?: string][] = [
   ["a question's text", "agent_questions", "text"],
   ["a routine's instructions", "routines", "prompt"],
   ["a routine's name", "routines", "name"],
+  ["a routine script's source", "routine_scripts", "code"],
+  ["a routine script's summary", "routine_scripts", "summary"],
+  ["a routine script's memory", "routine_scripts", "state::text"],
+  ["a held widget result", "routine_runs", "script->'data'->>'note'"],
   ["a credential", "provider_credentials", "secret_ciphertext"],
   ["a connection's credential", "connector_connections", "secret_ciphertext"],
   ["a session", "sessions", "token"],
@@ -765,6 +769,23 @@ beforeAll(async () => {
       pausedReason: "creator_no_access",
     })
     .returning({ id: schema.routines.id });
+  const scriptId = crypto.randomUUID();
+  await db.insert(schema.routineScripts).values({
+    id: scriptId,
+    orgId,
+    agentId,
+    routineId: routine?.id ?? "",
+    code: "canary code",
+    summary: "canary summary",
+    state: { last: "canary-state" },
+    tools: ["canary-tool"],
+    widgetFingerprint: "canary-widget",
+    status: "retired",
+    retiredReason: "canary",
+  });
+  await addRunStep(db, run, "context", {
+    routineScript: { scriptId, mode: "shadow", outcome: "report", error: "canary-error" },
+  });
   await db.insert(schema.routineRuns).values({
     orgId,
     routineId: routine?.id ?? "",
@@ -776,6 +797,7 @@ beforeAll(async () => {
     event: { body: "canary event" },
     dedupeKey: "canary-delivery",
     agentRunId: run.id,
+    script: { scriptId, mode: "shadow", outcome: "report", calls: 1, ms: 10, data: { note: "canary-widget" } },
   });
   await db.insert(schema.agentConsultations).values({
     orgId,

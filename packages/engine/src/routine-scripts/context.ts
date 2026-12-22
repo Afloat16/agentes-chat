@@ -1,7 +1,8 @@
-import { and, count, type Executor, eq, gt, isNull, lt, or, schema, sql } from "@agenteschat/db";
+import { and, count, type Executor, eq, gt, isNull, schema, sql } from "@agenteschat/db";
 import type { RoutineBrief } from "../routine-brief";
 import { untrustedBlock } from "../untrusted";
 import { scriptWork } from "./guards";
+import { widgetRepair } from "./repair";
 import { handedOver, scriptableBrief, scriptableRoutine } from "./run";
 import {
   askable,
@@ -107,7 +108,7 @@ async function proposedIn(db: Executor, orgId: string, runId: string) {
  * The question a routine's run reads once its firing's work is done (ADR 0317 §1), or null. Asked in the firing's
  * prompt, an agent on a computer finished the work and ended without deciding (its turn is the work); asked after it,
  * the work is fresh and the question is the only thing left. Only on a routine a script could do that fires often, with
- * no live script, none retired lately for a cause that still holds, and not asked in `SCRIPT_ASK_AGAIN` (`askable`); a
+ * no live script, due for an ordinary invitation (`askable`) or reserved for one early widget repair. A
  * widget's only once its agent updated it in this run, and only a widget a script may redo (`scriptableWidget`). The
  * ask is claimed on the routine (`script_asked_at`), so two firings never both ask.
  */
@@ -133,9 +134,11 @@ export async function scriptAsk(
     (!widget.eligible || !(await ownUpdate(db, input.orgId, widget.row.id, brief.routineRunId, input.runId)))
   )
     return null;
-  if (!(await askable(db, routine, now))) return null;
+  const ordinary = await askable(db, routine, now);
+  const repair =
+    !ordinary && widget ? await widgetRepair(db, routine, widget.fingerprint, input.runId, now, "ask") : null;
+  if (!ordinary && !repair) return null;
   if (await requiresAgent(db, input.orgId, input.runId)) return null;
-  const askedBefore = new Date(now.getTime() - SCRIPT_ASK_AGAIN);
   const [claimed] = await db
     .update(routines)
     .set({ scriptAskedAt: now })
@@ -143,15 +146,23 @@ export async function scriptAsk(
       and(
         eq(routines.orgId, input.orgId),
         eq(routines.id, routine.id),
-        or(isNull(routines.scriptAskedAt), lt(routines.scriptAskedAt, askedBefore)),
+        eq(routines.agentId, input.agentId),
+        eq(routines.active, true),
+        eq(routines.scriptsAllowed, true),
+        isNull(routines.deletedAt),
+        routine.scriptAskedAt ? eq(routines.scriptAskedAt, routine.scriptAskedAt) : isNull(routines.scriptAskedAt),
       ),
     )
     .returning({ id: routines.id });
   if (!claimed) return null;
-  const last = await latestScript(db, input.orgId, routine.id);
+  const last = repair ? null : await latestScript(db, input.orgId, routine.id);
   const reason = last?.retiredReason as RetireReason | undefined;
   const why = widget ? WIDGET_RETIRED_WHY : RETIRED_WHY;
-  const lastWent = reason ? `\nYour last script for it was retired: ${why[reason] ?? reason}.` : "";
+  const lastWent = repair
+    ? `\nThe previous script was retired during validation because ${repair}. Use this fresh update to propose a corrected script only if it can reproduce the result from its reads. Never hard-code today's data.`
+    : reason
+      ? `\nYour last script for it was retired: ${why[reason] ?? reason}.`
+      : "";
   if (widget)
     return `# A script for this widget
 This update is done. This turn is about the widget itself: what you write now is no part of this update's record, and nobody reads it as one. It has your agentes.chat tools and nothing else: no terminal, no files.
