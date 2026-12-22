@@ -35,6 +35,8 @@ import {
   listNotifications,
   MACHINE_CONTROL_TOPIC,
   MACHINE_DISCONNECTS_KEPT,
+  MAX_MESSAGE_LENGTH,
+  MAX_RESULT_CHARS,
   MachineDroppedError,
   type MachineHub,
   MachineOfflineError,
@@ -533,6 +535,24 @@ describe("a runner that dies mid-request (brain turns never stay working)", () =
     await second.frame(call);
     await until(() => second.sent.filter((s) => s.type === "mcp.result").length === 2, "a later copy's answer");
     expect(runs).toBe(1);
+  });
+
+  test("what people wrote after a full tool result reaches the turn whole, on the first answer and a copy", async () => {
+    f = await setup({ machines: true });
+    const hub = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-w", rpcPollMs: 10 });
+    hubs.push(hub);
+    // The longest result the gateway passes on, then a message of the longest kind and a short one.
+    const text = `${"r".repeat(MAX_RESULT_CHARS)}\n\n${"m".repeat(MAX_MESSAGE_LENGTH)}\n\nplease stop`;
+    hub.setMissionHooks({ mcp: async () => ({ ok: true, text }) });
+    const paired = await pair();
+    const runner = fakeRunner(hub);
+    await runner.hello(paired.token);
+    const answers = () => runner.sent.filter((s) => s.type === "mcp.result") as { text?: string }[];
+    for (const n of [1, 2]) {
+      await runner.frame({ type: "mcp.call", callId: "call-w", taskId: "t", tool: "read_log", args: {} });
+      await until(() => answers().length === n, `answer ${n}`);
+      expect(answers().at(-1)?.text === text).toBe(true);
+    }
   });
 
   test("a copy whose first run died with its server hears soon that it was cut off, and nothing runs again", async () => {
