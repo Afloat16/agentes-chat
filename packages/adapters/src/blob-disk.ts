@@ -1,13 +1,18 @@
-import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { copyFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { type BlobStore, StorageError } from "./blob";
+
+/** A save still under `.tmp` after this long is one a stopped server never finished. */
+const ABANDONED_MS = 60 * 60_000;
 
 /**
  * Platform storage in a folder on this server's disk (`FILES_DIR`), for a
  * self-hosted server without a bucket. Each object is the file at its key,
  * with its content type in a `.type` file beside it (no stored key ends in
- * `.type`). Can't sign URLs: downloads are streamed by the server after its
- * checks.
+ * `.type`). A file is written whole under `.tmp`, then renamed to its key, so a
+ * server killed mid-save leaves the old file or none. Can't sign URLs:
+ * downloads are streamed by the server after its checks.
  */
 export function createDiskBlobStore(root: string): BlobStore {
   const base = resolve(root);
@@ -22,6 +27,26 @@ export function createDiskBlobStore(root: string): BlobStore {
   const partsOf = (key: string) => `${pathOf(key)}.parts`;
   const gone = (error: unknown) => (missing(error) ? new StorageError("not_found", "no such upload") : error);
   const PART = /^p(\d+)$/;
+  const temporary = join(base, ".tmp");
+  let sweptAt = 0;
+  /** By age, not at start: a deploy's old server may still be saving into the same folder. */
+  const sweep = async () => {
+    const now = Date.now();
+    if (now - sweptAt < ABANDONED_MS) return;
+    sweptAt = now;
+    for (const name of await readdir(temporary)) {
+      const path = join(temporary, name);
+      // Another server may have just renamed or removed it.
+      const file = await stat(path).catch(() => null);
+      if (file && now - file.mtimeMs > ABANDONED_MS) await rm(path, { force: true });
+    }
+  };
+  /** A folder inside the files folder may be on another disk (a mount, a link), where a rename can't reach. */
+  const place = (from: string, to: string) =>
+    rename(from, to).catch((error) => {
+      if ((error as { code?: string }).code !== "EXDEV") throw error;
+      return copyFile(from, to);
+    });
   return {
     kind: "disk",
     parts: {
@@ -87,8 +112,19 @@ export function createDiskBlobStore(root: string): BlobStore {
       const path = pathOf(key);
       // Readable by the server's user alone: other accounts on the host never see uploads.
       await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-      await writeFile(path, body, { mode: 0o600 });
-      await writeFile(`${path}.type`, contentType, { mode: 0o600 });
+      await mkdir(temporary, { recursive: true, mode: 0o700 });
+      // A leftover that can't be removed never stops a save.
+      await sweep().catch(() => {});
+      const saving = join(temporary, randomUUID());
+      try {
+        await writeFile(saving, body, { mode: 0o600 });
+        await writeFile(`${saving}.type`, contentType, { mode: 0o600 });
+        // The type first: `stream` serves whatever file is at the key.
+        await place(`${saving}.type`, `${path}.type`);
+        await place(saving, path);
+      } finally {
+        await Promise.all([rm(saving, { force: true }), rm(`${saving}.type`, { force: true })]);
+      }
     },
     async get(key) {
       const path = pathOf(key);
