@@ -7,7 +7,7 @@ import { cliVersionAtLeast } from "./plans";
  * publishes none, the one we took when pinning it). A runner runs the person's own copy at this version or newer;
  * otherwise it fetches this build on demand, checks the hash, keeps it in its own folder and runs that one, never
  * touching the person's. `scripts/cli-pins.ts` rewrites the list from the vendors' latest stable releases (the
- * `cli-pins` workflow, daily, as a pull request).
+ * `cli-pins` workflow says daily, in one issue, when it is behind).
  */
 /**
  * The seven coding CLIs, and Git for Windows' portable build (`git`), which Claude Code needs on Windows for its shell

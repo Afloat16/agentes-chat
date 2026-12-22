@@ -2,8 +2,8 @@
 /**
  * Rewrites the coding CLIs' pins (`packages/providers/src/cli-pins.ts`, ADR 0228 §6) from each vendor's latest stable
  * release, read by `readCliRelease` (`@agenteschat/providers/cli-releases`). Prints what changed; with nothing new it
- * leaves the file as it is. The `cli-pins` workflow runs it daily and opens a pull request with the change, never
- * merged by itself.
+ * leaves the file as it is. The `cli-pins` workflow runs it daily with `--check` and keeps one issue saying what is
+ * behind; a person runs it and opens the pull request.
  *
  *   bun scripts/cli-pins.ts            rewrite the file
  *   bun scripts/cli-pins.ts --check    say what is new, change nothing (exit 1 when something is)

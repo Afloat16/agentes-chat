@@ -62,6 +62,33 @@ test("Anthropic's and Gemini's lists give names and limits; non-chat models, the
   ).toEqual([{ id: "gemini-5-krypton", label: "Gemini 5 Krypton", contextWindow: 1_048_576, maxOutputTokens: 65_536 }]);
 });
 
+test("Z.ai's list keeps its GLM chat models: no vision, OCR, image, speech or older lines", async () => {
+  const asked: string[] = [];
+  const http = (async (url: string) => {
+    asked.push(url);
+    return Response.json({
+      data: [
+        { id: "glm-5.4" },
+        { id: "glm-5.3" },
+        { id: "glm-5.3-flashx" },
+        { id: "glm-5v" },
+        { id: "glm-4.5v" },
+        { id: "glm-ocr" },
+        { id: "glm-image" },
+        { id: "glm-asr-2512" },
+        { id: "glm-4.6" },
+        { id: "cogvideox-3" },
+      ],
+    });
+  }) as unknown as typeof fetch;
+  expect((await listProviderModels("zai", { apiKey: "fake-zai-key-0000" }, http)).map((m) => m.id)).toEqual([
+    "glm-5.4",
+    "glm-5.3",
+    "glm-5.3-flashx",
+  ]);
+  expect(asked).toEqual(["https://api.z.ai/api/paas/v4/models"]);
+});
+
 test("MiniMax's list keeps its own M models: no older line and no other maker's model it serves", () => {
   expect(
     parseProviderModels("minimax", {
