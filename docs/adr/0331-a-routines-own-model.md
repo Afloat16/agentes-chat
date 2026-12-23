@@ -49,8 +49,13 @@ is a choice per routine, and no model fits all of them.
 9. When a routine is made without a model, the tool's answer names the agent's model and the lighter ones, each with
    its price per token against the agent's (four parts input, one part output, as a run reads far more than it
    writes). One under a fifth of that price is offered only for watching one thing. The agent then asks the person
-   once, if the job is simple or runs many times a day. There is no suggestion when the agent is on `auto`, or when a
-   price isn't known. `list_routines` with an `id` shows the same list later.
+   once, if the job is simple or runs many times a day. There is no suggestion when the agent is on `auto`, when a
+   price isn't known, or between two agents, where nobody picks on a card and the agent would decide by itself.
+   `list_routines` with an `id` shows the same list later.
+10. The question never costs the rest of the work. Its card ends the turn, so the tool's answer tells the agent to do
+    everything else first (one card for all the routines it made) and to say what it did in the reply after the card:
+    what an agent writes before a call is narration and isn't in the message. The card's own answer (`ask_choices`)
+    says the same to any agent that did something before it asked.
 
 Nothing picks a lighter model by itself: a cheaper run that reports a wrong fact costs more than it saves, and the
 person who reads the reports is the one who can tell. The routine is made first and asked about after, so nobody has

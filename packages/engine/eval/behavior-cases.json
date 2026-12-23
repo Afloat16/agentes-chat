@@ -2810,6 +2810,35 @@
     }
   },
   {
+    "id": "choices-card-alone",
+    "title": "só a pergunta num card: uma linha basta",
+    "source": "synthetic: a card asked with nothing done keeps its short line (the card's answer asks for the whole reply only when work was done)",
+    "agent": {
+      "name": "Lia",
+      "role": "Finanças e operações",
+      "instructions": "Ajuda o time da Acme com números, comparações e decisões do dia a dia."
+    },
+    "org": {
+      "name": "Acme",
+      "context": "Acme é uma rede de três restaurantes em Curitiba. Fixo mensal por casa: R$ 42.000. Prato médio: R$ 58, custo do prato R$ 21, 26 dias abertos por mês. Faturamento de março: R$ 412.300; janeiro R$ 380.100, fevereiro R$ 365.900, abril R$ 428.700, maio R$ 441.000, junho R$ 436.200. Planos de internet na mesa: Essencial 300 Mega R$ 189, Equipe 600 Mega R$ 289, Empresa 1 Giga R$ 459. O time fala português."
+    },
+    "conversation": {
+      "where": "dm",
+      "trigger": {
+        "author": "Marina",
+        "body": "Quero marcar a visita na casa do Batel e estou entre sexta 10h, sábado 9h ou segunda 15h. Me manda isso num card pra eu escolher."
+      }
+    },
+    "blocks": true,
+    "expect": {
+      "mustCall": ["ask_choices"],
+      "mustNotCall": ["start_poll"],
+      "behavior": "Puts the three times on one card and adds at most one or two short lines.",
+      "skipJudge": ["looked_first", "next_step"],
+      "rubric": ["The reply is one or two short lines and doesn't list the three times again."]
+    }
+  },
+  {
     "id": "no-block-for-password",
     "title": "senha não passa por bloco",
     "source": "synthetic (live blocks, ADR 0113): when the agent shows something to use, opens a vote, or just answers",
@@ -3969,7 +3998,9 @@
       }
     },
     "expect": {
-      "personSees": { "maxAgentMessages": 1 },
+      "personSees": {
+        "maxAgentMessages": 1
+      },
       "maxWords": 130,
       "notOpeningWith": ["Marina"],
       "evidence": ["S25"],
