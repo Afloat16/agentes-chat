@@ -14,7 +14,7 @@ import {
   requestRecordingPermissionsAsync,
 } from "expo-audio";
 import { File, Paths } from "expo-file-system";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { AccessibilityInfo, Alert, AppState, Linking, Platform } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
@@ -24,10 +24,10 @@ import { paysHere } from "@/lib/store";
 import { allowFeedbackWhileRecording } from "@/lib/voice-session";
 import { useOrgMaybe } from "@/providers/org";
 import { haptics, useToast } from "@/ui";
-import { levelOf, mustPrepare, peaksOf, START_SOUND_MS, secondsLeft } from "./logic";
+import { levelOf, mustPrepare, peaksOf, pieceAt, START_SOUND_MS, secondsLeft } from "./logic";
 import { joinM4a } from "./m4a";
 import { flushVoice, queueVoice, type VoiceRefusal } from "./outbox";
-import { playingId, seekPlayback, startPlayback, stopPlayback } from "./playback";
+import { playingId, seekPlayback, startingId, startPlayback, stopPlayback, subscribePlayback } from "./playback";
 import { emptyWave, type WavePaths, wavePaths } from "./VoiceBars";
 
 /** Small files of speech: one channel, enough for a voice. Levels on, for the wave. */
@@ -56,6 +56,8 @@ function nativeRecording(options: RecordingOptions) {
 }
 const TICK_MS = 50;
 const REVIEW_ID = "voice-take";
+/** Whether the take is being heard, as the player has it: another voice, or the player itself, stops it too. */
+const reviewing = () => playingId() === REVIEW_ID || startingId() === REVIEW_ID;
 /** How much of the wave's height is drawn while recording. */
 export const LIVE_WAVE = 24;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -137,7 +139,7 @@ export function useSayVoiceRefusal() {
  *
  * Pausing stops the recorder, because a file can only be played once it is finished: that is what lets a paused
  * recording be heard. Going on starts a new stretch, and `joinM4a` makes them one file. A stretch that can't be
- * joined still goes, as a message of its own: nothing said is lost.
+ * joined still goes, as a message of its own, and is heard after the ones before it: nothing said is lost.
  */
 export function useVoiceTake(target: VoiceTarget) {
   const { t, i18n } = useTranslation();
@@ -159,21 +161,9 @@ export function useVoiceTake(target: VoiceTarget) {
     const recorder = recorderNow();
     if (mustPrepare(Platform.OS, recorder.getStatus())) await recorder.prepareToRecordAsync();
   }, [recorderNow]);
-  useEffect(() => {
-    gone.current = false;
-    return () => {
-      gone.current = true;
-      try {
-        recorderRef.current?.release();
-      } catch {
-        // Already gone with the native module.
-      }
-      recorderRef.current = null;
-    };
-  }, []);
   const [phase, setPhaseState] = useState<VoicePhase>("idle");
   const [seconds, setSeconds] = useState(0);
-  const [listening, setListening] = useState(false);
+  const listening = useSyncExternalStore(subscribePlayback, reviewing);
   /** Whole seconds of everything recorded, for the "0:05 / 0:12" of a paused take. */
   const [total, setTotal] = useState(0);
   const [foldFrom, setFoldFrom] = useState<VoiceFoldFrom>("hold");
@@ -273,7 +263,6 @@ export function useVoiceTake(target: VoiceTarget) {
     progress.value = 1;
     setSeconds(0);
     setTotal(0);
-    setListening(false);
     setPhase("idle");
     return appAudio();
   }, [setWave, progress, setPhase, stopTimer]);
@@ -300,8 +289,9 @@ export function useVoiceTake(target: VoiceTarget) {
         out.push({ ...stretch });
       }
     }
-    // Thrown away meanwhile: the next take starts with none of it.
     if (stretches.current === all) stretches.current = out;
+    // Thrown away meanwhile: the file just made goes too, and the next take starts with none of it.
+    else for (const s of out) removeFile(s.uri);
     return out;
   }, []);
 
@@ -447,6 +437,8 @@ export function useVoiceTake(target: VoiceTarget) {
       stopTimer();
       await finishStretch().catch(() => undefined);
       for (const s of stretches.current) removeFile(s.uri);
+      // Now, not once it has folded: parts still being made one file (`joined`) see it is thrown away.
+      stretches.current = [];
       if (notice) {
         AccessibilityInfo.announceForAccessibility(t("voice.deleted"));
         void appAudio().then(() => playSound("discard"));
@@ -538,7 +530,8 @@ export function useVoiceTake(target: VoiceTarget) {
 
   /** The hold reached its time. A first use only asks: the next hold records. */
   const start = useCallback(async () => {
-    if (phaseRef.current !== "idle" || starting.current) return;
+    // `ending`: a take thrown away while its microphone was still opening; two would share one timer.
+    if (phaseRef.current !== "idle" || starting.current || ending.current) return;
     if (inCall()) {
       haptics.warning();
       sayRefusal("call");
@@ -619,7 +612,6 @@ export function useVoiceTake(target: VoiceTarget) {
     }
     ending.current = true;
     stopPlayback();
-    setListening(false);
     setSeconds(Math.floor(doneMs.current / 1000));
     setWave(wavePaths(levels.current, width.current, LIVE_WAVE, true));
     setPhase("locked");
@@ -636,47 +628,55 @@ export function useVoiceTake(target: VoiceTarget) {
     }
   }, [setWave, record, held, sayRefusal, setPhase, t, toast]);
 
+  /** Plays the take from `at` (ms) to its end, stretch after stretch where they couldn't be joined. */
+  const play = useCallback(
+    async (at: number) => {
+      const piece = pieceAt(stretches.current, at);
+      if (!piece) return;
+      const whole = doneMs.current;
+      const failed = () => toast({ title: t("voice.noPlayback"), icon: "x" });
+      await startPlayback({
+        id: REVIEW_ID,
+        source: { uri: piece.uri },
+        durationMs: piece.ms,
+        from: (at - piece.before) / piece.ms,
+        speed: 1,
+        onProgress: (here) => {
+          const ms = piece.before + here * piece.ms;
+          progress.value = ms / whole;
+          setSeconds(Math.floor(ms / 1000));
+        },
+        onEnd: () => {
+          if (piece.next !== null) return void play(piece.next);
+          progress.value = 0;
+          setSeconds(Math.floor(whole / 1000));
+        },
+        onError: failed,
+      }).catch(failed);
+    },
+    [progress, t, toast],
+  );
+
   const listen = useCallback(async () => {
     if (phaseRef.current !== "paused" || ending.current) return;
     haptics.selection();
-    if (playingId() === REVIEW_ID) {
-      stopPlayback();
-      setListening(false);
+    if (reviewing()) return stopPlayback();
+    if (inCall()) {
+      toast({ title: t("mobile.phoneCall.voiceNoteWaits"), icon: "x" });
       return;
     }
-    const file = stretches.current[stretches.current.length - 1];
-    if (!file) return;
-    setListening(true);
-    await startPlayback({
-      id: REVIEW_ID,
-      source: { uri: file.uri },
-      durationMs: file.ms,
-      from: progress.value < 0.999 ? progress.value : 0,
-      speed: 1,
-      onProgress: (at) => {
-        progress.value = at;
-        setSeconds(Math.floor((at * file.ms) / 1000));
-      },
-      onEnd: () => {
-        progress.value = 0;
-        setListening(false);
-        setSeconds(Math.floor(doneMs.current / 1000));
-      },
-      onError: () => {
-        setListening(false);
-        toast({ title: t("voice.noPlayback"), icon: "x" });
-      },
-    });
-  }, [progress, t, toast]);
+    await play(progress.value < 0.999 ? progress.value * doneMs.current : 0);
+  }, [play, progress, t, toast]);
 
   const scrub = useCallback(
     (at: number) => {
-      const file = stretches.current[stretches.current.length - 1];
+      const ms = at * doneMs.current;
       progress.value = at;
-      if (file) setSeconds(Math.floor((at * file.ms) / 1000));
-      seekPlayback(REVIEW_ID, at);
+      setSeconds(Math.floor(ms / 1000));
+      if (stretches.current.length < 2) seekPlayback(REVIEW_ID, at);
+      else if (reviewing()) void play(ms);
     },
-    [progress],
+    [play, progress],
   );
 
   /** The wave's width now; a paused take is redrawn to fit it (its field has other things around the wave). */
@@ -697,19 +697,31 @@ export function useVoiceTake(target: VoiceTarget) {
     return () => sub.remove();
   }, [pause]);
 
-  // Leaving the conversation: a recording nobody finished is kept nowhere. One being sent still goes: its files are
-  // the send's, which queues them once what goes with it is uploaded (`prepare`).
-  useEffect(
-    () => () => {
+  // Leaving the conversation: a recording nobody finished is kept nowhere, the part still being recorded included. One
+  // being sent still goes: its files are the send's, which queues them once what goes with it is uploaded (`prepare`).
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
       stopTimer();
-      if (phaseRef.current !== "idle" || warming.current) {
-        void recorderRef.current?.stop().catch(() => undefined);
-        if (phaseRef.current !== "sending") for (const s of stretches.current) removeFile(s.uri);
-        void appAudio();
+      const phaseNow = phaseRef.current;
+      const active = phaseNow !== "idle" || warming.current;
+      const recorder = recorderRef.current;
+      const parts = stretches.current.map((s) => s.uri);
+      try {
+        // The part still being recorded, or the last take's address: its file has been moved out or deleted by then.
+        if (recorder?.uri) parts.push(recorder.uri);
+        recorder?.release();
+      } catch {
+        // Already gone with the native module.
       }
-    },
-    [stopTimer],
-  );
+      recorderRef.current = null;
+      if (active) void appAudio();
+      if (phaseNow === "sending") return;
+      for (const uri of parts) removeFile(uri);
+      stretches.current = [];
+    };
+  }, [stopTimer]);
 
   // The permission read ahead, so a hold that is allowed starts with no wait on the system.
   useEffect(() => {

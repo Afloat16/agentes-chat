@@ -20,7 +20,6 @@ import { can } from "@agenteschat/client/lib/permissions";
 import { changeAskWhat, proposerOf } from "@agenteschat/client/lib/proposals";
 import { secretLabel } from "@agenteschat/client/lib/secret-requests";
 import type { ConversationWait } from "@agenteschat/client/lib/waiting";
-import { LinearGradient } from "expo-linear-gradient";
 import type { TFunction } from "i18next";
 import {
   type ComponentRef,
@@ -87,7 +86,7 @@ import { useColors, useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { ownsIn } from "../shared/owner";
 import { tapHaptic } from "../shared/parts";
-import { AskDockControls, AskStub, dockFill, useDockedHere, useDockState, useInDock } from "./ask-dock-parts";
+import { AskDockControls, AskStub, useDockedHere, useDockState, useInDock } from "./ask-dock-parts";
 import {
   type AskKind,
   type AskStore,
@@ -561,7 +560,7 @@ export interface AskAnswer {
  * ("Change proposal"), with no mark before it, so it, what is under it and the decision share one edge; at its end on
  * the first line "Details" (`see`) as a chevron. Other approvers have their own line. Under the title, muted, where it acts
  * and the agent's why (in full for a pending approval), or the agent's words in ink for a card that offers a
- * change. Then what to read or fill in (`notice`, `preview`, `well`, `body`), and the decision last, its main action
+ * change. Then what to read or fill in (`notice`, `well`, `body`), and the decision last, its main action
  * the one strong button (`DecisionRow`, through `AskButtons`' `request`), 8 from the card's edges. Nothing counts
  * down on it (ADR 0273). In Bolhas the card is the agent's bubble itself, its keys white on the gray; elsewhere a white
  * card with a ring, its keys the plate's gray (`useMessageCardFrame`, `askKey`). In a conversation the card tells it
@@ -570,7 +569,7 @@ export interface AskAnswer {
  * Away from a conversation (a mission's screen) the agent's face and what it asks in words lead it, then its heading,
  * the agent's words and the rest, with "See …" a line of its own.
  *
- * Decided (`answer`), the card keeps what was asked (its object, its preview; a question keeps its question, the
+ * Decided (`answer`), the card keeps what was asked (its object; a question keeps its question, the
  * callers pass the words that stay as `lead`) and drops what asked for it (the notice, the buttons): one result line
  * takes the buttons' place (`AskResult`), in a conversation as quiet as the lines over it, only its mark in its state's
  * color. What changes on screen (answered, "See …" opened) fades in where it stands; the card's height never animates:
@@ -591,7 +590,6 @@ export function AskCard({
   heading,
   notice,
   well,
-  preview,
   body,
   see,
   origin,
@@ -636,8 +634,6 @@ export function AskCard({
    */
   notice?: ReactNode;
   well?: AskWell | null;
-  /** What will happen, drawn small edge to edge (an approval's email or values); "See …" opens it whole. */
-  preview?: ReactNode;
   body?: ReactNode;
   /** "Details": a screen of its own with the rest, never opened inside the card (a chevron on the title line). */
   see?: { label: string; onPress: () => void } | null;
@@ -671,8 +667,6 @@ export function AskCard({
   // and folds to that line.
   const inDock = useInDock();
   const inRow = useContext(RowPartContext) !== null && !inDock;
-  // In the dock the tray is its surface: what fades out fades into the tray.
-  const fill = inDock ? dockFill(c, scheme) : frame.fill;
   const reduced = useReducedMotion();
   const store = useAskStore();
   const entering = useEntrance(CARD_IN);
@@ -711,8 +705,6 @@ export function AskCard({
     [c, scheme],
   );
   const edges = inRow ? CHAT_CARD_EDGES[place === "bubbles" ? "bubbles" : "lines"] : null;
-  // Edge to edge across the card: its own sides in a conversation.
-  const edgeX = edges ? { marginHorizontal: -edges.x, paddingHorizontal: edges.x } : null;
   const more = well?.more;
   // What it asks for, quieter than the agent's words: its mark and its title on one line, its details under them
   // across the whole width (from the title's column to the card's edge), then "See …" on their edge, never a column
@@ -749,11 +741,7 @@ export function AskCard({
   ) : null;
   const opened =
     open && more ? (
-      <Animated.View
-        entering={reduced ? undefined : PART_IN}
-        // In the preview's place it keeps the preview's hairline; under what it asks for, none.
-        style={[styles.edge, edgeX, styles.exact, preview ? { borderTopColor: c.line } : styles.noTop]}
-      >
+      <Animated.View entering={reduced ? undefined : PART_IN} style={styles.exact}>
         {more.content}
       </Animated.View>
     ) : null;
@@ -920,7 +908,7 @@ export function AskCard({
   // away, the card's gap sets it.
   const part = inRow ? styles.part : null;
   // Anything over the decision in a conversation: it then stands as far under it as the title line from the top.
-  const above = Boolean(top || offered || (notice && !ended) || preview || line || body);
+  const above = Boolean(top || offered || (notice && !ended) || line || body);
   const last = answer ? (
     // Decided: how it ended, who did it and when, on one line, where the buttons were.
     <Animated.View entering={reduced ? undefined : ANSWER_IN} style={inRow ? styles.result8 : null}>
@@ -985,14 +973,6 @@ export function AskCard({
       {awayHeading}
       {awayLead}
       {notice && !ended ? <View style={part}>{notice}</View> : null}
-      {/* With a preview, "See …" opens the whole in its place; without one, under what it asks for. */}
-      {preview && !open ? (
-        <View style={[styles.edge, edgeX, styles.preview, { borderTopColor: c.line }, part]}>
-          {preview}
-          <LinearGradient pointerEvents="none" colors={[withOpacity(fill, 0), fill]} style={styles.fade} />
-        </View>
-      ) : null}
-      {preview ? opened : null}
       {line ? (
         more ? (
           <Pressable
@@ -1008,7 +988,7 @@ export function AskCard({
           <View style={[styles.object, part]}>{line}</View>
         )
       ) : null}
-      {preview ? null : opened}
+      {opened}
       {body ? <View style={[styles.body, part]}>{body}</View> : null}
       {/* A list of names can arrive after the title. It never changes the width the title was given. */}
       {inRow && waits ? (
@@ -1027,7 +1007,7 @@ export function AskCard({
     </>
   );
   const hasWords = Boolean(
-    top || offered || awayHeading || awayLead || (notice && !ended) || preview || line || opened || body || awaySee,
+    top || offered || awayHeading || awayLead || (notice && !ended) || line || opened || body || awaySee,
   );
   return (
     // A plain view the conversation measures (never flattened away), around the card.
@@ -1744,15 +1724,6 @@ const styles = StyleSheet.create({
   medium: { fontWeight: weights.medium },
   grow: { flex: 1, minWidth: 0 },
   shrink: { flexShrink: 1 },
-  // Edge to edge across the card (its sides, `MESSAGE_CARD_X`), a hairline above.
-  edge: {
-    marginHorizontal: -MESSAGE_CARD_X,
-    paddingHorizontal: MESSAGE_CARD_X,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  // What will happen, drawn small: as tall as a preview gets, fading at its foot.
-  preview: { maxHeight: 152, overflow: "hidden", paddingVertical: 10 },
-  fade: { position: "absolute", left: 0, right: 0, bottom: 0, height: 40 },
   // What it asks for in a draft's shape (`well`): its mark, its title and details, "See …" under them, plain in the
   // card (no box, no hairlines). The mark stands on the title's line (20 points), not in the middle of a tall detail.
   object: { alignSelf: "stretch" },
@@ -1783,7 +1754,6 @@ const styles = StyleSheet.create({
   underBar: { paddingTop: 4 },
   flip: { transform: [{ rotate: "180deg" }] },
   exact: { gap: 10, paddingVertical: 12 },
-  noTop: { borderTopWidth: 0 },
   body: { gap: 8 },
   foot: { marginTop: 4, gap: 10 },
   // The foot, one part that fades out as the card is decided.

@@ -380,6 +380,26 @@ test("a skill installed from a link leaves without asking about one half written
   expect(phone.opened).toEqual([expect.stringMatching(/^\/settings\/skills\//)]);
 });
 
+test("several skills installed from a .zip go back to the list without asking about one half written by hand", async () => {
+  const both = ["report", "notes"].map((name) => ({ path: name, name, description: "On Fridays." }));
+  const installed: string[] = [];
+  await show(<InstallSkillScreen initialFile={{ id: "file-1", name: "skills.zip" }} />, {
+    server: (api) => {
+      api.skills.import = async () => ({ choices: both, skipped: [] }) as never;
+      api.skills.importPickedFile = async (_org, _file, paths) => {
+        installed.push(...paths);
+        return both as never;
+      };
+    },
+  });
+  await writeOnlyItsText();
+  await press("Upload .zip");
+  await press("All");
+  await press("Install");
+  expect(installed).toEqual(["report", "notes"]);
+  expect(phone.back).toBe(1);
+});
+
 test("a department deleted leaves without asking about the name typed on it", async () => {
   await open(() => <SectorScreen id="g1" />);
   await type("Name", "Grace");

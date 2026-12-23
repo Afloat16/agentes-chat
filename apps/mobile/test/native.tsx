@@ -118,7 +118,7 @@ export const phone = {
 
 /** What the phone tells the app as it happens, by name: a listener a test calls with `tell`. */
 const heard = new Map<string, Set<(what?: unknown) => void>>();
-const hear = (event: string, run: (what?: unknown) => void) => {
+export const hear = (event: string, run: (what?: unknown) => void) => {
   const all = heard.get(event) ?? new Set();
   heard.set(event, all.add(run));
   return { remove: () => void all.delete(run) };
@@ -146,10 +146,11 @@ interface SystemAlert {
   /** `Alert.prompt`: it takes a line of text, handed to the button pressed. */
   field?: boolean;
 }
-let alert: SystemAlert | null = null;
+/** The alerts up: one that comes over another leaves it to answer after. */
+let alerts: SystemAlert[] = [];
 const alertChanged = new Set<() => void>();
-const setAlert = (next: SystemAlert | null) => {
-  alert = next;
+const setAlerts = (next: SystemAlert[]) => {
+  alerts = next;
   for (const tell of alertChanged) tell();
 };
 
@@ -160,7 +161,7 @@ export function SystemAlerts() {
       alertChanged.add(tell);
       return () => void alertChanged.delete(tell);
     },
-    () => alert,
+    () => alerts.at(-1),
   );
   const typed = useRef("");
   if (!shown) return null;
@@ -174,7 +175,7 @@ export function SystemAlerts() {
           key={b.text}
           type="button"
           onClick={() => {
-            setAlert(null);
+            setAlerts(alerts.filter((other) => other !== shown));
             b.onPress?.(shown.field ? typed.current : undefined);
           }}
         >
@@ -201,12 +202,24 @@ export function resetPhone() {
     params: {},
   });
   Object.assign(session, { asked: [], answer: null });
-  Object.assign(audio, { log: [], asks: 0, allowed: false, broken: false, on: false, ms: 3000 });
+  Object.assign(audio, {
+    log: [],
+    asks: 0,
+    allowed: false,
+    broken: false,
+    joins: true,
+    silent: false,
+    opens: null,
+    reads: null,
+    on: false,
+    ms: 3000,
+    at: 0,
+  });
   Object.assign(chatList, { gap: 0, ready: true, moves: [], props: {}, firstEnd: 0 });
   Object.assign(now, { app: "active", focused: true, peeking: false, keyboard: false });
   keyboard.height.set(0);
   keyboard.progress.set(0);
-  setAlert(null);
+  setAlerts([]);
 }
 
 // ---------------------------------------------------------------- views
@@ -494,9 +507,10 @@ standIn("react-native", () => ({
   }),
   Platform: system,
   Alert: {
-    alert: (title: string, text?: string, buttons: SystemAlert["buttons"] = []) => setAlert({ title, text, buttons }),
+    alert: (title: string, text?: string, buttons: SystemAlert["buttons"] = []) =>
+      setAlerts([...alerts, { title, text, buttons }]),
     prompt: (title: string, text?: string, buttons: SystemAlert["buttons"] = []) =>
-      setAlert({ title, text, buttons, field: true }),
+      setAlerts([...alerts, { title, text, buttons, field: true }]),
   },
   Linking: only("Linking", {
     openURL: async (url: string) => void phone.links.push(url),
@@ -751,7 +765,9 @@ const navigation = only("navigation", {
   },
   addListener: (event: string, run: () => void) => hear(event, run).remove,
   dispatch: ({ type }: { type: string }) => {
-    if (type === "DISMISS" || type === "POP_TO") phone.back++;
+    if (type !== "DISMISS" && type !== "POP_TO") return;
+    phone.back++;
+    tell("sheet closed");
   },
   goBack: router.back,
   getParent: () => undefined,
@@ -788,9 +804,9 @@ standIn("expo-router", () => ({
       holds.add(hold);
       return () => void holds.delete(hold);
     });
-    return () => {
+    return useCallback(() => {
       if (own.current) holds.delete(own.current);
-    };
+    }, []);
   },
   Redirect: ({ href }: Props) => {
     useEffect(() => router.replace(href), [href]);
@@ -1396,9 +1412,23 @@ const unasked = async () => ({ status: "undetermined", granted: false, canAskAga
 /**
  * The microphone and the speaker. `log`, in order: each way the app set its audio session up, and what the recorder and
  * the speaker did. `asks`: how often it asked whether it may record; `allowed`: it may. `broken`: the recorder won't
- * start. `on`: it records now. A take has recorded `ms` as soon as it runs.
+ * start. `on`: it records now. A take has recorded `ms` as soon as it runs, in a file that can be made one with the
+ * rest (`joins`) once both are read (`reads`). `at`: how far into its file the speaker is (s). `silent`: the speaker
+ * won't play. `opens`: the microphone's session waits for it.
  */
-export const audio = { log: [] as unknown[], asks: 0, allowed: false, broken: false, on: false, ms: 3000 };
+export const audio = {
+  log: [] as unknown[],
+  asks: 0,
+  allowed: false,
+  broken: false,
+  joins: true,
+  silent: false,
+  opens: null as Promise<void> | null,
+  reads: null as Promise<void> | null,
+  on: false,
+  ms: 3000,
+  at: 0,
+};
 const micAsked = async () => {
   audio.asks++;
   return { ...(await unasked()), granted: audio.allowed };
@@ -1426,7 +1456,7 @@ class AudioRecorder {
     if (!this.ready) throw new Error("not prepared");
     this.on = audio.on = true;
     this.uri = `cache/take-${crypto.randomUUID()}.m4a`;
-    files.set(this.uri, String.fromCharCode(...m4a([3], 1)));
+    files.set(this.uri, audio.joins ? String.fromCharCode(...m4a([3], 1)) : "unreadable");
     audio.log.push("records");
   };
   stop = async () => {
@@ -1442,29 +1472,40 @@ standIn("expo-audio", () => ({
   RecordingPresets: { HIGH_QUALITY: {} },
   getRecordingPermissionsAsync: micAsked,
   requestRecordingPermissionsAsync: micAsked,
-  setAudioModeAsync: async (mode: Props) => void audio.log.push(mode),
+  setAudioModeAsync: async (mode: Props) => {
+    audio.log.push(mode);
+    if (mode.allowsRecording) await audio.opens;
+  },
   AudioModule: only("AudioModule", { AudioRecorder }),
   createAudioPlayer: (source: { uri: string } | null) =>
     only("the player", {
       volume: 1,
-      currentTime: 0,
+      get currentTime() {
+        return audio.at;
+      },
       duration: 3,
       currentStatus: { playbackState: "ready", isLoaded: true, playing: true, isBuffering: false },
-      play: () => void audio.log.push(`plays ${source?.uri.split("/").at(-1)}`),
+      play: () => {
+        if (audio.silent) throw new Error("the speaker is taken");
+        audio.log.push(`plays ${source?.uri.split("/").at(-1)}`);
+      },
       pause: noop,
-      seekTo: async () => {},
+      seekTo: async (to: number) => {
+        audio.at = to;
+      },
       replace: (next: { uri: string }) => {
         source = next;
+        audio.at = 0;
       },
       setPlaybackRate: noop,
       clearLockScreenControls: noop,
       setActiveForLockScreen: noop,
-      addListener: listener,
+      addListener: hear,
     }),
 }));
 
 /** What the app keeps on the phone, by address. */
-const files = new Map<string, string>();
+export const files = new Map<string, string>();
 const addressOf = (parts: unknown[]) => parts.map((p) => (p as { uri?: string }).uri ?? String(p)).join("/");
 class Directory {
   uri: string;
@@ -1491,7 +1532,11 @@ class File {
   write = (what: string | Uint8Array) =>
     void files.set(this.uri, typeof what === "string" ? what : String.fromCharCode(...what));
   textSync = () => files.get(this.uri) ?? "";
-  bytes = async () => Uint8Array.from(this.textSync(), (letter) => letter.charCodeAt(0));
+  bytes = async () => {
+    const all = Uint8Array.from(this.textSync(), (letter) => letter.charCodeAt(0));
+    await audio.reads;
+    return all;
+  };
   delete = () => void files.delete(this.uri);
   moveSync = (to: File) => {
     files.set(to.uri, this.textSync());
@@ -1510,8 +1555,11 @@ standIn("expo-document-picker", () => ({
 standIn("expo-media-library", () => ({ usePermissions: () => [null, unasked, unasked] }));
 standIn("expo-camera", () => ({ useCameraPermissions: () => [null, unasked, unasked], CameraView: nothing }));
 standIn("expo-notifications", () => ({
+  DEFAULT_ACTION_IDENTIFIER: "open",
   setNotificationHandler: noop,
-  addNotificationResponseReceivedListener: listener,
+  getLastNotificationResponse: () => null,
+  clearLastNotificationResponse: noop,
+  addNotificationResponseReceivedListener: (run: (what: unknown) => void) => hear("notification tapped", run),
   addPushTokenListener: listener,
   setBadgeCountAsync: async () => true,
   getPermissionsAsync: unasked,

@@ -6,7 +6,16 @@ import {
   useNavigation,
   useRoute,
 } from "expo-router";
-import { type ComponentProps, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { ColorValue } from "react-native";
 import { Lightbox } from "@/features/lightbox/Lightbox";
@@ -14,7 +23,7 @@ import { type HeaderAction, SheetClose } from "@/ui/headerActions";
 import { InSectionSheet } from "@/ui/inSectionSheet";
 import { goBack, router, useLargeTitleOptions, usePushedOptions, useSideInsets } from "@/ui/navigation";
 import { useTheme } from "@/ui/theme";
-import { HoldSheet, type OnLeave } from "../shared/hold-screen";
+import { createHolds, HoldSheet } from "../shared/hold-screen";
 import {
   type DockPlace,
   isGroupedSection,
@@ -150,34 +159,10 @@ export function SectionSheetStack({
   const sheet = useNavigation();
   const latest = useRef(sheet);
   latest.current = sheet;
-  // The screens in it with something not saved (`useHoldScreen`), the one in front last: while there is one, a flick
-  // bounces back (`dismissible`) and tells the sheet, which asks each before it goes.
-  const holds = useRef<OnLeave[]>([]);
-  const letGo = useCallback((ask: OnLeave) => {
-    if (!holds.current.includes(ask)) return;
-    holds.current = holds.current.filter((held) => held !== ask);
-    if (holds.current.length === 0) latest.current.setOptions({ dismissible: true } as never);
-  }, []);
-  const hold = useCallback(
-    (ask: OnLeave) => {
-      holds.current.push(ask);
-      latest.current.setOptions({ dismissible: false } as never);
-      return () => letGo(ask);
-    },
-    [letGo],
-  );
-  const leave = useCallback(
-    (go: () => void) => {
-      const ask = holds.current.at(-1);
-      if (!ask) return go();
-      ask({
-        repeat: () => {
-          letGo(ask);
-          leave(go);
-        },
-      });
-    },
-    [letGo],
+  // The screens in it with something not saved (`useHoldScreen`): while there is one, a flick bounces back
+  // (`dismissible`) and tells the sheet, which asks each before it goes.
+  const [{ hold, leave }] = useState(() =>
+    createHolds((some) => latest.current.setOptions({ dismissible: !some } as never)),
   );
   useEffect(
     () =>

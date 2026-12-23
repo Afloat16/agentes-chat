@@ -26,8 +26,16 @@ import { useTranslation } from "react-i18next";
 import { Platform, type ScrollEvent, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type AnyHref, withPath } from "@/features/dock/logic";
-import { afterSheets, leaveSectionSheet, openSectionLink, placeNow, type SheetOpen } from "@/features/dock/sheets";
+import {
+  afterSheets,
+  leaveSectionSheet,
+  openSectionLink,
+  placeNow,
+  type SheetOpen,
+  sectionSheetUp,
+} from "@/features/dock/sheets";
 import { isStill, landsOnRoot, STILL_PARAM, withConversationUnder } from "@/features/links/landing";
+import { leaveHeldScreens } from "@/features/shared/hold-screen";
 import { androidStackProps, needsHeaderBlur, pushOnce } from "@/lib/nav";
 import { withAlpha } from "./palette";
 import { useTheme } from "./theme";
@@ -316,6 +324,21 @@ export function closeToHome(): boolean {
     // The router isn't up yet: nothing is pushed.
     return false;
   }
+}
+
+/**
+ * Runs `go`, which puts another workspace on screen, once what is open here may go: each screen with something not saved
+ * asks first, and one that stays drops `go`, this workspace still on screen. A section's sheet is gone by then:
+ * `closeToHome` waits for one still up, and would then close what `go` opened too.
+ */
+export function leaveWorkspace(go: () => void) {
+  if (!sectionSheetUp()) return leaveHeldScreens(go);
+  leaveSectionSheet((close) =>
+    leaveHeldScreens(() => {
+      afterSheets(go);
+      close();
+    }),
+  );
 }
 
 /** `<Redirect>` for a screen with nothing to show: it lands (`landOn`) where it sends the person. */
