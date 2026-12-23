@@ -290,7 +290,7 @@ Lodi answers 409 `meeting.off` and no tool is listed. Whoever sends it needs the
   calendar brings the cards up to date, ten minutes before a meeting a new line says Lodi is going, and at the start the
   event is read once more, every rule checked again, before `startMeeting` runs as that person. A failed read changes
   nothing, and one that finds more dates than it can take fails the job by name. Meetings that start are joined before
-  the read, so nobody else's events hold them up. Anyone who knows the address can write events, so a stranger's cost is bounded: links are read only from events
+  the read, so a long read never holds them up. Anyone who knows the address can write events, so a stranger's cost is bounded: links are read only from events
   that name somebody here, a person is asked about five meetings a day they are a guest of (two of one organizer's)
   apart from the five they organize, and a guest whose meeting moves once Lodi went, or said it was about to, is asked
   again. The event's title and its organizer's address are a stranger's text: on the card alone, never in the message's

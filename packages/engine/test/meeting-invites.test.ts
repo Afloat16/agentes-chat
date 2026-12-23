@@ -771,7 +771,7 @@ test("one date of a series called off goes on to the next", async () => {
 });
 
 test("put on it as it starts: always goes at once, and a yes to the question goes at once", async () => {
-  const [ana, bia] = [await person(), await person("bia")];
+  const [ana, bia, caio] = [await person(), await person("bia"), await person("caio")];
   await always(ana);
   put(ana.email, 5 * MIN);
   put(bia.email, -5 * MIN);
@@ -779,6 +779,10 @@ test("put on it as it starts: always goes at once, and a yes to the question goe
   expect(await states(ana)).toEqual(["going always true"]);
   expect(await states(bia)).toEqual(["asked"]);
   expect(voice.seats).toHaveLength(0);
+  await always(caio);
+  put(caio.email, -5 * MIN);
+  await minute();
+  expect(voice.seats).toHaveLength(1);
   await minute(20 * MIN);
   expect(await answer(bia, "yes")).toMatchObject({ state: "going", soon: true });
   const handlers = createJobHandlers({ db: f.db, calls: deps } as Parameters<typeof createJobHandlers>[0]);
@@ -889,8 +893,11 @@ test("what passes by itself is tried until ten minutes in, then the card says wh
   await answer(ana, "yes");
   voice.setSeatAnswer("seats_busy");
   await minute(4 * MIN);
+  gets = [];
   await minute(5 * MIN);
   expect((await states(ana)).at(-1)).toBe("going yes true");
+  // Once a minute, though what is due is joined both before and after the calendar is read.
+  expect(gets).toHaveLength(1);
   // Not in yet: the card offers its answers again.
   expect((await cards(ana)).at(-1)?.card.joined).toBe(false);
   await minute(5 * MIN);
