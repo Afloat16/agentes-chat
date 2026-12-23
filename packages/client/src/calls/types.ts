@@ -37,6 +37,11 @@ export interface CallParticipant extends CallMediaState {
    * (`callOffices`); null keeps its own room. Absent from an older server: none.
    */
   office?: string | null;
+  /**
+   * Agents only: someone asked for its screen, so it goes before one its work opened by itself. Absent from an older
+   * server.
+   */
+  screenAsked?: boolean;
 }
 
 /** An agent's live file on the call's stage: everyone in the call sees it there, following the agent. */

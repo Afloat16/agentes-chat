@@ -8729,7 +8729,8 @@ async function executeRunInner(
         // twice didn't finish.
         const home = workEnd(t.stuck?.endAt !== undefined ? "run.stuck" : undefined);
         // Asked out loud in a call that still hears it: what is said stays out of the chat (`callAnswer`). One that
-        // made changes (their receipts), saved files or memory, or stopped short, is posted for what it shows.
+        // made changes (their receipts), saved files or memory, needs a switch turned on (its card), or stopped short,
+        // is posted for what it shows.
         const answer =
           text && callAsk
             ? await callAnswer(tx, {
@@ -8741,6 +8742,7 @@ async function executeRunInner(
                   t.stuck?.endAt !== undefined ||
                   (t.artifacts ?? []).length > 0 ||
                   (t.memoryUpdates ?? []).length > 0 ||
+                  !!t.toolOff ||
                   (await hasUnpostedReceipts(tx, run)),
               })
             : { say: null, post: text };

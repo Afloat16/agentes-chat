@@ -114,7 +114,11 @@ a person (a question, an approval, a key or a decision; not a park on its comput
 still at its work), one read of its trigger message queues `call.say` (once per pause) with the agent's voice now: an
 answer is spoken when the room is quiet, a question is said as asked with "you can answer in the chat", an approval, any
 other wait or a failure is a short line in the language of who asked, and a stopped run says nothing. Each ends the
-`working` state the agent shows from the handoff on. An agent in a live call changes its
+`working` state the agent shows from the handoff on. Told to
+stop, the service moves `stop_work` (`/control`), which stops the runs that call's asks started as the person who spoke
+would from the app (`cancelRun`), and drops what they asked and the agent hadn't read. A run may call someone into the
+call (`invite_to_call`), only as the person who asked for it in their own words and with their permissions; someone in
+the call already is left as they are and said to be there. An agent in a live call changes its
 own voice when asked (`set_call_voice`, saved as chosen), and its answer comes in the new voice. Short written
 answers go in as the agent's own line (`/chat`).
 
@@ -143,7 +147,9 @@ minutes (their app asks "Still here?" a minute before). An agent in the call spe
 handed over in the call counts as that person's activity: their app pings for it, so neither the prompt nor the end
 comes while they wait on it. When the last person only dropped (the service reports them
 gone, they never pressed Leave), the call stays live for two minutes (`REJOIN_GRACE_MS`, the apps' own reconnect
-limit) so their app can rejoin it with a fresh token; the sweep ends it after that. Two or more people stay connected in silence. The apps' activity pings
+limit) so their app can rejoin it with a fresh token; the sweep ends it after that. A person core still has in the call but the
+service's own list doesn't, a minute after they last took a seat, left too: every device's heartbeat brings that list
+(`callMediaStep`), which a short drop stays on through the service's presence window. Two or more people stay connected in silence. The apps' activity pings
 (`POST /calls/{id}/activity`, 4 a minute), the service's `activity` events and joins move `last_activity_at`. One
 `call.sweep` job a minute looks at every live call in one query; a call silent for 30 minutes whose room the service
 no longer has (`GET /v1/calls/{id}` answers 404) also ends.
@@ -156,8 +162,17 @@ not said yet), cleared when the person or agent leaves, and travel in the call's
 
 **How long an agent's screen stays.** `call_participants.screen_by` says why it shows. One someone asked for
 (`share_call_screen`, or a `media` event with `screenAsked`) stays until someone stops it, the agent does, or the call
-ends. One its own work opened (`work`) leaves a minute after that work ends (`call.screen_off`). A screen the voice
-service turned on by itself is not core's to take down.
+ends. One its own work opened (`work`) leaves a minute after that work ends (`call.screen_off`). One someone asked off
+(`stopped`: the same tool with `show: false`, or a `media` event with `screenAsked` and the screen off) stays off
+whatever the agent works on, until someone asks for it again. A screen the voice service turned on by itself is not
+core's to take down. The call's view tells the apps which screens someone asked for (`screenAsked`).
+
+**What an agent needs to show its screen.** Its tile shows its desktop, so its browser has to run there. For an agent
+in a live call `browser:use` is enough: `showsDesktop` puts its browser on its desktop and lets who may watch the
+desktop do so, with no desktop tools for the agent and nobody's control of it; after the call its browser is out of
+sight again at its next command. Without that permission, or with the desktop switched off on its computer,
+`share_call_screen` says which one is missing and the run posts the card that turns it on (`request_permission`, or
+the reply's `meta.toolOff`); the talker's notes say the same, so it hands the ask over as work instead of refusing.
 
 **Long work asked in a call** never moves to the background while the agent is in the live call (`workEligible`): the
 people there wait to hear it, and the move posts lines in the call's chat.

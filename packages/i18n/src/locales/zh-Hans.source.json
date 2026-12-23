@@ -52998,6 +52998,9 @@
   "chat.work.step.sharingScreen": {
     "value": "Changed its screen sharing in the call"
   },
+  "chat.work.step.invitingToCall": {
+    "value": "Called someone into the call"
+  },
   "chat.work.step.settingCommitLine": {
     "value": "Adjusted the agents' line on commits"
   },
@@ -53390,6 +53393,9 @@
   },
   "chat.activity.sharingScreen": {
     "value": "changing its screen sharing in the call"
+  },
+  "chat.activity.invitingToCall": {
+    "value": "calling someone into the call"
   },
   "chat.activity.settingCommitLine": {
     "value": "adjusting the agents' line on commits"

@@ -262,10 +262,10 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       path: "/control",
       tags,
       summary:
-        "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone",
+        "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone, stop its work",
       description:
         "Moves as the person who asked, with their permissions: a refusal (`recording.forbidden`, `call.invitee_not_found`, " +
-        "…) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off, is done.",
+        "…) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off or work already over, is done.",
       request: { body: body(VoiceControl) },
       responses: { 200: json(VoiceOk), ...errors },
     }),

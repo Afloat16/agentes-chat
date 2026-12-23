@@ -25,6 +25,11 @@ export interface CallParticipant extends CallMedia {
   voice: VoiceState | null;
   /** Agents only: its office group (shared offices on camera); null or absent keeps its own room. */
   office?: string | null;
+  /**
+   * Agents only: someone asked for its screen, so it goes before one its work opened by itself. Absent from an older
+   * server.
+   */
+  screenAsked?: boolean;
 }
 
 export interface CallView {

@@ -25,6 +25,9 @@ export const CallParticipant = z
       description:
         "Agents only: its office group. Agents of one group whose rooms are offices sit in one office on camera; null keeps its own room.",
     }),
+    screenAsked: z.boolean().optional().openapi({
+      description: "Agents only: someone asked for its screen, so it goes before one its work opened by itself.",
+    }),
   })
   .extend(CallMedia.shape)
   .openapi("CallParticipant");

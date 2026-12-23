@@ -86,7 +86,8 @@ import {
   PERSONAL_BROWSER,
 } from "./types";
 
-const { browserHandoffs, agentRuns, agents, channelMembers, channels, machines, messages, users } = schema;
+const { browserHandoffs, agentRuns, agents, callParticipants, calls, channelMembers, channels } = schema;
+const { machines, messages, users } = schema;
 
 export type BrowserHandoffRow = typeof browserHandoffs.$inferSelect;
 export type BrowserHandoffStatus = BrowserHandoffRow["status"];
@@ -653,8 +654,9 @@ export async function requireBrowserControl(
 
 /**
  * Whether the agent's Chrome runs on its desktop (ADR 0058 §7), so both screens show one window: it may use
- * its desktop, its browser runs on its own computer (`machineId`: the one it is about to run on; by default
- * the one its browser last used), and that computer serves desktops. Its browser requests say so (`desktop`).
+ * its desktop, or its browser while it is in a call (`showsDesktop`), its browser runs on its own computer
+ * (`machineId`: the one it is about to run on; by default the one its browser last used), and that computer serves
+ * desktops. Its browser requests say so (`desktop`).
  */
 export async function browserOnDesktop(db: Executor, orgId: string, agentId: string, machineId?: string) {
   const [agent] = await db
@@ -669,7 +671,7 @@ export async function browserOnDesktop(db: Executor, orgId: string, agentId: str
     .select()
     .from(machines)
     .where(and(eq(machines.id, own), isNull(machines.deletedAt)));
-  return Boolean(machine && servesDesktops(machine)) && (await agentUsesScreen(db, orgId, agentId, "desktop"));
+  return Boolean(machine && servesDesktops(machine)) && (await showsDesktop(db, orgId, agentId));
 }
 
 /** The open handoff of the agent's other screen that shows the same window as `screen`, if any. */
@@ -1947,6 +1949,22 @@ export function openRefusal(error: unknown): unknown {
 /** Whether the agent itself may use one of its screens (`browser:use`, `desktop:use`): people see and drive it only then. */
 export async function agentUsesScreen(db: Executor, orgId: string, agentId: string, screen: ScreenKind = "browser") {
   return isAllowed(toolAccess(await grantedScopeKeys(db, orgId, agentId), SCREENS[screen].tool));
+}
+
+/**
+ * Whether people may watch the agent's desktop: it may use it, or it may use its browser and is in a live call, whose
+ * tile shows only a desktop (ADR 0298). The second gives the agent no desktop tools, and nobody control of it.
+ */
+export async function showsDesktop(db: Executor, orgId: string, agentId: string) {
+  if (await agentUsesScreen(db, orgId, agentId, "desktop")) return true;
+  if (!(await agentUsesScreen(db, orgId, agentId))) return false;
+  const [seat] = await db
+    .select({ id: callParticipants.id })
+    .from(calls)
+    .innerJoin(callParticipants, and(eq(callParticipants.callId, calls.id), eq(callParticipants.agentId, agentId)))
+    .where(and(eq(calls.orgId, orgId), eq(calls.state, "live"), inArray(callParticipants.state, ["joining", "in"])))
+    .limit(1);
+  return Boolean(seat);
 }
 
 /** People drive an agent's screen only while the agent itself may use it (`browser:use`, ADR 0040 §3). */

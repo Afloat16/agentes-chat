@@ -84,7 +84,9 @@ beforeAll(async () => {
 });
 afterAll(() => f.close());
 
-beforeEach(() => {
+beforeEach(async () => {
+  // A call a test before this one left going on is nobody's here: people would still be in it.
+  await f.db.update(schema.calls).set({ state: "ended", endedAt: new Date() }).where(eq(schema.calls.state, "live"));
   forgetVoiceConfig();
   voice = createFakeVoiceService();
   clock = new Date("2026-12-12T15:00:00Z");
@@ -373,6 +375,75 @@ test("an sfu call: only a person in it takes media steps, and a session the serv
   await expect(callMediaStep(calls, f.owner.id, f.org.id, call.id, { op: "open" })).rejects.toMatchObject({
     code: "call.ended",
   });
+});
+
+test("someone whose app died as it joined again leaves within a minute, on the media service's own list", async () => {
+  const room = await channel("ghost-seat");
+  const bia = await addMember(f.db, f.org.id, "member", "bia-ghost");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, userId: bia.id });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  const step = (userId: string, request: Parameters<typeof callMediaStep>[4]) =>
+    callMediaStep(calls, userId, f.org.id, call.id, request);
+  const mine = await step(f.owner.id, { op: "open" });
+  await startOrJoinCall(calls, bia.id, f.org.id, room.id);
+  const hers = await step(bia.id, { op: "open" });
+  if (mine.op !== "open" || hers.op !== "open") throw new Error("expected open");
+  const beat = () =>
+    step(f.owner.id, { op: "state", sessionId: mine.sessionId, mic: true, camera: false, screen: false });
+  const seat = async () => (await participants(call.id)).find((p) => p.userId === bia.id)?.state;
+  // Quiet for long, but the service still has her: she stays.
+  later(300_000);
+  await beat();
+  expect(await seat()).toBe("in");
+  // Her app joins again and dies there: the service lets her session go, and its word for it is older than that join.
+  const droppedAt = clock.toISOString();
+  later(1_000);
+  await callToken(calls, bia.id, f.org.id, call.id);
+  await voice.media(f.org.id, call.id, {
+    identity: `u:${bia.id}`,
+    name: "",
+    publish: { audio: true, video: true, screen: true },
+    request: { op: "close" },
+  });
+  await applyVoiceEvents(calls, [
+    { id: "ghost-left", type: "participant", callId: call.id, identity: `u:${bia.id}`, joined: false, at: droppedAt },
+  ]);
+  later(30_000);
+  await beat();
+  expect(await seat()).toBe("in");
+  later(31_000);
+  await beat();
+  expect(await seat()).toBe("left");
+  expect((await callRow(call.id))?.state).toBe("live");
+  await endCall(calls, call.id, "empty");
+});
+
+test("someone whose app takes their seat again a minute after it asked is never taken for gone", async () => {
+  const room = await channel("slow-rejoin");
+  const bia = await addMember(f.db, f.org.id, "member", "bia-slow");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, userId: bia.id });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  const step = (userId: string, request: Parameters<typeof callMediaStep>[4]) =>
+    callMediaStep(calls, userId, f.org.id, call.id, request);
+  const mine = await step(f.owner.id, { op: "open" });
+  await startOrJoinCall(calls, bia.id, f.org.id, room.id);
+  await step(bia.id, { op: "open" });
+  if (mine.op !== "open") throw new Error("expected open");
+  later(300_000);
+  await callToken(calls, bia.id, f.org.id, call.id);
+  later(61_000);
+  // The list the other device's heartbeat gets is from just before she is seated, and reaches core after it.
+  const media = voice.media;
+  voice.media = async (...args) => {
+    voice.media = media;
+    const answer = await media(...args);
+    await step(bia.id, { op: "open" });
+    later(2_000);
+    return answer.op === "state" ? { ...answer, members: answer.members.filter((m) => m !== `u:${bia.id}`) } : answer;
+  };
+  await step(f.owner.id, { op: "state", sessionId: mine.sessionId, mic: true, camera: false, screen: false });
+  expect((await participants(call.id)).find((p) => p.userId === bia.id)?.state).toBe("in");
+  await endCall(calls, call.id, "empty");
 });
 
 test("an sfu call: a person's newer device takes the seat, and the older one is told so instead of taking it back", async () => {

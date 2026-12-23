@@ -16,6 +16,8 @@ export type CallParticipantView = {
   voice: CallVoice | null;
   /** Agents only: its office group (`officeGroups`); null keeps its own room. */
   office?: string | null;
+  /** Agents only: someone asked for its screen, so it goes before one its work opened by itself. */
+  screenAsked?: boolean;
 } & CallMediaView;
 
 /**

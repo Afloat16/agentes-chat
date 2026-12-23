@@ -348,7 +348,7 @@
               },
               "screenAsked": {
                 "type": "boolean",
-                "description": "An agent's screen is on because someone asked for it: it stays when its work ends, even if that work had opened it."
+                "description": "An agent's screen is on, or off, because someone asked: on, it stays when its work ends, even if that work had opened it; off, its work doesn't turn it on again until someone asks for it."
               }
             },
             "required": ["id", "type", "callId", "identity", "micOn", "cameraOn", "screenOn"],
@@ -1161,7 +1161,8 @@
           },
           "action": {
             "type": "string",
-            "enum": ["record", "stop_recording", "invite"]
+            "enum": ["record", "stop_recording", "invite", "stop_work"],
+            "description": "`stop_work`: what the agent does for this call, asked by them (or by anyone, when they may stop it)."
           },
           "name": {
             "type": "string",
@@ -1779,8 +1780,8 @@
     "/control": {
       "post": {
         "tags": ["Voice"],
-        "summary": "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone",
-        "description": "Moves as the person who asked, with their permissions: a refusal (`recording.forbidden`, `call.invitee_not_found`, …) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off, is done.",
+        "summary": "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone, stop its work",
+        "description": "Moves as the person who asked, with their permissions: a refusal (`recording.forbidden`, `call.invitee_not_found`, …) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off or work already over, is done.",
         "requestBody": {
           "required": true,
           "content": {

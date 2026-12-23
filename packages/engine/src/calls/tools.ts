@@ -1,14 +1,19 @@
-import type { VoiceService, VoiceWord } from "@agenteschat/adapters";
+import { type VoiceService, VoiceServiceError, type VoiceWord } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, inArray, isNull, ne, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
-import { browserOnDesktop } from "../browser/handoff";
+import { agentUsesScreen, browserOnDesktop } from "../browser/handoff";
 import { runBrowserProfile } from "../browser/profiles";
 import { caches } from "../cache";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { clockOf } from "../format";
+import { getMachine } from "../machines";
+import { typedPersonBehindCall } from "../requester";
 import { type RunRef, toolMachineId } from "../right-hand-seats";
-import type { ToolContext, ToolDefinition, ToolSource } from "../tools/types";
+import { REQUEST_PERMISSION_TOOL } from "../tools/permission";
+import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
-import { CALL_SCREEN_OFF_JOB, setScreenBy } from "./calls";
+import { inviteByName } from "./bridge";
+import { CALL_SCREEN_OFF_JOB, type CallsDeps, publishCall, screenStopped, setScreenBy } from "./calls";
 import { callChannel, callTranscript, markedLine } from "./recap";
 
 const { agents, agentRuns, calls, callParticipants, messages } = schema;
@@ -52,10 +57,10 @@ export function callTranscriptTool(readable: (ctx: ToolContext) => Promise<{ cha
 export const SCREEN_KEPT_MS = 60_000;
 
 /** The live call a run works for (its trigger is a `call_ask` notice to its own agent, still in the call), or null. */
-export async function callOfRun(
-  db: Executor,
-  run: { orgId: string; agentId: string; triggerMessageId: string },
-): Promise<string | null> {
+export const callOfRun = async (db: Executor, run: Parameters<typeof askedCallOf>[1]) =>
+  (await askedCallOf(db, run))?.id ?? null;
+
+async function askedCallOf(db: Executor, run: { orgId: string; agentId: string; triggerMessageId: string }) {
   const ask = await caches.callAsks.getOrLoad(`${run.orgId}:${run.triggerMessageId}`, async () => {
     const [m] = await db
       .select({
@@ -68,7 +73,7 @@ export async function callOfRun(
     return m?.kind === "call_ask" && m.agentId && m.callId ? { callId: m.callId, agentId: m.agentId } : null;
   });
   if (ask?.agentId !== run.agentId) return null;
-  return (await liveCallOf(db, run.orgId, run.agentId, { id: ask.callId }))?.id ?? null;
+  return liveCallOf(db, run.orgId, run.agentId, { id: ask.callId });
 }
 
 /** The live call (by id, or in a conversation) the agent is in now. */
@@ -100,13 +105,74 @@ async function liveCallOf(db: Executor, orgId: string, agentId: string, where: {
  * there. Asked of the computer its work in the call goes to, not the one its browser last ran on (a mission's, or one
  * it left), and never of a shared profile's browser, which no desktop shows.
  */
-export async function callScreenShows(at: { db: Database; orgId: string; agentId: string } & RunRef) {
+export const callScreenShows = async (at: CallScreenAt) => (await callScreenOff(at)) === null;
+
+type CallScreenAt = { db: Database; orgId: string; agentId: string } & RunRef;
+
+/** Why the agent's screen can't show in a call (`callScreenShows`), null when it can. */
+export async function callScreenOff(at: CallScreenAt): Promise<CallScreenOff | null> {
   const { db, orgId, agentId, runId } = at;
   const agent = await getAgentCached(db, orgId, agentId);
   const machineId = await toolMachineId(db, agent, at);
-  if (!machineId || !(await browserOnDesktop(db, orgId, agentId, machineId))) return false;
-  return !(runId ? await runBrowserProfile(db, { orgId, agentId, runId }) : agent?.browserProfileId);
+  if (!machineId) return { why: "computer" };
+  if (await browserOnDesktop(db, orgId, agentId, machineId)) {
+    const profile = runId ? await runBrowserProfile(db, { orgId, agentId, runId }) : agent?.browserProfileId;
+    return profile ? { why: "out_of_sight" } : null;
+  }
+  const machine = await getMachine(db, orgId, machineId);
+  if (!machine?.executors?.desktop?.available) return { why: "out_of_sight" };
+  if (!(await agentUsesScreen(db, orgId, agentId)) && !(await agentUsesScreen(db, orgId, agentId, "desktop"))) {
+    return { why: "permission" };
+  }
+  return machine.access?.tools.desktop ? { why: "out_of_sight" } : { why: "switch", machineId };
 }
+
+/**
+ * `permission`: it may use neither its browser nor its desktop, and its browser is enough (`showsDesktop`). `switch`:
+ * the desktop is off on its computer. A person turns either on from a card in the chat. `computer`: it has none.
+ * `out_of_sight`: a shared profile's browser, or a computer with no desktop to show.
+ */
+type CallScreenOff = { why: "permission" | "computer" | "out_of_sight" } | { why: "switch"; machineId: string };
+
+/** What the talker is told while a card could turn its screen on: its work is what posts one. */
+export const CALL_SCREEN_OFF_NOTE = {
+  permission:
+    "Your screen can't show in this call yet: you don't have the permission to use your browser. If someone asks to see it, never say it's impossible: say that permission is off, and pass it on as work to do. Your work puts a card in this call's chat that turns it on in one click, then shows your screen.",
+  switch:
+    "Your screen can't show in this call yet: the desktop is switched off on your computer. If someone asks to see it, never say it's impossible: say that switch is off, and pass it on as work to do. Your work puts a card in this call's chat that turns it on in one click.",
+};
+
+/** What the agent's own work reads when its screen can't show, with the switch its reply's card turns on. */
+function screenOffAnswer(off: CallScreenOff): ToolOutput {
+  if (off.why === "permission") {
+    return {
+      content: `Your screen can't show yet: you lack the permission browser:use, which is all it takes. Call ${REQUEST_PERMISSION_TOOL} now with permission "browser:use": a card in this conversation asks a person, and your work goes on once they decide; then call ${SHARE_CALL_SCREEN_TOOL} again. Never ask the person to try again.`,
+      isError: true,
+    };
+  }
+  if (off.why === "switch") {
+    return {
+      content:
+        "Your screen can't show yet: the desktop is switched off on your computer. Say in one short sentence that it is off and that the card in this conversation turns it on.",
+      isError: true,
+      data: { toolOff: { machineId: off.machineId, tool: "desktop" } },
+    };
+  }
+  return {
+    content:
+      off.why === "computer"
+        ? "You have no computer, so there is no screen to show in calls. Say so in a few words."
+        : "Your browser works out of sight, so your screen can't show in calls. Say so in a few words.",
+    isError: true,
+  };
+}
+
+/** What it reads when it would show a screen someone asked off (`stopped`). */
+const SCREEN_STOPPED: ToolOutput = {
+  content:
+    "Someone asked you to stop showing your screen, so it stays off. Go on with your work without it. Only if someone asked to see it after that: call this again with asked_again: true.",
+  isError: true,
+};
 
 /** Runs whose screen went on already, so the next tool call reads nothing. */
 const shownRuns = new Set<string>();
@@ -114,7 +180,8 @@ const SHOWN_RUNS_MAX = 2000;
 
 /**
  * A run's browser or desktop tool just worked: when that run is work asked out loud in a call, the agent's tile there
- * shows its computer, so the tile follows the computer rather than what the agent said it would do. Once per run.
+ * shows its computer, so the tile follows the computer rather than what the agent said it would do. Once per run, and
+ * never a screen someone asked off: only a new ask shows that one again.
  */
 export async function callScreenInUse(
   voice: Pick<VoiceService, "shareAgent">,
@@ -124,15 +191,17 @@ export async function callScreenInUse(
   if (!ctx.runId || shownRuns.has(ctx.runId)) return;
   if (shownRuns.size >= SHOWN_RUNS_MAX) shownRuns.clear();
   shownRuns.add(ctx.runId);
-  const callId = await callOfRun(ctx.db, ctx);
-  if (!callId) return;
+  const live = await askedCallOf(ctx.db, ctx);
+  if (!live || live.screenBy === "stopped") return;
   if (!tool.startsWith("desktop_") && !(await callScreenShows(ctx))) {
     // Out of sight now: it may still go on to its desktop, or back from a profile to its own browser.
     shownRuns.delete(ctx.runId);
     return;
   }
-  await setScreenBy(ctx.db, callId, ctx.agentId, "work");
-  await voice.shareAgent(ctx.orgId, callId, ctx.agentId, true);
+  if (!(await setScreenBy(ctx.db, live.id, ctx.agentId, "work"))) return;
+  await voice.shareAgent(ctx.orgId, live.id, ctx.agentId, true);
+  // Asked off while it was turning on.
+  if (await screenStopped(ctx.db, live.id, ctx.agentId)) await voice.shareAgent(ctx.orgId, live.id, ctx.agentId, false);
 }
 
 /**
@@ -179,6 +248,8 @@ export const callScreenOffJob = (
 
 export const SHARE_CALL_SCREEN_TOOL = "share_call_screen";
 
+export const INVITE_TO_CALL_TOOL = "invite_to_call";
+
 export const SET_CALL_VOICE_TOOL = "set_call_voice";
 
 const VOICE_KINDS = new Set(["feminine", "masculine"]);
@@ -188,7 +259,8 @@ const VOICE_KINDS = new Set(["feminine", "masculine"]);
  * deeper voice"), saved as chosen, so no automatic pick takes it back. Listed only in a run in a conversation whose live
  * call the agent is in: its answer is then spoken in the new voice (`sayRunAnswer`).
  */
-export function createCallVoiceToolSource(voice: Pick<VoiceService, "voices" | "shareAgent">): ToolSource {
+export function createCallVoiceToolSource(deps: CallsDeps): ToolSource {
+  const { voice } = deps;
   const tool: ToolDefinition = {
     name: SET_CALL_VOICE_TOOL,
     description:
@@ -237,11 +309,11 @@ export function createCallVoiceToolSource(voice: Pick<VoiceService, "voices" | "
   const share: ToolDefinition = {
     name: SHARE_CALL_SCREEN_TOOL,
     description:
-      "Show your computer's screen on your tile in this call (show: true), or stop showing it (show: false) when someone asks you to stop sharing, close it, or when you're done showing it. A screen you show stays until you stop it. Your screen also shows by itself while your work for the call uses your browser or desktop, and that one leaves a minute after the work ends.",
+      "Show your computer's screen on your tile in this call (show: true), or stop showing it (show: false) when someone asks you to stop sharing, close it, or when you're done showing it. A screen you show stays until you stop it. Your screen also shows by itself while your work for the call uses your browser or desktop, and that one leaves a minute after the work ends. Once stopped it stays off, whatever you work on, until someone asks to see it again (asked_again: true).",
     scope: "",
     inputSchema: {
       type: "object",
-      properties: { show: { type: "boolean" } },
+      properties: { show: { type: "boolean" }, asked_again: { type: "boolean" } },
       required: ["show"],
       additionalProperties: false,
     },
@@ -250,21 +322,66 @@ export function createCallVoiceToolSource(voice: Pick<VoiceService, "voices" | "
       const show = input.show !== false;
       const live = await liveCallOf(ctx.db, ctx.orgId, ctx.agentId, { channelId: ctx.channelId });
       if (!live) return { content: "You aren't in a call in this conversation now.", isError: true };
-      if (show && !(await callScreenShows(ctx))) {
-        return {
-          content: "Your browser works out of sight, so your screen can't show in calls. Say so in a few words.",
-          isError: true,
-        };
-      }
+      const again = input.asked_again === true;
+      if (show && live.screenBy === "stopped" && !again) return SCREEN_STOPPED;
+      const off = show ? await callScreenOff(ctx) : null;
+      if (off) return screenOffAnswer(off);
+      // The reason first: the voice service's word that it is on comes back while this still runs.
+      if (!(await setScreenBy(ctx.db, live.id, ctx.agentId, show ? "ask" : "stopped", !show || again)))
+        return SCREEN_STOPPED;
       await voice.shareAgent(ctx.orgId, live.id, ctx.agentId, show);
-      await setScreenBy(ctx.db, live.id, ctx.agentId, show ? "ask" : null);
-      return { content: show ? "Your screen shows in the call now." : "Your screen no longer shows in the call." };
+      // One on already changes nothing at the voice service, so nothing else tells the apps it was asked for.
+      if (show && live.screenBy !== "ask") {
+        const [call] = await ctx.db.select().from(calls).where(eq(calls.id, live.id));
+        if (call?.state === "live") await publishCall(deps, call, "call.updated");
+      }
+      return {
+        content: show
+          ? "Your screen shows in the call now. Your browser's page appears on it from your next browser step."
+          : "Your screen no longer shows in the call.",
+      };
+    },
+  };
+  // `invite_to_call`: as whoever asked for this run in their own words, never as the agent; no such person, no tool.
+  const invite: ToolDefinition = {
+    name: INVITE_TO_CALL_TOOL,
+    description:
+      "Call a person or an agent of the workspace into this call, by name, when someone asked for it. It acts as the person who asked, with their permissions. Say you are calling them, never that they are here.",
+    scope: "",
+    inputSchema: {
+      type: "object",
+      properties: { name: { type: "string", minLength: 1, maxLength: 200 } },
+      required: ["name"],
+      additionalProperties: false,
+    },
+    describe: (input) => ({ title: `Invite ${String(input.name ?? "")} to the call` }),
+    async execute(input, ctx) {
+      const live = await liveCallOf(ctx.db, ctx.orgId, ctx.agentId, { channelId: ctx.channelId });
+      if (!live) return { content: "You aren't in a call in this conversation now.", isError: true };
+      const userId = await typedPersonBehindCall(ctx);
+      if (!userId) return { content: "Nobody asked for this in the call, so nobody was called.", isError: true };
+      try {
+        const { name } = await inviteByName(deps, userId, { orgId: ctx.orgId, id: live.id }, String(input.name ?? ""));
+        return { content: `Calling ${name} now. They aren't in the call until they answer.` };
+      } catch (error) {
+        // What the person may not do, or a name that is nobody's or already there: the agent says it.
+        if (error instanceof VoiceServiceError) return { content: "It couldn't be done right now.", isError: true };
+        if (
+          error instanceof ForbiddenError ||
+          error instanceof NotFoundError ||
+          error instanceof ConflictError ||
+          error instanceof ValidationError
+        )
+          return { content: error.message, isError: true };
+        throw error;
+      }
     },
   };
   return {
     name: "call-voice",
     async tools(ctx) {
-      return (await liveCallOf(ctx.db, ctx.orgId, ctx.agentId, { channelId: ctx.channelId })) ? [tool, share] : [];
+      if (!(await liveCallOf(ctx.db, ctx.orgId, ctx.agentId, { channelId: ctx.channelId }))) return [];
+      return (await typedPersonBehindCall(ctx)) ? [tool, share, invite] : [tool, share];
     },
   };
 }
