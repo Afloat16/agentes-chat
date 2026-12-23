@@ -2,7 +2,7 @@ import { keys, useApi, useMachines } from "@agenteschat/client";
 import { accountInLine } from "@agenteschat/client/lib/ai-accounts";
 import { WORKSPACE_COMPUTER_KIND } from "@agenteschat/client/lib/computer";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { computerKind, computerState } from "@agenteschat/client/lib/machines";
+import { computerShape, computerState } from "@agenteschat/client/lib/machines";
 import { kindOf, type PlanChoice, planLabel, planMark } from "@agenteschat/client/lib/no-ai";
 import { isPlanId } from "@agenteschat/client/lib/plans";
 import { useQueryClient } from "@tanstack/react-query";
@@ -102,7 +102,7 @@ export function AgentSignInScreen({
             cloud
               ? { kind: WORKSPACE_COMPUTER_KIND, state: "online" }
               : machine
-                ? { kind: computerKind(machine.os), state: computerState(machine) }
+                ? { kind: computerShape(machine), state: computerState(machine) }
                 : null
           }
           mark={<ProviderLogo id={planMark(plan)} size="sm" />}

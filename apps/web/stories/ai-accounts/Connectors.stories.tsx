@@ -15,6 +15,7 @@ const meta = {
         "components/ConnectorCatalog.tsx",
         "components/Connectors.tsx",
         "components/ConnectFlow.tsx",
+        "components/MaestriDialog.tsx",
         "components/ConnectorDialog.tsx",
         "components/ConnectedRow.tsx",
         "components/ReconnectPill.tsx",
@@ -35,10 +36,58 @@ const GITHUB = `${SETTINGS}?service=on:conn-gh`;
 /** The store: the categories beside the page, featured services, what is already connected. */
 export const Store: StoryObj = screen(STORE, {});
 
+export const T3Code: StoryObj = screen(`${STORE}&app=coding:t3`, {});
+export const Orca: StoryObj = screen(`${STORE}&app=coding:orca`, {});
+export const Maestri: StoryObj = screen(`${STORE}&app=coding:maestri`, {});
+export const MaestriPairing: StoryObj = screen(`${STORE}&app=coding:maestri`, {
+  prepare(api) {
+    api.code.maestri = async () => ({ computers: [{ id: "computer", label: "Studio" }], links: [] });
+  },
+  play: async () => {
+    const page = within(document.body);
+    await userEvent.click(await page.findByRole("button", { name: /Maestri/ }, { timeout: 5000 }));
+    await onPage(".cflow [role='group']");
+  },
+});
+
 /** A category reached by Tab: its ring whole inside the list, which scrolls and clips what it holds. */
 export const StoreCategoryFocused: StoryObj = screen(STORE, {
   play: async () => {
     await keyFocus(await onPage(".app-store .ac-dialog__navitem"));
+  },
+});
+
+/** Types into the store's search, on top of its categories (ADR 0016 addendum of 2026-12-17). */
+const searchFor = async (words: string) => {
+  const page = within(document.body);
+  const store = within(await page.findByRole("dialog", { name: "App store" }, { timeout: 5000 }));
+  await userEvent.type(await store.findByRole("combobox", { name: "Search apps" }, { timeout: 5000 }), words);
+  return { page, store };
+};
+
+/** Typed into the search: the services that match with the typed part heavier, a category, every result last. */
+export const StoreSearchSuggestions: StoryObj = screen(STORE, {
+  play: async () => {
+    const { page } = await searchFor("doc");
+    await page.findByRole("listbox", { name: "Suggestions" }, { timeout: 5000 });
+  },
+});
+
+/** Enter in the search: every result as the page, best first, under how many there are. */
+export const StoreSearchResults: StoryObj = screen(STORE, {
+  play: async () => {
+    const { store } = await searchFor("docs{Enter}");
+    await store.findByRole("heading", { name: /results for “docs”/ }, { timeout: 5000 });
+  },
+});
+
+/** Nothing matches: said in the suggestions, over the way in by address. */
+export const StoreSearchNothing: StoryObj = screen(STORE, {
+  play: async () => {
+    const { page } = await searchFor("zzz");
+    await within(await page.findByRole("listbox", { name: "Suggestions" }, { timeout: 5000 })).findByText(
+      "No app matches “zzz”",
+    );
   },
 });
 

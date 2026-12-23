@@ -19,7 +19,7 @@ const type = (el: Element, value: string) => act(async () => fireEvent.change(el
 describe("Outro provedor in Settings › Chaves de IA", () => {
   test("named, its models fetched and typed, prices on one, saved and tested: each model's result shows", async () => {
     const state = seedState({
-      endpointList: { baseURL: "https://gw.example/v1", models: [{ id: "llama-4" }, { id: "qwen-3" }] },
+      endpointList: { baseURL: "https://gw.example/v1", models: [{ id: "llama-4", images: true }, { id: "qwen-3" }] },
       endpointChecks: { "qwen-3": { model: "qwen-3", check: "no_tools" } },
     });
     await renderApp(`/org/${ORG_ID}/settings/keys`, { api: createFakeApi(state) });
@@ -46,6 +46,10 @@ describe("Outro provedor in Settings › Chaves de IA", () => {
     await type(within(add).getByLabelText("llama-4: preço de entrada"), "1");
     expect(add.textContent).toContain("Preencha entrada e saída, ou nenhum dos dois.");
     await type(within(add).getByLabelText("llama-4: preço de saída"), "2,5");
+    // The list said it reads pictures: on already, with an ⓘ that says what it does.
+    const reads = within(add).getByRole("checkbox", { name: "llama-4 lê imagens" });
+    expect(reads.getAttribute("aria-checked")).toBe("true");
+    expect(within(add).getAllByRole("button", { name: "Sobre Lê imagens" })).toHaveLength(1);
     await type(within(add).getByLabelText("Adicionar um modelo"), "qwen-3");
     await click(within(add).getByRole("button", { name: "Adicionar" }));
     expect(add.textContent).toContain("Um modelo sem preço não custa nada nos orçamentos");
@@ -59,7 +63,10 @@ describe("Outro provedor in Settings › Chaves de IA", () => {
       endpoint: {
         style: "openai",
         baseURL: "https://gw.example/v1",
-        models: [{ id: "llama-4", prices: { input: 1, output: 2.5 } }, { id: "qwen-3" }],
+        models: [
+          { id: "llama-4", prices: { input: 1, output: 2.5 }, images: true },
+          { id: "qwen-3", images: false },
+        ],
       },
     });
     expect(add.textContent).toContain("llama-4 · Funciona, com ferramentas");
@@ -158,7 +165,7 @@ describe("Outro provedor in Settings › Chaves de IA", () => {
     );
     await type(within(add).getByLabelText("Endereço"), "https://gw.example/v1");
     await click(within(add).getByRole("button", { name: "Buscar modelos" }));
-    const rows = () => [...add.querySelectorAll(".endpoint-model label")].map((l) => l.textContent);
+    const rows = () => [...add.querySelectorAll(".endpoint-model > label")].map((l) => l.textContent);
     expect(rows()).toHaveLength(15);
     await click(within(add).getByRole("checkbox", { name: "kimi-k2" }));
     const search = within(add).getByRole("searchbox", { name: "Buscar modelo" });

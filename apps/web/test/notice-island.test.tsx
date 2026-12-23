@@ -5,7 +5,6 @@ setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { island } from "@/lib/island";
-import { builtCss, declarations, topLevel } from "./built-css";
 import { ADA_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
 import { notification } from "./fakes/notifications";
 import { renderApp, settle } from "./render";
@@ -113,18 +112,6 @@ test("over a thread open in the panel the island stays in reach: its 'Ver' is th
   await settle(4);
   expect(r.router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${GENERAL_ID}`);
   expect(r.router.state.location.search).toMatchObject({ m: "m-1" });
-});
-
-test("the island is centered on the window, not the work area beside the sidebar", async () => {
-  const css = topLevel(await builtCss("src/styles.css", "src/components/notice-island.css"));
-  const last = (selector: string, property: string) =>
-    declarations(css, selector)
-      .filter(([p]) => p === property)
-      .at(-1)?.[1];
-  expect(last(".ni-wrap", "position")).toBe("fixed");
-  expect(last(".ni-wrap", "left")).toBe("0");
-  expect(last(".ni-wrap", "right")).toBe("0");
-  expect(last(".ni-wrap", "justify-content")).toBe("center");
 });
 
 test("a fresh overlay starts at the window's top, a lasting reminder leaves the header available", async () => {

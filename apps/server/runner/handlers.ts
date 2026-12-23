@@ -19,6 +19,7 @@ import {
   type MachineOp,
   type MachineReplies,
   type MachineRequest,
+  maestriStartsWork,
   type RunnerAccess,
   type RunnerFrame,
   type RunnerPause,
@@ -28,13 +29,19 @@ import {
   TASK_LIMIT_BOUNDS,
 } from "@agenteschat/adapters/machine-protocol";
 import { redactSecrets } from "@agenteschat/adapters/secret-box";
-import { realFoldersFor } from "./access";
+import { allowedForOthers, realFoldersFor } from "./access";
 import type { AccountBrains } from "./account-brains";
 import type { AccountFolders, AccountGrant, AccountManager, RefusalSeen } from "./accounts";
 import type { AppControl } from "./apps";
 import { type BrainManager, brainKey } from "./brain";
 import { type AntigravityBrainTurnRequest, handleAntigravityBrainTurn } from "./brain-antigravity";
-import { type CodexBrainEvent, type CodexBrainTurnRequest, handleCodexBrainTurn } from "./brain-codex";
+import {
+  type CodexBrainEvent,
+  type CodexBrainTurnRequest,
+  type CodexTurnStart,
+  codexAttempt,
+  handleCodexBrainTurn,
+} from "./brain-codex";
 import type { CodexAppServers } from "./brain-codex-app";
 import { type CursorBrainTurnRequest, handleCursorBrainTurn } from "./brain-cursor";
 import { type DevinBrainTurnRequest, handleDevinBrainTurn } from "./brain-devin";
@@ -44,6 +51,7 @@ import { routeWithPlan } from "./brain-route";
 import { type BrowserManager, browserSetupText } from "./browser";
 import type { BrowserViews } from "./browser-views";
 import { allowedMerge, commandApproval, mergeOf, ownBranches } from "./command-gate";
+import { expandHome } from "./config";
 import type { DesktopManager } from "./desktop";
 import { type DesktopSessions, freeMemoryNow, MIN_FREE_BYTES } from "./desktop-session";
 import type { EgressShare } from "./egress-share";
@@ -51,6 +59,7 @@ import { errnoCode, RunnerError, toMachineError } from "./errors";
 import { MAX_OUTPUT_BYTES, runCommand } from "./exec";
 import { type CacheFill, type CloneSlots, gitSync } from "./git";
 import { isGitInternalPath, touchesGitInternals } from "./git-guard";
+import { handleMaestri, type MaestriHome } from "./maestri";
 import { type McpTaskInfo, redactDeep } from "./mcp";
 import { missionWorktree } from "./mission-worktree";
 import { permissionOfOutput, screenRefused } from "./os-permissions";
@@ -139,8 +148,15 @@ export function closeIdleUnderPressure(
   return timer;
 }
 
-/** How long a turn without room may wait while idle warm CLIs close for it, before `no_slot`. */
+/** How long a turn without room may wait in all while idle warm CLIs close for it, before `no_slot`. */
 export const RECLAIM_MS = 5_000;
+/** What an idle CLI gives back when it closes (measured: 110 to 210 MB): far less than a turn asks for. */
+const IDLE_CLI_BYTES = 0.2e9;
+/**
+ * The most idle CLIs one turn closes at once: as many as the memory is short of, by `IDLE_CLI_BYTES`. One at a time,
+ * each waiting for its process to exit, held the turn's start for seconds on a computer several short.
+ */
+export const RECLAIM_AT_ONCE = 4;
 /**
  * After a `no_slot`, how often the memory is read again: once the agents' floor holds, `room.freed` tells the server's
  * line at once instead of at its next retry. Only while the last refusal is younger than `ROOM_WATCH_MS` (the line asks
@@ -194,6 +210,8 @@ export const NEW_WORK_OPS: ReadonlySet<string> = new Set([
   "browser.layout",
   "browser.snapshot",
   "browser.picture",
+  "browser.captcha.detect",
+  "browser.captcha.apply",
   "browser.stream.start",
   "desktop.session.start",
   "desktop.look",
@@ -221,6 +239,7 @@ export const NEW_WORK_OPS: ReadonlySet<string> = new Set([
  * doesn't compile until someone decides where it runs.
  */
 export const OP_ROUTES: Readonly<Record<MachineOp, "machine" | "agent">> = {
+  maestri: "machine", // Always refused on a system runner. Wire belongs to a person's computer.
   exec: "agent",
   read: "agent",
   write: "agent",
@@ -258,6 +277,8 @@ export const OP_ROUTES: Readonly<Record<MachineOp, "machine" | "agent">> = {
   "browser.layout": "agent",
   "browser.snapshot": "agent",
   "browser.picture": "agent",
+  "browser.captcha.detect": "agent",
+  "browser.captcha.apply": "agent",
   // Root answers it, and refuses it (and every op with `profile`) in system mode until profiles have their own users.
   "browser.profile.delete": "machine",
   // Root's: a stream's data socket needs the machine token, which no worker holds, and a desktop's password file
@@ -362,6 +383,8 @@ export interface HandlerContext {
   fetch?: FetchLike;
   /** Where each agent's secrets live (ADR 0027); without it the machine keeps none. */
   secretsDir?: string;
+  /** The private runner home on a personally paired computer. Never available in a worker. */
+  maestri?: MaestriHome;
   /** Background tasks (protocol 4); without it the runner refuses `task.*`. */
   tasks?: TaskManager;
   /**
@@ -382,12 +405,17 @@ export interface HandlerContext {
   /** System mode: the turns of Claude sign-ins several agents share, which never reach a worker. */
   accountBrains?: AccountBrains;
   /**
-   * A brain turn found no room: closes one idle warm CLI on this computer (any agent's in system mode), least
-   * recently used first, `spare` (the waiting turn's own session, `brainKey`) last, never one mid-turn or
+   * A brain turn found no room: closes idle warm CLIs on this computer (any agent's in system mode), `count` at once
+   * at most, least recently used first, `spare` (the waiting turn's own session, `brainKey`) last, never one mid-turn or
    * holding the agent's work; with none left, an agent's browser idle for `BROWSER_RECLAIM_IDLE_MS`; false when
    * nothing could close.
    */
-  reclaimBrains?: (spare: string) => Promise<boolean>;
+  reclaimBrains?: (spare: string, count: number) => Promise<boolean>;
+  /**
+   * System mode on Linux: an agent's turn for a live call starts (`CallPriority.hold`); what it returns puts the agent
+   * back among the others once the turn ends.
+   */
+  callWork?: (agentId: string) => () => void;
   /** Whether the session `spare` (`brainKey`) has an open CLI: a turn on it takes no new process's memory. */
   warmBrain?: (spare: string) => Promise<boolean>;
   /**
@@ -563,6 +591,11 @@ const resolveToRead = (ctx: HandlerContext, input: string) =>
     ctx.ownHome ? { path: ctx.ownHome, reads: toolOn(ctx, "commands") } : undefined,
   );
 
+// Only a single local Orca invocation with literal arguments may receive message data.
+// Never pipe a request into an interpreter, a command chain or a different executable.
+const orcaMessage =
+  /^'orchestration' '(?:worker-start|reply|send)'(?: '[\w.:-]+')+ '--(?:spec|body)-file' '-' --environment local --json$/;
+
 async function doExec(
   ctx: HandlerContext,
   req: Extract<MachineRequest, { op: "exec" }>,
@@ -571,6 +604,18 @@ async function doExec(
 ) {
   requireTool(ctx, "commands");
   const command = requireString(req.command, "command");
+  if (req.orcaInput !== undefined) {
+    const exe = process.platform === "linux" ? "orca-ide " : process.platform === "darwin" ? "orca " : undefined;
+    if (
+      !exe ||
+      !command.startsWith(exe) ||
+      !orcaMessage.test(command.slice(exe.length)) ||
+      typeof req.orcaInput !== "string" ||
+      req.orcaInput.length > 16_000 ||
+      req.orcaInput.includes("\0")
+    )
+      throw new RunnerError("bad_request", "Invalid Orca message");
+  }
   let cwd = ctx.workspaceReal;
   if (typeof req.cwd === "string" && req.cwd.trim() !== "") {
     const resolved = await resolvePath(ctx, req.cwd);
@@ -608,6 +653,7 @@ async function doExec(
   }
   const result = await runCommand({
     command,
+    stdin: req.orcaInput === undefined ? undefined : `${req.orcaInput}\n`,
     cwd,
     timeoutSeconds: clampInt(req.timeoutSeconds, 1, 24 * 3600, 60),
     maxOutputBytes: clampInt(req.maxOutputBytes, 1024, MAX_OUTPUT_BYTES, MAX_OUTPUT_BYTES),
@@ -850,8 +896,26 @@ export async function handleRequest(ctx: HandlerContext, req: MachineRequest, sc
   try {
     return await routeRequest(ctx, req, scope);
   } catch (err) {
-    throw await scrubbed(ctx, req, err);
+    throw await scrubbed(ctx, req, withFolderHint(ctx, req, err));
   }
+}
+
+/**
+ * A path refused for an agent inside a folder the person allowed for other agents (or none yet): says so, since the
+ * person sees that folder listed as allowed and would otherwise not know what is left to do.
+ */
+function withFolderHint(ctx: HandlerContext, req: MachineRequest, err: unknown): unknown {
+  const asked = (req as { path?: unknown }).path;
+  const agentId = req.agent?.id;
+  if (!(err instanceof RunnerError) || err.code !== "not_allowed" || !ctx.access || typeof agentId !== "string")
+    return err;
+  if (!isAbsoluteRequest(asked)) return err;
+  const folder = allowedForOthers(ctx.access(), agentId, expandHome(asked.trim()));
+  if (!folder) return err;
+  return new RunnerError(
+    "not_allowed",
+    `${err.message.replace(/\.$/, "")}. ${folder} is allowed on this computer, but not for you yet: the person at it ticks you under that folder's Agents, in the agentes.chat app there (Preferences › Folders).`,
+  );
 }
 
 /** The error with every secret value of the request's agent (and of its browser profile's session) redacted. */
@@ -868,6 +932,13 @@ async function scrubbed(ctx: HandlerContext, req: MachineRequest, err: unknown):
 async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: RequestScope): Promise<unknown> {
   // Protocol 9: paused by the owner. What already runs finishes; status, output and cancel still answer.
   if ((NEW_WORK_OPS.has(req.op) || workStream(req)) && ctx.paused?.()) throw new RunnerError("paused", PAUSED);
+  if (req.op === "maestri") {
+    if (!ctx.maestri || ctx.systemMode?.() || req.profile)
+      return { ok: false, reason: "unsupported" } satisfies MachineReplies["maestri"];
+    if (maestriStartsWork(req.action) && ctx.paused?.()) throw new RunnerError("paused", PAUSED);
+    if (req.action?.kind !== "forget") requireTool(ctx, "commands");
+    return handleMaestri(ctx.maestri, req, scope.signal);
+  }
   if (req.op === "pause.set") {
     if (!ctx.setPause) throw new RunnerError("unsupported", "This runner can't be paused from the apps.");
     const by = requireString(req.by, "by");
@@ -1049,6 +1120,8 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
     req.op === "browser.layout" ||
     req.op === "browser.snapshot" ||
     req.op === "browser.picture" ||
+    req.op === "browser.captcha.detect" ||
+    req.op === "browser.captcha.apply" ||
     req.op === "browser.stop" ||
     req.op === "browser.stream.start" ||
     req.op === "browser.stream.stop" ||
@@ -1149,6 +1222,7 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
         url: requireString(req.url, "url"),
         uploadId: requireString(req.uploadId, "uploadId"),
         maxBytes: clampInt(req.maxBytes, 0, Number.MAX_SAFE_INTEGER, 0),
+        partSize: clampInt(req.partSize, 0, Number.MAX_SAFE_INTEGER, 0),
         fetch: ctx.fetch,
         signal: scope.signal,
         resolve: (p) => resolveToRead(ctx, p),
@@ -1340,7 +1414,8 @@ const onDesktop = (ctx: HandlerContext, req: { desktop?: unknown }) => req.deskt
 /**
  * Protocol 12: the agent's browser (ADR 0040); `browser.batch` and
  * `browser.capture` from protocol 17 (ADR 0054), `browser.warm` from 27,
- * `browser.layout` and `browser.snapshot` from 106 (ADR 0276), `browser.picture` from 107 (ADR 0040 §22).
+ * `browser.layout` and `browser.snapshot` from 106 (ADR 0276), `browser.picture` from 107 (ADR 0040 §22), and
+ * `browser.captcha.detect` / `browser.captcha.apply` from 114. CAPTCHA responses contain no solution text.
  * Needs the machine's browser switch on; stopping (the browser, its live view)
  * always goes, so Stop works even after the switch went off.
  */
@@ -1357,6 +1432,8 @@ async function handleBrowser(
         | "browser.layout"
         | "browser.snapshot"
         | "browser.picture"
+        | "browser.captcha.detect"
+        | "browser.captcha.apply"
         | "browser.stop"
         | "browser.stream.start"
         | "browser.stream.stop"
@@ -1412,6 +1489,12 @@ async function handleBrowser(
     case "browser.picture":
       requireTool(ctx, "browser");
       return { picture: await browser.picture(req.agent, req.allowedDomains, scope.signal) };
+    case "browser.captcha.detect":
+      requireTool(ctx, "browser");
+      return browser.captchaDetect(req.agent, req.allowedDomains, scope.signal, req.show === true);
+    case "browser.captcha.apply":
+      requireTool(ctx, "browser");
+      return browser.captchaApply(req.agent, req, scope.signal);
     case "browser.stream.start":
       requireTool(ctx, "browser");
       return browser.streamStart(req.agent, req.mode);
@@ -1526,6 +1609,12 @@ async function handleProfileBrowser(ctx: HandlerContext, req: MachineRequest, sc
         agent,
         await browser.snapshot(agent, folder, req.allowedDomains, scope.signal),
       );
+    case "browser.captcha.detect":
+      requireTool(ctx, "browser");
+      return browser.captchaDetect(agent, req.allowedDomains, scope.signal, req.show === true);
+    case "browser.captcha.apply":
+      requireTool(ctx, "browser");
+      return browser.captchaApply(agent, req, scope.signal);
     case "browser.stream.start":
       requireTool(ctx, "browser");
       return browser.streamStart(agent, req.mode);
@@ -1813,18 +1902,18 @@ async function doCodexTurn(
       serverToken: token,
     });
   }
-  // A Codex turn's timings on its final event, as Claude Code turns give them: its first event, and whether a process
-  // already open took it (`warm`, an app-server's). Only Codex says `warm` here: another CLI's would read as a cold
-  // start (Antigravity times its own turns).
+  // A Codex turn's timings on its final event, as Claude Code turns give them: its first event, whether a process
+  // already open took it (`warm`, an app-server's), and its marks (`CodexTurnMark`). Only Codex says `warm` here:
+  // another CLI's would read as a cold start (Antigravity times its own turns).
   const timedHere = !cursor && !opencode && !grok && !agy && !devin;
   const startedAt = Date.now();
   let firstEventMs: number | undefined;
-  let warm = false;
+  let started: CodexTurnStart = { warm: false };
   const emit = (event: CodexBrainEvent) => {
     if (ended) return;
     if (event.type === "done" || event.type === "error") {
       if (timedHere && !event.timings)
-        event = { ...event, timings: { warm, ...(firstEventMs === undefined ? {} : { firstEventMs }) } };
+        event = { ...event, timings: { ...started, ...(firstEventMs === undefined ? {} : { firstEventMs }) } };
       final = event;
       ended = true;
     } else if (event.type !== "session_fresh") firstEventMs ??= Date.now() - startedAt;
@@ -1933,8 +2022,11 @@ async function doCodexTurn(
         {
           signal: scope.signal,
           emit,
-          warm: (w) => {
-            warm = w;
+          warm: (warm, cold) => {
+            started = codexAttempt(started, warm, cold);
+          },
+          mark: (mark) => {
+            started[mark] ??= Date.now() - startedAt;
           },
         },
       );
@@ -2050,6 +2142,11 @@ function describeOp(req: MachineRequest): string {
     }
     case "browser.warm":
       return `browser.warm${req.desktop === true ? " (desktop)" : ""}`;
+    case "browser.captcha.detect":
+      return "browser.captcha.detect";
+    case "browser.captcha.apply":
+      // Never the token, user agent, sitekey or fingerprint: only the attempt's bounded id.
+      return `browser.captcha.apply ${String(req.attemptId ?? "").slice(0, 64)}`;
     case "browser.layout": {
       // Its size only: never the markup.
       const html: unknown = req.request?.html;
@@ -2111,6 +2208,26 @@ export type RequestOutcome =
 export interface RequestObserver {
   started(id: string, req: MachineRequest): void;
   finished(id: string, req: MachineRequest, outcome: RequestOutcome): void;
+}
+
+/**
+ * A turn's result with what passed before its own clock (`BrainTurnTimings`): that clock starts in the process that runs
+ * the CLI, once the computer had room and the agent's worker was up, so the wait showed in no measure. `beforeMs` is the
+ * turn's first event here, less when it came by its own clock.
+ */
+function withStartTimes(data: unknown, askedAt: number, firstEventAt: number | undefined, roomMs?: number): unknown {
+  const reply = data as MachineReplies["brain.turn"] | undefined;
+  const final = reply?.final;
+  if (!reply || (final?.type !== "done" && final?.type !== "error") || !final.timings) return data;
+  const { firstEventMs } = final.timings;
+  const before =
+    firstEventAt === undefined || firstEventMs === undefined ? undefined : firstEventAt - askedAt - firstEventMs;
+  const timings = {
+    ...final.timings,
+    ...(roomMs === undefined ? {} : { roomMs }),
+    ...(before === undefined ? {} : { beforeMs: Math.max(0, before) }),
+  };
+  return { ...reply, final: { ...final, timings } };
 }
 
 /** Tests: what admission reads. */
@@ -2256,7 +2373,7 @@ export class RequestRunner {
   private turns = 0;
   /** When brain turns were admitted, over the last `TURN_SETTLE_MS`. */
   private admitted: number[] = [];
-  /** When a person's turn was last admitted, by the floor or the slot. */
+  /** When a person's turn was last admitted, by the floor or the slot (a live call's isn't counted, `reserve`). */
   private lastPersonTurn = Number.NEGATIVE_INFINITY;
   /** The request in the slot held for a person's turn (`reserve`). */
   private reserved: string | null = null;
@@ -2306,17 +2423,21 @@ export class RequestRunner {
    * The floor turned away a turn a person waits on and closing idle CLIs didn't help: one such turn at a time goes
    * ahead, down to `PERSON_TURN_MIN_FREE_BYTES`, if no person's turn was admitted in the last `TURN_SETTLE_MS` (the
    * reading doesn't show that one yet). Agents' turns keep their floor, and what this one takes counts against it.
-   * Where memory isn't known there is no floor to keep, so no slot.
+   * Where memory isn't known there is no floor to keep, so no slot. Work asked for in a live call (`inCall`) keeps the
+   * same floor, waits for neither and holds neither: a call's turns come close together, and would keep every other
+   * person's out. The turns still settling are counted against the reading.
    */
-  private reserve(id: string, person: boolean): boolean {
-    if (!person || this.reserved !== null) return false;
+  private reserve(id: string, person: boolean, inCall: boolean): boolean {
+    if (!inCall && (!person || this.reserved !== null)) return false;
     const now = (this.admission.now ?? Date.now)();
     const free = this.memAvailable();
-    if (free === null || now - this.lastPersonTurn < TURN_SETTLE_MS) return false;
+    if (free === null || (!inCall && now - this.lastPersonTurn < TURN_SETTLE_MS)) return false;
     if (free - this.admitted.length * TURN_BYTES < PERSON_TURN_MIN_FREE_BYTES) return false;
     this.admitted.push(now);
-    this.lastPersonTurn = now;
-    this.reserved = id;
+    if (!inCall) {
+      this.lastPersonTurn = now;
+      this.reserved = id;
+    }
     return true;
   }
 
@@ -2350,21 +2471,31 @@ export class RequestRunner {
   }
 
   /**
-   * No room for a turn: idle warm CLIs, then idle browsers, close one at a time until there is, for up to `RECLAIM_MS`. Not where
-   * memory isn't known: room there is a count of turns, which closing idle CLIs doesn't change.
+   * No room for a turn: idle warm CLIs, then idle browsers, close until there is, as many at once as the memory is short
+   * of (`shortBy`), until `late` (a close still going then frees its memory for the turn's next ask). Not where memory
+   * isn't known: room there is a count of turns, which closing idle CLIs doesn't change.
    */
   private async reclaim(
-    close: () => Promise<boolean>,
+    close: (count: number) => Promise<boolean>,
     signal: AbortSignal,
+    late: Promise<"late">,
     locked: boolean,
     person: boolean,
   ): Promise<boolean> {
-    const until = Date.now() + (this.admission.reclaimMs ?? RECLAIM_MS);
-    while (!signal.aborted && Date.now() < until) {
-      if (!(await close())) return false;
+    while (!signal.aborted) {
+      const closed = await Promise.race([close(this.shortBy(locked)), late]);
+      if (!closed) return false;
       if (!signal.aborted && this.admit(locked, person)) return true;
+      if (closed === "late") return false;
     }
     return false;
+  }
+
+  /** How many idle CLIs to close at once for a turn: what the floor lacks, by `IDLE_CLI_BYTES` (1 to `RECLAIM_AT_ONCE`). */
+  private shortBy(locked: boolean) {
+    const floor = locked ? LOCKED_TURN_MIN_FREE_BYTES : MIN_FREE_BYTES;
+    const short = floor + this.admitted.length * TURN_BYTES - (this.memAvailable() ?? 0);
+    return Math.min(RECLAIM_AT_ONCE, Math.max(1, Math.ceil(short / IDLE_CLI_BYTES)));
   }
 
   get size() {
@@ -2410,12 +2541,13 @@ export class RequestRunner {
       });
     }
     const locked = req.op === "brain.turn" && (req.permissions?.mode === "chat" || req.permissions?.mode === "files");
-    const person = req.op === "brain.turn" && req.personWaiting === true;
+    const inCall = req.op === "brain.turn" && req.inCall === true;
+    const person = req.op === "brain.turn" && req.personWaiting === true && !inCall;
     // A paused computer says so (the handler refuses new work), never that it is full.
     if (req.op === "brain.turn" && !this.ctx.paused?.() && !this.admit(locked, person)) {
       const close = this.ctx.reclaimBrains;
       if (!close || this.memAvailable() === null) {
-        if (this.reserve(id, person) || this.pastFloor(id, req.runId)) return this.run(id, req, controller);
+        if (this.reserve(id, person, inCall) || this.pastFloor(id, req.runId)) return this.run(id, req, controller);
         this.full(id);
         return Promise.resolve();
       }
@@ -2424,19 +2556,26 @@ export class RequestRunner {
       const session = (req as { session?: { id?: unknown } }).session?.id;
       const spare = brainKey(req.agent?.id ?? "", String(session ?? ""));
       // The turns still settling don't count against a turn on its session's open CLI, its floor does.
+      const askedAt = Date.now();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<"late">((resolve) => {
+        timer = setTimeout(() => resolve("late"), this.admission.reclaimMs ?? RECLAIM_MS);
+      });
       const warm = this.ctx.warmBrain ? this.ctx.warmBrain(spare).catch(() => false) : Promise.resolve(false);
-      return warm
+      return Promise.race([warm, late])
         .then(
           (open) =>
-            (open && this.warmFloorHolds(locked)) ||
-            this.reclaim(() => close(spare), controller.signal, locked, person),
+            (open === true && this.warmFloorHolds(locked)) ||
+            (open !== "late" && this.reclaim((count) => close(spare, count), controller.signal, late, locked, person)),
         )
+        .finally(() => clearTimeout(timer))
         .then((room) => {
           if (
             !this.closed &&
-            (room || (!controller.signal.aborted && (this.reserve(id, person) || this.pastFloor(id, req.runId))))
+            (room ||
+              (!controller.signal.aborted && (this.reserve(id, person, inCall) || this.pastFloor(id, req.runId))))
           )
-            return this.run(id, req, controller);
+            return this.run(id, req, controller, undefined, askedAt);
           this.inflight.delete(id);
           if (controller.signal.aborted)
             this.reply(id, { ok: false, error: { code: "internal", message: "Canceled" } });
@@ -2515,6 +2654,8 @@ export class RequestRunner {
     req: MachineRequest,
     controller: AbortController,
     settled?: (outcome: RequestOutcome) => void,
+    /** A turn that waited for room: since when. */
+    askedAt?: number,
   ): Promise<void> {
     const turn = req.op === "brain.turn";
     if (turn) this.turns++;
@@ -2540,6 +2681,8 @@ export class RequestRunner {
       req.op === "browser.layout" ||
       req.op === "browser.snapshot" ||
       req.op === "browser.picture" ||
+      req.op === "browser.captcha.detect" ||
+      req.op === "browser.captcha.apply" ||
       req.op === "browser.input" ||
       req.op === "desktop.look" ||
       req.op === "desktop.act" ||
@@ -2548,19 +2691,29 @@ export class RequestRunner {
     const startedAt = Date.now();
     if (!timed) this.log(describeRequest(req));
     this.observe(() => this.observer?.started(id, req));
+    const emit = (frame: RunnerFrame) => (held ? held.emit(frame) : this.emitFrame(frame));
+    let firstEventAt: number | undefined;
     const scope: RequestScope = {
       signal: controller.signal,
       output: (stream, chunk) => {
         if (!this.closed && chunk) this.send({ type: "output", id, stream, chunk });
       },
-      emit: (frame) => (held ? held.emit(frame) : this.emitFrame(frame)),
+      emit: (frame) => {
+        if (turn && frame.type === "brain.event" && frame.event.type !== "session_fresh") firstEventAt ??= Date.now();
+        emit(frame);
+      },
     };
     if (req.op === "brain.turn" && this.pastFloorTurn === id)
-      scope.emit?.({ type: "brain.event", runId: req.runId, event: { type: "note", text: PAST_FLOOR_NOTE } });
+      emit({ type: "brain.event", runId: req.runId, event: { type: "note", text: PAST_FLOOR_NOTE } });
+    const endCallWork = req.op === "brain.turn" && req.inCall ? this.ctx.callWork?.(req.agent?.id ?? "") : undefined;
     return this.handler(this.ctx, req, scope)
       .then((data): RequestOutcome => {
         if (controller.signal.aborted && req.op !== "exec") {
           return { ok: false, error: { code: "internal", message: "Canceled" } };
+        }
+        if (turn) {
+          const roomMs = askedAt === undefined ? undefined : startedAt - askedAt;
+          return { ok: true, data: withStartTimes(data, askedAt ?? startedAt, firstEventAt, roomMs) };
         }
         return { ok: true, data };
       })
@@ -2594,6 +2747,7 @@ export class RequestRunner {
         this.inflight.delete(id);
         this.turnsHere.delete(id);
         if (turn) this.turns--;
+        endCallWork?.();
         if (this.reserved === id) this.reserved = null;
         if (this.pastFloorTurn === id) this.pastFloorTurn = null;
         // Its CLI is idle now, so a refused turn's ask can close it for room.

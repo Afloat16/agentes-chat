@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   check,
   foreignKey,
@@ -236,6 +237,9 @@ export interface MachineSizeRecord {
   system?: string;
   /** Physical cores (`MachineSize.cores`); `cpus` counts logical CPUs. Absent from an older runner and Windows. */
   cores?: number;
+  /** Its maker's model and what kind of box it is (`MachineSize.model`, `formFactor`); absent from an older runner. */
+  model?: string;
+  formFactor?: "laptop" | "desktop" | "server";
 }
 
 /** How busy a computer got over the last day (protocol 22: `MachineLoad` in the protocol), and when it said so. */
@@ -254,6 +258,8 @@ export interface MachineLoadRecord {
   /** The workspace disk's size in GB, and what takes it by kind (`MachineLoad.diskGb`, `diskParts`). */
   diskGb?: number;
   diskParts?: { projects: number; apps: number; agents: number; caches: number; system: number };
+  /** What each agent's home holds, GB by agent id (`MachineLoad.diskAgents`). */
+  diskAgents?: Record<string, number>;
   /** What the agents' temporary folders held in memory, GB (`MachineLoad.agentTmpRamGb`). */
   agentTmpRamGb?: number;
   /**
@@ -699,6 +705,42 @@ export const claudeAuthSettings = pgTable(
 );
 
 /**
+ * A coding CLI's vendor release newer than the code's pins (ADR 0327), as the `clis.releases` job found it: `canary`
+ * goes to the canary computers, `fleet` to every computer, `held` to no computer new (one that has it keeps it: a
+ * runner never takes an older pin), `replaced` is a canary a newer release took over. The installation's own, so no
+ * `org_id`.
+ */
+export const cliReleases = pgTable(
+  "cli_releases",
+  {
+    cli: text().notNull(),
+    version: text().notNull(),
+    channel: text().notNull(),
+    /** The pin as a runner takes it (`CliPin["builds"]`), each build at its vendor's address with its hash. */
+    builds: jsonb().$type<Record<string, unknown>>().notNull(),
+    foundAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    state: text({ enum: ["canary", "fleet", "held", "replaced"] })
+      .notNull()
+      .default("canary"),
+    /** When it took its state: a canary's soak counts from here. */
+    stateAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /**
+     * When its hashes held: at once for a vendor's own hash, after a second download for one taken here (Cursor's,
+     * Grok Build's). Null: sent to no computer yet.
+     */
+    confirmedAt: timestamp({ withTimezone: true }),
+    /** Why it was held or is waiting, in the server's words. */
+    reason: text(),
+    /** Its one alert went out: held, unproven after two days, or failing more after it reached every computer. */
+    alertedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.cli, t.version] }),
+    check("cli_releases_state", sql`${t.state} in ('canary', 'fleet', 'held', 'replaced')`),
+  ],
+);
+
+/**
  * Connecting a computer (ADR 0036 §5, a device-code flow): the computer asks
  * for a code (`POST /api/machines/device`), a signed-in person confirms it on
  * the site for one of their organizations, and the computer polls until it
@@ -816,7 +858,7 @@ export const machineFilePulls = pgTable(
       .references(() => machines.id, { onDelete: "cascade" }),
     storageConfigId: uuid(),
     blobKey: text().notNull(),
-    size: integer().notNull(),
+    size: bigint({ mode: "number" }).notNull(),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },

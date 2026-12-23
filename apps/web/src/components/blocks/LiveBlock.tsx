@@ -22,6 +22,7 @@ import { useTranslation } from "react-i18next";
 import { usePageUrl } from "@/components/artifacts/HtmlFrame";
 import { useArtifactViewer } from "@/components/artifacts/viewer-context";
 import { useOrg } from "@/components/org-context";
+import { QUOTE_FILE } from "@/components/QuoteSelection";
 import { CardSky, colorOf } from "@/components/Sky";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useReveal } from "@/hooks/useReveal";
@@ -67,15 +68,15 @@ function loadFontFace() {
 
 /** Close to the viewport, with room to spare: a long conversation keeps only the frames near what is on screen. */
 function useNearScreen<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
+  // Kept as state: the box comes only once the person runs the page, after the first effect.
+  const [el, ref] = useState<T | null>(null);
   const [near, setNear] = useState(typeof IntersectionObserver !== "function");
   useEffect(() => {
-    const el = ref.current;
     if (!el || typeof IntersectionObserver !== "function") return;
     const seen = new IntersectionObserver(([e]) => setNear(e?.isIntersecting ?? true), { rootMargin: "600px 0px" });
     seen.observe(el);
     return () => seen.disconnect();
-  }, []);
+  }, [el]);
   return { ref, near };
 }
 
@@ -379,7 +380,7 @@ export function LiveBlockCard({ id, version }: { id: string; version?: number })
   const agentId = a.createdBy.id;
   const subtitle = a.inDrive ? t("blocks.inDrive") : a.content.subtitle;
   return (
-    <section className="live-block ac-msgcard" aria-label={a.title}>
+    <section className="live-block ac-msgcard" aria-label={a.title} {...{ [QUOTE_FILE]: a.id }}>
       <CardSky color={colorOf(dir.anyAgent(agentId))} />
       <header className="live-block__head ac-actline">
         <span className="live-block__titles">

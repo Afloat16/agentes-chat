@@ -210,6 +210,7 @@
     "view": {
       "title": "Unterhaltungen anzeigen",
       "sections": "Abschnitte",
+      "sectors": "Abteilungen",
       "dms": "Direktnachrichten",
       "channels": "Kanäle"
     },
@@ -401,8 +402,6 @@
     "stopped": {
       "by": "{{name}} hat hier gestoppt",
       "plain": "Hier gestoppt",
-      "limit": "Schrittlimit erreicht",
-      "stuck": "Gestoppt, weil er nicht weiterkam",
       "continue": "Weiter",
       "failed": "Weitermachen hat nicht geklappt. Versuch es noch einmal."
     },
@@ -450,6 +449,16 @@
     "uploadFailed": "Die Datei ließ sich nicht senden.",
     "doubleTapHint": "Doppeltippen = 👍",
     "react": "Reagieren",
+    "hold": {
+      "more": "Mehr",
+      "moreReactions": "Weitere Reaktionen",
+      "seePhotos_one": "Foto ansehen",
+      "seePhotos_other": "Alle {{count}} Fotos ansehen",
+      "seeVideos_one": "Video ansehen",
+      "seeVideos_other": "Alle {{count}} Videos ansehen",
+      "seeAll_one": "Ansehen",
+      "seeAll_other": "Alle {{count}} ansehen"
+    },
     "attach": {
       "remove": "{{name}} entfernen",
       "waiting": "{{name}}, wartet auf das Senden",
@@ -927,6 +936,8 @@
       "admin_ask_connector": "{{names}} bittet dich, {{service}} zu verbinden",
       "routine_paused_one": "Routine pausiert",
       "routine_paused_other": "Routinen pausiert",
+      "routine_script_one": "Routine wurde zur Gewohnheit",
+      "routine_script_other": "Routinen wurden zur Gewohnheit",
       "routine_stalled_one": "Routine wartet auf den Computer",
       "routine_stalled_other": "Routinen warten auf den Computer",
       "agent_unreached_one": "Eine Routine konnte einen Agenten nicht rufen",
@@ -1091,8 +1102,11 @@
       "apps": "KI-Apps, MCP",
       "computers": "Geräte, Rechner, Computer, Handy",
       "storage": "Dateien, S3, Speicher",
+      "captcha": "captcha, Verifizierung, Browser, HTTPS, Kontingent",
       "import": "exportieren, importieren, migrieren",
-      "audit": "Protokoll, Verlauf"
+      "audit": "Protokoll, Verlauf",
+      "contact": "Hilfe, Support, Kontakt, Frage, Chat",
+      "feedback": "Fehler, Problem, Idee, Vorschlag, melden"
     }
   },
   "homeLayout": {
@@ -1161,6 +1175,9 @@
     "edit": "Bearbeiten",
     "status": "Status",
     "workspace": "Workspace",
+    "help": "Hilfe",
+    "helpCenter": "Hilfe-Center",
+    "whatsNew": "Neuigkeiten",
     "workspaceMore_one": "{{count}} weiterer",
     "workspaceMore_other": "{{count}} weitere",
     "workspaceMoreElsewhere_one": "{{count}} weiterer, auf einem anderen Server",
@@ -1258,6 +1275,7 @@
     "sendCopy": "Kopie senden",
     "savePhotos": "In Fotos sichern",
     "drive": "Im Drive ansehen",
+    "showInChat": "In der Unterhaltung zeigen",
     "saved": "In Fotos gesichert",
     "photosDenied": "Kein Zugriff auf Fotos",
     "photosDeniedSub": "Erlaube es in den Einstellungen, um Bilder zu sichern.",
@@ -1271,6 +1289,19 @@
     "next": "Nächstes Bild",
     "noPreviewTitle": "Keine Vorschau",
     "noPreview": "Diese Datei öffnet sich nicht in der App. Sende sie an eine andere App, um sie zu öffnen.",
+    "album": {
+      "photos_one": "{{count}} Foto",
+      "photos_other": "{{count}} Fotos",
+      "videos_one": "{{count}} Video",
+      "videos_other": "{{count}} Videos",
+      "both": "{{photos}}, {{videos}}",
+      "videoOf": "Video {{index}} von {{count}}",
+      "saveAll_one": "In Fotos sichern",
+      "saveAll_other": "Alle {{count}} in Fotos sichern",
+      "saving": "Wird in Fotos gesichert…",
+      "savedAll_one": "In Fotos gesichert",
+      "savedAll_other": "{{count}} in Fotos gesichert"
+    },
     "video": {
       "play": "Abspielen",
       "pause": "Pausieren",
@@ -2346,7 +2377,7 @@
       "toolsHowOwner": "Tippe auf ein Werkzeug, um es ein- oder auszuschalten.",
       "agents": "Agenten",
       "seeScreen": "Bildschirm ansehen",
-      "specs": "{{cpus}} CPUs · {{memoryGb}} GB · {{diskGb}} GB Festplatte",
+      "specs": "{{cpus}} CPUs · {{memoryGb}} GB · {{storage}} Speicher",
       "folders": "Ordner",
       "toolsOn_one": "{{count}} aktiv",
       "toolsOn_other": "{{count}} aktiv",
@@ -2372,7 +2403,7 @@
       "browserOnly": "Nur {{sites}}",
       "browserHelping": "Eine Person hat die Kontrolle",
       "version": "Version",
-      "disk": "Festplatte"
+      "disk": "Speicher"
     },
     "import": {
       "preparing": "Datei wird vorbereitet…",
@@ -2800,7 +2831,10 @@
       "share1": "Team",
       "share2": "Privat",
       "share3": "Unternehmen",
-      "share4": "Kostenlos"
+      "share4": "Kostenlos",
+      "customUnit": "Tage",
+      "customCaption": "Rekord: {record} Tage",
+      "customButton": "Zurücksetzen"
     },
     "formatAuto": "{{name}} wählt die beste aus",
     "newWidget": {
@@ -3261,7 +3295,9 @@
     "on": "An",
     "codeText": "Sende die Nachricht, die sich dort öffnet, und komm dann hierher zurück.",
     "openFailed": "{{surface}} ließ sich auf diesem Telefon nicht öffnen. Sende stattdessen den Code unten dorthin.",
-    "orType": "Oder sende diesen Code dort"
+    "orType": "Oder sende diesen Code dort",
+    "appCodeText": "Melde dich auf der Seite, die sich öffnet, mit {{surface}} an und komm dann hierher zurück.",
+    "appOpenFailed": "Die Seite ließ sich auf diesem Handy nicht öffnen. Versuch es noch einmal oder verknüpfe am Computer."
   },
   "arrival": {
     "ai": {
@@ -3322,6 +3358,10 @@
     "returnToCallIn": "Zurück zum Anruf in {{place}}",
     "liveHere_one": "Hier läuft ein Anruf mit {{count}} Person",
     "liveHere_other": "Hier läuft ein Anruf mit {{count}} Personen",
+    "liveIn_one": "Ein Anruf läuft mit {{count}} Person",
+    "liveIn_other": "Ein Anruf läuft mit {{count}} Personen",
+    "inElsewhere": "Du bist auf einem anderen Gerät in diesem Anruf",
+    "inElsewhereHome": "Du bist auf einem anderen Gerät in einem Anruf",
     "minimize": "Anruf verkleinern",
     "openChat": "Chat öffnen",
     "mute": "Stummschalten",
@@ -3333,15 +3373,18 @@
     "leave": "Verlassen",
     "captionsOn": "Untertitel zeigen",
     "captionsOff": "Untertitel ausblenden",
-    "inviteAgent": "Agent einladen",
-    "inviteTitle": "Einen Agenten zum Anruf einladen",
+    "inviteAgent": "Einladen",
+    "inviteTitle": "Zum Anruf einladen",
     "you": "Du",
     "speaking": "{{name}} spricht",
     "chip": {
       "thinking": "Denkt nach",
+      "working": "Arbeitet",
       "ringing": "Klingelt",
-      "joining": "{{name}} kommt gleich dazu"
+      "joining": "{{name}} kommt gleich dazu",
+      "sharing": "Teilt den Bildschirm"
     },
+    "watchScreen": "Bildschirm von {{name}} ansehen",
     "connecting": "Verbinden",
     "reconnecting": "Neu verbinden",
     "micBlocked": "Dein Mikrofon ist blockiert, deshalb hört dich niemand. Erlaube es in den Einstellungen.",
@@ -3358,9 +3401,13 @@
     "decline": "Ablehnen",
     "answer": "Annehmen",
     "endedTitle": "Anruf beendet",
+    "endedRemoved": "Du wurdest aus dem Anruf genommen.",
     "endedIdle": "Der Anruf endete nach einer stillen Weile.",
     "endedLength": "Er dauerte {{time}}.",
     "endedOther": "Alle haben den Anruf verlassen.",
+    "movedTitle": "Auf einem anderen Gerät",
+    "movedText": "Du bist diesem Anruf auf einem anderen Gerät beigetreten.",
+    "joinHere": "Hier beitreten",
     "failedTitle": "Der Anruf kam nicht zustande",
     "failedText": "Prüfe deine Verbindung und ruf dann noch einmal an.",
     "close": "Schließen",
@@ -3374,6 +3421,8 @@
       "meta_other": "{{count}} Minuten · {{people}} im Anruf",
       "minutes_one": "{{count}} Minute",
       "minutes_other": "{{count}} Minuten",
+      "seconds_one": "{{count}} Sekunde",
+      "seconds_other": "{{count}} Sekunden",
       "actionItems": "Nächste Schritte",
       "decisions": "Entscheidungen",
       "summary": "Zusammenfassung",
@@ -3386,11 +3435,44 @@
       "open": "Zusammenfassung öffnen",
       "tabRecap": "Zusammenfassung",
       "tabTranscript": "Transkript",
+      "shareText": "Als Text teilen",
+      "shareCsv": "Als CSV teilen",
       "noTranscript": "Dieser Anruf hat kein Transkript",
       "missing": "Öffne die Zusammenfassung über ihre Nachricht im Chat",
       "writing": "Zusammenfassung wird geschrieben",
       "failed": "Die Zusammenfassung konnte nicht geschrieben werden",
       "readTranscript": "Transkript lesen"
+    },
+    "recording": {
+      "record": "Aufnehmen",
+      "stop": "Aufnahme beenden",
+      "starting": "Aufnahme wird gestartet",
+      "mark": "Aufnahme",
+      "markSaid": "Aufnahme, {{time}}",
+      "confirmTitle": "Diesen Anruf aufnehmen?",
+      "confirmText": "Alle im Anruf werden benachrichtigt und sehen, dass aufgenommen wird. Das Video wird in dieser Unterhaltung gespeichert.",
+      "toast": {
+        "youStarted": "Du hast die Aufnahme gestartet",
+        "started": "{{name}} hat die Aufnahme gestartet",
+        "youStopped": "Du hast die Aufnahme beendet",
+        "stopped": "{{name}} hat die Aufnahme beendet",
+        "stoppedOther": "Aufnahme beendet",
+        "callEnded": "Aufnahme beendet: Der Anruf ist zu Ende",
+        "limit": "Aufnahme beim 3-Stunden-Limit beendet",
+        "noStart": "Die Aufnahme ist nicht gestartet. Versuch es in einer Minute noch einmal.",
+        "recorder": "Aufnahme beendet: Der Rekorder ist ausgefallen. Starte sie erneut, um weiter aufzunehmen.",
+        "disk": "Aufnahme beendet: Auf dem Aufnahmeserver ist kein Platz mehr. Versuch es später noch einmal.",
+        "beingRecorded": "Dieser Anruf wird aufgenommen"
+      },
+      "cardTitle": "Anrufaufnahme",
+      "saving": "Aufnahme wird gespeichert",
+      "download": "Herunterladen",
+      "failed": {
+        "recorder": "Der Rekorder ist ausgefallen, daher gibt es von diesem Anruf kein Video.",
+        "upload": "Das Video konnte nicht im Drive gespeichert werden.",
+        "disk": "Auf dem Aufnahmeserver war kein Platz mehr, daher gibt es von diesem Anruf kein Video.",
+        "storage": "Der Dateispeicher des Workspace hat das Video abgelehnt. Ein Admin kann ihn unter Einstellungen › Speicher prüfen."
+      }
     },
     "voice": {
       "title": "Stimme und Anrufe",

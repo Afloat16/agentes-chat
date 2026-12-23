@@ -12,6 +12,7 @@ import {
   operatorAudit,
   operatorConnections,
   operatorRoutines,
+  RETIRE_REASONS,
   SYSTEM_STOP_REASONS,
   setRoutineHookTrusted,
   setRoutinePausedByOperator,
@@ -253,6 +254,23 @@ const RoutinePage = z
             "The event that fires it: `issue.created`, `github.pr_opened`, `email.received`, `webhook.received`…",
         }),
         active: z.boolean().openapi({ description: "On. Off: paused by a person, or by itself (`pausedReason`)." }),
+        scriptsAllowed: z.boolean().openapi({ description: "Whether people allow a script for this routine." }),
+        script: z
+          .object({
+            status: z.enum(["shadow", "active", "retired"]),
+            agreements: Count.openapi({ description: "Confirmed comparisons during validation." }),
+            failuresInRow: Count,
+            finished: Count.openapi({ description: "Firings this version completed on its own while active." }),
+            escalated: Count.openapi({ description: "Firings this version handed to the agent while active." }),
+            retiredReason: z.enum(RETIRE_REASONS).nullable(),
+            sourceRunId: z.uuid().nullable().openapi({ description: "The agent run that proposed it." }),
+            lastAttemptRunId: z.uuid().nullable().openapi({
+              description:
+                "The latest run that tried this version. Its trace carries the result, even for an older firing.",
+            }),
+          })
+          .nullable()
+          .openapi({ description: "The latest script and its progress, without code, state or widget data." }),
         pausedReason: z.string().nullable().openapi({ description: "Why it paused itself, as a code." }),
         target: z
           .object({

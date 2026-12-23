@@ -272,7 +272,7 @@ const Trace = z
           at: Time,
           tool: z.string().nullable().openapi({
             description:
-              "A tool call's and its result's. An error's whose `reason` is `brain_stalled`: the CLI's own tool it hung in.",
+              "A tool call's and its result's. An error's whose `reason` is `brain_stalled`: the CLI's own tool it hung in; `brain_refused`: the tool the CLI refused on its own.",
           }),
           builtIn: z
             .boolean()
@@ -288,7 +288,7 @@ const Trace = z
             .string()
             .nullable()
             .openapi({
-              description: `An error's, or a tool result's own (\`tool.unknown\`, \`tool.invalid_input\`, \`tool.failed\`, \`tool.not_allowed\`…). On an error whose \`reason\` is \`no_ai\`: why the run had nothing to think with, one of ${NO_AI_CARD_REASONS.map((r) => `\`${r}\``).join(", ")}; null on a run from before the server kept it. On an error whose \`reason\` is \`brain_stalled\` (the computer stopped the CLI after it said nothing for too long): where it was, \`model\` (waiting for the model's answer), \`tool\` (in one of its own tools, \`tool\`) or \`compacting\`.`,
+              description: `A script trial or firing uses the form \`script.<phase>.<result>\`, such as \`script.trial.differs\`, \`script.shadow.widget_note\` or \`script.active.report\`. Other codes are an error's or a tool result's own (\`tool.unknown\`, \`tool.invalid_input\`, \`tool.failed\`, \`tool.not_allowed\`…). On an error whose \`reason\` is \`no_ai\`: why the run had nothing to think with, one of ${NO_AI_CARD_REASONS.map((r) => `\`${r}\``).join(", ")}; null on a run from before the server kept it. On an error whose \`reason\` is \`brain_stalled\` (the computer stopped the CLI after it said nothing for too long): where it was, \`model\` (waiting for the model's answer), \`tool\` (in one of its own tools, \`tool\`) or \`compacting\`. On an error whose \`reason\` is \`brain_refused\` (the CLI refused a call of its own before it ran or reached the bridge): who refused it, \`auto_review\` (Codex's automatic approval review) or \`codex\` (Codex itself, as an MCP call it declined).`,
             }),
           errorClass: z
             .enum(OPERATOR_ERROR_CLASSES)
@@ -303,7 +303,7 @@ const Trace = z
             .string()
             .nullable()
             .openapi({
-              description: `An error's: \`transient\`, \`provider_outage\`, \`brain_unavailable\`, \`brain_stalled\`, \`usage_wait\`, \`no_ai\`, \`canceled\`, \`gave_up\`, \`recovered\`, \`interrupted\`… A \`context\` step's that handed the run's unread messages on to another run (\`redispatchedMessageIds\`): why, one of ${RELEASE_REASONS.map((r) => `\`${r}\``).join(", ")}. A \`context\` step with \`steerTriage\`: how the triage said the agent takes a message sent while it works (\`stop\`, \`interrupt\`, \`add\`, \`answer\`, \`queue\`, \`elsewhere\`). One with \`talkerDecision\`: what the fast reply decided about that message (\`reply\`, \`pass\`, \`error\`, or why it was skipped).`,
+              description: `An error's: \`transient\`, \`provider_outage\`, \`brain_unavailable\`, \`brain_stalled\`, \`brain_refused\`, \`usage_wait\`, \`no_ai\`, \`canceled\`, \`gave_up\`, \`recovered\`, \`interrupted\`… A \`context\` step's that handed the run's unread messages on to another run (\`redispatchedMessageIds\`): why, one of ${RELEASE_REASONS.map((r) => `\`${r}\``).join(", ")}. A \`context\` step with \`steerTriage\`: how the triage said the agent takes a message sent while it works (\`stop\`, \`interrupt\`, \`add\`, \`answer\`, \`queue\`, \`elsewhere\`). One with \`talkerDecision\`: what the fast reply decided about that message (\`reply\`, \`pass\`, \`error\`, or why it was skipped).`,
             }),
           toRunId: z.uuid().nullable().openapi({
             description:
@@ -412,6 +412,14 @@ const Trace = z
                   description:
                     "Not warm: why it started a new process (`coldStarts.cause` of the run timings); null when warm or an older runner didn't say.",
                 }),
+                roomMs: Count.nullable().openapi({
+                  description:
+                    "Before the turn's start, how long its computer took to make room for it (idle CLIs closing); null when it had room at once or an older runner didn't say.",
+                }),
+                beforeMs: Count.nullable().openapi({
+                  description:
+                    "The server's ask to the turn's start on its computer, in all: the room, the agent's worker coming up.",
+                }),
                 initMs: Count.nullable().openapi({ description: "A new process until it said it was ready." }),
                 sentMs: Count.nullable().openapi({
                   description:
@@ -470,7 +478,10 @@ const Trace = z
                 runner: z
                   .record(z.string(), z.union([z.boolean(), z.number(), z.string(), z.null()]))
                   .nullable()
-                  .openapi({ description: "Its computer's measures, as in `computerTurns`." }),
+                  .openapi({
+                    description:
+                      "Its computer's measures, as in `computerTurns`, and `changed`: what made it start a new process, by name with commas between (`cwd`, `model` on warm_settings; a block of `system` on warm_mismatch).",
+                  }),
                 evidence: z.array(z.string()).openapi({
                   description:
                     "A slow or failed turn: what the CLI's debug log said during it, timed from the turn's start, scrubbed.",
@@ -657,6 +668,10 @@ const routingFacts = {
   reasonCodes: z.array(z.string()).openapi({
     description:
       "The router's own marks on the pick (`follow-up`, `default`, `alone`, `talking to`, `for people`, `held back`…), never a model's words about the message. When nobody was picked: `under need gate` (the message's need for an agent scored under the gate) and `default cap` (the pick it would have had by default was past the hour's limit).",
+  }),
+  dropped: z.array(z.object({ agentId: z.uuid(), why: z.enum(["out_of_office"]) })).openapi({
+    description:
+      "Agents left out of `candidates` before any step read the message, and why: `out_of_office`, its plan or budget read as used up. Empty from a core before this was kept.",
   }),
   error: z
     .string()

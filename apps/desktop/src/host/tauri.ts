@@ -1,3 +1,4 @@
+import type { AppProgramInfo } from "@agenteschat/adapters/runner-control";
 import { checkServer } from "@agenteschat/client/lib/server";
 import { invoke } from "@tauri-apps/api/core";
 import { LogicalSize } from "@tauri-apps/api/dpi";
@@ -22,7 +23,7 @@ import { platformOf } from "../control/platform";
 import type { ServerList, ServerWorkspaces } from "../control/server";
 import type { ThisMacRequest } from "../control/this-mac";
 import type { TrayState } from "../control/tray";
-import type { ReportFacts } from "../report/report";
+import type { CoverParts, ReportFacts } from "../report/report";
 import {
   type AppInfo,
   type BadgeCounts,
@@ -151,6 +152,7 @@ export function createTauriHost(): Host {
     localServer: () => invoke<LocalServerStatus>("local_server_status"),
     onLocalServer: (cb) => subscribe<LocalServerStatus>("local-server://status", cb),
     installLocalServer: (choice) => invoke<void>("local_server_install", { choice }),
+    appPrograms: (install) => invoke<AppProgramInfo[]>("app_programs", { install }),
     cancelLocalSetup: () => invoke<void>("local_server_cancel"),
     onSetupStep: (cb) => subscribe<StepChange>("local-server://step", cb),
     startLocalServer: () => invoke<void>("local_server_start"),
@@ -168,6 +170,8 @@ export function createTauriHost(): Host {
     keepRunning: () => invoke<KeepRunning>("keep_running"),
     openSystemSettings: (page) => invoke<void>("open_system_settings", { page }),
     localDiagnostics: () => invoke<string>("local_server_diagnostics"),
+    localReportParts: () => invoke<CoverParts>("problem_report_parts"),
+    newLocalFolder: () => invoke<string>("local_server_new_folder"),
     syncLocalHomes: (rotate) => invoke<void>("local_server_sync", { rotate }),
     tailscale: () => invoke<Tailnet>("tailscale_status"),
     openTailscale: (page) => invoke<void>("tailscale_open", { page }),
@@ -176,6 +180,7 @@ export function createTauriHost(): Host {
     screenAccess: () => invoke<boolean>("screen_access"),
     requestScreenAccess: () => invoke<boolean>("screen_request"),
     diskAccess: () => invoke<boolean>("disk_access"),
+    accessibilityAccess: () => invoke<boolean>("accessibility_access"),
     askLocalNetwork: () => invoke<void>("network_ask"),
     openPrivacy: (pane) => invoke<void>("privacy_open", { pane }),
     setupState: () => invoke<SetupState | null>("setup_state_get"),

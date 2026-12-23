@@ -114,7 +114,7 @@ function contentFrom(kind: ArtifactKind, input: Record<string, unknown>): unknow
 function asText(content: ArtifactContent, opened?: ModelFile): string {
   switch (content.kind) {
     case "file": {
-      const head = `File ${content.name} (${content.contentType}, ${content.size} bytes, sha256 ${content.sha256}).`;
+      const head = `File ${content.name} (${content.contentType}, ${content.size} bytes${content.sha256 ? `, sha256 ${content.sha256}` : ""}).`;
       const text = opened ? opened.text : content.text;
       return [`${head}${opened?.note ? ` ${opened.note}` : ""}`, text].filter((t) => t !== undefined).join("\n");
     }
@@ -707,7 +707,9 @@ export function createArtifactToolSource(
           }
           const a = result.artifact;
           let from = "It was already visible here.";
-          if (result.copied && result.from.kind === "dm") {
+          if (result.from.kind === "voice") {
+            from = "The voice message's recording is now a file here, kept in the Drive like any other.";
+          } else if (result.copied && result.from.kind === "dm") {
             from =
               'It came from a DM: a copy was saved here. Say you are bringing it from your private conversation (e.g. "bringing it over from our DM").';
           } else if (result.copied) from = "It came from another conversation: a copy was saved here.";

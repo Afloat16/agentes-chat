@@ -1,5 +1,5 @@
 import type { WikiGraph } from "@agenteschat/client";
-import { useWikiGraph } from "@agenteschat/client";
+import { useSetChatPrefs, useWikiGraph } from "@agenteschat/client";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
   isImportedPage,
@@ -9,6 +9,7 @@ import {
   type Placed,
   placeLabels,
 } from "@agenteschat/client/lib/wiki";
+import { WIKI_VIEWS, type WikiView, wikiViewOf } from "@agenteschat/client/lib/wiki-scene";
 import { isZoomed, panBy, stepZoom, type ZoomView, zoomAt } from "@agenteschat/client/lib/zoom";
 import { appearanceStyle, Button, EmptyState, PageHeader, Segmented } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
@@ -16,6 +17,8 @@ import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorState, LoadingCards } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
+import { WindowFocus } from "@/components/WindowFocus";
+import { WikiSceneView } from "@/components/wiki/WikiScene";
 import { useDirectory } from "@/hooks/useDirectory";
 import { lookOf } from "@/lib/look";
 
@@ -46,28 +49,47 @@ export const neighborsOf = (graph: WikiGraph, slug: string) =>
 
 type Filter = "all" | "agent" | "obsidian" | `folder:${string}`;
 
-/**
- * "Grafo": pages and their links; hover lights the neighbors, click opens;
- * filter by who wrote them (agents), where they came from (Obsidian) or the
- * top folder. `mini`: the home's preview (no filters, no labels, not interactive).
- */
-export function WikiGraphView({
-  onOpen,
-  onNew,
-  onImport,
-  mini = false,
-}: {
+interface GraphProps {
   onOpen?: () => void;
   /** An empty wiki's ways out, for whoever may edit it. */
   onNew?: () => void;
   onImport?: () => void;
   mini?: boolean;
-}) {
+}
+
+/**
+ * "Grafo": the wiki's map, drawn as the person last chose (`wikiView`, kept for them on every device): a brain, a
+ * town, metro lines, bookshelves (`WikiSceneView`), or the plain graph, the only one with every name at rest and the
+ * filters by author and source: pages and their links; hover lights the neighbors, click opens; filter by who wrote
+ * them (agents), where they came from (Obsidian) or the top folder. `mini`: the home's preview, always the plain graph
+ * (no filters, no labels, not interactive). Full screen shows the map alone over the whole window, every view and
+ * control still there, without the browser's own full screen.
+ */
+export function WikiGraphView(props: GraphProps) {
+  const [full, setFull] = useState(false);
+  if (props.mini) return <GraphBody {...props} />;
+  return (
+    <WindowFocus on={full} onLeave={() => setFull(false)}>
+      <GraphBody {...props} full={full} onFull={setFull} />
+    </WindowFocus>
+  );
+}
+
+function GraphBody({
+  onOpen,
+  onNew,
+  onImport,
+  mini = false,
+  full = false,
+  onFull,
+}: GraphProps & { full?: boolean; onFull?: (on: boolean) => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const navigate = useNavigate();
-  const graph = useWikiGraph(org.id, true);
+  const shape: WikiView = mini ? "graph" : wikiViewOf(org.chatPrefs);
+  const setPrefs = useSetChatPrefs(org.id);
+  const graph = useWikiGraph(org.id, true, shape !== "graph");
   const [hover, setHover] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const data = graph.data;
@@ -105,12 +127,12 @@ export function WikiGraphView({
   /** Screen px per drawing unit (the viewBox is drawn whole, centred). */
   const unit = box.w > 0 && box.h > 0 ? Math.min(box.w / W, box.h / H) : 1;
   const placed = useMemo(() => {
-    if (!filtered) return [];
+    if (!filtered || shape !== "graph") return [];
     const pad = mini
       ? undefined
       : { top: ROOM.top / unit, bottom: ROOM.bottom / unit, left: ROOM.side / unit, right: ROOM.side / unit };
     return layoutGraph(filtered, W, H, 240, pad);
-  }, [filtered, W, H, unit, mini]);
+  }, [filtered, W, H, unit, mini, shape]);
   const [view, setView] = useState<ZoomView>(FIT);
   // A new layout (another filter, another size) opens fitted.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on a new layout only
@@ -251,16 +273,44 @@ export function WikiGraphView({
       </section>
     );
   }
+  const open = (slug: string) => {
+    onOpen?.();
+    void navigate({ to: "/org/$orgId/wiki/$slug", params: { orgId: org.id, slug } });
+  };
+  const views = mini ? null : (
+    <>
+      <Segmented
+        size="sm"
+        label={t("wiki.scene.views")}
+        value={shape}
+        onValueChange={(v) => setPrefs.mutate({ wikiView: v })}
+        options={WIKI_VIEWS.map((v) => ({ value: v, label: t(`wiki.scene.${v}`) }))}
+      />
+      <Button
+        size="sm"
+        variant="ghost"
+        iconOnly
+        icon={full ? "fullscreenExit" : "fullscreen"}
+        aria-label={t(full ? "common.exitFullScreen" : "common.fullScreen")}
+        aria-pressed={full}
+        onClick={() => onFull?.(!full)}
+      />
+    </>
+  );
+  const head = <PageHeader title={t("wiki.graph")} meta={full ? undefined : t("wiki.graphText")} actions={views} />;
+  if (!mini && shape !== "graph")
+    return (
+      <section className="wiki-graph" aria-label={t("wiki.graph")}>
+        {head}
+        <WikiSceneView kind={shape} graph={data} onOpen={open} />
+      </section>
+    );
   const folders = [...new Set(data.nodes.map((n) => n.folder.split("/")[0] || ""))].filter(Boolean).sort();
   const hasObsidian = data.nodes.some((n) => isImportedPage(n.sourceType));
   const hasAgents = data.nodes.some((n) => n.agentId);
   const zoomed = isZoomed(view, stage, stage);
   const zoomBy = (dir: 1 | -1) =>
     setView((v) => zoomAt(v, stepZoom(v.scale, dir, 1), { x: W / 2, y: H / 2 }, stage, stage));
-  const open = (slug: string) => {
-    onOpen?.();
-    void navigate({ to: "/org/$orgId/wiki/$slug", params: { orgId: org.id, slug } });
-  };
   const svg = (
     <svg
       ref={setEl}
@@ -375,7 +425,7 @@ export function WikiGraphView({
   ];
   return (
     <section className="wiki-graph" aria-label={t("wiki.graph")}>
-      <PageHeader title={t("wiki.graph")} meta={t("wiki.graphText")} />
+      {head}
       <div className="wiki-graph__box">
         <Segmented
           size="sm"

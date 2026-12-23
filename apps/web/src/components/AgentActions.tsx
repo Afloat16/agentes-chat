@@ -1,5 +1,5 @@
 import type { AgentAction, Message } from "@agenteschat/client";
-import { ApiError, useApi } from "@agenteschat/client";
+import { ApiError, useApi, useAskUndo, useCardProposalRows, useSetChatPrefs } from "@agenteschat/client";
 import {
   actionErrorKey,
   hookToCopy,
@@ -9,12 +9,13 @@ import {
   receiptRows,
   receiptTip,
   receiptUnder,
+  unaskedPeople,
 } from "@agenteschat/client/lib/actions";
 import { managesRoutinesOf } from "@agenteschat/client/lib/audience";
 import { relativeTime, toYmd } from "@agenteschat/client/lib/format";
-import { can } from "@agenteschat/client/lib/permissions";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
-import { cx, HOVERLESS, Icon, type IconName, Popover, useMatchMedia } from "@agenteschat/ui";
+import { receiptProposalId } from "@agenteschat/client/lib/shown-receipts";
+import { Button, cx, HOVERLESS, Icon, type IconName, Popover, useMatchMedia } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { type KeyboardEvent, type ReactNode, useState } from "react";
@@ -27,7 +28,7 @@ import { copyText } from "@/lib/context-menu";
 import { inPlaceClick } from "@/lib/navigate";
 import { fromApiRule, ruleSentence } from "@/lib/recurrence";
 import { useToast } from "@/lib/toast";
-import { ReceiptChange } from "./ChangeLine";
+import { ChangeInChat } from "./ChangeLine";
 import { DetailsLink } from "./details-link";
 import { useOrg } from "./org-context";
 import "./agent-actions.css";
@@ -51,8 +52,10 @@ export const RECEIPT_ICONS: Record<AgentAction["kind"], IconName> = {
   "thread.closed": "thread",
   "skill.created": "book",
   "skill.updated": "book",
+  "skill.scope_changed": "book",
   "agent.settings_changed": "settings",
   "pr.merged": "repo",
+  "approval.unasked": "check",
   "workspace.changed": "settings",
 };
 
@@ -70,8 +73,31 @@ function errorMessage(t: TFunction, error: unknown) {
   return error instanceof ApiError ? t(actionErrorKey(error.code), { defaultValue: generic }) : generic;
 }
 
-/** All the visible changes in a reply share one card (ADR 0037). A single change needs no heading. */
+/**
+ * All the visible changes in a reply share one card (ADR 0037). A single change needs no heading. A change of an
+ * agent's setup the person may read (`agent.settings_changed`, its proposal behind it) is the agent's change bubble
+ * instead, the one way it reads wherever it shows (ADR 0092, amendment of 2026-12-08): made at once or by its review,
+ * from a card or from this receipt. Who may not read that change keeps its row, its sentence alone.
+ */
 export function AgentActionReceipts({ message, list }: { message: Message; list: AgentAction[] }) {
+  const { org } = useOrg();
+  const ids = list.flatMap((a) => receiptProposalId(a) ?? []);
+  const { rows: changes, settled } = useCardProposalRows(org.id, ids);
+  const drawn = new Set(changes.map((p) => p.id));
+  // Neither, until the server answers whose change it is: a row turning into a bubble would move the conversation.
+  const receipts = list.filter((a) => {
+    const id = receiptProposalId(a);
+    return !id || (settled && !drawn.has(id));
+  });
+  return (
+    <>
+      {receipts.length > 0 && <ReceiptsCard message={message} list={receipts} />}
+      {changes.length > 0 && <ChangeInChat rows={changes} />}
+    </>
+  );
+}
+
+function ReceiptsCard({ message, list }: { message: Message; list: AgentAction[] }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
@@ -84,7 +110,16 @@ export function AgentActionReceipts({ message, list }: { message: Message; list:
   const single = list.length === 1;
   const row = (r: ReceiptRow) => {
     const a = r.actions[0] as AgentAction;
-    return <Receipt key={a.id} row={r} single={single} undoneBy={a.undoneAt ? byName(a) : null} label={label} />;
+    return (
+      <Receipt
+        key={a.id}
+        row={r}
+        single={single}
+        undoneBy={a.undoneAt ? byName(a) : null}
+        label={label}
+        message={message}
+      />
+    );
   };
 
   const agentName = dir.agentById.get(message.author.id ?? "")?.name ?? dir.authorName(message.author);
@@ -114,12 +149,14 @@ function Receipt({
   single,
   undoneBy,
   label,
+  message,
 }: {
   row: ReceiptRow;
   single: boolean;
   undoneBy: string | null;
   /** The receipts' name ("Mudanças de Ada"), the list's on a touch screen. */
   label: string;
+  message: Message;
 }) {
   const { t, i18n } = useTranslation();
   const { me } = useOrg();
@@ -222,9 +259,53 @@ function Receipt({
           </span>
         ))}
         {!row.refs && <CopyHookButton action={a} />}
-        {!row.refs && <ReceiptChange action={a} />}
+        {!row.refs && <UnaskedActions action={a} message={message} />}
       </span>
     </div>
+  );
+}
+
+/**
+ * An approval the agent's own rules send to the people who set it to never ask, done at once (`approval.unasked`):
+ * for them, Undo (a reply asking the agent to put it back) and "Ask me next time" (such approvals come as a card).
+ */
+function UnaskedActions({ action: a, message }: { action: AgentAction; message: Message }) {
+  const { t } = useTranslation();
+  const { org, me } = useOrg();
+  const toast = useToast();
+  const undo = useAskUndo(org.id);
+  const prefs = useSetChatPrefs(org.id);
+  if (!unaskedPeople(a).includes(me.user.id)) return null;
+  const cards = org.chatPrefs?.approvalCards === true;
+  const failed = (error: unknown) => toast.show(errorMessage(t, error), "error");
+  const summary = typeof a.params.summary === "string" ? a.params.summary : (a.target.title ?? "");
+  // Inline under the sentence, as Desfazer always is (rule 18): words and links in one line that wraps whole.
+  return (
+    <span className="ag-rc__by">
+      {undo.isSuccess ? (
+        t("agentActions.approval.undoSent")
+      ) : (
+        <Button
+          variant="link"
+          className="ag-rc__act"
+          disabled={undo.isPending}
+          onClick={() =>
+            undo.mutate({ message, body: t("agentActions.approval.undoMessage", { summary }) }, { onError: failed })
+          }
+        >
+          {t("agentActions.approval.undo")}
+        </Button>
+      )}{" "}
+      <span aria-hidden="true">·</span> {cards && `${t("agentActions.approval.askNextOn")} `}
+      <Button
+        variant="link"
+        className="ag-rc__act"
+        disabled={prefs.isPending}
+        onClick={() => prefs.mutate({ approvalCards: !cards }, { onError: failed })}
+      >
+        {t(cards ? "agentActions.approval.dontAsk" : "agentActions.approval.askNext")}
+      </Button>
+    </span>
   );
 }
 
@@ -285,7 +366,6 @@ function ReceiptTarget({
 }) {
   const { org } = useOrg();
   const orgId = org.id;
-  const managesAgents = can(org, "manage_agents");
   const inPlace = useInPlace();
   // The right hand's page has no Memória: its memory opens as its own page.
   const rightHand = isRightHand(useDirectory(orgId).agentById.get(a.agentId));
@@ -343,20 +423,14 @@ function ReceiptTarget({
         {cue}
       </Link>
     );
-  // A skill has its own view in Skills, for who manages agents; anyone else finds it in the agent's Memória.
-  if (tg.type === "skill" && managesAgents)
+  if (tg.type === "skill")
     return (
-      <Link
-        to="/org/$orgId/settings/$section"
-        params={{ orgId, section: "skills" }}
-        search={{ skill: tg.id }}
-        className={className}
-      >
+      <Link to="/org/$orgId/skills/$skillId" params={{ orgId, skillId: tg.id }} className={className}>
         {children}
         {cue}
       </Link>
     );
-  if (tg.type === "memory" || tg.type === "skill")
+  if (tg.type === "memory")
     return (
       <Link
         to="/org/$orgId/agents/$agentId/memory"

@@ -164,6 +164,49 @@ describe("where the agents are listed", () => {
     expect(state.calls).toContainEqual({ method: "orgs.setChatPrefs", args: [ORG_ID, { agentList: "sections" }] });
     expect(nav().querySelector('[data-section="agents"]')).not.toBeNull();
   });
+
+  test("Mensagens diretas' ⋯ has the same choice: Separados lists them apart, and Agentes' ⋯ puts them back", async () => {
+    const state = team();
+    state.agentGroups = [{ id: "g-1", name: "Produto", agentIds: [ADA_ID] }];
+    await go(state);
+    const part = (id: string) => nav().querySelector(`[data-section="${id}"]`) as HTMLElement | null;
+    expect(part("agents")).toBeNull();
+    const people = await openMenu("Opções de Mensagens diretas");
+    expect(within(people).getByRole("menuitemradio", { name: "Com as pessoas" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    await click(within(people).getByRole("menuitemradio", { name: "Separados" }));
+    expect(state.calls).toContainEqual({ method: "orgs.setChatPrefs", args: [ORG_ID, { agentList: "sections" }] });
+    expect(part("agents")?.querySelector(`[data-agent-row="${ATLAS_ID}"]`)).not.toBeNull();
+    expect(part("sector")?.querySelector(`[data-agent-row="${ADA_ID}"]`)).not.toBeNull();
+    expect(part("people")?.querySelector("[data-agent-row]")).toBeNull();
+    const agents = await openMenu("Opções de Agentes");
+    expect(within(agents).getByRole("menuitemradio", { name: "Separados" }).getAttribute("aria-checked")).toBe("true");
+    await click(within(agents).getByRole("menuitemradio", { name: "Com as pessoas" }));
+    expect(state.calls).toContainEqual({ method: "orgs.setChatPrefs", args: [ORG_ID, { agentList: "dms" }] });
+    expect(part("agents")).toBeNull();
+    expect(part("sector")).toBeNull();
+    expect(part("people")?.querySelector(`[data-agent-row="${ADA_ID}"]`)).not.toBeNull();
+  });
+
+  test("a personal workspace has the same choice: apart, its list keeps the agents in no sector and each sector has its part", async () => {
+    const state = team();
+    const org = state.me?.organizations[0];
+    if (org) org.mode = "personal";
+    state.agentGroups = [{ id: "g-1", name: "Produto", agentIds: [ADA_ID] }];
+    await renderApp(`/org/${ORG_ID}/settings/appearance`, { api: createFakeApi(state) });
+    await settle(8);
+    expect(nav().querySelector('[data-section="sector"]')).toBeNull();
+    const agents = screen().getByRole("radiogroup", { name: "Agentes na lista" });
+    await click(within(agents).getByRole("radio", { name: "Separados" }));
+    expect(state.calls).toContainEqual({ method: "orgs.setChatPrefs", args: [ORG_ID, { agentList: "sections" }] });
+    const sector = nav().querySelector('[data-section="sector"]') as HTMLElement;
+    expect(within(sector).getByRole("button", { name: "Produto" })).toBeTruthy();
+    expect(sector.querySelector(`[data-agent-row="${ADA_ID}"]`)).not.toBeNull();
+    const plain = nav().querySelector(".sidebar__agents-plain") as HTMLElement;
+    expect(plain.querySelector(`[data-agent-row="${ATLAS_ID}"]`)).not.toBeNull();
+    expect(plain.querySelector(`[data-agent-row="${ADA_ID}"]`)).toBeNull();
+  });
 });
 
 describe("the sidebar's width", () => {

@@ -25,6 +25,7 @@ import {
   ownSignInGoesFirst,
   ownSignInListed,
   ownSignInName,
+  ownSignInReady,
   ownSignInTitle,
   signInOf,
   unnamedAccount,
@@ -118,7 +119,7 @@ export interface BrainRow extends HaveItem {
 
 export function useBrainState(view: AgentBrain, opts: { added: readonly MachineAccount[]; signingIn: boolean }) {
   const { t, i18n } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const { agent, g, saved, can, ownerFirst } = useAgentEdit();
   const work = useWork();
   const rename = useRenameAccount();
@@ -142,10 +143,18 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
     machineTitle(computerRow ?? { name: view.computer?.name ?? "" }, t("machines.host.label")),
   );
 
+  // What thinks for the agent with `k` on a computer: on its own, its owner's active account or that computer's own
+  // sign-in for it; elsewhere, its owner's own computer with that CLI signed in (only they see that it is).
+  const usableOn = (k: MachineAccountKind) => (machineId: string) => {
+    if (machineId === work.machineId)
+      return ownSignInReady(view, agentRow, k) || listed.some((a) => a.kind === k && a.status === "active");
+    const row = rowOf(machineId);
+    return agent.ownerUserId === me.user.id && row?.mine === true && row.own?.[k] !== undefined;
+  };
   // A coding plan thinks through Claude Code on the agent's computer, where its key is: it never moves.
   const homeOf = (c: AiChoice) => {
     if (c === "key") return null;
-    if (!isPlanId(c)) return homeFor(kindOf(c), work.machineId, machines);
+    if (!isPlanId(c)) return homeFor(kindOf(c), work.machineId, machines, usableOn(kindOf(c)));
     const here = machines.find((m) => m.machineId === work.machineId);
     return here?.options.some((o) => o.kind === "claude_code" && o.available) ? here : null;
   };

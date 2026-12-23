@@ -12,9 +12,12 @@ import {
 import { relativeTime } from "@agenteschat/client/lib/format";
 import { maySetAgentAi, noAiLockedLine, planKeyIntent } from "@agenteschat/client/lib/no-ai";
 import { isEveryone, sortRoles } from "@agenteschat/client/lib/roles";
+import { createWidgetModes, widgetModeKey } from "@agenteschat/client/lib/widget-mode";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { usePlace } from "@/lib/server";
+import { readValueSync, STORED, writeValueSync } from "@/lib/storage";
 import { useOrg } from "@/providers/org";
 import { BRAIN_LIST, opensAgentBrain } from "../ai/brain-flow";
 import { openAgentBrain, openConnectAi } from "../ai/NoAiCard";
@@ -23,6 +26,16 @@ import { useDirectory, useMeId, useNow, useOrgId, useOwnerRoles } from "../share
 import { agentLook } from "../shared/logic";
 import { ownerNameIn } from "../shared/owner";
 import { HOME } from "./logic";
+
+const modes = createWidgetModes(
+  () => readValueSync(STORED.colorfulWidgets),
+  (value) => writeValueSync(STORED.colorfulWidgets, value),
+);
+
+/** A personal choice on this device, wherever the widget appears on a board. */
+export function useWidgetMode(widgetId: string) {
+  return modes.useMode(widgetModeKey(useMeId() ?? "", useOrgId(), widgetId, usePlace()));
+}
 
 /** An agent's name and color by id (one that left the team keeps its look on what it made). */
 export function useAgentLook(agentId: string | null | undefined): { name: string; color: AgentColorName } {

@@ -1,6 +1,7 @@
 import type { Message, ThreadInfo } from "../api/types";
 import { landedAfter } from "./timeline";
 import type { Wallpaper } from "./wallpaper";
+import type { WikiView } from "./wiki-scene";
 
 /**
  * How a person's conversations look (`chatPrefs` on their membership, on every device). `comfortable` is the original
@@ -52,16 +53,24 @@ export interface ChatPrefs {
   dockRequests?: boolean;
   /** "Always send": a report an agent offers about the app goes with its reply, without asking me. */
   feedbackAuto?: boolean;
+  /** "Ask me next time": an agent that never asks still brings me, as a card, an approval its own rules send to me. */
+  approvalCards?: boolean;
   /** The background behind every conversation (`./wallpaper.ts`); absent: none. */
   wallpaper?: Wallpaper;
   /** A conversation's own background, by channel id, over the two above; absent: as the others. */
   wallpapers?: Record<string, Wallpaper>;
+  /** The wiki map's last view (`./wiki-scene.ts`); absent: the brain. */
+  wikiView?: WikiView;
 }
 
 /** Grouped bubbles on every device, unless the person chose a different look. */
 export const DEFAULT_CHANNEL_STYLE: ChatStyle = "bubbles";
 export const DEFAULT_DM_STYLE: ChatStyle = "bubbles";
-export const DEFAULT_CHAT_TONE: ChatTone = "ink";
+/**
+ * Owner's decision (ADR 0259, addendum of 2026-12-17): my bubbles in a light shade of the conversation's color, the
+ * agent's in a DM and the workspace's sky elsewhere. The ink one read as a heavy black block. A saved tone still wins.
+ */
+export const DEFAULT_CHAT_TONE: ChatTone = "light";
 /** Owner's decision: smaller words than before the setting existed, which `lg` comes close to. */
 export const DEFAULT_TEXT_SIZE: ChatTextSize = "md";
 /**

@@ -19,13 +19,8 @@ import {
   useMachines,
   useReduceMachineAccess,
 } from "@agenteschat/client";
-import { computerName, setupView } from "@agenteschat/client/lib/computer";
-import {
-  maintenanceDetails,
-  maintenanceLine,
-  maintenanceOf,
-  maintenanceShort,
-} from "@agenteschat/client/lib/computer-maintenance";
+import { computerName, setupView, specsValues, storageText } from "@agenteschat/client/lib/computer";
+import { maintenanceDetails, maintenanceOf, maintenanceShort } from "@agenteschat/client/lib/computer-maintenance";
 import {
   computerLine,
   doctorShown,
@@ -48,6 +43,7 @@ import {
   codexSandboxNote,
   commandInReason,
   computerKind,
+  computerShape,
   computerState,
   egressOfflineText,
   egressViaText,
@@ -66,6 +62,7 @@ import {
   profileRefusalLine,
   profileToolOff,
   profileUnavailable,
+  screensLack,
   sharedFolderFacts,
   sharedFolderOf,
   toolOnCommand,
@@ -273,7 +270,7 @@ function MachinePage({ machineId }: { machineId: string }) {
   // What it is, in one line: the workspace's computer its size; another its system, processor count and memory.
   const what = managed
     ? setup?.specs
-      ? t("mobile.settings.machine.specs", setup.specs)
+      ? t("mobile.settings.machine.specs", specsValues(i18n.language, setup.specs))
       : null
     : device
       ? computerLine(t, device)
@@ -297,9 +294,8 @@ function MachinePage({ machineId }: { machineId: string }) {
     causeLine,
     why ?? null,
     pausedNow ? (pausedByText(t, i18n.language, m.paused, meId ?? "") ?? t("machines.pausedHint")) : null,
-    told && (away || m.online)
-      ? [maintenanceLine(t, told), ...maintenanceDetails(t, i18n.language, told)].join(" ")
-      : null,
+    // What is happening and that the agents wait, a blank line, then its ETA: the web's ⓘ, said under the row.
+    told && (away || m.online) ? maintenanceDetails(t, told).join("\n\n") : null,
   ].filter((x): x is string => Boolean(x));
 
   const access = m.access;
@@ -320,7 +316,7 @@ function MachinePage({ machineId }: { machineId: string }) {
     <SettingsPage title={title} largeTitle>
       <GroupedList>
         <GroupedRow
-          leading={<ComputerPortrait kind={computerKind(m.os)} state={computerState(m)} size={48} />}
+          leading={<ComputerPortrait kind={computerShape(m)} state={computerState(m)} size={48} />}
           label={state.label}
           labelTone={state.tone}
           {...(what ? { sub: what } : {})}
@@ -573,7 +569,7 @@ export function MachineDetailsScreen({ machineId }: { machineId: string }) {
               ? { label: t("devices.facts.memory"), value: t("devices.memory", { gb: device.memoryGb }) }
               : null,
           managed && setup?.specs
-            ? { label: t("mobile.settings.machine.disk"), value: t("devices.memory", { gb: setup.specs.diskGb }) }
+            ? { label: t("mobile.settings.machine.disk"), value: storageText(i18n.language, setup.specs.diskGb) }
             : null,
           !managed && m.runnerVersion ? { label: t("mobile.settings.machine.version"), value: m.runnerVersion } : null,
         ].filter((x) => x !== null);
@@ -1201,7 +1197,7 @@ function BrowserSection({ machine: m, onTurnOff }: { machine: Machine; onTurnOff
 
 /**
  * Each agent's own screen, on a Linux computer (ADR 0062): whether agents can use apps on their own screens here; when
- * not, the computer's own words on what is missing with the command in them; or the two switches to turn on. Not on a
+ * not, the computer's own words on what is missing with the command in them (the desktops' packages first); or the two switches to turn on. Not on a
  * Mac or Windows computer, where it can't apply, nor on the workspace's own computer.
  */
 function DesktopUseSection({ machine: m }: { machine: Machine }) {
@@ -1211,8 +1207,9 @@ function DesktopUseSection({ machine: m }: { machine: Machine }) {
   if (!use || m.os !== "linux") return null;
   const off = use.available && !(m.access?.tools.desktop && m.access.tools.commands);
   const desktopOff = (["desktop", "commands"] as const).filter((tool) => m.access?.tools[tool] !== true);
-  const reason = use.available ? null : machineReasonText(t, use, "desktop_use_install");
-  const command = use.available ? null : commandInReason(use.reason);
+  const lack = use.available ? null : screensLack(m);
+  const reason = lack && machineReasonText(t, lack.info, lack.install);
+  const command = lack && commandInReason(lack.info.reason);
   return (
     <>
       <GroupedHeader

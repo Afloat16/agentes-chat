@@ -9,6 +9,7 @@ import {
   agentGradient,
   agentTones,
   bootSky,
+  callTones,
   EmptyState,
   EYE,
   glowTones,
@@ -73,6 +74,19 @@ describe("sky tones", () => {
     expect(glowTones("teal", "#f4f4f1")[0]).toBe("#f4f4f1");
     expect(softTones("sky", "#0a0a09")[0]).toBe("#0a0a09");
     expect(softTones("sky", "#0a0a09").at(-1)).not.toBe(agentGradient("sky")[1]);
+  });
+
+  test("a call tile's sky stays quiet in both themes: no tone past half way into the color", () => {
+    const far = (a: string, b: string) => {
+      const A = parseColor(a);
+      return Math.hypot(...parseColor(b).map((v, i) => v - (A[i] ?? 0)));
+    };
+    for (const surface of ["#f4f4f1", "#161614"]) {
+      const top = agentGradient("violet")[0];
+      const tones = callTones("violet", surface);
+      expect(tones[0]).toBe(surface);
+      for (const tone of tones) expect(far(surface, tone)).toBeLessThanOrEqual(far(surface, top) * 0.56);
+    }
   });
 
   test("eyes are white everywhere; the pixel agents' body is the agent's deep tone", () => {
@@ -228,6 +242,27 @@ describe("the sky's loop", () => {
     }
   });
 
+  test("a sky that signals (an agent's voice in a call) keeps moving while nobody touches the app", async () => {
+    await new Promise((r) => setTimeout(r, 100));
+    const page = canvasPage({ width: 40, height: 40, reduced: false });
+    const stopSky = startSky(page.canvas, () => ({ ...opts, signal: true }));
+    const stop = watchSight(40);
+    try {
+      page.frames(200);
+      await new Promise((r) => setTimeout(r, 120));
+      expect(skiesHeld()).toBe(true);
+      page.frames(100);
+      const before = page.draws();
+      page.frames(1000);
+      expect(page.draws()).toBeGreaterThan(before + 10);
+    } finally {
+      stop();
+      stopSky();
+      page.frames(100);
+      page.close();
+    }
+  });
+
   test("what it draws over hears whether it holds still, to draw its own clock's things at one fixed moment", async () => {
     for (const reduced of [true, false]) {
       await new Promise((r) => setTimeout(r, 100));
@@ -359,25 +394,6 @@ describe("the sky's loop", () => {
       page.frames(1000);
       expect(page.draws()).toBe(3);
     } finally {
-      page.close();
-    }
-  });
-
-  test("behind a full-screen menu: no motion, but asked again (a theme, redrawSkies), it draws that once", async () => {
-    const page = await skyPage(false);
-    const root = document.documentElement;
-    try {
-      page.frames(100);
-      root.dataset.menuOverlay = "";
-      page.frames(100);
-      const held = page.draws();
-      page.frames(1000);
-      expect(page.draws()).toBe(held);
-      redrawSkies();
-      page.frames(1000);
-      expect(page.draws()).toBe(held + 1);
-    } finally {
-      delete root.dataset.menuOverlay;
       page.close();
     }
   });

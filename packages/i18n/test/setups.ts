@@ -258,9 +258,9 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "errors.org.createUnconfirmed",
   ],
   apiKey: [],
-  // A message nobody mentions still gets an agent: routing.mine (the chip and its help line), routing.by (Settings),
-  // or the receipt of a message a rule sent to its one candidate.
-  routing: ["channelMembers.replyAloneHelp", "routing.by.jev", "routing.by.model", "receipts.by.only_agent"],
+  // A message nobody mentions still gets an agent: routing.mine (the chip and its help line), or the receipt of a
+  // message a rule sent to its one candidate.
+  routing: ["channelMembers.replyAloneHelp", "receipts.by.only_agent"],
   system: [
     "wiki.import.howTo",
     "machines.download.step1",
@@ -338,8 +338,6 @@ export const ANYWHERE: readonly string[] = [
   "desktop.connect.",
   "desktop.link.",
   "desktop.servers.",
-  // The desktop app's workspaces by server: the line under a server that isn't agentes.chat, whichever server this is.
-  "shell.yourServer",
   // "Onde fica o seu workspace?": the Cloud and one's own server compared side by side, each named, whichever this is.
   "hosting.",
   // The billing wall's ⓘ on what the plan brings, shown only on a hold: a computer connected here against one's own

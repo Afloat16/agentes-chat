@@ -41,6 +41,8 @@ import {
   seenBy,
 } from "./personal";
 import { presetForServer } from "./presets";
+import { dropConnection } from "./revoke";
+import { activeConnection, activeService } from "./transport";
 
 const { connectorConnections, oauthStates, agentScopes, agents, approvalRules, githubAppInstallations } = schema;
 
@@ -67,8 +69,6 @@ export const prefixService = (toolPrefix: string) => toolPrefix.replace(/_\d+$/,
 export const toolPrefixOfConnection = (c: Pick<ConnectorConnection, "connector" | "label" | "toolPrefix">) =>
   c.toolPrefix ?? (isCustom(c) ? toolPrefixOf(c.label) : c.connector);
 
-const activeOf = (orgId: string) => and(eq(connectorConnections.orgId, orgId), isNull(connectorConnections.revokedAt));
-
 /**
  * The first of `base`, `base_2`, `base_3`… that no live connection of the workspace starts its tools with. The id of a
  * catalog connector this server offers is kept for it (`own`: that connector's own connection), so tool names never
@@ -82,7 +82,8 @@ export async function freeToolPrefix(tx: Executor, orgId: string, base: string, 
       toolPrefix: connectorConnections.toolPrefix,
     })
     .from(connectorConnections)
-    .where(activeOf(orgId));
+    // The prefix index covers every active connection, including a paired app's reserved prefix.
+    .where(activeConnection(orgId));
   const kept = Object.keys(CONNECTOR_CATALOG).filter((id) => id !== own && offersCatalog(id, oauthApps));
   const taken = new Set([...rows.map(toolPrefixOfConnection), ...kept]);
   if (!taken.has(base)) return base;
@@ -96,7 +97,7 @@ async function labelsTaken(tx: Executor, orgId: string, owner: string | null, ex
   const rows = await tx
     .select({ id: connectorConnections.id, label: connectorConnections.label })
     .from(connectorConnections)
-    .where(and(activeOf(orgId), owner ? seenBy(owner) : connectionsOf(null)));
+    .where(and(activeService(orgId), owner ? seenBy(owner) : connectionsOf(null)));
   return new Set(rows.filter((r) => r.id !== exceptId).map((r) => r.label.toLowerCase()));
 }
 
@@ -254,6 +255,8 @@ export interface ConnectorDeps {
    * the Connect cards waiting for it (`settleConnectCards`). Never awaited.
    */
   onConnected?: (connection: ConnectorConnection) => void;
+  /** Catalog connectors listed as coming soon here (`connectorsInReview`): no sign-in starts for them. */
+  inReview?: readonly string[];
 }
 
 const aadFor = (orgId: string, id: string) => `connector-connection|${orgId}|${id}`;
@@ -421,6 +424,20 @@ async function storeConnection(
       await tx.update(agentScopes).set({ connectionId: row.id }).where(eq(agentScopes.connectionId, previous.id));
       // "Aprovar sempre" (and the git proxy's grants through it) moves with them: Reconectar never asks again.
       await tx.update(approvalRules).set({ connectionId: row.id }).where(eq(approvalRules.connectionId, previous.id));
+      // A team credential refresh keeps file history. Never redirect an existing sync to a different server.
+      if (!owner && previous.serverUrl === row.serverUrl) {
+        const { wikiGitSyncs } = schema;
+        await tx
+          .update(wikiGitSyncs)
+          .set({ connectionId: row.id })
+          .where(
+            and(
+              eq(wikiGitSyncs.orgId, input.orgId),
+              eq(wikiGitSyncs.host, input.connector),
+              eq(wikiGitSyncs.connectionId, previous.id),
+            ),
+          );
+      }
     }
     // A custom server writes its own rows (`connector.custom_connected`, custom.ts).
     if (!input.connector.startsWith("custom:")) {
@@ -561,7 +578,9 @@ async function gitServerUrl(deps: ConnectorDeps, def: ConnectorDefinition, given
     return checkServerUrl(def.serverUrl);
   }
   // A typed address is checked as every other one (`assertPublicHttpsUrl`): never a private network's, unless allowed.
-  const url = await assertPublicHttpsUrl(/^https?:\/\//i.test(typed) ? typed : `https://${typed}`, deps.resolveHost);
+  // A bare host gets https:// put before it; any other scheme is left for the check to refuse.
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`;
+  const url = await assertPublicHttpsUrl(withScheme, deps.resolveHost);
   return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
 }
 
@@ -603,8 +622,7 @@ export async function listConnections(
     .from(connectorConnections)
     .where(
       and(
-        eq(connectorConnections.orgId, orgId),
-        isNull(connectorConnections.revokedAt),
+        activeService(orgId),
         // Custom servers have their own endpoints (`…/connectors/custom`).
         sql`${connectorConnections.connector} not like 'custom:%'`,
         others ? undefined : seenBy(actorId),
@@ -624,7 +642,7 @@ export async function renameConnection(db: Database, actorId: string, orgId: str
     const [c] = await tx
       .select()
       .from(connectorConnections)
-      .where(and(eq(connectorConnections.id, id), activeOf(orgId)));
+      .where(and(eq(connectorConnections.id, id), activeService(orgId)));
     if (!c) throw new NotFoundError("Connection not found");
     if (label.trim() === c.label) return c;
     const name = await checkLabel(tx, orgId, label, c);
@@ -671,7 +689,7 @@ export async function moveConnectionToTeam(db: Database, actorId: string, orgId:
       const [team] = await tx
         .select({ id: connectorConnections.id })
         .from(connectorConnections)
-        .where(and(activeOf(orgId), eq(connectorConnections.connector, c.connector), connectionsOf(null)));
+        .where(and(activeService(orgId), eq(connectorConnections.connector, c.connector), connectionsOf(null)));
       if (team) throw new ConflictError("The team already has this connector. Remove it first.");
     }
     // Its name may be one the team already uses: it takes the next free one there.
@@ -705,9 +723,9 @@ export async function revokeAtProvider(deps: ConnectorDeps, orgId: string, conne
   const [c] = await deps.db
     .select()
     .from(connectorConnections)
-    .where(and(eq(connectorConnections.id, connectionId), eq(connectorConnections.orgId, orgId)));
+    .where(and(eq(connectorConnections.id, connectionId), activeService(orgId)));
   const service = c ? nativeServiceOf(c.connector) : undefined;
-  if (c && !c.revokedAt && service?.revoke) {
+  if (c && service?.revoke) {
     const secret = await openConnectionSecret(deps.keyWrappers, c).catch(() => null);
     if (!secret) return false;
     return service
@@ -715,7 +733,7 @@ export async function revokeAtProvider(deps: ConnectorDeps, orgId: string, conne
       .then(() => true)
       .catch(() => false);
   }
-  if (!c || c.revokedAt || c.connector !== "github" || c.authType !== "oauth") return false;
+  if (c?.connector !== "github" || c.authType !== "oauth") return false;
   const app = deps.oauthApps?.github;
   const secret = await openConnectionSecret(deps.keyWrappers, c).catch(() => null);
   if (!app || !secret?.accessToken) return false;
@@ -753,7 +771,7 @@ export async function revokeConnection(
     const [current] = await tx
       .select()
       .from(connectorConnections)
-      .where(and(eq(connectorConnections.id, connectionId), activeOf(orgId)))
+      .where(and(eq(connectorConnections.id, connectionId), activeService(orgId)))
       .for("update");
     if (!current) throw new NotFoundError("Connection not found");
     // The team's GitHub over the app stays as the app alone; a person's own account just goes.
@@ -810,7 +828,7 @@ export async function dropPersonalConnections(tx: Executor, orgId: string, userI
   const theirs = await tx
     .select()
     .from(connectorConnections)
-    .where(and(activeOf(orgId), eq(connectorConnections.ownerUserId, userId)));
+    .where(and(activeConnection(orgId), eq(connectorConnections.ownerUserId, userId)));
   for (const row of theirs) await dropConnection(tx, orgId, row, { type: "person", id: actorId });
   const accountIds = theirs.flatMap((r) => (r.composioAccountId ? [r.composioAccountId] : []));
   if (accountIds.length > 0) await enqueue(tx, { orgId, kind: CONNECTOR_FORGET_JOB, payload: { accountIds } });
@@ -821,21 +839,6 @@ export async function dropPersonalConnections(tx: Executor, orgId: string, userI
 export function forgetConnectionCaches(orgId: string) {
   caches.connections.delete(`${orgId}:active`);
   caches.scopes.deletePrefix(`${orgId}:`);
-}
-
-/** Revokes a live connection in the caller's transaction: agents lose its scopes and its "Aprovar sempre" rules. */
-async function dropConnection(tx: Executor, orgId: string, row: ConnectorConnection, actor: AuditEntry["actor"]) {
-  await tx.update(connectorConnections).set({ revokedAt: new Date() }).where(eq(connectorConnections.id, row.id));
-  await tx.delete(agentScopes).where(eq(agentScopes.connectionId, row.id));
-  await tx.delete(approvalRules).where(eq(approvalRules.connectionId, row.id));
-  await recordAudit(tx, {
-    orgId,
-    actor,
-    action: "connector.disconnected",
-    target: { type: "connector", id: row.id },
-    details: { connector: row.connector, label: auditLabel(row) },
-  });
-  return row;
 }
 
 /** `auth_type` of GitHub through the workspace's GitHub App installations alone (ADR 0156): no secret of its own. */
@@ -882,7 +885,7 @@ export async function syncGitHubAppConnection(
   const [current] = await tx
     .select()
     .from(connectorConnections)
-    .where(and(activeOf(orgId), eq(connectorConnections.connector, "github"), connectionsOf(null)))
+    .where(and(activeService(orgId), eq(connectorConnections.connector, "github"), connectionsOf(null)))
     .for("update");
   const label = accounts.join(", ");
   if (current && current.authType !== GITHUB_APP_AUTH) return;
@@ -936,10 +939,7 @@ export async function activeConnections(db: Database, orgId: string) {
 }
 
 async function loadActiveConnections(db: Database, orgId: string) {
-  return db
-    .select()
-    .from(connectorConnections)
-    .where(and(eq(connectorConnections.orgId, orgId), isNull(connectorConnections.revokedAt)));
+  return db.select().from(connectorConnections).where(activeService(orgId));
 }
 
 /** Decrypts a connection's secret. Backend only (the MCP client is its only caller). */
@@ -976,6 +976,8 @@ export async function startOAuth(
   const personal = options.personal === true;
   await requireConnect(deps.db, actorId, orgId, personal);
   const def = connectorDefinition(connector);
+  if (deps.inReview?.includes(connector))
+    throw new ValidationError(`${def.label} is coming soon on this server`, "connector.unavailable");
   const app = deps.oauthApps?.[connector];
   const serverUrl = checkServerUrl(def.serverUrl);
   if (!def.oauth || !app) {
@@ -1392,6 +1394,7 @@ const refreshing = new Map<string, Promise<ConnectionSecret | null>>();
  * that expires within a minute. Returns the HTTP headers to send.
  */
 export async function connectionHeaders(deps: ConnectorDeps, c: ConnectorConnection): Promise<Record<string, string>> {
+  if (c.machineId) throw new ForbiddenError("Computer apps are only available through the runner");
   const secret = await connectionSecret(deps, c);
   return secret ? secretHeaders(secret, c.serverUrl) : {};
 }
@@ -1548,13 +1551,7 @@ export const connectorGrantValidator = async (
   const [c] = await db
     .select()
     .from(connectorConnections)
-    .where(
-      and(
-        eq(connectorConnections.id, grant.connectionId),
-        eq(connectorConnections.orgId, orgId),
-        isNull(connectorConnections.revokedAt),
-      ),
-    );
+    .where(and(eq(connectorConnections.id, grant.connectionId), activeService(orgId)));
   if (!c) return "connectionId is not an active connection of this organization";
   if (c.connector.startsWith("custom:")) {
     return grant.scope === `custom:${c.id}:read` || grant.scope === `custom:${c.id}:write`

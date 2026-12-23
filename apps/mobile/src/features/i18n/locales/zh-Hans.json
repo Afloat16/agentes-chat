@@ -204,6 +204,7 @@
     "view": {
       "title": "显示对话",
       "sections": "分区",
+      "sectors": "部门",
       "dms": "私信",
       "channels": "频道"
     },
@@ -387,8 +388,6 @@
     "stopped": {
       "by": "{{name}} 在这里停止了",
       "plain": "在这里停止",
-      "limit": "已达步骤上限",
-      "stuck": "卡住了，已停止",
       "continue": "继续",
       "failed": "无法继续，请重试。"
     },
@@ -435,6 +434,13 @@
     "uploadFailed": "无法发送文件。",
     "doubleTapHint": "双击 = 👍",
     "react": "回应",
+    "hold": {
+      "more": "更多",
+      "moreReactions": "更多回应",
+      "seePhotos_other": "查看全部 {{count}} 张照片",
+      "seeVideos_other": "查看全部 {{count}} 个视频",
+      "seeAll_other": "查看全部 {{count}} 项"
+    },
     "attach": {
       "remove": "移除 {{name}}",
       "waiting": "{{name}}，等待发送",
@@ -882,6 +888,7 @@
       "admin_ask_voice": "{{names}} 请你开启语音消息",
       "admin_ask_connector": "{{names}} 请你连接 {{service}}",
       "routine_paused_other": "例行工作已暂停",
+      "routine_script_other": "例行工作已成为习惯",
       "routine_stalled_other": "例行工作正在等待电脑",
       "agent_unreached_other": "一项例行工作无法呼叫智能体",
       "routine_waiting_plan_other": "例行工作正在等待套餐额度重置",
@@ -1013,8 +1020,11 @@
       "apps": "AI 应用, MCP",
       "computers": "设备, 机器, 电脑, 手机",
       "storage": "文件, S3, 存储",
+      "captcha": "captcha, 验证, 浏览器, HTTPS, 额度",
       "import": "导出, 导入, 迁移",
-      "audit": "日志, 历史"
+      "audit": "日志, 历史",
+      "contact": "帮助, 支持, 联系, 问题, 聊天",
+      "feedback": "错误, 问题, 想法, 建议, 反馈"
     }
   },
   "homeLayout": {
@@ -1082,6 +1092,9 @@
     "edit": "编辑",
     "status": "状态",
     "workspace": "工作区",
+    "help": "帮助",
+    "helpCenter": "帮助中心",
+    "whatsNew": "新功能",
     "workspaceMore_other": "还有 {{count}} 个",
     "workspaceMoreElsewhere_other": "还有 {{count}} 个，在另一台服务器上",
     "workspaceMoreServers_other": "还有 {{count}} 个，在其他服务器上",
@@ -1176,6 +1189,7 @@
     "sendCopy": "发送副本",
     "savePhotos": "保存到相册",
     "drive": "在 Drive 中查看",
+    "showInChat": "在对话中显示",
     "saved": "已保存到相册",
     "photosDenied": "无法访问相册",
     "photosDeniedSub": "请在设置中允许访问，以保存图片。",
@@ -1189,6 +1203,15 @@
     "next": "下一张图片",
     "noPreviewTitle": "无预览",
     "noPreview": "这个文件无法在应用里打开。请发送到其他应用打开。",
+    "album": {
+      "photos_other": "{{count}} 张照片",
+      "videos_other": "{{count}} 个视频",
+      "both": "{{photos}}，{{videos}}",
+      "videoOf": "第 {{index}} 个视频，共 {{count}} 个",
+      "saveAll_other": "将 {{count}} 项全部保存到相册",
+      "saving": "正在保存到相册…",
+      "savedAll_other": "已将 {{count}} 项保存到相册"
+    },
     "video": {
       "play": "播放",
       "pause": "暂停",
@@ -2242,7 +2265,7 @@
       "toolsHowOwner": "点按工具即可打开或关闭。",
       "agents": "智能体",
       "seeScreen": "查看屏幕",
-      "specs": "{{cpus}} 个 CPU · {{memoryGb}} GB · {{diskGb}} GB 磁盘",
+      "specs": "{{cpus}} 个 CPU · {{memoryGb}} GB · {{storage}} 存储空间",
       "folders": "文件夹",
       "toolsOn_other": "已开启 {{count}} 个",
       "toolsNone": "均未开启",
@@ -2267,7 +2290,7 @@
       "browserOnly": "仅 {{sites}}",
       "browserHelping": "有人正在控制",
       "version": "版本",
-      "disk": "磁盘"
+      "disk": "存储空间"
     },
     "import": {
       "preparing": "正在准备文件…",
@@ -2683,7 +2706,10 @@
       "share1": "团队",
       "share2": "个人",
       "share3": "企业",
-      "share4": "免费"
+      "share4": "免费",
+      "customUnit": "天",
+      "customCaption": "纪录：{record} 天",
+      "customButton": "重置"
     },
     "formatAuto": "{{name}} 会选最合适的",
     "newWidget": {
@@ -3128,7 +3154,9 @@
     "on": "已开启",
     "codeText": "发送在那里打开的消息,然后回到这里。",
     "openFailed": "无法在这台手机上打开 {{surface}}。请改为把下面的代码发过去。",
-    "orType": "或在那里发送此代码"
+    "orType": "或在那里发送此代码",
+    "appCodeText": "在打开的页面上用{{surface}}登录，然后回到这里。",
+    "appOpenFailed": "无法在这部手机上打开该页面。请重试，或在电脑上关联。"
   },
   "arrival": {
     "ai": {
@@ -3188,6 +3216,9 @@
     "returnToCall": "返回通话",
     "returnToCallIn": "返回{{place}}的通话",
     "liveHere_other": "这里正在进行通话，共 {{count}} 人",
+    "liveIn_other": "正在进行通话，共 {{count}} 人",
+    "inElsewhere": "你正在另一台设备上参加此通话",
+    "inElsewhereHome": "你正在另一台设备上通话",
     "minimize": "最小化通话",
     "openChat": "打开聊天",
     "mute": "静音",
@@ -3199,15 +3230,18 @@
     "leave": "离开",
     "captionsOn": "显示字幕",
     "captionsOff": "隐藏字幕",
-    "inviteAgent": "邀请智能体",
-    "inviteTitle": "邀请智能体加入通话",
+    "inviteAgent": "邀请",
+    "inviteTitle": "邀请加入通话",
     "you": "你",
     "speaking": "{{name}} 正在说话",
     "chip": {
       "thinking": "正在思考",
+      "working": "工作中",
       "ringing": "正在呼叫",
-      "joining": "{{name}} 马上加入"
+      "joining": "{{name}} 马上加入",
+      "sharing": "正在共享屏幕"
     },
+    "watchScreen": "查看{{name}}的屏幕",
     "connecting": "正在连接",
     "reconnecting": "正在重新连接",
     "micBlocked": "你的麦克风被阻止了，所以没人能听到你。请在设置中允许。",
@@ -3224,9 +3258,13 @@
     "decline": "拒绝",
     "answer": "接听",
     "endedTitle": "通话已结束",
+    "endedRemoved": "你已被移出通话。",
     "endedIdle": "安静了一段时间后，通话已结束。",
     "endedLength": "通话时长 {{time}}。",
     "endedOther": "所有人都已离开通话。",
+    "movedTitle": "在另一台设备上",
+    "movedText": "你已在另一台设备上加入此通话。",
+    "joinHere": "在此加入",
     "failedTitle": "通话未能接通",
     "failedText": "请检查网络连接，然后重新拨打。",
     "close": "关闭",
@@ -3238,6 +3276,7 @@
       "title": "通话纪要",
       "meta_other": "{{count}} 分钟 · 通话中 {{people}} 人",
       "minutes_other": "{{count}} 分钟",
+      "seconds_other": "{{count}} 秒",
       "actionItems": "待办事项",
       "decisions": "决定",
       "summary": "摘要",
@@ -3249,11 +3288,44 @@
       "open": "打开纪要",
       "tabRecap": "纪要",
       "tabTranscript": "文字记录",
+      "shareText": "以文本分享",
+      "shareCsv": "以 CSV 分享",
       "noTranscript": "此通话没有文字记录",
       "missing": "请从聊天中的消息打开纪要",
       "writing": "正在撰写总结",
       "failed": "无法撰写总结",
       "readTranscript": "阅读文字记录"
+    },
+    "recording": {
+      "record": "录制",
+      "stop": "停止录制",
+      "starting": "正在开始录制",
+      "mark": "正在录制",
+      "markSaid": "正在录制，{{time}}",
+      "confirmTitle": "要录制这个通话吗？",
+      "confirmText": "通话中的每个人都会收到通知，并看到正在录制。视频会保存在这个对话中。",
+      "toast": {
+        "youStarted": "你开始了录制",
+        "started": "{{name}} 开始了录制",
+        "youStopped": "你停止了录制",
+        "stopped": "{{name}} 停止了录制",
+        "stoppedOther": "录制已停止",
+        "callEnded": "录制已停止：通话已结束",
+        "limit": "录制在 3 小时上限时停止",
+        "noStart": "录制没有开始。请一分钟后再试。",
+        "recorder": "录制已停止：录制程序出错。请重新开始以继续录制。",
+        "disk": "录制已停止：录制服务器空间不足。请稍后再试。",
+        "beingRecorded": "这个通话正在录制"
+      },
+      "cardTitle": "通话录制",
+      "saving": "正在保存录制",
+      "download": "下载",
+      "failed": {
+        "recorder": "录制程序已停止，因此这个通话没有视频。",
+        "upload": "无法将视频保存到 Drive。",
+        "disk": "录制服务器空间不足，因此这个通话没有视频。",
+        "storage": "工作区的文件存储拒绝了这个视频。管理员可以在 设置 › 存储 中检查。"
+      }
     },
     "voice": {
       "title": "语音与通话",

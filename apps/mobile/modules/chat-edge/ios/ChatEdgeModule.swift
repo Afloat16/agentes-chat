@@ -5,6 +5,11 @@ public class ChatEdgeModule: Module {
   public func definition() -> ModuleDefinition {
     Name("ChatEdge")
 
+    Constant("hasDockEdge") {
+      if #available(iOS 26.0, *) { return true }
+      return false
+    }
+
     View(ChatEdgeView.self) {
       Prop("dark") { (view, dark: Bool) in
         view.overrideUserInterfaceStyle = dark ? .dark : .light
@@ -14,7 +19,9 @@ public class ChatEdgeModule: Module {
       }
     }
 
+    View(ChatEdgeScope.self) {}
     View(ChatScrollAnchor.self) {}
+    View(ChatDockAnchor.self) {}
 
     #if targetEnvironment(simulator)
     Function("measureChatPush") {
@@ -64,22 +71,90 @@ final class ChatEdgeView: ExpoView {
   }
 }
 
-/// The screen's scroll-edge setting can run before the chat mounts its list. Its permanent list header
-/// finds the actual enclosing scroll view even under the keyboard controller and a wallpaper.
-final class ChatScrollAnchor: ExpoView {
-  override func didMoveToWindow() {
-    super.didMoveToWindow()
-    guard #available(iOS 26.0, *), window != nil else { return }
+/// Pair the list and the composer within one conversation, even when two chats share a window. Either
+/// can mount first. UIKit tracks the glass and controls inside the dock as it moves with the keyboard.
+final class ChatEdgeScope: ExpoView {
+  weak var list: UIScrollView? { didSet { updateEdge() } }
+  weak var dock: ChatDockAnchor? { didSet { updateEdge() } }
+  private var edge: UIInteraction?
+
+  private func updateEdge() {
+    if let edge {
+      edge.view?.removeInteraction(edge)
+      self.edge = nil
+    }
+    guard #available(iOS 26.0, *), let list, let container = dock?.superview else { return }
+    let interaction = UIScrollEdgeElementContainerInteraction()
+    interaction.scrollView = list
+    interaction.edge = .bottom
+    container.addInteraction(interaction)
+    edge = interaction
+  }
+}
+
+private extension UIView {
+  var chatScope: ChatEdgeScope? {
     var parent = superview
     while let view = parent {
-      if let scroll = view as? UIScrollView {
-        scroll.topEdgeEffect.isHidden = true
-        #if targetEnvironment(simulator)
-        ChatPushSampler.list = scroll
-        #endif
-        return
-      }
+      if let scope = view as? ChatEdgeScope { return scope }
       parent = view.superview
     }
+    return nil
+  }
+}
+
+/// A marker inside the composer's non-collapsible container. Removing it restores the list's own edge.
+final class ChatDockAnchor: ExpoView {
+  private weak var scope: ChatEdgeScope?
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if scope?.dock === self { scope?.dock = nil }
+    scope = window == nil ? nil : chatScope
+    scope?.dock = self
+  }
+}
+
+/// Turns iOS 26's top scroll edge off on the conversation's list while it is on screen: the conversation draws its own
+/// soft edge past the name, and the system's ended at the bar's foot, halfway through the name pill. The list's
+/// permanent header holds this view, which finds the actual enclosing scroll view even under the keyboard controller
+/// and a wallpaper (a screen's options reach only the first scroll view the navigator finds, often before the list
+/// is mounted).
+///
+/// The edge goes back on as the conversation leaves the window (popped, or covered by a pushed screen) and off again
+/// when it comes back. React Native hands a scroll view that leaves the screen to the next screen that mounts one, its
+/// edges as they were (`prepareForRecycle` never resets them): a list left with its edge off took the system's edge
+/// effect from under that screen's bar (You, Settings, an agent's page), and its rows passed sharp under the title and
+/// the clock.
+final class ChatScrollAnchor: ExpoView {
+  private weak var scope: ChatEdgeScope?
+  /// The list whose top edge this view turned off, until it gives it back.
+  private weak var list: UIScrollView?
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    guard #available(iOS 26.0, *) else { return }
+    let scroll = window == nil ? nil : enclosingScrollView()
+    if let was = list, was !== scroll {
+      was.topEdgeEffect.isHidden = false
+      if scope?.list === was { scope?.list = nil }
+    }
+    list = scroll
+    scope = scroll == nil ? nil : chatScope
+    guard let scroll else { return }
+    scope?.list = scroll
+    scroll.topEdgeEffect.isHidden = true
+    #if targetEnvironment(simulator)
+    ChatPushSampler.list = scroll
+    #endif
+  }
+
+  private func enclosingScrollView() -> UIScrollView? {
+    var parent = superview
+    while let view = parent {
+      if let scroll = view as? UIScrollView { return scroll }
+      parent = view.superview
+    }
+    return nil
   }
 }

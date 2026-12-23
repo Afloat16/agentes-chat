@@ -3,9 +3,12 @@ import {
   codeAndBoldParts,
   detailsAt,
   firstMentioned,
+  headingOf,
+  internalIds,
   parseMarkdown,
   readsAsPageTitle,
   tableAt,
+  taskLines,
 } from "../src/lib/markdown";
 
 describe("mentions", () => {
@@ -214,5 +217,68 @@ describe("numbered lists", () => {
       { type: "paragraph", text: "intro" },
       { type: "list", ordered: true, start: 3, items: ["c", "d"] },
     ]);
+  });
+});
+
+describe("nested lists", () => {
+  test("an item indented under another nests in it, whatever its marker; back out at the margin", () => {
+    const [list] = parseMarkdown("- a\n  - b\n    1. c\n  - d\n- e");
+    expect(list).toEqual({
+      type: "list",
+      ordered: false,
+      items: ["a", "b", "c", "d", "e"],
+      nest: [
+        { level: 0, ordered: false },
+        { level: 1, ordered: false },
+        { level: 2, ordered: true },
+        { level: 1, ordered: false },
+        { level: 0, ordered: false },
+      ],
+    });
+    // Under a number, its own width ("1. ") in: three columns.
+    const [steps] = parseMarkdown("1. Step\n   - [ ] part\n2. Next");
+    expect(steps?.type === "list" && steps.nest?.map((n) => n.level)).toEqual([0, 1, 0]);
+    // A flat list stays as it always was, with no `nest`.
+    expect(parseMarkdown("- a\n- b")).toEqual([{ type: "list", ordered: false, items: ["a", "b"] }]);
+  });
+
+  test("each task box's line, in the order the text draws them, checklists anywhere", () => {
+    const text = [
+      "## Design", // 0
+      "- [ ] sketch", // 1
+      "- [x] review", // 2
+      "  - [ ] nested", // 3
+      "", // 4
+      "Copy:", // 5
+      "1. [ ] draft", // 6
+      "```", // 7
+      "- [ ] in code", // 8
+      "```", // 9
+      "<details><summary>More</summary>", // 10
+      "- [ ] hidden", // 11
+      "</details>", // 12
+    ].join("\n");
+    expect(taskLines(text)).toEqual([1, 2, 3, 6]);
+  });
+});
+
+describe("long lines", () => {
+  test("a heading's level and title, without the marks that close it", () => {
+    expect(headingOf("## Notes ##")).toEqual({ level: 2, title: "Notes" });
+    expect(headingOf("### Plan #")).toEqual({ level: 3, title: "Plan" });
+    expect(headingOf("# Título  ")).toEqual({ level: 1, title: "Título" });
+    expect(headingOf("#NoSpace")).toBeNull();
+    expect(headingOf("####### seven")).toBeNull();
+  });
+
+  test("a very long line is read in linear time", () => {
+    const blank = "\t".repeat(100_000);
+    const started = performance.now();
+    expect(parseMarkdown(`# a${blank}a`)[0]).toEqual({ type: "heading", level: 1, text: `a${blank}a` });
+    expect(tableAt(["a | b", `${blank}x`], 0)).toBeNull();
+    expect(tableAt(["a | b", "--- | ---", `+${blank}x | 1`], 0)?.table.align).toEqual(["left", "right"]);
+    parseMarkdown(`<details>\n<summary></summary>${"</summary>x".repeat(10_000)}\r`);
+    expect(internalIds(`id${blank}x`)).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

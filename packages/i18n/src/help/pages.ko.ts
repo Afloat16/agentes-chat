@@ -288,7 +288,7 @@ export const helpKo: Partial<Record<HelpSlug, HelpDocument>> = {
       "아래 내용을 `SKILL.md`에 복사하고 이 파일만 `create-agent-package.zip`으로 압축하세요. 웹은 **스킬 › 새로운 것 가르치기 › .zip 파일**, 휴대폰은 **스킬 › 스킬 설치 › .zip 업로드**에서 ZIP을 선택하고 스킬을 설치한 뒤 사용할 에이전트를 선택하세요.",
     ask: "예를 들어 “두 명의 영상 에이전트를 위한 .agentes를 만들어 줘. 편집 보드와 위키 가이드를 넣고 대본 담당자에게만 Notion을 연결해 줘”라고 요청하세요.",
     description:
-      "에이전트, 스킬, 위키, 보드, 루틴, MCP 요청이 포함된 Lodi용 .agentes 패키지를 만들거나 검토하고 수정할 때 사용하세요.",
+      "에이전트, 스킬, 위키, 보드, 루틴, MCP 요청, 플러그인이 포함된 Lodi용 .agentes 패키지를 만들거나 검토하고 수정할 때 사용하세요.",
     plan: "각 에이전트의 역할과 결과물, 시간대, 앱 사용자를 확인하세요. 이 팀을 위해 준비한 파일만 사용하세요.",
     optional:
       "스킬 예시에는 선택 항목도 있습니다. 요청하지 않은 항목은 빼세요. 최대 스킬 40개, 페이지 100개, 열 40개, 작업 100개, 루틴 20개를 담을 수 있습니다. stage는 todo, in_progress, in_review, done, canceled 중 하나입니다. HH:mm과 IANA 시간대를 사용하고 매일 실행하려면 weekdays를 생략하세요.",
@@ -309,11 +309,17 @@ export const helpKo: Partial<Record<HelpSlug, HelpDocument>> = {
       "mcps에 최대 10개 연결을 요청하세요. agents에 핸들을, why에 이유를 쓰세요. connector에 카탈로그 ID를 넣거나 url에 매개변수가 없는 공개 HTTPS 주소를 넣으세요. 키, 토큰, 암호, 헤더나 명령을 넣지 마세요.",
     signIn:
       "설치 후 Lodi 카드에서 **연결**을 선택하고 로그인하세요. 키가 필요하면 연결 양식에만 입력하세요. 새 개인 계정은 지정한 에이전트에 읽기 및 쓰기 권한을 줍니다. 기존 계정은 **권한 검토**를 선택하세요. 나중에 카드로 돌아올 수 있습니다.",
+    plugins: "플러그인 요청하기",
+    pluginRule:
+      "plugins에 플러그인을 최대 10개 요청하고 각각 에이전트 한 명에게 지정하세요. plugin에 ID(heygen, whatsapp, x-api, telegram, app-store-connect, google-play)를, agent에 핸들을, why에 이유를 쓰세요. 키, 계정, 전화번호나 명령을 넣지 마세요.",
+    pluginInstall:
+      "설치 후 Lodi 카드에서 각 플러그인 옆의 **설치**를 선택하고 단계를 따르세요. 플러그인을 설치하면 해당 에이전트의 **코드 실행**이 켜집니다.",
+    video: "승인된 대본으로 아바타 영상 만들기.",
     send: "압축해서 Lodi에게 보내기",
     archive:
       "manifest.json이 최상위에 오도록 team 폴더의 내용물을 압축하고 `team.agentes`로 저장하세요. team의 상위 폴더에서 Python 3으로 아래 코드를 실행해도 됩니다.",
     review:
-      "Lodi에게 메시지당 파일 하나를 첨부하거나 채널에서 @lodi를 언급하세요. **내용 확인**에서 지침, 스크립트, 연결과 일정을 검토하세요. 보낸 사람만 **패키지 설치**를 선택할 수 있습니다. 루틴이 활성화됩니다. 이름이 중복되면 아무것도 설치되지 않습니다. 수정한 뒤 다시 보내세요.",
+      "Lodi에게 메시지당 파일 하나를 첨부하거나 채널에서 @lodi를 언급하세요. **내용 확인**에서 각 항목과 텍스트를 보고, 원하지 않는 항목은 체크를 해제하고 에이전트를 편집하세요. 보낸 사람만 **패키지 설치**를 선택할 수 있습니다. 루틴이 활성화됩니다. @가 이미 쓰이는 에이전트는 @luma-2처럼 다음 빈 @를 받습니다. 스킬이나 열 이름이 중복되면 아무것도 설치되지 않습니다. 그 항목을 빼거나 패키지를 수정한 뒤 다시 보내세요.",
   }),
   import: {
     title: "에이전트 가져오기",
@@ -659,7 +665,7 @@ export const helpKo: Partial<Record<HelpSlug, HelpDocument>> = {
               "에이전트가 쓰고 있는 페이지나 화면(스크린샷 포함)",
             ],
           },
-          "TypeSafe는 Jev를 미국에서 운영하고, 보낸 내용으로 모델을 학습시키지 않아요. 데이터는 서비스 운영에 필요한 기간만 보관해요. 엔터프라이즈 요금제에서는 데이터를 전혀 보관하지 않는 옵션도 있어요.",
+          "TypeSafe는 Jev를 미국 및 자사가 운영되는 기타 지역에서 운영하고, 보낸 내용으로 모델을 학습시키지 않아요. 데이터는 서비스 운영에 필요한 기간만 보관해요. 엔터프라이즈 요금제에서는 데이터를 전혀 보관하지 않는 옵션도 있어요.",
           "TypeSafe 개인정보처리방침: https://typesafe.ai/legal/privacy-policy. 데이터 처리 계약: https://typesafe.ai/legal/data-processing.",
           "OpenRouter 키를 쓰면 같은 요청이 OpenRouter를 거쳐 TypeSafe로 가고, OpenRouter의 약관과 그곳의 개인정보 설정을 따라요: https://openrouter.ai/privacy.",
         ],
@@ -898,7 +904,7 @@ export const helpKo: Partial<Record<HelpSlug, HelpDocument>> = {
           {
             code: "docker compose stop agentes\ndocker compose exec -T postgres dropdb -U agentes --force agentes\ndocker compose exec -T postgres createdb -U agentes agentes\ndocker compose exec -T postgres pg_restore -U agentes -d agentes --exit-on-error < agentes.dump\ndocker compose start agentes",
           },
-          "덤프를 만든 버전이나 그보다 새 버전에 복원하세요.",
+          "덤프를 만든 버전이나 그보다 새 버전에 복원하세요. 원하는 시점으로 복원할 수 있는 연속 백업(`BACKUP_MODE=pitr`, WAL-G 사용)은 아래 전체 가이드를 참고하세요.",
         ],
       },
       {
@@ -1070,6 +1076,23 @@ export const helpKo: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "skills",
+        heading: "개인 스킬과 팀 스킬",
+        blocks: [
+          "누구나 에이전트에게 “이걸 팀 스킬로 만들어 줘” 또는 “이 스킬은 나만 쓰게 저장해 줘”라고 요청할 수 있어요. 워크스페이스에 여러 사람이 있는데 대상을 지정하지 않으면 저장하기 전에 에이전트가 물어봐요. **나만** 또는 **팀 전체**를 선택하세요.",
+          "개인 스킬을 공유하려면 “내 weekly-report 스킬을 팀과 공유해 줘”라고 요청하세요. 직접 만든 팀 스킬을 다시 개인용으로 바꿀 수도 있어요. 링크와 현재 파일은 유지되고 이전 버전과 사용 내역은 넘어가지 않아요.",
+          "팀 스킬은 **스킬**에서 누구나 볼 수 있어요. 에이전트를 편집할 수 있는 사람만 해당 에이전트에 스킬을 켤 수 있어요. 개인 스킬은 소유자를 위해서만 사용해요.",
+        ],
+      },
+      {
+        id: "sectors",
+        heading: "부서",
+        blocks: [
+          "부서는 에이전트와 채널을 분야나 고객 등으로 묶어요. 권한은 바뀌지 않아요. **팀\u00a0›\u00a0부서**에서 각 부서의 리더, 에이전트, 채널을 볼 수 있어요. 채널이나 에이전트의 **부서** 선택 목록 맨 아래에 있는 **부서 관리**을(를) 누르면 이 목록이 열려요.",
+          "에이전트를 관리하는 사람은 각 카드의 메뉴에서 부서를 만들고, 편집하고, 합치고, 삭제할 수 있어요. 두 부서가 같은 이름을 가질 수는 없어요. 중복된 부서를 합치려면 그중 하나에서 **다른 부서와 합치기**을(를) 고르세요. 에이전트와 채널은 다른 부서로 옮겨지고 원래 부서는 삭제돼요. 부서를 삭제해도 에이전트와 채널은 삭제되지 않고 **부서 없음**(으)로 가요.",
+        ],
+      },
+      {
         id: "settings",
         heading: "설정",
         blocks: [
@@ -1118,6 +1141,50 @@ export const helpKo: Partial<Record<HelpSlug, HelpDocument>> = {
               "다른 앱에서 에이전트 가져오기, 또는 이 워크스페이스 가져가기: **설정\u00a0›\u00a0가져오기와 내보내기**.",
             ],
           },
+        ],
+      },
+    ],
+  },
+  "right-hand": {
+    title: "당신의 오른팔, Lodi",
+    summary: "워크스페이스 전체를 위한 어시스턴트입니다. 말을 건 사람을 위해, 그 사람의 접근 권한으로 일합니다.",
+    sections: [
+      {
+        id: "what",
+        heading: "Lodi란",
+        blocks: [
+          "모든 워크스페이스에는 오른팔인 Lodi가 있습니다. 함께 에이전트를 만들고, 워크스페이스에 대한 질문에 답하고, 대신 일을 처리합니다.",
+          "누구나 Lodi와 자기만의 비공개 채팅을 가집니다.",
+        ],
+      },
+      {
+        id: "access",
+        heading: "누구의 권한으로 일하나요",
+        blocks: [
+          "Lodi는 말을 건 사람의 권한으로만 일하며, 그 이상은 하지 않습니다. 내가 열 수 없는 채널, 앱, 파일은 Lodi도 나를 위해 열 수 없습니다.",
+          "Lodi는 나와의 채팅만 기억합니다. 다른 사람이 Lodi에게 한 말은 그 사람에게만 남습니다.",
+          "관리자가 Lodi에게 준 앱과 데이터베이스는 Lodi와 대화하는 모든 사람에게 작동합니다.",
+        ],
+      },
+      {
+        id: "channels",
+        heading: "채널과 통화에서",
+        blocks: [
+          "Lodi는 채널 멤버가 되지 않으며, 추가할 필요도 없습니다. 어느 채널에서든 @로 멘션하면, 요청한 사람을 위해 그 자리에서 답합니다.",
+          "다른 에이전트처럼 Lodi를 통화에 초대할 수 있습니다.",
+        ],
+      },
+      {
+        id: "ai",
+        heading: "Lodi가 쓰는 AI",
+        blocks: ["내 채팅에서 Lodi는 내가 연결한 AI 플랜이 있으면 그것을 씁니다. 없으면 워크스페이스의 AI를 씁니다."],
+      },
+      {
+        id: "name",
+        heading: "이름",
+        blocks: [
+          "Lodi는 이름과 @가 바뀌지 않아, 앱에서도 WhatsApp 같은 연결된 채팅에서도 모두가 같은 방법으로 Lodi를 찾을 수 있습니다. 예전에 이름을 바꾼 워크스페이스는 그 이름을 유지합니다.",
+          "관리자는 Lodi의 페이지에서 누가 Lodi를 쓸 수 있는지 정합니다.",
         ],
       },
     ],

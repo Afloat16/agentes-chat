@@ -92,6 +92,10 @@ enum Route {
     Front,
     /// Opens in the person's browser (or their mail app) instead.
     Outside,
+    /// Loads inside the site's page and nowhere else: the server's support chat, framed in its side panel (the web
+    /// view asks about frames too on macOS and Linux). A new window from it opens in the browser. The handler gets
+    /// only the address, never whether it is a frame: a same-window link there would stay too, and the site has none.
+    Frame,
     /// Goes nowhere: a scheme the system would hand to some other app (file:, smb:, an app's own links), which a
     /// page or a link someone wrote must never be able to launch.
     Drop,
@@ -106,7 +110,8 @@ fn outside_or_drop(url: &Url) -> Route {
     }
 }
 
-fn route(url: &Url, site: &Url) -> Route {
+/// `chat`: the origin of the server's support chat, once the site asked for it (`supportChat`).
+fn route(url: &Url, site: &Url, chat: Option<&str>) -> Route {
     match url.scheme() {
         "http" | "https" if same_site(url, site) => match url.path() {
             BROWSER_SIGN_IN | GITHUB_APP_MANIFEST | GITHUB_LINK => Route::Outside,
@@ -115,6 +120,7 @@ fn route(url: &Url, site: &Url) -> Route {
             _ => Route::Stay,
         },
         "https" if url.host_str() == Some(BOT_CHECK_HOST) && url.port().is_none() => Route::Stay,
+        "http" | "https" if chat.is_some_and(|c| url.origin().ascii_serialization() == c) => Route::Frame,
         "http" | "https" => Route::Outside,
         // The site's own previews (sandboxed HTML, PDFs) load from these.
         "blob" | "data" | "about" => Route::Stay,
@@ -139,7 +145,10 @@ fn route_now(app: &AppHandle, url: &Url) -> Route {
         // The server open now sends its page to another port of its name while it loads: it moved there. The cover
         // asks it and follows (`cover_moved`); a browser tab would leave the window loading forever.
         Some(site) if port_move(url, &site) && crate::cover::covering(app) => Route::Drop,
-        Some(site) => route(url, &site),
+        Some(site) => {
+            let chat = support_chat_of(app, &site.origin().ascii_serialization());
+            route(url, &site, chat.as_deref())
+        }
         None if url.as_str() == BLANK => Route::Stay,
         None => outside_or_drop(url),
     }
@@ -211,7 +220,9 @@ pub fn show_url(app: &AppHandle, url: Url) -> Result<(), String> {
     }
     if let Some(page) = app.get_webview(LABEL) {
         let shows_it = page.url().is_ok_and(|u| same_site(&u, &url));
-        if !shows_it || url.fragment().is_some() {
+        // Under its cover the page never painted (the server was down, its load failed): asked for again, it is a
+        // retry (the settings' Try again), so it loads again rather than only bringing the window up.
+        if !shows_it || url.fragment().is_some() || crate::cover::covering(app) {
             page.navigate(url).map_err(|e| e.to_string())?;
             return front(app);
         }
@@ -369,9 +380,12 @@ fn build(app: &AppHandle, page: Option<Url>) -> Result<(), String> {
         // chip the app runs on, and that the app says when its window can be seen (`seen`, Windows: seen.rs), and that
         // it catches a connector's sign-in that comes back to this computer (`connectorRelay`, oauth_relay.rs), and
         // that the window has no title bar of the system's and its page draws the window's buttons (`windowButtons`,
-        // Windows: title_bar.rs); nothing else.
+        // Windows: title_bar.rs), and that it takes the language the site shows, which the app's own windows follow
+        // (`locale`), that it frames the server's support chat (`supportChat`, asked first with `this_mac`), and that
+        // it floats its window for a call (`callFloat`, call_float.rs: 2, as apps that said `true` could stop for good
+        // doing it, so the site no longer asks those); nothing else.
         .initialization_script(format!(
-            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: true, files: true, connectorReturn: true, signedInLink: true, workspaces: true, appIcon: true, settings: 1, connectorRelay: true, cache: true, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?}, seen: {seen}, windowButtons: {window_buttons} }});\n{cache_preload}",
+            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: true, files: true, connectorReturn: true, signedInLink: true, workspaces: true, appIcon: true, settings: 1, connectorRelay: true, cache: true, callFloat: 2, locale: true, supportChat: true, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?}, seen: {seen}, windowButtons: {window_buttons} }});\n{cache_preload}",
             renderer = crate::graphics::renderer(),
             system = serde_json::to_string(&crate::graphics::system()).unwrap_or_else(|_| "null".into()),
             os_version = serde_json::to_string(&crate::prepare::system_version()).unwrap_or_else(|_| "null".into()),
@@ -380,7 +394,7 @@ fn build(app: &AppHandle, page: Option<Url>) -> Result<(), String> {
             window_buttons = crate::title_bar::OWN_BAR,
         ))
         .on_navigation(move |url| match route_now(&on_nav, url) {
-            Route::Stay => true,
+            Route::Stay | Route::Frame => true,
             Route::Front => {
                 let app = on_nav.clone();
                 // Not from inside the navigation callback: the window's own thread is busy with it.
@@ -1144,6 +1158,26 @@ pub struct Bridge {
     listening: AtomicBool,
     /// The last owner sign-in, at most one every 10 seconds.
     signed_in: Mutex<Option<Instant>>,
+    /// Each server's support chat origin, as the server itself said (`supportChat`): its frame may load.
+    support_chat: Mutex<HashMap<String, String>>,
+}
+
+fn support_chat_of(app: &AppHandle, site: &str) -> Option<String> {
+    let chats = app.state::<Bridge>().support_chat.lock().unwrap_or_else(|e| e.into_inner()).get(site).cloned();
+    chats
+}
+
+/// The origin of the support chat in a server's `GET /api/app/auth-config` answer (`supportChat.url`), web only.
+fn support_chat_origin(config: &Value) -> Option<String> {
+    let url: Url = config["supportChat"]["url"].as_str()?.parse().ok()?;
+    (matches!(url.scheme(), "http" | "https") && url.host_str().is_some()).then(|| url.origin().ascii_serialization())
+}
+
+/// Asks the server itself where its support chat is, never the page: a page can't widen what the window loads.
+fn fetch_support_chat(server: &str) -> Option<String> {
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(10)).redirects(0).build();
+    let text = agent.get(&format!("{server}/api/app/auth-config")).call().ok()?.into_string().ok()?;
+    support_chat_origin(&serde_json::from_str(&text).ok()?)
 }
 
 /// What the popover last worked out about this computer's essentials (`health_publish`), for the site's settings list
@@ -1179,6 +1213,8 @@ const MAX_WAITING: usize = 16;
 /// Organizations in the Go menu (⌘⌥1–9 for the first nine).
 const MAX_ORGS: usize = 20;
 const PREF_TABS: &[&str] = &["folders", "tools", "updates", "servers"];
+/// The languages the site may say it shows (`locale`): the app's own (packages/i18n `LOCALE_CODES`), nothing else.
+const APP_LOCALES: &[&str] = &["en", "pt-BR", "es", "fr", "de", "it", "nl", "ja", "ko", "zh-Hans", "id", "tr", "pl", "ru"];
 /// The System Settings lists a page may open (control/this-mac.ts `PRIVACY_PANES`): a call or a voice message, a
 /// call's camera, Wi-Fi pairing.
 const PRIVACY_PANES: &[&str] = &["microphone", "camera", "network"];
@@ -1236,6 +1272,8 @@ fn checked(request: &Value) -> Result<Value, String> {
         // Every server's workspaces (ADR 0154): the app reads them; the page asks nothing of its own.
         Some("workspaces") => Ok(json!({ "kind": "workspaces" })),
         Some("addWorkspace") => Ok(json!({ "kind": "addWorkspace" })),
+        // The support chat's frame (the app asks the server where it is): the page says nothing more.
+        Some("supportChat") => Ok(json!({ "kind": "supportChat" })),
         // A server of the app's list: only its origin.
         Some("openServer") => {
             let server = text("server").unwrap_or_default();
@@ -1326,6 +1364,15 @@ fn checked(request: &Value) -> Result<Value, String> {
             Ok(out)
         }
         Some("thisMacHealth") => Ok(json!({ "kind": "thisMacHealth" })),
+        // The language the person reads the site in: the app's own windows follow it until one is picked there.
+        Some("locale") => match text("locale") {
+            Some(code) if APP_LOCALES.contains(&code) => Ok(json!({ "kind": "locale", "locale": code })),
+            _ => Err("unknown locale".into()),
+        },
+        // The call over everything (call_float.rs): on or off, nothing else.
+        Some("callFloat") => {
+            Ok(json!({ "kind": "callFloat", "on": request.get("on").and_then(Value::as_bool).unwrap_or(false) }))
+        }
         Some("localNetwork") => Ok(json!({ "kind": "localNetwork" })),
         // System Settings on one permission's list: the page's way out where the system refused it something.
         Some("privacy") => match text("pane") {
@@ -1376,6 +1423,12 @@ fn checked(request: &Value) -> Result<Value, String> {
                     return Err("bad notification".into());
                 }
                 out["stop"] = json!({ "orgId": org()?, "phoneId": phone });
+            }
+            // A call ringing the person (ADR 0298): the icon keeps calling until they come.
+            match request.get("ring") {
+                None => {}
+                Some(Value::Bool(ring)) => out["ring"] = json!(ring),
+                Some(_) => return Err("bad notification".into()),
             }
             Ok(out)
         }
@@ -1448,6 +1501,18 @@ fn notify(app: &AppHandle, request: &Value, site: &Url) {
     });
     let (title, body) = (request["title"].as_str().unwrap_or_default(), request["body"].as_str().unwrap_or_default());
     show_notice(app, title, body, url, stop);
+    if request["ring"].as_bool() == Some(true) {
+        ring(app);
+    }
+}
+
+/// A call ringing the person while the window is away: the Dock icon bounces (the taskbar button flashes) until they
+/// come, as a call does, where a notification alone is gone in seconds. The ring itself is the page's.
+fn ring(app: &AppHandle) {
+    let Some(window) = app.get_window(LABEL) else { return };
+    if !window.is_focused().unwrap_or(false) {
+        let _ = window.request_user_attention(Some(tauri::UserAttentionType::Critical));
+    }
 }
 
 /// A notification with the site's limits: `url` (a page of a server of the app's list, the one open or another,
@@ -1632,6 +1697,20 @@ pub async fn this_mac(app: AppHandle, webview: tauri::Webview, request: Value) -
                 .await
                 .map_err(|e| e.to_string())?;
             return serde_json::to_value(vitals).map_err(|e| e.to_string());
+        }
+        Some("supportChat") => {
+            let asking = origin.clone();
+            let chat = tauri::async_runtime::spawn_blocking(move || fetch_support_chat(&asking))
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or("no_support_chat")?;
+            let bridge = app.state::<Bridge>();
+            bridge.support_chat.lock().unwrap_or_else(|e| e.into_inner()).insert(origin, chat.clone());
+            return Ok(json!({ "url": chat }));
+        }
+        Some("callFloat") => {
+            crate::call_float::set(&app, request["on"].as_bool().unwrap_or(false))?;
+            return Ok(json!({}));
         }
         Some("badge") => {
             let count = |key: &str| u32::try_from(request[key].as_u64().unwrap_or(0)).unwrap_or(u32::MAX);
@@ -1896,7 +1975,26 @@ mod tests {
     }
 
     fn r(url: &str, site: &str) -> Route {
-        route(&url.parse().unwrap(), &site.parse().unwrap())
+        route(&url.parse().unwrap(), &site.parse().unwrap(), None)
+    }
+
+    #[test]
+    fn the_support_chat_loads_in_its_frame_once_the_server_named_it() {
+        let site: Url = "https://app.example.com".parse().unwrap();
+        let chat = support_chat_origin(&json!({ "supportChat": { "url": "https://help.example.com", "websiteToken": "t" } }));
+        assert_eq!(chat.as_deref(), Some("https://help.example.com"));
+        let at = |u: &str| route(&u.parse().unwrap(), &site, chat.as_deref());
+        assert_eq!(at("https://help.example.com/widget?website_token=t"), Route::Frame);
+        // Before the server named it, and anywhere else, it is a link like any other.
+        assert_eq!(r("https://help.example.com/widget", "https://app.example.com"), Route::Outside);
+        assert_eq!(at("https://help.example.com.evil.example/widget"), Route::Outside);
+        assert_eq!(at("https://help.example.com:8443/widget"), Route::Outside);
+        // The site's own pages and help keep their routes.
+        assert_eq!(at("https://app.example.com/org/x"), Route::Stay);
+        assert_eq!(at("https://app.example.com/help/memory"), Route::Outside);
+        assert_eq!(support_chat_origin(&json!({ "supportChat": null })), None);
+        assert_eq!(support_chat_origin(&json!({ "supportChat": { "url": "javascript:alert(1)" } })), None);
+        assert_eq!(support_chat_origin(&json!({})), None);
     }
 
     #[test]
@@ -2128,6 +2226,11 @@ mod tests {
     fn this_computers_settings_from_the_site() {
         assert_eq!(checked(&json!({ "kind": "settings", "x": 1 })), Ok(json!({ "kind": "settings" })));
         assert_eq!(
+            checked(&json!({ "kind": "callFloat", "on": true, "x": 1 })),
+            Ok(json!({ "kind": "callFloat", "on": true }))
+        );
+        assert_eq!(checked(&json!({ "kind": "callFloat", "on": "yes" })), Ok(json!({ "kind": "callFloat", "on": false })));
+        assert_eq!(
             checked(&json!({ "kind": "settings", "section": "folders", "focus": "tools" })),
             Ok(json!({ "kind": "settings", "section": "folders", "focus": "tools" }))
         );
@@ -2178,6 +2281,12 @@ mod tests {
         assert_eq!(health_answer(None, true), json!({ "needs": 0, "server": true }), "before the popover said");
         assert_eq!(checked(&json!({ "kind": "localNetwork", "x": 1 })), Ok(json!({ "kind": "localNetwork" })));
         assert_eq!(
+            checked(&json!({ "kind": "locale", "locale": "pt-BR", "x": 1 })),
+            Ok(json!({ "kind": "locale", "locale": "pt-BR" }))
+        );
+        assert!(checked(&json!({ "kind": "locale", "locale": "pt-PT" })).is_err());
+        assert!(checked(&json!({ "kind": "locale" })).is_err());
+        assert_eq!(
             checked(&json!({ "kind": "privacy", "pane": "microphone" })),
             Ok(json!({ "kind": "privacy", "pane": "microphone" }))
         );
@@ -2202,6 +2311,8 @@ mod tests {
             ok,
             Ok(json!({ "kind": "notify", "title": "Ana mentioned you", "body": "in #general", "path": "/org/o1/c/c1" }))
         );
+        let call = json!({ "kind": "notify", "title": "Ana is calling", "body": "Voice call", "path": "/org/o1/c/c1", "ring": true });
+        assert_eq!(checked(&call).map(|r| r["ring"].clone()), Ok(json!(true)));
         let in_use = json!({ "kind": "notify", "title": "Lia is using Pixel 8", "body": "", "orgId": "o1", "phoneId": "p-1" });
         assert_eq!(checked(&in_use).map(|r| r["stop"].clone()), Ok(json!({ "orgId": "o1", "phoneId": "p-1" })));
         for bad in [
@@ -2213,6 +2324,7 @@ mod tests {
             json!({ "kind": "notify", "title": "x\u{7}", "body": "" }),
             json!({ "kind": "notify", "title": "x", "body": "", "phoneId": "p-1" }),
             json!({ "kind": "notify", "title": "x", "body": "", "orgId": "o1", "phoneId": "../p" }),
+            json!({ "kind": "notify", "title": "x", "body": "", "ring": "yes" }),
         ] {
             assert!(checked(&bad).is_err(), "{bad}");
         }

@@ -12,6 +12,7 @@ import {
   useServerTelemetry,
   useSetServerTelemetry,
   useSettings,
+  useSurfaceLinks,
   useUpdateSettings,
   useUsageReport,
   useWorkspaceUsesApi,
@@ -39,6 +40,7 @@ import {
 } from "@agenteschat/client/lib/providers";
 import type { RoleTab } from "@agenteschat/client/lib/roles";
 import { settingsTabs } from "@agenteschat/client/lib/settings-nav";
+import { linksShown } from "@agenteschat/client/lib/surface-links";
 import { parseAmount } from "@agenteschat/client/lib/text";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
@@ -75,8 +77,8 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AboutSection } from "@/components/AboutSettings";
-import { AccessMatrixSection } from "@/components/AccessLevels";
 import { AccountSection } from "@/components/AccountSettings";
+import { AgentsAccessSection } from "@/components/AgentsAccess";
 import { AiAppsSection } from "@/components/AiApps";
 import { AppearanceSection } from "@/components/AppearanceSettings";
 import { ApprovalsSection } from "@/components/ApprovalCover";
@@ -86,9 +88,10 @@ import { AuditSection } from "@/components/Audit";
 import { AutoModelsRow } from "@/components/AutoModels";
 import { AiAccountsActions, AiAccountsTab } from "@/components/ai/AiHub";
 import { EndpointForm } from "@/components/ai/EndpointForm";
-import { WhoPicksSection } from "@/components/ai/Jev";
+import { JevSection } from "@/components/ai/Jev";
 import { usePlanHold } from "@/components/ai/plan-hold";
 import { BillingLinkButton } from "@/components/BillingLinkButton";
+import { CaptchaRecoverySwitch } from "@/components/CaptchaSettings";
 import { ConnectorsSection } from "@/components/Connectors";
 import type { ConnectStart } from "@/components/devices/ConnectDialog";
 import { DevicePage } from "@/components/devices/DevicePage";
@@ -109,6 +112,7 @@ import { ReportProblem, useProblemReports } from "@/components/ReportProblem";
 import { RolesSection } from "@/components/roles/RolesSection";
 import { SettingsHeadActions, SettingsHeadSlot } from "@/components/SettingsHead";
 import { StorageSection } from "@/components/StorageSettings";
+import { LinkedAccountsSection } from "@/components/SurfaceLink";
 import { TeamMemoryCard } from "@/components/TeamMemory";
 import { OpenThisMacButton, ThisDeviceSettingsGroup, useLocalServerHere } from "@/components/ThisMac";
 import { VoiceSettingsSection } from "@/components/VoiceSettings";
@@ -190,7 +194,10 @@ function Settings({
   const { t } = useTranslation();
   const { org } = useOrg();
   const server = useAuthConfig().data;
-  const visible = SETTINGS_SECTIONS.filter((s) => s.allowed(org, server));
+  // Linked accounts, for an account some bridged surface lets link: while its list loads, only when it is the one open.
+  const links = useSurfaceLinks().data;
+  const linksOpen = links ? linksShown(links) : section === "links";
+  const visible = SETTINGS_SECTIONS.filter((s) => s.allowed(org, server) && (s.id !== "links" || linksOpen));
   // A section a link names that this person can't open: their first one, their account, saying why. Opening the
   // settings with no section named has nothing to explain. Billing where no billing service runs, or Sobre and Voz on
   // agentes.chat Cloud, isn't about their role.
@@ -199,7 +206,8 @@ function Settings({
   const serverLacks =
     (section === "billing" && !server?.billingUrl) ||
     (section === "about" && !showsAbout(server)) ||
-    (section === "voice" && !selfHosted(server));
+    (section === "voice" && !selfHosted(server)) ||
+    section === "links";
   const refused = section && current !== section && !serverLacks ? section : null;
   // One short list of entries, each a page whose tabs are the sections it holds, every other section under Advanced
   // (a personal workspace's own short list, ADR 0159 §3). A section's own address marks its entry.
@@ -257,6 +265,7 @@ function Settings({
       {current === "account" && <AccountSection />}
       {current === "appearance" && <AppearanceSection />}
       {current === "notifications" && <NoticePrefsSection />}
+      {current === "links" && <LinkedAccountsSection />}
       {current === "download" && <AppsDownloadSection />}
       {current === "approvals" && <ApprovalsSection />}
       {current === "apps" && <AiAppsSection />}
@@ -268,7 +277,7 @@ function Settings({
       {current === "audit" && <AuditSection agent={agent} />}
       {current === "media" && <MediaSettingsSection />}
       {current === "voice" && <VoiceSettingsSection />}
-      {current === "access" && <AccessMatrixSection />}
+      {current === "access" && <AgentsAccessSection agent={agent} />}
       {current === "integrations" && <IntegrationAppsSection />}
       {current === "connectors" && (
         <ConnectorsSection
@@ -586,6 +595,7 @@ function GeneralSection() {
         {checkRow}
         <WorkspaceApprovalsRow />
         {modeRow}
+        <CaptchaRecoverySwitch />
       </SettingRows>
     </Card>
   );
@@ -1158,7 +1168,7 @@ function UsageTabsSection({ person, opens }: { person?: string; opens?: "account
         accounts={
           <>
             <AiAccountsTab keys={<KeysGroup />} />
-            <WhoPicksSection />
+            <JevSection />
           </>
         }
         {...(summary ? { summary: <UsageSection /> } : {})}

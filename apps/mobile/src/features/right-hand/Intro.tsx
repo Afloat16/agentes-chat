@@ -121,6 +121,9 @@ export function RightHandIntro({ agent, channelId, waveFrom }: { agent: Agent; c
         <Text variant="body" style={styles.bold}>
           {t(modeKey(org, "rightHand.intro.greeting"), agentGrammar(agent.name))}
         </Text>
+        <Text variant="body" tone="ink2">
+          {t("rightHand.intro.who")}
+        </Text>
         {lead ? (
           <Text variant="body" tone="ink2">
             {t(modeKey(org, lead))}

@@ -1,15 +1,27 @@
-import { type Message, useAiStatus, useApi, useMessages, useThreadMessages } from "@agenteschat/client";
+import {
+  type Message,
+  keys as queryKeys,
+  useAiAccounts,
+  useAiStatus,
+  useApi,
+  useMessages,
+  useThreadMessages,
+} from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import type { BillingHold } from "@agenteschat/client/lib/billing";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import {
   aiStateOf,
   keptCardState,
+  kindOf,
   mayConnectAi,
   type NoAiCard as NoAiCardMeta,
   noAiCardOf,
   noAiLineKey,
   noAiLockedLine,
+  type OwnSignInElsewhere,
+  ownSignInElsewhere,
+  planLabel,
   planLineFix,
   planLineKey,
   planLinePasses,
@@ -17,10 +29,12 @@ import {
   type StandIn,
   signInAgainPlan,
   standInKey,
+  thinkOnOwnSignIn,
 } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { paysHere } from "@/lib/store";
@@ -30,7 +44,7 @@ import { router } from "@/ui/navigation";
 import { AskButtons, AskDone, AskFoot, AskNote, AskWaiting } from "../chat/asks";
 import { openTeamTemplates } from "../right-hand/TeamTemplates";
 import { useFailed } from "../routines/hooks";
-import { useDirectory, useMeId, useOwnerRoles } from "../shared/hooks";
+import { useDirectory, useEdition, useMeId, useOwnerRoles } from "../shared/hooks";
 import { ownerNameIn, ownsIn } from "../shared/owner";
 import { BRAIN_LIST, type BrainStep, brainFlowHrefs, brainStepOf, opensAgentBrain } from "./brain-flow";
 import { type ConnectAiAsk, connectAiStartHref } from "./connect-flow";
@@ -91,6 +105,13 @@ export function NoAiCard({ message: m }: { message: Message }) {
   const roles = useOwnerRoles();
   const hold = usePlanHold(orgId, org);
   const failed = useFailed();
+  // On a self-hosted server, the agent's owner may move it to a computer of theirs whose Claude Code or Codex is
+  // signed in, in one press (`ownSignInElsewhere`), as on the web.
+  const qc = useQueryClient();
+  const edition = useEdition();
+  const ownerId = dir.agentById.get(noAiCardOf(m.meta)?.agentId ?? "")?.ownerUserId;
+  const computers = useAiAccounts(orgId, edition === "selfhost" && !!ownerId && ownerId === meId).data?.computers;
+  const [moving, setMoving] = useState(false);
   const card = noAiCardOf(m.meta);
   if (!card || m.author.type !== "agent") return null;
   if (card.standIn) return <StandInLine standIn={card.standIn} />;
@@ -144,6 +165,28 @@ export function NoAiCard({ message: m }: { message: Message }) {
       // Still no AI: the pill says so. Anything else failed: the toast says why, and "Answer now" is back.
       if (code !== "ai.still_missing") failed(error);
       setAnswer(code === "ai.still_missing" ? "still_missing" : null);
+    }
+  };
+  const offer =
+    mayConnect && !planLine
+      ? ownSignInElsewhere({ agent, meId, computers, edition, kind: card.own ?? (plan && kindOf(plan)) })
+      : null;
+  const moveToOwn = async (to: OwnSignInElsewhere) => {
+    setMoving(true);
+    try {
+      await thinkOnOwnSignIn(api, orgId, card.agentId, to);
+      for (const key of [
+        queryKeys.aiStatus(orgId),
+        queryKeys.agentBrain(orgId, card.agentId),
+        queryKeys.computer(orgId, card.agentId),
+        queryKeys.agents(orgId),
+      ])
+        void qc.invalidateQueries({ queryKey: key });
+      await answerNow();
+    } catch (error) {
+      failed(error);
+    } finally {
+      setMoving(false);
     }
   };
   // Its agent has an AI now (or is answering): a decided request, one pill with "Answer now" in it.
@@ -203,7 +246,8 @@ export function NoAiCard({ message: m }: { message: Message }) {
   ) : mayConnect ? (
     <EventPillAction
       key="connect"
-      primary
+      primary={!offer}
+      disabled={moving}
       label={t(again ? "agentPage.work.brain.signInAgain" : "noAi.action")}
       onPress={() =>
         toBrain
@@ -224,12 +268,21 @@ export function NoAiCard({ message: m }: { message: Message }) {
       }
     />
   ) : null;
+  const ownAction = offer ? (
+    <EventPillAction
+      key="own"
+      primary
+      loading={moving}
+      label={t("noAi.useOwn", { plan: planLabel(t, planOfKind(offer.kind)), computer: offer.name })}
+      onPress={() => void moveToOwn(offer)}
+    />
+  ) : null;
   return (
     <AskWaiting
       forMe={action !== null}
       mark="bolt"
       words={title}
-      actions={action}
+      actions={ownAction ? [ownAction, action] : action}
       below={action || fix === "retry" ? null : locked}
     />
   );

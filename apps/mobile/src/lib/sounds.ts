@@ -10,12 +10,20 @@ import {
   soundGroupOf,
   soundsOffOf,
 } from "@agenteschat/client/lib/sounds";
-import { DEFAULT_SOUND_STYLE, isSoundStyle, renderSound, SOUNDS, type SoundStyle, wavBytes } from "@agenteschat/ui/sfx";
+import {
+  DEFAULT_SOUND_STYLE,
+  isSoundStyle,
+  renderSound,
+  SOUNDS,
+  type SoundStyle,
+  wavBytes,
+  withLeadIn,
+} from "@agenteschat/ui/sfx";
 import { type AudioPlayer, createAudioPlayer } from "expo-audio";
 import { File, Paths } from "expo-file-system";
 import { useEffect, useSyncExternalStore } from "react";
 import { afterLaunch } from "./after-launch";
-import { appAudio } from "./audio-mode";
+import { appAudio, inCall } from "./audio-mode";
 import { readValueSync, STORED, writeValue } from "./storage";
 import { playSystemSound, systemSounds } from "./voice-session";
 
@@ -27,7 +35,12 @@ import { playSystemSound, systemSounds } from "./voice-session";
 export type SoundChoice = SoundStyle | "off";
 
 /** Bump when the synth changes: new files instead of the old sounds. */
-const VERSION = 1;
+const VERSION = 2;
+/**
+ * Silence before each sound in its file. Playing after a quiet spell, the phone turns its audio session and output
+ * back on as the sound starts (longer on Bluetooth) and drops what plays meanwhile: that is silence, not the attack.
+ */
+const LEAD_IN_S = 0.04;
 const VOLUME = 0.45;
 const REPEAT_MS = 150;
 
@@ -100,7 +113,7 @@ const AS_SYSTEM: ReadonlySet<SoundName> = new Set(["record"]);
 function fileFor(style: SoundStyle, name: SoundName, system = false) {
   const file = new File(Paths.cache, `sound-${VERSION}-${style}-${name}${system ? "-system" : ""}.wav`);
   if (!file.exists) {
-    const samples = renderSound(style, name);
+    const samples = withLeadIn(renderSound(style, name), LEAD_IN_S);
     file.write(wavBytes(system ? samples.map((v) => v * VOLUME) : samples));
   }
   return file;
@@ -112,11 +125,17 @@ const filesOf = (style: SoundStyle, name: SoundName) => {
   if (systemSounds && AS_SYSTEM.has(name)) fileFor(style, name, true);
 };
 
+/**
+ * In a call the audio session is the call's: a player that lets the session go once its sound ends (the default on
+ * iOS) would stop the call's microphone and speaker with the call's first sound, both ways at once. During a call
+ * the sounds play on players that keep it.
+ */
 function playerFor(style: SoundStyle, name: SoundName) {
-  const key = `${style}/${name}`;
+  const calling = inCall();
+  const key = `${style}/${name}${calling ? "/call" : ""}`;
   let player = players.get(key);
   if (!player) {
-    player = createAudioPlayer({ uri: fileFor(style, name).uri });
+    player = createAudioPlayer({ uri: fileFor(style, name).uri }, { keepAudioSessionActive: calling });
     player.volume = volumeNow();
     players.set(key, player);
   }

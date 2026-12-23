@@ -1,5 +1,11 @@
 import type { ConnectorCategory, ConnectorDef, CustomConnectStart, PluginRecipe } from "@agenteschat/client";
 import type { Level, LevelState } from "@agenteschat/client/lib/access-levels";
+import {
+  codingStoreBrand,
+  codingStoreDetails,
+  codingStoreSearch,
+  isT3Server,
+} from "@agenteschat/client/lib/coding-store";
 import { hiddenWithoutComposio } from "@agenteschat/client/lib/composio";
 import {
   CONNECTOR_MARK,
@@ -14,9 +20,13 @@ import { checkedLevel, namesAndMore, whoMode } from "@agenteschat/client/lib/con
 import { heldWhole, joinNames } from "@agenteschat/client/lib/format";
 import { plainInline } from "@agenteschat/client/lib/markdown";
 import { messagePath, parseMessageLink } from "@agenteschat/client/lib/message-links";
+import { connectorName, scopeText } from "@agenteschat/client/lib/scopes";
+import { connectorSearchDoc, pluginSearchDoc, rankStore } from "@agenteschat/client/lib/store-search";
 import { matchesWords } from "@agenteschat/ui/search";
 import type { TFunction } from "i18next";
+import { type CodingTile, isPluginTile, type StoreDef } from "./plugins";
 
+export { codingTiles } from "@agenteschat/client/lib/coding-store";
 export { type ConnectionTab, connectionTabs } from "@agenteschat/client/lib/connected";
 /** Shared with the web's connect flow. */
 export { connectChoices, MCP_MARK } from "@agenteschat/client/lib/connector-use";
@@ -72,6 +82,14 @@ export const CATEGORIES: StoreCategory[] = [
 export function connectionOf(def: ConnectorDef, items: ConnectedItem[]): ConnectedItem | undefined {
   return items.find((i) => i.def?.id === def.id);
 }
+
+/** The account and its store page share a mark, including servers renamed after setup. */
+export function connectionBrand(item: ConnectedItem) {
+  return item.server && isT3Server(item.server) ? codingStoreBrand("t3") : item.def;
+}
+
+/** The shelf includes installed apps too, so it can lead straight to their access settings. */
+export const tileConnected = (d: StoreDef) => ("provider" in d ? d.connected : isPluginTile(d) && d.on.size > 0);
 
 /**
  * What an admin does with a connected account on its screen: rename it and sign it in again; an MCP server also
@@ -136,10 +154,24 @@ export function suggestionsOf<P extends { id: string; on: ReadonlySet<string> }>
   return out;
 }
 
-/** Search over the name, id and description (and the text shown in the app's language). */
-export function searchConnectors(list: ConnectorDef[], query: string, shown: (d: ConnectorDef) => string = () => "") {
-  const q = query.trim().toLowerCase();
-  return q ? list.filter((d) => `${d.label} ${d.id} ${d.description} ${shown(d)}`.toLowerCase().includes(q)) : list;
+/**
+ * The app store's search, the web's (ADR 0016 addendum of 2026-12-17): the services and plugins that match, best first
+ * (`rankStore`: accents, case, the words' order, a plural or a slip of the keys don't matter; the name weighs most, then
+ * what else it is called, its category, what it does and what agents could do with it).
+ */
+export function searchStore<T extends { def: StoreDef }>(
+  t: TFunction,
+  exists: (key: string) => boolean,
+  rows: readonly T[],
+  query: string,
+): T[] {
+  const docOf = ({ def }: T) =>
+    "provider" in def
+      ? codingStoreSearch(t, def)
+      : isPluginTile(def)
+        ? pluginSearchDoc(t, exists, def.recipe)
+        : connectorSearchDoc(t, def);
+  return rankStore(rows, query, docOf).map((hit) => hit.item);
 }
 
 /** The connected row's mailboxes: a sign-in still pending (or left unfinished) has no name or address to show. */
@@ -435,6 +467,52 @@ export function capabilityLines(
   return def.scopes.map((s) => ({ text: scopeLabel(s), asks: s.sensitive }));
 }
 
+/** The service page describes each connection the same way, independently of how it opens. */
+export function storeDetails(
+  t: TFunction,
+  exists: (key: string) => boolean,
+  def: ConnectorDef | CodingTile,
+  personal: boolean,
+  connected: boolean,
+): {
+  how: string;
+  who: string | null;
+  can: ReturnType<typeof capabilityLines>;
+  afterTitle?: string;
+  after: string | null;
+  host: string | null;
+} {
+  if ("provider" in def) {
+    const facts = { ...codingStoreDetails(t, def), host: null };
+    if (!def.targets.length) return facts;
+    // The reconnect prompt and affected names are already shown by the management buttons.
+    if (!def.connected) return { ...facts, after: null };
+    return { ...facts, afterTitle: t("coding.askHint"), after: t("coding.askExample", { app: def.label }) };
+  }
+  const facts = serviceFacts(def);
+  const how =
+    def.via === "composio" || facts.how === "signIn" ? "oneClick" : facts.how === "either" ? "oauthOrKey" : "key";
+  const caps = capabilityLines(t as unknown as (key: string) => string, exists, def, (s) => scopeText(t, s).label);
+  return {
+    how: t(`connectors.howShort.${how}`),
+    // A connected account shows its actual agents by the button.
+    who: connected
+      ? null
+      : personal
+        ? t("connectors.personal.note")
+        : t(def.needsApp ? "connectors.store.whoChoose" : "connectors.store.whoAll"),
+    // A vendor's server announces its tools only after connecting.
+    can: caps.length
+      ? caps
+      : [
+          { text: t("connectors.otherSteps.2"), asks: false, said: true },
+          { text: t("connectors.otherSteps.ask"), asks: true, said: true },
+        ],
+    after: !connected && def.needsApp ? t("connectors.needsApp", { name: connectorName(t, def) }) : null,
+    host: facts.host,
+  };
+}
+
 /** The state an authorize URL carries (to recognize the answer the browser brings back). */
 export function stateOf(authorizeUrl: string): string | null {
   try {
@@ -491,7 +569,7 @@ export function iconUri(base: string, iconUrl: string | null): string | null {
   return iconUrl && CONNECTOR_MARK.test(iconUrl) ? `${base}${iconUrl}` : null;
 }
 
-/** A mark's address on the server when it keeps its maker's colors (`/brands/{name}.svg`, never tinted), or null. */
+/** A mark's address on the server when it keeps its maker's colors (/brands/, never tinted), or null. */
 export function ownMarkUri(base: string, iconUrl: string | null): string | null {
   return iconUrl && OWN_MARK.test(iconUrl) ? `${base}${iconUrl}` : null;
 }
@@ -503,8 +581,8 @@ export function serverIconUri(base: string, image: string | null | undefined): s
 
 /**
  * Whether a service has a mark of its own to draw (`ConnectorIcon`): the catalog's icon, its maker's, or the icon a
- * server connected by address gave. Without one (a server with no icon, the catalog still loading) it is a monogram on
- * a color tile, which a line of words never carries: there the service goes by its name.
+ * server connected by address gave. Without one (a server with no icon, the catalog still loading) it is a plug on
+ * a neutral tile, which a line of words never carries: there the service goes by its name.
  */
 export function hasOwnMark(def: Pick<ConnectorDef, "iconUrl"> | null, image?: string | null): boolean {
   const icon = def?.iconUrl ?? "";
@@ -513,13 +591,6 @@ export function hasOwnMark(def: Pick<ConnectorDef, "iconUrl"> | null, image?: st
 
 /** A brand color we can trust ("#rrggbb"), else null. */
 export const brandOf = (color: string | null) => (color && /^#[0-9a-fA-F]{6}$/.test(color) ? color : null);
-
-/** "GitHub" → "G", "Google Drive" → "GD": the monogram of a service without an icon. */
-export function monogram(label: string): string {
-  const words = label.trim().split(/\s+/).filter(Boolean);
-  const letters = words.length > 1 ? `${words[0]?.[0] ?? ""}${words[1]?.[0] ?? ""}` : (words[0]?.[0] ?? "?");
-  return letters.toUpperCase();
-}
 
 /** A plausible MCP server address (https only, like the server). */
 export function isHttpsUrl(value: string): boolean {

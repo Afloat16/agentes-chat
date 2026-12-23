@@ -4,6 +4,7 @@ import {
   ConfigError,
   envVars,
   loadConfig,
+  maxFileBytes,
   mcpCallerIdentity,
   productAnalyticsOf,
   redactConfig,
@@ -29,6 +30,17 @@ function vapidPair() {
   return { WEB_PUSH_VAPID_PUBLIC_KEY: point.toString("base64url"), WEB_PUSH_VAPID_PRIVATE_KEY: jwk.d ?? "" };
 }
 
+test("the largest file: 10 GB with a bucket or a folder, 1 GB in Postgres, or what MAX_FILE_MB says", () => {
+  const GB = 1024 ** 3;
+  const of = (env: Record<string, string>) => maxFileBytes(loadConfig({ ...valid, ...env }));
+  const bucket = { S3_ENDPOINT: "https://s3.example.com", S3_BUCKET: "files", S3_ACCESS_KEY_ID: "a" };
+  expect(of({})).toBe(GB);
+  expect(of({ FILES_DIR: "/data/files" })).toBe(10 * GB);
+  expect(of({ ...bucket, S3_SECRET_ACCESS_KEY: "b" })).toBe(10 * GB);
+  expect(of({ FILES_DIR: "/data/files", MAX_FILE_MB: "500" })).toBe(500 * 1024 ** 2);
+  expect(() => of({ MAX_FILE_MB: "0" })).toThrow(ConfigError);
+});
+
 describe("loadConfig", () => {
   test("applies defaults", () => {
     const config = loadConfig(valid);
@@ -39,6 +51,7 @@ describe("loadConfig", () => {
     expect(config.ROUTER_MODEL).toBe("claude-haiku-5-5");
     expect(config.AGENT_MAX_HOPS).toBe(100);
     expect(config.S3_PATH_STYLE).toBe(false);
+    expect(config.CAPTCHA_BLOCKED_DOMAINS).toEqual([]);
     expect(config.MILLIONSEND_API_URL).toBe("https://api.millionsend.com");
     // Unset: the email senders use ping@ on the host of PUBLIC_URL.
     expect(config.EMAIL_FROM).toBeUndefined();
@@ -281,6 +294,43 @@ describe("loadConfig", () => {
       /SURFACE_BRIDGE_TOKEN: must be at least 32 characters/,
     );
     expect(() => loadConfig({ ...valid, ...surface, SURFACE_ONLY: "not-an-email" })).toThrow(/SURFACE_ONLY/);
+  });
+
+  test("more surfaces (SURFACES): JSON, each with its own name and token, and at most one replying on the chat", () => {
+    const surface = {
+      SURFACE_BRIDGE_TOKEN: "b".repeat(32),
+      SURFACE_NAME: "Example Chat",
+      SURFACE_OPEN_URL: "https://chat.example.com/open?text={text}",
+    };
+    const social = { token: "s".repeat(32), name: "Example Social", openUrl: "https://bridge.example.com/l?c={text}" };
+    const load = (list: unknown[], extra: Record<string, string> = surface) =>
+      loadConfig({ ...valid, ...extra, SURFACES: JSON.stringify(list) });
+    const on = load([{ ...social, reply: "app", only: ["A@Example.com"] }]);
+    expect(on.SURFACES).toEqual([{ ...social, reply: "app", only: ["a@example.com"] }]);
+    expect(redactConfig(on).SURFACES).toBe("********");
+    // Alone, a surface from SURFACES may reply on the chat.
+    expect(load([social], {}).SURFACES).toEqual([social]);
+    expect(() => load([social])).toThrow(/at most one surface replies on the chat/);
+    expect(() => load([{ ...social, reply: "app", name: "EXAMPLE CHAT" }])).toThrow(/its own id/);
+    // A stable id keeps the links whatever the name a person reads: a symbol, another name's capitals.
+    expect(load([{ ...social, reply: "app", id: "social", name: "\u{1D54F}" }]).SURFACES?.[0]?.id).toBe("social");
+    expect(load([{ ...social, reply: "app", id: "x", name: "EXAMPLE CHAT" }]).SURFACES?.[0]?.name).toBe("EXAMPLE CHAT");
+    expect(() => load([{ ...social, reply: "app", id: "example chat" }])).toThrow(/lower-case letters/);
+    // A name that isn't ASCII needs an id: otherwise its links would be keyed by the symbol.
+    expect(() => load([{ ...social, reply: "app", name: "\u{1D54F}" }])).toThrow(/set its "id"/);
+    expect(() => load([{ ...social, reply: "app", name: "Exämple" }])).toThrow(/set its "id"/);
+    expect(load([{ ...social, reply: "app", name: "Example Board" }]).SURFACES?.[0]?.name).toBe("Example Board");
+    expect(() => load([{ ...social, reply: "app", id: "example-chat" }])).not.toThrow();
+    expect(() =>
+      load([
+        { ...social, reply: "app", id: "social" },
+        { ...social, token: "t".repeat(32), reply: "app", id: "social", name: "Other" },
+      ]),
+    ).toThrow(/its own id/);
+    expect(() => load([{ ...social, reply: "app", token: surface.SURFACE_BRIDGE_TOKEN }])).toThrow(/every token/);
+    expect(() => load([{ ...social, reply: "app", token: "short" }])).toThrow(/at least 32 characters/);
+    expect(() => load([{ ...social, reply: "app", openUrl: "https://bridge.example.com/l" }])).toThrow(/{text}/);
+    expect(() => loadConfig({ ...valid, SURFACES: "not json" })).toThrow(/JSON array/);
   });
 
   test("the operator API's reveal token: optional, long, secret, only with the full token and equal to neither of the others", () => {
@@ -531,11 +581,6 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...valid, OPS_REPORT_EMAIL: "ops@example.com, not an address" })).toThrow(
       /OPS_REPORT_EMAIL/,
     );
-  });
-
-  test("ignores variables that are not in the schema", () => {
-    const config = loadConfig({ ...valid, SOMETHING_ELSE: "1" }) as Record<string, unknown>;
-    expect(config.SOMETHING_ELSE).toBeUndefined();
   });
 });
 

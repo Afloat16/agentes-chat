@@ -329,6 +329,15 @@ export function EndpointForm({
                           style={input}
                         />
                       </GroupedField>
+                      <GroupedRow
+                        label={t("endpoint.images")}
+                        hint={{
+                          name: t("common.about", { label: t("endpoint.images") }),
+                          text: t("endpoint.imagesHelp"),
+                        }}
+                        toggle={m.images}
+                        onPress={() => setModel(m.id, { images: !m.images })}
+                      />
                     </GroupedList>
                     {problem ? (
                       <GroupedFooter>

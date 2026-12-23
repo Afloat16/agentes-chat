@@ -26,13 +26,24 @@ const PROVIDER_PAGE = "the provider's consent page, a plan's sign-in on a comput
 const AT_THE_SCREEN = "needs the person's screen or device: live control, pairing, push, the code editor and terminal";
 const SCREEN_STATE = "the app's own screen state: sidebar, start page, read marks, looks, notifications read";
 const CARD_TAP = "the person's own tap on a card, question or proposal Lodi or an agent posted";
+const WORKSPACE_SWITCH = "the workspace's own CAPTCHA switch and cancellation controls, not a general agent action";
 const PUBLIC_LINK = "the person changes or revokes an existing public URL in Share (ADR 0300)";
+const WIKI_GIT_SYNC =
+  "a manager controls publication to the repository and reviews competing versions in the app (ADR 0319)";
 const PLUMBING = "the app's own plumbing: telemetry, vitals, previews, problem reports, parsing helpers";
 const UPLOAD = "takes a file the person uploads from their device";
 const INSTALL = "install-level settings of the server (self-hosted), not a workspace's";
 const OWN_WORDS = "the person's own words in the chat: Lodi speaks as itself, never as the person";
 
 const LODI_APP_ONLY: Record<string, string> = {
+  // A large file in parts (ADR 0328): bytes on their way from a device, never an agent's.
+  "POST /uploads": "bytes from a device, in parts",
+  "POST /uploads/:uploadId/links": "bytes from a device, in parts",
+  "PUT /uploads/:uploadId/parts/:number": "bytes from a device, in parts",
+  "POST /uploads/:uploadId/finish": "bytes from a device, in parts",
+  "DELETE /uploads/:uploadId": "bytes from a device, in parts",
+  "PUT /captcha": WORKSPACE_SWITCH,
+  "POST /captcha/:attemptId/cancel": WORKSPACE_SWITCH,
   "POST /api/app/account/email": PROVES_WHO,
   "POST /api/app/me/password": PROVES_WHO,
   "DELETE /api/app/me/sign-ins/:provider": PROVES_WHO,
@@ -179,6 +190,12 @@ const LODI_APP_ONLY: Record<string, string> = {
   "POST /api/app/push/stale": AT_THE_SCREEN,
   "PUT /api/app/speech-local": AT_THE_SCREEN,
   "DELETE /api/app/speech-local": AT_THE_SCREEN,
+  "PUT /agents/:agentId/coding": AT_THE_SCREEN,
+  "POST /agents/:agentId/coding/projects": AT_THE_SCREEN,
+  "POST /coding-tasks/:id": AT_THE_SCREEN,
+  // The computer's owner enters the Wire code and controls disconnection in the app (ADR 0323).
+  "POST /maestri": AT_THE_SCREEN,
+  "DELETE /maestri/:id": AT_THE_SCREEN,
   "POST /code-sessions": AT_THE_SCREEN,
   "PATCH /code-sessions/:sessionId": AT_THE_SCREEN,
   "DELETE /code-sessions/:sessionId": AT_THE_SCREEN,
@@ -196,11 +213,19 @@ const LODI_APP_ONLY: Record<string, string> = {
   "POST /channels/:channelId/voice": AT_THE_SCREEN,
   "POST /channels/:channelId/call": AT_THE_SCREEN,
   "POST /calls/:callId/token": AT_THE_SCREEN,
+  "POST /calls/:callId/media/steps": AT_THE_SCREEN,
   "POST /calls/:callId/leave": AT_THE_SCREEN,
   "POST /calls/:callId/decline": AT_THE_SCREEN,
   "POST /calls/:callId/activity": AT_THE_SCREEN,
+  "POST /calls/:callId/media": AT_THE_SCREEN,
   "POST /calls/:callId/agents": AT_THE_SCREEN,
+  "POST /calls/:callId/people": AT_THE_SCREEN,
   "DELETE /calls/:callId/agents/:agentId": AT_THE_SCREEN,
+  "POST /calls/:callId/agents/:agentId/quiet": AT_THE_SCREEN,
+  "DELETE /calls/:callId/people/:userId": AT_THE_SCREEN,
+  "POST /calls/:callId/people/:userId/mute": AT_THE_SCREEN,
+  "POST /calls/:callId/recordings": AT_THE_SCREEN,
+  "DELETE /calls/:callId/recordings/:recordingId": AT_THE_SCREEN,
   "POST /calls/:callId/recap/tasks": CARD_TAP,
   "PUT /artifacts/:artifactId/wave": AT_THE_SCREEN,
   "POST /blocks/:artifactId/draw": AT_THE_SCREEN,
@@ -244,6 +269,7 @@ const LODI_APP_ONLY: Record<string, string> = {
   "DELETE /first-agents/rest": SCREEN_STATE,
   "POST /first-agents/start": SCREEN_STATE,
   "POST /action-cards/:messageId/:decision": CARD_TAP,
+  "POST /runs/:runId/work-thread": CARD_TAP,
   "POST /agent-packages/:messageId": CARD_TAP,
   "POST /actions/:actionId/redo": CARD_TAP,
   "POST /actions/:actionId/undo": CARD_TAP,
@@ -276,6 +302,7 @@ const LODI_APP_ONLY: Record<string, string> = {
   "POST /right-hand-decisions/:decisionId/undo": CARD_TAP,
   "POST /team-week/:messageId": CARD_TAP,
   "POST /widgets/:widgetId/confirm": CARD_TAP,
+  "POST /widgets/:widgetId/press": CARD_TAP,
   "POST /skills/:skillId/update/approve": CARD_TAP,
   "POST /skills/:skillId/update/dismiss": CARD_TAP,
   "POST /skills/:skillId/update/reopen": CARD_TAP,
@@ -283,6 +310,11 @@ const LODI_APP_ONLY: Record<string, string> = {
   "POST /api/app/feedback/offers/:messageId": CARD_TAP,
   "PATCH /drive/public-link/:id": PUBLIC_LINK,
   "DELETE /drive/public-link/:id": PUBLIC_LINK,
+  "PUT /wiki/git-sync": WIKI_GIT_SYNC,
+  "PATCH /wiki/git-sync": WIKI_GIT_SYNC,
+  "DELETE /wiki/git-sync": WIKI_GIT_SYNC,
+  "POST /wiki/git-sync/run": WIKI_GIT_SYNC,
+  "POST /wiki/git-sync/conflicts/:conflictId": WIKI_GIT_SYNC,
   "POST /api/app/client-vitals": PLUMBING,
   "POST /api/app/t/b": PLUMBING,
   "POST /api/app/t/ce": PLUMBING,
@@ -501,6 +533,7 @@ const LODI_GAPS: Record<string, string> = {
   "POST /plugins": OTHERS,
   "DELETE /plugins/:pluginId": OTHERS,
   "POST /plugins/:pluginId/restart": OTHERS,
+  "DELETE /routines/:routineId/script": OTHERS,
   "POST /webhooks": OTHERS,
   "PUT /webhooks/:provider": OTHERS,
   "POST /webhooks/github/repository": OTHERS,
@@ -580,6 +613,7 @@ const LODI: Record<string, string> = {
   "POST /agent-groups": `${ACTION}department`,
   "PATCH /agent-groups/:groupId": `${ACTION}department`,
   "DELETE /agent-groups/:groupId": `${ACTION}department`,
+  "POST /agent-groups/:groupId/merge": `${ACTION}department`,
   // Channels and threads
   "POST /channels": "create_channel",
   "PATCH /channels/:channelId": `${ACTION}update_channel`,

@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import {
   BRAIN_PROTOCOL,
   brainTopic,
+  channelTopic,
   createMemoryPubSub,
   MACHINE_PROTOCOL_VERSION,
   type MachineRequest,
@@ -790,6 +791,112 @@ test("an answer the brain finished before reading a message goes out at once, on
   expect(first).toBeLessThan(read);
   expect(read).toBeLessThan(last);
   expect(said[last]?.text).not.toContain("Oi! Tudo certo");
+});
+
+test("an early answer carries the cards its calls made so far: a turn that goes on never holds them back", async () => {
+  f = await setup({
+    toolSources: [
+      {
+        name: "settings",
+        tools: async () => [
+          {
+            name: "ask_setting",
+            description: "Ask the person to turn a setting on",
+            scope: "",
+            inputSchema: { type: "object", properties: {}, additionalProperties: false },
+            execute: async () => ({
+              content: "Not changed yet: they get one short question with one button under your reply.",
+              data: {
+                memoryUpdate: {
+                  action: "proposed",
+                  itemId: "00000000-0000-7000-8000-000000000001",
+                  text: "Turn on the report skill",
+                  requestedByUserId: "someone",
+                  proposalId: "00000000-0000-7000-8000-000000000001",
+                  canDecide: true,
+                },
+              },
+            }),
+          },
+        ],
+      },
+    ],
+  });
+  const fx = f;
+  const machineId = await computerAgent(fx);
+  const handed: SteerMessage[][] = [];
+  const sent = gate();
+  const brain: Brain = {
+    kind: "claude_code",
+    async *run(_turn: BrainTurn, io: BrainIO) {
+      io.steerable?.(async (messages) => {
+        handed.push(messages);
+        return { status: "accepted", accepted: messages.map((m) => m.uuid) };
+      });
+      try {
+        const [row] = await fx.db.select().from(schema.agentRuns);
+        const id = { orgId: fx.org.id, agentId: fx.agent.id, runId: row?.id ?? "", machineId };
+        const executed = await executeToolForRun(fx.jobDeps, id, { id: "c-1", name: "ask_setting", input: {} });
+        yield { type: "tool_call", id: "c-1", name: "ask_setting", input: {}, executed };
+        yield { type: "text_delta", text: "Precisa do seu OK: o botão está aqui embaixo." };
+        sent.open();
+        await waitUntil(() => handed.length > 0);
+        yield { type: "answer", text: "Precisa do seu OK: o botão está aqui embaixo." };
+        yield { type: "steer_read", uuids: handed[0]?.map((m) => m.uuid) ?? [] };
+        yield { type: "text_delta", text: "Sobre o deploy: já olho." };
+        yield { type: "done", text: "Sobre o deploy: já olho." };
+      } finally {
+        io.steerable?.(null);
+      }
+    },
+  };
+  const handlers = createJobHandlers({
+    ...fx.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  await post(fx, "@dev liga a skill de relatório");
+  const drained = drainOutbox(fx.db, handlers);
+  await sent.promise;
+  await post(fx, "@dev e o deploy?");
+  await drained;
+
+  const replies = (await listMessages(fx.db, fx.owner.id, fx.org.id, fx.general.id)).filter(
+    (m) => m.author.type === "agent",
+  );
+  const cards = (m: (typeof replies)[number] | undefined) =>
+    ((m?.meta as { memoryUpdates?: { text: string }[] } | null)?.memoryUpdates ?? []).map((u) => u.text);
+  expect(replies.map((m) => m.body)).toEqual([
+    "Precisa do seu OK: o botão está aqui embaixo.",
+    "Sobre o deploy: já olho.",
+  ]);
+  expect(cards(replies[0])).toEqual(["Turn on the report skill"]);
+  expect(cards(replies[1])).toEqual([]);
+});
+
+test("an early answer tells the apps its run goes on (`goesOn`), so its working row stays; the last one ends it", async () => {
+  f = await setup();
+  const fx = f;
+  await computerAgent(fx);
+  const b = answeringBrain(fx, "Oi! Tudo certo por aqui.", "Recebi: já olho o deploy.");
+  const handlers = createJobHandlers({
+    ...fx.jobDeps,
+    brains: { claude_code: () => b.brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  const heard: { body?: string; goesOn?: true }[] = [];
+  fx.pubsub.subscribe(channelTopic(fx.general.id), (e) => {
+    const ev = e as { type: string; message?: { body: string; author: { type: string } }; goesOn?: true };
+    if (ev.type === "message.created" && ev.message?.author.type === "agent")
+      heard.push({ body: ev.message.body, ...(ev.goesOn ? { goesOn: ev.goesOn } : {}) });
+  });
+  await post(fx, "@dev oi, tudo bem?");
+  const drained = drainOutbox(fx.db, handlers);
+  await b.sent.promise;
+  await post(fx, "@dev e o deploy?");
+  await drained;
+
+  expect(heard).toEqual([{ body: "Oi! Tudo certo por aqui.", goesOn: true }, { body: "Recebi: já olho o deploy." }]);
 });
 
 test("an answer the turn's end would hold back (a secret asked in the chat) never goes out early", async () => {

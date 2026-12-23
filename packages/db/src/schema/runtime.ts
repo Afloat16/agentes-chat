@@ -71,6 +71,12 @@ export const outbox = pgTable(
     // has to land among them. Built concurrently, as any index of this table has to be: every job the server queues
     // is a row, and a plain build keeps them all waiting until it ends.
     index("outbox_created_idx").on(t.createdAt, t.id).concurrently(),
+    // The same order over open jobs alone: the operator's stuck jobs, which are old, so a walk of the index above from
+    // the newest job reads every finished one first. The stuck filter's states must be literals to match.
+    index("outbox_open_created_idx")
+      .on(t.createdAt, t.id)
+      .where(sql`${t.status} in ('pending', 'processing')`)
+      .concurrently(),
     // A run's jobs, by how their name starts (only those rows are indexed). `text_pattern_ops` compares bytes, so a
     // prefix is a range of this index whatever the database's collation; of the unique index on the name it is one
     // only in the C collation.
@@ -178,7 +184,7 @@ export const agentRuns = pgTable(
      * analytics read it without decompressing the transcript; null on runs that ended before it existed.
      */
     profiles: jsonb().$type<unknown[]>(),
-    /** Model calls made so far (capped by AGENT_MAX_TOOL_TURNS, raised by it each time the run went on by itself). */
+    /** Model calls made so far (no cap: a run found stuck ends at its `stuck.endAt`). */
     turns: integer().notNull().default(0),
     /**
      * People's messages for this run that arrived while it was active (one
@@ -205,6 +211,11 @@ export const agentRuns = pgTable(
     browserProfileId: uuid(),
     browserProfileOwn: boolean(),
     browserProfileTurnAt: timestamp({ withTimezone: true }),
+    /**
+     * Another computer whose browser this run uses (`computer` on `browser_open` and `browser_do`), once the device
+     * check let it; null for the agent's own. A computer removed since makes the browser say so.
+     */
+    browserMachineId: uuid(),
     /** Bumped by the worker while it executes the run; a stale one means the worker died (recovered on boot). */
     heartbeatAt: timestamp({ withTimezone: true }),
     /**
@@ -266,7 +277,7 @@ export const agentRuns = pgTable(
     // The operator's work analytics read every workspace's runs in a range of dates.
     index().on(t.createdAt),
     index().on(t.issueId, t.createdAt),
-    // A stretch's runs, counted before an agent starts another (`stretchStop`).
+    // A stretch's runs, read by their stretch (`consultations.ts`).
     index().on(t.orgId, t.stretchId).where(sql`${t.stretchId} is not null`),
     // A computer brain's session's runs (`resolveBrain`, a cut tool call read back from an earlier run).
     index().on(t.orgId, t.brainSessionId).where(sql`${t.brainSessionId} is not null`),
@@ -434,6 +445,11 @@ export const agentRunSteps = pgTable(
     index("agent_run_steps_tool_calls_idx").on(t.orgId, t.createdAt).where(sql`${t.kind} = 'tool_call'`).concurrently(),
     // The task list's count of a run's tool calls and its latest one, without reading the run's other steps.
     index("agent_run_steps_tool_call_run_idx").on(t.runId, t.seq).where(sql`${t.kind} = 'tool_call'`),
+    // A computer brain's own calls by run (`cliWorkSql`), for the search of an agent's past work. Built concurrently.
+    index("agent_run_steps_cli_tool_run_idx")
+      .on(t.runId)
+      .where(sql`${t.kind} = 'context' and ${t.data} ? 'cliTool'`)
+      .concurrently(),
   ],
 );
 
@@ -649,6 +665,8 @@ export const routingDecisions = pgTable(
     reason: text(),
     /** The router's steps that failed before one decided (`jev: TypeSafe answered 529`), or `no_ai`. */
     error: text(),
+    /** Agents code left out of `candidates` before any step read the message, and why (`out_of_office`). */
+    dropped: jsonb().$type<{ agentId: string; why: "out_of_office" }[]>(),
     usageRecordId: uuid(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
@@ -749,6 +767,13 @@ export const approvals = pgTable(
      * server's own tool name and the actions it wraps, `approval_rules`). Null = not offered.
      */
     approveAlways: jsonb().$type<{ tool: string; actions: string[]; routineId?: string }>(),
+    /**
+     * Why the Tool Gateway offered no "Aprovar sempre" when it asked, for the card to say beside the faint choice (ADR
+     * 0273, addendum of 2026-12-16): `level` (the agent always asks), `mail` (a mailbox's tool), `outside` (a run a
+     * webhook or an integration app fed), `asked` (a tool whose job is asking), `once` (anything else). Null: offered,
+     * or a request from before the column.
+     */
+    approveAlwaysOff: text(),
     /**
      * Approved ahead (ADR 0015 addendum, 2026-10-31): the routine whose run at `run_at` (that run's slot) this exact
      * action is for. Once approved, that run does it without asking until `run_at` plus a short grace. Both null for

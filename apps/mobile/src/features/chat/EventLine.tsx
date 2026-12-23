@@ -6,7 +6,7 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames } from "@agenteschat/client/lib/format";
 import { serverBody } from "@agenteschat/client/lib/message-body";
 import { isSystemLine, joinLineOf, stoppedNoticeOf } from "@agenteschat/client/lib/notices";
-import { type TalkNotice, talkNoticeOf, talkSides } from "@agenteschat/client/lib/talk-line";
+import { plainWords, type TalkNotice, talkNoticeOf, talkSides } from "@agenteschat/client/lib/talk-line";
 import { WAVE_SECONDS } from "@agenteschat/ui/agent/stickers";
 import { useSyncLayout } from "@legendapp/list/react-native";
 import { memo, useState } from "react";
@@ -23,13 +23,17 @@ import {
   useReducedMotion,
   useToast,
 } from "@/ui";
+import { router } from "@/ui/navigation";
 import { fullLook } from "../agents/edit";
 import { RecapCard } from "../calls/RecapCard";
+import { RecordingCard } from "../calls/RecordingCard";
+import { callRecordingOf } from "../calls/recording";
 import { Face } from "../shared/Face";
 import { useOrgId, useWhen } from "../shared/hooks";
+import { AgentTalkCard } from "./AgentTalkCard";
 import { ConsultPairRow } from "./ConsultGroup";
 import { keepOpen, keptOpen } from "./kept-sizes";
-import { eventLineOf, eventRowFrame } from "./logic";
+import { eventLineOf, eventRowFrame, talkMentionHref } from "./logic";
 import { MessageText } from "./MessageText";
 import { useRowDirectory } from "./row-data";
 import { StoppedLine } from "./StoppedLine";
@@ -93,6 +97,20 @@ export const EventLine = memo(function EventLine({
   // Another agent's request in this agent's DM, or an answer from another agent with its question, its reply not here:
   // the one talk line, never the text written for the agents; a tap opens what they said.
   const notice = talkNoticeOf(message.meta);
+  // An agent's @mention in a channel that woke this DM's agent: a tap opens it where it was written.
+  const mentionHref = notice && talkMentionHref(notice);
+  if (notice && mentionHref)
+    return (
+      <View style={{ marginTop: gap }}>
+        <AgentTalkCard
+          askers={[notice.askerId]}
+          asked={[notice.askedId]}
+          question={plainWords(notice.item.question) || null}
+          foot={null}
+          onOpen={() => router.push(mentionHref)}
+        />
+      </View>
+    );
   if (notice)
     return (
       <View style={{ marginTop: gap }}>
@@ -124,13 +142,9 @@ export const EventLine = memo(function EventLine({
         },
       }
     : null;
-  const footer =
-    line.kind === "card" ? (
-      <DecisionRow
-        main={line.answer ? <AnswerGitHub messageId={message.id} /> : null}
-        other={show ? <Button variant="secondary" size="ask" wide wrap muted {...show} /> : null}
-      />
-    ) : null;
+  // "Ver" is a quiet word and its chevron on every event, a GitHub card's too: never a plated button beside it.
+  const more = show ? <EventPillAction {...show} /> : null;
+  const footer = line.kind === "card" ? <DecisionRow main={<AnswerGitHub messageId={message.id} />} /> : null;
   return (
     <View style={eventRowFrame(gap, line.kind)}>
       <EventPill
@@ -149,7 +163,8 @@ export const EventLine = memo(function EventLine({
           )
         }
         time={when.time(message.createdAt)}
-        actions={line.kind === "notice" && show ? <EventPillAction {...show} /> : null}
+        actions={line.kind === "summary" ? null : more}
+        trailing={line.kind === "summary" ? more : null}
         footer={footer}
         below={
           open && line.detail ? (
@@ -182,6 +197,13 @@ function SystemLine({ message, gap }: { message: Message; gap: number }) {
     return (
       <View style={eventRowFrame(gap, "card")}>
         <RecapCard message={message} time={time} />
+      </View>
+    );
+  const recording = callRecordingOf(message.meta);
+  if (recording)
+    return (
+      <View style={eventRowFrame(gap, "card")}>
+        <RecordingCard card={recording} time={time} />
       </View>
     );
   return (

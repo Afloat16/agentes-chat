@@ -494,6 +494,9 @@
   "chats.view.sections": {
     "value": "Sections"
   },
+  "chats.view.sectors": {
+    "value": "Sectors"
+  },
   "chats.view.dms": {
     "value": "Direct messages"
   },
@@ -958,12 +961,6 @@
   "chat.stopped.plain": {
     "value": "Stopped here"
   },
-  "chat.stopped.limit": {
-    "value": "At the step limit"
-  },
-  "chat.stopped.stuck": {
-    "value": "Stopped because it got stuck"
-  },
   "chat.stopped.continue": {
     "value": "Continue"
   },
@@ -1077,6 +1074,30 @@
   },
   "chat.react": {
     "value": "React"
+  },
+  "chat.hold.more": {
+    "value": "More"
+  },
+  "chat.hold.moreReactions": {
+    "value": "More reactions"
+  },
+  "chat.hold.seePhotos": {
+    "value": {
+      "one": "See the photo",
+      "other": "See all {{count}} photos"
+    }
+  },
+  "chat.hold.seeVideos": {
+    "value": {
+      "one": "See the video",
+      "other": "See all {{count}} videos"
+    }
+  },
+  "chat.hold.seeAll": {
+    "value": {
+      "one": "See it",
+      "other": "See all {{count}}"
+    }
   },
   "chat.attach.remove": {
     "value": "Remove {{name}}"
@@ -2202,6 +2223,12 @@
       "other": "Routine paused"
     }
   },
+  "activity.kind.routine_script": {
+    "value": {
+      "one": "Routine became a habit",
+      "other": "Routines became habits"
+    }
+  },
   "activity.kind.routine_stalled": {
     "value": {
       "one": "Routine waiting for the computer",
@@ -2648,6 +2675,12 @@
   "settingsSearch.words.audit": {
     "value": "log, history"
   },
+  "settingsSearch.words.contact": {
+    "value": "help, support, contact, question, chat"
+  },
+  "settingsSearch.words.feedback": {
+    "value": "bug, problem, idea, suggestion, report"
+  },
   "homeLayout.title": {
     "value": "Customize Chats"
   },
@@ -2830,6 +2863,15 @@
   },
   "me.workspace": {
     "value": "Workspace"
+  },
+  "me.help": {
+    "value": "Help"
+  },
+  "me.helpCenter": {
+    "value": "Help center"
+  },
+  "me.whatsNew": {
+    "value": "What's new"
   },
   "me.workspaceMore": {
     "value": {
@@ -3086,6 +3128,9 @@
   "files.drive": {
     "value": "View in Drive"
   },
+  "files.showInChat": {
+    "value": "Show in conversation"
+  },
   "files.saved": {
     "value": "Saved to Photos"
   },
@@ -3124,6 +3169,39 @@
   },
   "files.noPreview": {
     "value": "This file doesn't open in the app. Send it to another app to open it."
+  },
+  "files.album.photos": {
+    "value": {
+      "one": "{{count}} photo",
+      "other": "{{count}} photos"
+    }
+  },
+  "files.album.videos": {
+    "value": {
+      "one": "{{count}} video",
+      "other": "{{count}} videos"
+    }
+  },
+  "files.album.both": {
+    "value": "{{photos}}, {{videos}}"
+  },
+  "files.album.videoOf": {
+    "value": "Video {{index}} of {{count}}"
+  },
+  "files.album.saveAll": {
+    "value": {
+      "one": "Save to Photos",
+      "other": "Save all {{count}} to Photos"
+    }
+  },
+  "files.album.saving": {
+    "value": "Saving to Photos…"
+  },
+  "files.album.savedAll": {
+    "value": {
+      "one": "Saved to Photos",
+      "other": "{{count}} saved to Photos"
+    }
   },
   "files.video.play": {
     "value": "Play"
@@ -5726,7 +5804,7 @@
     "value": "View screen"
   },
   "settings.machine.specs": {
-    "value": "{{cpus}} CPUs · {{memoryGb}} GB · {{diskGb}} GB disk"
+    "value": "{{cpus}} CPUs · {{memoryGb}} GB · {{storage}} storage"
   },
   "settings.machine.folders": {
     "value": "Folders"
@@ -5804,7 +5882,7 @@
     "value": "Version"
   },
   "settings.machine.disk": {
-    "value": "Disk"
+    "value": "Storage"
   },
   "settings.import.preparing": {
     "value": "Preparing the file…"
@@ -6841,6 +6919,15 @@
   },
   "dashboards.example.share4": {
     "value": "Free"
+  },
+  "dashboards.example.customUnit": {
+    "value": "days"
+  },
+  "dashboards.example.customCaption": {
+    "value": "Record: {record} days"
+  },
+  "dashboards.example.customButton": {
+    "value": "Reset"
   },
   "dashboards.formatAuto": {
     "value": "{{name}} picks the best one"
@@ -7892,6 +7979,12 @@
   "surface.orType": {
     "value": "Or send this code there"
   },
+  "surface.appCodeText": {
+    "value": "Sign in with {{surface}} on the page that opens, then come back here."
+  },
+  "surface.appOpenFailed": {
+    "value": "Couldn't open the page on this phone. Try again, or link from a computer."
+  },
   "arrival.ai.more": {
     "value": "More options"
   },
@@ -8012,6 +8105,18 @@
       "other": "A call is on here with {{count}} people"
     }
   },
+  "phoneCall.liveIn": {
+    "value": {
+      "one": "A call is on with {{count}} person",
+      "other": "A call is on with {{count}} people"
+    }
+  },
+  "phoneCall.inElsewhere": {
+    "value": "You're in this call on another device"
+  },
+  "phoneCall.inElsewhereHome": {
+    "value": "You're in a call on another device"
+  },
   "phoneCall.minimize": {
     "value": "Minimize the call"
   },
@@ -8046,10 +8151,10 @@
     "value": "Hide captions"
   },
   "phoneCall.inviteAgent": {
-    "value": "Invite an agent"
+    "value": "Invite"
   },
   "phoneCall.inviteTitle": {
-    "value": "Invite an agent to the call"
+    "value": "Invite to the call"
   },
   "phoneCall.you": {
     "value": "You"
@@ -8060,11 +8165,20 @@
   "phoneCall.chip.thinking": {
     "value": "Thinking"
   },
+  "phoneCall.chip.working": {
+    "value": "Working"
+  },
   "phoneCall.chip.ringing": {
     "value": "Ringing"
   },
   "phoneCall.chip.joining": {
     "value": "{{name}} will join in a moment"
+  },
+  "phoneCall.chip.sharing": {
+    "value": "Sharing its screen"
+  },
+  "phoneCall.watchScreen": {
+    "value": "Watch {{name}}'s screen"
   },
   "phoneCall.connecting": {
     "value": "Connecting"
@@ -8114,6 +8228,9 @@
   "phoneCall.endedTitle": {
     "value": "Call ended"
   },
+  "phoneCall.endedRemoved": {
+    "value": "You were removed from the call."
+  },
   "phoneCall.endedIdle": {
     "value": "The call ended after a quiet while."
   },
@@ -8122,6 +8239,15 @@
   },
   "phoneCall.endedOther": {
     "value": "Everyone left the call."
+  },
+  "phoneCall.movedTitle": {
+    "value": "On another device"
+  },
+  "phoneCall.movedText": {
+    "value": "You joined this call on another device."
+  },
+  "phoneCall.joinHere": {
+    "value": "Join here"
   },
   "phoneCall.failedTitle": {
     "value": "The call didn't connect"
@@ -8157,6 +8283,12 @@
     "value": {
       "one": "{{count}} minute",
       "other": "{{count}} minutes"
+    }
+  },
+  "phoneCall.recap.seconds": {
+    "value": {
+      "one": "{{count}} second",
+      "other": "{{count}} seconds"
     }
   },
   "phoneCall.recap.actionItems": {
@@ -8195,6 +8327,12 @@
   "phoneCall.recap.tabTranscript": {
     "value": "Transcript"
   },
+  "phoneCall.recap.shareText": {
+    "value": "Share as text"
+  },
+  "phoneCall.recap.shareCsv": {
+    "value": "Share as CSV"
+  },
   "phoneCall.recap.noTranscript": {
     "value": "This call has no transcript"
   },
@@ -8209,6 +8347,81 @@
   },
   "phoneCall.recap.readTranscript": {
     "value": "Read the transcript"
+  },
+  "phoneCall.recording.record": {
+    "value": "Record"
+  },
+  "phoneCall.recording.stop": {
+    "value": "Stop recording"
+  },
+  "phoneCall.recording.starting": {
+    "value": "Starting the recording"
+  },
+  "phoneCall.recording.mark": {
+    "value": "Recording"
+  },
+  "phoneCall.recording.markSaid": {
+    "value": "Recording, {{time}}"
+  },
+  "phoneCall.recording.confirmTitle": {
+    "value": "Record this call?"
+  },
+  "phoneCall.recording.confirmText": {
+    "value": "Everyone in the call will be notified and see that it's recording. The video is saved in this conversation."
+  },
+  "phoneCall.recording.toast.youStarted": {
+    "value": "You started recording"
+  },
+  "phoneCall.recording.toast.started": {
+    "value": "{{name}} started recording"
+  },
+  "phoneCall.recording.toast.youStopped": {
+    "value": "You stopped recording"
+  },
+  "phoneCall.recording.toast.stopped": {
+    "value": "{{name}} stopped recording"
+  },
+  "phoneCall.recording.toast.stoppedOther": {
+    "value": "Recording stopped"
+  },
+  "phoneCall.recording.toast.callEnded": {
+    "value": "Recording stopped: the call ended"
+  },
+  "phoneCall.recording.toast.limit": {
+    "value": "Recording stopped at the 3-hour limit"
+  },
+  "phoneCall.recording.toast.noStart": {
+    "value": "Recording didn't start. Try again in a minute."
+  },
+  "phoneCall.recording.toast.recorder": {
+    "value": "Recording stopped: the recorder failed. Start it again to keep recording."
+  },
+  "phoneCall.recording.toast.disk": {
+    "value": "Recording stopped: the recording server ran out of space. Try again later."
+  },
+  "phoneCall.recording.toast.beingRecorded": {
+    "value": "This call is being recorded"
+  },
+  "phoneCall.recording.cardTitle": {
+    "value": "Call recording"
+  },
+  "phoneCall.recording.saving": {
+    "value": "Saving the recording"
+  },
+  "phoneCall.recording.download": {
+    "value": "Download"
+  },
+  "phoneCall.recording.failed.recorder": {
+    "value": "The recorder stopped, so this call has no video."
+  },
+  "phoneCall.recording.failed.upload": {
+    "value": "The video couldn't be saved to the Drive."
+  },
+  "phoneCall.recording.failed.disk": {
+    "value": "The recording server ran out of space, so this call has no video."
+  },
+  "phoneCall.recording.failed.storage": {
+    "value": "The workspace's file storage refused the video. An admin can check it in Settings › Storage."
   },
   "phoneCall.voice.title": {
     "value": "Voice and calls"

@@ -31,11 +31,18 @@ const PLACES = {
     path: "/settings/notifications",
     names: [SETTINGS, "settings.section.account", "settings.section.notifications"],
   },
+  /** The outside apps linked to the person's account (a chat app, a social network): a tab of Your account. */
+  linked_accounts: {
+    path: "/settings/links",
+    names: [SETTINGS, "settings.section.account", "settings.section.links"],
+  },
   invites: { path: "/settings/invites", names: [SETTINGS, "settings.section.invites"] },
   devices: { path: "/settings/devices", names: [SETTINGS, "settings.section.devices"] },
   /** A tab of the workspace's page (self-hosted only). */
   voice: { path: "/settings/voice", names: [SETTINGS, "settings.group.org", "settings.section.voice"] },
   routines: { path: "/routines", names: ["shell.routines"] },
+  /** Team's Departments view: where sectors are created, renamed, merged and deleted. */
+  sectors: { path: "/team?view=sectors", names: ["team.title", "team.view.sectors"] },
   /** On the page of the agent the text is for (`{agentId}`). */
   agent_access: { path: "/agents/{agentId}?tab=access", names: ["agentPage.tabs.access"] },
   agent_usage: { path: "/agents/{agentId}?tab=usage", names: ["agentPage.tabs.usage"] },

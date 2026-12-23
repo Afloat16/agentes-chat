@@ -400,12 +400,19 @@ export function applyMembershipEvent(qc: QueryClient, orgId: string, event: Chan
 }
 
 /**
- * What the open conversation says about lists shown elsewhere too: a file saved, changed or deleted there (its cards,
+ * What the open conversation says about lists shown elsewhere too: a task started or ended, a file changed (its cards,
  * the open viewer, the Drive; a deleted one's cards say so, from the conversation read again), and an agent changing its
  * memory there (its memory list). A live block, vote or question card made there is read at once (`api`): its message
  * lands after it, and the card draws whole then. Returns whether the event was one of these.
  */
 export function applyConversationEvent(qc: QueryClient, orgId: string, event: ChannelEvent, api?: ApiClient): boolean {
+  // The DM header counts tasks in the whole workspace. A question answered here must leave that count as
+  // soon as the run resumes. Pace these reads across the main view and its thread, even during a burst.
+  if (event.type === "agent.run" || event.type === "run.finished") {
+    readList(qc, `${orgId}:working`, { queryKey: keys.working(orgId) });
+    readList(qc, `${orgId}:task-manager`, { queryKey: keys.taskManager(orgId) });
+    return true;
+  }
   const type: string = event.type;
   if (type === "artifact.created" || type === "artifact.updated" || type === "artifact.deleted") {
     const e = event as { artifact?: { id?: unknown }; artifactId?: unknown };
@@ -439,6 +446,10 @@ export function applyConversationEvent(qc: QueryClient, orgId: string, event: Ch
   }
   if (event.type === "memory.updated") {
     void qc.invalidateQueries({ queryKey: keys.memory(orgId, event.agentId) });
+    return true;
+  }
+  if ((event.type === "question.asked" || event.type === "question.answered") && event.threadId) {
+    void qc.invalidateQueries({ queryKey: keys.unreadThreads(orgId) });
     return true;
   }
   return false;
@@ -530,6 +541,9 @@ export function applyWorkspaceEvent(qc: QueryClient, orgId: string, event: { typ
     readList(qc, `${orgId}:agent-pages`, { predicate: (q) => isAgentPart(q.queryKey, orgId, "detail") });
     // The library and each agent's skills: an agent page saves its whole list, so a stale one would undo a card's.
     readList(qc, `${orgId}:skills`, { queryKey: keys.skills(orgId) });
+    // What they wait on: "Aprovar sempre" follows an agent's level and owner now (`approveAlwaysOff`, ADR 0273
+    // addendum of 2026-12-16), changed in another tab or by someone else.
+    readList(qc, `${orgId}:approvals`, { queryKey: keys.approvals(orgId) });
     return true;
   }
   if (event.type === "channels.changed") {

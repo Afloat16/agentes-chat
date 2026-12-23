@@ -67,7 +67,13 @@ import {
 import { type Agent, getAgent } from "./agents";
 import { agentOwnerIds } from "./audience";
 import { caches } from "./cache";
-import { decryptCredential, loadListedModels, modelInfoFor, usableCredentialRow } from "./credentials";
+import {
+  decryptCredential,
+  loadLearnedModels,
+  loadListedModels,
+  modelInfoFor,
+  usableCredentialRow,
+} from "./credentials";
 import { loadEndpointModels } from "./endpoints";
 import { BudgetExceededError, MissingCredentialError, NotFoundError, ValidationError } from "./errors";
 import { publishUserEvent } from "./events";
@@ -518,12 +524,15 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     resolveKey(agent.orgId, provider, pinnedKey(agent.model) ?? agent.credentialId);
   const orgKey = (orgId: string, provider: string, model: string) => resolveKey(orgId, provider, pinnedKey(model));
 
-  /** A model's provider; one only the workspace's keys list (estimated) is looked up in their lists first. */
+  /**
+   * A model's provider; one this process doesn't know yet (learned by another, or only the workspace's keys list it)
+   * is looked up after loading those first.
+   */
   async function providerOf(orgId: string, model: string) {
     const known = modelProvider(model);
     if (known) return known;
     await loadListedModels(db, orgId);
-    return estimatedModelOf(orgId, model)?.provider;
+    return modelProvider(model) ?? estimatedModelOf(orgId, model)?.provider;
   }
 
   /**
@@ -536,6 +545,15 @@ export function createModelGateway(deps: ModelGatewayDeps) {
     const error = new ProviderError(`${model} is not in the catalog or in what this workspace's keys list`, false, 404);
     error.provider = label(gone);
     return error;
+  }
+
+  /**
+   * A model's entry, a learned one as `learned_models` holds it now: another process may have withdrawn it, and its
+   * cache entry is cleared on every process at once (30 s at most when that notice is lost).
+   */
+  async function freshInfo(model: string) {
+    if (modelInfo(model)?.learned) await loadLearnedModels(db);
+    return modelInfo(model);
   }
 
   /**
@@ -552,10 +570,13 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       );
     }
     if (isOpenRouterModel(model)) await ensureOpenRouterModels(model);
-    const info = modelInfo(model);
+    const info = await freshInfo(model);
     if (info && !info.estimated) return info;
     if (!isOpenRouterModel(model)) {
       await loadListedModels(db, orgId);
+      // Learned by another process since this one last loaded (`loadLearnedModels`).
+      const learned = modelInfo(model);
+      if (learned?.learned) return learned;
       const listed = estimatedModelOf(orgId, model);
       if (!listed) throw unknownModel(model);
       if (key.credentialId === null)
@@ -1107,7 +1128,8 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         if (own) return await usable(own);
         const defaultId = await orgDefaultCredentialId(agent.orgId, provider);
         if (defaultId && (await usable(defaultId))) return true;
-        // An estimated model never runs on the platform's key (`infoFor`).
+        // An estimated model never runs on the platform's key (`infoFor`), nor a learned one since withdrawn.
+        await freshInfo(agent.model);
         if (!isKnownModel(agent.model) && !isOpenRouterModel(agent.model)) return false;
         const platform = deps.platformCredentials;
         return platform.available
@@ -1579,12 +1601,18 @@ export function createModelGateway(deps: ModelGatewayDeps) {
      * recorded like every call, with its kind and provider, billed to the server's own key (`platform`).
      */
     async recordExternalUsage(input: {
+      /** The row's own id, given by a caller that may report the same usage twice: the second is a no-op. */
+      id?: string;
       orgId: string;
       /** The agent and run the call was for (recorded, not billed to its budget). */
       agentId?: string | null;
       runId?: string;
-      /** `agent`: a tool's own service for an agent's run (web search), never billed to its budget. */
-      kind: "router" | "agent";
+      /**
+       * `agent`: a tool's own service for an agent's run (web search), never billed to its budget. `voice`: a call's
+       * hosted voice, billed to the workspace like its spoken answers and counted by the voice service's own cap,
+       * never by the platform AI's.
+       */
+      kind: "router" | "agent" | "voice";
       provider: string;
       model: string;
       /** What was asked for, when it isn't the model: a Jev call's judgment (`auto_model`), so spend per judgment shows. */
@@ -1596,6 +1624,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
       const [row] = await db
         .insert(usageRecords)
         .values({
+          ...(input.id ? { id: input.id } : {}),
           orgId: input.orgId,
           agentId: input.agentId ?? null,
           runId: input.runId,
@@ -1607,9 +1636,10 @@ export function createModelGateway(deps: ModelGatewayDeps) {
           inputTokens: input.inputTokens,
           outputTokens: input.outputTokens,
           costNanoUsd: input.costNanoUsd,
-          billedTo: "platform",
+          billedTo: input.kind === "voice" ? "org" : "platform",
           createdAt: now(),
         })
+        .onConflictDoNothing({ target: usageRecords.id })
         .returning({ id: usageRecords.id });
       return row?.id ?? null;
     },

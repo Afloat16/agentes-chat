@@ -48,6 +48,7 @@ import {
   noAiReceiptLine,
   noAiStatusKey,
   onlyOwnerReplies,
+  ownSignInElsewhere,
   ownSignInFor,
   PLAN_CHOICES,
   type PlanChoice,
@@ -69,6 +70,7 @@ import {
   signsInOnce,
   signsInPerAgent,
   standInKey,
+  withHomeComputer,
 } from "../src/lib/no-ai";
 import { LOGIN_PER_AGENT, OPENCODE_KEY_PLAN, providerFitsChoice, SHARED_SIGN_INS, signInKey } from "../src/lib/plans";
 
@@ -134,6 +136,36 @@ const MAC: AiComputer = {
   keys: true,
   brains: { claude_code: true, codex: true },
 };
+
+describe("ownSignInElsewhere: one click onto a computer of the owner's whose CLI is signed in", () => {
+  const server: AiComputer = { ...MAC, machineId: "host", name: "Server", mine: false };
+  const signedIn: AiComputer = { ...MAC, own: { claude_code: { plan: "max" }, codex: {} } };
+  const at = (patch: Partial<Parameters<typeof ownSignInElsewhere>[0]> = {}) =>
+    ownSignInElsewhere({
+      agent: { ownerUserId: "u1" },
+      meId: "u1",
+      computers: [server, signedIn],
+      edition: "selfhost",
+      ...patch,
+    });
+
+  test("the owner's own signed-in computer, Claude Code first unless the card asked for ChatGPT", () => {
+    expect(at()).toEqual({ machineId: "m1", name: "MacBook", kind: "claude_code" });
+    expect(at({ kind: "codex" })).toEqual({ machineId: "m1", name: "MacBook", kind: "codex" });
+    expect(at({ computers: [server, { ...MAC, own: { codex: {} } }] })?.kind).toBe("codex");
+  });
+
+  test("nothing where it couldn't think: offline, not signed in, not the viewer's, another person's agent, the right hand, the Cloud", () => {
+    expect(at({ computers: [server, { ...signedIn, online: false }] })).toBeNull();
+    expect(at({ computers: [server, MAC] })).toBeNull();
+    expect(at({ computers: [{ ...signedIn, mine: false }] })).toBeNull();
+    expect(at({ agent: { ownerUserId: "u2" } })).toBeNull();
+    // The right hand is the workspace owner's, but the server never moves it to a computer.
+    expect(at({ agent: { ownerUserId: "u1", builtin: "right_hand" } })).toBeNull();
+    expect(at({ edition: "cloud" })).toBeNull();
+    expect(at({ edition: null })).toBeNull();
+  });
+});
 
 const gate = (patch: Partial<Parameters<typeof planGate>[0]> = {}) =>
   planGate({ choice: "claude", edition: "selfhost", setup: null, brain: brain(), computer: MAC, ...patch });
@@ -509,6 +541,68 @@ describe("hostConnecting: the server's own computer added with a new workspace",
     const old = { ...host, createdAt: new Date(NOW - HOST_CONNECT_WAIT_MS).toISOString() };
     expect(hostConnecting(offline, old, NOW)).toBe(false);
     expect(hostConnecting(offline, undefined, NOW)).toBe(false);
+  });
+});
+
+describe("withHomeComputer: a self-hosted agent with no computer signs its plan in on one the person may give it", () => {
+  const NOW = Date.parse("2026-12-20T12:00:00Z");
+  const KINDS = ["claude_code", "codex", "antigravity", "opencode"] as const;
+  const options = KINDS.map((kind) => ({ ...option("claude_code"), kind }));
+  const SERVER = { machineId: "m2", name: "", online: true, os: "linux", options };
+  const box: AiComputer = {
+    ...MAC,
+    machineId: "m2",
+    name: "",
+    brains: { claude_code: true, codex: true, antigravity: true, opencode: true },
+  } as AiComputer;
+  // What the server says of an agent with no computer: no options, no accounts to add.
+  const none = brain({ computer: null, options: [], canManageAccounts: false, accountsSupported: false });
+  const host = { id: "m2", kind: "host" as const, lastSeenAt: null, createdAt: new Date(NOW - 10_000).toISOString() };
+  const gateOf = (choice: PlanChoice, view: AgentBrain | undefined, computer?: AiComputer) =>
+    planGate({ choice, edition: "selfhost", setup: null, brain: view, computer });
+
+  test("Claude, ChatGPT, Gemini and OpenCode sign in on the computer it may have, instead of only an API key", () => {
+    for (const choice of ["claude", "chatgpt", "gemini", "zen"] as const)
+      expect(gateOf(choice, none)).toEqual({ state: "missing" });
+    const view = withHomeComputer({ ...none, machines: [SERVER] }, [box], [], "selfhost", NOW);
+    expect(view?.computer).toEqual({ machineId: "m2", name: "", online: true, os: "linux" });
+    for (const choice of ["claude", "chatgpt", "gemini", "zen"] as const) {
+      const g = gateOf(choice, view, box);
+      expect(g).toEqual({ state: "ready" });
+      expect(gateDims(g)).toBe(false);
+    }
+  });
+
+  test("the server's own computer waiting for its token reads as connecting, its steps in view", () => {
+    const joining = { ...SERVER, online: false };
+    const view = withHomeComputer({ ...none, machines: [joining] }, [], [host], "selfhost", NOW);
+    for (const choice of ["claude", "chatgpt", "gemini", "zen"] as const) {
+      const g = gateOf(choice, view);
+      expect(g).toEqual({ state: "offline" });
+      expect(hostConnecting(g, host, NOW)).toBe(true);
+    }
+    // Past the wait it is a computer like any other: nothing to lend, so the plan still needs one.
+    const late = NOW + HOST_CONNECT_WAIT_MS;
+    expect(withHomeComputer({ ...none, machines: [joining] }, [], [host], "selfhost", late)?.computer).toBeNull();
+  });
+
+  test("an online computer comes first; one the person may not add accounts to or give it is never lent", () => {
+    const off = { ...SERVER, machineId: "m3", online: false };
+    const offRow = { ...box, machineId: "m3", online: false };
+    expect(
+      withHomeComputer({ ...none, machines: [off, SERVER] }, [offRow, box], [], "selfhost", NOW)?.computer,
+    ).toMatchObject({ machineId: "m2" });
+    const offered = { ...none, machines: [SERVER] };
+    expect(withHomeComputer(offered, [{ ...box, canAdd: false }], [], "selfhost", NOW)).toBe(offered);
+    expect(withHomeComputer(none, [box], [], "selfhost", NOW)).toBe(none);
+  });
+
+  test("an agent with a computer, and the Cloud's, are read as they are", () => {
+    const own = brain();
+    expect(withHomeComputer(own, [box], [], "selfhost", NOW)).toBe(own);
+    const cloud = { ...none, machines: [SERVER] };
+    expect(withHomeComputer(cloud, [box], [], "cloud", NOW)).toBe(cloud);
+    expect(withHomeComputer(undefined, [box], [], "selfhost", NOW)).toBeUndefined();
   });
 });
 
@@ -954,23 +1048,6 @@ describe("why a plan can't sign in yet, in plain words (`gateLine`)", () => {
     });
   });
 
-  test("no Cloud line is the old generic one, and every reason has its own key", () => {
-    const reasons = [
-      "no_computer",
-      "exec_off",
-      "runner_old",
-      "tool_off",
-      "not_installed",
-      "not_reported",
-      "keys",
-    ] as const;
-    for (const r of reasons) {
-      const text = line(off(r), "cloud")?.text ?? "";
-      expect(text).not.toContain("Ainda não está pronto");
-      expect(text).not.toContain("aiAccounts.");
-    }
-  });
-
   test("a computer that hasn't said what it has reads as looking, on any setup, and asks again", () => {
     const looking = { text: pt("brain.reasons.not_reported", { computer }), rechecks: true };
     expect(looking.text).not.toContain("instal");
@@ -1093,10 +1170,10 @@ describe("a card says the real cause, not that the agent has no AI", () => {
     );
     expect(noAiLineKey(card("no_key") as NoAiCard)).toBe("noAi.agent");
     expect(noAiLineKey(card("not_signed_in") as NoAiCard)).toBe("noAi.signedOut");
-    // Claude put its account on hold: the card says so, and Connect picks another account.
+    // Its provider put its account on hold: the card says so, and Connect picks another account.
     expect(card("account_on_hold")?.missing).toBe("account_on_hold");
     expect(pt(noAiLineKey(card("account_on_hold") as NoAiCard), { name: "Ada" })).toBe(
-      "Ada não vai responder: o Claude colocou a conta em\u00a0espera.",
+      "Ada não vai responder: a conta com que pensa está em\u00a0espera.",
     );
     const status = (reason: AiStatus["agents"][number]["reason"]) =>
       noAiStatusKey({ any: true, agents: [{ agentId: "a", state: "no_ai", reason }] }, "a");

@@ -1,4 +1,4 @@
-import type { Approval, ApprovalEmail } from "../api/types";
+import type { Approval, ApprovalEmail, ApprovalsLevel } from "../api/types";
 import { serviceKey } from "./activity";
 import { escapeRegExp } from "./format";
 import type { Words } from "./routine-view";
@@ -8,6 +8,28 @@ import type { Words } from "./routine-view";
  * primary button, "Aprovar merge"), how risky it is (high risk takes a hold,
  * never a click) and what it touches, said as chips.
  */
+
+/**
+ * A plan ask: an agent whose plan doesn't answer someone asks the plan's owner to let it (`answer_with_plan`). Mirror:
+ * `PLAN_ANSWER_TOOL` in packages/engine ai-accounts/reply.ts.
+ */
+export const PLAN_ANSWER_TOOL = "answer_with_plan";
+
+/** What a plan ask names (engine `PlanAskParams`): the person it would answer, the plan's owner and the plan. */
+export interface PlanAsk {
+  personId: string;
+  personName: string;
+  ownerName: string;
+  plan: string;
+}
+
+/** A plan ask's names, null for any other approval. */
+export function planAskOf(a: Pick<Approval, "tool" | "params">): PlanAsk | null {
+  if (a.tool !== PLAN_ANSWER_TOOL) return null;
+  const p = a.params ?? {};
+  const say = (v: unknown) => (typeof v === "string" ? v : "");
+  return { personId: say(p.personId), personName: say(p.personName), ownerName: say(p.ownerName), plan: say(p.plan) };
+}
 
 export type ApprovalAction = "merge" | "deploy" | "rollback" | "publish" | "delete" | "send" | "draft" | "other";
 
@@ -125,10 +147,34 @@ export function sqlReadsTarget(action: string | undefined): string | null {
  * "Aprovar sempre" shows on the card: the server offers it on this request and the person may decide it. The server
  * says where (ADR 0173): on every request of an agent that asks only for what is risky, a merge, a deploy and a send
  * too. "Sempre nesta rotina" reaches a routine's own job: the server left merges, deploys, payments and deletions
- * out of that one.
+ * out of that one. Not where it says why it's off for this person (`approveAlwaysOff`): the card shows it faint.
+ * Never on a plan ask: its own card says what "Always" there gives (the plan answers that person), which the generic
+ * hint ("without asking", undone on the agent's page) would misstate.
  */
-export const approveAlwaysOffered = (a: Pick<Approval, "status" | "canDecide" | "approveAlways">) =>
-  a.status === "pending" && a.canDecide && Boolean(a.approveAlways);
+export const approveAlwaysOffered = (
+  a: Pick<Approval, "status" | "canDecide" | "approveAlways" | "approveAlwaysOff"> & Partial<Pick<Approval, "tool">>,
+) =>
+  a.status === "pending" &&
+  a.canDecide &&
+  Boolean(a.approveAlways) &&
+  !a.approveAlwaysOff &&
+  a.tool !== PLAN_ANSWER_TOOL;
+
+/**
+ * A waiting request as its agent's new approvals level leaves "Aprovar sempre", the way the server reads it
+ * (`alwaysOffOf`, ADR 0273 addendum of 2026-12-16): off with `level` once the agent always asks, a rule then covering
+ * nothing, and on again when it no longer does. Only a request offered it when it asked moves: one asked with none
+ * keeps the reason it was given, and one off for another reason keeps that one, which the server says first.
+ * `level` undefined: its agent's level didn't change.
+ */
+export function alwaysOffAtLevel<
+  A extends Pick<Approval, "status" | "canDecide" | "approveAlways" | "approveAlwaysOff">,
+>(a: A, level: ApprovalsLevel | undefined): A {
+  if (!level || a.status !== "pending" || !a.canDecide || !a.approveAlways) return a;
+  const off =
+    level === "always" ? (a.approveAlwaysOff ?? "level") : a.approveAlwaysOff === "level" ? null : a.approveAlwaysOff;
+  return off === a.approveAlwaysOff ? a : { ...a, approveAlwaysOff: off };
+}
 
 /**
  * Where an action prepared ahead (`runAt`, `schedule_action`) stands: waiting for a person (`asking`), approved and

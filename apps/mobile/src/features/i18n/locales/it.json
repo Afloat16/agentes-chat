@@ -216,6 +216,7 @@
     "view": {
       "title": "Mostra le conversazioni",
       "sections": "Sezioni",
+      "sectors": "Reparti",
       "dms": "Messaggi diretti",
       "channels": "Canali"
     },
@@ -415,8 +416,6 @@
     "stopped": {
       "by": "{{name}} l'ha fermato qui",
       "plain": "Fermato qui",
-      "limit": "Al limite di passaggi",
-      "stuck": "Fermato perché si è bloccato",
       "continue": "Continua",
       "failed": "Non è stato possibile continuare. Riprova."
     },
@@ -465,6 +464,19 @@
     "uploadFailed": "Non è stato possibile inviare il file.",
     "doubleTapHint": "Doppio tocco = 👍",
     "react": "Reagisci",
+    "hold": {
+      "more": "Altro",
+      "moreReactions": "Altre reazioni",
+      "seePhotos_one": "Vedi la foto",
+      "seePhotos_many": "Vedi tutte le {{count}} foto",
+      "seePhotos_other": "Vedi tutte le {{count}} foto",
+      "seeVideos_one": "Vedi il video",
+      "seeVideos_many": "Vedi tutti i {{count}} video",
+      "seeVideos_other": "Vedi tutti i {{count}} video",
+      "seeAll_one": "Vedi",
+      "seeAll_many": "Vedi tutti i {{count}}",
+      "seeAll_other": "Vedi tutti i {{count}}"
+    },
     "attach": {
       "remove": "Rimuovi {{name}}",
       "waiting": "{{name}}, in attesa di invio",
@@ -972,6 +984,9 @@
       "routine_paused_one": "Routine in pausa",
       "routine_paused_many": "Routine in pausa",
       "routine_paused_other": "Routine in pausa",
+      "routine_script_one": "Routine diventata un'abitudine",
+      "routine_script_many": "Routine diventate abitudini",
+      "routine_script_other": "Routine diventate abitudini",
       "routine_stalled_one": "Routine in attesa del computer",
       "routine_stalled_many": "Routine in attesa del computer",
       "routine_stalled_other": "Routine in attesa del computer",
@@ -1169,8 +1184,11 @@
       "apps": "app di IA, MCP",
       "computers": "dispositivi, macchine, computer, telefono",
       "storage": "file, S3, archiviazione",
+      "captcha": "captcha, verifica, browser, HTTPS, franchigia",
       "import": "esporta, importa, migra",
-      "audit": "registro, cronologia"
+      "audit": "registro, cronologia",
+      "contact": "aiuto, assistenza, contatto, domanda, chat",
+      "feedback": "bug, problema, idea, suggerimento, segnalare"
     }
   },
   "homeLayout": {
@@ -1240,6 +1258,9 @@
     "edit": "Modifica",
     "status": "Stato",
     "workspace": "Spazio di lavoro",
+    "help": "Aiuto",
+    "helpCenter": "Centro assistenza",
+    "whatsNew": "Novità",
     "workspaceMore_one": "{{count}} in più",
     "workspaceMore_other": "{{count}} in più",
     "workspaceMoreElsewhere_one": "{{count}} in più, su un altro server",
@@ -1337,6 +1358,7 @@
     "sendCopy": "Invia una copia",
     "savePhotos": "Salva in Foto",
     "drive": "Vedi in Drive",
+    "showInChat": "Mostra nella conversazione",
     "saved": "Salvata in Foto",
     "photosDenied": "Nessun accesso a Foto",
     "photosDeniedSub": "Consentilo nelle Impostazioni per salvare le immagini.",
@@ -1350,6 +1372,23 @@
     "next": "Immagine successiva",
     "noPreviewTitle": "Nessuna anteprima",
     "noPreview": "Questo file non si apre nell'app. Invialo a un'altra app per aprirlo.",
+    "album": {
+      "photos_one": "{{count}} foto",
+      "photos_many": "{{count}} foto",
+      "photos_other": "{{count}} foto",
+      "videos_one": "{{count}} video",
+      "videos_many": "{{count}} video",
+      "videos_other": "{{count}} video",
+      "both": "{{photos}}, {{videos}}",
+      "videoOf": "Video {{index}} di {{count}}",
+      "saveAll_one": "Salva in Foto",
+      "saveAll_many": "Salva tutti e {{count}} in Foto",
+      "saveAll_other": "Salva tutti e {{count}} in Foto",
+      "saving": "Salvataggio in Foto…",
+      "savedAll_one": "Salvato in Foto",
+      "savedAll_many": "{{count}} salvati in Foto",
+      "savedAll_other": "{{count}} salvati in Foto"
+    },
     "video": {
       "play": "Riproduci",
       "pause": "Pausa",
@@ -2446,7 +2485,7 @@
       "toolsHowOwner": "Tocca uno strumento per attivarlo o disattivarlo.",
       "agents": "Agenti",
       "seeScreen": "Vedi schermo",
-      "specs": "{{cpus}} CPU · {{memoryGb}} GB · {{diskGb}} GB di disco",
+      "specs": "{{cpus}} CPU · {{memoryGb}} GB · {{storage}} di archiviazione",
       "folders": "Cartelle",
       "toolsOn_one": "{{count}} attivo",
       "toolsOn_many": "{{count}} attivi",
@@ -2473,7 +2512,7 @@
       "browserOnly": "Solo {{sites}}",
       "browserHelping": "Una persona ha il controllo",
       "version": "Versione",
-      "disk": "Disco"
+      "disk": "Archiviazione"
     },
     "import": {
       "preparing": "Preparazione del file…",
@@ -2907,7 +2946,10 @@
       "share1": "Team",
       "share2": "Personale",
       "share3": "Azienda",
-      "share4": "Gratis"
+      "share4": "Gratis",
+      "customUnit": "giorni",
+      "customCaption": "Record: {record} giorni",
+      "customButton": "Azzera"
     },
     "formatAuto": "{{name}} sceglie il migliore",
     "newWidget": {
@@ -3384,7 +3426,9 @@
     "on": "Attivo",
     "codeText": "Invia il messaggio che si apre lì, poi torna qui.",
     "openFailed": "Impossibile aprire {{surface}} su questo telefono. Invia lì il codice qui sotto.",
-    "orType": "Oppure invia questo codice lì"
+    "orType": "Oppure invia questo codice lì",
+    "appCodeText": "Accedi con {{surface}} nella pagina che si apre, poi torna qui.",
+    "appOpenFailed": "Impossibile aprire la pagina su questo telefono. Riprova, oppure collegalo da un computer."
   },
   "arrival": {
     "ai": {
@@ -3446,6 +3490,11 @@
     "liveHere_one": "C'è una chiamata in corso qui con {{count}} persona",
     "liveHere_many": "C'è una chiamata in corso qui con {{count}} persone",
     "liveHere_other": "C'è una chiamata in corso qui con {{count}} persone",
+    "liveIn_one": "C'è una chiamata in corso con {{count}} persona",
+    "liveIn_many": "C'è una chiamata in corso con {{count}} persone",
+    "liveIn_other": "C'è una chiamata in corso con {{count}} persone",
+    "inElsewhere": "Sei in questa chiamata da un altro dispositivo",
+    "inElsewhereHome": "Sei in una chiamata da un altro dispositivo",
     "minimize": "Riduci la chiamata",
     "openChat": "Apri la chat",
     "mute": "Disattiva audio",
@@ -3457,15 +3506,18 @@
     "leave": "Esci",
     "captionsOn": "Mostra sottotitoli",
     "captionsOff": "Nascondi sottotitoli",
-    "inviteAgent": "Invita un agente",
-    "inviteTitle": "Invita un agente alla chiamata",
+    "inviteAgent": "Invita",
+    "inviteTitle": "Invita alla chiamata",
     "you": "Tu",
     "speaking": "{{name}} sta parlando",
     "chip": {
       "thinking": "Sta pensando",
+      "working": "Sta lavorando",
       "ringing": "Squilla",
-      "joining": "{{name}} si unisce tra un attimo"
+      "joining": "{{name}} si unisce tra un attimo",
+      "sharing": "Condivide lo schermo"
     },
+    "watchScreen": "Guarda lo schermo di {{name}}",
     "connecting": "Connessione",
     "reconnecting": "Riconnessione",
     "micBlocked": "Il tuo microfono è bloccato, quindi nessuno ti sente. Consentilo in Impostazioni.",
@@ -3482,9 +3534,13 @@
     "decline": "Rifiuta",
     "answer": "Rispondi",
     "endedTitle": "Chiamata terminata",
+    "endedRemoved": "Qualcuno ti ha tolto dalla chiamata.",
     "endedIdle": "La chiamata è terminata dopo un po' di silenzio.",
     "endedLength": "È durata {{time}}.",
     "endedOther": "Sono usciti tutti dalla chiamata.",
+    "movedTitle": "Su un altro dispositivo",
+    "movedText": "Sei entrato in questa chiamata da un altro dispositivo.",
+    "joinHere": "Partecipa da qui",
     "failedTitle": "La chiamata non si è connessa",
     "failedText": "Controlla la connessione, poi chiama di nuovo.",
     "close": "Chiudi",
@@ -3500,6 +3556,9 @@
       "minutes_one": "{{count}} minuto",
       "minutes_many": "{{count}} minuti",
       "minutes_other": "{{count}} minuti",
+      "seconds_one": "{{count}} secondo",
+      "seconds_many": "{{count}} secondi",
+      "seconds_other": "{{count}} secondi",
       "actionItems": "Prossimi passi",
       "decisions": "Decisioni",
       "summary": "Sintesi",
@@ -3513,11 +3572,44 @@
       "open": "Apri il riepilogo",
       "tabRecap": "Riepilogo",
       "tabTranscript": "Trascrizione",
+      "shareText": "Condividi come testo",
+      "shareCsv": "Condividi come CSV",
       "noTranscript": "Questa chiamata non ha una trascrizione",
       "missing": "Apri il riepilogo dal suo messaggio nella chat",
       "writing": "Sto scrivendo il riepilogo",
       "failed": "Non è stato possibile scrivere il riepilogo",
       "readTranscript": "Leggi la trascrizione"
+    },
+    "recording": {
+      "record": "Registra",
+      "stop": "Interrompi la registrazione",
+      "starting": "Avvio della registrazione",
+      "mark": "Registrazione",
+      "markSaid": "Registrazione, {{time}}",
+      "confirmTitle": "Registrare questa chiamata?",
+      "confirmText": "Tutti nella chiamata riceveranno un avviso e vedranno che è in corso la registrazione. Il video viene salvato in questa conversazione.",
+      "toast": {
+        "youStarted": "Hai avviato la registrazione",
+        "started": "{{name}} ha avviato la registrazione",
+        "youStopped": "Hai interrotto la registrazione",
+        "stopped": "{{name}} ha interrotto la registrazione",
+        "stoppedOther": "La registrazione si è interrotta",
+        "callEnded": "La registrazione si è interrotta: la chiamata è terminata",
+        "limit": "La registrazione si è interrotta al limite di 3 ore",
+        "noStart": "La registrazione non è partita. Riprova tra un minuto.",
+        "recorder": "La registrazione si è interrotta: il registratore non ha funzionato. Riavviala per continuare a registrare.",
+        "disk": "La registrazione si è interrotta: il server di registrazione ha finito lo spazio. Riprova più tardi.",
+        "beingRecorded": "Questa chiamata è in registrazione"
+      },
+      "cardTitle": "Registrazione della chiamata",
+      "saving": "Salvataggio della registrazione",
+      "download": "Scarica",
+      "failed": {
+        "recorder": "Il registratore si è fermato, quindi questa chiamata non ha un video.",
+        "upload": "Non è stato possibile salvare il video nel Drive.",
+        "disk": "Il server di registrazione ha finito lo spazio, quindi questa chiamata non ha un video.",
+        "storage": "Lo spazio file del workspace ha rifiutato il video. Un admin può controllarlo in Impostazioni › Archiviazione."
+      }
     },
     "voice": {
       "title": "Voce e chiamate",

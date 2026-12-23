@@ -216,6 +216,7 @@
     "view": {
       "title": "Ver las conversaciones",
       "sections": "Secciones",
+      "sectors": "Departamentos",
       "dms": "Mensajes directos",
       "channels": "Canales"
     },
@@ -415,8 +416,6 @@
     "stopped": {
       "by": "{{name}} lo detuvo aquí",
       "plain": "Se detuvo aquí",
-      "limit": "Llegó al límite de pasos",
-      "stuck": "Se detuvo porque se trabó",
       "continue": "Continuar",
       "failed": "No se pudo continuar. Inténtalo de nuevo."
     },
@@ -465,6 +464,19 @@
     "uploadFailed": "No se pudo enviar el archivo.",
     "doubleTapHint": "Doble toque = 👍",
     "react": "Reaccionar",
+    "hold": {
+      "more": "Más",
+      "moreReactions": "Más reacciones",
+      "seePhotos_one": "Ver la foto",
+      "seePhotos_many": "Ver las {{count}} fotos",
+      "seePhotos_other": "Ver las {{count}} fotos",
+      "seeVideos_one": "Ver el video",
+      "seeVideos_many": "Ver los {{count}} videos",
+      "seeVideos_other": "Ver los {{count}} videos",
+      "seeAll_one": "Ver",
+      "seeAll_many": "Ver los {{count}}",
+      "seeAll_other": "Ver los {{count}}"
+    },
     "attach": {
       "remove": "Quitar {{name}}",
       "waiting": "{{name}}, pendiente de envío",
@@ -972,6 +984,9 @@
       "routine_paused_one": "Rutina en pausa",
       "routine_paused_many": "Rutinas en pausa",
       "routine_paused_other": "Rutinas en pausa",
+      "routine_script_one": "Rutina convertida en hábito",
+      "routine_script_many": "Rutinas convertidas en hábito",
+      "routine_script_other": "Rutinas convertidas en hábito",
       "routine_stalled_one": "Rutina esperando la computadora",
       "routine_stalled_many": "Rutinas esperando la computadora",
       "routine_stalled_other": "Rutinas esperando la computadora",
@@ -1169,8 +1184,11 @@
       "apps": "apps de IA, MCP",
       "computers": "dispositivos, máquinas, computadora, teléfono",
       "storage": "archivos, S3, almacenamiento",
+      "captcha": "captcha, verificación, navegador, HTTPS, franquicia",
       "import": "exportar, importar, migrar",
-      "audit": "registro, historial"
+      "audit": "registro, historial",
+      "contact": "ayuda, soporte, contacto, pregunta, chat",
+      "feedback": "error, problema, idea, sugerencia, informar"
     }
   },
   "homeLayout": {
@@ -1240,6 +1258,9 @@
     "edit": "Editar",
     "status": "Estado",
     "workspace": "Espacio de trabajo",
+    "help": "Ayuda",
+    "helpCenter": "Centro de ayuda",
+    "whatsNew": "Novedades",
     "workspaceMore_one": "{{count}} más",
     "workspaceMore_other": "{{count}} más",
     "workspaceMoreElsewhere_one": "{{count}} más, en otro servidor",
@@ -1337,6 +1358,7 @@
     "sendCopy": "Enviar una copia",
     "savePhotos": "Guardar en Fotos",
     "drive": "Ver en Drive",
+    "showInChat": "Mostrar en la conversación",
     "saved": "Guardada en Fotos",
     "photosDenied": "Sin acceso a Fotos",
     "photosDeniedSub": "Permítelo en Configuración para guardar imágenes.",
@@ -1350,6 +1372,23 @@
     "next": "Imagen siguiente",
     "noPreviewTitle": "Sin vista previa",
     "noPreview": "Este archivo no se abre en la app. Envíalo a otra app para abrirlo.",
+    "album": {
+      "photos_one": "{{count}} foto",
+      "photos_many": "{{count}} fotos",
+      "photos_other": "{{count}} fotos",
+      "videos_one": "{{count}} video",
+      "videos_many": "{{count}} videos",
+      "videos_other": "{{count}} videos",
+      "both": "{{photos}}, {{videos}}",
+      "videoOf": "Video {{index}} de {{count}}",
+      "saveAll_one": "Guardar en Fotos",
+      "saveAll_many": "Guardar los {{count}} en Fotos",
+      "saveAll_other": "Guardar los {{count}} en Fotos",
+      "saving": "Guardando en Fotos…",
+      "savedAll_one": "Guardado en Fotos",
+      "savedAll_many": "{{count}} guardados en Fotos",
+      "savedAll_other": "{{count}} guardados en Fotos"
+    },
     "video": {
       "play": "Reproducir",
       "pause": "Pausar",
@@ -2446,7 +2485,7 @@
       "toolsHowOwner": "Toca una herramienta para activarla o desactivarla.",
       "agents": "Agentes",
       "seeScreen": "Ver pantalla",
-      "specs": "{{cpus}} CPU · {{memoryGb}} GB · {{diskGb}} GB de disco",
+      "specs": "{{cpus}} CPU · {{memoryGb}} GB · {{storage}} de almacenamiento",
       "folders": "Carpetas",
       "toolsOn_one": "{{count}} activa",
       "toolsOn_many": "{{count}} activas",
@@ -2473,7 +2512,7 @@
       "browserOnly": "Solo {{sites}}",
       "browserHelping": "Una persona tiene el control",
       "version": "Versión",
-      "disk": "Disco"
+      "disk": "Almacenamiento"
     },
     "import": {
       "preparing": "Preparando el archivo…",
@@ -2907,7 +2946,10 @@
       "share1": "Equipo",
       "share2": "Personal",
       "share3": "Empresa",
-      "share4": "Gratis"
+      "share4": "Gratis",
+      "customUnit": "días",
+      "customCaption": "Récord: {record} días",
+      "customButton": "Reiniciar"
     },
     "formatAuto": "{{name}} elige el mejor",
     "newWidget": {
@@ -3384,7 +3426,9 @@
     "on": "Activado",
     "codeText": "Envía el mensaje que se abre allí y vuelve aquí.",
     "openFailed": "No se pudo abrir {{surface}} en este teléfono. Envíale el código de abajo.",
-    "orType": "O envía este código allí"
+    "orType": "O envía este código allí",
+    "appCodeText": "Inicia sesión con {{surface}} en la página que se abre y vuelve aquí.",
+    "appOpenFailed": "No se pudo abrir la página en este teléfono. Inténtalo de nuevo o vincúlalo desde una computadora."
   },
   "arrival": {
     "ai": {
@@ -3446,6 +3490,11 @@
     "liveHere_one": "Hay una llamada aquí con {{count}} persona",
     "liveHere_many": "Hay una llamada aquí con {{count}} personas",
     "liveHere_other": "Hay una llamada aquí con {{count}} personas",
+    "liveIn_one": "Hay una llamada con {{count}} persona",
+    "liveIn_many": "Hay una llamada con {{count}} personas",
+    "liveIn_other": "Hay una llamada con {{count}} personas",
+    "inElsewhere": "Estás en esta llamada en otro dispositivo",
+    "inElsewhereHome": "Estás en una llamada en otro dispositivo",
     "minimize": "Minimizar la llamada",
     "openChat": "Abrir el chat",
     "mute": "Silenciar",
@@ -3457,15 +3506,18 @@
     "leave": "Salir",
     "captionsOn": "Mostrar subtítulos",
     "captionsOff": "Ocultar subtítulos",
-    "inviteAgent": "Invitar a un agente",
-    "inviteTitle": "Invitar a un agente a la llamada",
+    "inviteAgent": "Invitar",
+    "inviteTitle": "Invitar a la llamada",
     "you": "Tú",
     "speaking": "{{name}} está hablando",
     "chip": {
       "thinking": "Pensando",
+      "working": "Trabajando",
       "ringing": "Llamando",
-      "joining": "{{name}} se unirá en un momento"
+      "joining": "{{name}} se unirá en un momento",
+      "sharing": "Compartiendo su pantalla"
     },
+    "watchScreen": "Ver la pantalla de {{name}}",
     "connecting": "Conectando",
     "reconnecting": "Reconectando",
     "micBlocked": "Tu micrófono está bloqueado, así que nadie te oye. Permítelo en Ajustes.",
@@ -3482,9 +3534,13 @@
     "decline": "Rechazar",
     "answer": "Contestar",
     "endedTitle": "Llamada terminada",
+    "endedRemoved": "Te sacaron de la llamada.",
     "endedIdle": "La llamada terminó tras un rato en silencio.",
     "endedLength": "Duró {{time}}.",
     "endedOther": "Todos salieron de la llamada.",
+    "movedTitle": "En otro dispositivo",
+    "movedText": "Te uniste a esta llamada en otro dispositivo.",
+    "joinHere": "Unirse aquí",
     "failedTitle": "La llamada no se conectó",
     "failedText": "Revisa tu conexión y vuelve a llamar.",
     "close": "Cerrar",
@@ -3500,6 +3556,9 @@
       "minutes_one": "{{count}} minuto",
       "minutes_many": "{{count}} minutos",
       "minutes_other": "{{count}} minutos",
+      "seconds_one": "{{count}} segundo",
+      "seconds_many": "{{count}} segundos",
+      "seconds_other": "{{count}} segundos",
       "actionItems": "Próximos pasos",
       "decisions": "Decisiones",
       "summary": "Resumen",
@@ -3513,11 +3572,44 @@
       "open": "Abrir el resumen",
       "tabRecap": "Resumen",
       "tabTranscript": "Transcripción",
+      "shareText": "Compartir como texto",
+      "shareCsv": "Compartir como CSV",
       "noTranscript": "Esta llamada no tiene transcripción",
       "missing": "Abre el resumen desde su mensaje en el chat",
       "writing": "Escribiendo el resumen",
       "failed": "No se pudo escribir el resumen",
       "readTranscript": "Leer la transcripción"
+    },
+    "recording": {
+      "record": "Grabar",
+      "stop": "Detener la grabación",
+      "starting": "Iniciando la grabación",
+      "mark": "Grabando",
+      "markSaid": "Grabando, {{time}}",
+      "confirmTitle": "¿Grabar esta llamada?",
+      "confirmText": "Todos en la llamada recibirán un aviso y verán que se está grabando. El video se guarda en esta conversación.",
+      "toast": {
+        "youStarted": "Empezaste a grabar",
+        "started": "{{name}} empezó a grabar",
+        "youStopped": "Detuviste la grabación",
+        "stopped": "{{name}} detuvo la grabación",
+        "stoppedOther": "La grabación se detuvo",
+        "callEnded": "La grabación se detuvo: la llamada terminó",
+        "limit": "La grabación se detuvo al llegar al límite de 3 horas",
+        "noStart": "La grabación no empezó. Vuelve a intentarlo en un minuto.",
+        "recorder": "La grabación se detuvo: falló el grabador. Vuelve a iniciarla para seguir grabando.",
+        "disk": "La grabación se detuvo: el servidor de grabación se quedó sin espacio. Inténtalo más tarde.",
+        "beingRecorded": "Esta llamada se está grabando"
+      },
+      "cardTitle": "Grabación de la llamada",
+      "saving": "Guardando la grabación",
+      "download": "Descargar",
+      "failed": {
+        "recorder": "El grabador se detuvo, así que esta llamada no tiene video.",
+        "upload": "No se pudo guardar el video en el Drive.",
+        "disk": "El servidor de grabación se quedó sin espacio, así que esta llamada no tiene video.",
+        "storage": "El almacenamiento de archivos del workspace rechazó el video. Un admin puede revisarlo en Ajustes › Almacenamiento."
+      }
     },
     "voice": {
       "title": "Voz y llamadas",

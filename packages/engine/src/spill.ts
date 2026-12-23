@@ -199,6 +199,11 @@ export async function nextAccountPlan(
     /** Someone besides the agent's owner the run answers (`runAsker`). */
     asker?: string | null;
     own?: string;
+    /** The session the run goes on in on that account (null: the computer's own sign-in); absent or null, a fresh one. */
+    session?: (
+      machineId: string,
+      accountId: string | null,
+    ) => Promise<Pick<BrainSession, "id" | "resume" | "partsRead" | "refreshRead"> | null>;
   } = {},
 ): Promise<NextAccount> {
   const machineId = plan.session?.machineId;
@@ -240,7 +245,12 @@ export async function nextAccountPlan(
   const payer = payerOf(agent, options.forPerson);
   const modelFor = (usage: PlanUsage | null) =>
     isAutoModel(plan.model) ? autoPlanModel(undefined, plan.model, usage) : plan.model;
-  const fresh = (): BrainSession => ({ ...(plan.session as BrainSession), id: Bun.randomUUIDv7(), resume: false });
+  const sessionOn = async (accountId: string | null): Promise<BrainSession> => ({
+    ...(plan.session as BrainSession),
+    id: Bun.randomUUIDv7(),
+    resume: false,
+    ...(await options.session?.(machineId, accountId)),
+  });
   const signInWhy = (paid = false) =>
     computerBrainUnavailable(
       plan.kind,
@@ -267,7 +277,10 @@ export async function nextAccountPlan(
     if (!r) {
       if (signInWhy(paid) || (options.room && !options.room(signInUsage, OWN_SIGN_IN, paid))) continue;
       const { unavailable: _, usage: _usage, account: _account, ...rest } = plan;
-      return { plan: { ...rest, ...(signInUsage ? { usage: signInUsage } : {}), session: fresh() }, lentBy: null };
+      return {
+        plan: { ...rest, ...(signInUsage ? { usage: signInUsage } : {}), session: await sessionOn(null) },
+        lentBy: null,
+      };
     }
     const account: BrainAccount = { id: r.id, label: accountDisplayName(r), status: "active" };
     const usage = (r.usage as PlanUsage | null) ?? null;
@@ -288,7 +301,7 @@ export async function nextAccountPlan(
         account,
         ...(plan.model ? { model: plan.model } : {}),
         ...(usage ? { usage } : {}),
-        session: fresh(),
+        session: await sessionOn(r.id),
       },
       lentBy: r.createdBy === owner ? null : r.createdBy,
       ...(r.createdBy !== owner && r.ownerName ? { lenderName: r.ownerName } : {}),
@@ -347,10 +360,16 @@ export async function movedAccountPlan(
   ]);
   const model = isAutoModel(plan.model) ? autoPlanModel(undefined, plan.model, usage) : plan.model;
   // Of its own account's refusal only what holds for the run on any account (the right hand's, say): its limit,
-  // its sign-in or its owner's sharing belong to that account.
+  // its sign-in, its owner's sharing or whom it answers belong to that account.
   const own = plan.unavailable;
   const carried =
-    own && own.code !== "plan_limit" && own.code !== "plan_not_owner" && !NO_AI_CODES.has(own.code) ? own : null;
+    own &&
+    own.code !== "plan_limit" &&
+    own.code !== "plan_not_owner" &&
+    own.code !== "plan_not_shared" &&
+    !NO_AI_CODES.has(own.code)
+      ? own
+      : null;
   const payer = payerOf(agent, forPerson);
   const mayPay = payer !== null && row.createdBy === payer;
   const why =

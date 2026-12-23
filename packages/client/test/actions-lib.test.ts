@@ -242,6 +242,17 @@ describe("receipts in rows, one line each", () => {
           .join("")
       : null;
 
+  test("the chat shows which audience was chosen, including in grouped skill receipts", () => {
+    const receipt = (name: string, scope: string, kind: AgentAction["kind"] = "skill.created") =>
+      action({ id: name, kind, target: { type: "skill", id: name, title: name }, params: { name, scope } });
+    const rows = receiptRows([receipt("a", "team"), receipt("b", "team"), receipt("c", "personal")], pt);
+    expect(rows.map((r) => words(r))).toEqual(["Criei as skills [a] e [b] para o time", "Criei a skill pessoal [c]"]);
+    const change = (scope: string) => receiptRows([receipt("weekly", scope, "skill.scope_changed")], en)[0];
+    expect(words(change("team"), en)).toBe("Shared [weekly] with the team");
+    expect(words(change("personal"), en)).toBe("Made [weekly] personal");
+    expect(actionTextValues(action({ kind: "skill.created", params: { asked: true } }), pt).context).toBe("asked");
+  });
+
   test("tasks made together are one row, each number opening its own; another kind keeps its row, in order", () => {
     const rows = receiptRows([task(58), memory("m1", "o deploy é às 18h"), task(59), task(60)], pt);
     expect(rows.map((r) => words(r))).toEqual([
@@ -520,7 +531,7 @@ describe("receipts in rows, one line each", () => {
     );
   });
 
-  test("two of a kind blend for every kind but a workspace change, an agent's settings, a renamed conversation and a channel's lead", () => {
+  test("two of a kind blend for every kind but a workspace change, an agent's settings, an approval done without asking, a renamed conversation and a channel's lead", () => {
     // Each kind's target as the server writes it: a merge's is its repository, the same for every pull request there.
     const targetOf = (kind: AgentAction["kind"], n: number): AgentAction["target"] => {
       const [group] = kind.split(".");
@@ -561,6 +572,7 @@ describe("receipts in rows, one line each", () => {
       "channel.lead_changed",
       "thread.renamed",
       "agent.settings_changed",
+      "approval.unasked",
       "workspace.changed",
     ]);
     expect(words(receiptRows(two("pr.merged"), pt)[0])).toBe("Fiz o merge em [acme/app] dos PRs [#1] e [#2]");

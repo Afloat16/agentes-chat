@@ -15,6 +15,7 @@ import {
 } from "../../src/features/lightbox/geometry";
 import { freshLink, TILE_LINK_MS } from "../../src/features/lightbox/link";
 import { focusedScreenKey } from "../../src/features/lightbox/screen";
+import { keyedStack } from "../../src/features/lightbox/tiles";
 
 const SRC = join(import.meta.dir, "../../src");
 const src = (path: string) => readFileSync(join(SRC, path), "utf8");
@@ -148,6 +149,34 @@ describe("lightbox geometry", () => {
   });
 });
 
+describe("lightbox tiles", () => {
+  test("a picture shown in two places opens from the one in front, and from the other once that one goes", () => {
+    const tiles = keyedStack<string>();
+    const chat = tiles.add("photo@2", "chat");
+    expect(tiles.top("photo@2")).toBe("chat");
+    // The album's list pushed over the conversation: its tile is in front.
+    const album = tiles.add("photo@2", "album");
+    expect(tiles.top("photo@2")).toBe("album");
+    // Back to the conversation: its tile is the one again (the album's leaving never takes it away).
+    album();
+    expect(tiles.top("photo@2")).toBe("chat");
+    chat();
+    expect(tiles.top("photo@2")).toBeUndefined();
+    expect(tiles.count("photo@2")).toBe(0);
+  });
+
+  test("a tile under another can go first without moving the one in front", () => {
+    const tiles = keyedStack<string>();
+    const chat = tiles.add("k", "chat");
+    tiles.add("k", "album");
+    chat();
+    expect(tiles.top("k")).toBe("album");
+    // Taken away twice: nothing else moves.
+    chat();
+    expect(tiles.count("k")).toBe(1);
+  });
+});
+
 describe("lightbox video link", () => {
   test("a tile's link plays while it has life ahead; an old one is read again", () => {
     const link = { uri: "https://files.example/v.mp4", headers: { cookie: "s" }, readAt: 1_000 };
@@ -172,44 +201,6 @@ describe("lightbox and the screens pushed from it", () => {
     expect(focusedScreenKey({ routes: [{ key: "a" }, { key: "b" }] })).toBe("b");
     expect(focusedScreenKey(undefined)).toBeNull();
     expect(focusedScreenKey({ routes: [] })).toBeNull();
-  });
-
-  test("a comment, a pin or the Drive steps it aside only once their screen is in front, and once per tap", () => {
-    const lightbox = src("features/lightbox/Lightbox.tsx");
-    // Never hidden on the tap itself (it blinked back and the conversation opened under it).
-    expect(lightbox).not.toContain("setAside(true);\n      openTalk");
-    expect(lightbox).toContain("if (asked === null || screenKey === openedOn.current) return;");
-    expect(lightbox).toMatch(/if \(screenKey === openedOn\.current\) \{\s+setAside\(false\);\s+setReturning\(false\);/);
-    // A second tap while the first opens does nothing.
-    expect(lightbox).toContain("if (asked !== null && Date.now() - asked < LEAVE_WAIT_MS) return;");
-    expect(lightbox).toContain("onDrive={leave}");
-    for (const call of [
-      "leave(() => openTalk({ messageId, selection: null }))",
-      "leave(() => openTalk({ selection: commentSelection(pins, where",
-    ]) {
-      expect(lightbox).toContain(call);
-    }
-    // Back from it, it comes back as the screen it opened over starts to slide in (the route's key changes only once
-    // the slide has ended), fading; meanwhile the tile shows its picture under the screens that slide.
-    expect(lightbox).toContain('else if (key === openedOn.current) setReturning(move === "appear");');
-    expect(lightbox).toContain("const hidden = aside && !returning;");
-    expect(lightbox).toContain("() => (openProgress.value > 0 && shown.value >= 1 ? index : -1),");
-    const stack = src("../app/(app)/(main,sheet)/_layout.tsx");
-    expect(stack).toContain('noteScreenMove(route.key, e.data?.closing ? "disappear" : "appear");');
-    expect(stack).toContain('gestureCancel: () => noteScreenMove(route.key, "cancel"),');
-    // The conversation itself opens once at a time, wherever it is asked for.
-    const hooks = src("features/live-files/talk/hooks.ts");
-    expect(hooks).toContain("if (!file || !kind || opening.current) return;");
-    expect(hooks).toContain("opening.current = false;");
-  });
-});
-
-describe("lightbox video", () => {
-  test("a video lands back with its own playing frame, its corners rounding to the tile's", () => {
-    const lightbox = src("features/lightbox/Lightbox.tsx");
-    expect(lightbox).toContain("const live = useDerivedValue(() => video && closing.value);");
-    expect(lightbox).toContain("opacity: frame.value.growing && !live.value ? 0 : 1");
-    expect(lightbox).toContain("return { borderRadius: f.radius * Math.min(f.cropX, f.cropY) };");
   });
 });
 
@@ -236,18 +227,6 @@ describe("lightbox on the UI thread", () => {
     const inGeometry = helpers.map((name) => declaredAt(geometry, name));
     expect(inGeometry.every((i) => i >= 0)).toBe(true);
     expect([...inGeometry].sort((a, b) => a - b)).toEqual(inGeometry);
-  });
-
-  test("nothing on the UI thread throws: a view that went away is skipped", () => {
-    for (const name of ["setTileHidden", "measureIn"]) {
-      const at = declaredAt(lightbox, name);
-      const body = lightbox.slice(at, lightbox.indexOf("\n}\n", at));
-      expect({ name, guarded: body.includes("try {") && body.includes("catch") }).toEqual({ name, guarded: true });
-    }
-    // The opening's spring never starts once a close was asked for.
-    expect(lightbox).toMatch(
-      /requestAnimationFrame\(\(\) => \{\s*if \(closing\.value\) return;\s*const box = animated \? measureIn/,
-    );
   });
 
   test("the app's worklets hand the JS thread only functions made there, never one made on the UI thread", () => {

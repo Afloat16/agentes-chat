@@ -50,7 +50,8 @@ const PORTS: std::ops::RangeInclusive<u16> = 4310..=4329;
 /// Starts in a row that don't answer `/api/health` in this long, all together, failed: no more tries (a first
 /// start migrates a new database).
 const ANSWER_WITHIN: Duration = Duration::from_secs(180);
-/// How long the server gets to drain on a stop before it is killed (it drains in 20 s itself).
+/// How long the server gets to drain on a stop before it is killed (as `INSTALL_MODE=desktop` it gives runs 2 s, then
+/// 5 s to checkpoint; a person's own `SHUTDOWN_RUN_DRAIN_MS` up to 20 s still fits).
 const STOP_GRACE: Duration = Duration::from_secs(25);
 /// Starts in a row that never answered before the app stops trying (and an update goes back).
 const MAX_FAILED_STARTS: u32 = 3;
@@ -73,6 +74,7 @@ mod exit {
     pub const LOCKED: i32 = 3;
     pub const UPGRADE: i32 = 4;
     pub const PORT: i32 = 5;
+    pub const MISMATCH: i32 = 6;
 }
 
 // ───────────────────────────── the folder ─────────────────────────────
@@ -654,25 +656,7 @@ pub struct Launch {
 
 impl Launch {
     fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(&self.bun);
-        crate::no_console(&mut command)
-            .arg(self.folder.entry(&self.version))
-            .args(args)
-            .arg("--data")
-            .arg(&self.folder.0)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            // Only what the server needs: the person's shell may set PORT or DATABASE_URL, which would win
-            // over the folder's own settings.
-            .env_clear()
-            .env("BUN_BE_BUN", "1");
-        for key in ["HOME", "PATH", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "TZ"].iter().chain(WINDOWS_ENV) {
-            if let Ok(value) = std::env::var(key) {
-                command.env(key, value);
-            }
-        }
-        command
+        server_command(&self.bun, &self.folder.entry(&self.version), &self.folder, args)
     }
 
     /// `agentes-server <args> --data <folder>` to its end (migrate, db dump/restore), at most `wait` and until
@@ -695,6 +679,29 @@ impl Launch {
             Ok(child)
         }
     }
+}
+
+/// `agentes-server <args> --data <folder>` from `entry` (a version's copy, or the app's own files).
+fn server_command(bun: &Path, entry: &Path, folder: &Folder, args: &[&str]) -> Command {
+    let mut command = Command::new(bun);
+    crate::no_console(&mut command)
+        .arg(entry)
+        .args(args)
+        .arg("--data")
+        .arg(&folder.0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        // Only what the server needs: the person's shell may set PORT or DATABASE_URL, which would win
+        // over the folder's own settings.
+        .env_clear()
+        .env("BUN_BE_BUN", "1");
+    for key in ["HOME", "PATH", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "TZ"].iter().chain(WINDOWS_ENV) {
+        if let Ok(value) = std::env::var(key) {
+            command.env(key, value);
+        }
+    }
+    command
 }
 
 /// What Windows itself needs in a program's environment (Bun finds the system, the person's folders and a
@@ -878,6 +885,8 @@ pub enum Next {
     GoBack { to: String },
     /// Starts keep failing: stop trying (the person can try again).
     GiveUp,
+    /// The folder's database was migrated by another app or build: starting again can't help, the person chooses.
+    Foreign,
 }
 
 /// The supervisor's rule. `failed`: starts in a row that never answered, this one included when `answered`
@@ -886,6 +895,14 @@ pub enum Next {
 pub fn next_after(on_purpose: bool, code: Option<i32>, answered: bool, failed: u32, update_from: Option<&str>) -> Next {
     if on_purpose {
         return Next::Nothing;
+    }
+    // Mid-update the previous version ran on this database (its copy before the update comes back), and an app put
+    // back to an older version than the database's goes forward again that way; else the person chooses.
+    if !answered && code == Some(exit::MISMATCH) {
+        return match update_from {
+            Some(to) => Next::GoBack { to: to.to_string() },
+            None => Next::Foreign,
+        };
     }
     if !answered && code == Some(exit::UPGRADE) {
         return Next::Upgrade { from: update_from.map(str::to_string) };
@@ -930,6 +947,9 @@ pub enum Phase {
     Restarting,
     /// Starts keep failing.
     Failing,
+    /// Its folder's database was migrated by another app or build (`exit::MISMATCH`): nothing in it was changed, and
+    /// the person chooses a new folder (`local_server_new_folder`) or quits.
+    Foreign,
 }
 
 /// The app's record (`local-server.json`): whether it runs the server here, whether its owner was made, and an
@@ -958,6 +978,9 @@ struct HereFile {
     /// uses it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     way: Option<Way>,
+    /// The data folder when it isn't `~/.agentes`: chosen after another app's database was found there (`Phase::Foreign`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dir: Option<String>,
     /// An earlier build's choice of Tailscale (`"system"`, or `"app"`: one the app carried): read as the Tailscale
     /// way (`read_here`), never written again.
     #[serde(default, skip_serializing, rename = "tailnet")]
@@ -1057,6 +1080,9 @@ pub struct LocalServer {
     reach_stop: AtomicBool,
     /// "Erase and start over" runs: nothing starts the server on the folder it is moving.
     erasing: AtomicBool,
+    /// The data folder when it isn't `~/.agentes` (`HereFile::dir`), behind a lock of its own: `folder` is read while
+    /// `inner` is held.
+    dir: Mutex<Option<PathBuf>>,
 }
 
 fn state(app: &AppHandle) -> std::sync::MutexGuard<'_, Inner> {
@@ -1081,7 +1107,14 @@ fn erasing(app: &AppHandle) -> bool {
 }
 
 pub fn folder(app: &AppHandle) -> Option<Folder> {
-    app.path().home_dir().ok().map(|h| Folder(h.join(FOLDER)))
+    let chosen = app.state::<LocalServer>().dir.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    chosen.or_else(|| app.path().home_dir().ok().map(|h| h.join(FOLDER))).map(Folder)
+}
+
+/// The folder "Start with a new database" moves to: the app's own data folder, named by its identifier, which another
+/// app built on agentes.chat doesn't share the way it may share `~/.agentes`.
+fn new_folder(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_data_dir().ok().map(|d| d.join("server"))
 }
 
 /// The app's copy of the server's files (its resources); None in a build without them.
@@ -1687,7 +1720,7 @@ fn watch(app: &AppHandle, mut child: Child, generation: u64, port: u16, folder: 
         }
         let next = next_after(inner.on_purpose, code, answered, inner.failed, inner.update_from.as_deref());
         // Starting again by itself is never "stopped": nobody has to start it.
-        if !matches!(next, Next::Nothing | Next::GiveUp) {
+        if !matches!(next, Next::Nothing | Next::GiveUp | Next::Foreign) {
             inner.phase = Some(Phase::Restarting);
         }
         (next, answered)
@@ -1762,6 +1795,11 @@ fn watch(app: &AppHandle, mut child: Child, generation: u64, port: u16, folder: 
         }
         Next::GiveUp => {
             failed(app);
+        }
+        Next::Foreign => {
+            set_phase(app, Phase::Foreign);
+            notify(app, "hereFailing", "hereFailingBody", None);
+            crate::cover::over_server_here(app);
         }
     }
 }
@@ -2014,7 +2052,7 @@ fn wait_running(app: &AppHandle) -> Phase {
     let deadline = Instant::now() + ANSWER_WITHIN + Duration::from_secs(30);
     loop {
         let phase = state(app).phase.unwrap_or(Phase::Stopped);
-        if matches!(phase, Phase::Running | Phase::Failing) || Instant::now() > deadline || cancelled(app) {
+        if matches!(phase, Phase::Running | Phase::Failing | Phase::Foreign) || Instant::now() > deadline || cancelled(app) {
             return phase;
         }
         std::thread::sleep(Duration::from_millis(200));
@@ -2043,6 +2081,7 @@ pub fn load(app: &AppHandle) {
     let here: HereFile =
         here_path(app).and_then(|p| fs::read_to_string(p).ok()).and_then(|t| read_here(&t)).unwrap_or_default();
     let hold = here.hold;
+    *app.state::<LocalServer>().dir.lock().unwrap_or_else(|e| e.into_inner()) = here.dir.as_ref().map(PathBuf::from);
     state(app).here = here;
     nightly(app);
     if !runs(app) {
@@ -2303,6 +2342,27 @@ fn install(app: &AppHandle, choice: &Choice) -> Result<(), String> {
     let bun = runner_binary().ok_or_else(|| fail("database", "the app's runner binary isn't there".into()))?;
     // A setup that never finished (a crash, a power cut) left its database: it goes first.
     discard_unowned(&folder);
+    // A database another app (one built on agentes.chat) or another build migrated in this folder is never written
+    // to: not even its settings. Asked with the app's own files, before anything here is copied or changed.
+    if folder.db().is_dir() {
+        let entry = bundle.join("server").join("native.js");
+        let mut check = server_command(&bun, &entry, &folder, &["db", "check"]);
+        let ran = crate::run_program(&mut check, ANSWER_WITHIN, &|| cancelled(app))
+            .map_err(|e| fail("database", format!("db check: {e}")))?;
+        if ran.code == Some(exit::MISMATCH) {
+            let why = format!("{} holds a database another app or build migrated: {}", folder.0.display(), ran.err.trim());
+            // "cancelled" when Cancel came meanwhile, as every step's failure.
+            let failed = fail("database", why);
+            return Err(if failed == "cancelled" { failed } else { "foreign".into() });
+        }
+        // Another app's server runs on this folder now: its settings aren't rewritten and it isn't stopped (the
+        // start's `stop_leftover` would). The app's own server, or one it left running, goes on as before.
+        if ran.code == Some(exit::LOCKED) {
+            if let Some((pid, _)) = live_server(&folder.lock()).filter(|(_, line)| !line.contains(&*bun.to_string_lossy())) {
+                return Err(fail("database", format!("another app's agentes-server (pid {pid}) uses {}", folder.0.display())));
+            }
+        }
+    }
     let first = prepare(&folder, choice.usage, free_port)
         .and_then(|_| install_version(&folder, &bundle, &version))
         .map_err(|e| fail("database", format!("setting up {}: {e}", folder.0.display())))?;
@@ -2343,7 +2403,7 @@ fn install(app: &AppHandle, choice: &Choice) -> Result<(), String> {
     open_window_here(app, port, token);
 
     step(app, "computer", "active");
-    crate::host_sync::sync_now(app, &[]);
+    crate::host_sync::sync_now(app, &[]).map_err(|why| fail("computer", why))?;
     go_on(app)?;
     step(app, "computer", "done");
 
@@ -3036,7 +3096,8 @@ fn erase(app: &AppHandle) -> Result<String, String> {
             leave_list(app, &addresses);
             {
                 let mut inner = state(app);
-                inner.here = HereFile::default();
+                // A folder chosen away from another app's database stays the one: the next setup makes it again.
+                inner.here = HereFile { dir: inner.here.dir.take(), ..HereFile::default() };
                 inner.phase = None;
                 inner.failed = 0;
                 inner.back_to = None;
@@ -3046,7 +3107,8 @@ fn erase(app: &AppHandle) -> Result<String, String> {
                 inner.address_misses = 0;
                 inner.backup_problem = None;
             }
-            save_here(app, &HereFile::default());
+            let here = state(app).here.clone();
+            save_here(app, &here);
         },
     );
     match result {
@@ -3258,6 +3320,41 @@ pub async fn local_server_stop(
     .map_err(|e| e.to_string())
 }
 
+/// "Start with a new database" after another app's database was found in the data folder (`Phase::Foreign`): from now
+/// on the app keeps its server in a folder of its own (`new_folder`), and the first run sets it up there. The other
+/// folder isn't touched. Its new folder.
+#[tauri::command]
+pub async fn local_server_new_folder(app: AppHandle, webview: tauri::Webview) -> Result<String, String> {
+    app_window(&webview, ANY)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let server = app.state::<LocalServer>();
+        let _busy = server.busy.lock().unwrap_or_else(|e| e.into_inner());
+        if setting_up(&app) {
+            return Err("setting up".to_string());
+        }
+        let dir = new_folder(&app).ok_or("no app data folder")?;
+        // Nothing of the other folder's server runs here any more: no start, no Tailscale share, no homes.
+        stop_by_hand(&app, true);
+        *server.dir.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir.clone());
+        let here = {
+            let mut inner = state(&app);
+            let way = inner.here.way.take();
+            inner.here = HereFile { dir: Some(dir.to_string_lossy().into_owned()), way, ..HereFile::default() };
+            inner.phase = None;
+            inner.failed = 0;
+            inner.back_to = None;
+            inner.update_from = None;
+            inner.here.clone()
+        };
+        save_here(&app, &here);
+        note(&app, format!("a new data folder: {}", dir.display()));
+        emit_status(&app);
+        Ok(dir.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// "Erase and start over": where its data went, or `move` when its folder couldn't move (it stays stopped, its data
 /// where it was).
 #[tauri::command]
@@ -3316,12 +3413,12 @@ pub async fn local_server_reach(
     .map_err(|e| e.to_string())?
 }
 
-/// The phone's QR code (ADR 0265 §3): a one-time sign-in for the phone app, made with the window's own session at the
-/// loopback address (`POST /api/app/phone-sign-in`, as the phone asks: no `Origin`, `X-Agentes-Client: mobile`), so
-/// it is tied to that session and its rate limit, and gone once it signs out. `{ link, server, expiresIn }`, with the
-/// address for people in the link. Refused while Tailscale doesn't share it (`not_served`: no phone reaches it), and
-/// with `signed_out` when the window isn't signed in there. The token lasts a few minutes: the screen asks again
-/// while its code is shown.
+/// The phone's QR code and another computer's code (ADR 0265 §3): a one-time sign-in for another device of the same
+/// person, made with the window's own session at the loopback address (`POST /api/app/phone-sign-in`, as the phone
+/// asks: no `Origin`, `X-Agentes-Client: mobile`), so it is tied to that session and its rate limit, and gone once it
+/// signs out. `{ link, signIn, code, server, expiresIn }` (`phone_link_of`), with the address for people in the links.
+/// Refused while Tailscale doesn't share it (`not_served`: no other device reaches it), and with `signed_out` when the
+/// window isn't signed in there. The token lasts a few minutes: the screen asks again while its code is shown.
 pub fn phone_link(app: &AppHandle) -> Result<Value, String> {
     if !is_running(app) {
         return Err("not_running".into());
@@ -3341,8 +3438,11 @@ pub fn phone_link(app: &AppHandle) -> Result<Value, String> {
     phone_link_of(&answer.body).ok_or_else(|| "not an answer".into())
 }
 
-/// The link the phone opens from `POST /api/app/phone-sign-in`'s answer (`agenteschat://connect?server=…&token=…`,
-/// packages/client lib/server.ts `connectLink`). Only an https server and a plain token pass.
+/// What another device signs in with, from `POST /api/app/phone-sign-in`'s answer: the link the phone opens
+/// (`link`, `agenteschat://connect?server=…&token=…`, packages/client lib/server.ts `connectLink`), the link that signs
+/// a browser in (`signIn`, `…/desktop/handover#token=…`, lib/server.ts `signInLink`: the token stays in the fragment)
+/// and the code typed on the sign-in page (`code`, `ABCD-EFGH`). One sign-in: spending one spends the others. Only an
+/// https server and a plain token pass; a code of another shape is left out.
 pub fn phone_link_of(body: &str) -> Option<Value> {
     let answer: Value = serde_json::from_str(body).ok()?;
     let server = answer["server"].as_str().and_then(crate::servers::origin_of).filter(|s| s.starts_with("https://"))?;
@@ -3352,7 +3452,22 @@ pub fn phone_link_of(body: &str) -> Option<Value> {
     let expires_in = answer["expiresIn"].as_u64().unwrap_or(180);
     let mut link = Url::parse("agenteschat://connect").ok()?;
     link.query_pairs_mut().append_pair("server", &server).append_pair("token", token);
-    Some(json!({ "link": link.as_str(), "server": server, "expiresIn": expires_in }))
+    let mut sign_in = Url::parse(&server).ok()?;
+    sign_in.set_path("/desktop/handover");
+    sign_in.set_fragment(Some(&format!("token={token}")));
+    let mut out = json!({ "link": link.as_str(), "signIn": sign_in.as_str(), "server": server, "expiresIn": expires_in });
+    if let Some(code) = answer["code"].as_str().filter(|c| is_sign_in_code(c)) {
+        out["code"] = json!(code);
+    }
+    Some(out)
+}
+
+/// The shape of the server's sign-in code (`generateConnectCode`, packages/engine device-links.ts): two groups of four
+/// capital letters and digits.
+fn is_sign_in_code(code: &str) -> bool {
+    let bytes = code.as_bytes();
+    let plain = |b: &u8| b.is_ascii_uppercase() || b.is_ascii_digit();
+    bytes.len() == 9 && bytes[4] == b'-' && bytes[..4].iter().all(plain) && bytes[5..].iter().all(plain)
 }
 
 #[tauri::command]
@@ -3550,7 +3665,7 @@ pub struct ReportParts {
 
 #[tauri::command]
 pub async fn problem_report_parts(app: AppHandle, webview: tauri::Webview) -> Result<ReportParts, String> {
-    app_window(&webview, &["main-cover"])?;
+    app_window(&webview, &["main-cover", "main-app"])?;
     tauri::async_runtime::spawn_blocking(move || {
         let status = status(&app, false);
         let server_log_tail = folder(&app).and_then(|f| tail(&f.log(), 64 * 1024)).unwrap_or_default();
@@ -3591,7 +3706,7 @@ pub async fn local_server_sync(app: AppHandle, webview: tauri::Webview, rotate: 
     }
     tauri::async_runtime::spawn_blocking(move || crate::host_sync::sync_now(&app, &rotate))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -4030,6 +4145,12 @@ mod tests {
         assert_eq!(next_after(false, Some(5), false, MAX_FAILED_STARTS, None), Next::GiveUp);
         assert_eq!(next_after(false, Some(5), false, MAX_FAILED_STARTS, Some("0.6.0")), Next::GiveUp);
         assert_eq!(next_after(false, Some(3), false, MAX_FAILED_STARTS, Some("0.6.0")), Next::GiveUp);
+        // Another app's or build's database: the person chooses, at the first exit. Mid-update (an app put back to an
+        // older version included) the previous version comes back at once instead.
+        assert_eq!(next_after(false, Some(6), false, 1, None), Next::Foreign);
+        assert_eq!(next_after(false, Some(6), false, MAX_FAILED_STARTS, None), Next::Foreign);
+        assert_eq!(next_after(false, Some(6), false, 1, Some("0.6.0")), Next::GoBack { to: "0.6.0".into() });
+        assert_eq!(next_after(true, Some(6), false, 1, None), Next::Nothing);
     }
 
     #[test]
@@ -4216,18 +4337,29 @@ mod tests {
     #[test]
     fn the_phone_s_link_from_the_server_s_answer() {
         let token = "a".repeat(43);
-        let body = json!({ "token": token, "server": "https://agentes.tail1234.ts.net", "expiresIn": 180 }).to_string();
+        let server = "https://agentes.tail1234.ts.net";
+        let body = json!({ "token": token, "code": "K7QM-2XPA", "server": server, "expiresIn": 180 }).to_string();
         let link = phone_link_of(&body).unwrap();
         assert_eq!(
             link["link"],
             json!(format!("agenteschat://connect?server=https%3A%2F%2Fagentes.tail1234.ts.net&token={token}"))
         );
+        // Another computer's: the browser's link keeps the token in the fragment, and the code typed on the sign-in page.
+        assert_eq!(link["signIn"], json!(format!("https://agentes.tail1234.ts.net/desktop/handover#token={token}")));
+        assert_eq!(link["code"], json!("K7QM-2XPA"));
         assert_eq!(link["server"], json!("https://agentes.tail1234.ts.net"));
         assert_eq!(link["expiresIn"], json!(180));
         // Only an https server the phone can reach, and a plain token.
         assert!(phone_link_of(&json!({ "token": token, "server": "http://127.0.0.1:4310" }).to_string()).is_none());
         assert!(phone_link_of(&json!({ "token": "x&y=z", "server": "https://agentes.tail1234.ts.net" }).to_string()).is_none());
         assert!(phone_link_of("not json").is_none());
+        // A code of another shape is left out; the links stay.
+        for code in [json!("k7qm-2xpa"), json!("K7QM2XPA"), json!("K7QM-2XPA\n"), json!("<b>-1234"), json!(12345678)] {
+            let body = json!({ "token": token, "code": code, "server": "https://agentes.tail1234.ts.net" }).to_string();
+            let link = phone_link_of(&body).unwrap();
+            assert!(link.get("code").is_none(), "{code}");
+            assert!(link["signIn"].as_str().unwrap().ends_with(&format!("#token={token}")));
+        }
     }
 
     #[test]

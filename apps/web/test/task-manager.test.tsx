@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setupDom } from "@agenteschat/ui/testing/dom";
@@ -23,7 +23,9 @@ import type {
 import { keys, TASK_MANAGER_POLL_MS } from "@agenteschat/client";
 import { formatTime } from "@agenteschat/client/lib/format";
 import { usageWhenShort } from "@agenteschat/client/lib/plan-usage";
+import { applyStyles, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { appCss } from "./app-css";
 import {
   ADA_ID,
   ATLAS_ID,
@@ -1102,7 +1104,7 @@ describe("an agent's tasks beside its DM", () => {
     expect(calls.every((c) => c.args[2] === false)).toBe(true);
     expect(pill.closest(".channel__header")).toBeTruthy();
     expect(pill.getAttribute("aria-expanded")).toBe("false");
-    // The words on a computer; on a phone (tasks.css) the counts alone, so her name keeps the header's room.
+    // The words on a computer; on a phone, or in a header short of room, the counts alone (its `data-form`).
     expect(pill.querySelector(".tm-pill__words")?.textContent).toBe(PILL);
     expect(pill.querySelector(".tm-pill__count")?.textContent).toBe("31");
     await click(pill);
@@ -1138,6 +1140,47 @@ describe("an agent's tasks beside its DM", () => {
     await act(async () => fireEvent.keyDown(window, { key: "Escape" }));
     expect(screen().queryByRole("complementary", { name: "Tarefas de Ada" })).toBeNull();
     expect(stopCalls(state)).toEqual([]);
+  });
+
+  test("a header short of room: the AI's button says its model, then its mark, then the pill its counts", async () => {
+    const onPlan = () => {
+      const state = withDm({ taskManager: busy() });
+      const ada = state.agents.find((a) => a.id === ADA_ID);
+      if (ada) ada.brain = { kind: "claude_code", model: "Sonnet", computer: "MacBook" };
+      return state;
+    };
+    // No layout here: the glyphs share the name's row only in the form `room` says (a header's width, made up).
+    let room = (line: Element) => line.querySelector(".channel__brain")?.getAttribute("data-form") === "model";
+    const box = (top: number, height: number) =>
+      ({ top, bottom: top + height, left: 0, right: 300, width: 300, height, x: 0, y: top, toJSON() {} }) as DOMRect;
+    const rect = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const line = this.parentElement;
+      if (!line?.classList.contains("channel__line")) return box(0, 0);
+      return this.classList.contains("dm-who") ? box(0, 44) : box(room(line) ? 6 : 52, 32);
+    });
+    try {
+      await open(onPlan(), `dm/agent/${ADA_ID}`);
+      const brain = () => document.querySelector(".channel__header .channel__brain") as HTMLElement;
+      const words = () => brain().querySelector(".mp-label__text") as HTMLElement;
+      // The model alone, the whole line in its tip.
+      expect(brain().getAttribute("data-form")).toBe("model");
+      expect(words().textContent).toBe("Sonnet");
+      expect(words().getAttribute("data-tip-whole")).toBe("Sonnet pelo plano do Claude");
+      expect(words().hasAttribute("data-tip-cut")).toBe(true);
+      cleanup();
+
+      room = (line) => line.querySelector(".tm-pill")?.getAttribute("data-form") === "counts";
+      await open(onPlan(), `dm/agent/${ADA_ID}`);
+      // Its maker's mark alone, its words still there for a screen reader; the pill's counts, named by its words.
+      expect(brain().getAttribute("data-form")).toBe("mark");
+      expect(words().textContent).toBe("Sonnet pelo plano do Claude");
+      expect(words().hasAttribute("data-tip-cut")).toBe(true);
+      const pill = screen().getByRole("button", { name: PILL });
+      expect(pill.getAttribute("data-form")).toBe("counts");
+      expect(pill.querySelector(".tm-pill__count")?.getAttribute("data-tip-whole")).toBe(PILL);
+    } finally {
+      rect.mockRestore();
+    }
   });
 
   test("a card: Passos opens its steps in place, Parar stops it; Parar todas confirms in the foot", async () => {
@@ -1776,12 +1819,15 @@ describe("why a task waits", () => {
         taskManager: view([
           waiting("r1", "Aprovar o envio do relatório", undefined, null, { status: "waiting_approval", routine }),
           waiting("r2", "Montar o relatório da semana", undefined, null, { status: "running", routine }),
+          waiting("r3", "Ler os e-mails da manhã", undefined, null, { status: "waiting_approval", background: false }),
         ]),
       }),
       "task-manager",
     );
     const asks = rowOf("Aprovar o envio do relatório");
     const works = rowOf("Montar o relatório da semana");
+    await act(async () => fireEvent.click(agentToggle("Ada")));
+    const alone = rowOf("Ler os e-mails da manhã");
     for (const row of [asks, works]) {
       expect(row.dataset.look).toBe("flat");
       expect(row.querySelector(".tm-cell--name .tm-mark")).toBeNull();
@@ -1791,12 +1837,23 @@ describe("why a task waits", () => {
     expect(asks.querySelector(".tm-cell--state > .tm-mark .rq-wait")).not.toBeNull();
     expect(works.querySelector(".tm-cell--state > .tm-mark")).toBeNull();
     expect(works.querySelector(".tm-cell--name .ac-avatar--running")).not.toBeNull();
-    const css = readFileSync(join(import.meta.dir, "../src/pages/task-manager.css"), "utf8");
-    const narrow = css.slice(css.indexOf("@container tm (max-width: 760px)"));
-    expect(narrow).toContain('.tm-row:not(.tm-row--agent, .tm-row--ended, [data-look="flat"]) > .tm-cell--state,');
-    expect(narrow).toMatch(
-      /\.tm-row\[data-look="flat"\] \{\s*grid-template-columns: minmax\(0, 1fr\) auto auto var\(--tm-act\);/,
-    );
+    // With no room for the columns a row its agent leads keeps that cell; one that tells its agent apart drops it.
+    const css = await appCss("pages/task-manager.css");
+    // Faded out it would still take its room from the words.
+    const takesRoom = (el: Element) => styleOf(el, "display") !== "none";
+    const states = () => [asks, works, alone].map((row) => takesRoom(row.querySelector(".tm-cell--state") as Element));
+    const wide = applyStyles(css, { container: 1000 });
+    expect(states()).toEqual([true, true, true]);
+    wide();
+    const narrow = applyStyles(css, { container: 760 });
+    expect(states()).toEqual([true, true, false]);
+    // The mark shows by itself there: the words beside it go.
+    const parts = [...(asks.querySelector(".tm-cell--state") as HTMLElement).children];
+    expect(parts.map((el) => [el.matches(".tm-mark"), takesRoom(el)])).toEqual([
+      [false, false],
+      [true, true],
+    ]);
+    narrow();
   });
 
   test("a paused conversation says how long it has been paused, never a clock of days", async () => {

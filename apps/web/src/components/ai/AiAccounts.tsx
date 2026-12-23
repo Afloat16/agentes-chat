@@ -16,6 +16,7 @@ import {
 import { computerNameOf } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames } from "@agenteschat/client/lib/format";
+import { holderOf } from "@agenteschat/client/lib/plan-usage";
 import { isPlanId, planOf, signInProviderOf } from "@agenteschat/client/lib/plans";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
@@ -292,7 +293,7 @@ function HeldNote({ account, appealUrl }: { account: AiHubAccount; appealUrl: st
       setBusy(false);
     }
   };
-  const maker = account.provider ? (planOf(account.provider)?.label ?? "Claude") : "Claude";
+  const maker = holderOf(account);
   return (
     <SettingNote
       icon="alert"

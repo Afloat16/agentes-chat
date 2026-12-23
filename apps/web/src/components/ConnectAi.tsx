@@ -169,7 +169,7 @@ export function ConnectAiDialog(props: ConnectAiDialogProps) {
       {...(request.provider ? { provider: request.provider } : {})}
       poll={props.poll}
       onClose={props.onClose}
-      {...(props.settingUp ? {} : { onPairComputer: props.onPairComputer })}
+      onPairComputer={props.onPairComputer}
     />
   );
 }
@@ -591,7 +591,6 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
       search: { tab: "accounts" },
     });
   };
-  const toComputers = settingUp ? undefined : onPairComputer;
   const keySelect = mayAddKey && !keySaved && !failed && (
     <ProviderKeySelect
       value={draft.provider}
@@ -627,7 +626,7 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
         gates={bareGates}
         mayAddKey={mayAddKey}
         onKey={() => setPicked("key")}
-        onComputer={toComputers}
+        onComputer={onPairComputer}
         onDone={() => {
           void qc.invalidateQueries({ queryKey: keys.aiAccounts(org.id) });
           done();
@@ -663,7 +662,7 @@ function ConnectAiFlow({ request, poll, settingUp, onClose, onConnected, onPairC
           setPicked("key");
           setLogin(null);
         }}
-        onComputer={toComputers}
+        onComputer={onPairComputer}
         {...(team
           ? {
               // Any agent may be passed over, the last too; the end then says why it stayed without an AI.

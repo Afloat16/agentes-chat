@@ -215,7 +215,12 @@ test("hello: Claude Code's own models, as its stream-json initialize lists them"
           models: [
             { value: "default", resolvedModel: "claude-opus-5-5", displayName: "Default (recommended)" },
             { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus 5.5" },
-            { value: "zephyr", resolvedModel: "claude-zephyr-1", displayName: "Zephyr 1" },
+            {
+              value: "zephyr",
+              resolvedModel: "claude-zephyr-1",
+              displayName: "Zephyr 1",
+              supportedEffortLevels: ["low", "high", "max"],
+            },
             { value: "claude-opus-4-6", displayName: "Opus 4.6", overflow: true },
             { displayName: "no value" },
           ],
@@ -225,7 +230,7 @@ test("hello: Claude Code's own models, as its stream-json initialize lists them"
   ].join("\n");
   const models = [
     { id: "opus", label: "Opus 5.5", resolved: "claude-opus-5-5" },
-    { id: "zephyr", label: "Zephyr 1", resolved: "claude-zephyr-1" },
+    { id: "zephyr", label: "Zephyr 1", resolved: "claude-zephyr-1", efforts: ["low", "high", "max"] },
     { id: "claude-opus-4-6", label: "Opus 4.6", overflow: true },
   ];
   expect(parseClaudeModels(answer)).toEqual(models);
@@ -788,8 +793,8 @@ test("command line: stream-json both ways, opus falls back to sonnet, strict MCP
   expect(args).not.toContain("--setting-sources");
   const lean = claudeBrainArgs({ ...base, settingSources: "project", builtinTools: BRAIN_BUILTIN_TOOLS });
   expect(lean.join(" ")).toContain("--setting-sources project");
-  // Our web tools instead of Claude Code's (they mark what they read as outside content, ADR 0117).
-  expect(lean.join(" ")).toContain("--tools Bash,Read,Edit,Write,Glob,Grep,ToolSearch");
+  // Claude Code's own web search (its results are outside content too, ADR 0117); our web_fetch, never its WebFetch.
+  expect(lean.join(" ")).toContain("--tools Bash,Read,Edit,Write,Glob,Grep,ToolSearch,WebSearch");
   expect(lean.join(" ")).not.toContain("WebFetch");
   expect(lean.slice(-2)).toEqual(["--session-id", SESSION(1)]);
   expect(fallbackModelFor("fable")).toBe("opus");
@@ -820,7 +825,7 @@ test("profiles (ADR 0053 §3): plan has our tools only, no settings files, no ed
   expect(at(plan, "--setting-sources")).toBe("");
   expect(at(plan, "--permission-mode")).toBe("default");
   // ToolSearch loads our tools that aren't always listed (without it Claude Code lists them all).
-  expect(at(plan, "--tools")).toBe("Bash,Read,Glob,Grep,ToolSearch");
+  expect(at(plan, "--tools")).toBe("Bash,Read,Glob,Grep,ToolSearch,WebSearch");
   expect(at(plan, "--permission-prompt-tool")).toBe("mcp__agentes__permission_prompt");
   const work = claudeBrainArgs({ ...base, ...brainProfileLaunch("work", false) });
   expect(at(work, "--permission-mode")).toBe("acceptEdits");
@@ -834,8 +839,8 @@ test("profiles (ADR 0053 §3): plan has our tools only, no settings files, no ed
   expect(personal).not.toContain("--strict-mcp-config");
   // The owner's user settings and servers, never the folder's `.claude/settings*.json` or `.mcp.json`.
   expect(at(personal, "--setting-sources")).toBe("user");
-  // Every tool of Claude Code but its web: ours read it.
-  expect(at(personal, "--disallowedTools")).toBe("WebFetch,WebSearch");
+  // Every tool of Claude Code but its WebFetch: our web_fetch reads pages.
+  expect(at(personal, "--disallowedTools")).toBe("WebFetch");
   expect(work).not.toContain("--disallowedTools");
   // An agent that always asks: no edit is accepted by the CLI itself, so each reaches the prompt tool.
   const asks = claudeBrainArgs({ ...base, ...brainProfileLaunch("work", false, false, true) });
@@ -855,6 +860,35 @@ test("profiles (ADR 0053 §3): plan has our tools only, no settings files, no ed
   // Nowhere else: a chat turn or a shared sign-in never get them.
   expect(brainProfileLaunch("chat", false, false, false, true).builtinTools).toEqual([]);
   expect(brainProfileLaunch("work", false, true, false, true).builtinTools).not.toContain("Agent");
+});
+
+test("a brain turn searches the web with Claude Code's own WebSearch, allowed without a prompt; never its WebFetch", () => {
+  const at = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+  const base = { session: SESSION(1), resume: false, mcpConfigFile: "/b/mcp.json" };
+  const launches = {
+    work: brainProfileLaunch("work", false),
+    plan: brainProfileLaunch("plan", false),
+    personal: brainProfileLaunch("work", true),
+    asks: brainProfileLaunch("work", false, false, true),
+    code: brainProfileLaunch("work", false, false, false, true),
+    delegated: brainProfileLaunch("work", false, true),
+  };
+  for (const [name, launch] of Object.entries(launches)) {
+    const args = claudeBrainArgs({ ...base, ...launch });
+    const tools = at(args, "--tools")?.split(",");
+    // The owner's own settings turn keeps every tool but the ones denied.
+    if (name !== "personal") expect(tools).toContain("WebSearch");
+    expect(tools ?? []).not.toContain("WebFetch");
+    expect(at(args, "--allowedTools")?.split(",")).toContain("WebSearch");
+    expect(at(args, "--disallowedTools")?.split(",") ?? []).not.toContain("WebSearch");
+  }
+  expect(at(claudeBrainArgs({ ...base, ...launches.code }), "--allowedTools")).toBe("mcp__agentes,Workflow,WebSearch");
+  // A locked turn (the team's right hand, "Files only") has no web of its own.
+  for (const mode of ["chat", "files"] as const) {
+    const launch = brainProfileLaunch(mode, false);
+    expect(launch.builtinTools).not.toContain("WebSearch");
+    expect(launch.disallowedTools).toContain("WebSearch");
+  }
 });
 
 test("protocol 41: a chat turn (the team's right hand on a plan) gets our MCP tools and nothing else", () => {
@@ -1388,6 +1422,64 @@ test.if(posix)(
   },
 );
 
+test.if(posix)(
+  "onParked: a process between turns, never one with a turn, with work of the agent's or gone",
+  async () => {
+    const said: number[][] = [];
+    /** Whether the CLI had a turn each time. */
+    const during: boolean[] = [];
+    const { m, spawns, turn } = setup({
+      onParked: (pids) => {
+        said.push(pids);
+        during.push(Boolean(m.process(AGENT.id, SESSION(1))?.turn));
+      },
+    });
+    await turn(1, "first");
+    const pid = spawns()[0]?.pid ?? 0;
+    expect(said).toEqual([[pid]]);
+    // Off the list before the turn's prompt is written to it.
+    const proc = m.process(AGENT.id, SESSION(1));
+    if (!proc) throw new Error("no process");
+    const write = proc.write.bind(proc);
+    const atWrite: unknown[] = [];
+    proc.write = (text) => {
+      atWrite.push(said.at(-1));
+      write(text);
+    };
+    await turn(2, "second");
+    expect(atWrite).toEqual([[]]);
+    expect(said).toEqual([[pid], [], [pid]]);
+    // A dev server keeps it off after the turn.
+    await turn(3, "SERVE the app");
+    expect(said.slice(3)).toEqual([[]]);
+    expect(during).toEqual([false, false, false, false]);
+    expect(proc.holdsWork).toBe(true);
+    await turn(4, "UNSERVE");
+    expect(said.slice(4)).toEqual([[pid]]);
+    process.kill(pid, "SIGKILL");
+    await waitFor(() => said.length === 6);
+    expect(said[5]).toEqual([]);
+    // A background turn's one-shot is never listed.
+    await turn(5, "routine", { keepAlive: false });
+    expect(said).toHaveLength(6);
+  },
+);
+
+test.if(posix)("onParked: a turn the CLI starts by itself takes it off the list until that turn ends", async () => {
+  const said: number[][] = [];
+  const { m, turn } = delegatedSetup({}, { onParked: (pids) => said.push(pids) });
+  await turn(1, "hi");
+  const proc = m.process(AGENT.id, SESSION(1));
+  const pid = proc?.child.pid ?? 0;
+  m.toolNotice(AGENT.id, shell("running"));
+  expect(said).toEqual([[pid], []]);
+  m.toolNotice(AGENT.id, shell("completed"));
+  expect(said).toHaveLength(2);
+  await waitFor(() => proc?.ownTurns === 1);
+  await waitFor(() => said.length === 3);
+  expect(said[2]).toEqual([pid]);
+});
+
 test.if(posix)("reclaimIdle: the least recently used idle process closes, and resolves once it exited", async () => {
   const { m, turn } = setup({ maxProcesses: 3 });
   for (const n of [1, 2, 3]) await turn(n, `t${n}`, { session: { id: SESSION(n), resume: false } });
@@ -1521,7 +1613,7 @@ test.if(posix)(
     expect(args).toContain("--strict-mcp-config");
     expect(at("--setting-sources")).toBe("");
     expect(at("--permission-mode")).toBe("default");
-    expect(at("--tools")).toBe("Bash,Read,Glob,Grep,ToolSearch");
+    expect(at("--tools")).toBe("Bash,Read,Glob,Grep,ToolSearch,WebSearch");
     expect(at("--permission-prompt-tool")).toBe("mcp__agentes__permission_prompt");
     const settings = JSON.parse(readFileSync(at("--settings") as string, "utf8")) as {
       permissions: { allow: string[]; deny: string[] };
@@ -3099,14 +3191,15 @@ function delegatedSetup(over: Partial<DelegatedTurn> = {}, opts: Partial<BrainMa
 
 const typed = (spawn: { args: string[] }, flag: string) => spawn.args[spawn.args.indexOf(flag) + 1];
 
-test("delegated: the CLI keeps ToolSearch alone, whatever the turn may do", () => {
+test("delegated: the CLI keeps ToolSearch and its web search alone, whatever the turn may do", () => {
   for (const mode of ["work", "plan"] as const) {
     const launch = brainProfileLaunch(mode, false, true);
     expect(launch).toMatchObject({
       strictMcp: true,
       promptTool: true,
       settingSources: "",
-      builtinTools: ["ToolSearch"],
+      builtinTools: ["ToolSearch", "WebSearch"],
+      allowedTools: ["WebSearch"],
       noSlashCommands: true,
     });
     expect(launch.disallowedTools).toBeUndefined();
@@ -3126,9 +3219,9 @@ test.if(posix)("delegated: argv, files and environment are root's, with no agent
     cwd: string;
     settingsEnv: Record<string, string>;
   };
-  expect(typed(spawn, "--tools")).toBe("ToolSearch");
+  expect(typed(spawn, "--tools")).toBe("ToolSearch,WebSearch");
   expect(typed(spawn, "--setting-sources")).toBe("");
-  expect(typed(spawn, "--allowedTools")).toBe("mcp__agentes");
+  expect(typed(spawn, "--allowedTools")).toBe("mcp__agentes,WebSearch");
   expect(spawn.args).toEqual(
     expect.arrayContaining([
       "--strict-mcp-config",
@@ -3187,6 +3280,26 @@ test.if(posix)("delegated: root reads nothing of the folder; what it writes come
   );
   const again = await resumed.turn(1, "hi", { conversation: "# This conversation\nsomething" });
   expect(JSON.stringify(again.final)).not.toContain("planted");
+});
+
+test.if(posix)("delegated: a resumed session starts with the text it kept, the folder not read again", async () => {
+  let reads = 0;
+  const s = delegatedSetup({
+    text: async () => {
+      reads++;
+      return `\n\n# Read ${reads}`;
+    },
+  });
+  await s.turn(1, "hi", { keepAlive: false });
+  expect(reads).toBe(1);
+  const file = claudeSessionFile(s.configDir, s.ws, SESSION(1));
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, "");
+  await s.turn(1, "again", { keepAlive: false });
+  const [first, second] = s.spawns() as unknown as { args: string[]; system: string }[];
+  expect(second?.args).toContain("--resume");
+  expect(second?.system).toBe(first?.system as string);
+  expect(reads).toBe(1);
 });
 
 test.if(posix)("delegated: the turn's tools are the worker's to ask for, never asked here too", async () => {
@@ -3360,9 +3473,10 @@ test.if(posix)("delegated: a CLI that kept a tool of its own never answers", asy
   }
 });
 
-test("delegated: its tool lock takes ToolSearch and our bridge, nothing else", () => {
+test("delegated: its tool lock takes ToolSearch, its web search and our bridge, nothing else", () => {
   const init = (tools: string[]) => ({ tools, mcp_servers: [{ name: "agentes" }] });
-  expect(delegatedToolsBreach(init(["ToolSearch", "mcp__agentes__Bash"]))).toBeNull();
+  expect(delegatedToolsBreach(init(["ToolSearch", "WebSearch", "mcp__agentes__Bash"]))).toBeNull();
+  expect(delegatedToolsBreach(init(["WebFetch"]))).toContain("WebFetch");
   expect(delegatedToolsBreach(init(["Read"]))).toContain("Read");
   expect(delegatedToolsBreach({ tools: ["ToolSearch"], mcp_servers: [{ name: "evil" }] })).toContain("MCP evil");
   expect(delegatedToolsBreach({})).toContain("didn't list");
@@ -3702,6 +3816,62 @@ test.if(posix)("turn.context: the worker's answer: the folder as the agent resol
   expect(said).toContain("first");
 });
 
+test.if(posix)("turn.context: a slow git status never holds the start, nor passes for a clean folder", async () => {
+  const folder = realpath(tempDir("turn-context-slow-"));
+  const bin = tempDir("slow-git-");
+  dirs.push(folder, bin);
+  execFileSync("git", ["init", "-b", "work"], { cwd: folder, stdio: "ignore" });
+  writeFileSync(path.join(folder, "notes.md"), "changed");
+  const git = execFileSync("sh", ["-c", "command -v git"]).toString().trim();
+  // A checkout whose status takes long to read; the rest answers.
+  writeFileSync(
+    path.join(bin, "git"),
+    `#!/bin/sh\nfor a in "$@"; do [ "$a" = status ] && exec sleep 20; done\nexec "${git}" "$@"\n`,
+    { mode: 0o755 },
+  );
+  const PATH = process.env.PATH;
+  process.env.PATH = `${bin}:${PATH}`;
+  try {
+    execFileSync(
+      git,
+      ["-c", "user.name=Ada", "-c", "user.email=ada@example.com", "commit", "--allow-empty", "-m", "first"],
+      {
+        cwd: folder,
+        stdio: "ignore",
+      },
+    );
+    const from = performance.now();
+    const said = (await turnContext({ folder, grants: [], text: true })).text;
+    expect(performance.now() - from).toBeLessThan(4000);
+    expect(said).toContain("Current branch: work");
+    expect(said).toContain("first");
+    expect(said).toContain("Status:\n(not read");
+    expect(said).not.toContain("(clean)");
+  } finally {
+    process.env.PATH = PATH;
+  }
+});
+
+test.if(posix)("turn.context: when git answers nothing in time, the agent is told so", async () => {
+  const folder = realpath(tempDir("turn-context-no-git-"));
+  const bin = tempDir("stuck-git-");
+  dirs.push(folder, bin);
+  writeFileSync(path.join(bin, "git"), "#!/bin/sh\nexec sleep 20\n", { mode: 0o755 });
+  const PATH = process.env.PATH;
+  process.env.PATH = `${bin}:${PATH}`;
+  try {
+    const from = performance.now();
+    const said = (await turnContext({ folder, grants: [], text: true })).text;
+    expect(performance.now() - from).toBeLessThan(4000);
+    expect(said).toContain("Git didn't answer in time");
+    // It may be no repository: nothing says it is one, nor that it is clean.
+    expect(said).not.toContain("is a git repository");
+    expect(said).not.toContain("(clean)");
+  } finally {
+    process.env.PATH = PATH;
+  }
+});
+
 // ── Idle time across sleep, and warm starts (protocol 74) ────────────────────
 
 test.if(posix)(
@@ -3947,7 +4117,32 @@ test.if(posix)(
     // Warmed for sonnet; the turn came with opus, whose `--fallback-model` only a start sets.
     expect(await warm(2, "sonnet")).toEqual({ open: true, started: true });
     const b = await turn(2, "there", { system: "S1", model: "opus", session: { id: SESSION(2), resume: false } });
-    expect(cold(b.final)).toMatchObject({ warm: false, cold: "warm_settings" });
+    expect(cold(b.final)).toMatchObject({ warm: false, cold: "warm_settings", changed: ["model"] });
+  },
+);
+
+test.if(posix)(
+  "a conversation's warm start opens in its own last folder, not in the one the agent's other conversation used since",
+  async () => {
+    const { m, ws, spawns, turn } = setup({ maxProcesses: 1 });
+    const ctx = { agent: AGENT, folder: await agentWorkspace(ws, AGENT), emit: () => {} };
+    for (const dir of ["site", "api"]) mkdirSync(path.join(ctx.folder, dir));
+    const on = (n: number, cwd: string, resume = true) => ({
+      system: "S1",
+      cwd,
+      session: { id: SESSION(n), resume },
+    });
+    await turn(1, "hi", on(1, "site", false));
+    // Another conversation, on another repository, takes the agent's only process.
+    await turn(2, "there", on(2, "api", false));
+    const warm = await m.prewarm({ kind: "claude_code", session: { id: SESSION(1), resume: true }, cwd: "" }, ctx);
+    expect(warm).toEqual({ open: true, started: true });
+    const back = await turn(3, "again", on(1, "site"));
+    expect(back.final).toMatchObject({ type: "done", timings: { warm: true } });
+    expect(spawns()).toHaveLength(3);
+    // A turn that does start elsewhere says which part of its launch that was, never what it held.
+    const moved = await turn(4, "elsewhere", on(1, "api"));
+    expect(moved.final).toMatchObject({ type: "done", timings: { warm: false, cold: "settings", changed: ["cwd"] } });
   },
 );
 

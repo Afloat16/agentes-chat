@@ -222,6 +222,7 @@
     "view": {
       "title": "Pokaż rozmowy",
       "sections": "Sekcje",
+      "sectors": "Działy",
       "dms": "Wiadomości bezpośrednie",
       "channels": "Kanały"
     },
@@ -429,8 +430,6 @@
     "stopped": {
       "by": "{{name}} zatrzymał(a) tutaj",
       "plain": "Zatrzymano tutaj",
-      "limit": "Osiągnięto limit kroków",
-      "stuck": "Zatrzymano, bo praca utknęła",
       "continue": "Kontynuuj",
       "failed": "Nie udało się kontynuować. Spróbuj ponownie."
     },
@@ -480,6 +479,22 @@
     "uploadFailed": "Nie udało się wysłać pliku.",
     "doubleTapHint": "Stuknij dwa razy = 👍",
     "react": "Zareaguj",
+    "hold": {
+      "more": "Więcej",
+      "moreReactions": "Więcej reakcji",
+      "seePhotos_one": "Zobacz {{count}} zdjęcie",
+      "seePhotos_few": "Zobacz {{count}} zdjęcia",
+      "seePhotos_many": "Zobacz {{count}} zdjęć",
+      "seePhotos_other": "Zobacz {{count}} zdjęcia",
+      "seeVideos_one": "Zobacz {{count}} film",
+      "seeVideos_few": "Zobacz {{count}} filmy",
+      "seeVideos_many": "Zobacz {{count}} filmów",
+      "seeVideos_other": "Zobacz {{count}} filmu",
+      "seeAll_one": "Zobacz {{count}}",
+      "seeAll_few": "Zobacz wszystkie {{count}}",
+      "seeAll_many": "Zobacz wszystkie {{count}}",
+      "seeAll_other": "Zobacz wszystkie {{count}}"
+    },
     "attach": {
       "remove": "Usuń {{name}}",
       "waiting": "{{name}}, czeka na wysłanie",
@@ -1017,6 +1032,10 @@
       "routine_paused_few": "Rutyny wstrzymane",
       "routine_paused_many": "Rutyny wstrzymane",
       "routine_paused_other": "Rutyny wstrzymane",
+      "routine_script_one": "Rutyna stała się nawykiem",
+      "routine_script_few": "Rutyny stały się nawykami",
+      "routine_script_many": "Rutyny stały się nawykami",
+      "routine_script_other": "Rutyny stały się nawykami",
       "routine_stalled_one": "Rutyna czeka na komputer",
       "routine_stalled_few": "Rutyny czekają na komputer",
       "routine_stalled_many": "Rutyny czekają na komputer",
@@ -1247,8 +1266,11 @@
       "apps": "aplikacje AI, MCP",
       "computers": "urządzenia, maszyny, komputer, telefon",
       "storage": "pliki, S3, przechowywanie",
+      "captcha": "captcha, weryfikacja, przeglądarka, HTTPS, limit",
       "import": "eksport, import, migracja",
-      "audit": "dziennik, historia"
+      "audit": "dziennik, historia",
+      "contact": "pomoc, wsparcie, kontakt, pytanie, czat",
+      "feedback": "błąd, problem, pomysł, sugestia, zgłoś"
     }
   },
   "homeLayout": {
@@ -1319,6 +1341,9 @@
     "edit": "Edytuj",
     "status": "Status",
     "workspace": "Przestrzeń robocza",
+    "help": "Pomoc",
+    "helpCenter": "Centrum pomocy",
+    "whatsNew": "Co nowego",
     "workspaceMore_one": "Jeszcze {{count}}",
     "workspaceMore_few": "Jeszcze {{count}}",
     "workspaceMore_many": "Jeszcze {{count}}",
@@ -1422,6 +1447,7 @@
     "sendCopy": "Wyślij kopię",
     "savePhotos": "Zapisz w Zdjęciach",
     "drive": "Zobacz w Drive",
+    "showInChat": "Pokaż w rozmowie",
     "saved": "Zapisano w Zdjęciach",
     "photosDenied": "Brak dostępu do Zdjęć",
     "photosDeniedSub": "Zezwól na niego w Ustawieniach, żeby zapisywać zdjęcia.",
@@ -1435,6 +1461,27 @@
     "next": "Następne zdjęcie",
     "noPreviewTitle": "Brak podglądu",
     "noPreview": "Ten plik nie otwiera się w aplikacji. Wyślij go do innej aplikacji, żeby go otworzyć.",
+    "album": {
+      "photos_one": "{{count}} zdjęcie",
+      "photos_few": "{{count}} zdjęcia",
+      "photos_many": "{{count}} zdjęć",
+      "photos_other": "{{count}} zdjęcia",
+      "videos_one": "{{count}} film",
+      "videos_few": "{{count}} filmy",
+      "videos_many": "{{count}} filmów",
+      "videos_other": "{{count}} filmu",
+      "both": "{{photos}}, {{videos}}",
+      "videoOf": "Film {{index}} z {{count}}",
+      "saveAll_one": "Zapisz w Zdjęciach",
+      "saveAll_few": "Zapisz wszystkie {{count}} w Zdjęciach",
+      "saveAll_many": "Zapisz wszystkie {{count}} w Zdjęciach",
+      "saveAll_other": "Zapisz wszystkie {{count}} w Zdjęciach",
+      "saving": "Zapisywanie w Zdjęciach…",
+      "savedAll_one": "Zapisano w Zdjęciach",
+      "savedAll_few": "Zapisano {{count}} w Zdjęciach",
+      "savedAll_many": "Zapisano {{count}} w Zdjęciach",
+      "savedAll_other": "Zapisano {{count}} w Zdjęciach"
+    },
     "video": {
       "play": "Odtwórz",
       "pause": "Wstrzymaj",
@@ -2554,7 +2601,7 @@
       "toolsHowOwner": "Dotknij narzędzia, żeby je włączyć lub wyłączyć.",
       "agents": "Agenci",
       "seeScreen": "Zobacz ekran",
-      "specs": "{{cpus}} CPU · {{memoryGb}} GB · dysk {{diskGb}} GB",
+      "specs": "{{cpus}} CPU · {{memoryGb}} GB · {{storage}} miejsca",
       "folders": "Foldery",
       "toolsOn_one": "{{count}} włączone",
       "toolsOn_few": "{{count}} włączone",
@@ -2582,7 +2629,7 @@
       "browserOnly": "Tylko {{sites}}",
       "browserHelping": "Osoba ma kontrolę",
       "version": "Wersja",
-      "disk": "Dysk"
+      "disk": "Miejsce na dane"
     },
     "import": {
       "preparing": "Przygotowywanie pliku…",
@@ -3034,7 +3081,10 @@
       "share1": "Zespół",
       "share2": "Osobisty",
       "share3": "Firma",
-      "share4": "Darmowy"
+      "share4": "Darmowy",
+      "customUnit": "dni",
+      "customCaption": "Rekord: {record} dni",
+      "customButton": "Wyzeruj"
     },
     "formatAuto": "{{name}} wybiera najlepszą",
     "newWidget": {
@@ -3527,7 +3577,9 @@
     "on": "Włączone",
     "codeText": "Wyślij wiadomość, która się tam otworzy, a potem wróć tutaj.",
     "openFailed": "Nie udało się otworzyć {{surface}} na tym telefonie. Zamiast tego wyślij tam kod poniżej.",
-    "orType": "Albo wyślij tam ten kod"
+    "orType": "Albo wyślij tam ten kod",
+    "appCodeText": "Zaloguj się przez {{surface}} na stronie, która się otworzy, a potem wróć tutaj.",
+    "appOpenFailed": "Nie udało się otworzyć strony na tym telefonie. Spróbuj ponownie albo połącz z komputera."
   },
   "arrival": {
     "ai": {
@@ -3590,6 +3642,12 @@
     "liveHere_few": "Trwa tu rozmowa z {{count}} osobami",
     "liveHere_many": "Trwa tu rozmowa z {{count}} osobami",
     "liveHere_other": "Trwa tu rozmowa z {{count}} osoby",
+    "liveIn_one": "Trwa rozmowa z {{count}} osobą",
+    "liveIn_few": "Trwa rozmowa z {{count}} osobami",
+    "liveIn_many": "Trwa rozmowa z {{count}} osobami",
+    "liveIn_other": "Trwa rozmowa z {{count}} osoby",
+    "inElsewhere": "Jesteś w tej rozmowie na innym urządzeniu",
+    "inElsewhereHome": "Jesteś w rozmowie na innym urządzeniu",
     "minimize": "Zminimalizuj rozmowę",
     "openChat": "Otwórz czat",
     "mute": "Wycisz",
@@ -3601,15 +3659,18 @@
     "leave": "Opuść",
     "captionsOn": "Pokaż napisy",
     "captionsOff": "Ukryj napisy",
-    "inviteAgent": "Zaproś agenta",
-    "inviteTitle": "Zaproś agenta do rozmowy",
+    "inviteAgent": "Zaproś",
+    "inviteTitle": "Zaproś do rozmowy",
     "you": "Ty",
     "speaking": "{{name}} mówi",
     "chip": {
       "thinking": "Myśli",
+      "working": "Pracuje",
       "ringing": "Dzwoni",
-      "joining": "{{name}} zaraz dołączy"
+      "joining": "{{name}} zaraz dołączy",
+      "sharing": "Udostępnia ekran"
     },
+    "watchScreen": "Zobacz ekran: {{name}}",
     "connecting": "Łączenie",
     "reconnecting": "Ponowne łączenie",
     "micBlocked": "Twój mikrofon jest zablokowany, więc nikt cię nie słyszy. Zezwól na niego w Ustawieniach.",
@@ -3626,9 +3687,13 @@
     "decline": "Odrzuć",
     "answer": "Odbierz",
     "endedTitle": "Rozmowa zakończona",
+    "endedRemoved": "Usunięto cię z rozmowy.",
     "endedIdle": "Rozmowa zakończyła się po dłuższej ciszy.",
     "endedLength": "Trwała {{time}}.",
     "endedOther": "Wszyscy opuścili rozmowę.",
+    "movedTitle": "Na innym urządzeniu",
+    "movedText": "Dołączono do tej rozmowy na innym urządzeniu.",
+    "joinHere": "Dołącz tutaj",
     "failedTitle": "Nie udało się połączyć",
     "failedText": "Sprawdź połączenie i zadzwoń ponownie.",
     "close": "Zamknij",
@@ -3646,6 +3711,10 @@
       "minutes_few": "{{count}} minuty",
       "minutes_many": "{{count}} minut",
       "minutes_other": "{{count}} minuty",
+      "seconds_one": "{{count}} sekunda",
+      "seconds_few": "{{count}} sekundy",
+      "seconds_many": "{{count}} sekund",
+      "seconds_other": "{{count}} sekundy",
       "actionItems": "Kolejne kroki",
       "decisions": "Decyzje",
       "summary": "Podsumowanie",
@@ -3660,11 +3729,44 @@
       "open": "Otwórz podsumowanie",
       "tabRecap": "Podsumowanie",
       "tabTranscript": "Transkrypcja",
+      "shareText": "Udostępnij jako tekst",
+      "shareCsv": "Udostępnij jako CSV",
       "noTranscript": "Ta rozmowa nie ma transkrypcji",
       "missing": "Otwórz podsumowanie z jego wiadomości na czacie",
       "writing": "Piszę podsumowanie",
       "failed": "Nie udało się napisać podsumowania",
       "readTranscript": "Przeczytaj transkrypcję"
+    },
+    "recording": {
+      "record": "Nagrywaj",
+      "stop": "Zatrzymaj nagrywanie",
+      "starting": "Uruchamianie nagrywania",
+      "mark": "Nagrywanie",
+      "markSaid": "Nagrywanie, {{time}}",
+      "confirmTitle": "Nagrać tę rozmowę?",
+      "confirmText": "Wszyscy w rozmowie dostaną powiadomienie i zobaczą, że trwa nagrywanie. Wideo zostanie zapisane w tej konwersacji.",
+      "toast": {
+        "youStarted": "Rozpoczęto nagrywanie",
+        "started": "{{name}} rozpoczyna nagrywanie",
+        "youStopped": "Zatrzymano nagrywanie",
+        "stopped": "{{name}} zatrzymuje nagrywanie",
+        "stoppedOther": "Nagrywanie zostało zatrzymane",
+        "callEnded": "Nagrywanie zostało zatrzymane: rozmowa się zakończyła",
+        "limit": "Nagrywanie zostało zatrzymane po osiągnięciu limitu 3 godzin",
+        "noStart": "Nagrywanie się nie rozpoczęło. Spróbuj ponownie za minutę.",
+        "recorder": "Nagrywanie zostało zatrzymane: rejestrator zawiódł. Uruchom je ponownie, aby dalej nagrywać.",
+        "disk": "Nagrywanie zostało zatrzymane: na serwerze nagrań zabrakło miejsca. Spróbuj później.",
+        "beingRecorded": "Ta rozmowa jest nagrywana"
+      },
+      "cardTitle": "Nagranie rozmowy",
+      "saving": "Zapisywanie nagrania",
+      "download": "Pobierz",
+      "failed": {
+        "recorder": "Rejestrator się zatrzymał, więc ta rozmowa nie ma wideo.",
+        "upload": "Nie udało się zapisać wideo w Drive.",
+        "disk": "Na serwerze nagrań zabrakło miejsca, więc ta rozmowa nie ma wideo.",
+        "storage": "Magazyn plików workspace’u odrzucił wideo. Administrator może to sprawdzić w Ustawienia › Magazyn."
+      }
     },
     "voice": {
       "title": "Głos i rozmowy",

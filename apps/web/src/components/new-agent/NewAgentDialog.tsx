@@ -720,7 +720,12 @@ export function NewAgentDialog({
       if (managesAgents) {
         const chosen: Record<string, Level> = {};
         for (const item of items) {
-          if (!item.def || item.custom) continue;
+          // A custom server isn't on the card: it keeps the level its proposal gave it, else `createAgent`'s write.
+          if (!item.def || item.custom) {
+            const line = reviewing ? proposed?.access.find((a) => a.connectionId === item.id) : undefined;
+            if (line) chosen[`connector:${item.id}`] = line.level;
+            continue;
+          }
           chosen[`connector:${item.id}`] = draft.apps[item.def.id] ?? "none";
         }
         if (Object.keys(chosen).length > 0) await savePart(failures, () => saveLevels(api, org.id, agent.id, chosen));

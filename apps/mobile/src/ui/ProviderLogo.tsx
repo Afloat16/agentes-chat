@@ -18,6 +18,7 @@ const sizeOf = (size: LogoSize | "row") => (size === "row" ? ROW : LOGO_SIZES[si
 
 /** The phone's own copies of the image marks (assets/images/brands/README.md). */
 const MARK_IMAGES: Partial<Record<MarkId, number>> = {
+  maestri: require("../../assets/images/brands/maestri.png"),
   gemini: require("../../assets/images/brands/gemini.png"),
   soniox: require("../../assets/images/brands/soniox.png"),
   vscode: require("../../assets/images/brands/vscode.png"),

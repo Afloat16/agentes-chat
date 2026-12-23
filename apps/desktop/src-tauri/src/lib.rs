@@ -14,6 +14,7 @@ mod app_icon;
 mod app_layer;
 mod background;
 mod bench;
+mod call_float;
 mod cache;
 mod cookies;
 mod cover;
@@ -30,6 +31,7 @@ mod notch;
 mod oauth_relay;
 mod prepare;
 mod problem_report;
+mod programs;
 mod runners;
 #[cfg(target_os = "windows")]
 mod seen;
@@ -104,6 +106,15 @@ fn is_sign_in_url(url: &str) -> bool {
 /// The app's own builds ("Download version …" in Updates), whichever server it opens.
 fn is_app_download(url: &str) -> bool {
     url.starts_with("https://app.agentes.chat/api/desktop/download/")
+}
+
+/// The phone app's pages in the stores (Settings › Server on this computer › Use on another device, packages/client
+/// lib/phone-apps.ts `phoneStores`): Google Play's page of the app, and an invitation to the iPhone app's beta.
+fn is_phone_store(url: &str) -> bool {
+    url == "https://play.google.com/store/apps/details?id=chat.agentes.app"
+        || url
+            .strip_prefix("https://testflight.apple.com/join/")
+            .is_some_and(|code| (4..=16).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
 /// The help pages on the docs site ("Which one to choose?", "How folders work"), whichever server it opens:
@@ -315,7 +326,8 @@ pub(crate) fn begin_quit(app: AppHandle) {
     leave(app, false);
 }
 
-/// Quitting, or (`again`) reopening: once, the windows go at once, the children stop, then the app exits or opens anew.
+/// Quitting, or (`again`) reopening: once, the windows go at once (on a Mac the Dock icon with them), the children
+/// stop, then the app exits or opens anew.
 fn leave(app: AppHandle, again: bool) {
     let runners = app.state::<Runners>();
     if runners.is_quitting() {
@@ -329,6 +341,7 @@ fn leave(app: AppHandle, again: bool) {
             let _ = window.hide();
         }
     }
+    background::leaving(&app);
     std::thread::spawn(move || {
         stop_children(&app);
         if again {
@@ -440,7 +453,12 @@ pub(crate) fn open_link(app: &AppHandle, url: &str) -> Result<(), String> {
     if url.len() > 4096 || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("not a link the app opens".into());
     }
-    if is_sign_in_url(url) || is_app_download(url) || is_help_page(url) {
+    if is_sign_in_url(url)
+        || is_app_download(url)
+        || is_help_page(url)
+        || is_phone_store(url)
+        || programs::is_program_page(url)
+    {
         return app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string());
     }
     let page: Url = url.parse().map_err(|_| "not a URL")?;
@@ -825,6 +843,7 @@ pub fn run() {
         .manage(dock::Dock::default())
         .manage(menus::MenuParts::default())
         .manage(window_state::LastSaved::default())
+        .manage(call_float::Floating::default())
         .manage(prepare::Resumed::default())
         .manage(UpdateDownload::default())
         // Each command is marked as it starts: a main thread that stops answering is logged with it (health.rs).
@@ -861,6 +880,7 @@ pub fn run() {
             deep_link::link_take,
             deep_link::pair_link_info,
             local_server::local_server_status,
+            programs::app_programs,
             local_server::local_server_install,
             local_server::local_server_cancel,
             local_server::local_server_start,
@@ -874,6 +894,7 @@ pub fn run() {
             local_server::local_server_backups_set,
             local_server::local_server_restore,
             local_server::local_server_erase,
+            local_server::local_server_new_folder,
             local_server::keep_running,
             local_server::open_system_settings,
             local_server::local_server_diagnostics,
@@ -916,6 +937,7 @@ pub fn run() {
             prepare::screen_access,
             prepare::screen_request,
             prepare::disk_access,
+            prepare::accessibility_access,
             prepare::network_ask,
             prepare::privacy_open,
             prepare::setup_state_get,
@@ -1184,6 +1206,12 @@ mod tests {
         assert!(!is_help_page("https://agentes.chat/docsx"));
         assert!(!is_help_page("https://agentes.chat/pricing"));
         assert!(!is_help_page("https://agentes.chat/a/b/docs/x"));
+        assert!(is_phone_store("https://play.google.com/store/apps/details?id=chat.agentes.app"));
+        assert!(is_phone_store("https://testflight.apple.com/join/f5QtGMkg"));
+        assert!(!is_phone_store("https://play.google.com/store/apps/details?id=chat.agentes.app.evil"));
+        assert!(!is_phone_store("https://play.google.com/store/apps/details?id=com.example.other"));
+        assert!(!is_phone_store("https://testflight.apple.com/join/f5QtGMkg/../x"));
+        assert!(!is_phone_store("https://testflight.apple.com.evil.com/join/f5QtGMkg"));
     }
 
     #[cfg(unix)]

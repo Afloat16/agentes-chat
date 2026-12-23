@@ -26,6 +26,7 @@ import { aiChoiceRows } from "@agenteschat/client/lib/ai-choice";
 import {
   brainPickOptions,
   newPlanAccountOption,
+  ownSignInOption,
   planAccountOption,
   planAccountOptionOf,
 } from "@agenteschat/client/lib/brain-picker";
@@ -495,10 +496,11 @@ function useNewAgentThinks(d: NewAgentDraft) {
   // "Conectar uma IA" from the card (the same screens as Settings, for the agents I create): a plan account that
   // wasn't among the choices when it opened is what the agent thinks with, over a pick made before; nothing new keeps
   // the pick.
-  const ownPlan = planAccountOption(brainOptions);
+  const ownPlan = planAccountOption(brainOptions) ?? ownSignInOption(brainOptions, aiAccounts.data?.computers);
   const askedPlan = d.accountId ? planAccountOptionOf(brainOptions, d.accountId) : undefined;
   const connectedHere = optionsBefore ? newPlanAccountOption(brainOptions, optionsBefore) : undefined;
-  // No last setup to start from: a plan account of mine that can think for it (one connected before I had an agent).
+  // No last setup to start from: a plan account of mine that can think for it (one connected before I had an agent),
+  // else a computer of mine whose Claude Code or Codex is signed in on its own.
   const pick = connectedHere ? null : aiPick;
   const chosen = connectedHere ?? (pick ? null : (askedPlan ?? (proposed || start ? null : (ownPlan ?? null))));
   const thinks = pick
@@ -775,7 +777,14 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
             joined.map((ch) => ({ channelId: ch.id })),
           ),
         );
-      const grants = Object.fromEntries(granted.map((i) => [`connector:${i.id}`, apps[i.id] as Level]));
+      // Every connected app comes on with it (`createAgent`): a catalog app the card doesn't give goes to none, as the
+      // web's card does, and so does any app the card holds at none (a custom server a proposal listed, turned off).
+      const grants = Object.fromEntries([
+        ...(managesAgents
+          ? items.filter((i) => (i.def && !i.custom) || i.id in apps).map((i) => [`connector:${i.id}`, "none"])
+          : []),
+        ...granted.map((i) => [`connector:${i.id}`, apps[i.id] as Level]),
+      ]) as Record<string, Level>;
       if (Object.keys(grants).length > 0) await savePart(failures, () => saveLevels(api, orgId, agent.id, grants));
       const list = library.data ?? [];
       if (list.length > 0)

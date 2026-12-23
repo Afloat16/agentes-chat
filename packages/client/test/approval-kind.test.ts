@@ -4,14 +4,17 @@ import { LOCALE_CODES } from "@agenteschat/i18n/locale";
 import { QueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import i18next from "i18next";
-import { ApiError, type Approval, type ApprovalEmail, cacheApproval, keys } from "../src/index";
+import { ApiError, type Approval, type ApprovalEmail, type ApproveAlwaysOff, cacheApproval, keys } from "../src/index";
 import {
   aheadPhase,
+  alwaysOffAtLevel,
   approvalEndedAt,
   approvalRisk,
   approvalTraits,
   approveAlwaysOffered,
   emailTitleWords,
+  PLAN_ANSWER_TOOL,
+  planAskOf,
 } from "../src/lib/approval-kind";
 import { approvalOriginShort } from "../src/lib/approval-origin";
 import {
@@ -31,6 +34,8 @@ import {
   approvalWaitsFor,
   approveAlwaysHint,
   approveAlwaysLabel,
+  approveAlwaysOffWhy,
+  approveAlwaysSeveralHint,
   approveAlwaysWords,
   askKindWords,
   decisionOutcome,
@@ -240,6 +245,30 @@ describe("an approval's title", () => {
   const en = lang("en");
   const comment = { tool: "add_issue_comment", params: {}, email: null, connector: "github" };
 
+  test("a plan ask names whom it would answer and whose plan, in the reader's language", () => {
+    const ask = {
+      tool: PLAN_ANSWER_TOOL,
+      title: "Answer Bia Example with Nora Example's plan",
+      email: null,
+      params: { accountId: "a1", personId: "u1", personName: "Bia Example", ownerName: "Nora Example", plan: "Claude" },
+    };
+    expect(planAskOf(ask)).toEqual({
+      personId: "u1",
+      personName: "Bia Example",
+      ownerName: "Nora Example",
+      plan: "Claude",
+    });
+    expect(planAskOf(comment as never)).toBeNull();
+    expect(approvalTitle(en, ask)).toBe("Answer Bia Example with Nora Example's plan");
+    expect(approvalTitle(pt, ask)).toBe("Responder Bia Example com o plano de Nora Example");
+    // A routine's run asks for its creator, and its title names the routine.
+    const routine = { ...ask, origin: { kind: "routine" as const, routineId: "r1", routineName: "Weekly digest" } };
+    expect(approvalTitle(en, routine)).toBe("Run the routine “Weekly digest” for Bia Example with Nora Example's plan");
+    expect(approvalTitle(pt, routine)).toBe(
+      "Rodar a rotina «Weekly digest» para Bia Example com o plano de Nora Example",
+    );
+  });
+
   test("a server title that is only the tool's name reads as the tool in words, bare or after the connector", () => {
     // A tool the catalog knows, by its words (`tool-labels.ts`).
     expect(approvalTitle(pt, { ...comment, title: "GitHub: add_issue_comment" })).toBe("Comentar numa issue");
@@ -264,6 +293,11 @@ describe("an approval's title", () => {
         params: { method: "deploy", owner: "acme", repo: "app" },
       }),
     ).toBe("Rodar deploy em acme/app");
+    const edit = { tool: "github_update_pull_request", title: "GitHub: update_pull_request" };
+    const body = { owner: "acme", repo: "app", pull_number: 128, body: "What changes" };
+    expect(approvalTitle(pt, { ...merge, ...edit, params: body })).toBe("Atualizar a descrição do PR #128");
+    const code = { tool: "run_code", connector: null, title: "Run python code", params: { language: "python" } };
+    expect(approvalTitle(pt, { ...merge, ...code })).toBe("Executar um comando");
   });
 
   test("what the server named in English reads in the person's words", () => {
@@ -649,10 +683,117 @@ describe('"Sempre nesta rotina" on a routine\'s card', () => {
   test("a send counts: it is a routine's job, and the server already left out what never is", () => {
     expect(approveAlwaysOffered(card)).toBe(true);
     expect(approveAlwaysOffered({ ...card, canDecide: false })).toBe(false);
+    expect(approveAlwaysOffered({ ...card, tool: PLAN_ANSWER_TOOL })).toBe(false);
     expect(approveAlwaysOffered({ ...card, status: "approved" })).toBe(false);
     // Plain "Aprovar sempre" shows wherever the server offers it, on a send too.
     expect(approveAlwaysOffered({ ...card, approveAlways: { tool: "t", actions: [] } })).toBe(true);
     expect(approveAlwaysOffered({ ...card, approveAlways: null })).toBe(false);
+  });
+});
+
+describe("why Aprovar sempre is off for this person (ADR 0273, addendum of 2026-12-16)", () => {
+  const words = async (code: "pt-BR" | "en") => {
+    const i18n = i18next.createInstance();
+    await i18n.init({ lng: code, resources, interpolation: { escapeValue: false } });
+    return i18n.t.bind(i18n) as unknown as TFunction;
+  };
+  const kind = { tool: "notes_create_page", actions: [] };
+  const card = (approveAlwaysOff: ApproveAlwaysOff | null) =>
+    ({ status: "pending", canDecide: true, approveAlways: kind, approveAlwaysOff }) as const;
+
+  test("offered: no reason, and the choice shows", async () => {
+    const pt = await words("pt-BR");
+    expect(approveAlwaysOffered(card(null))).toBe(true);
+    expect(approveAlwaysOffWhy(pt, card(null), "Theo")).toBeNull();
+  });
+
+  test("off for this person: faint, with the server's reason in their words", async () => {
+    const [pt, en] = await Promise.all([words("pt-BR"), words("en")]);
+    // The server offered a kind, yet it would refuse this person: the choice must not show as offered.
+    expect(approveAlwaysOffered(card("cover"))).toBe(false);
+    expect(approveAlwaysOffWhy(pt, card("level"), "Theo")).toBe("Theo está em Sempre perguntar.");
+    expect(approveAlwaysOffWhy(en, card("level"), "Theo")).toBe("Theo is set to Always ask.");
+    expect(approveAlwaysOffWhy(pt, card("cover"), "Theo")).toBe("Cobrindo alguém, você aprova só desta vez.");
+    expect(approveAlwaysOffWhy(pt, card("owner"), "Theo")).toBe("Theo mudou de dono depois de pedir.");
+    expect(approveAlwaysOffWhy(pt, { ...card("once"), tool: "request_permission" }, "Theo")).toBe(
+      "O acesso fica ativo até ser revogado.",
+    );
+    const reasons: ApproveAlwaysOff[] = ["level", "mail", "outside", "asked", "once", "cover", "owner"];
+    for (const t of [pt, en]) {
+      for (const off of reasons) expect(approveAlwaysOffWhy(t, card(off), "Theo")).not.toMatch(/approval\.|\{\{/);
+    }
+  });
+
+  test("a card that names who decides says who; without their names, this time only", async () => {
+    const pt = await words("pt-BR");
+    const approvers = { label: "Diretoria", requestedByUserId: "bia", requesterDecides: false };
+    expect(approveAlwaysOffWhy(pt, { ...card("named"), approvers }, "Theo")).toBe(
+      "Aprovar sempre é só para Diretoria.",
+    );
+    expect(approveAlwaysOffWhy(pt, card("named"), "Theo")).toBe("Este pedido vale só desta vez.");
+  });
+
+  test("a server from before the reason: not offered reads as this time only, offered reads as offered", async () => {
+    const pt = await words("pt-BR");
+    expect(approveAlwaysOffWhy(pt, { approveAlways: null }, "Theo")).toBe("Este pedido vale só desta vez.");
+    expect(approveAlwaysOffWhy(pt, { approveAlways: kind }, "Theo")).toBeNull();
+    expect(approveAlwaysOffered({ status: "pending", canDecide: true, approveAlways: kind })).toBe(true);
+  });
+
+  test("on a card of several, a kind says how many it approves now; a narrower one says exactly what", async () => {
+    const pt = await words("pt-BR");
+    expect(approveAlwaysSeveralHint(pt, { approveAlways: kind }, 0, "Theo")).toBe(
+      "Aprova este e os próximos, com qualquer valor.",
+    );
+    expect(approveAlwaysSeveralHint(pt, { approveAlways: kind }, 1, "Theo")).toBe(
+      "Aprova os 2 e os próximos, com qualquer valor.",
+    );
+    const narrower = [
+      { approveAlways: { tool: "command", actions: ["gh issue create"] } },
+      { approveAlways: { tool: "request_branch_push", actions: ["acme/app:ana/fix"] } },
+      { approveAlways: { ...kind, routineId: "r1" } },
+    ];
+    for (const one of narrower) {
+      expect(approveAlwaysSeveralHint(pt, one, 1, "Theo")).toBe(approveAlwaysHint(pt, one, "Theo"));
+    }
+  });
+
+  test("its agent's new level: always asking turns it off with why, asking less turns it on again", () => {
+    // Always asking: off with `level`, a reason the server says first stays.
+    expect(alwaysOffAtLevel(card(null), "always").approveAlwaysOff).toBe("level");
+    expect(alwaysOffAtLevel(card("cover"), "always").approveAlwaysOff).toBe("cover");
+    // Asking less: on again, unless it is off for another reason.
+    expect(alwaysOffAtLevel(card("level"), "risky").approveAlwaysOff).toBeNull();
+    expect(alwaysOffAtLevel(card("owner"), "never").approveAlwaysOff).toBe("owner");
+    // One asked with no kind keeps the reason it was given; a decided one, another person's and an unmoved agent stay.
+    const asked = { ...card("level"), approveAlways: null };
+    expect(alwaysOffAtLevel(asked, "risky")).toBe(asked);
+    const decided = { ...card(null), status: "approved" as const };
+    const notMine = { ...card(null), canDecide: false };
+    const unmoved = card(null);
+    expect(alwaysOffAtLevel(decided, "always")).toBe(decided);
+    expect(alwaysOffAtLevel(notMine, "always")).toBe(notMine);
+    expect(alwaysOffAtLevel(unmoved, undefined)).toBe(unmoved);
+  });
+
+  test("a channel's event keeps the reader's own reason; their own event or read replaces it", () => {
+    const qc = new QueryClient();
+    const mine = {
+      id: "a1",
+      status: "pending",
+      canDecide: true,
+      approveAlways: kind,
+      approveAlwaysOff: "cover",
+    } as unknown as Approval;
+    qc.setQueryData(keys.approvals("o1"), [mine]);
+    // The channel's copy knows nobody: it says nothing of who decides.
+    cacheApproval(qc, "o1", { ...mine, canDecide: false, approveAlwaysOff: null });
+    expect(qc.getQueryData<Approval[]>(keys.approvals("o1"))?.[0]).toMatchObject({
+      canDecide: true,
+      approveAlwaysOff: "cover",
+    });
+    cacheApproval(qc, "o1", { ...mine, approveAlwaysOff: null });
+    expect(qc.getQueryData<Approval[]>(keys.approvals("o1"))?.[0]?.approveAlwaysOff).toBeNull();
   });
 });
 

@@ -40,7 +40,12 @@ describe("Pensa com: the brain by its maker's mark", () => {
     expect(drawn(line({ kind: "codex", model: "GPT-6 Sol" }))).toBe("openai");
     expect(drawn(line({ kind: "claude_code", model: "GLM-5.3", provider: "zai" }))).toBe("zai");
     expect(drawn(line({ kind: "claude_code", model: "Kimi K3", provider: "kimi" }))).toBe("kimi");
-    expect(line({ kind: "model", model: null })).toEqual({ text: "Claude Sonnet 5.5", kind: "agent", mark: null });
+    expect(line({ kind: "model", model: null })).toEqual({
+      text: "Claude Sonnet 5.5",
+      short: null,
+      kind: "agent",
+      mark: null,
+    });
     // A plan this phone has no mark for yet still shows (its initial), never another maker's mark.
     expect(line({ kind: "claude_code", model: "x", provider: "newplan" }).mark).toBe("newplan");
     expect(markOf("newplan")).toBeNull();
@@ -126,21 +131,12 @@ describe("the marks as the phone draws them", () => {
     expect(pt("connectAi.key.create", { provider: "OpenRouter" })).toBe("Crie a sua chave de API OpenRouter");
   });
 
-  test("Command Code's key step carries the same line, naming Command Code", async () => {
-    const cc = PROVIDERS.find((p) => p.id === "commandcode");
-    const hint = cc && keyStepHint(cc);
-    expect(hint).toBe("connectAi.key.privacy");
-    const en = await translator("en");
-    expect(en(hint ?? "", { provider: cc?.label })).toBe(
-      "Command Code passes what your agents send to the company that makes or hosts the model, under Command Code's privacy terms and settings.",
-    );
-  });
-
   test("an image mark has no shapes: ProviderLogo draws the phone's own copy of the web's file", async () => {
     const images = Object.entries(PROVIDER_MARKS).flatMap(([id, mark]) =>
       "image" in mark ? [{ id, image: mark.image }] : [],
     );
     expect(images).toEqual([
+      { id: "maestri", image: "/brands/maestri.png" },
       { id: "soniox", image: "/brands/soniox.png" },
       { id: "gemini", image: "/brands/gemini.png" },
       { id: "vscode", image: "/brands/vscode.png" },

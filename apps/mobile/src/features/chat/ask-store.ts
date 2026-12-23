@@ -1,4 +1,6 @@
 import type { Message } from "@agenteschat/client";
+import { actionCardOf } from "@agenteschat/client/lib/action-cards";
+import { messageProposalCards } from "@agenteschat/client/lib/proposals";
 
 /**
  * The requests waiting in a conversation, without React Native, so they are unit-tested: which wait on the person,
@@ -55,6 +57,8 @@ const NO_DOCK: DockState = { entries: [], front: null, folded: false, flash: 0 }
 export interface AwayAsk {
   ask: PendingAsk;
   more: number;
+  /** Supplied by the screen when the matching progress card is also loaded here. */
+  workTitle?: string;
 }
 
 /** What the screen measures of a request's card: where it sits in the window (a React Native view has it). */
@@ -78,6 +82,7 @@ export class AskStore {
   private listeners = new Set<() => void>();
   private watchers = new Set<() => void>();
   private dock: DockState = NO_DOCK;
+  private elsewhere: readonly { messageId: string; id: string }[] = [];
   private chosen: string | null = null;
   private folded = false;
   private flash = 0;
@@ -98,6 +103,12 @@ export class AskStore {
   };
 
   getDock = () => this.dock;
+
+  /** Cards without a row in this list share the same steps and fold as the local cards. */
+  setElsewhere(entries: readonly { messageId: string; id: string }[]) {
+    this.elsewhere = entries;
+    this.publishDock();
+  }
 
   /** Whether a card of these requests is drawn in the dock, so its message keeps a stub in its place. */
   docked(ids: readonly string[]): boolean {
@@ -142,21 +153,27 @@ export class AskStore {
   }
 
   private publishDock() {
-    if (!this.docks) return;
+    if (!this.docks && !this.elsewhere.length && !this.dock.entries.length) return;
     const byMessage = new Map<string, { order: number; ids: string[] }>();
-    for (const ask of this.asks.values()) {
-      const e = byMessage.get(ask.messageId);
-      if (e) {
-        e.ids.push(ask.id);
-        e.order = Math.min(e.order, ask.order);
-      } else byMessage.set(ask.messageId, { order: ask.order, ids: [ask.id] });
+    if (this.docks) {
+      for (const ask of this.asks.values()) {
+        const e = byMessage.get(ask.messageId);
+        if (e) {
+          e.ids.push(ask.id);
+          e.order = Math.min(e.order, ask.order);
+        } else byMessage.set(ask.messageId, { order: ask.order, ids: [ask.id] });
+      }
     }
     const entries = [...byMessage]
       .sort(([, a], [, b]) => a.order - b.order)
       .map(([messageId, { ids }]) => ({ messageId, ids }));
+    for (const { messageId, id } of this.elsewhere) {
+      if (!byMessage.has(messageId) && !this.settled.has(id)) entries.push({ messageId, ids: [id] });
+    }
     const before = this.dock;
     // A new message asks: the dock opens to show it. The one in front was answered: the one after it comes forward.
-    if (entries.some((e) => !before.entries.some((b) => b.messageId === e.messageId))) this.folded = false;
+    if (entries.some((e) => !before.entries.some((b) => b.messageId === e.messageId && b.ids[0] === e.ids[0])))
+      this.folded = false;
     if (this.chosen !== null && !entries.some((e) => e.messageId === this.chosen)) {
       const at = before.entries.findIndex((e) => e.messageId === this.chosen);
       const next = before.entries.slice(at + 1).find((e) => entries.some((n) => n.messageId === e.messageId));
@@ -238,7 +255,8 @@ export class AskStore {
   /** Answered here: gone at once, before the server's own update arrives. */
   settle(id: string) {
     this.settled.add(id);
-    this.drop(id);
+    if (this.asks.has(id)) this.drop(id);
+    else this.publishDock();
   }
 
   /** A request's card is drawn (`AskCard`); returns the call that takes it back when it goes. */
@@ -295,9 +313,18 @@ export class AskStore {
 
 /**
  * The keys of `meta` a request comes in (what they hold is the probes' to read). A change an agent proposed
- * (`memoryUpdates`, `proposalId`) asks nobody: its review applies it or leaves it out (ADR 0219).
+ * (`memoryUpdates`, `proposalId`) asks the person when it is theirs to make (ADR 0092, amendments of 2026-12-07 and
+ * 2026-12-08).
  */
-const ASK_KEYS = ["approvalId", "question", "secretRequest", "browserHandoff", "actionCard"] as const;
+const ASK_KEYS = [
+  "approvalId",
+  "question",
+  "secretRequest",
+  "browserHandoff",
+  "actionCard",
+  "memoryUpdates",
+  "proposalId",
+] as const;
 
 /**
  * Whether a message may carry a request, by its keys alone: cheap enough to run over every loaded message whenever
@@ -309,6 +336,17 @@ export function mayAsk(m: Pick<Message, "author" | "meta">): boolean {
 }
 
 export { secretRequestOf } from "@agenteschat/client/lib/secret-requests";
+
+/**
+ * The cards of changes a message carries that ask the person to make the rows theirs to make (`ChangeInChat`'s
+ * question): an agent's cards (`meta.memoryUpdates`, an older `meta.proposalId`) and the right hand's card of a
+ * teammate's settings, unless its decision was handed to the right hand (each row is then a card of its own).
+ */
+export function changeCardsOf(meta: Message["meta"]): string[][] {
+  const card = actionCardOf(meta);
+  const settings = card?.kind === "settings_proposal" && !card.delegate ? [card.proposalIds] : [];
+  return [...messageProposalCards(meta), ...settings];
+}
 
 /**
  * How long an approval waits before it expires: the engine's `APPROVAL_TTL_MS`

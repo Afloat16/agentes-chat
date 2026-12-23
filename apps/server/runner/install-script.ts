@@ -3,9 +3,19 @@ import {
   AGENT_BROWSER_VERSION,
   agentBrowserUrl,
   CHROME_NEEDED,
-  CHROMIUM_LINUX,
-  CHROMIUM_NEEDED,
 } from "@agenteschat/adapters/machine-protocol";
+import {
+  CODE_PROGRAMS,
+  DESKTOP_APT_PACKAGES,
+  DESKTOP_PROGRAMS,
+  DESKTOP_USE_PACKAGES,
+  DESKTOP_USE_PROGRAMS,
+  MISSING_PROGRAMS,
+  NO_TERMINAL,
+  REQUIREMENTS,
+  REQUIREMENTS_INCOMPLETE,
+  TOOLS_SUPPORT,
+} from "@agenteschat/setup/src/programs";
 import { TERM_SH } from "@agenteschat/setup/src/term-sh";
 import { DEFAULT_AGENT_UID_RANGE, SYSTEM_RUNNER_HOME } from "./config";
 import { WINDOWS_TASK } from "./service";
@@ -42,26 +52,7 @@ export const RUNNER_BUN_SHA256 = {
   "darwin-aarch64": "c240d7f0ccb90c263a849fcdb09b7ee62630d921348ed6aafda86b9d577bc510",
 } as const;
 
-/**
- * Debian/Ubuntu packages for the agents' screens (`--system --desktop`),
- * installed without recommends: those would add a screen locker nobody can
- * unlock, more daemons, and a set of folders in every agent's home.
- */
-export const DESKTOP_APT_PACKAGES = [
-  "tigervnc-standalone-server",
-  "xauth",
-  "dbus-x11",
-  "xfce4-session",
-  "xfwm4",
-  "xfce4-panel",
-  "xfdesktop4",
-  "xfce4-settings",
-  "thunar",
-  "xfce4-terminal",
-  "adwaita-icon-theme",
-  "elementary-xfce-icon-theme",
-  "fonts-noto-core",
-] as const;
+export { DESKTOP_APT_PACKAGES } from "@agenteschat/setup/src/programs";
 
 /**
  * The desktops' theme (ADR 0058 §15), installed after `DESKTOP_APT_PACKAGES` where apt has it (Debian 12 and
@@ -123,18 +114,11 @@ export const GOOGLE_APT = {
 } as const;
 
 /**
- * `--desktop` on Linux on ARM, where the agents' browser is Debian's Chromium (ADR 0153): hides its own menu entry,
- * as `GOOGLE_APT.desktopEntry` hides Chrome's.
- */
-export const CHROMIUM_DESKTOP_ENTRY = "/usr/local/share/applications/chromium.desktop";
-
-/**
  * `--requirements` (the self-host setup's step, ADR 0153 §6): what it can install, as root, alone. The coding CLIs go
  * to /usr/local/bin, on every agent's PATH in either mode. On a Mac only the coding CLIs, for the person running it,
  * in ~/.local/bin (the runner's PATH there has it, login-path.ts): no root.
  */
-export const REQUIREMENTS = ["browser", "desktop", "claude", "codex"] as const;
-export type Requirement = (typeof REQUIREMENTS)[number];
+export { REQUIREMENTS, type Requirement } from "@agenteschat/setup/src/programs";
 /** Anthropic's installer for Claude Code (it checks what it downloads against its own manifest). */
 export const CLAUDE_INSTALL_URL = "https://claude.ai/install.sh";
 /** The same installer for Windows, in PowerShell: Claude Code's native build into `%USERPROFILE%\.local\bin`. */
@@ -175,14 +159,15 @@ export const CODEX_EXE = "/usr/local/bin/codex";
  * at its browser's first use; one that can't be fetched is left to that first
  * use, warned about), Google Chrome stable from Google's apt repository
  * (`GOOGLE_APT`, its key checked against its fingerprint) when the computer
- * has none, or on arm64, where Google makes no Chrome, Debian's `chromium`
- * (ADR 0153), upgraded every 6 hours by a timer of its own, the launcher at
+ * has none (x86_64 and arm64 alike), upgraded every 6 hours by a timer of its own, the launcher at
  * `SYSTEM_LAUNCHER`, the home
  * `SYSTEM_RUNNER_HOME` (0700) and the root unit (`service install --system`).
  * With `--no-pair` it doesn't connect, with `--no-start` it starts nothing,
  * `--desktop` adds `DESKTOP_APT_PACKAGES` (then `DESKTOP_LOOK_APT_PACKAGES`,
  * `DESKTOP_CJK_APT_PACKAGES` and `DESKTOP_DOCK_APT_PACKAGES`, each in an apt call
- * of its own, where apt has them), and `--agent-uid-range` sets the
+ * of its own, where apt has them), `--no-browser` leaves out agent-browser and
+ * Chrome (a machine too small for browsers: the runner then reports Chrome
+ * missing, as for any computer without it), and `--agent-uid-range` sets the
  * agents' uids (default `DEFAULT_AGENT_UID_RANGE`). Everything runs from
  * `main`, so a download cut short runs nothing.
  *
@@ -207,9 +192,7 @@ export const CODEX_EXE = "/usr/local/bin/codex";
  * self-host setup's simple mode (ADR 0153 §5): this server's computer runs as
  * that user, its agents sharing it. `--requirements LIST` (alone, as root on
  * Linux) installs only what the agents need of `REQUIREMENTS` and stops: the
- * browser (`get_chrome`; on Linux on ARM Debian's Chromium, else Ubuntu's
- * snap), the packages for their screens, and Claude Code and Codex in
- * /usr/local/bin.
+ * browser (`get_chrome`), their screens, apps and coding tools, and Claude Code and Codex in /usr/local/bin.
  *
  * `--link CODE` (any mode, baked in by `/i/<code>`, so `curl -fsSL <publicUrl>/i/<code> | sh` takes no arguments)
  * connects with a connect link's code instead (`agentes-runner pair --link`): the link's maker lets this computer
@@ -224,17 +207,23 @@ export function installScript(publicUrl: string, options: { link?: string } = {}
     .join("\n");
   return `#!/bin/sh
 # agentes.chat runner installer: connects this computer to your organization.
+${TOOLS_SUPPORT}
 # Usage: curl -fsSL <server>/api/machines/install.sh | sh -s -- [--dir DIR] [--no-exec] [--name NAME] [--no-service] [--enroll-file FILE | --link CODE]
 # With a link made under Settings › Devices (the link's maker lets this computer join): curl -fsSL <server>/i/<code> | sh
 # On a Linux server, as root, the runner for the whole computer with each agent as its own user:
-#        curl -fsSL <server>/api/machines/install.sh | sh -s -- --system [--desktop] [--no-pair] [--no-start] [--agent-uid-range FIRST-LAST] [--enroll-file FILE]
+#        curl -fsSL <server>/api/machines/install.sh | sh -s -- --system [--desktop | --no-browser] [--no-pair] [--no-start] [--agent-uid-range FIRST-LAST] [--enroll-file FILE]
 set -eu
 
 SERVER=${server}
 LINK=${shQuote(options.link ?? "")}
 BUN_VERSION=${shQuote(RUNNER_BUN_VERSION)}
+APT_UPDATED=0
 ISOLATION_PACKAGES=${shQuote(ISOLATION_APT_PACKAGES.join(" "))}
 DESKTOP_PACKAGES=${shQuote(DESKTOP_APT_PACKAGES.join(" "))}
+DESKTOP_PROGRAMS=${shQuote(DESKTOP_PROGRAMS.map(([cmd]) => cmd).join(" "))}
+DESKTOP_USE_PACKAGES=${shQuote(DESKTOP_USE_PACKAGES.join(" "))}
+CODE_PROGRAMS=${shQuote(CODE_PROGRAMS.map(([cmd, pkg]) => `${cmd}:${pkg}`).join(" "))}
+AGENT_BINS='/usr/local/bin /usr/bin'
 LOOK_PACKAGES=${shQuote(DESKTOP_LOOK_APT_PACKAGES.join(" "))}
 CJK_PACKAGES=${shQuote(DESKTOP_CJK_APT_PACKAGES.join(" "))}
 DOCK_PACKAGES=${shQuote(DESKTOP_DOCK_APT_PACKAGES.join(" "))}
@@ -244,14 +233,10 @@ AB_URL=${shQuote(agentBrowserUrl("linux-x64"))}
 AB_SHA256_ARM=${shQuote(AGENT_BROWSER_SHA256["linux-arm64"])}
 AB_URL_ARM=${shQuote(agentBrowserUrl("linux-arm64"))}
 CHROME_EXE=${shQuote(GOOGLE_CHROME_LINUX)}
-CHROMIUM_EXE=${shQuote(CHROMIUM_LINUX[0])}
-CHROMIUM_SNAP=${shQuote(CHROMIUM_LINUX[1])}
 CLAUDE_INSTALL_URL=${shQuote(CLAUDE_INSTALL_URL)}
 CLAUDE_EXE=${shQuote(CLAUDE_EXE)}
 CODEX_RELEASES=${shQuote(CODEX_RELEASES)}
 CODEX_EXE=${shQuote(CODEX_EXE)}
-CHROMIUM_DESKTOP=${shQuote(CHROMIUM_DESKTOP_ENTRY)}
-CHROMIUM_NEEDED=${shQuote(CHROMIUM_NEEDED)}
 CHROME_KEY_URL=${shQuote(GOOGLE_APT.key)}
 CHROME_KEY_FPR=${shQuote(GOOGLE_APT.fingerprint)}
 CHROME_KEYRING=${shQuote(GOOGLE_APT.keyring)}
@@ -267,6 +252,7 @@ NO_EXEC=0
 NO_SERVICE=0
 SYSTEM=0
 DESKTOP=0
+NO_BROWSER=0
 NO_PAIR=0
 NO_START=0
 UID_RANGE=""
@@ -295,10 +281,11 @@ sha256() {
 
 usage() {
   printf '%s\\n' "Usage: sh install.sh [--dir DIR] [--no-exec] [--name NAME] [--no-service] [--enroll-file FILE]" \\
-    "       sh install.sh --system [--desktop] [--no-pair] [--no-start] [--agent-uid-range FIRST-LAST] [--enroll-file FILE]" \\
+    "       sh install.sh --system [--desktop | --no-browser] [--no-pair] [--no-start] [--agent-uid-range FIRST-LAST] [--enroll-file FILE]" \\
     "" \\
     "  --system           Linux, as root: the runner for the whole computer, each agent as its own user" \\
     "  --desktop          with --system: also the packages for the agents' screens" \\
+    "  --no-browser       with --system: no browser for the agents (no Google Chrome or agent-browser)" \\
     "  --no-pair          with --system: don't connect it to the server now" \\
     "  --no-start         with --system: install or update without starting or restarting the service" \\
     "  --agent-uid-range  with --system: the uids agent users get (default ${uids})" \\
@@ -306,6 +293,7 @@ usage() {
     "  --server           where this computer reaches the server, if not at $SERVER" \\
     "  --host-token-file  with --system (alone on a Mac, or on Linux as another user): this server's own computer, with HOST_COMPUTER_TOKEN from this file" \\
     "  --requirements     alone, as root on Linux: install only these for the agents (${REQUIREMENTS.join(",")}), then stop" \\
+    "                     tools installs Git, ripgrep, Python 3 and Node.js. Desktop controls (desktop-use) need --system users." \\
     "  --enroll-file      connect with the code issued for this computer in FILE (removed once read), connected before or not" \\
     "  --link             connect with the code of a link made under Settings › Devices (its maker lets this computer join)"
 }
@@ -381,7 +369,7 @@ apt_install() {
   DEBIAN_FRONTEND=noninteractive
   export DEBIAN_FRONTEND
   # A fresh server may be updating itself: wait for its lock instead of failing.
-  apt-get -qq -o DPkg::Lock::Timeout=600 update || true
+  if [ "$APT_UPDATED" = 0 ] && apt-get -qq -o DPkg::Lock::Timeout=600 update; then APT_UPDATED=1; fi
   apt-get -qq -o DPkg::Lock::Timeout=600 install -y --no-install-recommends "$@"
 }
 
@@ -567,6 +555,7 @@ install_chrome() {
   chmod 644 "$CHROME_SOURCES"
   WWW=$(update-alternatives --query x-www-browser 2>/dev/null | sed -n 's/^Value: //p')
   GNOME_WWW=$(update-alternatives --query gnome-www-browser 2>/dev/null | sed -n 's/^Value: //p')
+  APT_UPDATED=0 # The repository was just added.
   apt_install google-chrome-stable || return 1
   if [ -n "$WWW" ]; then update-alternatives --set x-www-browser "$WWW" || true; fi
   if [ -n "$GNOME_WWW" ]; then update-alternatives --set gnome-www-browser "$GNOME_WWW" || true; fi
@@ -590,77 +579,11 @@ update_timer() {
   systemctl enable --now "$TIMER" 2>/dev/null || systemctl enable "$TIMER" || true
 }
 
-# Linux on ARM, where Google makes no Chrome: the agents' browser is Chromium (ADR 0153).
-on_arm_linux() {
-  [ "$(uname -s)" = Linux ] || return 1
-  case "$(uname -m)" in aarch64 | arm64) return 0 ;; esac
-  return 1
-}
-
-# Debian's chromium (the arm64 build Debian keeps patched), upgraded by the same timer as Chrome. The package may make
-# itself the default web browser: the computer's own choice is put back. Ubuntu has no chromium package of its own
-# (apt's only installs the snap): there the snap, which refreshes itself (CHROMIUM_FROM=snap).
-install_chromium() {
-  WWW=$(update-alternatives --query x-www-browser 2>/dev/null | sed -n 's/^Value: //p')
-  GNOME_WWW=$(update-alternatives --query gnome-www-browser 2>/dev/null | sed -n 's/^Value: //p')
-  CHROMIUM_FROM=apt
-  if ! apt_install chromium; then
-    command -v snap >/dev/null 2>&1 || return 1
-    CHROMIUM_FROM=snap
-    snap install chromium || return 1
-    return 0
-  fi
-  if [ -n "$WWW" ]; then update-alternatives --set x-www-browser "$WWW" || true; fi
-  if [ -n "$GNOME_WWW" ]; then update-alternatives --set gnome-www-browser "$GNOME_WWW" || true; fi
-  update_timer chromium Chromium
-}
-
-# The computer's Chromium: Debian's, else the snap.
-chromium_exe() {
-  if [ -x "$CHROMIUM_EXE" ]; then echo "$CHROMIUM_EXE"; elif [ -x "$CHROMIUM_SNAP" ]; then echo "$CHROMIUM_SNAP"; fi
-}
-
-chromium_version() { "$(chromium_exe)" --version 2>/dev/null | sed -n 's/^Chromium \\([0-9.]*\\).*/\\1/p'; }
-
-# get_chrome on Linux on ARM: the computer's Chromium, else Debian's installed with apt (Ubuntu's snap where apt has
-# none).
-get_chromium() {
-  if [ -n "$(chromium_exe)" ]; then
-    V=$(chromium_version)
-    t_step "Chromium\${V:+ $V}, updated by this computer's own updates"
-  elif ! command -v apt-get >/dev/null 2>&1; then
-    t_warn "$CHROMIUM_NEEDED"
-    return 0
-  else
-    if ! t_run "Installing Chromium (Google makes no Chrome for Linux on ARM)" install_chromium; then
-      t_tail "$T_LOG"
-      t_warn "Installing Chromium failed: run this installer again. Until then the agents say their browser isn't installed"
-      return 0
-    fi
-    V=$(chromium_version)
-    if [ "$CHROMIUM_FROM" = snap ]; then
-      t_step "Chromium\${V:+ $V} (snap), updated by snap"
-    else
-      t_step "Chromium\${V:+ $V}, upgraded every 6 hours"
-    fi
-  fi
-  if [ "$DESKTOP" -eq 1 ]; then
-    mkdir -p "$(dirname "$CHROMIUM_DESKTOP")"
-    printf '%s\\n' '[Desktop Entry]' 'Type=Application' 'Name=Chromium' 'Exec=/usr/bin/chromium' 'NoDisplay=true' \\
-      > "$CHROMIUM_DESKTOP"
-    chmod 644 "$CHROMIUM_DESKTOP"
-  fi
-}
-
 chrome_version() { "$CHROME_EXE" --version 2>/dev/null | sed -n 's/^Google Chrome \\([0-9.]*\\).*/\\1/p'; }
 
 # The agents' browser is the computer's Google Chrome: installed when it has none (with apt), never pinned. A key that
 # isn't Google's stops the install; anything else only says so, and each agent says so when it needs its browser.
 get_chrome() {
-  if on_arm_linux && [ ! -x "$CHROME_EXE" ]; then
-    get_chromium
-    return 0
-  fi
   if [ -x "$CHROME_EXE" ]; then
     V=$(chrome_version)
     t_step "Google Chrome\${V:+ $V}, updated by this computer's own updates"
@@ -686,21 +609,57 @@ get_chrome() {
   fi
 }
 
-# Without root nothing installs Chrome: a runner that updates here says what the agents' browser needs (the paths
-# findChrome looks at, but Windows, which has no sh installer; Chromium's too on Linux on ARM).
+# Without root on Linux nothing installs Chrome: a runner that updates there says what the agents' browser needs.
+# Elsewhere the runner installs Google Chrome itself.
 chrome_or_warn() {
-  for EXE in "$CHROME_EXE" "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
-    "$HOME/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; do
-    if [ -x "$EXE" ]; then return 0; fi
+  [ "$(uname -s)" = Linux ] || return 0
+  [ -x "$CHROME_EXE" ] || t_warn "$CHROME_NEEDED"
+}
+
+# The shared part of the agents' PATH. Root's own git, node or Python won't be there for them.
+agent_has() {
+  for D in $AGENT_BINS; do
+    if [ -f "$D/$1" ] && [ -x "$D/$1" ] && [ -n "$(find -L "$D/$1" -perm -001 -print 2>/dev/null)" ]; then return 0; fi
   done
-  if ! on_arm_linux; then
-    t_warn "$CHROME_NEEDED"
-    return 0
+  return 1
+}
+
+# Print only missing packages, preserving e.g. a Node.js installed outside apt.
+missing_packages() {
+  if [ "$1" = tools ]; then
+    for P in $CODE_PROGRAMS; do
+      agent_has "\${P%:*}" || echo "\${P#*:}"
+    done
+  else
+    for P in $DESKTOP_USE_PACKAGES; do
+      case "$P" in
+        ${DESKTOP_USE_PROGRAMS.join(" | ")}) agent_has "$P" || echo "$P" ;;
+        *) [ "$(dpkg-query -W -f='\${db:Status-Status}' "$P" 2>/dev/null)" = installed ] || echo "$P" ;;
+      esac
+    done
   fi
-  for EXE in ${CHROMIUM_LINUX.map(shQuote).join(" ")}; do
-    if [ -x "$EXE" ]; then return 0; fi
-  done
-  t_warn "$CHROMIUM_NEEDED"
+}
+
+program_packages() {
+  GROUP=$1 LABEL=$2
+  # Only the fixed package names above.
+  # shellcheck disable=SC2046
+  set -- $(missing_packages "$GROUP")
+  if [ "$#" -gt 0 ]; then
+    if ! command -v apt-get >/dev/null 2>&1; then
+      t_warn "Install these packages (Debian names) with this computer's package manager: $*"
+      return 1
+    fi
+    t_run "Installing $LABEL: $*" apt_install --no-remove "$@" || {
+      t_tail "$T_LOG"
+      t_warn "Installing $LABEL failed: $*"
+      return 1
+    }
+    # shellcheck disable=SC2046
+    set -- $(missing_packages "$GROUP")
+    if [ "$#" -gt 0 ]; then t_warn "Still missing for $LABEL: $*"; return 1; fi
+  fi
+  t_step "$LABEL"
 }
 
 # --requirements' screens: the packages for the agents' screens alone (no isolation: that is --system's).
@@ -708,14 +667,22 @@ desktop_packages() {
   PACKAGES="$DESKTOP_PACKAGES"
   if ! command -v apt-get >/dev/null 2>&1; then
     t_warn "For the agents' screens, install these packages (Debian names) with this computer's package manager: $PACKAGES"
-    return 0
+    return 1
   fi
   t_run "Installing the packages for the agents' screens" apt_packages || {
     t_tail "$T_LOG"
     t_warn "Installing the packages for the agents' screens failed: run this again"
-    return 0
+    return 1
   }
+  for CMD in $DESKTOP_PROGRAMS; do
+    if ! agent_has "$CMD"; then t_warn "The agents' screens still need $CMD"; return 1; fi
+  done
   t_step "The packages for the agents' screens"
+}
+
+# Check a download before putting it on PATH. A broken executable there would look installed on the next setup.
+cli_version() {
+  VERSION=$("$1" --version 2>/dev/null) && [ -n "$VERSION" ]
 }
 
 # Claude Code for every user (an agent's PATH is /usr/local/bin:/usr/bin:/bin): Anthropic's installer, run in a home
@@ -723,6 +690,7 @@ desktop_packages() {
 # into ~/.local/bin.
 install_claude() {
   command -v bash >/dev/null 2>&1 || return 1
+  mkdir -p "\${CLAUDE_EXE%/*}" || return 1
   CL=$(mktemp -d) || return 1
   if [ "$(uname -s)" = Darwin ]; then
     if download "$CLAUDE_INSTALL_URL" "$CL/install.sh" && bash "$CL/install.sh" && [ -x "$CLAUDE_EXE" ]; then
@@ -734,7 +702,7 @@ install_claude() {
   fi
   if download "$CLAUDE_INSTALL_URL" "$CL/install.sh" && HOME="$CL" CLAUDE_INSTALL_ALLOW_SUDO=1 bash "$CL/install.sh" &&
     BIN=$(readlink -f "$CL/.local/bin/claude") && [ -f "$BIN" ] && cp "$BIN" "$CLAUDE_EXE.new" &&
-    chmod 755 "$CLAUDE_EXE.new" && mv -f "$CLAUDE_EXE.new" "$CLAUDE_EXE"; then
+    chmod 755 "$CLAUDE_EXE.new" && cli_version "$CLAUDE_EXE.new" && mv -f "$CLAUDE_EXE.new" "$CLAUDE_EXE"; then
     rm -rf "$CL"
     return 0
   fi
@@ -777,7 +745,7 @@ install_codex() {
     download "$CODEX_RELEASES/codex-package_SHA256SUMS" "$CX/sums" && SUM=$(codex_sum "$ASSET" "$CX/sums") &&
     [ "$(sha256 "$CX/codex.tar.gz")" = "$SUM" ] && mkdir "$PKG.new" &&
     tar --no-same-owner -xzf "$CX/codex.tar.gz" -C "$PKG.new" && chmod -R go-w "$PKG.new" &&
-    [ -x "$PKG.new/bin/codex" ] && [ -x "$PKG.new/bin/codex-code-mode-host" ] &&
+    [ -x "$PKG.new/bin/codex" ] && [ -x "$PKG.new/bin/codex-code-mode-host" ] && cli_version "$PKG.new/bin/codex" &&
     { { [ ! -e "$PKG" ] && [ ! -L "$PKG" ]; } || mv "$PKG" "$PKG.old"; } && mv "$PKG.new" "$PKG" &&
     ln -sf "$PKG/bin/codex" "$CODEX_EXE.new" && mv -f "$CODEX_EXE.new" "$CODEX_EXE" &&
     { [ "$(uname -s)" != Darwin ] ||
@@ -791,26 +759,35 @@ install_codex() {
 }
 
 # Whether $1 at $2 is whole: a Codex that is a lone file with no codex-code-mode-host beside it (what this installed
-# before) can't run code mode, so it is installed again. A Codex that is a link (this installer's, OpenAI's, npm's) is
-# kept, as is Claude Code.
+# before) can't run code mode. Check our own package's helper too, leaving links from other installers alone.
 cli_whole() {
-  [ "$1" != codex ] || [ -L "$2" ] || [ -x "\${2%/*}/codex-code-mode-host" ]
+  [ "$1" = codex ] || return 0
+  if [ -L "$2" ]; then
+    MANAGED=\${2%/*/*}/lib/codex/bin
+    [ "$(readlink "$2")" != "$MANAGED/codex" ] || [ -x "$MANAGED/codex-code-mode-host" ]
+  else
+    [ -x "\${2%/*}/codex-code-mode-host" ]
+  fi
 }
 
 # $1 (claude or codex) at $2, named $3: kept when it is there whole (it updates itself), else installed with install_$1.
 get_cli() {
-  if [ -x "$2" ] && cli_whole "$1" "$2"; then
-    t_step "$3 $("$2" --version 2>/dev/null | head -n 1 | sed 's/^[^0-9]*//; s/ .*//')"
-    return 0
+  WHERE="" VERSION=""
+  if [ ! -x "$2" ] || ! cli_whole "$1" "$2"; then
+    WHAT="Installing $3"
+    [ ! -x "$2" ] || WHAT="Installing $3 again, whole: it lacked the helpers it starts"
+    if ! t_run "$WHAT" "install_$1"; then
+      t_tail "$T_LOG"
+      t_warn "Installing $3 failed: run this again, or install it yourself"
+      return 1
+    fi
+    WHERE=", in $2"
   fi
-  WHAT="Installing $3"
-  [ ! -x "$2" ] || WHAT="Installing $3 again, whole: it lacked the helpers it starts"
-  if ! t_run "$WHAT" "install_$1"; then
-    t_tail "$T_LOG"
-    t_warn "Installing $3 failed: run this again, or install it yourself"
-    return 0
+  if [ -z "$VERSION" ] && ! cli_version "$2"; then
+    t_warn "$3 is in $2 but didn't start. Check $2 --version"
+    return 1
   fi
-  t_step "$3 $("$2" --version 2>/dev/null | head -n 1 | sed 's/^[^0-9]*//; s/ .*//'), in $2"
+  t_step "$3 $(printf '%s\\n' "$VERSION" | head -n 1 | sed 's/^[^0-9]*//; s/ .*//')$WHERE"
 }
 
 # --requirements: only what the agents need that was asked for, as root on Linux, then stop. The self-host setup runs
@@ -823,6 +800,8 @@ install_requirements() {
   else
     [ "$(id -u)" -eq 0 ] || die "--requirements installs packages: run it as root"
     [ "$(uname -s)" = Linux ] || die "--requirements is for Linux"
+    # The agents must be able to traverse new directories even under root's private umask.
+    umask 022
   fi
   # The list, split on its commas by the shell alone.
   R_LIST="" REST="$REQUIREMENTS,"
@@ -832,24 +811,35 @@ install_requirements() {
   done
   for R in $R_LIST; do
     case "$R" in
-      browser | desktop) [ "$MAC_CLIS" = 0 ] || die "--requirements on a Mac takes claude and codex: not $R" ;;
+      browser | desktop | tools | desktop-use) [ "$MAC_CLIS" = 0 ] || die "--requirements on a Mac takes claude and codex: not $R" ;;
     esac
     case "$R" in
-      browser | claude | codex) ;;
+      browser | claude | codex | tools | desktop-use) ;;
       desktop) DESKTOP=1 ;;
       *) die "--requirements takes ${REQUIREMENTS.join(", ")}: not $R" ;;
     esac
   done
   start_frame
+  FAILED=""
   for R in $R_LIST; do
     case "$R" in
-      browser) get_chrome ;;
-      desktop) desktop_packages ;;
-      claude) get_cli claude "$CLAUDE_EXE" "Claude Code" ;;
-      codex) get_cli codex "$CODEX_EXE" Codex ;;
+      browser)
+        get_chrome
+        if [ ! -x "$CHROME_EXE" ]; then
+          FAILED="$FAILED $R"
+        fi ;;
+      desktop) desktop_packages || FAILED="$FAILED $R" ;;
+      claude) get_cli claude "$CLAUDE_EXE" "Claude Code" || FAILED="$FAILED $R" ;;
+      codex) get_cli codex "$CODEX_EXE" Codex || FAILED="$FAILED $R" ;;
+      tools) program_packages tools "Git, ripgrep, Python 3 and Node.js" || FAILED="$FAILED $R" ;;
+      desktop-use) program_packages desktop-use "Desktop controls" || FAILED="$FAILED $R" ;;
     esac
   done
   t_gap
+  if [ -n "$FAILED" ]; then
+    t_fail "${MISSING_PROGRAMS}$FAILED"
+    exit ${REQUIREMENTS_INCOMPLETE}
+  fi
   t_end Done
 }
 
@@ -895,8 +885,10 @@ install_system() {
   chmod 755 "$SYSTEM_DIR" "$SYSTEM_DIR/bin"
   chmod 700 "$RUNNER_HOME"
   get_bun
-  get_browser
-  get_chrome
+  if [ "$NO_BROWSER" -eq 0 ]; then
+    get_browser
+    get_chrome
+  fi
   get_runner
   set -- service install --system --no-start
   if [ -n "$UID_RANGE" ]; then set -- "$@" --agent-uid-range "$UID_RANGE"; fi
@@ -955,7 +947,7 @@ install_user() {
     if [ -z "$RUNTIME" ] && command -v bun >/dev/null 2>&1; then RUNTIME=$(command -v bun); fi
     if [ -z "$RUNTIME" ] && [ -x "$HOME/.bun/bin/bun" ]; then RUNTIME="$HOME/.bun/bin/bun"; fi
     if [ -n "$RUNTIME" ]; then
-      t_warn "The runner runs on $RUNTIME, so agents get no screens and no terminal on this computer: those need Bun 1.3.5 or newer."
+      t_warn "The runner runs on $RUNTIME, so ${NO_TERMINAL}: those need Bun 1.3.5 or newer."
     fi
   fi
   if [ -z "$RUNTIME" ]; then
@@ -1023,6 +1015,7 @@ main() {
       --no-service) NO_SERVICE=1; shift ;;
       --system) SYSTEM=1; shift ;;
       --desktop) DESKTOP=1; shift ;;
+      --no-browser) NO_BROWSER=1; shift ;;
       --no-pair) NO_PAIR=1; shift ;;
       --no-start) NO_START=1; shift ;;
       --agent-uid-range) need_value "$1" $#; UID_RANGE="$2"; shift 2 ;;
@@ -1089,9 +1082,9 @@ main() {
     [ "$NO_SERVICE" -eq 0 ] || die "--system always installs the service (to leave it stopped, use --no-start)"
     [ -z "$DIR" ] || die "--dir doesn't go with --system: each agent works in its own user's home"
     install_system
-  elif [ "$DESKTOP" -eq 1 ] || [ "$NO_PAIR" -eq 1 ] || [ "$NO_START" -eq 1 ] || [ -n "$UID_RANGE" ] ||
+  elif [ "$DESKTOP" -eq 1 ] || [ "$NO_BROWSER" -eq 1 ] || [ "$NO_PAIR" -eq 1 ] || [ "$NO_START" -eq 1 ] || [ -n "$UID_RANGE" ] ||
     { [ -n "$HOST_TOKEN_FILE" ] && [ "$USER_HOST" -eq 0 ]; }; then
-    die "--desktop, --no-pair, --no-start, --agent-uid-range and --host-token-file go with --system (on a Mac, or on Linux as another user, --host-token-file goes alone)"
+    die "--desktop, --no-browser, --no-pair, --no-start, --agent-uid-range and --host-token-file go with --system (on a Mac, or on Linux as another user, --host-token-file goes alone)"
   else
     [ "$USER_HOST" -eq 0 ] || [ "$NO_SERVICE" -eq 0 ] ||
       die "--host-token-file installs the service: it's how this computer keeps up with the server"

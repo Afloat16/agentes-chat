@@ -544,7 +544,8 @@ export async function setAgentChannels(
   if (found.length !== ids.length) throw new ValidationError("Every channel must belong to this organization");
   const inIt = new Set(current.map((c) => c.id));
   const adding = found.filter((c) => !inIt.has(c.id));
-  if (adding.some((c) => c.kind === "dm")) throw new ValidationError("A direct conversation keeps its participants");
+  if (adding.some((c) => c.kind === "dm"))
+    throw new ValidationError("A direct conversation keeps its participants", "channel.dm_fixed");
   // An agent joins a live file's conversation only when it may work on the file (`admitFileAgents`, ADR 0199 §2).
   if (adding.some((c) => c.kind === "file")) {
     throw new ValidationError(
@@ -680,7 +681,7 @@ export async function updateChannel(
   const name = input.name === undefined ? undefined : await channelNameFor(db, orgId, input.name);
   if (name !== undefined && name !== channel.name) await requireChannelNameFree(db, orgId, name, channelId);
   if (channel.name === "general" && name !== undefined && name !== "general")
-    throw new ValidationError("#general can't be renamed");
+    throw new ValidationError("#general can't be renamed", "channel.general_rename");
   if (channel.kind === "dm") throw new ValidationError("A direct conversation keeps its participants");
   if (input.replyInThreads !== undefined && channel.kind !== "channel")
     throw new ValidationError("Only a channel can reply in threads", "channel.reply_in_threads");
@@ -729,17 +730,17 @@ export async function updateChannel(
         if (!member)
           throw new ValidationError("The responsible agent must be in the channel", "channel.lead_not_member");
       }
-      const [row] = await tx
-        .update(channels)
-        .set({
-          ...(name !== undefined ? { name } : {}),
-          ...(input.topic !== undefined ? { topic: input.topic } : {}),
-          ...(input.replyInThreads !== undefined ? { replyInThreads: input.replyInThreads } : {}),
-          ...(input.leadAgentId !== undefined ? { leadAgentId: input.leadAgentId } : {}),
-          ...access,
-        })
-        .where(eq(channels.id, channelId))
-        .returning();
+      const set = {
+        ...(name !== undefined ? { name } : {}),
+        ...(input.topic !== undefined ? { topic: input.topic } : {}),
+        ...(input.replyInThreads !== undefined ? { replyInThreads: input.replyInThreads } : {}),
+        ...(input.leadAgentId !== undefined ? { leadAgentId: input.leadAgentId } : {}),
+        ...access,
+      };
+      // Nothing to write (a move into a sector alone): Drizzle refuses an empty `set` with "No values to set".
+      const [row] = Object.keys(set).length
+        ? await tx.update(channels).set(set).where(eq(channels.id, channelId)).returning()
+        : await tx.select().from(channels).where(eq(channels.id, channelId));
       return { row, leavers: row ? await dropRoleLeavers(tx, orgId, { channelId, roleIds: dropped }) : [] };
     });
     if (!row) throw new NotFoundError("Channel not found");

@@ -76,6 +76,9 @@ export function ChoicesCard({ id, version }: { id: string; version?: number }) {
           .join(" · "),
       ),
     );
+    const words = by
+      ? t("mobile.chat.question.answered", { name: by, answer: said })
+      : t("mobile.chat.question.answeredByYou", { answer: said });
     return (
       <AskCard
         id={id}
@@ -83,13 +86,15 @@ export function ChoicesCard({ id, version }: { id: string; version?: number }) {
         agentId={a.createdBy.id}
         waitsFor={null}
         lead={questions.map((q) => q.question).join("\n")}
-        answer={{
-          done: true,
-          words: by
-            ? t("mobile.chat.question.answered", { name: by, answer: said })
-            : t("mobile.chat.question.answeredByYou", { answer: said }),
-          time: whenAt(t, i18n.language, answered.at),
-        }}
+        answer={{ done: true, words, time: whenAt(t, i18n.language, answered.at) }}
+        // In a conversation it folds to one line: what was picked for one question, how many for several, as the web's.
+        receipt={
+          questions.length > 1
+            ? by
+              ? t("choices.receiptBy", { name: by, count: questions.length })
+              : t("choices.receipt", { count: questions.length })
+            : words
+        }
       />
     );
   }

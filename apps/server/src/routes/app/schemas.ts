@@ -17,6 +17,7 @@ import {
   WALLPAPER_HUES,
   WALLPAPER_NEUTRALS,
   WALLPAPER_PHOTO_PATH,
+  WIKI_VIEWS,
   WORKSPACE_MODES,
 } from "@agenteschat/engine";
 import { CONTEXT_LIMITS, ENDPOINT_STYLES, MODEL_TIERS, PROVIDER_IDS } from "@agenteschat/providers";
@@ -263,10 +264,17 @@ export const ChatPrefs = z
       description:
         "Always send: a report an agent offers about the app goes with its reply, without asking; absent: it asks.",
     }),
+    approvalCards: z.boolean().optional().openapi({
+      description:
+        "Ask me next time: an agent that never asks still opens a card for an approval its own rules send to this person; absent: it is done at once, with a receipt.",
+    }),
     wallpaper: Wallpaper.optional().openapi({ description: "The background behind every conversation; absent: none." }),
     wallpapers: z.record(z.uuid(), Wallpaper).optional().openapi({
       description:
         "A conversation's own background, by channel id (`PUT`/`DELETE …/channels/{channelId}/wallpaper`); ignored in `PUT …/me/chat`.",
+    }),
+    wikiView: z.enum(WIKI_VIEWS).optional().openapi({
+      description: "The wiki map's last view, restored next time on every device; absent: `brain`.",
     }),
   })
   .openapi("ChatPrefs");
@@ -399,6 +407,10 @@ export const EndpointModel = z
       .enum(["ok", "no_tools", "failed"])
       .optional()
       .openapi({ description: "The last test call: it called a tool, answered without one, or failed." }),
+    images: z.boolean().optional().openapi({
+      description:
+        "Tools' pictures go to it (\"Reads images\"). Absent: as the endpoint's model list says, and none when it says nothing.",
+    }),
   })
   .openapi("EndpointModel");
 
@@ -725,6 +737,13 @@ export const Agent = z
     callLook: z.enum(["calm", "natural", "expressive"]).optional().openapi({
       description: "How lively its face is in calls: how often it nods and glances.",
     }),
+    cameraScene: z.string().nullable().optional().openapi({
+      description: "The room its camera shows in calls: the one in use (its default when nobody chose one).",
+    }),
+    shareOffice: z.boolean().optional().openapi({
+      description:
+        "In a call, it sits in one office with the other agents of the call's channel or its team whose rooms are offices too, and they see each other on camera.",
+    }),
     brakes: AgentBrakes,
     setup: AgentSetupChecklist.nullable().openapi({
       description:
@@ -813,7 +832,8 @@ export const Channel = z
         "Channel list only: messages since you last read it (since you joined, if never), not yours; a thread reply counts only in a thread you follow; an agent's sticker or GIF after its own reply never (ADR 0091). At most 100; 0 when you're not a member.",
     }),
     mentionCount: z.number().int().optional().openapi({
-      description: "Channel list only: of `unreadCount`, the messages that mention you (counted even while muted).",
+      description:
+        "Channel list only: of `unreadCount`, the messages for you: they mention you, or reply in a thread you follow (counted even while muted).",
     }),
     lastReadAt: z.string().nullable().optional().openapi({
       description:
@@ -954,6 +974,13 @@ export const WorkView = z
       .nullable()
       .openapi({
         description: "Waiting on an answer: what its run asked, the message that holds the card, and who it is for.",
+      }),
+    approval: z
+      .object({ askedOf: z.array(z.string()) })
+      .nullable()
+      .openapi({
+        description:
+          "Waiting on an approval: who it was asked of, as its inbox item went. Only they read it as their approval.",
       }),
     plan: z.array(z.object({ id: z.string(), text: z.string(), state: z.enum(["todo", "doing", "done"]) })),
     issue: z.object({ id: z.uuid(), number: z.number() }).nullable(),
@@ -1532,6 +1559,10 @@ export const AgentBrain = z
     keyId: z.string().nullable().optional().openapi({
       description:
         "On the API: the workspace's key its calls take now (its own, else its provider's), shown chosen in the picker; null with none or on a plan.",
+    }),
+    apiModel: z.string().nullable().optional().openapi({
+      description:
+        "On the API: the agent's stored model (`auto`, a catalog id, or `custom:<credentialId>:<model>`), shown chosen in the picker; null on a plan or for the right hand's personal view.",
     }),
   })
   .openapi("AgentBrain");

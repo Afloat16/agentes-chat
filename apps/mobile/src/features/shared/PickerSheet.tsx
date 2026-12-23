@@ -21,6 +21,7 @@ import { useColors } from "./hooks";
 import { SheetTitle } from "./PromptForm";
 import { ActionList } from "./parts";
 import { sectionsOf } from "./picker-sections";
+import { setSheetUp } from "./sheet-up";
 
 /**
  * What leads an option: a person's photo (or initial), an agent's living face, an icon's tile, a mark of the caller's
@@ -37,7 +38,7 @@ export interface PickOption {
   label: string;
   /** A quieter line under it: a person's or an agent's role, a computer's state ("Desligado"). */
   sub?: string | undefined;
-  /** Lines `sub` may take when it is a sentence that must be read whole; one when left out. */
+  /** Lines `sub` may take when it is a sentence that must be read whole (0: as many as it takes); one when left out. */
   subLines?: number | undefined;
   leading?: PickLeading | undefined;
   /** Red, for the action menus that come here ("Apagar conta"). */
@@ -133,6 +134,8 @@ export function showActionSheet(
     icon?: IconName | undefined;
     destructive?: boolean | undefined;
     checked?: boolean | undefined;
+    /** Listed but not pickable: faint, its `sub` saying why, readable. */
+    disabled?: boolean | undefined;
     onPress: () => void;
   }[],
 ): boolean {
@@ -143,6 +146,7 @@ export function showActionSheet(
     sub: a.sub,
     value: a.value,
     destructive: a.destructive,
+    ...(a.disabled ? { disabled: true } : {}),
     ...(a.icon ? { leading: { kind: "icon" as const, name: a.icon } } : {}),
   }));
   const checkedAt = actions.findIndex((a) => a.checked);
@@ -190,6 +194,8 @@ export function PickerHost() {
       present = null;
     };
   }, []);
+
+  useEffect(() => setSheetUp(open), [open]);
 
   const finish = (key: string | null) => {
     const pending = current.current;
@@ -262,6 +268,7 @@ export function PickerHost() {
               label: o.label,
               ...(o.leading?.kind === "icon" ? { icon: o.leading.name } : {}),
               ...(o.destructive ? { danger: true } : {}),
+              ...(o.disabled ? { disabled: true } : {}),
               ...(o.sub ? { hint: o.sub } : {}),
               // The one in use, in a menu that is a short choice (a template, a level); else the value it changes.
               ...(ask.value != null && o.key === ask.value
@@ -300,7 +307,7 @@ export function PickerHost() {
                         ? { labelParts: [{ text: o.label, mark: true }] }
                         : {})}
                     {...(o.sub ? { sub: o.sub } : {})}
-                    {...(o.subLines ? { subLines: o.subLines } : {})}
+                    {...(o.subLines !== undefined ? { subLines: o.subLines } : {})}
                     {...(o.value ? { value: o.value } : {})}
                     {...(o.depth && !typed ? { depth: o.depth, labelLines: 0 } : {})}
                     {...(lead?.kind === "icon" ? { icon: lead.name } : {})}

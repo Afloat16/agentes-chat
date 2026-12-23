@@ -291,7 +291,7 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
       "Kopiere den Block in `SKILL.md` und packe nur diese Datei in `create-agent-package.zip`. Wähle unter **Skills › Etwas Neues beibringen › .zip-Datei** im Web oder **Skills › Skill installieren › .zip hochladen** auf dem Smartphone das ZIP aus, installiere den Skill und wähle den Agenten dafür.",
     ask: "Bitte ihn zum Beispiel „Erstelle ein .agentes-Paket für zwei Videoagenten mit Schnittboard und Wiki-Anleitung. Nur der Agent für Drehbücher soll Notion nutzen.“",
     description:
-      "Zum Erstellen, Prüfen und Korrigieren von .agentes-Paketen mit Agenten, Skills, Wiki, Board, Routinen und MCP-Anfragen für Lodi.",
+      "Zum Erstellen, Prüfen und Korrigieren von .agentes-Paketen mit Agenten, Skills, Wiki, Board, Routinen, MCP-Anfragen und Plugins für Lodi.",
     plan: "Kläre die Rolle und Ergebnisse jedes Agenten, die Zeitzone und wer welche App braucht. Verwende nur für dieses Team vorgesehene Dateien.",
     optional:
       "Das Beispiel im Skill zeigt optionale Felder. Lass weg, was nicht gewünscht ist. Möglich sind bis zu 40 Skills, 100 Seiten, 40 Spalten, 100 Aufgaben und 20 Routinen. stage erlaubt todo, in_progress, in_review, done und canceled. Nutze HH:mm und eine IANA-Zeitzone. Für tägliche Ausführung entfällt weekdays.",
@@ -312,11 +312,17 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
       "Fordere unter mcps bis zu 10 Verbindungen an. Trage die Kennungen unter agents und den Grund unter why ein. Nutze connector für die Katalog-ID oder url für eine öffentliche HTTPS-Adresse ohne Parameter. Füge keine Schlüssel, Token, Passwörter, Header oder Befehle ein.",
     signIn:
       "Wähle nach der Installation auf Lodis Karte **Verbinden** und melde dich an. Gib einen nötigen Schlüssel nur im Verbindungsformular ein. Ein neues persönliches Konto gibt den genannten Agenten Lese- und Schreibzugriff. Für ein vorhandenes Konto wähle **Zugriff prüfen**. Du kannst später zurückkehren.",
+    plugins: "Plugins anfordern",
+    pluginRule:
+      "Fordere unter plugins bis zu 10 Plugins an, jedes für einen Agenten. Trage die ID unter plugin ein (heygen, whatsapp, x-api, telegram, app-store-connect oder google-play), die Kennung unter agent und den Grund unter why. Füge keine Schlüssel, Konten, Telefonnummern oder Befehle ein.",
+    pluginInstall:
+      "Wähle nach der Installation auf Lodis Karte neben jedem Plugin **Installieren** und folge den Schritten. Wenn du ein Plugin installierst, wird **Code ausführen** für seinen Agenten eingeschaltet.",
+    video: "Freigegebene Drehbücher in Avatar-Videos umsetzen.",
     send: "Packen und an Lodi senden",
     archive:
       "Packe den Inhalt von team mit manifest.json ganz oben in `team.agentes`. Alternativ kannst du diesen Code mit Python 3 im übergeordneten Ordner ausführen.",
     review:
-      "Sende Lodi eine Datei pro Nachricht oder erwähne @lodi im Kanal. Wähle **Inhalt prüfen** und sieh Anweisungen, Skripte, Verbindungen und Zeiten durch. Nur der Absender kann **Paket installieren** wählen. Routinen werden aktiv. Bei einem Namenskonflikt wird nichts installiert. Korrigiere das Paket und sende es erneut.",
+      "Sende Lodi eine Datei pro Nachricht oder erwähne @lodi im Kanal. Wähle **Inhalt prüfen**, um jeden Eintrag mit seinem Text zu sehen, abzuwählen, was du nicht willst, und die Agenten zu bearbeiten. Nur der Absender kann **Paket installieren** wählen. Routinen werden aktiv. Ein Agent, dessen @ vergeben ist, bekommt das nächste freie, etwa @luma-2. Ist der Name eines Skills oder einer Spalte vergeben, wird nichts installiert. Lass den Eintrag weg oder korrigiere das Paket und sende es erneut.",
   }),
   import: {
     title: "Bring deine Agenten mit",
@@ -665,7 +671,7 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
               "Die Seite oder den Bildschirm, den ein Agent gerade nutzt, Screenshots eingeschlossen",
             ],
           },
-          "TypeSafe betreibt Jev in den USA und trainiert seine Modelle nicht mit dem, was du sendest. Daten werden so lange aufbewahrt, wie es für den Dienst nötig ist. Null Aufbewahrung gibt es in den Enterprise-Tarifen.",
+          "TypeSafe betreibt Jev in den USA und in weiteren Regionen, in denen es tätig ist, und trainiert seine Modelle nicht mit dem, was du sendest. Daten werden so lange aufbewahrt, wie es für den Dienst nötig ist. Null Aufbewahrung gibt es in den Enterprise-Tarifen.",
           "Die Datenschutzerklärung von TypeSafe: https://typesafe.ai/legal/privacy-policy. Der Auftragsverarbeitungsvertrag: https://typesafe.ai/legal/data-processing.",
           "Mit einem OpenRouter-Schlüssel laufen dieselben Anfragen auf dem Weg zu TypeSafe über OpenRouter, unter den Bedingungen von OpenRouter und deinen Datenschutzeinstellungen dort: https://openrouter.ai/privacy.",
         ],
@@ -905,7 +911,7 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
           {
             code: "docker compose stop agentes\ndocker compose exec -T postgres dropdb -U agentes --force agentes\ndocker compose exec -T postgres createdb -U agentes agentes\ndocker compose exec -T postgres pg_restore -U agentes -d agentes --exit-on-error < agentes.dump\ndocker compose start agentes",
           },
-          "Stelle in der Version wieder her, die das Backup gemacht hat, oder in einer neueren.",
+          "Stelle in der Version wieder her, die das Backup gemacht hat, oder in einer neueren. Für fortlaufende Backups, die sich auf jeden beliebigen Zeitpunkt wiederherstellen lassen (`BACKUP_MODE=pitr`, mit WAL-G), siehe die vollständige Anleitung unten.",
         ],
       },
       {
@@ -1079,6 +1085,23 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "skills",
+        heading: "Persönliche Skills und Team-Skills",
+        blocks: [
+          "Jeder kann einen Agenten bitten „Mach daraus einen Skill für das Team“ oder „Speichere diesen Skill nur für mich“. Wenn ihr mehrere Personen seid und du nichts angibst, fragt der Agent vor dem Speichern nach. Wähle **Nur ich** oder **Das ganze Team**.",
+          "Schreib zum Beispiel „Teile meinen Skill wochenbericht mit dem Team“. Einen selbst erstellten Team-Skill kannst du auch wieder persönlich machen. Der Link und die aktuellen Dateien bleiben erhalten. Frühere Versionen und der Nutzungsverlauf werden nicht übernommen.",
+          "Team-Skills sind unter **Skills** für alle sichtbar. Nur wer einen Agenten bearbeiten darf, kann sie für ihn aktivieren. Persönliche Skills nutzt der Agent nur für die Person, der sie gehören.",
+        ],
+      },
+      {
+        id: "sectors",
+        heading: "Abteilungen",
+        blocks: [
+          "Eine Abteilung fasst Agenten und Kanäle nach Bereich, Kunde oder Thema zusammen und ändert keine Berechtigung. **Team\u00a0›\u00a0Abteilungen** zeigt alle, mit Leitung, Agenten und Kanälen. Die Auswahl **Abteilung** eines Kanals oder Agenten endet mit **Abteilungen verwalten**, das diese Liste öffnet.",
+          "Wer Agenten verwaltet, legt dort über das Menü jeder Karte Abteilungen an, bearbeitet, legt zusammen und löscht sie. Zwei Abteilungen haben nie denselben Namen. Um zwei doppelte zusammenzulegen, wähl bei einer davon **Mit einer anderen zusammenlegen**: Ihre Agenten und Kanäle kommen in die andere, und sie wird gelöscht. Wer eine Abteilung löscht, löscht keine Agenten und keine Kanäle: Sie landen bei **Keine Abteilung**.",
+        ],
+      },
+      {
         id: "settings",
         heading: "Einstellungen",
         blocks: [
@@ -1127,6 +1150,53 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
               "Agenten aus einer anderen App holen oder diesen Workspace mitnehmen: **Einstellungen\u00a0›\u00a0Import und Export**.",
             ],
           },
+        ],
+      },
+    ],
+  },
+  "right-hand": {
+    title: "Lodi, deine rechte Hand",
+    summary:
+      "Ein Assistent für den ganzen Workspace. Er arbeitet für die Person, die mit ihm spricht, mit deren Zugriffen.",
+    sections: [
+      {
+        id: "what",
+        heading: "Was Lodi ist",
+        blocks: [
+          "Jeder Workspace hat Lodi, seine rechte Hand. Lodi richtet mit dir Agenten ein, beantwortet Fragen zum Workspace und erledigt Aufgaben für dich.",
+          "Alle haben ihren eigenen privaten Chat mit Lodi.",
+        ],
+      },
+      {
+        id: "access",
+        heading: "Wessen Zugriffe er nutzt",
+        blocks: [
+          "Lodi handelt mit den Zugriffen der Person, die mit ihm spricht, nie mit mehr. Wenn du einen Kanal, eine App oder eine Datei nicht öffnen kannst, kann Lodi sie auch nicht für dich öffnen.",
+          "Lodi erinnert sich nur an deinen eigenen Chat mit ihm. Was jemand anderes Lodi erzählt, bleibt bei dieser Person.",
+          "Apps und Datenbanken, die ein Admin Lodi gegeben hat, funktionieren für alle, die mit ihm sprechen.",
+        ],
+      },
+      {
+        id: "channels",
+        heading: "In Kanälen und Anrufen",
+        blocks: [
+          "Lodi ist nie Mitglied eines Kanals, und du musst ihn nicht hinzufügen. Erwähne ihn mit seinem @ in einem beliebigen Kanal, und er antwortet dort für die Person, die gefragt hat.",
+          "Du kannst Lodi wie jeden Agenten zu einem Anruf einladen.",
+        ],
+      },
+      {
+        id: "ai",
+        heading: "Die KI, mit der er denkt",
+        blocks: [
+          "In deinem Chat denkt Lodi mit deinem eigenen KI-Abo, wenn du eines verbunden hast. Sonst nutzt er die KI des Workspace.",
+        ],
+      },
+      {
+        id: "name",
+        heading: "Sein Name",
+        blocks: [
+          "Lodi behält seinen Namen und sein @, damit alle ihn in der App und in verknüpften Chats wie WhatsApp auf dieselbe Weise erreichen. Ein Workspace, der ihn schon umbenannt hatte, behält diesen Namen.",
+          "Admins legen auf seiner Seite fest, wer Lodi nutzen darf.",
         ],
       },
     ],

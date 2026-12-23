@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   type AgentScope,
   CHROME_FAILURES,
+  CHROME_LINUX_COMMAND,
   type MachineRequest,
   type RunnerAccess,
 } from "@agenteschat/adapters/machine-protocol";
@@ -75,9 +76,9 @@ function setup(over: Partial<BrowserManagerOptions> = {}) {
   const desk = fakeDesktops(log);
   /**
    * Headed starts still to fail, as a Chrome does when its display goes away under it; and whether every start
-   * fails as one missing a library does.
+   * fails as one missing a library does, or as one still starting when its time is up does.
    */
-  const fails = { headed: 0, libraries: false };
+  const fails = { headed: 0, libraries: false, slow: false };
   let clock = 1_000_000;
   const manager = new BrowserManager({
     home,
@@ -104,6 +105,10 @@ function setup(over: Partial<BrowserManagerOptions> = {}) {
           `missing libnspr4.so: ${EXE}: error while loading shared libraries: libnspr4.so`,
           ["libnspr4.so"],
         );
+      }
+      if (fails.slow) {
+        log.push("chrome slow");
+        throw new ChromeStartError("Chrome didn't open its debugging port in time", "", [], false, "Busy.", true);
       }
       if (fails.headed > 0 && !args.includes("--headless=new")) {
         fails.headed--;
@@ -198,7 +203,13 @@ test("headless as before: its own window size, none of the headed flags", () => 
 const NO_SAVED_LOGINS = {
   credentials_enable_service: false,
   credentials_enable_autosignin: false,
-  profile: { password_manager_enabled: false, password_manager_leak_detection: false },
+  // A clean last exit, so a Chrome the runner had to stop never asks to restore its pages.
+  profile: {
+    password_manager_enabled: false,
+    password_manager_leak_detection: false,
+    exit_type: "Normal",
+    exited_cleanly: true,
+  },
   autofill: { profile_enabled: false, credit_card_enabled: false },
 };
 
@@ -248,6 +259,7 @@ test("the profile: Chrome's own frame, whenever its window manager came up, no s
   expect(saved.profile).toEqual({
     name: "Person 1",
     exit_type: "Normal",
+    exited_cleanly: true,
     password_manager_enabled: false,
     password_manager_leak_detection: false,
   });
@@ -410,7 +422,8 @@ test.if(posix)(
   async () => {
     const t = setup();
     t.fails.headed = 1;
-    expect(await t.act("open", ["https://shop.example/"], true)).toMatchObject({ success: true });
+    // The server is told that whoever watches the desktop doesn't see it.
+    expect(await t.act("open", ["https://shop.example/"], true)).toMatchObject({ success: true, offDesktop: true });
     expect(t.log).toEqual(["desktop dev", "chrome failed", "chrome"]);
     expect(headed(last(t))).toBe(false);
     expect(t.pids()).toEqual([expect.objectContaining({ pid: 40_001 })]);
@@ -418,11 +431,26 @@ test.if(posix)(
     await t.act("click", ["@e1"], true);
     expect(t.chromes).toHaveLength(1);
     t.tick(5 * 60_000);
-    await t.act("click", ["@e1"], true);
+    expect(await t.act("click", ["@e1"], true)).not.toHaveProperty("offDesktop");
     expect(t.log).toEqual(["desktop dev", "chrome failed", "chrome", "desktop dev", "chrome"]);
     expect(headed(last(t))).toBe(true);
   },
 );
+
+test.if(posix)("a Chrome slow to start on the desktop is never replaced by one without a window", async () => {
+  const t = setup();
+  t.fails.slow = true;
+  const failed = await t.act("open", ["https://shop.example/"], true).then(
+    () => null,
+    (e: unknown) => e as RunnerError,
+  );
+  expect(failed?.message).toBe(`${CHROME_FAILURES.start} Busy.`);
+  expect(t.log.filter((l) => l.startsWith("chrome"))).toEqual(["chrome slow"]);
+  // The next command starts it on the desktop, with no wait for the desktop to be tried again.
+  t.fails.slow = false;
+  expect(await t.act("open", ["https://shop.example/"], true)).toMatchObject({ success: true });
+  expect(headed(last(t))).toBe(true);
+});
 
 test.if(posix)(
   "a Chrome missing libraries says so, isn't tried headless, and its desktop isn't blamed for it",
@@ -554,6 +582,7 @@ test.if(posix)(
     expect(installs).toBe(0);
     expect(devtools.urls).toEqual(["GET http://127.0.0.1:9301/json/list"]);
     devtools.urls = [];
+    expect(last(t).args.at(-1)).toBe("about:blank");
 
     // Already there: no other Chrome, its window to the front on its most recent page.
     await t.manager.show(dev, folder, installing);
@@ -562,14 +591,14 @@ test.if(posix)(
       "GET http://127.0.0.1:9301/json/list",
       "GET http://127.0.0.1:9301/json/activate/P7",
     ]);
-    // Its last tab closed and Chrome still up: the offline start page, in a window of its own.
+    // Its last tab closed and Chrome still up: the agent's start page, in a window of its own.
     devtools.targets = devtools.targets.filter((x) => x.type !== "page");
     devtools.urls = [];
     await t.manager.show(dev, folder, installing);
     expect(t.chromes).toHaveLength(1);
     expect(devtools.urls).toEqual([
       "GET http://127.0.0.1:9301/json/list",
-      "PUT http://127.0.0.1:9301/json/new?chrome://newtab/",
+      `PUT http://127.0.0.1:9301/json/new?${encodeURIComponent("chrome://newtab/")}`,
     ]);
 
     // Headless while a person's turn is open and its live view is watched: a click from the desktop moves it there,
@@ -645,7 +674,11 @@ test.if(posix)(
         () => null,
         (e: unknown) => e as RunnerError,
       );
-    expect([err?.code, err?.message]).toEqual(["browser_unavailable", CHROME_FAILURES.missing]);
+    const missing =
+      process.platform === "linux"
+        ? `${CHROME_FAILURES.missing} On Debian or Ubuntu: ${CHROME_LINUX_COMMAND}`
+        : CHROME_FAILURES.missing;
+    expect([err?.code, err?.message]).toEqual(["browser_unavailable", missing]);
     expect(installing).toBe(0);
     expect(t.chromes).toHaveLength(0);
   },

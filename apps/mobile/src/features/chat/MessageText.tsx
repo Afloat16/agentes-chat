@@ -2,7 +2,7 @@ import { parseChart } from "@agenteschat/client/lib/chart";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { memo, useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { Icon, Text } from "@/ui";
+import { type ChipLine, Icon, Text, useTextScale } from "@/ui";
 import { RADIUS } from "@/ui/radius";
 import { useColors } from "../shared/hooks";
 import { tapHaptic } from "../shared/parts";
@@ -10,7 +10,7 @@ import { ChartCard } from "./ChartCard";
 import { CodeCard } from "./CodeCard";
 import { keepOpen, keptOpen } from "./kept-sizes";
 import { blockGap, blocksOf, CHAT_TEXT_MAX_SCALE, type ChatText, type Inline } from "./logic";
-import { useRowLook, WordsSurfaceContext } from "./look";
+import { chipLineOf, useRowLook, WordsSurfaceContext } from "./look";
 import { Spans } from "./MessageSpans";
 import { TableCard } from "./TableCard";
 
@@ -28,6 +28,7 @@ export const MessageText = memo(function MessageText({
   ink,
   small = false,
   card = false,
+  stamp,
 }: {
   body: string;
   muted?: boolean;
@@ -51,6 +52,11 @@ export const MessageText = memo(function MessageText({
    * conversation's size; its headings only bolder.
    */
   card?: boolean;
+  /**
+   * The bubble's time, which stands at its end after the words (`MessageRow`): its words, unseen, end the last line
+   * (with room for a receipt's mark when `marks`), so that line breaks before the time rather than under it.
+   */
+  stamp?: { time: string; marks: boolean };
 }) {
   const c = useColors();
   const look = useRowLook();
@@ -62,7 +68,19 @@ export const MessageText = memo(function MessageText({
   const sized = small || card ? null : look.text;
   const line = card ? styles.lineCard : small ? undefined : (sized ?? styles.line);
   const fit = sized ? { maxFontSizeMultiplier: CHAT_TEXT_MAX_SCALE } : {};
-  const spans = (inline: Inline[]) => <Spans inline={inline} channelRefs={channelRefs} everyone={everyone} ink={ink} />;
+  const textScale = useTextScale();
+  // The line a block's words stand in, for a chip in them (a message's link): a heading's own.
+  const chipLine = chipLineOf(sized, variant, line?.lineHeight, textScale);
+  const chipHead = sized
+    ? chipLineOf(headingOf(sized), variant, undefined, textScale)
+    : card
+      ? chipLine
+      : small
+        ? styles.headingSmall
+        : styles.headingBody;
+  const spans = (inline: Inline[], at: ChipLine = chipLine) => (
+    <Spans inline={inline} channelRefs={channelRefs} everyone={everyone} ink={ink} line={at} />
+  );
   // A conversation's words in the near-black ink: the pure one read harsh on a bubble's gray, and left the name no
   // darker than what it heads.
   const tone = muted ? "muted" : sized ? "ink2" : "ink";
@@ -72,6 +90,14 @@ export const MessageText = memo(function MessageText({
     sized ? headingOf(sized) : card ? null : small ? styles.headingSmall : styles.headingBody,
     styles.heading,
   ];
+  // Nested Text is part of its parent's spoken text (accessibility props on it are ignored): the room is what a screen
+  // reader reads as the time, and the time drawn over it is hidden from them (`MessageRow`'s `stampOf`).
+  const room = (i: number) =>
+    stamp && i === blocks.length - 1 ? (
+      <Text variant="caption" style={styles.room}>
+        {`\u2002${stamp.time}${stamp.marks ? "\u2003\u2002" : ""}`}
+      </Text>
+    ) : null;
   return (
     <View style={styles.wrap}>
       {blocks.map((b, i) => {
@@ -105,7 +131,7 @@ export const MessageText = memo(function MessageText({
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: the blocks of one text, in order
               <Text key={i} variant={variant} tone="ink" style={[line, headed, inked, above]} {...fit}>
-                {spans(b.inline)}
+                {spans(b.inline, chipHead)}
               </Text>
             );
           case "bullet":
@@ -124,6 +150,7 @@ export const MessageText = memo(function MessageText({
                 )}
                 <Text variant={variant} tone={tone} style={[line, styles.item, inked]} {...fit}>
                   {spans(b.inline)}
+                  {room(i)}
                 </Text>
               </View>
             );
@@ -150,6 +177,7 @@ export const MessageText = memo(function MessageText({
               // biome-ignore lint/suspicious/noArrayIndexKey: the blocks of one text, in order
               <Text key={i} variant={variant} tone={tone} style={[line, inked, above]} selectable={selectable} {...fit}>
                 {spans(b.inline)}
+                {room(i)}
               </Text>
             );
         }
@@ -288,4 +316,5 @@ const styles = StyleSheet.create({
   chev: { marginTop: 4 },
   pressed: { opacity: 0.6 },
   flip: { transform: [{ rotate: "180deg" }] },
+  room: { color: "transparent" },
 });

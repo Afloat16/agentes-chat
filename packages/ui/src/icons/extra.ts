@@ -74,6 +74,11 @@ export const extraIcons = {
     ["circle", { cx: "10", cy: "10", r: "2.75" }],
     ["path", { d: "M12.75 7.25v3.45a2.05 2.05 0 0 0 4.1 0V10a6.85 6.85 0 1 0-2.7 5.45" }],
   ],
+  /** Record a call: a ring round a filled dot, the mark every recorder wears. */
+  recordCall: [
+    ["circle", { cx: "10", cy: "10", r: "6.75" }],
+    ["circle", { cx: "10", cy: "10", r: "3.25", fill: "currentColor" }],
+  ],
   /** The stages of a task, a circle that fills as the work goes (to do, doing, review, done). */
   stageTodo: [["circle", { cx: "10", cy: "10", r: "6.75" }]],
   stageProgress: [
@@ -478,6 +483,28 @@ export const extraIcons = {
     ["path", { d: "M2.5 7.17h15" }],
     ["path", { d: "m6 10 2.17 1.75-2.17 1.75M10 13.58h3.83" }],
   ],
+  /** Computers: a low square box, its top over its front (a Mac mini). */
+  computerMacMini: [
+    ["rect", { x: "2.5", y: "6.25", width: "15", height: "8.33", rx: "2.5" }],
+    ["path", { d: "M2.5 11.25h15" }],
+  ],
+  /** Computers: the same box, taller, its ports on the front (a Mac Studio, a Mac Pro). */
+  computerMacStudio: [
+    ["rect", { x: "4.17", y: "4.17", width: "11.67", height: "11.67", rx: "2.5" }],
+    ["path", { d: "M4.17 8.75h11.67" }],
+    ["path", { d: "M7 12.92h1.67M10.42 12.92h2.5" }],
+  ],
+  /** Computers: an all-in-one, its chin and slim stand (an iMac). */
+  computerImac: [
+    ["rect", { x: "2.92", y: "2.5", width: "14.17", height: "10.83", rx: "1.67" }],
+    ["path", { d: "M2.92 10.42h14.17" }],
+    ["path", { d: "M8.75 13.33 8.33 17.08h3.33L11.25 13.33" }],
+  ],
+  /** Computers: a PC laptop (no notch). */
+  computerLaptop: [
+    ["rect", { x: "3.33", y: "3.75", width: "13.33", height: "9.17", rx: "1.67" }],
+    ["path", { d: "M2.08 15.17h15.83l-.75 .92a1.33 1.33 0 0 1-1 .5H3.83a1.33 1.33 0 0 1-1-.5Z" }],
+  ],
   /** "Reagir" and the composer's emoji button (our face, never an emoji glyph). */
   smile: [
     ["circle", { cx: "10", cy: "10", r: "7" }],
@@ -779,4 +806,23 @@ export const extraIcons = {
   comment: [["path", { d: "M10 3.5a6 6 0 0 1 0 12H4.5V10a6.5 6.5 0 0 1 5.5-6.5z" }]],
   /** Agora: what the agents are doing now, a line of activity. `pathLength` lets it draw itself (agora.css). */
   activity: [["path", { d: "M2.5 10h3.5l2-5 4 10 2-5h3.5", pathLength: "1" }]],
+  /** What you hear in a call: a headset, the band over two ear cups. */
+  headphones: [
+    ["path", { d: "M3.5 13v-2.5a6.5 6.5 0 0 1 13 0V13" }],
+    ["rect", { x: "3", y: "11.5", width: "3.5", height: "5", rx: "1.5" }],
+    ["rect", { x: "13.5", y: "11.5", width: "3.5", height: "5", rx: "1.5" }],
+  ],
+  /** Deafened: the headset struck through, as the microphone off is. */
+  headphonesOff: [
+    ["path", { d: "M3.5 13v-2.5a6.5 6.5 0 0 1 13 0V13" }],
+    ["rect", { x: "3", y: "11.5", width: "3.5", height: "5", rx: "1.5" }],
+    ["rect", { x: "13.5", y: "11.5", width: "3.5", height: "5", rx: "1.5" }],
+    ["path", { d: "M3.5 3.5l13 13" }],
+  ],
+  /** A connection's strength: three bars, the ones it doesn't reach dimmed by the caller (`ac-signal__n`). */
+  signal: [
+    ["path", { className: "ac-signal__1", d: "M4.5 16v-3" }],
+    ["path", { className: "ac-signal__2", d: "M10 16v-6.5" }],
+    ["path", { className: "ac-signal__3", d: "M15.5 16V6" }],
+  ],
 } satisfies Record<string, IconShape[]>;

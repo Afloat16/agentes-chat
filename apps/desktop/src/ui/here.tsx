@@ -4,12 +4,15 @@
  * own, ADR 0265 §4), and "Copy details"; and a server's tile by where it runs. How people get here is chosen with
  * `ReachWayPicker` (reach-way.tsx).
  */
+import { ISSUES_URL } from "@agenteschat/i18n/help";
 import { Button, Icon, type IconName, MenuItem, PixelSpinner } from "@agenteschat/ui";
-import { useTranslation } from "react-i18next";
+import { useEffect, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { useHost } from "../app";
 import { addressWords, REASON_TEXT, type ReachStage, type ServeProblem, tailscaleFrom } from "../control/local-server";
 import type { ServerKind } from "../control/server";
-import { useOpenPrefs } from "../hooks";
+import { mountReportPanel, reportWords } from "../report/panel";
+import { coverReport, knownServers } from "../report/report";
 import { CommandCopy, MenuRow } from "./bits";
 import { useToast } from "./Toast";
 import { TAILSCALE_MARK } from "./tailscale-mark";
@@ -87,8 +90,7 @@ export function ReachProgress({ stage }: { stage: ReachStage }) {
  * command to connect it) when Tailscale isn't connected here, the command to copy where the terminal does, "Copy
  * details" when the server didn't answer again, and where to get Tailscale when it can't share. Turning it off that
  * failed, and an address of the person's own that doesn't lead here (`port`: where its tunnel should point), say so
- * in their own words. Under the setup's step its mark already says it (the alert icon is Settings' only), and where to
- * try again comes last, after the fix.
+ * in their own words. Under the setup's step its mark already says it (the alert icon is Settings' only). Run here offers a retry in its footer.
  */
 export function ReachProblem({
   problem,
@@ -101,7 +103,6 @@ export function ReachProblem({
 }) {
   const { t } = useTranslation();
   const host = useHost();
-  const openPrefs = useOpenPrefs();
   const address = problem.reason === "address" ? addressWords(problem.why, problem.status, port) : null;
   const reason = t(REASON_TEXT[problem.reason]);
   const connectFrom =
@@ -163,14 +164,6 @@ export function ReachProblem({
             <CopyDetails as="link" />
           </>
         )}
-        {text === "fail" && (
-          <>
-            {" "}
-            <button type="button" className="ac-link dk-link dk-fr__retry" onClick={() => openPrefs("servers")}>
-              {t("desktop.here.fail.retry")}
-            </button>
-          </>
-        )}
       </span>
     </span>
   );
@@ -218,4 +211,70 @@ export function CopyDetails({
       {t("desktop.here.copyDetails")}
     </Button>
   );
+}
+
+/**
+ * Where help is, under a failure of the server here: Send a report (what Copy details copies, as a problem report,
+ * shown whole before it goes) or the public issues on GitHub.
+ */
+export function HereHelp() {
+  const host = useHost();
+  const [reporting, setReporting] = useState(false);
+  return (
+    <span className="dk-fr__stepline">
+      <Trans
+        i18nKey="desktop.here.help"
+        components={{
+          report: <Button variant="link" wrap className="dk-link" onClick={() => setReporting(true)} />,
+          issues: (
+            <Button
+              variant="link"
+              wrap
+              className="dk-link"
+              onClick={() => void host.openExternal(ISSUES_URL).catch(() => {})}
+            />
+          ),
+        }}
+      />
+      {reporting && <HereReport onClose={() => setReporting(false)} />}
+    </span>
+  );
+}
+
+/** The report about the server here over the whole window, as the cover shows it. */
+function HereReport({ onClose }: { onClose: () => void }) {
+  const host = useHost();
+  const { i18n } = useTranslation();
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const el = document.createElement("div");
+    el.className = "dk-report-scrim";
+    document.body.append(el);
+    const words = reportWords(i18n);
+    let unmount = () => {};
+    let live = true;
+    const mount = (report: ReturnType<typeof coverReport> | null) => {
+      if (!live) return;
+      unmount = mountReportPanel(el, {
+        words,
+        kitButtons: true,
+        report,
+        notes: report ? [] : [words.oldApp],
+        onClose: () => close.current(),
+      });
+    };
+    // This computer's system and size come too; an app whose Rust is older than its page goes without them.
+    Promise.all([host.localReportParts(), host.reportFacts().catch(() => null), host.localServer().catch(() => null)])
+      .then(([parts, about, status]) =>
+        mount(coverReport(parts, about, knownServers([status?.url, status?.publicUrl]), i18n.language)),
+      )
+      .catch(() => mount(null));
+    return () => {
+      live = false;
+      unmount();
+      el.remove();
+    };
+  }, [host, i18n]);
+  return null;
 }

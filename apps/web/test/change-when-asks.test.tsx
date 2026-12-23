@@ -111,13 +111,15 @@ describe("Mudar quando perguntar", () => {
     expect(box().getAttribute("aria-checked")).toBe("false");
   });
 
-  test("who may decide the request but not set the agent's level sees no ⋯", async () => {
+  test("who may decide the request but not set the agent's level: Aprovar sempre in the ⋯, no Mudar", async () => {
     const state = following();
     if (state.me?.organizations[0]) state.me.organizations[0].role = "member";
     for (const a of state.approvals) a.canDecide = true;
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(4);
-    expect(card().querySelector(".ap-more")).toBeNull();
+    // Never hidden from who decides it, faint here with why (ADR 0273, addendum of 2026-12-16).
+    const entries = await moreItems(card().querySelector(".rq__foot") as HTMLElement);
+    expect(entries.map((e) => [e.name, e.faint ?? false])).toEqual([["Aprovar sempre", true]]);
   });
 
   test("in the inbox: in the open request's ⋯, as on its card in the conversation", async () => {
@@ -136,6 +138,7 @@ describe("Mudar quando perguntar", () => {
     );
     await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
     await settle(4);
+    await click(document.querySelector('.ib-row[data-n="n-merge"]') as HTMLElement);
     // The inbox's own read of the request (ADR 0273): the ⋯ after its decision.
     const open = document.querySelector(".ib-read .rqp") as HTMLElement;
     expect(open.querySelector("[data-approve]")?.getAttribute("data-approve")).toBe("ap-merge");

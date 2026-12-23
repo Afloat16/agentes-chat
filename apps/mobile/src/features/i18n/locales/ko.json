@@ -204,6 +204,7 @@
     "view": {
       "title": "대화 보기",
       "sections": "섹션",
+      "sectors": "부서",
       "dms": "다이렉트 메시지",
       "channels": "채널"
     },
@@ -387,8 +388,6 @@
     "stopped": {
       "by": "{{name}}이(가) 여기서 멈춤",
       "plain": "여기서 멈춤",
-      "limit": "단계 한도에 도달함",
-      "stuck": "막혀서 중지됨",
       "continue": "계속",
       "failed": "계속하지 못했어요. 다시 시도해 주세요."
     },
@@ -435,6 +434,13 @@
     "uploadFailed": "파일을 보내지 못했어요.",
     "doubleTapHint": "두 번 탭 = 👍",
     "react": "반응",
+    "hold": {
+      "more": "더 보기",
+      "moreReactions": "다른 반응",
+      "seePhotos_other": "사진 {{count}}장 모두 보기",
+      "seeVideos_other": "동영상 {{count}}개 모두 보기",
+      "seeAll_other": "{{count}}개 모두 보기"
+    },
     "attach": {
       "remove": "{{name}} 제거",
       "waiting": "{{name}}, 전송 대기 중",
@@ -882,6 +888,7 @@
       "admin_ask_voice": "{{names}} 님이 음성 메시지를 켜 달라고 요청합니다",
       "admin_ask_connector": "{{names}}님이 {{service}} 연결을 요청했어요",
       "routine_paused_other": "루틴 일시 중지됨",
+      "routine_script_other": "루틴이 습관이 됨",
       "routine_stalled_other": "루틴이 컴퓨터를 기다리는 중",
       "agent_unreached_other": "루틴이 에이전트를 부르지 못했어요",
       "routine_waiting_plan_other": "루틴이 요금제 한도 초기화를 기다리는 중",
@@ -1013,8 +1020,11 @@
       "apps": "AI 앱, MCP",
       "computers": "기기, 머신, 컴퓨터, 휴대폰",
       "storage": "파일, S3, 저장소",
+      "captcha": "captcha, 확인, 브라우저, HTTPS, 허용량",
       "import": "내보내기, 가져오기, 이전",
-      "audit": "로그, 기록"
+      "audit": "로그, 기록",
+      "contact": "도움말, 지원, 문의, 질문, 채팅",
+      "feedback": "버그, 문제, 아이디어, 제안, 신고"
     }
   },
   "homeLayout": {
@@ -1082,6 +1092,9 @@
     "edit": "편집",
     "status": "상태",
     "workspace": "워크스페이스",
+    "help": "도움말",
+    "helpCenter": "고객센터",
+    "whatsNew": "새로운 기능",
     "workspaceMore_other": "외 {{count}}개",
     "workspaceMoreElsewhere_other": "외 {{count}}개, 다른 서버에 있어요",
     "workspaceMoreServers_other": "외 {{count}}개, 여러 서버에 있어요",
@@ -1176,6 +1189,7 @@
     "sendCopy": "사본 보내기",
     "savePhotos": "사진에 저장",
     "drive": "Drive에서 보기",
+    "showInChat": "대화에서 보기",
     "saved": "사진에 저장했어요",
     "photosDenied": "사진에 접근할 수 없어요",
     "photosDeniedSub": "사진을 저장하려면 설정에서 허용해 주세요.",
@@ -1189,6 +1203,15 @@
     "next": "다음 사진",
     "noPreviewTitle": "미리보기 없음",
     "noPreview": "이 파일은 앱에서 열리지 않아요. 다른 앱으로 보내서 여세요.",
+    "album": {
+      "photos_other": "사진 {{count}}장",
+      "videos_other": "동영상 {{count}}개",
+      "both": "{{photos}}, {{videos}}",
+      "videoOf": "동영상 {{count}}개 중 {{index}}번째",
+      "saveAll_other": "{{count}}개 모두 사진에 저장",
+      "saving": "사진에 저장하는 중…",
+      "savedAll_other": "{{count}}개를 사진에 저장했어요"
+    },
     "video": {
       "play": "재생",
       "pause": "일시정지",
@@ -2242,7 +2265,7 @@
       "toolsHowOwner": "도구를 탭해서 켜거나 끄세요.",
       "agents": "에이전트",
       "seeScreen": "화면 보기",
-      "specs": "CPU {{cpus}}개 · {{memoryGb}}GB · 디스크 {{diskGb}}GB",
+      "specs": "CPU {{cpus}}개 · {{memoryGb}}GB · 저장 공간 {{storage}}",
       "folders": "폴더",
       "toolsOn_other": "{{count}}개 켜짐",
       "toolsNone": "켜진 것 없음",
@@ -2267,7 +2290,7 @@
       "browserOnly": "{{sites}}만 허용",
       "browserHelping": "사람이 제어 중",
       "version": "버전",
-      "disk": "디스크"
+      "disk": "저장 공간"
     },
     "import": {
       "preparing": "파일을 준비하는 중…",
@@ -2683,7 +2706,10 @@
       "share1": "팀",
       "share2": "개인",
       "share3": "기업",
-      "share4": "무료"
+      "share4": "무료",
+      "customUnit": "일",
+      "customCaption": "최고 기록: {record}일",
+      "customButton": "초기화"
     },
     "formatAuto": "{{name}}이(가) 가장 좋은 걸 골라요",
     "newWidget": {
@@ -3128,7 +3154,9 @@
     "on": "켜짐",
     "codeText": "그곳에서 열리는 메시지를 보낸 다음 여기로 돌아오세요.",
     "openFailed": "이 휴대폰에서 {{surface}}을(를) 열 수 없어요. 대신 아래 코드를 보내세요.",
-    "orType": "또는 이 코드를 보내세요"
+    "orType": "또는 이 코드를 보내세요",
+    "appCodeText": "열리는 페이지에서 {{surface}}로 로그인한 다음 여기로 돌아오세요.",
+    "appOpenFailed": "이 휴대폰에서 페이지를 열 수 없었어요. 다시 시도하거나 컴퓨터에서 연결하세요."
   },
   "arrival": {
     "ai": {
@@ -3188,6 +3216,9 @@
     "returnToCall": "통화로 돌아가기",
     "returnToCallIn": "{{place}} 통화로 돌아가기",
     "liveHere_other": "여기서 {{count}}명이 통화 중입니다",
+    "liveIn_other": "{{count}}명이 통화 중입니다",
+    "inElsewhere": "다른 기기에서 이 통화에 참여 중이에요",
+    "inElsewhereHome": "다른 기기에서 통화에 참여 중이에요",
     "minimize": "통화 최소화",
     "openChat": "채팅 열기",
     "mute": "음소거",
@@ -3199,15 +3230,18 @@
     "leave": "나가기",
     "captionsOn": "자막 표시",
     "captionsOff": "자막 숨기기",
-    "inviteAgent": "에이전트 초대",
-    "inviteTitle": "통화에 에이전트 초대",
+    "inviteAgent": "초대",
+    "inviteTitle": "통화에 초대",
     "you": "나",
     "speaking": "{{name}} 님이 말하는 중",
     "chip": {
       "thinking": "생각하는 중",
+      "working": "작업 중",
       "ringing": "연결 중",
-      "joining": "{{name}} 님이 곧 참여합니다"
+      "joining": "{{name}} 님이 곧 참여합니다",
+      "sharing": "화면 공유 중"
     },
+    "watchScreen": "{{name}}의 화면 보기",
     "connecting": "연결하는 중",
     "reconnecting": "다시 연결하는 중",
     "micBlocked": "마이크가 차단되어 아무도 내 말을 듣지 못합니다. 설정에서 허용하세요.",
@@ -3224,9 +3258,13 @@
     "decline": "거절",
     "answer": "받기",
     "endedTitle": "통화 종료",
+    "endedRemoved": "통화에서 내보내졌어요.",
     "endedIdle": "한동안 조용해서 통화가 끝났습니다.",
     "endedLength": "통화 시간은 {{time}}였습니다.",
     "endedOther": "모두 통화에서 나갔습니다.",
+    "movedTitle": "다른 기기에서 참여 중",
+    "movedText": "다른 기기에서 이 통화에 참여했어요.",
+    "joinHere": "여기서 참여",
     "failedTitle": "통화가 연결되지 않았습니다",
     "failedText": "연결을 확인한 다음 다시 전화하세요.",
     "close": "닫기",
@@ -3238,6 +3276,7 @@
       "title": "통화 요약",
       "meta_other": "{{count}}분 · 통화 참여 {{people}}명",
       "minutes_other": "{{count}}분",
+      "seconds_other": "{{count}}초",
       "actionItems": "다음 할 일",
       "decisions": "결정 사항",
       "summary": "요약",
@@ -3249,11 +3288,44 @@
       "open": "요약 열기",
       "tabRecap": "요약",
       "tabTranscript": "대화 기록",
+      "shareText": "텍스트로 공유",
+      "shareCsv": "CSV로 공유",
       "noTranscript": "이 통화에는 대화 기록이 없습니다",
       "missing": "채팅의 메시지에서 요약을 여세요",
       "writing": "요약을 쓰는 중",
       "failed": "요약을 쓰지 못했습니다",
       "readTranscript": "대화록 읽기"
+    },
+    "recording": {
+      "record": "녹화",
+      "stop": "녹화 중지",
+      "starting": "녹화를 시작하는 중",
+      "mark": "녹화 중",
+      "markSaid": "녹화 중, {{time}}",
+      "confirmTitle": "이 통화를 녹화할까요?",
+      "confirmText": "통화 중인 모든 사람에게 알림이 가고 녹화 중임이 표시됩니다. 동영상은 이 대화에 저장됩니다.",
+      "toast": {
+        "youStarted": "녹화를 시작했습니다",
+        "started": "{{name}} 님이 녹화를 시작했습니다",
+        "youStopped": "녹화를 중지했습니다",
+        "stopped": "{{name}} 님이 녹화를 중지했습니다",
+        "stoppedOther": "녹화가 중지되었습니다",
+        "callEnded": "녹화가 중지되었습니다: 통화가 끝났습니다",
+        "limit": "3시간 한도에 도달해 녹화가 중지되었습니다",
+        "noStart": "녹화가 시작되지 않았습니다. 1분 후에 다시 시도하세요.",
+        "recorder": "녹화가 중지되었습니다: 녹화기가 실패했습니다. 계속 녹화하려면 다시 시작하세요.",
+        "disk": "녹화가 중지되었습니다: 녹화 서버의 공간이 부족합니다. 나중에 다시 시도하세요.",
+        "beingRecorded": "이 통화는 녹화되고 있습니다"
+      },
+      "cardTitle": "통화 녹화",
+      "saving": "녹화를 저장하는 중",
+      "download": "다운로드",
+      "failed": {
+        "recorder": "녹화기가 멈춰서 이 통화에는 동영상이 없습니다.",
+        "upload": "동영상을 Drive에 저장하지 못했습니다.",
+        "disk": "녹화 서버의 공간이 부족해서 이 통화에는 동영상이 없습니다.",
+        "storage": "워크스페이스의 파일 저장소가 동영상을 거부했습니다. 관리자가 설정 › 저장소에서 확인할 수 있습니다."
+      }
     },
     "voice": {
       "title": "음성과 통화",

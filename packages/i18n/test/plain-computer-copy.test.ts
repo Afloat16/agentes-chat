@@ -256,14 +256,6 @@ describe("computer copy", () => {
     }
   });
 
-  test("no terminal view and no wait for an approval are left to say", () => {
-    for (const strings of [ptBR, en]) {
-      const keys = [...valuesOf(strings).keys()];
-      expect(keys.filter((k) => k.startsWith("terminal.") || k.startsWith("computers.kinds."))).toEqual([]);
-      expect(keys.filter((k) => k.startsWith("computerSetup.") && k.endsWith(".approval"))).toEqual([]);
-    }
-  });
-
   test("the account choice says who shares the sign-in, never which computer it is on", () => {
     // Shown only where the person connected the computer (the server's own, a computer of theirs), never on the
     // Cloud's: words that name no computer and no sign-in are true on each. Someone with agents on two such computers

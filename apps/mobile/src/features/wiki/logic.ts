@@ -1,5 +1,12 @@
 import type { WikiPageSummary } from "@agenteschat/client";
-import { parseWikiToken, type TableAlign, tableAt } from "@agenteschat/client/lib/markdown";
+import {
+  headingOf,
+  indentOf,
+  nestLevel,
+  parseWikiToken,
+  type TableAlign,
+  tableAt,
+} from "@agenteschat/client/lib/markdown";
 import { type WikiFolder, wikiTree } from "@agenteschat/client/lib/wiki";
 import { latestFirst } from "../chats/logic";
 
@@ -84,8 +91,9 @@ export type DocRun = { kind: "text"; text: string } | { kind: "link"; title: str
 export type DocBlock =
   | { kind: "heading"; level: number; runs: DocRun[] }
   | { kind: "paragraph"; runs: DocRun[] }
-  | { kind: "bullet"; runs: DocRun[]; ordinal: string | null }
-  | { kind: "task"; runs: DocRun[]; done: boolean; line: number }
+  /** `level`: how deep it is nested under the items above it (0 at its list's own depth). */
+  | { kind: "bullet"; runs: DocRun[]; ordinal: string | null; level: number }
+  | { kind: "task"; runs: DocRun[]; done: boolean; line: number; level: number }
   | { kind: "quote"; runs: DocRun[] }
   | { kind: "code"; text: string }
   | { kind: "table"; header: string[]; rows: string[][]; align: TableAlign[] }
@@ -111,6 +119,8 @@ export function docBlocks(body: string): DocBlock[] {
   const out: DocBlock[] = [];
   const lines = body.split("\n");
   let para: string[] = [];
+  // The indents of the list levels open above the line (`nestLevel`).
+  let open: number[] = [];
   const flush = () => {
     if (para.length) out.push({ kind: "paragraph", runs: docRuns(para.join("\n")) });
     para = [];
@@ -143,18 +153,21 @@ export function docBlocks(body: string): DocBlock[] {
       continue;
     }
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
-    const task = /^\s*[-*]\s+\[([ xX])\]\s?(.*)$/.exec(line);
-    const bullet = /^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/.exec(line);
+    const task = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s?(.*)$/.exec(line);
+    const bullet = /^\s*(?:[-*+•]|(\d+)[.)])\s+(.*)$/.exec(line);
     const quote = /^>\s?(.*)$/.exec(line);
+    const level = task || bullet ? nestLevel(indentOf(line), open) : 0;
+    // Words at the margin end the list; indented ones are an item's own lines.
+    if (!task && !bullet && indentOf(line) === 0) open = [];
     if (heading) {
       flush();
       out.push({ kind: "heading", level: heading[1]?.length ?? 2, runs: docRuns(heading[2] ?? "") });
     } else if (task) {
       flush();
-      out.push({ kind: "task", runs: docRuns(task[2] ?? ""), done: task[1] !== " ", line: n });
+      out.push({ kind: "task", runs: docRuns(task[2] ?? ""), done: task[1] !== " ", line: n, level });
     } else if (bullet) {
       flush();
-      out.push({ kind: "bullet", runs: docRuns(bullet[2] ?? ""), ordinal: bullet[1] ?? null });
+      out.push({ kind: "bullet", runs: docRuns(bullet[2] ?? ""), ordinal: bullet[1] ?? null, level });
     } else if (quote) {
       flush();
       out.push({ kind: "quote", runs: docRuns(quote[1] ?? "") });
@@ -223,8 +236,8 @@ export function continueReading(pages: WikiPageSummary[], slugs: string[], count
 export function withoutTitleHeading(body: string, title: string) {
   const lines = body.split("\n");
   const first = lines.findIndex((l) => l.trim() !== "");
-  const heading = first >= 0 ? /^#{1,2}\s+(.+?)\s*#*\s*$/.exec(lines[first] ?? "") : null;
-  if (!heading?.[1] || heading[1].trim().toLowerCase() !== title.trim().toLowerCase()) return body;
+  const heading = first >= 0 ? headingOf(lines[first] ?? "") : null;
+  if (!heading?.title || heading.level > 2 || heading.title.toLowerCase() !== title.trim().toLowerCase()) return body;
   lines[first] = "";
   return lines.join("\n");
 }

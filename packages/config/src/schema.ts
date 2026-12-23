@@ -64,6 +64,11 @@ function isOrigin(value: string): boolean {
 
 /** Claude model ids accepted as defaults. Prices live in `@agenteschat/providers` (`MODEL_CATALOG`). */
 const modelId = z.string().regex(/^[a-z0-9][a-z0-9.-]*$/, "must be a model id such as claude-sonnet-5-5");
+/** A Jev release such as `jev-1.16.0`; unset, the engine's pinned `DEFAULT_JEV_MODEL` (`jev-key.ts`). */
+const jevModel = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9._-]{0,63}$/)
+  .optional();
 
 /** A comma-separated list, trimmed and normalized, empty entries dropped; each entry checked by `ok`. */
 const commaList = (ok: (entry: string) => boolean, message: string, normalize = (entry: string) => entry) =>
@@ -194,6 +199,13 @@ export const envVars = {
     schema: z.coerce.number().int().min(0).max(5_000).default(0),
     description:
       "On SIGTERM, how long the server keeps serving while `/api/health` answers 503, before it stops taking requests. Behind a reverse proxy with an active health check (and a retry window), set it above the check's interval so the proxy stops sending requests here first and holds them for the next instance instead of failing them (2000 for a check every second). 0 (default): stop taking requests at once.",
+    section: "Server",
+  },
+  SHUTDOWN_RUN_DRAIN_MS: {
+    // At most 20 s: with the 5 s checkpoint grace after it the stop fits the desktop app's 25 s kill timeout, and with SHUTDOWN_DELAY_MS (5 s at most) too, docker-compose's 40 s stop grace.
+    schema: z.coerce.number().int().min(0).max(20_000).optional(),
+    description:
+      "On SIGTERM, how long agents' runs in progress get to finish before they are checkpointed and handed back (they resume from there when the server is up again, here or on another instance). At most 20000. Unset: 20000, or 2000 when `INSTALL_MODE` is `desktop`, where nothing serves meanwhile and the person waits for the app to open again.",
     section: "Server",
   },
   LOAD_SHED_EVENT_LOOP_MS: {
@@ -493,13 +505,28 @@ export const envVars = {
       "Timeout for each Jev call: picking who answers and its judgments (memory, stops, hand-offs, the tools a turn loads). Screen judgments wait at least 6 s. After it, the next step decides, as without Jev.",
     section: "Agents",
   },
-  JEV_VISION_MODEL: {
-    schema: z
-      .string()
-      .regex(/^[a-z0-9][a-z0-9._-]{0,63}$/)
-      .default("jev-preview"),
+  JEV_MODEL: {
+    schema: jevModel,
     description:
-      "Jev model for judgments over images (an agent finding a target on a screenshot of its browser or desktop). Needs a release that takes images.",
+      "Jev release for its judgments (stops, hand-offs, what a message asks, catching up), except picking who answers (JEV_ROUTER_MODEL) and memory (JEV_MEMORY_MODEL). Pinned so a new release never changes them unannounced; set it to roll back to another release without a new version. Default: jev-1.16.0.",
+    section: "Agents",
+  },
+  JEV_ROUTER_MODEL: {
+    schema: jevModel,
+    description:
+      "Jev release for picking who answers a message nobody @mentioned. Pinned apart from JEV_MODEL: it moves only after the router eval scores a release at least as well. Default: jev-1.14.0.",
+    section: "Agents",
+  },
+  JEV_MEMORY_MODEL: {
+    schema: jevModel,
+    description:
+      "Jev release for how a new memory relates to the ones already saved (same, updates, contradicts...). Pinned apart from JEV_MODEL: it moves only after the memory eval scores a release at least as well. Default: jev-1.14.0.",
+    section: "Agents",
+  },
+  JEV_VISION_MODEL: {
+    schema: jevModel,
+    description:
+      "Jev release for judgments over images (an agent finding a target on a screenshot of its browser or desktop). Needs a release that takes images and Box questions (1.14 or later). Default: jev-1.16.0.",
     section: "Agents",
   },
   OPENAI_CHEAP_MODEL: {
@@ -531,12 +558,6 @@ export const envVars = {
       "An optional cap on how many agent runs one Claude plan sign-in (a subscription, never an API key) works on at once. Past it, the next run waits in line like any other and starts as soon as one ends. Unset or 0: no cap.",
     section: "Agents",
   },
-  AGENT_MAX_TOOL_TURNS: {
-    schema: z.coerce.number().int().min(1).max(200).default(200),
-    description:
-      "Maximum model calls in one agent run (each tool round trip is one, browser and desktop steps included). A backstop for runaway runs: a run that goes in circles stops long before it. Near it a run whose last steps still bring something new goes on by itself with a fresh count, up to twice; otherwise the agent wraps up, and a conversation run ends with Continuar.",
-    section: "Agents",
-  },
   AGENT_WORK_MAX_PER_ORG: {
     schema: z.coerce.number().int().min(1).max(1000).default(10),
     description:
@@ -551,7 +572,7 @@ export const envVars = {
   AGENT_MAX_HOPS: {
     schema: z.coerce.number().int().min(1).max(500).default(100),
     description:
-      "Depth backstop: the most agent replies in a row along one chain without a person. The per-stretch limit (50 runs agents start on their own since a person last acted) stops them long before; reaching this means some path lost its stretch.",
+      "Depth backstop: the most agent replies in a row along one chain without a person. Past it the chain stops silently (the operator hears of it); a person's next message starts a fresh chain.",
     section: "Agents",
   },
   PLATFORM_ANTHROPIC_API_KEY: {
@@ -588,6 +609,15 @@ export const envVars = {
     section: "Agents",
     secret: true,
   },
+  MODEL_FEEDS: {
+    schema: z
+      .stringbool()
+      .transform((on) => (on ? "on" : "off") as "on" | "off")
+      .default("on"),
+    description:
+      "Reads two public model price lists hourly (models.dev and LiteLLM's, beside OpenRouter's), with no key: a model released after this version runs on the platform keys as soon as two of the lists give it exactly the same prices, kept in the database for every replica. Its usage is recorded at those prices. `off`: only the models this version knows run on the platform keys.",
+    section: "Agents",
+  },
   MODEL_ENDPOINTS_PRIVATE: {
     schema: z.stringbool().optional(),
     description:
@@ -616,6 +646,12 @@ export const envVars = {
     schema: z.coerce.number().int().min(0).default(1200),
     description:
       "Calls a minute one workspace's incoming webhooks (its Telegram bots) may take, counted once the call's workspace is known, so one busy workspace can't take the whole server's share. 0 = no limit.",
+    section: "Security",
+  },
+  APPS_MCP_CALLS_PER_10_MIN: {
+    schema: z.coerce.number().int().min(1).default(1000),
+    description:
+      "Calls one connection of an AI app (Claude, ChatGPT…) may make to `/mcp` in 10 minutes, on top of 120 a minute; past it the call gets 429 with `Retry-After`. A workspace's own limit, set through the operator API (`mcpCallsPer10Min`), takes its place.",
     section: "Security",
   },
   SUMMARY_MODEL: {
@@ -979,6 +1015,12 @@ export const envVars = {
       "Configuration ID of the app's Facebook Login for Business configuration (a system-user token that doesn't expire; ad accounts and Pages).",
     section: "Connectors",
   },
+  CONNECTOR_META_ADS_APPROVED: {
+    schema: z.stringbool().default(false),
+    description:
+      "On the agentes.chat Cloud, Meta Ads is listed as coming soon until Meta approves the app. Set to true once it is approved.",
+    section: "Connectors",
+  },
   CONNECTOR_TIKTOK_CLIENT_KEY: {
     schema: z.string().optional(),
     description:
@@ -1047,6 +1089,76 @@ export const envVars = {
     description:
       "Where emails get their pictures. `auto`: from this server's `/email/` when its address is public, else attached to each message. `attach`: always attached, for a server that people outside can't open.",
     section: "Email",
+  },
+  NINETILE_API_KEY: {
+    schema: z.string().optional(),
+    description:
+      "Optional hCaptcha recovery provider. Only this server's worker sends the public site key and page URL to Ninetile; the runner and model never receive this credential. Without a provider, browser verification keeps its manual handoff.",
+    section: "Agents",
+    secret: true,
+  },
+  CAPMONSTER_API_KEY: {
+    schema: z.string().optional(),
+    description:
+      "Optional reCAPTCHA/Turnstile recovery provider. The workspace still needs its own provider policy, explicit sites, agent grant and spending allowance.",
+    section: "Agents",
+    secret: true,
+  },
+  IMAGETYPERZ_API_KEY: {
+    schema: z.string().optional(),
+    description:
+      "Optional fallback CAPTCHA recovery provider, used after the configured first provider when the workspace policy enables that fallback.",
+    section: "Agents",
+    secret: true,
+  },
+  CAPTCHA_SOLVER_URL: {
+    schema: z.url().optional(),
+    description:
+      "Optional HTTPS base URL of a custom or managed CAPTCHA solver implementing the public submit/poll/cancel contract under `/v1/captcha`. An alternative to the direct provider adapters; never called by the browser or runner.",
+    section: "Agents",
+    example: "https://solver.example.com",
+  },
+  CAPTCHA_SOLVER_API_KEY: {
+    schema: z.string().optional(),
+    description: "Bearer credential for `CAPTCHA_SOLVER_URL`, kept only on this server.",
+    section: "Agents",
+    secret: true,
+  },
+  CAPTCHA_BLOCKED_DOMAINS: {
+    schema: z
+      .preprocess(
+        (value) =>
+          typeof value === "string"
+            ? value
+                .split(",")
+                .map((entry) => entry.trim())
+                .filter(Boolean)
+            : value,
+        z.array(z.string()),
+      )
+      .default([]),
+    description:
+      "Operator-only comma-separated domains (`example.com` includes subdomains) or HTTPS URL prefixes where automatic CAPTCHA recovery is disabled. Empty by default; never exposed to workspace users or agents.",
+    section: "Agents",
+    example: "accounts.example.com,https://checkout.example.com/sensitive",
+  },
+  CAPTCHA_SOLVER_MAX_CHARGE_NANO_USD: {
+    schema: z.coerce.number().int().min(1).max(2_000_000_000).default(2_000_000),
+    description:
+      "Most one custom solver attempt may charge, in nano-USD. Reserved before submission; the monthly workspace allowance is separate and never raised by this setting.",
+    section: "Agents",
+  },
+  CLI_RELEASES: {
+    schema: z.stringbool().default(true),
+    description:
+      "Whether connected computers follow each coding CLI's vendor releases (ADR 0327): an hourly job reads them from each vendor's download site and sends a new one to every computer once its hashes are confirmed. A failure on the way, or a rise in failed turns after, is an error report (`SENTRY_DSN`). A computer is never sent a version older than this server's own pins, and its runner never switches to a version older than the one it runs: turning this off, or holding a release, only stops it from reaching more computers. Off: no vendor is read, and computers are sent the pins this server was built with.",
+    section: "Agents",
+  },
+  CLI_CHANNEL: {
+    schema: z.enum(["stable", "latest"]).default("stable"),
+    description:
+      "Which of Claude Code's release channels `CLI_RELEASES` follows: `stable`, what its installer gives by default, or `latest`, its newest build, often days ahead (a new model that needs the newest Claude Code reaches computers when `stable` has it). The other CLIs have one channel.",
+    section: "Agents",
   },
   COMPOSIO_API_KEY: {
     schema: z.string().optional(),
@@ -1250,6 +1362,13 @@ export const envVars = {
     section: "Storage",
     example: "/data/files",
   },
+  MAX_FILE_MB: {
+    schema: z.coerce.number().int().min(1).max(102_400).optional(),
+    description:
+      "The largest file people and agents may add, in MB. Files over 8 MB go up in parts, straight to the bucket where browsers reach it, so this server never holds one whole. Unset: 10240 (10 GB) with a bucket or `FILES_DIR`, 1024 when files are stored in Postgres.",
+    section: "Storage",
+    example: "10240",
+  },
   S3_ENDPOINT: {
     schema: z.url().optional(),
     description:
@@ -1287,7 +1406,7 @@ export const envVars = {
   S3_PRESIGNED_URLS: {
     schema: z.stringbool().default(true),
     description:
-      "Browsers and the apps download files of the platform bucket straight from it, by short-lived presigned links the server hands out after its own checks (videos and downloads; previews still come through the server). Only for an `https` `S3_ENDPOINT`: an `http` one is never linked to. Set to `false` when browsers can't reach `S3_ENDPOINT` (a bucket on a private network): the server then sends every file itself.",
+      "Browsers and the apps download files of the platform bucket straight from it, by short-lived presigned links the server hands out after its own checks (videos and downloads; previews still come through the server), and send it big files in parts the same way (the bucket's CORS must allow `PUT` from this server's address, else the parts come through the server). Only for an `https` `S3_ENDPOINT`: an `http` one is never linked to. Set to `false` when browsers can't reach `S3_ENDPOINT` (a bucket on a private network): the server then sends every file itself.",
     section: "Storage",
   },
   HOST_COMPUTER_TOKEN: {
@@ -1399,7 +1518,7 @@ export const envVars = {
   VOICE_REPLY_URL: {
     schema: z.url().optional(),
     description:
-      "The calls' reply model (ADR 0298): the base address of an endpoint speaking `VOICE_REPLY_STYLE`'s API that agents' spoken answers in calls and the calls' recaps use, ahead of the workspace's own models, so a workspace with no API key of its own can still talk in a call. Only calls use it: never routing, agents' runs or anything else, and workspaces are never offered it. Each call goes through the Model Gateway and is recorded with the workspace and the agent at `VOICE_REPLY_PRICES`. On agentes.chat Cloud it must be a public https address, like workspaces' own endpoints. Needs `VOICE_REPLY_API_KEY`, `VOICE_REPLY_MODEL` and `VOICE_REPLY_PRICES`. Unset (default): calls use the workspace's own models.",
+      "The calls' reply model (ADR 0298): the base address of an endpoint speaking `VOICE_REPLY_STYLE`'s API that agents' spoken answers in calls, the choice of who answers each turn (`VOICE_WHO_MODEL`) and the calls' recaps use, ahead of the workspace's own models, so a workspace with no API key of its own can still talk in a call. Only calls use it: never the chat's routing, agents' runs or anything else, and workspaces are never offered it. Each call goes through the Model Gateway and is recorded with the workspace and the agent at `VOICE_REPLY_PRICES`. On agentes.chat Cloud it must be a public https address, like workspaces' own endpoints. Needs `VOICE_REPLY_API_KEY`, `VOICE_REPLY_MODEL` and `VOICE_REPLY_PRICES`. Unset (default): calls use the workspace's own models.",
     section: "Chat",
     example: "https://api.example.com/v1",
   },
@@ -1439,6 +1558,13 @@ export const envVars = {
     section: "Chat",
     example: "0.1,0.4",
   },
+  VOICE_WHO_MODEL: {
+    schema: z.enum(["reply", "router"]).optional(),
+    description:
+      "Which model decides who answers each person's turn in a call (ADR 0298): `reply`, the calls' reply model (`VOICE_REPLY_*`, else the workspace's small model), or `router`, the router's fast judge. Each decision goes through the Model Gateway, recorded as router usage with the workspace and the agent. No answer in time means no agent answers that turn. Default: `reply`. `router` needs a calibrated router judge.",
+    section: "Chat",
+    example: "reply",
+  },
   SURFACE_NAME: {
     schema: z.string().trim().min(1).max(32).optional(),
     description:
@@ -1471,6 +1597,47 @@ export const envVars = {
       "While you try the surface out: only the accounts with these emails (separated by commas) may link it; nobody else sees its row. Only with `SURFACE_BRIDGE_TOKEN`. Unset (default): everyone may.",
     section: "Chat surfaces",
     example: "you@example.com",
+  },
+  SURFACES: {
+    schema: z
+      .string()
+      .optional()
+      .transform((value, ctx) => {
+        if (value === undefined || !value.trim()) return undefined;
+        try {
+          return JSON.parse(value) as unknown;
+        } catch {
+          ctx.addIssue({ code: "custom", message: "must be a JSON array" });
+          return z.NEVER;
+        }
+      })
+      .pipe(
+        z
+          .array(
+            z
+              .object({
+                token: z.string().min(32, "each token must be at least 32 characters"),
+                id: z
+                  .string()
+                  .regex(/^[a-z0-9][a-z0-9_-]{0,31}$/, "lower-case letters, digits, - and _, at most 32")
+                  .optional(),
+                name: z.string().trim().min(1).max(32),
+                openUrl: z
+                  .url({ protocol: /^https$/ })
+                  .refine((url) => url.split("{text}").length === 2, "must hold {text} once"),
+                only: z.array(z.email().transform((e) => e.toLowerCase())).optional(),
+                reply: z.enum(["chat", "app"]).optional(),
+              })
+              .strict(),
+          )
+          .optional(),
+      ),
+    description:
+      'More chat surfaces beside the one of `SURFACE_*` (ADR 0322), as a JSON array of `{ "token", "id"?, "name", "openUrl", "only"?, "reply"? }`: each one\'s own bridge token (at least 32 characters, different from every other token), name, open address and list of who may link it, as `SURFACE_BRIDGE_TOKEN`, `SURFACE_NAME`, `SURFACE_OPEN_URL` and `SURFACE_ONLY` set them for the first one. The token a call to `/api/surface/v1` carries says which surface it speaks for. `reply` says where the assistant\'s answers are read: `chat` (default) on the surface, as for `SURFACE_*`; `app` in the apps alone, for a public place such as a social network: nothing is ever sent there, and its service only links people, posts their messages and ends links. A server bridges at most one `chat` surface, `SURFACE_*` counted. `id` is what stored links are keyed by: lower-case letters, digits, `-` and `_`, the lower-cased name when absent (required when the name is not plain ASCII), so a name a person reads differently from its key (a symbol, capitals) keeps the links when it changes. A surface already in use that adds `id` sets it to its lower-cased name of before, or its links, codes and messages\' `meta.via` stay behind. Ids differ from each other and from the lower-cased `SURFACE_NAME`. Unset (default): only `SURFACE_*`, if set.',
+    section: "Chat surfaces",
+    example:
+      '[{"token":"<output of openssl rand -base64 48>","id":"social","name":"Example Social","openUrl":"https://bridge.example.com/link?code={text}","reply":"app"}]',
+    secret: true,
   },
   SUPPORT_EMAIL: {
     schema: z.email().optional(),
@@ -1506,7 +1673,7 @@ export const envVars = {
   SUPPORT_CHAT_URL: {
     schema: z.url().optional(),
     description:
-      "A Chatwoot-compatible support chat (optional): the address of its server. With `SUPPORT_CHAT_WEBSITE_TOKEN` and `SUPPORT_CHAT_HMAC_TOKEN`, the apps show Chat with us, which opens that server's chat page (`/widget`) in a panel, signed in as the person (their id, name and email, the workspace's id, their role and the app's version). Any of the three unset (default): no chat, and no page loads anything from it.",
+      "A Chatwoot-compatible support chat (optional): the address of its server. With `SUPPORT_CHAT_WEBSITE_TOKEN` and `SUPPORT_CHAT_HMAC_TOKEN`, the apps show Contact us, which opens that server's chat page (`/widget`) in a panel, signed in as the person (their id, name and email, the workspace's id, their role and the app's version). Any of the three unset (default): no chat, and no page loads anything from it.",
     section: "Operator",
     example: "https://chat.example.com",
   },

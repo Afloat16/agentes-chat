@@ -1,11 +1,10 @@
-import type { PackageCard, PackageDetails } from "@agenteschat/tokens/agent-package";
+import type { PackageCard } from "@agenteschat/tokens/agent-package";
 import type { TFunction } from "i18next";
 import {
   type Agent,
   type AgentDraft,
   type AgentProposalCard,
   type AiStatus,
-  type AppNotification,
   type AudienceMode,
   type CalendarProposal,
   type CardDelegate,
@@ -27,7 +26,6 @@ import { type AppPage, isAppPage } from "./app-pages";
 import { approveAlwaysHint } from "./approval-words";
 import type { ConnectedItem } from "./connected";
 import { isHttpsUrl, serverCovers } from "./custom-tools";
-import { formatBytes } from "./files";
 import { formatUsd, joinNames } from "./format";
 import { agentGrammar } from "./grammar";
 import { serverBody } from "./message-body";
@@ -60,77 +58,6 @@ export interface ConnectAiCard {
 }
 
 const STEPS: ReadonlySet<string> = new Set<ConnectAiStep>(["claude", "chatgpt", "api_key"]);
-
-/**
- * A stretch's pause card (ADR 0089): agents did what they may do on their own since a person last acted, and wait
- * here. Continuar (`api.chat.answerNow` on the card) lets them go on; the card then says who did, and when.
- */
-export interface StretchCard {
-  kind: "stretch_paused";
-  state: "paused" | "continued";
-  /** `runs`: the steps agents may take on their own ran out (`limit`, never shown); `spend`: `limit`% of an agent's monthly budget. */
-  reason: "runs" | "spend";
-  limit: number;
-  /** The person behind the work (else the routine's creator): with the agents' owners and admins, who may go on. */
-  forUserId: string | null;
-  /** The agents that stopped. */
-  agentIds: string[];
-  continuedByUserId: string | null;
-  continuedAt: string | null;
-}
-
-export function stretchCardOf(meta: Record<string, unknown> | null | undefined): StretchCard | null {
-  const raw = meta?.actionCard as Partial<StretchCard> | undefined;
-  if (raw?.kind !== "stretch_paused" || !Array.isArray(raw.agentIds) || typeof raw.limit !== "number") return null;
-  return {
-    kind: "stretch_paused",
-    state: raw.state === "continued" ? "continued" : "paused",
-    reason: raw.reason === "spend" ? "spend" : "runs",
-    limit: raw.limit,
-    forUserId: typeof raw.forUserId === "string" ? raw.forUserId : null,
-    agentIds: raw.agentIds.filter((id): id is string => typeof id === "string"),
-    continuedByUserId: typeof raw.continuedByUserId === "string" ? raw.continuedByUserId : null,
-    continuedAt: typeof raw.continuedAt === "string" ? raw.continuedAt : null,
-  };
-}
-
-/**
- * The pause card an inbox row still open tells of (the server's `stretch_paused:` rows), so Continuar is one tap there
- * too: its message id, else null.
- */
-export function stretchPauseMessageOf(n: Pick<AppNotification, "kind" | "doneAt" | "latest" | "source">) {
-  const code = n.latest.meta?.bodyCode;
-  return n.kind === "agent_reply" && !n.doneAt && typeof code === "string" && code.startsWith("stretch_paused")
-    ? (n.source.messageId ?? null)
-    : null;
-}
-
-/**
- * "Ada e Theo pararam para checar com você antes de continuar", in the reader's language. A budget pause says the
- * share it used, and `cost` that share in money for people who may see it ("US$ 10,00"). No step count: it means
- * nothing to the person (an old card's `limit` on a run pause is never shown).
- */
-export function stretchCardText(t: TFunction, card: StretchCard, names: string[], cost?: string | null) {
-  // Plurals by `count` and the `_cost` context are past what the typed keys can check here.
-  const say = t as unknown as (key: string, options: Record<string, unknown>) => string;
-  const agents = joinNames(names, t);
-  const count = names.length;
-  if (card.reason === "runs") return say("chat.body.stretch_paused_runs", { agents, count });
-  return say("chat.body.stretch_paused_spend", {
-    agents,
-    count,
-    percent: card.limit,
-    ...(cost ? { context: "cost", amount: cost } : {}),
-  });
-}
-
-/** Continuar is for whoever asked, the agents' owners or an admin: the same people as Continuar under a stopped reply. */
-export const mayContinueStretch = (
-  card: StretchCard,
-  meId: string | null,
-  ownerOf: (agentId: string) => string | null | undefined,
-  admin: boolean,
-) => admin || (meId !== null && (card.forUserId === meId || card.agentIds.some((id) => ownerOf(id) === meId)));
 
 /**
  * "Conectar Linear" / "Adicionar MCP" (`offer_connect_app`): the connect dialog at a catalog entry, or at connecting by
@@ -385,7 +312,6 @@ export type ActionCard =
   | SettingsProposalCard
   | AgentProposalCard
   | TeamProposalCard
-  | StretchCard
   | UsagePauseCard
   | CostlyProposalCard
   | PersonLimitCard
@@ -639,7 +565,6 @@ export function actionCardOf(meta: Record<string, unknown> | null | undefined): 
   const proposal =
     agentProposalOf(meta) ??
     teamProposalOf(meta) ??
-    stretchCardOf(meta) ??
     usagePauseCardOf(meta) ??
     costlyProposalOf(meta) ??
     personLimitCardOf(meta) ??
@@ -668,6 +593,11 @@ export function actionCardOf(meta: Record<string, unknown> | null | undefined): 
             Array.isArray(mcp.agents) &&
             mcp.agents.length > 0 &&
             mcp.agents.every((a) => typeof a === "string"),
+        ))) &&
+    (bundle.plugins === undefined ||
+      (Array.isArray(bundle.plugins) &&
+        bundle.plugins.every(
+          (p) => p && typeof p.plugin === "string" && typeof p.agent === "string" && typeof p.why === "string",
         ))) &&
     Array.isArray(bundle.schedules) &&
     bundle.totals
@@ -966,6 +896,7 @@ export function workspaceActionCardOf(raw: unknown): WorkspaceActionCard | null 
       why: typeof c.params.why === "string" ? c.params.why : "",
       ...(c.params.refused === true ? { refused: true } : {}),
       ...(c.params.self === true ? { self: true } : {}),
+      ...(c.params.stale === true ? { stale: true } : {}),
     },
     state: c.state === "applied" || c.state === "dismissed" ? c.state : "pending",
     decidedByUserId: typeof c.decidedByUserId === "string" ? c.decidedByUserId : null,
@@ -1188,48 +1119,4 @@ export function packageWords(t: TFunction, card: PackageCard) {
           : null;
   const notes = scripts ? [t("agentPackage.scripts", { total: scripts })] : [];
   return { counts, notes, end };
-}
-
-/** Review text comes from the archive. Both screens render it as plain text, including file and folder names. */
-export function packageSections(t: TFunction, locale: string, data: PackageDetails) {
-  const rows: { title: string; text: string }[] = [];
-  for (const agent of data.agents) rows.push({ title: `${agent.name} · @${agent.handle}`, text: agent.instructions });
-  for (const mcp of data.mcps ?? []) {
-    rows.push({
-      title: `${t("agentPackage.apps")} · ${mcp.label}`,
-      text: [mcp.why, mcp.agents.map((a) => `@${a}`).join(" · "), mcp.connector ?? mcp.url].join("\n"),
-    });
-  }
-  for (const skill of data.skills)
-    rows.push({
-      title: `${t("skills.title")} · ${skill.name}`,
-      text: [
-        skill.description,
-        skill.body,
-        ...skill.files.map((f) => `${f.path} · ${formatBytes(locale, f.size)}`),
-      ].join("\n\n"),
-    });
-  for (const page of data.wiki)
-    rows.push({ title: [t("wiki.title"), page.folder, page.title].filter(Boolean).join(" / "), text: page.body });
-  if (data.board) {
-    rows.push({
-      title: `${t("issues.board")} · ${data.board.name}`,
-      text: data.board.columns.map((c) => `${c.name} · ${t(`issues.status.${c.stage}`)}`).join("\n"),
-    });
-    for (const task of data.board.tasks)
-      rows.push({
-        title: [task.column, task.title, task.agent ? `@${task.agent}` : ""].filter(Boolean).join(" · "),
-        text: task.description,
-      });
-  }
-  // When each routine runs on its own, first: what installing it agrees to. Local wall time in the named zone.
-  const weekday = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
-  const days = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
-  for (const r of data.routines) {
-    const day = r.weekdays.length
-      ? r.weekdays.map((code) => weekday.format(new Date(Date.UTC(2024, 0, 1 + days.indexOf(code))))).join(", ")
-      : t("agentPackage.daily");
-    rows.push({ title: `${r.name} · @${r.agent}`, text: `${day} ${r.time} (${r.timezone})\n\n${r.prompt}` });
-  }
-  return rows;
 }

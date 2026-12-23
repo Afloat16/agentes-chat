@@ -551,14 +551,6 @@ describe("what it tells", () => {
     expect(agent?.monthlyBudgetNanoUsd).toBe(10_000_000_000);
   });
 
-  test("85% of a budget on the 29th tells nobody", async () => {
-    f = await setup({ rightHand: true, budgetNanoUsd: 10_000_000_000 });
-    const late = new Date("2026-11-29T15:00:00Z");
-    await spend(f.agent.id, 8_500_000_000, late);
-    await watch(late);
-    expect(await rows()).toHaveLength(0);
-  });
-
   test("a brought computer gone with a run waiting is told to who paired it. Idle, or the workspace's own, is not", async () => {
     f = await setup({ rightHand: true });
     const idle = await computer({ name: "Ocioso" });

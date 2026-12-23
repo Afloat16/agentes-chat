@@ -11,7 +11,7 @@ import {
   useRunApprovalNow,
 } from "@agenteschat/client";
 import { approveAllByAgent } from "@agenteschat/client/lib/approval-card";
-import { aheadPhase } from "@agenteschat/client/lib/approval-kind";
+import { aheadPhase, approvalAction } from "@agenteschat/client/lib/approval-kind";
 import {
   type ApprovalChangeKind,
   type ApprovalWarning,
@@ -179,6 +179,49 @@ export function useApproveNow(a: Approval, onApproved?: () => void) {
 }
 
 /**
+ * "Aprovar sempre: <request>" on the ⋯ of a card of several (ADR 0273, addendum of 2026-12-16), as the web's: approves
+ * that request for good, then `also`, the card's others of its kind (`approveAlwaysKinds`), and says where to undo it.
+ * The card's other kinds keep waiting. `onApproved` with every id it approved, for the card's place.
+ */
+export function useApproveAlwaysWith(onApproved?: (ids: string[]) => void) {
+  const { t } = useTranslation();
+  const orgId = useOrgId();
+  const dir = useDirectory();
+  const toast = useToast();
+  const decide = useDecideApproval(orgId);
+  const others = useDecideApprovals(orgId);
+  const failed = () => toast({ title: t("mobile.app.failed"), icon: "x" });
+  const run = (a: Approval, also: string[]) => {
+    const name = dir.agentById.get(a.agentId)?.name ?? "";
+    // Not `mutate`'s own onSuccess: the decided event can take the card's foot away before the reply, and that
+    // callback would then never send `also`.
+    decide.mutateAsync({ id: a.id, decision: "approve", always: true }).then(() => {
+      successHaptic();
+      if (also.length > 0) others.mutate({ ids: also, decision: "approve" }, { onError: failed });
+      onApproved?.([a.id, ...also]);
+      toast({ ...approveAlwaysToast(t, name, alwaysRoutineName(t, a)), agentId: a.agentId });
+    }, failed);
+  };
+  return { run, pending: decide.isPending || others.isPending };
+}
+
+/**
+ * The words of a request's two buttons: a switch the agent asks to have turned on (`request_permission`) is Allow and
+ * Not now, as on the web.
+ */
+export function decisionLabels(t: TFunction, a: Approval, high: boolean) {
+  if (a.tool === "request_permission") return { label: t("approval.allow"), refuseLabel: t("approval.notNow") };
+  return {
+    label: high
+      ? t("mobile.approval.hold")
+      : approvalAction(a) === "draft"
+        ? t("approval.approve.draft")
+        : t("mobile.approval.approve"),
+    refuseLabel: t("mobile.approval.refuse"),
+  };
+}
+
+/**
  * "Recusar" from a card or the request's sheet: the system's alert asks once, with the reason as an optional
  * field and Recusar in red; Cancelar leaves everything as it was (no mode of the sheet). Where the platform's
  * alerts take no text (Android), the request's sheet opens on its refusing step instead. A firm tap when it goes
@@ -209,6 +252,8 @@ export function useRefuseApproval(a: Approval, onRefused?: () => void) {
       },
     );
   const refuse = () => {
+    // A switch it asked to have turned on is left off at once: Not now has nothing to explain.
+    if (a.tool === "request_permission") return send("");
     if (Platform.OS !== "ios") {
       router.push(`/approval/${a.id}?mode=refuse`);
       return;
@@ -293,7 +338,7 @@ export function ApprovalMark({
 export function useApprovalWhere(a: Approval, title = ""): { card: string | null; marked: boolean; target: string } {
   const { t } = useTranslation();
   const source = useApprovalSource(a);
-  if (a.tool === "request_public_link") {
+  if (a.tool === "request_public_link" || (a.tool === "request_permission" && a.status === "pending")) {
     const detail = approvalDetail(a, { t, title });
     return { card: detail, marked: false, target: detail };
   }

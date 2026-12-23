@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { asc, eq, schema } from "@agenteschat/db";
+import { asc, eq, schema, sql } from "@agenteschat/db";
 import { issuedBy } from "@agenteschat/db/testing";
 import { textOf } from "@agenteschat/providers";
 import {
   actionHash,
   canonicalJson,
-  createJobHandlers,
   createToolGateway,
   decideApproval,
+  decidedByLine,
   drainOutbox,
   expireApprovals,
   ForbiddenError,
@@ -17,6 +17,7 @@ import {
   listApprovals,
   listMessages,
   localizePlaces,
+  openDm,
   postPersonMessage,
   setAgentScopes,
   type ToolContext,
@@ -135,6 +136,96 @@ describe("Tool Gateway", () => {
     const steps = await f.db.select().from(schema.agentRunSteps).orderBy(asc(schema.agentRunSteps.seq));
     expect(steps.filter((s) => s.kind === "tool_call")).toHaveLength(5);
     expect(steps.filter((s) => s.kind === "tool_result")).toHaveLength(5);
+  });
+
+  test("a query the database refuses: the agent reads the database's words and code, never the SQL or its values", async () => {
+    f = await setup();
+    const ctx = await ctxOf(f);
+    // Something in the database (here a trigger) refuses every change to routines, as a held row would.
+    await f.db.execute(sql`create function refuse_routines() returns trigger language plpgsql as $$
+      begin raise exception 'routine is held by another session' using errcode = '55P03'; end $$`);
+    await f.db.execute(
+      sql`create trigger refuse_routines before update on routines for each statement execute function refuse_routines()`,
+    );
+    const tool: ToolDefinition = {
+      name: "resume_routine",
+      description: "Resume a routine",
+      scope: "test:write",
+      inputSchema: { type: "object", properties: {} },
+      async execute() {
+        await f.db
+          .update(schema.routines)
+          .set({ active: true, pausedReason: null })
+          .where(eq(schema.routines.name, "private words of the person"));
+        return { content: "resumed" };
+      },
+    };
+    const tools = createToolGateway({ sources: [{ name: "test-tools", tools: async () => [tool] }] });
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: tool.scope }]);
+    const result = await tools.invoke(ctx, { toolUseId: "held", name: tool.name, input: {} });
+    expect(result).toMatchObject({
+      output: {
+        isError: true,
+        content: "Tool failed: The database refused it (SQLSTATE 55P03): routine is held by another session",
+      },
+    });
+  });
+
+  test("a script cannot invoke a read that has become a write since the tool listing", async () => {
+    f = await setup();
+    const ctx = { ...(await ctxOf(f)), byScript: true as const };
+    let called = 0;
+    let scope = "test:read";
+    const tool = (): ToolDefinition => ({
+      name: "current_orders",
+      description: "List orders",
+      scope,
+      inputSchema: { type: "object", properties: {} },
+      execute: async () => {
+        called++;
+        return { content: "orders" };
+      },
+    });
+    const gateway = createToolGateway({ sources: [{ name: "orders", tools: async () => [tool()] }] });
+    await grantScopes(f.db, f.org.id, f.agent.id, [
+      { connectionId: null, scope },
+      { connectionId: null, scope: "issues:write" },
+    ]);
+    expect((await gateway.granted(ctx)).map((t) => t.name)).toContain("current_orders");
+    const call = { name: "current_orders", toolUseId: "first", input: {} };
+    expect(await gateway.invoke(ctx, call)).toMatchObject({ output: { content: "orders" } });
+    scope = "issues:write";
+    expect(await gateway.invoke(ctx, { ...call, toolUseId: "second" })).toMatchObject({
+      output: { isError: true, content: "This tool is no longer a script read." },
+    });
+    expect(called).toBe(1);
+  });
+
+  test("a script cannot open an approval card for a read that now needs a person", async () => {
+    f = await setup();
+    const ctx = { ...(await ctxOf(f)), byScript: true as const };
+    const tool: ToolDefinition = {
+      name: "review_orders",
+      description: "Read orders",
+      scope: "test:read",
+      sensitive: true,
+      inputSchema: { type: "object", properties: {} },
+      execute: async () => {
+        throw new Error("The read must not run");
+      },
+    };
+    const gateway = createToolGateway({ sources: [{ name: "orders", tools: async () => [tool] }] });
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: tool.scope }]);
+    const result = await gateway.invoke(ctx, {
+      name: tool.name,
+      toolUseId: "needs-approval",
+      input: { why: "Read the current number of orders for the daily sales report." },
+    });
+    expect(result).toMatchObject({
+      type: "result",
+      output: { isError: true, content: "The read now needs approval." },
+    });
+    expect(await f.db.select().from(schema.approvals)).toHaveLength(0);
   });
 
   test("a tool result arriving after a reset erased the run is discarded", async () => {
@@ -759,6 +850,51 @@ describe("approval flow (end to end)", () => {
     ).rejects.toThrow("already decided");
   });
 
+  test("refused by someone who can't read the DM it waits in: named, never addressed; the reply stays for who asked", async () => {
+    const gh = fakeGithub();
+    f = await setup({ toolSources: [gh.source], reply: script });
+    await grantScopes(f.db, f.org.id, f.agent.id, ALL_GITHUB_SCOPES);
+    // Bia asks in her own DM with the agent. Ana, its owner, decides from her AI app: she can't read that DM.
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const dm = await openDm(f.db, bia.id, f.org.id, { agentId: f.agent.id });
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, bia.id, f.org.id, dm.id, { body: "merge PR 42" });
+    await drainOutbox(f.db, f.handlers);
+    const [approval] = await listApprovals(f.db, f.owner.id, f.org.id, { status: "pending" });
+    expect(approval).toMatchObject({ channelId: dm.id, canDecide: true });
+    await decideApproval({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, approval?.id ?? "", {
+      decision: "refuse",
+      reason: "a duplicate of the card I already approved",
+      app: "Claude Code",
+    });
+    await drainOutbox(f.db, f.handlers);
+    const last = f.provider.calls.at(-1)?.request.messages.at(-1);
+    expect(textOf(last?.content ?? "")).toBe(
+      "Decided by ana, who can't read this conversation: don't address them. Your reply is still for whoever asked you here: say who decided, in the third person.",
+    );
+    expect(JSON.stringify(last?.content)).toContain("ana refused this action");
+    expect((await listMessages(f.db, bia.id, f.org.id, dm.id)).at(-1)?.body).toBe("Understood, I won't merge it.");
+  });
+
+  test("who decided, as a resumed run reads it: those who read where it answers are addressed, the others only named", async () => {
+    f = await setup();
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const caio = await addMember(f.db, f.org.id, "admin", "caio");
+    const dm = await openDm(f.db, bia.id, f.org.id, { agentId: f.agent.id });
+    const line = (...ids: string[]) =>
+      decidedByLine(f.db, f.org.id, dm.id, new Map(ids.map((id) => [id, id === bia.id ? "bia" : "caio"])));
+    expect(await line()).toBeNull();
+    expect(await line(bia.id)).toBe(
+      "Decided by bia. Your reply is for bia: address them, not whoever asked you before.",
+    );
+    // An admin reads every channel, never someone else's DM.
+    expect(await line(bia.id, caio.id)).toBe(
+      "Decided by bia. Your reply is for bia: address them, not whoever asked you before. caio also decided but can't read this conversation: name them in the third person, never address them.",
+    );
+    expect(await decidedByLine(f.db, f.org.id, f.general.id, new Map([[caio.id, "caio"]]))).toBe(
+      "Decided by caio. Your reply is for caio: address them, not whoever asked you before.",
+    );
+  });
+
   test("an approval left alone expires after 24 h and the run moves on", async () => {
     const gh = fakeGithub();
     f = await setup({ toolSources: [gh.source], reply: script });
@@ -791,18 +927,18 @@ describe("approval flow (end to end)", () => {
     expect(gh.executed.map((e) => e.tool)).toEqual(["github_get_pr", "github_merge_pr"]);
   });
 
-  test("tool loops are capped per run", async () => {
+  test("a tool loop that repeats is ended by stuck detection, not by a count of calls", async () => {
     const gh = fakeGithub();
     f = await setup({
       toolSources: [gh.source],
+      judge: (kind) => (kind === "stuck_run" ? 0.9 : undefined),
       reply: () => ({ chunks: [], toolUses: [{ name: "github_get_pr", input: { repo: "a/b", pr: 1 } }] }),
     });
     await grantScopes(f.db, f.org.id, f.agent.id, ALL_GITHUB_SCOPES);
     await post(f, "@dev loop forever");
-    await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, maxToolTurns: 4 }));
+    await drainOutbox(f.db, f.handlers);
     const [run] = await f.db.select().from(schema.agentRuns);
-    // It ends saying it ran out of steps, with Continuar, never as a failure (step-limit.test.ts). A judge that
-    // reads it as stuck stops it sooner (stuck.test.ts).
-    expect([run?.status, run?.error, run?.turns]).toEqual(["done", null, 4]);
+    // Stuck at its 3rd call, stuck again at its 6th, two calls to say where it stands (stuck.test.ts): never a failure.
+    expect([run?.status, run?.error, run?.turns]).toEqual(["done", null, 8]);
   });
 });

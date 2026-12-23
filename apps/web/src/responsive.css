@@ -236,10 +236,6 @@
     padding-inline: 12px;
     column-gap: 10px;
   }
-  /* No room left of a grouped row's receipt for its time here: the receipt's popover says when it went out. */
-  .channel__messages .ac-msg__gutter--aside > .ac-msg__gutter-time {
-    display: none;
-  }
   /* Still 4px short of the words across this narrower gap. */
   .channel__messages .ac-msg__gutter--aside > .ac-msg__aside {
     margin-right: calc(var(--space-1) - 10px);
@@ -336,11 +332,11 @@
   .agp-cols {
     grid-template-columns: minmax(0, 1fr);
   }
-  /* The overview in one column: the Ficha between what it does and its recent work. */
+  /* The overview in one column, how it works after its apps. */
   .agp-overview {
     display: flex;
     flex-direction: column;
-    /* The grid's "start" would shrink every card to its content (and the Ficha, sized by its own width, to nothing). */
+    /* The grid's "start" would shrink every card to its content. */
     align-items: stretch;
     gap: 16px;
   }
@@ -386,14 +382,6 @@
   .agp-ident {
     align-self: stretch;
     padding-top: 0;
-  }
-  .agp-cell + .agp-cell::before {
-    top: -1px;
-    right: 12px;
-    bottom: auto;
-    left: 12px;
-    width: auto;
-    height: 1px;
   }
   .agp-tabs .ac-tab {
     height: 44px;
@@ -443,7 +431,7 @@
   .agp-overview {
     display: flex;
     flex-direction: column;
-    /* The grid's "start" would shrink every card to its content (and the Ficha, sized by its own width, to nothing). */
+    /* The grid's "start" would shrink every card to its content. */
     align-items: stretch;
     gap: 16px;
   }
@@ -488,14 +476,6 @@
   .agp-ident {
     align-self: stretch;
     padding-top: 0;
-  }
-  .agp-cell + .agp-cell::before {
-    top: -1px;
-    right: 12px;
-    bottom: auto;
-    left: 12px;
-    width: auto;
-    height: 1px;
   }
   .agp-tabs .ac-tab {
     height: 44px;

@@ -204,6 +204,7 @@
     "view": {
       "title": "Tampilkan percakapan",
       "sections": "Bagian",
+      "sectors": "Departemen",
       "dms": "Pesan langsung",
       "channels": "Kanal"
     },
@@ -387,8 +388,6 @@
     "stopped": {
       "by": "{{name}} menghentikannya di sini",
       "plain": "Berhenti di sini",
-      "limit": "Mencapai batas langkah",
-      "stuck": "Berhenti karena macet",
       "continue": "Lanjutkan",
       "failed": "Tidak bisa melanjutkan. Coba lagi."
     },
@@ -435,6 +434,13 @@
     "uploadFailed": "Tidak bisa mengirim file.",
     "doubleTapHint": "Ketuk dua kali = 👍",
     "react": "Beri reaksi",
+    "hold": {
+      "more": "Lainnya",
+      "moreReactions": "Reaksi lainnya",
+      "seePhotos_other": "Lihat {{count}} foto",
+      "seeVideos_other": "Lihat {{count}} video",
+      "seeAll_other": "Lihat semua {{count}}"
+    },
     "attach": {
       "remove": "Hapus {{name}}",
       "waiting": "{{name}}, menunggu dikirim",
@@ -882,6 +888,7 @@
       "admin_ask_voice": "{{names}} memintamu menyalakan pesan suara",
       "admin_ask_connector": "{{names}} memintamu menghubungkan {{service}}",
       "routine_paused_other": "Rutinitas dijeda",
+      "routine_script_other": "Rutinitas menjadi kebiasaan",
       "routine_stalled_other": "Rutinitas menunggu komputer",
       "agent_unreached_other": "Rutinitas tidak bisa memanggil agen",
       "routine_waiting_plan_other": "Rutinitas menunggu paket direset",
@@ -1013,8 +1020,11 @@
       "apps": "aplikasi AI, MCP",
       "computers": "perangkat, mesin, komputer, ponsel",
       "storage": "file, S3, penyimpanan",
+      "captcha": "captcha, verifikasi, browser, HTTPS, kuota",
       "import": "ekspor, impor, migrasi",
-      "audit": "log, riwayat"
+      "audit": "log, riwayat",
+      "contact": "bantuan, dukungan, kontak, pertanyaan, chat",
+      "feedback": "bug, masalah, ide, saran, laporkan"
     }
   },
   "homeLayout": {
@@ -1082,6 +1092,9 @@
     "edit": "Ubah",
     "status": "Status",
     "workspace": "Ruang kerja",
+    "help": "Bantuan",
+    "helpCenter": "Pusat bantuan",
+    "whatsNew": "Yang baru",
     "workspaceMore_other": "{{count}} lainnya",
     "workspaceMoreElsewhere_other": "{{count}} lainnya, di server lain",
     "workspaceMoreServers_other": "{{count}} lainnya, di beberapa server lain",
@@ -1176,6 +1189,7 @@
     "sendCopy": "Kirim salinan",
     "savePhotos": "Simpan ke Foto",
     "drive": "Lihat di Drive",
+    "showInChat": "Tampilkan di percakapan",
     "saved": "Tersimpan di Foto",
     "photosDenied": "Tidak ada akses ke Foto",
     "photosDeniedSub": "Izinkan di Pengaturan untuk menyimpan gambar.",
@@ -1189,6 +1203,15 @@
     "next": "Gambar berikutnya",
     "noPreviewTitle": "Tidak ada pratinjau",
     "noPreview": "File ini tidak bisa dibuka di aplikasi. Kirim ke aplikasi lain untuk membukanya.",
+    "album": {
+      "photos_other": "{{count}} foto",
+      "videos_other": "{{count}} video",
+      "both": "{{photos}}, {{videos}}",
+      "videoOf": "Video {{index}} dari {{count}}",
+      "saveAll_other": "Simpan semua {{count}} ke Foto",
+      "saving": "Menyimpan ke Foto…",
+      "savedAll_other": "{{count}} tersimpan di Foto"
+    },
     "video": {
       "play": "Putar",
       "pause": "Jeda",
@@ -2242,7 +2265,7 @@
       "toolsHowOwner": "Ketuk alat untuk menyalakan atau mematikannya.",
       "agents": "Agen",
       "seeScreen": "Lihat layar",
-      "specs": "{{cpus}} CPU · {{memoryGb}} GB · disk {{diskGb}} GB",
+      "specs": "{{cpus}} CPU · {{memoryGb}} GB · penyimpanan {{storage}}",
       "folders": "Folder",
       "toolsOn_other": "{{count}} aktif",
       "toolsNone": "Tidak ada yang aktif",
@@ -2683,7 +2706,10 @@
       "share1": "Tim",
       "share2": "Pribadi",
       "share3": "Perusahaan",
-      "share4": "Gratis"
+      "share4": "Gratis",
+      "customUnit": "hari",
+      "customCaption": "Rekor: {record} hari",
+      "customButton": "Atur ulang"
     },
     "formatAuto": "{{name}} memilih yang terbaik",
     "newWidget": {
@@ -3128,7 +3154,9 @@
     "on": "Aktif",
     "codeText": "Kirim pesan yang terbuka di sana, lalu kembali ke sini.",
     "openFailed": "Tidak bisa membuka {{surface}} di ponsel ini. Kirim kode di bawah ke sana.",
-    "orType": "Atau kirim kode ini di sana"
+    "orType": "Atau kirim kode ini di sana",
+    "appCodeText": "Masuk dengan {{surface}} di halaman yang terbuka, lalu kembali ke sini.",
+    "appOpenFailed": "Halamannya tidak bisa dibuka di ponsel ini. Coba lagi, atau tautkan dari komputer."
   },
   "arrival": {
     "ai": {
@@ -3188,6 +3216,9 @@
     "returnToCall": "Kembali ke panggilan",
     "returnToCallIn": "Kembali ke panggilan di {{place}}",
     "liveHere_other": "Ada panggilan di sini dengan {{count}} orang",
+    "liveIn_other": "Ada panggilan dengan {{count}} orang",
+    "inElsewhere": "Kamu ada di panggilan ini di perangkat lain",
+    "inElsewhereHome": "Kamu ada di panggilan di perangkat lain",
     "minimize": "Kecilkan panggilan",
     "openChat": "Buka chat",
     "mute": "Bisukan",
@@ -3199,15 +3230,18 @@
     "leave": "Keluar",
     "captionsOn": "Tampilkan teks",
     "captionsOff": "Sembunyikan teks",
-    "inviteAgent": "Undang agen",
-    "inviteTitle": "Undang agen ke panggilan",
+    "inviteAgent": "Undang",
+    "inviteTitle": "Undang ke panggilan",
     "you": "Anda",
     "speaking": "{{name}} sedang berbicara",
     "chip": {
       "thinking": "Berpikir",
+      "working": "Bekerja",
       "ringing": "Memanggil",
-      "joining": "{{name}} akan bergabung sebentar lagi"
+      "joining": "{{name}} akan bergabung sebentar lagi",
+      "sharing": "Membagikan layarnya"
     },
+    "watchScreen": "Lihat layar {{name}}",
     "connecting": "Menghubungkan",
     "reconnecting": "Menghubungkan ulang",
     "micBlocked": "Mikrofon Anda diblokir, jadi tidak ada yang mendengar Anda. Izinkan di Pengaturan.",
@@ -3224,9 +3258,13 @@
     "decline": "Tolak",
     "answer": "Jawab",
     "endedTitle": "Panggilan berakhir",
+    "endedRemoved": "Kamu dikeluarkan dari panggilan.",
     "endedIdle": "Panggilan berakhir setelah lama hening.",
     "endedLength": "Berlangsung {{time}}.",
     "endedOther": "Semua orang keluar dari panggilan.",
+    "movedTitle": "Di perangkat lain",
+    "movedText": "Kamu bergabung ke panggilan ini di perangkat lain.",
+    "joinHere": "Gabung di sini",
     "failedTitle": "Panggilan tidak tersambung",
     "failedText": "Periksa koneksi Anda, lalu panggil lagi.",
     "close": "Tutup",
@@ -3238,6 +3276,7 @@
       "title": "Ringkasan panggilan",
       "meta_other": "{{count}} menit · {{people}} dalam panggilan",
       "minutes_other": "{{count}} menit",
+      "seconds_other": "{{count}} detik",
       "actionItems": "Langkah berikutnya",
       "decisions": "Keputusan",
       "summary": "Ringkasan",
@@ -3249,11 +3288,44 @@
       "open": "Buka ringkasan",
       "tabRecap": "Ringkasan",
       "tabTranscript": "Transkrip",
+      "shareText": "Bagikan sebagai teks",
+      "shareCsv": "Bagikan sebagai CSV",
       "noTranscript": "Panggilan ini tidak punya transkrip",
       "missing": "Buka ringkasan dari pesannya di chat",
       "writing": "Menulis ringkasan",
       "failed": "Ringkasan tidak dapat ditulis",
       "readTranscript": "Baca transkrip"
+    },
+    "recording": {
+      "record": "Rekam",
+      "stop": "Hentikan rekaman",
+      "starting": "Memulai rekaman",
+      "mark": "Merekam",
+      "markSaid": "Merekam, {{time}}",
+      "confirmTitle": "Rekam panggilan ini?",
+      "confirmText": "Semua orang di panggilan akan diberi tahu dan melihat bahwa panggilan sedang direkam. Videonya disimpan di percakapan ini.",
+      "toast": {
+        "youStarted": "Anda mulai merekam",
+        "started": "{{name}} mulai merekam",
+        "youStopped": "Anda menghentikan rekaman",
+        "stopped": "{{name}} menghentikan rekaman",
+        "stoppedOther": "Rekaman berhenti",
+        "callEnded": "Rekaman berhenti: panggilan berakhir",
+        "limit": "Rekaman berhenti di batas 3 jam",
+        "noStart": "Rekaman tidak dimulai. Coba lagi dalam satu menit.",
+        "recorder": "Rekaman berhenti: perekam gagal. Mulai lagi untuk terus merekam.",
+        "disk": "Rekaman berhenti: server rekaman kehabisan ruang. Coba lagi nanti.",
+        "beingRecorded": "Panggilan ini sedang direkam"
+      },
+      "cardTitle": "Rekaman panggilan",
+      "saving": "Menyimpan rekaman",
+      "download": "Unduh",
+      "failed": {
+        "recorder": "Perekam berhenti, jadi panggilan ini tidak punya video.",
+        "upload": "Video tidak dapat disimpan ke Drive.",
+        "disk": "Server rekaman kehabisan ruang, jadi panggilan ini tidak punya video.",
+        "storage": "Penyimpanan file workspace menolak video ini. Admin dapat memeriksanya di Pengaturan › Penyimpanan."
+      }
     },
     "voice": {
       "title": "Suara dan panggilan",

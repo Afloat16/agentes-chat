@@ -14,21 +14,24 @@ import type {
   PreviewMeta,
   Proposal,
 } from "@agenteschat/client";
-import { asksAt, levelOf, resourcesOf } from "@agenteschat/client/lib/access-levels";
+import { asksAt, type Level, levelOf, resourcesOf } from "@agenteschat/client/lib/access-levels";
 import { agentSections } from "@agenteschat/client/lib/agent-groups";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
-import { lowerFirst } from "@agenteschat/client/lib/format";
+import { dateFormat, formatPercent, lowerFirst, numberFormat } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
+import { planMeterText, usageShown } from "@agenteschat/client/lib/plan-usage";
 import { isOutOfOffice } from "@agenteschat/client/lib/presence";
 import { type ChangeState, changeState, removalOf, reviewWords } from "@agenteschat/client/lib/proposals";
 import { isAuto, providerLabel } from "@agenteschat/client/lib/providers";
 import { splitPinned } from "@agenteschat/client/lib/sidebar-view";
+import { breaksAfterAt } from "@agenteschat/client/lib/text";
 import { type WorkItem, workByAgent } from "@agenteschat/client/lib/working";
+import { planLine } from "@agenteschat/ui/plan-state";
 import type { TFunction } from "i18next";
 import { latestFirst } from "../chats/logic";
-import { daysAgo, previewOf } from "../shared/logic";
+import { daysAgo, genderOf, previewOf } from "../shared/logic";
 
 /**
  * Who is working now (runs in progress and active missions), the crew on
@@ -188,12 +191,14 @@ export type Spend =
   | { kind: "money"; spentUsd: number; budgetUsd: number; fraction: number }
   | { kind: "percent"; percent: number; fraction: number };
 
-export function spendOf(input: {
+interface MonthUsage {
   budgetUsedPercent: number;
   monthlyBudgetUsd?: number | null;
   defaultBudgetUsd?: number;
   usage?: AgentUsage | null;
-}): Spend {
+}
+
+export function spendOf(input: MonthUsage): Spend {
   const budget = input.monthlyBudgetUsd ?? input.defaultBudgetUsd ?? null;
   const fraction = Math.min(1, Math.max(0, input.budgetUsedPercent / 100));
   if (input.usage && budget != null && budget > 0)
@@ -204,6 +209,60 @@ export function spendOf(input: {
       fraction: Math.min(1, Math.max(0, input.usage.costUsd / budget)),
     };
   return { kind: "percent", percent: Math.max(0, input.budgetUsedPercent), fraction };
+}
+
+/** The profile uses the same cached formatters for every agent in a language. */
+export const profileFormats = (locale: string) => ({
+  locale,
+  money: numberFormat(locale, { style: "currency", currency: "USD" }),
+  month: dateFormat(locale, { month: "long", timeZone: "UTC" }),
+});
+
+/** The account and the month's usage each have a destination and the full text column on the profile. */
+export function profileAiRows(
+  t: TFunction,
+  { locale, money }: ReturnType<typeof profileFormats>,
+  now: number,
+  {
+    brain,
+    fallback,
+    month,
+    name,
+    unpriced,
+  }: {
+    brain: AgentBrainLine | undefined;
+    fallback: string | null;
+    month: MonthUsage | null;
+    name: string;
+    unpriced: boolean;
+  },
+) {
+  const shown = usageShown(brain, month?.budgetUsedPercent ?? 0);
+  const meter = planMeterText(t, locale, new Date(now));
+  const plan = shown.plan ? planLine(shown.plan.usage, meter, now) : null;
+  // A plan may also have spent through the API. Keep the two amounts on a line of their own (ADR 0063 §5).
+  const spend = shown.budget && month ? spendOf(month) : null;
+  const budget = () => {
+    if (!spend) return null;
+    if (spend.kind === "percent") return `${formatPercent(locale, spend.percent)} ${t("mobile.agent.ofMonthBudget")}`;
+    return t("settings.usageAgentLine", { spent: money.format(spend.spentUsd), budget: money.format(spend.budgetUsd) });
+  };
+  const usage = [
+    [plan?.line, plan?.alert].filter(Boolean).join(" · "),
+    budget(),
+    !shown.plan && spend?.kind === "money" && spend.fraction >= 1
+      ? t(`mobile.agent.exhausted${genderOf(name)}`, { name })
+      : null,
+    spend && unpriced ? t("endpoint.budgetUnpriced") : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const row = (label: string, sub: string | null) => ({ label, labelLines: 0, ...(sub ? { sub, subLines: 0 } : {}) });
+  return {
+    // The account is known even before the computer reports a usage window.
+    thinks: row(t("mobile.intentAgents.thinks"), brain?.account ? breaksAfterAt(brain.account) : fallback),
+    usage: row(t("agentPage.tabs.usage"), usage),
+  };
 }
 
 /** "Pode usar": the apps it may use (granted or inherited), then the built-in groups, by label. */
@@ -459,6 +518,8 @@ export interface UseLine {
   /** The app's connection, for its mark (`ConnectorIcon`); null for built-in areas. */
   connectionId: string | null;
   level: "read" | "write" | "some";
+  /** The levels it offers, for the picker that changes it in its row (an area may have no reading of its own). */
+  levels: readonly Level[];
   /** The viewer's own personal connection (the agent's tree holds no one else's): it works only when they ask. */
   personal: boolean;
 }
@@ -478,10 +539,45 @@ export function usesOf(access: AgentAccess | null | undefined): { lines: UseLine
       label: r.kind === "connector" || !r.area ? { text: r.label } : { area: r.area },
       connectionId: r.connectionId,
       level: level === "custom" ? "some" : level,
+      levels: r.levels,
       personal: r.connectionId !== null && personal.has(r.connectionId),
     });
   }
   return { lines: lines.sort((a, b) => Number(a.personal) - Number(b.personal)), asks };
+}
+
+/**
+ * A line as it shows while a level picked in its row saves: the level asked for, so the row never shows the old one
+ * in between. "No access" keeps the row until the save is done (it leaves the list then).
+ */
+export function lineAsked(line: UseLine, asked: Record<string, Level> | undefined): UseLine {
+  const level = asked?.[line.key];
+  return level && level !== "none" ? { ...line, level } : line;
+}
+
+/** One of the workspace's apps the agent doesn't use yet, for "Add an app". */
+export interface FreeApp {
+  key: string;
+  name: string;
+  /** The app's connection, for its mark. */
+  connectionId: string | null;
+  /** Where it starts: its first level past "No access", reading where it has one (as the web's overview). */
+  first: Level;
+}
+
+/** The workspace's apps (the viewer's own personal ones after the team's) the agent has no access to yet. */
+export function freeAppsOf(access: AgentAccess | null | undefined): FreeApp[] {
+  if (!access) return [];
+  const personal = new Set(access.connectors.filter((c) => c.ownerUserId).map((c) => c.connectionId));
+  return resourcesOf(access)
+    .filter((r) => r.kind === "connector" && levelOf(r) === "none")
+    .sort((a, b) => Number(personal.has(a.connectionId ?? "")) - Number(personal.has(b.connectionId ?? "")))
+    .map((r) => ({
+      key: r.id,
+      name: r.label,
+      connectionId: r.connectionId,
+      first: r.levels.includes("read") ? "read" : "write",
+    }));
 }
 
 /**

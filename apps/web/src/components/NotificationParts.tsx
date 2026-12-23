@@ -109,6 +109,12 @@ export function SystemFace({ n, className = "nt-av24" }: { n: AppNotification; c
         <ComputerIcon kind={WORKSPACE_COMPUTER_KIND} size={16} />
       </span>
     );
+  if (n.kind === "platform_ai_refused")
+    return (
+      <span className={cx("nt-sys", className)} aria-hidden="true">
+        <Icon name="wallet" size={16} />
+      </span>
+    );
   if (n.kind === "composio_limit")
     return (
       <span className={cx("nt-sys", className)} aria-hidden="true">
@@ -201,6 +207,7 @@ type WhatKey =
   | "runFailedMany"
   | "runFailedManyAny"
   | "routinePaused"
+  | "routineScript"
   | "routineStalled"
   | "agentUnreached"
   | "routineWaitingPlan"
@@ -352,6 +359,8 @@ export function Headline({
     }
     case "routine_paused":
       return k("routinePaused", { name });
+    case "routine_script":
+      return k("routineScript", { name });
     case "routine_stalled":
       return k("routineStalled", { name });
     case "agent_unreached":

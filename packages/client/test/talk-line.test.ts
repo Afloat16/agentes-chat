@@ -128,6 +128,63 @@ describe("one agent asking another is one line", () => {
     expect(groups.size).toBe(0);
   });
 
+  test("an agent's @mention in a channel is a talk row that opens where it was written, and folds with no other", () => {
+    const mention = (askerAgentId: string, agentId: string, messageId: string) => ({
+      notice: {
+        kind: "hand_off",
+        text: '"x"',
+        from: `@${askerAgentId}`,
+        refs: {
+          mention: messageId,
+          mentionIn: "general",
+          mentionThread: "root",
+          askerAgentId,
+          agentId,
+          question: "@atlas a planilha da feira",
+          status: "answered",
+        },
+      },
+    });
+    expect(talkNoticeOf(mention("theo", "atlas", "m1"))).toMatchObject({
+      askerId: "theo",
+      askedId: "atlas",
+      handed: true,
+      mention: { channelId: "general", threadId: "root", messageId: "m1" },
+      item: { id: "mention:m1", status: "answered" },
+    });
+    // A hand-off's row has none; one with neither a consultation nor a mention isn't a talk row.
+    expect(talkNoticeOf(handOff("theo", "atlas", "c1"))?.mention).toBeUndefined();
+    const bare = mention("theo", "atlas", "m1");
+    expect(talkNoticeOf({ notice: { ...bare.notice, refs: { ...bare.notice.refs, mention: "" } } })).toBeNull();
+    const { groups, folded } = talkFolds([
+      { id: "a", meta: handOff("iris", "atlas", "c1", "answered") },
+      { id: "b", meta: mention("theo", "atlas", "m1") },
+      { id: "c", meta: handOff("iris", "atlas", "c2") },
+    ]);
+    expect([groups.size, folded.size]).toEqual([0, 0]);
+    // The same run's mention and then its hand-off to the same agent: one line, the hand-off's.
+    const after = talkFolds([
+      { id: "a", meta: mention("theo", "atlas", "m1") },
+      { id: "b", meta: handOff("theo", "atlas", "c1") },
+    ]);
+    expect([[...after.folded], after.groups.size]).toEqual([["a"], 0]);
+    // Mention after mention between the same two: the newest stands for them.
+    expect([
+      ...talkFolds([
+        { id: "a", meta: mention("theo", "atlas", "m1") },
+        { id: "b", meta: mention("theo", "atlas", "m2") },
+        { id: "c", meta: mention("theo", "atlas", "m3") },
+      ]).folded,
+    ]).toEqual(["a", "b"]);
+    // Another asker's hand-off keeps its own line.
+    expect(
+      talkFolds([
+        { id: "a", meta: mention("theo", "atlas", "m1") },
+        { id: "b", meta: handOff("iris", "atlas", "c1") },
+      ]).folded.size,
+    ).toBe(0);
+  });
+
   test("its dialog offers one choice per asker when several asked one agent", () => {
     expect(consultPivot([{ agentId: "theo", consultedAgentId: "atlas" }])).toBe("theo");
     expect(
@@ -188,6 +245,18 @@ describe("the state word shows only while it isn't done", () => {
     expect(talkStateOfWork({ ...w, status: "live", state: "waiting_computer" }, "me")?.key).toBe(
       "chat.consultPair.waitingComputer",
     );
+  });
+
+  test("an approval asked of someone else waits on them, not on who asked for the work", () => {
+    const w = { requestedByUserId: "me", question: null, status: "live", state: "waiting_approval" } as const;
+    expect(talkStateOfWork({ ...w, approval: { askedOf: ["owner"] } }, "me")).toEqual({
+      key: "chat.consultPair.waitingApproval",
+      tone: "working",
+    });
+    expect(talkStateOfWork({ ...w, approval: { askedOf: ["owner"] } }, "owner")?.key).toBe(
+      "chat.consultPair.waitingYourApproval",
+    );
+    expect(talkStateOfWork({ ...w, approval: { askedOf: [] } }, "me")?.tone).toBe("working");
   });
 });
 
@@ -282,6 +351,44 @@ describe("receipts under a reply (shownReceipts)", () => {
     expect(shownReceipts({ actions: [action("issue.created", "t1")], meta: handed })).toEqual([]);
     expect(shownReceipts({ actions: [action("issue.created", "t2")], meta: handed })).toHaveLength(1);
     expect(shownReceipts({ actions: null, meta: null })).toEqual([]);
+  });
+
+  test("never an agent or a team made with its card: the card says it was made", () => {
+    const made = (action: string) =>
+      ({ kind: "workspace.changed", target: { id: "a1" }, params: { action } }) as unknown as AgentAction;
+    const kept = shownReceipts({ actions: [made("create_agent"), made("create_team"), made("create_role")], meta: {} });
+    expect(kept.map((a) => a.params.action)).toEqual(["create_role"]);
+  });
+
+  test("never a file shared here whose card is on the reply: the card is the file", () => {
+    const shared = (id: string) =>
+      ({
+        kind: "workspace.changed",
+        target: { id },
+        params: { action: "drive_file", variant: "share", title: "Relatório" },
+      }) as unknown as AgentAction;
+    const meta = { artifacts: [{ id: "f1", version: 1 }] };
+    expect(shownReceipts({ actions: [shared("f1"), shared("f2")], meta }).map((a) => a.target.id)).toEqual(["f2"]);
+  });
+
+  test("a change a card on the reply says, in whatever state, never twice: only what no card shows keeps its receipt", () => {
+    const change = (proposalId: string) =>
+      ({ kind: "agent.settings_changed", target: { id: "a1" }, params: { proposalId } }) as unknown as AgentAction;
+    const kept = (meta: Record<string, unknown>) =>
+      shownReceipts({ actions: [change("p1"), change("p2")], meta }).map((a) => a.params.proposalId);
+    // The agent's bubble that asked for it (`meta.memoryUpdates`), made from its button.
+    expect(kept({ memoryUpdates: [{ action: "proposed", proposalId: "p1", proposalIds: ["p1"] }] })).toEqual(["p2"]);
+    // An older card of one change.
+    expect(kept({ proposalId: "p1" })).toEqual(["p2"]);
+    // The right hand's settings card, and a rule's choice.
+    expect(kept({ actionCard: { kind: "settings_proposal", forUserId: "u1", proposalIds: ["p1", "p2"] } })).toEqual([]);
+    const choices = [
+      { key: "all", accept: ["p2"], agentIds: ["a1"], label: "Todos", line: "Responder em português." },
+      { key: "just", accept: [], agentIds: ["a1"], label: "Só a Ada", line: "Responder em português." },
+    ];
+    expect(kept({ actionCard: { kind: "rule_choice", proposalIds: ["p2"], choices } })).toEqual(["p1"]);
+    // Nothing on the reply says them.
+    expect(kept({})).toEqual(["p1", "p2"]);
   });
 });
 

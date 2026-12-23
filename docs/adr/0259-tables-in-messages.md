@@ -120,3 +120,70 @@ The first bubble carries the name and the last carries the avatar, above any rea
 Each decision remains a separate action. Its outcome keeps the same place. The time of each message is still
 available on a pull or on hover or focus. A job shows its title, status and optional update. Stop stays at the
 trailing edge of the first line, even if the update wraps.
+
+## Addendum (2026-12-17) on addresses and pills in a bubble
+
+An address's pill lost its plate on a bubble (the amendment of 2026-12-10) and kept nothing in its place: an agent's
+"cvc.com.br/…/ORL" read as the words around it, with only its site's icon apart. A solid bubble of mine also left
+some pills in the page's ink. My ink bubble, the default, is that very color, so they vanished: on the phone an
+address's and a #channel's words, on the web a #channel's, a message's and a file's pill, white words on the page's
+white plate in the light theme.
+
+- On a bubble an address's pill (a known service's, any other site's) has no plate and its words take a message
+  link's underline, so every link in a bubble reads as one. Off a bubble it keeps its plate and no underline. On the
+  web `.link-pill` in `components.css`, with no padding before the stop after it. On the phone `pillLook` in
+  `features/chat/logic.ts`, the words alone underlined, never the icon or the space after it.
+- On a solid bubble of mine (the ink and strong tones) every pill takes the bubble's words' color: an address's words,
+  underline and icons, a service's logo too (a brand's own color faded into the bubble), a #channel's words, and a
+  message's, a file's and an id's pill on a plate of that color, as a mention and code are there (on the web a
+  #channel's pill too, the phone drawing a #channel with no plate). A link's underline is that color at half. On the
+  web `--own-words` and its `--line-strong`; on the phone `ink` from `Spans` to every pill, `refLook` for the plated
+  ones. This ends the 2026-12-10 exception of a solid bubble of mine on the phone, whose pills kept their plate and
+  the page's dark words: they read as the web's.
+
+Code: `packages/ui/src/styles/components.css` (`.ac-msg[data-look="bubbles"] .ac-msg__text .link-pill`, the own
+bubble's rules), phone `features/chat/logic.ts` (`pillLook`, `refLook`), `LinkPillText.tsx`, `ChannelRefText.tsx`,
+`MessageRefText.tsx`, `FileRefText.tsx`, `IdRefText.tsx`, `UnreachableRef.tsx`; test
+`apps/mobile/test/features/message-links.test.ts`; story `Web/Chat/Links`.
+
+## Addendum (2026-12-17) on my bubbles' default color
+
+The ink bubble that became the default with the amendment of 2026-12-13 read too heavy: in the light theme a run of
+my messages was a black block beside the agent's gray, in the dark theme a white one. The owner chose the light tone
+as the default instead, after comparing it with a softer gray and with the strong tone.
+
+- My bubbles open in a light shade of the conversation's color: the agent's in a DM, the workspace's sky (its accent,
+  ADR 0193) in a channel or a group. The words stay in the page's ink. This is the light tone as it already was, a flat
+  fill, 20% of the color over the page in the light theme and 30% in the dark one.
+- Neutral (ink) and strong stay as choices for each kind of conversation, and a saved choice still wins: whoever
+  picked Neutral keeps the ink bubble, and the addendum above still governs pills on it.
+- The conversation's color behind my words bends the design system's rule that the sky is only identity
+  (`docs/design/design-system/README.md`), as the light default did before 2026-12-13.
+
+Code: `DEFAULT_CHAT_TONE` in `packages/client/src/lib/chat-look.ts`, read by the web and the phone; tests
+`packages/client/test/chat-look-lib.test.ts`, `apps/web/test/chat-looks.test.tsx`,
+`apps/mobile/test/features/chat-look.test.ts`; stories `Kit/Chat/Message` (grouped bubbles, neutral tone) and
+`Web/Chat/Links` (neutral bubbles).
+
+## Addendum (2026-12-22): a message's files are one list
+
+Every file in a message drew what it held over its name: a document's first page, a table's rows, a page, a PDF's
+cover. Two documents took 200 px of a conversation and the covers, too small to read, hid the one thing that says
+which file it is. Chat apps draw a file as its icon, its name and its kind and size, and keep the drawing for photos
+and videos.
+
+- A file is one row: the icon of its kind, its name whole (it wraps, never ends in an ellipsis) and its kind and size at
+  the row's end, or under the name on a phone's width. Who is in a live file now shows beside its kind. What the file
+  holds is one tap away.
+- Files that follow each other are one card with the frame every card in a message has. A file that was removed or can't be
+  found is a quiet row of the same card, so a list never breaks around it.
+- Photos, videos and sounds come before the files, a lone photo at its own size. Albums stay as they were, their files
+  in the same rows under them.
+- On the web Download and More take the end's place under the pointer or the keyboard's focus. A touch screen shows More
+  alone, which has Download too. On the phone holding a row opens its actions.
+- Past six files the list shows five and a row that says how many more there are. On the web it opens the list of all of
+  them, so it asks for no folded file's details, which replaces ADR 0019's "+ N" tile that opened the viewer.
+
+The Drive keeps its covers: there people look for a file by what it looks like. Web `components/artifacts/FileRow.tsx`
+and `file-rows.css` (rows join by CSS, whatever drew them, so a file whose details come late joins the list with
+nothing moving), `MessageFileCards.tsx`. Phone `features/files/FileRow.tsx`, `MessageFiles.tsx`.

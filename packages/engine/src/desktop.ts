@@ -26,6 +26,7 @@ import {
   requireBrowserAccess,
   screenAccess,
   setControlDeadline,
+  showsDesktop,
   touchControl,
 } from "./browser/handoff";
 import { HANDOFF_KEEPALIVE_MS } from "./browser/live";
@@ -93,7 +94,7 @@ export async function desktopTarget(
   // computer too: off with its commands (its grant, the workspace's switch).
   const off =
     kind === "desktop"
-      ? !(await agentUsesScreen(db, orgId, agentId, "desktop"))
+      ? !(await showsDesktop(db, orgId, agentId))
       : (await isRightHandId(db, orgId, agentId)) && !(await runsCommands(db, orgId, agentId));
   const agent = await viewerScope(db, orgId, agentId, viewerId, told, make && !off, shared);
   if (!agent) return refused(STREAM_CLOSE.notFound, "no_agent");
@@ -388,7 +389,7 @@ export async function desktopStatus(
     };
   }
   await requireDesktopAccess(db, userId, orgId, agentId, shared);
-  const [served, open, controlRefusal, held, onDesk] = await Promise.all([
+  const [served, open, controlRefusal, held, onDesk, uses] = await Promise.all([
     desktopTarget(db, ANYWHERE, orgId, agentId, "desktop", userId, undefined, false, shared),
     openHandoffOn(db, orgId, agentId, "desktop", viewerSeat({ userId, shared })),
     computerDriving(db, userId, orgId, agentId, shared).then(
@@ -397,6 +398,7 @@ export async function desktopStatus(
     ),
     standingRefusal(db, orgId, agentId).then((refusal) => refusal !== null),
     browserOnDesktop(db, orgId, agentId),
+    agentUsesScreen(db, orgId, agentId, "desktop"),
   ]);
   wake(served);
   const online = "machineId" in served && deps.hub ? (await deps.hub.status(served.machineId))?.online === true : false;
@@ -458,7 +460,8 @@ export async function desktopStatus(
     controllerUserId: open?.status === "active" ? open.controllerUserId : null,
     handoff: open ? await handoffViewFor(db, open) : null,
     viewers: deps.streams?.count(("machineId" in desktop && desktop.agent?.id) || agentId, "desktop") ?? 0,
-    canControl: controlRefusal === null,
+    // One shown for a call alone (`showsDesktop`) is only watched.
+    canControl: controlRefusal === null && uses,
     controlRefusal,
     held,
     browserOnDesktop: "machineId" in desktop && onDesk,

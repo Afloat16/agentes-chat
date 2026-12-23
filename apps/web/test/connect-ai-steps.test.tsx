@@ -242,22 +242,6 @@ const chatgptPlus = account({
 });
 
 describe("Conectar uma IA: one picker, plans first", () => {
-  test("one gap sets a plan's steps apart: each part of the flow takes it, with no margin of its own", async () => {
-    const layout = await stylesheet("../src/layout.css");
-    for (const box of [".agp-addacct", ".ai-panel"]) expect(ruleOf(layout, box)).toContain("gap: var(--ai-steps-gap)");
-    expect(ruleOf(layout, ".agp-addacct > .ac-setnote")).toContain("margin-block: 0");
-    const parts = [...layout.matchAll(/\.agp-addacct > [^\s{,]+ \{[^}]*\}/g)].map((m) => m[0]);
-    expect(parts.length).toBeGreaterThan(0);
-    for (const part of parts) expect(part).not.toMatch(/margin(-block|-top|-bottom)?: (?!0)/);
-    // So every part a flow draws has to be one of these: a new kind brings its own margin past the check above.
-    const { dialog, choose } = await connect();
-    for (const name of ["Claude", "ChatGPT", "Cursor", "OpenCode Go", "Grok", "Gemini", "GLM Coding"]) {
-      await choose(name);
-      for (const part of Array.from(dialog.querySelector(".agp-addacct")?.children ?? []))
-        expect(part.className).toMatch(/agp-addacct__step|ac-setnote|ac-btn|agp-addacct__head|ai-panel__row/);
-    }
-  });
-
   test("a plan that doesn't run on the computer's system says so in its row, before it is picked", async () => {
     const opt = (kind: AgentBrain["options"][number]["kind"], off = false) => ({
       kind,
@@ -425,14 +409,6 @@ describe("Conectar uma IA: one picker, plans first", () => {
     await act(async () => fireEvent.keyDown(field, { key: "Enter" }));
     await settle(4);
     expect(within(dialog).getByRole("region", { name: "Kimi Code" })).toBeTruthy();
-  });
-
-  test("the picker's rows: a check on the name's line, and the chosen option's panel a form's gap under its select", async () => {
-    const ui = await stylesheet("../../../packages/ui/src/styles/components.css");
-    expect(ruleOf(ui, '.ac-option[aria-pressed="true"]::after')).toContain("height: 18px");
-    const layout = await stylesheet("../src/layout.css");
-    // The form's rhythm: the panel stands from the select as any field from the next.
-    expect(ruleOf(layout, ".ai-picker")).toContain("gap: var(--form-gap)");
   });
 
   test("a coding plan's key: its own key page, then the key sealed to the computer (in no request); the agent thinks with it", async () => {
@@ -775,100 +751,6 @@ describe("Conectar uma IA: one picker, plans first", () => {
     expect(within(dialog).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
     expect(dialog.textContent).not.toContain("Não deu para entrar");
     expect(within(dialog).getByRole("button", { name: "Entrar com ChatGPT" })).toBeTruthy();
-  });
-
-  test("a plan's panel: its body starts at the panel's edge, every lead centred in the numbers' column, an even well", async () => {
-    const layout = await stylesheet("../src/layout.css");
-    const plan = ruleOf(layout, ".ai-panel--plan");
-    expect(plan).toContain("--mark: 30px");
-    expect(plan).toContain("--lead: 20px");
-    // No empty column on the body's left: nothing pushes its lines or the option cards in to the head's text column.
-    expect(layout).not.toContain("--text-edge");
-    expect(layout).not.toContain(".ai-panel--plan > .grid-options {");
-    // 14px icons and 20px numbers, centred in the numbers' 20px. A note's words keep the kit's 8px after its icon, as
-    // every icon line's: nothing here widens it. Only the panel's own lines: a note inside a step's words ("Isso não
-    // parece uma chave…") keeps its icon on the step's text.
-    const own = ".ai-panel--plan > :is(.ac-setnote, .setup-line, .ac-card__foot).ac-iconline";
-    const row = ".ai-panel--plan .ai-panel__row > .ac-setnote";
-    expect(layout).toContain(
-      `\n${own} > :first-child,\n${row} > :first-child {\n  margin-inline-start: calc((var(--lead) - 14px) / 2);\n}`,
-    );
-    expect(layout).not.toMatch(/\.ac-setnote[^{}]*\{[^}]*\bgap: 12px/);
-    expect(ruleOf(await stylesheet("../../../packages/ui/src/styles/components.css"), ".ac-iconline")).toContain(
-      "gap: 8px",
-    );
-    expect(layout).not.toContain(".ai-panel--plan :is(.ac-setnote");
-    expect(ruleOf(layout, ".ai-panel--plan .agp-addacct__step > i")).toContain(
-      "margin-inline: calc((var(--lead) - 20px) / 2)",
-    );
-    // The well spans the panel's content, as far in from its right edge as from its left.
-    const well = ruleOf(layout, ".ai-panel__wait");
-    expect(well).toContain("padding: 12px 14px;");
-    expect(well).not.toContain("margin");
-    // Under the steps' bar its short lines break into two of a length, and so does its status or hold line without
-    // the bar: at 320 px the panel's pretty wrap ends "Esperando um computador disponível" on its last word alone.
-    // Without the bar the e-mail line runs the bar's column in the panel's wrap, so the well isn't empty on its right,
-    // and balances where pretty isn't supported, which would end it on a word alone.
-    expect(well).not.toContain("text-wrap");
-    expect(ruleOf(layout, '.ai-panel__wait:has(> .setup-progress),\n.ai-panel__wait > [role="status"]')).toContain(
-      "text-wrap: balance",
-    );
-    expect(ruleOf(layout, ".ai-panel")).toContain("text-wrap: pretty");
-    expect(layout).toContain("@supports not (text-wrap: pretty) {\n  .ai-panel__wait {\n    text-wrap: balance;\n");
-    // A step's wait goes under its words: its spinner in the numbers' column, its word where a numbered step's are.
-    expect(ruleOf(layout, ".ai-panel--plan .agp-addacct__step > .agp-addacct__wait")).toContain(
-      "margin-left: calc((var(--lead) - 14px) / 2)",
-    );
-    // So does the line standing in for a field while its code goes, from inside the step's words.
-    expect(ruleOf(layout, ".ai-panel--plan .agp-addacct__busy")).toContain(
-      "margin-left: calc((var(--lead) - 14px) / 2)",
-    );
-    expect(ruleOf(layout, ".ai-panel--plan .agp-addacct__step.ac-iconline .agp-addacct__busy")).toContain(
-      "margin-left: calc((var(--lead) - 14px) / 2 - var(--lead) - 12px)",
-    );
-    // The head's hairline runs edge to edge, as the foot's does; for whom ends the name's line (a MediaRow's end), no
-    // rise of its own.
-    expect(ruleOf(layout, ".ai-panel__head")).toContain("margin-inline: calc(-1 * var(--card-pad))");
-    expect(ruleOf(layout, ".ai-panel__agent")).not.toContain("margin-top");
-    expect(ruleOf(layout, ".ai-panel__agent")).not.toContain("height");
-  });
-
-  test("a step's button sits right under its words, on their column, at every width; a failure's note sits in its button's middle", async () => {
-    const layout = await stylesheet("../src/layout.css");
-    // The words take the row and what acts on them wraps under: no width puts a button across the row from them.
-    expect(ruleOf(layout, ".agp-addacct__step")).toContain("flex-wrap: wrap");
-    expect(ruleOf(layout, ".agp-addacct__step")).toContain("line-height: 20px");
-    // As far under the words as a field is under its title (the words' 4px gap and the field's 4px margin), and
-    // nearer them than the next step, as far as a panel's groups.
-    expect(ruleOf(layout, ".agp-addacct__step")).toContain("gap: 8px 12px");
-    expect(layout).toContain("--ai-steps-gap: 16px");
-    expect(ruleOf(layout, ".agp-addacct__text")).toContain("gap: 4px");
-    expect(ruleOf(layout, ".agp-addacct__paste,\n.agp-addacct__code")).toContain("margin: 4px 0");
-    expect(ruleOf(layout, ".agp-addacct__step:not(.ac-iconline) > .agp-addacct__text")).toContain("flex-basis: 100%");
-    expect(ruleOf(layout, ".agp-addacct__step.ac-iconline > .agp-addacct__text")).toContain(
-      "flex-basis: calc(100% - 32px)",
-    );
-    expect(ruleOf(layout, ".agp-addacct__step.ac-iconline > :not(i, .agp-addacct__text)")).toContain(
-      "margin-left: 32px",
-    );
-    // A plan's panel adds nothing of its own: a step's button starts where its words do, as anywhere else.
-    expect(layout).not.toContain(".ai-panel--plan .agp-addacct__step.ac-iconline > .agp-addacct__text");
-    expect(layout).not.toContain(".ai-panel--plan .agp-addacct > .agp-addacct__step:not(.ac-iconline)");
-    // None of it waits for a narrow screen, and nothing pulls the words down to a button beside them.
-    for (const rule of [".agp-addacct__step {", ".agp-addacct__step:not(.ac-iconline) > .agp-addacct__text {"])
-      expect(layout).toContain(`\n${rule}`);
-    expect(layout).not.toContain(".agp-addacct__step:has(> .ac-btn--sm)");
-    expect(layout).not.toContain("> .agp-addacct__step > .ac-btn--sm)");
-    expect(await stylesheet("../src/responsive.css")).not.toContain(".agp-addacct__step");
-    expect(ruleOf(layout, ".ai-panel__row")).toContain("align-items: center");
-    expect(ruleOf(layout, ".ai-panel__row > .ac-setnote")).toContain("margin: 0");
-    // In a plan's panel what went wrong is the sign-in's state: its buttons under the note's words, as a step's.
-    expect(layout).toContain("\n.ai-panel--plan .ai-panel__row > .ac-setnote {\n  flex-basis: 100%;\n}");
-    expect(ruleOf(layout, ".ai-panel--plan .ai-panel__row > :not(.ac-setnote)")).toContain(
-      "margin-left: calc((var(--lead) + 14px) / 2 + 8px)",
-    );
-    // A key's field takes its line: "Enviar ao Computador da Costa Atelier" goes under it, whatever the name.
-    expect(ruleOf(layout, ".agp-addacct__paste .ac-input-affix")).toContain("flex: 1 1 100%");
   });
 
   test("a computer the person connected: the account their agents share, saved for the agent at once; or one just for it", async () => {

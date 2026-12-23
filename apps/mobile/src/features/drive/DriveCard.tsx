@@ -6,11 +6,12 @@ import {
   useArtifact,
 } from "@agenteschat/client";
 import { whoSees } from "@agenteschat/client/lib/drive";
+import { formatPercent } from "@agenteschat/client/lib/format";
 import { Image } from "expo-image";
 import { memo, type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Platform, Text as RNText, StyleSheet, View } from "react-native";
-import { PressScale, SCREEN_X, systemText, Text, useFontScale, useInfoHint, useTheme, weights } from "@/ui";
+import { IconButton, PressScale, SCREEN_X, systemText, Text, useFontScale, useInfoHint, useTheme, weights } from "@/ui";
 import { cropLine } from "@/ui/crop";
 import { useContentWidth } from "@/ui/pane";
 import { readableSide } from "@/ui/readable";
@@ -26,6 +27,7 @@ import { Face } from "../shared/Face";
 import { useMeId, useOrgId, useWhen } from "../shared/hooks";
 import { MONO, useSurface } from "../shared/parts";
 import { type CardPreview, cardPreview, cardShape, driveColumns, GRID_GAP, kindKey } from "./logic";
+import type { Uploading } from "./useDriveUpload";
 
 const CROP = cropLine();
 
@@ -223,29 +225,34 @@ function ImagePreview({ artifact: a, detail }: { artifact: Artifact; detail?: Ar
 
 /**
  * A file on its way into the Drive, in a card's shape until it's there: a spinner where its preview goes, its name and
- * "Sending the file…".
+ * "Sending the file…", a large one's percentage once it moves, and the × that stops it.
  */
-export function UploadingCard({ name }: { name: string }) {
+export function UploadingCard({ file, onCancel }: { file: Uploading; onCancel: () => void }) {
+  const { name, percent } = file;
   const wide = useDriveGrid().columns === 1;
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { colors: c } = useTheme();
   const surface = usePreviewSurface();
   return (
-    <View
-      style={styles.card}
-      accessible
-      accessibilityLabel={t("mobile.chat.attach.sending", { name })}
-      accessibilityState={{ busy: true }}
-    >
+    <View style={styles.card}>
       <View style={[styles.preview, wide && styles.wide, styles.waiting, surface, { borderColor: c.line2 }]}>
         <ActivityIndicator color={c.faint} />
       </View>
       <Text variant="subhead" numberOfLines={wide ? 3 : 1} style={styles.name}>
         {name}
       </Text>
-      <Text variant="footnote" tone="faint" numberOfLines={wide ? 2 : 1} style={styles.sending}>
-        {t("mobile.chat.uploading")}
-      </Text>
+      <View style={styles.sending}>
+        <Text
+          variant="footnote"
+          tone="faint"
+          numberOfLines={wide ? 2 : 1}
+          style={styles.grow}
+          accessibilityLabel={t("mobile.chat.attach.sending", { name })}
+        >
+          {percent === null ? t("mobile.chat.uploading") : formatPercent(i18n.language, percent)}
+        </Text>
+        <IconButton small icon="x" label={t("drive.cancelUpload", { name })} onPress={onCancel} />
+      </View>
     </View>
   );
 }
@@ -413,5 +420,5 @@ const styles = StyleSheet.create({
   by: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 },
   grow: { flex: 1, minWidth: 0 },
   waiting: { alignItems: "center", justifyContent: "center" },
-  sending: { marginTop: 4 },
+  sending: { flexDirection: "row", alignItems: "center", gap: 8 },
 });

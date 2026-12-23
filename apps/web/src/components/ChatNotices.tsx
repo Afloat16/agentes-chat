@@ -2,7 +2,8 @@ import type { Agent, Message } from "@agenteschat/client";
 import { useSurfaceLinks } from "@agenteschat/client";
 import { APP_BRANDS } from "@agenteschat/client/lib/apps";
 import { seesDetails } from "@agenteschat/client/lib/audience";
-import { callRecapOf } from "@agenteschat/client/lib/call-card";
+import { callRecapOf, callRecordingOf } from "@agenteschat/client/lib/call-card";
+import type { TalkMention } from "@agenteschat/client/lib/consult-group";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { formatTime, joinNames } from "@agenteschat/client/lib/format";
 import { serverBody } from "@agenteschat/client/lib/message-body";
@@ -17,8 +18,8 @@ import {
   stopperOf,
 } from "@agenteschat/client/lib/notices";
 import type { RoutineReply } from "@agenteschat/client/lib/routines";
-import { surfaceViaName } from "@agenteschat/client/lib/surface-links";
-import { talkNoticeOf } from "@agenteschat/client/lib/talk-line";
+import { surfaceEntryOf, surfaceViaName } from "@agenteschat/client/lib/surface-links";
+import { type TalkNotice, talkNoticeOf } from "@agenteschat/client/lib/talk-line";
 import type { AppVia, SurfaceVia } from "@agenteschat/client/lib/via";
 import { stopsMovedOn } from "@agenteschat/client/lib/work";
 import {
@@ -41,6 +42,8 @@ import { createContext, type ReactNode, useContext, useRef, useState } from "rea
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { RecapCard } from "@/calls/RecapCard";
+import { RecordingCard } from "@/calls/RecordingCard";
+import { AgentTalkLine } from "@/chat/AgentTalkLine";
 import { MessageBody } from "@/chat/MessageBody";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOpenAgentPanel } from "@/components/agent-panel-context";
@@ -49,6 +52,7 @@ import { DetailsLink } from "@/components/details-link";
 import { useOrg } from "@/components/org-context";
 import { SurfaceMark } from "@/components/SurfaceLink";
 import { useDirectory } from "@/hooks/useDirectory";
+import { useOpenConversation } from "@/hooks/useOpenConversation";
 import { lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
 import "./chat-notices.css";
@@ -86,18 +90,21 @@ function EventLine({ message, kind, view }: { message: Message; kind: string; vi
       </div>
     ) : null;
   if (github && (text || answer)) {
+    // A quiet word and its chevron, as every event's: never a plated button beside the sentence.
+    const more = text && (
+      <EventPillMore className="cn-github__more" open={open} onClick={toggle}>
+        {toggleLabel}
+      </EventPillMore>
+    );
     return (
-      <GitHubEventCard message={message} mark={mark} label={label} time={time}>
+      <GitHubEventCard message={message} mark={mark} label={label} time={time} action={!answer && more}>
         {below}
-        <div className="cn-github__actions">
-          {text && (
-            <Button className="cn-github__action" size="sm" variant="well" wrap aria-expanded={open} onClick={toggle}>
-              {toggleLabel}
-              <Icon name="chevronRight" className="cn-github__chevron" />
-            </Button>
-          )}
-          {answer && <AnswerGitHub messageId={message.id} />}
-        </div>
+        {answer && (
+          <div className="cn-github__actions">
+            {more}
+            <AnswerGitHub messageId={message.id} />
+          </div>
+        )}
       </GitHubEventCard>
     );
   }
@@ -127,31 +134,45 @@ function GitHubEventCard({
   mark,
   label,
   time,
+  action,
   children,
 }: {
   message: Message;
   mark: ReactNode;
   label: string;
   time: string;
+  action: ReactNode;
   children: ReactNode;
 }) {
   const compact = useContext(MessageLookContext)?.style === "compact";
   const card = useRef<HTMLDivElement>(null);
   useMorph(card);
+  const clock = (
+    <time className="cn-github__time" dateTime={message.createdAt}>
+      {time}
+    </time>
+  );
   return (
     <div className="cn-pill cn-pill--github" data-message-id={message.id}>
-      <div className="cn-github" ref={card}>
+      <div className={cx("cn-github", Boolean(action) && "cn-github--inline")} ref={card}>
         {compact ? (
-          <EventPill className="cn-github__compact ac-eventpill--start" mark={mark} time={time}>
-            {label}
-          </EventPill>
+          <div className="ac-actline ac-actline--middle">
+            <EventPill className="cn-github__compact ac-eventpill--start" mark={mark} time={time}>
+              {label}
+            </EventPill>
+            {action}
+          </div>
         ) : (
           <div className="cn-github__main">
-            <span className="cn-github__mark ac-iconline">{mark}</span>
-            <time className="cn-github__time" dateTime={message.createdAt}>
-              {time}
-            </time>
+            <span className={cx("cn-github__mark", !action && "ac-iconline")}>{mark}</span>
+            {!action && clock}
             {label}
+            {action && (
+              <span className="cn-github__end">
+                {clock}
+                {action}
+              </span>
+            )}
           </div>
         )}
         {children}
@@ -191,6 +212,7 @@ export function NoticeLine({ message }: { message: Message }) {
   // Another agent's request in this agent's DM, or another agent's answer with its question, its reply not here: the
   // one talk line ("Theo ⇄ Atlas"), never the text written for the agents; a click opens what they said.
   const talk = talkNoticeOf(message.meta);
+  if (talk?.mention) return <MentionTalkLine talk={talk} mention={talk.mention} messageId={message.id} />;
   if (talk)
     return <ConsultPairRow askerId={talk.askerId} items={[talk.item]} handed={talk.handed} messageId={message.id} />;
   const view = noticeView(message, {
@@ -199,6 +221,20 @@ export function NoticeLine({ message }: { message: Message }) {
   });
   if (!view) return null;
   return <EventLine message={message} kind={notice.kind} view={view} />;
+}
+
+/** An agent's @mention in a channel that woke this DM's agent: the talk line, opening the mention where it was written. */
+function MentionTalkLine({ talk, mention, messageId }: { talk: TalkNotice; mention: TalkMention; messageId: string }) {
+  const open = useOpenConversation();
+  return (
+    <AgentTalkLine
+      askers={[talk.askerId]}
+      asked={[talk.askedId]}
+      state={null}
+      onOpen={() => open(mention)}
+      messageId={messageId}
+    />
+  );
 }
 
 /**
@@ -213,6 +249,13 @@ export function SystemLine({ message }: { message: Message }) {
     return (
       <div className="cn-system" data-message-id={message.id}>
         <RecapCard message={message} card={card} time={time} />
+      </div>
+    );
+  const recording = callRecordingOf(message.meta);
+  if (recording)
+    return (
+      <div className="cn-system" data-message-id={message.id}>
+        <RecordingCard message={message} card={recording} time={time} />
       </div>
     );
   return (
@@ -586,17 +629,22 @@ export function AskedByTag({ person, agent, mine }: { person: string; agent: str
 
 /**
  * A person's message written on the outside chat surface (ADR 0187): as `AppViaMark`, "via <surface>", or
- * "forwarded via" for someone else's words they passed on.
+ * "forwarded via" for someone else's words they passed on. A public post's opens that post (ADR 0322).
  */
 export function SurfaceViaMark({ via, person }: { via: SurfaceVia; person: string }) {
   const { t, i18n } = useTranslation();
-  const surface = surfaceViaName(via.surface, useSurfaceLinks().data?.surface?.name, i18n.language);
+  const surface = surfaceViaName(
+    via.surface,
+    surfaceEntryOf(useSurfaceLinks().data, via.surface)?.surface?.name,
+    i18n.language,
+  );
   const kind = via.forwarded ? "forwarded" : "via";
   return (
     <MessageVia
-      glyph={via.forwarded ? <Icon name="quote" size={14} /> : <SurfaceMark name={via.surface} size={14} />}
+      glyph={via.forwarded ? <Icon name="quote" size={14} /> : <SurfaceMark id={via.surface} size={14} />}
       label={t(`surface.${kind}`, { surface })}
       tip={t(`surface.${kind}Tip`, { person, surface })}
+      href={via.url ?? undefined}
     />
   );
 }

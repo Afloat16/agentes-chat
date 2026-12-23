@@ -7,6 +7,7 @@ import {
   type PluginRecipe,
   pluginBusy,
 } from "@agenteschat/client";
+import type { CodingTile } from "@agenteschat/client/lib/coding-store";
 import { pairingCode, pluginKey } from "@agenteschat/client/lib/plugins";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 
@@ -26,8 +27,9 @@ export interface PluginTile {
   on: ReadonlySet<string>;
 }
 
-/** One row of the store: a catalog service, or a plugin. */
-export type StoreDef = ConnectorDef | PluginTile;
+export type { CodingTile };
+
+export type StoreDef = ConnectorDef | PluginTile | CodingTile;
 
 export const isPluginTile = (d: StoreDef): d is PluginTile => "recipe" in d;
 
@@ -65,12 +67,6 @@ export function pluginTiles(
 
 /** The plugin a store key names (`plugin:<id>`), when it is one. */
 export const pluginOfKey = (tiles: readonly PluginTile[], key: string) => tiles.find((p) => p.id === key);
-
-/** Search over a plugin's name, id and what it does (in the app's language). */
-export function searchPlugins(tiles: readonly PluginTile[], query: string, shown: (p: PluginTile) => string) {
-  const q = query.trim().toLowerCase();
-  return q ? tiles.filter((p) => `${p.recipe.id} ${shown(p)}`.toLowerCase().includes(q)) : [...tiles];
-}
 
 /** The agents a plugin goes on: the team's that this person manages; a right hand is someone's own. */
 export const pluginAgents = <T extends Pick<Agent, "canManage" | "builtin">>(agents: readonly T[]) =>

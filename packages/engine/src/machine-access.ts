@@ -18,10 +18,11 @@ import { and, type Database, eq, isNull, lt, type SQL, schema, sql } from "@agen
 import { getAgentCached } from "./agents";
 import { recordAudit } from "./audit";
 import { publishDelivery } from "./delivery";
+import { endPermissionWaits } from "./device-waits";
 import { createAgentRuns, eligibleChannelAgents } from "./dispatch";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent, publishMessageCreated } from "./events";
-import type { MachineCaller } from "./machine-hub";
+import { type MachineCaller, requireAwakeForPerson } from "./machine-hub";
 import { taskRequester } from "./machine-tasks";
 import {
   assertNotPaused,
@@ -238,6 +239,8 @@ export async function storeMachinePermissions(
   if (!before) return;
   for (const permission of allowed) {
     const need = before.executors?.permissions?.find((n) => n.permission === permission && n.agentId);
+    // A run parked on its card (`startPermissionWait`) goes on from there; one that only read the wait is told.
+    if (await endPermissionWaits(deps, before.orgId, machineId, before.name, permission).catch(() => false)) continue;
     if (need?.agentId) await wakePermissionWaiter(deps, before.orgId, before.name, permission, need);
   }
 }
@@ -311,8 +314,7 @@ export async function reduceMachineAccess(
       "machine.access_outdated",
     );
   }
-  const status = await deps.hub.status(machine.id);
-  if (!status?.online) throw new MachineOfflineError(machine.name, machine.kind);
+  await requireAwakeForPerson(deps.hub, machine);
   const removeFolder = input.removeFolder
     ? {
         path: input.removeFolder.path.slice(0, ACCESS_LIMITS.path),
@@ -372,8 +374,7 @@ export async function allowMachineTool(
       { name: machine.name },
     );
   }
-  const status = await deps.hub.status(machine.id);
-  if (!status?.online) throw new MachineOfflineError(machine.name, machine.kind);
+  await requireAwakeForPerson(deps.hub, machine);
   const [me] = await deps.db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, actorId));
   const reply = await deps.hub.call(machine.id, { op: "access.allow", tool, by: actorId, byName: me?.name ?? "" });
   await storeMachineAccess(deps, machine.id, reply.access);
@@ -432,8 +433,7 @@ export async function askMachineFolder(
       throw new ConflictError("This request was already answered or has expired", "machine.request_done");
     }
   }
-  const status = await deps.hub.status(machine.id);
-  if (!status?.online) throw new MachineOfflineError(machine.name, machine.kind);
+  await requireAwakeForPerson(deps.hub, machine);
   const [me] = await deps.db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, actorId));
   await deps.hub.call(machine.id, {
     op: "access.pick",

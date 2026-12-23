@@ -17,6 +17,7 @@ import {
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
+import { FoldedBody } from "../chat/FoldedBody";
 import { notificationHref } from "../links/logic";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useOrgId, useWhen } from "../shared/hooks";
@@ -116,6 +117,8 @@ export function QuestionScreen({ id }: { id: string }) {
               {context}
             </Text>
           ) : null}
+          {/* What the question refers to: the message its agent wrote just before asking. */}
+          {n.latest.context ? <FoldedBody body={n.latest.context} muted /> : null}
         </View>
         {readOnly ? (
           <Text variant="footnote" tone="muted">

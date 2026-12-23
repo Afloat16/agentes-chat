@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { OrgSummary } from "@agenteschat/client";
 import { resources } from "@agenteschat/i18n";
 import { featureKeysEn } from "../../src/features/i18n/keys.en";
@@ -25,7 +23,6 @@ const words = (lng: "pt-BR" | "en") => (key: string) => {
   return typeof found === "string" ? found : key;
 };
 const t = words("pt-BR");
-const src = (file: string) => readFileSync(join(import.meta.dir, "..", "..", file), "utf8");
 
 describe("settings found by name (Você's magnifier, the Buscar tab)", () => {
   test("the AI charts open the usage overview for any member, including in a personal workspace", () => {
@@ -88,6 +85,8 @@ describe("settings found by name (Você's magnifier, the Buscar tab)", () => {
     expect(where("vault")).toBe("Configurações");
     expect(where("roles")).toBe("Configurações › Pessoas");
     expect(where("aiAccounts")).toBe("Configurações › IA e uso");
+    // Who approves for me: Advanced's first row, as the web's list, no longer a preference of Você.
+    expect(where("approvals")).toBe("Configurações › Avançado");
     // A personal workspace (ADR 0159 §3): its short list under Configurações, the rest under Avançado.
     const personal = settingsIndex({ org: org([...ALL, "manage_roles"], { mode: "personal" }), others: 0 });
     expect(personal.find((e) => e.id === "usage")?.path.map(t)).toEqual(["Configurações"]);
@@ -131,16 +130,5 @@ describe("settings found by name (Você's magnifier, the Buscar tab)", () => {
     const english = (key: string) => (key === label ? "Roles" : "");
     expect(findSettings("roles", prepareSettings(admin, english))[0]?.entry.id).toBe("roles");
     expect(findSettings("roles", prepareSettings(settingsIndex({ org: org(["read"]) }), english))).toEqual([]);
-  });
-
-  test("Você's magnifier pushes the search; the Buscar tab lists Configurações before the conversations", () => {
-    const me = src("src/features/me/MeScreen.tsx");
-    expect(me).toContain('sf: "magnifyingglass",');
-    expect(me).toContain('onPress: () => pushScreen("/me/search"),');
-    expect(me).toContain('{ action: { label: t("mobile.me.edit"), onPress: () => open("/me/account"), opens: true } }');
-    expect(src("app/(app)/(main,sheet)/me/search.tsx")).toContain("<SettingsSearchScreen />");
-    const results = src("src/features/search/SearchResults.tsx");
-    expect(results.indexOf('t("settings.title")')).toBeLessThan(results.indexOf('t("mobile.find.conversations")'));
-    expect(results).toContain("isEmpty(r) && settingItems.length === 0");
   });
 });

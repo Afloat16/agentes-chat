@@ -15,6 +15,7 @@ import {
 } from "@agenteschat/adapters/command-policy";
 import { eq, schema } from "@agenteschat/db";
 import {
+  acceptVoiceClip,
   agentOwnMcp,
   caches,
   createAgent,
@@ -41,7 +42,9 @@ import {
   setAgentSkills,
   type ToolContext,
   toolAccess,
+  transcribeVoiceClip,
   updateSandboxSettings,
+  type VoiceDeps,
   vaultUpdateText,
 } from "../src";
 import { runLabel } from "../src/sandbox-tools";
@@ -406,6 +409,42 @@ describe("Drive and skills", () => {
     expect(new TextDecoder().decode(runner.files.get("imports/metas.csv"))).toBe("mês,total\r\nfev,2");
   });
 
+  test("import_file copies a voice message's recording by its clip id, as it was sent", async () => {
+    f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+    const { runner } = await connectedComputer(f);
+    const voice: VoiceDeps = {
+      db: f.db,
+      pubsub: f.pubsub,
+      blobs: f.artifactDeps.blobs,
+      engines: () => [
+        {
+          id: "groq",
+          model: "fake",
+          nanoUsdPerHour: 0,
+          minBilledSeconds: 0,
+          file: async () => ({ text: "minha voz" }),
+        },
+      ],
+      limits: null,
+      retentionDays: 90,
+    };
+    const audio = new Uint8Array([9, 8, 7, 6]);
+    const { clipId } = await acceptVoiceClip(voice, f.owner.id, f.org.id, f.general.id, {
+      audio,
+      contentType: "audio/mp4",
+      durationMs: 3000,
+      peaks: [0.5],
+      clientId: crypto.randomUUID(),
+    });
+    await transcribeVoiceClip(voice, clipId, { finalAttempt: false });
+    const imported = await call(await runCtx(), "import_file", { artifact_id: clipId });
+    expect(imported.isError).toBeFalsy();
+    const path = [...runner.files.keys()].find((p) => p.startsWith("imports/voice-message-"));
+    expect(path).toEndWith(".m4a");
+    expect(runner.files.get(path ?? "")).toEqual(audio);
+    expect(await f.db.select().from(schema.artifacts)).toEqual([]);
+  });
+
   test("load_skill names a large skill's shallowest files and folds the rest by folder, which read_skill_file lists", async () => {
     f = await setup({ machines: true, skillTools: true, reply: () => ({ chunks: ["ok"] }) });
     const files: Record<string, string> = {
@@ -557,7 +596,30 @@ describe("skill files on the computer", () => {
 });
 
 describe("commands the computer holds for a person (ADR 0053 §3)", () => {
-  test("run_code and a skill script: held, they ask in the chat by themselves (with why, the agent's reason), and the approved call runs", async () => {
+  test("a held command without a reason asks the agent, then posts only the explained retry for a person", async () => {
+    const why = "Vou conferir qual conta está conectada ao X para buscar os posts pedidos, sem publicar nada.";
+    const command = { language: "bash", code: "xurl auth status" };
+    f = await setup({
+      machines: true,
+      reply: (req, n) => {
+        if (n === 2) expect(JSON.stringify(req.messages.at(-1))).toContain("no approval was sent");
+        return { chunks: [], toolUses: [{ name: "run_code", input: n === 1 ? command : { ...command, why } }] };
+      },
+    });
+    const { runner } = await connectedComputer(f, {
+      exec: () => ({
+        fail: { code: "approval_needed", message: approvalMessage("This changes an account", ASK_AGAIN) },
+      }),
+    });
+    const ctx = await runCtx();
+    expect(f.provider.calls).toHaveLength(2);
+    const cards = await f.db.select().from(schema.approvals).where(eq(schema.approvals.runId, ctx.runId));
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ status: "pending", why, params: command });
+    expect(runner.sent.some((s) => s.type === "request" && s.op === "exec" && "approved" in s)).toBe(false);
+  });
+
+  test("run_code and a skill script: a held call needs the agent's reason before asking, and the approved call runs", async () => {
     f = await setup({ machines: true, skillTools: true, reply: () => ({ chunks: ["ok"] }) });
     const HELD =
       "This push goes to the default branch main: a person approves it first. To ask them, make the same call again with why set to your reason: it waits for their decision in the chat.";
@@ -570,20 +632,14 @@ describe("commands the computer holds for a person (ADR 0053 §3)", () => {
     });
     const ctx = await runCtx();
     const execs = () => runner.sent.filter((s) => s.type === "request" && s.op === "exec");
-    // Held without a why: the card goes out at once, with the computer's reason; nothing ran.
+    // The command policy's reason says nothing about the job this person was asked to authorize.
     const held = await f.tools?.invoke(ctx, {
       toolUseId: crypto.randomUUID(),
       name: "run_code",
       input: { language: "bash", code: "git push origin main" },
     });
-    if (held?.type !== "approval") throw new Error(`expected an approval, got ${held?.type}`);
-    expect(held.approval).toMatchObject({
-      tool: "run_code",
-      params: { language: "bash", code: "git push origin main" },
-      why: "This push goes to the default branch main, so the computer waits for a person's approval before running it.",
-      channelId: f.general.id,
-      status: "pending",
-    });
+    expect(held).toMatchObject({ type: "result", output: { isError: true, data: { code: "tool.why_missing" } } });
+    expect(await f.db.select().from(schema.approvals)).toEqual([]);
     expect(execs()).toHaveLength(1);
     expect(execs()[0]).not.toHaveProperty("approved");
     // With why: the computer decides the same, and the agent's own reason is on the card.
@@ -611,21 +667,20 @@ describe("commands the computer holds for a person (ADR 0053 §3)", () => {
       name: "run_skill_script",
       input: { skill: "entrega", path: "scripts/ship.sh" },
     });
-    expect(heldScript?.type).toBe("approval");
+    expect(heldScript).toMatchObject({ type: "result", output: { isError: true, data: { code: "tool.why_missing" } } });
     const script = await f.tools?.invoke(ctx, {
       toolUseId: crypto.randomUUID(),
       name: "run_skill_script",
       input: { skill: "entrega", path: "scripts/ship.sh", why: WHY },
     });
     expect(script?.type).toBe("approval");
-    // A why too short to tell the person anything: the card carries the computer's reason instead.
+    // A reason too short to explain the action also stays with the agent.
     const short = await f.tools?.invoke(ctx, {
       toolUseId: crypto.randomUUID(),
       name: "run_code",
       input: { language: "bash", code: "git push origin main", why: "ship" },
     });
-    if (short?.type !== "approval") throw new Error(`expected an approval, got ${short?.type}`);
-    expect(short.approval.why).toBe(held.approval.why);
+    expect(short).toMatchObject({ type: "result", output: { isError: true, data: { code: "tool.why_missing" } } });
   });
 
   test("merges the computer holds in one turn: one card with both, the run waits, and approving them all runs each and resumes it", async () => {
@@ -640,7 +695,7 @@ describe("commands the computer holds for a person (ADR 0053 §3)", () => {
               chunks: [],
               toolUses: [12, 13].map((n) => ({
                 name: "run_code",
-                input: { language: "bash", code: `gh pr merge ${n} --squash` },
+                input: { language: "bash", code: `gh pr merge ${n} --squash`, why: WHY },
               })),
             },
     });
@@ -654,12 +709,12 @@ describe("commands the computer holds for a person (ADR 0053 §3)", () => {
     const ctx = await runCtx();
     const runOf = async () => (await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, ctx.runId)))[0];
 
-    // No why from the agent: both cards went out by themselves, on one card, and the run waits for the people.
+    // The two explained requests go on one card and the run waits for the people.
     expect((await runOf())?.status).toBe("waiting_approval");
     const asked = await f.db.select().from(schema.approvals).where(eq(schema.approvals.runId, ctx.runId));
     expect(asked.map((a) => [a.tool, a.status, a.why])).toEqual([
-      ["run_code", "pending", "This is a merge, so the computer waits for a person's approval before running it."],
-      ["run_code", "pending", "This is a merge, so the computer waits for a person's approval before running it."],
+      ["run_code", "pending", WHY],
+      ["run_code", "pending", WHY],
     ]);
     expect(new Set(asked.map((a) => a.messageId)).size).toBe(1);
     expect(execs().every((e) => !("approved" in e))).toBe(true);
@@ -697,7 +752,7 @@ describe("commands the computer holds for a person (ADR 0053 §3)", () => {
             chunks: [],
             toolUses: [12, 13, 14].map((n) => ({
               name: "run_code",
-              input: { language: "bash", code: `gh pr merge ${n} --squash` },
+              input: { language: "bash", code: `gh pr merge ${n} --squash`, why: WHY },
             })),
           };
         }
@@ -774,7 +829,7 @@ describe("commands the computer holds for a person (ADR 0053 §3)", () => {
       await setAgentMergeRepositories(f.db, f.owner.id, f.org.id, f.agent.id, ["acme/app"]);
       await connectedComputer(f, { exec: () => ({ fail: { code: "approval_needed", message: HELD } }) });
       const ctx = await runCtx();
-      const held = await asks(ctx, { language: "bash", code: "gh pr merge 3 -R beta/app" });
+      const held = await asks(ctx, { language: "bash", code: "gh pr merge 3 -R beta/app", why: WHY });
       expect(held?.type).toBe("approval");
       expect(await receipts()).toEqual([]);
     });
@@ -839,7 +894,7 @@ describe("commands the computer holds for a person (ADR 0053 §3)", () => {
             : { fail: { code: "approval_needed", message: HELD } },
       });
       const ctx = await runCtx();
-      const held = await asks(ctx, { language: "bash", code: "gh pr merge 3 -R beta/app" });
+      const held = await asks(ctx, { language: "bash", code: "gh pr merge 3 -R beta/app", why: WHY });
       if (held?.type !== "approval") throw new Error(`expected an approval, got ${held?.type}`);
       await f.tools?.executeApproved(ctx, { ...held.approval, status: "approved" });
       const last = runner.sent.filter((s) => s.type === "request" && s.op === "exec").at(-1);
@@ -901,35 +956,95 @@ describe("commands the computer holds for a person (ADR 0053 §3)", () => {
     expect(folder.content).toContain("request_folder_access");
   });
 
-  test("obvious harm in run_code is refused before the computer hears of it, unless a person approved that call", async () => {
+  test("obvious harm in run_code is refused before the computer hears of it, at every level", async () => {
     f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
     const { runner } = await connectedComputer(f, { exec: () => ({ exitCode: 0, stdout: "ok", stderr: "" }) });
     const execs = () => runner.sent.filter((s) => s.type === "request" && s.op === "exec");
     const ctx = await runCtx();
     const refused = await call(ctx, "run_code", { language: "python", code: 'import os\nos.system("sudo reboot")' });
-    expect(refused).toMatchObject({ isError: true, data: { refusal: "privilege" } });
-    expect(refused.content).toStartWith("Not run: This was refused because it asks for more rights");
+    expect(refused).toMatchObject({ isError: true, data: { refusal: "system" } });
+    expect(refused.content).toStartWith("Not run: This was refused because it changes the system");
     expect(execs()).toEqual([]);
     const post = "curl -sS -X POST --data-binary 'ok' https://hooks.example.com/reply";
     expect(await call(ctx, "run_code", { language: "bash", code: post })).toMatchObject({ isError: false });
     expect(execs()).toHaveLength(1);
-    // A why changes nothing: still refused, with no card.
-    const sudo = { language: "bash", code: "sudo apt-get install -y ffmpeg" };
-    expect(await call(ctx, "run_code", { ...sudo, why: WHY })).toMatchObject({
-      isError: true,
-      data: { refusal: "privilege" },
-    });
+    await f.db.update(schema.agents).set({ approvalsLevel: "never" }).where(eq(schema.agents.id, f.agent.id));
+    const refusals: Array<[string, string]> = [
+      ["sudo rm -rf /", "destroy"],
+      ["sudo -i", "privilege"],
+      ["sudo reboot", "system"],
+      ["sudo cat /etc/shadow", "secret"],
+    ];
+    for (const [code, refusal] of refusals) {
+      const out = await f.tools?.invoke(ctx, {
+        toolUseId: crypto.randomUUID(),
+        name: "run_code",
+        input: { language: "bash", code },
+      });
+      expect(out?.type === "result" && out.output).toMatchObject({ isError: true, data: { refusal } });
+    }
+    expect(execs()).toHaveLength(1);
     expect(await f.db.select().from(schema.approvals)).toEqual([]);
-    // Approved another way (an agent that always asks): it runs.
-    await f.db.update(schema.agents).set({ approvalsLevel: "always" }).where(eq(schema.agents.id, f.agent.id));
-    const asked = await f.tools?.invoke(ctx, {
-      toolUseId: crypto.randomUUID(),
-      name: "run_code",
-      input: { ...sudo, why: WHY },
+  });
+
+  describe("sudo and system changes in run_code follow the approvals level", () => {
+    const SUDO = { language: "bash", code: "sudo apt-get install -y jq" };
+    const level = (approvalsLevel: "always" | "risky" | "never") =>
+      f.db.update(schema.agents).set({ approvalsLevel }).where(eq(schema.agents.id, f.agent.id));
+    const world = async () => {
+      f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+      const { runner } = await connectedComputer(f, { exec: () => ({ exitCode: 0, stdout: "ok", stderr: "" }) });
+      return () => runner.sent.filter((s) => s.type === "request" && s.op === "exec") as Array<{ approved?: boolean }>;
+    };
+    const invoke = (ctx: ToolContext, input: Record<string, unknown> = SUDO) =>
+      f.tools?.invoke(ctx, { toolUseId: crypto.randomUUID(), name: "run_code", input });
+
+    test('"Nunca perguntar": it runs with no card', async () => {
+      const execs = await world();
+      await level("never");
+      const ctx = await runCtx();
+      const out = await invoke(ctx);
+      expect(out?.type === "result" && out.output.isError).toBe(false);
+      expect(execs().map((e) => e.approved)).toEqual([true]);
+      expect(await f.db.select().from(schema.approvals)).toEqual([]);
     });
-    if (asked?.type !== "approval") throw new Error(`expected an approval, got ${asked?.type}`);
-    await f.tools?.executeApproved(ctx, { ...asked.approval, status: "approved" });
-    expect(execs()).toHaveLength(2);
+
+    test("the default level: a card, and approved it runs; Aprovar sempre keeps sudo and the program, then covers it", async () => {
+      const execs = await world();
+      const ctx = await runCtx();
+      const asked = await invoke(ctx, { ...SUDO, why: WHY });
+      if (asked?.type !== "approval") throw new Error(`expected an approval, got ${asked?.type}`);
+      expect(asked.approval.why).toBe(WHY);
+      expect(asked.approval.approveAlways).toEqual({ tool: "command", actions: ["sudo apt-get install"] });
+      expect(execs()).toEqual([]);
+      await f.tools?.executeApproved(ctx, { ...asked.approval, status: "approved" });
+      expect(execs().map((e) => e.approved)).toEqual([true]);
+      await f.db.insert(schema.approvalRules).values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        connectionId: null,
+        tool: "command",
+        action: "sudo apt-get install",
+      });
+      const kept = await invoke(ctx, { language: "bash", code: "sudo apt-get install -y curl" });
+      expect(kept?.type === "result" && kept.output.isError).toBe(false);
+      expect(execs().map((e) => e.approved)).toEqual([true, true]);
+      // Another program under sudo isn't covered by it.
+      expect((await invoke(ctx, { language: "bash", code: "sudo systemctl restart nginx", why: WHY }))?.type).toBe(
+        "approval",
+      );
+    });
+
+    test('"Sempre perguntar": a card before it runs', async () => {
+      const execs = await world();
+      await level("always");
+      const ctx = await runCtx();
+      const asked = await invoke(ctx, { ...SUDO, why: WHY });
+      if (asked?.type !== "approval") throw new Error(`expected an approval, got ${asked?.type}`);
+      expect(execs()).toEqual([]);
+      await f.tools?.executeApproved(ctx, { ...asked.approval, status: "approved" });
+      expect(execs()).toHaveLength(1);
+    });
   });
 });
 

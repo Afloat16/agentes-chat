@@ -99,7 +99,9 @@ describe("setting it up", () => {
         "desktop.here.slow",
         "desktop.here.copyDetails",
         "desktop.here.serveFix",
-        "desktop.here.fail.retry",
+        "desktop.first.run.checkAgain",
+        "desktop.first.run.correct",
+        "desktop.first.run.continueLocal",
       ]) {
         expect({ key, ok: has(key) }).toEqual({ key, ok: true });
       }
@@ -237,6 +239,8 @@ describe("what the popover, the cover and Preferences say", () => {
     expect(coverHere({ ...running, phase: "restarting" }, LOCAL)).toBe("starting");
     expect(coverHere({ ...running, phase: "updating" }, LOCAL)).toBe("migrating");
     expect(coverHere({ ...running, phase: "stopped" }, LOCAL)).toBe("stopped");
+    // Another app's database in its folder: its own state, with the choice (a new folder, or Quit).
+    expect(coverHere({ ...running, phase: "foreign" }, LOCAL)).toBe("foreign");
     expect(coverHere({ ...running, phase: "failing" }, LOCAL)).toBe("failing");
     expect(coverHere(running, LOCAL)).toBeNull();
     // Reach on and Tailscale down: the window at loopback works; it is an essentials item, not a cover.

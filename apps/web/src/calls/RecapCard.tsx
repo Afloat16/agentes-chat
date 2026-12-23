@@ -1,5 +1,15 @@
 import { type CallRecapCard, type Message, useCallTranscript, useMakeRecapTasks } from "@agenteschat/client";
-import { parseCallIdentity, recapCanMakeTasks, recapStateOf, transcriptTurns } from "@agenteschat/client/lib/call-card";
+import {
+  parseCallIdentity,
+  recapCanMakeTasks,
+  recapStateOf,
+  recordingLength,
+  transcriptCsv,
+  transcriptFileName,
+  transcriptShown,
+  transcriptText,
+  transcriptTurns,
+} from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { taskClock } from "@agenteschat/client/lib/task-manager";
 import {
@@ -16,6 +26,8 @@ import {
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, ActorWho } from "@/components/AgentAvatar";
+import { fileSaver } from "@/components/artifacts/fileSaver";
+import { useMaybeArtifactViewer } from "@/components/artifacts/viewer-context";
 import { LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useToast } from "@/lib/toast";
@@ -24,15 +36,20 @@ const minutesOf = (card: CallRecapCard) => Math.max(1, Math.round(card.durationM
 /** Faces the recap's head shows before "+N". */
 const RECAP_FACES = 6;
 
-/** The action items: the task each became and what, by when, and whose at the end of its first line. */
+/** The action items, one row each: the task each became and what, by when, and whose in the column at the rows' end. */
 function ActionItems({ card }: { card: CallRecapCard }) {
   const { t } = useTranslation();
   const nameOf = (kind: string, id: string) =>
     card.participants.find((p) => p.kind === kind && p.id === id)?.name ?? "";
   return (
-    <ul className="call-recap__items">
+    <ul className="ac-itemlist">
       {card.actionItems.map((item) => (
-        <li key={item.id} className="call-recap__item ac-itemrow">
+        <li key={item.id} className="ac-itemrow">
+          <span className="ac-itemrow__text">
+            {item.taskNumber !== null && <span className="call-recap__num">{`#${item.taskNumber}`}</span>}
+            {item.text}
+            {item.due && <span className="call-recap__due">{t("callRecap.due", { date: item.due })}</span>}
+          </span>
           {item.owner && (
             <span className="ac-itemrow__by" title={nameOf(item.owner.kind, item.owner.id)}>
               <ActorWho
@@ -41,11 +58,6 @@ function ActionItems({ card }: { card: CallRecapCard }) {
               />
             </span>
           )}
-          <span className="ac-itemrow__text">
-            {item.taskNumber !== null && <span className="call-recap__num">{`#${item.taskNumber}`}</span>}
-            {item.text}
-            {item.due && <span className="call-recap__due">{t("callRecap.due", { date: item.due })}</span>}
-          </span>
         </li>
       ))}
     </ul>
@@ -66,22 +78,49 @@ function RecapFaces({ card }: { card: CallRecapCard }) {
   );
 }
 
+/** The call's recordings, one line each ("Recorded · 32 minutes", "Recorded · 22 seconds"), Watch opening the video in the viewer. */
+function RecapRecordings({ card }: { card: CallRecapCard }) {
+  const { t } = useTranslation();
+  const viewer = useMaybeArtifactViewer();
+  const saved = (card.recordings ?? []).filter((r) => r.artifactId);
+  if (saved.length === 0) return null;
+  return (
+    <ul className="call-recap__recordings">
+      {saved.map((r) => {
+        const length = recordingLength(r.durationMs ?? 0);
+        return (
+          <li key={r.recordingId} className="call-recap__recording">
+            <span>{[t("callRecap.recorded"), t(`callRecap.${length.unit}`, { count: length.count })].join(" · ")}</span>
+            {viewer && r.artifactId && (
+              <Button size="sm" variant="ghost" icon="play" onClick={() => r.artifactId && viewer.open(r.artifactId)}>
+                {t("callRecap.watch")}
+              </Button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function RecapBody({ card }: { card: CallRecapCard }) {
   const { t } = useTranslation();
   return (
     <>
       {card.actionItems.length > 0 && (
         <section className="call-recap__sec">
-          <h3>{t("callRecap.actionItems")}</h3>
+          <h3 className="ac-grouphead">{t("callRecap.actionItems")}</h3>
           <ActionItems card={card} />
         </section>
       )}
       {card.decisions.length > 0 && (
         <section className="call-recap__sec">
-          <h3>{t("callRecap.decisions")}</h3>
-          <ul className="call-recap__list">
+          <h3 className="ac-grouphead">{t("callRecap.decisions")}</h3>
+          <ul className="ac-itemlist">
             {card.decisions.map((d) => (
-              <li key={d}>{d}</li>
+              <li key={d} className="ac-itemrow">
+                <span className="ac-itemrow__text">{d}</span>
+              </li>
             ))}
           </ul>
         </section>
@@ -111,9 +150,25 @@ function RecapDialog({
     const who = parseCallIdentity(speaker);
     return (who && card.participants.find((p) => p.kind === who.kind && p.id === who.id)?.name) ?? "";
   };
-  const turns = transcriptTurns(transcript.data?.items ?? []);
+  const turns = transcriptTurns(
+    transcriptShown(transcript.data?.items ?? [], { handUp: t("callRecap.handUp"), handDown: t("callRecap.handDown") }),
+  );
+  const title = card.title || t("callRecap.titleDm");
+  // The transcript to keep, made here from what the tab shows: plain text, or a CSV a spreadsheet opens.
+  const download = (ext: "txt" | "csv") => {
+    const body =
+      ext === "txt"
+        ? transcriptText(title, turns, nameOf)
+        : // The byte-order mark tells a spreadsheet the file is UTF-8 (accents and names stay whole).
+          `\uFEFF${transcriptCsv([t("callRecap.csvTime"), t("callRecap.csvSpeaker"), t("callRecap.csvText")], turns, nameOf)}`;
+    const type = ext === "txt" ? "text/plain" : "text/csv";
+    fileSaver.save(
+      `data:${type};charset=utf-8,${encodeURIComponent(body)}`,
+      transcriptFileName(title, card.startedAt, ext),
+    );
+  };
   return (
-    <DetailsDialog open={open} onOpenChange={onOpenChange} title={card.title || t("callRecap.titleDm")} size="lg">
+    <DetailsDialog open={open} onOpenChange={onOpenChange} title={title} size="lg">
       <Tabs
         value={tab}
         onValueChange={setTab}
@@ -127,15 +182,19 @@ function RecapDialog({
           <RecapBody card={card} />
           {card.sections.length > 0 && (
             <section className="call-recap__sec">
-              <h3>{t("callRecap.summary")}</h3>
-              {card.sections.map((s) => (
-                <div key={`${s.title}:${s.atMs ?? ""}`} className="call-recap__part">
-                  <h4>
-                    {s.atMs !== null && <time>{taskClock(s.atMs)}</time>} {s.title}
-                  </h4>
-                  <p>{s.text}</p>
-                </div>
-              ))}
+              <h3 className="ac-grouphead">{t("callRecap.summary")}</h3>
+              <ul className="ac-itemlist">
+                {card.sections.map((s) => (
+                  <li key={`${s.title}:${s.atMs ?? ""}`} className="ac-itemrow">
+                    <div className="ac-itemrow__text call-recap__part">
+                      <h4>
+                        {s.atMs !== null && <time>{taskClock(s.atMs)}</time>} {s.title}
+                      </h4>
+                      <p>{s.text}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
             </section>
           )}
         </TabPanel>
@@ -146,6 +205,14 @@ function RecapDialog({
             <Notice>{t("callRecap.noTranscript")}</Notice>
           ) : (
             <div className="call-recap__lines">
+              <div className="ac-acts">
+                <Button size="sm" icon="download" onClick={() => download("txt")}>
+                  {t("callRecap.downloadText")}
+                </Button>
+                <Button size="sm" icon="download" onClick={() => download("csv")}>
+                  {t("callRecap.downloadCsv")}
+                </Button>
+              </div>
               {turns.map((line) => (
                 <p key={`${line.speaker}:${line.startMs}`} className="call-recap__line">
                   <time>{taskClock(line.startMs)}</time>
@@ -207,6 +274,7 @@ export function RecapCard({
       ) : (
         <RecapBody card={card} />
       )}
+      <RecapRecordings card={card} />
       <div className="ac-acts">
         {card.actionItems.length > 0 && (
           <Button

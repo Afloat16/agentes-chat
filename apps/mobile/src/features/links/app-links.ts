@@ -1,5 +1,6 @@
 import type { ApiClient, MessageCard } from "@agenteschat/client";
 import { messagePath } from "@agenteschat/client/lib/message-links";
+import { isSurfaceLinkResult } from "@agenteschat/client/lib/surface-links";
 import { liveActivityTargetOf } from "../live-activity/props";
 import { isSafeId } from "../shared/logic";
 import { chatHref, IMPROVEMENTS_HREF, notificationHref } from "./logic";
@@ -23,6 +24,7 @@ export type AppLink = { href: string } | { web: string } | null;
 export const SETTINGS_SCREENS: Record<string, string> = {
   account: "/me/account",
   notifications: "/me/notifications",
+  links: "/me/linked-accounts",
   apps: "/settings/apps",
   general: "/settings/general",
   members: "/me/members",
@@ -127,6 +129,8 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
       return isSafeId(q.task) ? `/task-manager/${q.task}` : "/task-manager";
     case "routines":
       return open ? `/routines/${open}` : "/routines";
+    case "team":
+      return "/team";
     case "search":
       return "/search";
     case "drive":
@@ -151,9 +155,10 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
       }
       // A join request's Approve/Deny in its email: that request, on top of the requests (Convites on the web now).
       if ((id === "members" || id === "invites") && isSafeId(q.request)) return `/join-requests?request=${q.request}`;
-      // The outside chat app's link sheet, open (`asked`: from a link request's email, which says when it ran out).
-      if (id === "notifications" && q.link !== undefined)
-        return `/me/notifications?link=${q.link === "asked" ? "asked" : 1}`;
+      // A surface's link sheet, open: the chat app's (`asked`: from a link request's email, which says when it ran out,
+      // and its old address on Notificações too), or the one a surface's sign-in page sent the person back to.
+      if ((id === "links" || id === "notifications") && (q.link !== undefined || q.surface !== undefined))
+        return linkedAccountsHref(q);
       if ((id === "computers" || id === "devices") && sub !== undefined) {
         // A phone's guide (the web's and the desktop app's QR codes name it `computer`), for the computer it plugs into.
         if (sub === "android-setup" || sub === "iphone-setup") {
@@ -162,12 +167,24 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
         }
         return isSafeId(sub) ? `/settings/devices/${sub}` : null;
       }
+      // An agent open on Agents and access: its own screen here.
+      if (id === "access" && isSafeId(q.agent)) return `/settings/access/${q.agent}`;
       // The app store over Apps (ADR 0016, addendum of 2026-12-13): the phone's own store screen.
       if (id === "connectors" && q.apps === "store") return "/connectors/store";
       return SETTINGS_SCREENS[id] ?? null;
     default:
       return null;
   }
+}
+
+/** Linked accounts with a surface's sheet open, from a web address's query: `surface` (with `result`) or `link`. */
+function linkedAccountsHref(q: Record<string, string>): string {
+  if (q.surface !== undefined) {
+    if (!q.surface) return "/me/linked-accounts";
+    const result = isSurfaceLinkResult(q.result) ? `&result=${q.result}` : "";
+    return `/me/linked-accounts?surface=${encodeURIComponent(q.surface)}${result}`;
+  }
+  return `/me/linked-accounts?link=${q.link === "asked" ? "asked" : 1}`;
 }
 
 /**
@@ -182,6 +199,8 @@ export function appLinkFromUrl(url: string, current: string | null = null): AppL
   const path = match[1] || "/";
   const query = match[2] ?? "";
   if (OWN_PATHS.test(path)) return { href: query ? `${path}?${query}` : path };
+  // Back from a surface's own sign-in page (ADR 0322 §6): its sheet in Linked accounts, in the workspace on screen.
+  if (/^\/surface-link\/?$/.test(path)) return { href: linkedAccountsHref({ surface: "", ...queryOf(query) }) };
   const web = { web: query ? `${path}?${query}` : path };
   const parts = path.split("/").filter(Boolean).map(decode);
   if (parts[0] !== "org" || !isSafeId(parts[1])) return web;
