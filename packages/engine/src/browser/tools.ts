@@ -453,6 +453,11 @@ export interface BrowserToolDeps {
 
 /** One report per computer and kind of Chrome failure this often, at most: an agent may try again and again. */
 const CHROME_REPORT_EVERY_MS = 10 * 60_000;
+/**
+ * From this protocol on, a person taking control ends a batch of commands at once: several keys go as one only there
+ * (`ScreenSurface.bursts`). An older runner would press them all first, so it gets one step at a time.
+ */
+const BROWSER_BURST_PROTOCOL = 67;
 const chromeReported = new Map<string, number>();
 const ids = (ctx: ToolContext) => ({ orgId: ctx.orgId, agentId: ctx.agentId, runId: ctx.runId });
 
@@ -1548,6 +1553,7 @@ export function createBrowserToolSource(
           link: linked.link,
           secretSite: (name) => sites.get(name) ?? null,
           vaultLogin: (login, field, url) => vaultLogin(ctx, linked.status, linked.profile, login, field, url),
+          bursts: linked.status.protocol >= BROWSER_BURST_PROTOCOL,
           onLook: (o) => seen.remember(key, o),
         }),
         cache: targets,

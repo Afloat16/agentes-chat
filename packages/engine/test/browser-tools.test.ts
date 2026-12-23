@@ -545,6 +545,45 @@ test("on protocol 17 an action, its settling and the look after it are one round
   expect(out.content).not.toContain("New page");
 });
 
+test("ten arrow keys are one round trip where taking control stops a batch, and a step at a time before that", async () => {
+  const b = await browserSetup();
+  await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: BROWSER_SCOPE }]);
+  b.s.respond = (r) =>
+    r.op === "browser.batch"
+      ? { answers: r.commands.map((c) => (c.command === "snapshot" ? page('- button "Save" [ref=e1]') : ok())) }
+      : page('- button "Save" [ref=e1]');
+  const steps = Array.from({ length: 10 }, (_, i) => ({ do: "press", key: i % 2 ? "ArrowLeft" : "ArrowDown" }));
+  const trips = async (protocol: number) => {
+    b.s.status = { protocol };
+    const before = b.calls.length;
+    const out = await b.call("browser_do", { steps });
+    expect(out.content).toContain("Done: all 10 steps.");
+    const sent = b.calls.slice(before);
+    const presses = sent
+      .flatMap((c) => (c.op === "browser.batch" ? c.commands : c.op === "browser.act" ? [c] : []))
+      .filter((c) => c.command === "press");
+    expect(presses.map((c) => c.args[0])).toEqual(steps.map((s) => s.key));
+    return sent.length;
+  };
+  expect(await trips(67)).toBe(1);
+  expect(await trips(66)).toBe(10);
+  // Before protocol 17, each command is its own: the key, five to settle and one look.
+  expect(await trips(12)).toBe(70);
+
+  // An agent that asks before acting: no key goes in until a person says yes.
+  await f.db.update(schema.agents).set({ approvalsLevel: "always" }).where(eq(schema.agents.id, f.agent.id));
+  b.s.status = { protocol: 67 };
+  const before = b.calls.length;
+  const why = "To move through the list of orders to the row that needs a change.";
+  const asked = await f.tools?.invoke(await runContext(f), {
+    toolUseId: "tu_burst",
+    name: "browser_do",
+    input: { steps, why },
+  });
+  expect(asked?.type).toBe("approval");
+  expect(b.calls).toHaveLength(before);
+});
+
 test("a target in words is found by the judge on the page as it is, then remembered for the site", async () => {
   const judge = createFakeJudge((kind, id, _state, _q, request) => {
     if (kind !== "screen_target") return undefined;

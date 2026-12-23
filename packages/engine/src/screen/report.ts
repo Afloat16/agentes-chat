@@ -144,6 +144,10 @@ export function describeScreen(
     .join("\n");
 }
 
+/** A page its computer can't draw in time: the one fact, so the agent doesn't guess at a cause. */
+const slowDrawing = (rate: number) =>
+  `This page draws only about ${rate} picture${rate === 1 ? "" : "s"} a second, as this computer has no graphics card: tell the person so, and use a lighter page if one will do.`;
+
 /** The report for the agent (see the file's comment). */
 export function formatPlanReport(r: PlanReport): FormattedReport {
   const kind = r.kind ?? "browser";
@@ -187,6 +191,7 @@ export function formatPlanReport(r: PlanReport): FormattedReport {
       out.push(`${i + 1}. ${stepLine(s, kind)}`);
     });
   }
+  if (r.drawing !== undefined) out.push(slowDrawing(r.drawing));
   // What `read` steps found goes with the page (it is page text), before what changed on it.
   const found = r.steps
     .filter((s) => s.status === "done" && s.found)
