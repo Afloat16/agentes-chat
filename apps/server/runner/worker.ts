@@ -861,6 +861,8 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
     mcp,
     log,
     dial: link.dial,
+    // The link is a pipe to root: no server to spare, so no wait. A turn may already wait for this worker.
+    random: () => 0,
     handler: (ctx, req, scope) => {
       if (req.agent?.id !== o.agentId) {
         return Promise.reject(new RunnerError("not_allowed", "This worker serves another agent"));
