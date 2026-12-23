@@ -134,8 +134,10 @@ const card = (title: string) => {
 };
 const openCard = async (title: string) => {
   await click(screen().getByRole("button", { name: `Abrir ${title}` }));
+  // The viewer loads on its first opening: on a busy machine that outlasts any fixed number of ticks.
+  const dialog = await screen().findByRole("dialog", { name: title }, { timeout: 10_000 });
   await settle(6);
-  return screen().getByRole("dialog", { name: title });
+  return dialog;
 };
 
 describe("artifact cards in the chat", () => {
