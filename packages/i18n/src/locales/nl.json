@@ -4735,7 +4735,8 @@
       "schedule": "het schema",
       "active": "de status",
       "access": "wat hij zelf mag doen",
-      "report": "wanneer hij post"
+      "report": "wanneer hij post",
+      "model": "het model"
     },
     "someFields": "enkele velden",
     "someone": "iemand",
@@ -9975,7 +9976,12 @@
         "always": "Ook als er niets nieuws is",
         "when_new": "Stil als er niets nieuws is"
       },
-      "ownActions": "Doet zelf"
+      "ownActions": "Doet zelf",
+      "model": "Model"
+    },
+    "model": {
+      "agents": "Hetzelfde als {{name}}",
+      "hint": "Alleen de uitvoeringen van deze routine gebruiken het. Een lichter model verbruikt minder en is genoeg voor eenvoudige controles."
     },
     "ownActions": {
       "hint": "Elke run doet dit in je gekoppelde apps zonder te vragen, en ook andere gewone wijzigingen. Andere verzendingen, verwijderingen, betalingen en uitnodigingen vragen eerst een persoon om goedkeuring. Vraagt de agent altijd, dan vraagt alles om goedkeuring. Vraagt hij nooit, dan vraagt niets erom.",

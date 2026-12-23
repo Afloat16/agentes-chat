@@ -4739,7 +4739,8 @@
       "schedule": "den Zeitplan",
       "active": "den Zustand",
       "access": "was sie selbstständig darf",
-      "report": "wann sie postet"
+      "report": "wann sie postet",
+      "model": "das Modell"
     },
     "someFields": "einige Felder",
     "someone": "jemand",
@@ -9936,7 +9937,12 @@
         "always": "Auch wenn es nichts Neues gibt",
         "when_new": "Still, wenn es nichts Neues gibt"
       },
-      "ownActions": "Macht selbst"
+      "ownActions": "Macht selbst",
+      "model": "Modell"
+    },
+    "model": {
+      "agents": "Dasselbe wie {{name}}",
+      "hint": "Nur die Ausführungen dieser Routine nutzen es. Ein leichteres Modell verbraucht weniger und reicht für einfache Prüfungen."
     },
     "ownActions": {
       "hint": "Jeder Lauf erledigt das in deinen verbundenen Apps, ohne zu fragen, und andere normale Änderungen auch. Andere Sendungen, Löschungen, Zahlungen und Einladungen fragen zuerst eine Person. Fragt der Agent immer, fragt alles. Fragt er nie, fragt nichts.",

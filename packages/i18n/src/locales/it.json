@@ -4905,7 +4905,8 @@
       "schedule": "la pianificazione",
       "active": "lo stato",
       "access": "cosa può fare da sola",
-      "report": "quando pubblica"
+      "report": "quando pubblica",
+      "model": "il modello"
     },
     "someFields": "alcuni campi",
     "someone": "qualcuno",
@@ -10290,7 +10291,12 @@
         "always": "Anche senza novità",
         "when_new": "In silenzio quando non c'è nulla di nuovo"
       },
-      "ownActions": "Fa da sola"
+      "ownActions": "Fa da sola",
+      "model": "Modello"
+    },
+    "model": {
+      "agents": "Lo stesso di {{name}}",
+      "hint": "Lo usano solo le esecuzioni di questa routine. Un modello più leggero consuma meno e basta per i controlli semplici."
     },
     "ownActions": {
       "hint": "Ogni esecuzione fa queste azioni nelle tue app collegate senza chiedere, e anche le altre modifiche comuni. Altri invii, eliminazioni, pagamenti e inviti chiedono prima l’approvazione di una persona. Se l’agente chiede sempre, tutto chiede l’approvazione. Se non chiede mai, niente la chiede.",

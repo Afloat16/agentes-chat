@@ -4563,7 +4563,8 @@
       "schedule": "jadwal",
       "active": "status",
       "access": "apa yang boleh dilakukannya sendiri",
-      "report": "kapan memposting"
+      "report": "kapan memposting",
+      "model": "model"
     },
     "someFields": "beberapa kolom",
     "someone": "seseorang",
@@ -9603,7 +9604,12 @@
         "always": "Meski tidak ada yang baru",
         "when_new": "Diam kalau tidak ada yang baru"
       },
-      "ownActions": "Dilakukan sendiri"
+      "ownActions": "Dilakukan sendiri",
+      "model": "Model"
+    },
+    "model": {
+      "agents": "Sama dengan {{name}}",
+      "hint": "Hanya dipakai saat rutinitas ini berjalan. Model yang lebih ringan memakai lebih sedikit dan cukup untuk pemeriksaan sederhana."
     },
     "ownActions": {
       "hint": "Setiap jalannya melakukan ini di aplikasi terhubung kamu tanpa bertanya, begitu juga perubahan biasa lainnya. Pengiriman, penghapusan, pembayaran, dan undangan lainnya meminta persetujuan seseorang dulu. Jika agen selalu bertanya, semuanya meminta persetujuan. Jika agen tidak pernah bertanya, tidak ada yang meminta.",

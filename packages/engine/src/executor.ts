@@ -427,6 +427,7 @@ import {
   recordRoutineReportMessage,
   routineFailureEnd,
 } from "./routine-ledger";
+import { routineThinker } from "./routine-model";
 import { scriptAsk, scriptUnanswered, type UnansweredCause } from "./routine-scripts/context";
 import { runRoutineScript, type ScriptFiring } from "./routine-scripts/run";
 import { PROPOSE_SCRIPT_TOOL, scriptOffer } from "./routine-scripts/tool";
@@ -2444,7 +2445,10 @@ async function executeRunInner(
   /** Whose AI the right hand's run thinks with (ADR 0137 §11); null for any other agent. */
   const thinksFor = stored ? await rightHandPerson(db, stored, run) : null;
   // The right hand thinks with the AI of the person whose DM this is, when they chose their own (ADR 0137 §11).
-  const agent = stored && isRightHand(stored) ? (await withPersonalBrain(db, stored, thinksFor)).agent : stored;
+  const thinks = stored && isRightHand(stored) ? (await withPersonalBrain(db, stored, thinksFor)).agent : stored;
+  // A routine's run thinks with the model picked for the routine, when one was (ADR 0331).
+  const routineModel = run.background ? (routineBriefOf(claimedTrigger?.meta)?.model ?? null) : null;
+  const agent = thinks && routineModel ? await routineThinker(db, thinks, routineModel) : thinks;
   // Whom the right hand's run is for and whose AI it took (`thoughtWithOf`): another agent's conversation says so.
   if (agent && isRightHand(agent) && needsContext)
     later(() =>
@@ -4302,6 +4306,7 @@ async function executeRunInner(
     promptKey: transcript.promptKey,
     ...(transcript.promptParts ? { promptParts: transcript.promptParts } : {}),
     codeSession: ctx.codeSession ?? null,
+    routineModel,
   });
   if (brainPlan.kind !== "model" && brainPlan.session?.notPickedUp)
     transcript.notPickedUp = brainPlan.session.notPickedUp;
