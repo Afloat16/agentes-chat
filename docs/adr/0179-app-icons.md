@@ -69,9 +69,10 @@ Comparing directions, more than one was liked, which raised the question of lett
      notification. One picture for every pick, so the plug-in carries no icons and no list of ids.
      `apps/desktop/scripts/dock-tile.sh` builds it (universal) and signs it with the app's identity before the build,
      since Tauri signs the app around it but not inside it (Developer ID with the hardened runtime, our own certificate,
-     or ad-hoc); `tauri.native.conf.json` puts it in the bundle, so a local build without the plug-in keeps the bundle's
-     icon when closed. The Dock reads the plug-in when it first shows the app; one already in the Dock before an update
-     may need the Dock restarted.
+     or ad-hoc); `tauri.native.conf.json` puts it in the bundle, so a macOS build with that config needs the script run
+     first (the bundler stops at the missing file), and one without it has no plug-in and keeps the bundle's icon when
+     closed. The Dock reads the plug-in when it first shows the app; one already in the Dock before an update may need
+     the Dock restarted.
    - **Browser**: the tab's icon, kept in the browser's storage. The home screen icon a phone makes from the site
      (`apple-touch-icon`) stays the shipped one.
 
