@@ -22425,13 +22425,10 @@ export const en = {
       /** What a bar of the chart added: its day or week, and how much of the limit it used. */
       added: "{{when}}: +{{value}}",
     },
-    others: "Other accounts",
     /** Who used a window so far, under the chart and an account's bar. */
     parts: "Who used it so far",
     /** The part of agents the viewer may not see. */
     otherAgents: "other agents",
-    /** The heading over the accounts no agent thinks with now. */
-    idle: "No agent on them now",
     usedBy: "used by {{names}}",
     usedByCount_one: "used by {{count}} agent",
     usedByCount_other: "used by {{count}} agents",
@@ -22441,12 +22438,6 @@ export const en = {
     /** The API's month at this pace, after what it spent. */
     apiPace: "~{{value}} by the end of the month",
     apiPaceShort: "over the budget {{day}}",
-    total: {
-      month: "tokens in {{month}}",
-      last7: "tokens in the last 7 days",
-      last30: "tokens in the last 30 days",
-      lastMonth: "tokens in {{month}}",
-    },
     responses_one: "{{n}} response",
     responses_other: "{{n}} responses",
     change: {
@@ -22460,16 +22451,10 @@ export const en = {
       last30: "than the 30 days before",
       lastMonth: "than {{month}}",
     },
-    cost: {
-      mixed: "{{total}} at API prices: {{billed}} paid through the key, the plans cover the rest.",
-      billed: "{{billed}} charged through the API key.",
-      plans: "{{total}} at API prices, covered by the plans.",
-    },
     days: {
       label: "Tokens by day and model",
       byAccount: "Tokens by day and account",
-      average: "weekday average · {{value}}",
-      ahead: "the days left, at today's pace",
+      byAgent: "Tokens by day and agent",
       today: "today",
       soFar: "so far",
     },
@@ -22485,15 +22470,108 @@ export const en = {
     kinds: {
       label: "Tokens by kind",
       input: "Input",
-      inputHint: "what the models read fresh",
       cacheRead: "Read from cache",
-      cacheReadHint: "{{percent}} of everything they read",
       cacheWrite: "Written to cache",
-      cacheWriteHint: "to reuse later",
       output: "Output",
-      outputHint: "what the models wrote",
+    },
+    /** Over the period's number while the month goes on: "December so far". */
+    soFar: "{{month}} so far",
+    /** Under the number: the tokens, and the responses they made ("4,812 responses"). */
+    tokensIn: "tokens in {{responses}}",
+    tokensOnly: "tokens",
+    /** One agent, model or account alone: its part of everything. */
+    shareOf: "{{percent}} of the team's use",
+    shareOfAccount: "{{percent}} of this account's use",
+    /** After "… reaches its limit today, around 9:00 PM.": the day the plan renews. */
+    renewsOnly: "It only renews {{day}}.",
+    /** What the chart and its list are by. */
+    by: { label: "View by", agents: "Agents", models: "Models", accounts: "Accounts" },
+    /** The first day a workspace uses AI. */
+    first: {
+      title: "First day",
+      note: "Each square is {{tokens}} tokens. The month gains a column every day.",
+    },
+    /** The row of numbers under the chart. */
+    facts: {
+      label: "In numbers",
+      record: "Record day",
+      night: "Midnight to 7 AM",
+      each: "Per response",
+      tokens: "{{n}} tokens",
+      price: "API price",
+      billed: "Charged by the API",
+      /** Beside the price: what the API keys charged of it. */
+      keys: "{{billed}} paid through the key",
+    },
+    /** The week by hour. */
+    when: {
+      title: "When the team works",
+      titleOf: "When {{name}} works",
+      /** `peak`: the busiest hour ("Tuesday, 3 PM"). */
+      line: "Peak: {{peak}}. {{percent}} of the responses come outside office hours.",
+      label: "Responses by weekday and hour",
+    },
+    /** What the tokens were: read from the cache, new, kept for later, written. */
+    inside: {
+      title: "Inside the tokens",
+      saved: "At the API price, the cache saved about {{usd}}.",
+      cached: "{{percent}} of what the models read came from the cache.",
     },
     empty: "No AI use in this period.",
+  },
+  /** The pictures of the usage people share, and the month told as a story (ADR 0296). */
+  usageShare: {
+    title: "Share",
+    picture: "Picture",
+    pictures: { city: "City", team: "Team", night: "Night shift", receipt: "Receipt" },
+    format: "Format",
+    formats: { post: "Post", story: "Story", wide: "Landscape" },
+    light: "Light",
+    day: "Day",
+    dark: "Night",
+    workspace: "Workspace name",
+    names: "Agent names",
+    cost: "Dollar amount",
+    toChat: "Send to a conversation",
+    search: "Search conversations",
+    sent: "Picture sent.",
+    failed: "The picture couldn't be made. Try again.",
+    recap: "Recap",
+    shareThis: "Share this one",
+    previous: "Previous",
+    next: "Next",
+    pause: "Pause",
+    play: "Play",
+  },
+  /** The words on those pictures. */
+  usagePoster: {
+    /** Under the total, as in "53.6M / tokens on our AI team's tab". */
+    unit: "tokens on our AI team's tab",
+    /** `responses`: "4,812 responses"; `count`: the days. */
+    line_one: "{{responses}} in {{count}} day",
+    line_other: "{{responses}} in {{count}} days",
+    /** The agent that used the most. */
+    lead: "{{name}} carried the team.",
+    leadAnonymous: "One agent carried the team.",
+    leadLine: "{{n}} of the team's {{total}} responses",
+    /** An agent whose name the person left out. */
+    agent: "Agent {{n}}",
+    others: "Others",
+    /** Under a large number: the answers given from midnight to 7. */
+    night_one: "response while we slept.",
+    night_other: "responses while we slept.",
+    /** The month as a shop's receipt, in capitals where the paper is. */
+    receipt: {
+      title: "RECEIPT",
+      bill: "Our AI team's tab.",
+      agent: "AGENT",
+      responses: "RESP.",
+      tokens: "TOKENS",
+      night: "Overnight",
+      sleep: "Hours of sleep",
+      total: "TOTAL",
+      thanks: "thank you, come again",
+    },
   },
   /** Usage per person (ADR 0141): Budget and usage › People, a person's month, Limits, Your usage and the at-limit card. */
   peopleUsage: {

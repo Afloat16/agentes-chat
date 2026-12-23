@@ -20118,10 +20118,8 @@
       "renews": "{{when}} 갱신",
       "added": "{{when}}: +{{value}}"
     },
-    "others": "다른 계정",
     "parts": "지금까지 사용한 에이전트",
     "otherAgents": "다른 에이전트",
-    "idle": "지금은 에이전트 없음",
     "usedBy": "{{names}} 사용 중",
     "usedByCount_other": "에이전트 {{count}}개 사용 중",
     "api": "API 키",
@@ -20129,12 +20127,6 @@
     "apiSpent": "{{budget}} 중 {{spent}}",
     "apiPace": "월말에 약 {{value}}",
     "apiPaceShort": "{{day}} 중에 예산 초과",
-    "total": {
-      "month": "토큰 ({{month}})",
-      "last7": "토큰 (최근 7일)",
-      "last30": "토큰 (최근 30일)",
-      "lastMonth": "토큰 ({{month}})"
-    },
     "responses_other": "답변 {{n}}개",
     "change": {
       "more": "{{than}} {{percent}} 많아요",
@@ -20147,16 +20139,10 @@
       "last30": "이전 30일보다",
       "lastMonth": "{{month}}보다"
     },
-    "cost": {
-      "mixed": "API 가격으로는 {{total}}. 키로 {{billed}} 결제했고, 나머지는 플랜에 포함돼요.",
-      "billed": "API 키로 {{billed}} 청구됐어요.",
-      "plans": "API 가격으로 {{total}}, 플랜에 포함돼 있어요."
-    },
     "days": {
       "label": "일별·모델별 토큰",
       "byAccount": "일별·계정별 토큰",
-      "average": "평일 평균 · {{value}}",
-      "ahead": "남은 날 (오늘 속도 기준)",
+      "byAgent": "일별·에이전트별 토큰",
       "today": "오늘",
       "soFar": "지금까지"
     },
@@ -20169,15 +20155,101 @@
     "kinds": {
       "label": "종류별 토큰",
       "input": "입력",
-      "inputHint": "모델이 새로 읽은 것",
       "cacheRead": "캐시에서 읽음",
-      "cacheReadHint": "읽은 것 전체의 {{percent}}",
       "cacheWrite": "캐시에 저장",
-      "cacheWriteHint": "나중에 다시 쓰기 위해",
-      "output": "출력",
-      "outputHint": "모델이 쓴 것"
+      "output": "출력"
+    },
+    "soFar": "{{month}} 현재까지",
+    "tokensIn": "토큰, {{responses}}",
+    "tokensOnly": "토큰",
+    "shareOf": "팀 사용량의 {{percent}}",
+    "shareOfAccount": "이 계정 사용량의 {{percent}}",
+    "renewsOnly": "{{day}}에야 초기화됩니다.",
+    "by": {
+      "label": "보기 기준",
+      "agents": "에이전트",
+      "models": "모델",
+      "accounts": "계정"
+    },
+    "first": {
+      "title": "첫날",
+      "note": "네모 하나는 {{tokens}} 토큰입니다. 하루마다 열이 하나씩 늘어납니다."
+    },
+    "facts": {
+      "label": "숫자로 보기",
+      "record": "최고 기록일",
+      "night": "자정부터 오전 7시까지",
+      "each": "답변당",
+      "tokens": "{{n}} 토큰",
+      "price": "API 가격",
+      "billed": "API 청구액",
+      "keys": "{{billed}} 키로 결제"
+    },
+    "when": {
+      "title": "팀이 일하는 시간",
+      "titleOf": "{{name}}의 업무 시간",
+      "line": "가장 바쁜 시간: {{peak}}. 답변의 {{percent}}가 근무 시간 외에 나옵니다.",
+      "label": "요일과 시간별 답변"
+    },
+    "inside": {
+      "title": "토큰 들여다보기",
+      "saved": "API 가격으로 치면 캐시가 약 {{usd}}를 아꼈습니다.",
+      "cached": "모델이 읽은 것의 {{percent}}가 캐시에서 나왔습니다."
     },
     "empty": "이 기간에는 AI를 쓰지 않았어요."
+  },
+  "usageShare": {
+    "title": "공유",
+    "picture": "이미지",
+    "pictures": {
+      "city": "도시",
+      "team": "팀",
+      "night": "야간 근무",
+      "receipt": "영수증"
+    },
+    "format": "형식",
+    "formats": {
+      "post": "게시물",
+      "story": "스토리",
+      "wide": "가로"
+    },
+    "light": "조명",
+    "day": "낮",
+    "dark": "밤",
+    "workspace": "워크스페이스 이름",
+    "names": "에이전트 이름",
+    "cost": "달러 금액",
+    "toChat": "대화로 보내기",
+    "search": "대화 검색",
+    "sent": "이미지를 보냈습니다.",
+    "failed": "이미지를 만들지 못했습니다. 다시 시도해 주세요.",
+    "recap": "돌아보기",
+    "shareThis": "이 이미지 공유",
+    "previous": "이전",
+    "next": "다음",
+    "pause": "일시정지",
+    "play": "재생"
+  },
+  "usagePoster": {
+    "unit": "토큰, 우리 AI 팀 앞으로 달아 두세요",
+    "line_other": "{{count}}일 동안 {{responses}}",
+    "lead": "{{name}} 덕분에 팀이 굴러갔습니다.",
+    "leadAnonymous": "한 에이전트 덕분에 팀이 굴러갔습니다.",
+    "leadLine": "팀 답변 {{total}}개 중 {{n}}개",
+    "agent": "에이전트 {{n}}",
+    "others": "기타",
+    "night_other": "개의 답변, 우리가 자는 동안.",
+    "receipt": {
+      "title": "영수증",
+      "bill": "우리 AI 팀의 계산서.",
+      "agent": "에이전트",
+      "responses": "답변",
+      "tokens": "토큰",
+      "night": "심야 답변",
+      "sleep": "수면 시간",
+      "total": "합계",
+      "thanks": "감사합니다, 또 오세요"
+    }
   },
   "peopleUsage": {
     "tabs": {

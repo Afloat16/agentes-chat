@@ -21758,13 +21758,10 @@ export const ptBR = {
       /** What a bar of the chart added: its day or week, and how much of the limit it used. */
       added: "{{when}}: +{{value}}",
     },
-    others: "Outras contas",
     /** Who used a window so far, under the chart and an account's bar. */
     parts: "Quem usou até agora",
     /** The part of agents the viewer may not see. */
     otherAgents: "outros agentes",
-    /** The heading over the accounts no agent thinks with now. */
-    idle: "Sem agentes agora",
     usedBy: "usada por {{names}}",
     usedByCount_one: "usada por {{count}} agente",
     usedByCount_other: "usada por {{count}} agentes",
@@ -21774,12 +21771,6 @@ export const ptBR = {
     /** The API's month at this pace, after what it spent. */
     apiPace: "~{{value}} no fim do mês",
     apiPaceShort: "passa do orçamento {{day}}",
-    total: {
-      month: "tokens em {{month}}",
-      last7: "tokens nos últimos 7 dias",
-      last30: "tokens nos últimos 30 dias",
-      lastMonth: "tokens em {{month}}",
-    },
     responses_one: "{{n}} resposta",
     responses_other: "{{n}} respostas",
     change: {
@@ -21793,16 +21784,10 @@ export const ptBR = {
       last30: "que nos 30 dias antes",
       lastMonth: "que em {{month}}",
     },
-    cost: {
-      mixed: "{{total}} pelo preço da API: {{billed}} pagos pela chave, o resto já vem nos planos.",
-      billed: "{{billed}} cobrados pela chave de API.",
-      plans: "{{total}} pelo preço da API, que os planos já cobrem.",
-    },
     days: {
       label: "Tokens por dia e por modelo",
       byAccount: "Tokens por dia e por conta",
-      average: "média de dia útil · {{value}}",
-      ahead: "os dias que faltam, no ritmo de hoje",
+      byAgent: "Tokens por dia e por agente",
       today: "hoje",
       soFar: "até agora",
     },
@@ -21818,15 +21803,108 @@ export const ptBR = {
     kinds: {
       label: "Tokens por tipo",
       input: "Entrada",
-      inputHint: "o que os modelos leram de novo",
       cacheRead: "Lido do cache",
-      cacheReadHint: "{{percent}} de tudo que leram",
       cacheWrite: "Gravado no cache",
-      cacheWriteHint: "para reaproveitar depois",
       output: "Saída",
-      outputHint: "o que os modelos escreveram",
+    },
+    /** Over the period's number while the month goes on: "Dezembro até agora". */
+    soFar: "{{month}} até agora",
+    /** Under the number: the tokens, and the answers they made ("4.812 respostas"). */
+    tokensIn: "tokens em {{responses}}",
+    tokensOnly: "tokens",
+    /** One agent, model or account alone: its part of everything. */
+    shareOf: "{{percent}} do uso do time",
+    shareOfAccount: "{{percent}} do uso desta conta",
+    /** After "… chega ao limite hoje, por volta das 21:00.": the day the plan renews. */
+    renewsOnly: "Só renova {{day}}.",
+    /** What the chart and its list are by. */
+    by: { label: "Ver por", agents: "Agentes", models: "Modelos", accounts: "Contas" },
+    /** The first day a workspace uses AI. */
+    first: {
+      title: "Primeiro dia",
+      note: "Cada quadrado são {{tokens}} tokens. A cada dia o mês ganha uma coluna.",
+    },
+    /** The row of numbers under the chart. */
+    facts: {
+      label: "Em números",
+      record: "Dia recorde",
+      night: "Da meia-noite às 7h",
+      each: "Por resposta",
+      tokens: "{{n}} tokens",
+      price: "Preço na API",
+      billed: "Cobrado na API",
+      /** Beside the price: what the API keys charged of it. */
+      keys: "{{billed}} pagos pela chave",
+    },
+    /** The week by hour. */
+    when: {
+      title: "Quando o time trabalha",
+      titleOf: "Quando {{name}} trabalha",
+      /** `peak`: the busiest hour ("terça-feira, 15:00"). */
+      line: "Pico: {{peak}}. {{percent}} das respostas saem fora do horário comercial.",
+      label: "Respostas por dia da semana e hora",
+    },
+    /** What the tokens were: read from the cache, new, kept for later, written. */
+    inside: {
+      title: "Por dentro dos tokens",
+      saved: "Pelo preço da API, o cache poupou cerca de {{usd}}.",
+      cached: "{{percent}} do que os modelos leram veio do cache.",
     },
     empty: "Nenhum uso de IA nesse período.",
+  },
+  /** The pictures of the usage people share, and the month told as a story (ADR 0296). */
+  usageShare: {
+    title: "Compartilhar",
+    picture: "Imagem",
+    pictures: { city: "Cidade", team: "Time", night: "Madrugada", receipt: "Recibo" },
+    format: "Formato",
+    formats: { post: "Post", story: "Story", wide: "Paisagem" },
+    light: "Luz",
+    day: "Dia",
+    dark: "Noite",
+    workspace: "Nome do workspace",
+    names: "Nome dos agentes",
+    cost: "Valor em dólar",
+    toChat: "Mandar numa conversa",
+    search: "Buscar conversa",
+    sent: "Imagem enviada.",
+    failed: "Não deu para criar a imagem. Tente de novo.",
+    recap: "Retrospectiva",
+    shareThis: "Compartilhar esta",
+    previous: "Anterior",
+    next: "Próxima",
+    pause: "Pausar",
+    play: "Continuar",
+  },
+  /** The words on those pictures. */
+  usagePoster: {
+    /** Under the total, as in "53,6 mi / tokens na conta do nosso time de IA". */
+    unit: "tokens na conta do nosso time de IA",
+    /** `responses`: "4.812 respostas"; `count`: the days. */
+    line_one: "{{responses}} em {{count}} dia",
+    line_other: "{{responses}} em {{count}} dias",
+    /** The agent that used the most. */
+    lead: "{{name}} carregou o time nas costas.",
+    leadAnonymous: "Um agente carregou o time nas costas.",
+    leadLine: "{{n}} das {{total}} respostas do time",
+    /** An agent whose name the person left out. */
+    agent: "Agente {{n}}",
+    others: "Outros",
+    /** Under a large number: the answers given from midnight to 7. */
+    night_one: "resposta enquanto a gente dormia.",
+    night_other: "respostas enquanto a gente dormia.",
+    /** The month as a shop's receipt, in capitals where the paper is. */
+    receipt: {
+      title: "RECIBO",
+      bill: "A conta do nosso time de IA.",
+      agent: "AGENTE",
+      responses: "RESP.",
+      tokens: "TOKENS",
+      night: "Na madrugada",
+      sleep: "Horas de sono",
+      total: "TOTAL",
+      thanks: "obrigado, volte sempre",
+    },
   },
   /** Usage per person (ADR 0141): Orçamento e uso › Pessoas, a person's month, Limites, Seu uso and the at-limit card. */
   peopleUsage: {

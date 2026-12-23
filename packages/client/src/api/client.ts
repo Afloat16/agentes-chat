@@ -930,7 +930,13 @@ export interface ApiClient {
      * Configurações › IA e uso › Uso (ADR 0296): will the AI last until it renews, and a period's use; `account` (a
      * `sources` key) narrows it to one account, null or absent is every one.
      */
-    usageOverview(orgId: string, period?: UsageOverviewPeriod, account?: string | null): Promise<UsageOverview>;
+    /** `zone`: the reader's time zone, for the hours of each part. */
+    usageOverview(
+      orgId: string,
+      period?: UsageOverviewPeriod,
+      account?: string | null,
+      zone?: string | null,
+    ): Promise<UsageOverview>;
     /** Uso › Pessoas (ADR 0141): each person's use, their limit and what they do now (`view_usage`). */
     peopleUsage(orgId: string, period?: { since?: string; until?: string }): Promise<PeopleUsage>;
     /** Where the CSV of `peopleUsage` downloads from, one row per person per day. */

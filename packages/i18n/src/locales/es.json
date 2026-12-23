@@ -21382,10 +21382,8 @@
       "renews": "se renueva {{when}}",
       "added": "{{when}}: +{{value}}"
     },
-    "others": "Otras cuentas",
     "parts": "Quién lo usó hasta ahora",
     "otherAgents": "otros agentes",
-    "idle": "Sin agentes ahora",
     "usedBy": "usada por {{names}}",
     "usedByCount_one": "usada por {{count}} agente",
     "usedByCount_many": "usada por {{count}} agentes",
@@ -21395,12 +21393,6 @@
     "apiSpent": "{{spent}} de {{budget}}",
     "apiPace": "~{{value}} a fin de mes",
     "apiPaceShort": "se pasa del presupuesto {{day}}",
-    "total": {
-      "month": "tokens en {{month}}",
-      "last7": "tokens en los últimos 7 días",
-      "last30": "tokens en los últimos 30 días",
-      "lastMonth": "tokens en {{month}}"
-    },
     "responses_one": "{{n}} respuesta",
     "responses_many": "{{n}} respuestas",
     "responses_other": "{{n}} respuestas",
@@ -21415,16 +21407,10 @@
       "last30": "que en los 30 días anteriores",
       "lastMonth": "que en {{month}}"
     },
-    "cost": {
-      "mixed": "{{total}} a precios de API: {{billed}} pagados con la clave, el resto ya lo cubren los planes.",
-      "billed": "{{billed}} cobrados con la clave de API.",
-      "plans": "{{total}} a precios de API, cubiertos por los planes."
-    },
     "days": {
       "label": "Tokens por día y por modelo",
       "byAccount": "Tokens por día y por cuenta",
-      "average": "promedio de días hábiles · {{value}}",
-      "ahead": "los días que faltan, al ritmo de hoy",
+      "byAgent": "Tokens por día y por agente",
       "today": "hoy",
       "soFar": "hasta ahora"
     },
@@ -21441,15 +21427,105 @@
     "kinds": {
       "label": "Tokens por tipo",
       "input": "Entrada",
-      "inputHint": "lo nuevo que leyeron los modelos",
       "cacheRead": "Leído de la caché",
-      "cacheReadHint": "{{percent}} de todo lo que leyeron",
       "cacheWrite": "Guardado en la caché",
-      "cacheWriteHint": "para reutilizar después",
-      "output": "Salida",
-      "outputHint": "lo que los modelos escribieron"
+      "output": "Salida"
+    },
+    "soFar": "{{month}} hasta ahora",
+    "tokensIn": "tokens en {{responses}}",
+    "tokensOnly": "tokens",
+    "shareOf": "{{percent}} del uso del equipo",
+    "shareOfAccount": "{{percent}} del uso de esta cuenta",
+    "renewsOnly": "Solo se renueva {{day}}.",
+    "by": {
+      "label": "Ver por",
+      "agents": "Agentes",
+      "models": "Modelos",
+      "accounts": "Cuentas"
+    },
+    "first": {
+      "title": "Primer día",
+      "note": "Cada cuadrado son {{tokens}} tokens. Cada día el mes gana una columna."
+    },
+    "facts": {
+      "label": "En números",
+      "record": "Día récord",
+      "night": "De medianoche a las 7",
+      "each": "Por respuesta",
+      "tokens": "{{n}} tokens",
+      "price": "Precio en la API",
+      "billed": "Cobrado en la API",
+      "keys": "{{billed}} pagados con la clave"
+    },
+    "when": {
+      "title": "Cuándo trabaja el equipo",
+      "titleOf": "Cuándo trabaja {{name}}",
+      "line": "Pico: {{peak}}. {{percent}} de las respuestas salen fuera del horario laboral.",
+      "label": "Respuestas por día de la semana y hora"
+    },
+    "inside": {
+      "title": "Dentro de los tokens",
+      "saved": "Al precio de la API, la caché ahorró cerca de {{usd}}.",
+      "cached": "{{percent}} de lo que leyeron los modelos vino de la caché."
     },
     "empty": "Sin uso de IA en este período."
+  },
+  "usageShare": {
+    "title": "Compartir",
+    "picture": "Imagen",
+    "pictures": {
+      "city": "Ciudad",
+      "team": "Equipo",
+      "night": "Madrugada",
+      "receipt": "Recibo"
+    },
+    "format": "Formato",
+    "formats": {
+      "post": "Post",
+      "story": "Historia",
+      "wide": "Horizontal"
+    },
+    "light": "Luz",
+    "day": "Día",
+    "dark": "Noche",
+    "workspace": "Nombre del espacio de trabajo",
+    "names": "Nombres de los agentes",
+    "cost": "Valor en dólares",
+    "toChat": "Enviar a una conversación",
+    "search": "Buscar conversación",
+    "sent": "Imagen enviada.",
+    "failed": "No se pudo crear la imagen. Inténtalo de nuevo.",
+    "recap": "Retrospectiva",
+    "shareThis": "Compartir esta",
+    "previous": "Anterior",
+    "next": "Siguiente",
+    "pause": "Pausar",
+    "play": "Reproducir"
+  },
+  "usagePoster": {
+    "unit": "tokens en la cuenta de nuestro equipo de IA",
+    "line_one": "{{responses}} en {{count}} día",
+    "line_many": "{{responses}} en {{count}} días",
+    "line_other": "{{responses}} en {{count}} días",
+    "lead": "{{name}} se echó el equipo al hombro.",
+    "leadAnonymous": "Un agente se echó el equipo al hombro.",
+    "leadLine": "{{n}} de las {{total}} respuestas del equipo",
+    "agent": "Agente {{n}}",
+    "others": "Otros",
+    "night_one": "respuesta mientras dormíamos.",
+    "night_many": "respuestas mientras dormíamos.",
+    "night_other": "respuestas mientras dormíamos.",
+    "receipt": {
+      "title": "RECIBO",
+      "bill": "La cuenta de nuestro equipo de IA.",
+      "agent": "AGENTE",
+      "responses": "RESP.",
+      "tokens": "TOKENS",
+      "night": "De madrugada",
+      "sleep": "Horas de sueño",
+      "total": "TOTAL",
+      "thanks": "gracias, vuelva pronto"
+    }
   },
   "peopleUsage": {
     "tabs": {

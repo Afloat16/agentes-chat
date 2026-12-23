@@ -50884,17 +50884,11 @@
   "usageOverview.chart.added": {
     "value": "{{when}}: +{{value}}"
   },
-  "usageOverview.others": {
-    "value": "Other accounts"
-  },
   "usageOverview.parts": {
     "value": "Who used it so far"
   },
   "usageOverview.otherAgents": {
     "value": "other agents"
-  },
-  "usageOverview.idle": {
-    "value": "No agent on them now"
   },
   "usageOverview.usedBy": {
     "value": "used by {{names}}"
@@ -50919,18 +50913,6 @@
   },
   "usageOverview.apiPaceShort": {
     "value": "over the budget {{day}}"
-  },
-  "usageOverview.total.month": {
-    "value": "tokens in {{month}}"
-  },
-  "usageOverview.total.last7": {
-    "value": "tokens in the last 7 days"
-  },
-  "usageOverview.total.last30": {
-    "value": "tokens in the last 30 days"
-  },
-  "usageOverview.total.lastMonth": {
-    "value": "tokens in {{month}}"
   },
   "usageOverview.responses": {
     "value": {
@@ -50959,26 +50941,14 @@
   "usageOverview.than.lastMonth": {
     "value": "than {{month}}"
   },
-  "usageOverview.cost.mixed": {
-    "value": "{{total}} at API prices: {{billed}} paid through the key, the plans cover the rest."
-  },
-  "usageOverview.cost.billed": {
-    "value": "{{billed}} charged through the API key."
-  },
-  "usageOverview.cost.plans": {
-    "value": "{{total}} at API prices, covered by the plans."
-  },
   "usageOverview.days.label": {
     "value": "Tokens by day and model"
   },
   "usageOverview.days.byAccount": {
     "value": "Tokens by day and account"
   },
-  "usageOverview.days.average": {
-    "value": "weekday average · {{value}}"
-  },
-  "usageOverview.days.ahead": {
-    "value": "the days left, at today's pace"
+  "usageOverview.days.byAgent": {
+    "value": "Tokens by day and agent"
   },
   "usageOverview.days.today": {
     "value": "today"
@@ -51016,29 +50986,233 @@
   "usageOverview.kinds.input": {
     "value": "Input"
   },
-  "usageOverview.kinds.inputHint": {
-    "value": "what the models read fresh"
-  },
   "usageOverview.kinds.cacheRead": {
     "value": "Read from cache"
-  },
-  "usageOverview.kinds.cacheReadHint": {
-    "value": "{{percent}} of everything they read"
   },
   "usageOverview.kinds.cacheWrite": {
     "value": "Written to cache"
   },
-  "usageOverview.kinds.cacheWriteHint": {
-    "value": "to reuse later"
-  },
   "usageOverview.kinds.output": {
     "value": "Output"
   },
-  "usageOverview.kinds.outputHint": {
-    "value": "what the models wrote"
+  "usageOverview.soFar": {
+    "value": "{{month}} so far"
+  },
+  "usageOverview.tokensIn": {
+    "value": "tokens in {{responses}}"
+  },
+  "usageOverview.tokensOnly": {
+    "value": "tokens"
+  },
+  "usageOverview.shareOf": {
+    "value": "{{percent}} of the team's use"
+  },
+  "usageOverview.shareOfAccount": {
+    "value": "{{percent}} of this account's use"
+  },
+  "usageOverview.renewsOnly": {
+    "value": "It only renews {{day}}."
+  },
+  "usageOverview.by.label": {
+    "value": "View by"
+  },
+  "usageOverview.by.agents": {
+    "value": "Agents"
+  },
+  "usageOverview.by.models": {
+    "value": "Models"
+  },
+  "usageOverview.by.accounts": {
+    "value": "Accounts"
+  },
+  "usageOverview.first.title": {
+    "value": "First day"
+  },
+  "usageOverview.first.note": {
+    "value": "Each square is {{tokens}} tokens. The month gains a column every day."
+  },
+  "usageOverview.facts.label": {
+    "value": "In numbers"
+  },
+  "usageOverview.facts.record": {
+    "value": "Record day"
+  },
+  "usageOverview.facts.night": {
+    "value": "Midnight to 7 AM"
+  },
+  "usageOverview.facts.each": {
+    "value": "Per response"
+  },
+  "usageOverview.facts.tokens": {
+    "value": "{{n}} tokens"
+  },
+  "usageOverview.facts.price": {
+    "value": "API price"
+  },
+  "usageOverview.facts.billed": {
+    "value": "Charged by the API"
+  },
+  "usageOverview.facts.keys": {
+    "value": "{{billed}} paid through the key"
+  },
+  "usageOverview.when.title": {
+    "value": "When the team works"
+  },
+  "usageOverview.when.titleOf": {
+    "value": "When {{name}} works"
+  },
+  "usageOverview.when.line": {
+    "value": "Peak: {{peak}}. {{percent}} of the responses come outside office hours."
+  },
+  "usageOverview.when.label": {
+    "value": "Responses by weekday and hour"
+  },
+  "usageOverview.inside.title": {
+    "value": "Inside the tokens"
+  },
+  "usageOverview.inside.saved": {
+    "value": "At the API price, the cache saved about {{usd}}."
+  },
+  "usageOverview.inside.cached": {
+    "value": "{{percent}} of what the models read came from the cache."
   },
   "usageOverview.empty": {
     "value": "No AI use in this period."
+  },
+  "usageShare.title": {
+    "value": "Share"
+  },
+  "usageShare.picture": {
+    "value": "Picture"
+  },
+  "usageShare.pictures.city": {
+    "value": "City"
+  },
+  "usageShare.pictures.team": {
+    "value": "Team"
+  },
+  "usageShare.pictures.night": {
+    "value": "Night shift"
+  },
+  "usageShare.pictures.receipt": {
+    "value": "Receipt"
+  },
+  "usageShare.format": {
+    "value": "Format"
+  },
+  "usageShare.formats.post": {
+    "value": "Post"
+  },
+  "usageShare.formats.story": {
+    "value": "Story"
+  },
+  "usageShare.formats.wide": {
+    "value": "Landscape"
+  },
+  "usageShare.light": {
+    "value": "Light"
+  },
+  "usageShare.day": {
+    "value": "Day"
+  },
+  "usageShare.dark": {
+    "value": "Night"
+  },
+  "usageShare.workspace": {
+    "value": "Workspace name"
+  },
+  "usageShare.names": {
+    "value": "Agent names"
+  },
+  "usageShare.cost": {
+    "value": "Dollar amount"
+  },
+  "usageShare.toChat": {
+    "value": "Send to a conversation"
+  },
+  "usageShare.search": {
+    "value": "Search conversations"
+  },
+  "usageShare.sent": {
+    "value": "Picture sent."
+  },
+  "usageShare.failed": {
+    "value": "The picture couldn't be made. Try again."
+  },
+  "usageShare.recap": {
+    "value": "Recap"
+  },
+  "usageShare.shareThis": {
+    "value": "Share this one"
+  },
+  "usageShare.previous": {
+    "value": "Previous"
+  },
+  "usageShare.next": {
+    "value": "Next"
+  },
+  "usageShare.pause": {
+    "value": "Pause"
+  },
+  "usageShare.play": {
+    "value": "Play"
+  },
+  "usagePoster.unit": {
+    "value": "tokens on our AI team's tab"
+  },
+  "usagePoster.line": {
+    "value": {
+      "one": "{{responses}} in {{count}} day",
+      "other": "{{responses}} in {{count}} days"
+    }
+  },
+  "usagePoster.lead": {
+    "value": "{{name}} carried the team."
+  },
+  "usagePoster.leadAnonymous": {
+    "value": "One agent carried the team."
+  },
+  "usagePoster.leadLine": {
+    "value": "{{n}} of the team's {{total}} responses"
+  },
+  "usagePoster.agent": {
+    "value": "Agent {{n}}"
+  },
+  "usagePoster.others": {
+    "value": "Others"
+  },
+  "usagePoster.night": {
+    "value": {
+      "one": "response while we slept.",
+      "other": "responses while we slept."
+    }
+  },
+  "usagePoster.receipt.title": {
+    "value": "RECEIPT"
+  },
+  "usagePoster.receipt.bill": {
+    "value": "Our AI team's tab."
+  },
+  "usagePoster.receipt.agent": {
+    "value": "AGENT"
+  },
+  "usagePoster.receipt.responses": {
+    "value": "RESP."
+  },
+  "usagePoster.receipt.tokens": {
+    "value": "TOKENS"
+  },
+  "usagePoster.receipt.night": {
+    "value": "Overnight"
+  },
+  "usagePoster.receipt.sleep": {
+    "value": "Hours of sleep"
+  },
+  "usagePoster.receipt.total": {
+    "value": "TOTAL"
+  },
+  "usagePoster.receipt.thanks": {
+    "value": "thank you, come again"
   },
   "peopleUsage.tabs.summary": {
     "value": "Summary"

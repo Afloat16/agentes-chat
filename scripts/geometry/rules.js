@@ -3758,7 +3758,8 @@
         } catch {}
         return cardPadParts.get(sheet) ?? [];
       });
-      const HOST = ".ac-card,.ac-dialog__body,.ac-details__body,[style*='--card-pad']";
+      const HOST =
+        ".ac-card,.ac-dialog__body,.ac-dialog__list:has(> .ac-setrows--dialog),.ac-details__body,[style*='--card-pad']";
       for (const sel of selectors) {
         let found;
         try {

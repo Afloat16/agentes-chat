@@ -10251,7 +10251,7 @@ export interface UsageOutlook {
  * (one seat's logins as one), the API, an account that was removed, or a plan's use from before accounts were
  * recorded.
  */
-export interface UsageOverviewSource {
+export interface UsageOverviewSource extends UsagePart {
   /** What `account` takes for its own view: the account's key (a seat's first login's), `api` or `plan:<kind>`. */
   key: string;
   type: "plan" | "api";
@@ -10279,8 +10279,22 @@ export interface UsageOverviewSource {
   estimate?: boolean;
 }
 
-/** `GET …/usage/overview?period=&account=`: Configurações › IA e uso › Uso (ADR 0296). */
-export interface UsageOverview {
+/**
+ * What the period, a model, an agent or an account was made of (ADR 0296, addendum of 2026-12-23), so the app shows any
+ * of them alone. Older servers send none of it but the period's and the accounts' `responses`.
+ */
+export interface UsagePart {
+  /** The runs that called a model. */
+  responses?: number;
+  kinds?: { input: number; output: number; cacheRead: number; cacheWrite: number };
+  /** Those runs by when they started, on the reader's clock: 7 days of 24 hours, Sunday's midnight first. */
+  hours?: number[];
+  /** Money only: what the cache spared at the API's price; null: no price. */
+  savedUsd?: number | null;
+}
+
+/** `GET …/usage/overview?period=&account=&zone=`: Configurações › IA e uso › Uso (ADR 0296). */
+export interface UsageOverview extends UsagePart {
   period: UsageOverviewPeriod;
   /** The account this view is narrowed to (a `sources` key); null: every account. Absent: an older server. */
   account?: string | null;
@@ -10290,8 +10304,16 @@ export interface UsageOverview {
   /** The last day used so far: today, or `to` for a period that ended. */
   today: string;
   money: boolean;
-  /** Every day from `from` to `today`: tokens by model key, and by source key (`sources`, absent on an older server). */
-  days: { date: string; tokens: Record<string, number>; sources?: Record<string, number> }[];
+  /**
+   * Every day from `from` to `today`: tokens by model key, by source key and by agent (`agents`: only the ones the
+   * viewer sees, the rest is what they leave of the day). An older server sends neither `sources` nor `agents`.
+   */
+  days: {
+    date: string;
+    tokens: Record<string, number>;
+    sources?: Record<string, number>;
+    agents?: Record<string, number>;
+  }[];
   tokens: number;
   kinds: { input: number; output: number; cacheRead: number; cacheWrite: number };
   /** The runs that called a model. */
@@ -10302,17 +10324,21 @@ export interface UsageOverview {
   usd?: number | null;
   /** Money only: what the API keys charged. */
   billedUsd?: number;
-  /** Biggest first. `label`: the catalog's name (null: unknown); `provider`: its maker or program, for the logo. */
-  models: {
+  /**
+   * Biggest first. `label`: the catalog's name (null: unknown); `provider`: its maker or program, for the logo;
+   * `agents`: who used it, biggest first (absent on an older server).
+   */
+  models: (UsagePart & {
     key: string;
     label: string | null;
     provider: string;
+    agents?: string[];
     tokens: number;
     usd?: number | null;
     estimate?: boolean;
-  }[];
+  })[];
   /** Biggest first; without money, only the agents whose details the viewer sees. */
-  agents: (UsageOverviewNamed & { tokens: number; usd?: number | null; estimate?: boolean })[];
+  agents: (UsageOverviewNamed & UsagePart & { tokens: number; usd?: number | null; estimate?: boolean })[];
   outlook: UsageOutlook | null;
   /**
    * The workspace's other plan accounts, the ones agents think with now first. Each window says who used it so far

@@ -594,6 +594,7 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 .chart-tip {
   --tip-x: -50%;
   position: absolute;
+  left: var(--tip-at, 0);
   z-index: 2;
   padding: 6px 9px;
   border-radius: 9px;
@@ -615,11 +616,15 @@ html:not([data-pointer]) .wg__resolve:focus-visible {
 .chart-tip[data-below="true"] {
   transform: translate(var(--tip-x), 24px);
 }
+/* Near a side: on from a little before its point, never past the box. */
 .chart-tip[data-side="start"] {
-  --tip-x: -12px;
+  --tip-x: 0px;
+  left: max(0px, calc(var(--tip-at) - 12px));
 }
 .chart-tip[data-side="end"] {
-  --tip-x: calc(-100% + 12px);
+  --tip-x: 0px;
+  left: auto;
+  right: max(0px, calc(100% - var(--tip-at) - 12px));
 }
 .chart-line__cursor {
   stroke: var(--line-strong);

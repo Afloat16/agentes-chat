@@ -20126,10 +20126,8 @@
       "renews": "{{when}}にリセット",
       "added": "{{when}}：+{{value}}"
     },
-    "others": "その他のアカウント",
     "parts": "これまでに使ったエージェント",
     "otherAgents": "その他のエージェント",
-    "idle": "いまはエージェントなし",
     "usedBy": "{{names}}が使用中",
     "usedByCount_other": "{{count}}体のエージェントが使用中",
     "api": "APIキー",
@@ -20137,12 +20135,6 @@
     "apiSpent": "{{budget}}のうち{{spent}}",
     "apiPace": "月末には約{{value}}",
     "apiPaceShort": "{{day}}に予算を超えます",
-    "total": {
-      "month": "トークン（{{month}}）",
-      "last7": "トークン（過去7日間）",
-      "last30": "トークン（過去30日間）",
-      "lastMonth": "トークン（{{month}}）"
-    },
     "responses_other": "{{n}}件の返答",
     "change": {
       "more": "{{than}}{{percent}}多い",
@@ -20155,16 +20147,10 @@
       "last30": "その前の30日間より",
       "lastMonth": "{{month}}より"
     },
-    "cost": {
-      "mixed": "API料金で換算すると{{total}}。うち{{billed}}はキーで支払い、残りはプランに含まれています。",
-      "billed": "APIキーで{{billed}}が請求されています。",
-      "plans": "API料金で{{total}}、プランに含まれています。"
-    },
     "days": {
       "label": "日別・モデル別のトークン",
       "byAccount": "日別・アカウント別のトークン",
-      "average": "平日の平均 · {{value}}",
-      "ahead": "残りの日（今日のペースで）",
+      "byAgent": "日別・エージェント別のトークン",
       "today": "今日",
       "soFar": "これまで"
     },
@@ -20177,15 +20163,101 @@
     "kinds": {
       "label": "種類別のトークン",
       "input": "入力",
-      "inputHint": "モデルが新たに読んだ分",
       "cacheRead": "キャッシュから読み込み",
-      "cacheReadHint": "読んだ量全体の{{percent}}",
       "cacheWrite": "キャッシュに書き込み",
-      "cacheWriteHint": "あとで再利用するため",
-      "output": "出力",
-      "outputHint": "モデルが書いた分"
+      "output": "出力"
+    },
+    "soFar": "{{month}}（現時点）",
+    "tokensIn": "トークン（{{responses}}）",
+    "tokensOnly": "トークン",
+    "shareOf": "チーム全体の{{percent}}",
+    "shareOfAccount": "このアカウントの{{percent}}",
+    "renewsOnly": "リセットは{{day}}です。",
+    "by": {
+      "label": "表示",
+      "agents": "エージェント",
+      "models": "モデル",
+      "accounts": "アカウント"
+    },
+    "first": {
+      "title": "初日",
+      "note": "1マスは{{tokens}}トークンです。1日ごとに列がひとつ増えます。"
+    },
+    "facts": {
+      "label": "数字で見る",
+      "record": "最高記録の日",
+      "night": "0時から7時まで",
+      "each": "1返答あたり",
+      "tokens": "{{n}}トークン",
+      "price": "API価格",
+      "billed": "APIの請求額",
+      "keys": "うち{{billed}}はキーでの支払い"
+    },
+    "when": {
+      "title": "チームが働く時間",
+      "titleOf": "{{name}}が働く時間",
+      "line": "ピークは{{peak}}。返答の{{percent}}は勤務時間外です。",
+      "label": "曜日と時間ごとの返答"
+    },
+    "inside": {
+      "title": "トークンの中身",
+      "saved": "API価格で計算すると、キャッシュで約{{usd}}節約できました。",
+      "cached": "モデルが読んだ内容の{{percent}}はキャッシュからです。"
     },
     "empty": "この期間のAI利用はありません。"
+  },
+  "usageShare": {
+    "title": "共有",
+    "picture": "画像",
+    "pictures": {
+      "city": "街",
+      "team": "チーム",
+      "night": "夜勤",
+      "receipt": "レシート"
+    },
+    "format": "形式",
+    "formats": {
+      "post": "投稿",
+      "story": "ストーリー",
+      "wide": "横長"
+    },
+    "light": "明るさ",
+    "day": "昼",
+    "dark": "夜",
+    "workspace": "ワークスペース名",
+    "names": "エージェント名",
+    "cost": "金額（ドル）",
+    "toChat": "会話に送る",
+    "search": "会話を検索",
+    "sent": "画像を送信しました。",
+    "failed": "画像を作成できませんでした。もう一度お試しください。",
+    "recap": "振り返り",
+    "shareThis": "これを共有",
+    "previous": "前へ",
+    "next": "次へ",
+    "pause": "一時停止",
+    "play": "再生"
+  },
+  "usagePoster": {
+    "unit": "トークン、うちのAIチームのツケで",
+    "line_other": "{{count}}日間で{{responses}}",
+    "lead": "{{name}}がチームを引っ張りました。",
+    "leadAnonymous": "ひとりのエージェントがチームを引っ張りました。",
+    "leadLine": "チームの返答{{total}}件のうち{{n}}件",
+    "agent": "エージェント{{n}}",
+    "others": "その他",
+    "night_other": "件の返答、みんなが寝ている間に。",
+    "receipt": {
+      "title": "レシート",
+      "bill": "うちのAIチームのお会計。",
+      "agent": "エージェント",
+      "responses": "返答",
+      "tokens": "トークン",
+      "night": "深夜の返答",
+      "sleep": "睡眠時間",
+      "total": "合計",
+      "thanks": "またのご利用をお待ちしています"
+    }
   },
   "peopleUsage": {
     "tabs": {

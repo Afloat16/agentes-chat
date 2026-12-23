@@ -20747,10 +20747,8 @@
       "renews": "{{when}} yenilenir",
       "added": "{{when}}: +{{value}}"
     },
-    "others": "Diğer hesaplar",
     "parts": "Şimdiye kadar kim kullandı",
     "otherAgents": "diğer ajanlar",
-    "idle": "Şu an ajansız",
     "usedBy": "{{names}} tarafından kullanılıyor",
     "usedByCount_one": "{{count}} ajan tarafından kullanılıyor",
     "usedByCount_other": "{{count}} ajan tarafından kullanılıyor",
@@ -20759,12 +20757,6 @@
     "apiSpent": "{{spent}} / {{budget}}",
     "apiPace": "ay sonunda ~{{value}}",
     "apiPaceShort": "{{day}} bütçeyi aşar",
-    "total": {
-      "month": "token, {{month}} ayında",
-      "last7": "token, son 7 günde",
-      "last30": "token, son 30 günde",
-      "lastMonth": "token, {{month}} ayında"
-    },
     "responses_one": "{{n}} yanıt",
     "responses_other": "{{n}} yanıt",
     "change": {
@@ -20778,16 +20770,10 @@
       "last30": "önceki 30 güne göre",
       "lastMonth": "{{month}} ayına göre"
     },
-    "cost": {
-      "mixed": "API fiyatlarıyla {{total}}: {{billed}} anahtar üzerinden ödendi, gerisi zaten planlara dahil.",
-      "billed": "API anahtarı üzerinden {{billed}} ücretlendirildi.",
-      "plans": "API fiyatlarıyla {{total}}, planlar karşılıyor."
-    },
     "days": {
       "label": "Güne ve modele göre token",
       "byAccount": "Güne ve hesaba göre token",
-      "average": "hafta içi ortalaması · {{value}}",
-      "ahead": "kalan günler, bugünkü hızla",
+      "byAgent": "Güne ve ajana göre token",
       "today": "bugün",
       "soFar": "şimdiye kadar"
     },
@@ -20802,15 +20788,103 @@
     "kinds": {
       "label": "Türe göre token",
       "input": "Giriş",
-      "inputHint": "modellerin baştan okuduğu",
       "cacheRead": "Önbellekten okunan",
-      "cacheReadHint": "okudukları her şeyin {{percent}} kadarı",
       "cacheWrite": "Önbelleğe yazılan",
-      "cacheWriteHint": "sonra yeniden kullanmak için",
-      "output": "Çıkış",
-      "outputHint": "modellerin yazdığı"
+      "output": "Çıkış"
+    },
+    "soFar": "{{month}}, şimdiye kadar",
+    "tokensIn": "token, {{responses}}",
+    "tokensOnly": "token",
+    "shareOf": "takım kullanımının {{percent}} kadarı",
+    "shareOfAccount": "bu hesabın kullanımının {{percent}} kadarı",
+    "renewsOnly": "Ancak {{day}} yenilenir.",
+    "by": {
+      "label": "Görünüm",
+      "agents": "Ajanlar",
+      "models": "Modeller",
+      "accounts": "Hesaplar"
+    },
+    "first": {
+      "title": "İlk gün",
+      "note": "Her kare {{tokens}} token. Aya her gün bir sütun eklenir."
+    },
+    "facts": {
+      "label": "Sayılarla",
+      "record": "Rekor gün",
+      "night": "Gece yarısından 7'ye",
+      "each": "Yanıt başına",
+      "tokens": "{{n}} token",
+      "price": "API fiyatı",
+      "billed": "API ücreti",
+      "keys": "{{billed}} anahtarla ödendi"
+    },
+    "when": {
+      "title": "Takım ne zaman çalışıyor",
+      "titleOf": "{{name}} ne zaman çalışıyor",
+      "line": "En yoğun saat: {{peak}}. Yanıtların {{percent}} kadarı mesai saatleri dışında geliyor.",
+      "label": "Haftanın gününe ve saate göre yanıtlar"
+    },
+    "inside": {
+      "title": "Tokenlerin içinde",
+      "saved": "API fiyatıyla önbellek yaklaşık {{usd}} kazandırdı.",
+      "cached": "Modellerin okuduklarının {{percent}} kadarı önbellekten geldi."
     },
     "empty": "Bu dönemde yapay zeka kullanımı yok."
+  },
+  "usageShare": {
+    "title": "Paylaş",
+    "picture": "Görsel",
+    "pictures": {
+      "city": "Şehir",
+      "team": "Takım",
+      "night": "Gece vardiyası",
+      "receipt": "Fiş"
+    },
+    "format": "Biçim",
+    "formats": {
+      "post": "Gönderi",
+      "story": "Hikâye",
+      "wide": "Yatay"
+    },
+    "light": "Işık",
+    "day": "Gündüz",
+    "dark": "Gece",
+    "workspace": "Çalışma alanının adı",
+    "names": "Ajan adları",
+    "cost": "Dolar tutarı",
+    "toChat": "Bir sohbete gönder",
+    "search": "Sohbet ara",
+    "sent": "Görsel gönderildi.",
+    "failed": "Görsel oluşturulamadı. Yeniden dene.",
+    "recap": "Özet",
+    "shareThis": "Bunu paylaş",
+    "previous": "Önceki",
+    "next": "Sonraki",
+    "pause": "Duraklat",
+    "play": "Oynat"
+  },
+  "usagePoster": {
+    "unit": "token, hesap yapay zekâ takımımızdan",
+    "line_one": "{{count}} günde {{responses}}",
+    "line_other": "{{count}} günde {{responses}}",
+    "lead": "{{name}} takımı sırtladı.",
+    "leadAnonymous": "Bir ajan takımı sırtladı.",
+    "leadLine": "takımın {{total}} yanıtından {{n}} tanesi",
+    "agent": "Ajan {{n}}",
+    "others": "Diğerleri",
+    "night_one": "yanıt, biz uyurken.",
+    "night_other": "yanıt, biz uyurken.",
+    "receipt": {
+      "title": "FİŞ",
+      "bill": "Yapay zekâ takımımızın hesabı.",
+      "agent": "AJAN",
+      "responses": "YANIT",
+      "tokens": "TOKEN",
+      "night": "Gece boyunca",
+      "sleep": "Uyku saati",
+      "total": "TOPLAM",
+      "thanks": "teşekkürler, yine bekleriz"
+    }
   },
   "peopleUsage": {
     "tabs": {
