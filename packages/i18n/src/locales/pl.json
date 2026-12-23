@@ -28556,6 +28556,7 @@
     "invitePeople": "Osoby",
     "inviteAgents": "Agenci",
     "inviteJoins": "Jeszcze nie w tym kanale",
+    "inviteIn": "Już w rozmowie",
     "ringing": "Dzwoni",
     "inProgress": "Trwa rozmowa",
     "nobody": "Nikt nie jest w rozmowie",
@@ -28634,7 +28635,8 @@
     "raiseHand": "Podnieś rękę",
     "control": {
       "shared": "Masz kontrolę. Wszyscy w rozmowie widzą ten ekran.",
-      "alone": "Masz kontrolę. Tylko ty widzisz ten ekran."
+      "alone": "Masz kontrolę. Tylko ty widzisz ten ekran.",
+      "takenOver": "{{person}} ma teraz kontrolę nad komputerem: {{agent}}"
     },
     "popOut": "Otwórz w oknie",
     "backToApp": "Wróć do aplikacji",
@@ -28656,6 +28658,7 @@
       "unpinName": "Odepnij {{name}}",
       "muteForAll": "Wycisz dla wszystkich",
       "mutedForYou": "Wyciszone dla ciebie",
+      "stopScreen": "Zakończ udostępnianie ekranu: {{name}}",
       "poorLink": "Słabe połączenie",
       "weakLink": "{{name}}: słabe połączenie",
       "cameraStuck": "Inni nie widzą twojej kamery",

@@ -28401,6 +28401,7 @@ export const ptBR = {
     invitePeople: "Pessoas",
     inviteAgents: "Agentes",
     inviteJoins: "Ainda não está neste canal",
+    inviteIn: "Já está na chamada",
     ringing: "Chamando",
     inProgress: "Chamada em andamento",
     nobody: "Ninguém está na chamada",
@@ -28477,6 +28478,7 @@ export const ptBR = {
     control: {
       shared: "Você está no controle. Todos na chamada veem esta tela.",
       alone: "Você está no controle. Só você vê esta tela.",
+      takenOver: "{{person}} agora controla o computador de {{agent}}",
     },
     popOut: "Abrir em janela",
     backToApp: "Voltar para o app",
@@ -28498,6 +28500,7 @@ export const ptBR = {
       unpinName: "Desafixar {{name}}",
       muteForAll: "Silenciar para todos",
       mutedForYou: "Silenciado para você",
+      stopScreen: "Parar de compartilhar a tela de {{name}}",
       poorLink: "Conexão instável",
       weakLink: "A conexão de {{name}} está instável",
       cameraStuck: "Os outros não veem sua câmera",

@@ -1,7 +1,7 @@
 import { type VoiceService, VoiceServiceError, type VoiceWord } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, isNull, ne, schema } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
-import { agentUsesScreen, browserOnDesktop, openHandoffOn } from "../browser/handoff";
+import { agentUsesScreen, browserOnDesktop, endCallControls, openHandoffOn } from "../browser/handoff";
 import { runBrowserProfile } from "../browser/profiles";
 import { agentBrowserPage, openAgentBrowser } from "../browser/tools";
 import { caches } from "../cache";
@@ -15,16 +15,18 @@ import { REQUEST_PERMISSION_TOOL } from "../tools/permission";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
 import { callAskBehind, otherWork } from "./asked";
-import { inviteByName } from "./bridge";
+import { type CallsEngine, inviteByName } from "./bridge";
 import {
   CALL_SCREEN_OFF_JOB,
   type CallsDeps,
+  callFor,
+  callView,
   outsideMeetingOf,
   publishCall,
   screenStopped,
   setScreenBy,
 } from "./calls";
-import { callControls } from "./control";
+import { callControls, requireInCallWith } from "./control";
 import { callChannel, callTranscript, markedLine } from "./recap";
 
 const { agents, agentRuns, calls, callParticipants } = schema;
@@ -326,6 +328,29 @@ export async function callScreenIdle(
   if (await otherWork(deps.db, { ...input, channelId: live.channelId })) return;
   await deps.voice.shareAgent(input.orgId, input.callId, input.agentId, false);
   await setScreenBy(deps.db, input.callId, input.agentId, null);
+}
+
+/**
+ * Anyone in the call takes an agent's screen off its tile, for everyone; it stays off until someone asks to see it
+ * again. Nothing here asks its computer, so one that froze is no obstacle. Who had control of it there no longer has a
+ * screen to do it on: it is handed back. What an outside meeting was shown goes with it.
+ */
+export async function stopAgentScreen(
+  deps: CallsEngine,
+  userId: string,
+  orgId: string,
+  callId: string,
+  agentId: string,
+) {
+  const { call, channel } = await callFor(deps, userId, orgId, callId);
+  await requireInCallWith(deps.db, { orgId, callId: call.id, userId, agentId });
+  await setScreenBy(deps.db, call.id, agentId, "stopped");
+  await endCallControls(deps, call.id, { agentId }).catch(() => {});
+  await deps.voice.shareAgent(orgId, call.id, agentId, false);
+  // Here and not at the top: it loads this file.
+  const { toldToHide } = await import("./meetings");
+  await toldToHide(deps, { callId: call.id, identity: `a:${agentId}` });
+  return callView(deps.db, call, channel.kind);
 }
 
 /** Queued once a run's work for the call is over, or waits (`wait`: which one): its screen goes off a moment later. */

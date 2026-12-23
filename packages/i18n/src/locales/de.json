@@ -26969,6 +26969,7 @@
     "invitePeople": "Personen",
     "inviteAgents": "Agenten",
     "inviteJoins": "Noch nicht in diesem Kanal",
+    "inviteIn": "Schon im Anruf",
     "ringing": "Klingelt",
     "inProgress": "Anruf läuft",
     "nobody": "Niemand ist im Anruf",
@@ -27043,7 +27044,8 @@
     "raiseHand": "Hand heben",
     "control": {
       "shared": "Du hast die Steuerung. Alle im Anruf sehen diesen Bildschirm.",
-      "alone": "Du hast die Steuerung. Nur du siehst diesen Bildschirm."
+      "alone": "Du hast die Steuerung. Nur du siehst diesen Bildschirm.",
+      "takenOver": "{{person}} steuert jetzt den Computer von {{agent}}"
     },
     "popOut": "In eigenem Fenster",
     "backToApp": "Zurück zur App",
@@ -27065,6 +27067,7 @@
       "unpinName": "{{name}} lösen",
       "muteForAll": "Für alle stummschalten",
       "mutedForYou": "Für dich stummgeschaltet",
+      "stopScreen": "Bildschirm von {{name}} nicht mehr teilen",
       "poorLink": "Schwache Verbindung",
       "weakLink": "Die Verbindung von {{name}} ist schwach",
       "cameraStuck": "Andere sehen deine Kamera nicht",

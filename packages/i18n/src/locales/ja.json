@@ -26171,6 +26171,7 @@
     "invitePeople": "メンバー",
     "inviteAgents": "エージェント",
     "inviteJoins": "まだこのチャンネルにいません",
+    "inviteIn": "すでに通話中",
     "ringing": "呼び出し中",
     "inProgress": "通話中",
     "nobody": "通話には誰もいません",
@@ -26243,7 +26244,8 @@
     "raiseHand": "手を挙げる",
     "control": {
       "shared": "あなたが操作中です。この画面は通話中の全員に見えています。",
-      "alone": "あなたが操作中です。この画面はあなたにだけ見えています。"
+      "alone": "あなたが操作中です。この画面はあなたにだけ見えています。",
+      "takenOver": "{{person}}が{{agent}}のコンピューターを操作中です"
     },
     "popOut": "別ウィンドウで開く",
     "backToApp": "アプリに戻る",
@@ -26265,6 +26267,7 @@
       "unpinName": "{{name}}の固定を解除",
       "muteForAll": "全員に対してミュート",
       "mutedForYou": "あなたにはミュート中",
+      "stopScreen": "{{name}}の画面の共有を停止",
       "poorLink": "接続が不安定です",
       "weakLink": "{{name}}の接続が不安定です",
       "cameraStuck": "ほかの人にはあなたのカメラが見えていません",

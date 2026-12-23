@@ -55,8 +55,11 @@ export const watchesControl = async (
   viewer: ControlViewer,
 ) => seesControl(open, viewer, await peopleOfControl(db, open));
 
-/** Control is taken from a live call only by someone in it, of the desktop of an agent in it. */
-export async function requireControlFromCall(
+/**
+ * What anyone in a live call may do to an agent there: the person is in it, and so is the agent. Control is taken from
+ * a call only like this too, of the desktop of an agent in it.
+ */
+export async function requireInCallWith(
   db: Executor,
   input: { orgId: string; callId: string; userId: string; agentId: string },
 ) {

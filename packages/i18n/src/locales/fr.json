@@ -27811,6 +27811,7 @@
     "invitePeople": "Personnes",
     "inviteAgents": "Agents",
     "inviteJoins": "Pas encore dans ce canal",
+    "inviteIn": "Déjà dans l'appel",
     "ringing": "Ça sonne",
     "inProgress": "Appel en cours",
     "nobody": "Personne n'est dans l'appel",
@@ -27887,7 +27888,8 @@
     "raiseHand": "Lever la main",
     "control": {
       "shared": "Vous avez la main. Tous les participants voient cet écran.",
-      "alone": "Vous avez la main. Vous seul voyez cet écran."
+      "alone": "Vous avez la main. Vous seul voyez cet écran.",
+      "takenOver": "{{person}} contrôle maintenant l'ordinateur de {{agent}}"
     },
     "popOut": "Ouvrir dans une fenêtre",
     "backToApp": "Revenir à l'app",
@@ -27909,6 +27911,7 @@
       "unpinName": "Désépingler {{name}}",
       "muteForAll": "Couper le micro pour tous",
       "mutedForYou": "Son coupé pour vous",
+      "stopScreen": "Arrêter le partage de l'écran de {{name}}",
       "poorLink": "Connexion instable",
       "weakLink": "La connexion de {{name}} est instable",
       "cameraStuck": "Les autres ne voient pas votre caméra",

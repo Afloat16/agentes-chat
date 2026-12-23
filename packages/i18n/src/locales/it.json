@@ -27831,6 +27831,7 @@
     "invitePeople": "Persone",
     "inviteAgents": "Agenti",
     "inviteJoins": "Non ancora in questo canale",
+    "inviteIn": "Già nella chiamata",
     "ringing": "Sta squillando",
     "inProgress": "Chiamata in corso",
     "nobody": "Nessuno è nella chiamata",
@@ -27907,7 +27908,8 @@
     "raiseHand": "Alza la mano",
     "control": {
       "shared": "Hai il controllo. Tutti nella chiamata vedono lo schermo.",
-      "alone": "Hai il controllo. Solo tu vedi lo schermo."
+      "alone": "Hai il controllo. Solo tu vedi lo schermo.",
+      "takenOver": "Ora {{person}} ha il controllo del computer di {{agent}}"
     },
     "popOut": "Apri in una finestra",
     "backToApp": "Torna all'app",
@@ -27929,6 +27931,7 @@
       "unpinName": "Sblocca {{name}}",
       "muteForAll": "Silenzia per tutti",
       "mutedForYou": "Silenziato per te",
+      "stopScreen": "Interrompi la condivisione dello schermo di {{name}}",
       "poorLink": "Connessione debole",
       "weakLink": "La connessione di {{name}} è debole",
       "cameraStuck": "Gli altri non vedono la tua fotocamera",

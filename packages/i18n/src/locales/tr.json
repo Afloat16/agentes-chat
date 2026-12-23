@@ -26884,6 +26884,7 @@
     "invitePeople": "Kişiler",
     "inviteAgents": "Ajanlar",
     "inviteJoins": "Henüz bu kanalda değil",
+    "inviteIn": "Zaten aramada",
     "ringing": "Çalıyor",
     "inProgress": "Arama sürüyor",
     "nobody": "Aramada kimse yok",
@@ -26958,7 +26959,8 @@
     "raiseHand": "El kaldır",
     "control": {
       "shared": "Kontrol sizde. Aramadaki herkes bu ekranı görüyor.",
-      "alone": "Kontrol sizde. Bu ekranı yalnızca siz görüyorsunuz."
+      "alone": "Kontrol sizde. Bu ekranı yalnızca siz görüyorsunuz.",
+      "takenOver": "{{agent}} ajanının bilgisayarının kontrolü artık {{person}} kişisinde"
     },
     "popOut": "Ayrı pencerede aç",
     "backToApp": "Uygulamaya dön",
@@ -26980,6 +26982,7 @@
       "unpinName": "{{name}} sabitlemesini kaldır",
       "muteForAll": "Herkes için sesi kapat",
       "mutedForYou": "Sizin için sesi kapalı",
+      "stopScreen": "{{name}} adlı katılımcının ekran paylaşımını durdur",
       "poorLink": "Zayıf bağlantı",
       "weakLink": "{{name}}: bağlantı zayıf",
       "cameraStuck": "Diğerleri kameranızı göremiyor",

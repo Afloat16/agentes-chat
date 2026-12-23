@@ -26163,6 +26163,7 @@
     "invitePeople": "사람",
     "inviteAgents": "에이전트",
     "inviteJoins": "아직 이 채널에 없음",
+    "inviteIn": "이미 통화 중",
     "ringing": "전화 거는 중",
     "inProgress": "통화 중",
     "nobody": "통화에 아무도 없습니다",
@@ -26235,7 +26236,8 @@
     "raiseHand": "손 들기",
     "control": {
       "shared": "내가 제어 중이에요. 통화 중인 모두가 이 화면을 봐요.",
-      "alone": "내가 제어 중이에요. 이 화면은 나만 봐요."
+      "alone": "내가 제어 중이에요. 이 화면은 나만 봐요.",
+      "takenOver": "이제 {{person}} 님이 {{agent}}의 컴퓨터를 제어해요"
     },
     "popOut": "별도 창으로 열기",
     "backToApp": "앱으로 돌아가기",
@@ -26257,6 +26259,7 @@
       "unpinName": "{{name}}님 고정 해제",
       "muteForAll": "모두에게 음소거",
       "mutedForYou": "나에게 음소거됨",
+      "stopScreen": "{{name}}의 화면 공유 중지",
       "poorLink": "연결 불안정",
       "weakLink": "{{name}}님의 연결이 불안정해요",
       "cameraStuck": "다른 사람에게 카메라가 보이지 않습니다",

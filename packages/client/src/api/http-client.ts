@@ -585,9 +585,14 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         }),
       cancel: (orgId, handoffId) =>
         request<BrowserHandoff>(`${org(orgId)}/browser/handoffs/${enc(handoffId)}/cancel`, { json: {} }),
-      takeover: (orgId, agentId, runId, screen = "browser", seat, callId) =>
+      takeover: (orgId, agentId, runId, screen = "browser", seat, callId, from) =>
         request<BrowserHandoff>(`${org(orgId)}/agents/${enc(agentId)}/${screen}/takeover`, {
-          json: { ...(runId ? { runId } : {}), ...(seat ? { seat } : {}), ...(callId ? { callId } : {}) },
+          json: {
+            ...(runId ? { runId } : {}),
+            ...(seat ? { seat } : {}),
+            ...(callId ? { callId } : {}),
+            ...(from ? { from } : {}),
+          },
         }),
       open: (orgId, agentId, to) =>
         request<void>(`${org(orgId)}/agents/${enc(agentId)}/browser/open`, { json: pageBody(to) }),

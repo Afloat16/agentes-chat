@@ -26355,6 +26355,7 @@
     "invitePeople": "成员",
     "inviteAgents": "智能体",
     "inviteJoins": "还不在这个频道",
+    "inviteIn": "已在通话中",
     "ringing": "正在呼叫",
     "inProgress": "通话进行中",
     "nobody": "通话中没有人",
@@ -26427,7 +26428,8 @@
     "raiseHand": "举手",
     "control": {
       "shared": "由你控制。通话中的每个人都能看到这个屏幕。",
-      "alone": "由你控制。只有你能看到这个屏幕。"
+      "alone": "由你控制。只有你能看到这个屏幕。",
+      "takenOver": "{{person}} 现在正在控制 {{agent}} 的电脑"
     },
     "popOut": "在窗口中打开",
     "backToApp": "返回应用",
@@ -26449,6 +26451,7 @@
       "unpinName": "取消固定 {{name}}",
       "muteForAll": "为所有人静音",
       "mutedForYou": "已为你静音",
+      "stopScreen": "停止共享{{name}}的屏幕",
       "poorLink": "连接不稳定",
       "weakLink": "{{name}}的连接不稳定",
       "cameraStuck": "其他人看不到你的摄像头",

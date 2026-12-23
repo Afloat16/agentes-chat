@@ -26274,6 +26274,7 @@
     "invitePeople": "Orang",
     "inviteAgents": "Agen",
     "inviteJoins": "Belum ada di kanal ini",
+    "inviteIn": "Sudah dalam panggilan",
     "ringing": "Berdering",
     "inProgress": "Panggilan berlangsung",
     "nobody": "Tidak ada orang di panggilan",
@@ -26346,7 +26347,8 @@
     "raiseHand": "Angkat tangan",
     "control": {
       "shared": "Kamu mengendalikan. Semua di panggilan melihat layar ini.",
-      "alone": "Kamu mengendalikan. Hanya kamu yang melihat layar ini."
+      "alone": "Kamu mengendalikan. Hanya kamu yang melihat layar ini.",
+      "takenOver": "{{person}} sekarang mengendalikan komputer {{agent}}"
     },
     "popOut": "Buka di jendela",
     "backToApp": "Kembali ke aplikasi",
@@ -26368,6 +26370,7 @@
       "unpinName": "Lepas sematan {{name}}",
       "muteForAll": "Bisukan untuk semua",
       "mutedForYou": "Dibisukan untukmu",
+      "stopScreen": "Berhenti membagikan layar {{name}}",
       "poorLink": "Koneksi lemah",
       "weakLink": "Koneksi {{name}} lemah",
       "cameraStuck": "Orang lain tidak bisa melihat kamera Anda",

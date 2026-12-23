@@ -2713,7 +2713,8 @@ export interface ApiClient {
     /**
      * Take over while watching; the agent waits until handed back. `runId`: the run whose card it
      * was taken from (the take over is bound to it, so its card stays in that conversation). `callId`: a desktop taken
-     * from that live call, for its people to go on watching; only the answer's `callId` says it is shared.
+     * from that live call, for its people to go on watching; only the answer's `callId` says it is shared. `from`: who
+     * has control of it in that call now, taken over from them (409 once it is someone else's).
      */
     takeover(
       orgId: string,
@@ -2722,6 +2723,7 @@ export interface ApiClient {
       screen?: ScreenKind,
       seat?: Seat,
       callId?: string,
+      from?: string,
     ): Promise<BrowserHandoff>;
     /**
      * The person in control opens a site (a bare host gets https://), or goes back, forward or reloads; a closed

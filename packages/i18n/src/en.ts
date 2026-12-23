@@ -29279,6 +29279,8 @@ export const en = {
     inviteAgents: "Agents",
     /** Under a person who isn't in the channel: inviting them adds them to it. */
     inviteJoins: "Not in this channel yet",
+    /** Under someone in the invite list who can't be picked: they are in this call now. */
+    inviteIn: "Already in the call",
     /** A person's tile while the call rings them. */
     ringing: "Ringing",
     inProgress: "Call in progress",
@@ -29387,6 +29389,8 @@ export const en = {
       shared: "You're in control. Everyone in the call sees this screen.",
       /** Taken outside the call, or a place of their own nobody else has. */
       alone: "You're in control. Only you see this screen.",
+      /** A notice to who had control of an agent's computer, once someone else in the call took it over from them. */
+      takenOver: "{{person}} is now in control of {{agent}}'s computer",
     },
     /** The small window's button: the call in a window of its own, over other tabs and apps. */
     popOut: "Pop out",
@@ -29418,6 +29422,8 @@ export const en = {
       /** An owner's or admin's: turns that person's microphone off for everyone; they turn it back on themselves. */
       muteForAll: "Mute for everyone",
       mutedForYou: "Muted for you",
+      /** An agent's: its shared screen leaves the call for everyone, until someone asks to see it again. */
+      stopScreen: "Stop sharing {{name}}'s screen",
       poorLink: "Weak connection",
       /** The mark beside someone else's name, for everyone in the call. */
       weakLink: "{{name}}'s connection is weak",
