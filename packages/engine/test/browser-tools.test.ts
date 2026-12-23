@@ -487,6 +487,15 @@ test("each tool is one agent-browser command in the agent's session, with its si
   expect(
     (await b.call("browser_tabs", { action: "open", url: `https://x.io/?d=${"q".repeat(600)}` })).data,
   ).toMatchObject({ code: "outbound.long" });
+  // A meeting is joined with its own tool, by whichever way a page opens.
+  const meeting = "https://meet.google.com/abc-defg-hij";
+  for (const [tool, input] of [
+    ["browser_open", { url: `${meeting}?hl=en` }],
+    ["browser_tabs", { action: "open", url: "https://teams.live.com/meet/9350000000000?p=x" }],
+    ["browser_do", { steps: [{ do: "open", url: meeting }] }],
+  ] as const) {
+    expect((await b.call(tool, input)).data).toMatchObject({ code: "browser.meeting" });
+  }
   expect(opens()).toHaveLength(openedBefore);
   expect(b.calls.filter((c) => c.op === "browser.act" && c.command === "tab" && c.args[0] === "new")).toHaveLength(0);
   expect((await b.call("browser_upload", { target: "e4", path: "../secrets.txt" })).isError).toBe(true);

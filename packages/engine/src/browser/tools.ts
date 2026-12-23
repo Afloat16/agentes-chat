@@ -37,6 +37,7 @@ import {
 } from "@agenteschat/adapters";
 import { PAGE_LAYOUT_LIMITS, type PageLayoutRequest } from "@agenteschat/adapters/page-layout";
 import { and, type Database, desc, type Executor, eq, isNull, notInArray, schema, sql } from "@agenteschat/db";
+import { meetingLink } from "@agenteschat/ui/meeting-link";
 import { getAgentCached } from "../agents";
 import {
   checkDeviceUse,
@@ -644,6 +645,17 @@ function pageOrigin(url: string | null): string | null {
   } catch {
     return null;
   }
+}
+
+/** Why a page isn't opened. A meeting never is: a browser there neither hears nor speaks, and knocks under any name. */
+async function openRefusal(ctx: ToolContext, url: string): Promise<ToolOutput | null> {
+  if (!meetingLink(url)) return outboundRefusal(ctx, url);
+  return {
+    content:
+      "Meetings aren't joined in a browser: you would neither hear nor speak there. Use `join_meeting`. When it isn't among your tools, or it says no, tell the person plainly that you can't join this meeting, and try no other way in.",
+    isError: true,
+    data: { code: "browser.meeting" },
+  };
 }
 
 /** A login id the run can't use: the same words whether it exists or not (ADR 0144). */
@@ -1486,7 +1498,7 @@ export function createBrowserToolSource(
     options: { trail?: boolean; made?: boolean; onReport?: (report: PlanReport) => void } = {},
   ): Promise<ToolOutput> {
     for (const s of steps) {
-      const refused = s.do === "open" && s.url ? await outboundRefusal(ctx, s.url) : null;
+      const refused = s.do === "open" && s.url ? await openRefusal(ctx, s.url) : null;
       if (refused) return refused;
     }
     const linked = await linkFor(ctx);
@@ -2118,7 +2130,7 @@ export function createBrowserToolSource(
           if (url && !/^https?:\/\//i.test(url)) {
             return Promise.resolve({ content: "Give a full web address starting with https://.", isError: true });
           }
-          const refused = url ? await outboundRefusal(ctx, url) : null;
+          const refused = url ? await openRefusal(ctx, url) : null;
           if (refused) return refused;
           args = ["new", ...(url ? [url] : [])];
         } else if (action === "switch") {
