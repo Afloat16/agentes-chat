@@ -57,8 +57,11 @@ export type RunAuthority =
  */
 export type UnattendedReason = "routine_report" | "routine" | "agent" | "app";
 
-/** Where a chain's root message is: its channel, its thread (null when it is top-level) and itself. */
-export type RootAt = { channelId: string; threadId: string | null; messageId: string };
+/**
+ * Where a chain's root message is: its channel, its thread (null when it is top-level) and itself. `viaApp`: an AI app
+ * the person connected sent it in their name (`meta.via`), and reads the answer itself.
+ */
+export type RootAt = { channelId: string; threadId: string | null; messageId: string; viaApp?: true };
 
 /** The conversation a root message is part of: its channel and thread (the message itself when it starts one). */
 const conversationOf = (at: RootAt) => `${at.channelId}:${at.threadId ?? at.messageId}`;
@@ -104,7 +107,7 @@ const noticeOf = (meta: Record<string, unknown>) =>
  * reply, a wait's result, a follow-up, a decision on a proposed agent), or the run that started the task
  * (`machineTask`) or asked for the folder (`machineAccess`) the line ends. Null when it names none.
  */
-function returnsTo(meta: Record<string, unknown>): string | null {
+export function returnsTo(meta: Record<string, unknown>): string | null {
   for (const link of [noticeOf(meta)?.refs, meta.machineTask, meta.machineAccess]) {
     const runId = (link as { runId?: unknown } | undefined)?.runId;
     if (typeof runId === "string" && UUID.test(runId)) return runId;
@@ -142,6 +145,47 @@ export async function messageRoot(
 export async function rootMessageId(db: Executor, orgId: string, messageId: string): Promise<string | null> {
   const root = await readRoot(db, orgId, messageId);
   return (root && "at" in root && root.at?.messageId) || null;
+}
+
+/** The message that started a run and whether it works in the background: neither ever changes. */
+async function runTrigger(db: Executor, orgId: string, runId: string) {
+  return caches.runTriggers.getOrLoad(
+    `${orgId}:${runId}`,
+    async () => {
+      const [run] = await db
+        .select({ triggerMessageId: agentRuns.triggerMessageId, background: agentRuns.background })
+        .from(agentRuns)
+        .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
+      return run;
+    },
+    (run) => run !== undefined,
+  );
+}
+
+/** Notes a claimed run's trigger, so the messages it writes read it from memory. */
+export function noteRunTrigger({
+  id,
+  orgId,
+  triggerMessageId,
+  background,
+}: Pick<AuthorityRun, "id" | "orgId" | "triggerMessageId" | "background">) {
+  if (cachesEnabled()) caches.runTriggers.set(`${orgId}:${id}`, { triggerMessageId, background });
+}
+
+/**
+ * The person whose connected AI app sent the message a run's chain roots in, that message and its channel; null when the
+ * chain roots in anything else (words they typed or sent from an outside chat, a routine, nobody).
+ */
+export async function appBehindRun(
+  db: Executor,
+  orgId: string,
+  runId: string,
+): Promise<{ personId: string; messageId: string; channelId: string } | null> {
+  const run = await runTrigger(db, orgId, runId);
+  if (!run || run.background) return null;
+  const root = await readRoot(db, orgId, run.triggerMessageId);
+  if (root?.kind !== "person" || !root.at?.viaApp) return null;
+  return { personId: root.personId, messageId: root.at.messageId, channelId: root.at.channelId };
 }
 
 /** `messageRoot`, null when the chain is broken or too long (nobody, for authority; unknown, for a principal). */
@@ -217,6 +261,7 @@ async function walkRoot(
       // A routine's brief is written by its creator, but nobody is behind the work it starts.
       if (routineBriefOf(m.meta) || m.meta.background === true) return { kind: "routine", briefMessageId: id };
       if (!m.authorUserId) return { kind: "agent", at };
+      if ((m.meta.via as { kind?: unknown } | undefined)?.kind === "app") at.viaApp = true;
       return ownTyped(m)
         ? { kind: "person", personId: m.authorUserId, at }
         : { kind: "person", personId: m.authorUserId, relayed: true, at };
@@ -259,10 +304,7 @@ async function walkRoot(
       (await workRunOf(db, orgId, m.meta)) ??
       (await routinePostRun(db, { orgId, ...m }));
     if (!runId) return { kind: "agent", at };
-    const [run] = await db
-      .select({ triggerMessageId: agentRuns.triggerMessageId, background: agentRuns.background })
-      .from(agentRuns)
-      .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
+    const run = await runTrigger(db, orgId, runId);
     if (!run) return null;
     if (run.background) return { kind: "routine", briefMessageId: run.triggerMessageId };
     id = run.triggerMessageId;

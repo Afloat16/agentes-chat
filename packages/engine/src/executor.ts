@@ -73,7 +73,15 @@ import { heldBehind, markNotRun, notRunAfter, notRunText, wakeLine } from "./app
 import { decidedByLine, deciderName, publishApproval } from "./approvals";
 import { oncePerContent, readersSee, withFileFacts } from "./artifacts";
 import { judgeAskKind, recordAskKind } from "./asks";
-import { accountablePerson, fedByRoutine, fedByWebhook, fromApp, personOfMessage, runAuthority } from "./authority";
+import {
+  accountablePerson,
+  fedByRoutine,
+  fedByWebhook,
+  fromApp,
+  noteRunTrigger,
+  personOfMessage,
+  runAuthority,
+} from "./authority";
 import {
   type AutoChoice,
   type AutoLine,
@@ -1835,6 +1843,7 @@ async function executeRunInner(
   }
   // status is `running` here.
   prof.mark("claim");
+  noteRunTrigger(run);
   if (fresh && options.routerMs !== undefined) prof.before("router", options.routerMs);
   // Each refusal for room ends its claim: this one profiles the wait since the last refusal, so a run's waits add up.
   if (waitedOn === "busy" && waitedAt !== undefined) prof.before("room_wait", prof.startedAt - waitedAt);
@@ -9920,7 +9929,8 @@ function takeMemoryUpdates(t: Transcript): Record<string, unknown> | undefined {
   if (textOnly) meta.filesTextOnly = true;
   if (toolOff) meta.toolOff = toolOff;
   if (updates.length > 0) meta.memoryUpdates = updates;
-  if (files.length > 0) meta.artifacts = files.map(({ waitsForChoice: _, ...file }) => file);
+  if (files.length > 0) meta.artifacts = files.map(({ waitsForChoice: _, waitsForVotes: __, ...file }) => file);
+  if (files.some((file) => file.waitsForChoice || file.waitsForVotes)) meta.asksOnCard = true;
   if (link) meta.missionLink = link;
   if (suggestion) meta.codeSuggestion = suggestion;
   if (consulted.length > 0) meta.consulted = consulted;

@@ -22,6 +22,7 @@ import { CHANNEL_REF } from "@agenteschat/ui/channel-refs";
 import { plainLine } from "@agenteschat/ui/markdown";
 import { type AgentActionView, actionsFor } from "./agent-actions";
 import { currentHandles } from "./agents";
+import { askedByAppOf } from "./app-asker";
 import { type ArtifactDeps, fileFacts, withDeletedArtifacts } from "./artifacts";
 import { audienceSql, notifyBlocked } from "./audience";
 import { missionPrincipal, principalColumns, principalOfRun } from "./authority";
@@ -1121,6 +1122,8 @@ export async function insertMessageWithRuns(
   const sealedWords = ofRunId ? inertLinks(body) : body;
   // The runs at work here it may join: only those serving the same principal (ADR 0053 §9, addendum of 2026-12-10).
   const joinable = deliver ? await joinableRuns(tx, input, id) : "{}";
+  // Who asked for it through their own AI app, which reads it: no news for them, unless it names them.
+  const askedByApp = await askedByAppOf(tx, input);
   const rows = rowsOf<RawMessage>(
     await tx.execute(sql`with archived as (
         -- An archived thread is read only for people and integration apps (ADR 0029); an agent's run already going
@@ -1415,7 +1418,8 @@ export async function insertMessageWithRuns(
           coalesce((select array_agg(user_id) from (select user_id from mentioned_people
             union select user_id from task_readers_named) mp), '{}'::text[]),
           -- Only this statement says a message mentions everyone.
-          (${JSON.stringify(input.meta ?? {})}::jsonb - 'mentionsEveryone' - 'everyoneAgentIds' - 'everyoneShape' - 'replyToWorkId')
+          (${JSON.stringify(input.meta ?? {})}::jsonb - 'mentionsEveryone' - 'everyoneAgentIds' - 'everyoneShape' - 'replyToWorkId'
+              - 'answersAppOf')
             || coalesce((select jsonb_build_object('mentionsEveryone', true)
                 || jsonb_strip_nulls(jsonb_build_object('everyoneShape',
                   ${JSON.stringify(input.meta ?? {})}::jsonb -> 'everyoneShape')) from everyone), '{}'::jsonb)
@@ -1424,6 +1428,9 @@ export async function insertMessageWithRuns(
                 having count(*) > 0), '{}'::jsonb)
             || ${channelNames.length > 0 ? channelRefsSql(input.orgId, input.channelId, channelNames) : sql`'{}'::jsonb`}
             || coalesce((select jsonb_build_object('answersQuestionId', id) from answered), '{}'::jsonb)
+            || case when ${askedByApp}::text is not null and ${askedByApp}::text not in (
+                  select user_id from mentioned_people union select user_id from task_readers_named)
+                then jsonb_build_object('answersAppOf', ${askedByApp}::text) else '{}'::jsonb end
             || coalesce((select jsonb_build_object('replyToWorkId', id) from work_target), '{}'::jsonb)
             -- For an agent's background work, answered by its own reply turn: nobody routes it again.
             || coalesce((select jsonb_build_object('forWork', true) from work_thread limit 1), '{}'::jsonb)

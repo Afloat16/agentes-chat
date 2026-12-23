@@ -141,6 +141,27 @@ An account signed in again takes its notice away at once. `settleAccount` looks 
 account's state (`queueTeamWatch`), where it only did when a sign-in ended and the notice waited for the sweep's next
 look, up to ten minutes.
 
+## Amendment (2026-12-23): quiet for who asked through their own AI app (§7)
+
+A person can connect an AI app (our MCP server, ADR 0119) that writes to agents in their name and reads the answers itself.
+Each of those answers still pinged the person and marked the conversation unread, though nobody but the app waited for it.
+
+1. **The mark.** As an agent's message is written, `askedByAppOf` (`app-asker.ts`) follows its run's chain to the
+   message it roots in. When a connected app sent that one (`meta.via.kind` `app`), the message carries
+   `meta.answersAppOf`, that person's id. Reads look at the mark and never walk a chain. Messages written before it stay
+   as they were.
+2. **What it silences, for that person alone.** No `agent_reply` nor `thread_reply`, so no push, and it never counts as
+   unread: channels, DMs, threads, recents, "mark as unread", the live count (`ActivityLine.quietFor`, which reaches
+   their devices as a line with `counts: false`) and the "New" line. Anyone else in the conversation hears and counts it
+   as before. The message, the list's last line and its order don't change.
+3. **What is never marked.** A message that mentions the person; anything they have to act on (a question, an approval,
+   a secret request, a screen handed to them, a card with buttons, a card of options or a vote, a tool switched off, why an agent can't answer); a DM
+   an agent sends for someone; a routine's result; an answer to a message from an outside chat (`via.kind` `surface`).
+   Nor is an answer once the person themselves took part (`tookPart`), since it answers them too: they wrote, since the
+   app's message, in the conversation it goes to or into a run of the app's request, they answered a question of one, or
+   what they wrote waited on the same run as the app's message (a run that ends unread hands both on to one that answers
+   them together).
+
 ## Amendment (2026-12-23): which workspace a push is from
 
 A phone hears every workspace its person is in (ADR 0154, ADR 0183), and nothing on a push said which one: "Ana Prado"

@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, rowsOf, schema, sql } from "@agenteschat/db";
 import { appLocale } from "@agenteschat/i18n/locale";
 import type { PlanModel } from "@agenteschat/providers/plans";
+import { answersAppOf, waitsOnPerson } from "./app-answers";
 import { approvalCardThreads, approvalOriginOf, notifiedIds } from "./approvals";
 import { agentManagerIds, agentOwnerIds, OWNER_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
@@ -145,19 +146,13 @@ export const quietForPeople = (meta: Record<string, unknown>) =>
   isQuietNotice(meta) || Boolean(meta.workUpdate) || Boolean(meta.sayNow);
 
 /**
- * A card of one of the agent's own flows that waits on a person (a question, an approval, a secret request): told by
- * that flow, never as a message.
- */
-export const waitsOnPerson = (meta: Record<string, unknown>) =>
-  Boolean(meta.questionId || meta.approvalId || meta.secretRequestId);
-
-/**
  * Job `notifications.message` (enqueued in the message's own statement):
  * people mentioned (`mention`), the other person of a DM (`dm`), the person
  * an agent answers (`agent_reply`, merged per conversation, ADR 0071), and
- * the people in a thread (`thread_reply`, merged per thread). Cards of the
- * agent's own flows (questions, approvals, secret requests) notify through
- * those flows instead.
+ * the people in a thread (`thread_reply`, merged per thread). An answer their
+ * own AI app asked for and reads (`answersAppOf`) tells that person nothing.
+ * Cards of the agent's own flows (questions, approvals, secret requests)
+ * notify through those flows instead.
  */
 export async function notifyMessage(deps: NotificationDeps, orgId: string, messageId: string) {
   const { db } = deps;
@@ -210,11 +205,12 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
   };
   // Who is in this conversation's live call follows it there: nothing of it rings them until they leave.
   const inCall = await peopleInLiveCall(db, message.channelId);
-  const done = new Set<string>([...(authorUser ? [authorUser] : []), ...inCall]);
+  const viaApp = answersAppOf(meta);
+  const done = new Set<string>([...(authorUser ? [authorUser] : []), ...(viaApp ? [viaApp] : []), ...inCall]);
 
   // An agent's answer: the person behind its run hears it (ADR 0071), once per conversation until read, so they
   // can close the tab while it works. Not a routine's (its creator hears `routine_finished`), not a run that
-  // person stopped, not when they're mentioned in it (the mention says it).
+  // person stopped, not when they're mentioned in it (the mention says it), nor when their own AI app asked for it.
   const behind =
     message.authorType === "agent" && message.agentRunId && !meta.viaRoutine && !meta.canceled && !meta.agentDm
       ? await humanBehindRun(deps, orgId, message.agentRunId)
