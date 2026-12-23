@@ -451,7 +451,7 @@ export function buildEngine(o: EngineOptions) {
       warn: (message: string, data?: Record<string, unknown>) => o.log?.warn(message, data),
       error: (message: string, data?: Record<string, unknown>) => (o.log?.error ?? o.log?.warn)?.(message, data),
     },
-    // An agent in a call that opens or edits a live file puts it on the call's stage (ADR 0298).
+    // A live file an agent opens or edits for work asked in a call goes on that call's stage (ADR 0298).
     ...(adapters.voice ? { onAgentHere: (input) => callStageChanged({ db, pubsub: adapters.pubsub }, input) } : {}),
   };
   const live = createLiveDocs(liveDeps);

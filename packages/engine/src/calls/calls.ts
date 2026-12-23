@@ -4,11 +4,13 @@ import { isFeminineName } from "@agenteschat/i18n/format";
 import { isLiveKind } from "@agenteschat/live";
 import { cameraSceneMeta, defaultCameraScenes } from "@agenteschat/ui/camera/catalog";
 import { audienceError, canTalkTo, speakerOf } from "../audience";
+import { rootMessageId, UUID } from "../authority";
 import { addChannelMember, postRefusal, readableChannelIds, readsOrMayJoin, requireChannelAccess } from "../channels";
 import { dmPeople, noDmRefusal } from "../dms";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { publishChannelEvent, publishListChanged, publishUserEvent } from "../events";
 import type { MachineCaller } from "../machine-hub";
+import { callAskOf } from "../notices";
 import { notify, resolveNotifications } from "../notifications";
 import { can, type Membership } from "../organizations";
 import { enqueue } from "../outbox";
@@ -30,7 +32,7 @@ import type {
   CallWork,
 } from "./types";
 
-const { calls, callMeetings, callParticipants, channels, agents, users, artifacts } = schema;
+const { calls, callMeetings, callParticipants, channels, agents, agentRuns, messages, users, artifacts } = schema;
 
 export const CALL_RECAP_JOB = "call.recap";
 export const CALL_SWEEP_JOB = "call.sweep";
@@ -214,15 +216,38 @@ async function stageWork(
 }
 
 /**
- * An agent came into a live file (`here`) or left it: every live call it is in shows the file on its stage, or stops
- * showing it. The newest file wins the stage; leaving clears only the file it showed.
+ * The call a run's work was asked for in: the run a `call_ask` woke, and any its work led to (a consult, an answer that
+ * came back, a follow-up). Null for other work, a run that only read the ask while at work on something else included.
+ */
+async function callBehindRun(db: Executor, orgId: string, runId: string): Promise<string | null> {
+  if (!UUID.test(runId)) return null;
+  const [run] = await db
+    .select({ triggerMessageId: agentRuns.triggerMessageId, background: agentRuns.background })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
+  const rootId = run && !run.background ? await rootMessageId(db, orgId, run.triggerMessageId) : null;
+  if (!rootId) return null;
+  const [root] = await db
+    .select({ meta: messages.meta })
+    .from(messages)
+    .where(and(eq(messages.orgId, orgId), eq(messages.id, rootId)));
+  return callAskOf(root?.meta)?.callId ?? null;
+}
+
+/**
+ * An agent's run came into a live file (`here`) or left it: the call its work was asked for in shows the file on its
+ * stage, or stops showing it, while the agent is there. A file opened for anything else never reaches a call: its
+ * people, and its recording, would see work from a conversation that isn't theirs. The newest file wins the stage;
+ * leaving clears only the file it showed.
  */
 export async function callStageChanged(
   deps: Pick<CallsDeps, "db" | "pubsub">,
-  input: { orgId: string; agentId: string; fileId: string; here: boolean },
+  input: { orgId: string; agentId: string; fileId: string; runId: string; here: boolean },
 ) {
   const { db } = deps;
   const { orgId, agentId, fileId } = input;
+  const callId = await callBehindRun(db, orgId, input.runId);
+  if (!callId) return 0;
   const changed = input.here
     ? await db
         .update(calls)
@@ -230,6 +255,7 @@ export async function callStageChanged(
         .where(
           and(
             eq(calls.orgId, orgId),
+            eq(calls.id, callId),
             eq(calls.state, "live"),
             sql`(${calls.stageAgentId} is distinct from ${agentId} or ${calls.stageFileId} is distinct from ${fileId})`,
             sql`exists (select 1 from ${callParticipants} where ${callParticipants.callId} = ${calls.id} and ${callParticipants.agentId} = ${agentId} and ${callParticipants.state} = 'in')`,
@@ -242,6 +268,7 @@ export async function callStageChanged(
         .where(
           and(
             eq(calls.orgId, orgId),
+            eq(calls.id, callId),
             eq(calls.state, "live"),
             eq(calls.stageAgentId, agentId),
             eq(calls.stageFileId, fileId),

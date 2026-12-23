@@ -243,8 +243,11 @@ route and status, never its content.
 
 **Live work on the stage.** When an agent in a call comes into a live file (a spreadsheet, a presentation, a canvas
 or a document; its presence from `setAgentPresence` or an edit, ADR 0196 §5), the live files tell `callStageChanged`
-and every live call the agent is in puts that file on its stage (`calls.stage_agent_id`, `calls.stage_file_id`):
-the newest file wins, and the agent leaving that file or the call takes it off. The call's view carries it as
+and the call its work was asked for in puts that file on its stage (`calls.stage_agent_id`, `calls.stage_file_id`).
+Only the call's own work does: a run whose chain leads back to that call's `call_ask` (a consult or a follow-up of that
+work included). A file opened for another conversation, or by a run already at work on something else that only read the
+ask, stays off: the call's people and its recording would see work that isn't theirs. The newest file wins, and that
+work leaving the file, or the agent leaving the call, takes it off. The call's view carries it as
 `work: {agentId, fileId, kind}` (only while that agent is in the call and the file is not in the trash). The apps
 show the real file there, read-only and following the agent's cursor with the live files' island (Stop, then Follow
 again), "Open the file" to edit it beside the conversation, and everyone in a strip of small tiles under it, on the

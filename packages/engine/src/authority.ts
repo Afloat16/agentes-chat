@@ -135,6 +135,15 @@ export async function messageRoot(
   return rest;
 }
 
+/**
+ * The message the work of the run `messageId` woke began with, followed back like `messageRoot`: a run that a consult,
+ * an answer or a follow-up started leads to the message that started it all. Null for a routine's, or when unknown.
+ */
+export async function rootMessageId(db: Executor, orgId: string, messageId: string): Promise<string | null> {
+  const root = await readRoot(db, orgId, messageId);
+  return (root && "at" in root && root.at?.messageId) || null;
+}
+
 /** `messageRoot`, null when the chain is broken or too long (nobody, for authority; unknown, for a principal). */
 async function readRoot(
   db: Executor,
