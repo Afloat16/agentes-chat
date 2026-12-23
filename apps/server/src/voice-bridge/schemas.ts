@@ -1,6 +1,7 @@
-import { UTTERANCE_MARKS } from "@agenteschat/engine";
+import { MEETING_BRIEF_CHARS, MEETING_FILES, UTTERANCE_MARKS } from "@agenteschat/engine";
 import { z } from "@hono/zod-openapi";
 import { CallMarks } from "../routes/app/call-schemas";
+import { MEETING_REASONS, MEETING_STATES } from "../routes/app/meetings";
 
 const Id = z.string().min(1).max(64);
 const Iso = z.string().max(40);
@@ -24,6 +25,9 @@ const AgentState = z.object({
   agentId: z.uuid(),
   state: z.enum(["joining", "joined", "left"]),
   voice: z.enum(["on", "capped"]),
+  reason: z.string().max(40).optional().openapi({
+    description: "Why it left. `asked_to_leave`: someone in the call told it to go, which ends an outside meeting.",
+  }),
 });
 const Media = z
   .object({
@@ -118,6 +122,48 @@ const Recording = z
       "video is in the bucket (`POST /recordings/{id}/upload`), `failed` with why. A state never goes back.",
   });
 
+const Seat = z
+  .object({
+    id: Id,
+    type: z.literal("seat"),
+    callId: z.uuid(),
+    seatId: z.uuid(),
+    state: z.enum(MEETING_STATES),
+    reason: z.enum(MEETING_REASONS).optional(),
+    at: Iso,
+  })
+  .refine((e) => (e.state === "ended") === (e.reason !== undefined), {
+    message: "`ended`, and only it, needs `reason`",
+  })
+  .openapi({
+    description:
+      "A guest in an outside meeting (`seatId`): `waiting` to be let in, `in` it, or `ended` with why. A state never goes back.",
+  });
+const SeatSpeakers = z
+  .object({
+    id: Id,
+    type: z.literal("seat_speakers"),
+    callId: z.uuid(),
+    seatId: z.uuid(),
+    items: z.array(z.object({ at: Iso, name: z.string().max(80) })).max(200),
+  })
+  .openapi({
+    description: "Who the meeting's page shows as speaking, as strangers typed it. Accepted and not kept yet.",
+  });
+const SeatAsk = z
+  .object({
+    id: Id,
+    type: z.literal("seat_ask"),
+    callId: z.uuid(),
+    seatId: z.uuid(),
+    text: z.string().max(500),
+    at: Iso,
+  })
+  .openapi({
+    description:
+      "What someone in the meeting asked for beyond talk, as said there: who sent the agent decides it on the meeting's card. The newest 5 wait.",
+  });
+
 const Layer = z.enum(["f", "h", "q"]);
 // The same `type` as a seat's `Media`, told apart by its `list`: the media list of an `sfu` call.
 const MediaList = z.object({
@@ -172,6 +218,9 @@ export const VoiceEventSchema = z
     Media,
     MediaList,
     Recording,
+    Seat,
+    SeatSpeakers,
+    SeatAsk,
   ])
   .openapi("VoiceEvent");
 
@@ -276,6 +325,21 @@ export const VoiceContext = z
     /** The workspace's people and agents, those in the call first: what the hearing leans toward. */
     names: z.array(z.string().max(200)).max(200),
     recentChat: z.array(z.object({ identity: Identity, text: z.string().max(4000), at: Iso })).max(20),
+    outside: z
+      .object({
+        sender: z.string().max(200).openapi({ description: "The first name of who sent it; empty: gone since." }),
+        language: z.string().max(16),
+        brief: z.string().max(MEETING_BRIEF_CHARS),
+        files: z.array(z.object({ title: z.string().max(200), text: z.string().max(20_000) })).max(MEETING_FILES),
+        asks: z.literal(true).openapi({
+          description: "What the agent can't answer there goes to who sent it: say so, and send it as `seat_ask`.",
+        }),
+      })
+      .optional()
+      .openapi({
+        description:
+          "The call is a meeting with people from outside: all the agent knows there is this, its name and its role; every field about the workspace is empty. Anyone there may ask for any of it.",
+      }),
   })
   .openapi("VoiceContext");
 

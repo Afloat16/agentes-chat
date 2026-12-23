@@ -375,6 +375,11 @@
       "desc": "Rozpoczynanie i zatrzymywanie nagrania rozmowy. Wszyscy w rozmowie dostają powiadomienie, a wideo zostaje zapisane w konwersacji.",
       "short": "nagrywać rozmowy"
     },
+    "bring_agents_out": {
+      "title": "Wysyłanie Lodi na spotkania zewnętrzne",
+      "desc": "Wysyłanie Lodi na spotkanie w Google Meet lub Teams, gdzie słyszą Lodi osoby z zewnątrz.",
+      "short": "wysyłanie Lodi na spotkania zewnętrzne"
+    },
     "mention_everyone": {
       "title": "Wzmianka o wszystkich",
       "desc": "Pisanie @wszyscy, żeby powiadomić wszystkich na kanale, osoby i agentów.",
@@ -19198,6 +19203,21 @@
         "off": "Nagrywanie rozmów nie jest tu włączone."
       }
     },
+    "meeting": {
+      "forbidden": "Twoja rola nie może wysyłać Lodi na spotkania zewnętrzne. Admin może na to pozwolić w sekcji Role.",
+      "off": "Lodi nie może tu jeszcze dołączać do spotkań zewnętrznych.",
+      "platformOff": "Lodi nie może teraz wejść na spotkanie tego rodzaju. Spróbuj ponownie później.",
+      "alreadyThere": "Lodi już jest na tym spotkaniu.",
+      "otherWorkspace": "Lodi już jest na tym spotkaniu, wysłany z innej przestrzeni roboczej. Podsumowanie dostanie osoba, która go wysłała.",
+      "notFromHere": "Lodi nie może dołączyć do tego spotkania z tej przestrzeni roboczej. Utwórz nowy link do spotkania i wyślij ten nowy.",
+      "busy": "Wszystkie miejsca Lodi są teraz zajęte. Spróbuj ponownie za kilka minut.",
+      "workspaceFull": "Lodi jest już na tylu spotkaniach, ile ta przestrzeń robocza może mieć naraz. Zakończ jedno, aby wysłać Lodi tutaj.",
+      "callLive": "Lodi jest już zajęty w tej rozmowie. Zakończ tamto spotkanie albo wyślij link na innym kanale.",
+      "dailyLimit": "Lodi poprosił dziś o dołączenie do zbyt wielu spotkań w tej przestrzeni roboczej. Spróbuj ponownie jutro.",
+      "voiceCapped": "Ta przestrzeń robocza wykorzystała swój czas głosu na ten miesiąc.",
+      "linkGone": "Wyślij link do spotkania jeszcze raz.",
+      "notSender": "Ponownie poprosić może tylko osoba, która wysłała Lodi na to spotkanie."
+    },
     "surface": {
       "off": "Łączenie aplikacji czatu zostało wyłączone. Odśwież stronę, aby zobaczyć aktualne ustawienia.",
       "notAllowed": "Łączenie aplikacji czatu nie jest jeszcze dostępne dla twojego konta. Do tego czasu korzystaj z aplikacji tutaj.",
@@ -23033,6 +23053,11 @@
         "settingReplyStyle": "Dostosowano sposób odpowiadania",
         "settingVoice": "Zmienił swój głos",
         "sharingScreen": "Zmienił udostępnianie ekranu w rozmowie",
+        "joiningMeeting": "Poszedł na spotkanie zewnętrzne",
+        "leavingMeeting": "Opuścił spotkanie zewnętrzne",
+        "speakingInMeeting": "Zabrał głos na zewnętrznym spotkaniu",
+        "showingInMeeting": "Zmienił to, co widzi spotkanie zewnętrzne",
+        "answeringMeetingAsk": "Przekazał odpowiedź na spotkanie zewnętrzne",
         "invitingToCall": "Zaprosił kogoś do rozmowy",
         "settingCommitLine": "Dostosowano linię agentów w commitach",
         "sendingFeedback": "Poproszono o wysłanie opinii",
@@ -23168,6 +23193,11 @@
       "settingReplyStyle": "dostosowywanie sposobu odpowiadania",
       "settingVoice": "zmienia swój głos",
       "sharingScreen": "zmienia udostępnianie ekranu w rozmowie",
+      "joiningMeeting": "idzie na spotkanie zewnętrzne",
+      "leavingMeeting": "opuszcza spotkanie zewnętrzne",
+      "speakingInMeeting": "zabiera głos na zewnętrznym spotkaniu",
+      "showingInMeeting": "zmienia to, co widzi spotkanie zewnętrzne",
+      "answeringMeetingAsk": "przekazuje odpowiedź na spotkanie zewnętrzne",
       "invitingToCall": "zaprasza kogoś do rozmowy",
       "settingCommitLine": "dostosowywanie linii agentów w commitach",
       "sendingFeedback": "przygotowywanie opinii",
@@ -23241,6 +23271,7 @@
       "no_reply_not_needed": "Twoje wiadomości na #{{channel}} nie dostały dziś odpowiedzi. Wyglądały na niewymagające agenta, więc {{agent}} nie odpowiedział. Wspomnij {{agent}}, aby dostać odpowiedź.",
       "call_recap": "Podsumowanie rozmowy: {{name}}",
       "call_recording": "Nagranie rozmowy: {{name}}",
+      "call_meeting": "{{name}}: spotkanie zewnętrzne",
       "call_voice_capped": "Czas głosu na ten miesiąc się skończył. Agenci w tej rozmowie nadal słuchają, robią notatki i odpowiadają tutaj na czacie. Głos wróci {{date}}.",
       "routine_declined": "Dobrze, tym razem jej nie uruchomię. Uruchomi się znowu {{when}}.",
       "routine_declinedNoNext": "Dobrze, tym razem jej nie uruchomię.",
@@ -23396,6 +23427,7 @@
       "surfaceAnswerAgain": "Nie udało mi się odpowiedzieć na twoją wcześniejszą wiadomość. Wyślij ją jeszcze raz, a odpowiem tutaj.",
       "surfaceSecretSaved": "Zapisano {{title}} w Vault. Wartość nie przeszła przez ten czat.",
       "surfaceConnected": "Połączono {{name}}. Nic z tego, co tam wpisano, nie przeszło przez ten czat.",
+      "surfaceMeeting": "{{line}}",
       "done": "Gotowe.",
       "no_reply": "AI zakończyło swoją turę bez napisania odpowiedzi. To, co zmieniło, jest poniżej. Poproś ponownie o odpowiedź.",
       "no_reply_limit": "AI osiągnęło limit wyjścia przed napisaniem odpowiedzi. To, co zmieniło, jest poniżej. Poproś ponownie o odpowiedź.",
@@ -28695,6 +28727,10 @@
         "provider": "AI, z której korzystam, teraz nie odpowiada. Zrobię to, gdy tylko wróci."
       }
     },
+    "outside": {
+      "hello": "Cześć, tu {{name}}, AI. Wysyła mnie {{sender}}. Słucham tego spotkania i piszę z niego podsumowanie, które dostanie {{sender}}. Nie odzywam się, chyba że mnie zawołacie: powiedzcie „{{name}}” i zapytajcie. Żeby mnie odesłać, powiedzcie „{{name}}, wyjdź ze spotkania”.",
+      "helloNoSender": "Cześć, tu {{name}}, AI. Słucham tego spotkania i piszę z niego podsumowanie dla osoby, która mnie wysłała. Nie odzywam się, chyba że mnie zawołacie: powiedzcie „{{name}}” i zapytajcie. Żeby mnie odesłać, powiedzcie „{{name}}, wyjdź ze spotkania”."
+    },
     "record": "Nagraj",
     "stopRecording": "Zatrzymaj nagrywanie",
     "recording": "Nagrywanie",
@@ -28728,6 +28764,54 @@
       "disk": "Na serwerze nagrań zabrakło miejsca, zanim wideo zostało zapisane.",
       "storage": "Miejsce na pliki tego workspace odrzuciło wideo.",
       "other": "Nie udało się zapisać wideo."
+    }
+  },
+  "callMeeting": {
+    "starting": "Lodi jest w drodze",
+    "waiting": "Lodi prosi o wpuszczenie. Gospodarz musi wpuścić Lodi.",
+    "admitMeet": "W Meet otwórz listę osób. Lodi AI jest w grupie możliwych zagrożeń: naciśnij ⋮ obok i zezwól na wejście.",
+    "admitTeams": "W Teams wpuść Lodi AI z poczekalni. Sprawdź też listę podejrzanych uczestników.",
+    "in": "Lodi jest na spotkaniu",
+    "sees": "Spotkanie widzi: <b>{{what}}</b>",
+    "screenOf": "Ekran: {{name}}",
+    "aFile": "plik",
+    "stopShowing": "Przestań pokazywać",
+    "asked": "Ktoś na spotkaniu poprosił: „{{words}}”",
+    "doIt": "Zrób to",
+    "notNow": "Nie teraz",
+    "answerAsk": "Odpowiedz „Zrób to” albo „Nie teraz”.",
+    "askLong": "To jest za długie, żeby zrobić to jednym naciśnięciem. Napisz do Lodi, co ma zrobić.",
+    "openIt": "Otwórz",
+    "askAgain": "Poproś ponownie",
+    "anotherLink": "Wyślij inny link",
+    "seeRecap": "Zobacz podsumowanie",
+    "copySetting": "Kopiuj nazwę ustawienia",
+    "otherWorks": "Link do {{platform}} zadziała.",
+    "ended": {
+      "not_admitted": "Nikt nie wpuścił Lodi",
+      "refused_by_host": "Gospodarz odmówił",
+      "refused_by_platform": "{{platform}} odrzucił Lodi, zanim gospodarz cokolwiek zobaczył",
+      "sign_in_needed": "To spotkanie wpuszcza tylko zalogowane osoby, więc Lodi nie mógł dołączyć",
+      "check_needed": "To spotkanie poprosiło o weryfikację, którą może przejść tylko człowiek, więc Lodi wyszedł",
+      "bots_blocked": "Ta firma nie wpuszcza gości AI. Jej administrator Teams może to zmienić.",
+      "removed": "Lodi został usunięty",
+      "meeting_ended": "Spotkanie się zakończyło",
+      "asked_to_leave": "Lodi został poproszony o wyjście",
+      "alone": "Wszyscy wyszli, więc Lodi też",
+      "quiet": "Przez dłuższy czas nikt nie mówił, więc Lodi wyszedł",
+      "time_limit": "Lodi wyszedł po 3 godzinach",
+      "lost": "Lodi stracił połączenie",
+      "page_changed": "Lodi nie może teraz wejść do {{platform}}. Zajmujemy się tym.",
+      "left": "Lodi wyszedł ze spotkania",
+      "canceled": "Anulowano, zanim Lodi wszedł",
+      "other": "Lodi nie jest już na spotkaniu"
+    },
+    "outside": "Spotkanie zewnętrzne",
+    "busy": "Lodi jest stąd na spotkaniu zewnętrznym",
+    "view": {
+      "camera": "{{name}} · AI · słucha",
+      "editing": "{{name}} edytuje",
+      "busy": "{{name}} zajmuje się czymś innym"
     }
   },
   "callRecap": {

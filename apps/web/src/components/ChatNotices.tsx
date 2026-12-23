@@ -2,7 +2,7 @@ import type { Agent, Message } from "@agenteschat/client";
 import { useSurfaceLinks } from "@agenteschat/client";
 import { APP_BRANDS } from "@agenteschat/client/lib/apps";
 import { seesDetails } from "@agenteschat/client/lib/audience";
-import { callRecapOf, callRecordingOf } from "@agenteschat/client/lib/call-card";
+import { callMeetingOf, callRecapOf, callRecordingOf } from "@agenteschat/client/lib/call-card";
 import type { TalkMention } from "@agenteschat/client/lib/consult-group";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { formatTime, joinNames } from "@agenteschat/client/lib/format";
@@ -41,6 +41,7 @@ import {
 import { createContext, type ReactNode, useContext, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
+import { MeetingCard } from "@/calls/MeetingCard";
 import { RecapCard } from "@/calls/RecapCard";
 import { RecordingCard } from "@/calls/RecordingCard";
 import { AgentTalkLine } from "@/chat/AgentTalkLine";
@@ -239,7 +240,7 @@ function MentionTalkLine({ talk, mention, messageId }: { talk: TalkNotice; menti
 
 /**
  * A line the workspace posts itself (`isSystemLine`): no face, name or time header, whoever it is stored as. A call's
- * recap is its card, its time in the card's facts; the month's voice time used up is a pill with its time.
+ * recap is its card, its time in the card's facts, and so are its recording and an outside meeting; the month's voice time used up is a pill with its time.
  */
 export function SystemLine({ message }: { message: Message }) {
   const { t, i18n } = useTranslation();
@@ -256,6 +257,13 @@ export function SystemLine({ message }: { message: Message }) {
     return (
       <div className="cn-system" data-message-id={message.id}>
         <RecordingCard message={message} card={recording} time={time} />
+      </div>
+    );
+  const meeting = callMeetingOf(message.meta);
+  if (meeting)
+    return (
+      <div className="cn-system" data-message-id={message.id}>
+        <MeetingCard message={message} card={meeting} time={time} />
       </div>
     );
   return (

@@ -102,8 +102,8 @@ function InWorkspace({ children }: { children: ReactNode }) {
 
 /**
  * Draws `ui` for the person `state` has signed in (the seed's: an owner of "Acme"), on its fake server. `server` changes
- * what that one answers; `width`: the window's (`phone.width`); `seed: false` leaves out the content it makes up (files,
- * tasks, wiki pages).
+ * what that one answers; `width`: the window's (`phone.width`), `fontScale`: the system's text size; `seed: false` leaves
+ * out the content it makes up (files, tasks, wiki pages).
  */
 export async function show(
   ui: ReactNode,
@@ -112,6 +112,7 @@ export async function show(
     server?: (api: ApiClient) => void;
     params?: Record<string, string>;
     width?: number;
+    fontScale?: number;
     seed?: boolean;
   } = {},
 ) {
@@ -124,6 +125,7 @@ export async function show(
   resetPhone();
   phone.params = params;
   if (options.width) phone.width = options.width;
+  if (options.fontScale) phone.fontScale = options.fontScale;
   session.user = state.me?.user ?? null;
   if (state.me) state.me.user = { locale: "en", localeAuto: false, ...state.me.user };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

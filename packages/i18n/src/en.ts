@@ -385,6 +385,12 @@ export const en = {
       desc: "Start and stop a call's recording. Everyone in the call is told, and the video is saved in its conversation.",
       short: "record calls",
     },
+    /** Sending Lodi to a Google Meet or Teams meeting with people from outside the workspace. */
+    bring_agents_out: {
+      title: "Send Lodi to outside meetings",
+      desc: "Send Lodi to a Google Meet or Teams meeting, where people from outside hear Lodi.",
+      short: "send Lodi to outside meetings",
+    },
     /** `@everyone` is this language's word for the mention of everyone (packages/i18n/src/everyone.ts). */
     mention_everyone: {
       title: "Mention everyone",
@@ -19166,6 +19172,23 @@ export const en = {
         off: "Call recording isn't turned on here.",
       },
     },
+    /** Sending Lodi to a meeting held elsewhere (Google Meet, Teams). */
+    meeting: {
+      forbidden: "Your role can't send Lodi to outside meetings. An admin can allow it in Roles.",
+      off: "Lodi can't join outside meetings here yet.",
+      platformOff: "Lodi can't get into this kind of meeting right now. Try again later.",
+      alreadyThere: "Lodi is already in this meeting.",
+      otherWorkspace:
+        "Lodi is already in this meeting, sent from another workspace. The recap goes to whoever sent it.",
+      notFromHere: "Lodi can't join this meeting from this workspace. Create a new meeting link and send that one.",
+      busy: "Every seat Lodi has is taken right now. Try again in a few minutes.",
+      workspaceFull: "Lodi is in as many meetings as this workspace can have at once. End one to send Lodi here.",
+      callLive: "Lodi is already busy in this conversation. End that one, or send the link in another channel.",
+      dailyLimit: "Lodi asked to join too many meetings for this workspace today. Try again tomorrow.",
+      voiceCapped: "This workspace used its voice time for the month.",
+      linkGone: "Send the meeting's link again.",
+      notSender: "Only who sent Lodi to this meeting can ask again.",
+    },
     /** Linking an outside chat app (ADR 0187). The server's refusals carry no app name, so none is said. */
     surface: {
       off: "Linking chat apps was turned off. Reload to see your settings as they are now.",
@@ -23411,6 +23434,11 @@ export const en = {
         settingReplyStyle: "Adjusted how it replies",
         settingVoice: "Changed its voice",
         sharingScreen: "Changed its screen sharing in the call",
+        joiningMeeting: "Went to an outside meeting",
+        leavingMeeting: "Left the outside meeting",
+        speakingInMeeting: "Spoke in the outside meeting",
+        showingInMeeting: "Changed what the outside meeting sees",
+        answeringMeetingAsk: "Passed on an answer to the outside meeting",
         invitingToCall: "Called someone into the call",
         settingCommitLine: "Adjusted the agents' line on commits",
         sendingFeedback: "Asked to send feedback",
@@ -23547,6 +23575,11 @@ export const en = {
       settingReplyStyle: "adjusting how it replies",
       settingVoice: "changing its voice",
       sharingScreen: "changing its screen sharing in the call",
+      joiningMeeting: "going to an outside meeting",
+      leavingMeeting: "leaving the outside meeting",
+      speakingInMeeting: "speaking in the outside meeting",
+      showingInMeeting: "changing what the outside meeting sees",
+      answeringMeetingAsk: "passing on an answer to the outside meeting",
       invitingToCall: "calling someone into the call",
       settingCommitLine: "adjusting the agents' line on commits",
       sendingFeedback: "preparing feedback",
@@ -23634,6 +23667,8 @@ export const en = {
       call_recap: "Call recap: {{name}}",
       /** The right hand's card for a call's recording (its video, when saved, is under it); also the video file's title. */
       call_recording: "Call recording: {{name}}",
+      /** Lodi's own card as it goes to a Google Meet or Teams meeting: the card under it says how it is going. */
+      call_meeting: "{{name}}: outside meeting",
       /** The right hand, once per call, when the workspace used its voice time for the month (ADR 0298). */
       call_voice_capped:
         "Voice time for this month is used up. Agents in this call still listen, take notes and answer here in the chat. Voice comes back on {{date}}.",
@@ -23892,6 +23927,8 @@ export const en = {
        * database). {{name}} is its name.
        */
       surfaceConnected: "{{name}} is connected. Nothing you typed there went through this chat.",
+      /** On an outside chat: how an outside meeting goes, one of `callMeeting`'s lines in the person's language. */
+      surfaceMeeting: "{{line}}",
       /** Older messages only: a run no longer stands in for a reply the model didn't write. */
       done: "Done.",
       /** What a run changed, when the model wrote no reply (its last call ended with no words). */
@@ -29465,6 +29502,15 @@ export const en = {
         provider: "The AI I work with isn't answering right now. I'll do this as soon as it's back.",
       },
     },
+    /** Written once by the agent in the chat of a meeting held elsewhere, as it is let in; people from outside read it. */
+    outside: {
+      /** 400 characters at most with a 40-character `sender`. `name`: the agent's; `sender`: the first name of who sent it. */
+      hello:
+        'Hi, I\'m {{name}}, an AI, here for {{sender}}. I hear this meeting and write {{sender}} a summary of it. I stay quiet unless you call me: say "{{name}}" and ask. To send me away, say "{{name}}, leave the meeting".',
+      /** The same when that name isn't known. */
+      helloNoSender:
+        'Hi, I\'m {{name}}, an AI. I hear this meeting and write a summary of it for who sent me. I stay quiet unless you call me: say "{{name}}" and ask. To send me away, say "{{name}}, leave the meeting".',
+    },
     /** The call bar's record button, and the same while it records. */
     record: "Record",
     stopRecording: "Stop recording",
@@ -29507,6 +29553,73 @@ export const en = {
       disk: "The recording server ran out of room before the video was saved.",
       storage: "This workspace's file storage refused the video.",
       other: "The video couldn't be saved.",
+    },
+  },
+  /** Lodi in a meeting held elsewhere (Google Meet, Teams): its card in the conversation it was sent from. */
+  callMeeting: {
+    starting: "Lodi is on the way",
+    waiting: "Lodi is asking to join. The host has to let Lodi in.",
+    /** Under both of the above, for who hosts. The quoted words are Google Meet's own; "Lodi AI" is Lodi's name there. */
+    admitMeet: "In Meet, open People. Under “With potential risks”, press ⋮ beside Lodi AI, then Admit entry.",
+    /** The same in Teams: people wait in its lobby, in one of two lists. */
+    admitTeams: "In Teams, admit Lodi AI from the lobby. Look under “Suspected threats” too.",
+    in: "Lodi is in the meeting",
+    /** What people in the meeting are shown now: `screenOf`, a file's title, or `aFile`. */
+    sees: "The meeting sees <b>{{what}}</b>",
+    screenOf: "{{name}}'s screen",
+    /** A file the reader may not open. */
+    aFile: "a file",
+    stopShowing: "Stop showing",
+    /**
+     * Something asked aloud in the meeting that waits for who sent Lodi there. {{words}} are a stranger's, whole. The two
+     * buttons under it are `doIt` and `notNow`; on an outside chat, which has none, `answerAsk` follows it instead.
+     */
+    asked: "Someone in the meeting asked: “{{words}}”",
+    doIt: "Do it",
+    notNow: "Not now",
+    answerAsk: "Answer “Do it” or “Not now”.",
+    /** In place of `doIt`, for something long. */
+    askLong: "This one is too long to do with one press. Write to Lodi what you want done.",
+    /** Beside a refusal: opens the conversation where Lodi is busy, or that meeting's card. */
+    openIt: "Open it",
+    askAgain: "Ask again",
+    anotherLink: "Send another link",
+    seeRecap: "See the recap",
+    copySetting: "Copy the setting's name",
+    /** After "Lodi can't get into Google Meet right now", where the other one is offered. */
+    otherWorks: "A {{platform}} link works.",
+    /** Why Lodi is out of the meeting. `other`: a reason this version doesn't know. */
+    ended: {
+      not_admitted: "Nobody let Lodi in",
+      refused_by_host: "The host said no",
+      refused_by_platform: "{{platform}} turned Lodi away before the host saw anything",
+      sign_in_needed: "This meeting only lets in people who are signed in, so Lodi couldn't join",
+      check_needed: "This meeting asked for a check only a person can do, so Lodi left",
+      bots_blocked: "This company doesn't let AI guests in. Their Teams admin can change that.",
+      removed: "Lodi was removed",
+      meeting_ended: "The meeting ended",
+      asked_to_leave: "Lodi was asked to leave",
+      alone: "Everyone left, so Lodi did too",
+      quiet: "Nobody spoke for a while, so Lodi left",
+      time_limit: "Lodi left after 3 hours",
+      lost: "Lodi lost the connection",
+      page_changed: "Lodi can't get into {{platform}} right now. We're on it.",
+      left: "Lodi left the meeting",
+      canceled: "Canceled before Lodi got in",
+      other: "Lodi is out of the meeting",
+    },
+    /** In a recap's facts: the call was a meeting held elsewhere. */
+    outside: "Outside meeting",
+    /** Where the conversation's call button is off, while Lodi is in a meeting from here. */
+    busy: "Lodi is in an outside meeting from here",
+    /** What people in the meeting see, played into it by Lodi's guest. */
+    view: {
+      /** Written on Lodi's camera the whole time, for whoever comes late. */
+      camera: "{{name}} · AI · listening",
+      /** Beside a file's title: the agent changing it now. */
+      editing: "{{name}} is editing",
+      /** In place of an agent's screen while it works on something people there may not see. */
+      busy: "{{name}} is busy with something else",
     },
   },
   /** The recap card posted when a call with an agent ends, and its panel. */

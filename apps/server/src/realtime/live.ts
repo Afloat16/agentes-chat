@@ -15,15 +15,15 @@ import {
   closesWorkspace,
   ForbiddenError,
   getMembership,
+  hiddenView,
   type LiveDocs,
   type LiveSession,
   liveFileAccess,
+  MEETING_CHANGED,
   NotFoundError,
   type OrgEvent,
   RECORDER_STOP,
   readRefusal,
-  recorderAuth,
-  recorderFile,
   UnauthorizedError,
 } from "@agenteschat/engine";
 import { LIVE_LIMITS } from "@agenteschat/live";
@@ -63,9 +63,9 @@ import { personUpgrade, UUID } from "./ws";
  *   every `accessRecheckMs` and soon after the person leaves the workspace or the file's conversation, the file is
  *   shared differently, moves, goes to the trash or comes back, or the workspace closes: the mode changes in place
  *   (`live.mode`) or the socket closes 4403 / 4404.
- * - A call's recording view names `agentes.recorder` and the recording's secret as its subprotocols, and gets the file
- *   an agent shows in that call, read-only, while it is shown (`recorderFile`). Nobody sees it there, and it sees the
- *   agents in the file, never its people.
+ * - A hidden view (a call's recording, an outside meeting's page) names `agentes.recorder` and its secret as its
+ *   subprotocols, and gets the file it shows, read-only, while it is shown (`hiddenView`). Nobody sees it there, and it
+ *   sees the agents in the file, never its people.
  * - The server pings every `pingMs` (proxies drop idle sockets). Close codes are `LIVE_CLOSE`'s: the apps reconnect
  *   after any but 4403 and 4404.
  */
@@ -98,10 +98,10 @@ export interface LiveSocketData {
   kind: "live";
   orgId: string;
   fileId: string;
-  /** Who it is (`recorder:<recording>` for a recording's view). */
+  /** Who it is (`recorder:<recording>` or `meeting:<meeting>` for a hidden view). */
   userId: string;
   sessionToken: string;
-  /** A recording's view of the file: its secret, the call that shows it, and when the stage last had it. */
+  /** A hidden view of the file: its secret, the call that shows it, and when it was last on show. */
   view: { token: string; callId: string; channelId: string; shownAt: number } | null;
   /** Bytes go as base64 text frames (`text=1`, the phone). */
   text: boolean;
@@ -204,7 +204,7 @@ function fromBase64(text: string): Uint8Array | null {
 const toBase64 = (bytes: Uint8Array) =>
   Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
 
-/** A recording that is over gives its view nothing; anything else that failed is ours to say. */
+/** A recording or a meeting that is over gives its view nothing; anything else that failed is ours to say. */
 const overIsNull = (error: unknown) => {
   if (error instanceof UnauthorizedError) return null;
   throw error;
@@ -291,7 +291,7 @@ export function createLiveSockets(deps: LiveSocketDeps) {
     const check = (async () => {
       try {
         if (d.view) {
-          await recorderAuth({ db: deps.db }, d.view.token);
+          await hiddenView({ db: deps.db }, d.view.token);
           d.sessionValidatedAt = Date.now();
           return !d.ended;
         }
@@ -304,7 +304,7 @@ export function createLiveSockets(deps: LiveSocketDeps) {
         d.sessionValidatedAt = Date.now();
         return !d.ended;
       } catch (error) {
-        if (error instanceof UnauthorizedError) shut(ws, LIVE_CLOSE.forbidden, "recording over");
+        if (error instanceof UnauthorizedError) shut(ws, LIVE_CLOSE.forbidden, "view over");
         else shut(ws, LIVE_CLOSE.internal, "session unavailable");
         return false;
       }
@@ -366,13 +366,13 @@ export function createLiveSockets(deps: LiveSocketDeps) {
     }, limits.eventRecheckMs);
   }
 
-  /** What access gives now: the person's own, or a recording's view of the file its call shows. */
+  /** What access gives now: the person's own, or a hidden view's of the file it shows. */
   async function accessOf(d: LiveSocketData) {
     if (!d.view) return liveFileAccess(deps.artifacts, { type: "person", userId: d.userId }, d.orgId, d.fileId);
     const lingering = Date.now() - d.view.shownAt < limits.viewLingerMs;
-    const seen = await recorderFile({ db: deps.db }, d.view.token, d.fileId, { lingering }).catch(overIsNull);
-    if (seen?.call.stageFileId === d.fileId) d.view.shownAt = Date.now();
-    return seen?.file ?? null;
+    const view = await hiddenView({ db: deps.db }, d.view.token).catch(overIsNull);
+    if (view?.fileId === d.fileId) d.view.shownAt = Date.now();
+    return view ? await view.file(d.fileId, { lingering }) : null;
   }
 
   /**
@@ -498,14 +498,14 @@ export function createLiveSockets(deps: LiveSocketDeps) {
     watchChannel(ws, d.channelId);
     const { view } = d;
     if (!view) return;
-    // The call's stage moved on, the call ended, or its recording stopped.
+    // The call's stage moved on, the call ended, its recording stopped, or its meeting is shown something else.
     d.listeners.push(
       deps.pubsub.subscribe(channelTopic(view.channelId), (event) => {
         if (event.type.startsWith("call.") && (event.call as { id?: unknown } | undefined)?.id === view.callId)
           soon(ws);
       }),
       deps.pubsub.subscribe(recorderTopic(view.callId), (event) => {
-        if (event.type === RECORDER_STOP) soon(ws);
+        if (event.type === RECORDER_STOP || event.type === MEETING_CHANGED) soon(ws);
       }),
     );
   }
@@ -580,7 +580,7 @@ export function createLiveSockets(deps: LiveSocketDeps) {
   /** A frame of bytes for the document: it waits its turn behind those before it. */
   function enqueue(ws: Socket, frame: Uint8Array) {
     const d = ws.data;
-    // A recording's view is nobody in the file.
+    // A hidden view is nobody in the file.
     if (d.view && frame[0] === MSG_AWARENESS) return;
     if (d.waiting + frame.byteLength > limits.waitingBytes) return shut(ws, LIVE_CLOSE.tooMany, "too much input");
     d.queue.push(frame);
@@ -632,13 +632,13 @@ export function createLiveSockets(deps: LiveSocketDeps) {
     if (!(await requestOriginAllowed(deps.db, origins, req.headers))) {
       return new Response("Cross-origin WebSocket refused", { status: 403 });
     }
-    const seen = await recorderFile({ db: deps.db }, token, fileId).catch(overIsNull);
-    if (!seen || seen.call.orgId !== orgId) return new Response("This recording can't open that", { status: 403 });
+    const seen = await hiddenView({ db: deps.db }, token).catch(overIsNull);
+    if (!seen || seen.call.orgId !== orgId) return new Response("This view can't open that", { status: 403 });
     return {
-      userId: `recorder:${seen.recording.id}`,
+      userId: seen.viewer,
       sessionToken: "",
       view: { token, callId: seen.call.id, channelId: seen.call.channelId, shownAt: Date.now() },
-      access: async () => seen.file,
+      access: () => seen.file(fileId),
     };
   }
 

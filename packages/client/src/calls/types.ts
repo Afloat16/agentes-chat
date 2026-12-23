@@ -66,6 +66,8 @@ export interface CallView {
   work?: CallWork | null;
   /** The call's recording going on now (absent from a server from before: none). */
   recording?: CallViewRecording | null;
+  /** The call is this outside meeting (`CallMeetingCard`): people only watch it. Null, or absent from an older server: none. */
+  meetingId?: string | null;
 }
 
 /** Someone in a live call (`GET …/calls/presence`): `channelId` only for a channel I read or may join, never a DM. */
@@ -234,9 +236,62 @@ export interface CallRecapCard {
   state: CallRecapState;
   /** The call's recordings, each its own card in the conversation (absent from a server from before). */
   recordings?: { recordingId: string; messageId: string; artifactId: string | null; durationMs: number | null }[];
+  /** Of a meeting held elsewhere, with people from outside. */
+  outside?: boolean;
 }
 
 export type CallRecapState = "writing" | "posted" | "tasks_made" | "failed";
+
+export type MeetingPlatform = "meet" | "teams";
+/** Lodi is on the way, asks its host to be let in, is in the meeting, or is out of it (`reason`). */
+export const MEETING_STATES = ["starting", "waiting", "in", "ended"] as const;
+export type MeetingState = (typeof MEETING_STATES)[number];
+/** Why Lodi is out of a meeting. Mirrors `MeetingReason` in packages/db/src/schema/call-meetings.ts. */
+export const MEETING_REASONS = [
+  "not_admitted",
+  "refused_by_host",
+  "refused_by_platform",
+  "sign_in_needed",
+  "check_needed",
+  "bots_blocked",
+  "removed",
+  "meeting_ended",
+  "asked_to_leave",
+  "alone",
+  "quiet",
+  "time_limit",
+  "lost",
+  "page_changed",
+  "left",
+] as const;
+export type MeetingReason = (typeof MEETING_REASONS)[number];
+
+/** Lodi in a meeting held elsewhere: `meta.callMeeting` of its card's message, and what the meetings routes answer. */
+export interface CallMeetingCard {
+  v: 1;
+  meetingId: string;
+  callId: string;
+  /** Lodi, as an agent of this workspace. */
+  agentId: string;
+  /** Who sent Lodi there; null: gone since. */
+  byUserId: string | null;
+  platform: MeetingPlatform;
+  state: MeetingState;
+  /** Why it ended; null until then, or for a reason newer than this build. */
+  reason: MeetingReason | null;
+  /** What people in the meeting see now: a file, or an agent's screen (`id` is that agent's). */
+  shown: { kind: "file" | "screen"; id: string } | null;
+  /** What people there asked aloud that waits for `byUserId`'s yes or no (`decideMeetingAsk`), oldest first. */
+  asks: { id: string; text: string; at: string }[];
+  startedAt: string;
+  /** When `state` last changed: a wait's clock starts here. */
+  stateAt: string;
+  /** When Lodi got in: the meeting's clock starts here. */
+  joinedAt: string | null;
+  endedAt: string | null;
+  /** Until when `byUserId` may ask again with one press (`meetingAgain`); null: this end offers no such thing. */
+  againUntil: string | null;
+}
 
 /** A recording's life: the recorder is starting, it records, the file is being saved, saved, or it failed. */
 export type CallRecordingState = "starting" | "recording" | "processing" | "ready" | "failed";
@@ -323,6 +378,20 @@ export interface RecorderSession {
   join: CallJoin;
 }
 
+/** An agent as people in an outside meeting see it. */
+export type MeetingAgent = Pick<RecorderAgent, "id" | "name" | "appearance">;
+
+/** What an outside meeting's page loads (`GET /api/meeting/v1/session`), with its meeting's token. */
+export interface MeetingSession {
+  orgId: string;
+  /** Who the page is in the call's media: it sends the meeting's sound and hears agents. */
+  identity: string;
+  meeting: CallMeetingCard;
+  locale: string;
+  agent: MeetingAgent & { camera: { scene: string } };
+  join: CallJoin;
+}
+
 /** Channel events about the channel's call. */
 export const CALL_CHANNEL_EVENTS = ["call.started", "call.updated", "call.ended"] as const;
 /** User events: a call rings me, or stopped ringing me. */
@@ -334,6 +403,8 @@ export const CALL_RECAP_UPDATED = "call_recap.updated";
 export const CALL_RECORDING = "call.recording";
 /** Channel event: a recording card's message changed (`{ messageId, recording }`). */
 export const CALL_RECORDING_UPDATED = "call_recording.updated";
+/** Channel event: an outside meeting's card changed (`{ messageId, meeting }`). */
+export const CALL_MEETING_UPDATED = "call_meeting.updated";
 /** Org broadcast, id-free: some call started, changed or ended (the sidebar's rosters ask again). */
 export const CALLS_CHANGED = "calls.changed";
 

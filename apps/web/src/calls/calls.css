@@ -976,12 +976,45 @@
   display: none;
 }
 
-.call-recap {
+.call-recap,
+.call-meeting {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   max-width: var(--msg-card-w);
   margin-top: var(--space-2);
+}
+
+/* An outside meeting's card: where Lodi is and its clock on one line, then what the host does, what is shown. */
+.call-meeting__state {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.call-meeting :is(.call-meeting__state > p, .call-meeting__how, .call-meeting__shown, .call-meeting__ask > p) {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.call-meeting__how {
+  color: var(--ink2);
+}
+/* Something asked there, whole, with its own two answers: apart from what the meeting itself offers under it. */
+.call-meeting__ask {
+  display: grid;
+  gap: var(--space-2);
+}
+.call-meeting__screen {
+  position: relative;
+  width: min(320px, 100%);
+  aspect-ratio: var(--screen-shape, 1280 / 900);
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--sunken);
+}
+.call-meeting__screen > .call-agent-screen {
+  height: 100%;
 }
 
 /* A recording's card: the recap's width, a 16:9 box held in every state (saving, the video, why it failed). */

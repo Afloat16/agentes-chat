@@ -3533,6 +3533,7 @@
     "channelDescription": "Quelqu'un vous appelle",
     "recap": {
       "title": "Compte rendu de l'appel",
+      "outside": "Réunion externe",
       "meta_one": "{{count}} minute · {{people}} dans l'appel",
       "meta_many": "{{count}} minutes · {{people}} dans l'appel",
       "meta_other": "{{count}} minutes · {{people}} dans l'appel",
@@ -3592,6 +3593,46 @@
         "upload": "La vidéo n’a pas pu être sauvegardée dans le Drive.",
         "disk": "Le serveur d’enregistrement n’avait plus d’espace, cet appel n’a donc pas de vidéo.",
         "storage": "Le stockage de fichiers du workspace a refusé la vidéo. Un admin peut le vérifier dans Réglages › Stockage."
+      }
+    },
+    "meeting": {
+      "starting": "Lodi arrive",
+      "waiting": "Lodi demande à entrer. L'organisateur doit accepter.",
+      "admit": {
+        "meet": "Dans Meet, ouvre la liste des participants. Dans la partie des risques possibles, appuie sur ⋮ à côté de Lodi AI, puis accepte l'entrée.",
+        "teams": "Dans Teams, ouvre la liste des participants et accepte Lodi AI. Regarde aussi parmi les menaces possibles."
+      },
+      "in": "Lodi est dans la réunion",
+      "sees": {
+        "file": "La réunion voit « {{title}} »",
+        "someFile": "La réunion voit un fichier",
+        "screen": "La réunion voit l'écran de {{name}}",
+        "someScreen": "La réunion voit l'écran d'un agent"
+      },
+      "stopShowing": "Ne plus montrer",
+      "again": "Redemander",
+      "otherLink": "Envoyer un autre lien",
+      "sameLink": "Renvoyer le lien",
+      "copySetting": "Copier le nom du réglage",
+      "otherWorks": "Un lien {{place}} fonctionne.",
+      "ended": {
+        "not_admitted": "Personne n'a laissé entrer Lodi",
+        "refused_by_host": "L'organisateur a refusé",
+        "refused_by_platform": "{{place}} a refusé Lodi avant que l'organisateur ne voie quoi que ce soit",
+        "sign_in_needed": "Cette réunion n'accepte que les personnes connectées à un compte, donc Lodi ne peut pas la rejoindre",
+        "check_needed": "Cette réunion a demandé une vérification que seule une personne peut faire, donc Lodi est parti",
+        "bots_blocked": "Cette entreprise n'accepte pas les invités IA. Son administrateur Teams peut changer cela.",
+        "removed": "Lodi a été retiré de la réunion",
+        "meeting_ended": "La réunion est terminée",
+        "asked_to_leave": "On a demandé à Lodi de partir",
+        "alone": "Tout le monde est parti, donc Lodi aussi",
+        "quiet": "Personne n'a parlé pendant 15 minutes, donc Lodi est parti",
+        "time_limit": "Lodi est parti après 3 heures",
+        "lost": "Lodi a perdu la connexion",
+        "page_changed": "Lodi n'a pas pu entrer dans {{place}}. Nous nous en occupons.",
+        "left": "Lodi a quitté la réunion",
+        "canceled": "Lodi a cessé de demander à entrer",
+        "other": "Lodi n'est plus dans la réunion"
       }
     },
     "voice": {

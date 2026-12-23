@@ -110,6 +110,7 @@ const PLAIN = [
   "features/agents/ImportAgents.tsx: EXPORT_PROMPT",
   "features/ai/ConnectAiSteps.tsx: way.command",
   "features/browser/BrowserCard.tsx: text",
+  "features/calls/MeetingCard.tsx: TEAMS_BOTS_SETTING",
   "features/chat/CodeCard.tsx: text",
   "features/chat/TableCard.tsx: tsvOf(table)",
   "features/chat/sheets.tsx: text",

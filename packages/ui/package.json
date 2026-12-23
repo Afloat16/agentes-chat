@@ -58,6 +58,7 @@
     "./format": "./src/format.ts",
     "./markdown": "./src/markdown.ts",
     "./media-grid": "./src/media-grid.ts",
+    "./meeting-link": "./src/meeting-link.ts",
     "./names": "./src/names.ts",
     "./org-logo": "./src/org-logo.ts",
     "./plan-state": "./src/plan-state.ts",

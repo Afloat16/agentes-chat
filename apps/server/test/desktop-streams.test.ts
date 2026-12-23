@@ -17,6 +17,7 @@ import type { DesktopSessions } from "../runner/desktop-session";
 import { DataSockets } from "../runner/streams";
 import { type SpawnPty, Terminals } from "../runner/terminal";
 import { checkDesktop, signInForDesktop } from "../scripts/smoke-desktop";
+import { RECORDER_PROTOCOL } from "../src/realtime/streams";
 import {
   type Browser,
   browser,
@@ -472,6 +473,66 @@ test("signing out stops terminal input on its next frame and closes an idle desk
   expect(runner.data.map((link) => link.closed)).toEqual([STREAM_CLOSE.forbidden, STREAM_CLOSE.forbidden]);
   runner.ws.close();
 }, 30_000);
+
+test("a screen shown to an outside meeting closes at once as anyone takes control, and within seconds of the agent's turn to private work", async () => {
+  const { owner, org, machine } = await seeded();
+  const runner = await connectRunner(machine.token);
+  const [user] = await t.db.select({ id: schema.users.id }).from(schema.users);
+  const [channel] = await t.db.select({ id: schema.channels.id }).from(schema.channels);
+  if (!user || !channel) throw new Error("no channel");
+  const id = crypto.randomUUID();
+  const callId = crypto.randomUUID();
+  const token = `${id}.${"x".repeat(40)}`;
+  await t.db.insert(schema.calls).values({ id: callId, orgId: org.orgId, channelId: channel.id });
+  await t.db.insert(schema.callMeetings).values({
+    id,
+    orgId: org.orgId,
+    callId,
+    agentId: org.agentId,
+    byUserId: user.id,
+    platform: "meet",
+    state: "in",
+    tokenHash: new Bun.CryptoHasher("sha256").update(token).digest("hex"),
+    shownAgentId: org.agentId,
+    mayShow: [{ kind: "screen", id: org.agentId, by: user.id }],
+  });
+  const watch = async (nth: number) => {
+    const socket = new WebSocket(`${base()}/api/desktop?orgId=${org.orgId}&agentId=${org.agentId}&mode=watch`, {
+      headers: { origin: ORIGIN, "sec-websocket-protocol": `${RECORDER_PROTOCOL}, ${token}` },
+    } as unknown as string[]);
+    const closed = new Promise<number>((resolve) => socket.addEventListener("close", (e) => resolve(e.code)));
+    await until(() => runner.data[nth]?.ready === true, "the data socket");
+    return closed;
+  };
+  const first = watch(0);
+  await until(() => runner.data[0]?.ready === true, "the data socket");
+  // In no call, and still its computer keeps its browser's other tabs out of the picture.
+  expect(runner.opened[0]).toMatchObject({ inCall: true });
+  // Taken from the meeting's own call, by who allowed the screen: people there would go on watching, strangers don't.
+  await t.db.insert(schema.callParticipants).values([
+    { orgId: org.orgId, callId, kind: "person", userId: user.id, state: "in" },
+    { orgId: org.orgId, callId, kind: "agent", agentId: org.agentId, state: "in" },
+  ]);
+  const api = (path: string, json: object) => owner(`/api/app/organizations/${org.orgId}${path}`, { json });
+  const taken = await api(`/agents/${org.agentId}/desktop/takeover`, { callId });
+  expect(await first).toBe(STREAM_CLOSE.hidden);
+  await api(`/browser/handoffs/${((await taken.json()) as { id: string }).id}/done`, {});
+  await t.db.delete(schema.callParticipants).where(eq(schema.callParticipants.callId, callId));
+  const closed = watch(1);
+  await until(() => runner.data[1]?.ready === true, "the data socket");
+  await t.db.insert(schema.agentRuns).values({
+    orgId: org.orgId,
+    agentId: org.agentId,
+    channelId: crypto.randomUUID(),
+    threadRootId: crypto.randomUUID(),
+    triggerMessageId: crypto.randomUUID(),
+    trigger: "mention",
+    hop: 1,
+    status: "running",
+  });
+  expect(await Promise.race([closed, Bun.sleep(6_000).then(() => -1)])).toBe(STREAM_CLOSE.forbidden);
+  runner.ws.close();
+}, 15_000);
 
 test("a terminal: the resize reaches the computer and the shell's exit the person; only who paired it opens one", async () => {
   const { owner, machine, terminal, invite } = await seeded();

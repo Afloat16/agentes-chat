@@ -3400,6 +3400,7 @@
     "channelDescription": "Iemand belt je",
     "recap": {
       "title": "Samenvatting van het gesprek",
+      "outside": "Externe vergadering",
       "meta_one": "{{count}} minuut · {{people}} in het gesprek",
       "meta_other": "{{count}} minuten · {{people}} in het gesprek",
       "minutes_one": "{{count}} minuut",
@@ -3455,6 +3456,46 @@
         "upload": "De video kon niet in de Drive worden bewaard.",
         "disk": "De opnameserver had geen ruimte meer, dus dit gesprek heeft geen video.",
         "storage": "De bestandsopslag van de workspace heeft de video geweigerd. Een admin kan dit controleren in Instellingen › Opslag."
+      }
+    },
+    "meeting": {
+      "starting": "Lodi is onderweg",
+      "waiting": "Lodi vraagt om mee te doen. De host moet Lodi binnenlaten.",
+      "admit": {
+        "meet": "Open in Meet de deelnemerslijst. Tik bij de mogelijke risico's op ⋮ naast Lodi AI en laat Lodi binnen.",
+        "teams": "Open in Teams de deelnemerslijst en laat Lodi AI binnen. Kijk ook bij de mogelijke bedreigingen."
+      },
+      "in": "Lodi is in de vergadering",
+      "sees": {
+        "file": "De vergadering ziet ‘{{title}}’",
+        "someFile": "De vergadering ziet een bestand",
+        "screen": "De vergadering ziet het scherm van {{name}}",
+        "someScreen": "De vergadering ziet het scherm van een agent"
+      },
+      "stopShowing": "Stoppen met tonen",
+      "again": "Opnieuw vragen",
+      "otherLink": "Een andere link sturen",
+      "sameLink": "De link opnieuw sturen",
+      "copySetting": "Naam van de instelling kopiëren",
+      "otherWorks": "Een link van {{place}} werkt.",
+      "ended": {
+        "not_admitted": "Niemand heeft Lodi binnengelaten",
+        "refused_by_host": "De host heeft geweigerd",
+        "refused_by_platform": "{{place}} heeft Lodi geweigerd voordat de host iets zag",
+        "sign_in_needed": "Deze vergadering laat alleen mensen binnen die zijn ingelogd, dus Lodi kan niet meedoen",
+        "check_needed": "Deze vergadering vroeg om een controle die alleen een mens kan doen, dus Lodi is weggegaan",
+        "bots_blocked": "Dit bedrijf laat geen AI-gasten toe. De Teams-beheerder daar kan dat wijzigen.",
+        "removed": "Lodi is uit de vergadering verwijderd",
+        "meeting_ended": "De vergadering is afgelopen",
+        "asked_to_leave": "Lodi is gevraagd om weg te gaan",
+        "alone": "Iedereen is weg, dus Lodi ook",
+        "quiet": "Er is 15 minuten niet gesproken, dus Lodi is weggegaan",
+        "time_limit": "Lodi is na 3 uur weggegaan",
+        "lost": "Lodi is de verbinding kwijt",
+        "page_changed": "Lodi kwam niet binnen in {{place}}. We zijn ermee bezig.",
+        "left": "Lodi heeft de vergadering verlaten",
+        "canceled": "Lodi vraagt niet meer om mee te doen",
+        "other": "Lodi is niet meer in de vergadering"
       }
     },
     "voice": {

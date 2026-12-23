@@ -135,7 +135,12 @@ export function joinLineOf(meta: Meta): JoinLine | null {
 }
 
 /** What the server posts in its own words, whoever is stored as its author: the workspace speaking, not a voice. */
-const SYSTEM_BODIES: ReadonlySet<unknown> = new Set(["call_recap", "call_recording", "call_voice_capped"]);
+const SYSTEM_BODIES: ReadonlySet<unknown> = new Set([
+  "call_recap",
+  "call_recording",
+  "call_meeting",
+  "call_voice_capped",
+]);
 
 /**
  * A line the workspace posts itself (a call's recap or recording, the month's voice time used up): drawn with no sender, no face,

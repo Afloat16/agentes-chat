@@ -134,6 +134,11 @@
               "voice": {
                 "type": "string",
                 "enum": ["on", "capped"]
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "Why it left. `asked_to_leave`: someone in the call told it to go, which ends an outside meeting."
               }
             },
             "required": ["id", "type", "callId", "agentId", "state", "voice"]
@@ -496,6 +501,132 @@
             },
             "required": ["id", "type", "callId", "recordingId", "state"],
             "description": "A recording the service films: `recording` once filming began, `stopped` when filming ended by itself (the view saw the call end, the length limit, or the recorder broke; the file still uploads), `uploaded` once the video is in the bucket (`POST /recordings/{id}/upload`), `failed` with why. A state never goes back."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "type": {
+                "type": "string",
+                "enum": ["seat"]
+              },
+              "callId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "seatId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["starting", "waiting", "in", "ended"]
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "not_admitted",
+                  "refused_by_host",
+                  "refused_by_platform",
+                  "sign_in_needed",
+                  "check_needed",
+                  "bots_blocked",
+                  "removed",
+                  "meeting_ended",
+                  "asked_to_leave",
+                  "alone",
+                  "quiet",
+                  "time_limit",
+                  "lost",
+                  "page_changed",
+                  "left"
+                ]
+              },
+              "at": {
+                "type": "string",
+                "maxLength": 40
+              }
+            },
+            "required": ["id", "type", "callId", "seatId", "state", "at"],
+            "description": "A guest in an outside meeting (`seatId`): `waiting` to be let in, `in` it, or `ended` with why. A state never goes back."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "type": {
+                "type": "string",
+                "enum": ["seat_speakers"]
+              },
+              "callId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "seatId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "string",
+                      "maxLength": 40
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 80
+                    }
+                  },
+                  "required": ["at", "name"]
+                },
+                "maxItems": 200
+              }
+            },
+            "required": ["id", "type", "callId", "seatId", "items"],
+            "description": "Who the meeting's page shows as speaking, as strangers typed it. Accepted and not kept yet."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "type": {
+                "type": "string",
+                "enum": ["seat_ask"]
+              },
+              "callId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "seatId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "at": {
+                "type": "string",
+                "maxLength": 40
+              }
+            },
+            "required": ["id", "type", "callId", "seatId", "text", "at"],
+            "description": "What someone in the meeting asked for beyond talk, as said there: who sent the agent decides it on the meeting's card. The newest 5 wait."
           }
         ]
       },
@@ -912,6 +1043,49 @@
               "required": ["identity", "text", "at"]
             },
             "maxItems": 20
+          },
+          "outside": {
+            "type": "object",
+            "properties": {
+              "sender": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The first name of who sent it; empty: gone since."
+              },
+              "language": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "brief": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 20000
+                    }
+                  },
+                  "required": ["title", "text"]
+                },
+                "maxItems": 5
+              },
+              "asks": {
+                "type": "boolean",
+                "enum": [true],
+                "description": "What the agent can't answer there goes to who sent it: say so, and send it as `seat_ask`."
+              }
+            },
+            "required": ["sender", "language", "brief", "files", "asks"],
+            "description": "The call is a meeting with people from outside: all the agent knows there is this, its name and its role; every field about the workspace is empty. Anyone there may ask for any of it."
           }
         },
         "required": ["call", "agent", "org", "roster", "names", "recentChat"]

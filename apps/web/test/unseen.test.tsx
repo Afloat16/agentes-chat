@@ -3,9 +3,10 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { DesktopViewState, RecorderHandle } from "@agenteschat/client";
+import type { DesktopViewState, MeetingHandle, RecorderHandle } from "@agenteschat/client";
 import { act, cleanup, render } from "@testing-library/react";
 import { onUnseen } from "../src/lib/unseen";
+import "../src/meeting/handle";
 import { pageSight } from "./unseen";
 
 let say: (state: DesktopViewState) => void = () => {};
@@ -35,6 +36,7 @@ afterEach(() => {
   cleanup();
   page.restore();
   window.__agentesRecorder = undefined;
+  window.__agentesMeeting = undefined;
 });
 
 test("unseen after a while with the page hidden, seen at once; a quick look elsewhere says nothing", async () => {
@@ -54,12 +56,15 @@ test("unseen after a while with the page hidden, seen at once; a quick look else
   expect(said).toEqual([true, false]);
 });
 
-test("a window of its own and a page being recorded are always seen", async () => {
+test("a window of its own and a page filmed for a recording or an outside meeting are always seen", async () => {
   const said: boolean[] = [];
   const cb = (unseen: boolean) => said.push(unseen);
   const popped = document.implementation.createHTMLDocument();
   const offs = [onUnseen(popped.body, cb)];
   window.__agentesRecorder = { token: "t" } as RecorderHandle;
+  offs.push(onUnseen(document.body, cb));
+  window.__agentesRecorder = undefined;
+  window.__agentesMeeting = { token: "t" } as MeetingHandle;
   offs.push(onUnseen(document.body, cb));
   await page.hide();
   expect(said).toEqual([]);

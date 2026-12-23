@@ -3533,6 +3533,7 @@
     "channelDescription": "Alguien te está llamando",
     "recap": {
       "title": "Resumen de la llamada",
+      "outside": "Reunión externa",
       "meta_one": "{{count}} minuto · {{people}} en la llamada",
       "meta_many": "{{count}} minutos · {{people}} en la llamada",
       "meta_other": "{{count}} minutos · {{people}} en la llamada",
@@ -3592,6 +3593,46 @@
         "upload": "No se pudo guardar el video en el Drive.",
         "disk": "El servidor de grabación se quedó sin espacio, así que esta llamada no tiene video.",
         "storage": "El almacenamiento de archivos del workspace rechazó el video. Un admin puede revisarlo en Ajustes › Almacenamiento."
+      }
+    },
+    "meeting": {
+      "starting": "Lodi va en camino",
+      "waiting": "Lodi está pidiendo entrar. El anfitrión tiene que dejarle pasar.",
+      "admit": {
+        "meet": "En Meet, abre Personas. En la parte de posibles riesgos, pulsa ⋮ junto a Lodi AI y admite la entrada.",
+        "teams": "En Teams, abre Personas y admite a Lodi AI. Mira también entre las posibles amenazas."
+      },
+      "in": "Lodi está en la reunión",
+      "sees": {
+        "file": "La reunión ve “{{title}}”",
+        "someFile": "La reunión ve un archivo",
+        "screen": "La reunión ve la pantalla de {{name}}",
+        "someScreen": "La reunión ve la pantalla de un agente"
+      },
+      "stopShowing": "Dejar de mostrar",
+      "again": "Pedir de nuevo",
+      "otherLink": "Enviar otro enlace",
+      "sameLink": "Enviar el enlace de nuevo",
+      "copySetting": "Copiar el nombre del ajuste",
+      "otherWorks": "Un enlace de {{place}} funciona.",
+      "ended": {
+        "not_admitted": "Nadie dejó entrar a Lodi",
+        "refused_by_host": "El anfitrión dijo que no",
+        "refused_by_platform": "{{place}} rechazó a Lodi antes de que el anfitrión viera nada",
+        "sign_in_needed": "Esta reunión solo admite a quien ha iniciado sesión, así que Lodi no puede entrar",
+        "check_needed": "Esta reunión pidió una comprobación que solo puede hacer una persona, así que Lodi salió",
+        "bots_blocked": "Esta empresa no admite invitados de IA. Su administrador de Teams puede cambiarlo.",
+        "removed": "Sacaron a Lodi de la reunión",
+        "meeting_ended": "La reunión terminó",
+        "asked_to_leave": "Le pidieron a Lodi que saliera",
+        "alone": "Todos se fueron, así que Lodi también",
+        "quiet": "Nadie habló durante 15 minutos, así que Lodi salió",
+        "time_limit": "Lodi salió después de 3 horas",
+        "lost": "Lodi perdió la conexión",
+        "page_changed": "Lodi no pudo entrar en {{place}}. Ya lo estamos resolviendo.",
+        "left": "Lodi salió de la reunión",
+        "canceled": "Lodi dejó de pedir entrar",
+        "other": "Lodi está fuera de la reunión"
       }
     },
     "voice": {

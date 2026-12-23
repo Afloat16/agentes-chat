@@ -304,6 +304,16 @@ describe("call media through the forwarding unit (web)", () => {
     second.media.disconnect();
   });
 
+  test("another meeting's sound goes out as it is, whatever suppression this device keeps for a person", async () => {
+    localStorage.setItem("agentes.call.audio", JSON.stringify({ noise: "strong" }));
+    const { media } = await join([mic(ME)], { rawSound: true });
+    expect(micAsked).toEqual([
+      { echoCancellation: false, autoGainControl: false, noiseSuppression: false, voiceIsolation: false },
+    ]);
+    expect(filtered).toEqual([]);
+    media.disconnect();
+  });
+
   test("another microphone swaps in place with no new offer; one that won't start leaves the system's, never a dead one", async () => {
     const { server, media } = await join([]);
     const asked = server.requests.length;

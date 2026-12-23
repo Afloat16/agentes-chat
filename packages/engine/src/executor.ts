@@ -8756,6 +8756,7 @@ async function executeRunInner(
         // Asked out loud in a call that still hears it: what is said stays out of the chat (`callAnswer`). One that
         // made changes (their receipts), saved files or memory, needs a switch turned on (its card), or stopped short,
         // is posted for what it shows.
+        const stopped = t.stuck?.endAt !== undefined || !!t.toolOff;
         const answer =
           text && callAsk
             ? await callAnswer(tx, {
@@ -8764,11 +8765,12 @@ async function executeRunInner(
                 text,
                 confidential: ctx.confidential === true,
                 keep:
-                  t.stuck?.endAt !== undefined ||
+                  stopped ||
                   (t.artifacts ?? []).length > 0 ||
                   (t.memoryUpdates ?? []).length > 0 ||
-                  !!t.toolOff ||
                   (await hasUnpostedReceipts(tx, run)),
+                // `code`: a line the server wrote for a run that said nothing.
+                unanswered: stopped || code !== undefined,
               })
             : { say: null, post: text };
         unsaid = answer.say;

@@ -3400,6 +3400,7 @@
     "channelDescription": "Jemand ruft dich an",
     "recap": {
       "title": "Zusammenfassung des Anrufs",
+      "outside": "Externes Meeting",
       "meta_one": "{{count}} Minute · {{people}} im Anruf",
       "meta_other": "{{count}} Minuten · {{people}} im Anruf",
       "minutes_one": "{{count}} Minute",
@@ -3455,6 +3456,46 @@
         "upload": "Das Video konnte nicht im Drive gespeichert werden.",
         "disk": "Auf dem Aufnahmeserver war kein Platz mehr, daher gibt es von diesem Anruf kein Video.",
         "storage": "Der Dateispeicher des Workspace hat das Video abgelehnt. Ein Admin kann ihn unter Einstellungen › Speicher prüfen."
+      }
+    },
+    "meeting": {
+      "starting": "Lodi ist unterwegs",
+      "waiting": "Lodi bittet um Einlass. Der Gastgeber muss Lodi hereinlassen.",
+      "admit": {
+        "meet": "Öffne in Meet die Teilnehmerliste. Tippe bei den möglichen Risiken neben Lodi AI auf ⋮ und lass Lodi herein.",
+        "teams": "Öffne in Teams die Teilnehmerliste und lass Lodi AI herein. Sieh auch bei den möglichen Bedrohungen nach."
+      },
+      "in": "Lodi ist im Meeting",
+      "sees": {
+        "file": "Das Meeting sieht „{{title}}“",
+        "someFile": "Das Meeting sieht eine Datei",
+        "screen": "Das Meeting sieht den Bildschirm von {{name}}",
+        "someScreen": "Das Meeting sieht den Bildschirm eines Agenten"
+      },
+      "stopShowing": "Nicht mehr zeigen",
+      "again": "Noch einmal fragen",
+      "otherLink": "Anderen Link senden",
+      "sameLink": "Link noch einmal senden",
+      "copySetting": "Namen der Einstellung kopieren",
+      "otherWorks": "Ein Link von {{place}} funktioniert.",
+      "ended": {
+        "not_admitted": "Niemand hat Lodi hereingelassen",
+        "refused_by_host": "Der Gastgeber hat abgelehnt",
+        "refused_by_platform": "{{place}} hat Lodi abgewiesen, bevor der Gastgeber etwas gesehen hat",
+        "sign_in_needed": "Dieses Meeting lässt nur angemeldete Personen herein, daher kann Lodi nicht teilnehmen",
+        "check_needed": "Dieses Meeting verlangte eine Prüfung, die nur ein Mensch schafft, daher ist Lodi gegangen",
+        "bots_blocked": "Dieses Unternehmen lässt keine KI-Gäste herein. Der Teams-Admin dort kann das ändern.",
+        "removed": "Lodi wurde aus dem Meeting entfernt",
+        "meeting_ended": "Das Meeting ist beendet",
+        "asked_to_leave": "Lodi wurde gebeten zu gehen",
+        "alone": "Alle sind gegangen, also auch Lodi",
+        "quiet": "15 Minuten lang hat niemand gesprochen, daher ist Lodi gegangen",
+        "time_limit": "Lodi ist nach 3 Stunden gegangen",
+        "lost": "Lodi hat die Verbindung verloren",
+        "page_changed": "Lodi kam nicht in {{place}} hinein. Wir kümmern uns darum.",
+        "left": "Lodi hat das Meeting verlassen",
+        "canceled": "Lodi bittet nicht mehr um Einlass",
+        "other": "Lodi ist nicht mehr im Meeting"
       }
     },
     "voice": {

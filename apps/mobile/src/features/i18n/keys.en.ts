@@ -3797,6 +3797,8 @@ export const featureKeysEn = {
     channelDescription: "Someone calling you",
     recap: {
       title: "Call recap",
+      /** Among a recap's facts: people from outside the workspace were in it. */
+      outside: "Outside meeting",
       meta_one: "{{count}} minute · {{people}} in the call",
       meta_other: "{{count}} minutes · {{people}} in the call",
       minutes_one: "{{count}} minute",
@@ -3856,6 +3858,53 @@ export const featureKeysEn = {
         disk: "The recording server ran out of space, so this call has no video.",
         storage:
           "The workspace's file storage refused the video. An admin can check it in Settings\u00a0›\u00a0Storage.",
+      },
+    },
+    /** Lodi in a Google Meet or Teams meeting ({{place}}) someone sent the link of: its card in the conversation. */
+    meeting: {
+      starting: "Lodi is on the way",
+      waiting: "Lodi is asking to join. The host has to let Lodi in.",
+      /** Where the meeting's host finds Lodi's request. "Lodi AI" is Lodi's name there, never translated. */
+      admit: {
+        meet: "In Meet, open People. Under “With potential risks”, press ⋮ beside Lodi AI, then Admit entry.",
+        teams: "In Teams, open People and admit Lodi AI. Look under “Suspected threats” too.",
+      },
+      in: "Lodi is in the meeting",
+      sees: {
+        file: "The meeting sees “{{title}}”",
+        /** A file this person can't open: its name isn't theirs to read. */
+        someFile: "The meeting sees a file",
+        screen: "The meeting sees {{name}}'s screen",
+        someScreen: "The meeting sees an agent's screen",
+      },
+      stopShowing: "Stop showing",
+      again: "Ask again",
+      otherLink: "Send another link",
+      sameLink: "Send the link again",
+      /** Copies the name of the Teams setting that lets AI guests in. */
+      copySetting: "Copy the setting's name",
+      /** After a place Lodi couldn't get into: the other one does work now. */
+      otherWorks: "A {{place}} link works.",
+      ended: {
+        not_admitted: "Nobody let Lodi in",
+        refused_by_host: "The host said no",
+        refused_by_platform: "{{place}} turned Lodi away before the host saw anything",
+        sign_in_needed: "This meeting only lets in people who are signed in, so Lodi can't join",
+        check_needed: "This meeting asked for a check only a person can do, so Lodi left",
+        bots_blocked: "This company doesn't let AI guests in. Their Teams admin can change that.",
+        removed: "Lodi was removed from the meeting",
+        meeting_ended: "The meeting ended",
+        asked_to_leave: "Lodi was asked to leave",
+        alone: "Everyone left, so Lodi did too",
+        quiet: "Nobody spoke for 15 minutes, so Lodi left",
+        time_limit: "Lodi left after 3 hours",
+        lost: "Lodi lost the connection",
+        page_changed: "Lodi couldn't get into {{place}}. We're on it.",
+        left: "Lodi left the meeting",
+        /** Someone here pressed Cancel before Lodi was let in. */
+        canceled: "Lodi stopped asking to join",
+        /** A cause this version doesn't know. */
+        other: "Lodi is out of the meeting",
       },
     },
     voice: {

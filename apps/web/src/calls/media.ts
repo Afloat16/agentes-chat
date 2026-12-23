@@ -6,6 +6,7 @@ import {
   type MicTrouble,
   micConstraints,
   type NoiseSuppression,
+  RAW_SOUND,
 } from "@agenteschat/client/lib/call-audio";
 import { CALL_BACKGROUND_KEY, type CallBackground, callBackgroundOf } from "@agenteschat/client/lib/call-backgrounds";
 import type { Caption, FaceEvent } from "@agenteschat/client/lib/call-faces";
@@ -94,6 +95,8 @@ export interface CallMediaOptions {
   callId: string;
   /** Me, `u:<userId>`. */
   identity: string;
+  /** What the microphone gives is another meeting's sound, not a person: sent unprocessed (`RAW_SOUND`). */
+  rawSound?: boolean;
   /** `POST …/calls/{callId}/media` (signaling for an `sfu` join). */
   media(request: MediaRequest): Promise<MediaResponse>;
   /** A new join for this call (`POST …/calls/{callId}/token`): fresh ICE servers. */
@@ -140,10 +143,11 @@ export async function openMicTrack(
   deviceId: string | null,
   noise: NoiseSuppression,
   signal?: AbortSignal,
+  rawSound = false,
 ): Promise<MediaStreamTrack> {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { ...micConstraints(noise), ...(deviceId ? { deviceId } : {}) },
+      audio: { ...(rawSound ? RAW_SOUND : micConstraints(noise)), ...(deviceId ? { deviceId } : {}) },
     });
     const track = stream.getAudioTracks()[0];
     if (!track) throw new CallMediaError("mic_blocked");

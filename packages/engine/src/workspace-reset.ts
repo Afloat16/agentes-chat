@@ -185,6 +185,7 @@ export const RESET_ERASES = [
   "calendar_attendees",
   "calendar_events",
   "calendar_proposals",
+  "call_meetings",
   "call_participants",
   "call_recordings",
   "call_utterances",

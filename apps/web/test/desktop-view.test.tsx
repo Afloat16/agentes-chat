@@ -3,12 +3,22 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { Agent, BrowserHandoff, DesktopStatus, DesktopViewState, SocketFactory } from "@agenteschat/client";
-import { ApiError, keys } from "@agenteschat/client";
+import type {
+  Agent,
+  BrowserHandoff,
+  DesktopStatus,
+  DesktopViewState,
+  MeetingSession,
+  SocketFactory,
+} from "@agenteschat/client";
+import { ApiError, createMeetingClient, keys } from "@agenteschat/client";
 import { icons } from "@agenteschat/ui";
-import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import { I18nextProvider } from "react-i18next";
 import { ComputerDialog } from "@/components/computer/ComputerDialog";
 import { DesktopView } from "@/components/desktop/DesktopView";
+import { createI18n } from "@/i18n";
+import { MeetingStageRoot } from "@/meeting/MeetingStage";
 import { ADA_ID, createFakeApi, fakeBrowserOf, fakeMachinesOf, meWithRole, ORG_ID, seedState } from "./fake-api";
 import { fakeSockets } from "./fake-socket";
 import { renderPage, screen, settle } from "./render";
@@ -1831,6 +1841,38 @@ describe("a browser card's view of the screen (ADR 0058 §7)", () => {
       await waitLooks();
       expect(document.querySelector(".dsk-screen > .dsk-still")).toBeNull();
       expect(next.states.at(-1)).toBe("live");
+    } finally {
+      pixels.restore();
+    }
+  });
+
+  test("shown to an outside meeting it opens on nothing it showed before, which people there may not see now", async () => {
+    const pixels = screenPixels();
+    try {
+      await card();
+      await connected();
+      pixels.picture();
+      await waitLooks();
+      cleanup();
+      const session = {
+        orgId: ORG_ID,
+        identity: "u:meet_m1",
+        meeting: { state: "in", shown: { kind: "screen", id: ADA_ID }, asks: [] },
+        locale: "en",
+        agent: { id: ADA_ID, name: "Ada" },
+      } as unknown as MeetingSession;
+      const client = createMeetingClient("secret", async (url) =>
+        url.includes("/desktop/") ? Response.json(RUNNING) : new Response("", { status: 404 }),
+      );
+      const page = { ...client, socket: socketsFor().factory };
+      render(
+        <I18nextProvider i18n={createI18n("en")}>
+          <MeetingStageRoot session={session} client={page} />
+        </I18nextProvider>,
+      );
+      await settle(8);
+      expect(document.querySelector(".call-agent-screen .dsk")?.getAttribute("data-state")).toBe("connecting");
+      expect(document.querySelector(".dsk-still")).toBeNull();
     } finally {
       pixels.restore();
     }

@@ -17,7 +17,10 @@ const HERE: ("in" | "joining")[] = ["in", "joining"];
 
 type HandoffRow = typeof browserHandoffs.$inferSelect;
 
-/** Who looks at a desktop: a person, or the hidden view recording a call (`recording`: that call) as its starter. */
+/**
+ * Who looks at a desktop: a person, or a hidden view as its starter (`recording`: the call it records, or the outside
+ * meeting it is shown in, which never sees a control).
+ */
 export interface ControlViewer {
   userId: string;
   recording?: string;

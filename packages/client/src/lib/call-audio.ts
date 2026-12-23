@@ -107,6 +107,14 @@ export const micConstraints = (noise: NoiseSuppression) => ({
   voiceIsolation: noise !== "off",
 });
 
+/** Sound that isn't a person at a microphone (a whole meeting's): sent as it is, or the browser would cut voices from it. */
+export const RAW_SOUND = {
+  echoCancellation: false,
+  autoGainControl: false,
+  noiseSuppression: false,
+  voiceIsolation: false,
+};
+
 /** The quietest a voice's level (0..1) is taken as speech at, and the loudest it ever needs to be. */
 const SPEAKING_MIN = 0.03;
 const SPEAKING_MAX = 0.08;

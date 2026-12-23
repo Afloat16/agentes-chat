@@ -349,6 +349,11 @@
       "desc": "De opname van een gesprek starten en stoppen. Iedereen in het gesprek krijgt het te horen, en de video wordt in het gesprek bewaard.",
       "short": "gesprekken opnemen"
     },
+    "bring_agents_out": {
+      "title": "Lodi naar externe vergaderingen sturen",
+      "desc": "Lodi naar een vergadering in Google Meet of Teams sturen, waar mensen van buiten Lodi horen.",
+      "short": "Lodi naar externe vergaderingen sturen"
+    },
     "mention_everyone": {
       "title": "Iedereen noemen",
       "desc": "Met @iedereen iedereen in een kanaal een melding sturen, mensen en agents.",
@@ -18030,6 +18035,21 @@
         "off": "Gesprekken opnemen staat hier niet aan."
       }
     },
+    "meeting": {
+      "forbidden": "Jouw rol kan Lodi niet naar externe vergaderingen sturen. Een admin kan het toestaan bij Rollen.",
+      "off": "Lodi kan hier nog niet meedoen aan externe vergaderingen.",
+      "platformOff": "Lodi komt nu niet in dit soort vergaderingen. Probeer het later opnieuw.",
+      "alreadyThere": "Lodi zit al in deze vergadering.",
+      "otherWorkspace": "Lodi zit al in deze vergadering, gestuurd vanuit een andere werkruimte. De samenvatting gaat naar wie Lodi heeft gestuurd.",
+      "notFromHere": "Lodi kan niet vanuit deze werkruimte deelnemen aan deze vergadering. Maak een nieuwe vergaderlink en stuur die.",
+      "busy": "Alle plekken van Lodi zijn nu bezet. Probeer het over een paar minuten opnieuw.",
+      "workspaceFull": "Lodi zit al in zoveel vergaderingen als deze werkruimte tegelijk kan hebben. Beëindig er een om Lodi hierheen te sturen.",
+      "callLive": "Lodi is al bezig in dit gesprek. Beëindig die vergadering of stuur de link in een ander kanaal.",
+      "dailyLimit": "Lodi heeft vandaag voor deze werkruimte om toegang tot te veel vergaderingen gevraagd. Probeer het morgen opnieuw.",
+      "voiceCapped": "Deze werkruimte heeft de spreektijd van deze maand opgebruikt.",
+      "linkGone": "Stuur de link van de vergadering opnieuw.",
+      "notSender": "Alleen wie Lodi naar deze vergadering heeft gestuurd, kan het opnieuw vragen."
+    },
     "surface": {
       "off": "Het koppelen van chat-apps is uitgezet. Laad opnieuw om je instellingen te zien zoals ze nu zijn.",
       "notAllowed": "Een chat-app koppelen is nog niet open voor je account. Gebruik de app hier tot het opengaat.",
@@ -21749,6 +21769,11 @@
         "settingReplyStyle": "Aangepast hoe er wordt geantwoord",
         "settingVoice": "Heeft zijn stem veranderd",
         "sharingScreen": "Heeft het scherm delen in het gesprek aangepast",
+        "joiningMeeting": "Is naar een externe vergadering gegaan",
+        "leavingMeeting": "Heeft de externe vergadering verlaten",
+        "speakingInMeeting": "Heeft gesproken in de externe vergadering",
+        "showingInMeeting": "Heeft gewijzigd wat de externe vergadering ziet",
+        "answeringMeetingAsk": "Heeft een antwoord doorgegeven aan de externe vergadering",
         "invitingToCall": "Heeft iemand voor het gesprek uitgenodigd",
         "settingCommitLine": "De regel van de agents in commits aangepast",
         "sendingFeedback": "Gevraagd om feedback te versturen",
@@ -21884,6 +21909,11 @@
       "settingReplyStyle": "aan het aanpassen hoe er wordt geantwoord",
       "settingVoice": "verandert zijn stem",
       "sharingScreen": "past het scherm delen in het gesprek aan",
+      "joiningMeeting": "gaat naar een externe vergadering",
+      "leavingMeeting": "verlaat de externe vergadering",
+      "speakingInMeeting": "spreekt in de externe vergadering",
+      "showingInMeeting": "wijzigt wat de externe vergadering ziet",
+      "answeringMeetingAsk": "geeft een antwoord door aan de externe vergadering",
       "invitingToCall": "nodigt iemand uit voor het gesprek",
       "settingCommitLine": "aan het aanpassen van de regel van de agents in commits",
       "sendingFeedback": "feedback aan het voorbereiden",
@@ -21955,6 +21985,7 @@
       "no_reply_not_needed": "Je berichten in #{{channel}} kregen vandaag geen antwoord. Ze leken geen agent nodig te hebben, dus {{agent}} antwoordde niet. Noem {{agent}} om een antwoord te krijgen.",
       "call_recap": "Samenvatting van het gesprek: {{name}}",
       "call_recording": "Opname van het gesprek: {{name}}",
+      "call_meeting": "{{name}}: externe vergadering",
       "call_voice_capped": "De spreektijd voor deze maand is op. De agents in dit gesprek luisteren verder, maken notities en antwoorden hier in de chat. De stem komt terug op {{date}}.",
       "routine_declined": "Oké, deze keer voer ik hem niet uit. Hij draait weer {{when}}.",
       "routine_declinedNoNext": "Oké, deze keer voer ik hem niet uit.",
@@ -22110,6 +22141,7 @@
       "surfaceAnswerAgain": "Ik kon je eerdere bericht niet beantwoorden. Stuur het opnieuw, dan antwoord ik hier.",
       "surfaceSecretSaved": "{{title}} staat in de Vault. De waarde ging nooit via deze chat.",
       "surfaceConnected": "{{name}} is gekoppeld. Niets wat je daar typte, ging via deze chat.",
+      "surfaceMeeting": "{{line}}",
       "done": "Klaar.",
       "no_reply": "De AI beëindigde zijn beurt zonder een antwoord te schrijven. Wat hij veranderde staat hieronder. Vraag opnieuw om zijn antwoord.",
       "no_reply_limit": "De AI bereikte zijn uitvoerlimiet voordat hij een antwoord schreef. Wat hij veranderde staat hieronder. Vraag opnieuw om zijn antwoord.",
@@ -27282,6 +27314,10 @@
         "provider": "De AI waarmee ik werk reageert nu niet. Ik doe dit zodra die terug is."
       }
     },
+    "outside": {
+      "hello": "Hallo, ik ben {{name}}, een AI, en ik ben hier voor {{sender}}. Ik luister naar deze vergadering en schrijf er een samenvatting van voor {{sender}}. Ik blijf stil tenzij jullie me roepen: zeg \"{{name}}\" en stel je vraag. Om me weg te sturen, zeg \"{{name}}, verlaat de vergadering\".",
+      "helloNoSender": "Hallo, ik ben {{name}}, een AI. Ik luister naar deze vergadering en schrijf er een samenvatting van voor wie me heeft gestuurd. Ik blijf stil tenzij jullie me roepen: zeg \"{{name}}\" en stel je vraag. Om me weg te sturen, zeg \"{{name}}, verlaat de vergadering\"."
+    },
     "record": "Opnemen",
     "stopRecording": "Opname stoppen",
     "recording": "Opname loopt",
@@ -27315,6 +27351,54 @@
       "disk": "De opnameserver had geen ruimte meer voordat de video was bewaard.",
       "storage": "De bestandsopslag van deze workspace heeft de video geweigerd.",
       "other": "De video kon niet worden bewaard."
+    }
+  },
+  "callMeeting": {
+    "starting": "Lodi is onderweg",
+    "waiting": "Lodi vraagt om binnen te komen. De host moet Lodi toelaten.",
+    "admitMeet": "Open in Meet de lijst met mensen. Lodi AI staat bij de mogelijke risico's: druk op ⋮ ernaast en laat Lodi AI toe.",
+    "admitTeams": "Laat Lodi AI in Teams toe vanuit de wachtruimte. Kijk ook bij de verdachte deelnemers.",
+    "in": "Lodi zit in de vergadering",
+    "sees": "De vergadering ziet <b>{{what}}</b>",
+    "screenOf": "Scherm van {{name}}",
+    "aFile": "een bestand",
+    "stopShowing": "Niet meer tonen",
+    "asked": "Iemand in de vergadering vroeg: ‘{{words}}’",
+    "doIt": "Doen",
+    "notNow": "Niet nu",
+    "answerAsk": "Antwoord ‘Doen’ of ‘Niet nu’.",
+    "askLong": "Dit is te lang om met één tik te doen. Schrijf Lodi wat er moet gebeuren.",
+    "openIt": "Openen",
+    "askAgain": "Opnieuw vragen",
+    "anotherLink": "Andere link sturen",
+    "seeRecap": "Samenvatting bekijken",
+    "copySetting": "Naam van de instelling kopiëren",
+    "otherWorks": "Een link van {{platform}} werkt wel.",
+    "ended": {
+      "not_admitted": "Niemand heeft Lodi binnengelaten",
+      "refused_by_host": "De host zei nee",
+      "refused_by_platform": "{{platform}} weigerde Lodi voordat de host iets zag",
+      "sign_in_needed": "Deze vergadering laat alleen ingelogde mensen toe, dus Lodi kon niet meedoen",
+      "check_needed": "Deze vergadering vroeg om een controle die alleen een mens kan doen, dus Lodi is weggegaan",
+      "bots_blocked": "Dit bedrijf laat geen AI-gasten toe. Hun Teams-beheerder kan dat wijzigen.",
+      "removed": "Lodi is verwijderd",
+      "meeting_ended": "De vergadering is afgelopen",
+      "asked_to_leave": "Lodi is gevraagd om weg te gaan",
+      "alone": "Iedereen is weg, dus Lodi ook",
+      "quiet": "Er werd een tijd niet gesproken, dus Lodi is weggegaan",
+      "time_limit": "Lodi is na 3 uur weggegaan",
+      "lost": "Lodi heeft de verbinding verloren",
+      "page_changed": "Lodi komt nu niet in {{platform}}. We zijn ermee bezig.",
+      "left": "Lodi heeft de vergadering verlaten",
+      "canceled": "Geannuleerd voordat Lodi binnen was",
+      "other": "Lodi zit niet meer in de vergadering"
+    },
+    "outside": "Externe vergadering",
+    "busy": "Lodi zit vanaf hier in een externe vergadering",
+    "view": {
+      "camera": "{{name}} · AI · luistert",
+      "editing": "{{name}} is aan het bewerken",
+      "busy": "{{name}} is met iets anders bezig"
     }
   },
   "callRecap": {

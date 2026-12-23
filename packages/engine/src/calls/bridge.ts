@@ -45,6 +45,7 @@ import { toolMachineId } from "../right-hand-seats";
 import { ACTIVE_RUN_STATUSES } from "../run-inbox";
 import { NO_AI } from "../runs";
 import { accountInUse, assertCanWork } from "../standing";
+import { tellSurfaceMeeting } from "../surfaces/deliveries";
 import {
   agentLeft,
   CALL_RECAP_JOB,
@@ -55,6 +56,8 @@ import {
   inviteAgent,
   invitePerson,
   JOIN_GRACE_MS,
+  meetingIdentity,
+  outsideMeetingOf,
   personLeft,
   present,
   publishCall,
@@ -64,6 +67,7 @@ import {
 } from "./calls";
 import { agentCamera, officeLinks } from "./camera";
 import { controlNote, waitsForHandBack } from "./control";
+import type { MeetingSettings } from "./meetings";
 import { forgetCallRun } from "./now";
 import { markedLine } from "./recap";
 import { applyRecordingEvent, liveRecordingOf, startRecording, stopRecording } from "./recordings";
@@ -94,6 +98,7 @@ import {
 
 const {
   calls,
+  callMeetings,
   callParticipants,
   callRecordings,
   callUtterances,
@@ -133,6 +138,8 @@ export type VoiceScreen = { speaker: string; mediaType: "image/png" | "image/jpe
 
 /** Everything calls need on the server: the routes, the bridge and the jobs. */
 export interface CallsEngine extends BridgeDeps {
+  /** What outside meetings need; absent: this server sends nobody to one. */
+  meetings?: MeetingSettings;
   /** The workspace's summary model, for the recap; null: none it can call. */
   recapModel: (orgId: string) => Promise<string | null>;
 }
@@ -239,13 +246,16 @@ async function applyOne(deps: BridgeDeps, call: CallRow, event: VoiceEvent): Pro
     }
     case "media": {
       if (call.state !== "live") return false;
-      // An `sfu` call's media list: passed on to the people in it and its recording's viewer, never stored.
+      // An `sfu` call's media list: passed on to the people in it and its hidden view (a recording's, an outside
+      // meeting's page), never stored.
       if ("list" in event) {
         const push: CallMediaEvent = { type: "call.media", callId: call.id, list: event.list };
         for (const userId of await peopleInCall(deps, call.id)) {
           await publishUserEvent(deps.pubsub, call.orgId, userId, push);
         }
-        if (await liveRecordingOf(db, call.id)) await publishRecorderEvent(deps.pubsub, call.id, push);
+        if ((await liveRecordingOf(db, call.id)) || (await outsideMeetingOf(db, call))) {
+          await publishRecorderEvent(deps.pubsub, call.id, push);
+        }
         return false;
       }
       // What a seat's microphone, camera and screen do now.
@@ -257,8 +267,9 @@ async function applyOne(deps: BridgeDeps, call: CallRow, event: VoiceEvent): Pro
         // A screen on already is told again: now someone asked for it.
         if (event.screenAsked) {
           const told = await setScreenBy(db, call.id, who.id, screenOn ? "ask" : "stopped", true);
-          // Opening a browser takes seconds, and the service waits on this answer.
-          if (screenOn) void showAskedScreen(deps, call, who.id).catch(() => {});
+          // Opening a browser takes seconds, and the service waits on this answer. An outside meeting is shown what a
+          // person allowed (`showInMeeting`), never this agent's own computer.
+          if (screenOn && !(await outsideMeetingOf(db, call))) void showAskedScreen(deps, call, who.id).catch(() => {});
           return told;
         }
         // Its work turned it on as someone was asking it off: the stop wins.
@@ -282,16 +293,20 @@ async function applyOne(deps: BridgeDeps, call: CallRow, event: VoiceEvent): Pro
         .where(eq(callParticipants.callId, call.id));
       const people = new Set(present.flatMap((p) => (p.userId ? [p.userId] : [])));
       const team = new Set(present.flatMap((p) => (p.agentId ? [p.agentId] : [])));
+      // Everyone in an outside meeting speaks as one member with no row among the participants.
+      const meeting = await outsideMeetingOf(db, call);
+      const guest = meeting && meetingIdentity(meeting.id).slice(2);
       const rows = event.items.flatMap((item) => {
         const who = identityOf(item.speaker);
         const hand = item.mark === "hand" || item.mark === "hand_down";
-        if (!who || !(who.kind === "person" ? people : team).has(who.id) || (!hand && !item.text.trim())) return [];
+        const there = who?.id === guest || (who?.kind === "person" ? people : team).has(who?.id ?? "");
+        if (!who || !there || (!hand && !item.text.trim())) return [];
         return [
           {
             orgId: call.orgId,
             callId: call.id,
             speaker: item.speaker,
-            userId: who.kind === "person" ? who.id : null,
+            userId: who.kind === "person" && who.id !== guest ? who.id : null,
             agentId: who.kind === "agent" ? who.id : null,
             startMs: item.startMs,
             endMs: Math.max(item.startMs, item.endMs),
@@ -354,14 +369,15 @@ async function peopleInCall(deps: Pick<CallsDeps, "db">, callId: string) {
 
 /**
  * What the agents in a call show live (`POST /api/voice/v1/room`): faces, captions and what they are doing, passed
- * on to each person in the call and to its recording's viewer, and never stored. An event from anyone but an agent in
+ * on to each person in the call and to its hidden view (a recording's, an outside meeting's page), and never stored. An event from anyone but an agent in
  * the call is dropped.
  */
 export async function relayRoomEvents(deps: BridgeDeps, callId: string, events: CallRoomEvent[]) {
   // ponytail: one roster read per batch (the service batches every 30 ms); cache it per call if it shows in the load.
   const [call] = await deps.db
-    .select({ orgId: calls.orgId, state: calls.state, recordingId: callRecordings.id })
+    .select({ orgId: calls.orgId, state: calls.state, recordingId: callRecordings.id, meetingId: callMeetings.id })
     .from(calls)
+    .leftJoin(callMeetings, and(eq(callMeetings.orgId, calls.orgId), eq(callMeetings.callId, calls.id)))
     .leftJoin(
       callRecordings,
       and(eq(callRecordings.callId, calls.id), inArray(callRecordings.state, ["starting", "recording"])),
@@ -379,7 +395,7 @@ export async function relayRoomEvents(deps: BridgeDeps, callId: string, events: 
   for (const r of rows) {
     if (r.userId) await publishUserEvent(deps.pubsub, call.orgId, r.userId, push);
   }
-  if (call.recordingId) await publishRecorderEvent(deps.pubsub, callId, push);
+  if (call.recordingId || call.meetingId) await publishRecorderEvent(deps.pubsub, callId, push);
 }
 
 /** The right hand's one line in a call whose workspace used its voice time for the month. */
@@ -621,7 +637,8 @@ export async function voiceReply(
   const camera =
     input.camera && input.camera.speaker === input.speaker ? await screenSeen(deps, call, input.camera) : null;
   const speaker = input.speaker?.startsWith("u:") ? input.speaker.slice(2) : null;
-  const [stage, control, off, zone, wait] = await Promise.all([
+  const [outside, stage, control, off, zone, wait] = await Promise.all([
+    outsideMeetingOf(deps.db, call),
     stageNote(deps, call, input.agentId),
     controlNote(deps.db, call.id, input.agentId),
     callScreenOff({ db: deps.db, orgId: call.orgId, agentId: input.agentId, channelId: call.channelId }),
@@ -639,7 +656,9 @@ export async function voiceReply(
   // Every turn, after the cached conversation: the date, weekday and time stay right however long the call runs.
   const now = nowLine(zone, null, null);
   const waits = wait && waitNote(wait, await ownZone(deps.db, call.orgId, speaker));
-  const notes = [input.notes, stage, control, screenOff, waits, now].filter(Boolean).join("\n\n");
+  // None of the workspace's own state where people from outside hear the answer: who is on its computers, its limits.
+  const inside = outside ? [] : [stage, control, screenOff, waits];
+  const notes = [input.notes, ...inside, now].filter(Boolean).join("\n\n");
   const server = deps.serverModel;
   const model = server?.model ?? (await deps.replyModel(call.orgId));
   if (!model) throw new ConflictError("This workspace has no model to answer with", "call.no_model");
@@ -661,7 +680,7 @@ export async function voiceReply(
     // On every answer, screen or not: tools lead the cached prefix, so a share starting or ending keeps the cache.
     tools: [SCREEN_TOOL],
     maxTokens: input.maxTokens,
-    onDelta: (text) => onDelta(text, off === null),
+    onDelta: (text) => onDelta(text, off === null && !outside),
     ...(input.signal ? { signal: input.signal } : {}),
   });
   return { costNanoUsd: result.costNanoUsd, usageRecordId: result.usageRecordId };
@@ -679,6 +698,8 @@ export async function stageNote(
   agentId: string,
 ): Promise<string | null> {
   if (!call.stageAgentId || !call.stageFileId) return null;
+  // People from outside hear every answer: a file's title is the workspace's own.
+  if (await outsideMeetingOf(deps.db, call)) return null;
   const [row] = await deps.db
     .select({ title: artifacts.title, kind: artifacts.kind, agent: agents.name, state: callParticipants.state })
     .from(artifacts)
@@ -875,6 +896,7 @@ export async function voiceHandoff(
   },
 ) {
   const { call, agent } = await liveCallWith(deps, input.callId, input.agentId);
+  await refuseInMeeting(deps, call);
   const who = identityOf(input.speaker);
   if (who?.kind !== "person") throw new ForbiddenError("Only a person hands work over", "call.speaker");
   const [p] = await deps.db
@@ -945,6 +967,16 @@ export async function voiceHandoff(
   return { messageId: delivered.message.id };
 }
 
+/**
+ * In an outside meeting nothing said aloud moves a control or starts work. Checked before anything of the ask is looked
+ * up: a name found and one not found answering differently would tell a stranger who works here.
+ */
+async function refuseInMeeting(deps: Pick<CallsDeps, "db">, call: CallRow) {
+  if (await outsideMeetingOf(deps.db, call)) {
+    throw new ForbiddenError("Nothing said in an outside meeting moves anything here.", "meeting.no_controls");
+  }
+}
+
 export type VoiceControlAction = "record" | "stop_recording" | "invite" | "stop_work";
 
 /**
@@ -958,6 +990,7 @@ export async function voiceControl(
   input: { callId: string; agentId: string; speaker: string; action: VoiceControlAction; name?: string | undefined },
 ) {
   const { call } = await liveCallWith(deps, input.callId, input.agentId);
+  await refuseInMeeting(deps, call);
   const who = identityOf(input.speaker);
   if (who?.kind !== "person") throw new ForbiddenError("Only a person's ask moves the call's controls", "call.speaker");
   if (input.action === "record") {
@@ -1103,7 +1136,10 @@ export async function voiceChat(deps: BridgeDeps, input: { callId: string; agent
     channelId: call.channelId,
     author: { type: "agent", agentId: agent.id, runId: null, hop: 1, stretchId: null },
     body: input.text,
-    meta: { spoken: { callId: call.id, agentId: agent.id } },
+    meta: {
+      spoken: { callId: call.id, agentId: agent.id },
+      ...((await outsideMeetingOf(deps.db, call)) ? { readOutside: true } : {}),
+    },
     origin: "system",
   });
   if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(m));
@@ -1195,20 +1231,37 @@ export function saidWhole(body: string, meta: Record<string, unknown>) {
  * for the chat; with no such line, an answer said whole (`saidWhole`) is only said. All of it is posted when the call
  * can't say those lines or they are confidential, and `keep` posts one with no `---` too (it carries what people must
  * see: files, receipts, a run that stopped short). What the voice then fails to say is posted by the `call.say` job or
- * the voice service.
+ * the voice service. In an outside meeting all of it is posted, for who sent the agent there to read what was said: they
+ * need not be in it. `unanswered` (what stopped the run, not an answer) is never said there.
  */
 export async function callAnswer(
   db: Executor,
-  input: { callId: string; agentId: string; text: string; confidential: boolean; keep: boolean },
+  input: {
+    callId: string;
+    agentId: string;
+    text: string;
+    confidential: boolean;
+    keep: boolean;
+    unanswered?: boolean;
+  },
 ): Promise<{ say: string | null; post: string }> {
   const line = /^[ \t]*-{3,}[ \t]*$/m.exec(input.text);
   // A `---` inside a code block is the code's own.
   const cut = line && !input.text.slice(0, line.index).includes("```") ? line : null;
   const said = input.text.slice(0, cut?.index).trim();
   const chat = cut ? input.text.slice(cut.index + cut[0].length).trim() : "";
+  const post = [said, chat].filter(Boolean).join("\n\n");
+  if (await outsideCall(db, input.callId))
+    return { say: input.confidential || input.unanswered ? null : spokenPart(said, {}) || null, post };
   const spoken = said && saidWhole(said, {}) && !input.confidential && (chat || !input.keep);
   if (spoken && (await callHears(db, input.callId, input.agentId))) return { say: said, post: chat };
-  return { say: null, post: [said, chat].filter(Boolean).join("\n\n") };
+  return { say: null, post };
+}
+
+/** The outside meeting a call is, by the call's id alone; null for any other call. */
+async function outsideCall(db: Executor, callId: string) {
+  const [call] = await db.select({ id: calls.id, orgId: calls.orgId }).from(calls).where(eq(calls.id, callId));
+  return call ? outsideMeetingOf(db, call) : null;
 }
 
 /**
@@ -1216,7 +1269,9 @@ export async function callAnswer(
  * included), if the call and the agent are still there. Done: its answer. Stopped on a question: the question, answered in the chat. Waiting
  * on an approval or something else from them, or failed: a line saying so, in the language of who asked. Canceled:
  * nothing, someone stopped it. Every one of them ends the agent's work there. `parked` (`call.wait`): what its work
- * waits on and until when, unless it went on meanwhile; the agent stops showing it works until it does.
+ * waits on and until when, unless it went on meanwhile; the agent stops showing it works until it does. People in an
+ * outside meeting hear an answer and nothing else: what a run waits on or why it failed is for who sent it there, in
+ * the conversation it was sent from.
  */
 export async function sayRunAnswer(
   deps: CallsDeps,
@@ -1241,6 +1296,15 @@ export async function sayRunAnswer(
     : [];
   const status = input.status ?? "done";
   const asker = input.personId ? { askedBy: `u:${input.personId}` } : {};
+  const meeting = call && (await outsideMeetingOf(db, call));
+  if (meeting) {
+    if (status === "parked") return tellSenderOfWait(deps, call, meeting.byUserId, input.runId);
+    const words = status === "done" && input.text?.trim();
+    // `null`: the voice it has there, never the one this workspace gave it.
+    if (words && call.state === "live" && p?.state === "in" && meeting.state === "in")
+      await deps.voice.say(call.orgId, call.id, input.agentId, words, null);
+    return;
+  }
   // Its work for the call is over: its screen leaves its tile a moment later, said or not (a failed `say` included).
   if (
     call?.state === "live" &&
@@ -1310,6 +1374,21 @@ export async function sayRunAnswer(
     text = await line(run?.error === NO_AI ? "noAi" : "failed");
   } else if (wait) text = waitLine(await localeOf(), wait, await ownZone(db, call.orgId, person), nowOf(deps));
   await deps.voice.say(call.orgId, call.id, input.agentId, text, p.voiceId, asker);
+}
+
+/** What work asked in an outside meeting waits on, to who sent the agent there: the conversation in the app shows it. */
+async function tellSenderOfWait(
+  deps: CallsDeps,
+  call: typeof calls.$inferSelect,
+  userId: string | null,
+  runId: string,
+) {
+  const now = nowOf(deps);
+  const wait = userId && (await runWaitNow(deps.db, runId, now));
+  if (!wait) return;
+  const zone = await ownZone(deps.db, call.orgId, userId);
+  const at = { orgId: call.orgId, channelId: call.channelId, userId };
+  await tellSurfaceMeeting(deps, at, (locale) => waitLine(locale, wait, zone, now));
 }
 
 /** The language a person speaks in a call: the one most of their last lines are in, which need not be their app's. */

@@ -3400,6 +3400,7 @@
     "channelDescription": "Biri seni arıyor",
     "recap": {
       "title": "Arama özeti",
+      "outside": "Dış toplantı",
       "meta_one": "{{count}} dakika · aramada {{people}} kişi",
       "meta_other": "{{count}} dakika · aramada {{people}} kişi",
       "minutes_one": "{{count}} dakika",
@@ -3455,6 +3456,46 @@
         "upload": "Video Drive’a kaydedilemedi.",
         "disk": "Kayıt sunucusunda yer kalmadı, bu yüzden bu aramanın videosu yok.",
         "storage": "Çalışma alanının dosya depolaması videoyu reddetti. Bir yönetici bunu Ayarlar › Depolama bölümünden kontrol edebilir."
+      }
+    },
+    "meeting": {
+      "starting": "Lodi yolda",
+      "waiting": "Lodi katılmak istiyor. Toplantı sahibinin izin vermesi gerekiyor.",
+      "admit": {
+        "meet": "Meet'te kişi listesini aç. Olası riskler bölümünde Lodi AI'ın yanındaki ⋮ simgesine dokun, sonra girişe izin ver.",
+        "teams": "Teams'de kişi listesini açıp Lodi AI'ı içeri al. Olası tehditler bölümüne de bak."
+      },
+      "in": "Lodi toplantıda",
+      "sees": {
+        "file": "Toplantı “{{title}}” dosyasını görüyor",
+        "someFile": "Toplantı bir dosya görüyor",
+        "screen": "Toplantı şu ekranı görüyor: {{name}}",
+        "someScreen": "Toplantı bir ajanın ekranını görüyor"
+      },
+      "stopShowing": "Göstermeyi bırak",
+      "again": "Yeniden iste",
+      "otherLink": "Başka bir bağlantı gönder",
+      "sameLink": "Bağlantıyı yeniden gönder",
+      "copySetting": "Ayarın adını kopyala",
+      "otherWorks": "{{place}} bağlantısı çalışıyor.",
+      "ended": {
+        "not_admitted": "Kimse Lodi'yi içeri almadı",
+        "refused_by_host": "Toplantı sahibi reddetti",
+        "refused_by_platform": "{{place}}, toplantı sahibi bir şey görmeden Lodi'yi geri çevirdi",
+        "sign_in_needed": "Bu toplantı yalnızca oturum açmış kişileri alıyor, bu yüzden Lodi katılamıyor",
+        "check_needed": "Bu toplantı yalnızca bir insanın yapabileceği bir doğrulama istedi, bu yüzden Lodi ayrıldı",
+        "bots_blocked": "Bu şirket yapay zekâ konukları kabul etmiyor. Teams yöneticileri bunu değiştirebilir.",
+        "removed": "Lodi toplantıdan çıkarıldı",
+        "meeting_ended": "Toplantı bitti",
+        "asked_to_leave": "Lodi'den ayrılması istendi",
+        "alone": "Herkes ayrıldı, Lodi de ayrıldı",
+        "quiet": "15 dakika boyunca kimse konuşmadı, bu yüzden Lodi ayrıldı",
+        "time_limit": "Lodi 3 saat sonra ayrıldı",
+        "lost": "Lodi'nin bağlantısı koptu",
+        "page_changed": "Lodi {{place}} toplantısına giremedi. Üzerinde çalışıyoruz.",
+        "left": "Lodi toplantıdan ayrıldı",
+        "canceled": "Lodi katılma isteğini bıraktı",
+        "other": "Lodi artık toplantıda değil"
       }
     },
     "voice": {

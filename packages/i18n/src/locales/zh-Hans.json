@@ -336,6 +336,11 @@
       "desc": "开始和停止通话录制。通话中的每个人都会收到通知，视频会保存在对话中。",
       "short": "录制通话"
     },
+    "bring_agents_out": {
+      "title": "让 Lodi 参加外部会议",
+      "desc": "让 Lodi 参加 Google Meet 或 Teams 会议，外部人员会听到 Lodi 说话。",
+      "short": "让 Lodi 参加外部会议"
+    },
     "mention_everyone": {
       "title": "提及所有人",
       "desc": "用 @所有人 通知频道里的所有人，包括成员和智能体。",
@@ -17374,6 +17379,21 @@
         "off": "此处未开启通话录制。"
       }
     },
+    "meeting": {
+      "forbidden": "你的角色不能让 Lodi 参加外部会议。管理员可以在角色中允许。",
+      "off": "Lodi 在这里还不能参加外部会议。",
+      "platformOff": "Lodi 现在无法进入这类会议。请稍后再试。",
+      "alreadyThere": "Lodi 已经在这个会议中了。",
+      "otherWorkspace": "Lodi 已经从另一个工作区加入了这个会议。总结会发给让它参加的人。",
+      "notFromHere": "Lodi 无法从这个工作区加入这个会议。请新建一个会议链接并发送新的链接。",
+      "busy": "Lodi 的名额现在都用完了。请几分钟后再试。",
+      "workspaceFull": "Lodi 参加的会议已达到此工作区可同时参加的上限。请先结束一个，再让 Lodi 过来。",
+      "callLive": "Lodi 已经在这个对话中忙着了。请结束那个会议，或在另一个频道发送链接。",
+      "dailyLimit": "Lodi 今天为此工作区请求加入的会议太多了。请明天再试。",
+      "voiceCapped": "此工作区本月的语音时长已用完。",
+      "linkGone": "请重新发送会议链接。",
+      "notSender": "只有让 Lodi 参加这个会议的人才能再次请求。"
+    },
     "surface": {
       "off": "聊天应用关联已关闭。刷新页面即可查看当前设置。",
       "notAllowed": "你的账号暂时还不能关联聊天应用。在开放之前，请继续在这里使用应用。",
@@ -21036,6 +21056,11 @@
         "settingReplyStyle": "调整了回复方式",
         "settingVoice": "换了声音",
         "sharingScreen": "更改了通话中的屏幕共享",
+        "joiningMeeting": "去参加了外部会议",
+        "leavingMeeting": "离开了外部会议",
+        "speakingInMeeting": "在外部会议中发言了",
+        "showingInMeeting": "更改了外部会议看到的内容",
+        "answeringMeetingAsk": "向外部会议转达了答复",
         "invitingToCall": "邀请他人加入了通话",
         "settingCommitLine": "调整了提交中的智能体署名行",
         "sendingFeedback": "请求发送反馈",
@@ -21171,6 +21196,11 @@
       "settingReplyStyle": "调整回复方式",
       "settingVoice": "正在换声音",
       "sharingScreen": "正在更改通话中的屏幕共享",
+      "joiningMeeting": "正在去参加外部会议",
+      "leavingMeeting": "正在离开外部会议",
+      "speakingInMeeting": "正在外部会议中发言",
+      "showingInMeeting": "正在更改外部会议看到的内容",
+      "answeringMeetingAsk": "正在向外部会议转达答复",
       "invitingToCall": "正在邀请他人加入通话",
       "settingCommitLine": "调整提交中的智能体署名行",
       "sendingFeedback": "准备反馈",
@@ -21241,6 +21271,7 @@
       "no_reply_not_needed": "你今天在 #{{channel}} 发的消息没有得到回复。这些消息看起来不需要智能体，所以 {{agent}} 没有回复。提及 {{agent}} 即可获得回复。",
       "call_recap": "通话回顾：{{name}}",
       "call_recording": "通话录制：{{name}}",
+      "call_meeting": "{{name}}：外部会议",
       "call_voice_capped": "本月的语音时间已用完。此通话中的智能体会继续倾听、记录，并在这里的聊天中回复。语音将于 {{date}} 恢复。",
       "routine_declined": "好的，这次我不运行。下次运行时间：{{when}}。",
       "routine_declinedNoNext": "好的，这次我不运行。",
@@ -21396,6 +21427,7 @@
       "surfaceAnswerAgain": "我没能回复你之前的消息。再发一次，我就在这里回复。",
       "surfaceSecretSaved": "已将 {{title}} 保存到 Vault。这个值从未经过此对话。",
       "surfaceConnected": "{{name}} 已连接。你在那里输入的内容都没有经过这个聊天。",
+      "surfaceMeeting": "{{line}}",
       "done": "完成。",
       "no_reply": "AI 结束了这一轮，但没有写回复。它所做的更改在下方。请再次向它要回复。",
       "no_reply_limit": "AI 在写回复前就达到了输出上限。它所做的更改在下方。请再次向它要回复。",
@@ -26488,6 +26520,10 @@
         "provider": "我使用的 AI 现在没有响应。恢复后我会马上做。"
       }
     },
+    "outside": {
+      "hello": "大家好，我是 AI {{name}}，应 {{sender}} 的请求来参加。我会听这场会议，并为 {{sender}} 写一份总结。除非有人叫我，否则我不会说话：说“{{name}}”，然后提问。要让我离开，请说“{{name}}，离开会议”。",
+      "helloNoSender": "大家好，我是 AI {{name}}。我会听这场会议，并为派我来的人写一份总结。除非有人叫我，否则我不会说话：说“{{name}}”，然后提问。要让我离开，请说“{{name}}，离开会议”。"
+    },
     "record": "录制",
     "stopRecording": "停止录制",
     "recording": "正在录制",
@@ -26521,6 +26557,54 @@
       "disk": "视频保存之前录制服务器空间不足。",
       "storage": "这个工作区的文件存储拒绝了这个视频。",
       "other": "视频无法保存。"
+    }
+  },
+  "callMeeting": {
+    "starting": "Lodi 正在路上",
+    "waiting": "Lodi 正在请求加入。主持人需要让 Lodi 进来。",
+    "admitMeet": "在 Meet 中打开人员列表。Lodi AI 在可能有风险的分组里：点按旁边的 ⋮，然后允许加入。",
+    "admitTeams": "在 Teams 中，从大厅让 Lodi AI 进来。也看看可疑参与者的列表。",
+    "in": "Lodi 在会议中",
+    "sees": "会议中显示的是 <b>{{what}}</b>",
+    "screenOf": "{{name}} 的屏幕",
+    "aFile": "一个文件",
+    "stopShowing": "停止显示",
+    "asked": "会议中有人提出：“{{words}}”",
+    "doIt": "执行",
+    "notNow": "暂不",
+    "answerAsk": "请回复“执行”或“暂不”。",
+    "askLong": "内容太长，无法一键执行。请写信息告诉 Lodi 你想做什么。",
+    "openIt": "打开",
+    "askAgain": "再次请求",
+    "anotherLink": "发送另一个链接",
+    "seeRecap": "查看总结",
+    "copySetting": "复制设置名称",
+    "otherWorks": "{{platform}} 的链接可以用。",
+    "ended": {
+      "not_admitted": "没有人让 Lodi 进来",
+      "refused_by_host": "主持人拒绝了",
+      "refused_by_platform": "主持人还没看到任何内容，{{platform}} 就拒绝了 Lodi",
+      "sign_in_needed": "这个会议只允许已登录的人加入，所以 Lodi 没能进去",
+      "check_needed": "这个会议要求做只有真人才能完成的验证，所以 Lodi 离开了",
+      "bots_blocked": "这家公司不允许 AI 访客加入。他们的 Teams 管理员可以更改。",
+      "removed": "Lodi 被移出了会议",
+      "meeting_ended": "会议已结束",
+      "asked_to_leave": "有人请 Lodi 离开",
+      "alone": "大家都离开了，所以 Lodi 也离开了",
+      "quiet": "有一段时间没有人说话，所以 Lodi 离开了",
+      "time_limit": "Lodi 在 3 小时后离开了",
+      "lost": "Lodi 的连接断开了",
+      "page_changed": "Lodi 现在无法进入 {{platform}}。我们正在处理。",
+      "left": "Lodi 离开了会议",
+      "canceled": "在 Lodi 进去之前已取消",
+      "other": "Lodi 已不在会议中"
+    },
+    "outside": "外部会议",
+    "busy": "Lodi 正在参加从这里加入的外部会议",
+    "view": {
+      "camera": "{{name}} · AI · 正在聆听",
+      "editing": "{{name}} 正在编辑",
+      "busy": "{{name}} 正在忙别的事"
     }
   },
   "callRecap": {

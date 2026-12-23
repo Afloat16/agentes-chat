@@ -47,6 +47,8 @@ export type CallView = {
   work: CallWork | null;
   /** The call's recording while one runs (`starting`: asked for, not filming yet); null: none. */
   recording: { id: string; startedAt: string | null; state: "starting" | "recording" } | null;
+  /** The call is an outside meeting (`CallMeetingCard` has the rest): people only watch it. Null: an ordinary call. */
+  meetingId: string | null;
 };
 
 /** Someone in a live call; `channelId` only for a channel the asker reads (a DM is never named). */
@@ -103,6 +105,8 @@ export type CallRecapCard = {
   state: "writing" | "posted" | "tasks_made" | "failed";
   /** The call's recordings, each a card of its own in the conversation. */
   recordings?: { recordingId: string; messageId: string; artifactId: string | null; durationMs: number | null }[];
+  /** Of an outside meeting; absent: an ordinary call. */
+  outside?: true;
 };
 
 export type CallRecordingState = "starting" | "recording" | "processing" | "ready" | "failed";
@@ -189,6 +193,8 @@ export type VoiceEvent =
       agentId: string;
       state: "joining" | "joined" | "left";
       voice: CallVoice;
+      /** Why it left; `asked_to_leave`: someone in the call told it to go. */
+      reason?: string;
     }
   | { id: string; type: "activity"; callId: string; at: string }
   | ({ id: string; type: "media"; callId: string; identity: string; screenAsked?: boolean } & CallMediaView)

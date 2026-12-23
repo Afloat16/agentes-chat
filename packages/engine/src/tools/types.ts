@@ -251,7 +251,7 @@ export interface ToolDefinition {
    * A `sensitive` tool's call with this input asks nobody, and needs no `why`: it runs nothing a person guards
    * (`keep_running` listing the agent's holds or ending one).
    */
-  asksNobody?(input: Record<string, unknown>): boolean;
+  asksNobody?(input: Record<string, unknown>): boolean | Promise<boolean>;
   /**
    * A command the computer held for a person (`command.approval_needed`) asks their approval with the call's `why`
    * (in the tool's own schema) on the card (ADR 0053 §3). The `why` alone never makes a call ask.

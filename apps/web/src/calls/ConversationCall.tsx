@@ -191,19 +191,23 @@ export function ConversationCall({ channelId, voice = false }: { channelId: stri
     );
   }
   const inLive = (live?.participants ?? []).filter((p) => p.state === "in" || p.state === "joining");
-  if (!live && !voice) return null;
+  // Lodi in a meeting elsewhere: nobody joins that call from here, and its card in the conversation says it all.
+  const outside = Boolean(live?.meetingId);
+  if (!voice && (!live || outside)) return null;
   return (
     <section className="call-strip" aria-label={title}>
       <span className="call-strip__who">
-        <b>{live ? t("call.inProgress") : t("call.nobody")}</b>
+        <b>{t(outside ? "callMeeting.busy" : live ? "call.inProgress" : "call.nobody")}</b>
         {live && <CallClock since={live.startedAt} />}
         {live && <RecordingBadge channelId={channelId} size="sm" />}
         <StripFaces faces={inLive.map((p) => ({ key: `${p.kind}:${p.id}`, kind: p.kind, id: p.id }))} />
       </span>
       <span className="call-strip__acts">
-        <Button size="sm" variant="primary" icon={"call"} onClick={join}>
-          {live ? t("call.join") : t("call.start")}
-        </Button>
+        {!outside && (
+          <Button size="sm" variant="primary" icon={"call"} onClick={join}>
+            {live ? t("call.join") : t("call.start")}
+          </Button>
+        )}
       </span>
     </section>
   );

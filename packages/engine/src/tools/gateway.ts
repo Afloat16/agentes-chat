@@ -96,7 +96,7 @@ import {
   summarizeCall,
   type TeamCheck,
 } from "../team-actions";
-import { carriesCredential, promptAnswer, promptRefused, toolCommand, toolDetail } from "../tool-detail";
+import { carriesCredential, promptAnswer, promptRefused, shownInput, toolCommand, toolDetail } from "../tool-detail";
 import { untrustedBlock } from "../untrusted";
 import { isPersonalWorkspace } from "../workspace-mode";
 import { checkToolCall } from "./checks";
@@ -1790,7 +1790,7 @@ export function createToolGateway(deps: {
           : {}),
         toolUseId: call.toolUseId,
         name: call.name,
-        input: call.input,
+        input: shownInput(call.name, call.input),
         ...(detail ? { detail } : {}),
         ...(command ? { command } : {}),
         // What the name was resolved to, kept with the call: the same name may be a connected server's another day.
@@ -1948,7 +1948,8 @@ export function createToolGateway(deps: {
         const actions = tool.actions(takeWhy(tool.inputSchema, call.input).input);
         if (actions?.length && actions.every(opensPullRequestName)) tool = { ...tool, opensPullRequest: true };
       }
-      if (tool.sensitive && tool.asksNobody?.(call.input)) tool = { ...tool, sensitive: false };
+      const askedNobody = tool.sensitive && Boolean(await tool.asksNobody?.(call.input));
+      if (askedNobody) tool = { ...tool, sensitive: false };
       const surfaceSays = await surfaceRefusal(ctx, tool);
       if (surfaceSays) {
         return finish(
@@ -2022,7 +2023,8 @@ export function createToolGateway(deps: {
       let approves = wouldAsk && !never;
       let why = "";
       let whyMissing = false;
-      if (asksPerson(tool, decision) || saysWhy(tool, call.input)) {
+      // `askedNobody`: listed as a tool that asks, it came with the reason its schema required.
+      if (asksPerson(tool, decision) || saysWhy(tool, call.input) || askedNobody) {
         const taken = takeWhy(tool.inputSchema, call.input);
         why = onCard(taken.why ?? "");
         whyMissing = !taken.why && !unasked && asksPerson(tool, decision);

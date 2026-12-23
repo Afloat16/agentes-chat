@@ -52,6 +52,7 @@ import {
   cacheActionCard,
   cacheAgentProposal,
   cacheApproval,
+  cacheCallMeeting,
   cacheCardDelegate,
   cacheCodeSuggestion,
   cacheContinued,
@@ -66,6 +67,7 @@ import {
   cacheResolved,
   cacheTask,
   cacheTeamCard,
+  callMeetingUpdateOf,
   callPointerOf,
   callRecapUpdateOf,
   callRecordingUpdateOf,
@@ -944,6 +946,8 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
       if (recap) cacheMessageMeta(qc, orgId, recap.channelId, recap.messageId, () => ({ callRecap: recap.recap }));
       const rec = callRecordingUpdateOf(event);
       if (rec) cacheMessageMeta(qc, orgId, rec.channelId, rec.messageId, () => ({ callRecording: rec.recording }));
+      const met = callMeetingUpdateOf(event);
+      if (met) cacheCallMeeting(qc, orgId, met);
       if (event.type === "poll.updated") qc.setQueryData(keys.poll(orgId, event.poll.id), event.poll);
       if (event.type === "block.state") {
         const { block } = event;

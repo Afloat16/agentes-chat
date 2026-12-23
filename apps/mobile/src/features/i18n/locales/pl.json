@@ -3686,6 +3686,7 @@
     "channelDescription": "Ktoś do ciebie dzwoni",
     "recap": {
       "title": "Podsumowanie rozmowy",
+      "outside": "Spotkanie zewnętrzne",
       "meta_one": "{{count}} minuta · {{people}} w rozmowie",
       "meta_few": "{{count}} minuty · {{people}} w rozmowie",
       "meta_many": "{{count}} minut · {{people}} w rozmowie",
@@ -3749,6 +3750,46 @@
         "upload": "Nie udało się zapisać wideo w Drive.",
         "disk": "Na serwerze nagrań zabrakło miejsca, więc ta rozmowa nie ma wideo.",
         "storage": "Magazyn plików workspace’u odrzucił wideo. Administrator może to sprawdzić w Ustawienia › Magazyn."
+      }
+    },
+    "meeting": {
+      "starting": "Lodi jest w drodze",
+      "waiting": "Lodi prosi o dołączenie. Gospodarz musi wpuścić Lodi.",
+      "admit": {
+        "meet": "W Meet otwórz listę osób. W części z możliwymi zagrożeniami naciśnij ⋮ obok Lodi AI, a potem zezwól na wejście.",
+        "teams": "W Teams otwórz listę osób i wpuść Lodi AI. Sprawdź też część z możliwymi zagrożeniami."
+      },
+      "in": "Lodi jest na spotkaniu",
+      "sees": {
+        "file": "Spotkanie widzi „{{title}}”",
+        "someFile": "Spotkanie widzi plik",
+        "screen": "Spotkanie widzi ekran: {{name}}",
+        "someScreen": "Spotkanie widzi ekran agenta"
+      },
+      "stopShowing": "Przestań pokazywać",
+      "again": "Poproś ponownie",
+      "otherLink": "Wyślij inny link",
+      "sameLink": "Wyślij link ponownie",
+      "copySetting": "Skopiuj nazwę ustawienia",
+      "otherWorks": "Link do {{place}} działa.",
+      "ended": {
+        "not_admitted": "Nikt nie wpuścił Lodi",
+        "refused_by_host": "Gospodarz odmówił",
+        "refused_by_platform": "{{place}} odrzucił Lodi, zanim gospodarz cokolwiek zobaczył",
+        "sign_in_needed": "To spotkanie wpuszcza tylko zalogowane osoby, więc Lodi nie może dołączyć",
+        "check_needed": "To spotkanie wymagało sprawdzenia, które może przejść tylko człowiek, więc Lodi wyszedł",
+        "bots_blocked": "Ta firma nie wpuszcza gości AI. Jej administrator Teams może to zmienić.",
+        "removed": "Lodi został usunięty ze spotkania",
+        "meeting_ended": "Spotkanie się skończyło",
+        "asked_to_leave": "Poproszono Lodi o wyjście",
+        "alone": "Wszyscy wyszli, więc Lodi też",
+        "quiet": "Przez 15 minut nikt nic nie mówił, więc Lodi wyszedł",
+        "time_limit": "Lodi wyszedł po 3 godzinach",
+        "lost": "Lodi stracił połączenie",
+        "page_changed": "Lodi nie mógł wejść do {{place}}. Zajmujemy się tym.",
+        "left": "Lodi opuścił spotkanie",
+        "canceled": "Lodi przestał prosić o dołączenie",
+        "other": "Lodi nie jest już na spotkaniu"
       }
     },
     "voice": {

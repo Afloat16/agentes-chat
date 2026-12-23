@@ -330,7 +330,7 @@ export const inElsewhere = (call: CallView, meId: string, hereCallId: string | n
 
 /**
  * The home's live calls: the ones I'm in on another device first, then the other channels' calls with someone in; never
- * this phone's, nor a DM's I'm not in (it rang me).
+ * this phone's, nor a DM's I'm not in (it rang me), nor an outside meeting, which nobody joins.
  */
 export const HOME_CALLS = 3;
 export function homeCalls(
@@ -338,7 +338,9 @@ export function homeCalls(
   meId: string,
   hereCallId: string | null,
 ): { call: CallView; elsewhere: boolean }[] {
-  const live = (calls ?? []).filter((c) => c.state === "live" && c.id !== hereCallId && c.participants.some(inCall));
+  const live = (calls ?? []).filter(
+    (c) => c.state === "live" && !c.meetingId && c.id !== hereCallId && c.participants.some(inCall),
+  );
   return live
     .map((call) => ({ call, elsewhere: inElsewhere(call, meId, hereCallId) }))
     .filter((c) => c.elsewhere || c.call.kind !== "dm")
@@ -554,6 +556,7 @@ export function callRecapOf(meta: unknown): CallRecapCard | null {
     }),
     words: typeof c.words === "number" ? c.words : 0,
     state: c.state === "writing" || c.state === "tasks_made" || c.state === "failed" ? c.state : "posted",
+    ...(c.outside === true ? { outside: true } : {}),
   };
 }
 

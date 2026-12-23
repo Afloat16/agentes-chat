@@ -30,6 +30,7 @@ import { type CallMedia, CallMediaContext, type CallMediaStatus, createVideoView
 import { RecordingBadge } from "@/calls/recording";
 import { StageActs } from "@/calls/stage-work";
 import { OrgProvider } from "@/components/org-context";
+import { useAfterDrawn } from "@/hooks/useAfterDrawn";
 import { type CallEvents, SocketFactoryContext } from "@/realtime/context";
 import { recorderHandle } from "./handle";
 import "./recording-view.css";
@@ -238,20 +239,10 @@ function RecorderCalls({
  */
 function ReadyWhenDrawn({ store }: { store: CallsValue["store"] }) {
   const connected = useCallSnapshot(store, (s) => s.status === "connected");
-  useEffect(() => {
+  useAfterDrawn(connected, () => {
     const handle = recorderHandle();
-    if (!connected || !handle || handle.ready) return;
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => {
-        handle.ready = true;
-      });
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
-    };
-  }, [connected]);
+    if (handle) handle.ready = true;
+  });
   return null;
 }
 
@@ -302,8 +293,8 @@ function KeptStage({ channelId }: { channelId: string }) {
   );
 }
 
-/** The recorder's API client: it reaches nothing but the recorder's own routes. */
-export function recorderApi(client: RecorderClient) {
+/** A hidden view's API client: it reaches nothing but the view's own routes. */
+export function recorderApi(client: Pick<RecorderClient, "fetch" | "assetUrl">) {
   const api = createApiClient({ fetch: client.fetch });
   return { ...api, live: { ...api.live, assetUrl: client.assetUrl } };
 }

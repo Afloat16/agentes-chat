@@ -1,6 +1,7 @@
 import type { VoiceAgentNow, VoiceService } from "@agenteschat/adapters";
 import { activityOf } from "../agent-status";
 import type { ToolContext, ToolDefinition, ToolOutput } from "../tools/types";
+import { outsideMeetingOf } from "./calls";
 import { callOfRun } from "./tools";
 
 /** The voice service hears of an agent's work at most this often: what changed meanwhile goes together. */
@@ -17,7 +18,8 @@ const RUNS_MAX = 2000;
 async function tell(voice: Voice, ctx: RunContext, now: VoiceAgentNow) {
   if (!ctx.runId) return;
   const callId = await callOfRun(ctx.db, ctx);
-  if (!callId) return;
+  // What it says of its work there, people from outside would hear.
+  if (!callId || (await outsideMeetingOf(ctx.db, { id: callId, orgId: ctx.orgId }))) return;
   if (runs.size >= RUNS_MAX) runs.clear();
   const run = runs.get(ctx.runId) ?? { sent: {}, next: {} };
   runs.set(ctx.runId, run);

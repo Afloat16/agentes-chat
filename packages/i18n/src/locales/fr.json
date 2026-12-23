@@ -362,6 +362,11 @@
       "desc": "Lancer et arrêter l'enregistrement d'un appel. Tout le monde dans l'appel est prévenu, et la vidéo est enregistrée dans la conversation.",
       "short": "enregistrer les appels"
     },
+    "bring_agents_out": {
+      "title": "Envoyer Lodi à des réunions externes",
+      "desc": "Envoyer Lodi à une réunion Google Meet ou Teams, où des personnes extérieures entendent Lodi.",
+      "short": "envoyer Lodi à des réunions externes"
+    },
     "mention_everyone": {
       "title": "Mentionner tout le monde",
       "desc": "Utiliser @tous pour prévenir tout le monde dans un canal, personnes et agents.",
@@ -18563,6 +18568,21 @@
         "off": "L'enregistrement des appels n'est pas activé ici."
       }
     },
+    "meeting": {
+      "forbidden": "Votre rôle ne peut pas envoyer Lodi à des réunions externes. Un admin peut l'autoriser dans Rôles.",
+      "off": "Lodi ne peut pas encore rejoindre de réunions externes ici.",
+      "platformOff": "Lodi ne peut pas entrer dans ce type de réunion pour l'instant. Réessayez plus tard.",
+      "alreadyThere": "Lodi est déjà dans cette réunion.",
+      "otherWorkspace": "Lodi est déjà dans cette réunion, envoyé depuis un autre espace de travail. Le résumé va à la personne qui l'a envoyé.",
+      "notFromHere": "Lodi ne peut pas rejoindre cette réunion depuis cet espace de travail. Créez un nouveau lien de réunion et envoyez celui-là.",
+      "busy": "Toutes les places de Lodi sont prises pour l'instant. Réessayez dans quelques minutes.",
+      "workspaceFull": "Lodi est déjà dans autant de réunions que cet espace de travail peut en avoir à la fois. Terminez-en une pour envoyer Lodi ici.",
+      "callLive": "Lodi est déjà occupé dans cette conversation. Terminez l'autre réunion ou envoyez le lien dans un autre canal.",
+      "dailyLimit": "Lodi a demandé à rejoindre trop de réunions pour cet espace de travail aujourd'hui. Réessayez demain.",
+      "voiceCapped": "Cet espace de travail a utilisé tout son temps de voix du mois.",
+      "linkGone": "Envoyez à nouveau le lien de la réunion.",
+      "notSender": "Seule la personne qui a envoyé Lodi à cette réunion peut redemander."
+    },
     "surface": {
       "off": "La liaison des apps de chat a été désactivée. Rechargez pour voir vos paramètres tels qu'ils sont maintenant.",
       "notAllowed": "Relier une app de chat n'est pas encore ouvert à votre compte. Continuez à utiliser l'app ici en attendant.",
@@ -22343,6 +22363,11 @@
         "settingReplyStyle": "A ajusté sa façon de répondre",
         "settingVoice": "A changé de voix",
         "sharingScreen": "A modifié le partage d'écran dans l'appel",
+        "joiningMeeting": "A rejoint une réunion externe",
+        "leavingMeeting": "A quitté la réunion externe",
+        "speakingInMeeting": "A parlé dans la réunion externe",
+        "showingInMeeting": "A changé ce que voit la réunion externe",
+        "answeringMeetingAsk": "A transmis une réponse à la réunion externe",
         "invitingToCall": "A invité quelqu'un dans l'appel",
         "settingCommitLine": "A ajusté la ligne des agents dans les commits",
         "sendingFeedback": "A demandé à envoyer un retour",
@@ -22478,6 +22503,11 @@
       "settingReplyStyle": "réglage de sa façon de répondre",
       "settingVoice": "change de voix",
       "sharingScreen": "modifie le partage d'écran dans l'appel",
+      "joiningMeeting": "rejoint une réunion externe",
+      "leavingMeeting": "quitte la réunion externe",
+      "speakingInMeeting": "parle dans la réunion externe",
+      "showingInMeeting": "change ce que voit la réunion externe",
+      "answeringMeetingAsk": "transmet une réponse à la réunion externe",
       "invitingToCall": "invite quelqu'un dans l'appel",
       "settingCommitLine": "réglage de la ligne des agents dans les commits",
       "sendingFeedback": "prépare un retour",
@@ -22550,6 +22580,7 @@
       "no_reply_not_needed": "Vos messages dans #{{channel}} sont restés sans réponse aujourd'hui. Ils ne semblaient pas demander d'agent, donc {{agent}} n'a pas répondu. Mentionnez {{agent}} pour avoir une réponse.",
       "call_recap": "Récapitulatif de l'appel : {{name}}",
       "call_recording": "Enregistrement de l'appel : {{name}}",
+      "call_meeting": "{{name}} : réunion externe",
       "call_voice_capped": "Le temps de voix de ce mois est épuisé. Les agents de cet appel continuent d'écouter, de prendre des notes et de répondre ici dans le chat. La voix revient le {{date}}.",
       "routine_declined": "D’accord, je ne la lance pas cette fois. Elle repart {{when}}.",
       "routine_declinedNoNext": "D’accord, je ne la lance pas cette fois.",
@@ -22705,6 +22736,7 @@
       "surfaceAnswerAgain": "Je n'ai pas pu répondre à ton message précédent. Renvoie-le et je réponds ici.",
       "surfaceSecretSaved": "{{title}} est enregistré dans le Vault. La valeur n'est jamais passée par ce chat.",
       "surfaceConnected": "{{name}} est connecté. Rien de ce que tu as saisi là-bas n'est passé par cette conversation.",
+      "surfaceMeeting": "{{line}}",
       "done": "C'est fait.",
       "no_reply": "L'IA a terminé son tour sans écrire de réponse. Ce qu'elle a modifié est ci-dessous. Redemandez-lui sa réponse.",
       "no_reply_limit": "L'IA a atteint sa limite de sortie avant d'écrire une réponse. Ce qu'elle a modifié est ci-dessous. Redemandez-lui sa réponse.",
@@ -27948,6 +27980,10 @@
         "provider": "L'IA que j'utilise ne répond pas pour l'instant. Je le ferai dès qu'elle sera de retour."
       }
     },
+    "outside": {
+      "hello": "Bonjour, je suis {{name}}, une IA, et je viens de la part de {{sender}}. J'écoute cette réunion et j'en écris un résumé pour {{sender}}. Je reste en silence sauf si vous m'appelez : dites « {{name}} » et posez votre question. Pour me faire partir, dites « {{name}}, quitte la réunion ».",
+      "helloNoSender": "Bonjour, je suis {{name}}, une IA. J'écoute cette réunion et j'en écris un résumé pour la personne qui m'a envoyé. Je reste en silence sauf si vous m'appelez : dites « {{name}} » et posez votre question. Pour me faire partir, dites « {{name}}, quitte la réunion »."
+    },
     "record": "Enregistrer",
     "stopRecording": "Arrêter l'enregistrement",
     "recording": "Enregistrement",
@@ -27981,6 +28017,54 @@
       "disk": "Le serveur d'enregistrement n'avait plus de place avant que la vidéo soit gardée.",
       "storage": "Le stockage de fichiers de ce workspace a refusé la vidéo.",
       "other": "La vidéo n'a pas pu être gardée."
+    }
+  },
+  "callMeeting": {
+    "starting": "Lodi est en route",
+    "waiting": "Lodi demande à entrer. L'organisateur doit laisser entrer Lodi.",
+    "admitMeet": "Dans Meet, ouvrez la liste des personnes. Lodi AI y est classé parmi les risques potentiels : appuyez sur ⋮ à côté, puis autorisez son entrée.",
+    "admitTeams": "Dans Teams, laissez entrer Lodi AI depuis la salle d'attente. Regardez aussi parmi les participants suspects.",
+    "in": "Lodi est dans la réunion",
+    "sees": "La réunion voit <b>{{what}}</b>",
+    "screenOf": "Écran de {{name}}",
+    "aFile": "un fichier",
+    "stopShowing": "Ne plus montrer",
+    "asked": "Quelqu'un dans la réunion a demandé : « {{words}} »",
+    "doIt": "Le faire",
+    "notNow": "Pas maintenant",
+    "answerAsk": "Répondez « Le faire » ou « Pas maintenant ».",
+    "askLong": "C'est trop long à faire d'une simple pression. Écrivez à Lodi ce que vous voulez qu'il fasse.",
+    "openIt": "Ouvrir",
+    "askAgain": "Redemander",
+    "anotherLink": "Envoyer un autre lien",
+    "seeRecap": "Voir le résumé",
+    "copySetting": "Copier le nom du réglage",
+    "otherWorks": "Un lien {{platform}} fonctionne.",
+    "ended": {
+      "not_admitted": "Personne n'a laissé entrer Lodi",
+      "refused_by_host": "L'organisateur a dit non",
+      "refused_by_platform": "{{platform}} a refusé Lodi avant que l'organisateur ne voie quoi que ce soit",
+      "sign_in_needed": "Cette réunion n'accepte que les personnes connectées à un compte, Lodi n'a donc pas pu entrer",
+      "check_needed": "Cette réunion a demandé une vérification que seule une personne peut faire, Lodi est donc parti",
+      "bots_blocked": "Cette entreprise n'accepte pas les invités IA. Son admin Teams peut changer cela.",
+      "removed": "Lodi a été retiré",
+      "meeting_ended": "La réunion est terminée",
+      "asked_to_leave": "On a demandé à Lodi de partir",
+      "alone": "Tout le monde est parti, Lodi aussi",
+      "quiet": "Personne n'a parlé pendant un moment, Lodi est donc parti",
+      "time_limit": "Lodi est parti après 3 heures",
+      "lost": "Lodi a perdu la connexion",
+      "page_changed": "Lodi ne peut pas entrer dans {{platform}} pour l'instant. Nous nous en occupons.",
+      "left": "Lodi a quitté la réunion",
+      "canceled": "Annulé avant l'entrée de Lodi",
+      "other": "Lodi n'est plus dans la réunion"
+    },
+    "outside": "Réunion externe",
+    "busy": "Lodi est dans une réunion externe, envoyé d'ici",
+    "view": {
+      "camera": "{{name}} · IA · à l'écoute",
+      "editing": "{{name}} modifie le fichier",
+      "busy": "{{name}} est sur autre chose"
     }
   },
   "callRecap": {

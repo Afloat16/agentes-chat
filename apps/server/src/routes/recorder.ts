@@ -1,6 +1,5 @@
 import { channelTopic, recorderTopic } from "@agenteschat/adapters";
 import {
-  assetFile,
   avatarFile,
   type CallsEngine,
   desktopStatus,
@@ -12,29 +11,19 @@ import {
   recorderFile,
   recorderMediaStep,
   recorderSession,
-  sortedFileFonts,
 } from "@agenteschat/engine";
-import { toBase64 } from "@agenteschat/live/base64";
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import type { Context } from "hono";
-import { getCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
 import { apiError, issueParams } from "../http/errors";
 import { agentList } from "./app/agents";
 import { CallMediaRequest } from "./app/call-schemas";
 import type { AppDeps } from "./app/context";
-import { assetResponse, fontView } from "./app/live";
+import { bearer, registerViewFiles } from "./view-files";
 
 const PING_MS = 15_000;
 const SESSIONS = { limit: 30, windowMs: 60_000 };
 /** The same as a person's `…/calls/{callId}/media/steps`. */
 const MEDIA_STEPS = { limit: 20, windowMs: 1000 };
-const FILES = { limit: 120, windowMs: 60_000 };
-/** A shown file's own routes, and the cookie that opens its pictures and fonts (`…/assets/{id}`). */
-const FILES_PATH = "/api/recorder/v1/files";
-const FILE_COOKIE = "agentes_recorder";
-
-const bearer = (c: Context) => /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization") ?? "")?.[1] ?? "";
 
 /**
  * The hidden viewer that films a call (`/record/<callId>` in the web app, opened by the voice service's recorder):
@@ -94,80 +83,15 @@ export function registerRecorderRoutes(api: OpenAPIHono, deps: AppDeps) {
     if (!(await deps.adapters.rateLimiter.consume(`recorder-desktop:${token.slice(0, 36)}`, SESSIONS)).allowed) {
       return apiError(c, 429, "rate_limited", "Slow down");
     }
-    const { userId, orgId, callId, shared } = await recorderAgentViewer(engine(), token, c.req.param("agentId"));
+    const { userId, orgId, recording, shared } = await recorderAgentViewer(engine(), token, c.req.param("agentId"));
     const desktop = { db: deps.db, hub: deps.extras?.sandbox?.machines?.hub, streams: deps.extras?.streams };
-    return c.json(await desktopStatus(desktop, userId, orgId, c.req.param("agentId"), shared, false, callId), 200);
+    return c.json(await desktopStatus(desktop, userId, orgId, c.req.param("agentId"), shared, false, recording), 200);
   });
 
-  /** The file an agent shows in the call, for the secret that asks (`recorderFile`); not found for any other. */
-  const shownFile = async (token: string, fileId: string) => {
+  // The live file on the call's stage: found only while an agent shows it there (`recorderFile`).
+  registerViewFiles(api, deps, "recorder", async (token, fileId) => {
     const { call, file } = await recorderFile(engine(), token, fileId);
-    if (!file) throw new NotFoundError("Artifact not found", "artifact.not_found");
     return { orgId: call.orgId, file };
-  };
-  const files = () => {
-    const { live, liveDeps } = deps.extras ?? {};
-    if (!live || !liveDeps) throw new Error("live files are not configured on this server");
-    return { live, liveDeps };
-  };
-  api.use("/recorder/v1/files/*", async (c, next) => {
-    c.header("Cache-Control", "no-store");
-    const token = bearer(c);
-    if (token && !(await deps.adapters.rateLimiter.consume(`recorder-file:${token.slice(0, 36)}`, FILES)).allowed) {
-      return apiError(c, 429, "rate_limited", "Slow down");
-    }
-    return next();
-  });
-
-  // The live file on the call's stage, read-only: what the app's own file routes answer, for that file alone. Its
-  // socket is `/api/live`, with the same secret.
-  api.get("/recorder/v1/files/:fileId", async (c) => {
-    const token = bearer(c);
-    const { artifact, kind } = (await shownFile(token, c.req.param("fileId"))).file;
-    // Pictures and fonts are loaded by the page's tags, which send no header of their own.
-    setCookie(c, FILE_COOKIE, token, {
-      path: FILES_PATH,
-      httpOnly: true,
-      sameSite: "Strict",
-      secure: deps.config.PUBLIC_URL.startsWith("https:"),
-    });
-    // The app's own shape of a file, with nothing of where it lives or who it is shared with.
-    return c.json(
-      {
-        id: artifact.id,
-        kind,
-        title: artifact.title,
-        version: artifact.currentVersion,
-        channelId: null,
-        threadId: null,
-        createdBy: { type: artifact.createdByType, id: artifact.createdById },
-        updatedBy: { type: artifact.updatedByType, id: artifact.updatedById },
-        createdAt: artifact.createdAt.toISOString(),
-        updatedAt: artifact.updatedAt.toISOString(),
-        audience: { kind: "workspace" },
-        untrusted: artifact.untrusted,
-        canEdit: false,
-        myAccess: "view",
-      },
-      200,
-    );
-  });
-
-  api.get("/recorder/v1/files/:fileId/live", async (c) => {
-    const { orgId, file } = await shownFile(bearer(c), c.req.param("fileId"));
-    const { state, seq } = await files().live.state(orgId, file.artifact.id);
-    return c.json({ state: toBase64(state), seq, mode: file.mode, kind: file.kind }, 200);
-  });
-
-  api.get("/recorder/v1/files/:fileId/fonts", async (c) => {
-    const { orgId, file } = await shownFile(bearer(c), c.req.param("fileId"));
-    const fonts = await sortedFileFonts(files().liveDeps, orgId, file.artifact.id);
-    return c.json({ fonts: fonts.map((f) => ({ id: f.id, ...fontView(f) })) }, 200);
-  });
-
-  api.get("/recorder/v1/files/:fileId/assets/:assetId", async (c) => {
-    const { orgId, file } = await shownFile(getCookie(c, FILE_COOKIE) ?? "", c.req.param("fileId"));
-    return assetResponse(c, await assetFile(files().liveDeps, orgId, file.artifact.id, c.req.param("assetId")));
   });
 
   api.get("/recorder/v1/events", async (c) => {

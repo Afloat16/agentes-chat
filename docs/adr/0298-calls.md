@@ -255,6 +255,54 @@ read-only and only while the stage shows it (`callViewFile`: its reads under `/a
 `/api/live`), and only when everyone who reads the conversation reads the file, since the video is posted there. It
 sees the agents' cursors, never the people's, and nobody sees it in the file. Any other file is tiles in the film.
 
+**Outside meetings.** Lodi can go to a Google Meet or Teams meeting whose link someone sends (`call_meetings`): a call of
+its own in that conversation, with Lodi as one guest the meeting's host lets in, in a seat of the voice service, which
+plays `/meeting/<id>` into it. Always Lodi, whichever agent was asked: outside, it has the name, look, role and voice
+every workspace starts with, not the workspace's own (`outsideLodi`). Agentes Cloud alone sets `CallsEngine.meetings`; on
+any other server, and wherever the voice service offers no platform (`meetings.guest` in its configuration), sending
+Lodi answers 409 `meeting.off` and no tool is listed. Whoever sends it needs the role's `bring_agents_out`, on by default.
+
+- **One yes.** A link the person typed is the yes, in a conversation (`join_meeting`) or in a routine of theirs. A link
+  that came in a forwarded or quoted message, or from text outsiders write, waits for one.
+- **A meeting is a crowd.** It is one member of the call (`u:meet_<id>`) that sends sound and hears agents. Nobody in it
+  has any permission: no other agent joins, no control moves and no work starts by itself from what is said there,
+  refused before anything is looked up, so the answer never tells who works here. People of the workspace only watch.
+- **What Lodi knows there** is the first name of who sent it, their language, and the words and files named for that
+  meeting (`outsideContext`): anyone there can ask for all it holds.
+- **Silent by default.** It comes in with its microphone and camera off, writes one line in the meeting's own chat
+  (`call.outside.hello`, in the sender's language: an AI, who sent it, that it hears and sums up, how to call it and send
+  it away) and speaks only when someone there calls it. Its camera goes on when someone there asks for it, or its sender
+  turns it on from the call; anyone else who watches only turns it off. Told to go (`agent_state` with
+  `asked_to_leave`), it leaves the meeting, not only the call.
+- **Asks.** What someone there wants that it can't answer from what it holds waits on the card for its sender alone
+  (`seat_ask`, `call_meetings.asks`, the newest five). Their yes, once, starts a run of Lodi's as them, with the words
+  marked as a stranger's: they teach it nothing and approve nothing. The meeting hears that run's answer, only while Lodi
+  is in, and the conversation keeps it; what the run waits on, what stopped it short or why it failed stays in the
+  conversation. Its talker reads none of the workspace's own state either (`voiceReply`): no step of that work, no limit it
+  is at, nobody in control of a computer. On a linked chat app, its sender hears there what the work waits for. Words the sender types for it to say there are said (`say_in_meeting`). An ask only to see something
+  already allowed (below) is done at once. Each is taken once (`ask_ids`), however often the voice service sends it. One over 200 characters takes no single press or word: its sender writes what
+  they want done.
+- **From an outside chat.** Where a card can't show (the conversation is on a linked chat app), each change is a line
+  there (`tellSurfaceMeeting`), a quoted ask marked as outside content, and the sender's own words answer it
+  (`answer_meeting_ask`).
+- **Shown.** The meeting sees one thing at a time on Lodi's shared window: a live file, or an agent's screen, watch only
+  (`shown_file_id`, `shown_agent_id`). Someone who writes in the conversation shows it (`show_in_meeting`), a file only as
+  who could give it a public link, a screen only as who may watch it, asked again every two seconds. The page's secret
+  opens that one screen while it is shown. While the agent's work in a conversation that person doesn't read runs or waits on someone, or someone
+  controls the screen, the window says so in place of it. Things named as Lodi was sent, or shown since, are in
+  `may_show`: asked for aloud, one of them is shown with no new yes. Stopped in the conversation it leaves that list, even while such words are being weighed, and
+  stopped aloud it only hides. A screen shows whatever is on it, its browser's other tabs hidden
+  as in any call where its computer can hide them, and never an empty desktop: its browser opens first, or nothing is
+  shown. The right hand's is its shared place when others read the conversation. The page is no person's view: it closes
+  the moment anyone takes that control, from a call too. No run shows one by itself.
+- **What is said there** stays in the transcript as that member's, and the recap is marked as outside content.
+- **Limits.** One Lodi a meeting, across workspaces (the voice service compares the link's `key`), three meetings at once
+  and twenty a day for a workspace. A Meet link Lodi was let into for one workspace is refused to every other for 90 days
+  (`other_workspace_before`): its host's yes was not for them.
+- **The address** is stored encrypted with the meeting, never in a card, an event, an error or a log, and erased at the
+  end; after an end nobody decided (nobody answered, the connection dropped) it is kept an hour, for its sender to ask
+  again. The message it was sent in and the stored request of a yes it waited for keep it as sent.
+
 **Realtime.** A call's roster goes only on its conversation's topic (`call.started`, `call.updated`, `call.ended`),
 where every subscriber passed the access check; rings on the callee's own topic; and the sidebar's lists hear an
 id-free `calls.changed`.

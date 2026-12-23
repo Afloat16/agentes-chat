@@ -118,6 +118,7 @@ export function DesktopView({
   onHeld,
   preview = false,
   wake = !preview,
+  forgets = false,
   onView,
   tile = false,
   cursor,
@@ -145,6 +146,8 @@ export function DesktopView({
    * call, where nobody else would wake it.
    */
   wake?: boolean;
+  /** Never opens over the last picture this page had of the screen (`cardScreens`), nor leaves one. */
+  forgets?: boolean;
   /** What it shows, on every change (the card goes back to frames on one it can't show). */
   onView?: (state: DesktopViewState) => void;
   /** On a call's tile. */
@@ -165,7 +168,7 @@ export function DesktopView({
   const seat = useSeat(agentId);
   const shownScreen = screenId(agentId, seat);
   const [view, setView] = useState<DesktopViewState>(() =>
-    preview && keptCardScreen(shownScreen) ? "live" : "connecting",
+    preview && !forgets && keptCardScreen(shownScreen) ? "live" : "connecting",
   );
   // A card's screen opening over the picture the card before it left (`cardScreens`): no hand back is going on.
   const resumed = useRef(false);
@@ -447,7 +450,7 @@ export function DesktopView({
   // effect: the picture is in place before the opening effect looks for one, and before anything paints.
   useLayoutEffect(() => {
     const el = screenRef.current;
-    if (!el || !preview) return;
+    if (!el || !preview || forgets) return;
     // Handed back on a call's tile, the screen is still up: its own picture is the newer one.
     const src = liveCanvas(el) ? null : keptCardScreen(shownScreen);
     if (src) {
@@ -462,7 +465,7 @@ export function DesktopView({
       for (const [id, kept] of cardScreens) if (Date.now() - kept.at >= CARD_SCREEN_KEPT_MS) cardScreens.delete(id);
       cardScreens.set(shownScreen, { src: last, at: Date.now() });
     };
-  }, [preview, shownScreen]);
+  }, [preview, forgets, shownScreen]);
   // The page's last picture, when the dialog switches from it to the screen, waits here dimmed for the screen's
   // first one; going, the screen leaves its own for the page. Layout effects: the one leaving writes it before the one
   // coming reads it, and nothing paints in between.

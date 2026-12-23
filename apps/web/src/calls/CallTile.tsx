@@ -10,17 +10,14 @@ import { gazeToward } from "@agenteschat/client/lib/call-faces";
 import { raisedHands, type TileFit } from "@agenteschat/client/lib/call-grid";
 import { isAtWork } from "@agenteschat/client/lib/call-room";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
-import { cameraSceneName } from "@agenteschat/client/lib/camera";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { ConversationSeat } from "@agenteschat/client/lib/seat-context";
 import {
-  AgentCamera,
   type AgentState,
   Button,
   CallTileSky,
-  cameraSceneMeta,
   HandFace,
   CallTile as KitCallTile,
   MoreMenu,
@@ -53,6 +50,7 @@ import { contextMenuHandler, type MenuEntry, tidy } from "@/lib/context-menu";
 import { lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
 import { useCallState, useCalls } from "./CallProvider";
+import { MemberCamera } from "./MemberCamera";
 import { useOfficeView } from "./office";
 import { useScreenControl } from "./screen-control";
 
@@ -60,15 +58,6 @@ import { useScreenControl } from "./screen-control";
 const AgentScreen = lazy(() => import("./AgentScreen"));
 /** Where a camera-off face looks while its hand is up: at the hand, up and to its right. */
 const HAND_GAZE = [0.35, -0.35] as const;
-/** A reaction older than this doesn't play on a camera that shows only now (turned on, scrolled to). */
-const REACTION_FRESH_MS = 3000;
-
-/** A small number per agent, so two cameras never move in step. */
-const seedOf = (id: string) => {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 997;
-  return h / 97;
-};
 
 /**
  * The tile pinned to the stage's main place by this person (a click on a tile, or its menu's Pin), as a meeting app's
@@ -414,7 +403,6 @@ export function CallTile({
   // Its shared screen takes the tile over it while the screen shows; one that can't show leaves the camera, never a
   // tile that looks as if the camera went off.
   const camera = member.kind === "agent" && member.cameraOn && !joining && !showScreen;
-  const scene = cameraSceneMeta(member.scene) ?? cameraSceneMeta(agent?.cameraScene);
   const office = useOfficeView(member.identity);
   // Its raised hand's place in the line of hands, for its mark; its face looks at the hand while it waits.
   const handUp = member.hand !== null;
@@ -438,21 +426,7 @@ export function CallTile({
     </Suspense>
   ) : null;
   const agentCamera = camera ? (
-    <AgentCamera
-      scene={scene?.id ?? "office"}
-      color={color}
-      eyes={lookOf(agent)?.eyes}
-      seed={seedOf(member.id)}
-      mode={member.activity === "thinking" ? "thinking" : member.activity === "speaking" ? "speaking" : "listening"}
-      level={level}
-      gaze={gaze}
-      handUp={handUp}
-      office={office}
-      nodKey={face?.nodKey}
-      nodAmp={face?.nodAmp}
-      reaction={face?.reaction && Date.now() - face.reaction.at < REACTION_FRESH_MS ? face.reaction : null}
-      label={t("call.cameraOf", { name, scene: cameraSceneName(t, scene?.id) })}
-    />
+    <MemberCamera member={member} name={name} agent={agent} face={face} level={level} gaze={gaze} office={office} />
   ) : null;
   const faceGaze: readonly [number, number] | null =
     handUp && member.activity !== "speaking" && member.activity !== "thinking" ? HAND_GAZE : gaze;

@@ -3533,6 +3533,7 @@
     "channelDescription": "Qualcuno ti sta chiamando",
     "recap": {
       "title": "Riepilogo della chiamata",
+      "outside": "Riunione esterna",
       "meta_one": "{{count}} minuto · {{people}} nella chiamata",
       "meta_many": "{{count}} minuti · {{people}} nella chiamata",
       "meta_other": "{{count}} minuti · {{people}} nella chiamata",
@@ -3592,6 +3593,46 @@
         "upload": "Non è stato possibile salvare il video nel Drive.",
         "disk": "Il server di registrazione ha finito lo spazio, quindi questa chiamata non ha un video.",
         "storage": "Lo spazio file del workspace ha rifiutato il video. Un admin può controllarlo in Impostazioni › Archiviazione."
+      }
+    },
+    "meeting": {
+      "starting": "Lodi sta arrivando",
+      "waiting": "Lodi chiede di entrare. L'organizzatore deve accettare.",
+      "admit": {
+        "meet": "In Meet, apri Persone. Nella parte dei possibili rischi, tocca ⋮ accanto a Lodi AI, poi ammetti l'ingresso.",
+        "teams": "In Teams, apri Persone e ammetti Lodi AI. Guarda anche tra le possibili minacce."
+      },
+      "in": "Lodi è nella riunione",
+      "sees": {
+        "file": "La riunione vede “{{title}}”",
+        "someFile": "La riunione vede un file",
+        "screen": "La riunione vede lo schermo di {{name}}",
+        "someScreen": "La riunione vede lo schermo di un agente"
+      },
+      "stopShowing": "Smetti di mostrare",
+      "again": "Chiedi di nuovo",
+      "otherLink": "Invia un altro link",
+      "sameLink": "Invia di nuovo il link",
+      "copySetting": "Copia il nome dell'impostazione",
+      "otherWorks": "Un link di {{place}} funziona.",
+      "ended": {
+        "not_admitted": "Nessuno ha fatto entrare Lodi",
+        "refused_by_host": "L'organizzatore ha detto di no",
+        "refused_by_platform": "{{place}} ha respinto Lodi prima che l'organizzatore vedesse qualcosa",
+        "sign_in_needed": "Questa riunione accetta solo chi ha effettuato l'accesso, quindi Lodi non può partecipare",
+        "check_needed": "Questa riunione ha chiesto una verifica che solo una persona può fare, quindi Lodi è uscito",
+        "bots_blocked": "Questa azienda non accetta ospiti IA. Il suo amministratore di Teams può cambiarlo.",
+        "removed": "Lodi è stato rimosso dalla riunione",
+        "meeting_ended": "La riunione è finita",
+        "asked_to_leave": "A Lodi è stato chiesto di uscire",
+        "alone": "Sono usciti tutti, quindi anche Lodi",
+        "quiet": "Nessuno ha parlato per 15 minuti, quindi Lodi è uscito",
+        "time_limit": "Lodi è uscito dopo 3 ore",
+        "lost": "Lodi ha perso la connessione",
+        "page_changed": "Lodi non è riuscito a entrare in {{place}}. Ce ne stiamo occupando.",
+        "left": "Lodi ha lasciato la riunione",
+        "canceled": "Lodi ha smesso di chiedere di entrare",
+        "other": "Lodi è fuori dalla riunione"
       }
     },
     "voice": {

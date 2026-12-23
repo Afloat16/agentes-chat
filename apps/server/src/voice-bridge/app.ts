@@ -1,10 +1,15 @@
 import {
+  applySeatEvent,
   applyVoiceEvents,
   type CallRoomEvent,
   type CallsEngine,
+  keepMeetingAsk,
+  outsideContext,
   recordingUpload,
   relayRoomEvents,
   safeEqual,
+  toldToHide,
+  toldToLeave,
   type VoiceEvent,
   voiceChat,
   voiceContext,
@@ -83,7 +88,16 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
     }),
     async (c) => {
       const { events } = c.req.valid("json");
-      await applyVoiceEvents(calls, events as VoiceEvent[]);
+      await applyVoiceEvents(calls, events.filter((e) => !e.type.startsWith("seat")) as VoiceEvent[]);
+      // After what was said: a meeting's end closes its call, which its last words come before.
+      for (const event of events) {
+        if (event.type === "seat") await applySeatEvent(calls, event);
+        else if (event.type === "seat_ask") await keepMeetingAsk(calls, event);
+        else if (event.type === "agent_state" && event.state === "left" && event.reason === "asked_to_leave")
+          await toldToLeave(calls, event);
+        else if (event.type === "media" && "identity" in event && event.screenAsked && event.screenOn === false)
+          await toldToHide(calls, event);
+      }
       // A line's numbers (an agent's voice, model, first audio and playout gaps; the media path's packets, loss,
       // jitter and round trip), for reading a glitch back by call and speaker: never its words.
       for (const event of events) {
@@ -139,7 +153,8 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
     async (c) => {
       const { callId } = c.req.valid("param");
       const { agentId } = c.req.valid("query");
-      return c.json(await voiceContext(calls, callId, agentId), 200);
+      const outside = await outsideContext(calls, callId, agentId);
+      return c.json(outside ?? (await voiceContext(calls, callId, agentId)), 200);
     },
   );
 

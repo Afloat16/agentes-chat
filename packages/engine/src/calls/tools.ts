@@ -15,7 +15,14 @@ import { REQUEST_PERMISSION_TOOL } from "../tools/permission";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
 import { inviteByName } from "./bridge";
-import { CALL_SCREEN_OFF_JOB, type CallsDeps, publishCall, screenStopped, setScreenBy } from "./calls";
+import {
+  CALL_SCREEN_OFF_JOB,
+  type CallsDeps,
+  outsideMeetingOf,
+  publishCall,
+  screenStopped,
+  setScreenBy,
+} from "./calls";
 import { callControls } from "./control";
 import { callChannel, callTranscript, markedLine } from "./recap";
 
@@ -163,7 +170,10 @@ async function desktopOf(hub: MachineCaller, at: CallScreenAt) {
  * (`opened`), so a screen someone asked for never shows an empty desktop. While a person is in control of it, what is
  * there is theirs: nothing opens over it.
  */
-async function somethingToShow(hub: MachineCaller | undefined, at: CallScreenAt): Promise<"there" | "opened" | null> {
+export async function somethingToShow(
+  hub: MachineCaller | undefined,
+  at: CallScreenAt,
+): Promise<"there" | "opened" | null> {
   if (!hub) return "there";
   const desktop = await desktopOf(hub, at).catch(() => null);
   if (!desktop) return null;
@@ -282,7 +292,8 @@ export async function callScreenInUse(
   if (!ctx.runId || shownRuns.get(ctx.runId)) return;
   shownRuns.set(ctx.runId, true);
   const live = await askedCallOf(ctx.db, ctx);
-  if (!live || live.screenBy === "stopped") return;
+  // Never to people from outside: what is on that screen is the workspace's.
+  if (!live || live.screenBy === "stopped" || (await outsideMeetingOf(ctx.db, { ...live, orgId: ctx.orgId }))) return;
   if ((!tool.startsWith("desktop_") && !(await callScreenShows(ctx))) || !(await leftSomethingToSee(ctx, tool, seen))) {
     // Out of sight now, or nothing open: it may still go on to its desktop, or back from a profile to its own browser.
     shownRuns.delete(ctx.runId);
@@ -496,7 +507,9 @@ export function createCallVoiceToolSource(deps: CallsDeps): ToolSource {
   return {
     name: "call-voice",
     async tools(ctx) {
-      if (!(await liveCallOf(ctx.db, ctx.orgId, ctx.agentId, { channelId: ctx.channelId }))) return [];
+      const live = await liveCallOf(ctx.db, ctx.orgId, ctx.agentId, { channelId: ctx.channelId });
+      // In an outside meeting neither its voice nor its computer's screen is the workspace's to change.
+      if (!live || (await outsideMeetingOf(ctx.db, { id: live.id, orgId: ctx.orgId }))) return [];
       return (await typedPersonBehindCall(ctx)) ? [tool, share, invite] : [tool, share];
     },
   };

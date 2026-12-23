@@ -129,6 +129,7 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
   /** "Mute for me": how loud each one plays on this device, kept for a voice that comes back. */
   const volumes = new Map<string, number>();
   let { input, output, noise } = savedAudio();
+  if (options.rawSound) noise = "off";
   /** The newest peer connection, for the round trip. */
   let pc: RTCPeerConnection | null = null;
   let ctx: AudioContext | null = null;
@@ -319,10 +320,10 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
     let raw: MediaStreamTrack;
     let fellBack = false;
     try {
-      raw = await (early ?? openMicTrack(input, noise, signal));
+      raw = await (early ?? openMicTrack(input, noise, signal, options.rawSound));
     } catch (error) {
       if (!input || error instanceof CallMediaError) throw error;
-      raw = await openMicTrack(null, noise, signal);
+      raw = await openMicTrack(null, noise, signal, options.rawSound);
       fellBack = true;
     }
     let f: NoiseFilter | null = null;

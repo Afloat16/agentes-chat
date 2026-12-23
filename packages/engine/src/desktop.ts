@@ -373,7 +373,7 @@ export async function desktopStatus(
   /** The right hand's shared seat's, not this person's own. */
   shared = false,
   peek = false,
-  /** Asked by the hidden view recording this call, as the person who started it. */
+  /** Asked by a hidden view (`StreamInput.recording`), as the person who started it. */
   recording?: string,
 ): Promise<DesktopStatus> {
   const { db } = deps;

@@ -18,17 +18,20 @@ import { PersonCursor } from "./PersonCursor";
 export default function AgentScreen({
   agentId,
   name,
-  driving,
-  by,
+  driving = false,
+  by = null,
   onView,
   onShape,
+  forgets,
 }: {
   agentId: string;
   name: string;
-  driving: boolean;
-  by: string | null;
+  driving?: boolean;
+  by?: string | null;
   onView: (state: DesktopViewState) => void;
-  onShape: (shape: number) => void;
+  onShape?: (shape: number) => void;
+  /** For people who may see it only at times: its last picture may be of what they may not (`DesktopView`). */
+  forgets?: boolean;
 }) {
   const { me } = useOrg();
   const box = useRef<HTMLDivElement>(null);
@@ -47,7 +50,7 @@ export default function AgentScreen({
   useEffect(() => {
     // The screen alone: a cover over it has a canvas of its own (its spinner).
     const el = box.current?.querySelector(".dsk-screen");
-    if (!live || !el) return;
+    if (!live || !el || !onShape) return;
     // The viewer's canvas has the computer's own size in its attributes; only its style is scaled to the tile.
     const read = () => {
       const canvas = liveCanvas(el);
@@ -65,6 +68,7 @@ export default function AgentScreen({
           tile
           preview={!driving}
           wake
+          forgets={forgets}
           agentId={agentId}
           name={name}
           computer=""

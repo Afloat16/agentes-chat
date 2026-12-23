@@ -336,6 +336,11 @@
       "desc": "通話の録画を開始・停止します。通話中の全員に通知され、動画は会話に保存されます。",
       "short": "通話を録画"
     },
+    "bring_agents_out": {
+      "title": "外部の会議にLodiを参加させる",
+      "desc": "Google MeetやTeamsの会議にLodiを参加させます。社外の人もLodiの声を聞きます。",
+      "short": "外部の会議にLodiを参加させる"
+    },
     "mention_everyone": {
       "title": "全員にメンション",
       "desc": "@全員 でチャンネルの全員（人とエージェント）に知らせます。",
@@ -17306,6 +17311,21 @@
         "off": "ここでは通話の録画がオンになっていません。"
       }
     },
+    "meeting": {
+      "forbidden": "あなたのロールではLodiを外部の会議に参加させることができません。管理者がロールで許可できます。",
+      "off": "Lodiはここではまだ外部の会議に参加できません。",
+      "platformOff": "Lodiはいまこの種類の会議に入れません。しばらくしてからもう一度お試しください。",
+      "alreadyThere": "Lodiはすでにこの会議に参加しています。",
+      "otherWorkspace": "Lodiは別のワークスペースから、すでにこの会議に参加しています。まとめは参加を頼んだ人に届きます。",
+      "notFromHere": "Lodiはこのワークスペースからこの会議に参加できません。新しい会議リンクを作成して、そちらを送ってください。",
+      "busy": "Lodiの席はいますべて埋まっています。数分後にもう一度お試しください。",
+      "workspaceFull": "Lodiは、このワークスペースで同時に参加できる数の会議にすでに入っています。ここに参加させるには、どれかを終わらせてください。",
+      "callLive": "Lodiはこの会話ですでに別の会議に参加しています。それを終わらせるか、別のチャンネルでリンクを送ってください。",
+      "dailyLimit": "Lodiは今日、このワークスペースで参加を頼んだ会議が多すぎます。明日もう一度お試しください。",
+      "voiceCapped": "このワークスペースは今月の音声の時間を使い切りました。",
+      "linkGone": "会議のリンクをもう一度送ってください。",
+      "notSender": "もう一度頼めるのは、Lodiをこの会議に参加させた人だけです。"
+    },
     "surface": {
       "off": "チャットアプリの連携はオフになりました。再読み込みして現在の設定を確認してください。",
       "notAllowed": "チャットアプリの連携はまだあなたのアカウントで使えません。それまではこのアプリをお使いください。",
@@ -20960,6 +20980,11 @@
         "settingReplyStyle": "返信のしかたを調整しました",
         "settingVoice": "声を変えました",
         "sharingScreen": "通話の画面共有を切り替えました",
+        "joiningMeeting": "外部の会議に参加しに行きました",
+        "leavingMeeting": "外部の会議から退出しました",
+        "speakingInMeeting": "外部の会議で話しました",
+        "showingInMeeting": "外部の会議に見せる内容を変更しました",
+        "answeringMeetingAsk": "外部の会議への返事を伝えました",
         "invitingToCall": "通話に人を招待しました",
         "settingCommitLine": "コミットのエージェントの行を調整しました",
         "sendingFeedback": "フィードバックの送信を依頼しました",
@@ -21095,6 +21120,11 @@
       "settingReplyStyle": "返信のしかたを調整中",
       "settingVoice": "声を変えています",
       "sharingScreen": "通話の画面共有を切り替えています",
+      "joiningMeeting": "外部の会議に向かっています",
+      "leavingMeeting": "外部の会議から退出しています",
+      "speakingInMeeting": "外部の会議で話しています",
+      "showingInMeeting": "外部の会議に見せる内容を変更中",
+      "answeringMeetingAsk": "外部の会議への返事を伝えています",
       "invitingToCall": "通話に人を招待しています",
       "settingCommitLine": "コミットのエージェントの行を調整中",
       "sendingFeedback": "フィードバックを準備中",
@@ -21164,6 +21194,7 @@
       "no_reply_not_needed": "今日、#{{channel}} でのあなたのメッセージに返信がありませんでした。エージェントが必要ない内容と判断されたため、{{agent}} は返信しませんでした。返信が欲しいときは {{agent}} をメンションしてください。",
       "call_recap": "通話のまとめ: {{name}}",
       "call_recording": "通話の録画: {{name}}",
+      "call_meeting": "{{name}}: 外部の会議",
       "call_voice_capped": "今月の音声時間を使い切りました。この通話のエージェントは引き続き聞き取り、メモを取り、このチャットで返信します。音声は{{date}}に戻ります。",
       "routine_declined": "わかりました、今回は実行しません。次回は{{when}}に実行されます。",
       "routine_declinedNoNext": "わかりました、今回は実行しません。",
@@ -21319,6 +21350,7 @@
       "surfaceAnswerAgain": "前のメッセージに返信できませんでした。もう一度送ってくれれば、ここで返信します。",
       "surfaceSecretSaved": "{{title}}をVaultに保存しました。値はこのチャットを通っていません。",
       "surfaceConnected": "{{name}}を接続しました。そこで入力した内容はこのチャットを通っていません。",
+      "surfaceMeeting": "{{line}}",
       "done": "完了しました。",
       "no_reply": "AIが返信を書かずにターンを終えました。変更した内容は下にあります。もう一度回答を求めてください。",
       "no_reply_limit": "AIが返信を書く前に出力の上限に達しました。変更した内容は下にあります。もう一度回答を求めてください。",
@@ -26304,6 +26336,10 @@
         "provider": "今、使っているAIが応答していません。戻り次第、取りかかります。"
       }
     },
+    "outside": {
+      "hello": "こんにちは。{{sender}}さんの依頼で参加しているAIの{{name}}です。この会議を聞いて、{{sender}}さんに要約を書きます。呼ばれない限り話しません。「{{name}}」と呼んでから質問してください。退出させるには「{{name}}、会議から退出して」と言ってください。",
+      "helloNoSender": "こんにちは。AIの{{name}}です。この会議を聞いて、私を送った人に要約を書きます。呼ばれない限り話しません。「{{name}}」と呼んでから質問してください。退出させるには「{{name}}、会議から退出して」と言ってください。"
+    },
     "record": "録画",
     "stopRecording": "録画を停止",
     "recording": "録画中",
@@ -26337,6 +26373,54 @@
       "disk": "動画が保存される前に録画サーバーの空きがなくなりました。",
       "storage": "このワークスペースのファイルストレージが動画を受け付けませんでした。",
       "other": "動画を保存できませんでした。"
+    }
+  },
+  "callMeeting": {
+    "starting": "Lodiが向かっています",
+    "waiting": "Lodiが参加の許可を待っています。主催者がLodiを入れる必要があります。",
+    "admitMeet": "Meetで参加者の一覧を開いてください。Lodi AIはリスクの可能性があるグループにいます。横の⋮を押して、参加を許可してください。",
+    "admitTeams": "Teamsでは、ロビーからLodi AIを入れてください。疑わしい参加者の一覧も見てください。",
+    "in": "Lodiは会議に参加しています",
+    "sees": "会議に表示中: <b>{{what}}</b>",
+    "screenOf": "{{name}}の画面",
+    "aFile": "ファイル",
+    "stopShowing": "表示をやめる",
+    "asked": "会議の参加者からの依頼:「{{words}}」",
+    "doIt": "実行する",
+    "notNow": "今はしない",
+    "answerAsk": "「実行する」か「今はしない」と返信してください。",
+    "askLong": "長すぎるため、ワンタップでは実行できません。してほしいことをLodiに書いてください。",
+    "openIt": "開く",
+    "askAgain": "もう一度頼む",
+    "anotherLink": "別のリンクを送る",
+    "seeRecap": "まとめを見る",
+    "copySetting": "設定の名前をコピー",
+    "otherWorks": "{{platform}}のリンクなら参加できます。",
+    "ended": {
+      "not_admitted": "誰もLodiを入れませんでした",
+      "refused_by_host": "主催者が断りました",
+      "refused_by_platform": "主催者に何も表示される前に、{{platform}}がLodiを断りました",
+      "sign_in_needed": "この会議にはサインインした人しか入れないため、Lodiは参加できませんでした",
+      "check_needed": "この会議は人にしかできない確認を求めたため、Lodiは退出しました",
+      "bots_blocked": "この会社はAIのゲストを入れません。相手のTeams管理者が変更できます。",
+      "removed": "Lodiは会議から外されました",
+      "meeting_ended": "会議は終わりました",
+      "asked_to_leave": "Lodiは退出を頼まれました",
+      "alone": "全員が退出したため、Lodiも退出しました",
+      "quiet": "しばらく誰も話さなかったため、Lodiは退出しました",
+      "time_limit": "Lodiは3時間で退出しました",
+      "lost": "Lodiの接続が切れました",
+      "page_changed": "Lodiはいま{{platform}}に入れません。こちらで対応しています。",
+      "left": "Lodiは会議から退出しました",
+      "canceled": "Lodiが入る前にキャンセルされました",
+      "other": "Lodiはもう会議にいません"
+    },
+    "outside": "外部の会議",
+    "busy": "Lodiはここから外部の会議に参加しています",
+    "view": {
+      "camera": "{{name}} · AI · 聞いています",
+      "editing": "{{name}}が編集中",
+      "busy": "{{name}}は別の作業中です"
     }
   },
   "callRecap": {

@@ -53,7 +53,10 @@ export interface StreamInput {
    * people watch, read again at every recheck. Kept on this server: never in the `StreamRequest` a computer gets.
    */
   codeSessionId?: string;
-  /** Opened by the hidden view recording this call (its id), as the person who started it. */
+  /**
+   * Opened by a hidden view as the person who started it: the id of the call it records, or of the outside meeting it
+   * is shown in.
+   */
   recording?: string;
 }
 

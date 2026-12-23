@@ -1,5 +1,5 @@
 import { type Message, useApi } from "@agenteschat/client";
-import { callRecapOf } from "@agenteschat/client/lib/call-card";
+import { callMeetingOf, callRecapOf } from "@agenteschat/client/lib/call-card";
 import type { ConsultNoticeFold } from "@agenteschat/client/lib/consult-group";
 import { agentsByAnyHandle } from "@agenteschat/client/lib/directory";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -25,6 +25,7 @@ import {
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { fullLook } from "../agents/edit";
+import { MeetingCard } from "../calls/MeetingCard";
 import { RecapCard } from "../calls/RecapCard";
 import { RecordingCard } from "../calls/RecordingCard";
 import { callRecordingOf } from "../calls/recording";
@@ -48,17 +49,20 @@ import { StoppedLine } from "./StoppedLine";
  * A task a person stopped has its own pill (`StoppedLine`), drawn in the stopped reply's when that reply is here.
  * Drawn again only when what it shows changes (the conversation redraws its rows when a receipt or a thread changes),
  * and opened, it comes back open when its row comes back into view (`keptOpen`).
+ * `canWrite`: this person may write in the conversation.
  */
 export const EventLine = memo(function EventLine({
   message,
   fold,
   talk,
   gap,
+  canWrite = false,
 }: {
   message: Message;
   fold?: ConsultNoticeFold;
   talk?: TalkNotice[];
   gap: number;
+  canWrite?: boolean;
 }) {
   const { t } = useTranslation();
   const dir = useRowDirectory();
@@ -67,7 +71,7 @@ export const EventLine = memo(function EventLine({
   const [open, setOpen] = useState(() => keptOpen(keep));
   const syncLayout = useSyncLayout();
   // What the workspace posts itself (a call's recap, the voice time used up): no sender, whoever it is stored as.
-  if (isSystemLine(message.meta)) return <SystemLine message={message} gap={gap} />;
+  if (isSystemLine(message.meta)) return <SystemLine message={message} gap={gap} canWrite={canWrite} />;
   // A person stopped one of the agent's tasks (ADR 0128): its own line, with the reason, or a way to give one.
   const stopped = stoppedNoticeOf(message.meta);
   if (stopped) return <StoppedLine message={message} notice={stopped} gap={gap} />;
@@ -186,10 +190,10 @@ export const EventLine = memo(function EventLine({
 });
 
 /**
- * A line the workspace posts itself (the web's `SystemLine`): a call's recap is its card, its time in the card's facts;
- * the month's voice time used up is a pill with its time.
+ * A line the workspace posts itself (the web's `SystemLine`): a call's recap, its recording and an outside meeting are
+ * cards, their time in their facts; the month's voice time used up is a pill with its time.
  */
-function SystemLine({ message, gap }: { message: Message; gap: number }) {
+function SystemLine({ message, gap, canWrite }: { message: Message; gap: number; canWrite: boolean }) {
   const { t, i18n } = useTranslation();
   const when = useWhen();
   const time = when.time(message.createdAt);
@@ -204,6 +208,13 @@ function SystemLine({ message, gap }: { message: Message; gap: number }) {
     return (
       <View style={eventRowFrame(gap, "card")}>
         <RecordingCard card={recording} time={time} />
+      </View>
+    );
+  const meeting = callMeetingOf(message.meta);
+  if (meeting)
+    return (
+      <View style={eventRowFrame(gap, "card")}>
+        <MeetingCard message={message} card={meeting} time={time} canWrite={canWrite} />
       </View>
     );
   return (

@@ -3257,6 +3257,7 @@
     "channelDescription": "有人给你打电话",
     "recap": {
       "title": "通话纪要",
+      "outside": "外部会议",
       "meta_other": "{{count}} 分钟 · 通话中 {{people}} 人",
       "minutes_other": "{{count}} 分钟",
       "seconds_other": "{{count}} 秒",
@@ -3308,6 +3309,46 @@
         "upload": "无法将视频保存到 Drive。",
         "disk": "录制服务器空间不足，因此这个通话没有视频。",
         "storage": "工作区的文件存储拒绝了这个视频。管理员可以在 设置 › 存储 中检查。"
+      }
+    },
+    "meeting": {
+      "starting": "Lodi 正在路上",
+      "waiting": "Lodi 正在请求加入，需要主持人同意。",
+      "admit": {
+        "meet": "在 Meet 中打开参与者列表，在可能有风险的部分点按 Lodi AI 旁边的 ⋮，然后允许加入。",
+        "teams": "在 Teams 中打开参与者列表并允许 Lodi AI 加入，也请查看可能有威胁的部分。"
+      },
+      "in": "Lodi 在会议中",
+      "sees": {
+        "file": "会议中正在显示“{{title}}”",
+        "someFile": "会议中正在显示一个文件",
+        "screen": "会议中正在显示{{name}}的屏幕",
+        "someScreen": "会议中正在显示一个智能体的屏幕"
+      },
+      "stopShowing": "停止显示",
+      "again": "再次请求",
+      "otherLink": "发送其他链接",
+      "sameLink": "重新发送链接",
+      "copySetting": "复制设置名称",
+      "otherWorks": "{{place}} 链接可以用。",
+      "ended": {
+        "not_admitted": "没有人让 Lodi 加入",
+        "refused_by_host": "主持人拒绝了",
+        "refused_by_platform": "主持人还没看到请求，{{place}} 就拒绝了 Lodi",
+        "sign_in_needed": "这个会议只允许已登录的人加入，所以 Lodi 无法参加",
+        "check_needed": "这个会议要求进行只有真人才能完成的验证，所以 Lodi 离开了",
+        "bots_blocked": "这家公司不允许 AI 访客加入，对方的 Teams 管理员可以更改。",
+        "removed": "Lodi 被移出了会议",
+        "meeting_ended": "会议已结束",
+        "asked_to_leave": "Lodi 被要求离开",
+        "alone": "所有人都离开了，所以 Lodi 也离开了",
+        "quiet": "15 分钟没有人说话，所以 Lodi 离开了",
+        "time_limit": "3 小时后 Lodi 离开了",
+        "lost": "Lodi 断开了连接",
+        "page_changed": "Lodi 没能进入 {{place}}，我们正在处理。",
+        "left": "Lodi 离开了会议",
+        "canceled": "Lodi 已停止请求加入",
+        "other": "Lodi 已不在会议中"
       }
     },
     "voice": {

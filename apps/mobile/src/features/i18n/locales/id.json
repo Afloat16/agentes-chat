@@ -3257,6 +3257,7 @@
     "channelDescription": "Seseorang memanggil Anda",
     "recap": {
       "title": "Ringkasan panggilan",
+      "outside": "Rapat luar",
       "meta_other": "{{count}} menit · {{people}} dalam panggilan",
       "minutes_other": "{{count}} menit",
       "seconds_other": "{{count}} detik",
@@ -3308,6 +3309,46 @@
         "upload": "Video tidak dapat disimpan ke Drive.",
         "disk": "Server rekaman kehabisan ruang, jadi panggilan ini tidak punya video.",
         "storage": "Penyimpanan file workspace menolak video ini. Admin dapat memeriksanya di Pengaturan › Penyimpanan."
+      }
+    },
+    "meeting": {
+      "starting": "Lodi sedang menuju ke sana",
+      "waiting": "Lodi meminta bergabung. Tuan rumah harus mengizinkan Lodi masuk.",
+      "admit": {
+        "meet": "Di Meet, buka daftar peserta. Di bagian kemungkinan risiko, tekan ⋮ di samping Lodi AI, lalu izinkan masuk.",
+        "teams": "Di Teams, buka daftar peserta dan izinkan Lodi AI masuk. Lihat juga di bagian kemungkinan ancaman."
+      },
+      "in": "Lodi ada di rapat",
+      "sees": {
+        "file": "Rapat melihat “{{title}}”",
+        "someFile": "Rapat melihat sebuah file",
+        "screen": "Rapat melihat layar {{name}}",
+        "someScreen": "Rapat melihat layar seorang agen"
+      },
+      "stopShowing": "Berhenti menampilkan",
+      "again": "Minta lagi",
+      "otherLink": "Kirim tautan lain",
+      "sameLink": "Kirim tautannya lagi",
+      "copySetting": "Salin nama pengaturan",
+      "otherWorks": "Tautan {{place}} bisa dipakai.",
+      "ended": {
+        "not_admitted": "Tidak ada yang mengizinkan Lodi masuk",
+        "refused_by_host": "Tuan rumah menolak",
+        "refused_by_platform": "{{place}} menolak Lodi sebelum tuan rumah melihat apa pun",
+        "sign_in_needed": "Rapat ini hanya menerima orang yang sudah masuk dengan akun, jadi Lodi tidak bisa bergabung",
+        "check_needed": "Rapat ini meminta pemeriksaan yang hanya bisa dilakukan manusia, jadi Lodi keluar",
+        "bots_blocked": "Perusahaan ini tidak menerima tamu AI. Admin Teams mereka bisa mengubahnya.",
+        "removed": "Lodi dikeluarkan dari rapat",
+        "meeting_ended": "Rapat sudah selesai",
+        "asked_to_leave": "Lodi diminta keluar",
+        "alone": "Semua orang sudah keluar, jadi Lodi juga keluar",
+        "quiet": "Tidak ada yang berbicara selama 15 menit, jadi Lodi keluar",
+        "time_limit": "Lodi keluar setelah 3 jam",
+        "lost": "Koneksi Lodi terputus",
+        "page_changed": "Lodi tidak bisa masuk ke {{place}}. Kami sedang menanganinya.",
+        "left": "Lodi keluar dari rapat",
+        "canceled": "Lodi berhenti meminta bergabung",
+        "other": "Lodi sudah tidak di rapat"
       }
     },
     "voice": {

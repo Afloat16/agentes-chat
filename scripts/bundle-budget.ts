@@ -51,9 +51,11 @@ export const BUDGET = {
    * and the tools left for search when an AI caps them, ADR 0146 and 0087, and five strings for allowing a switched-off
    * capability or browser from the chat in one click and an OS permission allowed on the computer, ADR 0303, and a
    * browser named for the computer it runs on, the list's "Other browsers" and each browser's count of agents; 392:
-   * the line under a reply that went ahead without asking, its Undo and the way back to cards, ADR 0173 (391.5).
+   * the line under a reply that went ahead without asking, its Undo and the way back to cards, ADR 0173 (391.5); 395:
+   * an outside meeting's card with every way it can end, the page its guest films and the refusals to join one, ADR
+   * 0298.
    */
-  locale: 392,
+  locale: 395,
 } as const;
 
 const kib = (bytes: number) => Math.round(bytes / 1024);

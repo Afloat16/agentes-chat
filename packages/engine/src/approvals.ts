@@ -63,6 +63,7 @@ import { quietEnd, withMootRequest } from "./parked-asks";
 import { maySql, type RolePermission } from "./permissions";
 import { accountInUse } from "./standing";
 import { fileConversationReaderSql, taskReaderSql } from "./task-access";
+import { shownInput } from "./tool-detail";
 import { AHEAD_GRACE_MS, type Approval, asksByChoice, isSensitive, readsSqlOnly, routineCall } from "./tools/gateway";
 import { canonicalJson } from "./tools/json-schema";
 import { REQUEST_PERMISSION_TOOL } from "./tools/permission";
@@ -614,9 +615,9 @@ export const approvalView = (a: Approval, canDecide = false, routine = false): A
   scope: a.scope,
   title: a.title,
   detail: a.detail,
-  params: a.params,
+  params: shownInput(a.tool, a.params),
   kind: a.tool,
-  titleParams: scalarParams(a.params),
+  titleParams: scalarParams(shownInput(a.tool, a.params)),
   status: a.status,
   expiresAt: a.expiresAt.toISOString(),
   createdAt: a.createdAt.toISOString(),
@@ -1973,7 +1974,7 @@ export async function routinesAhead(
       tool: r.tool,
       scope: r.scope,
       title: r.title,
-      params: r.params,
+      params: shownInput(r.tool, r.params),
       status: r.status as RoutineAheadView["status"],
       runAt: r.runAt.toISOString(),
     };

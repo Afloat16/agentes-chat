@@ -57,6 +57,10 @@ export const CallView = z
       .object({ id: z.uuid(), startedAt: Iso.nullable(), state: z.enum(["starting", "recording"]) })
       .nullable()
       .openapi({ description: "The recording running now (`startedAt`: when filming began); null: none." }),
+    meetingId: z.uuid().nullable().openapi({
+      description:
+        "The call is this outside meeting (`GET /meetings/{meetingId}`), which people only watch; null: none.",
+    }),
   })
   .openapi("Call");
 

@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { applyCallRecording, callRecordingEventOf, callRecordingUpdateOf } from "../src/calls/events";
 import { callKeys } from "../src/calls/queries";
-import { createRecorderClient, RECORDER_STOP, RecorderRefused } from "../src/calls/recorder";
+import {
+  createMeetingClient,
+  createRecorderClient,
+  RECORDER_STOP,
+  RecorderRefused,
+  VIEW_REFUSED,
+} from "../src/calls/recorder";
 import type { CallView } from "../src/calls/types";
 import {
   callRecapOf,
@@ -211,4 +217,32 @@ describe("the recording view's client", () => {
     }, stop.signal);
     expect(seen).toEqual(["call.updated", "recorder.stop"]);
   });
+
+  test("a token refused: said once, and never asked again", async () => {
+    let asked = 0;
+    const client = createRecorderClient("t", async () => {
+      asked++;
+      return Response.json({ error: { code: "recording.token" } }, { status: 401 });
+    });
+    const seen: string[] = [];
+    await client.events((e) => seen.push(e.type), new AbortController().signal);
+    expect(seen).toEqual([VIEW_REFUSED]);
+    expect(asked).toBe(1);
+    // The refusal's code reaches the media session, which stops on a call that ended instead of trying forever.
+    await expect(client.media({})).rejects.toMatchObject({ status: 401, code: "recording.token" });
+  });
+});
+
+test("an outside meeting's page reaches its own routes alone, with its token", async () => {
+  const sent: string[] = [];
+  const client = createMeetingClient("m.secret", async (url, init) => {
+    sent.push(`${url} ${new Headers(init.headers).get("authorization")}`);
+    return Response.json({ id: "a1", name: "Nora" });
+  });
+  expect(await client.agent("a1")).toEqual({ id: "a1", name: "Nora" });
+  await client.fetch("/api/app/organizations/o1/artifacts/f1/live", {});
+  expect(sent).toEqual(["agents/a1", "files/f1/live"].map((path) => `/api/meeting/v1/${path} Bearer m.secret`));
+  for (const path of ["/api/app/me", "/api/recorder/v1/session"]) {
+    await expect(client.fetch(path, {})).rejects.toBeInstanceOf(RecorderRefused);
+  }
 });

@@ -578,6 +578,18 @@ const PLAIN_LINE = new Set([
   "recording.not_uploading",
   "recording.token",
   "recording.too_large",
+  // Outside meetings (ADR 0298): the link and what is shown are asked through an agent, which says the refusal in its
+  // own words; the rest only the meeting's own page and the voice service meet.
+  "meeting.file_kind",
+  "meeting.link",
+  "meeting.media",
+  "meeting.no_controls",
+  "meeting.no_screen",
+  "meeting.not_recorded",
+  "meeting.not_shown",
+  "meeting.one_agent",
+  "meeting.token",
+  "meeting.zoom",
   // Calls' media signaling (`sfu` joins): the device's media engine acts on these (rebuilds, stops, or says the call
   // moved to the person's other device), and a failed join is worded by the apps' own media errors.
   "call.media_busy",

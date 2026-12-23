@@ -1001,6 +1001,7 @@ export function ChatList({
                 fold={consultFolds.get(item.message.id)}
                 talk={item.talk}
                 gap={item.afterLine ? rhythm.part : rhythm.turn}
+                canWrite={canReply}
               />
             );
           // An agent took an issue made from this conversation: one quiet line, not a voice.

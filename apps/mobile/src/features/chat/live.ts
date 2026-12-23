@@ -15,6 +15,7 @@ import {
   cacheActionCard,
   cacheAgentProposal,
   cacheApproval,
+  cacheCallMeeting,
   cacheCardDelegate,
   cacheCodeSuggestion,
   cacheContinued,
@@ -28,6 +29,7 @@ import {
   cacheReceipts,
   cacheResolved,
   cacheTeamCard,
+  callMeetingUpdateOf,
   callRecapUpdateOf,
   catchUpChannel,
   consultSeeds,
@@ -74,6 +76,7 @@ import {
 } from "@agenteschat/client";
 import { type AgentUnavailableEvent, isAgentUnavailable } from "@agenteschat/client/lib/audience";
 import { newerBlockState } from "@agenteschat/client/lib/blocks";
+import { callMeetingOf } from "@agenteschat/client/lib/call-card";
 import { deviceWaitEventOf } from "@agenteschat/client/lib/devices";
 import { isReturnLine } from "@agenteschat/client/lib/notices";
 import { playSound } from "@agenteschat/client/lib/sounds";
@@ -306,6 +309,9 @@ function applyToCache(qc: QueryClient, orgId: string, channelId: string, event: 
     cacheMessageMeta(qc, orgId, recording.channelId, recording.messageId, () => ({
       callRecording: recording.recording,
     }));
+  // Lodi's outside meeting moved on: let in, showing something, or over.
+  const met = callMeetingUpdateOf(event);
+  if (met) cacheCallMeeting(qc, orgId, met);
   switch (event.type) {
     // A question to another agent went out, came back or waits on a person: the reply that asked redraws it, and its
     // thread's link says how the work stands.
@@ -681,6 +687,16 @@ export function useChatLive(orgId: string, channelId: string, enabled: boolean, 
         dispatch({ type: "seed", messages: read, before });
         cacheReceipts(qc, orgId, channelId, read);
       });
+      // A meeting's card moves by its events alone and the catch-up only adds messages: one whose end was missed would
+      // run its clock on.
+      for (const { id: messageId, meta } of qc.getQueryData<Message[]>(keys.messages(orgId, channelId)) ?? []) {
+        const card = callMeetingOf(meta);
+        if (!card || card.state === "ended") continue;
+        void api.calls.meeting(orgId, card.meetingId).then(
+          (meeting) => cacheCallMeeting(qc, orgId, { channelId, messageId, meeting }),
+          () => {},
+        );
+      }
       // The lines of its computers too: a `computer.queue` it missed leaves a wait's place unsaid.
       void qc.invalidateQueries({ queryKey: [...keys.machines(orgId), "queue"] });
     });

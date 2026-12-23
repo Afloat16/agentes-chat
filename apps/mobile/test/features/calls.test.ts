@@ -628,6 +628,8 @@ describe("words and places", () => {
       { call: mine, elsewhere: true },
       { call: theirs, elsewhere: false },
     ]);
+    // An outside meeting is nobody's to join: its card in the conversation has its state and its way out.
+    expect(homeCalls([{ ...theirs, meetingId: "m1" }], "u-me", null)).toEqual([]);
     // This phone is in it: the bar over the tabs leads back, the home shows the rest.
     expect(homeCalls([theirs, mine], "u-me", "call-3")).toEqual([{ call: theirs, elsewhere: false }]);
     expect(homeCalls(undefined, "u-me", null)).toEqual([]);

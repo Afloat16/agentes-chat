@@ -151,7 +151,8 @@ export function useCallEntry(o: {
   const { start } = useStartCall();
   const shown = offersCall({ available, thread: o.thread, dm: o.dm, voice: o.voice });
   const live = liveCallIn(useLiveCalls(shown).data, o.channelId);
-  if (!shown) return null;
+  // Lodi is in an outside meeting from here: its card has the way out, and nobody joins that call.
+  if (!shown || live?.meetingId) return null;
   return {
     label: t(live ? "mobile.phoneCall.joinCall" : "mobile.phoneCall.call"),
     icon: "call",
@@ -177,7 +178,7 @@ export function useCallStrip(channelId: string, enabled: boolean) {
   const { start, pending } = useStartCall();
   const meId = useMeId() ?? "";
   return useMemo(() => {
-    if (!enabled || !available || !live) return null;
+    if (!enabled || !available || !live || live.meetingId) return null;
     const mine = session?.callId === live.id && session.status !== "ended";
     const elsewhere = !mine && inElsewhere(live, meId, null);
     const count = live.participants.filter(inCall).length;
