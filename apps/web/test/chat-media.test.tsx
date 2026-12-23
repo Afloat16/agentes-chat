@@ -267,6 +267,47 @@ describe("GIFs and stickers in the conversation", () => {
   });
 });
 
+describe("in Bolhas, what someone sent with no words", () => {
+  test("holds its time under it, always seen, as their words do: a GIF, a sticker, a file; mine keeps the hover", async () => {
+    const state = withChatPrefs(seedState(), { channelStyle: "bubbles" });
+    const api = createFakeApi(state);
+    const { id } = await api.artifacts.upload(ORG_ID, new File(["x"], "plano.pdf", { type: "application/pdf" }));
+    const file = { artifacts: [{ id, version: 1, title: "plano.pdf", kind: "file" }] };
+    const send = (key: string, userId: string, meta: object, body = "") =>
+      state.messages.push({
+        id: key,
+        channelId: ENG_ID,
+        threadId: null,
+        author: { type: "person", id: userId },
+        body,
+        mentionedAgentIds: [],
+        agentRunId: null,
+        meta: meta as never,
+        createdAt: minutesAgo(1),
+      });
+    send("words", "u-joao", {}, "Segue o plano.");
+    send("gif", "u-joao", { media: GIF_MEDIA });
+    send("sticker", "u-joao", { media: { kind: "sticker", agentId: ADA_ID, mood: "celebrate" } });
+    send("file", "u-joao", file);
+    send("both", "u-joao", file, "Com o orçamento.");
+    send("mine", "u-walter", file);
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(10);
+    const time = row("words").querySelector(".ac-msg__text > .ac-msg__in-time time")?.textContent;
+    expect(time).toContain(":");
+    for (const key of ["gif", "sticker", "file"]) {
+      expect(row(key).querySelector(".ac-msg__stamp > .ac-msg__in-time time")?.textContent).toBe(time as string);
+      // Said once, and nowhere it has to be looked for.
+      expect(row(key).querySelectorAll(".ac-msg__time time")).toHaveLength(1);
+    }
+    // Sent with words, the bubble has it, and the file under it none of its own.
+    expect(row("both").querySelectorAll("time")).toHaveLength(1);
+    expect(row("both").querySelector(".ac-msg__text > .ac-msg__in-time time")?.textContent).toBe(time as string);
+    expect(row("mine").querySelector(".ac-msg__in-time")).toBeNull();
+    expect(row("mine").querySelector(".ac-msg__bubble-time time")?.textContent).toBe(time as string);
+  });
+});
+
 describe("Responder on a media-only message that just arrived", () => {
   // The live echo starts the message's thread list: it holds the message, so the panel never opens empty.
   const kinds = [

@@ -50,7 +50,7 @@ import { secretRequestOf } from "@agenteschat/client/lib/secret-requests";
 import { shownReceipts } from "@agenteschat/client/lib/shown-receipts";
 import type { TableColumnKind } from "@agenteschat/client/lib/table";
 import type { TalkNotice } from "@agenteschat/client/lib/talk-line";
-import { byTime } from "@agenteschat/client/lib/timeline";
+import { byTime, placedAt } from "@agenteschat/client/lib/timeline";
 import { usagePauseCardOf } from "@agenteschat/client/lib/usage-pause";
 import { sameByline } from "@agenteschat/client/lib/via";
 import { voiceOf } from "@agenteschat/client/lib/voice";
@@ -556,7 +556,7 @@ export function buildRows(
   const times = timesOnPull(style);
   const rows: ChatRow[] = [];
   let lastDay = "";
-  let lastAt = 0;
+  let lastAt = "";
   let lastAlone = false;
   let prev: Message | null = null;
   const answered = answeredNotices(messages);
@@ -571,15 +571,15 @@ export function buildRows(
       isAgentOnlyNotice(m.meta)
     )
       continue;
-    const date = new Date(m.createdAt);
-    const day = dayKey(date);
-    const at = date.getTime();
+    const at = placedAt(m, lastAt);
+    const day = dayKey(new Date(at));
+    const gap = Date.parse(at) - Date.parse(lastAt);
     if (day !== lastDay) {
-      rows.push({ kind: "day", key: `day-${day}`, iso: m.createdAt, ...(times && { at: true as const }) });
+      rows.push({ kind: "day", key: `day-${day}`, iso: at, ...(times && { at: true as const }) });
       lastDay = day;
       prev = null;
-    } else if (times && at - lastAt >= PAUSE_MS) {
-      rows.push({ kind: "day", key: `at-${messageKey(m)}`, iso: m.createdAt, at: true });
+    } else if (times && gap >= PAUSE_MS) {
+      rows.push({ kind: "day", key: `at-${messageKey(m)}`, iso: at, at: true });
       prev = null;
     }
     // A fast reply while its task works keeps its header ("enquanto trabalha"), and a reply to a message starts its
@@ -588,7 +588,7 @@ export function buildRows(
     const grouped =
       !replyOf(m.meta) &&
       (continuesReply(prev, m) ||
-        (prev !== null && !alone && !lastAlone && !isTalkerReply(m.meta) && groupsAcross(prev, m, at - lastAt)));
+        (prev !== null && !alone && !lastAlone && !isTalkerReply(m.meta) && groupsAcross(prev, m, gap)));
     const last = rows.at(-1);
     if (m.meta?.choiceReply && last?.kind === "message") {
       const id = choiceAnsweredBelow(last.message, m);

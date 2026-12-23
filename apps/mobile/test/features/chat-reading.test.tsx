@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { type ApiClient, ApiError } from "@agenteschat/client";
+import { type ApiClient, ApiError, useLeaveChannel } from "@agenteschat/client";
 import { useState } from "react";
 import { act } from "../../../../packages/ui/node_modules/@testing-library/react";
-import { withChatPrefs } from "../../../web/test/fake-api";
+import { meWithRole, withChatPrefs } from "../../../web/test/fake-api";
 import {
   above,
   Before,
@@ -18,7 +18,20 @@ import {
   toMe,
 } from "../chat";
 import { animate, chatList, given, keyboard, keys, now, scroll, styleOf, tell } from "../native";
-import { asked, controls, ENG_ID, type FakeState, on, phone, press, seedState, show, type, words } from "../render";
+import {
+  asked,
+  controls,
+  ENG_ID,
+  type FakeState,
+  ORG_ID,
+  on,
+  phone,
+  press,
+  seedState,
+  show,
+  type,
+  words,
+} from "../render";
 
 const { ChatScreen } = await import("../../src/features/chat/ChatScreen");
 const { composerLift, listKeyboardRoom } = await import("../../src/features/chat/dock-height");
@@ -127,6 +140,77 @@ describe("what is on screen is read, and nothing else", () => {
     state.calls = [];
     await toMe({ type: "channel.activity", channelId: ENG_ID, threadId: "m-1", dm: false } as never);
     expect(asked(state, "dms.markRead")).toHaveLength(1);
+  });
+});
+
+describe("a public channel I'm not in", () => {
+  const outside = (state: FakeState) => {
+    const eng = state.channels.find((c) => c.id === ENG_ID);
+    if (!eng) throw new Error("no channel");
+    eng.isMember = false;
+    return eng;
+  };
+  /** The server gives its messages to who is in it. */
+  const membersRead = (state: FakeState) => (api: ApiClient) => {
+    const read = api.chat.messages;
+    api.chat.messages = async (...asks) => {
+      if (!state.channels.find((c) => c.id === ENG_ID)?.isMember)
+        throw new ApiError(404, "not_found", "Channel not found");
+      return read(...asks);
+    };
+  };
+  const toldToJoin = () => {
+    expect(words()).toContain("You're not in this channel");
+    expect(words()).toContain("Join to read the messages");
+    expect(words()).not.toContain("Achei a causa");
+    expect(words()).not.toContain("Messages show up here");
+  };
+  const joinIt = async (state: FakeState) => {
+    await press("Join the channel");
+    await pass();
+    expect(asked(state, "chat.join")).toHaveLength(1);
+    expect(words()).toContain("Achei a causa");
+    expect(words()).not.toContain("You're not in this channel");
+  };
+
+  test("says so, never that it is empty; joined, its messages show", async () => {
+    const state = seedState();
+    meWithRole(state, ["post"]);
+    outside(state);
+    await openChat({ state, server: membersRead(state) });
+    toldToJoin();
+    await joinIt(state);
+  });
+
+  test("says so to who read it and left, over none of what they had read; joined again, it all shows", async () => {
+    const state = seedState();
+    meWithRole(state, ["post"]);
+    let leave = async () => {};
+    function Leaving() {
+      const out = useLeaveChannel(ORG_ID);
+      leave = () => out.mutateAsync(ENG_ID);
+      return null;
+    }
+    await openChat({ state, server: membersRead(state), over: <Leaving /> });
+    expect(words()).toContain("Achei a causa");
+    await act(() => leave());
+    // Long enough for a wait to show its shapes.
+    await pass(300);
+    toldToJoin();
+    expect(on().queryByLabelText("Loading")).toBeNull();
+    state.messages.push(message({ body: "said while I was out" }));
+    await joinIt(state);
+    expect(words()).toContain("said while I was out");
+    expect(shown()).toBe(1);
+  });
+
+  test("an administrator reads it all the same: an empty one is empty, with nothing to join for", async () => {
+    const state = seedState();
+    state.messages = [];
+    outside(state);
+    await openChat({ state });
+    expect(words()).toContain("Messages show up here");
+    expect(words()).not.toContain("Join to read the messages");
   });
 });
 
@@ -589,6 +673,17 @@ describe("the conversation's end stays where the composer starts", () => {
     room = 360;
     await act(async () => animate());
     expect(ends()).toBe(0);
+  });
+
+  test("a keyboard starting to move for a sheet leaves the list where the last one had it", async () => {
+    await rest();
+    await slide(360);
+    await guide(320);
+    await press(/See who is here/, { hold: 500 });
+    await pass();
+    const before = places().list;
+    await act(async () => keys("onStart", 300, 1));
+    expect(places().list).toBe(before);
   });
 });
 

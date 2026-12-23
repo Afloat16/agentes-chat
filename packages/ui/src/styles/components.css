@@ -1807,7 +1807,7 @@ html:not([data-pointer]) .ac-msg--grouped:focus-within .ac-msg__gutter--aside > 
   + :is(.ac-msg__text, .ac-msg__error-row, .rq-done, .rq-open) {
   margin-top: 2px;
 }
-.ac-msg.ac-msg .ac-msg__body > :is(.ac-msg__own-foot, .ac-msg__foot) {
+.ac-msg.ac-msg .ac-msg__body > :is(.ac-msg__own-foot, .ac-msg__foot, .ac-msg__stamp:has(> .ac-msg__in-time)) {
   margin-top: calc(var(--msg-part-gap) / 2);
 }
 /*
@@ -9589,6 +9589,16 @@ article.ac-msg[data-bare]:has(> .ac-msg__body > .ac-msg__bubble-head:only-child 
   white-space: nowrap;
   color: color-mix(in srgb, currentColor 72%, transparent);
   user-select: none;
+}
+/* Under a picture or a file with no bubble to hold it (`MessageTimeUnder`), a line of its own, nearer to it than to
+   the turn's next row. */
+.ac-msg__stamp:has(> .ac-msg__in-time) {
+  padding-bottom: var(--space-1);
+}
+.ac-msg__stamp > .ac-msg__in-time {
+  position: static;
+  height: auto;
+  color: inherit;
 }
 .ac-msg__in-time .ac-msg__time {
   font-size: inherit;
