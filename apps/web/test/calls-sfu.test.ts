@@ -81,6 +81,20 @@ mock.module("../src/calls/backgrounds", () => ({
 let filtered: string[] = [];
 /** Strong suppression can't start on this device (its audio worklet fails). */
 let noiseFails = false;
+/** My camera's preview while it is off in the call: its own track, of another device after `setDevice`. */
+mock.module("../src/calls/camera-preview", () => ({
+  openCameraPreview: async () => {
+    let track = newTrack("video", "preview-camera");
+    return {
+      plain: () => track,
+      setBackground: async () => {},
+      setDevice: async (id: string) => {
+        track = newTrack("video", `preview-${id}`);
+      },
+      stop: () => track.stop(),
+    };
+  },
+}));
 mock.module("../src/calls/noise", () => ({
   startNoiseFilter: async (raw: FakeMediaTrack) => {
     if (noiseFails) throw new Error("no audio worklet");
@@ -190,6 +204,7 @@ async function join(tracks: CallTrack[]) {
     micOff: 0,
     noiseFellBack: 0,
     videoEnded: [] as string[],
+    micTrouble: [] as unknown[],
     link: [] as { poor: boolean; cameraStuck: boolean }[],
   };
   let push: (event: { type: string }) => void = () => {};
@@ -208,6 +223,7 @@ async function join(tracks: CallTrack[]) {
       seen.backgroundFailed++;
     },
     mutedSpeech: () => {},
+    micTrouble: (trouble) => void seen.micTrouble.push(trouble),
     noiseFellBack: () => {
       seen.noiseFellBack++;
     },
@@ -450,6 +466,49 @@ describe("call media through the forwarding unit (web)", () => {
     { timeout: 15_000 },
   );
 
+  test("someone whose connection dropped shows as reconnecting for me, and an agent that says nothing never does", async () => {
+    const { seen, media } = await join([mic("u:bo"), mic("a:ada")]);
+    const peer = peers[0];
+    if (!peer) throw new Error("no peer");
+    const ids = [...document.querySelectorAll("audio")].map(
+      (el) => (el.srcObject as unknown as FakeStream).tracks[0]?.id,
+    );
+    let packets = 0;
+    let arrived = 0;
+    let dropped = false;
+    peer.getStats = async () => {
+      arrived += 100;
+      if (!dropped) packets += 100;
+      const voice = (trackIdentifier: string | undefined, packetsReceived: number) => ({
+        type: "inbound-rtp",
+        kind: "audio",
+        trackIdentifier,
+        packetsReceived,
+      });
+      const stats = [
+        { type: "candidate-pair", id: "cp", bytesReceived: arrived },
+        voice(ids[0], packets),
+        // An agent sends nothing while it is silent, after it spoke.
+        voice(ids[1], packets),
+      ];
+      return new Map(stats.map((s, i) => [String(i), s]));
+    };
+    const away = () => byId(seen.members)["u:bo"]?.reconnecting;
+    const upTo = async (done: () => boolean) => {
+      for (let waited = 0; !done() && waited < 9000; waited += 100) await new Promise((r) => setTimeout(r, 100));
+    };
+    await new Promise((r) => setTimeout(r, 4300));
+    expect(away()).toBeFalsy();
+    dropped = true;
+    await upTo(() => away() === true);
+    expect(away()).toBe(true);
+    expect(byId(seen.members)["a:ada"]?.reconnecting).toBeFalsy();
+    dropped = false;
+    await upTo(() => away() === false);
+    expect(away()).toBe(false);
+    media.disconnect();
+  }, 25_000);
+
   test("faces, captions and activity come from agents only", async () => {
     const { seen, media, event } = await join([mic("a:ada")]);
     event({
@@ -621,6 +680,7 @@ describe("call media through the forwarding unit (web)", () => {
       noiseFellBack() {},
       videoEnded() {},
       link() {},
+      micTrouble() {},
     };
     await expect(
       connectSfu(
@@ -652,6 +712,52 @@ describe("call media through the forwarding unit (web)", () => {
       wait.mockRestore();
     }
   });
+
+  test("left while the server hasn't answered the join, or while the browser opens it: the microphone closes at once", async () => {
+    const leaveWhile = async (openMic: Promise<void>) => {
+      made = [];
+      mics = 0;
+      const left = new AbortController();
+      const real = navigator.mediaDevices.getUserMedia;
+      navigator.mediaDevices.getUserMedia = async (c) => {
+        await openMic;
+        return real(c);
+      };
+      const joining = connectSfu(
+        { kind: "sfu", iceServers: [], expiresAt: "2030-01-01T00:00:00Z" },
+        {
+          on: {} as CallMediaHandlers,
+          callId: "call-1",
+          identity: ME,
+          signal: left.signal,
+          media: () => new Promise(() => {}),
+          events: () => () => {},
+        },
+      );
+      const failed = joining.then(
+        () => null,
+        (error) => error,
+      );
+      await settle();
+      navigator.mediaDevices.getUserMedia = real;
+      left.abort();
+      return { failed };
+    };
+    const mine = () => made.find((t) => t.id === "my-mic");
+    const connecting = await leaveWhile(Promise.resolve());
+    expect(mine()?.stopped).toBe(true);
+    expect(await connecting.failed).toEqual(new CallMediaError("connect"));
+    let allowed = () => {};
+    const prompt = await leaveWhile(
+      new Promise((resolve) => {
+        allowed = resolve;
+      }),
+    );
+    expect(mine()).toBeUndefined();
+    allowed();
+    expect(await prompt.failed).toEqual(new CallMediaError("connect"));
+    expect(mine()?.stopped).toBe(true);
+  });
 });
 
 /** Someone's tile as the media builds it, from the marks the service keeps. */
@@ -663,6 +769,86 @@ async function memberOf(s: (typeof MARK_SCENARIOS)[number]): Promise<CallMember 
   media.disconnect();
   return byId(seen.members)[s.identity];
 }
+
+describe("my microphone brings nothing", () => {
+  /** What every meter reads: the raw level my microphone gives now, and how long (ms) each reading counts as. */
+  let heard = 0;
+  let clock = 0;
+  let step = 1000;
+  /** The raw level of each reading in turn, where one level for all isn't enough. */
+  let next: (() => number) | null = null;
+  const g = globalThis as Record<string, unknown>;
+  const RealDate = Date.now;
+  afterEach(() => {
+    g.AudioContext = undefined;
+    Date.now = RealDate;
+  });
+  const meters = (state: "running" | "suspended") => {
+    heard = 0;
+    clock = 1_000_000;
+    // Each reading counts as a second, so ten of silence pass in half of one.
+    step = 1000;
+    next = null;
+    Date.now = () => clock;
+    g.AudioContext = class {
+      state = state;
+      resume = async () => {};
+      close = async () => {};
+      createMediaStreamSource = () => ({ connect: () => {} });
+      createAnalyser = () => ({
+        fftSize: 0,
+        getByteTimeDomainData: (b: Uint8Array) => {
+          clock += step;
+          if (next) heard = next();
+          for (let i = 0; i < b.length; i++) b[i] = Math.floor(128 * (1 + (i % 2 ? heard : -heard)));
+        },
+        getFloatTimeDomainData: (f: Float32Array) => {
+          for (let i = 0; i < f.length; i++) f[i] = i % 2 ? heard : -heard;
+        },
+      });
+    };
+  };
+
+  test("a live microphone in silence is told, its sound takes that back, and muted it says nothing", async () => {
+    meters("running");
+    const { seen, media } = await join([mic(ME)]);
+    await media.setMic(false);
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(seen.micTrouble).toEqual([]);
+    await media.setMic(true);
+    await until(() => seen.micTrouble.length > 0);
+    expect(seen.micTrouble).toEqual(["silent"]);
+    heard = 0.001;
+    await until(() => seen.micTrouble.length > 1);
+    expect(seen.micTrouble).toEqual(["silent", null]);
+    heard = 0;
+    await media.setMic(false);
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(seen.micTrouble).toEqual(["silent", null]);
+    media.disconnect();
+  });
+
+  test("speech too faint for the browser's 8-bit samples to tell from the room's noise is still told as faint", async () => {
+    meters("running");
+    step = 200;
+    // A second of the room, then words of five readings with three of the room between them.
+    let readings = 0;
+    next = () => (++readings > 20 && readings % 8 < 5 ? 0.004 : 0.0002);
+    const { seen, media } = await join([mic(ME)]);
+    for (let waited = 0; !seen.micTrouble.length && waited < 8000; waited += 50)
+      await new Promise((r) => setTimeout(r, 50));
+    expect(seen.micTrouble).toEqual(["faint"]);
+    media.disconnect();
+  }, 10_000);
+
+  test("no warning while the browser hasn't let the page's audio run: that silence is the meter's", async () => {
+    meters("suspended");
+    const { seen, media } = await join([mic(ME)]);
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(seen.micTrouble).toEqual([]);
+    media.disconnect();
+  });
+});
 
 describe("a call's marks (web)", () => {
   test.each(MARK_SCENARIOS)("$name", async (s) => {
@@ -719,6 +905,28 @@ describe("camera backgrounds on the forwarding unit's media (web)", () => {
     expect(myTile(media)).toBe("blur-strong-on-my-camera-0");
     media.disconnect();
     expect(cutouts[0]?.stopped).toBe(true);
+  });
+
+  test("my plain camera shows on its own: the preview's while it is off, the call's once on, under any background, and nothing without one", async () => {
+    localStorage.setItem(CALL_BACKGROUND_KEY, "blur-strong");
+    const { server, media } = await join([]);
+    const el = document.createElement("video");
+    const detach = media.attachVideo(ME, "plain", el);
+    const shown = () => (el.srcObject as unknown as FakeStream | null)?.tracks[0]?.id;
+    expect(shown()).toBeUndefined();
+    const stop = await media.previewCamera(document.createElement("video"));
+    expect(shown()).toBe("preview-camera");
+    await media.setCameraDevice("desk");
+    expect(shown()).toBe("preview-desk");
+    stop();
+    expect(shown()).toBeUndefined();
+    await media.setCamera(true);
+    expect(shown()).toBe("my-camera");
+    expect(myTile(media)).toBe("blur-strong-on-my-camera-0");
+    detach();
+    expect(shown()).toBeUndefined();
+    expect(server.requests.some((r) => r.op === "subscribe")).toBe(false);
+    media.disconnect();
   });
 
   test("a camera turned off while its cut-out still loads never goes out", async () => {

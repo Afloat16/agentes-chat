@@ -859,6 +859,12 @@ describe("calls in a conversation", () => {
       expect(state.voiceCalls?.room?.previews).toHaveLength(1);
       expect(panel.textContent).toContain("Só você vê isto");
       expect(panel.querySelector("video")).toBe(state.voiceCalls?.room?.previews?.[0] ?? null);
+      // The two blurs show my own camera, not one of the pictures.
+      for (const name of ["Desfocar um pouco", "Desfocar muito"]) {
+        const tile = within(panel).getByRole("button", { name });
+        expect(tile.querySelector("canvas")).toBeNull();
+        expect(tile.querySelector("video")?.dataset.shows).toBe(`u:${state.me?.user.id} plain`);
+      }
       await pick(within(panel).getByRole("combobox", { name: "Câmera" }), "Desk camera");
       expect(state.voiceCalls?.room?.cameras).toEqual(["cam-desk"]);
       expect(localStorage.getItem("agentes.call.camera")).toBe("cam-desk");
@@ -1152,6 +1158,40 @@ describe("calls in a conversation", () => {
     expect(mine()?.querySelector(".ac-call-tile__chip")).toBeNull();
   });
 
+  test("someone whose connection dropped says Reconnecting on their tile, and nobody else", async () => {
+    const state = withCall(seedState(), { away: ["u:u-joao"] }, [ADA_ID], ["u-joao"]);
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const dropped = (who: string) =>
+      stage().querySelector(`[data-call-identity="${who}"] .ac-call-tile__dropped[aria-label="Reconectando"]`);
+    expect(dropped("u:u-joao")).not.toBeNull();
+    expect(dropped(`a:${ADA_ID}`)).toBeNull();
+    expect(dropped(`u:${state.me?.user.id}`)).toBeNull();
+  });
+
+  test("a microphone nobody hears says so over the call, with the microphones to pick from, until it is heard or put away", async () => {
+    const state = withCall(seedState());
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const room = fakeMediaRooms.at(-1);
+    if (!room) throw new Error("no room");
+    const notice = () => stage().querySelector<HTMLElement>(".call-notice");
+    expect(notice()).toBeNull();
+    await act(async () => room.micTrouble("silent"));
+    expect(within(notice() as HTMLElement).getByText("Não estamos ouvindo seu microfone.")).toBeTruthy();
+    expect(within(notice() as HTMLElement).getByRole("combobox", { name: "Dispositivo de entrada" })).toBeTruthy();
+    await act(async () => room.micTrouble(null));
+    expect(notice()).toBeNull();
+    await act(async () => room.micTrouble("faint"));
+    expect(notice()?.textContent).toContain("Seu microfone está muito baixo.");
+    await click(within(notice() as HTMLElement).getByRole("button", { name: "Fechar" }));
+    expect(notice()).toBeNull();
+    // Reading another page, the small window's bar says it.
+    await act(async () => room.micTrouble("silent"));
+    await click(document.querySelector<HTMLElement>(`nav a[href$="/c/${GENERAL_ID}"]`) as HTMLElement);
+    expect(document.querySelector(".call-mini")?.textContent).toContain("Não estamos ouvindo seu microfone.");
+  });
+
   test("away from the call: the small window's bar is where and how long, one group of mic, camera and hand, and Leave; Back sits in its corner", async () => {
     const state = withCall(seedState());
     const eng = state.channels.find((c) => c.id === ENG_ID);
@@ -1222,13 +1262,17 @@ describe("calls in a conversation", () => {
   });
 
   test("a join that never finishes can be left from the call's page, and its seat goes", async () => {
-    const state = withCall(seedState(), { hang: true });
+    const room: FakeRoom = { hang: true };
+    const state = withCall(seedState(), room);
     await open(state);
     await click(screen().getByRole("button", { name: "Entrar" }));
+    expect(room.signal?.aborted).toBe(false);
     const leave = within(stage()).getByRole("button", { name: "Sair" }) as HTMLButtonElement;
     expect(leave.disabled).toBe(false);
     expect((within(stage()).getByRole("button", { name: "Silenciar" }) as HTMLButtonElement).disabled).toBe(true);
     await click(leave);
+    // The media still connecting is told, so its microphone closes with it.
+    expect(room.signal?.aborted).toBe(true);
     expect(state.calls.filter((c) => c.method === "calls.leave")).toHaveLength(1);
     expect(conversation().getByRole("button", { name: "Entrar" })).toBeTruthy();
   });

@@ -26260,6 +26260,11 @@
         "poor": "Koneksi buruk, pulang-pergi {{ms}} md"
       }
     },
+    "micTrouble": {
+      "silent": "Mikrofon Anda tidak terdengar.",
+      "faint": "Suara mikrofon Anda sangat pelan.",
+      "body": "Pilih yang lain, atau periksa apakah mikrofon dibisukan di headset."
+    },
     "drop": {
       "title": "Menyambungkan ulang…",
       "body": "Anda akan kembali ke posisi semula.",

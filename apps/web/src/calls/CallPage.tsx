@@ -111,8 +111,17 @@ function CallPerson({
               label={place ? t("call.tile.handPlace", { name, place }) : t("call.tile.handRaised", { name })}
             />
           ))}
-        {(joining || isAtWork(member.activity)) && (
-          <PixelSpinner size={14} label={joining ? t("call.joiningSoon", { name }) : t("call.chip.thinking")} />
+        {(joining || member.reconnecting || isAtWork(member.activity)) && (
+          <PixelSpinner
+            size={14}
+            label={
+              joining
+                ? t("call.joiningSoon", { name })
+                : member.reconnecting
+                  ? t("call.reconnecting")
+                  : t("call.chip.thinking")
+            }
+          />
         )}
         {member.kind === "person" && !member.micOn && !joining && (
           <Icon name="micOff" size={16} tone="faint" label={t("call.micOff")} />

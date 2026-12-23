@@ -1,5 +1,11 @@
 import type { CallJoin, MediaRequest, MediaResponse } from "@agenteschat/client";
-import { CALL_AUDIO_KEY, type CallAudio, callAudioOf, type NoiseSuppression } from "@agenteschat/client/lib/call-audio";
+import {
+  CALL_AUDIO_KEY,
+  type CallAudio,
+  callAudioOf,
+  type MicTrouble,
+  type NoiseSuppression,
+} from "@agenteschat/client/lib/call-audio";
 import { CALL_BACKGROUND_KEY, type CallBackground, callBackgroundOf } from "@agenteschat/client/lib/call-backgrounds";
 import type { Caption, FaceEvent } from "@agenteschat/client/lib/call-faces";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
@@ -36,11 +42,16 @@ export interface CallMediaHandlers {
   backgroundFailed(): void;
   /** I have been talking with my microphone off. */
   mutedSpeech(): void;
+  /** My microphone is on and brings nothing, or my speech too faint (null: heard well again, muted, or another one). */
+  micTrouble(trouble: MicTrouble | null): void;
   /** Strong noise suppression couldn't start on this device: the microphone runs standard suppression from now on. */
   noiseFellBack(): void;
   /** My connection has been poor for a while (or is fine again); my camera sends nothing though it is on. */
   link(link: { poor: boolean; cameraStuck: boolean }): void;
 }
+
+/** What a `<video>` shows; `plain` is my own camera as it comes, on or in its preview, with no background drawn. */
+export type VideoSource = "camera" | "screen" | "plain";
 
 export interface CallMedia {
   setMic(on: boolean): Promise<void>;
@@ -56,7 +67,7 @@ export interface CallMedia {
   /** The camera this device uses, in the preview and on the call, now and whenever it turns on. */
   setCameraDevice(deviceId: string): Promise<void>;
   /** Shows a participant's camera or screen in a `<video>`; returns the detach. */
-  attachVideo(identity: string, source: "camera" | "screen", el: HTMLVideoElement): () => void;
+  attachVideo(identity: string, source: VideoSource, el: HTMLVideoElement): () => void;
   /** Asks the voice service to turn an agent's camera on or off for everyone in the call. */
   setAgentCamera(agentId: string, on: boolean): Promise<void>;
   /** The smoothed level (0..1) of a participant's voice, read by the faces' loop; never React state. */
@@ -86,6 +97,8 @@ export interface CallMediaOptions {
   media(request: MediaRequest): Promise<MediaResponse>;
   /** A new join for this call (`POST …/calls/{callId}/token`): fresh ICE servers. */
   refresh?(): Promise<CallJoin>;
+  /** Aborted once this device left: a join still connecting stops there, its microphone closed at once. */
+  signal?: AbortSignal;
   /** My user events (`call.media`, `call.room` among them); returns the unsubscribe. */
   events(listener: (event: { type: string }) => void): () => void;
 }
@@ -94,12 +107,11 @@ export type ConnectCallMedia = (join: CallJoin, options: CallMediaOptions) => Pr
 
 /** The tiles' videos across media connections (`mediaViews`). */
 export function createVideoViews() {
-  type View = { identity: string; source: "camera" | "screen"; el: HTMLVideoElement };
+  type View = { identity: string; source: VideoSource; el: HTMLVideoElement };
   const views = mediaViews<CallMedia, View>((media, v) => media.attachVideo(v.identity, v.source, v.el));
   return {
     set: views.set,
-    attach: (identity: string, source: "camera" | "screen", el: HTMLVideoElement) =>
-      views.add({ identity, source, el }),
+    attach: (identity: string, source: VideoSource, el: HTMLVideoElement) => views.add({ identity, source, el }),
   };
 }
 

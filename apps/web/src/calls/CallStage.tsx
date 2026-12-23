@@ -49,7 +49,7 @@ import { useOpenConversation } from "./conversation";
 import { cameraSupported, screenShareSupported } from "./media";
 import { useRecordControl } from "./recording";
 import { useStageWork } from "./stage-work";
-import { MicPanel } from "./VoicePanel";
+import { MicPanel, MicTroubleNotice } from "./VoicePanel";
 
 /** An agent's live file on the stage: its editors load only when work comes on. */
 const CallWorkView = lazy(() => import("./CallWork"));
@@ -640,6 +640,7 @@ export function CallStage({
   const stage = (
     <section className="call-stage" aria-label={t("call.stage")} data-work={work && !main ? "" : undefined}>
       <CallDrop />
+      {controls && <MicTroubleNotice />}
       <div className="call-stage__room">
         {main ? (
           <ScreenStage channelId={channelId} member={main} plain={!controls} />

@@ -27641,6 +27641,11 @@
         "poor": "Mala conexión, {{ms}} ms de ida y vuelta"
       }
     },
+    "micTrouble": {
+      "silent": "No oímos tu micrófono.",
+      "faint": "Tu micrófono se oye muy bajo.",
+      "body": "Elige otro o comprueba que no esté silenciado en los auriculares."
+    },
     "drop": {
       "title": "Reconectando…",
       "body": "Volverás a donde estabas.",

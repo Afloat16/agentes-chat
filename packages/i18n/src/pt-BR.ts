@@ -28381,6 +28381,11 @@ export const ptBR = {
         poor: "Conexão ruim, {{ms}} ms de ida e volta",
       },
     },
+    micTrouble: {
+      silent: "Não estamos ouvindo seu microfone.",
+      faint: "Seu microfone está muito baixo.",
+      body: "Escolha outro ou veja se ele não está mudo no próprio fone.",
+    },
     drop: {
       title: "Reconectando…",
       body: "Você volta para onde estava.",

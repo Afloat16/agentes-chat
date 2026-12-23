@@ -42,10 +42,14 @@ export interface FakeRoom {
   fail?: "connect" | "no_webrtc";
   /** The media connection never answers: the call stays connecting. */
   hang?: boolean;
+  /** What stops the media once this tab lets go of the room (filled in by the fake). */
+  signal?: AbortSignal;
   /** The voice service doesn't answer: a fresh join (a rejoin) fails as busy. */
   down?: boolean;
   /** Once in, the same person joins from another device: the room lets this tab go. */
   moved?: boolean;
+  /** People whose connection to the call dropped. */
+  away?: string[];
   /** Raised hands: when each went up (ms). */
   hands?: Record<string, number>;
   /** Agents walking over to another's desk in their shared office: to whom, and how long ago they set off (ms). */
@@ -288,11 +292,12 @@ export const fakeMediaRooms: CallMediaHandlers[] = [];
  * dressed by `voiceCalls.room`; nothing is sent anywhere.
  */
 export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
-  return async (_join, { on, callId }) => {
+  return async (_join, { on, callId, signal }) => {
     const fake = fakeRooms.get(api.calls);
     const calls = fake?.calls();
     const call = await api.calls.get("", callId);
     const room = calls?.room ?? {};
+    room.signal = signal;
     if (room.fail) throw new CallMediaError(room.fail);
     if (room.hang) return new Promise<never>(() => {});
     fakeMediaRooms.push(on);
@@ -315,6 +320,7 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
             activity: p.kind === "agent" ? (room.activity?.[identity] ?? "listening") : null,
             voice: p.kind === "agent" ? (room.capped ? "capped" : "on") : null,
             hand: hands[identity] ?? null,
+            reconnecting: room.away?.includes(identity) ?? false,
             quiet: room.quiet?.includes(identity) ?? false,
           };
         });
@@ -378,7 +384,12 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
       setCameraDevice: async (deviceId) => {
         room.cameras = [...(room.cameras ?? []), deviceId];
       },
-      attachVideo: () => () => {},
+      attachVideo: (identity, source, el) => {
+        el.dataset.shows = `${identity} ${source}`;
+        return () => {
+          delete el.dataset.shows;
+        };
+      },
       // The voice service turns it and every device hears the new attribute: here, at once.
       setAgentCamera: async (agentId, cameraOn) => {
         const identity = callIdentity("agent", agentId);

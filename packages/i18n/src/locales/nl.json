@@ -27130,6 +27130,11 @@
         "poor": "Slechte verbinding, {{ms}} ms heen en terug"
       }
     },
+    "micTrouble": {
+      "silent": "We horen je microfoon niet.",
+      "faint": "Je microfoon klinkt heel zacht.",
+      "body": "Kies een andere of controleer of hij niet op de headset is gedempt."
+    },
     "drop": {
       "title": "Opnieuw verbinden…",
       "body": "Je komt terug waar je was.",

@@ -19,17 +19,24 @@ import {
   type LinkReading,
   linkReading,
   linkWarningStep,
+  MIC_SENSE_START,
+  type MicSense,
   MUTED_SPEECH_START,
   micConstraints,
+  micSensePaused,
+  micSenseStep,
   mutedSpeechLoud,
   mutedSpeechStep,
   rttOfStats,
   STUCK_READINGS,
   speakingThreshold,
   stuckStep,
+  VOICES_GONE_START,
+  voiceGone,
+  voicesGoneStep,
 } from "@agenteschat/client/lib/call-audio";
 import { parseCallIdentity } from "@agenteschat/client/lib/call-card";
-import { parseCaption, parseFaceEvent, rmsOfBytes } from "@agenteschat/client/lib/call-faces";
+import { levelOfRms, parseCaption, parseFaceEvent, rmsOf, rmsOfBytes } from "@agenteschat/client/lib/call-faces";
 import { activityOf, type CallAgentActivity, marksOf } from "@agenteschat/client/lib/call-room";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { followLevel } from "@agenteschat/ui/agent/engine";
@@ -44,6 +51,7 @@ import {
   savedAudio,
   savedBackground,
   savedCamera,
+  type VideoSource,
 } from "./media";
 import type { NoiseFilter } from "./noise";
 
@@ -98,7 +106,7 @@ type View = { el: HTMLVideoElement; layer: "f" | "h" | "q"; show(): void };
  * other mic plays, cameras and screens only while a tile shows them, faces and captions arrive over core's socket.
  */
 export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): Promise<CallMedia> {
-  const { on, identity, callId, refresh } = options;
+  const { on, identity, callId, refresh, signal } = options;
   let list: CallMediaList = { version: -1, members: [], tracks: [] };
   let session: SfuSession<MediaStreamTrack> | null = null;
   let leaving = false;
@@ -110,6 +118,8 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
   const levels = new Map<string, { current: number }>();
   const speaking = new Set<string>();
   const activity = new Map<string, CallAgentActivity>();
+  /** People whose voice stopped coming: their connection dropped (`voicesGoneStep`). */
+  let away = new Set<string>();
   const views = new Map<string, Set<View>>();
   /** "Mute for me": how loud each one plays on this device, kept for a voice that comes back. */
   const volumes = new Map<string, number>();
@@ -123,7 +133,7 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
     // No level meters in this browser: faces still show Speaking from the agents' activity.
   }
 
-  const keyOf = (who: string, name: TrackName) => `${who}\n${name}`;
+  const keyOf = (who: string, name: VideoSource | TrackName) => `${who}\n${name}`;
   const levelRef = (who: string) => {
     let ref = levels.get(who);
     if (!ref) {
@@ -150,6 +160,7 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
         id: parsed.id,
         speaking: speaking.has(who),
         micOn: mine ? state.mic : live(who, "mic"),
+        reconnecting: away.has(who),
         // An agent's camera is drawn here, on unless turned off.
         cameraOn: mine ? state.camera : agent ? marks.camera : live(who, "camera"),
         // An agent shows its computer's live view instead of a track.
@@ -178,6 +189,15 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
     }
   };
   let muted = MUTED_SPEECH_START;
+  /** Whether my microphone brings anything, with a level and a floor of its own: bytes read a faint voice as noise. */
+  let sense = MIC_SENSE_START;
+  let fine = { level: 0, floor: 1 };
+  const micSamples = new Float32Array(METER_FFT);
+  const senseMic = (next: MicSense) => {
+    const was = sense.trouble;
+    sense = next;
+    if (next.trouble !== was) on.micTrouble(next.trouble);
+  };
   const ticker = setInterval(() => {
     const now = Date.now();
     let changed = false;
@@ -187,12 +207,25 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
       ref.current = followLevel(ref.current, rmsOfBytes(m.bytes), LEVEL_EVERY_MS);
       m.floor = followFloor(m.floor, ref.current, LEVEL_EVERY_MS);
       if (who === identity && !state.mic) {
+        senseMic(micSensePaused(sense));
         // My microphone's copy still hears me while I'm muted: talking for a while says so, once until I unmute.
         const step = mutedSpeechStep(muted, mutedSpeechLoud(ref.current, m.floor), now);
         muted = step.next;
         if (step.say) on.mutedSpeech();
       } else {
-        if (who === identity) muted = MUTED_SPEECH_START;
+        if (who === identity) {
+          muted = MUTED_SPEECH_START;
+          // Suspended (the page not touched yet), the meter reads silence whatever the microphone says.
+          if (ctx?.state !== "running") senseMic(micSensePaused(sense));
+          else {
+            m.analyser.getFloatTimeDomainData(micSamples);
+            const rms = rmsOf(micSamples);
+            const level = followLevel(fine.level, levelOfRms(rms), LEVEL_EVERY_MS);
+            fine = { level, floor: followFloor(fine.floor, level, LEVEL_EVERY_MS) };
+            const othersTalk = speaking.size > (speaking.has(identity) ? 1 : 0);
+            senseMic(micSenseStep(sense, { rms, ...fine, othersTalk }, now));
+          }
+        }
         if (ref.current > speakingThreshold(m.floor)) m.loudAt = now;
       }
       const talking = now - m.loudAt < SPEAKING_HOLD_MS;
@@ -273,6 +306,9 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
       });
       const track = stream.getAudioTracks()[0];
       if (!track) throw new CallMediaError("mic_blocked");
+      // Left while the browser was opening it (or still connecting after): no microphone stays on.
+      if (signal?.aborted) track.stop();
+      else signal?.addEventListener("abort", () => track.stop(), { once: true });
       return track;
     } catch (error) {
       throw isMicBlocked(error) ? new CallMediaError("mic_blocked") : error;
@@ -314,6 +350,8 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
     micCopy = m.raw.clone();
     micCopy.enabled = true;
     meter(identity, micCopy);
+    fine = { level: 0, floor: 1 };
+    senseMic(MIC_SENSE_START);
     // Unplugged (or taken by the system): the call moves to another microphone by itself.
     m.raw.addEventListener("ended", () => {
       if (local.mic === m.raw) recoverMic(m.raw, micLost);
@@ -365,6 +403,7 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
 
   let openTimer: ReturnType<typeof setTimeout> | undefined;
   try {
+    if (signal?.aborted) throw new CallMediaError("connect");
     const pending = list;
     const opening = openSfu<MediaStreamTrack>(
       {
@@ -383,11 +422,13 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
     session = await Promise.race([
       opening,
       new Promise<never>((_, reject) => {
-        openTimer = setTimeout(() => {
+        const giveUp = () => {
           // Answered after all, it holds a seat nobody is in.
           void opening.then((late) => late.close()).catch(() => {});
           reject(new CallMediaError("connect"));
-        }, OPEN_LIMIT_MS);
+        };
+        openTimer = setTimeout(giveUp, OPEN_LIMIT_MS);
+        signal?.addEventListener("abort", giveUp, { once: true });
       }),
     ]);
     if (pending.version >= 0) session.apply(pending);
@@ -516,6 +557,7 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
   let sentStuck: Record<string, number> = {};
   let seenStuck: Record<string, number> = {};
   const askedAgain = new Set<string>();
+  let voices = VOICES_GONE_START;
   let told = { poor: false, cameraStuck: false };
   const sample = async () => {
     const peer = pc;
@@ -527,11 +569,23 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
       reading = null;
       sentStuck = {};
       seenStuck = {};
+      voices = VOICES_GONE_START;
     }
     const next = linkReading(report.values() as Iterable<Record<string, unknown>>);
     warning = linkWarningStep(warning, reading, next);
     sentStuck = stuckStep(sentStuck, reading, next, "sent");
     seenStuck = stuckStep(seenStuck, reading, next, "decoded");
+    const people = [...remote].flatMap(([key, track]) => {
+      const [who, name] = key.split("\n") as [string, TrackName];
+      return name === "mic" && parseCallIdentity(who)?.kind === "person" ? [{ who, id: track.id }] : [];
+    });
+    const micOff = (who: string) => list.tracks.some((t) => t.identity === who && t.name === "mic" && t.muted);
+    voices = voicesGoneStep(voices, reading, next, Object.fromEntries(people.map((p) => [p.id, micOff(p.who)])));
+    const gone = new Set(people.filter((p) => voiceGone(voices, p.id)).map((p) => p.who));
+    if (gone.size !== away.size || [...gone].some((who) => !away.has(who))) {
+      away = gone;
+      members();
+    }
     reading = next;
     const cam = state.camera ? camera() : undefined;
     const cameraStuck = !!cam && (sentStuck[cam.id] ?? 0) >= STUCK_READINGS;
@@ -674,7 +728,7 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
       const key = keyOf(who, source);
       const mine = who === identity;
       const want = () => {
-        if (mine) return;
+        if (mine || source === "plain") return;
         s.want(who, source, bestLayer([...(views.get(key) ?? [])].map((v) => v.layer)));
       };
       // The tile shows as soon as the camera is on, often before its track arrives here: show it when it does.
@@ -682,7 +736,8 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
         el,
         layer: layerFor(el),
         show() {
-          const track = mine ? (source === "camera" ? camera() : local.screen) : remote.get(key);
+          const own = { camera: camera(), screen: local.screen, plain: local.camera ?? preview?.plain() };
+          const track = mine ? own[source] : remote.get(key);
           const current = el.srcObject instanceof MediaStream ? el.srcObject.getVideoTracks()[0] : undefined;
           if (track === current) return;
           el.srcObject = track ? new MediaStream([track]) : null;
@@ -724,8 +779,7 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
         await s.replace("camera", raw);
         dropCutout();
       } else if (next.kind === "blur" && cutout?.kind === "blur") {
-        // Another strength is one number for the running cut-out. A new one loads its model and draws its first
-        // picture on the page's own thread, which stops the page meanwhile.
+        // Another strength is one number for the running cut-out. A new one loads its model again.
         await cutout.switchTo(next);
         return;
       } else {
@@ -756,13 +810,16 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
       const { openCameraPreview } = await import("./camera-preview");
       const mine = await openCameraPreview(el, savedCamera(), savedBackground());
       preview = mine;
+      showAll();
       return () => {
         if (preview === mine) preview = null;
         mine.stop();
+        showAll();
       };
     },
     async setCameraDevice(deviceId) {
       await preview?.setDevice(deviceId);
+      showAll();
       // ponytail: a live camera goes off and back on with the new device; swapping it in place (`s.replace`, with a
       // fresh cut-out) would skip the gap.
       if (local.camera) {

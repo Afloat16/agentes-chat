@@ -10,6 +10,7 @@ import { CallClock, CallControls, CallDrop, useStageMembers } from "./CallStage"
 import { useCallName } from "./CallTile";
 import { useConversationName, useIsDm, useOpenCall } from "./conversation";
 import { RecordingBadge } from "./recording";
+import { MicTroubleNotice } from "./VoicePanel";
 
 const PROBLEM_KEY = {
   mic_blocked: "call.problem.micBlocked",
@@ -159,7 +160,13 @@ export function ConversationCall({ channelId, voice = false }: { channelId: stri
   useEffect(() => markShown?.(channelId), [markShown, channelId]);
   if (!calls || (!calls.available && !mine)) return null;
   if (mine && problem) return <CallProblemNotice problem={problem} channelId={channelId} />;
-  if (mine && here) return <CallStrip title={title} channelId={channelId} />;
+  if (mine && here)
+    return (
+      <>
+        <CallStrip title={title} channelId={channelId} />
+        <MicTroubleNotice />
+      </>
+    );
   const join = () => {
     openCall(channelId);
     void calls.start(channelId);

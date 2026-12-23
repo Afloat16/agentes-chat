@@ -99,6 +99,18 @@ function MiniBar() {
   );
 }
 
+/** Nobody hears my microphone: the words alone, with Back to the call for the microphones to pick from. */
+function MiniMicTrouble() {
+  const { t } = useTranslation();
+  const trouble = useCallState((x) => (x.status === "connected" ? x.micTrouble : null));
+  if (!trouble) return null;
+  return (
+    <div className="call-mini__trouble">
+      <p role="alert">{t(`call.micTrouble.${trouble}`)}</p>
+    </div>
+  );
+}
+
 /** The window's own ways out, quiet in its top corner over the faces: pop it out, back to the call. */
 function MiniCorner({ onPopOut, back }: { onPopOut?: () => void; back: { label: string; run: () => void } }) {
   const { t } = useTranslation();
@@ -239,6 +251,7 @@ function FloatingMini({ onPopOut }: { onPopOut?: () => void }) {
     >
       <MiniTiles size={shown} count={fitted.shown} plain />
       <MiniCorner onPopOut={onPopOut} back={back} />
+      <MiniMicTrouble />
       <MiniBar />
       <span
         className="call-mini__grip"
@@ -275,6 +288,7 @@ function PoppedOut({ win }: { win: Window }) {
     <div className="call-mini call-mini--window">
       <MiniTiles size={size} plain />
       <MiniCorner back={back} />
+      <MiniMicTrouble />
       <MiniBar />
     </div>,
     win.document.body,
@@ -302,6 +316,7 @@ function MiniCall() {
       <div className="call-mini call-mini--window call-mini--float">
         <MiniTiles size={size} plain />
         <MiniCorner back={{ label: t("call.backToApp"), run: pop.close }} />
+        <MiniMicTrouble />
         <MiniBar />
       </div>
     );

@@ -27792,6 +27792,11 @@
         "poor": "Mauvaise connexion, {{ms}} ms aller-retour"
       }
     },
+    "micTrouble": {
+      "silent": "Nous n'entendons pas votre micro.",
+      "faint": "Votre micro est très faible.",
+      "body": "Choisissez-en un autre ou vérifiez qu'il n'est pas coupé sur le casque."
+    },
     "drop": {
       "title": "Reconnexion…",
       "body": "Vous reprendrez là où vous en étiez.",

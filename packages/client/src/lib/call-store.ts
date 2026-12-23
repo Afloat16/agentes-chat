@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { CallKind, CallVoice } from "../calls/types";
-import { CALL_AUDIO_DEFAULT, type CallAudio } from "./call-audio";
+import { CALL_AUDIO_DEFAULT, type CallAudio, type MicTrouble } from "./call-audio";
 import {
   CAPTION_WAIT_MS,
   type Caption,
@@ -40,6 +40,8 @@ export interface CallMember {
   voice: CallVoice | null;
   /** A raised hand: when it went up (ms), null while down. */
   hand: number | null;
+  /** Someone else whose connection to the call dropped: nothing comes from them, and their seat is still theirs. */
+  reconnecting?: boolean;
   /** Agents only: someone stopped it from speaking (it still listens and answers in the chat). */
   quiet: boolean;
 }
@@ -70,6 +72,8 @@ export interface CallSnapshot {
   captionsOn: boolean;
   /** My connection has been poor for a while: my tile says so. */
   poorLink: boolean;
+  /** My microphone is on but nobody can hear me well: the call says so, with the microphones to pick from. */
+  micTrouble: MicTrouble | null;
   /** My camera is on but sends nothing: my tile says others can't see it. */
   cameraStuck: boolean;
   members: CallMember[];
@@ -102,6 +106,7 @@ export const CALL_IDLE_SNAPSHOT: CallSnapshot = {
   screenOn: false,
   captionsOn: false,
   poorLink: false,
+  micTrouble: null,
   cameraStuck: false,
   members: [],
   faces: {},

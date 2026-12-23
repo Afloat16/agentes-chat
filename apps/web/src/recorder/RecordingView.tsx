@@ -162,6 +162,7 @@ function RecorderCalls({
         micOff: () => {},
         backgroundFailed: () => {},
         mutedSpeech: () => {},
+        micTrouble: () => {},
         noiseFellBack: () => {},
         videoEnded: () => {},
         link: () => {},
@@ -214,6 +215,7 @@ function RecorderCalls({
       shown: { has: (channelId) => channelId === session.call.channelId, subscribe: () => () => {} },
       markShown: () => () => {},
       reconnect: () => {},
+      dismissMicTrouble: () => {},
     }),
     [session.call.channelId, store, videos],
   );

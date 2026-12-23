@@ -27812,6 +27812,11 @@
         "poor": "Connessione scarsa, {{ms}} ms di andata e ritorno"
       }
     },
+    "micTrouble": {
+      "silent": "Non sentiamo il tuo microfono.",
+      "faint": "Il tuo microfono si sente molto piano.",
+      "body": "Scegline un altro o controlla che non sia disattivato sulle cuffie."
+    },
     "drop": {
       "title": "Riconnessione…",
       "body": "Tornerai dove eri rimasto.",

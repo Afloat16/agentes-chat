@@ -28534,6 +28534,11 @@
         "poor": "Słabe połączenie, {{ms}} ms w obie strony"
       }
     },
+    "micTrouble": {
+      "silent": "Nie słyszymy twojego mikrofonu.",
+      "faint": "Twój mikrofon jest bardzo cichy.",
+      "body": "Wybierz inny albo sprawdź, czy nie jest wyciszony na słuchawkach."
+    },
     "drop": {
       "title": "Ponowne łączenie…",
       "body": "Wrócisz tam, gdzie skończyłeś.",

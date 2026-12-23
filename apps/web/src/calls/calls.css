@@ -417,6 +417,14 @@
   margin: 0;
   flex: 1 1 240px;
 }
+/* On the stage, its padding and gap place it. */
+.call-stage > .call-notice {
+  margin: 0;
+}
+/* Room for a device's name, with the close still beside it on a phone. */
+.call-notice__pick {
+  width: min(240px, 60vw);
+}
 
 .call-strip__who {
   display: flex;
@@ -512,6 +520,28 @@
   right: calc(var(--mini-pad) + var(--space-2));
   z-index: var(--z-lifted);
   display: flex;
+}
+
+/* The microphone's warning over the foot of the faces, taking no height from them: the bar has no room for its words. */
+.call-mini__trouble {
+  position: relative;
+  z-index: var(--z-lifted);
+  height: 0;
+  margin-top: calc(-1 * var(--space-2));
+}
+.call-mini__trouble > p {
+  position: absolute;
+  inset-inline: var(--space-2);
+  bottom: var(--space-2);
+  margin: 0;
+  padding: var(--space-2);
+  border-radius: var(--control-r-sm);
+  /* Solid and taller than a tile's label plate: it covers the name under it. */
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: var(--space-4);
+  text-align: center;
 }
 
 /* The resize grip: the corner facing the page's middle, a short diagonal pair of lines on its edge. */
@@ -1105,10 +1135,39 @@
   height: 100%;
   image-rendering: pixelated;
 }
-/* The blur tiles: the meadow, softened as the room behind the person will be. */
-.call-bg__tile--blur-light .call-bg__art {
-  filter: blur(1.5px);
+/*
+ * The blur tiles: my camera softened as the room behind me will be, drawn past the tile's edges, where a blur
+ * fades out. Under it the blur's symbol, a round of dots that the stronger one melts together.
+ */
+.call-bg__tile--blur-light,
+.call-bg__tile--blur-strong {
+  --blur: 1.5px;
+  --dot: 1.25px;
+  --soft: 0.5px;
 }
-.call-bg__tile--blur-strong .call-bg__art {
-  filter: blur(4px);
+.call-bg__tile--blur-strong {
+  --blur: 4px;
+  --dot: 2px;
+  --soft: 2px;
+}
+.call-bg__tile--blur-light::before,
+.call-bg__tile--blur-strong::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 30px;
+  height: 30px;
+  background:
+    radial-gradient(circle, currentColor var(--dot), transparent calc(var(--dot) + var(--soft))) 0 0 / 6px 6px;
+  -webkit-mask-image: radial-gradient(circle, #000 35%, transparent 70%);
+  mask-image: radial-gradient(circle, #000 35%, transparent 70%);
+}
+.call-bg__blur {
+  position: absolute;
+  inset: calc(-2 * var(--blur));
+  width: calc(100% + 4 * var(--blur));
+  height: calc(100% + 4 * var(--blur));
+  object-fit: cover;
+  filter: blur(var(--blur));
 }

@@ -65529,6 +65529,15 @@
   "call.voice.quality.poor": {
     "value": "Poor connection, {{ms}} ms round trip"
   },
+  "call.micTrouble.silent": {
+    "value": "We can't hear your microphone."
+  },
+  "call.micTrouble.faint": {
+    "value": "Your microphone is very quiet."
+  },
+  "call.micTrouble.body": {
+    "value": "Pick another one, or check that it isn't muted on the headset."
+  },
   "call.drop.title": {
     "value": "Reconnecting…"
   },

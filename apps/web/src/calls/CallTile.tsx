@@ -413,9 +413,12 @@ export function CallTile({
         dropped={
           status === "connecting"
             ? { words: t("call.connecting"), trying: true }
-            : // A drop is this device's: my own tile says so, and the call's line says Reconnecting for the rest.
+            : // A drop of mine: my own tile says so, and the call's line says Reconnecting for the rest. Someone else's
+              // is on their tile.
               !me
-              ? undefined
+              ? member.reconnecting
+                ? { words: t("call.reconnecting"), trying: true }
+                : undefined
               : status === "reconnecting"
                 ? { words: t("call.reconnecting"), trying: true }
                 : status === "lost"

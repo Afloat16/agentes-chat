@@ -26867,6 +26867,11 @@
         "poor": "Zayıf bağlantı, {{ms}} ms gidiş dönüş"
       }
     },
+    "micTrouble": {
+      "silent": "Mikrofonunuzu duyamıyoruz.",
+      "faint": "Mikrofonunuzun sesi çok düşük.",
+      "body": "Başka bir mikrofon seçin ya da kulaklıkta sessize alınmadığını kontrol edin."
+    },
     "drop": {
       "title": "Yeniden bağlanılıyor…",
       "body": "Kaldığınız yerden devam edeceksiniz.",
