@@ -1806,7 +1806,7 @@ export const envVars = {
   WAKE_AT_RUN_START: {
     schema: z.stringbool().default(false),
     description:
-      "Asks a workspace's computer in standby to wake as soon as a person's message, an integration's post or the router's pick starts a run of an agent that thinks on it (a command-line brain), instead of once the run's job is picked up and its context built, so the wake overlaps them. Not for an agent that thinks with the API, one on hold, or a workspace that can't work. Off (default): the run asks when it lines up for the computer. Only matters with `MACHINE_PROVISIONING=external`.",
+      "Asks a workspace's computer in standby to wake as soon as a person's message, an integration's post or the router's pick starts a run of an agent that thinks on it (a command-line brain), and any other run as soon as its job is picked up, instead of once its context is built, so the wake overlaps them. Not for an agent that thinks with the API, one on hold, or a workspace that can't work. Off (default): the run asks when it lines up for the computer. Only matters with `MACHINE_PROVISIONING=external`.",
     section: "Operator",
   },
   TELEMETRY: {

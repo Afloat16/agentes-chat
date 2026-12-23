@@ -1819,11 +1819,7 @@ export async function postPersonMessage(
       };
   const { message, runs, blocked, steered, answered, reopened, duplicate } = posted;
   if (duplicate) return resendView(deps, orgId, message);
-  void wakeForRuns(
-    deps.db,
-    orgId,
-    runs.map((r) => r.agentId),
-  );
+  void wakeForRuns(deps.db, orgId, message.id, runs);
   const [view] = (await withWikiLinks(deps.db, orgId, [messageView(message)])) as [MessageView];
   // Right after the commit, before any routing: the sender's optimistic copy reconciles by `clientId`.
   await publishMessageCreated(deps.pubsub, view);
