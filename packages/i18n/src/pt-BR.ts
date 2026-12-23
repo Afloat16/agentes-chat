@@ -6786,6 +6786,9 @@ export const ptBR = {
       /** The agent's model left its plan's list (`plan_model_dropped`): `runs` the model it uses now. */
       planModelDropped:
         "O {{model}} saiu do {{plan}}. <b>{{name}}</b> está usando o {{runs}} até você escolher outro modelo.",
+      /** Someone else's plan left the agent (`audience_narrowed`): its owner's own plan answers only them. */
+      audienceNarrowed:
+        "Só você fala com <b>{{name}}</b> agora: o plano de outra pessoa saiu, e o seu só responde a você.",
       routineWaitingPlan: "<b>{{name}}</b> espera o plano renovar para rodar uma rotina",
       planResetUnknown: "O {{plan}} não disse quando o limite renova. O trabalho de <b>{{name}}</b> segue esperando.",
       catchUpClosed_one: "<b>{{name}}</b> retomou e pulou {{count}} conversa que não precisava de resposta",

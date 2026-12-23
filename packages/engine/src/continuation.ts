@@ -1,10 +1,9 @@
 import { PERMISSION_TOOL, type PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, inArray, isNull, or, schema, sql } from "@agenteschat/db";
 import type { ModelMessage, SystemBlock } from "@agenteschat/providers";
-import { type Agent, getAgentCached } from "./agents";
-import { answersOthers, audienceOf } from "./audience";
+import { getAgentCached } from "./agents";
+import { unreachableWhy } from "./audience";
 import { accountablePerson, runAuthority } from "./authority";
-import { isComputerBrain } from "./brains/types";
 import { endsAsking } from "./brakes";
 import { CONFIDENTIAL_NOT_SHOWN, CONFIDENTIAL_OUTBOUND, isConfidential } from "./confidential";
 import { type ContextBlock, getChannelCached } from "./context";
@@ -1394,20 +1393,6 @@ export async function tellWakeSkipped(
 /** What the author does about agents its mention didn't wake: hand it over once, in words, and stop. */
 export const WAKE_SKIPPED_STEP =
   "The people here see that under your message. Don't mention it again for this: if the work still needs it, say once what it should do, without the @, so someone who can reach it hands it over, and leave it there.";
-
-/**
- * Why an agent's mention couldn't reach `a` for the person behind it (`person`, null for nobody): the real cause, so
- * the author says it right. Its owner's own plan answering only its owner (ADR 0059 §5) keeps everyone else out,
- * consultations too.
- */
-function unreachableWhy(a: Agent, person: string | null) {
-  if (isComputerBrain(a.brain) && !answersOthers({ ...audienceOf(a), consultable: false }, a.ownerUserId))
-    return "it thinks with its owner's own AI plan, which answers only its owner";
-  const who = person ? "the person you work for isn't one" : "nobody is behind this work";
-  return a.consultable
-    ? `only certain people may talk to it, and ${who}`
-    : `only certain people may talk to it, it takes no requests from other agents for anyone else, and ${who}`;
-}
 
 /**
  * Agents an agent's @mention selected that dispatch couldn't wake because only certain people may talk to them and

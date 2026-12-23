@@ -441,7 +441,11 @@ export type OpenTarget =
   | { to: "/org/$orgId/threads/$threadId"; params: { threadId: string }; search?: { m: string } }
   | { to: "/org/$orgId/c/$channelId"; params: { channelId: string }; search?: { m: string } }
   | { to: "/org/$orgId/dm/agent/$agentId"; params: { agentId: string }; search?: { m: string } }
-  | { to: "/org/$orgId/agents/$agentId"; params: { agentId: string }; search?: { sec: "brain"; brain?: "model" } }
+  | {
+      to: "/org/$orgId/agents/$agentId";
+      params: { agentId: string };
+      search?: { sec: "brain" | "audience"; brain?: "model" };
+    }
   | { to: "/org/$orgId/dm/person/$userId"; params: { userId: string }; search?: { m: string } }
   | { to: "/org/$orgId/issues/$number"; params: { number: string }; search?: { m: string } }
   | { to: "/org/$orgId/drive/$fileId"; params: { fileId: string }; search?: { m: string } }
@@ -606,6 +610,9 @@ export function openTarget(n: AppNotification): OpenTarget | null {
       params: { agentId: s.agentId },
       search: { sec: "brain", brain: "model" },
     };
+  // Only its owner talks to the agent now that someone else's plan left it: its page, on "Quem pode falar".
+  if (n.kind === "audience_narrowed" && s.agentId)
+    return { to: "/org/$orgId/agents/$agentId", params: { agentId: s.agentId }, search: { sec: "audience" } };
   // Someone gave an agent the person's plan: IA e uso, where their plans and the agents on them are.
   if (n.kind === "plan_lent" || n.kind === "plan_serves") return aiAndUsage({ tab: "accounts" });
   // An update of a skill from its link: the skill, in Skills.

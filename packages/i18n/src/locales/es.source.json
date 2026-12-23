@@ -15314,6 +15314,9 @@
   "notifications.what.planModelDropped": {
     "value": "{{model}} left {{plan}}. <b>{{name}}</b> is using {{runs}} until you choose another model."
   },
+  "notifications.what.audienceNarrowed": {
+    "value": "Only you can talk to <b>{{name}}</b> now: someone else's plan left it, and your own answers only you."
+  },
   "notifications.what.routineWaitingPlan": {
     "value": "<b>{{name}}</b> is waiting for its plan to reset to run a routine"
   },

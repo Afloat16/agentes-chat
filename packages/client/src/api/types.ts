@@ -8861,6 +8861,11 @@ export type NotificationKind =
    */
   | "plan_model_dropped"
   /**
+   * Someone else's plan left an agent and its owner's own sign-in answers only them, so only its owner talks to it now
+   * (the agent's owner, one per agent while unread). `source.agentId` and its name in `source.label`.
+   */
+  | "audience_narrowed"
+  /**
    * ADR 0119: an AI app connected as this person created things for them. One per connection while unread;
    * `latest.title` the app's name, `latest.created` how many of each kind; opens `source.agentId` or `source.routineId`.
    */

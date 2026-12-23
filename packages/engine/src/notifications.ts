@@ -205,6 +205,13 @@ export const NOTIFICATION_KINDS = [
    */
   "plan_model_dropped",
   /**
+   * An agent lost the plan someone else gave it (it left the computer, or its owner took it back) and thinks with its
+   * owner's own sign-in again, which answers only its owner (ADR 0059 §3), so who may talk to it narrowed to its owner:
+   * the agent's owner, one row per agent while unread (`audienceNarrowedGroup`), the agent as actor, `source.agentId`
+   * and its name in `source.label`. Inbox only, opening its "Quem pode falar", so the change is never silent.
+   */
+  "audience_narrowed",
+  /**
    * An AI app connected as the person created agents, routines, skills, memories or channels for them (ADR 0119):
    * one row per connection merging while unread, `latest.title` the app's name and `latest.created` how many of each
    * kind; `source.agentId` or `source.routineId` the newest one it opens. Inbox only.

@@ -113,9 +113,9 @@ const AuditFacts = z
     peopleRemoved: Count.optional().openapi({ description: "`agent.audience_changed`: how many it lost." }),
     rolesAdded: Count.optional().openapi({ description: "`agent.audience_changed`: how many roles the list gained." }),
     rolesRemoved: Count.optional().openapi({ description: "`agent.audience_changed`: how many it lost." }),
-    via: z.enum(["invitation"]).nullable().optional().openapi({
+    via: z.enum(["invitation", "plan_left"]).nullable().optional().openapi({
       description:
-        "`agent.audience_changed`: `invitation` when inviting someone made the change; null: someone saved it.",
+        "`agent.audience_changed`: `invitation` when inviting someone made the change, `plan_left` when someone else's plan left the agent and its owner's own sign-in answers only them; null: someone saved it.",
     }),
     tools: Count.optional().openapi({
       description:

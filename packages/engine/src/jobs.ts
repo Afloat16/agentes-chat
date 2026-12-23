@@ -122,6 +122,7 @@ import { liveJobHandlers } from "./live/jobs";
 import { runLiveActivityJob } from "./live-activity";
 import { LIVE_ACTIVITY_JOB } from "./live-activity-queue";
 import { wakeForAccessDecision } from "./machine-access";
+import { AUDIENCE_NARROWED_JOB } from "./machine-accounts";
 import type { MachineCaller } from "./machine-hub";
 import {
   checkCutTaskStart,
@@ -139,7 +140,7 @@ import { afterMachineTaskEnded, afterMissionRunEnded, startQueuedMissionTasks } 
 import { type MissionDeps, missionOfThread, missionRole, reactivateMission } from "./missions";
 import { KEEP_GOING_JOB, keepMissionGoing, type MissionEngine } from "./missions-engine";
 import { NO_INTERNET_NOTICE_JOB, noticeAgentsNoInternet } from "./no-internet-notice";
-import { notifyMessage } from "./notification-producers";
+import { notifyAudienceNarrowed, notifyMessage } from "./notification-producers";
 import { ORG_FILES_PURGE_ATTEMPTS, ORG_FILES_PURGE_JOB, USER_FILES_PURGE_JOB } from "./organizations";
 import { outOfOfficeIds } from "./out-of-office";
 import { enqueue, type JobHandlers, type OutboxJob, PermanentJobError } from "./outbox";
@@ -1335,6 +1336,23 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
       // No address for the email's link: a server without emailArt sends no email anyway.
       if (!deps.emailArt) return;
       await queuePlanOpenedEmail(deps.db, deps.emailArt.home, orgOf(job), job.id, job.payload);
+    },
+    // Someone else's plan left an agent and only its owner talks to it now (ADR 0059 §3): its owner hears it, unless
+    // it was opened again meanwhile.
+    [AUDIENCE_NARROWED_JOB]: async (job) => {
+      const orgId = orgOf(job);
+      const [a] = await deps.db
+        .select({ id: schema.agents.id, name: schema.agents.name })
+        .from(schema.agents)
+        .where(
+          and(
+            eq(schema.agents.orgId, orgId),
+            eq(schema.agents.id, String(job.payload.agentId)),
+            eq(schema.agents.audienceMode, "owner"),
+          ),
+        );
+      if (a)
+        await notifyAudienceNarrowed({ db: deps.db, pubsub: deps.pubsub }, { orgId, agentId: a.id, agentName: a.name });
     },
     "waitlist.contact": async (job) => {
       if (!deps.email) throw new PermanentJobError("no email sender configured");

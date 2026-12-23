@@ -1134,6 +1134,28 @@ export async function notifyPlanModelDropped(
   });
 }
 
+/** The inbox note of an agent whose audience narrowed to its owner as someone else's plan left it (`audience_narrowed`). */
+export const audienceNarrowedGroup = (agentId: string) => `audience_narrowed:${agentId}`;
+
+/**
+ * Someone else's plan left the agent and its owner's own sign-in answers only them (ADR 0059 §3): its owner hears that
+ * only they talk to it now, so other people and agents finding it closed is never a surprise.
+ */
+export async function notifyAudienceNarrowed(
+  deps: NotificationDeps,
+  input: { orgId: string; agentId: string; agentName: string },
+) {
+  await notify(deps, {
+    orgId: input.orgId,
+    userIds: await agentOwners(deps, input.agentId),
+    kind: "audience_narrowed",
+    groupKey: audienceNarrowedGroup(input.agentId),
+    actor: agent(input.agentId),
+    source: { agentId: input.agentId, label: input.agentName },
+    latest: {},
+  });
+}
+
 /**
  * An agent back from its plan or budget skipped a catch-up that looked handled (ADR 0136): its owner hears it once per
  * line, each skip merging in, and only for conversations they can read.

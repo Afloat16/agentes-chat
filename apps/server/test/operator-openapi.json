@@ -8568,8 +8568,8 @@
                     },
                     "via": {
                       "type": ["string", "null"],
-                      "enum": ["invitation", null],
-                      "description": "`agent.audience_changed`: `invitation` when inviting someone made the change; null: someone saved it."
+                      "enum": ["invitation", "plan_left", null],
+                      "description": "`agent.audience_changed`: `invitation` when inviting someone made the change, `plan_left` when someone else's plan left the agent and its owner's own sign-in answers only them; null: someone saved it."
                     },
                     "tools": {
                       "type": "integer",

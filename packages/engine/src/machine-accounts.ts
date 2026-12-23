@@ -61,6 +61,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lte,
   ne,
   notInArray,
   or,
@@ -94,6 +95,7 @@ export * from "./ai-accounts/name";
 
 import { accountDisplayName, defaultAccountLabel, isDefaultAccountLabel } from "./ai-accounts/name";
 import { accountPersonOf, accountServesSql, loginPermissions, managesAccount } from "./ai-accounts/serves";
+import { type AudienceFields, audienceOf } from "./audience";
 import { recordAudit } from "./audit";
 import { liveModelLimits } from "./brains/select";
 import { BRAIN_NAMES, brainRunsOn } from "./brains/types";
@@ -104,6 +106,7 @@ import { type MachineCaller, MachineRequestError, requireAwakeForPerson } from "
 import { getMachine, MACHINE_CONTROL_TOPIC, type MachineRow, publishMachineUpdated } from "./machines";
 import { recordAccountFailure } from "./operator-events";
 import { can, requirePermission } from "./organizations";
+import { enqueue } from "./outbox";
 import { firstIn, productEvent } from "./product-events";
 import { runState } from "./run-state";
 import { runnerUpdateWay } from "./runner-update";
@@ -255,6 +258,11 @@ export interface MachineAccountRef {
 export const MACHINE_ACCOUNT_LIMITS = { labelChars: 40 };
 /** A sign-in started from the app stays one this long without the runner listing it (its TTL, plus a reply on its way). */
 const SIGNING_IN_KEEP_MS = ACCOUNT_LOGIN_TTL_MS + 60_000;
+/**
+ * An account the computer's list leaves out stays, with its agents, this long (`missingSince`): a runner that is still
+ * starting, or a computer paired again, says it again in its next list (`accounts.changed`). Released and gone after.
+ */
+export const ACCOUNT_MISSING_GRACE_MS = 15 * 60_000;
 
 export interface MachineAccountDeps {
   db: Database;
@@ -616,6 +624,24 @@ export async function releaseAgents(
       sql`, `,
     )}))`;
   const lent = sql`"agents"."brain_account_lent_by" is not null`;
+  const on = and(
+    eq(agents.orgId, orgId),
+    inArray(agents.brainAccountId, accountIds),
+    only ? inArray(agents.id, [...only]) : undefined,
+  );
+  const narrowed = await db
+    .select({
+      id: agents.id,
+      ownerUserId: agents.ownerUserId,
+      ownerRoleId: agents.ownerRoleId,
+      brain: agents.brain,
+      audienceMode: agents.audienceMode,
+      audienceUserIds: agents.audienceUserIds,
+      audienceRoleIds: agents.audienceRoleIds,
+      consultable: agents.consultable,
+    })
+    .from(agents)
+    .where(and(on, sql`${lent} and ${ownSignIn}`, ne(agents.audienceMode, "owner")));
   const rows = await db
     .update(agents)
     .set({
@@ -626,15 +652,41 @@ export async function releaseAgents(
       audienceMode: sql`case when ${lent} and ${ownSignIn} then 'owner' else "agents"."audience_mode" end`,
       updatedAt: now,
     })
-    .where(
-      and(
-        eq(agents.orgId, orgId),
-        inArray(agents.brainAccountId, accountIds),
-        only ? inArray(agents.id, [...only]) : undefined,
-      ),
-    )
+    .where(on)
     .returning({ id: agents.id });
+  await audienceNarrowed(db, orgId, narrowed, now);
   return [...moved, ...rows.map((r) => r.id)];
+}
+
+/** The outbox job telling an agent's owner that only they talk to it now (`notifyAudienceNarrowed`). */
+export const AUDIENCE_NARROWED_JOB = "agent.audience_narrowed";
+
+/**
+ * Agents `releaseAgents` narrowed to their owner, off someone else's plan: each change is audited as a save of it
+ * would be (`via: "plan_left"`) and told to the agent's owner, never silent.
+ */
+async function audienceNarrowed(db: Executor, orgId: string, narrowed: (AudienceFields & { id: string })[], now: Date) {
+  for (const a of narrowed) {
+    const from = audienceOf(a);
+    await recordAudit(db, {
+      orgId,
+      actor: { type: "system", id: null },
+      action: "agent.audience_changed",
+      target: { type: "agent", id: a.id },
+      details: {
+        from,
+        to: { ...from, mode: "owner" },
+        ...(a.ownerUserId ? { planOwner: a.ownerUserId } : {}),
+        via: "plan_left",
+      },
+    });
+    await enqueue(db, {
+      orgId,
+      kind: AUDIENCE_NARROWED_JOB,
+      payload: { agentId: a.id },
+      dedupeKey: `audience-narrowed:${a.id}:${now.getTime()}`,
+    });
+  }
 }
 
 /** `releaseAgents`' first step: the agents that another account of their account's owner takes. */
@@ -1072,6 +1124,12 @@ export async function syncMachineAccounts(
   orgId: string,
   machineId: string,
   accounts: RunnerAccountInfo[],
+  /**
+   * `hello`: the list a runner sends as it connects, which may still miss an account it finds a moment later: one
+   * it leaves out waits `ACCOUNT_MISSING_GRACE_MS` instead of going (a later list, `accounts.changed`, is the runner's
+   * own word that it is gone).
+   */
+  options: { hello?: boolean } = {},
 ): Promise<MachineAccountRef[]> {
   const reported = new Map<string, RunnerAccountInfo>();
   for (const a of accounts) if (isAccountId(a.id) && isAccountKind(a.kind)) reported.set(a.id, a);
@@ -1090,25 +1148,35 @@ export async function syncMachineAccounts(
     const released: string[] = [];
     const remove: MachineAccountRef[] = [];
     if (accounts.length < MAX_MACHINE_ACCOUNTS) {
-      const gone = existing.filter(
+      const left = existing.filter(
         (r) =>
           !reported.has(r.id) &&
           !(r.status === "signing_in" && now.getTime() - r.createdAt.getTime() < SIGNING_IN_KEEP_MS),
       );
-      if (gone.length > 0) {
-        const ids = gone.map((r) => r.id);
-        released.push(...(await releaseAgents(tx, orgId, ids, now)), ...(await agentsWaitingOn(tx, orgId, ids)));
+      // A listed account a hello leaves out keeps its agents for a while (`ACCOUNT_MISSING_GRACE_MS`): releasing
+      // them would hand them to another plan or the API and, off someone else's plan, narrow who talks to them.
+      const waits = options.hello
+        ? left.filter((r) => LISTED_ACCOUNT_STATUSES.includes(r.status) && !missingLongEnough(r, now))
+        : [];
+      const newlyMissing = waits.filter((r) => !r.missingSince).map((r) => r.id);
+      if (newlyMissing.length > 0) {
         await tx
-          .delete(machineAccounts)
-          .where(
-            and(
-              eq(machineAccounts.orgId, orgId),
-              eq(machineAccounts.machineId, machineId),
-              inArray(machineAccounts.id, ids),
-            ),
-          );
+          .update(machineAccounts)
+          .set({ missingSince: now })
+          .where(and(eq(machineAccounts.orgId, orgId), inArray(machineAccounts.id, newlyMissing)));
+      }
+      const gone = left.filter((r) => !waits.includes(r));
+      if (gone.length > 0) {
+        released.push(...(await dropAccounts(tx, orgId, machineId, gone, now)));
         changed ||= gone.some((r) => LISTED_ACCOUNT_STATUSES.includes(r.status));
       }
+    }
+    const back = existing.filter((r) => r.missingSince && reported.has(r.id)).map((r) => r.id);
+    if (back.length > 0) {
+      await tx
+        .update(machineAccounts)
+        .set({ missingSince: null })
+        .where(and(eq(machineAccounts.orgId, orgId), inArray(machineAccounts.id, back)));
     }
     for (const a of reported.values()) {
       const row = existing.find((r) => r.id === a.id);
@@ -1173,6 +1241,7 @@ export async function syncMachineAccounts(
                 ...reportedState(a, elsewhere),
                 shared: a.shared === true,
                 ...(a.usage ? { usage: a.usage } : {}),
+                missingSince: null,
                 updatedAt: now,
               },
         )
@@ -1201,6 +1270,74 @@ export async function syncMachineAccounts(
   await wakeAgentsBrainWaits(deps, orgId, out.released);
   if (out.changed) await publishAccountsChanged(deps.pubsub, orgId, machineId);
   return out.remove;
+}
+
+const missingLongEnough = (r: Pick<MachineAccountRow, "missingSince">, now: Date) =>
+  r.missingSince !== null && now.getTime() - r.missingSince.getTime() >= ACCOUNT_MISSING_GRACE_MS;
+
+/** Accounts the computer no longer has: their agents are released (and what waited on them goes on), the rows go. */
+async function dropAccounts(
+  tx: Executor,
+  orgId: string,
+  machineId: string,
+  rows: Pick<MachineAccountRow, "id">[],
+  now: Date,
+) {
+  const ids = rows.map((r) => r.id);
+  const released = [...(await releaseAgents(tx, orgId, ids, now)), ...(await agentsWaitingOn(tx, orgId, ids))];
+  await tx
+    .delete(machineAccounts)
+    .where(
+      and(eq(machineAccounts.orgId, orgId), eq(machineAccounts.machineId, machineId), inArray(machineAccounts.id, ids)),
+    );
+  return released;
+}
+
+/**
+ * Accounts the computer's lists left out for `ACCOUNT_MISSING_GRACE_MS` with no list since that had them (a runner
+ * that sent none after its hello): they go now, as a list would have taken them (`syncMachineAccounts`). The number
+ * gone.
+ */
+export async function dropMissingAccounts(deps: MachineAccountDeps, now = new Date()) {
+  const due = await deps.db
+    .select({ id: machineAccounts.id, orgId: machineAccounts.orgId, machineId: machineAccounts.machineId })
+    .from(machineAccounts)
+    .where(
+      and(
+        isNotNull(machineAccounts.missingSince),
+        lte(machineAccounts.missingSince, new Date(now.getTime() - ACCOUNT_MISSING_GRACE_MS)),
+        inArray(machineAccounts.status, LISTED_ACCOUNT_STATUSES),
+      ),
+    )
+    .limit(200);
+  const byMachine = new Map<string, typeof due>();
+  for (const r of due)
+    byMachine.set(`${r.orgId}:${r.machineId}`, [...(byMachine.get(`${r.orgId}:${r.machineId}`) ?? []), r]);
+  for (const rows of byMachine.values()) {
+    const [{ orgId, machineId }] = rows as [(typeof rows)[number]];
+    const released = await deps.db.transaction(async (tx) => {
+      // Listed again since it was read: it stays.
+      const still = await tx
+        .select({ id: machineAccounts.id, missingSince: machineAccounts.missingSince })
+        .from(machineAccounts)
+        .where(
+          and(
+            eq(machineAccounts.orgId, orgId),
+            inArray(
+              machineAccounts.id,
+              rows.map((r) => r.id),
+            ),
+          ),
+        )
+        .for("update");
+      const gone = still.filter((r) => missingLongEnough(r, now));
+      return gone.length > 0 ? dropAccounts(tx, orgId, machineId, gone, now) : [];
+    });
+    forgetAgents(orgId, released);
+    await wakeAgentsBrainWaits(deps, orgId, released);
+    await publishAccountsChanged(deps.pubsub, orgId, machineId);
+  }
+  return due.length;
 }
 
 /**

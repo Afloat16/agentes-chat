@@ -248,8 +248,11 @@ const gained = (before: unknown, now: unknown) => {
   return new Set(stringsOf(now).filter((id) => !had.has(id))).size;
 };
 
-/** How an audience changed other than by a save of it. */
-const AUDIENCE_VIA = ["invitation"] as const;
+/**
+ * How an audience changed other than by a save of it: an invitation (ADR 0184), or someone else's plan leaving the
+ * agent, back on its owner's own sign-in (`plan_left`, ADR 0059 §3).
+ */
+const AUDIENCE_VIA = ["invitation", "plan_left"] as const;
 
 /**
  * The facts an entry's `details` give, for the actions named here and no other: each key is read by its name and
