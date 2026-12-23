@@ -20,7 +20,7 @@ import { streamSSE } from "hono/streaming";
 import { apiError, issueParams } from "../http/errors";
 import { CallMediaRequest } from "./app/call-schemas";
 import type { AppDeps } from "./app/context";
-import { bearer, registerViewFiles } from "./view-files";
+import { bearer, registerViewFiles, secretKey } from "./view-files";
 
 const PING_MS = 15_000;
 const SESSIONS = { limit: 30, windowMs: 60_000 };
@@ -41,7 +41,7 @@ export function registerMeetingRoutes(api: OpenAPIHono, deps: AppDeps) {
     return calls;
   };
   const allowed = async (key: string, token: string, limit: { limit: number; windowMs: number }) =>
-    (await deps.adapters.rateLimiter.consume(`meeting-${key}:${token.slice(0, 36)}`, limit)).allowed;
+    (await deps.adapters.rateLimiter.consume(`meeting-${key}:${secretKey(token)}`, limit)).allowed;
 
   api.use("/meeting/v1/*", async (c, next) => {
     c.header("Cache-Control", "no-store");

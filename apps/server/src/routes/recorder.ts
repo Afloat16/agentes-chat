@@ -18,7 +18,7 @@ import { apiError, issueParams } from "../http/errors";
 import { agentList } from "./app/agents";
 import { CallMediaRequest } from "./app/call-schemas";
 import type { AppDeps } from "./app/context";
-import { bearer, registerViewFiles } from "./view-files";
+import { bearer, registerViewFiles, secretKey } from "./view-files";
 
 const PING_MS = 15_000;
 const SESSIONS = { limit: 30, windowMs: 60_000 };
@@ -40,7 +40,7 @@ export function registerRecorderRoutes(api: OpenAPIHono, deps: AppDeps) {
   api.get("/recorder/v1/session", async (c) => {
     c.header("Cache-Control", "no-store");
     const token = bearer(c);
-    if (!(await deps.adapters.rateLimiter.consume(`recorder:${token.slice(0, 36)}`, SESSIONS)).allowed) {
+    if (!(await deps.adapters.rateLimiter.consume(`recorder:${secretKey(token)}`, SESSIONS)).allowed) {
       return apiError(c, 429, "rate_limited", "Slow down");
     }
     const { recording, session, userIds, agentIds } = await recorderSession(engine(), token);
@@ -64,7 +64,7 @@ export function registerRecorderRoutes(api: OpenAPIHono, deps: AppDeps) {
   api.post("/recorder/v1/media", async (c) => {
     c.header("Cache-Control", "no-store");
     const token = bearer(c);
-    if (!(await deps.adapters.rateLimiter.consume(`recorder-media:${token.slice(0, 36)}`, MEDIA_STEPS)).allowed) {
+    if (!(await deps.adapters.rateLimiter.consume(`recorder-media:${secretKey(token)}`, MEDIA_STEPS)).allowed) {
       return apiError(c, 429, "rate_limited", "Slow down");
     }
     const parsed = CallMediaRequest.safeParse(await c.req.json().catch(() => null));
@@ -80,7 +80,7 @@ export function registerRecorderRoutes(api: OpenAPIHono, deps: AppDeps) {
   api.get("/recorder/v1/desktop/:agentId", async (c) => {
     c.header("Cache-Control", "no-store");
     const token = bearer(c);
-    if (!(await deps.adapters.rateLimiter.consume(`recorder-desktop:${token.slice(0, 36)}`, SESSIONS)).allowed) {
+    if (!(await deps.adapters.rateLimiter.consume(`recorder-desktop:${secretKey(token)}`, SESSIONS)).allowed) {
       return apiError(c, 429, "rate_limited", "Slow down");
     }
     const { userId, orgId, recording, shared } = await recorderAgentViewer(engine(), token, c.req.param("agentId"));

@@ -446,6 +446,16 @@ test("the length limit stops it; a busy voice service and storage without direct
   expect(await code(refused)).toBe("recording.storage_unsupported");
 });
 
+test("whoever knows a recording's id but not its secret can't use up its viewer's limit", async () => {
+  const s = await start();
+  expect((await s.api(s.owner, "/recordings", { json: {} })).ok).toBe(true);
+  const token = s.voice.recordings[0]?.token ?? "";
+  const guess = `${token.split(".")[0]}.guess`;
+  for (let i = 0; i < 30; i++) expect((await s.recorder("/session", guess)).status).toBe(401);
+  expect((await s.recorder("/session", guess)).status).toBe(429);
+  expect((await s.recorder("/session", token)).status).toBe(200);
+});
+
 test("the viewer's event stream carries this call's changes and closes at the stop", async () => {
   const s = await start();
   const rec = (await (await s.api(s.owner, "/recordings", { json: {} })).json()) as View;

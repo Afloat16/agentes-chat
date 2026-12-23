@@ -1,4 +1,4 @@
-import { assetFile, type LiveFileAccess, NotFoundError, sortedFileFonts } from "@agenteschat/engine";
+import { assetFile, type LiveFileAccess, NotFoundError, sha256, sortedFileFonts } from "@agenteschat/engine";
 import { toBase64 } from "@agenteschat/live/base64";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
@@ -10,6 +10,12 @@ import { assetResponse, fontView } from "./app/live";
 const FILES = { limit: 120, windowMs: 60_000 };
 
 export const bearer = (c: Context) => /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization") ?? "")?.[1] ?? "";
+
+/**
+ * What a hidden view's limits count by: its whole secret. The id the secret starts with is no secret, and whoever knows
+ * it could use up the view's own limit.
+ */
+export const secretKey = (token: string) => sha256(token);
 
 /**
  * The live file a hidden view shows, read-only, under the view's own prefix and secret (`/api/recorder/v1/files`,
@@ -37,7 +43,7 @@ export function registerViewFiles(
   api.use(`${prefix}/*`, async (c, next) => {
     c.header("Cache-Control", "no-store");
     const token = bearer(c);
-    if (token && !(await deps.adapters.rateLimiter.consume(`${view}-file:${token.slice(0, 36)}`, FILES)).allowed) {
+    if (token && !(await deps.adapters.rateLimiter.consume(`${view}-file:${secretKey(token)}`, FILES)).allowed) {
       return apiError(c, 429, "rate_limited", "Slow down");
     }
     return next();

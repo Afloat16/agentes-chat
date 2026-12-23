@@ -165,6 +165,24 @@ test("a guest's page, the voice service's events and the end of the meeting", as
   for (const path of ["session", "events"]) expect((await s.page(`/api/meeting/v1/${path}`, token)).status).toBe(401);
 });
 
+test("whoever knows a meeting's id but not its secret can't use up its page's limits", async () => {
+  const s = await start();
+  s.on();
+  const { meetingId } = (await (await s.bring()).json()) as { meetingId: string };
+  const token = s.voice.seats.at(-1)?.token ?? "";
+  expect(token).toStartWith(`${meetingId}.`);
+  const file = `files/${crypto.randomUUID()}`;
+  const ask = async (path: string, secret: string) => (await s.page(`/api/meeting/v1/${path}`, secret)).status;
+  for (const [path, limit, opened] of [
+    ["session", 30, 200],
+    [file, 120, 404],
+  ] as const) {
+    for (let i = 0; i < limit; i++) expect(await ask(path, `${meetingId}.guess`)).toBe(401);
+    expect(await ask(path, `${meetingId}.guess`)).toBe(429);
+    expect(await ask(path, token)).toBe(opened);
+  }
+});
+
 test("a guest's page that starts listening as its meeting ends is told so", async () => {
   const s = await start();
   s.on();
