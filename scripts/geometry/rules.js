@@ -1411,16 +1411,21 @@
       }
     },
     /**
-     * A badge on a face never hangs past the foot of its conversation's row: a long list's rows contain their paint
-     * (`content-visibility: auto`), which cuts what leaves a row's box, as it cut a bubble face's badge under the last
-     * bubble. A row skipped before its first frame has nothing laid out in it yet: nothing a person sees.
+     * A face beside a bubble and its badge never leave their conversation's row, at its foot or over its top: a long
+     * list's rows contain their paint (`content-visibility: auto`), which cuts what leaves a row's box, as it cut a
+     * face's badge under the last bubble and its top while the name alone was the row. A row skipped before its first
+     * frame has nothing laid out in it yet: nothing a person sees.
      */
     rowbadge(out) {
-      for (const badge of document.querySelectorAll(".channel__messages > .ac-msg .ac-avatar__badge")) {
-        if (!seen(badge) || !badge.checkVisibility({ contentVisibilityAuto: true })) continue;
-        const row = badge.closest(".channel__messages > .ac-msg");
-        const px = badge.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom;
-        if (px > 0.5) out.push({ rule: "rowbadge", node: badge, el: sig(badge), box: sig(row), px: +px.toFixed(1) });
+      for (const part of document.querySelectorAll(
+        ".channel__messages > .ac-msg :is(.ac-avatar__badge, .ac-msg__bubble-face)",
+      )) {
+        if (!seen(part) || !part.checkVisibility({ contentVisibilityAuto: true })) continue;
+        const row = part.closest(".channel__messages > .ac-msg");
+        const p = part.getBoundingClientRect();
+        const r = row.getBoundingClientRect();
+        const px = Math.max(p.bottom - r.bottom, r.top - p.top);
+        if (px > 0.5) out.push({ rule: "rowbadge", node: part, el: sig(part), box: sig(row), px: +px.toFixed(1) });
       }
     },
     /**

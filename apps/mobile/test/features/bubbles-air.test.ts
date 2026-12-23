@@ -19,15 +19,15 @@ const shape = (rows: ChatRow[]) => rows.map((r) => (r.kind === "day" ? (r.at ? "
 
 describe("a conversation of bubbles breathes", () => {
   test("the avatar moves to the last bubble, independently of the corner shape or reactions", () => {
-    expect(bubbleFaceAt("solo", true)).toBe("base");
-    expect(bubbleFaceAt("solo", false)).toBe("heading");
+    // A row alone in its turn keeps the face in its column too, a picture or a card with no bubble as well.
+    expect(bubbleFaceAt("solo")).toBe("base");
     const messages = [
       message({ id: "one" }),
       message({ id: "two", reactions: [{ reaction: "👍", userIds: ["reader"], count: 1 }] }),
       message({ id: "three" }),
     ];
     const turns = buildRows(messages).filter((row) => row.kind === "message");
-    expect(turns.map((row) => bubbleFaceAt(runPosition(row.grouped, Boolean(row.continued)), true))).toEqual([
+    expect(turns.map((row) => bubbleFaceAt(runPosition(row.grouped, Boolean(row.continued))))).toEqual([
       "space",
       "space",
       "base",
@@ -51,7 +51,7 @@ describe("a conversation of bubbles breathes", () => {
     const positions = rows.map((r) => runPosition(r.grouped, Boolean(r.continued)));
     expect(positions).toEqual(["start", "mid", "mid", "end"]);
     expect(rows.filter((r) => !r.grouped)).toHaveLength(1);
-    expect(positions.map((position) => bubbleFaceAt(position, true))).toEqual(["space", "space", "space", "base"]);
+    expect(positions.map((position) => bubbleFaceAt(position))).toEqual(["space", "space", "space", "base"]);
     const split: Row[] = [...rows.slice(0, 2), { kind: "unseen", key: "new" }, ...rows.slice(2)];
     expect(
       split

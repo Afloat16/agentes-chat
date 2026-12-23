@@ -24,6 +24,12 @@
   --msg-line: var(--msg-line-tight);
 }
 
+/* In Bolhas someone else's pictures, videos and files stand in the bubbles' column and end where their widest bubble
+   does, beside the face as any bubble. */
+.ac-msg[data-look="bubbles"]:not(.ac-msg--own) > .ac-msg__body > .artifact-cards {
+  max-width: var(--bubble-w);
+}
+
 /* Quiet rows (an event pill, a thread's line) on the text's column: the messages' side padding, the face and gap. */
 .channel__messages {
   --thread-indent: calc(16px + var(--name-face) + var(--space-3));

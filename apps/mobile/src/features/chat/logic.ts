@@ -91,26 +91,22 @@ export function bubbleAt(run: RunPosition, index: number, count: number): RunPos
   );
 }
 
-/** Use the speaker's turn, not the joined corners: a reaction can break the join without changing speakers. */
-export function bubbleFaceAt(run: RunPosition, hasBubble: boolean) {
-  if (!hasBubble && run === "solo") return "heading";
+/**
+ * Use the speaker's turn, not the joined corners: a reaction can break the join without changing speakers. Every row
+ * keeps the face in its column whatever it holds (words, a picture, a file, a card), as the web's `Message`.
+ */
+export function bubbleFaceAt(run: RunPosition) {
   return run === "solo" || run === "end" ? "base" : "space";
 }
-/** In Bolhas, the face on the name's line of a turn with no bubble (`bubbleFaceAt`'s "heading"). */
+/** A small face on a name's line: a relayed message's in a conversation with no faces. */
 export const HEADING_FACE = 21;
 
 /**
  * In Bolhas, how far past the words' edge a line with no bubble behind it starts (a stopped reply with no words, first
- * under its name): where the name does, as the web's (components.css). In the face's lane the bubbles' words' edge
- * (`bubbleX`), a grouped row's too; with the face on the name's line, past the face and its gap (`lookRows.bubbleHead`).
- * `placement` null: no bubbles or no faces, the edge itself.
+ * under its name): where the name does, as the web's (components.css), the bubbles' words' edge (`bubbleX`) in the
+ * face's lane. `placement` null: no bubbles or no faces, the edge itself.
  */
-export function bareLineInset(
-  placement: ReturnType<typeof bubbleFaceAt> | null,
-  named: boolean,
-  bubbleX: number,
-): number {
-  if (placement === "heading") return named ? space[1] + HEADING_FACE + space[2] : 0;
+export function bareLineInset(placement: ReturnType<typeof bubbleFaceAt> | null, bubbleX: number): number {
   return placement ? bubbleX : 0;
 }
 

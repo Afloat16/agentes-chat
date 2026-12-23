@@ -2593,10 +2593,15 @@ html:not([data-pointer]) .ac-msg__time--details:focus-visible {
 .ac-eventpill--waiting .ac-eventpill__text {
   color: var(--ink);
 }
-/* Let a request wrap beside a single action, whether it's a button or a text link.
-   If the action needs its own line, keep it at the trailing edge. */
+/* Let a request wrap beside a single action, whether it's a button or a text link, while its longest word (an address)
+   fits there whole. If the action needs its own line, keep it at the trailing edge. */
 .ac-msg[data-look="bubbles"] .ac-eventpill--waiting:has(.ac-eventpill__actions > :only-child) .ac-eventpill__main {
-  flex: 1 1 16ch;
+  flex: 1 1 min-content;
+  min-width: min(16ch, 100%);
+}
+/* "anywhere" would count a word cut at any letter as fitting. */
+.ac-msg[data-look="bubbles"] .ac-eventpill--waiting:has(.ac-eventpill__actions > :only-child) .ac-eventpill__text {
+  overflow-wrap: break-word;
 }
 .ac-msg[data-look="bubbles"] .ac-eventpill--waiting .ac-eventpill__actions:has(> :only-child) {
   flex-grow: 0;
@@ -9477,10 +9482,9 @@ article.ac-msg[data-bubble-face]:not(:has(> .ac-msg__bubble-time)) {
   font-size: var(--text-xs);
   line-height: 1;
 }
-/* The badge hangs 4 past the face, beside the last bubble or on a byline waiting for its card.
-   Keep it inside the row so content-visibility never clips it. The list gives the extra padding back. */
-article.ac-msg[data-bubble-face]:is([data-run="end"], [data-run="solo"]),
-article.ac-msg[data-bare]:has(> .ac-msg__body > .ac-msg__bubble-head:only-child > .ac-msg__avatar) {
+/* The badge hangs 4 past the face, beside the last bubble. Keep it inside the row so content-visibility never clips
+   it. The list gives the extra padding back. */
+article.ac-msg[data-bubble-face]:is([data-run="end"], [data-run="solo"]) {
   --msg-block-end: max(var(--msg-block), var(--space-1));
 }
 /* The face is absolute. Its empty anchor follows the last bubble without adding a gap before the reactions. */
@@ -9488,7 +9492,17 @@ article.ac-msg[data-bare]:has(> .ac-msg__body > .ac-msg__bubble-head:only-child 
   position: relative;
   margin-top: 0;
 }
-.ac-msg > .ac-msg__bubble-face {
+/* While its card loads, a row can hold only the name, one short line or nothing. Keep room for the face, or
+   content-visibility clips its top. An anchor with no bubble before it leaves the face at the row's foot, as in a row
+   with no anchor. */
+article.ac-msg[data-bubble-face][data-bare]:is([data-run="end"], [data-run="solo"]) {
+  min-height: calc(var(--msg-block) + var(--bubble-face-size) + var(--msg-block-end));
+}
+.ac-msg.ac-msg[data-bare] .ac-msg__body > :not(.ac-msgcard--bubble) + .ac-msg__bubble-end {
+  position: static;
+}
+.ac-msg > .ac-msg__bubble-face,
+.ac-msg[data-bare] .ac-msg__body > :not(.ac-msgcard--bubble) + .ac-msg__bubble-end > .ac-msg__bubble-face {
   inset-inline-start: var(--msg-inline);
   bottom: var(--msg-block-end, var(--msg-block));
 }
@@ -9527,7 +9541,7 @@ article.ac-msg[data-bare]:has(> .ac-msg__body > .ac-msg__bubble-head:only-child 
   margin-top: calc(var(--msg-part-gap) + (var(--pill-line) - var(--control-h-sm)) / 2);
 }
 /* That line, with no bubble behind it, starts where the name does: in the face's lane on the bubbles' words' edge
-   (a grouped row, its name hidden, too), with the face on the name's line past the face. */
+   (a grouped row, its name hidden, too). */
 .ac-msg[data-bubble-face]
   > .ac-msg__body
   > :is(.ac-msg__bubble-head, .ac-visually-hidden:first-child)
@@ -9538,17 +9552,6 @@ article.ac-msg[data-bare]:has(> .ac-msg__body > .ac-msg__bubble-head:only-child 
   + .ac-tools--away:not([data-open])
   + .ac-eventpill:not(.rq-open) {
   padding-inline-start: var(--bubble-x);
-}
-.ac-msg[data-look="bubbles"]:not([data-bubble-face])
-  > .ac-msg__body
-  > .ac-msg__bubble-head:has(> .ac-msg__avatar)
-  + .ac-eventpill:not(.rq-open),
-.ac-msg[data-look="bubbles"]:not([data-bubble-face])
-  > .ac-msg__body
-  > .ac-msg__bubble-head:has(> .ac-msg__avatar)
-  + .ac-tools--away:not([data-open])
-  + .ac-eventpill:not(.rq-open) {
-  padding-inline-start: calc(var(--space-1) + var(--name-face) + var(--space-2));
 }
 .ac-msg__bubble-head {
   --msg-byline-height: max(var(--name-face), var(--msg-line-tight));
@@ -9572,12 +9575,6 @@ article.ac-msg[data-bare]:has(> .ac-msg__body > .ac-msg__bubble-head:only-child 
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-.ac-msg__bubble-head .ac-msg__avatar {
-  margin-top: calc((var(--msg-byline-height) - var(--name-face)) / 2);
-}
-.ac-msg__bubble-head .ac-avatar {
-  font-size: var(--text-xs);
 }
 /* The clock in the opposite margin never takes room from a word. A touch menu reveals it too. */
 .ac-msg__bubble-time {

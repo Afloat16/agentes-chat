@@ -481,17 +481,26 @@
 <!-- Each single row is the newest. Match markNewest so both badges get a layout even this far down the fixture. -->
 <div class="channel__messages" style="display: flex; flex-direction: column; width: 400px; height: auto; margin: 24px 0; padding: 0; overflow: visible"><article class="ac-msg bad-rowbadge" data-newest style="position: relative; display: block; margin: 0; padding: 1px 16px 1px 52px; font-size: 14px; line-height: 20px"><span style="position: absolute; left: 16px; bottom: 1px; width: 28px; height: 28px; background: #d1fae5"><span class="ac-avatar__badge" style="position: absolute; right: -4px; bottom: -4px; width: 11px; height: 11px; background: #92400e"></span></span><span style="display: block; padding: 4px 12px; border-radius: 18px; background: #e5e7eb">Pronto</span></article></div>
 <div class="channel__messages" style="display: flex; flex-direction: column; width: 400px; height: auto; margin: 24px 0; padding: 0; overflow: visible"><article class="ac-msg good-rowbadge" data-newest style="position: relative; display: block; margin: 0; padding: 1px 16px 4px 52px; font-size: 14px; line-height: 20px"><span style="position: absolute; left: 16px; bottom: 4px; width: 28px; height: 28px; background: #d1fae5"><span class="ac-avatar__badge" style="position: absolute; right: -4px; bottom: -4px; width: 11px; height: 11px; background: #92400e"></span></span><span style="display: block; padding: 4px 12px; border-radius: 18px; background: #e5e7eb">Pronto</span></article></div>
-<!-- While a card loads, the bubble's byline and avatar can be the whole row. Only the bad row clips the badge. -->
+<!-- While a card loads, the name can be the whole row, or a grouped row hold nothing: its face stays inside it whole,
+     where the card's bubble will carry it or beside a row with no bubble. The bad rows clip the badge or the face. -->
 <div class="channel__messages" data-look="bubbles" style="height: auto; margin: 24px 0; overflow: visible">
-  <article class="ac-msg bad-rowbadge--byline" data-newest data-look="bubbles" data-bare data-run="solo" style="--msg-block-end: var(--msg-block)">
-    <div class="ac-msg__body"><div class="ac-msg__head ac-msg__bubble-head">
-      <span class="ac-msg__avatar"><span class="ac-avatar ac-avatar--agent"><span class="ac-avatar__badge"><svg width="11" height="11"></svg></span></span></span>Ada
-    </div></div>
+  <article class="ac-msg bad-rowbadge--byline" data-newest data-look="bubbles" data-bubble-face="true" data-bare="true" data-run="solo" style="--msg-block-end: var(--msg-block)">
+    <div class="ac-msg__body"><div class="ac-msg__head ac-msg__bubble-head"><span class="ac-msg__author">Ada</span></div><div class="ac-msg__bubble-end"><span class="ac-msg__avatar ac-msg__bubble-face"><span class="ac-avatar ac-avatar--agent"><span class="ac-avatar__badge"><svg width="11" height="11"></svg></span></span></span></div></div>
   </article>
-  <article class="ac-msg good-rowbadge--byline" data-newest data-look="bubbles" data-bare data-run="solo">
-    <div class="ac-msg__body"><div class="ac-msg__head ac-msg__bubble-head">
-      <span class="ac-msg__avatar"><span class="ac-avatar ac-avatar--agent"><span class="ac-avatar__badge"><svg width="11" height="11"></svg></span></span></span>Ada
-    </div></div>
+  <article class="ac-msg bad-rowbadge--face" data-newest data-look="bubbles" data-bubble-face="true" data-run="solo">
+    <div class="ac-msg__body"><div class="ac-msg__head ac-msg__bubble-head"><span class="ac-msg__author">Ada</span></div><div class="ac-msg__bubble-end"><span class="ac-msg__avatar ac-msg__bubble-face"><span class="ac-avatar ac-avatar--agent"><span class="ac-avatar__badge"><svg width="11" height="11"></svg></span></span></span></div></div>
+  </article>
+  <article class="ac-msg good-rowbadge--byline" data-newest data-look="bubbles" data-bubble-face="true" data-bare="true" data-run="solo">
+    <div class="ac-msg__body"><div class="ac-msg__head ac-msg__bubble-head"><span class="ac-msg__author">Ada</span></div><div class="ac-msg__bubble-end"><span class="ac-msg__avatar ac-msg__bubble-face"><span class="ac-avatar ac-avatar--agent"><span class="ac-avatar__badge"><svg width="11" height="11"></svg></span></span></span></div></div>
+  </article>
+  <article class="ac-msg good-rowbadge--lane" data-newest data-look="bubbles" data-bubble-face="true" data-bare="true" data-run="solo">
+    <span class="ac-msg__avatar ac-msg__bubble-face"><span class="ac-avatar ac-avatar--agent"><span class="ac-avatar__badge"><svg width="11" height="11"></svg></span></span></span><div class="ac-msg__body"><div class="ac-msg__head ac-msg__bubble-head"><span class="ac-msg__author">Ada</span></div></div>
+  </article>
+  <article class="ac-msg good-rowbadge--grouped" data-newest data-look="bubbles" data-bubble-face="true" data-bare="true" data-run="end">
+    <div class="ac-msg__body"><div class="ac-visually-hidden">Ada</div><div class="ac-msg__bubble-end"><span class="ac-msg__avatar ac-msg__bubble-face"><span class="ac-avatar ac-avatar--agent"><span class="ac-avatar__badge"><svg width="11" height="11"></svg></span></span></span></div></div>
+  </article>
+  <article class="ac-msg good-rowbadge--line" data-newest data-look="bubbles" data-bubble-face="true" data-bare="true" data-run="end">
+    <div class="ac-msg__body"><div class="ac-visually-hidden">Ada</div><div style="height: 23px">Abrir</div><div class="ac-msg__bubble-end"><span class="ac-msg__avatar ac-msg__bubble-face"><span class="ac-avatar ac-avatar--agent"><span class="ac-avatar__badge"><svg width="11" height="11"></svg></span></span></span></div></div>
   </article>
 </div>
 <!-- A line inside a message starts where its words start, its actions wrapped under it too; alone, it is centred. -->

@@ -596,3 +596,29 @@ describe("a message with many files", () => {
     }
   });
 });
+
+test("in Bolhas a picture alone keeps a bubble's anatomy: the name over it, the face in its column beside it", async () => {
+  const state = withChatPrefs(seedState(), { channelStyle: "bubbles" });
+  const api = createFakeApi(state);
+  const id = (await api.artifacts.upload(ORG_ID, new File([new Uint8Array([1])], "vista.png", { type: "image/png" })))
+    .id;
+  state.messages.push({
+    id: "m-picture",
+    channelId: ENG_ID,
+    threadId: null,
+    author: { type: "person" as const, id: "u-joao" },
+    body: "",
+    mentionedAgentIds: [],
+    agentRunId: null,
+    meta: { artifacts: [{ id, version: 1 }] },
+    createdAt: minutesAgo(1),
+  });
+  await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+  await settle(10);
+  const picture = row("m-picture");
+  expect(picture.dataset.run).toBe("solo");
+  expect(picture.hasAttribute("data-bubble-face")).toBe(true);
+  expect(picture.querySelector(".ac-msg__bubble-head .ac-msg__name")?.textContent).toBe("João");
+  expect(picture.querySelector(".ac-msg__bubble-head .ac-msg__avatar")).toBeNull();
+  expect(picture.querySelectorAll(".ac-msg__bubble-face")).toHaveLength(1);
+});

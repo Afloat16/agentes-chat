@@ -208,16 +208,17 @@ describe("in the channel", () => {
     expect(above?.matches(".ac-tools--away:not([data-open])")).toBe(true);
     expect(above?.previousElementSibling?.matches(".ac-msg__head")).toBe(true);
     expect(again?.previousElementSibling?.matches(".ac-visually-hidden:first-child")).toBe(true);
-    // It starts where the name does: in the face's lane, the rows the kit's rule reads as such...
-    for (const line of [ada, again]) expect(line?.closest(".ac-msg")?.hasAttribute("data-bubble-face")).toBe(true);
-    // ...and alone in its turn, past the face on the name's line.
-    expect(alone?.closest(".ac-msg")?.hasAttribute("data-bubble-face")).toBe(false);
+    // It starts where the name does: in the face's lane, the rows the kit's rule reads as such, alone in its turn too,
+    // its face beside it as every row's, never on the name's line.
+    for (const line of [ada, again, alone])
+      expect(line?.closest(".ac-msg")?.hasAttribute("data-bubble-face")).toBe(true);
     // Past its closed work too, as Ada's.
     const work = alone?.previousElementSibling;
     expect(work?.matches(".ac-tools--away:not([data-open])")).toBe(true);
     const head = work?.previousElementSibling;
     expect(head?.matches(".ac-msg__bubble-head")).toBe(true);
-    expect([...(head?.children ?? [])].some((el) => el.matches(".ac-msg__avatar"))).toBe(true);
+    expect(head?.querySelector(".ac-msg__avatar")).toBeNull();
+    expect(alone?.closest(".ac-msg")?.querySelectorAll(".ac-msg__bubble-face")).toHaveLength(1);
     // After words, the line keeps the gap between parts.
     expect(atlas?.previousElementSibling?.matches(".ac-msg__text")).toBe(true);
   });
