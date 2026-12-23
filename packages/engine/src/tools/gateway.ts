@@ -823,7 +823,7 @@ export function createToolGateway(deps: {
   /** Live events (the autonomy brakes' proposal card, ADR 0131). */
   pubsub?: PubSub;
   /** A tool's call starts, once nothing holds it. */
-  beforeTool?: (tool: ToolDefinition, ctx: ToolContext) => void;
+  beforeTool?: (tool: ToolDefinition, ctx: ToolContext, input: Record<string, unknown>) => void;
   /** After a tool's call ran without failing: what other flows follow (a call's screen follows the computer's tools). */
   afterTool?: (tool: ToolDefinition, ctx: ToolContext, output: ToolOutput) => void;
 }) {
@@ -1039,7 +1039,7 @@ export function createToolGateway(deps: {
   async function outputOf(tool: ToolDefinition, input: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutput> {
     const done = startInFlight(`tool ${tool.name}`, ctx.runId);
     try {
-      deps.beforeTool?.(tool, ctx);
+      deps.beforeTool?.(tool, ctx, input);
       const output = await tool.execute(input, ctx);
       if (!output.isError) deps.afterTool?.(tool, ctx, output);
       if (output.outcome) {

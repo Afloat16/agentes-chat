@@ -141,6 +141,12 @@ workspace and the agent at its prices. Routing, summaries and agents' runs never
 it. Unset, calls use the workspace's own models. `VOICE_REPLY_STYLE` (`openai` by default, or `anthropic`) names the
 endpoint's API, as for workspaces' endpoints; spoken answers ask for effort `none` on any model, the recap keeps its own.
 
+**A stronger model for what is said.** `VOICE_TALK_MODEL` with `VOICE_TALK_PRICES` (both or none, on the same endpoint and
+key) answers people out loud (`voiceReply`) and nothing else: who answers each turn and the recap run far more often, or
+under a time limit, and stay on `VOICE_REPLY_MODEL`. A model that thinks before it speaks spends output tokens on that, so
+its answers are capped at 800 (`VOICE_TALK_MAX_TOKENS`) whatever the service asks. Its usage is recorded and told to the
+service as any spoken answer's, at its own prices, cache reads and writes included. Unset, nothing changes.
+
 **Hosted voices.** A service that speaks for a workspace with a hosted voice reports what that cost as `speech`
 events (`POST /api/voice/v1/events`): per agent, call and model, the characters spoken and their cost at the
 service's price. Each is one usage row of kind `voice` with the workspace and the agent (characters as input tokens,
@@ -183,7 +189,11 @@ nothing on it, the agent's browser opens first; when it doesn't, the screen stay
 
 **What an agent is doing, for its voice.** The step and the page of the work asked in the call go to
 `POST /v1/calls/{id}/agents/{agentId}/now` (`VoiceAgentNow`): only what changed, at most every 2 seconds, the page as
-its title and host, never its address. The first line of `/reply` says whether the agent's screen can show now
+its title and host, never its address. A step says what the tool does and where ("Pressing keys in example.com"), sent as
+the tool starts, never what is typed. `paused` names the person the work stopped on: someone in control of its computer
+(their name only when they took it from this call), its question, an approval, or something else it asked for. It is read
+anew whenever the work stops, goes on or ends (`pausedWork`), so a line told late is still true, and it is null once
+nobody is waited on. The first line of `/reply` says whether the agent's screen can show now
 (`screen`), since a person may have allowed it after the agent joined. An older service ignores both.
 
 **Taking control in a call.** A person in the call who may control an agent's desktop (ADR 0058 §4, unchanged) takes it

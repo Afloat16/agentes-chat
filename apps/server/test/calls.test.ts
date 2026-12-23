@@ -324,13 +324,14 @@ test("the calls' own model is built from VOICE_REPLY_*: Chat Completions by defa
     VOICE_REPLY_MODEL: "small-model",
     VOICE_REPLY_PRICES: "0.1,0.4",
   };
-  const built = async (env: Record<string, string>) => {
+  const callsOf = async (env: Record<string, string>) => {
     t = await createTestServer({ env, voice: createFakeVoiceService() });
-    const model = t.engine.calls?.serverModel;
+    const calls = t.engine.calls;
     await t.close();
     t = undefined;
-    return model;
+    return calls;
   };
+  const built = async (env: Record<string, string>) => (await callsOf(env))?.serverModel;
   const openai = await built(reply);
   expect(openai?.endpoint).toEqual({ style: "openai", baseURL: "https://api.example.com" });
   expect(openai?.prices).toEqual({ input: 100, output: 400, cacheRead: 100, cacheWrite: 100 });
@@ -343,4 +344,15 @@ test("the calls' own model is built from VOICE_REPLY_*: Chat Completions by defa
   expect(
     (await built({ ...reply, VOICE_REPLY_STYLE: "anthropic", VOICE_REPLY_PRICES: "0.1,0.4,0.02,0.2" }))?.prices,
   ).toEqual({ input: 100, output: 400, cacheRead: 20, cacheWrite: 200 });
+  // The talker's own model: the same endpoint and key at its own prices, the reply model as it was.
+  const claude = { ...reply, VOICE_REPLY_STYLE: "anthropic" };
+  expect((await callsOf(claude))?.talkModel).toBeUndefined();
+  const both = await callsOf({ ...claude, VOICE_TALK_MODEL: "strong-model", VOICE_TALK_PRICES: "2,8" });
+  expect(both?.serverModel).toMatchObject({ model: "small-model", prices: { input: 100, output: 400 } });
+  expect(both?.talkModel).toEqual({
+    endpoint: { style: "anthropic", baseURL: "https://api.example.com" },
+    apiKey: reply.VOICE_REPLY_API_KEY,
+    model: "strong-model",
+    prices: { input: 2000, output: 8000, cacheRead: 200, cacheWrite: 2500 },
+  });
 });

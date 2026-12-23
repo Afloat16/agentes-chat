@@ -83,6 +83,18 @@ const commaList = (ok: (entry: string) => boolean, message: string, normalize = 
     )
     .refine((entries) => entries.every(ok), message);
 
+/** What a model costs: `input,output` or `input,output,cache read,cache write`, in US dollars per million tokens. */
+const tokenPrices = z
+  .string()
+  .regex(
+    /^\s*\d+(\.\d+)?\s*,\s*\d+(\.\d+)?\s*(,\s*\d+(\.\d+)?\s*,\s*\d+(\.\d+)?\s*)?$/,
+    "must be two prices in US dollars per million tokens, input then output, such as 0.1,0.4, or four with a cache read and a cache write after them, such as 0.1,0.4,0.01,0.125",
+  )
+  .transform((value) => {
+    const [input = 0, output = 0, cacheRead, cacheWrite] = value.split(",").map(Number);
+    return { input, output, ...(cacheRead === undefined ? {} : { cacheRead, cacheWrite }) };
+  });
+
 const HOST_LABELS = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 /**
  * A host name, or `*.` and a suffix of two labels or more (never a whole top-level domain). `localhost` is the one
@@ -1542,21 +1554,24 @@ export const envVars = {
     section: "Chat",
   },
   VOICE_REPLY_PRICES: {
-    schema: z
-      .string()
-      .regex(
-        /^\s*\d+(\.\d+)?\s*,\s*\d+(\.\d+)?\s*(,\s*\d+(\.\d+)?\s*,\s*\d+(\.\d+)?\s*)?$/,
-        "must be two prices in US dollars per million tokens, input then output, such as 0.1,0.4, or four with a cache read and a cache write after them, such as 0.1,0.4,0.01,0.125",
-      )
-      .transform((value) => {
-        const [input = 0, output = 0, cacheRead, cacheWrite] = value.split(",").map(Number);
-        return { input, output, ...(cacheRead === undefined ? {} : { cacheRead, cacheWrite }) };
-      })
-      .optional(),
+    schema: tokenPrices.optional(),
     description:
       "What the calls' reply model costs, in US dollars per million tokens: input, then output, then optionally a cache read and a cache write, comma-separated. Its calls' usage is recorded at these prices. Without the cache prices, the `anthropic` style records a cache read at a tenth of the input price and a cache write at 1.25 times it (that API's 5-minute cache), and the `openai` style both at the input price. Only with `VOICE_REPLY_URL`.",
     section: "Chat",
     example: "0.1,0.4",
+  },
+  VOICE_TALK_MODEL: {
+    schema: z.string().trim().min(1).max(200).optional(),
+    description:
+      "A stronger model for agents' spoken answers in calls alone (ADR 0298), by the id sent to the calls' reply model endpoint: same address, API and key (`VOICE_REPLY_*`). Who answers each turn and the recaps stay on `VOICE_REPLY_MODEL`. It may think before it speaks, so its answers get a higher output cap. Set together with `VOICE_TALK_PRICES`; needs `VOICE_REPLY_URL`. Unset (default): spoken answers use `VOICE_REPLY_MODEL`.",
+    section: "Chat",
+  },
+  VOICE_TALK_PRICES: {
+    schema: tokenPrices.optional(),
+    description:
+      "What `VOICE_TALK_MODEL` costs, as `VOICE_REPLY_PRICES`: its answers' usage is recorded at these prices and told to the voice service, which counts them in the workspace's voice time. Give all four when its cache prices aren't the ones `VOICE_REPLY_PRICES` assumes. Only with `VOICE_TALK_MODEL`.",
+    section: "Chat",
+    example: "2,8,0.2,2.5",
   },
   VOICE_WHO_MODEL: {
     schema: z.enum(["reply", "router"]).optional(),

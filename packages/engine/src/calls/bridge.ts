@@ -68,7 +68,7 @@ import {
 import { agentCamera, officeLinks } from "./camera";
 import { controlNote, waitsForHandBack } from "./control";
 import type { MeetingSettings } from "./meetings";
-import { forgetCallRun } from "./now";
+import { forgetCallRun, pausedWork } from "./now";
 import { markedLine } from "./recap";
 import { applyRecordingEvent, liveRecordingOf, startRecording, stopRecording } from "./recordings";
 import {
@@ -122,6 +122,8 @@ export interface BridgeDeps extends CallsDeps {
   replyModel: (orgId: string) => Promise<string | null>;
   /** This server's own model for calls (`VOICE_REPLY_*`): the spoken answers and the recap, ahead of the workspace's. */
   serverModel?: ServerModel;
+  /** This server's own model for the spoken answers alone (`VOICE_TALK_MODEL`), ahead of `serverModel`. */
+  talkModel?: ServerModel;
   /** Where a person's shared screen handed over with work is kept, as a file in the call's conversation. */
   files?: ArtifactDeps;
   /** The router's judge: who answers each person's turn when `whoModel` is `router`. */
@@ -608,11 +610,15 @@ export function spokenMessages(messages: { role: "user" | "assistant"; content: 
   return spoken;
 }
 
+/** Output tokens of a spoken answer on `talkModel`: what it thinks first counts too, so the caller's cap would cut it. */
+export const VOICE_TALK_MAX_TOKENS = 800;
+
 /**
- * An agent's spoken answer, through the Model Gateway on the server's model for calls, else the workspace's small
- * model: recorded as `voice` usage with the workspace and the agent, never held to the agent's budget. `onDelta` gets
- * the words as they come. `notes`: what changes from turn to turn (why it speaks now, what its work is doing), read
- * after the conversation so the system and the transcript before it stay one cached prefix through the call.
+ * An agent's spoken answer, through the Model Gateway on the server's model for spoken answers or for calls, else the
+ * workspace's small model: recorded as `voice` usage with the workspace and the agent, never held to the agent's
+ * budget. `onDelta` gets the words as they come. `notes`: what changes from turn to turn (why it speaks now, what its
+ * work is doing), read after the conversation so the system and the transcript before it stay one cached prefix through
+ * the call.
  */
 export async function voiceReply(
   deps: BridgeDeps,
@@ -659,7 +665,7 @@ export async function voiceReply(
   // None of the workspace's own state where people from outside hear the answer: who is on its computers, its limits.
   const inside = outside ? [] : [stage, control, screenOff, waits];
   const notes = [input.notes, ...inside, now].filter(Boolean).join("\n\n");
-  const server = deps.serverModel;
+  const server = deps.talkModel ?? deps.serverModel;
   const model = server?.model ?? (await deps.replyModel(call.orgId));
   if (!model) throw new ConflictError("This workspace has no model to answer with", "call.no_model");
   const spoken = spokenMessages(
@@ -679,7 +685,7 @@ export async function voiceReply(
     messages: withScreen(spoken, screen, camera),
     // On every answer, screen or not: tools lead the cached prefix, so a share starting or ending keeps the cache.
     tools: [SCREEN_TOOL],
-    maxTokens: input.maxTokens,
+    maxTokens: deps.talkModel ? VOICE_TALK_MAX_TOKENS : input.maxTokens,
     onDelta: (text) => onDelta(text, off === null && !outside),
     ...(input.signal ? { signal: input.signal } : {}),
   });
@@ -1320,8 +1326,11 @@ export async function sayRunAnswer(
   if (status === "parked" && !wait) return;
   // Nothing of it is under way anymore, unless other work of its in the call is. The page stays: it is still open.
   forgetCallRun(input.runId);
-  if (call?.state === "live" && p?.state === "in" && !(await otherWork(db, { ...call, ...input }, call.id)))
-    void deps.voice.agentNow(call.orgId, call.id, input.agentId, { step: null }).catch(() => {});
+  if (call?.state === "live" && p?.state === "in") {
+    const step = (await otherWork(db, { ...call, ...input }, call.id)) ? {} : { step: null };
+    const paused = await pausedWork(db, call, { id: input.runId, agentId: input.agentId });
+    void deps.voice.agentNow(call.orgId, call.id, input.agentId, { ...step, paused }).catch(() => {});
+  }
   const unsaid = input.text?.trim();
   if (unsaid && call) {
     if (call.state === "live" && p?.state === "in") {

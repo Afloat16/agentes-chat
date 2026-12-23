@@ -187,6 +187,7 @@ import {
   resolveSummaryModel,
   type SandboxDeps,
   type ScheduleReader,
+  type ServerModel,
   type SiteIcons,
   type SkillDeps,
   type StorageDeps,
@@ -570,7 +571,7 @@ export function buildEngine(o: EngineOptions) {
     // knows the step and the page that work is on.
     ...(callVoice
       ? {
-          beforeTool: (tool, ctx) => void callStep(callVoice, ctx, tool).catch(() => {}),
+          beforeTool: (tool, ctx, input) => void callStep(callVoice, ctx, tool, input).catch(() => {}),
           afterTool: (tool, ctx, output) => {
             void callPage(callVoice, ctx, output).catch(() => {});
             if (/^(browser|desktop)_/.test(tool.name))
@@ -1083,6 +1084,21 @@ export function buildEngine(o: EngineOptions) {
         }
       : null,
   };
+  /** A model on the endpoint `VOICE_REPLY_*` names, at its own prices. */
+  const callModel = (model: string | undefined, prices: Config["VOICE_REPLY_PRICES"]): ServerModel | undefined => {
+    const { VOICE_REPLY_URL: url, VOICE_REPLY_API_KEY: apiKey, VOICE_REPLY_STYLE: style = "openai" } = config;
+    if (!url || !apiKey || !model || !prices) return undefined;
+    return {
+      endpoint: { style, baseURL: url.replace(/\/+$/, "") },
+      apiKey,
+      model,
+      prices: endpointPricesFromUsd({
+        // That API's 5-minute cache: a read at a tenth of the input price, a write at 1.25 times it.
+        ...(style === "anthropic" ? { cacheRead: prices.input / 10, cacheWrite: prices.input * 1.25 } : {}),
+        ...prices,
+      }),
+    };
+  };
   // Calls with agents (ADR 0298): only with a voice service; spoken answers and the recap on the server's own model
   // when set, else the workspace's small and summary ones.
   const calls: CallsEngine | undefined = adapters.voice
@@ -1115,31 +1131,8 @@ export function buildEngine(o: EngineOptions) {
               },
             }
           : {}),
-        ...(config.VOICE_REPLY_URL &&
-        config.VOICE_REPLY_API_KEY &&
-        config.VOICE_REPLY_MODEL &&
-        config.VOICE_REPLY_PRICES
-          ? {
-              serverModel: {
-                endpoint: {
-                  style: config.VOICE_REPLY_STYLE ?? "openai",
-                  baseURL: config.VOICE_REPLY_URL.replace(/\/+$/, ""),
-                },
-                apiKey: config.VOICE_REPLY_API_KEY,
-                model: config.VOICE_REPLY_MODEL,
-                prices: endpointPricesFromUsd({
-                  // That API's 5-minute cache: a read at a tenth of the input price, a write at 1.25 times it.
-                  ...(config.VOICE_REPLY_STYLE === "anthropic"
-                    ? {
-                        cacheRead: config.VOICE_REPLY_PRICES.input / 10,
-                        cacheWrite: config.VOICE_REPLY_PRICES.input * 1.25,
-                      }
-                    : {}),
-                  ...config.VOICE_REPLY_PRICES,
-                }),
-              },
-            }
-          : {}),
+        serverModel: callModel(config.VOICE_REPLY_MODEL, config.VOICE_REPLY_PRICES),
+        talkModel: callModel(config.VOICE_TALK_MODEL, config.VOICE_TALK_PRICES),
         wake: () => void adapters.pubsub.publish(WAKE_TOPIC, { type: "wake" }).catch(() => {}),
       }
     : undefined;

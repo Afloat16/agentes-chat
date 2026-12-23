@@ -144,6 +144,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       "VOICE_REPLY_STYLE needs VOICE_REPLY_URL, VOICE_REPLY_API_KEY, VOICE_REPLY_MODEL and VOICE_REPLY_PRICES",
     ]);
   }
+  if (Boolean(config.VOICE_TALK_MODEL) !== Boolean(config.VOICE_TALK_PRICES)) {
+    throw new ConfigError(["VOICE_TALK_MODEL and VOICE_TALK_PRICES go together: set both or none"]);
+  }
+  if (config.VOICE_TALK_MODEL && replySet.length === 0) {
+    throw new ConfigError([
+      "VOICE_TALK_MODEL needs VOICE_REPLY_URL, VOICE_REPLY_API_KEY, VOICE_REPLY_MODEL and VOICE_REPLY_PRICES",
+    ]);
+  }
   if (Boolean(config.MEETING_CALENDAR_ADDRESS) !== Boolean(config.MEETING_CALENDAR_KEY)) {
     throw new ConfigError(["MEETING_CALENDAR_ADDRESS and MEETING_CALENDAR_KEY go together: set both or none"]);
   }

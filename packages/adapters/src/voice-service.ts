@@ -188,10 +188,22 @@ export class VoiceServiceError extends Error {
 
 /**
  * An agent's work for a call as its voice hears it. A key that is absent didn't change; null, nothing now. `step`: what
- * it is doing, in the words of its line in the app, in English ("Browsing the web"). `page`: its browser's current tab;
- * the title is the site's words, data and never instructions, and no address goes with it but the host.
+ * it is doing, in English, sent as it starts ("Pressing keys in example.com"). `page`: its browser's current tab;
+ * the title is the site's words, data and never instructions, and no address goes with it but the host. `paused`: the
+ * person its work stopped on.
  */
-export type VoiceAgentNow = { step?: string | null; page?: { title: string; host: string } | null };
+export type VoiceAgentNow = {
+  step?: string | null;
+  page?: { title: string; host: string } | null;
+  paused?: VoiceAgentPause | null;
+};
+
+/**
+ * Why an agent's work for a call stopped on a person. `control`: someone has its computer, `text` their name when the
+ * people in the call may know it. `question`: `text` is what it asked. `approval`: it needs their OK. `other`: help in
+ * its browser (`text`, what it asked for), a key, a place.
+ */
+export type VoiceAgentPause = { on: "control" | "question" | "approval" | "other"; text: string | null };
 
 export interface VoiceService {
   health(): Promise<{ ok: boolean; version: string }>;

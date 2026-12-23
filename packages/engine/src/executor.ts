@@ -147,6 +147,7 @@ import { tellBudgetPause } from "./budget-pause";
 import { resolveEarlierBudgetPaused } from "./budget-paused-rows";
 import { typingLogFor, waitWhileTyping } from "./burst";
 import { type CallsEngine, callAnswer, relayRoomEvents, spokenRunEnded } from "./calls/bridge";
+import { callPauseChanged } from "./calls/now";
 import { callOfRun } from "./calls/tools";
 import { callWorkWaits } from "./calls/waits";
 import {
@@ -1767,8 +1768,9 @@ async function executeRunInner(
       const stored = run.transcript as unknown as Transcript | null;
       // Resumes when the last decision or answer comes in.
       if (await pauseOpen(db, run.id, stored)) {
-        // One answer of several: the work's line goes on to what it still asks.
+        // One answer of several: the work's line goes on to what it still asks, and so does a call.
         await pauseWorkTimer({ db, pubsub: deps.pubsub }, run).catch(() => {});
+        if (deps.calls) await callPauseChanged(deps.calls, run).catch(() => {});
         return;
       }
       // Decided while the computer turn that asked still runs: its job resumes the run when that turn ends
@@ -1776,7 +1778,11 @@ async function executeRunInner(
       if (stored?.pending?.calls.some((c) => c.inTurn) && (await runJobElsewhere(db, run.id, options.jobId))) return;
       // Its approved actions go in the order they were asked on their card: behind another run's request still
       // waiting or not done yet, it keeps waiting, and that request settling wakes it (`approval-order.ts`).
-      if (await heldBehind(db, run.id)) return;
+      if (await heldBehind(db, run.id)) {
+        // Its own request is answered: a call no longer hears that it waits for one.
+        if (deps.calls) await callPauseChanged(deps.calls, run).catch(() => {});
+        return;
+      }
       const resumed = await transitionRun(
         db,
         run.id,
@@ -1868,6 +1874,8 @@ async function executeRunInner(
   // back, its plan reset) passes here: the agent's status stops saying it waits now, not at the apps' next refetch,
   // and the conversations that asked a consulted one (ADR 0034) stop showing it held.
   if (backFromWait) await announceAgentStatus(deps.pubsub, run.orgId, run.agentId).catch(() => {});
+  if (backFromWait && deps.calls && callAskOf(claimedTrigger?.meta))
+    void callPauseChanged(deps.calls, run).catch(() => {});
   // At work now (its start, or back from a wait): the phone of the person behind it shows it (ADR 0210).
   if (fresh || backFromWait) await queueLiveActivityRun(db, run).catch(() => {});
   if (waitedOn && USAGE_WAIT_CODES.has(waitedOn)) await usageWaitNoteEnded(deps, run, true).catch(() => {});

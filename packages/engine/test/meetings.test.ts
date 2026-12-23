@@ -13,6 +13,7 @@ import {
   type CallRecapCard,
   type CallsEngine,
   callMediaStep,
+  callPauseChanged,
   callScreenInUse,
   callScreenShows,
   callStep,
@@ -1356,6 +1357,9 @@ test("the talker there knows nothing of the workspace's own work: no step, no li
   const ctx = { db: f.db, orgId: f.org.id, agentId: lodi, channelId: here.id, runId: run?.id ?? "" };
   const tool = { name: "browser_do", scope: "browser:use" } as ToolDefinition;
   await callStep(voice, { ...ctx, triggerMessageId: asked?.id ?? "" }, tool);
+  if (!run) throw new Error("no run");
+  await callPauseChanged(deps, run);
+  await sayRunAnswer(deps, { callId: m.callId, agentId: lodi, runId: run.id, status: "waiting_approval" });
   expect(voice.nows).toEqual([]);
 
   // Its work waits for a plan, and it said it turned its screen on: neither is told, nor is its own computer opened.

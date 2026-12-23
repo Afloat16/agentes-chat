@@ -252,6 +252,24 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...valid, VOICE_REPLY_STYLE: "anthropic" })).toThrow(/VOICE_REPLY_STYLE needs/);
   });
 
+  test("the talker model: its id and prices together, on the reply model's endpoint", () => {
+    const reply = {
+      VOICE_REPLY_URL: "https://api.example.com",
+      VOICE_REPLY_API_KEY: "test-key-not-real",
+      VOICE_REPLY_MODEL: "small-model",
+      VOICE_REPLY_PRICES: "0.1,0.4",
+    };
+    const talk = { VOICE_TALK_MODEL: "strong-model", VOICE_TALK_PRICES: "2, 8, 0.2, 2.5" };
+    const on = loadConfig({ ...valid, ...reply, ...talk });
+    expect(on.VOICE_TALK_MODEL).toBe("strong-model");
+    expect(on.VOICE_TALK_PRICES).toEqual({ input: 2, output: 8, cacheRead: 0.2, cacheWrite: 2.5 });
+    expect(loadConfig({ ...valid, ...reply }).VOICE_TALK_MODEL).toBeUndefined();
+    expect(() => loadConfig({ ...valid, ...talk })).toThrow(/VOICE_TALK_MODEL needs/);
+    for (const key of Object.keys(talk))
+      expect(() => loadConfig({ ...valid, ...reply, ...talk, [key]: undefined })).toThrow(/go together/);
+    expect(() => loadConfig({ ...valid, ...reply, ...talk, VOICE_TALK_PRICES: "1" })).toThrow(/two prices/);
+  });
+
   test("the calendar people invite the assistant on: its address and key go together, with a voice service", () => {
     const voice = {
       VOICE_SERVICE_URL: "http://voice.example.com:7890",

@@ -316,6 +316,11 @@ export async function callScreenInUse(
   if (await screenStopped(ctx.db, live.id, ctx.agentId)) await voice.shareAgent(ctx.orgId, live.id, ctx.agentId, false);
 }
 
+/** The runs an ask out loud in this call started, for a `where` over `agent_runs`. */
+export const askedIn = (orgId: string, callId: string) =>
+  sql`exists (select 1 from ${messages} m where m.id = ${agentRuns.triggerMessageId} and m.org_id = ${orgId}::uuid
+    and m.meta->'notice'->>'kind' = 'call_ask' and m.meta->'notice'->'refs'->>'callId' = ${callId})`;
+
 /** Whether the agent has another run at work in the conversation; with `callId`, one asked for in that call. */
 export async function otherWork(
   db: Executor,
@@ -332,12 +337,7 @@ export async function otherWork(
         eq(agentRuns.channelId, run.channelId),
         ne(agentRuns.id, run.runId),
         inArray(agentRuns.status, ["queued", "running"]),
-        ...(callId
-          ? [
-              sql`exists (select 1 from ${messages} m where m.id = ${agentRuns.triggerMessageId} and m.org_id = ${run.orgId}::uuid
-                and m.meta->'notice'->>'kind' = 'call_ask' and m.meta->'notice'->'refs'->>'callId' = ${callId})`,
-            ]
-          : []),
+        callId ? askedIn(run.orgId, callId) : undefined,
       ),
     )
     .limit(1);
