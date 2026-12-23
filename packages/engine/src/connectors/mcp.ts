@@ -523,8 +523,8 @@ export function createConnectorToolSource(
   /** `at` is the last try, `listed` the last listing that worked. */
   const cache = new Map<string, ({ at: number; listed: number } & ServerListing) | { at: number; failed: unknown }>();
   const listing = new Map<string, Promise<ServerListing>>();
-  /** Connections this process listed, whatever their key: a changed one lists again instead of reading its pins. */
-  const listedHere = new Set<string>();
+  /** Connections this process listed, by the key last used: a changed one lists again instead of reading its pins. */
+  const listedHere = new Map<string, string>();
   /** How many times a listing found changed tools and worked out a custom server's levels again. */
   let reclassified = 0;
   const github = { fetch: deps.http ?? fetch, apiUrl: "https://api.github.com", ...deps.githubApp?.http };
@@ -616,7 +616,10 @@ export function createConnectorToolSource(
 
   function refreshTools(connection: ConnectorConnection, key: string): Promise<ServerListing> {
     let pending = listing.get(key);
-    listedHere.add(connection.id);
+    const before = listedHere.get(connection.id);
+    // One listing kept per connection: a change's takes the place of the one before it.
+    if (before !== undefined && before !== key) cache.delete(before);
+    listedHere.set(connection.id, key);
     if (!pending) {
       pending = listNow(connection)
         .then(

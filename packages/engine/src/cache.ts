@@ -28,6 +28,7 @@ export class TtlCache<V> {
   private readonly loading = new Map<string, { generation: number; value: Promise<V> }>();
   /** Bumped by every invalidation, so a load that began before one never stores what it read. */
   private generation = 0;
+  private sweepAt = 0;
   constructor(
     private readonly ttlMs: number,
     private readonly max = 5000,
@@ -44,11 +45,17 @@ export class TtlCache<V> {
   }
 
   set(key: string, value: V) {
+    const now = Date.now();
+    // A key nobody reads again would stay until the cache is full.
+    if (now >= this.sweepAt) {
+      for (const [k, e] of this.entries) if (e.expires < now) this.entries.delete(k);
+      this.sweepAt = now + Math.max(this.ttlMs, 60_000);
+    }
     if (this.entries.size >= this.max) {
       const oldest = this.entries.keys().next().value;
       if (oldest !== undefined) this.entries.delete(oldest);
     }
-    this.entries.set(key, { value, expires: Date.now() + this.ttlMs });
+    this.entries.set(key, { value, expires: now + this.ttlMs });
   }
 
   /** Told of each invalidation made in this process (`shareCacheInvalidations`). */
