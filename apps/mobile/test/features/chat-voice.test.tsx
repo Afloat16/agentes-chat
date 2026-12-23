@@ -20,6 +20,7 @@ import { controls, leave, phone, press, pressable, seedState, words } from "../r
 
 const { noteLaunched } = await import("../../src/lib/after-launch");
 const { callAudio, endCallAudio } = await import("../../src/lib/audio-mode");
+const { playingId } = await import("../../src/features/voice/playback");
 const { useSounds } = await import("../../src/lib/sounds");
 
 function Sounds() {
@@ -429,4 +430,14 @@ test("a new hold while a deleted recording's microphone is still opening records
   await record();
   expect(since().filter((what) => what === "records")).toHaveLength(1);
   await letGo();
+});
+
+test("a conversation left while its paused recording is heard: it stops", async () => {
+  await pauseAt(3000);
+  await press("Listen to your recording");
+  await pass();
+  expect(playingId()).not.toBeNull();
+  leave();
+  await pass();
+  expect(playingId()).toBeNull();
 });

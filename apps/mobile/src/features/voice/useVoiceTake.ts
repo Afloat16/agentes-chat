@@ -704,6 +704,7 @@ export function useVoiceTake(target: VoiceTarget) {
     return () => {
       gone.current = true;
       stopTimer();
+      if (reviewing()) stopPlayback();
       const phaseNow = phaseRef.current;
       const active = phaseNow !== "idle" || warming.current;
       const recorder = recorderRef.current;
