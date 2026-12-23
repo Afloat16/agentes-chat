@@ -140,3 +140,31 @@ the row doesn't say it. The inbox keeps every one of them (`isOnScreen`, `island
 An account signed in again takes its notice away at once. `settleAccount` looks at the workspace on every change of an
 account's state (`queueTeamWatch`), where it only did when a sign-in ended and the notice waited for the sweep's next
 look, up to ten minutes.
+
+## Amendment (2026-12-23): which workspace a push is from
+
+A phone hears every workspace its person is in (ADR 0154, ADR 0183), and nothing on a push said which one: "Ana Prado"
+of the bakery and of the studio read the same.
+
+1. **Only where there is more than one.** The push carries the workspace's name (`PushMessage.workspace`) when the
+   person is in another workspace on this server, or when the device is signed in to another account or server, which
+   the phone says as it registers (`elsewhere`, `push_devices.elsewhere`; a browser's other accounts say it for it).
+   With a single workspace its name would only take room.
+2. **iPhone: the subtitle**, between the title and the text (`aps.alert.subtitle`). The notification service extension
+   leaves it where it is: iOS keeps it when it turns the push into the sender's message.
+3. **Android: the title of the conversation.** FCM's data message carries the name as `subtitle`, which
+   expo-notifications writes in the notification's header ("agentes.chat • Acme"), in every version of the app. Android
+   leaves that header out of a conversation, so for a push from someone `modules/push-faces` titles the conversation
+   with the workspace and puts the sender's name before what they said, as a group's messages read: "Acme" over
+   "Ana: …", with Ana's face. The name and the workspace side by side in the title were tried on Android 15 and 16,
+   in either order: with a long name or the notification open, Android cut one of the two. The shortcut behind the
+   conversation, whose label Android shows as the title, is then one per sender and workspace. The sender travels in
+   FCM's `sender`: `from`, as written above, is a key FCM refuses.
+4. **Browser: at the end of the title** ("Ana mentioned you · Acme"): a browser's notification has nothing between the
+   title and the text.
+5. **Through the relay.** `workspace` travels with both platforms' messages and is checked (`pushWorkspaceOf`) and
+   dropped alone when it doesn't check out, as `from` is. A relay from before this drops it.
+6. **The other workspaces' faces.** The app saved the faces of the workspace on screen only, so a push from another one
+   showed an initial until it was opened. Once a day, and when the list of workspaces changes, the app also reads the
+   agents and people of the others, on every account and server signed in to, and saves their faces. It starts as soon as
+   notifications are allowed, not at the launch after.

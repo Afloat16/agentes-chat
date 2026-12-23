@@ -38,12 +38,15 @@ interface PushApi {
   offer: Record<PushOfferMoment, boolean>;
   /** Our sheet opened by itself: counted, so it doesn't open again for the same moment. */
   markOffered: () => void;
+  /** The phone allows the app's notifications (false until it is known). */
+  allowed: boolean;
 }
 
 const PushContext = createContext<PushApi>({
   ask: async () => false,
   offer: { answer: false, approval: false },
   markOffered: () => {},
+  allowed: false,
 });
 
 configureForegroundPush();
@@ -235,6 +238,7 @@ export function PushProvider({ children }: { children: ReactNode }) {
       ask,
       offer: { answer: pushOfferDue(state, "answer"), approval: pushOfferDue(state, "approval") },
       markOffered,
+      allowed: permission === "granted",
     };
   }, [ask, markOffered, permission, turnedOff, offers]);
   return <PushContext.Provider value={value}>{children}</PushContext.Provider>;

@@ -244,7 +244,9 @@ async function registerOn(server: string, device: DeviceRegistration): Promise<b
     {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify(deviceBody({ ...device, sharedWith: accountsSharing(server) })),
+      body: JSON.stringify(
+        deviceBody({ ...device, sharedWith: accountsSharing(server), elsewhere: pushServers().length > 1 }),
+      ),
       signal: abort.signal,
     },
     server,
