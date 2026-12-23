@@ -1868,7 +1868,10 @@ async function actionsRead(
   /** `flat`: it answers in the main timeline. `workedFor`: whose other conversations with it count. */
   input: { flat: boolean; agentsDm: boolean; routine: boolean; workedFor: string | null },
 ): Promise<ActionRow[]> {
-  const { flat, agentsDm, workedFor } = input;
+  const { agentsDm, workedFor } = input;
+  // Each firing of a routine is a conversation of its own in the routine's room (ADR 0053 §4), under its brief: read
+  // as done here, an earlier firing's work passes for this one's, and the run ends without doing any.
+  const flat = input.flat && !isRoutineRoomKey(channel.dmKey);
   // A quote reply ("why did the clone hang?"): what the run behind the quoted message did counts as here.
   const quoted = (trigger.meta?.replyTo as { messageId?: unknown } | undefined)?.messageId;
   const quotedId = typeof quoted === "string" ? quoted : null;
