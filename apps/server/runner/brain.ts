@@ -1088,8 +1088,12 @@ async function gitContext(cwd: string): Promise<string> {
     git("status", "--short"),
     git("log", "--oneline", "-n", "5"),
   ]);
-  // Nothing answered: it may be no repository at all.
-  if (branch === null || [branch, status, log].every((said) => said === null || said === GIT_UNREAD)) return "";
+  if (branch === null) return "";
+  if ([branch, status, log].every((said) => said === null || said === GIT_UNREAD)) {
+    // Status refused: no repository. Otherwise it may be one, too slow to say.
+    if (status === null) return "";
+    return "\n\n# Git status at the start of this conversation\nGit didn't answer in time, so nothing here says whether this folder is a repository or what changed in it: run git yourself before you rely on either.";
+  }
   return [
     "\n\n# Git status at the start of this conversation",
     "The working directory is a git repository, whatever the environment section above says.",

@@ -549,7 +549,8 @@ type Triage = Awaited<ReturnType<typeof triageItem>>;
  * Work one agent passes to another from a run of its own (`tell_agent`, a mention), whatever it links or says: never a
  * report of an item, so it neither links nor counts as a try at one (§4, §6). What a routine says is a report, since it
  * fires again by itself: from its background run, in a post of its own (`hand_off`), or from the run its report wakes
- * its agent with (`routine_handoff`). So is an agent's message with no run behind it.
+ * its agent with (`routine_handoff`). So is an agent's message with no run behind it. A run its own follow-up woke
+ * hands on as any other: coming back to pass work on is what a follow-up is for (§7's caps and the budget bound it).
  */
 async function isHandOff(db: Executor, message: Message): Promise<boolean> {
   if (message.authorType !== "agent" || !message.agentRunId) return false;

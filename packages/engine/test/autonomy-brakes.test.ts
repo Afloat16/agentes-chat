@@ -903,6 +903,32 @@ describe("one item is worked once, noise waits for a digest, repeats stop (ยง4โ€
     expect(await signalsOf("loop")).toHaveLength(1);
   });
 
+  test("a run its own follow-up woke hands work on as any other; the agent's cap still holds it", async () => {
+    f = await setup();
+    const ada = await agentOf("Ada", "ada", { maxUnrequested: 1 });
+    const handOn = async () => {
+      const wake = await insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: f.general.id,
+        author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+        body: "Check the build.",
+        meta: { notice: { kind: "follow_up", text: "Check the build.", refs: { wake: "1" } } },
+      });
+      const from = await working(f.agent.id, wake.id, "done");
+      const m = await alert(f.agent.id, "@ada review this: https://git.example.com/acme/shop/pull/42", from.id);
+      return { m, ...(await brakeWakes({ db: f.db, judge: fakeJudge(0) }, m, [ada.id], { triage: false })) };
+    };
+    for (let i = 0; i < LOOP_MAX + 2; i++) {
+      const { m, held } = await handOn();
+      expect(held.size).toBe(0);
+      await working(ada.id, m.id, i === LOOP_MAX + 1 ? "running" : "done");
+    }
+    // One at work already, all its cap allows: the next waits, whoever sent it.
+    expect((await handOn()).held.get(ada.id)).toBe("later");
+    expect(await signalsOf("loop")).toEqual([]);
+    expect(await signalsOf("linked")).toEqual([]);
+  });
+
   test("signatures: the same issue link or the same line without its numbers", () => {
     const a = signatureOf("Sentry: TypeError x https://sentry.example.com/issues/42/?ref=a");
     const b = signatureOf("TypeError x again https://sentry.example.com/issues/42");

@@ -3852,6 +3852,26 @@ test.if(posix)("turn.context: a slow git status never holds the start, nor passe
   }
 });
 
+test.if(posix)("turn.context: when git answers nothing in time, the agent is told so", async () => {
+  const folder = realpath(tempDir("turn-context-no-git-"));
+  const bin = tempDir("stuck-git-");
+  dirs.push(folder, bin);
+  writeFileSync(path.join(bin, "git"), "#!/bin/sh\nexec sleep 20\n", { mode: 0o755 });
+  const PATH = process.env.PATH;
+  process.env.PATH = `${bin}:${PATH}`;
+  try {
+    const from = performance.now();
+    const said = (await turnContext({ folder, grants: [], text: true })).text;
+    expect(performance.now() - from).toBeLessThan(4000);
+    expect(said).toContain("Git didn't answer in time");
+    // It may be no repository: nothing says it is one, nor that it is clean.
+    expect(said).not.toContain("is a git repository");
+    expect(said).not.toContain("(clean)");
+  } finally {
+    process.env.PATH = PATH;
+  }
+});
+
 // ── Idle time across sleep, and warm starts (protocol 74) ────────────────────
 
 test.if(posix)(
