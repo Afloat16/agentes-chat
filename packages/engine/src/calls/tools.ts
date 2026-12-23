@@ -3,7 +3,7 @@ import { and, type Database, type Executor, eq, inArray, isNull, ne, schema, sql
 import { getAgentCached } from "../agents";
 import { agentUsesScreen, browserOnDesktop, openHandoffOn } from "../browser/handoff";
 import { runBrowserProfile } from "../browser/profiles";
-import { openAgentBrowser } from "../browser/tools";
+import { agentBrowserPage, openAgentBrowser } from "../browser/tools";
 import { caches } from "../cache";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { clockOf } from "../format";
@@ -187,6 +187,17 @@ export async function somethingToShow(
 }
 
 /**
+ * The page already open on a screen that just went up, for the agent's spoken answers: opened before the call, or by a
+ * person, no work of the agent's for the call says it (`callPage`).
+ */
+async function tellOpenPage(deps: Pick<CallsDeps, "hub" | "voice">, at: CallScreenAt, callId: string) {
+  if (!deps.hub || !(await agentUsesScreen(at.db, at.orgId, at.agentId))) return;
+  const desktop = await desktopOf(deps.hub, at);
+  const page = desktop && (await agentBrowserPage(deps.hub, desktop.machineId, desktop.scope));
+  if (page) await deps.voice.agentNow(at.orgId, callId, at.agentId, { page });
+}
+
+/**
  * The agent turned its screen on by itself, for someone who asked: its browser opens when its desktop has nothing on
  * it, and the screen goes off again when that fails. The agent reads why with its next answer
  * (`CALL_SCREEN_EMPTY_NOTE`).
@@ -197,7 +208,7 @@ export async function showAskedScreen(
   agentId: string,
 ) {
   const at = { db: deps.db, orgId: call.orgId, agentId, channelId: call.channelId };
-  if (await somethingToShow(deps.hub, at)) return;
+  if (await somethingToShow(deps.hub, at)) return tellOpenPage(deps, at, call.id);
   // Asked off, shown by its work, or in a person's control meanwhile: that holds.
   const live = await liveCallOf(deps.db, call.orgId, agentId, { id: call.id });
   if (live?.screenBy !== "ask" || (await callControls(deps.db, call.id)).has(agentId)) return;
@@ -455,6 +466,8 @@ export function createCallVoiceToolSource(deps: CallsDeps): ToolSource {
       if (!(await setScreenBy(ctx.db, live.id, ctx.agentId, show ? "ask" : "stopped", !show || again)))
         return SCREEN_STOPPED;
       await voice.shareAgent(ctx.orgId, live.id, ctx.agentId, show);
+      // Not waited for: the browser may be busy with its other work.
+      if (there === "there") void tellOpenPage(deps, ctx, live.id).catch(() => {});
       // One on already changes nothing at the voice service, so nothing else tells the apps it was asked for.
       if (show && live.screenBy !== "ask") {
         const [call] = await ctx.db.select().from(calls).where(eq(calls.id, live.id));

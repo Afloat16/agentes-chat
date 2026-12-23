@@ -340,6 +340,21 @@ export async function openAgentBrowser(
 }
 
 /**
+ * The page the agent's browser is on, on its desktop: null for a blank one, undefined when it isn't open there, its
+ * computer didn't say, or a person drives it. It never starts the browser.
+ */
+export async function agentBrowserPage(hub: MachineCaller, machineId: string, agent: AgentScope) {
+  const reply = await hub
+    .call<"browser.act">(
+      machineId,
+      { op: "browser.act", agent, command: "get", args: ["title"], timeoutSeconds: 3, desktop: true },
+      { timeoutMs: 10_000 },
+    )
+    .catch(() => null);
+  return reply?.success && !reply.offDesktop && reply.tabs ? currentTab(reply.tabs) : undefined;
+}
+
+/**
  * A secret delivered to the computer the browser runs on, with the one site it may be typed on (`request_secret`
  * with `site`). Null when there is none. `gone`: a site's password past the minutes its runner keeps it in memory
  * (ADR 0144 §6), which the computer no longer has.

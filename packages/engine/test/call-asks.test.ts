@@ -457,13 +457,22 @@ const screenEvent = (id: string, callId: string, screenOn: boolean, asked = fals
 });
 
 /** The agent's computer: whether a window is open on its desktop, and whether its browser opens there when asked. */
-function deskHub(desk: { hasWindow?: boolean; opens: boolean }) {
+function deskHub(desk: { hasWindow?: boolean; opens: boolean; page?: { title: string; host: string } }) {
   const ops: string[] = [];
   const hub = {
     status: async () => null,
     call: async (_id: string, req: { op: string }) => {
       ops.push(req.op);
-      if (req.op === "desktop.session.status") return { running: true, streams: 0, ...desk, opens: undefined };
+      if (req.op === "desktop.session.status") return { running: true, streams: 0, hasWindow: desk.hasWindow };
+      if (req.op === "browser.act") {
+        const open = desk.page
+          ? [
+              { title: "Old", host: "example.org" },
+              { ...desk.page, current: true },
+            ]
+          : [];
+        return desk.page ? { success: true, data: null, tabs: { count: 2, open } } : { success: false, data: null };
+      }
       if (desk.opens) desk.hasWindow = true;
       return { answers: [{ success: true, data: null }], ...(desk.opens ? {} : { offDesktop: true }) };
     },
@@ -499,7 +508,7 @@ test("an agent asked for its screen opens its browser when nothing is on it, and
   // Something is open already: nothing is opened over it.
   ops.length = 0;
   expect((await show()).content).toContain("what is open on it");
-  expect(ops).toEqual(["desktop.session.status"]);
+  expect(ops).not.toContain("browser.batch");
   // An agent with no browser of its own, on a desktop with nothing on it: it opens something itself.
   await f.db.delete(schema.agentScopes).where(eq(schema.agentScopes.agentId, f.agent.id));
   await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "desktop:use" }]);
@@ -543,6 +552,29 @@ test("a screen the agent turned on itself goes off when nothing can be opened on
   // Work of its for the call may still show it, and the note goes with it.
   await setScreenBy(f.db, call.id, f.agent.id, "work");
   expect(await notes()).not.toContain(CALL_SCREEN_EMPTY_NOTE.slice(0, 60));
+  await endCall(calls, call.id, "empty");
+});
+
+test("a page open before anyone asked for the screen is told to the voice as the screen goes up", async () => {
+  await onDesktopComputer();
+  const { room, call } = await callWithAgent("asks-open-page");
+  const page = { title: "Sales dashboard", host: "example.com" };
+  const { hub, ops, desk } = deskHub({ hasWindow: true, opens: true, page });
+  const deps = { ...calls, hub };
+  const show = () => showAskedScreen(deps, { id: call.id, orgId: f.org.id, channelId: room.id }, f.agent.id);
+  await show();
+  expect(voice.nows.splice(0)).toEqual([{ page }]);
+  // Asked as work, its own tool turns it on: the same.
+  const ctx = { db: f.db, orgId: f.org.id, agentId: f.agent.id, channelId: room.id, runId: "" } as ToolContext;
+  const share = (await createCallVoiceToolSource(deps).tools(ctx)).find((t) => t.name === "share_call_screen");
+  expect((await share?.execute({ show: true }, ctx))?.isError).toBeFalsy();
+  for (let i = 0; i < 200 && voice.nows.length === 0; i++) await Bun.sleep(5);
+  expect(voice.nows.splice(0)).toEqual([{ page }]);
+  // Something else is open there (its browser isn't): nothing is said, and no browser starts to find out.
+  desk.page = undefined;
+  await show();
+  expect(voice.nows).toEqual([]);
+  expect(ops).not.toContain("browser.batch");
   await endCall(calls, call.id, "empty");
 });
 
