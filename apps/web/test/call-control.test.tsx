@@ -189,7 +189,13 @@ async function inCall({
       }),
     );
   };
-  return { ...r, api, state, fake, screens, controlledBy, points };
+  /** Where the agent's own pointer went on its screen. */
+  const agentPoints = async (pointer: object) => {
+    await act(async () =>
+      socket.push({ type: "event", scope: "user", event: { type: "agent.desktop.pointer", agentId: agent, pointer } }),
+    );
+  };
+  return { ...r, api, state, fake, screens, controlledBy, points, agentPoints };
 }
 
 const click = async (el: Element) => {
@@ -259,6 +265,22 @@ describe("control of an agent's computer in a call", () => {
     expect(t.screens.at(-1)?.url).toContain("preview=1&mode=watch");
     expect(tile().textContent).not.toContain(SHARED);
     expect(offers("Assumir o controle")).toBe(true);
+  });
+
+  test("handed back with the agent's pointer over it, the screen keeps its shape: the face on its tag is no screen", async () => {
+    const t = await inCall();
+    await t.agentPoints({ x: 640, y: 450, width: 1280, height: 900, act: "click" });
+    await click(button("Assumir o controle") as HTMLElement);
+    await t.controlledBy(ME);
+    await connected();
+    // The call's row comes before the answer to Hand back: the pointer is up before the new canvas.
+    await t.controlledBy(null);
+    await click(button("Devolver") as HTMLElement);
+    await connected();
+    const canvases = [...tile().querySelectorAll(".dsk-screen canvas")];
+    expect(canvases[0]?.closest(".brw-cur-layer")).toBeTruthy();
+    expect(canvases[1]).toBe(rfb().canvas);
+    expect(tile().style.getPropertyValue("--screen-shape")).toBe(String(1280 / 900));
   });
 
   test("Esc goes to the computer and leaves the agent's page open beside the call", async () => {
