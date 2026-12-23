@@ -180,15 +180,6 @@
     "onlyOwnerRole": "Yalnızca {{role}} rolüne sahip olanlar veya bir yönetici karar verebilir.",
     "onlyAdmins": "Yalnızca bir yönetici karar verebilir.",
     "notFound": "Bu istek artık yok ya da görme izniniz yok.",
-    "trait": {
-      "production": "Herkes için, canlı ortamda",
-      "irreversible": "Geri alınamaz",
-      "reversible": "Geri alınabilir",
-      "external": "Şirket dışına çıkar",
-      "externalPersonal": "Çalışma alanınızın dışına çıkar",
-      "unsent": "Hiçbir şey gönderilmez",
-      "deletable": "Silinebilir"
-    },
     "status": {
       "approved": "Zaten onaylandı.",
       "refused": "Zaten reddedildi.",

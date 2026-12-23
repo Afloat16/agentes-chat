@@ -174,15 +174,6 @@
     "onlyOwnerRole": "只有拥有 {{role}} 角色的人或管理员可以决定。",
     "onlyAdmins": "只有管理员可以决定。",
     "notFound": "此请求已不存在，或你无权查看。",
-    "trait": {
-      "production": "对所有人生效，在生产环境",
-      "irreversible": "无法撤销",
-      "reversible": "可以撤销",
-      "external": "会发到公司外部",
-      "externalPersonal": "会发到你的工作区外部",
-      "unsent": "不会发送任何内容",
-      "deletable": "可以删除"
-    },
     "status": {
       "approved": "已批准。",
       "refused": "已拒绝。",

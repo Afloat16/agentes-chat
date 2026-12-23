@@ -180,15 +180,6 @@
     "onlyOwnerRole": "Alleen wie de rol {{role}} heeft of een beheerder kan beslissen.",
     "onlyAdmins": "Alleen een beheerder kan beslissen.",
     "notFound": "Dit verzoek bestaat niet meer of je kunt het niet zien.",
-    "trait": {
-      "production": "Voor iedereen, in productie",
-      "irreversible": "Kan niet ongedaan worden",
-      "reversible": "Kan ongedaan worden",
-      "external": "Gaat buiten het bedrijf",
-      "externalPersonal": "Gaat buiten je werkruimte",
-      "unsent": "Er wordt niets verstuurd",
-      "deletable": "Kan worden verwijderd"
-    },
     "status": {
       "approved": "Al goedgekeurd.",
       "refused": "Al geweigerd.",

@@ -431,27 +431,6 @@
   "approval.notFound": {
     "value": "This request no longer exists or you can't see it."
   },
-  "approval.trait.production": {
-    "value": "For everyone, in production"
-  },
-  "approval.trait.irreversible": {
-    "value": "Can't be undone"
-  },
-  "approval.trait.reversible": {
-    "value": "Can be undone"
-  },
-  "approval.trait.external": {
-    "value": "Leaves the company"
-  },
-  "approval.trait.externalPersonal": {
-    "value": "Leaves your workspace"
-  },
-  "approval.trait.unsent": {
-    "value": "Nothing is sent"
-  },
-  "approval.trait.deletable": {
-    "value": "Can be deleted"
-  },
   "approval.status.approved": {
     "value": "Already approved."
   },

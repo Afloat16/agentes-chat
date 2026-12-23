@@ -59,22 +59,6 @@ import { approvalRisk, approvalTable, approveAlwaysToast } from "./logic";
  * the same pieces.
  */
 
-const TRAIT_ICON = {
-  production: "globe",
-  irreversible: "x",
-  reversible: "undo",
-  external: "send",
-  unsent: "archive",
-  deletable: "undo",
-} as const;
-
-/**
- * A trait's words. What leaves a personal workspace (ADR 0159) leaves its person's workspace, not a company: the one
- * trait with a personal sibling.
- */
-export const traitKey = (trait: keyof typeof TRAIT_ICON, personal: boolean) =>
-  trait === "external" && personal ? "mobile.approval.trait.externalPersonal" : `mobile.approval.trait.${trait}`;
-
 /**
  * The action in words, as the web says it: an email's ("Salvar um rascunho de resposta para…"), a tool run by
  * name ("Ver stack trace do evento", never "Sentry: Execute sentry tool"), the app's own tools, else the server's.

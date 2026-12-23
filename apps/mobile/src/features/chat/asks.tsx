@@ -1510,8 +1510,8 @@ function SeeWord({ onSee, label }: { onSee: () => void; label: string }) {
   return (
     <Pressable
       onPress={onSee}
-      accessibilityElementsHidden
-      importantForAccessibility="no"
+      accessible={false}
+      aria-hidden
       hitSlop={8}
       style={({ pressed }) => pressed && styles.pressed}
     >

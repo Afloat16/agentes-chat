@@ -1187,6 +1187,7 @@ function InstallSkill({
   const stop = useRef<AbortController | null>(null);
   useEffect(() => () => stop.current?.abort(), []);
   const [form, setForm] = useState({ name: "", description: "", body: "" });
+  const leave = useUnsavedGuard(Object.values(form).some((text) => text.trim() !== ""));
   const [error, setError] = useState<string | null>(null);
   const [choices, setChoices] = useState<SkillChoice[] | null>(null);
   const [skipped, setSkipped] = useState<SkillSkipped[]>([]);
@@ -1462,7 +1463,13 @@ function InstallSkill({
         type: "create",
         input: { name: form.name.trim(), description: form.description.trim(), body: form.body, ...mine },
       },
-      { onSuccess: done, onError },
+      {
+        onSuccess: (skill) => {
+          leave();
+          done(skill);
+        },
+        onError,
+      },
     );
   };
 

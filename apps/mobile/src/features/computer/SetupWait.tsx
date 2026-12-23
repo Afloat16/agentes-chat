@@ -69,7 +69,7 @@ export function useSetupWait(view: SetupView | null, workspace?: WaitWorkspace) 
 function Steps({ n, total }: { n: number; total: number }) {
   const c = useColors();
   return (
-    <View style={styles.steps} importantForAccessibility="no-hide-descendants">
+    <View style={styles.steps} aria-hidden>
       {Array.from({ length: total }, (_, i) => (
         <View
           // biome-ignore lint/suspicious/noArrayIndexKey: fixed bars, never reordered

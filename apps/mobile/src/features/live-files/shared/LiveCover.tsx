@@ -220,7 +220,7 @@ export const SlideSketch = memo(function SlideSketch({
     <View
       style={[styles.slide, { width, height, backgroundColor: ground, borderRadius: Math.max(2, 16 * k) }]}
       accessible={false}
-      importantForAccessibility="no-hide-descendants"
+      aria-hidden
     >
       {bgPicture ? (
         <Image

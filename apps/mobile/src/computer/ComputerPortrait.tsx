@@ -111,7 +111,7 @@ function ComputerPortraitView({ kind, state, size = 48, live = true, label }: Co
       accessible={Boolean(label)}
       accessibilityRole={label ? "image" : undefined}
       accessibilityLabel={label}
-      importantForAccessibility={label ? "yes" : "no-hide-descendants"}
+      aria-hidden={!label}
       style={{ width: size, height: size }}
     >
       <Canvas style={{ width: size, height: size }}>

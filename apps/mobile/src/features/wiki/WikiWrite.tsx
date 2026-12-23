@@ -429,6 +429,7 @@ export function WikiNewSheet({
             <TextInput
               value={title}
               onChangeText={setTitle}
+              accessibilityLabel={t("wiki.form.title")}
               placeholder={t("wiki.form.titlePlaceholder")}
               placeholderTextColor={c.faint}
               {...NEXT_FIELD}
@@ -439,6 +440,7 @@ export function WikiNewSheet({
             <TextInput
               value={folder}
               onChangeText={setFolder}
+              accessibilityLabel={t("wiki.form.folder")}
               placeholder={t("wiki.form.folderPlaceholder")}
               placeholderTextColor={c.faint}
               autoCapitalize="words"

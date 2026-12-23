@@ -540,7 +540,7 @@ function BurnChart({ outlook }: { outlook: UsageOutlook }) {
               styles.tag,
               { bottom: BURN_H - LIMIT_Y + 4, color: short ? c.danger : c.muted, backgroundColor: c.raised },
             ]}
-            importantForAccessibility="no"
+            aria-hidden
           >
             {labels.limit}
           </Text>

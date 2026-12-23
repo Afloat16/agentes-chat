@@ -149,6 +149,10 @@ function Pair({ devices }: { devices: MaestriDevices }) {
                   stacked
                   autoCapitalize="none"
                   autoCorrect={false}
+                  autoComplete="off"
+                  spellCheck={false}
+                  textContentType="none"
+                  secureTextEntry
                   value={form.key}
                   onChangeText={form.setKey}
                 />

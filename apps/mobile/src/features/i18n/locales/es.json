@@ -186,15 +186,6 @@
     "onlyOwnerRole": "Solo quien tenga el rol {{role}} o un admin puede decidir.",
     "onlyAdmins": "Solo un admin puede decidir.",
     "notFound": "Esta solicitud ya no existe o no puedes verla.",
-    "trait": {
-      "production": "Para todos, en producción",
-      "irreversible": "No se puede deshacer",
-      "reversible": "Se puede deshacer",
-      "external": "Sale de la empresa",
-      "externalPersonal": "Sale de tu espacio de trabajo",
-      "unsent": "No se envía nada",
-      "deletable": "Se puede eliminar"
-    },
     "status": {
       "approved": "Ya aprobado.",
       "refused": "Ya rechazado.",

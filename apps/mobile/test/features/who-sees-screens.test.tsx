@@ -6,6 +6,7 @@ import {
   asked,
   controls,
   ENG_ID,
+  field,
   meWithRole,
   ORG_ID,
   on,
@@ -171,6 +172,8 @@ test("an administrator reads a channel they aren't in, and joins it from where t
 
 test("a new page is written for whom its sheet says, the choice in sight from the start", async () => {
   await show(<WikiNewSheet title="Payroll" />);
+  expect(field("Title").value).toBe("Payroll");
+  expect(field("Folder (optional)").value).toBe("");
   expect(controls()).toEqual(expect.arrayContaining(["Everyone in the workspace", "Only me", "Specific people"]));
   await press("Only me");
   await press("Create and write");

@@ -174,15 +174,6 @@
     "onlyOwnerRole": "{{role}} 역할이 있는 사람이나 관리자만 결정할 수 있어요.",
     "onlyAdmins": "관리자만 결정할 수 있어요.",
     "notFound": "이 요청은 더 이상 없거나 볼 수 없어요.",
-    "trait": {
-      "production": "프로덕션, 모두에게 적용",
-      "irreversible": "되돌릴 수 없음",
-      "reversible": "되돌릴 수 있음",
-      "external": "회사 밖으로 나가요",
-      "externalPersonal": "워크스페이스 밖으로 나가요",
-      "unsent": "아무것도 보내지 않아요",
-      "deletable": "삭제할 수 있음"
-    },
     "status": {
       "approved": "이미 승인됐어요.",
       "refused": "이미 거절됐어요.",

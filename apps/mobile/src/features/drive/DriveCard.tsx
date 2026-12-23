@@ -21,7 +21,7 @@ import { useOpenFile } from "../files/open";
 import { PdfCover, useInSight } from "../files/pdf-preview";
 import { pictureKey, useRemoteFile, useTilePicture } from "../files/source";
 import { VideoStill } from "../files/VideoPlayer";
-import { PresentFaces } from "../live-files/shared/HereFaces";
+import { PresentFaces, useInItNow } from "../live-files/shared/HereFaces";
 import { LiveCover } from "../live-files/shared/LiveCover";
 import { Face } from "../shared/Face";
 import { useMeId, useOrgId, useWhen } from "../shared/hooks";
@@ -88,6 +88,7 @@ export const DriveCard = memo(function DriveCard({
   const who = whoSees(t, a, dir.nameOf, useMeId() ?? "");
   const lock = useInfoHint({ name: who ?? "", text: who ?? "", icon: "lock", size: 12, variant: "footnote" });
   const open = useOpenFile();
+  const inItNow = useInItNow(present);
   return (
     // Opening it is navigation, as every file's: the card gives under the finger, no tap.
     <PressScale
@@ -97,7 +98,7 @@ export const DriveCard = memo(function DriveCard({
       onPress={() => void open(driveRef(a), siblings)}
       {...(onLongPress ? { onLongPress: () => onLongPress(a, () => void open(driveRef(a), siblings)) } : {})}
       accessibilityRole="button"
-      accessibilityLabel={[a.title, t(`mobile.drive.kind.${kind}`), author, who, when.short(a.updatedAt)]
+      accessibilityLabel={[a.title, t(`mobile.drive.kind.${kind}`), author, who, when.short(a.updatedAt), inItNow]
         .filter(Boolean)
         .join(", ")}
       style={styles.card}
@@ -124,7 +125,7 @@ export const DriveCard = memo(function DriveCard({
           {author ? t("mobile.drive.by", { name: author, when: when.short(a.updatedAt) }) : when.short(a.updatedAt)}
         </Text>
         {who ? lock.button : null}
-        <PresentFaces present={present} ring={c.bg} />
+        <PresentFaces present={present} ring={c.bg} said />
       </View>
       {who ? lock.text : null}
     </PressScale>
@@ -186,7 +187,7 @@ function VideoPreview({ artifact: a, ext }: { artifact: Artifact; ext: string })
       onLayout={sight.seen ? undefined : sight.look}
       style={StyleSheet.absoluteFill}
       accessible={false}
-      importantForAccessibility="no-hide-descendants"
+      aria-hidden
     >
       <ContentPreview preview={{ kind: "file", ext }} />
       <VideoStill source={source} stillKey={pictureKey(a.id, a.version)} />

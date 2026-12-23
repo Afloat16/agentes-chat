@@ -199,15 +199,6 @@ export const featureKeysPtBR = {
     onlyOwnerRole: "Só quem tem {{role}} ou quem administra pode decidir.",
     onlyAdmins: "Só quem administra pode decidir.",
     notFound: "Este pedido não existe mais ou você não tem acesso.",
-    trait: {
-      production: "Para todos, em produção",
-      irreversible: "Não dá para desfazer",
-      reversible: "Dá para desfazer",
-      external: "Sai da empresa",
-      externalPersonal: "Sai do seu workspace",
-      unsent: "Nada é enviado",
-      deletable: "Dá para apagar",
-    },
     status: {
       approved: "Já foi aprovado.",
       refused: "Já foi recusado.",

@@ -186,15 +186,6 @@
     "onlyOwnerRole": "Seules les personnes ayant le rôle {{role}} ou un admin peuvent décider.",
     "onlyAdmins": "Seul un admin peut décider.",
     "notFound": "Cette demande n'existe plus ou vous n'y avez pas accès.",
-    "trait": {
-      "production": "Pour tout le monde, en production",
-      "irreversible": "Irréversible",
-      "reversible": "Réversible",
-      "external": "Sort de l'entreprise",
-      "externalPersonal": "Sort de votre espace de travail",
-      "unsent": "Rien n'est envoyé",
-      "deletable": "Peut être supprimé"
-    },
     "status": {
       "approved": "Déjà approuvé.",
       "refused": "Déjà refusé.",

@@ -211,7 +211,11 @@ function LinkFlow({ kind }: { kind: "server" | "computer" }) {
               />
               <Gap />
               {link ? (
-                <CommandBlock command={link.commands[shell]} copiedTitle={t("mobile.devices.connect.copied")} />
+                <CommandBlock
+                  sensitive
+                  command={link.commands[shell]}
+                  copiedTitle={t("mobile.devices.connect.copied")}
+                />
               ) : make.isPending ? (
                 // The line's place while it is made: nothing jumps when it comes.
                 <GroupedList>

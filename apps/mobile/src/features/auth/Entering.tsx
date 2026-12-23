@@ -66,7 +66,7 @@ export function Entering({ org }: { org: string | null }) {
         </Text>
       </View>
       {team.length > 0 ? (
-        <View style={styles.team} accessibilityElementsHidden>
+        <View style={styles.team} aria-hidden>
           {team.map((a, i) => (
             <Animated.View key={a.id} entering={arrive(i, reducedMotion)} style={styles.member}>
               {/* The first one at work: the team is busy, not posed. */}

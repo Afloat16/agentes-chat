@@ -15,7 +15,7 @@ import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { Button, GroupedList, GroupedRow, ProviderLogo, Text, useToast } from "@/ui";
+import { Button, GroupedList, GroupedRow, ProviderLogo, useToast } from "@/ui";
 import { useMeId } from "../shared/hooks";
 import { type PickOption, pickOne } from "../shared/PickerSheet";
 import { EffortRow } from "./EffortRow";
@@ -266,15 +266,12 @@ export function AiChoiceFields({
 export function AskLine({
   icon,
   text,
-  link,
   action,
   disabled = false,
   onPress,
 }: {
   icon: "mail" | "info" | "clock";
   text: string;
-  /** A link after the words ("Ver uso"). */
-  link?: { label: string; onPress: () => void };
   action: string;
   disabled?: boolean;
   onPress: () => void;
@@ -283,14 +280,6 @@ export function AskLine({
     <>
       <Note icon={icon} live inset>
         {text}
-        {link ? (
-          <>
-            {" "}
-            <Text variant="small" accessibilityRole="link" style={styles.link} onPress={link.onPress}>
-              {link.label}
-            </Text>
-          </>
-        ) : null}
       </Note>
       <View style={styles.ask}>
         <Button variant="primary" label={action} wide disabled={disabled} onPress={onPress} />
@@ -302,5 +291,4 @@ export function AskLine({
 const styles = StyleSheet.create({
   // Under its line, on the groups' sides.
   ask: { paddingHorizontal: 16, paddingTop: 12 },
-  link: { textDecorationLine: "underline" },
 });

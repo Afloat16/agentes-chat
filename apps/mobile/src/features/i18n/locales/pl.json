@@ -192,15 +192,6 @@
     "onlyOwnerRole": "Decydować mogą tylko osoby z rolą {{role}} albo administrator.",
     "onlyAdmins": "Decyzję może podjąć tylko administrator.",
     "notFound": "Ta prośba już nie istnieje albo nie masz do niej dostępu.",
-    "trait": {
-      "production": "Dla wszystkich, na produkcji",
-      "irreversible": "Nie da się cofnąć",
-      "reversible": "Można cofnąć",
-      "external": "Wychodzi poza firmę",
-      "externalPersonal": "Wychodzi poza twoją przestrzeń roboczą",
-      "unsent": "Nic nie zostanie wysłane",
-      "deletable": "Można usunąć"
-    },
     "status": {
       "approved": "Już zatwierdzone.",
       "refused": "Już odrzucone.",

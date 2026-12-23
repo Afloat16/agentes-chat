@@ -538,7 +538,7 @@ export function ChatHeader({
       />
     ) : null;
   const membersLead = barMembers ? (
-    <View style={styles.barMembers} importantForAccessibility={pill && !more ? "no-hide-descendants" : "auto"}>
+    <View style={styles.barMembers} aria-hidden={Boolean(pill) && !more}>
       <PressScale
         onPress={pressFace}
         accessibilityRole="button"

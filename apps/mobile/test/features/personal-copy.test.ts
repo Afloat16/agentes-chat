@@ -8,7 +8,6 @@ const at = (tree: object, path: string): unknown =>
 /** The phone's words with a personal sibling (ADR 0159): what a person alone reads in place of a team's. */
 const PERSONAL = [
   "approval.leaves",
-  "approval.trait.external",
   "chats.channelPlaceholder",
   "chats.createChannel",
   "new.channelFine",

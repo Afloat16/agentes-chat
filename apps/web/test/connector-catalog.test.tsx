@@ -317,7 +317,10 @@ describe("coding apps in the store", () => {
     expect(writes).toHaveLength(0);
     expect(flow().textContent).toContain("Confira o IP do Tailscale");
     const securityKey = Array(32).fill("AB").join(":");
-    await type(form.getByLabelText("Chave de segurança"), securityKey);
+    const keyField = form.getByLabelText("Chave de segurança");
+    expect(keyField.getAttribute("type")).toBe("password");
+    expect(keyField.getAttribute("data-1p-ignore")).not.toBeNull();
+    await type(keyField, securityKey);
     await click(connect());
     await settle(5);
     expect(writes).toEqual([{ machineId: MAC, code: "010203", port: 8456, host: "100.65.0.42", securityKey }]);

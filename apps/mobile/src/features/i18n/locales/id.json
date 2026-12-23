@@ -174,15 +174,6 @@
     "onlyOwnerRole": "Hanya yang punya peran {{role}} atau admin yang bisa memutuskan.",
     "onlyAdmins": "Hanya admin yang bisa memutuskan.",
     "notFound": "Permintaan ini sudah tidak ada atau tidak bisa kamu lihat.",
-    "trait": {
-      "production": "Untuk semua orang, di produksi",
-      "irreversible": "Tidak bisa dibatalkan",
-      "reversible": "Bisa dibatalkan",
-      "external": "Keluar dari perusahaan",
-      "externalPersonal": "Keluar dari ruang kerjamu",
-      "unsent": "Tidak ada yang dikirim",
-      "deletable": "Bisa dihapus"
-    },
     "status": {
       "approved": "Sudah disetujui.",
       "refused": "Sudah ditolak.",

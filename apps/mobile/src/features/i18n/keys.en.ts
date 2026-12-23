@@ -203,15 +203,6 @@ export const featureKeysEn = {
     onlyOwnerRole: "Only whoever holds {{role}} or an admin can decide.",
     onlyAdmins: "Only an admin can decide.",
     notFound: "This request no longer exists or you can't see it.",
-    trait: {
-      production: "For everyone, in production",
-      irreversible: "Can't be undone",
-      reversible: "Can be undone",
-      external: "Leaves the company",
-      externalPersonal: "Leaves your workspace",
-      unsent: "Nothing is sent",
-      deletable: "Can be deleted",
-    },
     status: {
       approved: "Already approved.",
       refused: "Already declined.",

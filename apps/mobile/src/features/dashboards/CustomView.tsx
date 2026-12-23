@@ -296,10 +296,7 @@ function Countdown({
   return (
     <View onLayout={onLayout} accessible accessibilityRole="timer" accessibilityLabel={text}>
       {clock ? (
-        <View
-          style={[styles.clock, score && styles.scoreGroups, featured && styles.centerRow]}
-          importantForAccessibility="no-hide-descendants"
-        >
+        <View style={[styles.clock, score && styles.scoreGroups, featured && styles.centerRow]} aria-hidden>
           {clock.groups.map(({ key, digits: value, unit }, i) => (
             <View key={key} style={[styles.clock, score && { flex: value.length }]}>
               {!score && i > 0 ? (
@@ -323,7 +320,7 @@ function Countdown({
           ))}
         </View>
       ) : (
-        <Text style={[styles.word, featured && styles.centered]} importantForAccessibility="no-hide-descendants">
+        <Text style={[styles.word, featured && styles.centered]} aria-hidden>
           {text}
         </Text>
       )}
@@ -424,7 +421,7 @@ function CustomBars({
         ) : null}
       </View>
       {labels && labels.length > 0 ? (
-        <View style={styles.axis} importantForAccessibility="no-hide-descendants">
+        <View style={styles.axis} aria-hidden>
           {values.map((_, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: the labels, in order
             <Text key={i} variant="caption" tone="faint" numberOfLines={1} style={styles.axisLabel}>
@@ -464,7 +461,7 @@ function CustomDots({ values, columns, color }: { values: number[]; columns?: nu
     <View
       style={{ height: width > 0 ? height : DOT_MAX }}
       onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}
-      importantForAccessibility="no-hide-descendants"
+      aria-hidden
     >
       {width > 0 ? (
         <Canvas style={StyleSheet.absoluteFill}>

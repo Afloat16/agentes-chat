@@ -311,6 +311,7 @@ function CopyHook({ action: a }: { action: AgentAction }) {
       const hook = await api.routines.hook(orgId, routineId);
       // The copy's word is copyText's to say (Android 13 and later say it themselves); a refusal is said everywhere.
       const ok = await copyText(hook.url, {
+        sensitive: true,
         confirm: () => toast({ title: t("routines.webhookCopied"), icon: "check" }),
       });
       if (!ok) toast({ title: t("agentActions.errors.generic"), icon: "x" });

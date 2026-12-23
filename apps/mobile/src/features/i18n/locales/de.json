@@ -180,15 +180,6 @@
     "onlyOwnerRole": "Nur Personen mit der Rolle {{role}} oder ein Admin können entscheiden.",
     "onlyAdmins": "Nur ein Admin kann entscheiden.",
     "notFound": "Diese Anfrage gibt es nicht mehr oder du kannst sie nicht sehen.",
-    "trait": {
-      "production": "Für alle, in Produktion",
-      "irreversible": "Lässt sich nicht rückgängig machen",
-      "reversible": "Lässt sich rückgängig machen",
-      "external": "Verlässt das Unternehmen",
-      "externalPersonal": "Verlässt deinen Workspace",
-      "unsent": "Es wird nichts gesendet",
-      "deletable": "Lässt sich löschen"
-    },
     "status": {
       "approved": "Schon freigegeben.",
       "refused": "Schon abgelehnt.",

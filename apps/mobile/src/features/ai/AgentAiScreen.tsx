@@ -383,8 +383,6 @@ function AgentAiPage({ agentId }: { agentId: string }) {
       const restored = await save(
         before.brain === "model" ? { brain: "model", effort: before.effort } : before,
         null,
-        undefined,
-        undefined,
         giveBack,
       );
       if (!restored) return;

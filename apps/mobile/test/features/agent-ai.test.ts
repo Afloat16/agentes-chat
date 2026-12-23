@@ -458,13 +458,9 @@ describe("the agent's AI", () => {
       "Ada · a conta que os seus agentes dividem",
     );
     const save = await Bun.file(new URL("../../src/features/ai/useSaveBrain.ts", import.meta.url).pathname).text();
-    // Said once the server answers, unless a newer pick of the same is on its way (its own toast speaks), with
-    // Desfazer where the caller says what goes back.
+    // Said once the server answers, unless a newer pick of the same is on its way (its own toast speaks).
     expect(save).toContain(
       'if (newest(input) && done !== null)\n        toast({\n          title: typeof done === "string" ? done : done(saved),',
-    );
-    expect(save).toContain(
-      'onPress: () => void save(undo, t("agentPage.work.brain.v2.undone"), undefined, undefined, giveBack),',
     );
   });
 

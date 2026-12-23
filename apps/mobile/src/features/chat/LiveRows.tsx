@@ -218,7 +218,7 @@ export function WorkingLine({
           </Animated.View>
         ) : null}
         {faces.length > 0 ? (
-          <View style={styles.stack} importantForAccessibility="no-hide-descendants">
+          <View style={styles.stack} aria-hidden>
             {/* Agents in their sky tile, standing in its middle: bare, a body sits at its box's foot under the room kept
                 for a hat, so two faces with different hats looked uneven and low beside the words. */}
             {faces.map((e, i) => {

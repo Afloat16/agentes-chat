@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { jsxTags } from "../../web/test/jsx-scan";
 import { ORG_ID, on, phone, press, pressable, seedState, show, words } from "./render";
 
 const { Platform } = await import("react-native");
 const { CommandBlock } = await import("../src/features/settings/parts");
+const { ConnectScreen } = await import("../src/features/devices/ConnectScreen");
 const { WebhookCard } = await import("../src/features/routines/WebhookCard");
 
 test.each([
@@ -42,7 +44,7 @@ test("a token to copy is kept out of the system's preview of the copy, and its b
   expect(pressable("Copied")).toBeNull();
 });
 
-test("a webhook's example request is a secret to copy while it carries the signing secret", async () => {
+test("a webhook's address, which starts its agent, is a secret to copy, and so is the example request that holds it", async () => {
   const state = seedState();
   const { api } = await show(null, { state });
   const routine = await api.routines.create(ORG_ID, {
@@ -52,11 +54,11 @@ test("a webhook's example request is a secret to copy while it carries the signi
     target: { type: "dm" },
     trigger: { type: "webhook" },
   });
-  const copyExample = async () => {
+  const copyAt = async (place: 0 | -1) => {
     await press(
       on()
         .getAllByRole("button", { name: /^Cop(y|ied)$/ })
-        .at(-1) as HTMLElement,
+        .at(place) as HTMLElement,
     );
     return phone.copied.at(-1);
   };
@@ -71,24 +73,106 @@ test("a webhook's example request is a secret to copy while it carries the signi
       };
     },
   });
-  expect(await copyExample()).toMatch(/^curl /);
+  expect(await copyAt(0)).toEqual({ secret: expect.stringMatching(/^https:/) });
+  expect(await copyAt(-1)).toEqual({ secret: expect.stringMatching(/^curl /) });
   await press("Require a signature");
-  expect(await copyExample()).toEqual({ secret: expect.stringContaining("SECRET='made-up-secret'") });
+  expect(await copyAt(-1)).toEqual({ secret: expect.stringContaining("SECRET='made-up-secret'") });
 });
 
-test("every token or secret on screen to be copied says it is one", () => {
+test("the line that connects a computer carries a one-time code: it is a secret to copy", async () => {
+  const command = "curl -fsSL https://example.com/connect | sh -s -- made-up-code";
+  await show(<ConnectScreen kind="server" />, {
+    server: (server) => {
+      server.devices = {
+        ...server.devices,
+        createLink: async () => ({
+          id: "l1",
+          code: "made-up-code",
+          expiresAt: "2099-01-01T00:00:00.000Z",
+          commands: { unix: command, windows: command },
+        }),
+        link: async () => ({ status: "waiting" }),
+      };
+    },
+  });
+  await press("Copy");
+  expect(phone.copied).toEqual([{ secret: command }]);
+});
+
+/**
+ * What the phone copies in the open: a command, an address meant to be passed on, words already on the screen. A new
+ * copy fails here until someone says which it is: `sensitive` (a token, a code, an address that acts by itself), or one
+ * more line in this list.
+ */
+const PLAIN = [
+  "features/agents/CodingSettings.tsx: example",
+  "features/agents/ImportAgents.tsx: text",
+  "features/agents/ImportAgents.tsx: EXPORT_PROMPT",
+  "features/ai/ConnectAiSteps.tsx: way.command",
+  "features/browser/BrowserCard.tsx: text",
+  "features/chat/CodeCard.tsx: text",
+  "features/chat/TableCard.tsx: tsvOf(table)",
+  "features/chat/sheets.tsx: text",
+  "features/coding/CodingDetails.tsx: name",
+  "features/connectors/ComputerHandoff.tsx: link",
+  "features/connectors/GitHubApp.tsx: url",
+  "features/connectors/OwnClient.tsx: redirectUri",
+  "features/connectors/PluginFlow.tsx: value",
+  "features/devices/BrowserScreen.tsx: BROWSER_EXTENSION_STORE_URL",
+  "features/files/DocumentViewer.tsx: text.data",
+  "features/files/PublicLink.tsx: publicUrl",
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the copied expression, as written
+  'features/files/ShareSheet.tsx: `${serverUrl().replace(/\\/+$/, "")}${filePath(orgId, a.id)}`',
+  "features/live-files/spreadsheet/SpreadsheetScreen.tsx: clip.tsv",
+  "features/members/InviteEdit.tsx: url",
+  "features/members/InvitePeople.tsx: shown.url",
+  "features/members/InviteSheets.tsx: url",
+  "features/members/InvitesScreen.tsx: link.url",
+  "features/members/InvitesScreen.tsx: url",
+  "features/onboarding/AskSheet.tsx: text",
+  "features/onboarding/AskSheet.tsx: prompt",
+  "features/report/ReportProblemSheet.tsx: text",
+  "features/routines/RoutineScreen.tsx: text",
+  "features/settings/AppsScreen.tsx: data.serverUrl",
+  "features/settings/AuditScreen.tsx: row.id",
+  "features/settings/IntegrationsScreen.tsx: addresses.api",
+  "features/settings/IntegrationsScreen.tsx: addresses.mcp",
+  "features/settings/MachineScreen.tsx: RUNNER_UPDATE_COMMAND",
+  "features/settings/MachineScreen.tsx: pairCommand(serverUrl())",
+  "features/settings/MachineScreen.tsx: RUNNER_DOCTOR_COMMAND",
+  'features/settings/MachineScreen.tsx: toolOnCommand(m, "browser")',
+  "features/settings/MachineScreen.tsx: command",
+  "features/settings/MachineScreen.tsx: DESKTOP_TURN_ON",
+  "features/settings/MachineScreen.tsx: command",
+  "features/settings/MachineScreen.tsx: grant",
+  "features/settings/parts.tsx: command",
+  "features/shared/ScreenError.tsx: text",
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the copied expression, as written
+  "features/wiki/WikiScreen.tsx: `[[${p.title}]]`",
+];
+
+test("whatever is copied is marked a secret, or is known to be none", () => {
   const src = join(import.meta.dir, "../src");
   const plain: string[] = [];
   let secrets = 0;
-  for (const file of readdirSync(src, { recursive: true, encoding: "utf8" })) {
-    if (!file.endsWith(".tsx")) continue;
-    for (const [block] of readFileSync(join(src, file), "utf8").matchAll(/<CommandBlock\b[\s\S]*?\/>/g)) {
-      const [, command = ""] = /command=\{([\s\S]*?)\}\s*(?:copiedTitle|sensitive|\/>)/.exec(block) ?? [];
-      if (!/token|secret|pairing/i.test(command)) continue;
-      secrets++;
-      if (!/\ssensitive(?!=\{false\})/.test(block)) plain.push(`${file}: ${command}`);
+  for (const file of readdirSync(src, { recursive: true, encoding: "utf8" }).sort()) {
+    if (!/\.tsx?$/.test(file)) continue;
+    const code = readFileSync(join(src, file), "utf8");
+    const copies = [
+      ...jsxTags(code, "CommandBlock").map(({ props }) => ({
+        what: /command=\{([\s\S]*?)\}\s*(?:\w+(?:=|\s|$)|\/|$)/.exec(props)?.[1],
+        said: props,
+      })),
+      ...[...code.matchAll(/(?<!function )\b(?:copyText|setStringAsync)\(\s*([^\n]*)/g)].map((m) => ({
+        what: /^(?:`(?:[^`])*`|\w+\([^)]*\)|[^,)])*/.exec(m[1] ?? "")?.[0],
+        said: code.slice(m.index, m.index + 200).split(");")[0] ?? "",
+      })),
+    ];
+    for (const { what = "?", said } of copies) {
+      if (/\bsensitive\b(?!(?:=\{|: )false)/.test(said)) secrets++;
+      else plain.push(`${file}: ${what.trim()}`);
     }
   }
-  expect(plain).toEqual([]);
-  expect(secrets).toBeGreaterThan(3);
+  expect(plain).toEqual(PLAIN);
+  expect(secrets).toBeGreaterThan(10);
 });

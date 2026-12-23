@@ -334,7 +334,7 @@ function AddAccountFlow({
   };
 
   const copy = async () => {
-    if (!login?.userCode || !(await copyText(login.userCode))) return;
+    if (!login?.userCode || !(await copyText(login.userCode, { sensitive: true }))) return;
     successHaptic();
     setCopied(true);
   };

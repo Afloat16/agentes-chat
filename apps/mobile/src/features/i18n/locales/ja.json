@@ -174,15 +174,6 @@
     "onlyOwnerRole": "決められるのは{{role}}ロールを持つ人か管理者だけです。",
     "onlyAdmins": "決定できるのは管理者だけです。",
     "notFound": "このリクエストは存在しないか、表示する権限がありません。",
-    "trait": {
-      "production": "全員向け、本番環境",
-      "irreversible": "元に戻せません",
-      "reversible": "元に戻せます",
-      "external": "社外に出ます",
-      "externalPersonal": "ワークスペースの外に出ます",
-      "unsent": "何も送信されません",
-      "deletable": "削除できます"
-    },
     "status": {
       "approved": "すでに承認済みです。",
       "refused": "すでに却下済みです。",
