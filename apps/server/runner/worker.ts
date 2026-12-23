@@ -84,7 +84,7 @@ export interface WorkerOptions {
   /** Tests: how `agent-browser` and Chrome start, and Chrome's debugging endpoint. */
   browser?: Pick<
     BrowserManagerOptions,
-    "command" | "chrome" | "startChrome" | "isOurChrome" | "fetch" | "windowDrawMs"
+    "command" | "chrome" | "startChrome" | "isOurChrome" | "fetch" | "connectDevtools" | "windowDrawMs"
   >;
 }
 
@@ -127,6 +127,7 @@ function parseWorkerState(f: Record<string, unknown>): WorkerState | null {
         paused,
         limits,
         desktopViewers: viewers,
+        ...(f.desktopInCall === true ? { desktopInCall: true } : {}),
         ...(f.browserKept === true ? { browserKept: true } : {}),
         privateNetwork: f.privateNetwork === true,
         egressProxy,
@@ -741,6 +742,7 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
       ensure: ensureDesktop("browser"),
       session: () => desktop,
       status: () => ({ running: desktop !== null, streams: state.desktopViewers ?? 0 }),
+      inCall: () => state.desktopInCall === true,
     },
     onChange: () => queueMicrotask(lease),
     kept: () => state.browserKept === true,
@@ -871,7 +873,9 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
     // Desktop use needs both switches: its helpers stop with either.
     const use = (s: WorkerState) => s.access.tools.desktop === true && s.access.tools.commands;
     if (use(state) && !use(next)) desktopUse.stopAll();
+    const tabs = state.desktopInCall !== next.desktopInCall;
     state = next;
+    if (tabs) browser.hideTabs(o.agentId);
     setEgressProxy(next.egressProxy ?? null);
     tasks.setLimits({
       maxConcurrent: next.limits.maxConcurrentTasks,

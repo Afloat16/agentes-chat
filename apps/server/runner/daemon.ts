@@ -890,7 +890,10 @@ export class RunnerDaemon implements RequestObserver {
       user: (agent) => this.desktopUser(agent),
       // System mode: the agents' Chromes are their workers'.
       inUse: (agentId) => (this.session?.supervisor ?? this.session?.browser)?.onDesktopInUse(agentId) ?? false,
-      onViewers: () => this.session?.supervisor?.stateChanged(),
+      onViewers: (agentId) => {
+        this.session?.supervisor?.stateChanged();
+        this.session?.browser?.hideTabs(agentId);
+      },
       onStarted: (agent, start) => void this.send({ type: "desktop.started", agentId: agent.id, ...start }),
       openBrowser: (agent, installing) => this.openBrowser(agent, installing),
       runner: this.self.command,
@@ -1923,6 +1926,7 @@ export class RunnerDaemon implements RequestObserver {
         grokAuth: (accountId, auth) => this.accounts.keepGrokAuth(accountId, auth),
         desktop: (agent, use) => this.workerDesktop(agent, use),
         desktopViewers: (agentId) => this.desktops.status({ id: agentId }).streams,
+        desktopInCall: (agentId) => this.desktops.inCall(agentId),
         browserKept: (agentId) => this.holds?.kept(agentId) ?? false,
         account: (agentId) => this.agentAccount(agentId),
         accounts: (agentId) => this.agentAccounts(agentId),

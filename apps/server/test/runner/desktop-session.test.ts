@@ -1387,6 +1387,28 @@ test("running desktops take a new look one after another; one renamed takes it a
   next.close();
 });
 
+test("a desktop a live call shows: until a moment after its last tile closes, and not while a person is in control", async () => {
+  const told: boolean[] = [];
+  const t = setup({ callLeftMs: 50, onViewers: (agentId) => told.push(t.desktops.inCall(agentId)) });
+  await t.desktops.ensure(dev);
+  const card = t.desktops.hold(dev.id);
+  const tile = t.desktops.hold(dev.id, "call");
+  const recording = t.desktops.hold(dev.id, "call");
+  const person = t.desktops.hold(dev.id, "control");
+  person?.();
+  tile?.();
+  tile?.();
+  recording?.();
+  // One that closed only to open again changes nothing.
+  const again = t.desktops.hold(dev.id, "call");
+  await waitFor(() => told.length === 10);
+  expect(told).toEqual([false, true, true, false, true, true, true, true, true, true]);
+  again?.();
+  card?.();
+  await waitFor(() => told.length === 13);
+  expect(told.slice(10)).toEqual([true, true, false]);
+});
+
 test("a desktop stays on: a day with no viewer and no use, and it still runs; a viewer is counted", async () => {
   // Each viewer that comes or goes is told (system mode: the agent's worker learns it).
   const viewers: number[] = [];

@@ -79,6 +79,8 @@ export type StreamTarget =
       groups?: boolean;
       /** A desktop: the computer says when an open starts it (`DESKTOP_STARTING_PROTOCOL`). */
       saysStarting?: boolean;
+      /** A desktop shown to the people of a live call: its browser hides the other tabs (`StreamOpenRequest`). */
+      inCall?: boolean;
     }
   | { refused: number; reason: string };
 
@@ -376,6 +378,7 @@ export function createStreamBroker(deps: StreamBrokerDeps) {
       ...sent,
       ...(agent ? { agent } : {}),
       ...(target.phone ? { phone: target.phone } : {}),
+      ...(target.inCall ? { inCall: true } : {}),
       ...starts,
     } as Extract<MachineRequest, { op: "stream.open" }>;
     // The stream's own deadline decides how long it waits: a start's runs past `openTimeoutMs` (`starting`).

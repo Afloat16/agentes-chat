@@ -39,6 +39,7 @@ import {
   ringTimedOut,
   STALE_END_MS,
   setCallMedia,
+  spokenMessages,
   startOrJoinCall,
   sweepCalls,
   updateAgent,
@@ -1405,6 +1406,35 @@ test("a call's hearing knows the workspace's names, the ones in the call first, 
   await endCall(calls, call.id, "empty");
 });
 
+test("a call's conversation for its spoken answers: Claude gets a block per line, so each turn opens with the last one's blocks; the words are the same", () => {
+  type Said = Parameters<typeof spokenMessages>[0];
+  const before: Said = [
+    { role: "user", content: "Ada: Hi there." },
+    { role: "assistant", content: "Hello.\n\n  How can I help?\n" },
+    { role: "user", content: "Ada: What went out today?" },
+  ];
+  const more = Array.from({ length: 24 }, (_, i) => `\nBob: Line ${i}.`).join("");
+  const after = before.map((m, i) => (i === 2 ? { ...m, content: m.content + more } : m));
+  const blocks = (messages: Said, lines: boolean) => spokenMessages(messages, lines).flatMap((m) => m.content);
+  const texts = (messages: Said) => blocks(messages, true).map((b) => b.text);
+  const marks = (messages: Said, lines: boolean) =>
+    blocks(messages, lines).flatMap((b, i, all) => (b.cache ? [i - all.length] : []));
+
+  expect(texts(after).slice(0, texts(before).length)).toEqual(texts(before));
+  expect(texts(after).every((t) => t.trim())).toBe(true);
+  // A cache point looks 20 blocks back: the second one starts where the first one's look ends.
+  expect(marks(before, true)).toEqual([-1]);
+  expect(marks(after, true)).toEqual([-21, -1]);
+  // Another provider's model gets each message whole.
+  expect(marks(after, false)).toEqual([-1]);
+  expect(blocks(after, false).map((b) => b.text)).toEqual(after.map((m) => m.content));
+  for (const lines of [true, false])
+    expect(spokenMessages(after, lines).map((m) => m.content.map((b) => b.text).join(""))).toEqual(
+      after.map((m) => m.content),
+    );
+  expect(blocks([{ role: "user", content: "" }], true)).toEqual([{ type: "text", text: "", cache: true }]);
+});
+
 test("the calls' own model: spoken answers and the recap go to the server's endpoint at its prices, nothing else can", async () => {
   const serverModel = {
     endpoint: { style: "anthropic" as const, baseURL: "https://api.example.com" },
@@ -1457,7 +1487,7 @@ test("the calls' own model: spoken answers and the recap go to the server's endp
       messages: [
         { role: "user", content: "Ada: How did the deploy go?" },
         { role: "assistant", content: "It went out at noon." },
-        { role: "user", content: "Ada: And the rollback plan?" },
+        { role: "user", content: "Ada: And the rollback plan?\nBob: It is in the wiki." },
       ],
       notes: "Ada just asked you this out loud.",
     },
@@ -1466,12 +1496,13 @@ test("the calls' own model: spoken answers and the recap go to the server's endp
   expect(f.provider.calls.at(-1)?.request).toMatchObject({
     system: ask.system,
     messages: [
-      { role: "user", content: "Ada: How did the deploy go?" },
-      { role: "assistant", content: "It went out at noon." },
+      { role: "user", content: [{ type: "text", text: "Ada: How did the deploy go?" }] },
+      { role: "assistant", content: [{ type: "text", text: "It went out at noon." }] },
       {
         role: "user",
         content: [
-          { type: "text", text: "Ada: And the rollback plan?", cache: true },
+          { type: "text", text: "Ada: And the rollback plan?" },
+          { type: "text", text: "\nBob: It is in the wiki.", cache: true },
           { type: "text", text: expect.stringMatching(/^Ada just asked you this out loud\.\n\n# Now\n/) },
         ],
       },

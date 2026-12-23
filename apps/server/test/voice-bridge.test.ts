@@ -328,8 +328,8 @@ test("a spoken answer sees the screen a person shares, as a look's result after 
   expect(t.provider.calls.length).toBe(before + 1);
   expect(request?.tools?.map((x) => x.name)).toEqual(["look_at_shared_screen"]);
   const [first, answer, words, look, seen] = request?.messages ?? [];
-  expect(first?.content).toBe("Owner: hi Dev");
-  expect(answer?.content).toBe("Hi!");
+  expect(first?.content).toEqual([{ type: "text", text: "Owner: hi Dev" }]);
+  expect(answer?.content).toEqual([{ type: "text", text: "Hi!" }]);
   expect(words?.content).toEqual([
     { type: "text", text: "Owner: can you see my screen?", cache: true },
     { type: "text", text: expect.stringMatching(/^# Now\n/) },

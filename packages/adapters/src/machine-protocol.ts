@@ -2443,8 +2443,15 @@ export type DesktopMode = "watch" | "control";
  * the stream on the data socket. `start` (a desktop): one that isn't running
  * starts first; without it the runner refuses `desktop_off`, as runners before
  * it did. The server leaves it out while the agent may start nothing (held).
+ * `inCall` (a desktop): the people of a live call watch it, so the agent's browser hides its tabs meanwhile. No protocol
+ * step: a runner that doesn't read it shows them.
  */
-export type StreamOpenRequest = StreamRequest & { streamId: string; start?: boolean; phone?: PhoneTarget };
+export type StreamOpenRequest = StreamRequest & {
+  streamId: string;
+  start?: boolean;
+  phone?: PhoneTarget;
+  inCall?: boolean;
+};
 
 /** One of an agent's terminals in a group, as `terminal.list` (`TERMINAL_GROUP_PROTOCOL`) answers it. */
 export interface TerminalListed {

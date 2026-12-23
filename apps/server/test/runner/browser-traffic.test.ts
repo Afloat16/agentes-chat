@@ -7,6 +7,7 @@ import {
   emulationCommands,
   headlessIdentity,
 } from "../../runner/browser-traffic";
+import { waitFor } from "./helpers";
 
 /** Chrome's end of the counter's DevTools socket: what the counter sent, and events pushed to it. */
 class FakeCdp implements StreamSocket {
@@ -739,6 +740,109 @@ test("a page size holds on every tab, new ones too, on the counter's own session
   const laterAt = cdp.sent.length;
   cdp.attach("page-3");
   expect(on("page-3", laterAt)).toEqual([]);
+});
+
+test("full screen: each window with tabs once, those that open later too, never a sign-in window; off, each is as it was", async () => {
+  const { c, cdp } = counter();
+  cdp.onopen?.();
+  cdp.reply(1);
+  await c.attached;
+  /** Chrome's windows: which one a tab is in, and how each shows. */
+  const windowOf: Record<string, number> = { "t-a": 1, "t-b": 1 };
+  const state: Record<number, string> = { 1: "maximized" };
+  let read = cdp.sent.length;
+  const chrome = () => {
+    const set: string[] = [];
+    for (; read < cdp.sent.length; read++) {
+      const m = cdp.sent[read] as (typeof cdp.sent)[number];
+      if (m.method === "Browser.getWindowForTarget") {
+        const windowId = windowOf[String(m.params.targetId)] as number;
+        cdp.reply(m.id, { windowId, bounds: { windowState: state[windowId] } });
+      } else if (m.method === "Browser.setWindowBounds") {
+        const { windowId, bounds } = m.params as { windowId: number; bounds: { windowState: string } };
+        state[windowId] = bounds.windowState;
+        set.push(`${windowId} ${bounds.windowState}`);
+        cdp.reply(m.id);
+      }
+    }
+    return set;
+  };
+  cdp.attach("a");
+  cdp.attach("b");
+  expect(chrome()).toEqual([]);
+  c.fullScreen(true);
+  expect(chrome()).toEqual(["1 fullscreen"]);
+  c.fullScreen(true);
+  expect(chrome()).toEqual([]);
+
+  // A window opened later, and one a page opened to sign in (no tabs in it).
+  windowOf["t-c"] = 2;
+  state[2] = "normal";
+  cdp.attach("c");
+  windowOf["t-d"] = 3;
+  state[3] = "normal";
+  cdp.event("Target.attachedToTarget", {
+    sessionId: "d",
+    targetInfo: { targetId: "t-d", type: "page", url: "", openerId: "t-a", canAccessOpener: true },
+    waitingForDebugger: false,
+  });
+  expect(chrome()).toEqual(["2 fullscreen"]);
+  // One that opened at its own size after it was asked is asked once more.
+  state[2] = "normal";
+  await waitFor(() => chrome().includes("2 fullscreen"));
+
+  c.fullScreen(false);
+  expect(chrome()).toEqual(["1 normal", "2 normal", "1 maximized"]);
+  expect(state).toEqual({ 1: "maximized", 2: "normal", 3: "normal" });
+  await waitFor(() => cdp.sent.slice(read).filter((m) => m.method === "Browser.getWindowForTarget").length >= 4);
+  expect(chrome()).toEqual([]);
+  cdp.attach("e");
+  expect(chrome()).toEqual([]);
+});
+
+test("full screen that ended while Chrome was slow to change, or while the connection was down, still ends", async () => {
+  const cdps: FakeCdp[] = [];
+  const c = countChromeTraffic("ws://127.0.0.1:9222/devtools/browser/abc", () => {
+    const cdp = new FakeCdp("");
+    cdps.push(cdp);
+    return cdp;
+  });
+  const open = () => {
+    const cdp = cdps.at(-1) as FakeCdp;
+    cdp.onopen?.();
+    cdp.reply(1);
+    cdp.attach("a");
+    return cdp;
+  };
+  /** Answers what was asked of the window with `state`; the states it was given. */
+  const answer = (cdp: FakeCdp, state: string) => {
+    const set: unknown[] = [];
+    for (const m of cdp.sent.splice(0)) {
+      if (m.method === "Browser.getWindowForTarget") cdp.reply(m.id, { windowId: 1, bounds: { windowState: state } });
+      if (m.method === "Browser.setWindowBounds") set.push((m.params.bounds as { windowState: unknown }).windowState);
+    }
+    return set;
+  };
+  const first = open();
+  c.fullScreen(true);
+  answer(first, "maximized");
+  c.fullScreen(false);
+  // It still says how it was before the window manager changed it: looked at again.
+  answer(first, "maximized");
+  expect(answer(first, "maximized")).toEqual([]);
+  await waitFor(() => first.sent.some((m) => m.method === "Browser.getWindowForTarget"));
+  answer(first, "fullscreen");
+  expect(answer(first, "fullscreen")).toContain("normal");
+
+  c.fullScreen(true);
+  answer(first, "maximized");
+  first.onclose?.();
+  c.fullScreen(false);
+  await waitFor(() => cdps.length === 2);
+  const second = open();
+  answer(second, "fullscreen");
+  expect(answer(second, "fullscreen")).toEqual(["normal"]);
+  c.close();
 });
 
 test("a phone is mobile with touch and Chrome on Android of the same version; a desktop size changes the size alone", () => {

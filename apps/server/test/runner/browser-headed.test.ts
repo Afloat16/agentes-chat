@@ -22,7 +22,7 @@ import { BROWSER_SOCKET, closeBrowser, serveBrowser } from "../../runner/desktop
 import { RunnerError } from "../../runner/errors";
 import { handleRequest, type RequestScope } from "../../runner/handlers";
 import { agentWorkspace } from "../../runner/paths";
-import { removeDirs, socketAnswer, tempDir, waitFor } from "./helpers";
+import { chromeWindow, removeDirs, socketAnswer, tempDir, waitFor } from "./helpers";
 
 const dirs: string[] = [];
 afterEach(() => removeDirs(dirs));
@@ -44,7 +44,7 @@ interface FakeChrome {
 
 /** The agent's desktop as the browser sees it: `log` keeps the order of its starts and Chrome's. */
 function fakeDesktops(log: string[]) {
-  const d = { viewers: 0, fails: null as string | null };
+  const d = { viewers: 0, inCall: false, fails: null as string | null };
   const desktops: NonNullable<BrowserManagerOptions["desktops"]> = {
     async ensure(agent) {
       log.push(`desktop ${agent.handle}`);
@@ -59,6 +59,7 @@ function fakeDesktops(log: string[]) {
       passwords: { full: "Fullpw23", view: "Viewpw34" },
     }),
     status: () => ({ running: true, streams: d.viewers }),
+    inCall: () => d.inCall,
   };
   return Object.assign(d, { desktops });
 }
@@ -124,6 +125,7 @@ function setup(over: Partial<BrowserManagerOptions> = {}) {
       return {
         pid: 40_000 + chromes.length,
         port: 9300 + chromes.length,
+        ...(over.connectDevtools ? { wsPath: "/devtools/browser/w" } : {}),
         exited,
         kill: () => {
           c.killed = true;
@@ -372,6 +374,48 @@ test.if(posix)("a Chrome in the other mode starts again in this one, on the same
   expect(headed(last(t))).toBe(false);
   expect(last(t).env).toBeUndefined();
 });
+
+test.if(posix)(
+  "in a live call its window hides its tabs, a Chrome started meanwhile too, but not from a person in control",
+  async () => {
+    const windows: unknown[] = [];
+    const t = setup({ connectDevtools: () => chromeWindow(windows) });
+    t.desk.inCall = true;
+    // One with no window of its own has no tabs to hide.
+    await t.act("open", ["https://shop.example/"], false);
+    expect(windows).toEqual([]);
+    await t.act("click", ["@e1"], true);
+    await waitFor(() => windows.length === 1);
+    t.manager.setHandoff(dev.id, { status: "active", controller: "Ana" });
+    await waitFor(() => windows.length === 3);
+    t.manager.setHandoff(dev.id, null);
+    await waitFor(() => windows.length === 4);
+    expect(windows).toEqual(["fullscreen", "normal", "maximized", "fullscreen"]);
+  },
+);
+
+test.if(posix)(
+  "a live call that shows another app in front of the browser keeps it there: the tabs hide once the browser is in front",
+  async () => {
+    const windows: unknown[] = [];
+    let front = 7;
+    let looks = 0;
+    const t = setup({
+      connectDevtools: () => chromeWindow(windows),
+      frontWindowPid: async () => {
+        looks++;
+        return front;
+      },
+    });
+    t.desk.inCall = true;
+    await t.act("open", ["https://shop.example/"], true);
+    await waitFor(() => looks === 2);
+    expect(windows).toEqual([]);
+    front = 40_001;
+    await waitFor(() => windows.length === 1);
+    expect(windows).toEqual(["fullscreen"]);
+  },
+);
 
 test.if(posix)("never moved while someone watches it or a person's turn is open", async () => {
   const t = setup();

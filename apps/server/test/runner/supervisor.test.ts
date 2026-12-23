@@ -56,7 +56,7 @@ import {
   workerHome,
 } from "../../runner/supervisor";
 import { runWorker, WorkerLink } from "../../runner/worker";
-import { errorCode, removeDirs, tempDir, waitFor } from "./helpers";
+import { chromeWindow, errorCode, removeDirs, tempDir, waitFor } from "./helpers";
 
 const dirs: string[] = [];
 const supervisors: Supervisor[] = [];
@@ -2520,7 +2520,10 @@ test.if(posix)(
     const chromes: { args: string[]; env?: Record<string, string>; killed: boolean }[] = [];
     const asked: [string, string][] = [];
     let viewers = 0;
+    let inCall = false;
     let refusal: string | null = null;
+    /** What each Chrome was asked on its DevTools socket about its window. */
+    const windows: unknown[] = [];
     const xauthority = path.join(dir, "Xauthority");
     const clock = { now: 1_000_000 };
     const t = setup({
@@ -2550,8 +2553,10 @@ test.if(posix)(
                 c.killed = true;
                 quit();
               };
-              return { pid: 50_000 + chromes.length, port: 9400 + chromes.length, exited, kill };
+              const pid = 50_000 + chromes.length;
+              return { pid, port: 9400 + chromes.length, wsPath: "/devtools/browser/w", exited, kill };
             },
+            connectDevtools: () => chromeWindow(windows),
             // Its debugging endpoint lists the page of its window: a click on Browser waits for that.
             fetch: (async () =>
               new Response(
@@ -2570,6 +2575,7 @@ test.if(posix)(
         return { display: 21, width: 1280, height: 900, startedAt, started: true, xauthority, home: agentHome };
       },
       desktopViewers: () => viewers,
+      desktopInCall: () => inCall,
       now: () => clock.now,
     });
     t.setState({ ...STATE, access: { ...STATE.access, tools: { ...STATE.access.tools, desktop: true } } });
@@ -2598,6 +2604,15 @@ test.if(posix)(
     // Someone on that desktop: the worker hears it before its next request, and never moves Chrome off under them.
     viewers = 1;
     t.sup.stateChanged();
+    // A live call shows it: its window goes full screen meanwhile, its tabs out of sight.
+    expect(windows).toEqual([]);
+    inCall = true;
+    t.sup.stateChanged();
+    await waitFor(() => windows.length === 1);
+    inCall = false;
+    t.sup.stateChanged();
+    await waitFor(() => windows.length === 3);
+    expect(windows).toEqual(["fullscreen", "normal", "maximized"]);
     expect(await act("click", false)).toMatchObject({ success: true });
     expect(chromes).toHaveLength(2);
     viewers = 0;

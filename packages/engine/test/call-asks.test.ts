@@ -265,9 +265,12 @@ test("a run that stops on a person or fails says so in the call, in the language
   expect(await say("waiting_approval")).toBe("I need your OK in the chat before I go on.");
   expect(await say("waiting_input")).toBe("I need something from you in the chat before I go on.");
   expect(await say("failed")).toBe("I couldn't finish that. Ask me again in a moment.");
+  expect(voice.said.at(-1)).not.toHaveProperty("askedBy");
   await f.db.update(schema.users).set({ locale: "pt-BR" }).where(eq(schema.users.id, f.owner.id));
   try {
     expect(await say("waiting_approval", f.owner.id)).toBe("Preciso do seu OK no chat para continuar.");
+    // The voice service hears whose ask it was: the agent may still work on another person's.
+    expect(voice.said.at(-1)?.askedBy).toBe(`u:${f.owner.id}`);
   } finally {
     await f.db.update(schema.users).set({ locale: null }).where(eq(schema.users.id, f.owner.id));
   }
@@ -977,6 +980,7 @@ test("an answer said whole stays out of the call's chat: the call says it, and p
   for (const e of thinking) expect(e).toMatchObject({ background: true });
   expect(await chatOf(room.id)).toEqual([]);
   expect(voice.said.at(-1)).toMatchObject({ callId: call.id, agentId: f.agent.id, text: "Sure.", unposted: true });
+  expect(voice.said.at(-1)?.askedBy).toBe(`u:${f.owner.id}`);
   // The job ran after the agent left: its answer is posted where it was asked, as the run's.
   await f.db
     .update(schema.callParticipants)

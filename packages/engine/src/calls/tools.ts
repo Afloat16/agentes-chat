@@ -78,8 +78,13 @@ async function askedCallOf(db: Executor, run: { orgId: string; agentId: string; 
   return liveCallOf(db, run.orgId, run.agentId, { id: ask.callId });
 }
 
-/** The live call (by id, or in a conversation) the agent is in now. */
-async function liveCallOf(db: Executor, orgId: string, agentId: string, where: { id: string } | { channelId: string }) {
+/** The live call (by id, in a conversation, or any) the agent is in now. */
+async function liveCallOf(
+  db: Executor,
+  orgId: string,
+  agentId: string,
+  where?: { id: string } | { channelId: string },
+) {
   const [live] = await db
     .select({ id: calls.id, channelId: calls.channelId, screenBy: callParticipants.screenBy })
     .from(calls)
@@ -94,13 +99,17 @@ async function liveCallOf(db: Executor, orgId: string, agentId: string, where: {
     .where(
       and(
         eq(calls.orgId, orgId),
-        "id" in where ? eq(calls.id, where.id) : eq(calls.channelId, where.channelId),
+        where && ("id" in where ? eq(calls.id, where.id) : eq(calls.channelId, where.channelId)),
         eq(calls.state, "live"),
       ),
     )
     .limit(1);
   return live ?? null;
 }
+
+/** Whether the agent is in a live call now, in any conversation. */
+export const agentInCall = async (db: Executor, orgId: string, agentId: string) =>
+  (await liveCallOf(db, orgId, agentId)) !== null;
 
 /**
  * Whether people in a call can watch the agent's browser: its tile shows its desktop, so only a browser that runs
@@ -395,7 +404,7 @@ export function createCallVoiceToolSource(deps: CallsDeps): ToolSource {
   const share: ToolDefinition = {
     name: SHARE_CALL_SCREEN_TOOL,
     description:
-      "Show your computer's screen on your tile in this call (show: true), or stop showing it (show: false) when someone asks you to stop sharing, close it, or when you're done showing it. A screen you show stays until you stop it. Your screen also shows by itself while your work for the call uses your browser or desktop, and that one leaves a minute after the work ends. Once stopped it stays off, whatever you work on, until someone asks to see it again (asked_again: true).",
+      "Show your computer's screen on your tile in this call (show: true), or stop showing it (show: false) when someone asks you to stop sharing, close it, or when you're done showing it. A screen you show stays until you stop it. Your screen also shows by itself while your work for the call uses your browser or desktop, and that one leaves a minute after the work ends. Once stopped it stays off, whatever you work on, until someone asks to see it again (asked_again: true). When work in your browser or desktop follows, call it in the same step as that work, never before it.",
     scope: "",
     inputSchema: {
       type: "object",

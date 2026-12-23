@@ -22,6 +22,7 @@ import {
   AntigravityBrain,
   APP_FAULT_HINT,
   type ArtifactDeps,
+  agentInCall,
   agentScopeFromDb,
   approvalsLevelOf,
   asksOf,
@@ -877,6 +878,10 @@ export function buildEngine(o: EngineOptions) {
       if (input.request.kind === "desktop" && "machineId" in target && !target.held && !input.preview) {
         warmBrowser({ orgId: input.orgId, agentId: input.agentId, machineId: target.machineId });
       }
+      // A call's tile and its recording watch as a card does. Not asked of the share itself: the apps hear of it from
+      // the voice service, maybe before it is written here.
+      if (input.preview && "machineId" in target && (await agentInCall(db, input.orgId, input.agentId)))
+        return { ...target, inCall: true };
       return target;
     },
     recheck: (stream) => recheckStream(db, stream),

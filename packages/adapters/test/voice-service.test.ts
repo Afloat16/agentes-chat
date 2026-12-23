@@ -136,3 +136,21 @@ test("people: the room's count; no room is nobody; anything unclear is null, nev
   expect(await serviceAnswering(405)?.people("org", CALL)).toBeNull();
   expect(await serviceAnswering(200, {})?.people("org", CALL)).toBeNull();
 });
+
+test("say: the words, and whose ask they answer when core knows", async () => {
+  const bodies: unknown[] = [];
+  const voice = createVoiceService({
+    url: "https://voice.example.com/",
+    token: "test-token-not-real",
+    fetch: (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return Response.json({});
+    }) as unknown as typeof fetch,
+  });
+  await voice?.say("org", CALL, "agent", "It is done.", "v1", { unposted: true, askedBy: "u:abc" });
+  await voice?.say("org", CALL, "agent", "It is done.");
+  expect(bodies).toEqual([
+    { text: "It is done.", voiceId: "v1", unposted: true, askedBy: "u:abc" },
+    { text: "It is done." },
+  ]);
+});

@@ -555,7 +555,14 @@ const bytesOf = (viewer: ReturnType<typeof openViewer>) =>
   Buffer.concat(viewer.got.filter((f): f is ArrayBuffer => typeof f !== "string").map((f) => Buffer.from(f)));
 
 /** The runner's own connection and stream code on real sockets, its desktop a fake Xvnc and its shells `spawn`. */
-function runnerOn(token: string, dir: string, vncSocket: string, spawn: SpawnPty, hello: Partial<RunnerInfo> = {}) {
+function runnerOn(
+  token: string,
+  dir: string,
+  vncSocket: string,
+  spawn: SpawnPty,
+  hello: Partial<RunnerInfo> = {},
+  desktops = desktopOn(vncSocket).desktops,
+) {
   const http = `http://127.0.0.1:${server.port}`;
   const runner = new RunnerConnection({
     url: connectUrl(http),
@@ -566,7 +573,7 @@ function runnerOn(token: string, dir: string, vncSocket: string, spawn: SpawnPty
       exec: true,
       token,
       access: () => ACCESS as RunnerAccess,
-      desktops: desktopOn(vncSocket).desktops as unknown as DesktopSessions,
+      desktops: desktops as unknown as DesktopSessions,
       terminals: new Terminals({
         user: async () => ({ prefix: [], env: { PATH: "/usr/bin:/bin" }, cwd: dir }),
         log: () => undefined,
@@ -579,6 +586,47 @@ function runnerOn(token: string, dir: string, vncSocket: string, spawn: SpawnPty
   void runner.run();
   return runner;
 }
+
+test("a call's tile through the server: the computer holds the desktop as the call's, and a card's outside a call or the whole desktop as neither", async () => {
+  const { owner, org, machine, desktop } = await seeded();
+  const dir = tempDir("streams-call-");
+  const xvnc = await fakeXvnc(dir);
+  const { desktops, holds } = desktopOn(xvnc.socketPath);
+  const noShell: SpawnPty = () => {
+    throw new Error("no shell here");
+  };
+  const runner = runnerOn(machine.token, dir, xvnc.socketPath, noShell, {}, desktops);
+  const tile = desktop.replace("mode=watch", "preview=1&mode=watch");
+  const watch = async (url: string) => {
+    const taken = holds.taken;
+    const viewer = openViewer(url, owner);
+    await until(() => holds.taken > taken || viewer.closed !== null, "the desktop held");
+    viewer.socket.close();
+    return holds.as.at(-1);
+  };
+  try {
+    await until(() => runner.online, "the runner");
+    expect(await watch(tile)).toBeUndefined();
+    const [channel] = await t.db
+      .insert(schema.channels)
+      .values({ orgId: org.orgId, name: "standup" })
+      .returning({ id: schema.channels.id });
+    const callId = crypto.randomUUID();
+    await t.db.insert(schema.calls).values({ id: callId, orgId: org.orgId, channelId: channel?.id as string });
+    await t.db
+      .insert(schema.callParticipants)
+      .values({ orgId: org.orgId, callId, kind: "agent", agentId: org.agentId, state: "in" });
+    expect(await watch(tile)).toBe("call");
+    expect(await watch(desktop)).toBeUndefined();
+    await t.db.update(schema.calls).set({ state: "ended" }).where(eq(schema.calls.id, callId));
+    expect(await watch(tile)).toBeUndefined();
+    expect(holds.taken).toBe(4);
+  } finally {
+    runner.stop();
+    xvnc.close();
+    removeDirs([dir]);
+  }
+});
 
 test("the runner's own stream code through the server: a watcher's RFB handshake to the desktop, a terminal's bytes and exit", async () => {
   const { owner, machine, desktop, terminal } = await seeded();
