@@ -1181,6 +1181,8 @@ jobs:
           sleep 1.1
           sql 'insert into pitr_check values (2)'
           docker compose kill -s SIGKILL postgres
+          # `kill` returns before the container is down, and `up` would take it for a running one.
+          docker wait "$(docker compose ps -aq postgres)"
           docker compose up -d --wait postgres
           segment=$(sql 'select pg_walfile_name(pg_switch_wal())')
           archived() { test "$(sql "select coalesce(last_archived_wal >= '$segment', false) from pg_stat_archiver")" = t; }
