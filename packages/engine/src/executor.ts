@@ -2324,8 +2324,9 @@ async function executeRunInner(
     return kept ? failNoAi("plan_hold") : fail(refusal.message);
   }
   // Its computer, asleep, wakes while the context is built: a run from an agent's message, a task or a routine asks for
-  // it here first, a person's asked as it was written.
-  void wakeForRuns(db, run.orgId, run.triggerMessageId, [run]);
+  // it here first, a person's asked as it was written. One picked up again has its context, and may only park again (its
+  // plan's limit): it asks where it lines up.
+  if (!run.transcript) void wakeForRuns(db, run.orgId, run.triggerMessageId, [run]);
 
   const ctx: ToolContext = {
     db,

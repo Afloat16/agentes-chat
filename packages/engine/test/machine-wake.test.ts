@@ -58,7 +58,7 @@ import {
   wakeOverdue,
   wantMachine,
 } from "../src";
-import { type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 import { until } from "./stream-fixtures";
 
@@ -1031,6 +1031,19 @@ describe("a run wakes its computer as it is written (WAKE_AT_RUN_START)", () => 
     expect(await wakeEvents()).toEqual(asked(machineId));
   });
 
+  test("one picked up again (it has its context) asks only where it lines up", async () => {
+    await asleepUnderDev();
+    await post("@dev oi");
+    const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, f.agent.id));
+    await f.db
+      .update(schema.agentRuns)
+      .set({ transcript: { messages: [] } as never })
+      .where(eq(schema.agentRuns.id, run?.id as string));
+    setWakeAtRunStart(true);
+    await executeRun(f.jobDeps, run?.id as string, { finalAttempt: false }).catch(() => {});
+    expect(await wakeEvents()).toEqual([]);
+  });
+
   test("the right hand's: the computer where the plan that thinks for the person is signed in", async () => {
     f = await setup({ rightHand: true });
     enableOperatorEvents();
@@ -1044,7 +1057,7 @@ describe("a run wakes its computer as it is written (WAKE_AT_RUN_START)", () => 
       label: "plan",
       status: "active",
       createdBy: f.owner.id,
-      shared: true,
+      useMode: "owner",
     });
     const [lodi] = await f.db
       .update(schema.agents)
@@ -1054,6 +1067,13 @@ describe("a run wakes its computer as it is written (WAKE_AT_RUN_START)", () => 
     expect(lodi?.machineId).toBeNull();
     await setMachineStandby(deps(), f.org.id, machineId, true);
     setWakeAtRunStart(true);
+    // Not for someone its plan doesn't serve: that run is refused.
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const hers = await openDm(f.db, bia.id, f.org.id, { agentId: lodi?.id as string });
+    const said = await postPersonMessage(deps(), bia.id, f.org.id, hers.id, { body: "oi" });
+    const [refused] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, said.id));
+    await wakeForRuns(f.db, f.org.id, said.id, [{ id: refused?.id as string, agentId: lodi?.id as string }]);
+    expect(await wakeEvents()).toEqual([]);
     const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: lodi?.id as string });
     await postPersonMessage(deps(), f.owner.id, f.org.id, dm.id, { body: "oi" });
     await until(async () => (await wakeEvents()).length > 0, "the wake asked at the post");

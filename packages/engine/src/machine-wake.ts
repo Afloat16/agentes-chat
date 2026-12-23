@@ -115,6 +115,8 @@ export function wakeForRuns(
           ? await thinkingAgent(db, stored, await rightHandPerson(db, stored, { id, orgId, triggerMessageId }))
           : stored;
       if (!agent?.machineId || runBrainOf({}, agent) === "model") continue;
+      // A plan that doesn't serve the person: the run is refused (`rightHandPlanRefusal`).
+      if (isRightHand(stored) && !agent.planForOthers) continue;
       if (await standingRefusal(db, orgId, agentId)) continue;
       machineIds.add(agent.machineId);
     }

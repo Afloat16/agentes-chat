@@ -74,7 +74,18 @@ async function standbyComputers(deps: Pick<EngineDeps, "db">, where: IntentWhere
   const member = sql`exists (select 1 from ${channelMembers} where ${channelMembers.orgId} = ${where.orgId}
     and ${channelMembers.channelId} = ${where.channelId} and ${channelMembers.agentId} = ${agents.id})`;
   const here = await deps.db
-    .select()
+    .select({
+      orgId: agents.orgId,
+      builtin: agents.builtin,
+      machineId: agents.machineId,
+      ownerUserId: agents.ownerUserId,
+      brain: agents.brain,
+      brainModel: agents.brainModel,
+      brainEffort: agents.brainEffort,
+      brainAccountId: agents.brainAccountId,
+      brainAccountLentBy: agents.brainAccountLentBy,
+      credentialId: agents.credentialId,
+    })
     .from(agents)
     .where(
       and(
