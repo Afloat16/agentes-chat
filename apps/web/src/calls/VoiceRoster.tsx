@@ -117,7 +117,9 @@ export function VoiceRoster({ channelId }: { channelId: string }) {
               <ActorAvatar actor={{ type: p.kind, id: p.id }} name={who} size="xs" speaking={speaking} />
             </span>
             <span className="voice-roster__line">
-              <span className="voice-roster__name">{who}</span>
+              <span className="voice-roster__name sidebar__item-label" title={who}>
+                {who}
+              </span>
               {(live || p.micOn != null || voice) && (
                 <span className="voice-roster__marks">
                   {marks.map(mark)}

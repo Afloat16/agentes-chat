@@ -602,6 +602,153 @@ describe("calls in a conversation", () => {
     expect(stage().querySelector(".call-grid")).toBeNull();
   });
 
+  describe("zoom on a shared screen", () => {
+    const RECT = { left: 0, top: 0, width: 800, height: 500, right: 800, bottom: 500, x: 0, y: 0 } as DOMRect;
+    const main = () => stage().querySelector<HTMLElement>("[data-call-identity][data-main]") as HTMLElement;
+    const picture = () => {
+      const el = within(main()).getByRole("group", { name: "João, Compartilhando a tela" });
+      el.getBoundingClientRect = () => RECT;
+      Object.defineProperties(el, {
+        clientWidth: { configurable: true, value: RECT.width },
+        clientHeight: { configurable: true, value: RECT.height },
+      });
+      return el;
+    };
+    const moved = () => main().querySelector<HTMLElement>(".call-zoom__view")?.style.transform ?? "";
+    const level = () => main().querySelector(".call-zoom__level")?.textContent?.replace(/\s/g, "");
+    const video = () => main().querySelector("video") as HTMLVideoElement;
+    const shape = async (w: number, h: number) => {
+      Object.defineProperties(video(), {
+        videoWidth: { configurable: true, value: w },
+        videoHeight: { configurable: true, value: h },
+      });
+      await act(async () => void fireEvent(video(), new Event("resize")));
+    };
+    const watch = async () => {
+      await open(withCall(seedState(), { screens: ["u:u-joao"] }, [ADA_ID], ["u-joao"]));
+      await click(screen().getByRole("button", { name: "Entrar" }));
+      await shape(1600, 1000);
+    };
+    const fire = (run: () => void) => act(async () => run());
+
+    test("a double click zooms in where it lands and back; the video is asked for whole meanwhile", async () => {
+      await watch();
+      expect(level()).toBe("100%");
+      await fire(() => void fireEvent.doubleClick(picture(), { clientX: 800, clientY: 0 }));
+      expect(moved()).toBe("translate(-100%, 0%) scale(2)");
+      expect(level()).toBe("200%");
+      expect(video().hasAttribute("data-zoomed")).toBe(true);
+      // Its tile keeps its size and its place, and a click on it never lets it go.
+      expect(main().style.getPropertyValue("--screen-shape")).toBe("1.6");
+      expect(within(main()).queryByRole("button", { name: /ixar João/ })).toBeNull();
+      await fire(() => void fireEvent.doubleClick(picture(), { clientX: 10, clientY: 10 }));
+      expect(moved()).toBe("");
+      expect(video().hasAttribute("data-zoomed")).toBe(false);
+    });
+
+    test("ctrl and the wheel zoom at the pointer, the wheel alone and a drag move it, never past its edges", async () => {
+      await watch();
+      const wheel = async (init: WheelEventInit) => {
+        const e = Object.assign(new Event("wheel", { bubbles: true, cancelable: true }), {
+          deltaMode: 0,
+          deltaX: 0,
+          deltaY: 0,
+          clientX: 0,
+          clientY: 0,
+          ...init,
+        });
+        await fire(() => void picture().dispatchEvent(e));
+        return e.defaultPrevented;
+      };
+      // Whole, a plain wheel is the page's.
+      expect(await wheel({ deltaY: 40 })).toBe(false);
+      expect(moved()).toBe("");
+      expect(await wheel({ deltaY: -Math.log(2) * 100, ctrlKey: true, clientX: 0, clientY: 0 })).toBe(true);
+      expect(level()).toBe("200%");
+      expect(moved()).toBe("translate(0%, 0%) scale(2)");
+      expect(await wheel({ deltaX: 100, deltaY: 62.5 })).toBe(true);
+      expect(moved()).toBe("translate(-12.5%, -12.5%) scale(2)");
+      const drag = (type: string, clientX: number, clientY: number) =>
+        fire(
+          () =>
+            void fireEvent(
+              picture(),
+              Object.assign(new MouseEvent(type, { bubbles: true, clientX, clientY }), { pointerId: 1 }),
+            ),
+        );
+      await drag("pointerdown", 400, 250);
+      await drag("pointermove", 300, 250);
+      expect(moved()).toBe("translate(-25%, -12.5%) scale(2)");
+      await drag("pointermove", 4000, 4000);
+      expect(moved()).toBe("translate(0%, 0%) scale(2)");
+      await drag("pointerup", 4000, 4000);
+      await drag("pointermove", 100, 100);
+      expect(moved()).toBe("translate(0%, 0%) scale(2)");
+    });
+
+    test("the bar and the keys: minus, the level, plus up to 400%, Fit; Esc fits it before anything else", async () => {
+      await watch();
+      const bar = within(within(main()).getByRole("toolbar", { name: "Zoom" }));
+      const out = bar.getByRole("button", { name: "Reduzir" }) as HTMLButtonElement;
+      const more = bar.getByRole("button", { name: "Ampliar" }) as HTMLButtonElement;
+      const fit = bar.getByRole("button", { name: "Ajustar" }) as HTMLButtonElement;
+      expect([out.disabled, more.disabled, fit.disabled]).toEqual([true, false, true]);
+      await click(more);
+      expect(level()).toBe("150%");
+      const key = async (k: string) => {
+        const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true });
+        await fire(() => void picture().dispatchEvent(e));
+        return e.defaultPrevented;
+      };
+      await key("+");
+      await key("+");
+      await key("+");
+      expect(level()).toBe("400%");
+      expect(more.disabled).toBe(true);
+      const before = moved();
+      await key("ArrowRight");
+      expect(moved()).not.toBe(before);
+      expect(await key("Escape")).toBe(true);
+      expect(level()).toBe("100%");
+      expect(await key("Escape")).toBe(false);
+      await key("+");
+      await click(fit);
+      expect(level()).toBe("100%");
+    });
+
+    test("another window shared shows whole; the same one at another size keeps the zoom", async () => {
+      await watch();
+      await fire(() => void fireEvent.doubleClick(picture(), { clientX: 0, clientY: 0 }));
+      await shape(799, 501);
+      expect(level()).toBe("200%");
+      await shape(900, 1600);
+      expect(level()).toBe("100%");
+    });
+
+    test("no zoom on a small tile, a camera or my picture in the small window", async () => {
+      await watch();
+      expect(stage().querySelectorAll(".call-zoom__bar")).toHaveLength(1);
+      await click(within(stage()).getByRole("button", { name: "Fixar Ada para mim" }));
+      expect(stage().querySelector(".call-zoom__bar")).toBeNull();
+      await toEng();
+      expect(document.querySelector(".call-zoom__bar")).toBeNull();
+    });
+  });
+
+  test("the small window's channel and the names in the sidebar's call say themselves whole in their tips", async () => {
+    const state = withCall(seedState(), {}, [ADA_ID], ["u-joao"]);
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    await toEng();
+    await click(
+      within(document.querySelector<HTMLElement>("nav.sidebar") as HTMLElement).getByRole("link", { name: /general/ }),
+    );
+    expect(document.querySelector(".call-mini__who > b")?.getAttribute("title")).toBe("eng");
+    const names = [...document.querySelectorAll(".voice-roster__name")];
+    expect(names.length).toBeGreaterThan(1);
+    expect(names.map((n) => n.getAttribute("title"))).toEqual(names.map((n) => n.textContent));
+  });
+
   test("a strip with more tiles than it shows fades at the edge they are past", async () => {
     await open(withCall(seedState(), {}, [ADA_ID, ATLAS_ID]));
     await click(screen().getByRole("button", { name: "Entrar" }));
@@ -2608,7 +2755,11 @@ describe("which screen takes the stage's main place", () => {
     expect(main()).toBe(`a:${ADA_ID}`);
     await click(within(stage()).getByRole("button", { name: "Fixar Atlas para mim" }));
     expect(main()).toBe(`a:${ATLAS_ID}`);
-    await click(within(stage()).getByRole("button", { name: "Desafixar Atlas" }));
+    // Its picture zooms and moves under the mouse, so its menu is what lets it go.
+    const pinned = stage().querySelector("[data-call-identity][data-main] .ac-call-tile") as HTMLElement;
+    await act(async () => void fireEvent.contextMenu(pinned, { clientX: 40, clientY: 60 }));
+    await settle(4);
+    await click(screen().getByRole("menuitem", { name: "Desafixar" }));
     expect(main()).toBe(`a:${ADA_ID}`);
     await now({ [ADA_ID]: true, [ATLAS_ID]: true });
     expect(main()).toBe(`a:${ATLAS_ID}`);

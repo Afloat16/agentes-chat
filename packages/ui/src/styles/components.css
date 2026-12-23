@@ -17917,6 +17917,10 @@ html:not([data-pointer]) .ac-call-tile__pick:focus-visible {
 .ac-call-plate .ac-btn {
   color: inherit;
 }
+/* The off colours are the page's, unreadable on this plate. */
+.ac-call-plate .ac-btn:disabled {
+  opacity: 0.45;
+}
 @media (hover: hover) and (pointer: fine) {
   .ac-call-tile__actions {
     opacity: 0;
@@ -18163,10 +18167,10 @@ html:not([data-pointer]) .ac-call-tile__pick:focus-visible {
 .ac-voice-conn[data-state="connected"] .ac-voice-conn__signal {
   color: var(--ok);
 }
-.ac-voice-conn__signal[data-quality="fair"] {
+.ac-voice-conn[data-state="connected"] .ac-voice-conn__signal[data-quality="fair"] {
   color: var(--warn);
 }
-.ac-voice-conn__signal[data-quality="poor"] {
+.ac-voice-conn[data-state="connected"] .ac-voice-conn__signal[data-quality="poor"] {
   color: var(--danger);
 }
 /* The bars the connection doesn't reach, faint; none lit before it is measured or while it isn't up. */
@@ -18240,9 +18244,9 @@ html:not([data-pointer]) .ac-voice-conn__place:focus-visible {
   background: var(--plate);
 }
 
-/* The call's bar (CallControls): its start (the time), the toggles in the middle, leave at the end. Every
-   toggle beside the longest words for invite and leave (Russian) takes 635: narrower, those two keep only their icons,
-   or leave would drop to a row of its own, and under 400 the time goes. */
+/* The call's bar (CallControls): its start (the time), the toggles in the middle, leave at the end, always one row.
+   Too narrow for all of it with its words, it keeps the microphone, the camera and leave, the rest behind the ⋯; under
+   400 the time goes too. */
 .ac-call-controls {
   container: call-controls / inline-size;
 }
@@ -18251,16 +18255,11 @@ html:not([data-pointer]) .ac-voice-conn__place:focus-visible {
 .ac-call-controls--sm {
   container-type: normal;
 }
-.ac-call-controls--sm .ac-call-controls__row,
-.ac-call-controls--sm .ac-call-controls__main {
-  flex-wrap: nowrap;
-}
 .ac-call-controls--sm .ac-call-controls__start {
   min-width: 0;
 }
 .ac-call-controls__row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
@@ -18281,9 +18280,12 @@ html:not([data-pointer]) .ac-voice-conn__place:focus-visible {
 }
 .ac-call-controls__main {
   display: flex;
-  flex-wrap: wrap;
   justify-content: center;
   gap: var(--space-2);
+}
+/* The rest of the bar behind its ⋯, only where the bar is too narrow to show it. */
+.ac-call-controls__more {
+  display: none;
 }
 /* The camera and its chevron, one split control: the two buttons share a border, the chevron narrower. */
 .ac-call-controls__split {
@@ -18299,7 +18301,7 @@ html:not([data-pointer]) .ac-voice-conn__place:focus-visible {
   border-start-start-radius: 0;
   border-end-start-radius: 0;
 }
-.ac-call-controls .ac-btn[data-off] {
+.ac-call-controls :is(.ac-btn[data-off], .ac-call-controls__more[data-off] > .ac-btn) {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 14%, var(--raised));
 }
@@ -18319,6 +18321,12 @@ html:not([data-pointer]) .ac-voice-conn__place:focus-visible {
   .ac-call-controls__start,
   .ac-call-controls__end {
     flex: 0 0 auto;
+  }
+  .ac-call-controls__more {
+    display: flex;
+  }
+  .ac-call-controls__rest {
+    display: none;
   }
   .ac-call-controls__icon-narrow {
     width: var(--control-h-md);

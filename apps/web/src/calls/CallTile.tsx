@@ -56,6 +56,7 @@ import { useCallState, useCalls } from "./CallProvider";
 import { MemberCamera } from "./MemberCamera";
 import { useOfficeView } from "./office";
 import { useScreenControl } from "./screen-control";
+import { ZoomScreen } from "./ZoomScreen";
 
 /** An agent's computer on its tile: the screen viewer loads only when an agent shares. */
 const AgentScreen = lazy(() => import("./AgentScreen"));
@@ -374,6 +375,15 @@ export function CallTile({
   const sharing = showScreen || (showVideo && source === "screen");
   // The shared screen's width over its height, once its picture says it.
   const [shape, setShape] = useState<number | null>(null);
+  // Zoomed in where it is big enough to be read, for this person alone. In control, the presses and the wheel are the
+  // computer's.
+  const [zoomed, setZoomed] = useState(false);
+  const zoom = {
+    on: main && sharing && !plain && !control.mine,
+    label: `${name}, ${t("call.roster.screen")}`,
+    shape,
+    onZoomed: setZoomed,
+  };
   const readShape = (el: HTMLVideoElement) => {
     if (el.videoWidth && el.videoHeight) setShape(el.videoWidth / el.videoHeight);
   };
@@ -463,8 +473,9 @@ export function CallTile({
     handUp && member.activity !== "speaking" && member.activity !== "thinking" ? HAND_GAZE : gaze;
   const onMenu = joining || plain ? undefined : contextMenuHandler(menu);
   const pin = useContext(StagePin);
-  // In control, a press on the picture and every key are the computer's.
-  const pickable = pin && !joining && !plain && !control.mine;
+  // In control, a press on the picture and every key are the computer's. One that zooms takes its own presses: the
+  // tile's menu lets it go.
+  const pickable = pin && !joining && !plain && !control.mine && !zoom.on;
   const inControl = control.mine
     ? t(control.shared ? "call.control.shared" : "call.control.alone")
     : control.by === account.user.id
@@ -580,16 +591,21 @@ export function CallTile({
         }
         video={
           showVideo ? (
-            <video
-              ref={video}
-              autoPlay
-              playsInline
-              muted
-              data-screen={source === "screen" || undefined}
-              // On its first picture, and as the shared window changes size.
-              onLoadedMetadata={(e) => readShape(e.currentTarget)}
-              onResize={(e) => readShape(e.currentTarget)}
-            />
+            // Around a camera and a small tile too, off: a video in another box is a new one, black until it plays.
+            <ZoomScreen {...zoom}>
+              <video
+                ref={video}
+                autoPlay
+                playsInline
+                muted
+                data-screen={source === "screen" || undefined}
+                // The media sends it at its full size (`layerFor`).
+                data-zoomed={zoomed || undefined}
+                // On its first picture, and as the shared window changes size.
+                onLoadedMetadata={(e) => readShape(e.currentTarget)}
+                onResize={(e) => readShape(e.currentTarget)}
+              />
+            </ZoomScreen>
           ) : agentScreen || camera ? (
             // Its screen stays mounted (laid out, out of sight) while it can't show, so it keeps trying; the camera
             // stays in front until it does. Always this one box, whichever shows: a screen mounted again connects again.
@@ -597,7 +613,7 @@ export function CallTile({
               {agentCamera}
               {screen && (
                 <div className="call-tile-stack__screen" data-behind={!showScreen || undefined}>
-                  {screen}
+                  <ZoomScreen {...zoom}>{screen}</ZoomScreen>
                 </div>
               )}
             </div>

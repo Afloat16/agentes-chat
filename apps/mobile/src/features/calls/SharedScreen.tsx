@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { INACTIVE_GRACE_MS, useAppActive } from "@/lib/useAppActive";
-import { LineIcon, PictureEdge, PressScale, Text, useTheme } from "@/ui";
+import { LineIcon, PictureEdge, Text, useTheme } from "@/ui";
 import { SPACE } from "@/ui/rhythm";
 import { Cover } from "../computer/Cover";
 import { ScreenWatch } from "../computer/ScreenWatch";
@@ -13,12 +13,13 @@ import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { chipText, type Tile } from "./logic";
 import { CallVideo } from "./parts";
 import { videoOf } from "./session";
+import { ZoomScreen } from "./ZoomScreen";
 
 const RADIUS = SPACE[3];
 
 /**
  * A screen shared in the call, in the stage's main place: whole and in its own shape, with who shares it under the
- * picture, never on it. An agent's is its computer's live view, which a tap opens; it says to the stage when its picture
+ * picture, never on it. It zooms for this person alone. An agent's is its computer's live view, which a tap opens; it says to the stage when its picture
  * is up (`onLive`), and that this person can't watch it (`onGone`). `opening`: not in the main place yet, it opens over
  * the same room out of sight and out of reach, so its picture is there the moment it shows.
  */
@@ -50,6 +51,7 @@ export function SharedScreen({
   const [words, setWords] = useState(0);
   const [shape, setShape] = useState(DEFAULT_DESKTOP.width / DEFAULT_DESKTOP.height);
   const width = Math.max(0, Math.floor(Math.min(room.width, (room.height - words) * shape)));
+  const size = { width, height: width / shape };
   return (
     <View
       style={opening ? styles.opening : styles.room}
@@ -60,7 +62,12 @@ export function SharedScreen({
     >
       <View style={[styles.picture, { width, aspectRatio: shape, backgroundColor: colors.sunken }]}>
         {tile.kind === "agent" ? (
-          <>
+          <ZoomScreen
+            size={size}
+            shape={shape}
+            label={t("mobile.phoneCall.watchScreen", { name })}
+            onPress={() => onWatch(tile.id)}
+          >
             <ScreenWatch
               agentId={tile.id}
               connect={front && focused}
@@ -72,16 +79,12 @@ export function SharedScreen({
               radius={RADIUS}
               style={{ width }}
             />
-            <PressScale
-              onPress={() => onWatch(tile.id)}
-              accessibilityRole="button"
-              accessibilityLabel={t("mobile.phoneCall.watchScreen", { name })}
-              style={StyleSheet.absoluteFill}
-            />
-          </>
+          </ZoomScreen>
         ) : (
           <>
-            <CallVideo identity={tile.identity} name="screen" width={width} onShape={setShape} />
+            <ZoomScreen size={size} shape={shape} label={`${name}, ${t("call.roster.screen")}`}>
+              <CallVideo identity={tile.identity} name="screen" width={width} onShape={setShape} />
+            </ZoomScreen>
             <PictureEdge radius={RADIUS} />
             {videoOf(tile.identity, "screen") ? null : <Cover fill spinner text={t("devices.screen.opening")} />}
           </>

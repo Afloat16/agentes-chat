@@ -269,6 +269,36 @@ describe("control of an agent's computer in a call", () => {
     expect(offers("Assumir o controle")).toBe(true);
   });
 
+  test("zoomed in, taking control shows it whole and gives every press and wheel to the computer; watched, it zooms", async () => {
+    const t = await inCall();
+    await connected();
+    const zoomed = () => tile().querySelector<HTMLElement>(".call-zoom__view")?.style.transform;
+    const zoom = async () => {
+      const picture = within(tile()).getByRole("group", { name: "Ada, Compartilhando a tela" });
+      await act(async () => void fireEvent.doubleClick(picture));
+      await settle(2);
+    };
+    await zoom();
+    expect(zoomed()).toContain("scale(2)");
+    const streams = t.screens.length;
+    await zoom();
+    await zoom();
+    // The picture moves in its box, never opened again for it.
+    expect(t.screens).toHaveLength(streams);
+    await click(button("Assumir o controle") as HTMLElement);
+    await t.controlledBy(ME);
+    await connected();
+    expect(zoomed()).toBe("");
+    expect(tile().querySelector(".call-zoom__stage, .call-zoom__bar")).toBeNull();
+    // In someone else's hands it is watched, so it zooms.
+    await click(button("Devolver") as HTMLElement);
+    await t.controlledBy(null);
+    await t.controlledBy(JOAO);
+    await connected();
+    await zoom();
+    expect(zoomed()).toContain("scale(2)");
+  });
+
   test("handed back with the agent's pointer over it, the screen keeps its shape: the face on its tag is no screen", async () => {
     const t = await inCall();
     await t.agentPoints({ x: 640, y: 450, width: 1280, height: 900, act: "click" });

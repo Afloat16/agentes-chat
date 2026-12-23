@@ -1,10 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { setupDom } from "../testing/dom";
 
 setupDom();
 
-import { fireEvent, render, within } from "@testing-library/react";
-import { Avatar, CallControls, CallTile, CallTileSky, PictureTile, VoiceLevel } from "../src";
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import { Avatar, CallControls, CallTile, CallTileSky, PictureTile, VoiceConnection, VoiceLevel } from "../src";
 import { workAuraColors } from "../src/agent/aura";
 import { callTileSkyOptions } from "../src/components/CallTileSky";
 import { RIPPLE_FACE_V, type RippleMode, ringsShown, ripplesField, ripplesMotes } from "../src/sky/ripples";
@@ -18,6 +18,7 @@ const words = {
   leave: "Leave",
 };
 const noop = () => {};
+afterEach(cleanup);
 
 describe("CallControls", () => {
   test("each toggle keeps its words and says its state with aria-pressed", () => {
@@ -79,6 +80,62 @@ describe("CallControls", () => {
       expect((b as HTMLButtonElement).disabled).toBe(b.getAttribute("aria-label") !== words.leave);
   });
 
+  test("a narrow bar's ⋯ holds everything but the microphone, the camera and leave, each saying whether it is on", async () => {
+    const ran: string[] = [];
+    const { container } = render(
+      <CallControls
+        words={{ ...words, hand: "Raise your hand", deafen: "Mute what you hear", record: "Record" }}
+        muted={false}
+        onMute={noop}
+        cameraOff
+        onCamera={noop}
+        sharing={false}
+        onShare={() => ran.push("share")}
+        captions
+        onCaptions={noop}
+        hand={false}
+        onHand={noop}
+        deafened
+        onDeafen={noop}
+        recording="off"
+        onRecord={() => ran.push("record")}
+        onInvite={() => ran.push("invite")}
+        onLeave={noop}
+      />,
+    );
+    const row = container.querySelector(".ac-call-controls__row");
+    const more = within(container).getByRole("button", { name: "More options" });
+    expect(more.closest(".ac-call-controls__more")?.hasAttribute("data-off")).toBe(true);
+    // What a narrow bar keeps in sight, in this order: leave always last.
+    const kept = [...(row?.querySelectorAll("button") ?? [])]
+      .filter((b) => !b.classList.contains("ac-call-controls__rest"))
+      .map((b) => b.getAttribute("aria-label"));
+    expect(kept).toEqual(["Mute", "Turn off camera", "More options", "Leave"]);
+    const open = async () => {
+      await act(async () => void fireEvent.keyDown(more, { key: "Enter" }));
+      return within(document.body).getByRole("menu");
+    };
+    let menu = await open();
+    expect(
+      [...menu.querySelectorAll("[role^=menuitem]")].map((i) => [i.textContent, i.getAttribute("aria-checked")]),
+    ).toEqual([
+      ["Share your screen", "false"],
+      ["Raise your hand", "false"],
+      ["Captions", "true"],
+      ["Mute what you hear", "true"],
+      ["Record", null],
+      ["Invite an agent", null],
+    ]);
+    await act(
+      async () => void fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Share your screen" })),
+    );
+    menu = await open();
+    await act(async () => void fireEvent.click(within(menu).getByRole("menuitem", { name: "Record" })));
+    menu = await open();
+    await act(async () => void fireEvent.click(within(menu).getByRole("menuitem", { name: "Invite an agent" })));
+    expect(ran).toEqual(["share", "record", "invite"]);
+  });
+
   test("a bar's controls (sm): icons only, each named in its tip, what comes after leave in the same row", () => {
     const { container } = render(
       <CallControls
@@ -96,6 +153,48 @@ describe("CallControls", () => {
       expect(row?.contains(within(container).getByRole("button", { name }))).toBe(true);
     expect(container.querySelector(".ac-btn__label")).toBeNull();
     expect(within(container).getByRole("button", { name: "Leave" }).getAttribute("title")).toBe("Leave");
+    expect(within(container).queryByRole("button", { name: "More options" })).toBeNull();
+  });
+});
+
+describe("VoiceConnection's bars", () => {
+  test("green, amber or red by how good the connection is: no plainer rule wins over the quality's own", async () => {
+    const css = (await Bun.file(new URL("../src/styles/components.css", import.meta.url)).text()).replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
+    const sheet = document.createElement("style");
+    sheet.textContent = [...css.matchAll(/([^{}]*\.ac-voice-conn__signal[^{}]*)\{([^{}]*)\}/g)]
+      .map(([, selector, body]) => `${selector?.trim()} { ${body?.match(/(?<![\w-])color: [^;]+;/)?.[0] ?? ""} }`)
+      .join("\n")
+      .replace(
+        /var\(--(\w+)\)/g,
+        (_, name) => ({ ok: "green", warn: "orange", danger: "red" })[name as string] ?? "gray",
+      );
+    document.head.append(sheet);
+    const color = (quality: "good" | "fair" | "poor", state: "connected" | "reconnecting" = "connected") => {
+      const { container } = render(
+        <VoiceConnection
+          card
+          label="In the call"
+          state={state}
+          stateText="Connected"
+          quality={quality}
+          qualityText={quality}
+          place="eng"
+          placeLabel="Open the call"
+          onPlace={noop}
+          leaveLabel="Leave"
+          onLeave={noop}
+        />,
+      );
+      return getComputedStyle(container.querySelector(".ac-voice-conn__signal") as Element).color;
+    };
+    try {
+      expect([color("good"), color("fair"), color("poor")]).toEqual(["green", "orange", "red"]);
+    } finally {
+      sheet.remove();
+    }
   });
 });
 

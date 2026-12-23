@@ -405,6 +405,81 @@
   visibility: hidden;
 }
 
+/* A shared screen the person watching zooms in on (`ZoomScreen`): the picture moves inside this box, which clips it and
+   never changes size, so nothing beside it moves. */
+.call-zoom {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.call-zoom__view {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  transform-origin: 0 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .call-zoom__view[data-animate] {
+    transition: transform 0.2s var(--out);
+  }
+}
+.call-zoom__view > * {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.call-zoom__view > [data-screen] {
+  object-position: top;
+}
+.call-zoom__stage {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  user-select: none;
+}
+.call-zoom[data-zoomed] > .call-zoom__stage {
+  cursor: grab;
+}
+.call-zoom > .call-zoom__stage[data-dragging] {
+  cursor: grabbing;
+}
+html:not([data-pointer]) .call-zoom__stage:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+/* Its one control, on the tiles' dark plate made solid (a shared page's words would read through its own): seen on
+   hover, on the keyboard's focus and while zoomed. */
+.call-zoom__bar {
+  background: var(--screen-bg);
+  position: absolute;
+  inset: auto auto var(--space-2) 50%;
+  translate: -50% 0;
+  z-index: var(--z-raised);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease-out;
+}
+.call-zoom[data-zoomed] > .call-zoom__bar,
+html:not([data-pointer]) .call-zoom:focus-within > .call-zoom__bar {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: hover) {
+  .call-zoom:hover > .call-zoom__bar {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.call-zoom__level {
+  min-width: 5ch;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
 /* An agent's computer on its tile: the screen in its own shape, filling the tile from its top (the whole of it on the
    main tile, which has its shape). Laid over the tile, so nothing else the live view holds can push it. */
 .call-agent-screen {
@@ -647,7 +722,12 @@
   font-size: var(--text-sm);
   line-height: var(--space-4);
   color: var(--ink);
-  overflow-wrap: anywhere;
+}
+/* One line, the whole name in its tip: more would squeeze the faces out of the small window. */
+.call-mini__who > b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Pop out and back to the call, quiet in the window's top corner over the faces, on the tiles' own label plate. */
@@ -657,6 +737,7 @@
   right: calc(var(--mini-pad) + var(--space-2));
   z-index: var(--z-lifted);
   display: flex;
+  gap: var(--space-2);
 }
 
 /* The microphone's warning over the foot of the faces, taking no height from them: the bar has no room for its words. */
@@ -963,19 +1044,12 @@
   display: flex;
 }
 
-/* A name too long to share its line with the marks takes the line, and the marks wrap under it at the end. */
 .voice-roster__line {
   flex: 1;
   min-width: 0;
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
   column-gap: var(--space-2);
-}
-
-.voice-roster__name {
-  max-width: 100%;
-  overflow-wrap: anywhere;
 }
 
 /* The marks at the row's end, on the name's first line like the face. */
