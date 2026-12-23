@@ -8845,7 +8845,7 @@
     },
     "gitlab_git_write": {
       "label": "推送分支（git push）",
-      "description": "将提交推送到 agentes/{agent}/… 分支：绝不推送到默认分支，不强制推送，不推送标签。删除分支和推送到他人的分支需要先审批。"
+      "description": "将提交推送到 agentes/{agent}/… 分支：绝不推送到默认分支，不强制推送，不推送标签。删除分支和推送到他人的分支需要先审批，除非智能体设为“从不询问”。"
     },
     "gitlab_pr_write": {
       "label": "创建 Merge request",
@@ -8857,7 +8857,7 @@
     },
     "bitbucket_git_write": {
       "label": "推送分支（git push）",
-      "description": "将提交推送到 agentes/{agent}/… 分支：绝不推送到默认分支，不强制推送，不推送标签。删除分支和推送到他人的分支需要先审批。"
+      "description": "将提交推送到 agentes/{agent}/… 分支：绝不推送到默认分支，不强制推送，不推送标签。删除分支和推送到他人的分支需要先审批，除非智能体设为“从不询问”。"
     },
     "bitbucket_pr_write": {
       "label": "创建 Pull Request",
@@ -8869,7 +8869,7 @@
     },
     "git_git_write": {
       "label": "推送分支（git push）",
-      "description": "将提交推送到 agentes/{agent}/… 分支：绝不推送到默认分支，不强制推送，不推送标签。删除分支和推送到他人的分支需要先审批。"
+      "description": "将提交推送到 agentes/{agent}/… 分支：绝不推送到默认分支，不强制推送，不推送标签。推送到他人的分支需要先审批，除非智能体设为“从不询问”。"
     },
     "github_git_read": {
       "label": "克隆仓库（git）",
@@ -8877,7 +8877,7 @@
     },
     "github_git_write": {
       "label": "推送分支（git push）",
-      "description": "将提交推送到 agentes/{agent}/… 分支：绝不推送到默认分支，不强制推送，不推送标签。删除分支和推送到他人的分支需要先审批。"
+      "description": "将提交推送到 agentes/{agent}/… 分支：绝不推送到默认分支，不强制推送，不推送标签。删除分支和推送到他人的分支需要先审批，除非智能体设为“从不询问”。"
     },
     "telegram_messages_read": {
       "label": "读取消息",
@@ -21132,7 +21132,7 @@
         "testingOnPhone": "在手机上测试了",
         "waitingForDevice": "等待了设备",
         "readingDashboards": "查看了仪表盘",
-        "pushingBranch": "请求发送代码",
+        "pushingBranch": "准备了发送代码",
         "deletingBranches": "删除了分支",
         "postingMessage": "发布了一条消息",
         "sendingDm": "发送了一条私信",
@@ -21272,7 +21272,7 @@
       "testingOnPhone": "在手机上测试",
       "waitingForDevice": "等待设备",
       "readingDashboards": "查看仪表盘",
-      "pushingBranch": "请求发送代码",
+      "pushingBranch": "准备发送代码",
       "deletingBranches": "删除分支",
       "postingMessage": "发布消息",
       "sendingDm": "发送私信",

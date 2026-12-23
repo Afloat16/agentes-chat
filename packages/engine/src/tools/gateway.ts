@@ -295,8 +295,8 @@ export async function rememberKinds(
  * Why `rememberKinds` keeps nothing for this call, which its card says beside the faint "Aprovar sempre" (ADR 0273,
  * addendum of 2026-12-16); null when it keeps a kind. What a person can change or should know comes first: the agent
  * always asks (`level`), a mailbox's tool (`mail`), a run a webhook or an integration app fed (`outside`), a tool whose
- * job is asking (`asked`, unless it is kept by its target); `once` for the rest (no run behind it, an agent that never
- * asks, a push with no one branch to keep).
+ * job is asking (`asked`); `once` for the rest (no run behind it, an agent that never asks, a push with no one branch
+ * to keep).
  */
 export function alwaysOffAt(
   tool: ToolDefinition,
@@ -342,17 +342,18 @@ export function cardOffers(
 
 /** Our own tools whose job is asking a person: the agent chose to ask, so one that never asks still does. */
 const ASKING_TOOLS = new Set(["request_approval", REQUEST_PERMISSION_TOOL, "send_feedback", "request_public_link"]);
-export const asksByChoice = (tool: Pick<ToolDefinition, "name" | "scope" | "connectionId">) =>
-  tool.connectionId ? gitVerbOf(tool) === "request_branch_push" : ASKING_TOOLS.has(tool.name);
+export const asksByChoice = (tool: Pick<ToolDefinition, "name" | "connectionId">) =>
+  !tool.connectionId && ASKING_TOOLS.has(tool.name);
 
 /**
  * "Nunca perguntar" (`agents.approvals_level` = `never`, ADR 0173 as amended 2026-11-12): whether a call of this tool
  * runs without any card, on every run that has one (a person's, the agent's own, a routine's, one a routine's reading
  * feeds). Everything the agent may already use: merge, deploy, rollback, a tool that runs whatever its arguments say,
- * someone's mailbox, a command the computer holds, a workspace where every command asks. Only our tools whose job is
- * asking keep their card. It is the one place that says so: the call, the listing, a held command and the autonomy
- * brakes all read it. It lifts asking and nothing else: the policy's refusals, scopes, a tool turned off, the budget
- * and the tools' own checks all come before or apart from it. A call outside a run (a mission task's) has no level.
+ * someone's mailbox, a push to someone else's branch, a command the computer holds, a workspace where every command
+ * asks. Only our tools whose job is asking keep their card. It is the one place that says so: the call, the listing, a
+ * held command and the autonomy brakes all read it. It lifts asking and nothing else: the policy's refusals, scopes, a
+ * tool turned off, the budget and the tools' own checks all come before or apart from it. A call outside a run (a
+ * mission task's) has no level.
  */
 export function unaskedAtNever(level: ApprovalsLevel, tool: ToolDefinition, authority: RunAuthority | null): boolean {
   return level === "never" && authority !== null && !asksByChoice(tool) && !outsideWrite(authority, tool);
@@ -400,14 +401,13 @@ export function readsSqlOnly(a: Pick<Approval, "approveAlways">): boolean {
  * Whether a waiting call may be approved together with others in one tap, as far as its row tells. It errs towards
  * leaving a call on its own card: only a connected app's named action passes, or SQL proven read-only (`readsSqlOnly`).
  * Never one that is high risk, sends, posts, deletes or pays by any word of its name, runs whatever its input says
- * (Composio's executor too: nothing vouches for the actions its input names), asks by choice, or names who decides
+ * (Composio's executor too: nothing vouches for the actions its input names), or names who decides
  * (`request_approval`, someone's mailbox). Our own tools stay out whole: a command on the agent's computer, its
  * browser, the workspace's people, keys and settings. A row does not say why its call asked, so a name is never
  * enough: the connection has its say after this (`routineIds` in `approvals.ts`).
  */
 export function routineCall(a: AskedCall): boolean {
   if (!a.connectionId || a.approvers || a.scope.startsWith("mail:")) return false;
-  if (asksByChoice({ name: a.tool, scope: a.scope, connectionId: a.connectionId })) return false;
   if (readsSqlOnly(a)) return true;
   // At the level that asks for some things (the only one that offers a kind to keep), a person's run asks a
   // connected app's call only when the tool is marked to ask.

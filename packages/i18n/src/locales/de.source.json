@@ -22263,7 +22263,7 @@
     "value": "Push branches (git push)"
   },
   "scopes.gitlab_git_write.description": {
-    "value": "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first."
+    "value": "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first, unless the agent never asks."
   },
   "scopes.gitlab_pr_write.label": {
     "value": "Open merge requests"
@@ -22281,7 +22281,7 @@
     "value": "Push branches (git push)"
   },
   "scopes.bitbucket_git_write.description": {
-    "value": "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first."
+    "value": "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first, unless the agent never asks."
   },
   "scopes.bitbucket_pr_write.label": {
     "value": "Open pull requests"
@@ -22299,7 +22299,7 @@
     "value": "Push branches (git push)"
   },
   "scopes.git_git_write.description": {
-    "value": "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Pushing to someone else's branch asks for approval first."
+    "value": "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Pushing to someone else's branch asks for approval first, unless the agent never asks."
   },
   "scopes.github_git_read.label": {
     "value": "Clone repositories (git)"
@@ -22311,7 +22311,7 @@
     "value": "Push branches (git push)"
   },
   "scopes.github_git_write.description": {
-    "value": "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first."
+    "value": "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first, unless the agent never asks."
   },
   "scopes.telegram_messages_read.label": {
     "value": "Read messages"
@@ -53227,7 +53227,7 @@
     "value": "Looked at the dashboards"
   },
   "chat.work.step.pushingBranch": {
-    "value": "Asked to send code"
+    "value": "Prepared to send code"
   },
   "chat.work.step.deletingBranches": {
     "value": "Deleted branches"
@@ -53638,7 +53638,7 @@
     "value": "looking at the dashboards"
   },
   "chat.activity.pushingBranch": {
-    "value": "asking to send code"
+    "value": "preparing to send code"
   },
   "chat.activity.deletingBranches": {
     "value": "deleting branches"

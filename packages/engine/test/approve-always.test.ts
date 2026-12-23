@@ -1056,7 +1056,7 @@ describe("why Aprovar sempre is off", () => {
       ["asked on purpose, never asks", asking, {}, person, "never", "asked"],
       ["a push kept by its branch", push, branch, person, "risky", null],
       ["a push with no branch to keep", push, { repo: "acme/app" }, person, "risky", "once"],
-      ["a push asked by an agent that never asks", push, branch, person, "never", "asked"],
+      ["a push asked by an agent that never asks", push, branch, person, "never", "once"],
     ];
     const seen = await Promise.all(
       cases.map(async ([what, t, input, authority, level]) => {

@@ -9112,7 +9112,7 @@
     },
     "gitlab_git_write": {
       "label": "Dal gönderme (git push)",
-      "description": "agentes/{agent}/… dallarına commit gönderme: asla varsayılan dala değil, force push yok, etiket yok. Dal silmek ve başkasının dalına göndermek önce onay ister."
+      "description": "agentes/{agent}/… dallarına commit gönderme: asla varsayılan dala değil, force push yok, etiket yok. Dal silmek ve başkasının dalına göndermek, ajan hiç sormayacak şekilde ayarlanmadıkça önce onay ister."
     },
     "gitlab_pr_write": {
       "label": "Merge request açma",
@@ -9124,7 +9124,7 @@
     },
     "bitbucket_git_write": {
       "label": "Dal gönderme (git push)",
-      "description": "agentes/{agent}/… dallarına commit gönderme: asla varsayılan dala değil, force push yok, etiket yok. Dal silmek ve başkasının dalına göndermek önce onay ister."
+      "description": "agentes/{agent}/… dallarına commit gönderme: asla varsayılan dala değil, force push yok, etiket yok. Dal silmek ve başkasının dalına göndermek, ajan hiç sormayacak şekilde ayarlanmadıkça önce onay ister."
     },
     "bitbucket_pr_write": {
       "label": "Pull request açma",
@@ -9136,7 +9136,7 @@
     },
     "git_git_write": {
       "label": "Dal gönderme (git push)",
-      "description": "agentes/{agent}/… dallarına commit gönderme: asla varsayılan dala değil, force push yok, etiket yok. Dal silmek ve başkasının dalına göndermek önce onay ister."
+      "description": "agentes/{agent}/… dallarına commit gönderme: asla varsayılan dala değil, force push yok, etiket yok. Başkasının dalına göndermek, ajan hiç sormayacak şekilde ayarlanmadıkça önce onay ister."
     },
     "github_git_read": {
       "label": "Depo klonlama (git)",
@@ -9144,7 +9144,7 @@
     },
     "github_git_write": {
       "label": "Dal gönderme (git push)",
-      "description": "agentes/{agent}/… dallarına commit gönderme: asla varsayılan dala değil, force push yok, etiket yok. Dal silmek ve başkasının dalına göndermek önce onay ister."
+      "description": "agentes/{agent}/… dallarına commit gönderme: asla varsayılan dala değil, force push yok, etiket yok. Dal silmek ve başkasının dalına göndermek, ajan hiç sormayacak şekilde ayarlanmadıkça önce onay ister."
     },
     "telegram_messages_read": {
       "label": "Mesajları okuma",
@@ -21693,7 +21693,7 @@
         "testingOnPhone": "Telefonda test etti",
         "waitingForDevice": "Bir cihazı bekledi",
         "readingDashboards": "Panolara baktı",
-        "pushingBranch": "Kod göndermek için izin istedi",
+        "pushingBranch": "Kod göndermeyi hazırladı",
         "deletingBranches": "Dalları sildi",
         "postingMessage": "Bir mesaj paylaştı",
         "sendingDm": "Doğrudan mesaj gönderdi",
@@ -21833,7 +21833,7 @@
       "testingOnPhone": "telefonda test ediyor",
       "waitingForDevice": "bir cihazı bekliyor",
       "readingDashboards": "panolara bakıyor",
-      "pushingBranch": "kod göndermek için izin istiyor",
+      "pushingBranch": "kod göndermeyi hazırlıyor",
       "deletingBranches": "dalları siliyor",
       "postingMessage": "bir mesaj paylaşıyor",
       "sendingDm": "doğrudan mesaj gönderiyor",

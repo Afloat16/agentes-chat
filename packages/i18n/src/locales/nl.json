@@ -9199,7 +9199,7 @@
     },
     "gitlab_git_write": {
       "label": "Branches pushen (git push)",
-      "description": "Commits pushen naar agentes/{agent}/…-branches: nooit naar de standaardbranch, geen force push, geen tags. Branches verwijderen en naar de branch van iemand anders pushen vragen eerst om goedkeuring."
+      "description": "Commits pushen naar agentes/{agent}/…-branches: nooit naar de standaardbranch, geen force push, geen tags. Branches verwijderen en naar de branch van iemand anders pushen vragen eerst om goedkeuring, tenzij de agent nooit vraagt."
     },
     "gitlab_pr_write": {
       "label": "Merge requests openen",
@@ -9211,7 +9211,7 @@
     },
     "bitbucket_git_write": {
       "label": "Branches pushen (git push)",
-      "description": "Commits pushen naar agentes/{agent}/…-branches: nooit naar de standaardbranch, geen force push, geen tags. Branches verwijderen en naar de branch van iemand anders pushen vragen eerst om goedkeuring."
+      "description": "Commits pushen naar agentes/{agent}/…-branches: nooit naar de standaardbranch, geen force push, geen tags. Branches verwijderen en naar de branch van iemand anders pushen vragen eerst om goedkeuring, tenzij de agent nooit vraagt."
     },
     "bitbucket_pr_write": {
       "label": "Pull requests openen",
@@ -9223,7 +9223,7 @@
     },
     "git_git_write": {
       "label": "Branches pushen (git push)",
-      "description": "Commits pushen naar agentes/{agent}/…-branches: nooit naar de standaardbranch, geen force push, geen tags. Branches verwijderen en naar de branch van iemand anders pushen vragen eerst om goedkeuring."
+      "description": "Commits pushen naar agentes/{agent}/…-branches: nooit naar de standaardbranch, geen force push, geen tags. Naar de branch van iemand anders pushen vraagt eerst om goedkeuring, tenzij de agent nooit vraagt."
     },
     "github_git_read": {
       "label": "Repositories klonen (git)",
@@ -9231,7 +9231,7 @@
     },
     "github_git_write": {
       "label": "Branches pushen (git push)",
-      "description": "Commits pushen naar agentes/{agent}/…-branches: nooit naar de standaardbranch, geen force push, geen tags. Branches verwijderen en naar de branch van iemand anders pushen vragen eerst om goedkeuring."
+      "description": "Commits pushen naar agentes/{agent}/…-branches: nooit naar de standaardbranch, geen force push, geen tags. Branches verwijderen en naar de branch van iemand anders pushen vragen eerst om goedkeuring, tenzij de agent nooit vraagt."
     },
     "telegram_messages_read": {
       "label": "Berichten lezen",
@@ -21847,7 +21847,7 @@
         "testingOnPhone": "Op een telefoon getest",
         "waitingForDevice": "Op een apparaat gewacht",
         "readingDashboards": "De dashboards bekeken",
-        "pushingBranch": "Gevraagd om code te versturen",
+        "pushingBranch": "Het versturen van code voorbereid",
         "deletingBranches": "Branches verwijderd",
         "postingMessage": "Een bericht geplaatst",
         "sendingDm": "Een direct bericht verstuurd",
@@ -21987,7 +21987,7 @@
       "testingOnPhone": "op een telefoon aan het testen",
       "waitingForDevice": "op een apparaat aan het wachten",
       "readingDashboards": "de dashboards aan het bekijken",
-      "pushingBranch": "aan het vragen om code te versturen",
+      "pushingBranch": "het versturen van code aan het voorbereiden",
       "deletingBranches": "branches aan het verwijderen",
       "postingMessage": "een bericht aan het plaatsen",
       "sendingDm": "een direct bericht aan het versturen",

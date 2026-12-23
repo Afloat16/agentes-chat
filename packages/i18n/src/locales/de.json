@@ -9166,7 +9166,7 @@
     },
     "gitlab_git_write": {
       "label": "Branches pushen (git push)",
-      "description": "Commits auf Branches agentes/{agent}/… pushen: nie auf den Standard-Branch, kein Force-Push, keine Tags. Branches löschen und auf den Branch einer anderen Person pushen fragt zuerst nach Freigabe."
+      "description": "Commits auf Branches agentes/{agent}/… pushen: nie auf den Standard-Branch, kein Force-Push, keine Tags. Branches löschen und auf den Branch einer anderen Person pushen fragt zuerst nach Freigabe, außer der Agent fragt nie."
     },
     "gitlab_pr_write": {
       "label": "Merge requests öffnen",
@@ -9178,7 +9178,7 @@
     },
     "bitbucket_git_write": {
       "label": "Branches pushen (git push)",
-      "description": "Commits auf Branches agentes/{agent}/… pushen: nie auf den Standard-Branch, kein Force-Push, keine Tags. Branches löschen und auf den Branch einer anderen Person pushen fragt zuerst nach Freigabe."
+      "description": "Commits auf Branches agentes/{agent}/… pushen: nie auf den Standard-Branch, kein Force-Push, keine Tags. Branches löschen und auf den Branch einer anderen Person pushen fragt zuerst nach Freigabe, außer der Agent fragt nie."
     },
     "bitbucket_pr_write": {
       "label": "Pull Requests öffnen",
@@ -9190,7 +9190,7 @@
     },
     "git_git_write": {
       "label": "Branches pushen (git push)",
-      "description": "Commits auf Branches agentes/{agent}/… pushen: nie auf den Standard-Branch, kein Force-Push, keine Tags. Branches löschen und auf den Branch einer anderen Person pushen fragt zuerst nach Freigabe."
+      "description": "Commits auf Branches agentes/{agent}/… pushen: nie auf den Standard-Branch, kein Force-Push, keine Tags. Auf den Branch einer anderen Person pushen fragt zuerst nach Freigabe, außer der Agent fragt nie."
     },
     "github_git_read": {
       "label": "Repositorys klonen (git)",
@@ -9198,7 +9198,7 @@
     },
     "github_git_write": {
       "label": "Branches pushen (git push)",
-      "description": "Commits auf Branches agentes/{agent}/… pushen: nie auf den Standard-Branch, kein Force-Push, keine Tags. Branches löschen und auf den Branch einer anderen Person pushen fragt zuerst nach Freigabe."
+      "description": "Commits auf Branches agentes/{agent}/… pushen: nie auf den Standard-Branch, kein Force-Push, keine Tags. Branches löschen und auf den Branch einer anderen Person pushen fragt zuerst nach Freigabe, außer der Agent fragt nie."
     },
     "telegram_messages_read": {
       "label": "Nachrichten lesen",
@@ -21776,7 +21776,7 @@
         "testingOnPhone": "Auf einem Handy getestet",
         "waitingForDevice": "Auf ein Gerät gewartet",
         "readingDashboards": "Die Dashboards angesehen",
-        "pushingBranch": "Um das Senden von Code gebeten",
+        "pushingBranch": "Das Senden von Code vorbereitet",
         "deletingBranches": "Branches gelöscht",
         "postingMessage": "Eine Nachricht gepostet",
         "sendingDm": "Eine Direktnachricht gesendet",
@@ -21916,7 +21916,7 @@
       "testingOnPhone": "Testen auf einem Handy",
       "waitingForDevice": "Warten auf ein Gerät",
       "readingDashboards": "Ansehen der Dashboards",
-      "pushingBranch": "Bitten um das Senden von Code",
+      "pushingBranch": "Vorbereiten des Sendens von Code",
       "deletingBranches": "Löschen von Branches",
       "postingMessage": "Posten einer Nachricht",
       "sendingDm": "Senden einer Direktnachricht",

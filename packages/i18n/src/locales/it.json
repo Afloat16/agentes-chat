@@ -9498,7 +9498,7 @@
     },
     "gitlab_git_write": {
       "label": "Fare push di branch (git push)",
-      "description": "Fare push di commit sui branch agentes/{agent}/…: mai sul branch predefinito, niente force push, niente tag. Eliminare branch e fare push sul branch di qualcun altro chiedono prima l'approvazione."
+      "description": "Fare push di commit sui branch agentes/{agent}/…: mai sul branch predefinito, niente force push, niente tag. Eliminare branch e fare push sul branch di qualcun altro chiedono prima l'approvazione, a meno che l'agente non chieda mai."
     },
     "gitlab_pr_write": {
       "label": "Aprire merge request",
@@ -9510,7 +9510,7 @@
     },
     "bitbucket_git_write": {
       "label": "Fare push di branch (git push)",
-      "description": "Fare push di commit sui branch agentes/{agent}/…: mai sul branch predefinito, niente force push, niente tag. Eliminare branch e fare push sul branch di qualcun altro chiedono prima l'approvazione."
+      "description": "Fare push di commit sui branch agentes/{agent}/…: mai sul branch predefinito, niente force push, niente tag. Eliminare branch e fare push sul branch di qualcun altro chiedono prima l'approvazione, a meno che l'agente non chieda mai."
     },
     "bitbucket_pr_write": {
       "label": "Aprire pull request",
@@ -9522,7 +9522,7 @@
     },
     "git_git_write": {
       "label": "Fare push di branch (git push)",
-      "description": "Fare push di commit sui branch agentes/{agent}/…: mai sul branch predefinito, niente force push, niente tag. Eliminare branch e fare push sul branch di qualcun altro chiedono prima l'approvazione."
+      "description": "Fare push di commit sui branch agentes/{agent}/…: mai sul branch predefinito, niente force push, niente tag. Fare push sul branch di qualcun altro chiede prima l'approvazione, a meno che l'agente non chieda mai."
     },
     "github_git_read": {
       "label": "Clonare repository (git)",
@@ -9530,7 +9530,7 @@
     },
     "github_git_write": {
       "label": "Fare push di branch (git push)",
-      "description": "Fare push di commit sui branch agentes/{agent}/…: mai sul branch predefinito, niente force push, niente tag. Eliminare branch e fare push sul branch di qualcun altro chiedono prima l'approvazione."
+      "description": "Fare push di commit sui branch agentes/{agent}/…: mai sul branch predefinito, niente force push, niente tag. Eliminare branch e fare push sul branch di qualcun altro chiedono prima l'approvazione, a meno che l'agente non chieda mai."
     },
     "telegram_messages_read": {
       "label": "Leggere i messaggi",
@@ -22461,7 +22461,7 @@
         "testingOnPhone": "Ha testato su un telefono",
         "waitingForDevice": "Ha atteso un dispositivo",
         "readingDashboards": "Ha guardato le dashboard",
-        "pushingBranch": "Ha chiesto di inviare codice",
+        "pushingBranch": "Ha preparato l'invio di codice",
         "deletingBranches": "Ha eliminato dei branch",
         "postingMessage": "Ha pubblicato un messaggio",
         "sendingDm": "Ha inviato un messaggio diretto",
@@ -22601,7 +22601,7 @@
       "testingOnPhone": "testando su un telefono",
       "waitingForDevice": "aspettando un dispositivo",
       "readingDashboards": "guardando le dashboard",
-      "pushingBranch": "chiedendo di inviare codice",
+      "pushingBranch": "preparando l'invio di codice",
       "deletingBranches": "eliminando dei branch",
       "postingMessage": "pubblicando un messaggio",
       "sendingDm": "inviando un messaggio diretto",

@@ -8841,7 +8841,7 @@
     },
     "gitlab_git_write": {
       "label": "Push branch (git push)",
-      "description": "Push commit ke branch agentes/{agent}/…: tidak pernah ke branch default, tanpa force push, tanpa tag. Menghapus branch dan push ke branch orang lain minta persetujuan dulu."
+      "description": "Push commit ke branch agentes/{agent}/…: tidak pernah ke branch default, tanpa force push, tanpa tag. Menghapus branch dan push ke branch orang lain minta persetujuan dulu, kecuali agen diatur untuk tidak pernah bertanya."
     },
     "gitlab_pr_write": {
       "label": "Buka merge request",
@@ -8853,7 +8853,7 @@
     },
     "bitbucket_git_write": {
       "label": "Push branch (git push)",
-      "description": "Push commit ke branch agentes/{agent}/…: tidak pernah ke branch default, tanpa force push, tanpa tag. Menghapus branch dan push ke branch orang lain minta persetujuan dulu."
+      "description": "Push commit ke branch agentes/{agent}/…: tidak pernah ke branch default, tanpa force push, tanpa tag. Menghapus branch dan push ke branch orang lain minta persetujuan dulu, kecuali agen diatur untuk tidak pernah bertanya."
     },
     "bitbucket_pr_write": {
       "label": "Buka pull request",
@@ -8865,7 +8865,7 @@
     },
     "git_git_write": {
       "label": "Push branch (git push)",
-      "description": "Push commit ke branch agentes/{agent}/…: tidak pernah ke branch default, tanpa force push, tanpa tag. Menghapus branch dan push ke branch orang lain minta persetujuan dulu."
+      "description": "Push commit ke branch agentes/{agent}/…: tidak pernah ke branch default, tanpa force push, tanpa tag. Push ke branch orang lain minta persetujuan dulu, kecuali agen diatur untuk tidak pernah bertanya."
     },
     "github_git_read": {
       "label": "Kloning repositori (git)",
@@ -8873,7 +8873,7 @@
     },
     "github_git_write": {
       "label": "Push branch (git push)",
-      "description": "Push commit ke branch agentes/{agent}/…: tidak pernah ke branch default, tanpa force push, tanpa tag. Menghapus branch dan push ke branch orang lain minta persetujuan dulu."
+      "description": "Push commit ke branch agentes/{agent}/…: tidak pernah ke branch default, tanpa force push, tanpa tag. Menghapus branch dan push ke branch orang lain minta persetujuan dulu, kecuali agen diatur untuk tidak pernah bertanya."
     },
     "telegram_messages_read": {
       "label": "Baca pesan",
@@ -21112,7 +21112,7 @@
         "testingOnPhone": "Menguji di ponsel",
         "waitingForDevice": "Menunggu perangkat",
         "readingDashboards": "Melihat dasbor",
-        "pushingBranch": "Meminta untuk mengirim kode",
+        "pushingBranch": "Menyiapkan pengiriman kode",
         "deletingBranches": "Menghapus branch",
         "postingMessage": "Memposting pesan",
         "sendingDm": "Mengirim pesan langsung",
@@ -21252,7 +21252,7 @@
       "testingOnPhone": "menguji di ponsel",
       "waitingForDevice": "menunggu perangkat",
       "readingDashboards": "melihat dasbor",
-      "pushingBranch": "meminta untuk mengirim kode",
+      "pushingBranch": "menyiapkan pengiriman kode",
       "deletingBranches": "menghapus branch",
       "postingMessage": "memposting pesan",
       "sendingDm": "mengirim pesan langsung",

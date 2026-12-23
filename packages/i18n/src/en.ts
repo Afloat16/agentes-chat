@@ -10261,7 +10261,7 @@ export const en = {
     gitlab_git_write: {
       label: "Push branches (git push)",
       description:
-        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first.",
+        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first, unless the agent never asks.",
     },
     gitlab_pr_write: {
       label: "Open merge requests",
@@ -10275,7 +10275,7 @@ export const en = {
     bitbucket_git_write: {
       label: "Push branches (git push)",
       description:
-        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first.",
+        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first, unless the agent never asks.",
     },
     bitbucket_pr_write: {
       label: "Open pull requests",
@@ -10289,7 +10289,7 @@ export const en = {
     git_git_write: {
       label: "Push branches (git push)",
       description:
-        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Pushing to someone else's branch asks for approval first.",
+        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Pushing to someone else's branch asks for approval first, unless the agent never asks.",
     },
     github_git_read: {
       label: "Clone repositories (git)",
@@ -10299,7 +10299,7 @@ export const en = {
     github_git_write: {
       label: "Push branches (git push)",
       description:
-        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first.",
+        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first, unless the agent never asks.",
     },
     telegram_messages_read: {
       label: "Read messages",
@@ -23525,7 +23525,7 @@ export const en = {
         testingOnPhone: "Tested on a phone",
         waitingForDevice: "Waited for a device",
         readingDashboards: "Looked at the dashboards",
-        pushingBranch: "Asked to send code",
+        pushingBranch: "Prepared to send code",
         deletingBranches: "Deleted branches",
         postingMessage: "Posted a message",
         sendingDm: "Sent a direct message",
@@ -23666,7 +23666,7 @@ export const en = {
       testingOnPhone: "testing on a phone",
       waitingForDevice: "waiting for a device",
       readingDashboards: "looking at the dashboards",
-      pushingBranch: "asking to send code",
+      pushingBranch: "preparing to send code",
       deletingBranches: "deleting branches",
       postingMessage: "posting a message",
       sendingDm: "sending a direct message",

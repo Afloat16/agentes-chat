@@ -1414,7 +1414,7 @@ export async function permissionPrompt(
     const held = await commandApproval(command, { cwd, own, how, script: true });
     if (held) return { behavior: "deny", message: held.never ? held.message : said(held.message) };
     // A push alone to its own branches, or through our git proxy (which decides someone else's branch with a
-    // person's grant, so no card here asks first). An agent that always asks is asked for these too.
+    // person's grant or the agent's level, so no card here asks first). An agent that always asks is asked for these too.
     const push = lonePush(command);
     const alone = opts.local || opts.asks !== "always";
     if (push && alone && (opts.local || pushesOwnBranches(push, own) || (await pushThroughProxy(push, cwd)))) {

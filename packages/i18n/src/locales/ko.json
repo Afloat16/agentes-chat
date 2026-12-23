@@ -8806,7 +8806,7 @@
     },
     "gitlab_git_write": {
       "label": "브랜치 푸시(git push)",
-      "description": "agentes/{agent}/… 브랜치에 커밋을 푸시해요. 기본 브랜치에는 절대 푸시하지 않고, 강제 푸시와 태그도 없어요. 브랜치 삭제와 다른 사람의 브랜치에 푸시할 때는 먼저 승인을 요청해요."
+      "description": "agentes/{agent}/… 브랜치에 커밋을 푸시해요. 기본 브랜치에는 절대 푸시하지 않고, 강제 푸시와 태그도 없어요. 브랜치 삭제와 다른 사람의 브랜치에 푸시할 때는 에이전트가 묻지 않기로 설정되어 있지 않다면 먼저 승인을 요청해요."
     },
     "gitlab_pr_write": {
       "label": "풀 리퀘스트 열기",
@@ -8818,7 +8818,7 @@
     },
     "bitbucket_git_write": {
       "label": "브랜치 푸시(git push)",
-      "description": "agentes/{agent}/… 브랜치에 커밋을 푸시해요. 기본 브랜치에는 절대 푸시하지 않고, 강제 푸시와 태그도 없어요. 브랜치 삭제와 다른 사람의 브랜치에 푸시할 때는 먼저 승인을 요청해요."
+      "description": "agentes/{agent}/… 브랜치에 커밋을 푸시해요. 기본 브랜치에는 절대 푸시하지 않고, 강제 푸시와 태그도 없어요. 브랜치 삭제와 다른 사람의 브랜치에 푸시할 때는 에이전트가 묻지 않기로 설정되어 있지 않다면 먼저 승인을 요청해요."
     },
     "bitbucket_pr_write": {
       "label": "풀 리퀘스트 열기",
@@ -8830,7 +8830,7 @@
     },
     "git_git_write": {
       "label": "브랜치 푸시(git push)",
-      "description": "agentes/{agent}/… 브랜치에 커밋을 푸시해요. 기본 브랜치에는 절대 푸시하지 않고, 강제 푸시와 태그도 없어요. 브랜치 삭제와 다른 사람의 브랜치에 푸시할 때는 먼저 승인을 요청해요."
+      "description": "agentes/{agent}/… 브랜치에 커밋을 푸시해요. 기본 브랜치에는 절대 푸시하지 않고, 강제 푸시와 태그도 없어요. 다른 사람의 브랜치에 푸시할 때는 에이전트가 묻지 않기로 설정되어 있지 않다면 먼저 승인을 요청해요."
     },
     "github_git_read": {
       "label": "저장소 클론(git)",
@@ -8838,7 +8838,7 @@
     },
     "github_git_write": {
       "label": "브랜치 푸시(git push)",
-      "description": "agentes/{agent}/… 브랜치에 커밋을 푸시해요. 기본 브랜치에는 절대 푸시하지 않고, 강제 푸시와 태그도 없어요. 브랜치 삭제와 다른 사람의 브랜치에 푸시할 때는 먼저 승인을 요청해요."
+      "description": "agentes/{agent}/… 브랜치에 커밋을 푸시해요. 기본 브랜치에는 절대 푸시하지 않고, 강제 푸시와 태그도 없어요. 브랜치 삭제와 다른 사람의 브랜치에 푸시할 때는 에이전트가 묻지 않기로 설정되어 있지 않다면 먼저 승인을 요청해요."
     },
     "telegram_messages_read": {
       "label": "메시지 읽기",
@@ -21048,7 +21048,7 @@
         "testingOnPhone": "휴대폰에서 테스트했어요",
         "waitingForDevice": "기기를 기다렸어요",
         "readingDashboards": "대시보드를 살펴봤어요",
-        "pushingBranch": "코드를 보내도 되는지 요청했어요",
+        "pushingBranch": "코드 보내기를 준비했어요",
         "deletingBranches": "브랜치를 삭제했어요",
         "postingMessage": "메시지를 올렸어요",
         "sendingDm": "다이렉트 메시지를 보냈어요",
@@ -21188,7 +21188,7 @@
       "testingOnPhone": "휴대폰에서 테스트하는 중",
       "waitingForDevice": "기기를 기다리는 중",
       "readingDashboards": "대시보드를 살펴보는 중",
-      "pushingBranch": "코드를 보내도 되는지 요청하는 중",
+      "pushingBranch": "코드 보내기를 준비하는 중",
       "deletingBranches": "브랜치를 삭제하는 중",
       "postingMessage": "메시지를 올리는 중",
       "sendingDm": "다이렉트 메시지를 보내는 중",

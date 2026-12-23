@@ -9480,7 +9480,7 @@
     },
     "gitlab_git_write": {
       "label": "Pousser des branches (git push)",
-      "description": "Pousser des commits sur les branches agentes/{agent}/… : jamais sur la branche par défaut, pas de force push, pas de tags. Supprimer des branches et pousser sur la branche de quelqu'un d'autre demandent d'abord une approbation."
+      "description": "Pousser des commits sur les branches agentes/{agent}/… : jamais sur la branche par défaut, pas de force push, pas de tags. Supprimer des branches et pousser sur la branche de quelqu'un d'autre demandent d'abord une approbation, sauf si l'agent ne demande jamais."
     },
     "gitlab_pr_write": {
       "label": "Ouvrir des merge requests",
@@ -9492,7 +9492,7 @@
     },
     "bitbucket_git_write": {
       "label": "Pousser des branches (git push)",
-      "description": "Pousser des commits sur les branches agentes/{agent}/… : jamais sur la branche par défaut, pas de force push, pas de tags. Supprimer des branches et pousser sur la branche de quelqu'un d'autre demandent d'abord une approbation."
+      "description": "Pousser des commits sur les branches agentes/{agent}/… : jamais sur la branche par défaut, pas de force push, pas de tags. Supprimer des branches et pousser sur la branche de quelqu'un d'autre demandent d'abord une approbation, sauf si l'agent ne demande jamais."
     },
     "bitbucket_pr_write": {
       "label": "Ouvrir des pull requests",
@@ -9504,7 +9504,7 @@
     },
     "git_git_write": {
       "label": "Pousser des branches (git push)",
-      "description": "Pousser des commits sur les branches agentes/{agent}/… : jamais sur la branche par défaut, pas de force push, pas de tags. Supprimer des branches et pousser sur la branche de quelqu'un d'autre demandent d'abord une approbation."
+      "description": "Pousser des commits sur les branches agentes/{agent}/… : jamais sur la branche par défaut, pas de force push, pas de tags. Pousser sur la branche de quelqu'un d'autre demande d'abord une approbation, sauf si l'agent ne demande jamais."
     },
     "github_git_read": {
       "label": "Cloner des dépôts (git)",
@@ -9512,7 +9512,7 @@
     },
     "github_git_write": {
       "label": "Pousser des branches (git push)",
-      "description": "Pousser des commits sur les branches agentes/{agent}/… : jamais sur la branche par défaut, pas de force push, pas de tags. Supprimer des branches et pousser sur la branche de quelqu'un d'autre demandent d'abord une approbation."
+      "description": "Pousser des commits sur les branches agentes/{agent}/… : jamais sur la branche par défaut, pas de force push, pas de tags. Supprimer des branches et pousser sur la branche de quelqu'un d'autre demandent d'abord une approbation, sauf si l'agent ne demande jamais."
     },
     "telegram_messages_read": {
       "label": "Lire les messages",
@@ -22443,7 +22443,7 @@
         "testingOnPhone": "A testé sur un téléphone",
         "waitingForDevice": "A attendu un appareil",
         "readingDashboards": "A regardé les tableaux de bord",
-        "pushingBranch": "A demandé à envoyer du code",
+        "pushingBranch": "A préparé l'envoi de code",
         "deletingBranches": "A supprimé des branches",
         "postingMessage": "A publié un message",
         "sendingDm": "A envoyé un message direct",
@@ -22583,7 +22583,7 @@
       "testingOnPhone": "test sur un téléphone",
       "waitingForDevice": "attente d'un appareil",
       "readingDashboards": "consultation des tableaux de bord",
-      "pushingBranch": "demande d'envoi de code",
+      "pushingBranch": "préparation de l'envoi de code",
       "deletingBranches": "suppression de branches",
       "postingMessage": "publication d'un message",
       "sendingDm": "envoi d'un message direct",

@@ -9811,7 +9811,7 @@
     },
     "gitlab_git_write": {
       "label": "Wypychanie gałęzi (git push)",
-      "description": "Wypychanie commitów do gałęzi agentes/{agent}/…: nigdy do gałęzi domyślnej, bez force push, bez tagów. Usuwanie gałęzi i wypychanie do cudzej gałęzi najpierw wymaga zatwierdzenia."
+      "description": "Wypychanie commitów do gałęzi agentes/{agent}/…: nigdy do gałęzi domyślnej, bez force push, bez tagów. Usuwanie gałęzi i wypychanie do cudzej gałęzi najpierw wymaga zatwierdzenia, chyba że agent nigdy nie pyta."
     },
     "gitlab_pr_write": {
       "label": "Otwieranie merge requestów",
@@ -9823,7 +9823,7 @@
     },
     "bitbucket_git_write": {
       "label": "Wypychanie gałęzi (git push)",
-      "description": "Wypychanie commitów do gałęzi agentes/{agent}/…: nigdy do gałęzi domyślnej, bez force push, bez tagów. Usuwanie gałęzi i wypychanie do cudzej gałęzi najpierw wymaga zatwierdzenia."
+      "description": "Wypychanie commitów do gałęzi agentes/{agent}/…: nigdy do gałęzi domyślnej, bez force push, bez tagów. Usuwanie gałęzi i wypychanie do cudzej gałęzi najpierw wymaga zatwierdzenia, chyba że agent nigdy nie pyta."
     },
     "bitbucket_pr_write": {
       "label": "Otwieranie pull requestów",
@@ -9835,7 +9835,7 @@
     },
     "git_git_write": {
       "label": "Wypychanie gałęzi (git push)",
-      "description": "Wypychanie commitów do gałęzi agentes/{agent}/…: nigdy do gałęzi domyślnej, bez force push, bez tagów. Usuwanie gałęzi i wypychanie do cudzej gałęzi najpierw wymaga zatwierdzenia."
+      "description": "Wypychanie commitów do gałęzi agentes/{agent}/…: nigdy do gałęzi domyślnej, bez force push, bez tagów. Wypychanie do cudzej gałęzi najpierw wymaga zatwierdzenia, chyba że agent nigdy nie pyta."
     },
     "github_git_read": {
       "label": "Klonowanie repozytoriów (git)",
@@ -9843,7 +9843,7 @@
     },
     "github_git_write": {
       "label": "Wypychanie gałęzi (git push)",
-      "description": "Wypychanie commitów do gałęzi agentes/{agent}/…: nigdy do gałęzi domyślnej, bez force push, bez tagów. Usuwanie gałęzi i wypychanie do cudzej gałęzi najpierw wymaga zatwierdzenia."
+      "description": "Wypychanie commitów do gałęzi agentes/{agent}/…: nigdy do gałęzi domyślnej, bez force push, bez tagów. Usuwanie gałęzi i wypychanie do cudzej gałęzi najpierw wymaga zatwierdzenia, chyba że agent nigdy nie pyta."
     },
     "telegram_messages_read": {
       "label": "Czytanie wiadomości",
@@ -23135,7 +23135,7 @@
         "testingOnPhone": "Przetestowano na telefonie",
         "waitingForDevice": "Czekano na urządzenie",
         "readingDashboards": "Przejrzano dashboardy",
-        "pushingBranch": "Poproszono o wysłanie kodu",
+        "pushingBranch": "Przygotowano wysłanie kodu",
         "deletingBranches": "Usunięto gałęzie",
         "postingMessage": "Opublikowano wiadomość",
         "sendingDm": "Wysłano wiadomość bezpośrednią",
@@ -23275,7 +23275,7 @@
       "testingOnPhone": "testowanie na telefonie",
       "waitingForDevice": "czekanie na urządzenie",
       "readingDashboards": "przeglądanie dashboardów",
-      "pushingBranch": "prośba o wysłanie kodu",
+      "pushingBranch": "przygotowywanie wysłania kodu",
       "deletingBranches": "usuwanie gałęzi",
       "postingMessage": "publikowanie wiadomości",
       "sendingDm": "wysyłanie wiadomości bezpośredniej",
