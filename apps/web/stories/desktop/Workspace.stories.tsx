@@ -49,7 +49,7 @@ const meta = {
         "css/html[data-fullscreen], html[data-desktop=windows], html[data-desktop=linux]",
         "css/html[data-desktop-renderer=cpu], html[data-desktop-renderer=cpu] [data-theme]",
         "css/html[data-desktop-renderer=cpu] *, html[data-desktop-renderer=cpu] *::before, html[data-desktop-renderer=cpu] *::after",
-        "css/components/computer/computer.css (min-width: 721px) html[data-desktop] .ac-dialog.cmp-dialog:not(.is-full)",
+        "css/components/computer/computer.css (min-width: 761px) html[data-desktop] .ac-dialog.cmp-dialog:not(.is-full)",
       ],
     },
   },

@@ -780,7 +780,7 @@ function DraftComposer({
 function QuoteBar({ name, onCancel }: { name: string; onCancel: () => void }) {
   const { t } = useTranslation();
   return (
-    <div className="composer-quote" data-esc-layer="">
+    <div className="composer-quote ac-iconline" data-esc-layer="">
       <Icon name="reply" size={16} />
       <span className="composer-quote__who">{t("channel.replyingTo", { name })}</span>
       <button type="button" className="composer-reply__close" aria-label={t("channel.cancelReply")} onClick={onCancel}>
@@ -3893,7 +3893,7 @@ function ChannelView({
                                   handed={handed}
                                   uploading={uploading}
                                   finishingHint={
-                                    <div className="composer-quote" role="note">
+                                    <div className="composer-quote ac-iconline" role="note">
                                       <Icon name="edit" size={16} />
                                       <span className="composer-quote__who">{t("teamPlan.firstTask.finish")}</span>
                                     </div>

@@ -77,19 +77,19 @@
 }
 .routines-horizon__head h2 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 650;
   color: var(--ink2);
 }
 .routines-horizon__sub {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--faint);
 }
 .routines-horizon__legend {
   display: flex;
   gap: 12px;
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 .routines-horizon__legend > span {
@@ -109,7 +109,7 @@
   position: relative;
   container-type: inline-size;
   height: 18px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--faint);
   font-variant-numeric: tabular-nums;
 }
@@ -155,14 +155,14 @@
 }
 /* A long name wraps under itself, never a "…" that hides which routine the lane is; its lane stays on its middle. */
 .routines-horizon__label b {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   line-height: 16px;
   color: var(--ink2);
   overflow-wrap: anywhere;
 }
 .routines-horizon__label small {
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   color: var(--faint);
 }
@@ -193,7 +193,7 @@ html:not([data-pointer]) .routines-horizon__label:focus-visible {
   position: absolute;
   top: 50%;
   transform: translate(20px, -50%);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 650;
   color: var(--ink2);
   white-space: nowrap;
@@ -228,7 +228,7 @@ html:not([data-pointer]) .routines-horizon__label:focus-visible {
   margin: 0 -16px;
   padding: 4px 10px 4px 16px;
   border-top: 1px solid var(--line);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .routines-horizon__rest .ac-btn {
@@ -261,7 +261,7 @@ html:not([data-pointer]) .routines-horizon__label:focus-visible {
   transform: translateX(-50%);
   padding: 1px 7px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 700;
   color: var(--bg);
   background: var(--ink);
@@ -330,7 +330,7 @@ html:not([data-pointer]) .routines-horizon__label:focus-visible {
   color: var(--ink);
   font: inherit;
   font-weight: 600;
-  font-size: 14.5px;
+  font-size: var(--text-md);
   letter-spacing: -0.01em;
   text-align: left;
   /* A name is meaning: it wraps whole, a long word broken where it must. */
@@ -350,7 +350,7 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
   gap: 6px;
   max-width: 100%;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 /* When it runs and the next run, whole: the words wrap with the icon on their first line (`.ac-iconline`), never "…". */
@@ -587,7 +587,7 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
   padding: 0 10px;
   border-radius: 8px;
   background: var(--tray, var(--sunken));
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--ink2);
   overflow-wrap: anywhere;
 }
@@ -606,7 +606,7 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
   border-radius: 12px;
   background: var(--sunken);
   box-shadow: var(--sunken-edge, none);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
 }
 .routine-details__where-icon {
   width: 28px;
@@ -626,7 +626,7 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
 }
 .routine-details__where small {
   display: block;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 /* What was prepared for its runs (`schedule_action`): one box each, its Cancel at the end. */
@@ -710,19 +710,19 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
 }
 .routine-runs__item b {
   display: block;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 .routine-runs__words {
   margin-top: 1px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.5;
   color: var(--muted);
 }
 .routine-runs__item time {
   /* On the outcome's first line: the same 22px line, so its words sit on that line's baseline. */
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--faint);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -760,7 +760,7 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
 /* "Esperando sua aprovação" opens the request; "Abrir na conversa", the agent's message. */
 .routine-runs__link {
   display: block;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink);
   text-decoration: underline;
@@ -769,7 +769,7 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
 .routine-runs__open {
   display: inline-block;
   margin-top: 2px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .routine-runs__open:hover,
@@ -826,7 +826,7 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
     display: none;
   }
 }
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .routine-row {
     grid-template-columns: 36px minmax(0, 1fr) auto auto;
     gap: 10px 12px;
@@ -843,7 +843,7 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
 /* On a narrow phone the face stands on its name's line, centred on it, and no column is the face's: when it runs and
    the runs take the row's width under them, the switch and the ⋯ on the row's other edge, where they are on a wide
    screen. */
-@media (max-width: 480px) {
+@media (max-width: 640px) {
   .routine-row {
     grid-template-columns: auto minmax(0, 1fr) auto auto;
     row-gap: var(--space-1);
@@ -927,7 +927,7 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
 /* A webhook run's calls on its line in Runs: each one's headers and body, scrolling past a few lines. */
 .routine-run-calls__toggle {
   margin-top: var(--space-1);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .routine-run-calls__list {
   display: flex;
@@ -1002,7 +1002,7 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
   min-width: 0;
   padding-left: 28px;
   counter-increment: setup-step;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 /* The step's number, as tall as the step's 18px line: centred on its first line's capitals. */
@@ -1018,7 +1018,7 @@ html:not([data-pointer]) .routine-row__title:focus-visible {
   border-radius: 50%;
   background: var(--raised);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1;
 }

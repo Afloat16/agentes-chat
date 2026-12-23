@@ -76,7 +76,7 @@
   display: inline-flex;
   align-items: center;
   gap: 16px;
-  font-size: 32px;
+  font-size: var(--text-display);
 }
 .sl-image__hint .ac-icon {
   width: 40px;

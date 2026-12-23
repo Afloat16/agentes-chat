@@ -127,7 +127,7 @@
   border-radius: var(--tab-r);
   box-shadow: none;
   background: color-mix(in srgb, var(--msg-bubble), var(--ink) 3%);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .ac-msg[data-look="bubbles"]
   :is(.ac-msg__text + .ac-eventpill, :is(.ac-visually-hidden, .ac-msg__head) + .rq-open)
@@ -156,7 +156,7 @@
   .ac-eventpill__action {
   min-height: calc(var(--tab-h) - 2 * var(--space-1));
   border-radius: calc(var(--tab-r) - var(--space-1));
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--ink);
 }
 .ac-msg[data-look="bubbles"]

@@ -93,7 +93,7 @@
 .lf-top__status {
   margin-right: var(--space-1);
   color: var(--faint);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 /* No connection: the same quiet words, a step stronger, so they're read; long, they wrap. */

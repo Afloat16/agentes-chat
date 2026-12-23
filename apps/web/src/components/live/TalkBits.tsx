@@ -69,7 +69,7 @@ export function LiveQuoteBar({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="composer-quote lf-quote" role="note">
+    <div className="composer-quote lf-quote ac-iconline" role="note">
       {thumb ? <MarkThumb src={thumb} /> : <Icon name={talkIcon(kind)} size={16} />}
       <span className="composer-quote__who">{aboutWords(t, kind, selection)}</span>
       <button type="button" className="composer-reply__close" aria-label={t("live.conversation.drop")} onClick={onDrop}>
