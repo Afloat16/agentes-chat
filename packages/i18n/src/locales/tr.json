@@ -4560,6 +4560,15 @@
       "merged": "<b>{{repo}}</b> içindeki <b>#{{number}}</b> PR'ını birleştirdim",
       "merged_branch": "<b>{{ref}}</b> dalını <b>{{repo}}</b> içine birleştirdim"
     },
+    "approval": {
+      "unasked": "Size sormadan yapıldı: <b>{{summary}}</b>",
+      "undo": "Geri al",
+      "undoMessage": "Lütfen bunu geri al: {{summary}}",
+      "undoSent": "Geri alma istendi",
+      "askNext": "Bir dahaki sefere sor",
+      "askNextOn": "Bu tür onaylar artık size kart olarak gelir.",
+      "dontAsk": "Bana sorma"
+    },
     "workspace": {
       "changed": "Çalışma alanında bir değişiklik yaptım",
       "changed_create_role": "<b>{{name}}</b> rolünü oluşturdum",

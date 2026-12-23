@@ -4261,6 +4261,7 @@ export const AGENT_ACTION_KINDS = [
   "skill.scope_changed",
   "agent.settings_changed",
   "pr.merged",
+  "approval.unasked",
   "workspace.changed",
 ] as const;
 export type AgentActionKind = (typeof AGENT_ACTION_KINDS)[number];
@@ -4378,6 +4379,7 @@ export interface AgentActionTarget {
  *   responsible agent now), `self` (the agent made itself responsible), `previousAgentId`, `previousAgentName`
  * - `channel.created`: `name` (undo archives it)
  * - `pr.merged`: `repo`, and `number` (a pull request) or `ref` (a branch); nothing undoes it
+ * - `approval.unasked`: `summary`, `people` (who it would have asked: they get Undo and "Ask me next time")
  * - `wiki.page_created` / `wiki.page_edited`: `title`, `slug`
  * - `thread.renamed`: `from`, `to`; `thread.closed`: `title`
  * - `agent.settings_changed` (ADR 0137): `agentName`, `fields`, `proposalId` (the right hand's card, applied by the

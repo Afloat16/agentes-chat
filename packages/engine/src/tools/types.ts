@@ -340,6 +340,16 @@ export interface ToolDefinition {
     | { ok: false; message: string }
   >;
   /**
+   * `request_approval` only: at "Nunca perguntar", the people it would ask when they are all who decide the agent's
+   * approvals; then the call runs with no card (`execute` without `ctx.approved`). Null: it asks. Not read in
+   * a run that text from outside the team started (`outsideFed`), which always asks.
+   */
+  selfApprovers?(
+    input: Record<string, unknown>,
+    ctx: ToolContext,
+    requestedBy: string | null,
+  ): Promise<string[] | null>;
+  /**
    * Rules about this call's arguments (which folders, recipients, daily cap…),
    * run by the gateway after the scope check and schema validation, before
    * running or asking anyone, and again before an approved action runs.

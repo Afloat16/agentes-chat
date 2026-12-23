@@ -4915,6 +4915,15 @@
       "merged": "Scalono PR <b>#{{number}}</b> w <b>{{repo}}</b>",
       "merged_branch": "Scalono <b>{{ref}}</b> w <b>{{repo}}</b>"
     },
+    "approval": {
+      "unasked": "Zrobione bez pytania: <b>{{summary}}</b>",
+      "undo": "Cofnij",
+      "undoMessage": "Cofnij to, proszę: {{summary}}",
+      "undoSent": "Poproszono o cofnięcie",
+      "askNext": "Zapytaj mnie następnym razem",
+      "askNextOn": "Takie zatwierdzenia trafiają teraz do ciebie jako karta.",
+      "dontAsk": "Nie pytaj mnie"
+    },
     "workspace": {
       "changed": "Wprowadzono zmianę w przestrzeni roboczej",
       "changed_create_role": "Utworzono rolę <b>{{name}}</b>",

@@ -4741,6 +4741,15 @@
       "merged": "Hice merge del PR <b>#{{number}}</b> en <b>{{repo}}</b>",
       "merged_branch": "Hice merge de <b>{{ref}}</b> en <b>{{repo}}</b>"
     },
+    "approval": {
+      "unasked": "Lo hice sin preguntarte: <b>{{summary}}</b>",
+      "undo": "Deshacer",
+      "undoMessage": "Deshaz esto, por favor: {{summary}}",
+      "undoSent": "Pediste deshacerlo",
+      "askNext": "Preguntarme la próxima vez",
+      "askNextOn": "Ahora las aprobaciones así te llegan como tarjeta.",
+      "dontAsk": "No preguntarme"
+    },
     "workspace": {
       "changed": "Hice un cambio en el espacio de trabajo",
       "changed_create_role": "Creé el rol <b>{{name}}</b>",

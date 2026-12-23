@@ -53,6 +53,8 @@ export interface ChatPrefs {
   dockRequests?: boolean;
   /** "Always send": a report an agent offers about the app goes with its reply, without asking me. */
   feedbackAuto?: boolean;
+  /** "Ask me next time": an agent that never asks still brings me, as a card, an approval its own rules send to me. */
+  approvalCards?: boolean;
   /** The background behind every conversation (`./wallpaper.ts`); absent: none. */
   wallpaper?: Wallpaper;
   /** A conversation's own background, by channel id, over the two above; absent: as the others. */

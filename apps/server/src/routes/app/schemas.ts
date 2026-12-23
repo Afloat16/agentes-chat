@@ -264,6 +264,10 @@ export const ChatPrefs = z
       description:
         "Always send: a report an agent offers about the app goes with its reply, without asking; absent: it asks.",
     }),
+    approvalCards: z.boolean().optional().openapi({
+      description:
+        "Ask me next time: an agent that never asks still opens a card for an approval its own rules send to this person; absent: it is done at once, with a receipt.",
+    }),
     wallpaper: Wallpaper.optional().openapi({ description: "The background behind every conversation; absent: none." }),
     wallpapers: z.record(z.uuid(), Wallpaper).optional().openapi({
       description:

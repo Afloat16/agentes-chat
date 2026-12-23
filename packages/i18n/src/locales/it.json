@@ -4754,6 +4754,15 @@
       "merged": "Ho fatto il merge della PR <b>#{{number}}</b> in <b>{{repo}}</b>",
       "merged_branch": "Ho fatto il merge di <b>{{ref}}</b> in <b>{{repo}}</b>"
     },
+    "approval": {
+      "unasked": "Fatto senza chiederti: <b>{{summary}}</b>",
+      "undo": "Annulla",
+      "undoMessage": "Annulla questo, per favore: {{summary}}",
+      "undoSent": "Annullamento richiesto",
+      "askNext": "Chiedimelo la prossima volta",
+      "askNextOn": "Approvazioni come questa ora ti arrivano come scheda.",
+      "dontAsk": "Non chiedermelo"
+    },
     "workspace": {
       "changed": "Ho fatto una modifica nello spazio di lavoro",
       "changed_create_role": "Ho creato il ruolo <b>{{name}}</b>",

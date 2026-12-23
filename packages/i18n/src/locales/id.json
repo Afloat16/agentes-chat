@@ -4412,6 +4412,15 @@
       "merged": "Merge PR <b>#{{number}}</b> di <b>{{repo}}</b>",
       "merged_branch": "Merge <b>{{ref}}</b> di <b>{{repo}}</b>"
     },
+    "approval": {
+      "unasked": "Sudah dilakukan tanpa bertanya: <b>{{summary}}</b>",
+      "undo": "Urungkan",
+      "undoMessage": "Tolong urungkan ini: {{summary}}",
+      "undoSent": "Permintaan urungkan terkirim",
+      "askNext": "Tanya saya lain kali",
+      "askNextOn": "Persetujuan seperti ini sekarang datang kepadamu sebagai kartu.",
+      "dontAsk": "Jangan tanya saya"
+    },
     "workspace": {
       "changed": "Membuat perubahan di ruang kerja",
       "changed_create_role": "Membuat peran <b>{{name}}</b>",

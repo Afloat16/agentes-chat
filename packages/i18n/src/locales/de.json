@@ -4587,6 +4587,15 @@
       "merged": "PR <b>#{{number}}</b> in <b>{{repo}}</b> gemergt",
       "merged_branch": "<b>{{ref}}</b> in <b>{{repo}}</b> gemergt"
     },
+    "approval": {
+      "unasked": "Ohne zu fragen erledigt: <b>{{summary}}</b>",
+      "undo": "Rückgängig",
+      "undoMessage": "Bitte mach das rückgängig: {{summary}}",
+      "undoSent": "Rückgängig machen angefragt",
+      "askNext": "Nächstes Mal fragen",
+      "askNextOn": "Solche Freigaben kommen jetzt als Karte zu dir.",
+      "dontAsk": "Nicht fragen"
+    },
     "workspace": {
       "changed": "Eine Änderung im Workspace vorgenommen",
       "changed_create_role": "Rolle <b>{{name}}</b> erstellt",

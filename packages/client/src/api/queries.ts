@@ -2666,6 +2666,24 @@ export function useSendDm(orgId: string) {
   });
 }
 
+/**
+ * Undo on an approval done without asking (`approval.unasked`): a reply in the person's name quoting the agent's
+ * message, which wakes that agent to put back what it did. `body`: the words in the person's language.
+ */
+export function useAskUndo(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ message, body }: { message: Message; body: string }) => {
+      const clientId = newClientId();
+      return withServerTries(() =>
+        api.chat.post(orgId, message.channelId, { body, clientId, threadId: message.threadId, replyTo: message.id }),
+      );
+    },
+    onSuccess: (message) => cacheMessage(qc, orgId, message),
+  });
+}
+
 const isMessageList = (key: readonly unknown[]) => key[4] === "messages" || key[4] === "thread";
 
 /** One message changed by `patch` before the server answers, in each loaded list of its conversation and threads. */

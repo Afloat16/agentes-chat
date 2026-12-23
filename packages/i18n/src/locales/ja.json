@@ -4394,6 +4394,15 @@
       "merged": "<b>{{repo}}</b>のPR <b>#{{number}}</b>をマージしました",
       "merged_branch": "<b>{{repo}}</b>に<b>{{ref}}</b>をマージしました"
     },
+    "approval": {
+      "unasked": "確認せずに実行しました: <b>{{summary}}</b>",
+      "undo": "元に戻す",
+      "undoMessage": "これを元に戻してください: {{summary}}",
+      "undoSent": "元に戻すよう依頼しました",
+      "askNext": "次回は確認する",
+      "askNextOn": "このような承認は今後カードで届きます。",
+      "dontAsk": "確認しない"
+    },
     "workspace": {
       "changed": "ワークスペースを変更しました",
       "changed_create_role": "ロール<b>{{name}}</b>を作成しました",

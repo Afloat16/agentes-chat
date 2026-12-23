@@ -298,3 +298,65 @@ test("a member removed: whoever inherits their agents decides its waiting approv
   const [moved] = await f.db.select().from(schema.approvals);
   expect(moved?.ownerUserId).toBe(f.owner.id);
 });
+
+/** "Nunca perguntar": an approval only those who decide the agent's approvals would give is done, with a receipt. */
+async function neverAsks(extra: Record<string, unknown> = {}) {
+  const setup = await memberAsks(extra);
+  await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { approvalsLevel: "never" });
+  return setup;
+}
+
+test("an agent that never asks does at once what its rules send to its owner, with a receipt for them", async () => {
+  const { results } = await neverAsks({ people: [f.owner.name] });
+  await ask(f.owner.id);
+  expect(await runStatus()).toBe("done");
+  expect(await f.db.select().from(schema.approvals)).toHaveLength(0);
+  expect(results.at(-1)).toContain("No card");
+  expect(results.at(-1)).toContain("select sum(total) from sales");
+  const [receipt] = await f.db.select().from(schema.agentActions);
+  expect(receipt?.kind).toBe("approval.unasked");
+  expect(receipt?.params).toEqual({ summary: "Query last month's sales", people: [f.owner.id] });
+  expect(receipt?.messageId).toBeTruthy();
+});
+
+test("nobody named asks the owner: done at once too", async () => {
+  await neverAsks();
+  await ask(f.owner.id);
+  expect(await runStatus()).toBe("done");
+  const [receipt] = await f.db.select().from(schema.agentActions);
+  expect(receipt?.params).toEqual({ summary: "Query last month's sales", people: [f.owner.id] });
+});
+
+test("a role, or someone who doesn't decide its approvals, still gets the card at never", async () => {
+  const { bia } = await neverAsks({ role: "diretoria" });
+  await ask(bia.id);
+  expect(await runStatus()).toBe("waiting_approval");
+  expect(await f.db.select().from(schema.agentActions)).toHaveLength(0);
+});
+
+test("a named member who doesn't decide the agent's approvals gets the card at never", async () => {
+  const { bia } = await neverAsks({ people: ["carla"] });
+  await ask(bia.id);
+  expect(await runStatus()).toBe("waiting_approval");
+});
+
+test("Ask me next time: the owner's own choice brings the card back", async () => {
+  await neverAsks();
+  await f.db
+    .update(schema.organizationMembers)
+    .set({ chatPrefs: { approvalCards: true } })
+    .where(eq(schema.organizationMembers.userId, f.owner.id));
+  await ask(f.owner.id);
+  expect(await runStatus()).toBe("waiting_approval");
+});
+
+test("an agent with no owner, asked by a member who doesn't decide it: nobody would be asked, so the card opens", async () => {
+  const { bia } = await neverAsks();
+  await f.db
+    .update(schema.agents)
+    .set({ ownerUserId: null, ownerRoleId: null })
+    .where(eq(schema.agents.id, f.agent.id));
+  await ask(bia.id);
+  expect(await runStatus()).toBe("waiting_approval");
+  expect(await f.db.select().from(schema.agentActions)).toHaveLength(0);
+});

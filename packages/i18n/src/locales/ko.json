@@ -4392,6 +4392,15 @@
       "merged": "<b>{{repo}}</b>의 PR <b>#{{number}}</b>을 병합했어요",
       "merged_branch": "<b>{{repo}}</b>에 <b>{{ref}}</b>을 병합했어요"
     },
+    "approval": {
+      "unasked": "묻지 않고 진행했어요: <b>{{summary}}</b>",
+      "undo": "실행 취소",
+      "undoMessage": "이것을 되돌려 주세요: {{summary}}",
+      "undoSent": "되돌리기를 요청했어요",
+      "askNext": "다음에는 물어보기",
+      "askNextOn": "이런 승인은 이제 카드로 받아요.",
+      "dontAsk": "묻지 않기"
+    },
     "workspace": {
       "changed": "워크스페이스를 변경했어요",
       "changed_create_role": "역할 <b>{{name}}</b>을(를) 만들었어요",

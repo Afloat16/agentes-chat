@@ -4394,6 +4394,15 @@
       "merged": "已合并 <b>{{repo}}</b> 的 PR <b>#{{number}}</b>",
       "merged_branch": "已将 <b>{{ref}}</b> 合并到 <b>{{repo}}</b>"
     },
+    "approval": {
+      "unasked": "未询问你就已执行：<b>{{summary}}</b>",
+      "undo": "撤销",
+      "undoMessage": "请撤销这个：{{summary}}",
+      "undoSent": "已请求撤销",
+      "askNext": "下次先问我",
+      "askNextOn": "这类审批现在会以卡片形式发给你。",
+      "dontAsk": "不用问我"
+    },
     "workspace": {
       "changed": "在工作区做了一项更改",
       "changed_create_role": "创建了角色 <b>{{name}}</b>",
