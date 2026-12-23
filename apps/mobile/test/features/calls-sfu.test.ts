@@ -4,8 +4,13 @@ import type { SfuSession } from "../../src/features/calls/sfu";
 import type { CallJoin, CallMediaList, MediaRequest } from "../../src/features/calls/types";
 
 const audio: string[] = [];
+/** How long the phone takes to start its audio session. */
+let audioTakes = 0;
 mock.module("../../src/features/calls/audio-route", () => ({
-  startCallAudioSession: async () => void audio.push("start"),
+  startCallAudioSession: async () => {
+    if (audioTakes) await Bun.sleep(audioTakes);
+    audio.push("start");
+  },
   stopCallAudioSession: async () => void audio.push("stop"),
   routeToSpeaker: async (on: boolean) => void audio.push(on ? "speaker" : "earpiece"),
 }));
@@ -31,6 +36,9 @@ let stats: Record<string, unknown>[] = [];
 /** Every camera track published, in order. */
 const cameras: FakeTrack[] = [];
 const peers: { iceServers: unknown }[] = [];
+/** How far a new peer connection gets, and who hears it change. */
+let reaches = "connected";
+let onReach: (() => void)[] = [];
 let streamCount = 0;
 mock.module("@livekit/react-native-webrtc", () => ({
   registerGlobals: () => undefined,
@@ -38,6 +46,13 @@ mock.module("@livekit/react-native-webrtc", () => ({
     constructor(readonly config: { iceServers: unknown }) {
       peers.push(config);
     }
+    get connectionState() {
+      return reaches;
+    }
+    addEventListener = (_: string, heard: () => void) => {
+      onReach.push(heard);
+      queueMicrotask(heard);
+    };
     getStats = async () => ({ forEach: (cb: (s: Record<string, unknown>) => void) => stats.forEach(cb) });
   },
   MediaStream: class {
@@ -184,9 +199,16 @@ function handlers() {
 const join = { kind: "sfu" as const, iceServers: [{ urls: "stun:example.com" }], expiresAt: "2026-12-16T00:00:00Z" };
 
 async function connect(
-  o: { mic?: boolean; media?: (r: MediaRequest) => Promise<never>; refresh?: () => Promise<CallJoin> } = {},
+  o: {
+    mic?: boolean;
+    media?: (r: MediaRequest) => Promise<never>;
+    refresh?: () => Promise<CallJoin>;
+    signal?: AbortSignal;
+    limitMs?: number;
+    engine?: ReturnType<typeof fakeEngine>;
+  } = {},
 ) {
-  const engine = fakeEngine();
+  const engine = o.engine ?? fakeEngine();
   const rt = fakeRealtime();
   const { out, h } = handlers();
   const room = await connectSfuRoom(
@@ -199,6 +221,8 @@ async function connect(
       media: o.media ?? (async () => ({ op: "close" })),
       realtime: rt.realtime,
       ...(o.refresh ? { refresh: o.refresh } : {}),
+      ...(o.signal ? { signal: o.signal } : {}),
+      ...(o.limitMs ? { limitMs: o.limitMs } : {}),
       open: engine.open as never,
     },
     h,
@@ -226,6 +250,69 @@ describe("the phone's call over our own media signaling", () => {
     expect(out.status).toEqual(["connected"]);
     expect(engine.calls).toContainEqual(["state", { mic: true, camera: false, screen: false, hand: null }]);
     expect(out.members.map((m) => m.identity)).toEqual(["u:me"]);
+  });
+
+  test("connected is said once the media connects, not when the server answers", async () => {
+    reaches = "connecting";
+    onReach = [];
+    let joined = false;
+    const joining = connect().then((c) => {
+      joined = true;
+      return c;
+    });
+    await Bun.sleep(20);
+    expect(joined).toBe(false);
+    reaches = "connected";
+    for (const heard of onReach) heard();
+    expect((await joining).out.status).toEqual(["connected"]);
+  });
+
+  test("a join whose media never connects fails at its limit: the seat, the microphone and the session given back", async () => {
+    audio.length = 0;
+    reaches = "connecting";
+    const engine = fakeEngine();
+    await expect(connect({ engine, limitMs: 20 })).rejects.toThrow("in time");
+    reaches = "connected";
+    expect(engine.calls.at(-1)).toEqual(["close"]);
+    expect((engine.first() as { mic: FakeTrack }).mic.stopped).toBe(true);
+    expect(audio).toEqual(["start", "stop"]);
+  });
+
+  test("left while the server still hasn't answered: the microphone closes at once, a late seat is given back", async () => {
+    const engine = fakeEngine();
+    const open = engine.open;
+    let answer: () => void = () => undefined;
+    engine.open = async (deps, f) => {
+      const session = await open(deps, f);
+      await new Promise<void>((r) => {
+        answer = r;
+      });
+      return session;
+    };
+    const left = new AbortController();
+    const joining = connect({ engine, signal: left.signal });
+    await Bun.sleep(5);
+    left.abort();
+    await expect(joining).rejects.toThrow("Left");
+    expect((engine.first() as { mic: FakeTrack }).mic.stopped).toBe(true);
+    expect(engine.calls).toEqual([]);
+    answer();
+    await Bun.sleep(5);
+    expect(engine.calls).toEqual([["close"]]);
+  });
+
+  test("left while the audio session is still starting: it stops after, never left on", async () => {
+    audio.length = 0;
+    audioTakes = 10;
+    const left = new AbortController();
+    const engine = fakeEngine();
+    const joining = connect({ engine, signal: left.signal });
+    left.abort();
+    await expect(joining).rejects.toThrow("Left");
+    audioTakes = 0;
+    expect(audio).toEqual(["start", "stop"]);
+    await Bun.sleep(5);
+    expect(engine.first()).toBeUndefined();
   });
 
   test("listen-only without the microphone", async () => {

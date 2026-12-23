@@ -1,6 +1,6 @@
 import { keys, useChannels, useDms } from "@agenteschat/client";
 import { inCallWords } from "@agenteschat/client/lib/call-card";
-import { errorText } from "@agenteschat/client/lib/errors";
+import { answerWithin, errorText } from "@agenteschat/client/lib/errors";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,11 +15,20 @@ import { SPACE } from "@/ui/rhythm";
 import { Face } from "../shared/Face";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { useSurface } from "../shared/parts";
-import { homeCalls, inCall, inElsewhere, liveCallIn, offersCall, ringEventOf, stripFaces } from "./logic";
+import {
+  homeCalls,
+  inCall,
+  inElsewhere,
+  JOIN_LIMIT_MS,
+  liveCallIn,
+  offersCall,
+  ringEventOf,
+  stripFaces,
+} from "./logic";
 import { callKeys, useCallPresence, useCalls, useCallsAvailable, useLiveCalls } from "./queries";
 import { RecordingDotSaid } from "./RecordingMark";
 import { isCapturing, liveRecordingOf } from "./recording";
-import { callNow, joinCall, useCallSession } from "./session";
+import { callLeft, callNow, joinCall, useCallSession } from "./session";
 import type { CallView } from "./types";
 
 /** Where a call happens, in words: a channel's name, or who a DM is with. */
@@ -46,7 +55,8 @@ export function useInCallText(kind: "person" | "agent", id: string): string | nu
 
 /**
  * Starts the conversation's call or joins the one live there, then opens it. A server or workspace without calls
- * answers `call.unavailable`: said in the person's words, nothing else changes.
+ * answers `call.unavailable`: said in the person's words, nothing else changes. `again`: from the screen of a call that
+ * didn't connect, which the new one takes the place of.
  */
 export function useStartCall() {
   const calls = useCalls();
@@ -58,7 +68,7 @@ export function useStartCall() {
   const { t, i18n } = useTranslation();
   const [pending, setPending] = useState(false);
   const start = useCallback(
-    async (channelId: string) => {
+    async (channelId: string, again = false) => {
       const here = callNow();
       if (here && here.channelId === channelId && here.status !== "ended") {
         router.push(`/call/${here.callId}`);
@@ -67,10 +77,16 @@ export function useStartCall() {
       if (pending || !meId) return;
       setPending(true);
       try {
-        const answer = await calls.start(orgId, channelId, `phone-${Date.now().toString(36)}`);
+        await callLeft();
+        const answer = await answerWithin(
+          calls.start(orgId, channelId, `phone-${Date.now().toString(36)}`),
+          JOIN_LIMIT_MS,
+        );
         qc.setQueryData(callKeys.call(orgId, answer.call.id), answer.call);
         void qc.invalidateQueries({ queryKey: callKeys.live(orgId) });
-        router.push(`/call/${answer.call.id}`);
+        const screen = `/call/${answer.call.id}` as const;
+        if (again) router.replace(screen);
+        else router.push(screen);
         await joinCall({
           calls,
           orgId,
@@ -106,7 +122,8 @@ export function useJoinCall() {
       if (pending || !meId) return;
       setPending(true);
       try {
-        const answer = await calls.token(orgId, callId);
+        await callLeft();
+        const answer = await answerWithin(calls.token(orgId, callId), JOIN_LIMIT_MS);
         await joinCall({ calls, orgId, callId, channelId, meId, join: answer, realtime: connection });
       } catch (error) {
         toast({ title: errorText(t, error, i18n.language), icon: "x" });

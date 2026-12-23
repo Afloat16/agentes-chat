@@ -26,6 +26,7 @@ import {
 } from "@agenteschat/client/lib/call-sounds";
 import { receiveCaption } from "@agenteschat/client/lib/call-store";
 import { mediaViews } from "@agenteschat/client/lib/call-views";
+import { answerWithin, deviceFailure } from "@agenteschat/client/lib/errors";
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import { Camera } from "expo-camera";
@@ -34,6 +35,7 @@ import * as Notifications from "expo-notifications";
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { callAudio, endCallAudio } from "@/lib/audio-mode";
+import { reportError } from "@/lib/error-reports";
 import { i18n } from "@/providers/i18n";
 import { stopPlayback } from "../voice/playback";
 import type { CallsApi } from "./api";
@@ -85,6 +87,8 @@ export interface CallSession {
   /** This person's own identity in the room (`u:<id>`). */
   me: string;
   startedAt: number;
+  /** Joined with the conversation's Call button, which starts one when none is live: Try again does the same. */
+  started: boolean;
   status: CallStatus;
   /** When the connection dropped (ms since the epoch), while it reconnects. */
   droppedAt: number | null;
@@ -118,6 +122,11 @@ let current: CallSession | null = null;
 let room: RoomControl | null = null;
 /** The tiles' cameras, watched again on each room: one drawn before the room connected, or kept over a rejoin, shows. */
 const watched = mediaViews<RoomControl, { identity: string; width: number }>((r, v) => r.watch(v.identity, v.width));
+/**
+ * The room being joined, to stop on leaving: `done` settles once it let go of the microphone and the audio session.
+ * `seated`: the media server gave this phone the person's seat.
+ */
+let connecting: { stop(): void; done: Promise<unknown>; seated: boolean } | null = null;
 let api: CallsApi | null = null;
 let lastPosted: number | null = null;
 let idleTimer: ReturnType<typeof setInterval> | null = null;
@@ -267,12 +276,16 @@ export async function joinCall(input: {
   realtime?: CallRealtime | null;
 }) {
   if (current?.callId === input.callId && current.status !== "ended") return;
-  if (current) await leaveCall("left");
+  if (current) {
+    void leaveCall("left");
+    await callLeft();
+  }
   realtime = input.realtime ?? null;
   api = input.calls;
   lastPosted = null;
   startedKind = input.kind ?? null;
   met = false;
+  connecting = null;
   const now = Date.now();
   current = {
     orgId: input.orgId,
@@ -280,6 +293,7 @@ export async function joinCall(input: {
     channelId: input.channelId,
     me: `u:${input.meId}`,
     startedAt: now,
+    started: input.kind !== undefined,
     status: "connecting",
     droppedAt: null,
     end: null,
@@ -308,6 +322,9 @@ export async function joinCall(input: {
   if (stale()) return;
   if (!mic.granted) set({ micBlocked: true, mic: false });
   callAudio(stopPlayback);
+  // Before it connects: Android refuses a microphone service started from the background, and the person may lock the
+  // phone meanwhile.
+  startCallService(i18n.t("mobile.phoneCall.ongoing"), mic.granted, false);
   try {
     const joined = await connectMedia(input.join, mic.granted);
     if (stale()) {
@@ -318,16 +335,11 @@ export async function joinCall(input: {
     watched.set(joined);
     mediaDown = false;
     watchOffline();
-    startCallService(i18n.t("mobile.phoneCall.ongoing"), mic.granted, false);
     idleTimer = setInterval(tick, 5_000);
-  } catch {
+  } catch (error) {
     if (stale()) return;
-    // My other device in the call keeps it: a leave from here would take the call from that device.
-    const held = await input.calls.get(input.orgId, callId).then(
-      (call) => seatHeld(call, `u:${input.meId}`),
-      () => false,
-    );
-    if (!stale()) await leaveCall("failed", held);
+    if (deviceFailure(error)) reportError(error, { where: "call.join" });
+    await leaveCall("failed");
   }
 }
 
@@ -373,19 +385,29 @@ function connectMedia(join: CallJoin, mic: boolean): Promise<RoomControl> {
   const calls = api;
   if (!call || !calls) return Promise.reject(new Error("no call to connect"));
   const { connectSfuRoom } = require("./room-sfu") as typeof import("./room-sfu");
-  return connectSfuRoom(
+  const abort = new AbortController();
+  const attempt = { stop: () => abort.abort(), done: Promise.resolve() as Promise<unknown>, seated: false };
+  const opened = connectSfuRoom(
     {
       join,
       callId: call.callId,
       channelId: call.channelId,
       me: call.me,
       mic,
-      media: (req) => calls.media(call.orgId, call.callId, req),
+      media: async (req) => {
+        const answer = await calls.media(call.orgId, call.callId, req);
+        if (answer.op === "open") attempt.seated = true;
+        return answer;
+      },
       refresh: () => calls.token(call.orgId, call.callId),
       realtime,
+      signal: abort.signal,
     },
     handlers,
   );
+  attempt.done = opened.catch(() => undefined);
+  connecting = attempt;
+  return opened;
 }
 
 /** Reconnecting or connected, from the network and the media's own last word. */
@@ -511,13 +533,22 @@ async function whyLetGo(calls: CallsApi, orgId: string, callId: string, me: stri
   if (!stale()) await leaveCall(why);
 }
 
-/**
- * Leaves the call: the room, the server, the audio session back to the app's sounds, the notification gone.
- * `seatElsewhere`: my other device is in the call, so the server isn't told (it would take the call from it).
- */
-export async function leaveCall(reason: CallEnd = "left", seatElsewhere = false) {
-  const was = current;
-  if (!was || was.status === "ended") return;
+/** The last call's leaving, settled once the server knows and the audio session is the app's again. */
+let leaving: Promise<void> = Promise.resolve();
+
+/** How long the next join waits for the last leave: with no network, its request may never be answered. */
+const LEAVE_WAIT_MS = 5_000;
+
+/** Awaited before asking for a seat again: a leave landing after it would take this phone out of the call. */
+export const callLeft = () => answerWithin(leaving, LEAVE_WAIT_MS).catch(() => undefined);
+
+/** Leaves the call: the room, the audio session back to the app's sounds, the notification gone, the server told. */
+export function leaveCall(reason: CallEnd = "left"): Promise<void> {
+  if (current && current.status !== "ended") leaving = letGo(current, reason);
+  return leaving;
+}
+
+async function letGo(was: CallSession, reason: CallEnd) {
   if (idleTimer) clearInterval(idleTimer);
   idleTimer = null;
   stopRejoin();
@@ -525,12 +556,26 @@ export async function leaveCall(reason: CallEnd = "left", seatElsewhere = false)
   offlineWatch = null;
   set({ status: "ended", end: reason, idle: "awake", droppedAt: null });
   const r = room;
+  const calls = api;
+  const attempt = connecting;
   room = null;
   watched.set(null);
+  attempt?.stop();
+  await attempt?.done;
   await r?.disconnect().catch(() => undefined);
-  if (!seatElsewhere && endTellsServer(reason) && api) await api.leave(was.orgId, was.callId).catch(() => undefined);
   stopCallService();
   await endCallAudio();
+  if (calls && endTellsServer(reason)) {
+    // Left before this phone had its seat, it may be my other device's: a leave would take the call from that one.
+    const seatElsewhere =
+      was.status === "connecting" &&
+      !attempt?.seated &&
+      (await calls.get(was.orgId, was.callId).then(
+        (call) => seatHeld(call, was.me),
+        () => false,
+      ));
+    if (!seatElsewhere) await calls.leave(was.orgId, was.callId).catch(() => undefined);
+  }
   await endNotice(reason);
 }
 

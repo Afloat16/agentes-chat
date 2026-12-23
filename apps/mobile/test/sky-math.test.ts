@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { AGENT_GRADIENTS, mixHex } from "@agenteschat/ui/agent/engine";
 import { FORMING_LOOP_S, formingField } from "@agenteschat/ui/sky/forming";
+import { ripplesField } from "@agenteschat/ui/sky/ripples";
 import {
   COMPUTER_SPRITES,
   computerSpriteAt,
@@ -143,4 +144,33 @@ test("the computer's sky: its agents rise past the top and start again, at the s
   }
   expect(computerSpriteBlinks(sprite, 4 - sprite.blink)).toBe(true);
   expect(computerSpriteBlinks(sprite, 2)).toBe(false);
+});
+
+describe("an agent's call tile", () => {
+  /** The shader's own `field`, its SkSL read as JavaScript. */
+  const source = shaderSource("ripples");
+  const at = source.indexOf("float field(");
+  const body = source
+    .slice(source.indexOf("{", at) + 1, source.indexOf("\n}", at))
+    .replace(/\b(?:float|int) (\w+) =/g, "let $1 =")
+    .replace(/length\(float2\((.*)\)\);/, "hypot($1);");
+  const field = new Function(
+    "u",
+    "v",
+    "t",
+    "work",
+    "level",
+    "size",
+    `const { max, sin, exp, hypot } = Math; const fract = (a) => a - Math.floor(a); const float = Number; ${body}`,
+  ) as (u: number, v: number, t: number, work: number, level: number, size: { x: number; y: number }) => number;
+  const size = { x: 160, y: 90 };
+  const points = [0.05, 0.2, 0.35, 0.5, 0.7, 0.95].flatMap((u) => [0.1, 0.47, 0.8].map((v) => [u, v] as const));
+
+  test("its rings are the web's while it speaks, and gone while it only listens", () => {
+    for (const t of [0, 0.45, 2.3])
+      for (const [u, v] of points) {
+        expect(field(u, v, t, 1, 0.4, size)).toBeCloseTo(ripplesField(u, v, t, "speaking", 0.4, 16 / 9), 5);
+        expect(field(u, v, t, 0, 0.4, size)).toBeCloseTo(ripplesField(u, v, t, "quiet", 0.4, 16 / 9), 5);
+      }
+  });
 });

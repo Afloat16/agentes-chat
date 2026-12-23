@@ -1,7 +1,9 @@
 import { type AgentColorName, gradientOf } from "@agenteschat/ui/agent/engine";
 import { type RippleMode, ripplesMove } from "@agenteschat/ui/sky/ripples";
 import { type SkyHour, skyHourOf, workspaceInk, workspaceTones } from "@agenteschat/ui/sky/workspace";
+import { useEffect, useState } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
+import { useSharedValue, withTiming } from "react-native-reanimated";
 import { useServer } from "@/lib/server";
 import { useTheme } from "@/ui/theme";
 import { Dither } from "./Dither";
@@ -27,6 +29,8 @@ export function Sky({ color = "sky", depth = 0.9, fade = 0.55, surface = "bg", s
   return <Dither kind="sky" tones={fromSurface(colors[surface], depth, color)} pixel={4} fade={fade} style={style} />;
 }
 
+/** An agent's rings come and go with its voice in this long. */
+const RINGS_FADE_MS = 200;
 const RIPPLE_MODES: readonly RippleMode[] = ["quiet", "listening", "speaking", "thinking"];
 
 /**
@@ -45,13 +49,23 @@ export function RippleSky({
 }) {
   const { colors } = useTheme();
   const tones = callTones(color, colors.sunken);
+  const speaking = mode === "speaking";
+  const rings = useSharedValue(speaking ? 1 : 0);
+  // The sky moves until its rings are gone: stopped with the voice, they would jump as they fade.
+  const [ringing, setRinging] = useState(speaking);
+  useEffect(() => {
+    rings.value = withTiming(speaking ? 1 : 0, { duration: RINGS_FADE_MS });
+    const gone = setTimeout(() => setRinging(speaking), speaking ? 0 : RINGS_FADE_MS);
+    return () => clearTimeout(gone);
+  }, [speaking, rings]);
   return (
     <Dither
       kind="ripples"
-      animated={ripplesMove(mode)}
+      animated={ripplesMove(mode) || ringing}
       tones={[...tones, gradientOf(color)[0]]}
       pixel={3}
       extra={{ top: tones.length - 1, mode: RIPPLE_MODES.indexOf(mode), level: 0.4 }}
+      liveWork={rings}
       style={style}
     />
   );
