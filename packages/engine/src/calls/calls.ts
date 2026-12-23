@@ -331,13 +331,15 @@ export async function callRoomTitle(db: Executor, channel: Pick<ChannelRow, "kin
 
 /** What a person in a call may publish: every person may send their mic, camera and screen. */
 export const PERSON_PUBLISH = { audio: true, video: true, screen: true } as const;
+/** People from outside would hear the agent answer what is said to it here: a person only watches their meeting. */
+export const WATCH_ONLY = { audio: false, video: false, screen: false } as const;
 
 async function joinFor(deps: CallsDeps, call: CallRow, userId: string): Promise<CallJoin> {
   return deps.voice.token(call.orgId, call.id, {
     identity: `u:${userId}`,
     name: await personName(deps.db, userId),
     kind: "person",
-    publish: PERSON_PUBLISH,
+    publish: (await outsideMeetingOf(deps.db, call)) ? WATCH_ONLY : PERSON_PUBLISH,
   });
 }
 

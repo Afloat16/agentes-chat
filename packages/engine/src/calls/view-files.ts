@@ -1,7 +1,7 @@
 import { and, eq, isNull, schema } from "@agenteschat/db";
-import { isLiveArtifactKind, type LiveFileAccess, readersSee } from "../artifacts";
+import { isLiveArtifactKind, type LiveFileAccess, publicLinkFile, readersSee } from "../artifacts";
 import { UUID } from "../authority";
-import { UnauthorizedError } from "../errors";
+import { ForbiddenError, NotFoundError, UnauthorizedError } from "../errors";
 import type { CallsDeps } from "./calls";
 import { type MeetingRow, meetingAuth } from "./meetings";
 import { recorderAuth } from "./recordings";
@@ -38,11 +38,20 @@ async function liveFile(db: CallsDeps["db"], orgId: string, fileId: string): Pro
 }
 
 /**
- * The live file people in an outside meeting see now, read-only: that one alone, while it is shown. Who chose to show
- * it could give it a public link (`showInMeeting`), so who reads the conversation doesn't matter here.
+ * The live file people in an outside meeting see now, read-only: that one alone, while it is shown and while who
+ * allowed it could still give it a public link (`showInMeeting`). Who reads the conversation doesn't matter here.
  */
-const shownInMeeting = async (db: CallsDeps["db"], meeting: MeetingRow, fileId: string) =>
-  meeting.shownFileId === fileId ? await liveFile(db, meeting.orgId, fileId) : null;
+async function shownInMeeting(db: CallsDeps["db"], meeting: MeetingRow, fileId: string) {
+  const by = meeting.mayShow.find((t) => t.kind === "file" && t.id === fileId)?.by;
+  if (!by || meeting.shownFileId !== fileId) return null;
+  try {
+    await publicLinkFile({ db }, meeting.orgId, by, fileId);
+  } catch (error) {
+    if (error instanceof ForbiddenError || error instanceof NotFoundError) return null;
+    throw error;
+  }
+  return liveFile(db, meeting.orgId, fileId);
+}
 
 /** `shownInMeeting` for the page a guest plays into its meeting, by its secret (refused as `meetingAuth` refuses one). */
 export async function meetingFile(deps: Pick<CallsDeps, "db" | "now">, token: string, fileId: string) {

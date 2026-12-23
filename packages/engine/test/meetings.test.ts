@@ -46,6 +46,7 @@ import {
   meetingAgent,
   meetingAgentViewer,
   meetingAuth,
+  meetingFile,
   meetingMediaList,
   meetingPlatforms,
   meetingSession,
@@ -237,7 +238,14 @@ test("the meeting hears agents only, and people of the workspace only watch it",
     sends.push([input.identity, input.name, input.publish]);
     return real.apply(voice, [orgId, callId, input]);
   };
+  const joins: unknown[] = [];
+  const realToken = voice.token;
+  voice.token = (orgId, callId, input) => {
+    joins.push(input.publish);
+    return realToken.apply(voice, [orgId, callId, input]);
+  };
   await startOrJoinCall(deps, f.owner.id, f.org.id, here.id);
+  expect(joins).toEqual([{ audio: false, video: false, screen: false }]);
   const sdp = { type: "offer" as const, sdp: "v=0" };
   const mic = { op: "open" as const, offer: sdp, tracks: [{ mid: "0", name: "mic" as const }] };
   const mine = await callMediaStep(deps, f.owner.id, f.org.id, m.callId, mic);
@@ -359,12 +367,20 @@ test("a file is shown only by who could make it public, only a live one, and sto
   const caio = await addMember(f.db, f.org.id, "member", `caio-${rooms}`);
   const { channelId } = (await f.db.select().from(schema.calls).where(eq(schema.calls.id, m.callId)))[0] ?? {};
   await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: channelId ?? "", userId: caio.id });
+  const token = voice.seats.at(-1)?.token ?? "";
+  const seen = async () => (await meetingFile(deps, token, doc.id)).file?.artifact.id ?? null;
+  await show(caio.id, doc.id);
+  expect(await seen()).toBe(doc.id);
   // He reads the file and writes in the conversation; only who may edit it shares it.
   await f.db
     .update(schema.artifacts)
     .set({ editorsLimited: true, conversationEdits: false })
     .where(eq(schema.artifacts.id, doc.id));
   expect(await code(show(caio.id, doc.id))).toBe("artifact.sharing_forbidden");
+  // What he showed before goes from the meeting too, until someone who may share it shows it again.
+  expect(await seen()).toBeNull();
+  await show(f.owner.id, doc.id);
+  expect(await seen()).toBe(doc.id);
   expect((await show(f.owner.id, null)).shown).toBeNull();
   await leaveMeeting(deps, f.owner.id, f.org.id, m.meetingId);
   expect(await code(show(f.owner.id, doc.id))).toBe("meeting.ended");

@@ -1519,7 +1519,7 @@ async function agentRefusal(
   );
 }
 
-async function readable(deps: ArtifactDeps, actor: ArtifactActor, orgId: string, id: string) {
+async function readable(deps: Pick<ArtifactDeps, "db">, actor: ArtifactActor, orgId: string, id: string) {
   await requireMember(deps.db, actor, orgId);
   const a = await loadArtifact(deps.db, orgId, id);
   if (a && (await canRead(deps.db, actor, orgId, a))) return a;
@@ -1530,7 +1530,7 @@ async function readable(deps: ArtifactDeps, actor: ArtifactActor, orgId: string,
 
 /** Publishing requires the same authority as changing access. An agent must also see it in this run. */
 export async function publicLinkFile(
-  deps: ArtifactDeps,
+  deps: Pick<ArtifactDeps, "db">,
   orgId: string,
   userId: string,
   id: string,

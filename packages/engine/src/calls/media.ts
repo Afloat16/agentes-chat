@@ -12,6 +12,7 @@ import {
   personLeft,
   personName,
   personSeated,
+  WATCH_ONLY,
 } from "./calls";
 import { MEETING_PUBLISH, type MeetingRow, meetingAuth } from "./meetings";
 import { recorderAuth } from "./recordings";
@@ -53,16 +54,13 @@ export async function callMediaStep(
   const answer = await mediaStep(deps, call, {
     identity: `u:${userId}`,
     name: await personName(deps.db, userId),
-    // People from outside would hear the agent answer what is said to it here: a person only watches their meeting.
-    publish: meeting ? NOTHING : PERSON_PUBLISH,
+    publish: meeting ? WATCH_ONLY : PERSON_PUBLISH,
     request,
   });
   if (answer.op === "open") await personSeated(deps, call, userId);
   if (answer.op === "state") await clearGone(deps, call, people, answer.members, seatedBy);
   return answer;
 }
-
-const NOTHING = { audio: false, video: false, screen: false } as const;
 
 /** A step of the meeting's own media session from a guest's page, opened by its secret. */
 export async function guestMediaStep(deps: CallsDeps, token: string, request: MediaRequest): Promise<MediaResponse> {
