@@ -144,6 +144,8 @@ p {
 :root {
   --sidebar-rail-width: 68px;
   --sidebar-tool-width: 64px;
+  /* A channel's and a DM's header, and the column's beside it (side-column.css). A phone's are 56px. */
+  --chat-head-h: calc(var(--control-h-md) + 2 * var(--space-3));
 }
 /* Workspace shell */
 .shell {

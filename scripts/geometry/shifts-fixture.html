@@ -25,6 +25,8 @@
   - good-shift--rise-jump: the same rise played out unseen, in a list pinned to its end: the 6 px also lengthen it, so
     it scrolls back as they go and the rows stand still.
   - bad-shift--rise-jump: its last row also grew 180 px meanwhile: the rows above jump, whatever the rise moved.
+  - good-shift--rising: a list pinned to its end whose rows rise slowly, drawn all the way: it scrolls back as they go.
+  - bad-shift--rising: its last row also grows 180 px midway: the rows above jump while they rise.
   Waited on until the page settles (`settle`):
   - bad-settle--churn: a mark that changes its class every 100 ms, forever: the page never settles, and the check says
     what kept changing.
@@ -86,6 +88,26 @@
           note("Segundo aviso");
           if (good) first.style.transform = "translateY(-108px)";
         });
+      } else if (twin?.endsWith("-shift--rising")) {
+        const list = document.createElement("section");
+        list.className = "channel__messages";
+        for (let i = 0; i < 20; i++) {
+          const row = document.createElement("div");
+          row.className = "row";
+          row.textContent = `Mensagem ${i + 1}`;
+          row.style.animation = "rise 400ms";
+          list.append(row);
+        }
+        const pin = () => {
+          list.scrollTop = list.scrollHeight;
+        };
+        screen.append(list);
+        pin();
+        if (twin === "bad-shift--rising")
+          setTimeout(() => {
+            list.lastElementChild.style.height = "244px";
+            pin();
+          }, 200);
       } else if (twin?.includes("-shift--rise")) {
         const cut = twin === "bad-shift--rise";
         const list = document.createElement("section");

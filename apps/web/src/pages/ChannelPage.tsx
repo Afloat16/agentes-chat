@@ -970,7 +970,7 @@ export function ChannelSkeleton({
             <NavToggle />
             <Skeleton shape={dm === "agent" ? "square" : "circle"} width={36} height={36} />
             <div className="thread-head__text">
-              <span className="channel__skeleton-title">
+              <span className="channel__skeleton-title ac-captop">
                 <Skeleton width={140} height={14} />
               </span>
               <span className="channel__skeleton-meta">

@@ -87,9 +87,9 @@ export function sizesAsked(args: string[]) {
  * - `jumps`: painted frames in which rows of a `.channel__messages` list on screen before or after moved with no input
  *   in the last 500 ms, scored as CLS scores a shift (moved area over the window's, times the distance over its longest
  *   side).
- *   Rows gliding (an entrance that moves them) are motion on purpose and skipped. In the frame that finds the glide
- *   played out (on a slow machine, the very next one) only what a row moved past the glide's own way counts. The move of
- *   a glide cancelled midway, or of a row only fading in, counts whole.
+ *   A row gliding (an entrance that moves it) is motion on purpose: only what it moved past the glide's own way since
+ *   the last frame counts, also in the frame that finds the glide played out (on a slow machine, the very next one). The
+ *   move of a glide cancelled midway, or of a row only fading in, counts whole.
  *   Positions are relative to the list, so a panel sliding in moves nothing.
  * `__shift.why(ms)` watches the page for `ms` when a step never ends (`stuck`), and says where it is, what changed
  * (element and attribute, or `childList`), how often layout moved, its ResizeObserver loops and endless animations.
@@ -169,18 +169,22 @@ export const MEASURE = String.raw`(() => {
         if (r.height <= 0) continue;
         const top = r.top - box.top;
         const glides = glidesOf(row);
-        const rest = glides.length ? top - new DOMMatrix(getComputedStyle(row).transform).m42 : top;
+        const by = new DOMMatrix(glides.length ? getComputedStyle(row).transform : 'none');
+        const rest = top - by.m42;
         seen.set(row, { top, rest, glides });
         if (!firstPainted.has(row)) firstPainted.set(row, now);
         const last = before.get(row);
         if (!last) continue;
-        // A glide played out since may have left the row anywhere on its way: the rows' 6 px below the last one also
+        // A glide may have left the row anywhere on the way it went since: the rows' 6 px below the last one also
         // lengthen a list pinned to its end, so there the list scrolls back as they rise and nothing moves on screen.
-        const played = last.glides.every((a) => a.playState === 'finished');
-        const was = played ? Math.min(Math.max(top, Math.min(last.top, last.rest)), Math.max(last.top, last.rest)) : last.top;
+        const cut = !glides.length && last.glides.some((a) => a.playState !== 'finished');
+        const went = cut ? 0 : top - rest - (last.top - last.rest);
+        const was = Math.min(Math.max(top, last.top + Math.min(0, went)), last.top + Math.max(0, went));
         // A day's divider goes to the top of its day when an older page of that day lands above: the rows it leaves
         // stay where they are (the list keeps its place), so its move is no jump.
-        if (Math.abs(was - top) <= 1 || glides.length) continue;
+        if (Math.abs(was - top) <= 1) continue;
+        // How far a glide by anything but a plain translation has gone isn't known.
+        if (glides.length && (by.a !== 1 || by.d !== 1 || glides.some((a) => a.effect.getKeyframes().some((k) => 'translate' in k || 'top' in k)))) continue;
         if (row.classList.contains('ac-divider')) continue;
         // On screen before or after: a row the app scrolls out of view moved under the reader's eyes too.
         const shown = (at) => Math.max(0, Math.min(box.height, at + r.height) - Math.max(0, at));
@@ -778,7 +782,8 @@ type Tab = Awaited<ReturnType<typeof openTab>>;
  * `shifts-fixture.html`'s cases: a shift Chromium counts, a jump in a list pinned to its end that it doesn't, and a list
  * that starts to overflow, which it reports moved when only its scroll followed (and that does jump when it follows late),
  * a corner's stack of notes, whose older note moved by a transform is no shift (the kit's toasts), and rows that rise as
- * they come, whose rise a slow page plays out between two frames, with a jump besides or not, or cuts midway.
+ * they come, whose rise a slow page plays out between two frames, with a jump besides or not, or cuts midway, and rows
+ * that jump or not while they still rise.
  */
 export const TWINS = [
   "bad-shift--grow",
@@ -797,6 +802,8 @@ export const TWINS = [
   "good-shift--rise",
   "bad-shift--rise-jump",
   "good-shift--rise-jump",
+  "bad-shift--rising",
+  "good-shift--rising",
 ];
 
 /** `shifts-fixture.html`'s cases for `settle`: a page that never settles must fail naming what kept changing. */

@@ -10,9 +10,15 @@
 .side-col__head.channel__header {
   flex: none;
   flex-wrap: nowrap;
-  min-height: var(--side-head-h, 56px);
+  min-height: var(--side-head-h, var(--chat-head-h));
   padding-block: var(--space-2);
   padding-inline: var(--space-4);
+}
+/* Over a phone's whole screen, as tall as a page's header there (responsive.css), unless it sets its own. */
+@media (max-width: 760px) {
+  .side-col__head.channel__header {
+    min-height: var(--side-head-h, 56px);
+  }
 }
 .side-col__title {
   flex: 1 1 auto;
