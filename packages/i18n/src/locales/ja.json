@@ -26221,6 +26221,7 @@
       "muteForAll": "全員に対してミュート",
       "mutedForYou": "あなたにはミュート中",
       "poorLink": "接続が不安定です",
+      "weakLink": "{{name}}の接続が不安定です",
       "cameraStuck": "ほかの人にはあなたのカメラが見えていません",
       "remove": "通話から外す"
     },

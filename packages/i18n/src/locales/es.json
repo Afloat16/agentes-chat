@@ -27714,6 +27714,7 @@
       "muteForAll": "Silenciar para todos",
       "mutedForYou": "Silenciado para ti",
       "poorLink": "Conexión inestable",
+      "weakLink": "La conexión de {{name}} es inestable",
       "cameraStuck": "Los demás no ven tu cámara",
       "remove": "Sacar de la llamada"
     },

@@ -258,8 +258,8 @@ export type LinkReading = {
   rtt: number | null;
   /** My voice going out: packets sent so far, and lost on the way as the media server reports them. */
   up: { sent: number; lost: number };
-  /** Each voice coming in (by its stats id): packets received and lost so far. */
-  down: Record<string, { received: number; lost: number }>;
+  /** Each voice coming in (by its stats id): packets received and lost so far, and its track's id. */
+  down: Record<string, { received: number; lost: number; track?: string }>;
   /** Bytes sent so far per local track id, and frames decoded so far per remote video track id. */
   sent: Record<string, number>;
   decoded: Record<string, number>;
@@ -288,8 +288,10 @@ export function linkReading(stats: Iterable<Record<string, unknown>>): LinkReadi
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
   for (const s of all) {
     if (s.type === "inbound-rtp" && s.kind === "audio") {
-      if (typeof s.trackIdentifier === "string") out.heard[s.trackIdentifier] = num(s.packetsReceived);
-      out.down[String(s.id ?? s.ssrc)] = { received: num(s.packetsReceived), lost: Math.max(0, num(s.packetsLost)) };
+      const track = typeof s.trackIdentifier === "string" ? s.trackIdentifier : undefined;
+      if (track) out.heard[track] = num(s.packetsReceived);
+      const lost = Math.max(0, num(s.packetsLost));
+      out.down[String(s.id ?? s.ssrc)] = { received: num(s.packetsReceived), lost, ...(track ? { track } : {}) };
     } else if (s.type === "remote-inbound-rtp" && s.kind === "audio") {
       // What the media server says of my own voice reaching it.
       out.up.lost += Math.max(0, num(s.packetsLost));
@@ -308,6 +310,14 @@ export function linkReading(stats: Iterable<Record<string, unknown>>): LinkReadi
   return out;
 }
 
+/** The share of a voice lost on its way here between two readings, null when nothing of it came. */
+function voiceLoss(before: LinkReading["down"][string] | undefined, v: LinkReading["down"][string]): number | null {
+  if (!before) return null;
+  const got = v.received - before.received;
+  const lost = Math.max(0, v.lost - before.lost);
+  return got + lost > 0 ? lost / (got + lost) : null;
+}
+
 /**
  * How much of my own connection loses, between two readings: my voice on its way up, and what comes down. A voice
  * that comes in broken may be broken on its sender's side, so only loss every voice coming in shares (the least of
@@ -317,15 +327,8 @@ function myLoss(prev: LinkReading, now: LinkReading): { up: number; down: number
   const sent = now.up.sent - prev.up.sent;
   const lostUp = now.up.lost - prev.up.lost;
   const up = sent > 0 ? Math.min(1, Math.max(0, lostUp) / sent) : 0;
-  const voices: number[] = [];
-  for (const [id, v] of Object.entries(now.down)) {
-    const before = prev.down[id];
-    if (!before) continue;
-    const got = v.received - before.received;
-    const lost = Math.max(0, v.lost - before.lost);
-    if (got + lost > 0) voices.push(lost / (got + lost));
-  }
-  // ponytail: with one voice coming in, its loss can't be told from its sender's; it counts for nobody's warning.
+  const voices = Object.entries(now.down).flatMap(([id, v]) => voiceLoss(prev.down[id], v) ?? []);
+  // ponytail: with one voice coming in, its loss can't be told from its sender's; it never warns of my own link.
   return { up, down: voices.length >= 2 ? Math.min(...voices) : 0 };
 }
 
@@ -333,18 +336,54 @@ function myLoss(prev: LinkReading, now: LinkReading): { up: number; down: number
 export type LinkWarning = { poor: boolean; streak: number };
 export const LINK_WARNING_START: LinkWarning = { poor: false, streak: 0 };
 
-/**
- * The warning after one more reading: shown after `LINK_STREAK` poor readings in a row (my own connection losing over
- * 5% up or down, `myLoss`, or a round trip over half a second), gone after as many good ones. A single bad moment never
- * shows it, and someone else's bad connection never shows it on mine.
- */
-export function linkWarningStep(w: LinkWarning, prev: LinkReading | null, now: LinkReading): LinkWarning {
-  if (!prev) return w;
+/** My own connection over one stretch: losing over 5% up or down (`myLoss`), or a round trip over half a second. */
+function linkBad(prev: LinkReading, now: LinkReading): boolean {
   const loss = myLoss(prev, now);
-  const bad = loss.up >= POOR_LOSS || loss.down >= POOR_LOSS || (now.rtt !== null && now.rtt >= POOR_RTT_MS);
+  return loss.up >= POOR_LOSS || loss.down >= POOR_LOSS || (now.rtt !== null && now.rtt >= POOR_RTT_MS);
+}
+
+/** The warning after one more reading, `bad` or not: it turns only after `LINK_STREAK` in a row. */
+function streakStep(w: LinkWarning, bad: boolean): LinkWarning {
   if (bad === w.poor) return { poor: w.poor, streak: 0 };
   const streak = w.streak + 1;
   return streak >= LINK_STREAK ? { poor: bad, streak: 0 } : { poor: w.poor, streak };
+}
+
+/**
+ * The warning after one more reading: shown after `LINK_STREAK` poor readings in a row (`linkBad`), gone after as many good
+ * ones. A single bad moment never shows it, and someone else's bad connection never shows it on mine.
+ */
+export function linkWarningStep(w: LinkWarning, prev: LinkReading | null, now: LinkReading): LinkWarning {
+  return prev ? streakStep(w, linkBad(prev, now)) : w;
+}
+
+/** A voice that loses this much of itself on the way here breaks audibly. */
+const WEAK_VOICE_LOSS = 0.1;
+
+/** Each voice coming in broken, by its track's id: `poor` once it lasted. */
+export type WeakVoices = Record<string, LinkWarning>;
+
+/**
+ * Whose voices come in broken after one more reading: their connection, as far as this device can tell, shown and gone
+ * after as many readings in a row as my own warning (`mine`). While mine shows nobody else is blamed, and a bad moment
+ * of my own link counts for no one. A voice that brings nothing at all is no loss: silence never marks anyone.
+ */
+export function weakVoicesStep(
+  s: WeakVoices,
+  prev: LinkReading | null,
+  now: LinkReading,
+  mine: LinkWarning,
+): WeakVoices {
+  if (mine.poor) return {};
+  if (!prev || linkBad(prev, now)) return s;
+  const out: WeakVoices = {};
+  for (const [id, v] of Object.entries(now.down)) {
+    if (!v.track) continue;
+    const was = s[v.track] ?? LINK_WARNING_START;
+    const loss = voiceLoss(prev.down[id], v);
+    out[v.track] = loss === null ? was : streakStep(was, loss >= WEAK_VOICE_LOSS);
+  }
+  return out;
 }
 
 /** Readings in a row with no bytes out of a track (or no frames into one) before it counts as stuck. */

@@ -27199,6 +27199,7 @@
       "muteForAll": "Dempen voor iedereen",
       "mutedForYou": "Gedempt voor jou",
       "poorLink": "Zwakke verbinding",
+      "weakLink": "De verbinding van {{name}} is zwak",
       "cameraStuck": "Anderen zien je camera niet",
       "remove": "Uit het gesprek halen"
     },

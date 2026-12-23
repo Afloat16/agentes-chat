@@ -235,10 +235,10 @@ describe("tiles", () => {
       "me",
     );
     expect(Object.fromEntries(tiles.map((t) => [t.id, nameMarks(t)]))).toEqual({
-      me: { micOff: false, cameraOn: false },
-      ana: { micOff: true, cameraOn: true },
-      ada: { micOff: false, cameraOn: true },
-      atlas: { micOff: false, cameraOn: false },
+      me: { micOff: false, weak: false, cameraOn: false },
+      ana: { micOff: true, weak: false, cameraOn: true },
+      ada: { micOff: false, weak: false, cameraOn: true },
+      atlas: { micOff: false, weak: false, cameraOn: false },
     });
     const ada = tiles.find((t) => t.id === "ada");
     if (!ada) throw new Error("no tile for Ada");
@@ -725,6 +725,7 @@ describe("a call's marks (phone)", () => {
     const agent = s.identity.startsWith("a:");
     expect(tile).toMatchObject({
       hand: s.shows.hand,
+      weak: !agent && s.shows.weak,
       quiet: agent && s.shows.quiet,
       screen: agent && s.shows.screen,
       agentCamera: agent && s.shows.camera,

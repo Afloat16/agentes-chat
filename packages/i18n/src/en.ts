@@ -29357,6 +29357,8 @@ export const en = {
       muteForAll: "Mute for everyone",
       mutedForYou: "Muted for you",
       poorLink: "Weak connection",
+      /** The mark beside someone else's name, for everyone in the call. */
+      weakLink: "{{name}}'s connection is weak",
       cameraStuck: "Others can't see your camera",
       remove: "Remove from the call",
     },

@@ -65697,6 +65697,9 @@
   "call.tile.poorLink": {
     "value": "Weak connection"
   },
+  "call.tile.weakLink": {
+    "value": "{{name}}'s connection is weak"
+  },
   "call.tile.cameraStuck": {
     "value": "Others can't see your camera"
   },

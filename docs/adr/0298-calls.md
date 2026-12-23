@@ -186,10 +186,12 @@ the reply's `meta.toolOff`); the talker's notes say the same, so it hands the as
 **Long work asked in a call** never moves to the background while the agent is in the live call (`workEligible`): the
 people there wait to hear it, and the move posts lines in the call's chat.
 
-**Marks.** What a tile shows beyond its tracks (a raised hand; an agent quieted, showing its computer's screen, its
-camera off or moved to another room) is one shape on every device, `CallMarks` in
+**Marks.** What a tile shows beyond its tracks (a raised hand; a person's weak connection; an agent quieted, showing its
+computer's screen, its camera off or moved to another room) is one shape on every device, `CallMarks` in
 `packages/client/src/lib/call-room.ts`. The voice service keeps them in the call's media list (`marks`, by
-identity): a person's hand from their own `state` step (also the heartbeat), an agent's from its worker. A device that
+identity): a person's hand and weak connection from their own `state` step (also the heartbeat; late with it, the
+service marks them weak itself), an agent's from its worker. A device also marks, for itself alone, a voice that
+arrives broken while its own connection is fine (`weakVoicesStep`). A device that
 joins late or rebuilds its connection reads them with the list. Faces, reactions, captions and an agent's activity are
 moments, passed on as `call.room`: to each person in the call and, while it is filmed, to the recording's viewer
 (`recorderTopic`), as the media list is, so the film has the captions and "thinking" everyone saw.

@@ -25,6 +25,8 @@ import {
   VOICES_GONE_START,
   voiceGone,
   voicesGoneStep,
+  type WeakVoices,
+  weakVoicesStep,
   withDeafenPressed,
   withMicPressed,
 } from "../src/lib/call-audio";
@@ -239,7 +241,7 @@ test("a link reading keeps my voice's packets out and each voice's packets in ap
   expect(r).toEqual({
     rtt: null,
     up: { sent: 90, lost: 2 },
-    down: { "in-bo": { received: 100, lost: 3 }, "in-ada": { received: 50, lost: 0 } },
+    down: { "in-bo": { received: 100, lost: 3, track: "bo-mic" }, "in-ada": { received: 50, lost: 0 } },
     sent: { cam: 1000 },
     decoded: { "bo-cam": 40 },
     heard: { "bo-mic": 100 },
@@ -294,6 +296,38 @@ test("someone else's bad connection never shows the warning on mine", () => {
     prev = now;
   }
   expect(w.poor).toBe(false);
+});
+
+test("a voice that loses a tenth of itself for three readings is its sender's weak connection, never while mine is bad", () => {
+  let voices: WeakVoices = {};
+  let prev = reading({
+    down: { bo: { received: 0, lost: 0, track: "bo" }, ada: { received: 0, lost: 0, track: "ada" } },
+  });
+  const poor = { poor: true, streak: 0 };
+  /** One reading more: what Bo's voice loses of 100 packets (null: nothing of it comes), and my own link. */
+  const step = (bo: number | null, rtt = 50, mine = LINK_WARNING_START) => {
+    const add = (id: string, lost: number | null) => {
+      const was = prev.down[id] ?? { received: 0, lost: 0 };
+      if (lost === null) return { ...was, track: id };
+      return { received: was.received + 100 - lost, lost: was.lost + lost, track: id };
+    };
+    const now = reading({ rtt, down: { bo: add("bo", bo), ada: add("ada", 0) } });
+    voices = weakVoicesStep(voices, prev, now, mine);
+    prev = now;
+    return [voices.bo?.poor ?? false, voices.ada?.poor ?? false];
+  };
+  const [no, yes] = [
+    [false, false],
+    [true, false],
+  ];
+  // Under a tenth, or not three in a row: nothing.
+  expect([step(8), step(8), step(8), step(20), step(20), step(0)]).toEqual([no, no, no, no, no, no]);
+  // A slow moment of my own counts for nobody, and three broken readings mark him alone.
+  expect([step(20), step(20), step(20, 700), step(20)]).toEqual([no, no, no, yes]);
+  // Silent now: that is no loss, and no good reading either. Three good ones take it back.
+  expect([step(null), step(null), step(0), step(0), step(0)]).toEqual([yes, yes, yes, yes, no]);
+  // My own warning up: nobody else is blamed.
+  expect([step(20), step(20), step(20), step(20, 50, poor)]).toEqual([no, no, yes, no]);
 });
 
 test("a track that moved nothing for readings in a row counts up; one that moves starts over", () => {

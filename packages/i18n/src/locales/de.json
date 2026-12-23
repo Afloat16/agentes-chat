@@ -27021,6 +27021,7 @@
       "muteForAll": "Für alle stummschalten",
       "mutedForYou": "Für dich stummgeschaltet",
       "poorLink": "Schwache Verbindung",
+      "weakLink": "Die Verbindung von {{name}} ist schwach",
       "cameraStuck": "Andere sehen deine Kamera nicht",
       "remove": "Aus dem Anruf nehmen"
     },

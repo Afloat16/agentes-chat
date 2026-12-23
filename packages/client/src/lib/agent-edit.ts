@@ -1,6 +1,7 @@
 import type { AgentAudience, BrainKind, Run } from "../api/types";
 import type { EditorsValue } from "./audience";
 import { readBudget } from "./new-agent";
+import { sameSet } from "./sets";
 
 /*
  * The agent page: one draft over
@@ -140,11 +141,6 @@ export const sameAudience = (a: AgentAudience, b: AgentAudience) =>
   a.mode === b.mode &&
   (a.mode !== "people" || (sameList(a.userIds, b.userIds) && sameList(a.roleIds ?? [], b.roleIds ?? [])));
 
-const sameSet = (a: readonly string[], b: readonly string[]) => {
-  const x = new Set(a);
-  const y = new Set(b);
-  return x.size === y.size && [...x].every((id) => y.has(id));
-};
 /** The people and roles a "Quem pode editar" choice names: none under "owner". */
 const editorIds = (e: EditorsValue) => (e.mode === "people" ? e : { userIds: [], roleIds: [] });
 /**

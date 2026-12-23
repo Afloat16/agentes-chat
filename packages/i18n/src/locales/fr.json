@@ -27865,6 +27865,7 @@
       "muteForAll": "Couper le micro pour tous",
       "mutedForYou": "Son coupé pour vous",
       "poorLink": "Connexion instable",
+      "weakLink": "La connexion de {{name}} est instable",
       "cameraStuck": "Les autres ne voient pas votre caméra",
       "remove": "Retirer de l'appel"
     },

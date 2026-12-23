@@ -7,7 +7,10 @@ import {
   linkWarningStep,
   STUCK_READINGS,
   stuckStep,
+  type WeakVoices,
+  weakVoicesStep,
 } from "@agenteschat/client/lib/call-audio";
+import { sameSet } from "@agenteschat/client/lib/sets";
 import { MediaStream, mediaDevices, RTCPeerConnection, registerGlobals } from "@livekit/react-native-webrtc";
 import { routeToSpeaker, startCallAudioSession, stopCallAudioSession } from "./audio-route";
 import {
@@ -195,6 +198,10 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
   let camera: Track | null = null;
   let facing: CameraFacing = "user";
   let hand: number | null = null;
+  /** My connection has been poor for a while: told to everyone with my state. */
+  let weak = false;
+  /** People whose voice comes in broken here though my own link is fine (`weakVoicesStep`). */
+  let broken = new Set<string>();
   let speaking = new Set<string>();
   let activity: Record<string, string> = {};
   const loudAt = new Map<string, number>();
@@ -226,9 +233,9 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
 
   const members = () => {
     if (!closed && joined)
-      h.onMembers(sfuMembers({ list, me: o.me, mic, camera: camera !== null, hand, speaking, activity }));
+      h.onMembers(sfuMembers({ list, me: o.me, mic, camera: camera !== null, hand, speaking, broken, activity }));
   };
-  const state = () => sfu.setState({ mic, camera: camera !== null, screen: false, hand });
+  const state = () => sfu.setState({ mic, camera: camera !== null, screen: false, hand, weak });
 
   const offs: (() => void)[] = [
     sfu.onList((next) => {
@@ -297,7 +304,7 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
       .then((report: Parameters<typeof speakingFrom>[0]) => {
         const next = speakingFrom(report, owners, o.me, loudAt, Date.now());
         if (next.has(o.me) && !speaking.has(o.me) && mic) h.onLocalSpeech();
-        const changed = next.size !== speaking.size || [...next].some((who) => !speaking.has(who));
+        const changed = !sameSet(next, speaking);
         speaking = next;
         if (changed) members();
       })
@@ -314,6 +321,7 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
   let linkAt: LinkReading | null = null;
   let readFrom: RTCPeerConnection | null = null;
   let warning = LINK_WARNING_START;
+  let weakVoices: WeakVoices = {};
   let sentStuck: Record<string, number> = {};
   let seenStuck: Record<string, number> = {};
   const askedAgain = new Set<string>();
@@ -328,6 +336,7 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
         if (peer !== readFrom) {
           readFrom = peer;
           linkAt = null;
+          weakVoices = {};
         }
         const all: Record<string, unknown>[] = [];
         report.forEach((s) => {
@@ -335,6 +344,7 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
         });
         const next = linkReading(all);
         warning = linkWarningStep(warning, linkAt, next);
+        weakVoices = weakVoicesStep(weakVoices, linkAt, next, warning);
         sentStuck = stuckStep(sentStuck, linkAt, next, "sent");
         seenStuck = stuckStep(seenStuck, linkAt, next, "decoded");
         linkAt = next;
@@ -342,6 +352,15 @@ export async function connectSfuRoom(o: SfuRoomInput, h: RoomHandlers): Promise<
         if (warning.poor !== told.poor || cameraStuck !== told.cameraStuck) {
           told = { poor: warning.poor, cameraStuck };
           h.onLink(told);
+        }
+        if (warning.poor !== weak) {
+          weak = warning.poor;
+          state();
+        }
+        const heard = new Set([...owners].flatMap(([id, who]) => (weakVoices[id]?.poor ? [who] : [])));
+        if (!sameSet(heard, broken)) {
+          broken = heard;
+          members();
         }
         for (const [key, track] of remote) {
           const [identity, name] = key.split("/") as [string, string];

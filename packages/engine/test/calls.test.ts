@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { createFakeVoiceService, type FakeVoiceService, userTopic, VoiceServiceError } from "@agenteschat/adapters";
+import {
+  channelTopic,
+  createFakeVoiceService,
+  type FakeVoiceService,
+  userTopic,
+  VoiceServiceError,
+} from "@agenteschat/adapters";
 import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   applyVoiceEvents,
@@ -104,6 +110,10 @@ beforeEach(async () => {
 
 const later = (ms: number) => {
   clock = new Date(clock.getTime() + ms);
+};
+
+const until = async (done: () => boolean) => {
+  for (let i = 0; !done() && i < 100; i++) await new Promise((r) => setTimeout(r, 20));
 };
 
 async function channel(name: string, visibility: "public" | "private" = "public") {
@@ -402,7 +412,7 @@ test("someone whose app died as it joined again leaves within a minute, on the m
   await callToken(calls, bia.id, f.org.id, call.id);
   await voice.media(f.org.id, call.id, {
     identity: `u:${bia.id}`,
-    name: "",
+    name: "Bia",
     publish: { audio: true, video: true, screen: true },
     request: { op: "close" },
   });
@@ -1272,12 +1282,60 @@ test("the first agent out of voice time gets one line from the right hand, never
   await endCall(calls, call.id, "empty");
 });
 
-test("a call in a DM with an agent brings the agent in", async () => {
+test("a call in a DM with an agent brings the agent in, and the person's join never waits for it", async () => {
   const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id }, { pubsub: f.pubsub });
+  const { addAgent } = voice;
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  voice.addAgent = async (...args) => {
+    await held;
+    return addAgent(...args);
+  };
+  const heard: string[] = [];
+  const off = f.pubsub.subscribe(channelTopic(dm.id), (event) => void heard.push((event as { type: string }).type));
+  const seat = async (callId: string) => (await participants(callId)).find((p) => p.agentId === f.agent.id)?.state;
   const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, dm.id);
-  expect(call.participants.find((p) => p.kind === "agent")).toMatchObject({ id: f.agent.id, state: "in" });
+  expect(call.participants.find((p) => p.kind === "agent")).toMatchObject({ id: f.agent.id, state: "joining" });
+  expect(voice.agentsIn.get(call.id)?.has(f.agent.id)).toBe(false);
+  const before = heard.length;
+  answer();
+  await until(() => heard.length > before);
+  expect(heard.at(-1)).toBe("call.updated");
+  expect(await seat(call.id)).toBe("in");
   expect(voice.agentsIn.get(call.id)?.has(f.agent.id)).toBe(true);
   await endCall(calls, call.id, "empty");
+
+  // Left before the service answered: its late answer never brings the ended call back.
+  const again = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  let answered = false;
+  voice.addAgent = async () => {
+    await again;
+    answered = true;
+    return { state: "joined", voice: "on", voiceId: "v1" };
+  };
+  const next = await startOrJoinCall(calls, f.owner.id, f.org.id, dm.id);
+  await endCall(calls, next.call.id, "empty");
+  heard.length = 0;
+  answer();
+  await until(() => answered);
+  await new Promise((r) => setTimeout(r, 50));
+  expect(heard).toEqual([]);
+  expect(await seat(next.call.id)).toBe("left");
+
+  // One the service can't take: the person is in all the same, and its tile goes.
+  voice.addAgent = async () => {
+    throw new Error("voice service down");
+  };
+  const alone = await startOrJoinCall(calls, f.owner.id, f.org.id, dm.id);
+  await until(() => heard.includes("call.updated"));
+  expect(heard).toContain("call.updated");
+  expect(await seat(alone.call.id)).toBe("left");
+  await endCall(calls, alone.call.id, "empty");
+  off();
 });
 
 test("the voice service hears how the name reads, and may pick an automatic voice again but never a chosen one", async () => {

@@ -43,6 +43,8 @@ export interface CallMember {
   hand: number | null;
   /** Someone else whose connection to the call dropped: nothing comes from them, and their seat is still theirs. */
   reconnecting?: boolean;
+  /** Someone else on a poor connection, as their device, the room or this device's own readings say (`weakVoicesStep`). */
+  weak?: boolean;
   /** Agents only: someone stopped it from speaking (it still listens and answers in the chat). */
   quiet: boolean;
 }

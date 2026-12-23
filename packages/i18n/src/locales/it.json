@@ -27885,6 +27885,7 @@
       "muteForAll": "Silenzia per tutti",
       "mutedForYou": "Silenziato per te",
       "poorLink": "Connessione debole",
+      "weakLink": "La connessione di {{name}} è debole",
       "cameraStuck": "Gli altri non vedono la tua fotocamera",
       "remove": "Togli dalla chiamata"
     },

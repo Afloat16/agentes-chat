@@ -110,6 +110,8 @@ export interface Tile {
   capped: boolean;
   /** A raised hand: when it went up (ms), null while down. */
   hand: number | null;
+  /** Someone else on a weak connection (mine has a notice of its own). */
+  weak: boolean;
   /** An agent someone stopped from speaking: it still listens and answers in the chat. */
   quiet: boolean;
   /** An agent thinking or on a longer job from the call: its face wears its aura. */
@@ -120,9 +122,13 @@ export interface Tile {
   office: string | null;
 }
 
-/** The marks beside a tile's name, as on the web's tile: microphone off, and a camera that is on (an agent's drawn one once it has joined). */
-export function nameMarks(tile: Tile): { micOff: boolean; cameraOn: boolean } {
-  return { micOff: tile.muted || tile.quiet, cameraOn: tile.camera || (tile.agentCamera && tile.chip !== "joining") };
+/** The marks beside a tile's name, as on the web's tile: microphone off, a weak connection, and a camera that is on (an agent's drawn one once it has joined). */
+export function nameMarks(tile: Tile): { micOff: boolean; weak: boolean; cameraOn: boolean } {
+  return {
+    weak: tile.weak,
+    micOff: tile.muted || tile.quiet,
+    cameraOn: tile.camera || (tile.agentCamera && tile.chip !== "joining"),
+  };
 }
 
 /** What an agent's tile sky draws (`RippleSky`): rings while it speaks, motes while it thinks, the field alone joining. */
@@ -172,6 +178,7 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
       scene: kind === "agent" ? (member?.marks.scene ?? null) : null,
       capped: kind === "agent" && voice === "capped",
       hand: member?.marks.hand ?? null,
+      weak: kind === "person" && !me && Boolean(member?.marks.weak),
       quiet: kind === "agent" && Boolean(member?.marks.quiet),
       atWork: kind === "agent" && Boolean(member) && isAtWork(activityOf(member?.attributes.state)),
       screen: kind === "agent" && Boolean(member?.marks.screen),
@@ -651,6 +658,8 @@ export function sfuMembers(o: {
   camera: boolean;
   hand: number | null;
   speaking: ReadonlySet<string>;
+  /** Whose voice comes in broken on this phone. */
+  broken?: ReadonlySet<string>;
   activity: Readonly<Record<string, string>>;
 }): RoomMember[] {
   const ids = new Set([o.me, ...o.list.members, ...o.list.tracks.map((t) => t.identity)]);
@@ -667,13 +676,14 @@ export function sfuMembers(o: {
         marks: o.hand === null ? NO_MARKS : { ...NO_MARKS, hand: o.hand },
       };
     const state = o.activity[identity];
+    const marks = marksOf(o.list.marks?.[identity]);
     return {
       identity,
       speaking: o.speaking.has(identity),
       mic: on(identity, "mic"),
       camera: on(identity, "camera"),
       attributes: state ? { state } : NO_ATTRIBUTES,
-      marks: marksOf(o.list.marks?.[identity]),
+      marks: o.broken?.has(identity) ? { ...marks, weak: true } : marks,
     };
   });
 }

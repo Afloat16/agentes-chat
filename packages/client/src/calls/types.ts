@@ -109,7 +109,7 @@ export interface CallMediaList {
   version: number;
   members: string[];
   tracks: CallTrack[];
-  /** Each one's marks (a raised hand, an agent quieted, on its screen or camera), read with `marksOf`. */
+  /** Each one's marks (a raised hand, a weak connection, an agent quieted, on its screen or camera), read with `marksOf`. */
   marks?: Record<string, Partial<CallMarks>>;
 }
 
@@ -135,6 +135,8 @@ export type MediaRequest =
       screen: boolean;
       /** My raised hand (when it went up, ms), null while down. */
       hand?: number | null;
+      /** My connection has been poor for a while: everyone sees it by my name. */
+      weak?: boolean;
     }
   /** Turns an agent's camera on or off for everyone in the call. */
   | { op: "agent_camera"; sessionId: string; agentId: string; on: boolean }

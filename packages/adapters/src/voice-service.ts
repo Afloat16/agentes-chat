@@ -28,11 +28,12 @@ export type Sdp = { type: "offer" | "answer"; sdp: string };
 /** A published track as every device in the call sees it; `gen` changes each time it is published again. */
 export type CallTrack = { identity: string; name: TrackName; gen: number; muted: boolean; layers: Layer[] };
 /**
- * What someone's tile shows beyond their tracks: a raised hand (ms it went up), and an agent quieted, on its computer's
- * screen, its camera on or off and the room it moved to. Mirrors `CallMarks` in packages/client/src/lib/call-room.ts.
+ * What someone's tile shows beyond their tracks: a raised hand (ms it went up), a person's weak connection, and an
+ * agent quieted, on its computer's screen, its camera on or off and the room it moved to. Mirrors `CallMarks` in packages/client/src/lib/call-room.ts.
  */
 export type CallMarks = {
   hand?: number | null;
+  weak?: boolean;
   quiet?: boolean;
   screen?: boolean;
   camera?: boolean;
@@ -62,7 +63,15 @@ export type MediaRequest =
   | { op: "answer"; sessionId: string; answer: Sdp }
   | { op: "unsubscribe"; sessionId: string; mids: string[] }
   | { op: "layer"; sessionId: string; mid: string; layer: Layer }
-  | { op: "state"; sessionId: string; mic: boolean; camera: boolean; screen: boolean; hand?: number | null }
+  | {
+      op: "state";
+      sessionId: string;
+      mic: boolean;
+      camera: boolean;
+      screen: boolean;
+      hand?: number | null;
+      weak?: boolean;
+    }
   /** Turns an agent's camera on or off for everyone in the call. */
   | { op: "agent_camera"; sessionId: string; agentId: string; on: boolean }
   | { op: "close"; sessionId?: string };
@@ -499,7 +508,9 @@ function fakeMedia(room: FakeMediaRoom, input: MediaInput): MediaResponse {
     case "state": {
       const on = { mic: req.mic, camera: req.camera, screen: req.screen };
       for (const t of list.tracks) if (t.identity === identity) t.muted = !on[t.name];
-      if (req.hand !== undefined) list.marks = { ...list.marks, [identity]: { hand: req.hand } };
+      const hand = req.hand === undefined ? (list.marks?.[identity]?.hand ?? null) : req.hand;
+      if (hand !== null || req.hand !== undefined || req.weak !== undefined)
+        list.marks = { ...list.marks, [identity]: { hand, ...(req.weak ? { weak: true } : {}) } };
       changed();
       return { op: "state", ...snapshot() };
     }
@@ -562,6 +573,8 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     },
     async media(_orgId, callId, input) {
       if (!fake.rooms.has(callId)) throw new VoiceServiceError("no such call", 404);
+      // As the service does: only a recording's viewer (`r:`) has no name.
+      if (!input.name && !input.identity.startsWith("r:")) throw new VoiceServiceError("name", 400);
       fake.mediaSteps.push({ callId, identity: input.identity, op: input.request.op });
       let room = rooms.get(callId);
       if (!room) {

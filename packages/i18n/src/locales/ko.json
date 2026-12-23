@@ -26213,6 +26213,7 @@
       "muteForAll": "모두에게 음소거",
       "mutedForYou": "나에게 음소거됨",
       "poorLink": "연결 불안정",
+      "weakLink": "{{name}}님의 연결이 불안정해요",
       "cameraStuck": "다른 사람에게 카메라가 보이지 않습니다",
       "remove": "통화에서 내보내기"
     },

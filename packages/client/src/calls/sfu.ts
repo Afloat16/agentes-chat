@@ -65,7 +65,7 @@ export interface SfuDeps<T extends SfuTrack> {
 /** `moved`: the same person's newer device took the call, so this one stopped. */
 export type SfuStatus = "connected" | "reconnecting" | "ended" | "moved";
 
-export type SfuState = { mic: boolean; camera: boolean; screen: boolean; hand?: number | null };
+export type SfuState = { mic: boolean; camera: boolean; screen: boolean; hand?: number | null; weak?: boolean };
 
 export interface SfuSession<T extends SfuTrack> {
   readonly sessionId: string;
@@ -81,7 +81,7 @@ export interface SfuSession<T extends SfuTrack> {
   unpublish(name: TrackName): Promise<void>;
   /** Sends `track` in a published one's place (a camera's background on or off), with no new offer. */
   replace(name: TrackName, track: T): Promise<void>;
-  /** What others see of me (my hand among it); also sent every 10 s as my heartbeat. */
+  /** What others see of me (my hand and my weak connection among it); also sent every 10 s as my heartbeat. */
   setState(state: SfuState): void;
   /** Shows a camera or screen at a layer, or stops it (null). Every other person's and agent's mic plays on its own. */
   want(identity: string, name: TrackName, layer: Layer | null): void;

@@ -5,11 +5,14 @@ setupDom();
 
 import type { CallTrack } from "@agenteschat/client";
 import { FakePeer, fakeSfuServer, MARK_SCENARIOS } from "@agenteschat/client/calls/testing";
+import { LINK_EVERY_MS } from "@agenteschat/client/lib/call-audio";
 import { CALL_BACKGROUND_KEY, type CallBackground } from "@agenteschat/client/lib/call-backgrounds";
 import type { FaceEvent } from "@agenteschat/client/lib/call-faces";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
-import { type CallMedia, CallMediaError, type CallMediaHandlers } from "../src/calls/media";
+import { type CallMedia, CallMediaError, type CallMediaHandlers, type CallMediaOptions } from "../src/calls/media";
 import { connectSfu, OPEN_LIMIT_MS } from "../src/calls/media-sfu";
+
+import { pageSight } from "./unseen";
 
 class FakeMediaTrack {
   enabled = true;
@@ -193,7 +196,7 @@ const until = async (done: () => boolean) => {
 const ME = "u:me";
 const mic = (identity: string, gen = 1): CallTrack => ({ identity, name: "mic", gen, muted: false, layers: [] });
 
-async function join(tracks: CallTrack[]) {
+async function join(tracks: CallTrack[], options: Partial<CallMediaOptions> = {}) {
   const server = fakeSfuServer(tracks);
   const seen = {
     members: [] as CallMember[],
@@ -243,6 +246,7 @@ async function join(tracks: CallTrack[]) {
           push = () => {};
         };
       },
+      ...options,
     },
   );
   await settle();
@@ -277,6 +281,27 @@ describe("call media through the forwarding unit (web)", () => {
     const all = { echoCancellation: true, autoGainControl: true, noiseSuppression: true, voiceIsolation: true };
     expect(micAsked).toEqual([all, { ...all, deviceId: "desk-mic" }]);
     media.disconnect();
+  });
+
+  test("the microphone already opening goes out as it is; one that is no longer my choice closes and mine opens", async () => {
+    const early = (input: string | null) => {
+      const track = newTrack("audio", `early-${input}`);
+      return {
+        track,
+        mic: { input, noise: "standard" as const, track: Promise.resolve(track as unknown as MediaStreamTrack) },
+      };
+    };
+    const same = early(null);
+    const first = await join([], { mic: same.mic });
+    expect(peers[0]?.transceivers[0]?.sent).toBe(same.track);
+    expect(micAsked).toEqual([]);
+    first.media.disconnect();
+    expect(same.track.stopped).toBe(true);
+    const other = early("old-mic");
+    const second = await join([], { mic: other.mic });
+    expect(other.track.stopped).toBe(true);
+    expect(peers[1]?.transceivers[0]?.sent?.id).toBe("my-mic");
+    second.media.disconnect();
   });
 
   test("another microphone swaps in place with no new offer; one that won't start leaves the system's, never a dead one", async () => {
@@ -551,6 +576,37 @@ describe("call media through the forwarding unit (web)", () => {
     expect(server.requests.at(-1)).toEqual({ op: "unsubscribe", sessionId: "s1", mids: ["101"] });
     expect(el.srcObject).toBeNull();
     media.disconnect();
+  });
+
+  test("a camera nobody sees stops streaming over its last picture, and streams again once seen", async () => {
+    const page = pageSight();
+    try {
+      const { server, media } = await join([
+        mic("u:bo"),
+        { identity: "u:bo", name: "camera", gen: 1, muted: false, layers: ["q", "h", "f"] },
+      ]);
+      const el = document.createElement("video");
+      document.body.append(el);
+      const detach = media.attachVideo("u:bo", "camera", el);
+      await settle();
+      const shown = el.srcObject;
+      expect(shown).not.toBeNull();
+      const asked = server.requests.length;
+      const since = () => server.requests.slice(asked).map((r) => r.op);
+      await page.hide();
+      await settle();
+      expect(since()).toEqual(["unsubscribe"]);
+      expect(el.srcObject).toBe(shown);
+      page.see();
+      await settle();
+      expect(since()).toEqual(["unsubscribe", "subscribe", "answer"]);
+      expect(el.srcObject).not.toBe(shown);
+      expect(el.srcObject).not.toBeNull();
+      detach();
+      media.disconnect();
+    } finally {
+      page.restore();
+    }
   });
 
   test("mute keeps the track and tells the others; the camera publishes three layers and goes away when off", async () => {
@@ -855,6 +911,7 @@ describe("a call's marks (web)", () => {
     const agent = s.identity.startsWith("a:");
     expect(await memberOf(s)).toMatchObject({
       hand: s.shows.hand,
+      weak: !agent && s.shows.weak,
       quiet: agent && s.shows.quiet,
       screenOn: agent && s.shows.screen,
       cameraOn: agent && s.shows.camera,
@@ -878,6 +935,61 @@ test("my raised hand goes out with my state, for every other device to show, and
   expect(byId(seen.members)[ME]?.hand).toBeNull();
   expect(server.list().marks?.[ME]).toEqual({ hand: null });
   media.disconnect();
+});
+
+test("a weak connection: mine goes out beside my hand and never marks my own tile, someone's broken voice marks theirs here", async () => {
+  // The connection is read every couple of seconds: here at once.
+  const every = globalThis.setInterval;
+  globalThis.setInterval = ((run: () => void, ms: number) =>
+    every(run, ms === LINK_EVERY_MS ? 10 : ms)) as typeof setInterval;
+  try {
+    const { server, seen, media } = await join([mic(ME), mic("u:bo"), mic("a:ada")]);
+    const [bo, ada] = [...document.querySelectorAll("audio")].map(
+      (el) => (el.srcObject as unknown as FakeStream).tracks[0]?.id,
+    );
+    let rtt = 0.05;
+    let lost = 20;
+    const voices = [bo, ada].map((trackIdentifier) => ({ trackIdentifier, packetsReceived: 0, packetsLost: 0 }));
+    const peer = peers[0];
+    if (!peer) throw new Error("no peer");
+    Object.defineProperty(peer, "stats", {
+      get: () => {
+        for (const v of voices) {
+          v.packetsReceived += 100 - lost;
+          v.packetsLost += lost;
+        }
+        return [
+          ...voices.map((v) => ({ type: "inbound-rtp", id: v.trackIdentifier, kind: "audio", ...v })),
+          { type: "candidate-pair", id: "cp", nominated: true, state: "succeeded", currentRoundTripTime: rtt },
+        ];
+      },
+    });
+    const weak = () => seen.members.filter((m) => m.weak).map((m) => m.identity);
+    // Every voice losing alike is my own link: nobody else is marked, and the others are told of mine.
+    await media.setHand(true);
+    await until(() => seen.link.at(-1)?.poor === true);
+    await settle();
+    expect(weak()).toEqual([]);
+    const at = byId(seen.members)[ME]?.hand;
+    expect(server.list().marks?.[ME]).toEqual({ hand: at, weak: true });
+    // Mine fine again, and his alone broken.
+    lost = 0;
+    await until(() => seen.link.at(-1)?.poor === false);
+    await settle();
+    expect(server.list().marks?.[ME]).toEqual({ hand: at });
+    Object.defineProperty(voices[0], "packetsLost", {
+      get: () => (voices[0]?.packetsReceived ?? 0) / 4,
+      set: () => {},
+    });
+    await until(() => weak().length > 0);
+    expect(weak()).toEqual(["u:bo"]);
+    rtt = 0.7;
+    await until(() => weak().length === 0);
+    expect(server.list().marks?.[ME]).toEqual({ hand: at, weak: true });
+    media.disconnect();
+  } finally {
+    globalThis.setInterval = every;
+  }
 });
 
 test("turning an agent's camera off or on is a media step of its own", async () => {

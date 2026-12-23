@@ -123,6 +123,13 @@ describe("CallTile", () => {
     expect(mark.getAttribute("title")).toBe(why);
   });
 
+  test("the weak connection mark carries its words as its name and tip, for the keyboard too", () => {
+    const { container } = render(<CallTile name="Maya" face={face} weak="Maya's connection is weak" />);
+    const mark = within(container).getByRole("img", { name: "Maya's connection is weak" });
+    expect([mark.getAttribute("title"), mark.tabIndex]).toEqual(["Maya's connection is weak", 0]);
+    expect(mark.querySelector(".ac-signal__1")).not.toBeNull();
+  });
+
   test("a long name keeps the whole of itself in its tip", () => {
     const name = "Maximiliana Wolfeschlegelsteinhausenberger";
     const { container } = render(<CallTile name={name} face={face} />);

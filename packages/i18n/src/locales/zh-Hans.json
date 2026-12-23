@@ -26405,6 +26405,7 @@
       "muteForAll": "为所有人静音",
       "mutedForYou": "已为你静音",
       "poorLink": "连接不稳定",
+      "weakLink": "{{name}}的连接不稳定",
       "cameraStuck": "其他人看不到你的摄像头",
       "remove": "移出通话"
     },

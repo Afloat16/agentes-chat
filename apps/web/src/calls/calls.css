@@ -399,6 +399,16 @@
   box-shadow: none;
 }
 
+/* Its last picture while the window was out of sight, where the live view draws the same one. */
+.call-agent-screen__still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
 /* Half the stage at most, however tall the person dragged it in a bigger window. */
 .call-captions-box {
   position: relative;

@@ -490,6 +490,7 @@ export function CallTile({
                   ? { words: t("call.drop.lost"), trying: false }
                   : undefined
         }
+        weak={member.weak && !member.reconnecting ? t("call.tile.weakLink", { name }) : undefined}
         silenced={silenced ? t("call.tile.mutedForYou") : undefined}
         hand={hand}
         handPlace={handPlace || undefined}

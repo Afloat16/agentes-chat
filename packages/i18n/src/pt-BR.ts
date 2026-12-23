@@ -28444,6 +28444,7 @@ export const ptBR = {
       muteForAll: "Silenciar para todos",
       mutedForYou: "Silenciado para você",
       poorLink: "Conexão instável",
+      weakLink: "A conexão de {{name}} está instável",
       cameraStuck: "Os outros não veem sua câmera",
       remove: "Tirar da chamada",
     },

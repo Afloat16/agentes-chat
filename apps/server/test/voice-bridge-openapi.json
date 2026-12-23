@@ -506,6 +506,10 @@
             "type": ["number", "null"],
             "description": "When the hand went up (ms), null while down."
           },
+          "weak": {
+            "type": "boolean",
+            "description": "A person on a weak connection."
+          },
           "quiet": {
             "type": "boolean",
             "description": "An agent stopped from speaking."

@@ -82,11 +82,14 @@ import {
   CallMediaError,
   type CallMediaStatus,
   createVideoViews,
+  type EarlyMic,
+  openMicEarly,
   saveAudio,
   saveBackground,
   saveCamera,
   savedAudio,
   type VideoSource,
+  webrtcMissing,
 } from "./media";
 import { useRecordingSignals } from "./recording";
 import "./calls.css";
@@ -272,18 +275,24 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
     [api, orgId, store],
   );
 
+  /** Lets go of the last room's media, and of a microphone opened for it; what aborts the next one's. */
+  const newDial = useCallback(() => {
+    dial.current?.abort();
+    dial.current = new AbortController();
+    return dial.current.signal;
+  }, []);
+
   /** The room for this call's join, its events feeding the store until another room takes over. */
   const connectMedia = useCallback(
-    (join: CallJoin, callId: string) => {
+    (join: CallJoin, callId: string, signal: AbortSignal, mic?: EarlyMic) => {
       const gen = ++generation.current;
       const current = () => gen === generation.current;
-      dial.current?.abort();
-      dial.current = new AbortController();
       const callOrg = store.get().orgId ?? orgId;
       return connect(join, {
         callId,
         identity: me,
-        signal: dial.current.signal,
+        signal,
+        ...(mic ? { mic } : {}),
         media: (request) => api.calls.media(callOrg, callId, request),
         refresh: () => api.calls.token(callOrg, callId),
         events: (listener) => {
@@ -396,6 +405,8 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       seatElsewhere.current = false;
       stopVoicePlayback();
       store.set({ ...idleSnapshot(now.audio), orgId, channelId, status: "connecting" });
+      const signal = newDial();
+      const early = webrtcMissing() ? undefined : openMicEarly(signal);
       try {
         const { call, join } = await api.calls.start(orgId, channelId, clientId);
         const held = seatHeld(call, me);
@@ -410,7 +421,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         seatElsewhere.current = held;
         store.set({ callId: call.id, kind: call.kind, startedAt: call.startedAt });
         idle.current = callIdleStart(Date.now());
-        const handle = await connectMedia(join, call.id);
+        const handle = await connectMedia(join, call.id, signal, early);
         if (!current()) {
           handle.disconnect();
           return;
@@ -426,6 +437,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         await handle.setMic(mic).catch((error) => store.set({ micOn: false, problem: mic ? problemOf(error) : null }));
       } catch (error) {
         if (!current()) return;
+        dial.current?.abort();
         media.current?.disconnect();
         media.current = null;
         videos.set(null);
@@ -436,7 +448,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         store.set({ status: "idle", callId: null, problem: problemOf(error) });
       }
     },
-    [api, clientId, connectMedia, leave, me, orgId, qc, store, videos],
+    [api, clientId, connectMedia, leave, me, newDial, orgId, qc, store, videos],
   );
 
   // A recording of the call started or stopped: the toast, the sound and the mark.
@@ -451,6 +463,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
       rejoiner.current?.stop();
       const { callId, orgId: callOrg } = store.get();
       if (!callId) return;
+      const seat = joins.current;
       generation.current++;
       dial.current?.abort();
       media.current?.disconnect();
@@ -467,7 +480,9 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         since,
         attempt: async () => {
           const join = await api.calls.token(callOrg ?? orgId, callId);
-          const handle = await connectMedia(join, callId);
+          // Left meanwhile, or in a call again: this one would open a microphone for nobody, or close that call's.
+          if (seat !== joins.current) return;
+          const handle = await connectMedia(join, callId, newDial());
           if (store.get().callId !== callId) return handle.disconnect();
           media.current = handle;
           videos.set(handle);
@@ -492,7 +507,7 @@ export function CallProvider({ orgId, children }: { orgId: string; children: Rea
         },
       });
     },
-    [api, connectMedia, finish, orgId, store, videos],
+    [api, connectMedia, finish, newDial, orgId, store, videos],
   );
 
   showDrop.current = () => {

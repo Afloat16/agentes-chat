@@ -1447,6 +1447,22 @@ describe("calls in a conversation", () => {
     expect(mine()?.querySelector(".ac-call-tile__chip")).toBeNull();
   });
 
+  test("someone on a weak connection has the mark by their name, unless their tile says Reconnecting already", async () => {
+    const state = withCall(
+      seedState(),
+      { weak: ["u:u-joao", "u:u-bia"], away: ["u:u-bia"] },
+      [ADA_ID],
+      ["u-joao", "u-bia"],
+    );
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const marks = [...stage().querySelectorAll(".ac-call-tile__weak")];
+    expect(marks.map((m) => m.closest("[data-call-identity]")?.getAttribute("data-call-identity"))).toEqual([
+      "u:u-joao",
+    ]);
+    expect(marks[0]?.getAttribute("aria-label")).toMatch(/^A conexão de .+ está instável$/);
+  });
+
   test("someone whose connection dropped says Reconnecting on their tile, and nobody else", async () => {
     const state = withCall(seedState(), { away: ["u:u-joao"] }, [ADA_ID], ["u-joao"]);
     await open(state);
@@ -1588,6 +1604,45 @@ describe("calls in a conversation", () => {
     expect(fakeMediaRooms).toHaveLength(rooms);
     expect(state.calls.some((c) => c.method === "calls.leave")).toBe(true);
     expect(document.querySelector("main.call-page")).toBeNull();
+  });
+
+  test("my microphone opens while the server starts the call, and closes at once when that fails or I leave", async () => {
+    const devices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+    const peer = Object.getOwnPropertyDescriptor(window, "RTCPeerConnection");
+    const opened: { stopped: boolean }[] = [];
+    Object.defineProperty(window, "RTCPeerConnection", { configurable: true, value: function Peer() {} });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () => {
+          const track = { stopped: false, stop: () => void Object.assign(track, { stopped: true }) };
+          opened.push(track);
+          return { getAudioTracks: () => [track] };
+        },
+      },
+    });
+    try {
+      const api = createFakeApi(withCall(seedState()));
+      const { start } = api.calls;
+      let fail: ((error: Error) => void) | undefined;
+      api.calls.start = (...args) => new Promise((_, reject) => (fail = reject)).then(() => start(...args));
+      await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+      await settle(6);
+      await click(screen().getByRole("button", { name: "Entrar" }));
+      expect(opened).toEqual([expect.objectContaining({ stopped: false })]);
+      await click(within(stage()).getByRole("button", { name: "Sair" }));
+      expect(opened[0]?.stopped).toBe(true);
+      await click(screen().getByRole("button", { name: "Entrar" }));
+      expect(opened[1]?.stopped).toBe(false);
+      await act(async () => fail?.(new Error("down")));
+      await settle(4);
+      expect(opened.map((t) => t.stopped)).toEqual([true, true]);
+    } finally {
+      if (devices) Object.defineProperty(navigator, "mediaDevices", devices);
+      else Reflect.deleteProperty(navigator, "mediaDevices");
+      if (peer) Object.defineProperty(window, "RTCPeerConnection", peer);
+      else Reflect.deleteProperty(window, "RTCPeerConnection");
+    }
   });
 
   test("no WebRTC here: the way out is the browser, and the call started on the server is left at once", async () => {
@@ -1912,6 +1967,29 @@ describe("a dropped call", () => {
     } finally {
       setSoundPlayer(null);
     }
+  });
+
+  test("left while a rejoin asks for its join: its late answer opens nothing, and the call joined since keeps its microphone", async () => {
+    const media: FakeRoom = {};
+    const api = createFakeApi(withCall(seedState(), media));
+    const { token } = api.calls;
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    api.calls.token = (...args) => held.then(() => token(...args));
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(6);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    await drop("lost");
+    await online();
+    await click(within(stage()).getByRole("button", { name: "Sair" }));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const rooms = fakeMediaRooms.length;
+    await act(async () => answer());
+    await settle(6);
+    expect(fakeMediaRooms.length).toBe(rooms);
+    expect(media.signal?.aborted).toBe(false);
   });
 
   test("the browser offline shows Reconnecting at once, media still up; back online, the same call with no rejoin", async () => {

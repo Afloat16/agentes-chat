@@ -1,0 +1,87 @@
+import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { setupDom } from "@agenteschat/ui/testing/dom";
+
+setupDom();
+
+import type { DesktopViewState, RecorderHandle } from "@agenteschat/client";
+import { act, cleanup, render } from "@testing-library/react";
+import { onUnseen } from "../src/lib/unseen";
+import { pageSight } from "./unseen";
+
+let say: (state: DesktopViewState) => void = () => {};
+mock.module("../src/components/desktop/DesktopView", () => ({
+  DesktopView: ({ onView }: { onView: (state: DesktopViewState) => void }) => {
+    say = onView;
+    return (
+      <canvas
+        width={4}
+        height={3}
+        ref={(el) => {
+          if (el) el.toDataURL = () => "data:image/jpeg;base64,bGFzdA==";
+        }}
+      />
+    );
+  },
+}));
+const { default: AgentScreen } = await import("../src/calls/AgentScreen");
+
+let page: ReturnType<typeof pageSight>;
+beforeEach(() => {
+  page = pageSight();
+});
+afterEach(() => {
+  cleanup();
+  page.restore();
+  window.__agentesRecorder = undefined;
+});
+
+test("unseen after a while with the page hidden, seen at once; a quick look elsewhere says nothing", async () => {
+  const said: boolean[] = [];
+  const off = onUnseen(document.body, (unseen) => said.push(unseen));
+  await page.hide(10);
+  page.see();
+  await page.hide(10);
+  expect(said).toEqual([]);
+  page.see();
+  await page.hide();
+  expect(said).toEqual([true]);
+  page.see();
+  expect(said).toEqual([true, false]);
+  off();
+  await page.hide();
+  expect(said).toEqual([true, false]);
+});
+
+test("a window of its own and a page being recorded are always seen", async () => {
+  const said: boolean[] = [];
+  const cb = (unseen: boolean) => said.push(unseen);
+  const popped = document.implementation.createHTMLDocument();
+  const offs = [onUnseen(popped.body, cb)];
+  window.__agentesRecorder = { token: "t" } as RecorderHandle;
+  offs.push(onUnseen(document.body, cb));
+  await page.hide();
+  expect(said).toEqual([]);
+  for (const off of offs) off();
+});
+
+test("an agent's screen lets its live view go while nobody sees it, over its last picture until it is live again", async () => {
+  const views: DesktopViewState[] = [];
+  const { container } = render(
+    <AgentScreen agentId="ada" name="Ada" onView={(v) => views.push(v)} onShape={() => {}} />,
+  );
+  const live = () => container.querySelector("canvas");
+  const still = () => container.querySelector("img");
+  await act(async () => say("live"));
+  await act(() => page.hide());
+  expect(live()).toBeNull();
+  expect(still()?.getAttribute("src")).toBe("data:image/jpeg;base64,bGFzdA==");
+  await act(async () => page.see());
+  expect(live()).not.toBeNull();
+  // Opening again: the tile keeps the screen, never back to the face for a moment.
+  await act(async () => say("connecting"));
+  expect(still()).not.toBeNull();
+  expect(views).toEqual(["live"]);
+  await act(async () => say("live"));
+  expect(still()).toBeNull();
+  expect(views).toEqual(["live", "live"]);
+});
