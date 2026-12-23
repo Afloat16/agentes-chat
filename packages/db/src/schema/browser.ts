@@ -86,6 +86,7 @@ export const browserHandoffs = pgTable(
     index().on(t.orgId, t.status),
     index().on(t.agentId, t.status),
     index().on(t.callId).where(sql`${t.callId} is not null`),
+    index().on(t.runId).where(sql`${t.runId} is not null`),
     // One open handoff per screen (an agent's, or on the right hand each person's seat's and its shared seat's): two
     // people (or a person and the agent) can't race in.
     uniqueIndex("browser_handoffs_one_open_screen")

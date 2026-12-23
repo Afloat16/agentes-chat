@@ -82,5 +82,6 @@ export const browserDeviceCalls = pgTable(
       foreignColumns: [browserDeviceGrants.orgId, browserDeviceGrants.deviceId, browserDeviceGrants.agentId],
     }).onDelete("cascade"),
     index().on(t.expiresAt),
+    index().on(t.runId),
   ],
 );

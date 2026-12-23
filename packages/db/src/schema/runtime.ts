@@ -1403,6 +1403,7 @@ export const machineTasks = pgTable(
     index().on(t.orgId, t.agentId, t.createdAt),
     index().on(t.orgId, t.channelId, t.threadRootId),
     index().on(t.missionId),
+    index().on(t.runId).where(sql`${t.runId} is not null`),
     // One live task per mission session: two resumes of the same session never run at once (ADR 0029).
     uniqueIndex("machine_tasks_live_session")
       .on(t.missionId, t.sessionId)
@@ -1445,6 +1446,7 @@ export const machineHolds = pgTable(
     foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade"),
     index().on(t.orgId, t.agentId, t.createdAt),
     index().on(t.machineId).where(sql`${t.endedAt} is null`),
+    index().on(t.runId).where(sql`${t.runId} is not null`),
   ],
 );
 
@@ -1490,6 +1492,7 @@ export const machineAccessRequests = pgTable(
     foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade"),
     index().on(t.machineId, t.status),
     index().on(t.orgId, t.agentId, t.createdAt),
+    index().on(t.runId).where(sql`${t.runId} is not null`),
   ],
 );
 

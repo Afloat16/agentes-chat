@@ -3361,6 +3361,13 @@
       "when": 1798014405786,
       "tag": "0516_machine_account_missing_since",
       "breakpoints": true
+    },
+    {
+      "idx": 517,
+      "version": "7",
+      "when": 1798034764390,
+      "tag": "0517_run_foreign_key_indexes",
+      "breakpoints": true
     }
   ]
 }
