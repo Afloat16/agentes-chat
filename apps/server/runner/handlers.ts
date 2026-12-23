@@ -1283,7 +1283,12 @@ function handleDesktop(
       return desktops.stop(req.agent);
     case "desktop.session.status": {
       const status = desktops.status(req.agent);
-      return { ...status, streams: status.streams + (ctx.terminals?.count(req.agent.id) ?? 0) };
+      const hasWindow = req.windows && status.running ? desktops.hasWindow(req.agent.id) : undefined;
+      return {
+        ...status,
+        streams: status.streams + (ctx.terminals?.count(req.agent.id) ?? 0),
+        ...(hasWindow === undefined ? {} : { hasWindow }),
+      };
     }
     case "desktop.session.start":
       requireTool(ctx, "desktop");

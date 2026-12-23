@@ -213,8 +213,11 @@ test("a spoken answer streams as NDJSON and is recorded as voice usage with the 
   const lines = (await res.text())
     .trim()
     .split("\n")
-    .map((l) => JSON.parse(l) as { delta?: string; done?: boolean; costNanoUsd?: number });
+    .map((l) => JSON.parse(l) as { delta?: string; done?: boolean; costNanoUsd?: number; screen?: boolean });
   expect(lines.at(-1)?.done).toBe(true);
+  // Whether its screen can show now, said once.
+  expect(lines.map((l) => l.screen).filter((s) => s !== undefined)).toEqual([false]);
+  expect(lines[0]).toEqual({ delta: expect.any(String), screen: false });
   expect(lines.some((l) => typeof l.delta === "string")).toBe(true);
   const usage = await t.db
     .select()

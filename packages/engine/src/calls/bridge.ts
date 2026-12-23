@@ -62,9 +62,18 @@ import {
   setScreenBy,
 } from "./calls";
 import { agentCamera, officeLinks } from "./camera";
+import { forgetCallRun } from "./now";
 import { markedLine } from "./recap";
 import { applyRecordingEvent, liveRecordingOf, startRecording, stopRecording } from "./recordings";
-import { CALL_SCREEN_OFF_NOTE, callScreenOff, callScreenOffJob, callScreenShows } from "./tools";
+import {
+  CALL_SCREEN_EMPTY_NOTE,
+  CALL_SCREEN_OFF_NOTE,
+  callScreenOff,
+  callScreenOffJob,
+  callScreenShows,
+  otherWork,
+  showAskedScreen,
+} from "./tools";
 import type { CallRoomEvent, VoiceEvent } from "./types";
 import {
   parseAside,
@@ -243,7 +252,12 @@ async function applyOne(deps: BridgeDeps, call: CallRow, event: VoiceEvent): Pro
       const changed = await setCallMedia(db, call.id, who, { micOn, cameraOn, screenOn });
       if (who.kind === "agent" && screenOn !== null) {
         // A screen on already is told again: now someone asked for it.
-        if (event.screenAsked) return setScreenBy(db, call.id, who.id, screenOn ? "ask" : "stopped", true);
+        if (event.screenAsked) {
+          const told = await setScreenBy(db, call.id, who.id, screenOn ? "ask" : "stopped", true);
+          // Opening a browser takes seconds, and the service waits on this answer.
+          if (screenOn) void showAskedScreen(deps, call, who.id).catch(() => {});
+          return told;
+        }
         // Its work turned it on as someone was asking it off: the stop wins.
         if (screenOn && changed && (await screenStopped(db, call.id, who.id)))
           await deps.voice.shareAgent(call.orgId, call.id, who.id, false).catch(() => {});
@@ -392,7 +406,7 @@ async function liveCallWith(deps: Pick<CallsDeps, "db">, callId: string, agentId
   if (!call) throw new NotFoundError("Call not found", "call.not_found");
   if (call.state !== "live" && !afterwards) throw new ConflictError("This call has ended", "call.ended");
   const [p] = await deps.db
-    .select({ state: callParticipants.state })
+    .select({ state: callParticipants.state, screenBy: callParticipants.screenBy })
     .from(callParticipants)
     .where(and(eq(callParticipants.callId, callId), eq(callParticipants.agentId, agentId)));
   if (!p || (p.state !== "in" && p.state !== "joining" && !(afterwards && p.state === "left"))) {
@@ -403,7 +417,7 @@ async function liveCallWith(deps: Pick<CallsDeps, "db">, callId: string, agentId
     .from(agents)
     .where(and(eq(agents.orgId, call.orgId), eq(agents.id, agentId)));
   if (!agent) throw new NotFoundError("Agent not found", "agent.not_found");
-  return { call, agent };
+  return { call, agent, seat: p };
 }
 
 const CONTEXT_TEXT = 20_000;
@@ -564,9 +578,9 @@ export async function voiceReply(
     speaker?: string;
     signal?: AbortSignal;
   },
-  onDelta: (text: string) => void,
+  onDelta: (text: string, screen: boolean) => void,
 ) {
-  const { call } = await liveCallWith(deps, input.callId, input.agentId);
+  const { call, seat } = await liveCallWith(deps, input.callId, input.agentId);
   const screen = input.screen ? await screenSeen(deps, call, input.screen) : null;
   const camera =
     input.camera && input.camera.speaker === input.speaker ? await screenSeen(deps, call, input.camera) : null;
@@ -578,7 +592,12 @@ export async function voiceReply(
     // The workspace's standing is checked by the gateway; an agent on hold is checked here.
     assertCanWork(deps.db, call.orgId, input.agentId),
   ]);
-  const screenOff = off?.why === "permission" || off?.why === "switch" ? CALL_SCREEN_OFF_NOTE[off.why] : null;
+  const screenOff =
+    off?.why === "permission" || off?.why === "switch"
+      ? CALL_SCREEN_OFF_NOTE[off.why]
+      : seat.screenBy === "empty"
+        ? CALL_SCREEN_EMPTY_NOTE
+        : null;
   // Every turn, after the cached conversation: the date, weekday and time stay right however long the call runs.
   const now = nowLine(zone, null, null);
   const notes = [input.notes, stage, screenOff, now].filter(Boolean).join("\n\n");
@@ -610,7 +629,7 @@ export async function voiceReply(
     // On every answer, screen or not: tools lead the cached prefix, so a share starting or ending keeps the cache.
     tools: [SCREEN_TOOL],
     maxTokens: input.maxTokens,
-    onDelta,
+    onDelta: (text) => onDelta(text, off === null),
     ...(input.signal ? { signal: input.signal } : {}),
   });
   return { costNanoUsd: result.costNanoUsd, usageRecordId: result.usageRecordId };
@@ -1059,6 +1078,8 @@ export async function spokenRunEnded(
   pause?: string,
   unsaid?: string | null,
 ) {
+  // Here too, not only once the call hears it: that job may run in another process than the run did.
+  forgetCallRun(run.id);
   const [m] = await db
     .select({ authorAgentId: messages.authorAgentId, meta: messages.meta })
     .from(messages)
@@ -1179,6 +1200,10 @@ export async function sayRunAnswer(
       db,
       callScreenOffJob({ orgId: call.orgId, callId: call.id, agentId: input.agentId, runId: input.runId }, nowOf(deps)),
     );
+  // Nothing of it is under way anymore, unless other work of its in the call is. The page stays: it is still open.
+  forgetCallRun(input.runId);
+  if (call?.state === "live" && p?.state === "in" && !(await otherWork(db, { ...call, ...input }, call.id)))
+    void deps.voice.agentNow(call.orgId, call.id, input.agentId, { step: null }).catch(() => {});
   const unsaid = input.text?.trim();
   if (unsaid && call) {
     if (call.state === "live" && p?.state === "in") {

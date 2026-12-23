@@ -145,6 +145,12 @@ export interface ToolOutput {
   images?: ToolImage[];
   /** Structured result kept in the run steps, not sent to the model. */
   data?: Record<string, unknown>;
+  /**
+   * Where a browser step left the agent's browser, for the call its work was asked in: never kept in the run steps nor
+   * sent to the model. `offDesktop`: it had no window on the agent's desktop. `tab`: the one it is on, the title the
+   * site's words and never an address (null: none, or a blank one; absent: its runner didn't say).
+   */
+  browser?: { offDesktop?: boolean; tab?: { title: string; host: string } | null };
   /** This answer carries text from outside the org, from a tool that otherwise reads the org's own (`readsOutside`). */
   outside?: true;
   /** What the vendor bills this server for the call (X), in nano-US$: the gateway adds it to the connector's day. */

@@ -822,8 +822,10 @@ export function createToolGateway(deps: {
   faultHint?: string;
   /** Live events (the autonomy brakes' proposal card, ADR 0131). */
   pubsub?: PubSub;
+  /** A tool's call starts, once nothing holds it. */
+  beforeTool?: (tool: ToolDefinition, ctx: ToolContext) => void;
   /** After a tool's call ran without failing: what other flows follow (a call's screen follows the computer's tools). */
-  afterTool?: (tool: ToolDefinition, ctx: ToolContext) => void;
+  afterTool?: (tool: ToolDefinition, ctx: ToolContext, output: ToolOutput) => void;
 }) {
   const now = deps.now ?? (() => new Date());
 
@@ -1037,8 +1039,9 @@ export function createToolGateway(deps: {
   async function outputOf(tool: ToolDefinition, input: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutput> {
     const done = startInFlight(`tool ${tool.name}`, ctx.runId);
     try {
+      deps.beforeTool?.(tool, ctx);
       const output = await tool.execute(input, ctx);
-      if (!output.isError) deps.afterTool?.(tool, ctx);
+      if (!output.isError) deps.afterTool?.(tool, ctx, output);
       if (output.outcome) {
         await recordOutcome(ctx.db, {
           orgId: ctx.orgId,

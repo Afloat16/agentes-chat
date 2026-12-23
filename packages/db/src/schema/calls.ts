@@ -94,7 +94,7 @@ export const callParticipants = pgTable(
      * leaves a while after that work ends. `stopped`: someone asked it off, so its work never turns it on again, only a
      * new ask does. Null: off, or the voice service turned it on, which stays too.
      */
-    screenBy: text().$type<"ask" | "work" | "stopped">(),
+    screenBy: text().$type<"ask" | "work" | "stopped" | "empty">(),
     invitedByUserId: text().references(() => users.id, { onDelete: "set null" }),
     joinedAt: timestamp({ withTimezone: true }),
     leftAt: timestamp({ withTimezone: true }),

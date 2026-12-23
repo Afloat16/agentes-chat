@@ -28,6 +28,7 @@ import {
   type BrowserStreamMode,
   type BrowserTabs,
   type BrowserViewport,
+  type BrowserWait,
   browserViewportOf,
   CAPTCHA_DESCRIPTOR_MAX_BYTES,
   CHROME_FAILURES,
@@ -433,7 +434,8 @@ const VAULT_PASSWORD = "VAULT_PASSWORD";
 
 /** For the runner's log: `worker 1.2 s, install 28.1 s, launch 1.4 s`. */
 export function browserSetupText(setup: BrowserSetup): string {
-  return Object.entries(setup)
+  const { commands = [], ...waits } = setup;
+  return [...Object.entries(waits), ...commands.map((c) => [c.command, c.ms] as const)]
     .map(([step, ms]) => `${step} ${(ms / 1000).toFixed(1)} s`)
     .join(", ");
 }
@@ -2536,17 +2538,19 @@ export class BrowserManager {
       const opening = this.vaultOpening(actor, session);
       if (!person) session.agentRunning = (session.agentRunning ?? 0) + 1;
       try {
-        const [done] = await this.perform(
-          agent,
-          session,
-          [prepared],
-          allowed,
-          req.link,
-          desktop,
-          signal,
-          setup,
-          { actor, opening },
-          call.signal,
+        const [done] = await this.timed(setup, [prepared], () =>
+          this.perform(
+            agent,
+            session,
+            [prepared],
+            allowed,
+            req.link,
+            desktop,
+            signal,
+            setup,
+            { actor, opening },
+            call.signal,
+          ),
         );
         const told =
           (acts ? (this.takeCrash(session, true) ?? this.takeBlocked(session)) : null) ?? (done as BrowserAnswer);
@@ -2686,17 +2690,19 @@ export class BrowserManager {
           const at = answers.length;
           try {
             answers.push(
-              ...(await this.perform(
-                agent,
-                session,
-                group,
-                allowed,
-                req.link,
-                desktop,
-                signal,
-                setup,
-                { actor, opening },
-                call.signal,
+              ...(await this.timed(setup, group, () =>
+                this.perform(
+                  agent,
+                  session,
+                  group,
+                  allowed,
+                  req.link,
+                  desktop,
+                  signal,
+                  setup,
+                  { actor, opening },
+                  call.signal,
+                ),
               )),
             );
           } catch (err) {
@@ -2829,9 +2835,22 @@ export class BrowserManager {
   }
 
   /** `setup[step]`: the time since `since`, when it took 10 ms or more. */
-  private mark(setup: BrowserSetup | undefined, step: keyof BrowserSetup, since: number) {
+  private mark(setup: BrowserSetup | undefined, step: BrowserWait, since: number) {
     const ms = Math.round(this.now() - since);
     if (setup && ms >= 10) setup[step] = ms;
+  }
+
+  /** `run`, the commands of `group`, timed in `setup.commands` without the starts it waited on (`mark`). */
+  private async timed<T>(setup: BrowserSetup, group: Prepared[], run: () => Promise<T>): Promise<T> {
+    const waited = () => (setup.desktop ?? 0) + (setup.launch ?? 0);
+    const before = waited();
+    const since = this.now();
+    try {
+      return await run();
+    } finally {
+      const ms = Math.max(0, Math.round(this.now() - since - (waited() - before)));
+      setup.commands = [...(setup.commands ?? []), { command: group.map((p) => p.command).join("+"), ms }];
+    }
   }
 
   /** The agent's session; when it wasn't open, the time getting it ready took (or waiting on that) is `install`. */

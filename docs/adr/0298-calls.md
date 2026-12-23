@@ -167,6 +167,15 @@ ends. One its own work opened (`work`) leaves a minute after that work ends (`ca
 whatever the agent works on, until someone asks for it again. A screen the voice service turned on by itself is not
 core's to take down. The call's view tells the apps which screens someone asked for (`screenAsked`).
 
+**Never an empty desktop.** Work shows a screen only once it left something to see there: a browser step that ran on
+the desktop, or a window its computer reports (`desktop.session.status` with `windows`). Asked for a screen with
+nothing on it, the agent's browser opens first; when it doesn't, the screen stays off (`empty`) and the agent reads why.
+
+**What an agent is doing, for its voice.** The step and the page of the work asked in the call go to
+`POST /v1/calls/{id}/agents/{agentId}/now` (`VoiceAgentNow`): only what changed, at most every 2 seconds, the page as
+its title and host, never its address. The first line of `/reply` says whether the agent's screen can show now
+(`screen`), since a person may have allowed it after the agent joined. An older service ignores both.
+
 **What an agent needs to show its screen.** Its tile shows its desktop, so its browser has to run there. For an agent
 in a live call `browser:use` is enough: `showsDesktop` puts its browser on its desktop and lets who may watch the
 desktop do so, with no desktop tools for the agent and nobody's control of it; after the call its browser is out of

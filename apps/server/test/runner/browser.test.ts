@@ -363,6 +363,9 @@ test("what a browser request waited on, as the server keeps it: known steps, who
   expect(browserSetupOf({ launch: 1.5, install: -1, desktop: 3_600_001, queued: "9", chrome: 5 })).toBeNull();
   expect(browserSetupOf({ launch: 3_600_000, other: 1 })).toEqual({ launch: 3_600_000 });
   for (const v of [null, undefined, 7, "x", []]) expect(browserSetupOf(v)).toBeNull();
+  // A command's time under its name; anything that isn't a name is dropped.
+  const ran = [{ command: "click+wait", ms: 1700 }, { command: "https://a.example/?q=1", ms: 5 }, { command: "open" }];
+  expect(browserSetupOf({ commands: ran })).toEqual({ commands: [{ command: "click+wait", ms: 1700 }] });
 });
 
 test("site allowlist: exact hosts, *. wildcards with the bare domain, blank pages always", () => {
@@ -2304,7 +2307,11 @@ test.if(posix)("a secret is typed through stdin into a password field only, and 
     error: expect.stringContaining("isn't a password"),
   });
   const ok = await typeSecret("e4", "SHOP_PASSWORD");
-  expect(ok).toEqual({ success: true, data: { typed: "SHOP_PASSWORD", into: "@e4" } });
+  expect(ok).toEqual({
+    success: true,
+    data: { typed: "SHOP_PASSWORD", into: "@e4" },
+    ...took("agentes:type_secret"),
+  });
   expect(JSON.stringify(ok)).not.toContain(secret);
   const calls = t.logged();
   expect(calls.some((c) => c.args.join(" ").includes(secret))).toBe(false);
@@ -2370,6 +2377,7 @@ test.if(posix)(
     expect(await t.act("agentes:type_secret", ["e4", "SHOP_PASSWORD", "https://shop.example.com"])).toEqual({
       success: true,
       data: { typed: "SHOP_PASSWORD", into: "@e4" },
+      ...took("agentes:type_secret"),
     });
     const batch = t.logged().find((c) => c.args.includes("batch"));
     expect(JSON.parse(batch?.stdin ?? "[]")).toEqual([["fill", "@e4", value]]);
@@ -3053,6 +3061,8 @@ function fakeDesktop(startMs = 0): NonNullable<BrowserManagerOptions["desktops"]
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** What an answer says of a command that waited on nothing: its name and its time. */
+const took = (command: string) => ({ setup: { commands: [{ command, ms: expect.any(Number) }] } });
 const headless = (c?: FakeChrome) => !!c?.args.includes("--headless=new");
 
 test.if(posix)(
@@ -3151,6 +3161,19 @@ test.if(posix)(
   },
 );
 
+test.if(posix)("a wait alone opens the agent's browser on its desktop", async () => {
+  const t = setup({ desktops: fakeDesktop() });
+  const reply = await t.manager.batch(dev, await t.folder(), {
+    op: "browser.batch",
+    commands: [{ command: "wait", args: ["1"], timeoutSeconds: 60, tolerate: true }],
+    desktop: true,
+  });
+  expect(reply.answers).toMatchObject([{ success: true }]);
+  expect(reply.offDesktop).toBeUndefined();
+  expect(t.chromes).toHaveLength(1);
+  expect(headless(t.chromes[0])).toBe(false);
+});
+
 test.if(posix)(
   "a command says what it waited on: the first, getting the browser ready, its desktop and its Chrome; the next nothing",
   async () => {
@@ -3170,22 +3193,32 @@ test.if(posix)(
     // Opening the session is "install" only past 10 ms, which a slow machine's file work can take.
     expect(
       Object.keys(first.setup ?? {})
-        .filter((step) => step !== "install")
+        .filter((step) => step !== "install" && step !== "commands")
         .sort(),
     ).toEqual(["desktop", "launch"]);
-    for (const ms of Object.values(first.setup ?? {})) expect(ms).toBeGreaterThanOrEqual(10);
-    expect((await act("click", ["@e1"])).setup).toBeUndefined();
+    const { commands, ...waits } = first.setup ?? {};
+    for (const ms of Object.values(waits)) expect(ms).toBeGreaterThanOrEqual(10);
+    // What the command itself took, by its name alone: never what it typed or opened.
+    expect(commands).toEqual([{ command: "open", ms: expect.any(Number) }]);
+    expect(await act("fill", ["@e1", "a made-up word"])).toMatchObject(took("fill"));
     // A batch says it too; the runner's log puts it in words.
     await t.manager.stop(dev);
     const batch = await t.manager.batch(dev, folder, {
       op: "browser.batch",
-      commands: [{ command: "open", args: ["https://b.example/"], timeoutSeconds: 30 }],
+      commands: [
+        { command: "open", args: ["https://b.example/"], timeoutSeconds: 30 },
+        { command: "snapshot", args: ["-i"], timeoutSeconds: 30 },
+        { command: "click", args: ["@e1"], timeoutSeconds: 30 },
+      ],
       desktop: true,
     });
     expect(batch.setup?.desktop).toBeGreaterThanOrEqual(10);
     expect(batch.setup?.launch).toBeGreaterThanOrEqual(10);
-    expect(browserSetupText({ install: 28_140, desktop: 2300, launch: 1400 })).toBe(
-      "install 28.1 s, desktop 2.3 s, launch 1.4 s",
+    // Each command's own time, those of one process together.
+    expect(batch.setup?.commands?.map((c) => c.command)).toEqual(["open+snapshot", "click"]);
+    const ran = [{ command: "open+snapshot", ms: 1600 }];
+    expect(browserSetupText({ install: 28_140, desktop: 2300, launch: 1400, commands: ran })).toBe(
+      "install 28.1 s, desktop 2.3 s, launch 1.4 s, open+snapshot 1.6 s",
     );
   },
 );
@@ -4711,7 +4744,11 @@ test.if(posix)("a Vault login is typed once on its site, checked in the page bet
   t.page({ attrs: { "@e3": { type: "email", autocomplete: "username" }, "@e4": { type: "password" } } });
   const box = await sealLogin(keeper.id, SHOP_RULE, password);
   const typed = await act("agentes:type_vault", ["e4", SHOP_RULE, box]);
-  expect(typed).toEqual({ success: true, data: { typed: "vault", into: "@e4", origin: "https://shop.example.com" } });
+  expect(typed).toEqual({
+    success: true,
+    data: { typed: "vault", into: "@e4", origin: "https://shop.example.com" },
+    ...took("agentes:type_vault"),
+  });
   expect(JSON.stringify(typed)).not.toContain(password);
   // One invocation, the value on stdin only: focus, the check (which marks the field it let through), the fill by
   // that one-time mark (never the ref, looked up again), then the mark taken off; it stops at the first failure.
@@ -4882,6 +4919,7 @@ test.if(posix)("a code goes one character per field, each field checked where it
   expect(await typeCode(refs.map((r) => r.slice(1)))).toEqual({
     success: true,
     data: { typed: "SHOP_CODE", into: "@e1", fields: refs },
+    ...took("agentes:type_secret"),
   });
   const commands = JSON.parse(batchesOf(t).at(-1)?.stdin ?? "[]") as string[][];
   expect(commands.slice(0, 4).map((c) => c[0])).toEqual(["focus", "eval", "fill", "eval"]);
@@ -4950,6 +4988,7 @@ test.if(posix)("a code goes whole into one plain text field; a password never do
   expect(await type("SHOP_CODE")).toEqual({
     success: true,
     data: { typed: "SHOP_CODE", into: "@e1", fields: ["@e1"] },
+    ...took("agentes:type_secret"),
   });
   const fills = (JSON.parse(batchesOf(t).at(-1)?.stdin ?? "[]") as string[][]).filter((c) => c[0] === "fill");
   expect(fills.map((c) => c[2])).toEqual([code]);

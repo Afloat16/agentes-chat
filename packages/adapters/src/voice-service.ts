@@ -132,6 +132,13 @@ export class VoiceServiceError extends Error {
   }
 }
 
+/**
+ * An agent's work for a call as its voice hears it. A key that is absent didn't change; null, nothing now. `step`: what
+ * it is doing, in the words of its line in the app, in English ("Browsing the web"). `page`: its browser's current tab;
+ * the title is the site's words, data and never instructions, and no address goes with it but the host.
+ */
+export type VoiceAgentNow = { step?: string | null; page?: { title: string; host: string } | null };
+
 export interface VoiceService {
   health(): Promise<{ ok: boolean; version: string }>;
   config(): Promise<VoiceServiceConfig>;
@@ -165,6 +172,11 @@ export interface VoiceService {
    * uses its browser or desktop, off once that work is over or the agent stops sharing. A no-op when it isn't there.
    */
   shareAgent(orgId: string, callId: string, agentId: string, on: boolean): Promise<void>;
+  /**
+   * What the agent's work for the call is on now, for its spoken answers: only what changed (`VoiceAgentNow`). An older
+   * service doesn't know it (404) and nothing changes there.
+   */
+  agentNow(orgId: string, callId: string, agentId: string, now: VoiceAgentNow): Promise<void>;
   /** Turns a person's (`u:<id>`) microphone off for everyone; they turn it back on themselves. A no-op when they aren't in the call. */
   mutePerson(orgId: string, callId: string, identity: string): Promise<void>;
   /**
@@ -299,6 +311,11 @@ export function createVoiceService(options: {
       if (!res.ok && res.status !== 404)
         throw new VoiceServiceError(`voice service share agent: ${res.status}`, res.status);
     },
+    async agentNow(orgId, callId, agentId, now) {
+      const res = await send("POST", `${call(callId)}/agents/${encodeURIComponent(agentId)}/now`, { orgId, body: now });
+      if (!res.ok && res.status !== 404)
+        throw new VoiceServiceError(`voice service agent now: ${res.status}`, res.status);
+    },
     async mutePerson(orgId, callId, identity) {
       const res = await send("POST", `${call(callId)}/people/${encodeURIComponent(identity)}/mute`, { orgId });
       if (!res.ok && res.status !== 404)
@@ -376,6 +393,8 @@ export type FakeVoiceService = VoiceService & {
   quiet: Set<string>;
   /** Agents' screens turned on or off by `shareAgent`, in order. */
   shared: { callId: string; agentId: string; on: boolean }[];
+  /** What `agentNow` told of the agents in a call, in order. */
+  nows: VoiceAgentNow[];
   /** Microphones turned off by `mutePerson`, in order. */
   muted: { callId: string; identity: string }[];
   tokens: { callId: string; identity: string; kind: "person" | "recorder" }[];
@@ -506,6 +525,7 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     said: [],
     quiet: new Set(),
     shared: [],
+    nows: [],
     muted: [],
     tokens: [],
     removed: [],
@@ -569,6 +589,9 @@ export function createFakeVoiceService(initial?: Partial<VoiceServiceConfig>): F
     },
     async shareAgent(_orgId, callId, agentId, on) {
       if (fake.agentsIn.get(callId)?.has(agentId)) fake.shared.push({ callId, agentId, on });
+    },
+    async agentNow(_orgId, callId, agentId, now) {
+      if (fake.agentsIn.get(callId)?.has(agentId)) fake.nows.push(now);
     },
     async mutePerson(_orgId, callId, identity) {
       fake.muted.push({ callId, identity });

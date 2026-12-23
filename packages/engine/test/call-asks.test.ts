@@ -6,10 +6,13 @@ import {
   applyVoiceEvents,
   browserOnDesktop,
   CALL_ASK_GUIDANCE,
+  CALL_NOW_EVERY_MS,
   type CallsEngine,
+  callPage,
   callScreenIdle,
   callScreenInUse,
   callScreenShows,
+  callStep,
   createCallVoiceToolSource,
   createChannel,
   createJobHandlers,
@@ -22,12 +25,15 @@ import {
   grantScopes,
   insertMessage,
   inviteAgent,
+  type MachineCaller,
+  MachineOfflineError,
   runAuthorityById,
   sayRunAnswer,
   spokenPart,
   spokenRunEnded,
   startOrJoinCall,
   type ToolContext,
+  type ToolDefinition,
   voiceContext,
   voiceControl,
   voiceHandoff,
@@ -36,7 +42,7 @@ import {
 } from "../src";
 import { callAnswer, saidWhole, voiceChat } from "../src/calls/bridge";
 import { setScreenBy } from "../src/calls/calls";
-import { CALL_SCREEN_OFF_NOTE } from "../src/calls/tools";
+import { CALL_SCREEN_EMPTY_NOTE, CALL_SCREEN_OFF_NOTE } from "../src/calls/tools";
 import { isAgentOnlyNotice } from "../src/notices";
 import { activeRunsIn } from "../src/recovery";
 import { sayNowApplies } from "../src/say-now";
@@ -445,6 +451,178 @@ const screenEvent = (id: string, callId: string, screenOn: boolean, asked = fals
   ...(asked ? { screenAsked: true } : {}),
 });
 
+/** The agent's computer: whether a window is open on its desktop, and whether its browser opens there when asked. */
+function deskHub(desk: { hasWindow?: boolean; opens: boolean }) {
+  const ops: string[] = [];
+  const hub = {
+    status: async () => null,
+    call: async (_id: string, req: { op: string }) => {
+      ops.push(req.op);
+      if (req.op === "desktop.session.status") return { running: true, streams: 0, ...desk, opens: undefined };
+      if (desk.opens) desk.hasWindow = true;
+      return { answers: [{ success: true, data: null }], ...(desk.opens ? {} : { offDesktop: true }) };
+    },
+  } as unknown as MachineCaller;
+  return { hub, ops, desk };
+}
+
+test("an agent asked for its screen opens its browser when nothing is on it, and says so when it can't", async () => {
+  await onDesktopComputer();
+  const { room, call } = await callWithAgent("asks-empty-screen");
+  const ctx = { db: f.db, orgId: f.org.id, agentId: f.agent.id, channelId: room.id, runId: "" } as ToolContext;
+  const { hub, ops, desk } = deskHub({ hasWindow: false, opens: false });
+  const share = (await createCallVoiceToolSource({ ...calls, hub }).tools(ctx)).find(
+    (t) => t.name === "share_call_screen",
+  );
+  if (!share) throw new Error("not listed in the call");
+  const show = () => share.execute({ show: true }, ctx);
+  // Its browser has no window there either: nothing is shared, and it reads why.
+  expect(await show()).toMatchObject({ isError: true, content: expect.stringContaining("nothing is open on it") });
+  expect(voice.shared).toEqual([]);
+  // A computer that can't be reached: the same, never a wait without an end.
+  const { call: asked } = hub;
+  hub.call = async () => {
+    throw new MachineOfflineError("Studio", "managed");
+  };
+  expect((await show()).isError).toBe(true);
+  expect(voice.shared).toEqual([]);
+  hub.call = asked;
+  // It opens, and only then the screen shows.
+  desk.opens = true;
+  expect(await show()).toMatchObject({ content: expect.stringContaining("your browser's start page") });
+  expect(voice.shared).toEqual([{ callId: call.id, agentId: f.agent.id, on: true }]);
+  // Something is open already: nothing is opened over it.
+  ops.length = 0;
+  expect((await show()).content).toContain("what is open on it");
+  expect(ops).toEqual(["desktop.session.status"]);
+  // An agent with no browser of its own, on a desktop with nothing on it: it opens something itself.
+  await f.db.delete(schema.agentScopes).where(eq(schema.agentScopes.agentId, f.agent.id));
+  await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "desktop:use" }]);
+  desk.hasWindow = false;
+  expect((await show()).isError).toBe(true);
+  // A computer that can't tell (an older one) shows it, as before.
+  desk.hasWindow = undefined;
+  expect((await show()).isError).toBeFalsy();
+  await endCall(calls, call.id, "empty");
+});
+
+test("a screen the agent turned on itself goes off when nothing can be opened on it, and its next answer knows", async () => {
+  await onDesktopComputer();
+  const { call } = await callWithAgent("asks-empty-said");
+  const { hub, desk } = deskHub({ hasWindow: false, opens: true });
+  const deps = { ...calls, hub };
+  const settled = async (done: () => boolean) => {
+    for (let i = 0; i < 200 && !done(); i++) await Bun.sleep(5);
+  };
+  const notes = async () => {
+    const messages = [{ role: "user" as const, content: "Can we see it?" }];
+    await voiceReply(
+      deps,
+      { callId: call.id, agentId: f.agent.id, system: "In a call.", messages, maxTokens: 50 },
+      () => {},
+    );
+    return JSON.stringify(f.provider.calls.at(-1)?.request.messages.at(-1)?.content);
+  };
+  await applyVoiceEvents(deps, [screenEvent("said-on", call.id, true, true)]);
+  await settled(() => desk.hasWindow === true);
+  expect(voice.shared).toEqual([]);
+  await applyVoiceEvents(deps, [screenEvent("said-off", call.id, false)]);
+  Object.assign(desk, { hasWindow: false, opens: false });
+  await applyVoiceEvents(deps, [screenEvent("said-on-2", call.id, true, true)]);
+  await settled(() => voice.shared.length > 0);
+  expect(voice.shared).toEqual([{ callId: call.id, agentId: f.agent.id, on: false }]);
+  await applyVoiceEvents(deps, [screenEvent("went-off", call.id, false)]);
+  expect(await notes()).toContain(CALL_SCREEN_EMPTY_NOTE.slice(0, 60));
+  // Work of its for the call may still show it, and the note goes with it.
+  await setScreenBy(f.db, call.id, f.agent.id, "work");
+  expect(await notes()).not.toContain(CALL_SCREEN_EMPTY_NOTE.slice(0, 60));
+  await endCall(calls, call.id, "empty");
+});
+
+test("its work shows its screen only once it left something to see there", async () => {
+  await onDesktopComputer();
+  const { room, call } = await callWithAgent("asks-work-empty");
+  const { messageId } = await voiceHandoff(calls, {
+    callId: call.id,
+    agentId: f.agent.id,
+    speaker: `u:${f.owner.id}`,
+    text: "Open the dashboard for us",
+  });
+  const at = { db: f.db, orgId: f.org.id, agentId: f.agent.id, channelId: room.id };
+  const ctx = { ...at, runId: crypto.randomUUID(), triggerMessageId: messageId };
+  const { hub, desk } = deskHub({ hasWindow: false, opens: true });
+  // Its browser ran with no window there, it closed it, it only looked at an empty desktop.
+  await callScreenInUse(voice, ctx, "browser_do", { hub, output: { content: "", browser: { offDesktop: true } } });
+  await callScreenInUse(voice, ctx, "browser_close", { hub, output: { content: "" } });
+  await callScreenInUse(voice, ctx, "desktop_read", { hub, output: { content: "" } });
+  expect(voice.shared).toEqual([]);
+  desk.hasWindow = true;
+  await callScreenInUse(voice, ctx, "desktop_do", { hub, output: { content: "" } });
+  expect(voice.shared).toEqual([{ callId: call.id, agentId: f.agent.id, on: true }]);
+  // A browser step that ran on its desktop is enough by itself.
+  await setScreenBy(f.db, call.id, f.agent.id, null);
+  desk.hasWindow = false;
+  await callScreenInUse(voice, { ...ctx, runId: crypto.randomUUID() }, "browser_do", { hub, output: { content: "" } });
+  expect(voice.shared).toHaveLength(2);
+  await endCall(calls, call.id, "empty");
+});
+
+test("the voice service hears the step and the page of work asked in a call: what changed, at most every 2 s", async () => {
+  const { room, call } = await callWithAgent("asks-now");
+  const { messageId } = await voiceHandoff(calls, {
+    callId: call.id,
+    agentId: f.agent.id,
+    speaker: `u:${f.owner.id}`,
+    text: "Open the dashboard for us",
+  });
+  const runId = crypto.randomUUID();
+  const at = { db: f.db, orgId: f.org.id, agentId: f.agent.id, channelId: room.id };
+  const ctx = { ...at, runId, triggerMessageId: messageId };
+  const tool = (name: string, scope = "") => ({ name, scope }) as ToolDefinition;
+  const on = (title: string, host = "example.com") => ({ content: "", browser: { tab: { title, host } } });
+  await callStep(voice, ctx, tool("browser_do", "browser:use"));
+  expect(voice.nows).toEqual([{ step: "Browsing the web" }]);
+  // The same step again, one that says nothing, and pages it went through meanwhile: nothing more yet.
+  await callStep(voice, ctx, tool("browser_do", "browser:use"));
+  await callStep(voice, ctx, tool("share_call_screen"));
+  await callPage(voice, ctx, on("Sign in"));
+  await callPage(voice, ctx, on("Dashboard"));
+  await callPage(voice, ctx, { content: "no page in this one" });
+  expect(voice.nows).toHaveLength(1);
+  await Bun.sleep(CALL_NOW_EVERY_MS + 100);
+  expect(voice.nows.slice(1)).toEqual([{ page: { title: "Dashboard", host: "example.com" } }]);
+  // Work a chat message asked for is nobody's to hear in a call.
+  const chat = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: room.id,
+    author: { type: "person", userId: f.owner.id },
+    body: "hello",
+  });
+  await callStep(
+    voice,
+    { ...ctx, runId: crypto.randomUUID(), triggerMessageId: chat.id },
+    tool("desktop_do", "desktop:use"),
+  );
+  expect(voice.nows).toHaveLength(2);
+  // Its work ends with a step still waiting to go out: the step is cleared, once nothing else of its runs there.
+  await callStep(voice, ctx, tool("desktop_do", "desktop:use"));
+  const mine = eq(schema.agentRuns.triggerMessageId, messageId);
+  await f.db.update(schema.agentRuns).set({ status: "running" }).where(mine);
+  await sayRunAnswer(calls, { callId: call.id, agentId: f.agent.id, runId, status: "canceled" });
+  expect(voice.nows).toHaveLength(2);
+  // Its run's end drops what waited to go out, wherever the call is told.
+  await callStep(voice, ctx, tool("browser_do", "browser:use"));
+  await callStep(voice, ctx, tool("desktop_do", "desktop:use"));
+  await spokenRunEnded(f.db, { ...at, id: runId, triggerMessageId: messageId }, "canceled");
+  await Bun.sleep(CALL_NOW_EVERY_MS + 100);
+  expect(voice.nows.slice(2)).toEqual([{ step: "Browsing the web" }]);
+  // Work a chat message asked for goes on in the same conversation: it isn't the call's, so it holds nothing.
+  await f.db.update(schema.agentRuns).set({ triggerMessageId: chat.id }).where(mine);
+  await sayRunAnswer(calls, { callId: call.id, agentId: f.agent.id, runId, status: "canceled" });
+  expect(voice.nows.slice(3)).toEqual([{ step: null }]);
+  await endCall(calls, call.id, "empty");
+}, 15_000);
+
 test("a screen someone asked for stays when the agent's work ends; one only its work opened leaves", async () => {
   await onDesktopComputer();
   const { room, call } = await callWithAgent("asks-keeps-screen");
@@ -603,6 +781,7 @@ test("an agent that may use its browser alone shows it in a call; what's off is 
   const ctx = { ...at, channelId: room.id, runId: "" } as ToolContext;
   const share = (await createCallVoiceToolSource(calls).tools(ctx)).find((t) => t.name === "share_call_screen");
   if (!share) throw new Error("not listed in the call");
+  const showable: boolean[] = [];
   const reply = async () => {
     await voiceReply(
       calls,
@@ -613,7 +792,7 @@ test("an agent that may use its browser alone shows it in a call; what's off is 
         messages: [{ role: "user", content: "Can you show us your screen?" }],
         maxTokens: 50,
       },
-      () => {},
+      (_text, screen) => showable.push(screen),
     );
     return JSON.stringify(f.provider.calls.at(-1)?.request.messages.at(-1)?.content);
   };
@@ -626,7 +805,10 @@ test("an agent that may use its browser alone shows it in a call; what's off is 
   // Granted: it goes on, with no permission to use the desktop itself.
   expect((await share.execute({ show: true }, ctx)).isError).toBeFalsy();
   expect(voice.shared.at(-1)).toMatchObject({ on: true });
+  expect(showable.at(-1)).toBe(false);
   expect(await reply()).not.toContain("Your screen can't show");
+  // The voice service hears of it with the answer itself: it read its context as the agent joined.
+  expect(showable.at(-1)).toBe(true);
   const watched = () => desktopTarget(f.db, { isLocal: () => true }, f.org.id, f.agent.id, "desktop", f.owner.id);
   expect(await watched()).toMatchObject({ machineId: machine.id });
   expect(await agentUsesScreen(f.db, f.org.id, f.agent.id, "desktop")).toBe(false);

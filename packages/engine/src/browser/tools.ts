@@ -15,6 +15,7 @@ import {
   type BrowserSetup,
   type BrowserTabs,
   type BrowserViewport,
+  type BrowserWait,
   browserSetupOf,
   browserTabsOf,
   browserViewportOf,
@@ -310,6 +311,35 @@ export async function warmAgentBrowser(
 }
 
 /**
+ * Opens the agent's browser on its desktop, at its start page, or finds it there: false when it has no window there
+ * after that. It waits its turn behind the commands the agent's work sent before it.
+ */
+export async function openAgentBrowser(
+  hub: MachineCaller,
+  machineId: string,
+  agent: AgentScope,
+  allowedDomains: string[] | null,
+): Promise<boolean> {
+  const reply = await hub
+    .call<"browser.batch">(
+      machineId,
+      {
+        op: "browser.batch",
+        agent,
+        // A wait needs no page, and like any command it starts the browser first.
+        commands: [{ command: "wait", args: ["1"], timeoutSeconds: 60, tolerate: true }],
+        desktop: true,
+        ...(allowedDomains ? { allowedDomains } : {}),
+      },
+      { timeoutMs: 90_000 },
+    )
+    .catch(() => null);
+  const answer = reply?.answers[0];
+  // A person driving it has its window in front of them.
+  return !reply?.offDesktop && (answer?.success === true || answer?.code === "person_in_control");
+}
+
+/**
  * A secret delivered to the computer the browser runs on, with the one site it may be typed on (`request_secret`
  * with `site`). Null when there is none. `gone`: a site's password past the minutes its runner keeps it in memory
  * (ADR 0144 §6), which the computer no longer has.
@@ -465,8 +495,29 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 const int = (v: unknown, fallback: number, min: number, max: number) =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fallback;
 
-/** The chat's chip says which profile a command ran in (`meta.browser.steps`). */
+/** A tab's title: the site's words, on one line. */
+const tabTitle = (title: string) => neutralizeUntrusted(title).replace(/\s+/g, " ").trim().slice(0, 80);
+
+/** The step's profile, for the chat's chip (`meta.browser.steps`). */
 const profileData = (profile: { id: string; name: string } | null) => (profile ? { browserProfile: profile } : {});
+
+/** The tab a step left the browser on, for `ToolOutput.browser`; null: a blank one ("blank" is the runner's word). */
+function currentTab(tabs: BrowserTabs): { title: string; host: string } | null {
+  const tab = tabs.open.find((t) => t.current);
+  if (!tab?.host || tab.host === "blank") return null;
+  // Chrome titles a page that has no title with its address, and an address can hold a token.
+  const words = tabTitle(tab.title).split(" ");
+  const address = (w: string) => /:\/\/|\.\S*[/?#]/.test(w) || w.startsWith(tab.host);
+  return { title: words.filter((w) => !address(w)).join(" "), host: tab.host.slice(0, 100) };
+}
+
+/** Where a browser step's answer left the browser (`ToolOutput.browser`). */
+const leftAt = (linked: { offDesktop: () => boolean; tabs: () => BrowserTabs | undefined }) => {
+  const tabs = linked.tabs();
+  return {
+    browser: { ...(linked.offDesktop() ? { offDesktop: true } : {}), ...(tabs ? { tab: currentTab(tabs) } : {}) },
+  };
+};
 
 /**
  * Files stay out of shared profiles for now: the profile's folder isn't the agent's, so a file to send or a
@@ -689,7 +740,7 @@ const offDesktopLine = (off: boolean) =>
 function tabsLine(t: BrowserTabs | undefined): string {
   if (!t || (t.count <= 1 && !t.closed)) return "";
   const name = (tab: BrowserTabs["open"][number]) => {
-    const title = neutralizeUntrusted(tab.title).replace(/\s+/g, " ").trim().slice(0, 80);
+    const title = tabTitle(tab.title);
     return title ? `"${title}" (${tab.host})` : tab.host;
   };
   const own = t.open.find((tab) => tab.current);
@@ -1104,8 +1155,9 @@ export function createBrowserToolSource(
     }
     const setup: BrowserSetup = {};
     const addSetup = (reply: { setup?: unknown }) => {
-      const s = browserSetupOf(reply.setup) ?? {};
-      for (const key of Object.keys(s) as (keyof BrowserSetup)[]) setup[key] = (setup[key] ?? 0) + (s[key] ?? 0);
+      const { commands, ...waits } = browserSetupOf(reply.setup) ?? {};
+      for (const key of Object.keys(waits) as BrowserWait[]) setup[key] = (setup[key] ?? 0) + (waits[key] ?? 0);
+      if (commands) setup.commands = [...(setup.commands ?? []), ...commands];
     };
     const domains = agent?.browserAllowedDomains ?? null;
     // A profile's Chrome is never on a desktop (the runner keeps it headless too).
@@ -1304,6 +1356,7 @@ export function createBrowserToolSource(
     return {
       content: `${done(r.data)}${emulatedLine(linked.emulated())}${offDesktopLine(linked.offDesktop())}${tabsLine(linked.tabs())}`,
       data: { ...(url ? { url } : {}), ...profileData(linked.profile), ...(extra?.(r.data) ?? {}) },
+      ...leftAt(linked),
     };
   }
 
@@ -1521,11 +1574,12 @@ export function createBrowserToolSource(
         content: `${content}\n${waiting.content}`,
         ...(waiting.isError ? { isError: true } : {}),
         data: { ...data, ...(waiting.data ?? {}) },
+        ...leftAt(linked),
       };
     }
     // A step that ran and only failed its check was done: not an error (it must not be done again).
     const nothingDone = report.steps.every((s) => s.status !== "done" && !s.ran);
-    return { content, ...(f.failed && nothingDone ? { isError: true } : {}), data };
+    return { content, ...(f.failed && nothingDone ? { isError: true } : {}), data, ...leftAt(linked) };
   }
 
   /**
@@ -2117,12 +2171,14 @@ export function createBrowserToolSource(
             return {
               content: `${head}Where the page answers "${question}"${partly}${part}:\n${wrapPage(found.text)}`,
               data: { ...(url ? { url } : {}), ...profileData(linked.profile) },
+              ...leftAt(linked),
             };
           }
           if (found) {
             return {
               content: `${head}Nothing on the page answers "${question}"${part}. Read the whole page (no \`find\`) to look yourself, or go where it would be.`,
               data: { ...(url ? { url } : {}), ...profileData(linked.profile) },
+              ...leftAt(linked),
             };
           }
         }
@@ -2130,6 +2186,7 @@ export function createBrowserToolSource(
         return {
           content: `${head}${wrapPage(text || "(the page is empty)")}`,
           data: { ...(url ? { url } : {}), ...profileData(linked.profile) },
+          ...leftAt(linked),
         };
       },
       { seesThePage: true },
@@ -2439,11 +2496,12 @@ export function createBrowserToolSource(
       { type: "object", properties: {}, additionalProperties: false },
       async (_input, ctx) => {
         seen.forget(await seenKey(ctx));
-        return run(
+        const closed = await run(
           ctx,
           { command: "close", args: [], timeoutSeconds: COMMAND_SECONDS },
           () => "Closed. Logins stay saved.",
         );
+        return { ...closed, browser: { ...closed.browser, tab: null } };
       },
       { restarts: true },
     ),

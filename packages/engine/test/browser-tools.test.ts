@@ -1064,8 +1064,8 @@ test("a browser_do's timing says what its commands waited on before they ran, su
   expect(ready.data?.timing).not.toHaveProperty("setup");
   // Its first command started it: what that took, from each answer, summed; what isn't a known step is dropped.
   setups.push(
-    { worker: 1200, install: 28_100, launch: 1400 },
-    { launch: 600, queued: 12, desktop: -3, chrome: 5, install: 1.5 },
+    { worker: 1200, install: 28_100, launch: 1400, commands: [{ command: "open+wait", ms: 900 }] },
+    { launch: 600, queued: 12, desktop: -3, chrome: 5, install: 1.5, commands: [{ command: "click", ms: 1700 }] },
   );
   const first = await plan([
     { do: "open", url: "https://shop.example/" },
@@ -1077,7 +1077,61 @@ test("a browser_do's timing says what its commands waited on before they ran, su
     install: 28_100,
     queued: 12,
     launch: 2000,
+    // What each command took, in order.
+    commands: [
+      { command: "open+wait", ms: 900 },
+      { command: "click", ms: 1700 },
+    ],
   });
+});
+
+test("a browser step's answer names the tab it is on, and says when no window of it shows on the desktop", async () => {
+  const b = await browserSetup();
+  await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: BROWSER_SCOPE }]);
+  b.s.status = { protocol: BROWSER_FAST_PROTOCOL };
+  const extra: Record<string, unknown> = {};
+  const look = () => page('- button "Save" [ref=e1]', "https://shop.example/cart?token=made-up-token");
+  b.s.respond = (r) =>
+    r.op === "browser.batch"
+      ? { answers: r.commands.map((c) => (c.command === "snapshot" ? look() : ok())), ...extra }
+      : { ...look(), ...extra };
+  const leftBy = async (name: string, input: Record<string, unknown> = {}) => {
+    const out = await b.call(name, input);
+    // The site's words stay out of what the run's steps keep.
+    for (const key of ["tab", "offDesktop"]) expect(out.data ?? {}).not.toHaveProperty(key);
+    return out.browser;
+  };
+  const open = { steps: [{ do: "open", url: "https://shop.example/cart?token=made-up-token" }] };
+  // An older runner says nothing of its tabs.
+  expect(await leftBy("browser_do", open)).toEqual({});
+  extra.tabs = {
+    count: 2,
+    open: [
+      { title: "Other", host: "other.example" },
+      { title: `Cart\n${"x".repeat(200)}`, host: "shop.example", current: true },
+    ],
+  };
+  expect(await leftBy("browser_do", open)).toEqual({
+    tab: { title: `Cart ${"x".repeat(75)}`, host: "shop.example" },
+  });
+  // A page with no title has its address for one, which may hold a token.
+  const titled = async (title: string, host: string) => {
+    extra.tabs = { count: 1, open: [{ title, host, current: true }] };
+    return (await leftBy("browser_read"))?.tab;
+  };
+  for (const [title, host] of [
+    ["shop.example/reset?token=made-up-token", "shop.example"],
+    ["https://shop.example/reset/made-up-token", "www.shop.example"],
+    ["localhost:3000/reset/made-up-token", "localhost:3000"],
+  ] as const) {
+    expect(await titled(title, host)).toEqual({ title: "", host });
+  }
+  expect(await titled("Cart 1/2 - Shop", "shop.example")).toEqual({ title: "Cart 1/2 - Shop", host: "shop.example" });
+  // What the runner calls an empty tab, or its start page.
+  extra.offDesktop = true;
+  expect(await titled("New tab", "blank")).toBeNull();
+  expect(await leftBy("browser_read")).toEqual({ tab: null, offDesktop: true });
+  expect(await leftBy("browser_close")).toMatchObject({ tab: null });
 });
 
 test("the computer the browser runs on is remembered for the live view, take over and Stop", async () => {

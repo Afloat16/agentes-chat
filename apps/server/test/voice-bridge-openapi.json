@@ -1467,7 +1467,7 @@
       "post": {
         "tags": ["Voice"],
         "summary": "An agent's spoken answer, streamed as it is written",
-        "description": "NDJSON: one `{\"delta\":\"…\"}` line per piece of text, then `{\"done\":true,\"costNanoUsd\":n}`; a failure after the first line ends with `{\"error\":\"<code>\"}`. Refused before any line when the call isn't live, the agent isn't in it, or the workspace can't work now.",
+        "description": "NDJSON: one `{\"delta\":\"…\"}` line per piece of text, then `{\"done\":true,\"costNanoUsd\":n}`; the first also has `screen`: whether the agent's screen can show in the call now (as in its context, which a person's permission or switch may have changed since it joined); a failure after the first line ends with `{\"error\":\"<code>\"}`. Refused before any line when the call isn't live, the agent isn't in it, or the workspace can't work now.",
         "requestBody": {
           "required": true,
           "content": {

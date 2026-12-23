@@ -7,6 +7,7 @@ import { addChannelMember, postRefusal, readableChannelIds, readsOrMayJoin, requ
 import { dmPeople, noDmRefusal } from "../dms";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { publishChannelEvent, publishListChanged, publishUserEvent } from "../events";
+import type { MachineCaller } from "../machine-hub";
 import { notify, resolveNotifications } from "../notifications";
 import { can, type Membership } from "../organizations";
 import { enqueue } from "../outbox";
@@ -66,6 +67,8 @@ export interface CallsDeps {
   /** Wakes the workers after a job was queued. */
   wake?: () => void;
   now?: () => Date;
+  /** The agents' computers: absent, whether an agent's desktop has anything to show isn't known. */
+  hub?: MachineCaller;
   /** Where recordings go; absent: calls aren't recorded on this server. */
   recordings?: RecordingDeps;
 }
@@ -672,7 +675,7 @@ export async function setCallMedia(
   );
   // A screen that went off is nobody's anymore, but one someone stopped stays so; one not on yet keeps why it was asked
   // to show.
-  const screenBy = sql`case when ${callParticipants.screenOn} and ${media.screenOn}::boolean is not true and ${callParticipants.screenBy} is distinct from 'stopped' then null else ${callParticipants.screenBy} end`;
+  const screenBy = sql`case when ${callParticipants.screenOn} and ${media.screenOn}::boolean is not true and coalesce(${callParticipants.screenBy} not in ('stopped', 'empty'), true) then null else ${callParticipants.screenBy} end`;
   const changed = await db
     .update(callParticipants)
     .set({ ...media, screenBy })
@@ -683,20 +686,21 @@ export async function setCallMedia(
 
 /**
  * Why an agent's screen shows in the call (`call_participants.screen_by`). `work` never replaces another reason, and
- * `null` (its work is over) clears only `work`. `asked`: someone asked for this now, the one thing that undoes a stop.
+ * `null` (its work is over) clears only `work`. `empty`: asked for, with nothing on its desktop to show, so it went off
+ * until something is there. `asked`: someone asked for this now, the one thing that undoes a stop.
  * False, with nothing changed: a stop holds, so the screen stays off.
  */
 export async function setScreenBy(
   db: Executor,
   callId: string,
   agentId: string,
-  by: "ask" | "work" | "stopped" | null,
+  by: "ask" | "work" | "stopped" | "empty" | null,
   asked = by === "stopped",
 ): Promise<boolean> {
   const now = callParticipants.screenBy;
   const value =
     by === "work"
-      ? sql`case when ${now} is null and ${callParticipants.screenOn} is not true then 'work' else ${now} end`
+      ? sql`case when coalesce(${now}, 'empty') = 'empty' and ${callParticipants.screenOn} is not true then 'work' else ${now} end`
       : by === null
         ? sql`nullif(${now}, 'work')`
         : by;

@@ -598,16 +598,18 @@ test("a run whose judge lists the browser starts the agent's browser while it th
   expect(warmed).toHaveLength(1);
 });
 
-test("afterTool hears each call that worked, never one that failed", async () => {
+test("beforeTool hears each call as it starts, afterTool each that worked with its answer, never one that failed", async () => {
   f = await setup();
   const heard: string[] = [];
+  const started: string[] = [];
   const gateway = createToolGateway({
-    afterTool: (t) => heard.push(t.name),
+    beforeTool: (t) => started.push(t.name),
+    afterTool: (t, _ctx, output) => heard.push(`${t.name}: ${output.content}`),
     sources: [
       {
         name: "fake",
         tools: async () => [
-          tool("list_issues", ""),
+          tool("list_issues", "", { execute: async () => ({ content: "two" }) }),
           tool("create_issue", "", { execute: async () => ({ content: "no", isError: true }) }),
         ],
       },
@@ -615,7 +617,8 @@ test("afterTool hears each call that worked, never one that failed", async () =>
   });
   const ctx = await ctxOf(f, []);
   for (const name of ["list_issues", "create_issue"]) await gateway.invoke(ctx, { toolUseId: name, name, input: {} });
-  expect(heard).toEqual(["list_issues"]);
+  expect(heard).toEqual(["list_issues: two"]);
+  expect(started).toEqual(["list_issues", "create_issue"]);
 });
 
 /** 200 tools in 20 groups of 10, with their scopes: more than an endpoint that takes 150 per request lists. */

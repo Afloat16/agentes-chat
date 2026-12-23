@@ -151,6 +151,8 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       summary: "An agent's spoken answer, streamed as it is written",
       description:
         'NDJSON: one `{"delta":"…"}` line per piece of text, then `{"done":true,"costNanoUsd":n}`; ' +
+        "the first also has `screen`: whether the agent's screen can show in the call now (as in its context, which " +
+        "a person's permission or switch may have changed since it joined); " +
         'a failure after the first line ends with `{"error":"<code>"}`. Refused before any line when the call ' +
         "isn't live, the agent isn't in it, or the workspace can't work now.",
       request: { body: body(VoiceReply) },
@@ -181,9 +183,11 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       const firstWord = new Promise<void>((resolve) => {
         spoke = resolve;
       });
-      const reply = voiceReply(calls, { ...input, signal: hangUp.signal }, (delta) => {
+      let first = true;
+      const reply = voiceReply(calls, { ...input, signal: hangUp.signal }, (delta, screen) => {
         spoke();
-        line({ delta });
+        line({ delta, ...(first ? { screen } : {}) });
+        first = false;
       });
       // A refusal before the first word (an ended call, an agent not in it, a held workspace) answers as an error.
       await Promise.race([firstWord, reply]);

@@ -989,6 +989,19 @@ export class DesktopSessions {
     return procs.some((p) => pids.has(p.ppid));
   }
 
+  /**
+   * Whether an app's window is open on the agent's running desktop: a Terminal, or one its keeper listed. Undefined
+   * without the keeper's list of this session, as `holdsWork`: its windows are unknown.
+   */
+  hasWindow(agentId: string): boolean | undefined {
+    const d = this.desktops.get(agentId);
+    if (!d) return false;
+    if (this.terminalShells(d, this.sys.processes()).length > 0) return true;
+    const list = this.keeperList(d);
+    if (!list || this.keeperListAt(d) < d.startedAt) return undefined;
+    return list.browser === true || list.unkept === true || appsOf(list.apps).length > 0;
+  }
+
   /** When the keeper last wrote its list (ms), or 0. */
   private keeperListAt(d: Desktop) {
     try {

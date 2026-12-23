@@ -1580,6 +1580,40 @@ test("short of memory, a desktop is never parked while a command runs in its Ter
   t.desktops.close();
 });
 
+test("asked, a desktop says whether an app's window is open on it, and says nothing when its keeper can't tell", async () => {
+  const t = setup();
+  const ctx = { workspaceReal: t.folders, exec: true, token: "agm_x", desktops: t.desktops };
+  const status = async (windows = true) =>
+    handleRequest(
+      ctx,
+      { op: "desktop.session.status", agent: dev, windows },
+      { signal: new AbortController().signal, output: () => {} },
+    ) as Promise<{ hasWindow?: boolean }>;
+  expect(await status()).toEqual({ running: false, streams: 0 } as object);
+  const { display } = await t.desktops.ensure(dev);
+  const home = (await t.opts.user(dev)).home;
+  expect(await status()).not.toHaveProperty("hasWindow");
+  // A list from before this session started.
+  const file = keeperList(home, { v: 1, browser: true, apps: [] });
+  utimesSync(file, 1, 1);
+  expect(await status()).not.toHaveProperty("hasWindow");
+  keeperList(home, { v: 1, browser: false, apps: [] });
+  expect((await status()).hasWindow).toBe(false);
+  expect(await status(false)).not.toHaveProperty("hasWindow");
+  for (const open of [{ browser: true }, { apps: [{ argv: ["mousepad"], cwd: home }] }, { unkept: true }]) {
+    keeperList(home, { v: 1, browser: false, apps: [], ...open });
+    expect((await status()).hasWindow).toBe(true);
+  }
+  // A Terminal, which the runner finds by itself.
+  keeperList(home, { v: 1, browser: false, apps: [] });
+  t.fake.stats.push(
+    { pid: 7000, ppid: 1, name: "xfce4-terminal", start: 50, cpu: 1 },
+    { pid: 7001, ppid: 7000, name: "bash", start: 51, cpu: 0 },
+  );
+  t.fake.envs.set(7000, { DISPLAY: `:${display}` });
+  expect((await status()).hasWindow).toBe(true);
+});
+
 test("short of memory, a desktop whose apps the keeper can't vouch for, or whose Terminal runs a program, is never parked", async () => {
   const t = setup();
   const { display } = await t.desktops.ensure(dev);
