@@ -18348,6 +18348,8 @@
       "proxyForbidden": "Bu bilgisayarın proxy'sini yalnızca onu bağlayan kişi ya da bir admin ayarlar.",
       "proxySourceGone": "Proxy adresinin olduğu mesaj artık yok. Yeniden gönder.",
       "accountMethodUnsupported": "Bu bilgisayar Claude'u henüz bu şekilde bağlayamıyor. Üzerindeki agentes.chat programını güncelleyin ya da bir API anahtarı kullanın.",
+      "signInCliMissing": "{{program}}, {{computer}} üzerinde yüklü değil. Oradaki agentes.chat programını güncelleyin ya da {{program}} programını yükleyin ve yeniden deneyin.",
+      "signInNoLink": "{{program}}, {{computer}} üzerinde oturum açmayı başlatmadı. {{program}} programını orada güncelleyip yeniden deneyin.",
       "windowsOneGemini": "Windows'ta bir bilgisayar aynı anda tek bir Gemini hesabı kullanır. Bu hesapla giriş yapmak için diğer Gemini hesabını bu bilgisayardan kaldırın.",
       "signedInAsGone": "{{email}} o bilgisayarda artık oturum açık değil. Yeniden oturum açın.",
       "brainUnavailable": "Bu yapay zekâ {{computer}} üzerinde henüz kurulmadı. Orada kurun ya da başka birini seçin.",

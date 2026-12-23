@@ -3712,6 +3712,32 @@ export const CLI_FETCH_FAILURES: readonly CliFetchFailure[] = [
   "failed",
 ];
 
+/** The words a failed fetch reads as in the runner's log, a turn's error and a sign-in's. */
+export const CLI_FETCH_WORDS: Readonly<Record<CliFetchFailure, string>> = {
+  offline: "this computer couldn't reach the download",
+  hash_mismatch: "the download didn't match the vendor's build, so it wasn't used",
+  no_build: "there is no build of it for this computer's system",
+  disk_full: "the disk is full",
+  failed: "the download didn't finish",
+};
+
+/** How a runner's refusal of a sign-in whose CLI isn't there, or that shows no link, reads (`signInRefusal`). */
+export const CLI_NOT_INSTALLED = "is not installed on this computer.";
+export const CLI_NO_LINK = "didn't show a sign-in link.";
+
+/**
+ * Why a computer couldn't start an account's sign-in, told from its runner's refusal: its CLI is missing, couldn't be
+ * fetched (and why), or ran and gave no link. Null: something else. By its words, the same since runners that say
+ * `internal` for all of them, so an older one is understood too.
+ */
+export function signInRefusal(code: string, message: string): "missing" | "no_link" | CliFetchFailure | null {
+  if (code === "tool_missing") return "missing";
+  if (code !== "internal" && code !== "not_found") return null;
+  if (message.endsWith(CLI_NOT_INSTALLED)) return "missing";
+  if (message.includes(CLI_NO_LINK)) return "no_link";
+  return CLI_FETCH_FAILURES.find((why) => message.endsWith(`${CLI_FETCH_WORDS[why]}.`)) ?? null;
+}
+
 /** Where a runner's fetch of one CLI stands (`hello.clis.fetch`, the `cli.fetch` frame). `total`: null when unknown. */
 export type CliFetchState =
   | { state: "fetching"; version: string; done: number; total: number | null }

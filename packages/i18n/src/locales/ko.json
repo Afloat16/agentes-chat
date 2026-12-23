@@ -17758,6 +17758,8 @@
       "proxyForbidden": "이 컴퓨터의 프록시는 컴퓨터를 연결한 사람이나 관리자만 설정할 수 있어요.",
       "proxySourceGone": "프록시 주소가 있던 메시지가 없어요. 다시 보내 주세요.",
       "accountMethodUnsupported": "이 컴퓨터에서는 아직 이 방식으로 Claude를 연결할 수 없어요. 컴퓨터의 agentes.chat 프로그램을 업데이트하거나 API 키를 쓰세요.",
+      "signInCliMissing": "{{computer}}에 {{program}}이(가) 설치되어 있지 않아요. 그 컴퓨터의 agentes.chat 프로그램을 업데이트하거나 {{program}}을(를) 설치한 뒤 다시 시도하세요.",
+      "signInNoLink": "{{computer}}의 {{program}}이(가) 로그인을 열지 못했어요. 거기서 {{program}}을(를) 업데이트한 뒤 다시 시도하세요.",
       "windowsOneGemini": "Windows에서는 컴퓨터 한 대가 한 번에 Gemini 계정 하나만 써요. 이 계정으로 로그인하려면 이 컴퓨터에서 다른 Gemini 계정을 삭제하세요.",
       "signedInAsGone": "{{email}}은(는) 그 컴퓨터에서 더 이상 로그인되어 있지 않아요. 다시 로그인해 주세요.",
       "brainUnavailable": "이 AI는 아직 {{computer}}에 설정되지 않았어요. 거기서 설정하거나 다른 AI를 고르세요.",

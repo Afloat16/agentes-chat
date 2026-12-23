@@ -18425,6 +18425,8 @@
       "proxyForbidden": "Nur wer diesen Computer verbunden hat oder ein Admin legt seinen Proxy fest.",
       "proxySourceGone": "Die Nachricht mit der Adresse des Proxys ist weg. Sende sie noch einmal.",
       "accountMethodUnsupported": "Dieser Computer kann Claude noch nicht auf diese Weise verbinden. Aktualisiere das agentes.chat-Programm darauf oder verwende einen API-Schlüssel.",
+      "signInCliMissing": "{{program}} ist auf {{computer}} nicht installiert. Aktualisiere dort das agentes.chat-Programm oder installiere {{program}} und versuche es erneut.",
+      "signInNoLink": "{{program}} hat die Anmeldung auf {{computer}} nicht geöffnet. Aktualisiere {{program}} dort und versuche es erneut.",
       "windowsOneGemini": "Unter Windows nutzt ein Computer jeweils nur ein Gemini-Konto. Entferne das andere Gemini-Konto von diesem Computer, um dich mit diesem anzumelden.",
       "signedInAsGone": "{{email}} ist auf diesem Computer nicht mehr angemeldet. Melde dich erneut an.",
       "brainUnavailable": "Diese KI ist auf {{computer}} noch nicht eingerichtet. Richte sie dort ein oder wähle eine andere.",

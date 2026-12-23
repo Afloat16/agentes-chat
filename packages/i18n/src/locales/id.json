@@ -17820,6 +17820,8 @@
       "proxyForbidden": "Hanya orang yang menghubungkan komputer ini, atau admin, yang mengatur proxy-nya.",
       "proxySourceGone": "Pesan berisi alamat proxy sudah tidak ada. Kirim lagi.",
       "accountMethodUnsupported": "Komputer ini belum bisa menghubungkan Claude dengan cara ini. Perbarui program agentes.chat di komputer ini, atau pakai kunci API.",
+      "signInCliMissing": "{{program}} belum terpasang di {{computer}}. Perbarui program agentes.chat di sana, atau pasang {{program}}, lalu coba lagi.",
+      "signInNoLink": "{{program}} tidak membuka proses masuk di {{computer}}. Perbarui {{program}} di sana, lalu coba lagi.",
       "windowsOneGemini": "Di Windows, satu komputer memakai satu akun Gemini dalam satu waktu. Hapus akun Gemini yang lain dari komputer ini untuk masuk dengan akun ini.",
       "signedInAsGone": "{{email}} tidak lagi masuk di komputer itu. Masuk lagi.",
       "brainUnavailable": "AI ini belum disiapkan di {{computer}}. Siapkan di sana, atau pilih yang lain.",

@@ -19260,6 +19260,9 @@ export const ptBR = {
       proxySourceGone: "A mensagem com o endereço do proxy sumiu. Mande de novo.",
       accountMethodUnsupported:
         "Este computador ainda não conecta o Claude desse jeito. Atualize o programa do agentes.chat nele, ou use uma chave de API.",
+      signInCliMissing:
+        "O {{program}} não está instalado no {{computer}}. Atualize o programa do agentes.chat lá, ou instale o {{program}} nele, e tente de novo.",
+      signInNoLink: "O {{program}} não abriu o login no {{computer}}. Atualize o {{program}} lá e tente de novo.",
       windowsOneGemini:
         "No Windows, um computador usa uma conta do Gemini por vez. Remova a outra conta do Gemini deste computador para entrar com esta.",
       signedInAsGone: "{{email}} não está mais conectada naquele computador. Entre de novo.",

@@ -17764,6 +17764,8 @@
       "proxyForbidden": "このコンピューターのプロキシを設定できるのは、接続した人か管理者だけです。",
       "proxySourceGone": "プロキシのアドレスがあったメッセージがありません。もう一度送ってください。",
       "accountMethodUnsupported": "このコンピューターでは、まだこの方法でClaudeを接続できません。コンピューターのagentes.chatプログラムを更新するか、APIキーを使ってください。",
+      "signInCliMissing": "{{program}}は{{computer}}にインストールされていません。そのコンピューターのagentes.chatプログラムを更新するか、{{program}}をインストールしてから、もう一度お試しください。",
+      "signInNoLink": "{{computer}}の{{program}}がログインを開けませんでした。そちらで{{program}}を更新してから、もう一度お試しください。",
       "windowsOneGemini": "WindowsではGeminiアカウントは1台のコンピューターで一度に1つしか使えません。このアカウントでサインインするには、このコンピューターからもう一方のGeminiアカウントを削除してください。",
       "signedInAsGone": "{{email}}はそのコンピューターでもうログインしていません。もう一度ログインしてください。",
       "brainUnavailable": "このAIは{{computer}}でまだ設定されていません。そちらで設定するか、別のAIを選んでください。",

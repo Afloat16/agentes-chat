@@ -44879,6 +44879,12 @@
   "errors.machine.accountMethodUnsupported": {
     "value": "This computer can't connect Claude this way yet. Update the agentes.chat program on it, or use an API key."
   },
+  "errors.machine.signInCliMissing": {
+    "value": "{{program}} isn't installed on {{computer}}. Update the agentes.chat program there, or install {{program}} on it, then try again."
+  },
+  "errors.machine.signInNoLink": {
+    "value": "{{program}} on {{computer}} didn't open the sign-in. Update {{program}} there and try again."
+  },
   "errors.machine.windowsOneGemini": {
     "value": "On Windows, a computer uses one Gemini account at a time. Remove the other Gemini account from this computer to sign in with this one."
   },

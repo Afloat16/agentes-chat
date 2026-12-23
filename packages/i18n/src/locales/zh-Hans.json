@@ -17832,6 +17832,8 @@
       "proxyForbidden": "只有连接这台电脑的人或管理员可以设置它的代理。",
       "proxySourceGone": "包含代理地址的消息已不在了。请重新发送。",
       "accountMethodUnsupported": "这台电脑暂时无法用这种方式连接 Claude。请更新电脑上的 agentes.chat 程序，或使用 API 密钥。",
+      "signInCliMissing": "{{computer}} 上没有安装 {{program}}。请更新那台电脑上的 agentes.chat 程序，或安装 {{program}}，然后重试。",
+      "signInNoLink": "{{computer}} 上的 {{program}} 没有打开登录。请在那里更新 {{program}}，然后重试。",
       "windowsOneGemini": "在 Windows 上，一台电脑一次只能使用一个 Gemini 账号。要用这个账号登录，请先从这台电脑移除另一个 Gemini 账号。",
       "signedInAsGone": "{{email}} 已不在那台电脑上登录。请重新登录。",
       "brainUnavailable": "{{computer}} 上还没有设置这个 AI。请在那里设置，或选择另一个。",

@@ -313,6 +313,15 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
           new ApiError(409, "account.claude_login_off", "off", { computer: "MacBook" }),
           "O MacBook não consegue usar o login do Claude para todos os agentes agora. Remova esta conta em Contas de IA e conecte o Claude de novo.",
         ],
+        // Its CLI isn't there, or couldn't be fetched: which one and what to do, never that it failed on our side.
+        [
+          new ApiError(409, "account.cli_missing", "x", { program: "Claude Code", computer: "MacBook" }),
+          "O Claude Code não está instalado no MacBook. Atualize o programa do agentes.chat lá, ou instale o Claude Code nele, e tente de novo.",
+        ],
+        [
+          new ApiError(409, "account.cli_disk_full", "x", { program: "Claude Code", computer: "MacBook" }),
+          "Não deu para preparar o Claude Code no MacBook: o disco está cheio.",
+        ],
         // The computer's own English stays out of a translated screen.
         [
           new ApiError(503, "machine.bad_request", "Too many sign-ins are in progress on this computer."),

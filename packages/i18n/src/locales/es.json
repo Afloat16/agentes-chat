@@ -18946,6 +18946,8 @@
       "proxyForbidden": "Solo quien conectó este ordenador, o un admin, define su proxy.",
       "proxySourceGone": "El mensaje con la dirección del proxy ya no está. Envíalo de nuevo.",
       "accountMethodUnsupported": "Esta computadora todavía no puede conectar Claude de esta forma. Actualiza el programa de agentes.chat en ella o usa una clave de API.",
+      "signInCliMissing": "{{program}} no está instalado en {{computer}}. Actualiza allí el programa de agentes.chat o instala {{program}}, y vuelve a intentarlo.",
+      "signInNoLink": "{{program}} no abrió el inicio de sesión en {{computer}}. Actualiza {{program}} allí y vuelve a intentarlo.",
       "windowsOneGemini": "En Windows, una computadora usa una sola cuenta de Gemini a la vez. Quita la otra cuenta de Gemini de esta computadora para iniciar sesión con esta.",
       "signedInAsGone": "{{email}} ya no tiene la sesión iniciada en ese ordenador. Inicia sesión de nuevo.",
       "brainUnavailable": "Esta IA todavía no está configurada en {{computer}}. Configúrala allí o elige otra.",
