@@ -132,7 +132,7 @@ describe("Computador desconectado (phone)", () => {
     const t = await translator("pt-BR");
     const waiting = waitCardText(
       t,
-      { kind: "waiting", machineId: "air", computer: "MacBook Air", waiting: air.agents[0] ?? null, moving: false },
+      { kind: "waiting", machineId: "air", computer: "MacBook Air", waiting: air.agents[0] ?? null, maintenance: null },
       "claude_code",
       null,
     );

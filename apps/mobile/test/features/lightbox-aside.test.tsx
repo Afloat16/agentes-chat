@@ -125,7 +125,7 @@ afterAll(() => void setSystemTime());
 async function openPicture(conversation?: () => Promise<unknown>) {
   await show(
     <>
-      <MessageFiles files={[{ id: "f1", title: "photo.png" }]} />
+      <MessageFiles files={[{ id: "f1", title: "photo.png", deleted: false }]} />
       <Lightbox />
       <MainStack />
     </>,

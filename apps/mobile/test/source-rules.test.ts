@@ -103,7 +103,7 @@ test("what one system's screen reader skips, the other's skips too", () => {
 
 test("the iPhone's widgets are loaded by the iPhone's files alone: Android has nothing behind them", () => {
   const imports = (path: string, name: string) =>
-    new RegExp(`(?:from |import\\(|require\\()"[^"]*${name}"`).test(sources.get(path) ?? "");
+    new RegExp(`(?:from |import |import\\(|require\\()"[^"]*${name}"`).test(sources.get(path) ?? "");
   const loads = [...sources.keys()].filter((path) => imports(path, "expo-widgets"));
   // A file that loads them and isn't an iPhone's own is itself loaded only by one that is.
   const shared = loads.filter((path) => !path.includes(".ios."));

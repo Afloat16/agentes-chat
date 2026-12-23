@@ -27,7 +27,7 @@ const { DocumentViewer } = await import("../../src/features/files/DocumentViewer
 async function open(alone: boolean, name = "notes.txt", type = "text/plain") {
   await show(<DocumentViewer id="notes" />, {
     server: (api) => {
-      const access = { place: "edit", users: [], roles: [], agents: "edit", agentRows: [] } as const;
+      const access = { place: "edit" as const, users: [], roles: [], agents: "edit" as const, agentRows: [] };
       const { get, upload, setAccess } = api.artifacts;
       const file = upload(ORG_ID, new File(["Milk"], name, { type })).then((up) =>
         setAccess(ORG_ID, up.id, { ...access, workspace: alone ? "none" : "edit" }),

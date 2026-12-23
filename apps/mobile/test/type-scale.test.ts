@@ -19,6 +19,7 @@ import {
   typeScale,
   typeStyle,
   variantMetrics,
+  type Weight,
   weightOf,
   weightOn,
   weights,
@@ -140,7 +141,7 @@ describe("the text variants", () => {
   const metrics = (os: "ios" | "android") => Object.fromEntries(VARIANTS.map((v) => [v, variantMetrics(os, v)]));
 
   test("iOS keeps the HIG's sizes, with its bold large titles and semibold labels", () => {
-    const at = (fontSize: number, lineHeight: number, fontWeight: string) => ({ fontSize, lineHeight, fontWeight });
+    const at = (fontSize: number, lineHeight: number, fontWeight: Weight) => ({ fontSize, lineHeight, fontWeight });
     expect(metrics("ios")).toEqual({
       display: at(34, 41, weights.bold),
       display2: at(28, 34, weights.bold),

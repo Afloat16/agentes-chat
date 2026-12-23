@@ -334,7 +334,7 @@ export function SkillScreen({ id }: { id: string }) {
   const [base, setBase] = useState<VersionedText | null>(null);
   const [meanwhile, setMeanwhile] = useState<{ before: VersionedText; after: VersionedText } | null>(null);
   const dirty = Boolean(s && draft && (draft.description !== s.description || draft.body !== s.body));
-  const leave = useUnsavedGuard(dirty);
+  useUnsavedGuard(dirty);
   // From Lodi's proposal ("Editar antes") too: what is typed on top is a typed save, so `words` is left behind.
   const edit = (from?: VersionedText) => {
     if (!s) return;
@@ -380,10 +380,7 @@ export function SkillScreen({ id }: { id: string }) {
     save(
       skillTextOn(draft),
       t("skills.saved", { name: s.name }),
-      () => {
-        leave();
-        stopEditing();
-      },
+      stopEditing,
       // The typed text stays, moved onto the new version beside what changed, so saving again works.
       (fresh) => {
         if (base) setMeanwhile({ before: base, after: fresh });

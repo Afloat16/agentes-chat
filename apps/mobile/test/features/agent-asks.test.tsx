@@ -195,8 +195,8 @@ describe("a secret an agent asks for", () => {
       return (
         <>
           <SecretCard request={{ ...request, status }} />
-          <Button label="End" onPress={() => setStatus("expired")} />
-          <Button label="Ask again" onPress={() => setStatus("pending")} />
+          <Button label="End" variant="primary" onPress={() => setStatus("expired")} />
+          <Button label="Ask again" variant="primary" onPress={() => setStatus("pending")} />
         </>
       );
     };

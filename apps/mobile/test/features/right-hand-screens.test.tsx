@@ -41,8 +41,12 @@ const switchOf = (name: string) =>
 const isOn = (name: string) => switchOf(name)?.getAttribute("aria-checked") === "true";
 
 /** What a call sent, and its answer when the test gives it: `answer()`, or a refusal with an error. */
+interface Sent<Args extends unknown[] = unknown[]> {
+  args: Args;
+  answer: (refusal?: Error) => Promise<void>;
+}
 function held<Args extends unknown[], T>(call: (...args: Args) => Promise<T>) {
-  const sent: { args: Args; answer: (refusal?: Error) => Promise<void> }[] = [];
+  const sent: Sent<Args>[] = [];
   const holding = (...args: Args) =>
     new Promise<T>((resolve, reject) => {
       const answer = async (refusal?: Error) => {
@@ -91,14 +95,15 @@ describe("the right hand's settings", () => {
 
   test("the person's switches flip on the tap and save one after the other; a refused one goes back", async () => {
     const state = withSwitches(team([]), "digest", "reminders");
-    let prefs: ReturnType<typeof held> | undefined;
+    let prefs: { sent: Sent[] } | undefined;
     let offline = false;
     await show(screen, {
       state,
       server: (api) => {
         const { teamWeek, setTeamWeek } = api.orgs;
-        prefs = held(setTeamWeek);
-        api.orgs.setTeamWeek = prefs.holding as typeof setTeamWeek;
+        const saves = held(setTeamWeek);
+        prefs = saves;
+        api.orgs.setTeamWeek = saves.holding;
         api.orgs.teamWeek = (org) => (offline ? Promise.reject(new Error("offline")) : teamWeek(org));
       },
     });
@@ -122,12 +127,13 @@ describe("the right hand's settings", () => {
   });
 
   test("the workspace's switch says it is for everyone, saves as the workspace's and goes back when refused", async () => {
-    let settings: ReturnType<typeof held> | undefined;
+    let settings: { sent: Sent[] } | undefined;
     await show(screen, {
       state: withSwitches(team(["configure"]), "teamWatch", "welcomePeople"),
       server: (api) => {
-        settings = held(api.orgs.updateSettings);
-        api.orgs.updateSettings = settings.holding as typeof api.orgs.updateSettings;
+        const saves = held(api.orgs.updateSettings);
+        settings = saves;
+        api.orgs.updateSettings = saves.holding;
       },
     });
     const [watch, welcome] = everyones as [string, string];

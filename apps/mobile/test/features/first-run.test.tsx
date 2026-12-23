@@ -99,6 +99,7 @@ test("back from the first page goes where the first run was opened from, its ans
 });
 
 test("Android's back leaves the app from its start alone", async () => {
+  const pressed = { type: "hardwareBackPress", timeStamp: 0 };
   const listens = spyOn(BackHandler, "addEventListener");
   const exits = spyOn(BackHandler, "exitApp");
   const { OS } = Platform;
@@ -106,11 +107,11 @@ test("Android's back leaves the app from its start alone", async () => {
   try {
     openOnboarding({ another: null, leave: null });
     await show(<FirstPage />, { params: { root: "1" } });
-    expect(listens.mock.calls.map(([, back]) => back())).toContain(true);
+    expect(listens.mock.calls.map(([, back]) => back(pressed))).toContain(true);
     expect(exits).toHaveBeenCalledTimes(1);
     listens.mockClear();
     await show(<FirstPage />);
-    for (const [, back] of listens.mock.calls) back();
+    for (const [, back] of listens.mock.calls) back(pressed);
     expect(exits).toHaveBeenCalledTimes(1);
   } finally {
     Object.assign(Platform, { OS });

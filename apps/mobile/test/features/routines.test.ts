@@ -104,7 +104,14 @@ function run(over: Partial<RoutineRun> & Pick<RoutineRun, "id" | "at" | "status"
 const once = (at: string) => ({ type: "once" as const, at, timezone: SP, description: "" });
 const event = { type: "event" as const, event: "github.pr_opened" as const };
 const email = { type: "email" as const, accountId: "m1", folder: "INBOX", filter: {} };
-const webhook = { type: "webhook" as const, url: "https://app.agentes.test/api/hooks/x", signed: false };
+const webhook = {
+  type: "webhook" as const,
+  url: "https://app.agentes.test/api/hooks/x",
+  signed: false,
+  methods: [],
+  groupBy: null,
+  trusted: false,
+};
 
 describe("what a routine is", () => {
   test("a title: the name, or the first line of a prompt it was named with", () => {

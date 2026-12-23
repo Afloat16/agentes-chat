@@ -10,6 +10,7 @@ import type {
   WorkView,
 } from "@agenteschat/client";
 import { resources } from "@agenteschat/i18n";
+import type { AppLocale } from "@agenteschat/i18n/locale";
 import i18next, { type TFunction } from "i18next";
 import { featureKeysEn } from "../../src/features/i18n/keys.en";
 import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
@@ -18,7 +19,7 @@ import { withMobileKeys } from "../../src/i18n/merge";
 /** Small builders for the screens' pure logic (only the fields each test cares about change). */
 
 /** The app's `t` in one language: the shared strings with the phone's own, as the app merges them. */
-export async function translator(lng: "pt-BR" | "en"): Promise<TFunction> {
+export async function translator(lng: AppLocale): Promise<TFunction> {
   const i18n = i18next.createInstance();
   await i18n.init({
     lng,

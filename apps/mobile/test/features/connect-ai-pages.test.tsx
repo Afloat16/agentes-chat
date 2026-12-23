@@ -32,7 +32,7 @@ async function page(
   const state = seedState();
   for (const a of state.agents) a.ownerUserId = "u-walter";
   if (!admin) meWithRole(state, []);
-  state.aiStatus = { state: "no_ai", agents: [{ agentId: ATLAS_ID, state: "no_ai" }] };
+  state.aiStatus = { any: false, agents: [{ agentId: ATLAS_ID, state: "no_ai" }] };
   state.credentials = [
     {
       id: "k1",
@@ -149,4 +149,12 @@ test("the key's maker is picked over the key's page, which goes on for that make
   expect(phone.opened).toEqual([]);
   expect(connectAiNow(id)?.key.provider).toBe("openai");
   expect(controls()).toContain("Open platform.openai.com");
+});
+
+test("asked for a key, the flow opens on its field only for who may add one to the workspace", async () => {
+  for (const admin of [true, false]) {
+    await page(<ConnectAiStart />, { admin, params: { intent: "api_key" } });
+    expect(document.querySelectorAll("input")).toHaveLength(admin ? 1 : 0);
+    expect(words()).toContain(admin ? "Paste" : "Claude");
+  }
 });

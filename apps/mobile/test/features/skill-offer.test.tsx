@@ -9,6 +9,7 @@ const { openedFromCard, routeAgent } = await import("../../src/features/settings
 const LINK = "https://github.com/acme/skills/tree/main/release-notes";
 const offer = (params: object) =>
   message({
+    id: "m1",
     author: { type: "agent", id: ADA_ID },
     meta: { actionCard: { v: 1, kind: "install_skill", params: { why: "It writes release notes", ...params } } },
   });

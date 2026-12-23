@@ -78,3 +78,61 @@ test("in an agent's list, a task that waits says for how long in days, never as 
   await show(<AgentTasksScreen agentId={ADA_ID} from={null} />, { state });
   expect(controls().find((name) => name.startsWith("Check the invoices"))).toMatch(/3 days/);
 });
+
+test("a task shows its own request, not another agent's that waits too", async () => {
+  const state = seedState();
+  const task = managedTask({ agentId: ADA_ID, channelId: ENG_ID, status: "waiting_approval" });
+  state.taskManager = { tasks: [task], ended: [], activity: {} };
+  state.approvals = [
+    approval({ id: "other", runId: "r2", agentId: ATLAS_ID, createdAt: "2026-01-01T12:00:00.000Z" }),
+    approval({ id: "merge", runId: "r1", agentId: ADA_ID, createdAt: "2026-01-02T12:00:00.000Z" }),
+    approval({ id: "third", runId: "r3", agentId: ATLAS_ID, createdAt: "2026-01-03T12:00:00.000Z" }),
+  ];
+  await show(<TaskScreen runId="r1" />, { state });
+  await press("Approve");
+  expect(asked(state, "approvals.approve").map((args) => args[1])).toEqual(["merge"]);
+});
+
+test("a task being stopped isn't offered to be stopped again", async () => {
+  const state = seedState();
+  state.taskManager = { tasks: [managedTask({ agentId: ADA_ID, channelId: ENG_ID })], ended: [], activity: {} };
+  await show(<TaskScreen runId="r1" />, {
+    state,
+    server: (api) => {
+      api.agents.cancelRun = () => new Promise(() => {});
+    },
+  });
+  await press("Stop task");
+  await press("Stop");
+  expect(words()).toContain("Check the invoices");
+  expect(controls()).not.toContain("Stop task");
+});
+
+test("stopping a task that asked other agents says they stop with it", async () => {
+  await open({ helpers: 2 });
+  await press("Stop task");
+  expect(words()).toContain("they are all told");
+});
+
+test("stopping every task of an agent stops the agents they asked too", async () => {
+  const state = seedState();
+  const asks = managedTask({ agentId: ADA_ID, channelId: ENG_ID, helpers: 1 });
+  state.taskManager = { tasks: [asks, { ...asks, runId: "r2", helpers: 0 }], ended: [], activity: {} };
+  const sent: unknown[][] = [];
+  await show(<AgentTasksScreen agentId={ADA_ID} from={null} />, {
+    state,
+    server: (api) => {
+      const { cancelRun } = api.agents;
+      api.agents.cancelRun = async (...args) => {
+        sent.push(args.slice(1));
+        return cancelRun(...args);
+      };
+    },
+  });
+  await press("Stop all 2 tasks");
+  await press(/^Stop \d/);
+  expect(sent).toEqual([
+    ["r1", undefined, true],
+    ["r2", undefined, true],
+  ]);
+});

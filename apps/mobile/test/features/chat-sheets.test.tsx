@@ -5,6 +5,7 @@ import { openChat, pass } from "../chat";
 import { now } from "../native";
 import { ADA_ID, asked, ENG_ID, GENERAL_ID, ORG_ID, on, phone, press, settle, show, words } from "../render";
 
+const { router } = await import("expo-router");
 const { SheetHostProvider, useSheet } = await import("../../src/features/shared/SheetHost");
 const { Sheet } = await import("../../src/ui");
 
@@ -15,19 +16,18 @@ const sheets = () =>
 
 test("another conversation picked: once the sheet is gone, with nothing of the one before in its address", async () => {
   const sheetsThen: number[] = [];
-  const params = new Proxy({ channelId: ENG_ID, thread: "t-1", handoff: "h-1", m: "m-1" } as Record<string, string>, {
-    set(to, key: string, value: string) {
-      sheetsThen.push(sheets().length);
-      to[key] = value;
-      return true;
-    },
-  });
-  await openChat({ params });
+  await openChat({ params: { channelId: ENG_ID, thread: "t-1", handoff: "h-1", m: "m-1" } });
+  const { setParams } = router;
+  router.setParams = (params) => {
+    sheetsThen.push(sheets().length);
+    setParams(params);
+  };
   await press(/See who is here/, { hold: 500 });
   await press("general");
   await pass();
-  expect({ ...params }).toEqual({ channelId: GENERAL_ID, thread: "", handoff: "", m: "" });
-  expect(new Set(sheetsThen)).toEqual(new Set([0]));
+  router.setParams = setParams;
+  expect(phone.params).toEqual({ channelId: GENERAL_ID, thread: "", handoff: "", m: "" });
+  expect(sheetsThen).toEqual([0]);
 });
 
 test('in a mission\'s conversation, the "+" shows where it stands on a sheet and sends nothing', async () => {

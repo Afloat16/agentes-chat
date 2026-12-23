@@ -179,6 +179,12 @@ export function pressable(name: string | RegExp, part = inFront()): HTMLElement 
   if (found.length > 1) throw new Error(`${found.length} controls are named ${name}`);
   return found[0] && !isOff(found[0]) ? found[0] : null;
 }
+/** What can be pressed under this name, there to be pressed: none fails. */
+export function toPress(name: string | RegExp): HTMLElement {
+  const el = pressable(name);
+  if (!el) throw new Error(`nothing to press is named ${name}. On screen: ${controls().join(" | ")}`);
+  return el;
+}
 /** Off, or in a part no finger reaches: folded away, or `pointerEvents="none"` (what `Locked` holds). */
 const isOff = (el: HTMLElement) =>
   el.getAttribute("aria-disabled") === "true" ||
@@ -190,8 +196,8 @@ const isOff = (el: HTMLElement) =>
  * stays down for this long (ms), a long press.
  */
 export async function press(target: string | RegExp | HTMLElement, { hold = 0 } = {}) {
-  const el = typeof target === "string" || target instanceof RegExp ? pressable(target) : target;
-  if (!el || isOff(el)) throw new Error(`nothing to press is named ${target}. On screen: ${controls().join(" | ")}`);
+  const el = typeof target === "string" || target instanceof RegExp ? toPress(target) : target;
+  if (isOff(el)) throw new Error(`${target} is off. On screen: ${controls().join(" | ")}`);
   await act(async () => {
     fireEvent.touchStart(el);
     fireEvent.mouseDown(el);

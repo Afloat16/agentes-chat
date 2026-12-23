@@ -391,7 +391,7 @@ describe("a picture's, a video's and a PDF's conversation (ADR 0208)", () => {
 describe("the conversation pushed over the file (ADR 0208)", () => {
   test("a sent comment's pin stays while it is on its way", () => {
     // A comment on its way keeps its pin: its local copy counts until the server's copy (same clientId) takes its place.
-    const a = { id: "m1", clientId: null };
+    const a: { id: string; clientId: string | null } = { id: "m1", clientId: null };
     const echoed = { id: "m2", clientId: "c2" };
     const waiting = { id: "local-c2", clientId: "c2" };
     const fresh = { id: "local-c3", clientId: "c3" };
@@ -495,7 +495,7 @@ describe("a document's blocks on the phone", () => {
     expect(restyled(p("Título"), "h2")).toEqual({ type: "heading", id: "b1", level: 2, runs: [{ text: "Título" }] });
     expect(blockStyle(restyled(p("x"), "h1"))).toBe("h1");
     expect(restyled(p("x"), "code")).toEqual({ type: "code_block", id: "b1", text: "x" });
-    expect(toggledList(p("x"), "ordered")).toEqual({ ...p("x"), list: "ordered" });
+    expect(toggledList(p("x"), "ordered")).toEqual(p("x", { list: "ordered" }));
     expect(toggledList(p("x", { list: "ordered", level: 1 }), "ordered")).toEqual(p("x"));
     expect(toggledQuote(p("x"))).toEqual({
       type: "blockquote",

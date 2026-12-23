@@ -339,7 +339,7 @@ describe("a computer's line (ADR 0128)", () => {
     const t = await translator("pt-BR");
     const mac = { id: "m1", name: "Mac" };
     const row = (x: ManagedTask, stopping = NONE) => heldRow(t, x, rowState(x, stopping));
-    const usage = { icon: "chart", label: "Ver uso", href: "/usage" };
+    const usage = { icon: "chart", label: "Ver uso", href: "/usage" } as const;
     expect(row(task({ runId: "p", status: "waiting_input", held: "plan", machine: mac }))).toEqual(usage);
     expect(row(task({ runId: "b", status: "waiting_input", held: "budget" }))).toEqual(usage);
     expect(row(task({ runId: "o", status: "waiting_input", held: "computer_offline", machine: mac }))).toEqual({

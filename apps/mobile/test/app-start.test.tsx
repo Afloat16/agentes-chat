@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
-import { ENG_ID, ORG_ID, press, settle, show, words } from "./render";
+import { ENG_ID, ORG_ID, on, press, settle, show, words } from "./render";
 
 const nothing = () => null;
 /** What the start of the app has set going so far. */
@@ -50,9 +50,9 @@ mock.module("../src/lib/analytics", () => ({
   },
 }));
 
-// The providers are the test's own, and the phone's parts the start touches do nothing here.
+// The providers are the test's own (what they draw is told apart), and the phone's parts the start touches do nothing.
 mock.module("../src/providers/AppProviders", () => ({
-  AppProviders: ({ children }: { children: ReactNode }) => children,
+  AppProviders: ({ children }: { children: ReactNode }) => <section aria-label="providers">{children}</section>,
 }));
 mock.module("@lodev09/react-native-true-sheet/navigation/expo-router", () => ({
   Sheet: Object.assign(nothing, { Screen: nothing }),
@@ -121,7 +121,8 @@ test("the notification that opened the app opens at once, the tabs under it; wha
 test("what breaks outside the signed-in screens says so and draws again, instead of closing the app", async () => {
   broken = true;
   await show(<RootLayout />);
-  expect(words()).toContain("Something went wrong");
+  // Inside the providers: its theme, its words and its language are theirs.
+  expect(on().getByRole("region", { name: "providers" }).textContent).toContain("Something went wrong");
   broken = false;
   await press("Try again");
   expect(words()).not.toContain("Something went wrong");

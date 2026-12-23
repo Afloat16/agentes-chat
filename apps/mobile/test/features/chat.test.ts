@@ -859,7 +859,7 @@ describe("an agent's question (ask_user)", () => {
     messageId: "m1",
     text: "Publico agora ou depois das 18h?",
     choices: ["Agora", "Depois das 18h", 3],
-    status: "open",
+    status: "open" as const,
     answer: null,
     answeredByUserId: null,
     answeredAt: null,
@@ -883,9 +883,9 @@ describe("an agent's question (ask_user)", () => {
     // For one person: it keeps who, and waits on them alone.
     const forBia = questionOf({ question: { ...question, requestedForUserId: "bia" } });
     expect(forBia?.requestedForUserId).toBe("bia");
-    expect(questionWaitsOn(forBia ?? question, "bia")).toBe(true);
-    expect(questionWaitsOn(forBia ?? question, "ana")).toBe(false);
-    expect(questionWaitsOn(question, "ana")).toBe(true);
+    expect(questionWaitsOn(forBia ?? {}, "bia")).toBe(true);
+    expect(questionWaitsOn(forBia ?? {}, "ana")).toBe(false);
+    expect(questionWaitsOn({}, "ana")).toBe(true);
     expect(questionOf({ question: { id: "q", text: "" } })).toBeNull();
     expect(questionOf({})).toBeNull();
     expect(questionOf(undefined)).toBeNull();
@@ -1434,7 +1434,7 @@ describe("an agent's secret request (ADR 0027), as its card reads it", () => {
     expect(secretWhere(pt, request, "Theo")).toBe(
       "Só o navegador de Theo digita, em shop.example.com. Fica fora dos comandos de Theo.",
     );
-    expect(secretWhere(en, { ...request, name: "NPM_TOKEN", target: { kind: "env" } }, "Theo")).toBe(
+    expect(secretWhere(en, { ...request, target: { kind: "env" } }, "Theo")).toBe(
       "Goes to Theo's computer, for its commands.",
     );
     expect(secretWhere(pt, { ...request, target: { kind: "file", path: ".npmrc" } }, "Theo")).toBe(

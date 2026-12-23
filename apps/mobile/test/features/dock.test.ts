@@ -393,7 +393,7 @@ describe("the router follows a link where it lives on this phone", () => {
     const up = { docked: true, sheetUp: true };
     const c1 = { channelId: "c1", threadId: null };
     const t1 = { channelId: "c1", threadId: "t1" };
-    const pushed = (path: string) => ({ kind: "leave", path, push: true });
+    const pushed = (path: string) => ({ kind: "leave" as const, path, push: true as const });
     expect(CONVERSATION_ROUTE).toBe("chat/[channelId]");
     expect(existsSync(join(APP, SHARED, `${CONVERSATION_ROUTE}.tsx`))).toBe(true);
     // In one action only TrueSheet's navigator gets the link's push: expo-router reaches the stack under it with a
@@ -420,7 +420,7 @@ describe("the router follows a link where it lives on this phone", () => {
     const up = { docked: true, sheetUp: true };
     const c1 = { channelId: "c1", threadId: null };
     const t1 = { channelId: "c1", threadId: "t1" };
-    const back = (path: string) => ({ kind: "base", path });
+    const back = (path: string) => ({ kind: "base" as const, path });
     // The same channel and thread: the sheet closes as it lands there, the conversation taking the link's params (a
     // message to open at, a request's card); a thread that is the channel's own id is the channel, as `chatHref` says.
     for (const href of ["/chat/c1", "/chat/c1?m=x", "/chat/c1?handoff=h1", "/chat/c1?thread=c1"])

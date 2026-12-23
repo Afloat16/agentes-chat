@@ -24,7 +24,7 @@ test("Android's pane bar sizes its title by its icon buttons' real width: the fi
   // pane-bar.ts stays pure (no React Native), so its 48 is a number of its own: held to Android's target, which
   // `IconButton` lays a bar's buttons out in there (`ICON_BUTTON_SIZE`). If either moved, the pane's title math would
   // drift from the buttons beside it.
-  expect(MATERIAL_PANE_BAR.button).toBe(TOUCH_OF.android);
+  expect<number>(MATERIAL_PANE_BAR.button).toBe(TOUCH_OF.android);
   expect(source("IconButton.tsx")).toContain("export const ICON_BUTTON_SIZE = ANDROID ? TOUCH : CIRCLE;");
 });
 

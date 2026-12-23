@@ -114,7 +114,16 @@ describe("coding apps in the store", () => {
   const t3: CustomServer = {
     ...server("https://mcp.example.com/t3"),
     label: "Studio projects",
-    tools: [{ name: "t3_thread_launch", description: "", access: null, readOnlyHint: false }],
+    tools: [
+      {
+        name: "t3_thread_launch",
+        label: "Launch",
+        description: "",
+        access: null,
+        readOnlyHint: false,
+        firstSeenAt: "2026-10-23T12:00:00.000Z",
+      },
+    ],
   };
 
   test("coding apps live in Development and each is searchable by name or command", async () => {

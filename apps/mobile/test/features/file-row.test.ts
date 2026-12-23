@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { ArtifactContent, ArtifactDetail } from "@agenteschat/client";
-import type { createI18n } from "@agenteschat/i18n";
+import type { TFunction } from "i18next";
 import { fileRowOf, wrappingName } from "../../src/features/files/file-row";
 
 const t = ((key: string, options?: Record<string, unknown>) =>
-  `${key}${options ? `(${Object.values(options).join(",")})` : ""}`) as unknown as ReturnType<typeof createI18n>["t"];
+  `${key}${options ? `(${Object.values(options).join(",")})` : ""}`) as unknown as TFunction;
 
 const detail = (title: string, content: Partial<ArtifactContent> & { kind: ArtifactContent["kind"] }) =>
   ({ id: "f1", kind: content.kind, title, version: 1, shownVersion: 1, content }) as ArtifactDetail;

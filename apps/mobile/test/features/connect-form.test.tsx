@@ -6,6 +6,7 @@ import {
   controls,
   type FakeState,
   field,
+  meWithRole,
   ORG_ID,
   press,
   seedState,
@@ -258,5 +259,18 @@ describe("what a server's tools may do", () => {
       "Get ticket",
       "Look for new tools",
     ]);
+  });
+
+  test("who may not change the server reads the levels and picks none", async () => {
+    const state = seedState();
+    const { id, servers } = await connected(state);
+    meWithRole(state, []);
+    await show(<ToolsScreen connectionId={id} />, {
+      state,
+      server: (api) => {
+        api.customConnectors = servers;
+      },
+    });
+    expect(controls()).toContain("Create ticket (off)");
   });
 });

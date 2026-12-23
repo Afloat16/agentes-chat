@@ -38,11 +38,9 @@ describe("the kit's controls on Android are Material 3's", () => {
       borderColor: "transparent",
       backgroundColor: colors.tonal,
     });
-    expect(filterSurface(colors, edges, "android", false)).toEqual(
-      scheme === "light"
-        ? { borderColor: colors.separator, backgroundColor: "transparent" }
-        : { backgroundColor: colors.raised, ...edges?.border },
-    );
+    const resting = filterSurface(colors, edges, "android", false);
+    if (scheme === "light") expect(resting).toEqual({ borderColor: colors.separator, backgroundColor: "transparent" });
+    else expect({ backgroundColor: colors.raised, ...edges?.border }).toEqual({ ...resting });
   });
 
   test("a count's figures are medium on Android, where the type has no semibold; iOS keeps semibold", () => {

@@ -45,7 +45,7 @@ describe("Google's symbols on Android", () => {
     expect(tabGlyphSvg("agents", true, "#000", true)).not.toBe(tabGlyphSvg("agents", true, "#000"));
     // The Drive is Google's folder, the symbol the Drive's own icon takes elsewhere on Android.
     expect(TAB_MATERIAL.drive).toBe("folder");
-    expect(TAB_MATERIAL.drive).toBe(MATERIAL_NAMES.drive);
+    expect(MATERIAL_NAMES.drive).toBe(TAB_MATERIAL.drive);
     expect(tabGlyphSvg("drive", false, "#000", true)).toContain(MATERIAL_PATHS.folder?.line ?? "missing");
     expect(tabGlyphSvg("drive", true, "#000", true)).toContain(MATERIAL_PATHS.folder?.fill ?? "missing");
     // iOS (no `material`) keeps the glyphs it had.

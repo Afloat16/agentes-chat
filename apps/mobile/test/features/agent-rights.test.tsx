@@ -19,6 +19,7 @@ import {
 } from "../render";
 
 const { AgentProfileScreen } = await import("../../src/features/agents/AgentProfileScreen");
+const { AgentEditScreen } = await import("../../src/features/agents/AgentEditScreen");
 const { AgentAiScreen } = await import("../../src/features/ai/AgentAiScreen");
 const { AgentToolServersScreen } = await import("../../src/features/agents/AgentToolServersScreen");
 const { AgentEditorsScreen } = await import("../../src/features/agents/AgentEditorsScreen");
@@ -212,4 +213,16 @@ describe("what it thinks and works with", () => {
     await press("Use your MCP servers");
     expect(asked(state, "sandbox.setOwnMcp").map((args) => args.slice(1))).toEqual([[ADA_ID, false]]);
   });
+});
+
+test("what an agent may spend is set only by who manages it, not by who else edits it", async () => {
+  const budget = async (canManage: boolean) => {
+    const state = as();
+    Object.assign(ada(state), { canEdit: true, canManage });
+    await show(<AgentEditScreen id={ADA_ID} />, { state });
+    expect(words()).toContain("Instructions");
+    return words().includes("Monthly budget");
+  };
+  expect(await budget(true)).toBe(true);
+  expect(await budget(false)).toBe(false);
 });

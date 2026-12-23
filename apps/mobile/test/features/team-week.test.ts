@@ -80,7 +80,7 @@ test("a number the reader named: its value and how it moved, in their language, 
     change: -10,
     higherIsBetter: true,
     place: { to: "board", dashboardId: "d" },
-  } as TeamWeekRow;
+  } satisfies TeamWeekRow;
   const names = {
     agent: () => "",
     handle: () => null,

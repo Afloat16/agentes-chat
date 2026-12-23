@@ -6,10 +6,11 @@ import { translator } from "./fixtures";
 
 describe("a shared computer's line on the phone", () => {
   test("the computer the conversation's agents share: the first one that has one", () => {
+    const agent = (id: string) => ({ id, name: id, handle: id });
     const machines = [
-      { id: "m1", agents: [{ id: "nova" }, { id: "rio" }] },
-      { id: "m2", agents: [{ id: "ada" }] },
-    ] as Parameters<typeof machineOfAgents>[0];
+      { id: "m1", agents: [agent("nova"), agent("rio")] },
+      { id: "m2", agents: [agent("ada")] },
+    ];
     expect(machineOfAgents(machines, ["kai", "ada", "nova"])).toBe("m2");
     expect(machineOfAgents(machines, ["kai"])).toBeNull();
     expect(machineOfAgents(undefined, ["nova"])).toBeNull();

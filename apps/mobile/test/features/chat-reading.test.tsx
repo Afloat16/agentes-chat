@@ -575,7 +575,7 @@ describe("the conversation's end stays where the composer starts", () => {
     expect(chatList.props.keyboardOffset).toBe(lift);
     const end = chatList.props.contentInsetEndAdjustment.get();
     return {
-      dock: composerLift(keyboard.height.get(), keyboard.progress.get(), lift),
+      dock: composerLift(Number(keyboard.height.get()), Number(keyboard.progress.get()), lift),
       list: listKeyboardRoom(room, open, lift) + end,
     };
   }

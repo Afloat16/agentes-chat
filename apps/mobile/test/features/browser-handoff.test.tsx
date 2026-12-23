@@ -71,7 +71,13 @@ test("a note shaped like a code never goes on the first press: the page's field 
   expect(typedInPage()).toHaveLength(1);
   expect(handedBack(state)).toEqual([]);
 
+  // Another one typed over it is asked about too.
   await note("482913");
+  await type("Anything to add?", "771204");
+  await press("Done");
+  expect(handedBack(state)).toEqual([]);
+  await type("Anything to add?", "482913");
+  await press("Done");
   await press("Send anyway");
   expect(handedBack(state)).toEqual([["ask-1", "482913"]]);
 });

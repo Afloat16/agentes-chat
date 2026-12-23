@@ -3,7 +3,7 @@ import { LONG_MESSAGE, shownWhole } from "@agenteschat/client/lib/message-length
 import { withChatPrefs } from "../../../web/test/fake-api";
 import { above, live, message, openChat, roomOf, settleAt } from "../chat";
 import { chatList, given, styleOf } from "../native";
-import { ADA_ID, ATLAS_ID, controls, ENG_ID, on, phone, press, pressable, seedState, show, words } from "../render";
+import { ADA_ID, ATLAS_ID, controls, ENG_ID, on, phone, press, seedState, show, toPress, words } from "../render";
 
 const { SpecBlock } = await import("../../src/features/blocks/SpecBlock");
 const { INLINE_HEIGHT } = await import("../../src/features/blocks/logic");
@@ -46,7 +46,7 @@ describe("a message taller than a phone's two screens", () => {
       expect(folded()).toBe(1);
       // Cut by a fade, never by a count of lines, and what opens it stands on the fade's clear end.
       expect(given.get(text)?.numberOfLines).toBeUndefined();
-      const more = pressable(MORE);
+      const more = toPress(MORE);
       const fade = [...(more.parentElement?.parentElement?.querySelectorAll("*") ?? [])].find(
         (at) => given.get(at)?.colors,
       );

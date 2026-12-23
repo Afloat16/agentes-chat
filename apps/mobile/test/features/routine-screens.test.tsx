@@ -1,20 +1,7 @@
 import { expect, test } from "bun:test";
 import type { AgentProposalCard, ApiClient, MailAccount, Routine, RoutineRun } from "@agenteschat/client";
 import { fakeMailOf } from "../../../web/test/fake-api";
-import {
-  ADA_ID,
-  ATLAS_ID,
-  asked,
-  controls,
-  field,
-  on,
-  press,
-  pressable,
-  seedState,
-  show,
-  type,
-  words,
-} from "../render";
+import { ADA_ID, ATLAS_ID, asked, controls, field, on, press, seedState, show, type, words } from "../render";
 
 const { AgentPickScreen } = await import("../../src/features/dashboards/AgentPickScreen");
 const { AgentProposalView } = await import("../../src/features/agents/ProposalCard");
@@ -88,12 +75,15 @@ test("a routine is made, copied or kept from a proposal only for an agent that a
     decidedAt: new Date().toISOString(),
     expiresAt: new Date().toISOString(),
   };
-  const kept = async (state = seedState()) => {
-    await show(<AgentProposalView messageId="m" proposerId={ATLAS_ID} card={card} />, { state });
+  const kept = async (state = seedState(), decidedByUserId = "u-joao") => {
+    const now = { ...card, decidedByUserId };
+    await show(<AgentProposalView messageId="m" proposerId={ATLAS_ID} card={now} />, { state });
     return controls().filter((name) => name.includes("Morning digest"));
   };
   expect(await kept()).toHaveLength(1);
   expect(await kept(adaIsPrivate())).toEqual([]);
+  // Who made the agent keeps the way to its routine, whoever it answers.
+  expect(await kept(adaIsPrivate(), "u-walter")).toHaveLength(1);
 });
 
 test("each Vault key a routine's commands use is taken out alone, only by who changes the routine", async () => {
@@ -106,7 +96,8 @@ test("each Vault key a routine's commands use is taken out alone, only by who ch
   expect(asked(state, "routines.update")).toEqual([["rt", { ownActions: left }]]);
   await show(<RoutineScreen id="rt" />, { server: routineIs({ ownActions, canManage: false }) });
   expect(words()).toContain("DEPLOY");
-  expect(pressable("DEPLOY")).toBeNull();
+  const own = controls().filter((name) => /DEPLOY|STAGING|Slack/.test(name));
+  expect(own.map((name) => name.endsWith("(off)"))).toEqual([true, true, true]);
 });
 
 test("a service's own signing secret is pasted hidden, and never shown back", async () => {

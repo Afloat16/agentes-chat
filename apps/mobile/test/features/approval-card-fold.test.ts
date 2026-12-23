@@ -54,7 +54,8 @@ describe("the approval card in a conversation", () => {
     for (const a of connectors) {
       const title = approvalTitle(pt, a);
       const line = approvalDetail(a, { title, service: "GitHub" });
-      expect([a.id, line]).toEqual([a.id, whereOnCard(approvalPlace(a), title, github).card]);
+      const { card } = whereOnCard(approvalPlace(a), title, github);
+      expect([a.id, card]).toEqual([a.id, line]);
       expect([a.id, /: |=/.test(line)]).toEqual([a.id, false]);
     }
     expect(

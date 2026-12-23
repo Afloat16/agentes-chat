@@ -131,7 +131,7 @@ describe("the Drive and messages know the three kinds", () => {
   });
 
   test("New makes the three kinds for whoever may add files", () => {
-    expect(createItems({ permissions: ["upload_files"] }, { ownsAgent: false })).toEqual([
+    expect(createItems({ permissions: ["upload_files"] }, { createsRoutines: false })).toEqual([
       "spreadsheet",
       "slides",
       "canvas",

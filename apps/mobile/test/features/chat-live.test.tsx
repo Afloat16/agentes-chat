@@ -280,7 +280,7 @@ test("an agent at work: one line with its name, its step and the one stop; Send 
   const dm = seedDm(state, { type: "agent", id: ADA_ID });
   await openChat({ state, channelId: dm });
   await type(/^Message/, "nobody at work");
-  const hint = () => pressable("Send").getAttribute("aria-description");
+  const hint = () => pressable("Send")?.getAttribute("aria-description");
   expect(hint()).toBeNull();
 
   state.activeRuns = { [dm]: [running(dm, { createdAt: new Date(Date.now() - 76_000).toISOString() })] };

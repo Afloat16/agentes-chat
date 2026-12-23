@@ -50,9 +50,11 @@ async function pick(row: string, option: string) {
   await press(option);
   await press("the pushed screen");
 }
+/** A method of the tasks and what it was sent. */
+type Sent = [method: string, ...sent: unknown[]];
 /** What the tasks' methods were sent, by method; `ask` answers for the agent asked to start. */
 const recorded = (ask?: () => Promise<never>) => {
-  const sent: [string, ...unknown[]][] = [];
+  const sent: Sent[] = [];
   const server = (api: ApiClient) => {
     const { askAgent, create, setAudience, update } = api.issues;
     api.issues = {
@@ -117,9 +119,9 @@ test("an agent that can't start on a task says why, and is asked again: a new ta
   await type("Title", "Close the month");
   await pick("Nobody", "Ada");
   await press("Create");
-  const ask = ["ask", ADA_ID];
+  const ask: Sent = ["ask", ADA_ID];
   /** The agent that couldn't start stays the task's, with whoever has it already. */
-  const kept = (...others: Actor[]) => ["update", { assignees: [{ type: "agent", id: ADA_ID }, ...others] }];
+  const kept = (...others: Actor[]): Sent => ["update", { assignees: [{ type: "agent", id: ADA_ID }, ...others] }];
   expect(sent).toEqual([["create", "Close the month", { mode: "everyone" }, []], ask, kept()]);
   const alert = () => on().getByRole("alertdialog").getAttribute("aria-label");
   expect(alert()).toBe("Task #133 created, but Ada didn't start.");

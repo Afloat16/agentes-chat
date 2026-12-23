@@ -77,6 +77,8 @@ mock.module("@livekit/react-native-webrtc", () => ({
 const { connectSfuRoom } = await import("../../src/features/calls/room-sfu");
 
 type Listener = (e: unknown) => void;
+/** One of the person's events: what a call reads of it. */
+type Said = { type: string } & Record<string, unknown>;
 
 function fakeEngine() {
   const calls: unknown[][] = [];
@@ -143,17 +145,17 @@ let engineMedia: (r: MediaRequest) => Promise<unknown> = async () => undefined;
 let engineDeps: Record<string, unknown> = {};
 
 function fakeRealtime() {
-  const user: Listener[] = [];
+  const user: ((e: Said) => void)[] = [];
   const channel = new Map<string, Listener[]>();
   return {
-    user: (e: unknown) => {
+    user: (e: Said) => {
       for (const l of user) l(e);
     },
     channel: (id: string, e: unknown) => {
       for (const l of channel.get(id) ?? []) l(e);
     },
     realtime: {
-      onUserEvent: (l: Listener) => {
+      onUserEvent: (l: (typeof user)[number]) => {
         user.push(l);
         return () => void user.splice(user.indexOf(l), 1);
       },
@@ -188,7 +190,7 @@ function handlers() {
         out.spoke += 1;
       },
       onData: (topic: string, from: string, text: string) => void out.data.push([topic, from, text]),
-      onStatus: (s: "connected" | "reconnecting" | "ended") => void out.status.push(s),
+      onStatus: (s: string) => void out.status.push(s),
       onMicOff: () => {
         out.micOff += 1;
       },

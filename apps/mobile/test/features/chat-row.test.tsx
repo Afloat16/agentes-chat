@@ -1,22 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { ChatPrefs, Message } from "@agenteschat/client";
+import type { Message } from "@agenteschat/client";
+import type { ChatPrefs } from "@agenteschat/client/lib/chat-look";
 import { act, fireEvent } from "../../../../packages/ui/node_modules/@testing-library/react";
 import { seedDm, withChatPrefs } from "../../../web/test/fake-api";
 import { above, drag, layOut, message, openChat, pansOf, pass, say } from "../chat";
 import { given, styleOf } from "../native";
-import {
-  ADA_ID,
-  controls,
-  ENG_ID,
-  type FakeState,
-  on,
-  phone,
-  press,
-  pressable,
-  seedState,
-  show,
-  words,
-} from "../render";
+import { ADA_ID, controls, ENG_ID, type FakeState, on, phone, press, seedState, show, toPress, words } from "../render";
 
 const { HoldMenu } = await import("../../src/features/chat/hold/HoldMenu");
 const { SpecBlock } = await import("../../src/features/blocks/SpecBlock");
@@ -172,7 +161,7 @@ describe("the mark of who read a message", () => {
     const receipts = { seenBy: [ADA_ID], pickedBy: [ADA_ID], handled: [{ agentId: ADA_ID, status: "done" as const }] };
     state.messages = [message({ body: "words of João", receipts })];
     await openChat({ state });
-    const mark = pressable(/Ada/);
+    const mark = toPress(/Ada/);
     const at = [...above(mark)].find((el) => styleOf(el).position === "absolute") as Element;
     // The widest mark: a face, its gap, a small mark.
     expect(styleOf(at.parentElement as Element).paddingRight).toBeGreaterThanOrEqual(16 + 4 + 12);
@@ -267,11 +256,11 @@ describe("a finger on a message", () => {
       expect(await drag(said(body), 80, 0, { held: true })).toBeNull();
       await act(async () => hold?.onActivate({ absoluteX: 0, absoluteY: 0 }));
       await pass();
-      const menu = [...above(pressable("Close"))].find((at) => given.get(at)?.onLayout) as Element;
+      const menu = [...above(toPress("Close"))].find((at) => given.get(at)?.onLayout) as Element;
       await act(async () => layOut(menu, { width: 390, height: 844 }));
       await pass();
       // It grows out of the message's own side.
-      const grows = [...above(pressable("Reply"))].map((at) => styleOf(at).transformOrigin).find(Boolean);
+      const grows = [...above(toPress("Reply"))].map((at) => styleOf(at).transformOrigin).find(Boolean);
       expect(grows).toStartWith(side);
       expect(controls().join()).toMatch(/Copy text/);
       await press("Reply");
@@ -287,13 +276,13 @@ describe("a finger on a message", () => {
     if (merge)
       Object.assign(merge, { tool: "run_workflow", scope: "github:actions.run", title: "Run deploy workflow" });
     await openChat({ state });
-    const own = holdOf(pressable("Hold to approve"));
+    const own = holdOf(toPress("Hold to approve"));
     const waits = () => own?.enabled.get() === false;
-    fireEvent.mouseDown(pressable("Hold to approve"));
+    fireEvent.mouseDown(toPress("Hold to approve"));
     expect(waits()).toBe(true);
-    fireEvent.mouseUp(pressable("Hold to approve"));
+    fireEvent.mouseUp(toPress("Hold to approve"));
     expect(waits()).toBe(false);
-    fireEvent.mouseDown(pressable("Hold to approve"));
+    fireEvent.mouseDown(toPress("Hold to approve"));
     await openChat();
     expect(waits()).toBe(false);
   });

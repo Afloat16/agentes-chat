@@ -306,6 +306,7 @@ const session = (over: Partial<CodeSession> = {}): CodeSession => ({
   repo: "acme/shop",
   branch: "agent/free-shipping",
   baseBranch: "main",
+  baseFrom: null,
   agentId: "a1",
   machineId: "m1",
   worktree: { state: "ready", error: null, errorCode: null },

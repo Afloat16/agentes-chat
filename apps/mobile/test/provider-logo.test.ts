@@ -4,7 +4,7 @@ import { brainLine } from "@agenteschat/client/lib/brain";
 import { KEY_MARKS, PLAN_MARKS } from "@agenteschat/client/lib/no-ai";
 import { keyStepHint, PROVIDERS } from "@agenteschat/client/lib/providers";
 import { resources } from "@agenteschat/i18n";
-import { markOf, PROVIDER_MARKS } from "@agenteschat/ui/brand/marks";
+import { type MarkId, markOf, PROVIDER_MARKS } from "@agenteschat/ui/brand/marks";
 import i18next, { type TFunction } from "i18next";
 import { featureKeysEn } from "../src/features/i18n/keys.en";
 import { featureKeysPtBR } from "../src/features/i18n/keys.pt-BR";
@@ -86,6 +86,11 @@ describe("Pensa com: the brain by its maker's mark", () => {
 
 describe("the marks as the phone draws them", () => {
   const INK = "#1c1c1e";
+  const pathOf = (id: MarkId) => {
+    const mark = PROVIDER_MARKS[id];
+    if ("image" in mark) throw new Error(`${id} is an image`);
+    return mark.path;
+  };
 
   test("in the maker's own colors: a second color as its own shape, the gradient, the dark files' parts", () => {
     // Claude for the `anthropic` provider, in Clay.
@@ -93,7 +98,7 @@ describe("the marks as the phone draws them", () => {
       key: "claude",
       image: false,
       gradient: null,
-      shapes: [{ d: PROVIDER_MARKS.claude.path, fill: "#D97757" }],
+      shapes: [{ d: pathOf("claude"), fill: "#D97757" }],
     });
     // Kimi's K in ink, its dot always blue.
     expect(markShapes("moonshot", "dark", INK)?.shapes.map((s) => s.fill)).toEqual([INK, "#1783FF"]);
@@ -105,9 +110,9 @@ describe("the marks as the phone draws them", () => {
     expect(minimax?.gradient).toEqual(["#E21680", "#FF633A"]);
     expect(minimax?.shapes[0]?.fill).toBe(`url(#${MARK_GRADIENT})`);
     // A one-color mark takes the ink it is given, with no color of its own.
-    expect(markShapes("codex", "light", INK)?.shapes).toEqual([{ d: PROVIDER_MARKS.openai.path, fill: INK }]);
+    expect(markShapes("codex", "light", INK)?.shapes).toEqual([{ d: pathOf("openai"), fill: INK }]);
     // OpenRouter's glyph too, in Ink on a light theme and Cloud on a dark one, as its brand page gives it.
-    expect(markShapes("openrouter", "dark", INK)?.shapes).toEqual([{ d: PROVIDER_MARKS.openrouter.path, fill: INK }]);
+    expect(markShapes("openrouter", "dark", INK)?.shapes).toEqual([{ d: pathOf("openrouter"), fill: INK }]);
     expect(markShapes("newplan", "light", INK)).toBeNull();
   });
 
@@ -143,7 +148,7 @@ describe("the marks as the phone draws them", () => {
     ]);
     const source = await Bun.file(new URL("../src/ui/ProviderLogo.tsx", import.meta.url).pathname).text();
     for (const { id, image } of images) {
-      expect(markShapes(id, "dark", INK)).toEqual({ key: id, image: true, gradient: null, shapes: [] });
+      expect(markShapes(id, "dark", INK)).toMatchObject({ key: id, image: true, gradient: null, shapes: [] });
       const file = image.slice("/brands/".length);
       const phone = await Bun.file(new URL(`../assets/images/brands/${file}`, import.meta.url).pathname).bytes();
       const web = await Bun.file(new URL(`../../web/public${image}`, import.meta.url).pathname).bytes();

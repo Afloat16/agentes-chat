@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import { type AccountLoginStatus, type ApiClient, ApiError, type MachineAccount } from "@agenteschat/client";
+import {
+  type AccountLoginStatus,
+  type AiAccounts,
+  type ApiClient,
+  ApiError,
+  type MachineAccount,
+} from "@agenteschat/client";
 import { LOGIN_RECONNECT_MS } from "@agenteschat/client/lib/machines";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import type { ComponentProps } from "react";
@@ -327,6 +333,48 @@ describe("a plan's page for an agent", () => {
     await until(() => expect(asked(page.state, "machines.sendAccountCode")).toHaveLength(1));
     expect(asked(page.state, "machines.beginAccountLogin")).toHaveLength(1);
     expect(asked(page.state, "machines.cancelAccountLogin")).toEqual([]);
+  });
+
+  test("with no agent of mine yet, a computer that goes away under a sign-in keeps the steps too", async () => {
+    const state = seedState();
+    for (const a of state.agents) a.ownerUserId = "u-joao";
+    const office = (online: boolean): AiAccounts => ({
+      accounts: [],
+      computers: [
+        {
+          machineId: "office",
+          name: "Office",
+          online,
+          mine: true,
+          canAdd: true,
+          keys: true,
+          brains: { claude_code: true, codex: true },
+        },
+      ],
+    });
+    let goes = () => {};
+    const page = (
+      <>
+        <Client />
+        <ConnectAiStart />
+      </>
+    );
+    await show(page, {
+      state,
+      params: { plan: "claude" },
+      server: (api) => {
+        const machines = fakeMachinesOf.get(api);
+        machines?.pair({ id: "office", name: "Office" });
+        machines?.setAiAccounts(office(true));
+        goes = () => machines?.setAiAccounts(office(false));
+      },
+    });
+    await press("Sign in with Claude");
+    goes();
+    await readAgain();
+    await type(/code/i, CODE);
+    expect(field(/code/i).value).toBe(CODE);
+    expect(asked(state, "machines.cancelAccountLogin")).toEqual([]);
   });
 
   test("the server's own computer connecting for the first time keeps the steps in view, with no key over the wait", async () => {

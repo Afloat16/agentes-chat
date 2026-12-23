@@ -116,7 +116,7 @@ describe("Aprovar sempre on the phone", () => {
     expect(approveAlwaysOffered({ ...offered, approveAlways: undefined })).toBe(false);
     expect(approveAlwaysOffered({ ...offered, status: "approved" })).toBe(false);
     // What the server offers shows, whatever the action: a deploy may be approved for good.
-    expect(approveAlwaysOffered({ ...offered, tool: "deploy_production", scope: "vercel:deploy" })).toBe(true);
+    expect(approveAlwaysOffered({ ...offered, tool: "deploy_production" })).toBe(true);
   });
 
   test("under the button, before the tap: what it approves for good, with any values, and where to undo it", async () => {
@@ -313,7 +313,11 @@ describe("missions", () => {
   });
 
   test("work can start before the first plan and dropped items do not leave a progress bar", () => {
-    const empty = mission({ id: "m", runningTasks: 1, plan: { version: 1, done: 0, total: 0, waiting: 0, items: [] } });
+    const empty = mission({
+      id: "m",
+      runningTasks: 1,
+      plan: { version: 1, done: 0, total: 0, waiting: 0, doing: 0, items: [] },
+    });
     expect(planProgress(empty)).toBeNull();
     expect(missionTrack(empty)).toEqual([]);
     const dropped = { ...empty, plan: { ...empty.plan, total: 1, items: items.filter((i) => i.status === "dropped") } };

@@ -26,7 +26,7 @@ const { noteLaunched } = await import("../src/lib/after-launch");
 const joins = spyOn(frameClock, "subscribe");
 afterEach(() => joins.mockClear());
 
-const look = { color: "sky", eyes: "happy", accessory: null } as const;
+const look = { color: "sky", eyes: "happy" } as const;
 /** Drawn on a screen that shows, or one that doesn't (`paused`), for someone who wants less motion (`less`) or not. */
 const draw = async (ui: ReactNode, { paused = false, less = false } = {}) => {
   joins.mockClear();
@@ -75,7 +75,7 @@ test("a face lives once the launch is over, where it shows and motion is wanted,
     await draw(face(over), how);
     expect(joins).not.toHaveBeenCalled();
   }
-  const sticker = <StickerCanvas look={look} mood="hello" size={80} seed="ada" live />;
+  const sticker = <StickerCanvas look={look} mood="wave" size={80} seed="ada" live />;
   await draw(sticker);
   expect(joins).toHaveBeenCalled();
   expect(living).toBe(true);

@@ -61,7 +61,7 @@ test("a JSON file opens formatted, in chunks just like its source, keeping long 
     expect(formatted).toContain('"id": 99999999999999999999');
     const pieces = textChunks(formatted ?? "");
     expect(pieces.length).toBeGreaterThan(1);
-    expect(pieces.join("\n")).toBe(formatted);
+    expect(formatted).toBe(pieces.join("\n"));
     expect(textChunks(source).join("")).toBe(source);
   }
 });

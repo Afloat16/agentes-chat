@@ -5,6 +5,7 @@ import {
   type AiStatus,
   applyReceiptEvent,
   type DecidedBy,
+  type MessageReceipt,
   type ReceiptsState,
   receiptView,
   seedReceipt,

@@ -29,6 +29,8 @@ async function pasted() {
 test("pasted keys reach their review, are saved where they were asked for, and the flow closes without asking", async () => {
   const sent = await pasted();
   expect(phone.opened).toEqual([REVIEW]);
+  expect(words()).toContain("API_KEY");
+  expect(words()).not.toContain("made-up-value");
   await press(/^API_KEY/);
   expect(words()).toContain("made-up-value");
   await press(/^Import|^Save/);

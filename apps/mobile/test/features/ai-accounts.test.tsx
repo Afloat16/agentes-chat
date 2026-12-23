@@ -1,7 +1,20 @@
 import { expect, test } from "bun:test";
 import type { AiAccounts, ApiClient, Credential } from "@agenteschat/client";
 import { fakeMachinesOf } from "../../../web/test/fake-api";
-import { asked, controls, field, ORG_ID, phone, press, seedState, show, type, until, words } from "../render";
+import {
+  asked,
+  controls,
+  field,
+  meWithRole,
+  ORG_ID,
+  phone,
+  press,
+  seedState,
+  show,
+  type,
+  until,
+  words,
+} from "../render";
 
 const { RenameAiAccountScreen } = await import("../../src/features/ai/AiAccounts");
 const { AiAccountScreen } = await import("../../src/features/ai/AiHubScreens");
@@ -77,6 +90,27 @@ test("that sign-in is for that very login, where it lives, though another of the
   expect(asked(state, "machines.beginAccountLogin")).toEqual([
     [ORG_ID, "office", "claude_code", { accountId: "a1", email: EMAIL }],
   ]);
+});
+
+test("with no agent of mine, that login is signed in on the computer it lives on, never taken for done by another", async () => {
+  for (const [lives, other] of [
+    ["office", "laptop"],
+    ["laptop", "office"],
+  ] as const) {
+    const state = seedState();
+    for (const a of state.agents) a.ownerUserId = "u-joao";
+    const accounts = [login({ id: "free", status: "active", machineId: other }), login({ machineId: lives })];
+    await show(<ConnectAiStart />, {
+      state,
+      params: { again: "a1" },
+      server: withLogins(accounts),
+    });
+    expect(controls()).not.toContain("Done");
+    await press("Sign in with Claude");
+    expect(asked(state, "machines.beginAccountLogin")).toEqual([
+      [ORG_ID, lives, "claude_code", { accountId: "a1", email: EMAIL }],
+    ]);
+  }
 });
 
 test("an account is renamed on a screen of its own: the keyboard waits for a tap, Save for a new name", async () => {
@@ -159,5 +193,16 @@ test("while the workspace is on hold nothing is added and no key replaced, only 
     expect(controls().includes("Add AI")).toBe(!held);
     await press(/^Team key/);
     expect(controls()).toEqual(["Make default", ...(held ? [] : ["Replace the key"]), "Delete"]);
+  }
+});
+
+test("everyone sees which keys the workspace has; only who manages them opens one", async () => {
+  for (const permissions of [["manage_credentials"], []] as const) {
+    const state = seedState();
+    meWithRole(state, [...permissions]);
+    state.credentials = [{ ...KEY }];
+    await show(<AccountList />, { state });
+    const row = controls().find((name) => name.startsWith("Team key"));
+    expect(row?.endsWith("(off)")).toBe(permissions.length === 0);
   }
 });

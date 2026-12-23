@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { Agent } from "@agenteschat/client";
 import { LODI_ID, seedDm, withRightHand } from "../../../web/test/fake-api";
 import { controls, meWithRole, seedState, show } from "../render";
 
@@ -10,12 +11,12 @@ test("the right hand's field is on Chats for who may talk to it, not for who onl
     [
       {
         ownerUserId: "u-joao",
-        audience: { mode: "owner" as const, userIds: [] },
+        audience: { mode: "owner", userIds: [] },
         editors: { userIds: ["u-walter"], roleIds: [] },
       },
       false,
     ],
-  ] as const) {
+  ] satisfies [Partial<Agent>, boolean][]) {
     const state = withRightHand(seedState(), over);
     // A conversation from before, which would hold the field open.
     seedDm(state, { type: "agent", id: LODI_ID });

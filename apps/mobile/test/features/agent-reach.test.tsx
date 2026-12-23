@@ -100,7 +100,7 @@ describe("a teammate's private agent", () => {
 describe("an archived agent", () => {
   const archived = (canManage: boolean): State => {
     const state = seedState();
-    state.former = [{ id: "a-olga", name: "Olga", role: "Ops", appearance: null, canManage }];
+    state.former = [{ id: "a-olga", name: "Olga", role: "Ops", appearance: null, deleted: false, canManage }];
     return state;
   };
 

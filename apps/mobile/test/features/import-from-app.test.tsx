@@ -30,7 +30,7 @@ test("an AI app's steps: what goes into it shows whole, can be selected, and is 
   ]);
   // Where the clipboard fails, the words themselves are what a person takes.
   const selectable = [...document.querySelectorAll("[data-selectable]")].map((e) => e.textContent ?? "");
-  expect(selectable).toEqual(phone.copied);
+  expect(phone.copied).toEqual(selectable);
 
   // An app that asks for this server's address gets it alone.
   await press(/^Another app/);

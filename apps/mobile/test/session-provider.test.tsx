@@ -1,9 +1,10 @@
 import { expect, mock, test } from "bun:test";
+import type { ReactNode } from "react";
 import { session } from "./native";
 import { settle } from "./render";
 
 const { keys } = await import("@agenteschat/client");
-const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+const { QueryClient, QueryClientProvider, useQuery } = await import("@tanstack/react-query");
 const { render } = await import("../../../packages/ui/node_modules/@testing-library/react");
 const { SessionProvider, useSession } = await import("../src/providers/session");
 const { forgetAccount, markSignedIn, markSignedOut, rememberAccount } = await import("../src/lib/server");
@@ -14,7 +15,7 @@ const BIA = { id: "bia", name: "Bia", email: "bia@example.com" };
 const HOME = "https://chat.example.com";
 
 /** The app opened with this person's data saved on the phone, and what the session says, changed by `says`. */
-async function opened(saved: typeof ANA | null, remembered: typeof ANA | null) {
+async function opened(saved: typeof ANA | null, remembered: typeof ANA | null, also: () => ReactNode = () => null) {
   const now = { data: null as { user: typeof ANA } | null, isPending: true, refetch: async () => {} };
   const auth = { useSession: () => now, signOut: async () => {} } as never;
   forgetAccount(HOME);
@@ -36,6 +37,7 @@ async function opened(saved: typeof ANA | null, remembered: typeof ANA | null) {
     <QueryClientProvider client={client}>
       <SessionProvider auth={auth} server={HOME}>
         <Who />
+        {also()}
       </SessionProvider>
     </QueryClientProvider>
   );
@@ -74,6 +76,28 @@ test("who was last signed in opens the app at once, and is signed out with nothi
   // Signed out, a later check of the session names nobody again.
   await app.says(null, true);
   expect(app.seen()).toBe("nobody");
+});
+
+test("signed in, what was read signed out is read again, with the new session", async () => {
+  const cookies: (string | null)[] = [];
+  globalThis.fetch = mock(async (_url: unknown, init?: RequestInit) => {
+    cookies.push(new Headers(init?.headers).get("cookie"));
+    return Response.json(null);
+  }) as never;
+  const api = createApi(HOME);
+  const Reads = () => {
+    useQuery({ queryKey: ["reads"], queryFn: () => api.account.me() });
+    return null;
+  };
+  session.cookies[HOME] = "";
+  let signIn = false;
+  const app = await opened(null, null, () => signIn && <Reads />);
+  await app.says(null);
+  signIn = true;
+  await app.says(null);
+  session.cookies[HOME] = "session=ana";
+  await app.says(ANA);
+  expect(cookies.map((cookie) => cookie || null)).toEqual([null, "session=ana"]);
 });
 
 test("the first request waits for the session kept on the phone, and goes with it", async () => {

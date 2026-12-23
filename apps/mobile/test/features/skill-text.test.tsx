@@ -7,11 +7,13 @@ import {
   meWithRole,
   ORG_ID,
   on,
+  phone,
   press,
   pressable,
   seedState,
   show,
   submit,
+  swipeBack,
   type,
   words,
 } from "../render";
@@ -31,7 +33,7 @@ async function page(state = seedState()) {
   const now = () => api.skills.get(ORG_ID, id);
   const elsewhere = async (body: string) => {
     const { description, version } = await now();
-    await api.skills.saveText(ORG_ID, id, { description, body, version });
+    await api.skills.saveText?.(ORG_ID, id, { description, body, version });
   };
   const lastSave = () => asked(state, "skills.saveText").at(-1)?.[2];
   return { api, elsewhere, lastSave, saved: async () => (await now()).body };
@@ -66,6 +68,19 @@ describe("a skill's text changed by someone else while it was edited here", () =
     expect(await saved()).toBe(`${WAS}\n\nAdd the sales`);
     expect(pressable(/^Apply/)).toBeNull();
   });
+});
+
+test("a text saved, then edited again: going back asks again before it drops the new words", async () => {
+  await page();
+  await press("Edit");
+  await type("Text", "Mine.");
+  await press("Save as v2");
+  await press("Edit");
+  await type("Text", "Mine, longer.");
+  await swipeBack();
+  expect(phone.back).toBe(0);
+  await press("Keep editing");
+  expect(field("Text").value).toBe("Mine, longer.");
 });
 
 test("Lodi's suggestion edited first is the person's own text: saved without the words asked", async () => {

@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentAccess, AgentForYouItem, AgentStatusLine, Memory, PlanUsage } from "@agenteschat/client";
+import type {
+  AgentAccess,
+  AgentActionTarget,
+  AgentForYouItem,
+  AgentStatusLine,
+  Memory,
+  PlanUsage,
+} from "@agenteschat/client";
 import { mailLossText, widenQuestion } from "@agenteschat/client/lib/audience";
 import { planMeterText } from "@agenteschat/client/lib/plan-usage";
 import { planLine } from "@agenteschat/ui/plan-state";
@@ -39,6 +46,8 @@ const work = (agentId: string, since: string): WorkItem => ({
   plan: null,
   since,
   waiting: false,
+  forAgentId: null,
+  messageId: null,
 });
 
 describe("Agentes: esperando você, trabalhando, livres", () => {
@@ -227,7 +236,7 @@ describe("Perfil: memórias", () => {
 });
 
 describe("Perfil: o que fez por você", () => {
-  const action = (kind: string, target: Record<string, unknown>, params: Record<string, unknown> = {}) =>
+  const action = (kind: string, target: AgentActionTarget, params: Record<string, unknown> = {}) =>
     ({
       type: "action",
       at: ago(1),

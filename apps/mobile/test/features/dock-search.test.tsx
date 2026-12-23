@@ -67,7 +67,7 @@ async function searching({ drawnTitle = true } = {}) {
   lists.length = 0;
   asked.length = 0;
   await show(
-    <SectionRoot section="chat">
+    <SectionRoot section="chats">
       <LargeTitleScreen title="Chats" drawnTitle={drawnTitle} />
     </SectionRoot>,
   );

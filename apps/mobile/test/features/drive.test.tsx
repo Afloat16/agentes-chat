@@ -44,15 +44,22 @@ const FOLDERS = [
   folder("year", "2026", "reports"),
   folder("contracts", "Contracts", null),
 ];
-/** The Drive with its folders, "costs.csv" of mine in "Reports", seen by everyone or (`alone`) by me and the admins. */
-const drive = (id: string | null, { alone = false, state = seedState() } = {}) =>
+/** The Drive with its folders, "costs.csv" of mine in "Reports", seen by everyone or (`alone`) by me and the admins; `keeps`: not mine to delete. */
+const drive = (id: string | null, { alone = false, state = seedState(), keeps = false } = {}) =>
   show(id ? <FolderRoute /> : <DriveScreen />, {
     params: id ? { id } : {},
     seed: false,
     state,
     server: (api) => {
       api.artifacts.folders = async () => FOLDERS;
-      const access = { place: "edit", users: [], roles: [], agents: "edit", agentRows: [] } as const;
+      if (keeps) {
+        const { page } = api.artifacts;
+        api.artifacts.page = async (...args) => {
+          const got = await page(...args);
+          return { ...got, artifacts: got.artifacts.map((file) => ({ ...file, canDelete: false })) };
+        };
+      }
+      const access = { place: "edit" as const, users: [], roles: [], agents: "edit" as const, agentRows: [] };
       void api.artifacts
         .upload(ORG_ID, new File(["1"], "costs.csv"), { folderId: "reports" })
         .then((file) => api.artifacts.setAccess(ORG_ID, file.id, { ...access, workspace: alone ? "none" : "edit" }));
@@ -154,10 +161,11 @@ test("a long press on a file offers its actions, those that change it only to wh
   await press("Move to trash");
   expect(asked(state, "artifacts.remove")).toHaveLength(1);
   const reader = onlyReads();
-  await drive("reports", { state: reader });
+  await drive("reports", { state: reader, keeps: true });
   await press(pressable(/^costs\.csv/) as HTMLElement, { hold: 1 });
   expect(controls()).not.toContain("Rename");
   expect(controls()).not.toContain("Move to");
+  expect(controls()).not.toContain("Move to trash");
 });
 
 test("a long press on a folder offers its actions, and it never moves into itself or a folder inside it", async () => {

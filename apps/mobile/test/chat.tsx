@@ -6,7 +6,7 @@ import type { ActiveRun, ApiClient, ChannelEvent, Message, UserEvent } from "@ag
 import { type ReactNode, useState } from "react";
 import { act } from "../../../packages/ui/node_modules/@testing-library/react";
 import { FakeSocket } from "../../web/test/fake-socket";
-import { audio, flickDown as flick, given, goTo, longPresses, pans, styleOf } from "./native";
+import { audio, flickDown as flick, given, goTo, longPresses, now, pans, styleOf } from "./native";
 import { ADA_ID, ENG_ID, ORG_ID, on, phone, press, pressable, seedState, settle, show, type } from "./render";
 
 const { ChatScreen } = await import("../src/features/chat/ChatScreen");
@@ -32,10 +32,16 @@ export async function pass(ms = 60) {
   await settle();
 }
 
+/** The socket the app opened last. */
+function socket() {
+  const last = sockets.at(-1);
+  if (!last) throw new Error("the app opened no socket");
+  return last;
+}
 /** The server's side of the open socket. */
 export async function push(...frames: unknown[]) {
   await act(async () => {
-    for (const frame of frames) sockets.at(-1)?.push(frame);
+    for (const frame of frames) socket().push(frame);
   });
   await pass();
 }
@@ -44,7 +50,7 @@ export const toMe = (event: UserEvent) => push({ type: "event", scope: "user", e
 
 /** Takes the socket the app is opening, and confirms the conversation's subscription. */
 export async function connect(channelId: string) {
-  await act(async () => sockets.at(-1)?.open());
+  await act(async () => socket().open());
   await push({ type: "ready", orgId: ORG_ID, userId: "u-walter" }, { type: "subscribed", channelId });
 }
 
@@ -69,7 +75,8 @@ export async function openChat({ state, server, params, seed, over, channelId = 
     { state: state ?? seedState(), ...(server ? { server } : {}), ...(params ? { params } : {}), seed: seed ?? true },
   );
   await pass();
-  await connect(channelId);
+  // Behind another app it opens no socket.
+  if (now.app === "active") await connect(channelId);
   // What an earlier test left written there, as the app keeps it.
   if (on().queryByLabelText(FIELD, { selector: "textarea" }) && draft()) await type(FIELD, "");
   return drawn;
@@ -91,7 +98,7 @@ export async function say(text: string) {
 /** Writes in the field and holds Send for as long as its ring takes. */
 export async function sayHeld(text: string) {
   await type(FIELD, text);
-  const hold = longPresses.get(pressable("Send")?.closest("[data-gesture]") as Element);
+  const hold = longPresses.get(pressable("Send")?.closest("[data-gesture]") as Element)?.find(isOn);
   if (!hold) throw new Error("holding Send does nothing here");
   await act(async () => hold.onActivate({}));
   await pass();
@@ -135,7 +142,9 @@ export async function flickDown() {
 
 /** The phone laid this part out, at this size. */
 export function layOut(el: Element, size: { width?: number; height?: number }) {
-  given.get(el)?.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 0, height: 0, ...size } } });
+  const { onLayout } = given.get(el) ?? {};
+  if (!onLayout) throw new Error(`nothing asks for the size of "${el.textContent}"`);
+  onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 0, height: 0, ...size } } });
 }
 
 /** This part and what holds it, up to the screen. */
@@ -163,12 +172,12 @@ export function roomOf(el: Element) {
 /** The pans on this part and on what holds it, the innermost first. */
 export function pansOf(el: Element) {
   const found = [];
-  for (let at = el.closest("[data-gesture]"); at; at = at.parentElement?.closest("[data-gesture]") ?? null) {
-    const pan = pans.get(at);
-    if (pan) found.push(pan);
-  }
+  for (let at = el.closest("[data-gesture]"); at; at = at.parentElement?.closest("[data-gesture]") ?? null)
+    found.push(...(pans.get(at) ?? []));
   return found;
 }
+/** The app has the gesture on (`enabled`, a value or one of the UI thread's). */
+const isOn = ({ enabled }: ReturnType<typeof pansOf>[number]) => (enabled?.get ? enabled.get() : enabled) !== false;
 
 type Range = number | [number, number] | undefined;
 /** How far along a drag of `by` points its range is left: 0 at the start, never past 1. */
@@ -184,7 +193,7 @@ const leaves = (range: Range, by: number) => {
  */
 export async function drag(el: Element, x: number, y = 0, { held = false } = {}) {
   const [first] = pansOf(el)
-    .filter((pan) => (pan.enabled?.get ? pan.enabled.get() : pan.enabled) !== false && !pan.activateAfterLongPress)
+    .filter((pan) => isOn(pan) && !pan.activateAfterLongPress)
     .filter((pan) => !(held && pan.requireToFail?.pan.activateAfterLongPress))
     .map((pan) => ({
       pan,
@@ -228,7 +237,11 @@ export async function withVoice({ over, state = seedState(), ...options }: Optio
 }
 
 /** The pan of the microphone. */
-const mic = () => pansOf(on().getByRole("button", { name: "Hold to record" }))[0] ?? {};
+function mic() {
+  const pan = pansOf(on().getByRole("button", { name: "Hold to record" })).find(isOn);
+  if (!pan) throw new Error("holding the microphone does nothing here");
+  return pan;
+}
 const finger = { x: 0, y: 0, translationX: 0, translationY: 0, velocityX: 0, velocityY: 0 };
 /** The finger lands on the microphone: `lift` before it held long enough to record. */
 export async function touchMic() {

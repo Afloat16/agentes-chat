@@ -1,9 +1,9 @@
 import { beforeEach, expect, mock, test } from "bun:test";
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { createFakeApi } from "../../web/test/fake-api";
 import { controls, seedState, settle, show } from "./render";
 
-type Native = { [prop: string]: unknown; children?: unknown };
+type Native = { [prop: string]: unknown; children?: ReactNode };
 const native = await import("react-native");
 /** What the system was asked to draw: each text's words, size, line and cap; each control's name and reach. */
 let texts: Record<string, unknown> = {};
@@ -75,7 +75,7 @@ test("the whole app is drawn in the text size the person chose", async () => {
 test("a small button's touch target is a finger's 44 points, held or pressed", async () => {
   await show(
     <>
-      <Button label="Small" size="sm" onPress={() => {}} />
+      <Button label="Small" variant="primary" size="sm" onPress={() => {}} />
       <HoldButton label="Held" size="sm" onConfirm={() => {}} />
     </>,
   );

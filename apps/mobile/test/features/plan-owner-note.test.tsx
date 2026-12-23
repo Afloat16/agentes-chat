@@ -72,7 +72,7 @@ const mine = (over = {}) =>
     author: { type: "person", id: "u-walter" },
     body: "@atlas can you look?",
     mentionedAgentIds: [ATLAS_ID],
-    receipts: { read: [], blocked: [ATLAS_ID] },
+    receipts: { seenBy: [], pickedBy: [], handled: [], blocked: [ATLAS_ID] },
     ...over,
   });
 

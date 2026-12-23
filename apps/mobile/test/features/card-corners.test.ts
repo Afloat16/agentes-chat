@@ -13,7 +13,7 @@ import { corners, insetCorners, RADIUS } from "../../src/ui/radius";
 test("the phone's corner scale is the design system's", () => {
   const tokens = readFileSync(join(import.meta.dir, "../../../../packages/ui/src/styles/tokens.css"), "utf8");
   const web = (name: string) => Number(tokens.match(new RegExp(`--radius-${name}: (\\d+)px;`))?.[1]);
-  for (const [name, value] of Object.entries(RADIUS)) expect([name, value]).toEqual([name, web(name)]);
+  expect(Object.fromEntries(Object.keys(RADIUS).map((name) => [name, web(name)]))).toEqual({ ...RADIUS });
 });
 
 test("a shape names its four corners: a corner named earlier never wins over it", () => {

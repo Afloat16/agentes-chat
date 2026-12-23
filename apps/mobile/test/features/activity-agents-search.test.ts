@@ -152,12 +152,13 @@ describe("Atividade", () => {
     expect(activityFilter("unknown")).toBe("all");
     expect(activityFilter(["proposals"])).toBe("all");
     expect((await translator("pt-BR"))(inboxFilterKey("proposals"))).toBe("Melhorias dos agentes");
-    const rows = [
+    const known: Partial<Proposal>[] = [
       { id: "pending", createdAt: ago(3) },
       { id: "stale", stale: true, createdAt: ago(2) },
       { id: "reviewed", createdAt: ago(24), decidedAt: ago(2) },
       { id: "undone", createdAt: ago(48), decidedAt: ago(12), undoneAt: ago(1) },
-    ] as Proposal[];
+    ];
+    const rows = known as Proposal[];
     expect(improvementHistory(rows).map((p) => p.id)).toEqual(["undone", "reviewed", "pending"]);
     expect(rows[0]?.id).toBe("pending");
   });

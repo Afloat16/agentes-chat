@@ -221,11 +221,16 @@ describe("a voice note with typed text and files", () => {
   });
 
   test("in a live file's conversation the upload and the bubble carry what was selected in the file", () => {
-    const liveRef = { artifactId: "f1", kind: "spreadsheet", title: "Plano", selection: { label: "C3 em Custos" } };
+    const liveRef = {
+      artifactId: "f1",
+      kind: "spreadsheet" as const,
+      title: "Plano",
+      selection: { label: "C3 em Custos" },
+    };
     const fields = Object.fromEntries(voiceFields({ ...item, liveRef }));
     // Only what the server checks: it writes the file's kind and title itself.
     expect(JSON.parse(fields.liveRef ?? "")).toEqual({ artifactId: "f1", selection: { label: "C3 em Custos" } });
-    expect(localVoiceMessage({ ...item, liveRef }).meta.liveRef).toEqual(liveRef);
+    expect(localVoiceMessage({ ...item, liveRef }).meta?.liveRef).toEqual(liveRef);
   });
 
   test("the bubble until the server answers shows the typed text, the take and the files", () => {

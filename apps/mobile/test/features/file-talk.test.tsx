@@ -143,6 +143,27 @@ async function opens(kind: string, mentions: number, messageId?: string) {
   return [atOnce, phone.opened];
 }
 
+const liveScreens = {
+  canvas: (await import("../../src/features/live-files/canvas/CanvasScreen")).CanvasScreen,
+  document: (await import("../../src/features/live-files/document/DocumentScreen")).DocumentScreen,
+  slides: (await import("../../src/features/live-files/slides/SlidesScreen")).SlidesScreen,
+  spreadsheet: (await import("../../src/features/live-files/spreadsheet/SpreadsheetScreen")).SpreadsheetScreen,
+};
+test.each(Object.entries(liveScreens))(
+  "a %s opened for a message of its conversation opens that conversation at it",
+  async (kind, Screen) => {
+    const file = { id: "file", kind, title: "Plan", version: 1, content: { kind } };
+    const conversation = { channelId: `talk-of-${kind}`, rootId: "root" };
+    await show(<Screen id="file" slide={null} focusId="comment" />, {
+      server: (api) => {
+        api.artifacts.get = async () => ({ ...file, conversation }) as never;
+      },
+    });
+    await settle(8);
+    expect(phone.opened).toEqual([`/chat/talk-of-${kind}?thread=root&m=comment`]);
+  },
+);
+
 test("a file's conversation comes up by itself only for a named message or a mention of me, and never while I work", async () => {
   expect(await opens("canvas", 0)).toEqual([[], []]);
   expect(await opens("canvas", 1)).toEqual([["/chat/talk-2?thread=root"], []]);

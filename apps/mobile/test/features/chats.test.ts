@@ -294,12 +294,12 @@ describe("Esperando você", () => {
   const mission = (id: string, canAct: boolean, reviews: number, decisions: number) => ({
     id,
     canAct,
-    pending: { reviews, decisions },
+    pending: { reviews, decisions, provisional: 0, suggestions: 0, joinRequests: 0, commands: 0 },
   });
 
   test("missions you can act on with something pending, and their items", () => {
     const list = [mission("m1", true, 1, 1), mission("m2", false, 2, 0), mission("m3", true, 0, 0)];
-    expect(missionsWaiting(list).map((m) => m.id)).toEqual(["m1"]);
+    expect(missionsWaiting(list)).toEqual(list.slice(0, 1));
     expect(missionWaitingItems(mission("m", true, 2, 3))).toBe(5);
   });
 
@@ -509,7 +509,7 @@ describe("the Esperando você strip", () => {
     const one = waitingStack(items.slice(0, 1));
     expect([one.count, one.rest, one.stacked, one.faces]).toEqual([1, 0, false, []]);
     const none = waitingStack([]);
-    expect([none.first, none.count, none.stacked]).toEqual([null, 0, false]);
+    expect(none).toMatchObject({ first: null, count: 0, stacked: false });
   });
 
   test("the Threads tab keeps what waits in a mission or one of its threads", () => {

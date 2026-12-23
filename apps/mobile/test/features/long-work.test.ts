@@ -21,7 +21,7 @@ import { serverBody } from "@agenteschat/client/lib/message-body";
 import { barStep } from "@agenteschat/client/lib/work";
 import { workingNow } from "@agenteschat/client/lib/working";
 import { replyTalkFile, workBubbleText } from "../../src/features/chat/logic";
-import { translator } from "./fixtures";
+import { message, translator } from "./fixtures";
 
 const NOW = new Date("2026-11-02T15:00:00.000Z");
 const ago = (m: number) => new Date(NOW.getTime() - m * 60_000).toISOString();
@@ -112,7 +112,7 @@ test("where a tap or swipe goes in the main timeline, a thread and an older work
 
 test("only the requester can take live or queued work into its own thread and back from there", () => {
   const flat = work({ threadId: null });
-  const move = { runId: "r1", inThread: true, label: "work.continueInThread" };
+  const move = { runId: "r1", inThread: true, label: "work.continueInThread" } as const;
   expect(workThreadAction(flat, "me", false)).toEqual(move);
   expect(workThreadAction(flat, "me", false, true)).toEqual({ ...move, label: "work.continueInThisThread" });
   expect(workThreadAction({ ...flat, status: "queued" }, "me", false)).toEqual(move);
@@ -173,7 +173,7 @@ describe("a work bubble in the conversation", () => {
     const bubble = (job: WorkView) => workBubbleText(t, job, workLine(t, job, ctx), own);
     expect(bubble(flat)).toEqual({
       title: flat.title,
-      detail: { text: flat.lastUpdate?.text, asks: false },
+      detail: { text: "Esquema lido; migrando as tabelas.", asks: false },
     });
     expect(bubble(work({ threadId: "root", homeThreadId: "root" })).title).toBe(flat.title);
     expect(bubble(work()).title).toBe("Em segundo plano");
@@ -444,14 +444,13 @@ describe("a finished work's anchor (ADR 0121, owner decisions)", () => {
   });
 
   test("only the request or that report's own work identifies who can resume it", () => {
-    const report = {
+    const report = message({
       id: "end",
-      channelId: "c1",
       threadId: "a1",
       author: { type: "agent", id: "ada" },
       agentRunId: "r1",
       meta: { workEnd: { id: "w1", status: "failed" } },
-    } as Message;
+    });
     const anchor = { id: "a1", channelId: "c1", longWork: work({ resultMessageId: "end" }) } as Message;
     expect(workRequester(report, [anchor])).toBe("me");
     expect(workRequester(report, [{ ...anchor, channelId: "other" }])).toBeNull();

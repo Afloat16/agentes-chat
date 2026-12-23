@@ -417,6 +417,7 @@ function artifact(over: Partial<Artifact> & { id: string }): Artifact {
     updatedAt: at(60, NOW),
     canEdit: false,
     untrusted: false,
+    audience: { kind: "workspace" },
     ...over,
   };
 }

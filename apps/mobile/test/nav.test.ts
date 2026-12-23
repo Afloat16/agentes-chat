@@ -255,7 +255,7 @@ describe("Android pushes from the native tabs", () => {
   const tabs = { name: "(tabs)", key: "root" };
   const chat = { name: "chat/[channelId]", key: "chat" };
   const next = { name: "chat/[channelId]", key: "next" };
-  const held = { stackPresentation: "transparentModal" };
+  const held = { stackPresentation: "transparentModal" } as const;
 
   test("opening a cold link keeps the native toolbar above the page, even as it changes tone", () => {
     expect(androidStackProps(false, [tabs], chat)).toEqual({});

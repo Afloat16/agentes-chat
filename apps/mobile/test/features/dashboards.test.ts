@@ -706,7 +706,7 @@ describe("one of many, on a pushed screen", () => {
     });
     chooseOption("dm");
     expect(applied).toEqual(["dm"]);
-    expect(optionPickNow()?.value).toBe("dm");
+    expect(optionPickNow()).toMatchObject({ value: "dm" });
     closeOptionPick();
     chooseOption("c1");
     expect(applied).toEqual(["dm"]);
