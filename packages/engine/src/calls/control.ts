@@ -94,7 +94,7 @@ export async function callControls(db: Executor, callId: string): Promise<Map<st
 
 /**
  * Whether a run waits for a person to hand back the desktop they took from this call: everyone there sees who has it.
- * Also when they did as the run was stopping: it waits on nobody and goes on by itself.
+ * One it stopped for counts though handed back by now (`pending`): it goes on by itself.
  */
 export async function waitsForHandBack(db: Executor, callId: string, runId: string): Promise<boolean> {
   const [held] = await db
@@ -103,11 +103,10 @@ export async function waitsForHandBack(db: Executor, callId: string, runId: stri
     .where(
       and(
         eq(browserHandoffs.callId, callId),
-        eq(browserHandoffs.runId, runId),
         or(
-          eq(browserHandoffs.status, "active"),
-          sql`exists (select 1 from ${agentRuns} r, jsonb_array_elements(r.transcript->'pending'->'calls') c
-            where r.id = ${browserHandoffs.runId} and c->>'waitId' = ${browserHandoffs.id}::text)`,
+          and(eq(browserHandoffs.runId, runId), eq(browserHandoffs.status, "active")),
+          sql`exists (select 1 from ${agentRuns}, jsonb_array_elements(${agentRuns.transcript}->'pending'->'calls') c
+            where ${agentRuns.id} = ${runId}::uuid and c->>'waitId' = ${browserHandoffs.id}::text)`,
         ),
       ),
     )

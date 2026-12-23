@@ -28001,6 +28001,7 @@
       "input": "Mi serve qualcosa da te nella chat prima di andare avanti.",
       "failed": "Non sono riuscito a finire. Chiedimelo di nuovo tra un momento.",
       "noAi": "Al momento non ho un'IA con cui lavorare, quindi non posso ancora farlo. La chat mostra cosa manca.",
+      "inTurn": "Prima finisco un'altra cosa. Faccio questo subito dopo.",
       "wait": {
         "plan": "Il mio piano ha raggiunto il limite. Lo farò appena si azzera.",
         "planAt": "Il mio piano ha raggiunto il limite. Lo farò {{when}}, quando si azzera.",

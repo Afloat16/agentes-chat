@@ -1,5 +1,5 @@
 import { type VoiceService, VoiceServiceError, type VoiceWord } from "@agenteschat/adapters";
-import { and, type Database, type Executor, eq, inArray, isNull, ne, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, isNull, ne, schema } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
 import { agentUsesScreen, browserOnDesktop, openHandoffOn } from "../browser/handoff";
 import { runBrowserProfile } from "../browser/profiles";
@@ -14,6 +14,7 @@ import { machineScope, type RunRef, screenPersonOf, toolMachineId } from "../rig
 import { REQUEST_PERMISSION_TOOL } from "../tools/permission";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
+import { callAskBehind, otherWork } from "./asked";
 import { inviteByName } from "./bridge";
 import {
   CALL_SCREEN_OFF_JOB,
@@ -26,7 +27,7 @@ import {
 import { callControls } from "./control";
 import { callChannel, callTranscript, markedLine } from "./recap";
 
-const { agents, agentRuns, calls, callParticipants, messages } = schema;
+const { agents, agentRuns, calls, callParticipants } = schema;
 
 export const READ_CALL_TRANSCRIPT_TOOL = "read_call_transcript";
 
@@ -66,24 +67,13 @@ export function callTranscriptTool(readable: (ctx: ToolContext) => Promise<{ cha
  */
 export const SCREEN_KEPT_MS = 60_000;
 
-/** The live call a run works for (its trigger is a `call_ask` notice to its own agent, still in the call), or null. */
+/** The live call a run works for (`callAskBehind`), the agent still in it, or null. */
 export const callOfRun = async (db: Executor, run: Parameters<typeof askedCallOf>[1]) =>
   (await askedCallOf(db, run))?.id ?? null;
 
 async function askedCallOf(db: Executor, run: { orgId: string; agentId: string; triggerMessageId: string }) {
-  const ask = await caches.callAsks.getOrLoad(`${run.orgId}:${run.triggerMessageId}`, async () => {
-    const [m] = await db
-      .select({
-        agentId: messages.authorAgentId,
-        kind: sql<string | null>`${messages.meta}->'notice'->>'kind'`,
-        callId: sql<string | null>`${messages.meta}->'notice'->'refs'->>'callId'`,
-      })
-      .from(messages)
-      .where(and(eq(messages.id, run.triggerMessageId), eq(messages.orgId, run.orgId)));
-    return m?.kind === "call_ask" && m.agentId && m.callId ? { callId: m.callId, agentId: m.agentId } : null;
-  });
-  if (ask?.agentId !== run.agentId) return null;
-  return liveCallOf(db, run.orgId, run.agentId, { id: ask.callId });
+  const ask = await callAskBehind(db, run);
+  return ask && liveCallOf(db, run.orgId, run.agentId, { id: ask.callId });
 }
 
 /** The live call (by id, in a conversation, or any) the agent is in now. */
@@ -314,34 +304,6 @@ export async function callScreenInUse(
   await voice.shareAgent(ctx.orgId, live.id, ctx.agentId, true);
   // Asked off while it was turning on.
   if (await screenStopped(ctx.db, live.id, ctx.agentId)) await voice.shareAgent(ctx.orgId, live.id, ctx.agentId, false);
-}
-
-/** The runs an ask out loud in this call started, for a `where` over `agent_runs`. */
-export const askedIn = (orgId: string, callId: string) =>
-  sql`exists (select 1 from ${messages} m where m.id = ${agentRuns.triggerMessageId} and m.org_id = ${orgId}::uuid
-    and m.meta->'notice'->>'kind' = 'call_ask' and m.meta->'notice'->'refs'->>'callId' = ${callId})`;
-
-/** Whether the agent has another run at work in the conversation; with `callId`, one asked for in that call. */
-export async function otherWork(
-  db: Executor,
-  run: { orgId: string; agentId: string; channelId: string; runId: string },
-  callId?: string,
-): Promise<boolean> {
-  const [busy] = await db
-    .select({ id: agentRuns.id })
-    .from(agentRuns)
-    .where(
-      and(
-        eq(agentRuns.orgId, run.orgId),
-        eq(agentRuns.agentId, run.agentId),
-        eq(agentRuns.channelId, run.channelId),
-        ne(agentRuns.id, run.runId),
-        inArray(agentRuns.status, ["queued", "running"]),
-        callId ? askedIn(run.orgId, callId) : undefined,
-      ),
-    )
-    .limit(1);
-  return busy !== undefined;
 }
 
 /**

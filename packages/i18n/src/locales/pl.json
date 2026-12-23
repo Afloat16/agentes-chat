@@ -28728,6 +28728,7 @@
       "input": "Potrzebuję czegoś od ciebie na czacie, zanim pójdę dalej.",
       "failed": "Nie udało mi się tego dokończyć. Poproś mnie jeszcze raz za chwilę.",
       "noAi": "Nie mam teraz AI, z którą mogę pracować, więc jeszcze tego nie zrobię. Czat pokazuje, czego brakuje.",
+      "inTurn": "Najpierw kończę coś innego. To zrobię zaraz potem.",
       "wait": {
         "plan": "Mój plan osiągnął limit. Zrobię to, gdy tylko się odnowi.",
         "planAt": "Mój plan osiągnął limit. Odnowienie: {{when}}, wtedy to zrobię.",

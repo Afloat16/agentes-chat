@@ -146,6 +146,7 @@ import { BROWSER_SCOPE, PERSONAL_BROWSER } from "./browser/types";
 import { tellBudgetPause } from "./budget-pause";
 import { resolveEarlierBudgetPaused } from "./budget-paused-rows";
 import { typingLogFor, waitWhileTyping } from "./burst";
+import { callAskBehind, otherWork } from "./calls/asked";
 import { type CallsEngine, callAnswer, relayRoomEvents, spokenRunEnded } from "./calls/bridge";
 import { callPauseChanged } from "./calls/now";
 import { callOfRun } from "./calls/tools";
@@ -1269,6 +1270,8 @@ const RECOVERY_FAILURES: ReadonlySet<string> = new Set(["runner_error", "runner_
  * until it runs: long work (ADR 0121) wakes through agent turns, and a dropped turn could end it halfway.
  */
 export const COMPUTER_BUSY_RETRY_MS = 15_000;
+/** How often parked work asked out loud, ready to go on, looks whether the agent's other work for that call is over. */
+const CALL_TURN_RETRY_MS = 3_000;
 /**
  * The same for a run a person waits on (`roomPeople`): its turn may fit the runner's person floor or its open CLI's
  * any moment, and a newer runner's `room.freed` usually comes first anyway.
@@ -1778,7 +1781,24 @@ async function executeRunInner(
       if (stored?.pending?.calls.some((c) => c.inTurn) && (await runJobElsewhere(db, run.id, options.jobId))) return;
       // Its approved actions go in the order they were asked on their card: behind another run's request still
       // waiting or not done yet, it keeps waiting, and that request settling wakes it (`approval-order.ts`).
-      if (await heldBehind(db, run.id)) {
+      const held = await heldBehind(db, run.id);
+      // Work asked out loud goes on once the agent's other run for that call is over, whoever asked it: two at once
+      // would drive its one browser together (`startOrJoinRun`).
+      const ask = held ? null : await callAskBehind(db, run);
+      const behind = ask && (await otherWork(db, { ...run, runId: run.id }, ask.callId));
+      if (behind) {
+        const at = Date.now() + CALL_TURN_RETRY_MS;
+        await enqueue(db, {
+          orgId: run.orgId,
+          kind: "agent_run.execute",
+          payload: { runId, ...(options.wait ? { wait: options.wait } : {}) },
+          // Per time slot: looks queued by an answer and by this merge.
+          dedupeKey: `agent_run.execute:${runId}:call-turn:${Math.floor(at / CALL_TURN_RETRY_MS)}`,
+          runAt: new Date(at),
+          maxAttempts: 4,
+        });
+      }
+      if (held || behind) {
         // Its own request is answered: a call no longer hears that it waits for one.
         if (deps.calls) await callPauseChanged(deps.calls, run).catch(() => {});
         return;
@@ -1858,7 +1878,7 @@ async function executeRunInner(
   // So is work asked out loud in a call, from its first event: a device that missed the delivery's mark still hears it.
   let bg: { background?: true } =
     run.background || run.workId || callAskOf(claimedTrigger?.meta) ? { background: true as const } : {};
-  /** Its answer for the call to say (`callAnswer`), handed over by `finished`. */
+  /** For the call to say, handed over by `finished`: its answer (`callAnswer`), or what it wrote as it stopped on a person. */
   let unsaid: string | null = null;
   if (!askingForRoom) {
     await publishChannelEvent(deps.pubsub, { type: "agent.thinking", ...where, ...bg });
@@ -1874,8 +1894,7 @@ async function executeRunInner(
   // back, its plan reset) passes here: the agent's status stops saying it waits now, not at the apps' next refetch,
   // and the conversations that asked a consulted one (ADR 0034) stop showing it held.
   if (backFromWait) await announceAgentStatus(deps.pubsub, run.orgId, run.agentId).catch(() => {});
-  if (backFromWait && deps.calls && callAskOf(claimedTrigger?.meta))
-    void callPauseChanged(deps.calls, run).catch(() => {});
+  if (backFromWait && deps.calls) void callPauseChanged(deps.calls, run).catch(() => {});
   // At work now (its start, or back from a wait): the phone of the person behind it shows it (ADR 0210).
   if (fresh || backFromWait) await queueLiveActivityRun(db, run).catch(() => {});
   if (waitedOn && USAGE_WAIT_CODES.has(waitedOn)) await usageWaitNoteEnded(deps, run, true).catch(() => {});
@@ -1919,15 +1938,19 @@ async function executeRunInner(
   let shownBackAtWork = false;
   let showing = Promise.resolve();
   const showInCall = (activity: "working" | "listening") => {
-    const ask = callAskOf(claimedTrigger?.meta);
-    if (!deps.calls || !ask || run.background) return;
-    shownBackAtWork = activity === "working";
+    if (!deps.calls || run.background) return;
     const { calls } = deps;
+    shownBackAtWork = activity === "working";
     // One after the other: parked again at once, "listening" must arrive last.
     showing = showing
-      .then(() => relayRoomEvents(calls, ask.callId, [{ from: `a:${run.agentId}`, kind: "activity", activity }]))
+      .then(async () => {
+        const ask = await callAskBehind(db, run, claimedTrigger?.meta);
+        if (ask) await relayRoomEvents(calls, ask.callId, [{ from: `a:${run.agentId}`, kind: "activity", activity }]);
+      })
       .catch(() => {});
   };
+  /** What it wrote as it stops on a person, for the call. Never said out loud: a confidential message (ADR 0190). */
+  const lastWords = (m: Pick<Message, "body" | "meta"> | null) => (m && !isConfidential(m.meta) ? m.body : null);
   /** `outage`: parked on a provider outage (`parkOutage`), the apps say the provider is down, not that it asks. */
   const finished = async (
     status: "done" | "failed" | "waiting_approval" | "waiting_input" | "canceled",
@@ -2824,7 +2847,7 @@ async function executeRunInner(
   const firstDelivery = triggerNotice === "first_delivery";
   // Work asked out loud in a call: the call shows it at work (its tile) and hears its answer, so it holds no working
   // row in the conversation, and the chat gets only what can't be said (`callAnswer`).
-  const callAsk = callAskOf(triggerMessage?.meta);
+  const callAsk = await callAskBehind(db, run, triggerMessage?.meta ?? null);
   if (
     !ctx.confidential &&
     isConfidential(triggerMessage?.meta) &&
@@ -4882,6 +4905,7 @@ async function executeRunInner(
     }
     await publishPauseCards(deps, run, pause);
     await publishChannelEvent(deps.pubsub, event("waiting_input"));
+    unsaid = lastWords(leadPosted);
     await finished("waiting_input");
   };
 
@@ -5849,6 +5873,7 @@ async function executeRunInner(
       const [view] = await withWikiLinks(db, run.orgId, [messageView(message)]);
       if (view) await publishMessageCreated(deps.pubsub, view);
     }
+    unsaid = lastWords(message);
     await finished(status);
     // Decided while the turn still ran (the decision's job left the run to this turn): it goes on now.
     if (t.pending && !(await pauseOpen(db, run.id, t))) {
@@ -8049,6 +8074,7 @@ async function executeRunInner(
         const waitingFor =
           asks.length > 0 || secretAsks.length > 0 || waits.length > 0 ? "waiting_input" : "waiting_approval";
         await publishChannelEvent(deps.pubsub, event(waitingFor));
+        unsaid = lastWords(posted.lead);
         await finished(waitingFor);
         return;
       }

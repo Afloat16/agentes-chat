@@ -29509,6 +29509,8 @@ export const en = {
       failed: "I couldn't finish that. Ask me again in a moment.",
       /** Its work couldn't start: it has no AI signed in. A card in the chat says what to do. */
       noAi: "I have no AI to work with right now, so I can't do this yet. The chat shows what's missing.",
+      /** Another person's ask in the same call is under way: this one starts when that ends. */
+      inTurn: "I'm finishing something else first. I'll do this right after.",
       /**
        * Its work can't go on for now, and goes on by itself later. {{when}}: "at 3:00 PM", "Friday at 3:00 PM", "on
        * January 1", "in 2 hours".

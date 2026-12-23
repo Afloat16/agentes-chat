@@ -28572,6 +28572,7 @@ export const ptBR = {
       input: "Preciso de algo seu no chat para continuar.",
       failed: "Não consegui terminar isso. Me peça de novo daqui a pouco.",
       noAi: "Estou sem uma IA para trabalhar agora, então ainda não consigo fazer isso. O chat mostra o que falta.",
+      inTurn: "Estou terminando outra coisa antes. Faço isso logo em seguida.",
       wait: {
         plan: "Meu plano chegou ao limite. Faço isso assim que ele renovar.",
         planAt: "Meu plano chegou ao limite. Faço isso {{when}}, quando ele renovar.",

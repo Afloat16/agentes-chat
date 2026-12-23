@@ -27137,6 +27137,7 @@
       "input": "Ich brauche etwas von dir im Chat, bevor ich weitermache.",
       "failed": "Das konnte ich nicht fertigstellen. Frag mich gleich noch einmal.",
       "noAi": "Ich habe gerade keine KI, mit der ich arbeiten kann, deshalb geht das noch nicht. Der Chat zeigt, was fehlt.",
+      "inTurn": "Ich mache erst noch etwas anderes fertig. Das hier kommt direkt danach.",
       "wait": {
         "plan": "Mein Abo hat sein Limit erreicht. Ich mache das, sobald es sich zurücksetzt.",
         "planAt": "Mein Abo hat sein Limit erreicht. Ich mache das {{when}}, wenn es sich zurücksetzt.",

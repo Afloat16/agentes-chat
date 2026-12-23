@@ -97,7 +97,7 @@ import {
   type TeamCheck,
 } from "../team-actions";
 import { carriesCredential, promptAnswer, promptRefused, shownInput, toolCommand, toolDetail } from "../tool-detail";
-import { untrustedBlock } from "../untrusted";
+import { untrustedBlock, withoutNewMessage } from "../untrusted";
 import { isPersonalWorkspace } from "../workspace-mode";
 import { checkToolCall } from "./checks";
 import {
@@ -1056,10 +1056,11 @@ export function createToolGateway(deps: {
       // A NUL or a lone surrogate (a binary printed by a command) would make every save of this result fail.
       const text = pgSafeText(output.content);
       const cap = ctx.byScript ? SCRIPT_RESULT_CHARS : MAX_RESULT_CHARS;
-      const capped = { ...output, content: text.length > cap ? `${cutText(text, cap)}\n[truncated]` : text };
+      const kept = text.length > cap ? `${cutText(text, cap)}\n[truncated]` : text;
+      const capped = { ...output, content: withoutNewMessage(kept) };
       return tool.external ? { ...capped, content: wrapExternal(tool.name, capped.content, cap) } : capped;
     } catch (error) {
-      const message = pgSafeText(failureWords(error));
+      const message = withoutNewMessage(pgSafeText(failureWords(error)));
       // Our own tool breaking in a way nobody foresaw is the app's fault, not the agent's nor an outside service's.
       const hint =
         deps.faultHint && !tool.external && !tool.connectionId && isUnexpectedError(error) ? deps.faultHint : "";
