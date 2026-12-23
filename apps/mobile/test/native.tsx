@@ -889,8 +889,34 @@ export const scroll = (event: Props) => {
   animate();
   return heard.length;
 };
-/** An animated part is its own plain one. */
-const Animated = { View, Text, ScrollView, FlatList, Image: nothing, createAnimatedComponent: (c: unknown) => c };
+/** Whether Reanimated ends what moves at once: as the phone was when the app opened, until the app tells it otherwise. */
+let toldStill: boolean | null = null;
+function ReducedMotionConfig({ mode }: Props) {
+  useEffect(() => {
+    toldStill = mode === "always";
+    return () => {
+      toldStill = null;
+    };
+  }, [mode]);
+  return null;
+}
+/**
+ * An animated part is its own plain one. One that comes in with an entrance while nothing is to move isn't drawn:
+ * Android can leave it at the opacity of 0 its fade starts from. The app gives none then (`src/ui/entrances.ts`).
+ */
+const animated = (Part: (props: Props) => ReactNode) =>
+  function AnimatedPart(props: Props) {
+    const [lost] = useState(() => (toldStill ?? motion.less) && Boolean(props.entering));
+    return lost ? null : <Part {...props} />;
+  };
+const Animated = {
+  View: animated(View),
+  Text: animated(Text),
+  ScrollView: animated(ScrollView),
+  FlatList: animated(FlatList),
+  Image: nothing,
+  createAnimatedComponent: (c: unknown) => c,
+};
 standIn("react-native-reanimated", () => ({
   default: Animated,
   ...Animated,
@@ -924,6 +950,7 @@ standIn("react-native-reanimated", () => ({
   useFrameCallback: () => ({ setActive: noop, isActive: false }),
   useScrollOffset: () => useShared(0),
   useReducedMotion: () => motion.less,
+  ReducedMotionConfig,
   LayoutAnimationConfig: ({ children }: Props) => <>{children}</>,
   withTiming: ends,
   withSpring: ends,

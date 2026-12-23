@@ -146,8 +146,8 @@ export function UnreadHint({
     shown[edge] ? (
       <Animated.View
         key={edge}
-        entering={FadeIn.duration(150)}
-        exiting={FadeOut.duration(150)}
+        entering={reduced ? undefined : FadeIn.duration(150)}
+        exiting={reduced ? undefined : FadeOut.duration(150)}
         style={[styles.place, edge === "below" ? { bottom: edges.bottom + GAP } : { top: edges.top + GAP }]}
       >
         <Pressable
