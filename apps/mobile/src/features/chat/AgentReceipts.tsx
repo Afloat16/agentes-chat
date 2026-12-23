@@ -453,7 +453,7 @@ const RULE_ICON: Record<Exclude<Extract<DecidedBy, { step: "rule" }>["rule"], "a
 
 /**
  * "Agentes": each agent the message reached and where it is with it (an agent's reaction is its answer), the rule
- * that picked them, and the line's action. When no agent will answer, or every one it was for passed, it says so and offers "Chamar um agente": a tap puts its
+ * that picked them, and the line's action. When no agent will answer, or every one it was for passed, it says so and offers "Mencionar um agente": a tap puts its
  * @handle in the box. When nothing could pick, why, and how agents are picked.
  */
 function ReceiptsSheet({

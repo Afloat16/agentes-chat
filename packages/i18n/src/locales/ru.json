@@ -3377,7 +3377,7 @@
     "typing_few": "{{names}} печатают…",
     "typing_many": "{{names}} печатают…",
     "typing_other": "{{names}} печатают…",
-    "callAgent": "Позвать агента",
+    "callAgent": "Упомянуть агента",
     "callAgentMenu": "Агенты в этом канале",
     "toLatest": "К последним сообщениям",
     "newPill": {
@@ -12250,8 +12250,8 @@
         "long": "воскресенье"
       }
     },
-    "onDay": "В день",
-    "onThe": "В",
+    "onDay": "Дата",
+    "onThe": "День недели",
     "nth": {
       "one": "{{n}}-й",
       "two": "{{n}}-й",
@@ -12259,12 +12259,12 @@
       "other": "{{n}}-й"
     },
     "last": "последний",
-    "lastBusinessDay": "В последний будний день",
+    "lastBusinessDay": "Последний будний день",
     "yearlyOn": "Каждый год {{date}}",
     "times": "Время",
     "addTime": "Время",
     "removeTime": "Удалить время",
-    "from": "Начиная с",
+    "from": "Первый запуск в",
     "period": "Период",
     "starts": "Начало",
     "ends": "Окончание",
@@ -13382,7 +13382,7 @@
       "tipEmoji": "эмодзи",
       "tipAgent": "агент",
       "tipCommand": "команда",
-      "mention": "Позвать агента"
+      "mention": "Упомянуть агента"
     },
     "format": {
       "toolbar": "Форматирование",
@@ -13585,6 +13585,7 @@
       "sticker": "Стикер"
     },
     "gifMark": "GIF",
+    "gifGone": "GIF больше недоступен",
     "giphy": "GIPHY",
     "gifTitled": "GIF: {{title}}",
     "stickerOf": "Стикер {{name}}: {{mood}}",
@@ -13623,7 +13624,7 @@
       "results": "GIF",
       "loading": "Загружаем GIF",
       "empty": "GIF не найдены. Попробуйте другое слово.",
-      "error": "Сейчас не удалось найти GIF.",
+      "error": "Не удалось загрузить GIF. Проверьте подключение.",
       "retry": "Попробовать ещё раз",
       "attribution": "Powered by GIPHY",
       "categories": {
@@ -13643,7 +13644,8 @@
     "stickers": {
       "search": "Искать стикеры",
       "clear": "Очистить поиск",
-      "empty": "Стикеры не найдены."
+      "empty": "Стикеры не найдены.",
+      "noAgents": "Добавьте агента, чтобы получить его стикеры."
     }
   },
   "correctionAsk": {
@@ -24542,7 +24544,7 @@
     "noLimit": "Без лимита",
     "ownBucket": "В вашем собственном бакете, без наших лимитов",
     "connectors": "X в этом месяце",
-    "shareUsed": "Использовано {{share}}"
+    "shareUsed": "{{share}} использовано"
   },
   "referrals": {
     "open": "Аффилиаты",

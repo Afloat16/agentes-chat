@@ -1558,6 +1558,10 @@ html:not([data-pointer]) .brw-trail__ext:focus-visible {
   gap: 8px;
   min-width: 0;
 }
+.brw-mf__site > .ac-chip {
+  flex: none;
+  max-width: 50%;
+}
 .brw-mf__site b {
   font-weight: 600;
   white-space: nowrap;

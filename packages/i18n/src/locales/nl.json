@@ -3143,7 +3143,7 @@
     "thinking": "{{name}} denkt na…",
     "typing_one": "{{names}} typt…",
     "typing_other": "{{names}} typen…",
-    "callAgent": "Agent roepen",
+    "callAgent": "Een agent vermelden",
     "callAgentMenu": "Agents in dit kanaal",
     "toLatest": "Naar de nieuwste berichten",
     "newPill": {
@@ -11496,8 +11496,8 @@
         "long": "zondag"
       }
     },
-    "onDay": "Op dag",
-    "onThe": "Op de",
+    "onDay": "Datum",
+    "onThe": "Weekdag",
     "nth": {
       "one": "{{n}}e",
       "two": "{{n}}e",
@@ -11505,12 +11505,12 @@
       "other": "{{n}}e"
     },
     "last": "laatste",
-    "lastBusinessDay": "Op de laatste werkdag",
+    "lastBusinessDay": "Laatste werkdag",
     "yearlyOn": "Elk jaar op {{date}}",
     "times": "Tijd",
     "addTime": "Tijd",
     "removeTime": "Tijd verwijderen",
-    "from": "Vanaf",
+    "from": "Eerste keer om",
     "period": "Periode",
     "starts": "Begint op",
     "ends": "Eindigt",
@@ -12581,7 +12581,7 @@
       "tipEmoji": "emoji",
       "tipAgent": "agent",
       "tipCommand": "opdracht",
-      "mention": "Een agent roepen"
+      "mention": "Een agent vermelden"
     },
     "format": {
       "toolbar": "Opmaak",
@@ -12784,6 +12784,7 @@
       "sticker": "Sticker"
     },
     "gifMark": "GIF",
+    "gifGone": "GIF niet meer beschikbaar",
     "giphy": "GIPHY",
     "gifTitled": "GIF: {{title}}",
     "stickerOf": "Sticker van {{name}}: {{mood}}",
@@ -12823,7 +12824,7 @@
       "results": "GIF's",
       "loading": "GIF's laden",
       "empty": "Geen GIF's gevonden. Probeer een ander woord.",
-      "error": "Kon nu geen GIF's zoeken.",
+      "error": "Kon de GIF's niet laden. Controleer je verbinding.",
       "retry": "Opnieuw proberen",
       "attribution": "Mogelijk gemaakt door GIPHY",
       "categories": {
@@ -12843,7 +12844,8 @@
     "stickers": {
       "search": "Stickers zoeken",
       "clear": "Zoekopdracht wissen",
-      "empty": "Geen stickers gevonden."
+      "empty": "Geen stickers gevonden.",
+      "noAgents": "Voeg een agent toe om zijn stickers te krijgen."
     }
   },
   "correctionAsk": {

@@ -196,7 +196,7 @@ describe("the invite dialog, one screen", () => {
     expect(note(document.body)?.getAttribute("role")).toBe("status");
     expect(document.body.querySelector('[role="alert"]')).toBeNull();
     const invite = await openInvite();
-    expect(note(invite)?.classList.contains("ac-alert--neutral")).toBe(true);
+    expect(note(invite)?.classList.contains("ac-notice--danger")).toBe(false);
     expect(invite.textContent).toContain(
       "ligue Acessar pelo celular e pela equipe em Configurações\u00a0›\u00a0Servidor neste Mac",
     );

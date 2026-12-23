@@ -3024,7 +3024,7 @@
     "retrySend": "重试",
     "thinking": "{{name}} 正在思考…",
     "typing_other": "{{names}} 正在输入…",
-    "callAgent": "呼叫智能体",
+    "callAgent": "提及智能体",
     "callAgentMenu": "这个频道中的智能体",
     "toLatest": "前往最新消息",
     "newPill": {
@@ -11031,8 +11031,8 @@
         "long": "星期日"
       }
     },
-    "onDay": "在第几天",
-    "onThe": "在",
+    "onDay": "日期",
+    "onThe": "星期",
     "nth": {
       "one": "第 {{n}} 个",
       "two": "第 {{n}} 个",
@@ -11040,12 +11040,12 @@
       "other": "第 {{n}} 个"
     },
     "last": "最后一个",
-    "lastBusinessDay": "在最后一个工作日",
+    "lastBusinessDay": "最后一个工作日",
     "yearlyOn": "每年 {{date}}",
     "times": "时间",
     "addTime": "时间",
     "removeTime": "移除时间",
-    "from": "开始于",
+    "from": "首次运行时间",
     "period": "时段",
     "starts": "开始日期",
     "ends": "结束",
@@ -12080,7 +12080,7 @@
       "tipEmoji": "表情",
       "tipAgent": "智能体",
       "tipCommand": "命令",
-      "mention": "呼叫智能体"
+      "mention": "提及智能体"
     },
     "format": {
       "toolbar": "格式",
@@ -12283,6 +12283,7 @@
       "sticker": "贴纸"
     },
     "gifMark": "GIF",
+    "gifGone": "动图已不可用",
     "giphy": "GIPHY",
     "gifTitled": "动图：{{title}}",
     "stickerOf": "{{name}} 的贴纸：{{mood}}",
@@ -12321,7 +12322,7 @@
       "results": "动图",
       "loading": "正在加载动图",
       "empty": "没有找到动图。换个词试试。",
-      "error": "暂时无法搜索动图。",
+      "error": "无法加载动图。请检查网络连接。",
       "retry": "重试",
       "attribution": "由 GIPHY 提供",
       "categories": {
@@ -12341,7 +12342,8 @@
     "stickers": {
       "search": "搜索贴纸",
       "clear": "清除搜索",
-      "empty": "没有找到贴纸。"
+      "empty": "没有找到贴纸。",
+      "noAgents": "添加智能体后即可使用它的贴纸。"
     }
   },
   "correctionAsk": {

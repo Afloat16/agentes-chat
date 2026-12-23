@@ -706,7 +706,7 @@ describe("receipts: a check with a popover", () => {
     expect(screen().queryByRole("dialog", { name: "Agentes" })).toBeNull();
   });
 
-  test("failure: who couldn't answer, in the failure's color with no mark, then Try again; nobody: two checks, its popover says it with Call an agent, each by its face", async () => {
+  test("failure: who couldn't answer, in the failure's color with no mark, then Try again; nobody: two checks, its popover says it with Mention an agent, each by its face", async () => {
     const seeded = seedState();
     const [ada, atlas] = seeded.agents;
     if (ada) ada.appearance = { color: "green", eyes: "happy", accessory: "headphones" };
@@ -726,9 +726,9 @@ describe("receipts: a check with a popover", () => {
     expect(rowsWith("alguém viu o erro?")[0]?.querySelector(".ac-msg__foot")?.textContent ?? "").toBe("");
     await act(async () => fireEvent.click(checkOf("alguém viu o erro?")));
     const pop = screen().getByRole("dialog", { name: "Agentes" });
-    expect(pop.querySelector(".who-by")?.textContent).toBe("Nenhum agente vai responder·Chamar um agente");
+    expect(pop.querySelector(".who-by")?.textContent).toBe("Nenhum agente vai responder·Mencionar um agente");
     await act(async () => {
-      const call = within(pop).getByRole("button", { name: "Chamar um agente" });
+      const call = within(pop).getByRole("button", { name: "Mencionar um agente" });
       call.focus();
       fireEvent.keyDown(call, { key: "Enter" });
     });
@@ -784,18 +784,18 @@ describe("receipts: an agent's reaction is its answer", () => {
     await settle();
     const row = rowsWith("bom dia amigos")[0] as HTMLElement;
     expect(row.textContent).not.toContain("Nenhum agente vai responder");
-    expect(row.textContent).not.toContain("Chamar um agente");
+    expect(row.textContent).not.toContain("Mencionar um agente");
     const check = row.querySelector(".ac-receipt__check") as HTMLElement;
     expect(check.querySelector("path")?.getAttribute("d")).toBe("m2 10.5 3 3 6-7M10 12.5l1 1 7-8");
     await act(async () => fireEvent.click(check));
     const pop = screen().getByRole("dialog", { name: "Agentes" });
     expect(pop.querySelector(".ac-popover__row-status")?.textContent).toBe("Reagiu");
-    expect(pop.querySelector(".who-by")?.textContent).toBe("Nenhum agente vai responder·Chamar um agente");
+    expect(pop.querySelector(".who-by")?.textContent).toBe("Nenhum agente vai responder·Mencionar um agente");
   });
 });
 
 describe("receipts: an agent the router picked that passed", () => {
-  test("'Não respondeu' on its row and 'Ninguém respondeu' with 'Chamar um agente', never 'Respondeu'", async () => {
+  test("'Não respondeu' on its row and 'Ninguém respondeu' with 'Mencionar um agente', never 'Respondeu'", async () => {
     const { socket, state } = await open();
     await sendText("alguém sabe onde rodam os builds?");
     await settle(4);
@@ -830,8 +830,8 @@ describe("receipts: an agent the router picked that passed", () => {
     const pop = screen().getByRole("dialog", { name: "Agentes" });
     expect(pop.querySelector(".ac-popover__row-status")?.textContent).toBe("Não respondeu");
     expect(pop.textContent).not.toContain("Respondeu");
-    expect(pop.querySelector(".who-by")?.textContent).toBe("Ninguém respondeu·Chamar um agente");
-    expect(within(pop).getByRole("button", { name: "Chamar um agente" })).toBeTruthy();
+    expect(pop.querySelector(".who-by")?.textContent).toBe("Ninguém respondeu·Mencionar um agente");
+    expect(within(pop).getByRole("button", { name: "Mencionar um agente" })).toBeTruthy();
   });
 
   test("a run that only reacted reads 'Reagiu', not 'Respondeu'", async () => {
@@ -898,7 +898,7 @@ describe("receipts: who picked the agents for a message nobody mentioned", () =>
     await act(() => new Promise((r) => setTimeout(r, 0)));
   };
 
-  test("no step could pick: its popover says 'sem @', why, Chamar um agente and how agents are picked", async () => {
+  test("no step could pick: its popover says 'sem @', why, Mencionar um agente and how agents are picked", async () => {
     const { socket, state } = await open();
     await sendText("alguém sabe?");
     await settle(4);
@@ -920,10 +920,10 @@ describe("receipts: who picked the agents for a message nobody mentioned", () =>
     const pop = await popoverOf("alguém sabe?");
     const lines = [...pop.querySelectorAll(".who-by")];
     expect(lines.map((l) => l.textContent)).toEqual([
-      "Nenhum agente vai responder sem @·Chamar um agente",
+      "Nenhum agente vai responder sem @·Mencionar um agente",
       "Nenhuma IA aqui conseguiu escolher um agente para esta mensagem. Mencione um agente para chamá-lo.Como os agentes são escolhidos",
     ]);
-    expect(within(pop).getByRole("button", { name: "Chamar um agente" })).toBeTruthy();
+    expect(within(pop).getByRole("button", { name: "Mencionar um agente" })).toBeTruthy();
     expect(within(pop).getByRole("link", { name: "Como os agentes são escolhidos" }).getAttribute("href")).toBe(
       "https://agentes.chat/pt/docs/who-answers",
     );
@@ -935,15 +935,15 @@ describe("receipts: who picked the agents for a message nobody mentioned", () =>
     await settle(4);
     const root = lastPerson(state);
     await push(socket, { type: "message.routing", messageId: root?.id, step: "plan" });
-    // A mark, not a line: its words are its name and its popover's line, with "Chamar um agente".
+    // A mark, not a line: its words are its name and its popover's line, with "Mencionar um agente".
     const clock = receiptOf("revisa o PR?").querySelector(".ac-receipt__check") as HTMLElement;
     expect(clock.getAttribute("aria-label")).toBe("Escolhendo quem responde");
     expect(clock.querySelector("path")?.getAttribute("d")).toBe("M10 6v4l2.6 1.8");
     expect(rowsWith("revisa o PR?")[0]?.querySelector(".ac-msg__foot")?.textContent).toBe("");
     const picking = await popoverOf("revisa o PR?");
-    expect(picking.querySelector(".who-by")?.textContent).toBe("Escolhendo quem responde·Chamar um agente");
+    expect(picking.querySelector(".who-by")?.textContent).toBe("Escolhendo quem responde·Mencionar um agente");
     await act(async () => {
-      const call = within(picking).getByRole("button", { name: "Chamar um agente" });
+      const call = within(picking).getByRole("button", { name: "Mencionar um agente" });
       call.focus();
       fireEvent.keyDown(call, { key: "Enter" });
     });
@@ -1016,7 +1016,7 @@ describe("receipts: who picked the agents for a message nobody mentioned", () =>
       // Nobody picked: the line says so, never who picked.
       expect([text, [...pop.querySelectorAll(".who-by")].map((l) => l.textContent)]).toEqual([
         text,
-        text === "ninguém pegou" ? ["Nenhum agente vai responder·Chamar um agente"] : [],
+        text === "ninguém pegou" ? ["Nenhum agente vai responder·Mencionar um agente"] : [],
       ]);
       await closePopover(pop);
     }

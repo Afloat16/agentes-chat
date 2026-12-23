@@ -361,7 +361,7 @@ describe("RecurrencePicker (interaction)", () => {
       );
       await click(body().getByRole("radio", { name: "Diária" }));
       expect(selected.freq).toBe("daily");
-      await click(body().getByRole("radio", { name: "Só dias úteis" }));
+      await click(body().getByRole("checkbox", { name: "Só dias úteis" }));
       expect(selected.byWeekday).toEqual(["MO", "TU", "WE", "TH", "FR"]);
       await click(body().getByRole("radio", { name: "Após" }));
       expect(selected.count).toBe(10);

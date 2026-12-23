@@ -1174,17 +1174,22 @@
       for (const el of document.body.querySelectorAll("*")) {
         if (!ownText(el) || !seen(el) || el.closest("svg,pre,code,table") || style(el).hyphens === "auto") continue;
         let count = 0;
+        // The lines its words may take: an address among them (a line of code) breaks every 30 letters.
+        let lines = 0;
         let text = "";
         const tops = new Set();
         for (const n of el.childNodes) {
           if (n.nodeType !== 3) continue;
-          count += n.textContent.trim().split(/\s+/).filter(Boolean).length;
+          for (const piece of n.textContent.trim().split(/\s+/).filter(Boolean)) {
+            count++;
+            lines += Math.ceil(piece.length / 30);
+          }
           text += n.textContent;
           for (const r of textRange(n).getClientRects()) if (r.width > 0) tops.add(Math.round(r.top));
         }
         const word = text.trim();
         const name = count === 1 && word.length <= 30 && /^\p{L}+$/u.test(word) && !ANY_BREAK.test(word);
-        if ((count >= 2 && tops.size >= 3 && tops.size > count) || (name && tops.size >= 2))
+        if ((count >= 2 && tops.size >= 3 && tops.size > lines) || (name && tops.size >= 2))
           out.push({ rule: "midword", node: el, el: sig(el), box: placeOf(el), lines: tops.size, text: words(el) });
       }
     },
@@ -2348,7 +2353,11 @@
           (x) => seen(x) && !x.contains(first) && follows(x, first) && (visibleText(x) || x.matches(CONTROL)),
         );
         if (Number.isFinite(pad) && !before) {
+          // Where it lies with the list at its start: one opened on its chosen row, far down, is scrolled past the first.
+          let scrolled = 0;
+          for (let p = first.parentElement; p && menu.contains(p); p = p.parentElement) scrolled += p.scrollTop;
           const top =
+            scrolled +
             first.getBoundingClientRect().top -
             menu.getBoundingClientRect().top -
             parseFloat(style(menu).borderTopWidth);

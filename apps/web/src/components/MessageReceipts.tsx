@@ -127,7 +127,7 @@ function SteerMark({ steer, size }: { steer: SteerState; size?: 14 }) {
 
 /**
  * A person's message's receipt (and an agent's that mentions agents: whom it handed work to, and "Só mencionado"
- * with "Chamar um agente" for one it only mentioned, ADR 0089): a small muted mark at the end of its first line, or of
+ * with "Mencionar um agente" for one it only mentioned, ADR 0089): a small muted mark at the end of its first line, or of
  * the time's line under my own turn (`part="check"`), never a line of its own, so it never changes the message's
  * height or the room before the next one. Clicking or focusing it opens a popover with each agent and its status, and
  * the rule that picked them. The mark is the clock, one tick or two (`receiptTicks`). While the author's own plan

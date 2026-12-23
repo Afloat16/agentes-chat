@@ -53,9 +53,9 @@ export const BUDGET = {
    * browser named for the computer it runs on, the list's "Other browsers" and each browser's count of agents; 392:
    * the line under a reply that went ahead without asking, its Undo and the way back to cards, ADR 0173 (391.5); 395:
    * an outside meeting's card with every way it can end, the page its guest films and the refusals to join one, ADR
-   * 0298.
+   * 0298; 396: a GIF that is gone, stickers with no agents yet, and an account sign-in's refusal that says why.
    */
-  locale: 395,
+  locale: 396,
 } as const;
 
 const kib = (bytes: number) => Math.round(bytes / 1024);

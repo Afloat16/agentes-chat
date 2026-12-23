@@ -3584,7 +3584,7 @@ export const en = {
     thinking: "{{name}} is thinking…",
     typing_one: "{{names}} is typing…",
     typing_other: "{{names}} are typing…",
-    callAgent: "Call an agent",
+    callAgent: "Mention an agent",
     callAgentMenu: "Agents in this channel",
     toLatest: "Go to the latest messages",
     newPill: {
@@ -12531,8 +12531,8 @@ export const en = {
       SA: { short: "S", abbr: "Sat", long: "Saturday" },
       SU: { short: "S", abbr: "Sun", long: "Sunday" },
     },
-    onDay: "On day",
-    onThe: "On the",
+    onDay: "Date",
+    onThe: "Weekday",
     /** Which of a weekday in the month, by the language's ordinal rule (one: 1st, 21st; two: 2nd; few: 3rd; other: 4th). Same text in each when your language has one form. */
     nth: {
       one: "{{n}}st",
@@ -12541,12 +12541,12 @@ export const en = {
       other: "{{n}}th",
     },
     last: "last",
-    lastBusinessDay: "On the last weekday",
+    lastBusinessDay: "Last weekday",
     yearlyOn: "Every year on {{date}}",
     times: "Time",
     addTime: "Time",
     removeTime: "Remove time",
-    from: "Starting at",
+    from: "First run at",
     period: "Period",
     starts: "Starts on",
     ends: "Ends",
@@ -13671,7 +13671,7 @@ export const en = {
       tipEmoji: "emoji",
       tipAgent: "agent",
       tipCommand: "command",
-      mention: "Call an agent",
+      mention: "Mention an agent",
     },
     format: {
       toolbar: "Formatting",
@@ -13902,6 +13902,7 @@ export const en = {
   media: {
     word: { gif: "GIF", sticker: "Sticker" },
     gifMark: "GIF",
+    gifGone: "GIF no longer available",
     giphy: "GIPHY",
     gifTitled: "GIF: {{title}}",
     stickerOf: "{{name}}'s sticker: {{mood}}",
@@ -13941,7 +13942,7 @@ export const en = {
       results: "GIFs",
       loading: "Loading GIFs",
       empty: "No GIFs found. Try another word.",
-      error: "Couldn't search GIFs right now.",
+      error: "Couldn't load GIFs. Check your connection.",
       retry: "Try again",
       attribution: "Powered by GIPHY",
       categories: {
@@ -13962,6 +13963,7 @@ export const en = {
       search: "Search stickers",
       clear: "Clear search",
       empty: "No stickers found.",
+      noAgents: "Add an agent to get its stickers.",
     },
   },
   correctionAsk: {

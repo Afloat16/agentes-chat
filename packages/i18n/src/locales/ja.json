@@ -3021,7 +3021,7 @@
     "retrySend": "もう一度試す",
     "thinking": "{{name}}が考えています…",
     "typing_other": "{{names}}が入力中…",
-    "callAgent": "エージェントを呼ぶ",
+    "callAgent": "エージェントをメンション",
     "callAgentMenu": "このチャンネルのエージェント",
     "toLatest": "最新のメッセージへ",
     "newPill": {
@@ -10990,7 +10990,7 @@
       }
     },
     "onDay": "日付",
-    "onThe": "曜日指定",
+    "onThe": "曜日",
     "nth": {
       "one": "第{{n}}",
       "two": "第{{n}}",
@@ -11003,7 +11003,7 @@
     "times": "時刻",
     "addTime": "時刻",
     "removeTime": "時刻を削除",
-    "from": "開始時刻",
+    "from": "初回の実行時刻",
     "period": "期間",
     "starts": "開始日",
     "ends": "終了",
@@ -12009,7 +12009,7 @@
       "tipEmoji": "絵文字",
       "tipAgent": "エージェント",
       "tipCommand": "コマンド",
-      "mention": "エージェントを呼ぶ"
+      "mention": "エージェントをメンション"
     },
     "format": {
       "toolbar": "書式",
@@ -12212,6 +12212,7 @@
       "sticker": "スタンプ"
     },
     "gifMark": "GIF",
+    "gifGone": "このGIFは表示できなくなりました",
     "giphy": "GIPHY",
     "gifTitled": "GIF: {{title}}",
     "stickerOf": "{{name}}のスタンプ: {{mood}}",
@@ -12250,7 +12251,7 @@
       "results": "GIF",
       "loading": "GIFを読み込んでいます",
       "empty": "GIFが見つかりませんでした。別の言葉でお試しください。",
-      "error": "今はGIFを検索できませんでした。",
+      "error": "GIFを読み込めませんでした。接続を確認してください。",
       "retry": "もう一度試す",
       "attribution": "Powered by GIPHY",
       "categories": {
@@ -12270,7 +12271,8 @@
     "stickers": {
       "search": "スタンプを検索",
       "clear": "検索をクリア",
-      "empty": "スタンプが見つかりませんでした。"
+      "empty": "スタンプが見つかりませんでした。",
+      "noAgents": "エージェントを追加すると、そのスタンプが使えます。"
     }
   },
   "correctionAsk": {

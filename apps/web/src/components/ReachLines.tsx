@@ -117,7 +117,7 @@ function ReachRow({
         ) : (
           <AgentTalkLine askers={[authorId]} asked={[e.agentId]} state={null} />
         )}
-        {addButton && <span className="ac-eventpill__actions">{addButton}</span>}
+        {addButton && <span className="ac-eventpill__actions ac-acts">{addButton}</span>}
       </div>
     );
   const allow = agent && e.userId && <AllowTalkButton agent={agent} userId={e.userId} pill />;

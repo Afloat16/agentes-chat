@@ -3384,7 +3384,7 @@
     "typing_few": "{{names}} piszą…",
     "typing_many": "{{names}} piszą…",
     "typing_other": "{{names}} piszą…",
-    "callAgent": "Zawołaj agenta",
+    "callAgent": "Wspomnij agenta",
     "callAgentMenu": "Agenci w tym kanale",
     "toLatest": "Przejdź do najnowszych wiadomości",
     "newPill": {
@@ -12288,8 +12288,8 @@
         "long": "Niedziela"
       }
     },
-    "onDay": "Dnia",
-    "onThe": "W",
+    "onDay": "Data",
+    "onThe": "Dzień tygodnia",
     "nth": {
       "one": "{{n}}.",
       "two": "{{n}}.",
@@ -12297,12 +12297,12 @@
       "other": "{{n}}."
     },
     "last": "ostatni",
-    "lastBusinessDay": "W ostatni dzień roboczy",
+    "lastBusinessDay": "Ostatni dzień roboczy",
     "yearlyOn": "Co roku {{date}}",
     "times": "Godzina",
     "addTime": "Godzina",
     "removeTime": "Usuń godzinę",
-    "from": "Od",
+    "from": "Pierwsze uruchomienie o",
     "period": "Okres",
     "starts": "Początek",
     "ends": "Koniec",
@@ -13443,7 +13443,7 @@
       "tipEmoji": "emoji",
       "tipAgent": "agent",
       "tipCommand": "polecenie",
-      "mention": "Zawołaj agenta"
+      "mention": "Wspomnij agenta"
     },
     "format": {
       "toolbar": "Formatowanie",
@@ -13646,6 +13646,7 @@
       "sticker": "Naklejka"
     },
     "gifMark": "GIF",
+    "gifGone": "GIF nie jest już dostępny",
     "giphy": "GIPHY",
     "gifTitled": "GIF: {{title}}",
     "stickerOf": "Naklejka {{name}}: {{mood}}",
@@ -13684,7 +13685,7 @@
       "results": "GIF-y",
       "loading": "Wczytywanie GIF-ów",
       "empty": "Nie znaleziono GIF-ów. Spróbuj innego słowa.",
-      "error": "Nie udało się teraz wyszukać GIF-ów.",
+      "error": "Nie udało się wczytać GIF-ów. Sprawdź połączenie.",
       "retry": "Spróbuj ponownie",
       "attribution": "Dostarczane przez GIPHY",
       "categories": {
@@ -13704,7 +13705,8 @@
     "stickers": {
       "search": "Szukaj naklejek",
       "clear": "Wyczyść wyszukiwanie",
-      "empty": "Nie znaleziono naklejek."
+      "empty": "Nie znaleziono naklejek.",
+      "noAgents": "Dodaj agenta, żeby mieć jego naklejki."
     }
   },
   "correctionAsk": {
@@ -24667,7 +24669,7 @@
     "noLimit": "Bez limitu",
     "ownBucket": "Na twoim własnym buckecie, bez limitu z naszej strony",
     "connectors": "X w tym miesiącu",
-    "shareUsed": "Wykorzystano {{share}}"
+    "shareUsed": "{{share}} wykorzystano"
   },
   "referrals": {
     "open": "Afilianci",

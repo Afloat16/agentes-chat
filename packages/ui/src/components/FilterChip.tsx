@@ -53,7 +53,7 @@ export const FILTER_SEARCH_AFTER = 8;
 /**
  * A filter as a dropdown chip (v2): a compact control of the ruler (32, r10) with the filter's icon, its
  * name and a chevron. With a value it reads it ("Tipo: Documentos",
- * "#general", "3 canais"), turns raised with the ink ring and gets a × to
+ * "#general", "3 canais"), takes the look of what is chosen and gets a × to
  * clear. The glass menu has a search past 8 options, a check on what's
  * selected and multi-select where it fits.
  */
@@ -194,13 +194,15 @@ export function FilterChip({
                       {o.leading}
                       <span className="ac-filter__label">{o.label}</span>
                       {o.count !== undefined && <CountChip>{o.count}</CountChip>}
-                      <span className="ac-tz__check" aria-hidden="true">
-                        {on && (
-                          <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
-                            <path d="m5.5 10.5 3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2" />
-                          </svg>
-                        )}
-                      </span>
+                      {multiple && (
+                        <span className="ac-tz__check" aria-hidden="true">
+                          {on && (
+                            <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+                              <path d="m5.5 10.5 3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2" />
+                            </svg>
+                          )}
+                        </span>
+                      )}
                     </button>
                   </div>
                 );

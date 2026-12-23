@@ -3021,7 +3021,7 @@
     "retrySend": "다시 시도",
     "thinking": "{{name}}이(가) 생각 중…",
     "typing_other": "{{names}}이(가) 입력 중…",
-    "callAgent": "에이전트 부르기",
+    "callAgent": "에이전트 멘션하기",
     "callAgentMenu": "이 채널의 에이전트",
     "toLatest": "최신 메시지로 이동",
     "newPill": {
@@ -10984,7 +10984,7 @@
       }
     },
     "onDay": "날짜",
-    "onThe": "순서",
+    "onThe": "요일",
     "nth": {
       "one": "{{n}}번째",
       "two": "{{n}}번째",
@@ -10997,7 +10997,7 @@
     "times": "시간",
     "addTime": "시간",
     "removeTime": "시간 삭제",
-    "from": "시작 시간",
+    "from": "첫 실행 시간",
     "period": "기간",
     "starts": "시작일",
     "ends": "종료",
@@ -12003,7 +12003,7 @@
       "tipEmoji": "이모지",
       "tipAgent": "에이전트",
       "tipCommand": "명령",
-      "mention": "에이전트 부르기"
+      "mention": "에이전트 멘션하기"
     },
     "format": {
       "toolbar": "서식",
@@ -12206,6 +12206,7 @@
       "sticker": "스티커"
     },
     "gifMark": "GIF",
+    "gifGone": "더 이상 볼 수 없는 GIF예요",
     "giphy": "GIPHY",
     "gifTitled": "GIF: {{title}}",
     "stickerOf": "{{name}}의 스티커: {{mood}}",
@@ -12244,7 +12245,7 @@
       "results": "GIF",
       "loading": "GIF를 불러오는 중",
       "empty": "GIF를 찾지 못했어요. 다른 단어로 검색해 보세요.",
-      "error": "지금은 GIF를 검색할 수 없어요.",
+      "error": "GIF를 불러오지 못했어요. 연결을 확인해 주세요.",
       "retry": "다시 시도",
       "attribution": "Powered by GIPHY",
       "categories": {
@@ -12264,7 +12265,8 @@
     "stickers": {
       "search": "스티커 검색",
       "clear": "검색 지우기",
-      "empty": "스티커를 찾지 못했어요."
+      "empty": "스티커를 찾지 못했어요.",
+      "noAgents": "에이전트를 추가하면 스티커를 쓸 수 있어요."
     }
   },
   "correctionAsk": {

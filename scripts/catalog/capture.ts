@@ -242,6 +242,9 @@ export async function openTab(browser: Browser, slow = 1, touch = false) {
     return r.result.value;
   };
   await call("Page.enable");
+  // Every tab takes focus as the one in front does: without it the page sends no focus events, a dialog can't hold the
+  // focus in, and what a story types lands in a field behind the dialog.
+  await call("Emulation.setFocusEmulationEnabled", { enabled: true });
   await call("Page.addScriptToEvaluateOnNewDocument", { source: `(${prepare})(${JSON.stringify(FIXED_TIME)})` });
   await emulateMedia(call, "light");
   if (slow > 1) await call("Emulation.setCPUThrottlingRate", { rate: slow });

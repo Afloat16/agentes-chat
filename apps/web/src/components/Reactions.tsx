@@ -49,6 +49,7 @@ export function useEmojiLabels(): EmojiPickerLabels {
       shared ?? {
         dialog: t("emoji.dialog"),
         search: t("emoji.search"),
+        clearSearch: t("filters.clearSearch"),
         noResults: t("emoji.noResults"),
         recent: t("emoji.recent"),
         results: t("emoji.results"),
