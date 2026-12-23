@@ -232,9 +232,10 @@ export function writeFrame(out: string, css: string, reverse: string) {
   for (const file of ["rules.js", "fixture-a.css", "fixture-b.css"]) copyFileSync(join(HERE, file), join(out, file));
   const links = (sheets: string[]) => sheets.map((href) => `<link rel="stylesheet" href="${href}">`).join("");
   // Layout only: no motion mid-measure, scrollbars don't take width differently per machine, and nothing is painted (a
-  // clear page is measured the same).
+  // clear page is measured the same). A long conversation's rows are all drawn: Chrome skips those off screen, at a
+  // placeholder's height, and laid them out again for each rule that asked where they are.
   const frame = (sheets: string[]) =>
-    `<!doctype html><html lang="pt-BR" data-theme="light" data-pointer><head><meta charset="utf-8">${links(sheets)}<style>*,*::before,*::after{animation:none!important;transition:none!important}html{opacity:0!important}</style><script src="rules.js"></script></head><body></body></html>`;
+    `<!doctype html><html lang="pt-BR" data-theme="light" data-pointer><head><meta charset="utf-8">${links(sheets)}<style>*,*::before,*::after{animation:none!important;transition:none!important}html{opacity:0!important}.ac-msg{content-visibility:visible!important}</style><script src="rules.js"></script></head><body></body></html>`;
   writeFileSync(join(out, "frame.html"), frame([css, "fixture-a.css", "fixture-b.css"]));
   writeFileSync(join(out, "frame-rev.html"), frame(["fixture-b.css", "fixture-a.css", reverse]));
   return { url: `file://${join(out, "frame.html")}`, reverse: `file://${join(out, "frame-rev.html")}` };
@@ -551,6 +552,10 @@ async function selfTest(tab: Tab, reverse: Tab) {
     (e: Error) => e.message,
   );
   if (!stopped.includes("RING_ROOM")) wrong.push("focusring let a ring longer than RING_ROOM through");
+  const far = '<div class="channel__messages"><div class="ac-msg" style="margin-top: 9000px"><p>Oi</p></div></div>';
+  await tab.run(`geometry.load(${JSON.stringify(far)})`);
+  if (!(await tab.run<boolean>('document.querySelector("p").checkVisibility({ contentVisibilityAuto: true })')))
+    wrong.push("a message far off the screen was not laid out");
   // A conversation's thumb and those inside it are clear until the pointer or the focus is in it, and no message in it is
   // given their color: one they inherit restyles every message on each Tab.
   await tab.resize(WIDTHS[0] as number);

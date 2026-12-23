@@ -94,6 +94,7 @@ jobs:
       docker: ${{ steps.groups.outputs.docker }}
       browser: ${{ steps.groups.outputs.browser }}
       isolation: ${{ steps.groups.outputs.isolation }}
+      rust: ${{ steps.groups.outputs.rust }}
       capture: ${{ steps.groups.outputs.capture }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -175,6 +176,7 @@ jobs:
               - "apps/mobile/**"
             desktop:
               - "apps/desktop/**"
+              - ".github/actions/apt-packages/**"
             catalog:
               - "tools/catalog/**"
               - "scripts/catalog/**"
@@ -198,6 +200,7 @@ jobs:
               - "packages/providers/src/plans.ts"
               - "packages/providers/src/catalog.ts"
               - "scripts/isolation-vm.sh"
+              - ".github/actions/apt-packages/**"
               - "package.json"
               - "bun.lock"
               - ".github/workflows/ci.yml"
@@ -215,6 +218,8 @@ jobs:
         env:
           CODE: ${{ steps.filter.outputs.code }}
           CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
+          ISOLATION_IMAGE: ${{ hashFiles('scripts/isolation-vm.sh') }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           changed() { [ "$ALL" = true ] || { [ "$CODE" = true ] && jq -e --arg g "$1" 'any(.[]; . == $g)' <<<"$CHANGES" >/dev/null; }; }
           shared() { changed shared || { [ "$GITHUB_EVENT_NAME" != pull_request ] && changed packages; }; }
@@ -223,9 +228,25 @@ jobs:
           say() { if "${@:2}"; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
           for g in shared image browser; do say "$g" "$g"; done
           for g in code backend engine web mobile desktop catalog docker; do say "$g" changed "$g"; done
+          say rust changed desktop
           # Slow and touched by few changes: narrowed in the merge queue too.
           if [ "$GITHUB_EVENT_NAME" = merge_group ]; then ALL=false; fi
           for g in isolation capture; do say "$g" changed "$g"; done
+          # Only main saves what these two restore, and GitHub drops what nobody read lately once the repository is over its
+          # 10 GB: a push to main then makes it again, instead of the next one that touches their files. Their Ubuntu
+          # packages, one entry each (.github/actions/apt-packages), are also new with every version of the runner's image.
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            # A key's start, and how many entries there are when all are kept. No answer: left alone.
+            dropped() {
+              local kept
+              kept=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?ref=$GITHUB_REF&key=$1" --jq .total_count) && [ "$kept" -lt "${2:-1}" ]
+            }
+            if dropped "apt-$ImageOS-$ImageVersion-" 2; then printf '%s\n' rust=true isolation=true >> "$GITHUB_OUTPUT"; fi
+            if dropped v0-rust-test-desktop-rust-; then echo "rust=true" >> "$GITHUB_OUTPUT"; fi
+            if dropped "isolation-image-ubuntu-$ISOLATION_IMAGE" || dropped "isolation-image-debian13-$ISOLATION_IMAGE"; then
+              echo "isolation=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
           cat "$GITHUB_OUTPUT"
 
   discarded-groups:
@@ -388,7 +409,8 @@ jobs:
             fi
           done
           exit $status
-      # GitHub's log storage sometimes loses logs; keep the errors as an artifact and in the summary.
+      # GitHub's log storage sometimes loses logs; keep the errors as an artifact and in the summary. Its artifact storage
+      # sometimes doesn't answer either: no upload of logs (`ci-logs-*`, here and below) fails a job whose checks passed.
       - name: Keep errors
         if: always()
         run: |
@@ -397,6 +419,7 @@ jobs:
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         with:
           name: ci-logs-typecheck
           path: |
@@ -509,7 +532,8 @@ jobs:
       - *setup-bun
       - *install
       # The newest one main kept (compiled-web).
-      - name: What the React Compiler made of the files main has
+      - &compiled-web
+        name: What the React Compiler made of the files main has
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /tmp/react-compiler
@@ -548,6 +572,7 @@ jobs:
       - name: Upload the report and the screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         with:
           name: ci-logs-browser-${{ matrix.check }}-${{ matrix.size }}
           path: |
@@ -620,15 +645,18 @@ jobs:
       # The template every test database is a copy of, built once: the first files on each core built it four times over.
       - name: Database template
         run: bun packages/db/test/warm-template.ts
-      # Test files run on every core, each in a process and with modules of its own (--parallel), and Bun splits
-      # them by count. Splitting by each file's measured time was tried (2026-11-10): the shards then opened with
-      # their heaviest files all at once and ran 40 to 60% longer.
+      # Test files run on every core, each in a process and with modules of its own (--parallel), and Bun splits them by
+      # the time each took (scripts/test-timings/backend.json): by count, one shard got several of the longest and took half
+      # as long again as the rest. A file with no time there counts as the median. Every shard keeps the times it measured
+      # (test-timings-*), and scripts/test-timings/update.sh brings the split up to date from several runs.
       - name: Test
         # Twice the slowest shard expected: a slow runner takes up to 1.5 times as long as another.
         timeout-minutes: 12
         # A test that fails gets one more try, so that one flaky test doesn't send a whole merge queue group back. It is
         # the last net, not the fix: "Keep errors" names each test that needed it.
-        run: bun test --parallel --retry=1 --shard=${{ matrix.shard }}/16 $PATHS 2>&1 | tee test.log
+        run: |
+          bun test --parallel --retry=1 --shard=${{ matrix.shard }}/16 --timings="$RUNNER_TEMP/timings.json" \
+            --timings=scripts/test-timings/backend.json --update-timings $PATHS 2>&1 | tee test.log
       - &keep-test-errors
         name: Keep errors
         if: always()
@@ -643,9 +671,18 @@ jobs:
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         with:
           name: ci-logs-backend-${{ matrix.shard }}
           path: test.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload the times
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
+        with:
+          name: test-timings-backend-${{ matrix.shard }}
+          path: ${{ runner.temp }}/timings.json
           if-no-files-found: ignore
           retention-days: 7
 
@@ -681,11 +718,12 @@ jobs:
           GEOMETRY_OUT: ${{ github.event_name != 'merge_group' && format('{0}/geometry', runner.temp) || '' }}
         # Three workers for every four cores: with every core busy, tests that wait on a timer or on work off the
         # JS thread (a 30 ms limit, WebCrypto, a socket's retry) failed now and then, a different one each run. Bun
-        # splits the files by count, as the backend's.
+        # splits the files by the time each took, as the backend's: the geometry job waits for the last shard.
         run: |
           cores=$(nproc)
           workers=$(( cores * 3 / 4 )); [ "$workers" -ge 1 ] || workers=1
-          bun test --parallel="$workers" --retry=1 --shard=${{ matrix.shard }}/8 --preload ./scripts/geometry/capture.ts apps/web packages/ui 2>&1 | tee test.log
+          bun test --parallel="$workers" --retry=1 --shard=${{ matrix.shard }}/8 --timings="$RUNNER_TEMP/timings.json" \
+            --timings=scripts/test-timings/web.json --update-timings --preload ./scripts/geometry/capture.ts apps/web packages/ui 2>&1 | tee test.log
       # A screen is named by its shape's hash, so the shards' folders add up to the one a whole run saves.
       - name: Pack the screens
         if: (success() || failure()) && github.event_name != 'merge_group'
@@ -702,9 +740,18 @@ jobs:
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         with:
           name: ci-logs-web-${{ matrix.shard }}
           path: test.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload the times
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
+        with:
+          name: test-timings-web-${{ matrix.shard }}
+          path: ${{ runner.temp }}/timings.json
           if-no-files-found: ignore
           retention-days: 7
 
@@ -750,6 +797,7 @@ jobs:
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         with:
           name: ci-logs-geometry-${{ matrix.shard }}
           path: geometry-report.md
@@ -841,6 +889,7 @@ jobs:
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         with:
           name: ci-logs-apps
           path: test.log
@@ -854,15 +903,15 @@ jobs:
   test-desktop-rust:
     name: Test (desktop, Rust)
     needs: changes
-    if: needs.changes.outputs.desktop == 'true'
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System libraries
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+        uses: ./.github/actions/apt-packages
+        with:
+          packages: libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
       - *setup-bun
       - *install
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -978,11 +1027,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: QEMU
+        uses: ./.github/actions/apt-packages
+        with:
+          packages: --no-install-recommends qemu-system-x86 qemu-utils genisoimage
       - name: Test as root (in QEMU)
         timeout-minutes: 45
         run: |
-          sudo apt-get -qq update
-          sudo apt-get -qq install -y --no-install-recommends qemu-system-x86 qemu-utils genisoimage > /dev/null
           bun build apps/server/test/runner/isolation.root.test.ts --target=bun --outfile "$RUNNER_TEMP/isolation.root.test.js"
           scripts/isolation-vm.sh "$RUNNER_TEMP/isolation.root.test.js" "$RUNNER_TEMP/agentes-runner.mjs" ~/isolation-image "${{ matrix.leg }}"
       - name: Keep the guest's image for the next runs
@@ -1000,7 +1051,9 @@ jobs:
   # and the backup profile: a dump and its restore, then continuous backups and restores to a point.
   # amd64 only, nothing pushed.
   # It reads the layer cache the image build below writes on main, and writes none: that took as long as building the
-  # layers again (4 to 5 minutes, 2026-12-22), and the image build waited for it.
+  # layers again (4 to 5 minutes, 2026-12-22), and the image build waited for it. The web app inside compiles only what
+  # changed since main last kept its compiled files, as in the browser checks: the same files come out, a minute and a
+  # half sooner. The images that ship compile every file.
   compose:
     name: Image boots with docker compose
     needs: changes
@@ -1018,12 +1071,17 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver: docker
+      - *compiled-web
+      # The build's context, there also when nothing was kept.
+      - run: mkdir -p /tmp/react-compiler
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           # Uncompressed: compressing the layers took 53 s (2026-12-21), for an image that goes nowhere.
           outputs: type=image,compression=uncompressed
           tags: ${{ env.AGENTES_IMAGE }}
+          build-contexts: compiled=/tmp/react-compiler
+          build-args: REACT_COMPILER_CACHE=/compiled
           cache-from: type=gha,scope=app-amd64
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -1111,7 +1169,7 @@ jobs:
           docker compose up -d --wait postgres
           test "$(sql 'show archive_mode')" = on
           docker compose up -d backup
-          for _ in $(seq 60); do status 2>/dev/null | jq -e .last_base_backup >/dev/null && break; sleep 5; done
+          for _ in $(seq 300); do status 2>/dev/null | jq -e .last_base_backup >/dev/null && break; sleep 1; done
           status
           status | jq -e .last_base_backup
           sql 'create table pitr_check (n int)'
@@ -1126,7 +1184,7 @@ jobs:
           docker compose up -d --wait postgres
           segment=$(sql 'select pg_walfile_name(pg_switch_wal())')
           archived() { test "$(sql "select coalesce(last_archived_wal >= '$segment', false) from pg_stat_archiver")" = t; }
-          for _ in $(seq 60); do archived && test "$(spooled)" = 0 && break; sleep 5; done
+          for _ in $(seq 300); do archived && test "$(spooled)" = 0 && break; sleep 1; done
           archived
           test "$(spooled)" = 0
           status | jq -e '.last_wal_pushed != null and .last_base_backup != null'
@@ -1138,7 +1196,7 @@ jobs:
           test "$(rows)" = 1,2
           # The new timeline's history goes up before the next restore, which then branches past it.
           docker compose up -d backup
-          for _ in $(seq 60); do test "$(spooled)" = 0 && break; sleep 5; done
+          for _ in $(seq 300); do test "$(spooled)" = 0 && break; sleep 1; done
           test "$(spooled)" = 0
           # To the moment, from the first base backup along the newest timeline, which still holds the second row.
           docker compose stop backup postgres
@@ -1146,7 +1204,7 @@ jobs:
           docker compose up -d --wait postgres
           test "$(rows)" = 1
           docker compose up -d backup
-          for _ in $(seq 60); do test "$(spooled)" = 0 && break; sleep 5; done
+          for _ in $(seq 300); do test "$(spooled)" = 0 && break; sleep 1; done
           test "$(spooled)" = 0
           docker compose stop backup postgres
           BACKUP_PGDATA_MODE=rw docker compose run --rm --no-deps -T backup restore --name ci-point < backup-private.asc
@@ -1212,6 +1270,16 @@ jobs:
         id: meta
         with:
           images: ${{ env.APP_IMAGE }}
+      # Kept for the next builds: the layers before the repository's files. The one after them holds the whole app
+      # (740 MB for each processor), changes with every commit, and pushed the other jobs' caches out of the 10 GB GitHub
+      # keeps for a repository.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: base
+          platforms: ${{ matrix.platform }}
+          cache-from: type=gha,scope=app-${{ matrix.slug }}
+          cache-to: type=gha,scope=app-${{ matrix.slug }},mode=max
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: app
         with:
@@ -1221,8 +1289,6 @@ jobs:
           provenance: mode=max
           sbom: true
           outputs: type=image,name=${{ env.APP_IMAGE }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=app-${{ matrix.slug }}
-          cache-to: type=gha,scope=app-${{ matrix.slug }},mode=max
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: backup
         with:

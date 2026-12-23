@@ -2371,8 +2371,9 @@ that restarts a stuck process.
 <summary><b>From source</b></summary>
 
 To run your own changes, or before anything is published to GHCR and npm, build the image and the
-setup from a checkout. You need Git, Docker and [Bun](https://bun.sh) (`packageManager` in
-package.json names the version):
+setup from a checkout. You need Git, Docker with its buildx plugin (`docker buildx version` answers;
+the older builder can't build this image) and [Bun](https://bun.sh) (`packageManager` in package.json
+names the version):
 
 ```sh
 git clone https://github.com/agentes-chat/agentes-chat.git

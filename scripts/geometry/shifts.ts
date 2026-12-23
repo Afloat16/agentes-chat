@@ -1296,7 +1296,9 @@ async function main() {
   const sizes = noAnchoring ? [] : sizesAsked(process.argv.slice(2));
   const whole = sizes.length === SIZES.length;
   const out = mkdtempSync(join(tmpdir(), "shifts-"));
-  const browser = await launch(findChrome(), join(out, "profile"));
+  // Its pictures are only for people to look at. Rastered whole, one now and then never came, and the tab drew no frame
+  // again: the scroll that followed hung until the check gave up.
+  const browser = await launch(findChrome(), join(out, "profile"), false, false);
   try {
     // Once over CI's machines: what it proves is the measure, the same for all.
     const proveOnly = process.argv.includes("--self-test");

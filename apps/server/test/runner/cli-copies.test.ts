@@ -813,7 +813,7 @@ test("a background fetch that failed waits RETRY_MS before a turn starts another
   const older = tarball("antigravity", "9.9.9");
   let now = 1_000_000;
   let calls = 0;
-  const { cli } = copies({
+  const { cli, told } = copies({
     now: () => now,
     jitterMs: () => PIN_JITTER_MS - 1,
     fetch: (async () => {
@@ -826,21 +826,26 @@ test("a background fetch that failed waits RETRY_MS before a turn starts another
   await cli.check();
   const running = cli.file("antigravity") as string;
   await cli.setPins(pinsFor(tarball("antigravity", "10.0.0"), "10.0.0"));
-  const settle = () => new Promise((done) => setTimeout(done, 50));
+  /** Until `n` fetches failed: one still under way is what the next ask would wait on. */
+  const failures = async (n: number) => {
+    const count = () => told.filter(([, s]) => s.state === "failed").length;
+    for (let i = 0; i < 500 && count() < n; i++) await new Promise((done) => setTimeout(done, 10));
+    expect(count()).toBe(n);
+  };
 
   await cli.ensure("antigravity");
-  await settle();
+  await failures(1);
   expect(calls).toBe(2);
   await cli.ensure("antigravity");
-  await settle();
+  await new Promise((done) => setTimeout(done, 50));
   expect(calls).toBe(2);
   expect(pickedCli("agy")).toBe(running);
   now += RETRY_MS;
   await cli.ensure("antigravity");
-  await settle();
+  await failures(2);
   expect(calls).toBe(3);
   cli.retry("antigravity");
-  await settle();
+  await failures(3);
   expect(calls).toBe(4);
   expect(pickedCli("agy")).toBe(running);
 });
