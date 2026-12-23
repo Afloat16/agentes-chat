@@ -11,7 +11,7 @@ import { ownerApprovers } from "../personal-use";
 import type { ToolDefinition, ToolSource } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
 import { browsersForRun, callPersonalBrowser } from "./device-link";
-import { browserDeviceView } from "./devices";
+import { browserDeviceView, shownName } from "./devices";
 import { BROWSER_SCOPE, PERSONAL_BROWSER } from "./types";
 
 const handle = { type: "string", maxLength: 64 };
@@ -56,10 +56,12 @@ export function createPersonalBrowserToolSource(options: { pubsub: PubSub; secre
         approvers: (_, call, requestedBy) => ownerApprovers(call.db, call.orgId, ownerUserId, requestedBy, true),
         async execute(input, call) {
           const available = (await browsersForRun(call.db, call)).filter((r) => r.device.ownerUserId === ownerUserId);
-          const devices = available.map(({ device }) => {
-            const { id, name, paused, online } = browserDeviceView(device, []);
-            return { id, name, paused, online };
-          });
+          const devices = await Promise.all(
+            available.map(async ({ device }) => {
+              const { id, paused, online } = browserDeviceView(device, []);
+              return { id, name: await shownName(call.db, device), paused, online };
+            }),
+          );
           if (!devices.length) return { isError: true, content: "No personal browser is available here." };
           const choices = untrustedBlock("personal browsers", JSON.stringify(devices));
           if (input.action === "devices") return { content: choices };

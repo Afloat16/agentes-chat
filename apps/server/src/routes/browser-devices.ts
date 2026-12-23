@@ -4,6 +4,7 @@ import {
   authenticateBrowser,
   type BrowserDeviceRow,
   beginBrowserAction,
+  browserPlatformOs,
   createBrowserPairing,
   pairBrowser,
   pairedBrowser,
@@ -44,6 +45,10 @@ export const BrowserFields = {
       paused: z.boolean(),
       online: z.boolean(),
       lastSeenAt: z.string().nullable(),
+      machineId: z.uuid().nullable().openapi({
+        description:
+          "The owner's computer it runs on, listed in `devices`; null: not known. An empty `name` reads as that computer's browser.",
+      }),
     }),
   ),
   browserAgents: z.array(Agent),
@@ -94,10 +99,20 @@ export function browserDeviceSettings(deps: AppDeps) {
       path: "/organizations/{orgId}/devices/browsers/{browserId}",
       tags,
       security,
-      summary: "Rename one of my browsers or change its agents",
+      summary: "Rename one of my browsers, change its agents or the computer it runs on",
       request: {
         params: DeviceParams,
-        body: body(z.object({ name: Name.optional(), agentIds: z.array(z.uuid()).max(100).optional() }).strict()),
+        body: body(
+          z
+            .object({
+              name: Name.optional(),
+              agentIds: z.array(z.uuid()).max(100).optional(),
+              machineId: z.uuid().nullable().optional().openapi({
+                description: "One of the caller's own computers, or null for none.",
+              }),
+            })
+            .strict(),
+        ),
       },
       responses: { ...noContent, ...errors },
     }),
@@ -176,6 +191,8 @@ export function browserDeviceRoutes(deps: AppDeps) {
       path: "/pair",
       tags,
       summary: "Exchange one code for a browser device credential",
+      description:
+        "The browser is listed under its owner's computer when the request's platform (`Sec-CH-UA-Platform`, else its User-Agent) matches exactly one of theirs, and then named after it.",
       request: { body: body(z.object({ code: z.string().regex(/^acbp_[A-Za-z0-9_-]{32}$/), name: Name }).strict()) },
       responses: { 200: json(z.object({ token: z.string(), browser: Browser })), ...errors, ...limit },
     }),
@@ -184,7 +201,7 @@ export function browserDeviceRoutes(deps: AppDeps) {
       if (!(await rateLimiter.consume(`browser-exchange:${ip}`, { limit: 30, windowMs: 60_000 })).allowed)
         return apiError(c, 429, "rate_limited", "Too many tries");
       const { code, name } = c.req.valid("json");
-      return c.json(await pairBrowser(link, code, name), 200);
+      return c.json(await pairBrowser(link, code, name, browserPlatformOs(c.req.raw.headers)), 200);
     },
   );
   app.use("*", async (c, next) => {

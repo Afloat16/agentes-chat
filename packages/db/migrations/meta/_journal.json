@@ -3326,6 +3326,13 @@
       "when": 1797982992073,
       "tag": "0506_agent_run_browser_machine",
       "breakpoints": true
+    },
+    {
+      "idx": 512,
+      "version": "7",
+      "when": 1797985103716,
+      "tag": "0512_browser_device_machine",
+      "breakpoints": true
     }
   ]
 }

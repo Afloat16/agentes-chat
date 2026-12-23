@@ -1524,7 +1524,11 @@ export interface ApiClient {
     list(orgId: string): Promise<DevicesList>;
     /** A server older than `input` ignores it: the browser then joins with no agent. */
     pairBrowser(orgId: string, input?: BrowserPairingInput): Promise<BrowserPairing>;
-    updateBrowser(orgId: string, id: string, input: { name?: string; agentIds?: string[] }): Promise<void>;
+    updateBrowser(
+      orgId: string,
+      id: string,
+      input: { name?: string; agentIds?: string[]; machineId?: string | null },
+    ): Promise<void>;
     removeBrowser(orgId: string, id: string): Promise<void>;
     updateComputer(orgId: string, machineId: string, input: ComputerDeviceInput): Promise<ComputerDevice>;
     /** Admins: people's computers may help when the workspace's is full or away, or none may. */

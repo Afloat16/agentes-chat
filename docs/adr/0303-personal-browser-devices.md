@@ -114,3 +114,14 @@ the code.
 - Its card is theirs alone (`ownerApprovers`, `required` and `personal`): no admin, owner role or cover decides it.
   Allow writes the grant, the same row the Devices page writes, and the run goes on with `personal_browser`; Not now
   leaves it off with no reason asked. Who the personal browser serves is unchanged.
+
+## Addendum 2026-12-22: a browser belongs under the computer it runs on
+
+A browser may name one of its owner's own computers as the one it runs on (`browser_devices.machine_id`, null when
+unknown). Only a computer its owner paired qualifies: never someone else's, a server running as a system service, the
+workspace's computer or this server's own. At pairing the server guesses it from the request's platform
+(`Sec-CH-UA-Platform`, else the User-Agent), and only when the owner has exactly one such computer of that system. The
+owner changes it in the browser's settings. A browser with a computer and no name of its own is shown as "Chrome on
+<that computer>" in the apps; the extension and the agent's `personal_browser` devices list get that computer's name, and
+a removed computer's name is no longer used. The devices list nests it under that computer, as a phone is, and lists the other browsers after
+every computer. The computer link changes nothing about who may use the browser: §1 and §2 still decide that.

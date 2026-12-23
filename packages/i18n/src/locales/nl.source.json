@@ -46015,6 +46015,30 @@
   "devices.browser.remove": {
     "value": "Agents will lose access to this browser. Generate a new code to reconnect."
   },
+  "devices.browser.on": {
+    "value": "Chrome on {{computer}}"
+  },
+  "devices.browser.mine": {
+    "value": "My browser"
+  },
+  "devices.browser.others": {
+    "value": "Other browsers"
+  },
+  "devices.browser.runsOn": {
+    "value": "Runs on"
+  },
+  "devices.browser.otherComputer": {
+    "value": "Another computer"
+  },
+  "devices.browser.agentCount": {
+    "value": {
+      "one": "{{count}} agent",
+      "other": "{{count}} agents"
+    }
+  },
+  "devices.browser.noAgents": {
+    "value": "No agents"
+  },
   "devices.permission.title": {
     "value": "Waiting for {{permission}} on {{computer}}"
   },

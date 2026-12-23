@@ -18939,7 +18939,15 @@
       "access": "Vraag het in een privébericht. De agent opent de sites die hij nodig heeft en je kunt de bediening op elk moment overnemen.",
       "none": "Geen agenten toegestaan",
       "empty": "Geef een agent in de instellingen toegang tot de browser om die hier te zien.",
-      "remove": "Agenten verliezen toegang tot deze browser. Maak een nieuwe code om opnieuw verbinding te maken."
+      "remove": "Agenten verliezen toegang tot deze browser. Maak een nieuwe code om opnieuw verbinding te maken.",
+      "on": "Chrome op {{computer}}",
+      "mine": "Mijn webbrowser",
+      "others": "Andere webbrowsers",
+      "runsOn": "Draait op",
+      "otherComputer": "Andere computer",
+      "agentCount_one": "{{count}} agent",
+      "agentCount_other": "{{count}} agenten",
+      "noAgents": "Geen agenten"
     },
     "permission": {
       "title": "Wacht op {{permission}} op {{computer}}",

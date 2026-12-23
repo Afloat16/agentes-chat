@@ -1,10 +1,19 @@
-import type { BrowserPairing, DevicesList, PersonalBrowser } from "@agenteschat/client";
+import type { BrowserPairing, ComputerDevice, DevicesList, PersonalBrowser } from "@agenteschat/client";
 import {
   BROWSER_EXTENSION_STORE_URL,
   EXTENSION_OPENS,
   EXTENSION_PAIRING,
 } from "@agenteschat/client/lib/browser-extension";
-import { browserAccess, browserPairingText, browserStatus, LINK_POLL_MS } from "@agenteschat/client/lib/devices";
+import {
+  browserAccess,
+  browserHostChoices,
+  browserLine,
+  browserName,
+  browserPairingText,
+  browserStatus,
+  deviceName,
+  LINK_POLL_MS,
+} from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { isHandheld } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -21,6 +30,10 @@ import {
   Icon,
   Input,
   Locked,
+  MenuItem,
+  MenuSeparator,
+  MoreMenu,
+  Select,
   SettingRow,
   SettingRows,
   Stack,
@@ -40,7 +53,7 @@ import { inDesktopApp, takesSignedInLink } from "@/lib/desktop";
 import { isLoopbackOrigin, ownOrigins } from "@/lib/public-origin";
 import { useToast } from "@/lib/toast";
 import type { FlowProps } from "./flow";
-import { AccessHint, StatusPill, useOwner } from "./parts";
+import { StatusPill } from "./parts";
 import { useDevices, usePairBrowser, useRemoveBrowser, useUpdateBrowser } from "./queries";
 
 type Details = { browser: PersonalBrowser; list: DevicesList };
@@ -408,63 +421,91 @@ function BrowserAgents({
   );
 }
 
-export function BrowserRow({ browser, list }: Details) {
+/**
+ * A browser in the list, as a phone is: under the computer it runs on (`nested`), or on its own with that computer in
+ * its line. Its name, its agents, its state and its ⋯ menu.
+ */
+export function BrowserRow({
+  browser,
+  list,
+  host,
+  nested,
+}: Details & { host: ComputerDevice | null; nested: boolean }) {
   const { t } = useTranslation();
-  const { me } = useOrg();
-  const owner = useOwner(me.user.id);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<"settings" | "remove" | null>(null);
   const agents = browserAccess(list, browser);
+  const hostName = host ? deviceName(t, host) : null;
+  const name = browserName(t, browser, hostName);
   return (
     <>
       {/* biome-ignore lint/a11y/useSemanticElements: Matches the kit List and its other device rows. */}
-      <div role="listitem" className="ac-list__row dv-row dv-row--browser">
-        <span className="dv-browser-identity ac-iconline">
-          <span className="dv-pic">
-            <Icon name="globe" size={20} />
-          </span>
-          <span className="dv-browser-line ac-actline ac-actline--middle">
-            <span className="dv-row__main">
-              <Button variant="bare" className="dv-row__name machine-row__name" onClick={() => setOpen(true)}>
-                {browser.name}
-              </Button>
-              <span className="dv-row__kind">{t("devices.browser.title")}</span>
-            </span>
-            <StatusPill status={browserStatus(browser)} />
-          </span>
+      <div
+        role="listitem"
+        className={
+          nested
+            ? "ac-list__row dv-row dv-row--phone dv-row--browser dv-row--child"
+            : "ac-list__row dv-row dv-row--phone dv-row--browser"
+        }
+      >
+        <span className="dv-pic">
+          <Icon name="globe" size={20} />
         </span>
-        <span className="dv-row__people">
-          <AccessHint
-            icon="audienceOwner"
-            owner={owner?.name ?? me.user.name}
-            who={agents.map((a) => a.name).join(", ") || t("devices.browser.none")}
-          />
+        <span className="dv-row__main">
+          <Button variant="bare" className="dv-row__name machine-row__name" onClick={() => setOpen("settings")}>
+            {name}
+          </Button>
+          <span className="dv-row__kind">{browserLine(t, browser, agents.length, nested ? null : hostName)}</span>
+        </span>
+        <span className="dv-row__status">
+          <StatusPill status={browserStatus(browser)} />
         </span>
         <span className="dv-row__end">
-          <Button
-            size="sm"
-            variant="ghost"
-            iconOnly
-            icon="settings"
-            aria-label={t("devices.menu", { name: browser.name })}
-            onClick={() => setOpen(true)}
-          />
+          <MoreMenu label={t("devices.menu", { name })}>
+            <MenuItem icon="settings" onSelect={() => setOpen("settings")}>
+              {t("devices.settings")}
+            </MenuItem>
+            <MenuSeparator />
+            <MenuItem icon="trash" danger onSelect={() => setOpen("remove")}>
+              {t("devices.remove")}
+            </MenuItem>
+          </MoreMenu>
         </span>
       </div>
-      <Dialog open={open} onOpenChange={setOpen} title={browser.name} closeLabel={t("common.close")}>
-        {open && <BrowserSettings browser={browser} list={list} onClose={() => setOpen(false)} />}
+      <Dialog
+        open={open !== null}
+        onOpenChange={(on) => setOpen(on ? "settings" : null)}
+        title={name}
+        closeLabel={t("common.close")}
+      >
+        {open && (
+          <BrowserSettings browser={browser} list={list} removing={open === "remove"} onClose={() => setOpen(null)} />
+        )}
       </Dialog>
     </>
   );
 }
 
-function BrowserSettings({ browser, list, onClose, joining }: Details & { onClose: () => void; joining?: boolean }) {
-  const { org } = useOrg();
+function BrowserSettings({
+  browser,
+  list,
+  onClose,
+  joining,
+  removing = false,
+}: Details & { onClose: () => void; joining?: boolean; removing?: boolean }) {
+  const { org, me } = useOrg();
   const { t } = useTranslation();
   const toast = useToast();
   const save = useUpdateBrowser(org.id);
   const remove = useRemoveBrowser(org.id);
-  const [deleting, setDeleting] = useState(false);
-  const [name, setName] = useState(browser.name);
+  const [deleting, setDeleting] = useState(removing);
+  const hosts = browserHostChoices(list.devices, me.user.id);
+  const [machineId, setMachineId] = useState(() => hosts.find((h) => h.id === browser.machineId)?.id ?? "");
+  const shown = (id: string) => {
+    const host = hosts.find((h) => h.id === id);
+    return browserName(t, browser, host ? deviceName(t, host) : null);
+  };
+  const [name, setName] = useState(() => shown(machineId));
+  const saved = shown(browser.machineId ?? "");
   const [allowed, setAllowed] = useState(() => browserAccess(list, browser).map((a) => a.id));
   const agents = list.browserAgents ?? [];
   const error = deleting ? remove.error : save.error;
@@ -475,7 +516,7 @@ function BrowserSettings({ browser, list, onClose, joining }: Details & { onClos
       <DialogBody>
         {deleting ? (
           <div>
-            <GroupHeading level={3} title={t("devices.removeTitle", { name: browser.name })} />
+            <GroupHeading level={3} title={t("devices.removeTitle", { name: saved })} />
             <p className="dv-browser-description">{t("devices.browser.remove")}</p>
           </div>
         ) : (
@@ -485,6 +526,22 @@ function BrowserSettings({ browser, list, onClose, joining }: Details & { onClos
                 <Input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
               </Field>
             )}
+            {hosts.length > 0 && (
+              <Field label={t("devices.browser.runsOn")} id="browser-host">
+                <Select
+                  value={machineId}
+                  onValueChange={(id) => {
+                    // A name that still reads as its computer's follows the new one.
+                    if (name === shown(machineId)) setName(shown(id));
+                    setMachineId(id);
+                  }}
+                  options={[
+                    ...hosts.map((h) => ({ value: h.id, label: deviceName(t, h) })),
+                    { value: "", label: t("devices.browser.otherComputer") },
+                  ]}
+                />
+              </Field>
+            )}
             <BrowserAgents agents={agents} allowed={allowed} onChange={setAllowed} titled={!joining} />
           </Locked>
         )}
@@ -492,7 +549,7 @@ function BrowserSettings({ browser, list, onClose, joining }: Details & { onClos
       </DialogBody>
       {deleting ? (
         <DialogFooter>
-          <Button disabled={busy} onClick={() => setDeleting(false)}>
+          <Button disabled={busy} onClick={() => (removing ? onClose() : setDeleting(false))}>
             {t("common.cancel")}
           </Button>
           <Button
@@ -501,7 +558,7 @@ function BrowserSettings({ browser, list, onClose, joining }: Details & { onClos
             onClick={() =>
               remove.mutate(browser.id, {
                 onSuccess: () => {
-                  toast.show(t("devices.removed", { name: browser.name }));
+                  toast.show(t("devices.removed", { name: saved }));
                   onClose();
                 },
               })
@@ -529,7 +586,16 @@ function BrowserSettings({ browser, list, onClose, joining }: Details & { onClos
               disabled={!name.trim() || (joining && !allowed.length)}
               loading={save.isPending}
               onClick={() =>
-                save.mutate({ id: browser.id, name: name.trim(), agentIds: allowed }, { onSuccess: onClose })
+                save.mutate(
+                  {
+                    id: browser.id,
+                    agentIds: allowed,
+                    // Its computer's name stays automatic: only a name the person typed is saved.
+                    ...(name.trim() !== shown(machineId) ? { name: name.trim() } : {}),
+                    ...(machineId !== (browser.machineId ?? "") ? { machineId: machineId || null } : {}),
+                  },
+                  { onSuccess: onClose },
+                )
               }
             >
               {t("common.save")}

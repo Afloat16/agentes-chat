@@ -18283,7 +18283,14 @@
       "access": "通过私信提出请求。智能体会打开所需的网站，你可以随时接管操作。",
       "none": "尚未授权任何智能体",
       "empty": "在智能体设置中允许使用浏览器后，该智能体就会显示在这里。",
-      "remove": "智能体将失去此浏览器的访问权限。要重新连接，请生成新代码。"
+      "remove": "智能体将失去此浏览器的访问权限。要重新连接，请生成新代码。",
+      "on": "{{computer}} 上的 Chrome",
+      "mine": "我的浏览器",
+      "others": "其他浏览器",
+      "runsOn": "运行于",
+      "otherComputer": "其他电脑",
+      "agentCount_other": "{{count}} 个智能体",
+      "noAgents": "没有智能体"
     },
     "permission": {
       "title": "正在等待 {{computer}} 上的“{{permission}}”权限",

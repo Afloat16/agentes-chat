@@ -19398,7 +19398,16 @@
       "access": "Pídeselo por mensaje directo. El agente abre los sitios que necesita y puedes retomar el control cuando quieras.",
       "none": "Ningún agente autorizado",
       "empty": "Permite que un agente use el navegador en sus ajustes para que aparezca aquí.",
-      "remove": "Los agentes perderán el acceso a este navegador. Genera otro código para volver a conectarlo."
+      "remove": "Los agentes perderán el acceso a este navegador. Genera otro código para volver a conectarlo.",
+      "on": "Chrome en {{computer}}",
+      "mine": "Mi navegador",
+      "others": "Otros navegadores",
+      "runsOn": "Funciona en",
+      "otherComputer": "Otro ordenador",
+      "agentCount_one": "{{count}} agente",
+      "agentCount_many": "{{count}} agentes",
+      "agentCount_other": "{{count}} agentes",
+      "noAgents": "Ningún agente"
     },
     "permission": {
       "title": "Esperando {{permission}} en {{computer}}",

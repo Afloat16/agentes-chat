@@ -702,14 +702,14 @@ describe("Configurações → Dispositivos (self-host)", () => {
     }
   });
 
-  test("a row: its state and whose it is; it opens the computer's page", async () => {
+  test("a row: its state and who can use it; it opens the computer's page", async () => {
     const { machines, router, socket } = await go();
     const m = machines.pair({ name: "Escritório" });
     await act(async () => socket.push(orgEvent({ type: "machine.paired", machineId: m.id, name: m.name })));
     await settle(6);
     const r = row("Escritório");
     expect(r.querySelector(".dv-status")?.textContent).toBe("Pronto");
-    expect(r.querySelector(".dv-row__people [hidden]")?.textContent).toContain("Walter");
+    expect(r.querySelector(".dv-row__kind")?.textContent).toContain("Walter");
     await click(within(r).getByRole("link", { name: "Escritório" }));
     await settle(6);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/devices/${m.id}`);

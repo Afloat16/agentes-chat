@@ -19473,7 +19473,16 @@
       "access": "Faites votre demande par message direct. L’agent ouvre les sites dont il a besoin et vous pouvez reprendre la main à tout moment.",
       "none": "Aucun agent autorisé",
       "empty": "Pour voir un agent ici, autorisez-le à utiliser le navigateur dans ses paramètres.",
-      "remove": "Les agents n’auront plus accès à ce navigateur. Générez un nouveau code pour le reconnecter."
+      "remove": "Les agents n’auront plus accès à ce navigateur. Générez un nouveau code pour le reconnecter.",
+      "on": "Chrome sur {{computer}}",
+      "mine": "Mon navigateur",
+      "others": "Autres navigateurs",
+      "runsOn": "Tourne sur",
+      "otherComputer": "Un autre ordinateur",
+      "agentCount_one": "{{count}} agent",
+      "agentCount_many": "{{count}} agents",
+      "agentCount_other": "{{count}} agents",
+      "noAgents": "Aucun agent"
     },
     "permission": {
       "title": "En attente de {{permission}} sur {{computer}}",

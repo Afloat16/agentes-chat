@@ -18271,7 +18271,14 @@
       "access": "Sampaikan permintaanmu lewat pesan langsung. Agen membuka situs yang dibutuhkannya dan kamu bisa mengambil alih kapan saja.",
       "none": "Belum ada agen yang diizinkan",
       "empty": "Izinkan agen menggunakan browser di pengaturannya agar muncul di sini.",
-      "remove": "Agen akan kehilangan akses ke peramban ini. Buat kode baru untuk menghubungkannya lagi."
+      "remove": "Agen akan kehilangan akses ke peramban ini. Buat kode baru untuk menghubungkannya lagi.",
+      "on": "Chrome di {{computer}}",
+      "mine": "Peramban saya",
+      "others": "Peramban lain",
+      "runsOn": "Berjalan di",
+      "otherComputer": "Komputer lain",
+      "agentCount_other": "{{count}} agen",
+      "noAgents": "Tidak ada agen"
     },
     "permission": {
       "title": "Menunggu {{permission}} di {{computer}}",

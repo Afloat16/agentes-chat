@@ -18799,7 +18799,15 @@
       "access": "İsteğini doğrudan mesajla ilet. Ajan ihtiyaç duyduğu siteleri açar ve istediğin zaman kontrolü devralabilirsin.",
       "none": "İzin verilen ajan yok",
       "empty": "Bir ajanın burada görünmesi için ayarlarından tarayıcı kullanımına izin verin.",
-      "remove": "Ajanlar bu tarayıcıya erişimini kaybedecek. Yeniden bağlanmak için yeni bir kod oluşturun."
+      "remove": "Ajanlar bu tarayıcıya erişimini kaybedecek. Yeniden bağlanmak için yeni bir kod oluşturun.",
+      "on": "{{computer}} üzerinde Chrome",
+      "mine": "Tarayıcım",
+      "others": "Diğer tarayıcılar",
+      "runsOn": "Çalıştığı bilgisayar",
+      "otherComputer": "Başka bir bilgisayar",
+      "agentCount_one": "{{count}} ajan",
+      "agentCount_other": "{{count}} ajan",
+      "noAgents": "Ajan yok"
     },
     "permission": {
       "title": "{{computer}} üzerinde {{permission}} izni bekleniyor",

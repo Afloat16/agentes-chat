@@ -20108,7 +20108,17 @@
       "access": "Poproś w wiadomości prywatnej. Agent sam otworzy potrzebne strony, a kontrolę możesz przejąć w każdej chwili.",
       "none": "Brak uprawnionych agentów",
       "empty": "Zezwól agentowi na korzystanie z przeglądarki w jego ustawieniach, aby się tu pojawił.",
-      "remove": "Agenci stracą dostęp do tej przeglądarki. Aby połączyć ją ponownie, wygeneruj nowy kod."
+      "remove": "Agenci stracą dostęp do tej przeglądarki. Aby połączyć ją ponownie, wygeneruj nowy kod.",
+      "on": "Chrome na {{computer}}",
+      "mine": "Moja przeglądarka",
+      "others": "Inne przeglądarki",
+      "runsOn": "Działa na",
+      "otherComputer": "Inny komputer",
+      "agentCount_one": "{{count}} agent",
+      "agentCount_few": "{{count}} agenci",
+      "agentCount_many": "{{count}} agentów",
+      "agentCount_other": "{{count}} agenta",
+      "noAgents": "Brak agentów"
     },
     "permission": {
       "title": "Czeka na uprawnienie {{permission}} na {{computer}}",

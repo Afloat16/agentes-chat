@@ -49,7 +49,8 @@ export const BUDGET = {
    * through the computer, ADR 0299). The 52 strings for widget looks and actions (ADR 0324) add 678 bytes to the
    * largest compressed dictionary, Russian, bringing it to 390 KiB; 391: a model that reads images on an endpoint,
    * and the tools left for search when an AI caps them, ADR 0146 and 0087, and five strings for allowing a switched-off
-   * capability or browser from the chat in one click and an OS permission allowed on the computer, ADR 0303.
+   * capability or browser from the chat in one click and an OS permission allowed on the computer, ADR 0303, and a
+   * browser named for the computer it runs on, the list's "Other browsers" and each browser's count of agents.
    */
   locale: 391,
 } as const;

@@ -84,8 +84,13 @@ export function usePairBrowser(orgId: string) {
 }
 export function useUpdateBrowser(orgId: string) {
   const api = useApi();
-  return useDevicesMutation(orgId, ({ id, ...patch }: Pick<PersonalBrowser, "id" | "name" | "agentIds">) =>
-    api.devices.updateBrowser(orgId, id, patch),
+  return useDevicesMutation(
+    orgId,
+    ({
+      id,
+      ...patch
+    }: Pick<PersonalBrowser, "id"> & Partial<Pick<PersonalBrowser, "name" | "agentIds" | "machineId">>) =>
+      api.devices.updateBrowser(orgId, id, patch),
   );
 }
 export function useRemoveBrowser(orgId: string) {

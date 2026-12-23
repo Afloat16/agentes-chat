@@ -460,6 +460,21 @@ export function phoneLine(t: TFunction, p: PhoneDevice, host?: string | null): s
   return [phoneSystem(t, p), phoneLink(t, p), host ? t("devices.onHost", { host }) : null].filter(Boolean).join(" · ");
 }
 
+/** A list row's line, its access words last: "macOS · Everyone", "Android 16 · USB · Only Sam". */
+export const rowLine = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" · ");
+
+/** What a computer is, in a list row: its system, or "Cloud" for the workspace's computer. */
+export const computerKindText = (t: TFunction, d: Pick<ComputerDevice, "machineKind" | "os">) =>
+  d.machineKind === "managed" ? t("devices.cloud") : osName(t, d.os);
+
+/** "Browser · 2 agents"; with the computer when its name doesn't already say it ("Browser · on Sam's Mac · …"). */
+export const browserLine = (t: TFunction, b: Pick<PersonalBrowser, "name">, agents: number, host?: string | null) =>
+  rowLine(
+    t("devices.browser.title"),
+    host && b.name ? t("devices.onHost", { host }) : null,
+    agents ? t("devices.browser.agentCount", { count: agents }) : t("devices.browser.noAgents"),
+  );
+
 export type AudienceIcon = "audienceEveryone" | "audiencePeople" | "audienceOwner" | "link";
 
 const RANK = { owner: 0, people: 1, everyone: 2 } as const;
@@ -507,6 +522,23 @@ export function audienceWords(
   };
 }
 
+/** A list row's access words ("Everyone", "Only Sam"); null for a phone that follows its Mac, as its place says. */
+export const accessText = (
+  t: TFunction,
+  d: ComputerDevice | PhoneDevice,
+  ownerName: string | null,
+  host?: ComputerDevice | null,
+) =>
+  d.audience
+    ? audienceWords(t, {
+        audience: d.audience,
+        ownerName,
+        belongsToWorkspace: "belongsToWorkspace" in d ? d.belongsToWorkspace : host?.belongsToWorkspace,
+        host: host ? { name: host.name, audience: host.audience } : null,
+        short: true,
+      }).text
+    : null;
+
 /**
  * Whether a rule only narrows `from` to `to`: what an admin may do to someone's personal device. Mirrors
  * `narrowsAudience` in packages/engine/src/devices.ts.
@@ -543,7 +575,7 @@ export function browserStatus(browser: PersonalBrowser): DeviceStatus {
   return browser.online ? { kind: "ready" } : { kind: "offline", lastSeenAt: browser.lastSeenAt };
 }
 
-export function browserAccess(list: DevicesList | undefined, browser: PersonalBrowser) {
+export function browserAccess(list: Pick<DevicesList, "browserAgents"> | undefined, browser: PersonalBrowser) {
   return (list?.browserAgents ?? []).filter((a) => browser.agentIds.includes(a.id));
 }
 
@@ -552,7 +584,11 @@ export type DeviceFilter = "all" | "computers" | "phones" | "browsers";
 export type DeviceRow =
   | { kind: "computer"; device: ComputerDevice }
   /** `nested`: right under its host (All); else on its own with the host in its line (Phones, a search). */
-  | { kind: "phone"; device: PhoneDevice; host: ComputerDevice | null; nested: boolean };
+  | { kind: "phone"; device: PhoneDevice; host: ComputerDevice | null; nested: boolean }
+  /** `host`: the computer it runs on, when that one is in the list. */
+  | { kind: "browser"; browser: PersonalBrowser; host: ComputerDevice | null; nested: boolean }
+  /** The heading over the browsers whose computer isn't known, after every computer. */
+  | { kind: "otherBrowsers" };
 
 /** The workspace computer first, then the server's order. */
 export const sortDevices = (list: readonly ComputerDevice[]) =>
@@ -567,13 +603,39 @@ const matches = (q: string, ...words: (string | null | undefined)[]) =>
   !q || words.some((w) => w && fold(w).includes(q));
 
 /**
- * The rows the list shows: computers with their phones nested under them (All), only computers, or only phones.
- * A search keeps a computer whose phone matches, so the phone stays under its host.
+ * The computers a browser can say it runs on: its owner's own (`viewerId`), never a server, the workspace's or this
+ * server's computer. Mirrors `browserHosts` in packages/engine/src/browser/devices.ts.
  */
-export function deviceRows(list: readonly ComputerDevice[], filter: DeviceFilter, query = ""): DeviceRow[] {
+export const browserHostChoices = (list: readonly ComputerDevice[] | undefined, viewerId: string) =>
+  (list ?? []).filter((d) => d.machineKind === "connected" && d.ownerUserId === viewerId && !d.systemMode);
+
+/** A browser's name: the one its owner gave it, else "Chrome on <its computer>". */
+export const browserName = (t: TFunction, b: Pick<PersonalBrowser, "name">, host: string | null) =>
+  b.name || (host ? t("devices.browser.on", { computer: host }) : t("devices.browser.mine"));
+
+/**
+ * The rows the list shows: computers with their phones and browsers nested under them (All), then the browsers whose
+ * computer isn't known under their own heading; only computers; only phones; or only browsers. A search keeps a
+ * computer whose phone or browser matches, so that one stays under its host.
+ */
+export function deviceRows(
+  list: readonly ComputerDevice[],
+  filter: DeviceFilter,
+  query = "",
+  personal?: Pick<DevicesList, "browsers" | "browserAgents">,
+): DeviceRow[] {
   const q = fold(query.trim());
   const rows: DeviceRow[] = [];
-  if (filter === "browsers") return rows;
+  const hosts = new Map(list.map((d) => [d.id, d]));
+  const hostOf = (b: PersonalBrowser) => (b.machineId && hosts.get(b.machineId)) || null;
+  const browserMatches = (b: PersonalBrowser, self: boolean) =>
+    self || matches(q, b.name, hostOf(b)?.name, ...browserAccess(personal, b).map((a) => a.name));
+  const browsers = filter === "phones" || filter === "computers" ? [] : (personal?.browsers ?? []);
+  if (filter === "browsers") {
+    for (const b of browsers)
+      if (browserMatches(b, false)) rows.push({ kind: "browser", browser: b, host: hostOf(b), nested: false });
+    return rows;
+  }
   for (const d of sortDevices(list)) {
     const self = matches(q, d.name, d.hostname, d.os);
     const phones = d.phones.filter((p) => self || matches(q, p.name, p.model));
@@ -581,17 +643,18 @@ export function deviceRows(list: readonly ComputerDevice[], filter: DeviceFilter
       for (const p of phones) rows.push({ kind: "phone", device: p, host: d, nested: false });
       continue;
     }
-    if (!self && phones.length === 0) continue;
+    const own = browsers.filter((b) => b.machineId === d.id && browserMatches(b, self));
+    if (!self && phones.length === 0 && own.length === 0) continue;
     rows.push({ kind: "computer", device: d });
-    if (filter === "all") for (const p of phones) rows.push({ kind: "phone", device: p, host: d, nested: true });
+    if (filter === "all") {
+      for (const p of phones) rows.push({ kind: "phone", device: p, host: d, nested: true });
+      for (const b of own) rows.push({ kind: "browser", browser: b, host: d, nested: true });
+    }
   }
+  const others = browsers.filter((b) => !hostOf(b) && browserMatches(b, false));
+  if (others.length && rows.length) rows.push({ kind: "otherBrowsers" });
+  for (const b of others) rows.push({ kind: "browser", browser: b, host: null, nested: false });
   return rows;
-}
-
-export function browserRows(list: DevicesList | undefined, filter: DeviceFilter, query = "") {
-  if (filter !== "all" && filter !== "browsers") return [];
-  const q = fold(query.trim());
-  return (list?.browsers ?? []).filter((b) => matches(q, b.name, ...browserAccess(list, b).map((a) => a.name)));
 }
 
 /** A phone by id, with its host. */
