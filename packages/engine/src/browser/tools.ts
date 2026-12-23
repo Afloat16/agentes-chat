@@ -243,6 +243,21 @@ export async function forgetMovedBrowser(db: Database, runId: string) {
     .where(sql`(${agents.id}, ${agents.orgId}, ${agents.browserMachineId}) = (${ended})`);
 }
 
+/**
+ * The run's browser leaves the computer it was moved to, for `to` (null: home). The agent's own pointer lets go of the
+ * old one in the same step: `forgetMovedBrowser` finds it only through the run's, which no longer names it.
+ */
+async function leaveMovedBrowser(ctx: ToolContext, from: string | null, to: string | null) {
+  await ctx.db.transaction(async (tx) => {
+    await tx.update(agentRuns).set({ browserMachineId: to }).where(eq(agentRuns.id, ctx.runId));
+    if (!from) return;
+    await tx
+      .update(agents)
+      .set({ browserMachineId: null })
+      .where(and(eq(agents.id, ctx.agentId), eq(agents.orgId, ctx.orgId), eq(agents.browserMachineId, from)));
+  });
+}
+
 /** The agent as its browser requests name it, with the language its Chrome starts in. */
 const scopeOf = async (
   db: Database,
@@ -959,7 +974,7 @@ export function createBrowserToolSource(
   async function movedRefusal(ctx: ToolContext): Promise<string | null> {
     const moved = await runBrowserMachine(ctx.db, ctx.runId);
     if (!moved || (await mayStillUseComputer(ctx, moved))) return null;
-    await ctx.db.update(agentRuns).set({ browserMachineId: null }).where(eq(agentRuns.id, ctx.runId));
+    await leaveMovedBrowser(ctx, moved, null);
     seen.forget(await seenKey(ctx));
     return "You may no longer use that computer's browser: its access changed, or it was removed. Your browser calls go to your own computer's browser again; open the page there.";
   }
@@ -991,14 +1006,15 @@ export function createBrowserToolSource(
     if (!check.ok) return { content: check.message, isError: true };
     const home = await toolMachineId(ctx.db, await getAgentCached(ctx.db, ctx.orgId, ctx.agentId), ctx);
     const machineId = picked.item.id === home ? null : picked.item.id;
-    if (machineId === (await runBrowserMachine(ctx.db, ctx.runId))) return null;
+    const from = await runBrowserMachine(ctx.db, ctx.runId);
+    if (machineId === from) return null;
     // Moved only to a browser that can be used now: one turned off or offline there would leave the run without any.
     if (machineId) {
       const there = await machineOf(ctx, undefined, machineId);
       if (!there.available) return { content: browserUnavailableText(there), isError: true };
     }
     if (await runBrowserProfile(ctx.db, ctx)) await switchRunBrowser(ctx.db, ctx.runId, null);
-    await ctx.db.update(agentRuns).set({ browserMachineId: machineId }).where(eq(agentRuns.id, ctx.runId));
+    await leaveMovedBrowser(ctx, from, machineId);
     seen.forget(await seenKey(ctx));
     if (machineId) await noteDeviceInUse({ db: ctx.db, pubsub: deps.pubsub }, ctx, target, check.requester);
     return null;
