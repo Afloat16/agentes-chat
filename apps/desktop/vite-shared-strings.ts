@@ -16,6 +16,7 @@ const groups = [
   "brain",
   "browser",
   "call",
+  "callMeeting",
   "channel",
   "chat",
   "coding",

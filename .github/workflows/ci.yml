@@ -440,6 +440,11 @@ jobs:
       - *install
       - name: Build web and server
         run: bun run build
+      # The desktop build refuses code whose shared strings its windows leave out (apps/desktop/vite-shared-strings.ts),
+      # and any package they bundle can bring some: found here, not by a release.
+      - name: Build the desktop app's windows
+        if: success() || failure()
+        run: bun run --cwd apps/desktop build
       # What the web app downloads before its first screen, against its budget (scripts/bundle-budget.ts).
       - name: Web first-load budget
         if: success() || failure()
