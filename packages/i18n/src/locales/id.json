@@ -21251,6 +21251,7 @@
       "call_recap": "Ringkasan panggilan: {{name}}",
       "call_recording": "Rekaman panggilan: {{name}}",
       "call_meeting": "{{name}}: rapat luar",
+      "meeting_invite": "{{name}}: undangan rapat",
       "call_voice_capped": "Waktu suara bulan ini sudah habis. Agen dalam panggilan ini tetap mendengarkan, mencatat, dan menjawab di chat ini. Suara kembali pada {{date}}.",
       "routine_declined": "Oke, kali ini tidak saya jalankan. Rutinitas ini berjalan lagi {{when}}.",
       "routine_declinedNoNext": "Oke, kali ini tidak saya jalankan.",
@@ -26525,6 +26526,35 @@
       "editing": "{{name}} sedang mengedit",
       "busy": "{{name}} sedang mengerjakan hal lain"
     }
+  },
+  "meetingInvite": {
+    "untitled": "Rapat tanpa judul",
+    "asked": {
+      "organizer": "Kamu mengundang Lodi ke <b>{{title}}</b>, {{when}}.",
+      "guest": "Lodi diundang ke <b>{{title}}</b>, {{when}}, diselenggarakan oleh {{organizer}}."
+    },
+    "repeats": "Jawabanmu berlaku untuk rapat ini dan setiap kali berulang.",
+    "going": "Aku akan hadir, {{when}}.",
+    "goingRepeats": "Aku akan hadir, {{when}} dan setiap kali berulang.",
+    "goingAlways": "Aku akan hadir, {{when}} dan di rapat berikutnya yang kamu selenggarakan.",
+    "soon": "Aku akan bergabung ke <b>{{title}}</b> pukul {{time}}.",
+    "declined": "Aku tidak akan hadir.",
+    "declinedRepeats": "Aku tidak akan hadir di rapat ini atau setiap kali berulang.",
+    "skipped": "Aku tidak akan bergabung.",
+    "changed": "Tautan atau penyelenggaranya berubah, jadi aku bertanya lagi.",
+    "off": "<b>{{title}}</b> dibatalkan, jadi aku tidak akan hadir.",
+    "failed": "Aku tidak bisa bergabung ke <b>{{title}}</b>.",
+    "failedHere": "Ada masalah di pihakku. Kirimkan tautan rapatnya di sini dan aku akan bergabung.",
+    "past": "<b>{{title}}</b> sudah selesai.",
+    "answer": {
+      "yes": "Ya",
+      "no": "Tidak",
+      "always": "Selalu bergabung ke rapat yang kuselenggarakan",
+      "undo": "Urungkan",
+      "skip": "Lewati",
+      "ask_first": "Tanya aku dulu"
+    },
+    "asksNext": "Aku akan bertanya dulu untuk rapat berikutnya."
   },
   "callRecap": {
     "title": "{{title}} selesai",

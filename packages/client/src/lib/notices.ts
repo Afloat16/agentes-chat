@@ -139,6 +139,7 @@ const SYSTEM_BODIES: ReadonlySet<unknown> = new Set([
   "call_recap",
   "call_recording",
   "call_meeting",
+  "meeting_invite",
   "call_voice_capped",
 ]);
 

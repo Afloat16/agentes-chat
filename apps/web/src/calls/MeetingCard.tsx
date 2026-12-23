@@ -262,7 +262,7 @@ function Ways({
 }
 
 /** Past a refusal the person can do something about: what Lodi is busy with, or the plans when voice time ran out. */
-function WayOut({ error, channelId }: { error: unknown; channelId: string }) {
+export function WayOut({ error, channelId }: { error: unknown; channelId: string }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const navigate = useNavigate();

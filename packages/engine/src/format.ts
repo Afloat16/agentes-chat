@@ -400,6 +400,12 @@ export function getOrMake<K, V>(map: Map<K, V>, key: K, make: () => V): V {
   return made;
 }
 
+export function groupBy<T>(rows: readonly T[], key: (row: T) => string) {
+  const groups = new Map<string, T[]>();
+  for (const r of rows) getOrMake(groups, key(r), () => []).push(r);
+  return groups;
+}
+
 /** Letters and digits without accents, as the apps make a handle from a name (`handleFrom` in packages/client). */
 export const handleLetters = (text: string) =>
   text

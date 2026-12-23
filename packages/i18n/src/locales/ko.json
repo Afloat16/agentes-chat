@@ -21187,6 +21187,7 @@
       "call_recap": "통화 요약: {{name}}",
       "call_recording": "통화 녹화: {{name}}",
       "call_meeting": "{{name}}: 외부 회의",
+      "meeting_invite": "{{name}}: 회의 초대",
       "call_voice_capped": "이번 달 음성 시간을 모두 사용했어요. 이 통화의 에이전트는 계속 듣고, 메모하고, 여기 채팅에서 답해요. 음성은 {{date}}에 돌아와요.",
       "routine_declined": "알겠어요, 이번에는 실행하지 않을게요. 다음 실행은 {{when}}이에요.",
       "routine_declinedNoNext": "알겠어요, 이번에는 실행하지 않을게요.",
@@ -26414,6 +26415,35 @@
       "editing": "{{name}} 편집 중",
       "busy": "{{name}}: 다른 일을 하는 중"
     }
+  },
+  "meetingInvite": {
+    "untitled": "제목 없는 회의",
+    "asked": {
+      "organizer": "<b>{{title}}</b>({{when}})에 Lodi를 초대했어요.",
+      "guest": "Lodi가 <b>{{title}}</b>({{when}}, 주최자: {{organizer}})에 초대됐어요."
+    },
+    "repeats": "답변은 이번 회의와 반복되는 모든 회의에 적용돼요.",
+    "going": "{{when}}에 참여할게요.",
+    "goingRepeats": "{{when}}에, 그리고 반복될 때마다 참여할게요.",
+    "goingAlways": "{{when}}에, 그리고 앞으로 주최하시는 회의에 참여할게요.",
+    "soon": "{{time}}에 <b>{{title}}</b>에 참여해요.",
+    "declined": "가지 않을게요.",
+    "declinedRepeats": "이번 회의와 반복되는 모든 회의에 가지 않을게요.",
+    "skipped": "이번에는 참여하지 않을게요.",
+    "changed": "링크나 주최자가 바뀌어서 다시 물어볼게요.",
+    "off": "<b>{{title}}</b> 일정이 취소되어 가지 않을게요.",
+    "failed": "<b>{{title}}</b>에 참여하지 못했어요.",
+    "failedHere": "제 쪽에 문제가 생겼어요. 회의 링크를 여기로 보내 주시면 참여할게요.",
+    "past": "<b>{{title}}</b> 일정이 끝났어요.",
+    "answer": {
+      "yes": "예",
+      "no": "아니요",
+      "always": "내가 주최하는 회의에 항상 참여",
+      "undo": "실행 취소",
+      "skip": "건너뛰기",
+      "ask_first": "먼저 물어보기"
+    },
+    "asksNext": "다음 회의부터는 먼저 물어볼게요."
   },
   "callRecap": {
     "title": "{{title}} 종료",

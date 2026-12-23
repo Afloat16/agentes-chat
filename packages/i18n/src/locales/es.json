@@ -22491,6 +22491,7 @@
       "call_recap": "Resumen de la llamada: {{name}}",
       "call_recording": "Grabación de la llamada: {{name}}",
       "call_meeting": "{{name}}: reunión externa",
+      "meeting_invite": "{{name}}: invitación a una reunión",
       "call_voice_capped": "Se acabó el tiempo de voz de este mes. Los agentes de esta llamada siguen escuchando, tomando notas y respondiendo aquí en el chat. La voz vuelve el {{date}}.",
       "routine_declined": "Ok, esta vez no la ejecuto. Vuelve a ejecutarse {{when}}.",
       "routine_declinedNoNext": "Ok, esta vez no la ejecuto.",
@@ -27915,6 +27916,35 @@
       "editing": "{{name}} está editando",
       "busy": "{{name}} está con otra cosa"
     }
+  },
+  "meetingInvite": {
+    "untitled": "Reunión sin título",
+    "asked": {
+      "organizer": "Invitaste a Lodi a <b>{{title}}</b>, {{when}}.",
+      "guest": "Invitaron a Lodi a <b>{{title}}</b>, {{when}}, organizada por {{organizer}}."
+    },
+    "repeats": "Tu respuesta vale para esta y cada vez que se repita.",
+    "going": "Ahí estaré, {{when}}.",
+    "goingRepeats": "Ahí estaré, {{when}} y cada vez que se repita.",
+    "goingAlways": "Ahí estaré, {{when}} y en las próximas reuniones que organices.",
+    "soon": "Voy a entrar en <b>{{title}}</b> a las {{time}}.",
+    "declined": "No iré.",
+    "declinedRepeats": "No iré a esta ni a ninguna de sus repeticiones.",
+    "skipped": "No voy a entrar.",
+    "changed": "Cambió el enlace o el organizador, así que vuelvo a preguntar.",
+    "off": "<b>{{title}}</b> se canceló, así que no iré.",
+    "failed": "No pude entrar en <b>{{title}}</b>.",
+    "failedHere": "Algo falló de mi lado. Envíame aquí el enlace de la reunión y entraré.",
+    "past": "<b>{{title}}</b> ya terminó.",
+    "answer": {
+      "yes": "Sí",
+      "no": "No",
+      "always": "Entrar siempre en las reuniones que organizo",
+      "undo": "Deshacer",
+      "skip": "Omitir",
+      "ask_first": "Preguntarme antes"
+    },
+    "asksNext": "Te preguntaré antes de las próximas."
   },
   "callRecap": {
     "title": "{{title}} terminó",

@@ -390,6 +390,7 @@
       "widgets.look.voices.mono"
     ],
     "es": [
+      "meetingInvite.answer.no",
       "approval.planAsk.no",
       "call.page.chat",
       "agentPage.voice.looks.natural",
@@ -1890,6 +1891,7 @@
       "widgets.look.voices.mono"
     ],
     "it": [
+      "meetingInvite.answer.no",
       "call.voice.noise.standard",
       "approval.planAsk.no",
       "call.page.chat",

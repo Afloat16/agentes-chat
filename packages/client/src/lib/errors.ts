@@ -101,6 +101,7 @@ const KNOWN = {
   "meeting.ask_gone": "errors.said.changed",
   "meeting.not_found": "errors.said.gone",
   "meeting.ended": "errors.said.changed",
+  "meeting.invite_changed": "errors.said.changed",
   // A plan's sign-in on a page opened from the outside chat, with no computer to sign in on.
   "view.no_computer": "aiAccounts.connect.noComputer",
   // Linking an outside chat surface (ADR 0187). The lines name no surface: the server's errors carry no name.

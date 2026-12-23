@@ -990,6 +990,8 @@ export const UNREPEATABLE_JOB_KINDS = [
   // Calls (ADR 0298): a recap is posted once per call, the sweep's keys name a minute.
   "call.recap",
   "call.sweep",
+  // The calendar the right hand is invited on: its keys name a minute, or the moment of a yes.
+  "meeting.invites",
   // The CLIs' releases (ADR 0327): its keys name an hour.
   "clis.releases",
   // A recording's start watch and length limit, once per recording.

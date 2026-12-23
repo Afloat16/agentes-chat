@@ -4,6 +4,7 @@ import {
   type Channel,
   cacheCallMeeting,
   keys,
+  type MeetingPlatform,
   type Message,
   useApi,
   useMessages,
@@ -28,11 +29,10 @@ import { AskButtons } from "../chat/asks";
 import { requestComposerText } from "../chat/composer-request";
 import { ConnectorIcon } from "../connectors/ConnectorIcon";
 import { useArtifacts } from "../files/source";
-import { chatHref } from "../links/logic";
 import { useDirectory, useMeId, useNow, useOrgId } from "../shared/hooks";
 import { copyText } from "../shared/parts";
 import { callClock, callRecapOf } from "./logic";
-import { type MeetingAct, meetingActs, meetingClockFrom, meetingWords } from "./meeting";
+import { type MeetingAct, meetingActs, meetingClockFrom, meetingThere, meetingWords } from "./meeting";
 import { callKeys } from "./queries";
 import { openRecap } from "./RecapCard";
 
@@ -77,7 +77,7 @@ export function MeetingCard({
   const dir = useDirectory();
   const now = useNow(60_000);
   const over = card.state === "ended";
-  const { name: place, mark } = MEETING_PLATFORMS[card.platform];
+  const place = MEETING_PLATFORMS[card.platform].name;
   // What the conversation already holds: this card asks for none of it.
   const messages = useMessages(orgId, message.channelId, false).data;
   const recap = over
@@ -105,11 +105,8 @@ export function MeetingCard({
     },
     onError: (error) => {
       // Lodi is already in a call or in that meeting: the way there, where this person reads it.
-      const { channelId: there, messageId } = (error instanceof ApiError && error.params) || {};
-      const open =
-        typeof there === "string" && typeof messageId === "string"
-          ? { label: t("callMeeting.openIt"), onPress: () => router.push(chatHref(there, null, messageId)) }
-          : undefined;
+      const there = meetingThere(error instanceof ApiError ? error.params : undefined);
+      const open = there && { label: t("callMeeting.openIt"), onPress: () => router.push(there) };
       toast({ title: errorText(t, error, i18n.language), icon: "x", ...(open ? { action: open } : {}) });
     },
   });
@@ -177,21 +174,7 @@ export function MeetingCard({
   const big = useFontScale() > CHROME_MAX_SCALE;
   return (
     <View style={[styles.card, { backgroundColor: colors.raised, borderColor: colors.line }]}>
-      <View style={styles.head}>
-        <View style={styles.line}>
-          <LineIcon variant="cardTitle" size={20}>
-            <ConnectorIcon def={{ iconUrl: mark, brandColor: null }} label={place} size={20} bare />
-          </LineIcon>
-          <Text variant="cardTitle" style={styles.words}>
-            {`Lodi · ${place}`}
-          </Text>
-        </View>
-        {facts ? (
-          <Text variant="footnote" tone="muted">
-            {facts}
-          </Text>
-        ) : null}
-      </View>
+      <MeetingHead platform={card.platform} facts={facts} />
       <View style={styles.state}>
         <View style={styles.line}>
           {over ? null : card.state === "in" ? (
@@ -243,6 +226,28 @@ export function MeetingCard({
   );
 }
 
+/** Where a meeting of Lodi's is held, by its service's own mark and name, and the card's facts under it. */
+export function MeetingHead({ platform, facts }: { platform: MeetingPlatform; facts: string }) {
+  const { name, mark } = MEETING_PLATFORMS[platform];
+  return (
+    <View style={styles.head}>
+      <View style={styles.line}>
+        <LineIcon variant="cardTitle" size={20}>
+          <ConnectorIcon def={{ iconUrl: mark, brandColor: null }} label={name} size={20} bare />
+        </LineIcon>
+        <Text variant="cardTitle" style={styles.words}>
+          {`Lodi · ${name}`}
+        </Text>
+      </View>
+      {facts ? (
+        <Text variant="footnote" tone="muted">
+          {facts}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 /** How long the state has gone on, alone so the card isn't drawn again each second. */
 function Clock({ from }: { from: string }) {
   const now = useNow(1000);
@@ -286,7 +291,7 @@ function OtherPlace({ card }: { card: CallMeetingCard }) {
   return other ? ` ${t("mobile.phoneCall.meeting.otherWorks", { place: MEETING_PLATFORMS[other].name })}` : null;
 }
 
-const styles = StyleSheet.create({
+export const styles = StyleSheet.create({
   card: {
     borderRadius: SPACE[3],
     borderWidth: StyleSheet.hairlineWidth,

@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import {
   type CallJoin,
   type KeyWrapper,
+  type MeetingCalendar,
   type MeetingPlatform,
   recorderTopic,
   type SeatAnswer,
@@ -61,6 +62,8 @@ export interface MeetingSettings {
   keyWrappers: KeyWrapper[];
   /** `PUBLIC_URL`: the meeting's page is `${appUrl}/meeting/<id>`. */
   appUrl: string;
+  /** Where people invite Lodi to calendar events (`meeting-invites.ts`); absent: invitations do nothing. */
+  calendar?: MeetingCalendar;
 }
 
 /** The longest Lodi stays in a meeting. */
@@ -161,6 +164,12 @@ export async function meetingPlatforms(deps: CallsEngine, orgId: string): Promis
 
 export const MEETING_PLATFORM = { meet: "Google Meet", teams: "Teams" } as const;
 
+export const meetingForbidden = () =>
+  new ForbiddenError(
+    "Your role can't send Lodi to outside meetings. An admin can allow it in Roles.",
+    "meeting.forbidden",
+  );
+
 const platformOff = (platform: MeetingPlatform, offered: readonly MeetingPlatform[]) => {
   const [other] = offered.filter((p) => p !== platform);
   const works = other ? ` A ${MEETING_PLATFORM[other]} link works.` : "";
@@ -225,12 +234,7 @@ export async function startMeeting(
   if (channel.kind !== "dm" && channel.kind !== "channel") {
     throw new ValidationError("Calls happen in channels and direct conversations", "call.not_here");
   }
-  if (!can(membership, "bring_agents_out")) {
-    throw new ForbiddenError(
-      "Your role can't send Lodi to outside meetings. An admin can allow it in Roles.",
-      "meeting.forbidden",
-    );
-  }
+  if (!can(membership, "bring_agents_out")) throw meetingForbidden();
   const offered = await meetingPlatforms(deps, orgId);
   const settings = deps.meetings;
   if (!settings || offered.length === 0) {
@@ -360,6 +364,22 @@ export async function askAgain(deps: CallsEngine, userId: string, orgId: string,
 export const meetingPage = (settings: MeetingSettings, meetingId: string) =>
   `${settings.appUrl.replace(/\/$/, "")}/meeting/${meetingId}`;
 
+/** The meetings this workspace's Lodi is in, or on its way to, each with its link's `key`; null: it can't be read. */
+export async function liveMeetings(db: Executor, settings: MeetingSettings, orgId: string) {
+  const rows = await db
+    .select({ meeting: callMeetings, channelId: calls.channelId })
+    .from(callMeetings)
+    .innerJoin(calls, eq(calls.id, callMeetings.callId))
+    .where(and(eq(callMeetings.orgId, orgId), live));
+  return Promise.all(
+    rows.map(async ({ meeting, channelId }) => {
+      const { linkEnc } = meeting;
+      const link = linkEnc && (await openSecret(settings.keyWrappers, linkEnc, linkAad(meeting)).catch(() => ""));
+      return { meeting, channelId, key: (link && meetingLink(link)?.key) || null };
+    }),
+  );
+}
+
 /**
  * Room for one more meeting: one Lodi per meeting, two there would speak over and to each other; a few at once and so
  * many a day. One start at a time per workspace, until its transaction ends: stored encrypted, two equal addresses
@@ -372,15 +392,9 @@ async function requireRoom(
 ) {
   const { orgId } = at;
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`call-meeting:${orgId}`}))`);
-  const rows = await tx
-    .select({ meeting: callMeetings, channelId: calls.channelId })
-    .from(callMeetings)
-    .innerJoin(calls, eq(calls.id, callMeetings.callId))
-    .where(and(eq(callMeetings.orgId, orgId), live));
-  for (const { meeting, channelId } of rows) {
-    if (!meeting.linkEnc) continue;
-    const there = await openSecret(settings.keyWrappers, meeting.linkEnc, linkAad(meeting)).catch(() => "");
-    if (meetingLink(there)?.key !== at.key) continue;
+  const rows = await liveMeetings(tx, settings, orgId);
+  for (const { meeting, channelId, key } of rows) {
+    if (key !== at.key) continue;
     // Where it is, only for someone who reads that conversation.
     const readable = await readableChannelIds(tx, orgId, at.userId, [channelId]);
     throw new ConflictError(

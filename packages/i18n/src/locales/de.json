@@ -21914,6 +21914,7 @@
       "call_recap": "Zusammenfassung des Anrufs: {{name}}",
       "call_recording": "Aufzeichnung des Anrufs: {{name}}",
       "call_meeting": "{{name}}: externes Meeting",
+      "meeting_invite": "{{name}}: Einladung zu einem Meeting",
       "call_voice_capped": "Die Sprachzeit für diesen Monat ist aufgebraucht. Die Agenten in diesem Anruf hören weiter zu, machen Notizen und antworten hier im Chat. Die Stimme ist am {{date}} wieder da.",
       "routine_declined": "Ok, diesmal führe ich sie nicht aus. Sie läuft wieder {{when}}.",
       "routine_declinedNoNext": "Ok, diesmal führe ich sie nicht aus.",
@@ -27222,6 +27223,35 @@
       "editing": "{{name}} bearbeitet gerade",
       "busy": "{{name}} ist gerade mit etwas anderem beschäftigt"
     }
+  },
+  "meetingInvite": {
+    "untitled": "Meeting ohne Titel",
+    "asked": {
+      "organizer": "Du hast Lodi zu <b>{{title}}</b> eingeladen, {{when}}.",
+      "guest": "Lodi wurde zu <b>{{title}}</b> eingeladen, {{when}}, organisiert von {{organizer}}."
+    },
+    "repeats": "Deine Antwort gilt für dieses Meeting und jede Wiederholung.",
+    "going": "Ich bin dabei, {{when}}.",
+    "goingRepeats": "Ich bin dabei, {{when}} und bei jeder Wiederholung.",
+    "goingAlways": "Ich bin dabei, {{when}} und bei den nächsten Meetings, die du organisierst.",
+    "soon": "Ich nehme um {{time}} an <b>{{title}}</b> teil.",
+    "declined": "Ich gehe nicht hin.",
+    "declinedRepeats": "Ich gehe weder zu diesem Meeting noch zu einer Wiederholung.",
+    "skipped": "Ich nehme nicht teil.",
+    "changed": "Der Link oder der Organisator hat sich geändert, daher frage ich noch einmal.",
+    "off": "<b>{{title}}</b> fällt aus, also gehe ich nicht hin.",
+    "failed": "Ich konnte <b>{{title}}</b> nicht beitreten.",
+    "failedHere": "Bei mir ist etwas schiefgelaufen. Schick mir den Link zum Meeting hier und ich nehme teil.",
+    "past": "<b>{{title}}</b> ist vorbei.",
+    "answer": {
+      "yes": "Ja",
+      "no": "Nein",
+      "always": "Immer an Meetings teilnehmen, die ich organisiere",
+      "undo": "Rückgängig",
+      "skip": "Überspringen",
+      "ask_first": "Erst fragen"
+    },
+    "asksNext": "Ich frage dich vor den nächsten."
   },
   "callRecap": {
     "title": "{{title}} ist beendet",

@@ -9,11 +9,16 @@ import {
   type CallRecordingCard,
   type CallRecordingFailure,
   type CallTranscriptItem,
+  MEETING_INVITE_STATES,
   MEETING_REASONS,
   MEETING_STATES,
+  type MeetingInviteAnswer,
+  type MeetingInviteCard,
+  type MeetingInviteState,
   type MeetingPlatform,
 } from "../calls/types";
 import { toCsv } from "./artifacts";
+import { daysBetween, nextLabel, upcomingAt } from "./format";
 import { taskClock } from "./task-manager";
 import { slugify } from "./text";
 
@@ -200,6 +205,93 @@ export function meetingWay(card: CallMeetingCard, at: { me: string; now: number;
   if (card.byUserId === at.me && card.againUntil && Date.parse(card.againUntil) > at.now) return "again";
   if (card.reason === "bots_blocked" && card.platform === "teams") return "setting";
   return at.recap ? "recap" : "link";
+}
+
+/** A calendar invitation's card from its message's `meta.meetingInvite`, checked like the recap (null when broken). */
+export function meetingInviteOf(meta: unknown): MeetingInviteCard | null {
+  if (!isObj(meta) || !isObj(meta.meetingInvite)) return null;
+  const c = meta.meetingInvite;
+  const inviteId = str(c.inviteId);
+  const startsAt = str(c.startsAt);
+  const platform = c.platform === "meet" || c.platform === "teams" ? c.platform : null;
+  const state = MEETING_INVITE_STATES.find((s) => s === c.state);
+  if (!inviteId || !startsAt || Number.isNaN(Date.parse(startsAt)) || !platform || !state) return null;
+  const code = isObj(c.error) ? str(c.error.code) : null;
+  return {
+    inviteId,
+    platform,
+    title: str(c.title) ?? "",
+    startsAt,
+    endsAt: str(c.endsAt),
+    repeats: c.repeats === true,
+    role: c.role === "organizer" ? "organizer" : "guest",
+    organizer: str(c.organizer),
+    state,
+    by: c.by === "yes" || c.by === "always" ? c.by : null,
+    soon: c.soon === true,
+    joined: c.joined === true,
+    error: code && isObj(c.error) ? { code, ...(isObj(c.error.params) ? { params: c.error.params } : {}) } : null,
+  };
+}
+
+/** An invitation as it stands at `now`: one still open when its meeting's time ran out is over. */
+export const inviteStateAt = (card: MeetingInviteCard, now: number): MeetingInviteState =>
+  (card.state === "asked" || card.state === "going") && now >= Date.parse(card.endsAt ?? card.startsAt)
+    ? "past"
+    : card.state;
+
+/** How long past its end a meeting's invitation may still change. */
+const INVITE_KEPT_MS = 24 * 3600_000;
+
+/** Whether the server may still change this card, so one whose events were missed is worth reading again. */
+export const inviteMayChange = (card: MeetingInviteCard, now: number): boolean =>
+  ["asked", "going", "no", "skipped"].includes(card.state) &&
+  now < Date.parse(card.endsAt ?? card.startsAt) + INVITE_KEPT_MS;
+
+/** The organizer's yes, or no, to a repeating event covers every date; a guest is asked again for each. */
+export const answerRepeats = (card: MeetingInviteCard): boolean => card.repeats && card.role === "organizer";
+
+/**
+ * What an invitation's card says in `state` (`inviteStateAt`), a key under `meetingInvite`. `named`: the sentence says
+ * which meeting; for any other the card's head does.
+ */
+export function inviteWords(card: MeetingInviteCard, state: MeetingInviteState) {
+  switch (state) {
+    case "asked":
+      return { key: `asked.${card.role}`, named: true } as const;
+    case "going":
+      if (card.soon) return { key: "soon", named: true } as const;
+      if (card.by === "always") return { key: "goingAlways", named: false } as const;
+      return { key: card.by === "yes" && answerRepeats(card) ? "goingRepeats" : "going", named: false } as const;
+    case "no":
+      return { key: answerRepeats(card) ? "declinedRepeats" : "declined", named: false } as const;
+    case "skipped":
+    case "changed":
+      return { key: state, named: false } as const;
+    default:
+      return { key: state, named: true } as const;
+  }
+}
+
+/**
+ * What the person may answer an invitation's card with at `now`, the main one first. A question, and a no, stay open
+ * until the meeting's end; what Lodi was already told to do changes until its start, or until Lodi was sent.
+ */
+export function inviteAnswers(card: MeetingInviteCard, now: number): MeetingInviteAnswer[] {
+  const state = inviteStateAt(card, now);
+  if (state === "asked") return card.role === "organizer" ? ["yes", "no", "always"] : ["yes", "no"];
+  if (state === "no") return now < Date.parse(card.endsAt ?? card.startsAt) ? ["undo"] : [];
+  if (now >= Date.parse(card.startsAt)) return [];
+  if (state === "skipped") return ["undo"];
+  if (state !== "going" || card.joined) return [];
+  if (!card.soon) return ["undo"];
+  return card.by === "always" || (card.by === "yes" && answerRepeats(card)) ? ["skip", "ask_first"] : ["skip"];
+}
+
+/** When an invitation's meeting is, in the reader's words: "today 15:00", "Thu 15:00", past a week "Mon 20 Oct, 15:00". */
+export function inviteTime(t: TFunction, locale: string, startsAt: string, now = new Date()): string {
+  const days = -daysBetween(startsAt, now);
+  return days >= 0 && days < 7 ? upcomingAt(t, locale, startsAt, now) : nextLabel(locale, startsAt);
 }
 
 /** A recording's length as the recap and the phone's card say it: seconds under a minute, else whole minutes. */

@@ -1,5 +1,5 @@
 import { type Message, useApi } from "@agenteschat/client";
-import { callMeetingOf, callRecapOf } from "@agenteschat/client/lib/call-card";
+import { callMeetingOf, callRecapOf, meetingInviteOf } from "@agenteschat/client/lib/call-card";
 import type { ConsultNoticeFold } from "@agenteschat/client/lib/consult-group";
 import { agentsByAnyHandle } from "@agenteschat/client/lib/directory";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -26,6 +26,7 @@ import {
 import { router } from "@/ui/navigation";
 import { fullLook } from "../agents/edit";
 import { MeetingCard } from "../calls/MeetingCard";
+import { MeetingInviteCard } from "../calls/MeetingInviteCard";
 import { RecapCard } from "../calls/RecapCard";
 import { RecordingCard } from "../calls/RecordingCard";
 import { callRecordingOf } from "../calls/recording";
@@ -193,8 +194,8 @@ export const EventLine = memo(function EventLine({
 });
 
 /**
- * A line the workspace posts itself (the web's `SystemLine`): a call's recap, its recording and an outside meeting are
- * cards, their time in their facts; the month's voice time used up is a pill with its time.
+ * A line the workspace posts itself (the web's `SystemLine`): a call's recap, its recording, an outside meeting and
+ * an invitation to one are cards, their time in their facts; the month's voice time used up is a pill with its time.
  */
 function SystemLine({ message, gap, canWrite }: { message: Message; gap: number; canWrite: boolean }) {
   const { t, i18n } = useTranslation();
@@ -218,6 +219,13 @@ function SystemLine({ message, gap, canWrite }: { message: Message; gap: number;
     return (
       <View style={eventRowFrame(gap, "card")}>
         <MeetingCard message={message} card={meeting} time={time} canWrite={canWrite} />
+      </View>
+    );
+  const invite = meetingInviteOf(message.meta);
+  if (invite)
+    return (
+      <View style={eventRowFrame(gap, "card")}>
+        <MeetingInviteCard message={message} card={invite} time={time} canWrite={canWrite} />
       </View>
     );
   return (

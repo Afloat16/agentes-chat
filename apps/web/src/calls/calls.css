@@ -992,7 +992,8 @@
   justify-content: space-between;
   gap: var(--space-3);
 }
-.call-meeting :is(.call-meeting__state > p, .call-meeting__how, .call-meeting__shown, .call-meeting__ask > p) {
+.call-meeting
+  :is(.call-meeting__state > p, .call-meeting__line, .call-meeting__how, .call-meeting__shown, .call-meeting__ask > p) {
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;

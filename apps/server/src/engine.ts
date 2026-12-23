@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 import {
   type Adapters,
   type BrainTurnRequest,
+  createGoogleCalendar,
   type ErrorReporter,
   type S3Fetch,
   type SpeechFetch,
@@ -1098,7 +1099,22 @@ export function buildEngine(o: EngineOptions) {
         files: artifacts,
         recordings: { blobs: artifacts.blobs, appUrl: config.PUBLIC_URL },
         // Agentes Cloud alone: its voice service seats the guest.
-        ...(isAgentesCloud(config.PUBLIC_URL) ? { meetings: { keyWrappers, appUrl: config.PUBLIC_URL } } : {}),
+        ...(isAgentesCloud(config.PUBLIC_URL)
+          ? {
+              meetings: {
+                keyWrappers,
+                appUrl: config.PUBLIC_URL,
+                ...(config.MEETING_CALENDAR_ADDRESS && config.MEETING_CALENDAR_KEY
+                  ? {
+                      calendar: createGoogleCalendar({
+                        address: config.MEETING_CALENDAR_ADDRESS,
+                        account: config.MEETING_CALENDAR_KEY,
+                      }),
+                    }
+                  : {}),
+              },
+            }
+          : {}),
         ...(config.VOICE_REPLY_URL &&
         config.VOICE_REPLY_API_KEY &&
         config.VOICE_REPLY_MODEL &&

@@ -1,4 +1,5 @@
 import { type ClientHttp2Session, connect, constants } from "node:http2";
+import { pemToDer } from "./google-token";
 import {
   type ApnsTarget,
   type LiveActivityChannelResult,
@@ -8,7 +9,6 @@ import {
   type PushSender,
   pushFromOf,
 } from "./push";
-import { pemToDer } from "./push-fcm";
 import { base64url, mapLimit } from "./push-util";
 
 /**

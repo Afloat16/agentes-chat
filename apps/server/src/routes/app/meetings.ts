@@ -1,4 +1,5 @@
 import {
+  answerMeetingInvite,
   askAgain,
   type CallsEngine,
   ConflictError,
@@ -7,6 +8,7 @@ import {
   leaveMeeting,
   MEETING_BRIEF_CHARS,
   MEETING_FILES,
+  MEETING_INVITE_ANSWERS,
   meetingPlatforms,
   showInMeeting,
   startMeeting,
@@ -83,6 +85,41 @@ const MeetingStart = z
     fileIds: z.array(z.uuid()).max(MEETING_FILES).optional(),
   })
   .openapi("MeetingStart");
+
+export const MEETING_INVITE_STATES = ["asked", "going", "no", "skipped", "changed", "off", "failed", "past"] as const;
+
+export const MeetingInvite = z
+  .object({
+    inviteId: z.uuid(),
+    platform: Platform,
+    title: z.string().max(80).openapi({ description: "A stranger's words: plain text only. Empty: it has none." }),
+    startsAt: Iso,
+    endsAt: Iso.nullable(),
+    repeats: z.boolean(),
+    role: z.enum(["organizer", "guest"]).openapi({ description: "Who the person asked is at that meeting." }),
+    organizer: z.string().nullable().openapi({ description: "The organizer's address, for a guest." }),
+    state: z.enum(MEETING_INVITE_STATES).openapi({
+      description:
+        "`asked`: waits for an answer. `skipped`: not this date. `changed`: its link or organizer did, and a newer " +
+        "card asks. `off`: called off, or Lodi was taken off it. `past`: over.",
+    }),
+    by: z.enum(["yes", "always"]).nullable().openapi({
+      description: "What makes Lodi go: this event's yes, or `always`; null while `going`: this date alone.",
+    }),
+    soon: z.boolean().openapi({ description: "The line just before the start rather than the question." }),
+    joined: z.boolean().openapi({ description: "Lodi was sent for this date: no answer changes that." }),
+    error: z
+      .object({ code: z.string(), params: z.record(z.string(), z.unknown()).optional() })
+      .nullable()
+      .openapi({
+        description: "Why Lodi couldn't go, when `failed`: a start's refusal; null then: no cause to act on.",
+      }),
+  })
+  .openapi("MeetingInvite", {
+    description:
+      "A calendar event Lodi was put on, for the one person it asks. Its card's message carries this as " +
+      "`meta.meetingInvite`, replaced by each `meeting_invite.updated` event. Never the meeting's address.",
+  });
 
 const STARTS = { limit: 10, windowMs: 60_000 };
 const ACTIONS = { limit: 60, windowMs: 60_000 };
@@ -251,6 +288,31 @@ export function meetingRoutes(deps: AppDeps) {
       if (!(await allowed("act", user.id, ACTIONS))) return slow(c);
       const { do: yes } = c.req.valid("json");
       return c.json(await decideMeetingAsk(engine(), user.id, orgId, meetingId, askId, yes), 200);
+    },
+  );
+
+  const InviteParams = OrgParams.extend({ inviteId: z.uuid() });
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/meeting-invites/{inviteId}",
+      tags,
+      security,
+      summary: "Answer whether Lodi goes to a calendar event's meeting",
+      description:
+        "Only the person asked (404 for anyone else). `yes`: this event, and every time it repeats when they organize " +
+        "it; `always`: every one they organize from now on; `skip`: not this date; `ask_first`: ends a standing yes, " +
+        "this date still goes; `undo`: takes the last answer back. 409 `meeting.invite_changed`: it no longer fits, " +
+        "its message has the card as it is now. 403 `meeting.forbidden`: a yes needs `bring_agents_out`.",
+      request: { params: InviteParams, body: body(z.object({ answer: z.enum(MEETING_INVITE_ANSWERS) })) },
+      responses: { 200: json(MeetingInvite), ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const { orgId, inviteId } = c.req.valid("param");
+      const user = c.get("user");
+      if (!(await allowed("act", user.id, ACTIONS))) return slow(c);
+      const { answer } = c.req.valid("json");
+      return c.json(await answerMeetingInvite(engine(), user.id, orgId, inviteId, answer), 200);
     },
   );
 

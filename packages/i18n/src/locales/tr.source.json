@@ -53661,6 +53661,9 @@
   "chat.body.call_meeting": {
     "value": "{{name}}: outside meeting"
   },
+  "chat.body.meeting_invite": {
+    "value": "{{name}}: meeting invitation"
+  },
   "chat.body.call_voice_capped": {
     "value": "Voice time for this month is used up. Agents in this call still listen, take notes and answer here in the chat. Voice comes back on {{date}}."
   },
@@ -66176,6 +66179,75 @@
   },
   "callMeeting.view.busy": {
     "value": "{{name}} is busy with something else"
+  },
+  "meetingInvite.untitled": {
+    "value": "Untitled meeting"
+  },
+  "meetingInvite.asked.organizer": {
+    "value": "You invited Lodi to <b>{{title}}</b>, {{when}}."
+  },
+  "meetingInvite.asked.guest": {
+    "value": "Lodi was invited to <b>{{title}}</b>, {{when}}, organized by {{organizer}}."
+  },
+  "meetingInvite.repeats": {
+    "value": "Your answer is for this one and every time it repeats."
+  },
+  "meetingInvite.going": {
+    "value": "I'll be there {{when}}."
+  },
+  "meetingInvite.goingRepeats": {
+    "value": "I'll be there {{when}}, and every time it repeats."
+  },
+  "meetingInvite.goingAlways": {
+    "value": "I'll be there {{when}}, and at the next meetings you organize."
+  },
+  "meetingInvite.soon": {
+    "value": "I'm joining <b>{{title}}</b> at {{time}}."
+  },
+  "meetingInvite.declined": {
+    "value": "I won't go."
+  },
+  "meetingInvite.declinedRepeats": {
+    "value": "I won't go to this one or any time it repeats."
+  },
+  "meetingInvite.skipped": {
+    "value": "I won't join."
+  },
+  "meetingInvite.changed": {
+    "value": "The link or the organizer changed, so I'm asking again."
+  },
+  "meetingInvite.off": {
+    "value": "<b>{{title}}</b> is off, so I won't go."
+  },
+  "meetingInvite.failed": {
+    "value": "I couldn't join <b>{{title}}</b>."
+  },
+  "meetingInvite.failedHere": {
+    "value": "Something went wrong on my side. Send me the meeting's link here and I'll join."
+  },
+  "meetingInvite.past": {
+    "value": "<b>{{title}}</b> is over."
+  },
+  "meetingInvite.answer.yes": {
+    "value": "Yes"
+  },
+  "meetingInvite.answer.no": {
+    "value": "No"
+  },
+  "meetingInvite.answer.always": {
+    "value": "Always join meetings I organize"
+  },
+  "meetingInvite.answer.undo": {
+    "value": "Undo"
+  },
+  "meetingInvite.answer.skip": {
+    "value": "Skip"
+  },
+  "meetingInvite.answer.ask_first": {
+    "value": "Ask me first"
+  },
+  "meetingInvite.asksNext": {
+    "value": "I'll ask you before the next ones."
   },
   "callRecap.title": {
     "value": "{{title}} ended"

@@ -12,7 +12,7 @@ import {
   testConfig,
   unusedAnalyticsSettings,
 } from "./index";
-import { parseFirebaseServiceAccount, parsePemKey } from "./pem";
+import { parsePemKey, parseServiceAccount } from "./pem";
 
 const valid = {
   DATABASE_URL: "postgres://u:p@localhost:5432/db",
@@ -250,6 +250,31 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...valid, ...reply, VOICE_REPLY_STYLE: "anthropic" }).VOICE_REPLY_STYLE).toBe("anthropic");
     expect(() => loadConfig({ ...valid, ...reply, VOICE_REPLY_STYLE: "other" })).toThrow();
     expect(() => loadConfig({ ...valid, VOICE_REPLY_STYLE: "anthropic" })).toThrow(/VOICE_REPLY_STYLE needs/);
+  });
+
+  test("the calendar people invite the assistant on: its address and key go together, with a voice service", () => {
+    const voice = {
+      VOICE_SERVICE_URL: "http://voice.example.com:7890",
+      VOICE_SERVICE_TOKEN: "v".repeat(32),
+      VOICE_BRIDGE_TOKEN: "w".repeat(32),
+    };
+    const calendar = {
+      MEETING_CALENDAR_ADDRESS: "Assistant@example.com",
+      MEETING_CALENDAR_KEY: JSON.stringify({
+        type: "service_account",
+        project_id: "example-project",
+        private_key: "-----BEGIN PRIVATE KEY-----\nnot-a-real-key\n-----END PRIVATE KEY-----\n",
+        client_email: "calendar@example-project.iam.gserviceaccount.com",
+      }),
+    };
+    const on = loadConfig({ ...valid, ...voice, ...calendar });
+    expect(on.MEETING_CALENDAR_ADDRESS).toBe("assistant@example.com");
+    expect(on.MEETING_CALENDAR_KEY?.clientEmail).toBe("calendar@example-project.iam.gserviceaccount.com");
+    expect(redactConfig(on).MEETING_CALENDAR_KEY).toBe("********");
+    expect(() => loadConfig({ ...valid, ...voice, ...calendar, MEETING_CALENDAR_KEY: undefined })).toThrow(
+      /go together/,
+    );
+    expect(() => loadConfig({ ...valid, ...calendar })).toThrow(/needs VOICE_SERVICE_URL/);
   });
 
   test("the chat surface bridge: its token needs a name and an address, the rest need the token, never an operator token", () => {
@@ -701,8 +726,8 @@ describe("FIREBASE_SERVICE_ACCOUNT", () => {
       privateKey: key,
       tokenUri: "https://oauth2.googleapis.com/token",
     };
-    expect(parseFirebaseServiceAccount(file)).toEqual(parsed);
-    expect(parseFirebaseServiceAccount(Buffer.from(file).toString("base64"))).toEqual(parsed);
+    expect(parseServiceAccount(file)).toEqual(parsed);
+    expect(parseServiceAccount(Buffer.from(file).toString("base64"))).toEqual(parsed);
     const config = loadConfig({ ...valid, FIREBASE_SERVICE_ACCOUNT: file });
     expect(config.FIREBASE_SERVICE_ACCOUNT).toEqual(parsed);
     expect(redactConfig(config).FIREBASE_SERVICE_ACCOUNT).toBe("********");
@@ -710,11 +735,11 @@ describe("FIREBASE_SERVICE_ACCOUNT", () => {
   });
 
   test("anything else fails the config without echoing the key", () => {
-    expect(() => parseFirebaseServiceAccount("not-json")).toThrow("service account's JSON key");
+    expect(() => parseServiceAccount("not-json")).toThrow("service account's JSON key");
     const userKey = JSON.stringify({ type: "authorized_user", private_key: key });
-    expect(() => parseFirebaseServiceAccount(userKey)).toThrow('"type": "service_account"');
+    expect(() => parseServiceAccount(userKey)).toThrow('"type": "service_account"');
     const noEmail = JSON.stringify({ type: "service_account", project_id: "p", private_key: key });
-    expect(() => parseFirebaseServiceAccount(noEmail)).toThrow("client_email");
+    expect(() => parseServiceAccount(noEmail)).toThrow("client_email");
     let message = "";
     try {
       loadConfig({ ...valid, FIREBASE_SERVICE_ACCOUNT: noEmail });

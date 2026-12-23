@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 import { z } from "zod";
-import { parseFirebaseServiceAccount, parsePemKey } from "./pem";
+import { parsePemKey, parseServiceAccount } from "./pem";
 
 /**
  * Every environment variable agentes.chat reads is declared here, exactly once.
@@ -1231,7 +1231,7 @@ export const envVars = {
       .transform((value, ctx) => {
         if (value === undefined) return value;
         try {
-          return parseFirebaseServiceAccount(value);
+          return parseServiceAccount(value);
         } catch (error) {
           ctx.addIssue({ code: "custom", message: (error as Error).message });
           return z.NEVER;
@@ -1564,6 +1564,34 @@ export const envVars = {
       "Which model decides who answers each person's turn in a call (ADR 0298): `reply`, the calls' reply model (`VOICE_REPLY_*`, else the workspace's small model), or `router`, the router's fast judge. Each decision goes through the Model Gateway, recorded as router usage with the workspace and the agent. No answer in time means no agent answers that turn. Default: `reply`. `router` needs a calibrated router judge.",
     section: "Chat",
     example: "reply",
+  },
+  MEETING_CALENDAR_ADDRESS: {
+    schema: z
+      .email()
+      .transform((e) => e.toLowerCase())
+      .optional(),
+    description:
+      "The Google account people invite to a calendar event to have the assistant come to that meeting (ADR 0298). Whoever organizes the event, when that address is their confirmed one here, or else whoever here accepted it, is asked in their own chat before it goes. The server reads that account's calendar every minute. Only on agentes.chat Cloud, the one that sends the assistant to outside meetings. Set together with `MEETING_CALENDAR_KEY`; needs `VOICE_SERVICE_URL`. Unset (default): invitations do nothing.",
+    section: "Chat",
+    example: "assistant@example.com",
+  },
+  MEETING_CALENDAR_KEY: {
+    schema: z
+      .string()
+      .optional()
+      .transform((value, ctx) => {
+        if (value === undefined) return value;
+        try {
+          return parseServiceAccount(value);
+        } catch (error) {
+          ctx.addIssue({ code: "custom", message: (error as Error).message });
+          return z.NEVER;
+        }
+      }),
+    description:
+      "The JSON key of a Google service account that may act as `MEETING_CALENDAR_ADDRESS` (domain-wide delegation, scope `https://www.googleapis.com/auth/calendar.events`), as the file's contents or base64 of the file. Only with `MEETING_CALENDAR_ADDRESS`.",
+    section: "Chat",
+    secret: true,
   },
   SURFACE_NAME: {
     schema: z.string().trim().min(1).max(32).optional(),

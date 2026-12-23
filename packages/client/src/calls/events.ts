@@ -1,7 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type { ApiClient } from "../api/client";
 import { keys } from "../api/keys";
 import { cacheMessageMeta } from "../api/queries";
-import { callMeetingOf, callRecapOf, callRecordingOf } from "../lib/call-card";
+import { callMeetingOf, callRecapOf, callRecordingOf, meetingInviteOf } from "../lib/call-card";
 import { SHARED_SEAT, screenId } from "../lib/seat";
 import { callKeys } from "./queries";
 import {
@@ -26,6 +27,8 @@ import {
   type CallRinging,
   type CallRoomEvent,
   type CallView,
+  MEETING_INVITE_UPDATED,
+  type MeetingInviteCard,
 } from "./types";
 
 const CHANNEL = new Set<string>(CALL_CHANNEL_EVENTS);
@@ -204,6 +207,41 @@ export function cacheCallMeeting(
     const held = callMeetingOf(meta);
     return held && Date.parse(held.stateAt) > Date.parse(meeting.stateAt) ? {} : { callMeeting: meeting };
   });
+}
+
+/** `meeting_invite.updated`: a calendar invitation's card as it is now, for its message's cached meta. */
+export function meetingInviteUpdateOf(event: {
+  type: string;
+}): { channelId: string; messageId: string; invite: MeetingInviteCard } | null {
+  if (event.type !== MEETING_INVITE_UPDATED) return null;
+  const e = event as { channelId?: unknown; messageId?: unknown; invite?: unknown };
+  if (typeof e.channelId !== "string" || typeof e.messageId !== "string") return null;
+  const invite = meetingInviteOf({ meetingInvite: e.invite });
+  return invite ? { channelId: e.channelId, messageId: e.messageId, invite } : null;
+}
+
+/** A calendar invitation's card into its message, from an event, an answer or a read. */
+export const cacheMeetingInvite = (
+  qc: QueryClient,
+  orgId: string,
+  { channelId, messageId, invite }: { channelId: string; messageId: string; invite: MeetingInviteCard },
+) => cacheMessageMeta(qc, orgId, channelId, messageId, () => ({ meetingInvite: invite }));
+
+/**
+ * Reads an invitation's card again where its events may have been missed: from its own message, never the invitation,
+ * which goes on to its next date in a newer message while this one keeps how it ended.
+ */
+export async function readMeetingInvite(
+  api: ApiClient,
+  qc: QueryClient,
+  orgId: string,
+  { channelId, messageId }: { channelId: string; messageId: string },
+  signal?: AbortSignal,
+): Promise<MeetingInviteCard | null> {
+  const [message] = await api.chat.messages(orgId, channelId, { around: messageId, limit: 1 });
+  const invite = meetingInviteOf(message?.meta);
+  if (invite && !signal?.aborted) cacheMeetingInvite(qc, orgId, { channelId, messageId, invite });
+  return invite;
 }
 
 /** `call.media` for this call: its media list (null for any other event or call). */

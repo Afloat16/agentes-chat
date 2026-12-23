@@ -22581,6 +22581,7 @@
       "call_recap": "Récapitulatif de l'appel : {{name}}",
       "call_recording": "Enregistrement de l'appel : {{name}}",
       "call_meeting": "{{name}} : réunion externe",
+      "meeting_invite": "{{name}} : invitation à une réunion",
       "call_voice_capped": "Le temps de voix de ce mois est épuisé. Les agents de cet appel continuent d'écouter, de prendre des notes et de répondre ici dans le chat. La voix revient le {{date}}.",
       "routine_declined": "D’accord, je ne la lance pas cette fois. Elle repart {{when}}.",
       "routine_declinedNoNext": "D’accord, je ne la lance pas cette fois.",
@@ -28066,6 +28067,35 @@
       "editing": "{{name}} modifie le fichier",
       "busy": "{{name}} est sur autre chose"
     }
+  },
+  "meetingInvite": {
+    "untitled": "Réunion sans titre",
+    "asked": {
+      "organizer": "Vous avez invité Lodi à <b>{{title}}</b>, {{when}}.",
+      "guest": "Lodi a été invité à <b>{{title}}</b>, {{when}}, organisée par {{organizer}}."
+    },
+    "repeats": "Votre réponse vaut pour cette réunion et chaque fois qu'elle se répète.",
+    "going": "J'y serai, {{when}}.",
+    "goingRepeats": "J'y serai, {{when}} et chaque fois qu'elle se répète.",
+    "goingAlways": "J'y serai, {{when}}, ainsi qu'aux prochaines réunions que vous organisez.",
+    "soon": "Je rejoins <b>{{title}}</b> à {{time}}.",
+    "declined": "Je n'irai pas.",
+    "declinedRepeats": "Je n'irai pas à cette réunion, ni aux fois où elle se répète.",
+    "skipped": "Je ne rejoindrai pas la réunion.",
+    "changed": "Le lien ou l'organisateur a changé, donc je redemande.",
+    "off": "<b>{{title}}</b> est annulée, je n'irai donc pas.",
+    "failed": "Je n'ai pas pu rejoindre <b>{{title}}</b>.",
+    "failedHere": "Un problème est survenu de mon côté. Envoyez-moi le lien de la réunion ici et je la rejoindrai.",
+    "past": "<b>{{title}}</b> est terminée.",
+    "answer": {
+      "yes": "Oui",
+      "no": "Non",
+      "always": "Toujours rejoindre les réunions que j'organise",
+      "undo": "Annuler",
+      "skip": "Passer",
+      "ask_first": "Me demander d'abord"
+    },
+    "asksNext": "Je vous demanderai avant les prochaines."
   },
   "callRecap": {
     "title": "{{title}} est terminé",

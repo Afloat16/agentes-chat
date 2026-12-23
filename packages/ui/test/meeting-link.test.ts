@@ -61,5 +61,11 @@ test("the meetings a text holds, however it is written, but not the ones it quot
   ])
     expect([text, held(text)]).toEqual([text, [key]]);
   expect(held("> https://meet.google.com/abc-defg-hij\nwhat is this?")).toEqual([]);
+  expect(held(" \t> https://meet.google.com/abc-defg-hij")).toEqual([]);
   expect(held("no link here, https://example.com")).toEqual([]);
+
+  // Quadratic, any of these takes seconds.
+  const began = performance.now();
+  for (const run of [".", "\n", " \n", " "]) expect(held(`${run.repeat(100_000)}a`)).toEqual([]);
+  expect(performance.now() - began).toBeLessThan(1000);
 });

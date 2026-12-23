@@ -20,6 +20,7 @@ import {
   cacheCodeSuggestion,
   cacheContinued,
   cacheDmRead,
+  cacheMeetingInvite,
   cacheMessage,
   cacheMessageActions,
   cacheMessageMeta,
@@ -46,6 +47,7 @@ import {
   type LiveRun,
   type Message,
   markStopping,
+  meetingInviteUpdateOf,
   noteCaptchaAttempt,
   noteCaptchaRunFinished,
   type OpenConsult,
@@ -54,6 +56,7 @@ import {
   type ReactionCount,
   type ReceiptsState,
   readConversationListsOncePerBurst,
+  readMeetingInvite,
   recheckRuns,
   reconcileConsults,
   reconcileRuns,
@@ -76,7 +79,7 @@ import {
 } from "@agenteschat/client";
 import { type AgentUnavailableEvent, isAgentUnavailable } from "@agenteschat/client/lib/audience";
 import { newerBlockState } from "@agenteschat/client/lib/blocks";
-import { callMeetingOf } from "@agenteschat/client/lib/call-card";
+import { callMeetingOf, inviteMayChange, meetingInviteOf } from "@agenteschat/client/lib/call-card";
 import { deviceWaitEventOf } from "@agenteschat/client/lib/devices";
 import { isReturnLine } from "@agenteschat/client/lib/notices";
 import { playSound } from "@agenteschat/client/lib/sounds";
@@ -312,6 +315,8 @@ function applyToCache(qc: QueryClient, orgId: string, channelId: string, event: 
   // Lodi's outside meeting moved on: let in, showing something, or over.
   const met = callMeetingUpdateOf(event);
   if (met) cacheCallMeeting(qc, orgId, met);
+  const invited = meetingInviteUpdateOf(event);
+  if (invited) cacheMeetingInvite(qc, orgId, invited);
   switch (event.type) {
     // A question to another agent went out, came back or waits on a person: the reply that asked redraws it, and its
     // thread's link says how the work stands.
@@ -686,6 +691,17 @@ export function useChatLive(orgId: string, channelId: string, enabled: boolean, 
         if (!alive) return;
         dispatch({ type: "seed", messages: read, before });
         cacheReceipts(qc, orgId, channelId, read);
+        // An invitation's card too moves by its events alone. Only its newest message, known once the catch-up is in:
+        // the ones before it keep how they ended.
+        const asked = new Set<string>();
+        const newest = [...(qc.getQueryData<Message[]>(keys.messages(orgId, channelId)) ?? [])].reverse();
+        for (const { id: messageId, meta } of newest) {
+          const card = meetingInviteOf(meta);
+          if (!card || asked.has(card.inviteId)) continue;
+          asked.add(card.inviteId);
+          if (inviteMayChange(card, Date.now()))
+            void readMeetingInvite(api, qc, orgId, { channelId, messageId }).catch(() => {});
+        }
       });
       // A meeting's card moves by its events alone and the catch-up only adds messages: one whose end was missed would
       // run its clock on.

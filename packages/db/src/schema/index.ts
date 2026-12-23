@@ -22,6 +22,7 @@ export * from "./integrations";
 export * from "./live";
 export * from "./machines";
 export * from "./mail";
+export * from "./meeting-invites";
 export * from "./missions";
 export * from "./notifications";
 export * from "./operator";

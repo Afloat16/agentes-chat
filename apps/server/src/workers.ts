@@ -46,6 +46,7 @@ import {
   listenForRunCancels,
   type MachineCaller,
   type MailDeps,
+  MEETING_INVITES_JOB,
   type OutboxJob,
   onceOnDatabase,
   type PluginDeps,
@@ -554,6 +555,10 @@ export function startWorkers(deps: WorkerDeps) {
     every("calls", WORKER_INTERVALS_MS.calls, async () => {
       const minute = Math.floor(Date.now() / WORKER_INTERVALS_MS.calls);
       await enqueue(db, { orgId: null, kind: CALL_SWEEP_JOB, payload: {}, dedupeKey: `${CALL_SWEEP_JOB}:${minute}` });
+      if (calls.meetings?.calendar) {
+        const dedupeKey = `${MEETING_INVITES_JOB}:${minute}`;
+        await enqueue(db, { orgId: null, kind: MEETING_INVITES_JOB, payload: {}, dedupeKey });
+      }
     });
   }
   // Next months' message partitions (the boot made this one), and what the server keeps only a while.

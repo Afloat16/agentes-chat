@@ -21195,6 +21195,7 @@
       "call_recap": "通話のまとめ: {{name}}",
       "call_recording": "通話の録画: {{name}}",
       "call_meeting": "{{name}}: 外部の会議",
+      "meeting_invite": "{{name}}: 会議への招待",
       "call_voice_capped": "今月の音声時間を使い切りました。この通話のエージェントは引き続き聞き取り、メモを取り、このチャットで返信します。音声は{{date}}に戻ります。",
       "routine_declined": "わかりました、今回は実行しません。次回は{{when}}に実行されます。",
       "routine_declinedNoNext": "わかりました、今回は実行しません。",
@@ -26422,6 +26423,35 @@
       "editing": "{{name}}が編集中",
       "busy": "{{name}}は別の作業中です"
     }
+  },
+  "meetingInvite": {
+    "untitled": "無題の会議",
+    "asked": {
+      "organizer": "<b>{{title}}</b>（{{when}}）にLodiを招待しました。",
+      "guest": "Lodiが<b>{{title}}</b>（{{when}}、主催者: {{organizer}}）に招待されました。"
+    },
+    "repeats": "回答は、この回と繰り返されるすべての回に適用されます。",
+    "going": "{{when}}に参加します。",
+    "goingRepeats": "{{when}}と、繰り返されるすべての回に参加します。",
+    "goingAlways": "{{when}}と、今後あなたが主催する会議に参加します。",
+    "soon": "{{time}}に<b>{{title}}</b>に参加します。",
+    "declined": "参加しません。",
+    "declinedRepeats": "この回にも、繰り返されるどの回にも参加しません。",
+    "skipped": "今回は参加しません。",
+    "changed": "リンクまたは主催者が変わったため、もう一度確認します。",
+    "off": "<b>{{title}}</b>は中止になったため、参加しません。",
+    "failed": "<b>{{title}}</b>に参加できませんでした。",
+    "failedHere": "こちらで問題が発生しました。会議のリンクをここに送ってください。参加します。",
+    "past": "<b>{{title}}</b>は終了しました。",
+    "answer": {
+      "yes": "はい",
+      "no": "いいえ",
+      "always": "自分が主催する会議にいつも参加",
+      "undo": "元に戻す",
+      "skip": "スキップ",
+      "ask_first": "先に確認する"
+    },
+    "asksNext": "次回からは先に確認します。"
   },
   "callRecap": {
     "title": "{{title}}が終了しました",

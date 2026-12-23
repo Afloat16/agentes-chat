@@ -753,6 +753,7 @@ const APP_ONLY: Record<string, string> = {
   "POST /meetings/:meetingId/again": AT_THE_DEVICE,
   "POST /meetings/:meetingId/asks/:askId": AT_THE_DEVICE,
   "PUT /meetings/:meetingId/file": AT_THE_DEVICE,
+  "POST /meeting-invites/:inviteId": AT_THE_DEVICE,
   "POST /calls/:callId/recap/tasks": GAP_STEP,
   "PUT /first-delivery": GAP_STEP,
   "POST /plugins/:pluginId/restart": GAP_STEP,

@@ -57,6 +57,7 @@ import {
   cacheCodeSuggestion,
   cacheContinued,
   cacheDmRead,
+  cacheMeetingInvite,
   cacheMessage,
   cacheMessageActions,
   cacheMessageMeta,
@@ -86,6 +87,7 @@ import {
   isNotificationEvent,
   keys,
   markStopping,
+  meetingInviteUpdateOf,
   nextPointer,
   noteCaptchaAttempt,
   noteCaptchaRunFinished,
@@ -948,6 +950,8 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
       if (rec) cacheMessageMeta(qc, orgId, rec.channelId, rec.messageId, () => ({ callRecording: rec.recording }));
       const met = callMeetingUpdateOf(event);
       if (met) cacheCallMeeting(qc, orgId, met);
+      const invited = meetingInviteUpdateOf(event);
+      if (invited) cacheMeetingInvite(qc, orgId, invited);
       if (event.type === "poll.updated") qc.setQueryData(keys.poll(orgId, event.poll.id), event.poll);
       if (event.type === "block.state") {
         const { block } = event;

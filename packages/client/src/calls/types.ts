@@ -293,6 +293,39 @@ export interface CallMeetingCard {
   againUntil: string | null;
 }
 
+/**
+ * An invitation's life: it waits for an answer, Lodi goes, the person said no, skipped this date, its link or organizer
+ * changed (a new card asks), it was called off, Lodi couldn't go (`error`), or it is over.
+ */
+export const MEETING_INVITE_STATES = ["asked", "going", "no", "skipped", "changed", "off", "failed", "past"] as const;
+export type MeetingInviteState = (typeof MEETING_INVITE_STATES)[number];
+
+/** Lodi put on someone's calendar event: `meta.meetingInvite` of its message, and what the invitation's routes answer. */
+export interface MeetingInviteCard {
+  inviteId: string;
+  platform: MeetingPlatform;
+  /** The event's, written by whoever made it: only ever shown as plain text. "" when it has none. */
+  title: string;
+  startsAt: string;
+  endsAt: string | null;
+  repeats: boolean;
+  /** Who this person is at the meeting. */
+  role: "organizer" | "guest";
+  /** The organizer's address, for a guest. */
+  organizer: string | null;
+  state: MeetingInviteState;
+  /** What makes Lodi go: this meeting's yes, or the person's standing one. */
+  by: "yes" | "always" | null;
+  /** The line said just before the start, rather than the question. */
+  soon: boolean;
+  /** Lodi was already sent to this date's meeting: that meeting's own card has what may still be done. */
+  joined: boolean;
+  /** Why Lodi couldn't, when `failed`. */
+  error: { code: string; params?: Record<string, unknown> } | null;
+}
+
+export type MeetingInviteAnswer = "yes" | "no" | "always" | "undo" | "skip" | "ask_first";
+
 /** A recording's life: the recorder is starting, it records, the file is being saved, saved, or it failed. */
 export type CallRecordingState = "starting" | "recording" | "processing" | "ready" | "failed";
 
@@ -405,6 +438,8 @@ export const CALL_RECORDING = "call.recording";
 export const CALL_RECORDING_UPDATED = "call_recording.updated";
 /** Channel event: an outside meeting's card changed (`{ messageId, meeting }`). */
 export const CALL_MEETING_UPDATED = "call_meeting.updated";
+/** Channel event: a meeting invitation's card changed (`{ messageId, invite }`). */
+export const MEETING_INVITE_UPDATED = "meeting_invite.updated";
 /** Org broadcast, id-free: some call started, changed or ended (the sidebar's rosters ask again). */
 export const CALLS_CHANGED = "calls.changed";
 

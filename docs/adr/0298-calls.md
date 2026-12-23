@@ -282,6 +282,19 @@ Lodi answers 409 `meeting.off` and no tool is listed. Whoever sends it needs the
   is at, nobody in control of a computer. On a linked chat app, its sender hears there what the work waits for. Words the sender types for it to say there are said (`say_in_meeting`). An ask only to see something
   already allowed (below) is done at once. Each is taken once (`ask_ids`), however often the voice service sends it. One over 200 characters takes no single press or word: its sender writes what
   they want done.
+- **Invited on a calendar.** With `MEETING_CALENDAR_ADDRESS`, people also put Lodi on an event of their calendar
+  (`meeting_invites`). The invitation only finds who to ask; what they answer on the card in their own chat with Lodi is the
+  permission. The organizer is asked when that address is their confirmed one here (Google's word for who that is), else
+  up to five guests who accepted the event. A yes holds for that person, workspace, event, organizer and link; an
+  organizer's also for every date it repeats, or for all they organize (`always_meetings_at`), and a guest's for one date. Each minute one read of the
+  calendar brings the cards up to date, ten minutes before a meeting a new line says Lodi is going, and at the start the
+  event is read once more, every rule checked again, before `startMeeting` runs as that person. A failed read changes
+  nothing, and one that finds more dates than it can take fails the job by name. Meetings that start are joined before
+  the read, so nobody else's events hold them up. Anyone who knows the address can write events, so a stranger's cost is bounded: links are read only from events
+  that name somebody here, a person is asked about five meetings a day they are a guest of (two of one organizer's)
+  apart from the five they organize, and a guest whose meeting moves once Lodi went, or said it was about to, is asked
+  again. The event's title and its organizer's address are a stranger's text: on the card alone, never in the message's
+  text, which agents and pushes read, nor in a failed job's error.
 - **From an outside chat.** Where a card can't show (the conversation is on a linked chat app), each change is a line
   there (`tellSurfaceMeeting`), a quoted ask marked as outside content, and the sender's own words answer it
   (`answer_meeting_ask`).

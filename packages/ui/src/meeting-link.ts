@@ -51,7 +51,12 @@ export function meetingLink(raw: string): MeetingLink | null {
 
 /** The meetings whose links a text holds, those on its quoted (`>`) lines left out: they are someone else's words. */
 export function meetingLinksIn(text: string): MeetingLink[] {
-  const own = text.replace(/^\s*>.*$/gm, "");
+  const own = text.replace(/^[^\S\r\n\u2028\u2029]*>.*$/gm, "");
   const words = own.match(/[^\s<>()[\]"'`]+/g) ?? [];
-  return words.flatMap((word) => meetingLink(word.replace(/^[*_]+|[.,;:!?*_]+$/g, "")) ?? []);
+  return words.flatMap((word) => {
+    // Not a pattern: one anchored at the end takes quadratic time on a long run of marks, and strangers write these.
+    let end = word.length;
+    while (end && ".,;:!?*_".includes(word[end - 1] as string)) end--;
+    return meetingLink(word.slice(0, end).replace(/^[*_]+/, "")) ?? [];
+  });
 }

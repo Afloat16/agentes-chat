@@ -1,6 +1,16 @@
 import { expect, test } from "bun:test";
-import { callMeetingUpdateOf } from "../src/calls/events";
-import { callMeetingOf, callRecapOf, meetingClock, meetingWay } from "../src/lib/call-card";
+import type { TFunction } from "i18next";
+import { callMeetingUpdateOf, meetingInviteUpdateOf } from "../src/calls/events";
+import {
+  callMeetingOf,
+  callRecapOf,
+  inviteAnswers,
+  inviteStateAt,
+  inviteTime,
+  meetingClock,
+  meetingInviteOf,
+  meetingWay,
+} from "../src/lib/call-card";
 
 const card = {
   v: 1 as const,
@@ -73,4 +83,59 @@ test("the clock runs since the state it shows, and stops as the meeting ends", (
   expect(meetingClock({ ...card, state: "waiting" })).toBe(card.stateAt);
   expect(meetingClock({ ...card, state: "in", joinedAt: "2026-12-22T15:01:00.000Z" })).toBe("2026-12-22T15:01:00.000Z");
   expect(meetingClock(card)).toBeNull();
+});
+
+const invite = {
+  inviteId: "i1",
+  platform: "meet" as const,
+  title: "Design review",
+  startsAt: "2026-12-22T15:00:00.000Z",
+  endsAt: "2026-12-22T16:00:00.000Z",
+  repeats: false,
+  role: "guest" as const,
+  organizer: "sam@example.com",
+  state: "asked" as const,
+  by: null,
+  soon: false,
+  joined: false,
+  error: null,
+};
+
+test("an invitation's card is read whole, a broken one is none, and its event finds its message", () => {
+  expect(meetingInviteOf({ meetingInvite: invite })).toEqual(invite);
+  const error = { code: "meeting.busy", params: { n: 1 } };
+  expect(meetingInviteOf({ meetingInvite: { ...invite, state: "failed", error } })?.error).toEqual(error);
+  for (const broken of [{ state: "dancing" }, { platform: "zoom" }, { startsAt: "soon" }, { inviteId: null }])
+    expect(meetingInviteOf({ meetingInvite: { ...invite, ...broken } })).toBeNull();
+  const event = { type: "meeting_invite.updated", channelId: "ch1", messageId: "msg1", invite };
+  expect(meetingInviteUpdateOf(event)).toEqual({ channelId: "ch1", messageId: "msg1", invite });
+  expect(meetingInviteUpdateOf({ ...event, type: "call_meeting.updated" })).toBeNull();
+});
+
+test("a question and a no stay open until the meeting's end, a yes and a skip until its start", () => {
+  const at = (time: string) => Date.parse(`2026-12-22T${time}:00.000Z`);
+  const card = (patch: object) => ({ ...invite, ...patch });
+  expect(inviteAnswers(card({}), at("15:30"))).toEqual(["yes", "no"]);
+  expect(inviteAnswers(card({ state: "no" }), at("15:30"))).toEqual(["undo"]);
+  expect(inviteAnswers(card({ state: "no" }), at("16:00"))).toEqual([]);
+  for (const state of ["going", "skipped"]) {
+    expect(inviteAnswers(card({ state }), at("14:59"))).toEqual(["undo"]);
+    expect(inviteAnswers(card({ state }), at("15:00"))).toEqual([]);
+  }
+  // Lodi is on the way or in it: a Skip here would only be refused.
+  const soon = { state: "going", by: "always", soon: true };
+  expect(inviteAnswers(card(soon), at("14:55"))).toEqual(["skip", "ask_first"]);
+  expect(inviteAnswers(card({ ...soon, joined: true }), at("14:55"))).toEqual([]);
+  expect(inviteStateAt(card({}), at("16:00"))).toBe("past");
+  expect(inviteStateAt(card({ endsAt: null }), at("15:00"))).toBe("past");
+});
+
+test("when the meeting is: a weekday within the week, the date before and after it", () => {
+  const t = ((key: string, o: { time: string }) => `${key} ${o.time}`) as unknown as TFunction;
+  const start = new Date(2026, 11, 24, 15, 0).toISOString();
+  const seen = (day: number) => inviteTime(t, "en-GB", start, new Date(2026, 11, day, 9, 0));
+  expect(seen(24)).toBe("format.todayAt 15:00");
+  expect(seen(22)).toBe("Thu 15:00");
+  expect(seen(10)).toMatch(/24 Dec.*15:00/);
+  expect(seen(27)).toMatch(/24 Dec.*15:00/);
 });

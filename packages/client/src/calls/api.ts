@@ -14,6 +14,8 @@ import type {
   CallVoiceOption,
   MediaRequest,
   MediaResponse,
+  MeetingInviteAnswer,
+  MeetingInviteCard,
   MeetingPlatform,
 } from "./types";
 
@@ -75,6 +77,8 @@ export interface CallsApi {
   decideMeetingAsk(orgId: string, meetingId: string, askId: string, yes: boolean): Promise<CallMeetingCard>;
   /** Shows one file to everyone in the meeting; null stops showing. */
   showInMeeting(orgId: string, meetingId: string, fileId: string | null): Promise<CallMeetingCard>;
+  /** The person's answer to an invitation; one that no longer fits is refused with `meeting.invite_changed`. */
+  answerMeetingInvite(orgId: string, inviteId: string, answer: MeetingInviteAnswer): Promise<MeetingInviteCard>;
   voices(orgId: string): Promise<CallVoiceOption[]>;
   /** The address of a voice's sample, for an `<audio>` (same origin on the web). */
   voicePreviewUrl(orgId: string, voiceId: string, lang: CallPreviewLang): string;
@@ -127,6 +131,8 @@ export function createCallsApi(request: Requester, options: { base?: string } = 
       request<CallMeetingCard>(`${meeting(orgId, meetingId)}/asks/${enc(askId)}`, { json: { do: yes } }),
     showInMeeting: (orgId, meetingId, fileId) =>
       request<CallMeetingCard>(`${meeting(orgId, meetingId)}/file`, { method: "PUT", json: { fileId } }),
+    answerMeetingInvite: (orgId, inviteId, answer) =>
+      request<MeetingInviteCard>(`${org(orgId)}/meeting-invites/${enc(inviteId)}`, { json: { answer } }),
     voices: (orgId) => request<CallVoiceOption[]>(`${org(orgId)}/voices`),
     voicePreviewUrl: (orgId, voiceId, lang) => `${base}${org(orgId)}/voices/${enc(voiceId)}/preview?lang=${lang}`,
   };

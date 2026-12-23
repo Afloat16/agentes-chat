@@ -21986,6 +21986,7 @@
       "call_recap": "Samenvatting van het gesprek: {{name}}",
       "call_recording": "Opname van het gesprek: {{name}}",
       "call_meeting": "{{name}}: externe vergadering",
+      "meeting_invite": "{{name}}: uitnodiging voor een vergadering",
       "call_voice_capped": "De spreektijd voor deze maand is op. De agents in dit gesprek luisteren verder, maken notities en antwoorden hier in de chat. De stem komt terug op {{date}}.",
       "routine_declined": "Oké, deze keer voer ik hem niet uit. Hij draait weer {{when}}.",
       "routine_declinedNoNext": "Oké, deze keer voer ik hem niet uit.",
@@ -27400,6 +27401,35 @@
       "editing": "{{name}} is aan het bewerken",
       "busy": "{{name}} is met iets anders bezig"
     }
+  },
+  "meetingInvite": {
+    "untitled": "Vergadering zonder titel",
+    "asked": {
+      "organizer": "Je hebt Lodi uitgenodigd voor <b>{{title}}</b>, {{when}}.",
+      "guest": "Lodi is uitgenodigd voor <b>{{title}}</b>, {{when}}, georganiseerd door {{organizer}}."
+    },
+    "repeats": "Je antwoord geldt voor deze en elke keer dat hij wordt herhaald.",
+    "going": "Ik ben erbij, {{when}}.",
+    "goingRepeats": "Ik ben erbij, {{when}} en elke keer dat hij wordt herhaald.",
+    "goingAlways": "Ik ben erbij, {{when}} en bij de volgende vergaderingen die je organiseert.",
+    "soon": "Ik neem om {{time}} deel aan <b>{{title}}</b>.",
+    "declined": "Ik ga niet.",
+    "declinedRepeats": "Ik ga niet naar deze en ook niet als hij wordt herhaald.",
+    "skipped": "Ik doe niet mee.",
+    "changed": "De link of de organisator is veranderd, dus ik vraag het opnieuw.",
+    "off": "<b>{{title}}</b> gaat niet door, dus ik ga niet.",
+    "failed": "Ik kon niet deelnemen aan <b>{{title}}</b>.",
+    "failedHere": "Er ging bij mij iets mis. Stuur me hier de link van de vergadering, dan doe ik mee.",
+    "past": "<b>{{title}}</b> is afgelopen.",
+    "answer": {
+      "yes": "Ja",
+      "no": "Nee",
+      "always": "Altijd deelnemen aan vergaderingen die ik organiseer",
+      "undo": "Ongedaan maken",
+      "skip": "Overslaan",
+      "ask_first": "Vraag het mij eerst"
+    },
+    "asksNext": "Ik vraag het je voor de volgende."
   },
   "callRecap": {
     "title": "{{title}} is afgelopen",

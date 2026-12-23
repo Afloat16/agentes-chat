@@ -1,4 +1,5 @@
 import type { CallMeetingCard } from "@agenteschat/client";
+import { type AppHref, chatHref } from "../links/logic";
 
 /**
  * A meeting card's way out. `again`: asks to join once more. `link`, `sameLink`: the person sends a link, another or
@@ -51,3 +52,9 @@ export function meetingWords(card: CallMeetingCard): string {
 /** When the clock beside a live state began; null once it is over. */
 export const meetingClockFrom = (card: CallMeetingCard): string | null =>
   card.state === "ended" ? null : card.state === "in" ? (card.joinedAt ?? card.stateAt) : card.stateAt;
+
+/** Where Lodi already is, from a refusal's `params`: that meeting's card, or that call, in its conversation. */
+export function meetingThere(params: Record<string, unknown> | undefined): AppHref | null {
+  const { channelId, messageId } = params ?? {};
+  return typeof channelId === "string" && typeof messageId === "string" ? chatHref(channelId, null, messageId) : null;
+}

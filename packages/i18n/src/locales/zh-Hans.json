@@ -21272,6 +21272,7 @@
       "call_recap": "通话回顾：{{name}}",
       "call_recording": "通话录制：{{name}}",
       "call_meeting": "{{name}}：外部会议",
+      "meeting_invite": "{{name}}：会议邀请",
       "call_voice_capped": "本月的语音时间已用完。此通话中的智能体会继续倾听、记录，并在这里的聊天中回复。语音将于 {{date}} 恢复。",
       "routine_declined": "好的，这次我不运行。下次运行时间：{{when}}。",
       "routine_declinedNoNext": "好的，这次我不运行。",
@@ -26606,6 +26607,35 @@
       "editing": "{{name}} 正在编辑",
       "busy": "{{name}} 正在忙别的事"
     }
+  },
+  "meetingInvite": {
+    "untitled": "无标题会议",
+    "asked": {
+      "organizer": "你邀请了 Lodi 参加 <b>{{title}}</b>，{{when}}。",
+      "guest": "Lodi 受邀参加 <b>{{title}}</b>，{{when}}，组织者是 {{organizer}}。"
+    },
+    "repeats": "你的回答适用于本次以及之后每次重复的会议。",
+    "going": "我会参加，{{when}}。",
+    "goingRepeats": "我会参加，{{when}}，以及之后每次重复的会议。",
+    "goingAlways": "我会参加，{{when}}，以及之后由你组织的会议。",
+    "soon": "我将在 {{time}} 加入 <b>{{title}}</b>。",
+    "declined": "我不会参加。",
+    "declinedRepeats": "本次以及之后每次重复的会议，我都不会参加。",
+    "skipped": "我这次不加入。",
+    "changed": "链接或组织者变了，所以我再问一次。",
+    "off": "<b>{{title}}</b> 已取消，所以我不会参加。",
+    "failed": "我没能加入 <b>{{title}}</b>。",
+    "failedHere": "我这边出了点问题。把会议链接发到这里，我就会加入。",
+    "past": "<b>{{title}}</b> 已结束。",
+    "answer": {
+      "yes": "是",
+      "no": "否",
+      "always": "始终加入我组织的会议",
+      "undo": "撤销",
+      "skip": "跳过",
+      "ask_first": "先问我"
+    },
+    "asksNext": "以后的会议我会先问你。"
   },
   "callRecap": {
     "title": "{{title}} 已结束",

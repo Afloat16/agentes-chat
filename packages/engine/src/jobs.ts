@@ -37,6 +37,7 @@ import {
   ringTimedOut,
   sweepCalls,
 } from "./calls/calls";
+import { MEETING_INVITES_JOB, runMeetingInvites } from "./calls/meeting-invites";
 import { sweepMeetings } from "./calls/meetings";
 import { failCallRecap, postCallRecap } from "./calls/recap";
 import {
@@ -1136,6 +1137,10 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
       } finally {
         await sweepCalls(deps.calls);
       }
+    },
+    [MEETING_INVITES_JOB]: async (job) => {
+      const { inviteId } = job.payload;
+      if (deps.calls) await runMeetingInvites(deps.calls, typeof inviteId === "string" ? inviteId : undefined);
     },
     [CLI_RELEASES_JOB]: async () => {
       if (deps.cliReleases) await checkCliReleases({ db: deps.db, pubsub: deps.pubsub, ...deps.cliReleases });
