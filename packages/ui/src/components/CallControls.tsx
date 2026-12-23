@@ -215,7 +215,7 @@ export function CallControls({
               size={size}
               iconOnly={compact}
               icon="plus"
-              className="ac-call-controls__rest"
+              className="ac-call-controls__rest ac-call-controls__icon-narrow"
               aria-label={words.invite}
               title={compact ? words.invite : undefined}
               disabled={connecting}

@@ -18273,12 +18273,6 @@ html:not([data-pointer]) .ac-voice-conn__place:focus-visible {
   .ac-call-controls__end {
     flex: 0 0 auto;
   }
-  .ac-call-controls__more {
-    display: flex;
-  }
-  .ac-call-controls__rest {
-    display: none;
-  }
   .ac-call-controls__icon-narrow {
     width: var(--control-h-md);
     padding: 0;
@@ -18290,6 +18284,16 @@ html:not([data-pointer]) .ac-voice-conn__place:focus-visible {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+}
+/* Every control as an icon, with the time of a long call beside them, takes 540px: a call page with its chat open on a
+   laptop still shows them all. */
+@container call-controls (max-width: 539px) {
+  .ac-call-controls__more {
+    display: flex;
+  }
+  .ac-call-controls__rest {
+    display: none;
   }
 }
 @container call-controls (max-width: 399px) {
