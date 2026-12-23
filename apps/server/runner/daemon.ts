@@ -115,6 +115,7 @@ import {
   prepareAgentsInBackground,
 } from "./browser-bind-policy";
 import { BrowserViews } from "./browser-views";
+import { CallPriority } from "./call-priority";
 import {
   CLI_COMMAND,
   CLI_OF_BRAIN,
@@ -685,6 +686,7 @@ export class RunnerDaemon implements RequestObserver {
   private readonly permissionNeeds: PermissionNeeds;
   /** System mode under systemd: the agents' holds (ADR 0176), which outlive sessions and this process. */
   private holds: Holds | null = null;
+  private callPriority: CallPriority | null = null;
   /** System mode under systemd: `parked-clis.json`. */
   private parkedClis: ParkedClis | null = null;
   /** An operator's standby is in force (ADR 0176): no link to the server, everything else runs. */
@@ -1288,6 +1290,7 @@ export class RunnerDaemon implements RequestObserver {
     this.session = null;
     if (s) await this.closeSession(s);
     this.holds?.close();
+    this.callPriority?.close();
     await this.phones?.stop();
     this.iphone?.stop();
     this.fixer?.stop();
@@ -1949,6 +1952,7 @@ export class RunnerDaemon implements RequestObserver {
             ) ?? Promise.resolve(),
         });
         this.holds.watch();
+        this.callPriority ??= new CallPriority({ users: () => readAgentUsers(home) });
       }
       if (this.accountUsers) {
         accountBrains = new AccountBrains({
@@ -2006,6 +2010,7 @@ export class RunnerDaemon implements RequestObserver {
       });
       this.phones.start();
     }
+    const callPriority = this.callPriority;
     const context: HandlerContext = {
       workspaceReal,
       ...(this.opts.platform ? { platform: this.opts.platform } : {}),
@@ -2039,6 +2044,7 @@ export class RunnerDaemon implements RequestObserver {
             (await (accountBrains?.reclaim(spare, count) ?? supervisor.reclaimBrains(spare, count))) ||
             supervisor.reclaimBrowsers()
         : async (spare, count) => (await reclaimIdleCli(brains, codexApp, spare, count)) || browser.reclaimIdle(),
+      ...(callPriority ? { callWork: (agentId) => callPriority.hold(agentId) } : {}),
       warmBrain: supervisor
         ? async (spare) => accountBrains?.warm(spare) || supervisor.warmBrain(spare)
         : async (spare) => brains.warm(spare),

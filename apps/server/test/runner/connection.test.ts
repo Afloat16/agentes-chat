@@ -609,6 +609,7 @@ describe("the slot held for a person's turn", () => {
       free?: number | null;
       reclaimBrains?: () => Promise<boolean>;
       warmBrain?: (spare: string) => Promise<boolean>;
+      callWork?: (agentId: string) => () => void;
     } = {},
   ) => {
     const ws = tempDir();
@@ -617,7 +618,14 @@ describe("the slot held for a person's turn", () => {
     const release = new Map<string, () => void>();
     const s = { free: "free" in over ? over.free : MIN_FREE_BYTES - 1, now: 1_000_000 };
     const runner = new RequestRunner(
-      { workspaceReal: ws, exec: true, token: "agm_x", reclaimBrains: over.reclaimBrains, warmBrain: over.warmBrain },
+      {
+        workspaceReal: ws,
+        exec: true,
+        token: "agm_x",
+        reclaimBrains: over.reclaimBrains,
+        warmBrain: over.warmBrain,
+        callWork: over.callWork,
+      },
       (f) => sent.push(f as unknown as (typeof sent)[number]),
       () => {},
       (_ctx, req) =>
@@ -758,6 +766,58 @@ describe("the slot held for a person's turn", () => {
     await other.person("settling");
     expect(other.refused()).toEqual(["settling"]);
     other.runner.close();
+  });
+
+  test("work for a live call waits neither for another person's turn to settle nor for the slot, on the same floor", async () => {
+    const { s, runner, person, turn, refused, started } = room({ free: MIN_FREE_BYTES + 0.2e9 });
+    const call = (id: string) => turn(id, { personWaiting: true, inCall: true });
+    void person("ana");
+    s.now += 5_000;
+    void call("call");
+    expect(started("call")).toBe(true);
+    s.now += TURN_SETTLE_MS;
+    s.free = MIN_FREE_BYTES - 1;
+    // The slot stays free for a person's turn, and taken it doesn't hold a call's back.
+    void person("bia");
+    s.now += TURN_SETTLE_MS;
+    void call("call2");
+    expect([started("bia"), started("call2")]).toEqual([true, true]);
+    s.now += 5_000;
+    await person("caio");
+    s.free = PERSON_TURN_MIN_FREE_BYTES + TURN_BYTES - 1;
+    await call("low");
+    expect(refused()).toEqual(["caio", "low"]);
+    runner.close();
+  });
+
+  test("work for a live call never keeps an ordinary person's turn out, by the floor or below it", async () => {
+    const { s, runner, person, turn, refused, started } = room({ free: MIN_FREE_BYTES + 2 * TURN_BYTES });
+    const call = (id: string) => turn(id, { personWaiting: true, inCall: true });
+    void call("floor");
+    s.free = PERSON_TURN_MIN_FREE_BYTES + 2 * TURN_BYTES;
+    void call("below");
+    void person("ana");
+    expect([started("floor"), started("below"), started("ana")]).toEqual([true, true, true]);
+    expect(refused()).toEqual([]);
+    runner.close();
+  });
+
+  test("the computer puts an agent first only while its turn for a live call runs", async () => {
+    const held: string[] = [];
+    const { runner, turn, end } = room({
+      free: null,
+      callWork: (agentId) => {
+        held.push(agentId);
+        return () => held.splice(held.indexOf(agentId), 1);
+      },
+    });
+    void turn("plain", { agent: { id: "bob" }, personWaiting: true });
+    void turn("call", { agent: { id: "ada" }, inCall: true });
+    expect(held).toEqual(["ada"]);
+    await end("call");
+    await waitFor(() => runner.size === 1);
+    expect(held).toEqual([]);
+    runner.close();
   });
 
   test("what it takes counts against the agents' floor", async () => {

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { channelTopic, createFakeVoiceService, type FakeVoiceService, type RealtimeEvent } from "@agenteschat/adapters";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   applyVoiceEvents,
   CALL_ASK_GUIDANCE,
@@ -31,6 +31,7 @@ import { callAnswer, saidWhole, voiceChat } from "../src/calls/bridge";
 import { isAgentOnlyNotice } from "../src/notices";
 import { activeRunsIn } from "../src/recovery";
 import { sayNowApplies } from "../src/say-now";
+import { computerAgent, post, scriptedComputerBrain, statusOf } from "./engine-brains-fixtures";
 import { type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -653,4 +654,72 @@ test("said whole: plain lines only, nothing confidential", () => {
   expect(saidWhole("It's done.\n\n- build: ok\n- tests: ok", {})).toBe(false);
   expect(saidWhole("It's done, see https://example.com/build", {})).toBe(false);
   expect(saidWhole("It's done.", { confidential: true })).toBe(false);
+});
+
+test("a computer turn says it works for a live call, long work too, until the call ends; it waits behind nobody's", async () => {
+  const machineId = await computerAgent(f);
+  const { brain, seen } = scriptedComputerBrain(() => [{ type: "done", text: "Done." }]);
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    calls,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  const { room, call } = await callWithAgent("asks-first");
+  const ask = async () => {
+    const { messageId } = await voiceHandoff(calls, {
+      callId: call.id,
+      agentId: f.agent.id,
+      speaker: `u:${f.owner.id}`,
+      text: "Can you open the build page?",
+    });
+    return and(eq(schema.agentRuns.triggerMessageId, messageId), eq(schema.agentRuns.agentId, f.agent.id));
+  };
+  const turnOf = async () => {
+    const before = seen.length;
+    await drainOutbox(f.db, handlers);
+    expect(seen).toHaveLength(before + 1);
+    const { inCall, personWaiting } = seen.at(-1) ?? {};
+    return { inCall, personWaiting };
+  };
+
+  // A person's turn the computer refused for room is first in its line.
+  const waiting = await post(f, "@dev any news?");
+  await f.db.delete(schema.outbox);
+  const line = { roomPeople: true, roomWaitSince: 1, waitingForBrain: { code: "busy", waitId: "w1" } };
+  const refused = eq(schema.agentRuns.triggerMessageId, waiting.id);
+  await f.db
+    .update(schema.agentRuns)
+    .set({ status: "waiting_input", waitingMachineId: machineId, transcript: sql`${JSON.stringify(line)}::jsonb` })
+    .where(refused);
+  await ask();
+  expect(await turnOf()).toEqual({ inCall: true, personWaiting: true });
+  await f.db.update(schema.agentRuns).set({ status: "canceled", waitingMachineId: null }).where(refused);
+  await f.db.delete(schema.outbox);
+
+  // Moved to the background, the call still waits on it.
+  const long = await ask();
+  const [work] = await f.db
+    .insert(schema.agentWorks)
+    .values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      channelId: room.id,
+      anchorMessageId: Bun.randomUUIDv7(),
+      ownThread: true,
+      title: "Build page",
+      status: "live",
+      how: "agent",
+      lastUpdateAt: new Date(),
+    })
+    .returning();
+  await f.db.update(schema.agentRuns).set({ workId: work?.id }).where(long);
+  expect(await turnOf()).toEqual({ inCall: true, personWaiting: true });
+
+  await post(f, "@dev and the tests?");
+  expect(await turnOf()).toEqual({ inCall: undefined, personWaiting: true });
+
+  await ask();
+  await endCall(calls, call.id, "empty");
+  expect((await turnOf()).inCall).toBeUndefined();
 });
