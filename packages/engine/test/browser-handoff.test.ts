@@ -539,7 +539,16 @@ describe("browser_ask_person", () => {
       runId: "00000000-0000-7000-8000-000000000000",
     });
     expect(other).toMatchObject({ isError: true });
-    expect(other?.content).toContain("has been asked to take it");
+    expect(other?.content).toContain("Nobody is using your browser");
+    expect(other?.content).toContain("withdraw_request");
+    const [h] = await handoffs();
+    await claimHandoff(deps(), f.owner.id, f.org.id, h?.id ?? "");
+    const taken = await waitIfPersonInControl(f.db, {
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: crypto.randomUUID(),
+    });
+    expect(taken?.content).toBe("A person has control of your browser. Try again later, or say so in your reply.");
   });
 
   test("a person's message woke the asking run and it ended: the next run's browser call waits on the open help", async () => {
