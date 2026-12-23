@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   armedAfter,
   keyboardAtRest,
@@ -13,14 +11,6 @@ import {
   peekAgentOf,
   peekPose,
 } from "../../src/features/chat/peek";
-
-const src = (file: string) => readFileSync(join(import.meta.dir, "../../src", file), "utf8");
-/** The text from `from` up to `to` (or the end). */
-const between = (text: string, from: string, to?: string) => {
-  const at = text.indexOf(from);
-  expect(at).toBeGreaterThanOrEqual(0);
-  return text.slice(at, to ? text.indexOf(to, at + from.length) : undefined);
-};
 
 describe("how far the conversation is pulled past its end", () => {
   // A conversation taller than the list: 2000 of content in an 800 list over a 120 dock, so it ends at 1320.
@@ -123,23 +113,5 @@ describe("who peeks", () => {
     expect(peekAgentOf(null, [said("agent", "a1"), said("agent", "a2"), said("person", "p1")])).toBe("a2");
     expect(peekAgentOf(null, [said("person", "p1"), said("person", "p2")])).toBeNull();
     expect(peekAgentOf(null, [])).toBeNull();
-  });
-});
-
-describe("the peek's wiring", () => {
-  const peek = src("features/chat/ChatPeek.tsx");
-  const math = src("features/chat/peek.ts");
-
-  test("the pull is read on the UI thread from the list's own scroll events, never in React state", () => {
-    const hook = between(peek, "export function usePullPastEnd(", "export const ChatPeek = memo(function ChatPeek({");
-    expect(peek).toContain('const PULL_EVENTS = ["onScroll", "onScrollBeginDrag", "onScrollEndDrag"];');
-    expect(hook).toContain("const handler = useEvent<NativeSyntheticEvent<NativeScrollEvent>>((e) => {");
-    expect(hook).toContain("e.contentInset.bottom,");
-    expect(hook).toContain("events.registerForEvents(tag);");
-    expect(hook).toContain("events.unregisterFromEvents(tag);");
-    expect(hook).not.toContain("useState");
-    expect(hook).not.toContain("scheduleOnRN");
-    // Every number function is a worklet.
-    expect(math.match(/"worklet";/g)?.length).toBe(5);
   });
 });

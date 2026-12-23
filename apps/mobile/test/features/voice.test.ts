@@ -25,7 +25,6 @@ import {
   waveAt,
 } from "../../src/features/voice/logic";
 import { joinM4a } from "../../src/features/voice/m4a";
-import { chatScreenSource } from "./chat-screen-source";
 
 const u32 = (...v: number[]) => {
   const out = new Uint8Array(v.length * 4);
@@ -155,14 +154,6 @@ describe("the recorder on Android", () => {
     expect(mustPrepare("android", { canRecord: false })).toBe(true);
     expect(mustPrepare("ios", { canRecord: true })).toBe(true);
   });
-  test("every prepare goes through that check, and a recorder that won't start says so", () => {
-    const take = readFileSync(join(import.meta.dir, "../../src/features/voice/useVoiceTake.ts"), "utf8");
-    expect(take.match(/prepareToRecordAsync/g)).toHaveLength(1);
-    expect(take).toContain(
-      "if (mustPrepare(Platform.OS, recorder.getStatus())) await recorder.prepareToRecordAsync();",
-    );
-    expect(take).toContain('toast({ title: t("voice.failed"), icon: "x" });');
-  });
 });
 
 describe("voice upload", () => {
@@ -193,7 +184,6 @@ describe("a voice note with typed text and files", () => {
   const voice = { clipId: "c", durationMs: 1200, peaks: [] };
   const typed = "Veja a captura, por favor.";
   const sent = { body: `${typed}\n\nOlá Atlas, revise o painel.`, meta: { voice: { ...voice, text: typed } } };
-  const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 
   test("the typed part is the row's text; the player opens only the words said", () => {
     expect(hidesBody(sent as never)).toBe(false);
@@ -238,26 +228,6 @@ describe("a voice note with typed text and files", () => {
     expect(localVoiceMessage({ ...item, liveRef }).meta.liveRef).toEqual(liveRef);
   });
 
-  test("a refused take stays on its row; deleting it gives its typed text and files back to the field", () => {
-    expect(localVoiceMessage({ ...item, refused: true }).local).toBe("failed");
-    const failure = { status: 429, code: "voice_limit", message: "Too many voice messages" };
-    expect(localVoiceMessage({ ...item, failure }).sendFailure).toEqual(failure);
-    expect(src("features/voice/outbox.ts")).toContain(
-      'onRefused(verdict === "limit" || verdict === "plan" ? verdict : "refused", item);',
-    );
-    // Every refusal on the phone, a retried voice note's included, goes through the same words ("voice.plan" too).
-    expect(src("features/chat/screen/useChatSend.tsx")).toContain("const voiceRefused = useSayVoiceRefusal();");
-    expect(src("features/voice/useVoiceOutbox.ts")).toContain("const refused = useSayVoiceRefusal();");
-    const chat = chatScreenSource();
-    expect(chat).toMatch(/const item = discardVoice\(qc, m\.clientId\);\s*if \(item\) voiceTakeBack\(/);
-    expect(src("features/chat/MessageRow.tsx")).toContain('t("voice.discard")');
-    // The files come back from what was uploaded for the take, to wait above the field again.
-    expect(chat).toMatch(/sentWithVoice\.current\.set\(a\.id, file\)/);
-    expect(chat).toMatch(
-      /sentWithVoice\.current\.get\(a\.id\)[\s\S]{0,200}setPending\(\(now\) => \[\.\.\.files, \.\.\.now\]/,
-    );
-  });
-
   test("the bubble until the server answers shows the typed text, the take and the files", () => {
     const local = localVoiceMessage({ ...item, text: typed, artifacts: files });
     expect(local.body).toBe(typed);
@@ -268,16 +238,10 @@ describe("a voice note with typed text and files", () => {
     expect(localVoiceMessage(item).meta?.artifacts).toBeUndefined();
   });
 
-  test("sending uploads the waiting files first, and a failed upload keeps the take", () => {
-    const screen = chatScreenSource();
-    expect(screen).toMatch(/const withVoice = async \(typed: string\) => \{[\s\S]{0,600}uploadPending\(pending\)/);
-    expect(screen).toContain("prepare: prepareVoice,");
-    const take = src("features/voice/useVoiceTake.ts");
-    expect(take).toMatch(/if \(!extra\) \{\s*await held\(\);\s*return false;/);
-    expect(take).toContain("...(file === files[0] && extra.text ? { text: extra.text } : {}),");
-    expect(src("features/voice/outbox.ts")).toContain(
-      "for (const [name, value] of voiceFields(item)) form.append(name, value);",
-    );
+  test("a refused take shows as failed, with why", () => {
+    expect(localVoiceMessage({ ...item, refused: true }).local).toBe("failed");
+    const failure = { status: 429, code: "voice_limit", message: "Too many voice messages" };
+    expect(localVoiceMessage({ ...item, failure }).sendFailure).toEqual(failure);
   });
 });
 

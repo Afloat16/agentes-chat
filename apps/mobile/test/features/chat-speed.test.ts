@@ -80,16 +80,3 @@ describe("a conversation's rows are drawn again only for what changed in them", 
     expect(src("features/chat/screen/useChatRows.ts")).not.toContain("localeCompare");
   });
 });
-
-describe("the conversation's live data reads again only what an event changed", () => {
-  const live = src("features/chat/live.ts");
-
-  test("a message too big for its event reads its own list again, never everything under the channel's key", () => {
-    expect(live).toContain("else refreshMessageLists(qc, orgId, channelId, event.threadId);");
-    expect(live).not.toContain('else void qc.invalidateQueries({ queryKey: ["org", orgId, "channel", channelId] });');
-    expect(live).toMatch(
-      /if \(threadId\) \{\s*void qc\.invalidateQueries\(\{ queryKey: keys\.thread\(orgId, channelId, threadId\) \}\);\s*return;/,
-    );
-    expect(live).toContain("void qc.invalidateQueries({ queryKey: keys.messages(orgId, channelId) });");
-  });
-});

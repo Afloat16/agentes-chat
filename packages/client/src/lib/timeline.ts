@@ -24,7 +24,7 @@ type Timed = { createdAt: string; id: string; local?: Message["local"] };
  */
 const sending = (m: Timed) => (m.local === "pending" ? 1 : 0);
 
-const byTime = (a: Timed, b: Timed) =>
+export const byTime = (a: Timed, b: Timed) =>
   sending(a) - sending(b) ||
   (a.createdAt === b.createdAt ? a.id.localeCompare(b.id) : a.createdAt < b.createdAt ? -1 : 1);
 

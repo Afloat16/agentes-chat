@@ -50,6 +50,7 @@ import { secretRequestOf } from "@agenteschat/client/lib/secret-requests";
 import { shownReceipts } from "@agenteschat/client/lib/shown-receipts";
 import type { TableColumnKind } from "@agenteschat/client/lib/table";
 import type { TalkNotice } from "@agenteschat/client/lib/talk-line";
+import { byTime } from "@agenteschat/client/lib/timeline";
 import { usagePauseCardOf } from "@agenteschat/client/lib/usage-pause";
 import { sameByline } from "@agenteschat/client/lib/via";
 import { voiceOf } from "@agenteschat/client/lib/voice";
@@ -301,9 +302,6 @@ export const eventRowFrame = (gap: number, kind: EventLineView["kind"] = "notice
 
 // ── Timeline ─────────────────────────────────────────────────────────────────
 
-const byTime = (a: Pick<Message, "createdAt" | "id">, b: Pick<Message, "createdAt" | "id">) =>
-  a.createdAt === b.createdAt ? a.id.localeCompare(b.id) : a.createdAt < b.createdAt ? -1 : 1;
-
 /** Top-level messages plus loaded thread replies (agents answer inside the thread of the message that called them). */
 /**
  * The messages of older pages with their pin as the pins list says (`pins`, once loaded). Those pages live in the
@@ -323,11 +321,11 @@ export function pinnedAsListed(older: Message[], pins: readonly { messageId: str
 }
 
 /**
- * Messages oldest first (by time, then id): the same array when they already are, as a conversation's list always is
- * (`mergeTimeline`), else a sorted copy. ISO times order as plain strings, so `<` sorts them, never the locale's
- * collation over every pair of a whole conversation at each message.
+ * Messages oldest first (`byTime`, mine on their way last): the same array when they already are, as a conversation's
+ * list always is (`mergeTimeline`), else a sorted copy. ISO times order as plain strings, so `<` sorts them, never the
+ * locale's collation over every pair of a whole conversation at each message.
  */
-export function inTimeOrder<T extends Pick<Message, "createdAt" | "id">>(list: T[]): T[] {
+export function inTimeOrder<T extends Pick<Message, "createdAt" | "id" | "local">>(list: T[]): T[] {
   for (let i = 1; i < list.length; i++) {
     if (byTime(list[i - 1] as T, list[i] as T) > 0) return [...list].sort(byTime);
   }

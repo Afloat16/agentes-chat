@@ -95,12 +95,11 @@ describe("a drawn screen gives a test what a finger gets", () => {
 });
 
 test("what the app takes from the phone and nothing stands in for can be imported, and fails by its name when used", async () => {
-  const { File, FileMode } = await import("expo-file-system");
-  const { getDocumentAsync } = await import("expo-document-picker");
+  const { FileMode } = await import("expo-file-system");
+  const { launchImageLibraryAsync } = await import("expo-image-picker");
   for (const [name, use] of [
-    ["File", () => new File("a.txt")],
     ["FileMode", () => FileMode.ReadOnly],
-    ["getDocumentAsync", () => getDocumentAsync()],
+    ["launchImageLibraryAsync", () => launchImageLibraryAsync()],
   ] as const)
     expect(use).toThrow(`"${name}" has no stand-in. Add one to apps/mobile/test/native.tsx`);
 });

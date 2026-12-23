@@ -25,7 +25,6 @@ import {
   receiptShows,
 } from "../../src/features/chat/agent-receipts";
 import { endsOnNoAiCard, noAiBanner } from "../../src/features/chat/no-ai-banner";
-import { chatScreenSource } from "./chat-screen-source";
 import { message, translator } from "./fixtures";
 
 const routed = (
@@ -602,30 +601,6 @@ describe("the no-AI banner above the box", () => {
       meta: { noAi: { agentId: "lodi", standIn: { via: "Acme OpenAI", plan: "Claude Max", why: "needsComputer" } } },
     });
     expect(endsOnNoAiCard([message({ id: "m" }), line])).toBe(false);
-  });
-});
-
-describe("a receipt never adds a line to its row", () => {
-  const src = (path: string) => readFileSync(join(import.meta.dir, "..", "..", "src", path), "utf8");
-  const num = (text: string, pattern: RegExp) => Number(pattern.exec(text)?.[1]);
-
-  test("the mark stands in a line the row already keeps: after the time under my turn, at the end of a name line", () => {
-    const row = src("features/chat/MessageRow.tsx");
-    const marks = src("features/chat/AgentReceipts.tsx");
-    // The time's line fits the mark even at the smallest type size. Larger captions can grow past it.
-    expect(num(marks, /mark: \{[^}]*height: (\d+)/)).toBe(num(row, /meTime: \{[^}]*minHeight: (\d+)/));
-    const line = row.slice(row.indexOf("<View style={[styles.meTime, "));
-    expect(line.indexOf("when.time(m.createdAt)")).toBeLessThan(line.indexOf("<ReceiptMark message={m} mine"));
-    expect(line).toContain("<ReceiptMark message={m} mine receipt={receipt} seenBy={seenBy} />");
-    // Every bubble of mine keeps the conversation's one shape, its top right cut, wherever it stands in the run.
-    expect(row).toMatch(/import \{[^}]*\bMY_BUBBLE_CORNERS\b[^}]*\} from "\.\.\/shared\/bubble-part";/);
-    // Someone else's: absolutely placed in room their name line always keeps, so a mark that comes wraps nothing.
-    expect(row).toContain('m.author.type === "person" && !inBubble && !compact && styles.whoRoom');
-    expect(row).toMatch(/whoMark: \{ position: "absolute"/);
-    expect(num(row, /whoRoom: \{ paddingRight: (\d+) \}/)).toBeGreaterThanOrEqual(16 + 4 + 12);
-    // No line of its own: neither the steer line under my bubble nor "Visto" under the list's row.
-    expect(row).not.toContain("SteerLine");
-    expect(chatScreenSource()).not.toContain('t("mobile.chat.seen")');
   });
 });
 

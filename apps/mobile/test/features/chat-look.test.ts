@@ -22,7 +22,6 @@ import {
 import { voiceTones } from "../../src/features/voice/logic";
 import { appColors } from "../../src/ui/palette";
 import { typeScale } from "../../src/ui/type-scale";
-import { chatScreenSource } from "./chat-screen-source";
 
 const read = (rel: string) => Bun.file(new URL(`../../src/features/${rel}`, import.meta.url).pathname).text();
 
@@ -76,39 +75,6 @@ describe("the rows follow the same choice as the web", () => {
     expect(showBubbleAuthor(false, false)).toBe(false);
     expect(showBubbleAuthor(false, true)).toBe(true);
     expect(showBubbleAuthor(true, false)).toBe(true);
-  });
-
-  test("opening at the last read message goes to the line, once, with no glide", async () => {
-    const chat = chatScreenSource();
-    expect(chat).toContain("firstUnreadId(list, openFrom.at, meId)");
-    expect(chat).toContain("void openAtLine(key).then(() => {");
-    // The "Novas" line itself, at the top of the room under the bar: sent to the list's top as it was, it landed
-    // behind the bar, the line and the first new message hidden.
-    expect(chat).toContain("const line = list?.getState().indexByKey(DIVIDER_KEY);");
-    expect(chat).toContain("const viewOffset = band.current.top + BAND_GAP;");
-    expect(chat).toContain(
-      "void list.scrollToIndex({ index, animated: false, viewPosition: 0, viewOffset }).finally(landed);",
-    );
-    expect(chat).toContain("band.current = { top: hasPin ? 0 : headerHeight, lift };");
-    // The list shows once it is there, never its end first, and with the rows that load beside the messages (the
-    // threads' links, the agents' questions) already in: none grows under the person. Those two hold it at most
-    // `ROWS_WAIT_MS` once the messages are in; its fallback still shows it. Messages already on the phone show at once,
-    // never held behind those two reads.
-    expect(chat).toContain("onReady={onListReady}");
-    expect(chat).toMatch(
-      /if \(\s*listReady\.current &&\s*atReadDone\.current &&\s*!goingToLine\.current &&\s*\(rowsCompleteRef\.current \|\| rowsWaitOver\.current\)\s*\)\s*revealList\(\);/,
-    );
-    expect(chat).toContain("const ROWS_WAIT_MS = 200;");
-    expect(chat).toMatch(
-      /rowsWaitOver\.current = true;\s*if \(PERF_BENCH\) markChatOpening\("rowsWaitOver"\);\s*revealOpened\(\);\s*\}, ROWS_WAIT_MS\);/,
-    );
-    expect(chat).toMatch(
-      /const rowsComplete =\s*openedOnPhone \|\| \(\(isThread \|\| !readable \|\| channelThreads\.isFetched\) && consultations\.isFetched\);/,
-    );
-    expect(chat).toContain("const timer = setTimeout(revealLate, SHOW_LIST_MS);");
-    expect(chat).toMatch(/const revealLate = useCallback\(\(\) => \{[^}]*revealList\(\);\s*\}, \[revealList\]\);/);
-    // Never over a message the screen was asked to open at, nor when asked for its end (`unreadOnOpening`).
-    expect(chat).toContain("readFrom.current = opensAtLastRead(org?.chatPrefs, unreadAtOpening)");
   });
 
   test("a DM whose sides say who spoke has no face: its bodies and quiet rows start at the rows' own padding", () => {

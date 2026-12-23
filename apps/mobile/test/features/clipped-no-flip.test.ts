@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { clippedHeight, LONG_MESSAGE } from "@agenteschat/client/lib/message-length";
 import { keptHeightAfter, PAST_RULE } from "../../src/features/chat/kept-sizes";
-
-const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 
 /**
  * A long paragraph in `ClippedMessage`, as React Native lays it out: a text reads no taller than the room its box
@@ -34,12 +30,6 @@ describe("a long message near the rule never flips between folded and whole", ()
     expect(keptHeightAfter(400, 400, false)).toBeNull();
     expect(keptHeightAfter(400, Number.NaN, false)).toBeNull();
   });
-
-  test("the row keeps what the rule decides", () => {
-    const clip = src("features/chat/ClippedMessage.tsx");
-    expect(clip).toContain("const folded = shows !== null || unmeasured;");
-    expect(clip).toContain("const next = keptHeightAfter(height, e.nativeEvent.layout.height, folded);");
-  });
 });
 
 describe("a long paragraph is cut from its first measure, never drawn whole on the way", () => {
@@ -48,18 +38,5 @@ describe("a long paragraph is cut from its first measure, never drawn whole on t
     expect(PAST_RULE).toBeGreaterThan(0);
     expect(Math.max(...drawn)).toBe(LONG_MESSAGE.over + PAST_RULE);
     expect(drawn.slice(1).every((h) => h === LONG_MESSAGE.shows)).toBe(true);
-  });
-});
-
-describe("a live block with one long text never flips between cut and whole", () => {
-  test("the block keeps what the rule decides, its cap past the card and no cap once opened", () => {
-    const spec = src("features/blocks/SpecBlock.tsx");
-    expect(spec).toContain("const capped = !screen && !open && (tall || height === 0);");
-    expect(spec).toContain("<View style={capped ? (tall ? styles.cut : styles.unmeasured) : undefined}>");
-    expect(spec).toContain(
-      "const next = keptHeightAfter(height, Math.ceil(e.nativeEvent.layout.height), capped, INLINE_HEIGHT);",
-    );
-    expect(spec).toContain('cut: { height: INLINE_HEIGHT, overflow: "hidden" },');
-    expect(spec).toContain('unmeasured: { maxHeight: INLINE_HEIGHT + PAST_RULE, overflow: "hidden" },');
   });
 });

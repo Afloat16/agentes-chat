@@ -7,7 +7,6 @@ import {
   readingPlace,
   takeHandedPlace,
 } from "../../src/features/chat/reading-place";
-import { chatScreenPiece } from "./chat-screen-source";
 
 /*
  * Opening or closing an iPhone Duo moves the conversation between the split's pane and a pushed screen (ADR 0212):
@@ -54,17 +53,5 @@ describe("the place a conversation is read at", () => {
 
   test("with no screen of that conversation mounted, no place to read", () => {
     expect(readingPlace(placeKey("c-none", null), 0)).toBeNull();
-  });
-});
-
-describe("the conversation screen hands its place over (ADR 0212)", () => {
-  test("the landing on an unread thread's root is quiet: a root the conversation never draws says nothing", () => {
-    const actions = chatScreenPiece("useConversationActions.tsx");
-    expect(actions).toMatch(
-      /const seekQuietly = useCallback\(\(messageId: string\) => \{\s*quietSeek\.current = messageId;/,
-    );
-    expect(chatScreenPiece("ChatList.tsx")).toMatch(
-      /unreadThreadRootId\([\s\S]*?if \(!root\) return;[\s\S]*?seekQuietly\(root\);/,
-    );
   });
 });

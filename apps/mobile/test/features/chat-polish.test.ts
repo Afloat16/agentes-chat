@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { dayInView } from "../../src/features/chat/logic";
 import { toastToneOf } from "../../src/ui/palette";
-import { chatScreenSource } from "./chat-screen-source";
 import { message } from "./fixtures";
 
 const src = (file: string) => readFileSync(join(import.meta.dir, "../../src", file), "utf8");
@@ -55,17 +54,5 @@ describe("toasts carry their tone in the icon", () => {
     expect(toastToneOf("check")).toBe("success");
     expect(toastToneOf("copy")).toBe("neutral");
     expect(src("ui/Toast.tsx")).toContain("item.tone ?? toastToneOf(item.icon)");
-  });
-});
-
-describe("going to a message", () => {
-  test("not shown after its page was read, it waits for a cached page refreshing before saying it's gone", () => {
-    const screen = chatScreenSource();
-    const refresh = screen.indexOf("if (!seekRefreshing) missing();");
-    expect(refresh).toBeGreaterThan(0);
-    expect(screen.lastIndexOf("if (around?.id === seek && around.done) {", refresh)).toBeGreaterThan(0);
-    // In a thread too, once the conversation's own page has none of it.
-    expect(screen.indexOf("if (seekRefreshing) return;", refresh)).toBeGreaterThan(refresh);
-    expect(screen).toContain("const seekRefreshing = isThread ? threadMessages.isFetching : top.isFetching;");
   });
 });

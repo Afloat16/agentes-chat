@@ -27,18 +27,6 @@ test("a conversation opens with the dock's room known before the list places its
   expect(chat).toContain("ref={attachList}");
 });
 
-test("opening at its latest message, the list shows only once it sits at its end", () => {
-  // Already at its end as it says it is placed: it shows at once. Not yet: three times over two frames, then the fade
-  // (the list says it is placed a frame before iOS's last adjustment, Legend List #600).
-  expect(chat).toMatch(/if \(typeof gap === "number" && Math\.abs\(gap\) < 1\) \{\s*show\(\);\s*return;\s*\}/);
-  expect(chat).toMatch(
-    /if \(!opensAtEnd\.current\) \{\s*show\(\);\s*return;\s*\}[\s\S]{0,1500}void listRef\.current\?\.scrollToEnd\(\{ animated: false \}\);\s*requestAnimationFrame\(\(\) => \{\s*(?:if \(PERF_BENCH\) endGap\("endGap1"\);\s*)?void listRef\.current\?\.scrollToEnd\(\{ animated: false \}\);\s*requestAnimationFrame\(\(\) => \{\s*(?:if \(PERF_BENCH\) endGap\("endGap2"\);\s*)?void listRef\.current\?\.scrollToEnd\(\{ animated: false \}\);\s*show\(\);/,
-  );
-  // Once: the fallback timer and the list's own word don't place it twice.
-  expect(chat).toMatch(/if \(revealing\.current\) return;\s*revealing\.current = true;/);
-  expect(chat).toContain("opensAtEnd.current = openFrom === null && !focusId;");
-});
-
 test("placed messages are fully visible during a push and with reduced motion", () => {
   expect(listRevealMs(scrollMotion(false), true)).toBe(0);
   expect(listRevealMs(scrollMotion(false), false)).toBe(80);

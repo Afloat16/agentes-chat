@@ -53,34 +53,6 @@ describe("a pull to the left shows the times", () => {
     expect(giveWay(20, 298, null, 24)).toBe(0);
     expect(row).toContain('me: { paddingLeft: 64, paddingRight: BUBBLES_EDGE, alignItems: "flex-end" },');
   });
-
-  test("a bubble with words holds its time and mark after them; the pull shows them beside a card, a file, a voice", () => {
-    const row = src("features/chat/MessageRow.tsx");
-    expect(row).toContain("<View style={styles.stamp}>");
-    expect(row).not.toContain("bubbleLine");
-    // Mine without words in it slides over with the pull; its time and what became of it come in at the edge.
-    expect(row).toContain("<SwipeSlide on={bubbled && !stamped} style={styles.meSlide}>");
-    expect(row).toContain("<ReceiptMark message={m} mine receipt={receipt} seenBy={seenBy} />\n        </SwipeTime>");
-    // Someone else's has its time there too, and gives way, face and body together, only when too wide.
-    expect(row).toMatch(/\{\(hasBubble && !stamped\) \|\| compact \? \(\s+<SwipeTime>/);
-    expect(row).toContain("<View onLayout={inBubble ? lane.onArea : undefined}>");
-    expect(row).toContain("lane.onBubble?.(e);");
-    // Face and body move as one (`RowLanes`): giving way in bubbles while the row is a bubble, sliding in compact, and
-    // no style on the UI thread in the looks that hold their time.
-    expect(row).toContain('move={bubbled && !stamped ? "giveWay" : compact ? "slide" : null}');
-    expect(row).toContain("bodyStyle={[styles.body, { gap: rhythm.part }]}");
-    const lanes = src("features/chat/swipe-time.tsx");
-    expect(lanes).toContain("const moved = bubble ? giveWay.style : undefined;");
-    expect(lanes).toContain('children(bubble === "text" ? giveWay : STILL_LANE)');
-    expect(lanes).toContain("<Animated.View style={[bodyStyle, slide]}>{children(STILL_LANE)}</Animated.View>");
-    expect(lanes).toContain("<View style={bodyStyle}>{children(STILL_LANE)}</View>");
-    // A row that isn't a bubble or compact, or one of mine, mounts none of the pull's styles.
-    expect(row).not.toContain("useGiveWay(");
-    expect(row).not.toContain("useSwipeSlide(");
-    expect(lanes).toContain("return on && slide ? (");
-    expect(lanes).toContain("const motion = usePullStyles(pull);");
-    expect(lanes).toContain("const shown = useContext(PullStyles)?.shown;");
-  });
 });
 
 describe("a bubble's time after its words", () => {

@@ -78,7 +78,6 @@ import {
   withOpacity,
 } from "../../src/features/chat/turn";
 import { pacedClock } from "../../src/features/shared/logic";
-import { chatScreenSource } from "./chat-screen-source";
 import { at, message, translator } from "./fixtures";
 
 /** A screen's source, for the wiring a test can't render (React Native). */
@@ -583,24 +582,6 @@ describe("working line", () => {
     const both = workingEntries([ada, atlas], [], name);
     expect(awayRun(both, [ada, atlas])).toBeUndefined();
     expect(lineStops(both, [ada, atlas], () => true)).toEqual([]);
-    // The step takes its own width, so its time follows the words instead of floating after a fixed gap; short of room
-    // it gives way first. The name keeps its width on one line (up to half the line, then "…"): a share of the step's
-    // shrinking wrapped it onto a second line and back as the step turned.
-    const lines = await source("features/chat/LiveRows.tsx");
-    expect(lines).toContain("barStep: { flexShrink: 1000, minWidth: 0 },");
-    expect(lines).toContain('awayName: { flexShrink: 0, maxWidth: "50%" },');
-    const away = lines.slice(lines.indexOf("function AwayStep("), lines.indexOf("const TURN"));
-    expect(away.slice(0, away.indexOf("{name}"))).toContain("numberOfLines={1}");
-    // No "Ver": no row to go back to while it works. "Parar", the word, is the one stop: the composer keeps only its send.
-    const line = lines.slice(lines.indexOf("export function WorkingLine("), lines.indexOf("type LinePiece"));
-    expect(line).not.toContain("seeable");
-    expect(line).toContain("const stopHere = stop?.runs ?? [];");
-    expect(line).toContain(
-      '<LineStop runs={stopHere} onStop={stop.onStop} place="word" variant={talk ? "small" : LINE_VARIANT} />',
-    );
-    const screen = chatScreenSource();
-    expect(screen).toContain("const busy = busyRuns.length > 0;");
-    expect(screen).toContain("const working = useMemo<ComposerWorking | null>(() => (busy ? {} : null), [busy]);");
   });
 
   test("Parar: real runs at work, also while they write (not a guess, not one waiting)", () => {
@@ -1543,42 +1524,6 @@ describe("reading a conversation", () => {
   test("a thread view marks only its thread read, never its channel", () => {
     expect(readMark("c1", "t1")).toEqual({ kind: "thread", id: "t1" });
     expect(readMark("c1", null)).toEqual({ kind: "channel", id: "c1" });
-  });
-
-  // The mark is its own piece (`ReadMark`): its requests' states and the threads' replies redraw it, not the screen.
-  const readMarkOf = (screen: string) =>
-    screen.slice(
-      screen.indexOf("const ReadMark = memo("),
-      screen.indexOf("return null;", screen.indexOf("const ReadMark")),
-    );
-
-  test("only the screen in view reads: under another screen or with the app in the background nothing is marked, and coming back marks it", async () => {
-    const screen = chatScreenSource();
-    const reading = readMarkOf(screen);
-    // The screen's focus is read once, before "Novas" (which goes when the screen is left), and handed to the mark.
-    expect(screen.match(/const focused = useIsFocused\(\);/g)).toHaveLength(1);
-    expect(screen.indexOf("const focused = useIsFocused();")).toBeLessThan(
-      screen.indexOf("const peeking = useIsPreview();"),
-    );
-    expect(screen).toMatch(/<ReadMark[^>]*peeking=\{peeking\}\s*focused=\{focused\}/);
-    expect(reading).toContain("const inFront = useAppActive();");
-    expect(reading).toContain("if (peeking || !focused || !inFront || !member || !postedNow) return;");
-    // Both are among what the effect runs again on: back on the screen, or back in the app, it reads.
-    const again = reading.slice(reading.lastIndexOf("}, ["));
-    expect(again).toContain("focused, inFront,");
-    // In front means the app's state is "active", and it follows every change of it: a glance away (the notification
-    // shade) marks nothing either, unlike the socket that stays through it (test/app-active.test.ts).
-    const active = await source("lib/useAppActive.ts");
-    expect(active).toContain('useState(AppState.currentState === "active")');
-    expect(active).toContain("export function useAppActive(inactiveGraceMs = 0)");
-    expect(active).toContain('else listener(s === "active");');
-  });
-
-  test("a reply in one of the conversation's threads marks it read again", async () => {
-    const screen = chatScreenSource();
-    const reading = readMarkOf(screen);
-    expect(reading).toContain("const threadReplies = useThreadActivity(orgId, channelId);");
-    expect(reading.slice(reading.lastIndexOf("}, ["))).toContain("postedNow, threadReplies]);");
   });
 });
 
