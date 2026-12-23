@@ -360,7 +360,7 @@ export function chatRoutes(deps: AppDeps) {
       security,
       summary: "A message link's pill: where the message is and who wrote it, never its text",
       description:
-        "404 for a message the viewer can't see: a private channel they can't see, a DM they aren't in, a deleted message. `name` is the channel's, or for a DM who else is in it. `threadId`: the thread a reply is in, else null.",
+        "404 for a message the viewer can't see: a private channel they can't see, a DM they aren't in, a file they can't read, a task they can't see, a deleted message. `name` is the channel's, for a DM who else is in it, for a file's or a task's conversation its title. `threadId`: the thread a reply is in, else null; a file's or a task's message always has one.",
       request: { params: OrgParams.extend({ messageId: z.uuid() }) },
       responses: {
         200: json(
@@ -368,7 +368,7 @@ export function chatRoutes(deps: AppDeps) {
             id: z.uuid(),
             channelId: z.uuid(),
             threadId: z.uuid().nullable(),
-            kind: z.enum(["channel", "dm"]),
+            kind: z.enum(["channel", "dm", "file", "task"]),
             name: z.string(),
             author: z.string(),
           }),
@@ -410,7 +410,7 @@ export function chatRoutes(deps: AppDeps) {
                 id: z.uuid(),
                 channelId: z.uuid(),
                 threadId: z.uuid().nullable(),
-                kind: z.enum(["channel", "dm"]),
+                kind: z.enum(["channel", "dm", "file", "task"]),
                 name: z.string(),
                 author: z.string(),
               }),

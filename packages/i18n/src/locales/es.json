@@ -5286,6 +5286,7 @@
     "label": "Mensaje de {{author}} en #{{name}}",
     "threadLabel": "Mensaje de {{author}} en un hilo de #{{name}}",
     "dmLabel": "Mensaje de {{author}} en el MD con {{name}}",
+    "conversationLabel": "Mensaje de {{author}} en la conversación de {{name}}",
     "noAccess": "Mensaje sin acceso"
   },
   "linkPills": {
@@ -5960,6 +5961,9 @@
     },
     "waitingFor": "Esperando a {{name}}",
     "waitingAdmin": "Esperando a un admin",
+    "askerOnly": "Solo {{name}} puede decidir: el agente usa el acceso de quien lo pidió",
+    "askForMe": "Pedírmelo a mí",
+    "askForMeBody": "@{{handle}} pídeme a mí que decida “{{title}}”",
     "reasonLine": "Motivo: {{reason}}",
     "origin": {
       "routine": "Lo pidió la rutina «{{name}}» mientras nadie miraba",
@@ -25183,6 +25187,8 @@
     "noPreview": "Descarga el archivo para abrirlo en tu dispositivo.",
     "permission": "Cualquiera podrá abrir «{{name}}» sin iniciar sesión durante {{minutes}} min. Archivos incluidos · {{total}}",
     "permissionPeriod": "{{duration}} · Cualquiera podrá abrir «{{name}}» sin iniciar sesión. Archivos incluidos · {{total}}",
+    "permissionOne": "Cualquiera podrá abrir «{{name}}» sin iniciar sesión durante {{minutes}} min.",
+    "permissionPeriodOne": "{{duration}} · Cualquiera podrá abrir «{{name}}» sin iniciar sesión.",
     "replace": "Se sustituirá el enlace actual."
   },
   "share": {

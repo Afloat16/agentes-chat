@@ -4928,6 +4928,7 @@
     "label": "{{author}} 在 #{{name}} 的消息",
     "threadLabel": "{{author}} 在 #{{name}} 话题中的消息",
     "dmLabel": "{{author}} 在与 {{name}} 的私信中的消息",
+    "conversationLabel": "{{author}} 在 {{name}} 的对话中的消息",
     "noAccess": "无权查看的消息"
   },
   "linkPills": {
@@ -5557,6 +5558,9 @@
     },
     "waitingFor": "等待 {{name}}",
     "waitingAdmin": "等待管理员",
+    "askerOnly": "只有 {{name}} 能决定：智能体使用的是发起人的访问权限",
+    "askForMe": "改为问我",
+    "askForMeBody": "@{{handle}} 请改为让我来决定“{{title}}”",
     "reasonLine": "原因：{{reason}}",
     "origin": {
       "routine": "由例行工作“{{name}}”在无人值守时发起",
@@ -23935,6 +23939,8 @@
     "noPreview": "请下载文件以在设备上打开。",
     "permission": "任何人均可在 {{minutes}} 分钟内免登录打开“{{name}}”。包含文件 · {{total}} 个",
     "permissionPeriod": "{{duration}} · 任何人均可免登录打开“{{name}}”。包含文件 · {{total}} 个",
+    "permissionOne": "任何人均可在 {{minutes}} 分钟内免登录打开“{{name}}”。",
+    "permissionPeriodOne": "{{duration}} · 任何人均可免登录打开“{{name}}”。",
     "replace": "这会替换现有链接。"
   },
   "share": {

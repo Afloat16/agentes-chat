@@ -4946,6 +4946,7 @@
     "label": "Pesan dari {{author}} di #{{name}}",
     "threadLabel": "Pesan dari {{author}} di utas #{{name}}",
     "dmLabel": "Pesan dari {{author}} di DM dengan {{name}}",
+    "conversationLabel": "Pesan dari {{author}} di percakapan {{name}}",
     "noAccess": "Pesan tanpa akses"
   },
   "linkPills": {
@@ -5576,6 +5577,9 @@
     },
     "waitingFor": "Menunggu {{name}}",
     "waitingAdmin": "Menunggu admin",
+    "askerOnly": "Hanya {{name}} yang bisa memutuskan: agen memakai akses orang yang meminta",
+    "askForMe": "Minta ke saya",
+    "askForMeBody": "@{{handle}} minta saya saja untuk memutuskan “{{title}}”",
     "reasonLine": "Alasan: {{reason}}",
     "origin": {
       "routine": "Diminta oleh rutinitas “{{name}}” saat tidak ada yang memantau",
@@ -23854,6 +23858,8 @@
     "noPreview": "Unduh file untuk membukanya di perangkat Anda.",
     "permission": "Siapa pun bisa membuka “{{name}}” tanpa masuk selama {{minutes}} menit. File yang disertakan · {{total}}",
     "permissionPeriod": "{{duration}} · Siapa pun bisa membuka “{{name}}” tanpa masuk. File yang disertakan · {{total}}",
+    "permissionOne": "Siapa pun bisa membuka “{{name}}” tanpa masuk selama {{minutes}} menit.",
+    "permissionPeriodOne": "{{duration}} · Siapa pun bisa membuka “{{name}}” tanpa masuk.",
     "replace": "Tautan saat ini akan diganti."
   },
   "share": {

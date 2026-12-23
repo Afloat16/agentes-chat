@@ -4927,6 +4927,7 @@
     "label": "#{{name}}의 {{author}} 메시지",
     "threadLabel": "#{{name}} 스레드의 {{author}} 메시지",
     "dmLabel": "{{name}}과(와)의 DM에 있는 {{author}} 메시지",
+    "conversationLabel": "{{name}} 대화에 있는 {{author}} 메시지",
     "noAccess": "볼 수 없는 메시지"
   },
   "linkPills": {
@@ -5557,6 +5558,9 @@
     },
     "waitingFor": "{{name}}님 대기 중",
     "waitingAdmin": "관리자 대기 중",
+    "askerOnly": "{{name}}님만 결정할 수 있어요: 에이전트가 요청한 사람의 접근 권한을 써요",
+    "askForMe": "나에게 요청하기",
+    "askForMeBody": "@{{handle}} “{{title}}” 결정은 저에게 요청해 주세요",
     "reasonLine": "이유: {{reason}}",
     "origin": {
       "routine": "아무도 보고 있지 않을 때 루틴 “{{name}}”이(가) 요청함",
@@ -23744,6 +23748,8 @@
     "noPreview": "파일을 다운로드하여 기기에서 여세요.",
     "permission": "누구나 {{minutes}}분 동안 로그인 없이 ‘{{name}}’을 열 수 있습니다. 포함된 파일 · {{total}}개",
     "permissionPeriod": "{{duration}} · 누구나 로그인 없이 ‘{{name}}’을 열 수 있습니다. 포함된 파일 · {{total}}개",
+    "permissionOne": "누구나 {{minutes}}분 동안 로그인 없이 ‘{{name}}’을 열 수 있습니다.",
+    "permissionPeriodOne": "{{duration}} · 누구나 로그인 없이 ‘{{name}}’을 열 수 있습니다.",
     "replace": "현재 링크를 대체합니다."
   },
   "share": {

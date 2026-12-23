@@ -1,6 +1,5 @@
 import type { Agent, Approval, ConnectorDef } from "@agenteschat/client";
 import {
-  sendHelpers,
   useApprovals,
   useApprovalsDeciding,
   useCatalog,
@@ -8,7 +7,6 @@ import {
   useCustomServers,
   useDecideApproval,
   useDecideApprovals,
-  usePostMessage,
   useRoutineZone,
   useRun,
   useRunApprovalNow,
@@ -82,7 +80,7 @@ import {
 } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
-import { ApprovalTriggerQuote, ApprovalWarningLine, useApprovalGlance } from "@/components/ApprovalAsk";
+import { ApprovalTriggerQuote, ApprovalWarningLine, AskAgentButton, useApprovalGlance } from "@/components/ApprovalAsk";
 import {
   AheadLine,
   ApprovalMore,
@@ -1221,30 +1219,15 @@ function PhaseMark({ approval }: { approval: Approval }) {
 /** Expired: ask the agent, in the same conversation, to ask again if it still makes sense. */
 function AskAgain({ approval, agent }: { approval: Approval; agent: Agent | undefined }) {
   const { t } = useTranslation();
-  const { org, me } = useOrg();
-  const toast = useToast();
-  const post = usePostMessage(org.id, approval.channelId, {
-    me: { id: me.user.id },
-    mentioned: () => [approval.agentId],
-    onSent: () => toast.show(t("approvals.againSent"), "info"),
-  });
   if (!agent) return null;
   return (
-    <Button
-      size="sm"
+    <AskAgentButton
+      approval={approval}
       icon="repeat"
-      loading={post.isPending}
-      disabled={post.isPending || post.isSuccess}
-      onClick={(e) => {
-        e.stopPropagation();
-        sendHelpers(post).send(
-          t("approvals.againBody", { handle: agent.handle, title: approvalTitle(t, approval) }),
-          approval.threadId,
-        );
-      }}
+      body={t("approvals.againBody", { handle: agent.handle, title: approvalTitle(t, approval) })}
     >
       {t("approvals.again")}
-    </Button>
+    </AskAgentButton>
   );
 }
 

@@ -287,6 +287,7 @@ export function RequestCard({
   label,
   mine: waitsOnMe,
   waitingFor,
+  waitsAct,
   who: whoProp,
   asker,
   source,
@@ -327,6 +328,8 @@ export function RequestCard({
   mine: boolean;
   /** Who it waits for when it isn't the viewer. */
   waitingFor?: string;
+  /** A quiet action for the viewer who doesn't decide (Pedir para mim): in a conversation it ends `waitingFor`'s line. */
+  waitsAct?: ReactNode;
   /** Who asks, before the kind ("Ada · Pergunta"), where the card stands away from its conversation. */
   who?: ReactNode;
   /** Another agent than the conversation's own asks here (work handed to it): "Atlas asks you". */
@@ -445,16 +448,18 @@ export function RequestCard({
   };
   // Someone else decides. In chat, their names have undivided space below the request.
   const waitsOnOther = !mine && !ended && Boolean(waitingFor);
+  const waitsLine = inChat && waitsOnOther;
+  const acts = actions ?? (waitsLine ? undefined : waitsAct);
   // Decided, how it ended takes the buttons' place: one line in its state's color.
   const foot = answer ? (
     <RequestResult answer={answer} />
   ) : (
-    (actions || end) && (
+    (acts || end) && (
       <div className="rq__foot ac-tailrow">
         {/* An agent asking a person: its main action the kit's own, the others plates of the card's well, side by side
             (request-card.css). */}
         <ButtonTint ink={ASKS.has(kind)} color={null}>
-          {actions}
+          {acts}
           {end && <span className="rq__end ac-tail">{end}</span>}
         </ButtonTint>
       </div>
@@ -600,7 +605,12 @@ export function RequestCard({
         </div>
       )}
       {heading && why}
-      {inChat && waiting && <div className="rq__waits">{waiting}</div>}
+      {waitsLine && waiting && (
+        <div className="rq__waits ac-tailrow">
+          <span>{waiting}</span>
+          {waitsAct && <span className="ac-tail">{waitsAct}</span>}
+        </div>
+      )}
       {preview && !(open && details) && <div className="rq__preview">{preview}</div>}
       {elsewhere?.links}
       {opens && !inChat && (

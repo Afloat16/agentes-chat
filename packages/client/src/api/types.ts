@@ -1936,10 +1936,10 @@ export interface ChannelInput {
 export interface MessageCard {
   id: string;
   channelId: string;
-  /** The thread a reply is in; null for any other message. */
+  /** The thread a reply is in; null for any other message. A file's or a task's conversation: always its thread. */
   threadId: string | null;
-  kind: "channel" | "dm";
-  /** The channel's name, or who else is in the DM. */
+  kind: "channel" | "dm" | "file" | "task";
+  /** The channel's name, who else is in the DM, or the file's or task's title. */
   name: string;
   author: string;
 }
@@ -2916,9 +2916,16 @@ export interface Approval {
   canRunNow?: boolean;
   /**
    * Asked with `request_approval` (ADR 0126): who decides, in words ("Diretoria"), and whose request it was, who
-   * decides it only as an approver by role (`requesterDecides`). Null or absent: any other approval.
+   * decides it only as an approver by role (`requesterDecides`). `askerOnly`: the action uses the access of whose
+   * request it was (a public link to their file), so only they decide it and someone else asks the agent to ask them;
+   * absent from older servers. Null or absent: any other approval.
    */
-  approvers?: { label: string; requestedByUserId: string | null; requesterDecides: boolean } | null;
+  approvers?: {
+    label: string;
+    requestedByUserId: string | null;
+    requesterDecides: boolean;
+    askerOnly?: boolean;
+  } | null;
 }
 
 /** A kind of call the agent runs without asking, approved for good by someone who decides its approvals. */

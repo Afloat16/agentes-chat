@@ -4,6 +4,7 @@ import {
   codingAppLabel,
   codingThreadLink,
   type FileConversation,
+  sendHelpers,
   type ThreadInfo,
   useApi,
   useApprovals,
@@ -11,6 +12,7 @@ import {
   useCodingTask,
   useDecideApproval,
   useDecideApprovals,
+  usePostMessage,
   usePrefetchConversation,
   useRoutineZone,
 } from "@agenteschat/client";
@@ -32,7 +34,12 @@ import {
 } from "@agenteschat/client/lib/approval-card";
 import { aheadPhase, approvalEndedAt, type PlanAsk, planAskOf } from "@agenteschat/client/lib/approval-kind";
 import { approvalWords } from "@agenteschat/client/lib/approval-origin";
-import { approvalGroupWaitsFor, approvalWaitsFor, decisionOutcome } from "@agenteschat/client/lib/approval-words";
+import {
+  approvalGroupWaitsFor,
+  approvalWaitsFor,
+  asksAnotherAsker,
+  decisionOutcome,
+} from "@agenteschat/client/lib/approval-words";
 import { firstName, joinNames, nextLabel, whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { MAX_MESSAGE_LENGTH } from "@agenteschat/client/lib/message-length";
@@ -207,6 +214,7 @@ function ApprovalGroupAsk({ items }: { items: Approval[] }) {
   const all = useDecideApprovals(orgId);
   const known = useApprovals(orgId).data;
   const rhythm = useRhythm();
+  const meId = useRowMeId();
   const first = items[0];
   const solo = items.length > 0 ? approveAllScope(items).ids : [];
   const lone = solo.length === 1 ? items.find((a) => a.id === solo[0]) : undefined;
@@ -242,6 +250,8 @@ function ApprovalGroupAsk({ items }: { items: Approval[] }) {
   const ownerOf = approvalOwnerOf(first, dir.agentById.get(first.agentId));
   const owner = approvalGroupWaitsFor(items, ownerNameIn(ownerOf, dir.memberById, roles));
   const line = approvalLine(items, known);
+  // Every request still waiting uses the asker's own access and isn't mine: a quiet way to have them asked of me.
+  const askForMe = waiting.every((a) => asksAnotherAsker(a, meId ?? ""));
   const failed = () => toast({ title: t("mobile.app.failed"), icon: "x" });
   const decideMany = (list: string[], decision: "approve" | "refuse") =>
     all.mutate(
@@ -307,6 +317,10 @@ function ApprovalGroupAsk({ items }: { items: Approval[] }) {
         ) : lone ? (
           <AskFoot>
             <LoneDecision approval={lone} name={name} />
+          </AskFoot>
+        ) : askForMe ? (
+          <AskFoot>
+            <AskForMe items={waiting} />
           </AskFoot>
         ) : undefined
       }
@@ -573,8 +587,11 @@ export function ApprovalAsk({
   const more = useApprovalEntries(a, dir.agentById.get(a.agentId)?.name ?? "", () => approve(true));
   // Decided: how it ended, in the buttons' place.
   const answer = useApprovalAnswer(a);
+  // Only its asker decides it, with their own access: a quiet "Ask me instead" under who decides; why, in its details.
+  const meId = useRowMeId();
+  const askForMe = asksAnotherAsker(a, meId ?? "");
   // The waiting line already names who decides. Without a name, explain who can act here.
-  const footShown = !answer && (a.canDecide || !owner);
+  const footShown = !answer && (a.canDecide || !owner || askForMe);
   const plan = planAskOf(a);
   return (
     <AskCard
@@ -597,7 +614,9 @@ export function ApprovalAsk({
       foot={
         footShown ? (
           <AskFoot>
-            {a.canDecide && plan ? (
+            {askForMe ? (
+              <AskForMe items={[a]} />
+            ) : a.canDecide && plan ? (
               <PlanAskButtons approval={a} ask={plan} />
             ) : a.canDecide ? (
               <ApprovalDecision
@@ -619,6 +638,36 @@ export function ApprovalAsk({
           </AskFoot>
         ) : undefined
       }
+    />
+  );
+}
+
+/**
+ * "Pedir para mim" (the web's `AskForMe`), quiet under who decides: the agent asks again in my turn, so the new request
+ * is mine to decide. Why only its asker decides is in the request's details.
+ */
+function AskForMe({ items }: { items: Approval[] }) {
+  const { t, i18n } = useTranslation();
+  const a = items[0] as Approval;
+  const orgId = useOrgId();
+  const toast = useToast();
+  const meId = useRowMeId();
+  const agent = useRowDirectory().agentById.get(a.agentId);
+  const post = usePostMessage(orgId, a.channelId, {
+    me: { id: meId ?? "" },
+    mentioned: () => [a.agentId],
+    onSent: () => toast({ title: t("approvals.againSent"), icon: "check" }),
+  });
+  if (!agent) return null;
+  const title = items.map((r) => approvalHeadline(t, r, i18n.language)).join(", ");
+  const body = t("approval.askForMeBody", { handle: agent.handle, title });
+  return (
+    <Button
+      variant="text"
+      size="sm"
+      label={t("approval.askForMe")}
+      disabled={post.isPending || post.isSuccess}
+      onPress={() => sendHelpers(post).send(body, a.threadId)}
     />
   );
 }

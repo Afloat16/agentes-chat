@@ -87,7 +87,12 @@ test("a member's request goes to the agent's owner, never back to the member, an
   expect(mine?.tool).toBe("request_approval");
   expect(mine?.title).toBe("Query last month's sales");
   expect(mine?.canDecide).toBe(false);
-  expect(mine?.approvers).toEqual({ label: f.owner.name, requestedByUserId: bia.id, requesterDecides: false });
+  expect(mine?.approvers).toEqual({
+    label: f.owner.name,
+    requestedByUserId: bia.id,
+    requesterDecides: false,
+    askerOnly: false,
+  });
   const [row] = await f.db.select().from(schema.approvals);
   if (!row) throw new Error("no approval");
   expect(await approverIds(f.db, row)).toEqual([f.owner.id]);
@@ -151,7 +156,12 @@ test("an approver by role may decide their own request, and it says so", async (
   await ask(carla.id);
   const [view] = await listApprovals(f.db, carla.id, f.org.id, { status: "pending" });
   expect(view?.canDecide).toBe(true);
-  expect(view?.approvers).toEqual({ label: "Diretoria", requestedByUserId: carla.id, requesterDecides: true });
+  expect(view?.approvers).toEqual({
+    label: "Diretoria",
+    requestedByUserId: carla.id,
+    requesterDecides: true,
+    askerOnly: false,
+  });
   await decideApproval({ db: f.db, pubsub: f.pubsub }, carla.id, f.org.id, view?.id ?? "", { decision: "approve" });
 });
 

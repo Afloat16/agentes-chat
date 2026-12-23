@@ -5100,6 +5100,7 @@
     "label": "#{{name}} kanalında {{author}} tarafından gönderilen mesaj",
     "threadLabel": "#{{name}} kanalındaki bir ileti dizisinde {{author}} tarafından gönderilen mesaj",
     "dmLabel": "{{name}} ile doğrudan mesajda {{author}} tarafından gönderilen mesaj",
+    "conversationLabel": "{{name}} sohbetinde {{author}} tarafından gönderilen mesaj",
     "noAccess": "Erişiminiz olmayan mesaj"
   },
   "linkPills": {
@@ -5761,6 +5762,9 @@
     },
     "waitingFor": "{{name}} bekleniyor",
     "waitingAdmin": "Bir yönetici bekleniyor",
+    "askerOnly": "Yalnızca {{name}} karar verebilir: ajan, isteyen kişinin erişimini kullanır",
+    "askForMe": "Bana sor",
+    "askForMeBody": "@{{handle}} “{{title}}” için bunun yerine bana sor",
     "reasonLine": "Gerekçe: {{reason}}",
     "origin": {
       "routine": "Kimse izlemiyorken “{{name}}” rutini tarafından istendi",
@@ -24434,6 +24438,8 @@
     "noPreview": "Cihazınızda açmak için dosyayı indirin.",
     "permission": "Herkes “{{name}}” öğesini {{minutes}} dk. boyunca oturum açmadan açabilir. Dahil edilen dosyalar · {{total}}",
     "permissionPeriod": "{{duration}} · Herkes “{{name}}” öğesini oturum açmadan açabilir. Dahil edilen dosyalar · {{total}}",
+    "permissionOne": "Herkes “{{name}}” öğesini {{minutes}} dk. boyunca oturum açmadan açabilir.",
+    "permissionPeriodOne": "{{duration}} · Herkes “{{name}}” öğesini oturum açmadan açabilir.",
     "replace": "Mevcut bağlantı değiştirilecek."
   },
   "share": {

@@ -4929,6 +4929,7 @@
     "label": "#{{name}} での {{author}} のメッセージ",
     "threadLabel": "#{{name}} のスレッドでの {{author}} のメッセージ",
     "dmLabel": "{{name}}とのDMでの {{author}} のメッセージ",
+    "conversationLabel": "{{name}}の会話での {{author}} のメッセージ",
     "noAccess": "アクセスできないメッセージ"
   },
   "linkPills": {
@@ -5559,6 +5560,9 @@
     },
     "waitingFor": "{{name}}の対応待ち",
     "waitingAdmin": "管理者の対応待ち",
+    "askerOnly": "{{name}}だけが判断できます：エージェントは依頼した人のアクセス権を使います",
+    "askForMe": "自分に依頼してもらう",
+    "askForMeBody": "@{{handle}} 「{{title}}」の判断は私に依頼してください",
     "reasonLine": "理由: {{reason}}",
     "origin": {
       "routine": "誰も見ていない間にルーティン「{{name}}」が依頼しました",
@@ -23752,6 +23756,8 @@
     "noPreview": "ファイルをダウンロードして端末で開いてください。",
     "permission": "誰でも {{minutes}} 分間ログインせずに「{{name}}」を開けます。対象ファイル · {{total}} 件",
     "permissionPeriod": "{{duration}} · 誰でもログインせずに「{{name}}」を開けます。対象ファイル · {{total}} 件",
+    "permissionOne": "誰でも {{minutes}} 分間ログインせずに「{{name}}」を開けます。",
+    "permissionPeriodOne": "{{duration}} · 誰でもログインせずに「{{name}}」を開けます。",
     "replace": "現在のリンクは置き換えられます。"
   },
   "share": {
