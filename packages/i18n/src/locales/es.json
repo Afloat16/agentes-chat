@@ -27693,6 +27693,10 @@
       "more_other": "{{count}} más en la llamada"
     },
     "raiseHand": "Levantar la mano",
+    "control": {
+      "shared": "Tienes el control. Todos en la llamada ven esta pantalla.",
+      "alone": "Tienes el control. Solo tú ves esta pantalla."
+    },
     "popOut": "Abrir en ventana",
     "backToApp": "Volver a la app",
     "captionPending": "Anotando lo que dices",

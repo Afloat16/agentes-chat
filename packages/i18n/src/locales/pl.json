@@ -28591,6 +28591,10 @@
       "more_other": "Jeszcze {{count}} osoby w rozmowie"
     },
     "raiseHand": "Podnieś rękę",
+    "control": {
+      "shared": "Masz kontrolę. Wszyscy w rozmowie widzą ten ekran.",
+      "alone": "Masz kontrolę. Tylko ty widzisz ten ekran."
+    },
     "popOut": "Otwórz w oknie",
     "backToApp": "Wróć do aplikacji",
     "captionPending": "Zapisywanie tego, co mówisz",

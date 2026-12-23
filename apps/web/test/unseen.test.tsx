@@ -23,6 +23,8 @@ mock.module("../src/components/desktop/DesktopView", () => ({
     );
   },
 }));
+const orgContext = await import("../src/components/org-context");
+mock.module("../src/components/org-context", () => ({ ...orgContext, useOrg: () => ({ me: { user: { id: "me" } } }) }));
 const { default: AgentScreen } = await import("../src/calls/AgentScreen");
 
 let page: ReturnType<typeof pageSight>;
@@ -67,7 +69,7 @@ test("a window of its own and a page being recorded are always seen", async () =
 test("an agent's screen lets its live view go while nobody sees it, over its last picture until it is live again", async () => {
   const views: DesktopViewState[] = [];
   const { container } = render(
-    <AgentScreen agentId="ada" name="Ada" onView={(v) => views.push(v)} onShape={() => {}} />,
+    <AgentScreen agentId="ada" name="Ada" driving={false} by={null} onView={(v) => views.push(v)} onShape={() => {}} />,
   );
   const live = () => container.querySelector("canvas");
   const still = () => container.querySelector("img");
@@ -84,4 +86,21 @@ test("an agent's screen lets its live view go while nobody sees it, over its las
   await act(async () => say("live"));
   expect(still()).toBeNull();
   expect(views).toEqual(["live", "live"]);
+});
+
+test("a hidden window never lets go of the screen its person controls; once handed back, it does", async () => {
+  const at = (by: string | null) => (
+    <AgentScreen agentId="ada" name="Ada" driving={by === "me"} by={by} onView={() => {}} onShape={() => {}} />
+  );
+  const { container, rerender } = render(at("me"));
+  const live = () => container.querySelector("canvas");
+  await act(async () => say("live"));
+  const held = live();
+  await act(() => page.hide());
+  expect(live()).toBe(held);
+  await act(async () => page.see());
+  expect(live()).toBe(held);
+  rerender(at(null));
+  await act(() => page.hide());
+  expect(live()).toBeNull();
 });

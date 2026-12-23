@@ -2349,7 +2349,10 @@ export const STREAM_LIMITS = {
   /** A viewer's frame, and how many bytes a second a viewer may send. */
   clientFrameMax: 1 << 20,
   clientBytesPerSecond: 512 << 10,
-  viewersPerDesktop: 4,
+  viewersPerDesktop: 12,
+  viewersPerPhone: 4,
+  /** A controlling person's moves go to the others at most this often, and so do their clicks. */
+  personPointerMs: 50,
   /** An agent's terminals; from `TERMINAL_GROUP_PROTOCOL` on, those in its own folder (`OWN_TERMINAL_GROUP`). */
   terminalsPerAgent: 3,
   /**
@@ -2501,6 +2504,8 @@ export interface StreamHello {
   egress?: { host: string; port: number };
 }
 
+export type PersonPointerAct = "move" | "click";
+
 /**
  * Text frames on a stream once it is ready (binary frames are the bytes): a
  * terminal's new size (viewer → runner) and how its shell ended (runner →
@@ -2519,6 +2524,11 @@ export type StreamControl =
    */
   | { type: "cwd_ignored" }
   | { type: "mode"; mode: DesktopMode }
+  /**
+   * Viewer → server, never on to the runner: where the pointer of the person in control is, at fractions (0 to 1) of
+   * the desktop, for the others who watch it in the call.
+   */
+  | { type: "pointer"; x: number; y: number; act: PersonPointerAct }
   /** Protocol 49: a browser view's frame arrived (server → runner), or a phone's picture was drawn (viewer → runner). */
   | { type: "ack" }
   /** A person in control of a phone's screen (viewer → runner), at fractions (0 to 1) of its width and height. */
@@ -6689,6 +6699,11 @@ export function parseStreamControl(raw: string): StreamControl | null {
   const f = smallJson(raw, PHONE_VIEW.text * 6 + 100);
   if (!isObject(f) || (f.type !== "text" && raw.length > 200)) return null;
   const share = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
+  if (f.type === "pointer") {
+    return share(f.x) && share(f.y) && (f.act === "move" || f.act === "click")
+      ? { type: "pointer", x: f.x, y: f.y, act: f.act }
+      : null;
+  }
   if (f.type === "tap") return share(f.x) && share(f.y) ? { type: "tap", x: f.x, y: f.y } : null;
   if (f.type === "swipe") {
     const { x1, y1, x2, y2, ms } = f;

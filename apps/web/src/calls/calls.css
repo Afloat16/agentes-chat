@@ -314,6 +314,10 @@
   --shape: var(--screen-shape, 1280 / 900);
   --band: var(--space-8);
 }
+/* Take control or Hand back in the band. */
+.call-stage__strip > .call-tile-slot[data-main][data-sharing][data-act] {
+  --band: calc(var(--space-6) * 2);
+}
 
 /* It scrolls sideways, so it runs out over the stage's padding to its edges, its own padding keeping the first tile on
    the stage's line. */
@@ -407,6 +411,24 @@
   height: 100%;
   object-fit: cover;
   object-position: top;
+}
+
+/* In control: what the clipboard did and a touch screen's Keyboard button, on a plate over the picture's foot. */
+.call-agent-screen .dsk-line {
+  position: absolute;
+  inset: auto auto var(--space-2) 50%;
+  translate: -50% 0;
+  z-index: var(--z-lifted);
+  max-width: calc(100% - 2 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--e2);
+}
+/* Taking control, handing back and a drop: the last picture stays in sight, dimmed and not frosted. */
+.call-agent-screen .brw-dim.is-clear {
+  background: color-mix(in srgb, var(--bg) 30%, transparent);
+  backdrop-filter: none;
 }
 
 /* Half the stage at most, however tall the person dragged it in a bigger window. */

@@ -25,6 +25,7 @@ import {
 import { getAgentCached, workspaceHomeId } from "../agents";
 import { agentOwnerIds, OWNER_COLUMNS, ownsAgent } from "../audience";
 import { recordAudit } from "../audit";
+import { callControlChanged, requireControlFromCall } from "../calls/control";
 import { isChannelMember } from "../channels";
 import { answersAgentsOnly } from "../consultations";
 import { openPersonAgentDm } from "../dms";
@@ -198,6 +199,8 @@ export interface BrowserHandoffView {
    * keep the two screens' state apart by it. Absent for every other handoff.
    */
   seat?: typeof SHARED_SEAT;
+  /** The live call its desktop was taken from, whose people watch it meanwhile. Absent: private. */
+  callId?: string;
   note: string | null;
   /** Pending: the agent's deadline. Null once a person has control (no deadline then). */
   expiresAt: string | null;
@@ -217,6 +220,7 @@ export function handoffView(h: BrowserHandoffRow): BrowserHandoffView {
     status: h.status,
     requestedForUserId: h.requestedForUserId,
     controllerUserId: h.controllerUserId,
+    ...(h.callId ? { callId: h.callId } : {}),
     note: h.note,
     expiresAt: h.status === "pending" ? h.expiresAt.toISOString() : null,
     createdAt: h.createdAt.toISOString(),
@@ -915,14 +919,8 @@ export async function handoffInfo(db: Executor, row: BrowserHandoffRow): Promise
   };
 }
 
-/**
- * Tells the conversation (card state) and the live view (who is in control) after a change
- * committed. `movedFrom`: the run the take over was bound to before (its conversation hears too,
- * so the card there goes).
- */
-async function afterChange(deps: HandoffDeps, row: BrowserHandoffRow, movedFrom?: string | null) {
-  deps.live?.changed(row);
-  // The replica holding the computer's socket may be another one: it hears it here.
+/** To every replica: the one holding the computer's socket, whose streams show the screen, may be another one. */
+async function publishChanged(deps: HandoffDeps, row: BrowserHandoffRow) {
   await deps.pubsub
     ?.publish(BROWSER_HANDOFF_TOPIC, {
       type: "browser.handoff.changed",
@@ -934,6 +932,17 @@ async function afterChange(deps: HandoffDeps, row: BrowserHandoffRow, movedFrom?
       seatUserId: row.seatUserId,
     })
     .catch(() => {});
+}
+
+/**
+ * Tells the conversation (card state) and the live view (who is in control) after a change
+ * committed. `movedFrom`: the run the take over was bound to before (its conversation hears too,
+ * so the card there goes).
+ */
+async function afterChange(deps: HandoffDeps, row: BrowserHandoffRow, movedFrom?: string | null) {
+  deps.live?.changed(row);
+  await publishChanged(deps, row);
+  await callControlChanged(deps, row).catch(() => {});
   const places = [await handoffPlace(deps.db, row)];
   if (movedFrom && movedFrom !== row.runId) places.push(await runPlace(deps.db, row.orgId, movedFrom));
   const seen = new Set<string>();
@@ -1324,9 +1333,15 @@ async function settle(deps: HandoffDeps, row: BrowserHandoffRow, answeredBy?: st
 /**
  * A person takes control of an asked handoff (opens the live view and starts
  * driving). Idempotent for the person already in control; another person in
- * control → `ConflictError`.
+ * control → `ConflictError`. `callId`: checked by `startTakeover`.
  */
-export async function claimHandoff(deps: HandoffDeps, actorId: string, orgId: string, handoffId: string) {
+export async function claimHandoff(
+  deps: HandoffDeps,
+  actorId: string,
+  orgId: string,
+  handoffId: string,
+  callId: string | null = null,
+) {
   const current = await loadHandoff(deps.db, orgId, handoffId);
   await requireBrowserControl(deps.db, actorId, orgId, current.agentId, current, current.screen);
   // A handoff no person's seat owns is an agent's own screen's, or the right hand's shared seat's.
@@ -1339,6 +1354,7 @@ export async function claimHandoff(deps: HandoffDeps, actorId: string, orgId: st
     .set({
       status: "active",
       controllerUserId: actorId,
+      callId,
       // No deadline while in control: only their live view going away for the grace ends it.
       expiresAt: new Date(now + CONTROL_GRACE_MS),
     })
@@ -1407,6 +1423,41 @@ export async function finishHandoff(
   }
   await settle(deps, ended, actorId);
   return handoffViewFor(deps.db, ended);
+}
+
+/**
+ * Hands back the controls taken from a call by itself: the ones of a person who left it, or of an agent who did, or
+ * all of them once it ended. Who left also stops seeing the ones others hold.
+ */
+export async function endCallControls(
+  deps: HandoffDeps,
+  callId: string,
+  left: { userId: string } | { agentId: string } | null,
+) {
+  const held = and(eq(browserHandoffs.callId, callId), eq(browserHandoffs.status, "active"));
+  const ended = await deps.db.transaction(async (tx) => {
+    const rows = await tx
+      .update(browserHandoffs)
+      // What the agent had asked for, nobody said was done.
+      .set({
+        status: sql`case when ${browserHandoffs.kind} = 'takeover' then 'done' else 'expired' end`,
+        resolvedAt: new Date(),
+      })
+      .where(
+        and(
+          held,
+          left && "userId" in left ? eq(browserHandoffs.controllerUserId, left.userId) : undefined,
+          left && "agentId" in left ? eq(browserHandoffs.agentId, left.agentId) : undefined,
+        ),
+      )
+      .returning();
+    for (const row of rows) await syncCard(tx, row);
+    return rows;
+  });
+  for (const row of ended) await settle(deps, row);
+  if (left && "userId" in left) {
+    for (const row of await deps.db.select().from(browserHandoffs).where(held)) await publishChanged(deps, row);
+  }
 }
 
 /** A person cancels a handoff (the agent no longer needs it, or they won't do it): the run resumes as failed. */
@@ -1480,6 +1531,8 @@ export async function withdrawHandoff(
  * take over is bound to it at once, so its card keeps a place in that
  * conversation. A run that already ended binds nothing (the next run that
  * needs the screen waits on it).
+ * `callId`: a desktop taken from that live call, which the people in it who may watch it go on watching. A person's
+ * own seat of the right hand is a screen nobody else has, so it stays private.
  */
 export async function startTakeover(
   deps: HandoffDeps,
@@ -1490,10 +1543,13 @@ export async function startTakeover(
   screen: ScreenKind = "browser",
   /** The right hand's shared seat is taken, not the actor's own: for whoever may drive an agent's computer. */
   shared = false,
+  callId: string | null = null,
 ) {
+  if (callId && screen !== "desktop") throw new ValidationError("Only a desktop is taken from a call");
   await requireBrowserControl(deps.db, actorId, orgId, agentId, undefined, screen, shared);
   await requireAgentBrowserSwitch(deps.db, orgId, agentId, screen);
   await SCREENS[screen].mayControl?.(deps.db, actorId, orgId, agentId, shared);
+  if (callId) await requireControlFromCall(deps.db, { orgId, callId, userId: actorId, agentId });
   let boundRun: string | null = null;
   if (runId) {
     const [run] = await deps.db
@@ -1511,8 +1567,10 @@ export async function startTakeover(
     const theirs = await viewerScope(deps.db, orgId, agentId, actorId, told, true, shared);
     if (!theirs || "reason" in theirs) throw new ValidationError("This agent has no computer");
   }
-  const open = await openHandoffOf(deps.db, orgId, agentId, screen, seat);
-  if (open) return claimHandoff(deps, actorId, orgId, open.id);
+  const inCall = seatUserOf(seat) ? null : callId;
+  // The call shows one window: help the agent asked for in its browser there is given on the shared screen too.
+  const open = await (callId ? openHandoffOn : openHandoffOf)(deps.db, orgId, agentId, screen, seat);
+  if (open) return claimHandoff(deps, actorId, orgId, open.id, inCall);
   const machineId = await browserMachineOf(deps.db, orgId, agentId, screen, seat);
   if (!machineId) throw new ValidationError("This agent has no computer");
   const now = Date.now();
@@ -1532,6 +1590,7 @@ export async function startTakeover(
           status: "active",
           controllerUserId: actorId,
           seatUserId: seatUserOf(seat),
+          callId: inCall,
           expiresAt: new Date(now + CONTROL_GRACE_MS),
         })
         .returning();
@@ -1542,7 +1601,7 @@ export async function startTakeover(
     if (!isUniqueViolation(error)) throw error;
     const raced = await openHandoffOf(deps.db, orgId, agentId, screen, seat);
     if (!raced) throw new ConflictError("Someone else just took control");
-    return claimHandoff(deps, actorId, orgId, raced.id);
+    return claimHandoff(deps, actorId, orgId, raced.id, inCall);
   }
   if (!row) throw new Error("takeover not created");
   noteControl(deps, row);
@@ -1710,7 +1769,9 @@ export async function expireControl(deps: HandoffDeps, handoffId: string, userId
  * moves to `CONTROL_GRACE_MS` from now. Kept in the database so control ends
  * even when the server that saw them go restarts. Written at most every
  * `CONTROL_TOUCH_EVERY_MS`, unless `force` (they just came back: at once, so
- * a server that saw them leave doesn't end it).
+ * a server that saw them leave doesn't end it). One taken from a call is
+ * kept only while they are in it: out of it, coming back within the grace is
+ * what keeps it, not the screen still open.
  */
 export async function touchControl(db: Executor, handoffId: string, userId: string, now = new Date(), force = false) {
   const until = new Date(now.getTime() + CONTROL_GRACE_MS);
@@ -1723,6 +1784,10 @@ export async function touchControl(db: Executor, handoffId: string, userId: stri
         eq(browserHandoffs.status, "active"),
         eq(browserHandoffs.controllerUserId, userId),
         force ? sql`true` : lt(browserHandoffs.expiresAt, new Date(until.getTime() - CONTROL_TOUCH_EVERY_MS)),
+        sql`(${browserHandoffs.callId} is null or exists (
+          select 1 from ${callParticipants} join ${calls} on ${calls.id} = ${callParticipants.callId}
+          where ${calls.id} = ${browserHandoffs.callId} and ${calls.state} = 'live'
+            and ${callParticipants.userId} = ${userId} and ${callParticipants.state} in ('in', 'joining')))`,
       ),
     );
 }

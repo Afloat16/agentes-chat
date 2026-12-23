@@ -9,6 +9,7 @@ import type {
   ApiClient,
   BlockState,
   BudgetEvent,
+  CallPointer,
   ChannelEvent,
   IssueColumn,
   MachineTask,
@@ -65,6 +66,7 @@ import {
   cacheResolved,
   cacheTask,
   cacheTeamCard,
+  callPointerOf,
   callRecapUpdateOf,
   callRecordingUpdateOf,
   catchUpChannel,
@@ -1279,6 +1281,35 @@ export function useDesktopPointer(agentId: string, enabled = true) {
       if (to) setPointer((was) => nextPointer(was, to));
     });
   }, [connection, agentId, enabled, shared]);
+  return pointer;
+}
+
+/** What a call hands its events to (`CallsValue.events`), where the app's own connection isn't there to. */
+export type CallEvents = (listener: (event: { type: string }) => void) => () => void;
+
+/**
+ * Where the person in control of an agent's desktop points, while this view shows it in the call (ADR 0298), and their
+ * last click (`n` counts them). `events`: the recording view's, which has no connection of a person's.
+ */
+export function useCallPointer(callId: string | null, agentId: string, events?: CallEvents) {
+  const connection = useContext(RealtimeContext)?.connection ?? null;
+  const shared = useSeat(agentId) !== undefined;
+  const [pointer, setPointer] = useState<(CallPointer & { click?: { x: number; y: number; n: number } }) | null>(null);
+  useEffect(() => {
+    setPointer(null);
+    if (!callId) return;
+    const listen = (event: { type: string }) => {
+      // The server picks the place a recording films, and sends it that one's pointer alone.
+      const seated = events ? (event as { shared?: unknown }).shared === true : shared;
+      const to = callPointerOf(event, callId, agentId, seated);
+      if (!to) return;
+      setPointer((was) => ({
+        ...to,
+        click: to.act === "click" ? { x: to.x, y: to.y, n: (was?.click?.n ?? 0) + 1 } : was?.click,
+      }));
+    };
+    return events ? events(listen) : connection?.onUserEvent(listen);
+  }, [connection, events, callId, agentId, shared]);
   return pointer;
 }
 

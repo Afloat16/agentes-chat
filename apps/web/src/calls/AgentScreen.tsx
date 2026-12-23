@@ -1,27 +1,36 @@
 import type { DesktopViewState } from "@agenteschat/client";
 import { useEffect, useRef, useState } from "react";
 import { DesktopView } from "@/components/desktop/DesktopView";
+import { useOrg } from "@/components/org-context";
 import { liveCanvas, pictureOf } from "@/lib/canvas";
 import { onUnseen } from "@/lib/unseen";
+import { PersonCursor } from "./PersonCursor";
 
 /**
- * An agent's computer shown in the call when it shares its screen: the computer's own live view, watch only, as a
- * browser card shows it (ADR 0058 §7), waking its computer when it sleeps: the agent chose to show it. Who may not watch
- * that computer gets the agent's face back (`onView`). `onShape`: the screen's width over its height, once it shows and
+ * An agent's computer shown in the call when it shares its screen: the computer's own live view, as a browser card
+ * shows it (ADR 0058 §7), waking its computer when it sleeps: the agent chose to show it. Who may not watch that
+ * computer gets the agent's face back (`onView`). `driving`: this person is in control of it here, so the view takes
+ * their pointer and keys, and it stays on the tile through a drop. `by`: whoever is in control from the call, whose
+ * cursor the others see in place of the agent's. `onShape`: the screen's width over its height, once it shows and
  * whenever its computer changes it. Nobody seeing the window, the live view goes and its last picture stays, until the
- * screen is live again.
+ * screen is live again; never while this person is in control, whose hold on the computer is that view.
  */
 export default function AgentScreen({
   agentId,
   name,
+  driving,
+  by,
   onView,
   onShape,
 }: {
   agentId: string;
   name: string;
+  driving: boolean;
+  by: string | null;
   onView: (state: DesktopViewState) => void;
   onShape: (shape: number) => void;
 }) {
+  const { me } = useOrg();
   const box = useRef<HTMLDivElement>(null);
   const [live, setLive] = useState(false);
   const [unseen, setUnseen] = useState(false);
@@ -29,13 +38,15 @@ export default function AgentScreen({
   useEffect(() => {
     const el = box.current;
     if (!el) return;
+    if (driving) return setUnseen(false);
     return onUnseen(el, (gone) => {
       if (gone) setStill((was) => pictureOf(el) ?? was);
       setUnseen(gone);
     });
-  }, []);
+  }, [driving]);
   useEffect(() => {
-    const el = box.current;
+    // The screen alone: a cover over it has a canvas of its own (its spinner).
+    const el = box.current?.querySelector(".dsk-screen");
     if (!live || !el) return;
     // The viewer's canvas has the computer's own size in its attributes; only its style is scaled to the tile.
     const read = () => {
@@ -51,7 +62,8 @@ export default function AgentScreen({
     <div ref={box} className="call-agent-screen">
       {!unseen && (
         <DesktopView
-          preview
+          tile
+          preview={!driving}
           wake
           agentId={agentId}
           name={name}
@@ -60,11 +72,14 @@ export default function AgentScreen({
           edition="selfhost"
           machine={null}
           canTakeOver={false}
+          cursor={
+            by === null ? undefined : by === me.user.id ? null : <PersonCursor key={by} agentId={agentId} userId={by} />
+          }
           onView={(state) => {
-            setLive(state === "live");
-            if (still && state === "connecting") return;
+            setLive(driving || state === "live");
+            if (still && state === "connecting" && !driving) return;
             setStill(null);
-            onView(state);
+            onView(driving ? "live" : state);
           }}
         />
       )}

@@ -680,7 +680,7 @@ export async function recorderAgentViewer(deps: Pick<CallsDeps, "db" | "now">, t
   const shared =
     (await isRightHandId(deps.db, call.orgId, agentId)) &&
     !(await readsAlone(deps.db, call.channelId, userId, agentId));
-  return { userId, orgId: call.orgId, shared };
+  return { userId, orgId: call.orgId, callId: call.id, shared };
 }
 
 /** What the recording view loads: the call as everyone sees it, how to draw it, and a hidden, receive-only join. */

@@ -36,6 +36,10 @@ export interface CallTileProps extends HTMLAttributes<HTMLDivElement> {
   state?: CallTileState;
   /** The chip's words ("Ada will join in a moment"). */
   chip?: string;
+  /** Who is in control of the computer it shows ("Ana is in control"), a person's mark before it, in the chip's place. */
+  control?: string;
+  /** At the end of the band under a shared screen (`foot="under"`), which grows to hold it: one small button. */
+  footAction?: ReactNode;
   /** Speaking now: a ring round the tile in `color`'s tones. */
   speaking?: boolean;
   /** The speaking ring's tones: an agent's own color; left out, the sky's. */
@@ -86,6 +90,8 @@ export function CallTile({
   foot = "over",
   state,
   chip,
+  control,
+  footAction,
   speaking,
   color,
   muted,
@@ -117,6 +123,7 @@ export function CallTile({
       data-hand={hand ? "" : undefined}
       data-video={video && !videoHidden ? "" : undefined}
       data-foot={foot === "under" ? foot : undefined}
+      data-foot-action={footAction ? "" : undefined}
       data-dropped={dropped ? "" : undefined}
       style={{ ...ring, ...style }}
       {...rest}
@@ -183,12 +190,20 @@ export function CallTile({
           )}
           {naming ? <Skeleton width="8ch" height={12} /> : <span className="ac-call-tile__who">{name}</span>}
         </span>
-        {chip && (
-          <span className="ac-call-tile__chip">
-            {atWork && <PixelSpinner size={14} />}
-            {chip}
+        {control ? (
+          <span className="ac-call-tile__chip" data-control="" role="status" title={control}>
+            <Icon name="person" size={16} />
+            <span>{control}</span>
           </span>
+        ) : (
+          chip && (
+            <span className="ac-call-tile__chip">
+              {atWork && <PixelSpinner size={14} />}
+              {chip}
+            </span>
+          )
         )}
+        {footAction && <span className="ac-call-tile__act">{footAction}</span>}
       </div>
     </div>
   );

@@ -27864,6 +27864,10 @@
       "more_other": "Altri {{count}} nella chiamata"
     },
     "raiseHand": "Alza la mano",
+    "control": {
+      "shared": "Hai il controllo. Tutti nella chiamata vedono lo schermo.",
+      "alone": "Hai il controllo. Solo tu vedi lo schermo."
+    },
     "popOut": "Apri in una finestra",
     "backToApp": "Torna all'app",
     "captionPending": "Sto trascrivendo quello che dici",

@@ -19,6 +19,7 @@ import {
   callRecapOf,
   captionOf,
   captionsFollow,
+  chipText,
   endTellsServer,
   faceEventOf,
   faceGaze,
@@ -332,6 +333,24 @@ describe("tiles", () => {
       ["ada", null, true, true, "working"],
       ["rex", 1800, false, true, "thinking"],
     ]);
+  });
+
+  test("an agent's shown computer in someone's control: its tile says who, instead of its state; me by my own words", () => {
+    const view = call([
+      { kind: "agent", id: "ada", state: "in", voice: "on", controlledBy: "ana" },
+      { kind: "agent", id: "rex", state: "in", voice: "on", controlledBy: "ana" },
+      { kind: "agent", id: "lia", state: "in", voice: "on" },
+    ]);
+    const working = { attributes: { state: "working" }, marks: { screen: true } };
+    // Rex no longer shows its computer: nothing here to be in control of.
+    const room = [member("a:ada", working), member("a:rex"), member("a:lia", working)];
+    const tiles = tilesOf(view, room, "me");
+    expect(tiles.map((t) => t.controlledBy)).toEqual(["ana", null, null]);
+    const t = ((key: string, o?: { person?: string }) => (o?.person ? `${key}:${o.person}` : key)) as never;
+    const says = (viewer: string, name?: string) => tiles.map((x) => chipText(t, x, "Ada", viewer, () => name));
+    expect(says("u:me", "Ana")).toEqual(["desktop.sub.hidden:Ana", null, "mobile.phoneCall.chip.working"]);
+    expect(says("u:me")[0]).toBe("desktop.sub.hidden:channel.unknownPerson");
+    expect(says("u:ana")[0]).toBe("browser.live.inControl");
   });
 
   test("a tile's long press offers what the web's ⋯ does, by what the person may do", () => {

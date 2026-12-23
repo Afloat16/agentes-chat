@@ -26303,6 +26303,10 @@
       "more_other": "{{count}} lainnya dalam panggilan"
     },
     "raiseHand": "Angkat tangan",
+    "control": {
+      "shared": "Kamu mengendalikan. Semua di panggilan melihat layar ini.",
+      "alone": "Kamu mengendalikan. Hanya kamu yang melihat layar ini."
+    },
     "popOut": "Buka di jendela",
     "backToApp": "Kembali ke aplikasi",
     "captionPending": "Mencatat yang kamu katakan",

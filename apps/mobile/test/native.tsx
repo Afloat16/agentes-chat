@@ -1250,6 +1250,10 @@ standIn("expo-crypto", () => ({
   getRandomValues: (a: Uint8Array<ArrayBuffer>) => crypto.getRandomValues(a),
 }));
 standIn("expo-status-bar", () => ({ StatusBar: () => null }));
+standIn("expo-screen-orientation", () => ({
+  OrientationLock: { DEFAULT: 0, PORTRAIT_UP: 3, LANDSCAPE: 5 },
+  lockAsync: async () => {},
+}));
 standIn("expo-network", () => ({
   useNetworkState: () => ({ isConnected: true, isInternetReachable: true }),
   addNetworkStateListener: listener,

@@ -27,6 +27,7 @@ import { type GripDock, PanelGrip } from "@/components/PanelGrip";
 import { ProfileTrigger } from "@/components/ProfileCard";
 import { useDirectory } from "@/hooks/useDirectory";
 import { nearerEsc } from "@/hooks/useEscClose";
+import { useKeyboardLock } from "@/hooks/useKeyboardLock";
 import { queryVisible } from "@/lib/activity-dom";
 import { lookOf } from "@/lib/look";
 import { usePageTitle } from "@/lib/page-title";
@@ -34,7 +35,7 @@ import { STORAGE_KEYS } from "@/lib/storage";
 import { ChannelPage } from "@/pages/ChannelPage";
 import { useChannelRealtime } from "@/realtime/context";
 import { useCallState, useCalls } from "./CallProvider";
-import { CallClock, CallStage, useStageMembers } from "./CallStage";
+import { CallClock, CallStage, useDriving, useStageMembers } from "./CallStage";
 import { CallName, useCallName, useTileMenu } from "./CallTile";
 import { ConversationCall } from "./ConversationCall";
 import { useConversationName, useIsDm, useOpenConversation } from "./conversation";
@@ -251,6 +252,9 @@ export function CallPage({
   const page = useRef<HTMLElement>(null);
   const [body, setBody] = useState<HTMLDivElement | null>(null);
   const full = useFullScreen(page);
+  const driving = useDriving(channelId) !== null;
+  // Full screen, Esc goes to the computer they are in control of: held, it leaves full screen.
+  useKeyboardLock(full.on && driving);
   const [side, setSide] = useState<Side | null>(() =>
     typeof window !== "undefined" && window.matchMedia?.(SIDE_OPEN).matches ? "chat" : null,
   );

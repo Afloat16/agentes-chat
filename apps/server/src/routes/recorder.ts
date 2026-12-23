@@ -94,9 +94,9 @@ export function registerRecorderRoutes(api: OpenAPIHono, deps: AppDeps) {
     if (!(await deps.adapters.rateLimiter.consume(`recorder-desktop:${token.slice(0, 36)}`, SESSIONS)).allowed) {
       return apiError(c, 429, "rate_limited", "Slow down");
     }
-    const { userId, orgId, shared } = await recorderAgentViewer(engine(), token, c.req.param("agentId"));
+    const { userId, orgId, callId, shared } = await recorderAgentViewer(engine(), token, c.req.param("agentId"));
     const desktop = { db: deps.db, hub: deps.extras?.sandbox?.machines?.hub, streams: deps.extras?.streams };
-    return c.json(await desktopStatus(desktop, userId, orgId, c.req.param("agentId"), shared), 200);
+    return c.json(await desktopStatus(desktop, userId, orgId, c.req.param("agentId"), shared, false, callId), 200);
   });
 
   /** The file an agent shows in the call, for the secret that asks (`recorderFile`); not found for any other. */

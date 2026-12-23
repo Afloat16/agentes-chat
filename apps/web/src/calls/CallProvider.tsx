@@ -75,7 +75,7 @@ import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { holdReload } from "@/lib/app-version";
 import { useToast } from "@/lib/toast";
-import { useRealtimeConnection } from "@/realtime/context";
+import { type CallEvents, useRealtimeConnection } from "@/realtime/context";
 import {
   type CallMedia,
   CallMediaContext,
@@ -96,6 +96,8 @@ import "./calls.css";
 
 export interface CallsValue {
   store: CallStore;
+  /** The call's events where they don't come over the app's own connection (the recording view). */
+  events?: CallEvents;
   /** Calls show in this workspace (the server says so; rechecked every minute). */
   available: boolean;
   /** Starts the conversation's call, or joins the one going on there. */

@@ -13,7 +13,7 @@ import { useDirectory } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { AgentCamera, reactionFace } from "./AgentCamera";
 import { HandChip, HandFace } from "./hand";
-import { faceGaze, gazeOf, nameMarks, rippleModeOf, type Tile, tileRing } from "./logic";
+import { chipText, faceGaze, gazeOf, nameMarks, rippleModeOf, type Tile, tileRing } from "./logic";
 import type { VideoName } from "./room-sfu";
 import { type FaceState, videoOf, watchVideo } from "./session";
 
@@ -90,15 +90,6 @@ export function CallVideo({
   );
 }
 
-/** What a tile says under the name: an agent's state, someone ringing or still joining. */
-export function chipText(t: TFunction, tile: Tile, name: string): string | null {
-  if (!tile.chip) return null;
-  if (tile.chip === "joining") return t("mobile.phoneCall.chip.joining", { name });
-  if (tile.chip === "reconnecting") return t("call.reconnecting");
-  if (tile.chip === "sharing" && tile.kind === "person") return t("call.roster.screen");
-  return t(`mobile.phoneCall.chip.${tile.chip}`);
-}
-
 /**
  * One tile of the call: a person's camera or face, an agent's live face looking where its worker says, the name and
  * its chip under it, a ring while speaking, and the marks: a person's microphone off, an agent's voice used up for the
@@ -157,7 +148,11 @@ export function CallTile({
   }, [known]);
   const naming = !known && !late;
   // "{name} will join in a moment" waits for the name too.
-  const chip = naming && tile.chip === "joining" ? null : chipText(t, tile, name);
+  const chip =
+    naming && tile.chip === "joining"
+      ? null
+      : chipText(t, tile, name, viewer, (id) => dir.nameOf({ type: "person", id }));
+  const { controlledBy } = tile;
   const opens = tile.kind === "agent" && tile.screen;
   const down = dropped ?? (tile.chip === "reconnecting" ? "trying" : undefined);
   const look = agent ? agentLook(agent) : null;
@@ -250,8 +245,13 @@ export function CallTile({
         </Text>
         {chip ? (
           <View style={styles.chip}>
-            {tile.atWork ? <InkOrbit size={12} /> : null}
-            {tile.chip === "sharing" ? <Icon name="laptop" size={16} color={colors.muted} /> : null}
+            {controlledBy ? (
+              <Icon name="person" size={16} color={colors.muted} />
+            ) : tile.atWork ? (
+              <InkOrbit size={12} />
+            ) : tile.chip === "sharing" ? (
+              <Icon name="laptop" size={16} color={colors.muted} />
+            ) : null}
             <Text variant="caption" tone="muted" numberOfLines={2} style={styles.chipWords}>
               {chip}
             </Text>

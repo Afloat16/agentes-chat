@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type net from "node:net";
 import path from "node:path";
-import { type AgentScope, STREAM_CLOSE } from "@agenteschat/adapters/machine-protocol";
+import { type AgentScope, STREAM_CLOSE, STREAM_LIMITS } from "@agenteschat/adapters/machine-protocol";
 import { connectVnc, openDesktopStream, serveNone, vncAuthResponse } from "../../runner/rfb";
 import {
   desktopOn,
@@ -303,7 +303,9 @@ test("refused: a desktop that isn't running, one with as many viewers as it take
     await errorCode(() => openDesktopStream(off.desktops, dev, "watch", async () => memoryDataSocket().socket)),
   ).toBe("desktop_off");
   const on = desktopOn(x.socketPath);
-  for (let i = 0; i < 4; i++) await openDesktopStream(on.desktops, dev, "watch", async () => memoryDataSocket().socket);
+  for (let i = 0; i < STREAM_LIMITS.viewersPerDesktop; i++) {
+    await openDesktopStream(on.desktops, dev, "watch", async () => memoryDataSocket().socket);
+  }
   expect(
     await errorCode(() => openDesktopStream(on.desktops, dev, "watch", async () => memoryDataSocket().socket)),
   ).toBe("too_many_streams");

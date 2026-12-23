@@ -21,6 +21,7 @@ import {
   desktopTarget,
   drainOutbox,
   endCall,
+  finishHandoff,
   forgetVoiceConfig,
   grantScopes,
   insertMessage,
@@ -32,6 +33,7 @@ import {
   spokenPart,
   spokenRunEnded,
   startOrJoinCall,
+  startTakeover,
   type ToolContext,
   type ToolDefinition,
   voiceContext,
@@ -42,7 +44,7 @@ import {
 } from "../src";
 import { callAnswer, saidWhole, voiceChat } from "../src/calls/bridge";
 import { setScreenBy } from "../src/calls/calls";
-import { CALL_SCREEN_EMPTY_NOTE, CALL_SCREEN_OFF_NOTE } from "../src/calls/tools";
+import { CALL_SCREEN_EMPTY_NOTE, CALL_SCREEN_OFF_NOTE, showAskedScreen } from "../src/calls/tools";
 import { isAgentOnlyNotice } from "../src/notices";
 import { activeRunsIn } from "../src/recovery";
 import { sayNowApplies } from "../src/say-now";
@@ -666,6 +668,98 @@ test("a screen someone asked for stays when the agent's work ends; one only its 
   expect(await staysAfterWork(() => share.execute({ show: true }, ctx))).toBe(true);
   await applyVoiceEvents(calls, [screenEvent("gone", call.id, false)]);
   expect(await staysAfterWork(() => applyVoiceEvents(calls, [screenEvent("said", call.id, true, true)]))).toBe(true);
+  await endCall(calls, call.id, "empty");
+});
+
+test("while a person controls its computer the agent's screen stays and every agent is told; handed back, it leaves", async () => {
+  await onDesktopComputer();
+  const { room, call } = await callWithAgent("asks-controlled");
+  const ctx = { db: f.db, orgId: f.org.id, agentId: f.agent.id, channelId: room.id, runId: "" } as ToolContext;
+  const share = (await createCallVoiceToolSource(calls).tools(ctx)).find((t) => t.name === "share_call_screen");
+  if (!share) throw new Error("not listed in the call");
+  await applyVoiceEvents(calls, [
+    screenEvent("work-on", call.id, true),
+    {
+      id: "owner-in",
+      type: "participant",
+      callId: call.id,
+      identity: `u:${f.owner.id}`,
+      joined: true,
+      at: new Date().toISOString(),
+    },
+  ]);
+  // Asked for, with nothing on it: the person takes control while its browser is opening, to open something themselves.
+  await setScreenBy(f.db, call.id, f.agent.id, "ask");
+  const { hub, ops, desk } = deskHub({ hasWindow: false, opens: false });
+  const { call: answer } = hub;
+  const take = () => startTakeover(calls, f.owner.id, f.org.id, f.agent.id, null, "desktop", false, call.id);
+  let taking: ReturnType<typeof take> | undefined;
+  hub.call = (async (id, req) => {
+    if (req.op === "browser.batch") {
+      taking ??= take();
+      await taking;
+    }
+    return answer(id, req);
+  }) as MachineCaller["call"];
+  await showAskedScreen({ ...calls, hub }, { id: call.id, orgId: f.org.id, channelId: room.id }, f.agent.id);
+  expect(voice.shared).toEqual([]);
+  if (!taking) throw new Error("its browser wasn't opened");
+  const taken = await taking;
+  const idle = { orgId: f.org.id, callId: call.id, agentId: f.agent.id, runId: crypto.randomUUID() };
+  expect((await share.execute({ show: false }, ctx)).isError).toBe(true);
+  ops.length = 0;
+  desk.opens = true;
+  const again = (await createCallVoiceToolSource({ ...calls, hub }).tools(ctx)).find(
+    (t) => t.name === "share_call_screen",
+  );
+  expect((await again?.execute({ show: true }, ctx))?.isError).toBeFalsy();
+  expect(voice.shared.splice(0)).toEqual([{ callId: call.id, agentId: f.agent.id, on: true }]);
+  // Never a browser window over what they do there.
+  expect(ops).not.toContain("browser.batch");
+  const seat = and(eq(schema.callParticipants.callId, call.id), eq(schema.callParticipants.agentId, f.agent.id));
+  await f.db.update(schema.callParticipants).set({ screenBy: "work" }).where(seat);
+  await callScreenIdle(calls, idle);
+  expect(voice.shared).toEqual([]);
+
+  /** What the talker of an agent reads before it speaks. */
+  const notesOf = async (agentId: string) => {
+    const messages = [{ role: "user" as const, content: "Can you open the report?" }];
+    await voiceReply(calls, { callId: call.id, agentId, system: "You talk.", messages, maxTokens: 200 }, () => {});
+    return JSON.stringify(f.provider.calls.at(-1)?.request.messages.at(-1)?.content);
+  };
+  const [other] = await f.db
+    .insert(schema.agents)
+    .values({ orgId: f.org.id, name: "Rui", handle: "rui", role: "Ops", model: f.agent.model })
+    .returning();
+  if (!other) throw new Error("no agent");
+  await inviteAgent(calls, f.owner.id, f.org.id, call.id, other.id);
+  expect(await notesOf(f.agent.id)).toContain("is in control of your computer now");
+  expect(await notesOf(other.id)).toContain(`is in control of ${f.agent.name}'s computer now`);
+
+  // Its work came to need that computer: it waits for the hand back, and there is nothing to do in the chat.
+  const work = { callId: call.id, agentId: f.agent.id, speaker: `u:${f.owner.id}`, text: "Open the report" };
+  const { messageId } = await voiceHandoff(calls, work);
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, messageId));
+  if (!run) throw new Error("no run");
+  await f.db.update(schema.browserHandoffs).set({ runId: run.id }).where(eq(schema.browserHandoffs.id, taken.id));
+  const waits = async () => {
+    await sayRunAnswer(calls, { callId: call.id, agentId: f.agent.id, runId: run.id, status: "waiting_input" });
+    return voice.said.at(-1)?.text;
+  };
+  expect(await waits()).toBe("");
+  await f.db.update(schema.browserHandoffs).set({ runId: null }).where(eq(schema.browserHandoffs.id, taken.id));
+  expect(await waits()).toContain("in the chat");
+  await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, run.id));
+
+  await finishHandoff(calls, f.owner.id, f.org.id, taken.id, { result: "done" });
+  expect(await notesOf(f.agent.id)).not.toContain("in control of");
+  const [off] = await f.db
+    .select()
+    .from(schema.outbox)
+    .where(eq(schema.outbox.dedupeKey, `call.screen_off:${taken.id}`));
+  expect(off?.kind).toBe("call.screen_off");
+  await callScreenIdle(calls, idle);
+  expect(voice.shared.at(-1)).toEqual({ callId: call.id, agentId: f.agent.id, on: false });
   await endCall(calls, call.id, "empty");
 });
 

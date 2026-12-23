@@ -12,6 +12,8 @@ import {
   desktopSocketUrl,
   desktopStatusState,
   desktopSwitch,
+  PERSON_POINTER_MS,
+  personPointerFrame,
   useBrowserHandoffMutations,
   useCaptchaFor,
   useDesktopStatus,
@@ -22,7 +24,15 @@ import { screenId } from "@agenteschat/client/lib/seat";
 import { useSeat } from "@agenteschat/client/lib/seat-context";
 import { Button, cx, Icon } from "@agenteschat/ui";
 import type RFB from "@novnc/novnc";
-import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type PointerEvent as ReactPointerEvent,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useDirectory } from "@/hooks/useDirectory";
 import { matchesNow, TOUCH, useMatchMedia } from "@/hooks/useMatchMedia";
@@ -90,6 +100,10 @@ const keptCardScreen = (screen: string) => {
  * `preview`: the browser card's view of the screen its browser runs on (ADR 0058 §7): watching only, the whole
  * screen in the card, no question, notice or control, and no wait of its own on a screen it can't show: its state
  * goes to `onView`, and the card shows its browser's frames instead.
+ *
+ * `tile`: a call's tile (ADR 0298), the card's view of it (`preview`) but while this person is in control there: then
+ * the screen alone takes their pointer and keys, the tile has Hand back, and a drop keeps the last picture under
+ * "Reconnecting…". Taking and handing back switch `preview` on the one view, so its picture stays through both.
  */
 export function DesktopView({
   agentId,
@@ -105,6 +119,8 @@ export function DesktopView({
   preview = false,
   wake = !preview,
   onView,
+  tile = false,
+  cursor,
 }: {
   agentId: string;
   name: string;
@@ -131,6 +147,10 @@ export function DesktopView({
   wake?: boolean;
   /** What it shows, on every change (the card goes back to frames on one it can't show). */
   onView?: (state: DesktopViewState) => void;
+  /** On a call's tile. */
+  tile?: boolean;
+  /** Over the screen in place of the agent's cursor (null: none): who is in control of it from the call. */
+  cursor?: ReactNode;
 }) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
@@ -315,7 +335,14 @@ export function DesktopView({
           const failed = preview ? null : desktopOpenFailed(e.code, e.reason, since.current);
           if (failed) setWhy(failed.why);
           // Control ended (handed back): it opens again as a watcher over the picture it had; any other close says why.
-          if (e.code !== DESKTOP_CLOSE.controlEnded || !holdPicture(el)) {
+          const kept =
+            tile &&
+            session === "control" &&
+            e.code !== DESKTOP_CLOSE.controlEnded &&
+            next.retry !== "never" &&
+            holdPicture(el);
+          if (kept) setView(next.state);
+          else if (e.code !== DESKTOP_CLOSE.controlEnded || !holdPicture(el)) {
             heldPicture(el)?.remove();
             resumed.current = false;
             setReturning(false);
@@ -415,13 +442,14 @@ export function DesktopView({
       window.removeEventListener("pagehide", leave);
       end();
     };
-  }, [connect, round, org.id, agentId, seat, createSocket, refetch, copiedThere, preview]);
+  }, [connect, round, org.id, agentId, seat, createSocket, refetch, copiedThere, preview, tile]);
   // A card's screen opens over the one the agent's card before it left, and leaves its own for the next. A layout
   // effect: the picture is in place before the opening effect looks for one, and before anything paints.
   useLayoutEffect(() => {
     const el = screenRef.current;
     if (!el || !preview) return;
-    const src = keptCardScreen(shownScreen);
+    // Handed back on a call's tile, the screen is still up: its own picture is the newer one.
+    const src = liveCanvas(el) ? null : keptCardScreen(shownScreen);
     if (src) {
       holdImage(el, src);
       resumed.current = true;
@@ -571,6 +599,25 @@ export function DesktopView({
     );
   };
 
+  // In control from a call, the others see where this person points (`personPointerFrame`): the last place always goes.
+  const shares = inControl && Boolean(handoff?.callId);
+  const pointed = useRef<{ at: number; last?: ReturnType<typeof setTimeout> }>({ at: 0 });
+  useEffect(() => () => clearTimeout(pointed.current.last), []);
+  const point = (e: ReactPointerEvent, act: "move" | "click") => {
+    const box = screenRef.current && liveCanvas(screenRef.current)?.getBoundingClientRect();
+    if (!shares || !box?.width || !box.height) return;
+    const frame = personPointerFrame((e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height, act);
+    const send = () => {
+      pointed.current.at = Date.now();
+      const link = linkRef.current;
+      if (link?.socket.readyState === 1 && (link.mode ?? openedIn.current) === "control") link.socket.send(frame);
+    };
+    clearTimeout(pointed.current.last);
+    const wait = act === "click" ? 0 : pointed.current.at + PERSON_POINTER_MS - Date.now();
+    if (wait <= 0) send();
+    else pointed.current.last = setTimeout(send, wait);
+  };
+
   const handBackLabel = handoff?.kind === "ask" ? t("browser.inCard.done") : t("browser.inCard.handBack");
   // Over a cover the head says nothing the cover says (opening, the pause, why not): only who holds the screen.
   const sub = inControl
@@ -643,6 +690,13 @@ export function DesktopView({
       ),
   };
 
+  const reconnecting = gaveUp ? (
+    <Cover color={color} icon="alert" text={t("desktop.open.gaveUp", g)} action={again} />
+  ) : (
+    <Cover clear color={color} spinner text={t("call.reconnecting")} />
+  );
+  const notes = said || got !== null;
+
   const watchActs = (
     <>
       {live && !s?.controllerUserId && canTakeOver && (s?.canControl || onTakeBrowser) && !onPicture && (
@@ -662,7 +716,7 @@ export function DesktopView({
 
   return (
     <div
-      className={cx("dsk", preview && "dsk--card", inControl && "is-control", final && "is-final")}
+      className={cx("dsk", (preview || tile) && "dsk--card", inControl && "is-control", final && "is-final")}
       data-state={shown}
       data-control={inControl || undefined}
     >
@@ -678,11 +732,15 @@ export function DesktopView({
           }
         />
       )}
-      {asked && <p className="cmp-asked">“{asked}”</p>}
+      {asked && !tile && <p className="cmp-asked">“{asked}”</p>}
       <div
-        className={preview ? "dsk-stage" : "brw-ac__stage dsk-stage"}
+        className={preview || tile ? "dsk-stage" : "brw-ac__stage dsk-stage"}
+        // A panel beside it never closes on the Esc typed here, nor on the one replayed to the screen's canvas.
+        data-esc-own={inControl ? "" : undefined}
         {...ask.stage}
+        onPointerMoveCapture={shares ? (e) => point(e, "move") : undefined}
         onPointerDownCapture={(e) => {
+          point(e, "click");
           // noVNC cancels its own mousedown, so the field keeps the focus a click on the screen gives it.
           if (inControl && e.pointerType !== "touch") keysRef.current?.focus({ preventScroll: true });
           else ask.stage.onPointerDownCapture?.(e);
@@ -695,9 +753,13 @@ export function DesktopView({
           aria-label={t("agentComputer.screen", g)}
         >
           {/* Watching the agent work: its cursor shows where it goes (noVNC's picture has no pointer in it). */}
-          {!inControl && view === "live" && (
-            <AgentCursor agentId={agentId} name={name} color={color} pointer={pointer} solving={solving} />
-          )}
+          {!inControl &&
+            view === "live" &&
+            (cursor === undefined ? (
+              <AgentCursor agentId={agentId} name={name} color={color} pointer={pointer} solving={solving} />
+            ) : (
+              cursor
+            ))}
         </div>
         {inControl && (
           <textarea
@@ -715,7 +777,9 @@ export function DesktopView({
         )}
         {shown !== "live" ? (
           // A card's view says only that it opens: the card itself says every other state, on its frames.
-          preview && shown !== "connecting" ? null : (
+          tile && inControl ? (
+            reconnecting
+          ) : preview && shown !== "connecting" ? null : (
             cover[shown]
           )
         ) : switchingTo ? (
@@ -758,7 +822,7 @@ export function DesktopView({
           )
         )}
       </div>
-      {inControl && (
+      {inControl && (!tile || touch || notes) && (
         <div className="dsk-line">
           {touch && (
             <Button
@@ -796,10 +860,10 @@ export function DesktopView({
               </button>
             </span>
           ) : null}
-          <Egress machine={machine} compact />
+          {!tile && <Egress machine={machine} compact />}
         </div>
       )}
-      {inControl && (
+      {inControl && !tile && (
         <DialogFoot>
           <HandBackFoot
             title={t("browser.inCard.backTitle", g)}

@@ -27000,6 +27000,10 @@
       "more_other": "{{count}} weitere im Anruf"
     },
     "raiseHand": "Hand heben",
+    "control": {
+      "shared": "Du hast die Steuerung. Alle im Anruf sehen diesen Bildschirm.",
+      "alone": "Du hast die Steuerung. Nur du siehst diesen Bildschirm."
+    },
     "popOut": "In eigenem Fenster",
     "backToApp": "Zurück zur App",
     "captionPending": "Schreibt mit, was du sagst",

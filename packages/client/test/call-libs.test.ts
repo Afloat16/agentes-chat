@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
-import { applyCallEvent, callKeys, callRingEndedOf, callRingingOf } from "../src/calls";
+import { applyCallEvent, callKeys, callPointerOf, callRingEndedOf, callRingingOf } from "../src/calls";
 import {
   callIdentity,
   callRecapOf,
@@ -376,6 +376,46 @@ test("a call event carries the whole call: the live list takes it, an ended one 
   expect(
     callRecapUpdateOf({ type: "call_recap.updated", channelId: "ch", messageId: "m", recap: {} } as never),
   ).toBeNull();
+});
+
+test("an agent's computer changes hands in a call: whether this person sees it is asked again, and only then", async () => {
+  const { QueryClient } = await import("@tanstack/react-query");
+  const { keys } = await import("../src");
+  const qc = new QueryClient();
+  const call = (controlledBy?: string | null) => ({
+    id: "c1",
+    channelId: "ch",
+    state: "live",
+    participants: [{ kind: "agent", id: "a1", ...(controlledBy === undefined ? {} : { controlledBy }) }],
+  });
+  const key = keys.agentDesktop("o", "a1");
+  qc.setQueryData(callKeys.live("o"), [call()]);
+  const askedAgain = (controlledBy?: string | null) => {
+    qc.setQueryData(key, {});
+    applyCallEvent(qc, "o", { type: "call.updated", call: call(controlledBy) } as never);
+    return qc.getQueryState(key)?.isInvalidated;
+  };
+  expect([askedAgain(null), askedAgain("ana"), askedAgain("ana"), askedAgain(null)]).toEqual([
+    false,
+    true,
+    false,
+    true,
+  ]);
+});
+
+test("the pointer of the person in control: only for that call and computer, and only a point on it", () => {
+  const event = { type: "call.desktop.pointer", callId: "c1", agentId: "a1", userId: "ana", x: 0.2, y: 1, act: "move" };
+  expect(callPointerOf(event, "c1", "a1")).toEqual({ userId: "ana", x: 0.2, y: 1, act: "move" });
+  expect(callPointerOf({ ...event, shared: true } as never, "c1", "a1", true)).not.toBeNull();
+  const others = [
+    { callId: "c2" },
+    { agentId: "a2" },
+    { shared: true },
+    { x: 2 },
+    { act: "type" },
+    { type: "call.room" },
+  ];
+  for (const other of others) expect(callPointerOf({ ...event, ...other }, "c1", "a1")).toBeNull();
 });
 
 test("an agent finds its voice under the listed voice that sounds the same", async () => {

@@ -26915,6 +26915,10 @@
       "more_other": "Aramada {{count}} kişi daha"
     },
     "raiseHand": "El kaldır",
+    "control": {
+      "shared": "Kontrol sizde. Aramadaki herkes bu ekranı görüyor.",
+      "alone": "Kontrol sizde. Bu ekranı yalnızca siz görüyorsunuz."
+    },
     "popOut": "Ayrı pencerede aç",
     "backToApp": "Uygulamaya dön",
     "captionPending": "Söyledikleriniz yazılıyor",

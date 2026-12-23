@@ -5,6 +5,8 @@ import { callInvitees } from "@agenteschat/client/lib/call-invite";
 import { RING_EVERY_MS } from "@agenteschat/client/lib/call-sounds";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
+import { isRightHand } from "@agenteschat/client/lib/right-hand";
+import { ConversationSeat, useSeatFor } from "@agenteschat/client/lib/seat-context";
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -36,6 +38,7 @@ import { goBack, router } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
 import { SHEET_TOP } from "@/ui/Sheet";
 import { RecordingBars } from "../chat/LiveRows";
+import { openComputer } from "../computer/AgentComputerRow";
 import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
@@ -104,13 +107,23 @@ export function CallScreen({ callId, answer = false }: { callId: string; answer?
   const mine = session?.callId === callId ? session : null;
   const call = useCall(callId);
   const meId = useMeId() ?? "";
+  const orgId = useOrgId();
+  const dir = useDirectory();
   // A menu or a list over the call: the stage's faces and skies hold still under it, so the sheet slides in smoothly.
   const sheetUp = usePickerShown();
   useEffect(() => () => forgetCall(), []);
   if (mine && mine.status !== "ended")
     return (
       <LivePause paused={sheetUp}>
-        <Stage session={mine} call={call.data} />
+        {/* The right hand's screen in here is the place its work in this conversation is on. */}
+        <ConversationSeat
+          orgId={orgId}
+          channelId={mine.channelId}
+          rightHandId={dir.agents.find(isRightHand)?.id}
+          dm={call.data?.kind === "dm"}
+        >
+          <Stage session={mine} call={call.data} />
+        </ConversationSeat>
       </LivePause>
     );
   if (mine) return <Ended session={mine} />;
@@ -361,7 +374,6 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
     sharers.current.filter((who) => !unseen.includes(who)),
     tiles,
   );
-  const openComputer = (agentId: string) => router.push(`/computer/${agentId}`);
   // The tiles as big as the stage allows, six at most: a "+N" tile stands for the rest.
   const { shown, more } = useMemo(() => stageTiles(tiles), [tiles]);
   const tileWidth = box.width > 0 ? fitSquares(box, shown.length + (more.length ? 1 : 0), SPACE[2]).width : 0;
@@ -573,6 +585,13 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
     const ok = await setCamera(!session.camera);
     if (ok === false) toast({ title: t("mobile.phoneCall.cameraBlocked"), icon: "x" });
   };
+  // Its screen as this call shows it: control taken there is shared with everyone here.
+  const seatOf = useSeatFor();
+  const watch = (agentId: string) => {
+    // Absent from a server that shares no control.
+    const shares = call?.participants.some((p) => p.id === agentId && p.controlledBy !== undefined);
+    openComputer(agentId, seatOf(agentId), shares ? session.callId : undefined);
+  };
   const tileOf = (tile: Tile, size: number) => (
     <CallTile
       key={tile.identity}
@@ -587,7 +606,7 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
       silenced={session.silenced.includes(tile.identity)}
       onCapped={setTipFor}
       onMenu={() => tileMenu(tile)}
-      onWatch={openComputer}
+      onWatch={watch}
       handPlace={hands.indexOf(tile.identity) + 1}
       office={offices.get(tile.identity) ?? null}
     />
@@ -683,7 +702,8 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
               <SharedScreen
                 key={screen.identity}
                 tile={screen}
-                onWatch={openComputer}
+                viewer={session.me}
+                onWatch={watch}
                 onGone={() => setUnseen((was) => [...was, screen.identity])}
               />
             ) : null}

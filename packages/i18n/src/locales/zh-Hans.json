@@ -26384,6 +26384,10 @@
       "more_other": "通话中还有 {{count}} 人"
     },
     "raiseHand": "举手",
+    "control": {
+      "shared": "由你控制。通话中的每个人都能看到这个屏幕。",
+      "alone": "由你控制。只有你能看到这个屏幕。"
+    },
     "popOut": "在窗口中打开",
     "backToApp": "返回应用",
     "captionPending": "正在记录你说的话",

@@ -1,12 +1,15 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import type { ApiClient, DesktopStatus, DesktopViewState } from "@agenteschat/client";
 import { NO_MARKS } from "@agenteschat/client/lib/call-room";
+import { useSeat } from "@agenteschat/client/lib/seat-context";
 import { environmentManager } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { LODI_ID, withRightHand } from "../../../web/test/fake-api";
 import type { RoomMember } from "../../src/features/calls/logic";
 import type { RoomHandlers } from "../../src/features/calls/room-sfu";
 import type { CallsApi } from "../../src/features/calls/routes";
 import type { MediaRequest } from "../../src/features/calls/types";
-import { ADA_ID, controls, on, press, settle, show, until } from "../render";
+import { ADA_ID, controls, on, phone, press, seedState, settle, show, until, words } from "../render";
 
 /** The server as the screen asks it. */
 let screenCalls: Partial<CallsApi> = {};
@@ -32,7 +35,7 @@ const watching = new Map<string, (state: DesktopViewState) => void>();
 mock.module("../../src/features/computer/ScreenWatch", () => ({
   ScreenWatch: (o: { agentId: string; onState: (state: DesktopViewState) => void }) => {
     watching.set(o.agentId, o.onState);
-    return <p>the screen of {o.agentId}</p>;
+    return <p>{`the screen of ${o.agentId}${useSeat(o.agentId) ? ", its shared place" : ""}`}</p>;
   },
 }));
 mock.module("@livekit/react-native-webrtc", () => ({
@@ -49,6 +52,11 @@ mock.module("expo-audio", () => ({
 }));
 mock.module("expo-network", () => ({ addNetworkStateListener: () => ({ remove: () => undefined }) }));
 mock.module("../../src/features/calls/api", () => ({ callsApiOf: () => screenCalls }));
+/** A raised hand's own motion, which has no phone here. */
+mock.module("../../src/features/calls/hand", () => ({
+  HandFace: ({ children }: { children: ReactNode }) => children,
+  HandChip: () => null,
+}));
 const { callLeft, callNow, forgetCall, joinCall, leaveCall, setMic } = await import("../../src/features/calls/session");
 const { CallScreen } = await import("../../src/features/calls/CallScreen");
 
@@ -294,4 +302,48 @@ test("a call that drops while I'm muted comes back muted, with a microphone to t
   room?.onStatus("connected");
   await settle();
   expect(callNow()?.mic).toBe(false);
+});
+
+/** The call's screen with Lodi showing its computer; `control`: what the server says of who is in control. */
+async function lodiShowing(control: { controlledBy?: string | null }) {
+  connects = async () => ({ disconnect: async () => undefined });
+  const s = server("in");
+  screenCalls = {
+    get: async () =>
+      ({
+        id: "call",
+        channelId: "channel",
+        kind: "channel",
+        state: "live",
+        participants: [
+          { kind: "person", id: "me", state: "in", voice: null },
+          { kind: "agent", id: LODI_ID, state: "in", voice: "on", ...control },
+        ],
+      }) as never,
+  };
+  await join(s.calls);
+  room?.onMembers([there("u:me"), there(`a:${LODI_ID}`, { marks: { ...NO_MARKS, screen: true } })]);
+  await show(<CallScreen callId="call" />, { state: withRightHand(seedState()) });
+  await settle(4);
+}
+
+test("an agent's shown computer in someone's control says who; a tap opens the place this call shows, for this call", async () => {
+  await lodiShowing({ controlledBy: "u-joao" });
+  expect(words()).toContain("João is in control");
+  await press(/^Lodi, João is in control/);
+  expect(phone.opened).toEqual([
+    { pathname: "/computer/[agentId]", params: { agentId: LODI_ID, seat: "shared", call: "call" } },
+  ]);
+});
+
+test("the right hand's screen on a channel call's stage is its shared place, never the viewer's own", async () => {
+  await lodiShowing({});
+  expect(words()).toContain(`the screen of ${LODI_ID}, its shared place`);
+});
+
+test("on a server whose calls share no control, a tap opens the computer for no call", async () => {
+  await lodiShowing({});
+  phone.opened.length = 0;
+  await press(/^Lodi/);
+  expect(phone.opened).toEqual([{ pathname: "/computer/[agentId]", params: { agentId: LODI_ID, seat: "shared" } }]);
 });

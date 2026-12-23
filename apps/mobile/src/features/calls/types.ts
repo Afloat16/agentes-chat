@@ -30,6 +30,8 @@ export interface CallParticipant extends CallMedia {
    * server.
    */
   screenAsked?: boolean;
+  /** Agents only: the person in control of its computer from this call (null: nobody). Absent from an older server. */
+  controlledBy?: string | null;
 }
 
 export interface CallView {

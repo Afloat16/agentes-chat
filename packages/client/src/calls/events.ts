@@ -1,8 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { keys } from "../api/keys";
 import { callRecapOf, callRecordingOf } from "../lib/call-card";
+import { SHARED_SEAT, screenId } from "../lib/seat";
 import { callKeys } from "./queries";
 import {
   CALL_CHANNEL_EVENTS,
+  CALL_DESKTOP_POINTER,
   CALL_MEDIA,
   CALL_RECAP_UPDATED,
   CALL_RECORDING,
@@ -12,6 +15,7 @@ import {
   CALL_ROOM,
   CALLS_CHANGED,
   type CallMediaList,
+  type CallPointer,
   type CallRecapCard,
   type CallRecordingCard,
   type CallRecordingEvent,
@@ -39,6 +43,7 @@ export function applyCallEvent(qc: QueryClient, orgId: string, event: { type: st
     void qc.invalidateQueries({ queryKey: callKeys.live(orgId) });
     return true;
   }
+  desktopsHeld(qc, orgId, call);
   // The whole call comes with it: the list and the call's own row take it as is.
   qc.setQueryData<CallView[]>(callKeys.live(orgId), (list) => {
     if (!list) return list;
@@ -47,6 +52,21 @@ export function applyCallEvent(qc: QueryClient, orgId: string, event: { type: st
   });
   qc.setQueryData(callKeys.one(orgId, call.id), call);
   return true;
+}
+
+/** An agent's computer changed hands in the call: whether I see it now is asked again. */
+function desktopsHeld(qc: QueryClient, orgId: string, call: CallView) {
+  const before =
+    qc.getQueryData<CallView>(callKeys.one(orgId, call.id)) ??
+    qc.getQueryData<CallView[]>(callKeys.live(orgId))?.find((c) => c.id === call.id);
+  for (const p of call.participants ?? []) {
+    if (p.kind !== "agent") continue;
+    const held = before?.participants.find((b) => b.kind === "agent" && b.id === p.id)?.controlledBy ?? null;
+    if ((p.controlledBy ?? null) === held) continue;
+    for (const seat of [null, SHARED_SEAT] as const) {
+      void qc.invalidateQueries({ queryKey: keys.agentDesktop(orgId, screenId(p.id, seat)), exact: true });
+    }
+  }
 }
 
 /** `call_recap.updated`: a recap card's new state (its items became tasks), for the message's cached meta. */
@@ -164,6 +184,25 @@ export function callMediaOf(event: { type: string }, callId: string): CallMediaL
   const { version, members, tracks, marks } = e.list;
   if (typeof version !== "number" || !Array.isArray(members) || !Array.isArray(tracks)) return null;
   return { version, members, tracks, ...(marks && typeof marks === "object" ? { marks } : {}) };
+}
+
+/**
+ * `call.desktop.pointer` of an agent's computer in this call: where the person in control points (null for any other
+ * event, call or agent). `shared`: the right hand's shared seat's (ADR 0175).
+ */
+export function callPointerOf(
+  event: { type: string },
+  callId: string,
+  agentId: string,
+  shared = false,
+): CallPointer | null {
+  const e = event as Record<string, unknown>;
+  if (e.type !== CALL_DESKTOP_POINTER || e.callId !== callId || e.agentId !== agentId) return null;
+  if ((e.shared === true) !== shared) return null;
+  const { userId, x, y, act } = e;
+  if (typeof userId !== "string" || (act !== "move" && act !== "click")) return null;
+  const share = (v: unknown): v is number => typeof v === "number" && v >= 0 && v <= 1;
+  return share(x) && share(y) ? { userId, x, y, act } : null;
 }
 
 /** `call.room` for this call: agents' faces, captions and activity, still to be read one by one. */

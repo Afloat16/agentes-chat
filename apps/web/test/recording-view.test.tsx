@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
@@ -16,6 +16,22 @@ import { CallMediaContext, type ConnectCallMedia } from "@/calls/media";
 import { createI18n } from "@/i18n";
 import { RecordingViewRoot, recorderApi, recorderQueryClient, seedRecorderSession } from "@/recorder/RecordingView";
 import { screen, settle } from "./render";
+
+/** noVNC, connected when the test says: only its picture matters to the film. */
+class FakeRfb {
+  static connect = () => {};
+  readonly canvas = document.createElement("canvas");
+  constructor(el: HTMLElement) {
+    el.appendChild(this.canvas);
+  }
+  addEventListener(type: string, listener: (e: object) => void) {
+    if (type === "connect") FakeRfb.connect = () => listener({});
+  }
+  disconnect() {
+    this.canvas.remove();
+  }
+}
+mock.module("@novnc/novnc", () => ({ default: FakeRfb }));
 
 afterEach(() => {
   cleanup();
@@ -378,8 +394,12 @@ describe("the recording view", () => {
       return new Response(new ReadableStream({ start: () => {} }), { status: 200 });
     });
     const sockets: string[] = [];
+    let happens = (_event: { type: string }) => {};
     const filming = {
       ...client,
+      events: async (listener: typeof happens) => {
+        happens = listener;
+      },
       socket: (url: string) => {
         sockets.push(url);
         return new EventTarget() as unknown as ReturnType<typeof client.socket>;
@@ -414,5 +434,32 @@ describe("the recording view", () => {
     expect(sockets[0]).toContain("/api/desktop?");
     expect(sockets[0]).toContain(`agentId=${agents[2]?.id}`);
     expect(sockets[0]).toContain("mode=watch");
+    // A person of the call takes control of it: the film shows who, where they point and each click.
+    const [person, agent] = [session.people[0], agents[2]];
+    const participants = session.call.participants.map((p) =>
+      p.id === agent?.id ? { ...p, controlledBy: person?.id } : p,
+    );
+    await act(async () => FakeRfb.connect());
+    await act(async () => happens({ type: "call.updated", call: { ...session.call, participants } } as never));
+    await settle(4);
+    await act(async () =>
+      happens({
+        type: "call.desktop.pointer",
+        callId: session.call.id,
+        agentId: agent?.id,
+        userId: person?.id,
+        // The server chose the place it films, whatever seat this page would have read.
+        shared: true,
+        x: 0.5,
+        y: 0.5,
+        act: "click",
+      } as never),
+    );
+    expect(view?.querySelector(".call-tile-slot[data-main] [data-control]")?.textContent).toBe(
+      `${person?.name} is in control`,
+    );
+    expect(view?.querySelector(".lf-cur__tag")?.textContent).toBe(person?.name);
+    expect(view?.querySelector(".brw-cur-ring")).not.toBeNull();
+    expect(view?.querySelector(".call-tile-slot[data-main] button")).toBeNull();
   });
 });

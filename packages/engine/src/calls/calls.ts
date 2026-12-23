@@ -15,6 +15,7 @@ import { personLocale } from "../requester";
 import { isRightHand } from "../right-hand";
 import { closedRefusal, standingRefusal } from "../standing";
 import { officeGroups } from "./camera";
+import { callControls } from "./control";
 import { openCallRecap } from "./recap";
 import { liveRecordingOf, type RecordingDeps, stopCallRecording } from "./recordings";
 import type {
@@ -142,6 +143,7 @@ export async function callView(db: Executor, call: CallRow, channelKind?: string
     .orderBy(callParticipants.updatedAt);
   const agentIds = rows.flatMap((p) => (p.agentId && (p.state === "in" || p.state === "joining") ? [p.agentId] : []));
   const offices = call.state === "live" ? await officeGroups(db, call.orgId, call.channelId, agentIds) : new Map();
+  const controls = agentIds.length > 0 && call.state === "live" ? await callControls(db, call.id) : new Map();
   return {
     id: call.id,
     channelId: call.channelId,
@@ -157,7 +159,11 @@ export async function callView(db: Executor, call: CallRow, channelKind?: string
         state: p.state,
         voice: p.kind === "agent" ? (p.voice ?? "on") : null,
         ...(p.kind === "agent"
-          ? { office: offices.get(p.agentId ?? "") ?? null, screenAsked: p.screenBy === "ask" }
+          ? {
+              office: offices.get(p.agentId ?? "") ?? null,
+              screenAsked: p.screenBy === "ask",
+              controlledBy: controls.get(p.agentId ?? "") ?? null,
+            }
           : {}),
         micOn: p.micOn,
         cameraOn: p.cameraOn,
@@ -242,6 +248,17 @@ const callableKind = (channel: ChannelRow): CallKind => {
   if (channel.kind === "channel") return "channel";
   throw new ValidationError("Calls happen in channels and direct conversations", "call.not_here");
 };
+
+/** Hands back the controls taken from the call, never in the way of leaving or ending it: one that stays ends with its grace. */
+async function handBack(
+  deps: Pick<CallsDeps, "db" | "pubsub">,
+  callId: string,
+  left: { userId: string } | { agentId: string } | null,
+) {
+  // Here and not at the top: it loads most of the engine, which loads this file.
+  const { endCallControls } = await import("../browser/handoff");
+  await endCallControls(deps, callId, left).catch(() => {});
+}
 
 /** The person may talk in this conversation: a call is one more way of posting in it. */
 async function requireCaller(db: Database, userId: string, orgId: string, channelId: string) {
@@ -586,6 +603,7 @@ export async function personLeft(
     )
     .returning({ id: callParticipants.id });
   if (seatedBy && left.length === 0) return;
+  if (how === "left") await handBack(deps, call.id, { userId });
   if (how === "left" && ((await peopleIn(deps.db, call.id, now)) === 0 || (await nobodyArriving(deps, call, now))))
     await endCall(deps, call.id, "empty");
   else await publishCall(deps, call, "call.updated");
@@ -876,7 +894,7 @@ async function voiceAgent(deps: CallsDeps, call: CallRow, agent: typeof agents.$
     })
     .catch(async (error) => {
       // Never a tile stuck on "joining" for an agent the service never took.
-      await agentLeft(db, call.id, agentId, nowOf(deps));
+      await agentLeft(deps, call.id, agentId, nowOf(deps));
       throw error;
     });
   // A first voice, or an automatic one the service picked again; a person's choice stays.
@@ -982,7 +1000,7 @@ export async function removeAgent(deps: CallsDeps, userId: string, orgId: string
   if (!agent) throw new NotFoundError("Agent not found", "agent.not_found");
   if (!canTalkTo(agent, userId, speakerOf(membership))) throw await audienceError(deps.db, agent, userId);
   if (call.state === "live") await deps.voice.removeAgent(orgId, call.id, agentId);
-  await agentLeft(deps.db, call.id, agentId, nowOf(deps));
+  await agentLeft(deps, call.id, agentId, nowOf(deps));
   await publishCall(deps, call, "call.updated");
   return callView(deps.db, call, channel.kind);
 }
@@ -1072,7 +1090,8 @@ export async function mutePerson(deps: CallsDeps, userId: string, orgId: string,
   return callView(deps.db, call, channel.kind);
 }
 
-export async function agentLeft(db: Executor, callId: string, agentId: string, now: Date) {
+export async function agentLeft(deps: Pick<CallsDeps, "db" | "pubsub">, callId: string, agentId: string, now: Date) {
+  const { db } = deps;
   await db
     .update(callParticipants)
     .set({ state: "left", leftAt: now, updatedAt: now, ...NO_MEDIA })
@@ -1087,6 +1106,7 @@ export async function agentLeft(db: Executor, callId: string, agentId: string, n
     .update(calls)
     .set({ stageAgentId: null, stageFileId: null })
     .where(and(eq(calls.id, callId), eq(calls.stageAgentId, agentId)));
+  await handBack(deps, callId, { agentId });
 }
 
 /**
@@ -1131,6 +1151,7 @@ export async function endCall(
     return { call, missed };
   });
   if (!ended) return false;
+  await handBack(deps, callId, null);
   deps.wake?.();
   // The recap's card shows at once, "writing", before the room closes and its last words come in.
   if (ended.call.hadAgent) await openCallRecap(deps, callId).catch(() => null);

@@ -27178,6 +27178,10 @@
       "more_other": "Nog {{count}} in het gesprek"
     },
     "raiseHand": "Hand opsteken",
+    "control": {
+      "shared": "Jij hebt de controle. Iedereen in het gesprek ziet dit scherm.",
+      "alone": "Jij hebt de controle. Alleen jij ziet dit scherm."
+    },
     "popOut": "In eigen venster openen",
     "backToApp": "Terug naar de app",
     "captionPending": "Schrijft op wat je zegt",

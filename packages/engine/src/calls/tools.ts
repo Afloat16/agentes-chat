@@ -1,7 +1,7 @@
 import { type VoiceService, VoiceServiceError, type VoiceWord } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, inArray, isNull, ne, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "../agents";
-import { agentUsesScreen, browserOnDesktop } from "../browser/handoff";
+import { agentUsesScreen, browserOnDesktop, openHandoffOn } from "../browser/handoff";
 import { runBrowserProfile } from "../browser/profiles";
 import { openAgentBrowser } from "../browser/tools";
 import { caches } from "../cache";
@@ -10,12 +10,13 @@ import { clockOf } from "../format";
 import { callWhenBack, type MachineCaller } from "../machine-hub";
 import { getMachine } from "../machines";
 import { typedPersonBehindCall } from "../requester";
-import { machineScope, type RunRef, toolMachineId } from "../right-hand-seats";
+import { machineScope, type RunRef, screenPersonOf, toolMachineId } from "../right-hand-seats";
 import { REQUEST_PERMISSION_TOOL } from "../tools/permission";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
 import { inviteByName } from "./bridge";
 import { CALL_SCREEN_OFF_JOB, type CallsDeps, publishCall, screenStopped, setScreenBy } from "./calls";
+import { callControls } from "./control";
 import { callChannel, callTranscript, markedLine } from "./recap";
 
 const { agents, agentRuns, calls, callParticipants, messages } = schema;
@@ -159,7 +160,8 @@ async function desktopOf(hub: MachineCaller, at: CallScreenAt) {
 
 /**
  * Whether the agent's desktop has something for the call to see, its browser opened there when nothing is
- * (`opened`), so a screen someone asked for never shows an empty desktop.
+ * (`opened`), so a screen someone asked for never shows an empty desktop. While a person is in control of it, what is
+ * there is theirs: nothing opens over it.
  */
 async function somethingToShow(hub: MachineCaller | undefined, at: CallScreenAt): Promise<"there" | "opened" | null> {
   if (!hub) return "there";
@@ -167,6 +169,8 @@ async function somethingToShow(hub: MachineCaller | undefined, at: CallScreenAt)
   if (!desktop) return null;
   const { agent, machineId, scope, hasWindow } = desktop;
   if (hasWindow) return "there";
+  const held = await openHandoffOn(at.db, at.orgId, at.agentId, "desktop", await screenPersonOf(at.db, at));
+  if (held?.status === "active") return "there";
   if (!(await agentUsesScreen(at.db, at.orgId, at.agentId))) return hasWindow === false ? null : "there";
   if (!(await openAgentBrowser(hub, machineId, scope, agent?.browserAllowedDomains ?? null))) return null;
   return hasWindow === false ? "opened" : "there";
@@ -184,9 +188,9 @@ export async function showAskedScreen(
 ) {
   const at = { db: deps.db, orgId: call.orgId, agentId, channelId: call.channelId };
   if (await somethingToShow(deps.hub, at)) return;
-  // Asked off, or shown by its work, meanwhile: that holds.
+  // Asked off, shown by its work, or in a person's control meanwhile: that holds.
   const live = await liveCallOf(deps.db, call.orgId, agentId, { id: call.id });
-  if (live?.screenBy !== "ask") return;
+  if (live?.screenBy !== "ask" || (await callControls(deps.db, call.id)).has(agentId)) return;
   await setScreenBy(deps.db, call.id, agentId, "empty");
   await deps.voice.shareAgent(call.orgId, call.id, agentId, false);
 }
@@ -254,6 +258,13 @@ async function leftSomethingToSee(at: CallScreenAt, tool: string, seen: { hub?: 
   return hasWindow ?? !offDesktop;
 }
 
+/** What it reads when it would take away a screen a person controls in the call. */
+const SCREEN_CONTROLLED: ToolOutput = {
+  content:
+    "Someone in the call is in control of your computer, so its screen stays until they hand it back. If they want it off now, say in a few words that they can hand it back first.",
+  isError: true,
+};
+
 /** Runs whose screen went on already, so the next tool call reads nothing. */
 const shownRuns = caches.callScreens;
 
@@ -314,7 +325,8 @@ export async function otherWork(
 /**
  * The `call.screen_off` job, `SCREEN_KEPT_MS` after an agent's work for the call ended or began to wait: the screen that
  * work opened leaves its tile, unless work of its in that conversation runs (that one's end turns it off). One someone
- * asked for stays. Work that goes on after its wait shows it again.
+ * asked for stays, and one a person controls in the call does until they hand it back (`callControlChanged`). Work that
+ * goes on after its wait shows it again.
  */
 export async function callScreenIdle(
   deps: { db: Executor; voice: Pick<VoiceService, "shareAgent"> },
@@ -326,7 +338,8 @@ export async function callScreenIdle(
   // Whoever takes the screen off, now or at the end of other work, this run shows it again when it goes on.
   shownRuns.delete(input.runId);
   const live = await liveCallOf(deps.db, input.orgId, input.agentId, { id: input.callId });
-  if (live?.screenBy !== "work" || (await otherWork(deps.db, { ...input, channelId: live.channelId }))) return;
+  if (live?.screenBy !== "work" || (await callControls(deps.db, live.id)).has(input.agentId)) return;
+  if (await otherWork(deps.db, { ...input, channelId: live.channelId })) return;
   await deps.voice.shareAgent(input.orgId, input.callId, input.agentId, false);
   await setScreenBy(deps.db, input.callId, input.agentId, null);
 }
@@ -420,6 +433,7 @@ export function createCallVoiceToolSource(deps: CallsDeps): ToolSource {
       const show = input.show !== false;
       const live = await liveCallOf(ctx.db, ctx.orgId, ctx.agentId, { channelId: ctx.channelId });
       if (!live) return { content: "You aren't in a call in this conversation now.", isError: true };
+      if (!show && (await callControls(ctx.db, live.id)).has(ctx.agentId)) return SCREEN_CONTROLLED;
       const again = input.asked_again === true;
       if (show && live.screenBy === "stopped" && !again) return SCREEN_STOPPED;
       const off = show ? await callScreenOff(ctx) : null;

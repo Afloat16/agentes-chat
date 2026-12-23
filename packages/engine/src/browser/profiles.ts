@@ -751,6 +751,7 @@ export function profileControlRow(
     requestedForUserId: holder.userId,
     controllerUserId: holder.userId,
     seatUserId: null,
+    callId: null,
     note: null,
     expiresAt: p.heldUntil,
     pageReadAt: null,

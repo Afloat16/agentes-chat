@@ -75,6 +75,7 @@ export * from "./calendar-tools";
 export * from "./calls/bridge";
 export * from "./calls/calls";
 export * from "./calls/camera";
+export * from "./calls/control";
 export * from "./calls/media";
 export * from "./calls/now";
 export * from "./calls/recap";

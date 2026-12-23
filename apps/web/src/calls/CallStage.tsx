@@ -627,10 +627,18 @@ function useSharedScreen(channelId: string): CallMember | null {
   return members.find((m) => m.identity === newest) ?? null;
 }
 
+/** The agent whose computer this person is in control of from this call, if any. */
+export function useDriving(channelId: string): string | null {
+  const { org, me } = useOrg();
+  const held = useChannelCall(org.id, channelId)?.participants.find((p) => p.controlledBy === me.user.id);
+  return held?.kind === "agent" ? held.id : null;
+}
+
 /**
  * The call on its page: every tile as big as the room allows, captions under them, the controls at the foot. A tile the
  * person pinned (a click on it) takes the main place, the rest a strip under it. Else an agent's live file takes the
- * stage while it works on it; so does a screen shared in the call (`useSharedScreen`).
+ * stage while it works on it; so does a screen shared in the call (`useSharedScreen`). The computer this person is in
+ * control of takes it over all of these, until they hand it back.
  */
 export function CallStage({
   channelId,
@@ -653,8 +661,10 @@ export function CallStage({
     () => ({ pinned, toggle: (identity: string) => setPinned((now) => (now === identity ? null : identity)) }),
     [pinned],
   );
+  const driving = useDriving(channelId);
+  const driven = members.find((m) => driving && m.identity === callIdentity("agent", driving) && m.screenOn);
   // Pinned and still in the call (one who left lets the stage go back to itself).
-  const chosen = (pinned && members.find((m) => m.identity === pinned)) || null;
+  const chosen = driven ?? members.find((m) => m.identity === pinned) ?? null;
   const shownWork = chosen ? null : work;
   const main = chosen ?? (work ? null : screen);
   const stage = (
@@ -681,5 +691,7 @@ export function CallStage({
     </section>
   );
   // The recording view films the call as it goes: nothing there is pinned.
-  return <CallSeat>{controls ? <StagePin.Provider value={pin}>{stage}</StagePin.Provider> : stage}</CallSeat>;
+  return (
+    <CallSeat>{controls ? <StagePin.Provider value={driven ? null : pin}>{stage}</StagePin.Provider> : stage}</CallSeat>
+  );
 }

@@ -11,6 +11,7 @@ import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   EVERYONE_DEFAULTS,
   forgetVoiceConfig,
+  publishRecorderEvent,
   RIGHT_HAND,
   recordingLimitReached,
   recordingStartTimedOut,
@@ -481,6 +482,9 @@ test("the viewer's event stream carries this call's changes and closes at the st
   await s.voiceApi("/events", { events: [{ id: "list-2", type: "media", callId: s.callId, list }] });
   await until(`"type":"call.media"`);
   expect(text).toContain(`"version":2`);
+  // The pointer of a person in control of an agent's computer, which the film draws too.
+  publishRecorderEvent(s.server.adapters.pubsub, s.callId, { type: "call.desktop.pointer", x: 0.5 });
+  await until(`"type":"call.desktop.pointer"`);
   await s.api(s.owner, `/recordings/${rec.id}`, { method: "DELETE" });
   await until("event: recorder.stop");
   // Each event's data is what a person in the call gets, its type included, so the view applies it the same way.
@@ -614,6 +618,13 @@ test("the viewer watches the computer of an agent in the call, as the person who
     expect(await upgradeStatus(url("desktop", "control"), as(token))).toBe(403);
     expect(await upgradeStatus(url("terminal", "watch"), as(token))).toBe(403);
     expect(await upgradeStatus(url("desktop", "watch"), as(token, "https://elsewhere.example.com"))).toBe(403);
+    const { streams } = s.server.engine;
+    const { open } = streams;
+    const opened: unknown[] = [];
+    streams.open = (viewer, input) => {
+      opened.push(input);
+      return open(viewer, input);
+    };
     const socket = new WebSocket(url("desktop", "watch"), {
       headers: { origin: ORIGIN },
       protocols: [RECORDER_PROTOCOL, token],
@@ -623,6 +634,7 @@ test("the viewer watches the computer of an agent in the call, as the person who
       socket.onerror = () => reject(new Error("the socket didn't open"));
     });
     expect(openedAs).toBe(RECORDER_PROTOCOL);
+    expect(opened).toMatchObject([{ userId: s.ids.owner, recording: s.callId }]);
     socket.close();
     const rec = s.voice.recordings[0]?.recordingId ?? "";
     await s.api(s.owner, `/recordings/${rec}`, { method: "DELETE" });

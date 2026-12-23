@@ -63,6 +63,7 @@ import {
   setScreenBy,
 } from "./calls";
 import { agentCamera, officeLinks } from "./camera";
+import { controlNote, waitsForHandBack } from "./control";
 import { forgetCallRun } from "./now";
 import { markedLine } from "./recap";
 import { applyRecordingEvent, liveRecordingOf, startRecording, stopRecording } from "./recordings";
@@ -205,7 +206,7 @@ async function applyOne(deps: BridgeDeps, call: CallRow, event: VoiceEvent): Pro
     }
     case "agent_state": {
       if (event.state === "left") {
-        await agentLeft(db, call.id, event.agentId, now);
+        await agentLeft(deps, call.id, event.agentId, now);
         return true;
       }
       if (call.state !== "live") return false;
@@ -620,8 +621,9 @@ export async function voiceReply(
   const camera =
     input.camera && input.camera.speaker === input.speaker ? await screenSeen(deps, call, input.camera) : null;
   const speaker = input.speaker?.startsWith("u:") ? input.speaker.slice(2) : null;
-  const [stage, off, zone, wait] = await Promise.all([
+  const [stage, control, off, zone, wait] = await Promise.all([
     stageNote(deps, call, input.agentId),
+    controlNote(deps.db, call.id, input.agentId),
     callScreenOff({ db: deps.db, orgId: call.orgId, agentId: input.agentId, channelId: call.channelId }),
     zoneOf(deps.db, call.orgId, speaker),
     callWorkWait(deps.db, call, input.agentId),
@@ -637,7 +639,7 @@ export async function voiceReply(
   // Every turn, after the cached conversation: the date, weekday and time stay right however long the call runs.
   const now = nowLine(zone, null, null);
   const waits = wait && waitNote(wait, await ownZone(deps.db, call.orgId, speaker));
-  const notes = [input.notes, stage, screenOff, waits, now].filter(Boolean).join("\n\n");
+  const notes = [input.notes, stage, control, screenOff, waits, now].filter(Boolean).join("\n\n");
   const server = deps.serverModel;
   const model = server?.model ?? (await deps.replyModel(call.orgId));
   if (!model) throw new ConflictError("This workspace has no model to answer with", "call.no_model");
@@ -1298,7 +1300,9 @@ export async function sayRunAnswer(
       )
       .orderBy(desc(agentQuestions.createdAt))
       .limit(1);
-    text = asked ? await line("question", { question: spokenPart(asked.text, {}) }) : await line("input");
+    if (asked) text = await line("question", { question: spokenPart(asked.text, {}) });
+    // Nothing for them in the chat while someone in the call has its computer: it goes on once that is handed back.
+    else if (!(await waitsForHandBack(db, call.id, input.runId))) text = await line("input");
   } else if (status === "waiting_approval") text = await line("approval");
   else if (status === "failed") {
     const [run] = await db.select({ error: agentRuns.error }).from(agentRuns).where(eq(agentRuns.id, input.runId));

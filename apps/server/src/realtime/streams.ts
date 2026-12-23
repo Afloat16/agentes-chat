@@ -267,6 +267,7 @@ export function createStreamSockets(deps: { db: Database; auth: Auth; config: Co
             request,
             sessionToken: "",
             preview: true,
+            recording: viewer.callId,
             ...(viewer.shared ? { shared: true } : {}),
           },
           recorderToken,

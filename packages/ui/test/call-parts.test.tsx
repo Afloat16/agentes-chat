@@ -251,6 +251,25 @@ describe("CallTileSky", () => {
   });
 });
 
+describe("CallTile's control", () => {
+  test("who is in control takes the chip's place, said in full to a screen reader, with its one button beside it", () => {
+    const { container } = render(
+      <CallTile
+        name="Ada"
+        face={null}
+        chip="Sharing their screen"
+        control="Ana is in control"
+        footAction={<button type="button">Hand back</button>}
+      />,
+    );
+    const mark = within(container).getByRole("status");
+    expect(mark.textContent).toBe("Ana is in control");
+    expect(mark.getAttribute("title")).toBe("Ana is in control");
+    expect(container.textContent).not.toContain("Sharing their screen");
+    expect(container.querySelector("[data-foot-action] .ac-call-tile__act button")).not.toBeNull();
+  });
+});
+
 describe("VoiceLevel", () => {
   test("shows the level at the meter's pace, never on every display frame", async () => {
     const asked = globalThis.requestAnimationFrame;

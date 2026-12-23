@@ -27844,6 +27844,10 @@
       "more_other": "{{count}} autres dans l'appel"
     },
     "raiseHand": "Lever la main",
+    "control": {
+      "shared": "Vous avez la main. Tous les participants voient cet écran.",
+      "alone": "Vous avez la main. Vous seul voyez cet écran."
+    },
     "popOut": "Ouvrir dans une fenêtre",
     "backToApp": "Revenir à l'app",
     "captionPending": "Transcription de ce que vous dites",

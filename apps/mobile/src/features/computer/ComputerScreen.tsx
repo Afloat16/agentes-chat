@@ -66,9 +66,9 @@ const BAR_SHOWN = { headerShown: true, gestureEnabled: true };
  * dialog's states in its words. The stage is the agent's screen where its computer serves one (`AgentScreen`), and
  * otherwise its page live (the browser card: watch, take control, tap to click, type, the keys). Leaving in control of
  * a take over (back, the edge swipe or Android's back) hands it back at once; the agent's own request keeps its 2
- * minutes. Its sheets are its own (`SheetHostProvider`); pickers and toasts are the app's, which present over it.
+ * minutes. `callId`: opened from that call, whose people see what this person does in control (ADR 0298). Its sheets are its own (`SheetHostProvider`); pickers and toasts are the app's, which present over it.
  */
-export function ComputerScreen({ agentId }: { agentId: string }) {
+export function ComputerScreen({ agentId, callId }: { agentId: string; callId?: string }) {
   const { t } = useTranslation();
   const dir = useDirectory();
   // What leaving says shows on the screen it goes back to.
@@ -89,7 +89,7 @@ export function ComputerScreen({ agentId }: { agentId: string }) {
   };
   return (
     <SheetHostProvider>
-      <ComputerView agentId={agentId} onLeave={leave} />
+      <ComputerView agentId={agentId} callId={callId} onLeave={leave} />
     </SheetHostProvider>
   );
 }
@@ -113,7 +113,15 @@ function useReadyFlash(stage: PhoneStage | null) {
   return flashing;
 }
 
-function ComputerView({ agentId, onLeave }: { agentId: string; onLeave: (held: BrowserHandoff | null) => void }) {
+function ComputerView({
+  agentId,
+  callId,
+  onLeave,
+}: {
+  agentId: string;
+  callId?: string;
+  onLeave: (held: BrowserHandoff | null) => void;
+}) {
   const { t, i18n } = useTranslation();
   const c = useColors();
   const insets = useSafeAreaInsets();
@@ -221,7 +229,13 @@ function ComputerView({ agentId, onLeave }: { agentId: string; onLeave: (held: B
             view={view}
             run={run}
             canTakeOver={!f.held && !pausedUntil}
-            banner={pauseBanner}
+            callId={callId}
+            banner={
+              pauseBanner ??
+              (f.handoff?.callId && f.handoff.status === "active" && f.handoff.controllerUserId === meId ? (
+                <Banner icon="video" text={t("call.control.shared")} />
+              ) : null)
+            }
             top={top}
           />
           {kept.sheet}

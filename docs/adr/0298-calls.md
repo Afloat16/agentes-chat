@@ -186,6 +186,27 @@ nothing on it, the agent's browser opens first; when it doesn't, the screen stay
 its title and host, never its address. The first line of `/reply` says whether the agent's screen can show now
 (`screen`), since a person may have allowed it after the agent joined. An older service ignores both.
 
+**Taking control in a call.** A person in the call who may control an agent's desktop (ADR 0058 §4, unchanged) takes it
+with `callId` (`POST …/desktop/takeover`); `browser_handoffs.call_id` keeps it. Meanwhile the people in that call who may
+already watch that desktop go on watching, and so does the call's recording (`seesControl`); everyone else's view closes
+with 4409, as for a control taken outside a call, which stays private to the person even inside one. A person's own seat
+of the right hand is never shared. Help the agent asked for in its browser, on that same window, is given from here too,
+shared. The agent's tools wait as for any control, which the call is told in no line; its talker's notes and the other
+agents' say who is in control (`controlNote`). Its screen stays on its tile (`call.screen_off` waits for the hand back),
+and asked for meanwhile it shows as it is: no browser opens over what the person does there. The
+control is handed back by itself when the person leaves, the agent leaves or the call ends; a dropped connection keeps it
+for the 2 minutes of grace. The call's view names the person (`controlledBy`). Where they point travels as a `pointer`
+text frame on their control stream (shares of the screen, at most one move and one click every 50 ms), which the server
+never passes to the computer: the others watching get it as `call.desktop.pointer`. Apps send it only when the takeover's
+answer carries `callId`: an older server closes the stream on a text frame.
+
+On the web the shown desktop is driven on its own tile: Take control sits in the band under the picture and in the tile's
+menu, one click, and Hand back takes its place. While a person drives, that tile holds the main place on their page and
+every key is the computer's, Esc too (in full screen through the Keyboard Lock). The small window, the popped-out one and
+the recording's view only watch. Everyone else sees who is in control on the tile and that person's named pointer. An app
+offers it only when the call's view carries `controlledBy`, which an older server leaves out. The phone opens the
+computer from the call with its `callId` and takes control there; its tiles name who is in control, with no pointer yet.
+
 **What an agent needs to show its screen.** Its tile shows its desktop, so its browser has to run there. For an agent
 in a live call `browser:use` is enough: `showsDesktop` puts its browser on its desktop and lets who may watch the
 desktop do so, with no desktop tools for the agent and nobody's control of it; after the call its browser is out of

@@ -26192,6 +26192,10 @@
       "more_other": "통화 중 {{count}}명 더"
     },
     "raiseHand": "손 들기",
+    "control": {
+      "shared": "내가 제어 중이에요. 통화 중인 모두가 이 화면을 봐요.",
+      "alone": "내가 제어 중이에요. 이 화면은 나만 봐요."
+    },
     "popOut": "별도 창으로 열기",
     "backToApp": "앱으로 돌아가기",
     "captionPending": "말하는 내용을 받아 적는 중",

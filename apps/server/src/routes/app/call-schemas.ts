@@ -28,6 +28,9 @@ export const CallParticipant = z
     screenAsked: z.boolean().optional().openapi({
       description: "Agents only: someone asked for its screen, so it goes before one its work opened by itself.",
     }),
+    controlledBy: z.string().max(64).nullable().optional().openapi({
+      description: "Agents only: the person in control of its desktop from this call; null while nobody is.",
+    }),
   })
   .extend(CallMedia.shape)
   .openapi("CallParticipant");

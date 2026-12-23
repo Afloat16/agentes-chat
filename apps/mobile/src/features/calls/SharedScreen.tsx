@@ -10,8 +10,8 @@ import { SPACE } from "@/ui/rhythm";
 import { Cover } from "../computer/Cover";
 import { ScreenWatch } from "../computer/ScreenWatch";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
-import type { Tile } from "./logic";
-import { CallVideo, chipText } from "./parts";
+import { chipText, type Tile } from "./logic";
+import { CallVideo } from "./parts";
 import { videoOf } from "./session";
 
 const RADIUS = SPACE[3];
@@ -23,17 +23,21 @@ const RADIUS = SPACE[3];
  */
 export function SharedScreen({
   tile,
+  viewer,
   onWatch,
   onGone,
 }: {
   tile: Tile;
+  /** This phone's own identity in the call. */
+  viewer: string;
   onWatch: (agentId: string) => void;
   onGone: () => void;
 }) {
   const { t } = useTranslation();
   const { colors } = useTheme();
+  const dir = useDirectory();
   const name =
-    useDirectory().nameOf({ type: tile.kind, id: tile.id }) ||
+    dir.nameOf({ type: tile.kind, id: tile.id }) ||
     t(tile.kind === "agent" ? "channel.unknownAgent" : "channel.unknownPerson");
   const front = useAppActive(INACTIVE_GRACE_MS);
   const focused = useIsFocused();
@@ -77,9 +81,9 @@ export function SharedScreen({
           {name}
         </Text>
         <View style={styles.sharing}>
-          <LineIcon variant="caption" name="laptop" size={16} color={colors.muted} />
+          <LineIcon variant="caption" name={tile.controlledBy ? "person" : "laptop"} size={16} color={colors.muted} />
           <Text variant="caption" tone="muted" style={styles.words}>
-            {chipText(t, { ...tile, chip: "sharing" }, name)}
+            {chipText(t, { ...tile, chip: "sharing" }, name, viewer, (id) => dir.nameOf({ type: "person", id }))}
           </Text>
         </View>
       </View>

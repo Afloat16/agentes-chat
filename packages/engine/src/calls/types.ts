@@ -18,6 +18,8 @@ export type CallParticipantView = {
   office?: string | null;
   /** Agents only: someone asked for its screen, so it goes before one its work opened by itself. */
   screenAsked?: boolean;
+  /** Agents only: the person in control of its desktop from this call; null while nobody is. */
+  controlledBy?: string | null;
 } & CallMediaView;
 
 /**

@@ -23,14 +23,14 @@ import { applyFaceEvent, FACE_IDLE } from "@agenteschat/client/lib/call-faces";
 import { type CallMember, createCallStore, receiveCaption, useCallSnapshot } from "@agenteschat/client/lib/call-store";
 import { ErrorBoundary } from "@agenteschat/client/lib/error-boundary";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useContext, useEffect, useMemo, useRef } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { CallsContext, type CallsValue, useCallState } from "@/calls/CallProvider";
 import { CallClock, CallStage } from "@/calls/CallStage";
 import { type CallMedia, CallMediaContext, type CallMediaStatus, createVideoViews } from "@/calls/media";
 import { RecordingBadge } from "@/calls/recording";
 import { StageActs } from "@/calls/stage-work";
 import { OrgProvider } from "@/components/org-context";
-import { SocketFactoryContext } from "@/realtime/context";
+import { type CallEvents, SocketFactoryContext } from "@/realtime/context";
 import { recorderHandle } from "./handle";
 import "./recording-view.css";
 
@@ -100,6 +100,14 @@ function RecorderCalls({
   const store = useMemo(() => createCallStore(), []);
   const media = useRef<CallMedia | null>(null);
   const videos = useMemo(createVideoViews, []);
+  const [listeners] = useState(() => new Set<(event: { type: string }) => void>());
+  const events = useCallback<CallEvents>(
+    (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    [listeners],
+  );
   const known = useRef(new Set([...session.people.map((p) => p.id), ...session.agents.map((a) => a.id)]));
   known.current = new Set([...session.people.map((p) => p.id), ...session.agents.map((a) => a.id)]);
   const refresh = useRef(onSession);
@@ -126,7 +134,6 @@ function RecorderCalls({
       micOn: false,
     });
     const stop = new AbortController();
-    const listeners = new Set<(event: { type: string }) => void>();
     void client.events((event) => {
       if (event.type === RECORDER_STOP) return end();
       applyCallEvent(qc, orgId, event);
@@ -138,10 +145,7 @@ function RecorderCalls({
       callId: call.id,
       identity: `r:${recordingId}`,
       media: client.media,
-      events: (listener: (event: { type: string }) => void) => {
-        listeners.add(listener);
-        return () => void listeners.delete(listener);
-      },
+      events,
       on: {
         members: (members: CallMember[]) => {
           store.set({ members });
@@ -182,11 +186,12 @@ function RecorderCalls({
       media.current?.disconnect();
       media.current = null;
     };
-  }, [client, connect, qc, recordingId, store, videos]);
+  }, [client, connect, events, listeners, qc, recordingId, store, videos]);
 
   const value = useMemo<CallsValue>(
     () => ({
       store,
+      events,
       available: true,
       start: async () => {},
       leave: () => {},
@@ -217,7 +222,7 @@ function RecorderCalls({
       reconnect: () => {},
       dismissMicTrouble: () => {},
     }),
-    [session.call.channelId, store, videos],
+    [session.call.channelId, events, store, videos],
   );
   return (
     <CallsContext.Provider value={value}>
