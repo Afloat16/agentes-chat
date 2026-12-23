@@ -514,7 +514,7 @@ import { useVoiceSetup } from "@/components/VoiceSetupDialog";
 import { ApprovalSource, WaitingLine } from "@/components/WaitingLine";
 import { PushAskContext, PushAskInline, usePushAsk } from "@/components/WebPush";
 import { renderWikiLink } from "@/components/WikiLinks";
-import { BarPhrase, BarStep, ConsultClock, TypingMark, WorkingStack } from "@/components/WorkingLine";
+import { BarPhrase, BarStep, ConsultClock, TypingMark } from "@/components/WorkingLine";
 import { ReplyWidgets } from "@/components/widgets/ReplyWidgets";
 import { useChannelSearch } from "@/hooks/useChannelSearch";
 import { type DraftStore, useComposerDraft, useDraftText } from "@/hooks/useComposerDraft";
@@ -5296,7 +5296,8 @@ function ActivityBar({
  * the agent at work in its face's column, in its aura, with the app it is in now as a mark on the face's corner
  * (`barApp`), then one line that says only what it does now ("Nina consultando o Email · 12 s"), a light running
  * across its words. No stop (the composer's is there) and no trail of what it did: its reply's block shows that once
- * it posts. With several at work the line says them all and each face wears its own aura, all in the same tile. Only
+ * it posts. With several at work the line says them all and their faces stand as one group in that column, each a
+ * little over the one before it in its own aura. Only
  * agents: people typing are the line above the composer (`ActivityBar`). A question or hand-off out keeps its own
  * phrase, time and "Ver". Long work whose card is further up has its "Ver" too, to that card (`worksBelow`).
  */
@@ -5340,19 +5341,20 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
   const codeOpen = Boolean(code) && codeOpenFor === solo?.runId;
   if (entries.length === 0) return null;
   // The face's column holds whoever does the work, in its aura while it works: the agent at work, or the one a
-  // question or hand-off went to (its own wait holds it still). The line names both and never repeats a face: its
-  // small faces are the others at it.
+  // question or hand-off went to (its own wait holds it still). The line names both and never repeats a face: the
+  // others in its group are the others at it.
   const worker = consult ? { id: consult.to, name: consult.toName } : lead;
   const atWork = consult ? !consult.yours && !consult.wait : Boolean(lead);
   const faces = barFaces(entries).filter((e) => e !== lead);
   // Compacta's rows have small faces (18): its faces take that size, on the rows' columns (`chat/looks.css`).
-  const small = look?.style === "compact";
+  const size = look?.style === "compact" ? "xs" : undefined;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the globe button inside is the keyboard way; the row is a bigger target
     // biome-ignore lint/a11y/useKeyWithClickEvents: same
     <div
       className="working-tail"
       data-browser={openBrowser ? true : undefined}
+      data-several={faces.length > 0 ? true : undefined}
       onClick={
         openBrowser
           ? (e) => {
@@ -5366,12 +5368,18 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
       <div className="working-tail__face" aria-hidden="true">
         {worker && (
           <span className="working-tail__who">
-            <AgentAvatar
-              agentId={worker.id}
-              name={worker.name}
-              size={small ? "xs" : undefined}
-              state={atWork ? (consult ? "thinking" : "writing") : consult?.yours ? "waiting" : "idle"}
-            />
+            <AvatarStack framed>
+              <AgentAvatar
+                key={worker.id}
+                agentId={worker.id}
+                name={worker.name}
+                size={size}
+                state={atWork ? (consult ? "thinking" : "writing") : consult?.yours ? "waiting" : "idle"}
+              />
+              {faces.map((e) => (
+                <AgentAvatar key={e.id} agentId={e.id} name={e.name} size={size} state="writing" />
+              ))}
+            </AvatarStack>
             {app && <WorkingApp key={app.service ?? app.app} app={app} />}
           </span>
         )}
@@ -5386,7 +5394,6 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
           {/* What it says, wrapping whole pieces when short of room; its globe and "Ver" end the line, never wrapped
               away alone. */}
           <span className="working-tail__words">
-            <WorkingStack entries={entries} faces={faces} small={small} />
             {/* The phrase turns: the old one leaves upward, the new one comes from below. Names in ink. */}
             <span className="ac-typing__text" title={consultTip}>
               {step !== null && lead ? <BarStep name={lead.name} step={step} /> : <BarPhrase entries={entries} />}

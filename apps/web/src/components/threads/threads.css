@@ -972,6 +972,10 @@ html:not([data-pointer]) .thsel-cap__handle:focus-visible,
  * thread is open in the panel.
  */
 .thread-line {
+  /* What the line stands on: the page, or its row's soft plate. Its faces are cut out of that, or of the line's own
+     plate over it (`--stack-ring`), which is opaque so the two are always one color. */
+  --line-ground: var(--surface);
+  --stack-ring: var(--line-ground);
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
@@ -989,11 +993,20 @@ html:not([data-pointer]) .thsel-cap__handle:focus-visible,
   cursor: pointer;
   transition: background-color 0.15s;
 }
+.ac-msg:not([data-look="bubbles"]):is(:hover, :has(.thread-line[aria-pressed="true"])) .thread-line {
+  --line-ground: color-mix(in srgb, var(--ink) 3.5%, var(--surface));
+}
+/* The open thread's row under the pointer wears both plates. */
+.ac-msg:not([data-look="bubbles"]):hover:has(.thread-line[aria-pressed="true"]) .thread-line {
+  --line-ground: color-mix(in srgb, var(--ink) 7%, var(--surface));
+}
 .thread-line:hover {
-  background: var(--plate-soft);
+  --stack-ring: color-mix(in srgb, var(--ink) 3.5%, var(--line-ground));
+  background: var(--stack-ring);
 }
 .thread-line[aria-pressed="true"] {
-  background: var(--plate);
+  --stack-ring: color-mix(in srgb, var(--ink) 6%, var(--line-ground));
+  background: var(--stack-ring);
 }
 html:not([data-pointer]) .thread-line:focus-visible {
   outline: none;

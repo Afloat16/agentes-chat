@@ -1497,11 +1497,16 @@ html:not([data-pointer]) .ac-face-edit:focus-visible {
   align-items: center;
 }
 /* Each ringed in the surface under it (`--stack-ring` where that isn't the page's), and a layer of its own, so the next
-   face covers it whole: a tile's hairline (`.ac-avatar--framed::before`, raised) was drawn over the face after it. */
+   face covers it whole: a tile's hairline (`.ac-avatar--framed::before`, raised) was drawn over the face after it. A
+   face at work is cut out past its aura, so its light keeps the ring's 2px from the face before it, and its aura is part
+   of it: the overlap is measured from there, or the light took the eyes of the face before. */
 .ac-avatar-stack > .ac-avatar {
   --stack-overlap: 6px;
   isolation: isolate;
-  box-shadow: 0 0 0 2px var(--stack-ring, var(--surface));
+  box-shadow: 0 0 0 calc(2px + var(--stack-light, 0px)) var(--stack-ring, var(--surface));
+}
+.ac-avatar-stack > .ac-avatar--running {
+  --stack-light: var(--aura-width);
 }
 .ac-avatar-stack > .ac-avatar--xs {
   --stack-overlap: 4px;
@@ -1521,10 +1526,13 @@ html:not([data-pointer]) .ac-face-edit:focus-visible {
 /* Every face about a quarter under the next, its ring cutting the one before cleanly. Initials stay whole: one letter
    in a stack (Avatar), centred in the part that shows. */
 .ac-avatar-stack > .ac-avatar + .ac-avatar {
-  margin-left: calc(-1 * var(--stack-overlap));
+  margin-inline-start: calc(var(--stack-light, 0px) - var(--stack-overlap));
+}
+.ac-avatar-stack > .ac-avatar--running:has(+ .ac-avatar) {
+  margin-inline-end: var(--stack-light);
 }
 .ac-avatar-stack > .ac-avatar:has(+ .ac-avatar) > .ac-avatar__initials {
-  translate: calc(var(--stack-overlap) / -2) 0;
+  padding-inline-end: var(--stack-overlap);
 }
 /* "+3" after the faces a stack has no room for. */
 .ac-avatar-stack__more {
@@ -5927,16 +5935,13 @@ html:not([data-pointer]) .ac-color__hue:focus-visible {
   align-items: center;
   flex: none;
 }
-/* The working line: stacked mini bodies, each on a plate so overlaps stay readable */
+/* The face of a line about one agent, on a plate */
 .ac-typing__tok {
   display: inline-flex;
   padding: 1.5px;
   border-radius: 7px;
   background: var(--glass-solid);
   position: relative;
-}
-.ac-typing__tok + .ac-typing__tok {
-  margin-left: -5px;
 }
 .ac-typing__text b {
   color: var(--ink);
@@ -12631,12 +12636,11 @@ html:not([data-pointer]) .ac-tools__via:focus-visible {
 .ac-aura {
   --aura-glow: var(--aura-glow-l);
   --aura-sweep: var(--aura-sweep-l);
-  --aura-width: 2px;
   position: absolute;
-  inset: calc(-1 * var(--aura-width));
+  inset: calc(-1 * var(--aura-width, 2px));
   z-index: var(--z-under);
   overflow: hidden;
-  padding: var(--aura-width);
+  padding: var(--aura-width, 2px);
   pointer-events: none;
   border-radius: inherit;
   background: color-mix(in srgb, var(--aura-glow) calc(var(--aura-glow-alpha, 0.34) * 100%), transparent);
@@ -12653,13 +12657,17 @@ html:not([data-pointer]) .ac-tools__via:focus-visible {
   --aura-glow: var(--aura-glow-d);
   --aura-sweep: var(--aura-sweep-d);
 }
-:is(.ac-avatar--xs, .ac-avatar--sm) > .ac-aura {
+/* On the face, not its aura: a stack cuts the face out past it (`.ac-avatar-stack`). */
+.ac-avatar--running {
+  --aura-width: 2px;
+}
+.ac-avatar--running:is(.ac-avatar--xs, .ac-avatar--sm) {
   --aura-width: 1.5px;
 }
-.ac-avatar--lg > .ac-aura {
+.ac-avatar--running.ac-avatar--lg {
   --aura-width: 2.5px;
 }
-.ac-avatar--xl > .ac-aura {
+.ac-avatar--running.ac-avatar--xl {
   --aura-width: 3px;
 }
 .ac-aura__light {

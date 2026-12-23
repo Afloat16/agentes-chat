@@ -339,9 +339,8 @@ describe("the working row at the conversation's end (the bar above the composer 
     const people = typers().querySelector(".ac-typing__people");
     expect(people?.textContent).toBe("João está digitando…");
     expect(people?.querySelector(".ac-typing__typers")?.textContent).toBe("João");
-    // Two agents, two faces: the first's in its aura leading the row, the other small on the line; never a person's.
-    expect(tailFace()?.querySelector(".ac-aura")).not.toBeNull();
-    expect(typingBar().querySelectorAll(".ac-typing__tok")).toHaveLength(1);
+    // Two agents, two faces in the row's own column, each in its aura; never a person's.
+    expect(tailFace()?.querySelectorAll(".ac-aura")).toHaveLength(2);
     expect(typingBar().querySelector(".ac-avatar--person")).toBeNull();
     expect(typingBar().querySelector(".ac-pixspin")).toBeNull();
     // The time, "Ver" and the stop are one agent's: with two at work the line shows none (the composer still stops).

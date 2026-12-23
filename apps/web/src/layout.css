@@ -6754,9 +6754,11 @@ p.run-canceled {
 /*
  * The conversation's last row while someone works here (`WorkingTail`), as a reply on its way: the agent at work in a
  * face's column in its aura, the app it is in on the face's corner, a message's padding and gap, then one line in the
- * message's text size, centred on the face, that says only what it does now.
+ * message's text size, centred on the face, that says only what it does now. Several at work are one group of faces.
  */
 .working-tail {
+  /* An agent at work's face, a step smaller than a message's (24, the small face). */
+  --tail-face: 24px;
   display: flex;
   align-items: flex-start;
   gap: var(--space-3);
@@ -6771,19 +6773,24 @@ p.run-canceled {
 .working-tail[data-browser="true"] {
   cursor: pointer;
 }
+/* One face stands in the middle of the faces' column, its words on the messages' text column. The others stand over it
+   one after another (`AvatarStack`) and move only the words, which keep the same gap from the last face. */
 .working-tail__face {
   display: flex;
-  flex: 0 0 var(--name-face);
+  flex: none;
   align-items: center;
-  justify-content: center;
-  width: var(--name-face);
   height: var(--name-face);
+  padding-inline: calc((var(--name-face) - var(--tail-face)) / 2);
 }
-/* The agent at work a step smaller than a message's face (24, the small face), its aura with it, centred in the
-   faces' column so its words keep the messages' text column. */
 .working-tail__face .ac-avatar:not(.ac-avatar--xs) {
-  width: 24px;
-  height: 24px;
+  width: var(--tail-face);
+  height: var(--tail-face);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .working-tail__face .ac-avatar + .ac-avatar,
+  .ac-typing[data-rest="true"] .ac-avatar {
+    animation: ac-typing-pop 0.4s var(--spring) both;
+  }
 }
 .working-tail__who {
   position: relative;
@@ -6835,19 +6842,6 @@ p.run-canceled {
     opacity: 0;
     transform: scale(0.6);
   }
-}
-/* The others at work stand in their own tile (no plate: the tile is its own), side by side so their auras never
-   overlap. */
-.working-tail .ac-typing__tok[data-agent] {
-  padding: 0;
-  background: none;
-}
-.working-tail .ac-typing__tok + .ac-typing__tok[data-agent],
-.working-tail .ac-typing__tok[data-agent] + .ac-typing__tok {
-  margin-left: 6px;
-}
-.working-tail .ac-typing__avatars:has(> .ac-typing__tok[data-agent]) {
-  margin-right: 2px;
 }
 /* What it does now in a light that runs across the words once a lap of the aura (2.8 s): the same light, so a line
    with no "…" still reads as going on. Several at work: the names stay in ink, the light runs over the rest. Still,
@@ -7006,10 +7000,10 @@ p.run-canceled {
 .ac-typing[data-rest="true"] {
   min-height: 28px;
   max-height: 28px;
-  padding: 2px 8px 2px 7px;
+  padding: 2px 8px;
   border-radius: var(--radius-full);
 }
-/* The faces' plates take the conversation's ground, at work and at rest. */
+/* The face's plate takes the conversation's ground. */
 .ac-typing .ac-typing__tok {
   background: var(--pane);
 }
