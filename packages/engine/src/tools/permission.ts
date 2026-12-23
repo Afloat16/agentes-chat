@@ -1,7 +1,7 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, eq, isNull, schema } from "@agenteschat/db";
 import { browsersForRun } from "../browser/device-link";
-import { browserGivable, notifyBrowser } from "../browser/devices";
+import { browserGivable, notifyBrowser, shownName } from "../browser/devices";
 import { browserProfilesFor, grantBrowserProfile } from "../browser/profiles";
 import { getChannelCached } from "../context";
 import { ownerApprovers } from "../personal-use";
@@ -56,7 +56,7 @@ async function browsersToGive(
     if (!(await browserGivable(ctx.db, device, ctx.agentId).catch(() => false))) continue;
     out.push({
       id: `${PERSONAL_BROWSER_PREFIX}${device.id}`,
-      label: `Your own browser "${device.name || "Chrome"}"`,
+      label: `Your own browser "${await shownName(ctx.db, device)}"`,
       connectionId: null,
       scope: "",
       browser: { deviceId: device.id, ownerUserId: device.ownerUserId },
