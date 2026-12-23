@@ -16317,72 +16317,23 @@ html:not([data-pointer]) .ac-carousel__arrow:focus-visible {
 }
 /* Its face, its level and its × centred on the name and the line under it (or on the small controls' 32 with no line
    under it), however many lines long words wrap to: never in the middle of a tall row. */
+.ac-access__list {
+  container-type: inline-size;
+}
 .ac-access__row {
-  --access-axis: var(--control-h-sm);
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: var(--space-2) 0;
-}
-.ac-access__row:has(.ac-access__detail) {
-  --access-axis: 40px;
-}
-.ac-access__row + .ac-access__row {
-  border-top: 1px solid var(--line);
-}
-/* One width for every mark, so the names line up whatever leads them. */
-.ac-access__lead {
-  flex: none;
-  display: flex;
-  justify-content: center;
-  width: 32px;
-  margin-right: 4px;
-}
-.ac-access__lead,
-.ac-access__remove,
-.ac-access__level {
-  align-items: center;
-  height: var(--access-axis);
-}
-.ac-access__who {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  line-height: 20px;
-}
-.ac-access__row:not(:has(.ac-access__detail)) > .ac-access__who {
-  padding-top: calc((var(--control-h-sm) - 20px) / 2);
-}
-.ac-access__name {
-  font-weight: 600;
-}
-.ac-access__detail {
-  color: var(--ink2);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
+  padding-block: var(--row-py);
 }
 .ac-access__row .ac-select {
   flex: none;
   width: 132px;
-  margin-top: calc((var(--access-axis) - var(--control-h-sm)) / 2);
 }
-/* Only to look at: the level in words, at the row's end on the name's lines, never wrapped away onto a line of its own
-   (the words beside it wrap instead). */
-.ac-access__row:has(> .ac-access__level) {
-  flex-wrap: nowrap;
+.ac-access__slot {
+  flex: none;
+  width: var(--control-h-sm);
 }
 .ac-access__level {
-  flex: none;
-  display: flex;
   color: var(--ink-muted);
-  font-size: var(--control-fs-sm);
-}
-.ac-access__remove {
-  flex: none;
-  display: flex;
-  justify-content: center;
-  width: 32px;
+  font-size: var(--text-sm);
 }
 
 /*

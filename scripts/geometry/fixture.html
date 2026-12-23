@@ -12,6 +12,7 @@
   .fx-row { position: relative; padding: 8px 12px; }
   .fx-row::before { content: ""; position: absolute; z-index: -1; border-radius: 10px; }
   .bad-platein::before { inset: 2px -10px; }
+  .fx-dotted::before { content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; background: #15803d; }
   .bad-platein--line { border-top: 1px solid #ccc; }
   .bad-platein--line::before, .good-platein::before { inset: 0; }
   .bad-cardbleed, .good-cardbleed { margin-inline: calc(-1 * var(--card-pad)); }
@@ -78,6 +79,7 @@
 
 <div class="inline" style="width: 260px; align-items: flex-start"><span style="flex: none; width: 24px">i</span><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span class="bad-wordwrap">Não consegui chamar o <b>Atlas</b>: só quem cuida dele pode</span></span><span style="flex: none; white-space: nowrap">Deixar Ana falar com ele</span></div>
 <div class="inline" style="width: 260px; flex-wrap: wrap; align-items: flex-start"><span style="flex: none; width: 24px">i</span><span style="flex: 1 1 10em; min-width: 0; display: flex; flex-direction: column"><span class="good-wordwrap">Não consegui chamar o <b>Atlas</b>: só quem cuida dele pode</span></span><span style="flex: none; margin-inline-start: auto; white-space: nowrap">Deixar Ana falar com ele</span></div>
+<div class="inline" style="width: 200px"><span style="flex: none; width: 24px">i</span><span class="good-wordwrap--clamp" style="flex: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere">Extraordinariamente-longa-sem-espaco-algum-no-nome-da-pasta</span><span style="flex: none; width: 24px">x</span></div>
 <div class="good-wordwrap--cjk" style="width: 150px; font-size: 12px; line-height: 16px">予約確認のメッセージが二重に送信される問題を修正する打ち合わせ</div>
 <!-- A grouped request beside its clock in a narrow thread, even on a wide screen. -->
 <article class="ac-msg ac-msg--agent ac-msg--grouped" data-look="bubbles" data-bare data-bubble-face data-text-size="xl" style="width: 304px">
@@ -114,6 +116,7 @@
 
 <span class="ac-btn--icon bad-plate" style="display: inline-flex; width: 32px; height: 32px; align-items: flex-start"><svg width="16" height="16"><path d="M0 0h16v16H0z"/></svg></span>
 <span class="ac-btn--icon good-plate" style="display: inline-flex; width: 32px; height: 32px; align-items: center; justify-content: center"><svg width="16" height="16"><path d="M0 0h16v16H0z"/></svg></span>
+<span class="ac-btn--icon fx-dotted good-plate--dot" style="position: relative; display: inline-flex; width: 32px; height: 32px; align-items: center; justify-content: center"><svg width="16" height="16"><path d="M0 0h16v16H0z"/></svg></span>
 <button type="button" class="fx__clear bad-plate--clear" style="box-sizing: border-box; display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 1px 6px; border: 0"><svg width="14" height="14"><path d="M0 0h14v14H0z"/></svg></button>
 <button type="button" class="fx__clear good-plate--clear" style="box-sizing: border-box; display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0"><svg width="14" height="14"><path d="M0 0h14v14H0z"/></svg></button>
 
@@ -551,6 +554,21 @@
 <div style="width: 200px"><img class="good-imgsize" src="data:," alt="" width="200" height="100" style="width: 100%; height: auto"></div>
 <div style="width: 200px"><img class="good-imgsize--ratio" src="data:," alt="" style="width: 100%; aspect-ratio: 16 / 9"></div>
 <!-- A time on one line. -->
+<div style="background: #fff; padding: 8px"><span class="bad-contrast" style="color: #a0a0a0">Pale words</span></div>
+<div style="background: #fff; padding: 8px"><span class="good-contrast" style="color: #5c5c58">Quiet words</span></div>
+<div style="background: #fff"><div style="background: rgb(0 99 209 / 0.9); padding: 8px"><span class="bad-contrast--tint" style="color: #04203f">On a tint</span></div></div>
+<div style="background: #fff"><div style="background: rgb(0 99 209 / 0.08); padding: 8px"><span class="good-contrast--tint" style="color: #04203f">On a tint</span></div></div>
+<div style="background: #fff; opacity: 0.5; padding: 8px"><span class="bad-contrast--faded" style="color: #5c5c58">Faded words</span></div>
+<div style="background: #fff; padding: 8px"><button type="button" class="good-contrast--off" disabled style="color: #a0a0a0; padding: 8px 12px">Off</button></div>
+<div style="background: linear-gradient(#1c1c1b, #0f0f0e); padding: 8px"><span class="good-contrast--gradient" style="color: #a3a39e">On a card's face</span></div>
+<div style="background: #fff"><div style="background: #000; opacity: 0.5; padding: 8px"><span class="bad-contrast--group" style="color: #fff">In a faded box</span></div></div>
+<style>.fx-hairline::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; background: #ddd } .fx-plate::before { content: ""; position: absolute; inset: 0; background: #111; z-index: -1 }</style>
+<div class="fx-hairline" style="position: relative; background: #fff; padding: 8px"><span class="bad-contrast--hairline" style="color: #aaa">Over a hairline</span></div>
+<div class="fx-plate" style="position: relative; isolation: isolate; background: #fff; padding: 8px"><span class="good-contrast--plate" style="color: #fff">On a drawn plate</span></div>
+<div style="position: relative; background: #fff; height: 32px"><i style="position: absolute; inset: 0; background: #111"></i><span class="good-contrast--thumb" style="position: relative; color: #fff">On the thumb</span></div>
+<div style="background: linear-gradient(#111, #111) 0 100% / 100% 2px no-repeat #fff; padding: 8px"><span class="bad-contrast--underlined" style="color: #ccc">Underlined</span></div>
+<div style="background: #fff; padding: 8px"><input class="bad-contrast--field" aria-label="Field" value="Pale value" style="color: #bbb; background: #fff" /></div>
+<div aria-busy="true" style="background: #fff; padding: 8px"><span class="good-contrast--busy" style="color: #aaa">Loading the next list</span></div>
 <div style="width: 34px; font-size: 13px"><span class="bad-nowrapmeta fx-ev__time">10:42 PM</span></div>
 <div style="width: 34px; font-size: 13px"><span class="good-nowrapmeta fx-ev__time" style="white-space: nowrap">10:42 PM</span></div>
 <div style="font-size: 13px; line-height: 18px"><span class="good-nowrapmeta--mark fx-pill__count" style="display: inline-flex; align-items: center; gap: 4px">31<svg width="14" height="30" viewBox="0 0 14 30"><rect width="14" height="30"/></svg><span>espera</span></span></div>

@@ -270,7 +270,7 @@ type Settled = { done: boolean; rendered: boolean; errors: string[]; errorScreen
  * Opens the story and waits until it rendered and its `play` function finished or threw, on a slowed CPU for as many
  * times longer.
  */
-async function settle(tab: Tab, url: string) {
+export async function settle(tab: Tab, url: string) {
   await tab.run("window.__catalog && (window.__catalog.stale = true)");
   await tab.call("Page.navigate", { url });
   const ask = `(() => {

@@ -174,9 +174,13 @@ html:not([data-pointer]) .members-side__row.profile-trigger:focus-visible {
 .members-side__line.status-line:not(.ac-iconline) {
   align-items: center;
 }
-/* Everyone under Offline (people, and agents out of office, held or with no AI) is faded alike, whatever its badge. */
-.members-side__group[data-off] .members-side__inner {
+/* Everyone under Offline (people, and agents out of office, held or with no AI) is faded alike, whatever its badge: the face, and quiet
+   words that still read. */
+.members-side__group[data-off] .members-side__inner > :first-child {
   opacity: 0.45;
+}
+.members-side__group[data-off] :is(.members-side__label, .members-side__line, .status-line__text) {
+  color: var(--muted);
 }
 .members-side__crown {
   flex: none;

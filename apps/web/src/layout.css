@@ -14426,7 +14426,7 @@ html:not([data-pointer]) .sidebar__tile:focus-visible {
   text-overflow: ellipsis;
   font-size: var(--text-xs);
   line-height: 20px;
-  color: var(--faint);
+  color: var(--muted);
   white-space: nowrap;
 }
 /* The lists' rows keep their width on hover: the buttons stand over the row's end (the count), hidden meanwhile, so
