@@ -112,13 +112,12 @@ import {
   NO_AI_CODES,
   NO_INTERNET_CODES,
   noteAnswered,
-  noteModelLimit,
   notePlanLimit,
+  notePlanRefusal,
   offRefusal,
   paidUsageOpen,
   reachUnavailable,
   recordRunBrain,
-  refusalScope,
   regionRefusal,
   resolveBrain,
   storedPlanLimit,
@@ -6094,43 +6093,16 @@ async function executeRunInner(
   };
 
   /**
-   * The plan refused this turn (`plan_limit`): whose limit it is (`refusalScope`), kept where the next turns look (the
-   * account's in this process's cache, a model's own on its account, which the pages show too).
+   * The plan refused this turn (`plan_limit`): whose limit it is, kept where the next turns look (`notePlanRefusal`),
+   * and on the pages when it is a model's own.
    */
   const refusalOf = async (
     machineId: string,
     error: BrainFailure,
   ): Promise<Pick<BrainUnavailability, "scope" | "resetsAt">> => {
-    const account = plan.account;
-    const ownModel = ownLimitsModel(account?.provider, plan.model);
-    if (!account || !ownModel) return error.resetsAt ? { resetsAt: error.resetsAt } : {};
-    const stored = await storedPlanUsage(db, run.orgId, machineId, plan.kind, account.id).catch(() => null);
-    const found = refusalScope(account.provider, plan.model, error.message, stored);
-    const resetsAt = error.resetsAt ?? (found.scope === "account" ? undefined : found.resetsAt);
-    if (found.scope === "account") {
-      notePlanLimit(machineId, plan.kind, resetsAt, Date.now(), account.id);
-      return resetsAt ? { resetsAt } : {};
-    }
-    // The region a model needs, the model switched off for the key, or no subscription: nothing resets them.
-    const fixed = found.scope === "region" || found.scope === "off" || found.scope === "inactive";
-    await noteModelLimit(
-      db,
-      run.orgId,
-      account.id,
-      ownModel.id,
-      found.scope === "region"
-        ? { region: true }
-        : found.scope === "off"
-          ? { off: true }
-          : found.scope === "inactive"
-            ? { inactive: true }
-            : resetsAt
-              ? { until: resetsAt }
-              : {},
-    )
-      .then(() => publishAccountsChanged(deps.pubsub, run.orgId, machineId))
-      .catch(() => {});
-    return { scope: found.scope, ...(!fixed && resetsAt ? { resetsAt } : {}) };
+    const refusal = await notePlanRefusal(db, run.orgId, machineId, plan, error);
+    if (refusal.scope) await publishAccountsChanged(deps.pubsub, run.orgId, machineId).catch(() => {});
+    return refusal;
   };
 
   /**

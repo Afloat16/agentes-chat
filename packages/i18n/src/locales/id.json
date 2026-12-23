@@ -26540,6 +26540,14 @@
         "provider": "AI yang kupakai sedang tidak merespons. Aku akan melakukannya begitu AI-nya kembali."
       }
     },
+    "aiSay": {
+      "gettingReady": "Aku sedang bersiap. Tanya lagi sebentar lagi, ya.",
+      "failing": "Aku tidak sempat menjawab tepat waktu. Tanya lagi, ya.",
+      "outside": "Aku tidak bisa menjawab sekarang.",
+      "budget": "Aku tidak bisa menjawab sekarang: anggaranku untuk bulan ini sudah habis.",
+      "personLimit": "Aku tidak bisa menjawabmu sekarang: kamu sudah mencapai batas pemakaianmu bulan ini.",
+      "notYours": "Aku tidak bisa menjawabmu: di sini aku hanya menjawab orang tertentu."
+    },
     "outside": {
       "hello": "Halo, saya {{name}}, sebuah AI, hadir untuk {{sender}}. Saya mendengarkan rapat ini dan menulis ringkasannya untuk {{sender}}. Saya diam kecuali dipanggil: sebut \"{{name}}\" lalu bertanya. Agar saya pergi, katakan \"{{name}}, keluar dari rapat\".",
       "helloNoSender": "Halo, saya {{name}}, sebuah AI. Saya mendengarkan rapat ini dan menulis ringkasannya untuk orang yang mengirim saya. Saya diam kecuali dipanggil: sebut \"{{name}}\" lalu bertanya. Agar saya pergi, katakan \"{{name}}, keluar dari rapat\"."

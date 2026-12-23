@@ -110,7 +110,7 @@ afterAll(() => f.close());
 
 beforeEach(() => {
   forgetVoiceConfig();
-  voice = createFakeVoiceService({ meetings: { guest: ["meet", "teams"] } });
+  voice = createFakeVoiceService({ ownAiOrgs: [], meetings: { guest: ["meet", "teams"] } });
   clock = new Date("2026-12-12T15:00:00Z");
   deps = {
     db: f.db,

@@ -29634,6 +29634,20 @@ export const en = {
         provider: "The AI I work with isn't answering right now. I'll do this as soon as it's back.",
       },
     },
+    /** What an agent says out loud when its own AI can't answer. The other causes say `chat.body.no_ai_*`. */
+    aiSay: {
+      /** Its computer is coming back. */
+      gettingReady: "I'm getting ready. Ask me again in a moment.",
+      /** Its AI said nothing in time. */
+      failing: "I couldn't answer in time. Ask me again.",
+      /** In a meeting held elsewhere, whatever the cause: people from outside hear it. */
+      outside: "I can't answer right now.",
+      budget: "I can't answer now: my budget for the month is used up.",
+      /** The limit of the person it answers. */
+      personLimit: "I can't answer you now: you reached your usage limit for this month.",
+      /** It, or its plan, answers only the people someone chose. */
+      notYours: "I can't answer you: I only answer some people here.",
+    },
     /** Written once by the agent in the chat of a meeting held elsewhere, as it is let in; people from outside read it. */
     outside: {
       /** 400 characters at most with a 40-character `sender`. `name`: the agent's; `sender`: the first name of who sent it. */

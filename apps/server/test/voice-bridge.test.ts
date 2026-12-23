@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { createFakeVoiceService, userTopic } from "@agenteschat/adapters";
+import { createFakeVoiceService, type FakeVoiceService, userTopic } from "@agenteschat/adapters";
 import { and, eq, gte, schema } from "@agenteschat/db";
 import { forgetVoiceConfig, type JudgeRequest, SURFACE_PREFIX, WHO_KIND } from "@agenteschat/engine";
 import type { ModelRequest } from "@agenteschat/providers";
@@ -31,6 +31,7 @@ let t: TestServer;
 let owner: Browser;
 let org: Awaited<ReturnType<typeof seedOrg>>;
 let callId = "";
+let voice: FakeVoiceService;
 const whoAsked: JudgeRequest[] = [];
 /** The fake router judge for calls: its pick by the turn's text. */
 const WHO_PICKS: Record<string, string> = {
@@ -42,9 +43,10 @@ const WHO_PICKS: Record<string, string> = {
 
 beforeAll(async () => {
   forgetVoiceConfig();
+  voice = createFakeVoiceService({ ownAiOrgs: [] });
   t = await createTestServer({
     env: ENV,
-    voice: createFakeVoiceService(),
+    voice,
     judge: (kind, _id, state, _q, request) => {
       if (kind !== WHO_KIND) return undefined;
       whoAsked.push(request);
@@ -235,6 +237,39 @@ test("a spoken answer streams as NDJSON and is recorded as voice usage with the 
     },
   });
   expect(refused.status).toBe(403);
+});
+
+test("an agent on its own AI: refused before a word with why and the line to say, and warmed without an error", async () => {
+  const config = voice.config;
+  const on = await config();
+  forgetVoiceConfig();
+  voice.config = async () => ({ ...on, ownAiOrgs: "all" });
+  const before = await t.db.select().from(schema.providerCredentials);
+  await t.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
+  try {
+    const input = { callId, agentId: org.agentId, system: "You talk." };
+    const res = await call(`${VOICE_PREFIX}/reply`, VOICE, {
+      json: { ...input, messages: [{ role: "user", content: "Is it out?" }], maxTokens: 200, lang: "pt" },
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: {
+        code: "call.ai",
+        message: expect.any(String),
+        params: { ai: "no_ai", say: "Ainda não consigo responder: não tenho uma IA conectada.", forYou: false },
+      },
+    });
+    for (const more of [{ own: "You are Dev." }, { end: true }]) {
+      const warmed = await call(`${VOICE_PREFIX}/warm`, VOICE, { json: { ...input, ...more } });
+      expect([warmed.status, await warmed.json()]).toEqual([200, { ok: true }]);
+    }
+    expect((await call(`${VOICE_PREFIX}/warm`, OPERATOR, { json: input })).status).toBe(401);
+  } finally {
+    voice.config = config;
+    forgetVoiceConfig();
+    for (const { id, revokedAt } of before)
+      await t.db.update(schema.providerCredentials).set({ revokedAt }).where(eq(schema.providerCredentials.id, id));
+  }
 });
 
 test("a hosted voice's speech is one voice usage row per event, written once, the agent kept only while it is in the call", async () => {

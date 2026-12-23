@@ -27417,6 +27417,14 @@
         "provider": "De AI waarmee ik werk reageert nu niet. Ik doe dit zodra die terug is."
       }
     },
+    "aiSay": {
+      "gettingReady": "Ik maak me klaar. Vraag het me zo nog een keer.",
+      "failing": "Ik kon niet op tijd antwoorden. Vraag het me nog een keer.",
+      "outside": "Ik kan nu niet antwoorden.",
+      "budget": "Ik kan nu niet antwoorden: mijn budget voor deze maand is op.",
+      "personLimit": "Ik kan je nu niet antwoorden: je hebt je gebruikslimiet voor deze maand bereikt.",
+      "notYours": "Ik kan je niet antwoorden: ik antwoord hier alleen bepaalde mensen."
+    },
     "outside": {
       "hello": "Hallo, ik ben {{name}}, een AI, en ik ben hier voor {{sender}}. Ik luister naar deze vergadering en schrijf er een samenvatting van voor {{sender}}. Ik blijf stil tenzij jullie me roepen: zeg \"{{name}}\" en stel je vraag. Om me weg te sturen, zeg \"{{name}}, verlaat de vergadering\".",
       "helloNoSender": "Hallo, ik ben {{name}}, een AI. Ik luister naar deze vergadering en schrijf er een samenvatting van voor wie me heeft gestuurd. Ik blijf stil tenzij jullie me roepen: zeg \"{{name}}\" en stel je vraag. Om me weg te sturen, zeg \"{{name}}, verlaat de vergadering\"."

@@ -96,7 +96,7 @@ afterAll(() => f.close());
 
 beforeEach(() => {
   forgetVoiceConfig();
-  voice = createFakeVoiceService();
+  voice = createFakeVoiceService({ ownAiOrgs: [] });
   calls = {
     db: f.db,
     pubsub: f.pubsub,

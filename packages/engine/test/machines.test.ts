@@ -1485,6 +1485,53 @@ describe("hub", () => {
     expect(row).toMatchObject({ status: "done", reply: null });
   });
 
+  test("words and pictures of a call sent through machine_rpc are not kept there once answered", async () => {
+    f = await setup({ machines: true });
+    const hubA = f.machineHub as MachineHub;
+    const hubB = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-b", rpcPollMs: 20 });
+    hubs.push(hubB);
+    const paired = await pair();
+    const runner = fakeRunner(hubA);
+    await runner.hello(paired.token);
+    const voice = {
+      callId: "c",
+      system: "You are Pico.",
+      messages: [{ role: "user" as const, content: "Ana: the zebra is loose" }],
+      notes: "",
+      pictures: [{ name: "Ana's screen now", mediaType: "image/png" as const, data: "emVicmE=" }],
+    };
+    const answer = hubB.call(paired.machineId, { ...brainTurn(), voice });
+    const asked = () => runner.sent.find((s) => s.type === "request" && s.op === "brain.turn") as Request | undefined;
+    await until(() => !!asked(), "the turn");
+    expect(asked()).toMatchObject({ voice });
+    const data = { final: { type: "done", text: "The zebra?" } };
+    await runner.frame({ type: "result", id: asked()?.id, ok: true, data });
+    expect(await answer).toMatchObject({ final: { text: "The zebra?" } });
+    expect(JSON.stringify(await f.db.select().from(schema.machineRpc))).not.toMatch(/zebra|emVicmE/);
+  });
+
+  test("a request given up on while it crosses to the computer's replica never runs on", async () => {
+    f = await setup({ machines: true });
+    const hubA = f.machineHub as MachineHub;
+    const hubB = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-b", rpcPollMs: 20 });
+    hubs.push(hubB);
+    const paired = await pair();
+    const runner = fakeRunner(hubA);
+    await runner.hello(paired.token);
+    const left = () => {
+      const canceled = runner.sent.flatMap((s) => (s.type === "cancel" ? [s.id] : []));
+      return runner.sent.filter((s) => s.type === "request" && s.op === "brain.turn" && !canceled.includes(s.id));
+    };
+    for (const ms of [0, 1, 2, 3, 5, 8]) {
+      const stop = new AbortController();
+      const turn = hubB.call(paired.machineId, brainTurn(), { signal: stop.signal });
+      if (ms) await Bun.sleep(ms);
+      stop.abort();
+      expect(await within(turn, 1000)).not.toBe("pending");
+      expect(left()).toEqual([]);
+    }
+  });
+
   test("a reply whose signal was lost waits for the caller's next read, which a pub/sub that missed events brings now", async () => {
     f = await setup({ machines: true });
     const hubA = f.machineHub as MachineHub;

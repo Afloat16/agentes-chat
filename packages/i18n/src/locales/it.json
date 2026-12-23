@@ -28105,6 +28105,14 @@
         "provider": "L'IA che uso non risponde al momento. Lo farò appena torna."
       }
     },
+    "aiSay": {
+      "gettingReady": "Mi sto preparando. Chiedimelo di nuovo tra un momento.",
+      "failing": "Non sono riuscito a rispondere in tempo. Chiedimelo di nuovo.",
+      "outside": "Ora non posso rispondere.",
+      "budget": "Ora non posso rispondere: il mio budget del mese è esaurito.",
+      "personLimit": "Ora non posso risponderti: hai raggiunto il tuo limite di utilizzo di questo mese.",
+      "notYours": "Non posso risponderti: qui rispondo solo ad alcune persone."
+    },
     "outside": {
       "hello": "Ciao, sono {{name}}, un'IA, e sono qui per {{sender}}. Ascolto questa riunione e ne scrivo un riassunto per {{sender}}. Resto in silenzio a meno che non mi chiamiate: dite «{{name}}» e chiedete. Per mandarmi via, dite «{{name}}, esci dalla riunione».",
       "helloNoSender": "Ciao, sono {{name}}, un'IA. Ascolto questa riunione e ne scrivo un riassunto per chi mi ha mandato. Resto in silenzio a meno che non mi chiamiate: dite «{{name}}» e chiedete. Per mandarmi via, dite «{{name}}, esci dalla riunione»."

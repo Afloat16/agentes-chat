@@ -21,6 +21,7 @@ import {
   createModelGateway,
   drainOutbox,
   executeRun,
+  type GatewayCall,
   LEARNED_LIMIT_TTL_MS,
   listCredentials,
   MissingCredentialError,
@@ -44,7 +45,7 @@ afterEach(() => {
   return f?.close();
 });
 
-const call = (fx: Fixture, deltas: string[] = [], maxTokens = 100) =>
+const call = (fx: Fixture, deltas: string[] = [], maxTokens = 100, more: Partial<GatewayCall> = {}) =>
   fx.gateway.stream({
     orgId: fx.org.id,
     agentId: fx.agent.id,
@@ -52,6 +53,7 @@ const call = (fx: Fixture, deltas: string[] = [], maxTokens = 100) =>
     messages: [{ role: "user", content: "hello" }],
     maxTokens,
     onDelta: (d) => deltas.push(d),
+    ...more,
   });
 
 test("an agent's call with no server cap gets the model's room at its effort, within the budget reserved first", async () => {
@@ -579,6 +581,36 @@ test("no credential: core has no platform key; a module can provide one", async 
   await call(f);
   expect(f.provider.calls[1]?.apiKey).toBe("platform-key");
   expect((await f.db.select().from(schema.usageRecords))[1]?.credentialId).toBeNull();
+});
+
+test("a call for the workspace's own keys only never falls back to the platform's, and counts on the agent's budget", async () => {
+  f = await setup({ platform: { resolve: async () => ({ apiKey: "platform-key" }) } });
+  await f.db.update(schema.agents).set({ credentialId: null }).where(eq(schema.agents.id, f.agent.id));
+  const [agent] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id));
+  if (!agent) throw new Error("no agent");
+  const own = { kind: "voice", ownKeyOnly: true, personId: f.owner.id } as const;
+  const said = await call(f, [], 100, own);
+  expect(f.provider.calls[0]?.apiKey).toBe("sk-ant-test-key-1234");
+  expect((await f.db.select().from(schema.usageRecords)).map((r) => r.kind)).toEqual(["voice"]);
+  // Answers and glances on the calls' model, on the same key, are the workspace's.
+  await f.gateway.complete({
+    orgId: f.org.id,
+    agentId: f.agent.id,
+    kind: "voice",
+    model: f.agent.model,
+    system: "You talk in a call.",
+    messages: [{ role: "user", content: "hello" }],
+    maxTokens: 100,
+  });
+  // Counted as it is spent, and the same when the counter is read again from the rows.
+  expect(said.costNanoUsd).toBeGreaterThan(0);
+  expect(await agentSpendThisMonth(f.db, f.org.id, f.agent.id)).toBe(said.costNanoUsd);
+  expect(await f.gateway.hasModelCredential(agent, true)).toBe(true);
+  await revokeCredential(f.db, f.owner.id, f.org.id, f.credential.id);
+  await expect(call(f, [], 100, own)).rejects.toBeInstanceOf(MissingCredentialError);
+  expect(f.provider.calls).toHaveLength(2);
+  expect(await f.gateway.hasModelCredential(agent, true)).toBe(false);
+  expect(await f.gateway.hasModelCredential(agent)).toBe(true);
 });
 
 test("a key saved under another AGENTES_SECRET fails the run at once, saying to paste it again", async () => {

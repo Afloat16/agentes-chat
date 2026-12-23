@@ -108,6 +108,7 @@ import { AppControl } from "./apps";
 import { BrainManager, readyRoom } from "./brain";
 import { CodexAppServers } from "./brain-codex-app";
 import { reclaimIdleCli } from "./brain-route";
+import { VoiceBrains } from "./brain-voice";
 import { BrowserManager } from "./browser";
 import {
   ensureBrowserBindPolicy,
@@ -437,6 +438,8 @@ interface Session {
   workspaceReal: string;
   tasks: TaskManager;
   brains: BrainManager;
+  /** The agents speaking in live calls. */
+  voice: VoiceBrains;
   /** System mode: the CLIs of Claude sign-ins several agents share, run by root. */
   accountBrains: AccountBrains | null;
   codexApp: CodexAppServers;
@@ -987,7 +990,7 @@ export class RunnerDaemon implements RequestObserver {
   /** Who stays on which sign-in: nobody while that login may not run, so no idle CLI is left on its store. */
   private keepHosted(agents: readonly MachineAgent[]) {
     const ready = this.sharedLoginTurnsReady;
-    const hosted = this.session?.accountBrains?.brains;
+    const hosted = this.session?.accountBrains;
     for (const a of agents) hosted?.keepAccount(ready ? (a.account ?? null) : null, ready ? a.accounts : [], a.id);
   }
 
@@ -1702,6 +1705,7 @@ export class RunnerDaemon implements RequestObserver {
       readyRoom,
       log,
     });
+    const voice = new VoiceBrains({ root: path.join(home, "voice-brains"), accounts: this.accounts, log });
     const codexRuns = new Map<string, McpTaskInfo>();
     // Codex turns on long-lived app-servers (live steering); `codex exec` where they can't run.
     const codexApp = new CodexAppServers({
@@ -2039,6 +2043,7 @@ export class RunnerDaemon implements RequestObserver {
       gitCache: path.join(home, "git-cache"),
       tasks,
       brains,
+      voice,
       ...(accountBrains ? { accountBrains } : {}),
       // System mode: root runs only the CLIs of sign-ins several agents share; the others are their workers'.
       // Idle CLIs first (they restart in seconds), then idle Codex app-servers (their threads resume), then idle
@@ -2051,7 +2056,7 @@ export class RunnerDaemon implements RequestObserver {
       ...(callPriority ? { callWork: (agentId) => callPriority.hold(agentId) } : {}),
       warmBrain: supervisor
         ? async (spare) => accountBrains?.warm(spare) || supervisor.warmBrain(spare)
-        : async (spare) => brains.warm(spare),
+        : async (spare) => brains.warm(spare) || voice.warm(spare),
       codex: { runnerHome: home, mcp: mcpCommand, runs: codexRuns, app: codexApp },
       paused: () => this.stopping || this.pauseState().paused,
       setPause: (paused, until, by) => (paused ? this.pause(until, by) : this.resume()),
@@ -2219,6 +2224,7 @@ export class RunnerDaemon implements RequestObserver {
       workspaceReal,
       tasks,
       brains,
+      voice,
       accountBrains,
       codexApp,
       mcp,
@@ -2589,7 +2595,8 @@ export class RunnerDaemon implements RequestObserver {
     await s.supervisor?.close();
     s.tasks.close();
     s.brains.close();
-    s.accountBrains?.brains.close();
+    s.voice.close();
+    s.accountBrains?.close();
     this.parkedClis?.clear();
     s.codexApp.close();
     await s.browser.close().catch(() => undefined);
@@ -2883,7 +2890,7 @@ export class RunnerDaemon implements RequestObserver {
       const deleted = new Set(Array.isArray(deletedIds) ? deletedIds : []);
       const hosted = this.session?.accountBrains;
       this.keepHosted(list);
-      for (const id of gone) hosted?.brains.keepAccount(null, [], id);
+      for (const id of gone) hosted?.keepAccount(null, [], id);
       for (const u of users) {
         const clear = deleted.has(u.id) && !here.has(u.id) && !this.swept.has(u.id);
         if (!clear && !gone.includes(u.id)) continue;

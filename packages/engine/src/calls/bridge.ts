@@ -43,6 +43,7 @@ import { insertMessage, messageView } from "../messages";
 import { quietNoticeSql } from "../notices";
 import { enqueue } from "../outbox";
 import { personLocale } from "../requester";
+import { isRightHand } from "../right-hand";
 import { toolMachineId } from "../right-hand-seats";
 import { ACTIVE_RUN_STATUSES } from "../run-inbox";
 import { NO_AI } from "../runs";
@@ -59,6 +60,7 @@ import {
   inviteAgent,
   invitePerson,
   JOIN_GRACE_MS,
+  lookAtAis,
   meetingIdentity,
   outsideMeetingOf,
   personLeft,
@@ -83,6 +85,7 @@ import {
   showAskedScreen,
 } from "./tools";
 import type { CallRoomEvent, VoiceEvent } from "./types";
+import { lookAtSeat, ownAi, ownVoiceReply, ownVoiceWarm, unableToAnswer } from "./voice-ai";
 import { callWorkWait, callWorkWaits, ownZone, runWaitNow, waitLine, waitNote } from "./waits";
 import {
   parseAside,
@@ -119,7 +122,7 @@ const {
 } = schema;
 
 export interface BridgeDeps extends CallsDeps {
-  gateway: Pick<ModelGateway, "complete" | "recordExternalUsage">;
+  gateway: Pick<ModelGateway, "complete" | "stream" | "hasModelCredential" | "recordExternalUsage">;
   /** The workspace's small, fast model for spoken answers; null: none it can call. */
   replyModel: (orgId: string) => Promise<string | null>;
   /** This server's own model for calls (`VOICE_REPLY_*`): the spoken answers and the recap, ahead of the workspace's. */
@@ -212,7 +215,10 @@ async function applyOne(deps: BridgeDeps, call: CallRow, event: VoiceEvent): Pro
           ),
         )
         .returning({ id: callParticipants.id });
-      if (joined.length) await db.update(calls).set({ lastActivityAt: now }).where(eq(calls.id, call.id));
+      if (joined.length) {
+        await db.update(calls).set({ lastActivityAt: now }).where(eq(calls.id, call.id));
+        await lookAtAis(deps, call);
+      }
       return joined.length > 0;
     }
     case "agent_state": {
@@ -439,6 +445,8 @@ async function liveCallWith(deps: Pick<CallsDeps, "db">, callId: string, agentId
       joinedAt: callParticipants.joinedAt,
       screenBy: callParticipants.screenBy,
       screenOn: callParticipants.screenOn,
+      ai: callParticipants.ai,
+      invitedByUserId: callParticipants.invitedByUserId,
     })
     .from(callParticipants)
     .where(and(eq(callParticipants.callId, callId), eq(callParticipants.agentId, agentId)));
@@ -669,9 +677,10 @@ export function spokenMessages(messages: { role: "user" | "assistant"; content: 
 export const VOICE_TALK_MAX_TOKENS = 800;
 
 /**
- * An agent's spoken answer, through the Model Gateway on the server's model for spoken answers or for calls, else the
- * workspace's small model: recorded as `voice` usage with the workspace and the agent, never held to the agent's
- * budget. `onDelta` gets the words as they come. `notes`: what changes from turn to turn (why it speaks now, what its
+ * An agent's spoken answer, on the agent's own AI (`ownVoiceReply`) or, where the voice service's switch leaves the
+ * workspace out, through the Model Gateway on the server's model for spoken answers or for calls, else the workspace's
+ * small model: recorded as `voice` usage with the workspace and the agent, there never held to the agent's budget.
+ * `costNanoUsd`: what the server paid for it. `onDelta` gets the words as they come. `notes`: what changes from turn to turn (why it speaks now, what its
  * work is doing), read after the conversation so the system and the transcript before it stay one cached prefix through
  * the call.
  */
@@ -689,11 +698,13 @@ export async function voiceReply(
     camera?: VoiceScreen;
     /** The person whose turn this answers (`u:<userId>`): "now" is in their zone, else the workspace's. */
     speaker?: string;
+    /** The language the call is in ("pt", "en"): what the agent says when it can't answer. Absent: the speaker's. */
+    lang?: string;
     signal?: AbortSignal;
   },
   onDelta: (text: string, screen: boolean) => void,
-) {
-  const { call, seat } = await liveCallWith(deps, input.callId, input.agentId);
+): Promise<{ costNanoUsd: number; usageRecordId: string | null }> {
+  const { call, agent, seat } = await liveCallWith(deps, input.callId, input.agentId);
   const screen = input.screen ? await screenSeen(deps, call, input.screen) : null;
   const camera =
     input.camera && input.camera.speaker === input.speaker ? await screenSeen(deps, call, input.camera) : null;
@@ -722,14 +733,44 @@ export async function voiceReply(
   // None of the workspace's own where people from outside hear the answer: its chat, who is on its computers, its limits.
   const inside = outside ? [] : [chatNote(chat, input.agentId, zone), stage, control, screenOff, waits];
   const notes = [input.notes, ...inside, now].filter(Boolean).join("\n\n");
+  const say = (text: string) => onDelta(text, off === null && !outside);
+  const talk = (lines: boolean) => {
+    const spoken = spokenMessages(input.messages, lines);
+    if (notes) spoken.at(-1)?.content.push({ type: "text", text: notes });
+    // The tool on every answer, screen or not: tools lead the cached prefix, so a share starting or ending keeps it.
+    return { messages: withScreen(spoken, screen, camera), tools: [SCREEN_TOOL] };
+  };
+  if (await ownAi(deps, call.orgId)) {
+    const asker = outside ? outside.byUserId : speaker;
+    await ownVoiceReply(
+      deps,
+      {
+        call,
+        agentId: agent.id,
+        lodi: isRightHand(agent),
+        seat,
+        speaker,
+        meeting: outside,
+        system: input.system,
+        messages: input.messages,
+        notes,
+        pictures: [
+          ...(screen ? [{ name: `${screen.name}'s screen now`, mediaType: screen.mediaType, data: screen.data }] : []),
+          ...(camera ? [{ name: `${camera.name}'s camera now`, mediaType: camera.mediaType, data: camera.data }] : []),
+        ],
+        onKey: (model) => ({ ...talk(modelProvider(model) === "anthropic"), maxTokens: input.maxTokens }),
+        locale: async () => personLocale(deps.db, asker, input.lang ?? (await spokenLang(deps.db, call.id, asker))),
+        ...(input.signal ? { signal: input.signal } : {}),
+      },
+      say,
+    );
+    return { costNanoUsd: 0, usageRecordId: null };
+  }
+  // Left on its seat by an answer on its own AI, before the switch.
+  if (seat.ai) void lookAtSeat(deps, call, agent.id).catch(() => {});
   const server = deps.talkModel ?? deps.serverModel;
   const model = server?.model ?? (await deps.replyModel(call.orgId));
   if (!model) throw new ConflictError("This workspace has no model to answer with", "call.no_model");
-  const spoken = spokenMessages(
-    input.messages,
-    server ? server.endpoint.style === "anthropic" : modelProvider(model) === "anthropic",
-  );
-  if (notes) spoken.at(-1)?.content.push({ type: "text", text: notes });
   const result = await deps.gateway.complete({
     orgId: call.orgId,
     agentId: input.agentId,
@@ -739,14 +780,26 @@ export async function voiceReply(
     // A spoken answer starts speaking only once thinking ends: the least the model allows.
     effort: "none",
     system: input.system,
-    messages: withScreen(spoken, screen, camera),
-    // On every answer, screen or not: tools lead the cached prefix, so a share starting or ending keeps the cache.
-    tools: [SCREEN_TOOL],
+    ...talk(server ? server.endpoint.style === "anthropic" : modelProvider(model) === "anthropic"),
     maxTokens: deps.talkModel ? VOICE_TALK_MAX_TOKENS : input.maxTokens,
-    onDelta: (text) => onDelta(text, off === null && !outside),
+    onDelta: say,
     ...(input.signal ? { signal: input.signal } : {}),
   });
   return { costNanoUsd: result.costNanoUsd, usageRecordId: result.usageRecordId };
+}
+
+/**
+ * An agent will speak in the call, or no longer (`end`): its computer and its AI's process are made ready, or closed.
+ * `own`: its own prompt, absent in an outside meeting. Nothing to do where the server's key answers.
+ */
+export async function voiceWarm(
+  deps: BridgeDeps,
+  input: { callId: string; agentId: string; system: string; own?: string; end?: boolean },
+) {
+  const { call, seat } = await liveCallWith(deps, input.callId, input.agentId, input.end);
+  const meeting = await outsideMeetingOf(deps.db, call);
+  // The service waits on this answer, never on the computer.
+  void ownVoiceWarm(deps, { ...input, call, seat, meeting }).catch(() => {});
 }
 
 const STAGE_WORD = { spreadsheet: "spreadsheet", slides: "presentation", canvas: "canvas", document: "document" };
@@ -876,13 +929,26 @@ export function withScreen(
  * `VOICE_REPLY_*` one, else the workspace's small model) through the Model Gateway, or the router's calibrated judge.
  * Either is recorded as `router` usage with the workspace and `agentId` (the agent the service expects to answer),
  * within the workspace's standing. No answer within `WHO_TIMEOUT_MS` is a conflict, and nobody answers the turn.
- * `signal`: the service gave up on the answer (it hung up), so the model call stops and bills no more.
+ * `signal`: the service gave up on the answer (it hung up), so the model call stops and bills no more. An agent that
+ * can't answer the speaker now is left out, unless the line says its name: called, it says why.
  */
 export async function voiceWho(
   deps: BridgeDeps,
   input: WhoInput & { callId: string; agentId: string; signal?: AbortSignal },
 ) {
   const { call } = await liveCallWith(deps, input.callId, input.agentId);
+  const unable = unableToAnswer(deps, call, input).catch(() => new Set<string>());
+  const who = await decideWho(deps, call, input);
+  if (!who.answer.length) return who;
+  const out = await unable;
+  return { ...who, answer: who.answer.filter((id) => !out.has(id)) };
+}
+
+async function decideWho(
+  deps: BridgeDeps,
+  call: CallRow,
+  input: WhoInput & { agentId: string; signal?: AbortSignal },
+): Promise<{ answer: string[]; reason: string; aside?: boolean }> {
   // No key, a timeout, the platform cap: expected, and answered as a conflict, not logged as a server error.
   const failed = (error: unknown): never => {
     throw new ConflictError(`No answer on who answers: ${(error as Error)?.message ?? error}`, "call.who_failed");

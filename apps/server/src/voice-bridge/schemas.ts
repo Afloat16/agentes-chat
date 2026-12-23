@@ -377,8 +377,24 @@ export const VoiceReply = z
       .regex(/^u:[A-Za-z0-9_-]{1,64}$/)
       .optional()
       .openapi({ description: "The person whose turn this answers: the turn's date and time are in their zone." }),
+    lang: z.string().max(20).optional().openapi({
+      description:
+        "The language the call is in (`pt`, `en`), for the line an agent says when its AI can't answer. Without it, the speaker's.",
+    }),
   })
   .openapi("VoiceReply");
+
+export const VoiceWarm = z
+  .object({
+    callId: z.uuid(),
+    agentId: z.uuid(),
+    system: z.string().max(40_000).default("").openapi({ description: "As in its answers." }),
+    own: z.string().max(40_000).optional().openapi({
+      description: "The agent's own prompt, the first of its answers' messages. Left out in an outside meeting.",
+    }),
+    end: z.boolean().optional().openapi({ description: "The agent left the call: what was made ready is closed." }),
+  })
+  .openapi("VoiceWarm");
 
 export const VoiceHandoff = z
   .object({

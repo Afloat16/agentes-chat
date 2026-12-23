@@ -66216,6 +66216,24 @@
   "call.spoken.wait.provider": {
     "value": "The AI I work with isn't answering right now. I'll do this as soon as it's back."
   },
+  "call.aiSay.gettingReady": {
+    "value": "I'm getting ready. Ask me again in a moment."
+  },
+  "call.aiSay.failing": {
+    "value": "I couldn't answer in time. Ask me again."
+  },
+  "call.aiSay.outside": {
+    "value": "I can't answer right now."
+  },
+  "call.aiSay.budget": {
+    "value": "I can't answer now: my budget for the month is used up."
+  },
+  "call.aiSay.personLimit": {
+    "value": "I can't answer you now: you reached your usage limit for this month."
+  },
+  "call.aiSay.notYours": {
+    "value": "I can't answer you: I only answer some people here."
+  },
   "call.outside.hello": {
     "value": "Hi, I'm {{name}}, an AI, here for {{sender}}. I hear this meeting and write {{sender}} a summary of it. I stay quiet unless you call me: say \"{{name}}\" and ask. To send me away, say \"{{name}}, leave the meeting\"."
   },

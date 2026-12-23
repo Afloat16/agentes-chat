@@ -28679,6 +28679,14 @@ export const ptBR = {
         provider: "A IA que eu uso não está respondendo agora. Faço isso assim que ela voltar.",
       },
     },
+    aiSay: {
+      gettingReady: "Estou me preparando. Me pergunte de novo daqui a pouco.",
+      failing: "Não consegui responder a tempo. Pergunte de novo.",
+      outside: "Agora não consigo responder.",
+      budget: "Agora não consigo responder: meu orçamento do mês acabou.",
+      personLimit: "Agora não consigo responder a você: você chegou ao seu limite de uso deste mês.",
+      notYours: "Não consigo responder a você: aqui eu só respondo a algumas pessoas.",
+    },
     outside: {
       hello:
         'Oi, eu sou {{name}}, uma IA, aqui a pedido de {{sender}}. Eu ouço esta reunião e escrevo um resumo dela para {{sender}}. Fico em silêncio, a menos que me chamem: diga "{{name}}" e pergunte. Para eu sair, diga "{{name}}, saia da reunião".',

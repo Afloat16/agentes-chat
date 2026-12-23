@@ -57,8 +57,13 @@ export async function replyRefusal(
   agent: Pick<Agent, "orgId" | "name" | "ownerUserId">,
   accountId: string,
   run: Pick<AgentRun, "orgId" | "id">,
+  /** Who it answers, when no run's row says it (words spoken in a call, someone typing); absent: read from the run. */
+  asker?: string | null,
 ): Promise<{ code: "plan_not_shared"; message: string } | null> {
-  const { person, routineRunId } = await askerOf(db, agent, run);
+  const { person, routineRunId } =
+    asker === undefined
+      ? await askerOf(db, agent, run)
+      : { person: asker === agent.ownerUserId ? null : asker, routineRunId: null };
   if (!person) return null;
   const firing =
     routineRunId && UUID.test(routineRunId)

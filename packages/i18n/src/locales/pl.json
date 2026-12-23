@@ -28834,6 +28834,14 @@
         "provider": "AI, z której korzystam, teraz nie odpowiada. Zrobię to, gdy tylko wróci."
       }
     },
+    "aiSay": {
+      "gettingReady": "Przygotowuję się. Zapytaj mnie ponownie za chwilę.",
+      "failing": "Nie udało mi się odpowiedzieć na czas. Zapytaj mnie jeszcze raz.",
+      "outside": "Nie mogę teraz odpowiedzieć.",
+      "budget": "Nie mogę teraz odpowiedzieć: skończył mi się budżet na ten miesiąc.",
+      "personLimit": "Nie mogę ci teraz odpowiedzieć: twój limit użycia w tym miesiącu został osiągnięty.",
+      "notYours": "Nie mogę ci odpowiedzieć: odpowiadam tu tylko niektórym osobom."
+    },
     "outside": {
       "hello": "Cześć, tu {{name}}, AI. Wysyła mnie {{sender}}. Słucham tego spotkania i piszę z niego podsumowanie, które dostanie {{sender}}. Nie odzywam się, chyba że mnie zawołacie: powiedzcie „{{name}}” i zapytajcie. Żeby mnie odesłać, powiedzcie „{{name}}, wyjdź ze spotkania”.",
       "helloNoSender": "Cześć, tu {{name}}, AI. Słucham tego spotkania i piszę z niego podsumowanie dla osoby, która mnie wysłała. Nie odzywam się, chyba że mnie zawołacie: powiedzcie „{{name}}” i zapytajcie. Żeby mnie odesłać, powiedzcie „{{name}}, wyjdź ze spotkania”."

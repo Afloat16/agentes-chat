@@ -559,6 +559,8 @@ const PLAIN_LINE = new Set([
   "machine.own_mcp_vault_off",
   // Calls (ADR 0298): the apps offer a call only in a channel or a DM; the rest only the voice service meets, on its
   // own bridge routes.
+  "call.ai",
+  "call.hung_up",
   "call.not_here",
   "call.agent_not_in",
   "call.no_model",

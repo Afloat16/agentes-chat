@@ -1929,29 +1929,36 @@ export const filesToolsBreach = (init: Record<string, unknown>, servers: readonl
  */
 export const delegatedToolsBreach = (init: Record<string, unknown>) => toolsBreach(init, ["ToolSearch", "WebSearch"]);
 
+/**
+ * A CLI that speaks in a call: no tool and no MCP server at all, ours included. Read on every `init`; one without the
+ * lists is a breach too.
+ */
+export const voiceToolsBreach = (init: Record<string, unknown>) => toolsBreach(init, [], [], false);
+
 function toolsBreach(
   init: Record<string, unknown>,
   own: readonly string[],
   local: readonly string[] = [],
+  bridge = true,
 ): string | null {
   const version = typeof init.claude_code_version === "string" ? ` ${init.claude_code_version.slice(0, 40)}` : "";
   if (!Array.isArray(init.tools) || !Array.isArray(init.mcp_servers)) {
     return `Claude Code${version} didn't list its tools, so the turn stopped before it began.`;
   }
-  const prefixes = ["mcp__agentes__", ...local.map(toolPrefixOf)];
+  const prefixes = [...(bridge ? ["mcp__agentes__"] : []), ...local.map(toolPrefixOf)];
   const tools = init.tools.filter(
     (t) => typeof t !== "string" || !(prefixes.some((p) => t.startsWith(p)) || own.includes(t)),
   );
   const servers = init.mcp_servers.filter((s) => {
     const name = (s as { name?: unknown } | null)?.name;
-    return name !== "agentes" && !(typeof name === "string" && local.includes(name));
+    return !(bridge && name === "agentes") && !(typeof name === "string" && local.includes(name));
   });
   if (tools.length === 0 && servers.length === 0) return null;
   const names = [
     ...tools.map((t) => String(t)),
     ...servers.map((s) => `MCP ${String((s as { name?: unknown } | null)?.name)}`),
   ];
-  return `Claude Code${version} offers tools of its own here (${names.slice(0, 8).join(", ")}), so the turn stopped before it could use them.`;
+  return `Claude Code${version} offers tools ${bridge ? "of its own " : ""}here (${names.slice(0, 8).join(", ")}), so the turn stopped before it could use them.`;
 }
 
 /**

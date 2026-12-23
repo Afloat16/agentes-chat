@@ -28085,6 +28085,14 @@
         "provider": "L'IA que j'utilise ne répond pas pour l'instant. Je le ferai dès qu'elle sera de retour."
       }
     },
+    "aiSay": {
+      "gettingReady": "Je me prépare. Redemande-moi dans un instant.",
+      "failing": "Je n'ai pas pu répondre à temps. Redemande-moi.",
+      "outside": "Je ne peux pas répondre pour le moment.",
+      "budget": "Je ne peux pas répondre maintenant : mon budget du mois est épuisé.",
+      "personLimit": "Je ne peux pas te répondre maintenant : tu as atteint ta limite d'utilisation ce mois-ci.",
+      "notYours": "Je ne peux pas te répondre : ici, je ne réponds qu'à certaines personnes."
+    },
     "outside": {
       "hello": "Bonjour, je suis {{name}}, une IA, et je viens de la part de {{sender}}. J'écoute cette réunion et j'en écris un résumé pour {{sender}}. Je reste en silence sauf si vous m'appelez : dites « {{name}} » et posez votre question. Pour me faire partir, dites « {{name}}, quitte la réunion ».",
       "helloNoSender": "Bonjour, je suis {{name}}, une IA. J'écoute cette réunion et j'en écris un résumé pour la personne qui m'a envoyé. Je reste en silence sauf si vous m'appelez : dites « {{name}} » et posez votre question. Pour me faire partir, dites « {{name}}, quitte la réunion »."

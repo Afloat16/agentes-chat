@@ -27934,6 +27934,14 @@
         "provider": "La IA que uso no responde ahora. Lo haré en cuanto vuelva."
       }
     },
+    "aiSay": {
+      "gettingReady": "Me estoy preparando. Pregúntame de nuevo en un momento.",
+      "failing": "No pude responder a tiempo. Pregúntame de nuevo.",
+      "outside": "Ahora no puedo responder.",
+      "budget": "Ahora no puedo responder: se agotó mi presupuesto del mes.",
+      "personLimit": "Ahora no puedo responderte: llegaste a tu límite de uso de este mes.",
+      "notYours": "No puedo responderte: aquí solo respondo a algunas personas."
+    },
     "outside": {
       "hello": "Hola, soy {{name}}, una IA, y vengo de parte de {{sender}}. Escucho esta reunión y le escribo un resumen a {{sender}}. Me quedo en silencio a menos que me llamen: digan «{{name}}» y pregunten. Para que me vaya, digan «{{name}}, sal de la reunión».",
       "helloNoSender": "Hola, soy {{name}}, una IA. Escucho esta reunión y escribo un resumen para quien me envió. Me quedo en silencio a menos que me llamen: digan «{{name}}» y pregunten. Para que me vaya, digan «{{name}}, sal de la reunión»."

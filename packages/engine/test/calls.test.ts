@@ -99,7 +99,7 @@ beforeEach(async () => {
   // A call a test before this one left going on is nobody's here: people would still be in it.
   await f.db.update(schema.calls).set({ state: "ended", endedAt: new Date() }).where(eq(schema.calls.state, "live"));
   forgetVoiceConfig();
-  voice = createFakeVoiceService();
+  voice = createFakeVoiceService({ ownAiOrgs: [] });
   clock = new Date("2026-12-12T15:00:00Z");
   calls = {
     db: f.db,
@@ -1538,8 +1538,11 @@ test("the calls' own model: spoken answers and the recap go to the server's endp
     messages: [{ role: "user" as const, content: "How did the deploy go?" }],
     maxTokens: 300,
   };
-  const usageRow = async (id: string) => {
-    const [row] = await f.db.select().from(schema.usageRecords).where(eq(schema.usageRecords.id, id));
+  const usageRow = async (id: string | null) => {
+    const [row] = await f.db
+      .select()
+      .from(schema.usageRecords)
+      .where(eq(schema.usageRecords.id, id as string));
     return row;
   };
   const summaryIds = async () =>

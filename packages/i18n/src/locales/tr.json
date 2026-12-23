@@ -27154,6 +27154,14 @@
         "provider": "Kullandığım yapay zekâ şu anda yanıt vermiyor. Geri gelir gelmez bunu yapacağım."
       }
     },
+    "aiSay": {
+      "gettingReady": "Hazırlanıyorum. Birazdan bana tekrar sor.",
+      "failing": "Zamanında yanıt veremedim. Bana tekrar sor.",
+      "outside": "Şu an yanıt veremiyorum.",
+      "budget": "Şu an yanıt veremiyorum: bu ayki bütçem bitti.",
+      "personLimit": "Şu an sana yanıt veremiyorum: bu ayki kullanım limitine ulaştın.",
+      "notYours": "Sana yanıt veremiyorum: burada yalnızca bazı kişilere yanıt veriyorum."
+    },
     "outside": {
       "hello": "Merhaba, ben {{name}}, bir yapay zekâyım ve {{sender}} adına buradayım. Bu toplantıyı dinliyor ve {{sender}} için özetini yazıyorum. Çağrılmadıkça konuşmam: \"{{name}}\" deyip sorun. Beni göndermek için \"{{name}}, toplantıdan çık\" deyin.",
       "helloNoSender": "Merhaba, ben {{name}}, bir yapay zekâyım. Bu toplantıyı dinliyor ve beni gönderen kişi için özetini yazıyorum. Çağrılmadıkça konuşmam: \"{{name}}\" deyip sorun. Beni göndermek için \"{{name}}, toplantıdan çık\" deyin."
