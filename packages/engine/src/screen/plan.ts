@@ -13,7 +13,8 @@ import {
   screenDigest,
   screenRef,
 } from "./observation";
-import { locateOnImage, resolveTarget, type TargetCache, type TargetUse } from "./targets";
+import { looksLikeSelector, type PageAnswer, type PageMoves, type PageQuery, runPageScript } from "./script";
+import { actionCosts, locateOnImage, namedElements, resolveTarget, type TargetCache, type TargetUse } from "./targets";
 
 /**
  * Plans (ADR 0054): several steps on a screen in one call of the agent's
@@ -43,7 +44,8 @@ export type ScreenVerb =
   | "double_click"
   | "right_click"
   | "drag"
-  | "type";
+  | "type"
+  | "script";
 
 /** One step as the agent writes it. */
 export interface ScreenStep {
@@ -74,6 +76,8 @@ export interface ScreenStep {
   seconds?: number;
   /** `read`: what to get from the screen ("the order total"): only the lines that answer it. */
   find?: string;
+  /** `script`: JavaScript for the same moves over and over (ADR 0332, `script.ts`). */
+  code?: string;
   /** After the step, this should be true on the screen; the plan stops when it isn't. */
   expect?: string;
 }
@@ -94,6 +98,7 @@ const STEP_TEXT = [
   "login",
   "until",
   "find",
+  "code",
   "expect",
 ] as const;
 
@@ -248,6 +253,9 @@ export interface ScreenSurface {
   capture?(region?: ScreenRegion): Promise<ScreenImage | null>;
   /** `capture` takes a region: a small target found on the image is looked at again up close. */
   regions?: boolean;
+  /** What a script reads of the page, and waits for on it (ADR 0332): a surface without them runs none. */
+  read?(query: PageQuery): Promise<PageAnswer>;
+  waitFor?(css: string, ms: number): Promise<boolean>;
   /** `perform` takes several `press` steps as one action (`then`), and stops it when the page changes under it. */
   bursts?: boolean;
 }
@@ -276,6 +284,10 @@ export interface PlanDeps {
    * throw work away: the plan stops there and says what covers it.
    */
   dismiss?: boolean;
+  /** A script is about to open this address: why not, in words for the agent, or null (a step's own is checked before the plan). */
+  mayOpen?: (url: string) => Promise<string | null>;
+  /** All a script is told (what it reads, an address, an error), at `url`: known before the next address it opens is checked. */
+  onScriptRead?: (text: string, url: string | null) => void;
   /** How long an `expect` that isn't true yet may take to become true (default `EXPECT_GRACE_MS`). */
   expectGraceMs?: number;
   now?: () => number;
@@ -310,6 +322,17 @@ export interface StepReport {
     text: string;
     answered: "yes" | "partly" | "no";
     searched?: { lines: number; of: number };
+  };
+  /** `script`: what it did, and what it returned or how it failed (both the page's words: untrusted). */
+  script?: {
+    opened: string[];
+    clicks: number;
+    /** Names it tried to click that nothing on the page ever had. */
+    missed: string[];
+    returned?: string;
+    cut?: boolean;
+    error?: string;
+    logs?: string[];
   };
   ms: number;
 }
@@ -363,6 +386,16 @@ const WAIT_FAILURES = 3;
  */
 export const EXPECT_GRACE_MS = 2000;
 const EXPECT_QUIET_MS = 1000;
+/**
+ * Keys a script may press: those that move and close. Any other can act on what has the focus (Enter and Space press a
+ * button, a letter is a web app's shortcut), which a step of its own does.
+ */
+const SCRIPT_KEYS = /^(?:arrow(?:up|down|left|right)|page(?:up|down)|home|end|tab|escape)$/i;
+/**
+ * No script starts once its plan has run this long. A computer's brain waits 300 s for one call: past that the agent
+ * goes on, with the script (120 s at most) still moving its page.
+ */
+export const SCRIPT_START_MS = 120_000;
 const EXPECT_POLL_MS = 300;
 
 /** The plan stops here, for this reason (said to the agent). */
@@ -519,9 +552,150 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
       case "read":
         await readStep(step, report);
         return;
+      case "script":
+        await scriptStep(step, report);
+        return;
       default:
         await targeted(step, report);
     }
+  }
+
+  /**
+   * A script (ADR 0332): every move is one of this plan's own steps, so it finds, waits, settles and is refused the same
+   * way, and a person taking the screen stops it at its next move.
+   */
+  async function scriptStep(step: ScreenStep, report: StepReport) {
+    const code = step.code?.trim();
+    if (!code) throw new Stop("give the script (`code`)");
+    const { read, waitFor } = deps.surface;
+    if (!read || !waitFor) throw new Stop(`scripts don't run on the ${noun}`);
+    if (now() - started > SCRIPT_START_MS) {
+      throw new Stop("this plan has run long already: send the script and what follows in a new call");
+    }
+    const did = { opened: [] as string[], clicks: 0, missed: [] as string[] };
+    const hit = new Set<string>();
+    report.script = did;
+    /** Why the plan itself stops here, whatever the script does with the error. */
+    let ended: Stop | null = null;
+    const ready = async () => {
+      const why = ended?.reason ?? (deps.signal?.aborted ? "stopped" : await deps.hold?.());
+      if (!why) return;
+      ended ??= new Stop(why);
+      throw ended;
+    };
+    // No step of the plan comes after one of the script's moves.
+    const run = async (s: ScreenStep) => runStep(s, { step: s, status: "skipped", ms: 0 }, steps.length);
+    const page = async () => screen ?? (await look());
+    /** The `nth` element of this name (or its number) on the page as it was last seen, else as it is now. */
+    const named = async (name: string, nth: number): Promise<ScreenElement | null> => {
+      const on = (o: ScreenObservation) => {
+        const given = screenRef(name);
+        if (given) return o.elements.filter((e) => e.ref === given)[nth];
+        return namedElements(name, "click", o)[nth];
+      };
+      const kept = screen;
+      return (kept && on(kept)) ?? on(await look()) ?? null;
+    };
+    /** The judge says once per script whether a control costs, wherever in a list it is clicked again. */
+    const free = new Set<string>();
+    const mayClick = async (e: ScreenElement) => {
+      if (!e.name.trim()) throw new Error(`${quoted(e)} has no name: click it with a step of its own`);
+      const key = JSON.stringify([e.role, e.name, e.context.filter((c) => /dialog/.test(c))]);
+      if (free.has(key)) return;
+      if (await actionCosts({ ...ids, element: e, url: screen?.url ?? null })) {
+        throw new Error(
+          `"${e.name}" may send, pay, delete or confirm something, which a script never does: click it with a step of its own`,
+        );
+      }
+      free.add(key);
+    };
+    const moves: PageMoves = {
+      async open(url) {
+        await ready();
+        const refused = await deps.mayOpen?.(url);
+        if (refused) throw new Error(refused);
+        await run({ do: "open", url });
+        did.opened.push(url);
+        return screen?.url ?? null;
+      },
+      async click(name, nth) {
+        await ready();
+        if (!name) throw new Error("say what to click: its name on the page");
+        for (let again = false; ; again = true) {
+          const e = await named(name, nth);
+          // A carousel's last slide keeps its Next, switched off: nothing left to click there either.
+          if (!e) {
+            if (looksLikeSelector(name)) {
+              throw new Error(
+                `click takes a control's name as the page shows it, such as "Next", not a selector (${name.slice(0, 80)})`,
+              );
+            }
+            if (nth === 0 && !hit.has(name) && !did.missed.includes(name)) did.missed.push(name);
+            return false;
+          }
+          hit.add(name);
+          did.missed = did.missed.filter((m) => m !== name);
+          if (/\[[^[\]]*\bdisabled\b/.test(e.line.slice(e.line.lastIndexOf('"') + 1))) return false;
+          await mayClick(e);
+          try {
+            await run({ do: "click", target: e.ref });
+            did.clicks++;
+            return true;
+          } catch (error) {
+            // The page changed since it was seen (its number went stale): found on the page as it is, once.
+            if (again || !(error instanceof ActFailed) || !STALE.test(error.message)) throw error;
+            screen = null;
+          }
+        }
+      },
+      async press(key) {
+        await ready();
+        if (!SCRIPT_KEYS.test(key)) {
+          throw new Error(
+            `a script presses only arrows, PageUp, PageDown, Home, End, Tab and Escape: press ${key} with a step of its own`,
+          );
+        }
+        await run({ do: "press", key });
+      },
+      async scroll(pixels) {
+        await ready();
+        await run({ do: "scroll", direction: pixels < 0 ? "up" : "down", pixels: Math.abs(pixels) });
+      },
+      async wait(ms) {
+        await ready();
+        await deps.surface.perform({ kind: "pause", ms }, { settle: false });
+        // Whatever it waited for changed the page: seen again when something is looked for on it.
+        screen = null;
+      },
+      async waitFor(css, ms) {
+        await ready();
+        const showed = await waitFor(css, ms);
+        screen = null;
+        return showed;
+      },
+      async read(query) {
+        await ready();
+        return read(query);
+      },
+      async url() {
+        await ready();
+        return (await page()).url;
+      },
+    };
+    const out = await runPageScript(code, moves, {
+      signal: deps.signal,
+      onTold: (text) => deps.onScriptRead?.(text, screen?.url ?? null),
+    });
+    // The report shows the page the script left.
+    if (!screen) await lookAfter(null);
+    if (ended) throw ended;
+    report.script = {
+      ...did,
+      ...(out.ok
+        ? { returned: out.returned, ...(out.cut ? { cut: true } : {}) }
+        : { error: out.error, ...(out.logs.length > 0 ? { logs: out.logs } : {}) }),
+    };
+    if (!out.ok) throw new Stop("it failed, and what it said is below");
   }
 
   const scrollOf = (step: ScreenStep, at?: ActTarget): ScreenAction => {
