@@ -25,7 +25,7 @@ import { lookOf } from "@/lib/look";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { useCallShown, useCallState, useCalls } from "./CallProvider";
 import { CallClock, CallControls, CallDrop } from "./CallStage";
-import { CallTile, tileFitStyle, useCallName } from "./CallTile";
+import { CallSeat, CallTile, tileFitStyle, useCallName } from "./CallTile";
 import { useConversationName, useIsDm, useOpenCall } from "./conversation";
 import { usePopOut } from "./pop-out";
 import { RecordingBadge } from "./recording";
@@ -54,11 +54,13 @@ function MiniTiles({
     gap: MINI_GAP,
   });
   return (
-    <div className="call-mini__tiles" data-call-tiles style={tileFitStyle(fit, MINI_GAP)}>
-      {shown.map((m) => (
-        <CallTile key={m.identity} member={m} me={m.identity === me} plain={plain} />
-      ))}
-    </div>
+    <CallSeat>
+      <div className="call-mini__tiles" data-call-tiles style={tileFitStyle(fit, MINI_GAP)}>
+        {shown.map((m) => (
+          <CallTile key={m.identity} member={m} me={m.identity === me} plain={plain} />
+        ))}
+      </div>
+    </CallSeat>
   );
 }
 

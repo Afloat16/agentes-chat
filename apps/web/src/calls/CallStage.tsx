@@ -45,7 +45,7 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { STORAGE_KEYS } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
 import { useCallState, useCalls } from "./CallProvider";
-import { CallName, CallTile, StagePin, tileFitStyle, useCallName } from "./CallTile";
+import { CallName, CallSeat, CallTile, StagePin, tileFitStyle, useCallName } from "./CallTile";
 import { CameraPanel } from "./CameraPanel";
 import { useOpenConversation } from "./conversation";
 import { cameraSupported, screenShareSupported } from "./media";
@@ -604,19 +604,33 @@ function StageWork({ channelId, work }: { channelId: string; work: CallWork }) {
   );
 }
 
-/** The newest screen shared in the call (mine too), held across renders so an earlier one keeps its place. */
+/**
+ * The screen shared in the call that takes the main place (mine too): the newest someone asked for, else the newest an
+ * agent opened by itself. Held across renders so an earlier one keeps its place.
+ */
 function useSharedScreen(channelId: string): CallMember | null {
+  const { org } = useOrg();
+  const call = useChannelCall(org.id, channelId);
   const { members } = useStageMembers(channelId);
-  const order = useRef<string[]>([]);
-  order.current = screenOrder(order.current, members);
-  const newest = order.current.at(-1);
+  // Only a server that says so makes a screen unasked: a person's own, or an older server's, says nothing.
+  const unasked = new Set(
+    call?.participants.filter((p) => p.screenAsked === false).map((p) => callIdentity(p.kind, p.id)),
+  );
+  const all = useRef<string[]>([]);
+  const asked = useRef<string[]>([]);
+  all.current = screenOrder(all.current, members);
+  asked.current = screenOrder(
+    asked.current,
+    members.filter((m) => !unasked.has(m.identity)),
+  );
+  const newest = asked.current.at(-1) ?? all.current.at(-1);
   return members.find((m) => m.identity === newest) ?? null;
 }
 
 /**
  * The call on its page: every tile as big as the room allows, captions under them, the controls at the foot. A tile the
  * person pinned (a click on it) takes the main place, the rest a strip under it. Else an agent's live file takes the
- * stage while it works on it; so does a screen shared in the call, the newest when several are.
+ * stage while it works on it; so does a screen shared in the call (`useSharedScreen`).
  */
 export function CallStage({
   channelId,
@@ -667,5 +681,5 @@ export function CallStage({
     </section>
   );
   // The recording view films the call as it goes: nothing there is pinned.
-  return controls ? <StagePin.Provider value={pin}>{stage}</StagePin.Provider> : stage;
+  return <CallSeat>{controls ? <StagePin.Provider value={pin}>{stage}</StagePin.Provider> : stage}</CallSeat>;
 }

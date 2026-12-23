@@ -260,7 +260,15 @@ export function createStreamSockets(deps: { db: Database; auth: Auth; config: Co
         if (!viewer || !request) return new Response("This recording can't open that", { status: 403 });
         const data: ViewerSocketData = {
           kind: "stream.viewer",
-          input: { userId: viewer.userId, orgId, agentId, request, sessionToken: "", preview: true },
+          input: {
+            userId: viewer.userId,
+            orgId,
+            agentId,
+            request,
+            sessionToken: "",
+            preview: true,
+            ...(viewer.shared ? { shared: true } : {}),
+          },
           recorderToken,
           stream: null,
           sessionValidatedAt: 0,

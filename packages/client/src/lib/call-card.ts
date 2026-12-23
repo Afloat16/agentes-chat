@@ -18,6 +18,9 @@ import { slugify } from "./text";
  * server with parts this build doesn't know still shows what it can, and a broken one shows none (null).
  */
 
+/** Someone who just joined a call isn't in the workspace's lists for a moment: past this, they stay unknown. */
+export const NAME_WAIT_MS = 8000;
+
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 const kindOf = (v: unknown): CallParticipantKind | null => (v === "person" || v === "agent" ? v : null);

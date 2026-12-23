@@ -714,7 +714,8 @@ function AgentProfile({
     shouldBlockFn: ({ current, next }) =>
       dirtyRef.current &&
       (current.pathname !== next.pathname ||
-        (Boolean(onClose) && agentPanelSearch(next.search as Record<string, unknown>).agent !== agent.id)),
+        agentPanelSearch(current.search as Record<string, unknown>).agent !==
+          agentPanelSearch(next.search as Record<string, unknown>).agent),
     enableBeforeUnload: () => dirtyRef.current,
     withResolver: true,
   });

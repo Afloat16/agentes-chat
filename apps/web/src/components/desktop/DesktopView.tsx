@@ -18,6 +18,7 @@ import {
 } from "@agenteschat/client";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { quoteExcerpt } from "@agenteschat/client/lib/reply";
+import { screenId } from "@agenteschat/client/lib/seat";
 import { useSeat } from "@agenteschat/client/lib/seat-context";
 import { Button, cx, Icon } from "@agenteschat/ui";
 import type RFB from "@novnc/novnc";
@@ -68,14 +69,14 @@ const SWITCH_WAIT_MS = 3_000;
 /** A browser card's screen (`preview`) opens again this many times after drops, then the card shows frames. */
 const PREVIEW_RETRIES = 3;
 /**
- * A browser card's screen as it last showed, per agent: the card moves under the run's newest message as the run
+ * A browser card's screen as it last showed, per screen (`screenId`): the card moves under the run's newest message as the run
  * waits, writes and replies, each move a new card, and the next one opens over this picture (as a hand back does)
  * instead of the cold "Abrindo…" cover. Only this recent: an older picture would show a page long gone.
  */
 const cardScreens = new Map<string, { src: string; at: number }>();
 const CARD_SCREEN_KEPT_MS = 60_000;
-const keptCardScreen = (agentId: string) => {
-  const kept = cardScreens.get(agentId);
+const keptCardScreen = (screen: string) => {
+  const kept = cardScreens.get(screen);
   return kept && Date.now() - kept.at < CARD_SCREEN_KEPT_MS ? kept.src : null;
 };
 
@@ -140,8 +141,11 @@ export function DesktopView({
   const actions = useBrowserHandoffMutations(org.id);
   const g = agentGrammar(name);
   const color = colorOf(dir.agentById.get(agentId));
+  // The right hand's shared place when the view is inside one of it (the dialog opened for it).
+  const seat = useSeat(agentId);
+  const shownScreen = screenId(agentId, seat);
   const [view, setView] = useState<DesktopViewState>(() =>
-    preview && keptCardScreen(agentId) ? "live" : "connecting",
+    preview && keptCardScreen(shownScreen) ? "live" : "connecting",
   );
   // A card's screen opening over the picture the card before it left (`cardScreens`): no hand back is going on.
   const resumed = useRef(false);
@@ -167,8 +171,6 @@ export function DesktopView({
   const attempts = useRef(0);
   // Nothing says when a screen is handed back: asked often while it may change any moment.
   const [poll, setPoll] = useState(5_000);
-  // The right hand's shared place when the view is inside one of it (the dialog opened for it).
-  const seat = useSeat(agentId);
   const status = useDesktopStatus(org.id, agentId, { poll: preview && !wake ? 30_000 : poll, wake });
   // Access lost: React Query keeps the last good status, which would still say who may watch.
   const lost = status.error instanceof ApiError && status.error.status === 403;
@@ -419,7 +421,7 @@ export function DesktopView({
   useLayoutEffect(() => {
     const el = screenRef.current;
     if (!el || !preview) return;
-    const src = keptCardScreen(agentId);
+    const src = keptCardScreen(shownScreen);
     if (src) {
       holdImage(el, src);
       resumed.current = true;
@@ -428,11 +430,11 @@ export function DesktopView({
       // Still under the one it opened over: that one stays as it was kept.
       const last = heldPicture(el) ? null : pictureOf(el);
       if (!last) return;
-      // Pictures past their minute go: one per agent ever watched would otherwise stay for the tab's whole life.
+      // Pictures past their minute go: one per screen ever watched would otherwise stay for the tab's whole life.
       for (const [id, kept] of cardScreens) if (Date.now() - kept.at >= CARD_SCREEN_KEPT_MS) cardScreens.delete(id);
-      cardScreens.set(agentId, { src: last, at: Date.now() });
+      cardScreens.set(shownScreen, { src: last, at: Date.now() });
     };
-  }, [preview, agentId]);
+  }, [preview, shownScreen]);
   // The page's last picture, when the dialog switches from it to the screen, waits here dimmed for the screen's
   // first one; going, the screen leaves its own for the page. Layout effects: the one leaving writes it before the one
   // coming reads it, and nothing paints in between.

@@ -9,7 +9,20 @@ import { type SoundName, setSoundPlayer } from "@agenteschat/client/lib/sounds";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { popOutKind } from "../src/calls/pop-out";
 import { openMenu } from "./catalog";
-import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, fakeBrowserOf, GENERAL_ID, NOW, ORG_ID, seedState } from "./fake-api";
+import {
+  ADA_ID,
+  ATLAS_ID,
+  createFakeApi,
+  ENG_ID,
+  fakeBrowserOf,
+  GENERAL_ID,
+  LODI_ID,
+  NOW,
+  ORG_ID,
+  seedDm,
+  seedState,
+  withRightHand,
+} from "./fake-api";
 import { fakeSockets } from "./fake-socket";
 import { type FakeRoom, fakeMediaRooms, fakeVoiceCalls, fakeVolumes } from "./fakes/calls";
 import { pick } from "./new-agent-flow";
@@ -553,6 +566,84 @@ describe("calls in a conversation", () => {
     expect(stage().querySelector(".call-grid")).toBeNull();
   });
 
+  test("a screen nobody asked for never takes the main place from one asked for; the newest asked wins, and my pin over both", async () => {
+    const main = () => stage().querySelector("[data-call-identity][data-main]")?.getAttribute("data-call-identity");
+    const join = async (asked: Record<string, boolean>) => {
+      const state = withCall(seedState(), { screens: [`a:${ADA_ID}`, `a:${ATLAS_ID}`] }, [ADA_ID, ATLAS_ID]);
+      const call = state.voiceCalls?.live[0];
+      if (!call) throw new Error("no call");
+      const said = (by: Record<string, boolean>) => ({
+        ...call,
+        participants: call.participants.map((p) => (p.id in by ? { ...p, screenAsked: by[p.id] } : p)),
+      });
+      call.participants = said(asked).participants;
+      const socket = (await open(state)).sockets.last();
+      await act(async () => socket.open());
+      await click(screen().getByRole("button", { name: "Entrar" }));
+      return async (by: Record<string, boolean>) => {
+        const event = { type: "call.updated", channelId: ENG_ID, call: said(by) };
+        await act(async () => socket.push({ type: "event", channelId: ENG_ID, event }));
+        await settle(4);
+      };
+    };
+    // Atlas's screen came last, opened by its own work.
+    const now = await join({ [ADA_ID]: true, [ATLAS_ID]: false });
+    expect(main()).toBe(`a:${ADA_ID}`);
+    await click(within(stage()).getByRole("button", { name: "Fixar Atlas para mim" }));
+    expect(main()).toBe(`a:${ATLAS_ID}`);
+    await click(within(stage()).getByRole("button", { name: "Desafixar Atlas" }));
+    expect(main()).toBe(`a:${ADA_ID}`);
+    await now({ [ADA_ID]: true, [ATLAS_ID]: true });
+    expect(main()).toBe(`a:${ATLAS_ID}`);
+    cleanup();
+    // Ada's asked for after Atlas's, though hers was up first.
+    const then = await join({ [ADA_ID]: false, [ATLAS_ID]: true });
+    expect(main()).toBe(`a:${ATLAS_ID}`);
+    await then({ [ADA_ID]: true, [ATLAS_ID]: true });
+    expect(main()).toBe(`a:${ADA_ID}`);
+    cleanup();
+    // An older server says nothing of it: the newest, as it was.
+    await join({});
+    expect(main()).toBe(`a:${ATLAS_ID}`);
+  });
+
+  test("the right hand's shared screen is the place it works in for that call: the shared one in a channel, mine in my DM with it", async () => {
+    const watched = async (dm: boolean) => {
+      const state = withCall(withRightHand(seedState()), { screens: [`a:${LODI_ID}`] }, [LODI_ID]);
+      if (dm) {
+        seedDm(state, { type: "agent", id: LODI_ID });
+        const mine = state.dms.find((d) => d.with.id === LODI_ID);
+        if (mine) mine.channelId = ENG_ID;
+      }
+      const api = createFakeApi(state);
+      fakeBrowserOf.get(api)?.desktops.set(LODI_ID, { available: true, reason: null, running: true });
+      const realtime = fakeSockets();
+      const screens: string[] = [];
+      const createSocket: SocketFactory = (url) => {
+        if (!url.includes("/api/desktop")) return realtime.factory(url);
+        screens.push(url);
+        return { addEventListener() {}, close() {}, binaryType: "blob" } as unknown as ReturnType<SocketFactory>;
+      };
+      const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api, createSocket });
+      await settle(6);
+      await click(screen().getByRole("button", { name: "Entrar" }));
+      await settle(8);
+      // The small window's tile, away from the call, is the same screen.
+      await act(async () => r.router.history.push(`/org/${ORG_ID}/c/${GENERAL_ID}`));
+      await settle(12);
+      expect(document.querySelector(".call-mini__tiles .dsk-screen")).not.toBeNull();
+      expect(screens.length).toBeGreaterThan(1);
+      const seats = new Set(screens.map((u) => new URL(u, "http://app.example.com").searchParams.get("seat")));
+      const asked = new Set(
+        state.calls.filter((c) => c.method === "desktop.status" && c.args[1] === LODI_ID).map((c) => c.args[2] ?? null),
+      );
+      cleanup();
+      return { seats: [...seats], asked: [...asked] };
+    };
+    expect(await watched(false)).toEqual({ seats: ["shared"], asked: ["shared"] });
+    expect(await watched(true)).toEqual({ seats: [null], asked: [null] });
+  });
+
   test("an agent's shared screen: the right click on its picture opens the tile's menu, though the viewer stops it", async () => {
     await open(withCall(seedState(), { screens: [`a:${ADA_ID}`] }));
     await click(screen().getByRole("button", { name: "Entrar" }));
@@ -766,16 +857,89 @@ describe("calls in a conversation", () => {
     expect(within(side()).getByRole("heading", { level: 2 }).textContent).toBe("Chat");
   });
 
+  test("another agent's profile over one with unsaved edits asks first, and keeps them", async () => {
+    await open(withCall(seedState(), {}, [ADA_ID, ATLAS_ID]));
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const side = () => callPage().getByRole("complementary", { name: "Ao lado da chamada" });
+    const profile = async (name: string) => {
+      const menu = await openMenu(`Ações para ${name}`);
+      await click(within(menu).getByRole("menuitem", { name: "Ver perfil" }), 12);
+    };
+    await profile("Ada");
+    const tab = within(side()).getByRole("tab", { name: /Instruções/ });
+    await act(async () => fireEvent.mouseDown(tab, { button: 0 }));
+    await settle(6);
+    const words = () => within(side()).getByRole("textbox", { name: "Instruções" }) as HTMLTextAreaElement;
+    await act(async () => fireEvent.change(words(), { target: { value: "Outra coisa." } }));
+    await profile("Atlas");
+    const ask = () => screen().getByRole("dialog", { name: "Sair sem salvar?" });
+    await click(within(ask()).getByRole("button", { name: "Continuar editando" }));
+    expect(words().value).toBe("Outra coisa.");
+    // Asked again, and let go of: the next one opens.
+    await profile("Atlas");
+    await click(within(ask()).getByRole("button", { name: "Descartar e sair" }));
+    await profile("Atlas");
+    expect(side().querySelector(".call-page__profile")?.textContent).toContain("Atlas");
+  });
+
+  test("a profile's unsaved edits beside a call: the focus view leaves them alone, Back and the call ending ask first", async () => {
+    const state = withCall(seedState());
+    const { router, sockets } = await open(state);
+    await act(async () => sockets.last().open());
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    const menu = await openMenu("Ações para Ada");
+    await click(within(menu).getByRole("menuitem", { name: "Ver perfil" }), 12);
+    await act(async () => fireEvent.mouseDown(screen().getByRole("tab", { name: /Instruções/ }), { button: 0 }));
+    await settle(6);
+    const words = () => screen().getByRole("textbox", { name: "Instruções" }) as HTMLTextAreaElement;
+    await act(async () => fireEvent.change(words(), { target: { value: "Outra coisa." } }));
+    const ask = () => screen().queryByRole("dialog", { name: "Sair sem salvar?" });
+    const keep = async () => {
+      await click(within(ask() as HTMLElement).getByRole("button", { name: "Continuar editando" }), 6);
+      expect(ask() === null).toBe(true);
+      expect(words().value).toBe("Outra coisa.");
+    };
+    // Nothing closes: nothing to ask.
+    await click(callPage().getByRole("button", { name: "Modo foco" }));
+    expect(ask() === null).toBe(true);
+    expect(router.state.location.search).toMatchObject({ focus: true });
+    await act(
+      async () =>
+        void router.navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: ORG_ID, channelId: GENERAL_ID } }),
+    );
+    await settle(6);
+    await keep();
+    const call = state.voiceCalls?.live[0];
+    if (!call) throw new Error("no call");
+    const ended = { ...call, state: "ended" as const, endedAt: NOW.toISOString(), endReason: "empty" as const };
+    call.state = "ended";
+    const event = { type: "call.ended", channelId: ENG_ID, call: ended };
+    await act(async () => sockets.last().push({ type: "event", channelId: ENG_ID, event }));
+    await settle(8);
+    await keep();
+    expect(screen().getByText("A chamada terminou.")).toBeTruthy();
+    // Let go of, the page goes on to its conversation as it does with nothing unsaved.
+    await click(
+      within(screen().getByRole("complementary", { name: "Ao lado da chamada" })).getByRole("button", {
+        name: "Fechar",
+      }),
+    );
+    await click(within(ask() as HTMLElement).getByRole("button", { name: "Descartar e sair" }), 12);
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
+  });
+
   test("someone the workspace's lists don't have yet: a bar where the name goes, never a made-up name", async () => {
     const state = withCall(seedState());
     const id = "0190f000-0000-7000-8000-0000000000ff";
+    const coming = "0190f000-0000-7000-8000-0000000000fe";
     state.voiceCalls?.live[0]?.participants.push(
       { kind: "agent", id, state: "in", voice: "on" },
+      { kind: "agent", id: coming, state: "joining", voice: "on" },
       { kind: "person", id: "u-new", state: "in", voice: null },
     );
     await open(state);
     await click(screen().getByRole("button", { name: "Entrar" }));
-    for (const identity of [`a:${id}`, "u:u-new"]) {
+    for (const identity of [`a:${id}`, `a:${coming}`, "u:u-new"]) {
       const tile = stage().querySelector(`[data-call-identity="${identity}"] .ac-call-tile`);
       expect(tile?.querySelector(".ac-call-tile__name .ac-skeleton")).not.toBeNull();
       expect(tile?.textContent).toBe("");

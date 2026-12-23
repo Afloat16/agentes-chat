@@ -10961,6 +10961,10 @@ html:not([data-pointer]) .agp-subnav__item:focus-visible {
   box-shadow: var(--e3), var(--top);
   box-sizing: border-box;
 }
+/* The agent's page has no side padding of its own: the bar keeps its cards' edges, clear of a panel's. */
+.agp > .agp-savebar {
+  width: min(720px, 100% - 2 * var(--agp-gutter));
+}
 @media (prefers-reduced-motion: no-preference) {
   .agp-savebar {
     animation: agp-bar-in var(--dur-panel) var(--out) both;
