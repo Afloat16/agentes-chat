@@ -291,8 +291,10 @@ export interface RoutineRunScript {
   ms: number;
   /**
    * A shadow or recheck firing, once its routine run ended: whether the script's ending matched the agent's (silence
-   * against silence, a report against a report that says the same; a widget's data against the agent's update). Unset
-   * for an escalation, a failure, an agent that didn't finish, or two reports nobody could tell apart or alike.
+   * against silence, a report against a report that says the same; a widget's data against the agent's update; an
+   * escalation against a firing that needed the agent, ADR 0330). Unset for an escalation nothing shows was needed, a
+   * failure, an agent that didn't finish or used its computer in ways nobody can follow, or two reports nobody could
+   * tell apart or alike.
    */
   verdict?: "agreed" | "disagreed";
   /** What disagreed, without a field path, a value, the report or any other content. Absent on older runs. */

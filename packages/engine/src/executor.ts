@@ -2,6 +2,7 @@ import {
   BRAIN_LIMITS,
   type BrainTurnTimings,
   CODEX_FOLDER_PROTOCOL,
+  leavesNothing,
   PERMISSION_TOOL,
   type PlanUsage,
   type ProviderFailureCause,
@@ -325,7 +326,7 @@ import type { PendingFeedbackOffer } from "./feedback-offers";
 import type { ContactOffer } from "./feedback-tools";
 import { deliverySummary } from "./first-delivery";
 import { cancelRunReturns, comesBackHere, FOLLOW_UP_TOOL, runReturns, wakesLater } from "./follow-through";
-import { cutMarked, cutText, dropRestated, hasQuestionMark, withoutShown } from "./format";
+import { cutMarked, cutText, dropRestated, hasQuestionMark, isJsonObject, withoutShown } from "./format";
 import type { ModelGateway } from "./gateway";
 import { type CodeSetup, codeStart } from "./git/machine";
 import { agentRepositoryList, repositoriesPrompt } from "./git/repos";
@@ -6980,7 +6981,9 @@ async function executeRunInner(
           ...(ms !== undefined ? { ms } : {}),
         });
         const cliTool = cliLines && output ? { ...line, output } : line;
-        later(() => addRunStep(db, run, "context", { cliTool }));
+        // What a routine's script is measured by: work that left nothing behind doesn't set the two apart (ADR 0330).
+        const plain = run.background && leavesNothing(call.name, isJsonObject(call.input) ? call.input : {});
+        later(() => addRunStep(db, run, "context", { cliTool, ...(plain ? { scriptCompatible: true } : {}) }));
       };
       /** A call whose work went on in the background ends now: its line live, then its step. */
       const endBackground = (id: string) => {

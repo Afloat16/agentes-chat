@@ -36,15 +36,17 @@ import {
   updateWidget,
 } from "../src";
 import { scriptWork } from "../src/routine-scripts/guards";
-import { widgetRepair } from "../src/routine-scripts/repair";
+import { scriptRepair } from "../src/routine-scripts/repair";
 import { SCRIPT_LIMITS, setScriptSliceMs } from "../src/routine-scripts/sandbox";
 import {
   NUMBER_TOLERANCE,
+  notesApart,
   ownUpdate,
   widgetDataDiff,
   widgetFingerprint,
   widgetMismatch,
 } from "../src/routine-scripts/widget";
+import { addRunStep } from "../src/runs";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { notificationsOf, routineRow, routineRunRow } from "./routine-fixtures";
 
@@ -95,10 +97,13 @@ afterAll(() => setScriptSliceMs());
 
 let f: Fixture;
 let plan: Plan = {};
+/** What the judge answers when asked whether two notes say the same (default: no). */
+let judged: number | undefined;
 afterEach(async () => {
   await f?.close();
   f = undefined as unknown as Fixture;
   plan = {};
+  judged = undefined;
 });
 
 const isWidget = (req: ModelRequest) => (req.tools ?? []).some((t) => t.name === "update_widget");
@@ -156,6 +161,7 @@ async function widgetWith(kind: Kind = "rank", extra: { alert?: boolean; allowed
   };
   f = await setup({
     routineScripts: true,
+    judge: (kind, id) => (kind === "routine_script_report" && id === "same" ? judged : undefined),
     toolSources: [
       createWebToolSource({
         resolveHost: async () => ["93.184.216.34"],
@@ -613,20 +619,22 @@ test("only one firing can reserve a repair, for the same widget, agent and organ
   const now = new Date();
   const first = crypto.randomUUID();
   const second = crypto.randomUUID();
-  const offer = (id: string) => widgetRepair(f.db, routine, fingerprint, id, now, "offer");
-  expect(await widgetRepair(f.db, routine, "changed", first, now, "offer")).toBeNull();
+  const offer = (id: string) => scriptRepair(f.db, routine, fingerprint, id, now, "offer");
+  expect(await scriptRepair(f.db, routine, "changed", first, now, "offer")).toBeNull();
   expect(
-    await widgetRepair(f.db, { ...routine, agentId: crypto.randomUUID() }, fingerprint, first, now, "offer"),
+    await scriptRepair(f.db, { ...routine, agentId: crypto.randomUUID() }, fingerprint, first, now, "offer"),
   ).toBeNull();
   expect(
-    await widgetRepair(f.db, { ...routine, orgId: crypto.randomUUID() }, fingerprint, first, now, "offer"),
+    await scriptRepair(f.db, { ...routine, orgId: crypto.randomUUID() }, fingerprint, first, now, "offer"),
   ).toBeNull();
-  expect(await widgetRepair(f.db, routine, fingerprint, first, now, "ask")).toBeNull();
+  expect(await scriptRepair(f.db, routine, fingerprint, first, now, "ask")).toBeNull();
   if (!run.script) throw new Error("no proof");
   const proof = run.script;
   const setProof = (line: schema.RoutineRunScript) =>
     f.db.update(schema.routineRuns).set({ script: line }).where(eq(schema.routineRuns.id, run.id));
+  // The agent acted on that update: no script mends it.
   await setProof({ ...proof, mismatch: "agent_action" });
+  await addRunStep(f.db, { orgId: f.org.id, id: run.agentRunId ?? "" }, "tool_call", { name: "create_issue" });
   expect(await offer(first)).toBeNull();
   await setProof({ ...proof, mode: "recheck" });
   expect(await offer(first)).toBeNull();
@@ -635,7 +643,7 @@ test("only one firing can reserve a repair, for the same widget, agent and organ
   expect(results.filter(Boolean)).toHaveLength(1);
   const winner = results[0] ? first : second;
   expect((await routineRunRow(f, run.id)).script?.repairRunId).toBe(winner);
-  expect(await widgetRepair(f.db, routine, fingerprint, winner, now, "ask")).toContain("the widget note");
+  expect(await scriptRepair(f.db, routine, fingerprint, winner, now, "ask")).toContain("the widget note");
   expect(await offer(crypto.randomUUID())).toBeNull();
 }, 30_000);
 
@@ -860,6 +868,14 @@ test("data agree when their words and numbers do, whatever the spacing, case or 
   expect(widgetMismatch(mine, { ...mine, unit: "units" })).toBe("widget_text");
   expect(widgetMismatch(mine, { ...mine, rows: [] })).toBe("widget_structure");
   expect(widgetMismatch(mine, { ...mine, rows: [{ label: "Max", value: 31 }] })).toBe("widget_number");
+  // The gravest first, and a text that differs in its numbers alone moved as they did.
+  expect(widgetMismatch(mine, { ...mine, rows: [{ label: "Max", value: 31 }], unit: "units" })).toBe("widget_text");
+  expect(widgetMismatch({ ...mine, note: "30 hoje" }, { ...mine, note: "31 hoje" })).toBe("widget_number");
+  // Two notes are weighed only when nothing else sets the updates apart.
+  expect(notesApart(mine, { ...mine, note: "Neste dia" })).toEqual({ mine: "Hoje", theirs: "Neste dia" });
+  expect(notesApart(mine, { ...mine, note: "Neste dia", unit: "units" })).toBeNull();
+  expect(notesApart(mine, { ...mine, note: undefined })).toBeNull();
+  expect(notesApart(mine, mine)).toBeNull();
 });
 
 test("a lost acknowledgment after a widget commit cannot replay the update or call the agent", async () => {
@@ -1023,4 +1039,81 @@ test("bulk reassignment retires a widget habit and lets the new agent propose it
   expect(await routineRow(f, s.routineId)).toMatchObject({ agentId: other.id, scriptAskedAt: null });
   expect((await s.fire()).run.script).toBeNull();
   expect(lastRead()).toContain(ASKED);
+}, 30_000);
+
+test("a note that says the same in other words agrees, in the trial and beside the agent; one that doesn't, no", async () => {
+  const s = await widgetWith();
+  const noted = SCRIPT.replace('unit: "vendas"', 'unit: "vendas", note: "Max vende mais"');
+  judged = 0.9;
+  plan = { note: "O Max lidera as vendas", answer: [noted] };
+  await s.fire();
+  expect(await s.script()).toMatchObject({ status: "shadow" });
+  plan = { note: "O Max está na frente" };
+  expect((await s.fire()).run.script).toMatchObject({ mode: "shadow", verdict: "agreed" });
+  expect(await s.script()).toMatchObject({ agreements: 1 });
+  judged = 0.1;
+  plan = { note: "O Mini parou de vender" };
+  expect((await s.fire()).run.script).toMatchObject({ verdict: "disagreed", mismatch: "widget_note" });
+  expect(await s.script()).toMatchObject({ status: "retired", retiredReason: "disagreed" });
+}, 30_000);
+
+test("a number that moved between the two reads starts the proof over; one that differs three times ends it", async () => {
+  const s = await widgetWith();
+  await s.write();
+  await s.fire();
+  expect(await s.script()).toMatchObject({ status: "shadow", agreements: 1 });
+  /** A sale comes in between the script's read and its agent's. */
+  const selling = () => {
+    let reads = 0;
+    s.shop.during = async () => {
+      if (++reads === 2) s.shop.sales = s.shop.sales.map((v) => ({ ...v, total: v.total + 1 }));
+    };
+  };
+  selling();
+  const moved = await s.fire();
+  expect(moved.run.script).toMatchObject({ mode: "shadow", verdict: "disagreed", mismatch: "widget_number" });
+  expect(moved.updates).toHaveLength(1);
+  expect(await s.script()).toMatchObject({ status: "shadow", agreements: 0, failuresInRow: 1 });
+  s.shop.during = undefined;
+  await s.fire();
+  expect(await s.script()).toMatchObject({ status: "shadow", agreements: 1, failuresInRow: 0 });
+  for (let i = 1; i <= RETIRE_AFTER_FAILURES; i++) {
+    selling();
+    await s.fire();
+  }
+  expect(await s.script()).toMatchObject({ status: "retired", retiredReason: "disagreed" });
+}, 60_000);
+
+test("a script the older rule retired without comparing it is asked for again, a replacement or not", async () => {
+  const s = await widgetWith();
+  await s.write();
+  // As production left it: retired for a command of its agent's computer, a version before it retired days ago too.
+  const { run } = await s.fire();
+  const script = await s.script();
+  if (!run.script || !script) throw new Error("no proof");
+  await f.db.insert(routineScripts).values({
+    ...script,
+    id: crypto.randomUUID(),
+    status: "retired",
+    retiredReason: "failing",
+    retiredAt: new Date(script.createdAt.getTime() - DAY),
+    createdAt: new Date(script.createdAt.getTime() - 2 * DAY),
+  });
+  await f.db
+    .update(routineScripts)
+    .set({ status: "retired", retiredReason: "disagreed", retiredAt: new Date(), agreements: 0 })
+    .where(eq(routineScripts.id, script.id));
+  await f.db
+    .update(schema.routineRuns)
+    .set({ script: { ...run.script, verdict: "disagreed", mismatch: "agent_action" } })
+    .where(eq(schema.routineRuns.id, run.id));
+  await addRunStep(f.db, { orgId: f.org.id, id: run.agentRunId ?? "" }, "context", {
+    cliTool: { name: "Bash", verb: "run" },
+  });
+  await aDayLater();
+  plan = { answer: [SCRIPT] };
+  await s.fire();
+  expect(lastRead()).toContain(ASKED);
+  expect(lastRead()).toContain("its result was never compared with yours");
+  expect(await s.script()).toMatchObject({ status: "shadow", agreements: 0 });
 }, 30_000);
