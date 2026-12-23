@@ -1575,7 +1575,7 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     // A Vault connection read again (ADR 0144); a source's refusal stays on the connection, never retried here.
     [VAULT_SYNC_JOB]: async (job) => {
       if (!deps.vault) return;
-      await runVaultSync(deps.vault, orgOf(job), String(job.payload.connectionId));
+      await runVaultSync(deps.vault, orgOf(job), String(job.payload.connectionId), job.createdAt);
     },
     // Queued once by migration 0310: the agents' "## Learned" sections become memory; a no-op once moved.
     [MOVE_LEARNED_JOB]: async (job) => {

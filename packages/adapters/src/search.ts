@@ -197,11 +197,17 @@ const vectorLiteral = (v: number[]) => `[${v.map((x) => (Number.isFinite(x) ? x 
 const ITERATIVE_SCAN = sql`select set_config('hnsw.iterative_scan', 'relaxed_order', true),
   set_config('hnsw.ef_search', '100', true)`;
 
+/**
+ * The typo fallback's newest documents come off the date index as it lists them. Postgres misjudges how few pass the
+ * channel filter, and would read and sort the whole workspace's instead.
+ */
+const DATE_ORDER_SCAN = sql`select set_config('enable_sort', 'off', true), set_config('enable_bitmapscan', 'off', true)`;
+
 const t = schema.searchDocuments;
 
 /**
- * A document's words, accents folded: the exact expression `search_documents_fold_idx` indexes (migration 0421) and
- * the trigger stores in `fold_tsv` (0443). Computed only for rows the backfill has yet to reach.
+ * A document's words, accents folded: the exact expression `search_documents_fold_idx` indexes (migration 0421, until
+ * the backfill is done) and the trigger stores in `fold_tsv` (0443). Computed only for rows it has yet to reach.
  */
 export const foldedTsv = sql`to_tsvector('simple', search_fold(coalesce(${t.title}, '') || ' ' || coalesce(${t.body}, '')))`;
 
@@ -230,6 +236,8 @@ const allStored = async (db: Database) =>
  * Each row update re-inserts the row into every index, the HNSW vector one included (about 2 ms a row with an
  * embedding), so it rests at least as long as each batch took: half a database core at most, and a built-in database
  * (PGlite, one query at a time) keeps answering between batches. `order by id` keeps the pick on the partial index.
+ *
+ * At the end it drops the index of the words folded from the text, which served only the rows without stored ones.
  */
 export async function backfillFoldedSearch(db: Database, batch = 500, minPauseMs = 250): Promise<number> {
   let filled = 0;
@@ -241,7 +249,10 @@ export async function backfillFoldedSearch(db: Database, batch = 500, minPauseMs
         and ${t.foldTsv} is null returning 1`),
     );
     // An empty batch may be one another process filled while this one waited for its rows: only no row left is the end.
-    if (rows.length === 0 && (await allStored(db))) return filled;
+    if (rows.length === 0 && (await allStored(db))) {
+      await db.execute(sql`drop index concurrently if exists search_documents_fold_idx`);
+      return filled;
+    }
     filled += rows.length;
     await Bun.sleep(Math.max(minPauseMs, Date.now() - started));
   }
@@ -258,8 +269,8 @@ const wordsQuery = (words: string[], op: "&" | "|", prefix: boolean) =>
 
 /** Below this `word_similarity` a typo fallback hit is noise ("anucio" against "anúncio" is 0.5). */
 const FUZZY_MIN = 0.5;
-// ponytail: the typo fallback reads only the newest documents in scope, as no index serves it; a trigram GIN index on
-// the folded text when typos in older ones matter.
+// ponytail: the typo fallback reads only the newest documents in scope, as no index serves the comparison; a trigram GIN
+// index on the folded text when typos in older ones matter.
 const FUZZY_SCAN = 5000;
 /**
  * With `any`, only the newest this many matches are ranked. A run's request of up to 30 words, long ones as prefixes,
@@ -497,7 +508,10 @@ export function createPostgresSearchResolver(
                 from (select ${t.id} as id, ${t.title} as title, left(${t.body}, 2000) as body from ${t}
                   where ${scope} order by ${t.sourceCreatedAt} desc limit ${FUZZY_SCAN}) newest
               ) d where similarity >= ${FUZZY_MIN} order by similarity desc limit 20`;
-            return rowsOfRanked(db, close, sql`ranked.similarity desc`);
+            return db.transaction(async (tx) => {
+              await tx.execute(DATE_ORDER_SCAN);
+              return rowsOfRanked(tx, close, sql`ranked.similarity desc`);
+            });
           };
           const [byText, byVector] = await Promise.all([
             textRows.then((rows) => (rows.length > 0 || !text ? rows : fuzzyRows())),
