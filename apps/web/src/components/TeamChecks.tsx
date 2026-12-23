@@ -5,7 +5,8 @@ import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { EventPill, Icon, type IconName, Tip, useMorph } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { useRef } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
+import { Trans } from "@/i18n/Trans";
 import { useOrg } from "./org-context";
 import "@/chat/agent-talk.css";
 

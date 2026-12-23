@@ -50,7 +50,7 @@ import {
 } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactElement, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
 import { actorKey, useActors } from "@/components/actors";
 import { AgendaView } from "@/components/calendar/AgendaView";
@@ -69,6 +69,7 @@ import { ErrorState, LoadingList } from "@/components/Loading";
 import { PHONE_QUERY } from "@/components/NavDrawer";
 import { useOrg } from "@/components/org-context";
 import { ZoneSelect } from "@/components/ZoneSelect";
+import { Trans } from "@/i18n/Trans";
 import { calendarBounds } from "@/lib/calendar-range";
 import type { CalendarLocation } from "@/lib/calendar-search";
 import { lazyDialog } from "@/lib/lazy-dialog";

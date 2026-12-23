@@ -96,12 +96,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { withAgentFace } from "@/components/AgentAvatar";
 import { useDirectory } from "@/hooks/useDirectory";
 import { TOUCH, useMatchMedia } from "@/hooks/useMatchMedia";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { usePageVisible } from "@/hooks/useWindowActive";
+import { Trans } from "@/i18n/Trans";
 import { copyBack } from "@/lib/copy-back";
 import { pastes } from "@/lib/keys";
 import { useToast } from "@/lib/toast";
