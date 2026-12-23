@@ -3763,6 +3763,8 @@ export const featureKeysEn = {
     connecting: "Connecting",
     reconnecting: "Reconnecting",
     micBlocked: "Your microphone is blocked, so nobody hears you. Allow it in Settings.",
+    /** Under "We can't hear your microphone." or "Your microphone is very quiet.", over Try again. */
+    micTroubleBody: "Check that nothing covers it and that it isn't muted on the headset, then try again.",
     openSettings: "Open Settings",
     cameraBlocked: "Your camera is blocked. Allow it in Settings to turn it on.",
     stillHereTitle: "Still here?",

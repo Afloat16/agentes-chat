@@ -3503,6 +3503,7 @@
     "connecting": "Connexion",
     "reconnecting": "Reconnexion",
     "micBlocked": "Votre micro est bloqué, personne ne vous entend. Autorisez-le dans Réglages.",
+    "micTroubleBody": "Vérifiez que rien ne le couvre et qu'il n'est pas coupé sur le casque, puis réessayez.",
     "openSettings": "Ouvrir Réglages",
     "cameraBlocked": "Votre caméra est bloquée. Autorisez-la dans Réglages pour l'allumer.",
     "stillHereTitle": "Toujours là ?",

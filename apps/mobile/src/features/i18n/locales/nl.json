@@ -3370,6 +3370,7 @@
     "connecting": "Verbinden",
     "reconnecting": "Opnieuw verbinden",
     "micBlocked": "Je microfoon is geblokkeerd, dus niemand hoort je. Sta hem toe in Instellingen.",
+    "micTroubleBody": "Controleer of niets hem bedekt en of hij niet op de headset is gedempt, en probeer het opnieuw.",
     "openSettings": "Instellingen openen",
     "cameraBlocked": "Je camera is geblokkeerd. Sta hem toe in Instellingen om hem aan te zetten.",
     "stillHereTitle": "Ben je er nog?",

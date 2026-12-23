@@ -3656,6 +3656,7 @@
     "connecting": "Łączenie",
     "reconnecting": "Ponowne łączenie",
     "micBlocked": "Twój mikrofon jest zablokowany, więc nikt cię nie słyszy. Zezwól na niego w Ustawieniach.",
+    "micTroubleBody": "Sprawdź, czy nic go nie zasłania i czy nie jest wyciszony na słuchawkach, a potem spróbuj ponownie.",
     "openSettings": "Otwórz Ustawienia",
     "cameraBlocked": "Twoja kamera jest zablokowana. Zezwól na nią w Ustawieniach, aby ją włączyć.",
     "stillHereTitle": "Nadal tu jesteś?",

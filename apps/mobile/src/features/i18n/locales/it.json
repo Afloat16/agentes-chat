@@ -3503,6 +3503,7 @@
     "connecting": "Connessione",
     "reconnecting": "Riconnessione",
     "micBlocked": "Il tuo microfono è bloccato, quindi nessuno ti sente. Consentilo in Impostazioni.",
+    "micTroubleBody": "Controlla che niente lo copra e che non sia disattivato sulle cuffie, poi riprova.",
     "openSettings": "Apri Impostazioni",
     "cameraBlocked": "La tua fotocamera è bloccata. Consentila in Impostazioni per accenderla.",
     "stillHereTitle": "Ci sei ancora?",

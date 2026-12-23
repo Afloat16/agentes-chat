@@ -3227,6 +3227,7 @@
     "connecting": "正在连接",
     "reconnecting": "正在重新连接",
     "micBlocked": "你的麦克风被阻止了，所以没人能听到你。请在设置中允许。",
+    "micTroubleBody": "请检查麦克风没有被遮住，耳机上也没有静音，然后重试。",
     "openSettings": "打开设置",
     "cameraBlocked": "你的摄像头被阻止了。请在设置中允许后再打开。",
     "stillHereTitle": "还在吗？",

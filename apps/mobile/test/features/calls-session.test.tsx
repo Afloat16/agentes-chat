@@ -1,21 +1,42 @@
 import { afterEach, expect, mock, test } from "bun:test";
+import type { ApiClient, DesktopStatus, DesktopViewState } from "@agenteschat/client";
+import { NO_MARKS } from "@agenteschat/client/lib/call-room";
+import { environmentManager } from "@tanstack/react-query";
+import type { RoomMember } from "../../src/features/calls/logic";
+import type { RoomHandlers } from "../../src/features/calls/room-sfu";
 import type { CallsApi } from "../../src/features/calls/routes";
 import type { MediaRequest } from "../../src/features/calls/types";
-import { controls, press, show } from "../render";
+import { ADA_ID, controls, on, press, settle, show, until } from "../render";
 
 /** The server as the screen asks it. */
 let screenCalls: Partial<CallsApi> = {};
 let connects: () => Promise<unknown> = async () => ({ disconnect: async () => undefined });
 let signal: AbortSignal | undefined;
 let media: (req: MediaRequest) => Promise<unknown> = async () => undefined;
+let room: RoomHandlers | undefined;
+/** How the last room was asked for my microphone. */
+let mine: { mic: boolean; muted?: boolean } | undefined;
 const order: string[] = [];
 mock.module("../../src/features/calls/room-sfu", () => ({
-  connectSfuRoom: (o: { signal: AbortSignal; media: typeof media }) => {
+  connectSfuRoom: (o: { signal: AbortSignal; media: typeof media; mic: boolean; muted?: boolean }, h: RoomHandlers) => {
     order.push("connect");
+    room = h;
+    mine = { mic: o.mic, muted: o.muted };
     signal = o.signal;
     media = o.media;
     return connects();
   },
+}));
+/** What each agent's screen says of itself, by agent. */
+const watching = new Map<string, (state: DesktopViewState) => void>();
+mock.module("../../src/features/computer/ScreenWatch", () => ({
+  ScreenWatch: (o: { agentId: string; onState: (state: DesktopViewState) => void }) => {
+    watching.set(o.agentId, o.onState);
+    return <p>the screen of {o.agentId}</p>;
+  },
+}));
+mock.module("@livekit/react-native-webrtc", () => ({
+  RTCView: (o: { streamURL: string }) => <p>video {o.streamURL}</p>,
 }));
 mock.module("../../src/features/calls/call-service", () => ({
   startCallService: () => void order.push("service"),
@@ -28,7 +49,7 @@ mock.module("expo-audio", () => ({
 }));
 mock.module("expo-network", () => ({ addNetworkStateListener: () => ({ remove: () => undefined }) }));
 mock.module("../../src/features/calls/api", () => ({ callsApiOf: () => screenCalls }));
-const { callLeft, callNow, forgetCall, joinCall, leaveCall } = await import("../../src/features/calls/session");
+const { callLeft, callNow, forgetCall, joinCall, leaveCall, setMic } = await import("../../src/features/calls/session");
 const { CallScreen } = await import("../../src/features/calls/CallScreen");
 
 /** The server, where I am in the call from another device (`in`) or only on my way (`joining`). */
@@ -150,4 +171,127 @@ test("Try again on a call I started starts it again: leaving it alone ended it",
   await show(<CallScreen callId="call" />);
   await press("Try again");
   expect(asked).toEqual(["start channel"]);
+});
+
+/** What has arrived of the others' videos, as `identity/name`. */
+const sends = new Set<string>();
+
+/** In the call, connected, its screen drawn, the room heard from by `room`. */
+async function inCall(answers?: (api: ApiClient) => void) {
+  connects = async () => ({
+    disconnect: async () => undefined,
+    setFacing: async () => undefined,
+    setMic: async () => undefined,
+    videoOf: (who: string, name?: string) => (sends.has(`${who}/${name}`) ? { streamURL: `${who}/${name}` } : null),
+    watch: () => () => undefined,
+  });
+  const s = server("in");
+  Object.assign(s.calls, { token: async () => ({ kind: "sfu", iceServers: [], expiresAt: "2030-01-01T00:00:00Z" }) });
+  screenCalls = { get: async () => new Promise<never>(() => undefined) };
+  await join(s.calls);
+  room?.onStatus("connected");
+  await show(<CallScreen callId="call" />, { ...(answers ? { server: answers } : {}) });
+}
+const there = (identity: string, more: Partial<RoomMember> = {}): RoomMember => ({
+  identity,
+  speaking: false,
+  mic: true,
+  camera: false,
+  attributes: {},
+  marks: NO_MARKS,
+  ...more,
+});
+
+test("a microphone nobody hears says so with Try again, which opens it anew in the same call", async () => {
+  await inCall();
+  room?.onMicTrouble("silent");
+  await settle();
+  expect(on().getByRole("alert").textContent).toContain("We can't hear your microphone.");
+  order.length = 0;
+  await press("Try again");
+  await until(() => expect(order).toEqual(["connect"]));
+  room?.onStatus("connected");
+  await settle();
+  expect(on().queryByRole("alert")).toBeNull();
+  expect(callNow()?.status).toBe("connected");
+});
+
+test("a person whose connection dropped shows as Reconnecting on their tile", async () => {
+  await inCall();
+  room?.onMembers([there("u:me"), there("u:u-joao", { reconnecting: true })]);
+  await settle();
+  expect(on().getByText("Reconnecting")).toBeTruthy();
+});
+
+test("a person's shared screen takes the main place, opening until its picture comes, with their name out of it", async () => {
+  await inCall();
+  const people = [there("u:me"), there("u:u-joao", { screen: true })];
+  room?.onMembers(people);
+  await settle();
+  expect(on().getByText("Opening the screen…")).toBeTruthy();
+  // Under the picture, and on their tile in the strip.
+  expect(on().getAllByText("Sharing their screen")).toHaveLength(2);
+  sends.add("u:u-joao/screen");
+  room?.onMembers([...people]);
+  await settle();
+  expect(on().queryByText("Opening the screen…")).toBeNull();
+  expect(on().getByText("video u:u-joao/screen")).toBeTruthy();
+  room?.onMembers([there("u:me"), there("u:u-joao")]);
+  await settle();
+  expect(on().queryByText("video u:u-joao/screen")).toBeNull();
+  expect(on().queryByText("Sharing their screen")).toBeNull();
+});
+
+test("an agent's screen this person can't watch gives the stage back to the tiles until it is shared again", async () => {
+  await inCall();
+  const sharing = there(`a:${ADA_ID}`, { marks: { ...NO_MARKS, screen: true } });
+  room?.onMembers([there("u:me"), sharing]);
+  await settle();
+  expect(on().getByText(`the screen of ${ADA_ID}`)).toBeTruthy();
+  watching.get(ADA_ID)?.("live");
+  await settle();
+  expect(on().getByText(`the screen of ${ADA_ID}`)).toBeTruthy();
+  watching.get(ADA_ID)?.("offline");
+  await settle();
+  expect(on().queryByText(`the screen of ${ADA_ID}`)).toBeNull();
+  room?.onMembers([there("u:me"), there(`a:${ADA_ID}`)]);
+  await settle();
+  room?.onMembers([there("u:me"), sharing]);
+  await settle();
+  expect(on().getByText(`the screen of ${ADA_ID}`)).toBeTruthy();
+});
+
+test("a computer that couldn't show its agent's screen is woken, and the screen is back on the stage once it can", async () => {
+  // The browser's globals come after React Query loads, which then takes this for a server and never polls.
+  const server = environmentManager.isServer();
+  environmentManager.setIsServer(() => false);
+  let up = false;
+  const asked: (boolean | undefined)[] = [];
+  await inCall((api) => {
+    api.desktop.status = async (_org, _agent, _seat, peek) => {
+      asked.push(peek);
+      return { available: up, reason: up ? null : "offline", running: up, controllerUserId: null } as DesktopStatus;
+    };
+  });
+  room?.onMembers([there("u:me"), there(`a:${ADA_ID}`, { marks: { ...NO_MARKS, screen: true } })]);
+  await settle();
+  watching.get(ADA_ID)?.("offline");
+  await settle();
+  expect(on().queryByText(`the screen of ${ADA_ID}`)).toBeNull();
+  // Not a peek: this one wakes it.
+  expect(asked.at(-1)).toBe(false);
+  up = true;
+  await until(() => expect(on().getByText(`the screen of ${ADA_ID}`)).toBeTruthy());
+  environmentManager.setIsServer(() => server);
+}, 15_000);
+
+test("a call that drops while I'm muted comes back muted, with a microphone to turn on", async () => {
+  await inCall();
+  await setMic(false);
+  mine = undefined;
+  room?.onStatus("lost");
+  await until(() => expect(mine).toEqual({ mic: true, muted: true }));
+  room?.onStatus("connected");
+  await settle();
+  expect(callNow()?.mic).toBe(false);
 });

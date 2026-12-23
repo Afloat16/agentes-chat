@@ -1,4 +1,4 @@
-import { heardVolume } from "@agenteschat/client/lib/call-audio";
+import { heardVolume, type MicTrouble } from "@agenteschat/client/lib/call-audio";
 import { applyFaceEvent, type CaptionLine, FACE_IDLE, withoutWaitsBefore } from "@agenteschat/client/lib/call-faces";
 import {
   dropShown,
@@ -52,7 +52,7 @@ import {
   peopleIn,
   type RoomMember,
 } from "./logic";
-import type { CallRealtime, CameraFacing, RoomControl, RoomHandlers } from "./room-sfu";
+import type { CallRealtime, CameraFacing, RoomControl, RoomHandlers, VideoName } from "./room-sfu";
 import type { CallJoin } from "./types";
 
 /**
@@ -110,6 +110,8 @@ export interface CallSession {
   poorLink: boolean;
   /** My camera is on but sends nothing: the screen says others can't see it. */
   cameraStuck: boolean;
+  /** My microphone is on and brings nothing, or only a very faint voice: the screen says so. */
+  micTrouble: MicTrouble | null;
   /** Who this phone turned down ("Mute for me"): room identities. */
   silenced: string[];
   /** Every voice in the call silenced on this phone, the microphone off with them. */
@@ -120,8 +122,10 @@ export interface CallSession {
 
 let current: CallSession | null = null;
 let room: RoomControl | null = null;
-/** The tiles' cameras, watched again on each room: one drawn before the room connected, or kept over a rejoin, shows. */
-const watched = mediaViews<RoomControl, { identity: string; width: number }>((r, v) => r.watch(v.identity, v.width));
+/** The videos on screen, watched again on each room: one drawn before the room connected, or kept over a rejoin, shows. */
+const watched = mediaViews<RoomControl, { identity: string; width: number; name: VideoName }>((r, v) =>
+  r.watch(v.identity, v.width, v.name),
+);
 /**
  * The room being joined, to stop on leaving: `done` settles once it let go of the microphone and the audio session.
  * `seated`: the media server gave this phone the person's seat.
@@ -310,6 +314,7 @@ export async function joinCall(input: {
     micBlocked: false,
     poorLink: false,
     cameraStuck: false,
+    micTrouble: null,
     silenced: [],
     deafened: false,
     mySpeech: MY_SPEECH_IDLE,
@@ -344,7 +349,7 @@ export async function joinCall(input: {
 }
 
 /** The room for a join, its events moving the call until another room takes over. */
-function connectMedia(join: CallJoin, mic: boolean): Promise<RoomControl> {
+function connectMedia(join: CallJoin, mic: boolean, muted = false): Promise<RoomControl> {
   const gen = ++generation;
   const live = () => gen === generation && current !== null && current.status !== "ended";
   const handlers: RoomHandlers = {
@@ -380,6 +385,9 @@ function connectMedia(join: CallJoin, mic: boolean): Promise<RoomControl> {
     onLink: ({ poor, cameraStuck }) => {
       if (live()) set({ poorLink: poor, cameraStuck });
     },
+    onMicTrouble: (micTrouble) => {
+      if (live()) set({ micTrouble });
+    },
   };
   const call = current;
   const calls = api;
@@ -394,6 +402,7 @@ function connectMedia(join: CallJoin, mic: boolean): Promise<RoomControl> {
       channelId: call.channelId,
       me: call.me,
       mic,
+      muted,
       media: async (req) => {
         const answer = await calls.media(call.orgId, call.callId, req);
         if (answer.op === "open") attempt.seated = true;
@@ -481,20 +490,28 @@ function rejoin(since: number) {
   watched.set(null);
   void old?.disconnect().catch(() => undefined);
   // A line's final may be lost with the old room: its bars go now, not after their wait.
-  set({ status: "reconnecting", droppedAt: since, captionLines: withoutWaitsBefore(was.captionLines, Date.now()) });
+  set({
+    status: "reconnecting",
+    droppedAt: since,
+    captionLines: withoutWaitsBefore(was.captionLines, Date.now()),
+    micTrouble: null,
+  });
   const same = () => current?.callId === was.callId && current.status !== "ended";
   rejoiner = startRejoin({
     since,
     attempt: async () => {
       const join = await calls.token(was.orgId, was.callId);
       if (!same() || !current) return;
-      const joined = await connectMedia(join, !current.micBlocked && current.mic);
+      const muted = !current.mic;
+      const joined = await connectMedia(join, !current.micBlocked, muted);
       if (!same() || !current) {
         await joined.disconnect().catch(() => undefined);
         return;
       }
       room = joined;
       watched.set(joined);
+      // Turned on or off while it connected.
+      if (current.mic === muted) await joined.setMic(current.mic).catch(() => undefined);
       await joined.setFacing(current.facing).catch(() => undefined);
       if (current.camera) await joined.setCamera(true).catch(() => set({ camera: false }));
       if (!current.speaker) await joined.setSpeaker(false).catch(() => undefined);
@@ -519,9 +536,12 @@ function rejoin(since: number) {
   });
 }
 
-/** Try again after Couldn't reconnect: another round of rejoins, as long as the first. */
+/**
+ * Try again after Couldn't reconnect: another round of rejoins, as long as the first. With a microphone nobody hears,
+ * the same: back in the call with the audio session and the microphone opened anew.
+ */
 export function reconnectCall() {
-  if (current?.status === "lost") rejoin(Date.now());
+  if (current?.status === "lost" || current?.micTrouble) rejoin(Date.now());
 }
 
 /** Let go by the media server: taken out by an owner or admin, or my other device took the seat (no removal). */
@@ -708,8 +728,8 @@ export function silence(identity: string, on: boolean) {
   });
 }
 
-/** A person's camera (or this phone's own) to draw in a tile. */
-export const videoOf = (identity: string) => room?.videoOf(identity) ?? null;
+/** A person's camera (or this phone's own), or the screen they share, to draw. */
+export const videoOf = (identity: string, name: VideoName) => room?.videoOf(identity, name) ?? null;
 
-/** A tile shows this person's camera at `width`; the returned function says it stopped. */
-export const watchVideo = (identity: string, width: number) => watched.add({ identity, width });
+/** A view shows this person's camera at `width`, or their screen; the returned function says it stopped. */
+export const watchVideo = (identity: string, width: number, name: VideoName) => watched.add({ identity, width, name });

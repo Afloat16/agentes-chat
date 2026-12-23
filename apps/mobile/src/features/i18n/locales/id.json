@@ -3227,6 +3227,7 @@
     "connecting": "Menghubungkan",
     "reconnecting": "Menghubungkan ulang",
     "micBlocked": "Mikrofon Anda diblokir, jadi tidak ada yang mendengar Anda. Izinkan di Pengaturan.",
+    "micTroubleBody": "Pastikan tidak ada yang menutupinya dan mikrofon tidak dibisukan di headset, lalu coba lagi.",
     "openSettings": "Buka Pengaturan",
     "cameraBlocked": "Kamera Anda diblokir. Izinkan di Pengaturan untuk menyalakannya.",
     "stillHereTitle": "Masih di sana?",

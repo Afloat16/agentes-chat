@@ -88,9 +88,13 @@ export interface RoomMember {
   attributes: Readonly<Record<string, string>>;
   /** A raised hand, an agent quieted or showing its screen. */
   marks: CallMarks;
+  /** A person sharing their screen. */
+  screen?: boolean;
+  /** A person whose voice stopped coming: their connection dropped, and is coming back or leaving. */
+  reconnecting?: boolean;
 }
 
-export type TileChip = "thinking" | "working" | "joining" | "ringing" | "sharing";
+export type TileChip = "thinking" | "working" | "joining" | "ringing" | "sharing" | "reconnecting";
 
 export interface Tile {
   identity: string;
@@ -116,8 +120,10 @@ export interface Tile {
   quiet: boolean;
   /** An agent thinking or on a longer job from the call: its face wears its aura. */
   atWork: boolean;
-  /** An agent showing its computer's screen in the call (a tap opens it). */
+  /** Showing a screen in the call: an agent its computer's (a tap opens it), a person theirs. */
   screen: boolean;
+  /** Someone asked for that screen, or shares their own: it goes before one an agent's work opened by itself. */
+  screenAsked: boolean;
   /** An agent's office group from the server: with others of it on office rooms, they share an office on camera. */
   office: string | null;
 }
@@ -148,6 +154,14 @@ function agentChip(p: CallParticipant | undefined, member: RoomMember | undefine
   return null;
 }
 
+/** A person still ringing, or in the call with their connection down or their screen shared. */
+function personChip(p: CallParticipant | undefined, member: RoomMember | undefined, me: boolean): TileChip | null {
+  if (me) return null;
+  if (!member) return p?.state === "ringing" ? "ringing" : null;
+  if (member.reconnecting) return "reconnecting";
+  return member.screen ? "sharing" : null;
+}
+
 /**
  * The call's tiles: the server's roster (who rings, who joins, an agent's voice) met with the room's (who is connected,
  * speaking, on camera). Everyone in the room shows, and so do agents still joining and people still ringing; who left,
@@ -165,12 +179,13 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
     if (kind === "person" && !member && !me && p?.state !== "ringing") return;
     seen.add(identity);
     const voice = member?.attributes.voice ?? p?.voice ?? null;
+    const screen = Boolean(kind === "agent" ? member?.marks.screen : member?.screen);
     tiles.push({
       identity,
       kind,
       id,
       me,
-      chip: kind === "agent" ? agentChip(p, member) : p?.state === "ringing" && !member && !me ? "ringing" : null,
+      chip: kind === "agent" ? agentChip(p, member) : personChip(p, member, me),
       speaking: Boolean(member?.speaking),
       muted: kind === "person" && Boolean(member) && !member?.mic,
       camera: kind === "person" && Boolean(member?.camera),
@@ -178,10 +193,11 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
       scene: kind === "agent" ? (member?.marks.scene ?? null) : null,
       capped: kind === "agent" && voice === "capped",
       hand: member?.marks.hand ?? null,
-      weak: kind === "person" && !me && Boolean(member?.marks.weak),
+      weak: kind === "person" && !me && Boolean(member?.marks.weak) && !member?.reconnecting,
       quiet: kind === "agent" && Boolean(member?.marks.quiet),
       atWork: kind === "agent" && Boolean(member) && isAtWork(activityOf(member?.attributes.state)),
-      screen: kind === "agent" && Boolean(member?.marks.screen),
+      screen,
+      screenAsked: screen && (kind === "person" || p?.screenAsked === true),
       office: kind === "agent" ? (p?.office ?? null) : null,
     });
   };
@@ -235,6 +251,15 @@ export const agentsBusy = (room: readonly RoomMember[]) =>
       identityOf(m.identity)?.kind === "agent" &&
       agentKeepsCallAwake({ activity: activityOf(m.attributes.state), speaking: m.speaking }),
   );
+
+/**
+ * Whose screen takes the main place, from who shares in the order they started (`screenOrder`): the newest one someone
+ * asked for, else the newest.
+ */
+export function mainScreen(order: readonly string[], tiles: readonly Tile[]): Tile | null {
+  const sharing = order.flatMap((who) => tiles.find((x) => x.identity === who && x.screen) ?? []);
+  return sharing.findLast((x) => x.screenAsked) ?? sharing.at(-1) ?? null;
+}
 
 /** A phone's stage shows this many tiles at most: past it, the last place is a "+N" tile that opens who is in it. */
 export const STAGE_CAP = 6;
@@ -646,6 +671,30 @@ export function speakingFrom(
   return speaking;
 }
 
+/** What my microphone gave so far, from the connection's stats, and its level now (its peak, 0..1). */
+export interface MicReading {
+  level: number;
+  /** The sound's energy and its length in seconds, both since the microphone opened. */
+  energy: number;
+  seconds: number;
+}
+
+/** My microphone's reading of a connection's stats; null while they don't say. */
+export function micReadingOf(stats: { forEach(cb: (s: Record<string, unknown>) => void): void }): MicReading | null {
+  let out: MicReading | null = null;
+  stats.forEach((s) => {
+    if (s.type !== "media-source" || s.kind !== "audio") return;
+    const { audioLevel: level, totalAudioEnergy: energy, totalSamplesDuration: seconds } = s;
+    if (typeof level === "number" && typeof energy === "number" && typeof seconds === "number")
+      out = { level, energy, seconds };
+  });
+  return out;
+}
+
+/** How loud my microphone was between two readings (RMS, 0..1): none at all when it gave no samples. */
+export const micRmsBetween = (a: MicReading, b: MicReading) =>
+  b.seconds > a.seconds ? Math.sqrt(Math.max(0, b.energy - a.energy) / (b.seconds - a.seconds)) : 0;
+
 /**
  * The room's members from the call's media list: this phone first (with its own microphone and camera), then everyone
  * in the list or publishing in it. An agent's slow state comes from the room's activity events, everyone's marks from the
@@ -661,6 +710,8 @@ export function sfuMembers(o: {
   /** Whose voice comes in broken on this phone. */
   broken?: ReadonlySet<string>;
   activity: Readonly<Record<string, string>>;
+  /** Whose voice stopped coming. */
+  away?: ReadonlySet<string>;
 }): RoomMember[] {
   const ids = new Set([o.me, ...o.list.members, ...o.list.tracks.map((t) => t.identity)]);
   const on = (identity: string, name: CallTrack["name"]) =>
@@ -682,8 +733,10 @@ export function sfuMembers(o: {
       speaking: o.speaking.has(identity),
       mic: on(identity, "mic"),
       camera: on(identity, "camera"),
+      screen: on(identity, "screen"),
       attributes: state ? { state } : NO_ATTRIBUTES,
       marks: o.broken?.has(identity) ? { ...marks, weak: true } : marks,
+      ...(o.away?.has(identity) ? { reconnecting: true } : {}),
     };
   });
 }

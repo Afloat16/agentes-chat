@@ -3370,6 +3370,7 @@
     "connecting": "Verbinden",
     "reconnecting": "Neu verbinden",
     "micBlocked": "Dein Mikrofon ist blockiert, deshalb hört dich niemand. Erlaube es in den Einstellungen.",
+    "micTroubleBody": "Prüfe, dass nichts es verdeckt und dass es am Headset nicht stummgeschaltet ist, und versuche es dann erneut.",
     "openSettings": "Einstellungen öffnen",
     "cameraBlocked": "Deine Kamera ist blockiert. Erlaube sie in den Einstellungen, um sie einzuschalten.",
     "stillHereTitle": "Noch da?",

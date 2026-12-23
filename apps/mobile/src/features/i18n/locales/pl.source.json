@@ -8140,6 +8140,9 @@
   "phoneCall.micBlocked": {
     "value": "Your microphone is blocked, so nobody hears you. Allow it in Settings."
   },
+  "phoneCall.micTroubleBody": {
+    "value": "Check that nothing covers it and that it isn't muted on the headset, then try again."
+  },
   "phoneCall.openSettings": {
     "value": "Open Settings"
   },

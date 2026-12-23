@@ -1,8 +1,9 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
 import { LINK_EVERY_MS } from "@agenteschat/client/lib/call-audio";
 import type { RoomMember } from "../../src/features/calls/logic";
 import type { SfuSession } from "../../src/features/calls/sfu";
 import type { CallJoin, CallMediaList, MediaRequest } from "../../src/features/calls/types";
+import { app, to } from "../app-state";
 
 const audio: string[] = [];
 /** How long the phone takes to start its audio session. */
@@ -179,6 +180,7 @@ function handlers() {
     spoke: 0,
     micOff: 0,
     link: [] as { poor: boolean; cameraStuck: boolean }[],
+    micTrouble: [] as (string | null)[],
   };
   return {
     out,
@@ -195,6 +197,7 @@ function handlers() {
         out.micOff += 1;
       },
       onLink: (l: { poor: boolean; cameraStuck: boolean }) => void out.link.push(l),
+      onMicTrouble: (m: string | null) => void out.micTrouble.push(m),
     },
   };
 }
@@ -204,6 +207,7 @@ const join = { kind: "sfu" as const, iceServers: [{ urls: "stun:example.com" }],
 async function connect(
   o: {
     mic?: boolean;
+    muted?: boolean;
     media?: (r: MediaRequest) => Promise<never>;
     refresh?: () => Promise<CallJoin>;
     signal?: AbortSignal;
@@ -221,6 +225,7 @@ async function connect(
       channelId: "ch-1",
       me: "u:me",
       mic: o.mic ?? true,
+      ...(o.muted ? { muted: true } : {}),
       media: o.media ?? (async () => ({ op: "close" })),
       realtime: rt.realtime,
       ...(o.refresh ? { refresh: o.refresh } : {}),
@@ -326,6 +331,23 @@ describe("the phone's call over our own media signaling", () => {
     expect((engine.first() as { mic: unknown }).mic).toBeNull();
     await room.setMic(true);
     expect(engine.calls.filter((c) => c[0] === "state")).toHaveLength(1);
+  });
+
+  test("joined muted: the microphone is published silent, and turning it on is heard", async () => {
+    const { engine, out, room } = await connect({ muted: true });
+    const track = (engine.first() as { mic: FakeTrack }).mic;
+    expect(track.enabled).toBe(false);
+    expect(out.members[0]?.mic).toBe(false);
+    expect(engine.calls).toContainEqual([
+      "state",
+      { mic: false, camera: false, screen: false, hand: null, weak: false },
+    ]);
+    await room.setMic(true);
+    expect(track.enabled).toBe(true);
+    expect(engine.calls.at(-1)).toEqual([
+      "state",
+      { mic: true, camera: false, screen: false, hand: null, weak: false },
+    ]);
   });
 
   test("the call's media list and room events arrive on the person's events, for this call only", async () => {
@@ -479,6 +501,30 @@ describe("the phone's call over our own media signaling", () => {
     expect(room.videoOf("u:ana")).toEqual(first as never);
   });
 
+  test("a person's shared screen is subscribed to whole, beside their camera, and drawn from its own track", async () => {
+    const { engine, rt, out, room } = await connect();
+    const screen = {
+      identity: "u:ana",
+      name: "screen" as const,
+      gen: 1,
+      muted: false,
+      layers: ["h", "f"] as ("h" | "f")[],
+    };
+    rt.user({ type: "call.media", callId: "call-1", list: { ...list, tracks: [...list.tracks, screen] } });
+    expect(out.members.filter((m) => m.screen).map((m) => m.identity)).toEqual(["u:ana"]);
+    room.watch("u:ana", 88);
+    const stop = room.watch("u:ana", 358, "screen");
+    expect(engine.calls.filter((c) => c[0] === "want")).toEqual([
+      ["want", "u:ana", "camera", "q"],
+      ["want", "u:ana", "screen", "f"],
+    ]);
+    engine.track("u:ana", "screen", new FakeTrack("ana-screen"));
+    expect(room.videoOf("u:ana", "screen")).not.toBeNull();
+    expect(room.videoOf("u:ana")).toBeNull();
+    stop();
+    expect(engine.calls.at(-1)).toEqual(["want", "u:ana", "screen", null]);
+  });
+
   test("two tiles of one camera: it plays at the larger, and stops only when the last one goes", async () => {
     const { engine, room } = await connect();
     const grid = room.watch("u:ana", 150);
@@ -488,6 +534,24 @@ describe("the phone's call over our own media signaling", () => {
     expect(engine.calls.at(-1)).toEqual(["want", "u:ana", "camera", "q"]);
     grid();
     expect(engine.calls.at(-1)).toEqual(["want", "u:ana", "camera", null]);
+  });
+
+  test("the app out of sight: every camera comes in at its smallest, and as its tiles need once it is back", async () => {
+    const { engine, room } = await connect();
+    room.watch("u:ana", 400);
+    const wants = () => engine.calls.filter((c) => c[0] === "want").map((c) => c[3]);
+    expect(wants()).toEqual(["h"]);
+    to("background");
+    expect(wants()).toEqual(["h", "q"]);
+    // A tile that comes or goes meanwhile changes nothing that is seen.
+    const stop = room.watch("u:bo", 400);
+    stop();
+    expect(wants()).toEqual(["h", "q", "q", null]);
+    to("active");
+    expect(wants()).toEqual(["h", "q", "q", null, "h"]);
+    const following = app.listeners.size;
+    await room.disconnect();
+    expect(app.listeners.size).toBe(following - 1);
   });
 
   test("the engine knows me, the join's expiry, and asks the call's token route for fresh ICE servers", async () => {
@@ -607,6 +671,96 @@ describe("the phone's call over our own media signaling", () => {
       stats = [];
       globalThis.setInterval = every;
     }
+  });
+
+  test(
+    "a person whose voice stops coming shows as reconnecting until it is back; an agent that stops talking never does",
+    async () => {
+      const { engine, rt, out, room } = await connect();
+      rt.user({ type: "call.media", callId: "call-1", list });
+      engine.track("u:ana", "mic", new FakeTrack("ana-mic"));
+      engine.track("a:ada", "mic", new FakeTrack("ada-mic"));
+      let packets = 0;
+      let silent = false;
+      let ana = 0;
+      const coming = setInterval(() => {
+        packets += 10;
+        if (!silent) ana = packets;
+        stats = [
+          { type: "candidate-pair", bytesReceived: packets * 100 },
+          { type: "inbound-rtp", kind: "audio", id: "a", trackIdentifier: "ana-mic", packetsReceived: ana },
+          { type: "inbound-rtp", kind: "audio", id: "b", trackIdentifier: "ada-mic", packetsReceived: 10 },
+        ];
+      }, 100);
+      const down = () => out.members.filter((m) => m.reconnecting).map((m) => m.identity);
+      await new Promise((r) => setTimeout(r, 2000 * 2 + 300));
+      expect(down()).toEqual([]);
+      silent = true;
+      await new Promise((r) => setTimeout(r, 2000 * 3));
+      expect(down()).toEqual(["u:ana"]);
+      silent = false;
+      await new Promise((r) => setTimeout(r, 2000));
+      expect(down()).toEqual([]);
+      clearInterval(coming);
+      stats = [];
+      await room.disconnect();
+    },
+    { timeout: 20_000 },
+  );
+
+  describe("a microphone nobody hears", () => {
+    let said = { energy: 0, seconds: 0 };
+    /** This many seconds of stats, my microphone at `level` (0..1) at each quarter of one; null: they don't say it. */
+    async function hears(seconds: number, level: (i: number) => number | null) {
+      for (let i = 0; i < seconds * 4; i++) {
+        const l = level(i);
+        said = { energy: said.energy + (l ?? 0) ** 2 / 4, seconds: said.seconds + 1 / 4 };
+        const sums = { totalAudioEnergy: said.energy, totalSamplesDuration: said.seconds };
+        stats = [{ type: "media-source", kind: "audio", ...(l === null ? {} : { audioLevel: l, ...sums }) }];
+        jest.advanceTimersByTime(250);
+        for (let k = 0; k < 10; k++) await Promise.resolve();
+      }
+    }
+    beforeEach(() => void jest.useFakeTimers());
+    afterEach(() => {
+      jest.useRealTimers();
+      stats = [];
+      reaches = "connected";
+    });
+
+    test("no sound at all for 10 seconds says so, until it brings some", async () => {
+      const { out, room } = await connect();
+      await hears(9, () => 0);
+      expect(out.micTrouble).toEqual([]);
+      await hears(2, () => 0);
+      expect(out.micTrouble).toEqual(["silent"]);
+      await hears(1, () => 0.002);
+      expect(out.micTrouble).toEqual(["silent", null]);
+      await room.disconnect();
+    });
+
+    test("muted, not connected, or on a phone whose stats don't say, it is never judged", async () => {
+      const { out, room } = await connect();
+      await hears(20, () => null);
+      await room.setMic(false);
+      await hears(20, () => 0);
+      await room.setMic(true);
+      reaches = "disconnected";
+      await hears(20, () => 0);
+      expect(out.micTrouble).toEqual([]);
+      await room.disconnect();
+    });
+
+    test("a voice too faint to follow says it is very quiet; a person who is only quiet never does", async () => {
+      const quiet = await connect();
+      await hears(30, () => 0.001);
+      expect(quiet.out.micTrouble).toEqual([]);
+      await quiet.room.disconnect();
+      const faint = await connect();
+      await hears(30, (i) => (i % 4 ? 0.012 : 0.001));
+      expect(faint.out.micTrouble).toEqual(["faint"]);
+      await faint.room.disconnect();
+    });
   });
 
   test("leaving closes the session, stops the tracks and hands the audio session back", async () => {

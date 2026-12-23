@@ -1,5 +1,5 @@
 import { type AgentColorName, gradientOf } from "@agenteschat/ui/agent/engine";
-import { type RippleMode, ripplesMove } from "@agenteschat/ui/sky/ripples";
+import { RINGS_FADE_MS, type RippleMode, ripplesMove } from "@agenteschat/ui/sky/ripples";
 import { type SkyHour, skyHourOf, workspaceInk, workspaceTones } from "@agenteschat/ui/sky/workspace";
 import { useEffect, useState } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
@@ -29,8 +29,6 @@ export function Sky({ color = "sky", depth = 0.9, fade = 0.55, surface = "bg", s
   return <Dither kind="sky" tones={fromSurface(colors[surface], depth, color)} pixel={4} fade={fade} style={style} />;
 }
 
-/** An agent's rings come and go with its voice in this long. */
-const RINGS_FADE_MS = 200;
 const RIPPLE_MODES: readonly RippleMode[] = ["quiet", "listening", "speaking", "thinking"];
 
 /**

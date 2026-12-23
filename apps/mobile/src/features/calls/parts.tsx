@@ -14,6 +14,7 @@ import { agentLook } from "../shared/logic";
 import { AgentCamera, reactionFace } from "./AgentCamera";
 import { HandChip, HandFace } from "./hand";
 import { faceGaze, gazeOf, nameMarks, rippleModeOf, type Tile, tileRing } from "./logic";
+import type { VideoName } from "./room-sfu";
 import { type FaceState, videoOf, watchVideo } from "./session";
 
 /** A round call control: 56 across, its words under it; on while `on` (it keeps its plate), red for leaving. */
@@ -59,19 +60,42 @@ export function RoundControl({
   );
 }
 
-/** A person's camera in a tile, drawn by the call's video library (loaded with the call), sized for the tile. */
-function CallVideo({ identity, mirror, width }: { identity: string; mirror: boolean; width: number }) {
-  useEffect(() => watchVideo(identity, width), [identity, width]);
-  const source = videoOf(identity);
+/** A person's camera in a tile, or their screen, drawn by the call's video library (loaded with the call). */
+export function CallVideo({
+  identity,
+  name = "camera",
+  mirror = false,
+  width,
+  onShape,
+}: {
+  identity: string;
+  name?: VideoName;
+  mirror?: boolean;
+  width: number;
+  /** Its width over its height, once its first picture is in and whenever it changes. */
+  onShape?: (shape: number) => void;
+}) {
+  useEffect(() => watchVideo(identity, width, name), [identity, width, name]);
+  const source = videoOf(identity, name);
   if (!source) return null;
   const { RTCView } = require("@livekit/react-native-webrtc") as typeof import("@livekit/react-native-webrtc");
-  return <RTCView streamURL={source.streamURL} style={StyleSheet.absoluteFill} objectFit="cover" mirror={mirror} />;
+  return (
+    <RTCView
+      streamURL={source.streamURL}
+      style={StyleSheet.absoluteFill}
+      objectFit={name === "screen" ? "contain" : "cover"}
+      mirror={mirror}
+      onDimensionsChange={onShape && (({ nativeEvent: e }) => e.height > 0 && onShape(e.width / e.height))}
+    />
+  );
 }
 
 /** What a tile says under the name: an agent's state, someone ringing or still joining. */
 export function chipText(t: TFunction, tile: Tile, name: string): string | null {
   if (!tile.chip) return null;
   if (tile.chip === "joining") return t("mobile.phoneCall.chip.joining", { name });
+  if (tile.chip === "reconnecting") return t("call.reconnecting");
+  if (tile.chip === "sharing" && tile.kind === "person") return t("call.roster.screen");
   return t(`mobile.phoneCall.chip.${tile.chip}`);
 }
 
@@ -134,6 +158,8 @@ export function CallTile({
   const naming = !known && !late;
   // "{name} will join in a moment" waits for the name too.
   const chip = naming && tile.chip === "joining" ? null : chipText(t, tile, name);
+  const opens = tile.kind === "agent" && tile.screen;
+  const down = dropped ?? (tile.chip === "reconnecting" ? "trying" : undefined);
   const look = agent ? agentLook(agent) : null;
   // The agent's own tone: its colour's name ("sky", "violet") is no colour React Native draws as ours.
   const ring = tileRing(tile.speaking, tile.hand !== null, look?.color, scheme === "dark", colors);
@@ -154,7 +180,7 @@ export function CallTile({
   const expression = reactionFace(reacting) ?? (!still && face && face.happyUntil > now ? "happy" : undefined);
   return (
     <Pressable
-      accessible={!tile.screen}
+      accessible={!opens}
       accessibilityLabel={[
         !naming && name,
         silenced && t("call.tile.mutedForYou"),
@@ -190,7 +216,7 @@ export function CallTile({
       ) : look && !tile.camera ? (
         <RippleSky color={look.color} mode={rippleModeOf(tile)} style={StyleSheet.absoluteFill} />
       ) : null}
-      <View style={[styles.faceRoom, (tile.chip === "joining" || dropped) && styles.joining]}>
+      <View style={[styles.faceRoom, (tile.chip === "joining" || down) && styles.joining]}>
         {tile.camera ? (
           <CallVideo identity={tile.identity} mirror={tile.me && !backCamera} width={width} />
         ) : onCamera ? null : tile.kind === "agent" ? (
@@ -209,9 +235,9 @@ export function CallTile({
           <Face who={{ type: "person", id: tile.id }} size={size} />
         )}
       </View>
-      {dropped ? (
+      {down ? (
         <View style={[StyleSheet.absoluteFill, styles.center]} pointerEvents="none">
-          {dropped === "trying" ? <InkOrbit size={24} /> : <Icon name="wifi" size={24} color={colors.muted} />}
+          {down === "trying" ? <InkOrbit size={24} /> : <Icon name="wifi" size={24} color={colors.muted} />}
         </View>
       ) : null}
       <View style={[styles.words, onCamera && [styles.wordsOnCamera, { backgroundColor: withAlpha(colors.bg, 0.86) }]]}>
@@ -253,7 +279,7 @@ export function CallTile({
           <Icon name="micOff" size={16} color={colors.amberInk} />
         </PressScale>
       ) : null}
-      {tile.screen ? (
+      {opens ? (
         // The whole tile opens the agent's computer, as its screen shares in a person's call do on the web.
         <PressScale
           onPress={() => onWatch(tile.id)}

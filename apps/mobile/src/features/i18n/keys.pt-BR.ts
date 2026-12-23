@@ -3518,6 +3518,7 @@ export const featureKeysPtBR = {
     connecting: "Conectando",
     reconnecting: "Reconectando",
     micBlocked: "Seu microfone está bloqueado, então ninguém ouve você. Permita em Ajustes.",
+    micTroubleBody: "Veja se nada está cobrindo ele e se não está mudo no próprio fone, e tente de novo.",
     openSettings: "Abrir Ajustes",
     cameraBlocked: "Sua câmera está bloqueada. Permita em Ajustes para ligá-la.",
     stillHereTitle: "Ainda está aí?",

@@ -3370,6 +3370,7 @@
     "connecting": "Bağlanıyor",
     "reconnecting": "Yeniden bağlanıyor",
     "micBlocked": "Mikrofonun engelli, bu yüzden kimse seni duymuyor. Ayarlar'dan izin ver.",
+    "micTroubleBody": "Üzerini kapatan bir şey olmadığını ve kulaklıkta sessize alınmadığını kontrol et, sonra tekrar dene.",
     "openSettings": "Ayarlar'ı aç",
     "cameraBlocked": "Kameran engelli. Açmak için Ayarlar'dan izin ver.",
     "stillHereTitle": "Hâlâ orada mısın?",
