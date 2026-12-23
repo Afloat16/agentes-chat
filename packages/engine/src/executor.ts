@@ -416,7 +416,7 @@ import {
   thinkingAgent,
   withPersonalBrain,
 } from "./right-hand";
-import { seatState } from "./right-hand-seats";
+import { seatPlace } from "./right-hand-seats";
 import { createPlanJudge, PLAN_CHECK_BUDGET_MS, withPlanCheck } from "./router-plan";
 import { routineBriefOf } from "./routine-brief";
 import { missStaleRoutineRun, routineRunWaitingForComputer, routineRunWaitingForPlan } from "./routine-firing";
@@ -3334,50 +3334,53 @@ async function executeRunInner(
         )
       : undefined;
     const queryEmbedding = embedQuery ? () => embedQuery.then((embed) => embed()) : undefined;
-    const [pending, skillList, repositories, browsers, workApplies, choicesApply, sayNowHere, voiceNow] =
-      await Promise.all([
-        deps.tools
-          ? pendingConnectors(db, run.orgId, new Set(granted.map((t) => t.name)), {
-              agentId: run.agentId,
-              heldBack,
-              unlisted,
-            }).catch(() => [])
-          : ([] as { label: string; reason: string }[]),
-        // Skills: only names and descriptions here; the body loads with `load_skill` (progressive disclosure).
-        tools.some((t) => t.name === "load_skill") ? enabledSkills(db, run.orgId, agent.id, run.id) : [],
-        // Limited to some GitHub repositories: which ones, and where to start.
-        granted.some((t) => t.scope.startsWith("github:"))
-          ? agentRepositoryList(db, run.orgId, agent.id)
-              .catch(() => [])
-              .then(repositoriesPrompt)
+    // Only the prompt's text needs these: the context, memory, the wiki and the rules are read beside them.
+    const facts = Promise.all([
+      deps.tools
+        ? pendingConnectors(db, run.orgId, new Set(granted.map((t) => t.name)), {
+            agentId: run.agentId,
+            heldBack,
+            unlisted,
+          }).catch(() => [])
+        : ([] as { label: string; reason: string }[]),
+      // Skills: only names and descriptions here; the body loads with `load_skill` (progressive disclosure).
+      tools.some((t) => t.name === "load_skill") ? enabledSkills(db, run.orgId, agent.id, run.id) : [],
+      // Limited to some GitHub repositories: which ones, and where to start.
+      granted.some((t) => t.scope.startsWith("github:"))
+        ? agentRepositoryList(db, run.orgId, agent.id)
+            .catch(() => [])
+            .then(repositoriesPrompt)
+        : "",
+      // Its shared browser profiles (ADR 0110), by name. Granted, not listed: on demand (ADR 0043) the tool is one
+      // `use_tool` away, and `promptKey` must not follow tool groups. Then the country sites place its browser in.
+      Promise.all([
+        granted.some((t) => t.name === "browser_profile")
+          ? agentBrowserProfiles(db, run.orgId, agent.id).then((p) => browsersPrompt(p, agent.browserProfileId))
           : "",
-        // Its shared browser profiles (ADR 0110), by name. Granted, not listed: on demand (ADR 0043) the tool is one
-        // `use_tool` away, and `promptKey` must not follow tool groups. Then the country sites place its browser in.
-        Promise.all([
-          granted.some((t) => t.name === "browser_profile")
-            ? agentBrowserProfiles(db, run.orgId, agent.id).then((p) => browsersPrompt(p, agent.browserProfileId))
-            : "",
-          granted.some((t) => t.name === "browser_open")
-            ? browserPlacePrompt(db, agent.browserMachineId ?? agent.machineId).catch(() => "")
-            : "",
-          // A person's own message in their DM with it, and none of their browsers is its to use.
-          granted.some((t) => t.name === "browser_open") &&
-          !granted.some((t) => t.name === PERSONAL_BROWSER) &&
-          triggerMessage?.authorType === "person" &&
-          channelRow?.kind === "dm" &&
-          channelRow.dmKey === personAgentDmKey(triggerMessage.authorUserId ?? "", agent.id)
-            ? PERSONAL_BROWSER_HINT
-            : "",
-        ]).then((parts) => parts.filter(Boolean).join(" ")),
-        // Listed in every run of the agent (`EVERY_TOOL`): the prompt speaks of them only where they apply.
-        every ? workMayStart(ctx, run) : true,
-        every ? someoneAnswers(ctx, authority()) : true,
-        // Listed in every run with an id: the line before slow work is spoken of only where people read it as it goes.
-        tools.some((t) => t.name === SAY_NOW_TOOL)
-          ? sayNowApplies(db, run, sealedAtClaim, triggerMessage?.meta ?? null).catch(() => false)
-          : false,
-        deps.voiceStatus ? deps.voiceStatus(run.orgId).catch(() => null) : null,
-      ]);
+        granted.some((t) => t.name === "browser_open")
+          ? browserPlacePrompt(db, agent.browserMachineId ?? agent.machineId).catch(() => "")
+          : "",
+        // A person's own message in their DM with it, and none of their browsers is its to use.
+        granted.some((t) => t.name === "browser_open") &&
+        !granted.some((t) => t.name === PERSONAL_BROWSER) &&
+        triggerMessage?.authorType === "person" &&
+        channelRow?.kind === "dm" &&
+        channelRow.dmKey === personAgentDmKey(triggerMessage.authorUserId ?? "", agent.id)
+          ? PERSONAL_BROWSER_HINT
+          : "",
+      ]).then((parts) => parts.filter(Boolean).join(" ")),
+      // Listed in every run of the agent (`EVERY_TOOL`): the prompt speaks of them only where they apply.
+      every ? workMayStart(ctx, run) : true,
+      every ? someoneAnswers(ctx, authority()) : true,
+      // Listed in every run with an id: the line before slow work is spoken of only where people read it as it goes.
+      tools.some((t) => t.name === SAY_NOW_TOOL)
+        ? sayNowApplies(db, run, sealedAtClaim, triggerMessage?.meta ?? null).catch(() => false)
+        : false,
+      deps.voiceStatus ? deps.voiceStatus(run.orgId).catch(() => null) : null,
+    ]);
+    facts.catch(() => {});
+    const seat = isRightHand(agent) ? seatPlace(db, run) : undefined;
+    seat?.catch(() => {});
     // What its servers connected by address say on using their tools: granted, like the repositories above.
     const serverNotes = serverInstructionsPrompt(granted);
     const [context, memory, wikiPages, rules] = await Promise.all([
@@ -3387,8 +3390,6 @@ async function executeRunInner(
         askUser: tools.some((t) => t.name === ASK_USER_TOOL),
         react: tools.some((t) => t.name === REACT_TOOL),
         followUp: tools.some((t) => t.name === FOLLOW_UP_TOOL),
-        work: workApplies && tools.some((t) => t.name === WORK_IN_BACKGROUND_TOOL),
-        sayNow: sayNowHere,
         blocks: tools.some((t) => t.name === SHOW_BLOCK_TOOL),
         // Granted is enough: on demand their group is one `use_tool` away (ADR 0196 §6). `image_search` is every
         // agent's (no scope), so it says nothing about the Drive's.
@@ -3401,20 +3402,20 @@ async function executeRunInner(
             }
           : {}),
         ...(deps.blockSpec ? { blockSpec: deps.blockSpec } : {}),
-        choices: choicesApply && tools.some((t) => t.name === ASK_CHOICES_TOOL),
-        // "What you can do" names the loaded groups: it waits for the judge.
-        capabilities: Promise.resolve(judging).then(async () =>
-          [
+        late: facts.then(
+          async ([pending, skills, repositories, browsers, workApplies, choicesApply, sayNow, voice]) => {
+            const work = workApplies && tools.some((t) => t.name === WORK_IN_BACKGROUND_TOOL);
+            const choices = choicesApply && tools.some((t) => t.name === ASK_CHOICES_TOOL);
+            // "What you can do" names the loaded groups: it waits for the judge.
+            await judging;
             // The right hand has a computer only as a seat on the workspace's own (ADR 0175).
-            describeCapabilities(tools, pending, isRightHand(agent) && (await seatState(db, run)) === "none"),
-            browsers,
-            repositories,
-            serverNotes,
-          ]
-            .filter(Boolean)
-            .join("\n\n"),
+            const noSeat = (await seat)?.state === "none";
+            const can = describeCapabilities(tools, pending, noSeat);
+            const capabilities = [can, browsers, repositories, serverNotes].filter(Boolean).join("\n\n");
+            return { capabilities, skills, work, choices, sayNow, voice };
+          },
         ),
-        skills: skillList,
+        seat,
         // Granted: `find_agent` is on demand (token-trim B3), and "# Your team" stays.
         team: granted.some((t) => t.name === FIND_AGENT_TOOL),
         expand: tools.some((t) => t.name === EXPAND_TOOL),
@@ -3426,7 +3427,6 @@ async function executeRunInner(
         machines: deps.machines,
         ai: { gateway: deps.gateway, machines: deps.machines },
         workspaceComputer: deps.workspaceComputer,
-        voice: voiceNow,
         unseal: brainOf(agent.brain) === "model",
       }),
       contextDeps && !appRun
@@ -3479,6 +3479,7 @@ async function executeRunInner(
         : Promise.resolve({ text: "", pageIds: [] as string[], held: false }),
       rulesForRun(db, run, agent).catch(() => ({ text: "", itemIds: [] as string[] })),
     ]);
+    const [, , repositories, browsers] = await facts;
     prof.part("build");
     contextBuilt();
     if (judging) {
