@@ -36,6 +36,8 @@ mod runners;
 #[cfg(target_os = "windows")]
 mod seen;
 mod servers;
+#[cfg(target_os = "macos")]
+mod sign_in_sheet;
 #[cfg(target_os = "windows")]
 mod snap;
 mod tailscale;
