@@ -104,10 +104,21 @@ html:not([data-pointer]) .ac-rings-inside :is(.ac-btn, .ac-select__trigger):focu
  * only to browsers without those (Firefox), since Chrome ignores the pseudo-elements on any element that sets them. A
  * strip that scrolls by swipe hides its own on every device: `scrollbar-width: none` and its
  * `::-webkit-scrollbar { display: none }` (older Safari has no `scrollbar-width`).
+ *
+ * `--scroll-thumb: transparent` on a box hides its thumb. It doesn't inherit: inherited, each hover or Tab that changed
+ * it on a long scroller restyled everything inside. The thumb asks its box for it (`@container style()`), as an
+ * `inherit` there would restyle every child too. An engine without that question (the ones with view transitions have
+ * it, but Firefox) keeps it inherited.
  */
+@supports selector(::-webkit-scrollbar) and (view-transition-name: none) {
+  @property --scroll-thumb {
+    syntax: "*";
+    inherits: false;
+  }
+}
 :root,
 [data-theme] {
-  --scroll-thumb: color-mix(in srgb, var(--ink) 18%, transparent);
+  --scroll-thumb-rest: color-mix(in srgb, var(--ink) 18%, transparent);
   --scroll-thumb-hover: color-mix(in srgb, var(--ink) 36%, transparent);
 }
 /* A scroller that fades its content at an end with a mask adds this layer to it: the fade then spares the strip our
@@ -146,7 +157,12 @@ html:not([data-pointer]) .ac-rings-inside :is(.ac-btn, .ac-select__trigger):focu
   ::-webkit-scrollbar-thumb {
     border: 2px solid transparent;
     border-radius: var(--radius-full);
-    background: var(--scroll-thumb) padding-box;
+    background: var(--scroll-thumb, var(--scroll-thumb-rest)) padding-box;
+  }
+  @container style(--scroll-thumb: transparent) {
+    ::-webkit-scrollbar-thumb {
+      background-color: transparent;
+    }
   }
   ::-webkit-scrollbar-thumb:vertical {
     min-height: 32px;
@@ -162,8 +178,17 @@ html:not([data-pointer]) .ac-rings-inside :is(.ac-btn, .ac-select__trigger):focu
   @supports not selector(::-webkit-scrollbar) {
     * {
       scrollbar-width: thin;
-      scrollbar-color: var(--scroll-thumb) transparent;
+      scrollbar-color: var(--scroll-thumb, var(--scroll-thumb-rest)) transparent;
     }
+  }
+}
+/* A column whose thumb is clear until the pointer or the keyboard is in it says so by this name (the app's layout.css):
+   the thumb of what scrolls inside is clear with it. The token doesn't inherit, so each such box is named, here or in
+   the app (the geometry check's `scrollthumb` finds one that isn't). A question to the column, not a selector under its
+   `:hover`: a hover restyles whatever any `:hover` rule could reach below, half a conversation. */
+@container scroll-column style(--scroll-thumb: transparent) {
+  :is(pre, textarea, .ac-approval__detail, .ac-diff, .ac-menu, .ac-tabpanel, .ac-tools__io) {
+    --scroll-thumb: transparent;
   }
 }
 

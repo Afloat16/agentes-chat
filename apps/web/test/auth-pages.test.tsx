@@ -6,7 +6,7 @@ setupDom();
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ApiError, type InvitationPreview, NetworkError, type SignInOptions } from "@agenteschat/client";
-import { applyStyles, styleOf } from "@agenteschat/ui/testing";
+import { applyStyles, seen, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createBetterAuthClient } from "@/auth/better-auth";
 import { rememberSignIn } from "@/components/SocialButtons";
@@ -1815,7 +1815,10 @@ describe("Onboarding: the first question, then a team's name, which make the wor
         html.removeAttribute(`data-${name}`);
       for (const said of window) html.setAttribute(`data-${said.split("=")[0]}`, said.split("=")[1] ?? "");
       const [height, padding] = [styleOf(bar, "height"), styleOf(bar, "padding-top")];
-      return { height, padding, rail: styleOf(rail, "padding-top"), strip: styleOf(strip, "display") !== "none" };
+      // Faded out it would still take the clicks; there, nothing around it may hide it.
+      const drags = styleOf(strip, "display") !== "none";
+      expect(seen(strip)).toBe(drags);
+      return { height, padding, rail: styleOf(rail, "padding-top"), strip: drags };
     };
     const browser = at();
     const title = styleOf(html, "--titlebar-h");

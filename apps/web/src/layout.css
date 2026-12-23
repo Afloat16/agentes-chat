@@ -584,10 +584,7 @@ p {
 /* A column that scrolls on its own (the sidebar's list, the work area, a split's columns, the board's columns, the side
    panels, the wiki's and the calendar's) shows its thumb only while the pointer is on it or the keyboard moves through
    it. The scrollbar is still drawn, clear, so nothing moves when it shows. Through the token: Chrome repaints a
-   scrollbar when its element's style changes, never for a `:hover` that only its pseudo-elements read. A list of
-   columns, not every box: a rule on every box would restyle a long chat's whole subtree on each hover.
-   In a chat only the messages scroll. Changing an inherited token on the whole page whenever the composer
-   gains focus restyled the entire history on every switch. */
+   scrollbar when its element's style changes, never for a `:hover` that only its pseudo-elements read. */
 :is(
   .sidebar__scroll,
   .shell__main:not(.shell__main--chat),
@@ -603,7 +600,39 @@ p {
   .cal-week__scroll,
   .onb
 ):not(:hover, :has(:focus-visible)) {
+  container-name: scroll-column;
   --scroll-thumb: transparent;
+}
+/* What scrolls inside such a column shows its thumb with the column's (the kit names its own parts and every `pre` and
+   `textarea`, components.css). */
+@container scroll-column style(--scroll-thumb: transparent) {
+  :is(
+    .ap-exact__rows dd,
+    .artifact-diagram,
+    .artifact-table,
+    .artifact-viewer__versions,
+    .brw-log,
+    .brw-mf__hist ol,
+    .code-card__preview,
+    .ib-list,
+    .ib-read,
+    .md__table,
+    .md__table-scroll,
+    .newag__pv-body,
+    .onb-ask__text,
+    .people-picker__results,
+    .pu-table-card,
+    .rq--docked,
+    .sk-edit__page,
+    .spec-block__table,
+    .table-card__scroll,
+    .team-tree,
+    .wiki-editor__preview,
+    .wiki-history__list,
+    .wiki-scene__panel
+  ) {
+    --scroll-thumb: transparent;
+  }
 }
 /* The list's rows stand as far from the sidebar's right edge as from its left, scrolling or not. The kit's 8px
    scrollbar gets the same room kept on both sides (`both-edges`), 4px of padding beside each for a row's focus ring.

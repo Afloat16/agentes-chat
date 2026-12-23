@@ -21,11 +21,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { usePageUrl } from "@/components/artifacts/HtmlFrame";
 import { useArtifactViewer } from "@/components/artifacts/viewer-context";
+import { useChannelActions } from "@/components/channel-actions";
 import { useOrg } from "@/components/org-context";
 import { QUOTE_FILE } from "@/components/QuoteSelection";
 import { CardSky, colorOf } from "@/components/Sky";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useReveal } from "@/hooks/useReveal";
+import { scrollerOf } from "@/lib/grid-drag";
 import { useDarkTheme } from "@/lib/grow";
 import { useToast } from "@/lib/toast";
 import { SpecBlock } from "./SpecBlock";
@@ -66,14 +68,22 @@ function loadFontFace() {
   return fontFace;
 }
 
-/** Close to the viewport, with room to spare: a long conversation keeps only the frames near what is on screen. */
+/**
+ * Close to what is on screen, with room to spare: a long conversation keeps only the frames near it. The room is around
+ * the list that scrolls: around the window it counts for nothing, since the list cuts its rows first.
+ */
 function useNearScreen<T extends HTMLElement>() {
   // Kept as state: the box comes only once the person runs the page, after the first effect.
   const [el, ref] = useState<T | null>(null);
   const [near, setNear] = useState(typeof IntersectionObserver !== "function");
   useEffect(() => {
     if (!el || typeof IntersectionObserver !== "function") return;
-    const seen = new IntersectionObserver(([e]) => setNear(e?.isIntersecting ?? true), { rootMargin: "600px 0px" });
+    const list = scrollerOf(el, true);
+    const seen = new IntersectionObserver(([e]) => setNear(e?.isIntersecting ?? true), {
+      // The document's own box is empty (the app is fixed over it): nothing would ever be near it.
+      root: list === document.scrollingElement ? null : list,
+      rootMargin: "600px 0px",
+    });
     seen.observe(el);
     return () => seen.disconnect();
   }, [el]);
@@ -224,6 +234,7 @@ export function LiveBlock({
   const [open, setOpen] = useState(keptOf(blockKey).open ?? false);
   const shown = useRef<HTMLDivElement>(null);
   const reveal = useReveal(shown, open);
+  const actions = useChannelActions();
   const [run, setRun] = useState(big || (keptOf(blockKey).run ?? false));
   const changedAt = useRef(0);
   // Taller than the card: cut with a fade, "Ver mais" under it, which opens it whole for good.
@@ -276,6 +287,8 @@ export function LiveBlock({
         <Button
           size="sm"
           onClick={() => {
+            // The card grows down from here: a conversation at its end would push it up, its start off the screen.
+            actions?.letGo?.();
             keptOf(blockKey).run = true;
             setRun(true);
           }}

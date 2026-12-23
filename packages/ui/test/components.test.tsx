@@ -1707,7 +1707,7 @@ describe("Message on touch", () => {
     (document.activeElement as HTMLElement).blur();
     expect(shows(true)).toBe(false);
     // A picker opened from the bar by a finger, then the dialog one opens.
-    hover(row);
+    const away = hover(row);
     html.setAttribute("data-pointer", "");
     bar.querySelector("button")?.setAttribute("aria-expanded", "true");
     expect(shows(true)).toBe(true);
@@ -1715,6 +1715,7 @@ describe("Message on touch", () => {
     expect(shows(true)).toBe(false);
     bar.setAttribute("data-open", "true");
     expect(shows(true)).toBe(true);
+    away();
     html.removeAttribute("data-pointer");
   });
 });

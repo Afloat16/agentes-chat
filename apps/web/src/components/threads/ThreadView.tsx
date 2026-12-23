@@ -213,13 +213,11 @@ export function ThreadHeader({
         {(!session || thread.state !== "open") && (
           <span className="channel__topic thread-head__place">
             {!session && <span className="thread-head__where">{where}</span>}
+            {!session && thread.state !== "open" && <span aria-hidden="true">·</span>}
             {thread.state !== "open" && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className={`thread-head__state thread-head__state--${thread.state}`}>
-                  {t(`threads.status.${thread.state}`)}
-                </span>
-              </>
+              <span className={`thread-head__state thread-head__state--${thread.state}`}>
+                {t(`threads.status.${thread.state}`)}
+              </span>
             )}
           </span>
         )}

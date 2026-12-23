@@ -14,15 +14,24 @@ import { renderApp, screen, settle } from "./render";
 afterEach(() => cleanup());
 
 const css = await appCss("components/auth.css");
-/** Each of the page's controls matching `selector`, by its words, and whether a finger's target on it is whole. */
-function reach(selector: string) {
-  const undo = applyStyles(css, { touch: true, width: 390 });
+/** Links between words, on a line taller than the one they have now. */
+const LINKS = [".auth__who-change", ".auth__place-change", ".auth__fine a"];
+const TALLER = `${LINKS.join()} { line-height: 24px !important }`;
+/**
+ * Each of the page's controls matching `selector`, by its class, and whether a finger's target on it is whole. On a
+ * `taller` line it is no more than whole: it grows by what the line lacks, and past that it takes its neighbours' presses.
+ */
+function reach(selector: string, taller = false) {
+  const undo = applyStyles(taller ? `${css} ${TALLER}` : css, { touch: true, width: 390 });
   try {
     const target = px(styleOf(document.documentElement, "--touch-target"));
     expect(target).toBeGreaterThanOrEqual(44);
     const found = [...document.querySelectorAll(selector)];
     expect([selector, found.length > 0]).toEqual([selector, true]);
-    return found.map((el): [string, boolean] => [el.className, finger(el).height >= target]);
+    return found.map((el): [string, boolean] => [
+      el.className,
+      taller ? finger(el).height === target : finger(el).height >= target,
+    ]);
   } finally {
     undo();
   }
@@ -33,22 +42,29 @@ test("under a finger the sign-in's small controls and links reach the touch targ
   const api = createFakeApi(
     seedState({
       me: null,
+      // A server of one's own: the page says which it is, with Trocar.
+      instance: { cloud: false },
       authConfig: { termsUrl: "https://example.com/terms", privacyUrl: "https://example.com/privacy" },
     }),
   );
   api.account.signInOptions = async () => ({ account: true, password: true, providers: [], canSignUp: false });
   await renderApp("/login", { api, auth: createFakeAuth().auth });
+  await settle(4);
   const email = screen().getByLabelText("E-mail");
   await act(async () => fireEvent.change(email, { target: { value: "marina@gmial.com" } }));
-  const first = reach(".auth__fix, .auth__place-change, .auth__fine a");
-  expect(first).toEqual(whole(first));
+  /** Every one of them, each on the step that shows it. */
+  const reaches = (selectors: string[]) => {
+    for (const selector of selectors)
+      for (const taller of LINKS.includes(selector) ? [false, true] : [false]) {
+        const reached = reach(selector, taller);
+        expect([selector, taller, reached]).toEqual([selector, taller, whole(reached)]);
+      }
+  };
+  reaches([".auth__fix", ".auth__place-change", ".auth__fine a"]);
   await act(async () => fireEvent.change(email, { target: { value: "marina@example.com" } }));
   await act(async () => fireEvent.click(screen().getByRole("button", { name: /^Continuar(?! com)/ })));
   await settle(6);
-  for (const selector of [".auth__who-change", ".auth__quiet"]) {
-    const then = reach(selector);
-    expect(then).toEqual(whole(then));
-  }
+  reaches([".auth__who-change", ".auth__quiet"]);
 });
 
 test("under a finger a small select and a small date reach it too", () => {
