@@ -346,6 +346,12 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
   const [box, setBox] = useState({ width: 0, height: 0 });
   const cantAnswer = useCallAiBefore();
   const [tipFor, setTipFor] = useState<string | null>(null);
+  /** The open explanation is of its voice time, on a tile whose AI can't answer either. */
+  const [voiceTip, setVoiceTip] = useState(false);
+  const explain = (agentId: string, voice = false) => {
+    setTipFor(agentId);
+    setVoiceTip(voice);
+  };
   const tiles = useMemo(() => tilesOf(call, session.members, meId), [call, session.members, meId]);
   // Shared offices on camera: rebuilt only when a walk, a room or who speaks changes, not on every face event.
   const walks = walksKey(session.faces);
@@ -500,7 +506,7 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
       why: {
         label: tile.ai ? callAiShort(t, tile.ai, i18n.language) : "",
         icon: tile.ai ? CALL_AI_ICON[tile.ai.code] : "info",
-        onPress: () => setTipFor(tile.id),
+        onPress: () => explain(tile.id),
       },
       hand: {
         label: handUp ? t("call.tile.lowerHand") : t("call.raiseHand"),
@@ -660,7 +666,7 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
       still={reduced}
       dropped={tile.identity === session.me ? callDropOf(session.status) : undefined}
       silenced={session.silenced.includes(tile.identity)}
-      onWhy={setTipFor}
+      onWhy={explain}
       onMenu={() => tileMenu(tile)}
       onWatch={watch}
       handPlace={hands.indexOf(tile.identity) + 1}
@@ -862,7 +868,7 @@ function Stage({ session, call }: { session: CallSession; call: CallView | undef
             })}
           </ScrollView>
         ) : null}
-        {tipFor && tipTile?.ai ? (
+        {tipFor && tipTile?.ai && !(voiceTip && tipTile.capped) ? (
           <CallAiCard agentId={tipFor} ai={tipTile.ai} onClose={() => setTipFor(null)} />
         ) : tipFor && tipTile?.capped ? (
           <View style={[styles.card, { backgroundColor: colors.raised, boxShadow: shadows.e2 }]}>

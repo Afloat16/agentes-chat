@@ -14,7 +14,7 @@ import type {
 
 /** The calls routes (`/api/app/organizations/{orgId}/…`, ADR 0297). */
 export interface CallsApi {
-  available(orgId: string): Promise<{ available: boolean }>;
+  available(orgId: string): Promise<{ available: boolean; ownAi?: boolean }>;
   live(orgId: string): Promise<CallView[]>;
   /** Who is in a live call now; the call's channel only where I may see it (never a DM). */
   presence(orgId: string): Promise<CallPresence[]>;

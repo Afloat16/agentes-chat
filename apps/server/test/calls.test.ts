@@ -30,7 +30,7 @@ const callIn = (b: Browser, orgId: string, channelId: string) =>
 test("with no voice service nothing shows and every call route answers call.unavailable", async () => {
   const { owner, orgId, channelId } = await start(null);
   const available = await owner(`/api/app/organizations/${orgId}/calls/available`);
-  expect(await available.json()).toEqual({ available: false, recording: false });
+  expect(await available.json()).toEqual({ available: false, recording: false, ownAi: false });
   expect(await (await owner(`/api/app/organizations/${orgId}/calls/live`)).json()).toEqual([]);
   expect(await (await owner(`/api/app/organizations/${orgId}/calls/presence`)).json()).toEqual([]);
   const res = await callIn(owner, orgId, channelId);
@@ -47,12 +47,28 @@ test("with no voice service nothing shows and every call route answers call.unav
   }
 });
 
+test("calls/available says whether this workspace's agents speak on their own AI: only where the voice service lists it", async () => {
+  const voice = createFakeVoiceService();
+  const { owner, orgId } = await start(voice);
+  const ownAi = async (ownAiOrgs?: "all" | string[]) => {
+    voice.setConfig({ calls: "on", orgs: "all", ownAiOrgs });
+    forgetVoiceConfig();
+    const res = await owner(`/api/app/organizations/${orgId}/calls/available`);
+    return ((await res.json()) as { ownAi: boolean }).ownAi;
+  };
+  expect(await ownAi()).toBe(false);
+  expect(await ownAi([crypto.randomUUID()])).toBe(false);
+  expect(await ownAi([orgId])).toBe(true);
+  expect(await ownAi("all")).toBe(true);
+});
+
 test("a call in a voice channel: start, the live list, an agent in, the transcript, leave", async () => {
   const voice = createFakeVoiceService();
   const { owner, orgId, agentId } = await start(voice);
   expect(await (await owner(`/api/app/organizations/${orgId}/calls/available`)).json()).toEqual({
     available: true,
     recording: true,
+    ownAi: false,
   });
   const made = await owner(`/api/app/organizations/${orgId}/channels`, { json: { name: "standup", voice: true } });
   expect(made.status).toBe(201);
@@ -202,7 +218,7 @@ test("a phone app from before the forwarding unit's call client hears of no call
   });
   const available = `/api/app/organizations/${orgId}/calls/available`;
   for (const old of [phone("0.1.29"), phone("0.1.9"), phone()]) {
-    expect(await (await owner(available, old)).json()).toEqual({ available: false, recording: false });
+    expect(await (await owner(available, old)).json()).toEqual({ available: false, recording: false, ownAi: false });
     const start = await owner(`/api/app/organizations/${orgId}/channels/${channelId}/call`, {
       ...old,
       json: { clientId: crypto.randomUUID() },
@@ -212,7 +228,7 @@ test("a phone app from before the forwarding unit's call client hears of no call
   }
   // The web and newer phones are as before, and an old phone's answer to a live call is the same refusal.
   for (const now of [{}, phone("0.1.30"), phone("0.1.100"), phone("1.0.0")]) {
-    expect(await (await owner(available, now)).json()).toEqual({ available: true, recording: true });
+    expect(await (await owner(available, now)).json()).toEqual({ available: true, recording: true, ownAi: false });
   }
   const joined = await owner(`/api/app/organizations/${orgId}/channels/${channelId}/call`, {
     ...phone("0.1.30"),
@@ -256,6 +272,7 @@ test("someone outside the workspace reads nothing of its calls", async () => {
   expect(await (await stranger(`/api/app/organizations/${orgId}/calls/available`)).json()).toEqual({
     available: false,
     recording: false,
+    ownAi: false,
   });
   expect((await stranger(`/api/app/organizations/${orgId}/calls/live`)).status).toBe(403);
   expect((await stranger(`/api/app/organizations/${orgId}/calls/presence`)).status).toBe(403);

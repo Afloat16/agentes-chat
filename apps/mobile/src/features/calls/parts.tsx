@@ -132,8 +132,8 @@ export function CallTile({
   dropped?: "trying" | "lost";
   /** Turned down on this phone only ("Mute for me"). */
   silenced?: boolean;
-  /** What stops an agent (its voice time, its AI) pressed: its explanation opens. */
-  onWhy: (agentId: string) => void;
+  /** What stops an agent pressed, its AI or its voice time (`voice`): its explanation opens. */
+  onWhy: (agentId: string, voice?: boolean) => void;
   /** A long press: what can be done to them (the web's ⋯). */
   onMenu?: () => void;
   /** An agent showing its screen: a tap opens its computer. */
@@ -282,7 +282,7 @@ export function CallTile({
       ) : null}
       {tile.capped && !micOff ? (
         <PressScale
-          onPress={() => onWhy(tile.id)}
+          onPress={() => onWhy(tile.id, true)}
           accessibilityRole="button"
           accessibilityLabel={t("mobile.phoneCall.capMark", { name })}
           style={[styles.mark, { backgroundColor: colors.bg }]}

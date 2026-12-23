@@ -47,6 +47,11 @@ export function useCallsRecordable(orgId: string | null | undefined): boolean {
   return useAvailableAnswer(orgId)?.recording === true;
 }
 
+/** Whether agents here speak on their own AI in calls: one that has none can't answer there. */
+export function useCallsOnOwnAi(orgId: string | null | undefined): boolean {
+  return useAvailableAnswer(orgId)?.ownAi === true;
+}
+
 /** Live calls in conversations I can read (the sidebar's voice rooms and call marks). */
 export function useLiveCalls(orgId: string, enabled = true) {
   const api = useApi();

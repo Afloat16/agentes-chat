@@ -432,7 +432,7 @@ test("the length limit stops it; a busy voice service and storage without direct
   expect(await code(await s.api(s.owner, "/recordings", { json: {} }))).toBe("recording.off");
   voice.setRecordingAnswer("starting");
   const available = await s.owner(`/api/app/organizations/${s.orgId}/calls/available`);
-  expect(await available.json()).toEqual({ available: true, recording: true });
+  expect(await available.json()).toMatchObject({ available: true, recording: true });
   voice.setConfig({ calls: "on", orgs: "all" });
   forgetVoiceConfig();
   const off = await s.api(s.owner, "/recordings", { json: {} });

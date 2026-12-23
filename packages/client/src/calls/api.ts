@@ -19,10 +19,13 @@ import type {
   MeetingPlatform,
 } from "./types";
 
+/** `recording`, `ownAi`: absent from a server from before them (no). `ownAi`: its agents speak on their own AI. */
+type CallsAvailable = { available: boolean; recording?: boolean; ownAi?: boolean };
+
 /** The calls routes (ADR 0297), `/api/app/organizations/{orgId}/…`. */
 export interface CallsApi {
   /** Whether calls show at all in this workspace (the voice service is set up and on for it, and it is paying). */
-  available(orgId: string): Promise<{ available: boolean; recording?: boolean }>;
+  available(orgId: string): Promise<CallsAvailable>;
   /** Live calls in conversations I can read: the sidebar's rosters. */
   live(orgId: string): Promise<CallView[]>;
   /** Who is in a live call now; the call's channel only where I may see it (never a DM). */
@@ -93,7 +96,7 @@ export function createCallsApi(request: Requester, options: { base?: string } = 
   const call = (orgId: string, callId: string) => `${org(orgId)}/calls/${enc(callId)}`;
   const meeting = (orgId: string, meetingId: string) => `${org(orgId)}/meetings/${enc(meetingId)}`;
   return {
-    available: (orgId) => request<{ available: boolean; recording?: boolean }>(`${org(orgId)}/calls/available`),
+    available: (orgId) => request<CallsAvailable>(`${org(orgId)}/calls/available`),
     live: (orgId) => request<CallView[]>(`${org(orgId)}/calls/live`),
     presence: (orgId) => request<CallPresence[]>(`${org(orgId)}/calls/presence`),
     get: (orgId, callId) => request<CallView>(call(orgId, callId)),

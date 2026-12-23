@@ -77,6 +77,9 @@ describe("why an agent's AI can't answer in a call", () => {
     const kept = { ...ada, brain: { planOwnerOnly: { ownerUserId: "ana", canOpen: false } } } as Agent;
     expect(line({ code: "not_yours", people: ["bo"] }, kept)).toBe("Ada answers only Ana, with Ana's plan.");
     expect(line({ code: "not_yours", people: ["bo"] }, lodi)).toContain("Connect your own plan to talk to Lodi");
+    // Not its plan: whom it answers keeps them out.
+    const some = { ...ada, canTalk: false, audience: { mode: "owner", userIds: [] } } as unknown as Agent;
+    expect(line({ code: "not_yours", people: ["bo"] }, some)).toBe("Ada only replies to Ana Example.");
     const all: CallAiCode[] = ["no_ai", "limit", "budget", "not_yours", "getting_ready", "offline", "failing"];
     for (const lng of Object.keys(resources))
       for (const code of all)
@@ -104,11 +107,17 @@ describe("why an agent's AI can't answer in a call", () => {
     expect(callAiFix({ code: "offline" }, managed, "bo", member)).toBe("computer");
     expect(callAiFix({ code: "no_ai", reason: "runner_outdated" }, managed, "bo", member)).toBe("computer");
     expect(callAiFix({ code: "offline" }, ada, "bo", member)).toBe("ask");
+    // Its owner, who manages no agents, picks its computer; the right hand's is each person's own to pick.
+    expect(callAiFix({ code: "offline" }, ada, "ana", member)).toBe("computer");
+    expect(callAiFix({ code: "offline" }, lodi, "bo", member)).toBe("computer");
+    expect(callAiFix({ code: "budget" }, ada, "ana", member)).toBe("ask");
     expect(callAiFix({ code: "getting_ready" }, managed, "bo", admin)).toBeNull();
     expect(callAiFix({ code: "failing" }, managed, "bo", admin)).toBeNull();
 
     expect(callAiAsk(t, { code: "no_ai" }, ada, "Ana Example")).toContain("Ana, with their own plan");
-    expect(callAiAsk(t, { code: "budget" }, ada, "Ana Example")).toBe("Ana or an admin can fix it.");
+    expect(callAiAsk(t, { code: "offline" }, ada, "Ana Example")).toBe("Ana or an admin can fix it.");
+    // A budget is never its owner's to raise.
+    expect(callAiAsk(t, { code: "budget" }, ada, "Ana Example")).toBe("Only an admin can fix it.");
     expect(callAiAsk(t, { code: "budget", people: ["bo"] }, ada, "Ana Example")).toBe("Only an admin can fix it.");
     expect(callAiAsk(t, { code: "offline" }, ada, undefined)).toBe("Only an admin can fix it.");
   });

@@ -104,6 +104,8 @@ export interface FakeVoiceCalls {
   recordAnswer?: "recording" | "starting" | `recording.${string}`;
   /** Whether the server records calls (`GET …/calls/available`'s `recording`); true unless a test turns it off. */
   recordable?: boolean;
+  /** Agents here speak on their own AI in calls (its `ownAi`); false unless a test turns it on. */
+  ownAi?: boolean;
   /** Outside meetings by id, on a server that offers them; `meetingRefuses` refuses what is asked with this code. */
   meetings?: Record<string, CallMeetingCard>;
   meetingRefuses?: `meeting.${string}`;
@@ -156,6 +158,7 @@ export function createFakeCalls(
     available: async () => ({
       available: calls().available,
       recording: calls().available && calls().recordable !== false,
+      ...(calls().ownAi && { ownAi: true }),
     }),
     live: async () => calls().live.filter((c) => c.state === "live"),
     presence: async () =>

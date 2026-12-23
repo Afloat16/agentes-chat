@@ -256,6 +256,10 @@ export const CallsAvailable = z
       description: "Calls can be started in this workspace now. False: hide every call button.",
     }),
     recording: z.boolean().openapi({ description: "Calls here can be recorded. False: hide Record." }),
+    ownAi: z.boolean().openapi({
+      description:
+        "Agents here speak on their own AI in calls. False: one without AI answers there too, so don't say it won't.",
+    }),
   })
   .openapi("CallsAvailable");
 

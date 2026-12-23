@@ -1,4 +1,4 @@
-import { type CallAgentAi, useAgentStatuses, useAiStatus } from "@agenteschat/client";
+import { type CallAgentAi, useAgentStatuses, useAiStatus, useCallsOnOwnAi } from "@agenteschat/client";
 import {
   CALL_AI_ICON,
   callAiAsk,
@@ -25,15 +25,17 @@ export function useCallAiWords() {
 
 /**
  * Before the call: the same words for an agent this person could call or invite, from the lists every face reads. Null
- * when nothing is known to stop it.
+ * when nothing is known to stop it, and where the server's own AI answers for the agents in calls.
  */
 export function useCallAiBefore(enabled = true): (agentId: string) => string | null {
   const { org } = useOrg();
-  const ai = useAiStatus(org.id, enabled).data;
-  const statuses = useAgentStatuses(org.id, enabled).data;
+  const ownAi = useCallsOnOwnAi(org.id);
+  const ai = useAiStatus(org.id, enabled && ownAi).data;
+  const statuses = useAgentStatuses(org.id, enabled && ownAi).data;
   const dir = useDirectory(org.id);
   const words = useCallAiWords();
   return (agentId) => {
+    if (!ownAi) return null;
     const why = callAiBefore(
       dir.agentById.get(agentId),
       ai?.agents.find((a) => a.agentId === agentId),
@@ -136,7 +138,8 @@ function Details({
     <div className="call-ai__body">
       <b className="call-ai__title">{words}</b>
       <p>
-        {shared?.text ?? callAiLine(t, ai, agent ?? { name, ownerUserId: null }, (id) => dir.memberById.get(id)?.name)}
+        {shared?.text ??
+          callAiLine(t, ai, agent ?? { name, ownerUserId: null }, (id) => dir.memberById.get(id)?.name, dir.roleName)}
       </p>
       {agent && fix === "ask" && <p className="muted">{callAiAsk(t, ai, agent, dir.ownerName(agent))}</p>}
       {actions && <div className="call-ai__acts">{actions}</div>}

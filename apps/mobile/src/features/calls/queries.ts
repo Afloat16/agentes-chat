@@ -23,22 +23,27 @@ export function useCalls() {
   return useMemo(() => callsApiOf(api), [api]);
 }
 
-/**
- * Whether this workspace has calls (ADR 0297: a server with the voice service, the workspace switched on, paying and in
- * good standing). Unknown or refused, no call button shows: a server without calls answers 404.
- */
-export function useCallsAvailable(): boolean {
+/** What the server says of this workspace's calls; undefined while unknown or refused. */
+function useAvailableAnswer() {
   const calls = useCalls();
   const orgId = useOrgId();
-  const q = useQuery({
+  return useQuery({
     queryKey: callKeys.available(orgId),
     queryFn: () => calls.available(orgId),
     staleTime: 60_000,
     retry: false,
     meta: { quiet: true },
-  });
-  return q.data?.available === true;
+  }).data;
 }
+
+/**
+ * Whether this workspace has calls (ADR 0297: a server with the voice service, the workspace switched on, paying and in
+ * good standing). Unknown or refused, no call button shows: a server without calls answers 404.
+ */
+export const useCallsAvailable = (): boolean => useAvailableAnswer()?.available === true;
+
+/** Whether agents here speak on their own AI in calls: one that has none can't answer there. */
+export const useCallsOnOwnAi = (): boolean => useAvailableAnswer()?.ownAi === true;
 
 /** Live calls in the conversations this person reads (who is in each). Asked again every half a minute while shown. */
 export function useLiveCalls(enabled: boolean) {

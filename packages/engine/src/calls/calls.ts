@@ -141,6 +141,12 @@ export async function recordingAvailable(deps: Pick<CallsDeps, "voice" | "now" |
   return !!deps.recordings && (await voiceConfig(deps)).recording === "on";
 }
 
+/** Whether this workspace's agents think on their own AI in calls; unlisted, the server's answers there for them. */
+export async function callsOnOwnAi(deps: Pick<CallsDeps, "voice" | "now">, orgId: string) {
+  const { ownAiOrgs } = await voiceConfig(deps);
+  return ownAiOrgs === "all" || !!ownAiOrgs?.includes(orgId);
+}
+
 /** Whether people of this workspace may start calls now: the service lists it, and the workspace may work. */
 export async function callsAvailable(deps: Pick<CallsDeps, "db" | "voice" | "now">, orgId: string): Promise<boolean> {
   const config = await voiceConfig(deps);

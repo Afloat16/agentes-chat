@@ -1152,7 +1152,7 @@ describe("calls in a conversation", () => {
 
   test("before the call: an agent with no AI says so where it is invited, and can still be invited", async () => {
     const state = voiceChannel(seedState());
-    state.voiceCalls = fakeVoiceCalls();
+    state.voiceCalls = fakeVoiceCalls({ ownAi: true });
     state.aiStatus = { any: true, agents: [{ agentId: ATLAS_ID, state: "no_ai" }] };
     await open(state);
     await click(screen().getAllByRole("button", { name: "Iniciar chamada" })[0] as HTMLElement);
@@ -1178,12 +1178,22 @@ describe("calls in a conversation", () => {
   test("an agent's DM: the call button says why it won't answer, and still calls", async () => {
     const state = seedState();
     seedDm(state, { type: "agent", id: ADA_ID });
-    state.voiceCalls = fakeVoiceCalls();
+    state.voiceCalls = fakeVoiceCalls({ ownAi: true });
     state.aiStatus = { any: true, agents: [{ agentId: ADA_ID, state: "no_ai" }] };
     await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, { api: createFakeApi(state) });
     await settle(8);
     await click(screen().getByRole("button", { name: "Ligar para Ada: Sem IA" }));
     expect(state.calls.some((c) => c.method === "calls.start")).toBe(true);
+  });
+
+  test("where the server's own AI speaks in calls, an agent with no AI answers there: nothing says it won't", async () => {
+    const state = seedState();
+    seedDm(state, { type: "agent", id: ADA_ID });
+    state.voiceCalls = fakeVoiceCalls();
+    state.aiStatus = { any: true, agents: [{ agentId: ADA_ID, state: "no_ai" }] };
+    await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, { api: createFakeApi(state) });
+    await settle(8);
+    expect(screen().getByRole("button", { name: "Ligar para Ada" })).toBeTruthy();
   });
 
   test("an agent waiting for its voice reads as joining in a moment, never as full", async () => {

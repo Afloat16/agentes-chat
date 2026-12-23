@@ -11,18 +11,21 @@ import { type PlanShareAction, usePlanShare } from "../chat/PlanOwnerOnly";
 import { openComputer } from "../computer/AgentComputerRow";
 import { useDirectory, useMeId, useOrgId, useOwnerRoles } from "../shared/hooks";
 import { ownerNameIn } from "../shared/owner";
+import { useCallsOnOwnAi } from "./queries";
 
 /**
  * Before the call, as the web's: why an agent's AI can't answer, in the chip's short words. Null when nothing is known
- * to stop it.
+ * to stop it, and where the server's own AI answers for the agents in calls.
  */
 export function useCallAiBefore(enabled = true): (agentId: string) => string | null {
   const { t, i18n } = useTranslation();
   const orgId = useOrgId();
   const dir = useDirectory();
-  const ai = useAiStatus(orgId, enabled).data;
-  const statuses = useAgentStatuses(orgId, enabled).data;
+  const ownAi = useCallsOnOwnAi();
+  const ai = useAiStatus(orgId, enabled && ownAi).data;
+  const statuses = useAgentStatuses(orgId, enabled && ownAi).data;
   return (agentId) => {
+    if (!ownAi) return null;
     const why = callAiBefore(
       dir.agentById.get(agentId),
       ai?.agents.find((a) => a.agentId === agentId),
@@ -70,7 +73,14 @@ export function CallAiCard({ agentId, ai, onClose }: { agentId: string; ai: Call
     <View style={[styles.card, { backgroundColor: colors.raised, boxShadow: shadows.e2 }]}>
       <Text variant="title">{callAiShort(t, ai, i18n.language)}</Text>
       <Text variant="subhead" tone="muted">
-        {shared?.text ?? callAiLine(t, ai, agent ?? { name, ownerUserId: null }, (id) => dir.memberById.get(id)?.name)}
+        {shared?.text ??
+          callAiLine(
+            t,
+            ai,
+            agent ?? { name, ownerUserId: null },
+            (id) => dir.memberById.get(id)?.name,
+            (id) => roles?.find((r) => r.id === id)?.name,
+          )}
       </Text>
       {agent && fix === "ask" ? (
         <Text variant="subhead" tone="muted">

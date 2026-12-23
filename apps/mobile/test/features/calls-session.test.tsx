@@ -364,7 +364,7 @@ test("a call that drops while I'm muted comes back muted, with a microphone to t
 const sent: unknown[][] = [];
 /** The call's screen with Lodi showing its computer; `control`: what the server says of who is in control, of its AI. */
 async function lodiShowing(
-  control: Pick<CallParticipant, "controlledBy" | "ai">,
+  control: Partial<Pick<CallParticipant, "controlledBy" | "ai" | "voice">>,
   others: object[] = [],
   more: ReactNode = null,
   seed: Partial<ReturnType<typeof seedState>> = {},
@@ -373,6 +373,7 @@ async function lodiShowing(
   connects = async () => ({ disconnect: async () => undefined });
   const s = server("in");
   screenCalls = {
+    available: async () => ({ available: true, ownAi: true }),
     get: async () =>
       ({
         id: "call",
@@ -543,8 +544,19 @@ test("an agent whose AI can't answer says why on its tile and in the people list
   expect(words().split("In the call").at(-1)).toMatch(/Lodi\s*No AI/);
 });
 
+test("out of voice time and with no AI: each mark opens its own explanation", async () => {
+  await lodiShowing({ ai: { code: "no_ai" }, voice: "capped" });
+  room?.onMembers([there("u:me"), there(`a:${LODI_ID}`)]);
+  await settle(4);
+  await press("Lodi's voice is off for this month");
+  expect(words()).toContain("Open the chat");
+  expect(words()).not.toContain("Lodi won't reply because");
+});
+
 test("Invite says which agent has no AI, in place of its role, and still offers it", async () => {
-  await lodiShowing({}, [], null, { aiStatus: { any: true, agents: [{ agentId: ATLAS_ID, state: "no_ai" }] } });
+  await lodiShowing({}, [], null, {
+    aiStatus: { any: true, agents: [{ agentId: ATLAS_ID, state: "no_ai" }] },
+  });
   room?.onStatus("connected");
   await settle(4);
   await press("More");
