@@ -1,4 +1,4 @@
-import { pointIn } from "@agenteschat/ui";
+import { pointIn, scrollerOf } from "@agenteschat/ui";
 import {
   type CSSProperties,
   type DragEvent as ReactDragEvent,
@@ -130,18 +130,6 @@ function placed(ids: readonly string[], id: string, index: number) {
   const rest = ids.filter((x) => x !== id);
   rest.splice(Math.max(0, Math.min(index, rest.length)), 0, id);
   return rest;
-}
-
-/**
- * The element that scrolls what `el` is in (the work area, a conversation, else the document). `fits`: one whose content
- * still fits counts too, for who keeps the answer while the content grows.
- */
-export function scrollerOf(el: HTMLElement | null, fits = false): HTMLElement | null {
-  for (let p = el?.parentElement; p; p = p.parentElement) {
-    const o = getComputedStyle(p).overflowY;
-    if ((o === "auto" || o === "scroll") && (fits || p.scrollHeight > p.clientHeight)) return p;
-  }
-  return (document.scrollingElement as HTMLElement | null) ?? null;
 }
 
 interface Press {

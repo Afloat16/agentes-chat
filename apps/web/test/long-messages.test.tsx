@@ -5,7 +5,7 @@ setupDom();
 
 import { type ApiClient, ApiError, keys, type Message } from "@agenteschat/client";
 import { LONG_MESSAGE, MAX_MESSAGE_LENGTH } from "@agenteschat/client/lib/message-length";
-import { applyStyles, styleOf } from "@agenteschat/ui/testing";
+import { applyStyles, pastListEdge, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { LiveBlock } from "@/components/blocks/LiveBlock";
 import { SpecBlock } from "@/components/blocks/SpecBlock";
@@ -409,22 +409,7 @@ describe("a block taller than its card", () => {
     ["a conversation longer than the window", 2100],
     ["one that still fits it", 500],
   ])("an agent's page in %s grows down from where it is opened, and stays near the list's edge", async (_, tallest) => {
-    const watched: (IntersectionObserverInit | undefined)[] = [];
-    const native = globalThis.IntersectionObserver;
-    globalThis.IntersectionObserver = class {
-      constructor(
-        private readonly answer: IntersectionObserverCallback,
-        private readonly options?: IntersectionObserverInit,
-      ) {}
-      observe(target: Element) {
-        if (!target.querySelector(":scope > .live-block__view")) return;
-        watched.push(this.options);
-        this.answer([{ isIntersecting: true, target } as IntersectionObserverEntry], this as never);
-      }
-      unobserve() {}
-      disconnect() {}
-      takeRecords = () => [];
-    } as unknown as typeof IntersectionObserver;
+    const edge = pastListEdge(400);
     const sizes = watchSizes();
     const unstyle = applyStyles(await appCss());
     try {
@@ -436,13 +421,14 @@ describe("a block taller than its card", () => {
       await grow(2460);
       expect(log.scrollTop).toBe(tallest);
       // Near the list, though it had nothing to scroll yet: the window's own margin never reaches past what it cuts.
-      expect(watched.map((o) => [o?.root === log, Number.parseInt(o?.rootMargin ?? "", 10)])).toEqual([[true, 600]]);
       await settle(4);
-      expect(row("b1").querySelector("iframe")).not.toBeNull();
+      expect(row("b1").querySelector("iframe") !== null).toBe(true);
+      await act(async () => edge.scroll(800));
+      expect(row("b1").querySelector("iframe") !== null).toBe(false);
     } finally {
       sizes.undo();
       unstyle();
-      globalThis.IntersectionObserver = native;
+      edge.undo();
     }
   });
 });

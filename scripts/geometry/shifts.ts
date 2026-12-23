@@ -87,7 +87,9 @@ export function sizesAsked(args: string[]) {
  * - `jumps`: painted frames in which rows of a `.channel__messages` list on screen before or after moved with no input
  *   in the last 500 ms, scored as CLS scores a shift (moved area over the window's, times the distance over its longest
  *   side).
- *   Rows gliding (an entrance that moves them) are motion on purpose and skipped; a row only fading in still counts.
+ *   Rows gliding (an entrance that moves them) are motion on purpose and skipped. In the frame that finds the glide
+ *   played out (on a slow machine, the very next one) only what a row moved past the glide's own way counts. The move of
+ *   a glide cancelled midway, or of a row only fading in, counts whole.
  *   Positions are relative to the list, so a panel sliding in moves nothing.
  * `__shift.why(ms)` watches the page for `ms` when a step never ends (`stuck`), and says where it is, what changed
  * (element and attribute, or `childList`), how often layout moved, its ResizeObserver loops and endless animations.
@@ -141,8 +143,9 @@ export const MEASURE = String.raw`(() => {
   const changing = { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden', 'aria-busy', 'data-loading', 'src'] };
   const watch = () => new MutationObserver(() => { s.lastChange = performance.now(); }).observe(document, changing);
   if (document.documentElement) watch(); else addEventListener('DOMContentLoaded', watch);
-  const gliding = (row) => row.getAnimations().some((a) => a.effect && a.effect.getKeyframes().some((k) => 'transform' in k || 'translate' in k || 'top' in k));
-  // Where the last painted frame had the rows, where this frame has them so far, and the jump this frame counted.
+  const glidesOf = (row) => row.getAnimations().filter((a) => a.effect && a.effect.getKeyframes().some((k) => 'transform' in k || 'translate' in k || 'top' in k));
+  // Where the last painted frame had the rows (their glides, and where they rest without them), where this frame has
+  // them so far, and the jump this frame counted.
   let before = new Map();
   let seen = new Map();
   let jump = null;
@@ -165,12 +168,19 @@ export const MEASURE = String.raw`(() => {
         const r = row.getBoundingClientRect();
         if (r.height <= 0) continue;
         const top = r.top - box.top;
-        seen.set(row, top);
+        const glides = glidesOf(row);
+        const rest = glides.length ? top - new DOMMatrix(getComputedStyle(row).transform).m42 : top;
+        seen.set(row, { top, rest, glides });
         if (!firstPainted.has(row)) firstPainted.set(row, now);
-        const was = before.get(row);
+        const last = before.get(row);
+        if (!last) continue;
+        // A glide played out since may have left the row anywhere on its way: the rows' 6 px below the last one also
+        // lengthen a list pinned to its end, so there the list scrolls back as they rise and nothing moves on screen.
+        const played = last.glides.every((a) => a.playState === 'finished');
+        const was = played ? Math.min(Math.max(top, Math.min(last.top, last.rest)), Math.max(last.top, last.rest)) : last.top;
         // A day's divider goes to the top of its day when an older page of that day lands above: the rows it leaves
         // stay where they are (the list keeps its place), so its move is no jump.
-        if (was === undefined || Math.abs(was - top) <= 1 || gliding(row)) continue;
+        if (Math.abs(was - top) <= 1 || glides.length) continue;
         if (row.classList.contains('ac-divider')) continue;
         // On screen before or after: a row the app scrolls out of view moved under the reader's eyes too.
         const shown = (at) => Math.max(0, Math.min(box.height, at + r.height) - Math.max(0, at));
@@ -767,7 +777,8 @@ type Tab = Awaited<ReturnType<typeof openTab>>;
 /**
  * `shifts-fixture.html`'s cases: a shift Chromium counts, a jump in a list pinned to its end that it doesn't, and a list
  * that starts to overflow, which it reports moved when only its scroll followed (and that does jump when it follows late),
- * and a corner's stack of notes, whose older note moved by a transform is no shift (the kit's toasts).
+ * a corner's stack of notes, whose older note moved by a transform is no shift (the kit's toasts), and rows that rise as
+ * they come, whose rise a slow page plays out between two frames, with a jump besides or not, or cuts midway.
  */
 export const TWINS = [
   "bad-shift--grow",
@@ -782,6 +793,10 @@ export const TWINS = [
   "good-shift--late",
   "bad-shift--stack",
   "good-shift--stack",
+  "bad-shift--rise",
+  "good-shift--rise",
+  "bad-shift--rise-jump",
+  "good-shift--rise-jump",
 ];
 
 /** `shifts-fixture.html`'s cases for `settle`: a page that never settles must fail naming what kept changing. */

@@ -15,7 +15,7 @@ import {
 } from "@agenteschat/client/lib/blocks";
 import { formatTime } from "@agenteschat/client/lib/format";
 import { PAGE_SANDBOX } from "@agenteschat/client/lib/isolated-page";
-import { BoundedMap, Button, MenuItem, MoreMenu, Spinner } from "@agenteschat/ui";
+import { BoundedMap, Button, MenuItem, MoreMenu, Spinner, watchNear } from "@agenteschat/ui";
 import { chartRamp } from "@agenteschat/ui/sky/chart";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -27,7 +27,6 @@ import { QUOTE_FILE } from "@/components/QuoteSelection";
 import { CardSky, colorOf } from "@/components/Sky";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useReveal } from "@/hooks/useReveal";
-import { scrollerOf } from "@/lib/grid-drag";
 import { useDarkTheme } from "@/lib/grow";
 import { useToast } from "@/lib/toast";
 import { SpecBlock } from "./SpecBlock";
@@ -66,28 +65,6 @@ function loadFontFace() {
     )
     .catch(() => "");
   return fontFace;
-}
-
-/**
- * Close to what is on screen, with room to spare: a long conversation keeps only the frames near it. The room is around
- * the list that scrolls: around the window it counts for nothing, since the list cuts its rows first.
- */
-function useNearScreen<T extends HTMLElement>() {
-  // Kept as state: the box comes only once the person runs the page, after the first effect.
-  const [el, ref] = useState<T | null>(null);
-  const [near, setNear] = useState(typeof IntersectionObserver !== "function");
-  useEffect(() => {
-    if (!el || typeof IntersectionObserver !== "function") return;
-    const list = scrollerOf(el, true);
-    const seen = new IntersectionObserver(([e]) => setNear(e?.isIntersecting ?? true), {
-      // The document's own box is empty (the app is fixed over it): nothing would ever be near it.
-      root: list === document.scrollingElement ? null : list,
-      rootMargin: "600px 0px",
-    });
-    seen.observe(el);
-    return () => seen.disconnect();
-  }, [el]);
-  return { ref, near };
 }
 
 /** The sandboxed frame: the page, how tall it says it is, what it proposes. */
@@ -226,7 +203,11 @@ export function LiveBlock({
   const dir = useDirectory(org.id);
   const agent = dir.anyAgent(agentId);
   const blockKey = `${id}@${version}`;
-  const { ref, near } = useNearScreen<HTMLDivElement>();
+  // Near what is on screen: a long conversation keeps only the frames near it. The box comes only once the person runs
+  // the page, after the first effect.
+  const [box, ref] = useState<HTMLDivElement | null>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => (box ? watchNear(box, setNear) : undefined), [box]);
   const [draft, setDraft] = useState<Extract<BlockEvent, { type: "draft" }> | null>(null);
   const [broken, setBroken] = useState(false);
   const [sent, setSent] = useState(keptOf(blockKey).sent ?? null);

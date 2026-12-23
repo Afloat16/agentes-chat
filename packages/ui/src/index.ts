@@ -514,6 +514,7 @@ export {
   OPEN_LAYER,
   onScreenKeyboard,
   onScreenNow,
+  scrollerOf,
   trackInput,
   typingInField,
 } from "./device";
@@ -552,7 +553,7 @@ export {
   useHoverCard,
 } from "./hooks/useHoverCard";
 export { HOVERLESS, matchesNow, PHONE_QUERY, TOUCH, useMatchMedia, useSideWithRoom } from "./hooks/useMatchMedia";
-export { useNearScreen } from "./hooks/useNearScreen";
+export { useNearScreen, watchNear } from "./hooks/useNearScreen";
 export { useNow } from "./hooks/useNow";
 export { useScrollEdges } from "./hooks/useScrollEdges";
 export { type ScrollSides, useScrollSides } from "./hooks/useScrollSides";
