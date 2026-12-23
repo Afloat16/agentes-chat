@@ -26219,7 +26219,6 @@
     "joiningSoon": "{{name}}이(가) 곧 참여해요",
     "capped": "이번 달 음성 시간을 다 썼어요. {{name}}은(는) 계속 듣고 메모하며 채팅으로 답해요. 음성은 {{date}}에 돌아와요.",
     "micOff": "마이크 꺼짐",
-    "sharing": "{{name}}이(가) 화면을 공유하고 있어요",
     "cameraOffFor": "{{name}}의 카메라 끄기",
     "cameraOnFor": "{{name}}의 카메라 켜기",
     "cameraOf": "{{name}}의 카메라: {{scene}}",
@@ -26232,6 +26231,7 @@
       "quiet": "말하기 중지됨"
     },
     "captions": "자막",
+    "captionsHeight": "자막 높이",
     "ring": {
       "title": "{{name}}의 전화",
       "place": "{{place}} 음성 통화",

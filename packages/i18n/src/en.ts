@@ -29351,7 +29351,6 @@ export const en = {
     capped:
       "Voice time for this month is used up. {{name}} still listens, takes notes and answers in the chat. Voice comes back on {{date}}.",
     micOff: "Microphone off",
-    sharing: "{{name}} is sharing the screen",
     /** An agent tile's right-click: its camera (its room, drawn on every device) off or on for everyone. */
     cameraOffFor: "Turn off {{name}}'s camera",
     cameraOnFor: "Turn on {{name}}'s camera",
@@ -29368,6 +29367,8 @@ export const en = {
       quiet: "Stopped from speaking",
     },
     captions: "Captions",
+    /** The handle on the captions' top edge, which drags them taller or shorter. */
+    captionsHeight: "Captions height",
     ring: {
       title: "{{name}} is calling",
       place: "Voice call in {{place}}",

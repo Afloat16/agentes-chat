@@ -26227,7 +26227,6 @@
     "joiningSoon": "{{name}}はまもなく参加します",
     "capped": "今月の音声時間を使い切りました。{{name}}は引き続き聞いてメモを取り、チャットで返答します。音声は{{date}}に戻ります。",
     "micOff": "マイクオフ",
-    "sharing": "{{name}}が画面を共有しています",
     "cameraOffFor": "{{name}}のカメラをオフにする",
     "cameraOnFor": "{{name}}のカメラをオンにする",
     "cameraOf": "{{name}}のカメラ: {{scene}}",
@@ -26240,6 +26239,7 @@
       "quiet": "発言を停止中"
     },
     "captions": "字幕",
+    "captionsHeight": "字幕の高さ",
     "ring": {
       "title": "{{name}}から着信",
       "place": "{{place}}の音声通話",

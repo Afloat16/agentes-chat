@@ -206,7 +206,7 @@ describe("the recording view", () => {
       expect(rooms[0]).toStartWith("Ada's camera: ");
       expect(rooms[1]).toStartWith("Atlas's camera: ");
       expect(rooms[0]?.split(": ")[1]).not.toBe(rooms[1]?.split(": ")[1]);
-      expect(view?.textContent).toContain("Bo Example is sharing the screen");
+      expect(view?.querySelector(".call-tile-slot[data-main]")?.textContent).toBe("Bo ExampleSharing their screen");
       // The recording mark, as everyone in the call sees it.
       expect(view?.querySelector(".ac-rec-mark")?.textContent).toContain("Recording");
       // Nothing to press.
@@ -406,7 +406,7 @@ describe("the recording view", () => {
     await act(() => new Promise((r) => setTimeout(r, 100)));
     const view = document.querySelector("[data-recording-view]");
     expect(document.querySelectorAll("[data-call-identity]")).toHaveLength(5);
-    expect(view?.textContent).toContain("Iris is sharing the screen");
+    expect(view?.querySelector(".call-tile-slot[data-main]")?.textContent).toContain("Opening the screen");
     expect(view?.querySelector(".call-agent-screen")).not.toBeNull();
     expect(asked).toContain(`/api/recorder/v1/desktop/${agents[2]?.id}`);
     expect(asked.every((url) => url.startsWith("/api/recorder/v1/"))).toBe(true);

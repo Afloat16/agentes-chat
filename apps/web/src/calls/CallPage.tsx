@@ -1,4 +1,5 @@
 import { useChannels } from "@agenteschat/client";
+import type { AgentTab } from "@agenteschat/client/lib/agent-edit";
 import { raisedHands } from "@agenteschat/client/lib/call-grid";
 import { isAtWork } from "@agenteschat/client/lib/call-room";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
@@ -17,6 +18,8 @@ import {
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
+import { AgentPanel } from "@/components/AgentPanel";
+import { AgentPanelContext, type AgentPanelOpener, AgentPanelShownContext } from "@/components/agent-panel-context";
 import { MenuEntries } from "@/components/DesktopMenus";
 import { NavToggle } from "@/components/NavDrawer";
 import { useOrg } from "@/components/org-context";
@@ -31,13 +34,22 @@ import { ChannelPage } from "@/pages/ChannelPage";
 import { useChannelRealtime } from "@/realtime/context";
 import { useCallState, useCalls } from "./CallProvider";
 import { CallClock, CallStage, useStageMembers } from "./CallStage";
-import { useCallName, useTileMenu } from "./CallTile";
+import { CallName, useCallName, useTileMenu } from "./CallTile";
 import { ConversationCall } from "./ConversationCall";
 import { useConversationName, useIsDm, useOpenConversation } from "./conversation";
 import { askPopOut, popOutKind } from "./pop-out";
 import { RecordingBadge } from "./recording";
 
 type Side = "chat" | "people";
+
+/** An agent's page in the column beside the call, over its chat or its people. */
+interface Profile {
+  agentId: string;
+  tab?: AgentTab | undefined;
+  item?: string | undefined;
+  /** Each opening is a new page, where it was asked to open. */
+  round: number;
+}
 
 /** A window this wide opens the call with its chat beside it; a narrower one gives the tiles the whole page. */
 const SIDE_OPEN = "(min-width: 1024px)";
@@ -88,7 +100,7 @@ function CallPerson({
         </ProfileTrigger>
       </span>
       <span className="ac-mediarow__head">
-        <b>{mine ? t("call.you") : name}</b>
+        <b>{mine ? t("call.you") : <CallName kind={member.kind} id={member.id} />}</b>
         {member.kind === "agent" && <span className="ac-mediarow__meta">{t("call.page.agent")}</span>}
       </span>
       <span className="ac-mediarow__end">
@@ -198,9 +210,9 @@ function useEscLeaves(on: boolean, leave: () => void) {
 
 /**
  * A conversation's call on a page of its own: the tiles as big as the room allows under the call's header, its chat or
- * its people in the column beside them (over the tiles on a narrow window). Not in this call: Join, how the last one
- * ended or what stopped it, as over the conversation. `focus`: its focus view, the call alone in the app's window (the
- * sidebar stepped aside), apart from the screen's full screen.
+ * its people in the column beside them (over the tiles on a narrow window), or an agent's page asked for from here. Not
+ * in this call: Join, how the last one ended or what stopped it, as over the conversation. `focus`: its focus view, the
+ * call alone in the app's window (the sidebar stepped aside), apart from the screen's full screen.
  */
 export function CallPage({
   channelId,
@@ -245,6 +257,13 @@ export function CallPage({
   const [side, setSide] = useState<Side | null>(() =>
     typeof window !== "undefined" && window.matchMedia?.(SIDE_OPEN).matches ? "chat" : null,
   );
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [profileClose, setProfileClose] = useState(0);
+  const openProfile = useCallback<AgentPanelOpener>((agentId, tab, item) => {
+    // Asked before this page was open: not for it to close.
+    setProfileClose(0);
+    setProfile((now) => ({ agentId, tab, item, round: (now?.round ?? 0) + 1 }));
+  }, []);
   const markShown = calls?.markShown;
   useEffect(() => markShown?.(channelId), [markShown, channelId]);
   const count = members.length + joining.length;
@@ -255,7 +274,12 @@ export function CallPage({
       : channel?.visibility === "private"
         ? "lock"
         : "channel";
-  const toggle = (to: Side) => setSide((now) => (now === to ? null : to));
+  /** The page over the column closes first, asking about what is unsaved in it. */
+  const show = (to: Side) => {
+    setSide(to);
+    setProfileClose((n) => n + 1);
+  };
+  const toggle = (to: Side) => (side === to && !profile ? setSide(null) : show(to));
   const leaveFocus = useCallback(() => onFocus?.(false), [onFocus]);
   useEscLeaves(focus && inCall, leaveFocus);
   // Its focus view opened while not in the call (a reload, a restored or shared address) would have no way out: the
@@ -264,7 +288,7 @@ export function CallPage({
     if (focus && !inCall && !left) leaveFocus();
   }, [focus, inCall, left, leaveFocus]);
   const pops = inCall && popOutKind() !== null;
-  return (
+  const view = (
     <main ref={page} className="shell__main shell__main--chat call-page" aria-label={title}>
       <header className="channel__header">
         {!focus && <NavToggle />}
@@ -339,7 +363,7 @@ export function CallPage({
                 iconOnly
                 icon="members"
                 className="channel__icon"
-                aria-pressed={side === "people"}
+                aria-pressed={side === "people" && !profile}
                 aria-label={t("call.page.people")}
                 title={t("call.page.people")}
                 onClick={() => toggle("people")}
@@ -350,7 +374,7 @@ export function CallPage({
                 iconOnly
                 icon="message"
                 className="channel__icon"
-                aria-pressed={side === "chat"}
+                aria-pressed={side === "chat" && !profile}
                 aria-label={t("call.page.chat")}
                 title={t("call.page.chat")}
                 onClick={() => toggle("chat")}
@@ -361,44 +385,67 @@ export function CallPage({
       </header>
       <div ref={setBody} className="call-page__body">
         {inCall ? (
-          <CallStage channelId={channelId} onMore={() => setSide("people")} />
+          <CallStage channelId={channelId} onMore={() => show("people")} />
         ) : left ? null : (
           <div className="call-page__join">
             <ConversationCall channelId={channelId} voice />
           </div>
         )}
-        {inCall && side && (
+        {inCall && (side || profile) && (
           <aside className="call-page__side" aria-label={t("call.page.beside")}>
-            {/* Which column it is, by name: the header's Chat and People buttons switch it. */}
-            <header className="call-page__side-head">
-              <h2 className="call-page__side-title">
-                {side === "chat" ? t("call.page.chat") : t("call.page.people")}
-                {side === "people" && <span className="call-page__side-count">{count}</span>}
-              </h2>
-              <CloseButton onClick={() => setSide(null)} />
-            </header>
-            {side === "chat" ? (
-              <div className="call-page__chat">
-                <ChannelPage
-                  channelId={channelId}
-                  // A DM's own address would take the page away: it opens here by its channel, under its name.
-                  fallback={{
-                    id: channelId,
-                    name: place,
-                    topic: "",
-                    visibility: "private",
-                    isMember: true,
-                    createdAt: startedAt ?? new Date(0).toISOString(),
-                  }}
-                  chrome={{ header: () => null, panel: true, ...(dm ? { composerTarget: place } : {}) }}
-                />
-              </div>
+            {profile ? (
+              <AgentPanel
+                key={profile.round}
+                agentId={profile.agentId}
+                tab={profile.tab}
+                item={profile.item}
+                closeRequest={profileClose}
+                onTab={(tab) => setProfile((now) => now && { ...now, tab })}
+                onClose={() => setProfile(null)}
+                frame={(page, close) => (
+                  <>
+                    <header className="call-page__side-head">
+                      <h2 className="call-page__side-title">{t("profile.cardLabel")}</h2>
+                      <CloseButton onClick={close} />
+                    </header>
+                    <div className="call-page__profile">{page}</div>
+                  </>
+                )}
+              />
             ) : (
-              <CallPeople channelId={channelId} />
+              <>
+                {/* Which column it is, by name: the header's Chat and People buttons switch it. */}
+                <header className="call-page__side-head">
+                  <h2 className="call-page__side-title">
+                    {side === "chat" ? t("call.page.chat") : t("call.page.people")}
+                    {side === "people" && <span className="call-page__side-count">{count}</span>}
+                  </h2>
+                  <CloseButton onClick={() => setSide(null)} />
+                </header>
+                {side === "chat" ? (
+                  <div className="call-page__chat">
+                    <ChannelPage
+                      channelId={channelId}
+                      // A DM's own address would take the page away: it opens here by its channel, under its name.
+                      fallback={{
+                        id: channelId,
+                        name: place,
+                        topic: "",
+                        visibility: "private",
+                        isMember: true,
+                        createdAt: startedAt ?? new Date(0).toISOString(),
+                      }}
+                      chrome={{ header: () => null, panel: true, ...(dm ? { composerTarget: place } : {}) }}
+                    />
+                  </div>
+                ) : (
+                  <CallPeople channelId={channelId} />
+                )}
+              </>
             )}
           </aside>
         )}
-        {inCall && side && body && (
+        {inCall && (side || profile) && body && (
           <PanelGrip
             work={body}
             dock={CALL_SIDE_DOCK}
@@ -409,5 +456,10 @@ export function CallPage({
         )}
       </div>
     </main>
+  );
+  return (
+    <AgentPanelContext.Provider value={inCall ? openProfile : null}>
+      <AgentPanelShownContext.Provider value={profile?.agentId ?? null}>{view}</AgentPanelShownContext.Provider>
+    </AgentPanelContext.Provider>
   );
 }

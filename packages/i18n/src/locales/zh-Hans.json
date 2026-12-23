@@ -26412,7 +26412,6 @@
     "joiningSoon": "{{name}} 马上加入",
     "capped": "本月的语音时长已用完。{{name}} 会继续听、做笔记，并在聊天中回复。语音将于 {{date}} 恢复。",
     "micOff": "麦克风已关闭",
-    "sharing": "{{name}} 正在共享屏幕",
     "cameraOffFor": "关闭{{name}}的摄像头",
     "cameraOnFor": "打开{{name}}的摄像头",
     "cameraOf": "{{name}}的摄像头：{{scene}}",
@@ -26425,6 +26424,7 @@
       "quiet": "已被停止发言"
     },
     "captions": "字幕",
+    "captionsHeight": "字幕高度",
     "ring": {
       "title": "{{name}} 来电",
       "place": "{{place}} 中的语音通话",

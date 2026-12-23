@@ -169,8 +169,8 @@ describe("an agent's call tile", () => {
   test("its rings are the web's while it speaks, and gone while it only listens", () => {
     for (const t of [0, 0.45, 2.3])
       for (const [u, v] of points) {
-        expect(field(u, v, t, 1, 0.4, size)).toBeCloseTo(ripplesField(u, v, t, "speaking", 0.4, 16 / 9), 5);
-        expect(field(u, v, t, 0, 0.4, size)).toBeCloseTo(ripplesField(u, v, t, "quiet", 0.4, 16 / 9), 5);
+        expect(field(u, v, t, 1, 0.4, size)).toBeCloseTo(ripplesField(u, v, t, 1, 0.4, 16 / 9), 5);
+        expect(field(u, v, t, 0, 0.4, size)).toBeCloseTo(ripplesField(u, v, t, 0, 0.4, 16 / 9), 5);
       }
   });
 });

@@ -27206,7 +27206,6 @@
     "joiningSoon": "{{name}} komt er zo bij",
     "capped": "De spreektijd voor deze maand is op. {{name}} blijft luisteren, maakt notities en antwoordt in de chat. De stem komt terug op {{date}}.",
     "micOff": "Microfoon uit",
-    "sharing": "{{name}} deelt het scherm",
     "cameraOffFor": "Camera van {{name}} uitzetten",
     "cameraOnFor": "Camera van {{name}} aanzetten",
     "cameraOf": "Camera van {{name}}: {{scene}}",
@@ -27219,6 +27218,7 @@
       "quiet": "Mag niet spreken"
     },
     "captions": "Ondertiteling",
+    "captionsHeight": "Hoogte van de ondertiteling",
     "ring": {
       "title": "{{name}} belt",
       "place": "Spraakgesprek in {{place}}",

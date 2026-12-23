@@ -65724,9 +65724,6 @@
   "call.micOff": {
     "value": "Microphone off"
   },
-  "call.sharing": {
-    "value": "{{name}} is sharing the screen"
-  },
   "call.cameraOffFor": {
     "value": "Turn off {{name}}'s camera"
   },
@@ -65756,6 +65753,9 @@
   },
   "call.captions": {
     "value": "Captions"
+  },
+  "call.captionsHeight": {
+    "value": "Captions height"
   },
   "call.ring.title": {
     "value": "{{name}} is calling"

@@ -26,17 +26,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The stage takes the page: its tiles grow to fill the frame instead of leaving empty columns. */
+/* The stage takes the page: the page's own margin is the only one around its tiles. */
 .rec-view .call-stage {
   flex: 1;
   min-height: 0;
   margin: 0;
+  padding: 0;
   justify-content: center;
-}
-.rec-view .call-stage__tiles {
-  max-height: none;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  overflow: hidden;
 }
 
 /* A document's "who made it, when": the view's directory holds only who was in the call, so a maker outside it has no name. */

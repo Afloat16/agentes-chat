@@ -26331,7 +26331,6 @@
     "joiningSoon": "{{name}} akan bergabung sebentar lagi",
     "capped": "Waktu suara bulan ini sudah habis. {{name}} tetap mendengarkan, mencatat, dan menjawab di chat. Suara kembali pada {{date}}.",
     "micOff": "Mikrofon mati",
-    "sharing": "{{name}} sedang membagikan layar",
     "cameraOffFor": "Matikan kamera {{name}}",
     "cameraOnFor": "Nyalakan kamera {{name}}",
     "cameraOf": "Kamera {{name}}: {{scene}}",
@@ -26344,6 +26343,7 @@
       "quiet": "Dihentikan bicara"
     },
     "captions": "Teks",
+    "captionsHeight": "Tinggi teks",
     "ring": {
       "title": "{{name}} menelepon",
       "place": "Panggilan suara di {{place}}",

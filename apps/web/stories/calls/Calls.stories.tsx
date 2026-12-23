@@ -340,6 +340,26 @@ export const CaptionsLong: StoryObj = screen(ENG, {
   },
 });
 
+/** The captions dragged as tall as they go (End on their top edge), Maya and Walter talking at once: each their own run. */
+export const CaptionsTall: StoryObj = screen(ENG, {
+  state: standup({
+    ...speaking,
+    captions: longTalk.map((text, i) => ({
+      id: `tall-${i}`,
+      speaker: i < longTalk.length / 2 ? "u:u-maya" : "u:u-walter",
+      text,
+      final: i < longTalk.length - 1,
+      lang: "en",
+    })),
+  }),
+  play: async () => {
+    await press("Join");
+    await press("Captions");
+    (await onPage(".call-captions-grip")).focus();
+    await userEvent.keyboard("{End}");
+  },
+});
+
 /** The month's voice time is used up: the muted mark on each agent, with why and when it comes back. */
 export const VoiceCapped: StoryObj = screen(ENG, {
   state: standup({ capped: true }),
@@ -776,6 +796,22 @@ export const CallPagePeople: StoryObj = screen(ENG, {
   play: async () => {
     await press("Join");
     await press("People");
+  },
+});
+
+/** Five in the call: two rows, the last one's tiles centred under the first's. */
+export const CallPageFive: StoryObj = screen(ENG, {
+  state: standup({}, [{ kind: "person", id: "u-joao", state: "in", voice: null }]),
+  play: async () => press("Join"),
+});
+
+/** View profile on Ada's tile: her page in the column beside the call, mute and leave still in reach. */
+export const CallPageProfile: StoryObj = screen(ENG, {
+  state: standup(),
+  play: async () => {
+    await press("Join");
+    await openMenu("Actions for Ada");
+    await press("View profile", "menuitem");
   },
 });
 

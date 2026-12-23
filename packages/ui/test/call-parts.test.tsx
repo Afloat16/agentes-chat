@@ -7,7 +7,7 @@ import { fireEvent, render, within } from "@testing-library/react";
 import { Avatar, CallControls, CallTile, CallTileSky, PictureTile, VoiceLevel } from "../src";
 import { workAuraColors } from "../src/agent/aura";
 import { callTileSkyOptions } from "../src/components/CallTileSky";
-import { RIPPLE_FACE_V, ripplesField, ripplesMotes } from "../src/sky/ripples";
+import { RIPPLE_FACE_V, type RippleMode, ringsShown, ripplesField, ripplesMotes } from "../src/sky/ripples";
 
 const words = {
   mute: "Mute",
@@ -187,24 +187,35 @@ describe("CallTile", () => {
 
 describe("CallTileSky", () => {
   // A ring born at t = 0 stands at half its reach (0.475 of the height) at t = 0.45 while speaking (0.9 s a ring).
-  const onRing = (mode: Parameters<typeof ripplesField>[3], level = 0) =>
-    ripplesField(0.5, RIPPLE_FACE_V + 0.475, 0.45, mode, level, 16 / 9);
+  const onRing = (rings: number, level = 0) => ripplesField(0.5, RIPPLE_FACE_V + 0.475, 0.45, rings, level, 16 / 9);
 
   test("speaking sends rings out from behind the face, brighter as the voice is louder", () => {
-    expect(onRing("speaking")).toBeGreaterThan(onRing("quiet") + 0.1);
-    expect(onRing("speaking", 1)).toBeGreaterThan(onRing("speaking", 0.2) + 0.3);
+    expect(onRing(1)).toBeGreaterThan(onRing(0) + 0.1);
+    expect(onRing(1, 1)).toBeGreaterThan(onRing(1, 0.2) + 0.3);
     // Between two rings the field is the quiet one.
-    expect(ripplesField(0.5, RIPPLE_FACE_V + 0.32, 0.45, "speaking", 1, 16 / 9)).toBeCloseTo(
-      ripplesField(0.5, RIPPLE_FACE_V + 0.32, 0.45, "quiet", 1, 16 / 9),
+    expect(ripplesField(0.5, RIPPLE_FACE_V + 0.32, 0.45, 1, 1, 16 / 9)).toBeCloseTo(
+      ripplesField(0.5, RIPPLE_FACE_V + 0.32, 0.45, 0, 1, 16 / 9),
       2,
     );
   });
 
-  test("thinking and joining draw no rings; the field is lightest behind the face", () => {
-    for (const t of [0, 1.3, 2.9]) {
-      expect(ripplesField(0.3, 0.8, t, "thinking", 1, 1)).toBe(ripplesField(0.3, 0.8, t, "quiet", 1, 1));
-    }
-    expect(ripplesField(0.5, RIPPLE_FACE_V, 0, "quiet", 0, 1)).toBeGreaterThan(ripplesField(0, 0, 0, "quiet", 0, 1));
+  test("only a speaking agent has rings: a silent one's sky is the field alone, lightest behind the face", () => {
+    const at = (mode: RippleMode, since?: number) =>
+      callTileSkyOptions("sky", mode, { current: 1 }, () => 1, since).base(0.5, RIPPLE_FACE_V + 0.475, 0.45);
+    const field = ripplesField(0.5, RIPPLE_FACE_V + 0.475, 0.45, 0, 1, 1);
+    for (const mode of ["listening", "thinking", "quiet"] as const) expect(at(mode)).toBe(field);
+    expect(at("speaking")).toBeGreaterThan(field + 0.3);
+    expect(ripplesField(0.5, RIPPLE_FACE_V, 0, 0, 0, 1)).toBeGreaterThan(ripplesField(0, 0, 0, 0, 0, 1));
+  });
+
+  test("the rings come and go over a moment, and the sky moves until the last of them has gone", () => {
+    const sky = (mode: RippleMode, since: number) => callTileSkyOptions("sky", mode, { current: 0 }, () => 1, since);
+    expect(ringsShown("speaking", 0)).toBe(0);
+    expect(ringsShown("speaking", 100)).toBe(0.5);
+    expect(ringsShown("listening", 100)).toBe(0.5);
+    expect(ringsShown("listening", 200)).toBe(0);
+    expect(sky("listening", 100).still).toBe(false);
+    expect(sky("listening", 1000).still).toBe(true);
   });
 
   test("three motes circle the face, apart from each other and off its middle", () => {
@@ -216,8 +227,7 @@ describe("CallTileSky", () => {
   });
 
   test("only a speaking or thinking agent's sky moves; a listening or joining one is drawn once", () => {
-    const still = (mode: Parameters<typeof ripplesField>[3]) =>
-      callTileSkyOptions("sky", mode, { current: 0 }, () => 1).still;
+    const still = (mode: RippleMode) => callTileSkyOptions("sky", mode, { current: 0 }, () => 1).still;
     expect(still("speaking")).toBe(false);
     expect(still("thinking")).toBe(false);
     expect(still("listening")).toBe(true);

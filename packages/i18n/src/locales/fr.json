@@ -27872,7 +27872,6 @@
     "joiningSoon": "{{name}} arrive dans un instant",
     "capped": "Le temps de voix de ce mois est épuisé. {{name}} continue d'écouter, prend des notes et répond dans le chat. La voix revient le {{date}}.",
     "micOff": "Micro coupé",
-    "sharing": "{{name}} partage son écran",
     "cameraOffFor": "Couper la caméra de {{name}}",
     "cameraOnFor": "Allumer la caméra de {{name}}",
     "cameraOf": "Caméra de {{name}} : {{scene}}",
@@ -27885,6 +27884,7 @@
       "quiet": "Empêché de parler"
     },
     "captions": "Sous-titres",
+    "captionsHeight": "Hauteur des sous-titres",
     "ring": {
       "title": "{{name}} vous appelle",
       "place": "Appel vocal dans {{place}}",

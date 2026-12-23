@@ -12,7 +12,7 @@ export interface RecordingMarkProps {
 
 /**
  * A call is being recorded: a red dot that breathes, the word and how long. Everyone in the call sees it while the
- * recording runs. The time keeps its width, so the ticking clock never moves what sits beside it.
+ * recording runs. The time's digits are one width, so the ticking clock never moves what sits beside it.
  */
 export function RecordingMark({ label, time, size = "md", className }: RecordingMarkProps) {
   // The dot alone names itself: no hidden words, which would read as a second line in a row of facts.

@@ -26942,7 +26942,6 @@
     "joiningSoon": "{{name}} birazdan katılacak",
     "capped": "Bu ayın ses süresi doldu. {{name}} dinlemeye ve not almaya devam eder, sohbette yanıt verir. Ses {{date}} tarihinde geri gelir.",
     "micOff": "Mikrofon kapalı",
-    "sharing": "{{name}} ekranı paylaşıyor",
     "cameraOffFor": "{{name}} adlı katılımcının kamerasını kapat",
     "cameraOnFor": "{{name}} adlı katılımcının kamerasını aç",
     "cameraOf": "{{name}} kamerası: {{scene}}",
@@ -26955,6 +26954,7 @@
       "quiet": "Konuşması durduruldu"
     },
     "captions": "Altyazı",
+    "captionsHeight": "Altyazı yüksekliği",
     "ring": {
       "title": "{{name}} arıyor",
       "place": "{{place}} içinde sesli arama",

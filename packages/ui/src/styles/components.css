@@ -17547,9 +17547,20 @@ html:not([data-pointer]) .ac-resize:focus-visible::after {
   height: 100%;
   object-fit: cover;
 }
-/* A shared screen is read, never cropped: whole in the tile, the tile's dark ground around it. */
+/* A shared screen fills its tile from its top, where a page starts: a small tile cuts its foot. Where it is read, the
+   app gives the tile the screen's own shape and nothing is cut. */
 .ac-call-tile__video > [data-screen] {
-  object-fit: contain;
+  object-position: top;
+}
+/* The name under what is shown, never over it (`foot="under"`): the video takes what the band leaves. */
+.ac-call-tile[data-foot="under"] {
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+}
+.ac-call-tile[data-foot="under"] > .ac-call-tile__video {
+  position: relative;
+  inset: auto;
+  grid-area: 1 / 1;
+  place-self: stretch;
 }
 /* An agent's camera (`AgentCamera`): pixel art scaled up crisp. */
 .ac-agent-camera {
@@ -17617,6 +17628,10 @@ html:not([data-pointer]) .ac-resize:focus-visible::after {
   font-size: var(--text-sm);
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+/* The label is dark in both themes, where a skeleton's own gray would not show. */
+.ac-call-tile:not([data-foot="under"]) .ac-call-tile__name > .ac-skeleton {
+  background: var(--on-dark-plate-strong);
 }
 .ac-call-tile__chip {
   color: var(--on-dark-soft);
@@ -17828,6 +17843,34 @@ html:not([data-pointer]) .ac-call-tile__pick:focus-visible {
 .ac-call-tile__camera {
   display: inline-grid;
   color: var(--on-dark-soft);
+}
+.ac-call-tile[data-foot="under"] > .ac-call-tile__foot {
+  position: relative;
+  inset: auto;
+  grid-area: 2 / 1;
+  place-self: stretch;
+  flex-wrap: nowrap;
+  height: var(--space-8);
+  padding-inline: var(--space-1);
+  background: var(--sunken);
+}
+/* One line whatever the name, the rest in its tip: a taller band would cut the screen over it. */
+.ac-call-tile[data-foot="under"] .ac-call-tile__chip {
+  flex: none;
+}
+.ac-call-tile[data-foot="under"] .ac-call-tile__who {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+.ac-call-tile[data-foot="under"] :is(.ac-call-tile__name, .ac-call-tile__chip) {
+  background: none;
+  color: var(--ink);
+}
+.ac-call-tile[data-foot="under"] :is(.ac-call-tile__chip, .ac-call-tile__silenced, .ac-call-tile__camera) {
+  color: var(--ink-muted);
+}
+.ac-call-tile[data-foot="under"] .ac-call-tile__muted {
+  color: var(--danger);
 }
 /* A narrow tile (the phone-sized grid, a mini window) keeps the name: the chip's words would cover the face. The
    joining face still shows it waiting. */
@@ -18118,8 +18161,8 @@ html:not([data-pointer]) .ac-voice-conn__place:focus-visible {
   background: var(--call-end-hover);
 }
 
-/* A call being recorded (RecordingMark): a red dot breathing every 2 s, the word, the time in a box that keeps its
-   width. On a call's stage it sits on a dark glass so it reads over any camera or sky. */
+/* A call being recorded (RecordingMark): a red dot breathing every 2 s, the word, the time in digits of one width.
+   On a call's stage it sits on a dark glass so it reads over any camera or sky. */
 .ac-rec-mark {
   display: inline-flex;
   align-items: center;
@@ -18144,16 +18187,21 @@ html:not([data-pointer]) .ac-voice-conn__place:focus-visible {
   padding: 0;
   background: none;
 }
+/* Its halo is a shadow, which takes no room: the margin gives it some, so the pill's two ends stand as far from what
+   is seen in it. */
 .ac-rec-mark__dot {
   flex: none;
   width: var(--space-2);
   height: var(--space-2);
+  margin-inline: var(--space-1);
   border-radius: 50%;
   background: var(--danger);
   box-shadow: 0 0 0 var(--space-1) color-mix(in srgb, var(--danger) 22%, transparent);
 }
+.ac-rec-mark--dot > .ac-rec-mark__dot {
+  margin-inline: 0;
+}
 .ac-rec-mark__time {
-  min-width: 4ch;
   color: var(--ink-muted);
   font-weight: 400;
   font-variant-numeric: tabular-nums;

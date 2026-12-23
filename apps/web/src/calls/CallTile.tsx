@@ -6,7 +6,7 @@ import {
   useRemovePersonFromCall,
 } from "@agenteschat/client";
 import { gazeToward } from "@agenteschat/client/lib/call-faces";
-import { raisedHands } from "@agenteschat/client/lib/call-grid";
+import { raisedHands, type TileFit } from "@agenteschat/client/lib/call-grid";
 import { isAtWork } from "@agenteschat/client/lib/call-room";
 import type { CallMember } from "@agenteschat/client/lib/call-store";
 import { cameraSceneName } from "@agenteschat/client/lib/camera";
@@ -21,9 +21,12 @@ import {
   CallTile as KitCallTile,
   MoreMenu,
   playAgentReaction,
+  Skeleton,
+  useDelayed,
 } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import {
+  type CSSProperties,
   createContext,
   lazy,
   type RefObject,
@@ -67,13 +70,41 @@ const seedOf = (id: string) => {
  */
 export const StagePin = createContext<{ pinned: string | null; toggle: (identity: string) => void } | null>(null);
 
+/** The tiles' size and their rows' width, no wider than the fit's however much room is left beside them (calls.css). */
+export const tileFitStyle = (fit: TileFit, gap: number) =>
+  ({
+    "--tile-w": `${fit.width}px`,
+    "--tile-h": `${fit.height}px`,
+    "--row-w": `${fit.columns * (fit.width + gap)}px`,
+  }) as CSSProperties;
+
+/** Someone who just joined isn't in the workspace's lists for a moment: past this, they stay unknown. */
+const NAME_WAIT_MS = 8000;
+
 /** A participant's name as the workspace knows it. */
 export function useCallName() {
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   return (kind: "person" | "agent", id: string) =>
-    (kind === "agent" ? dir.anyAgent(id)?.name : dir.memberById.get(id)?.name) ?? t("channel.unknownPerson");
+    kind === "agent"
+      ? (dir.anyAgent(id)?.name ?? t("channel.unknownAgent"))
+      : (dir.memberById.get(id)?.name ?? t("channel.unknownPerson"));
+}
+
+/** Whether a participant's name is still on its way: what shows it alone keeps its place with a bar meanwhile. */
+export function useNaming(kind: "person" | "agent", id: string) {
+  const { org } = useOrg();
+  const dir = useDirectory(org.id);
+  const unknown = !(kind === "agent" ? dir.anyAgent(id) : dir.memberById.get(id));
+  const late = useDelayed(unknown, NAME_WAIT_MS);
+  return unknown && !late;
+}
+
+/** A participant's name alone (a caption's, a row's), a bar in its place while it is on its way (`useNaming`). */
+export function CallName({ kind, id }: { kind: "person" | "agent"; id: string }) {
+  const name = useCallName()(kind, id);
+  return useNaming(kind, id) ? <Skeleton width="8ch" style={{ display: "inline-block" }} /> : name;
 }
 
 const FACE_STATE: Record<NonNullable<CallMember["activity"]>, AgentState> = {
@@ -247,6 +278,8 @@ export interface CallTileProps {
   plain?: boolean;
   /** A small tile in the strip under live work: the face, the name, the ring and the hand, no chip. */
   small?: boolean;
+  /** The stage's main tile: as big as its room holds, a shared screen in its own shape. */
+  main?: boolean;
 }
 
 /** One person or agent in the call, on the kit's tile: camera or live face, name, an agent's state, muted marks. */
@@ -257,12 +290,14 @@ export function CallTile({
   voiceBackOn = "",
   plain = false,
   small = false,
+  main = false,
 }: CallTileProps) {
   const { t } = useTranslation();
   const calls = useCalls();
   const { org, me: account } = useOrg();
   const dir = useDirectory(org.id);
   const name = useCallName()(member.kind, member.id);
+  const naming = useNaming(member.kind, member.id);
   const face = useCallState((s) => s.faces[member.identity]);
   const status = useCallState((s) => s.status);
   // What only I can know of my own tile: my camera sends nothing, or my connection is poor.
@@ -284,7 +319,12 @@ export function CallTile({
   const [screenView, setScreenView] = useState<DesktopViewState>("connecting");
   const agentScreen = member.kind === "agent" && member.screenOn && !joining;
   const showScreen = agentScreen && screenView === "live";
-  const screenComing = agentScreen && (showScreen || screenView === "connecting");
+  const sharing = showScreen || (showVideo && source === "screen");
+  // The shared screen's width over its height, once its picture says it.
+  const [shape, setShape] = useState<number | null>(null);
+  const readShape = (el: HTMLVideoElement) => {
+    if (el.videoWidth && el.videoHeight) setShape(el.videoWidth / el.videoHeight);
+  };
   const reactionKey = `call:${member.identity}`;
   const nod = face?.nodKey ?? 0;
   const amp = face?.nodAmp;
@@ -318,10 +358,12 @@ export function CallTile({
         ? t("call.chip.thinking")
         : state === "working"
           ? t("call.chip.working")
-          : // An agent's screen this person can't watch isn't said to be shared; one still opening is.
-            member.screenOn && (!agentScreen || screenComing)
-            ? t("call.sharing", { name: me ? t("call.you") : name })
-            : undefined;
+          : sharing
+            ? t("call.roster.screen")
+            : // One this person can't watch is said neither to open nor to be shared.
+              agentScreen && screenView === "connecting"
+              ? t("devices.screen.opening")
+              : undefined;
   const muted =
     member.voice === "capped"
       ? t("call.capped", { name, date: voiceBackOn })
@@ -351,7 +393,7 @@ export function CallTile({
     : undefined;
   const screen = agentScreen ? (
     <Suspense fallback={null}>
-      <AgentScreen agentId={member.id} name={name} onView={setScreenView} />
+      <AgentScreen agentId={member.id} name={name} onView={setScreenView} onShape={setShape} />
     </Suspense>
   ) : null;
   const agentCamera = camera ? (
@@ -384,6 +426,9 @@ export function CallTile({
       data-call-identity={member.identity}
       data-own-menu={joining || plain ? undefined : ""}
       data-pinned={pin?.pinned === member.identity ? "" : undefined}
+      data-main={main || undefined}
+      data-sharing={sharing || undefined}
+      style={shape ? ({ "--screen-shape": shape } as CSSProperties) : undefined}
       onContextMenu={onMenu}
       // An agent's screen is noVNC's canvas, which stops every right click on it: the tile's menu is taken before it.
       onContextMenuCapture={
@@ -404,6 +449,7 @@ export function CallTile({
       )}
       <KitCallTile
         name={me ? t("call.you") : name}
+        naming={naming && !me}
         state={state}
         chip={small ? undefined : chip}
         speaking={speaking}
@@ -454,22 +500,32 @@ export function CallTile({
         }
         video={
           showVideo ? (
-            <video ref={video} autoPlay playsInline muted data-screen={source === "screen" || undefined} />
-          ) : agentScreen && camera ? (
+            <video
+              ref={video}
+              autoPlay
+              playsInline
+              muted
+              data-screen={source === "screen" || undefined}
+              // On its first picture, and as the shared window changes size.
+              onLoadedMetadata={(e) => readShape(e.currentTarget)}
+              onResize={(e) => readShape(e.currentTarget)}
+            />
+          ) : agentScreen || camera ? (
             // Its screen stays mounted (laid out, out of sight) while it can't show, so it keeps trying; the camera
-            // stays in front until it does.
+            // stays in front until it does. Always this one box, whichever shows: a screen mounted again connects again.
             <div className="call-tile-stack">
               {agentCamera}
-              <div className="call-tile-stack__behind">{screen}</div>
+              {screen && (
+                <div className="call-tile-stack__screen" data-behind={!showScreen || undefined}>
+                  {screen}
+                </div>
+              )}
             </div>
-          ) : agentScreen ? (
-            screen
-          ) : camera ? (
-            agentCamera
           ) : undefined
         }
         // Mounted while it can't show too, so it keeps trying; the face stays in front until it does.
         videoHidden={agentScreen && !showScreen && !camera}
+        foot={sharing ? "under" : "over"}
         face={
           member.kind === "agent" ? (
             <HandFace up={handUp} color={color}>
@@ -486,7 +542,7 @@ export function CallTile({
               />
             </HandFace>
           ) : (
-            <PersonAvatar id={member.id} name={name} size="fill" />
+            <PersonAvatar id={member.id} name={name} size="fill" {...(naming ? { initials: "" } : {})} />
           )
         }
       />

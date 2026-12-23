@@ -33,17 +33,19 @@ import {
   useNow,
 } from "@agenteschat/ui";
 import { matchesWords } from "@agenteschat/ui/search";
-import { type CSSProperties, lazy, type ReactNode, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
 import { LoadingList } from "@/components/Loading";
 import { FilePanelContext } from "@/components/live/open";
 import { useOrg } from "@/components/org-context";
+import { type GripDock, PanelGrip } from "@/components/PanelGrip";
 import { RecordingMark as VoiceBars } from "@/components/WorkingLine";
 import { useDirectory } from "@/hooks/useDirectory";
+import { STORAGE_KEYS } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
 import { useCallState, useCalls } from "./CallProvider";
-import { CallTile, StagePin, useCallName } from "./CallTile";
+import { CallName, CallTile, StagePin, tileFitStyle, useCallName } from "./CallTile";
 import { CameraPanel } from "./CameraPanel";
 import { useOpenConversation } from "./conversation";
 import { cameraSupported, screenShareSupported } from "./media";
@@ -189,16 +191,28 @@ export function CallDrop({ inline = false }: { inline?: boolean }) {
   );
 }
 
-/** The captions' box is five lines tall: only at its very end does it follow the newest. */
+/** Only at the very end of its box do the captions follow the newest. */
 const CAPTIONS_END_PX = 8;
+
+/** The captions' box, two lines of it at least and half the stage at most, dragged by its top edge (`PanelGrip`). */
+const CAPTIONS_MIN = 48;
+const CAPTIONS_DOCK: GripDock = {
+  axis: "y",
+  prop: "--captions-h",
+  key: STORAGE_KEYS.callCaptionsHeight,
+  panel: ":scope > .call-captions-box > .call-captions",
+  min: CAPTIONS_MIN,
+  max: (stage) => Math.max(CAPTIONS_MIN, Math.floor(stage.clientHeight / 2)),
+  fallback: () => null,
+};
 
 /**
  * The captions under the tiles: each line the speaker's face, name and words, the newest at the bottom. A line shows
  * as soon as the hearing hears someone speak, with the voice's bars until its first words, and grows while they talk.
  * A long call's lines scroll in their box, which fades at a cut edge and follows the newest unless the person scrolled
- * up to read.
+ * up to read. `stage`: the stage its top edge sizes it on; none, it keeps its own size (the recording view).
  */
-export function CallCaptions() {
+export function CallCaptions({ stage }: { stage: HTMLElement | null }) {
   const { t } = useTranslation();
   const name = useCallName();
   const captions = useCallState((s) => s.captions);
@@ -216,50 +230,71 @@ export function CallCaptions() {
     const el = box.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
   }, [captions, shown]);
+  // Dragged shorter, or its lines wrapped again, a box keeps its first line and loses its last with no scroll told of.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!shown || !el || typeof ResizeObserver !== "function") return;
+    const watch = new ResizeObserver(() => {
+      if (pinned.current) el.scrollTop = el.scrollHeight;
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [shown]);
   if (!shown) return null;
   return (
-    <ScrollArea
-      as="section"
-      ref={box}
-      className="call-captions"
-      aria-label={t("call.captions")}
-      aria-live="polite"
-      onScroll={(e) => {
-        pinned.current = nearBottom(e.currentTarget, CAPTIONS_END_PX);
-      }}
-    >
-      {captions.map((c) => {
-        const who = parseCallIdentity(c.speaker);
-        if (!who) return null;
-        const mine = who.kind === "person" && who.id === me;
-        const whoName = name(who.kind, who.id);
-        // Bars, not a loader, while the words are on their way: nothing is loading, someone is speaking.
-        const waiting = captionWaiting(c);
-        return (
-          <p
-            key={c.id}
-            className="call-captions__line ac-iconline"
-            data-final={c.final || undefined}
-            data-pending={waiting || undefined}
-          >
-            <ActorAvatar actor={{ type: who.kind, id: who.id }} name={whoName} size="xs" />
-            <span className="call-captions__words">
-              <b>{mine ? t("call.you") : whoName}</b>
-              {waiting ? (
-                <>
-                  <VoiceBars />
-                  <span className="ac-visually-hidden">
-                    {mine ? t("call.captionPending") : t("call.captionPendingOf", { name: whoName })}
-                  </span>
-                </>
-              ) : (
-                ` ${c.text}`
-              )}
-            </span>
-          </p>
-        );
-      })}
-    </ScrollArea>
+    <div className="call-captions-box">
+      {stage && (
+        <PanelGrip
+          work={stage}
+          dock={CAPTIONS_DOCK}
+          label={t("call.captionsHeight")}
+          hint={t("common.resizeHint")}
+          className="call-captions-grip"
+        />
+      )}
+      <ScrollArea
+        as="section"
+        ref={box}
+        className="call-captions"
+        aria-label={t("call.captions")}
+        aria-live="polite"
+        onScroll={(e) => {
+          pinned.current = nearBottom(e.currentTarget, CAPTIONS_END_PX);
+        }}
+      >
+        {captions.map((c) => {
+          const who = parseCallIdentity(c.speaker);
+          if (!who) return null;
+          const mine = who.kind === "person" && who.id === me;
+          const whoName = name(who.kind, who.id);
+          // Bars, not a loader, while the words are on their way: nothing is loading, someone is speaking.
+          const waiting = captionWaiting(c);
+          return (
+            <p
+              key={c.id}
+              className="call-captions__line ac-iconline"
+              data-final={c.final || undefined}
+              data-pending={waiting || undefined}
+            >
+              <ActorAvatar actor={{ type: who.kind, id: who.id }} name={whoName} size="xs" />
+              <span className="call-captions__words">
+                <b>{mine ? t("call.you") : <CallName kind={who.kind} id={who.id} />}</b>
+                {waiting ? (
+                  <>
+                    <VoiceBars />
+                    <span className="ac-visually-hidden">
+                      {mine ? t("call.captionPending") : t("call.captionPendingOf", { name: whoName })}
+                    </span>
+                  </>
+                ) : (
+                  ` ${c.text}`
+                )}
+              </span>
+            </p>
+          );
+        })}
+      </ScrollArea>
+    </div>
   );
 }
 
@@ -455,8 +490,25 @@ const TILE_MIN = 160;
 /**
  * The call's tiles as big as the stage allows: as many columns of 16:9 tiles as make them biggest, centred, growing with
  * the window. A phone-wide stage has square tiles, the most relevant first, and a "+N" tile that opens who is in it.
+ * `strip`: under an agent's live work, or with one of them as the stage's `main` tile, a row of small ones (face, name,
+ * ring and hand, no chip).
+ *
+ * One list in one box for all of it: the main tile leaves the row by its place alone (calls.css). A tile drawn anew
+ * would open its camera or its agent's screen again, seconds of a face each time it moves.
  */
-function CallGrid({ channelId, onMore, plain }: { channelId: string; onMore?: () => void; plain: boolean }) {
+function CallTiles({
+  channelId,
+  onMore,
+  plain,
+  strip,
+  main,
+}: {
+  channelId: string;
+  onMore?: () => void;
+  plain: boolean;
+  strip: boolean;
+  main: string | null;
+}) {
   const { t } = useTranslation();
   const name = useCallName();
   const { members, joining } = useStageMembers(channelId);
@@ -464,26 +516,23 @@ function CallGrid({ channelId, onMore, plain }: { channelId: string; onMore?: ()
   const meId = useOrg().me.user.id;
   const me = `u:${meId}`;
   const back = useVoiceBackOn();
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLElement>(null);
   const [room, setRoom] = useState<{ width: number; height: number; gap: number } | null>(null);
   useLayoutEffect(() => {
     const el = box.current;
-    if (!el) return;
-    const measure = () => {
-      const cs = getComputedStyle(el);
-      const px = (v: string) => Number.parseFloat(v) || 0;
+    if (!el || strip) return;
+    const measure = () =>
       setRoom({
-        width: el.clientWidth - px(cs.paddingLeft) - px(cs.paddingRight),
-        height: el.clientHeight - px(cs.paddingTop) - px(cs.paddingBottom),
-        gap: px(cs.columnGap),
+        width: el.clientWidth,
+        height: el.clientHeight,
+        gap: Number.parseFloat(getComputedStyle(el).columnGap) || 0,
       });
-    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
-  const narrow = room !== null && room.width > 0 && room.width < NARROW_STAGE;
+  }, [strip]);
+  const narrow = !strip && room !== null && room.width > 0 && room.width < NARROW_STAGE;
   const all = narrow
     ? raisedHands(members).concat(
         speakerOrder(
@@ -498,6 +547,7 @@ function CallGrid({ channelId, onMore, plain }: { channelId: string; onMore?: ()
   const count = shown.length + (more.length ? 1 : 0);
   // Unmeasured (not laid out yet, or nowhere to lay out), the stylesheet's own columns hold.
   const fit =
+    !strip &&
     room &&
     room.width > 0 &&
     room.height > 0 &&
@@ -505,20 +555,14 @@ function CallGrid({ channelId, onMore, plain }: { channelId: string; onMore?: ()
       ? fitSquares(room, count, room.gap)
       : fitTiles(room, count, { ratio: 16 / 9, gap: room.gap, minWidth: TILE_MIN }));
   return (
-    <div
+    <section
       ref={box}
-      className="call-grid"
+      className={strip ? "call-stage__strip" : "call-grid"}
+      aria-label={strip ? t("call.work.people") : undefined}
       data-call-tiles
       data-shape={narrow ? "square" : undefined}
       data-fit={fit ? "" : undefined}
-      style={
-        fit
-          ? ({
-              gridTemplateColumns: `repeat(${fit.columns}, ${fit.width}px)`,
-              gridAutoRows: `${fit.height}px`,
-            } as CSSProperties)
-          : undefined
-      }
+      style={fit ? tileFitStyle(fit, room.gap) : undefined}
     >
       {shown.map(({ m, joining: waits }) => (
         <CallTile
@@ -528,6 +572,8 @@ function CallGrid({ channelId, onMore, plain }: { channelId: string; onMore?: ()
           joining={waits}
           voiceBackOn={back}
           plain={plain}
+          small={strip && m.identity !== main}
+          main={m.identity === main}
         />
       ))}
       {more.length > 0 && (
@@ -542,7 +588,7 @@ function CallGrid({ channelId, onMore, plain }: { channelId: string; onMore?: ()
           </Button>
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -558,36 +604,6 @@ function StageWork({ channelId, work }: { channelId: string; work: CallWork }) {
   );
 }
 
-/**
- * Under an agent's live work or a shared screen, the people in a strip of small tiles: face, name, ring and hand, no
- * chip. `except`: the one on the main tile.
- */
-function WorkStrip({ channelId, plain, except }: { channelId: string; plain: boolean; except?: string }) {
-  const { t } = useTranslation();
-  const { members, joining } = useStageMembers(channelId);
-  const me = useOrg().me.user.id;
-  const back = useVoiceBackOn();
-  return (
-    <section className="call-stage__strip" data-call-tiles aria-label={t("call.work.people")}>
-      {members
-        .filter((m) => m.identity !== except)
-        .map((m) => (
-          <CallTile
-            key={m.identity}
-            member={m}
-            me={m.kind === "person" && m.id === me}
-            voiceBackOn={back}
-            small
-            plain={plain}
-          />
-        ))}
-      {joining.map((m) => (
-        <CallTile key={m.identity} member={m} joining voiceBackOn={back} small plain={plain} />
-      ))}
-    </section>
-  );
-}
-
 /** The newest screen shared in the call (mine too), held across renders so an earlier one keeps its place. */
 function useSharedScreen(channelId: string): CallMember | null {
   const { members } = useStageMembers(channelId);
@@ -595,19 +611,6 @@ function useSharedScreen(channelId: string): CallMember | null {
   order.current = screenOrder(order.current, members);
   const newest = order.current.at(-1);
   return members.find((m) => m.identity === newest) ?? null;
-}
-
-/** A shared screen or a pinned tile as the stage's main tile, as big as the room holds, the people in a strip under it. */
-function ScreenStage({ channelId, member, plain }: { channelId: string; member: CallMember; plain: boolean }) {
-  const back = useVoiceBackOn();
-  return (
-    <>
-      <div className="call-stage__main" data-call-tiles>
-        <CallTile member={member} voiceBackOn={back} plain={plain} />
-      </div>
-      <WorkStrip channelId={channelId} plain={plain} except={member.identity} />
-    </>
-  );
 }
 
 /**
@@ -631,31 +634,35 @@ export function CallStage({
   const screen = useSharedScreen(channelId);
   const { members } = useStageMembers(channelId);
   const [pinned, setPinned] = useState<string | null>(null);
+  const [stageEl, setStageEl] = useState<HTMLElement | null>(null);
   const pin = useMemo(
     () => ({ pinned, toggle: (identity: string) => setPinned((now) => (now === identity ? null : identity)) }),
     [pinned],
   );
   // Pinned and still in the call (one who left lets the stage go back to itself).
-  const main = (pinned && members.find((m) => m.identity === pinned)) || null;
+  const chosen = (pinned && members.find((m) => m.identity === pinned)) || null;
+  const shownWork = chosen ? null : work;
+  const main = chosen ?? (work ? null : screen);
   const stage = (
-    <section className="call-stage" aria-label={t("call.stage")} data-work={work && !main ? "" : undefined}>
+    <section
+      ref={setStageEl}
+      className="call-stage"
+      aria-label={t("call.stage")}
+      data-work={shownWork ? "" : undefined}
+    >
       <CallDrop />
       {controls && <MicTroubleNotice />}
-      <div className="call-stage__room">
-        {main ? (
-          <ScreenStage channelId={channelId} member={main} plain={!controls} />
-        ) : work ? (
-          <>
-            <StageWork channelId={channelId} work={work} />
-            <WorkStrip channelId={channelId} plain={!controls} />
-          </>
-        ) : screen ? (
-          <ScreenStage channelId={channelId} member={screen} plain={!controls} />
-        ) : (
-          <CallGrid channelId={channelId} onMore={onMore} plain={!controls} />
-        )}
+      <div className="call-stage__room" data-main={main ? "" : undefined}>
+        {shownWork && <StageWork channelId={channelId} work={shownWork} />}
+        <CallTiles
+          channelId={channelId}
+          onMore={onMore}
+          plain={!controls}
+          strip={Boolean(main ?? shownWork)}
+          main={main?.identity ?? null}
+        />
       </div>
-      <CallCaptions />
+      <CallCaptions stage={controls ? stageEl : null} />
       {controls && <CallControls />}
     </section>
   );
