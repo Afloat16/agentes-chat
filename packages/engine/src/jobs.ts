@@ -1546,7 +1546,7 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
       await deliverPush(
         { db: deps.db, push: deps.push, webPush: deps.webPush, presence: deps.presence, server: deps.pushServer },
         String(job.payload.notificationId),
-        { held: job.payload.held === true },
+        { held: job.payload.held === true, ring: Number(job.payload.ring) || 0 },
       );
     },
     // The Live Activity of a person's agents at work, on their iPhones (ADR 0210): sent when what it shows changed.

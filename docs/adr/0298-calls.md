@@ -43,12 +43,15 @@ its other people (`call.ringing` on their own topic, a `call_incoming` notificat
 brings that agent in.
 
 **Inviting people.** Invite in a call (`POST …/calls/{id}/people`) rings a person the same way, on every device of
-theirs: the ring dialog and its sound on the web; in the desktop app a notification whose icon keeps calling until
-they come; a push on Android's calls channel, and on an iPhone one whose buttons are Decline and Answer. Only someone
-who may be in the conversation rings: a DM's own people, a channel's members, or someone the caller may add to the
-channel (its creator or an admin), who is added first (else 403 `call.person_not_member`). Someone who declined or
-missed it can be rung again, each ring with its own 45 s. The phone's native call screens (the system's incoming
-call UI and call list) are not used yet: they need a VoIP push token per device.
+theirs: the ring dialog and its sound on the web; in the desktop app a notification whose icon keeps calling until they
+come; a push on Android's calls channel, and on an iPhone one whose buttons are Decline and Answer. A push sounds and
+vibrates once, so phones get it again every 5 s (`RING_AGAIN_MS`), each replacing the last, until someone answers,
+declines or the ring is over anywhere; a browser gets it once. It is kept for a device that is away only until the ring
+ends (`ttlSeconds`, which the push relay passes on). The open phone app vibrates and sounds for as long as its ring
+screen is up. Only someone who may be in the conversation rings: a DM's own people, a channel's members, or someone the
+caller may add to the channel (its creator or an admin), who is added first (else 403 `call.person_not_member`). Someone
+who declined or missed it can be rung again, each ring with its own 45 s. The phone's native call screens (the system's
+incoming call UI and call list) are not used yet: they need a VoIP push token per device.
 
 **Agents.** Bringing an agent into a call follows the rules of talking to it there: its audience, `talk_to_agents`,
 and `dm_agents` in a DM. An agent that isn't in the channel joins it only for someone who may place it there (else

@@ -45,20 +45,23 @@ export const FCM_CONCURRENCY = 10;
  * A push from someone (`from`, ADR 0071, addendum of 2026-12-10) carries them as JSON in `sender`: the app presents it
  * as a conversation with their face (modules/push-faces). Never a key FCM reserves (`from`, `notification`,
  * `message_type`, `google.*`, `gcm.*`): FCM refuses the whole message with a 400. A call that rings (`ring`) goes on
- * the app's calls channel.
+ * the app's calls channel, shown under its notification's id (`tag`, as expo-notifications reads it): the next push of
+ * that ring replaces it instead of adding a line.
  */
 export function fcmMessage(m: PushMessage) {
   const from = m.from ? pushFromOf(m.from) : null;
+  const tag = m.ring && typeof m.data.notificationId === "string" ? m.data.notificationId : null;
   return {
     message: {
       token: m.to,
-      android: { priority: m.priority === "high" ? "HIGH" : "NORMAL", ttl: `${FCM_TTL_SECONDS}s` },
+      android: { priority: m.priority === "high" ? "HIGH" : "NORMAL", ttl: `${m.ttlSeconds ?? FCM_TTL_SECONDS}s` },
       data: {
         title: m.title,
         message: m.body,
         body: JSON.stringify(m.data),
         channelId: m.ring ? FCM_CALLS_CHANNEL : FCM_ANDROID_CHANNEL,
         sound: "default",
+        ...(tag ? { tag } : {}),
         ...(from ? { sender: JSON.stringify(from) } : {}),
       },
     },

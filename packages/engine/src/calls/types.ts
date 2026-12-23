@@ -266,6 +266,9 @@ export type VoiceRecordingEvent =
       reason: "no_start" | "recorder" | "upload" | "disk";
     };
 
+/** How long a call rings on the people it rings before it counts as missed. */
+export const RING_MS = 45_000;
+
 /** The phone app's first release that joins calls through the forwarding unit (`room-sfu.ts`): older ones can't join. */
 const PHONE_CALLS_SINCE = "0.1.30";
 

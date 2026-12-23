@@ -10,7 +10,7 @@ import { ConversationSeat, useSeatFor } from "@agenteschat/client/lib/seat-conte
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Linking, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, View } from "react-native";
+import { Linking, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Vibration, View } from "react-native";
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -21,19 +21,9 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LivePause } from "@/agent/live";
+import { INACTIVE_GRACE_MS, useAppActive } from "@/lib/useAppActive";
 import { useOrg } from "@/providers/org";
-import {
-  Button,
-  haptics,
-  IconButton,
-  Notice,
-  SheetSurface,
-  Text,
-  useReducedMotion,
-  useTheme,
-  useToast,
-  weights,
-} from "@/ui";
+import { Button, IconButton, Notice, SheetSurface, Text, useReducedMotion, useTheme, useToast, weights } from "@/ui";
 import { goBack, router } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
 import { SHEET_TOP } from "@/ui/Sheet";
@@ -152,12 +142,20 @@ function Ring({ call, meId, answer }: { call: CallView; meId: string; answer: bo
     answered.current = true;
     void join(call.id, call.channelId);
   }, [answer, join, call.id, call.channelId]);
+  const busy = pending || declining;
+  // Away, the call's end can't reach this screen, and Android goes on with the vibration by itself: the repeated push
+  // rings meanwhile.
+  const rings = useAppActive(INACTIVE_GRACE_MS) && !busy;
   useEffect(() => {
+    if (!rings) return;
     playSound("ring");
-    haptics.warning();
+    Vibration.vibrate(RING_VIBRATION, true);
     const ring = setInterval(() => playSound("ring"), RING_EVERY_MS);
-    return () => clearInterval(ring);
-  }, []);
+    return () => {
+      clearInterval(ring);
+      Vibration.cancel();
+    };
+  }, [rings]);
   const decline = async () => {
     setDeclining(true);
     try {
@@ -169,7 +167,6 @@ function Ring({ call, meId, answer }: { call: CallView; meId: string; answer: bo
       setDeclining(false);
     }
   };
-  const busy = pending || declining;
   return (
     <SheetSurface>
       <View style={styles.centre}>
@@ -206,6 +203,11 @@ function Ring({ call, meId, answer }: { call: CallView; meId: string; answer: bo
 }
 
 const RING_FACE = 120;
+/**
+ * A second on, a second off, over and over. An iPhone reads every number as a wait before its own fixed buzz, so the
+ * same pattern buzzes there once a second.
+ */
+const RING_VIBRATION = [0, 1000, 1000];
 
 /**
  * The caller's face with rings going out from it, as the web's ring dialog; still with reduced motion. The rings take

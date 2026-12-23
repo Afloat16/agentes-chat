@@ -102,6 +102,8 @@ export const phone = {
   /** The system refuses to copy. */
   refusesCopy: false,
   said: [] as string[],
+  /** It vibrates over and over until told to stop. */
+  vibrating: false,
   back: 0,
   /** The section's sheet goes when it is flicked down (`dismissible`); one that doesn't hears of it. */
   flicks: true,
@@ -193,6 +195,7 @@ export function resetPhone() {
     copied: [],
     refusesCopy: false,
     said: [],
+    vibrating: false,
     back: 0,
     flicks: true,
     noSheets: false,
@@ -519,6 +522,14 @@ standIn("react-native", () => ({
     addEventListener: listener,
   }),
   Share: { share: async (what: unknown) => void phone.opened.push(what) },
+  Vibration: only("Vibration", {
+    vibrate: (_pattern: number | number[], repeat = false) => {
+      phone.vibrating = repeat;
+    },
+    cancel: () => {
+      phone.vibrating = false;
+    },
+  }),
   // Closing it leaves the field it was open on.
   Keyboard: only("Keyboard", {
     dismiss: () => {
