@@ -53,6 +53,7 @@ import { homeWidgets } from "../home-widgets/store";
 import { boardHref, routineHref } from "../links/logic";
 import { useFailed } from "../routines/hooks";
 import { useDirectory, useOrgId, useOwnsAgent, usePullRefresh } from "../shared/hooks";
+import { useKeptText } from "../shared/kept-text";
 import { FocusLive, goBack, PushedHeader, successHaptic } from "../shared/parts";
 import { useCustomHandlers } from "./custom-actions";
 import { useAgentLook, useWidgetAiWay, useWidgetMode, useWidgetWords } from "./hooks";
@@ -456,23 +457,18 @@ function AskChange({ widget: w, name }: { widget: WidgetDetail; name: string }) 
   const toast = useToast();
   const failed = useFailed();
   const ask = useAskWidgetChange(orgId);
-  const [text, setText] = useState("");
+  const { text, write: setText } = useKeptText(`widget-ask:${w.id}`);
   // Android: the bar's height as last laid out, which the snackbar keeps over.
   const [height, setHeight] = useState(0);
   const send = () => {
     const words = text.trim();
     if (!words || ask.isPending) return;
-    ask.mutate(
-      { widgetId: w.id, text: words },
-      {
-        onSuccess: () => {
-          successHaptic();
-          setText("");
-          toast({ title: t("widgets.panel.sent", { name }), agentId: w.agentId });
-        },
-        onError: failed,
-      },
-    );
+    // Not `mutate`'s callbacks: they don't run once the screen is left, and words that went would be there again.
+    ask.mutateAsync({ widgetId: w.id, text: words }).then(() => {
+      successHaptic();
+      setText("");
+      toast({ title: t("widgets.panel.sent", { name }), agentId: w.agentId });
+    }, failed);
   };
   const ready = text.trim().length > 0 && !ask.isPending;
   return (

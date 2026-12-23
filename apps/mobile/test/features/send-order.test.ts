@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Message } from "@agenteschat/client";
 import { upsertMessage } from "@agenteschat/client/lib/timeline";
-import { buildRows, inTimeOrder } from "../../src/features/chat/logic";
+import { buildRows, dayInView, inTimeOrder } from "../../src/features/chat/logic";
 import { datedBehind } from "../../src/features/chat/send-order";
 import { message } from "./fixtures";
 
@@ -75,6 +75,8 @@ describe("what I send while my files go up", () => {
         "local-night",
       ]);
       expect(new Set(night.map((r) => r.key)).size).toBe(night.length);
+      // Alone at the top while the list scrolls, it floats today's date too.
+      expect(dayInView(night.map((item, index) => ({ index, item })).slice(-1))).toBe(noon(16, 10));
       // Two that waited: the second stands under the first, not back in the day it was said.
       const two = rows([old, today, mine("one", noon(15, 40)), mine("two", noon(15, 41))]);
       expect(two.slice(-2).map((r) => r.kind === "message" && [r.message.id, r.grouped])).toEqual([

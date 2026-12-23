@@ -260,6 +260,8 @@ export async function record() {
   await act(async () => mic().onActivate(finger));
   await pass(200);
 }
+/** The hold reached its time, and nothing else yet: the recorder is still to start. */
+export const holdMic = () => act(() => void mic().onActivate(finger));
 export async function letGo() {
   await act(async () => {
     mic().onDeactivate(finger);

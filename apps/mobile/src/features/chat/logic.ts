@@ -489,6 +489,8 @@ export type ChatRow =
       kind: "message";
       key: string;
       message: Message;
+      /** When it stands in the conversation (`placedAt`), where that isn't its own time. */
+      placed?: string;
       grouped: boolean;
       /** The next row groups under this one (with `grouped`, its place in the run: `runPosition`). */
       continued?: boolean;
@@ -596,7 +598,14 @@ export function buildRows(
     }
     const above = grouped && last?.kind === "message" ? last : undefined;
     if (above) above.continued = true;
-    rows.push({ kind: "message", key: messageKey(m), message: m, grouped, ...(above && { above: above.message }) });
+    rows.push({
+      kind: "message",
+      key: messageKey(m),
+      message: m,
+      grouped,
+      ...(at !== m.createdAt && { placed: at }),
+      ...(above && { above: above.message }),
+    });
     lastAt = at;
     lastAlone = alone;
     prev = m;
@@ -1914,7 +1923,10 @@ function textBlocks(chunk: string, out: Block[]) {
  * would re-render the whole chat during a fling).
  */
 export function dayInView(
-  rows: readonly { index: number; item: { kind: string; iso?: string; message?: Pick<Message, "createdAt"> } }[],
+  rows: readonly {
+    index: number;
+    item: { kind: string; iso?: string; placed?: string; message?: Pick<Message, "createdAt"> };
+  }[],
   prev: string | null = null,
 ): string | null {
   let first = Infinity;
@@ -1922,7 +1934,8 @@ export function dayInView(
   for (const { index, item } of rows) {
     if (index === 0) return null;
     if (index >= first) continue;
-    const iso = item.kind === "day" ? item.iso : item.kind === "message" ? item.message?.createdAt : undefined;
+    const iso =
+      item.kind === "day" ? item.iso : item.kind === "message" ? (item.placed ?? item.message?.createdAt) : undefined;
     if (!iso) continue;
     first = index;
     next = iso;

@@ -18,7 +18,18 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 import { type ReactNode, useEffect, useState } from "react";
 import * as testing from "../../../packages/ui/node_modules/@testing-library/react";
 import { createFakeApi, createFakeHttpApi, type FakeState, ORG_ID, seedState } from "../../web/test/fake-api";
-import { back, phone, pullDown, resetPhone, ScreenBar, Stacked, SystemAlerts, session, spokenActions } from "./native";
+import {
+  back,
+  phone,
+  pullDown,
+  resetPhone,
+  ScreenBar,
+  Stacked,
+  SystemAlerts,
+  session,
+  spokenActions,
+  tell,
+} from "./native";
 
 export {
   ADA_ID,
@@ -84,6 +95,9 @@ export async function agentFor(state: FakeState, id: string) {
 export async function settle(times = 4) {
   for (let i = 0; i < times; i++) await act(() => new Promise((r) => setTimeout(r, 0)));
 }
+
+/** Leaves the screen drawn: everything on it goes. */
+export const leave = () => cleanup();
 
 /** Waits for `check` to pass: for what takes real time (sealing a secret). */
 export const until = (check: () => void) => testing.waitFor(check, { timeout: 10_000 });
@@ -216,6 +230,12 @@ export async function press(target: string | RegExp | HTMLElement, { hold = 0 } 
 /** Goes back as the edge's swipe does: a form with something not saved asks first (`phone.back` counts who left). */
 export async function swipeBack() {
   await act(async () => back());
+  await settle();
+}
+
+/** Flicks the section's sheet down: it goes (`phone.back`), or stays up and asks. */
+export async function flickSheet() {
+  await act(async () => (phone.flicks ? void phone.back++ : tell("sheetDismissAttempt")));
   await settle();
 }
 

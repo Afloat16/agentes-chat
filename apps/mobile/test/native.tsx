@@ -9,6 +9,7 @@ import { plugin } from "bun";
 import { resolveHref } from "expo-router/build/link/href";
 import type { ComponentType, ReactNode, RefObject } from "react";
 import app from "../package.json";
+import { m4a } from "./m4a";
 
 // biome-ignore lint/suspicious/noExplicitAny: a native component takes whatever the app hands it
 type Any = any;
@@ -102,6 +103,8 @@ export const phone = {
   refusesCopy: false,
   said: [] as string[],
   back: 0,
+  /** The section's sheet goes when it is flicked down (`dismissible`); one that doesn't hears of it. */
+  flicks: true,
   noSheets: false,
   /** What the system's files picker hands over: none, the person closed it. */
   picks: [] as { uri: string; name: string; size?: number }[],
@@ -190,6 +193,7 @@ export function resetPhone() {
     refusesCopy: false,
     said: [],
     back: 0,
+    flicks: true,
     noSheets: false,
     picks: [],
     width: 390,
@@ -197,7 +201,7 @@ export function resetPhone() {
     params: {},
   });
   Object.assign(session, { asked: [], answer: null });
-  Object.assign(audio, { log: [], asks: 0, allowed: false, broken: false, ms: 3000 });
+  Object.assign(audio, { log: [], asks: 0, allowed: false, broken: false, on: false, ms: 3000 });
   Object.assign(chatList, { gap: 0, ready: true, moves: [], props: {}, firstEnd: 0 });
   Object.assign(now, { app: "active", focused: true, peeking: false, keyboard: false });
   keyboard.height.set(0);
@@ -741,12 +745,17 @@ export function ScreenBar() {
   ) : null;
 }
 const navigation = only("navigation", {
-  setOptions: (options: Props) => queueMicrotask(() => setBar(options)),
-  addListener: () => noop,
-  dispatch: noop,
+  setOptions: ({ dismissible, ...options }: Props) => {
+    if (dismissible !== undefined) phone.flicks = dismissible;
+    queueMicrotask(() => setBar(options));
+  },
+  addListener: (event: string, run: () => void) => hear(event, run).remove,
+  dispatch: ({ type }: { type: string }) => {
+    if (type === "DISMISS" || type === "POP_TO") phone.back++;
+  },
   goBack: router.back,
   getParent: () => undefined,
-  getState: () => ({ routes: [], index: 0 }),
+  getState: () => ({ routes: [{ key: "under", name: "under" }], index: 0 }),
   isFocused: () => true,
   canGoBack: () => true,
 });
@@ -771,12 +780,17 @@ standIn("expo-router", () => ({
   useFocusEffect: (effect: () => (() => void) | undefined) => useEffect(effect, [effect]),
   usePreventRemove: (on: boolean, ask: Hold["ask"]) => {
     const at = React.useContext(Placed)?.at ?? 0;
+    const own = useRef<Hold | null>(null);
     useEffect(() => {
       if (!on) return;
       const hold = { at, ask };
+      own.current = hold;
       holds.add(hold);
       return () => void holds.delete(hold);
     });
+    return () => {
+      if (own.current) holds.delete(own.current);
+    };
   },
   Redirect: ({ href }: Props) => {
     useEffect(() => router.replace(href), [href]);
@@ -1361,15 +1375,30 @@ function LegendList({ ref, refScrollView: _s, ...props }: Props) {
 }
 standIn("@legendapp/list/keyboard", () => ({ KeyboardAwareLegendList: LegendList }));
 
+standIn("react-native-pager-view", () => ({
+  default: class PagerView extends React.Component<Props> {
+    setPage = noop;
+    setPageWithoutAnimation = noop;
+    override render() {
+      return <div>{this.props.children}</div>;
+    }
+  },
+}));
+standIn("expo-screen-orientation", () => ({
+  OrientationLock: { DEFAULT: 0, PORTRAIT_UP: 3, LANDSCAPE: 5 },
+  lockAsync: async () => {},
+}));
+/** A web page inside the app: nothing of it runs here. */
+standIn("react-native-webview", () => ({ WebView: ({ ref: _, ...p }: Props) => <div ref={useNative(null, p)} /> }));
 standIn("expo-router/native-tabs", () => ({ NativeTabs: ({ children }: Props) => <>{children}</> }));
 /** A permission the person was never asked for. */
 const unasked = async () => ({ status: "undetermined", granted: false, canAskAgain: true });
 /**
  * The microphone and the speaker. `log`, in order: each way the app set its audio session up, and what the recorder and
  * the speaker did. `asks`: how often it asked whether it may record; `allowed`: it may. `broken`: the recorder won't
- * start. A take has recorded `ms` as soon as it runs.
+ * start. `on`: it records now. A take has recorded `ms` as soon as it runs.
  */
-export const audio = { log: [] as unknown[], asks: 0, allowed: false, broken: false, ms: 3000 };
+export const audio = { log: [] as unknown[], asks: 0, allowed: false, broken: false, on: false, ms: 3000 };
 const micAsked = async () => {
   audio.asks++;
   return { ...(await unasked()), granted: audio.allowed };
@@ -1395,16 +1424,19 @@ class AudioRecorder {
   };
   record = () => {
     if (!this.ready) throw new Error("not prepared");
-    this.on = true;
+    this.on = audio.on = true;
     this.uri = `cache/take-${crypto.randomUUID()}.m4a`;
-    files.set(this.uri, "sound");
+    files.set(this.uri, String.fromCharCode(...m4a([3], 1)));
     audio.log.push("records");
   };
   stop = async () => {
-    this.on = false;
+    this.on = audio.on = false;
     this.ready = false;
   };
-  release = noop;
+  release = () => {
+    this.on = audio.on = false;
+    this.ready = false;
+  };
 }
 standIn("expo-audio", () => ({
   RecordingPresets: { HIGH_QUALITY: {} },
@@ -1456,9 +1488,10 @@ class File {
   get size() {
     return files.get(this.uri)?.length ?? 0;
   }
-  write = (text: string) => void files.set(this.uri, String(text));
+  write = (what: string | Uint8Array) =>
+    void files.set(this.uri, typeof what === "string" ? what : String.fromCharCode(...what));
   textSync = () => files.get(this.uri) ?? "";
-  bytes = async () => new TextEncoder().encode(files.get(this.uri));
+  bytes = async () => Uint8Array.from(this.textSync(), (letter) => letter.charCodeAt(0));
   delete = () => void files.delete(this.uri);
   moveSync = (to: File) => {
     files.set(to.uri, this.textSync());

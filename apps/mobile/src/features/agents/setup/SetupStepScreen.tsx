@@ -653,15 +653,16 @@ function HowStep({ agent }: { agent: Agent }) {
   const picksModel = onApi && (manages || owns(agent));
   const [instructions, setInstructions] = useState(agent.instructions);
   const [budget, setBudget] = useState(agent.monthlyBudgetUsd == null ? "" : String(agent.monthlyBudgetUsd));
-  const { busy, run } = useStepSave(agent, "how", instructions !== agent.instructions);
   const typed = budget.trim().replace(",", ".");
   const amount = typed === "" ? null : Number(typed);
   const budgetOk = amount === null || (Number.isFinite(amount) && amount >= 0);
+  const newBudget = seesBudget && amount !== (agent.monthlyBudgetUsd ?? null);
+  const { busy, run } = useStepSave(agent, "how", instructions !== agent.instructions || newBudget);
   const save = () =>
     run(async () => {
       const patch: Parameters<typeof update.mutateAsync>[0] = {};
       if (instructions !== agent.instructions) patch.instructions = instructions;
-      if (seesBudget && amount !== (agent.monthlyBudgetUsd ?? null)) patch.monthlyBudgetUsd = amount;
+      if (newBudget) patch.monthlyBudgetUsd = amount;
       if (Object.keys(patch).length > 0) await update.mutateAsync(patch);
     });
   return (

@@ -33,7 +33,7 @@ import { can } from "@agenteschat/client/lib/permissions";
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { breaksAfterSlashes } from "@agenteschat/client/lib/text";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
-import { useLocalSearchParams, usePreventRemove } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Share, StyleSheet, TextInput, type TextInputInstance, View } from "react-native";
@@ -60,6 +60,7 @@ import { router } from "@/ui/navigation";
 import { Note, usePlanHold } from "../ai/parts";
 import { Page } from "../me/parts";
 import { Gap } from "../settings/parts";
+import { useHoldScreen } from "../shared/hold-screen";
 import { useColors, useMeId } from "../shared/hooks";
 import { copyText, errorHaptic, goBack, successHaptic } from "../shared/parts";
 import { overLimit } from "../shared/TextArea";
@@ -195,7 +196,7 @@ function InviteForm({ family }: { family: boolean }) {
   const sending = inviteMany.isPending || make.isPending;
   // While it sends, nothing goes back from under it; a finished send goes back itself, before the screen has seen it end.
   const leaving = useRef(false);
-  usePreventRemove(sending, ({ repeat }) => {
+  useHoldScreen(sending, ({ repeat }) => {
     if (leaving.current) repeat();
   });
 

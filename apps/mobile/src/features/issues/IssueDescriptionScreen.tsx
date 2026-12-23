@@ -1,6 +1,5 @@
 import { type Issue, useIssue, useIssueAction } from "@agenteschat/client";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
-import { usePreventRemove } from "expo-router";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Keyboard, StyleSheet, TextInput, type TextInputInstance, View } from "react-native";
@@ -9,6 +8,7 @@ import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Locked, SCREEN_X, SkeletonList, useToast } from "@/ui";
 import { useFailed } from "../routines/hooks";
+import { useHoldScreen } from "../shared/hold-screen";
 import { useColors, useOrgId } from "../shared/hooks";
 import { goBack, PushedHeader, successHaptic, tapHaptic } from "../shared/parts";
 import { MarkdownBar, type Sel } from "../wiki/MarkdownBar";
@@ -49,7 +49,7 @@ function Writer({ issue: i }: { issue: Issue }) {
   const input = useRef<TextInputInstance>(null);
   const dirty = body.trim() !== i.description.trim();
 
-  usePreventRemove(dirty && !action.isPending, ({ repeat }) => {
+  useHoldScreen(dirty && !action.isPending, ({ repeat }) => {
     if (leaving.current) return repeat();
     Alert.alert(t("mobile.wiki.discardTitle"), t("mobile.wiki.discardText"), [
       { text: t("mobile.wiki.keepWriting"), style: "cancel" },

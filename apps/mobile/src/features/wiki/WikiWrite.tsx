@@ -12,7 +12,6 @@ import { type AudienceChoice, EVERYONE } from "@agenteschat/client/lib/who-sees"
 import { wikiQuery } from "@agenteschat/client/lib/wiki";
 import { diffLines } from "@agenteschat/ui/diff";
 import { useQueryClient } from "@tanstack/react-query";
-import { usePreventRemove } from "expo-router";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -52,6 +51,7 @@ import { SheetHeader } from "../new/parts";
 import { useFailed } from "../routines/hooks";
 import { NEXT_FIELD } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
+import { useHoldScreen } from "../shared/hold-screen";
 import { useColors, useOrgId } from "../shared/hooks";
 import { goBack, MONO, PushedHeader, successHaptic, Tile, tapHaptic } from "../shared/parts";
 import { useWhoSeesDraft, WhoSeesRows } from "../shared/WhoSees";
@@ -143,7 +143,7 @@ function Writer({
   const suggestions = token ? suggestPages(pages, token.query, 3) : [];
 
   // Leaving with changes asks first (back, the edge swipe, close).
-  usePreventRemove(dirty, ({ repeat }) => {
+  useHoldScreen(dirty, ({ repeat }) => {
     if (leaving.current) return repeat();
     Alert.alert(t("mobile.wiki.discardTitle"), t("mobile.wiki.discardText"), [
       { text: t("mobile.wiki.keepWriting"), style: "cancel" },

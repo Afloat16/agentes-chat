@@ -32,6 +32,7 @@ import { callRecordingOf } from "../calls/recording";
 import { Face } from "../shared/Face";
 import { useOrgId, useWhen } from "../shared/hooks";
 import { AgentTalkCard } from "./AgentTalkCard";
+import { useRowGrows } from "./ClippedMessage";
 import { ConsultPairRow } from "./ConsultGroup";
 import { keepOpen, keptOpen } from "./kept-sizes";
 import { eventLineOf, eventRowFrame, talkMentionHref } from "./logic";
@@ -69,6 +70,7 @@ export const EventLine = memo(function EventLine({
   const when = useWhen();
   const keep = `event:${message.id}`;
   const [open, setOpen] = useState(() => keptOpen(keep));
+  const grows = useRowGrows();
   const syncLayout = useSyncLayout();
   // What the workspace posts itself (a call's recap, the voice time used up): no sender, whoever it is stored as.
   if (isSystemLine(message.meta)) return <SystemLine message={message} gap={gap} canWrite={canWrite} />;
@@ -139,6 +141,7 @@ export const EventLine = memo(function EventLine({
         label: open ? t("chat.notice.hide") : t("chat.notice.show"),
         expanded: open,
         onPress: () => {
+          grows?.(!open);
           keepOpen(keep, !open);
           setOpen(!open);
           // Measure the new height in the same update, before the footer can cover the next event.

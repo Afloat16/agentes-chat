@@ -141,7 +141,14 @@ import {
   useNewAgent,
 } from "./new-agent-flow";
 import { RoleInput } from "./RoleInput";
-import { agentImportNow, closeAgentImport, openAgentImport, resetAgentImport, useAgentImport } from "./useAgentImport";
+import {
+  agentImportNow,
+  closeAgentImport,
+  finishAgentImport,
+  openAgentImport,
+  resetAgentImport,
+  useAgentImport,
+} from "./useAgentImport";
 
 const NEW_AGENT = { kind: "newAgent" } as const;
 /** The server keeps at most this many apps in a new agent's setup (`SETUP_APPS_MAX`, ADR 0164). */
@@ -1324,6 +1331,7 @@ export function NewAgentImportPreviewScreen() {
       const counts = reportCounts(report, imp.picks.length);
       // Under Criar agente: its screens go too, without asking.
       finishNewAgent();
+      finishAgentImport();
       successHaptic();
       const first = report.find((i) => i.kind === "agent" && i.targetId === ids[0]);
       toast({

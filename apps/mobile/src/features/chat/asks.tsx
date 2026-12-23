@@ -101,6 +101,7 @@ import {
   secretRequestOf,
   timerDelay,
 } from "./ask-store";
+import { useRowGrows } from "./ClippedMessage";
 import { LineStop } from "./LiveRows";
 import {
   approvalIdOf,
@@ -678,8 +679,10 @@ export function AskCard({
   const slot = useRef<ComponentRef<typeof View>>(null);
   const [openHere, setOpen] = useState(false);
   const open = well?.more?.open ?? openHere;
+  const grows = useRowGrows();
   const toggle = () => {
     tapHaptic();
+    grows?.(!open);
     if (well?.more?.onToggle) well.more.onToggle();
     else setOpen((o) => !o);
   };
@@ -786,6 +789,7 @@ export function AskCard({
       label={t("choices.fold")}
       onPress={() => {
         tapHaptic();
+        grows?.(false);
         setUnfolded(false);
       }}
     />
@@ -946,6 +950,7 @@ export function AskCard({
           <Pressable
             onPress={() => {
               tapHaptic();
+              grows?.(true);
               setUnfolded(true);
             }}
             accessibilityRole="button"

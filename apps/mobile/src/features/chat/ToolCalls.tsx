@@ -79,6 +79,7 @@ import { ConnectorIcon, IconTile } from "../connectors/ConnectorIcon";
 import { useColors, useOrgId } from "../shared/hooks";
 import { MONO, tapHaptic } from "../shared/parts";
 import { AccountSwitchLine } from "./AccountRef";
+import { useRowGrows } from "./ClippedMessage";
 import { CodeCard } from "./CodeCard";
 import { keepOpen, keptOpen } from "./kept-sizes";
 import { CHAT_TEXT_MAX_SCALE } from "./logic";
@@ -488,6 +489,7 @@ function Line({
   const c = useColors();
   const reduced = useReducedMotion();
   const [open, setOpen] = useState(() => line.defaultOpen === true || keptOpen(keep));
+  const grows = useRowGrows();
   // Open while it runs (its code), it folds when the call ends; a tap opens it again.
   const running = useRef(line.state === "run");
   useEffect(() => {
@@ -538,6 +540,7 @@ function Line({
         <Pressable
           onPress={() => {
             tapHaptic();
+            grows?.(!open);
             setOpen(!open);
             keepOpen(keep, !open);
             onToggle?.(!open);

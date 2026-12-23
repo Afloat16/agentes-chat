@@ -1,9 +1,21 @@
 import { expect, test } from "bun:test";
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { act } from "../../../../packages/ui/node_modules/@testing-library/react";
-import { letGo, message, openChat, pass, record, touchMic, voiceUploads, withVoice } from "../chat";
-import { audio } from "../native";
-import { controls, press, seedState, words } from "../render";
+import {
+  holdMic,
+  letGo,
+  lockTake,
+  message,
+  moveTo,
+  openChat,
+  pass,
+  record,
+  touchMic,
+  voiceUploads,
+  withVoice,
+} from "../chat";
+import { audio, given, styleOf } from "../native";
+import { controls, leave, press, pressable, seedState, words } from "../render";
 
 const { noteLaunched } = await import("../../src/lib/after-launch");
 const { useSounds } = await import("../../src/lib/sounds");
@@ -99,4 +111,122 @@ test("a recorder that won't start says so, and the sound goes back to the app", 
   await record();
   expect(words()).toContain("Couldn't open the microphone. Try again.");
   expect(audio.log.at(-1)).toEqual(BEEPS);
+});
+
+/** A take left recording, then paused at `ms`. */
+async function pauseAt(ms: number) {
+  await withVoice();
+  audio.ms = ms;
+  await record();
+  await lockTake();
+  await press("Pause");
+  await pass();
+}
+
+test("a paused recording goes on, and what is heard and sent is the whole of it", async () => {
+  await pauseAt(3000);
+  const sent = voiceUploads();
+  // Listened to first: going on stops it.
+  await press("Listen to your recording");
+  await pass();
+  since();
+  await press("Keep recording");
+  await pass(200);
+  expect(since()).toEqual([RECORDS, "ready", "records"]);
+  expect(controls()).not.toContain("Stop");
+  await press("Pause");
+  await pass();
+  expect(words()).toContain("0:06");
+  since();
+  await press("Listen to your recording");
+  await pass();
+  expect(since()).toEqual([PLAYS, expect.stringMatching(/^plays voice-/)]);
+  await press("Keep recording");
+  await pass(200);
+  await press("Send");
+  await pass(200);
+  expect(sent.map((take) => take.durationMs)).toEqual(["9000"]);
+});
+
+test("a paused recording whose microphone won't open says so and stays; deleted as it starts, nothing records", async () => {
+  await pauseAt(3000);
+  audio.broken = true;
+  await press("Keep recording");
+  await pass(200);
+  expect(words()).toContain("Couldn't open the microphone. Try again.");
+  expect(controls()).toContain("Listen to your recording");
+  audio.broken = false;
+  await act(async () => {
+    pressable("Keep recording")?.click();
+    pressable("Delete recording")?.click();
+  });
+  await pass(400);
+  expect(audio.on).toBe(false);
+  expect(controls()).toContain("Hold to record");
+  expect(controls()).not.toContain("Delete recording");
+});
+
+/** What opens the microphone: what comes before, the press itself (the recorder is still to start), and what the bar holds without it. */
+const OPENS: [string, () => Promise<unknown>, () => void, string][] = [
+  ["a hold", () => withVoice().then(touchMic), holdMic, "Hold to record"],
+  [
+    "going on with a paused recording",
+    () => pauseAt(3000),
+    () => act(() => pressable("Keep recording")?.click()),
+    "Listen to your recording",
+  ],
+];
+test.each(OPENS)(
+  "%s, and the conversation left before the microphone opens: it never does",
+  async (_, before, open) => {
+    await before();
+    since();
+    open();
+    leave();
+    await pass(400);
+    const after = since();
+    expect(after).not.toContain("records");
+    // Nor a recorder made for nobody, and the app's sounds have the session back.
+    expect(after).not.toContain("recorder made");
+    expect(after.at(-1)).toEqual(BEEPS);
+  },
+);
+test.each(OPENS)(
+  "%s, and the app put away before the microphone opens: it never does",
+  async (_, before, open, back) => {
+    await before();
+    since();
+    open();
+    await moveTo({ app: "background" });
+    await pass(400);
+    expect(since()).not.toContain("records");
+    await moveTo({ app: "active" });
+    expect(controls()).toContain(back);
+  },
+);
+
+test("on a 320-point screen a paused recording's bar holds its longest time, each control its finger's room", async () => {
+  await pauseAt(299_000);
+  await press("Listen to your recording");
+  await pass();
+  const place = (name: string) => pressable(name)?.parentElement as Element;
+  const bar = place("Delete recording").parentElement as Element;
+  expect(bar.textContent).toBe("0:00 / 4:59");
+  const parts = [...bar.children].filter((part) => !part.textContent);
+  const fixed = parts.reduce((sum, part) => sum + ((styleOf(part).width as number | undefined) ?? 0), 0);
+  // Out of the wave: the composer's sides, the bar's own, and the time's 11 letters, under 9 wide at the text's largest.
+  expect(320 - 2 * 16 - 2 * 8 - fixed - 11 * 9).toBeGreaterThanOrEqual(24);
+  for (const name of ["Stop", "Keep recording", "Delete recording"]) {
+    const { hitSlop } = given.get(place(name)) as { hitSlop: Record<string, number> };
+    const { width, height } = styleOf(place(name)) as Record<string, number>;
+    expect(width + hitSlop.left + hitSlop.right).toBeGreaterThanOrEqual(44);
+    expect(height + hitSlop.top + hitSlop.bottom).toBeGreaterThanOrEqual(44);
+  }
+  // Recorded as long as one goes: nothing left to go on with.
+  audio.ms = 300_000;
+  await press("Keep recording");
+  await pass(200);
+  await pass(200);
+  expect(controls()).toContain("Listen to your recording");
+  expect(controls()).not.toContain("Keep recording");
 });

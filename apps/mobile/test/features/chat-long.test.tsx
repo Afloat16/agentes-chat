@@ -1,9 +1,25 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import type { Message, MissionReview, Proposal } from "@agenteschat/client";
 import { LONG_MESSAGE, shownWhole } from "@agenteschat/client/lib/message-length";
+import { act } from "../../../../packages/ui/node_modules/@testing-library/react";
 import { withChatPrefs } from "../../../web/test/fake-api";
-import { above, live, message, openChat, roomOf, settleAt } from "../chat";
+import { above, live, message, openChat, pass, roomOf, settleAt } from "../chat";
 import { chatList, given, styleOf } from "../native";
-import { ADA_ID, ATLAS_ID, controls, ENG_ID, on, phone, press, seedState, show, toPress, words } from "../render";
+import {
+  ADA_ID,
+  ATLAS_ID,
+  controls,
+  ENG_ID,
+  ORG_ID,
+  on,
+  phone,
+  press,
+  seedState,
+  show,
+  toPress,
+  words,
+} from "../render";
+import { approval } from "./fixtures";
 
 const { SpecBlock } = await import("../../src/features/blocks/SpecBlock");
 const { INLINE_HEIGHT } = await import("../../src/features/blocks/logic");
@@ -174,5 +190,237 @@ describe("a live block taller than its card", () => {
     await block("b-9", true);
     expect(roomOf(parts())).toBe(Infinity);
     expect(settleAt(parts(), 900)).toBe(900);
+  });
+});
+
+describe("what a press opens in the last message", () => {
+  const follows = () => chatList.props.maintainScrollAtEnd !== false;
+  /** Opens a conversation that ends with a block. */
+  const withBlock = async (content: Record<string, unknown>) => {
+    const state = seedState();
+    state.messages = [];
+    await openChat({
+      state,
+      server: async (api) => {
+        const made = api.artifacts.create(ORG_ID, {
+          title: "Prices",
+          channelId: ENG_ID,
+          content: { kind: "block", subtitle: "", ...content } as never,
+        });
+        const { id } = await made;
+        state.messages.push(
+          message({ author: { type: "agent", id: ADA_ID }, meta: { artifacts: [{ id, version: 1 }] } }),
+        );
+      },
+    });
+  };
+
+  test("an agent's page grows down from where it was opened, the list not following its end", async () => {
+    await withBlock({ html: "<p>hi</p>" });
+    expect(follows()).toBe(true);
+    await press("Open block");
+    expect(follows()).toBe(false);
+  });
+
+  test("so does that page, cut at its card's height, once the reader is at the end again", async () => {
+    await withBlock({ html: "<p>hi</p>" });
+    await press("Open block");
+    const page = [...document.querySelectorAll("div")].map((el) => given.get(el)).find((p) => p?.onMessage);
+    const data = JSON.stringify({ agentes: 1, type: "height", height: 900 });
+    await act(async () => {
+      page?.onMessage({ nativeEvent: { data } });
+      chatList.props.onMomentumScrollEnd();
+    });
+    expect(follows()).toBe(true);
+    await press(MORE);
+    expect(follows()).toBe(false);
+  });
+
+  test("so does a block cut at its card's height", async () => {
+    await withBlock({
+      spec: { parts: [{ type: "slider", name: "price", label: "Price", min: 50, max: 200, step: 10, value: 100 }] },
+    });
+    const parts = [...above(on().getByRole("slider"))].filter((at) => given.get(at)?.onLayout)[1] as Element;
+    settleAt(parts, 900);
+    expect(follows()).toBe(true);
+    await press(MORE);
+    expect(follows()).toBe(false);
+  });
+
+  test("so does the part a block keeps folded", async () => {
+    await withBlock({
+      spec: { parts: [{ type: "more", label: "How it adds up", parts: [{ type: "text", text: "Two plans" }] }] },
+    });
+    expect(follows()).toBe(true);
+    await press("How it adds up");
+    expect([words().includes("Two plans"), follows()]).toEqual([true, false]);
+  });
+
+  test("a routine's report opens so too, and the list follows its end again once it is closed there", async () => {
+    const state = seedState();
+    const report = message({
+      body: "three errors, one by one",
+      author: { type: "agent", id: ADA_ID },
+      meta: { notice: { kind: "routine_handoff", text: "three errors, one by one", refs: { routineName: "Errors" } } },
+    });
+    const routine = { id: "rt-1", name: "Errors", noticeId: report.id };
+    state.messages = [report, message({ author: { type: "agent", id: ADA_ID }, meta: { routine } })];
+    await openChat({ state });
+    await press(/the report/);
+    expect([words().includes("three errors, one by one"), follows()]).toEqual([true, false]);
+    await press(/report/);
+    await pass();
+    expect(follows()).toBe(true);
+  });
+
+  const at = "2026-01-05T12:00:00.000Z";
+  const calls = ["web_search", "web_fetch"].flatMap((name) => [
+    { kind: "tool_call", data: { name, toolUseId: name, input: {} }, createdAt: at },
+    { kind: "tool_result", data: { toolUseId: name, content: `what ${name} found` }, createdAt: at },
+  ]);
+  const done = { status: "approved", decidedByUserId: "u-walter", decidedAt: at, why: "The checks passed" } as const;
+  const change = {
+    id: "p1",
+    agentId: ADA_ID,
+    target: { type: "agent_instructions", agentId: ADA_ID },
+    title: "",
+    before: "",
+    after: "Answer in one line.\nNever guess a price.",
+    status: "accepted",
+    evidence: [],
+    createdAt: at,
+  };
+  const review = { id: "rv", missionId: "ms", title: "The plan", summary: "a long summary", status: "pending" };
+  const draft = {
+    name: "Nina",
+    handle: "nina",
+    role: "Sales",
+    line: "Answers the leads.",
+    instructions: "",
+    appearance: null,
+    channelIds: [],
+    access: [],
+    ai: { kind: "model" },
+    channel: "",
+    routines: [],
+    firstTask: null,
+  };
+  const card = { forUserId: "u-walter", state: "open", decidedByUserId: null, expiresAt: "2036-01-05T12:00:00.000Z" };
+  /** What a message holds, what a press on it is named, and what shows only once it is open. */
+  const OPENED: [string, Partial<Message>, string | RegExp, string][] = [
+    [
+      "a collapsed block",
+      { body: "<details><summary>The log</summary>\n\nits first line\n\n</details>" },
+      "The log",
+      "its first line",
+    ],
+    [
+      "a done reply's work",
+      {
+        id: "work",
+        agentRunId: "r-1",
+        meta: { work: { steps: 2, calls: [{ name: "web_search" }, { name: "web_fetch" }] } },
+      },
+      /^What she did/,
+      "Read",
+    ],
+    [
+      "where an agent browsed",
+      { agentRunId: "r-1", meta: { browser: { steps: [{ tool: "browser_open", detail: "example.com/prices", at }] } } },
+      /example\.com/,
+      "/prices",
+    ],
+    [
+      "an answered question",
+      { meta: { question: { id: "q1", agentId: ADA_ID, text: "Which color?", status: "answered", answer: "Blue" } } },
+      /Blue/,
+      "Which color?",
+    ],
+    ["requests decided together", { id: "asks", meta: { approvalId: "a1" } }, /^See the 2/, "Hide"],
+    [
+      "a routine's notice",
+      { meta: { notice: { kind: "routine_handoff", text: "three errors", refs: {} } } },
+      "Show",
+      "three errors",
+    ],
+    [
+      "a change to an agent's instructions",
+      { meta: { memoryUpdates: [{ action: "proposed", itemId: "p1", text: "", proposalIds: ["p1"] }] } },
+      "See the change",
+      "Never guess a price.",
+    ],
+    [
+      "an agent it proposes",
+      { meta: { actionCard: { ...card, kind: "agent_proposal", params: { draft, why: "" } } } },
+      /What Nina gets$/,
+      "Thinks through the API",
+    ],
+    [
+      "a team it proposes",
+      {
+        meta: {
+          actionCard: {
+            ...card,
+            kind: "team_proposal",
+            params: {
+              lead: "One agent.",
+              agents: [draft],
+              newChannels: [],
+              skills: [{ name: "report", title: "Weekly report", agents: [] }],
+              invite: [],
+            },
+          },
+        },
+      },
+      "See details",
+      "Weekly report",
+    ],
+    [
+      "feedback it offers to send",
+      {
+        meta: {
+          feedbackOffer: { id: "f1", forUserId: "u-walter", summary: "a bug", text: "The list jumps.", state: "open" },
+        },
+      },
+      /report/,
+      "The list jumps.",
+    ],
+    ["a mission's text", { meta: { missionReview: { id: "rv", missionId: "ms" } } }, MORE, "a long summary"],
+  ];
+  const withLast = async (held: Partial<Message>) => {
+    const state = seedState({
+      approvals: ["a1", "a2"].map((id) =>
+        approval({ id, agentId: ADA_ID, channelId: ENG_ID, messageId: "asks", ...done }),
+      ),
+      proposals: [change as unknown as Proposal],
+    });
+    state.runs.push({ id: "r-1", agentId: ADA_ID, status: "done", createdAt: at } as never);
+    state.runSteps = { "r-1": calls.map((step, seq) => ({ seq, ...step })) } as never;
+    state.messages = [message({ body: "", author: { type: "agent", id: ADA_ID }, ...held })];
+    await openChat({
+      state,
+      server: (api) => {
+        if (api.missions) api.missions.reviews = async () => [review as MissionReview];
+      },
+    });
+    for (const text of on().queryAllByText("a long summary")) settleAt(measuredPart(text), 900);
+  };
+  test.each(OPENED)("%s grows down from where it was pressed too", async (_, held, name, inside) => {
+    await withLast(held);
+    expect(follows()).toBe(true);
+    await press(name);
+    expect(words()).toContain(inside);
+    expect(follows()).toBe(false);
+  });
+
+  test("so does one step of a done reply's work, opened among the others", async () => {
+    const [, held] = OPENED.find(([what]) => what === "a done reply's work") ?? [];
+    await withLast(held ?? {});
+    await press(/^What she did/);
+    await withLast(held ?? {});
+    expect(follows()).toBe(true);
+    await press(/^Read/);
+    expect(words()).toContain("what web_fetch found");
+    expect(follows()).toBe(false);
   });
 });

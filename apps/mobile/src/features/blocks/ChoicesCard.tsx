@@ -137,6 +137,7 @@ export function ChoicesCard({ id, version }: { id: string; version?: number }) {
         title={q.question}
         placeholder={t("mobile.chat.question.placeholder")}
         submitLabel={t("mobile.app.send")}
+        keep={`choice:${id}:${d.step}`}
         initial={d.others[d.step] ?? ""}
         limit={{ max: MAX_MESSAGE_LENGTH, fix: t("mobile.choices.tooLongFix") }}
         onSubmit={(text) => {

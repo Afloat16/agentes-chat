@@ -14,6 +14,7 @@ import { type HeaderAction, SheetClose } from "@/ui/headerActions";
 import { InSectionSheet } from "@/ui/inSectionSheet";
 import { goBack, router, useLargeTitleOptions, usePushedOptions, useSideInsets } from "@/ui/navigation";
 import { useTheme } from "@/ui/theme";
+import { HoldSheet, type OnLeave } from "../shared/hold-screen";
 import {
   type DockPlace,
   isGroupedSection,
@@ -149,15 +150,55 @@ export function SectionSheetStack({
   const sheet = useNavigation();
   const latest = useRef(sheet);
   latest.current = sheet;
+  // The screens in it with something not saved (`useHoldScreen`), the one in front last: while there is one, a flick
+  // bounces back (`dismissible`) and tells the sheet, which asks each before it goes.
+  const holds = useRef<OnLeave[]>([]);
+  const letGo = useCallback((ask: OnLeave) => {
+    if (!holds.current.includes(ask)) return;
+    holds.current = holds.current.filter((held) => held !== ask);
+    if (holds.current.length === 0) latest.current.setOptions({ dismissible: true } as never);
+  }, []);
+  const hold = useCallback(
+    (ask: OnLeave) => {
+      holds.current.push(ask);
+      latest.current.setOptions({ dismissible: false } as never);
+      return () => letGo(ask);
+    },
+    [letGo],
+  );
+  const leave = useCallback(
+    (go: () => void) => {
+      const ask = holds.current.at(-1);
+      if (!ask) return go();
+      ask({
+        repeat: () => {
+          letGo(ask);
+          leave(go);
+        },
+      });
+    },
+    [letGo],
+  );
+  useEffect(
+    () =>
+      sheet.addListener("sheetDismissAttempt" as never, () =>
+        leave(() => latest.current.dispatch({ type: "DISMISS" })),
+      ),
+    [sheet, leave],
+  );
   // Held once, for as long as the sheet is mounted (let go, what waits for the sheets runs). A link that leaves it
   // closes it: back down to the navigator's base route, every sheet over it closing (TrueSheet).
   useLayoutEffect(
     () =>
-      holdSectionSheet(() => {
-        const base = latest.current.getState()?.routes[0]?.name;
-        if (base) latest.current.dispatch({ type: "POP_TO", payload: { name: base } });
-      }),
-    [],
+      holdSectionSheet((go) =>
+        leave(() =>
+          go(() => {
+            const base = latest.current.getState()?.routes[0]?.name;
+            if (base) latest.current.dispatch({ type: "POP_TO", payload: { name: base } });
+          }),
+        ),
+      ),
+    [leave],
   );
   // Set again only when the color changes.
   const shown = useRef<ColorValue | undefined>(undefined);
@@ -183,13 +224,15 @@ export function SectionSheetStack({
     [screenListeners, screenOptions, follow],
   );
   return (
-    <InSectionSheet.Provider value>
-      <Stack screenOptions={screenOptions} screenListeners={listeners as never}>
-        {children}
-      </Stack>
-      {/* Pictures and videos a screen here shows (an issue's attachments) open over it: the sheet presents over the
-          app's own lightbox. A conversation's open under the sheet, where the conversation opens. */}
-      <Lightbox />
-    </InSectionSheet.Provider>
+    <HoldSheet.Provider value={hold}>
+      <InSectionSheet.Provider value>
+        <Stack screenOptions={screenOptions} screenListeners={listeners as never}>
+          {children}
+        </Stack>
+        {/* Pictures and videos a screen here shows (an issue's attachments) open over it: the sheet presents over the
+            app's own lightbox. A conversation's open under the sheet, where the conversation opens. */}
+        <Lightbox />
+      </InSectionSheet.Provider>
+    </HoldSheet.Provider>
   );
 }

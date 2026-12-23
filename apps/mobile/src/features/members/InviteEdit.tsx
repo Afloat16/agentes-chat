@@ -14,7 +14,7 @@ import { changedLists, inviteRefusal, inviteRefusalText, type RefusedPick } from
 import { sendsEmail } from "@agenteschat/client/lib/join-requests";
 import { can } from "@agenteschat/client/lib/permissions";
 import { breaksAfterSlashes } from "@agenteschat/client/lib/text";
-import { useLocalSearchParams, usePreventRemove } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, StyleSheet, View } from "react-native";
@@ -24,6 +24,7 @@ import { Note } from "../ai/parts";
 import { RowBones } from "../roles/parts";
 import { Gap, SettingsPage } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
+import { useHoldScreen } from "../shared/hold-screen";
 import { copyText, errorHaptic, goBack, successHaptic } from "../shared/parts";
 import { EMPTY_INVITE, useDraftStart, useInviteDraft } from "./draft";
 import { openPick, useStartFields } from "./InviteFields";
@@ -102,7 +103,7 @@ export function EditLinkScreen() {
   const busy = edit.isPending || turnOff.isPending;
   // While it saves, nothing goes back from under it; a finished save goes back itself.
   const leaving = useRef(false);
-  usePreventRemove(busy, ({ repeat }) => {
+  useHoldScreen(busy, ({ repeat }) => {
     if (leaving.current) repeat();
   });
   useEffect(() => {
@@ -248,7 +249,7 @@ export function EditInvitationScreen() {
   const busy = update.isPending || resend.isPending;
   // While it saves, nothing goes back from under it; a finished save goes back itself.
   const leaving = useRef(false);
-  usePreventRemove(busy, ({ repeat }) => {
+  useHoldScreen(busy, ({ repeat }) => {
     if (leaving.current) repeat();
   });
   const expired = Boolean(inv && invitationExpired(inv) && !renewed);
