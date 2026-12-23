@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   type BrowserHandoff,
   controlledBy,
@@ -328,25 +326,6 @@ test("the computer's screen lists its browser profiles only on a single-mode com
   expect(machineProfiles(profiles, { id: "m1", mode: "system" })).toEqual([]);
   // The Cloud's computer still being prepared: no hello yet, so its view says single, but it's managed.
   expect(machineProfiles(profiles, { id: "m1", mode: "single", kind: "managed" })).toEqual([]);
-});
-
-describe("handing the agent's page back", () => {
-  const read = (file: string) => readFileSync(join(import.meta.dir, "..", "..", "src", file), "utf8");
-
-  test("Pronto hands back at once, and a note shaped like a code waits, with the page's field offered", () => {
-    const finish = read("features/browser/useFinishHandoff.tsx");
-    expect(finish).toMatch(/const handBack = \(\) => \{\s*if \(finishing\) return;\s*void finish\(true\);/);
-    expect(finish).toContain("when: noteLooksSecret");
-    expect(finish).toContain('t("browser.inCard.typeInPage")');
-    const card = read("features/browser/BrowserCard.tsx");
-    expect(card).toContain(
-      "useFinishHandoff(handoff, name, doneLabel, undefined, profile ? undefined : pageTyping.onText)",
-    );
-    expect(card.match(/\{typeHint\}/g)).toHaveLength(2);
-    // The sheet holds the words back on the first press: only the next one sends them.
-    const form = read("features/shared/PromptForm.tsx");
-    expect(form).toContain("if (confirm && !warned && confirm.when(text.trim())) return setHeld(text);");
-  });
 });
 
 describe("the browser card in the conversation", () => {

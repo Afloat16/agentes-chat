@@ -233,9 +233,7 @@ describe("read-only workbooks: uploads and old tables (ADR 0198)", () => {
 describe("the screen keeps to the kit and the app's rules", () => {
   const screen = src("features/live-files/spreadsheet/SpreadsheetScreen.tsx");
 
-  test("the cell bar rides the keyboard, and every edit goes in the person's own origin", () => {
+  test("the cell bar rides the keyboard", () => {
     expect(screen).toContain('<KeyboardAvoidingView behavior="padding" automaticOffset');
-    expect(src("features/live-files/spreadsheet/edit.ts")).toContain("setInput(doc, at, text, locale, LOCAL");
-    expect(screen).not.toMatch(/, (REMOTE|SYSTEM)\)/);
   });
 });

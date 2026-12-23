@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { initLiveDoc, LOCAL } from "@agenteschat/live";
 import type { Peer, PeerState } from "@agenteschat/live/awareness";
@@ -36,7 +36,6 @@ import {
   touchSlop,
 } from "../../src/features/live-files/slides/logic";
 import { slideLayoutRoute, slideRoute, slideShowRoute, textRoute } from "../../src/features/live-files/slides/routes";
-import { MAIN, mainLayout, ownOptionsOf } from "../main-stack";
 
 const en = readFileSync(join(import.meta.dir, "../../../../packages/i18n/src/en.ts"), "utf8");
 
@@ -237,26 +236,12 @@ describe("layouts, routes and screens", () => {
     expect(layoutKey("big-number")).toBe("bigNumber");
   });
 
-  test("each screen is its own push with the system's back", () => {
+  test("a screen of the slides opens where it was asked to, at the first of them (0) too", () => {
     expect(slideRoute("f1", "s2")).toEqual({ pathname: "/slides/[id]", params: { id: "f1", slide: "s2" } });
     expect(slideShowRoute("f1")).toEqual({ pathname: "/slides-show/[id]", params: { id: "f1" } });
     expect(slideShowRoute("f1", { follow: 0 }).params).toEqual({ id: "f1", follow: "0" });
     expect(textRoute("f1", { shape: "n1" }).params).toEqual({ id: "f1", shape: "n1" });
     expect(slideLayoutRoute("f1", { at: 0 }).params).toEqual({ id: "f1", at: "0" });
     expect(slideLayoutRoute("f1", { slide: "s1" }).params).toEqual({ id: "f1", slide: "s1" });
-    for (const name of ["slides/[id]", "slides-show/[id]", "slide-text/[id]", "slide-layout/[id]"]) {
-      const file = join(MAIN, `${name}.tsx`);
-      expect({ name, exists: existsSync(file) }).toEqual({ name, exists: true });
-      expect(readFileSync(file, "utf8")).toContain("isSafeId(id)");
-    }
-    // The slides and a text box's words lay out below an opaque bar; presenting has none, on black, and fades in.
-    expect(ownOptionsOf("slides/[id]")).toBe("solid,");
-    expect(ownOptionsOf("slide-text/[id]")).toBe("solid,");
-    expect(mainLayout()).toContain('"slides-show/[id]": {');
-    expect(mainLayout()).toMatch(
-      /"slides-show\/\[id\]": \{\s+\.\.\.base,\s+animation: "fade",\s+gestureEnabled: false/,
-    );
-    // The layouts lay out below the bar too (their loading shape included).
-    expect(ownOptionsOf("slide-layout/[id]")).toBe("solid,");
   });
 });

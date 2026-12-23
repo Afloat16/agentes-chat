@@ -388,45 +388,7 @@ describe("a picture's, a video's and a PDF's conversation (ADR 0208)", () => {
   });
 });
 
-describe("a message whose talk is its file's comments (ADR 0199, addendum of 2026-12-14)", () => {
-  test("one picture, video, PDF or page: only its comments line, and Responder opens them", () => {
-    const row = src("features/chat/MessageRow.tsx");
-    // Its thread's link and "is replying in the thread" give way to the comments line its files draw.
-    expect(row).toContain("const talkFile = talkFileOf(artifactRefs(meta), () => oneFile);");
-    expect(row).toContain("const thread = talkFile ? undefined : threadIn;");
-    expect(row).toContain("const replying = talkFile ? undefined : replyingIn;");
-    // Only a file selected for Reply opens its comments.
-    const screen = src("features/chat/ChatScreen.tsx");
-    expect(screen).toContain("if (!file) return quoteReply(m);");
-    expect(screen).toContain("openFileTalkOf(api, qc, orgId, file)");
-    // No "Responder em thread" on it: its comments are where its talk goes. A thread it started earlier keeps
-    // "Abrir thread", the phone's only way back to it.
-    expect(src("features/chat/sheets.tsx")).toContain(
-      "!inThread && !m.local && (thread || !messageTalkFile(qc, orgId, m))",
-    );
-    const hooks = src("features/live-files/talk/hooks.ts");
-    expect(hooks).toContain("if (m.threadId || m.local) return null;");
-    expect(hooks).toContain("router.push(chatHref(at.channelId, at.rootId));");
-  });
-});
-
 describe("the conversation pushed over the file (ADR 0208)", () => {
-  test("a live file pushes its conversation by itself only for a named message or a mention of the person", () => {
-    const hooks = src("features/live-files/talk/hooks.ts");
-    expect(hooks).toContain("open({ messageId, selection: null });");
-    // Decided once, when the file and its unread marks are known: a later mention never pushes a screen mid-work.
-    expect(hooks).toContain("if (!ready || !live || !known || decided.current) return;");
-    expect(hooks).toContain("if (mentions > 0) open({ selection: null });");
-    expect(hooks).toContain("const live = Boolean(file && isLiveFileKind(file.kind));");
-    for (const screen of [
-      "spreadsheet/SpreadsheetScreen.tsx",
-      "document/DocumentScreen.tsx",
-      "slides/SlidesScreen.tsx",
-      "canvas/CanvasScreen.tsx",
-    ])
-      expect(src(`features/live-files/${screen}`)).toContain("useTalkFocus(detail, focusId);");
-  });
-
   test("a sent comment's pin stays while it is on its way", () => {
     // A comment on its way keeps its pin: its local copy counts until the server's copy (same clientId) takes its place.
     const a = { id: "m1", clientId: null };

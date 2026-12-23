@@ -1,24 +1,16 @@
-import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const SRC = join(import.meta.dir, "..", "..", "src");
-const src = (path: string) => readFileSync(join(SRC, path), "utf8");
+const ROOT = join(import.meta.dir, "../..");
 
-describe("a screen the app has opens in the app", () => {
-  test("a screen the app has opens here: Abrir cards, the AI step's computer and links in messages", () => {
-    for (const file of ["features/ai/OfferCard.tsx", "features/me/DeleteAccountScreen.tsx"]) {
-      expect([file, src(file).includes("openWebPath")]).toEqual([file, true]);
-    }
-    // The AI step's computer has its own screen in the app now.
-    expect(src("features/ai/ConnectAi.tsx")).toContain('router.push("/computer-setup" as never)');
-    for (const file of [
-      "features/ai/OfferCard.tsx",
-      "features/ai/ConnectAi.tsx",
-      "features/me/DeleteAccountScreen.tsx",
-    ]) {
-      expect([file, /openPage\(`\$\{serverUrl\(\)\}\/org\//.test(src(file))]).toEqual([file, false]);
-    }
-    expect(src("features/chat/MessageSpans.tsx")).toContain("ownLinkHref(");
-  });
+test("a page of this workspace opens through what knows the app's screens (`openWebPath`), never straight in the browser", () => {
+  const files = ["app", "src"].flatMap((dir) =>
+    readdirSync(join(ROOT, dir), { recursive: true, encoding: "utf8" })
+      .filter((name) => /\.tsx?$/.test(name))
+      .map((name) => join(dir, name)),
+  );
+  expect(files.length).toBeGreaterThan(500);
+  const straight = /\bopenPage\(\s*(`\$\{)?serverUrl\(\)/;
+  expect(files.filter((file) => straight.test(readFileSync(join(ROOT, file), "utf8")))).toEqual([]);
 });

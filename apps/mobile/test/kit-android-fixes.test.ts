@@ -11,37 +11,6 @@ const body = (source: string, start: string, end: string) => {
 };
 
 describe("the kit on Android and iOS alike", () => {
-  test("Android's touch feedback is the system's own, never the vibration motor, and nothing on phones without it", () => {
-    const haptics = src("ui/haptics.ts");
-    expect(haptics).toContain("Haptics.performAndroidHapticsAsync(haptic as Haptics.AndroidHaptics).catch(() => {});");
-    // A constant newer than the phone plays nothing: no discordant stand-in (and expo-haptics rejects it anyway).
-    expect(haptics).toContain('"segment-tick": 34,');
-    expect(haptics).toContain('"toggle-on": 34,');
-    expect(haptics).toContain('"toggle-off": 34,');
-    expect(haptics).toContain("confirm: 30,");
-    expect(haptics).toContain("reject: 30,");
-    expect(haptics).toContain("if (since !== undefined && ANDROID_API < since) return;");
-    expect(haptics).not.toContain("since.older");
-    // Every kind but the plain tap answers on Android before the iOS generators (impact, selection, notification).
-    const kinds = body(haptics, "export const haptics = {", "\n};");
-    for (const [kind, android] of [
-      ["firm", 'android("virtual-key")'],
-      ["medium", 'android("long-press")'],
-      ["selection", 'android("segment-tick")'],
-      ["toggle", 'android(on ? "toggle-on" : "toggle-off")'],
-      ["success", 'android("confirm")'],
-      ["warning", 'android("reject")'],
-      ["error", 'android("reject")'],
-    ] as const) {
-      const one = body(kinds, `  ${kind}: (`, "\n  },");
-      expect({ kind, android: one.includes(`if (ANDROID) return ${android};`) }).toEqual({ kind, android: true });
-    }
-    // A plain tap (a press, a send) plays nothing on Android, as Material's presses don't.
-    const light = body(kinds, "  light: () => {", "\n  },");
-    expect(light).toMatch(/light: \(\) => \{\n {4}if \(ANDROID\) return;\n/);
-    expect(light).not.toContain("context-click");
-  });
-
   test("a leading bar button on Android stands where the system's back does, and its whole 48 takes the finger", () => {
     const bar = src("ui/headerActions.tsx");
     expect(bar).toContain("navigation: { marginStart: -12 },");

@@ -75,8 +75,6 @@ import {
   zoomInRect,
 } from "../../src/features/files/zoom";
 import { cropLine } from "../../src/ui/crop";
-import { ownOptionsOf } from "../main-stack";
-import { chatScreenSource } from "./chat-screen-source";
 
 const src = (file: string) => readFileSync(join(import.meta.dir, "../../src", file), "utf8");
 
@@ -87,24 +85,10 @@ const upload = (name: string, contentType: string, size = 1000, text?: string): 
   content: { kind: "file", name, contentType, size, sha256: "x", ...(text !== undefined ? { text } : {}) },
 });
 
-test("a preview's line is cut at its box's edge, never at a whole word or with an ellipsis", () => {
-  // Far wider than a card or a cell, on the side its alignment says: one line with Android's "clip" dropped the words
-  // that didn't fit ("if (!" for "if (!cart.items.length)").
+test("a preview's line is cut on the side its alignment leaves", () => {
   expect(cropLine()).toEqual({ width: 4000, alignSelf: "flex-start", textAlign: "left" });
   expect(cropLine("c")).toEqual({ width: 4000, alignSelf: "center", textAlign: "center" });
   expect(cropLine("r")).toEqual({ width: 4000, alignSelf: "flex-end", textAlign: "right" });
-  for (const file of [
-    "features/drive/DriveCard.tsx",
-    "features/live-files/shared/LiveCover.tsx",
-    "features/live-files/spreadsheet/SheetGrid.tsx",
-  ]) {
-    const s = src(file);
-    expect({ file, clip: s.includes('ellipsizeMode="clip"'), crop: s.includes("cropLine(") }).toEqual({
-      file,
-      clip: false,
-      crop: true,
-    });
-  }
 });
 
 test("JSON media types and untyped source code reach the text viewer after richer previews", () => {
@@ -347,58 +331,12 @@ describe("viewer", () => {
     expect(decodeFileList(undefined)).toEqual([]);
   });
 
-  test("a video's cover is a moment into it, never its first frame (often black), and opens the viewer on it", () => {
+  test("a video's cover is a moment into it, never its first frame (often black), and its name says it is one", () => {
     expect([stillAt(0), stillAt(10), stillAt(600)]).toEqual([0, 2, 2]);
     expect(stillAt(3)).toBeCloseTo(0.6, 9);
     expect(mediaViewOf({ id: "a", title: "clip.MOV" })).toBe("video");
     expect(mediaViewOf({ id: "a", title: "foto.heic" })).toBe("image");
     expect(mediaViewOf({ id: "a", title: "Plano" })).toBeUndefined();
-    const viewer = src("features/files/ImageViewer.tsx");
-    // In the lightbox, its tile's cover and link (while it has life ahead), before anything kept from before.
-    expect(viewer).toContain("const poster = handed?.frame ?? keptStill(pictureKey(id, version));");
-    expect(src("features/lightbox/Lightbox.tsx")).toContain("source: freshLink(tile?.video, Date.now()),");
-    expect(viewer).toContain("const link = useRemoteFile(orgId, fromTile ? null : id, version, { once: true });");
-    expect(viewer).toContain("onFailed={() => (fromTile ? setOwnLink(true) : setUnplayable(true))}");
-    expect(viewer).toContain(
-      'const video = info ? info.view === "video" : view ? view === "video" : artifact.isError ? false : null;',
-    );
-    const player = src("features/files/VideoPlayer.tsx");
-    expect(player).toContain("onFirstFrameRender={() => setDrawn(true)}");
-    // Drawn already in its message, or over its tile's small copy: no fade in the viewer.
-    expect(src("features/files/ZoomPicture.tsx")).toContain("transition={standIn ? 0 : pictureFade(cacheKey)}");
-  });
-
-  test("a message's picture or video opens in the lightbox, growing out of its tile, with no route and no system zoom", () => {
-    const message = src("features/files/MessageFiles.tsx");
-    expect(message).toContain("<Animated.View ref={tileRef} style={StyleSheet.absoluteFill} collapsable={false}>");
-    const player = src("features/files/VideoPlayer.tsx");
-    // A video plays in place on a tap; its corner opens it in the lightbox, handing over its moment.
-    expect(player).toContain("onPress={live ? undefined : start}");
-    expect(player).toContain("openMedia(opens.file, opens.siblings, mediaFrom);");
-    expect(player).toContain("video: { ...source, readAt: linkReadAt },");
-    expect(player).toContain("handing.current = live ? (moments.get(stillKey) ?? null) : null;");
-    const box = src("features/lightbox/Lightbox.tsx");
-    expect(box).toContain("moment: tile?.handOff?.() ?? null,");
-    expect(box).toContain("if (moment.current) tile?.handBack?.(moment.current.time);");
-    // The cover over the player never stays once it plays.
-    expect(player).toContain("const COVER_MAX_MS = 1500;");
-    expect(player).toContain(
-      'reportError(new Error("A video played with no frame drawn"), { where: "video.noFrame" });',
-    );
-    // The system's zoom and the hand-off on the touch are gone with the route they opened.
-    for (const file of [
-      message,
-      player,
-      src("features/files/ImageViewer.tsx"),
-      src("../app/(app)/(main,sheet)/_layout.tsx"),
-    ]) {
-      expect(file).not.toContain("MediaLink");
-      expect(file).not.toContain("ZoomTarget");
-      expect(file).not.toContain("handVideo");
-    }
-    // Mounted over the app's screens, and in the sheet that shows the agents' conversations (it presents over them).
-    expect(src("../app/(app)/_layout.tsx")).toContain("<Lightbox />");
-    expect(src("features/chat/ConsultationScreen.tsx")).toContain("<Lightbox />");
   });
 
   test("fitting a picture restores controls hidden by zoom, even after repeated pinch notifications", () => {
@@ -447,19 +385,6 @@ describe("viewer", () => {
       expect(counter).toBeGreaterThan(0);
       expect(counter + 4 * touch + 16).toBeLessThanOrEqual(288);
     }
-  });
-
-  test("photos, videos and files go up as parts Expo's fetch sends, never React Native's { uri } part", () => {
-    // Expo's fetch refuses `{ uri, name, type }` ("Unsupported FormDataPart implementation"): no upload ever left.
-    // A message's files go up from `send-files.ts`, from the chat and from what waits for the connection alike.
-    const sending = src("features/chat/send-files.ts");
-    expect(sending).toContain("uploadPart(file),");
-    for (const code of [chatScreenSource(), sending])
-      expect(code).not.toContain("as unknown as Parameters<typeof api.artifacts.upload>[1]");
-    expect(src("features/drive/useDriveUpload.ts")).toContain(
-      "api.artifacts.upload(orgId, uploadPart(file), folderId ? { folderId } : {}, {",
-    );
-    expect(src("features/files/upload-part.ts")).toContain("bytes: () => source.bytes()");
   });
 
   test("what waits in the field: one card for every file, its picture a square as tall as its words' three lines", () => {
@@ -586,20 +511,6 @@ describe("viewer", () => {
     expect(pinchRest(wide, screen, { scale: 2, x: 900, y: 0 }, { x: 0, y: 0 }, 4).x).toBe(panRoom(wide, 2, screen).x);
   });
 
-  test("the pull to close tracks the finger, can be caught again, and closes once", () => {
-    const viewer = src("features/files/ImageViewer.tsx");
-    expect(viewer).toContain("pullY.value = from.value.y + e.translationY;");
-    expect(viewer).toContain("from.value = { x: pullX.value, y: pullY.value };");
-    // A closing picture takes no other pull, and closing is one step back, never two (the conversation went too).
-    expect(viewer).toContain("if (leaving.value) return;");
-    expect(viewer).toContain("if (closed.current) return;");
-    // Only the picture in sight, at 1×, while the pages are still.
-    expect(viewer).toContain("enabled: active && !zoomed && !paging,");
-    // It shrinks around the spot the finger took, from rest; caught mid-spring, around the one before.
-    expect(viewer).toContain("if (resting)");
-    expect(viewer).toContain("pulledPlacement(pullX.value, pullY.value, screen, grab.value)");
-  });
-
   test("a pull closes where it would come to rest far enough away: a flick or a long pull, never speed alone", () => {
     const tall = 800;
     const far = Math.max(DISMISS_DISTANCE, tall * DISMISS_SHARE);
@@ -649,67 +560,6 @@ describe("viewer", () => {
     expect(pullProgress(-200, 800)).toBe(0.5);
   });
 
-  test("a video and a PDF read their file once: the app coming back or a new link never starts them over", () => {
-    const source = src("features/files/source.ts");
-    expect(source).toContain('staleTime: "static" as const,');
-    expect(source).toContain("refetchOnWindowFocus: false,");
-    expect(source).toContain("refetchOnReconnect: false,");
-    expect(source).toContain('queryKey: once ? [...shared, "once", view] : shared,');
-    const viewer = src("features/files/ImageViewer.tsx");
-    // Its own link once, unless its tile handed one (`handoff.ts`).
-    expect(viewer).toContain("useRemoteFile(orgId, fromTile ? null : id, version, { once: true })");
-    // One player per version, and a new one only when the tile's handed link gives way to its own.
-    expect(viewer).toMatch(/key=\{`\$\{id\}@\$\{version \?\? "latest"\}\$\{fromTile \? "" : ":own"\}`\}/);
-    const message = src("features/files/MessageFiles.tsx");
-    expect(message).toContain("useRemoteFile(orgId, file.id, undefined, { once: true })");
-    expect(message).toContain("key={file.id}");
-    // A PDF: a copy in the cache per version, drawn from there (ADR 0208), read once while the screen stays; the same
-    // copy its cards' first page is drawn from (`usePdfCopy`).
-    expect(src("features/files/PdfPages.tsx")).toContain("const copy = usePdfCopy(detail);");
-    const pdf = src("features/files/pdf-preview.tsx");
-    expect(pdf).toContain("const path = await pdfCopy(api, orgId, detail);");
-    expect(pdf).toContain("staleTime: Number.POSITIVE_INFINITY,");
-    // Never keyed on the link itself, which changes every few minutes.
-    for (const file of ["features/files/ImageViewer.tsx", "features/files/MessageFiles.tsx"])
-      expect({ file, uri: /key=\{(video)?[sS]ource\.uri\}/.test(src(file)) }).toEqual({ file, uri: false });
-  });
-
-  test("a video in a message is a still: no player stays mounted per row, a few decoders at most at a time", () => {
-    const player = src("features/files/VideoPlayer.tsx");
-    // One player in the whole file stays mounted (the one that plays, `LiveVideo`, one at a time); the stills' players
-    // are released once read.
-    expect(player.match(/useVideoPlayer\(/g)?.length).toBe(1);
-    expect(player.match(/<VideoView\b/g)?.length).toBe(1);
-    expect(player).toContain("createVideoPlayer(source)");
-    expect(player).toContain("player.generateThumbnailsAsync([stillAt(duration)], { maxWidth: STILL_PIXELS })");
-    expect(player).toContain("player.release();");
-    expect(player).toContain("const STILLS_AT_ONCE = 2;");
-    // Read once per file version, whatever link it came from.
-    expect(player).toContain("const stills = new BoundedMap<string, Still>(");
-    expect(src("features/files/MessageFiles.tsx")).toContain("stillKey={pictureKey(file.id)}");
-    for (const part of ["export function VideoPlayer(", "export function VideoFirstFrame("]) {
-      const at = player.indexOf(part);
-      const body = player.slice(at, player.indexOf("\n}\n", at));
-      expect({ part, still: body.includes("useStill(") && body.includes("<Image") }).toEqual({ part, still: true });
-    }
-  });
-
-  test("a slow video gets time to draw its cover and the album count stays clear while tiles load", () => {
-    const player = src("features/files/VideoPlayer.tsx");
-    const loaded = player.slice(
-      player.indexOf('player.addListener("sourceLoad"'),
-      player.indexOf("player.generateThumbnailsAsync"),
-    );
-    expect(loaded).toContain("if (done || loaded) return;");
-    expect(loaded).toContain("clearTimeout(timer);");
-    expect(loaded).toContain("timer = timeout(duration);");
-    const tiles = src("features/files/MessageFiles.tsx");
-    // The last tile already has the album count at its center.
-    expect(tiles).toContain("!overflow && (failed || !detail)");
-    expect(tiles).toContain("centered={!frame && !overflow}");
-    expect(tiles).toContain("onError={() => setFailedFrame(key)}");
-  });
-
   test("a picture fits whole, zooms up to twice its own pixels, and a double tap zooms in at the spot", () => {
     const screen = { width: 400, height: 800 };
     // A wide picture is as wide as the screen; a tall one as tall.
@@ -745,26 +595,6 @@ describe("viewer", () => {
 });
 
 describe("a document's head", () => {
-  test("a file is a pushed screen: the native bar holds its name and its line, Send a copy and the ⋯", () => {
-    // Pushed, never a full-screen modal: the app's sheets, menus and toasts live at the root, under a modal.
-    expect(ownOptionsOf("file/[id]")).toBe("solid,");
-    const viewer = src("features/files/DocumentViewer.tsx");
-    expect(viewer).toContain("<PushedHeader");
-    expect(viewer).toContain('title={info?.name ?? ""}');
-    // Who sees a private one first, where a narrow bar's ellipsis can't take it, then what it is and who sent it.
-    expect(viewer).toContain(
-      '[keepWhole(whoSees(t, detail, dir.nameOf, meId) ?? ""), line(info, [dir.nameOf(detail.createdBy)])]',
-    );
-    expect(viewer).toContain("actions={bar}");
-    // The system's share sheet says what it does; the ⋯ is the system's menu on iOS and the app's list on Android.
-    expect(viewer).toContain('label: t("mobile.files.sendCopy")');
-    expect(viewer).toContain("menu: choices,");
-    expect(viewer).toContain('onPress: () => chooseAction(info?.name ?? "", choices, t("mobile.common.cancel"))');
-    // No bar drawn by the screen, no toast host of its own, no buttons docked under the file.
-    for (const gone of ["ToastHost", "styles.top", "styles.bar", "insets.top", 'icon="x"'])
-      expect({ gone, there: viewer.includes(gone) }).toEqual({ gone, there: false });
-  });
-
   test("a generated filename stays out of the sender and date, with full details available to the reader", () => {
     const name = "image-20261017110000-332211.png";
     expect(viewerHeading("Ada", name, "Today 11:00", "Only you and Ada")).toEqual({

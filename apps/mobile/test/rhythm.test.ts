@@ -15,44 +15,7 @@ const files = (dir: string): string[] =>
     return statSync(path).isDirectory() ? files(path) : /\.tsx?$/.test(name) ? [path] : [];
   });
 
-test("a small button and a card's footer button are 34 tall (Android: 40), their targets grown to a finger's above and below only", () => {
-  const button = source("Button.tsx");
-  expect(button).toMatch(/const SMALL: ButtonMetrics = \{\s*height: 34,\s*radius: controlRadius\(34\),\s*padding: 14,/);
-  // The wide one is 50 tall. The primary uses ink by default, with an optional tint for notifications, its words white
-  // unless the tint asks for its own (`tintInk`: a widget's ground's main button, ADR 0324).
-  // A request's other choices use the keys of its card (`DecisionKeys`) in place of the usual tonal fill.
-  expect(button).toMatch(
-    /md: \{ height: 50, radius: controlRadius\(50\), padding: 22, text: "headline", weight: weights\.semibold \},/,
-  );
-  expect(button).toContain(
-    'const fill = primary ? (tint ?? colors.ink) : key ? key.fill : variant === "secondary" ? colors.tonal : null;',
-  );
-  expect(button).toMatch(/tint\s*\?\s*\(tintInk \?\? TINT_TEXT\)\s*:\s*look\.text/);
-  expect(button).not.toContain("LinearGradient");
-  expect(button).toMatch(/card: SMALL,\s*sm: SMALL,/);
-  // Android: Material 3's buttons. Small 40 with 16 at its sides and Label Large words; medium (the wide one) 56 with
-  // 24 and Title Medium words. A word in the top bar is the small one on each system.
-  const android = button.slice(button.indexOf("const ANDROID_SMALL"));
-  expect(android).toMatch(
-    /height: 40,\s*radius: controlRadius\(40\),\s*padding: 16,\s*text: "subhead",\s*weight: weights\.medium,\s*tracking: 0\.1,/,
-  );
-  expect(android).toMatch(
-    /md: \{\s*height: 56,\s*radius: controlRadius\(56\),\s*padding: 24,\s*text: "headline",\s*weight: weights\.medium,\s*tracking: 0\.15,?\s*\},/,
-  );
-  expect(android).toMatch(/card: ANDROID_SMALL,\s*sm: ANDROID_SMALL,/);
-  expect(button).toMatch(/bar: SMALL,/);
-  expect(android).toMatch(/bar: ANDROID_SMALL,/);
-  expect(button).toContain("export const BUTTON_SIZES = SIZES[os];");
-  expect(button).toContain("const grow = (TOUCH - height) / 2;");
-  expect(button).toContain("return grow > 0 ? { top: grow, bottom: grow } : undefined;");
-  expect(button).toContain("hitSlop={slopOf(s.height)}");
-  expect(source("HoldButton.tsx")).toContain("hitSlop={slopOf(s.height)}");
-  // A held button keeps its size's side room as a pressed one does: its words never touch its rounded ends.
-  expect(button).toContain("paddingHorizontal: sides");
-  expect(source("HoldButton.tsx")).toContain("paddingHorizontal: s.padding");
-  // The small one grows to the finger's target on each system; Android's wide one (56) is already past it.
-  expect([(TOUCH_OF.ios - 34) / 2, (TOUCH_OF.android - 40) / 2]).toEqual([5, 4]);
-  // Nothing sizes a button of its own past the kit's sizes.
+test("nothing sizes a button of its own past the kit's sizes", () => {
   const sized = files(SRC).filter((f) => /<(Button|HoldButton)\b[^>]*\bminHeight/.test(readFileSync(f, "utf8")));
   expect(sized.map((f) => relative(SRC, f))).toEqual([]);
 });

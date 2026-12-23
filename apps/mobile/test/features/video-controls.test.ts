@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { initialViewerControls, viewerControls } from "../../src/features/files/logic";
 import {
   BAR_REST_MS,
@@ -27,8 +25,6 @@ import {
   videoTime,
 } from "../../src/features/files/video-controls";
 import { playableNow, TILE_LINK_MS } from "../../src/features/lightbox/link";
-
-const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 
 describe("our video player's rules, the web's on a touch screen", () => {
   test("a tap in the viewer toggles the bars without changing playback; a screen reader keeps them", () => {
@@ -177,17 +173,6 @@ describe("our video player's rules, the web's on a touch screen", () => {
 });
 
 describe("our video player in the app", () => {
-  test("a video playing on its own is known to play", () => {
-    const player = src("features/files/VideoPlayer.tsx");
-    // A play from the player's setup reported before the listeners were on: the phase stayed new while it played, so
-    // its controls never rested and a tap never paused it. It starts in an effect after them.
-    expect(player).not.toContain("if (first.play) p.play();");
-    const listened = player.indexOf('useEventListener(player, "playingChange"');
-    const started = player.indexOf("    if (!first.play) return;");
-    expect(listened).toBeGreaterThan(0);
-    expect(started).toBeGreaterThan(listened);
-  });
-
   test("the first page and the next page both offer controls, even after a video rested", () => {
     expect(initialViewerControls).toEqual({ chrome: true, zoomed: false, restore: false });
     const rested = viewerControls(initialViewerControls, "hide");

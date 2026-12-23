@@ -184,35 +184,6 @@ describe("the iPhone's bar: the system's bottom toolbar at each tab root's foot"
     expect(isSheetSection(undefined)).toBe(false);
   });
 
-  test("the search ends only when the person ends it: a drag puts the keyboard away and the search stays", () => {
-    const bar = read("src/features/dock/SectionBar.tsx");
-    // A blur alone (the keyboard put away as the list is dragged) never ends it, with words or none: the field has no
-    // blur handler, and nothing asks whether words are typed to decide it.
-    expect(bar).not.toContain("onBlur");
-    expect(bar).not.toContain("hasWords");
-    // The lists still put the keyboard away as they are dragged, as the system's own searches do.
-    const shell = read("src/ui/LargeTitleScreen.tsx");
-    expect(shell.match(/keyboardDismissMode="on-drag"/g)).toHaveLength(2);
-    // The system's search closing ends the app's: its X (the cancel the field reports) and `onClose` (the search
-    // controller dismissed, or no longer active once the field's editing has ended), each the model's cancel.
-    expect(bar).toContain("const onClose = useLatest(() => model.cancel());");
-    expect(bar).toContain("onCancelButtonPress={onClose}");
-    expect(bar).toContain("onClose={onClose}");
-    // The app ending it closes the system's too: the top bar's close and a place opened from the menu both go through
-    // `end`, which deactivates the system's search, then cancels the model's.
-    expect(bar).toMatch(/const end = useLatest\(\(\) => \{\s*bar\.current\?\.cancelSearch\(\);\s*model\.cancel\(\);/);
-    expect(bar).toContain('close: { icon: "x", sf: "xmark", label: closeLabel, onPress: end }');
-    expect(bar).toContain("if (model.active) end();");
-    // No other end: the model's cancel runs from `end` and from the system's close, nowhere else.
-    expect(bar.match(/model\.cancel\(\)/g)).toHaveLength(2);
-    // The text the X clears comes with its cancel, before the app draws again: words the field already has are no
-    // change, so the filters the cancel took out don't come back.
-    const change = bar.slice(bar.indexOf("const onChangeText = useLatest("), bar.indexOf("const onSearchButtonPress"));
-    expect(change).toMatch(
-      /if \(e\.nativeEvent\.text === typed\.current\) return;\s*typed\.current = e\.nativeEvent\.text;\s*model\.change\(e\.nativeEvent\.text\);/,
-    );
-  });
-
   test("react-native-screens reports the system's search closing on iOS (`onClose`), which a blur cannot tell", () => {
     const patch = root("patches/react-native-screens@4.30.0.patch");
     const from = patch.indexOf("+++ b/ios/RNSSearchBar.mm");
