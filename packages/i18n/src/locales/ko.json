@@ -26343,6 +26343,16 @@
       "cameraStuck": "다른 사람에게 카메라가 보이지 않습니다",
       "remove": "통화에서 내보내기"
     },
+    "ai": {
+      "notYou": "내게 답할 수 없음",
+      "gettingReady": "준비 중",
+      "failing": "AI 응답 없음",
+      "gettingReadyLine": "{{name}}의 컴퓨터를 준비하고 있어요. 잠시 후 다시 물어보세요.",
+      "failingLine": "{{name}}의 AI가 제때 답하지 못했어요. 잠시 후 다시 물어보세요.",
+      "fixOwner": "{{owner}} 님이나 관리자가 해결할 수 있어요.",
+      "fixAdmins": "관리자만 해결할 수 있어요.",
+      "details": "{{status}}. {{name}}이(가) 답하지 않는 이유"
+    },
     "joiningSoon": "{{name}}이(가) 곧 참여해요",
     "capped": "이번 달 음성 시간을 다 썼어요. {{name}}은(는) 계속 듣고 메모하며 채팅으로 답해요. 음성은 {{date}}에 돌아와요.",
     "micOff": "마이크 꺼짐",

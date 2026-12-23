@@ -34,6 +34,7 @@ import { usePageTitle } from "@/lib/page-title";
 import { STORAGE_KEYS } from "@/lib/storage";
 import { ChannelPage } from "@/pages/ChannelPage";
 import { useChannelRealtime } from "@/realtime/context";
+import { CallAiDetails, useCallAiWords } from "./CallAi";
 import { useCallState, useCalls } from "./CallProvider";
 import { CallClock, CallStage, useDriving, useStageMembers } from "./CallStage";
 import { CallName, useCallName, useTileMenu } from "./CallTile";
@@ -89,6 +90,7 @@ function CallPerson({
   const menu = useTileMenu(member, name, profile);
   const place = useCallState((s) => raisedHands(s.members).findIndex((m) => m.identity === member.identity) + 1);
   const agent = useDirectory(useOrg().org.id).anyAgent(member.id);
+  const aiWords = useCallAiWords();
   return (
     <li className="call-person ac-mediarow" data-joining={joining || undefined}>
       <span ref={profile} className="ac-mediarow__face">
@@ -103,7 +105,21 @@ function CallPerson({
       </span>
       <span className="ac-mediarow__head">
         <b>{mine ? t("call.you") : <CallName kind={member.kind} id={member.id} />}</b>
-        {member.kind === "agent" && <span className="ac-mediarow__meta">{t("call.page.agent")}</span>}
+        {member.kind === "agent" && (
+          <span className="ac-mediarow__meta">
+            {member.ai && !joining ? (
+              <CallAiDetails agentId={member.id} name={name} ai={member.ai}>
+                {(label) => (
+                  <Button variant="link" wrap aria-label={label} aria-haspopup="dialog">
+                    {member.ai && aiWords(member.ai)}
+                  </Button>
+                )}
+              </CallAiDetails>
+            ) : (
+              t("call.page.agent")
+            )}
+          </span>
+        )}
       </span>
       <span className="ac-mediarow__end">
         {hand &&

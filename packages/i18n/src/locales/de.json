@@ -27153,6 +27153,16 @@
       "cameraStuck": "Andere sehen deine Kamera nicht",
       "remove": "Aus dem Anruf nehmen"
     },
+    "ai": {
+      "notYou": "Antwortet dir nicht",
+      "gettingReady": "Wird vorbereitet",
+      "failing": "KI antwortet nicht",
+      "gettingReadyLine": "Der Computer von {{name}} wird vorbereitet. Frag gleich noch einmal.",
+      "failingLine": "Die KI von {{name}} hat nicht rechtzeitig geantwortet. Frag gleich noch einmal.",
+      "fixOwner": "{{owner}} oder ein Admin kann das beheben.",
+      "fixAdmins": "Nur ein Admin kann das beheben.",
+      "details": "{{status}}. Warum {{name}} nicht antwortet"
+    },
     "joiningSoon": "{{name}} kommt gleich dazu",
     "capped": "Die Sprechzeit für diesen Monat ist aufgebraucht. {{name}} hört weiter zu, macht Notizen und antwortet im Chat. Die Stimme ist am {{date}} wieder da.",
     "micOff": "Mikrofon aus",

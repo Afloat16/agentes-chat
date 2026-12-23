@@ -1006,7 +1006,7 @@
   width: auto;
 }
 
-.voice-roster__mark:is([data-mark="quiet"], [data-mark="capped"]) {
+.voice-roster__mark:is([data-mark="ai"], [data-mark="quiet"], [data-mark="capped"]) {
   color: var(--warn);
 }
 
@@ -1209,6 +1209,30 @@
   .camera-pick__use {
     align-self: stretch;
   }
+}
+
+/* Why an agent isn't answering (`CallAiDetails`): what a tile's chip says, one sentence, then the one way out. */
+.call-ai__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: min(290px, calc(100vw - 34px));
+  box-sizing: border-box;
+  padding: var(--space-2);
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
+}
+.call-ai__body > p {
+  margin: 0;
+}
+.call-ai__title {
+  font-weight: 600;
+}
+.call-ai__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
 }
 
 /* Invite: the kit's `MediaRowButton`s, their plates reaching out by their padding so the faces line up with the

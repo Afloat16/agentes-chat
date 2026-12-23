@@ -15,6 +15,7 @@ import { SPACE } from "@/ui/rhythm";
 import { Face } from "../shared/Face";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { useSurface } from "../shared/parts";
+import { useCallAiBefore } from "./CallAi";
 import {
   homeCalls,
   inCall,
@@ -168,16 +169,20 @@ export function useCallEntry(o: {
   thread: boolean;
   dm: boolean;
   voice: boolean;
+  /** A DM's agent: its AI not answering now shows under the choice, which starts the call all the same. */
+  agentId?: string | null | undefined;
 }): HeaderMenuItem | null {
   const { t } = useTranslation();
   const available = useCallsAvailable();
   const { start } = useStartCall();
   const shown = offersCall({ available, thread: o.thread, dm: o.dm, voice: o.voice });
   const live = liveCallIn(useLiveCalls(shown).data, o.channelId);
+  const cantAnswer = useCallAiBefore(shown && Boolean(o.agentId));
   // Lodi is in an outside meeting from here: its card has the way out, and nobody joins that call.
   if (!shown || live?.meetingId) return null;
   return {
     label: t(live ? "mobile.phoneCall.joinCall" : "mobile.phoneCall.call"),
+    sub: (o.agentId && cantAnswer(o.agentId)) || undefined,
     icon: "call",
     sf: "phone",
     section: "work",

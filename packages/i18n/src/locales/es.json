@@ -27848,6 +27848,16 @@
       "cameraStuck": "Los demás no ven tu cámara",
       "remove": "Sacar de la llamada"
     },
+    "ai": {
+      "notYou": "No puede responderte",
+      "gettingReady": "Preparándose",
+      "failing": "La IA no responde",
+      "gettingReadyLine": "La computadora de {{name}} se está preparando. Vuelve a preguntar en un momento.",
+      "failingLine": "La IA de {{name}} no respondió a tiempo. Vuelve a preguntar en un momento.",
+      "fixOwner": "{{owner}} o un admin puede resolverlo.",
+      "fixAdmins": "Solo un admin puede resolverlo.",
+      "details": "{{status}}. Por qué {{name}} no responde"
+    },
     "joiningSoon": "{{name}} se une en un momento",
     "capped": "Se agotó el tiempo de voz de este mes. {{name}} sigue escuchando, toma notas y responde en el chat. La voz vuelve el {{date}}.",
     "micOff": "Micrófono apagado",

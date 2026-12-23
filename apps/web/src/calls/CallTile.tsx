@@ -6,6 +6,7 @@ import {
   useRemovePersonFromCall,
   useStopAgentScreenInCall,
 } from "@agenteschat/client";
+import { callAiSilent } from "@agenteschat/client/lib/call-ai";
 import { NAME_WAIT_MS } from "@agenteschat/client/lib/call-card";
 import { gazeToward } from "@agenteschat/client/lib/call-faces";
 import { raisedHands, type TileFit } from "@agenteschat/client/lib/call-grid";
@@ -50,6 +51,7 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { contextMenuHandler, type MenuEntry, tidy } from "@/lib/context-menu";
 import { lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
+import { CallAiNotice } from "./CallAi";
 import { useCallState, useCalls } from "./CallProvider";
 import { MemberCamera } from "./MemberCamera";
 import { useOfficeView } from "./office";
@@ -309,7 +311,7 @@ export interface CallTileProps {
   voiceBackOn?: string;
   /** No menu: a window of its own, where the page's menus don't reach. */
   plain?: boolean;
-  /** A small tile in the strip under live work: the face, the name, the ring and the hand, no chip. */
+  /** A small tile in the strip under live work: the face, the name, the ring and the hand, no chip but `ai`'s. */
   small?: boolean;
   /** The stage's main tile: as big as its room holds, a shared screen in its own shape. */
   main?: boolean;
@@ -342,7 +344,9 @@ export function CallTile({
     !me ? null : s.cameraStuck && s.cameraOn ? "cameraStuck" : s.poorLink ? "poorLink" : null,
   );
   const [box, setBox] = useState<HTMLDivElement | null>(null);
-  const gaze = useGaze(box, face?.gaze, `u:${account.user.id}`);
+  // Its AI can't answer anyone here: it follows nobody, and nothing says it thinks.
+  const silent = !joining && callAiSilent(member.ai);
+  const gaze = useGaze(box, silent ? null : face?.gaze, `u:${account.user.id}`);
   const video = useRef<HTMLVideoElement>(null);
   const showVideo = member.kind === "person" && (member.screenOn || member.cameraOn);
   const source = member.screenOn ? "screen" : "camera";
@@ -388,7 +392,7 @@ export function CallTile({
   const speaking = member.speaking || member.activity === "speaking";
   const state = joining
     ? "joining"
-    : isAtWork(member.activity)
+    : isAtWork(member.activity) && !silent
       ? (member.activity as "thinking" | "working")
       : member.activity === "speaking"
         ? "speaking"
@@ -419,7 +423,7 @@ export function CallTile({
       ? t("call.capped", { name, date: voiceBackOn })
       : member.quiet
         ? t("call.quiet", { name })
-        : member.kind === "person" && !member.micOn && !joining
+        : (member.kind === "person" && !member.micOn && !joining) || (silent && !speaking)
           ? t("call.micOff")
           : undefined;
   const level = calls?.level(member.identity);
@@ -505,6 +509,11 @@ export function CallTile({
         naming={naming && !me}
         state={state}
         chip={small ? undefined : chip}
+        notice={
+          member.ai && !joining ? (
+            <CallAiNotice agentId={member.id} name={name} ai={member.ai} plain={plain} />
+          ) : undefined
+        }
         control={inControl}
         controlFace={
           control.by ? <PersonAvatar id={control.by} name={driverName("person", control.by)} size="xs" /> : undefined
@@ -605,7 +614,7 @@ export function CallTile({
                 name={name}
                 size="fill"
                 framed={false}
-                state={joining ? "waiting" : member.activity ? FACE_STATE[member.activity] : "idle"}
+                state={joining ? "waiting" : member.activity && !silent ? FACE_STATE[member.activity] : "idle"}
                 reactionKey={reactionKey}
                 level={level}
                 gaze={faceGaze}

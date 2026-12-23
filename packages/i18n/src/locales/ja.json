@@ -26351,6 +26351,16 @@
       "cameraStuck": "ほかの人にはあなたのカメラが見えていません",
       "remove": "通話から外す"
     },
+    "ai": {
+      "notYou": "あなたには返信不可",
+      "gettingReady": "準備中",
+      "failing": "AIが応答なし",
+      "gettingReadyLine": "{{name}}のコンピューターを準備しています。少ししてからもう一度聞いてください。",
+      "failingLine": "{{name}}のAIが時間内に応答しませんでした。少ししてからもう一度聞いてください。",
+      "fixOwner": "{{owner}}または管理者が解決できます。",
+      "fixAdmins": "解決できるのは管理者だけです。",
+      "details": "{{status}}。{{name}}が応答しない理由"
+    },
     "joiningSoon": "{{name}}はまもなく参加します",
     "capped": "今月の音声時間を使い切りました。{{name}}は引き続き聞いてメモを取り、チャットで返答します。音声は{{date}}に戻ります。",
     "micOff": "マイクオフ",

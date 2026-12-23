@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { CallKind, CallVoice } from "../calls/types";
+import type { CallAgentAi, CallKind, CallVoice } from "../calls/types";
 import { CALL_AUDIO_DEFAULT, type CallAudio, type MicTrouble } from "./call-audio";
 import { parseCallIdentity } from "./call-card";
 import {
@@ -48,6 +48,8 @@ export interface CallMember {
   weak?: boolean;
   /** Agents only: someone stopped it from speaking (it still listens and answers in the chat). */
   quiet: boolean;
+  /** Agents only: why its AI can't answer this person now (`callAiFor`); the call says it, never the room. */
+  ai?: CallAgentAi | null;
 }
 
 /**

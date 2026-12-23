@@ -28019,6 +28019,16 @@
       "cameraStuck": "Gli altri non vedono la tua fotocamera",
       "remove": "Togli dalla chiamata"
     },
+    "ai": {
+      "notYou": "Non può risponderti",
+      "gettingReady": "In preparazione",
+      "failing": "L'IA non risponde",
+      "gettingReadyLine": "Il computer di {{name}} si sta preparando. Chiedi di nuovo tra un momento.",
+      "failingLine": "L'IA di {{name}} non ha risposto in tempo. Chiedi di nuovo tra un momento.",
+      "fixOwner": "{{owner}} o un admin può risolvere.",
+      "fixAdmins": "Solo un admin può risolvere.",
+      "details": "{{status}}. Perché {{name}} non risponde"
+    },
     "joiningSoon": "{{name}} si unirà tra un attimo",
     "capped": "Il tempo di voce di questo mese è finito. {{name}} continua ad ascoltare, prende appunti e risponde in chat. La voce torna il {{date}}.",
     "micOff": "Microfono spento",

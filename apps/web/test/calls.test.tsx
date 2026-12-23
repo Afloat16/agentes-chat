@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { CallRecapCard, Message, SocketFactory } from "@agenteschat/client";
+import type { CallAgentAi, CallRecapCard, Message, SocketFactory } from "@agenteschat/client";
 import { formatTime } from "@agenteschat/client/lib/format";
 import { type SoundName, setSoundPlayer } from "@agenteschat/client/lib/sounds";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
@@ -1063,6 +1063,127 @@ describe("calls in a conversation", () => {
     const mark = within(stage()).getByRole("img", { name: /O tempo de voz deste mês acabou/ });
     expect(mark.getAttribute("title")).toContain("Ada continua ouvindo");
     expect(mark.getAttribute("title")).toContain("1 de janeiro");
+  });
+
+  /** #eng's call, joined, where Ada's AI can't answer. */
+  const withAi = async (ai: CallAgentAi, room: FakeRoom = {}, dress?: (state: State) => void) => {
+    const state = withCall(seedState(), room);
+    const ada = state.voiceCalls?.live[0]?.participants.find((p) => p.id === ADA_ID);
+    if (ada) ada.ai = ai;
+    dress?.(state);
+    await open(state);
+    await click(screen().getByRole("button", { name: "Entrar" }));
+    return state;
+  };
+  const adaTile = () => {
+    // Not by role: under an open dialog the page is hidden from the accessibility tree.
+    const el = document.querySelector<HTMLElement>(`.call-stage [data-call-identity="a:${ADA_ID}"]`);
+    if (!el) throw new Error("no tile for Ada");
+    return el;
+  };
+  const adaOf = (state: State) => {
+    const ada = state.agents.find((a) => a.id === ADA_ID);
+    if (!ada) throw new Error("no Ada");
+    return ada;
+  };
+  const chips = () => [...adaTile().querySelectorAll(".ac-call-tile__chip")];
+
+  test("an agent whose AI can't answer: one chip in place of Thinking, its microphone off, its way out over the call", async () => {
+    const state = await withAi({ code: "no_ai", reason: "no_key" }, { activity: { [`a:${ADA_ID}`]: "thinking" } });
+    expect(chips().map((c) => c.textContent)).toEqual(["Sem IA"]);
+    expect(adaTile().querySelector(".ac-call-tile__aura")).toBeNull();
+    expect(within(adaTile()).getByRole("img", { name: "Microfone desligado" })).toBeTruthy();
+    // The people in its call read the same in the sidebar, in the voice slot.
+    const mark = document.querySelector(".voice-roster__voice [data-mark='ai']");
+    expect(mark && within(mark as HTMLElement).getByRole("img", { name: "Sem IA" })).toBeTruthy();
+    await click(within(adaTile()).getByRole("button", { name: /^Sem IA\. Por que Ada/ }));
+    const card = screen().getByRole("dialog", { name: /Por que Ada/ });
+    expect(card.textContent).toContain("Ada não vai responder");
+    await click(within(card).getByRole("button", { name: "Conectar" }));
+    // The existing dialog, and still in the call.
+    expect(screen().queryByRole("dialog", { name: /Por que Ada/ })).toBeNull();
+    expect(screen().getAllByRole("dialog").length).toBe(1);
+    expect(state.calls.some((c) => c.method === "calls.leave")).toBe(false);
+    expect(adaTile()).toBeTruthy();
+  });
+
+  test("whoever can't fix it reads who can, with no button", async () => {
+    await withAi({ code: "no_ai" }, {}, (state) => {
+      const mine = state.me?.organizations[0];
+      if (mine) Object.assign(mine, { role: "member", permissions: ["read", "talk_to_agents"] });
+      const ada = adaOf(state);
+      ada.ownerUserId = "u-joao";
+      ada.owns = false;
+      ada.canManage = false;
+    });
+    await click(within(adaTile()).getByRole("button", { name: /Por que Ada/ }));
+    const card = screen().getByRole("dialog", { name: /Por que Ada/ });
+    expect(card.textContent).toContain("Quem conecta a IA de Ada");
+    expect(card.textContent).toContain("João");
+    expect(within(card).queryByRole("button")).toBeNull();
+  });
+
+  test("a limit says when it is back; a cause that is someone else's alone shows nothing here", async () => {
+    await withAi({ code: "limit", resetsAt: "2030-01-02T15:00:00.000Z" });
+    expect(chips()[0]?.textContent).toMatch(/^Sem limite · volta /);
+    cleanup();
+    await withAi({ code: "not_yours", people: ["u-joao"] });
+    expect(chips()).toEqual([]);
+    expect(within(adaTile()).queryByRole("img", { name: "Microfone desligado" })).toBeNull();
+    expect(document.querySelector("[data-mark='ai']")).toBeNull();
+    cleanup();
+    // Mine alone: the chip, but it still talks with the others, so its microphone stays on.
+    await withAi({ code: "not_yours", people: ["u-walter"] }, {}, (state) => {
+      const ada = adaOf(state);
+      ada.brain = { kind: "claude_code", model: null, planOwnerOnly: { ownerUserId: "u-joao", canOpen: false } };
+    });
+    expect(chips().map((c) => c.textContent)).toEqual(["Não responde a você"]);
+    expect(within(adaTile()).queryByRole("img", { name: "Microfone desligado" })).toBeNull();
+    await click(within(adaTile()).getByRole("button", { name: /Por que Ada/ }));
+    const card = screen().getByRole("dialog", { name: /Por que Ada/ });
+    expect(within(card).getByRole("button", { name: /João/ })).toBeTruthy();
+  });
+
+  test("out of voice time too: the chip says the AI, the muted mark keeps the voice time's words", async () => {
+    await withAi({ code: "failing" }, { capped: true });
+    expect(chips().map((c) => c.textContent)).toEqual(["IA sem resposta"]);
+    expect(within(adaTile()).getByRole("img", { name: /O tempo de voz deste mês acabou/ })).toBeTruthy();
+  });
+
+  test("before the call: an agent with no AI says so where it is invited, and can still be invited", async () => {
+    const state = voiceChannel(seedState());
+    state.voiceCalls = fakeVoiceCalls();
+    state.aiStatus = { any: true, agents: [{ agentId: ATLAS_ID, state: "no_ai" }] };
+    await open(state);
+    await click(screen().getAllByRole("button", { name: "Iniciar chamada" })[0] as HTMLElement);
+    await click(within(stage()).getByRole("button", { name: "Convidar" }));
+    const atlas = within(screen().getByRole("dialog", { name: "Convidar para a chamada" })).getByRole("button", {
+      name: /Atlas/,
+    });
+    expect(atlas.querySelector(".ac-mediarow__meta")?.textContent).toBe("Sem IA");
+    await click(atlas);
+    expect(state.calls.some((c) => c.method === "calls.inviteAgent" && c.args[1] === ATLAS_ID)).toBe(true);
+  });
+
+  test("the call's page: an agent that can't answer says why in the people list, its details a press away", async () => {
+    await withAi({ code: "no_ai" });
+    await click(callPage().getByRole("button", { name: "Pessoas" }));
+    const side = callPage().getByRole("complementary", { name: "Ao lado da chamada" });
+    await click(within(side).getByRole("button", { name: /^Sem IA/ }));
+    expect(
+      within(screen().getByRole("dialog", { name: /^Sem IA/ })).getByRole("button", { name: "Conectar" }),
+    ).toBeTruthy();
+  });
+
+  test("an agent's DM: the call button says why it won't answer, and still calls", async () => {
+    const state = seedState();
+    seedDm(state, { type: "agent", id: ADA_ID });
+    state.voiceCalls = fakeVoiceCalls();
+    state.aiStatus = { any: true, agents: [{ agentId: ADA_ID, state: "no_ai" }] };
+    await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, { api: createFakeApi(state) });
+    await settle(8);
+    await click(screen().getByRole("button", { name: "Ligar para Ada: Sem IA" }));
+    expect(state.calls.some((c) => c.method === "calls.start")).toBe(true);
   });
 
   test("an agent waiting for its voice reads as joining in a moment, never as full", async () => {

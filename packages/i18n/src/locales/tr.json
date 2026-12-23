@@ -27068,6 +27068,16 @@
       "cameraStuck": "Diğerleri kameranızı göremiyor",
       "remove": "Aramadan çıkar"
     },
+    "ai": {
+      "notYou": "Sana yanıt veremiyor",
+      "gettingReady": "Hazırlanıyor",
+      "failing": "Yapay zeka yanıt vermiyor",
+      "gettingReadyLine": "{{name}} için bilgisayar hazırlanıyor. Birazdan yeniden sor.",
+      "failingLine": "{{name}} için yapay zeka zamanında yanıt vermedi. Birazdan yeniden sor.",
+      "fixOwner": "Bunu {{owner}} ya da bir yönetici düzeltebilir.",
+      "fixAdmins": "Bunu yalnızca bir yönetici düzeltebilir.",
+      "details": "{{status}}. {{name}} neden yanıt vermiyor"
+    },
     "joiningSoon": "{{name}} birazdan katılacak",
     "capped": "Bu ayın ses süresi doldu. {{name}} dinlemeye ve not almaya devam eder, sohbette yanıt verir. Ses {{date}} tarihinde geri gelir.",
     "micOff": "Mikrofon kapalı",

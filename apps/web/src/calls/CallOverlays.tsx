@@ -25,7 +25,7 @@ import { lookOf } from "@/lib/look";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
 import { useCallShown, useCallState, useCalls } from "./CallProvider";
-import { CallClock, CallControls, CallDrop } from "./CallStage";
+import { CallClock, CallControls, CallDrop, withSeats } from "./CallStage";
 import { CallSeat, CallTile, tileFitStyle, useCallName } from "./CallTile";
 import { useConversationName, useIsDm, useOpenCall } from "./conversation";
 import { usePopOut } from "./pop-out";
@@ -44,9 +44,12 @@ function MiniTiles({
   count?: number;
   plain?: boolean;
 }) {
-  const members = useCallState((s) => s.members);
+  const room = useCallState((s) => s.members);
+  const channelId = useCallState((s) => s.channelId) ?? "";
   const spokeAt = useCallState((s) => s.spokeAt);
-  const meId = useOrg().me.user.id;
+  const { org, me: account } = useOrg();
+  const meId = account.user.id;
+  const members = withSeats(room, useChannelCall(org.id, channelId), meId);
   const me = `u:${meId}`;
   const shown = speakerOrder(members, spokeAt, me).slice(0, count ?? miniTileCount(size).count);
   if (shown.length === 0) return null;

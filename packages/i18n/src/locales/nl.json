@@ -27331,6 +27331,16 @@
       "cameraStuck": "Anderen zien je camera niet",
       "remove": "Uit het gesprek halen"
     },
+    "ai": {
+      "notYou": "Kan jou niet antwoorden",
+      "gettingReady": "Wordt voorbereid",
+      "failing": "AI reageert niet",
+      "gettingReadyLine": "De computer van {{name}} wordt voorbereid. Vraag het zo nog eens.",
+      "failingLine": "De AI van {{name}} antwoordde niet op tijd. Vraag het zo nog eens.",
+      "fixOwner": "{{owner}} of een beheerder kan dit oplossen.",
+      "fixAdmins": "Alleen een beheerder kan dit oplossen.",
+      "details": "{{status}}. Waarom {{name}} niet antwoordt"
+    },
     "joiningSoon": "{{name}} komt er zo bij",
     "capped": "De spreektijd voor deze maand is op. {{name}} blijft luisteren, maakt notities en antwoordt in de chat. De stem komt terug op {{date}}.",
     "micOff": "Microfoon uit",

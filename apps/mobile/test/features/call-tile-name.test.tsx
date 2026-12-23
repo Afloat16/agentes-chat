@@ -32,7 +32,7 @@ async function unknownTile(call: CallView | undefined, room: RoomMember[], ident
         face={undefined}
         viewer="u:u-walter"
         still
-        onCapped={() => {}}
+        onWhy={() => {}}
         onWatch={() => {}}
       />,
     );

@@ -1,8 +1,10 @@
+import { CALL_AI_ICON, callAiSilent } from "@agenteschat/client/lib/call-ai";
 import { NAME_WAIT_MS } from "@agenteschat/client/lib/call-card";
 import { cameraSceneMeta } from "@agenteschat/ui/camera/catalog";
 import type { OfficeView } from "@agenteschat/ui/camera/office";
 import type { TFunction } from "i18next";
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Pressable, StyleSheet, View } from "react-native";
 import { RippleSky } from "@/sky/Sky";
 import { Icon, type IconName, InkOrbit, InlineIcon, PressScale, Text, useTheme } from "@/ui";
@@ -19,6 +21,8 @@ import { type FaceState, videoOf, watchVideo } from "./session";
 
 /** A round call control: 56 across, its words under it; on while `on` (it keeps its plate), red for leaving. */
 export const CONTROL = 56;
+/** Narrower than this (the strip), a tile says why an AI can't answer with its icon alone: the words are a press away. */
+const WORDS_FROM = 120;
 /** A reaction plays on an agent's face this long (the web's run 1 to 3 s). */
 const REACTION_MS = 2000;
 
@@ -93,7 +97,7 @@ export function CallVideo({
 /**
  * One tile of the call: a person's camera or face, an agent's live face looking where its worker says, the name and
  * its chip under it, a ring while speaking, and the marks: a person's microphone off, an agent's voice used up for the
- * month (a tap explains it).
+ * month (a tap explains it). An agent whose AI can't answer says why in the chip, and a tap on it explains.
  */
 export function CallTile({
   t,
@@ -104,7 +108,7 @@ export function CallTile({
   still,
   dropped,
   silenced = false,
-  onCapped,
+  onWhy,
   onMenu,
   onWatch,
   handPlace = 0,
@@ -128,13 +132,15 @@ export function CallTile({
   dropped?: "trying" | "lost";
   /** Turned down on this phone only ("Mute for me"). */
   silenced?: boolean;
-  onCapped: (agentId: string) => void;
+  /** What stops an agent (its voice time, its AI) pressed: its explanation opens. */
+  onWhy: (agentId: string) => void;
   /** A long press: what can be done to them (the web's ⋯). */
   onMenu?: () => void;
   /** An agent showing its screen: a tap opens its computer. */
   onWatch: (agentId: string) => void;
 }) {
   const { colors, scheme } = useTheme();
+  const { language } = useTranslation().i18n;
   const dir = useDirectory();
   const agent = tile.kind === "agent" ? dir.anyAgent(tile.id) : undefined;
   const known = tile.me ? t("mobile.phoneCall.you") : dir.nameOf({ type: tile.kind, id: tile.id });
@@ -151,7 +157,7 @@ export function CallTile({
   const chip =
     naming && tile.chip === "joining"
       ? null
-      : chipText(t, tile, name, viewer, (id) => dir.nameOf({ type: "person", id }));
+      : chipText(t, tile, name, viewer, (id) => dir.nameOf({ type: "person", id }), language);
   const { controlledBy } = tile;
   const opens = tile.kind === "agent" && tile.screen;
   const down = dropped ?? (tile.chip === "reconnecting" ? "trying" : undefined);
@@ -160,7 +166,9 @@ export function CallTile({
   const ring = tileRing(tile.speaking, tile.hand !== null, look?.color, scheme === "dark", colors);
   const size = Math.round(width * 0.4);
   const now = Date.now();
-  const gaze = face ? gazeOf(face.gaze, viewer, tile.identity) : undefined;
+  const why = tile.chip === "ai" ? tile.ai : null;
+  // It answers nobody here: it follows nobody either.
+  const gaze = face && !callAiSilent(tile.ai) ? gazeOf(face.gaze, viewer, tile.identity) : undefined;
   const hand =
     tile.hand !== null
       ? handPlace
@@ -190,6 +198,7 @@ export function CallTile({
         .join(", ")}
       accessibilityActions={onMenu ? [{ name: "longpress", label: t("call.tile.actions", { name }) }] : undefined}
       onAccessibilityAction={(e) => e.nativeEvent.actionName === "longpress" && onMenu?.()}
+      {...(why && !opens && { onPress: () => onWhy(tile.id), accessibilityRole: "button" as const })}
       onLongPress={onMenu}
       onLayout={(e) => setBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
       style={[styles.tile, { width, minHeight: width, borderColor: ring, backgroundColor: colors.raised }]}
@@ -251,10 +260,14 @@ export function CallTile({
               <InkOrbit size={12} />
             ) : tile.chip === "sharing" ? (
               <Icon name="laptop" size={16} color={colors.muted} />
+            ) : why ? (
+              <Icon name={CALL_AI_ICON[why.code]} size={16} color={colors.amberInk} />
             ) : null}
-            <Text variant="caption" tone="muted" numberOfLines={2} style={styles.chipWords}>
-              {chip}
-            </Text>
+            {why && !controlledBy && width < WORDS_FROM ? null : (
+              <Text variant="caption" tone="muted" numberOfLines={2} style={styles.chipWords}>
+                {chip}
+              </Text>
+            )}
           </View>
         ) : null}
       </View>
@@ -269,7 +282,7 @@ export function CallTile({
       ) : null}
       {tile.capped && !micOff ? (
         <PressScale
-          onPress={() => onCapped(tile.id)}
+          onPress={() => onWhy(tile.id)}
           accessibilityRole="button"
           accessibilityLabel={t("mobile.phoneCall.capMark", { name })}
           style={[styles.mark, { backgroundColor: colors.bg }]}

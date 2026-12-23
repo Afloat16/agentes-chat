@@ -66012,6 +66012,30 @@
   "call.tile.remove": {
     "value": "Remove from the call"
   },
+  "call.ai.notYou": {
+    "value": "Can't answer you"
+  },
+  "call.ai.gettingReady": {
+    "value": "Getting ready"
+  },
+  "call.ai.failing": {
+    "value": "AI not responding"
+  },
+  "call.ai.gettingReadyLine": {
+    "value": "{{name}}'s computer is getting ready. Ask again in a moment."
+  },
+  "call.ai.failingLine": {
+    "value": "{{name}}'s AI didn't answer in time. Ask again in a moment."
+  },
+  "call.ai.fixOwner": {
+    "value": "{{owner}} or an admin can fix it."
+  },
+  "call.ai.fixAdmins": {
+    "value": "Only an admin can fix it."
+  },
+  "call.ai.details": {
+    "value": "{{status}}. Why {{name}} isn't answering"
+  },
   "call.joiningSoon": {
     "value": "{{name}} will join in a moment"
   },

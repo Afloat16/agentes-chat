@@ -184,7 +184,7 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
             {/* The sidebar has the computer: only a line of turns waiting for it still shows here. A viewer of its
                 public card gets the sidebar's head alone, so the way in stays for one who may still watch it. */}
             {agent && <ComputerButton agent={agent} queueOnly={side?.docked && seesDetails(agent)} />}
-            {!noDm && <CallButton channelId={dm.data.channelId} name={name} />}
+            {!noDm && <CallButton channelId={dm.data.channelId} name={name} agentId={agent?.id} />}
             {/* The same field as a channel's, held to this DM. */}
             <HeaderSearch channelId={dm.data.channelId} onOpen={onSearch} searching={searching} dm />
             {/* Its own list, as its right click elsewhere, with this conversation's background. */}

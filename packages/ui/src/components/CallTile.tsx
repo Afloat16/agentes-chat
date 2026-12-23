@@ -1,8 +1,8 @@
-import type { CSSProperties, HTMLAttributes, ReactNode } from "react";
+import type { ComponentPropsWithRef, CSSProperties, HTMLAttributes, ReactNode } from "react";
 import { workAuraColors } from "../agent/aura";
 import type { AgentColorName } from "../agent/engine.js";
 import { cx } from "../cx";
-import { Icon } from "../icons/Icon";
+import { Icon, type IconName } from "../icons/Icon";
 import { AgentAura } from "./Aura";
 import { HandChip } from "./PixelHand";
 import { PixelSpinner } from "./PixelSpinner";
@@ -36,6 +36,8 @@ export interface CallTileProps extends HTMLAttributes<HTMLDivElement> {
   state?: CallTileState;
   /** The chip's words ("Ada will join in a moment"). */
   chip?: string;
+  /** Why an agent can't answer now (`CallTileNotice`), in the chip's place. */
+  notice?: ReactNode;
   /** Who is in control of the computer it shows ("Ana is in control"), in the chip's place. */
   control?: string;
   /** Their tiny face before those words, all that is left of them on a small tile; a person's mark without it. */
@@ -78,6 +80,33 @@ export interface CallTileProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 /**
+ * A tile's `notice`: an icon and a few words, the icon alone on a narrow tile. A button, for the details it opens;
+ * `plain`, words alone with the whole of them as their tip, where nothing can open.
+ */
+export function CallTileNotice({
+  icon,
+  words,
+  plain = false,
+  ...rest
+}: { icon: IconName; words: string; plain?: boolean } & Omit<ComponentPropsWithRef<"button">, "children">) {
+  const inside = (
+    <>
+      <Icon name={icon} size={16} />
+      <span className="ac-call-tile__words">{words}</span>
+    </>
+  );
+  return plain ? (
+    <span className="ac-call-tile__chip" data-notice="" title={words}>
+      {inside}
+    </span>
+  ) : (
+    <button type="button" className="ac-call-tile__chip" data-notice="" {...rest}>
+      {inside}
+    </button>
+  );
+}
+
+/**
  * One person or agent in a call: a tile the size its grid gives, with the face (or a camera) in the middle and the
  * name, a muted mark and the agent's state chip at its foot (`foot`). Speaking, a ring in the speaker's own tones goes
  * round it. The face moves by itself (`Avatar`'s `level` and `gaze`); with reduced motion the ring just shows.
@@ -92,6 +121,7 @@ export function CallTile({
   foot = "over",
   state,
   chip,
+  notice,
   control,
   controlFace,
   footAction,
@@ -199,12 +229,13 @@ export function CallTile({
             <span className="ac-call-tile__control">{control}</span>
           </span>
         ) : (
-          chip && (
+          (notice ??
+          (chip && (
             <span className="ac-call-tile__chip">
               {atWork && <PixelSpinner size={14} />}
               {chip}
             </span>
-          )
+          )))
         )}
         {footAction && <span className="ac-call-tile__act">{footAction}</span>}
       </div>

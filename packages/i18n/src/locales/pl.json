@@ -28748,6 +28748,16 @@
       "cameraStuck": "Inni nie widzą twojej kamery",
       "remove": "Usuń z rozmowy"
     },
+    "ai": {
+      "notYou": "Nie może ci odpowiedzieć",
+      "gettingReady": "Przygotowuje się",
+      "failing": "AI nie odpowiada",
+      "gettingReadyLine": "Komputer agenta {{name}} się przygotowuje. Zapytaj ponownie za chwilę.",
+      "failingLine": "AI agenta {{name}} nie odpowiedziała na czas. Zapytaj ponownie za chwilę.",
+      "fixOwner": "Może to naprawić {{owner}} albo administrator.",
+      "fixAdmins": "Może to naprawić tylko administrator.",
+      "details": "{{status}}. Dlaczego {{name}} nie odpowiada"
+    },
     "joiningSoon": "{{name}} zaraz dołączy",
     "capped": "Czas głosu na ten miesiąc się skończył. {{name}} dalej słucha, robi notatki i odpowiada na czacie. Głos wróci {{date}}.",
     "micOff": "Mikrofon wyłączony",

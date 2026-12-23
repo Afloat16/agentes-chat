@@ -29515,6 +29515,26 @@ export const en = {
       cameraStuck: "Others can't see your camera",
       remove: "Remove from the call",
     },
+    /**
+     * Why an agent's AI can't answer, on its tile in place of Thinking: a chip, so two or three words. The other
+     * causes read `noAi.chip`, `presence.agent.out_of_planShort` and `presence.offline`.
+     */
+    ai: {
+      /** Its AI plan answers its owner alone, never this person. */
+      notYou: "Can't answer you",
+      /** Its computer is coming back. */
+      gettingReady: "Getting ready",
+      /** It gave no answer in time, more than once. */
+      failing: "AI not responding",
+      /** The sentences behind those two chips. */
+      gettingReadyLine: "{{name}}'s computer is getting ready. Ask again in a moment.",
+      failingLine: "{{name}}'s AI didn't answer in time. Ask again in a moment.",
+      /** Under the sentence, for whoever can't fix it: who can. `owner`: a person's first name or a role's name. */
+      fixOwner: "{{owner}} or an admin can fix it.",
+      fixAdmins: "Only an admin can fix it.",
+      /** What pressing the chip opens, for a screen reader, after the chip's own words. */
+      details: "{{status}}. Why {{name}} isn't answering",
+    },
     /** An agent waiting for its voice to start: never "full" or "unavailable". */
     joiningSoon: "{{name}} will join in a moment",
     /** The muted mark's tooltip, when the workspace's voice time for the month is used up. */

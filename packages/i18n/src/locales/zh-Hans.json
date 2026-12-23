@@ -26535,6 +26535,16 @@
       "cameraStuck": "其他人看不到你的摄像头",
       "remove": "移出通话"
     },
+    "ai": {
+      "notYou": "无法回答你",
+      "gettingReady": "准备中",
+      "failing": "AI 无响应",
+      "gettingReadyLine": "{{name}} 的电脑正在准备。请稍后再问一次。",
+      "failingLine": "{{name}} 的 AI 没有及时回答。请稍后再问一次。",
+      "fixOwner": "{{owner}}或管理员可以解决。",
+      "fixAdmins": "只有管理员可以解决。",
+      "details": "{{status}}。{{name}} 为什么没有回答"
+    },
     "joiningSoon": "{{name}} 马上加入",
     "capped": "本月的语音时长已用完。{{name}} 会继续听、做笔记，并在聊天中回复。语音将于 {{date}} 恢复。",
     "micOff": "麦克风已关闭",

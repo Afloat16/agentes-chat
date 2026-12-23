@@ -27999,6 +27999,16 @@
       "cameraStuck": "Les autres ne voient pas votre caméra",
       "remove": "Retirer de l'appel"
     },
+    "ai": {
+      "notYou": "Ne peut pas vous répondre",
+      "gettingReady": "En préparation",
+      "failing": "L'IA ne répond pas",
+      "gettingReadyLine": "L'ordinateur de {{name}} se prépare. Reposez la question dans un instant.",
+      "failingLine": "L'IA de {{name}} n'a pas répondu à temps. Reposez la question dans un instant.",
+      "fixOwner": "{{owner}} ou un admin peut régler ça.",
+      "fixAdmins": "Seul un admin peut régler ça.",
+      "details": "{{status}}. Pourquoi {{name}} ne répond pas"
+    },
     "joiningSoon": "{{name}} arrive dans un instant",
     "capped": "Le temps de voix de ce mois est épuisé. {{name}} continue d'écouter, prend des notes et répond dans le chat. La voix revient le {{date}}.",
     "micOff": "Micro coupé",

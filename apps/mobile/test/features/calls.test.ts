@@ -184,6 +184,39 @@ describe("tiles", () => {
     expect(tiles.map((t) => t.capped)).toEqual([true, true]);
   });
 
+  test("an agent whose AI can't answer: its reason in place of Thinking, its microphone off, explained first", () => {
+    const view = call([
+      { kind: "agent", id: "ada", state: "in", voice: "on", ai: { code: "no_ai" } },
+      { kind: "agent", id: "atlas", state: "in", voice: "capped", ai: { code: "failing" } },
+      { kind: "agent", id: "rex", state: "in", voice: "on", ai: { code: "not_yours", people: ["me"] } },
+      { kind: "agent", id: "lia", state: "in", voice: "on", ai: { code: "not_yours", people: ["ana"] } },
+      { kind: "agent", id: "nia", state: "joining", voice: "on", ai: { code: "limit" } },
+    ]);
+    const thinking = { attributes: { state: "thinking" } };
+    const tiles = tilesOf(view, [..."ada atlas rex lia".split(" ").map((id) => member(`a:${id}`, thinking))], "me");
+    expect(tiles.map((x) => [x.id, x.chip, x.ai?.code ?? null])).toEqual([
+      ["ada", "ai", "no_ai"],
+      ["atlas", "ai", "failing"],
+      ["rex", "ai", "not_yours"],
+      // Someone else's alone: nothing here.
+      ["lia", "thinking", null],
+      ["nia", "joining", null],
+    ]);
+    // Out of voice time keeps its own mark; one that still answers the others keeps its microphone.
+    expect(tiles.map((x) => nameMarks(x).micOff)).toEqual([true, false, false, false, false]);
+    expect(tiles.map((x) => x.atWork)).toEqual([false, false, true, true, false]);
+    const t = ((key: string) => key) as never;
+    expect(tiles.slice(0, 3).map((x) => chipText(t, x, "Ada", "u:me", () => undefined))).toEqual([
+      "noAi.chip",
+      "call.ai.failing",
+      "call.ai.notYou",
+    ]);
+    const ada = tiles[0];
+    if (!ada) throw new Error("no tile");
+    expect(tileActions(ada, { talk: true, manage: false })[0]).toBe("why");
+    expect(tileActions({ ...ada, chip: null }, { talk: true, manage: false })).not.toContain("why");
+  });
+
   test("an agent showing its computer's screen says so; a person's mark for one never counts", () => {
     const view = call([
       { kind: "agent", id: "ada", state: "in", voice: "on" },

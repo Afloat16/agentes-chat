@@ -8,7 +8,7 @@ import { LODI_ID, withRightHand } from "../../../web/test/fake-api";
 import type { RoomMember } from "../../src/features/calls/logic";
 import type { RoomHandlers } from "../../src/features/calls/room-sfu";
 import type { CallsApi } from "../../src/features/calls/routes";
-import type { CallView, MediaRequest } from "../../src/features/calls/types";
+import type { CallParticipant, CallView, MediaRequest } from "../../src/features/calls/types";
 import { goTo } from "../native";
 import {
   ADA_ID,
@@ -362,8 +362,13 @@ test("a call that drops while I'm muted comes back muted, with a microphone to t
 
 /** What the call's screen asked of its server, by route. */
 const sent: unknown[][] = [];
-/** The call's screen with Lodi showing its computer; `control`: what the server says of who is in control. */
-async function lodiShowing(control: { controlledBy?: string | null }, others: object[] = [], more: ReactNode = null) {
+/** The call's screen with Lodi showing its computer; `control`: what the server says of who is in control, of its AI. */
+async function lodiShowing(
+  control: Pick<CallParticipant, "controlledBy" | "ai">,
+  others: object[] = [],
+  more: ReactNode = null,
+  seed: Partial<ReturnType<typeof seedState>> = {},
+) {
   sent.length = 0;
   connects = async () => ({ disconnect: async () => undefined });
   const s = server("in");
@@ -390,7 +395,7 @@ async function lodiShowing(control: { controlledBy?: string | null }, others: ob
       <ControlTakenOver />
       {more}
     </>,
-    { state: withRightHand(seedState()) },
+    { state: { ...withRightHand(seedState()), ...seed } },
   );
   await settle(4);
 }
@@ -518,4 +523,34 @@ test("a ring's vibration stops as the app leaves the front, where the call's end
   expect(phone.vibrating).toBe(true);
   await show(<p>Elsewhere</p>);
   expect(phone.vibrating).toBe(false);
+});
+
+test("an agent whose AI can't answer says why on its tile and in the people list; a tap has the way out, over the call", async () => {
+  await lodiShowing({ ai: { code: "no_ai" } });
+  room?.onMembers([there("u:me"), there(`a:${LODI_ID}`, { attributes: { state: "thinking" } })]);
+  await settle(4);
+  expect(words()).toContain("No AI");
+  expect(words()).not.toContain("Thinking");
+  phone.opened.length = 0;
+  await press(/^Lodi, Microphone off, Camera on, No AI/);
+  expect(words()).toContain("Lodi won't reply because");
+  await press("Connect");
+  expect(phone.opened).toEqual([`/connect-ai?agentId=${LODI_ID}`]);
+  expect(words()).not.toContain("Lodi won't reply because");
+  expect(callNow()?.status).not.toBe("ended");
+  await press("People");
+  await settle(4);
+  expect(words().split("In the call").at(-1)).toMatch(/Lodi\s*No AI/);
+});
+
+test("Invite says which agent has no AI, in place of its role, and still offers it", async () => {
+  await lodiShowing({}, [], null, { aiStatus: { any: true, agents: [{ agentId: ATLAS_ID, state: "no_ai" }] } });
+  room?.onStatus("connected");
+  await settle(4);
+  await press("More");
+  await press("Invite");
+  await settle(4);
+  const atlas = controls().find((row) => row.startsWith("Atlas"));
+  expect(atlas).toContain("No AI");
+  expect(atlas).not.toContain("(off)");
 });

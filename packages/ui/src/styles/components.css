@@ -17647,7 +17647,8 @@ html:not([data-pointer]) .ac-resize:focus-visible::after {
   inset: auto var(--space-2) var(--space-2);
   z-index: var(--z-lifted);
   display: flex;
-  flex-wrap: wrap;
+  /* A chip with no room beside the name goes over it: the name stays where it is as chips come and go. */
+  flex-wrap: wrap-reverse;
   align-items: center;
   gap: var(--space-1);
 }
@@ -17672,6 +17673,49 @@ html:not([data-pointer]) .ac-resize:focus-visible::after {
 .ac-call-tile__chip {
   color: var(--on-dark-soft);
   font-weight: 500;
+}
+/* Why an agent can't answer (`CallTileNotice`): the chip as a button, its press reaching past its 24 of height. */
+.ac-call-tile__chip[data-notice] {
+  position: relative;
+  gap: var(--icon-gap-sm);
+  border: 0;
+  color: var(--on-dark);
+  font-family: inherit;
+  line-height: inherit;
+  text-align: start;
+}
+.ac-call-tile__chip[data-notice] > .ac-icon {
+  flex: none;
+}
+button.ac-call-tile__chip[data-notice] {
+  cursor: pointer;
+}
+button.ac-call-tile__chip[data-notice]::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--space-2)) 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  button.ac-call-tile__chip[data-notice]:hover {
+    background-image: linear-gradient(var(--on-dark-plate), var(--on-dark-plate));
+  }
+}
+button.ac-call-tile__chip[data-notice][data-state="open"] {
+  background-image: linear-gradient(var(--on-dark-plate-strong), var(--on-dark-plate-strong));
+}
+html:not([data-pointer]) button.ac-call-tile__chip[data-notice]:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ac-call-tile__chip[data-notice] {
+    animation: ac-call-notice-in 0.2s ease-out;
+  }
+}
+@keyframes ac-call-notice-in {
+  from {
+    opacity: 0;
+  }
 }
 /* A long name takes two lines at most, the rest in its tip: a third covers the face. */
 .ac-call-tile__who {
@@ -17914,6 +17958,9 @@ html:not([data-pointer]) .ac-call-tile__pick:focus-visible {
 .ac-call-tile[data-foot="under"] :is(.ac-call-tile__chip, .ac-call-tile__silenced, .ac-call-tile__camera) {
   color: var(--ink-muted);
 }
+.ac-call-tile[data-foot="under"] button.ac-call-tile__chip[data-notice]:is(:hover, [data-state="open"]) {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
 .ac-call-tile[data-foot="under"] :is(.ac-call-tile__muted, .ac-call-tile__weak) {
   color: var(--danger);
 }
@@ -17950,9 +17997,17 @@ html:not([data-pointer]) .ac-call-tile__pick:focus-visible {
 }
 /* Narrower, the band has room for two: the button, and who is in control or, while nobody is, the name. */
 @container (max-width: 479px) {
-  .ac-call-tile[data-foot-action] .ac-call-tile__chip:not([data-control]),
+  .ac-call-tile[data-foot-action] .ac-call-tile__chip:not([data-control], [data-notice]),
   .ac-call-tile[data-foot-action] .ac-call-tile__foot:has([data-control]) > .ac-call-tile__name {
     display: none;
+  }
+  .ac-call-tile[data-foot-action] .ac-call-tile__words {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 /* Beside the button its words would run to three lines: the icon stays, the words for a screen reader. */
@@ -17978,7 +18033,7 @@ html:not([data-pointer]) .ac-call-tile__pick:focus-visible {
   .ac-call-tile__chip[data-control] > :first-child {
     translate: 0;
   }
-  .ac-call-tile__chip:not([data-control]),
+  .ac-call-tile__chip:not([data-control], [data-notice]),
   .ac-call-tile__chip[data-control] > .ac-call-tile__control {
     position: absolute;
     width: 1px;
@@ -17990,9 +18045,21 @@ html:not([data-pointer]) .ac-call-tile__pick:focus-visible {
     white-space: nowrap;
   }
 }
-/* A tile smaller than the button's longest words: its icon alone, the words for a screen reader (its menu shows them). */
+/* A tile smaller than the button's longest words: its icon alone, the words for a screen reader (its menu shows them).
+   Why an agent can't answer too, its details say it, but not in a phone-wide grid's square tiles: they have the height. */
 @container (max-width: 199px) {
+  .ac-call-tile:not([data-shape="square"] *) .ac-call-tile__words,
   .ac-call-tile__act .ac-btn__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+/* The smallest squares (four in a 320 window): the words would cover the face and reach the menu. */
+@container (max-width: 159px) {
+  .ac-call-tile__words {
     position: absolute;
     width: 1px;
     height: 1px;

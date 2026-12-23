@@ -8,6 +8,7 @@ import {
   useInvitePersonToCall,
   useStageLinger,
 } from "@agenteschat/client";
+import { callAiFor } from "@agenteschat/client/lib/call-ai";
 import { callIdentity, parseCallIdentity, voiceBackDate } from "@agenteschat/client/lib/call-card";
 import { captionWaiting } from "@agenteschat/client/lib/call-faces";
 import { capTiles, fitSquares, fitTiles, raisedHands, screenOrder } from "@agenteschat/client/lib/call-grid";
@@ -54,6 +55,7 @@ import { RecordingMark as VoiceBars } from "@/components/WorkingLine";
 import { useDirectory } from "@/hooks/useDirectory";
 import { STORAGE_KEYS } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
+import { useCallAiBefore } from "./CallAi";
 import { useCallState, useCalls } from "./CallProvider";
 import { CallName, CallSeat, CallTile, StagePin, tileFitStyle, useCallName } from "./CallTile";
 import { CameraPanel } from "./CameraPanel";
@@ -114,11 +116,17 @@ export function useStageMembers(channelId: string): { members: CallMember[]; joi
         hand: null,
         quiet: false,
       }));
-    // An agent's voice time is the call's to say (the media's own word for it may lag or be missing).
-    const voices = new Map((call?.participants ?? []).map((p) => [callIdentity(p.kind, p.id), p.voice]));
-    const inCall = members.map((m) => (m.kind === "agent" ? { ...m, voice: voices.get(m.identity) ?? m.voice } : m));
-    return { members: inCall, joining };
+    return { members: withSeats(members, call, me.user.id), joining };
   }, [roomMembers, connecting, micOn, me.user.id, call]);
+}
+
+/** What the call alone says of its agents: their voice time (the media's word for it may lag or be missing), their AI. */
+export function withSeats(members: CallMember[], call: ReturnType<typeof useChannelCall>, meId: string): CallMember[] {
+  const seats = new Map((call?.participants ?? []).map((p) => [callIdentity(p.kind, p.id), p]));
+  return members.map((m) => {
+    const seat = m.kind === "agent" && seats.get(m.identity);
+    return seat ? { ...m, voice: seat.voice ?? m.voice, ai: callAiFor(seat.ai, meId) } : m;
+  });
 }
 
 /** Me first, then the people and agents the call has in it, as tiles while my device connects. */
@@ -352,6 +360,7 @@ function InviteDialog({
   const inviteAgent = useInviteAgentToCall(org.id, callId);
   const invitePerson = useInvitePersonToCall(org.id, callId);
   const [query, setQuery] = useState("");
+  const cantAnswer = useCallAiBefore();
   const pending = inviteAgent.isPending || invitePerson.isPending;
   const choices = callInvitees({
     me: me.user.id,
@@ -415,7 +424,7 @@ function InviteDialog({
                   key={a.id}
                   face={<AgentAvatar agentId={a.id} name={a.name} size="sm" />}
                   name={a.name}
-                  meta={a.role || undefined}
+                  meta={cantAnswer(a.id) ?? (a.role || undefined)}
                   busy={inviteAgent.isPending && inviteAgent.variables === a.id}
                   onClick={() => inviteAgent.mutate(a.id, done)}
                 />

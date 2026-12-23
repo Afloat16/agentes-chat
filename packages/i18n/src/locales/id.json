@@ -26454,6 +26454,16 @@
       "cameraStuck": "Orang lain tidak bisa melihat kamera Anda",
       "remove": "Keluarkan dari panggilan"
     },
+    "ai": {
+      "notYou": "Tidak bisa menjawabmu",
+      "gettingReady": "Sedang disiapkan",
+      "failing": "AI tidak merespons",
+      "gettingReadyLine": "Komputer {{name}} sedang disiapkan. Tanyakan lagi sebentar lagi.",
+      "failingLine": "AI {{name}} tidak menjawab tepat waktu. Tanyakan lagi sebentar lagi.",
+      "fixOwner": "{{owner}} atau admin bisa memperbaikinya.",
+      "fixAdmins": "Hanya admin yang bisa memperbaikinya.",
+      "details": "{{status}}. Alasan {{name}} tidak menjawab"
+    },
     "joiningSoon": "{{name}} akan bergabung sebentar lagi",
     "capped": "Waktu suara bulan ini sudah habis. {{name}} tetap mendengarkan, mencatat, dan menjawab di chat. Suara kembali pada {{date}}.",
     "micOff": "Mikrofon mati",

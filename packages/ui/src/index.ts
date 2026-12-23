@@ -135,7 +135,7 @@ export {
   type CallControlsProps,
   type CallControlsWords,
 } from "./components/CallControls";
-export { CallTile, type CallTileProps, type CallTileState } from "./components/CallTile";
+export { CallTile, CallTileNotice, type CallTileProps, type CallTileState } from "./components/CallTile";
 export { CallTileSky } from "./components/CallTileSky";
 export { CardHorizon, horizonCrest, horizonHeight, horizonTones } from "./components/CardHorizon";
 export { type CardCut, CardMore, useCardCut } from "./components/CardMore";
