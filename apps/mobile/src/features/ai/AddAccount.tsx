@@ -25,9 +25,9 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
 import { sealSecret } from "@/lib/secret-box";
+import { useOrg } from "@/providers/org";
 import { Button, fonts, InkOrbit, SkeletonList, Text, useTheme } from "@/ui";
 import { copyText, successHaptic } from "../shared/parts";
-import { useAiOrg } from "./org";
 import { Note, OpenPage, openPage, PasteField, Step, StepsCard, StepText, Waiting } from "./parts";
 
 /*
@@ -87,7 +87,7 @@ export interface AddAccountProps {
 
 export function AddAccount(props: AddAccountProps) {
   const { t } = useTranslation();
-  const { orgId } = useAiOrg();
+  const { orgId } = useOrg();
   // "Tentar de novo" starts over with a new sign-in.
   const [attempt, setAttempt] = useState(0);
   // A new sign-in where the person already has that plan's account on that computer, as on the web: Entrar de novo
@@ -160,7 +160,7 @@ function AddAccountFlow({
   onRetry,
 }: AddAccountProps & { onRetry: () => void }) {
   const { t } = useTranslation();
-  const { orgId } = useAiOrg();
+  const { orgId } = useOrg();
   const api = useApi();
   const qc = useQueryClient();
   const { colors: c } = useTheme();
@@ -743,14 +743,14 @@ function AddAccountFlow({
             <Button
               size="sm"
               variant="secondary"
-              label={t("connectAi.useAnyway", { email: other.email ?? other.label })}
+              label={t("connectAi.useAnyway", { email: accountInLine(t, other) })}
               onPress={() => onAdded(other)}
             />
           ) : reuse && onUse ? (
             <Button
               size="sm"
               variant="secondary"
-              label={t("connectAi.useAnyway", { email: reuse.email ?? reuse.label })}
+              label={t("connectAi.useAnyway", { email: accountInLine(t, reuse) })}
               onPress={() => onUse(reuse)}
             />
           ) : keepAs ? (

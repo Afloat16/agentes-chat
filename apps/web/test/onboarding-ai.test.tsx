@@ -417,7 +417,7 @@ describe("each card opens Connect for the whole team on its own steps (ADR 0162)
     expect(heading()).toBe(PHOTO);
   });
 
-  test("an AI connected through the dialog where the agents already think: the step answered at once, the photo", async () => {
+  test("an AI added through the dialog where the agents already think: who uses it, then the step answered, the photo", async () => {
     const state = ownTeam();
     state.aiStatus = { any: true, agents: state.agents.map((a) => ({ agentId: a.id, state: "ready" })) };
     await renderApp("/onboarding", { api: createFakeApi(state) });
@@ -425,14 +425,16 @@ describe("each card opens Connect for the whole team on its own steps (ADR 0162)
     expect(heading()).toBe(CONNECT);
     await click(within(body()).getByRole("button", { name: /^Chave de API/ }), 12);
     const dialog = screen().getAllByRole("dialog").at(-1) as HTMLElement;
-    const panel = within(dialog).getByRole("region", { name: "Chave de API" });
     await act(async () =>
-      fireEvent.change(within(panel).getByLabelText("Cole aqui"), {
+      fireEvent.change(within(dialog).getByLabelText("Cole aqui"), {
         target: { value: "sk-ant-api03-abcdefghijklmnop" },
       }),
     );
-    await click(within(panel).getByRole("button", { name: "Salvar chave" }), 16);
+    await click(within(dialog).getByRole("button", { name: "Salvar chave" }), 16);
     expect(calls(state, "agents.addCredential")).toHaveLength(1);
+    expect(within(dialog).getByRole("heading", { name: /^Quem usa / })).toBeTruthy();
+    expect(calls(state, "orgs.saveOnboarding")).toEqual([]);
+    await click(dialog.querySelector(".ac-dialog__foot .ac-btn--primary") as Element, 16);
     expect(calls(state, "orgs.saveOnboarding").map((c) => c.args)).toEqual([[ORG_ID, { step: "ai" }]]);
     expect(heading()).toBe(PHOTO);
   });

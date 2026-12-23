@@ -6,7 +6,7 @@ const { UsageScreen } = await import("../../src/features/usage/UsageScreen");
 const ADMINS_ONLY = ["API spend by kind", "Default agent budget"];
 const CARDS = ["Workspace API", ...ADMINS_ONLY];
 
-/** Uso for a role with these permissions, its agents thinking through the API or all on plans. */
+/** Consumo for a role with these permissions, its agents thinking through the API or all on plans. */
 async function usage(permissions: string[], usesApi: boolean) {
   const state = seedState();
   meWithRole(state, permissions);
@@ -15,7 +15,7 @@ async function usage(permissions: string[], usesApi: boolean) {
       Object.assign(agent, { brain: { kind: "claude_code", model: null }, budgetUsedPercent: 0, spentThisMonthUsd: 0 });
   }
   let reports = 0;
-  await show(<UsageScreen />, {
+  await show(<UsageScreen opens="usage" />, {
     state,
     server: (api) => {
       const { overview, usageReport } = api.orgs;

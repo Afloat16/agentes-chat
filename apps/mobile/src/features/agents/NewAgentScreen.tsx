@@ -90,7 +90,7 @@ import {
 import { CoverBarBackdrop, CoverParallax, useCoverScroll, useScrollFade } from "@/ui/cover";
 import { router } from "@/ui/navigation";
 import { useReadableSide } from "@/ui/pane";
-import { AiChoiceFields } from "../ai/AiChoice";
+import { AiChoiceFields, addAiExtra } from "../ai/AiChoice";
 import { choiceText } from "../ai/hub";
 import { chosenAi, newAgentAi, newAgentChoice, pickedAi } from "../ai/logic";
 import { openConnectAi } from "../ai/NoAiCard";
@@ -144,8 +144,6 @@ import { RoleInput } from "./RoleInput";
 import { agentImportNow, closeAgentImport, openAgentImport, resetAgentImport, useAgentImport } from "./useAgentImport";
 
 const NEW_AGENT = { kind: "newAgent" } as const;
-/** "Conectar uma IA" at the end of Quem pensa's accounts. */
-const CONNECT = "connect";
 /** The server keeps at most this many apps in a new agent's setup (`SETUP_APPS_MAX`, ADR 0164). */
 const SETUP_APPS_MAX = 12;
 /** The longest name and bubble sentence the card takes (the web card's). */
@@ -1072,17 +1070,7 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
           target={NEW_AGENT}
           value={choice}
           onChange={(next) => editNewAgent({ aiPick: next, optionsBefore: null })}
-          extras={[
-            {
-              option: {
-                key: CONNECT,
-                label: t("aiAccounts.page.connect"),
-                leading: { kind: "icon", name: "plus" },
-                section: " ",
-              },
-              onPick: connect,
-            },
-          ]}
+          extras={[addAiExtra(t("aiAccounts.page.connect"), connect)]}
         />
       ) : (
         <GroupedList>

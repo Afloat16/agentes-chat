@@ -47,7 +47,7 @@ import { personalOfText } from "@agenteschat/client/lib/connected";
 import { modelUnpriced } from "@agenteschat/client/lib/endpoints";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { agentPlan, aiStateOf, planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
+import { aiStateOf, planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { notebookPages } from "@agenteschat/client/lib/notebook";
 import { can } from "@agenteschat/client/lib/permissions";
 import { memoryLine } from "@agenteschat/client/lib/proposals";
@@ -105,8 +105,7 @@ import { ROW_TILE } from "@/ui/IconTile";
 import { router } from "@/ui/navigation";
 import { useReadableSide } from "@/ui/pane";
 import { openAgentAi } from "../ai/AgentAiScreen";
-import { BRAIN_LIST, opensAgentBrain } from "../ai/brain-flow";
-import { openAgentBrain, openConnectAi } from "../ai/NoAiCard";
+import { openConnectAi } from "../ai/NoAiCard";
 import { usePlanHold } from "../ai/parts";
 import { SignedOutRows } from "../ai/SignedOutRows";
 import { useInCallText } from "../calls/entry";
@@ -138,7 +137,7 @@ import {
   useWhen,
 } from "../shared/hooks";
 import { agentLook, genderOf } from "../shared/logic";
-import { ownerNameIn, ownerRoleOf } from "../shared/owner";
+import { changesAgentAi, ownerNameIn, ownerRoleOf } from "../shared/owner";
 import { SheetTitle } from "../shared/PromptForm";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
 import { PushedHeader } from "../shared/parts";
@@ -547,13 +546,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
               label={t("noAi.agent", agentGrammar(agent?.name ?? ""))}
               labelLines={3}
               chevron
-              // Its own "Thinks with" for who may change its AI (its accounts, "Add account" at their foot), as the
-              // web's "No AI"; anyone else Connect, which says who connects it.
-              onPress={() =>
-                opensAgentBrain(agent, meId, dir.memberById)
-                  ? openAgentBrain(id, BRAIN_LIST)
-                  : openConnectAi({ agentId: id, plan: agentPlan(agent) ?? undefined })
-              }
+              onPress={() => openConnectAi({ agentId: id })}
             />
           </GroupedList>
         </View>
@@ -1091,7 +1084,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
                 key="thinks"
                 {...(maker ? { leading: <ProviderLogo id={maker} size="row" /> } : { icon: "sparkle" as const })}
                 {...ai.thinks}
-                {...(opensAgentBrain(agent, meId, dir.memberById)
+                {...(!rightHand && changesAgentAi(dir.memberById, meId, agent)
                   ? { chevron: true, onPress: () => openAgentAi(id) }
                   : {})}
               />

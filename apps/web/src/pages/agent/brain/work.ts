@@ -53,7 +53,7 @@ export function useRefresh() {
   return (others: readonly string[] = []) => {
     for (const key of [
       keys.agentBrain(org.id, agent.id),
-      keys.aiStatus(org.id),
+      keys.credentials(org.id),
       keys.computer(org.id, agent.id),
       keys.agentBrowser(org.id, agent.id),
       keys.scopes(org.id, agent.id),

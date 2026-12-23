@@ -48,9 +48,9 @@ describe("a person's limit in Atividade (ADR 0141)", () => {
     },
   });
 
-  test("a request for more waits as a limit card, answered there, and opens Uso", () => {
+  test("a request for more waits as a limit card, answered there, and opens the people's months", () => {
     expect(waitingCardOf(request)).toMatchObject({ kind: "limit", action: "review" });
-    expect(notificationHref(request)).toBe("/usage");
+    expect(notificationHref(request)).toBe("/usage?view=people");
   });
 
   test("who decides reads the requests, the agent most used and where the limit comes from; the person, nothing more", () => {

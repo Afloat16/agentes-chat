@@ -1595,6 +1595,13 @@ export const AgentSetup = z
       description:
         "Its Autonomia, set wherever the caller may set it by hand (an admin or the agent's owner), whatever the AI takes; omitted = each agent keeps its own.",
     }),
+    noComputer: z.literal(true).optional().openapi({
+      description: "With the API brain, an undo: the agent works on no computer again (`AgentSetupResult.before`).",
+    }),
+    accountOnly: z.literal(true).optional().openapi({
+      description:
+        "Only the account or the key changes: each agent keeps its model (where the new one runs it), effort, speed and context, and the setup's model is for the others.",
+    }),
   })
   .openapi("AgentSetup");
 
@@ -1617,6 +1624,9 @@ export const AgentSetupResult = z
     }),
     keeps: z.object({ account: z.string().nullable() }).optional().openapi({
       description: "It keeps the account it has (another person's plan): its name; null = its computer's own.",
+    }),
+    computer: z.object({ id: z.uuid(), name: z.string() }).optional().openapi({
+      description: "It had no computer: it works on the account's from now on (in a preview: would).",
     }),
     reason: z
       .enum([

@@ -1643,7 +1643,7 @@ describe("what holds the waiting work", () => {
     expect(screen().getAllByRole("button", { name: "Ver fila: MacBook" })).toHaveLength(1);
   });
 
-  test("Ver uso opens Uso; Ver fila opens the computer's line in place", async () => {
+  test("Ver uso opens Consumo; Ver fila opens the computer's line in place", async () => {
     const { router } = await openStrip(full());
     const region = strip() as HTMLElement;
     await click(within(region).getByRole("button", { name: "Ver fila: MacBook" }));
@@ -1653,6 +1653,7 @@ describe("what holds the waiting work", () => {
     await settle(3);
     await click(within(region).getByRole("button", { name: "Ver uso: Plano do Claude no limite" }));
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/usage`);
+    expect(router.state.location.search).toMatchObject({ tab: "usage" });
   });
 
   test("a plan that isn't mine says the same words; a person's ok opens its conversation", async () => {

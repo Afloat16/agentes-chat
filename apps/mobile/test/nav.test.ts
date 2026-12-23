@@ -7,6 +7,7 @@ import {
   androidStackProps,
   androidTabBadge,
   contrastRatio,
+  endOnce,
   needsHeaderBlur,
   pushOnce,
   TAB_BADGE,
@@ -208,6 +209,31 @@ describe("a quick double tap opens a screen once", () => {
     push({ pathname: "/chat/[channelId]", params: { channelId: "c1" } });
     push({ pathname: "/chat/[channelId]", params: { channelId: "c2" } });
     expect(pushed).toHaveLength(5);
+  });
+
+  test("a screen that saves and closes takes one press until it is gone, and another only once a save failed", async () => {
+    let locked = false;
+    let saves = 0;
+    let closed = 0;
+    const end = endOnce((on) => {
+      locked = on;
+    });
+    const press = (went: boolean) =>
+      end(
+        async () => {
+          saves++;
+          return went;
+        },
+        () => {
+          closed++;
+        },
+      );
+    await press(false);
+    expect({ saves, closed, locked }).toEqual({ saves: 1, closed: 0, locked: false });
+    // Pressed twice as it saves, then again while a slow phone still shows it.
+    await Promise.all([press(true), press(true)]);
+    await press(true);
+    expect({ saves, closed, locked }).toEqual({ saves: 2, closed: 1, locked: true });
   });
 
   test("every screen navigates with the app's router, never expo-router's own (which pushes a double tap twice)", () => {

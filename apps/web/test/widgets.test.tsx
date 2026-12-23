@@ -424,7 +424,7 @@ describe("My Home as a mural (ADR 0135)", () => {
     expect(calls(state, "dashboards.refreshWidget")).toEqual([]);
     await click(within(card).getByRole("button", { name: "Conectar" }));
     expect(
-      within(await screen().findByRole("dialog", { name: /Conectar uma IA/ })).getByLabelText("Cole aqui"),
+      within(await screen().findByRole("dialog", { name: "Adicionar uma chave de API" })).getByLabelText("Cole aqui"),
     ).toBeTruthy();
     cleanup();
 

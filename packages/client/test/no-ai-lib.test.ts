@@ -2,20 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { resources } from "@agenteschat/i18n";
 import { matchesWords } from "@agenteschat/ui/search";
 import i18next, { type TFunction } from "i18next";
-import type {
-  Agent,
-  AgentAudience,
-  AgentBrain,
-  AiComputer,
-  AiStatus,
-  ComputerSetup,
-  MachineAccount,
-} from "../src/api/types";
+import type { Agent, AgentAudience, AgentBrain, AiComputer, AiStatus, ComputerSetup } from "../src/api/types";
 import { setupView } from "../src/lib/computer";
 import { latestText, serverBody } from "../src/lib/message-body";
 import {
   type AgentAi,
-  type AiChoice,
   ALL_AGENTS,
   agentAi,
   agentPlan,
@@ -25,16 +16,17 @@ import {
   CLOUD_AWAY_MS,
   CLOUD_INSTALL_WAIT_MS,
   catchUp,
+  choiceOfIntent,
   connectsPlanFor,
-  defaultChoice,
+  connectWay,
   defaultTarget,
   dimmedLine,
   firstAgent,
-  freePlanAccount,
   gateDims,
   gateLine,
   gateRechecks,
   HOST_CONNECT_WAIT_MS,
+  hasAiToAdd,
   hostConnecting,
   isStandInLine,
   keptCardState,
@@ -48,6 +40,7 @@ import {
   noAiReceiptLine,
   noAiStatusKey,
   onlyOwnerReplies,
+  othersOffSystem,
   ownSignInElsewhere,
   ownSignInFor,
   PLAN_CHOICES,
@@ -606,72 +599,19 @@ describe("withHomeComputer: a self-hosted agent with no computer signs its plan 
   });
 });
 
-describe("freePlanAccount: a plan account of theirs that thinks for one more agent", () => {
-  const account = (over: Partial<MachineAccount> = {}): MachineAccount => ({
-    id: "a1",
-    kind: "claude_code",
-    label: "Claude",
-    email: null,
-    plan: null,
-    status: "active",
-    ownerId: "u1",
-    ownerName: "Ana",
-    mine: true,
-    usedBy: [],
-    usage: null,
-    provider: null,
-    keyHint: null,
-    ...over,
-  });
-  test("theirs, signed in, free or shared, of that plan", () => {
-    expect(freePlanAccount([account()], "claude")?.id).toBe("a1");
-    expect(freePlanAccount([account({ usedBy: ["Lia"], shared: true })], "claude")?.id).toBe("a1");
-    expect(freePlanAccount([account({ usedBy: ["Lia"] })], "claude")).toBeUndefined();
-    expect(freePlanAccount([account({ status: "signed_out" })], "claude")).toBeUndefined();
-    expect(freePlanAccount([account({ mine: false })], "claude")).toBeUndefined();
-    expect(freePlanAccount([account()], "chatgpt")).toBeUndefined();
-    expect(freePlanAccount([account({ provider: "zai" })], "claude")).toBeUndefined();
-    expect(freePlanAccount(undefined, "claude")).toBeUndefined();
-  });
-});
-
-describe("defaultChoice: what the picker opens on", () => {
-  const ready: PlanGate = { state: "ready" };
-  test("an intent picks its option", () => {
-    const picks: [Parameters<typeof defaultChoice>[0]["intent"], AiChoice][] = [
-      ["claude", "claude"],
-      ["chatgpt", "chatgpt"],
-      ["api_key", "key"],
-      ["any", "claude"],
-      ["task", "claude"],
-    ];
-    for (const [intent, choice] of picks) {
-      expect(defaultChoice({ intent, ownsAgents: true, mayAddKey: true, claudeGate: ready })).toBe(choice);
-    }
+describe("choiceOfIntent and agentPlan: the AI a dialog opens on", () => {
+  test("what a message asked for, and nothing for any or a task", () => {
+    expect((["claude", "chatgpt", "api_key", "any", "task", undefined] as const).map(choiceOfIntent)).toEqual([
+      "claude",
+      "chatgpt",
+      "key",
+      null,
+      null,
+      null,
+    ]);
   });
 
-  test("the key for someone who owns no agent but may add keys, and where Claude can't sign in at all", () => {
-    expect(defaultChoice({ ownsAgents: false, mayAddKey: true, claudeGate: ready })).toBe("key");
-    expect(defaultChoice({ ownsAgents: true, mayAddKey: true, claudeGate: { state: "missing" } })).toBe("key");
-  });
-
-  test("undecided while Claude's gate loads, where the gate decides it: the picker waits instead of flipping", () => {
-    const loading: PlanGate = { state: "loading" };
-    expect(defaultChoice({ ownsAgents: true, mayAddKey: true, claudeGate: loading })).toBeNull();
-    expect(defaultChoice({ ownsAgents: true, mayAddKey: true, claudeGate: loading, plan: "chatgpt" })).toBeNull();
-    // Decided without the gate: an intent, or a key for someone with no agent.
-    expect(defaultChoice({ intent: "claude", ownsAgents: true, mayAddKey: true, claudeGate: loading })).toBe("claude");
-    expect(defaultChoice({ ownsAgents: false, mayAddKey: true, claudeGate: loading })).toBe("key");
-  });
-
-  test("Claude otherwise, even while its computer is prepared or the person may not add keys", () => {
-    expect(defaultChoice({ ownsAgents: false, mayAddKey: false, claudeGate: ready })).toBe("claude");
-    expect(
-      defaultChoice({ ownsAgents: true, mayAddKey: true, claudeGate: { state: "preparing", view: setup() } }),
-    ).toBe("claude");
-  });
-
-  test("for one agent on a plan brain, its own plan (`agentPlan`) instead of Claude; what was asked still wins", () => {
+  test("an agent on a plan brain, its own plan; on the workspace's model, none", () => {
     const on = (kind: "claude_code" | "codex" | "model", provider?: string): Pick<Agent, "brain"> => ({
       brain: { kind, model: null, ...(provider ? { provider } : {}) },
     });
@@ -682,12 +622,6 @@ describe("defaultChoice: what the picker opens on", () => {
       null,
       null,
     ]);
-    const plan = agentPlan(on("codex"));
-    expect(defaultChoice({ ownsAgents: true, mayAddKey: true, claudeGate: ready, plan })).toBe("chatgpt");
-    expect(defaultChoice({ intent: "api_key", ownsAgents: true, mayAddKey: true, claudeGate: ready, plan })).toBe(
-      "key",
-    );
-    expect(defaultChoice({ ownsAgents: true, mayAddKey: true, claudeGate: { state: "missing" }, plan })).toBe("key");
   });
 });
 
@@ -1129,6 +1063,21 @@ describe("a card says the real cause, not that the agent has no AI", () => {
     expect(connectsPlanFor({ ...support, owns: false }, "u-bia")).toBe(false);
   });
 
+  test("one flow opens four ways: for who waits, as an add, on the workspace's key, or saying who sets it", () => {
+    const joaos = { ownerUserId: "u-joao" };
+    const none = { permissions: [] };
+    const ask = { adds: false, waits: false };
+    expect(connectWay({ ...ask, one: joaos }, "u-joao", none)).toBe("connect");
+    // Someone else's agent: the workspace's key for whoever adds keys, else who sets it.
+    expect(connectWay({ ...ask, one: joaos }, "u-bia", { permissions: ["manage_credentials"] })).toBe("key");
+    expect(connectWay({ ...ask, one: joaos }, "u-bia", none)).toBe("locked");
+    // For a team or for nobody: whether one of the person's own waits.
+    expect(connectWay({ ...ask, waits: true }, "u-bia", none)).toBe("connect");
+    expect(connectWay(ask, "u-bia", none)).toBe("add");
+    // Asked for as an add, it is one whoever waits.
+    expect(connectWay({ adds: true, one: joaos, waits: true }, "u-joao", none)).toBe("add");
+  });
+
   test("Connect is for who can: the agent's owner, who manages it or keys, nobody else", () => {
     const agent = { ownerUserId: "u1" };
     expect(mayConnectAi(agent, "u1", { permissions: [] })).toBe(true);
@@ -1143,6 +1092,13 @@ describe("a card says the real cause, not that the agent has no AI", () => {
     const lodi = { ownerUserId: "u1", builtin: "right_hand" as const };
     expect(mayConnectAi(lodi, "u2", { permissions: [] })).toBe(true);
     expect(mayConnectAi(lodi, null, { permissions: [] })).toBe(false);
+    // Adding one, whoever for: a key, an agent to make, an agent of theirs, or the right hand on their own plan.
+    const plain = { permissions: ["read", "post"] };
+    expect(hasAiToAdd(plain, "u2", [agent])).toBe(false);
+    expect(hasAiToAdd(plain, "u1", [agent])).toBe(true);
+    expect(hasAiToAdd(plain, "u2", [agent, lodi])).toBe(true);
+    expect(hasAiToAdd({ permissions: ["create_agents"] }, "u2", [])).toBe(true);
+    expect(hasAiToAdd({ permissions: ["manage_credentials"] }, "u2", [])).toBe(true);
     expect(planLineFix("plan_not_shared", lodi, "u1", { permissions: [] })).toBe("connectMine");
     expect(planLineFix("plan_limit", lodi, "u1", { permissions: [] })).toBe("useKey");
     expect(planLineFix("plan_limit", { ...lodi, canManage: true }, "u2", { permissions: ["manage_agents"] })).toBe(
@@ -1376,6 +1332,14 @@ describe("a plan that doesn't run on the computer's system says so before it is 
     };
     const { gate: g } = planGateWithoutAgent({ choice: "gemini", edition: "selfhost", setup: null, computers: [pc] });
     expect(planOffSystem(enT, g)).toBe("Windows");
+  });
+
+  test("closed, the other plans' row names those that don't run there, and says nothing when they all do", () => {
+    const on = (plans: PlanChoice[]) => (choice: PlanChoice) => (plans.includes(choice) ? "Windows" : null);
+    expect(othersOffSystem(enT, on(["cursor"]))).toBe("Cursor doesn't run on Windows yet");
+    expect(othersOffSystem(enT, on(["cursor", "devin"]))).toBe("Cursor and Devin don't run on Windows yet");
+    // The first two have rows of their own, which say it themselves.
+    expect(othersOffSystem(enT, on(["claude", "chatgpt"]))).toBeUndefined();
   });
 });
 

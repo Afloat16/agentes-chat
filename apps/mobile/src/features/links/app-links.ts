@@ -38,7 +38,7 @@ export const SETTINGS_SCREENS: Record<string, string> = {
   storage: "/settings/storage",
   computers: "/settings/devices",
   devices: "/settings/devices",
-  usage: "/usage",
+  usage: "/ai-accounts",
   import: "/settings/import",
   media: "/settings/media",
   approvals: "/me/approvals",
@@ -149,9 +149,11 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
     case "settings":
       if (id === undefined) return "/settings";
       if (WEB_ONLY_QUERIES.some((key) => key in q)) return null;
+      // IA e uso, on the tab the link names (Contas without one, as on the web), or a person's own month.
       if (id === "usage") {
         if (isSafeId(q.person)) return `/person-usage/${q.person}`;
-        if (q.tab === "accounts") return "/ai-accounts";
+        if (q.tab === "usage") return "/usage";
+        if (q.tab === "agents" || q.tab === "people") return `/usage?view=${q.tab}`;
       }
       // A join request's Approve/Deny in its email: that request, on top of the requests (Convites on the web now).
       if ((id === "members" || id === "invites") && isSafeId(q.request)) return `/join-requests?request=${q.request}`;

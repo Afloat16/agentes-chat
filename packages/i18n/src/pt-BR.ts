@@ -3526,12 +3526,6 @@ export const ptBR = {
       configure: "Configurar",
       nameStory: "O nome vem de lodestar, a estrela que guia os navegantes.",
     },
-    saved: {
-      workspace: "O {{name}} agora pensa com {{label}} para todo mundo sem plano próprio.",
-      workspace_female: "A {{name}} agora pensa com {{label}} para todo mundo sem plano próprio.",
-      mine: "Sua conversa com o {{name}} agora pensa com {{label}}, e só a sua.",
-      mine_female: "Sua conversa com a {{name}} agora pensa com {{label}}, e só a sua.",
-    },
     settings: {
       name: "Nome e visual",
       nameHelp: "O nome e o @ dele não mudam, para todo mundo chamar ele do mesmo jeito no app e nos chats conectados.",
@@ -4327,7 +4321,6 @@ export const ptBR = {
     have: {
       title: "Já conectadas",
       other: "Ou conecte outra",
-      manageKeys: "Gerenciar ou apagar chaves",
       /** Under a person's group: their accounts the viewer can't pick (not lent, or signed out), counted per account. */
       onlyOwner_one: "Mais {{count}} conta de {{name}} que só {{name}} pode dar.",
       onlyOwner_other: "Mais {{count}} contas de {{name}} que só {{name}} pode dar.",
@@ -4475,7 +4468,7 @@ export const ptBR = {
       savedUnchecked:
         "Salva, mas {{provider}} não respondeu e não deu para testar a chave. Se ela falhar, a conversa diz o motivo.",
       closed: "As chaves de API abrem com o plano do agentes.chat do workspace.",
-      notPlan: "A chave de um plano de código vai na opção dele, acima.",
+      notPlan: "Para a chave de um plano de código, escolha o plano em vez da chave de API.",
       billing: "Ative o faturamento no projeto da chave. Sem faturamento, o Google pode usar o que os agentes enviam.",
       privacy:
         "O que seus agentes enviam é repassado por {{provider}} à empresa que faz ou hospeda o modelo, sob os termos e as configurações de privacidade de {{provider}}.",
@@ -4529,12 +4522,8 @@ export const ptBR = {
       key: "Chave de API · {{provider}}",
       state: { done: "Pronto", now: "Entrando", next: "Esperando" },
     },
-    /** The plan panel's head: whom the plan thinks for. */
-    for: "Para",
     all: "Todos os agentes",
     agentAria: "Agentes que usam este plano",
-    each: "Um login por agente, com a mesma conta.",
-    eachHint: "Cada agente tem o próprio login. Todos dividem os limites do seu plano.",
     once: "Um login só para todos.",
     onceHint: "Todos dividem os limites do seu plano.",
     use: "Usar {{label}}",
@@ -4553,8 +4542,6 @@ export const ptBR = {
       active: "Você já tem {{label}} aqui. Entre de novo nela, ou use outra conta.",
       signedOut: "{{label}} está desconectada aqui. Entre de novo nela e os agentes dela continuam com ela.",
     },
-    signInFor: "Fazer login para o {{name}}",
-    signInFor_female: "Fazer login para a {{name}}",
     doneAll: "{{names}} agora pensam com {{label}}.",
     otherAccount: {
       claude_code: "O Claude entrou como {{email}}, não como {{account}}. Saia na página do Claude e tente de novo.",
@@ -4567,11 +4554,8 @@ export const ptBR = {
     },
     useAnyway: "Usar {{email}}",
     assignFailed: "A conta {{label}} está conectada, mas {{agent}} não conseguiu passar a usá-la.",
-    /** A plan connected by someone who owns no agent yet: it thinks for the agents they create. */
-    forNewAgents: "{{label}} está conectado. Os agentes que você criar pensam com ele.",
     forNewAgentsHint: "Os agentes que você criar pensam com ele.",
     done: "Pronto",
-    agent: "Para qual agente",
     keyLocked: "Só um admin adiciona uma chave de API.",
     accountsLocked: "Só {{name}} conecta um plano no {{computer}}.",
     /** Under `accountsLocked` (self-hosted servers): a computer of the person's own, where they sign their plan in. */
@@ -7392,9 +7376,7 @@ export const ptBR = {
         },
         pinned: "Só esta conta",
         pinnedHint: "No limite, espera esta conta renovar em vez de seguir na próxima.",
-        addAccount: "Adicionar conta",
         signInAgain: "Entrar de novo",
-        connectPlan: "Conectar outro plano",
         effort: "Esforço",
         efforts: {
           auto: "Automático",
@@ -7471,14 +7453,13 @@ export const ptBR = {
           row: "Usar em outros agentes",
           rowLine: "A mesma IA, o modelo, o esforço e a autonomia",
           title: "Usar em outros agentes",
-          all: "Todos",
-          allLine_one: "{{count}} agente pode usar",
-          allLine_other: "{{count}} agentes podem usar",
           none: "Nenhum outro agente pode usar agora.",
           now: "Hoje: {{brain}}",
           same: "Já pensa assim",
           keeps: "Fica com {{account}}",
           keepsOwn: "Fica com a conta do computador",
+          /** After what it thinks with now, for an agent with no computer: a plan thinks on the account's. */
+          computer: "vai trabalhar no {{computer}}",
           autonomy: "Autonomia: {{from}} → {{to}}",
           /** A switch over the agents: off, the setup leaves each agent's Autonomia as it is. */
           withAutonomy: "Levar a autonomia",
@@ -7508,15 +7489,6 @@ export const ptBR = {
           missed_other: "{{count}} agentes não mudaram.",
         },
         add: {
-          /** "Add account" in "Quem pensa": one line per AI, then that AI's sign-in. */
-          pickTitle: "Adicionar conta",
-          pickFoot: "Você entra na página da própria IA.",
-          /** At the end of an AI's line: how many accounts of it the person already has there. */
-          have_one: "Você tem 1",
-          have_other: "Você tem {{count}}",
-          others: "Outro plano",
-          key: "Chave de API",
-          keyLine: "Pago pelo uso",
           /** A coding plan's sign-in: its key. */
           titlePlan: "Adicionar o {{plan}}",
           againTitle: "Entrar de novo no {{brand}}",
@@ -7666,9 +7638,6 @@ export const ptBR = {
           /** The agents the server didn't move when switching everyone on the account: `names` lists them. */
           missed_one: "{{names}} ficou com a conta de antes.",
           missed_other: "{{names}} ficaram com a conta de antes.",
-          /** Under the account, after one a sign-in here just brought became the one in use. */
-          added: "Conta adicionada. O {{name}} já pensa com {{account}}.",
-          added_female: "Conta adicionada. A {{name}} já pensa com {{account}}.",
           /** After a switch: the others of the person's agents still on the account it left (`names` lists them). */
           alsoUses_one: "{{names}} também pensa com {{account}}.",
           alsoUses_other: "{{names}} também pensam com {{account}}.",
@@ -12819,10 +12788,45 @@ export const ptBR = {
       text: "Os agentes continuam trabalhando sem ele.",
     },
   },
-  /** "Contas de IA" (IA e uso's first tab), an account's permissions, the order of use, and the one "Quem pensa" picker. */
+  /** One flow to add an AI, choose who uses it and change it. */
+  aiFlow: {
+    title: "Adicionar IA",
+    who: "Quem usa {{name}}?",
+    selectAll: "Selecionar todos",
+    of: "{{count}} de {{total}}",
+    uses: "Já usa",
+    none: "Sem IA",
+    onlyYou: "Só na sua conversa",
+    onlyAi: "Não há outra IA para usar",
+    yours: "Sua IA",
+    /** The right hand on an API key: the workspace's AI for it. */
+    onKey: "Para quem não tem a própria IA",
+    spare: "Deixar de reserva",
+    spareSaved: "{{name}} ficou de reserva.",
+    connected: "{{name}} está conectada.",
+    choose: "Escolher IA",
+    use: "Usar",
+    useIt: "Usar {{name}}",
+    more: "Usar em mais agentes",
+    agents_one: "{{count}} agente",
+    agents_other: "{{count}} agentes",
+    tabs: {
+      accounts: "Contas",
+      agents: "Agentes",
+      usage: "Consumo",
+    },
+    limit: {
+      title: "Quando uma conta chega no limite",
+      next: "Passar para a próxima conta",
+    },
+    pass_one: "Passar {{count}} agente para {{name}}",
+    pass_other: "Passar {{count}} agentes para {{name}}",
+    noAgents: "Nenhum agente ainda.",
+    eachOwner: "Com esta IA, cada um responde só ao próprio dono.",
+    changeOf: "Mudar a IA de {{name}}, hoje {{ai}}",
+  },
+  /** "Contas" (IA e uso's first tab), an account's permissions, the order of use, and the one "Quem pensa" picker. */
   aiHub: {
-    tab: "Contas de IA",
-    usageTab: "Uso",
     accounts: "Contas",
     apiKey: "Chave de API",
     of: "de {{name}}",
@@ -12838,8 +12842,7 @@ export const ptBR = {
       noMatch: "Nenhuma conta encontrada.",
       noModel: "Nenhum modelo encontrado.",
       empty: "Nenhuma conta ainda.",
-      /** The account list's foot, under every row. */
-      add: "Adicionar conta",
+      /** The account list's foot, under every row: "Add AI" and what that is. */
       addLine: "Claude, ChatGPT, Gemini e outras, ou uma chave de API",
       manage: "Gerenciar contas",
       groups: {
@@ -12914,7 +12917,6 @@ export const ptBR = {
   },
   aiAccounts: {
     addFlow: {
-      title: "Adicionar uma conta de IA",
       done: "{{label}} está conectada",
       another: "Adicionar outra conta {{brand}}",
     },
@@ -12950,8 +12952,6 @@ export const ptBR = {
     share: {
       /** Off by default: the agent answers only its owner while it thinks with their plan. */
       switch: "Atende outras pessoas",
-      /** The same switch for every agent a plan's panel connects. */
-      switchAll: "Atendem outras pessoas",
       /** Under the switch, by its state: whom the agent answers and on which plan. `*All`: every agent of a panel. */
       line: {
         off: "O {{name}} só atende você, pelo seu {{plan}}.",
@@ -21237,7 +21237,6 @@ export const ptBR = {
       approvals: "Aprovações",
       about: "Sobre o agentes.chat",
       generalPersonal: "Sobre você",
-      keysPersonal: "IA e apps",
       membersPersonal: "Pessoas",
     },
     captcha: {
@@ -21501,10 +21500,7 @@ export const ptBR = {
     provider: "Provedor",
     keysTitle: "Chaves de provedor",
     keyEndsIn: "Termina em {{hint}}",
-    keyAdded: "Adicionada {{when}}",
     makeDefault: "Tornar padrão",
-    addKey: "Adicionar chave",
-    addKeyTitle: "Adicionar chave de API",
     keyLabel: "Nome da chave",
     keyLabelPlaceholder: "Ex.: {{provider}} da Acme",
     workspaceIdPlaceholder: "Opcional",
@@ -21556,7 +21552,6 @@ export const ptBR = {
       "{{agents}} pensa com esta chave e não tem outra. Sem ela, para de responder até você conectar outra IA.",
     removeUsedNone_other:
       "{{agents}} pensam com esta chave e não têm outra. Sem ela, param de responder até você conectar outra IA.",
-    noKeys: "Com uma chave de API, você paga direto ao provedor e escolhe os modelos.",
     platformAvailable: "A chave do Claude deste servidor também está disponível.",
     usageTitle: "Gastos da API por tipo",
     usageAgentLine: "{{spent}} de {{budget}}",
@@ -21708,7 +21703,7 @@ export const ptBR = {
     },
     day: { today: "hoje", tomorrow: "amanhã", weekday: "{{day}}", date: "em {{date}}" },
     daysHours: "{{days}} e {{hours}}",
-    connect: "Conectar outra conta",
+    connect: "Adicionar outra conta",
     chart: {
       label: "{{name}} até agora e no ritmo de hoje",
       apiLabel: "O gasto do mês na API até agora e no ritmo de hoje",
@@ -21945,11 +21940,6 @@ export const ptBR = {
       onlyYou: "Só você usa",
       only: "Só {{name}} usa",
       someone: "o dono",
-      label: "Quem usa",
-      all: "Todos do workspace",
-      me: "Só eu",
-      savedEveryone: "Agora todos do workspace usam este plano.",
-      savedOwner: "Agora só você usa este plano.",
     },
     /** One row for several logins of one account. */
     logins_one: "{{count}} login",
@@ -26383,12 +26373,6 @@ export const ptBR = {
           appsAction: "Escolher",
         },
       },
-    },
-    stage: {
-      ready: "O seu time está pronto",
-      wake: "Só falta uma IA para ele acordar.",
-      morning: "Bom dia, time",
-      awake: "Todo mundo acordou e já pensa.",
     },
     connect: {
       title: "Conecte uma IA para o seu time pensar",

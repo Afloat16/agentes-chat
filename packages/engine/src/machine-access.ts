@@ -123,7 +123,8 @@ export function storedExecutors(stored: schema.MachineExecutors | null | undefin
 
 /**
  * `outSince` on Claude Code's and Codex's entries: when the computer's own sign-in of that CLI was first reported out,
- * kept for as long as it stays out (team watch's episode of a computer's own sign-in), dropped once it is back.
+ * kept for as long as it stays out (team watch's episode of a computer's own sign-in), dropped once it is back. A CLI
+ * whose first word is that it is out gets none: nobody had signed in to it there, so nothing ended.
  */
 export function stampSignOuts<T extends { claude?: object; codex?: object }>(
   prev: schema.MachineExecutors | null | undefined,
@@ -136,11 +137,8 @@ export function stampSignOuts<T extends { claude?: object; codex?: object }>(
     if (!entry) continue;
     const { outSince: _, ...rest } = entry;
     const before = prev?.[cli] as { loggedIn?: boolean; outSince?: string } | undefined;
-    out[cli] = (
-      entry.loggedIn === false
-        ? { ...rest, outSince: (before?.loggedIn === false && before.outSince) || now.toISOString() }
-        : rest
-    ) as T[typeof cli];
+    const since = before?.loggedIn === false ? before.outSince : before && now.toISOString();
+    out[cli] = (entry.loggedIn === false && since ? { ...rest, outSince: since } : rest) as T[typeof cli];
   }
   return out;
 }

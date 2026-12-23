@@ -3177,10 +3177,6 @@
       "configure": "Atur",
       "nameStory": "Namanya berasal dari lodestar, bintang penunjuk arah para pelaut."
     },
-    "saved": {
-      "workspace": "{{name}} sekarang berpikir dengan {{label}} untuk semua orang tanpa paket sendiri.",
-      "mine": "Percakapanmu dengan {{name}} sekarang berpikir dengan {{label}}. Hanya percakapanmu."
-    },
     "settings": {
       "name": "Nama dan tampilan",
       "nameHelp": "Nama dan @-nya tetap sama, agar semua orang menjangkaunya dengan cara yang sama di aplikasi dan di chat yang terhubung.",
@@ -3814,7 +3810,6 @@
     "have": {
       "title": "Sudah terhubung",
       "other": "Atau hubungkan yang lain",
-      "manageKeys": "Kelola atau hapus kunci",
       "onlyOwner_other": "{{count}} akun lagi yang hanya bisa diberikan {{name}}.",
       "moreAgents_other": "dan {{count}} agen lagi",
       "plenty": "Masih longgar"
@@ -3947,7 +3942,7 @@
       "testModels": "Uji model",
       "savedUnchecked": "Tersimpan, tetapi {{provider}} tidak menjawab, jadi kami tidak bisa memeriksa kuncinya. Jika gagal, percakapan memberi tahu alasannya.",
       "closed": "Kunci API terbuka bersama paket agentes.chat workspace.",
-      "notPlan": "Kunci paket coding dimasukkan di opsinya sendiri di atas.",
+      "notPlan": "Untuk kunci paket coding, pilih paketnya, bukan kunci API.",
       "billing": "Aktifkan penagihan untuk proyek kunci ini. Tanpa penagihan, Google bisa memakai apa yang dikirim agenmu.",
       "privacy": "{{provider}} meneruskan apa yang dikirim agenmu ke perusahaan yang membuat atau menghosting model, sesuai ketentuan dan pengaturan privasi {{provider}}."
     },
@@ -3997,11 +3992,8 @@
         "next": "Menunggu"
       }
     },
-    "for": "Untuk",
     "all": "Semua agen",
     "agentAria": "Agen yang memakai paket ini",
-    "each": "Satu proses masuk per agen, dengan akun yang sama.",
-    "eachHint": "Tiap agen punya sesi masuknya sendiri. Semuanya berbagi batas paketmu.",
     "once": "Satu proses masuk untuk semuanya.",
     "onceHint": "Semuanya berbagi batas paketmu.",
     "use": "Pakai {{label}}",
@@ -4017,8 +4009,6 @@
       "active": "Kamu sudah punya {{label}} di sini. Masuk lagi ke akun itu, atau pakai akun lain.",
       "signedOut": "{{label}} terputus di sini. Masuk lagi dan agennya tetap memakainya."
     },
-    "signInFor": "Masuk untuk {{name}}",
-    "signInFor_female": "Masuk untuk {{name}}",
     "doneAll": "{{names}} sekarang berpikir dengan {{label}}.",
     "otherAccount": {
       "claude_code": "Claude masuk sebagai {{email}}, bukan {{account}}. Keluar di halaman Claude lalu coba lagi.",
@@ -4031,10 +4021,8 @@
     },
     "useAnyway": "Pakai {{email}}",
     "assignFailed": "Akun {{label}} sudah terhubung, tapi {{agent}} tidak bisa beralih ke akun itu.",
-    "forNewAgents": "{{label}} sudah terhubung. Agen yang kamu buat berpikir dengannya.",
     "forNewAgentsHint": "Agen yang kamu buat berpikir dengannya.",
     "done": "Selesai",
-    "agent": "Untuk agen mana",
     "keyLocked": "Hanya Admin yang bisa menambahkan kunci API.",
     "accountsLocked": "Hanya {{name}} yang bisa menghubungkan paket di {{computer}}.",
     "connectMine": "Hubungkan komputer saya",
@@ -6568,9 +6556,7 @@
         },
         "pinned": "Hanya akun ini",
         "pinnedHint": "Saat mencapai batas, menunggu akun ini direset alih-alih pindah ke akun berikutnya.",
-        "addAccount": "Tambah akun",
         "signInAgain": "Masuk lagi",
-        "connectPlan": "Hubungkan paket lain",
         "effort": "Upaya",
         "efforts": {
           "auto": "Otomatis",
@@ -6641,13 +6627,12 @@
           "row": "Pakai di agen lain",
           "rowLine": "AI, model, upaya, dan otonomi yang sama",
           "title": "Pakai di agen lain",
-          "all": "Semua",
-          "allLine_other": "{{count}} agen bisa memakainya",
           "none": "Tidak ada agen lain yang bisa memakainya sekarang.",
           "now": "Sekarang: {{brain}}",
           "same": "Sudah berpikir dengan cara ini",
           "keeps": "Tetap memakai {{account}}",
           "keepsOwn": "Tetap memakai akun komputernya",
+          "computer": "akan bekerja di {{computer}}",
           "autonomy": "Otonomi: {{from}} → {{to}}",
           "withAutonomy": "Sertakan otonomi",
           "withAutonomyLine": "{{value}}, seperti di agen ini. Mati: masing-masing tetap dengan miliknya.",
@@ -6672,12 +6657,6 @@
           "missed_other": "{{count}} agen tidak berubah."
         },
         "add": {
-          "pickTitle": "Tambah akun",
-          "pickFoot": "Kamu masuk di halaman AI itu sendiri.",
-          "have_other": "Kamu punya {{count}}",
-          "others": "Paket lain",
-          "key": "Kunci API",
-          "keyLine": "Bayar sesuai pemakaian",
           "titlePlan": "Tambah {{plan}}",
           "againTitle": "Masuk lagi ke {{brand}}",
           "haveNote": "Kamu sudah punya {{accounts}} di sini. Untuk akun lain, salin tautannya dan buka di jendela pribadi.",
@@ -6784,7 +6763,6 @@
           "undo": "Batalkan",
           "undone": "Kembali seperti semula.",
           "missed_other": "{{names}} tetap memakai akun sebelumnya.",
-          "added": "Akun ditambahkan. {{name}} sekarang berpikir dengan {{account}}.",
           "alsoUses_other": "{{names}} juga berpikir dengan {{account}}.",
           "alsoSwitch": "Ganti juga",
           "idleToo_other": "{{names}} juga belum punya AI.",
@@ -11645,9 +11623,40 @@
       "text": "Agen tetap bekerja tanpanya."
     }
   },
+  "aiFlow": {
+    "title": "Tambah AI",
+    "who": "Siapa yang memakai {{name}}?",
+    "selectAll": "Pilih semua",
+    "of": "{{count}} dari {{total}}",
+    "uses": "Sudah memakainya",
+    "none": "Tanpa AI",
+    "onlyYou": "Hanya di percakapanmu",
+    "onlyAi": "Tidak ada AI lain untuk dipakai",
+    "yours": "AI milikmu",
+    "onKey": "Untuk yang tidak punya AI sendiri",
+    "spare": "Jadikan cadangan",
+    "spareSaved": "{{name}} siap sebagai cadangan.",
+    "connected": "{{name}} sudah terhubung.",
+    "choose": "Pilih AI",
+    "use": "Pakai",
+    "useIt": "Pakai {{name}}",
+    "more": "Pakai di lebih banyak agen",
+    "agents_other": "{{count}} agen",
+    "tabs": {
+      "accounts": "Akun",
+      "agents": "Agen",
+      "usage": "Pemakaian"
+    },
+    "limit": {
+      "title": "Saat sebuah akun mencapai batasnya",
+      "next": "Pindah ke akun berikutnya"
+    },
+    "pass_other": "Pindahkan {{count}} agen ke {{name}}",
+    "noAgents": "Belum ada agen.",
+    "eachOwner": "Dengan AI ini, masing-masing hanya menjawab pemiliknya sendiri.",
+    "changeOf": "Ganti AI {{name}}, sekarang {{ai}}"
+  },
   "aiHub": {
-    "tab": "Akun AI",
-    "usageTab": "Penggunaan",
     "accounts": "Akun",
     "apiKey": "Kunci API",
     "of": "milik {{name}}",
@@ -11663,7 +11672,6 @@
       "noMatch": "Tidak ada akun yang cocok.",
       "noModel": "Tidak ada model yang cocok.",
       "empty": "Belum ada akun.",
-      "add": "Tambah akun",
       "addLine": "Claude, ChatGPT, Gemini, dan lainnya, atau kunci API",
       "manage": "Kelola akun",
       "groups": {
@@ -11730,7 +11738,6 @@
   },
   "aiAccounts": {
     "addFlow": {
-      "title": "Tambahkan akun AI",
       "done": "{{label}} sudah terhubung",
       "another": "Tambahkan akun {{brand}} lain"
     },
@@ -11756,7 +11763,6 @@
     },
     "share": {
       "switch": "Menjawab orang lain",
-      "switchAll": "Jawab orang lain",
       "line": {
         "off": "{{name}} hanya menjawab kamu, dengan {{plan}} kamu.",
         "on": "{{name}} menjawab siapa pun yang bisa berbicara dengannya, dengan {{plan}} kamu.",
@@ -19685,7 +19691,6 @@
       "approvals": "Persetujuan",
       "about": "Tentang agentes.chat",
       "generalPersonal": "Tentang kamu",
-      "keysPersonal": "AI dan aplikasi",
       "membersPersonal": "Orang"
     },
     "captcha": {
@@ -19934,10 +19939,7 @@
     "provider": "Penyedia",
     "keysTitle": "Kunci penyedia",
     "keyEndsIn": "Berakhiran {{hint}}",
-    "keyAdded": "Ditambahkan {{when}}",
     "makeDefault": "Jadikan default",
-    "addKey": "Tambah kunci",
-    "addKeyTitle": "Tambahkan kunci API",
     "keyLabel": "Nama kunci",
     "keyLabelPlaceholder": "Misalnya {{provider}} Acme",
     "workspaceIdPlaceholder": "Opsional",
@@ -19977,7 +19979,6 @@
     "removeUnused": "Kunci hilang untuk selamanya. Tidak ada agen yang berpikir dengannya.",
     "removeUsedOther_other": "{{agents}} berpikir dengan kunci ini. Setelah kunci hilang, mereka pindah ke kunci lain, atau meminta AI jika tidak ada yang cocok dengan modelnya.",
     "removeUsedNone_other": "{{agents}} berpikir dengan kunci ini dan tidak punya yang lain. Setelah kunci hilang, mereka berhenti menjawab sampai kamu menghubungkan AI lain.",
-    "noKeys": "Dengan kunci API, kamu membayar langsung ke penyedia dan memilih modelnya.",
     "platformAvailable": "Kunci Claude server ini juga tersedia.",
     "usageTitle": "Pengeluaran API per jenis",
     "usageAgentLine": "{{spent}} dari {{budget}}",
@@ -20138,7 +20139,7 @@
       "date": "pada {{date}}"
     },
     "daysHours": "{{days}} dan {{hours}}",
-    "connect": "Hubungkan akun lain",
+    "connect": "Tambah akun lain",
     "chart": {
       "label": "{{name}} sejauh ini dan dengan laju hari ini",
       "apiLabel": "Pengeluaran API bulan ini sejauh ini dan dengan laju hari ini",
@@ -20378,12 +20379,7 @@
       "everyone": "Semua orang memakainya",
       "onlyYou": "Hanya kamu yang memakainya",
       "only": "Hanya {{name}} yang memakainya",
-      "someone": "pemiliknya",
-      "label": "Siapa yang memakai",
-      "all": "Seluruh workspace",
-      "me": "Hanya saya",
-      "savedEveryone": "Sekarang seluruh workspace memakai paket ini.",
-      "savedOwner": "Sekarang hanya kamu yang memakai paket ini."
+      "someone": "pemiliknya"
     },
     "logins_other": "{{count}} login",
     "noWindows": "Batasnya muncul setelah akun ini dipakai lagi.",
@@ -24326,12 +24322,6 @@
           "appsAction": "Pilih"
         }
       }
-    },
-    "stage": {
-      "ready": "Timmu sudah siap",
-      "wake": "Tinggal butuh AI supaya bangun.",
-      "morning": "Selamat pagi, tim",
-      "awake": "Semua sudah bangun dan mulai berpikir."
     },
     "connect": {
       "title": "Hubungkan AI supaya timmu bisa berpikir",

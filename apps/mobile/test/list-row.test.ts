@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { LIST_ROW, type LineBox, listRowBand, listRowPlaces, pastTwoLines, ROOMY_ROW } from "../src/ui/list-row";
+import {
+  buttonUnder,
+  LIST_ROW,
+  type LineBox,
+  listRowBand,
+  listRowPlaces,
+  pastTwoLines,
+  ROOMY_ROW,
+  valueUnder,
+} from "../src/ui/list-row";
 import {
   fullWidthRowText,
   leadBox,
@@ -206,4 +215,25 @@ describe("the app's other rows keep what leads them on the first line of words t
     expect(setup).toContain("<View style={top ? leadBox(line, ASK_ICON) : null}>");
     expect(setup).toContain('taskTop: { alignItems: "flex-start" },');
   });
+});
+
+test("a word button goes under the words it squeezes past two lines, and stays there while they are the same", () => {
+  expect(buttonUnder(null, "Conta do time", 1)).toBeNull();
+  expect(buttonUnder(null, "marina@example.com", 2)).toBeNull();
+  const long = "Conta reserva da equipe de atendimento";
+  expect(buttonUnder(null, long, 3)).toBe(long);
+  // The row's width back, it takes two lines: beside the button again, it would be squeezed again.
+  expect(buttonUnder(long, long, 2)).toBe(long);
+  // Another name, or another width, is measured beside the button anew.
+  expect(buttonUnder(long, "Conta do time", 1)).toBeNull();
+});
+
+test("a name asked whole goes under its label once the row's end would wrap it, and stays there", () => {
+  expect(valueUnder(null, "Conta do time", 1)).toBeNull();
+  const long = "Conta reserva da equipe de atendimento";
+  expect(valueUnder(null, long, 2)).toBe(long);
+  // Under the label it has the row's width and takes one line: back at the row's end, it would wrap again.
+  expect(valueUnder(long, long, 1)).toBe(long);
+  // Another account picked, or another width, is measured at the row's end anew.
+  expect(valueUnder(long, "Conta do time", 1)).toBeNull();
 });

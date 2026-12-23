@@ -3309,10 +3309,6 @@
       "configure": "Ayarla",
       "nameStory": "Adı, denizcilere yol gösteren yıldız lodestar'dan gelir."
     },
-    "saved": {
-      "workspace": "{{name}} artık kendi planı olmayan herkes için {{label}} ile düşünüyor.",
-      "mine": "{{name}} ile sohbetin artık {{label}} ile düşünüyor. Yalnızca seninki."
-    },
     "settings": {
       "name": "Ad ve görünüm",
       "nameHelp": "Adı ve @'i değişmez, böylece herkes ona uygulamada ve bağlı sohbetlerde aynı şekilde ulaşır.",
@@ -3953,7 +3949,6 @@
     "have": {
       "title": "Zaten bağlı",
       "other": "Ya da başka birini bağlayın",
-      "manageKeys": "Anahtarları yönet veya sil",
       "onlyOwner_one": "Yalnızca {{name}} tarafından verilebilecek {{count}} hesap daha var.",
       "onlyOwner_other": "Yalnızca {{name}} tarafından verilebilecek {{count}} hesap daha var.",
       "moreAgents_one": "ve {{count}} ajan daha",
@@ -4092,7 +4087,7 @@
       "testModels": "Modelleri test et",
       "savedUnchecked": "Kaydedildi, ama {{provider}} yanıt vermedi, bu yüzden anahtarı kontrol edemedik. Başarısız olursa nedenini sohbet söyler.",
       "closed": "API anahtarları çalışma alanının agentes.chat planıyla açılır.",
-      "notPlan": "Bir kodlama planının anahtarı yukarıdaki kendi seçeneğine girilir.",
+      "notPlan": "Bir kodlama planının anahtarı için API anahtarı yerine planı seçin.",
       "billing": "Anahtarın projesi için faturalandırmayı açın. Faturalandırma olmadan Google, ajanlarınızın gönderdiklerini kullanabilir.",
       "privacy": "{{provider}}, ajanlarınızın gönderdiklerini modeli yapan veya barındıran şirkete iletir. Bu, {{provider}} gizlilik koşullarına ve ayarlarına göre olur."
     },
@@ -4141,11 +4136,8 @@
         "next": "Bekliyor"
       }
     },
-    "for": "Kimin için",
     "all": "Tüm ajanlar",
     "agentAria": "Bu planı kullanan ajanlar",
-    "each": "Aynı hesapla, her ajan için ayrı giriş.",
-    "eachHint": "Her ajan kendi girişini korur. Hepsi planınızın limitlerini paylaşır.",
     "once": "Hepsi için tek giriş.",
     "onceHint": "Hepsi planınızın limitlerini paylaşır.",
     "use": "{{label}} kullan",
@@ -4161,7 +4153,6 @@
       "active": "{{label}} burada zaten var. Ona yeniden giriş yapın ya da başka bir hesap kullanın.",
       "signedOut": "{{label}} burada bağlı değil. Yeniden giriş yapın, ajanları onu kullanmaya devam eder."
     },
-    "signInFor": "{{name}} için giriş yap",
     "doneAll": "{{names}} artık {{label}} ile düşünüyor.",
     "otherAccount": {
       "claude_code": "Claude'da {{account}} değil, {{email}} ile giriş yapılmış. Claude sayfasında çıkış yapıp tekrar deneyin.",
@@ -4174,10 +4165,8 @@
     },
     "useAnyway": "{{email}} kullan",
     "assignFailed": "{{label}} hesabı bağlandı ama {{agent}} bu hesaba geçemedi.",
-    "forNewAgents": "{{label}} bağlandı. Oluşturduğunuz ajanlar onunla düşünür.",
     "forNewAgentsHint": "Oluşturduğunuz ajanlar onunla düşünür.",
     "done": "Tamam",
-    "agent": "Hangi ajan için",
     "keyLocked": "API anahtarını yalnızca bir yönetici ekler.",
     "accountsLocked": "{{computer}} üzerinde planı yalnızca {{name}} bağlar.",
     "connectMine": "Bilgisayarımı bağla",
@@ -6796,9 +6785,7 @@
         },
         "pinned": "Yalnızca bu hesap",
         "pinnedHint": "Sınıra gelince bir sonraki hesaba geçmek yerine bu hesabın sıfırlanmasını bekler.",
-        "addAccount": "Hesap ekle",
         "signInAgain": "Yeniden giriş yap",
-        "connectPlan": "Başka bir plan bağla",
         "effort": "Çaba",
         "efforts": {
           "auto": "Otomatik",
@@ -6869,14 +6856,12 @@
           "row": "Diğer ajanlarda kullan",
           "rowLine": "Aynı yapay zeka, model, çaba ve özerklik",
           "title": "Diğer ajanlarda kullan",
-          "all": "Tümü",
-          "allLine_one": "{{count}} ajan bunu alabilir",
-          "allLine_other": "{{count}} ajan bunu alabilir",
           "none": "Şu anda başka hiçbir ajan bunu alamaz.",
           "now": "Şu an: {{brain}}",
           "same": "Zaten böyle düşünüyor",
           "keeps": "{{account}} hesabını korur",
           "keepsOwn": "Kendi bilgisayarının hesabını korur",
+          "computer": "{{computer}} üzerinde çalışacak",
           "autonomy": "Özerklik: {{from}} → {{to}}",
           "withAutonomy": "Özerkliği de dahil et",
           "withAutonomyLine": "{{value}}, bu ajandaki gibi. Kapalıyken her biri kendininkini korur.",
@@ -6905,13 +6890,6 @@
           "missed_other": "{{count}} ajan değişmedi."
         },
         "add": {
-          "pickTitle": "Hesap ekle",
-          "pickFoot": "Yapay zekânın kendi sayfasında giriş yaparsınız.",
-          "have_one": "{{count}} hesabınız var",
-          "have_other": "{{count}} hesabınız var",
-          "others": "Başka bir plan",
-          "key": "API anahtarı",
-          "keyLine": "Kullandıkça öde",
           "titlePlan": "{{plan}} ekle",
           "againTitle": "{{brand}} hesabına yeniden giriş yap",
           "haveNote": "Burada zaten {{accounts}} var. Başka bir hesap için bağlantıyı kopyalayıp gizli bir pencerede açın.",
@@ -7019,7 +6997,6 @@
           "undone": "Eski haline döndü.",
           "missed_one": "{{names}} önceki hesabıyla kaldı.",
           "missed_other": "{{names}} önceki hesaplarıyla kaldı.",
-          "added": "Hesap eklendi. {{name}} artık {{account}} ile düşünüyor.",
           "alsoUses_one": "{{names}} da {{account}} ile düşünüyor.",
           "alsoUses_other": "{{names}} da {{account}} ile düşünüyor.",
           "alsoSwitch": "Onları da değiştir",
@@ -12018,9 +11995,42 @@
       "text": "Ajanlar onsuz da çalışmaya devam eder."
     }
   },
+  "aiFlow": {
+    "title": "Yapay zeka ekle",
+    "who": "{{name}} kullanan ajanlar",
+    "selectAll": "Tümünü seç",
+    "of": "{{count}}/{{total}}",
+    "uses": "Zaten kullanıyor",
+    "none": "Yapay zeka yok",
+    "onlyYou": "Yalnızca sizin sohbetinizde",
+    "onlyAi": "Kullanılacak başka yapay zeka yok",
+    "yours": "Yapay zekanız",
+    "onKey": "Kendi yapay zekası olmayanlar için",
+    "spare": "Yedek olarak tut",
+    "spareSaved": "{{name}} yedek olarak hazır.",
+    "connected": "{{name}} bağlandı.",
+    "choose": "Yapay zeka seç",
+    "use": "Kullan",
+    "useIt": "{{name}} kullan",
+    "more": "Daha fazla ajanda kullan",
+    "agents_one": "{{count}} ajan",
+    "agents_other": "{{count}} ajan",
+    "tabs": {
+      "accounts": "Hesaplar",
+      "agents": "Ajanlar",
+      "usage": "Kullanım"
+    },
+    "limit": {
+      "title": "Bir hesap sınırına ulaştığında",
+      "next": "Sonraki hesaba geç"
+    },
+    "pass_one": "{{count}} ajanı {{name}} hesabına geçir",
+    "pass_other": "{{count}} ajanı {{name}} hesabına geçir",
+    "noAgents": "Henüz ajan yok.",
+    "eachOwner": "Bu yapay zekayla her biri yalnızca kendi sahibine yanıt verir.",
+    "changeOf": "{{name}} için yapay zekayı değiştir, şu an {{ai}}"
+  },
   "aiHub": {
-    "tab": "Yapay zekâ hesapları",
-    "usageTab": "Kullanım",
     "accounts": "Hesaplar",
     "apiKey": "API anahtarı",
     "of": "{{name}} kişisinin",
@@ -12036,7 +12046,6 @@
       "noMatch": "Eşleşen hesap yok.",
       "noModel": "Eşleşen model yok.",
       "empty": "Henüz hesap yok.",
-      "add": "Hesap ekle",
       "addLine": "Claude, ChatGPT, Gemini ve diğerleri ya da bir API anahtarı",
       "manage": "Hesapları yönet",
       "groups": {
@@ -12105,7 +12114,6 @@
   },
   "aiAccounts": {
     "addFlow": {
-      "title": "Yapay zekâ hesabı ekle",
       "done": "{{label}} bağlandı",
       "another": "Başka bir {{brand}} hesabı ekle"
     },
@@ -12131,7 +12139,6 @@
     },
     "share": {
       "switch": "Başka kişilere de yanıt verir",
-      "switchAll": "Başka kişilere de yanıt ver",
       "line": {
         "off": "{{name}} yalnızca size yanıt verir, {{plan}} planınızla.",
         "on": "{{name}}, onunla konuşabilen herkese yanıt verir, {{plan}} planınızla.",
@@ -20240,7 +20247,6 @@
       "approvals": "Onaylar",
       "about": "agentes.chat hakkında",
       "generalPersonal": "Hakkınızda",
-      "keysPersonal": "Yapay zeka ve uygulamalar",
       "membersPersonal": "Kişiler"
     },
     "captcha": {
@@ -20491,10 +20497,7 @@
     "provider": "Sağlayıcı",
     "keysTitle": "Sağlayıcı anahtarları",
     "keyEndsIn": "Sonu {{hint}}",
-    "keyAdded": "{{when}} eklendi",
     "makeDefault": "Varsayılan yap",
-    "addKey": "Anahtar ekle",
-    "addKeyTitle": "API anahtarı ekleyin",
     "keyLabel": "Anahtar adı",
     "keyLabelPlaceholder": "Örn. Acme {{provider}}",
     "workspaceIdPlaceholder": "İsteğe bağlı",
@@ -20538,7 +20541,6 @@
     "removeUsedOther_other": "{{agents}} bu anahtarla düşünüyor. Anahtar gidince başka bir anahtara geçerler veya modellerine uyan yoksa yapay zekâ isterler.",
     "removeUsedNone_one": "{{agents}} bu anahtarla düşünüyor ve başka bir şeyi yok. Anahtar gidince sen başka bir yapay zekâ bağlayana kadar yanıt vermez.",
     "removeUsedNone_other": "{{agents}} bu anahtarla düşünüyor ve başka bir şeyleri yok. Anahtar gidince sen başka bir yapay zekâ bağlayana kadar yanıt vermezler.",
-    "noKeys": "API anahtarıyla doğrudan sağlayıcıya ödeme yapar ve modelleri seçersiniz.",
     "platformAvailable": "Bu sunucunun Claude anahtarı da kullanılabilir.",
     "usageTitle": "Türe göre API harcaması",
     "usageAgentLine": "{{spent}} / {{budget}}",
@@ -20702,7 +20704,7 @@
       "date": "{{date}} tarihinde"
     },
     "daysHours": "{{days}} {{hours}}",
-    "connect": "Başka bir hesap bağla",
+    "connect": "Başka hesap ekle",
     "chart": {
       "label": "{{name}}: şimdiye kadar ve bugünkü hızla",
       "apiLabel": "Bu ay API'de yapılan harcama: şimdiye kadar ve bugünkü hızla",
@@ -20949,12 +20951,7 @@
       "everyone": "Herkes kullanıyor",
       "onlyYou": "Yalnızca sen kullanıyorsun",
       "only": "Yalnızca {{name}} kullanıyor",
-      "someone": "sahibi",
-      "label": "Kimler kullanır",
-      "all": "Tüm workspace",
-      "me": "Yalnızca ben",
-      "savedEveryone": "Artık tüm workspace bu planı kullanıyor.",
-      "savedOwner": "Artık bu planı yalnızca sen kullanıyorsun."
+      "someone": "sahibi"
     },
     "logins_one": "{{count}} oturum",
     "logins_other": "{{count}} oturum",
@@ -24911,12 +24908,6 @@
           "appsAction": "Seç"
         }
       }
-    },
-    "stage": {
-      "ready": "Ekibiniz hazır",
-      "wake": "Uyanması için tek eksiği bir yapay zeka.",
-      "morning": "Günaydın ekip",
-      "awake": "Herkes uyandı ve düşünmeye başladı."
     },
     "connect": {
       "title": "Ekibiniz düşünebilsin diye bir yapay zeka bağlayın",

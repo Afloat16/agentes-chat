@@ -2388,11 +2388,11 @@ html:not([data-pointer]) .ac-msg__time--details:focus-visible {
     white-space: normal;
   }
   /* Actions in words alone (no icon to fold to) take the line under the count, and Clear stays at the count's end,
-     never alone on a last line. */
-  .ac-bulkbar:has(> .ac-bulkbar__acts > .ac-btn > .ac-btn__label:first-child) > .ac-bulkbar__clear {
+     never alone on a last line. A lone one has room beside the count. */
+  .ac-bulkbar:has(> .ac-bulkbar__acts > .ac-btn:not(:only-child) > .ac-btn__label:first-child) > .ac-bulkbar__clear {
     order: 1;
   }
-  .ac-bulkbar:has(> .ac-bulkbar__acts > .ac-btn > .ac-btn__label:first-child) > .ac-bulkbar__acts {
+  .ac-bulkbar:has(> .ac-bulkbar__acts > .ac-btn:not(:only-child) > .ac-btn__label:first-child) > .ac-bulkbar__acts {
     order: 2;
     flex-basis: 100%;
   }
@@ -3764,6 +3764,8 @@ html:not([data-pointer]) .ac-tab:focus-visible {
 }
 .ac-dialog {
   --dialog-nav-width: 200px;
+  /* Its own face, for what sticks over its scroll (inside, `--raised` is the next step up). */
+  --dialog-face: var(--surface-raised);
   position: fixed;
   z-index: var(--z-dialog);
   left: 50%;
@@ -15553,12 +15555,12 @@ html:not([data-pointer])
  * A note with its way out (`SettingNote`'s `action`): the line, not the note, takes the note's room above. Beside its
  * one line of words the button centres on them, under them it starts at their edge.
  */
-.ac-setnote-line {
+.ac-setnote-line.ac-actline {
   margin-top: 12px;
   align-items: center;
 }
 .ac-setnote-line > .ac-setnote,
-:is(.ac-form, .ac-field, .ac-dialog__body, .ac-card) > .ac-setnote-line {
+:is(.ac-form, .ac-field, .ac-dialog__body, .ac-card) > .ac-setnote-line.ac-actline {
   margin: 0;
 }
 /* In a stack (a form, a field, a dialog's body, a card) the stack's gap is the room above it, as for any paragraph there. */

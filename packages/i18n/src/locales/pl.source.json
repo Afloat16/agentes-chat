@@ -8139,12 +8139,6 @@
   "rightHand.profile.nameStory": {
     "value": "The name comes from lodestar, the star sailors steer by."
   },
-  "rightHand.saved.workspace": {
-    "value": "{{name}} now thinks with {{label}} for everyone without a plan of their own."
-  },
-  "rightHand.saved.mine": {
-    "value": "Your conversation with {{name}} now thinks with {{label}}. Only yours does."
-  },
   "rightHand.settings.name": {
     "value": "Name and look"
   },
@@ -9758,9 +9752,6 @@
   "connectAi.have.other": {
     "value": "Or connect another"
   },
-  "connectAi.have.manageKeys": {
-    "value": "Manage or delete keys"
-  },
   "connectAi.have.onlyOwner": {
     "value": {
       "one": "{{count}} more of {{name}}'s accounts only {{name}} can give.",
@@ -10062,7 +10053,7 @@
     "value": "API keys open with the workspace's agentes.chat plan."
   },
   "connectAi.key.notPlan": {
-    "value": "A coding plan's key goes in its own option above."
+    "value": "For a coding plan's key, choose the plan instead of the API key."
   },
   "connectAi.key.billing": {
     "value": "Turn on billing for the key's project. Without billing, Google may use what your agents send."
@@ -10163,20 +10154,11 @@
   "connectAi.who.state.next": {
     "value": "Waiting"
   },
-  "connectAi.for": {
-    "value": "For"
-  },
   "connectAi.all": {
     "value": "All agents"
   },
   "connectAi.agentAria": {
     "value": "Agents that use this plan"
-  },
-  "connectAi.each": {
-    "value": "One sign-in per agent, with the same account."
-  },
-  "connectAi.eachHint": {
-    "value": "Each agent keeps its own sign-in. They all share your plan's limits."
   },
   "connectAi.once": {
     "value": "One sign-in for all of them."
@@ -10209,9 +10191,6 @@
   "connectAi.reuse.signedOut": {
     "value": "{{label}} is disconnected here. Sign in to it again and its agents keep it."
   },
-  "connectAi.signInFor": {
-    "value": "Sign in for {{name}}"
-  },
   "connectAi.doneAll": {
     "value": "{{names}} now think with {{label}}."
   },
@@ -10242,17 +10221,11 @@
   "connectAi.assignFailed": {
     "value": "The {{label}} account is connected, but {{agent}} couldn't switch to it."
   },
-  "connectAi.forNewAgents": {
-    "value": "{{label}} is connected. The agents you create think with it."
-  },
   "connectAi.forNewAgentsHint": {
     "value": "The agents you create think with it."
   },
   "connectAi.done": {
     "value": "Done"
-  },
-  "connectAi.agent": {
-    "value": "For which agent"
   },
   "connectAi.keyLocked": {
     "value": "Only an admin adds an API key."
@@ -16820,14 +16793,8 @@
   "agentPage.work.brain.pinnedHint": {
     "value": "At a limit, waits for this account to reset instead of moving to the next."
   },
-  "agentPage.work.brain.addAccount": {
-    "value": "Add account"
-  },
   "agentPage.work.brain.signInAgain": {
     "value": "Sign in again"
-  },
-  "agentPage.work.brain.connectPlan": {
-    "value": "Connect another plan"
   },
   "agentPage.work.brain.effort": {
     "value": "Effort"
@@ -16988,15 +16955,6 @@
   "agentPage.work.brain.copy.title": {
     "value": "Use on other agents"
   },
-  "agentPage.work.brain.copy.all": {
-    "value": "All"
-  },
-  "agentPage.work.brain.copy.allLine": {
-    "value": {
-      "one": "{{count}} agent can take it",
-      "other": "{{count}} agents can take it"
-    }
-  },
   "agentPage.work.brain.copy.none": {
     "value": "No other agent can take it now."
   },
@@ -17011,6 +16969,9 @@
   },
   "agentPage.work.brain.copy.keepsOwn": {
     "value": "Keeps its computer's account"
+  },
+  "agentPage.work.brain.copy.computer": {
+    "value": "will work on {{computer}}"
   },
   "agentPage.work.brain.copy.autonomy": {
     "value": "Autonomy: {{from}} → {{to}}"
@@ -17083,27 +17044,6 @@
       "one": "{{count}} agent didn't change.",
       "other": "{{count}} agents didn't change."
     }
-  },
-  "agentPage.work.brain.add.pickTitle": {
-    "value": "Add account"
-  },
-  "agentPage.work.brain.add.pickFoot": {
-    "value": "You sign in on the AI's own page."
-  },
-  "agentPage.work.brain.add.have": {
-    "value": {
-      "one": "You have 1",
-      "other": "You have {{count}}"
-    }
-  },
-  "agentPage.work.brain.add.others": {
-    "value": "Another plan"
-  },
-  "agentPage.work.brain.add.key": {
-    "value": "API key"
-  },
-  "agentPage.work.brain.add.keyLine": {
-    "value": "Pay as you go"
   },
   "agentPage.work.brain.add.titlePlan": {
     "value": "Add {{plan}}"
@@ -17389,9 +17329,6 @@
       "one": "{{names}} kept the account it had.",
       "other": "{{names}} kept the accounts they had."
     }
-  },
-  "agentPage.work.brain.v2.added": {
-    "value": "Account added. {{name}} now thinks with {{account}}."
   },
   "agentPage.work.brain.v2.alsoUses": {
     "value": {
@@ -29375,11 +29312,92 @@
   "jev.remove.text": {
     "value": "Agents keep working without it."
   },
-  "aiHub.tab": {
-    "value": "AI accounts"
+  "aiFlow.title": {
+    "value": "Add AI"
   },
-  "aiHub.usageTab": {
+  "aiFlow.who": {
+    "value": "Who uses {{name}}?"
+  },
+  "aiFlow.selectAll": {
+    "value": "Select all"
+  },
+  "aiFlow.of": {
+    "value": "{{count}} of {{total}}"
+  },
+  "aiFlow.uses": {
+    "value": "Already uses it"
+  },
+  "aiFlow.none": {
+    "value": "No AI"
+  },
+  "aiFlow.onlyYou": {
+    "value": "Only in your conversation"
+  },
+  "aiFlow.onlyAi": {
+    "value": "There is no other AI to use"
+  },
+  "aiFlow.yours": {
+    "value": "Your AI"
+  },
+  "aiFlow.onKey": {
+    "value": "For whoever has no AI of their own"
+  },
+  "aiFlow.spare": {
+    "value": "Keep as backup"
+  },
+  "aiFlow.spareSaved": {
+    "value": "{{name}} is ready as backup."
+  },
+  "aiFlow.connected": {
+    "value": "{{name}} is connected."
+  },
+  "aiFlow.choose": {
+    "value": "Choose AI"
+  },
+  "aiFlow.use": {
+    "value": "Use"
+  },
+  "aiFlow.useIt": {
+    "value": "Use {{name}}"
+  },
+  "aiFlow.more": {
+    "value": "Use on more agents"
+  },
+  "aiFlow.agents": {
+    "value": {
+      "one": "{{count}} agent",
+      "other": "{{count}} agents"
+    }
+  },
+  "aiFlow.tabs.accounts": {
+    "value": "Accounts"
+  },
+  "aiFlow.tabs.agents": {
+    "value": "Agents"
+  },
+  "aiFlow.tabs.usage": {
     "value": "Usage"
+  },
+  "aiFlow.limit.title": {
+    "value": "When an account hits its limit"
+  },
+  "aiFlow.limit.next": {
+    "value": "Move on to the next account"
+  },
+  "aiFlow.pass": {
+    "value": {
+      "one": "Move {{count}} agent to {{name}}",
+      "other": "Move {{count}} agents to {{name}}"
+    }
+  },
+  "aiFlow.noAgents": {
+    "value": "No agent yet."
+  },
+  "aiFlow.eachOwner": {
+    "value": "With this AI, each one answers only its own owner."
+  },
+  "aiFlow.changeOf": {
+    "value": "Change {{name}}'s AI, now {{ai}}"
   },
   "aiHub.accounts": {
     "value": "Accounts"
@@ -29416,9 +29434,6 @@
   },
   "aiHub.choice.empty": {
     "value": "No account yet."
-  },
-  "aiHub.choice.add": {
-    "value": "Add account"
   },
   "aiHub.choice.addLine": {
     "value": "Claude, ChatGPT, Gemini and more, or an API key"
@@ -29582,9 +29597,6 @@
   "aiHub.modes.replyOwner": {
     "value": "Only the agent's owner"
   },
-  "aiAccounts.addFlow.title": {
-    "value": "Add an AI account"
-  },
   "aiAccounts.addFlow.done": {
     "value": "{{label}} is connected"
   },
@@ -29635,9 +29647,6 @@
   },
   "aiAccounts.share.switch": {
     "value": "Answers other people"
-  },
-  "aiAccounts.share.switchAll": {
-    "value": "Answer other people"
   },
   "aiAccounts.share.line.off": {
     "value": "{{name}} answers only you, on your {{plan}}."
@@ -49636,9 +49645,6 @@
   "settings.section.generalPersonal": {
     "value": "About you"
   },
-  "settings.section.keysPersonal": {
-    "value": "AI and apps"
-  },
   "settings.section.membersPersonal": {
     "value": "People"
   },
@@ -50278,17 +50284,8 @@
   "settings.keyEndsIn": {
     "value": "Ends in {{hint}}"
   },
-  "settings.keyAdded": {
-    "value": "Added {{when}}"
-  },
   "settings.makeDefault": {
     "value": "Make default"
-  },
-  "settings.addKey": {
-    "value": "Add key"
-  },
-  "settings.addKeyTitle": {
-    "value": "Add an API key"
   },
   "settings.keyLabel": {
     "value": "Key name"
@@ -50412,9 +50409,6 @@
       "one": "{{agents}} thinks with this key and has nothing else. Once it's gone, it stops answering until you connect another AI.",
       "other": "{{agents}} think with this key and have nothing else. Once it's gone, they stop answering until you connect another AI."
     }
-  },
-  "settings.noKeys": {
-    "value": "With an API key, you pay the provider directly and choose the models."
   },
   "settings.platformAvailable": {
     "value": "This server's Claude key is also available."
@@ -50786,7 +50780,7 @@
     "value": "{{days}} and {{hours}}"
   },
   "usageOverview.connect": {
-    "value": "Connect another account"
+    "value": "Add another account"
   },
   "usageOverview.chart.label": {
     "value": "{{name}} so far and at today's pace"
@@ -51363,21 +51357,6 @@
   },
   "usageViews.serves.someone": {
     "value": "its owner"
-  },
-  "usageViews.serves.label": {
-    "value": "Who uses it"
-  },
-  "usageViews.serves.all": {
-    "value": "Everyone in the workspace"
-  },
-  "usageViews.serves.me": {
-    "value": "Only me"
-  },
-  "usageViews.serves.savedEveryone": {
-    "value": "Everyone in the workspace uses this plan now."
-  },
-  "usageViews.serves.savedOwner": {
-    "value": "Only you use this plan now."
   },
   "usageViews.logins": {
     "value": {
@@ -60602,18 +60581,6 @@
   },
   "arrival.welcome.ready.rows.appsAction": {
     "value": "Choose"
-  },
-  "arrival.stage.ready": {
-    "value": "Your team is ready"
-  },
-  "arrival.stage.wake": {
-    "value": "All it needs to wake up is an AI."
-  },
-  "arrival.stage.morning": {
-    "value": "Good morning, team"
-  },
-  "arrival.stage.awake": {
-    "value": "Everyone is awake and thinking."
   },
   "arrival.connect.title": {
     "value": "Connect an AI for your team to think"

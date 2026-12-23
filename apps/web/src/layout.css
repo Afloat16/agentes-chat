@@ -9787,11 +9787,10 @@ html:not([data-pointer]) .newag__addrow:focus-visible {
   gap: 10px;
 }
 /*
- * "Atende outras pessoas" (`PlanReplies`), under a plan's account and at the end of a plan's panel: its label with
- * the switch at the end of its line, the switch's middle on the label's capitals' middle as an `.ac-iconline` lead's
- * is; under them the line saying whom the agent answers, the plan's terms behind its ⓘ, under the switch too, so the
- * sentence has the whole width on a phone. The label is in the type of the switches beside it (a plan's panel gives
- * its own).
+ * "Atende outras pessoas" (`PlanReplies`), in an agent's setup: its label with the switch at the end of its line, the
+ * switch's middle on the label's capitals' middle as an `.ac-iconline` lead's is; under them the line saying whom the
+ * agent answers, the plan's terms behind its ⓘ, under the switch too, so the sentence has the whole width on a phone.
+ * The label is in the type of the switches beside it.
  */
 .plan-replies {
   display: grid;
@@ -12675,9 +12674,7 @@ html:not([data-pointer]) .ac-typing__see:focus-visible {
   margin-top: var(--space-3);
 }
 
-/* The chosen option's panel under the picker, in groups 16px apart: its head (the name's capitals at its mark's top,
-   the tiers under it, for whom at the right, under the name at phone width) over a hairline, the computer's wait in
-   a well, who signs in, the steps, then its foot. */
+/* The chosen option's panel, in groups 16px apart: the computer's wait in a well, who signs in, then the steps. */
 .ai-panel {
   gap: var(--ai-steps-gap);
   text-wrap: pretty;
@@ -12705,30 +12702,30 @@ html:not([data-pointer]) .ac-typing__see:focus-visible {
   margin-inline-start: calc((20px - 14px) / 2);
 }
 /*
- * A plan's panel: only its head reads in two columns (the mark's 30px, `.ac-brand--sm`, and the name's 12px after it).
- * Under the hairline the lines start at the panel's edge, as a step does outside the panel, with no empty column on
- * their left: what leads a line (an icon, a step's number) sits centred in the numbers' 20px at the edge. A step's
- * words are 12px after its number, a note's the kit's 8px after its icon, as every icon line's. A note inside a step's
- * words is the step's, not the panel's: its icon stays on the step's text.
+ * A plan's panel: its lines start at the panel's edge, as a step does outside the panel, with no empty column on their
+ * left: what leads a line (an icon, a step's number) sits centred in the numbers' 20px at the edge. A step's words are
+ * 12px after its number, a note's the kit's 8px after its icon, as every icon line's. A note inside a step's words is
+ * the step's, not the panel's: its icon stays on the step's text.
  */
 .ai-panel--plan {
-  --mark: 30px;
   --lead: 20px;
 }
-.ai-panel--plan > :is(.ac-setnote, .setup-line, .ac-card__foot).ac-iconline > :first-child,
+.ai-panel--plan > :is(.ac-setnote, .setup-line).ac-iconline > :first-child,
 .ai-panel--plan .ai-panel__row > .ac-setnote > :first-child {
   margin-inline-start: calc((var(--lead) - 14px) / 2);
 }
 .ai-panel--plan .agp-addacct__step > i {
   margin-inline: calc((var(--lead) - 20px) / 2);
 }
-/* The way out where a program is off (`ToolOffWayOut`): its buttons go under one another before past the edge. */
-.ac-acts.tool-way {
+/* The way out where a program is off (`ToolOffWayOut`), and those of a plan that waits in "Adicionar IA", where no card
+   is round them: the buttons go under one another before past the edge. */
+.ac-acts.tool-way,
+.arrival-main__steps > .ac-acts {
   flex-wrap: wrap;
   row-gap: var(--space-2);
 }
-/* A step's title, an option's and the foot's line break into lines of a length, never onto a word or two alone. */
-.ai-panel--plan :is(.agp-addacct__text b, .ac-option__title, .ac-card__foot) {
+/* A step's title and an option's break into lines of a length, never onto a word or two alone. */
+.ai-panel--plan :is(.agp-addacct__text b, .ac-option__title) {
   text-wrap: balance;
 }
 /* The account cards keep the chosen card's check clear in both states, so choosing one never rewraps a title and the
@@ -12740,14 +12737,6 @@ html:not([data-pointer]) .ac-typing__see:focus-visible {
    under the other, so one never wraps onto two lines beside one that doesn't. */
 .ai-panel--plan > .grid-options--sm {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
-}
-/* A MediaRow: the option's mark and its name on one line, for whom at that line's end, what it covers under them. */
-.ai-panel__head {
-  /* Its hairline runs edge to edge, as the foot's does. */
-  margin-inline: calc(-1 * var(--card-pad));
-  padding: 0 var(--card-pad) 16px;
-  border-bottom: 1px solid var(--line);
-  line-height: 20px;
 }
 /* The computer's wait in a well, sunk into its card in both themes: here, and on the setup's Computer step. */
 .ai-panel__wait {
@@ -12804,63 +12793,14 @@ html:not([data-pointer]) .ac-typing__see:focus-visible {
 .ac-dialog .ai-panel--plan > .ac-setnote {
   margin-block: 0;
 }
-/* Who the agents answer ends a plan's panel, as its foot: the icon on the switch's line in the mark's column, the
-   words in the panel's type on the text's. */
-.ai-panel__replies {
-  font-size: 14px;
-  line-height: 20px;
-}
-.ai-panel__replies > .plan-replies {
-  flex: 1;
-  min-width: 0;
-  font-size: inherit;
-}
 /* So are the team's line and the steps under it, in both wells. */
 .ai-panel__wait > .setup-progress--steps {
   display: contents;
-}
-/* "All agents": each agent's face and name, then done, signing in, or nothing while it waits. One line each, so its
-   face and mark centre on it. */
-.ai-panel__who {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--ink-muted);
-}
-.ai-panel__who > li {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-.ai-panel__who > [data-state="done"] {
-  color: var(--ink);
 }
 .ai-panel__each {
   margin: 0;
   font-size: 13px;
   line-height: 18px;
-  color: var(--ink-muted);
-}
-.ai-panel__head > .ac-mediarow__head > .ai-panel__name {
-  font-size: 15px;
-  font-weight: 650;
-}
-.ai-panel__sub {
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--ink-muted);
-}
-.ai-panel__agent {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
   color: var(--ink-muted);
 }
 /* What went wrong and its button (Try again): the note in the button's middle, beside it or on the line above it. */
@@ -12964,46 +12904,6 @@ html:not([data-pointer]) .ac-typing__see:focus-visible {
 }
 .ai-panel--plan .agp-addacct__step.ac-iconline .agp-addacct__busy {
   margin-left: calc((var(--lead) - 14px) / 2 - var(--lead) - 12px);
-}
-/* At phone width for whom goes under the name, on the head's text column. */
-@media (max-width: 640px) {
-  .ai-panel__agent {
-    flex-basis: calc(100% - var(--mark) - 12px);
-    height: auto;
-    margin-top: 0;
-    margin-left: calc(var(--mark) + 12px);
-  }
-  .ai-panel__agent > .ac-select {
-    flex: 1;
-  }
-}
-/* A key's row is a MediaRow: the maker's logo and its name on one line, the facts and notes under them; its actions
-   end the name's line, or go under the words in a list under 480px. */
-.key-list {
-  container-type: inline-size;
-}
-.key-row {
-  padding: var(--row-py) var(--space-4);
-}
-/* The logo as far from the name as an account's in the list above, so both lists' names start on one edge. */
-.key-list .key-row {
-  column-gap: var(--space-3);
-}
-/* Their actions are small ghost buttons, 32px boxes: the name's line takes their axis, as the kit's MediaRow gives a
-   plated one's, so they keep the row's padding above as the words under them keep it below. */
-.key-row:has(> .ac-mediarow__end .ac-btn--sm) {
-  --mediarow-axis: max(var(--mediarow-face), var(--control-h-sm));
-}
-.key-row__tail {
-  gap: var(--space-3);
-}
-/* Under the words in a narrow list, the key's state starts the line and its ⋯ ends it, on the row's right edge as on a
-   wide row. */
-@container (max-width: 479px) {
-  .key-row > .key-row__tail {
-    justify-self: stretch;
-    justify-content: space-between;
-  }
 }
 .ai-accounts__name {
   font-weight: 600;

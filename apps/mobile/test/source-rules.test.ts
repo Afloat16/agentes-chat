@@ -38,9 +38,8 @@ test("a field that takes a secret hides what is typed in it", () => {
   // Hidden too, though their words don't say what they take: a new one is added here, and none stops hiding unseen.
   expect(fields.filter((field) => field.hidden && !field.secret).map((field) => field.path)).toEqual([
     "features/ai/AddAccount.tsx",
-    "features/ai/AgentKeyScreen.tsx",
-    "features/ai/AiAccountsScreen.tsx",
-    "features/ai/ConnectAiSteps.tsx",
+    "features/ai/ConnectKey.tsx",
+    "features/ai/KeyRows.tsx",
     "features/ai/parts.tsx",
     "features/computer/AgentScreen.tsx",
     "features/connectors/ConnectForm.tsx",

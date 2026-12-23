@@ -2199,7 +2199,6 @@
     "dontRunTitle": "Jangan jalankan permintaan ini?",
     "dontRunText": "Permintaan dibatalkan dan tidak berjalan saat batasnya kembali.",
     "change": "Ganti",
-    "how": "Cara menghubungkan",
     "whose": "Kunci milik siapa",
     "meanwhile": "Sementara itu, agen bisa berpikir dengan kunci API.",
     "failed": "Tidak bisa menyimpan kunci ini. Pastikan kuncinya benar lalu coba lagi.",
@@ -2213,13 +2212,7 @@
     "audience": "Siapa yang dia layani",
     "audience_female": "Siapa yang dia layani",
     "another": "AI lain",
-    "question": "Dengan apa {{name}} akan berpikir?",
-    "questionAny": "Dengan apa agen akan berpikir?",
-    "planRow": "Paket AI-ku",
-    "planRowSub": "Masuk di komputer agen, tanpa kunci",
-    "keyRow": "Kunci API",
-    "keyRowSub": "Kamu bayar per pemakaian, langsung ke penyedia",
-    "stepOf": "{{step}} dari {{total}}",
+    "whoUses": "Siapa yang memakai AI ini?",
     "useOn": "Pakai di {{name}}",
     "useOn_female": "Pakai di {{name}}"
   },
@@ -3096,8 +3089,6 @@
     }
   },
   "aiHub": {
-    "accounts": "Akun",
-    "accountsHint": "Semua paket dan kunci API di workspace ini, siapa pun yang menghubungkannya. Ketuk akun untuk melihat batasnya dan siapa yang boleh memakainya.",
     "order": "Urutan pemakaian",
     "orderSub": "Saat mencapai batas, agen lanjut dengan akun berikutnya.",
     "skipped": "dilewati",

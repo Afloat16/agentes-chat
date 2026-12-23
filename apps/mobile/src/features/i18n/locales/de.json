@@ -2310,7 +2310,6 @@
     "dontRunTitle": "Diese Anfrage nicht ausführen?",
     "dontRunText": "Sie wird abgebrochen und läuft nicht, wenn das Limit zurück ist.",
     "change": "Ändern",
-    "how": "So verbindest du",
     "whose": "Wessen Schlüssel",
     "meanwhile": "Bis dahin können Agenten mit einem API-Schlüssel denken.",
     "failed": "Dieser Schlüssel ließ sich nicht speichern. Prüf, ob er stimmt, und versuch es noch einmal.",
@@ -2325,13 +2324,7 @@
     "audience": "Wem er antwortet",
     "audience_female": "Wem sie antwortet",
     "another": "Andere KI",
-    "question": "Wie soll {{name}} denken?",
-    "questionAny": "Wie sollen die Agenten denken?",
-    "planRow": "Mein KI-Abo",
-    "planRowSub": "Meldet sich auf dem Computer des Agenten an, ohne Schlüssel",
-    "keyRow": "Ein Schlüssel",
-    "keyRowSub": "Du zahlst nach Nutzung, direkt an den Anbieter",
-    "stepOf": "{{step}} von {{total}}",
+    "whoUses": "Wer nutzt diese KI?",
     "useOn": "Für {{name}} verwenden",
     "useOn_female": "Für {{name}} verwenden"
   },
@@ -3235,8 +3228,6 @@
     }
   },
   "aiHub": {
-    "accounts": "Konten",
-    "accountsHint": "Jedes Abo und jeder API-Schlüssel dieses Workspaces, egal wer ihn verbunden hat. Tippe auf ein Konto für seine Limits und wer es nutzen darf.",
     "order": "Nutzungsreihenfolge",
     "orderSub": "Am Limit machen die Agenten mit dem nächsten Konto weiter.",
     "skipped": "übersprungen",

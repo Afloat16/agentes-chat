@@ -2417,7 +2417,6 @@
     "dontRunTitle": "¿No ejecutar este pedido?",
     "dontRunText": "Se cancela y no se ejecuta cuando vuelva el límite.",
     "change": "Cambiar",
-    "how": "Cómo conectar",
     "whose": "De quién es la clave",
     "meanwhile": "Mientras tanto, los agentes pueden pensar con una clave de API.",
     "failed": "No se pudo guardar esta clave. Revisa que sea correcta e inténtalo de nuevo.",
@@ -2433,13 +2432,7 @@
     "audience": "A quién atiende",
     "audience_female": "A quién atiende",
     "another": "Otra IA",
-    "question": "¿Cómo va a pensar {{name}}?",
-    "questionAny": "¿Cómo van a pensar los agentes?",
-    "planRow": "Mi plan de IA",
-    "planRowSub": "Inicia sesión en la computadora del agente, sin clave",
-    "keyRow": "Una clave",
-    "keyRowSub": "Pagas por uso, directo al proveedor",
-    "stepOf": "{{step}} de {{total}}",
+    "whoUses": "¿Quién usa esta IA?",
     "useOn": "Usar en {{name}}",
     "useOn_female": "Usar en {{name}}"
   },
@@ -3364,8 +3357,6 @@
     }
   },
   "aiHub": {
-    "accounts": "Cuentas",
-    "accountsHint": "Todos los planes y claves de API de este workspace, de quien los haya conectado. Toca una cuenta para ver sus límites y quién puede usarla.",
     "order": "Orden de uso",
     "orderSub": "En el límite, los agentes siguen con la siguiente cuenta.",
     "skipped": "omitida",

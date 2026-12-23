@@ -51,7 +51,7 @@ const withBrain = (state: State, agentId: string, kind: NonNullable<Agent["brain
 };
 
 describe("an agent's Connect card", () => {
-  test("in place of its text: the step for the agents it names, the agent's line; one agent's own Who thinks opens on that step, Connect for several", async () => {
+  test("in place of its text: the step for the agents it names, the agent's line; Connect opens on that plan's steps, for one agent as for several", async () => {
     const state = seedState();
     // A plan thinks only for its owner's agents (ADR 0059 §3): Walter connects his for his own.
     for (const a of state.agents) a.ownerUserId = "u-walter";
@@ -63,19 +63,18 @@ describe("an agent's Connect card", () => {
     const ada = cardRow("Conectar o plano do Claude para Ada");
     expect(ada.textContent).toContain("Você pediu para a Ada usar o seu plano.");
     expect(ada.textContent).not.toContain("server text");
-    // One agent named: her own "Who thinks", on Claude's sign-in, never Connect's dialog.
+    // The sky says whom it is for: Ada alone, then the two of them.
+    const faces = (box: HTMLElement) => box.querySelectorAll(".team-scene__agent").length;
     await click(within(ada).getByRole("button", { name: "Conectar" }), 10);
-    expect(dialog("Conectar uma IA para a Ada")).toBeNull();
-    const plan = dialog("Adicionar conta do Claude") as HTMLElement;
-    expect(plan.querySelector(".bd-foot")).not.toBeNull();
-    await click(within(plan).getByRole("button", { name: "Fechar" }));
-    // Two: a choice between them, the first one named chosen.
+    const one = dialog("Seu plano do Claude") as HTMLElement;
+    expect(faces(one)).toBe(1);
+    await click(within(one).getByRole("button", { name: "Fechar" }));
     await click(
       within(cardRow("Conectar o plano do Claude para Atlas e Ada")).getByRole("button", { name: "Conectar" }),
+      10,
     );
-    const both = dialog("Conectar uma IA") as HTMLElement;
-    expect(within(both).getByRole("region", { name: "Seu plano do Claude" })).toBeTruthy();
-    expect(within(both).getByRole("combobox", { name: "Agentes que usam este plano" }).textContent).toContain("Atlas");
+    const both = dialog("Seu plano do Claude") as HTMLElement;
+    expect(faces(both)).toBe(2);
   });
 
   test("an organization's key: no agent named, Add account on its key with its maker picked; it stays a button", async () => {

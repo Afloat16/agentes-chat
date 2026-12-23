@@ -20,6 +20,7 @@ import {
 
 const { HoldMenu } = await import("../../src/features/chat/hold/HoldMenu");
 const { SpecBlock } = await import("../../src/features/blocks/SpecBlock");
+const { UNDRAWN } = await import("../../src/ui/palette");
 
 const GIF = { media: { kind: "gif", provider: "giphy", id: "g1", title: "a cat waves", width: 200, height: 100 } };
 const VOICE = { voice: { clipId: "c1", durationMs: 3000, peaks: [0.1, 0.5] } };
@@ -27,7 +28,7 @@ const mine = (state: FakeState) => ({ type: "person" as const, id: state.me?.use
 const said = (text: string) => on().getAllByText(text)[0] as HTMLElement;
 
 const seen = (el: Element) => {
-  for (const at of above(el)) if (styleOf(at).opacity === 0 || styleOf(at).color === "transparent") return false;
+  for (const at of above(el)) if (styleOf(at).opacity === 0 || styleOf(at).color === UNDRAWN) return false;
   return true;
 };
 /** How far its row slid with the pull. */

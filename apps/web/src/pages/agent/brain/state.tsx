@@ -1,11 +1,4 @@
-import type {
-  AgentBrain,
-  BrainKind,
-  Credential,
-  MachineAccount,
-  MachineAccountKind,
-  PlanUsage,
-} from "@agenteschat/client";
+import type { AgentBrain, BrainKind, MachineAccount, MachineAccountKind, PlanUsage } from "@agenteschat/client";
 import {
   useAiAccounts,
   useComputerSetup,
@@ -41,11 +34,8 @@ import { machineTitle } from "@agenteschat/client/lib/machines";
 import {
   type AiChoice,
   aiChoiceOf,
-  dimmedLine,
   gateLine,
   kindOf,
-  type PlanChoice,
-  planGate,
   planHoldOf,
   planLabel,
   planMark,
@@ -106,8 +96,6 @@ export interface BrainRow extends HaveItem {
   account?: MachineAccount;
   /** A key row's credential, or `DEFAULT_KEY`; none: whatever key the agent has. */
   keyId?: string;
-  /** A key just saved in "Add account": not in the fetched keys yet. */
-  credential?: Credential;
   act: RowAct;
   current: boolean;
   /** Someone else's plan: its owner hears of it by email. */
@@ -241,17 +229,6 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
       })?.text ?? null
     );
   };
-
-  /**
-   * Why a plan can't sign in on the agent's computer yet ("Add account"), in Connect an AI's words: no computer, it
-   * is offline, its CLI isn't there or is off, the app there is too old.
-   */
-  const addGate = (c: PlanChoice) =>
-    dimmedLine(
-      t,
-      planGate({ choice: c, edition, setup: computerSetup, brain: view, computer: agentRow, standing: org.standing }),
-      { edition, kind: kindOf(c), computer: computerName, machine: computerRow ?? null },
-    );
 
   // ── the rows ──
   const mine = { key: "mine", label: t("connectAi.chat.mine") };
@@ -541,7 +518,6 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
     homeOf,
     side,
     reason,
-    addGate,
     agentRow,
     allAccounts,
     listed,

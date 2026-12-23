@@ -77,7 +77,7 @@ export function useSaveBrain(agentId: string, scope?: BrainScope) {
         keys.agentBrain(orgId, agentId),
         keys.agents(orgId),
         keys.aiAccounts(orgId),
-        keys.aiStatus(orgId),
+        keys.credentials(orgId),
       ])
         void qc.invalidateQueries({ queryKey: key });
     }

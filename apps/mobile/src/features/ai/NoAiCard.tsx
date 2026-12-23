@@ -46,30 +46,16 @@ import { openTeamTemplates } from "../right-hand/TeamTemplates";
 import { useFailed } from "../routines/hooks";
 import { useDirectory, useEdition, useMeId, useOwnerRoles } from "../shared/hooks";
 import { ownerNameIn, ownsIn } from "../shared/owner";
-import { BRAIN_LIST, type BrainStep, brainFlowHrefs, brainStepOf, opensAgentBrain } from "./brain-flow";
 import { type ConnectAiAsk, connectAiStartHref } from "./connect-flow";
 import { usePlanHold } from "./parts";
 
 type Answer = "pending" | "answering" | "still_missing";
 
 /**
- * Opens "Conectar uma IA" (the web's `connect.open`): `from`, the message answered once the agent has an AI;
- * `intent`, the step it asked for; `provider`, the key's maker it named; `agentId`, the agent to connect; `plan`, the
- * plan's page it opens on (Sign in again: the agent's own); `email`, one more login of the account with this email
- * (one other agents use), Claude's hint; `again`, with `plan`, one of the person's logins signed in again on that
- * plan's page (a new key for a coding plan's), `email` then its own; `forNew`, from the create-agent step; `more`, one
- * more account for none of the agents in particular (`ConnectAiAsk`).
+ * Opens "Conectar uma IA" (the web's `connect.open`), the one flow every door that adds an AI goes through: for the
+ * agent, the plan, the key or the sign-in in `request` (`ConnectAiAsk`), else for whoever of the team waits for one.
  */
 export const openConnectAi = (request: ConnectAiAsk = {}) => router.push(connectAiStartHref(request) as never);
-
-/**
- * Opens an agent's own brain screens at `step` (`brain-flow.ts`): "Thinks with", then "Add account" and the key's or
- * a plan's page when the notice asked for one, each a pushed screen, so the system's back walks back through them.
- * `from`: the message the notice came from, answered once the agent can think.
- */
-export const openAgentBrain = (agentId: string, step: BrainStep, from?: string) => {
-  for (const href of brainFlowHrefs(agentId, step, from)) router.push(href as never);
-};
 
 /**
  * The right hand answered with another maker's plan or the workspace's key (ADR 0137 §7, amended 2026-11-15), as the
@@ -119,7 +105,10 @@ export function NoAiCard({ message: m }: { message: Message }) {
   if (card.held || hold) return <KeptCard message={m} card={card} hold={hold} />;
   const agent = dir.agentById.get(card.agentId);
   const name = agent?.name ?? t("channel.unknownAgent");
-  const again = signInAgainPlan(card, agent);
+  // A message that asked for a key gets the key, whatever its agent was on.
+  const again = card.intent === "api_key" ? null : signInAgainPlan(card, agent);
+  const out = status.data?.agents.find((a) => a.agentId === card.agentId)?.signedOut;
+  const signIn = again && out && !out.hold && out.ownerUserId === meId ? out.accountId : undefined;
   // The computer's own sign-in isn't there: Conectar opens on an account of that CLI's plan.
   const plan = card.own ? planOfKind(card.own) : again;
   const state = aiStateOf(status.data, card.agentId);
@@ -207,11 +196,8 @@ export function NoAiCard({ message: m }: { message: Message }) {
         }
       />
     );
-  // Still waiting for an AI: the waiting pill, Connect (or the plan's fix) tinted for who may press it. For who may
-  // change the agent's AI, its own brain screens at the step the card asked for (the web's "Who thinks"): a key on
-  // the key's page, a plan on its sign-in, its own account signed out on signing it in again; else Connect.
-  const toBrain = opensAgentBrain(agent, meId, dir.memberById);
-  const keys = can(org, "manage_credentials");
+  // Still waiting for an AI: the waiting pill, Connect (or the plan's fix) tinted for who may press it, at the step the
+  // card asked for: a key on the key's page, a plan on its sign-in, their own account signed out on signing it in again.
   const action = planLine ? (
     fix === "retry" ? (
       mayAnswer ? (
@@ -229,17 +215,11 @@ export function NoAiCard({ message: m }: { message: Message }) {
         primary
         label={t(fix === "connectMine" ? "rightHand.settings.connectMine" : "noAi.rightHand.useKey")}
         onPress={() =>
-          toBrain
-            ? openAgentBrain(
-                card.agentId,
-                fix === "connectMine" ? BRAIN_LIST : brainStepOf({ intent: "api_key" }, { keys, hold: false }),
-                m.id,
-              )
-            : openConnectAi({
-                from: m.id,
-                agentId: card.agentId,
-                ...(fix === "connectMine" ? {} : { intent: "api_key" }),
-              })
+          openConnectAi({
+            from: m.id,
+            agentId: card.agentId,
+            ...(fix === "connectMine" ? {} : { intent: "api_key" }),
+          })
         }
       />
     ) : null
@@ -250,21 +230,17 @@ export function NoAiCard({ message: m }: { message: Message }) {
       disabled={moving}
       label={t(again ? "agentPage.work.brain.signInAgain" : "noAi.action")}
       onPress={() =>
-        toBrain
-          ? openAgentBrain(
-              card.agentId,
-              again && card.intent !== "api_key"
-                ? { at: "again", plan: again }
-                : brainStepOf({ intent: card.intent, provider: card.provider, plan }, { keys, hold: false }),
-              m.id,
-            )
-          : openConnectAi({
-              from: m.id,
-              intent: card.intent,
-              provider: card.provider,
-              agentId: card.agentId,
-              ...(plan ? { plan } : {}),
-            })
+        openConnectAi(
+          signIn
+            ? { again: signIn, from: m.id }
+            : {
+                from: m.id,
+                intent: card.intent,
+                provider: card.provider,
+                agentId: card.agentId,
+                ...(plan ? { plan } : {}),
+              },
+        )
       }
     />
   ) : null;

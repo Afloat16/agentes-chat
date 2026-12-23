@@ -83,12 +83,16 @@ describe("web addresses → the app's screens", () => {
     expect(to("/settings/connectors")).toBe("/connectors");
     expect(to("/settings/members?request=r1&do=approve")).toBe("/join-requests?request=r1");
     expect(to("/settings/members")).toBe("/me/members");
-    // A specific chart or the accounts, as on the web. A bad id cannot escape the usage screen.
+    // IA e uso on the tab the link names, the accounts without one, as on the web, or a person's own chart. A bad id
+    // cannot escape the screen.
     expect(to("/settings/keys")).toBe("/ai-accounts");
-    expect(to("/settings/usage")).toBe("/usage");
+    expect(to("/settings/usage")).toBe("/ai-accounts");
     expect(to("/settings/usage?tab=accounts")).toBe("/ai-accounts");
+    expect(to("/settings/usage?tab=agents")).toBe("/usage?view=agents");
+    expect(to("/settings/usage?tab=usage")).toBe("/usage");
+    expect(to("/settings/usage?tab=people")).toBe("/usage?view=people");
     expect(to("/settings/usage?person=u-joao")).toBe("/person-usage/u-joao");
-    expect(to("/settings/usage?person=..%2Fsettings")).toBe("/usage");
+    expect(to("/settings/usage?person=..%2Fsettings")).toBe("/ai-accounts");
     // Computadores became Dispositivos: its old addresses land there.
     expect(to("/settings/computers")).toBe("/settings/devices");
     expect(to("/settings/computers/k1")).toBe("/settings/devices/k1");

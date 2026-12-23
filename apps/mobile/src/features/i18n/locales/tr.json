@@ -2310,7 +2310,6 @@
     "dontRunTitle": "Bu istek çalıştırılmasın mı?",
     "dontRunText": "İptal edilir ve sınır geri geldiğinde çalışmaz.",
     "change": "Değiştir",
-    "how": "Nasıl bağlanır",
     "whose": "Anahtar kimin",
     "meanwhile": "Bu arada ajanlar bir API anahtarıyla düşünebilir.",
     "failed": "Bu anahtar kaydedilemedi. Doğru olduğunu kontrol edip tekrar deneyin.",
@@ -2325,13 +2324,7 @@
     "audience": "Kime yanıt verir",
     "audience_female": "Kime yanıt verir",
     "another": "Başka bir yapay zeka",
-    "question": "{{name}} nasıl düşünecek?",
-    "questionAny": "Ajanlar nasıl düşünecek?",
-    "planRow": "Yapay zeka planım",
-    "planRowSub": "Ajanın bilgisayarında oturum açar, anahtar gerekmez",
-    "keyRow": "Bir anahtar",
-    "keyRowSub": "Kullandıkça doğrudan sağlayıcıya ödersiniz",
-    "stepOf": "{{step}} / {{total}}",
+    "whoUses": "Bu yapay zekayı kullanan ajanlar",
     "useOn": "{{name}} için kullan",
     "useOn_female": "{{name}} için kullan"
   },
@@ -3235,8 +3228,6 @@
     }
   },
   "aiHub": {
-    "accounts": "Hesaplar",
-    "accountsHint": "Bu çalışma alanındaki tüm planlar ve API anahtarları, kim bağlamış olursa olsun. Sınırlarını ve kimin kullanabileceğini görmek için bir hesaba dokunun.",
     "order": "Kullanım sırası",
     "orderSub": "Sınıra gelince ajanlar sıradaki hesapla devam eder.",
     "skipped": "atlandı",

@@ -167,7 +167,7 @@ export function UsageWaitCancel({ message: m }: { message: Message }) {
   const plan = !brain?.provider && (brain?.kind === "claude_code" || brain?.kind === "codex") ? brain.kind : null;
   const openFix = () => {
     const agentId = m.author.id ?? "";
-    if (fix === "addAccount") openConnectAi({ agentId, ...(plan ? { plan: planOfKind(plan) } : {}) });
+    if (fix === "addAccount") openConnectAi({ add: "1", agentId, ...(plan ? { plan: planOfKind(plan) } : {}) });
     else (fix === "raiseBudget" ? openAgentEdit : openAgentAi)(agentId);
   };
   return (

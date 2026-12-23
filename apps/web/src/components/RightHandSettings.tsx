@@ -197,7 +197,7 @@ export function RightHandMinePicker({
   const connectMine = connect
     ? () => {
         setOpen(false);
-        connect.open({ agentId: agent.id, onBack: () => setOpen(true) });
+        connect.open({ account: true, agentIds: [agent.id], onBack: () => setOpen(true) });
       }
     : null;
   let face: ReactNode = null;
@@ -265,8 +265,8 @@ export function RightHandMinePicker({
         agent={agent}
         target={{ kind: "lodi", agentId: agent.id, scope: "mine" }}
         title={t("rightHand.settings.mineTitle", g)}
-        // "Adicionar conta", at the account list's foot: Connect, its Back opening this again. On a billing hold nothing
-        // connects before the plan, whose one way in is the hold's banner (ADR 0162).
+        // At the account list's foot, "Adicionar IA", its Back opening this again. On a billing hold nothing connects
+        // before the plan, whose one way in is the hold's banner (ADR 0162).
         {...(connectMine && !held ? { onAdd: connectMine } : {})}
       />
     </>
@@ -595,7 +595,9 @@ function RightHandForm({ agent }: { agent: Agent }) {
         title={t("rightHand.settings.workspaceTitle", g)}
         note={t("rightHand.settings.workspaceOnly")}
         {...(connect && !hold
-          ? { onAdd: () => connect.open({ agentId: agent.id, onBack: () => setChoosing(true) }) }
+          ? {
+              onAdd: () => connect.open({ account: true, agentIds: [agent.id], onBack: () => setChoosing(true) }),
+            }
           : {})}
         // On a billing hold nothing changes before the plan (ADR 0162).
         disabled={!!hold}

@@ -44,8 +44,7 @@ import {
 } from "@/ui";
 import { openAgentView } from "../agents/AgentProfileScreen";
 import { openAgentAi, openAgentModel } from "../ai/AgentAiScreen";
-import { brainStepOf, opensAgentBrain } from "../ai/brain-flow";
-import { openAgentBrain, openConnectAi } from "../ai/NoAiCard";
+import { openConnectAi } from "../ai/NoAiCard";
 import { Note, OpenPage, usePlanHold } from "../ai/parts";
 import { ReportProblemButton } from "../report/ReportProblemButton";
 import { AgentFace, Face } from "../shared/Face";
@@ -121,9 +120,7 @@ export function FailureActions({
           label={t(fix === "useKey" ? "noAi.rightHand.useKey" : `usageCard.${fix}`)}
           onPress={() =>
             fix === "useKey"
-              ? opensAgentBrain(dir.agentById.get(failedAgent), meId, dir.memberById)
-                ? openAgentBrain(failedAgent, { at: "key" })
-                : openConnectAi({ agentId: failedAgent, intent: "api_key" })
+              ? openConnectAi({ agentId: failedAgent, intent: "api_key" })
               : fix === "changeModel"
                 ? openAgentModel(failedAgent)
                 : fix === "chooseTools"
@@ -201,25 +198,14 @@ export const AgentReceiptLine = memo(function AgentReceiptLine({
           (notYours || noAiLine?.connect === false || !mayConnectAi(only ? dir.agentById.get(only) : null, meId, org))
         ? null
         : line.action;
-  // One agent's no-AI line, for who may change its AI: its own brain screens at the step the line asked for (the web's
-  // "Who thinks"), the message answered once it can think; else Connect, which says who connects it.
-  const connect = () => {
-    if (only && opensAgentBrain(dir.agentById.get(only), meId, dir.memberById))
-      return openAgentBrain(
-        only,
-        brainStepOf(
-          { intent: receipt?.noAi?.intent, provider: receipt?.noAi?.provider },
-          { keys: can(org, "manage_credentials"), hold: held },
-        ),
-        m.id,
-      );
+  // For the one agent the line speaks of, at the step the message asked for; answered once it can think.
+  const connect = () =>
     openConnectAi({
       from: m.id,
       ...(receipt?.noAi?.intent ? { intent: receipt.noAi.intent } : {}),
       ...(receipt?.noAi?.provider ? { provider: receipt.noAi.provider } : {}),
       ...(only ? { agentId: only } : {}),
     });
-  };
   const retry = () => {
     setRetrying(true);
     void Promise.resolve(onRetry(m)).finally(() => setRetrying(false));

@@ -3177,10 +3177,6 @@
       "configure": "설정",
       "nameStory": "이름은 뱃사람의 길잡이 별, lodestar에서 왔어요."
     },
-    "saved": {
-      "workspace": "이제 {{name}}은(는) 자기 플랜이 없는 모두를 위해 {{label}}(으)로 생각해요.",
-      "mine": "{{name}}와(과) 나누는 내 대화는 이제 {{label}}(으)로 생각해요. 내 대화만요."
-    },
     "settings": {
       "name": "이름과 모습",
       "nameHelp": "이름과 @는 바뀌지 않아요. 앱에서도 연결된 채팅에서도 모두가 같은 방법으로 부를 수 있어요.",
@@ -3797,7 +3793,6 @@
     "have": {
       "title": "이미 연결됨",
       "other": "또는 다른 것 연결",
-      "manageKeys": "키 관리 또는 삭제",
       "onlyOwner_other": "{{name}}님만 줄 수 있는 계정이 {{count}}개 더 있어요.",
       "moreAgents_other": "외 에이전트 {{count}}개",
       "plenty": "여유 있음"
@@ -3930,7 +3925,7 @@
       "testModels": "모델 테스트",
       "savedUnchecked": "저장했지만 {{provider}}에서 응답이 없어 키를 확인하지 못했어요. 실패하면 대화에서 이유를 알려드려요.",
       "closed": "API 키는 워크스페이스의 agentes.chat 요금제와 함께 열려요.",
-      "notPlan": "코딩 요금제 키는 위에 있는 전용 옵션에 넣으세요.",
+      "notPlan": "코딩 요금제의 키라면 API 키 대신 요금제를 선택하세요.",
       "billing": "키 프로젝트의 결제를 켜세요. 결제가 꺼져 있으면 Google이 에이전트가 보낸 내용을 사용할 수 있어요.",
       "privacy": "에이전트가 보내는 내용은 {{provider}}에서 모델을 만들거나 호스팅하는 회사로 전달돼요. {{provider}}의 개인정보 약관과 설정을 따라요."
     },
@@ -3979,11 +3974,8 @@
         "next": "대기 중"
       }
     },
-    "for": "대상",
     "all": "모든 에이전트",
     "agentAria": "이 요금제를 쓰는 에이전트",
-    "each": "같은 계정으로 에이전트마다 한 번씩 로그인해요.",
-    "eachHint": "에이전트마다 자기 로그인을 따로 유지해요. 모두 요금제 한도를 함께 써요.",
     "once": "모두 한 번만 로그인해요.",
     "onceHint": "모두 요금제 한도를 함께 써요.",
     "use": "{{label}} 사용",
@@ -3999,7 +3991,6 @@
       "active": "여기에 이미 {{label}}이(가) 있어요. 그 계정에 다시 로그인하거나 다른 계정을 쓰세요.",
       "signedOut": "여기서 {{label}}의 연결이 끊겼어요. 다시 로그인하면 에이전트가 계속 써요."
     },
-    "signInFor": "{{name}}용으로 로그인",
     "doneAll": "이제 {{names}}은(는) {{label}}(으)로 생각해요.",
     "otherAccount": {
       "claude_code": "Claude에 {{account}}이(가) 아닌 {{email}}(으)로 로그인되어 있어요. Claude 페이지에서 로그아웃하고 다시 시도하세요.",
@@ -4012,10 +4003,8 @@
     },
     "useAnyway": "{{email}} 사용",
     "assignFailed": "{{label}} 계정은 연결됐지만 {{agent}}을(를) 이 계정으로 바꾸지 못했어요.",
-    "forNewAgents": "{{label}}이(가) 연결됐어요. 앞으로 만드는 에이전트는 이걸로 생각해요.",
     "forNewAgentsHint": "앞으로 만드는 에이전트는 이걸로 생각해요.",
     "done": "완료",
-    "agent": "대상 에이전트",
     "keyLocked": "API 키는 관리자만 추가할 수 있어요.",
     "accountsLocked": "{{computer}}에서는 {{name}}만 요금제를 연결할 수 있어요.",
     "connectMine": "내 컴퓨터 연결",
@@ -6544,9 +6533,7 @@
         },
         "pinned": "이 계정만",
         "pinnedHint": "한도에 도달하면 다음 계정으로 넘어가지 않고 이 계정이 초기화될 때까지 기다려요.",
-        "addAccount": "계정 추가",
         "signInAgain": "다시 로그인",
-        "connectPlan": "다른 요금제 연결",
         "effort": "사고 수준",
         "efforts": {
           "auto": "자동",
@@ -6617,13 +6604,12 @@
           "row": "다른 에이전트에도 사용",
           "rowLine": "같은 AI, 모델, 사고 수준, 자율성",
           "title": "다른 에이전트에도 사용",
-          "all": "전체",
-          "allLine_other": "에이전트 {{count}}개에 적용할 수 있어요",
           "none": "지금 적용할 수 있는 다른 에이전트가 없어요.",
           "now": "현재: {{brain}}",
           "same": "이미 이렇게 생각해요",
           "keeps": "{{account}} 유지",
           "keepsOwn": "자기 컴퓨터의 계정 유지",
+          "computer": "{{computer}}에서 일하게 돼요",
           "autonomy": "자율성: {{from}} → {{to}}",
           "withAutonomy": "자율성 포함",
           "withAutonomyLine": "이 에이전트처럼 {{value}}. 끄면 각자 자기 설정을 유지해요.",
@@ -6648,12 +6634,6 @@
           "missed_other": "에이전트 {{count}}개는 바뀌지 않았어요."
         },
         "add": {
-          "pickTitle": "계정 추가",
-          "pickFoot": "로그인은 AI의 페이지에서 직접 해요.",
-          "have_other": "{{count}}개 있어요",
-          "others": "다른 요금제",
-          "key": "API 키",
-          "keyLine": "사용한 만큼 결제",
           "titlePlan": "{{plan}} 추가",
           "againTitle": "{{brand}}에 다시 로그인",
           "haveNote": "여기에 이미 {{accounts}}이(가) 있어요. 다른 계정을 쓰려면 링크를 복사해 시크릿 창에서 여세요.",
@@ -6760,7 +6740,6 @@
           "undo": "되돌리기",
           "undone": "원래대로 돌아갔어요.",
           "missed_other": "{{names}}은(는) 이전 계정을 그대로 써요.",
-          "added": "계정을 추가했어요. 이제 {{name}}이(가) {{account}}(으)로 생각해요.",
           "alsoUses_other": "{{names}}도 {{account}}(으)로 생각해요.",
           "alsoSwitch": "함께 바꾸기",
           "idleToo_other": "{{names}}도 AI가 없어요.",
@@ -11586,9 +11565,40 @@
       "text": "키가 없어도 에이전트는 계속 일해요."
     }
   },
+  "aiFlow": {
+    "title": "AI 추가",
+    "who": "누가 {{name}}을(를) 사용하나요?",
+    "selectAll": "모두 선택",
+    "of": "{{count}} / {{total}}",
+    "uses": "이미 사용 중",
+    "none": "AI 없음",
+    "onlyYou": "나와의 대화에서만",
+    "onlyAi": "사용할 다른 AI가 없음",
+    "yours": "내 AI",
+    "onKey": "자기 AI가 없는 사람용",
+    "spare": "예비로 두기",
+    "spareSaved": "{{name}}을(를) 예비로 두었어요.",
+    "connected": "{{name}}이(가) 연결됐어요.",
+    "choose": "AI 선택",
+    "use": "사용",
+    "useIt": "{{name}} 사용",
+    "more": "더 많은 에이전트에 사용",
+    "agents_other": "에이전트 {{count}}개",
+    "tabs": {
+      "accounts": "계정",
+      "agents": "에이전트",
+      "usage": "사용량"
+    },
+    "limit": {
+      "title": "계정이 한도에 도달하면",
+      "next": "다음 계정으로 넘어가기"
+    },
+    "pass_other": "에이전트 {{count}}개를 {{name}}(으)로 옮기기",
+    "noAgents": "아직 에이전트가 없어요.",
+    "eachOwner": "이 AI에서는 각자 자기 소유자에게만 답해요.",
+    "changeOf": "{{name}}의 AI 변경, 현재 {{ai}}"
+  },
   "aiHub": {
-    "tab": "AI 계정",
-    "usageTab": "사용량",
     "accounts": "계정",
     "apiKey": "API 키",
     "of": "{{name}} 님의",
@@ -11604,7 +11614,6 @@
       "noMatch": "일치하는 계정이 없습니다.",
       "noModel": "일치하는 모델이 없습니다.",
       "empty": "아직 계정이 없어요.",
-      "add": "계정 추가",
       "addLine": "Claude, ChatGPT, Gemini 등 또는 API 키",
       "manage": "계정 관리",
       "groups": {
@@ -11671,7 +11680,6 @@
   },
   "aiAccounts": {
     "addFlow": {
-      "title": "AI 계정 추가",
       "done": "{{label}} 연결됨",
       "another": "다른 {{brand}} 계정 추가"
     },
@@ -11697,7 +11705,6 @@
     },
     "share": {
       "switch": "다른 사람에게도 답해요",
-      "switchAll": "다른 사람에게도 답하기",
       "line": {
         "off": "{{name}}은(는) 내 {{plan}}(으)로 나에게만 답해요.",
         "on": "{{name}}은(는) 내 {{plan}}(으)로 대화할 수 있는 누구에게나 답해요.",
@@ -19620,7 +19627,6 @@
       "approvals": "승인",
       "about": "agentes.chat 정보",
       "generalPersonal": "나에 대해",
-      "keysPersonal": "AI와 앱",
       "membersPersonal": "사람"
     },
     "captcha": {
@@ -19869,10 +19875,7 @@
     "provider": "제공업체",
     "keysTitle": "제공업체 키",
     "keyEndsIn": "끝자리 {{hint}}",
-    "keyAdded": "{{when}} 추가됨",
     "makeDefault": "기본값으로 설정",
-    "addKey": "키 추가",
-    "addKeyTitle": "API 키 추가",
     "keyLabel": "키 이름",
     "keyLabelPlaceholder": "예: Acme {{provider}}",
     "workspaceIdPlaceholder": "선택 사항",
@@ -19912,7 +19915,6 @@
     "removeUnused": "키가 완전히 사라져요. 이 키로 생각하는 에이전트는 없어요.",
     "removeUsedOther_other": "{{agents}}은(는) 이 키로 생각해요. 키가 사라지면 다른 키로 옮기거나, 모델에 맞는 키가 없으면 AI를 요청해요.",
     "removeUsedNone_other": "{{agents}}은(는) 이 키로 생각하고 다른 것이 없어요. 키가 사라지면 다른 AI를 연결할 때까지 답하지 않아요.",
-    "noKeys": "API 키를 쓰면 제공업체에 직접 결제하고 모델을 고를 수 있어요.",
     "platformAvailable": "이 서버의 Claude 키도 사용할 수 있어요.",
     "usageTitle": "유형별 API 지출",
     "usageAgentLine": "{{budget}} 중 {{spent}}",
@@ -20073,7 +20075,7 @@
       "date": "{{date}}"
     },
     "daysHours": "{{days}} {{hours}}",
-    "connect": "다른 계정 연결",
+    "connect": "다른 계정 추가",
     "chart": {
       "label": "{{name}}: 지금까지와 오늘 속도로 본 예상",
       "apiLabel": "이번 달 API 지출: 지금까지와 오늘 속도로 본 예상",
@@ -20313,12 +20315,7 @@
       "everyone": "모두 사용",
       "onlyYou": "나만 사용",
       "only": "{{name}}님만 사용",
-      "someone": "소유자",
-      "label": "사용하는 사람",
-      "all": "workspace 전체",
-      "me": "나만",
-      "savedEveryone": "이제 workspace 전체가 이 플랜을 사용해요.",
-      "savedOwner": "이제 이 플랜은 나만 사용해요."
+      "someone": "소유자"
     },
     "logins_other": "로그인 {{count}}개",
     "noWindows": "이 계정을 다시 사용하면 한도가 표시돼요.",
@@ -24215,12 +24212,6 @@
           "appsAction": "고르기"
         }
       }
-    },
-    "stage": {
-      "ready": "팀이 준비됐어요",
-      "wake": "깨어나려면 AI만 있으면 돼요.",
-      "morning": "좋은 아침이에요, 팀",
-      "awake": "모두 깨어나서 벌써 생각하고 있어요."
     },
     "connect": {
       "title": "팀이 생각할 수 있게 AI를 연결하세요",

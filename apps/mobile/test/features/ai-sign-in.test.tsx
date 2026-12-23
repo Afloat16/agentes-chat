@@ -10,6 +10,7 @@ import {
   controls,
   field,
   ORG_ID,
+  phone,
   press,
   seedState,
   settle,
@@ -334,4 +335,31 @@ describe("a plan's page for an agent", () => {
     expect(controls()).toContain("Sign in with Claude (off)");
     expect(controls()).not.toContain("Use an API key now");
   });
+});
+
+test("signed in for nobody in particular, the flow goes on to who uses it, the agents with no AI checked", async () => {
+  await show(<ConnectAiStart />, {
+    params: { add: "1", plan: "claude" },
+    server: (api) => {
+      const fake = fakeMachinesOf.get(api);
+      fake?.pair({ id: "office", name: "Office" });
+      fake?.setAiAccounts({
+        accounts: [],
+        computers: [
+          {
+            machineId: "office",
+            name: "Office",
+            online: true,
+            mine: true,
+            canAdd: true,
+            keys: true,
+            brains: { claude_code: true, codex: true },
+          },
+        ],
+      });
+      api.machines.accountLogin = async () => ({ state: "done", account: account("new", "ana@example.com") });
+    },
+  });
+  await press("Sign in with Claude");
+  await until(() => expect(phone.opened).toEqual(["/who-uses?account=new&idle=1&added=1"]));
 });

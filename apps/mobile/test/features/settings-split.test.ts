@@ -42,7 +42,7 @@ describe("the workspace's settings in two panes (ADR 0212)", () => {
 
   test("every page has its view beside the list, the one its route draws", () => {
     const screen = src("settings/SettingsScreen.tsx");
-    // Every page has its view, as its route renders it (the audit with no agent, usage on its summary).
+    // Every page has its view, as its route renders it (the audit with no agent, AI and usage on its accounts).
     for (const page of SETTINGS_PAGES) {
       const file = routeFile(page);
       const route = file ? readFileSync(file, "utf8") : "";

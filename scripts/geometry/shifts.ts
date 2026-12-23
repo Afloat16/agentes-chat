@@ -991,13 +991,12 @@ async function screens(
   );
   tab.at("connect-ai");
   await press(".ac-dialog .ac-close");
-  // Settings › Usage, its AI accounts, then Add account: Connect an AI opens on the tab Claude's gate decides (the
-  // seed's server has no computer: the key), never on the plan's first and then the key's.
+  // Settings › AI and usage, then Add AI: the dialog opens with its choices whole, never one and then the others.
   await tab.navigate(`${app}/org/${ids.orgId}/settings/usage?tab=accounts`);
   await tab.settle();
-  await measure("connect-ai", () => press("button", "Adicionar conta"), shots);
+  await measure("connect-ai", () => press("button", "Adicionar IA"), shots);
   if (!(await tab.run<boolean>("Boolean(document.querySelector('.ac-dialog'))")))
-    throw new Error("connect-ai: Add account opened no dialog");
+    throw new Error("connect-ai: Add AI opened no dialog");
   tab.at("voice-page");
   await press(".ac-dialog .ac-close");
   // What turns voice into text, for the server's owner (the seed's person, its first): Settings › Voice opened cold,

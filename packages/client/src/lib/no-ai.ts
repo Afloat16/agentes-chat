@@ -21,7 +21,7 @@ import { answersOthers, audienceOf, managesAgent } from "./audience";
 import { type BillingHold, billingHoldOf } from "./billing";
 import { type SetupView, setupPending } from "./computer";
 import { maintenanceNamed, maintenanceOf } from "./computer-maintenance";
-import { firstName } from "./format";
+import { firstName, joinNames } from "./format";
 import { brainTool, CLI_GIT_MISSING, CLI_HOME_ONLY, osName } from "./machines";
 import { can } from "./permissions";
 import { CODING_PLANS, isPlanId, loginPerAgent, PLAN_IDS, type PlanId } from "./plans";
@@ -324,12 +324,47 @@ export const mayConnectAi = (
 ) => (!!meId && isRightHand(agent)) || maySetAgentAi(agent, meId, org);
 
 /**
+ * Whether this person has an AI to add, whoever for: the workspace's key, a plan for an agent they have or may make, or
+ * their own for the right hand. Nobody else is shown a way in that leads nowhere.
+ */
+export const hasAiToAdd = (
+  org: Parameters<typeof can>[0],
+  meId: string | null | undefined,
+  agents: readonly ConnectingAgent[],
+) =>
+  can(org, "manage_credentials") ||
+  can(org, "create_agents") ||
+  agents.some((a) => ownsAgentMe(a, meId) || (!!meId && isRightHand(a)));
+
+/**
  * Whom Connect signs a plan in for, of the agents it was opened for: the person's own, the right hand (everyone's, ADR
  * 0137 §11) and one they manage, with a plan of their own lent to it. Someone else's agent they don't manage gets who
  * connects it instead (`noAiLockedLine`).
  */
 export const connectsPlanFor = (agent: ConnectingAgent | null | undefined, meId: string | null | undefined) =>
   !!agent && (ownsAgentMe(agent, meId) || isRightHand(agent) || managesAgent(agent));
+
+/**
+ * What opens when an AI is asked for (ADR 0061, addendum of 2026-12-21): `connect`, for agents that wait for one, so
+ * nothing asks who uses it; `add`, "Adicionar IA", which asks; `key`, the same on the workspace's key alone, for someone
+ * else's agent whose plan isn't this person's to connect; `locked`, who sets that agent's AI.
+ */
+export type ConnectWay = "connect" | "add" | "key" | "locked";
+
+/**
+ * Which way it opens: `adds` when it was asked for as an add, whoever waits; `one` the one agent it was asked for;
+ * `waits` whether, asked for a team or for nobody, one of the person's agents has no AI.
+ */
+export function connectWay(
+  ask: { adds: boolean; one?: ConnectingAgent | undefined; waits: boolean },
+  meId: string | null | undefined,
+  org: Parameters<typeof can>[0],
+): ConnectWay {
+  if (ask.adds) return "add";
+  if (!ask.one) return ask.waits ? "connect" : "add";
+  if (connectsPlanFor(ask.one, meId)) return "connect";
+  return maySetAgentAi(ask.one, meId, org) ? "key" : "locked";
+}
 
 /**
  * The way out of a plan line for this person: their own plan when the workspace's doesn't serve them, or when a key
@@ -441,6 +476,15 @@ export const PLAN_CHOICES: readonly PlanChoice[] = [
 ];
 /** The plans whose marks stand on the scene over "Conectar uma IA": the three most used. */
 export const SCENE_PLANS = ["claude", "chatgpt", "gemini"] as const satisfies readonly PlanChoice[];
+/**
+ * Which AI, web and phone (ADR 0160): the two plans most people have, the others behind a row of their own, and
+ * OpenCode's free models last, as the way in without a plan.
+ */
+export const FIRST_PLANS: readonly PlanChoice[] = ["claude", "chatgpt"];
+export const FREE_PLAN: PlanChoice = "zen";
+export const OTHER_PLANS: readonly PlanChoice[] = PLAN_CHOICES.filter(
+  (c) => !FIRST_PLANS.includes(c) && c !== FREE_PLAN,
+);
 /** The account a plan signs in as: ChatGPT's through Codex, Cursor's and OpenCode's through their CLIs; the rest through Claude Code. */
 export const kindOf = (choice: PlanChoice): MachineAccountKind =>
   choice === "chatgpt" ||
@@ -490,15 +534,6 @@ export function devicePlanName(t: TFunction, view: AiAccounts | undefined, machi
   const choice = planOfAccount({ kind: a.kind, provider: "provider" in a ? a.provider : null });
   return [planLabel(t, choice), planWordOf(a.plan)].filter(Boolean).join(" ");
 }
-/**
- * The plans named alone: Claude and ChatGPT go by their maker's name, and which of their plans works needs no line
- * (where they are offered, the step asks for the AI the person already pays for). The coding plans keep their tiers,
- * which are what tells them apart.
- */
-const NAMED_ALONE: ReadonlySet<PlanChoice> = new Set(["claude", "chatgpt"]);
-/** A plan's line in the lists and under its panel's name: its tiers, or null for one named alone (`NAMED_ALONE`). */
-export const planTiers = (t: TFunction, choice: PlanChoice): string | null =>
-  NAMED_ALONE.has(choice) ? null : t(`connectAi.plan.${choice}.tiers`);
 /** A plan's name in its panel, as its maker sells it: "Your Claude plan", "GLM Coding Plan"… */
 export const planTitle = (t: TFunction, choice: PlanChoice) =>
   isPlanId(choice) ? CODING_PLANS[choice].name : t(`connectAi.plan.${choice}.title`);
@@ -594,6 +629,18 @@ const withSystem = (gate: PlanGate, os: string | undefined): PlanGate =>
  */
 export const planOffSystem = (t: TFunction, gate: PlanGate) =>
   gate.state === "unsupported" && gate.reason === "system" && gate.os ? osName(t, gate.os) : null;
+
+/** Under the other plans' row: those of them that don't run on the computer's system; undefined when they all do. */
+export function othersOffSystem(t: TFunction, offSystem: (choice: PlanChoice) => string | null) {
+  const off = OTHER_PLANS.filter((c) => offSystem(c) !== null);
+  const [first] = off;
+  if (!first) return undefined;
+  const names = joinNames(
+    off.map((c) => planLabel(t, c)),
+    t,
+  );
+  return t("connectAi.offSystemSome", { count: off.length, names, system: offSystem(first) });
+}
 
 /**
  * The gate, first match wins. `brain` is the chosen agent's view (undefined while it loads); `computer` is that
@@ -695,21 +742,6 @@ export function planGateWithoutAgent({
   if (isPlanId(choice) && !computer.keys) return { gate: unsupportedGate("keys", edition, setup, now), computer };
   return { gate: { state: "ready" }, computer };
 }
-
-/**
- * The person's account of this plan that can think for one more agent (signed in, and free or made for all of their
- * agents), as "Quem pensa" offers it: what a plan connected with no agent yet left them.
- */
-export const freePlanAccount = <
-  A extends Pick<MachineAccount, "kind" | "provider" | "mine" | "status" | "shared" | "usedBy">,
->(
-  accounts: readonly A[] | undefined,
-  choice: PlanChoice,
-) =>
-  accounts?.find(
-    (a) =>
-      a.mine && a.status === "active" && (a.shared === true || a.usedBy.length === 0) && planOfAccount(a) === choice,
-  );
 
 /**
  * The computer's own sign-in can think for the agent with this plan (`ownSignInReady`): Claude's or ChatGPT's, never
@@ -986,7 +1018,7 @@ export const planHoldPhoneLine = (t: TFunction, mayPay: boolean, lead: keyof typ
   });
 
 /** The longest a plan's panel shows its sign-in loading while the agent's view is asked again (`catchUp`). */
-export const CATCH_UP_MS = 8000;
+const CATCH_UP_MS = 8000;
 
 /**
  * The workspace's computer said ready while the agent's view from before has none (`behindComputer`): the reads asked
@@ -1007,32 +1039,6 @@ export const behindComputer = (s: {
 /** The option a message asked for (Jev, a card); null for `any` and `task`. */
 export const choiceOfIntent = (intent: ConnectIntent | undefined): AiChoice | null =>
   intent === "claude" || intent === "chatgpt" ? intent : intent === "api_key" ? "key" : null;
-
-/**
- * The option chosen when the picker opens: what was asked for; the API key for someone who owns no agent but may
- * add keys, or where Claude can't sign in at all (no computer); else the plan the agent it's for thinks
- * with (`plan`, `agentPlan`), else Claude. Null while Claude's gate, which decides it, still loads: the picker waits
- * for it rather than open on a plan and flip to the key once it comes.
- */
-export function defaultChoice({
-  intent,
-  ownsAgents,
-  mayAddKey,
-  claudeGate,
-  plan,
-}: {
-  intent?: ConnectIntent;
-  ownsAgents: boolean;
-  mayAddKey: boolean;
-  claudeGate: PlanGate;
-  plan?: PlanChoice | null;
-}): AiChoice | null {
-  const asked = choiceOfIntent(intent);
-  if (asked) return asked;
-  if (!ownsAgents && mayAddKey) return "key";
-  if (claudeGate.state === "loading") return null;
-  return claudeGate.state === "missing" ? "key" : (plan ?? "claude");
-}
 
 /** "For which agent": the one asked for, else the first with no AI, else the first. */
 export const firstAgent = <A extends { id: string }>(

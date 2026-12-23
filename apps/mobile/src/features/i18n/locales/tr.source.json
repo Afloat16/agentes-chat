@@ -5644,9 +5644,6 @@
   "ai.change": {
     "value": "Change"
   },
-  "ai.how": {
-    "value": "How to connect"
-  },
   "ai.whose": {
     "value": "Whose key"
   },
@@ -5687,27 +5684,8 @@
   "ai.another": {
     "value": "Another AI"
   },
-  "ai.question": {
-    "value": "How will {{name}} think?",
-    "female": "How will {{name}} think?"
-  },
-  "ai.questionAny": {
-    "value": "How will the agents think?"
-  },
-  "ai.planRow": {
-    "value": "My AI plan"
-  },
-  "ai.planRowSub": {
-    "value": "Signs in on the agent's computer, no key"
-  },
-  "ai.keyRow": {
-    "value": "A key"
-  },
-  "ai.keyRowSub": {
-    "value": "You pay per use, straight to the maker"
-  },
-  "ai.stepOf": {
-    "value": "{{step}} of {{total}}"
+  "ai.whoUses": {
+    "value": "Who uses this AI?"
   },
   "ai.useOn": {
     "value": "Use on {{name}}",
@@ -7813,12 +7791,6 @@
   },
   "live.doc.notHere": {
     "value": "This part is edited on the computer"
-  },
-  "aiHub.accounts": {
-    "value": "Accounts"
-  },
-  "aiHub.accountsHint": {
-    "value": "Every plan and API key in this workspace, whoever connected it. Tap an account for its limits and who may use it."
   },
   "aiHub.order": {
     "value": "Order of use"

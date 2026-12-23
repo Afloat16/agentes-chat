@@ -4,7 +4,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { island } from "@/lib/island";
+import { feedIsland, island } from "@/lib/island";
 import { ADA_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
 import { notification } from "./fakes/notifications";
 import { renderApp, settle } from "./render";
@@ -61,6 +61,37 @@ test("the closed island ends in 'Ver', which opens the message where it happened
   expect(r.router.state.location.search).toMatchObject({ m: "m-1" });
   // It goes off the island once opened.
   expect(island.get().items.map((i) => i.n.id)).toEqual([]);
+});
+
+test("on IA e uso an account's trouble stays off the island: the account says it there, with its way out", async () => {
+  const told = {
+    type: "notification.upserted" as const,
+    alert: true,
+    notification: notification({
+      id: "n-out",
+      kind: "team_watch",
+      waiting: true,
+      source: { accountId: "acc-1" },
+      latest: { reason: "sign_in", names: ["ana@example.com"], text: "O login de ana@example.com acabou." },
+    }),
+  };
+  const shown = () => island.get().items.map((i) => i.n.id);
+  const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(seedState()) });
+  const open = async (path: string) => {
+    await act(async () => void r.router.history.push(path));
+    await settle(6);
+  };
+  await act(async () => feedIsland(told));
+  expect(shown()).toEqual(["n-out"]);
+  // It leaves as the page opens, and doesn't come back while the page is there.
+  await open(`/org/${ORG_ID}/settings/usage`);
+  expect(shown()).toEqual([]);
+  await act(async () => feedIsland(told));
+  expect(shown()).toEqual([]);
+  // Anywhere else it is told.
+  await open(`/org/${ORG_ID}/c/${ENG_ID}`);
+  await act(async () => feedIsland(told));
+  expect(shown()).toEqual(["n-out"]);
 });
 
 test("in a workspace being deleted the open island takes no answer: its quick reply's place says why", async () => {

@@ -2532,7 +2532,6 @@
     "dontRunTitle": "Nie uruchamiać tej prośby?",
     "dontRunText": "Zostanie anulowana i nie uruchomi się, gdy limit wróci.",
     "change": "Zmień",
-    "how": "Jak połączyć",
     "whose": "Czyj klucz",
     "meanwhile": "W międzyczasie agenci mogą myśleć za pomocą klucza API.",
     "failed": "Nie udało się zapisać tego klucza. Sprawdź, czy jest poprawny, i spróbuj ponownie.",
@@ -2549,13 +2548,7 @@
     "audience": "Komu odpowiada",
     "audience_female": "Komu odpowiada",
     "another": "Inne AI",
-    "question": "Jak {{name}} będzie myśleć?",
-    "questionAny": "Jak agenci będą myśleć?",
-    "planRow": "Mój plan AI",
-    "planRowSub": "Logowanie na komputerze agenta, bez klucza",
-    "keyRow": "Klucz",
-    "keyRowSub": "Płacisz za użycie, bezpośrednio dostawcy",
-    "stepOf": "{{step}} z {{total}}",
+    "whoUses": "Kto używa tego AI?",
     "useOn": "Użyj dla {{name}}",
     "useOn_female": "Użyj dla {{name}}"
   },
@@ -3513,8 +3506,6 @@
     }
   },
   "aiHub": {
-    "accounts": "Konta",
-    "accountsHint": "Wszystkie plany i klucze API tego workspace'u, niezależnie od tego, kto je połączył. Stuknij konto, aby zobaczyć jego limity i kto może go używać.",
     "order": "Kolejność użycia",
     "orderSub": "Po osiągnięciu limitu agenci przechodzą na następne konto.",
     "skipped": "pominięte",

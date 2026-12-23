@@ -459,7 +459,6 @@ export type OpenTarget =
           | "computers"
           | "members"
           | "invites"
-          | "usage"
           | "connectors"
           | "billing"
           | "approvals"
@@ -471,7 +470,20 @@ export type OpenTarget =
   | { to: "/org/$orgId/home"; search?: { widget: string } }
   | { to: "/org/$orgId/dashboards" }
   | { to: "/org/$orgId/dashboards/$dashboardId"; params: { dashboardId: string }; search?: { widget: string } }
+  | {
+      to: "/org/$orgId/settings/$section";
+      params: { section: "usage" };
+      /** IA e uso's tab: the accounts, what was used (budgets too), or the people's months, one person's open. */
+      search: { tab: "accounts" | "usage" | "people" } | { person: string };
+    }
   | { to: "/org/$orgId/settings/$section"; params: { section: "skills" }; search?: { skill: string } };
+
+type AiAndUsage = Extract<OpenTarget, { params: { section: "usage" } }>;
+const aiAndUsage = (search: AiAndUsage["search"]): AiAndUsage => ({
+  to: "/org/$orgId/settings/$section",
+  params: { section: "usage" },
+  search,
+});
 
 /** A routine's trouble (ADR 0053): it opens in Rotinas, where its state says what happened and how to fix it. */
 export const ROUTINE_TROUBLE: ReadonlySet<NotificationKind> = new Set<NotificationKind>([
@@ -524,7 +536,7 @@ export function openTarget(n: AppNotification): OpenTarget | null {
       found.cause === "sign_in_hold" ||
       found.cause === "plan_limit"
     )
-      return { to: "/org/$orgId/settings/$section", params: { section: "usage" } };
+      return aiAndUsage({ tab: "accounts" });
     // The team rubbing: one agent's opens its page (access, approvals); a dashboard's stopped routines, the routines;
     // a wall several agents hit, the connections.
     if (found.cause === "routines_orphaned") return { to: "/org/$orgId/routines" };
@@ -537,7 +549,7 @@ export function openTarget(n: AppNotification): OpenTarget | null {
     if (found.cause === "budget_out" || found.cause === "budget_low")
       return s.agentId
         ? { to: "/org/$orgId/agents/$agentId", params: { agentId: s.agentId } }
-        : { to: "/org/$orgId/settings/$section", params: { section: "usage" } };
+        : aiAndUsage({ tab: "usage" });
     if (found.cause === "computer")
       return s.machineId
         ? { to: "/org/$orgId/settings/computers/$machineId", params: { machineId: s.machineId } }
@@ -579,17 +591,13 @@ export function openTarget(n: AppNotification): OpenTarget | null {
         ? { to: "/org/$orgId/routines", search: { open: s.routineId } }
         : null;
   // The month's Composio calls are counted in Uso.
-  if (n.kind === "composio_limit") return { to: "/org/$orgId/settings/$section", params: { section: "usage" } };
+  if (n.kind === "composio_limit") return aiAndUsage({ tab: "usage" });
   // Small decisions refused past the platform AI (ADR 0079): Plano e cobrança, where it is raised.
   if (n.kind === "platform_ai_refused") return { to: "/org/$orgId/settings/$section", params: { section: "billing" } };
   // A person's limit (ADR 0141): who decides opens that person's month in Uso › Pessoas; the person, Seu uso.
   if (n.kind === "usage_limit") {
     const theirs = n.latest.statusTo === "reached" || n.latest.statusTo === "request";
-    return {
-      to: "/org/$orgId/settings/$section",
-      params: { section: "usage" },
-      ...(theirs && s.userId ? { search: { person: s.userId } } : {}),
-    };
+    return aiAndUsage(theirs && s.userId ? { person: s.userId } : { tab: "people" });
   }
   // The agent's model left its plan's list: its page, with "Quem pensa" open on its model to choose another.
   if (n.kind === "plan_model_dropped" && s.agentId)
@@ -599,8 +607,7 @@ export function openTarget(n: AppNotification): OpenTarget | null {
       search: { sec: "brain", brain: "model" },
     };
   // Someone gave an agent the person's plan: IA e uso, where their plans and the agents on them are.
-  if (n.kind === "plan_lent" || n.kind === "plan_serves")
-    return { to: "/org/$orgId/settings/$section", params: { section: "usage" } };
+  if (n.kind === "plan_lent" || n.kind === "plan_serves") return aiAndUsage({ tab: "accounts" });
   // An update of a skill from its link: the skill, in Skills.
   if (n.kind === "skill_update")
     return {

@@ -1941,6 +1941,22 @@ test("refreshing usage: the caller's own accounts, and their computers' own sign
   expect(await refreshAiAccounts(live.deps, stranger.id, f.org.id).catch((e) => e)).toBeInstanceOf(ForbiddenError);
 });
 
+test("a sign-in that ends has its account's limits read at once, on a runner that knows usage", async () => {
+  f = await setup();
+  const account = () => ({ loggedIn: true, email: "ana@example.com", plan: "max" });
+  const asked = async (protocol: number) => {
+    const { machineId } = await ownedMachine(protocol);
+    const runner = signingRunner(machineId, account, { protocol });
+    const { login, status } = await signIn(runner, f.owner.id, machineId);
+    expect(status.state).toBe("done");
+    await settle();
+    return { id: login.loginId, lists: runner.calls.filter((c) => c.action === "list") };
+  };
+  const live = await asked(PLAN_USAGE_PROTOCOL);
+  expect(live.lists).toEqual([{ op: "account", action: "list", fresh: [live.id] }]);
+  expect((await asked(PLAN_USAGE_PROTOCOL - 1)).lists).toEqual([]);
+});
+
 test("a Grok sign-in is asked for all agents only from protocol 67 (issue #319)", async () => {
   f = await setup();
   const ask = async (protocol: number) => {
@@ -2807,7 +2823,7 @@ test("a name is the automatic one only as the server gives it; any other is its 
   expect(isDefaultAccountLabel("claude_code", "ana@acme.com")).toBe(false);
 });
 
-test("an account that signs out has its people looked at once, at once; signing in again dates it", async () => {
+test("an account that signs out has its people told at once; signing in again dates it and takes the notice away at once", async () => {
   f = await setup();
   const { machineId } = await ownedMachine();
   await addAccount(machineId, CLAUDE_ID, "claude_code");
@@ -2824,5 +2840,8 @@ test("an account that signs out has its people looked at once, at once; signing 
   expect((await accountRow(CLAUDE_ID))?.signedInAt).toBeNull();
   await report(true);
   expect((await accountRow(CLAUDE_ID))?.signedInAt).toBeInstanceOf(Date);
-  expect(await looks()).toBe(1);
+  expect(await looks()).toBe(2);
+  // Still signed in: nothing to look at.
+  await report(true);
+  expect(await looks()).toBe(2);
 });

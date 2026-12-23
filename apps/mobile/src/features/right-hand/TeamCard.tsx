@@ -494,7 +494,7 @@ function TeamCardView({ message: m, card }: { message: Message; card: TeamPropos
                         plan.agents.map((a) => ({ key: a.handle, name: a.name, appearance: a.appearance })),
                       );
                       if (held) setWaveFrom(Date.now());
-                      else if (noAi?.[0]) openConnectAi({ agentId: noAi[0] });
+                      else if (noAi?.length) openConnectAi(noAi.length === 1 ? { agentId: noAi[0] } : {});
                     },
                     onError: failed,
                   })

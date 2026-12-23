@@ -922,7 +922,7 @@ const NO_ACCOUNTS: BrainAccounts = { accounts: [], canManageAccounts: false, acc
  * Whose plans may think for the agent: its owner's, or with no one person as its owner (none, or a role several hold),
  * the plans that serve whoever is choosing.
  */
-const planPersonOf = (agent: Pick<Agent, "ownerUserId">, userId: string) => agent.ownerUserId ?? userId;
+export const planPersonOf = (agent: Pick<Agent, "ownerUserId">, userId: string) => agent.ownerUserId ?? userId;
 
 /**
  * The accounts on the agent's computer it may think with: its owner's, every one that serves the whole workspace

@@ -40,17 +40,17 @@ export type AgentSection = (typeof AGENT_SECTIONS)[number];
 export const isAgentSection = (v: unknown): v is AgentSection => AGENT_SECTIONS.includes(v as AgentSection);
 
 /**
- * The screens "Quem pensa" can open on from a link (ADR 0032 §5, addendum 2026-11-10): `switch` is its first screen
- * with the account list open, `add` its "Add account" screen (Back leads to the first one), `key` that screen's API key
- * (Back leads to "Add account").
+ * What a link to "Quem pensa" can ask for (ADR 0032 §5, addenda 2026-11-10 and 2026-12-21): `model` its first screen,
+ * `switch` that screen with the account list open, `more` "Mais opções". `add` and `key` ask for an AI that isn't here
+ * yet: the apps open "Adicionar IA" for the agent, on its choices or on the API key.
  */
 export const BRAIN_SCREENS = ["model", "more", "switch", "add", "key"] as const;
 export type BrainScreen = (typeof BRAIN_SCREENS)[number];
 export const isBrainScreen = (v: unknown): v is BrainScreen => BRAIN_SCREENS.includes(v as BrainScreen);
 
 /**
- * A screen of "Who thinks" with what a notice asked for on it: `key:<provider>` picks that provider for the key,
- * `add:<plan>` opens that plan's sign-in past "Add account" (Back leads to it). A plain screen otherwise.
+ * A `BrainScreen` with what a notice asked for on it: `key:<provider>` picks that provider for the key, `add:<plan>`
+ * opens on that plan's sign-in (Back leads to every other choice). A plain screen otherwise.
  */
 export type BrainLink = BrainScreen | `key:${string}` | `add:${string}`;
 export const brainLink = (screen: BrainScreen, ai?: string): BrainLink =>

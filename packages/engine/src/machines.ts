@@ -33,7 +33,7 @@ import {
   sql,
 } from "@agenteschat/db";
 import { appLocale } from "@agenteschat/i18n/locale";
-import { getAgent, workspaceHomeId } from "./agents";
+import { type Agent, getAgent, workspaceHomeId } from "./agents";
 import { agentOwnerIds, listsAgentSql, managesAgent, managesAgentSql, ownsAgent, REACH_COLUMNS } from "./audience";
 import { type AuditEntry, recordAudit } from "./audit";
 import { isComputerBrain, isSandboxedBrain } from "./brains/types";
@@ -42,7 +42,7 @@ import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishOrgEvent } from "./events";
 import { untilClock } from "./format";
 import { knownModel } from "./machine-names";
-import { can, requireActiveMembership, requirePermission } from "./organizations";
+import { can, type Membership, requireActiveMembership, requirePermission } from "./organizations";
 import { maySql } from "./permissions";
 import { isRightHand, RIGHT_HAND } from "./right-hand";
 import {
@@ -1662,6 +1662,38 @@ export function setWorkspaceComputers(on: boolean) {
 export const mayBeHome = (m: Pick<MachineRow, "kind">) => !workspaceComputers || m.kind !== "connected";
 
 /**
+ * Why the person can't point the agent at a computer (null: at none), as the error that says so; null: they can. Who
+ * manages the agent may give it any; its owner one they connected, or the workspace's own.
+ */
+export function computerTargetRefusal(
+  agent: Agent,
+  machine: MachineRow | null,
+  actorId: string,
+  membership: Membership,
+): ForbiddenError | null {
+  if (machine && isRightHand(agent))
+    return new ForbiddenError(
+      "Each person picks where their own right hand works, on its page (PUT …/me/right-hand-place), not here.",
+      "agent.right_hand_computer",
+    );
+  if (machine && !mayBeHome(machine))
+    return new ForbiddenError(
+      `${machine.name} can't be an agent's computer here: agents live on the workspace computer and use ${machine.name} when they name it.`,
+      "device.not_home",
+    );
+  if (managesAgent(agent, actorId, membership)) return null;
+  if (!ownsAgent(agent, actorId, membership.roleIds))
+    return new ForbiddenError("Only an admin or the agent's owner can choose its computer", "machine.forbidden");
+  // The workspace's own computers (managed, host) are nobody's: any agent of the workspace may use them.
+  if (machine && machine.kind === "connected" && machine.pairedByUserId !== actorId)
+    return new ForbiddenError(
+      "You can only give your agent a computer you connected yourself. Ask an admin for this one.",
+      "machine.forbidden",
+    );
+  return null;
+}
+
+/**
  * Points an agent at a connected machine, or at none with null. Who manages it (`managesAgent`, ADR 0085 addendum of
  * 2026-11-17) may; so may the agent's owner when they paired that machine or it is the workspace's own (leaving it with
  * none only needs the owner). Never at a brought computer where workspaces have their own (`mayBeHome`).
@@ -1678,33 +1710,10 @@ export async function setAgentComputerTarget(
   const membership = await requirePermission(deps.db, actorId, orgId, "read");
   const agent = await getAgent(deps.db, orgId, agentId);
   if (!agent || agent.archivedAt) throw new NotFoundError("Agent not found");
-  if (machineId && isRightHand(agent)) {
-    throw new ForbiddenError(
-      "Each person picks where their own right hand works, on its page (PUT …/me/right-hand-place), not here.",
-      "agent.right_hand_computer",
-    );
-  }
-  const admin = managesAgent(agent, actorId, membership);
   const machine = machineId ? await getMachine(deps.db, orgId, machineId) : null;
   if (machineId && !machine) throw new NotFoundError("Computer not found", "machine.not_found");
-  if (machine && !mayBeHome(machine)) {
-    throw new ForbiddenError(
-      `${machine.name} can't be an agent's computer here: agents live on the workspace computer and use ${machine.name} when they name it.`,
-      "device.not_home",
-    );
-  }
-  if (!admin) {
-    if (!ownsAgent(agent, actorId, membership.roleIds)) {
-      throw new ForbiddenError("Only an admin or the agent's owner can choose its computer", "machine.forbidden");
-    }
-    // The workspace's own computers (managed, host) are nobody's: any agent of the workspace may use them.
-    if (machine && machine.kind === "connected" && machine.pairedByUserId !== actorId) {
-      throw new ForbiddenError(
-        "You can only give your agent a computer you connected yourself. Ask an admin for this one.",
-        "machine.forbidden",
-      );
-    }
-  }
+  const refused = computerTargetRefusal(agent, machine, actorId, membership);
+  if (refused) throw refused;
   const moved = (machine?.id ?? null) !== agent.machineId;
   // An account is a folder on one computer (ADR 0041): on another computer the agent takes the same person's sign-in
   // of the same plan there, else none, and the move says the plan stayed behind.

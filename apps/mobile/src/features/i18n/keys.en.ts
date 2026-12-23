@@ -2588,7 +2588,6 @@ export const featureKeysEn = {
     dontRunTitle: "Don't run this request?",
     dontRunText: "It's cancelled and won't run when the limit is back.",
     change: "Change",
-    how: "How to connect",
     whose: "Whose key",
     meanwhile: "Meanwhile, agents can think with an API key.",
     failed: "Couldn't save this key. Check that it's right and try again.",
@@ -2603,15 +2602,8 @@ export const featureKeysEn = {
     audience: "Who he answers",
     audience_female: "Who she answers",
     another: "Another AI",
-    /** Connect an AI, first page: one question, then the two ways and what the workspace already has. */
-    question: "How will {{name}} think?",
-    question_female: "How will {{name}} think?",
-    questionAny: "How will the agents think?",
-    planRow: "My AI plan",
-    planRowSub: "Signs in on the agent's computer, no key",
-    keyRow: "A key",
-    keyRowSub: "You pay per use, straight to the maker",
-    stepOf: "{{step}} of {{total}}",
+    /** "Who uses X?" until the AI's name is in. */
+    whoUses: "Who uses this AI?",
     /** The key screen's one button: saves the key and puts the agent on it. */
     useOn: "Use on {{name}}",
     useOn_female: "Use on {{name}}",
@@ -3589,10 +3581,6 @@ export const featureKeysEn = {
   },
   /** "Contas de IA" (ADR 0059, ADR 0041 §6): every AI account of the workspace, its permissions, the order of use. */
   aiHub: {
-    /** The list's header: plans and keys, whoever added them. */
-    accounts: "Accounts",
-    accountsHint:
-      "Every plan and API key in this workspace, whoever connected it. Tap an account for its limits and who may use it.",
     /** The header's button to the order of use, and that screen's title. */
     order: "Order of use",
     orderSub: "At a limit, agents go on with the next account.",

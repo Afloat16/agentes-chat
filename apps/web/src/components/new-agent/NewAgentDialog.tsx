@@ -272,6 +272,8 @@ export function NewAgentDialog({
     aiPick,
   );
   const connectAi = useConnectAi();
+  // Over this form: what is added there thinks for the agent being made.
+  const addAi = () => connectAi?.open({ forNewAgent: true, onAdded: setAiPick });
   // The rows "Quem pensa" shows, for its choice's mark on the stage.
   const aiChoice = useAiChoice(org.id, NEW_AGENT);
   const qc = useQueryClient();
@@ -1166,8 +1168,7 @@ export function NewAgentDialog({
           value={brain.choice}
           onChange={setAiPick}
           disabled={busy}
-          // Connect over this form: a plan connected there thinks for the agents the person creates.
-          {...(connectAi ? { onAdd: () => connectAi.open({ forNewAgent: true }) } : {})}
+          {...(connectAi ? { onAdd: addAi } : {})}
         />
       </section>
     ) : staged && !brain.hasAi && !brain.loading ? (
@@ -1176,7 +1177,7 @@ export function NewAgentDialog({
         <span className="nac__noai ac-actline">
           <span className="nac__none">{t("newAgentCard.band.asleep")}</span>
           {connectAi && (
-            <Button size="sm" icon="bolt" onClick={() => connectAi.open({ forNewAgent: true })}>
+            <Button size="sm" icon="bolt" onClick={addAi}>
               {t("noAi.banner.orgAction")}
             </Button>
           )}
@@ -1741,7 +1742,7 @@ export function NewAgentDialog({
               <span className="nac__foot-left">
                 {discardLink}
                 {!brain.hasAi && connectAi && (
-                  <Button size="sm" icon="bolt" onClick={() => connectAi.open({ forNewAgent: true })}>
+                  <Button size="sm" icon="bolt" onClick={addAi}>
                     {t("noAi.banner.orgAction")}
                   </Button>
                 )}

@@ -2310,7 +2310,6 @@
     "dontRunTitle": "Dit verzoek niet uitvoeren?",
     "dontRunText": "Het wordt geannuleerd en loopt niet wanneer de limiet terug is.",
     "change": "Wijzigen",
-    "how": "Hoe koppelen",
     "whose": "Van wie is de sleutel",
     "meanwhile": "Ondertussen kunnen agents denken met een API-sleutel.",
     "failed": "Deze sleutel kon niet worden opgeslagen. Controleer of hij klopt en probeer het opnieuw.",
@@ -2325,13 +2324,7 @@
     "audience": "Wie hij helpt",
     "audience_female": "Wie zij helpt",
     "another": "Een andere AI",
-    "question": "Hoe gaat {{name}} denken?",
-    "questionAny": "Hoe gaan de agents denken?",
-    "planRow": "Mijn AI-abonnement",
-    "planRowSub": "Logt in op de computer van de agent, zonder sleutel",
-    "keyRow": "Een sleutel",
-    "keyRowSub": "Je betaalt per gebruik, rechtstreeks aan de aanbieder",
-    "stepOf": "{{step}} van {{total}}",
+    "whoUses": "Wie gebruikt deze AI?",
     "useOn": "Gebruiken voor {{name}}",
     "useOn_female": "Gebruiken voor {{name}}"
   },
@@ -3235,8 +3228,6 @@
     }
   },
   "aiHub": {
-    "accounts": "Accounts",
-    "accountsHint": "Elk abonnement en elke API-sleutel van deze workspace, wie hem ook verbond. Tik op een account voor de limieten en wie het mag gebruiken.",
     "order": "Gebruiksvolgorde",
     "orderSub": "Bij een limiet gaan de agents verder met het volgende account.",
     "skipped": "overgeslagen",

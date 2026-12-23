@@ -2199,7 +2199,6 @@
     "dontRunTitle": "不运行此请求？",
     "dontRunText": "它会被取消，额度恢复后也不会运行。",
     "change": "更改",
-    "how": "如何连接",
     "whose": "谁的密钥",
     "meanwhile": "在此期间，智能体可以使用 API 密钥思考。",
     "failed": "无法保存此密钥。请确认它是否正确，然后重试。",
@@ -2213,13 +2212,7 @@
     "audience": "他回复谁",
     "audience_female": "她回复谁",
     "another": "其他 AI",
-    "question": "{{name}} 用什么来思考？",
-    "questionAny": "智能体用什么来思考？",
-    "planRow": "我的 AI 套餐",
-    "planRowSub": "在智能体的电脑上登录，无需密钥",
-    "keyRow": "密钥",
-    "keyRowSub": "按用量付费，直接付给提供方",
-    "stepOf": "{{step}}/{{total}}",
+    "whoUses": "谁使用这个 AI？",
     "useOn": "用于 {{name}}",
     "useOn_female": "用于 {{name}}"
   },
@@ -3096,8 +3089,6 @@
     }
   },
   "aiHub": {
-    "accounts": "账号",
-    "accountsHint": "这个工作区的所有套餐和 API 密钥,不论是谁连接的。点按一个账号,查看它的限额和谁能使用。",
     "order": "使用顺序",
     "orderSub": "达到限额时,智能体会换用下一个账号继续。",
     "skipped": "已跳过",

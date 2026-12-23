@@ -1,6 +1,6 @@
 import type { AccountLoginStart, AccountLoginStatus, MachineAccount, MachineAccountKind } from "@agenteschat/client";
 import { keys, useAccountLogin, useAiAccounts, useMachines } from "@agenteschat/client";
-import { accountInLine, accountTitle, reusableAccount, signInOf } from "@agenteschat/client/lib/ai-accounts";
+import { accountInLine, reusableAccount, signInOf } from "@agenteschat/client/lib/ai-accounts";
 import { useStalled } from "@agenteschat/client/lib/devices";
 import { errorText, loginStartErrorText } from "@agenteschat/client/lib/errors";
 import {
@@ -31,7 +31,7 @@ import { openSignInTab, openWaitingTab, sendSignInTab } from "@/lib/sign-in-tab"
 import { useSignInCalls } from "./sign-in-host";
 
 /*
- * "Add account" (ADR 0041 §2, ADR 0059): the computer starts the
+ * An account's sign-in (ADR 0041 §2, ADR 0059): the computer starts the
  * provider's own sign-in and its link opens here, in a window of its own: the
  * account chosen there is the one connected. Claude: the code Claude shows
  * goes to the computer by itself as soon as it lands in the field ("Paste",
@@ -740,7 +740,7 @@ function AddAccountFlow({
       setKeeping(false);
     }
   };
-  const labelOf = (account: MachineAccount) => t("connectAi.useAnyway", { email: accountTitle(t, account) });
+  const labelOf = (account: MachineAccount) => t("connectAi.useAnyway", { email: accountInLine(t, account) });
   const instead = other
     ? { label: labelOf(other), use: () => onAdded(other) }
     : free && onUse

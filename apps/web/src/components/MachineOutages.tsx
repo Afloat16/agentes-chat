@@ -254,7 +254,10 @@ export function SwitchComputerDialog({
           const signIn = plans.signIn;
           const action =
             signIn && connect
-              ? { label: t("outage.done.signIn", { name: targetName }), run: () => connect.open(signIn) }
+              ? {
+                  label: t("outage.done.signIn", { name: targetName }),
+                  run: () => connect.open({ account: true, start: signIn.plan, agentIds: signIn.agentIds }),
+                }
               : undefined;
           toast.show(text, r.moved.length > 0 ? "info" : "error", action, detail || undefined);
           onOpenChange(false);

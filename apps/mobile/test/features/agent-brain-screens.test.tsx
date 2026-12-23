@@ -377,7 +377,7 @@ describe("Use on other agents", () => {
         await press(/^Include the autonomy/);
         expect(toggle()).toBe("false");
       }
-      await press(/^All/);
+      await press(/^Select all/);
       await press(/^Use on/);
       const sent = asked(state, "agents.applySetup").map(([, input]) => input as { preview?: boolean; setup: object });
       const applied = sent.filter((s) => !s.preview);
