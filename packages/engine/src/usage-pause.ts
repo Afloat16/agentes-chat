@@ -598,7 +598,7 @@ const WHENLESS: Record<string, string> = {
 };
 
 /** A budget's renewal (the first of a month, UTC) as `chat.usageWhen.date` says it. */
-const renewalWhen = (locale: AppLocale, at: string | undefined) =>
+export const renewalWhen = (locale: AppLocale, at: string | undefined) =>
   at
     ? serverText(locale, "chat.usageWhen.date", {
         date: new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(at)),

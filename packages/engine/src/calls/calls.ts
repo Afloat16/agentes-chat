@@ -33,6 +33,8 @@ const { calls, callParticipants, channels, agents, users, artifacts } = schema;
 export const CALL_RECAP_JOB = "call.recap";
 export const CALL_SWEEP_JOB = "call.sweep";
 export const CALL_SAY_JOB = "call.say";
+/** Says what work asked out loud waits on. A kind of its own: an older process would say it as an answer. */
+export const CALL_WAIT_JOB = "call.wait";
 export const CALL_RING_TIMEOUT_JOB = "call.ring_timeout";
 export const CALL_SCREEN_OFF_JOB = "call.screen_off";
 

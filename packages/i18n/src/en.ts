@@ -29445,6 +29445,19 @@ export const en = {
       /** A key, a location or a decision it waits on. */
       input: "I need something from you in the chat before I go on.",
       failed: "I couldn't finish that. Ask me again in a moment.",
+      /** Its work couldn't start: it has no AI signed in. A card in the chat says what to do. */
+      noAi: "I have no AI to work with right now, so I can't do this yet. The chat shows what's missing.",
+      /**
+       * Its work can't go on for now, and goes on by itself later. {{when}}: "at 3:00 PM", "Friday at 3:00 PM", "on
+       * January 1", "in 2 hours".
+       */
+      wait: {
+        plan: "My plan is at its limit. I'll do this as soon as it resets.",
+        planAt: "My plan is at its limit. I'll do this {{when}}, when it resets.",
+        budgetAt: "My budget for the month is used up. I'll do this {{when}}, when it renews.",
+        computer: "My computer isn't available right now. I'll do this as soon as it's back.",
+        provider: "The AI I work with isn't answering right now. I'll do this as soon as it's back.",
+      },
     },
     /** The call bar's record button, and the same while it records. */
     record: "Record",

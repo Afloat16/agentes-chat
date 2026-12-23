@@ -110,12 +110,22 @@ kept out of its chat. What someone asked to have written there, or a link, a lis
 or a link and no such line is posted whole, its prose before them said; one the call can't say (it ended, the agent
 left or may not speak) is posted whole, so nothing is lost. It is told not to post in other conversations unless asked,
 and otherwise works as it would anywhere. When that run ends, fails, is stopped or stops on
-a person (a question, an approval, a key or a decision; not a park on its computer, its plan or an outage, where it is
-still at its work), one read of its trigger message queues `call.say` (once per pause) with the agent's voice now: an
+a person (a question, an approval, a key or a decision; a park on its computer, its plan or an outage is told apart,
+below), one read of its trigger message queues `call.say` (once per pause) with the agent's voice now: an
 answer is spoken when the room is quiet, a question is said as asked with "you can answer in the chat", an approval, any
 other wait or a failure is a short line in the language of who asked, and a stopped run says nothing. Each ends the
-`working` state the agent shows from the handoff on. Told to
-stop, the service moves `stop_work` (`/control`), which stops the runs that call's asks started as the person who spoke
+`working` state the agent shows from the handoff on.
+
+Work that parks for long on its plan's limit, its budget, its computer or its provider (`longWaitOf`; not a line for
+room, a computer just gone or waking, or anything over within 90 seconds) is told to the call too: `call.wait` says once
+per ask and thing it waits on, in the person's language, what that is and when it goes on (their own time zone, else how
+long). A wait nothing but a person ends (signed out, its AI switched off there) points to the chat instead. An ask
+that joins a run parked so is told the same. The agent stops showing it works, a screen its work opened leaves the tile,
+and both come back when the run goes on. Until then the talker's notes on each `/reply`, and `agent.workWaits` in the
+context, say why and until when, so it promises nothing. An ask never joins a run parked for the chat or for another
+call: its own run is answered in this one.
+
+Told to stop, the service moves `stop_work` (`/control`), which stops the runs that call's asks started as the person who spoke
 would from the app (`cancelRun`), and drops what they asked and the agent hadn't read. A run may call someone into the
 call (`invite_to_call`), only as the person who asked for it in their own words and with their permissions; someone in
 the call already is left as they are and said to be there. An agent in a live call changes its

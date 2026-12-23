@@ -27090,7 +27090,15 @@
       "question": "{{question}} Du kannst im Chat antworten.",
       "approval": "Ich brauche dein OK im Chat, bevor ich weitermache.",
       "input": "Ich brauche etwas von dir im Chat, bevor ich weitermache.",
-      "failed": "Das konnte ich nicht fertigstellen. Frag mich gleich noch einmal."
+      "failed": "Das konnte ich nicht fertigstellen. Frag mich gleich noch einmal.",
+      "noAi": "Ich habe gerade keine KI, mit der ich arbeiten kann, deshalb geht das noch nicht. Der Chat zeigt, was fehlt.",
+      "wait": {
+        "plan": "Mein Abo hat sein Limit erreicht. Ich mache das, sobald es sich zurücksetzt.",
+        "planAt": "Mein Abo hat sein Limit erreicht. Ich mache das {{when}}, wenn es sich zurücksetzt.",
+        "budgetAt": "Mein Monatsbudget ist aufgebraucht. Ich mache das {{when}}, wenn es sich erneuert.",
+        "computer": "Mein Computer ist gerade nicht verfügbar. Ich mache das, sobald er wieder da ist.",
+        "provider": "Die KI, mit der ich arbeite, antwortet gerade nicht. Ich mache das, sobald sie wieder da ist."
+      }
     },
     "record": "Aufzeichnen",
     "stopRecording": "Aufzeichnung stoppen",

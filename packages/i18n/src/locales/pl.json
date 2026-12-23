@@ -28681,7 +28681,15 @@
       "question": "{{question}} Możesz odpowiedzieć na czacie.",
       "approval": "Potrzebuję twojej zgody na czacie, zanim pójdę dalej.",
       "input": "Potrzebuję czegoś od ciebie na czacie, zanim pójdę dalej.",
-      "failed": "Nie udało mi się tego dokończyć. Poproś mnie jeszcze raz za chwilę."
+      "failed": "Nie udało mi się tego dokończyć. Poproś mnie jeszcze raz za chwilę.",
+      "noAi": "Nie mam teraz AI, z którą mogę pracować, więc jeszcze tego nie zrobię. Czat pokazuje, czego brakuje.",
+      "wait": {
+        "plan": "Mój plan osiągnął limit. Zrobię to, gdy tylko się odnowi.",
+        "planAt": "Mój plan osiągnął limit. Odnowienie: {{when}}, wtedy to zrobię.",
+        "budgetAt": "Skończył mi się budżet na ten miesiąc. Zrobię to {{when}}, gdy się odnowi.",
+        "computer": "Mój komputer jest teraz niedostępny. Zrobię to, gdy tylko wróci.",
+        "provider": "AI, z której korzystam, teraz nie odpowiada. Zrobię to, gdy tylko wróci."
+      }
     },
     "record": "Nagraj",
     "stopRecording": "Zatrzymaj nagrywanie",

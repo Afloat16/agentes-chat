@@ -27934,7 +27934,15 @@
       "question": "{{question}} Tu peux répondre dans le chat.",
       "approval": "J'ai besoin de ton accord dans le chat avant de continuer.",
       "input": "J'ai besoin de quelque chose de ta part dans le chat avant de continuer.",
-      "failed": "Je n'ai pas pu terminer. Redemande-moi dans un instant."
+      "failed": "Je n'ai pas pu terminer. Redemande-moi dans un instant.",
+      "noAi": "Je n'ai pas d'IA pour travailler en ce moment, je ne peux donc pas encore le faire. Le chat indique ce qui manque.",
+      "wait": {
+        "plan": "Mon abonnement a atteint sa limite. Je le ferai dès qu'elle se réinitialisera.",
+        "planAt": "Mon abonnement a atteint sa limite. Je le ferai {{when}}, quand elle se réinitialisera.",
+        "budgetAt": "Mon budget du mois est épuisé. Je le ferai {{when}}, quand il sera renouvelé.",
+        "computer": "Mon ordinateur n'est pas disponible pour l'instant. Je le ferai dès qu'il sera de retour.",
+        "provider": "L'IA que j'utilise ne répond pas pour l'instant. Je le ferai dès qu'elle sera de retour."
+      }
     },
     "record": "Enregistrer",
     "stopRecording": "Arrêter l'enregistrement",

@@ -27268,7 +27268,15 @@
       "question": "{{question}} Je kunt in de chat antwoorden.",
       "approval": "Ik heb je OK in de chat nodig voordat ik verder ga.",
       "input": "Ik heb iets van je nodig in de chat voordat ik verder ga.",
-      "failed": "Dat lukte me niet. Vraag het me zo nog een keer."
+      "failed": "Dat lukte me niet. Vraag het me zo nog een keer.",
+      "noAi": "Ik heb nu geen AI om mee te werken, dus dit kan nog niet. De chat laat zien wat er ontbreekt.",
+      "wait": {
+        "plan": "Mijn abonnement heeft de limiet bereikt. Ik doe dit zodra de limiet reset.",
+        "planAt": "Mijn abonnement heeft de limiet bereikt. Ik doe dit {{when}}, als de limiet is gereset.",
+        "budgetAt": "Mijn budget voor deze maand is op. Ik doe dit {{when}}, als het wordt vernieuwd.",
+        "computer": "Mijn computer is nu niet beschikbaar. Ik doe dit zodra hij terug is.",
+        "provider": "De AI waarmee ik werk reageert nu niet. Ik doe dit zodra die terug is."
+      }
     },
     "record": "Opnemen",
     "stopRecording": "Opname stoppen",

@@ -255,8 +255,7 @@ async function leftSomethingToSee(at: CallScreenAt, tool: string, seen: { hub?: 
 }
 
 /** Runs whose screen went on already, so the next tool call reads nothing. */
-const shownRuns = new Set<string>();
-const SHOWN_RUNS_MAX = 2000;
+const shownRuns = caches.callScreens;
 
 /**
  * A run's browser or desktop tool just worked: when that run is work asked out loud in a call, the agent's tile there
@@ -269,9 +268,8 @@ export async function callScreenInUse(
   tool: string,
   seen: { hub?: MachineCaller; output?: ToolOutput } = {},
 ) {
-  if (!ctx.runId || shownRuns.has(ctx.runId)) return;
-  if (shownRuns.size >= SHOWN_RUNS_MAX) shownRuns.clear();
-  shownRuns.add(ctx.runId);
+  if (!ctx.runId || shownRuns.get(ctx.runId)) return;
+  shownRuns.set(ctx.runId, true);
   const live = await askedCallOf(ctx.db, ctx);
   if (!live || live.screenBy === "stopped") return;
   if ((!tool.startsWith("desktop_") && !(await callScreenShows(ctx))) || !(await leftSomethingToSee(ctx, tool, seen))) {
@@ -314,29 +312,34 @@ export async function otherWork(
 }
 
 /**
- * The `call.screen_off` job, `SCREEN_KEPT_MS` after an agent's work for the call ended: the screen that work opened
- * leaves its tile, unless other work of its in that conversation still runs (that one's end turns it off). One someone
- * asked for stays.
+ * The `call.screen_off` job, `SCREEN_KEPT_MS` after an agent's work for the call ended or began to wait: the screen that
+ * work opened leaves its tile, unless work of its in that conversation runs (that one's end turns it off). One someone
+ * asked for stays. Work that goes on after its wait shows it again.
  */
 export async function callScreenIdle(
   deps: { db: Executor; voice: Pick<VoiceService, "shareAgent"> },
   input: { orgId: string; callId: string; agentId: string; runId: string },
 ) {
+  const [own] = await deps.db.select({ s: agentRuns.status }).from(agentRuns).where(eq(agentRuns.id, input.runId));
+  // It went on after its wait.
+  if (own?.s === "queued" || own?.s === "running") return;
+  // Whoever takes the screen off, now or at the end of other work, this run shows it again when it goes on.
+  shownRuns.delete(input.runId);
   const live = await liveCallOf(deps.db, input.orgId, input.agentId, { id: input.callId });
   if (live?.screenBy !== "work" || (await otherWork(deps.db, { ...input, channelId: live.channelId }))) return;
   await deps.voice.shareAgent(input.orgId, input.callId, input.agentId, false);
   await setScreenBy(deps.db, input.callId, input.agentId, null);
 }
 
-/** What `call.say` enqueues once a run's work for the call is over: its screen goes off a moment later. */
+/** Queued once a run's work for the call is over, or waits (`wait`: which one): its screen goes off a moment later. */
 export const callScreenOffJob = (
-  input: { orgId: string; callId: string; agentId: string; runId: string },
+  input: { orgId: string; callId: string; agentId: string; runId: string; wait?: string },
   now: Date,
 ) => ({
   orgId: input.orgId,
   kind: CALL_SCREEN_OFF_JOB,
   payload: { callId: input.callId, agentId: input.agentId, runId: input.runId },
-  dedupeKey: `${CALL_SCREEN_OFF_JOB}:${input.runId}`,
+  dedupeKey: `${CALL_SCREEN_OFF_JOB}:${input.runId}${input.wait ? `:${input.wait}` : ""}`,
   runAt: new Date(now.getTime() + SCREEN_KEPT_MS),
   maxAttempts: 3,
 });

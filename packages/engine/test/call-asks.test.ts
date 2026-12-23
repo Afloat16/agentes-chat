@@ -534,6 +534,8 @@ test("a screen the agent turned on itself goes off when nothing can be opened on
   await applyVoiceEvents(deps, [screenEvent("said-on-2", call.id, true, true)]);
   await settled(() => voice.shared.length > 0);
   expect(voice.shared).toEqual([{ callId: call.id, agentId: f.agent.id, on: false }]);
+  // Until its screen is off, no note says it isn't showing.
+  expect(await notes()).not.toContain(CALL_SCREEN_EMPTY_NOTE.slice(0, 60));
   await applyVoiceEvents(deps, [screenEvent("went-off", call.id, false)]);
   expect(await notes()).toContain(CALL_SCREEN_EMPTY_NOTE.slice(0, 60));
   // Work of its for the call may still show it, and the note goes with it.

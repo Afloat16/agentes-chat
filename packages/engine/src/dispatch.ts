@@ -20,7 +20,7 @@ import { personOfMessage, routinePostRun, runAuthorityById, samePrincipal } from
 import { agentLineRank, frontOfLine } from "./computer-queue";
 import { dmAgents, isAgentOnlyDm } from "./dms";
 import { getMessage, type Message } from "./messages";
-import { isSelfWake } from "./notices";
+import { callAskOf, isSelfWake } from "./notices";
 import { enqueue } from "./outbox";
 import { routineCreatorOf } from "./requester";
 import { rightHandReaches } from "./right-hand";
@@ -38,7 +38,7 @@ import {
   workTakesPersonMessage,
 } from "./run-scope";
 import { runState } from "./run-state";
-import type { AgentRun } from "./runs";
+import { type AgentRun, longWaitOf } from "./runs";
 import { hopLimitReached, personAskedLately, stretchOf } from "./stretch";
 
 const { agentConsultations, agents, agentWorks, channelMembers, channels, agentRuns, messages, outbox } = schema;
@@ -167,6 +167,7 @@ export async function startOrJoinRun(
       : place
         ? { main: "inline" }
         : mainArrival(message.authorUserId, Boolean(options.several), message.meta);
+  const callAsk = callAskOf(message.meta);
   // One active run per agent and conversation (background runs hold no slot): the message goes to it, read at its next step, instead of a second run.
   if (!options.background) {
     // Several runs may be active (in the agents' DM one per person behind them; elsewhere a person's run
@@ -234,6 +235,7 @@ export async function startOrJoinRun(
       if (
         run.triggerMessageId === message.id ||
         (await holdsMessages(tx, run, message.authorUserId)) ||
+        (callAsk && run.status === "waiting_input" && (await parkedOutsideCall(tx, run.id, callAsk.callId))) ||
         !(await mayJoin(tx, message, run.id))
       )
         continue;
@@ -307,6 +309,25 @@ export async function startOrJoinRun(
     maxAttempts: 4,
   });
   return { created: run };
+}
+
+/**
+ * Whether a run is parked (`longWaitOf`) on something other than work asked in the call `callId`. Work asked out loud
+ * there never joins it: its answer would go to the chat, or to a call that ended. A run of its own is answered in the
+ * call, and finds what the parked one didn't have (another sign-in with room).
+ */
+async function parkedOutsideCall(tx: Executor, runId: string, callId: string) {
+  const [run] = await tx
+    .select({
+      status: agentRuns.status,
+      waitingMachineId: agentRuns.waitingMachineId,
+      transcript: sql<AgentRun["transcript"]>`${runState}`,
+      meta: messages.meta,
+    })
+    .from(agentRuns)
+    .innerJoin(messages, eq(messages.id, agentRuns.triggerMessageId))
+    .where(eq(agentRuns.id, runId));
+  return Boolean(run && longWaitOf(run) && callAskOf(run.meta)?.callId !== callId);
 }
 
 /**

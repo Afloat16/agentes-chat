@@ -27005,7 +27005,15 @@
       "question": "{{question}} Sohbetten yanıtlayabilirsin.",
       "approval": "Devam etmeden önce sohbette onayına ihtiyacım var.",
       "input": "Devam etmeden önce sohbette senden bir şeye ihtiyacım var.",
-      "failed": "Bunu bitiremedim. Birazdan bana tekrar sor."
+      "failed": "Bunu bitiremedim. Birazdan bana tekrar sor.",
+      "noAi": "Şu anda çalışabileceğim bir yapay zekâ yok, bu yüzden bunu henüz yapamıyorum. Eksik olan sohbette görünüyor.",
+      "wait": {
+        "plan": "Planım sınırına ulaştı. Sıfırlanır sıfırlanmaz bunu yapacağım.",
+        "planAt": "Planım sınırına ulaştı. Sıfırlandığında, {{when}}, bunu yapacağım.",
+        "budgetAt": "Bu ayki bütçem bitti. Yenilendiğinde, {{when}}, bunu yapacağım.",
+        "computer": "Bilgisayarım şu anda kullanılamıyor. Geri gelir gelmez bunu yapacağım.",
+        "provider": "Kullandığım yapay zekâ şu anda yanıt vermiyor. Geri gelir gelmez bunu yapacağım."
+      }
     },
     "record": "Kaydet",
     "stopRecording": "Kaydı durdur",

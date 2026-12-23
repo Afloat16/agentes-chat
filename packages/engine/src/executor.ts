@@ -145,8 +145,9 @@ import { BROWSER_SCOPE, PERSONAL_BROWSER } from "./browser/types";
 import { tellBudgetPause } from "./budget-pause";
 import { resolveEarlierBudgetPaused } from "./budget-paused-rows";
 import { typingLogFor, waitWhileTyping } from "./burst";
-import { type CallsEngine, callAnswer, spokenRunEnded } from "./calls/bridge";
+import { type CallsEngine, callAnswer, relayRoomEvents, spokenRunEnded } from "./calls/bridge";
 import { callOfRun } from "./calls/tools";
+import { callWorkWaits } from "./calls/waits";
 import {
   isShutdown,
   REROUTED,
@@ -1235,6 +1236,9 @@ const PREWARM_PROBE_MS = 50;
 /** A pre-warm started less than this before the hold ended isn't waited for (token-trim B10). */
 const PREWARM_MIN_LEAD_MS = 1000;
 
+/** Waits a call isn't told of (`longWaitOf`): its tile went on showing the agent at work. */
+const QUIET_WAITS: ReadonlySet<string> = new Set(["busy", "work_queue", "machine_dropped"]);
+
 /** How long a run whose computer dropped mid-turn waits quietly for it before saying it is unavailable. */
 export const COMPUTER_DROP_GRACE_MS = 2 * 60_000;
 /**
@@ -1899,6 +1903,22 @@ async function executeRunInner(
     threadId: string | null;
     text: string;
   } | null = null;
+  /**
+   * Its tile in the call: at work again after a wait the call was told of, which the voice service, told then that the
+   * work stopped, doesn't know.
+   */
+  let shownBackAtWork = false;
+  let showing = Promise.resolve();
+  const showInCall = (activity: "working" | "listening") => {
+    const ask = callAskOf(claimedTrigger?.meta);
+    if (!deps.calls || !ask || run.background) return;
+    shownBackAtWork = activity === "working";
+    const { calls } = deps;
+    // One after the other: parked again at once, "listening" must arrive last.
+    showing = showing
+      .then(() => relayRoomEvents(calls, ask.callId, [{ from: `a:${run.agentId}`, kind: "activity", activity }]))
+      .catch(() => {});
+  };
   /** `outage`: parked on a provider outage (`parkOutage`), the apps say the provider is down, not that it asks. */
   const finished = async (
     status: "done" | "failed" | "waiting_approval" | "waiting_input" | "canceled",
@@ -1944,6 +1964,10 @@ async function executeRunInner(
       const pause = onPerson ? transcript?.pending?.calls[0]?.toolUseId : undefined;
       if (await spokenRunEnded(db, run, status, pause, unsaid).catch(() => false)) deps.calls.wake?.();
     }
+    // Parked on its plan, its computer or an outage: the call hears why, once, unless that ends in moments.
+    if (status === "waiting_input" && !onPerson && computer !== "queued" && computer !== "line" && deps.calls)
+      if (await callWorkWaits(db, run.id).catch(() => false)) deps.calls.wake?.();
+    if (shownBackAtWork) showInCall("listening");
     // Done in a thread of its own with nothing waiting there: the thread closes itself, after its last line.
     if (status === "done" && run.replyInThread) await closeDoneTurnThread(db, deps.pubsub, run.id).catch(() => null);
     await publishChannelEvent(deps.pubsub, { type: "agent.idle", ...where, ...bg });
@@ -6369,6 +6393,7 @@ async function executeRunInner(
       });
     }
   }
+  if (backFromWait && (waitedOn ? !QUIET_WAITS.has(waitedOn) : transcript.outage)) showInCall("working");
 
   /**
    * Where the limit that binds long work stands now (ADR 0118): the agent's monthly budget on the model brain, else

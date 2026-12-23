@@ -82,6 +82,7 @@ export * from "./calls/recordings";
 export * from "./calls/tools";
 export * from "./calls/types";
 export * from "./calls/view-files";
+export * from "./calls/waits";
 export * from "./calls/who";
 export * from "./cancel";
 export * from "./capabilities";

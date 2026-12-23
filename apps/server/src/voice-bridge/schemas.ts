@@ -249,6 +249,13 @@ export const VoiceContext = z
         description:
           "What links it to other agents in a shared office on camera: another agent of the call with one in common sits there with it, when both rooms are offices.",
       }),
+      workWaits: z
+        .object({ on: z.enum(["plan", "budget", "computer", "provider", "ai"]), until: Iso.optional() })
+        .optional()
+        .openapi({
+          description:
+            "Work asked of it in this call can't go on now: its plan's limit, its budget, its computer, its AI provider, or having no AI until someone puts right what the chat shows (`ai`), and when that ends, when known. Absent when none waits. The notes of each spoken answer (`/reply`) say it as it is then.",
+        }),
     }),
     org: z.object({ name: z.string().max(200), context: z.string().max(20_000) }),
     cameraRooms: z

@@ -65865,6 +65865,24 @@
   "call.spoken.failed": {
     "value": "I couldn't finish that. Ask me again in a moment."
   },
+  "call.spoken.noAi": {
+    "value": "I have no AI to work with right now, so I can't do this yet. The chat shows what's missing."
+  },
+  "call.spoken.wait.plan": {
+    "value": "My plan is at its limit. I'll do this as soon as it resets."
+  },
+  "call.spoken.wait.planAt": {
+    "value": "My plan is at its limit. I'll do this {{when}}, when it resets."
+  },
+  "call.spoken.wait.budgetAt": {
+    "value": "My budget for the month is used up. I'll do this {{when}}, when it renews."
+  },
+  "call.spoken.wait.computer": {
+    "value": "My computer isn't available right now. I'll do this as soon as it's back."
+  },
+  "call.spoken.wait.provider": {
+    "value": "The AI I work with isn't answering right now. I'll do this as soon as it's back."
+  },
   "call.record": {
     "value": "Record"
   },

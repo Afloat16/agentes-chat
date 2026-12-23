@@ -27954,7 +27954,15 @@
       "question": "{{question}} Puoi rispondere nella chat.",
       "approval": "Mi serve il tuo OK nella chat prima di andare avanti.",
       "input": "Mi serve qualcosa da te nella chat prima di andare avanti.",
-      "failed": "Non sono riuscito a finire. Chiedimelo di nuovo tra un momento."
+      "failed": "Non sono riuscito a finire. Chiedimelo di nuovo tra un momento.",
+      "noAi": "Al momento non ho un'IA con cui lavorare, quindi non posso ancora farlo. La chat mostra cosa manca.",
+      "wait": {
+        "plan": "Il mio piano ha raggiunto il limite. Lo farò appena si azzera.",
+        "planAt": "Il mio piano ha raggiunto il limite. Lo farò {{when}}, quando si azzera.",
+        "budgetAt": "Il mio budget del mese è esaurito. Lo farò {{when}}, quando si rinnova.",
+        "computer": "Il mio computer non è disponibile al momento. Lo farò appena torna.",
+        "provider": "L'IA che uso non risponde al momento. Lo farò appena torna."
+      }
     },
     "record": "Registra",
     "stopRecording": "Ferma la registrazione",

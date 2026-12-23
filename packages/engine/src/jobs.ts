@@ -32,6 +32,7 @@ import {
   CALL_SAY_JOB,
   CALL_SCREEN_OFF_JOB,
   CALL_SWEEP_JOB,
+  CALL_WAIT_JOB,
   endChannelCalls,
   ringTimedOut,
   sweepCalls,
@@ -1144,6 +1145,17 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
           : {}),
         ...(typeof personId === "string" ? { personId } : {}),
         ...(typeof text === "string" ? { text } : {}),
+      });
+    },
+    [CALL_WAIT_JOB]: async (job) => {
+      if (!deps.calls) return;
+      const { callId, agentId, runId, personId } = job.payload;
+      await sayRunAnswer(deps.calls, {
+        callId: String(callId),
+        agentId: String(agentId),
+        runId: String(runId),
+        status: "parked",
+        ...(typeof personId === "string" ? { personId } : {}),
       });
     },
     [CALL_SCREEN_OFF_JOB]: async (job) => {

@@ -26393,7 +26393,15 @@
       "question": "{{question}} Kamu bisa menjawab di chat.",
       "approval": "Aku perlu persetujuanmu di chat sebelum lanjut.",
       "input": "Aku perlu sesuatu darimu di chat sebelum lanjut.",
-      "failed": "Aku tidak bisa menyelesaikannya. Minta lagi sebentar lagi, ya."
+      "failed": "Aku tidak bisa menyelesaikannya. Minta lagi sebentar lagi, ya.",
+      "noAi": "Saat ini aku tidak punya AI untuk bekerja, jadi ini belum bisa kulakukan. Chat menunjukkan apa yang kurang.",
+      "wait": {
+        "plan": "Paketku mencapai batasnya. Aku akan melakukannya begitu batasnya direset.",
+        "planAt": "Paketku mencapai batasnya. Aku akan melakukannya {{when}}, saat batasnya direset.",
+        "budgetAt": "Anggaranku untuk bulan ini sudah habis. Aku akan melakukannya {{when}}, saat anggarannya diperbarui.",
+        "computer": "Komputerku sedang tidak tersedia. Aku akan melakukannya begitu komputernya kembali.",
+        "provider": "AI yang kupakai sedang tidak merespons. Aku akan melakukannya begitu AI-nya kembali."
+      }
     },
     "record": "Rekam",
     "stopRecording": "Hentikan rekaman",
