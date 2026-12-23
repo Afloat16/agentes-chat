@@ -84,23 +84,52 @@ html:not([data-pointer]) .uso-share__picture:focus-visible {
 }
 
 /* ---- the story ---- */
+/* The dialog is the picture itself, as tall as the window lets it, the arrows beside it over the page: no ground of its
+   own around it. */
+.uso-story[role="dialog"] {
+  --beside: calc(var(--space-6) * 2 + var(--control-h-md));
+  --tall: min(100vh - 48px - var(--window-top), (100vw - var(--beside) * 2) * 16 / 9, 960px);
+  width: calc(var(--tall) * 9 / 16);
+  height: var(--tall);
+  background: #07080f;
+}
+@supports (height: 1dvh) {
+  .uso-story[role="dialog"] {
+    --tall: min(100dvh - 48px - var(--window-top), (100vw - var(--beside) * 2) * 16 / 9, 960px);
+  }
+}
 .uso-recap {
+  position: relative;
   flex: 1;
   min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-6);
   border-radius: inherit;
-  background: #07080f;
   color: var(--ink);
 }
 .uso-recap__card {
-  position: relative;
-  height: calc(100% - var(--space-8) * 2);
-  aspect-ratio: 9 / 16;
-  border-radius: 22px;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   overflow: hidden;
+}
+.uso-recap__card > .uso-poster {
+  aspect-ratio: auto;
+  height: 100%;
+}
+.uso-recap__card canvas {
+  object-fit: cover;
+}
+.uso-recap__step {
+  position: absolute;
+  top: calc(50% - var(--control-h-md) / 2);
+  right: calc(100% + var(--space-6));
+}
+.uso-recap__step--next {
+  right: auto;
+  left: calc(100% + var(--space-6));
+}
+/* Nowhere to go that way: nothing over the page. */
+.uso-recap__step:disabled {
+  visibility: hidden;
 }
 .uso-recap__bars {
   position: absolute;
@@ -120,7 +149,9 @@ html:not([data-pointer]) .uso-share__picture:focus-visible {
 .uso-recap__side--next {
   inset: 72px 0 96px 40%;
 }
+/* The glyphs in full ink: the receipt's ground is pink, where the quiet tone all but goes. */
 .uso-recap__head {
+  --muted: var(--ink);
   position: absolute;
   top: var(--space-6);
   right: var(--space-3);
@@ -142,16 +173,34 @@ html:not([data-pointer]) .uso-share__picture:focus-visible {
   .uso-share__stage {
     --tall: 264px;
   }
-  /* The card takes the screen; its own sides turn it, the arrows stay for who can't see them. */
-  .uso-recap__card {
-    display: grid;
-    align-items: center;
-    height: 100%;
-    max-width: 100%;
-    border-radius: inherit;
+}
+/* On a phone the picture is the whole screen, as in the app; its own sides turn it, the arrows stay for who can't see
+   them. */
+@media (max-width: 640px) {
+  .uso-story[role="dialog"] {
+    --tall: calc(100vh - var(--window-top));
+    width: 100%;
+    max-height: none;
+    padding: 0;
+    border-radius: 0;
   }
-  .uso-recap__step {
-    position: absolute;
+  @supports (height: 1dvh) {
+    .uso-story[role="dialog"] {
+      --tall: calc(100dvh - var(--window-top));
+    }
+  }
+  .uso-recap__bars {
+    top: calc(env(safe-area-inset-top, 0px) + var(--space-4));
+  }
+  .uso-recap__head {
+    top: calc(env(safe-area-inset-top, 0px) + var(--space-6));
+  }
+  .uso-recap__foot {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + var(--space-4));
+  }
+  .uso-recap__step,
+  .uso-recap__step--next {
+    inset: 50% 0 auto auto;
     opacity: 0;
     pointer-events: none;
   }

@@ -1,4 +1,4 @@
-import { Button, CloseButton, Dialog, prefersReducedMotion } from "@agenteschat/ui";
+import { Button, CloseButton, Dialog, PHONE_QUERY, prefersReducedMotion, useMatchMedia } from "@agenteschat/ui";
 import { type PosterData, type PosterId, postersOf } from "@agenteschat/ui/usage/posters";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -9,6 +9,8 @@ import "./usage-share.css";
 /** A picture draws itself in this long, and stays on screen for this long. */
 const DRAW_MS = 2200;
 const HOLD_MS = 6200;
+/** A phone at least this tall for its width takes the picture made for a whole screen, as the app does. */
+const TALL_QUERY = `${PHONE_QUERY} and (max-aspect-ratio: 20/39)`;
 
 /**
  * The period told as a story (ADR 0296, addendum of 2026-12-23): its pictures one after the other, each drawing itself
@@ -27,7 +29,7 @@ export function UsageRecap({
 }) {
   const { t } = useTranslation();
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()} title={t("usageShare.recap")} size="full" bare>
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()} title={t("usageShare.recap")} className="uso-story" bare>
       {open && <Story data={data} onClose={onClose} onShare={onShare} />}
     </Dialog>
   );
@@ -44,6 +46,7 @@ function Story({ data, onClose, onShare }: { data: PosterData; onClose: () => vo
   const spent = useRef(0);
   const reveal = usePlay(DRAW_MS, at);
   const id = scenes[at] ?? "city";
+  const format = useMatchMedia(TALL_QUERY) ? "tall" : "story";
   useEffect(() => {
     if (paused) return;
     let before = performance.now();
@@ -108,9 +111,7 @@ function Story({ data, onClose, onShare }: { data: PosterData; onClose: () => vo
         onClick={() => go(at - 1)}
       />
       <div className="uso-recap__card">
-        <Poster
-          shot={{ id, format: "story", data, look: { night: true, workspace: true, names: true, cost: false, reveal } }}
-        />
+        <Poster shot={{ id, format, data, look: { night: true, workspace: true, names: true, cost: false, reveal } }} />
         <div className="uso-recap__bars" aria-hidden="true">
           {scenes.map((scene, i) => (
             <i key={scene} style={{ "--k": i < at ? 1 : i === at ? played : 0 } as CSSProperties} />
@@ -150,7 +151,7 @@ function Story({ data, onClose, onShare }: { data: PosterData; onClose: () => vo
       <Button
         iconOnly
         icon="chevronRight"
-        className="uso-recap__step"
+        className="uso-recap__step uso-recap__step--next"
         aria-label={t("usageShare.next")}
         disabled={at === last}
         onClick={() => go(at + 1)}

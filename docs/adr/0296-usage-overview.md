@@ -201,9 +201,9 @@ columns, `tones.ts`, `posters.ts` and `city.ts` the pictures, `pen.ts` what they
    screen: no server renders one, none is stored and none has an address. The person chooses whether the workspace, the
    agents' names and the cost are on it (the cost starts off), then saves it, hands it to the system's share sheet or
    sends it to a conversation as any file of theirs.
-6. **The recap** plays those pictures one after the other over the whole screen, where a story's gestures work. With
-   reduced motion they stand still and wait for a press. One account's view has neither pictures nor recap: they tell
-   the team's story.
+6. **The recap** plays those pictures one after the other, where a story's gestures work: the picture alone over the
+   page on a large screen, the whole screen on a phone. With reduced motion they stand still and wait for a press. One
+   account's view has neither pictures nor recap: they tell the team's story.
 7. **Older servers.** Without `days[].agents`, `hours` or `savedUsd` the page leaves out what it can't say: the columns
    are one tone, and the hours and those facts don't show. With no `sources` there is no account to pick. This replaces
    point 6 of the addendum of 2026-12-14 for the phone, which no longer keeps the older page.
