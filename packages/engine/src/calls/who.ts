@@ -1,3 +1,4 @@
+import { escapeRegExp } from "../format";
 import type { JudgeAnswer, JudgeQuestion } from "../judge";
 
 /**
@@ -165,6 +166,22 @@ export interface WhoInput {
 }
 
 /**
+ * The one agent the speaker called in their own line right before, with nobody heard since: a pause splits one breath in
+ * two ("Ada, forget it." "Just tell me the total."), and the second piece names nobody. Called means its name set off by
+ * the punctuation the hearing writes ("Ada, stop.", "Thanks, Ada."): a line that only mentions an agent ("did Ada send
+ * it?") counts for nothing, and even named with a caveat it pulls the model to that agent.
+ */
+function stillTalkingTo(input: WhoInput): string | undefined {
+  const last = input.recent.at(-1);
+  if (last?.from !== input.speaker) return undefined;
+  const called = input.agents.filter(({ name }) => {
+    const n = escapeRegExp(name.trim());
+    return n && new RegExp(`(?:^|[.!?]\\s+)${n}\\s*[,.!?]|,\\s*${n}\\s*[.!?]*$`, "iu").test(last.text.trim());
+  });
+  return called.length === 1 ? called[0]?.name : undefined;
+}
+
+/**
  * The reply model's two message parts: the call (agents by a short id, and the people), cached, then the turn. The
  * short ids keep the answer a few tokens long; `keys` maps them back to the agents.
  */
@@ -177,7 +194,11 @@ export function whoPrompt(input: WhoInput) {
   const call = `Agents in the call:\n${rows.join("\n")}\nPeople in the call: ${input.people.join(", ") || "none"}`;
   const recent = input.recent.map((r) => `${r.from}: ${r.text}`).join("\n") || "(nothing yet: this is the first line)";
   const heard = input.possiblySaid ? `\nPossibly said: ${input.possiblySaid}` : "";
-  const turn = `Recent lines, oldest first:\n${recent}\n\nNew line from ${input.speaker}: "${input.turn}"${heard}\nWhich agents answer the new line?`;
+  const agent = stillTalkingTo(input);
+  const still = agent
+    ? `\n${input.speaker} is still talking: their line right before was to ${agent}, and nobody spoke since. If the new line asks or tells something and names nobody else, it is for ${agent} too, whatever its subject. A remark or a reaction gets nobody.`
+    : "";
+  const turn = `Recent lines, oldest first:\n${recent}\n\nNew line from ${input.speaker}: "${input.turn}"${heard}${still}\nWhich agents answer the new line?`;
   return { call, turn, keys };
 }
 
