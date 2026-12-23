@@ -4143,6 +4143,7 @@
     "back": "{{agent}}은(는) {{when}}에 돌아와요",
     "backPlan": "{{agent}}은(는) 요금제가 초기화되면 돌아와요",
     "backBudget": "{{agent}}은(는) 예산이 갱신되면 돌아와요",
+    "waits": "{{agent}}이(가) 기다리는 중입니다",
     "resuming": "{{agent}}이(가) 이어서 하는 중이에요",
     "shared_other": "{{agents}}도 같은 {{plan}} 요금제를 써요. 대화는 모두 같은 대기열에 들어가요.",
     "about": "대기열 안내",

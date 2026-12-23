@@ -196,8 +196,8 @@ const ASKS: [string, Ask][] = [
     "not running what waits for a limit",
     {
       ...stop,
-      ui: <UsagePauseCard message={paused} />,
-      press: ["Don't run it"],
+      ui: inSheet(<UsagePauseCard message={paused} />),
+      press: ["More options", "Don't run it"],
       title: "Don't run this request?",
       yes: "Don't run it",
     },

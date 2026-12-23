@@ -1990,7 +1990,7 @@ describe("A device's page", () => {
 });
 
 describe("In the chat and the inbox", () => {
-  test("an agent waiting for a device: Try now, another device, Stop waiting; once it's back, an ended pill", async () => {
+  test("an agent waiting for a device: Try now, another device, Stop waiting behind its ⋯; once it's back, an ended pill", async () => {
     const state = acmeState();
     state.messages.push({
       id: "m-wait",
@@ -2028,9 +2028,26 @@ describe("In the chat and the inbox", () => {
     const card = document.querySelector(".rq-open") as HTMLElement;
     expect(card.textContent).toContain("Waiting for Ana's iPhone 15");
     expect(card.textContent).toContain("Ana's iMac is offline");
-    await click(within(card).getByRole("button", { name: "Try now" }));
+    // The sentence and its ⋯: Try now, another device and Stop waiting behind it.
+    const menu = async () => {
+      const more = within(card).getByRole("button", { name: "More options" });
+      more.focus();
+      await act(async () => {
+        fireEvent.keyDown(more, { key: "Enter" });
+        fireEvent.keyUp(more, { key: "Enter" });
+      });
+      await settle(2);
+      return screen().getByRole("menu");
+    };
+    expect(
+      within(await menu())
+        .getAllByRole("menuitem")
+        .map((i) => i.textContent),
+    ).toEqual(["Try now", "Use another device", "Stop waiting"]);
+    await click(screen().getByRole("menuitem", { name: "Try now" }));
     expect(calls(state, "devices.deviceWait")[0]?.args).toEqual([ORG_ID, "run-1", "retry"]);
-    await click(within(card).getByRole("button", { name: "Stop waiting" }));
+    await menu();
+    await click(screen().getByRole("menuitem", { name: "Stop waiting" }));
     expect(calls(state, "devices.deviceWait")[1]?.args).toEqual([ORG_ID, "run-1", "stop"]);
     // The server ends the wait and says so on the channel: the card flips without a reload.
     await act(async () =>

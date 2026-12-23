@@ -4328,6 +4328,7 @@
     "back": "{{agent}} is {{when}} terug",
     "backPlan": "{{agent}} is terug als het abonnement vernieuwt",
     "backBudget": "{{agent}} is terug als het budget vernieuwt",
+    "waits": "{{agent}} wacht",
     "resuming": "{{agent}} pakt het weer op",
     "shared_one": "{{agents}} gebruikt hetzelfde {{plan}}-abonnement. De gesprekken van allebei komen in dezelfde rij.",
     "shared_other": "{{agents}} gebruiken hetzelfde {{plan}}-abonnement. Al hun gesprekken komen in dezelfde rij.",

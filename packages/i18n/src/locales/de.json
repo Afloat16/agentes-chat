@@ -4330,6 +4330,7 @@
     "back": "{{agent}} ist {{when}} zurück",
     "backPlan": "{{agent}} ist zurück, wenn sich das Abo erneuert",
     "backBudget": "{{agent}} ist zurück, wenn sich das Budget erneuert",
+    "waits": "{{agent}} wartet",
     "resuming": "{{agent}} macht weiter",
     "shared_one": "{{agents}} nutzt dasselbe {{plan}}-Abo. Die Unterhaltungen beider kommen in dieselbe Warteschlange.",
     "shared_other": "{{agents}} nutzen dasselbe {{plan}}-Abo. Alle ihre Unterhaltungen kommen in dieselbe Warteschlange.",

@@ -4145,6 +4145,7 @@
     "back": "{{agent}}は{{when}}に戻ります",
     "backPlan": "{{agent}}はプランがリセットされたら戻ります",
     "backBudget": "{{agent}}は予算が更新されたら戻ります",
+    "waits": "{{agent}}は待機中です",
     "resuming": "{{agent}}が再開しています",
     "shared_other": "{{agents}}も同じ{{plan}}のプランを使っています。会話はすべて同じ順番待ちに入ります。",
     "about": "順番待ちについて",

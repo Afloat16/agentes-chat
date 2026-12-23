@@ -4722,6 +4722,7 @@ export const ptBR = {
     back: "{{agent}} volta {{when}}",
     backPlan: "{{agent}} volta quando o plano renovar",
     backBudget: "{{agent}} volta quando o orçamento renovar",
+    waits: "{{agent}} está esperando",
     resuming: "{{agent}} está retomando",
     shared_one: "{{agents}} usa o mesmo plano do {{plan}}. As conversas dos dois entram na mesma fila.",
     shared_other: "{{agents}} usam o mesmo plano do {{plan}}. As conversas de todos entram na mesma fila.",

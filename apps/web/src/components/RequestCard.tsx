@@ -13,6 +13,7 @@ import {
   InfoHint,
   Locked,
   MessageLookContext,
+  MoreMenu,
   Spinner,
   useMorph,
 } from "@agenteschat/ui";
@@ -951,6 +952,7 @@ export function RequestOpen({
   icon = "clock",
   label,
   action,
+  menu,
   more,
   below,
   time,
@@ -960,12 +962,14 @@ export function RequestOpen({
 }: Omit<HTMLAttributes<HTMLDivElement>, "children"> & {
   /** It waits for the viewer: the pulsing mark, and its main action is `primary`. */
   mine: boolean;
-  /** The quiet mark while it waits for someone else. */
-  icon?: IconName;
+  /** The quiet mark while it waits for someone else; `"square"`: the waiting square, still. */
+  icon?: IconName | "square";
   /** The group's accessible name (its sentence when that is plain text). */
   label?: string;
   /** Its `EventPillAction`s, the main one first. */
   action?: ReactNode;
+  /** The `MenuItem`s behind a ⋯ at the line's end: what can be done that isn't a decision the viewer must make. */
+  menu?: ReactNode;
   /** What the pill leaves out, and the action that opens it. */
   more?: { label: string; content: ReactNode };
   /** Always under the frame: the why, what it gives, who may decide. */
@@ -978,7 +982,7 @@ export function RequestOpen({
 }) {
   const [open, setOpen] = useState(false);
   const actions =
-    action || more ? (
+    action || more || menu ? (
       <>
         {action}
         {more && (
@@ -986,6 +990,7 @@ export function RequestOpen({
             {more.label}
           </EventPillMore>
         )}
+        {menu && <MoreMenu>{menu}</MoreMenu>}
       </>
     ) : undefined;
   const under =
@@ -1001,7 +1006,7 @@ export function RequestOpen({
       className={className ? `rq-open ${className}` : "rq-open"}
       role="group"
       aria-label={label ?? (typeof children === "string" ? children : undefined)}
-      mark={mine ? <WaitMark /> : <Icon name={icon} size={14} />}
+      mark={mine ? <WaitMark /> : icon === "square" ? <WaitMark still /> : <Icon name={icon} size={14} />}
       time={time}
       actions={actions}
       below={under}

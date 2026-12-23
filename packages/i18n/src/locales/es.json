@@ -4477,6 +4477,7 @@
     "back": "{{agent}} vuelve {{when}}",
     "backPlan": "{{agent}} vuelve cuando se renueve el plan",
     "backBudget": "{{agent}} vuelve cuando se renueve el presupuesto",
+    "waits": "{{agent}} está esperando",
     "resuming": "{{agent}} está retomando",
     "shared_one": "{{agents}} usa el mismo plan de {{plan}}. Las conversaciones de los dos van a la misma fila.",
     "shared_many": "{{agents}} usan el mismo plan de {{plan}}. Las conversaciones de todos van a la misma fila.",

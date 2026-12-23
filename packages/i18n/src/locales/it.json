@@ -4491,6 +4491,7 @@
     "back": "{{agent}} torna {{when}}",
     "backPlan": "{{agent}} torna quando il piano si rinnova",
     "backBudget": "{{agent}} torna quando il budget si rinnova",
+    "waits": "{{agent}} è in attesa",
     "resuming": "{{agent}} sta riprendendo",
     "shared_one": "{{agents}} usa lo stesso piano {{plan}}. Le conversazioni di entrambi finiscono nella stessa coda.",
     "shared_many": "{{agents}} usano lo stesso piano {{plan}}. Tutte le loro conversazioni finiscono nella stessa coda.",

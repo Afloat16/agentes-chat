@@ -4647,6 +4647,7 @@
     "back": "{{agent}} wraca {{when}}",
     "backPlan": "{{agent}} wraca, gdy plan się odnowi",
     "backBudget": "{{agent}} wraca, gdy budżet się odnowi",
+    "waits": "{{agent}} czeka",
     "resuming": "{{agent}} wznawia pracę",
     "shared_one": "{{agents}} korzysta z tego samego planu {{plan}}. Rozmowy obu trafiają do tej samej kolejki.",
     "shared_few": "{{agents}} korzystają z tego samego planu {{plan}}. Wszystkie ich rozmowy trafiają do tej samej kolejki.",

@@ -4161,6 +4161,7 @@
     "back": "{{agent}} kembali {{when}}",
     "backPlan": "{{agent}} kembali saat paketnya diperbarui",
     "backBudget": "{{agent}} kembali saat anggarannya diperbarui",
+    "waits": "{{agent}} sedang menunggu",
     "resuming": "{{agent}} sedang melanjutkan",
     "shared_other": "{{agents}} memakai paket {{plan}} yang sama. Percakapan mereka masuk ke antrean yang sama.",
     "about": "Tentang antrean",

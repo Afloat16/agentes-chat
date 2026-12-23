@@ -16,7 +16,7 @@ type WaitMessage = Pick<Message, "meta" | "agentRunId" | "channelId" | "threadId
 /**
  * A run waiting for a device, in its conversation: the waiting pill (a quiet clock, "Waiting for Pixel 8", why under
  * it) with Try now, Use another device (a device the viewer may use, sent as "Use <name> instead" in the thread, which
- * the waiting run reads) and Stop waiting; once the device is back, a decided pill. Not a device wait: `fallback`.
+ * the waiting run reads) and Stop waiting behind its ⋯; once the device is back, a decided pill. Not a device wait: `fallback`.
  * A wait on its owner's yes is theirs to end in one click (Allow, once for this work, and Not now); anyone else reads
  * who can under it. An OS permission is allowed in the app on that computer only, so its pill just waits.
  */
@@ -145,24 +145,14 @@ function DeviceWaitPill({
           ? t("devices.permission.title", { permission, computer: info.device })
           : t("mobile.devices.wait.waiting", { device: info.device })
       }
-      actions={
-        runId ? (
-          <>
-            <EventPillAction
-              key="try"
-              label={t("mobile.devices.wait.tryNow")}
-              disabled={act.isPending}
-              onPress={() => run("retry")}
-            />
-            <EventPillAction key="other" label={t("mobile.devices.wait.other")} onPress={() => void other()} />
-            <EventPillAction
-              key="stop"
-              label={t("mobile.devices.wait.stop")}
-              disabled={act.isPending}
-              onPress={() => run("stop")}
-            />
-          </>
-        ) : null
+      more={
+        runId && !act.isPending
+          ? [
+              { label: t("mobile.devices.wait.tryNow"), onPress: () => run("retry") },
+              { label: t("mobile.devices.wait.other"), onPress: () => void other() },
+              { label: t("mobile.devices.wait.stop"), onPress: () => run("stop") },
+            ]
+          : undefined
       }
       below={
         line ? (

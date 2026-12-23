@@ -10560,6 +10560,9 @@
   "usageQueue.backBudget": {
     "value": "{{agent}} is back when the budget renews"
   },
+  "usageQueue.waits": {
+    "value": "{{agent}} is waiting"
+  },
   "usageQueue.resuming": {
     "value": "{{agent}} is picking up"
   },

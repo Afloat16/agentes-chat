@@ -4146,6 +4146,7 @@
     "back": "{{agent}} {{when}}回来",
     "backPlan": "{{agent}} 会在套餐重置后回来",
     "backBudget": "{{agent}} 会在预算更新后回来",
+    "waits": "{{agent}} 正在等待",
     "resuming": "{{agent}} 正在继续",
     "shared_other": "{{agents}} 也在用同一个 {{plan}} 套餐。所有对话都进入同一个队列。",
     "about": "关于队列",

@@ -4306,6 +4306,7 @@
     "back": "{{agent}} {{when}} geri dönüyor",
     "backPlan": "{{agent}} plan sıfırlanınca geri dönüyor",
     "backBudget": "{{agent}} bütçe yenilenince geri dönüyor",
+    "waits": "{{agent}} bekliyor",
     "resuming": "{{agent}} kaldığı yerden sürdürüyor",
     "shared_one": "{{agents}} da aynı {{plan}} planını kullanıyor. İkisinin konuşmaları aynı sıraya giriyor.",
     "shared_other": "{{agents}} da aynı {{plan}} planını kullanıyor. Hepsinin konuşmaları aynı sıraya giriyor.",
