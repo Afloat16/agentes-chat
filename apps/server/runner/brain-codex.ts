@@ -677,9 +677,13 @@ export function unwrapShell(command: string) {
 }
 
 const USAGE_LIMIT = /hit your usage limit|usage limit reached|usage_limit|workspace is out of credits|spend cap/i;
-/** Codex can't authenticate (signed out, a revoked or expired sign-in). */
+/**
+ * Codex can't authenticate (signed out, a revoked or expired sign-in). "workspace routing discovery unauthorized (401)"
+ * is what it says when ChatGPT refuses the sign-in before the first model request and refreshing it didn't help; that
+ * lookup's other failures ("failed", "timed out") say nothing about the sign-in.
+ */
 export const CODEX_AUTH =
-  /not logged in|codex login|401 unauthorized|refresh token (?:was )?(?:expired|revoked|already used)|access token could not be refreshed/i;
+  /not logged in|codex login|401 unauthorized|refresh token (?:was )?(?:expired|revoked|already used)|access token could not be refreshed|workspace routing discovery unauthorized/i;
 
 /** A command Codex ran (exec's `command_execution`, app-server's `commandExecution`), as an executed `tool_call`. */
 export function codexCommandCall(

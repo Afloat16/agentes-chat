@@ -5,7 +5,8 @@
 // prints Codex's `--json` events. "SLOW_ROUTE" never answers.
 // `exec` without `--output-schema` is a background task (`task.start`): signed in only with a key or a
 // sign-in in $CODEX_HOME (an `auth.json` there), it answers in `-o` and its events; otherwise its turn fails
-// "Not logged in" (exit 1). "CURL401" ends at once on a command's "401 Unauthorized" (exit 1).
+// "Not logged in" (exit 1). "CURL401" ends at once on a command's "401 Unauthorized" (exit 1), and
+// "ROUTING_401" on ChatGPT refusing the sign-in before the model request.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -51,6 +52,10 @@ if (args[0] === "exec" && flag("--output-schema") === undefined) {
       type: "item.completed",
       item: { id: "item_0", type: "agent_message", text: "curl said 401 Unauthorized" },
     });
+    process.exit(1);
+  }
+  if (prompt.includes("ROUTING_401")) {
+    event({ type: "turn.failed", error: { message: "workspace routing discovery unauthorized (401)" } });
     process.exit(1);
   }
   writeFileSync(flag("-o"), `done: ${prompt.trim()}`);
