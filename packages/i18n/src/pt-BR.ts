@@ -25391,6 +25391,13 @@ export const ptBR = {
     },
     failure: {
       resolve: "Resolver",
+      allow: {
+        action: "Permitir",
+        title: "Deixar {{name}} usar isto sem perguntar?",
+        body: "Este widget se atualiza sozinho, sem ninguém por perto para aprovar. Se você permitir, {{name}} para de pedir isto, nas conversas também.",
+        tool: "“{{tool}}” em {{app}}",
+        changes: "{{app}} não marca isto como só leitura, então também pode mudar coisas lá.",
+      },
       /** A failed widget's card, in its agent's balloon on one line (the reason is on the widget's screen). */
       said: "Não consegui atualizar",
       saidNoAi: "Preciso de uma IA para atualizar",
@@ -25792,6 +25799,7 @@ export const ptBR = {
       invalidLook: "Esse visual não é um dos que um widget tem.",
       pressInvalid: "Este widget mudou enquanto isso. Tente de novo.",
       pressNotReady: "Espere o widget ficar pronto e aperte de novo.",
+      allowChanged: "O que este widget precisa mudou. Confira de novo.",
     },
     // end of dashboards
   },

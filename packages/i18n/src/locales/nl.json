@@ -24172,6 +24172,13 @@
     },
     "failure": {
       "resolve": "Oplossen",
+      "allow": {
+        "action": "Toestaan",
+        "title": "{{name}} dit laten gebruiken zonder te vragen?",
+        "body": "Deze widget werkt zichzelf bij, zonder dat er iemand is om goed te keuren. Als je het toestaat, vraagt {{name}} hier niet meer om, ook niet in gesprekken.",
+        "tool": "‘{{tool}}’ in {{app}}",
+        "changes": "{{app}} markeert dit niet als alleen-lezen, dus het kan daar ook dingen wijzigen."
+      },
       "said": "Ik kon dit niet bijwerken",
       "saidNoAi": "Ik heb een AI nodig om dit bij te werken",
       "agent_reported": "{{detail}}",
@@ -24579,7 +24586,8 @@
       "needsAi": "{{agentName}} kan deze widget nog niet bijwerken. De widget zegt waarom.",
       "invalidLook": "Dat uiterlijk bestaat niet voor een widget.",
       "pressInvalid": "Deze widget is intussen veranderd. Probeer het opnieuw.",
-      "pressNotReady": "Wacht tot de widget klaar is en druk dan opnieuw."
+      "pressNotReady": "Wacht tot de widget klaar is en druk dan opnieuw.",
+      "allowChanged": "Wat deze widget nodig heeft, is veranderd. Bekijk het opnieuw."
     }
   },
   "teamPlan": {

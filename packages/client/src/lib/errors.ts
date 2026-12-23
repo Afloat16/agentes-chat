@@ -596,6 +596,7 @@ const KNOWN = {
   "widget.press_not_ready": "dashboards.errors.pressNotReady",
   // Worded with its wait by `knownErrorText` (`widgetWaitText`); this line only names its family.
   "widget.waiting": "widgets.wait.planUnknown",
+  "widget.allow_changed": "dashboards.errors.allowChanged",
   // The Vault (ADR 0144): what a person typed, who may see or use an item, an import, a card's "Save to the Vault".
   "vault.invalid": "errors.vault.invalid",
   "vault.not_found": "errors.vault.notFound",

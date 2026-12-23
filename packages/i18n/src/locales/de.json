@@ -23994,6 +23994,13 @@
     },
     "failure": {
       "resolve": "Beheben",
+      "allow": {
+        "action": "Erlauben",
+        "title": "{{name}} das ohne Nachfrage nutzen lassen?",
+        "body": "Dieses Widget aktualisiert sich von selbst, ohne dass jemand zustimmen kann. Wenn du es erlaubst, fragt {{name}} danach nicht mehr, auch nicht in Unterhaltungen.",
+        "tool": "„{{tool}}“ in {{app}}",
+        "changes": "{{app}} kennzeichnet das nicht als schreibgeschützt. Es kann dort also auch etwas ändern."
+      },
       "said": "Ich konnte das nicht aktualisieren",
       "saidNoAi": "Ich brauche eine KI, um das zu aktualisieren",
       "agent_reported": "{{detail}}",
@@ -24401,7 +24408,8 @@
       "needsAi": "{{agentName}} kann dieses Widget noch nicht aktualisieren. Das Widget sagt, warum.",
       "invalidLook": "Dieses Aussehen gibt es für Widgets nicht.",
       "pressInvalid": "Dieses Widget hat sich inzwischen geändert. Versuch es noch einmal.",
-      "pressNotReady": "Warte, bis das Widget fertig ist, und drück dann noch einmal."
+      "pressNotReady": "Warte, bis das Widget fertig ist, und drück dann noch einmal.",
+      "allowChanged": "Was dieses Widget braucht, hat sich geändert. Sieh noch einmal nach."
     }
   },
   "teamPlan": {

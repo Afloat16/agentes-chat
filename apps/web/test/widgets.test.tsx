@@ -246,6 +246,44 @@ describe("My Home as a mural (ADR 0135)", () => {
     expect(widget("Vendas hoje").querySelector(".wk-num")?.textContent).toBe("R$18.420");
   });
 
+  test("Allow stands in for Resolve when only a permission is missing, and says what it covers first", async () => {
+    const s = setup();
+    Object.assign(s.builds, {
+      status: "failed",
+      failure: {
+        code: "agent_reported",
+        detail: "I need permission to run the report.",
+        allow: [
+          { key: "k1", app: "Acme CRM", tool: "Run report", reads: false, target: null },
+          { key: "k2", app: "Banco", tool: "Execute SQL", reads: true, target: "projeto acme" },
+        ],
+      },
+    });
+    const { state, builds } = await open(`/org/${ORG_ID}/home`, s);
+    const card = widget("Tempo de build");
+    expect(within(card).queryByRole("button", { name: "Resolver" })).toBeNull();
+    await click(within(card).getByRole("button", { name: "Permitir" }));
+    const dialog = await screen().findByRole("dialog", { name: "Deixar Ada usar isto sem perguntar?" });
+    const text = dialog.textContent ?? "";
+    // Each tool with its app, what it covers, where to undo it; only the one not proven a read is cautioned.
+    expect(text).toContain("“Run report” em Acme CRM");
+    expect(text).toContain("Acme CRM não marca isto como só leitura");
+    expect(text).toContain("projeto acme");
+    expect(text).toContain("na página da Ada");
+    expect(text).not.toContain("Banco não marca");
+    // Nothing is allowed before the person says so.
+    await click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await settle(3);
+    expect(calls(state, "dashboards.allowWidget")).toEqual([]);
+    await click(within(widget("Tempo de build")).getByRole("button", { name: "Permitir" }));
+    const again = await screen().findByRole("dialog", { name: "Deixar Ada usar isto sem perguntar?" });
+    await click(within(again).getByRole("button", { name: "Permitir" }));
+    await settle(3);
+    expect(last(state, "dashboards.allowWidget")).toEqual([ORG_ID, builds.id, ["k1", "k2"]]);
+    expect(calls(state, "dashboards.refreshWidget")).toEqual([]);
+    expect(widget("Tempo de build").getAttribute("data-state")).toBe("updating");
+  });
+
   test("a widget stopped after failing in a row says so, then the last failure and that failure's one way out", async () => {
     const stoppedBy = (cause: string, ai: "ready" | "no_ai" = "no_ai") => {
       const s = setup();

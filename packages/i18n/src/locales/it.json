@@ -24826,6 +24826,13 @@
     },
     "failure": {
       "resolve": "Risolvi",
+      "allow": {
+        "action": "Consenti",
+        "title": "Lasciare che {{name}} lo usi senza chiedere?",
+        "body": "Questo widget si aggiorna da solo, senza nessuno che possa approvare. Se lo consenti, {{name}} smette di chiederlo, anche nelle conversazioni.",
+        "tool": "«{{tool}}» in {{app}}",
+        "changes": "{{app}} non lo segna come di sola lettura, quindi può anche modificare qualcosa lì."
+      },
       "said": "Non sono riuscito ad aggiornarlo",
       "saidNoAi": "Mi serve un'IA per aggiornarlo",
       "agent_reported": "{{detail}}",
@@ -25238,7 +25245,8 @@
       "needsAi": "{{agentName}} non può ancora aggiornare questo widget. Il widget dice perché.",
       "invalidLook": "Questo aspetto non è tra quelli di un widget.",
       "pressInvalid": "Questo widget è cambiato nel frattempo. Riprova.",
-      "pressNotReady": "Aspetta che il widget sia pronto, poi premi di nuovo."
+      "pressNotReady": "Aspetta che il widget sia pronto, poi premi di nuovo.",
+      "allowChanged": "Quello che serve a questo widget è cambiato. Controlla di nuovo."
     }
   },
   "teamPlan": {

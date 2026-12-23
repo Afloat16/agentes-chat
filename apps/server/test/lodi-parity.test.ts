@@ -559,6 +559,7 @@ const LODI_GAPS: Record<string, string> = {
   "PATCH /widgets/:widgetId": OTHERS,
   "POST /widgets/:widgetId/change": OTHERS,
   "POST /widgets/:widgetId/refresh": OTHERS,
+  "POST /widgets/:widgetId/allow": OTHERS,
   "POST /team-templates/:templateId/use": OTHERS,
   "POST /team/channel-move": OTHERS,
   "PATCH /channels/:channelId/members/agents/:agentId": OTHERS,

@@ -77,7 +77,18 @@ export function useBoardLabels() {
  */
 export function useWidgetCardParts(
   widget: Widget,
-  { now, resolving = false, onResolve }: { now: number; resolving?: boolean; onResolve?: (() => void) | undefined },
+  {
+    now,
+    resolving = false,
+    onResolve,
+    onAllow,
+  }: {
+    now: number;
+    resolving?: boolean;
+    onResolve?: (() => void) | undefined;
+    /** Opens what "Allow" would let its agent use (`AllowWidgetDialog`), in Resolve's place when that is all it lacks. */
+    onAllow?: (() => void) | undefined;
+  },
 ) {
   const { t, i18n } = useTranslation();
   const { name, color } = useWidgetAgent(widget.agentId);
@@ -86,7 +97,7 @@ export function useWidgetCardParts(
   const shown = widgetCardStatus(widget, now);
   // An update asked now: the card works at once (a failure's Resolve too).
   const status: WidgetStatus = resolving && (shown === "ok" || shown === "failed") ? "updating" : shown;
-  const failure = useFailureSaid(widget, name, { failed: !waiting && !resolving, onResolve });
+  const failure = useFailureSaid(widget, name, { failed: !waiting && !resolving, onResolve, onAllow });
   const custom = useCustomHandlers(widget);
   return {
     name,
@@ -135,13 +146,18 @@ export function useWidgetCardParts(
  * that it needs an AI), never the reason's paragraph; the reason on hover (never built yet for the lack of an AI, that
  * it builds by itself once there is one, `useBuildOnceAi`; with no way to connect one here, who can) and in the
  * panel's history; beside the balloon, the way out: Connect while its agent has no AI (`useWidgetLacksAi`,
- * `useWidgetAiWay`), never Resolve then; else Resolve (an update asked now) for whoever may. Undefined unless it
- * failed (`failed`: not while a refresh waits or one was just asked).
+ * `useWidgetAiWay`), never Resolve then; Allow when all it lacks is this person's word on a tool (`failure.allow`);
+ * else Resolve (an update asked now) for whoever may. Undefined unless it failed (`failed`: not while a refresh waits
+ * or one was just asked).
  */
 function useFailureSaid(
   widget: Widget,
   name: string,
-  { failed, onResolve }: { failed: boolean; onResolve?: (() => void) | undefined },
+  {
+    failed,
+    onResolve,
+    onAllow,
+  }: { failed: boolean; onResolve?: (() => void) | undefined; onAllow?: (() => void) | undefined },
 ): { line: string; detail: string; action?: ReactNode } | undefined {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -154,7 +170,8 @@ function useFailureSaid(
   if (way && "locked" in way) words.push(way.locked);
   const line = t(needsAi ? "widgets.failure.saidNoAi" : "widgets.failure.said");
   const detail = words.join(" ");
-  const press = needsAi ? (way && "connect" in way ? way.connect : undefined) : onResolve;
+  const allow = !needsAi && widget.failure?.allow?.length ? onAllow : undefined;
+  const press = needsAi ? (way && "connect" in way ? way.connect : undefined) : (allow ?? onResolve);
   if (!press) return { line, detail };
   return {
     line,
@@ -168,7 +185,7 @@ function useFailureSaid(
           press();
         }}
       >
-        {needsAi ? t("noAi.action") : t("widgets.failure.resolve")}
+        {t(needsAi ? "noAi.action" : allow ? "widgets.failure.allow.action" : "widgets.failure.resolve")}
       </button>
     ),
   };

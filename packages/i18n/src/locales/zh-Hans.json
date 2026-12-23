@@ -23419,6 +23419,13 @@
     },
     "failure": {
       "resolve": "解决",
+      "allow": {
+        "action": "允许",
+        "title": "让 {{name}} 直接使用，不再询问？",
+        "body": "这个小组件会自动更新，当时没有人可以批准。允许后，{{name}} 不再为此询问，在对话中也一样。",
+        "tool": "{{app}} 中的“{{tool}}”",
+        "changes": "{{app}} 没有将其标记为只读，因此也可能更改其中的内容。"
+      },
       "said": "我没能更新这个",
       "saidNoAi": "我需要一个 AI 才能更新这个",
       "agent_reported": "{{detail}}",
@@ -23821,7 +23828,8 @@
       "needsAi": "{{agentName}} 还无法更新这个小组件。原因见小组件上的说明。",
       "invalidLook": "小组件没有这种外观。",
       "pressInvalid": "这个小组件刚刚变了。请重试。",
-      "pressNotReady": "请等小组件准备好后再按一次。"
+      "pressNotReady": "请等小组件准备好后再按一次。",
+      "allowChanged": "这个小组件需要的内容已有变化。请重新查看。"
     }
   },
   "teamPlan": {

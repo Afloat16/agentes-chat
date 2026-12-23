@@ -26083,6 +26083,19 @@ export const en = {
     },
     failure: {
       resolve: "Resolve",
+      /**
+       * In place of "Resolve" when the update was refused only because the agent needs people's permission for a
+       * connected app's tool. Pressing it opens `title` with `body`, then what it covers (`approval.always.note`).
+       */
+      allow: {
+        action: "Allow",
+        title: "Let {{name}} use this without asking?",
+        body: "This widget updates by itself, with nobody there to approve. Once you allow it, {{name}} stops asking for this, in conversations too.",
+        /** A tool and its app inside the sentence that says what is covered. */
+        tool: "“{{tool}}” in {{app}}",
+        /** The app doesn't say the tool only reads. */
+        changes: "{{app}} doesn't mark this as read-only, so it may also change things there.",
+      },
       /** A failed widget's card, in its agent's balloon on one line (the reason is on the widget's screen). */
       said: "I couldn't update this",
       saidNoAi: "I need an AI to update this",
@@ -26515,6 +26528,8 @@ export const en = {
       pressInvalid: "This widget changed meanwhile. Try again.",
       /** Pressed while its agent still builds it. */
       pressNotReady: "Wait for the widget to be ready, then press it again.",
+      /** "Allow" on a failed widget, after what it needs changed. */
+      allowChanged: "What this widget needs has changed. Check it again.",
     },
     // end of dashboards
   },

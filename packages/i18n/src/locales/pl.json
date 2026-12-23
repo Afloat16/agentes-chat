@@ -25498,6 +25498,13 @@
     },
     "failure": {
       "resolve": "Rozwiąż",
+      "allow": {
+        "action": "Zezwól",
+        "title": "Czy {{name}} może używać tego bez pytania?",
+        "body": "Ten widżet aktualizuje się sam, gdy nie ma nikogo, kto mógłby to zatwierdzić. Jeśli zezwolisz, {{name}} nie będzie już o to pytać, także w rozmowach.",
+        "tool": "„{{tool}}” w {{app}}",
+        "changes": "{{app}} nie oznacza tego jako tylko do odczytu, więc może też coś tam zmienić."
+      },
       "said": "Nie udało mi się tego zaktualizować",
       "saidNoAi": "Potrzebuję AI, żeby to zaktualizować",
       "agent_reported": "{{detail}}",
@@ -25915,7 +25922,8 @@
       "needsAi": "{{agentName}} nie może jeszcze zaktualizować tego widżetu. Widżet podaje powód.",
       "invalidLook": "Widżety nie mają takiego wyglądu.",
       "pressInvalid": "Ten widżet w międzyczasie się zmienił. Spróbuj ponownie.",
-      "pressNotReady": "Poczekaj, aż widżet będzie gotowy, i naciśnij ponownie."
+      "pressNotReady": "Poczekaj, aż widżet będzie gotowy, i naciśnij ponownie.",
+      "allowChanged": "To, czego potrzebuje ten widżet, się zmieniło. Sprawdź ponownie."
     }
   },
   "teamPlan": {

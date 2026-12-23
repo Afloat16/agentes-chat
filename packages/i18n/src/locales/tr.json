@@ -23911,6 +23911,13 @@
     },
     "failure": {
       "resolve": "Çöz",
+      "allow": {
+        "action": "İzin ver",
+        "title": "{{name}} bunu sormadan kullansın mı?",
+        "body": "Bu widget kendi kendine güncellenir, o sırada onaylayacak kimse olmaz. İzin verirseniz {{name}} bunu sohbetlerde de artık sormaz.",
+        "tool": "{{app}} içinde “{{tool}}”",
+        "changes": "{{app}} bunu salt okunur olarak işaretlemiyor, bu yüzden orada bir şeyleri değiştirebilir de."
+      },
       "said": "Bunu güncelleyemedim",
       "saidNoAi": "Bunu güncellemek için bir yapay zekaya ihtiyacım var",
       "agent_reported": "{{detail}}",
@@ -24318,7 +24325,8 @@
       "needsAi": "{{agentName}} bu widget'ı henüz güncelleyemiyor. Nedeni widget'ta yazıyor.",
       "invalidLook": "Widget'larda böyle bir görünüm yok.",
       "pressInvalid": "Bu widget bu arada değişti. Yeniden deneyin.",
-      "pressNotReady": "Widget hazır olana kadar bekleyin, sonra yeniden basın."
+      "pressNotReady": "Widget hazır olana kadar bekleyin, sonra yeniden basın.",
+      "allowChanged": "Bu widget'ın ihtiyaç duyduğu şey değişti. Yeniden kontrol edin."
     }
   },
   "teamPlan": {

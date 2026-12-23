@@ -23338,6 +23338,13 @@
     },
     "failure": {
       "resolve": "Selesaikan",
+      "allow": {
+        "action": "Izinkan",
+        "title": "Biarkan {{name}} memakai ini tanpa bertanya?",
+        "body": "Widget ini diperbarui sendiri, tanpa ada orang yang bisa menyetujui. Jika Anda mengizinkan, {{name}} tidak akan menanyakannya lagi, termasuk di percakapan.",
+        "tool": "“{{tool}}” di {{app}}",
+        "changes": "{{app}} tidak menandai ini sebagai hanya baca, jadi ini juga bisa mengubah sesuatu di sana."
+      },
       "said": "Aku tidak bisa memperbarui ini",
       "saidNoAi": "Aku butuh AI untuk memperbarui ini",
       "agent_reported": "{{detail}}",
@@ -23740,7 +23747,8 @@
       "needsAi": "{{agentName}} belum bisa memperbarui widget ini. Widget-nya menjelaskan alasannya.",
       "invalidLook": "Tampilan itu tidak ada untuk widget.",
       "pressInvalid": "Widget ini berubah sementara itu. Coba lagi.",
-      "pressNotReady": "Tunggu sampai widget siap, lalu tekan lagi."
+      "pressNotReady": "Tunggu sampai widget siap, lalu tekan lagi.",
+      "allowChanged": "Yang dibutuhkan widget ini sudah berubah. Periksa lagi."
     }
   },
   "teamPlan": {

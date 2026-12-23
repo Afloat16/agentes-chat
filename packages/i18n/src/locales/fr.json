@@ -24806,6 +24806,13 @@
     },
     "failure": {
       "resolve": "Résoudre",
+      "allow": {
+        "action": "Autoriser",
+        "title": "Laisser {{name}} utiliser ceci sans demander ?",
+        "body": "Ce widget se met à jour tout seul, sans personne pour approuver. Si vous l'autorisez, {{name}} ne le demandera plus, dans les conversations non plus.",
+        "tool": "« {{tool}} » dans {{app}}",
+        "changes": "{{app}} n'indique pas que c'est en lecture seule : cela peut donc aussi y modifier des choses."
+      },
       "said": "Je n'ai pas pu mettre ça à jour",
       "saidNoAi": "J'ai besoin d'une IA pour mettre ça à jour",
       "agent_reported": "{{detail}}",
@@ -25218,7 +25225,8 @@
       "needsAi": "{{agentName}} ne peut pas encore mettre à jour ce widget. Le widget indique pourquoi.",
       "invalidLook": "Cette apparence n'existe pas pour un widget.",
       "pressInvalid": "Ce widget a changé entre-temps. Réessayez.",
-      "pressNotReady": "Attendez que le widget soit prêt, puis appuyez à nouveau."
+      "pressNotReady": "Attendez que le widget soit prêt, puis appuyez à nouveau.",
+      "allowChanged": "Ce dont ce widget a besoin a changé. Vérifiez à nouveau."
     }
   },
   "teamPlan": {

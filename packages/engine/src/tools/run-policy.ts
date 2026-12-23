@@ -448,7 +448,7 @@ export const REFUSALS = {
     "A routine's background work doesn't start a mission's tasks or upload its files: put what you'd do in hand_off; the people decide.",
   unknownTool: "A routine's background work can't use this tool: put what you'd do in hand_off; the people decide.",
   widgetGrant:
-    'This run keeps a widget up to date with nobody here to approve anything, and this app\'s tool isn\'t marked as a read, so it runs here only once people let you use it without asking ("Aprovar sempre" on its approval card in a conversation). Read the data another way, or call update_widget with `failed`: say that this tool needs "Aprovar sempre" once, in a conversation, for the widget to update by itself.',
+    "This run keeps a widget up to date with nobody here to approve anything, and this app's tool isn't marked as a read, so it runs here only once people let you use it without asking. Read the data another way, or call update_widget with `failed`: say what you couldn't read and that someone who decides your approvals needs to allow this tool once. The widget shows them the button when it can; otherwise it is \"Aprovar sempre\" on its approval card in a conversation.",
   widgetOnly:
     "This run keeps a widget up to date: it reads (your tools' reads, the web, your browser, a command on your computer with run_code) and answers with update_widget. Nothing else here: no posting, handing off, changing or asking anyone. If you can't get the data, call update_widget with `failed`: why, in the person's words and language, and what would fix it.",
   outsideWrite:

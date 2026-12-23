@@ -58292,6 +58292,21 @@
   "widgets.failure.resolve": {
     "value": "Resolve"
   },
+  "widgets.failure.allow.action": {
+    "value": "Allow"
+  },
+  "widgets.failure.allow.title": {
+    "value": "Let {{name}} use this without asking?"
+  },
+  "widgets.failure.allow.body": {
+    "value": "This widget updates by itself, with nobody there to approve. Once you allow it, {{name}} stops asking for this, in conversations too."
+  },
+  "widgets.failure.allow.tool": {
+    "value": "“{{tool}}” in {{app}}"
+  },
+  "widgets.failure.allow.changes": {
+    "value": "{{app}} doesn't mark this as read-only, so it may also change things there."
+  },
   "widgets.failure.said": {
     "value": "I couldn't update this"
   },
@@ -59323,6 +59338,9 @@
   },
   "dashboards.errors.pressNotReady": {
     "value": "Wait for the widget to be ready, then press it again."
+  },
+  "dashboards.errors.allowChanged": {
+    "value": "What this widget needs has changed. Check it again."
   },
   "teamPlan.start.templates": {
     "value": "See team templates"
