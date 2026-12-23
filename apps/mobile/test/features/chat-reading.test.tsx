@@ -334,6 +334,25 @@ describe("opening", () => {
     expect([lines(), chatList.moves, shown()]).toEqual([[], [], 1]);
   });
 
+  test("the round button from far up lands a screen above the end and glides only that; a drag meanwhile wins", async () => {
+    const far = () => void Object.assign(chatList, { gap: 5000 });
+    const pressed = async (landed = () => {}) => {
+      await openChat({ state: unread(), over: <Before set={far} /> });
+      await act(async () => {
+        tell("reduceMotionChanged", false);
+        chatList.props.onScroll({ nativeEvent: {} });
+      });
+      chatList.moves.splice(0);
+      watchMoves(landed);
+      await press(/^Go to the latest messages/);
+      await pass();
+      return chatList.moves.map(({ to, animated }) => [to, animated]);
+    };
+    const jump = ["offset", false];
+    expect(await pressed()).toEqual([jump, ["end", true]]);
+    expect(await pressed(() => chatList.props.onScrollBeginDrag())).toEqual([jump]);
+  });
+
   test("at its latest for who chose that: no line, and nothing goes to one", async () => {
     await openChat({ state: withChatPrefs(unread(), { openAt: "latest" }) });
     await pass();
@@ -493,10 +512,16 @@ describe("a message gone to that isn't among those here", () => {
         return { ...page, threads: [{ ...page.threads[0], id, channelId: ENG_ID, lastMessage: last } as never] };
       };
     };
+    const hidden = { id: "m-hidden", meta: { notice: { kind: "work_check_in", text: "still on it" } } };
+    state.messages.push(message(hidden));
     await openChat({ state, server: (api) => server(api, "m-hidden") });
     await pass(150);
     expect(chatList.moves.at(-1)?.to).toBe("end");
     expect(words()).not.toMatch(GONE);
+    // One older than the latest page is not gone to: the conversation stays at its end.
+    await openChat({ state, server: (api) => server(api, "m-weeks-old") });
+    await pass(150);
+    expect(chatList.moves).toEqual([]);
     // One that is drawn comes into view.
     await openChat({ state, server: (api) => server(api, "m-1") });
     await pass(150);

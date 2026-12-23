@@ -545,9 +545,10 @@ describe("a DM opened with an unread reply under a root it never draws", () => {
       return messages(orgId, channelId, options);
     };
     await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, { api });
-    await waitFor(() => expect(asked && around).toBe(true), { timeout: 4000 });
+    await waitFor(() => expect(asked).toBe(true), { timeout: 4000 });
     await settle(10);
-    // Back at the end it opened at, not left in the page read around a root that never shows.
+    // The root is older than the latest page: no page is read around it, and the conversation stays at its end.
+    expect(around).toBe(false);
     expect(document.querySelector(`[data-message-id="${after.at(-1)?.id}"]`)).not.toBeNull();
     expect(document.body.textContent).not.toContain(missing);
   });

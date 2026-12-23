@@ -1,3 +1,4 @@
+import { leapsToEnd } from "@agenteschat/client/lib/chat";
 import { opensAtLastRead } from "@agenteschat/client/lib/chat-look";
 import { useConversationWaits } from "@agenteschat/client/lib/conversation-waits";
 import { visibleRequestIds } from "@agenteschat/client/lib/long-work";
@@ -238,7 +239,21 @@ export function useFollowEnd({
     setReadHold(false);
     setAtEnd(true);
     if (movement.animated) setGlide((n) => n + 1);
-    afterLayout(aimed, () => void listRef.current?.scrollToEnd(movement));
+    afterLayout(aimed, () => {
+      const list = listRef.current;
+      const state = list?.getState();
+      const target = aimed.current;
+      // Far up, a glide would run through every row in the way, each drawn and measured as it passes: it lands a
+      // screen above the end first, and only that screen glides.
+      if (list && state && movement.animated && leapsToEnd(state.distanceFromEnd, state.scrollLength))
+        void list
+          .scrollToOffset({ offset: state.scroll + state.distanceFromEnd - state.scrollLength, animated: false })
+          // The promise also settles when the scroll is cancelled or replaced: a drag or another jump since wins.
+          .then(() => {
+            if (aimed.current === target) void list.scrollToEnd(movement);
+          });
+      else void list?.scrollToEnd(movement);
+    });
   }, [letGo, gap, toLatest, movement]);
 
   // "Ver" on the requests' line: the list goes to the request and stays there. It stops following the end, as
