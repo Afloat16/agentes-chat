@@ -1903,6 +1903,7 @@
       "fine_other": "Agents illimités et jusqu'à {{count}} personnes. Résiliable en un clic.",
       "finePersonal": "Agents illimités, rien que pour vous. Résiliable en un clic.",
       "fineAny": "Agents illimités. Résiliable en un clic.",
+      "ai": "L'abonnement, c'est l'ordinateur des agents. L'IA est la vôtre : Claude, ChatGPT ou une clé API, juste après.",
       "later": "Pas maintenant",
       "subscribe": "Souscrire l'abonnement {{name}}",
       "subscribeAny": "Souscrire l'abonnement"
@@ -3404,6 +3405,7 @@
     },
     "label": "votre bras droit",
     "labelCapitalized": "Votre bras droit",
+    "dmLine": "{{label}} · agit avec vos accès, ne retient que votre conversation",
     "unusable": {
       "title": "Ne peut pas penser pour {{name}} pour l'instant",
       "computerOnly": "Connecté sur {{computer}} uniquement. {{name}} pense avec un forfait connecté en tant que compte.",
@@ -3413,6 +3415,7 @@
     },
     "intro": {
       "greeting": "Bonjour, je suis {{name}}. Je monte l’équipe avec vous.",
+      "who": "Je suis votre bras droit : j'agis avec vos accès et je ne retiens que notre conversation.",
       "greetingPersonal": "Bonjour, je suis {{name}}. Je mets en place vos agents avec vous.",
       "heldLead": "Choisissez ce que fait votre entreprise et l'équipe apparaît ici. Les agents se mettent au travail dès que le workspace a un abonnement agentes.chat.",
       "heldLeadPersonal": "Choisissez les domaines où vous voulez de l'aide et vos agents apparaissent ici. Ils se mettent au travail dès que vous avez un abonnement agentes.chat.",
@@ -3456,7 +3459,8 @@
     },
     "settings": {
       "name": "Nom et apparence",
-      "nameHelp": "Dans la barre latérale, il apparaît toujours comme « {{label}} ».",
+      "nameHelp": "Son nom et son @ ne changent pas, pour que tout le monde le joigne de la même façon dans l'app et dans les chats liés.",
+      "nameHelp_female": "Son nom et son @ ne changent pas, pour que tout le monde la joigne de la même façon dans l'app et dans les chats liés.",
       "changeLook": "Changer l’apparence",
       "budget": "Budget mensuel",
       "perMonth": "/mois",
@@ -5028,6 +5032,7 @@
     "addSearch": "Rechercher des personnes ou des agents",
     "addEmpty": "Personne hors du canal ne correspond à « {{q}} ».",
     "addEveryone": "Tout le monde dans {{org}} est déjà dans #{{channel}}.",
+    "rightHand": "Inutile de l'ajouter : @{{handle}} le joint ici, et il agit pour qui l'a demandé.",
     "addConfirm_one": "Ajouter {{count}}",
     "addConfirm_many": "Ajouter {{count}}",
     "addConfirm_other": "Ajouter {{count}}",
@@ -15141,6 +15146,13 @@
     "closed": "{{title}} · fermé",
     "reopen": "Afficher à nouveau",
     "answeredBy": "{{name}} a choisi",
+    "receipt_one": "Vous avez répondu à {{count}} question",
+    "receipt_many": "Vous avez répondu à {{count}} questions",
+    "receipt_other": "Vous avez répondu à {{count}} questions",
+    "receiptBy_one": "{{name}} a répondu à {{count}} question",
+    "receiptBy_many": "{{name}} a répondu à {{count}} questions",
+    "receiptBy_other": "{{name}} a répondu à {{count}} questions",
+    "fold": "Replier",
     "failed": "Votre choix n'a pas été envoyé. Réessayez.",
     "tooLongFix": "Raccourcissez la réponse.",
     "recommended": "Recommandée",
@@ -19019,6 +19031,7 @@
     "rightHand": {
       "permanent": "Le bras droit fait partie de l'espace de travail et reste hors des canaux. Une @mention le joint dans n'importe lequel.",
       "computer": "Chaque personne choisit où travaille son propre bras droit, sous Ordinateur sur sa page.",
+      "name": "Le bras droit garde son nom et son @, pour que tout le monde le joigne de la même façon dans l'app et dans les chats liés.",
       "updateApp": "Cette application est trop ancienne pour appliquer cette carte. Mettez-la à jour ou faites le changement dans les Paramètres.",
       "nobodyNew": "Toutes les personnes de cette carte sont déjà là ou déjà invitées. Ignorez la carte ou renvoyez une invitation dans Membres et invitations."
     },

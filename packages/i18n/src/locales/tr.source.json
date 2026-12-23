@@ -4449,6 +4449,9 @@
   "onboarding.hire.fineAny": {
     "value": "Unlimited agents. Cancel in one click."
   },
+  "onboarding.hire.ai": {
+    "value": "The plan is the agents' computer. The AI is yours: Claude, ChatGPT or an API key, right after."
+  },
   "onboarding.hire.later": {
     "value": "Not now"
   },
@@ -8028,6 +8031,9 @@
   "rightHand.labelCapitalized": {
     "value": "Your right hand"
   },
+  "rightHand.dmLine": {
+    "value": "{{label}} · acts with your access, remembers only your chat"
+  },
   "rightHand.unusable.title": {
     "value": "Can't think for {{name}} now"
   },
@@ -8045,6 +8051,9 @@
   },
   "rightHand.intro.greeting": {
     "value": "Hi, I'm {{name}}. I'll build the team with you."
+  },
+  "rightHand.intro.who": {
+    "value": "I'm your right hand: I act with your access and remember only our chat."
   },
   "rightHand.intro.greetingPersonal": {
     "value": "Hi, I'm {{name}}. I'll set up your agents with you."
@@ -8140,7 +8149,7 @@
     "value": "Name and look"
   },
   "rightHand.settings.nameHelp": {
-    "value": "In the sidebar it always shows as “{{label}}”."
+    "value": "Its name and @ stay the same, so everyone reaches it the same way in the app and in linked chats."
   },
   "rightHand.settings.changeLook": {
     "value": "Change look"
@@ -11894,6 +11903,9 @@
   },
   "channelMembers.addEveryone": {
     "value": "Everyone in {{org}} is already in #{{channel}}."
+  },
+  "channelMembers.rightHand": {
+    "value": "No need to add it: @{{handle}} reaches it here, and it acts for whoever asked."
   },
   "channelMembers.addConfirm": {
     "value": {
@@ -35497,6 +35509,21 @@
   "choices.answeredBy": {
     "value": "{{name}} picked"
   },
+  "choices.receipt": {
+    "value": {
+      "one": "You answered {{count}} question",
+      "other": "You answered {{count}} questions"
+    }
+  },
+  "choices.receiptBy": {
+    "value": {
+      "one": "{{name}} answered {{count}} question",
+      "other": "{{name}} answered {{count}} questions"
+    }
+  },
+  "choices.fold": {
+    "value": "Fold"
+  },
   "choices.failed": {
     "value": "Your pick didn't go through. Try again."
   },
@@ -44887,6 +44914,9 @@
   },
   "errors.rightHand.computer": {
     "value": "Each person picks where their own right hand works, under Computer on its page."
+  },
+  "errors.rightHand.name": {
+    "value": "The right hand keeps its name and @, so everyone reaches it the same way in the app and in linked chats."
   },
   "errors.rightHand.updateApp": {
     "value": "This app is too old to apply this card. Update it, or make the change in Settings."

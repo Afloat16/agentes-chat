@@ -759,6 +759,17 @@ export function QuestionCard({ question, asker, why }: { question: AgentQuestion
   if (q.status === "answered") {
     const who = q.answeredByUserId && q.answeredByUserId !== meId ? dir.memberById.get(q.answeredByUserId)?.name : null;
     const said = markName(breaksAfterSlashes(q.answer ?? ""));
+    const words = q.withdrawn
+      ? t("question.withdrawn", agentGrammar(dir.anyAgent(q.agentId)?.name ?? t("channel.unknownAgent")))
+      : q.dismissed
+        ? who
+          ? t("question.dismissed", { name: who })
+          : t("question.dismissedByYou")
+        : q.answer === null
+          ? t(ended ? "mobile.chat.question.taken" : "mobile.chat.question.closed")
+          : who
+            ? t("mobile.chat.question.answered", { name: who, answer: said })
+            : t("mobile.chat.question.answeredByYou", { answer: said });
     return (
       <AskCard
         id={q.id}
@@ -768,19 +779,11 @@ export function QuestionCard({ question, asker, why }: { question: AgentQuestion
         lead={q.text}
         answer={{
           done: q.answer !== null && !q.withdrawn && !q.dismissed,
-          words: q.withdrawn
-            ? t("question.withdrawn", agentGrammar(dir.anyAgent(q.agentId)?.name ?? t("channel.unknownAgent")))
-            : q.dismissed
-              ? who
-                ? t("question.dismissed", { name: who })
-                : t("question.dismissedByYou")
-              : q.answer === null
-                ? t(ended ? "mobile.chat.question.taken" : "mobile.chat.question.closed")
-                : who
-                  ? t("mobile.chat.question.answered", { name: who, answer: said })
-                  : t("mobile.chat.question.answeredByYou", { answer: said }),
+          words,
           time: q.answeredAt ? whenAt(t, i18n.language, q.answeredAt) : undefined,
         }}
+        // In a conversation it folds to how it ended, as the web's.
+        receipt={words}
       />
     );
   }

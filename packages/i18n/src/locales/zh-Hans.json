@@ -1761,6 +1761,7 @@
       "fine_other": "智能体不限数量，最多 {{count}} 人。一键取消。",
       "finePersonal": "智能体不限数量，只给你一个人用。一键取消。",
       "fineAny": "智能体不限数量。一键取消。",
+      "ai": "套餐是智能体的电脑。AI 用你自己的：Claude、ChatGPT 或 API 密钥，下一步就连接。",
       "later": "暂时不用",
       "subscribe": "订阅 {{name}} 套餐",
       "subscribeAny": "订阅套餐"
@@ -3127,6 +3128,7 @@
     },
     "label": "你的得力助手",
     "labelCapitalized": "你的得力助手",
+    "dmLine": "{{label}} · 以你的权限做事，只记得你的聊天",
     "unusable": {
       "title": "现在无法替{{name}}思考",
       "computerOnly": "仅在{{computer}}上登录。{{name}}使用以账号登录的套餐思考。",
@@ -3136,6 +3138,7 @@
     },
     "intro": {
       "greeting": "你好，我是 {{name}}。我和你一起组建团队。",
+      "who": "我是你的得力助手：我以你的权限做事，只记得我们的聊天。",
       "greetingPersonal": "你好，我是 {{name}}。我和你一起准备你的智能体。",
       "heldLead": "选择你的公司业务，团队就会出现在这里。工作区有 agentes.chat 套餐后，智能体就会开始工作。",
       "heldLeadPersonal": "选择你想要帮忙的事，你的智能体就会出现在这里。有了 agentes.chat 套餐后，它们就会开始工作。",
@@ -3179,7 +3182,7 @@
     },
     "settings": {
       "name": "名称和外观",
-      "nameHelp": "在侧边栏里它总是显示为“{{label}}”。",
+      "nameHelp": "它的名字和 @ 保持不变，这样每个人在应用和已关联的聊天中都能用同样的方式找到它。",
       "changeLook": "更换外观",
       "budget": "每月预算",
       "perMonth": "/月",
@@ -4673,6 +4676,7 @@
     "addSearch": "搜索成员或智能体",
     "addEmpty": "频道外没有人匹配“{{q}}”。",
     "addEveryone": "{{org}} 的所有人都已在 #{{channel}} 中。",
+    "rightHand": "无需添加：在这里 @{{handle}} 就能叫到它，它会为提出请求的人做事。",
     "addConfirm_other": "添加 {{count}} 个",
     "actions": "{{name}} 的选项",
     "remove": "从频道中移除",
@@ -14097,6 +14101,9 @@
     "closed": "{{title}} · 已关闭",
     "reopen": "再次显示",
     "answeredBy": "{{name}} 已选择",
+    "receipt_other": "你回答了 {{count}} 个问题",
+    "receiptBy_other": "{{name}} 回答了 {{count}} 个问题",
+    "fold": "收起",
     "failed": "你的选择没有发送成功。请重试。",
     "tooLongFix": "请缩短回答。",
     "recommended": "推荐",
@@ -17833,6 +17840,7 @@
     "rightHand": {
       "permanent": "得力助手属于整个工作区，不加入频道。在任何频道 @提及它即可叫到它。",
       "computer": "每个人在得力助手页面的“电脑”中，自己选择它在哪里工作。",
+      "name": "得力助手的名字和 @ 保持不变，这样每个人在应用和已关联的聊天中都能用同样的方式找到它。",
       "updateApp": "此应用版本太旧，无法应用这张卡片。请更新应用，或在设置中进行更改。",
       "nobodyNew": "这张卡片上的人都已加入或已收到邀请。请放弃这张卡片，或在“成员和邀请”中重新发送邀请。"
     },

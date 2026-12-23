@@ -112,6 +112,7 @@ import {
   CHAT_TEXT_MAX_SCALE,
   chatQuietOf,
   chatTitleOf,
+  foldsToReceipt,
   lineStops,
   markedParts,
   parseInline,
@@ -596,6 +597,7 @@ export function AskCard({
   close,
   foot,
   answer,
+  receipt,
   marked = Boolean(well?.tile),
   ended: over = false,
 }: {
@@ -645,6 +647,11 @@ export function AskCard({
   foot?: ReactNode;
   /** Decided: said in place of `foot`; `body` is then what stays to read. */
   answer?: AskAnswer | null | undefined;
+  /**
+   * Decided, in a conversation: the card folds to this one line, `answer`'s time after it, and a tap opens it whole
+   * with a chevron at its first line's end that folds it back, as the web's.
+   */
+  receipt?: string;
   /** What it shows leads with a mark or a face (`well.tile`, or the rows in `body`): how it ended keeps their column. */
   marked?: boolean;
   /** Decided with nothing to say at the foot (a card of several requests: each says how it ended, and when). */
@@ -677,6 +684,9 @@ export function AskCard({
     else setOpen((o) => !o);
   };
   const ended = over || Boolean(answer);
+  // Until this reader opens it, in this mount.
+  const receipted = foldsToReceipt(receipt, answer, inRow);
+  const [unfolded, setUnfolded] = useState(false);
   const dockedHere = useDockedHere(store, dockIds ?? [id], !inDock && !ended && store !== null);
   const dock = useDockState(inDock ? store : null);
   const folded = inDock && dock.folded;
@@ -769,7 +779,19 @@ export function AskCard({
   // ── In a conversation: the title line, then what is under it ──
   const quiet = [styles.quietWords, { color: c.muted }];
   const chevron = see ? <IconButton icon="right" small label={see.label} onPress={see.onPress} /> : null;
-  const shut = close ? <IconButton icon="x" small label={close.label} onPress={close.onPress} /> : null;
+  const shut = receipted ? (
+    <IconButton
+      icon="down"
+      small
+      label={t("choices.fold")}
+      onPress={() => {
+        tapHaptic();
+        setUnfolded(false);
+      }}
+    />
+  ) : close ? (
+    <IconButton icon="x" small label={close.label} onPress={close.onPress} />
+  ) : null;
   const titleLine =
     inRow && (titleWords || leadTitles || chevron || shut) ? (
       <View style={styles.titleLine}>
@@ -916,6 +938,41 @@ export function AskCard({
     </Animated.View>
   );
   if (dockedHere && store) return <AskStub store={store} ids={dockIds ?? [id]} />;
+  if (receipted && !unfolded && answer && receipt)
+    return (
+      <View ref={slot} collapsable={false} style={ownTop}>
+        {frame.face}
+        <Animated.View entering={entering} style={[styles.card, frame.style]}>
+          <Pressable
+            onPress={() => {
+              tapHaptic();
+              setUnfolded(true);
+            }}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: false }}
+            style={({ pressed }) => [
+              styles.clip,
+              styles.receipt,
+              cardCorners,
+              edges ? { paddingHorizontal: edges.x } : null,
+              pressed && styles.pressed,
+            ]}
+          >
+            <View style={styles.grow}>
+              <AskResult
+                answer={{
+                  done: answer.done,
+                  words: receipt,
+                  time: answer.time,
+                  ...(answer.refused ? { refused: true } : {}),
+                }}
+              />
+            </View>
+            <Icon name="right" size={16} color={c.faint} />
+          </Pressable>
+        </Animated.View>
+      </View>
+    );
   const scrolled = (
     <>
       {top}
@@ -1709,6 +1766,8 @@ const styles = StyleSheet.create({
   // No mark: the details and "See …" from the card's edge, as the title.
   untiled: { marginLeft: 0 },
   pressed: { opacity: 0.7 },
+  // An answered card folded to its one line: the line and its chevron, 12 over and under it.
+  receipt: { flexDirection: "row", alignItems: "center", gap: SPACE[2], paddingVertical: 12 },
   docked: { borderRadius: 0, borderTopLeftRadius: 0, flexShrink: 1 },
   // In the dock, every view from the tray down to its words gives way, so only the words scroll.
   dockFit: { flexShrink: 1, minHeight: 0 },

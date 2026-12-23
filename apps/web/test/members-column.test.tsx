@@ -611,7 +611,7 @@ describe("Adicionar pessoa ou agente at the bottom", () => {
     expect(screen().queryByRole("dialog", { name: /^#eng/ })).toBeNull();
   });
 
-  test("never offers the right hand: it is in no channel", async () => {
+  test("never offers the right hand to tick: its fixed row says a mention reaches it", async () => {
     widthIs(DESKTOP_QUERY);
     const state = withRightHand(seedState());
     state.agents.push({
@@ -626,8 +626,18 @@ describe("Adicionar pessoa ou agente at the bottom", () => {
     );
     await settle(4);
     const add = screen().getByRole("dialog", { name: "Adicionar a #eng" });
-    expect(within(add).queryByText("Lodi")).toBeNull();
+    const fixed = add.querySelector(".scope-row--fixed") as HTMLElement;
+    expect(fixed.textContent).toBe("LodiNão precisa adicionar: @lodi chama aqui, agindo por quem pediu.");
+    expect(fixed.querySelector("input, button, [role=checkbox]")).toBeNull();
     expect(within(add).getByText("Theo")).toBeTruthy();
+    // A search that doesn't name it leaves it out.
+    await act(async () =>
+      fireEvent.change(within(add).getByRole("searchbox", { name: "Buscar pessoa ou agente" }), {
+        target: { value: "theo" },
+      }),
+    );
+    await settle(2);
+    expect(add.querySelector(".scope-row--fixed")).toBeNull();
   });
 
   test("the phone's sheet has it too, and it closes the sheet", async () => {

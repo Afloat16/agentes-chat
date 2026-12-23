@@ -957,6 +957,51 @@ html:not([data-pointer]) .rq__choice:focus-visible {
 .rq--titled .rq__result[data-tone] > .rq__result-line {
   color: var(--muted);
 }
+/*
+ * An answered card folded to one line in a conversation (`receipt`): the whole line is its button, how it ended and
+ * when in the outcome's quiet tone, the chevron at its end 8 from the card's edge, as the title line's.
+ */
+.rq--receipt {
+  padding: 0;
+}
+.rq__receipt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--control-h-md);
+  margin: 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--rq-x);
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--muted);
+  text-align: start;
+  cursor: pointer;
+}
+.rq__receipt:hover {
+  background: var(--plate);
+}
+html:not([data-pointer]) .rq__receipt:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.rq__receipt-words {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rq__receipt .rq__answer {
+  font-weight: inherit;
+  color: var(--ink);
+}
+.rq__receipt-chev {
+  flex: none;
+  color: var(--muted);
+}
 /* When, with its dot, is one fact: "· 14 Oct" never splits across lines. */
 .rq__result-time {
   font-variant-numeric: tabular-nums;

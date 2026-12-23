@@ -1902,6 +1902,7 @@
       "fine_other": "Agentes ilimitados y hasta {{count}} personas. Cancela con un clic.",
       "finePersonal": "Agentes ilimitados, solo para ti. Cancela con un clic.",
       "fineAny": "Agentes ilimitados. Cancela con un clic.",
+      "ai": "El plan es la computadora de los agentes. La IA es tuya: Claude, ChatGPT o una clave de API, justo después.",
       "later": "Ahora no",
       "subscribe": "Suscribirse al plan {{name}}",
       "subscribeAny": "Suscribirse al plan"
@@ -3399,6 +3400,7 @@
     },
     "label": "tu mano derecha",
     "labelCapitalized": "Tu mano derecha",
+    "dmLine": "{{label}} · actúa con tus accesos, solo recuerda tu chat",
     "unusable": {
       "title": "No puede pensar por {{name}} ahora",
       "computerOnly": "Conectado solo en {{computer}}. {{name}} piensa con un plan conectado como cuenta.",
@@ -3408,6 +3410,7 @@
     },
     "intro": {
       "greeting": "Hola, soy {{name}}. Armo el equipo contigo.",
+      "who": "Soy tu mano derecha: actúo con tus accesos y solo recuerdo nuestro chat.",
       "greetingPersonal": "Hola, soy {{name}}. Armo tus agentes contigo.",
       "heldLead": "Elige a qué se dedica tu empresa y el equipo aparece aquí. Los agentes empiezan a trabajar cuando el workspace tenga un plan de agentes.chat.",
       "heldLeadPersonal": "Elige en qué quieres ayuda y tus agentes aparecen aquí. Empiezan a trabajar cuando tengas un plan de agentes.chat.",
@@ -3451,7 +3454,8 @@
     },
     "settings": {
       "name": "Nombre y aspecto",
-      "nameHelp": "En la barra lateral siempre aparece como “{{label}}”.",
+      "nameHelp": "Su nombre y su @ no cambian, para que todos lo encuentren igual en la app y en los chats vinculados.",
+      "nameHelp_female": "Su nombre y su @ no cambian, para que todos la encuentren igual en la app y en los chats vinculados.",
       "changeLook": "Cambiar aspecto",
       "budget": "Presupuesto mensual",
       "perMonth": "/mes",
@@ -5023,6 +5027,7 @@
     "addSearch": "Buscar personas o agentes",
     "addEmpty": "Nadie fuera del canal coincide con “{{q}}”.",
     "addEveryone": "Todos en {{org}} ya están en #{{channel}}.",
+    "rightHand": "No hace falta añadir: menciona aquí a @{{handle}} y actúa por quien lo pidió.",
     "addConfirm_one": "Agregar {{count}}",
     "addConfirm_many": "Agregar {{count}}",
     "addConfirm_other": "Agregar {{count}}",
@@ -15066,6 +15071,13 @@
     "closed": "{{title}} · cerrado",
     "reopen": "Mostrar de nuevo",
     "answeredBy": "{{name}} eligió",
+    "receipt_one": "Respondiste {{count}} pregunta",
+    "receipt_many": "Respondiste {{count}} preguntas",
+    "receipt_other": "Respondiste {{count}} preguntas",
+    "receiptBy_one": "{{name}} respondió {{count}} pregunta",
+    "receiptBy_many": "{{name}} respondió {{count}} preguntas",
+    "receiptBy_other": "{{name}} respondió {{count}} preguntas",
+    "fold": "Contraer",
     "failed": "Tu elección no se envió. Inténtalo de nuevo.",
     "tooLongFix": "Acorta la respuesta.",
     "recommended": "Recomendada",
@@ -18944,6 +18956,7 @@
     "rightHand": {
       "permanent": "La mano derecha forma parte del espacio de trabajo y queda fuera de los canales. Una @mención la llama en cualquiera de ellos.",
       "computer": "Cada persona elige dónde trabaja su propia mano derecha, en Computadora en su página.",
+      "name": "La mano derecha mantiene su nombre y su @, para que todos la encuentren igual en la app y en los chats vinculados.",
       "updateApp": "Esta app es demasiado antigua para aplicar esta tarjeta. Actualízala o haz el cambio en Configuración.",
       "nobodyNew": "Todas las personas de esta tarjeta ya están aquí o ya tienen invitación. Descarta la tarjeta o reenvía una invitación en Miembros e invitaciones."
     },

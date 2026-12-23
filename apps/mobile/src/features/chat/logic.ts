@@ -1173,6 +1173,11 @@ export function askTitleOf(card: {
   return card.headless ? null : "kind";
 }
 
+/** Answered in a conversation, a card with a receipt shows only it until opened; in the dock or a sheet it stays whole. */
+export function foldsToReceipt(receipt: unknown, answer: unknown, inRow: boolean) {
+  return Boolean(receipt && answer && inRow);
+}
+
 /** Keep the complete reason with an approval's decision, even when its sheet can show more. */
 export function askReasonLines(kind: AskKind, ended: boolean, inRow: boolean, hasDetails: boolean) {
   if (kind === "approval" && !ended) return undefined;

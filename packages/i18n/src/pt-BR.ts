@@ -1969,6 +1969,7 @@ export const ptBR = {
       fine_other: "Agentes sem limite e até {{count}} pessoas. Cancele em um clique.",
       finePersonal: "Agentes sem limite, só para você. Cancele em um clique.",
       fineAny: "Agentes sem limite. Cancele em um clique.",
+      ai: "O plano é o computador dos agentes. A IA é sua: Claude, ChatGPT ou uma chave de API, logo depois.",
       later: "Agora não",
       subscribe: "Assinar o plano {{name}}",
       subscribeAny: "Assinar o plano",
@@ -3468,6 +3469,7 @@ export const ptBR = {
     },
     label: "seu braço direito",
     labelCapitalized: "Seu braço direito",
+    dmLine: "{{label}} · age com os seus acessos, só lembra da sua conversa",
     unusable: {
       title: "Não pensa pelo {{name}} agora",
       title_female: "Não pensa pela {{name}} agora",
@@ -3481,6 +3483,7 @@ export const ptBR = {
     intro: {
       greeting: "Oi, eu sou o {{name}}. Monto o time com você.",
       greeting_female: "Oi, eu sou a {{name}}. Monto o time com você.",
+      who: "Sou seu braço direito: ajo com os seus acessos e só lembro da nossa conversa.",
       greetingPersonal: "Oi, eu sou o {{name}}. Monto os seus agentes com você.",
       greetingPersonal_female: "Oi, eu sou a {{name}}. Monto os seus agentes com você.",
       heldLead:
@@ -3531,8 +3534,9 @@ export const ptBR = {
     },
     settings: {
       name: "Nome e visual",
-      nameHelp: "Na barra lateral ele aparece sempre como “{{label}}”.",
-      nameHelp_female: "Na barra lateral ela aparece sempre como “{{label}}”.",
+      nameHelp: "O nome e o @ dele não mudam, para todo mundo chamar ele do mesmo jeito no app e nos chats conectados.",
+      nameHelp_female:
+        "O nome e o @ dela não mudam, para todo mundo chamar ela do mesmo jeito no app e nos chats conectados.",
       changeLook: "Mudar visual",
       budget: "Orçamento mensal",
       perMonth: "/mês",
@@ -5290,6 +5294,7 @@ export const ptBR = {
     addSearch: "Buscar pessoa ou agente",
     addEmpty: "Ninguém fora do canal com “{{q}}”.",
     addEveryone: "Todo mundo da {{org}} já está em #{{channel}}.",
+    rightHand: "Não precisa adicionar: @{{handle}} chama aqui, agindo por quem pediu.",
     addConfirm_one: "Adicionar {{count}}",
     addConfirm_other: "Adicionar {{count}}",
     actions: "Opções de {{name}}",
@@ -15592,6 +15597,11 @@ export const ptBR = {
     closed: "{{title}} · fechado",
     reopen: "Mostrar de novo",
     answeredBy: "{{name}} escolheu",
+    receipt_one: "Você respondeu {{count}} pergunta",
+    receipt_other: "Você respondeu {{count}} perguntas",
+    receiptBy_one: "{{name}} respondeu {{count}} pergunta",
+    receiptBy_other: "{{name}} respondeu {{count}} perguntas",
+    fold: "Recolher",
     failed: "Não deu para mandar sua escolha. Tente de novo.",
     /** After the message's size and limit, when a written answer makes the reply too long. */
     tooLongFix: "Encurte a resposta.",
@@ -19264,6 +19274,7 @@ export const ptBR = {
       permanent:
         "O braço direito faz parte do workspace e fica fora dos canais. Uma @menção o chama em qualquer um deles.",
       computer: "Cada pessoa escolhe onde o seu braço direito trabalha, em Computador na página dele.",
+      name: "O braço direito mantém o nome e o @, para todo mundo o encontrar do mesmo jeito no app e nos chats conectados.",
       updateApp: "Este app é antigo demais para aplicar este card. Atualize o app ou faça a mudança nas Configurações.",
       nobodyNew:
         "Todo mundo deste card já está aqui ou já foi convidado. Descarte o card ou reenvie um convite em Membros e convites.",

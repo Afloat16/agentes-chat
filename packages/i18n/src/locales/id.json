@@ -1761,6 +1761,7 @@
       "fine_other": "Agen tanpa batas dan hingga {{count}} orang. Batalkan dengan satu klik.",
       "finePersonal": "Agen tanpa batas, hanya untukmu. Batalkan dengan satu klik.",
       "fineAny": "Agen tanpa batas. Batalkan dengan satu klik.",
+      "ai": "Paket ini adalah komputer para agen. AI-nya milik Anda: Claude, ChatGPT, atau kunci API, tepat sesudahnya.",
       "later": "Nanti saja",
       "subscribe": "Langganan paket {{name}}",
       "subscribeAny": "Langganan paket"
@@ -3128,6 +3129,7 @@
     },
     "label": "tangan kanan Anda",
     "labelCapitalized": "Tangan kanan Anda",
+    "dmLine": "{{label}} · bertindak dengan akses Anda, hanya mengingat chat Anda",
     "unusable": {
       "title": "Tidak bisa berpikir untuk {{name}} sekarang",
       "computerOnly": "Hanya masuk di {{computer}}. {{name}} berpikir dengan paket yang masuk sebagai akun.",
@@ -3137,6 +3139,7 @@
     },
     "intro": {
       "greeting": "Halo, saya {{name}}. Saya menyusun tim bersama Anda.",
+      "who": "Saya tangan kanan Anda: saya bertindak dengan akses Anda dan hanya mengingat chat kita.",
       "greetingPersonal": "Halo, saya {{name}}. Saya akan menyiapkan agen-agenmu bersama kamu.",
       "heldLead": "Pilih bidang usahamu dan timnya muncul di sini. Agen mulai bekerja setelah workspace punya paket agentes.chat.",
       "heldLeadPersonal": "Pilih hal yang ingin dibantu, lalu agenmu muncul di sini. Mereka mulai bekerja setelah kamu punya paket agentes.chat.",
@@ -3180,7 +3183,7 @@
     },
     "settings": {
       "name": "Nama dan tampilan",
-      "nameHelp": "Di bilah samping selalu tampil sebagai “{{label}}”.",
+      "nameHelp": "Nama dan @-nya tetap sama, agar semua orang menjangkaunya dengan cara yang sama di aplikasi dan di chat yang terhubung.",
       "changeLook": "Ubah tampilan",
       "budget": "Anggaran bulanan",
       "perMonth": "/bulan",
@@ -4691,6 +4694,7 @@
     "addSearch": "Cari orang atau agen",
     "addEmpty": "Tidak ada yang di luar kanal cocok dengan “{{q}}”.",
     "addEveryone": "Semua orang di {{org}} sudah ada di #{{channel}}.",
+    "rightHand": "Tidak perlu ditambahkan: @{{handle}} menjangkaunya di sini, dan ia bertindak untuk siapa pun yang meminta.",
     "addConfirm_other": "Tambahkan {{count}}",
     "actions": "Opsi untuk {{name}}",
     "remove": "Hapus dari kanal",
@@ -14081,6 +14085,9 @@
     "closed": "{{title}} · ditutup",
     "reopen": "Tampilkan lagi",
     "answeredBy": "{{name}} memilih",
+    "receipt_other": "Anda menjawab {{count}} pertanyaan",
+    "receiptBy_other": "{{name}} menjawab {{count}} pertanyaan",
+    "fold": "Ciutkan",
     "failed": "Pilihanmu tidak terkirim. Coba lagi.",
     "tooLongFix": "Persingkat jawabannya.",
     "recommended": "Disarankan",
@@ -17821,6 +17828,7 @@
     "rightHand": {
       "permanent": "Tangan kanan adalah bagian dari ruang kerja dan tetap di luar kanal. Sebuah @sebutan menjangkaunya di kanal mana pun.",
       "computer": "Setiap orang memilih tempat tangan kanannya sendiri bekerja, di Komputer pada halamannya.",
+      "name": "Tangan kanan tetap memakai nama dan @ yang sama, agar semua orang menjangkaunya dengan cara yang sama di aplikasi dan di chat yang terhubung.",
       "updateApp": "Aplikasi ini terlalu lama untuk menerapkan kartu ini. Perbarui aplikasinya atau lakukan perubahan di Pengaturan.",
       "nobodyNew": "Semua orang di kartu ini sudah ada di sini atau sudah diundang. Abaikan kartunya atau kirim ulang undangan di Anggota dan undangan."
     },

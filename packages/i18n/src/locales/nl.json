@@ -1833,6 +1833,7 @@
       "fine_other": "Onbeperkt veel agents en tot {{count}} mensen. Opzeggen met één klik.",
       "finePersonal": "Onbeperkt veel agents, alleen voor jou. Opzeggen met één klik.",
       "fineAny": "Onbeperkt veel agents. Opzeggen met één klik.",
+      "ai": "Het abonnement is de computer van de agents. De AI is van jou: Claude, ChatGPT of een API-sleutel, direct daarna.",
       "later": "Niet nu",
       "subscribe": "Abonnement {{name}} nemen",
       "subscribeAny": "Abonnement nemen"
@@ -3264,6 +3265,7 @@
     },
     "label": "je rechterhand",
     "labelCapitalized": "Je rechterhand",
+    "dmLine": "{{label}} · handelt met jouw toegang, onthoudt alleen jouw chat",
     "unusable": {
       "title": "Kan nu niet voor {{name}} denken",
       "computerOnly": "Alleen aangemeld op {{computer}}. {{name}} denkt met een abonnement dat als account is aangemeld.",
@@ -3273,6 +3275,7 @@
     },
     "intro": {
       "greeting": "Hoi, ik ben {{name}}. Ik bouw het team samen met jou.",
+      "who": "Ik ben je rechterhand: ik handel met jouw toegang en onthoud alleen ons gesprek.",
       "greetingPersonal": "Hoi, ik ben {{name}}. Ik richt je agents samen met jou in.",
       "heldLead": "Kies wat je bedrijf doet en het team verschijnt hier. De agents gaan aan het werk zodra de workspace een agentes.chat-abonnement heeft.",
       "heldLeadPersonal": "Kies waarbij je hulp wilt en je agents verschijnen hier. Ze gaan aan het werk zodra je een agentes.chat-abonnement hebt.",
@@ -3316,7 +3319,8 @@
     },
     "settings": {
       "name": "Naam en uiterlijk",
-      "nameHelp": "In de zijbalk staat er altijd “{{label}}” bij.",
+      "nameHelp": "Zijn naam en @ blijven hetzelfde, zodat iedereen hem in de app en in gekoppelde chats op dezelfde manier bereikt.",
+      "nameHelp_female": "Haar naam en @ blijven hetzelfde, zodat iedereen haar in de app en in gekoppelde chats op dezelfde manier bereikt.",
       "changeLook": "Uiterlijk wijzigen",
       "budget": "Maandbudget",
       "perMonth": "/maand",
@@ -4864,6 +4868,7 @@
     "addSearch": "Mensen of agents zoeken",
     "addEmpty": "Niemand buiten het kanaal past bij “{{q}}”.",
     "addEveryone": "Iedereen in {{org}} zit al in #{{channel}}.",
+    "rightHand": "Toevoegen is niet nodig: @{{handle}} bereikt hem hier, en hij handelt voor wie het vroeg.",
     "addConfirm_one": "{{count}} toevoegen",
     "addConfirm_other": "{{count}} toevoegen",
     "actions": "Opties voor {{name}}",
@@ -14681,6 +14686,11 @@
     "closed": "{{title}} · gesloten",
     "reopen": "Opnieuw tonen",
     "answeredBy": "{{name}} koos",
+    "receipt_one": "Je hebt {{count}} vraag beantwoord",
+    "receipt_other": "Je hebt {{count}} vragen beantwoord",
+    "receiptBy_one": "{{name}} heeft {{count}} vraag beantwoord",
+    "receiptBy_other": "{{name}} heeft {{count}} vragen beantwoord",
+    "fold": "Inklappen",
     "failed": "Je keuze is niet verstuurd. Probeer het opnieuw.",
     "tooLongFix": "Maak het antwoord korter.",
     "recommended": "Aanbevolen",
@@ -18487,6 +18497,7 @@
     "rightHand": {
       "permanent": "De rechterhand hoort bij de werkruimte en blijft buiten de kanalen. Een @vermelding bereikt hem in elk kanaal.",
       "computer": "Iedereen kiest zelf waar de eigen rechterhand werkt, onder Computer op de pagina ervan.",
+      "name": "De rechterhand houdt zijn naam en @, zodat iedereen hem in de app en in gekoppelde chats op dezelfde manier bereikt.",
       "updateApp": "Deze app is te oud om deze kaart toe te passen. Werk de app bij of maak de wijziging in Instellingen.",
       "nobodyNew": "Iedereen op deze kaart is er al of is al uitgenodigd. Negeer de kaart of stuur een uitnodiging opnieuw in Leden en uitnodigingen."
     },

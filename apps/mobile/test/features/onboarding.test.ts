@@ -99,7 +99,8 @@ const src = (f: string) => readFileSync(new URL(`../../src/features/${f}`, impor
 test("the phone's plan step: the agent asleep and when it wakes, with no price, no plan's name and no link", async () => {
   const screens = src("onboarding/screens.tsx");
   expect(screens).toContain('t("mobile.onb.enter")');
-  expect(screens).toContain('f.mayPay ? t("common.joinSentences", { a: wakes, b: t("connectAi.billingWeb") }) : wakes');
+  expect(screens).toContain('const paid = t("common.joinSentences", { a: wakes, b: t("connectAi.billingWeb") });');
+  expect(screens).toContain('f.mayPay ? t("common.joinSentences", { a: paid, b: t("onboarding.hire.ai") }) : wakes');
   expect(src("onboarding/steps.tsx")).toContain('mode="sleep"');
   for (const lng of ["pt-BR", "en"] as const) {
     const t = await translator(lng);
@@ -109,6 +110,7 @@ test("the phone's plan step: the agent asleep and when it wakes, with no price, 
       t("mobile.onb.sleepingLine", who),
       t("mobile.onb.wakes", who),
       t("connectAi.billingWeb"),
+      t("onboarding.hire.ai"),
       planHoldPhoneLine(t, false, "team"),
       t("mobile.onb.enter"),
     ];

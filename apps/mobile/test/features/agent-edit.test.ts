@@ -126,6 +126,12 @@ describe("editing an agent", () => {
     expect(agentChanges(saved, renamed, editor)).toBeNull();
     // An emptied name is never sent.
     expect(agentChanges(saved, { ...saved, name: "  " }, all)).toBeNull();
+    // The right hand keeps its name and @, whoever edits it.
+    const rightHand = editableFields({ admin: true, owner: true, rightHand: true });
+    expect(rightHand.has("name")).toBe(false);
+    expect(agentChanges(saved, { ...saved, name: "Outra", handle: "outra", instructions: "x" }, rightHand)).toEqual({
+      instructions: "x",
+    });
   });
 
   test("other agents can consult it (ADR 0085 addendum): its person or an admin switches it, sent with its audience", () => {

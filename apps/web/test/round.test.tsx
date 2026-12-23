@@ -496,17 +496,22 @@ describe("agent questions (ask_user)", () => {
     expect(document.activeElement === within(card).getByRole("textbox", { name: "Sua resposta" })).toBe(true);
     await click(within(card).getByRole("button", { name: "Depois das 18h" }));
     await settle(4);
-    // Answered: the same card, the question still its title, the answer bold where the choices were.
+    // Answered: folded to one line, what was picked and when, all of it the button that opens the card again.
+    const folded = screen().getByRole("group", { name: "Pergunta de Ada" });
+    expect(folded.classList.contains("rq--receipt")).toBe(true);
+    expect(folded.querySelector(".rq__receipt-words")?.textContent).toStartWith("Você respondeu: Depois das 18h");
+    await click(within(folded).getByRole("button", { expanded: false }));
+    // Opened: the same card, the question still its title, the answer bold where the choices were.
     const done = screen().getByRole("group", { name: "Pergunta de Ada" });
     expect(done.classList.contains("rq--ended")).toBe(true);
     expect(done.querySelector(".rq__top-words")?.textContent).toBe("Faço o deploy agora ou depois das 18h?");
     expect(done.querySelector(".rq__result-text")?.textContent).toBe("Você respondeu: Depois das 18h");
-    // No request actions remain (the name over the bubble is the row's, as any message's).
+    // No request actions remain, only the chevron that folds it back (the name over the bubble is the row's).
     expect(
       within(done)
         .queryAllByRole("button")
-        .map((button) => button.textContent),
-    ).toEqual([]);
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Recolher"]);
     expect(done.querySelector(".rq__result")?.getAttribute("data-tone")).toBe("ok");
     expect(done.querySelector(".rq__result-mark")).toBeNull();
     expect(done.querySelector("b")?.textContent).toBe("Depois das 18h");
@@ -516,6 +521,8 @@ describe("agent questions (ask_user)", () => {
       "q1",
       { choice: "Depois das 18h" },
     ]);
+    await click(within(done).getByRole("button", { name: "Recolher" }));
+    expect(screen().getByRole("group", { name: "Pergunta de Ada" }).classList.contains("rq--receipt")).toBe(true);
   });
 
   test("the choices are a list, one a line with its number key; with the focus in it, a number answers", async () => {
@@ -684,6 +691,8 @@ describe("agent questions (ask_user)", () => {
       createdAt: new Date().toISOString(),
     });
     await go(`c/${ENG_ID}`, state);
+    // Answered, it folds to its one line: opened, the question is its card's alone.
+    await click(within(screen().getByRole("group", { name: "Pergunta de Ada" })).getByRole("button"));
     const card = screen().getByRole("group", { name: "Pergunta de Ada" });
     const message = card.closest("article") as HTMLElement;
     expect(message.textContent?.split(text).length).toBe(2);

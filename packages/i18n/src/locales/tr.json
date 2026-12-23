@@ -1832,6 +1832,7 @@
       "fine_other": "Sınırsız ajan ve en fazla {{count}} kişi. Tek tıkla iptal edin.",
       "finePersonal": "Sınırsız ajan, yalnızca sizin için. Tek tıkla iptal edin.",
       "fineAny": "Sınırsız ajan. Tek tıkla iptal edin.",
+      "ai": "Plan, ajanların bilgisayarıdır. Yapay zekâ senin: Claude, ChatGPT ya da bir API anahtarı, hemen ardından.",
       "later": "Şimdi değil",
       "subscribe": "{{name}} planına abone ol",
       "subscribeAny": "Plana abone ol"
@@ -3260,6 +3261,7 @@
     },
     "label": "sağ kolun",
     "labelCapitalized": "Sağ kolun",
+    "dmLine": "{{label}} · senin erişiminle çalışır, yalnızca senin sohbetini hatırlar",
     "unusable": {
       "title": "Şu an {{name}} için düşünemiyor",
       "computerOnly": "Yalnızca {{computer}} üzerinde oturum açık. {{name}}, hesap olarak oturum açılmış bir planla düşünür.",
@@ -3269,6 +3271,7 @@
     },
     "intro": {
       "greeting": "Merhaba, ben {{name}}. Ekibi seninle birlikte kuruyorum.",
+      "who": "Ben senin sağ kolunum: senin erişiminle çalışırım ve yalnızca sohbetimizi hatırlarım.",
       "greetingPersonal": "Merhaba, ben {{name}}. Ajanlarını seninle birlikte kuruyorum.",
       "heldLead": "İşletmenin ne yaptığını seç, ekip burada belirsin. Çalışma alanının agentes.chat planı olunca ajanlar çalışmaya başlar.",
       "heldLeadPersonal": "Neyle ilgili yardım istediğini seç, ajanların burada belirsin. agentes.chat planın olunca çalışmaya başlarlar.",
@@ -3312,7 +3315,7 @@
     },
     "settings": {
       "name": "Ad ve görünüm",
-      "nameHelp": "Kenar çubuğunda hep “{{label}}” olarak görünür.",
+      "nameHelp": "Adı ve @'i değişmez, böylece herkes ona uygulamada ve bağlı sohbetlerde aynı şekilde ulaşır.",
       "changeLook": "Görünümü değiştir",
       "budget": "Aylık bütçe",
       "perMonth": "/ay",
@@ -4841,6 +4844,7 @@
     "addSearch": "Kişi veya ajan ara",
     "addEmpty": "Kanal dışında “{{q}}” ile eşleşen kimse yok.",
     "addEveryone": "{{org}} içindeki herkes zaten #{{channel}} kanalında.",
+    "rightHand": "Eklemene gerek yok: burada @{{handle}} ile çağırırsın, isteyen kişi için çalışır.",
     "addConfirm_one": "{{count}} ekle",
     "addConfirm_other": "{{count}} ekle",
     "actions": "{{name}} seçenekleri",
@@ -14541,6 +14545,11 @@
     "closed": "{{title}} · kapandı",
     "reopen": "Yeniden göster",
     "answeredBy": "{{name}} seçti",
+    "receipt_one": "{{count}} soruyu yanıtladın",
+    "receipt_other": "{{count}} soruyu yanıtladın",
+    "receiptBy_one": "{{name}} {{count}} soruyu yanıtladı",
+    "receiptBy_other": "{{name}} {{count}} soruyu yanıtladı",
+    "fold": "Daralt",
     "failed": "Seçiminiz gönderilemedi. Tekrar deneyin.",
     "tooLongFix": "Cevabı kısalt.",
     "recommended": "Önerilen",
@@ -18347,6 +18356,7 @@
     "rightHand": {
       "permanent": "Sağ kol çalışma alanının bir parçasıdır ve kanalların dışında kalır. Bir @bahsetme onu herhangi bir kanalda çağırır.",
       "computer": "Herkes kendi sağ kolunun nerede çalışacağını, sayfasındaki Bilgisayar bölümünden seçer.",
+      "name": "Sağ kol adını ve @'ini korur, böylece herkes ona uygulamada ve bağlı sohbetlerde aynı şekilde ulaşır.",
       "updateApp": "Bu uygulama bu kartı uygulamak için çok eski. Uygulamayı güncelleyin veya değişikliği Ayarlar'dan yapın.",
       "nobodyNew": "Bu karttaki herkes zaten burada ya da zaten davet edilmiş. Karttan vazgeçin veya Üyeler ve davetler bölümünden daveti yeniden gönderin."
     },

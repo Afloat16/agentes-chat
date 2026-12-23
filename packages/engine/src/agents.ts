@@ -60,7 +60,13 @@ import type { CommandApproval } from "./missions";
 import { recordOperatorEvent } from "./operator-events";
 import { can, getMembership, type Membership, requireActiveMembership, requirePermission } from "./organizations";
 import { productEvent } from "./product-events";
-import { isRightHand, RIGHT_HAND_EDITABLE, refuseRightHand, rightHandPermanent } from "./right-hand";
+import {
+  isRightHand,
+  RIGHT_HAND_EDITABLE,
+  refuseRightHand,
+  rightHandNameFixed,
+  rightHandPermanent,
+} from "./right-hand";
 import { newSetup, type SetupExtras, setupOf } from "./setup-checklist";
 import { APPROVALS_LEVELS, type ApprovalsLevel } from "./tools/run-policy";
 import {
@@ -610,12 +616,21 @@ export async function handOver(
   await repointApprovals(deps, before.orgId, [before.id], owner);
 }
 
-/** The right hand's role, owner and the rest are the product's (ADR 0137): only `RIGHT_HAND_EDITABLE` changes. */
-function refuseRightHandFields(agent: Pick<Agent, "builtin">, patch: Partial<AgentInput>) {
+/**
+ * The right hand's role, owner and the rest are the product's (ADR 0137): only `RIGHT_HAND_EDITABLE` changes. Its name
+ * and handle sent as they are change nothing, so a form that sends every field still saves.
+ */
+function refuseRightHandFields(agent: Pick<Agent, "builtin" | "name" | "handle">, patch: Partial<AgentInput>) {
+  if (!isRightHand(agent)) return;
+  if (
+    (patch.name !== undefined && patch.name !== agent.name) ||
+    (patch.handle !== undefined && patch.handle !== agent.handle)
+  )
+    throw rightHandNameFixed();
   const fixed = Object.keys(patch).filter(
-    (k) => patch[k as keyof AgentInput] !== undefined && !RIGHT_HAND_EDITABLE.has(k),
+    (k) => patch[k as keyof AgentInput] !== undefined && k !== "name" && k !== "handle" && !RIGHT_HAND_EDITABLE.has(k),
   );
-  if (fixed.length > 0 && isRightHand(agent)) throw rightHandPermanent(`changed this way (${fixed.join(", ")})`);
+  if (fixed.length > 0) throw rightHandPermanent(`changed this way (${fixed.join(", ")})`);
 }
 
 /** What an agent's owner may change besides who manages it: its API model, among the keys the workspace connected. */
@@ -657,6 +672,8 @@ async function agentToUpdate(db: Executor, orgId: string, agentId: string) {
       id: agents.id,
       orgId: agents.orgId,
       builtin: agents.builtin,
+      name: agents.name,
+      handle: agents.handle,
       model: agents.model,
       credentialId: agents.credentialId,
       autonomyBrakes: agents.autonomyBrakes,

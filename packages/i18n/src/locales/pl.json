@@ -1974,6 +1974,7 @@
       "fine_other": "Bez limitu agentów i do {{count}} osoby. Zrezygnujesz jednym kliknięciem.",
       "finePersonal": "Bez limitu agentów, tylko dla ciebie. Zrezygnujesz jednym kliknięciem.",
       "fineAny": "Bez limitu agentów. Zrezygnujesz jednym kliknięciem.",
+      "ai": "Plan to komputer agentów. AI jest twoja: Claude, ChatGPT albo klucz API, zaraz potem.",
       "later": "Nie teraz",
       "subscribe": "Wykup plan {{name}}",
       "subscribeAny": "Wykup plan"
@@ -3541,6 +3542,7 @@
     },
     "label": "twoja prawa ręka",
     "labelCapitalized": "Twoja prawa ręka",
+    "dmLine": "{{label}} · działa z twoimi dostępami, pamięta tylko twój czat",
     "unusable": {
       "title": "Nie może teraz myśleć za {{name}}",
       "computerOnly": "Zalogowany tylko na {{computer}}. {{name}} myśli planem zalogowanym jako konto.",
@@ -3550,6 +3552,7 @@
     },
     "intro": {
       "greeting": "Cześć, tu {{name}}. Zbuduję z tobą zespół.",
+      "who": "Jestem twoją prawą ręką: działam z twoimi dostępami i pamiętam tylko nasz czat.",
       "greetingPersonal": "Cześć, tu {{name}}. Skonfiguruję z tobą twoich agentów.",
       "heldLead": "Wybierz, czym zajmuje się twoja firma, a zespół pojawi się tutaj. Agenci zaczną pracować, gdy workspace będzie mieć plan agentes.chat.",
       "heldLeadPersonal": "Wybierz, w czym chcesz pomocy, a twoi agenci pojawią się tutaj. Zaczną pracować, gdy będziesz mieć plan agentes.chat.",
@@ -3593,7 +3596,8 @@
     },
     "settings": {
       "name": "Nazwa i wygląd",
-      "nameHelp": "Na pasku bocznym zawsze widnieje jako „{{label}}”.",
+      "nameHelp": "Jego nazwa i @ się nie zmieniają, żeby każdy docierał do niego tak samo w aplikacji i w połączonych czatach.",
+      "nameHelp_female": "Jej nazwa i @ się nie zmieniają, żeby każdy docierał do niej tak samo w aplikacji i w połączonych czatach.",
       "changeLook": "Zmień wygląd",
       "budget": "Budżet miesięczny",
       "perMonth": "/mies.",
@@ -5199,6 +5203,7 @@
     "addSearch": "Szukaj osób lub agentów",
     "addEmpty": "Nikt spoza kanału nie pasuje do „{{q}}”.",
     "addEveryone": "Wszyscy z {{org}} są już w #{{channel}}.",
+    "rightHand": "Nie trzeba dodawać: wspomnij tu @{{handle}}. Działa dla tego, kto poprosił.",
     "addConfirm_one": "Dodaj {{count}}",
     "addConfirm_few": "Dodaj {{count}}",
     "addConfirm_many": "Dodaj {{count}}",
@@ -15706,6 +15711,15 @@
     "closed": "{{title}} · zamknięte",
     "reopen": "Pokaż ponownie",
     "answeredBy": "Wybór: {{name}}",
+    "receipt_one": "Odpowiedziano na {{count}} pytanie",
+    "receipt_few": "Odpowiedziano na {{count}} pytania",
+    "receipt_many": "Odpowiedziano na {{count}} pytań",
+    "receipt_other": "Odpowiedziano na {{count}} pytania",
+    "receiptBy_one": "{{name}}: odpowiedź na {{count}} pytanie",
+    "receiptBy_few": "{{name}}: odpowiedzi na {{count}} pytania",
+    "receiptBy_many": "{{name}}: odpowiedzi na {{count}} pytań",
+    "receiptBy_other": "{{name}}: odpowiedzi na {{count}} pytania",
+    "fold": "Zwiń",
     "failed": "Twój wybór nie został wysłany. Spróbuj ponownie.",
     "tooLongFix": "Skróć odpowiedź.",
     "recommended": "Polecana",
@@ -19652,6 +19666,7 @@
     "rightHand": {
       "permanent": "Prawa ręka jest częścią przestrzeni roboczej i nie dołącza do kanałów. @wzmianka przywoła ją w każdym z nich.",
       "computer": "Każda osoba wybiera, gdzie pracuje jej prawa ręka, w sekcji Komputer na jej stronie.",
+      "name": "Prawa ręka zachowuje nazwę i @, żeby każdy docierał do niej tak samo w aplikacji i w połączonych czatach.",
       "updateApp": "Ta aplikacja jest zbyt stara, żeby zastosować tę kartę. Zaktualizuj ją albo wprowadź zmianę w Ustawieniach.",
       "nobodyNew": "Wszyscy z tej karty już tu są albo mają już zaproszenie. Odrzuć kartę albo wyślij zaproszenie ponownie w sekcji Członkowie i zaproszenia."
     },

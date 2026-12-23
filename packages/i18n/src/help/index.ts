@@ -40,6 +40,7 @@ export const HELP_PAGES = {
   "integration-apps": "both",
   computers: "both",
   "ai-plans": "both",
+  "right-hand": "both",
 } as const;
 
 export type HelpSlug = keyof typeof HELP_PAGES;

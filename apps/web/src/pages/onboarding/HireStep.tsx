@@ -229,6 +229,8 @@ export function HireTeam({
         <p className="onb-offer__fine">
           {cut ? t("common.joinSentences", { a: fine, b: t("onboarding.hire.discountAtCheckout") }) : fine}
         </p>
+        {/* The plan is not the AI: a key or an AI plan comes on the next step. */}
+        <p className="onb-offer__fine">{t("onboarding.hire.ai")}</p>
         {offer && (
           <button
             type="button"
