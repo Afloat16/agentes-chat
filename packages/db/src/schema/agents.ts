@@ -343,8 +343,9 @@ export const agents = pgTable(
     /** Sites its browser may open (ADR 0040, `*.example.com` matches the domain too); null = any site. */
     browserAllowedDomains: text().array(),
     /**
-     * The connected computer its browser last ran on (ADR 0040): a mission's
-     * or its own. The live view, take over and Stop follow it.
+     * The connected computer its browser last ran on (ADR 0040): a mission's,
+     * one a run moved it to, or its own. The live view, take over and Stop
+     * follow it while it still holds (`browserElsewhere`).
      */
     browserMachineId: uuid(),
     /** Its default browser (ADR 0110): a profile it is granted; null = its own browser. */

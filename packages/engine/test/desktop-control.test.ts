@@ -1250,8 +1250,19 @@ describe("the desktop's REST and keep-alive", () => {
     const { hub } = await start();
     const rest = { db: f.db, hub, streams: broker };
     expect(await desktopStatus(rest, f.owner.id, f.org.id, f.agent.id)).toMatchObject({ browserOnDesktop: true });
-    // Its browser last ran on another computer: that one's frames, not this screen.
+    // A mission has its browser on another computer: that one's frames, not this screen.
     const other = await pairMachine(deps(), f.owner.id, f.org.id, { name: "Other" });
+    await f.db.insert(schema.missions).values({
+      orgId: f.org.id,
+      threadRootId: crypto.randomUUID(),
+      channelId: f.general.id,
+      agentId: f.agent.id,
+      machineId: other.machineId,
+      title: "t",
+      goal: "g",
+      status: "active",
+      mainSessionId: "s",
+    });
     await f.db.update(schema.agents).set({ browserMachineId: other.machineId }).where(eq(schema.agents.id, f.agent.id));
     expect(await desktopStatus(rest, f.owner.id, f.org.id, f.agent.id)).toMatchObject({
       available: true,
