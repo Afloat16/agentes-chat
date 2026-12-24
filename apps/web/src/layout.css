@@ -8937,7 +8937,7 @@ html:not([data-pointer]) .onb__step:focus-visible {
 .newag__hint {
   display: flex;
   flex: 1 1 auto;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   min-width: 0;
   margin-right: auto;
@@ -8949,11 +8949,18 @@ html:not([data-pointer]) .onb__step:focus-visible {
 }
 .newag__err {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   margin-top: var(--space-3);
   color: var(--danger);
   font-size: var(--text-sm);
+}
+/* Beside the first line of words that wrap. */
+@supports (top: 1lh) {
+  .newag__hint > :first-child,
+  .newag__err > :first-child {
+    translate: 0 calc(0.5lh - 50%);
+  }
 }
 .newag__card {
   display: flex;

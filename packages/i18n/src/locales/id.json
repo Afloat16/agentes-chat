@@ -7415,6 +7415,7 @@
         "cli_stopped": "Program {{brain}} berhenti karena kesalahan.",
         "cli_closed": "Program {{brain}} tertutup tiba-tiba.",
         "cli_empty": "Program {{brain}} mengakhiri gilirannya tanpa jawaban. Tanyakan lagi. Jika terus terjadi, perbarui {{brain}} di komputer atau pilih AI lain di pengaturan agen.",
+        "cli_full": "Yang dibaca agen terlalu besar untuk {{brain}}: sebuah file, halaman, atau hasil. Minta lagi per bagian, atau sebutkan bagian mana yang penting.",
         "cli_sandbox": "Program {{brain}} tidak bisa menjalankan sandbox-nya di komputer ini. Pilih AI lain di pengaturan agen.",
         "cli_system": "Program {{brain}} belum berjalan di sistem komputer ini. Pilih AI lain di pengaturan agen.",
         "account_missing": "Akun yang dipilih untuk agen ini sudah tidak ada di komputernya. Pilih akun lain di pengaturan agen, atau tambahkan lagi.",
@@ -8167,7 +8168,7 @@
       "nameRequired": "Beri nama agen.",
       "handleEmpty": "Pilih @ untuk agen.",
       "handleFormat": "Pakai 2 sampai 32 huruf kecil, angka, tanda hubung, atau _, diawali huruf atau angka.",
-      "handleTaken": "@{{handle}} sudah dipakai agen atau orang lain. Bagaimana kalau @{{suggestion}}?",
+      "handleTaken": "@{{handle}} sudah dipakai agen atau orang lain. Agen yang diarsipkan atau berganti nama tetap memegang @ lamanya. Bagaimana kalau @{{suggestion}}?",
       "modelUnavailable": "Pilih model yang bisa dipakai ruang kerja."
     },
     "noAi": "Ruang kerja ini belum punya AI. Hubungkan satu sekarang, atau buat agennya lalu hubungkan nanti.",

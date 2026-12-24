@@ -7985,6 +7985,7 @@
         "cli_stopped": "Il programma {{brain}} si è fermato con un errore.",
         "cli_closed": "Il programma {{brain}} si è chiuso all'improvviso.",
         "cli_empty": "Il programma {{brain}} ha finito il suo turno senza rispondere. Chiedi di nuovo. Se continua, aggiorna {{brain}} sul computer o scegli un'altra IA nelle impostazioni dell'agente.",
+        "cli_full": "Quello che l'agente ha letto era troppo grande per {{brain}}: un file, una pagina o un risultato. Chiedilo di nuovo a parti, o di' quale parte conta.",
         "cli_sandbox": "Il programma {{brain}} non riesce ad avviare la sua sandbox su questo computer. Scegli un'altra IA nelle impostazioni dell'agente.",
         "cli_system": "Il programma {{brain}} non funziona ancora sul sistema di questo computer. Scegli un'altra IA nelle impostazioni dell'agente.",
         "account_missing": "L'account scelto per questo agente non è più sul suo computer. Scegline un altro nelle impostazioni dell'agente o aggiungilo di nuovo.",
@@ -8771,7 +8772,7 @@
       "nameRequired": "Dai un nome all'agente.",
       "handleEmpty": "Scegli una @ per l'agente.",
       "handleFormat": "Usa da 2 a 32 lettere minuscole, numeri, trattino o _, iniziando con una lettera o un numero.",
-      "handleTaken": "@{{handle}} appartiene già a un altro agente o a una persona. Che ne dici di @{{suggestion}}?",
+      "handleTaken": "@{{handle}} appartiene già a un altro agente o a una persona. Gli agenti archiviati o rinominati mantengono la loro vecchia @. Che ne dici di @{{suggestion}}?",
       "modelUnavailable": "Scegli un modello che lo spazio di lavoro può usare."
     },
     "noAi": "Lo spazio di lavoro non ha ancora un'IA. Collegane una ora, oppure crea l'agente e collegala dopo.",

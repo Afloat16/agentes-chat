@@ -114,13 +114,17 @@ export function freeHandle(base: string, taken: Set<string>) {
   }
 }
 
+/** Said beside a taken handle: who holds it may be nowhere in sight. */
+export const HANDLES_KEPT = "archived and renamed agents keep their old handle";
+
 /** "@ada is taken", with the first free one (`ada-2`) for the apps to offer. */
 const handleTaken = (handle: string, taken: Set<string>) => {
   const suggestion = freeHandle(handle, taken);
-  return new ConflictError(`@${handle} is already taken. How about @${suggestion}?`, "agent.handle_taken", {
-    handle,
-    suggestion,
-  });
+  return new ConflictError(
+    `@${handle} is already taken (${HANDLES_KEPT}). How about @${suggestion}?`,
+    "agent.handle_taken",
+    { handle, suggestion },
+  );
 };
 
 export interface AgentInput {

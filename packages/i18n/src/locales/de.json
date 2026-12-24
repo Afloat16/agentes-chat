@@ -7698,6 +7698,7 @@
         "cli_stopped": "Das Programm {{brain}} wurde mit einem Fehler beendet.",
         "cli_closed": "Das Programm {{brain}} wurde unerwartet beendet.",
         "cli_empty": "Das Programm {{brain}} hat seinen Zug ohne Antwort beendet. Frag noch einmal. Wenn es wieder passiert, aktualisiere {{brain}} auf dem Computer oder wähle in den Einstellungen des Agenten eine andere KI.",
+        "cli_full": "Was der Agent gelesen hat, war zu groß für {{brain}}: eine Datei, eine Seite oder ein Ergebnis. Frag noch einmal in Teilen oder sag, welcher Teil wichtig ist.",
         "cli_sandbox": "Das Programm {{brain}} kann seine Sandbox auf diesem Computer nicht starten. Wähle in den Einstellungen des Agenten eine andere KI.",
         "cli_system": "Das Programm {{brain}} läuft noch nicht auf dem System dieses Computers. Wähle in den Einstellungen des Agenten eine andere KI.",
         "account_missing": "Das für diesen Agenten gewählte Konto ist nicht mehr auf seinem Computer. Wähl in den Einstellungen des Agenten ein anderes oder füg es erneut hinzu.",
@@ -8467,7 +8468,7 @@
       "nameRequired": "Gib dem Agenten einen Namen.",
       "handleEmpty": "Wähle ein @ für den Agenten.",
       "handleFormat": "Nutze 2 bis 32 Kleinbuchstaben, Zahlen, Bindestrich oder _, beginnend mit einem Buchstaben oder einer Zahl.",
-      "handleTaken": "@{{handle}} gehört schon einem anderen Agenten oder einer Person. Wie wäre es mit @{{suggestion}}?",
+      "handleTaken": "@{{handle}} gehört schon einem anderen Agenten oder einer Person. Archivierte und umbenannte Agenten behalten ihr altes @. Wie wäre es mit @{{suggestion}}?",
       "modelUnavailable": "Wähle ein Modell, das der Workspace nutzen kann."
     },
     "noAi": "Der Workspace hat noch keine KI. Verbinde jetzt eine, oder erstelle den Agenten und verbinde sie danach.",

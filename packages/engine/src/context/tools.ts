@@ -33,7 +33,7 @@ import { CONFIDENTIAL_STUB, confidentialThreadSql, isConfidential, stubOf } from
 import { agentsDmsOf, consultationOrigin } from "../consultations";
 import { personAgentDmKey } from "../dms";
 import type { MemoryUpdate } from "../events";
-import { cutExpandable, cutText } from "../format";
+import { cutExpandable, cutMarked, cutText } from "../format";
 import { type DescribedMessage, describeMessages, messageIdOf } from "../message-links";
 import { announceMessageMemories } from "../message-memories";
 import { ownTyped, ownTypedSql } from "../message-origin";
@@ -674,7 +674,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           if (!allowed.includes(m.channelId)) {
             const readable = await originReadable(ctx, m);
             if (!readable) return unreadable(m.channelId);
-            if (readable === "message") return { content: conversationText([m], m.id) };
+            if (readable === "message") return { content: conversationText([m], { focus: m.id }) };
           }
           place = { channelId: m.channelId, threadId: m.threadId };
           pivot = m.createdAt;
@@ -749,7 +749,8 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         if (asker && place.channelId === asker.channelId) {
           rows = rows.map((m) => ({ ...m, where: privateFrom(asker.name) }));
         }
-        return rows.length ? { content: conversationText(rows, focus) } : { content: "No messages there." };
+        if (rows.length === 0) return { content: "No messages there." };
+        return { content: conversationText(rows, { focus, pivot, opens: allowed.includes(place.channelId) }) };
       },
     },
     {
@@ -1229,14 +1230,40 @@ export const GET_SUMMARY_TOOL = "get_summary";
 const CONVERSATION_MAX = 40;
 const CONVERSATION_MESSAGE_CHARS = 1500;
 
-/** `read_conversation`'s lines: who, where, when and the link above each text; `focus` marked. */
-function conversationText(rows: DescribedMessage[], focus: string | null) {
-  const lines = rows.map((m) => {
+const CONVERSATION_CHARS = 16_000;
+
+/**
+ * `read_conversation`'s lines: who, where, when and the link above each text; `focus` marked. Past
+ * `CONVERSATION_CHARS` the messages farthest from `pivot` (none: from the latest) are left out, and it says so.
+ * `opens`: `expand` opens these messages, so one cut short says how to read it whole.
+ */
+function conversationText(
+  rows: DescribedMessage[],
+  { focus = null, pivot = null, opens = false }: { focus?: string | null; pivot?: Date | null; opens?: boolean },
+) {
+  const lineOf = (m: DescribedMessage) => {
     const reply = m.threadId && m.threadId !== m.id ? ", in a thread" : "";
     const at = `${m.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-    return `${m.id === focus ? "→ " : ""}${m.who} in ${m.where}${reply}, ${at} ${m.link}\n${cutText(m.body, CONVERSATION_MESSAGE_CHARS)}`;
+    // One message alone has the whole room.
+    const cap = rows.length === 1 ? CONVERSATION_CHARS - 1000 : CONVERSATION_MESSAGE_CHARS;
+    const text = cutMarked(m.body, cap);
+    const more = opens && m.body.length > cap ? ` [cut: expand ${m.id} opens it whole]` : "";
+    return `${m.id === focus ? "→ " : ""}${m.who} in ${m.where}${reply}, ${at} ${m.link}\n${text}${more}`;
+  };
+  const from = (pivot ?? rows.at(-1)?.createdAt ?? new Date()).getTime();
+  const near = rows
+    .map((m, i) => ({ i, line: lineOf(m), away: m.id === focus ? -1 : Math.abs(m.createdAt.getTime() - from) }))
+    .sort((a, b) => a.away - b.away || b.i - a.i);
+  let used = 0;
+  const over = near.findIndex(({ line }) => {
+    used += line.length + 2;
+    return used > CONVERSATION_CHARS;
   });
-  return untrustedBlock("workspace messages", lines.join("\n\n"), 16_000);
+  const kept = (over < 0 ? near : near.slice(0, Math.max(1, over))).sort((a, b) => a.i - b.i);
+  const [before, after] = [kept[0]?.i ?? 0, rows.length - 1 - (kept.at(-1)?.i ?? 0)];
+  const left = [before && `${before} earlier`, after && `${after} later`].filter(Boolean).join(" and ");
+  const note = left ? `\n[${left} left out for length: read them with \`around\` their time]` : "";
+  return `${untrustedBlock("workspace messages", kept.map((k) => k.line).join("\n\n"), 2 * CONVERSATION_CHARS)}${note}`;
 }
 
 /**

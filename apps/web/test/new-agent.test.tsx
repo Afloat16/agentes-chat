@@ -415,7 +415,9 @@ describe("Criar agente: steps", () => {
     await open();
     await startAs("Dev");
     expect((screen().getByLabelText("No chat") as HTMLInputElement).value).toBe("ada");
-    expect(document.body.textContent).toContain("@ada já é de outro agente ou pessoa. Que tal @ada-2?");
+    expect(document.body.textContent).toContain(
+      "@ada já é de outro agente ou pessoa. Agentes arquivados ou renomeados continuam com o @ antigo. Que tal @ada-2?",
+    );
     await click(continueButton());
     expect(title()).toBe("Quem é");
     await typeIn(screen().getByLabelText("No chat"), "Ada 2!");
@@ -440,7 +442,9 @@ describe("Criar agente: steps", () => {
     if (ada) Object.assign(ada, { ownerUserId: "u-other", audience: { mode: "owner", userIds: [] } });
     await open(state);
     await startAs("Dev");
-    expect(document.body.textContent).toContain("@ada já é de outro agente ou pessoa. Que tal @ada-2?");
+    expect(document.body.textContent).toContain(
+      "@ada já é de outro agente ou pessoa. Agentes arquivados ou renomeados continuam com o @ antigo. Que tal @ada-2?",
+    );
   });
 
   test("an empty name and @ only complain after trying to go on", async () => {

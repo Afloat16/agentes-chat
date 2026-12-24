@@ -107,7 +107,7 @@ import type { BlockSpecReader } from "./block-state";
 import { ASK_CHOICES_TOOL, SHOW_BLOCK_TOOL, someoneAnswers } from "./blocks";
 import { brainOf } from "./brain-settings";
 import { brainSessionId, missingTurnFolder, recordPlanUsage } from "./brains/claude-code";
-import { modelUnavailable } from "./brains/failure-causes";
+import { contextFull, modelUnavailable } from "./brains/failure-causes";
 import { ModelBrain, turnEffort } from "./brains/model";
 import { phaseTeller } from "./brains/phase";
 import type { ComputerTurn } from "./brains/prompt";
@@ -1163,6 +1163,11 @@ export interface Transcript {
    * on in a fresh session in the agent's own folder, whose first turn is told so (`sessionLostNote`).
    */
   sessionLost?: string;
+  /**
+   * Its computer session couldn't hold the work (`contextFull`): the run went on in a fresh one, once, whose first turn
+   * reads what was already done (`contextFullNote`).
+   */
+  contextFull?: string[];
   /** Its computer's AI program started once without the tools of agentes.chat: the turn was sent again (`lostAgentesTools`). */
   toolsRetried?: true;
   /**
@@ -1227,13 +1232,20 @@ export class BrainFailure extends Error {
 export const sessionLostNote = (folder: string) =>
   `# Your session\nYour previous session on the computer was lost: the folder it worked in (${folder}) isn't there anymore. This is a fresh session in your own folder: it knows this conversation, not what you ran before. Look at what is on disk before you go on, and tell the person if work was lost.`;
 
+/** What a computer brain reads when its session couldn't hold the work and a fresh one took the turn. */
+export const contextFullNote = (done: readonly string[]) =>
+  `# Your session\nYour previous session filled up: something you read (a file, a page, a command's output) was too large for it. This is a fresh session: it knows this conversation, not what you ran before in this run.${alreadyDone(done)} Look at what is on disk before you go on, and read large things in parts: a range of lines, a search, or their output cut short.`;
+
+const alreadyDone = (done: readonly string[]) =>
+  done.length > 0 ? ` Already done in this run, do not repeat: ${[...new Set(done)].join(", ")}.` : "";
+
 /**
  * What a computer brain reads first in the fresh session of the account its run moved to (`Transcript.accountMove`):
  * `done`, what the run already ran, as a dropped turn's resume names it.
  */
 const MOVED_NOTE_HEAD = "# Your session\nYour plan's account hit its limit";
 export const movedSessionNote = (done: readonly string[]) =>
-  `${MOVED_NOTE_HEAD}, so this run goes on with another account, in a fresh session: it knows this conversation, not what you ran before in this run.${done.length > 0 ? ` Already done in this run, do not repeat: ${[...new Set(done)].join(", ")}.` : ""} Look at what is on disk before you go on.`;
+  `${MOVED_NOTE_HEAD}, so this run goes on with another account, in a fresh session: it knows this conversation, not what you ran before in this run.${alreadyDone(done)} Look at what is on disk before you go on.`;
 
 /**
  * What a mission's main session reads when its agent's settings changed since it started (`BrainPlan.settingsChanged`);
@@ -6013,7 +6025,9 @@ async function executeRunInner(
     const lines = await linesSaid(db, run).catch(() => []);
     const said = [t.held || t.heldWording, withoutSaidNow(stripSentinel(partial), lines)].filter(Boolean).join("\n\n");
     // What the CLI said goes where everyone in the conversation reads it: without its paths, stack or secrets.
-    const why = cliErrorWords(failure.message);
+    const why = contextFull(failure.message)
+      ? "what it read was too large for it to hold"
+      : cliErrorWords(failure.message);
     const note = `_${name} stopped before finishing (${why}). Already done, not repeated: ${executed.join(", ")}._`;
     await addRunStep(db, run, "error", {
       reason: "brain_interrupted",
@@ -7579,6 +7593,22 @@ async function executeRunInner(
             await saveTranscript(db, transcript);
             later(() => addRunStep(db, run, "context", { toolsRetried: true }));
             continue;
+          }
+          // Its session can't hold the work anymore. The run leaves that session either way, so no later turn picks it
+          // up; the first time it goes on in a fresh one. A mission's session is the mission's to keep.
+          if (error instanceof BrainFailure && contextFull(error.message) && plan.session && !plan.missionId) {
+            const fresh = Bun.randomUUIDv7();
+            await db.update(agentRuns).set({ brainSessionId: fresh }).where(eq(agentRuns.id, run.id));
+            if (!transcript.contextFull) {
+              cutTurnRan = [...new Set([...cutTurnRan, ...executed.map((c) => c.label)])];
+              transcript.contextFull = [...new Set(await doneInRun())].slice(-60);
+              delete transcript.interruptedTurn;
+              plan = { ...plan, session: { ...plan.session, id: fresh, resume: false } };
+              nextPrompt = prompt;
+              await saveTranscript(db, transcript);
+              later(() => addRunStep(db, run, "context", { contextFull: true }));
+              continue;
+            }
           }
           // A code session's worktree gone from its computer: the session says so and its retry makes it again.
           if (gone && plan.session?.codeSession)
@@ -9195,6 +9225,8 @@ function brainTurnOf(
     // The turn that starts the session taking over from a lost one reads why, whole; its later turns don't.
     const lost: ContextBlock[] =
       t.sessionLost && !plan.session?.resume ? [{ turn: true, found: true, text: sessionLostNote(t.sessionLost) }] : [];
+    if (t.contextFull && !plan.session?.resume)
+      lost.push({ turn: true, found: true, text: contextFullNote(t.contextFull) });
     // A session resumed with other tools or lines here than it last read: those again, rather than a new session.
     const read = plan.session?.resume ? plan.session.partsRead : undefined;
     const again = read === undefined ? "" : changedForSession(t.system, read, plan.session?.refreshRead);

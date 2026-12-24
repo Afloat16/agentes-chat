@@ -118,6 +118,16 @@ describe("ask_agent", () => {
     );
   });
 
+  test("an answer too long to pass on whole says it was cut", async () => {
+    f = await setup({ askAgent: true, reply: consultReply(() => answer("Step by step. ".repeat(1500))) });
+    await addInfra();
+    await post("@dev how do we deploy to staging?");
+    await drainOutbox(f.db, f.handlers);
+    const [c] = await consultations();
+    expect(c?.status).toBe("answered");
+    expect(c?.answer).toEndWith("…");
+  });
+
   test("the consulted run has no tool that posts on its own; its answer goes back to the asker, which relays it", async () => {
     const listed: { dm: boolean; tools: string[]; system: string }[] = [];
     const reply = consultReply(() => answer("Staging deploys with deploy.sh"));

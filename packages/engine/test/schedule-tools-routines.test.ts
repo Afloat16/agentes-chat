@@ -250,6 +250,30 @@ describe("schedule tools: routines", () => {
     expect((await routineOf(id)).name).toBe("Avisar no general");
   });
 
+  test("a routine is made for, or moved to, the person's direct message; never one that is someone else's", async () => {
+    f = await setup();
+    const call = await tools(f, await runContext(f));
+    const made = idOf(await call("create_routine", { prompt: "Resuma o dia.", schedule: "todo dia às 18h" }));
+    expect((await routineOf(made)).target).toMatchObject({ type: "conversation", channelId: f.general.id });
+    const moved = await call("update_routine", { id: made, channel: "DM" });
+    expect(moved.isError).toBeFalsy();
+    expect(moved.content).toContain("a direct message");
+    expect((await routineOf(made)).target).toEqual({ type: "dm" });
+    const direct = await call("create_routine", {
+      prompt: "Veja o Sentry.",
+      schedule: "todo dia às 9h",
+      channel: "dm",
+    });
+    expect((await routineOf(idOf(direct))).target).toEqual({ type: "dm" });
+
+    // Another admin: the routine's direct message is its creator's, not theirs.
+    await call("update_routine", { id: made, channel: "general" });
+    const rui = await addMember(f.db, f.org.id, "admin", "rui");
+    const theirs = await tools(f, await runContext(f, "person", rui.id));
+    expect((await theirs("update_routine", { id: made, channel: "dm" })).isError).toBe(true);
+    expect((await routineOf(made)).target).toEqual({ type: "channel", channelId: f.general.id });
+  });
+
   test("asked twice for another agent's routine that reports by DM, the first one is found, not a second made", async () => {
     f = await setup();
     await createAgent(

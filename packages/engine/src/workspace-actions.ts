@@ -129,6 +129,7 @@ import { rankTools } from "./tools/directory";
 import { type JsonSchema, validateJson } from "./tools/json-schema";
 import { APPROVALS_LEVELS, type ApprovalsLevel } from "./tools/run-policy";
 import type { ToolContext, ToolDefinition, ToolOutput } from "./tools/types";
+import { resumePlanWaits } from "./usage-pause";
 import { setWorkspaceApprovalsLevel, workspaceApprovalsLevel } from "./workspace-approvals";
 
 const {
@@ -1886,7 +1887,7 @@ const stopWorkAction: WorkspaceAction = {
 
 const continueWorkAction: WorkspaceAction = {
   id: "continue_work",
-  does: "Let an agent go on with work it stopped: stopped by a person, or cut off by its AI.",
+  does: "Let an agent go on with work it stopped: stopped by a person, cut off by its AI, or waiting for its plan's limit (it asks the plan again now).",
   input: { type: "object", properties: { agent: agentRef }, required: ["agent"], additionalProperties: false },
   mode: "now",
   needs: null,
@@ -1896,6 +1897,18 @@ const continueWorkAction: WorkspaceAction = {
     return { input: { agentId: agent.id, name: agent.name }, words: { agent: agent.name } };
   },
   async run(deps, actorId, orgId, input) {
+    const resumed = {
+      target: { type: "agent", id: str(input.agentId), title: str(input.name) },
+      words: { agent: str(input.name) },
+      final: true,
+    } as const;
+    let refused: unknown = null;
+    try {
+      if ((await resumePlanWaits(deps, actorId, orgId, str(input.agentId))) > 0) return resumed;
+    } catch (error) {
+      if (!(error instanceof ForbiddenError)) throw error;
+      refused = error;
+    }
     // Its newest stopped run in a conversation the person reads: an ordinary answer since is no reason to give up.
     const ended = await deps.db
       .select({ id: agentRuns.id, channelId: agentRuns.channelId })
@@ -1909,17 +1922,12 @@ const continueWorkAction: WorkspaceAction = {
       )
       .orderBy(desc(agentRuns.updatedAt))
       .limit(20);
-    let refused: unknown = null;
     for (const r of ended) {
       // Someone else's conversation isn't theirs to wake, nor to learn of.
       if (!(await requireChannelAccess(deps.db, actorId, orgId, r.channelId).catch(() => null))) continue;
       try {
         await continueRun(deps, actorId, orgId, r.id);
-        return {
-          target: { type: "agent", id: str(input.agentId), title: str(input.name) },
-          words: { agent: str(input.name) },
-          final: true,
-        };
+        return resumed;
       } catch (error) {
         if (error instanceof ForbiddenError) refused ??= error;
         else if (!(error instanceof ConflictError && error.code === "run.not_continuable")) throw error;

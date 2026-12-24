@@ -8425,6 +8425,8 @@ export const ptBR = {
         /** The agent's CLI ended its turn with nothing in it (no answer, no step), even after being asked again. */
         cli_empty:
           "O {{brain}} terminou sem responder. Peça de novo. Se continuar, atualize o {{brain}} no computador ou escolha outra IA nas configurações do agente.",
+        cli_full:
+          "O que o agente leu era grande demais para o {{brain}}: um arquivo, uma página ou um resultado. Peça de novo em partes ou diga qual parte importa.",
         /** The agent's CLI couldn't start its sandbox on its computer (bubblewrap refused), before the model was asked. */
         cli_sandbox:
           "O {{brain}} não consegue abrir a sandbox dele neste computador. Escolha outra IA nas configurações do agente.",
@@ -9227,7 +9229,8 @@ export const ptBR = {
       nameRequired: "Dê um nome ao agente.",
       handleEmpty: "Escolha um @ para o agente.",
       handleFormat: "Use de 2 a 32 letras minúsculas, números, hífen ou _, começando por letra ou número.",
-      handleTaken: "@{{handle}} já é de outro agente ou pessoa. Que tal @{{suggestion}}?",
+      handleTaken:
+        "@{{handle}} já é de outro agente ou pessoa. Agentes arquivados ou renomeados continuam com o @ antigo. Que tal @{{suggestion}}?",
       modelUnavailable: "Escolha um modelo que o workspace pode usar.",
     },
     /** The model step with nothing to think with yet: the agent is created all the same. */

@@ -114,6 +114,9 @@ async function channelTarget(ctx: ToolContext, requester: string, raw: string) {
   return { target: { type: "channel", channelId: channel.id } satisfies RoutineTarget, name: channel.name };
 }
 
+/** `channel: "dm"`: the direct message with the person who asked, never a channel of that name (which "#dm" says). */
+const inTheirDm = (raw: unknown) => str(raw).trim().toLowerCase() === "dm";
+
 /** Where a routine reports, for the agent to tell the person. */
 async function whereOf(ctx: ToolContext, r: RoutineView) {
   const t = r.target;
@@ -842,7 +845,7 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
           trigger: TRIGGER_SCHEMA,
           prompt: { type: "string", minLength: 1, maxLength: ROUTINE_PROMPT_MAX },
           title: { type: "string", maxLength: 120 },
-          channel: { type: "string", maxLength: 100, description: "Report in this channel instead of here" },
+          channel: { type: "string", maxLength: 100, description: 'Report in this channel instead of here, or "dm"' },
           report: REPORT_SCHEMA,
           agent: {
             type: "string",
@@ -883,13 +886,16 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
           if (never) return never;
           const performer = await performerOf(ctx, input.agent);
           if ("content" in performer) return performer;
-          const channel = str(input.channel).trim() ? await channelTarget(ctx, requester, str(input.channel)) : null;
+          const toDm = inTheirDm(input.channel);
+          const channel =
+            !toDm && str(input.channel).trim() ? await channelTarget(ctx, requester, str(input.channel)) : null;
           const conv =
             channel && channel.target.channelId !== ctx.channelId
               ? { channelId: channel.target.channelId, threadId: null }
               : await conversationOf(ctx);
           // Another agent that isn't in this conversation reports to the person directly.
-          const direct = !channel && performer.handle && !(await inConversation(ctx, performer.id, conv.channelId));
+          const direct =
+            toDm || (!channel && performer.handle && !(await inConversation(ctx, performer.id, conv.channelId)));
           const existing = await sameRoutine(ctx, performer.id, conv, str(input.prompt), direct ? requester : null);
           if (existing) {
             const next = existing.nextRunAt ? describeWhen(existing.nextRunAt, existing.timezone ?? "UTC") : "";
@@ -1067,7 +1073,7 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
     {
       name: "update_routine",
       description:
-        'Change a routine (id from list_routines) when the person asks: yours, or another agent\'s when the person may manage it. `title` renames it, `channel` moves where it reports ("manda no #general" — then nothing comes to the old conversation), `prompt` replaces its instructions (that routine\'s only: a person\'s rule that holds beyond it, a permission or where to send things, is `remember` kind rule), `schedule` its time ("dias úteis às 9h", "weekdays at 9am") or `trigger` what starts it (an email filter, a webhook with the HTTP `methods` it answers, or an event instead of a schedule), `report` when it speaks, `own_actions` what it does in connected apps without asking, `model` what its runs think with, once the person picked one, `active` pauses or resumes it, `agent` hands it to another agent that should do the work. Only who created it, the agent\'s owner or an admin can change it; the person sees it with Undo.',
+        'Change a routine (id from list_routines) when the person asks: yours, or another agent\'s when the person may manage it. `title` renames it, `channel` moves where it reports ("manda no #general" — then nothing comes to the old conversation; "dm" is the direct message with the person), `prompt` replaces its instructions (that routine\'s only: a person\'s rule that holds beyond it, a permission or where to send things, is `remember` kind rule), `schedule` its time ("dias úteis às 9h", "weekdays at 9am") or `trigger` what starts it (an email filter, a webhook with the HTTP `methods` it answers, or an event instead of a schedule), `report` when it speaks, `own_actions` what it does in connected apps without asking, `model` what its runs think with, once the person picked one, `active` pauses or resumes it, `agent` hands it to another agent that should do the work. Only who created it, the agent\'s owner or an admin can change it; the person sees it with Undo.',
       scope: SCHEDULE_SCOPE,
       inputSchema: {
         type: "object",
@@ -1109,7 +1115,16 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
               : undefined;
           const never = trigger ? await neverFires(ctx, trigger, "Not changed") : null;
           if (never) return never;
-          const channel = str(input.channel).trim() ? await channelTarget(ctx, requester, str(input.channel)) : null;
+          const toDm = inTheirDm(input.channel);
+          if (toDm && own.row.createdByUserId !== requester) {
+            return {
+              content:
+                "Not changed: a routine's direct message is the one with who created it, and that is someone else. To have it in theirs, the person takes the routine over first, in Routines; or name a channel.",
+              isError: true,
+            };
+          }
+          const channel =
+            !toDm && str(input.channel).trim() ? await channelTarget(ctx, requester, str(input.channel)) : null;
           const owner = own.row.agentId;
           const hookOf = async () => (await routineHookKeys(ctx.db, [id])).get(id) ?? null;
           const hookBefore = await hookOf();
@@ -1118,7 +1133,7 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
           const change = async () =>
             updateRoutine(routineDeps(ctx), requester, ctx.orgId, id, {
               ...(moves ? { agentId: performer.id } : {}),
-              ...(channel ? { target: channel.target } : {}),
+              ...(toDm ? { target: { type: "dm" as const } } : channel ? { target: channel.target } : {}),
               ...(str(input.prompt) ? { prompt: str(input.prompt) } : {}),
               ...(str(input.title) ? { name: str(input.title) } : {}),
               ...(trigger ? { trigger } : {}),

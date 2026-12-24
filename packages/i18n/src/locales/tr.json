@@ -7666,6 +7666,7 @@
         "cli_stopped": "Bir hata {{brain}} programını durdurdu.",
         "cli_closed": "Beklenmedik şekilde {{brain}} programı kapandı.",
         "cli_empty": "{{brain}} programı sırasını yanıt vermeden bitirdi. Yeniden sorun. Tekrar ederse bilgisayardaki {{brain}} programını güncelleyin veya ajanın ayarlarından başka bir yapay zekâ seçin.",
+        "cli_full": "Ajanın okuduğu şey {{brain}} için çok büyüktü: bir dosya, bir sayfa veya bir sonuç. Parça parça yeniden isteyin ya da hangi bölümün önemli olduğunu söyleyin.",
         "cli_sandbox": "{{brain}} programı bu bilgisayarda sandbox'ını başlatamıyor. Ajanın ayarlarından başka bir yapay zekâ seçin.",
         "cli_system": "{{brain}} programı henüz bu bilgisayarın sisteminde çalışmıyor. Ajanın ayarlarından başka bir yapay zekâ seçin.",
         "account_missing": "Bu ajan için seçilen hesap artık bilgisayarında değil. Ajanın ayarlarından başka bir hesap seçin ya da yeniden ekleyin.",
@@ -8419,7 +8420,7 @@
       "nameRequired": "Ajana bir ad verin.",
       "handleEmpty": "Ajan için bir @ seçin.",
       "handleFormat": "Harf veya rakamla başlayan, 2 ile 32 arasında küçük harf, rakam, tire veya _ kullanın.",
-      "handleTaken": "@{{handle}} zaten başka bir ajana veya kişiye ait. @{{suggestion}} nasıl?",
+      "handleTaken": "@{{handle}} zaten başka bir ajana veya kişiye ait. Arşivlenen ve adı değişen ajanlar eski @ adlarını korur. @{{suggestion}} nasıl?",
       "modelUnavailable": "Çalışma alanının kullanabileceği bir model seçin."
     },
     "noAi": "Çalışma alanının henüz bir yapay zekası yok. Şimdi bir tane bağlayın ya da ajanı oluşturup sonra bağlayın.",

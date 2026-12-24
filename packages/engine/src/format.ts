@@ -203,6 +203,21 @@ const LANGUAGE_OF = new Map(
   Object.entries(LANGUAGE_WORDS).flatMap(([language, words]) => words.split(" ").map((w) => [w, language] as const)),
 );
 
+/** Code and quoted lines, which say nothing of the language a text is written in. */
+const CODE_AND_QUOTES = /```[\s\S]*?```|`[^`\n]*`|^>.*$/gm;
+const QUOTED = /["“”„«»「『][^"“”„«»「『」』\n]*["“”«»」』]/g;
+const OTHER_LETTER = /(?!\p{Script=Latin})\p{L}/gu;
+
+/** Whether `text` holds a letter of any script but Latin. */
+export const hasOtherScript = (text: string) => text.search(OTHER_LETTER) >= 0;
+
+/** Whether `text` is mostly in another script than Latin (Chinese, Russian, Arabic…), what it quotes left out. */
+export function mostlyOtherScript(text: string): boolean {
+  const prose = text.replace(CODE_AND_QUOTES, " ").replace(QUOTED, " ");
+  const other = prose.match(OTHER_LETTER)?.length ?? 0;
+  return other >= 20 && other > 2 * (prose.match(/\p{Script=Latin}/gu)?.length ?? 0);
+}
+
 /**
  * The language `text` is clearly written in (a key of `LANGUAGE_WORDS`), by the words of its prose: code, quotes,
  * addresses, paths, mentions and dotted or snake_case names never count. Null when unclear: fewer than four counted
@@ -210,7 +225,7 @@ const LANGUAGE_OF = new Map(
  */
 export function writtenLanguage(text: string): string | null {
   const prose = text
-    .replace(/```[\s\S]*?```|`[^`\n]*`|^>.*$/gm, " ")
+    .replace(CODE_AND_QUOTES, " ")
     .split(/\s+/)
     .filter((w) => !/[@#/_]|\w[.:]\w/.test(w))
     .join(" ")

@@ -304,6 +304,39 @@ describe("read_conversation", () => {
     expect(await read(ctx, { channel: "general", message: ask.id })).toMatchObject({ isError: true });
   });
 
+  test("long messages: the newest stay, a cut one says how to read it whole, and what is left out is said", async () => {
+    f = await setup({ contextTools: true });
+    const at = Date.now();
+    const said: { id: string; createdAt: Date }[] = [];
+    for (let i = 0; i < 20; i++) {
+      said.push(
+        await insertMessage(f.db, {
+          orgId: f.org.id,
+          channelId: f.general.id,
+          author: { type: "person", userId: f.owner.id },
+          body: `start ${i}. ${"word ".repeat(400)}end ${i}.`,
+          createdAt: new Date(at - (20 - i) * 60_000),
+        }),
+      );
+    }
+    const [first, last] = [said[0], said[19]];
+    if (!first || !last) throw new Error("no messages");
+    const ctx = await runOn(f.general.id, last.id);
+    const latest = (await read(ctx, { limit: 20 })).content;
+    expect(latest).toContain("start 19.");
+    expect(latest).not.toContain("start 0.");
+    expect(latest.indexOf("start 18.")).toBeLessThan(latest.indexOf("start 19."));
+    expect(latest).toContain(`… [cut: expand ${last.id} opens it whole]`);
+    expect(latest).toMatch(/\[\d+ earlier left out for length/);
+    const expand = (await createContextToolSource(f.context).tools(ctx)).find((t) => t.name === "expand");
+    expect((await expand?.execute({ item_id: last.id }, ctx))?.content).toContain("end 19.");
+    // Around a message: that one stays, whichever side is long.
+    const around = (await read(ctx, { message: first.id, limit: 40 })).content;
+    expect(around).toContain("→ ana in #general");
+    expect(around).toContain("start 0.");
+    expect(around).toMatch(/\[\d+ later left out for length/);
+  });
+
   test("a public channel the agent isn't in says so; a private one, or none, reads as not found", async () => {
     f = await setup({ contextTools: true });
     const say = (channelId: string, body: string) =>

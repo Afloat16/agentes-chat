@@ -7726,6 +7726,7 @@
         "cli_stopped": "Het programma {{brain}} is gestopt met een fout.",
         "cli_closed": "Het programma {{brain}} werd onverwacht afgesloten.",
         "cli_empty": "Het programma {{brain}} beëindigde zijn beurt zonder antwoord. Vraag het opnieuw. Blijft het gebeuren, werk {{brain}} dan bij op de computer of kies een andere AI in de instellingen van de agent.",
+        "cli_full": "Wat de agent las, was te groot voor {{brain}}: een bestand, een pagina of een resultaat. Vraag het opnieuw in delen, of zeg welk deel belangrijk is.",
         "cli_sandbox": "Het programma {{brain}} kan zijn sandbox niet starten op deze computer. Kies een andere AI in de instellingen van de agent.",
         "cli_system": "Het programma {{brain}} werkt nog niet op het systeem van deze computer. Kies een andere AI in de instellingen van de agent.",
         "account_missing": "Het account dat voor deze agent gekozen is staat niet meer op zijn computer. Kies een ander in de instellingen van de agent of voeg het opnieuw toe.",
@@ -8500,7 +8501,7 @@
       "nameRequired": "Geef de agent een naam.",
       "handleEmpty": "Kies een @ voor de agent.",
       "handleFormat": "Gebruik 2 tot 32 kleine letters, cijfers, koppelteken of _, beginnend met een letter of cijfer.",
-      "handleTaken": "@{{handle}} is al van een andere agent of persoon. Wat dacht je van @{{suggestion}}?",
+      "handleTaken": "@{{handle}} is al van een andere agent of persoon. Gearchiveerde en hernoemde agents houden hun oude @. Wat dacht je van @{{suggestion}}?",
       "modelUnavailable": "Kies een model dat de werkruimte kan gebruiken."
     },
     "noAi": "De werkruimte heeft nog geen AI. Koppel er nu een, of maak de agent en koppel er daarna een.",
