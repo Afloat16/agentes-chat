@@ -5983,7 +5983,15 @@ async function executeRunInner(
     const reply = await db.transaction(async (tx) => {
       const m = await post(tx, await workThread(tx), said ? `${said}\n\n${note}` : note, {
         ...(takeMemoryUpdates(t) ?? {}),
-        brainInterrupted: { brain: from, code: failure.code, message: why, text: said, tools: executed },
+        brainInterrupted: {
+          brain: from,
+          code: failure.code,
+          message: why,
+          text: said,
+          tools: executed,
+          // Continuar goes on from here (`continueRun`); a handed work's asker and a long work's end have their own way on.
+          ...(handed || run.workId ? {} : { continuable: true }),
+        },
         ...workEnd("run.brain_interrupted"),
       });
       t.postedUpTo = t.messages.length;
@@ -10035,9 +10043,10 @@ const withFallback = (t: Transcript, meta: Record<string, unknown> | undefined) 
 /**
  * The conversation a "Continuar" run starts from: the stopped run's messages (what it wrote
  * before the stop is in them), calls it never ran closed as not run, and `line` from the person.
- * Everything in it was already shown, so nothing of it is posted again.
+ * Everything in it was already shown, so nothing of it is posted again. `cut`: no person stopped it, it was cut off
+ * while a call may have been running, so nothing says that call didn't happen.
  */
-export function continuedTranscript(stopped: Transcript, line: string): Transcript {
+export function continuedTranscript(stopped: Transcript, line: string, cut = false): Transcript {
   const t: Transcript = {
     system: stopped.system,
     messages: structuredClone(stopped.messages),
@@ -10068,7 +10077,9 @@ export function continuedTranscript(stopped: Transcript, line: string): Transcri
       content: unanswered.map((toolUseId) => ({
         type: "tool_result" as const,
         toolUseId,
-        content: "Not run: a person stopped you before it ran.",
+        content: cut
+          ? "You were cut off before its result came: it may have run. Check before doing it again."
+          : "Not run: a person stopped you before it ran.",
         isError: true,
       })),
     });

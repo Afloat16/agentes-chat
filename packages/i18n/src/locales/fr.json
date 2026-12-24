@@ -22659,9 +22659,9 @@
       "provider_back": "Mon IA est de retour.",
       "confidential_removed": "Supprimé : le texte confidentiel est conservé pendant {{days}} jours.",
       "brain_queued": "Toujours dans la file. Je réponds dès que mon tour arrive.",
-      "brain_interrupted": "{{brain}} s'est arrêté avant de terminer. Redemandez pour continuer.",
-      "brain_interrupted_timeout": "{{brain}} a dépassé son temps limite et s'est arrêté avant de terminer. Redemandez pour continuer.",
-      "brain_interrupted_computer": "L'ordinateur a arrêté {{brain}} avant la fin. Redemandez pour continuer.",
+      "brain_interrupted": "{{brain}} s'est arrêté avant de terminer.",
+      "brain_interrupted_timeout": "{{brain}} a dépassé son temps limite et s'est arrêté avant de terminer.",
+      "brain_interrupted_computer": "L'ordinateur a arrêté {{brain}} avant la fin.",
       "plan_limit_cut": "Je me suis arrêté à la limite de l'abonnement {{plan}}. Je reprendrai là où j'en étais {{when}}, quand elle se réinitialisera.",
       "plan_limit_cut_unknown": "Je me suis arrêté à la limite de l'abonnement {{plan}}. Je reprendrai là où j'en étais dès qu'elle se réinitialisera.",
       "plan_limit_wait": "L'abonnement {{plan}} a atteint sa limite. Je répondrai {{when}}, quand elle se réinitialisera. S'il est libéré plus tôt dans {{plan}}, je le verrai et répondrai aussitôt.",
@@ -22777,7 +22777,7 @@
         "updated": "Mémoire mise à jour : {{text}}",
         "remembered": "Mémoire mise à jour : {{text}}"
       },
-      "interrupted": "Interrompu par un redémarrage du serveur. Redemandez pour continuer.",
+      "interrupted": "Interrompu par un redémarrage du serveur.",
       "step_limit": "Je n'avais plus d'étapes avant de terminer.",
       "stuck": "J'ai été bloqué et je me suis arrêté avant de terminer."
     }

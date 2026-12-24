@@ -156,6 +156,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { useHeldWhile } from "@agenteschat/client/lib/hold";
 import { issueTakenOf, issueWorkOf, taskConversationOf } from "@agenteschat/client/lib/issues";
 import {
+  failedContinuable,
   handedReportsShown,
   inWorkThread,
   questionWorkTitle,
@@ -163,7 +164,6 @@ import {
   visibleRequestIds,
   withoutMovedRequests,
   workAnchorBody,
-  workContinuable,
   workFailuresShown,
   workIsOver,
   worksBelow,
@@ -4985,8 +4985,8 @@ function StoppedLine({
         )}
         {owner && (
           <FailedRunFix
-            code={workContinuable(message?.meta)?.code}
-            params={workContinuable(message?.meta)?.params}
+            code={failedContinuable(message?.meta)?.code}
+            params={failedContinuable(message?.meta)?.params}
             agentId={owner.agentId}
             className="ac-receipt__action"
           />
@@ -5596,8 +5596,8 @@ export const TimelineMessage = memo(function TimelineMessage({
         : null,
     [foldsTalk, m, body, dir.agentByHandle],
   );
-  // A long work's end after its AI provider failed: Continuar under it as well.
-  const providerCut = m.author.type === "agent" && Boolean(workContinuable(m.meta));
+  // A long work's end after its AI provider failed, or an answer cut off midway: Continuar under it as well.
+  const providerCut = m.author.type === "agent" && Boolean(failedContinuable(m.meta));
 
   // From the conversation: a row that read the channels list would draw again at every unread count that moves.
   const channelName = actions?.channelName;

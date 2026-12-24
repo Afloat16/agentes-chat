@@ -21342,9 +21342,9 @@
       "provider_back": "我的 AI 已恢复。",
       "confidential_removed": "已移除：机密文本保留 {{days}} 天。",
       "brain_queued": "仍在排队。轮到我时会马上回复。",
-      "brain_interrupted": "{{brain}} 在完成前停止了。请再问一次以继续。",
-      "brain_interrupted_timeout": "{{brain}} 超出时间限制，在完成前停止了。请再问一次以继续。",
-      "brain_interrupted_computer": "电脑在 {{brain}} 完成前让它停止了。请再问一次以继续。",
+      "brain_interrupted": "{{brain}} 在完成前停止了。",
+      "brain_interrupted_timeout": "{{brain}} 超出时间限制，在完成前停止了。",
+      "brain_interrupted_computer": "电脑在 {{brain}} 完成前让它停止了。",
       "plan_limit_cut": "我在 {{plan}} 套餐的限额处停了下来。{{when}}重置后，我会从停下的地方继续。",
       "plan_limit_cut_unknown": "我在 {{plan}} 套餐的限额处停了下来。重置后我会立即从停下的地方继续。",
       "plan_limit_wait": "{{plan}} 套餐已达限额。{{when}}重置后我会回复。如果在 {{plan}} 中提前解除，我会察觉并立即回复。",
@@ -21456,7 +21456,7 @@
         "updated": "记忆已更新：{{text}}",
         "remembered": "记忆已更新：{{text}}"
       },
-      "interrupted": "因服务器重启而中断。请再问一次以继续。",
+      "interrupted": "因服务器重启而中断。",
       "step_limit": "完成前步骤已用完。",
       "stuck": "我卡住了，在完成前停了下来。"
     }

@@ -23108,10 +23108,9 @@ export const ptBR = {
       provider_back: "Minha IA voltou.",
       confidential_removed: "Removido: texto confidencial fica guardado por {{days}} dias.",
       brain_queued: "Ainda estou na fila. Respondo assim que chegar a minha vez.",
-      brain_interrupted: "O {{brain}} parou antes de terminar. Peça de novo para continuar.",
-      brain_interrupted_timeout:
-        "O {{brain}} passou do tempo limite e parou antes de terminar. Peça de novo para continuar.",
-      brain_interrupted_computer: "O computador parou o {{brain}} antes de terminar. Peça de novo para continuar.",
+      brain_interrupted: "O {{brain}} parou antes de terminar.",
+      brain_interrupted_timeout: "O {{brain}} passou do tempo limite e parou antes de terminar.",
+      brain_interrupted_computer: "O computador parou o {{brain}} antes de terminar.",
       plan_limit_cut: "Parei no limite do plano do {{plan}}. Continuo de onde parei {{when}}, quando ele renovar.",
       plan_limit_cut_unknown: "Parei no limite do plano do {{plan}}. Continuo de onde parei assim que ele renovar.",
       plan_limit_wait:
@@ -23261,7 +23260,7 @@ export const ptBR = {
         updated: "Memória atualizada: {{text}}",
         remembered: "Memória atualizada: {{text}}",
       },
-      interrupted: "Interrompida porque o servidor reiniciou. Peça de novo para continuar.",
+      interrupted: "Interrompida porque o servidor reiniciou.",
       step_limit: "Meus passos acabaram antes de eu terminar.",
       stuck: "Travei e parei antes de terminar.",
     },

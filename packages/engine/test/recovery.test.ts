@@ -4,6 +4,7 @@ import type { FakeReply } from "@agenteschat/providers/testing";
 import {
   activeRunsIn,
   addRunStep,
+  continueRun,
   createOutboxPump,
   decideApproval,
   drainLocalRuns,
@@ -677,6 +678,15 @@ describe("server restarts", () => {
     expect((await f.db.select().from(schema.approvals))[0]?.status).toBe("canceled");
     await drainOutbox(f.db, f.handlers);
     expect(f.provider.calls).toHaveLength(1);
+
+    // Continuar goes on from it, and never says the cut call didn't run.
+    const { runId } = await continueRun({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, run.id);
+    expect((await listMessages(f.db, f.owner.id, f.org.id, f.general.id)).at(-1)?.meta.interrupted).toMatchObject({
+      continuedRunId: runId,
+    });
+    const next = JSON.stringify((await runRow(runId))?.transcript);
+    expect(next).toContain("You were cut off by a server restart");
+    expect(next).not.toContain("a person stopped you before it ran");
   });
 
   test("a call begun after the worker's last beat keeps its run out of the sweep until it is answered", async () => {

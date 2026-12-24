@@ -21265,9 +21265,9 @@
       "provider_back": "AIが戻りました。",
       "confidential_removed": "削除済み：機密テキストの保存期間は{{days}}日です。",
       "brain_queued": "まだ順番待ちです。順番が来たらすぐに返信します。",
-      "brain_interrupted": "{{brain}}が完了前に停止しました。続けるにはもう一度依頼してください。",
-      "brain_interrupted_timeout": "{{brain}}が制限時間を超えたため、完了前に停止しました。続けるにはもう一度依頼してください。",
-      "brain_interrupted_computer": "パソコンが完了前に{{brain}}を停止しました。続けるにはもう一度依頼してください。",
+      "brain_interrupted": "{{brain}}が完了前に停止しました。",
+      "brain_interrupted_timeout": "{{brain}}が制限時間を超えたため、完了前に停止しました。",
+      "brain_interrupted_computer": "パソコンが完了前に{{brain}}を停止しました。",
       "plan_limit_cut": "{{plan}}プランの上限で停止しました。リセットされる{{when}}に、続きから再開します。",
       "plan_limit_cut_unknown": "{{plan}}プランの上限で停止しました。リセットされ次第、続きから再開します。",
       "plan_limit_wait": "{{plan}}プランが上限に達しました。リセットされる{{when}}に返信します。{{plan}}側で先に解除されたら、気づいてすぐに返信します。",
@@ -21379,7 +21379,7 @@
         "updated": "メモリを更新しました: {{text}}",
         "remembered": "メモリを更新しました: {{text}}"
       },
-      "interrupted": "サーバーの再起動で中断されました。続けるにはもう一度依頼してください。",
+      "interrupted": "サーバーの再起動で中断されました。",
       "step_limit": "完了する前にステップを使い切りました。",
       "stuck": "行き詰まったため、完了前に停止しました。"
     }

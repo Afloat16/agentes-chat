@@ -367,7 +367,8 @@ async function failInterrupted(deps: RecoveryDeps, run: AgentRun, at: SweepTime)
         author: { type: "agent", agentId: run.agentId, runId: run.id, hop: run.hop },
         body: said ? `${said}\n\n${note}` : note,
         // `text`: what the agent wrote; the app explains the interruption in the person's language.
-        meta: { interrupted: { reason: "deploy", text: said } },
+        // `continuable`: Continuar goes on from here (`continueRun`), when there is a conversation to go on with.
+        meta: { interrupted: { reason: "deploy", text: said, ...(t.messages?.length ? { continuable: true } : {}) } },
       });
     let message: Awaited<ReturnType<typeof post>> | null = null;
     // Background work has its own terminal message below. A generic interruption posted first would
