@@ -14285,6 +14285,7 @@
     "downloadCsv": "下载 CSV",
     "downloadPdf": "下载 PDF",
     "downloadDocx": "下载 DOCX",
+    "downloading": "正在下载…",
     "copyLink": "复制链接",
     "linkCopied": "链接已复制。",
     "close": "关闭",

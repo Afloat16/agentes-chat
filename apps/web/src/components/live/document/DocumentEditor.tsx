@@ -5,7 +5,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { type FileFonts, type FontRef, isFontRole, LOCAL } from "@agenteschat/live";
 import { type PeerUser, readPeerState } from "@agenteschat/live/awareness";
 import { DOC_BODY, documentFonts, setDocumentFonts } from "@agenteschat/live/document";
-import { Button } from "@agenteschat/ui";
+import { Button, isApple } from "@agenteschat/ui";
 import { deleteSelection } from "prosemirror-commands";
 import type { Node as PMNode } from "prosemirror-model";
 import { type Command, EditorState, NodeSelection, Selection, TextSelection } from "prosemirror-state";
@@ -390,6 +390,8 @@ export function DocumentEditor(props: LiveEditorProps) {
     const undo = undoWith(undoManager);
     const redo = redoWith(undoManager);
     const missing = t("live.doc.image.missing");
+    /** Nothing in the document had the focus as the pointer went down: a click then is a reader's. */
+    let reading = false;
     const view: EditorView = new EditorView(el, {
       state: docState(fragment, room, {
         undo,
@@ -444,6 +446,22 @@ export function DocumentEditor(props: LiveEditorProps) {
             return true;
           }
           return false;
+        },
+        mousedown(v) {
+          reading = !v.hasFocus();
+          return false;
+        },
+        // A browser never follows a link in text that can be edited: a click does while reading (nothing of the
+        // document had the focus), ⌘ or Ctrl with it while writing.
+        click(v, event) {
+          const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+          if (!link || latest.current.readOnly) return false;
+          const asked = isApple() ? event.metaKey : event.ctrlKey;
+          if (!asked && !(reading && v.state.selection.empty)) return false;
+          event.preventDefault();
+          window.open(link.href, "_blank", "noopener");
+          if (reading) v.dom.blur();
+          return true;
         },
         focus(v) {
           if (!latest.current.readOnly) room.setLocal({ mode: "editing" });

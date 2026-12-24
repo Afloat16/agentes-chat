@@ -87,7 +87,19 @@ describe("a secret an agent asks for", () => {
     await show(<SecretCard request={request} />);
     expect(words()).toContain("Asks for a secret");
     expect(pressable("Send")).not.toBeNull();
-    expect(field("Pages").type).toBe("password");
+    // It may be a key of several lines, which a one-line field would join: dots stand over words that don't show.
+    await type("Pages", "fake\nkey");
+    expect(field("Pages").tagName).toBe("TEXTAREA");
+    expect(words()).toContain("•".repeat(8));
+  });
+
+  test("a site's password is the system's own hidden field", async () => {
+    await show(<SecretCard request={{ ...request, target: { kind: "site", site: "https://www.example.com" } }} />);
+    expect(
+      on()
+        .queryAllByLabelText(/./)
+        .some((el) => (el as HTMLInputElement).type === "password"),
+    ).toBe(true);
   });
 
   test("only the person asked can type it: anyone else reads who it waits for", async () => {
@@ -114,16 +126,14 @@ describe("a secret an agent asks for", () => {
   test("sent, it opens on the computer alone, for this request and the name the agent gave, and shows nowhere", async () => {
     const { state } = await answering({});
     expect(words()).not.toContain("DEPLOY_KEY");
-    await type("Pages", "correct horse");
+    await type("Pages", "correct\nhorse\n");
     await press("Send");
     await until(() => expect(asked(state, "secrets.deliver")).toHaveLength(1));
     const [, id, box] = asked(state, "secrets.deliver")[0] as [string, string, Parameters<typeof openSecret>[1]];
     expect(id).toBe("s1");
     const aad = { requestId: "s1", orgId: ORG_ID, name: "DEPLOY_KEY", target: request.target };
-    expect(await openSecret(privateKey, box, secretAad(aad))).toBe("correct horse");
-    expect(JSON.stringify(state.calls.filter((call) => call.method !== "secrets.saveToVault"))).not.toContain(
-      "correct horse",
-    );
+    expect(await openSecret(privateKey, box, secretAad(aad))).toBe("correct\nhorse\n");
+    expect(JSON.stringify(state.calls.filter((call) => call.method !== "secrets.saveToVault"))).not.toContain("horse");
   });
 
   test("its card says what it is, where only when the person knows the place, and which account", async () => {

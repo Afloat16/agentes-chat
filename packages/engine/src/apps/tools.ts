@@ -980,7 +980,7 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
       scope: "read",
       title: "Read a conversation",
       description:
-        "Messages by channel_id, thread_id or task_id, newest last. Older messages capped at 2,000 characters, 48,000 total. Coding cards include coding_task_id.",
+        "Messages by channel_id, thread_id or task_id, newest last. Older messages cut at 2,000 characters (48,000 in all), whole with before. Coding cards include coding_task_id.",
       input: readInput,
       readOnly: true,
       destructive: false,

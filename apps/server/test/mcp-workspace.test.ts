@@ -189,6 +189,57 @@ test("knowledge: wiki rename, restore and audience; skill lock, delete and resto
   expect((await api(owner)(`/artifacts/${fileId}`)).status).toBe(404);
 }, 30_000);
 
+test("the links of a file, a task, the Vault and a wiki page open the app's own pages", async () => {
+  const { app, orgId } = await start();
+  const bearer = app.access;
+  const at = (url: unknown) => {
+    const u = new URL(String(url));
+    return u.pathname + u.search;
+  };
+  const text = Buffer.from("one\n  two\n").toString("base64");
+  const file = await act(
+    bearer,
+    "knowledge",
+    "file_upload",
+    { name: "notes.txt", base64: text, mime: "text/plain" },
+    { idempotency_key: "link-file" },
+  );
+  expect(at(file.data.url)).toBe(`/org/${orgId}/drive?artifact=${file.data.id}`);
+  const read1 = await read(bearer, "file", { id: file.data.id });
+  expect(at(read1.url)).toBe(at(file.data.url));
+  const task = await act(bearer, "work", "create", { title: "Water the plants" }, { idempotency_key: "link-task" });
+  expect(at(task.data.url)).toBe(`/org/${orgId}/issues/${task.data.number}`);
+  const vault = (await callTool(t, bearer, "read_vault", { what: "items" })).structuredContent as { url: string };
+  expect(at(vault.url)).toBe(`/org/${orgId}/settings/vault`);
+  const page = (await callTool(t, bearer, "create_wiki_page", { title: "Onboarding", body: "Day one." }))
+    .structuredContent as { url: string };
+  expect(at(page.url)).toBe(`/org/${orgId}/wiki/onboarding`);
+}, 30_000);
+
+test("a long file is read in parts: each says how much is left and where to go on", async () => {
+  const { app } = await start();
+  const bearer = app.access;
+  const lines = Array.from({ length: 9_000 }, (_, i) => `Line ${i}.`).join("\n\n");
+  const made = await act(
+    bearer,
+    "knowledge",
+    "file_create",
+    { title: "Long", text: lines },
+    { idempotency_key: "long-1" },
+  );
+  expect(made.data.content.markdown.truncated).toBe(true);
+  let whole = "";
+  let cursor: string | undefined;
+  do {
+    const part = await read(bearer, "file", { id: made.data.id, ...(cursor ? { cursor } : {}) });
+    const { untrusted_text, truncated } = part.file.content.markdown;
+    whole += untrusted_text;
+    expect(truncated === true).toBe(part.next_cursor !== undefined);
+    cursor = part.next_cursor;
+  } while (cursor);
+  expect(whole).toBe(lines);
+}, 30_000);
+
 test("administration: roles with the app's own refusals, invitations by email, usage limits", async () => {
   const { app, api, owner, orgId } = await start();
   const bearer = app.access;

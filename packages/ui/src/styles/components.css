@@ -979,6 +979,15 @@ textarea.ac-input {
   line-height: 22px;
   resize: none;
 }
+/* A secret of several lines: dots, as a password field's. Where a browser can't draw them, no words at all. */
+textarea.ac-input--masked {
+  -webkit-text-security: disc;
+}
+@supports not (-webkit-text-security: disc) {
+  textarea.ac-input--masked:not(:placeholder-shown) {
+    -webkit-text-fill-color: transparent;
+  }
+}
 /* Grows with its text up to here, then scrolls inside: a long paste never pushes the field's buttons out of view. */
 textarea.ac-input--grow {
   max-height: min(50vh, 360px);
@@ -9734,6 +9743,7 @@ article.ac-msg[data-bubble-face][data-bare]:is([data-run="end"], [data-run="solo
   width: var(--space-4);
   height: var(--space-4);
 }
+.ac-msg__text[data-stamp] > .md:empty::after,
 .ac-msg__text[data-stamp] > .md > p:last-child::after,
 .ac-msg__text[data-stamp] > .md > :is(ul, ol):last-child > li:last-child::after {
   content: var(--msg-stamp);

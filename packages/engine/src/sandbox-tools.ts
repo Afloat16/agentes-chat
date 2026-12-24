@@ -35,9 +35,11 @@ import {
   ARTIFACT_LIMITS,
   type ArtifactActor,
   type ArtifactDeps,
+  addFileVersion,
   choicesText,
   cleanFileName,
   createArtifact,
+  createFileArtifact,
   diffToPatch,
   getArtifact,
   storedFileOfArtifact,
@@ -686,14 +688,14 @@ const PAGE_FILE = /\.html?$/i;
 
 function contentFromFile(path: string, text: string): unknown {
   const ext = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? "";
-  if (ext === "md" || ext === "markdown" || ext === "txt") return { kind: "document", markdown: text };
+  if (ext === "md" || ext === "markdown") return { kind: "document", markdown: text };
   if (ext === "csv") {
     const [columns = [], ...rows] = parseCsv(text);
     return { kind: "table", columns, rows: rows.map((r) => columns.map((_, i) => r[i] ?? "")) };
   }
   if (ext === "html" || ext === "htm") return { kind: "html", html: text };
   if (ext === "mmd" || ext === "mermaid") return { kind: "diagram", mermaid: text };
-  throw new Error("only .md, .txt, .csv, .html and .mmd files can go to the Drive");
+  throw new Error("only .md, .csv, .html, .mmd and .txt files can go to the Drive");
 }
 
 const fileOfArtifact = (a: Awaited<ReturnType<typeof getArtifact>>) => {
@@ -839,6 +841,21 @@ export function createSandboxToolSource(
     return table.kind === "table"
       ? saveTable(deps.artifacts, actor, ctx.orgId, { title, columns: table.columns, rows: table.rows })
       : createArtifact(deps.artifacts, actor, ctx.orgId, { title, content });
+  };
+  /** A .txt as an uploaded file, byte for byte: a new one, or a new version of `artifactId`. */
+  const savePlainText = (
+    ctx: ToolContext,
+    path: string,
+    bytes: Uint8Array,
+    input: Record<string, unknown>,
+    artifactId: string | null,
+  ) => {
+    const name = path.split("/").at(-1) || path;
+    const title = str(input.title) || str(input.name) || undefined;
+    const file = { name, bytes, contentType: "text/plain", note: str(input.note) || null };
+    return artifactId
+      ? addFileVersion(deps.artifacts, actorOf(ctx), ctx.orgId, artifactId, { ...file, title })
+      : createFileArtifact(deps.artifacts, actorOf(ctx), ctx.orgId, { ...file, title: title ?? name });
   };
   /**
    * An .html file's text, to save it as a page (ADR 0025 §4): null when it can't be one (no such file, a folder, not
@@ -1608,7 +1625,7 @@ export function createSandboxToolSource(
     {
       name: "export_file",
       description:
-        "Save a text file from your computer to the Drive as a native file people can open and edit here: .md/.txt as a document (downloadable as PDF), .csv as a live spreadsheet (changed with edit_spreadsheet), .html as a page, .mmd as a diagram (max 5 MB). With artifact_id, saves a new version of that file instead. For any other file (PDF, images, zip, Office…) use upload_file.",
+        "Save a text file from your computer to the Drive as a native file people can open and edit here: .md as a document (downloadable as PDF), .txt as plain text with its lines kept, .csv as a live spreadsheet (changed with edit_spreadsheet), .html as a page, .mmd as a diagram (max 5 MB). With artifact_id, saves a new version of that file instead. For any other file (PDF, images, zip, Office…) use upload_file.",
       scope: SANDBOX_SCOPE,
       inputSchema: {
         type: "object",
@@ -1646,8 +1663,11 @@ export function createSandboxToolSource(
               isError: true,
             };
           }
-          const content = contentFromFile(path, text);
-          const a = await saveNative(ctx, path, content, input, str(input.artifact_id) || null);
+          const artifactId = str(input.artifact_id) || null;
+          // As a document its lines would join into paragraphs and its indentation go.
+          const a = /\.txt$/i.test(path)
+            ? await savePlainText(ctx, path, data, input, artifactId)
+            : await saveNative(ctx, path, contentFromFile(path, text), input, artifactId);
           return {
             content: `Saved ${path} as "${a.title}" (${a.kind}), artifact ${a.id}, version ${a.version}. ${await fileLanded(deps.artifacts, ctx, a.id, input.shared_drive, input.folder)}`,
             data: { artifact: { id: a.id, version: a.version, title: a.title } },

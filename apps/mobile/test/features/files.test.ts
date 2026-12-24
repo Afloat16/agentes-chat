@@ -95,6 +95,7 @@ test("JSON media types and untyped source code reach the text viewer after riche
   expect(fileInfo(upload("response", "application/json")).view).toBe("text");
   expect(fileInfo(upload("catalog", "application/ld+json; charset=utf-8")).view).toBe("text");
   expect(fileInfo(upload("index.tsx", "application/octet-stream")).view).toBe("text");
+  expect(fileInfo(upload("flow.mmd", "application/octet-stream")).view).toBe("text");
   expect(fileInfo(upload("index.html", "text/html")).view).toBe("html");
   expect(fileInfo(upload("archive.py", "application/zip")).view).toBe("other");
 });

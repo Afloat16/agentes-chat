@@ -14213,6 +14213,7 @@
     "downloadCsv": "CSVをダウンロード",
     "downloadPdf": "PDFをダウンロード",
     "downloadDocx": "DOCXをダウンロード",
+    "downloading": "ダウンロード中…",
     "copyLink": "リンクをコピー",
     "linkCopied": "リンクをコピーしました。",
     "close": "閉じる",

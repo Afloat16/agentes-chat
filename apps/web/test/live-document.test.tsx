@@ -388,6 +388,38 @@ describe("pasting", () => {
   });
 });
 
+describe("a link in the text", () => {
+  test("a click opens it while reading; while writing, only with ⌘ or Ctrl", async () => {
+    const link = "https://example.com/plan";
+    const { view } = await setup({
+      blocks: [{ type: "paragraph", id: "p1aaaaaaaa", runs: [{ text: "See " }, { text: "the plan", link }] }],
+    });
+    // The editor's own opening, which stops the click; a browser follows no link in text that can be edited.
+    const open = window.open;
+    let opened: unknown[] = [];
+    window.open = ((url: string) => opened.push(url)) as unknown as typeof window.open;
+    const words = document.querySelector(".lf-doc__body a") as HTMLAnchorElement;
+    const opens = async (init: MouseEventInit = {}) => {
+      opened = [];
+      let ours = false;
+      await act(async () => {
+        fireEvent.mouseDown(words, init);
+        fireEvent.mouseUp(words, init);
+        ours = !fireEvent.click(words, init);
+      });
+      return ours && opened.length === 1 && opened[0] === link;
+    };
+    try {
+      expect(await opens()).toBe(true);
+      await act(async () => view().focus());
+      expect(await opens()).toBe(false);
+      expect(await opens({ metaKey: true, ctrlKey: true })).toBe(true);
+    } finally {
+      window.open = open;
+    }
+  });
+});
+
 describe("read-only", () => {
   test("no toolbar, the text can't be typed in, the title is only a heading", async () => {
     await setup({ readOnly: true });

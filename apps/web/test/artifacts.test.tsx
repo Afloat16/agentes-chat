@@ -998,6 +998,24 @@ describe("Drive", () => {
     expect(team.querySelector(".drive-row__mobile")?.textContent).toContain("Walter");
   });
 
+  test("an uploaded SVG opens as a picture that runs nothing; an uploaded .mmd as its diagram", async () => {
+    const api = createFakeApi(seedState());
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(2)</script></svg>';
+    const logo = await api.artifacts.upload(ORG_ID, new File([svg], "logo.svg", { type: "image/svg+xml" }));
+    const flow = await api.artifacts.upload(ORG_ID, new File(["flowchart TD\n  A --> B"], "flow.mmd"));
+    const { router } = await goDrive({ api, path: `?artifact=${logo.id}` });
+    await settle(6);
+    const dialog = () => screen().getByRole("dialog");
+    // An <img> of a data: address: never the page's own markup, never a blob of the app's.
+    const picture = dialog().querySelector(".file-view img");
+    expect(picture?.getAttribute("src")).toBe(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+    expect(document.querySelector("[onload]")).toBeNull();
+    await act(async () => router.navigate({ href: `/org/${ORG_ID}/drive?artifact=${flow.id}` }));
+    await settle(8);
+    expect(dialog().querySelector(".file-view img")?.getAttribute("src")).toStartWith("data:image/svg+xml");
+    expect(dialog().querySelector(".file-view pre.file-view__text")).toBeNull();
+  });
+
   test("a private channel's file in the viewer: where it came from is a link among the words, who sees it a lock", async () => {
     const state = seedState();
     // Short: a name long enough to wrap the head at 320 wraps the Drive's 138px cards behind the viewer to 3+ lines
@@ -1061,6 +1079,8 @@ describe("Drive", () => {
     await click(within(bar()).getByRole("button", { name: "Baixar" }));
     await settle(4);
     expect(saved.map((s) => s.name).sort()).toEqual(["organograma-do-time.mmd", "pedidos-mais-comuns-nos-reviews.csv"]);
+    // The browser says nothing until the server answers: the toast does, once for both.
+    expect(screen().getAllByText("Baixando…")).toHaveLength(1);
 
     await click(within(bar()).getByRole("button", { name: "Mover para a lixeira" }));
     const confirm = screen().getByRole("dialog", { name: "Mover 2 arquivos para a lixeira?" });

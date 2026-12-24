@@ -38,6 +38,7 @@ import { ActorAvatar } from "@/components/AgentAvatar";
 import { SiteIcon } from "@/components/browser/SiteIcon";
 import { LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
+import { SecretInput } from "@/components/SecretInput";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
 import { useVaultItemActions } from "./data";
@@ -363,13 +364,11 @@ function SecretValue({
         hint={{ name: t("common.about", { label: label }), text: error ? undefined : t("vault.item.newValueHelp") }}
       >
         <span className="vlt-secret__change">
-          <Input
-            type="password"
+          <SecretInput
             value={value}
             autoComplete="new-password"
-            spellCheck={false}
             placeholder={t(item.kind === "login" ? "vault.item.newPassword" : "vault.item.newValue")}
-            onChange={(e) => onValue(e.target.value)}
+            onValue={onValue}
             data-1p-ignore
           />
           <Button variant="ghost" onClick={() => onValue(null)}>

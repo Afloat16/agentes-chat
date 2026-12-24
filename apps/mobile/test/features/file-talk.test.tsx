@@ -143,6 +143,13 @@ async function opens(kind: string, mentions: number, messageId?: string) {
   return [atOnce, phone.opened];
 }
 
+const { Runs } = await import("../../src/features/live-files/document/DocumentScreen");
+test("a link in a document opens over the app, the words beside it do nothing", async () => {
+  await show(<Runs runs={[{ text: "See " }, { text: "the plan", link: "https://example.com/plan" }]} />);
+  await press("the plan");
+  expect(phone.links).toEqual(["https://example.com/plan"]);
+});
+
 const liveScreens = {
   canvas: (await import("../../src/features/live-files/canvas/CanvasScreen")).CanvasScreen,
   document: (await import("../../src/features/live-files/document/DocumentScreen")).DocumentScreen,

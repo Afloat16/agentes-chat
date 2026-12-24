@@ -14207,6 +14207,7 @@
     "downloadCsv": "CSV 다운로드",
     "downloadPdf": "PDF 다운로드",
     "downloadDocx": "DOCX 다운로드",
+    "downloading": "다운로드 중…",
     "copyLink": "링크 복사",
     "linkCopied": "링크를 복사했어요.",
     "close": "닫기",

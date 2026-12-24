@@ -340,7 +340,7 @@ export function registerAdminTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
     {
       scope: "manage",
       title: "Administer the workspace",
-      description: `Workspace settings, roles, people, invitations, invite links, join requests, usage limits, the Vault and provider keys, with ${p.personName}'s own permission. role_*: role_id, name, permissions. member_*: user_id. invite: email; invite_batch: emails. invite_* and link_*: invitation_id or link_id. join_*: request_id. Vault: item_id, item, value, access, scope. credential_*: credential_id, provider, key. Values sent in stay out of every answer. password_link, invite and invite_batch answer their link once. Deletes, removals and join_deny need confirm. The fields of each action go in fields, and describe_actions lists them.`,
+      description: `Workspace settings, roles, people, invitations, invite links, join requests, usage limits, the Vault and provider keys, with ${p.personName}'s own permission. role_*: role_id, name, permissions. member_*: user_id. invite: email; invite_batch: emails. invite_* and link_*: invitation_id or link_id. join_*: request_id. Vault: item_id, item, value, access, scope. credential_*: credential_id, provider, key. Values sent in stay out of every answer. password_link, invite and invite_batch answer their link once. Deletes, removals and join_deny need confirm. Each action's fields go in fields, listed by describe_actions.`,
       input: areaInput(ACTIONS),
       readOnly: false,
       destructive: true,

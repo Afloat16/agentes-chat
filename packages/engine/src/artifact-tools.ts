@@ -37,6 +37,7 @@ import { andList, plural } from "./format";
 import { saveTable, saveVersion } from "./live/create";
 import type { LiveDocs } from "./live/docs";
 import { DRIVE_FILE_ACTION, driveFileDone } from "./lodi-actions/knowledge";
+import { fileLink } from "./message-links";
 import { personBehindCall } from "./requester";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
@@ -191,7 +192,7 @@ export async function fileLanded(
   folder?: unknown,
 ) {
   const filed = await putInFolder(deps, ctx, artifactId, folder);
-  return `${await landed(deps, ctx, artifactId, sharedDrive)}${filed}`;
+  return `${await landed(deps, ctx, artifactId, sharedDrive)} Its link: <${fileLink(ctx.orgId, artifactId)}>.${filed}`;
 }
 
 /** `folder` on a tool that saved a file: moved there, said in words; a refusal is said too, the file is saved anyway. */
