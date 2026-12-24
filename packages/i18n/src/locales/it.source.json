@@ -67252,6 +67252,15 @@
   "callRecap.failed": {
     "value": "The recap couldn't be written"
   },
+  "callRecap.noAi": {
+    "value": "No recap: no agent in the call has an AI connected."
+  },
+  "callRecap.atLimit": {
+    "value": "No recap: the agents' AI reached its limit."
+  },
+  "callRecap.waitsLimit": {
+    "value": "The recap comes when the agents' AI limit resets."
+  },
   "callRecap.readTranscript": {
     "value": "Read the transcript"
   },

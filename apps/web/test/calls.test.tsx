@@ -2108,6 +2108,36 @@ describe("the call's recap", () => {
     expect(screen().getByRole("dialog", { name: "Standup" }).textContent).toContain("O login foi corrigido.");
   });
 
+  test("a recap no agent's AI could write says so, with an AI to connect, and keeps the transcript", async () => {
+    const state = seedState();
+    state.voiceCalls = fakeVoiceCalls();
+    const ai = { agentId: ADA_ID, code: "no_ai" as const, reason: "no_key" as const };
+    state.aiStatus = { any: true, agents: [{ agentId: ADA_ID, state: "no_ai" }] };
+    state.messages.push(recapMessage(recap({ state: "failed", ai, actionItems: [], decisions: [] })));
+    await open(state);
+    const card = screen().getByRole("region", { name: "Abrir o resumo" });
+    expect(within(card).getByRole("status").textContent).toBe(
+      "Sem resumo: nenhum agente da chamada tem uma IA conectada.",
+    );
+    expect(within(card).getByRole("button", { name: "Ler a transcrição" })).toBeTruthy();
+    await click(within(card).getByRole("button", { name: "Conectar uma IA" }));
+    await settle(8);
+    expect(screen().getByRole("dialog", { name: /IA/ })).toBeTruthy();
+  });
+
+  test("once that agent has an AI, its recap no longer says it has none nor offers one", async () => {
+    const state = seedState();
+    state.voiceCalls = fakeVoiceCalls();
+    const ai = { agentId: ADA_ID, code: "no_ai" as const, reason: "no_key" as const };
+    state.aiStatus = { any: true, agents: [{ agentId: ADA_ID, state: "ready" }] };
+    state.messages.push(recapMessage(recap({ state: "failed", ai, actionItems: [], decisions: [] })));
+    await open(state);
+    const card = screen().getByRole("region", { name: "Abrir o resumo" });
+    expect(within(card).getByRole("status").textContent).toBe("Não foi possível escrever o resumo");
+    expect(within(card).queryByRole("button", { name: "Conectar uma IA" })).toBeNull();
+    expect(within(card).getByRole("button", { name: "Ler a transcrição" })).toBeTruthy();
+  });
+
   test("the transcript downloads as text and as a CSV a spreadsheet opens", async () => {
     const saved: { url: string; name: string }[] = [];
     const { fileSaver } = await import("../src/components/artifacts/fileSaver");

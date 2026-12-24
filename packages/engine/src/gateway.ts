@@ -190,7 +190,15 @@ export interface GatewayCall {
   kind?: "agent" | "voice";
   /** Only the workspace's own keys: with none for the model, no AI, and never the platform's key. */
   ownKeyOnly?: boolean;
+  outputSchema?: ModelRequest["outputSchema"];
 }
+
+/** The same gateway for a run or a call that may spend the workspace's own keys alone (`GatewayCall.ownKeyOnly`). */
+export const ownKeysOnly = <G extends Pick<ModelGateway, "hasModelCredential" | "stream">>(gateway: G): G => ({
+  ...gateway,
+  hasModelCredential: (agent) => gateway.hasModelCredential(agent, true),
+  stream: (call) => gateway.stream({ ...call, ownKeyOnly: true }),
+});
 
 /**
  * A model call made for the organization (router, summaries): billed to the
@@ -1182,6 +1190,7 @@ export function createModelGateway(deps: ModelGatewayDeps) {
         ...(call.effort ? { effort: call.effort } : {}),
         ...(call.cacheTtl ? { cacheTtl: call.cacheTtl } : {}),
         ...(call.notes ? { notes: call.notes } : {}),
+        ...(call.outputSchema ? { outputSchema: call.outputSchema } : {}),
         signal: call.signal,
       };
       // Conservative prompt estimate (3 chars/token) so the reservation is an upper bound in practice.

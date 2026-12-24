@@ -160,6 +160,7 @@ import { resolveEarlierBudgetPaused } from "./budget-paused-rows";
 import { typingLogFor, waitWhileTyping } from "./burst";
 import { callAskBehind, otherWork } from "./calls/asked";
 import { type CallsEngine, callAnswer, relayRoomEvents, spokenRunEnded } from "./calls/bridge";
+import { callsOnOwnAi } from "./calls/calls";
 import { callPauseChanged } from "./calls/now";
 import { callOfRun } from "./calls/tools";
 import { callWorkWaits } from "./calls/waits";
@@ -343,7 +344,7 @@ import type { ContactOffer } from "./feedback-tools";
 import { deliverySummary } from "./first-delivery";
 import { cancelRunReturns, comesBackHere, FOLLOW_UP_TOOL, runReturns, wakesLater } from "./follow-through";
 import { cutMarked, cutText, dropRestated, hasQuestionMark, isJsonObject, withoutShown } from "./format";
-import type { ModelGateway } from "./gateway";
+import { type ModelGateway, ownKeysOnly } from "./gateway";
 import { type CodeSetup, codeStart } from "./git/machine";
 import { agentRepositoryList, repositoriesPrompt } from "./git/repos";
 import { askVerdict, handOffHolds, repeatedAsk, saysNeedsNothing } from "./hand-off";
@@ -1915,6 +1916,13 @@ async function executeRunInner(
     getChannelCached(db, run.orgId, run.channelId),
     getMessage(db, run.orgId, run.triggerMessageId),
   ]);
+  // Work asked out loud in a call is answered there: like any other answer, on the agent's own AI (ADR 0298).
+  if (
+    deps.calls &&
+    (await callAskBehind(db, run, claimedTrigger?.meta, { unheard: true })) &&
+    (await callsOnOwnAi(deps.calls, run.orgId))
+  )
+    deps = { ...deps, gateway: ownKeysOnly(deps.gateway) };
   const topTrigger = topLevel ? claimedTrigger : null;
   let channelRow = firstChannel;
   // Asked by the root of a confidential thread (ADR 0190): every message of such a thread carries the mark, so the

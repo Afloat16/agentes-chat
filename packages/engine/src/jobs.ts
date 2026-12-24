@@ -151,7 +151,7 @@ import { NO_INTERNET_NOTICE_JOB, noticeAgentsNoInternet } from "./no-internet-no
 import { notifyAudienceNarrowed, notifyMessage } from "./notification-producers";
 import { ORG_FILES_PURGE_ATTEMPTS, ORG_FILES_PURGE_JOB, USER_FILES_PURGE_JOB } from "./organizations";
 import { outOfOfficeIds } from "./out-of-office";
-import { enqueue, type JobHandlers, type OutboxJob, PermanentJobError } from "./outbox";
+import { enqueue, isHandback, type JobHandlers, type OutboxJob, PermanentJobError } from "./outbox";
 import { checkParkedRun, EARLY_CHECK_JOB, scheduleParkedChecks } from "./parked-asks";
 import { PARTNER_WAITLIST_CONTACT_JOB, savePartnerWaitlistContact } from "./partner-waitlist";
 import { notifyPersonLimit, PERSON_LIMIT_JOB } from "./person-usage";
@@ -1132,7 +1132,8 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
         await postCallRecap(recap, callId);
       } catch (error) {
         // The card says "writing" until the last try, then that the recap couldn't be written.
-        if (error instanceof PermanentJobError || job.attempts >= job.maxAttempts) await failCallRecap(recap, callId);
+        const last = error instanceof PermanentJobError || job.attempts >= job.maxAttempts;
+        if (last && !isHandback(error)) await failCallRecap(recap, callId);
         throw error;
       }
     },

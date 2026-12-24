@@ -61,6 +61,7 @@ import {
   CALL_SAY_JOB,
   type CallsDeps,
   callRoomTitle,
+  callsOnOwnAi,
   endCall,
   guestRefusal,
   inviteAgent,
@@ -113,7 +114,6 @@ import {
   lookAtSeat,
   memberStanding,
   notTheirs,
-  ownAi,
   ownVoiceReply,
   ownVoiceWarm,
   unableToAnswer,
@@ -820,7 +820,7 @@ export async function voiceReply(
     // The tool on every answer, screen or not: tools lead the cached prefix, so a share starting or ending keeps it.
     return { messages: withScreen(spoken, screen, camera), tools: [SCREEN_TOOL] };
   };
-  if (await ownAi(deps, call.orgId)) {
+  if (await callsOnOwnAi(deps, call.orgId)) {
     const asker = outside ? outside.byUserId : speaker;
     await ownVoiceReply(
       deps,
@@ -888,7 +888,7 @@ export async function voiceWarm(
 export async function warmFor(deps: BridgeDeps, callId: string, userId: string) {
   const [call] = await deps.db.select().from(calls).where(eq(calls.id, callId));
   const meeting = call && (await outsideMeetingOf(deps.db, call));
-  if (!call || !meeting || meeting.state === "ended" || !(await ownAi(deps, call.orgId))) return;
+  if (!call || !meeting || meeting.state === "ended" || !(await callsOnOwnAi(deps, call.orgId))) return;
   const given = givenInMeeting(callId, meeting.agentId);
   if (!given) return;
   const { agent, seat } = await liveCallWith(deps, callId, meeting.agentId);

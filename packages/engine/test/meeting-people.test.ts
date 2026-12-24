@@ -948,10 +948,10 @@ test("the transcript and the recap name who spoke, and people from outside own n
   const item = (at: string, text: string, owner: string) => ({ at, text, owner, due: null });
   await postCallRecap(
     {
-      db: f.db,
-      pubsub: f.pubsub,
+      ...deps,
       resolveModel: async () => "m",
       gateway: {
+        ...deps.gateway,
         complete: async (request) => {
           asked = String(request.messages[0]?.content);
           const bias = /(u\d+) Bia Souza:/.exec(asked)?.[1] ?? "?";

@@ -1,6 +1,6 @@
 import type { CallAgentAi } from "@agenteschat/client";
 import { callAiFor, callAiShort, callAiSilent } from "@agenteschat/client/lib/call-ai";
-import { isHandMark, sameSpeaker } from "@agenteschat/client/lib/call-card";
+import { isHandMark, recapAiOf, sameSpeaker } from "@agenteschat/client/lib/call-card";
 import { parseFaceEvent } from "@agenteschat/client/lib/call-faces";
 import { capTiles, raisedHands } from "@agenteschat/client/lib/call-grid";
 import { agentKeepsCallAwake } from "@agenteschat/client/lib/call-idle";
@@ -602,6 +602,7 @@ export function callRecapOf(meta: unknown): CallRecapCard | null {
       return name ? [{ name }] : [];
     }),
     state: c.state === "writing" || c.state === "tasks_made" || c.state === "failed" ? c.state : "posted",
+    ...recapAiOf(c.ai),
     ...(c.outside === true ? { outside: true } : {}),
   };
 }

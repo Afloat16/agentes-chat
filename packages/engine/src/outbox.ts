@@ -138,7 +138,8 @@ export type ClaimedJob = OutboxJob & { long: boolean; background: boolean };
  * Kinds that can hold a slot for minutes, or that sweeps queue by the hundred with nobody waiting on them
  * (ADR 0053 §10). They share the long slots, so a quick job (a message's routing, its notifications, search
  * indexing, push, email) never waits behind them. Every other kind is quick. Background work is long too. A call's
- * recap is quick: one model call its people wait on as the call ends, never behind a busy workspace's agent runs.
+ * recap is quick, though on a plan it takes turns of minutes: its people wait on it as the call ends, never behind a
+ * busy workspace's agent runs, and a workspace holds only its share of the quick slots (`workspaceCapOf`).
  */
 export const LONG_JOB_KINDS = [
   "agent_run.execute",

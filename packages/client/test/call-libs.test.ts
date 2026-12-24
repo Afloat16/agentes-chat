@@ -176,6 +176,12 @@ describe("call recap card", () => {
     expect(writing && recapStateOf(writing, ended + 30_000)).toBe("writing");
     expect(writing && recapStateOf(writing, ended + RECAP_WRITING_MAX_MS + 1)).toBe("failed");
     expect(writing && recapCanMakeTasks(writing)).toBe(false);
+    // Waiting for an agent's AI: nothing is being written now, and the transcript is there to read.
+    const ai = { agentId: "a1", code: "limit", reason: "plan_limit", resetsAt: meta.callRecap.endedAt };
+    const waits = callRecapOf({ callRecap: { ...meta.callRecap, state: "writing", ai } });
+    expect(waits?.ai).toEqual(ai as never);
+    expect(waits && recapStateOf(waits, ended + 30_000)).toBe("failed");
+    expect(callRecapOf({ callRecap: { ...meta.callRecap, ai: { code: "later", agentId: "a1" } } })?.ai).toBeUndefined();
   });
 
   test("identities both ways, and one speaker's lines run together", () => {

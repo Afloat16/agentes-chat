@@ -1,4 +1,11 @@
-import { type CallRecapCard, type Message, useCallTranscript, useMakeRecapTasks } from "@agenteschat/client";
+import {
+  type CallRecapCard,
+  type Message,
+  useAiStatus,
+  useCallTranscript,
+  useMakeRecapTasks,
+} from "@agenteschat/client";
+import { recapWhy } from "@agenteschat/client/lib/call-ai";
 import {
   parseCallIdentity,
   recapCanMakeTasks,
@@ -12,6 +19,7 @@ import {
   transcriptTurns,
 } from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
+import { aiStateOf } from "@agenteschat/client/lib/no-ai";
 import { taskClock } from "@agenteschat/client/lib/task-manager";
 import {
   AvatarStack,
@@ -29,8 +37,10 @@ import { useTranslation } from "react-i18next";
 import { ActorAvatar, ActorWho } from "@/components/AgentAvatar";
 import { fileSaver } from "@/components/artifacts/fileSaver";
 import { useMaybeArtifactViewer } from "@/components/artifacts/viewer-context";
+import { useConnectAi } from "@/components/connect-ai-context";
 import { LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
+import { useDirectory } from "@/hooks/useDirectory";
 import { useToast } from "@/lib/toast";
 
 const minutesOf = (card: CallRecapCard) => Math.max(1, Math.round(card.durationMs / 60_000));
@@ -244,7 +254,8 @@ function RecapDialog({
 /**
  * A call's recap in its conversation (ADR 0297): there the moment the call ends, writing, then action items with their
  * owners first, then decisions; Make tasks turns the items into tasks once; Open the recap shows the summary and the
- * transcript. A recap that couldn't be written opens on the transcript. Posted with no sender, its `time` leads its
+ * transcript. A recap that couldn't be written says why, with an AI to connect while that is what it lacks, and opens
+ * on the transcript. Posted with no sender, its `time` leads its
  * facts.
  */
 export function RecapCard({
@@ -257,11 +268,16 @@ export function RecapCard({
   time?: string;
 }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
+  const agent = useDirectory(org.id).agentById.get(card.ai?.agentId ?? "");
+  const connect = useConnectAi();
   const toast = useToast();
   const make = useMakeRecapTasks(org.id, message.channelId);
   const [open, setOpen] = useState(false);
   const state = recapStateOf(card);
+  const status = useAiStatus(org.id, card.ai?.code === "no_ai").data;
+  const thinks = aiStateOf(status, card.ai?.agentId ?? "");
+  const why = state === "failed" ? recapWhy(t, card, agent, me.user.id, org, thinks) : null;
   const facts = [
     ...(time ? [time] : []),
     ...(card.outside ? [t("callMeeting.outside")] : []),
@@ -281,9 +297,9 @@ export function RecapCard({
           <PixelSpinner size={14} />
           <span>{t("callRecap.writing")}</span>
         </p>
-      ) : state === "failed" ? (
+      ) : why ? (
         <p className="call-recap__state" role="status">
-          {t("callRecap.failed")}
+          {why.text}
         </p>
       ) : (
         <RecapBody card={card} />
@@ -299,6 +315,11 @@ export function RecapCard({
             onClick={() => make.mutate(card.callId, { onError: (error) => toast.show(errorText(t, error)) })}
           >
             {card.state === "tasks_made" ? t("callRecap.tasksMade") : t("callRecap.makeTasks")}
+          </Button>
+        )}
+        {why?.connect && connect && agent && (
+          <Button size="sm" onClick={() => connect.open({ agentId: agent.id })}>
+            {t("connectAi.title.any")}
           </Button>
         )}
         <Button size="sm" variant="ghost" disabled={state === "writing"} onClick={() => setOpen(true)}>

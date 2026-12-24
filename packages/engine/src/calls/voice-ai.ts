@@ -6,7 +6,7 @@ import {
   type VoiceTurn,
   type WireBrainEvent,
 } from "@agenteschat/adapters";
-import { and, eq, inArray, isNotNull, schema, sql } from "@agenteschat/db";
+import { and, asc, eq, inArray, isNotNull, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import type { AppLocale } from "@agenteschat/i18n/locale";
 import { AUTO_MODEL, ensureOpenRouterModels, isAutoModel, modelInfo } from "@agenteschat/providers";
@@ -36,9 +36,10 @@ import {
   UNAVAILABLE_CODES,
 } from "../brains/select";
 import { BRAIN_NAMES, type BrainEvent, type BrainTurn, type ComputerBrainKind, planName } from "../brains/types";
+import { TtlCache } from "../cache";
 import { BudgetExceededError, ConflictError, MissingCredentialError, PersonLimitError } from "../errors";
-import { escapeRegExp } from "../format";
-import type { GatewayCall, ModelGateway } from "../gateway";
+import { escapeRegExp, splitLines } from "../format";
+import { type GatewayCall, type ModelGateway, ownKeysOnly } from "../gateway";
 import { publishAccountsChanged } from "../machine-accounts";
 import { computerBackSoon, type MachineStatus } from "../machine-hub";
 import { reconnectEnds } from "../machines";
@@ -47,13 +48,15 @@ import { assertPersonUnderLimit } from "../person-usage";
 import { isRightHand, rightHandNoAiReason, rightHandStandIn, thinkingAgent } from "../right-hand";
 import type { AgentRun } from "../runs";
 import { nextAccountPlan } from "../spill";
+import { assertCanWork, standingRefusal } from "../standing";
 import { tellSurfaceMeeting } from "../surfaces/deliveries";
+import { validateJson } from "../tools/json-schema";
 import { agentBudgetState, withEffectiveBudget } from "../usage";
-import { CALL_AI_JOB, type CallsDeps, outsideMeetingOf, publishCall, voiceConfig } from "./calls";
+import { CALL_AI_JOB, type CallsDeps, callsOnOwnAi, outsideMeetingOf, publishCall } from "./calls";
 import type { CallAgentAi, CallAiCode } from "./types";
 import type { WhoInput } from "./who";
 
-const { agents, callParticipants, calls, users } = schema;
+const { agents, callParticipants, calls, callUtterances, users } = schema;
 
 /** How long an answer may take, in milliseconds. */
 const DEADLINES = {
@@ -65,6 +68,8 @@ const DEADLINES = {
   gap: 3_000,
   /** For a computer that is coming back, before the agent says so. */
   back: 5_000,
+  /** For what is written after the call: nobody waits for it, but its job holds a worker. */
+  write: 5 * 60_000,
 };
 /** Where a spoken answer is cut, however much more its AI writes: a CLI has no cap of its own to rely on. */
 export const VOICE_MAX_CHARS = 2_400;
@@ -80,6 +85,9 @@ const AI_KEPT_MS = 30_000;
 const REFUSED_MS = 60_000;
 /** An agent whose AI can't answer is looked at again this often while it is in the call. */
 export const CALL_AI_EVERY_MS = 15_000;
+/** The same for one whose computer is getting ready, which takes a moment: past `READY_SOON_MS`, as any other. */
+export const CALL_READY_EVERY_MS = 5_000;
+const READY_SOON_MS = 3 * 60_000;
 const CALLS_KEPT = 1_000;
 
 export interface VoiceAiDeps extends CallsDeps {
@@ -97,6 +105,7 @@ type OnComputer = {
   plan: ComputerPlan;
   machineId: string;
   protocol: number;
+  os: string;
   personId: string | null;
 };
 /** Why it can't answer, and its own line for it. `personal`: only this person. `machineId`: the computer it waits for. */
@@ -120,6 +129,8 @@ interface Seen {
   budget?: { spent: number; budget: number };
   /** Answers in a row with no word in time. */
   misses: number;
+  /** Since when its computer has been getting ready. */
+  readyingAt?: number;
   /** The processes that speak for it, by session: whether each has answered or said it is open, and what closes it. */
   open: Map<string, { ready: boolean; close: () => Promise<unknown>; member?: true }>;
   /** `calls.fresh_at` as those processes were opened. */
@@ -162,15 +173,6 @@ export function asksAgain(callId: string, agentId: string, line?: string | null)
   if (line === null) s.nobodys = { times: 0 };
   else if (line !== undefined && line !== s.nobodys.last) s.nobodys = { times: s.nobodys.times + 1, last: line };
   return s.nobodys.times <= SAY_AGAIN;
-}
-
-/**
- * Whether the workspace's agents speak on their own AI: only where the voice service's switch lists it. A voice service
- * older than the list, or one never read since this process started, turns it on for nobody.
- */
-export async function ownAi(deps: Pick<CallsDeps, "voice" | "now">, orgId: string) {
-  const { ownAiOrgs } = await voiceConfig(deps);
-  return ownAiOrgs === "all" || !!ownAiOrgs?.includes(orgId);
 }
 
 /**
@@ -222,9 +224,7 @@ async function findAi(
   const lodi = isRightHand(given);
   // The right hand's help counts on nobody's month, as its runs'.
   const personId = lodi ? null : speaker;
-  const gateway: Pick<ModelGateway, "hasModelCredential"> = {
-    hasModelCredential: (agent) => deps.gateway.hasModelCredential(agent, true),
-  };
+  const gateway = ownKeysOnly(deps.gateway);
   // The run these words would start, as far as its brain goes: nothing of it is written.
   const id = crypto.randomUUID();
   const run = {
@@ -290,6 +290,7 @@ async function findAi(
     plan: spokenModel(thinker, plan) as ComputerPlan,
     machineId: machineId as string,
     protocol: status?.protocol ?? 0,
+    os: status?.os ?? "",
     personId,
   };
 }
@@ -344,14 +345,16 @@ async function personOver(deps: VoiceAiDeps, orgId: string, personId: string | n
   }
 }
 
+/** A computer this server runs: it wakes, comes back and updates its program by itself. */
+const oursToRun = (status: MachineStatus | null) => status?.kind === "managed" || status?.kind === "host";
+
 /** A computer that comes back by itself: asleep, ours, being worked on, or just gone. */
 const comingBack = (status: MachineStatus | null) =>
   !!status &&
   (status.standby === true ||
     status.moving === true ||
     status.maintenance?.away === true ||
-    status.kind === "managed" ||
-    status.kind === "host" ||
+    oursToRun(status) ||
     Date.now() < reconnectEnds(status));
 
 /** A computer brain's refusal as the call shows it and the agent says it. */
@@ -368,7 +371,7 @@ async function cannotOf(
   const line = (key: string, params?: Record<string, string>) => ({ line: { key, ...(params ? { params } : {}) } });
   const resetsAt = u.resetsAt ? { resetsAt: u.resetsAt } : {};
   const machine = plan.session?.machineId ? { machineId: plan.session.machineId } : {};
-  if (u.code === "machine_offline" && comingBack(status))
+  if ((u.code === "machine_offline" && comingBack(status)) || (u.code === "runner_outdated" && oursToRun(status)))
     return { code: "getting_ready", ...machine, ...line("call.aiSay.gettingReady") };
   if (u.code === "machine_offline" || u.code === "machine_paused" || NO_INTERNET_CODES.has(u.code))
     return { code: "offline", reason: "computer_away", ...machine, ...line("chat.body.no_ai_computer_away") };
@@ -410,6 +413,7 @@ async function cannotOf(
 const SAME_AS: Readonly<Record<string, string>> = { no_slot: "busy", account_missing: "not_logged_in" };
 
 type Failure = Extract<BrainEvent, { type: "error" }> & { resetsAt?: string };
+const failure = (code: string, message: string): Failure => ({ type: "error", code, message, retryable: false });
 /** `late`: no word in time; `silent`: it stopped midway; `hung_up`: the call no longer wants it. */
 type Ended = "done" | "late" | "silent" | "hung_up" | { failed: Failure };
 
@@ -450,13 +454,13 @@ function listen(input: { until: number; gapMs: number; signal?: AbortSignal; say
     },
   };
 }
-type Listening = ReturnType<typeof listen>;
 
 /**
  * Whose words a process of an outside meeting may hold: one member's (`u:<id>`), who alone hears what it was told for
  * them, or everyone's (`room`). A CLI remembers its last answers with all it was given, so no two of them share one.
+ * `after`: what is written once the call is over (`writeOnOwnAi`), from the whole call.
  */
-type VoiceStanding = "room" | `u:${string}`;
+type VoiceStanding = "room" | "after" | `u:${string}`;
 
 export const memberStanding = (speaker: { userId: string }): VoiceStanding => `u:${speaker.userId}`;
 
@@ -520,7 +524,7 @@ function starts(
   const voice = { callId, system: "", end: true as const };
   const close = async () =>
     deps.hub?.call<"brain.warm">(ai.machineId, { op: "brain.warm", ...r, voice }, { timeoutMs: WARM_CALL_MS });
-  const member = standing !== undefined && standing !== "room";
+  const member = standing?.startsWith("u:") === true;
   const members = member ? [...s.open].filter(([, p]) => p.member) : [];
   for (const [id, process] of members.slice(0, Math.max(0, members.length - MEMBER_PROCESSES + 1))) {
     s.open.delete(id);
@@ -529,20 +533,23 @@ function starts(
   s.open.set(r.session.id, { ready: false, close, ...(member ? { member } : {}) });
 }
 
-/** The plan's answer, through its CLI on the computer (`BrainTurnRequest.voice`). */
-async function speakOnComputer(
-  deps: VoiceAiDeps,
+/**
+ * One turn of the plan's CLI on its computer (`BrainTurnRequest.voice`), counted on the plan: all it said, or why it
+ * failed. `hear`: its words as they come.
+ */
+async function turnOnComputer(
+  deps: VoiceAiDeps & { hub: NonNullable<VoiceAiDeps["hub"]> },
   call: CallRow,
   agentId: string,
   ai: OnComputer,
   voice: VoiceTurn,
-  a: Listening,
   standing: VoiceStanding | undefined,
-) {
+  { signal, hear }: { signal: AbortSignal; hear?: (text: string) => void },
+): Promise<{ text: string } | { failed: Failure }> {
   const { plan, machineId } = ai;
   const common = await requestOf(deps, call, agentId, ai, standing);
-  if (!deps.hub || a.signal.aborted) return;
   const s = seenOf(call.id, agentId);
+  if (signal.aborted) return { failed: failure("canceled", "Canceled") };
   starts(deps, s, call.id, ai, common, standing);
   const runId = crypto.randomUUID();
   let resetsAt: string | undefined;
@@ -555,7 +562,7 @@ async function speakOnComputer(
     if (e.machineId !== machineId) return;
     if (e.type === "brain.done") return streamed();
     const event = e.type === "brain.event" ? parseBrainEvent(e.event) : null;
-    if (event?.type === "text_delta") a.hear(event.text);
+    if (event?.type === "text_delta") hear?.(event.text);
     else if (event?.type === "limit") resetsAt = event.resetsAt;
     else if (event?.type === "usage" && event.source === "plan")
       void recordPlanUsage(deps.db, {
@@ -573,11 +580,10 @@ async function speakOnComputer(
         cacheWriteTokens: event.cacheWrite ?? 0,
       }).catch(() => {});
   });
-  void a.ended.then(() => setTimeout(off, USAGE_WAIT_MS));
   const failed = (event: BrainEvent) => {
     const failure = withFailureCause(event) as Failure;
     const code = SAME_AS[failure.code] ?? failure.code;
-    a.end({ failed: { ...failure, code, ...(resetsAt ? { resetsAt } : {}) } });
+    return { failed: { ...failure, code, ...(resetsAt ? { resetsAt } : {}) } };
   };
   const request: BrainTurnRequest = {
     ...common,
@@ -588,19 +594,20 @@ async function speakOnComputer(
     inCall: true,
     voice,
   };
-  deps.hub.call<"brain.turn">(machineId, { op: "brain.turn", ...request }, { signal: a.signal }).then(
-    async (reply) => {
-      const final: WireBrainEvent | null = parseBrainEvent(reply?.final);
-      await Promise.race([streamEnd, Bun.sleep(LAST_EVENTS_MS)]);
-      if (final?.type !== "done")
-        return failed((final as BrainEvent | null) ?? claudeCodeCallError(new Error("The answer has no end")));
-      if (a.said() === 0) a.hear(final.text);
-      const process = s.open.get(common.session.id);
-      if (process) process.ready = true;
-      a.end("done");
-    },
-    (error: unknown) => failed(claudeCodeCallError(error)),
-  );
+  try {
+    const reply = await deps.hub.call<"brain.turn">(machineId, { op: "brain.turn", ...request }, { signal });
+    const final: WireBrainEvent | null = parseBrainEvent(reply?.final);
+    await Promise.race([streamEnd, Bun.sleep(LAST_EVENTS_MS)]);
+    if (final?.type !== "done")
+      return failed((final as BrainEvent | null) ?? claudeCodeCallError(new Error("The answer has no end")));
+    const process = s.open.get(common.session.id);
+    if (process) process.ready = true;
+    return { text: final.text };
+  } catch (error) {
+    return failed(claudeCodeCallError(error));
+  } finally {
+    setTimeout(off, USAGE_WAIT_MS);
+  }
 }
 
 /** What a voice reply hands over, once core knows it is live and what holds now. */
@@ -694,9 +701,16 @@ export async function ownVoiceReply(deps: VoiceAiDeps, input: OwnVoiceInput, onD
         notes: input.notes,
         ...(input.pictures.length ? { pictures: input.pictures } : {}),
       };
-      speakOnComputer(deps, call, agentId, ai, voice, a, input.standing).catch((error) =>
-        a.end({ failed: claudeCodeCallError(error) as Failure }),
-      );
+      const { hub } = deps;
+      if (hub)
+        turnOnComputer({ ...deps, hub }, call, agentId, ai, voice, input.standing, a).then(
+          (turn) => {
+            if ("failed" in turn) return a.end(turn);
+            if (a.said() === 0) a.hear(turn.text);
+            a.end("done");
+          },
+          (error) => a.end({ failed: claudeCodeCallError(error) as Failure }),
+        );
     } else {
       const { agent, personId } = ai;
       const { maxTokens, ...turn } = input.onKey(agent.model);
@@ -768,7 +782,7 @@ function keyFailure(error: unknown, s: Seen): Failure {
       : error instanceof PersonLimitError || error instanceof BudgetExceededError
         ? "budget"
         : "model_failed";
-  return { type: "error", code, message: (error as Error)?.message ?? String(error), retryable: false };
+  return failure(code, (error as Error)?.message ?? String(error));
 }
 
 /** A computer's refusal, kept where the next look finds it. */
@@ -828,6 +842,269 @@ const unanswered = (ai: CallAiCode, say: string, forYou: boolean) =>
 /** The agent answers only people someone chose, and this one isn't among them. */
 export const notTheirs = (locale: AppLocale) => unanswered(NOT_THEM.code, serverText(locale, NOT_THEM.line.key), true);
 
+// ── After the call ───────────────────────────────────────────────────────────
+
+/**
+ * The CLIs that take the prompt as one argument of the command line: how much of one the computer's program sends
+ * (`cursorPrompt`; past it the start is dropped), in characters on Windows and in bytes on Linux, which refuses more. A
+ * longer call is read there in parts.
+ */
+const ARGUMENT_KINDS: ReadonlySet<string> = new Set(["cursor", "antigravity", "grok"]);
+const ARGUMENT_MAX = 120_000;
+const WINDOWS_ARGUMENT_MAX = 24_000;
+/** What the computer's program adds around what it is given (`voicePrompt`). */
+const ARGUMENT_WRAP = 500;
+
+export interface WrittenAsk {
+  system: string;
+  /** What comes before `text`, whole for whoever reads only a part of it. */
+  head: string;
+  /** What is read, line by line. */
+  text: string;
+  /** What its JSON answer must be. */
+  schema: Record<string, unknown>;
+  /** Output tokens on a key, a try each: an answer cut off is asked for again with more room. */
+  maxTokens: readonly [number, number];
+}
+/** Why an agent's AI writes nothing now. */
+export type CannotWrite = CallAgentAi & { agentId: string };
+/**
+ * `parts`: an answer for each part `text` was read in, in order, one when its AI read it whole. `cannot`: nobody's AI
+ * could, and why each; `error`: one was asked, and failed.
+ */
+export type Written = { parts: Record<string, unknown>[] } | { cannot: CannotWrite[]; error?: unknown };
+
+/** How many times an agent's AI may fail at the same text, whatever another one's is waited for: the job's own tries. */
+const WRITE_TRIES = 4;
+// ponytail: per process; a replica that never saw it fail asks as many times again.
+const writeFailures = new TtlCache<{ times: number; error: unknown }>(12 * 3600_000, CALLS_KEPT);
+
+/** The answer's JSON when it is what was asked for, else null. A field nobody asked for is no reason to refuse it. */
+function asAsked(text: string, schema: Record<string, unknown>) {
+  try {
+    const value = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""));
+    const loose = JSON.parse(JSON.stringify(schema), (key, v) => (key === "additionalProperties" ? undefined : v));
+    return validateJson(loose, value).length ? null : (value as Record<string, unknown>);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whose AI may write for each agent of a call that is over: who brought it, whom it answered, then whoever was there with
+ * it. Not the last for the right hand, which would think on the plan of someone who never asked it anything.
+ */
+async function writesFor(deps: VoiceAiDeps, call: CallRow) {
+  const { db } = deps;
+  const meeting = await outsideMeetingOf(db, call);
+  const seats = await db
+    .select({
+      agentId: callParticipants.agentId,
+      userId: callParticipants.userId,
+      invitedBy: callParticipants.invitedByUserId,
+      guest: callParticipants.guest,
+      joinedAt: callParticipants.joinedAt,
+      leftAt: callParticipants.leftAt,
+    })
+    .from(callParticipants)
+    .where(eq(callParticipants.callId, call.id));
+  const lines = await db
+    .select({ speaker: callUtterances.speaker })
+    .from(callUtterances)
+    .where(eq(callUtterances.callId, call.id))
+    .orderBy(asc(callUtterances.startMs));
+  const people = seats.flatMap((p) => (p.userId && p.joinedAt && !p.guest ? [{ ...p, userId: p.userId }] : []));
+  const over = (call.endedAt ?? new Date()).getTime();
+  return (agent: Agent): (string | null)[] => {
+    if (meeting) return [meeting.byUserId];
+    const seat = seats.find((p) => p.agentId === agent.id);
+    const asked = new Set(
+      lines.flatMap((_, i) => (lines[i + 1]?.speaker === `a:${agent.id}` ? [lines[i]?.speaker] : [])),
+    );
+    const answered = people.filter((p) => asked.has(`u:${p.userId}`));
+    const { joinedAt, leftAt } = seat ?? {};
+    const beside =
+      isRightHand(agent) || !joinedAt
+        ? []
+        : people.filter(
+            (p) =>
+              (p.joinedAt?.getTime() ?? over) <= (leftAt?.getTime() ?? over) &&
+              joinedAt.getTime() <= (p.leftAt?.getTime() ?? over),
+          );
+    const all = [seat?.invitedBy ?? null, ...[...answered, ...beside].map((p) => p.userId)];
+    const named = [...new Set(all.filter((id) => id !== null))];
+    return named.length ? named : [null];
+  };
+}
+
+/**
+ * What a call leaves written once it is over, on the AI of an agent that was in it (ADR 0298): each one's in turn, as
+ * its spoken answers' is chosen (`voiceAi`), for each of the people it may write for (`writesFor`). Never on the server's
+ * key.
+ */
+export async function writeOnOwnAi(
+  deps: VoiceAiDeps,
+  call: CallRow,
+  agentIds: string[],
+  ask: WrittenAsk,
+): Promise<Written> {
+  const { db } = deps;
+  await assertCanWork(db, call.orgId);
+  const peopleOf = await writesFor(deps, call);
+  const cannot: CannotWrite[] = [];
+  let error: unknown;
+  for (const agentId of agentIds) {
+    const agent = await getAgent(db, call.orgId, agentId);
+    if (!agent || agent.archivedAt || (await standingRefusal(db, call.orgId, agentId))) continue;
+    const key = `${call.id}:${agentId}`;
+    const before = writeFailures.get(key);
+    if (before && before.times >= WRITE_TRIES) {
+      error = before.error;
+      continue;
+    }
+    try {
+      for (const person of peopleOf(agent)) {
+        const written = await writeAs(deps, call, agentId, person, ask);
+        if ("parts" in written) return written;
+        // Each person's, as one of them may have an AI that comes back.
+        const { code, reason, resetsAt } = written.cannot;
+        cannot.push({ agentId, code, ...(reason ? { reason } : {}), ...(resetsAt ? { resetsAt } : {}) });
+        // The same for whoever asks, but for the right hand, which thinks on each person's own.
+        if (!written.cannot.personal && !isRightHand(agent)) break;
+      }
+    } catch (e) {
+      error = e;
+      writeFailures.set(key, { times: (before?.times ?? 0) + 1, error });
+    } finally {
+      // Its process read the whole call: nothing keeps it open.
+      for (const p of seenOf(call.id, agentId).open.values()) void p.close().catch(() => {});
+      seen.delete(key);
+    }
+  }
+  return { cannot, ...(error === undefined ? {} : { error }) };
+}
+
+/** One agent's try for one person: its next account or the workspace's key where its first one refuses. */
+async function writeAs(
+  deps: VoiceAiDeps,
+  call: CallRow,
+  agentId: string,
+  person: string | null,
+  ask: WrittenAsk,
+): Promise<{ parts: Record<string, unknown>[] } | { cannot: Cannot }> {
+  const s = seenOf(call.id, agentId);
+  for (let refusals = 0; ; refusals++) {
+    const ai = await voiceAi(deps, call, agentId, person, true);
+    if (!ai.on) {
+      if (ai.cannot.machineId) void deps.hub?.wake?.(ai.cannot.machineId, "call").catch(() => {});
+      return ai;
+    }
+    let failed: Failure | undefined;
+    const parts: Record<string, unknown>[] = [];
+    const texts = readIn(ai, ask);
+    for (const [i, text] of texts.entries()) {
+      const part =
+        texts.length > 1 ? `This is part ${i + 1} of ${texts.length} of the call, and only this part is yours.` : "";
+      const written = await writePart(deps, call, agentId, ai, ask, text, part);
+      if ("failed" in written) {
+        failed = written.failed;
+        break;
+      }
+      parts.push(written.value);
+    }
+    if (!failed) return { parts };
+    if (ai.on === "computer") await refused(deps, call, agentId, s, ai, failed, "after");
+    // No room on its computer this moment.
+    if (failed.code === "busy") return { cannot: NO_ANSWER };
+    // What refused it is what the next look finds, and passes over.
+    const passed = TRY_AGAIN.has(failed.code) || WRITE_AGAIN.has(failed.code) || failed.cause === "model_unavailable";
+    if (refusals > 2 || !passed) throw new Error(`the agent's AI failed: ${failed.code}`);
+  }
+}
+
+/** A key's refusals that the next look knows of, beside `TRY_AGAIN`. */
+const WRITE_AGAIN: ReadonlySet<string> = new Set(["no_key", "budget"]);
+
+/** The text as this AI can read it: whole, or in the parts its CLI's command line has room for, each with `head`. */
+function readIn(ai: OnKey | OnComputer, ask: WrittenAsk): string[] {
+  if (ai.on === "key" || !ARGUMENT_KINDS.has(ai.plan.kind)) return [ask.head + ask.text];
+  // Grok's prompt goes in a file there.
+  const windows = ai.os === "windows" && ai.plan.kind !== "grok";
+  const sizeOf = windows ? (text: string) => text.length : (text: string) => Buffer.byteLength(text);
+  const taken = sizeOf(ask.system) + sizeOf(askedAs(ask.schema)) + sizeOf(ask.head) + ARGUMENT_WRAP;
+  const room = Math.max(2_000, (windows ? WINDOWS_ARGUMENT_MAX : ARGUMENT_MAX) - taken);
+  return splitLines(ask.text, room, sizeOf).map((t) => ask.head + t);
+}
+
+/** In words too: a CLI takes no schema, nor does every model on a key. */
+const askedAs = (schema: Record<string, unknown>) =>
+  `The call is over. Answer now with one JSON object and nothing else: no words around it, no code fence. It must be valid for this JSON Schema:\n${JSON.stringify(schema)}`;
+
+/** One text's answer, asked for once more when it isn't the JSON asked for. */
+async function writePart(
+  deps: VoiceAiDeps,
+  call: CallRow,
+  agentId: string,
+  ai: OnKey | OnComputer,
+  ask: WrittenAsk,
+  text: string,
+  part: string,
+): Promise<{ value: Record<string, unknown> } | { failed: Failure }> {
+  const how = [part, askedAs(ask.schema)].filter(Boolean).join("\n");
+  for (const maxTokens of ask.maxTokens) {
+    const again = maxTokens !== ask.maxTokens[0];
+    const said = again ? `Your last answer was not that JSON object, whole and valid. Write it again.\n${how}` : how;
+    const turn = await writeOnce(deps, call, agentId, ai, ask, text, said, maxTokens);
+    if ("failed" in turn) return turn;
+    const value = asAsked(turn.text, ask.schema);
+    if (value) return { value };
+  }
+  throw new Error("the answer was not the JSON asked for");
+}
+
+async function writeOnce(
+  deps: VoiceAiDeps,
+  call: CallRow,
+  agentId: string,
+  ai: OnKey | OnComputer,
+  ask: WrittenAsk,
+  text: string,
+  how: string,
+  maxTokens: number,
+): Promise<{ text: string } | { failed: Failure }> {
+  const signal = AbortSignal.timeout({ ...DEADLINES, ...deps.voiceDeadlines }.write);
+  if (ai.on === "key") {
+    try {
+      const { text: written } = await deps.gateway.stream({
+        orgId: call.orgId,
+        agentId,
+        agent: ai.agent,
+        kind: "voice",
+        ownKeyOnly: true,
+        personId: ai.personId,
+        system: ask.system,
+        messages: [{ role: "user", content: `${text}\n\n${how}` }],
+        maxTokens,
+        ...(modelInfo(ai.agent.model)?.structuredOutput === false ? {} : { outputSchema: ask.schema }),
+        signal,
+        onDelta: () => {},
+      });
+      return { text: written };
+    } catch (error) {
+      return { failed: keyFailure(error, seenOf(call.id, agentId)) };
+    }
+  }
+  const { hub } = deps;
+  if (!hub) return { failed: failure("machine_offline", "No computers here") };
+  const voice: VoiceTurn = {
+    callId: call.id,
+    system: ask.system,
+    messages: [{ role: "user", content: text }],
+    notes: how,
+  };
+  return turnOnComputer({ ...deps, hub }, call, agentId, ai, voice, "after", { signal });
+}
+
 // ── The seat ─────────────────────────────────────────────────────────────────
 
 const here = inArray(callParticipants.state, ["in", "joining"]);
@@ -851,7 +1128,8 @@ async function writeSeat(deps: VoiceAiDeps, call: CallRow, agentId: string, ai: 
 
 /**
  * Whom an agent in the call can't answer now, and why, on its seat for everyone to see: looked at as it joins, as a
- * person joins, when an answer was refused and every `CALL_AI_EVERY_MS` while something is wrong. One cause at a time.
+ * person joins, when an answer was refused and every `CALL_AI_EVERY_MS` (`CALL_READY_EVERY_MS`) while something is wrong.
+ * One cause at a time.
  * `answered`: it just answered, so it no longer counts as failing. Its computer is wanted from here on.
  */
 export async function lookAtSeat(deps: VoiceAiDeps, call: CallRow, agentId: string, answered = false) {
@@ -869,10 +1147,11 @@ export async function lookAtSeat(deps: VoiceAiDeps, call: CallRow, agentId: stri
     .where(and(eq(callParticipants.callId, call.id), here));
   const seat = rows.find((r) => r.agentId === agentId);
   if (!seat) return;
-  if (!(await ownAi(deps, call.orgId))) return writeSeat(deps, call, agentId, null);
+  if (!(await callsOnOwnAi(deps, call.orgId))) return writeSeat(deps, call, agentId, null);
   const meeting = await outsideMeetingOf(db, call);
   const inside = meeting ? [meeting.byUserId] : rows.flatMap((r) => (r.userId ? [r.userId] : []));
   const people = inside.length ? inside : [seat.invitedBy];
+  const s = seenOf(call.id, agentId);
   const unable: { person: string | null; why: Cannot }[] = [];
   let machineId: string | undefined;
   let everyone = false;
@@ -888,6 +1167,7 @@ export async function lookAtSeat(deps: VoiceAiDeps, call: CallRow, agentId: stri
   }
   if (machineId) void deps.hub?.wake?.(machineId, "call").catch(() => {});
   const why = (unable.find((u) => !u.why.personal) ?? unable[0])?.why;
+  if (why?.code !== "getting_ready") delete s.readyingAt;
   if (!why) {
     if ((seat.ai as CallAgentAi | null)?.code !== "failing" || answered) await writeSeat(deps, call, agentId, null);
     return;
@@ -900,17 +1180,19 @@ export async function lookAtSeat(deps: VoiceAiDeps, call: CallRow, agentId: stri
     ...(why.resetsAt ? { resetsAt: why.resetsAt } : {}),
     ...(everyone || !them.length ? {} : { people: them.sort() }),
   });
-  await lookAgain(deps, call);
+  if (why.code === "getting_ready") s.readyingAt ??= Date.now();
+  const soon = s.readyingAt !== undefined && Date.now() - s.readyingAt < READY_SOON_MS;
+  await lookAgain(deps, call, soon ? CALL_READY_EVERY_MS : CALL_AI_EVERY_MS);
 }
 
 /** One look for the whole call at a time, however many agents and joins ask for it. */
-async function lookAgain(deps: VoiceAiDeps, call: CallRow) {
-  const at = (deps.now?.() ?? new Date()).getTime() + CALL_AI_EVERY_MS;
+async function lookAgain(deps: VoiceAiDeps, call: CallRow, everyMs: number) {
+  const at = (deps.now?.() ?? new Date()).getTime() + everyMs;
   await enqueue(deps.db, {
     orgId: call.orgId,
     kind: CALL_AI_JOB,
     payload: { callId: call.id },
-    dedupeKey: `${CALL_AI_JOB}:${call.id}:${Math.floor(at / CALL_AI_EVERY_MS)}`,
+    dedupeKey: `${CALL_AI_JOB}:${call.id}:${Math.floor(at / everyMs)}`,
     runAt: new Date(at),
   });
 }
@@ -936,7 +1218,7 @@ export async function unableToAnswer(
   call: CallRow,
   input: Pick<WhoInput, "speaker" | "turn" | "agents" | "possiblySaid">,
 ): Promise<Set<string>> {
-  if (!(await ownAi(deps, call.orgId))) return new Set();
+  if (!(await callsOnOwnAi(deps, call.orgId))) return new Set();
   const meeting = await outsideMeetingOf(deps.db, call);
   const named = meeting
     ? [{ id: meeting.byUserId }]
@@ -975,7 +1257,7 @@ export async function ownVoiceWarm(
   },
 ) {
   const { call, agentId, meeting, standing } = input;
-  const on = await ownAi(deps, call.orgId);
+  const on = await callsOnOwnAi(deps, call.orgId);
   // Turned off meanwhile: what was opened before is still closed.
   if (!on && !input.end) return;
   const s = seenOf(call.id, agentId);

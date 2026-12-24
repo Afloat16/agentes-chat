@@ -744,10 +744,10 @@ test("what people outside say is kept, as nobody of the workspace, and its recap
   let asked = "";
   const messageId = await postCallRecap(
     {
-      db: f.db,
-      pubsub: f.pubsub,
+      ...deps,
       resolveModel: async () => "m",
       gateway: {
+        ...deps.gateway,
         complete: async (request) => {
           asked = String(request.messages[0]?.content);
           const mine = { at: "0:01", text: "Send the price list", owner: "g0", due: null };

@@ -643,3 +643,19 @@ export function parseNumber(written: string): number | null {
   const value = Number(n);
   return Number.isFinite(value) ? value : null;
 }
+
+/** `text` in pieces of at most `max` as `sizeOf` counts, cut between lines: a line longer than that is a piece alone. */
+export function splitLines(text: string, max: number, sizeOf: (s: string) => number = (s) => s.length): string[] {
+  const pieces: string[][] = [[]];
+  let size = 0;
+  for (const line of text.split("\n")) {
+    const n = sizeOf(line) + 1;
+    if (size > 0 && size + n > max) {
+      pieces.push([]);
+      size = 0;
+    }
+    pieces.at(-1)?.push(line);
+    size += n;
+  }
+  return pieces.map((lines) => lines.join("\n"));
+}

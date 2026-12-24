@@ -8,7 +8,7 @@ import {
   type VoiceServiceConfig,
   type WireBrainEvent,
 } from "@agenteschat/adapters";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, eq, isNull, schema, sql } from "@agenteschat/db";
 import { usdToNanoUsd } from "@agenteschat/providers";
 import {
   applyVoiceEvents,
@@ -16,10 +16,14 @@ import {
   CALL_AI_JOB,
   type CallAgentAi,
   type CallsEngine,
+  callRecapOf,
   clearPlanLimits,
   createChannel,
   createJobHandlers,
   drainOutbox,
+  endCall,
+  endpointPricesFromUsd,
+  failCallRecap,
   forgetVoiceConfig,
   insertMessage,
   inviteAgent,
@@ -32,12 +36,14 @@ import {
   MachineRequestError,
   type MachineStatus,
   openDm,
+  processOutbox,
   RIGHT_HAND,
   setPersonLimits,
   setPlanKeyFallback,
   setSurface,
   startOrJoinCall,
   type VoiceAiDeps,
+  voiceHandoff,
   voiceReply,
   voiceWarm,
   voiceWho,
@@ -173,7 +179,7 @@ async function world(
     gateway: fx.gateway,
     replyModel: async () => fx.agent.model,
     recapModel: async () => fx.agent.model,
-    voiceDeadlines: { open: 150, first: 300, each: 600, gap: 100, back: 60 },
+    voiceDeadlines: { open: 150, first: 300, each: 600, gap: 100, back: 60, write: 1_000 },
   };
   const room = await createChannel(
     fx.db,
@@ -572,6 +578,30 @@ test("a computer's program too old for calls, or its commands off: no AI", async
   w.status.execAllowed = false;
   await w.look();
   expect(await w.seat()).toEqual({ code: "no_ai", reason: "commands_off" });
+});
+
+test("a computer of ours too old for calls updates itself: getting ready, looked at again soon, and it answers at once", async () => {
+  const w = await world();
+  for (const kind of ["managed", "host"]) {
+    w.status.kind = kind;
+    w.status.protocol = VOICE_BRAIN_PROTOCOL - 1;
+    await w.look();
+    expect(await w.ask()).toMatchObject({ ai: "getting_ready", say: "I'm getting ready. Ask me again in a moment." });
+    expect(await w.seat()).toEqual({ code: "getting_ready" });
+    await w.fx.db.delete(schema.outbox).where(eq(schema.outbox.kind, CALL_AI_JOB));
+    await w.look();
+    const [again] = await w.fx.db
+      .select()
+      .from(schema.outbox)
+      .where(and(eq(schema.outbox.kind, CALL_AI_JOB), eq(schema.outbox.status, "pending")));
+    expect((again?.nextAttemptAt.getTime() ?? 0) - Date.now()).toBeLessThanOrEqual(5_000);
+    // Updated: the next line is answered, whatever was found a moment before.
+    w.status.protocol = VOICE_BRAIN_PROTOCOL;
+    expect(await w.ask()).toMatchObject({ said: "On it." });
+    await w.until(async () => (await w.seat()) === null);
+    expect(await w.seat()).toBeNull();
+  }
+  expect(w.turns).toHaveLength(2);
 });
 
 test("a signed-out account: the next one answers the same line, else it says so", async () => {
@@ -1043,9 +1073,573 @@ test("a warm that can't be done says nothing on the call", async () => {
   expect(await w.seat()).toBeNull();
 });
 
+// ── After the call ───────────────────────────────────────────────────────────
+
+const WORDS = "we looked at the deploy that failed last night and agreed what to do next about it";
+const RECAP = {
+  actionItems: [{ at: "0:05", text: "Write the rollback steps", owner: "u1", due: null }],
+  decisions: [{ at: "0:00", text: "Ship on Friday" }],
+  sections: [{ at: "0:00", title: "The deploy", text: "It failed at night." }],
+};
+const SERVER_KEY = "server-key-not-real";
+/** What this server pays for, there in every test after a call: nothing may reach it. */
+const paid = (model: string) => ({
+  endpoint: { style: "openai" as const, baseURL: "https://api.example.com" },
+  apiKey: SERVER_KEY,
+  model,
+  prices: endpointPricesFromUsd({ input: 1, output: 1 }),
+});
+
+/** The call over with enough said, and its recap's job run as the worker does (`claim`: as many attempts as it has). */
+async function after(
+  w: Awaited<ReturnType<typeof world>>,
+  speakers: string[] = Array.from({ length: 3 }, () => `u:${w.fx.owner.id}`),
+) {
+  const { db } = w.fx;
+  const calls = { ...w.calls, serverModel: paid("small"), talkModel: paid("strong") };
+  await applyVoiceEvents(calls, [
+    {
+      id: crypto.randomUUID(),
+      type: "utterances",
+      callId: w.call.id,
+      items: speakers.map((speaker, n) => ({
+        speaker,
+        startMs: n * 5000,
+        endMs: n * 5000 + 4000,
+        text: WORDS,
+        lang: "en",
+      })),
+    },
+  ]);
+  await db
+    .update(schema.callParticipants)
+    .set({ joinedAt: new Date() })
+    .where(isNull(schema.callParticipants.joinedAt));
+  await endCall(calls, w.call.id, "empty");
+  const handlers = createJobHandlers({ ...w.fx.jobDeps, calls } as never);
+  const key = eq(schema.outbox.dedupeKey, `call.recap:${w.call.id}`);
+  const job = async () => (await db.select().from(schema.outbox).where(key))[0];
+  /** Its next run, now: how long after it the one after comes, or null when it is over. */
+  const run = async () => {
+    await db
+      .update(schema.outbox)
+      .set({ nextAttemptAt: new Date(0) })
+      .where(key);
+    const at = Date.now();
+    await processOutbox(db, { "call.recap": handlers["call.recap"] as never }, { workerId: "recap" });
+    const next = await job();
+    return next?.status === "pending" ? next.nextAttemptAt.getTime() - at : null;
+  };
+  const card = async () => {
+    const [row] = await db
+      .select({ meta: schema.messages.meta })
+      .from(schema.messages)
+      .innerJoin(schema.calls, eq(schema.calls.recapMessageId, schema.messages.id))
+      .where(eq(schema.calls.id, w.call.id));
+    return callRecapOf(row?.meta as Record<string, unknown>);
+  };
+  const ended = (ago: number) =>
+    db
+      .update(schema.calls)
+      .set({ endedAt: new Date(Date.now() - ago) })
+      .where(eq(schema.calls.id, w.call.id));
+  return { run, card, job, ended };
+}
+const HOUR = 3600_000;
+
+test("the recap is written on the plan of an agent of the call, in one locked turn of its own that is closed after", async () => {
+  const w = await world();
+  await w.ask();
+  const spoken = w.turns[0]?.session.id;
+  w.run(async (_, io) => {
+    await io.event({ type: "usage", input: 900, output: 70, source: "plan" });
+    return done(JSON.stringify(RECAP));
+  });
+  const recap = await after(w);
+  expect(await recap.run()).toBeNull();
+  expect(await recap.card()).toMatchObject({
+    state: "posted",
+    decisions: ["Ship on Friday"],
+    actionItems: [{ text: "Write the rollback steps", owner: { kind: "person", id: w.fx.owner.id } }],
+  });
+  const turn = w.turns[1];
+  expect(turn).toMatchObject({ account: OWNS, permissions: { mode: "chat" }, mcp: { token: "" }, inCall: true });
+  expect(turn?.session.id).not.toBe(spoken as string);
+  expect(turn?.voice?.system).toContain("You write the recap of a call");
+  expect(turn?.voice?.messages[0]?.content).toContain(`[0:10] u1 ${w.fx.owner.name}: ${WORDS}`);
+  expect(turn?.voice?.notes).toContain('"actionItems"');
+  await w.until(() => w.warms.some((r) => r.session?.id === turn?.session.id && r.voice?.end === true));
+  expect(w.warms.at(-1)).toMatchObject({ session: { id: turn?.session.id }, voice: { end: true } });
+  await w.until(async () => (await w.usage()).length > 1);
+  expect((await w.usage()).filter((u) => u.outputTokens === 70)).toMatchObject([
+    { agentId: w.agentId, billedTo: "plan", brainAccountId: OWNS, costNanoUsd: 0 },
+  ]);
+  expect(w.fx.provider.calls).toHaveLength(0);
+});
+
+test("an answer that isn't the card's JSON is asked for once more; still not, the job tries again and then gives up", async () => {
+  const w = await world();
+  w.run(async (_, __, n) => done(n === 0 ? '{"actionItems": []}' : `\`\`\`json\n${JSON.stringify(RECAP)}\n\`\`\``));
+  const recap = await after(w);
+  expect(await recap.run()).toBeNull();
+  expect((await recap.card())?.state).toBe("posted");
+  expect(w.turns).toHaveLength(2);
+  expect(w.turns[1]?.voice?.notes).toContain("Your last answer was not that JSON object");
+  await f?.close();
+
+  // A field nobody asked for costs no other turn.
+  const more = await world();
+  more.run(async () => done(JSON.stringify({ ...RECAP, title: "The standup" })));
+  const fuller = await after(more);
+  expect(await fuller.run()).toBeNull();
+  expect((await fuller.card())?.state).toBe("posted");
+  expect(more.turns).toHaveLength(1);
+  await f?.close();
+
+  const bad = await world();
+  bad.run(async () => done("Here is your recap!"));
+  const never = await after(bad);
+  for (let i = 0; i < 3; i++) expect(await never.run()).toBeGreaterThan(0);
+  expect((await never.card())?.state).toBe("writing");
+  expect(await never.run()).toBeNull();
+  expect(await never.card()).toMatchObject({ state: "failed" });
+  expect(await never.card()).not.toHaveProperty("ai");
+  expect(bad.turns).toHaveLength(8);
+  expect(bad.fx.provider.calls).toHaveLength(0);
+});
+
+test("the recap on the workspace's key: with the card's schema, more room the second time, on the agent's model", async () => {
+  let n = 0;
+  const w = await world({ reply: () => ({ chunks: [n++ === 0 ? '{"actionItems"' : JSON.stringify(RECAP)] }) });
+  await w.onKey();
+  const recap = await after(w);
+  expect(await recap.run()).toBeNull();
+  expect((await recap.card())?.state).toBe("posted");
+  expect(w.fx.provider.calls.map((c) => c.request.maxTokens)).toEqual([8000, 16_000]);
+  expect(w.fx.provider.calls[0]?.request.outputSchema).toMatchObject({ required: expect.any(Array) });
+  expect(w.fx.provider.calls.some((c) => c.apiKey === SERVER_KEY)).toBe(false);
+  await w.until(async () => (await w.usage()).length === 2);
+  expect((await w.usage()).every((u) => u.credentialId !== null && u.costNanoUsd > 0)).toBe(true);
+});
+
+/** Another agent of the call, on the workspace's key. */
+async function onKeyToo(w: Awaited<ReturnType<typeof world>>) {
+  const [first] = await w.fx.db.select().from(schema.agents).where(eq(schema.agents.id, w.agentId));
+  const { id: _, ...copy } = first as typeof schema.agents.$inferSelect;
+  const [second] = await w.fx.db
+    .insert(schema.agents)
+    .values({ ...copy, handle: "writer", name: "Writer", brain: "model", brainAccountId: null, machineId: null })
+    .returning();
+  await w.fx.db
+    .insert(schema.channelMembers)
+    .values({ orgId: w.fx.org.id, channelId: w.room.id, agentId: second?.id as string });
+  await inviteAgent(w.calls, w.fx.owner.id, w.fx.org.id, w.call.id, second?.id as string);
+  return second?.id as string;
+}
+
+test("the next agent of the call writes it when the first one's AI can't", async () => {
+  const w = await world({ reply: () => ({ chunks: [JSON.stringify(RECAP)] }) });
+  const second = await onKeyToo(w);
+  w.status.executors = { detectedAt: new Date().toISOString() };
+  const recap = await after(w);
+  expect(await recap.run()).toBeNull();
+  expect((await recap.card())?.state).toBe("posted");
+  expect((await w.usage())[0]?.agentId).toBe(second);
+});
+
+test("an agent whose AI fails doesn't end the wait for another's, nor is it asked for ever meanwhile", async () => {
+  const w = await world({ reply: () => ({ chunks: ["Here is your recap!"] }) });
+  await onKeyToo(w);
+  w.run(async (_, io) => {
+    await io.event({ type: "limit", resetsAt: RESETS });
+    return failed("plan_limit");
+  });
+  const recap = await after(w);
+  for (let i = 0; i < 7; i++) expect(await recap.run()).toBeGreaterThan(0);
+  expect((await recap.job())?.attempts).toBe(0);
+  expect(await recap.card()).toMatchObject({ state: "writing", ai: { agentId: w.agentId, code: "limit" } });
+  // Twice a try, and as many tries as the job has of its own.
+  expect(w.fx.provider.calls).toHaveLength(8);
+  clearPlanLimits();
+  w.run(async () => done(JSON.stringify(RECAP)));
+  expect(await recap.run()).toBeNull();
+  expect((await recap.card())?.state).toBe("posted");
+});
+
+test("the switch never read since the server started: the recap waits for it, and is the server's to write where it says so", async () => {
+  const w = await world({ config: { ownAiOrgs: [] }, reply: () => ({ chunks: [JSON.stringify(RECAP)] }) });
+  await w.onKey();
+  await w.agentSet({ credentialId: null });
+  await w.fx.db.delete(schema.providerCredentials);
+  const recap = await after(w);
+  forgetVoiceConfig();
+  const { config } = w.voice;
+  w.voice.config = async () => {
+    throw new Error("no answer");
+  };
+  expect(await recap.run()).toBeGreaterThan(0);
+  expect(await recap.card()).toMatchObject({ state: "writing" });
+  expect(w.fx.provider.calls).toHaveLength(0);
+  w.voice.config = config;
+  expect(await recap.run()).toBeNull();
+  expect((await recap.card())?.state).toBe("posted");
+});
+
+test("no agent of the call has an AI: the card is finished at once and says why, with all the rest there", async () => {
+  const w = await world({ platform: { resolve: async () => ({ apiKey: SERVER_KEY }) } });
+  await w.onKey();
+  await w.agentSet({ credentialId: null });
+  await w.fx.db.delete(schema.providerCredentials);
+  const recap = await after(w);
+  const before = await recap.card();
+  expect(await recap.run()).toBeNull();
+  expect(await recap.card()).toEqual({
+    ...(before as NonNullable<typeof before>),
+    state: "failed",
+    ai: { agentId: w.agentId, code: "no_ai", reason: "no_key" },
+  });
+  expect((await recap.job())?.status).toBe("done");
+  expect(w.fx.provider.calls).toHaveLength(0);
+});
+
+test("at a limit that resets the recap waits for it and says so; one that resets days later is given up at once", async () => {
+  const w = await world();
+  w.run(async (_, io) => {
+    await io.event({ type: "limit", resetsAt: RESETS });
+    return failed("plan_limit");
+  });
+  const recap = await after(w);
+  const ai = { agentId: w.agentId, code: "limit", reason: "plan_limit", resetsAt: RESETS };
+  for (let i = 0; i < 6; i++) expect(await recap.run()).toBeGreaterThan(0);
+  expect(await recap.card()).toMatchObject({ state: "writing", ai });
+  // Asked once: its plan isn't tried again before it resets, and no attempt is spent.
+  expect(w.turns).toHaveLength(1);
+  expect((await recap.job())?.attempts).toBe(0);
+  // Given up on for another reason: the limit it waited for isn't why.
+  const { db } = w.fx;
+  const [kept] = await db.select().from(schema.messages).where(sql`${schema.messages.meta} ? 'callRecap'`);
+  await failCallRecap(w.calls, w.call.id);
+  expect(await recap.card()).toMatchObject({ state: "failed" });
+  expect(await recap.card()).not.toHaveProperty("ai");
+  await db
+    .update(schema.messages)
+    .set({ meta: kept?.meta })
+    .where(eq(schema.messages.id, kept?.id as string));
+  clearPlanLimits();
+  w.run(async () => done(JSON.stringify(RECAP)));
+  expect(await recap.run()).toBeNull();
+  expect((await recap.card())?.state).toBe("posted");
+  expect(await recap.card()).not.toHaveProperty("ai");
+  await f?.close();
+  clearPlanLimits();
+
+  const far = await world();
+  const later = new Date(Date.now() + 72 * HOUR).toISOString();
+  far.run(async (_, io) => {
+    await io.event({ type: "limit", resetsAt: later });
+    return failed("plan_limit");
+  });
+  const never = await after(far);
+  expect(await never.run()).toBeNull();
+  expect(await never.card()).toMatchObject({ state: "failed", ai: { code: "limit", resetsAt: later } });
+});
+
+test("a computer asleep or updating is woken and waited for, within its hours", async () => {
+  const w = await world();
+  w.status.online = false;
+  w.status.standby = true;
+  w.run(async () => done(JSON.stringify(RECAP)));
+  const recap = await after(w);
+  w.woken.length = 0;
+  const next = await recap.run();
+  expect(next).toBeGreaterThan(10_000);
+  expect(next).toBeLessThan(60_000);
+  expect(w.woken).toContain("call");
+  expect(await recap.card()).toMatchObject({ state: "writing" });
+  expect(await recap.card()).not.toHaveProperty("ai");
+  w.status.online = true;
+  w.status.kind = "managed";
+  w.status.protocol = VOICE_BRAIN_PROTOCOL - 1;
+  expect(await recap.run()).toBeGreaterThan(0);
+  await recap.ended(HOUR);
+  expect(await recap.run()).toBeGreaterThan(5 * 60_000);
+  await recap.ended(7 * HOUR);
+  expect(await recap.run()).toBeNull();
+  expect((await recap.card())?.state).toBe("failed");
+  expect(w.turns).toHaveLength(0);
+});
+
+test("an agent whose plan answers its owner alone writes it when the owner was there, whoever brought the agent", async () => {
+  const w = await world();
+  await w.join(w.bia.id);
+  await w.fx.db
+    .update(schema.callParticipants)
+    .set({ invitedByUserId: w.bia.id })
+    .where(eq(schema.callParticipants.agentId, w.agentId));
+  w.run(async () => done(JSON.stringify(RECAP)));
+  const recap = await after(w);
+  expect(await recap.run()).toBeNull();
+  expect((await recap.card())?.state).toBe("posted");
+  expect(w.turns.map((t) => t.account)).toEqual([OWNS]);
+  await f?.close();
+
+  // The owner's plan comes back in a while: waited for, though the first person asked for gets nothing of it.
+  const later = await world();
+  await later.join(later.bia.id);
+  await later.fx.db
+    .update(schema.callParticipants)
+    .set({ invitedByUserId: later.bia.id })
+    .where(eq(schema.callParticipants.agentId, later.agentId));
+  later.run(async (_, io) => {
+    await io.event({ type: "limit", resetsAt: RESETS });
+    return failed("plan_limit");
+  });
+  const waited = await after(later);
+  expect(await waited.run()).toBeGreaterThan(0);
+  expect(await waited.card()).toMatchObject({ state: "writing", ai: { code: "limit", resetsAt: RESETS } });
+  clearPlanLimits();
+  later.run(async () => done(JSON.stringify(RECAP)));
+  expect(await waited.run()).toBeNull();
+  expect((await waited.card())?.state).toBe("posted");
+  await f?.close();
+  clearPlanLimits();
+
+  // Gone before the agent came: the call it was in is none of theirs.
+  const gone = await world();
+  await gone.join(gone.bia.id);
+  const { callParticipants } = schema;
+  await gone.fx.db
+    .update(callParticipants)
+    .set({ invitedByUserId: gone.bia.id })
+    .where(eq(callParticipants.agentId, gone.agentId));
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+  await gone.fx.db
+    .update(callParticipants)
+    .set({ state: "left", joinedAt: ago(20), leftAt: ago(10) })
+    .where(eq(callParticipants.userId, gone.fx.owner.id));
+  const never = await after(
+    gone,
+    [0, 1, 2].map(() => `u:${gone.bia.id}`),
+  );
+  expect(await never.run()).toBeNull();
+  expect(await never.card()).toMatchObject({ state: "failed", ai: { code: "not_yours" } });
+  expect(gone.turns).toHaveLength(0);
+});
+
+test("Lodi writes it on the plan of someone it answered, never of someone who was only there", async () => {
+  const lodis = async (answered: boolean, limited = false) => {
+    const w = await world({ lodi: true });
+    const { callParticipants, machineAccounts, rightHandBrains } = schema;
+    await w.agentSet({ brain: "model", brainAccountId: null, credentialId: null }, w.agentId);
+    await w.fx.db.delete(schema.providerCredentials);
+    await w.fx.db.update(machineAccounts).set({ shared: false });
+    await w.fx.db
+      .insert(rightHandBrains)
+      .values({ orgId: w.fx.org.id, userId: w.fx.owner.id, brain: "claude_code", brainAccountId: OWNS });
+    await w.join(w.bia.id);
+    await w.fx.db
+      .update(callParticipants)
+      .set({ invitedByUserId: w.bia.id })
+      .where(eq(callParticipants.agentId, w.agentId));
+    w.run(async (_, io) => {
+      if (!limited) return done(JSON.stringify(RECAP));
+      await io.event({ type: "limit", resetsAt: RESETS });
+      return failed("plan_limit");
+    });
+    const [bia, owner, lodi] = [`u:${w.bia.id}`, `u:${w.fx.owner.id}`, `a:${w.agentId}`];
+    const recap = await after(w, [owner, bia, lodi, ...(answered ? [owner, lodi] : [bia])]);
+    expect((await recap.run()) !== null).toBe(limited);
+    const state = (await recap.card())?.state;
+    const accounts = w.turns.map((t) => t.account);
+    await f?.close();
+    f = undefined;
+    return { state, accounts };
+  };
+  expect(await lodis(false)).toEqual({ state: "failed", accounts: [] });
+  expect(await lodis(true)).toEqual({ state: "posted", accounts: [OWNS] });
+  // Whoever brought it has no AI, and the one it answered is at a limit that resets: waited for.
+  expect(await lodis(true, true)).toEqual({ state: "writing", accounts: [OWNS] });
+  clearPlanLimits();
+});
+
+test("a CLI that takes the prompt as one argument reads a long call in parts it can take, to its last line", async () => {
+  const w = await world();
+  await w.agentSet({ brain: "cursor", brainAccountId: null, brainModel: null });
+  w.status.executors = { ...w.status.executors, cursor: { version: "2026.11.01", loggedIn: true } } as never;
+  const entries = <T extends object>(n: number, entry: T) =>
+    Array.from({ length: n }, () => ({ at: "0:05", ...entry }));
+  w.run(async (_, __, n) =>
+    done(
+      JSON.stringify({
+        actionItems: entries(35, { text: `Item of part ${n + 1}`, owner: null, due: null }),
+        decisions: entries(1, { text: `Decision of part ${n + 1}` }),
+        sections: entries(8, { title: `Part ${n + 1}`, text: "Said." }),
+      }),
+    ),
+  );
+  await applyVoiceEvents(w.calls, [
+    {
+      id: crypto.randomUUID(),
+      type: "utterances",
+      callId: w.call.id,
+      items: Array.from({ length: 100 }, (_, n) => ({
+        speaker: `u:${w.fx.owner.id}`,
+        startMs: 20_000 + n * 5000,
+        endMs: 24_000 + n * 5000,
+        text: `${"ação ".repeat(300)}line ${n}.`,
+        lang: "pt",
+      })),
+    },
+  ]);
+  const recap = await after(w);
+  expect(await recap.run()).toBeNull();
+  const read = () =>
+    w.turns.map((t) => ({ said: t.voice?.messages[0]?.content ?? "", all: `${t.voice?.system}${t.voice?.notes}` }));
+  const lines = () => read().flatMap((r) => [...r.said.matchAll(/line (\d+)\./g)].map((m) => Number(m[1])));
+  const every = Array.from({ length: 100 }, (_, n) => n);
+  expect(w.turns.map((t) => t.kind)).toEqual(["cursor", "cursor"]);
+  expect(lines()).toEqual(every);
+  for (const [i, r] of read().entries()) {
+    expect(Buffer.byteLength(r.said + r.all)).toBeLessThan(120_000);
+    expect(r.said).toStartWith("Names and products: ");
+    expect(r.all).toContain(`part ${i + 1} of 2`);
+  }
+  const card = await recap.card();
+  expect(card?.decisions).toEqual(["Decision of part 1", "Decision of part 2"]);
+  const from = (texts: string[] | undefined, part: number) => texts?.filter((t) => t.endsWith(`art ${part}`)).length;
+  expect(
+    [1, 2].map((p) =>
+      from(
+        card?.sections.map((s) => s.title),
+        p,
+      ),
+    ),
+  ).toEqual([4, 4]);
+  expect(
+    [1, 2].map((p) =>
+      from(
+        card?.actionItems.map((a) => a.text),
+        p,
+      ),
+    ),
+  ).toEqual([20, 20]);
+
+  // On Windows the whole command line is far shorter, counted in characters.
+  await w.fx.db
+    .update(schema.messages)
+    .set({
+      meta: sql`jsonb_set(${schema.messages.meta}, '{callRecap,state}', '"writing"')`,
+    })
+    .where(sql`${schema.messages.meta} ? 'callRecap'`);
+  await w.fx.db.update(schema.outbox).set({ status: "pending" }).where(eq(schema.outbox.kind, "call.recap"));
+  w.turns.length = 0;
+  w.status.os = "windows";
+  expect(await recap.run()).toBeNull();
+  expect(w.turns.length).toBeGreaterThan(5);
+  expect(lines()).toEqual(every);
+  for (const r of read()) expect((r.said + r.all).length).toBeLessThan(24_000);
+});
+
+/** Work asked for out loud, done as the worker does it: what the call hears of it. */
+async function worked(w: Awaited<ReturnType<typeof world>>) {
+  await voiceHandoff(w.calls, {
+    callId: w.call.id,
+    agentId: w.agentId,
+    speaker: `u:${w.fx.owner.id}`,
+    text: "Check the deploy, please.",
+  });
+  const machines = w.calls.hub;
+  await drainOutbox(w.fx.db, createJobHandlers({ ...w.fx.jobDeps, machines, calls: w.calls } as never));
+  return w.voice.said.map((s) => s.text);
+}
+
+test("work asked for out loud is answered on the agent's own AI too, on the server's key only where the switch says so", async () => {
+  const keyless = async (config: Partial<VoiceServiceConfig> = {}) => {
+    const w = await world({
+      config,
+      platform: { resolve: async () => ({ apiKey: SERVER_KEY }) },
+      reply: () => ({ chunks: ["It is out."] }),
+    });
+    await w.fx.db.update(schema.agents).set({ credentialId: null });
+    await w.fx.db.delete(schema.providerCredentials);
+    return w;
+  };
+  const none = await keyless();
+  await none.onKey();
+  expect(await worked(none)).toEqual([expect.stringContaining("sem uma IA")]);
+  expect(none.fx.provider.calls).toHaveLength(0);
+  await f?.close();
+
+  // Its plan at its limit, with a workspace that lets the API go on: there is no key of its own to go on with.
+  const limited = await keyless();
+  await setPlanKeyFallback(limited.fx.db, limited.fx.owner.id, limited.fx.org.id, true);
+  limited.run(async (_, io) => {
+    await io.event({ type: "limit", resetsAt: RESETS });
+    return failed("plan_limit");
+  });
+  expect(await limited.ask()).toMatchObject({ ai: "limit" });
+  expect(await worked(limited)).toEqual([expect.stringContaining("chegou ao limite")]);
+  expect(limited.fx.provider.calls).toHaveLength(0);
+  clearPlanLimits();
+  await f?.close();
+
+  const own = await world({ reply: () => ({ chunks: ["It is out."] }) });
+  await own.onKey();
+  expect(await worked(own)).toContain("It is out.");
+  await f?.close();
+
+  const off = await keyless({ ownAiOrgs: [] });
+  await off.onKey();
+  expect(await worked(off)).toContain("It is out.");
+  expect(off.fx.provider.calls[0]?.apiKey).toBe(SERVER_KEY);
+});
+
+test("with the switch on, nothing an agent answers or writes in a call reaches a key this server pays for", async () => {
+  const breaks: [string, (w: Awaited<ReturnType<typeof world>>) => unknown][] = [
+    ["fine", () => {}],
+    ["an error", (w) => w.run(async () => failed("claude_failed"))],
+    ["a refusal", (w) => w.run(async () => failed("not_logged_in"))],
+    ["a limit", (w) => w.run(async () => failed("plan_limit"))],
+    ["silence", (w) => w.run((_, io) => canceled(io.signal))],
+    ["cut midway", (w) => w.run(async (_, io) => io.say("It is").then(() => failed("claude_failed")))],
+    ["a computer gone", (w) => (w.status.online = false)],
+    ["an old program", (w) => (w.status.protocol = 1)],
+    ["no AI", (w) => w.onKey()],
+    [
+      "the switch never read",
+      async (w) => {
+        await w.onKey();
+        forgetVoiceConfig();
+        w.voice.config = async () => {
+          throw new Error("no answer");
+        };
+      },
+    ],
+  ];
+  for (const outside of [false, true])
+    for (const [name, broken] of breaks) {
+      const w = await world({ platform: { resolve: async () => ({ apiKey: SERVER_KEY }) } });
+      // The workspace has no key of its own: whatever a model is called with here is the server's.
+      await w.fx.db.update(schema.agents).set({ credentialId: null });
+      await w.fx.db.delete(schema.providerCredentials);
+      Object.assign(w.calls, { serverModel: paid("small"), talkModel: paid("strong") });
+      if (outside) await sentOut(w, w.fx.owner.id);
+      await broken(w);
+      await w.ask();
+      await w.ask();
+      if (!outside) await worked(w);
+      const recap = await after(w);
+      await recap.run();
+      expect({ name, outside, calls: w.fx.provider.calls.length }).toEqual({ name, outside, calls: 0 });
+      clearPlanLimits();
+      await f?.close();
+      f = undefined;
+    }
+}, 60_000);
+
 // ── The switch ───────────────────────────────────────────────────────────────
 
-test("agents answer on their own AI only where the switch lists the workspace: with no list or no answer, nobody's do", async () => {
+test("agents answer on their own AI where the switch lists the workspace or was never read, on the server's where it says so", async () => {
   const asked = async (config: Partial<VoiceServiceConfig>, broken = false) => {
     const w = await world({ config, reply: () => ({ chunks: ["Served."] }) });
     forgetVoiceConfig();
@@ -1062,7 +1656,8 @@ test("agents answer on their own AI only where the switch lists the workspace: w
   expect(await asked({ ownAiOrgs: "all" })).toBe("On it.");
   expect(await asked({ ownAiOrgs: ["another workspace"] })).toBe("Served.");
   expect(await asked({ ownAiOrgs: undefined })).toBe("Served.");
-  expect(await asked({ ownAiOrgs: "all" }, true)).toBe("Served.");
+  // Never read: nothing says the server's key may answer.
+  expect(await asked({ ownAiOrgs: "all" }, true)).toBe("On it.");
 });
 
 test("back on the server's key, what its own AI left on its seat goes, and warming does nothing", async () => {

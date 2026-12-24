@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import {
+  type CallAiCode,
   type CallMeetingCard,
   type CallParticipantKind,
   type CallRecapCard,
@@ -54,6 +55,27 @@ function itemOf(v: unknown, i: number): CallRecapItem | null {
   };
 }
 
+const AI_CODES: readonly CallAiCode[] = [
+  "no_ai",
+  "limit",
+  "budget",
+  "not_yours",
+  "getting_ready",
+  "offline",
+  "failing",
+];
+
+/** `CallRecapCard.ai`, checked like the rest. */
+export function recapAiOf(v: unknown): Pick<CallRecapCard, "ai"> {
+  if (!isObj(v)) return {};
+  const code = AI_CODES.find((c) => c === v.code);
+  const agentId = str(v.agentId);
+  if (!code || !agentId) return {};
+  const reason = str(v.reason) as NonNullable<CallRecapCard["ai"]>["reason"] | null;
+  const resetsAt = str(v.resetsAt);
+  return { ai: { agentId, code, ...(reason ? { reason } : {}), ...(resetsAt ? { resetsAt } : {}) } };
+}
+
 export function callRecapOf(meta: unknown): CallRecapCard | null {
   if (!isObj(meta) || !isObj(meta.callRecap)) return null;
   const c = meta.callRecap;
@@ -86,6 +108,7 @@ export function callRecapOf(meta: unknown): CallRecapCard | null {
     }),
     words: typeof c.words === "number" ? c.words : 0,
     state: RECAP_STATES.find((st) => st === c.state) ?? "posted",
+    ...recapAiOf(c.ai),
     recordings: list(c.recordings).flatMap((r) => {
       if (!isObj(r)) return [];
       const recordingId = str(r.recordingId);
@@ -325,9 +348,13 @@ const RECAP_STATES: readonly CallRecapState[] = ["writing", "posted", "tasks_mad
 /** Past this after its call ended, a card still writing lost its job (its worker stopped): it reads as failed. */
 export const RECAP_WRITING_MAX_MS = 10 * 60_000;
 
-/** A card's state as it shows: one still writing long after its call is failed, never a loader forever. */
+/**
+ * A card's state as it shows: one still writing long after its call is failed, never a loader forever, and so is one
+ * that waits for an agent's AI (`ai`), until it is written after all.
+ */
 export function recapStateOf(card: CallRecapCard, now = Date.now()): CallRecapState {
-  return card.state === "writing" && now - Date.parse(card.endedAt) > RECAP_WRITING_MAX_MS ? "failed" : card.state;
+  const stopped = card.ai !== undefined || now - Date.parse(card.endedAt) > RECAP_WRITING_MAX_MS;
+  return card.state === "writing" && stopped ? "failed" : card.state;
 }
 
 /** Whether "Make tasks" can still be pressed: once, and only with items to make. */

@@ -139,8 +139,13 @@ export async function peopleInLiveCall(db: Executor, channelId: string): Promise
 }
 
 let configCache: { voice: VoiceService; at: number; value: VoiceServiceConfig } | null = null;
+/** The switch while nothing has read it yet. */
+const UNREAD_CONFIG: VoiceServiceConfig = { calls: "off", orgs: [], ownAiOrgs: "all" };
 
-/** The voice service's switch, read at most once a minute per process; its last answer stands while it is away. */
+/**
+ * The voice service's switch, read at most once a minute per process; its last answer stands while it is away. Never
+ * read yet, it is off and every agent is on its own AI: the server's key answers only where the switch says so.
+ */
 export async function voiceConfig(deps: Pick<CallsDeps, "voice" | "now">): Promise<VoiceServiceConfig> {
   const now = nowOf(deps).getTime();
   if (configCache?.voice === deps.voice && now - configCache.at < CONFIG_TTL_MS) return configCache.value;
@@ -150,9 +155,13 @@ export async function voiceConfig(deps: Pick<CallsDeps, "voice" | "now">): Promi
     return value;
   } catch {
     if (configCache?.voice === deps.voice) return configCache.value;
-    return { calls: "off", orgs: [] };
+    return UNREAD_CONFIG;
   }
 }
+
+/** Whether the switch can't be read and never was: what can wait does, rather than take `voiceConfig`'s word for good. */
+export const voiceConfigUnread = async (deps: Pick<CallsDeps, "voice" | "now">) =>
+  (await voiceConfig(deps)) === UNREAD_CONFIG;
 
 /** Forgets the switch read last (tests). */
 export function forgetVoiceConfig() {
@@ -169,7 +178,10 @@ export async function guestsAvailable(deps: Pick<CallsDeps, "voice" | "now">) {
   return (await voiceConfig(deps)).guests === true;
 }
 
-/** Whether this workspace's agents think on their own AI in calls; unlisted, the server's answers there for them. */
+/**
+ * Whether this workspace's agents think on their own AI in calls; unlisted, as with a voice service older than the list,
+ * the server's answers there for them.
+ */
 export async function callsOnOwnAi(deps: Pick<CallsDeps, "voice" | "now">, orgId: string) {
   const { ownAiOrgs } = await voiceConfig(deps);
   return ownAiOrgs === "all" || !!ownAiOrgs?.includes(orgId);

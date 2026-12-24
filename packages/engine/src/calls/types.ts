@@ -128,6 +128,11 @@ export type CallRecapCard = {
   state: "writing" | "posted" | "tasks_made" | "failed";
   /** The call's recordings, each a card of its own in the conversation. */
   recordings?: { recordingId: string; messageId: string; artifactId: string | null; durationMs: number | null }[];
+  /**
+   * Why no agent's AI could write it (`agentId`: the one whose AI that is). While `writing`: it is tried again later.
+   * Absent otherwise.
+   */
+  ai?: CallAgentAi & { agentId: string };
   /** Of an outside meeting; absent: an ordinary call. */
   outside?: true;
   /** People of that meeting nothing proved to be the workspace's, by the name it showed: they own nothing here. */
