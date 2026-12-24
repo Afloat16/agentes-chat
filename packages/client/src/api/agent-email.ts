@@ -14,6 +14,8 @@ const emailOf = (api: ApiClient) => {
 const CREATING_POLL_MS = 3_000;
 /** The whole workspace's: thousands of agents get theirs a few a minute, and a workspace on hold gets none. */
 const WORKSPACE_POLL_MS = 30_000;
+/** Email comes in, and what was sent arrives or bounces, while a screen of it is open. */
+const LIST_POLL_MS = 30_000;
 
 /** An agent's email conversations, the newest first, a page at a time. `counts` and `notice` come with every page. */
 export function useAgentEmail(
@@ -33,6 +35,10 @@ export function useAgentEmail(
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
     enabled: enabled && Boolean(api.agentEmail),
+    // The list stands while its next filter or words load; never another agent's.
+    placeholderData: (previous, query) => (query?.queryKey.includes(agentId) ? previous : undefined),
+    refetchInterval: LIST_POLL_MS,
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -43,6 +49,8 @@ export function useAgentEmailThread(orgId: string, agentId: string, threadId: st
     queryKey: keys.agentEmailThread(orgId, agentId, threadId ?? ""),
     queryFn: () => emailOf(api).thread(orgId, agentId, threadId ?? ""),
     enabled: threadId !== null && Boolean(api.agentEmail),
+    refetchInterval: LIST_POLL_MS,
+    refetchOnWindowFocus: true,
   });
 }
 

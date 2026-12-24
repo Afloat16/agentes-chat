@@ -394,6 +394,9 @@
       "usagePoster.receipt.total",
       "usageShare.formats.post",
       "usageShare.formats.story",
+      "agentEmail.cc",
+      "agentPage.tabs.email",
+      "settings.section.email",
       "agentPage.voice.paces.normal"
     ],
     "es": [
@@ -731,6 +734,7 @@
       "usagePoster.receipt.responses",
       "usagePoster.receipt.tokens",
       "usagePoster.receipt.total",
+      "agentEmail.cc",
       "agentPage.voice.paces.normal"
     ],
     "fr": [
@@ -1335,6 +1339,9 @@
       "usagePoster.agent",
       "usagePoster.receipt.agent",
       "usagePoster.receipt.total",
+      "agentEmail.cc",
+      "agentEmail.workspace.agents",
+      "agentEmail.domain.records.type",
       "agentPage.voice.paces.normal"
     ],
     "de": [
@@ -1915,6 +1922,11 @@
       "usagePoster.agent",
       "usagePoster.receipt.agent",
       "usagePoster.receipt.tokens",
+      "agentEmail.cc",
+      "agentEmail.workspace.domain",
+      "agentEmail.domain.field",
+      "agentEmail.domain.records.name",
+      "agentEmail.domain.records.optional",
       "agentPage.voice.paces.normal"
     ],
     "it": [
@@ -2375,7 +2387,10 @@
       "widgets.look.voices.display",
       "widgets.look.voices.mono",
       "usageShare.pictures.team",
-      "usageShare.formats.post"
+      "usageShare.formats.post",
+      "agentPage.tabs.email",
+      "settings.section.email",
+      "agentEmail.cc"
     ],
     "nl": [
       "call.voice.camera",
@@ -3145,7 +3160,10 @@
       "usagePoster.agent",
       "usagePoster.receipt.agent",
       "usagePoster.receipt.tokens",
-      "routines.panel.model"
+      "routines.panel.model",
+      "agentEmail.cc",
+      "agentEmail.workspace.agents",
+      "agentEmail.domain.records.type"
     ],
     "ja": [
       "artifacts.versionShort",
@@ -4088,6 +4106,11 @@
       "usageShare.formats.story",
       "usagePoster.receipt.total",
       "routines.panel.model",
+      "agentPage.tabs.email",
+      "settings.section.email",
+      "agentEmail.cc",
+      "agentEmail.workspace.domain",
+      "agentEmail.domain.field",
       "agentPage.voice.paces.normal"
     ],
     "tr": [
@@ -4328,6 +4351,7 @@
       "widgets.look.voices.display",
       "widgets.look.voices.mono",
       "routines.panel.model",
+      "agentEmail.cc",
       "agentPage.voice.paces.normal"
     ],
     "pl": [
@@ -4699,7 +4723,8 @@
       "usageShare.formats.post",
       "usagePoster.agent",
       "usagePoster.receipt.agent",
-      "routines.panel.model"
+      "routines.panel.model",
+      "agentEmail.cc"
     ],
     "ru": [
       "artifacts.versionShort",

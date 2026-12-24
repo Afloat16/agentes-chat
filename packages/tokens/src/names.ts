@@ -102,3 +102,21 @@ const typedForm = (value: string) =>
  * so a name that is only those needs nothing typed.
  */
 export const matchesName = (typed: string, name: string) => typedForm(typed) === typedForm(name);
+
+/** Certificate authorities send domain control mail to the first five; the rest speak for a mail server. */
+const RESERVED_LOCAL_PARTS: ReadonlySet<string> = new Set([
+  "admin",
+  "administrator",
+  "postmaster",
+  "hostmaster",
+  "webmaster",
+  "abuse",
+  "security",
+  "root",
+  "mailer-daemon",
+  "noreply",
+  "no-reply",
+]);
+
+/** What stands before the `@` of the email address of an agent called `handle`, unless another agent has it. */
+export const mailLocalPart = (handle: string) => (RESERVED_LOCAL_PARTS.has(handle) ? `${handle}-agent` : handle);

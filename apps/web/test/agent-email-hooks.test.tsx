@@ -9,6 +9,7 @@ import {
   useAgentEmail,
   useAgentEmailMutations,
   useAgentEmailSettings,
+  useAgentEmailThread,
   useWorkspaceEmail,
 } from "@agenteschat/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -44,6 +45,7 @@ test("a switch changed in one place reads the same in the other", async () => {
   const { result } = renderHook(
     () => ({
       list: useAgentEmail(orgId, agentId, { filter: "held" }),
+      thread: useAgentEmailThread(orgId, agentId, "quote"),
       settings: useAgentEmailSettings(orgId, agentId),
       workspace: useWorkspaceEmail(orgId),
       save: useAgentEmailMutations(orgId),
@@ -66,6 +68,11 @@ test("a switch changed in one place reads the same in the other", async () => {
     return typeof interval === "function" && query ? interval(query) : interval;
   };
   expect([every(keys.agentEmailSettings(orgId, agentId)), every(keys.workspaceEmail(orgId))]).toEqual([false, false]);
+  // An open conversation takes in what arrives, as the list behind it does.
+  expect(every(keys.agentEmailThread(orgId, agentId, "quote"))).toBe(
+    every(keys.agentEmailList(orgId, agentId, "held", "")),
+  );
+  expect(every(keys.agentEmailThread(orgId, agentId, "quote"))).toBeGreaterThan(0);
   Object.assign(fake.settings.get(agentId) ?? {}, { state: "creating" });
   await act(() => qc.invalidateQueries({ queryKey: keys.email(orgId) }));
   await waitFor(() => expect(result.current.settings.data?.state).toBe("creating"));

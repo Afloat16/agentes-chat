@@ -14,6 +14,7 @@ import {
 } from "@agenteschat/db";
 import { type Agent, getAgent } from "../agents";
 import { replyAllowsSql } from "../ai-accounts/reply";
+import { listApprovals } from "../approvals";
 import { ACCESS_COLUMNS, editsAgent, hidesAgentPage, listsAgentTo } from "../audience";
 import { recordAudit } from "../audit";
 import { isComputerBrain } from "../brains/types";
@@ -144,6 +145,8 @@ export interface AgentEmailThread {
   state: "waiting" | "held" | "not_answered" | "failed" | null;
   /** Why it is `held`, `not_answered` or `failed`, as a code. */
   reason: string | null;
+  /** On one that is `waiting`: this person may decide what waits in it. */
+  mine?: boolean;
 }
 
 export interface AgentEmailItem {
@@ -161,6 +164,13 @@ export interface AgentEmailItem {
   attachments: { name: string; size: number }[];
   /** Who let it out: the agent by itself, or the person who approved it. Null for one that came in. */
   sentBy: "itself" | { userId: string } | null;
+}
+
+/** One conversation opened: what its line says of its state, and its emails. */
+export interface AgentEmailConversation extends Pick<AgentEmailThread, "id" | "subject" | "state" | "reason" | "mine"> {
+  items: AgentEmailItem[];
+  /** It has earlier emails than these. */
+  more: boolean;
 }
 
 export interface AgentEmailPage {
@@ -221,34 +231,42 @@ function threadState(r: ThreadRow): Pick<AgentEmailThread, "state" | "reason"> {
   return r.in_failed ? { state: "not_answered", reason: r.in_failed } : { state: null, reason: null };
 }
 
-/**
- * An agent's email conversations, the newest first. `q` is looked for in the names, addresses and subjects of them all,
- * and in the texts of the newest emails (`EMAIL_SEARCH_TEXTS`).
- */
-export async function listAgentEmail(
-  db: Database,
-  actorId: string,
-  orgId: string,
-  agentId: string,
-  query: { filter?: AgentEmailFilter; q?: string; cursor?: string; limit?: number } = {},
-): Promise<AgentEmailPage> {
-  const agent = await emailAgent(db, actorId, orgId, agentId);
-  const limit = Math.min(query.limit ?? EMAIL_THREADS_PAGE, EMAIL_THREADS_PAGE);
-  const after = query.cursor ? decodeCursor(query.cursor, UuidCursor) : null;
-  const q = pgSafeText(query.q ?? "").trim();
-  const like = q ? `%${escapeLike(q)}%` : null;
-  const [t, i] = [agentMailThreads, agentMailItems];
+/** Of these conversations, the ones with something this person may decide. */
+async function decidedHere(db: Database, actorId: string, agent: Agent, threadIds: string[]): Promise<Set<string>> {
+  if (threadIds.length === 0) return new Set();
+  const of = { agentId: agent.id, status: "pending", limit: 500 } as const;
+  const runIds = (await listApprovals(db, actorId, agent.orgId, of)).flatMap((a) =>
+    a.canDecide && a.runId ? [a.runId] : [],
+  );
+  const rows = await db
+    .selectDistinct({ id: agentMailItems.threadId })
+    .from(agentMailItems)
+    .where(and(inArray(agentMailItems.threadId, threadIds), inArray(agentMailItems.runId, runIds)));
+  return new Set(rows.flatMap(({ id }) => id ?? []));
+}
+
+/** The conversations of an agent's with an email that waits for a person's yes, and the ones with one set aside. */
+function waitingAndHeld({ id: agentId, orgId }: Agent) {
+  const i = agentMailItems;
   const waiting = sql`(select distinct w.thread_id from ${approvals} join ${i} w on w.run_id = ${approvals.runId}
     where ${approvals.orgId} = ${orgId} and ${approvals.agentId} = ${agentId} and ${approvals.status} = 'pending'
       and w.agent_id = ${agentId} and w.direction = 'in' and w.thread_id is not null)`;
   const held = sql`(select distinct h.thread_id from ${i} h
     where h.agent_id = ${agentId} and h.direction = 'in' and h.state = 'held' and h.thread_id is not null)`;
-  const newest = (direction: "in" | "out") => sql`(select n.thread_id, n.text from ${i} n
-    where n.agent_id = ${agentId} and n.direction = ${direction} and n.state <> 'held' order by n.at desc limit ${EMAIL_SEARCH_TEXTS})`;
-  // Read once: no index serves it, and the emails of a busy agent take seconds to read whole.
-  const worded = sql`(select s.thread_id from (${newest("in")} union all ${newest("out")}) s where s.text ilike ${like})`;
-  const [found, counted, notice, health] = await Promise.all([
-    db.execute(sql`with waiting(id) as ${waiting}, held(id) as ${held}
+  return { waiting, held };
+}
+
+/** Its conversations that `where` picks, the newest first, each as its line in the list says it. */
+async function emailThreads(
+  db: Database,
+  actorId: string,
+  agent: Agent,
+  where: SQL,
+  limit: number,
+): Promise<{ threads: AgentEmailThread[]; nextCursor: string | null }> {
+  const [t, i] = [agentMailThreads, agentMailItems];
+  const { waiting, held } = waitingAndHeld(agent);
+  const found = await db.execute(sql`with waiting(id) as ${waiting}, held(id) as ${held}
       select ${t.id} as id, ${t.counterpartName} as name, ${t.counterpart} as address, ${t.subject} as subject,
         ${micros(t.lastAt)} as at,
         (select coalesce(sum(jsonb_array_length(f.attachments)), 0)::int from ${i} f where f.thread_id = ${t.id}) as files,
@@ -271,27 +289,13 @@ export async function listAgentEmail(
             order by a.created_at desc limit 1) end
           from agent_runs r where r.id = n.run_id) as failed
         from ${i} n where n.thread_id = ${t.id} and n.direction = 'in' order by n.at desc, n.id desc limit 1) newest_in on true
-      where ${t.orgId} = ${orgId} and ${t.agentId} = ${agentId}
-        ${query.filter === "waiting" ? sql`and ${t.id} in (select id from waiting)` : sql``}
-        ${query.filter === "held" ? sql`and ${t.id} in (select id from held)` : sql``}
-        ${
-          like
-            ? sql`and (${t.subject} ilike ${like} or ${t.counterpart} ilike ${like} or ${t.counterpartName} ilike ${like}
-              or array_to_string(${t.participants}, ' ') ilike ${like}
-              or ${t.id} in ${worded})`
-            : sql``
-        }
-        ${after ? sql`and ${olderThan(t.lastAt, t.id, after)}` : sql``}
-      order by ${t.lastAt} desc, ${t.id} desc limit ${limit + 1}`),
-    db.execute(
-      sql`select (select count(*) from ${waiting} x)::int as waiting, (select count(*) from ${held} x)::int as held`,
-    ),
-    noticeOf(db, agent),
-    agentEmailHealth(db, orgId),
-  ]);
+      where ${t.orgId} = ${agent.orgId} and ${t.agentId} = ${agent.id} ${where}
+      order by ${t.lastAt} desc, ${t.id} desc limit ${limit + 1}`);
   const rows = rowsOf<ThreadRow>(found);
   const page = rows.slice(0, limit);
   const last = page.at(-1);
+  const waits = page.filter((r) => r.waiting).map((r) => r.id);
+  const mine = await decidedHere(db, actorId, agent, waits);
   return {
     threads: page.map((r) => ({
       id: r.id,
@@ -303,29 +307,67 @@ export async function listAgentEmail(
       lastIsOurs: r.last_direction === "out",
       files: r.files,
       ...threadState(r),
+      ...(r.waiting ? { mine: mine.has(r.id) } : {}),
     })),
-    counts: rowsOf<AgentEmailPage["counts"]>(counted)[0] ?? { waiting: 0, held: 0 },
     nextCursor: rows.length > limit && last ? encodeCursor([last.at, last.id]) : null,
-    notice,
-    health,
   };
 }
 
-/** One email conversation of an agent, the oldest email first. */
+/**
+ * An agent's email conversations, the newest first. `q` is looked for in the names, addresses and subjects of them all,
+ * and in the texts of the newest emails (`EMAIL_SEARCH_TEXTS`).
+ */
+export async function listAgentEmail(
+  db: Database,
+  actorId: string,
+  orgId: string,
+  agentId: string,
+  query: { filter?: AgentEmailFilter; q?: string; cursor?: string; limit?: number } = {},
+): Promise<AgentEmailPage> {
+  const agent = await emailAgent(db, actorId, orgId, agentId);
+  const limit = Math.min(query.limit ?? EMAIL_THREADS_PAGE, EMAIL_THREADS_PAGE);
+  const after = query.cursor ? decodeCursor(query.cursor, UuidCursor) : null;
+  const q = pgSafeText(query.q ?? "").trim();
+  const like = q ? `%${escapeLike(q)}%` : null;
+  const [t, i] = [agentMailThreads, agentMailItems];
+  const { waiting, held } = waitingAndHeld(agent);
+  const newest = (direction: "in" | "out") => sql`(select n.thread_id, n.text from ${i} n
+    where n.agent_id = ${agentId} and n.direction = ${direction} and n.state <> 'held' order by n.at desc limit ${EMAIL_SEARCH_TEXTS})`;
+  // Read once: no index serves it, and the emails of a busy agent take seconds to read whole.
+  const worded = sql`(select s.thread_id from (${newest("in")} union all ${newest("out")}) s where s.text ilike ${like})`;
+  const where = sql`
+        ${query.filter === "waiting" ? sql`and ${t.id} in (select id from waiting)` : sql``}
+        ${query.filter === "held" ? sql`and ${t.id} in (select id from held)` : sql``}
+        ${
+          like
+            ? sql`and (${t.subject} ilike ${like} or ${t.counterpart} ilike ${like} or ${t.counterpartName} ilike ${like}
+              or array_to_string(${t.participants}, ' ') ilike ${like}
+              or ${t.id} in ${worded})`
+            : sql``
+        }
+        ${after ? sql`and ${olderThan(t.lastAt, t.id, after)}` : sql``}`;
+  const [page, counted, notice, health] = await Promise.all([
+    emailThreads(db, actorId, agent, where, limit),
+    db.execute(
+      sql`select (select count(*) from ${waiting} x)::int as waiting, (select count(*) from ${held} x)::int as held`,
+    ),
+    noticeOf(db, agent),
+    agentEmailHealth(db, orgId),
+  ]);
+  const counts = rowsOf<AgentEmailPage["counts"]>(counted)[0] ?? { waiting: 0, held: 0 };
+  return { ...page, counts, notice, health };
+}
+
+/** One email conversation of an agent, the oldest email first. `more`: it has earlier ones than these. */
 export async function readAgentEmailThread(
   db: Database,
   actorId: string,
   orgId: string,
   agentId: string,
   threadId: string,
-): Promise<{ id: string; subject: string; items: AgentEmailItem[] }> {
-  await emailAgent(db, actorId, orgId, agentId);
-  const [thread] = await db
-    .select({ id: agentMailThreads.id, subject: agentMailThreads.subject })
-    .from(agentMailThreads)
-    .where(
-      and(eq(agentMailThreads.id, threadId), eq(agentMailThreads.orgId, orgId), eq(agentMailThreads.agentId, agentId)),
-    );
+): Promise<AgentEmailConversation> {
+  const agent = await emailAgent(db, actorId, orgId, agentId);
+  const [thread] = (await emailThreads(db, actorId, agent, sql`and ${agentMailThreads.id} = ${threadId}`, 1)).threads;
   if (!thread) throw new NotFoundError("Email conversation not found", "agent_mail.thread_not_found");
   const rows = await db
     .select({ item: agentMailItems, decidedBy: approvals.decidedByUserId })
@@ -333,27 +375,34 @@ export async function readAgentEmailThread(
     .leftJoin(approvals, and(eq(approvals.id, agentMailItems.approvalId), eq(approvals.orgId, orgId)))
     .where(eq(agentMailItems.threadId, threadId))
     .orderBy(sql`${agentMailItems.at} desc, ${agentMailItems.id} desc`)
-    .limit(THREAD_ITEMS);
+    .limit(THREAD_ITEMS + 1);
   return {
     id: thread.id,
-    subject: oneLine(thread.subject ?? ""),
-    items: rows.reverse().map(({ item: m, decidedBy }) => {
-      const isHeld = m.direction === "in" && m.state === "held";
-      return {
-        id: m.id,
-        direction: m.direction,
-        fromName: m.fromName,
-        fromAddress: m.fromAddress ?? "",
-        to: m.toAddresses,
-        cc: m.ccAddresses,
-        at: m.at.toISOString(),
-        text: isHeld ? null : (m.text ?? ""),
-        state: m.state,
-        reason: m.reason,
-        attachments: isHeld ? [] : m.attachments.map(({ name, size }) => ({ name, size })),
-        sentBy: m.direction === "in" ? null : decidedBy ? { userId: decidedBy } : "itself",
-      };
-    }),
+    subject: thread.subject,
+    state: thread.state,
+    reason: thread.reason,
+    ...(thread.mine !== undefined && { mine: thread.mine }),
+    more: rows.length > THREAD_ITEMS,
+    items: rows
+      .slice(0, THREAD_ITEMS)
+      .reverse()
+      .map(({ item: m, decidedBy }) => {
+        const isHeld = m.direction === "in" && m.state === "held";
+        return {
+          id: m.id,
+          direction: m.direction,
+          fromName: m.fromName,
+          fromAddress: m.fromAddress ?? "",
+          to: m.toAddresses,
+          cc: m.ccAddresses,
+          at: m.at.toISOString(),
+          text: isHeld ? null : (m.text ?? ""),
+          state: m.state,
+          reason: m.reason,
+          attachments: isHeld ? [] : m.attachments.map(({ name, size }) => ({ name, size })),
+          sentBy: m.direction === "in" ? null : decidedBy ? { userId: decidedBy } : "itself",
+        };
+      }),
   };
 }
 

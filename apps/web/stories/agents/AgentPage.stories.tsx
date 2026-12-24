@@ -1,7 +1,9 @@
-import type { AgentSignedOut } from "@agenteschat/client";
+import type { AgentSignedOut, ApiClient } from "@agenteschat/client";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { type FakeState, LODI_ID, seedDm, withRightHand } from "../../test/fake-api";
+import { type FakeState, fakeAgentEmailOf, LODI_ID, seedDm, withRightHand } from "../../test/fake-api";
+import { EMAIL_HEALTH, type FakeAgentEmail } from "../../test/fakes/agent-email";
+import { sampleAgentEmail } from "../../test/fakes/agent-email-sample";
 import { ADA_ID, ORG_ID, screen } from "../app";
 import { onPage } from "../plays";
 
@@ -17,6 +19,8 @@ const meta = {
         "pages/agent/InstructionsTab.tsx",
         "pages/agent/AccessTab.tsx",
         "pages/agent/SkillsTab.tsx",
+        "pages/agent/EmailTab.tsx",
+        "pages/agent/EmailDialog.tsx",
         "pages/agent/MemoryTab.tsx",
         "pages/agent/FilesTab.tsx",
         "pages/agent/UsageTab.tsx",
@@ -317,3 +321,54 @@ export const WhoCanEditDialog: StoryObj = dialog(/^Who can edit/);
 export const ChannelsDialog: StoryObj = dialog(/^Channels/);
 export const RoutinesDialog: StoryObj = dialog(/^Routines/);
 export const ChangeWhereItWorks: StoryObj = dialog(/^Works on/);
+
+/** The workspace's agents have email, and Ada's holds one conversation in each state. */
+const mail = (change?: (fake: FakeAgentEmail) => void) => (api: ApiClient) => {
+  const fake = fakeAgentEmailOf.get(api);
+  if (!fake) throw new Error("this fake server has no agents' email");
+  fake.on();
+  sampleAgentEmail(fake, ADA_ID);
+  change?.(fake);
+};
+const turned = (fake: FakeAgentEmail, state: "creating" | "off") => {
+  fake.threads.clear();
+  const settings = fake.settings.get(ADA_ID);
+  if (settings) Object.assign(settings, { state, enabled: state !== "off" });
+};
+
+export const Email: StoryObj = { ...screen(page("?tab=email"), { prepare: mail() }), tags: ["long-text"] };
+/** Its plan answers nobody outside the team, and many of the workspace's emails come back. */
+export const EmailNotices: StoryObj = screen(page("?tab=email"), {
+  prepare: mail((fake) => {
+    fake.notice = "plan";
+    fake.health = EMAIL_HEALTH.bounceWarning;
+  }),
+});
+export const EmailEmpty: StoryObj = screen(page("?tab=email"), { prepare: mail((fake) => fake.threads.clear()) });
+export const EmailOff: StoryObj = screen(page("?tab=email"), { prepare: mail((fake) => turned(fake, "off")) });
+export const EmailCreating: StoryObj = screen(page("?tab=email"), {
+  prepare: mail((fake) => turned(fake, "creating")),
+});
+export const EmailThread: StoryObj = screen(page("?tab=email&mail=quote"), { prepare: mail() });
+/** It waits for the person's answer: said once, with the way to it. */
+export const EmailThreadWaiting: StoryObj = screen(page("?tab=email&mail=demo"), { prepare: mail() });
+/** Emails that bounced, were held back or went unanswered, markup shown as the text it is. */
+export const EmailThreadTroubles: StoryObj = screen(page("?tab=email&mail=long"), { prepare: mail() });
+/** Who may write to it, as a list. */
+export const EmailSettings: StoryObj = {
+  ...screen(page("?tab=email"), {
+    prepare: mail((fake) => {
+      const settings = fake.settings.get(ADA_ID);
+      if (settings)
+        Object.assign(settings, {
+          writers: "list",
+          writerRules: ["@northwind.example.com", "bartholomew.fitzgerald@northwind-industries-holdings.example.com"],
+        });
+    }),
+    play: async () => {
+      await click("Email settings");
+      await expect(await body().findByRole("dialog", { name: "Ada's email" }, { timeout: 5000 })).toBeVisible();
+    },
+  }),
+  tags: ["long-text"],
+};

@@ -112,6 +112,8 @@ export interface OwnDomain {
   checkedAt: Date | null;
   /** When a pending one is given up. */
   expiresAt: Date | null;
+  /** Its records were all there once: an `expired` one was in use and let go, not never finished. */
+  wasReady: boolean;
 }
 
 /** Whether emails from an address wait: it is on an own domain whose records are gone. Receiving goes on. */
@@ -243,6 +245,7 @@ async function view(db: Executor, row: DomainRow): Promise<OwnDomain> {
       })) ?? null,
     checkedAt: row.checkedAt,
     expiresAt: row.state === "pending" ? row.expiresAt : null,
+    wasReady: row.readyAt !== null,
   };
 }
 
@@ -327,6 +330,7 @@ export async function addOwnDomain(
       // Until `attach` has looked.
       zone: siteDomain(domain) ?? domain,
       proofFound: false,
+      readyAt: null,
       createdAt: now,
       // Counts as a look, so no other one asks the provider for the same name while this does.
       checkedAt: later ? null : now,

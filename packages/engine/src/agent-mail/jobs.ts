@@ -1,5 +1,6 @@
-import { AgentMailError, MailAuthError } from "@agenteschat/adapters";
+import { AgentMailError, MailAuthError, type PubSub } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, isNull, schema } from "@agenteschat/db";
+import { publishAgentsChanged } from "../events";
 import type { NotificationDeps } from "../notifications";
 import { BusyJobError, enqueue, type JobContext, type JobHandlers, type OutboxJob, PermanentJobError } from "../outbox";
 import { claimSweep } from "../server-tasks";
@@ -75,7 +76,11 @@ async function addressWithNames(db: Database, addressId: string) {
 
 type AddressNames = NonNullable<Awaited<ReturnType<typeof addressWithNames>>>;
 
-async function provision(db: Database, addressId: string, address: string) {
+async function provision(
+  { db, pubsub }: { db: Database; pubsub?: PubSub },
+  addressId: string,
+  address: string,
+): Promise<void> {
   const row = await addressWithNames(db, addressId);
   // Its agent or workspace went, maybe with an attempt before this one having made the inbox.
   if (!row) return releaseLate(db, { id: addressId, address, inboxId: null });
@@ -86,8 +91,9 @@ async function provision(db: Database, addressId: string, address: string) {
   const settle = () => db.transaction((tx) => settleAddress(tx, { id: row.agentId, orgId: row.orgId }));
   // Made by an attempt that ended there, or turned off: the move to it that waited for the inbox goes on.
   if (row.inboxId || !row.enabled) {
-    if (!row.isCurrent) await settle();
-    return;
+    if (row.isCurrent) return;
+    await settle();
+    return publishAgentsChanged(pubsub, row.orgId);
   }
   if (!row.open) return;
   // On a domain that isn't working: the sweep asks again once it is.
@@ -115,6 +121,7 @@ async function provision(db: Database, addressId: string, address: string) {
     }
     if (!error.retryable) {
       await db.update(agentAddresses).set({ state: "failed", updatedAt: new Date() }).where(unmade);
+      await publishAgentsChanged(pubsub, row.orgId);
     } else if (error.retryAfterMs) {
       // Told when to come back: no attempt is spent, and until then the sweep doesn't take it for stuck.
       const until = new Date(Date.now() + error.retryAfterMs);
@@ -132,6 +139,7 @@ async function provision(db: Database, addressId: string, address: string) {
   if (!now) return releaseLate(db, { id: addressId, address: row.address, inboxId });
   await renameIfChanged(db, row, now);
   if (!now.isCurrent) await settle();
+  await publishAgentsChanged(pubsub, row.orgId);
 }
 
 /** Queues a rename for an inbox given the names of `sent` when it has others by now, however many jobs crossed. */
@@ -180,14 +188,16 @@ export function agentMailJobHandlers({ db, pubsub }: Pick<NotificationDeps, "db"
       throw await mailJobError(db, error, ctx.finalAttempt);
     });
   return {
-    [AGENT_MAIL_PROVISION_JOB]: run((p) => provision(db, String(p.addressId), String(p.address))),
+    [AGENT_MAIL_PROVISION_JOB]: run((p) => provision({ db, pubsub }, String(p.addressId), String(p.address))),
     [AGENT_MAIL_RENAME_JOB]: run((p) => rename(db, String(p.addressId))),
     [AGENT_MAIL_RELEASE_JOB]: run((p) => release(db, String(p.address), idOrNull(p.inboxId))),
     [AGENT_MAIL_DOMAIN_JOB]: run((p) => checkDomain(db, String(p.domainId))),
     [AGENT_MAIL_DOMAIN_RELEASE_JOB]: run((p) =>
       deleted(removeAtProvider(db, String(p.domain), idOrNull(p.providerId))),
     ),
-    [AGENT_MAIL_MOVE_JOB]: run((p) => moveAgents(db, String(p.orgId))),
+    [AGENT_MAIL_MOVE_JOB]: run((p) =>
+      moveAgents(db, String(p.orgId)).finally(() => publishAgentsChanged(pubsub, String(p.orgId))),
+    ),
     [AGENT_MAIL_DOMAIN_NEWS_JOB]: async ({ orgId, payload: { domainId, domain, since } }) => {
       if (orgId)
         await tellOfDomain({ db, pubsub }, orgId, {

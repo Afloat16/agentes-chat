@@ -753,7 +753,7 @@ const KNOWN = {
   // Agents' own email (ADR 0333): its settings opened after the server turned it off, and an entry of "who may write".
   "agent_mail.off": "errors.said.offHere",
   "agent_mail.rule": "errors.said.validEmail",
-  "agent_mail.thread_not_found": "errors.said.gone",
+  "agent_mail.thread_not_found": "chat.consultPanel.missing",
   // The workspace's own domain for its agents' email (ADR 0333).
   "agent_mail.no_domain": "errors.said.gone",
   "agent_mail.domain_invalid": "errors.emailDomain.invalid",

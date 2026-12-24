@@ -69,6 +69,10 @@ export function formatPercent(locale: string, value: number) {
   return fmt(value, value < 10 ? 1 : 0);
 }
 
+/** A share (0.05 is 5%) where small ones matter: one decimal, two under 1% ("4.3%", "0.06%"). */
+export const formatShare = (locale: string, share: number) =>
+  numberFormat(locale, { style: "percent", maximumFractionDigits: share < 0.01 ? 2 : 1 }).format(share);
+
 /** "1.240" */
 export const formatInt = (locale: string, value: number) => numberFormat(locale).format(Math.round(value));
 
@@ -202,6 +206,10 @@ export const lowerFirst = (s: string, locale?: string) =>
 /** "Segunda-feira" */
 export const formatWeekday = (locale: string, iso: string) =>
   capitalize(dateFormat(locale, { weekday: "long" }).format(new Date(iso)));
+
+/** A moment in the days ahead, by its weekday and time ("Friday 9:00 PM"). */
+export const formatWeekdayTime = (locale: string, iso: string) =>
+  dateFormat(locale, { weekday: "long", hour: clockHour(locale), minute: "2-digit" }).format(new Date(iso));
 
 /** Day divider label: "Hoje", "Ontem", a weekday within the week ("Segunda-feira"), "12 out", "12 out 2025". */
 export function dayLabel(t: TFunction, locale: string, iso: string, now = new Date()) {

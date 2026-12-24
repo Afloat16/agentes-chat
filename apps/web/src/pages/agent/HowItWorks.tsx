@@ -1,7 +1,7 @@
 import type { ApprovalsLevel } from "@agenteschat/client";
 import { useAgentDetail, useAiChoice, useChangeWhenAsks, useUndoWhenAsks, useUsage } from "@agenteschat/client";
 import { APPROVALS_LEVELS, approvalsLevelOf } from "@agenteschat/client/lib/approvals-level";
-import { managesAgent } from "@agenteschat/client/lib/audience";
+import { managesAgent, readsAgentEmail } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { formatMonth, formatPercent, formatUsd } from "@agenteschat/client/lib/format";
 import {
@@ -76,6 +76,7 @@ export function HowItWorks() {
               onOpen={() => openWork("browser")}
             />
           )}
+          <EmailRow />
           <UsageRow />
         </SettingRows>
       </Card>
@@ -236,6 +237,23 @@ function BrainChoiceRows() {
         onOpen={() => openWork("brain")}
       />
     </>
+  );
+}
+
+/** Its own email address, which opens its Email tab for who reads its email. */
+function EmailRow() {
+  const { t } = useTranslation();
+  const { agent, goTo } = useAgentEdit();
+  if (!agent.email) return null;
+  const { address, state } = agent.email;
+  return (
+    <SettingRow
+      id="agent-email-address"
+      title={t("agentPage.tabs.email")}
+      status={state === "on" ? address : undefined}
+      value={state === "on" ? undefined : t(`agentEmail.state.${state}`)}
+      onOpen={readsAgentEmail(agent) ? () => goTo("email") : undefined}
+    />
   );
 }
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createFakeMillionSend } from "@agenteschat/adapters";
+import { createFakeMillionSend, orgTopic } from "@agenteschat/adapters";
 import { and, countQueries, eq, inArray, isNull, rowsOf, schema, sql, tracingLogger } from "@agenteschat/db";
 import { issuedBy } from "@agenteschat/db/testing";
 import {
@@ -64,6 +64,13 @@ const make = (name: string, more: { handle?: string; email?: boolean } = {}, org
   createAgent(f.db, by, orgId, { name, handle: name.toLowerCase(), ...more }, MODEL);
 const address = async (agentId: string) => (await currentAddress(f.db, agentId))?.address ?? null;
 const drain = (now?: Date) => drainOutbox(f.db, f.handlers, { now });
+/** Everything the workspace's open apps hear from now on. */
+function listenOrg() {
+  const heard: unknown[] = [];
+  f.pubsub.subscribe(orgTopic(f.org.id), (e) => heard.push(e));
+  return heard;
+}
+const AGENTS_CHANGED = { type: "org.broadcast", event: { type: "agents.changed" } };
 const inboxes = () => [...ms.inboxes.values()].map((i) => i.address).sort();
 const jobs = (kind: string) => f.db.select().from(outbox).where(eq(outbox.kind, kind));
 const remove = (agentId: string) => deleteAgent({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, agentId);
@@ -297,9 +304,12 @@ describe("making the inbox", () => {
     const ada = await make("Ada");
     expect(await currentAddress(f.db, ada.id)).toMatchObject({ state: "creating", enabled: true, inboxId: null });
     expect(ms.calls).toEqual([]);
+    const heard = listenOrg();
     await drain();
     expect(await currentAddress(f.db, ada.id)).toMatchObject({ state: "ready", enabled: true });
     expect(inboxes()).toEqual(["ada@acme.agents.example.com"]);
+    // The apps show its address where they said it was on its way.
+    expect(heard).toContainEqual(expect.objectContaining(AGENTS_CHANGED));
   });
 
   test("the provider being down never keeps an agent from being made; the sweep asks again until it answers", async () => {
@@ -335,8 +345,10 @@ describe("making the inbox", () => {
     await world();
     ms.next("POST /inboxes", { status: 403, name: "validation_error" });
     const ada = await make("Ada");
+    const heard = listenOrg();
     await drain();
     expect((await currentAddress(f.db, ada.id))?.state).toBe("failed");
+    expect(heard).toContainEqual(expect.objectContaining(AGENTS_CHANGED));
     expect((await setAddressEnabled(f.db, ada, true))?.state).toBe("creating");
     await drain();
     expect((await currentAddress(f.db, ada.id))?.state).toBe("ready");

@@ -46,6 +46,9 @@ const DomainView = z
       }),
     checkedAt: z.string().nullable(),
     expiresAt: z.string().nullable(),
+    wasReady: z.boolean().openapi({
+      description: "Its records were all there once: an `expired` one was let go for losing them, not never finished.",
+    }),
   })
   .openapi("AgentEmailDomain");
 

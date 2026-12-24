@@ -3,7 +3,7 @@ import { appCreatedLine } from "@agenteschat/client/lib/apps";
 import { newSignInLine } from "@agenteschat/client/lib/devices";
 import { formatUsd } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { restrictionOf, workspaceHeadline } from "@agenteschat/client/lib/notifications";
+import { headlineName, restrictionOf, workspaceHeadline } from "@agenteschat/client/lib/notifications";
 import { teamWatchLine } from "@agenteschat/client/lib/team-watch";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/providers/org";
@@ -89,8 +89,11 @@ export function useNoticeTitle(n: AppNotification) {
           ? appCreatedLine(t, n)
           : isDashboardNotice(n.kind)
             ? t(`mobile.dashboards.notice.${n.kind}`, { names: NAMES, count: who.total, defaultValue: NAMES })
-            : n.kind === "skill_update" || n.kind === "agents_no_internet"
-              ? t(workspaceHeadline(n) ?? "skills.notice.updated", { name: n.source.label ?? "" })
+            : n.kind === "skill_update" ||
+                n.kind === "agents_no_internet" ||
+                n.kind === "mail_paused" ||
+                n.kind === "mail_domain"
+              ? t(workspaceHeadline(n) ?? "skills.notice.updated", { name: headlineName(n) ?? "" })
               : t(`mobile.activity.kind.${kind}`, {
                   names: NAMES,
                   // `catch_up_closed`: the conversations it skipped; `proposal_applied`: the changes applied.

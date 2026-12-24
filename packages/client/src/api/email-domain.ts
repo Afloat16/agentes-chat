@@ -45,7 +45,12 @@ export function useEmailDomainMutations(orgId: string) {
     qc.setQueryData(keys.emailDomain(orgId), now);
   };
   return {
-    add: useMutation({ mutationFn: (name: string) => domain().add(orgId, name), onSuccess }),
+    add: useMutation({
+      // Refused, the field it was typed in says why.
+      meta: { silent: true },
+      mutationFn: (name: string) => domain().add(orgId, name),
+      onSuccess,
+    }),
     check: useMutation({ mutationFn: () => domain().check(orgId), onSuccess }),
     use: useMutation({ mutationFn: (inUse: boolean) => domain().use(orgId, inUse), onSuccess }),
     remove: useMutation({ mutationFn: () => domain().remove(orgId), onSuccess }),

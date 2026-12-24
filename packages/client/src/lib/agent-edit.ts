@@ -16,6 +16,7 @@ export const AGENT_TABS = [
   "access",
   "skills",
   "memory",
+  "email",
   "files",
   "usage",
   "activity",
@@ -69,7 +70,7 @@ export const isBrainLink = (v: unknown): v is BrainLink => {
 
 /*
  * A personal workspace's agent page (ADR 0159 §3): the same page, simpler. Its bar keeps what one person uses
- * (Overview, Instructions, Skills, Memory, the apps it can use, its name and look) and an Advanced tab holds the rest:
+ * (Overview, Email, Instructions, Skills, Memory, the apps it can use, its name and look) and an Advanced tab holds the rest:
  * who owns it and talks to it, its conversations, computer, brakes and danger zone, its built-in areas, databases and
  * rules, with Activity, Files and Usage a click away. Every tab and section keeps its address. Skills is a tab as in a
  * team's page: what the agent knows is something one person looks for, not a setting to dig for in Advanced.
@@ -78,6 +79,7 @@ export const isBrainLink = (v: unknown): v is BrainLink => {
 /** The bar in a personal workspace; Activity, Files or Usage join it while open. */
 export const PERSONAL_AGENT_TABS = [
   "overview",
+  "email",
   "instructions",
   "skills",
   "memory",
@@ -106,13 +108,14 @@ export function shownAgentTab(tab: AgentTab, sec: AgentSection | undefined, pers
  * `?tab=settings&sec=brain` (unknown values are dropped; the old `sec=model` lands on "Quem pensa"), with `&brain=model`
  * (or `more`, `switch`, `add`, `key`, `key:<provider>`, `add:<plan>`: a `BrainLink`) opening "Who thinks" on that screen.
  * `?computer=1` opens the agent's computer; `?browser=1`, `?desktop=1` and `?terminal=1` are older links to it
- * (notifications, the Mac app's tray).
+ * (notifications, the Mac app's tray). `?tab=email&mail=` opens one email conversation.
  */
 export function agentSearch(search: Record<string, unknown>): {
   tab?: AgentTab;
   sec?: AgentSection;
   brain?: BrainLink;
   computer?: 1;
+  mail?: string;
 } {
   const sec = search.sec === "model" ? "brain" : search.sec;
   const on = (v: unknown) => v === 1 || v === "1" || v === true;
@@ -121,6 +124,9 @@ export function agentSearch(search: Record<string, unknown>): {
     sec: isAgentSection(sec) ? sec : undefined,
     ...(sec === "brain" && isBrainLink(search.brain) ? { brain: search.brain } : {}),
     ...([search.computer, search.browser, search.desktop, search.terminal].some(on) ? { computer: 1 as const } : {}),
+    ...(search.tab === "email" && typeof search.mail === "string" && /^[\w-]{1,64}$/.test(search.mail)
+      ? { mail: search.mail }
+      : {}),
   };
 }
 

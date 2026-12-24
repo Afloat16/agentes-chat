@@ -213,6 +213,10 @@
   gap: var(--form-gap);
 }
 
+.nac__email {
+  overflow-wrap: anywhere;
+}
+
 /*
  * The agent on its stage (ADR 0164, addendum of 2026-12-13): its sky the column's height, the agent in the middle
  * standing on its shadow, its words in a bubble over it, its badge under it with the marks of its AI and its apps.

@@ -236,7 +236,12 @@ describe("whose a domain is", () => {
     setAgentMailServer(ms.mail, null, own());
     expect((await refusal(add(globex))).code).toBe("agent_mail.domain_taken");
     expect(await look(acme, later(33 * DAY))).toBe("expired");
-    expect(await getOwnDomain(f.db, acme.owner, acme.org)).toMatchObject({ inUse: false, moving: 0, records: null });
+    expect(await getOwnDomain(f.db, acme.owner, acme.org)).toMatchObject({
+      inUse: false,
+      moving: 0,
+      records: null,
+      wasReady: true,
+    });
     expect(await address(ada.id)).toBe("ada@acme.agents.example.com");
     await drain(later(34 * DAY));
     expect([inboxes(), names()]).toEqual([["ada@acme.agents.example.com"], ["agents.example.com"]]);
@@ -497,7 +502,11 @@ describe("the provider's side", () => {
     publish(before, "receive");
     expect(await look(acme)).toBe("pending");
     expect(await look(acme, later(72 * HOUR + MINUTE))).toBe("expired");
-    expect(await getOwnDomain(f.db, acme.owner, acme.org)).toMatchObject({ records: null, expiresAt: null });
+    expect(await getOwnDomain(f.db, acme.owner, acme.org)).toMatchObject({
+      records: null,
+      expiresAt: null,
+      wasReady: false,
+    });
     await drain();
     expect(names()).toEqual(["agents.example.com"]);
     const again = await add(acme);

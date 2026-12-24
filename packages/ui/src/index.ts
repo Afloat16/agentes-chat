@@ -555,7 +555,7 @@ export { useScrollEdges } from "./hooks/useScrollEdges";
 export { type ScrollSides, useScrollSides } from "./hooks/useScrollSides";
 export { Icon, type IconName, type IconProps, iconNames, icons } from "./icons/Icon";
 export { arriveAfter, crossFade, glideHeight, MorphRoom, scrollMotion, useMorph } from "./motion";
-export { driveFolder, initialsOf, isIdHandle } from "./names";
+export { driveFolder, initialsOf, isIdHandle, mailLocalPart } from "./names";
 export {
   BGS as PERSON_BACKGROUNDS,
   CATALOG as PERSON_CATALOG,

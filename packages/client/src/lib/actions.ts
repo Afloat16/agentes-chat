@@ -202,7 +202,12 @@ export function actionTextValues(
 
 /** A catalog action's sentence with its variant when it has one (`archive_channel_back`, `set_action_check_on`). */
 export const workspaceActionContext = (action: string, words: Record<string, string>) =>
-  words.variant ? `${action}_${words.variant}` : action;
+  // Whom the saved list lets write, when the change names nobody.
+  action === "set_agent_email" && words.variant === "list" && !words.list
+    ? "set_agent_email_listed"
+    : words.variant
+      ? `${action}_${words.variant}`
+      : action;
 
 /**
  * A catalog action's words in the reader's language: what the server can't say (a bare availability, a kind of

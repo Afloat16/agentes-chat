@@ -6434,21 +6434,21 @@ html:not([data-pointer]) .ac-token__remove:focus-visible {
 .ac-token[data-state="invalid"] {
   border-color: var(--danger);
 }
-/* What makes it invalid may be anywhere in it (a typo at an address's end): it shows whole, over more lines if it must,
-   never cut. One line keeps the pill, 28 tall (its 18 line and ✕, 4 above and below, its border): half its height is
+/* What makes it invalid may be anywhere in it (a typo at an address's end), and two addresses may differ only there
+   (`whole`): it shows whole, over more lines if it must, never cut. One line keeps the pill, 28 tall (its 18 line and ✕, 4 above and below, its border): half its height is
    its full round. */
-.ac-token[data-state="invalid"]:not(.ac-token--sm) {
+.ac-token:is([data-state="invalid"], [data-whole]):not(.ac-token--sm) {
   height: auto;
   min-height: 28px;
   padding-block: var(--space-1);
   line-height: 18px;
   border-radius: 14px;
 }
-.ac-token[data-state="invalid"]:not(.ac-token--sm) .ac-token__remove {
+.ac-token:is([data-state="invalid"], [data-whole]):not(.ac-token--sm) .ac-token__remove {
   width: 18px;
   height: 18px;
 }
-.ac-token[data-state="invalid"]:not(.ac-token--sm) .ac-token__label {
+.ac-token:is([data-state="invalid"], [data-whole]):not(.ac-token--sm) .ac-token__label {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -8421,15 +8421,17 @@ html:not([data-pointer]) .ac-seg__item:focus-visible {
     flex: 1 1 100%;
   }
 }
-/* A switch or a quiet link alone is the head's one small control: it keeps its place at the head's end and the words
-   wrap beside it, as in a row of settings. Buttons still go under words too long to share their line. */
-.ac-card__head:has(> .ac-card__action > :is(.ac-switch, .ac-link--action):only-child) {
+/* A switch, a quiet link or a row of icons alone is the head's one small control: it keeps its place at the head's end
+   and the words wrap beside it, as in a row of settings. Buttons still go under words too long to share their line. */
+.ac-card__head:has(> .ac-card__action > :is(.ac-switch, .ac-link--action, .ac-acts--icons):only-child) {
   flex-wrap: nowrap;
 }
-.ac-card__head:has(> .ac-card__action > :is(.ac-switch, .ac-link--action):only-child) > .ac-card__lead {
+.ac-card__head:has(> .ac-card__action > :is(.ac-switch, .ac-link--action, .ac-acts--icons):only-child)
+  > .ac-card__lead {
   flex: 1 1 0%;
 }
-.ac-card__head:has(> .ac-card__action > :is(.ac-switch, .ac-link--action):only-child) > .ac-card__action {
+.ac-card__head:has(> .ac-card__action > :is(.ac-switch, .ac-link--action, .ac-acts--icons):only-child)
+  > .ac-card__action {
   margin-inline-start: 0;
 }
 /* The quiet link steps back from the title beside it. */
@@ -15609,11 +15611,11 @@ html:not([data-pointer])
   margin-inline-start: calc(14px + var(--icon-gap));
 }
 .ac-setnote-line > .ac-setnote,
-:is(.ac-form, .ac-field, .ac-dialog__body, .ac-card) > .ac-setnote-line.ac-actline {
+:is(.ac-form, .ac-field, .ac-dialog__body, .ac-dialog__body > .ac-locked, .ac-card) > .ac-setnote-line.ac-actline {
   margin: 0;
 }
 /* In a stack (a form, a field, a dialog's body, a card) the stack's gap is the room above it, as for any paragraph there. */
-:is(.ac-form, .ac-field, .ac-dialog__body, .ac-card) > .ac-setnote {
+:is(.ac-form, .ac-field, .ac-dialog__body, .ac-dialog__body > .ac-locked, .ac-card) > .ac-setnote {
   margin: 0;
 }
 .ac-setnote .ac-icon {
@@ -16065,7 +16067,7 @@ html:not([data-pointer]) .ac-setrow--open:focus-visible {
 /* `SettingRows dialog`: a dialog's settings rows in its body, after its fields, or in its list, with no card around
    them. On the dialog's inset and from edge to edge, so a row's hover reaches the dialog's sides; in a body with
    nothing under it, the last ends on the dialog's bottom edge. */
-:is(.ac-dialog__body, .ac-dialog__list) > .ac-setrows--dialog {
+:is(.ac-dialog__body, .ac-dialog__body > .ac-locked, .ac-dialog__list) > .ac-setrows--dialog {
   --card-pad: var(--dialog-pad);
   margin: 0 calc(-1 * var(--dialog-pad));
 }
@@ -16954,6 +16956,8 @@ html:not([data-pointer]) .ac-carousel__arrow:focus-visible {
  * `__end--wrap` drops what ends the head under the body, at its start, when the box holding the rows (with
  * `container-type: inline-size`: a card, a list) is under 480px: a thread or a side panel counts as narrow. A task's
  * number sits inline before its title, in the title's own words (`.ac-mediarow__num`), never in a column.
+ * `--dense`: a list of many. Its lines are 4 apart, and the words beside the name (an address) go under it, at the row's
+ * full width, when the box holding the rows is under 600px, as long names and addresses don't share a line there.
  */
 /* Last in the file: on a row it is mixed with (an `.ac-list__row`, an option) its grid wins at the same weight. The
    name's first line sits on the line's axis however many lines the head wraps to, and what ends that line on it too
@@ -17096,9 +17100,14 @@ html:not([data-pointer]) .ac-mediarow--button:focus-visible {
   font-size: var(--text-md);
   line-height: 20px;
 }
+/* What is under the name keeps its own width: a chip there is as wide as its words. */
+.ac-mediarow--button > .ac-mediarow__body {
+  align-items: flex-start;
+  font-size: var(--text-md);
+}
 /* The loader's room is the row's end column, as wide as it; the loader stands there on the head's first line, out of
    the head's flow, so a role that wraps can't push it onto a line of its own. */
-.ac-mediarow--button > .ac-mediarow__end {
+.ac-mediarow--button > .ac-mediarow__end:empty {
   width: 14px;
 }
 .ac-mediarow__busy {
@@ -17131,6 +17140,27 @@ html:not([data-pointer]) .ac-mediarow--button:focus-visible {
 .ac-mediarow--beside:has(> .ac-mediarow__end > .ac-chip) > :is(.ac-mediarow__head, .ac-mediarow__end) {
   /* The chip's height (`.ac-chip`). */
   line-height: 22px;
+}
+.ac-mediarow--dense {
+  row-gap: var(--space-1);
+}
+.ac-mediarow--dense > .ac-mediarow__body {
+  gap: var(--space-1);
+}
+@container (max-width: 599px) {
+  .ac-mediarow--dense > .ac-mediarow__head {
+    display: contents;
+  }
+  .ac-mediarow--dense > .ac-mediarow__head > b {
+    grid-area: 1 / 2;
+    align-self: inherit;
+    min-width: 0;
+    padding-block-start: inherit;
+  }
+  .ac-mediarow--dense > .ac-mediarow__head > .ac-mediarow__meta {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
 }
 @container (max-width: 479px) {
   .ac-mediarow__end--wrap {

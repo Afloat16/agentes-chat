@@ -9,7 +9,8 @@ import { clone } from "./context";
 /**
  * What a screen tells apart. `making`: the provider hasn't given its records yet. `conflict`: another mail server gets
  * the domain's email. `proof`: another workspace asked for the name too. `moving`: its agents are on their way to it.
- * `broken`: a record is gone; `lost`: the provider lost the domain, and no record helps.
+ * `broken`: a record is gone; `lost`: the provider lost the domain, and no record helps. `expired`: never finished;
+ * `letGo`: broken for 30 days.
  */
 export type EmailDomainShown =
   | "making"
@@ -21,7 +22,8 @@ export type EmailDomainShown =
   | "used"
   | "broken"
   | "lost"
-  | "expired";
+  | "expired"
+  | "letGo";
 
 export interface FakeEmailDomain {
   client: NonNullable<ApiClient["emailDomain"]>;
@@ -87,6 +89,7 @@ export function fakeEmailDomain(shown: EmailDomainShown, domain = "example.org",
     making: () => null,
     lost: () => null,
     expired: () => null,
+    letGo: () => null,
     pending: () => emailDomainRecords(domain, (p) => p === "sign"),
     proof: () => [
       ...emailDomainRecords(domain, () => true),
@@ -117,13 +120,16 @@ export function fakeEmailDomain(shown: EmailDomainShown, domain = "example.org",
         ? "broken"
         : shown === "moving" || shown === "used"
           ? "ready"
-          : (shown as EmailDomain["state"]),
+          : shown === "letGo"
+            ? "expired"
+            : (shown as EmailDomain["state"]),
     inUse: ["moving", "used", "broken", "lost"].includes(shown),
     moving: shown === "moving" ? moving : 0,
     zone: zoneOf(domain),
     records,
     checkedAt: shown === "making" ? null : CHECKED,
     expiresAt: pending ? EXPIRES : null,
+    wasReady: !pending && shown !== "expired",
   };
 }
 

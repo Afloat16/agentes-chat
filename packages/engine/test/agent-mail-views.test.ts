@@ -169,6 +169,31 @@ describe("an agent's email", () => {
     expect(held.counts).toEqual({ waiting: 1, held: 1 });
   });
 
+  test("one that waits says whether what waits in it is the reader's to decide", async () => {
+    await world();
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    await setAgentEditors(f.db, f.owner.id, f.org.id, f.agent.id, { userIds: [bia.id], roleIds: [] });
+    const parked = await run(f.agent.id, "waiting_approval");
+    await asking(parked);
+    await thread(f.agent, "Needs a yes", [{ direction: "in", runId: parked.id }]);
+    await thread(f.agent, "Answered", [{ direction: "in" }, { direction: "out" }]);
+    const mine = async (who: string) => {
+      const { threads } = await listAgentEmail(f.db, who, f.org.id, f.agent.id);
+      // Opened, each says what its line says.
+      for (const { id, subject, state, reason, mine } of threads)
+        expect(await readAgentEmailThread(f.db, who, f.org.id, f.agent.id, id)).toMatchObject({
+          subject,
+          state,
+          reason,
+          ...(mine !== undefined && { mine }),
+        });
+      return threads.map((t) => [t.subject, t.state, t.mine]);
+    };
+    const answered = ["Answered", null, undefined];
+    expect(await mine(f.owner.id)).toEqual([answered, ["Needs a yes", "waiting", true]]);
+    expect(await mine(bia.id)).toEqual([answered, ["Needs a yes", "waiting", false]]);
+  });
+
   test("one whose answer nobody approved in time, or that could no longer leave, says it has none", async () => {
     await world();
     const ended = async (subject: string, more: Partial<typeof approvals.$inferInsert>, out: object[] = []) => {
@@ -328,6 +353,18 @@ describe("an agent's email", () => {
     await expect(readAgentEmailThread(f.db, f.owner.id, f.org.id, other.id, id)).rejects.toMatchObject({
       code: "agent_mail.thread_not_found",
     });
+  });
+
+  test("a conversation longer than what is read says it has earlier emails", async () => {
+    await world();
+    const emails = (n: number) => Array.from({ length: n }, () => ({ direction: "in" as const }));
+    const read = async (n: number) => {
+      const id = await thread(f.agent, "Order", emails(n));
+      const { items, more } = await readAgentEmailThread(f.db, f.owner.id, f.org.id, f.agent.id, id);
+      return [items.length, more];
+    };
+    expect(await read(200)).toEqual([200, false]);
+    expect(await read(201)).toEqual([200, true]);
   });
 
   test("only who edits the agent reads or sets it: its owner, its editors, who manages it", async () => {

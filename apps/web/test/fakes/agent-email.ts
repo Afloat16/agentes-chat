@@ -12,6 +12,7 @@ import type {
   WorkspaceEmail,
 } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
+import { mailLocalPart } from "@agenteschat/ui/names";
 import { clone } from "./context";
 import { createFakeEmailDomain, type FakeEmailDomain } from "./email-domain";
 
@@ -29,7 +30,8 @@ export interface FakeAgentEmail {
   on(suffix?: string, ownDomain?: boolean): void;
   settings: Map<string, AgentEmailSettings>;
   threads: Map<string, AgentEmailThread[]>;
-  conversations: Map<string, AgentEmailConversation>;
+  /** One with no state of its own has its line's in `threads`, as the server says both. */
+  conversations: Map<string, Omit<AgentEmailConversation, "state" | "reason"> & Partial<AgentEmailConversation>>;
   notice: "plan" | "workspace_paused" | null;
   /** The address a new agent gets, as the server gives it. */
   add(agent: { id: string; handle: string }, enabled?: boolean): void;
@@ -130,7 +132,7 @@ export function createFakeAgentEmail(
     add(agent, enabled = fake.org?.newAgents ?? true) {
       if (!fake.org) return;
       fake.settings.set(agent.id, {
-        address: `${agent.handle}${fake.org.suffix ?? `@${EMAIL_DOMAIN}`}`,
+        address: `${mailLocalPart(agent.handle)}${fake.org.suffix ?? `@${EMAIL_DOMAIN}`}`,
         enabled,
         state: enabled ? "on" : "off",
         writers: "anyone",
@@ -163,7 +165,9 @@ export function createFakeAgentEmail(
         settingsOf(agentId);
         const found = fake.conversations.get(threadId);
         if (!found) throw new ApiError(404, "agent_mail.thread_not_found", "Email conversation not found");
-        return clone(found);
+        const line = fake.threads.get(agentId)?.find((row) => row.id === threadId);
+        const { state = null, reason = null, mine } = line ?? {};
+        return clone({ state, reason, mine, ...found });
       },
       settings: async (orgId, agentId) => {
         log("agentEmail.settings", orgId, agentId);

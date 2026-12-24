@@ -1,7 +1,8 @@
 import type { AgentMail, DomainDns } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, inArray, isNull, type SQL, schema, sql } from "@agenteschat/db";
+import { mailLocalPart } from "@agenteschat/tokens/names";
 import { type EnqueueInput, enqueue, enqueueBatch } from "../outbox";
-import { localPart, nthName, reserveAddress, workspaceMailSlug } from "./names";
+import { nthName, reserveAddress, workspaceMailSlug } from "./names";
 
 const { agentAddresses, agentMailDomains, agents, organizationSettings, outbox } = schema;
 
@@ -143,7 +144,7 @@ async function addAddress(
   for (let n = 1; ; n++) {
     const [row] = await tx
       .insert(agentAddresses)
-      .values({ ...values, domainId: own.id, address: `${nthName(localPart(handle), n)}@${own.domain}` })
+      .values({ ...values, domainId: own.id, address: `${nthName(mailLocalPart(handle), n)}@${own.domain}` })
       .onConflictDoNothing({ target: agentAddresses.address })
       .returning();
     if (row) return row;
