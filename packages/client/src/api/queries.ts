@@ -212,6 +212,7 @@ import type {
   LocalSpeech,
   Machine,
   MachineAccessReduce,
+  MachineOutages,
   MachinePause,
   MachineTool,
   MailAccountUpdate,
@@ -381,19 +382,54 @@ const BOOT_PART_NAMES = Object.keys(BOOT_SEEDS) as WorkspaceBootPart[];
 /** How long a landed first-screen read keeps its lists fresh: theirs (30 s), so a quick return reads nothing. */
 const BOOT_FRESH_MS = 30_000;
 
+/** The longest a list with nothing kept waits for the first-screen read before it asks for itself. */
+const BOOT_WAIT_MS = 3_000;
+
 /** First-screen reads on their way, per workspace (whatever the query client: one per app). */
 const booting = new Map<string, number>();
+/** A first-screen read on its way: its answer (null when it failed, or is another session's), its landing, and the parts lists wait for in it. */
+interface BootRead {
+  answer: Promise<WorkspaceBoot | null>;
+  landed: Promise<boolean>;
+  awaited: Set<WorkspaceBootPart>;
+}
 /** Each query client's first-screen read on its way, per workspace. */
-const bootReads = new WeakMap<QueryClient, Map<string, Promise<boolean>>>();
+const bootReads = new WeakMap<QueryClient, Map<string, BootRead>>();
 /** The workspace each query client last opened, and its API: what its catch-up reads (`catchUpWorkspace`). */
 const workspaces = new WeakMap<QueryClient, { api: ApiClient; orgId: string }>();
 
 /**
  * `refetchOnMount` for the lists the first-screen read brings: while it is on its way, a screen that mounts with the
  * list kept from before (the saved copy, an earlier visit) waits for it rather than asking for the same list again.
- * A list with nothing kept is read as ever.
+ * A list with nothing kept waits for it in its own read (`bootFirst`).
  */
 export const unlessBooting = (query: Pick<Query, "queryKey">) => !booting.get(String(query.queryKey[1]));
+
+/** A part as its list keeps it; undefined when it failed or wasn't sent. */
+function bootPart(boot: WorkspaceBoot, name: WorkspaceBootPart): unknown {
+  const part = boot.parts[name];
+  const body = part?.status === 200 && part.body && typeof part.body === "object" ? part.body : null;
+  return body ? BOOT_SEEDS[name].of(body as Record<string, unknown>) : undefined;
+}
+
+/**
+ * The read of a list the first-screen read brings: with nothing kept and that read on its way, the list is its part of
+ * it, and it asks for itself only when that part, or the whole read, failed or is slow (`BOOT_WAIT_MS`). A list already kept that is read again
+ * (something changed) asks at once: what is on its way may be older than the change.
+ */
+const bootFirst =
+  <T>(name: WorkspaceBootPart, orgId: string, own: () => Promise<T>) =>
+  async ({ client }: { client: QueryClient }): Promise<T> => {
+    const going = bootReads.get(client)?.get(orgId);
+    if (!going || client.getQueryData(BOOT_SEEDS[name].key(orgId)) !== undefined) return own();
+    going.awaited.add(name);
+    const boot = await Promise.race([
+      going.answer,
+      new Promise<null>((resolve) => setTimeout(resolve, BOOT_WAIT_MS, null)),
+    ]);
+    const part = boot ? bootPart(boot, name) : undefined;
+    return part === undefined ? own() : (part as T);
+  };
 
 /** The workspace this query client shows, for its catch-up after the socket was away (`catchUpWorkspace`). */
 export function rememberWorkspace(qc: QueryClient, api: ApiClient, orgId: string) {
@@ -403,24 +439,28 @@ export function rememberWorkspace(qc: QueryClient, api: ApiClient, orgId: string
 
 /**
  * Each part of a first-screen read into the cache its own hook reads, unless that list was read on its own since the
- * read began (`since`). A part that failed, or wasn't sent, is read by its hook (marked, so a mounted one reads now).
+ * read began (`since`). A part that failed, or wasn't sent, is read by its hook (marked, so a mounted one reads now),
+ * except one whose list waits for it (`awaited`): that read asks for itself.
  */
-export function seedBoot(qc: QueryClient, orgId: string, boot: WorkspaceBoot, since = 0, asked = BOOT_PART_NAMES) {
+export function seedBoot(
+  qc: QueryClient,
+  orgId: string,
+  boot: WorkspaceBoot,
+  since = 0,
+  awaited: ReadonlySet<WorkspaceBootPart> = new Set(),
+) {
   notifyManager.batch(() => {
-    for (const name of asked) {
-      const seed = BOOT_SEEDS[name];
-      const part = boot.parts[name];
-      const key = seed.key(orgId);
-      const body = part?.status === 200 && part.body && typeof part.body === "object" ? part.body : null;
-      const value = body ? seed.of(body as Record<string, unknown>) : undefined;
+    for (const name of BOOT_PART_NAMES) {
+      const key = BOOT_SEEDS[name].key(orgId);
+      const value = bootPart(boot, name);
       if (value === undefined) {
-        void qc.invalidateQueries({ queryKey: key, exact: true });
+        if (!awaited.has(name)) void qc.invalidateQueries({ queryKey: key, exact: true });
         continue;
       }
       if ((qc.getQueryState(key)?.dataUpdatedAt ?? 0) > since) continue;
       qc.setQueryData(key, value);
     }
-    qc.setQueryData(keys.boot(orgId), Date.now());
+    if (Object.keys(boot.parts).length > 0) qc.setQueryData(keys.boot(orgId), Date.now());
   });
 }
 
@@ -433,12 +473,12 @@ export function seedBoot(qc: QueryClient, orgId: string, boot: WorkspaceBoot, si
 export function readBoot(qc: QueryClient, api: ApiClient, orgId: string, { force = false } = {}): Promise<boolean> {
   const boot = api.orgs.boot?.bind(api.orgs);
   if (!boot) return Promise.resolve(false);
-  const reads = bootReads.get(qc) ?? new Map<string, Promise<boolean>>();
+  const reads = bootReads.get(qc) ?? new Map<string, BootRead>();
   bootReads.set(qc, reads);
   const going = reads.get(orgId);
-  if (going) return going;
-  const landed = qc.getQueryState(keys.boot(orgId))?.dataUpdatedAt ?? 0;
-  if (!force && Date.now() - landed < BOOT_FRESH_MS) return Promise.resolve(true);
+  if (going) return going.landed;
+  const last = qc.getQueryState(keys.boot(orgId))?.dataUpdatedAt ?? 0;
+  if (!force && Date.now() - last < BOOT_FRESH_MS) return Promise.resolve(true);
   const since = Date.now();
   // A sign-out or another account while the read is out clears the cache (the signed-in person's `me` goes with it):
   // the answer, made with the session that asked, must never put that person's lists back.
@@ -447,16 +487,16 @@ export function readBoot(qc: QueryClient, api: ApiClient, orgId: string, { force
     if (event.type === "removed" && event.query.queryKey[0] === keys.me[0]) cleared = true;
   });
   booting.set(orgId, (booting.get(orgId) ?? 0) + 1);
-  const read = boot(orgId)
-    .then((answer) => {
-      if (cleared) return false;
-      seedBoot(qc, orgId, answer, since);
-      return true;
-    })
-    .catch(() => {
-      for (const name of BOOT_PART_NAMES)
-        void qc.invalidateQueries({ queryKey: BOOT_SEEDS[name].key(orgId), exact: true });
-      return false;
+  const awaited = new Set<WorkspaceBootPart>();
+  // Sent once the page that opens in the same turn asked for its own: a conversation's messages go out before the lists.
+  const answer = Promise.resolve()
+    .then(() => boot(orgId))
+    .then((parts) => (cleared ? null : parts))
+    .catch(() => null);
+  const landed = answer
+    .then((parts) => {
+      seedBoot(qc, orgId, parts ?? { parts: {} }, since, awaited);
+      return parts !== null;
     })
     .finally(() => {
       stopWatching();
@@ -465,15 +505,15 @@ export function readBoot(qc: QueryClient, api: ApiClient, orgId: string, { force
       else booting.delete(orgId);
       reads.delete(orgId);
     });
-  reads.set(orgId, read);
-  return read;
+  reads.set(orgId, { answer, landed, awaited });
+  return landed;
 }
 
 /**
  * A workspace's first screen in one read when it opens (ADR 0268): call it in the signed-in layout, above the
  * screens. It starts while the layout draws, before the screens' own reads would go out on mounting, so the lists they
- * show from the saved copy wait for it (`unlessBooting`) instead of each asking; a list nothing kept is read on its
- * own as ever. Once per workspace opened; the lists' own routes refresh them from then on.
+ * show wait for it, kept from the saved copy (`unlessBooting`) or not (`bootFirst`), instead of each asking. Once per
+ * workspace opened; the lists' own routes refresh them from then on.
  */
 export function useBoot(orgId: string) {
   const api = useApi();
@@ -501,7 +541,7 @@ export const instanceQuery = (api: ApiClient) =>
 export const channelsQuery = (api: ApiClient, orgId: string) =>
   queryOptions({
     queryKey: keys.channels(orgId),
-    queryFn: () => api.chat.channels(orgId),
+    queryFn: bootFirst("channels", orgId, () => api.chat.channels(orgId)),
     staleTime: 30_000,
     refetchOnMount: unlessBooting,
     ...BACK_TO_TAB,
@@ -522,7 +562,7 @@ export const AGENT_STATUS_POLL_LIVE_MS = 120_000;
 export const agentStatusQuery = (api: ApiClient, orgId: string) =>
   queryOptions({
     queryKey: keys.agentStatus(orgId),
-    queryFn: () => api.agents.statuses(orgId),
+    queryFn: bootFirst("agentStatus", orgId, () => api.agents.statuses(orgId)),
     staleTime: 15_000,
     refetchOnMount: unlessBooting,
     refetchInterval: () => (realtimeOpen() ? AGENT_STATUS_POLL_LIVE_MS : AGENT_STATUS_POLL_MS),
@@ -1030,7 +1070,7 @@ export function useSetOrgAccent(orgId: string) {
 export const membersQuery = (api: ApiClient, orgId: string) =>
   queryOptions({
     queryKey: keys.members(orgId),
-    queryFn: () => api.orgs.members(orgId),
+    queryFn: bootFirst("members", orgId, () => api.orgs.members(orgId)),
     staleTime: 30_000,
     refetchOnMount: unlessBooting,
     ...BACK_TO_TAB,
@@ -1066,7 +1106,7 @@ export const refreshRoles = (qc: QueryClient, orgId: string) =>
 export const rolesQuery = (api: ApiClient, orgId: string) =>
   queryOptions({
     queryKey: keys.roles(orgId),
-    queryFn: () => api.roles.list(orgId),
+    queryFn: bootFirst("roles", orgId, () => api.roles.list(orgId)),
     staleTime: 30_000,
     refetchOnMount: unlessBooting,
   });
@@ -1260,13 +1300,9 @@ const listedAgents = (list: Agent[]) => list.filter((a) => a.listed !== false);
 export const useAgents = (orgId: string, enabled = true) => {
   const api = useApi();
   return useQuery({
-    queryKey: keys.agents(orgId),
-    queryFn: () => api.agents.list(orgId),
-    staleTime: 30_000,
+    ...agentsQuery(api, orgId),
     enabled,
     select: listedAgents,
-    refetchOnMount: unlessBooting,
-    ...BACK_TO_TAB,
   });
 };
 
@@ -1277,7 +1313,7 @@ export const useAgents = (orgId: string, enabled = true) => {
 export const agentsQuery = (api: ApiClient, orgId: string) =>
   queryOptions({
     queryKey: keys.agents(orgId),
-    queryFn: () => api.agents.list(orgId),
+    queryFn: bootFirst("agents", orgId, () => api.agents.list(orgId)),
     staleTime: 30_000,
     refetchOnMount: unlessBooting,
     ...BACK_TO_TAB,
@@ -1288,7 +1324,7 @@ export const useAllAgents = (orgId: string) => useQuery(agentsQuery(useApi(), or
 export const formerAgentsQuery = (api: ApiClient, orgId: string) =>
   queryOptions({
     queryKey: keys.formerAgents(orgId),
-    queryFn: () => api.agents.former(orgId),
+    queryFn: bootFirst("formerAgents", orgId, () => api.agents.former(orgId)),
     staleTime: 30_000,
     refetchOnMount: unlessBooting,
   });
@@ -3567,7 +3603,7 @@ export const useApprovals = (orgId: string) => {
   const api = useApi();
   return useQuery({
     queryKey: keys.approvals(orgId),
-    queryFn: () => api.approvals.list(orgId),
+    queryFn: bootFirst("approvals", orgId, () => api.approvals.list(orgId)),
     staleTime: 15_000,
     refetchOnMount: unlessBooting,
   });
@@ -4880,13 +4916,7 @@ export const useAgentStatuses = (orgId: string, enabled = true) => {
  */
 export const useTeamAnswered = (orgId: string, team: readonly Pick<Agent, "id">[]) => {
   const api = useApi();
-  const statuses = useQuery({
-    queryKey: keys.agentStatus(orgId),
-    queryFn: () => api.agents.statuses(orgId),
-    staleTime: 15_000,
-    refetchOnMount: unlessBooting,
-    enabled: orgId.length > 0,
-  }).data;
+  const statuses = useQuery({ ...agentStatusQuery(api, orgId), refetchInterval: false }).data;
   return teamAnswered(team, statuses);
 };
 
@@ -5657,7 +5687,7 @@ export function useDeleteChannel(orgId: string) {
 export const dmsQuery = (api: ApiClient, orgId: string) =>
   queryOptions({
     queryKey: keys.dms(orgId),
-    queryFn: () => api.dms.list(orgId),
+    queryFn: bootFirst("dms", orgId, () => api.dms.list(orgId)),
     staleTime: 30_000,
     refetchOnMount: unlessBooting,
     ...BACK_TO_TAB,
@@ -8233,7 +8263,7 @@ export const useMachineOutages = (orgId: string, enabled = true) => {
   const api = useApi();
   return useQuery({
     queryKey: keys.machineOutages(orgId),
-    queryFn: () => api.machines.outages(orgId),
+    queryFn: bootFirst<MachineOutages>("machineOutages", orgId, () => api.machines.outages(orgId)),
     enabled,
     retry: false,
     refetchOnMount: unlessBooting,
@@ -9087,7 +9117,7 @@ export const useNotificationCount = (orgId: string) => {
   const api = useApi();
   return useQuery({
     queryKey: keys.notificationCount(orgId),
-    queryFn: () => api.notifications.count(orgId),
+    queryFn: bootFirst("notificationCount", orgId, () => api.notifications.count(orgId)),
     staleTime: 60_000,
     refetchOnMount: unlessBooting,
     meta: { quiet: true },
@@ -9292,7 +9322,7 @@ export const useSidebarViewQuery = (orgId: string, enabled = true) => {
   const api = useApi();
   return useQuery({
     queryKey: keys.sidebarView(orgId),
-    queryFn: () => api.orgs.sidebarView(orgId),
+    queryFn: bootFirst("sidebarView", orgId, () => api.orgs.sidebarView(orgId)),
     staleTime: 60_000,
     refetchOnMount: unlessBooting,
     enabled,
@@ -10051,7 +10081,7 @@ export function useUnreadThreads(orgId: string) {
   const api = useApi();
   return useQuery({
     queryKey: keys.unreadThreads(orgId),
-    queryFn: () => part(api, "reads").unreadThreads(orgId),
+    queryFn: bootFirst("unreadThreads", orgId, () => part(api, "reads").unreadThreads(orgId)),
     enabled: Boolean(api.reads),
     staleTime: 30_000,
     refetchOnMount: unlessBooting,
@@ -10399,7 +10429,7 @@ export function useWorkingRuns(orgId: string, enabled = true, pollMs: number | f
   const api = useApi();
   return useQuery({
     queryKey: keys.working(orgId),
-    queryFn: () => part(api, "working").list(orgId),
+    queryFn: bootFirst("working", orgId, () => part(api, "working").list(orgId)),
     enabled: enabled && Boolean(api.working),
     staleTime: 10_000,
     refetchOnMount: unlessBooting,

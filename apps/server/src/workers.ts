@@ -2,6 +2,7 @@ import type { ErrorReporter, PubSub, PushSender } from "@agenteschat/adapters";
 import { type Database, ensureMessagePartitions } from "@agenteschat/db";
 import {
   type ArtifactDeps,
+  analyzeDatabase,
   type BrowserLive,
   CALL_SWEEP_JOB,
   type CallsEngine,
@@ -233,6 +234,8 @@ export interface BootTask {
 export const BOOT_WORK_DELAY_MS = 10 * 60_000;
 /** How often a process that sweeps looks whether a daily sweep's turn came. */
 const SWEEP_LOOK_MS = 3600_000;
+/** How long after a start the built-in database is counted (`analyzeDatabase`): past the first screen, which waits behind it. */
+const ANALYZE_DELAY_MS = 60_000;
 /** The gap a daily sweep's turn waits for: looked at hourly, each runs every 23 to 24 hours, so no day goes without. */
 const DAILY_SWEEP_GAP_MS = 23 * 3600_000;
 
@@ -433,6 +436,9 @@ export function startWorkers(deps: WorkerDeps) {
     // How long each job waited to be claimed (ADR 0053 §10): a person's run should never queue behind routines.
     onTiming: (name, ms, attrs) => log.debug(name, { ms, ...attrs }),
   });
+  if (deps.builtInDatabase) {
+    every("analyze", SWEEP_LOOK_MS, async () => void (await analyzeDatabase(db, DAILY_SWEEP_GAP_MS)), ANALYZE_DELAY_MS);
+  }
   every("outbox", WORKER_INTERVALS_MS.outbox, async () => {
     while (!stopped && (await outboxPump.pump()) > 0) {}
   });

@@ -26,7 +26,7 @@
 .ap-waiters__faces {
   display: flex;
 }
-.ap-waiters__faces > * + * {
+.ap-waiters__faces > :where(:not(:first-child)) {
   margin-left: -6px;
 }
 .ap-waiters__text {

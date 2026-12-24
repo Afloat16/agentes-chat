@@ -39,6 +39,7 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useLineFit } from "@/hooks/useLineFit";
 import { useAgentPresence } from "@/hooks/usePresence";
 import { usePageTitle } from "@/lib/page-title";
+import { prefetchConversation } from "@/lib/prefetch";
 import { ChannelPage, ChannelSkeleton, type DmSideControl } from "./ChannelPage";
 
 /** A direct message with an agent or a person: the channel layout with its own header and empty state. */
@@ -56,6 +57,8 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
       const res = await api.dms.open(org.id, target);
       // A DM opened for the first time is in the DM list from its own answer: its search holds to it.
       if (res.dm) addDm(qc, org.id, res.dm);
+      // Its messages now, not once the page has everyone's names too.
+      prefetchConversation(qc, api, org.id, res.channelId);
       return res;
     },
     staleTime: Number.POSITIVE_INFINITY,

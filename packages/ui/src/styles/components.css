@@ -1825,7 +1825,7 @@ html:not([data-pointer]) .ac-msg--grouped:focus-within .ac-msg__gutter--aside > 
   margin-block: 0;
 }
 /* Out of the flow or unseen: they neither take the gap nor make the next part take it. */
-.ac-msg .ac-msg__body > :not(.ac-visually-hidden, .ac-msg__actions) ~ :not(.ac-visually-hidden, .ac-msg__actions) {
+.ac-msg .ac-msg__body > :nth-child(n + 2 of :not(.ac-visually-hidden, .ac-msg__actions)) {
   margin-top: var(--msg-part-gap);
 }
 /* A card, or a request still waiting under the words (a plan's wait), stands apart from the words above it. */
@@ -12422,7 +12422,7 @@ html:not([data-pointer]) .ac-tools--one .ac-tools__row:focus-visible {
   font-weight: 400;
   color: var(--faint);
 }
-.ac-tools__io b + * {
+.ac-tools__io > span {
   margin-bottom: 8px;
 }
 .ac-tools__note {
@@ -15419,7 +15419,7 @@ html:not([data-pointer]) .ac-optlinks--flat > .ac-optrow--link:has(.ac-optrow__h
     inset 0 0 0 1px var(--line),
     var(--top);
 }
-.ac-optlinks--flat > .ac-optrow--link > .ac-optrow__lead > .ac-brand-stack > * + * {
+.ac-optlinks--flat > .ac-optrow--link > .ac-optrow__lead > .ac-brand-stack > :where(:not(:first-child)) {
   /* A 20px tile, a step (4px) past the one before. */
   margin-inline-start: calc(-1 * var(--space-4));
 }

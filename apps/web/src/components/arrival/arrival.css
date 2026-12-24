@@ -311,11 +311,11 @@
   min-width: 0;
   overflow-x: clip;
 }
-.arrival-for__title > * + * {
+.arrival-for__title > :where(:not(:first-child)) {
   margin-inline-start: calc(-1 * var(--sep));
   padding-inline-start: var(--sep);
 }
-.arrival-for__title > * + *::before {
+.arrival-for__title > :where(:not(:first-child))::before {
   content: "·";
   display: inline-block;
   width: var(--sep);

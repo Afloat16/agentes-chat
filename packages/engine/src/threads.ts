@@ -25,7 +25,7 @@ import { publishChannelEvent, publishMessageCreated, publishPlaceVisited, publis
 import { pendingReturns } from "./follow-through";
 import { followsThreadSql, threadReadAtSql } from "./follows";
 import { authorIdOf } from "./integrations/author";
-import { landedAfterSql } from "./message-place";
+import { landedAfterSql, PLACE_KEPT_MS } from "./message-place";
 import { type PreviewMeta, previewMeta, readableBody } from "./message-preview";
 import { type Message, messageView, replyExcerpt } from "./messages";
 import { pendingCommandsSql } from "./mission-command-rules";
@@ -1246,6 +1246,22 @@ async function queryThreads(
   const orgId = input.orgId;
   const tab = input.tab ?? "all";
   const cursor = input.cursor ? decodeCursor(input.cursor) : null;
+  // A thread is closed or archived by its `threads` row alone: with none in that state, there is nothing to build.
+  const stored = !input.anyState && (tab === "closed" || tab === "archived") ? tab : null;
+  if (stored) {
+    const [any] = await db
+      .select({ one: sql`1` })
+      .from(threads)
+      .where(
+        and(
+          eq(threads.orgId, orgId),
+          eq(threads.state, stored),
+          input.channelId ? eq(threads.channelId, input.channelId) : undefined,
+        ),
+      )
+      .limit(1);
+    if (!any) return { rows: [], nextCursor: null };
+  }
   const q = input.q?.trim().slice(0, 200);
   const like = q ? `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
   const participated = sql`(root.author_user_id = ${userId} or exists (select 1 from ${messages} pm
@@ -1700,15 +1716,27 @@ async function threadReadEffects(
   });
 }
 
-/** The threads I follow, in my channels and DMs, with a reply I haven't read: the Threads entry's mark counts them. */
-const unreadFollowedThreadsSql = (orgId: string, userId: string) => sql`select distinct ur.thread_id, ur.channel_id
-  from ${channelMembers} cm
-  join ${channels} c on c.id = cm.channel_id and c.org_id = ${orgId}::uuid and c.archived_at is null
-    and c.kind in ('channel', 'dm')
-  join ${messages} ur on ur.channel_id = c.id
-    and ${unreadReplySql(orgId, userId, sql`ur.thread_id`, sql`cm.created_at`)}
-  where cm.org_id = ${orgId}::uuid and cm.user_id = ${userId}
-    and ${followsThreadSql(orgId, userId, sql`ur.thread_id`)}`;
+/**
+ * The threads I follow, in my channels and DMs, with a reply I haven't read: the Threads entry's mark counts them.
+ * One row per thread first, its newest reply from the index alone: what I follow and read is looked up once per thread,
+ * and replies are read only in a thread that has one since I last read it.
+ */
+const unreadFollowedThreadsSql = (orgId: string, userId: string) => sql`with latest as materialized (
+    select lr.thread_id, lr.channel_id, cm.created_at as joined_at, max(lr.created_at) as last_at
+    from ${channelMembers} cm
+    join ${channels} c on c.id = cm.channel_id and c.org_id = ${orgId}::uuid and c.archived_at is null
+      and c.kind in ('channel', 'dm')
+    join ${messages} lr on lr.channel_id = c.id and lr.thread_id is not null
+    where cm.org_id = ${orgId}::uuid and cm.user_id = ${userId}
+    group by lr.thread_id, lr.channel_id, cm.created_at
+  ), unseen as materialized (
+    select l.* from latest l
+    where l.last_at > greatest(l.joined_at, ${threadReadAtSql(orgId, userId, sql`l.thread_id`)}) - ${PLACE_KEPT_MS / 1000}::int * interval '1 second'
+  )
+  select l.thread_id, l.channel_id from unseen l
+  where ${followsThreadSql(orgId, userId, sql`l.thread_id`)}
+    and exists (select 1 from ${messages} ur where ur.channel_id = l.channel_id
+      and ${unreadReplySql(orgId, userId, sql`l.thread_id`, sql`l.joined_at`)})`;
 
 /** How many threads I follow have a reply I haven't read (the Threads entry's mark), at most `MAX_THREAD_UNREAD`. */
 export async function countUnreadThreads(db: Database, userId: string, orgId: string): Promise<number> {

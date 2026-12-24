@@ -77,8 +77,30 @@ export function weigh(dist: string) {
   };
 }
 
+/**
+ * The scripts that import each other in a ring: the first to run finds the others' values missing, and the page breaks.
+ * Grouping modules by hand can make one (apps/web/vite-workspace-chunks.ts).
+ */
+export function rings(dist: string): string[] {
+  const js = new Bun.Transpiler({ loader: "js" });
+  const imports = new Map(
+    readdirSync(join(dist, "assets"))
+      .filter((f) => f.endsWith(".js"))
+      .map((f) => {
+        const found = js.scanImports(readFileSync(join(dist, "assets", f), "utf8"));
+        return [f, found.filter((i) => i.kind === "import-statement").map((i) => i.path.replace("./", ""))];
+      }),
+  );
+  return [...imports.keys()].filter((file) => {
+    const reached = new Set(imports.get(file));
+    for (const f of reached) for (const dep of imports.get(f) ?? []) reached.add(dep);
+    return reached.has(file);
+  });
+}
+
 if (import.meta.main) {
-  const w = weigh(process.argv[2] ?? "apps/web/dist");
+  const dist = process.argv[2] ?? "apps/web/dist";
+  const w = weigh(dist);
   const rows: [string, number, number, string][] = [
     ["start JS", w.startJs, BUDGET.startJs, ""],
     ["start CSS", w.startCss, BUDGET.startCss, ""],
@@ -93,6 +115,11 @@ if (import.meta.main) {
   }
   if (over) {
     console.error("The web app's first load is over its budget (scripts/bundle-budget.ts).");
+    process.exit(1);
+  }
+  const ring = rings(dist);
+  if (ring.length > 0) {
+    console.error(`Scripts that import each other in a ring: ${ring.join(", ")}`);
     process.exit(1);
   }
 }

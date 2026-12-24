@@ -102,7 +102,7 @@
   margin: 0;
 }
 /* The rhythm: 16 between blocks; the label 8 over the title, the lead 8 under it, the content 24 under the head. */
-.dk-sh__body > * + * {
+.dk-sh__body > :where(:not(:first-child)) {
   margin-top: var(--space-4);
 }
 .dk-sh__body > .dk-sh__step + .dk-sh__title,

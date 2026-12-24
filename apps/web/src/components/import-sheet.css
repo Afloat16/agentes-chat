@@ -137,7 +137,7 @@
   display: inline-flex;
   flex: none;
 }
-.imp-team__faces > * + * {
+.imp-team__faces > :where(:not(:first-child)) {
   margin-left: -8px;
 }
 

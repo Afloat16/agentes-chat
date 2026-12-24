@@ -179,7 +179,7 @@ html:not([data-pointer]) .db-card:focus-visible {
   box-shadow: inset 0 0 0 1px var(--line);
   overflow: hidden;
 }
-.db-opts > * + * {
+.db-opts > :where(:not(:first-child)) {
   border-top: 1px solid var(--line);
 }
 /* Each a MediaRow: the audience's tile, its name and its radio on one line, who it covers under them. */
