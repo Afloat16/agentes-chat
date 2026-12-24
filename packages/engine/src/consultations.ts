@@ -2191,6 +2191,24 @@ export const answersHandOffs = (channel: { kind: string; dmKey: string | null })
   isAgentOnlyDm(channel) || channel.kind === "task";
 
 /**
+ * Whether another agent waits on what a run does and decides what comes next if it is cut off. A task's conversation
+ * is people's too: a run a person started there answers nobody else, so Continuar is theirs to press.
+ */
+export async function answersAnotherAgent(
+  db: Executor,
+  run: { id: string; orgId: string },
+  channel: { kind: string; dmKey: string | null },
+) {
+  if (channel.kind !== "task") return answersHandOffs(channel);
+  const [handed] = await db
+    .select({ id: agentConsultations.id })
+    .from(agentConsultations)
+    .where(and(eq(agentConsultations.orgId, run.orgId), eq(agentConsultations.targetRunId, run.id)))
+    .limit(1);
+  return Boolean(handed);
+}
+
+/**
  * A run in an agents' DM ended or paused (ADR 0034, ADR 0095). Ended, what it owes closes (`settleOwed`) and each
  * asker hears it (`closeConsultation`); a note sent before notes were rows comes back as before (`noteReply`).
  * Waiting on a person, it keeps them open and holds up no other hand-off (`reportHandOffs`).

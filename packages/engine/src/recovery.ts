@@ -4,7 +4,7 @@ import { textOf } from "@agenteschat/providers";
 import { announceAgentStatus } from "./agent-status";
 import { publishApproval } from "./approvals";
 import { executesHere, RUN_STALE_MS } from "./cancel";
-import { answersHandOffs, onConsultedRunFinished } from "./consultations";
+import { answersAnotherAgent, onConsultedRunFinished } from "./consultations";
 import { ValidationError } from "./errors";
 import { publishChannelEvent, publishMessageCreated } from "./events";
 import type { Transcript } from "./executor";
@@ -363,7 +363,8 @@ async function failInterrupted(deps: RecoveryDeps, run: AgentRun, at: SweepTime)
       .select({ kind: channels.kind, dmKey: channels.dmKey })
       .from(channels)
       .where(and(eq(channels.orgId, run.orgId), eq(channels.id, run.channelId)));
-    const continuable = Boolean(t.messages?.length) && !(channel && answersHandOffs(channel));
+    const handed = channel ? await answersAnotherAgent(tx, run, channel) : false;
+    const continuable = Boolean(t.messages?.length) && !handed;
     // A routine's background run never posts by itself (ADR 0053 §5): its ledger says it was cut off.
     const post = (thread: string | null) =>
       insertMessage(tx, {
