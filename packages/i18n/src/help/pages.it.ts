@@ -1149,6 +1149,20 @@ export const helpIt: Partial<Record<HelpSlug, HelpDocument>> = {
           },
         ],
       },
+      {
+        id: "apps",
+        heading: "Scaricare le app",
+        blocks: [
+          {
+            list: [
+              "Computer: [scarica l'app di agentes.chat](/download) per Mac, Windows o Linux.",
+              "Android: installa l'app da [Google Play](https://play.google.com/store/apps/details?id=chat.agentes.app).",
+              "iPhone: partecipa alla beta pubblica su [TestFlight](https://testflight.apple.com/join/f5QtGMkg). Funziona con gli account di agentes.chat Cloud. Un server tutto tuo non ha ancora un'app per iPhone.",
+            ],
+          },
+          "Gli stessi link sono in **Impostazioni\u00a0›\u00a0App di agentes.chat**.",
+        ],
+      },
     ],
   },
   "right-hand": {

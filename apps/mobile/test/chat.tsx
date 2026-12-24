@@ -60,12 +60,21 @@ export function Before({ set }: { set: () => void }) {
   return null;
 }
 
-/** `over`: what the app keeps over every screen. */
+/** `over`: what the app keeps over every screen. `keepFiles`: the files left unsent there stay. */
 type Options = NonNullable<Parameters<typeof show>[1]> &
-  Partial<Parameters<typeof ChatScreen>[0]> & { over?: ReactNode };
+  Partial<Parameters<typeof ChatScreen>[0]> & { over?: ReactNode; keepFiles?: boolean };
 
 /** Opens a conversation (#eng), its list shown and its socket connected. */
-export async function openChat({ state, server, params, seed, over, channelId = ENG_ID, ...props }: Options = {}) {
+export async function openChat({
+  state,
+  server,
+  params,
+  seed,
+  over,
+  keepFiles,
+  channelId = ENG_ID,
+  ...props
+}: Options = {}) {
   sockets.length = 0;
   const drawn = await show(
     <RealtimeProvider>
@@ -79,6 +88,7 @@ export async function openChat({ state, server, params, seed, over, channelId = 
   if (now.app === "active") await connect(channelId);
   // What an earlier test left written there, as the app keeps it.
   if (on().queryByLabelText(FIELD, { selector: "textarea" }) && draft()) await type(FIELD, "");
+  if (!keepFiles) for (const x of on().queryAllByLabelText(/^Remove .+\.\w+$/)) await press(x);
   return drawn;
 }
 

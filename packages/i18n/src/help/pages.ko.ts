@@ -1143,6 +1143,20 @@ export const helpKo: Partial<Record<HelpSlug, HelpDocument>> = {
           },
         ],
       },
+      {
+        id: "apps",
+        heading: "앱 받기",
+        blocks: [
+          {
+            list: [
+              "컴퓨터: Mac, Windows 또는 Linux용 [agentes.chat 앱을 다운로드](/download)하세요.",
+              "Android: [Google Play](https://play.google.com/store/apps/details?id=chat.agentes.app)에서 앱을 설치하세요.",
+              "iPhone: [TestFlight](https://testflight.apple.com/join/f5QtGMkg)에서 공개 베타에 참여하세요. agentes.chat Cloud 계정으로 쓸 수 있어요. 내 서버용 iPhone 앱은 아직 없어요.",
+            ],
+          },
+          "같은 링크가 **설정\u00a0›\u00a0agentes.chat 앱**에도 있어요.",
+        ],
+      },
     ],
   },
   "right-hand": {

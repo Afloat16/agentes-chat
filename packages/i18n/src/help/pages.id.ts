@@ -1150,6 +1150,20 @@ export const helpId: Partial<Record<HelpSlug, HelpDocument>> = {
           },
         ],
       },
+      {
+        id: "apps",
+        heading: "Dapatkan aplikasinya",
+        blocks: [
+          {
+            list: [
+              "Komputer: [unduh aplikasi agentes.chat](/download) untuk Mac, Windows, atau Linux.",
+              "Android: pasang aplikasinya dari [Google Play](https://play.google.com/store/apps/details?id=chat.agentes.app).",
+              "iPhone: ikuti beta publik di [TestFlight](https://testflight.apple.com/join/f5QtGMkg). Beta ini berjalan dengan akun di agentes.chat Cloud. Server milikmu sendiri belum punya aplikasi iPhone.",
+            ],
+          },
+          "Tautan yang sama ada di **Pengaturan\u00a0›\u00a0Aplikasi agentes.chat**.",
+        ],
+      },
     ],
   },
   "right-hand": {

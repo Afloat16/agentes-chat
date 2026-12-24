@@ -835,6 +835,45 @@ html:not([data-pointer]) .rq__choice:focus-visible {
   color: var(--muted);
   white-space: pre-line;
 }
+/* An answer whose own line holds links: the plate is the line's, the button reaches over all of it but the links. */
+.rq__choice-linked {
+  position: relative;
+  border-radius: var(--control-r-sm);
+  background: var(--sunken);
+  transition: background-color 0.12s;
+}
+.rq__choice-linked:has(> .rq__choice:enabled):hover {
+  background: color-mix(in srgb, var(--ink) 6%, var(--sunken));
+}
+.rq__choice-linked > .rq__choice,
+.rq__choice-linked > .rq__choice:hover:not(:disabled) {
+  min-height: 0;
+  padding-bottom: 0;
+  background: transparent;
+}
+.rq__choice-linked > .rq__choice::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+html:not([data-pointer]) .rq__choice-linked > .rq__choice:focus-visible {
+  box-shadow: none;
+}
+html:not([data-pointer]) .rq__choice-linked > .rq__choice:focus-visible::after {
+  box-shadow: var(--focus-ring);
+}
+/* In line with the answer's words, past its key and the gap after it, and as close under them as any other answer's
+   line: the key is 2 taller than their line. */
+.rq__choice-linked > .rq__choice-detail {
+  translate: 0 -2px;
+  padding: 0 12px 8px 44px;
+  overflow-wrap: anywhere;
+}
+.rq__choice-linked > .rq__choice-detail :is(a, button) {
+  position: relative;
+  z-index: 1;
+}
 .rq__key {
   flex: none;
   display: inline-grid;

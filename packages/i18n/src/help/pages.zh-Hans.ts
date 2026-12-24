@@ -1128,6 +1128,20 @@ export const helpZhHans: Partial<Record<HelpSlug, HelpDocument>> = {
           },
         ],
       },
+      {
+        id: "apps",
+        heading: "获取应用",
+        blocks: [
+          {
+            list: [
+              "电脑：[下载 agentes.chat 应用](/download)，支持 Mac、Windows 和 Linux。",
+              "Android：从 [Google Play](https://play.google.com/store/apps/details?id=chat.agentes.app) 安装应用。",
+              "iPhone：在 [TestFlight](https://testflight.apple.com/join/f5QtGMkg) 上加入公开测试版。它适用于 agentes.chat Cloud 的账号。你自己的服务器暂时还没有 iPhone 应用。",
+            ],
+          },
+          "同样的链接也在**设置\u00a0›\u00a0agentes.chat 应用**中。",
+        ],
+      },
     ],
   },
   "right-hand": {

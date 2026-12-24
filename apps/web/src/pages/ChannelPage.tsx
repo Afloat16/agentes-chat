@@ -521,7 +521,7 @@ import { BarPhrase, BarStep, ConsultClock, TypingMark } from "@/components/Worki
 import { ReplyWidgets } from "@/components/widgets/ReplyWidgets";
 import { useChannelSearch } from "@/hooks/useChannelSearch";
 import { type DraftStore, useComposerDraft, useDraftText } from "@/hooks/useComposerDraft";
-import { MAX_ATTACHMENTS, type PendingFile, useComposerFiles } from "@/hooks/useComposerFiles";
+import { MAX_ATTACHMENTS, useComposerFiles } from "@/hooks/useComposerFiles";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useFileDrop } from "@/hooks/useFileDrop";
 import { useDmSidebar, useMembersColumn } from "@/hooks/useMembersColumn";
@@ -535,6 +535,7 @@ import { Trans } from "@/i18n/Trans";
 import { queryVisible } from "@/lib/activity-dom";
 import { onAgentPanel, takeAgentPanel } from "@/lib/agent-panel-ask";
 import { onChannelDetails, takeChannelDetails } from "@/lib/channel-details";
+import type { PendingFile } from "@/lib/composer-files";
 import { inTextField, selectingIn } from "@/lib/context-menu";
 import { desktopPlatform, thisMac } from "@/lib/desktop";
 import { reportError } from "@/lib/error-reports";
@@ -2861,8 +2862,13 @@ function ChannelView({
     return () => window.removeEventListener(JUMP_TO_MESSAGE, jump);
   }, [inPanel]);
 
-  // Files for the next message: uploaded to the Drive (this channel) right away; sending waits for them.
-  const composerFiles = useComposerFiles(channel.id, () => composer.current?.focus());
+  // Files for the next message: uploaded to the Drive (this channel) right away; sending waits for them. Unsent, they
+  // wait here as the text does while another conversation is open.
+  const composerFiles = useComposerFiles(
+    channel.id,
+    () => composer.current?.focus(),
+    `${me.user.id}:${draftKeyOf(channel.id, thread?.id)}`,
+  );
   const files = composerFiles.items;
   const addFiles = composerFiles.onFiles;
   const dropFiles = composerFiles.drop;

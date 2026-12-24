@@ -1149,6 +1149,20 @@ export const helpRu: Partial<Record<HelpSlug, HelpDocument>> = {
           },
         ],
       },
+      {
+        id: "apps",
+        heading: "Скачать приложения",
+        blocks: [
+          {
+            list: [
+              "Компьютер: [скачайте приложение agentes.chat](/download) для Mac, Windows или Linux.",
+              "Android: установите приложение из [Google Play](https://play.google.com/store/apps/details?id=chat.agentes.app).",
+              "iPhone: присоединитесь к открытой бете в [TestFlight](https://testflight.apple.com/join/f5QtGMkg). Она работает с аккаунтами agentes.chat Cloud. Для собственного сервера приложения для iPhone пока нет.",
+            ],
+          },
+          "Те же ссылки есть в разделе **Настройки\u00a0›\u00a0Приложения agentes.chat**.",
+        ],
+      },
     ],
   },
   "right-hand": {

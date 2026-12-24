@@ -54,6 +54,14 @@ describe("tables", () => {
     expect(marked?.next).toBe(3);
   });
 
+  test("an escaped pipe stays in its cell, also at the row's end", () => {
+    const table = tableAt(["| Command | Does |", "|---|---|", "| `ls \\| wc` | counts |", "| a | b \\|"], 0)?.table;
+    expect(table?.rows).toEqual([
+      ["`ls | wc`", "counts"],
+      ["a", "b |"],
+    ]);
+  });
+
   test("a line with pipes but no rule under it is text", () => {
     expect(tableAt(["a | b", "c | d"], 0)).toBeNull();
     expect(parseMarkdown("a | b\nc | d").map((b) => b.type)).toEqual(["paragraph"]);

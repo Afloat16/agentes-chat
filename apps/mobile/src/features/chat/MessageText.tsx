@@ -1,6 +1,7 @@
-import { parseChart } from "@agenteschat/client/lib/chart";
+import { chartData, parseChart } from "@agenteschat/client/lib/chart";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { memo, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Pressable, StyleSheet, View } from "react-native";
 import { type ChipLine, Icon, Text, useTextScale } from "@/ui";
 import { UNDRAWN } from "@/ui/palette";
@@ -11,7 +12,7 @@ import { ChartCard } from "./ChartCard";
 import { useRowGrows } from "./ClippedMessage";
 import { CodeCard } from "./CodeCard";
 import { keepOpen, keptOpen } from "./kept-sizes";
-import { blockGap, blocksOf, CHAT_TEXT_MAX_SCALE, type ChatText, type Inline } from "./logic";
+import { blockGap, blocksOf, CHAT_TEXT_MAX_SCALE, type ChatText, type Inline, parseInline } from "./logic";
 import { chipLineOf, useRowLook, WordsSurfaceContext } from "./look";
 import { Spans } from "./MessageSpans";
 import { TableCard } from "./TableCard";
@@ -217,11 +218,33 @@ function chartOf(text: string): ReturnType<typeof parseChart> {
   return made;
 }
 
-/** A fenced block: a ```chart that reads as one is drawn; anything else is a code card. */
+/** A fenced block: a ```chart that reads as one is drawn, else its data is a table; anything else is a code card. */
 function Fenced({ lang, text, accent }: { lang: string; text: string; accent?: AgentColorName }) {
+  const { t, i18n } = useTranslation();
   const isChart = lang.toLowerCase() === "chart";
   const chart = useMemo(() => (isChart ? chartOf(text) : null), [isChart, text]);
   if (chart) return <ChartCard spec={chart} {...(accent ? { accent } : {})} />;
+  const data = isChart ? chartData(text, i18n.language, { item: t("common.chartItem") }) : null;
+  if (data)
+    return (
+      <View style={styles.data}>
+        {data.title ? (
+          <Text variant="callout" style={styles.heading}>
+            {data.title}
+          </Text>
+        ) : null}
+        {data.subtitle ? (
+          <Text variant="footnote" tone="faint">
+            {data.subtitle}
+          </Text>
+        ) : null}
+        <TableCard
+          header={data.header.map((h) => parseInline(h))}
+          rows={data.rows.map((r) => r.map((c) => parseInline(c)))}
+          align={data.header.map((_, i) => (i ? "right" : "left"))}
+        />
+      </View>
+    );
   return <CodeCard lang={isChart ? "json" : lang} text={text} />;
 }
 
@@ -299,6 +322,7 @@ const styles = StyleSheet.create({
    */
   item: { flexShrink: 1 },
   heading: { fontWeight: "600" },
+  data: { gap: 4 },
   // A heading a step over the words: 19 on 25 beside the body's 17, 15 on 20 beside a page's footnote.
   headingBody: { fontSize: 19, lineHeight: 25 },
   headingSmall: { fontSize: 15, lineHeight: 20 },

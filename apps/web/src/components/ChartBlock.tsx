@@ -2,6 +2,7 @@ import {
   barPointText,
   barSegments,
   type ChartSpec,
+  chartData,
   chartShares,
   chartTable,
   formatChartValue,
@@ -50,8 +51,10 @@ import { useTranslation } from "react-i18next";
 import { CodeBlock } from "@/components/CodeBlock";
 import { useOrg } from "@/components/org-context";
 import { TableBox } from "@/components/TableBox";
+import { TableCard } from "@/components/TableCard";
 import { PinToDashboard } from "@/components/widgets/PinToDashboard";
 import { useDarkTheme, useGrowFrom } from "@/lib/grow";
+import { inlineWords } from "@/lib/markdown";
 
 /** The color of the agent who wrote the message (its charts take its tones); sky elsewhere. */
 export const ChartAccent = createContext<AgentColor>("sky");
@@ -68,10 +71,30 @@ const ChartStill = createContext(false);
 
 const reduceMotion = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** A ```chart block: the chart when its JSON reads as one, else the code. */
+/** A ```chart block: the chart when its JSON reads as one, else its data as a table, else the code. */
 export function ChartOrCode({ text }: { text: string }) {
+  const { t, i18n } = useTranslation();
   const spec = useMemo(() => parseChart(text), [text]);
   if (spec) return <ChartBlock spec={spec} source={text} />;
+  const data = chartData(text, i18n.language, { item: t("common.chartItem") });
+  if (data)
+    return (
+      <>
+        {data.title && (
+          <p className="md__h">
+            <strong>{data.title}</strong>
+          </p>
+        )}
+        {data.subtitle && <p>{data.subtitle}</p>}
+        <TableCard
+          header={data.header}
+          rows={data.rows}
+          align={data.header.map((_, i) => (i ? "right" : "left"))}
+          inline={inlineWords}
+          preview
+        />
+      </>
+    );
   return <CodeBlock lang="json" text={text} />;
 }
 

@@ -27,6 +27,7 @@ import {
   type RefObject,
   useContext,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
@@ -1081,10 +1082,14 @@ function choiceKeys(count: number, pick: (index: number) => void) {
   };
 }
 
+/** Words with a link in them, written `[so](address)` or as the address alone. */
+const LINKED = /\]\(\S|https?:\/\//;
+
 /**
  * The answers an agent offers, in a request card's body: a list, one a line in the full width with its number key
  * (1 to 9 pick while the focus is in the list), whole sentences wrapping in their line, an answer's `description` a
- * quiet line under its words, and `other` ("Another answer") its last line. `picked`: the answer chosen before, back on
+ * quiet line under its words (its links open: that line then stands beside the answer's button, which still takes a
+ * press anywhere else on the plate), and `other` ("Another answer") its last line. `picked`: the answer chosen before, back on
  * its question (a choice card's steps, ADR 0124). Only answers: deciding (approve, accept, create) stays the footer's
  * buttons.
  */
@@ -1093,7 +1098,7 @@ export function RequestChoices({
   onPick,
   disabled = false,
   other,
-  words = (text) => text,
+  words,
 }: {
   /** `id`: where two may read the same. */
   choices: readonly { id?: string; label: string; description?: string; busy?: boolean; picked?: boolean }[];
@@ -1111,6 +1116,7 @@ export function RequestChoices({
   /** How an answer's words are drawn (an agent's `code` and **bold**); as they are by default. */
   words?: (text: string, key: string) => ReactNode;
 }) {
+  const id = useId();
   return (
     <ul
       className="rq__choices"
@@ -1122,30 +1128,41 @@ export function RequestChoices({
         if (!disabled) onPick(i);
       })}
     >
-      {choices.map((c, i) => (
-        <li key={c.id ?? c.label}>
-          <button
-            type="button"
-            className="rq__choice"
-            data-choice=""
-            disabled={disabled}
-            aria-busy={c.busy || undefined}
-            aria-pressed={c.picked}
-            onClick={() => onPick(i)}
-          >
-            {i < CHOICE_KEYS && (
-              <span className="rq__key" aria-hidden="true">
-                {i + 1}
+      {choices.map((c, i) => {
+        const linked = words && c.description && LINKED.test(c.description);
+        return (
+          <li key={c.id ?? c.label} className={linked ? "rq__choice-linked" : undefined}>
+            <button
+              type="button"
+              className="rq__choice"
+              data-choice=""
+              aria-describedby={linked ? `${id}-${i}` : undefined}
+              disabled={disabled}
+              aria-busy={c.busy || undefined}
+              aria-pressed={c.picked}
+              onClick={() => onPick(i)}
+            >
+              {i < CHOICE_KEYS && (
+                <span className="rq__key" aria-hidden="true">
+                  {i + 1}
+                </span>
+              )}
+              <span className="rq__choice-text">
+                {words ? words(c.label, `l${i}`) : c.label}
+                {c.description && !linked && (
+                  <small className="rq__choice-detail">{words ? words(c.description, `d${i}`) : c.description}</small>
+                )}
               </span>
+              {c.busy && <Spinner size={14} />}
+            </button>
+            {linked && (
+              <small id={`${id}-${i}`} className="rq__choice-detail">
+                {inlineWords(c.description, `d${i}`)}
+              </small>
             )}
-            <span className="rq__choice-text">
-              {words(c.label, `l${i}`)}
-              {c.description && <small className="rq__choice-detail">{words(c.description, `d${i}`)}</small>}
-            </span>
-            {c.busy && <Spinner size={14} />}
-          </button>
-        </li>
-      ))}
+          </li>
+        );
+      })}
       {other && (
         <li>
           <button

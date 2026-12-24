@@ -6,6 +6,7 @@ import { editsAgent, isPrivateAgent, REACH_COLUMNS } from "../audience";
 import { runCalls } from "../continuation";
 import { dmPeople } from "../dms";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { publishAgentsChanged } from "../events";
 import type { Judge } from "../judge";
 import { notifySkillUpdate } from "../notification-producers";
 import { requirePermission } from "../organizations";
@@ -299,6 +300,8 @@ export async function changeSkillAsAgent(
         .returning();
       return marked ?? row;
     });
+    // Open screens read the skill again.
+    await publishAgentsChanged(deps.pubsub, ctx.orgId);
     if (!own && deps.pubsub)
       await notifySkillUpdate(
         { db: ctx.db, pubsub: deps.pubsub },

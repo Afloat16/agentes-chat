@@ -1149,6 +1149,20 @@ export const helpJa: Partial<Record<HelpSlug, HelpDocument>> = {
           },
         ],
       },
+      {
+        id: "apps",
+        heading: "アプリを入手する",
+        blocks: [
+          {
+            list: [
+              "コンピューター：Mac、Windows、Linux 向けに [agentes.chat アプリをダウンロード](/download)します。",
+              "Android：[Google Play](https://play.google.com/store/apps/details?id=chat.agentes.app) からアプリをインストールします。",
+              "iPhone：[TestFlight](https://testflight.apple.com/join/f5QtGMkg) の公開ベータに参加します。agentes.chat Cloud のアカウントで使えます。自分のサーバー向けの iPhone アプリはまだありません。",
+            ],
+          },
+          "同じリンクは **設定\u00a0›\u00a0agentes.chatのアプリ** にもあります。",
+        ],
+      },
     ],
   },
   "right-hand": {

@@ -46,12 +46,13 @@ export function nestLevel(indent: number, open: number[]): number {
 export type TableAlign = "left" | "center" | "right";
 
 const LIST = /^\s*([-*+]|\d+[.)])\s+(.*)$/;
-const splitRow = (line: string) =>
+/** A table line's cells. `\|` is a pipe in a cell, not the cell's end. */
+export const splitRow = (line: string) =>
   line
     .trim()
-    .replace(/^\||\|$/g, "")
-    .split("|")
-    .map((c) => c.trim());
+    .replace(/^\||(?<!\\)\|$/g, "")
+    .split(/(?<!\\)\|/)
+    .map((c) => c.trim().replaceAll("\\|", "|"));
 /** Tested on the trimmed line: a `\s*` at each end beside another reads a long blank run quadratically. */
 const TABLE_RULE = /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$/;
 // "429", "-17,2%", "~6,7%", "R$ 1.200", "$3.5k": numbers as people write them in a table. The spaces before the
