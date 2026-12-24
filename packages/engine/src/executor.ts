@@ -456,6 +456,7 @@ import {
   stoppedToSend,
   takeInbox,
   unreadNow,
+  unreadUnanswered,
   whileHeld,
 } from "./run-inbox";
 import { deliverNoticeToRun } from "./run-resume";
@@ -1511,6 +1512,8 @@ const RUN_TURNS_KEPT = 50;
 
 type RunJobOptions = {
   finalAttempt: boolean;
+  /** Which attempt of its job this is: one handed back at a shutdown isn't spent, so it doesn't count. */
+  attempt?: number;
   wait?: string;
   /** A parked wake's run: when the wake started waiting (`transcript.roomOrderSince`). */
   lineSince?: number;
@@ -1788,6 +1791,12 @@ async function executeRunInner(
         .set({ heartbeatAt: new Date() })
         .where(and(eq(agentRuns.id, run.id), eq(agentRuns.status, "running")));
       if (options.owned && !(await options.owned())) return;
+      // The attempt before this one may have done more than the transcript says (`sentBeforeCut`).
+      if ((options.attempt ?? 1) > 1)
+        await addRunStep(db, run, "error", {
+          reason: "retried",
+          message: "its job did not finish; resumed from the last step",
+        });
       // Its machine kept: the worker died asking from the line. This job asks again, or the run would read as waiting
       // all through the turn it gets.
       lineMachine = run.waitingMachineId;
@@ -6759,7 +6768,10 @@ async function executeRunInner(
       closing = false;
       // An email of a member who has left since: what it read, and an answer to it, are for a member. What a person had
       // approved ran above. Before the inbox is read, so what waits there gets a run of its own.
-      if (mailFed(await authority()) && (await senderLeft())) return fail("sender_left");
+      if (mailFed(await authority()) && (await senderLeft())) {
+        await unreadUnanswered(db, run);
+        return fail("sender_left");
+      }
       // At a stuck end the inbox stays as it is: a message never gets marked read and then lost (the run's end
       // hands it to a run of its own). A routine's run fails there (its ledger says so); any other says it got stuck.
       // Its answer about its routine's script gets the turns it was asked with (ADR 0317 §1): past them the firing ends

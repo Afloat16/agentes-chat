@@ -738,7 +738,9 @@ async function boot(
     siteIcons,
     approvalDigest: { publicUrl: config.PUBLIC_URL, afterHours: config.APPROVAL_REMINDER_HOURS },
     mail: { deps: engine.mail, pollSeconds: config.MAIL_POLL_SECONDS },
-    agentMail: Boolean(adapters.agentMail),
+    ...(adapters.agentMail && {
+      agentMail: { webhookUrl: `${config.PUBLIC_URL.replace(/\/$/, "")}/api/webhooks/agent-mail` },
+    }),
     connectors: engine.connectorDeps,
     wikiGitSync: {
       db: database.db,

@@ -14,6 +14,7 @@ import {
   claimSweep,
   cleanAgentMail,
   clearOldOutboxPayloads,
+  createAgentMailCatchUp,
   createAgentMailSweep,
   createOutboxPump,
   type DesktopControl,
@@ -39,6 +40,7 @@ import {
   expireQuestions,
   expireSecretRequests,
   type FeedbackFileDeps,
+  finishSends,
   fireDueRoutines,
   type GitHubPollDeps,
   heldByMemory,
@@ -98,6 +100,7 @@ import {
   sweepPlugins,
   sweepSupportRequests,
   sweepWidgetDrafts,
+  sweptBefore,
   type VoiceDeps,
   type WikiGitSyncDeps,
   wakeParkedWithRoom,
@@ -174,7 +177,7 @@ export interface WorkerDeps {
   /** People's mailboxes (ADR 0038): IMAP polling for routines, and Composio account checks. */
   mail?: { deps: MailDeps; pollSeconds: number };
   /** Agents have email addresses of their own (`AGENT_MAIL_*`, ADR 0333): their sweeps run only then. */
-  agentMail?: boolean;
+  agentMail?: { webhookUrl: string };
   /** Connectors of our own (ADR 0170): Telegram bots without a webhook are polled. */
   connectors?: ConnectorDeps;
   /** Connected Git repositories for wiki Markdown sync. */
@@ -348,6 +351,8 @@ export const WORKER_INTERVALS_MS = {
    * workspaces' own domains due a look get a job each.
    */
   agentMail: 60_000,
+  /** Agents' email no webhook told of (`createAgentMailCatchUp`). */
+  agentMailCatchUp: 5 * 60_000,
   /** Live Activities' broadcast channels whose time came are closed at Apple (ADR 0210 addendum of 2026-12-01). */
   liveActivityChannels: 5 * 60_000,
   /** Live calls looked at for their idle end (ADR 0298): a minute is the precision of its five. */
@@ -577,11 +582,38 @@ export function startWorkers(deps: WorkerDeps) {
       },
       bootDelay,
     );
-    daily("agentMailRetention", async () => {
-      const deleted = await cleanAgentMail(db);
-      if (deleted > 0) log.info("deleted old agent email", { conversations: deleted });
-    });
+    every(
+      "agentMailSends",
+      WORKER_INTERVALS_MS.agentMail,
+      async () => {
+        if (!(await sweepsHere(db, deps.role))) return;
+        if (!(await claimSweep(db, "agentMailSends", WORKER_INTERVALS_MS.agentMail - 5_000))) return;
+        const tried = await finishSends(db);
+        if (tried > 0) log.info("went on with agents' unsent email", { tried });
+      },
+      bootDelay,
+    );
+    const catchUp = createAgentMailCatchUp(db, deps.agentMail.webhookUrl);
+    every(
+      "agentMailCatchUp",
+      WORKER_INTERVALS_MS.agentMailCatchUp,
+      async () => {
+        if (!(await sweepsHere(db, deps.role))) return;
+        if (!(await claimSweep(db, "agentMailCatchUp", WORKER_INTERVALS_MS.agentMailCatchUp - 5_000))) return;
+        const { queued, webhook } = await catchUp();
+        if (queued > 0) log.info("agents' email found without its webhook", { queued });
+        if (webhook === "reenabled") log.warn("agents' email webhook was off at the provider: turned on again");
+        if (webhook === "missing") log.error("agents' email webhook isn't registered at the provider");
+      },
+      bootDelay,
+    );
   }
+  daily("agentMailRetention", async () => {
+    // Turned off since, the email there is still goes in its time; where it was never on, nothing of it is read.
+    if (!deps.agentMail && !(await sweptBefore(db, "agentMail"))) return;
+    const deleted = await cleanAgentMail(db);
+    if (deleted > 0) log.info("deleted old agent email", { conversations: deleted });
+  });
   const icons = deps.siteIcons;
   if (icons) {
     every(

@@ -378,6 +378,9 @@ export function dayAndTime(at: Date, timeZone: string, locale: AppLocale) {
   };
 }
 
+/** The start of the UTC day `now` is in: daily limits count from it. */
+export const utcDayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+
 /** A `YYYY-MM-DD` day from 2000 to 2999 as the ms of its start in UTC, or null when it isn't a real day. */
 export function utcDayMs(day: string) {
   const ms = Date.parse(`${day}T00:00:00Z`);

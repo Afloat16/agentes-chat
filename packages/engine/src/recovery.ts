@@ -90,7 +90,7 @@ type RecoveryDeps = { db: Database; pubsub?: PubSub; judge?: Judge | null };
  *   (`takeOverTurn`); only the computer saying it no longer has it brings the
  *   run to the rules below.
  * - Running, between steps (no tool call cut in half): resumed in a new job
- *   from the saved transcript. A computer brain's turn is sent again as cut
+ *   from the saved transcript, or from the start when none was saved yet. A computer brain's turn is sent again as cut
  *   off, with what it was asked, the tools it already ran and the calls whose
  *   outcome nobody recorded.
  * - Running with a call begun after its last beat and not answered yet: left
@@ -155,7 +155,9 @@ export async function recoverStaleRuns(
       const left = unansweredCalls(steps, thinksOnComputer(run));
       const beat = run.heartbeatAt ?? run.startedAt ?? run.updatedAt;
       const recent = now.getTime() - beat.getTime() < RESUME_MAX_AGE_MS;
-      const resumable = recent && recovered < MAX_RECOVERIES && run.transcript;
+      // With no transcript saved it starts over: it had begun nothing yet.
+      const begun = run.transcript || !steps.some((s) => s.kind === "tool_call");
+      const resumable = recent && recovered < MAX_RECOVERIES && begun;
       if (resumable && left.some((c) => c.at > cutoff)) continue;
       if (resumable && left.every((c) => c.passed)) {
         const unknown = [...new Set(left.map((c) => c.name))];
@@ -354,9 +356,10 @@ async function resume(db: Database, run: AgentRun, at: SweepTime, ran: string[],
       await revokeRunToolTokens(tx, { runId: run.id });
       // Sent again as a turn cut off, with what it was asked and what already ran in it: the request itself again
       // would be done twice.
-      const t = run.transcript as unknown as Transcript;
-      const prev = t.interruptedTurn;
-      const asked = prev?.prompt ?? t.turnPrompt ?? (await getMessage(tx, run.orgId, run.triggerMessageId))?.body ?? "";
+      const t = run.transcript as unknown as Transcript | null;
+      const prev = t?.interruptedTurn;
+      const asked =
+        prev?.prompt ?? t?.turnPrompt ?? (await getMessage(tx, run.orgId, run.triggerMessageId))?.body ?? "";
       const turn: Transcript["interruptedTurn"] = {
         prompt: unknown.length > 0 ? `${asked}\n\n${outcomeUnknown(unknown)}` : asked,
         executed: [...new Set([...(prev?.executed ?? []), ...ran])],

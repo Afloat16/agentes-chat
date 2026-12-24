@@ -82,7 +82,7 @@ async function thread(agent: Pick<Agent, "id">, subject: string, items: Item[], 
   return row.id;
 }
 
-async function run(agentId: string, status: "waiting_approval" | "failed") {
+async function run(agentId: string, status: "waiting_approval" | "failed" | "done", error: string | null = null) {
   const [row] = await f.db
     .insert(agentRuns)
     .values({
@@ -94,6 +94,7 @@ async function run(agentId: string, status: "waiting_approval" | "failed") {
       trigger: "mention",
       hop: 0,
       status,
+      error,
     })
     .returning();
   if (!row) throw new Error("no run");
@@ -132,6 +133,7 @@ describe("an agent's email", () => {
     await thread(agent, "Answered", [{ direction: "in" }, { direction: "out", text: "Sure,\n\nhere it is." }]);
     await thread(agent, "Nobody allowed", [{ direction: "in", reason: "not_allowed" }]);
     await thread(agent, "Run failed", [{ direction: "in", runId: (await run(agent.id, "failed")).id }]);
+    await thread(agent, "Sender left", [{ direction: "in", runId: (await run(agent.id, "failed", "sender_left")).id }]);
     await thread(agent, "Bounced", [{ direction: "in" }, { direction: "out", state: "bounced" }]);
     await thread(agent, "Spam", [{ direction: "in", state: "held", reason: "spam", text: "Buy now" }]);
     const parked = await run(agent.id, "waiting_approval");
@@ -146,6 +148,7 @@ describe("an agent's email", () => {
       Spam: ["held", "spam"],
       Bounced: ["failed", "bounced"],
       "Run failed": ["not_answered", "run_failed"],
+      "Sender left": ["not_answered", "sender_left"],
       "Nobody allowed": ["not_answered", "not_allowed"],
       Answered: [null, null],
     });
@@ -164,6 +167,45 @@ describe("an agent's email", () => {
     const held = await listAgentEmail(f.db, f.owner.id, f.org.id, agent.id, { filter: "held" });
     expect(held.threads.map((t) => t.subject)).toEqual(["Spam"]);
     expect(held.counts).toEqual({ waiting: 1, held: 1 });
+  });
+
+  test("one whose answer nobody approved in time, or that could no longer leave, says it has none", async () => {
+    await world();
+    const ended = async (subject: string, more: Partial<typeof approvals.$inferInsert>, out: object[] = []) => {
+      const done = await run(f.agent.id, "done");
+      const card = await asking(done, "approved");
+      await f.db
+        .update(approvals)
+        .set({ tool: "mail_own_reply", ...more })
+        .where(eq(approvals.id, card.id));
+      const id = crypto.randomUUID();
+      const sent = out.map((o) => ({ direction: "out" as const, answersId: id, ...o }));
+      await thread(f.agent, subject, [{ id, direction: "in", runId: done.id }, ...sent]);
+      return id;
+    };
+    const failed = { result: { content: "This agent is archived.", isError: true } };
+    await ended("Too late", { status: "expired" });
+    await ended("Stopped", failed);
+    await ended("Refused", { status: "refused" });
+    await ended("Something else", { ...failed, tool: "send_email" });
+    await ended("Written again", failed, [{ text: "Here it is." }]);
+    expect(states(await listAgentEmail(f.db, f.owner.id, f.org.id, f.agent.id))).toEqual({
+      "Too late": ["not_answered", "expired"],
+      Stopped: ["not_answered", "not_sent"],
+      Refused: [null, null],
+      "Something else": [null, null],
+      "Written again": [null, null],
+    });
+  });
+
+  test("an email its run sent doesn't wait with what the run asks about something else", async () => {
+    await world();
+    const parked = await run(f.agent.id, "waiting_approval");
+    await asking(parked);
+    await thread(f.agent, "To Ana", [{ direction: "out", runId: parked.id }]);
+    const page = await listAgentEmail(f.db, f.owner.id, f.org.id, f.agent.id);
+    expect(states(page)).toEqual({ "To Ana": [null, null] });
+    expect(page.counts.waiting).toBe(0);
   });
 
   test("a page at a time, and a search in names, addresses, subjects and texts, its wildcards plain", async () => {
@@ -519,6 +561,38 @@ test("where agents have no email, every read refuses with one code and nothing n
   expect((await operatorOrg(f.db, org))?.agentMail).toBeNull();
 });
 
+test("how the workspace's emails fare is in every read of it, the operator's too", async () => {
+  await world();
+  const fares = async (state: "delivered" | "bounced", count: number) =>
+    void (await thread(
+      f.agent,
+      state,
+      Array.from({ length: count }, () => ({ direction: "out" as const, state, at: new Date() })),
+    ));
+  await fares("delivered", 180);
+  const reads = async () => {
+    const [list, settings, workspace, operator] = await Promise.all([
+      listAgentEmail(f.db, f.owner.id, f.org.id, f.agent.id),
+      getAgentEmail(f.db, f.owner.id, f.org.id, f.agent.id),
+      getWorkspaceEmail(f.db, f.owner.id, f.org.id),
+      operatorOrg(f.db, f.org.id),
+    ]);
+    const all = [list.health, settings.health, workspace.health, operator?.agentMail?.health];
+    for (const health of all) expect(health).toEqual(list.health);
+    return list.health;
+  };
+  expect(await reads()).toEqual({ status: "ok", metric: null, rate: 0, limit: 0, sent: 0, resumesAt: null });
+  await fares("bounced", 20);
+  expect(await reads()).toEqual({
+    status: "paused",
+    metric: "bounce",
+    rate: 0.1,
+    limit: 0.05,
+    sent: 200,
+    resumesAt: expect.stringMatching(/T00:00:00\.000Z$/),
+  });
+});
+
 test("the operator reads counts by state, of the last days, and no address", async () => {
   await world();
   await make("Bob", { email: false });
@@ -531,9 +605,12 @@ test("the operator reads counts by state, of the last days, and no address", asy
     { direction: "out", state: "complained", ...now },
     { direction: "out", state: "failed", ...now },
   ]);
+  await thread(f.agent, "Three days ago", [
+    { direction: "out", state: "sent", at: new Date(now.at.getTime() - 3 * 86_400_000) },
+  ]);
   await thread(f.agent, "Long ago", [{ direction: "out", state: "bounced", at: new Date("2020-01-01") }]);
   const read = (await operatorOrg(f.db, f.org.id))?.agentMail;
   expect(read?.addresses).toEqual({ on: 0, off: 1, creating: 1, failed: 0 });
-  expect(read?.emails).toEqual({ received: 2, held: 1, sent: 3, bounced: 1, complained: 1 });
+  expect(read?.emails).toEqual({ received: 2, held: 1, sent: 4, sent2Days: 3, bounced: 1, complained: 1 });
   expect(JSON.stringify(read)).not.toContain("@");
 });

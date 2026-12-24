@@ -1176,7 +1176,7 @@ export async function announceProfile(db: Database, pubsub: PubSub | undefined, 
 const SYSTEM = { type: "system", id: null } as const;
 
 /** Who an outside collaborator works for (ADR 0191); null for an ordinary member, and for someone who isn't in. */
-async function outsideOfMember(db: Executor, orgId: string, userId: string) {
+export async function outsideOfMember(db: Executor, orgId: string, userId: string) {
   const [row] = await db
     .select({ outsideOf: organizationMembers.outsideOf })
     .from(organizationMembers)

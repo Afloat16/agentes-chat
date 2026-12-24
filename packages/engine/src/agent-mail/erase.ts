@@ -14,7 +14,7 @@ import {
 } from "@agenteschat/db";
 import { markChannelsDeleted } from "../channel-deletion";
 import { ACTIVE_RUN_STATUSES } from "../run-inbox";
-import { releaseAddresses } from "./addresses";
+import { heldAddresses, releaseAddresses } from "./addresses";
 
 const { agentAddresses, agentMailItems, agentMailThreads, agentRuns, channels } = schema;
 
@@ -37,7 +37,7 @@ const daysBefore = (now: Date, days: number) => new Date(now.getTime() - days * 
 export async function eraseAgentMail(tx: Executor, orgId: string, agentId: string, now = new Date()): Promise<void> {
   const its = and(eq(agentAddresses.orgId, orgId), eq(agentAddresses.agentId, agentId)) as SQL;
   // Held first: an email being filed right now holds its address too, so its room is there to be found below.
-  const held = await tx.select({ id: agentAddresses.id }).from(agentAddresses).where(its).for("update");
+  const held = await heldAddresses(tx, { id: agentId, orgId });
   if (held.length === 0) return;
   const rooms = tx
     .select({ id: agentMailThreads.roomId })
@@ -55,13 +55,20 @@ export async function eraseAgentMail(tx: Executor, orgId: string, agentId: strin
       // Not left to the foreign keys: deleting the address clears both at once, and each is checked against the other.
       threadId: null,
       addressId: null,
+      fromAddress: null,
       fromName: null,
       toAddresses: [],
+      // What says it was an answer to its sender alone stays: its bounce counts no more than before (`emailHealth`).
+      answersId: sql`case when cardinality(${agentMailItems.ccAddresses} || ${agentMailItems.bccAddresses}) = 0
+        then ${agentMailItems.answersId} end`,
       ccAddresses: [],
       bccAddresses: [],
+      replyTo: [],
+      memberId: null,
       subject: null,
       text: null,
       attachments: [],
+      draftId: null,
       state: sql`case when ${unsent} then 'failed' else ${agentMailItems.state} end`,
       reason: sql`case when ${unsent} then 'agent_deleted' else ${agentMailItems.reason} end`,
     })

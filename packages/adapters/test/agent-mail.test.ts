@@ -209,6 +209,7 @@ describe("receiving", () => {
     expect(got).toEqual({
       emailId,
       threadId,
+      copies: [],
       verdict: "clean",
       trust: "external",
       heldReason: null,
@@ -225,6 +226,12 @@ describe("receiving", () => {
       attachments: [{ id: expect.any(String), name: "a.pdf", size: 3, contentType: "application/pdf" }],
     });
     expect(ms.calls.at(-1)?.path).toBe(`/emails/receiving/${emailId}?html_format=cid`);
+  });
+
+  test("a control character inside an encoded name doesn't come out", async () => {
+    const { ms, mail, inboxId } = await setup();
+    const { emailId } = ms.deliver({ to: ADA, from: "=?utf-8?B?QQBC?= <bia@example.com>" });
+    expect((await mail.received(emailId, inboxId))?.from).toEqual({ address: "bia@example.com", name: "A B" });
   });
 
   test("two people in the From header are never one sender", async () => {
@@ -269,6 +276,13 @@ describe("receiving", () => {
     const { emailId } = ms.deliver({ to: [ADA, leo], from: "bia@example.com", verdicts: { [leo]: "quarantined" } });
     expect(await mail.received(emailId, inboxId)).toMatchObject({ verdict: "clean", text: "Hello there." });
     expect(await mail.received(emailId, other.inboxId)).toMatchObject({ verdict: "quarantined", text: null });
+    // The copy that is held is not one to read this email at; with one verdict each names the other.
+    expect((await mail.received(emailId, inboxId))?.copies).toEqual([]);
+    const both = ms.deliver({ to: [ADA, leo], from: "bia@example.com" });
+    const [ours, theirs] = await Promise.all(
+      [inboxId, other.inboxId].map((inbox) => mail.received(both.emailId, inbox)),
+    );
+    expect(ours?.copies).toEqual([{ inboxId: other.inboxId, threadId: theirs?.threadId ?? "" }]);
     // Gone, and another inbox's.
     expect(await mail.received(NONE, inboxId)).toBeNull();
     expect(await mail.received(emailId, NONE)).toBeNull();

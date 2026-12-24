@@ -207,6 +207,7 @@ export function describeCapabilities(
     if (names.has("browser_read")) {
       lines.push(BROWSER_GUIDANCE);
     }
+    if (names.has("mail_own_search")) lines.push(OWN_MAIL_GUIDANCE);
     if (names.has("desktop_do")) {
       lines.push(DESKTOP_GUIDANCE);
     }
@@ -326,6 +327,10 @@ export const SAY_HOW_CHECKED =
  */
 export const SHOW_VISUAL_CHANGES =
   "- Building or restyling a page or a screen: screenshot it before you change it, since that can't be shot later, and after; share both with your reply.";
+
+/** The agent's own address (ADR 0333). */
+const OWN_MAIL_GUIDANCE =
+  "- You have your own email address (`mail_own_search` names it): use it to sign up for a service, and write to people with `mail_own_send`. A code or link sent to it is yours to read with `mail_own_search` and type yourself, never to ask a person for.";
 
 /** How to use the agent browser (ADR 0040, ADR 0054), when the agent has it. */
 export const BROWSER_GUIDANCE =

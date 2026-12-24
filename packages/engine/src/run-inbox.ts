@@ -18,7 +18,7 @@ import {
 } from "@agenteschat/db";
 import { readsOfRun } from "./agents-dm-reads";
 import { scalarParams } from "./approvals";
-import { runAuthorityById } from "./authority";
+import { runAuthorityById, strangerMail } from "./authority";
 import { callAskBehind } from "./calls/asked";
 import { mayJoin, type RunTrigger, startOrJoinRun } from "./dispatch";
 import { isAgentOnlyDm } from "./dms";
@@ -32,8 +32,18 @@ import type { StoredTranscript } from "./run-resume";
 import { inChannelRun } from "./run-scope";
 import { type AgentRun, addRunStep, BOUNDARY_IN_FLIGHT, longWaitOf, replyThreadOf } from "./runs";
 
-const { agentConsultations, agentRunSteps, agentRuns, agentWorks, agents, approvals, channels, messages, users } =
-  schema;
+const {
+  agentConsultations,
+  agentMailItems,
+  agentRunSteps,
+  agentRuns,
+  agentWorks,
+  agents,
+  approvals,
+  channels,
+  messages,
+  users,
+} = schema;
 
 /**
  * A run's inbox (`agent_runs.pending_message_ids`): messages sent to the agent's conversation while
@@ -462,14 +472,13 @@ export async function passedOnTo(db: Executor, orgId: string, workId: string, id
   return rows.map((m) => m.id);
 }
 
-/** The requests `heldHere` tells a run about: another run's of the agent in its conversation, not settled yet. */
+/** Another run's requests of the agent, asked in this one's conversation and not settled yet. */
 const heldHereWhere = (
   run: Pick<AgentRun, "id" | "orgId" | "agentId" | "channelId" | "threadRootId" | "triggerMessageId" | "replyInThread">,
 ) =>
   and(
     eq(approvals.orgId, run.orgId),
     eq(approvals.agentId, run.agentId),
-    eq(approvals.channelId, run.channelId),
     // Waiting for a person, or approved and waiting its turn behind a request asked before it (ADR 0182).
     or(
       eq(approvals.status, "pending"),
@@ -516,7 +525,7 @@ export async function heldHereIds(
     .select({ id: approvals.id, runId: approvals.runId })
     .from(approvals)
     .innerJoin(agentRuns, eq(agentRuns.id, approvals.runId))
-    .where(and(heldHereWhere(run), lt(approvals.createdAt, run.createdAt)))
+    .where(and(heldHereWhere(run), eq(approvals.channelId, run.channelId), lt(approvals.createdAt, run.createdAt)))
     .limit(50);
   return (await forSameReader(db, run, rows)).map((r) => r.id);
 }
@@ -537,13 +546,16 @@ export async function heldHere(
     .select({ title: approvals.title, params: approvals.params, status: approvals.status, runId: approvals.runId })
     .from(approvals)
     .innerJoin(agentRuns, eq(agentRuns.id, approvals.runId))
-    .where(heldHereWhere(run))
+    // The card of a run in a room no person opens is in the DM of who decides.
+    .where(and(heldHereWhere(run), or(eq(approvals.channelId, run.channelId), eq(agentRuns.channelId, run.channelId))))
     .orderBy(asc(approvals.createdAt))
     .limit(50);
   const rows = (await forSameReader(db, run, held)).slice(0, 10);
   if (rows.length === 0) return null;
+  // What a stranger's run reads can be asked out of it, and nobody said yet that a held call's words may leave.
+  const stranger = strangerMail(await runAuthorityById(db, run.orgId, run.id));
   const lines = rows.map((r) => {
-    const params = Object.entries(scalarParams(r.params))
+    const params = Object.entries(stranger ? {} : scalarParams(r.params))
       .map(([k, v]) => `${k}=${v}`)
       .join(", ");
     const turn = r.status === "approved" ? " [approved, runs once what was asked before it is done]" : "";
@@ -644,6 +656,29 @@ export async function whileHeld(
   ].join("\n\n");
 }
 
+/**
+ * Puts the emails a run read and didn't answer back in its inbox, but the one that started it: it ends because of who
+ * wrote that one, and the others go on like the unread ones (`releaseInbox`).
+ */
+export async function unreadUnanswered(
+  db: Executor,
+  run: Pick<AgentRun, "id" | "orgId" | "agentId" | "channelId" | "triggerMessageId">,
+) {
+  await db
+    .update(agentRuns)
+    .set({
+      pendingMessageIds: sql`${agentRuns.pendingMessageIds} || array(select m.id from ${messages} m
+        join ${agentMailItems} i on i.id::text = m.meta->'mail'->>'itemId'
+        where m.org_id = ${run.orgId}::uuid and m.channel_id = ${run.channelId}::uuid and m.author_type = 'app'
+          and m.id <> ${run.triggerMessageId}::uuid and m.id <> all(${agentRuns.pendingMessageIds})
+          and i.agent_id = ${run.agentId}::uuid and i.run_id = ${run.id}::uuid and i.direction = 'in'
+          and not exists (select 1 from ${agentMailItems} o
+            where o.answers_id = i.id and o.direction = 'out' and o.state <> 'failed')
+        order by m.created_at)`,
+    })
+    .where(eq(agentRuns.id, run.id));
+}
+
 /** Messages taken from a run's inbox go on: to a run of their own, or the agent's run already active there. */
 async function handOn(
   db: Database,
@@ -692,33 +727,45 @@ async function handOn(
   if (!last) return null;
   const trigger = await triggerFor(db, run, last);
   const started = await db.transaction(async (tx) => {
-    // A question or note from another agent is answered by the run that has it now (ADR 0095).
-    const adopt = (runId: string, messageIds: string[]) =>
-      tx
+    // A question or note from another agent (ADR 0095), or an email, is answered by the run that has it now.
+    const adopt = async (runId: string, adopted: Message[]) => {
+      await tx
         .update(agentConsultations)
         .set({ targetRunId: runId })
         .where(
           and(
             eq(agentConsultations.orgId, run.orgId),
-            inArray(agentConsultations.messageId, messageIds),
+            inArray(
+              agentConsultations.messageId,
+              adopted.map((m) => m.id),
+            ),
             isNull(agentConsultations.targetRunId),
             eq(agentConsultations.status, "open"),
           ),
         );
+      const emails = adopted.flatMap((m) =>
+        m.authorType === "app" ? ((m.meta.mail as { itemId?: string } | undefined)?.itemId ?? []) : [],
+      );
+      if (emails.length > 0)
+        await tx
+          .update(agentMailItems)
+          .set({ runId })
+          .where(and(eq(agentMailItems.orgId, run.orgId), inArray(agentMailItems.id, emails)));
+    };
     // Where the run answered (ADR 0214): what it took goes on there.
     const out = await startOrJoinRun(tx, last, run.agentId, trigger, { after: run });
     if (!out) return out;
     const taker = "created" in out ? out.created.id : out.joined;
     // A new run that answers under the message that asked (ADR 0214) reads that thread, not the main timeline.
     const thread = "created" in out && out.created.replyInThread ? out.created.threadRootId : null;
-    const taken = [last.id];
+    const taken = [last];
     for (const m of rows) {
       if (m.id === last.id) continue;
       // One that may not reach the run that took them (a routine's report next to a person's message,
       // ADR 0053 §4) goes its own way.
       if (!(await mayJoin(tx, m, taker))) {
         const own = await startOrJoinRun(tx, m, run.agentId, await triggerFor(tx, run, m), { after: run });
-        if (own) await adopt("created" in own ? own.created.id : own.joined, [m.id]);
+        if (own) await adopt("created" in own ? own.created.id : own.joined, [m]);
         continue;
       }
       // Joined a run that already read its context: the rest go to it too, or wait with the first for the end of the
@@ -727,7 +774,7 @@ async function handOn(
       if ("joined" in out && out.waits) await waitOnRun(tx, taker, m.id);
       else if ("joined" in out || (thread && m.id !== thread && m.threadId !== thread))
         await queueOnRun(tx, taker, m.id);
-      taken.push(m.id);
+      taken.push(m);
     }
     await adopt(taker, taken);
     return out;

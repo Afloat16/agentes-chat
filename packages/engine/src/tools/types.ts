@@ -112,6 +112,8 @@ export interface ToolContext {
    * call (`releaseVaultKeys`). Unset for a call a rule or an agent that never asks let through.
    */
   approvedBy?: string;
+  /** That approval's id, set with `approvedBy`. One given ahead for a routine is of another run and call than this. */
+  approvalId?: string;
   /**
    * Set by the gateway for our own tools, never a connected server's (`schedule_action`): asks a person now to
    * approve one exact call for a routine's run later, after every check that call meets then (ADR 0015, ahead).
@@ -264,6 +266,11 @@ export interface ToolDefinition {
    * (in the tool's own schema) on the card (ADR 0053 §3). The `why` alone never makes a call ask.
    */
   whyAsks?: boolean;
+  /**
+   * The same call again does nothing twice and tells what became of the first: an approved one that a restart cut off
+   * goes on instead of being left with no result.
+   */
+  repeats?: true;
   /**
    * The output is third-party content (an MCP server's answer: issues, pages,
    * messages anyone can write). The gateway hands it to the model inside an

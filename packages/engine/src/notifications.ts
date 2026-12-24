@@ -371,6 +371,19 @@ export const NOTIFICATION_KINDS = [
   "call_incoming",
   /** A call rang and nobody answered on any device (ADR 0298): one row per call, opening its conversation. */
   "call_missed",
+  /**
+   * Too many emails from the workspace's agents came back or were reported as spam, so none leaves for now (ADR 0333):
+   * who configures the workspace, one row per pause, `latest.reason` `bounce` or `complaint` and `latest.percent` the
+   * share. Done once sending is back.
+   */
+  "mail_paused",
+  /**
+   * The workspace's own domain for its agents' email, named in `latest.title` (ADR 0333), to who configures the
+   * workspace. `latest.reason` `broken`: its DNS records are gone, so email from its addresses waits. `given_up`: they
+   * stayed gone for 30 days and the server let the domain go, its agents back on the server's own addresses. One row
+   * for each; done once the domain works again or is removed.
+   */
+  "mail_domain",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 

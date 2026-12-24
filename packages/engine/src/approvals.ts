@@ -1824,7 +1824,11 @@ export async function withdrawApproval(
           : `You withdrew this request yourself${reason ? ` (${reason})` : ""}, in your newer turn here, which answers the person: it was not done and nobody waits on it. Go on without it only with work left to do; otherwise ${quietEnd(run)}.`;
         await tx
           .update(agentRuns)
-          .set({ transcript: withMootRequest(canceled.id, text, !mail) })
+          .set({
+            transcript: mail
+              ? sql`${withMootRequest(canceled.id, text)} - 'requestMoot'`
+              : withMootRequest(canceled.id, text, true),
+          })
           .where(eq(agentRuns.id, canceled.runId));
       }
     }

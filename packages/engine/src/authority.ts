@@ -3,11 +3,20 @@ import { caches, cachesEnabled } from "./cache";
 import { threadIsConfidential } from "./confidential";
 import { ownTyped } from "./message-origin";
 import { OPEN_MISSION_STATUSES } from "./mission-limits";
-import { getMembership } from "./organizations";
+import { getMembership, outsideOfMember } from "./organizations";
 import { type RoutineBrief, routineBriefOf } from "./routine-brief";
 import { RUN_STATE_KEYS, runState } from "./run-state";
 
-const { agentRuns, agentWorks, messages, missionParticipants, missions, routineRuns } = schema;
+const {
+  agentMailItems,
+  agentMailThreads,
+  agentRuns,
+  agentWorks,
+  messages,
+  missionParticipants,
+  missions,
+  routineRuns,
+} = schema;
 
 /**
  * Who is behind a run (ADR 0053, addendum of 2026-10-31): the one gate every "who asked?" check goes
@@ -66,13 +75,36 @@ export type RunAuthority =
  * An email to the agent's own address, as the server marked its message (`meta.mail`). `itemId`: the email that started
  * the work, so a follow-up still knows whom it may answer; `messageId`: its message in the room; `conversation`: its room
  * (which is flat) and whether a member wrote: a stranger's email never joins a run that reads the workspace, nor does its
- * run read a member's. `memberId`: the member it was proven to come from, absent for anyone else, for a member writing
- * where someone outside takes part (`fromMember`, a third conversation), and from a run's authority once they are no
- * member. An email is not a session: it never puts that member behind the run.
+ * run read a member's. `memberId`: the member it was proven to come from, absent for anyone else and from a run's
+ * authority once they are no member or someone outside is in the conversation. `limitedMemberId`: in its place, in the root alone, for a member writing where
+ * someone outside takes part. An email is not a session: it never puts that member behind the run.
  */
 export interface MailRoot {
   mail?: { itemId: string; messageId: string; conversation: string };
   memberId?: string;
+  limitedMemberId?: string;
+}
+
+/** Whether the member who wrote an email (`MailRoot`) has left since; back as an outside collaborator, they have too. */
+export async function mailWriterLeft(
+  db: Executor,
+  orgId: string,
+  root: Pick<MailRoot, "memberId" | "limitedMemberId">,
+): Promise<boolean> {
+  const writer = root.memberId ?? root.limitedMemberId;
+  if (!writer) return false;
+  return !(await getMembership(db, writer, orgId)) || (await outsideOfMember(db, orgId, writer)) !== null;
+}
+
+/** Whether someone outside takes part by now in the conversation of the email a member's run works on. */
+async function outsiderCameIn(db: Executor, orgId: string, { mail, memberId }: MailRoot): Promise<boolean> {
+  if (!mail || !memberId || !UUID.test(mail.itemId)) return false;
+  const [thread] = await db
+    .select({ outsider: agentMailThreads.outsider })
+    .from(agentMailItems)
+    .innerJoin(agentMailThreads, eq(agentMailThreads.id, agentMailItems.threadId))
+    .where(and(eq(agentMailItems.orgId, orgId), eq(agentMailItems.id, mail.itemId)));
+  return thread?.outsider === true;
 }
 
 /**
@@ -134,15 +166,26 @@ type MessageLink = {
 
 /**
  * The email an app message's `meta.mail` marks; undefined for any other. Only `app` authors are asked. `fromMember`: a
- * member wrote it, in a thread someone outside takes part in. Its run has a stranger's limits, and a conversation of its
- * own keeps the member's words from the outsiders' runs.
+ * member wrote it, in a thread someone outside takes part in; `fromAgent`: another agent of the workspace did;
+ * `fromAccount`: an outside collaborator, or an account not confirmed. Their runs have a stranger's limits. The first two
+ * share a conversation, which keeps the workspace's own words from everyone else's runs, and each such account has one.
  */
 function mailRootOf({ channelId, messageId }: RootAt, meta: Record<string, unknown>) {
-  const mail = meta.mail as { itemId?: unknown; memberId?: unknown; fromMember?: unknown } | undefined;
+  const mail = meta.mail as Record<string, unknown> | undefined;
   if (typeof mail?.itemId !== "string") return undefined;
-  const memberId = typeof mail.memberId === "string" && mail.memberId ? mail.memberId : undefined;
-  const conversation = `${channelId}:${memberId ? "member" : mail.fromMember === true ? "member-limited" : "outsider"}`;
-  return { mail: { itemId: mail.itemId, messageId, conversation }, ...(memberId && { memberId }) };
+  const id = (value: unknown) => (typeof value === "string" && value ? value : undefined);
+  const [memberId, limitedMemberId, account] = [id(mail.memberId), id(mail.fromMember), id(mail.fromAccount)];
+  const writer = memberId
+    ? "member"
+    : limitedMemberId || mail.fromAgent === true
+      ? "member-limited"
+      : account
+        ? `account:${account}`
+        : "outsider";
+  return {
+    mail: { itemId: mail.itemId, messageId, conversation: `${channelId}:${writer}` },
+    ...(memberId ? { memberId } : limitedMemberId ? { limitedMemberId } : {}),
+  };
 }
 
 const noticeOf = (meta: Record<string, unknown>) =>
@@ -571,15 +614,17 @@ export async function runAuthority(db: Executor, run: AuthorityRun, trigger?: Me
   if (root.kind === "app") {
     const { appId, mail } = root;
     // Read now: someone who left the workspace since they wrote is a stranger to a follow-up, or to a run still going.
-    const memberId = root.memberId && (await getMembership(db, root.memberId, run.orgId)) ? root.memberId : undefined;
+    const senderLeft = await mailWriterLeft(db, run.orgId, root);
+    // And with someone outside in the conversation since, the run may read their words: it gets a stranger's limits.
+    const member = root.memberId && !senderLeft && !(await outsiderCameIn(db, run.orgId, root));
     return {
       kind: "unattended",
       personId: null,
       reason: "app",
       appId,
       ...(mail && { mail }),
-      ...(memberId && { memberId }),
-      ...(root.memberId && !memberId && { senderLeft: true as const }),
+      ...(member && { memberId: root.memberId }),
+      ...(senderLeft && { senderLeft: true as const }),
     };
   }
   const unsteered: RunAuthority =
@@ -753,7 +798,7 @@ export async function messagePrincipal(
   }
   if (root.kind === "app") {
     // The run of a member who has left is a stranger's: no email of the members still there joins it.
-    if (root.memberId && !(await getMembership(db, root.memberId, orgId))) return null;
+    if (await mailWriterLeft(db, orgId, root)) return null;
     return `app:${root.appId}:${root.conversation}`;
   }
   const brief = await feedingBrief(db, orgId, root);

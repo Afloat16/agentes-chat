@@ -633,8 +633,9 @@ export function toolPolicy(
     case "read":
       // Anyone holding a webhook's address writes what feeds the run: a page it opens could carry what it read out.
       if (fedByWebhook(authority) && PUBLIC_READS.has(tool.name)) return APPROVE;
-      // A member's email reads the workspace unasked, so the same page asks there; a stranger's has nothing to carry.
-      return mail && !fromApp(authority) && tool.name === "web_fetch" ? APPROVE : ALLOW;
+      // So could one opened from an email, where the run reads what someone here wrote: a member's, a colleague agent's or
+      // an outside collaborator's. An outsider's holds nothing but their own words.
+      return mail && tool.name === "web_fetch" && !authority.mail.conversation.endsWith(":outsider") ? APPROVE : ALLOW;
     case "hand_off":
       return fed ? refuse(REFUSALS.handOffOnly) : ALLOW;
     case "elsewhere":

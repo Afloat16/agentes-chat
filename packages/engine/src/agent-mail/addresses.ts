@@ -179,12 +179,13 @@ export async function holdAgents(tx: Executor, orgId: string, which?: SQL): Prom
     .for("no key update");
 }
 
-/** Every address of the agent, held. */
-const heldAddresses = (tx: Executor, agent: { id: string; orgId: string }) =>
+/** Every address of the agent, held: always in one order, so two that hold them never wait for each other. */
+export const heldAddresses = (tx: Executor, agent: { id: string; orgId: string }) =>
   tx
     .select()
     .from(agentAddresses)
     .where(and(eq(agentAddresses.agentId, agent.id), eq(agentAddresses.orgId, agent.orgId)))
+    .orderBy(agentAddresses.id)
     .for("update");
 
 /** Inboxes one workspace asks for together, so many each so long: under what the provider makes in an hour, for all. */
@@ -290,18 +291,19 @@ async function newAgentsGetAddress(db: Executor, orgId: string) {
 
 /**
  * Has an address's inbox made (again), `at`: it never was, it failed, or it is gone at the provider. `state`: what it
- * reads meanwhile.
+ * reads meanwhile. `gone`: the inbox found missing there; one made since stays.
  */
 export async function provisionAgain(
   tx: Executor,
   addressId: string,
   state: AgentAddress["state"] = "creating",
   at = new Date(),
+  gone?: string,
 ) {
   const [row] = await tx
     .update(agentAddresses)
     .set({ inboxId: null, state, attempt: sql`${agentAddresses.attempt} + 1`, updatedAt: at })
-    .where(eq(agentAddresses.id, addressId))
+    .where(and(eq(agentAddresses.id, addressId), gone ? eq(agentAddresses.inboxId, gone) : undefined))
     .returning();
   if (row) await enqueue(tx, { ...provisionJob(row), runAt: at });
   return row ?? null;

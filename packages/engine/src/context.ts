@@ -1058,7 +1058,7 @@ async function strangerContext(
 ): Promise<RunContext> {
   const { org, channel, trigger, personal } = here;
   const inMailRoom = isMailRoomKey(channel.dmKey);
-  const [rows, zone, root, own] = await Promise.all([
+  const [rows, zone, root, own, held] = await Promise.all([
     db
       .select()
       .from(messages)
@@ -1075,6 +1075,7 @@ async function strangerContext(
     zoneOf(db, run.orgId, null),
     messageRoot(db, run.orgId, trigger.id),
     currentAddress(db, agent.id),
+    run.background ? null : heldHere(db, run),
   ]);
   const thread = root.kind === "app" ? root.conversation : null;
   const its = await Promise.all(
@@ -1082,7 +1083,7 @@ async function strangerContext(
       if (m.id === trigger.id) return true;
       if (m.meta.bodyCode) return false;
       const made = await messageRoot(db, run.orgId, m.id);
-      return thread !== null && made.kind === "app" && !made.memberId && made.conversation === thread;
+      return thread !== null && made.kind === "app" && made.conversation === thread;
     }),
   );
   const history = rows
@@ -1109,6 +1110,7 @@ async function strangerContext(
         ? mailPlace(latestMail(history))
         : `# Where you are\nAnother agent asked this of you while it works on an email from someone outside the workspace. ${isAgentOnlyDm(channel) ? "Your last message is your answer: it goes back to that agent, and no person reads this conversation." : "Your last message is your answer here, where people read it."}`,
     },
+    ...(held ? [{ turn: true, found: true, text: held }] : []),
   ];
   return {
     system,

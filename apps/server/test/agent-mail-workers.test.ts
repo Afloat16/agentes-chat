@@ -26,7 +26,7 @@ const start = (agentMail: boolean) =>
     db,
     handlers: {},
     pubsub: createMemoryPubSub(),
-    agentMail,
+    agentMail: agentMail ? { webhookUrl: "https://app.example.com/api/webhooks/agent-mail" } : undefined,
     builtInDatabase: true,
     log: createLogger("error"),
   });
@@ -49,6 +49,22 @@ test("without AGENT_MAIL_* no worker reads or writes anything of agents' email",
   const issued = await working(false, () => swept("confidentialPrune"));
   expect(issued.length).toBeGreaterThan(10);
   expect(issued.filter((query) => /agent_addresses|agent_mail|mail_names/.test(query))).toEqual([]);
+});
+
+test("turned off since, what it holds still goes in its time", async () => {
+  await db.insert(schema.serverTasks).values({ name: "sweep:agentMail", ranAt: new Date() });
+  const [agent] = await db.select().from(schema.agents);
+  await db.insert(schema.agentMailItems).values({
+    orgId: agent?.orgId ?? "",
+    agentId: agent?.id ?? "",
+    direction: "out",
+    state: "sent",
+    at: new Date(Date.now() - 8 * 86_400_000),
+  });
+  const left = () => db.select().from(schema.agentMailItems);
+  await working(false, async () => (await left()).length === 0);
+  expect(await left()).toEqual([]);
+  expect(await db.select().from(schema.agentAddresses)).toEqual([]);
 });
 
 test("with them, the sweep gives the agents there before an address", async () => {

@@ -59,6 +59,8 @@ export type AgentMailTrust = "failed" | "owner" | "allowlisted" | "known_thread"
 export interface ReceivedMail {
   emailId: string;
   threadId: string;
+  /** The other inboxes it reached with this same verdict, and its thread in each. Other workspaces' too: never shown. */
+  copies: { inboxId: string; threadId: string }[];
   /** The verdict for the inbox asked about: another inbox of the same email may have another. */
   verdict: AgentMailVerdict;
   trust: AgentMailTrust;
@@ -219,7 +221,10 @@ function retryAfterMs(res: Response): number | undefined {
 
 const addressesOf = (value: unknown) => parseAddressList(value).map((a) => a.address);
 
-/** The mailboxes the From headers name, their display names decoded; `values` as `headers` joins them. */
+/**
+ * The mailboxes the From headers name, their display names decoded, without the control characters an encoded one can
+ * hold (Postgres stores no NUL); `values` as `headers` joins them.
+ */
 async function fromHeader(values: string): Promise<MailAddress[]> {
   const parsed = await Promise.all(
     values.split("\n").map((value) => simpleParser(Buffer.from(`From: ${value.replaceAll("\r", " ")}\r\n\r\n`))),
@@ -227,9 +232,10 @@ async function fromHeader(values: string): Promise<MailAddress[]> {
   return parsed
     .flatMap((mail) => mail.from?.value ?? [])
     .flatMap((entry) => entry.group ?? [entry])
-    .flatMap(({ address, name }) =>
-      address ? [{ address: address.toLowerCase(), ...(name.trim() ? { name: name.trim() } : {}) }] : [],
-    );
+    .flatMap(({ address, name: decoded }) => {
+      const name = decoded.replace(/\p{Cc}/gu, " ").trim();
+      return address ? [{ address: address.toLowerCase(), ...(name ? { name } : {}) }] : [];
+    });
 }
 
 const RECORD_PURPOSES = { DKIM: "sign", SPF: "return", DMARC: "policy", Receiving: "receive" } as const;
@@ -414,9 +420,8 @@ export function createAgentMail(options: {
     if (answer.status === 404) return null;
     if (!ok(answer)) throw refused(answer);
     const { data } = answer;
-    const here = arr(data.inboxes)
-      .map(obj)
-      .find((i) => i.inbox_id === inboxId);
+    const reached = arr(data.inboxes).map(obj);
+    const here = reached.find((i) => i.inbox_id === inboxId);
     if (!here) return null;
     const verdict = (str(here.verdict) ?? "pending") as AgentMailVerdict;
     const readable = verdict === "clean" || verdict === "released";
@@ -436,6 +441,9 @@ export function createAgentMail(options: {
     return {
       emailId,
       threadId: idIn(here, "thread_id"),
+      copies: reached.flatMap(({ inbox_id: other, thread_id: threadId, verdict: its }) =>
+        other !== inboxId && its === verdict && isUuid(other) && isUuid(threadId) ? [{ inboxId: other, threadId }] : [],
+      ),
       verdict,
       trust: (str(screening.sender_trust) ?? "unauthenticated") as AgentMailTrust,
       heldReason: str(screening.quarantine_reason) ?? null,

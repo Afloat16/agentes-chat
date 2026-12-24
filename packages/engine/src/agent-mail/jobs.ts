@@ -1,6 +1,7 @@
 import { AgentMailError, MailAuthError } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, isNull, schema } from "@agenteschat/db";
-import { BusyJobError, enqueue, type JobContext, type JobHandlers, type OutboxJob } from "../outbox";
+import type { NotificationDeps } from "../notifications";
+import { BusyJobError, enqueue, type JobContext, type JobHandlers, type OutboxJob, PermanentJobError } from "../outbox";
 import { claimSweep } from "../server-tasks";
 import { openOrg } from "../standing";
 import {
@@ -16,13 +17,19 @@ import {
 } from "./addresses";
 import {
   AGENT_MAIL_DOMAIN_JOB,
+  AGENT_MAIL_DOMAIN_NEWS_JOB,
   AGENT_MAIL_DOMAIN_RELEASE_JOB,
   AGENT_MAIL_MOVE_JOB,
   checkDomain,
   moveAgents,
   removeAtProvider,
+  tellOfDomain,
 } from "./domains";
+import { AGENT_MAIL_RECEIVED_JOB, receiveMail } from "./ingest";
+import { AGENT_MAIL_PAUSED_JOB } from "./limits";
 import { fromNames } from "./names";
+import { AGENT_MAIL_REFUSED_JOB } from "./send";
+import { AGENT_MAIL_STATUS_JOB, type SentStatus, setSentStatus, tellMailPaused } from "./status";
 
 const { agentAddresses, agentMailDomains, agents, organizations } = schema;
 
@@ -166,8 +173,8 @@ async function release(db: Database, address: string, inboxId: string | null) {
 
 const idOrNull = (id: unknown) => (typeof id === "string" ? id : null);
 
-/** The jobs of agents' own addresses, there with the feature off too: one queued before must not fail as unknown. */
-export function agentMailJobHandlers(db: Database): JobHandlers {
+/** The jobs of agents' own email, there with the feature off too: one queued before must not fail as unknown. */
+export function agentMailJobHandlers({ db, pubsub }: Pick<NotificationDeps, "db" | "pubsub">): JobHandlers {
   const run = (work: (payload: OutboxJob["payload"]) => Promise<void>) => (job: OutboxJob, ctx: JobContext) =>
     work(job.payload).catch(async (error) => {
       throw await mailJobError(db, error, ctx.finalAttempt);
@@ -181,5 +188,26 @@ export function agentMailJobHandlers(db: Database): JobHandlers {
       deleted(removeAtProvider(db, String(p.domain), idOrNull(p.providerId))),
     ),
     [AGENT_MAIL_MOVE_JOB]: run((p) => moveAgents(db, String(p.orgId))),
+    [AGENT_MAIL_DOMAIN_NEWS_JOB]: async ({ orgId, payload: { domainId, domain, since } }) => {
+      if (orgId)
+        await tellOfDomain({ db, pubsub }, orgId, {
+          domainId: String(domainId),
+          domain: String(domain),
+          since: String(since),
+        });
+    },
+    [AGENT_MAIL_RECEIVED_JOB]: run((p) => receiveMail(db, { inboxId: String(p.inboxId), emailId: String(p.emailId) })),
+    [AGENT_MAIL_STATUS_JOB]: async ({ payload }, { finalAttempt }) => {
+      const written = await setSentStatus(db, payload as unknown as SentStatus);
+      // The sweep saves its id with its next attempt.
+      if (written === "unknown" && !finalAttempt)
+        throw new AgentMailError("No email here has this id yet", true, "unknown_email");
+    },
+    [AGENT_MAIL_REFUSED_JOB]: async ({ payload }) => {
+      throw new PermanentJobError(`The provider refuses agents' email: ${String(payload.code)}`);
+    },
+    [AGENT_MAIL_PAUSED_JOB]: async ({ orgId, payload }) => {
+      if (orgId) await tellMailPaused({ db, pubsub }, orgId, String(payload.since));
+    },
   };
 }

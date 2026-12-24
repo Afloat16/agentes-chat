@@ -37,6 +37,7 @@ import {
   setAddressEnabled,
   setAddressWriters,
 } from "./addresses";
+import { type EmailHealth, emailHealth } from "./limits";
 
 /**
  * What people see and set of the agents' own email (ADR 0333), one check for every way in: the app's routes, `/mcp`
@@ -113,6 +114,14 @@ export async function agentEmails(db: Executor, orgId: string, agentId?: string)
   return new Map(rows.map((r) => [r.agentId, { address: r.address, state: stateOf(r) }]));
 }
 
+/** `emailHealth` of the whole workspace as the app reads it. */
+export type AgentEmailHealth = Omit<EmailHealth, "resumesAt"> & { resumesAt: string | null };
+
+export async function agentEmailHealth(db: Executor, orgId: string): Promise<AgentEmailHealth> {
+  const health = await emailHealth(db, orgId);
+  return { ...health, resumesAt: health.resumesAt?.toISOString() ?? null };
+}
+
 // ── Its email ────────────────────────────────────────────────────────────────
 
 /** Why the agent answers nobody outside now, whatever its settings say. */
@@ -159,6 +168,7 @@ export interface AgentEmailPage {
   counts: { waiting: number; held: number };
   nextCursor: string | null;
   notice: AgentEmailNotice | null;
+  health: AgentEmailHealth;
 }
 
 async function noticeOf(db: Database, agent: Agent): Promise<AgentEmailNotice | null> {
@@ -195,7 +205,8 @@ type ThreadRow = {
   last_reason: string | null;
   last_text: string | null;
   in_reason: string | null;
-  in_failed: boolean | null;
+  /** `expired`: its answer waited for a yes that never came. `not_sent`: approved, and it could not go out any more. */
+  in_failed: "run_failed" | "sender_left" | "expired" | "not_sent" | null;
   held_reason: string | null;
 };
 
@@ -207,7 +218,7 @@ function threadState(r: ThreadRow): Pick<AgentEmailThread, "state" | "reason"> {
       ? { state: "failed", reason: r.last_reason ?? r.last_state }
       : { state: null, reason: null };
   if (r.in_reason) return { state: "not_answered", reason: r.in_reason };
-  return r.in_failed ? { state: "not_answered", reason: "run_failed" } : { state: null, reason: null };
+  return r.in_failed ? { state: "not_answered", reason: r.in_failed } : { state: null, reason: null };
 }
 
 /**
@@ -229,14 +240,14 @@ export async function listAgentEmail(
   const [t, i] = [agentMailThreads, agentMailItems];
   const waiting = sql`(select distinct w.thread_id from ${approvals} join ${i} w on w.run_id = ${approvals.runId}
     where ${approvals.orgId} = ${orgId} and ${approvals.agentId} = ${agentId} and ${approvals.status} = 'pending'
-      and w.agent_id = ${agentId} and w.thread_id is not null)`;
+      and w.agent_id = ${agentId} and w.direction = 'in' and w.thread_id is not null)`;
   const held = sql`(select distinct h.thread_id from ${i} h
     where h.agent_id = ${agentId} and h.direction = 'in' and h.state = 'held' and h.thread_id is not null)`;
   const newest = (direction: "in" | "out") => sql`(select n.thread_id, n.text from ${i} n
     where n.agent_id = ${agentId} and n.direction = ${direction} and n.state <> 'held' order by n.at desc limit ${EMAIL_SEARCH_TEXTS})`;
   // Read once: no index serves it, and the emails of a busy agent take seconds to read whole.
   const worded = sql`(select s.thread_id from (${newest("in")} union all ${newest("out")}) s where s.text ilike ${like})`;
-  const [found, counted, notice] = await Promise.all([
+  const [found, counted, notice, health] = await Promise.all([
     db.execute(sql`with waiting(id) as ${waiting}, held(id) as ${held}
       select ${t.id} as id, ${t.counterpartName} as name, ${t.counterpart} as address, ${t.subject} as subject,
         ${micros(t.lastAt)} as at,
@@ -250,7 +261,15 @@ export async function listAgentEmail(
       from ${t}
       left join lateral (select l.direction, l.state, l.reason, l.text from ${i} l where l.thread_id = ${t.id}
         order by l.at desc, l.id desc limit 1) last on true
-      left join lateral (select n.reason, (select r.status = 'failed' from agent_runs r where r.id = n.run_id) as failed
+      left join lateral (select n.reason, (select case r.status
+          when 'failed' then case r.error when 'sender_left' then r.error else 'run_failed' end
+          when 'done' then (select case a.status when 'expired' then 'expired' else 'not_sent' end from ${approvals} a
+            where a.org_id = r.org_id and a.agent_id = r.agent_id and a.run_id = r.id
+              and a.tool in ('mail_own_reply', 'mail_own_send')
+              and (a.status = 'expired' or (a.status = 'approved' and a.result->>'isError' = 'true'))
+              and not exists (select 1 from ${i} o where o.thread_id = n.thread_id and o.answers_id = n.id)
+            order by a.created_at desc limit 1) end
+          from agent_runs r where r.id = n.run_id) as failed
         from ${i} n where n.thread_id = ${t.id} and n.direction = 'in' order by n.at desc, n.id desc limit 1) newest_in on true
       where ${t.orgId} = ${orgId} and ${t.agentId} = ${agentId}
         ${query.filter === "waiting" ? sql`and ${t.id} in (select id from waiting)` : sql``}
@@ -268,6 +287,7 @@ export async function listAgentEmail(
       sql`select (select count(*) from ${waiting} x)::int as waiting, (select count(*) from ${held} x)::int as held`,
     ),
     noticeOf(db, agent),
+    agentEmailHealth(db, orgId),
   ]);
   const rows = rowsOf<ThreadRow>(found);
   const page = rows.slice(0, limit);
@@ -287,6 +307,7 @@ export async function listAgentEmail(
     counts: rowsOf<AgentEmailPage["counts"]>(counted)[0] ?? { waiting: 0, held: 0 },
     nextCursor: rows.length > limit && last ? encodeCursor([last.at, last.id]) : null,
     notice,
+    health,
   };
 }
 
@@ -345,6 +366,7 @@ export interface AgentEmailSettings {
   state: AgentEmailState;
   writers: AgentEmailWriters;
   writerRules: string[];
+  health: AgentEmailHealth;
 }
 
 export interface AgentEmailInput {
@@ -354,12 +376,13 @@ export interface AgentEmailInput {
 }
 
 /** `newAgents`: what an agent with no address yet gets when the sweep reaches it. */
-const settingsOf = (row: AgentAddress | null, newAgents: boolean): AgentEmailSettings => ({
+const settingsOf = (row: AgentAddress | null, newAgents: boolean, health: AgentEmailHealth): AgentEmailSettings => ({
   address: row?.address ?? null,
   enabled: row?.enabled ?? newAgents,
   state: stateOf(row ?? { enabled: newAgents, state: "creating" }),
   writers: row?.writers ?? "anyone",
   writerRules: row?.writerRules ?? [],
+  health,
 });
 
 const workspaceSettings = async (db: Executor, orgId: string) => {
@@ -385,7 +408,8 @@ const currentOf = async (db: Executor, orgId: string, agentId: string) =>
 
 const readSettings = async (db: Executor, orgId: string, agentId: string) => {
   const row = await currentOf(db, orgId, agentId);
-  return settingsOf(row, row ? row.enabled : (await workspaceSettings(db, orgId)).newAgents);
+  const newAgents = row ? row.enabled : (await workspaceSettings(db, orgId)).newAgents;
+  return settingsOf(row, newAgents, await agentEmailHealth(db, orgId));
 };
 
 export async function getAgentEmail(
@@ -495,6 +519,7 @@ export interface WorkspaceEmail {
   /** Whether a new agent's email starts on. */
   newAgents: boolean;
   agents: { agentId: string; address: string | null; enabled: boolean; state: AgentEmailState }[];
+  health: AgentEmailHealth;
 }
 
 export interface WorkspaceEmailInput {
@@ -534,9 +559,10 @@ export async function emailSwitches(db: Executor, orgId: string, agentIds: strin
 export async function getWorkspaceEmail(db: Database, actorId: string, orgId: string): Promise<WorkspaceEmail> {
   const membership = await requirePermission(db, actorId, orgId, "configure");
   const { domain } = requireAgentMail(orgId);
-  const [{ slug, own, newAgents }, rows] = await Promise.all([
+  const [{ slug, own, newAgents }, rows, health] = await Promise.all([
     workspaceSettings(db, orgId),
     addressedAgents(db, orgId, actorId, membership),
+    agentEmailHealth(db, orgId),
   ]);
   return {
     domain,
@@ -548,6 +574,7 @@ export async function getWorkspaceEmail(db: Database, actorId: string, orgId: st
       enabled: row?.enabled ?? newAgents,
       state: stateOf(row ?? { enabled: newAgents, state: "creating" }),
     })),
+    health,
   };
 }
 

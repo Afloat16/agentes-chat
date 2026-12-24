@@ -78,6 +78,8 @@ async function conversation(agentId: string) {
   return threadId;
 }
 
+const HEALTHY = { status: "ok", metric: null, rate: 0, limit: 0, sent: 0, resumesAt: null };
+
 describe("routes", () => {
   test("an agent's address where it is listed, its settings, its conversations and one of them", async () => {
     const { as, agentId, owner } = await world();
@@ -101,6 +103,7 @@ describe("routes", () => {
       state: "creating",
       writers: "anyone",
       writerRules: [],
+      health: HEALTHY,
     });
     const wrong = await as(settings, { method: "PATCH", json: { writers: "list", writerRules: ["nobody"] } });
     expect([wrong.status, code(wrong)]).toEqual([422, "agent_mail.rule"]);
@@ -130,6 +133,7 @@ describe("routes", () => {
       counts: { waiting: 0, held: 1 },
       nextCursor: null,
       notice: null,
+      health: HEALTHY,
     });
     const thread = await as(`/agents/${agentId}/email/threads/${threadId}`);
     expect((thread.body.items as { text: string | null }[]).map((i) => i.text)).toEqual([
@@ -149,7 +153,7 @@ describe("routes", () => {
     });
     expect(made.body.email).toEqual({ address: "ada@acme.agents.example.com", state: "off" });
     const email = await as("/email");
-    expect(email.body).toMatchObject({ domain: "agents.example.com", newAgents: true });
+    expect(email.body).toMatchObject({ domain: "agents.example.com", newAgents: true, health: HEALTHY });
     const off = await as("/email", { method: "PATCH", json: { newAgents: false, agentIds: "all", enabled: false } });
     expect(off.body).not.toHaveProperty("changed");
     expect(off.body.newAgents).toBe(false);

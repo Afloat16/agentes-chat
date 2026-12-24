@@ -8853,6 +8853,17 @@ export type NotificationKind =
   /** ADR 0297: a call ringing the person (resolved when the ring stops), and one they missed. Open the conversation. */
   | "call_incoming"
   | "call_missed"
+  /**
+   * ADR 0333: too many emails of the workspace's agents came back or were reported as spam, so none leaves for now (who
+   * configures the workspace). `latest.reason`: `bounce` or `complaint`; `latest.percent`: the share. Done once over.
+   */
+  | "mail_paused"
+  /**
+   * ADR 0333: the workspace's own email domain, `latest.title` (who configures the workspace). `latest.reason`:
+   * `broken`, its DNS records are gone and email from it waits; `given_up`, gone for 30 days, so the agents are back on
+   * the default addresses. Opens the workspace's email settings. Done once the domain works again or is removed.
+   */
+  | "mail_domain"
   | "thread_reply"
   | "dm"
   | "agent_reply"
@@ -11103,8 +11114,10 @@ export interface AgentEmailThread {
   state: "waiting" | "held" | "not_answered" | "failed" | null;
   /**
    * Why, as a code. `not_answered`: `automatic`, `not_allowed`, `unverified`, `archived`, `workspace_paused`,
-   * `audience`, `sending_paused`, `limit`, `run_failed`; `failed`: `bounced`, `failed` or the server's own; `held`: the
-   * mail service's word. One this build doesn't know reads as the state alone.
+   * `audience`, `sending_paused`, `undeliverable`, `limit`, `run_failed`, `sender_left` (the member who wrote is no
+   * member any more), `expired` (nobody approved its answer in time), `not_sent` (approved, and it could not go out any
+   * more); `failed`: `bounced`, `soft_bounce`, `suppressed`, `address_gone` or another of the server's;
+   * `held`: the mail service's word. One this build doesn't know reads as the state alone.
    */
   reason: string | null;
 }
