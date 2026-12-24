@@ -7637,6 +7637,7 @@
         "provider_timeout": "Sin respuesta de {{provider}} a tiempo. Pide de nuevo en un rato.",
         "provider_unreachable": "Falló la conexión de nuestro servidor con {{provider}}. Pide de nuevo en un rato.",
         "provider_said": "La respuesta de {{provider}}: {{detail}}",
+        "provider_said_small_context": "El servidor de modelos en {{provider}} le da a este modelo muy poco contexto para un agente. Aumenta ahí el tamaño del contexto (recomendamos al menos 32,000 tokens) o elige otro modelo.",
         "provider_too_many_tools": "{{provider}} rechazó la solicitud por demasiadas herramientas, incluso con las demás dejadas para la búsqueda. Desactiva las herramientas que este agente no necesita.",
         "canceled": "Alguien detuvo la tarea.",
         "interrupted": "Interrumpida por un reinicio del servidor.",

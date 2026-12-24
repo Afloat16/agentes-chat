@@ -7429,6 +7429,7 @@
         "provider_timeout": "Geen tijdig antwoord van {{provider}}. Vraag het over een poosje opnieuw.",
         "provider_unreachable": "De verbinding van onze server met {{provider}} is mislukt. Vraag het over een poosje opnieuw.",
         "provider_said": "Het antwoord van {{provider}}: {{detail}}",
+        "provider_said_small_context": "De modelserver op {{provider}} geeft dit model te weinig context voor een agent. Vergroot daar de contextgrootte (we raden minstens 32.000 tokens aan) of kies een ander model.",
         "provider_too_many_tools": "{{provider}} weigerde het verzoek om te veel tools, ook nadat de rest aan zoeken was overgelaten. Zet tools uit die deze agent niet nodig heeft.",
         "canceled": "Iemand heeft de taak gestopt.",
         "interrupted": "Onderbroken door een herstart van de server.",

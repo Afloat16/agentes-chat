@@ -7971,6 +7971,7 @@
         "provider_timeout": "Brak odpowiedzi od {{provider}} na czas. Poproś ponownie za chwilę.",
         "provider_unreachable": "Połączenie naszego serwera z {{provider}} się nie powiodło. Poproś ponownie za chwilę.",
         "provider_said": "Odpowiedź od {{provider}}: {{detail}}",
+        "provider_said_small_context": "Serwer modeli pod adresem {{provider}} daje temu modelowi za mało kontekstu dla agenta. Zwiększ tam rozmiar kontekstu (zalecamy co najmniej 32 000 tokenów) lub wybierz inny model.",
         "provider_too_many_tools": "{{provider}} odrzucił żądanie z powodu zbyt wielu narzędzi, nawet po pozostawieniu reszty wyszukiwaniu. Wyłącz narzędzia, których ten agent nie potrzebuje.",
         "canceled": "Ktoś zatrzymał zadanie.",
         "interrupted": "Przerwane przez restart serwera.",

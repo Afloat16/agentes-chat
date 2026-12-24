@@ -7401,6 +7401,7 @@
         "provider_timeout": "Keine rechtzeitige Antwort von {{provider}}. Frag gleich noch einmal.",
         "provider_unreachable": "Die Verbindung von unserem Server zu {{provider}} ist fehlgeschlagen. Frag gleich noch einmal.",
         "provider_said": "Die Antwort von {{provider}}: {{detail}}",
+        "provider_said_small_context": "Der Modellserver unter {{provider}} gibt diesem Modell zu wenig Kontext für einen Agenten. Erhöhe dort die Kontextgröße (wir empfehlen mindestens 32.000 Token) oder wähle ein anderes Modell.",
         "provider_too_many_tools": "{{provider}} hat die Anfrage wegen zu vieler Tools abgelehnt, auch nachdem die übrigen der Suche überlassen wurden. Schalte Tools ab, die dieser Agent nicht braucht.",
         "canceled": "Jemand hat die Aufgabe gestoppt.",
         "interrupted": "Durch einen Neustart des Servers unterbrochen.",

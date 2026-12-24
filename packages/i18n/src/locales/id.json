@@ -7120,6 +7120,7 @@
         "provider_timeout": "Tidak ada jawaban dari {{provider}} tepat waktu. Minta lagi sebentar lagi.",
         "provider_unreachable": "Koneksi dari server kami ke {{provider}} gagal. Minta lagi sebentar lagi.",
         "provider_said": "Jawaban dari {{provider}}: {{detail}}",
+        "provider_said_small_context": "Server model di {{provider}} memberi model ini konteks yang terlalu kecil untuk agen. Perbesar ukuran konteksnya di sana (kami sarankan minimal 32.000 token) atau pilih model lain.",
         "provider_too_many_tools": "{{provider}} menolak permintaan karena terlalu banyak alat, bahkan setelah sisanya diserahkan ke pencarian. Matikan alat yang tidak dibutuhkan agen ini.",
         "canceled": "Seseorang menghentikan tugas.",
         "interrupted": "Terputus karena server dimulai ulang.",

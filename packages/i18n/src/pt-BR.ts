@@ -8071,6 +8071,8 @@ export const ptBR = {
         provider_timeout: "Sem resposta de {{provider}} a tempo. Peça de novo daqui a pouco.",
         provider_unreachable: "A conexão do nosso servidor com {{provider}} falhou. Peça de novo daqui a pouco.",
         provider_said: "A resposta de {{provider}}: {{detail}}",
+        provider_said_small_context:
+          "O servidor de modelos em {{provider}} dá a este modelo pouco contexto para um agente. Aumente o tamanho do contexto lá (recomendamos pelo menos 32.000 tokens) ou escolha outro modelo.",
         provider_too_many_tools:
           "{{provider}} recusou o pedido por ferramentas demais, mesmo com as extras deixadas para busca. Desligue as ferramentas de que este agente não precisa.",
         canceled: "Alguém parou a tarefa.",

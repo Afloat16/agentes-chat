@@ -95,10 +95,12 @@ export function FilesTextOnlyFix({ message: m }: { message: Message }) {
 export function FailureActions({
   failedAgent,
   code,
+  params,
   runId,
 }: {
   failedAgent: string;
   code: string | undefined;
+  params?: Record<string, unknown>;
   runId: string | undefined;
 }) {
   const { t } = useRowEnv();
@@ -106,11 +108,15 @@ export function FailureActions({
   const meId = useRowMeId();
   const dir = useRowDirectory();
   const held = usePlanHold(orgId, org) !== null;
-  const fix = failedRunFix(code, {
-    keys: can(org, "manage_credentials") && !held,
-    admin: managesAgent(dir.agentById.get(failedAgent)),
-    owner: ownsIn(dir.memberById, meId, dir.agentById.get(failedAgent)),
-  });
+  const fix = failedRunFix(
+    code,
+    {
+      keys: can(org, "manage_credentials") && !held,
+      admin: managesAgent(dir.agentById.get(failedAgent)),
+      owner: ownsIn(dir.memberById, meId, dir.agentById.get(failedAgent)),
+    },
+    params,
+  );
   return (
     <>
       {fix ? (
@@ -277,7 +283,12 @@ export const AgentReceiptLine = memo(function AgentReceiptLine({
         />
       ) : null}
       {failedAgent ? (
-        <FailureActions failedAgent={failedAgent} code={failure?.code} runId={receipt?.runOf?.[failedAgent]} />
+        <FailureActions
+          failedAgent={failedAgent}
+          code={failure?.code}
+          params={failure?.params}
+          runId={receipt?.runOf?.[failedAgent]}
+        />
       ) : null}
       {mine && !held && receipt?.noAi && receipt.server?.kept ? <KeptAnswer messageId={m.id} /> : null}
     </Animated.View>

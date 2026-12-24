@@ -219,7 +219,10 @@ export function ActivityTab() {
   const days = groupByDay(visible);
   // Another model or account, opened in place on "Quem pensa", beside the newest run that failed for want of one.
   const fixOf = (r: Run) => {
-    const fix = r.status === "failed" ? failedRunFix(r.errorCode, { keys: false, admin: true, owner: true }) : null;
+    const fix =
+      r.status === "failed"
+        ? failedRunFix(r.errorCode, { keys: false, admin: true, owner: true }, r.errorParams)
+        : null;
     return fix === "changeModel" ? (can("model") ? fix : null) : fix === "changeAccount" && can("brain") ? fix : null;
   };
   const fixRun = list.find(fixOf);

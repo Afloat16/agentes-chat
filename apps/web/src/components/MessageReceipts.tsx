@@ -528,7 +528,7 @@ function FailureWords({
   const failedAgent = agents.length === 1 ? agents[0] : undefined;
   const failedRun = failedAgent ? receipt?.runOf?.[failedAgent] : undefined;
   const failure = failedAgent ? receipt?.failures?.[failedAgent] : undefined;
-  const fixes = useFailedRunFix(failure?.code, failedAgent) !== null;
+  const fixes = useFailedRunFix(failure?.code, failedAgent, failure?.params) !== null;
   const reports = useProblemReports();
   if (!actions) return null;
   const failed = failedAgent
@@ -561,7 +561,12 @@ function FailureWords({
       )}
       {failedAgent && fixes && (
         <ReceiptAction>
-          <FailedRunFix code={failure?.code} agentId={failedAgent} className="ac-receipt__action" />
+          <FailedRunFix
+            code={failure?.code}
+            params={failure?.params}
+            agentId={failedAgent}
+            className="ac-receipt__action"
+          />
         </ReceiptAction>
       )}
       {/* Only who asked: anyone else's click would be refused (`run.answer_forbidden`). */}

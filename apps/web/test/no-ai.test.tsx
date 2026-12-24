@@ -1941,6 +1941,24 @@ describe("Tentar de novo under my message an agent couldn't answer", () => {
     expect(fix.getAttribute("href")).toContain("brain=model");
   });
 
+  test("a model server with too little context: the way out on the line, with Change model and Try again", async () => {
+    const state = seedState({ aiStatus: aiStatus(true) });
+    const message = failed();
+    message.receipts?.handled.splice(0, 1, {
+      agentId: ADA_ID,
+      runId: "r-failed",
+      status: "failed",
+      errorCode: "run.provider_said",
+      errorParams: { provider: "127.0.0.1:8080", detail: "x", why: "small_context" },
+    });
+    state.messages.push(message);
+    await open(state);
+    const receipt = receiptOf("resume o canal");
+    expect(receipt.textContent).toContain("pelo menos 32.000 tokens");
+    expect(within(receipt).getByRole("link", { name: "Trocar modelo" })).toBeTruthy();
+    expect(within(receipt).getByRole("button", { name: "Tentar de novo" })).toBeTruthy();
+  });
+
   test("failing while I watch, it is said once: on the line under my message, never in a row of its own", async () => {
     const state = seedState({ aiStatus: aiStatus(true) });
     const message = failed();

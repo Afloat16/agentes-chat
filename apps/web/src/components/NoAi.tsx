@@ -560,18 +560,26 @@ function PlanLineCard({
 }
 
 /** The one fix for a failed run that this person can make (`failedRunFix`): null when there is none for them. */
-export function useFailedRunFix(code: string | undefined, agentId: string | undefined) {
+export function useFailedRunFix(
+  code: string | undefined,
+  agentId: string | undefined,
+  params?: Record<string, unknown>,
+) {
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const connect = useConnectAi();
   const held = usePlanHold() !== null;
   const agent = agentId ? dir.agentById.get(agentId) : undefined;
   const fix = agentId
-    ? failedRunFix(code, {
-        keys: can(org, "manage_credentials") && !held,
-        admin: managesAgent(agent),
-        owner: ownsAgentMe(agent, me.user.id),
-      })
+    ? failedRunFix(
+        code,
+        {
+          keys: can(org, "manage_credentials") && !held,
+          admin: managesAgent(agent),
+          owner: ownsAgentMe(agent, me.user.id),
+        },
+        params,
+      )
     : null;
   return fix === "useKey" && !connect ? null : fix;
 }
@@ -583,10 +591,12 @@ export function useFailedRunFix(code: string | undefined, agentId: string | unde
  */
 export function FailedRunFix({
   code,
+  params,
   agentId,
   className,
 }: {
   code: string | undefined;
+  params?: Record<string, unknown>;
   agentId: string;
   className?: string;
 }) {
@@ -594,7 +604,7 @@ export function FailedRunFix({
   const { org } = useOrg();
   const connect = useConnectAi();
   const brainOf = useAgentBrainOpener();
-  const fix = useFailedRunFix(code, agentId);
+  const fix = useFailedRunFix(code, agentId, params);
   if (fix === "useKey" && connect) {
     const open = brainOf(agentId, "key") ?? (() => connect.open({ account: true, start: "key", agentIds: [agentId] }));
     return className ? (

@@ -1606,8 +1606,10 @@ export const planLinkOf = (failure: { code?: string | null; params?: Record<stri
 export function failedRunFix(
   code: string | null | undefined,
   who: { keys: boolean; admin: boolean; owner: boolean },
+  params?: Record<string, unknown>,
 ): "useKey" | "changeModel" | "changeAccount" | "chooseTools" | null {
-  if (CHANGE_MODEL_FAILURES.has(code ?? "")) return who.admin || who.owner ? "changeModel" : null;
+  if (CHANGE_MODEL_FAILURES.has(code ?? "") || params?.why === "small_context")
+    return who.admin || who.owner ? "changeModel" : null;
   // Its AI refused even the tools left after the rest moved behind tool search: fewer connectors or tools fix it.
   if (code === "run.provider_too_many_tools") return who.admin || who.owner ? "chooseTools" : null;
   if (code === "run.account_missing" || code === "run.plan_not_shared" || code === PLAN_NO_ACCESS)
@@ -1626,9 +1628,10 @@ export function runErrorText(t: TFunction, code: string | null | undefined, para
   const key = code?.replace(/^run\./, "");
   if (!key || key === "failed") return null;
   const say = t as unknown as (key: string, options: Record<string, unknown>) => string;
-  // `no_ai` with why it had nothing to think with, where that has a line of its own (a guard's stop is no missing AI).
-  const why = key === "no_ai" && typeof params?.why === "string" ? params.why : "";
-  const own = why ? say(`agentPage.activity.errors.no_ai_${why}`, { ...params, defaultValue: "" }) : "";
+  // `no_ai` with why it had nothing to think with, where that has a line of its own (a guard's stop is no missing AI);
+  // `provider_said` with the cause its words name.
+  const why = typeof params?.why === "string" ? params.why : "";
+  const own = why ? say(`agentPage.activity.errors.${key}_${why}`, { ...params, defaultValue: "" }) : "";
   return own || say(`agentPage.activity.errors.${key}`, { ...params, defaultValue: "" }) || null;
 }
 

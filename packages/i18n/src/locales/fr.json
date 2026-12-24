@@ -7674,6 +7674,7 @@
         "provider_timeout": "Pas de réponse de {{provider}} à temps. Redemandez dans un moment.",
         "provider_unreachable": "La connexion de notre serveur à {{provider}} a échoué. Redemandez dans un moment.",
         "provider_said": "La réponse de {{provider}} : {{detail}}",
+        "provider_said_small_context": "Le serveur de modèles à {{provider}} donne à ce modèle trop peu de contexte pour un agent. Augmentez-y la taille du contexte (nous recommandons au moins 32 000 tokens) ou choisissez un autre modèle.",
         "provider_too_many_tools": "{{provider}} a refusé la requête pour trop d'outils, même avec les autres laissés à la recherche. Désactive les outils dont cet agent n'a pas besoin.",
         "canceled": "Quelqu'un a arrêté la tâche.",
         "interrupted": "Interrompue par un redémarrage du serveur.",

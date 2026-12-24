@@ -7131,6 +7131,7 @@
         "provider_timeout": "{{provider}} 没有及时响应。请稍后再提一次。",
         "provider_unreachable": "我们的服务器连接 {{provider}} 失败。请稍后再提一次。",
         "provider_said": "{{provider}} 的回复：{{detail}}",
+        "provider_said_small_context": "{{provider}} 上的模型服务器给这个模型的上下文太小，不够智能体使用。请在该服务器上调大上下文大小（建议至少 32,000 个 token），或选择其他模型。",
         "provider_too_many_tools": "{{provider}} 因工具过多拒绝了请求，即使其余工具已留给搜索也是如此。请关闭这个智能体用不到的工具。",
         "canceled": "有人停止了这项任务。",
         "interrupted": "因服务器重启而中断。",
