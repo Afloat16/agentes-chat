@@ -1017,6 +1017,39 @@ describe("a runner that dies mid-request (brain turns never stay working)", () =
     });
     expect(await alive).toMatchObject({ final: { type: "done" } });
   });
+
+  test("a turn taken over goes on with the token it began with: its long tool keeps the new ask alive", async () => {
+    f = await setup({ machines: true });
+    const hub = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-i", brainIdleMs: 200 });
+    hubs.push(hub);
+    const paired = await pair();
+    const runner = fakeRunner(hub);
+    await runner.hello(paired.token);
+    const runId = crypto.randomUUID();
+    const taken = hub.call(paired.machineId, { ...brainTurn(runId), reattach: true });
+    await Bun.sleep(5);
+    const req = [...runner.sent].reverse().find((s) => s.type === "request" && s.op === "brain.turn") as Request;
+    // Only the bridge's own polls, for twice the idle window.
+    for (let i = 0; i < 7; i++) {
+      await Bun.sleep(60);
+      await runner.frame({
+        type: "mcp.call",
+        callId: `c${i}`,
+        taskId: runId,
+        tool: "x",
+        args: {},
+        token: `agr_${"o".repeat(43)}`,
+      });
+    }
+    expect(runner.sent.some((s) => s.type === "cancel")).toBe(false);
+    await runner.frame({
+      type: "result",
+      id: req.id,
+      ok: true,
+      data: { runId, final: { type: "done", text: "ok" } },
+    });
+    expect(await taken).toMatchObject({ final: { type: "done" } });
+  });
 });
 
 // Connecting a computer (the device-code flow) is covered in desktop.test.ts.

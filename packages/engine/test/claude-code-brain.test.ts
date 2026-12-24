@@ -544,6 +544,54 @@ describe("a turn whose computer dropped mid-way (HELD_TURN_PROTOCOL)", () => {
     expect(calls.map((r) => (r as { reattach?: boolean }).reattach === true)).toEqual([false, true]);
   });
 
+  /** A hub on a computer where the run's turn already runs (`held`), started by a worker that is gone. */
+  function takingHub(pubsub: PubSub, held: boolean) {
+    const calls: MachineRequest[] = [];
+    const hub = {
+      // Nothing about starting a turn is asked of it: its CLI reads as signed out.
+      status: async () => status({ protocol: HELD_TURN_PROTOCOL, executors: {} }),
+      call: async (_machineId: string, request: MachineRequest) => {
+        calls.push(request);
+        if (!held) throw new MachineRequestError("not_found", "The turn stopped on the computer");
+        const runId = (request as { runId: string }).runId;
+        const final = { type: "done", text: "Done.", session: { id: SESSION } } as const;
+        await pubsub.publish(brainTopic(runId), { type: "brain.event", machineId: MACHINE, event: final });
+        await pubsub.publish(brainTopic(runId), { type: "brain.done", machineId: MACHINE });
+        return { runId, final } as never;
+      },
+    };
+    let prepared = 0;
+    const brain = createClaudeCodeBrain({
+      hub,
+      pubsub,
+      agentScope: async (t) => ({ id: t.agentId, handle: "dev" }),
+      prepare: async () => {
+        prepared++;
+        return null;
+      },
+      finalGraceMs: 20,
+      heldTurnWaitMs: 2_000,
+    });
+    return { brain, calls, prepared: () => prepared };
+  }
+
+  test("a turn another worker started (`reattach`): the first ask takes it over, with nothing prepared", async () => {
+    const pubsub = createMemoryPubSub();
+    const { brain, calls, prepared } = takingHub(pubsub, true);
+    const events = await collect(brain.run({ ...turn(), reattach: true }, io()));
+    expect(events.at(-1)).toEqual(expect.objectContaining({ type: "done", text: "Done." }));
+    expect(calls.map((r) => (r as { reattach?: unknown }).reattach)).toEqual([true]);
+    expect(prepared()).toBe(0);
+  });
+
+  test("a turn to take over that isn't there any more is `turn_gone`, never started again here", async () => {
+    const pubsub = createMemoryPubSub();
+    const { brain, calls } = takingHub(pubsub, false);
+    const events = await collect(brain.run({ ...turn(), reattach: true }, io()));
+    expect(events).toEqual([expect.objectContaining({ type: "error", code: "turn_gone", retryable: false })]);
+    expect(calls).toHaveLength(1);
+  });
+
   test("the runner no longer has it, an older runner, or a computer not back in time: the drop stands", async () => {
     for (const opts of [
       { held: false },

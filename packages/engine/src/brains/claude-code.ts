@@ -418,28 +418,40 @@ export const HELD_TURN_WAIT_MS = 90_000;
 /** Drops one turn rides through: a computer that keeps dropping is left to the engine's own wait. */
 const HELD_TURN_DROPS = 3;
 
+/** The computer no longer runs the turn it was asked to hand over (`BrainTurn.reattach`): it ended or stopped there. */
+export class TurnGoneError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TurnGoneError";
+  }
+}
+
 /**
  * `brain.turn` through short drops (`HELD_TURN_PROTOCOL`): the runner keeps the turn running when the link drops, so
  * the turn waits for the computer (`computerBackSoon`; the run stays `running`) and takes the rest of the same turn
  * over (`reattach`) instead of failing it and starting it again. A runner that no longer has it (it restarted) answers
  * `not_found`, and the first drop stands: the engine's wait for the computer goes on from there.
+ * `reattach`: the turn already runs there, started by a worker that is gone, so the first ask takes it over too; not
+ * there any more, `TurnGoneError`.
  */
 export async function callTurnThroughDrops(
   hub: Pick<MachineCaller, "call" | "status" | "wake">,
   machineId: string,
   request: BrainTurnRequest & { agent?: AgentScope },
-  options: MachineCallOptions & { waitMs?: number } = {},
+  options: MachineCallOptions & { waitMs?: number; reattach?: boolean } = {},
 ): Promise<MachineReplies["brain.turn"]> {
-  const { waitMs = HELD_TURN_WAIT_MS, ...call } = options;
+  const { waitMs = HELD_TURN_WAIT_MS, reattach = false, ...call } = options;
   let dropped: unknown = null;
   for (let drops = 0; ; drops++) {
     try {
       return await hub.call<"brain.turn">(
         machineId,
-        { op: "brain.turn", ...request, ...(dropped ? { reattach: true } : {}) },
+        { op: "brain.turn", ...request, ...(dropped || reattach ? { reattach: true } : {}) },
         call,
       );
     } catch (error) {
+      if (reattach && !dropped && error instanceof MachineRequestError && error.code === "not_found")
+        throw new TurnGoneError(error.message);
       if (!(error instanceof MachineDroppedError) || drops >= HELD_TURN_DROPS) throw dropped ?? error;
       dropped ??= error;
       const canceled = () => call.signal?.aborted === true;
@@ -489,6 +501,7 @@ export function claudeCodeCallError(error: unknown): BrainEvent {
   }
   if (error instanceof MachineOfflineError) return err("machine_offline", error.message, true);
   if (error instanceof MachinePausedError) return err("machine_paused", error.message, true);
+  if (error instanceof TurnGoneError) return err("turn_gone", error.message, false);
   const busy = busyRefusal(error);
   if (busy) return busy;
   if (error instanceof MachineRequestError) {
@@ -649,7 +662,8 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
         return;
       }
       const status = await deps.hub.status(session.machineId).catch(() => null);
-      const unavailable = claudeCodeAvailability(status, turn.account);
+      // A turn that already runs there is only taken over: nothing about starting one can refuse it.
+      const unavailable = turn.reattach ? null : claudeCodeAvailability(status, turn.account);
       if (unavailable) {
         yield unavailable;
         return;
@@ -697,14 +711,16 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
           );
           return;
         }
-        const prepared = held.locked ? null : (turn.code ?? deps.prepare?.(turn, io.signal))?.catch(() => null);
+        const prepared =
+          held.locked || turn.reattach ? null : (turn.code ?? deps.prepare?.(turn, io.signal))?.catch(() => null);
         const code = prepared ? await inPhase(io, "code", prepared) : null;
         // A `plan` turn, and a locked one on a runner before `FILES_TURN_PROTOCOL`, load none of the owner's servers,
         // so no Vault key is released for them. After `prepare`: a Vault key sealed here opens on the computer within
         // two minutes.
-        const own: OwnMcpFields = !held.ownMcp
-          ? {}
-          : ((await deps.ownMcp?.(turn, agent, false, io.signal).catch(() => ({}))) ?? {});
+        const own: OwnMcpFields =
+          !held.ownMcp || turn.reattach
+            ? {}
+            : ((await deps.ownMcp?.(turn, agent, false, io.signal).catch(() => ({}))) ?? {});
         const start = [code?.start, own.withheld?.length ? ownMcpMissingNote(own.withheld) : ""].filter(Boolean);
         // A runner that takes the conversation apart reads it at the start of the session: the system text stays the
         // agent's, the same in each of its conversations (and its cached prefix with it).
@@ -740,6 +756,7 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
             signal: io.signal,
             ...(deps.timeoutMs ? { timeoutMs: deps.timeoutMs } : {}),
             ...(deps.heldTurnWaitMs !== undefined ? { waitMs: deps.heldTurnWaitMs } : {}),
+            ...(turn.reattach ? { reattach: true } : {}),
           },
         ).then(
           (reply) => {

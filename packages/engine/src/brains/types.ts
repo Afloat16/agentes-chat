@@ -213,6 +213,11 @@ export interface BrainTurn {
    * starting one (`prepareAgentCode`).
    */
   code?: Promise<CodeSetup | null>;
+  /**
+   * Computer brains: the run's turn already runs on `session`'s computer, started by a worker that is gone
+   * (`Transcript.reattach`): it is taken over there, never started. Not there any more, the turn ends in `turn_gone`.
+   */
+  reattach?: true;
 }
 
 export interface ToolResult {

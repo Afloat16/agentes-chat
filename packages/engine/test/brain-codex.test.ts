@@ -519,6 +519,47 @@ test("a runner before CODEX_FOLDER_PROTOCOL: the turn stays in the agent's folde
   });
 });
 
+test("Codex and the rest: a turn another worker started is taken over at the first ask; not there, `TurnGoneError`", async () => {
+  const pubsub = createMemoryPubSub();
+  const runId = turn().runId;
+  const calls: MachineRequest[] = [];
+  let held = true;
+  const hub = {
+    status: async () => ({ online: true, protocol: HELD_TURN_PROTOCOL, lastSeenAt: new Date().toISOString() }) as never,
+    call: async (_machineId: string, request: MachineRequest) => {
+      calls.push(request);
+      if (!held) throw new MachineRequestError("not_found", "The turn stopped on the computer");
+      await pubsub.publish(brainTopic(runId), {
+        type: "brain.event",
+        machineId: "m1",
+        event: { type: "done", text: "Done." },
+      });
+      await pubsub.publish(brainTopic(runId), { type: "brain.done", machineId: "m1" });
+      return { runId, final: { type: "done", text: "Done." } } as never;
+    },
+  };
+  const events: unknown[] = [];
+  const take = () =>
+    hubBrainLink({ hub, pubsub, finalGraceMs: 20, heldTurnWaitMs: 2_000 }).turn(
+      "m1",
+      {
+        runId,
+        kind: "codex",
+        session: { id: SESSION, resume: true },
+        cwd: "",
+        system: "",
+        prompt: "hi",
+        mcp: { token: "t" },
+      },
+      { signal: new AbortController().signal, onEvent: (e) => events.push(e), reattach: true },
+    );
+  await take();
+  expect(events.at(-1)).toEqual(expect.objectContaining({ type: "done", text: "Done." }));
+  held = false;
+  expect(await take().catch((e: unknown) => (e as Error).name)).toBe("TurnGoneError");
+  expect(calls.map((r) => (r as { reattach?: unknown }).reattach)).toEqual([true, true]);
+});
+
 test("Codex, Antigravity and the rest: a turn the link cut mid-way is taken over on the computer, not failed", async () => {
   const pubsub = createMemoryPubSub();
   const runId = turn().runId;

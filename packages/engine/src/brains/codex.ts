@@ -39,6 +39,7 @@ import {
   earlierTurnsEnd,
   speedFields,
   steerOnMachine,
+  TurnGoneError,
 } from "./claude-code";
 import { noteModelRefusal, skipRefusedModel, withFailureCause } from "./failure-causes";
 import { inPhase } from "./phase";
@@ -141,11 +142,14 @@ export interface ComputerBrainLink {
       };
     } | null;
   } | null>;
-  /** Sends `brain.turn` and calls `onEvent` per `brain.event`; resolves on `brain.done`. */
+  /**
+   * Sends `brain.turn` and calls `onEvent` per `brain.event`; resolves on `brain.done`. `reattach`: the run's turn
+   * already runs there and is taken over (`BrainTurn.reattach`), else `TurnGoneError`.
+   */
   turn(
     machineId: string,
     request: BrainTurnRequest & { agent?: AgentScope },
-    options: { signal: AbortSignal; onEvent: (event: BrainEvent) => void },
+    options: { signal: AbortSignal; onEvent: (event: BrainEvent) => void; reattach?: boolean },
   ): Promise<void>;
   /**
    * Protocol 15: messages for the turn of `runId` in progress (`brain.steer`).
@@ -356,7 +360,8 @@ export class CodexBrain implements Brain {
     }
     const tools = status.access?.tools;
     const toolOn = tools && (this.kind === "codex" ? tools.codex : (tools[this.kind] ?? tools.codex));
-    if (tools ? toolOn !== true : !status.execAllowed) {
+    // A turn that already runs there (`reattach`) is only taken over: nothing about starting one can refuse it.
+    if (!turn.reattach && (tools ? toolOn !== true : !status.execAllowed)) {
       yield tools
         ? {
             type: "error",
@@ -405,25 +410,25 @@ export class CodexBrain implements Brain {
       return;
     }
     // Its runner fetches the pinned CLI itself (ADR 0228 §6): not there yet is no reason to refuse the turn.
-    const missing = fetchesCli(status, this.kind) ? null : this.cli.check(status.executors);
+    const missing = turn.reattach || fetchesCli(status, this.kind) ? null : this.cli.check(status.executors);
     if (missing) {
       yield missing;
       return;
     }
     // At a version agentes.chat holds back (`CLI_FLOORS`): it waits for an update there instead of failing there.
-    const old = cliOutdated(status, this.kind, name);
+    const old = turn.reattach ? null : cliOutdated(status, this.kind, name);
     if (old) {
       yield { type: "error", code: old.code, message: old.message, retryable: true };
       return;
     }
-    const account = accountUnavailable(status, turn.account, this.kind);
+    const account = turn.reattach ? null : accountUnavailable(status, turn.account, this.kind);
     if (account) {
       yield { type: "error", code: account.code, message: account.message, retryable: true };
       return;
     }
     // OpenCode with no account on a computer nobody connected: its free tier, never a key the computer holds.
     const freeTier = this.kind === "opencode" && !turn.account && status.pairedByUserId === null;
-    if (freeTier && turn.model && !turn.model.startsWith("opencode/")) {
+    if (freeTier && !turn.reattach && turn.model && !turn.model.startsWith("opencode/")) {
       yield {
         type: "error",
         code: "not_logged_in",
@@ -460,7 +465,10 @@ export class CodexBrain implements Brain {
     // An older runner never finds the agent's checkouts from a Codex turn: it stays in the agent's folder, and in
     // its session, instead of being refused there.
     const checkouts = status.protocol === undefined || status.protocol >= CODEX_FOLDER_PROTOCOL;
-    const prepared = checkouts && !chat ? (turn.code ?? this.deps.prepare?.(turn, io.signal))?.catch(() => null) : null;
+    const prepared =
+      checkouts && !chat && !turn.reattach
+        ? (turn.code ?? this.deps.prepare?.(turn, io.signal))?.catch(() => null)
+        : null;
     const [mcp, agent, code] = await Promise.all([
       this.deps.mcp(turn),
       this.deps.agent?.(turn),
@@ -506,6 +514,7 @@ export class CodexBrain implements Brain {
       .turn(session.machineId, request, {
         signal: io.signal,
         onEvent: (event) => events.push(event),
+        ...(turn.reattach ? { reattach: true } : {}),
       })
       .catch((error: unknown) => {
         state.failure = error ?? new Error("agentes.chat on the computer failed");
@@ -546,6 +555,8 @@ export class CodexBrain implements Brain {
     if (ended) return;
     if (io.signal.aborted) {
       yield { type: "error", code: "canceled", message: "The turn was canceled." };
+    } else if (state.failure instanceof TurnGoneError) {
+      yield { type: "error", code: "turn_gone", message: state.failure.message, retryable: false };
     } else if (state.failure instanceof MachineOfflineError) {
       // The computer dropped mid-turn: the engine waits for it and resumes the turn there.
       yield {
@@ -654,6 +665,7 @@ export function hubBrainLink(deps: {
           signal: options.signal,
           ...(deps.timeoutMs ? { timeoutMs: deps.timeoutMs } : {}),
           ...(deps.heldTurnWaitMs !== undefined ? { waitMs: deps.heldTurnWaitMs } : {}),
+          ...(options.reattach ? { reattach: true } : {}),
         });
         if (!streamEnded) {
           await new Promise<void>((resolve) => {

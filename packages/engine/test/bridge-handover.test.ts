@@ -165,20 +165,27 @@ const pair = () =>
   pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "Build box", ...RUNNER, exec: true });
 
 /** `hub` asks for a turn whose tools use `token`; back once the runner has it. */
-async function turnFrom(hub: MachineHub, machineId: string, runner: Bridge, token = TOKEN) {
+async function turnFrom(
+  hub: MachineHub,
+  machineId: string,
+  runner: Bridge,
+  token = TOKEN,
+  { runId = crypto.randomUUID() as string, reattach = false } = {},
+) {
   const asked = () => runner.sent.filter((s) => s.type === "request" && s.op === "brain.turn").length;
   const before = asked();
   turns.push(
     hub
       .call(machineId, {
         op: "brain.turn",
-        runId: crypto.randomUUID(),
+        runId,
         kind: "claude_code",
         session: { id: crypto.randomUUID(), resume: true },
         cwd: "",
         system: "",
         prompt: "hi",
         mcp: { token },
+        ...(reattach ? { reattach } : {}),
       })
       .catch(() => undefined),
   );
@@ -186,6 +193,22 @@ async function turnFrom(hub: MachineHub, machineId: string, runner: Bridge, toke
 }
 
 describe("a turn's tools are served by the process running it (ADR 0032)", () => {
+  test("a turn taken over from a worker that is gone: the new worker serves the calls it makes with its first token", async () => {
+    f = await setup({ machines: true });
+    const seen: string[] = [];
+    const socket = hubOn("socket", served("socket", seen));
+    const gone = hubOn("gone", served("gone", seen));
+    const next = hubOn("next", served("next", seen));
+    const paired = await pair();
+    const runner = bridge(socket);
+    await runner.hello(paired.token);
+    await turnFrom(gone, paired.machineId, runner, TOKEN, { runId: "run" });
+    await runner.call("before");
+    await turnFrom(next, paired.machineId, runner, `agr_${"n".repeat(43)}`, { runId: "run", reattach: true });
+    await runner.call("after");
+    expect(seen).toEqual(["gone:before", "next:after"]);
+  });
+
   test("its lists and calls go through the real tools there; the socket's process spends a statement or none", async () => {
     const gh = fakeGithub();
     f = await setup({ machines: true, toolSources: [gh.source], reply: () => ({ chunks: ["ok"] }) });
