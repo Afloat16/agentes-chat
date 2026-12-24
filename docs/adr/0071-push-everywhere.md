@@ -189,3 +189,24 @@ of the bakery and of the studio read the same.
    showed an initial until it was opened. Once a day, and when the list of workspaces changes, the app also reads the
    agents and people of the others, on every account and server signed in to, and saves their faces. It starts as soon as
    notifications are allowed, not at the launch after.
+
+## Amendment (2026-12-23): an agent's @mention of a person means "I need you"
+
+An @mention rings a phone, adds an inbox row and turns the badge red. Agents were told when to @mention another agent and
+never when to @mention a person, and a routine's note to its own agent rang whoever it named. The rules, in order:
+
+1. A person's own @mention always rings.
+2. Questions, approvals, secret requests, screen hand-overs, reminders and `send_dm` ring through their own flows.
+3. An agent's note to itself (`meta.notice`) rings nobody: it is stored without its handles (`forPeople`), a routine's
+   (`routine_handoff`) too now, while the agent still reads them in `notice.text`. The apps don't count such a note as a
+   mention of its reader (`mentionsReader`).
+4. A person's handle an agent writes with its accents (`@João` for `@joao`) is that person's mention (`mentionsByName`).
+   As written it mentioned nobody, or whoever holds the letters before the accent.
+5. Any other @mention by an agent rings. The server never judges the text, so doubt rings.
+6. Agents are told that the @ means "I need you" (`context.ts`, `hand_off`): what the person must decide or do, a problem
+   they must know of, news they asked for, and work that waits on them whoever asked how it is going. A status that waits
+   on nobody and a credit take their plain name. A routine reads the handles of who spoke where it reports.
+
+No model judges a mention. A missed request costs far more than one ping too many, and a judge would silence some, delay
+the ping and take back a red number already shown. `eval/behavior-cases.json` (`person-mention-*`) checks both sides of
+rule 6; every case that needs the person must reach her in every run before those words change.

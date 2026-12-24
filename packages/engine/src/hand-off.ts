@@ -17,12 +17,14 @@ import {
   unreachedNote,
   unreachedPeople,
 } from "./messages";
+import { fold } from "./names-in";
 import { runReadOutsideById } from "./outside";
 import { holdPastedError } from "./pasted-errors";
 import { locksTurn } from "./right-hand";
 import type { RoutineBrief } from "./routine-brief";
 import { commitScriptReport, lockScriptDelivery } from "./routine-scripts/guards";
 import { personCanPost } from "./routine-state";
+import { forPeople } from "./run-resume";
 import { type AgentRun, addRunStep } from "./runs";
 import { localDateTimeOf } from "./schedule-reader";
 import { enqueueIndex } from "./search";
@@ -170,7 +172,7 @@ export async function deliverRoutineReport(
     // nothing unread (a routine's repeats were most of a busy channel's noise). One that mentions someone is meant to
     // reach them: a message of its own.
     const today =
-      input.gif || parseMentionHandles(text).length > 0
+      input.gif || parseMentionHandles(fold(text)).length > 0
         ? null
         : await postOfToday(tx, { orgId: run.orgId, agentId: run.agentId, brief, adding: text.length });
     if (today) {
@@ -237,6 +239,8 @@ export async function deliverRoutineReport(
     hop: 0,
     stretchId: null,
     readOutside: relays,
+    // No `from`: the apps show it under the routine's own line.
+    body: forPeople({ kind: "routine_handoff", text }),
     notice: {
       kind: "routine_handoff",
       text,
@@ -672,12 +676,18 @@ export function createHandOffToolSource(deps: HandOffDeps): ToolSource {
   const tool: ToolDefinition = {
     name: HAND_OFF_TOOL,
     description:
-      "Post this routine's message where it reports, once. `message` is posted as-is as your own message to the people there: write the message itself (the greeting, the digest, the reminder, what you found and what you recommend), in their language, never about this routine or its runs. Something you couldn't do: say it in your own words with the one step that fixes it, never a tool's error as-is. An agent of that conversation it @mentions wakes and works on it; one outside it hears nothing (tell_agent reaches it). Set `wake_me` only when what you found needs you to act or decide in that conversation: then `message` is a note to you there (you'll be woken with it and tell the people yourself), not posted as-is. Without it nothing is posted.",
+      "Post this routine's message where it reports, once. `message` is posted as-is as your own message to the people there: write the message itself (the greeting, the digest, the reminder, what you found and what you recommend), in their language, never about this routine or its runs. Something you couldn't do: say it in your own words with the one step that fixes it, never a tool's error as-is. An agent of that conversation it @mentions wakes and works on it; one outside it hears nothing (tell_agent reaches it). A person who must act on it, fix it or decide, or who looks after what broke: write their @handle, which rings their phone; without one, a second message the same day joins today's and rings nobody. Anyone else: their name without the @. Set `wake_me` only when what you found needs you to act or decide in that conversation: then `message` is a note to you there (you'll be woken with it and tell the people yourself), not posted as-is. Without it nothing is posted.",
     scope: "",
     inputSchema: {
       type: "object",
       properties: {
-        message: { type: "string", minLength: 1, maxLength: MAX_HAND_OFF },
+        message: {
+          type: "string",
+          minLength: 1,
+          maxLength: MAX_HAND_OFF,
+          description:
+            "The message itself. Someone in it must act, fix or decide, or looks after what broke: call them by @handle there ('@ana, this one is yours to fix'), never by plain name alone.",
+        },
         wake_me: { type: "boolean" },
       },
       required: ["message"],

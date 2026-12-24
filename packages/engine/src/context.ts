@@ -1552,7 +1552,7 @@ export async function buildRunContext(
             : "",
           "- What a person tells you in a DM stays in that DM: never repeat it or hint at it to anyone else or anywhere else unless they tell you to. When that same person asks about it somewhere else, you may say you know it from your direct messages with them; repeat its details there only if they ask.",
           '- Answer the last message (marked `(current message)` when others came before it). Earlier messages are context: don\'t reply to them or apologize for not answering them, unless the current message refers to them. When the current message only calls you (just your @handle or name, or a nudge like "and?" / "e aí?"), it points at the same person\'s message just before it: answer that one.',
-          "- Reply with the message text only, without an author prefix. Mention another agent with @handle only to ask it to act; to credit or cite it, write its name.",
+          "- Reply with the message text only, without an author prefix. A person's @handle rings their phone. When you need them to decide, approve, answer or do something (a merge, a sign-in), warn them of a problem, or bring what they asked to be told, write their @handle in that sentence: a plain name doesn't reach them, so when unsure use the @. Work that waits on them counts, also when someone else asked how it is going: '@ana, 2.4 waits on your ok'. Where they have nothing to do (a thank-you, credit, a status nobody is holding up), write their name without the @. Mention another agent with @handle only to ask it to act; to credit or cite it, write its name. Whoever has the next step, person or agent, gets the @: a plain name starts nothing.",
         ]
           .filter(Boolean)
           .join("\n"),
@@ -2375,11 +2375,19 @@ async function saidThere(
       authorAgentId: messages.authorAgentId,
       createdAt: messages.createdAt,
       userName: users.name,
+      userHandle: schema.organizationMembers.handle,
       agentName: agents.name,
       agentHandle: agents.handle,
     })
     .from(messages)
     .leftJoin(users, eq(users.id, messages.authorUserId))
+    .leftJoin(
+      schema.organizationMembers,
+      and(
+        eq(schema.organizationMembers.userId, messages.authorUserId),
+        eq(schema.organizationMembers.orgId, messages.orgId),
+      ),
+    )
     .leftJoin(agents, eq(agents.id, messages.authorAgentId))
     .where(
       and(
@@ -2401,7 +2409,7 @@ async function saidThere(
         m.authorAgentId === agentId
           ? "you"
           : m.authorUserId
-            ? (m.userName ?? "someone")
+            ? `${m.userName ?? "someone"}${m.userHandle ? ` (@${m.userHandle})` : ""}`
             : `${m.agentName ?? "an agent"} (@${m.agentHandle ?? "agent"})`;
       const text = m.body.replace(/\s+/g, " ").trim();
       return `- ${ago(m.createdAt, now.getTime())}, ${who}: ${text.length > 400 ? `${cutText(text, 400)}…` : text}`;
