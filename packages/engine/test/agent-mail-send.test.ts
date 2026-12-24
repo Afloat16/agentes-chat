@@ -978,6 +978,45 @@ describe("a second email of a run or a yes that comes late", () => {
     expect(w.ms.sent).toHaveLength(2);
   });
 
+  for (const [when, kind, data] of [
+    ["with nothing between", null, {}],
+    ["after its worker died", "error", { reason: "recovered" }],
+    ["after another worker took over its live turn", "context", { turnTakenOver: true }],
+  ] as const)
+    test(`the same new email in another call leaves once: ${when}`, async () => {
+      const { ana } = await world();
+      const ctx = await chat();
+      const send = (more = {}) => w.call(ctx, "mail_own_send", { ...hello(ana), ...more });
+      if (kind) {
+        expect(await send()).toMatchObject({ isError: false });
+        await Bun.sleep(5);
+        await addRunStep(w.f.db, await rowOf(ctx.runId), kind, data);
+        expect(await send()).toMatchObject({ isError: true });
+      } else {
+        const both = await Promise.all([send(), send()]);
+        expect(both.map((r) => r.isError).sort()).toEqual([false, true]);
+      }
+      expect(await send()).toMatchObject({ isError: true });
+      expect(w.ms.sent).toHaveLength(1);
+      // Told what left, it goes on with what is new.
+      expect(await send({ subject: "The invoice" })).toMatchObject({ isError: false });
+      expect(w.ms.sent).toHaveLength(2);
+    });
+
+  test("a model whose live turn was taken over is told what left before it words it again", async () => {
+    const { ana } = await world();
+    const ctx = await chat();
+    const say = (body: string) => w.call(ctx, "mail_own_send", hello(ana, body));
+    expect(await say("We open at nine.")).toMatchObject({ isError: false });
+    await Bun.sleep(5);
+    await addRunStep(w.f.db, await rowOf(ctx.runId), "context", { turnTakenOver: true });
+    const again = await say("Our doors open at nine o'clock.");
+    expect(again.isError).toBe(true);
+    expect(again.text).toContain("We open at nine.");
+    expect(await say("And on Sundays at ten.")).toMatchObject({ isError: false });
+    expect(w.ms.sent).toHaveLength(2);
+  });
+
   test("so is one whose job failed after the email left, before the run kept that it did", async () => {
     let id = "";
     const said = ["We open at nine.", "Our doors open at nine o'clock."];

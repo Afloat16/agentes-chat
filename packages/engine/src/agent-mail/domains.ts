@@ -473,11 +473,15 @@ export async function releaseOwnDomain(tx: Executor, orgId: string): Promise<voi
   if (row) await releaseDomain(tx, row);
 }
 
-/** The job of `releaseDomain`. Nothing goes while another row of ours asked for the name: they share it. */
+/**
+ * The job of `releaseDomain`. Nothing goes while another row of ours asked for the name or found it there
+ * (`providerId`): they share it, and it would come back with other records than the ones that workspace was shown.
+ */
 export async function removeAtProvider(db: Database, domain: string, providerId: string | null): Promise<void> {
   const server = agentMailServer();
   if (!server) throw new AgentMailError("AGENT_MAIL_* is not set: this domain can't be deleted", true, "off");
-  if ((await db.$count(agentMailDomains, and(eq(agentMailDomains.domain, domain), agentMailDomains.asked))) > 0) return;
+  const shared = or(agentMailDomains.asked, isNotNull(agentMailDomains.providerId));
+  if ((await db.$count(agentMailDomains, and(eq(agentMailDomains.domain, domain), shared))) > 0) return;
   if (providerId) return server.mail.removeDomain(providerId);
   // Asked for, and the answer never came. One that is verified was never waiting for this row: it is somebody's.
   const found = await server.mail.findDomain(domain);

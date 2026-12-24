@@ -69,7 +69,8 @@ address is on for every agent.
 12. **We only count on ids from the webhook.** It is signed, the job reads the email again, and a catch-up asks for
     what arrived lately: an endpoint that was turned off gets nothing sent again.
 13. **A send happens once.** The email is a row before it leaves, its idempotency key comes from that row, and the
-    same key goes with every attempt. A run cut off by a restart, or by its job failing, may word its answer again: it is
+    same key goes with every attempt. A call the model makes again has an id of its own, so a run is refused an email
+    it already sent, word for word. One cut off by a restart, or by its job failing, may word its answer again: it is
     told once what had left. A yes to an answer that comes after a later email of theirs was answered sends nothing.
 14. **Limits are ours**: emails and new recipients a day, runs outsiders start (outside collaborators too, each email on
     the day it arrived), answers in one conversation, and a pause

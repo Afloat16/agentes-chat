@@ -581,6 +581,20 @@ describe("the provider's side", () => {
     expect(names()).not.toContain(NAME);
   });
 
+  test("so does one found there after a request that got no answer, with the records the other was shown", async () => {
+    ms.next("POST /domains", "lost");
+    await add(acme);
+    await look(acme);
+    const shown = await add(globex);
+    expect([(await rowOf(acme))?.asked, (await rowOf(globex))?.asked]).toEqual([false, false]);
+    await removeOwnDomain(f.db, acme.owner, acme.org);
+    await drain();
+    expect(names()).toContain(NAME);
+    publish(shown);
+    await look(globex);
+    expect(await look(globex)).toBe("ready");
+  });
+
   test("records gone: broken after two looks an hour apart, back by itself; nobody answering breaks nothing", async () => {
     await readyDomain(acme, { inUse: true });
     const ada = await make("Ada");
