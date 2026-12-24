@@ -909,6 +909,8 @@ internet instead, and need it public:
   **Settings → Connectors** says so, and checks the installations with GitHub when it opens.
 - Composio's events (`/api/webhooks/composio`, with `COMPOSIO_API_KEY`): new mail for routines, and connector
   accounts that expired.
+- Email for agents' own addresses (`/api/webhooks/agent-mail`, with `AGENT_MAIL_API_KEY`). Where MillionSend can't
+  reach the instance, email still comes in within 15 minutes, by asking for what arrived.
 - A Telegram bot's messages arrive at `/api/webhooks/telegram/…` when the internet reaches the instance; otherwise the
   server asks Telegram for them every 30 seconds, which works on a private network too.
 - Threads' pictures and videos: Meta fetches them from a link of this server (`/api/connector-media/…`, good for an
@@ -980,6 +982,7 @@ ones a self-hosted instance usually touches:
 | `LANDING_URL` | | The agentes.chat landing page's address, which turns on its waiting list. Leave it unset. |
 | `SMTP_URL` | | Email through your SMTP server: `smtps://user:password@smtp.example.com:465`, or `smtp://` for STARTTLS on 587, which is then required (`?requireTLS=false` at the end allows a relay without TLS on a trusted network). |
 | `MILLIONSEND_API_KEY`, `MILLIONSEND_API_URL` | `https://api.millionsend.com` for the URL | Email through a Resend-compatible API instead: MillionSend, your own MillionSend, or Resend (`https://api.resend.com`). |
+| `AGENT_MAIL_API_KEY`, `AGENT_MAIL_API_URL`, `AGENT_MAIL_WEBHOOK_SECRET`, `AGENT_MAIL_DOMAIN` | | Email addresses for agents, through MillionSend: all four or none (below). `AGENT_MAIL_ONLY_ORGS` keeps them to some workspaces. |
 | `EMAIL_FROM`, `EMAIL_REPLY_TO` | `agentes.chat <ping@HOST>`, HOST being the host of `PUBLIC_URL` | Sender of the app's emails. Its domain must be verified with your email provider. |
 | `EMAIL_ART` | `auto` | Where emails get their pictures (the logo, agents' faces): from this server's `/email/` when its address is public, else attached to each message. `attach` always attaches them, for a public address people outside still can't open (an access proxy, a VPN, an IP allowlist). |
 | `FILES_DIR` | `/data/files`, set by the compose file | Folder for uploaded files, on the `files` volume. |
@@ -1076,6 +1079,23 @@ of sending it (`docker compose logs agentes | grep 'email (not sent'`), so an in
 still be copied from there; email verification and password reset stay off. With either set, it
 sends invitations, codes for asking to join through a link, email verification, password reset
 links, and budget and approval alerts. `MILLIONSEND_API_KEY` wins when both are set.
+
+**Email addresses for agents (optional).** Every agent can have an address of its own, such as
+`ada@acme.agents.example.com`. It takes a MillionSend account, or a MillionSend server of yours that receives mail:
+
+1. Add a domain there, such as `agents.example.com`, verify it, turn receiving on and allow inboxes on its subdomains:
+   each workspace's agents are on a name of their own under it. Besides the domain's own records it needs an MX record
+   for `*.agents.example.com` to the same mail server, or email to agents never arrives. Use a domain with no other
+   mailboxes, and a MillionSend team of its own: bounces and complaints about any agent's email count for the whole
+   team.
+2. Create an API key with full access, not limited to a domain or an inbox (`AGENT_MAIL_API_KEY`).
+3. Create a webhook to `{PUBLIC_URL}/api/webhooks/agent-mail` for the events `inbox.email.received`,
+   `inbox.email.quarantined`, `email.delivered`, `email.bounced` and `email.complained`, and set its signing secret in
+   `AGENT_MAIL_WEBHOOK_SECRET`. Your proxy must let MillionSend reach that path.
+4. Set `AGENT_MAIL_DOMAIN` (`agents.example.com`) and `AGENT_MAIL_API_URL` too: with only some of the four set, the
+   server doesn't start. For a MillionSend server of yours, `AGENT_MAIL_API_URL` is the same address as its own
+   `PUBLIC_API_URL` (port 3001 of its dashboard's host where that is unset), not an internal one: emails' files are only
+   downloaded from there. To try it with a few workspaces first, put their ids in `AGENT_MAIL_ONLY_ORGS`.
 
 **Password reset** needs email, so it shows only with `SMTP_URL` or `MILLIONSEND_API_KEY` set: "Forgot
 my password" on the sign-in page emails a link to the web app's reset page (`/reset-password`).
@@ -1468,6 +1488,7 @@ party only when you turn that service on:
 | Websites' icons | Always on | Each website whose icon the apps show beside a link, a login or a browser: by its registrable domain alone (`example.com`, never the page), once and then about once a day while people look at it, its own front page and icon files, from this server. Only for a site a person typed or saved, one an agent's search found or its browser opened, or a well-known one (a list built in). For a well-known site that turns the server away, DuckDuckGo's icon service (`icons.duckduckgo.com`) gets its domain instead. The apps load the icons from this server only. Offline, the apps show the site's letter. |
 | Composio | `COMPOSIO_API_KEY` | Gmail and Outlook mailboxes for agents, and the services connected through it (Google Drive, Calendar, Sheets and Docs, Slack, Microsoft Teams, OneDrive, HubSpot, Salesforce, Zendesk, Asana, Figma, Canva, Intercom, Dropbox, Square, Instagram, Facebook, LinkedIn, YouTube, Pinterest, Reddit and WhatsApp Business): Composio holds those connections, and what agents read or write there passes through it, files included. IMAP mailboxes and the other connectors connect directly. |
 | MillionSend or Resend | `MILLIONSEND_API_KEY` | Each email the app sends: recipients, subject and body, links included. `SMTP_URL` uses your own mail server instead. |
+| MillionSend, for agents' own addresses | `AGENT_MAIL_API_KEY` with the other `AGENT_MAIL_*` | Each agent's address and name with its workspace's name, and every email the agent gets or sends: people outside write to that MillionSend, which keeps the email and its files and checks them, and this server reads them there. |
 | agentes.chat push relay | A phone signed in to the instance: an Android phone unless `FIREBASE_SERVICE_ACCOUNT` is set, an iPhone unless `APNS_KEY` is, neither when `PUSH_SENDER` is `direct` or `off` | Once, to register the instance: its version. Then, for each push to that phone: its push token (FCM's or Apple's; for an iPhone also the app's bundle id), a title (up to 80 characters), a line of text (up to 180) and what the notification opens (ids of the workspace, conversation or request), which the relay passes to Firebase Cloud Messaging or to Apple without keeping them. |
 | Firebase Cloud Messaging (Google) | An Android phone signed in to the instance (through the relay above, or directly with `FIREBASE_SERVICE_ACCOUNT`) | For each push to that phone: its FCM token, the title, the line of text and what the notification opens. Directly, also a request signed with the service account's key, for an access token. |
 | Apple Push Notification service | An iPhone signed in to the instance (through the relay above, or directly with `APNS_KEY`) | For each push to that iPhone: its device token, the app's bundle id, the title, the line of text and what the notification opens. Directly, each request also carries a token signed with the APNs key. |

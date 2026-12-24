@@ -530,6 +530,13 @@ export const organizationSettings = pgTable("organization_settings", {
    * (`machines.spill_own`, ADR 0233). An admin turns it off for everyone; on without a row.
    */
   devicesHelp: boolean().notNull().default(true),
+  /**
+   * The workspace's part of its agents' email addresses (ADR 0333), chosen with the first one. Renaming the workspace
+   * leaves it as it is.
+   */
+  mailSlug: text().unique(),
+  /** New agents get an email address, where the server gives them (ADR 0333). On without a row. */
+  mailNewAgents: boolean().notNull().default(true),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
