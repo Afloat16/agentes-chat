@@ -18,7 +18,7 @@ import {
   sql,
 } from "@agenteschat/db";
 import { isEveryoneWord, mentionsEveryone, unquoted } from "@agenteschat/i18n/everyone";
-import { CHANNEL_REF } from "@agenteschat/ui/channel-refs";
+import { CHANNEL_REF, channelRefNames } from "@agenteschat/ui/channel-refs";
 import { plainLine } from "@agenteschat/ui/markdown";
 import { type AgentActionView, actionsFor } from "./agent-actions";
 import { currentHandles } from "./agents";
@@ -564,6 +564,9 @@ async function withNamedMentions(tx: Executor, input: NewMessage, body: string) 
   );
 }
 
+/** The most names one message looks channels up by: in a script that runs on, a word gives one per letter. */
+const MAX_CHANNEL_NAMES = 1000;
+
 /**
  * `#name` channel references in a message, lower-cased and de-duplicated, outside code and links (they stay as
  * typed), by the rule the apps share (`CHANNEL_REF`).
@@ -575,9 +578,10 @@ export function parseChannelNames(body: string): string[] {
     .replace(/\[[^\]]*\]\([^)\s]*\)|https?:\/\/\S+/g, " ");
   const found = new Set<string>();
   for (const match of prose.matchAll(CHANNEL_REF)) {
-    if (match[2]) found.add(match[2].toLowerCase());
+    for (const name of channelRefNames(match[2] ?? "")) found.add(name);
+    if (found.size >= MAX_CHANNEL_NAMES) break;
   }
-  return [...found];
+  return [...found].slice(0, MAX_CHANNEL_NAMES);
 }
 
 /**
@@ -587,7 +591,7 @@ export function parseChannelNames(body: string): string[] {
  * match the channel by its current name.
  */
 function channelRefsSql(orgId: string, channelId: string, names: string[]) {
-  // Names match [a-z0-9_-]: safe as an array literal.
+  // Names hold letters, digits, - and _ (`CHANNEL_REF`): safe as an array literal.
   return sql`coalesce((select jsonb_build_object('channelRefs', jsonb_object_agg(c.name, c.id)) from ${channels} c
       where c.org_id = ${orgId}::uuid and c.kind = 'channel' and c.name = any(${`{${names.join(",")}}`}::text[])
         and (c.visibility = 'public' or c.id = ${channelId}::uuid)

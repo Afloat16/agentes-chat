@@ -61,7 +61,7 @@ describe("@agenteschat/client stays platform-neutral", () => {
     ["markdown.ts", ["@agenteschat/i18n/everyone"]],
     ["agent-talk.ts", ["./markdown", "./widgets/spec"]],
     ["widgets/spec.ts", ["./custom", "./custom"]],
-    ["widgets/custom.ts", []],
+    ["widgets/custom.ts", ["../channel-refs"]],
     ["widgets/look.ts", ["../sky/bayer", "./spec"]],
     ["sky/bayer.ts", []], // Transitive dependency of widgets/look, not a client entry point.
     ["bounded-map.ts", []],

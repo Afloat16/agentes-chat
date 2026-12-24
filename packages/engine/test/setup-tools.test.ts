@@ -510,7 +510,7 @@ describe("create_channel", () => {
     const ctx = await runFor(f, f.owner.id, "cria canais");
     expect(await call(f, ctx, "create_channel", { name: "Lançamento Q4" })).toMatchObject({
       isError: true,
-      content: "Failed: channel name: lower-case letters, digits, - or _ (max 80)",
+      content: "Failed: channel name: lower-case letters (Latin ones without accents), digits, - or _ (max 80)",
     });
     expect(await call(f, ctx, "create_channel", { name: "general" })).toMatchObject({
       isError: true,

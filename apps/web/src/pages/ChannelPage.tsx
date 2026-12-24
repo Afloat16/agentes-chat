@@ -452,7 +452,7 @@ import {
 import { MissionCommandCard } from "@/components/missions/MissionCommandCard";
 import { NewMissionDialog } from "@/components/missions/MissionDialogs";
 import { NavToggle } from "@/components/NavDrawer";
-import { ChannelAccessChoice, channelNameError, toChannelName, toGroupName } from "@/components/NewChannelDialog";
+import { ChannelAccessChoice, channelNameError, typedName } from "@/components/NewChannelDialog";
 import { FailedRunFix, KeyGuardDialog, NoAiBanner, NoAiCard, useNoAiAutoOpen } from "@/components/NoAi";
 import { NoInternetFoot } from "@/components/NoInternet";
 import { JUMP_TO_MESSAGE, useNotificationOpener } from "@/components/NotificationOpen";
@@ -6852,12 +6852,13 @@ function ChannelDetails({
                     value={name}
                     maxLength={groupName ? 80 : undefined}
                     onChange={(e) => {
-                      setName(groupName ? toGroupName(e.target.value) : toChannelName(e.target.value));
+                      setName(typedName(e.target.value, e.nativeEvent, groupName));
                       setNameError(undefined);
                     }}
+                    onCompositionEnd={(e) => setName(typedName(e.currentTarget.value, null, groupName))}
                     onBlur={saveName}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") e.currentTarget.blur();
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
                     }}
                     autoComplete="off"
                   />

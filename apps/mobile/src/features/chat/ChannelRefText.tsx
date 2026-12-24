@@ -53,7 +53,9 @@ export function ChannelRefText({
   const ref = resolved.data === undefined ? resolveChannelRef(name, refs, NO_CHANNELS) : resolved.data;
   const lookup = useChannelCard(orgId, ref?.id ?? "", Boolean(ref && !ref.known));
   if (!ref || (!ref.known && !lookup.data)) return <RNText>{text}</RNText>;
-  const shown = ref.known?.name ?? lookup.data?.name ?? name;
+  const shown = ref.known?.name ?? lookup.data?.name ?? ref.name;
+  // Words written right after the name ("#마케팅에서"): text after the link, in the message's own style.
+  const rest = text.slice(1 + ref.name.length);
   const id = ref.id;
   const archived = !ref.known && lookup.data?.archived === true;
   const openCard = () => {
@@ -66,20 +68,17 @@ export function ChannelRefText({
         onAccessibilityAction: openCard,
       }
     : {};
-  if (archived) {
-    return (
-      <RNText
-        accessibilityRole="button"
-        accessibilityLabel={t("mobile.channelRef.archivedA11y", { name: shown })}
-        onPress={() => toast({ title: t("mobile.channelRef.archived", { name: shown }), icon: "archive" })}
-        {...card}
-        style={[styles.ref, styles.archived, { color: ink ?? c.muted }]}
-      >
-        #{shown}
-      </RNText>
-    );
-  }
-  return (
+  const link = archived ? (
+    <RNText
+      accessibilityRole="button"
+      accessibilityLabel={t("mobile.channelRef.archivedA11y", { name: shown })}
+      onPress={() => toast({ title: t("mobile.channelRef.archived", { name: shown }), icon: "archive" })}
+      {...card}
+      style={[styles.ref, styles.archived, { color: ink ?? c.muted }]}
+    >
+      #{shown}
+    </RNText>
+  ) : (
     <RNText
       accessibilityRole="link"
       accessibilityLabel={t("mobile.channelRef.a11y", { name: shown })}
@@ -89,6 +88,14 @@ export function ChannelRefText({
     >
       #{shown}
     </RNText>
+  );
+  return rest ? (
+    <RNText>
+      {link}
+      {rest}
+    </RNText>
+  ) : (
+    link
   );
 }
 
