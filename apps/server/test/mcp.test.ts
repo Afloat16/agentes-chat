@@ -560,6 +560,68 @@ describe("tools", () => {
     expect(asked.status).toBe("waiting_input");
   });
 
+  test("a finished task brings what the agent posted before its last message, never its progress lines or cards", async () => {
+    const { b, orgId, channelId, agentId, ownerId } = await setup();
+    const app = await connectApp(t, b, orgId);
+    const sent = (await callTool(t, app.access, "send_to_agent", { agent: "dev", message: "plan it", wait_seconds: 0 }))
+      .structuredContent as { task_id: string };
+    await t.drain();
+    type Waited = { reply: { untrusted_text: string }; earlier?: { untrusted_text: string }[] };
+    const wait = async () =>
+      (await callTool(t, app.access, "wait_for_reply", { task_id: sent.task_id, timeout_seconds: 1 }))
+        .structuredContent as Waited;
+    expect((await wait()).earlier).toBeUndefined();
+
+    const [task] = await t.db.select().from(schema.messages).where(eq(schema.messages.id, sent.task_id));
+    const [run] = await t.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, sent.task_id));
+    if (!task || !run) throw new Error("no task");
+    const wrote = (ms: number, body: string, meta: Record<string, unknown> = {}, where = task.channelId) =>
+      insertMessage(t.db, {
+        orgId,
+        channelId: where,
+        author: { type: "agent", agentId, runId: run.id, hop: 1 },
+        body,
+        meta,
+        createdAt: new Date(task.createdAt.getTime() + ms),
+      });
+    await wrote(-1000, "For an earlier request.");
+    await wrote(1, "The plan has three parts.");
+    await wrote(2, "On it.", { sayNow: true });
+    await wrote(3, "Which date?", { questionId: crypto.randomUUID() });
+    await wrote(4, "Part one is ready.");
+    await wrote(5, "Posted somewhere else.", {}, channelId);
+    const done = await wait();
+    expect(done.reply.untrusted_text).toBe("Here is the launch copy.");
+    expect(done.earlier?.map((m) => m.untrusted_text)).toEqual(["The plan has three parts.", "Part one is ready."]);
+
+    // A message no run took says what is known of why.
+    const ignored = await insertMessage(t.db, {
+      orgId,
+      channelId: task.channelId,
+      author: { type: "person", userId: ownerId },
+      body: "and now?",
+      createdAt: new Date(Date.now() + 60_000),
+    });
+    const [send] = await t.db.select().from(schema.appSends);
+    if (!send) throw new Error("no send");
+    await t.db.insert(schema.appSends).values({ ...send, id: Bun.randomUUIDv7(), messageId: ignored.id });
+    await t.db.update(schema.agents).set({ archivedAt: new Date() }).where(eq(schema.agents.id, agentId));
+    await t.drain();
+    await t.db
+      .update(schema.messages)
+      .set({ createdAt: new Date(Date.now() - 20_000) })
+      .where(eq(schema.messages.id, ignored.id));
+    await t.db
+      .update(schema.agentRuns)
+      .set({ finishedAt: new Date(Date.now() - 30_000) })
+      .where(eq(schema.agentRuns.id, run.id));
+    const none = await callTool(t, app.access, "wait_for_reply", { task_id: ignored.id, timeout_seconds: 1 });
+    expect(none.structuredContent).toMatchObject({
+      status: "no_run",
+      detail: "No agent run started for this message. @dev is archived.",
+    });
+  });
+
   test("three waits per person, whatever connection: a fourth is answered at once", async () => {
     const { b, orgId } = await setup();
     const app = await connectApp(t, b, orgId);

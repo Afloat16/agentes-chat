@@ -1282,7 +1282,8 @@ export async function reportRunFailure(
   deps: { db: Database; pubsub?: PubSub },
   run: AgentRun,
   reason: string,
-  cause?: { code?: string; plan?: string },
+  /** `posted`: how it ended is a message there already, which reaches the person behind the run on its own. */
+  cause?: { code?: string; plan?: string; posted?: boolean },
 ) {
   if (run.background || UNREPORTED.has(reason)) return;
   try {
@@ -1292,8 +1293,9 @@ export async function reportRunFailure(
     // A hand-off's run in the agents' DM: no person can open that DM, and its failure already reaches the asker
     // and the hand-off's line where the work came from (`onConsultedRunFinished`).
     if (isAgentOnlyDm(channel) && (await handedOffRun(deps.db, run))) return;
-    const person = accountablePerson(await runAuthority(deps.db, run));
-    await notifyRunFailed(deps, run, person, reason, cause);
+    const authority = await runAuthority(deps.db, run);
+    if (!cause?.posted || !authority.personId)
+      await notifyRunFailed(deps, run, accountablePerson(authority), reason, cause);
     if (isAgentOnlyDm(channel)) return;
     const [trigger] = await deps.db
       .select({ agentId: schema.messages.authorAgentId, runId: schema.messages.agentRunId })

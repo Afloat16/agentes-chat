@@ -2213,6 +2213,10 @@ export const useChannelsPick = <T>(orgId: string, pick: (list: Channel[]) => T) 
 export const useChannelName = (orgId: string, channelId: string | null | undefined) =>
   useChannelsPick(orgId, (list) => (channelId ? list.find((c) => c.id === channelId)?.name : undefined));
 
+/** Whether this channel's exceptions let me call agents in it (ADR 0134); one not in the list (a DM) has none. */
+export const useCallsAgentsHere = (orgId: string, channelId: string) =>
+  useChannelsPick(orgId, (list) => list.find((c) => c.id === channelId)?.can?.callAgents !== false) ?? true;
+
 /**
  * The channel to call an agent in when my roles don't write to it in a DM (`callChannelOf`). `enabled` false: no
  * request (the agent's channels are only read for the person it concerns).

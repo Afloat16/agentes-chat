@@ -83,6 +83,7 @@ import { callMeetingOf, inviteMayChange, meetingInviteOf } from "@agenteschat/cl
 import { deviceWaitEventOf } from "@agenteschat/client/lib/devices";
 import { isReturnLine } from "@agenteschat/client/lib/notices";
 import { playSound } from "@agenteschat/client/lib/sounds";
+import { isTalkRefusal } from "@agenteschat/client/lib/talk-asks";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { callRecordingUpdateOf } from "../calls/recording";
@@ -204,7 +205,14 @@ function reduce(state: LiveState, action: Action): LiveState {
     }
     case "seed": {
       const receipts = seedReceipts(state.receipts, action.messages, action.before);
-      return receipts === state.receipts ? state : { ...state, receipts };
+      // Read from the server, my message says it itself, under it (`TalkAskLines`).
+      const kept = state.notices.filter(
+        (n) =>
+          !isTalkRefusal(n.code) ||
+          !action.messages.some((m) => m.id === n.messageId && m.receipts?.blocked?.includes(n.agentId)),
+      );
+      const notices = kept.length === state.notices.length ? state.notices : kept;
+      return receipts === state.receipts && notices === state.notices ? state : { ...state, receipts, notices };
     }
     // The server's list said what we knew already (no run here, the usual): nothing to draw again.
     case "reconcile": {

@@ -275,6 +275,39 @@ test("an agent my message named that won't answer me: a line in my language, and
   expect(words()).not.toContain("As the server says it");
 });
 
+test("kept from agents in this channel: said over the field when I send, then under my message, never twice", async () => {
+  const state = seedState();
+  const channel = state.channels.find((c) => c.id === ENG_ID);
+  if (channel) channel.can = { post: true, callAgents: false, manage: false };
+  await openChat({ state });
+  const mine = message({
+    author: { type: "person", id: "u-walter" },
+    body: "@ada look?",
+    mentionedAgentIds: [ADA_ID],
+  });
+  state.messages.push(mine);
+  await live(ENG_ID, { type: "message.created", channelId: ENG_ID, message: mine } as never);
+  await toMe({
+    type: "agent.unavailable",
+    agentId: ADA_ID,
+    channelId: ENG_ID,
+    threadId: null,
+    messageId: mine.id,
+    text: "As the server says it",
+    code: "channel.agents_denied",
+  } as never);
+  const said = () => words().split("You can't call agents in this channel").length - 1;
+  expect(said()).toBe(1);
+  const receipts = { seenBy: [], pickedBy: [], handled: [], blocked: [ADA_ID] };
+  state.messages.splice(-1, 1, { ...mine, receipts }, message({ body: "said meanwhile" }));
+  await moveTo({ app: "background" });
+  await moveTo({ app: "active" });
+  await connect(ENG_ID);
+  await pass(100);
+  expect(words()).toContain("said meanwhile");
+  expect(said()).toBe(1);
+});
+
 test("an agent at work: one line with its name, its step and the one stop; Send held stops it too", async () => {
   const state = seedState();
   const dm = seedDm(state, { type: "agent", id: ADA_ID });

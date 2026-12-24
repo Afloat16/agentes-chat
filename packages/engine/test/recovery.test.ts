@@ -5,6 +5,7 @@ import {
   activeRunsIn,
   addRunStep,
   continueRun,
+  createAgent,
   createOutboxPump,
   decideApproval,
   drainLocalRuns,
@@ -712,6 +713,64 @@ describe("server restarts", () => {
     const next = JSON.stringify((await runRow(runId))?.transcript);
     expect(next).toContain("You were cut off by a server restart");
     expect(next).not.toContain("a person stopped you before it ran");
+  });
+
+  test("a run cut off tells the person behind it once, by its notice", async () => {
+    const { run } = await interruptedRun();
+    await orphan(run.id);
+    await addRunStep(f.db, run, "tool_call", { toolUseId: "toolu_cut", name: "long_task", input: {} });
+    expect((await sweepLater()).failed).toEqual([run.id]);
+    await drainOutbox(f.db, f.handlers);
+    expect((await f.db.select().from(schema.notifications)).map((n) => [n.kind, n.userId])).toEqual([
+      ["agent_reply", f.owner.id],
+    ]);
+  });
+
+  test("an agent whose mention woke the run cut off hears that it couldn't finish", async () => {
+    const { run } = await interruptedRun();
+    const ops = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Ops", handle: "ops", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    const own = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: ops.id, runId: null, hop: 1, stretchId: null },
+      body: "The nightly batch is ready.",
+    });
+    const [asker] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: ops.id,
+        channelId: f.general.id,
+        threadRootId: own.id,
+        triggerMessageId: own.id,
+        trigger: "mention",
+        hop: 1,
+        status: "done",
+      })
+      .returning();
+    const mention = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: ops.id, runId: asker?.id ?? "", hop: 1 },
+      body: "@dev run the long task",
+    });
+    await f.db.update(schema.agentRuns).set({ triggerMessageId: mention.id }).where(eq(schema.agentRuns.id, run.id));
+    await orphan(run.id);
+    await addRunStep(f.db, run, "tool_call", { toolUseId: "toolu_cut", name: "long_task", input: {} });
+    expect((await sweepLater()).failed).toEqual([run.id]);
+
+    const told = (await f.db.select().from(schema.messages)).map((m) => m.meta.notice as { text?: string } | undefined);
+    expect(told.filter((n) => n?.text?.startsWith("It couldn't finish what your mention handed it"))).toHaveLength(1);
+    // Nobody is behind what an agent wrote on its own: its owner hears it, once.
+    expect(
+      (await f.db.select().from(schema.notifications)).filter((n) => n.kind === "run_failed").map((n) => n.userId),
+    ).toEqual([f.owner.id]);
   });
 
   test("a call begun after the worker's last beat keeps its run out of the sweep until it is answered", async () => {
