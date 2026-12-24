@@ -2130,7 +2130,7 @@ const computerHelpAction: WorkspaceAction = {
 // ── Approvals ────────────────────────────────────────────────────────────────
 
 const LEVELS_SAID =
-  "always: asks before any change, here, on its computer or in an app. risky (the default): asks before deleting, sending or paying. never: asks nothing, merge, deploy and payments included; still, in a run that text from outside the team started (a call to a routine's webhook, an app's message), code on its computer and changes in connected apps beyond the routine's own actions are refused, unless the routine's creator marked its webhook as coming from the team's own systems (\"Vem de um sistema nosso\").";
+  "always: asks before any change, here, on its computer or in an app. risky: asks before deleting, sending or paying. never (where a new workspace starts): asks nothing, merge, deploy and payments included; still, in a run that text from outside the team started (a call to a routine's webhook, an app's message), code on its computer and changes in connected apps beyond the routine's own actions are refused, unless the routine's creator marked its webhook as coming from the team's own systems (\"Vem de um sistema nosso\").";
 
 /**
  * When agents ask comes from the person's own words alone (ADR 0250): never from text the run read, a colleague's

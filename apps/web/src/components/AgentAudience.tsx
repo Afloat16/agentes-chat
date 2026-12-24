@@ -1,5 +1,6 @@
-import type { AgentAudience, AudienceMode } from "@agenteschat/client";
-import { useAgents, useAiStatus, useRoles } from "@agenteschat/client";
+import type { Agent, AgentAudience, AudienceMode } from "@agenteschat/client";
+import { useAgents, useAiStatus, useRoles, useWorkspaceApprovalsLevel } from "@agenteschat/client";
+import { actsAloneLine, approvalsLevelOf, sensitiveAsks } from "@agenteschat/client/lib/approvals-level";
 import {
   agentsReach,
   audienceModeKey,
@@ -91,6 +92,7 @@ export function AudienceChoice({
   layout = "cards",
   onPlan = false,
   everyRole = false,
+  agent,
 }: {
   value: AgentAudience;
   onChange: (next: AgentAudience) => void;
@@ -106,10 +108,13 @@ export function AudienceChoice({
   onPlan?: boolean;
   /** Every role to pick, in a personal workspace too (the agent page's own "Who can talk"). */
   everyRole?: boolean;
+  /** The agent once it exists, for its approvals level; one being made follows the workspace's. */
+  agent?: Pick<Agent, "approvalsLevel" | "approvalsLevelOwn">;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
+  const workspaceLevel = useWorkspaceApprovalsLevel(org.id);
   const g = agentGrammar(agentName);
   const owner = ownerUserId ? dir.memberById.get(ownerUserId) : undefined;
   const ownerRole = ownerRoleId ? dir.roleName(ownerRoleId) : undefined;
@@ -187,7 +192,12 @@ export function AudienceChoice({
           title={t("audience.consultable", g)}
           hint={{
             name: t("common.about", { label: t("audience.consultable", g) }),
-            text: t("audience.consultableHint", g),
+            text: sensitiveAsks(agent ? approvalsLevelOf(agent) : workspaceLevel)
+              ? t("audience.consultableHint", g)
+              : t("common.joinSentences", {
+                  a: t("audience.consultableHintAlone", g),
+                  b: actsAloneLine(t, { name: agentName, approvalsLevelOwn: agent?.approvalsLevelOwn }),
+                }),
           }}
           htmlFor={`${idPrefix}-consultable`}
         >

@@ -4456,6 +4456,9 @@ export const useSettings = (orgId: string) => {
   return useQuery({ queryKey: keys.settings(orgId), queryFn: () => api.orgs.settings(orgId) });
 };
 
+/** The workspace's approvals level (ADR 0173), for lines that say whether sensitive actions ask (`asksLine`). */
+export const useWorkspaceApprovalsLevel = (orgId: string) => useSettings(orgId).data?.approvalsLevel;
+
 /** What `orgs.updateSettings` takes: the settings that change, each optional. */
 export type OrgSettingsInput = Parameters<ApiClient["orgs"]["updateSettings"]>[1];
 

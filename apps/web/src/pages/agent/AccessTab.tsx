@@ -74,7 +74,7 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
   // Its CLI's own shell and files go with "Run code", its files alone with "Files only" (ADR 0252 addendum).
   const shellNote = (r: AccessResource) =>
     r.kind === "builtin" ? runCodeNote(t, r.area, agent.brain?.kind, level(r)) : null;
-  const asksOf = (r: AccessResource) => asksAt(r, level(r)).map((x) => toolLabel(t, r, x));
+  const asksOf = (r: AccessResource) => asksAt(r, level(r), agent.approvalsLevel).map((x) => toolLabel(t, r, x));
   const needle = q.trim().toLowerCase();
   const shown = resources.filter((r) => {
     if (needle && !resourceName(t, r, items).toLowerCase().includes(needle)) return false;

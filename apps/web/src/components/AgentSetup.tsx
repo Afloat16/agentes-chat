@@ -28,6 +28,7 @@ import {
 } from "@agenteschat/client/lib/access-levels";
 import { channelsAfter, sameAudience } from "@agenteschat/client/lib/agent-edit";
 import { ownerPatchOf, ownerValueOf, ownsAgentAs, ownsAgentMe } from "@agenteschat/client/lib/agent-owner";
+import { actsAloneLine, approvalsLevelOf, sensitiveAsks } from "@agenteschat/client/lib/approvals-level";
 import {
   audienceModeKey,
   audienceModeTextKey,
@@ -821,7 +822,11 @@ function AppsDialog({
     <>
       <StepDialog
         title={t("agentSetup.apps.title", g)}
-        description={t("agentSetup.apps.desc")}
+        description={
+          sensitiveAsks(approvalsLevelOf(agent))
+            ? t("agentSetup.apps.desc")
+            : t("common.joinSentences", { a: t("agentSetup.firstRun.apps.read"), b: actsAloneLine(t, agent) })
+        }
         wide
         ok={count ? t("agentSetup.apps.ok", { count }) : t("agentSetup.apps.okNone")}
         busy={busy}
@@ -857,7 +862,7 @@ function AppsDialog({
                   icon={<ResourceIcon resource={r} items={items} name={name} />}
                   name={name}
                   {...(personal ? { hint: t("connectors.personal.worksWhenAsked") } : {})}
-                  asks={asksAt(r, level(r)).map((x) => toolLabel(t, r, x))}
+                  asks={asksAt(r, level(r), agent.approvalsLevel).map((x) => toolLabel(t, r, x))}
                   levels={r.levels}
                   value={level(r)}
                   onChange={(l) => setLevelsDraft((d) => ({ ...d, [r.id]: l }))}

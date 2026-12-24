@@ -4217,7 +4217,10 @@
     "edit": "Değiştir",
     "workspaceHelp": "Biri ajanın sayfasında kendi seçimini değiştirene kadar her ajan bu seçimi izler.",
     "ownAgents_one": "{{count}} ajanın kendi seçimi var ve değişmez.",
-    "ownAgents_other": "{{count}} ajanın kendi seçimi var ve değişmez."
+    "ownAgents_other": "{{count}} ajanın kendi seçimi var ve değişmez.",
+    "actsAlone": "Ajanlar onayınızı istemeden işlem yapar. Bunu Ayarlar › Genel bölümünden değiştirin.",
+    "actsAloneAgent": "{{name}} onayınızı istemeden işlem yapar. Bunu Ayarlar › Genel bölümünden değiştirin.",
+    "actsAloneOwn": "{{name}} onayınızı istemeden işlem yapar. Bunu ajanın sayfasından değiştirin."
   },
   "brakes": {
     "title": "Kimsenin istemediği iş",
@@ -7899,7 +7902,9 @@
         "todoPersonal": "Uygulamalarını bağla.",
         "todoDescPersonal": "E-posta, takvim ve dosyalar. Okumak hiçbir şeyi değiştirmez.",
         "titlePersonal": "Uygulamaların",
-        "descPersonal": "Ajanlarının kullanacakları önce gelir. Okumak hiçbir şeyi değiştirmez, göndermek, silmek ve ödemek ise onayını ister."
+        "descPersonal": "Ajanlarının kullanacakları önce gelir. Okumak hiçbir şeyi değiştirmez, göndermek, silmek ve ödemek ise onayını ister.",
+        "read": "Okumak hiçbir şeyi değiştirmez.",
+        "readPersonal": "Ajanlarının kullanacakları önce gelir. Okumak hiçbir şeyi değiştirmez."
       },
       "people": {
         "todo": "Birlikte çalıştığın kişileri çağır.",
@@ -8993,11 +8998,11 @@
     },
     "github_actions_run": {
       "label": "Workflow çalıştırma",
-      "description": "GitHub Actions workflow'larını başlatma (dağıtım yapabilir). Her zaman onay ister."
+      "description": "GitHub Actions workflow'larını başlatma (dağıtım yapabilir). Ajan hiç sormayacak şekilde ayarlı değilse onay ister."
     },
     "github_repo_admin": {
       "label": "Depo yönetme",
-      "description": "Depo oluşturma ve dallarını kural kümeleriyle koruma. Bir depoyu silmek ve kural kümesi eklemek her zaman onay ister."
+      "description": "Depo oluşturma ve dallarını kural kümeleriyle koruma. Bir depoyu silmek ve kural kümesi eklemek, ajan hiç sormayacak şekilde ayarlı değilse onay ister."
     },
     "github_discussions_read": {
       "label": "Tartışma okuma",
@@ -9161,7 +9166,7 @@
     },
     "meta_ads_ads_write": {
       "label": "Reklamları yönetme",
-      "description": "Kampanya, reklam seti ve reklam oluşturur (her zaman duraklatılmış), düzenler ve duraklatır. Etkinleştirmek ve bütçe değiştirmek her zaman onay ister. Arşivleme ve silme de ister."
+      "description": "Kampanya, reklam seti ve reklam oluşturur (her zaman duraklatılmış), düzenler ve duraklatır. Etkinleştirme, bütçe değiştirme, arşivleme ve silme, ajan hiç sormayacak şekilde ayarlı değilse onay ister."
     },
     "tiktok_videos_read": {
       "label": "Videoları okuma",
@@ -9446,8 +9451,9 @@
       "intro": "Onu alan, kişi ya da ajan, ilerlemesiyle birlikte panoda görünür.",
       "criteriaFound_one": "{{count}} kabul kriteri",
       "criteriaFound_other": "{{count}} kabul kriteri",
-      "agentStarts": "{{name}} görev oluşturulur oluşturulmaz başlar. Hassas olan her şey onayınızı ister.",
-      "agentStartsAll": "{{name}} görev oluşturulur oluşturulmaz açıklama, kriterler ve eklerle başlar. Hassas olan her şey onayınızı ister.",
+      "agentStarts": "{{name}} görev oluşturulur oluşturulmaz başlar.",
+      "agentStartsAll": "{{name}} görev oluşturulur oluşturulmaz açıklama, kriterler ve eklerle başlar.",
+      "asks": "Hassas olan her şey onayınızı ister.",
       "titleShort": "Görevin başlığı",
       "quickPlaceholder": "Neye ihtiyaç olduğunu yazın. Ekran görüntüsü yapıştırın, dosya sürükleyin. “-” ile başlayan satırlar kabul kriteri olur.",
       "pasteHint": "{{keys}} ile bir ekran görüntüsü yapıştırın ya da dosyaları buraya sürükleyin.",
@@ -9857,7 +9863,7 @@
     },
     "ownActions": {
       "hint": "Her çalıştırma bunları ve diğer olağan değişiklikleri bağlı uygulamalarında sormadan yapar. Diğer gönderimler, silmeler, ödemeler ve davetler önce bir kişinin onayını ister. Ajan her zaman soruyorsa her şey onay ister. Hiç sormuyorsa hiçbir şey istemez.",
-      "none": "Bağlı uygulamalarda olağan değişiklikleri sohbetteki gibi sormadan yapar. Silme, gönderme, ödeme, davet etme ve bir yöneticinin sorulacak olarak ayarladığı işlemler önce bir kişinin onayını gerektirir. Kendi başına göndermesi için sohbette ajana hangi işlemleri yapabileceğini söyle. Ajan her zaman soruyorsa her şey onay ister.",
+      "none": "Bağlı uygulamalarda olağan değişiklikleri sohbetteki gibi sormadan yapar. Silme, gönderme, ödeme, davet etme ve bir yöneticinin sorulacak olarak ayarladığı işlemler önce bir kişinin onayını gerektirir. Kendi başına göndermesi için sohbette ajana hangi işlemleri yapabileceğini söyle. Ajan her zaman soruyorsa her şey onay ister. Hiç sormuyorsa hiçbir şey istemez.",
       "hintShort": "Her çalıştırma bunları sormadan yapar.",
       "noneShort": "Yalnızca gönderme, ödeme veya kalıcı silmeden önce bir kişinin onayını ister.",
       "remove": "Şundan önce yine sor: {{action}}"
@@ -12277,6 +12283,8 @@
     "consultable": "Diğer ajanlar {{name}} ajanına danışabilir",
     "consultableHint": "Listede olmayan kişiler için yalnızca soran ajana yanıt verir, onlara doğrudan asla. Hassas işlemler yine de ondan sorumlu kişilerin onayını gerektirir.",
     "consultableHint_female": "Listede olmayan kişiler için yalnızca soran ajana yanıt verir, onlara doğrudan asla. Hassas işlemler yine de ondan sorumlu kişilerin onayını gerektirir.",
+    "consultableHintAlone": "Listede olmayan kişiler için yalnızca soran ajana yanıt verir, onlara doğrudan asla.",
+    "consultableHintAlone_female": "Listede olmayan kişiler için yalnızca soran ajana yanıt verir, onlara doğrudan asla.",
     "agents": {
       "consulted": "Bu yalnızca kişiler için geçerli. Diğer ajanlar, listede olmayan kişiler için {{name}} ajanına danışmaya devam edebilir.",
       "blocked": "Bu ajanlar için de geçerli. Listede olmayan kişiler için başka hiçbir ajan {{name}} ajanına ulaşamaz.",
@@ -15061,11 +15069,11 @@
   "repos": {
     "merge": {
       "label": "Sormadan birleştirebilir",
-      "none": "Depo seçilmedi. Her birleştirme onay ister.",
+      "none": "Depo seçilmedi. Ajan hiç sormayacak şekilde ayarlı değilse her birleştirme onay ister.",
       "help": "Bu depolarda birleştirme onay kartı olmadan çalışır, denetim kaydına geçer ve konuşmaya bir makbuz bırakır. Her zaman soran bir ajan sormaya devam eder.",
       "short": "Bu depolarda birleştirme onay kartı olmadan çalışır.",
       "dialogTitle": "{{name}} nerede sormadan birleştirir",
-      "dialogDesc": "Yalnızca {{name}} adlı ajanın zaten kullandığı depolar. Başka bir yerdeki birleştirme onay gerektirir."
+      "dialogDesc": "Yalnızca {{name}} adlı ajanın zaten kullandığı depolar. Başka bir yerdeki birleştirme, {{name}} hiç sormayacak şekilde ayarlı değilse onay gerektirir."
     },
     "label": "Hangi depolar",
     "all": "Tüm depolar",
@@ -17443,7 +17451,7 @@
     "rulesLater": "Bunu daha sonra her ajanın sayfasından değiştirebilirsiniz.",
     "rulesRead": "Neyi okur",
     "rulesSend": "Neyi gönderir",
-    "toolsLead": "Ajanların {{name}} içinde neler yapabileceği. Hiçbir ajanın yapmaması gerekenleri kapatın ya da taslaklar ve düzenleme için de onay isteyin. Gönderme, yanıtlama ve iletme her zaman sohbette, alıcıyı ve metni göstererek onay ister.",
+    "toolsLead": "Ajanların {{name}} içinde neler yapabileceği. Hiçbir ajanın yapmaması gerekenleri kapatın ya da taslaklar ve düzenleme için de onay isteyin. Gönderme, yanıtlama ve iletme, ajan hiç sormayacak şekilde ayarlı değilse sohbette alıcıyı ve metni göstererek onay ister.",
     "toolsShort": "Ajanların bu e-postayla neler yapacağını seçin.",
     "group": {
       "read": "Okuma",
@@ -17486,7 +17494,7 @@
       },
       "delete": {
         "name": "Sil",
-        "text": "Her ajanın kendi izni gerekir ve yine de onay ister."
+        "text": "Her ajanın kendi izni gerekir ve hiç sormayacak şekilde ayarlı değilse onay ister."
       }
     },
     "whoLead": "Her ajanın kuralları (klasörler, gönderenler, kime gönderdiği) ajanın sayfasındadır.",
@@ -17522,7 +17530,7 @@
       "title": "E-posta",
       "none": "{{org}} henüz hiç e-posta bağlamadı.",
       "canDelete": "E-posta silebilir",
-      "canDeleteHelp": "Açıkken bile her silme onay ister.",
+      "canDeleteHelp": "Açıkken bile, ajan hiç sormayacak şekilde ayarlı değilse her silme onay ister.",
       "rules": "Kurallar",
       "rulesOf": "Kurallar: {{address}}",
       "rulesCount_one": "{{count}} kural",
@@ -17555,11 +17563,11 @@
       "windowUnit": "gündeki e-postalar",
       "windowHelp": "Boş = süre sınırı yok.",
       "recipients": "Yalnızca şunlara gönder",
-      "recipientsHelp": "Adresler veya @alanadi.com. Boş = herkese, her seferinde onay isteyerek.",
+      "recipientsHelp": "Adresler veya @alanadi.com. Boş = herkese, ajan hiç sormayacak şekilde ayarlı değilse onay isteyerek.",
       "cap": "Günlük gönderim sınırı",
       "sendWithoutAsking": "Onay istemeden gönder",
       "sendWithoutAskingHelp": "Yalnızca “Yalnızca şunlara gönder” listesindekilere, günlük sınıra kadar.",
-      "sendWithoutAskingLocked": "Önce “Yalnızca şunlara gönder” alanını doldurun. Bu liste olmadan her gönderim onay ister.",
+      "sendWithoutAskingLocked": "Önce “Yalnızca şunlara gönder” alanını doldurun. Bu liste olmadan, ajan hiç sormayacak şekilde ayarlı değilse her gönderim onay ister.",
       "from": "Gönderen adres",
       "fromHelp": "Otomatik: yanıtlar e-postanın gönderildiği adresten gider. Yeni e-postalar {{address}} adresinden gider.",
       "fromAuto": "Otomatik"
@@ -24399,7 +24407,7 @@
   "agentPackage": {
     "how": "Bir .agentes dosyası oluşturun",
     "apps": "MCP bağlantıları",
-    "grant": "Kişisel hesabınız {{agents}} için okuma ve yazma erişimi verir. Hassas işlemler yine onay gerektirir.",
+    "grant": "Kişisel hesabınız {{agents}} için okuma ve yazma erişimi verir. Ajan hiç sormayacak şekilde ayarlı değilse hassas işlemler onay gerektirir.",
     "access": "Erişimi incele",
     "progress": "{{ready}} / {{total}}",
     "showApps": "Tüm uygulamaları göster ({{total}})",

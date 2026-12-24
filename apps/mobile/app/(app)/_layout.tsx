@@ -1,4 +1,11 @@
-import { RECENT_PREFETCH, type ReadyToSend, useBoot, usePrefetchRecent, useSendWaiting } from "@agenteschat/client";
+import {
+  RECENT_PREFETCH,
+  type ReadyToSend,
+  useBoot,
+  usePrefetchRecent,
+  useSendWaiting,
+  useWorkspaceApprovalsLevel,
+} from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { Sheet } from "@lodev09/react-native-true-sheet/navigation/expo-router";
 import type { ErrorBoundaryProps } from "expo-router";
@@ -169,6 +176,9 @@ function AfterLaunchWork() {
   // The unread and latest conversations load while the app is idle, each with what its rows wait for before it shows
   // (`prefetchConversation`: the threads' links, the agents' questions): opening one is instant.
   usePrefetchRecent(orgId, RECENT_PREFETCH, { whole: true });
+  // Read now: a line that says whether sensitive actions ask (`asksLine`) then shows the workspace's level at once,
+  // never a promise it takes back as the settings arrive.
+  useWorkspaceApprovalsLevel(orgId);
   useEffect(() => afterLaunch(warmChatScreen), []);
   return null;
 }

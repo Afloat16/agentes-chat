@@ -3417,6 +3417,13 @@
       "when": 1798063756303,
       "tag": "0528_call_guests_and_pace",
       "breakpoints": true
+    },
+    {
+      "idx": 529,
+      "version": "7",
+      "when": 1798097712116,
+      "tag": "0529_new_workspaces_never_ask",
+      "breakpoints": true
     }
   ]
 }

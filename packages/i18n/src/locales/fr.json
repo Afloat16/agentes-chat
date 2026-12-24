@@ -4393,7 +4393,10 @@
     "workspaceHelp": "Chaque agent suit ce choix jusqu’à ce que quelqu’un change le sien sur la page de l’agent.",
     "ownAgents_one": "{{count}} agent a son propre choix et ne change pas.",
     "ownAgents_many": "{{count}} agents ont leur propre choix et ne changent pas.",
-    "ownAgents_other": "{{count}} agents ont leur propre choix et ne changent pas."
+    "ownAgents_other": "{{count}} agents ont leur propre choix et ne changent pas.",
+    "actsAlone": "Les agents agissent sans vous demander votre accord. Changez-le dans Paramètres › Général.",
+    "actsAloneAgent": "{{name}} agit sans vous demander votre accord. Changez-le dans Paramètres › Général.",
+    "actsAloneOwn": "{{name}} agit sans vous demander votre accord. Changez-le sur la page de l'agent."
   },
   "brakes": {
     "title": "Travail que personne n'a demandé",
@@ -8238,7 +8241,9 @@
         "todoPersonal": "Connectez vos applis.",
         "todoDescPersonal": "E-mail, agenda et fichiers. Lire ne change jamais rien.",
         "titlePersonal": "Vos applis",
-        "descPersonal": "Celles que vos agents utiliseraient passent en premier. Lire ne change jamais rien, et envoyer, supprimer et payer demandent votre accord."
+        "descPersonal": "Celles que vos agents utiliseraient passent en premier. Lire ne change jamais rien, et envoyer, supprimer et payer demandent votre accord.",
+        "read": "Lire ne change jamais rien.",
+        "readPersonal": "Celles que vos agents utiliseraient passent en premier. Lire ne change jamais rien."
       },
       "people": {
         "todo": "Faites venir les personnes avec qui vous travaillez.",
@@ -9361,11 +9366,11 @@
     },
     "github_actions_run": {
       "label": "Lancer des workflows",
-      "description": "Lancer des workflows GitHub Actions (peut déployer). Demande toujours une approbation."
+      "description": "Lancer des workflows GitHub Actions (peut déployer). Demande une approbation, sauf si l'agent ne demande jamais."
     },
     "github_repo_admin": {
       "label": "Gérer les dépôts",
-      "description": "Créer des dépôts et protéger leurs branches avec des ensembles de règles. Supprimer un dépôt et créer un ensemble de règles demandent toujours une approbation."
+      "description": "Créer des dépôts et protéger leurs branches avec des ensembles de règles. Supprimer un dépôt et créer un ensemble de règles demandent une approbation, sauf si l'agent ne demande jamais."
     },
     "github_discussions_read": {
       "label": "Lire les discussions",
@@ -9529,7 +9534,7 @@
     },
     "meta_ads_ads_write": {
       "label": "Gérer les publicités",
-      "description": "Créer des campagnes, ensembles de publicités et publicités (toujours en pause), les modifier et les mettre en pause. Activer et changer un budget demandent toujours. Archiver et supprimer demandent."
+      "description": "Créer des campagnes, ensembles de publicités et publicités (toujours en pause), les modifier et les mettre en pause. Activer, changer un budget, archiver et supprimer demandent une approbation, sauf si l'agent ne demande jamais."
     },
     "tiktok_videos_read": {
       "label": "Lire les vidéos",
@@ -9826,9 +9831,10 @@
       "criteriaFound_one": "{{count}} critère d'acceptation",
       "criteriaFound_many": "{{count}} critères d'acceptation",
       "criteriaFound_other": "{{count}} critères d'acceptation",
-      "agentStarts": "{{name}} commence dès que la tâche est créée. Tout ce qui est sensible demande votre approbation.",
-      "agentStarts_female": "{{name}} commence dès que la tâche est créée. Tout ce qui est sensible demande votre approbation.",
-      "agentStartsAll": "{{name}} commence dès que la tâche est créée, avec la description, les critères et les pièces jointes. Tout ce qui est sensible demande votre approbation.",
+      "agentStarts": "{{name}} commence dès que la tâche est créée.",
+      "agentStarts_female": "{{name}} commence dès que la tâche est créée.",
+      "agentStartsAll": "{{name}} commence dès que la tâche est créée, avec la description, les critères et les pièces jointes.",
+      "asks": "Tout ce qui est sensible demande votre approbation.",
       "titleShort": "Titre de la tâche",
       "quickPlaceholder": "Décrivez le besoin. Collez des captures, glissez des fichiers. Les lignes commençant par « - » deviennent des critères d'acceptation.",
       "pasteHint": "Collez une capture avec {{keys}} ou glissez des fichiers ici.",
@@ -10251,7 +10257,7 @@
     },
     "ownActions": {
       "hint": "Chaque exécution fait cela dans tes apps connectées sans demander, ainsi que les autres modifications courantes. Les autres envois, suppressions, paiements et invitations demandent d’abord l’accord d’une personne. Si l’agent demande toujours, tout demande l’accord. S’il ne demande jamais, rien ne le demande.",
-      "none": "Dans les apps connectées, elle fait les modifications courantes sans demander, comme dans un chat. Supprimer, envoyer, payer, inviter et ce qu’un admin a réglé pour demander nécessitent d’abord l’accord d’une personne. Pour qu’elle envoie seule, dis à l’agent dans le chat quelles actions elle peut faire. Si l’agent demande toujours, tout demande l’accord.",
+      "none": "Dans les apps connectées, elle fait les modifications courantes sans demander, comme dans un chat. Supprimer, envoyer, payer, inviter et ce qu’un admin a réglé pour demander nécessitent d’abord l’accord d’une personne. Pour qu’elle envoie seule, dis à l’agent dans le chat quelles actions elle peut faire. Si l’agent demande toujours, tout demande l’accord. S’il ne demande jamais, rien ne le demande.",
       "hintShort": "Chaque exécution fait cela sans demander.",
       "noneShort": "Elle demande l’accord d’une personne seulement avant d’envoyer, de payer ou de supprimer définitivement.",
       "remove": "Redemander avant : {{action}}"
@@ -12799,6 +12805,8 @@
     "consultable_female": "Les autres agents peuvent consulter {{name}}",
     "consultableHint": "Pour les personnes absentes de la liste, il ne répond qu'à l'agent qui a demandé, jamais directement à elles. Les actions sensibles nécessitent toujours l'approbation des personnes qui s'occupent de lui.",
     "consultableHint_female": "Pour les personnes absentes de la liste, elle ne répond qu'à l'agent qui a demandé, jamais directement à elles. Les actions sensibles nécessitent toujours l'approbation des personnes qui s'occupent d'elle.",
+    "consultableHintAlone": "Pour les personnes absentes de la liste, il ne répond qu'à l'agent qui a demandé, jamais directement à elles.",
+    "consultableHintAlone_female": "Pour les personnes absentes de la liste, elle ne répond qu'à l'agent qui a demandé, jamais directement à elles.",
     "agents": {
       "consulted": "Cela ne vaut que pour les personnes. Les autres agents peuvent toujours consulter {{name}} pour les personnes absentes de la liste.",
       "blocked": "Cela vaut aussi pour les agents. Aucun autre agent ne peut joindre {{name}} pour les personnes absentes de la liste.",
@@ -15680,11 +15688,11 @@
   "repos": {
     "merge": {
       "label": "Peut merger sans demander",
-      "none": "Aucun dépôt choisi. Chaque merge demande une approbation.",
+      "none": "Aucun dépôt choisi. Chaque merge demande une approbation, sauf si l'agent ne demande jamais.",
       "help": "Dans ces dépôts, le merge se fait sans carte d'approbation, figure dans l'audit et laisse un reçu dans la conversation. Un agent qui demande toujours continue de demander.",
       "short": "Dans ces dépôts, le merge se fait sans carte d'approbation.",
       "dialogTitle": "Où {{name}} merge sans demander",
-      "dialogDesc": "Uniquement les dépôts que {{name}} utilise déjà. Un merge ailleurs a besoin d'une approbation."
+      "dialogDesc": "Uniquement les dépôts que {{name}} utilise déjà. Un merge ailleurs a besoin d'une approbation, sauf si {{name}} ne demande jamais."
     },
     "label": "Quels dépôts",
     "all": "Tous les dépôts",
@@ -18106,7 +18114,7 @@
     "rulesLater": "Vous pourrez changer cela plus tard sur la page de chaque agent.",
     "rulesRead": "Ce qu'il lit",
     "rulesSend": "Ce qu'il envoie",
-    "toolsLead": "Ce que les agents peuvent faire dans {{name}}. Désactivez ce qu'aucun agent ne doit faire, ou demandez aussi une approbation pour les brouillons et le tri. L'envoi, la réponse et le transfert demandent toujours une approbation dans la discussion, avec le destinataire et le texte.",
+    "toolsLead": "Ce que les agents peuvent faire dans {{name}}. Désactivez ce qu'aucun agent ne doit faire, ou demandez aussi une approbation pour les brouillons et le tri. L'envoi, la réponse et le transfert demandent une approbation dans la discussion, avec le destinataire et le texte, sauf si l'agent ne demande jamais.",
     "toolsShort": "Choisissez ce que les agents font avec cet e-mail.",
     "group": {
       "read": "Lecture",
@@ -18149,7 +18157,7 @@
       },
       "delete": {
         "name": "Supprimer",
-        "text": "Chaque agent a besoin de sa propre autorisation, et il demande quand même une approbation."
+        "text": "Chaque agent a besoin de sa propre autorisation, et il demande une approbation, sauf s'il ne demande jamais."
       }
     },
     "whoLead": "Les règles de chaque agent (dossiers, expéditeurs, destinataires) sont sur la page de l'agent.",
@@ -18185,7 +18193,7 @@
       "title": "E-mail",
       "none": "{{org}} n'a encore connecté aucune messagerie.",
       "canDelete": "Peut supprimer des e-mails",
-      "canDeleteHelp": "Même activé, chaque suppression demande une approbation.",
+      "canDeleteHelp": "Même activé, chaque suppression demande une approbation, sauf si l'agent ne demande jamais.",
       "rules": "Règles",
       "rulesOf": "Règles pour {{address}}",
       "rulesCount_one": "{{count}} règle",
@@ -18219,11 +18227,11 @@
       "windowUnit": "jours",
       "windowHelp": "Vide = sans limite de temps.",
       "recipients": "Envoyer uniquement à",
-      "recipientsHelp": "Adresses ou @domaine.com. Vide = n'importe qui, avec toujours une demande d'approbation.",
+      "recipientsHelp": "Adresses ou @domaine.com. Vide = n'importe qui, avec une demande d'approbation, sauf si l'agent ne demande jamais.",
       "cap": "Limite d'envois par jour",
       "sendWithoutAsking": "Envoyer sans demander d'approbation",
       "sendWithoutAskingHelp": "Uniquement aux personnes de « Envoyer uniquement à », dans la limite quotidienne.",
-      "sendWithoutAskingLocked": "Remplissez d'abord « Envoyer uniquement à ». Sans cette liste, chaque envoi demande une approbation.",
+      "sendWithoutAskingLocked": "Remplissez d'abord « Envoyer uniquement à ». Sans cette liste, chaque envoi demande une approbation, sauf si l'agent ne demande jamais.",
       "from": "Envoyer en tant que",
       "fromHelp": "Automatique : les réponses partent de l'adresse à laquelle l'e-mail a été envoyé. Les nouveaux e-mails partent de {{address}}.",
       "fromAuto": "Automatique"
@@ -25303,7 +25311,7 @@
   "agentPackage": {
     "how": "Créer un fichier .agentes",
     "apps": "Connexions MCP",
-    "grant": "Votre compte personnel donne à {{agents}} un accès en lecture et en écriture. Les actions sensibles nécessitent toujours votre accord.",
+    "grant": "Votre compte personnel donne à {{agents}} un accès en lecture et en écriture. Les actions sensibles nécessitent votre accord, sauf si un agent ne demande jamais.",
     "access": "Vérifier l’accès",
     "progress": "{{ready}} sur {{total}}",
     "showApps": "Voir les {{total}} applications",

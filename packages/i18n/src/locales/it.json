@@ -4402,7 +4402,10 @@
     "workspaceHelp": "Ogni agente segue questa scelta finché qualcuno non cambia la sua nella pagina dell’agente.",
     "ownAgents_one": "{{count}} agente ha una scelta propria e non cambia.",
     "ownAgents_many": "{{count}} agenti hanno una scelta propria e non cambiano.",
-    "ownAgents_other": "{{count}} agenti hanno una scelta propria e non cambiano."
+    "ownAgents_other": "{{count}} agenti hanno una scelta propria e non cambiano.",
+    "actsAlone": "Gli agenti agiscono senza chiederti l'approvazione. Cambialo in Impostazioni › Generali.",
+    "actsAloneAgent": "{{name}} agisce senza chiederti l'approvazione. Cambialo in Impostazioni › Generali.",
+    "actsAloneOwn": "{{name}} agisce senza chiederti l'approvazione. Cambialo nella pagina dell'agente."
   },
   "brakes": {
     "title": "Lavoro che nessuno ha chiesto",
@@ -8246,7 +8249,9 @@
         "todoPersonal": "Collega le tue app.",
         "todoDescPersonal": "Email, calendario e file. Leggere non cambia mai nulla.",
         "titlePersonal": "Le tue app",
-        "descPersonal": "Prima quelle che userebbero i tuoi agenti. Leggere non cambia mai nulla, e inviare, eliminare e pagare chiedono la tua approvazione."
+        "descPersonal": "Prima quelle che userebbero i tuoi agenti. Leggere non cambia mai nulla, e inviare, eliminare e pagare chiedono la tua approvazione.",
+        "read": "Leggere non cambia mai nulla.",
+        "readPersonal": "Prima quelle che userebbero i tuoi agenti. Leggere non cambia mai nulla."
       },
       "people": {
         "todo": "Chiama chi lavora con te.",
@@ -9379,11 +9384,11 @@
     },
     "github_actions_run": {
       "label": "Eseguire workflow",
-      "description": "Avviare workflow di GitHub Actions (possono fare deploy). Chiede sempre l'approvazione."
+      "description": "Avviare workflow di GitHub Actions (possono fare deploy). Chiede l'approvazione, a meno che l'agente non chieda mai."
     },
     "github_repo_admin": {
       "label": "Gestire i repository",
-      "description": "Creare repository e proteggere i loro branch con set di regole. Eliminare un repository e creare un set di regole chiedono sempre l'approvazione."
+      "description": "Creare repository e proteggere i loro branch con set di regole. Eliminare un repository e creare un set di regole chiedono l'approvazione, a meno che l'agente non chieda mai."
     },
     "github_discussions_read": {
       "label": "Leggere le discussioni",
@@ -9547,7 +9552,7 @@
     },
     "meta_ads_ads_write": {
       "label": "Gestire gli annunci",
-      "description": "Creare campagne, gruppi di inserzioni e inserzioni (sempre in pausa), modificarli e metterli in pausa. Attivare e cambiare un budget chiedono sempre. Archiviare ed eliminare chiedono."
+      "description": "Creare campagne, gruppi di inserzioni e inserzioni (sempre in pausa), modificarli e metterli in pausa. Attivare, cambiare un budget, archiviare ed eliminare chiedono l'approvazione, a meno che l'agente non chieda mai."
     },
     "tiktok_videos_read": {
       "label": "Leggere i video",
@@ -9844,9 +9849,10 @@
       "criteriaFound_one": "{{count}} criterio di accettazione",
       "criteriaFound_many": "{{count}} criteri di accettazione",
       "criteriaFound_other": "{{count}} criteri di accettazione",
-      "agentStarts": "{{name}} inizia appena l'attività viene creata. Tutto ciò che è sensibile chiede la tua approvazione.",
-      "agentStarts_female": "{{name}} inizia appena l'attività viene creata. Tutto ciò che è sensibile chiede la tua approvazione.",
-      "agentStartsAll": "{{name}} inizia appena l'attività viene creata, con la descrizione, i criteri e gli allegati. Tutto ciò che è sensibile chiede la tua approvazione.",
+      "agentStarts": "{{name}} inizia appena l'attività viene creata.",
+      "agentStarts_female": "{{name}} inizia appena l'attività viene creata.",
+      "agentStartsAll": "{{name}} inizia appena l'attività viene creata, con la descrizione, i criteri e gli allegati.",
+      "asks": "Tutto ciò che è sensibile chiede la tua approvazione.",
       "titleShort": "Titolo dell'attività",
       "quickPlaceholder": "Descrivi cosa serve. Incolla screenshot, trascina file. Le righe che iniziano con “-” diventano criteri di accettazione.",
       "pasteHint": "Incolla uno screenshot con {{keys}} o trascina qui i file.",
@@ -10267,7 +10273,7 @@
     },
     "ownActions": {
       "hint": "Ogni esecuzione fa queste azioni nelle tue app collegate senza chiedere, e anche le altre modifiche comuni. Altri invii, eliminazioni, pagamenti e inviti chiedono prima l’approvazione di una persona. Se l’agente chiede sempre, tutto chiede l’approvazione. Se non chiede mai, niente la chiede.",
-      "none": "Nelle app collegate fa le modifiche comuni senza chiedere, come in una chat. Eliminare, inviare, pagare, invitare e ciò che un admin ha impostato per chiedere richiedono prima l’approvazione di una persona. Per farla inviare da sola, di’ all’agente in chat quali azioni può fare. Se l’agente chiede sempre, tutto chiede l’approvazione.",
+      "none": "Nelle app collegate fa le modifiche comuni senza chiedere, come in una chat. Eliminare, inviare, pagare, invitare e ciò che un admin ha impostato per chiedere richiedono prima l’approvazione di una persona. Per farla inviare da sola, di’ all’agente in chat quali azioni può fare. Se l’agente chiede sempre, tutto chiede l’approvazione. Se non chiede mai, niente la chiede.",
       "hintShort": "Ogni esecuzione fa queste azioni senza chiedere.",
       "noneShort": "Chiede l’approvazione di una persona solo prima di inviare, pagare o eliminare definitivamente.",
       "remove": "Torna a chiedere prima di: {{action}}"
@@ -12828,6 +12834,8 @@
     "consultable_female": "Altri agenti possono consultare {{name}}",
     "consultableHint": "Per le persone non in elenco, risponde solo all'agente che ha chiesto, mai direttamente a loro. Le azioni sensibili richiedono comunque l'approvazione di chi si occupa di lui.",
     "consultableHint_female": "Per le persone non in elenco, risponde solo all'agente che ha chiesto, mai direttamente a loro. Le azioni sensibili richiedono comunque l'approvazione di chi si occupa di lei.",
+    "consultableHintAlone": "Per le persone non in elenco, risponde solo all'agente che ha chiesto, mai direttamente a loro.",
+    "consultableHintAlone_female": "Per le persone non in elenco, risponde solo all'agente che ha chiesto, mai direttamente a loro.",
     "agents": {
       "consulted": "Vale solo per le persone. Gli altri agenti possono ancora consultare {{name}} per chi non è in elenco.",
       "blocked": "Vale anche per gli agenti. Nessun altro agente può contattare {{name}} per chi non è in elenco.",
@@ -15708,11 +15716,11 @@
   "repos": {
     "merge": {
       "label": "Può fare il merge senza chiedere",
-      "none": "Nessun repository scelto. Ogni merge chiede l'approvazione.",
+      "none": "Nessun repository scelto. Ogni merge chiede l'approvazione, a meno che l'agente non chieda mai.",
       "help": "In questi repository il merge avviene senza scheda di approvazione, finisce nell'audit e lascia una ricevuta nella conversazione. Un agente che chiede sempre continua a chiedere.",
       "short": "In questi repository il merge avviene senza scheda di approvazione.",
       "dialogTitle": "Dove {{name}} fa il merge senza chiedere",
-      "dialogDesc": "Solo repository che {{name}} usa già. Un merge altrove ha bisogno di approvazione."
+      "dialogDesc": "Solo repository che {{name}} usa già. Un merge altrove ha bisogno di approvazione, a meno che {{name}} non chieda mai."
     },
     "label": "Quali repository",
     "all": "Tutti i repository",
@@ -18130,7 +18138,7 @@
     "rulesLater": "Puoi cambiarlo più tardi nella pagina di ogni agente.",
     "rulesRead": "Cosa legge",
     "rulesSend": "Cosa invia",
-    "toolsLead": "Cosa possono fare gli agenti in {{name}}. Disattiva quello che nessun agente deve fare, oppure chiedi l'approvazione anche per bozze e organizzazione. Inviare, rispondere e inoltrare chiedono sempre l'approvazione nella chat, mostrando destinatari e testo.",
+    "toolsLead": "Cosa possono fare gli agenti in {{name}}. Disattiva quello che nessun agente deve fare, oppure chiedi l'approvazione anche per bozze e organizzazione. Inviare, rispondere e inoltrare chiedono l'approvazione nella chat, mostrando destinatari e testo, a meno che l'agente non chieda mai.",
     "toolsShort": "Scegli cosa fanno gli agenti con questa email.",
     "group": {
       "read": "Legge",
@@ -18173,7 +18181,7 @@
       },
       "delete": {
         "name": "Elimina",
-        "text": "Ogni agente ha bisogno di un permesso suo, e chiede comunque l'approvazione."
+        "text": "Ogni agente ha bisogno di un permesso suo, e chiede l'approvazione a meno che non chieda mai."
       }
     },
     "whoLead": "Le regole di ogni agente (cartelle, mittenti, a chi invia) sono nella pagina dell'agente.",
@@ -18209,7 +18217,7 @@
       "title": "Email",
       "none": "{{org}} non ha ancora collegato nessuna email.",
       "canDelete": "Può eliminare email",
-      "canDeleteHelp": "Anche se attivo, ogni eliminazione chiede l'approvazione.",
+      "canDeleteHelp": "Anche se attivo, ogni eliminazione chiede l'approvazione, a meno che l'agente non chieda mai.",
       "rules": "Regole",
       "rulesOf": "Regole per {{address}}",
       "rulesCount_one": "{{count}} regola",
@@ -18243,11 +18251,11 @@
       "windowUnit": "giorni",
       "windowHelp": "Vuoto = nessun limite di tempo.",
       "recipients": "Invia solo a",
-      "recipientsHelp": "Indirizzi o @dominio.com. Vuoto = chiunque, chiedendo sempre l'approvazione.",
+      "recipientsHelp": "Indirizzi o @dominio.com. Vuoto = chiunque, chiedendo l'approvazione a meno che l'agente non chieda mai.",
       "cap": "Limite di invii giornaliero",
       "sendWithoutAsking": "Invia senza chiedere l'approvazione",
       "sendWithoutAskingHelp": "Solo alle persone in “Invia solo a”, fino al limite giornaliero.",
-      "sendWithoutAskingLocked": "Prima compila “Invia solo a”. Senza quell'elenco, ogni invio chiede l'approvazione.",
+      "sendWithoutAskingLocked": "Prima compila “Invia solo a”. Senza quell'elenco, ogni invio chiede l'approvazione, a meno che l'agente non chieda mai.",
       "from": "Invia come",
       "fromHelp": "Automatico: le risposte partono dall'indirizzo a cui è stata inviata l'email. Le nuove email partono da {{address}}.",
       "fromAuto": "Automatico"
@@ -25323,7 +25331,7 @@
   "agentPackage": {
     "how": "Crea un file .agentes",
     "apps": "Connessioni MCP",
-    "grant": "Con il tuo account personale concedi a {{agents}} accesso in lettura e scrittura. Le azioni sensibili richiedono sempre l’approvazione.",
+    "grant": "Con il tuo account personale concedi a {{agents}} accesso in lettura e scrittura. Le azioni sensibili richiedono l’approvazione, a meno che un agente non chieda mai.",
     "access": "Verifica accesso",
     "progress": "{{ready}} di {{total}}",
     "showApps": "Mostra tutte le {{total}} app",

@@ -365,6 +365,7 @@ describe("Perfil: o que pode usar", () => {
       [{ area: "drive" }, "write"],
     ]);
     expect(asks).toBe(true);
+    expect(usesOf(access, "never").asks).toBe(false);
     expect(usesOf(null)).toEqual({ lines: [], asks: false });
     // Each line carries the levels its picker offers: an app with a read tool all three.
     expect(lines[0]?.levels).toEqual(["none", "read", "write"]);

@@ -264,7 +264,7 @@ const Settings = z
     }),
     approvalsLevel: ApprovalsLevel.openapi({
       description:
-        "What every agent without its own choice asks before acting (ADR 0173). `risky` by default. Set with `PUT …/approvals-level`.",
+        "What every agent without its own choice asks before acting (ADR 0173). A new workspace starts at `never`. Set with `PUT …/approvals-level`.",
     }),
     voiceAvailable: z.boolean().openapi({
       description: "Read only: this server has a speech engine now, from its environment or from its owner's Settings.",

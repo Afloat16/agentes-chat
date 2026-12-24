@@ -516,6 +516,21 @@ describe("Criar agente: steps", () => {
 });
 
 describe("Criar agente: what gets created", () => {
+  test("at Nunca perguntar, writing promises no approval", async () => {
+    const state = seedState();
+    state.approvalsLevel = "never";
+    await open(state);
+    await startAs("QA");
+    await proceed(2);
+    const list = screen().getByRole("list", { name: "Apps e níveis" });
+    await click(
+      within(within(list).getByRole("radiogroup", { name: "Nível em GitHub" })).getByRole("radio", {
+        name: "Ler e escrever",
+      }),
+    );
+    expect(list.textContent).not.toContain("Pede aprovação");
+  });
+
   test("levels: one access write after creation, the chosen connectors kept", async () => {
     const state = await open();
     await startAs("QA");

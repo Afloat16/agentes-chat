@@ -6,8 +6,10 @@ import {
   useMailAction,
   useMailProviders,
   useMailSuggestedAddresses,
+  useWorkspaceApprovalsLevel,
 } from "@agenteschat/client";
 import { LEVELS, type Level } from "@agenteschat/client/lib/access-levels";
+import { asksLine, sensitiveAsks } from "@agenteschat/client/lib/approvals-level";
 import { canTalk, managesAgent } from "@agenteschat/client/lib/audience";
 import { connectRoutineAgents } from "@agenteschat/client/lib/connect-routines";
 import { errorText, knownErrorText } from "@agenteschat/client/lib/errors";
@@ -736,6 +738,7 @@ function WhoStep({
   const qc = useQueryClient();
   const toast = useToast();
   const agents = useAgents(org.id);
+  const approvals = useWorkspaceApprovalsLevel(org.id);
   const list = agents.data ?? [];
   const current = (agentId: string) => fromMailLevel(account.agents.find((a) => a.agentId === agentId)?.level);
   const levelsFor = (a: Agent): Level[] => {
@@ -827,8 +830,8 @@ function WhoStep({
             </>
           )}
           <p className="small muted cflow__asks ac-iconline">
-            <Icon name="lock" />
-            {t("connectFlow.asksCount", { count: MAIL_ACTIONS.approval.length })}
+            {sensitiveAsks(approvals) && <Icon name="lock" />}
+            {asksLine(t, t("connectFlow.asksCount", { count: MAIL_ACTIONS.approval.length }), approvals)}
           </p>
           <p className="small muted cflow__text">{t("mail.whoLead")}</p>
           {offersRoutine && <RoutineOfferRow offer={offer} waitsForAccess />}

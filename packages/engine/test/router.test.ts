@@ -1064,7 +1064,10 @@ describe("LLM strategy (end to end through the outbox)", () => {
 
   test("an org can override the router model; the router is off when disabled", async () => {
     f = await setup({ reply: () => ({ chunks: ['{"needs_agent":0,"scores":[],"reason":"chit-chat"}'] }) });
-    await f.db.insert(schema.organizationSettings).values({ orgId: f.org.id, routerModel: "claude-sonnet-5-5" });
+    await f.db
+      .update(schema.organizationSettings)
+      .set({ routerModel: "claude-sonnet-5-5" })
+      .where(eq(schema.organizationSettings.orgId, f.org.id));
     const strategy = createLlmRouterStrategy({
       gateway: f.gateway,
       resolveModel: async () => "claude-sonnet-5-5",
@@ -1082,7 +1085,10 @@ describe("LLM strategy (end to end through the outbox)", () => {
 
   test("the org override is resolved per organization by the job handlers", async () => {
     f = await setup({ reply: () => ({ chunks: ['{"needs_agent":0,"scores":[],"reason":""}'] }) });
-    await f.db.insert(schema.organizationSettings).values({ orgId: f.org.id, routerModel: "claude-sonnet-5-5" });
+    await f.db
+      .update(schema.organizationSettings)
+      .set({ routerModel: "claude-sonnet-5-5" })
+      .where(eq(schema.organizationSettings.orgId, f.org.id));
     const handlers = createJobHandlers({ ...f.jobDeps, router: { enabled: true, model: "claude-haiku-5-5" } });
     await post("hello");
     await drainOutbox(f.db, handlers);

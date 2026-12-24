@@ -288,6 +288,9 @@ describe("Agentes e acesso: what a row of an agent's access says under its name"
     expect(at("write")).toEqual({ line: "Pede aprovação", hint: null });
     expect(at("read")).toEqual({ line: "", hint: null });
     expect(at("none")).toEqual({ line: "", hint: null });
+    // An agent that never asks: the same level says nothing of approval.
+    expect(accessFacts(t, app(), "write", "model", "pt-BR", "never").line).toBe("");
+    expect(accessFacts(t, app(), "write", "model", "pt-BR", "risky").line).toBe("Pede aprovação");
   });
 
   test("an app of the person's own says so first, and when it works behind its ⓘ", async () => {

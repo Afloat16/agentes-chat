@@ -105,7 +105,7 @@ export function AppsCard() {
         area={r.area}
         name={name}
         hint={personalOf(r) ? t("connectors.personal.worksWhenAsked") : levelText(t, r, now, g)}
-        asks={asksAt(r, now).map((x) => toolLabel(t, r, x))}
+        asks={asksAt(r, now, agent.approvalsLevel).map((x) => toolLabel(t, r, x))}
         levels={r.levels}
         value={now}
         onChange={editable ? (l) => setLevel(r, l) : undefined}
@@ -288,7 +288,7 @@ function BuiltinsDialog({
                   area={r.area}
                   name={name}
                   hint={levelText(t, r, now, g)}
-                  asks={asksAt(r, now).map((x) => toolLabel(t, r, x))}
+                  asks={asksAt(r, now, agent.approvalsLevel).map((x) => toolLabel(t, r, x))}
                   levels={r.levels}
                   value={now}
                   onChange={editable ? (l) => setDraft((d) => ({ ...d, [r.id]: l })) : undefined}

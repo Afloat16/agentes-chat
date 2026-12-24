@@ -4631,6 +4631,9 @@ export const ptBR = {
     workspaceHelp: "Cada agente segue esta escolha até alguém mudar a dele na página do agente.",
     ownAgents_one: "{{count}} agente tem a própria escolha e não muda.",
     ownAgents_other: "{{count}} agentes têm a própria escolha e não mudam.",
+    actsAlone: "Os agentes agem sem pedir sua aprovação. Mude isso em Configurações › Geral.",
+    actsAloneAgent: "{{name}} age sem pedir sua aprovação. Mude isso em Configurações › Geral.",
+    actsAloneOwn: "{{name}} age sem pedir sua aprovação. Mude isso na página do agente.",
   },
   /** Configurações do agente: o que ele pode começar sem ninguém pedir diretamente, e quais agentes pode chamar (ADR 0131). */
   brakes: {
@@ -8660,6 +8663,8 @@ export const ptBR = {
         titlePersonal: "Os seus apps",
         descPersonal:
           "Os que os seus agentes usariam vêm primeiro. Ler nunca muda nada, e enviar, apagar e pagar pedem a sua aprovação.",
+        read: "Ler nunca muda nada.",
+        readPersonal: "Os que os seus agentes usariam vêm primeiro. Ler nunca muda nada.",
       },
       people: {
         todo: "Chame quem trabalha com você.",
@@ -9816,12 +9821,13 @@ export const ptBR = {
     },
     github_actions_run: {
       label: "Rodar workflows",
-      description: "Iniciar workflows do GitHub Actions (pode fazer deploy). Sempre pede aprovação.",
+      description:
+        "Iniciar workflows do GitHub Actions (pode fazer deploy). Pede aprovação a não ser que o agente nunca pergunte.",
     },
     github_repo_admin: {
       label: "Gerenciar repositórios",
       description:
-        "Criar repositórios e proteger as branches com conjuntos de regras. Apagar um repositório e criar um conjunto de regras sempre pedem aprovação.",
+        "Criar repositórios e proteger as branches com conjuntos de regras. Apagar um repositório e criar um conjunto de regras pedem aprovação a não ser que o agente nunca pergunte.",
     },
     github_discussions_read: {
       label: "Ler discussões",
@@ -9987,7 +9993,7 @@ export const ptBR = {
     meta_ads_ads_write: {
       label: "Gerenciar anúncios",
       description:
-        "Criar campanhas, conjuntos de anúncios e anúncios (sempre pausados), editar e pausar. Ativar e mudar um orçamento sempre pedem aprovação. Arquivar e apagar pedem.",
+        "Criar campanhas, conjuntos de anúncios e anúncios (sempre pausados), editar e pausar. Ativar, mudar um orçamento, arquivar e apagar pedem aprovação, a não ser que o agente nunca pergunte.",
     },
     tiktok_videos_read: {
       label: "Ler vídeos",
@@ -10255,12 +10261,12 @@ export const ptBR = {
       intro: "Quem pegar, pessoa ou agente, aparece no quadro com o progresso.",
       criteriaFound_one: "{{count}} critério de aceite",
       criteriaFound_other: "{{count}} critérios de aceite",
-      agentStarts: "O {{name}} começa assim que a tarefa for criada. O que for sensível pede sua aprovação.",
-      agentStarts_female: "A {{name}} começa assim que a tarefa for criada. O que for sensível pede sua aprovação.",
-      agentStartsAll:
-        "O {{name}} começa assim que a tarefa for criada, com a descrição, os critérios e os anexos. O que for sensível pede sua aprovação.",
+      agentStarts: "O {{name}} começa assim que a tarefa for criada.",
+      agentStarts_female: "A {{name}} começa assim que a tarefa for criada.",
+      agentStartsAll: "O {{name}} começa assim que a tarefa for criada, com a descrição, os critérios e os anexos.",
       agentStartsAll_female:
-        "A {{name}} começa assim que a tarefa for criada, com a descrição, os critérios e os anexos. O que for sensível pede sua aprovação.",
+        "A {{name}} começa assim que a tarefa for criada, com a descrição, os critérios e os anexos.",
+      asks: "O que for sensível pede sua aprovação.",
       titleShort: "Título da tarefa",
       quickPlaceholder:
         "Descreva o que precisa. Cole prints, arraste arquivos. Linhas começando com “-” viram critérios de aceite.",
@@ -10675,7 +10681,7 @@ export const ptBR = {
     },
     ownActions: {
       hint: "Cada execução faz isso nos seus apps conectados sem pedir, e as outras mudanças comuns também. Outros envios, exclusões, pagamentos e convites pedem aprovação antes. Se o agente sempre pergunta, tudo pede aprovação. Se nunca pergunta, nada pede.",
-      none: "Nos apps conectados, ela faz as mudanças comuns sem pedir, como numa conversa. Apagar, enviar, pagar, convidar e o que um admin marcou para perguntar pedem aprovação antes. Para ela enviar sozinha, diga ao agente no chat quais ações pode fazer. Se o agente sempre pergunta, tudo pede aprovação.",
+      none: "Nos apps conectados, ela faz as mudanças comuns sem pedir, como numa conversa. Apagar, enviar, pagar, convidar e o que um admin marcou para perguntar pedem aprovação antes. Para ela enviar sozinha, diga ao agente no chat quais ações pode fazer. Se o agente sempre pergunta, tudo pede aprovação. Se nunca pergunta, nada pede.",
       /** The one line a screen shows, with `hint` (or `none`) behind its ⓘ. */
       hintShort: "Cada execução faz isso sem pedir.",
       noneShort: "Só pede aprovação antes de enviar, pagar ou apagar de vez.",
@@ -13148,6 +13154,10 @@ export const ptBR = {
       "Para quem não está na lista, ele responde só ao agente que perguntou, nunca direto à pessoa. Ações sensíveis continuam pedindo aprovação de quem cuida dele.",
     consultableHint_female:
       "Para quem não está na lista, ela responde só ao agente que perguntou, nunca direto à pessoa. Ações sensíveis continuam pedindo aprovação de quem cuida dela.",
+    consultableHintAlone:
+      "Para quem não está na lista, ele responde só ao agente que perguntou, nunca direto à pessoa.",
+    consultableHintAlone_female:
+      "Para quem não está na lista, ela responde só ao agente que perguntou, nunca direto à pessoa.",
     agents: {
       consulted: "Vale só para pessoas. Outros agentes ainda podem consultar o {{name}} por quem não está na lista.",
       consulted_female:
@@ -16196,12 +16206,13 @@ export const ptBR = {
   repos: {
     merge: {
       label: "Pode fazer merge sem perguntar",
-      none: "Nenhum repositório escolhido. Todo merge pede aprovação.",
+      none: "Nenhum repositório escolhido. Todo merge pede aprovação, a não ser que o agente nunca pergunte.",
       help: "Nestes repositórios o merge roda sem cartão de aprovação, entra na auditoria e deixa um recibo na conversa. Um agente que sempre pergunta continua pedindo.",
       /** The one line a screen shows, with `help` behind its ⓘ. */
       short: "Nestes repositórios o merge roda sem cartão de aprovação.",
       dialogTitle: "Onde {{name}} faz merge sem perguntar",
-      dialogDesc: "Só repositórios que {{name}} já usa. Um merge em qualquer outro lugar pede aprovação.",
+      dialogDesc:
+        "Só repositórios que {{name}} já usa. Um merge em qualquer outro lugar pede aprovação, a não ser que {{name}} nunca pergunte.",
     },
     label: "Em quais repositórios",
     all: "Todos os repositórios",
@@ -18345,7 +18356,7 @@ export const ptBR = {
     rulesRead: "O que lê",
     rulesSend: "O que envia",
     toolsLead:
-      "O que os agentes podem fazer em {{name}}. Desligue o que nenhum agente deve fazer, ou peça aprovação também para rascunhos e para organizar. Enviar, responder e encaminhar sempre pedem aprovação no chat, mostrando para quem vai e o texto.",
+      "O que os agentes podem fazer em {{name}}. Desligue o que nenhum agente deve fazer, ou peça aprovação também para rascunhos e para organizar. Enviar, responder e encaminhar pedem aprovação no chat, mostrando para quem vai e o texto, a não ser que o agente nunca pergunte.",
     /** The one line a screen shows, with `toolsLead` behind its ⓘ. */
     toolsShort: "Escolha o que os agentes fazem com este email.",
     group: {
@@ -18363,7 +18374,10 @@ export const ptBR = {
       send: { name: "Enviar", text: "Um email novo." },
       reply: { name: "Responder", text: "Responde na mesma conversa." },
       forward: { name: "Encaminhar", text: "Encaminha um email recebido." },
-      delete: { name: "Apagar", text: "Cada agente precisa de permissão própria, e mesmo assim pede aprovação." },
+      delete: {
+        name: "Apagar",
+        text: "Cada agente precisa de permissão própria, e pede aprovação a não ser que nunca pergunte.",
+      },
     },
     whoLead: "As regras de cada agente (pastas, remetentes, para quem envia) ficam na página do agente.",
     status: { pending: "Conectando", active: "Ativo", needs_reconnect: "Precisa reconectar" },
@@ -18395,7 +18409,7 @@ export const ptBR = {
       title: "Email",
       none: "A {{org}} ainda não conectou nenhum email.",
       canDelete: "Pode apagar emails",
-      canDeleteHelp: "Mesmo ligado, cada exclusão pede aprovação.",
+      canDeleteHelp: "Mesmo ligado, cada exclusão pede aprovação, a não ser que o agente nunca pergunte.",
       rules: "Regras",
       rulesOf: "Regras de {{address}}",
       rulesCount_one: "{{count}} regra",
@@ -18429,11 +18443,13 @@ export const ptBR = {
       windowUnit: "dias",
       windowHelp: "Vazio = sem limite de tempo.",
       recipients: "Só enviar para",
-      recipientsHelp: "Endereços ou @dominio.com. Vazio = qualquer pessoa, sempre pedindo aprovação.",
+      recipientsHelp:
+        "Endereços ou @dominio.com. Vazio = qualquer pessoa, pedindo aprovação a não ser que o agente nunca pergunte.",
       cap: "Limite de envios por dia",
       sendWithoutAsking: "Enviar sem pedir aprovação",
       sendWithoutAskingHelp: "Só para quem está em “Só enviar para”, até o limite do dia.",
-      sendWithoutAskingLocked: "Preencha “Só enviar para” antes. Sem essa lista, todo envio pede aprovação.",
+      sendWithoutAskingLocked:
+        "Preencha “Só enviar para” antes. Sem essa lista, todo envio pede aprovação, a não ser que o agente nunca pergunte.",
       from: "Enviar como",
       fromHelp: "Automático: as respostas saem pelo endereço que recebeu o email. Emails novos saem de {{address}}.",
       fromAuto: "Automático",
@@ -25889,7 +25905,7 @@ export const ptBR = {
     how: "Como criar um arquivo .agentes",
     apps: "Conexões MCP",
     grant:
-      "Sua conta é pessoal. Você libera leitura e escrita para {{agents}}. Ações sensíveis continuam pedindo aprovação.",
+      "Sua conta é pessoal. Você libera leitura e escrita para {{agents}}. Ações sensíveis pedem aprovação, a não ser que um agente nunca pergunte.",
     access: "Revisar acesso",
     progress: "{{ready}} de {{total}}",
     showApps: "Ver os {{total}} apps",

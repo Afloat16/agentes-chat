@@ -4388,7 +4388,10 @@
     "workspaceHelp": "Cada agente sigue esta elección hasta que alguien cambie la suya en la página del agente.",
     "ownAgents_one": "{{count}} agente tiene su propia elección y no cambia.",
     "ownAgents_many": "{{count}} agentes tienen su propia elección y no cambian.",
-    "ownAgents_other": "{{count}} agentes tienen su propia elección y no cambian."
+    "ownAgents_other": "{{count}} agentes tienen su propia elección y no cambian.",
+    "actsAlone": "Los agentes actúan sin pedirte aprobación. Cámbialo en Configuración › General.",
+    "actsAloneAgent": "{{name}} actúa sin pedirte aprobación. Cámbialo en Configuración › General.",
+    "actsAloneOwn": "{{name}} actúa sin pedirte aprobación. Cámbialo en la página del agente."
   },
   "brakes": {
     "title": "Trabajo que nadie pidió",
@@ -8188,7 +8191,9 @@
         "todoPersonal": "Conecta tus apps.",
         "todoDescPersonal": "Correo, calendario y archivos. Leer nunca cambia nada.",
         "titlePersonal": "Tus apps",
-        "descPersonal": "Primero las que usarían tus agentes. Leer nunca cambia nada, y enviar, borrar y pagar piden tu aprobación."
+        "descPersonal": "Primero las que usarían tus agentes. Leer nunca cambia nada, y enviar, borrar y pagar piden tu aprobación.",
+        "read": "Leer nunca cambia nada.",
+        "readPersonal": "Primero las que usarían tus agentes. Leer nunca cambia nada."
       },
       "people": {
         "todo": "Llama a quienes trabajan contigo.",
@@ -9312,11 +9317,11 @@
     },
     "github_actions_run": {
       "label": "Ejecutar workflows",
-      "description": "Iniciar workflows de GitHub Actions (pueden hacer deploy). Siempre pide aprobación."
+      "description": "Iniciar workflows de GitHub Actions (pueden hacer deploy). Pide aprobación, salvo que el agente nunca pregunte."
     },
     "github_repo_admin": {
       "label": "Administrar repositorios",
-      "description": "Crear repositorios y proteger sus ramas con conjuntos de reglas. Eliminar un repositorio y crear un conjunto de reglas siempre piden aprobación."
+      "description": "Crear repositorios y proteger sus ramas con conjuntos de reglas. Eliminar un repositorio y crear un conjunto de reglas piden aprobación, salvo que el agente nunca pregunte."
     },
     "github_discussions_read": {
       "label": "Leer discusiones",
@@ -9480,7 +9485,7 @@
     },
     "meta_ads_ads_write": {
       "label": "Gestionar anuncios",
-      "description": "Crear campañas, conjuntos de anuncios y anuncios (siempre en pausa), editarlos y pausarlos. Activar y cambiar un presupuesto siempre piden aprobación. Archivar y borrar piden."
+      "description": "Crear campañas, conjuntos de anuncios y anuncios (siempre en pausa), editarlos y pausarlos. Activar, cambiar un presupuesto, archivar y borrar piden aprobación, salvo que el agente nunca pregunte."
     },
     "tiktok_videos_read": {
       "label": "Leer videos",
@@ -9777,9 +9782,10 @@
       "criteriaFound_one": "{{count}} criterio de aceptación",
       "criteriaFound_many": "{{count}} criterios de aceptación",
       "criteriaFound_other": "{{count}} criterios de aceptación",
-      "agentStarts": "{{name}} empieza en cuanto se crea la tarea. Todo lo sensible pide tu aprobación.",
-      "agentStarts_female": "{{name}} empieza en cuanto se crea la tarea. Todo lo sensible pide tu aprobación.",
-      "agentStartsAll": "{{name}} empieza en cuanto se crea la tarea, con la descripción, los criterios y los adjuntos. Todo lo sensible pide tu aprobación.",
+      "agentStarts": "{{name}} empieza en cuanto se crea la tarea.",
+      "agentStarts_female": "{{name}} empieza en cuanto se crea la tarea.",
+      "agentStartsAll": "{{name}} empieza en cuanto se crea la tarea, con la descripción, los criterios y los adjuntos.",
+      "asks": "Todo lo sensible pide tu aprobación.",
       "titleShort": "Título de la tarea",
       "quickPlaceholder": "Describe lo que hace falta. Pega capturas, arrastra archivos. Las líneas que empiezan con “-” se convierten en criterios de aceptación.",
       "pasteHint": "Pega una captura con {{keys}} o arrastra archivos aquí.",
@@ -10202,7 +10208,7 @@
     },
     "ownActions": {
       "hint": "Cada ejecución hace esto en tus apps conectadas sin preguntar, y también otros cambios comunes. Otros envíos, borrados, pagos e invitaciones piden aprobación antes. Si el agente siempre pregunta, todo pide aprobación. Si nunca pregunta, nada la pide.",
-      "none": "En las apps conectadas hace los cambios comunes sin preguntar, como en un chat. Borrar, enviar, pagar, invitar y lo que un admin marcó para preguntar piden aprobación antes. Para que envíe por su cuenta, dile al agente en el chat qué acciones puede hacer. Si el agente siempre pregunta, todo pide aprobación.",
+      "none": "En las apps conectadas hace los cambios comunes sin preguntar, como en un chat. Borrar, enviar, pagar, invitar y lo que un admin marcó para preguntar piden aprobación antes. Para que envíe por su cuenta, dile al agente en el chat qué acciones puede hacer. Si el agente siempre pregunta, todo pide aprobación. Si nunca pregunta, nada la pide.",
       "hintShort": "Cada ejecución hace esto sin preguntar.",
       "noneShort": "Solo pide aprobación antes de enviar, pagar o borrar para siempre.",
       "remove": "Volver a preguntar antes de: {{action}}"
@@ -12741,6 +12747,8 @@
     "consultable": "Otros agentes pueden consultar a {{name}}",
     "consultableHint": "Para las personas que no están en la lista, responde solo al agente que preguntó, nunca a ellas directamente. Las acciones sensibles siguen necesitando la aprobación de las personas a cargo de él.",
     "consultableHint_female": "Para las personas que no están en la lista, responde solo al agente que preguntó, nunca a ellas directamente. Las acciones sensibles siguen necesitando la aprobación de las personas a cargo de ella.",
+    "consultableHintAlone": "Para las personas que no están en la lista, responde solo al agente que preguntó, nunca a ellas directamente.",
+    "consultableHintAlone_female": "Para las personas que no están en la lista, responde solo al agente que preguntó, nunca a ellas directamente.",
     "agents": {
       "consulted": "Vale solo para personas. Otros agentes aún pueden consultar a {{name}} por quienes no están en la lista.",
       "blocked": "Vale también para agentes. Ningún otro agente puede hablar con {{name}} por quienes no están en la lista.",
@@ -15605,11 +15613,11 @@
   "repos": {
     "merge": {
       "label": "Puede hacer merge sin preguntar",
-      "none": "Ningún repositorio elegido. Cada merge pide aprobación.",
+      "none": "Ningún repositorio elegido. Cada merge pide aprobación, salvo que el agente nunca pregunte.",
       "help": "En estos repositorios el merge se hace sin tarjeta de aprobación, queda en la auditoría y deja un recibo en la conversación. Un agente que pregunta siempre sigue preguntando.",
       "short": "En estos repositorios el merge se hace sin tarjeta de aprobación.",
       "dialogTitle": "Dónde {{name}} hace merge sin preguntar",
-      "dialogDesc": "Solo repositorios que {{name}} ya usa. Un merge en cualquier otro lugar necesita aprobación."
+      "dialogDesc": "Solo repositorios que {{name}} ya usa. Un merge en cualquier otro lugar necesita aprobación, salvo que {{name}} nunca pregunte."
     },
     "label": "Qué repositorios",
     "all": "Todos los repositorios",
@@ -18031,7 +18039,7 @@
     "rulesLater": "Puedes cambiar esto después en la página de cada agente.",
     "rulesRead": "Qué lee",
     "rulesSend": "A quién le escribe",
-    "toolsLead": "Qué pueden hacer los agentes en {{name}}. Desactiva lo que ningún agente debe hacer, o pide aprobación también para borradores y organización. Enviar, responder y reenviar siempre piden aprobación en el chat, mostrando el destinatario y el texto.",
+    "toolsLead": "Qué pueden hacer los agentes en {{name}}. Desactiva lo que ningún agente debe hacer, o pide aprobación también para borradores y organización. Enviar, responder y reenviar piden aprobación en el chat, mostrando el destinatario y el texto, salvo que el agente nunca pregunte.",
     "toolsShort": "Elige qué hacen los agentes con este correo.",
     "group": {
       "read": "Leen",
@@ -18074,7 +18082,7 @@
       },
       "delete": {
         "name": "Borrar",
-        "text": "Cada agente necesita su propio permiso, y aun así pide aprobación."
+        "text": "Cada agente necesita su propio permiso, y pide aprobación salvo que nunca pregunte."
       }
     },
     "whoLead": "Las reglas de cada agente (carpetas, remitentes, a quién le escribe) están en la página del agente.",
@@ -18110,7 +18118,7 @@
       "title": "Correo",
       "none": "{{org}} aún no conectó ningún correo.",
       "canDelete": "Puede borrar correos",
-      "canDeleteHelp": "Aunque esté activado, cada borrado pide aprobación.",
+      "canDeleteHelp": "Aunque esté activado, cada borrado pide aprobación, salvo que el agente nunca pregunte.",
       "rules": "Reglas",
       "rulesOf": "Reglas para {{address}}",
       "rulesCount_one": "{{count}} regla",
@@ -18144,11 +18152,11 @@
       "windowUnit": "días",
       "windowHelp": "Vacío = sin límite de tiempo.",
       "recipients": "Solo escribir a",
-      "recipientsHelp": "Direcciones o @dominio.com. Vacío = a cualquiera, siempre pidiendo aprobación.",
+      "recipientsHelp": "Direcciones o @dominio.com. Vacío = a cualquiera, pidiendo aprobación salvo que el agente nunca pregunte.",
       "cap": "Límite diario de envíos",
       "sendWithoutAsking": "Enviar sin pedir aprobación",
       "sendWithoutAskingHelp": "Solo a las personas de “Solo escribir a”, hasta el límite diario.",
-      "sendWithoutAskingLocked": "Primero completa “Solo escribir a”. Sin esa lista, cada envío pide aprobación.",
+      "sendWithoutAskingLocked": "Primero completa “Solo escribir a”. Sin esa lista, cada envío pide aprobación, salvo que el agente nunca pregunte.",
       "from": "Enviar como",
       "fromHelp": "Automático: las respuestas salen desde la dirección a la que se envió el correo. Los correos nuevos salen desde {{address}}.",
       "fromAuto": "Automático"
@@ -25153,7 +25161,7 @@
   "agentPackage": {
     "how": "Crea un archivo .agentes",
     "apps": "Conexiones MCP",
-    "grant": "Tu cuenta personal da acceso de lectura y escritura a {{agents}}. Las acciones delicadas siguen requiriendo aprobación.",
+    "grant": "Tu cuenta personal da acceso de lectura y escritura a {{agents}}. Las acciones delicadas requieren aprobación, salvo que un agente nunca pregunte.",
     "access": "Revisar acceso",
     "progress": "{{ready}} de {{total}}",
     "showApps": "Ver las {{total}} apps",

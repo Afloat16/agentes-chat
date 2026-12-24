@@ -29,6 +29,7 @@ import {
 } from "@agenteschat/client/lib/agent-setup";
 import { accountInLine } from "@agenteschat/client/lib/ai-accounts";
 import type { AiChoice } from "@agenteschat/client/lib/ai-choice";
+import { sensitiveAsks } from "@agenteschat/client/lib/approvals-level";
 import { thinksWith } from "@agenteschat/client/lib/brain";
 import {
   type BrainPickOption,
@@ -629,11 +630,13 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
   const keyLabel = keys.find((k) => k.value === key)?.label ?? t("newAgent.defaultKey");
   const granted = connectedList.filter((i) => (levels[i.id] ?? "none") !== "none");
   const grantedMail = mailboxes.filter((a) => (mailLevels[a.id] ?? "none") !== "none");
-  const mailAsks = MAIL_ACTIONS.approval.map((a) => t(`mail.action.${a}.name`));
+  // A new agent follows the workspace's approvals level: at "never" nothing it may do asks first.
+  const asking = sensitiveAsks(settings.data?.approvalsLevel);
+  const mailAsks = asking ? MAIL_ACTIONS.approval.map((a) => t(`mail.action.${a}.name`)) : [];
   const skills = (library.data ?? []).filter((s) => skillIds?.has(s.id));
   const joined = myChannels.filter((c) => channelIds.has(c.id));
   const asksOf = (item: ConnectedItem) =>
-    (item.def?.scopes ?? []).filter((s) => s.sensitive).map((s) => scopeText(t, s).label);
+    asking ? (item.def?.scopes ?? []).filter((s) => s.sensitive).map((s) => scopeText(t, s).label) : [];
 
   const scrollTop = () => {
     try {

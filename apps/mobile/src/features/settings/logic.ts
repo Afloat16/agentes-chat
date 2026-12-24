@@ -1,5 +1,6 @@
 import type {
   Agent,
+  ApprovalsLevel,
   Machine,
   MachineAccessReduce,
   MachineOs,
@@ -263,7 +264,8 @@ export const zoneLabel = (zone: string, locale: string) =>
 
 /**
  * What a row of an agent's access says besides its level, at the level it shows. Under the name (`line`): that the app
- * is the person's own, that something the level gives asks for approval, and what running code leaves an agent that
+ * is the person's own, that something the level gives asks for approval
+ * (never at the agent's "never", `approvals`), and what running code leaves an agent that
  * thinks with a coding program (`runCodeNote`). Behind an ⓘ (`hint`): when a personal app works, or what
  * "Personalizado" is.
  */
@@ -273,10 +275,11 @@ export function accessFacts(
   level: LevelState,
   brain: Parameters<typeof runCodeNote>[2],
   locale: string,
+  approvals?: ApprovalsLevel | null,
 ): { line: string; hint: string | null } {
   const facts = [
     r.personal ? t("vault.tab.personal") : null,
-    asksAt(r, level).length > 0 ? t("access.asksLegend") : null,
+    asksAt(r, level, approvals).length > 0 ? t("access.asksLegend") : null,
     runCodeNote(t, r.area, brain, level),
   ];
   return {

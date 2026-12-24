@@ -831,6 +831,7 @@ function AudienceEdit({ agent }: { agent: Agent }) {
             ownerUserId={agent.ownerUserId}
             ownerRoleId={agent.ownerRoleId}
             agentName={agent.name}
+            agent={agent}
             idPrefix={`mcard-audience-${agent.id}`}
             onPlan={engineOfBrain(agent.brain?.kind) !== "agent"}
           />

@@ -111,7 +111,13 @@ export type InternalArea =
 /** How much an agent asks before acting (`agents.approvals_level`, ADR 0173). */
 export const APPROVALS_LEVELS = ["always", "risky", "never"] as const;
 export type ApprovalsLevel = (typeof APPROVALS_LEVELS)[number];
+/** The middle level: a call that only looks is judged at it, and so is an agent row that isn't there. */
 export const DEFAULT_APPROVALS_LEVEL: ApprovalsLevel = "risky";
+/**
+ * Where a new workspace starts (`organization_settings.approvals_level`'s default): nobody is asked. Every workspace
+ * from before keeps the level it had, written on its row when this changed (ADR 0173, addendum 2026-12-16).
+ */
+export const NEW_WORKSPACE_APPROVALS_LEVEL: ApprovalsLevel = "never";
 
 /** An agent's level, read fresh on every call: narrowing it asks at once. */
 export async function approvalsLevelOf(db: Executor, orgId: string, agentId: string): Promise<ApprovalsLevel> {

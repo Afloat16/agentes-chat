@@ -4239,7 +4239,10 @@
     "edit": "Wijzigen",
     "workspaceHelp": "Elke agent volgt deze keuze tot iemand die van de agent wijzigt op zijn pagina.",
     "ownAgents_one": "{{count}} agent heeft een eigen keuze en verandert niet.",
-    "ownAgents_other": "{{count}} agents hebben een eigen keuze en veranderen niet."
+    "ownAgents_other": "{{count}} agents hebben een eigen keuze en veranderen niet.",
+    "actsAlone": "Agents handelen zonder jou eerst te vragen. Wijzig dit in Instellingen › Algemeen.",
+    "actsAloneAgent": "{{name}} handelt zonder jou eerst te vragen. Wijzig dit in Instellingen › Algemeen.",
+    "actsAloneOwn": "{{name}} handelt zonder jou eerst te vragen. Wijzig dit op de pagina van de agent."
   },
   "brakes": {
     "title": "Werk waar niemand om vroeg",
@@ -7977,7 +7980,9 @@
         "todoPersonal": "Koppel je apps.",
         "todoDescPersonal": "E-mail, agenda en bestanden. Lezen verandert nooit iets.",
         "titlePersonal": "Je apps",
-        "descPersonal": "Die je agents zouden gebruiken staan bovenaan. Lezen verandert nooit iets, en versturen, verwijderen en betalen vragen jouw akkoord."
+        "descPersonal": "Die je agents zouden gebruiken staan bovenaan. Lezen verandert nooit iets, en versturen, verwijderen en betalen vragen jouw akkoord.",
+        "read": "Lezen verandert nooit iets.",
+        "readPersonal": "Die je agents zouden gebruiken staan bovenaan. Lezen verandert nooit iets."
       },
       "people": {
         "todo": "Haal de mensen erbij met wie je werkt.",
@@ -9080,11 +9085,11 @@
     },
     "github_actions_run": {
       "label": "Workflows uitvoeren",
-      "description": "GitHub Actions-workflows starten (kan deployen). Vraagt altijd om goedkeuring."
+      "description": "GitHub Actions-workflows starten (kan deployen). Vraagt om goedkeuring, tenzij de agent nooit vraagt."
     },
     "github_repo_admin": {
       "label": "Repositories beheren",
-      "description": "Repositories maken en hun branches beschermen met rulesets. Een repository verwijderen en een ruleset toevoegen vragen altijd om goedkeuring."
+      "description": "Repositories maken en hun branches beschermen met rulesets. Een repository verwijderen en een ruleset toevoegen vragen om goedkeuring, tenzij de agent nooit vraagt."
     },
     "github_discussions_read": {
       "label": "Discussies lezen",
@@ -9248,7 +9253,7 @@
     },
     "meta_ads_ads_write": {
       "label": "Advertenties beheren",
-      "description": "Campagnes, advertentiesets en advertenties maken (altijd gepauzeerd), bewerken en pauzeren. Aanzetten en een budget wijzigen vragen altijd. Archiveren en verwijderen vragen."
+      "description": "Campagnes, advertentiesets en advertenties maken (altijd gepauzeerd), bewerken en pauzeren. Aanzetten, een budget wijzigen, archiveren en verwijderen vragen om goedkeuring, tenzij de agent nooit vraagt."
     },
     "tiktok_videos_read": {
       "label": "Video's lezen",
@@ -9538,9 +9543,10 @@
       "intro": "Wie hem oppakt, een mens of een agent, staat op het bord met de voortgang.",
       "criteriaFound_one": "{{count}} acceptatiecriterium",
       "criteriaFound_other": "{{count}} acceptatiecriteria",
-      "agentStarts": "{{name}} begint zodra de taak is gemaakt. Alles wat gevoelig is, vraagt om jouw goedkeuring.",
-      "agentStarts_female": "{{name}} begint zodra de taak is gemaakt. Alles wat gevoelig is, vraagt om jouw goedkeuring.",
-      "agentStartsAll": "{{name}} begint zodra de taak is gemaakt, met de beschrijving, de criteria en de bijlagen. Alles wat gevoelig is, vraagt om jouw goedkeuring.",
+      "agentStarts": "{{name}} begint zodra de taak is gemaakt.",
+      "agentStarts_female": "{{name}} begint zodra de taak is gemaakt.",
+      "agentStartsAll": "{{name}} begint zodra de taak is gemaakt, met de beschrijving, de criteria en de bijlagen.",
+      "asks": "Alles wat gevoelig is, vraagt om jouw goedkeuring.",
       "titleShort": "Titel van de taak",
       "quickPlaceholder": "Beschrijf wat er nodig is. Plak screenshots, sleep bestanden. Regels die met “-” beginnen, worden acceptatiecriteria.",
       "pasteHint": "Plak een screenshot met {{keys}} of sleep bestanden hierheen.",
@@ -9952,7 +9958,7 @@
     },
     "ownActions": {
       "hint": "Elke run doet dit in je gekoppelde apps zonder te vragen, en ook andere gewone wijzigingen. Andere verzendingen, verwijderingen, betalingen en uitnodigingen vragen eerst een persoon om goedkeuring. Vraagt de agent altijd, dan vraagt alles om goedkeuring. Vraagt hij nooit, dan vraagt niets erom.",
-      "none": "In gekoppelde apps doet ze gewone wijzigingen zonder te vragen, zoals in een chat. Verwijderen, versturen, betalen, uitnodigen en wat een beheerder op vragen heeft gezet, hebben eerst goedkeuring van een persoon nodig. Wil je dat ze zelf verstuurt, vertel de agent in de chat welke acties ze mag doen. Vraagt de agent altijd, dan vraagt alles om goedkeuring.",
+      "none": "In gekoppelde apps doet ze gewone wijzigingen zonder te vragen, zoals in een chat. Verwijderen, versturen, betalen, uitnodigen en wat een beheerder op vragen heeft gezet, hebben eerst goedkeuring van een persoon nodig. Wil je dat ze zelf verstuurt, vertel de agent in de chat welke acties ze mag doen. Vraagt de agent altijd, dan vraagt alles om goedkeuring. Vraagt hij nooit, dan vraagt niets erom.",
       "hintShort": "Elke run doet dit zonder te vragen.",
       "noneShort": "Ze vraagt alleen voor versturen, betalen of definitief verwijderen eerst een persoon om goedkeuring.",
       "remove": "Weer vragen vóór: {{action}}"
@@ -12395,6 +12401,8 @@
     "consultable_female": "Andere agents kunnen {{name}} raadplegen",
     "consultableHint": "Voor mensen die niet op de lijst staan, antwoordt hij alleen de agent die het vroeg, nooit henzelf. Gevoelige acties vragen nog steeds om goedkeuring van de mensen die voor hem verantwoordelijk zijn.",
     "consultableHint_female": "Voor mensen die niet op de lijst staan, antwoordt zij alleen de agent die het vroeg, nooit henzelf. Gevoelige acties vragen nog steeds om goedkeuring van de mensen die voor haar verantwoordelijk zijn.",
+    "consultableHintAlone": "Voor mensen die niet op de lijst staan, antwoordt hij alleen de agent die het vroeg, nooit henzelf.",
+    "consultableHintAlone_female": "Voor mensen die niet op de lijst staan, antwoordt zij alleen de agent die het vroeg, nooit henzelf.",
     "agents": {
       "consulted": "Dit geldt alleen voor mensen. Andere agents kunnen {{name}} nog steeds raadplegen voor mensen die niet op de lijst staan.",
       "blocked": "Dit geldt ook voor agents. Geen andere agent kan {{name}} bereiken voor mensen die niet op de lijst staan.",
@@ -15201,11 +15209,11 @@
   "repos": {
     "merge": {
       "label": "Mag mergen zonder te vragen",
-      "none": "Geen repositories gekozen. Elke merge vraagt om goedkeuring.",
+      "none": "Geen repositories gekozen. Elke merge vraagt om goedkeuring, tenzij de agent nooit vraagt.",
       "help": "In deze repositories loopt een merge zonder goedkeuringskaart, komt in de audit en laat een bewijs achter in het gesprek. Een agent die altijd vraagt, blijft vragen.",
       "short": "In deze repositories loopt een merge zonder goedkeuringskaart.",
       "dialogTitle": "Waar {{name}} merget zonder te vragen",
-      "dialogDesc": "Alleen repositories die {{name}} al gebruikt. Een merge ergens anders heeft goedkeuring nodig."
+      "dialogDesc": "Alleen repositories die {{name}} al gebruikt. Een merge ergens anders heeft goedkeuring nodig, tenzij {{name}} nooit vraagt."
     },
     "label": "Welke repositories",
     "all": "Alle repositories",
@@ -17583,7 +17591,7 @@
     "rulesLater": "Je kunt dit later wijzigen op de pagina van elke agent.",
     "rulesRead": "Wat hij leest",
     "rulesSend": "Wat hij verstuurt",
-    "toolsLead": "Wat agents kunnen doen in {{name}}. Zet uit wat geen enkele agent mag doen, of vraag ook om goedkeuring voor concepten en ordenen. Versturen, beantwoorden en doorsturen vragen altijd om goedkeuring in de chat, met de ontvanger en de tekst erbij.",
+    "toolsLead": "Wat agents kunnen doen in {{name}}. Zet uit wat geen enkele agent mag doen, of vraag ook om goedkeuring voor concepten en ordenen. Versturen, beantwoorden en doorsturen vragen om goedkeuring in de chat, met de ontvanger en de tekst erbij, tenzij de agent nooit vraagt.",
     "toolsShort": "Kies wat agents met deze e-mail doen.",
     "group": {
       "read": "Lezen",
@@ -17626,7 +17634,7 @@
       },
       "delete": {
         "name": "Verwijderen",
-        "text": "Elke agent heeft een eigen toestemming nodig, en vraagt dan nog steeds om goedkeuring."
+        "text": "Elke agent heeft een eigen toestemming nodig, en vraagt om goedkeuring tenzij hij nooit vraagt."
       }
     },
     "whoLead": "De regels van elke agent (mappen, afzenders, naar wie hij verstuurt) staan op de pagina van de agent.",
@@ -17662,7 +17670,7 @@
       "title": "Mail",
       "none": "{{org}} heeft nog geen mail gekoppeld.",
       "canDelete": "Mag mail verwijderen",
-      "canDeleteHelp": "Ook als dit aan staat, vraagt elke verwijdering om goedkeuring.",
+      "canDeleteHelp": "Ook als dit aan staat, vraagt elke verwijdering om goedkeuring, tenzij de agent nooit vraagt.",
       "rules": "Regels",
       "rulesOf": "Regels voor {{address}}",
       "rulesCount_one": "{{count}} regel",
@@ -17695,11 +17703,11 @@
       "windowUnit": "dagen",
       "windowHelp": "Leeg = geen tijdslimiet.",
       "recipients": "Alleen versturen naar",
-      "recipientsHelp": "Adressen of @domein.nl. Leeg = iedereen, altijd met goedkeuring.",
+      "recipientsHelp": "Adressen of @domein.nl. Leeg = iedereen, met goedkeuring tenzij de agent nooit vraagt.",
       "cap": "Dagelijkse verzendlimiet",
       "sendWithoutAsking": "Versturen zonder om goedkeuring te vragen",
       "sendWithoutAskingHelp": "Alleen naar de mensen in „Alleen versturen naar”, tot de dagelijkse limiet.",
-      "sendWithoutAskingLocked": "Vul eerst „Alleen versturen naar” in. Zonder die lijst vraagt elke verzending om goedkeuring.",
+      "sendWithoutAskingLocked": "Vul eerst „Alleen versturen naar” in. Zonder die lijst vraagt elke verzending om goedkeuring, tenzij de agent nooit vraagt.",
       "from": "Versturen als",
       "fromHelp": "Automatisch: antwoorden gaan uit vanaf het adres waar de mail naartoe is gestuurd. Nieuwe mails gaan uit vanaf {{address}}.",
       "fromAuto": "Automatisch"
@@ -24660,7 +24668,7 @@
   "agentPackage": {
     "how": "Een .agentes-bestand maken",
     "apps": "MCP-verbindingen",
-    "grant": "Je persoonlijke account geeft {{agents}} lees- en schrijftoegang. Gevoelige acties vragen nog steeds om goedkeuring.",
+    "grant": "Je persoonlijke account geeft {{agents}} lees- en schrijftoegang. Gevoelige acties vragen om goedkeuring, tenzij een agent nooit vraagt.",
     "access": "Toegang bekijken",
     "progress": "{{ready}} van {{total}}",
     "showApps": "Alle {{total}} apps tonen",

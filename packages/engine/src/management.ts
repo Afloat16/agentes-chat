@@ -40,7 +40,7 @@ import {
 import { can, lockOrgMembers, requireActiveMembership, requirePermission } from "./organizations";
 import { isRightHand, rightHandPermanent } from "./right-hand";
 import type { AccountSwitch } from "./spill";
-import { type ApprovalsLevel, DEFAULT_APPROVALS_LEVEL } from "./tools/run-policy";
+import { type ApprovalsLevel, NEW_WORKSPACE_APPROVALS_LEVEL } from "./tools/run-policy";
 import {
   agentBudgetState,
   agentBudgetsThisMonth,
@@ -142,7 +142,7 @@ export async function getOrgSettings(db: Database, actorId: string, orgId: strin
     teamWatch: s?.teamWatch ?? true,
     welcomePeople: s?.welcomePeople ?? true,
     rightHandLearns: s?.rightHandLearns ?? true,
-    approvalsLevel: s?.approvalsLevel ?? DEFAULT_APPROVALS_LEVEL,
+    approvalsLevel: s?.approvalsLevel ?? NEW_WORKSPACE_APPROVALS_LEVEL,
     ...mediaSettingsFrom(s),
   };
 }

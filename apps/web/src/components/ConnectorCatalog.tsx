@@ -1,4 +1,13 @@
-import type { CodingProvider, ConnectorCategory, ConnectorDef, PluginId, PluginRecipe } from "@agenteschat/client";
+import {
+  type ApprovalsLevel,
+  type CodingProvider,
+  type ConnectorCategory,
+  type ConnectorDef,
+  type PluginId,
+  type PluginRecipe,
+  useWorkspaceApprovalsLevel,
+} from "@agenteschat/client";
+import { askingCapability, sensitiveAsks } from "@agenteschat/client/lib/approvals-level";
 import { type BrandLook, brandLook } from "@agenteschat/client/lib/brand-look";
 import { codingStoreApps, codingStoreDetails, codingStoreSearch } from "@agenteschat/client/lib/coding-store";
 import { composioOffText, hiddenWithoutComposio } from "@agenteschat/client/lib/composio";
@@ -160,19 +169,25 @@ const safeId = (id: string) => id.replace(/[^a-zA-Z0-9]/g, "_");
 
 /**
  * The capability lines of a service: our plain-language lines (`connectors.can.<id>`: "1", "2", "3",
- * and "ask" for what always asks approval), or else its scopes.
+ * and "ask" for what asks approval), or else its scopes; what asks, at the workspace's level.
  */
-function capabilities(t: TFunction, exists: (key: string) => boolean, id: string, def?: ConnectorDef) {
+function capabilities(
+  t: TFunction,
+  exists: (key: string) => boolean,
+  level: ApprovalsLevel | undefined,
+  id: string,
+  def?: ConnectorDef,
+) {
   const tt = t as unknown as (key: string) => string;
   const base = `connectors.can.${safeId(id)}`;
   if (exists(`${base}.1`)) {
     const lines = (["1", "2", "3"] as const)
       .filter((n) => exists(`${base}.${n}`))
       .map((n) => ({ text: tt(`${base}.${n}`), asks: false }));
-    if (exists(`${base}.ask`)) lines.push({ text: tt(`${base}.ask`), asks: true });
+    if (exists(`${base}.ask`)) lines.push(askingCapability(t, tt(`${base}.ask`), level));
     return lines;
   }
-  return (def?.scopes ?? []).map((s) => ({ text: scopeText(t, s).label, asks: s.sensitive }));
+  return (def?.scopes ?? []).map((s) => ({ text: scopeText(t, s).label, asks: s.sensitive && sensitiveAsks(level) }));
 }
 
 /**
@@ -245,6 +260,7 @@ export function useCatalogEntries({
 }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
+  const level = useWorkspaceApprovalsLevel(org.id);
   const exists = (key: string) => i18n.exists(key);
   const categoryName = (c: StoreCategory) => t(`connectors.category.${c}`);
   // The search's words of a service the catalog doesn't list (a mailbox, the database, a plugin).
@@ -315,7 +331,7 @@ export function useCatalogEntries({
         brandColor: c === "gmail" ? "#EA4335" : c === "icloud" ? "#3693F3" : null,
         look: brandLook(MAIL_BRANDS[c]?.iconUrl, MAIL_BRANDS[c]?.brandColor),
         how: t(`connectors.howShort.${mailAuthKind(c)}`),
-        can: capabilities(t, exists, `mail-${c}`),
+        can: capabilities(t, exists, level, `mail-${c}`),
         after: null,
         who: t("connectors.store.whoChoose"),
         again: "add",
@@ -325,7 +341,7 @@ export function useCatalogEntries({
           mailChoiceName(t, c),
           t(`mail.choice.${c}.text`),
           "email",
-          capabilities(t, exists, `mail-${c}`),
+          capabilities(t, exists, level, `mail-${c}`),
         ),
       }),
     ),
@@ -344,7 +360,7 @@ export function useCatalogEntries({
             brandColor: null,
             look: brandLook(POSTGRES_MARK, null),
             how: t("connectors.howShort.addressPassword"),
-            can: capabilities(t, exists, "database"),
+            can: capabilities(t, exists, level, "database"),
             after: null,
             who: t("connectors.store.whoChoose"),
             again: "add",
@@ -354,7 +370,7 @@ export function useCatalogEntries({
               t("database.name"),
               t("database.cardText"),
               "dev",
-              capabilities(t, exists, "database"),
+              capabilities(t, exists, level, "database"),
             ),
           } satisfies CatalogEntry,
         ]
@@ -376,7 +392,7 @@ export function useCatalogEntries({
           brandColor: d.brandColor,
           look: brandLook(d.iconUrl, d.brandColor),
           how: t(`connectors.howShort.${authKind(d)}`),
-          can: capabilities(t, exists, d.id, d),
+          can: capabilities(t, exists, level, d.id, d),
           // As the server does: a first connection is every agent's (the strip says so); then an MCP server takes
           // another account (no agent yet) and a catalog connector a new sign-in (who uses it stays).
           after:
@@ -411,7 +427,7 @@ export function useCatalogEntries({
         brandColor: recipe.brandColor,
         look: brandLook(pluginMark(recipe).iconUrl, recipe.brandColor),
         how: null,
-        can: pluginCapabilities(t, exists, recipe.id),
+        can: pluginCapabilities(t, exists, recipe.id, level),
         after: null,
         who: t("connectors.store.whoChoose"),
         again: "add",

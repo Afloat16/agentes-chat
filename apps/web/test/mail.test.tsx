@@ -654,7 +654,7 @@ describe("the agent's email rules", () => {
       const sw = within(row).getByRole("switch", { name: /Pode apagar emails/ });
       expect(sw.getAttribute("aria-checked")).toBe("true");
       expect(document.getElementById(sw.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
-        "Mesmo ligado, cada exclusão pede aprovação.",
+        "Mesmo ligado, cada exclusão pede aprovação, a não ser que o agente nunca pergunte.",
       );
       await click(sw);
       expect(

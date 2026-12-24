@@ -63,6 +63,9 @@ describe("one level per connector and built-in area", () => {
     expect(toolsAt(github, "read").map((t) => t.name)).toEqual(["github_list_pull_requests"]);
     expect(asksAt(github, "read")).toEqual([]);
     expect(asksAt(github, "write").map((t) => t.name)).toEqual(["github_merge_pull_request"]);
+    // An agent that never asks: nothing it is given asks first.
+    expect(asksAt(github, "write", "never")).toEqual([]);
+    expect(asksAt(github, "write", "risky").map((t) => t.name)).toEqual(["github_merge_pull_request"]);
     expect(levelsOf(access)).toMatchObject({
       "connector:conn-gh": "none",
       "area:context": "write",
@@ -273,6 +276,19 @@ describe("Configurações → Agentes e acesso: the agents, each with the apps i
     // Atlas was never touched.
     expect(saves(state).every((c) => c.args[1] === ADA_ID)).toBe(true);
     expect(rows()[1]).toEqual(["Atlas", "Ops", "Nenhum app ainda"]);
+  });
+
+  test("an agent that never asks: no level says it asks for approval", async () => {
+    const state = seedState();
+    const ada = state.agents.find((a) => a.id === ADA_ID);
+    if (!ada) throw new Error("ada");
+    ada.approvalsLevel = "never";
+    await goAccess(state);
+    await openAgent(/^Ada/);
+    await pick("GitHub", "Ler e escrever");
+    await settle(6);
+    expect(levelNow("GitHub")).toBe("Ler e escrever");
+    expect(dialog().queryByText(/Pede aprovação/)).toBeNull();
   });
 
   test("levels picked one right after another are all saved", async () => {
