@@ -15126,6 +15126,24 @@
       "removed": "GitHub-App von diesem Server entfernt."
     }
   },
+  "meetingGoogle": {
+    "offer": "Verbinde Google einmal, und Lodi erkennt dich in jedem Meet.",
+    "connect": "Google verbinden",
+    "connected": "Verbunden. Lodi erkennt dich in Google Meet.",
+    "known": "Lodi erkennt dich als {{email}}.",
+    "signedIn": "Lodi erkennt dich an dem Konto, mit dem du dich anmeldest.",
+    "none": "Lodi wird dich in jedem Google Meet erkennen.",
+    "another": "Anderes verbinden",
+    "taken": "Dieses Google-Konto gehört hier jemand anderem. Wähle ein anderes.",
+    "undo": {
+      "title": "Google-Konto trennen?",
+      "lead": "Gerade wurde ein Google-Konto mit deinem verbunden, damit Lodi dich in Google Meet erkennt. Warst du das nicht, trenne es. Auch jede Sitzung wird abgemeldet.",
+      "done": "{{email}} getrennt",
+      "doneLead": "Lodi erkennt dich in Google Meet nicht mehr daran. Jede Sitzung wurde abgemeldet.",
+      "endedLead": "Lodi erkennt dich in Google Meet nicht an {{email}}. Jede Sitzung wurde abgemeldet.",
+      "goneLead": "Er wurde schon benutzt oder ist abgelaufen. Trenne Google stattdessen in deinen verknüpften Konten."
+    }
+  },
   "signIns": {
     "title": "Anmeldemethoden",
     "linked": "Verknüpft",
@@ -21761,7 +21779,7 @@
         "leavingMeeting": "Hat das externe Meeting verlassen",
         "speakingInMeeting": "Hat im externen Meeting gesprochen",
         "showingInMeeting": "Hat geändert, was das externe Meeting sieht",
-        "answeringMeetingAsk": "Hat eine Antwort an das externe Meeting weitergegeben",
+        "writingInMeeting": "Hat in den Chat des externen Meetings geschrieben",
         "invitingToCall": "Hat jemanden zum Anruf eingeladen",
         "settingCommitLine": "Die Zeile der Agenten in Commits angepasst",
         "sendingFeedback": "Um das Senden von Feedback gebeten",
@@ -21901,7 +21919,7 @@
       "leavingMeeting": "verlässt das externe Meeting",
       "speakingInMeeting": "spricht im externen Meeting",
       "showingInMeeting": "ändert, was das externe Meeting sieht",
-      "answeringMeetingAsk": "gibt eine Antwort an das externe Meeting weiter",
+      "writingInMeeting": "schreibt in den Chat des externen Meetings",
       "invitingToCall": "lädt jemanden zum Anruf ein",
       "settingCommitLine": "Anpassen der Zeile der Agenten in Commits",
       "sendingFeedback": "Feedback vorbereiten",
@@ -27232,6 +27250,16 @@
       "personLimit": "Ich kann dir gerade nicht antworten: Du hast dein Nutzungslimit für diesen Monat erreicht.",
       "notYours": "Ich kann dir nicht antworten: Ich antworte hier nur bestimmten Personen."
     },
+    "meeting": {
+      "cantTell": "Ich kann nicht erkennen, wer fragt, deshalb kann ich das hier nicht öffnen.",
+      "cantTellYet": "Ich kann nicht erkennen, wer fragt, deshalb kann ich hier nichts aus einem Workspace öffnen. Wenn du zum Team gehörst, verbinde Google in der App, dann erkenne ich dich.",
+      "whoSpoke": "Ich konnte nicht erkennen, wer das gesagt hat. Kannst du es wiederholen?",
+      "needsYes": "Dafür brauche ich dein Ja in der App.",
+      "failed": "Das hat nicht geklappt. Der Grund steht in der App.",
+      "inApp": "Die Antwort steht in der App.",
+      "noChat": "Der Chat dieser Besprechung ist für mich geschlossen.",
+      "asks": "Was du mich in der Besprechung fragst, beantworte ich hier."
+    },
     "outside": {
       "hello": "Hallo, ich bin {{name}}, eine KI, und bin für {{sender}} hier. Ich höre dieses Meeting und schreibe {{sender}} eine Zusammenfassung. Ich bleibe still, außer ihr ruft mich: Sagt „{{name}}“ und fragt. Um mich wegzuschicken, sagt „{{name}}, verlass das Meeting“.",
       "helloNoSender": "Hallo, ich bin {{name}}, eine KI. Ich höre dieses Meeting und schreibe eine Zusammenfassung für die Person, die mich geschickt hat. Ich bleibe still, außer ihr ruft mich: Sagt „{{name}}“ und fragt. Um mich wegzuschicken, sagt „{{name}}, verlass das Meeting“."
@@ -27281,11 +27309,6 @@
     "screenOf": "Bildschirm von {{name}}",
     "aFile": "eine Datei",
     "stopShowing": "Nicht mehr zeigen",
-    "asked": "Jemand im Meeting hat gefragt: „{{words}}“",
-    "doIt": "Machen",
-    "notNow": "Jetzt nicht",
-    "answerAsk": "Antworte „Machen“ oder „Jetzt nicht“.",
-    "askLong": "Das ist zu lang, um es mit einem Tippen zu erledigen. Schreib Lodi, was getan werden soll.",
     "openIt": "Öffnen",
     "askAgain": "Noch einmal fragen",
     "anotherLink": "Anderen Link schicken",
@@ -27357,6 +27380,7 @@
     "seconds_other": "{{count}} Sekunden",
     "joined_one": "{{count}} Teilnehmer",
     "joined_other": "{{count}} Teilnehmende",
+    "outsiders": "Auch dabei: {{names}}",
     "actionItems": "Nächste Schritte",
     "decisions": "Entscheidungen",
     "summary": "Zusammenfassung",

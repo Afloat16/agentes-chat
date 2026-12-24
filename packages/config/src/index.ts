@@ -162,11 +162,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       "VOICE_TALK_MODEL needs VOICE_REPLY_URL, VOICE_REPLY_API_KEY, VOICE_REPLY_MODEL and VOICE_REPLY_PRICES",
     ]);
   }
-  if (Boolean(config.MEETING_CALENDAR_ADDRESS) !== Boolean(config.MEETING_CALENDAR_KEY)) {
-    throw new ConfigError(["MEETING_CALENDAR_ADDRESS and MEETING_CALENDAR_KEY go together: set both or none"]);
-  }
-  if (config.MEETING_CALENDAR_ADDRESS && !config.VOICE_SERVICE_URL) {
-    throw new ConfigError(["MEETING_CALENDAR_ADDRESS needs VOICE_SERVICE_URL"]);
+  for (const [address, key] of [
+    ["MEETING_CALENDAR_ADDRESS", "MEETING_CALENDAR_KEY"],
+    ["MEETING_GOOGLE_ADDRESS", "MEETING_GOOGLE_KEY"],
+  ] as const) {
+    if (Boolean(config[address]) !== Boolean(config[key])) {
+      throw new ConfigError([`${address} and ${key} go together: set both or none`]);
+    }
+    if (config[address] && !config.VOICE_SERVICE_URL) throw new ConfigError([`${address} needs VOICE_SERVICE_URL`]);
   }
   // Each token opens one door: equal to another, the voice service could walk through that one too.
   for (const other of [

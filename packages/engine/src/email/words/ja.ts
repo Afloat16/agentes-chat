@@ -610,6 +610,18 @@ export const words: EmailWords = {
     button: "自分ではありません",
     why: "agentes.chat アカウントに GitHub アカウントが連携されたため、このメールをお送りしています。",
   },
+  googleLinked: {
+    subject: "agentes.chat アカウントに Google アカウントが連携されました",
+    headline: "Google アカウントが連携されました",
+    body: (login, day, time) => [
+      "Google アカウント ",
+      { b: login },
+      `が ${day} ${time} にあなたのアカウントに連携されました。Google Meet で Lodi があなたを見分けられるようになります。このアカウントでサインインすることはできません。`,
+    ],
+    notYou:
+      "心当たりがない場合は、7 日以内にボタンを押してください。Google アカウントの連携が解除され、あなたのアカウントのすべてのセッションがサインアウトされます。",
+    why: "agentes.chat アカウントに Google アカウントが連携されたため、このメールをお送りしています。",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} が agentes.chat アカウントに連携されました`,

@@ -16187,6 +16187,29 @@ export const ptBR = {
     },
   },
   /** Back from a provider's sign-in that didn't connect (`?connector_error=`, `?github_app_error=`). */
+  /** The Google account a person is known by in an outside Google Meet: never a way to sign in. */
+  meetingGoogle: {
+    /** On the card of a Google Meet Lodi was sent to, for who sent the link, beside `connect`. */
+    offer: "Conecte o Google uma vez e o Lodi reconhece você em todo Meet.",
+    connect: "Conectar o Google",
+    connected: "Conectado. O Lodi reconhece você no Google Meet.",
+    /** Under "Google Meet" in Linked accounts, one of the three. {{email}}: the account they connected. */
+    known: "O Lodi reconhece você como {{email}}.",
+    signedIn: "O Lodi reconhece você pela conta que você usa para entrar.",
+    none: "O Lodi vai reconhecer você em todo Google Meet.",
+    /** Beside `signedIn`: a Google account besides the one they sign in with. */
+    another: "Conectar outra",
+    taken: "Essa conta do Google é de outra pessoa daqui. Escolha outra.",
+    /** The page the "linked" email's "This wasn't me" opens (`/email-undo?kind=google`), signed out. */
+    undo: {
+      title: "Desvincular a conta do Google?",
+      lead: "Uma conta do Google acabou de ser conectada à sua, para o Lodi reconhecer você no Google Meet. Se não foi você, desvincule. Todas as sessões também são encerradas.",
+      done: "{{email}} desvinculada",
+      doneLead: "O Lodi não reconhece mais você por ela no Google Meet. Todas as sessões foram encerradas.",
+      endedLead: "O Lodi não reconhece você por {{email}} no Google Meet. Todas as sessões foram encerradas.",
+      goneLead: "Ele já foi usado ou expirou. Desvincule o Google nas suas contas vinculadas.",
+    },
+  },
   /** Sua conta › as formas de entrar além da senha: cada uma vinculada, ou para vincular. */
   signIns: {
     title: "Formas de entrar",
@@ -22858,7 +22881,7 @@ export const ptBR = {
         leavingMeeting: "Saiu da reunião de fora",
         speakingInMeeting: "Falou na reunião de fora",
         showingInMeeting: "Mudou o que a reunião de fora vê",
-        answeringMeetingAsk: "Passou uma resposta à reunião de fora",
+        writingInMeeting: "Escreveu no chat da reunião de fora",
         invitingToCall: "Chamou alguém para a chamada",
         settingCommitLine: "Ajustou a linha dos agentes nos commits",
         sendingFeedback: "Pediu para enviar um feedback",
@@ -22998,7 +23021,7 @@ export const ptBR = {
       leavingMeeting: "saindo da reunião de fora",
       speakingInMeeting: "falando na reunião de fora",
       showingInMeeting: "mudando o que a reunião de fora vê",
-      answeringMeetingAsk: "passando uma resposta à reunião de fora",
+      writingInMeeting: "escrevendo no chat da reunião de fora",
       invitingToCall: "chamando alguém para a chamada",
       settingCommitLine: "ajustando a linha dos agentes nos commits",
       sendingFeedback: "preparando um feedback",
@@ -28694,6 +28717,18 @@ export const ptBR = {
       personLimit: "Agora não consigo responder a você: você chegou ao seu limite de uso deste mês.",
       notYours: "Não consigo responder a você: aqui eu só respondo a algumas pessoas.",
     },
+    meeting: {
+      cantTell: "Não consigo saber quem está pedindo, então não posso abrir isso aqui.",
+      /** The same, once for each person of a Google Meet: how a colleague is recognised. */
+      cantTellYet:
+        "Não consigo saber quem está pedindo, então não posso abrir nada de um workspace aqui. Se você é da equipe, conecte o Google no app e eu vou reconhecer você.",
+      whoSpoke: "Não consegui ver quem falou. Pode repetir?",
+      needsYes: "Isso precisa do seu sim no app.",
+      failed: "Não deu certo. O motivo está no app.",
+      inApp: "Deixei a resposta no app.",
+      noChat: "O chat desta reunião está fechado para mim.",
+      asks: "O que você me pede na reunião eu respondo aqui.",
+    },
     outside: {
       hello:
         'Oi, eu sou {{name}}, uma IA, aqui a pedido de {{sender}}. Eu ouço esta reunião e escrevo um resumo dela para {{sender}}. Fico em silêncio, a menos que me chamem: diga "{{name}}" e pergunte. Para eu sair, diga "{{name}}, saia da reunião".',
@@ -28746,11 +28781,6 @@ export const ptBR = {
     screenOf: "Tela de {{name}}",
     aFile: "um arquivo",
     stopShowing: "Parar de mostrar",
-    asked: "Alguém na reunião pediu: “{{words}}”",
-    doIt: "Fazer",
-    notNow: "Agora não",
-    answerAsk: "Responda “Fazer” ou “Agora não”.",
-    askLong: "Este pedido é longo demais para fazer com um toque. Escreva ao Lodi o que você quer que ele faça.",
     openIt: "Abrir",
     askAgain: "Pedir de novo",
     anotherLink: "Mandar outro link",
@@ -28822,6 +28852,7 @@ export const ptBR = {
     seconds_other: "{{count}} segundos",
     joined_one: "{{count}} participou",
     joined_other: "{{count}} participaram",
+    outsiders: "Também na reunião: {{names}}",
     actionItems: "Próximos passos",
     decisions: "Decisões",
     summary: "Resumo",

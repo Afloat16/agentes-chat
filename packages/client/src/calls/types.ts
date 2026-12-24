@@ -252,6 +252,10 @@ export interface CallTranscriptItem {
   lang: string | null;
   /** `cut`: a line cut short by someone talking (`text` is what played); `hand`, `hand_down`: a hand, no words. */
   mark?: "cut" | "hand" | "hand_down" | null;
+  /** In an outside meeting, the name it showed as this was said; absent: nobody could tell who spoke. */
+  name?: string;
+  /** Said by someone there who isn't known to be of the workspace. */
+  outside?: boolean;
 }
 
 export interface CallRecapOwner {
@@ -286,6 +290,8 @@ export interface CallRecapCard {
   recordings?: { recordingId: string; messageId: string; artifactId: string | null; durationMs: number | null }[];
   /** Of a meeting held elsewhere, with people from outside. */
   outside?: boolean;
+  /** Its people who aren't of the workspace, by the name it showed (absent from a server from before, or none). */
+  outsiders?: { name: string }[];
 }
 
 export type CallRecapState = "writing" | "posted" | "tasks_made" | "failed";
@@ -329,8 +335,6 @@ export interface CallMeetingCard {
   reason: MeetingReason | null;
   /** What people in the meeting see now: a file, or an agent's screen (`id` is that agent's). */
   shown: { kind: "file" | "screen"; id: string } | null;
-  /** What people there asked aloud that waits for `byUserId`'s yes or no (`decideMeetingAsk`), oldest first. */
-  asks: { id: string; text: string; at: string }[];
   startedAt: string;
   /** When `state` last changed: a wait's clock starts here. */
   stateAt: string;

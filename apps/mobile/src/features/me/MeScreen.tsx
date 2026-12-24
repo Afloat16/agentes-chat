@@ -3,13 +3,12 @@ import {
   useArchivedChannels,
   useAuthConfig,
   useIssues,
+  useLinksShown,
   useMe,
   useOverview,
-  useSurfaceLinks,
 } from "@agenteschat/client";
 import { showsAbout } from "@agenteschat/client/lib/about";
 import { can } from "@agenteschat/client/lib/permissions";
-import { linksShown } from "@agenteschat/client/lib/surface-links";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { changelogUrl, docsUrl } from "@agenteschat/i18n/docs";
 import { appLocale, isAppLocale, localeInfo } from "@agenteschat/i18n/locale";
@@ -196,7 +195,7 @@ function MePage() {
   const overview = useOverview(org.orgId).data;
   const archived = useArchivedChannels(org.orgId).data?.length ?? 0;
   const push = usePushSwitch().on;
-  const surfaceLinks = useSurfaceLinks().data;
+  const links = useLinksShown();
   const server = useAuthConfig().data;
   const about = showsAbout(server);
   const toast = useToast();
@@ -546,8 +545,8 @@ function MePage() {
               chevron
               onPress={() => open("/me/notifications")}
             />
-            {/* The outside apps linked to the account (ADR 0187, ADR 0322), for one some bridged surface lets link. */}
-            {linksShown(surfaceLinks) ? (
+            {/* The outside apps linked to the account and the Google account of their meetings, for who has either. */}
+            {links ? (
               <GroupedRow
                 key="links"
                 icon="link"

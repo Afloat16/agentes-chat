@@ -284,6 +284,7 @@ import type {
   MailImapInput,
   MailProviders,
   Me,
+  MeetingGoogle,
   Member,
   Memory,
   Message,
@@ -710,6 +711,19 @@ export interface ApiClient {
     approval(session: string): Promise<ViewApproval>;
     /** Approves or refuses the page's request, and ends the page. */
     decide(session: string, input: { decision: "approve" | "refuse"; reason?: string }): Promise<{ status: string }>;
+  };
+  /** The Google account Lodi knows me by in a Google Meet (ADR 0298). Per person, for all my workspaces. */
+  meetingGoogle: {
+    get(): Promise<MeetingGoogle>;
+    /**
+     * Google's page to open. Back as a connector's sign-in: `connected=meeting-google` on `returnTo`, or
+     * `connector_error=meeting_google.taken`; the phone app and the desktop app's window finish it with
+     * `connectors.completeOAuth(orgId)`. `meeting_google.off` (404).
+     */
+    start(orgId: string, returnTo?: string): Promise<{ authorizeUrl: string }>;
+    unlink(): Promise<void>;
+    /** Not now: `offer` ends with the second. */
+    skip(): Promise<void>;
   };
   /** Linking an outside chat surface to my account (ADR 0187). Per person, not per organization. */
   surfaces: {
@@ -1470,7 +1484,8 @@ export interface ApiClient {
       orgId: string,
       input: { state: string; code: string; iss?: string },
     ): Promise<{
-      connectionId: string;
+      /** Absent for `meeting-google` (`meetingGoogle`), which makes no connection. */
+      connectionId?: string;
       connector: string;
       /** Absent from an older server. */
       outcome?: ConnectOutcome;

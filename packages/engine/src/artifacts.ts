@@ -1274,7 +1274,7 @@ async function agentReaches(
     if (a.share === "everyone" || (a.createdByType === "agent" && a.createdById === actor.agentId)) return true;
     return namedWhereSeen(db, actor, orgId, a);
   }
-  if (!(await agentSearchChannels(db, orgId, actor.agentId, actor.channelId)).includes(a.channelId)) {
+  if (!(await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, actor.runId)).includes(a.channelId)) {
     const person = await runPerson(db, orgId, actor.runId ?? undefined);
     if (person !== null && (await requesterSharedChannels(db, orgId, actor.agentId, person)).includes(a.channelId))
       return true;
@@ -2844,7 +2844,7 @@ async function artifactScope(db: Database, actor: ArtifactActor, orgId: string, 
       eq(artifacts.conversationChannelId, actor.channelId),
     );
     dm = await agentsDmReads(db, orgId, actor.channelId, () => readerOfRun(db, orgId, actor.runId));
-    visible = await agentSearchChannels(db, orgId, actor.agentId, actor.channelId);
+    visible = await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, actor.runId);
     if (await agentRoom(db, orgId, actor.channelId)) ownRoom = madeInRoomSql(actor.channelId);
     if (filters.requesterUserId) {
       const shared = await requesterSharedChannels(db, orgId, actor.agentId, filters.requesterUserId);

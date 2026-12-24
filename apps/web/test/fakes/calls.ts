@@ -302,11 +302,6 @@ export function createFakeCalls(
     // Off unless a test gives `meetings`, as on a server that offers none.
     meetingWays: async () => ({ guest: calls().meetings ? ["meet", "teams"] : [] }),
     startMeeting: noMeetings,
-    decideMeetingAsk: async (_orgId, id, askId, yes) => {
-      record("calls.decideMeetingAsk", id, askId, yes);
-      const card = meeting(id);
-      return { ...card, asks: card.asks.filter((a) => a.id !== askId) };
-    },
     meeting: async (_orgId, id) => meeting(id),
     leaveMeeting: async (_orgId, id) => {
       record("calls.leaveMeeting", id);

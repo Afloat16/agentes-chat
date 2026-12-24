@@ -713,6 +713,20 @@ export function useAnalyticsSwitch() {
 }
 
 /**
+ * How Lodi knows me in a Google Meet, read only where something shows it (`enabled`). No event tells it changed, so it
+ * is read again as the app comes back to the front: from Google's page, or from another device.
+ */
+export function useMeetingGoogle(enabled = true) {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.meetingGoogle,
+    queryFn: () => api.meetingGoogle.get(),
+    enabled,
+    refetchOnWindowFocus: "always",
+  });
+}
+
+/**
  * My outside chat surface and links (ADR 0187), asked only where the server bridges one. Live through
  * `surface_link.changed` (`applyUnreadEvent`). `surfaceRowOf` (lib/surface-links) turns it into what the row shows.
  */
@@ -720,6 +734,20 @@ export function useSurfaceLinks() {
   const api = useApi();
   const bridged = useAuthConfig().data?.surface === true;
   return useQuery({ queryKey: keys.surfaceLinks, queryFn: () => api.surfaces.list(), enabled: bridged });
+}
+
+/**
+ * Whether Linked accounts holds anything for me: a surface I may link, or the Google account Lodi knows me by in
+ * meetings. Undefined until that is known.
+ */
+export function useLinksShown(): boolean | undefined {
+  const bridged = useAuthConfig().data?.surface === true;
+  const surfaces = useSurfaceLinks().data;
+  const google = useMeetingGoogle();
+  // An older server names its one surface alone. Not read with lib/surface-links: it brings the connectors' code along.
+  const offered = surfaces?.surfaces ?? (surfaces?.surface ? [surfaces] : []);
+  if (offered.some((s) => s.allowed) || google.data?.available) return true;
+  return google.isPending || (bridged && !surfaces) ? undefined : false;
 }
 
 /**
@@ -4124,6 +4152,8 @@ export function useCompleteOAuth(orgId: string) {
         qc.invalidateQueries({ queryKey: keys.customServers(orgId) }),
         qc.invalidateQueries({ queryKey: keys.access(orgId) }),
         qc.invalidateQueries({ queryKey: keys.githubRepos(orgId) }),
+        // The card that offered it is off the screen in the desktop app's window: read before it shows again.
+        qc.invalidateQueries({ queryKey: keys.meetingGoogle, refetchType: "all" }),
       ]),
   });
 }

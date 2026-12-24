@@ -41,8 +41,10 @@ export type RunAuthority =
    * `answerOnly`: the asker's DM copy of a question whose answer uses wiki content their conversation (`channelId`) may
    * not see (`wiki-dm.ts`): it only answers and changes that content, the run where they asked does the rest
    * (`run-policy.ts`), until the asker writes into it (`steeredBy`).
+   * `apart`: work a member asked for in an outside meeting (`askPlace`), and all that comes of it: its answer is heard by
+   * others than who reads its conversation, so it reads nothing written there but its own thread.
    */
-  | { kind: "person"; personId: string; relayed?: true; answerOnly?: { channelId: string } }
+  | { kind: "person"; personId: string; relayed?: true; apart?: true; answerOnly?: { channelId: string } }
   | { kind: "routine"; personId: null; brief: RoutineBrief | null }
   /**
    * `brief`: the routine whose report or work woke it (reasons `routine_report` and `routine`), whose bounds it keeps.
@@ -91,8 +93,15 @@ const conversationOf = (at: RootAt) => `${at.channelId}:${at.threadId ?? at.mess
 
 /** What a message's chain roots in. `at`: the message the walk stopped at (none when the chain couldn't be read). */
 export type MessageRoot =
-  /** `relayed`: that person's message wasn't typed in our apps (`ownTyped`, ADR 0250). `answerOnly`: see `RunAuthority`. */
-  | { kind: "person"; personId: string; relayed?: true; answerOnly?: { channelId: string }; at?: RootAt }
+  /** `relayed`: that person's message wasn't typed in our apps (`ownTyped`, ADR 0250). The rest: see `RunAuthority`. */
+  | {
+      kind: "person";
+      personId: string;
+      relayed?: true;
+      apart?: true;
+      answerOnly?: { channelId: string };
+      at?: RootAt;
+    }
   /** `briefMessageId`: the routine's brief the chain started from, when known. */
   | { kind: "routine"; briefMessageId: string | null }
   /** `backgroundRunId`: the routine's run that handed it off (the notice's `refs.runId`). */
@@ -329,9 +338,14 @@ async function walkRoot(
     ) {
       const personId = notice.refs?.personId;
       if (typeof personId !== "string" || !personId) return { kind: "agent", at };
-      return notice.refs?.relayed === "1"
-        ? { kind: "person", personId, relayed: true, at }
-        : { kind: "person", personId, at };
+      const { relayed, apart } = notice.refs ?? {};
+      return {
+        kind: "person",
+        personId,
+        ...(relayed === "1" ? { relayed: true } : {}),
+        ...(notice.kind === "call_ask" && apart === "1" ? { apart: true } : {}),
+        at,
+      };
     }
     // Work that comes back to the agent continues the run it came back to, for whoever is behind that run; a
     // routine's own message roots in the routine's run that posted it.

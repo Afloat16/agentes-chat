@@ -4,6 +4,7 @@ import {
   type SurfaceLinks,
   useAgents,
   useConfirmSurfaceLink,
+  useMeetingGoogle,
   useRemoveSurfaceLink,
   useSetSurfaceNudge,
   useSetSurfaceWorkspace,
@@ -60,6 +61,7 @@ import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { Step } from "@/components/devices/Step";
 import { LoadingLine } from "@/components/Loading";
+import { MeetingGoogleRow } from "@/components/MeetingGoogle";
 import { useOrg } from "@/components/org-context";
 import { useImageLoads } from "@/hooks/useImageLoads";
 import { inDesktopApp } from "@/lib/desktop";
@@ -118,23 +120,27 @@ function useAssistantName(orgId: string): string | null | undefined {
 
 /**
  * Settings › Your account › Linked accounts: one row per surface the server bridges and lets this account link
- * (ADR 0187, ADR 0322), each with its own settings under it. The tab is the title.
+ * (ADR 0187, ADR 0322), each with its own settings under it, then the Google account Lodi knows them by in meetings.
+ * The tab is the title.
  */
 export function LinkedAccountsSection() {
   const { t } = useTranslation();
   const links = useSurfaceLinks();
+  const google = useMeetingGoogle();
   return (
     <Card aria-label={t("settings.section.links")}>
-      {links.data ? (
-        <SettingRows>
-          {surfacesOf(links.data).map((entry) => (
-            <SurfacePrefRow key={entry.id} entry={entry} />
-          ))}
-        </SettingRows>
-      ) : links.isError ? (
-        <p className="muted">{errorText(t, links.error)}</p>
-      ) : (
+      {links.isLoading || google.isLoading ? (
         <LoadingLine width={320} />
+      ) : (
+        <>
+          {links.isLoadingError && <p className="muted">{errorText(t, links.error)}</p>}
+          <SettingRows>
+            {surfacesOf(links.data).map((entry) => (
+              <SurfacePrefRow key={entry.id} entry={entry} />
+            ))}
+            {google.data?.available && <MeetingGoogleRow google={google.data} />}
+          </SettingRows>
+        </>
       )}
     </Card>
   );

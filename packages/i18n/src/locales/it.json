@@ -15700,6 +15700,24 @@
       "removed": "App GitHub rimossa da questo server."
     }
   },
+  "meetingGoogle": {
+    "offer": "Collega Google una volta e Lodi ti riconoscerà in ogni Meet.",
+    "connect": "Collega Google",
+    "connected": "Collegato. Lodi ti riconosce su Google Meet.",
+    "known": "Lodi ti riconosce come {{email}}.",
+    "signedIn": "Lodi ti riconosce dall’account con cui accedi.",
+    "none": "Lodi ti riconoscerà in ogni Google Meet.",
+    "another": "Collega un altro",
+    "taken": "Quell’account Google è di un’altra persona qui. Scegline un altro.",
+    "undo": {
+      "title": "Scollegare l’account Google?",
+      "lead": "Un account Google è appena stato collegato al tuo, perché Lodi ti riconosca in Google Meet. Se non sei stato tu, scollegalo. Viene chiusa anche ogni sessione.",
+      "done": "{{email}} scollegato",
+      "doneLead": "Lodi non ti riconosce più così in Google Meet. Ogni sessione è stata chiusa.",
+      "endedLead": "Lodi non ti riconosce con {{email}} in Google Meet. Ogni sessione è stata chiusa.",
+      "goneLead": "È già stato usato o è scaduto. Scollega Google dai tuoi account collegati."
+    }
+  },
   "signIns": {
     "title": "Modi di accesso",
     "linked": "Collegato",
@@ -22449,7 +22467,7 @@
         "leavingMeeting": "Ha lasciato la riunione esterna",
         "speakingInMeeting": "Ha parlato nella riunione esterna",
         "showingInMeeting": "Ha cambiato ciò che vede la riunione esterna",
-        "answeringMeetingAsk": "Ha passato una risposta alla riunione esterna",
+        "writingInMeeting": "Ha scritto nella chat della riunione esterna",
         "invitingToCall": "Ha invitato qualcuno nella chiamata",
         "settingCommitLine": "Ha regolato la riga degli agenti nei commit",
         "sendingFeedback": "Ha chiesto di inviare un feedback",
@@ -22589,7 +22607,7 @@
       "leavingMeeting": "sta lasciando la riunione esterna",
       "speakingInMeeting": "parla nella riunione esterna",
       "showingInMeeting": "sta cambiando ciò che vede la riunione esterna",
-      "answeringMeetingAsk": "sta passando una risposta alla riunione esterna",
+      "writingInMeeting": "scrive nella chat della riunione esterna",
       "invitingToCall": "sta invitando qualcuno nella chiamata",
       "settingCommitLine": "regolando la riga degli agenti nei commit",
       "sendingFeedback": "preparando un feedback",
@@ -28101,6 +28119,16 @@
       "personLimit": "Ora non posso risponderti: hai raggiunto il tuo limite di utilizzo di questo mese.",
       "notYours": "Non posso risponderti: qui rispondo solo ad alcune persone."
     },
+    "meeting": {
+      "cantTell": "Non riesco a capire chi lo chiede, quindi non posso aprirlo qui.",
+      "cantTellYet": "Non riesco a capire chi lo chiede, quindi qui non posso aprire nulla di un workspace. Se fai parte del team, collega Google nell'app e ti riconoscerò.",
+      "whoSpoke": "Non ho capito chi ha parlato. Puoi ripetere?",
+      "needsYes": "Per questo serve il tuo sì nell'app.",
+      "failed": "Non ha funzionato. Il motivo è nell'app.",
+      "inApp": "Ho lasciato la risposta nell'app.",
+      "noChat": "La chat di questa riunione è chiusa per me.",
+      "asks": "A quello che mi chiedi in riunione rispondo qui."
+    },
     "outside": {
       "hello": "Ciao, sono {{name}}, un'IA, e sono qui per {{sender}}. Ascolto questa riunione e ne scrivo un riassunto per {{sender}}. Resto in silenzio a meno che non mi chiamiate: dite «{{name}}» e chiedete. Per mandarmi via, dite «{{name}}, esci dalla riunione».",
       "helloNoSender": "Ciao, sono {{name}}, un'IA. Ascolto questa riunione e ne scrivo un riassunto per chi mi ha mandato. Resto in silenzio a meno che non mi chiamiate: dite «{{name}}» e chiedete. Per mandarmi via, dite «{{name}}, esci dalla riunione»."
@@ -28150,11 +28178,6 @@
     "screenOf": "Schermo di {{name}}",
     "aFile": "un file",
     "stopShowing": "Smetti di mostrare",
-    "asked": "Qualcuno nella riunione ha chiesto: “{{words}}”",
-    "doIt": "Fallo",
-    "notNow": "Non ora",
-    "answerAsk": "Rispondi “Fallo” o “Non ora”.",
-    "askLong": "È troppo lungo da fare con un tocco. Scrivi a Lodi che cosa vuoi che faccia.",
     "openIt": "Apri",
     "askAgain": "Chiedi di nuovo",
     "anotherLink": "Manda un altro link",
@@ -28229,6 +28252,7 @@
     "joined_one": "{{count}} partecipante",
     "joined_many": "{{count}} partecipanti",
     "joined_other": "{{count}} partecipanti",
+    "outsiders": "C'erano anche: {{names}}",
     "actionItems": "Prossimi passi",
     "decisions": "Decisioni",
     "summary": "Riepilogo",

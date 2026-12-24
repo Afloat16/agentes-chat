@@ -59,9 +59,9 @@ export const SETTINGS_SECTIONS: {
   { id: "appearance", icon: "eye", allowed: () => true },
   // What reaches my devices as a notification here (ADR 0071 §8).
   { id: "notifications", icon: "bell", allowed: () => true },
-  // The outside apps linked to my account (ADR 0187, ADR 0322), where the server bridges any. The page also hides it
-  // from an account that may link none of them (`linksShown`).
-  { id: "links", icon: "link", allowed: (_o, server) => server?.surface === true },
+  // The outside apps linked to my account (ADR 0187, ADR 0322) and the Google account Lodi knows me by in meetings. What
+  // lists it asks `useLinksShown` too: neither is known from the server's settings alone.
+  { id: "links", icon: "link", allowed: () => true },
   // The desktop app for this computer and the phone apps, for everyone: a tab of Your account.
   { id: "download", icon: "download", allowed: () => true },
   // Who approves for me, and whom I approve for (ADR 0139): set once and rarely, so no tab of Your account. Its place

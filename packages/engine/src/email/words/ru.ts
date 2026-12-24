@@ -680,6 +680,18 @@ export const words: EmailWords = {
     button: "Это не я",
     why: "Вы получили это письмо, потому что к вашему аккаунту agentes.chat привязан аккаунт GitHub.",
   },
+  googleLinked: {
+    subject: "К вашему аккаунту agentes.chat привязан аккаунт Google",
+    headline: "Привязан аккаунт Google",
+    body: (login, day, time) => [
+      "Аккаунт Google ",
+      { b: login },
+      ` подключён к вашему аккаунту ${day} в ${time}. Теперь Lodi узнаёт вас по нему в Google Meet. Войти с ним в ваш аккаунт нельзя.`,
+    ],
+    notYou:
+      "Это были не вы? Нажмите кнопку в течение 7 дней. Аккаунт Google будет отвязан, а все сеансы вашего аккаунта завершены.",
+    why: "Вы получили это письмо, потому что к вашему аккаунту agentes.chat привязан аккаунт Google.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} привязан к вашему аккаунту agentes.chat`,

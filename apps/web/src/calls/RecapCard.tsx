@@ -2,6 +2,7 @@ import { type CallRecapCard, type Message, useCallTranscript, useMakeRecapTasks 
 import {
   parseCallIdentity,
   recapCanMakeTasks,
+  recapPeople,
   recapStateOf,
   recordingLength,
   transcriptCsv,
@@ -66,12 +67,18 @@ function ActionItems({ card }: { card: CallRecapCard }) {
 
 /** Who was in the call, overlapping: at the head's end on a wide card, under the title on a narrow one. */
 function RecapFaces({ card }: { card: CallRecapCard }) {
-  const shown = card.participants.slice(0, RECAP_FACES);
-  const more = card.participants.length - shown.length;
+  const people = recapPeople(card);
+  const shown = people.slice(0, RECAP_FACES);
+  const more = people.length - shown.length;
   return (
-    <AvatarStack className="call-recap__faces" title={card.participants.map((p) => p.name).join(", ")}>
+    <AvatarStack className="call-recap__faces" title={people.map((p) => p.name).join(", ")}>
       {shown.map((p) => (
-        <ActorAvatar key={`${p.kind}:${p.id}`} actor={{ type: p.kind, id: p.id }} name={p.name} size="xs" />
+        <ActorAvatar
+          key={`${p.kind}:${p.id ?? p.name}`}
+          actor={{ type: p.kind, id: p.id ?? "" }}
+          name={p.name}
+          size="xs"
+        />
       ))}
       {more > 0 && <span className="ac-avatar-stack__more">+{more}</span>}
     </AvatarStack>
@@ -146,9 +153,10 @@ function RecapDialog({
   const { org } = useOrg();
   const [tab, setTab] = useState<"recap" | "transcript">(first);
   const transcript = useCallTranscript(org.id, card.callId, open && tab === "transcript");
-  const nameOf = (speaker: string) => {
-    const who = parseCallIdentity(speaker);
-    return (who && card.participants.find((p) => p.kind === who.kind && p.id === who.id)?.name) ?? "";
+  const nameOf = (line: { speaker: string; name?: string }) => {
+    const who = parseCallIdentity(line.speaker);
+    const seated = who && card.participants.find((p) => p.kind === who.kind && p.id === who.id)?.name;
+    return line.name ?? seated ?? (card.outside ? t("threads.someone") : "");
   };
   const turns = transcriptTurns(
     transcriptShown(transcript.data?.items ?? [], { handUp: t("callRecap.handUp"), handDown: t("callRecap.handDown") }),
@@ -179,6 +187,11 @@ function RecapDialog({
         ]}
       >
         <TabPanel value="recap">
+          {card.outsiders && card.outsiders.length > 0 && (
+            <p className="call-recap__state">
+              {t("callRecap.outsiders", { names: card.outsiders.map((p) => p.name).join(", ") })}
+            </p>
+          )}
           <RecapBody card={card} />
           {card.sections.length > 0 && (
             <section className="call-recap__sec">
@@ -216,7 +229,7 @@ function RecapDialog({
               {turns.map((line) => (
                 <p key={`${line.speaker}:${line.startMs}`} className="call-recap__line">
                   <time>{taskClock(line.startMs)}</time>
-                  <b>{nameOf(line.speaker)}</b>
+                  <b>{nameOf(line)}</b>
                   <span>{line.text}</span>
                 </p>
               ))}
@@ -253,7 +266,7 @@ export function RecapCard({
     ...(time ? [time] : []),
     ...(card.outside ? [t("callMeeting.outside")] : []),
     t("callRecap.minutes", { count: minutesOf(card) }),
-    t("callRecap.joined", { count: card.participants.length }),
+    t("callRecap.joined", { count: recapPeople(card).length }),
   ].join(" · ");
   return (
     <Card className="call-recap" aria-label={t("callRecap.open")}>
@@ -261,7 +274,7 @@ export function RecapCard({
         icon={"volume"}
         title={card.title ? t("callRecap.title", { title: card.title }) : t("callRecap.titleDm")}
         subtitle={facts}
-        action={card.participants.length > 0 && <RecapFaces card={card} />}
+        action={recapPeople(card).length > 0 && <RecapFaces card={card} />}
       />
       {state === "writing" ? (
         <p className="call-recap__state ac-iconline" role="status">

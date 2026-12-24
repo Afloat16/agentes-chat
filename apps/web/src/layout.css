@@ -4593,6 +4593,11 @@ html:not([data-pointer]) .settings__link:focus-visible {
   background: none;
   box-shadow: none;
 }
+/* Leading a setting, as wide as the icon that leads the rows beside it: their titles start on one edge. */
+.ac-setrow__lead > .connector-icon--line {
+  width: 16px;
+  height: 16px;
+}
 .connector-icon--line > :is(.connector-icon__mark, .connector-icon__img) {
   width: 100%;
   height: 100%;

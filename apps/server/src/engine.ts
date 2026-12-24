@@ -3,6 +3,7 @@ import {
   type Adapters,
   type BrainTurnRequest,
   createGoogleCalendar,
+  createMeetAccounts,
   type ErrorReporter,
   type S3Fetch,
   type SpeechFetch,
@@ -1141,6 +1142,15 @@ export function buildEngine(o: EngineOptions) {
                       }),
                     }
                   : {}),
+                ...(config.MEETING_GOOGLE_ADDRESS && config.MEETING_GOOGLE_KEY && config.GOOGLE_CLIENT_ID
+                  ? {
+                      google: createMeetAccounts({
+                        address: config.MEETING_GOOGLE_ADDRESS,
+                        account: config.MEETING_GOOGLE_KEY,
+                      }),
+                    }
+                  : {}),
+                ...(o.log ? { log: o.log } : {}),
               },
             }
           : {}),

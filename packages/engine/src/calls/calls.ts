@@ -111,6 +111,8 @@ export async function outsideMeetingOf(db: Executor, call: Pick<CallRow, "id" | 
       agentId: callMeetings.agentId,
       byUserId: callMeetings.byUserId,
       state: callMeetings.state,
+      /** Its page says who is there: its voice service tells speakers apart. */
+      seesPeople: sql<boolean>`${callMeetings.people} is not null`,
     })
     .from(callMeetings)
     .where(and(eq(callMeetings.orgId, call.orgId), eq(callMeetings.callId, call.id)));

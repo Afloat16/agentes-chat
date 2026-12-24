@@ -653,6 +653,18 @@ export const words: EmailWords = {
     button: "Das war ich nicht",
     why: "Du erhältst diese E-Mail, weil ein GitHub-Konto mit deinem agentes.chat-Konto verknüpft wurde.",
   },
+  googleLinked: {
+    subject: "Ein Google-Konto wurde mit deinem agentes.chat-Konto verknüpft",
+    headline: "Ein Google-Konto wurde verknüpft",
+    body: (login, day, time) => [
+      "Das Google-Konto ",
+      { b: login },
+      ` wurde am ${day} um ${time} mit deinem Konto verbunden. Lodi erkennt dich daran jetzt in Google Meet. Anmelden kann man sich damit bei deinem Konto nicht.`,
+    ],
+    notYou:
+      "Warst du das nicht? Drück den Button innerhalb von 7 Tagen. Das Google-Konto wird getrennt und jede Sitzung deines Kontos wird abgemeldet.",
+    why: "Du erhältst diese E-Mail, weil ein Google-Konto mit deinem agentes.chat-Konto verknüpft wurde.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} wurde mit deinem agentes.chat-Konto verknüpft`,

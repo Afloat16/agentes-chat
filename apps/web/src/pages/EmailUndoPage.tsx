@@ -154,23 +154,25 @@ export function SurfaceUndoPage({ token }: { token?: string }) {
 }
 
 /**
- * "This wasn't me" in the email that says a GitHub account was linked (ADR 0156): only its button unlinks (mail scanners
- * open every link). It works signed out, so the login comes with the answer. Every session ends, this browser's too, so
- * the way on is to sign in.
+ * "This wasn't me" in the email that says a GitHub account was linked (ADR 0156), or a Google one for meetings: only
+ * its button unlinks (mail scanners open every link). It works signed out, so the login comes with the answer. Every
+ * session ends, this browser's too, so the way on is to sign in.
  */
-export function GitHubUndoPage({ token }: { token?: string }) {
+export function LinkUndoPage({ kind, token }: { kind: "github" | "google"; token?: string }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const undo = useUndoGitHubLink();
   const done = undo.data;
   const gone = !token || errorCode(undo.error) === "github_link.undo_gone";
+  const texts = kind === "google" ? "meetingGoogle.undo" : "githubApp.undo";
+  const named = { login: done?.login, email: done?.login };
   const [title, lead]: [string, string] = done
     ? done.unlinked
-      ? [t("githubApp.undo.done", { login: done.login }), t("githubApp.undo.doneLead")]
-      : [t("githubApp.undo.ended"), t("githubApp.undo.endedLead", { login: done.login })]
+      ? [t(`${texts}.done`, named), t(`${texts}.doneLead`)]
+      : [t("githubApp.undo.ended"), t(`${texts}.endedLead`, named)]
     : gone
-      ? [t("githubApp.undo.gone"), t("githubApp.undo.goneLead")]
-      : [t("githubApp.undo.title"), t("githubApp.undo.lead")];
+      ? [t("githubApp.undo.gone"), t(`${texts}.goneLead`)]
+      : [t(`${texts}.title`), t(`${texts}.lead`)];
   const ended = Boolean(done) || gone;
   const submit = (e: FormEvent) => {
     e.preventDefault();

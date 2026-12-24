@@ -6875,3 +6875,87 @@ exports[`the picture over the headline the computer's stage keeps its markup now
 <td width="50%" align="left" valign="bottom"></td>
 </tr></table></td></tr></table>"
 `;
+
+exports[`every email, in both languages google_linked.en: snapshot 1`] = `
+"<!doctype html>
+<html lang="en" dir="ltr" xmlns="http://www.w3.org/1999/xhtml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="format-detection" content="telephone=no,date=no,address=no,email=no,url=no">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<style>
+:root{color-scheme:light dark;supported-color-schemes:light dark}
+</style>
+<style>
+@media (prefers-color-scheme:dark){.bg{background:#0f0f0e!important}.card{background:#1c1c1b!important;border-color:#4e4e4d!important}.ink{color:#efefec!important}.tx{color:#d6d6d2!important}.mu{color:#aaaaa5!important}.fa{color:#9f9f99!important}.well{background:#0a0a09!important;border:1px solid #2c2c2b!important}.wh{border-color:#4e4e4d!important}.num{background:#1c1c1b!important;border-color:#4e4e4d!important;color:#aaaaa5!important}.btn{background:#efefec!important;color:#0f0f0e!important;border-color:#efefec!important}.btn span{color:#0f0f0e!important}.ln{color:#efefec!important}.avp{background:#0a0a09!important;color:#d6d6d2!important;border-color:#4e4e4d!important}.ln-m{color:#aaaaa5!important}.logo-ink{display:none!important}.logo-bone{display:block!important}}
+</style>
+<style>
+[data-ogsc] .bg{background:#0f0f0e!important}[data-ogsb] .bg{background:#0f0f0e!important}
+[data-ogsc] .card{background:#1c1c1b!important;border-color:#4e4e4d!important}[data-ogsb] .card{background:#1c1c1b!important;border-color:#4e4e4d!important}
+[data-ogsc] .ink{color:#efefec!important}[data-ogsb] .ink{color:#efefec!important}
+[data-ogsc] .tx{color:#d6d6d2!important}[data-ogsb] .tx{color:#d6d6d2!important}
+[data-ogsc] .mu{color:#aaaaa5!important}[data-ogsb] .mu{color:#aaaaa5!important}
+[data-ogsc] .fa{color:#9f9f99!important}[data-ogsb] .fa{color:#9f9f99!important}
+[data-ogsc] .well{background:#0a0a09!important;border:1px solid #2c2c2b!important}[data-ogsb] .well{background:#0a0a09!important;border:1px solid #2c2c2b!important}
+[data-ogsc] .wh{border-color:#4e4e4d!important}[data-ogsb] .wh{border-color:#4e4e4d!important}
+[data-ogsc] .num{background:#1c1c1b!important;border-color:#4e4e4d!important;color:#aaaaa5!important}[data-ogsb] .num{background:#1c1c1b!important;border-color:#4e4e4d!important;color:#aaaaa5!important}
+[data-ogsc] .btn{background:#efefec!important;color:#0f0f0e!important;border-color:#efefec!important}[data-ogsb] .btn{background:#efefec!important;color:#0f0f0e!important;border-color:#efefec!important}
+[data-ogsc] .btn span{color:#0f0f0e!important}[data-ogsb] .btn span{color:#0f0f0e!important}
+[data-ogsc] .ln{color:#efefec!important}[data-ogsb] .ln{color:#efefec!important}
+[data-ogsc] .avp{background:#0a0a09!important;color:#d6d6d2!important;border-color:#4e4e4d!important}[data-ogsb] .avp{background:#0a0a09!important;color:#d6d6d2!important;border-color:#4e4e4d!important}
+[data-ogsc] .ln-m{color:#aaaaa5!important}[data-ogsb] .ln-m{color:#aaaaa5!important}
+[data-ogsc] .logo-ink{display:none!important}[data-ogsb] .logo-ink{display:none!important}
+[data-ogsc] .logo-bone{display:block!important}[data-ogsb] .logo-bone{display:block!important}
+</style>
+<style>
+@media (prefers-color-scheme:light){.btn{background-image:linear-gradient(180deg,#2f2f2e 0%,#151514 100%)!important}}
+</style>
+<style>
+@media (prefers-color-scheme:dark){.btn{background-image:linear-gradient(180deg,#efefec 0%,#d9d9d6 100%)!important}}
+</style>
+<title>A Google account was linked to your agentes.chat account</title>
+<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><style>body,table,td,p,a,span,b,h1,h2{font-family:'Segoe UI',Arial,sans-serif!important}</style><![endif]-->
+<style>
+body{margin:0!important;padding:0!important;width:100%!important}
+a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important}
+@media (max-width:620px){.px{padding-left:16px!important;padding-right:16px!important}.card{padding:24px 20px!important}.h1{font-size:22px!important;line-height:28px!important}.sky{width:100%!important;height:auto!important}.btnt{width:100%!important}.btn{display:block!important;text-align:center!important}.also-sp{display:none!important}.also{display:block!important;text-align:center!important}}
+@media (max-width:359px){.kl{white-space:normal!important}}
+</style>
+<!--[if !mso]><!--><style>@font-face{font-family:'Source Sans 3';font-style:normal;font-weight:200 900;font-display:swap;size-adjust:107%;src:url('https://x.test/email/source-sans-3-latin.woff2') format('woff2')}</style><!--<![endif]-->
+</head>
+<body class="body bg" style="margin:0;padding:0;width:100%;background:#fbfbfa;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%">
+<div style="display:none;max-height:0;max-width:0;overflow:hidden;mso-hide:all">If it wasn&#39;t you, you can unlink it for 7 days.&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;&#847;&zwnj;&nbsp;&#8199;&shy;</div>
+<div role="article" aria-roledescription="email" aria-label="A Google account was linked to your agentes.chat account" lang="en" dir="ltr">
+<table role="presentation" class="bg" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fbfbfa">
+<tr><td align="center" class="px" style="padding:0 24px">
+<!--[if mso]><table role="presentation" width="552" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:552px;margin:0 auto">
+<tr><td style="padding:32px 0 24px">
+<a href="https://x.test" target="_blank" style="display:inline-block;text-decoration:none">
+<img class="logo-ink" src="https://x.test/email/logo-ink-tile.png" width="173" height="36" alt="agentes.chat" style="display:block;border:0;outline:none;width:173px;height:36px;font-family:'Source Sans 3',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Hiragino Sans','PingFang SC','Microsoft YaHei','Apple SD Gothic Neo','Malgun Gothic',sans-serif;font-size:20px;font-weight:600;line-height:36px;color:#151514">
+<!--[if !mso]><!--><img class="logo-bone" src="https://x.test/email/logo-bone.png" width="173" height="36" alt="agentes.chat" style="display:none;border:0;outline:none;width:173px;height:36px;font-family:'Source Sans 3',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Hiragino Sans','PingFang SC','Microsoft YaHei','Apple SD Gothic Neo','Malgun Gothic',sans-serif;font-size:20px;font-weight:600;line-height:36px;color:#efefec"><!--<![endif]-->
+</a>
+</td></tr>
+<tr><td class="card" style="background:#ffffff;border:1px solid #e3e3e3;border-radius:16px;padding:32px">
+<h1 class="h1 ink" style="margin:0 0 16px;font-family:'Source Sans 3',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Hiragino Sans','PingFang SC','Microsoft YaHei','Apple SD Gothic Neo','Malgun Gothic',sans-serif;mso-line-height-rule:exactly;overflow-wrap:anywhere;word-break:break-word;font-size:24px;line-height:30px;font-weight:600;letter-spacing:-0.01em;color:#151514;text-wrap:balance">A Google account <span style="display:inline-block">was linked</span></h1>
+<p class="tx" style="margin:0 0 16px;font-family:'Source Sans 3',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Hiragino Sans','PingFang SC','Microsoft YaHei','Apple SD Gothic Neo','Malgun Gothic',sans-serif;mso-line-height-rule:exactly;overflow-wrap:anywhere;word-break:break-word;font-size:16px;line-height:24px;color:#2a2a28">The Google account <b class="ink" style="font-weight:600;color:#151514"><span style="display:inline-block">ana@ example. com</span></b> was connected to your account on December 3, 2026 at 9:05 AM EST. Lodi now knows you by it in Google Meet. It can&#39;t sign in to <span style="display:inline-block">your account.</span></p>
+<p class="tx" style="margin:0 0 16px;font-family:'Source Sans 3',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Hiragino Sans','PingFang SC','Microsoft YaHei','Apple SD Gothic Neo','Malgun Gothic',sans-serif;mso-line-height-rule:exactly;overflow-wrap:anywhere;word-break:break-word;font-size:15px;line-height:22px;color:#2a2a28">Wasn&#39;t you? Press the button within 7 days. The Google account is unlinked and every session of your account is <span style="display:inline-block">signed out.</span></p>
+<table class="btnt" role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 20px"><tr><td><a class="btn" href="https://agentes.chat/email-undo?kind=google&amp;token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue" target="_blank" style="display:inline-block;background-color:#151514;border:1px solid #151514;border-radius:14px;color:#fbfbfa;font-family:'Source Sans 3',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Hiragino Sans','PingFang SC','Microsoft YaHei','Apple SD Gothic Neo','Malgun Gothic',sans-serif;mso-line-height-rule:at-least;font-size:15px;line-height:20px;font-weight:600;text-decoration:none;padding:13px 15px;mso-padding-alt:0;text-underline-color:#151514"><!--[if mso]><i style="mso-font-width:107%;mso-text-raise:187%" hidden>&emsp;</i><![endif]--><span style="mso-text-raise:93%;color:#fbfbfa">This wasn&#39;t me</span><!--[if mso]><i style="mso-font-width:107%" hidden>&emsp;&#8203;</i><![endif]--></a></td></tr></table>
+<p class="mu" style="margin:0 0 2px;font-family:'Source Sans 3',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Hiragino Sans','PingFang SC','Microsoft YaHei','Apple SD Gothic Neo','Malgun Gothic',sans-serif;mso-line-height-rule:exactly;overflow-wrap:anywhere;word-break:break-word;font-size:13px;line-height:19px;color:#5c5c58">Button not working? Copy this address into <span style="display:inline-block">your browser:</span><br><a class="ln-m" href="https://agentes.chat/email-undo?kind=google&amp;token=Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue" target="_blank" style="color:#5c5c58;text-decoration:underline;text-underline-offset:3px"><span style="display:inline-block;text-decoration:underline">https://agentes.chat</span><wbr><span style="display:inline-block;text-decoration:underline">/</span><wbr><span style="display:inline-block;text-decoration:underline">email-undo?</span><wbr><span style="display:inline-block;text-decoration:underline">kind=</span><wbr><span style="display:inline-block;text-decoration:underline">google&amp;</span><wbr><span style="display:inline-block;text-decoration:underline">token=</span><wbr><span style="display:inline-block;text-decoration:underline">Hk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue</span></a></p>
+</td></tr>
+<tr><td style="padding:24px 0 0"><img class="sky" src="https://x.test/email/sky-band.png" width="552" height="27" alt="" style="display:block;border:0;outline:none;width:552px;max-width:100%;height:auto"></td></tr>
+<tr><td style="padding:20px 0 40px">
+<p class="fa" style="margin:0 0 6px;font-family:'Source Sans 3',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Hiragino Sans','PingFang SC','Microsoft YaHei','Apple SD Gothic Neo','Malgun Gothic',sans-serif;mso-line-height-rule:exactly;overflow-wrap:anywhere;word-break:break-word;font-size:13px;line-height:19px;color:#6a6a65">You got this email because a Google account was linked to your <span style="display:inline-block">agentes.chat account.</span></p>
+<p class="fa" style="margin:0 0 6px;font-family:'Source Sans 3',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Hiragino Sans','PingFang SC','Microsoft YaHei','Apple SD Gothic Neo','Malgun Gothic',sans-serif;mso-line-height-rule:exactly;overflow-wrap:anywhere;word-break:break-word;font-size:13px;line-height:19px;color:#6a6a65">Sent by the agentes.chat server <span style="display:inline-block">at x.test.</span></p>
+</td></tr>
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td></tr>
+</table>
+</div>
+</body>
+</html>"
+`;

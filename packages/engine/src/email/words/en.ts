@@ -679,6 +679,18 @@ export const en = {
     button: "This wasn't me",
     why: "You got this email because a GitHub account was linked to your agentes.chat account.",
   },
+  googleLinked: {
+    subject: "A Google account was linked to your agentes.chat account",
+    headline: "A Google account was linked",
+    body: (login: string, day: string, time: string): Text => [
+      "The Google account ",
+      { b: login },
+      ` was connected to your account on ${day} at ${time}. Lodi now knows you by it in Google Meet. It can't sign in to your account.`,
+    ],
+    notYou:
+      "Wasn't you? Press the button within 7 days. The Google account is unlinked and every session of your account is signed out." as Text,
+    why: "You got this email because a Google account was linked to your agentes.chat account.",
+  },
   surface: {
     linked: {
       subject: (surface: string) => `${surface} was linked to your agentes.chat account`,

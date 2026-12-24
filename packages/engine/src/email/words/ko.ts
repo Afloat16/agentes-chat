@@ -585,6 +585,18 @@ export const words: EmailWords = {
     button: "제가 아니에요",
     why: "agentes.chat 계정에 GitHub 계정이 연결됐기 때문에 이 메일을 보내 드렸어요.",
   },
+  googleLinked: {
+    subject: "agentes.chat 계정에 Google 계정이 연결됐어요",
+    headline: "Google 계정이 연결됐어요",
+    body: (login, day, time) => [
+      "Google 계정 ",
+      { b: login },
+      `이(가) ${day} ${time}에 내 계정에 연결됐어요. 이제 Lodi가 Google Meet에서 이 계정으로 나를 알아봐요. 이 계정으로 내 계정에 로그인할 수는 없어요.`,
+    ],
+    notYou:
+      "본인이 아닌가요? 7일 안에 버튼을 눌러 주세요. Google 계정 연결이 해제되고 내 계정의 모든 세션이 로그아웃돼요.",
+    why: "agentes.chat 계정에 Google 계정이 연결됐기 때문에 이 메일을 보내 드렸어요.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface}이(가) agentes.chat 계정에 연결되었습니다`,

@@ -16,6 +16,7 @@ import {
   useChannels,
   useDecideActionCard,
   useDecideProposals,
+  useLinksShown,
   useMembers,
   useModelLabel,
   useRoles,
@@ -552,6 +553,7 @@ export function OpenPageCardView({ message, card }: { message: Message; card: Op
   const server = useAuthConfig().data;
   const navigate = useNavigate();
   const page = APP_PAGES[card.page];
+  const links = useLinksShown();
   const section = SETTINGS_SECTIONS.find(
     (s) => page.web === `/settings/${s.id}` || page.web.startsWith(`/settings/${s.id}?`),
   );
@@ -568,7 +570,7 @@ export function OpenPageCardView({ message, card }: { message: Message; card: Op
         : named;
   const path = appPagePath(page.web, card);
   const allowed = section
-    ? section.allowed(org, server) && (!page.may || can(org, page.may))
+    ? section.allowed(org, server) && (section.id !== "links" || links !== false) && (!page.may || can(org, page.may))
     : !page.may || can(org, page.may);
   const go = allowed && path ? () => void navigate({ href: `/org/${org.id}${path}` }) : undefined;
   const agent = dir.anyAgent(message.author.id ?? "");

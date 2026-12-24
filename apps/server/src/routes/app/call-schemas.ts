@@ -307,6 +307,12 @@ export const CallUtterance = z
       description:
         "`cut`: an agent's line cut short by someone talking (`text` is what played); `hand`, `hand_down`: a raised hand going up or down (`text` is empty).",
     }),
+    name: z.string().max(80).optional().openapi({
+      description: "In an outside meeting, the name it showed as this was said. Absent: nobody could tell who spoke.",
+    }),
+    outside: z.literal(true).optional().openapi({
+      description: "Said by someone of that meeting who isn't known to be of the workspace.",
+    }),
   })
   .openapi("CallUtterance");
 
@@ -340,6 +346,13 @@ export const CallRecapCard = z
       .max(30),
     words: z.number().int(),
     state: z.enum(["writing", "posted", "tasks_made", "failed"]),
+    outsiders: z
+      .array(z.object({ name: z.string().max(80) }))
+      .max(100)
+      .optional()
+      .openapi({
+        description: "People of an outside meeting who aren't known to be of the workspace, by the name it showed.",
+      }),
   })
   .openapi("CallRecapCard");
 

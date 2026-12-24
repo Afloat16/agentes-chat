@@ -14511,6 +14511,24 @@
       "removed": "이 서버에서 GitHub 앱을 제거했어요."
     }
   },
+  "meetingGoogle": {
+    "offer": "Google을 한 번만 연결하면 Lodi가 모든 Meet에서 나를 알아봐요.",
+    "connect": "Google 연결",
+    "connected": "연결했어요. Lodi가 Google Meet에서 나를 알아봐요.",
+    "known": "Lodi가 {{email}} 계정으로 나를 알아봐요.",
+    "signedIn": "Lodi가 로그인하는 계정으로 나를 알아봐요.",
+    "none": "Lodi가 모든 Google Meet에서 나를 알아볼 거예요.",
+    "another": "다른 계정 연결",
+    "taken": "그 Google 계정은 여기 다른 사람의 계정이에요. 다른 계정을 골라 주세요.",
+    "undo": {
+      "title": "Google 계정 연결을 해제할까요?",
+      "lead": "Lodi가 Google Meet에서 나를 알아보도록 Google 계정이 방금 내 계정에 연결됐어요. 본인이 아니라면 해제해 주세요. 모든 세션도 로그아웃돼요.",
+      "done": "{{email}} 연결 해제됨",
+      "doneLead": "이제 Lodi가 Google Meet에서 이 계정을 나로 보지 않아요. 모든 세션이 로그아웃됐어요.",
+      "endedLead": "Lodi는 Google Meet에서 {{email}}을(를) 나로 보지 않아요. 모든 세션이 로그아웃됐어요.",
+      "goneLead": "이미 사용했거나 만료됐어요. 연결된 계정에서 Google을 해제해 주세요."
+    }
+  },
   "signIns": {
     "title": "로그인 방법",
     "linked": "연결됨",
@@ -21030,7 +21048,7 @@
         "leavingMeeting": "외부 회의에서 나왔어요",
         "speakingInMeeting": "외부 회의에서 말했어요",
         "showingInMeeting": "외부 회의에 보이는 내용을 바꿨어요",
-        "answeringMeetingAsk": "외부 회의에 답을 전달했어요",
+        "writingInMeeting": "외부 회의 채팅에 글을 썼어요",
         "invitingToCall": "통화에 다른 사람을 초대했어요",
         "settingCommitLine": "커밋의 에이전트 줄을 조정했어요",
         "sendingFeedback": "피드백 전송을 요청했어요",
@@ -21170,7 +21188,7 @@
       "leavingMeeting": "외부 회의에서 나오는 중",
       "speakingInMeeting": "외부 회의에서 말하는 중",
       "showingInMeeting": "외부 회의에 보이는 내용을 바꾸는 중",
-      "answeringMeetingAsk": "외부 회의에 답을 전달하는 중",
+      "writingInMeeting": "외부 회의 채팅에 글을 쓰는 중",
       "invitingToCall": "통화에 다른 사람을 초대하는 중",
       "settingCommitLine": "커밋의 에이전트 줄을 조정하는 중",
       "sendingFeedback": "피드백을 준비하는 중",
@@ -26419,6 +26437,16 @@
       "personLimit": "지금은 답해 드릴 수 없어요: 이번 달 사용 한도에 도달하셨어요.",
       "notYours": "답해 드릴 수 없어요: 여기서는 일부 사람에게만 답해요."
     },
+    "meeting": {
+      "cantTell": "누가 요청하는지 알 수 없어서 여기서는 열 수 없어요.",
+      "cantTellYet": "누가 요청하는지 알 수 없어서 여기서는 워크스페이스의 어떤 것도 열 수 없어요. 팀원이라면 앱에서 Google을 연결해 주세요. 그러면 알아볼 수 있어요.",
+      "whoSpoke": "누가 말씀하셨는지 알 수 없었어요. 다시 말씀해 주시겠어요?",
+      "needsYes": "그건 앱에서 승인해 주셔야 해요.",
+      "failed": "잘되지 않았어요. 이유는 앱에 있어요.",
+      "inApp": "답변은 앱에 남겨 두었어요.",
+      "noChat": "이 회의의 채팅은 저에게 닫혀 있어요.",
+      "asks": "회의에서 요청하신 내용은 여기에서 답변해요."
+    },
     "outside": {
       "hello": "안녕하세요, {{sender}} 님의 요청으로 온 AI {{name}}입니다. 이 회의를 듣고 {{sender}} 님에게 요약을 써 드립니다. 부르지 않으면 말하지 않아요. \"{{name}}\"라고 부른 다음 물어보세요. 내보내려면 \"{{name}}, 회의에서 나가\"라고 말하세요.",
       "helloNoSender": "안녕하세요, AI {{name}}입니다. 이 회의를 듣고 저를 보낸 분에게 요약을 써 드립니다. 부르지 않으면 말하지 않아요. \"{{name}}\"라고 부른 다음 물어보세요. 내보내려면 \"{{name}}, 회의에서 나가\"라고 말하세요."
@@ -26468,11 +26496,6 @@
     "screenOf": "{{name}}의 화면",
     "aFile": "파일",
     "stopShowing": "그만 보여주기",
-    "asked": "회의에서 누군가 요청했어요: “{{words}}”",
-    "doIt": "실행",
-    "notNow": "나중에",
-    "answerAsk": "“실행” 또는 “나중에”라고 답해 주세요.",
-    "askLong": "한 번 눌러서 처리하기에는 너무 길어요. 원하는 일을 Lodi에게 글로 적어 주세요.",
     "openIt": "열기",
     "askAgain": "다시 요청",
     "anotherLink": "다른 링크 보내기",
@@ -26541,6 +26564,7 @@
     "minutes_other": "{{count}}분",
     "seconds_other": "{{count}}초",
     "joined_other": "{{count}}명 참여",
+    "outsiders": "함께 참석: {{names}}",
     "actionItems": "할 일",
     "decisions": "결정 사항",
     "summary": "요약",

@@ -1,10 +1,10 @@
 import type { Message } from "@agenteschat/client";
-import { recapStateOf } from "@agenteschat/client/lib/call-card";
+import { recapPeople, recapStateOf } from "@agenteschat/client/lib/call-card";
 import { errorText } from "@agenteschat/client/lib/errors";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
-import { Button, FacePile, ItemRows, PixelOrbit, Text, textLineOf, useTheme, useToast } from "@/ui";
+import { Button, FacePile, ItemRows, PersonAvatar, PixelOrbit, Text, textLineOf, useTheme, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
 import { AskButtons } from "../chat/asks";
@@ -83,12 +83,17 @@ export function RecapFaces({
   size?: number;
   max?: number;
 }) {
-  const shown = card.participants.slice(0, max);
+  const people = recapPeople(card);
+  const shown = people.slice(0, max);
   return (
-    <FacePile size={size} ground={ground} more={card.participants.length - shown.length}>
-      {shown.map((p) => (
-        <Face key={`${p.kind}:${p.id}`} who={{ type: p.kind, id: p.id }} size={size} live={false} />
-      ))}
+    <FacePile size={size} ground={ground} more={people.length - shown.length}>
+      {shown.map((p) =>
+        p.id === null ? (
+          <PersonAvatar key={`outside:${p.name}`} name={p.name} size={size} />
+        ) : (
+          <Face key={`${p.kind}:${p.id}`} who={{ type: p.kind, id: p.id }} size={size} live={false} />
+        ),
+      )}
     </FacePile>
   );
 }
@@ -140,7 +145,7 @@ export function RecapCard({ message, time }: { message: Message; time?: string }
           {[
             time,
             card.outside ? t("mobile.phoneCall.recap.outside") : "",
-            t("mobile.phoneCall.recap.meta", { count: callMinutes(card.durationMs), people: card.participants.length }),
+            t("mobile.phoneCall.recap.meta", { count: callMinutes(card.durationMs), people: recapPeople(card).length }),
           ]
             .filter(Boolean)
             .join(" · ")}

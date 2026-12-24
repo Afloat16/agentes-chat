@@ -662,6 +662,18 @@ export const words: EmailWords = {
     button: "Ce n’était pas moi",
     why: "Vous recevez cet e-mail car un compte GitHub a été associé à votre compte agentes.chat.",
   },
+  googleLinked: {
+    subject: "Un compte Google a été associé à votre compte agentes.chat",
+    headline: "Un compte Google a été associé",
+    body: (login, day, time) => [
+      "Le compte Google ",
+      { b: login },
+      ` a été connecté à votre compte le ${day} à ${time}. Lodi vous reconnaît désormais grâce à lui dans Google Meet. Il ne permet pas de se connecter à votre compte.`,
+    ],
+    notYou:
+      "Ce n’était pas vous ? Appuyez sur le bouton sous 7 jours. Le compte Google est dissocié et toutes les sessions de votre compte sont fermées.",
+    why: "Vous recevez cet e-mail car un compte Google a été associé à votre compte agentes.chat.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} a été lié à votre compte agentes.chat`,

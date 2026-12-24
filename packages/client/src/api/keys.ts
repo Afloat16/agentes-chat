@@ -19,6 +19,7 @@ export const keys = {
   phoneSignIn: ["phone-sign-in"] as const,
   /** My outside chat surface links (ADR 0187): per account, not per workspace. */
   surfaceLinks: ["surface-links"] as const,
+  meetingGoogle: ["meeting-google"] as const,
   /** The server's Web Push key (ADR 0071); `null` = Web Push off on this server. */
   webPushKey: ["push", "web-key"] as const,
   models: ["models"] as const,

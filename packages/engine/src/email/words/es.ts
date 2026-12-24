@@ -636,6 +636,18 @@ export const words: EmailWords = {
     button: "No fui yo",
     why: "Recibiste este correo porque se vinculó una cuenta de GitHub a tu cuenta de agentes.chat.",
   },
+  googleLinked: {
+    subject: "Se vinculó una cuenta de Google a tu cuenta de agentes.chat",
+    headline: "Se vinculó una cuenta de Google",
+    body: (login, day, time) => [
+      "La cuenta de Google ",
+      { b: login },
+      ` se conectó a tu cuenta el ${day} a las ${time}. Ahora Lodi te reconoce por ella en Google Meet. No sirve para entrar en tu cuenta.`,
+    ],
+    notYou:
+      "¿No fuiste tú? Pulsa el botón en un plazo de 7 días. La cuenta de Google se desvincula y se cierran todas las sesiones de tu cuenta.",
+    why: "Recibiste este correo porque se vinculó una cuenta de Google a tu cuenta de agentes.chat.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} se vinculó a tu cuenta de agentes.chat`,

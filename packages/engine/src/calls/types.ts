@@ -130,6 +130,8 @@ export type CallRecapCard = {
   recordings?: { recordingId: string; messageId: string; artifactId: string | null; durationMs: number | null }[];
   /** Of an outside meeting; absent: an ordinary call. */
   outside?: true;
+  /** People of that meeting nothing proved to be the workspace's, by the name it showed: they own nothing here. */
+  outsiders?: { name: string }[];
 };
 
 export type CallRecordingState = "starting" | "recording" | "processing" | "ready" | "failed";
@@ -232,6 +234,9 @@ export type VoiceEvent =
         text: string;
         lang: string | null;
         mark?: UtteranceMark;
+        /** In an outside meeting, the tile that was lit and the name it showed. */
+        by?: string;
+        name?: string;
         /** How the line was spoken and carried: logged by the bridge, never stored. */
         stats?: Record<string, number | string | null>;
       }[];

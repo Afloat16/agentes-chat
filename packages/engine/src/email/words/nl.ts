@@ -641,6 +641,18 @@ export const words: EmailWords = {
     button: "Dit was ik niet",
     why: "Je krijgt deze e-mail omdat er een GitHub-account aan je agentes.chat-account is gekoppeld.",
   },
+  googleLinked: {
+    subject: "Er is een Google-account aan je agentes.chat-account gekoppeld",
+    headline: "Er is een Google-account gekoppeld",
+    body: (login, day, time) => [
+      "Het Google-account ",
+      { b: login },
+      ` is op ${day} om ${time} aan je account gekoppeld. Lodi herkent je er nu mee in Google Meet. Je kunt er niet mee inloggen op je account.`,
+    ],
+    notYou:
+      "Was jij het niet? Druk binnen 7 dagen op de knop. Het Google-account wordt ontkoppeld en elke sessie van je account wordt afgemeld.",
+    why: "Je krijgt deze e-mail omdat er een Google-account aan je agentes.chat-account is gekoppeld.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} is gekoppeld aan je agentes.chat-account`,

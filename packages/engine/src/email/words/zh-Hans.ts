@@ -547,6 +547,17 @@ export const words: EmailWords = {
     button: "不是我",
     why: "你收到这封邮件，是因为有一个 GitHub 账号关联到了你的 agentes.chat 账号。",
   },
+  googleLinked: {
+    subject: "一个 Google 账号已关联到你的 agentes.chat 账号",
+    headline: "一个 Google 账号已关联",
+    body: (login, day, time) => [
+      "Google 账号 ",
+      { b: login },
+      ` 已于 ${day} ${time} 连接到你的账号。Lodi 现在会在 Google Meet 中凭它认出你。它不能用来登录你的账号。`,
+    ],
+    notYou: "不是你本人？请在 7 天内点按钮。该 Google 账号会被解除关联，你账号的所有会话都会退出登录。",
+    why: "你收到这封邮件，是因为有一个 Google 账号关联到了你的 agentes.chat 账号。",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} 已关联到你的 agentes.chat 账号`,

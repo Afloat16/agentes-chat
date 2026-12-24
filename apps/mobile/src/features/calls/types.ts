@@ -114,6 +114,8 @@ export interface TranscriptItem {
   text: string;
   /** `cut`: a line cut short by someone talking; `hand`, `hand_down`: a raised hand, no words. */
   mark?: "cut" | "hand" | "hand_down" | null;
+  /** In an outside meeting, the name it showed as this was said; absent: nobody could tell who spoke. */
+  name?: string;
 }
 
 export type CallLook = "calm" | "natural" | "expressive";
@@ -146,6 +148,8 @@ export interface CallRecapCard {
   state: "writing" | "posted" | "tasks_made" | "failed";
   /** Of a meeting held elsewhere, with people from outside. */
   outside?: boolean;
+  /** Its people who aren't of the workspace, by the name it showed. */
+  outsiders?: { name: string }[];
 }
 
 /**

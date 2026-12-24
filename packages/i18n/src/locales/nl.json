@@ -15193,6 +15193,24 @@
       "removed": "GitHub-app van deze server verwijderd."
     }
   },
+  "meetingGoogle": {
+    "offer": "Koppel Google één keer en Lodi herkent je in elke Meet.",
+    "connect": "Google koppelen",
+    "connected": "Gekoppeld. Lodi herkent je in Google Meet.",
+    "known": "Lodi herkent je als {{email}}.",
+    "signedIn": "Lodi herkent je aan het account waarmee je inlogt.",
+    "none": "Lodi zal je in elke Google Meet herkennen.",
+    "another": "Andere koppelen",
+    "taken": "Dat Google-account is hier van iemand anders. Kies een ander.",
+    "undo": {
+      "title": "Het Google-account ontkoppelen?",
+      "lead": "Er is net een Google-account met het jouwe gekoppeld, zodat Lodi je herkent in Google Meet. Was jij het niet? Ontkoppel het. Elke sessie wordt ook afgemeld.",
+      "done": "{{email}} ontkoppeld",
+      "doneLead": "Lodi herkent je er niet meer mee in Google Meet. Elke sessie is afgemeld.",
+      "endedLead": "Lodi herkent je niet met {{email}} in Google Meet. Elke sessie is afgemeld.",
+      "goneLead": "Hij is al gebruikt of verlopen. Ontkoppel Google in plaats daarvan bij je gekoppelde accounts."
+    }
+  },
   "signIns": {
     "title": "Manieren om in te loggen",
     "linked": "Gekoppeld",
@@ -21832,7 +21850,7 @@
         "leavingMeeting": "Heeft de externe vergadering verlaten",
         "speakingInMeeting": "Heeft gesproken in de externe vergadering",
         "showingInMeeting": "Heeft gewijzigd wat de externe vergadering ziet",
-        "answeringMeetingAsk": "Heeft een antwoord doorgegeven aan de externe vergadering",
+        "writingInMeeting": "Heeft in de chat van de externe vergadering geschreven",
         "invitingToCall": "Heeft iemand voor het gesprek uitgenodigd",
         "settingCommitLine": "De regel van de agents in commits aangepast",
         "sendingFeedback": "Gevraagd om feedback te versturen",
@@ -21972,7 +21990,7 @@
       "leavingMeeting": "verlaat de externe vergadering",
       "speakingInMeeting": "spreekt in de externe vergadering",
       "showingInMeeting": "wijzigt wat de externe vergadering ziet",
-      "answeringMeetingAsk": "geeft een antwoord door aan de externe vergadering",
+      "writingInMeeting": "schrijft in de chat van de externe vergadering",
       "invitingToCall": "nodigt iemand uit voor het gesprek",
       "settingCommitLine": "aan het aanpassen van de regel van de agents in commits",
       "sendingFeedback": "feedback aan het voorbereiden",
@@ -27410,6 +27428,16 @@
       "personLimit": "Ik kan je nu niet antwoorden: je hebt je gebruikslimiet voor deze maand bereikt.",
       "notYours": "Ik kan je niet antwoorden: ik antwoord hier alleen bepaalde mensen."
     },
+    "meeting": {
+      "cantTell": "Ik kan niet zien wie dit vraagt, dus ik kan dat hier niet openen.",
+      "cantTellYet": "Ik kan niet zien wie dit vraagt, dus ik kan hier niets uit een workspace openen. Hoor je bij het team? Koppel Google in de app, dan herken ik je.",
+      "whoSpoke": "Ik kon niet zien wie dat zei. Kun je het herhalen?",
+      "needsYes": "Daarvoor heb ik je akkoord in de app nodig.",
+      "failed": "Dat is niet gelukt. De reden staat in de app.",
+      "inApp": "Ik heb het antwoord in de app gezet.",
+      "noChat": "De chat van deze vergadering is voor mij gesloten.",
+      "asks": "Wat je me in de vergadering vraagt, beantwoord ik hier."
+    },
     "outside": {
       "hello": "Hallo, ik ben {{name}}, een AI, en ik ben hier voor {{sender}}. Ik luister naar deze vergadering en schrijf er een samenvatting van voor {{sender}}. Ik blijf stil tenzij jullie me roepen: zeg \"{{name}}\" en stel je vraag. Om me weg te sturen, zeg \"{{name}}, verlaat de vergadering\".",
       "helloNoSender": "Hallo, ik ben {{name}}, een AI. Ik luister naar deze vergadering en schrijf er een samenvatting van voor wie me heeft gestuurd. Ik blijf stil tenzij jullie me roepen: zeg \"{{name}}\" en stel je vraag. Om me weg te sturen, zeg \"{{name}}, verlaat de vergadering\"."
@@ -27459,11 +27487,6 @@
     "screenOf": "Scherm van {{name}}",
     "aFile": "een bestand",
     "stopShowing": "Niet meer tonen",
-    "asked": "Iemand in de vergadering vroeg: ‘{{words}}’",
-    "doIt": "Doen",
-    "notNow": "Niet nu",
-    "answerAsk": "Antwoord ‘Doen’ of ‘Niet nu’.",
-    "askLong": "Dit is te lang om met één tik te doen. Schrijf Lodi wat er moet gebeuren.",
     "openIt": "Openen",
     "askAgain": "Opnieuw vragen",
     "anotherLink": "Andere link sturen",
@@ -27535,6 +27558,7 @@
     "seconds_other": "{{count}} seconden",
     "joined_one": "{{count}} deelnemer",
     "joined_other": "{{count}} deelnemers",
+    "outsiders": "Ook aanwezig: {{names}}",
     "actionItems": "Actiepunten",
     "decisions": "Besluiten",
     "summary": "Samenvatting",

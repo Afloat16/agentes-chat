@@ -196,6 +196,25 @@ describe("opening a screen", () => {
     expect(router.state.location.search).toMatchObject({ delete: 1 });
   });
 
+  test("Linked accounts opens for who has something there: with neither an outside app nor Google, it says it can't", async () => {
+    for (const available of [true, false]) {
+      const state = withLodiCard(seedState(), {
+        kind: "open_page",
+        forUserId: "u-walter",
+        params: { page: "linked_accounts", why: "Conecte sua conta do Google." },
+      });
+      state.meetingGoogle = { available, signsIn: false, email: null, offer: available };
+      const { router } = await go(state);
+      const button = within(offerIn("m-card")).getByRole("button", { name: /Contas vinculadas/ });
+      expect((button as HTMLButtonElement).disabled).toBe(!available);
+      if (available) {
+        await click(button);
+        expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/links`);
+      }
+      cleanup();
+    }
+  });
+
   test("an existing Agent improvements card opens the history in the inbox", async () => {
     const state = withLodiCard(seedState(), {
       kind: "open_page",

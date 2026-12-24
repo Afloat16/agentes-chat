@@ -14517,6 +14517,24 @@
       "removed": "このサーバーからGitHubアプリを削除しました。"
     }
   },
+  "meetingGoogle": {
+    "offer": "Google を一度連携すれば、Lodi はどの Meet でもあなたを認識します。",
+    "connect": "Google を連携",
+    "connected": "連携しました。Lodi は Google Meet であなたを認識します。",
+    "known": "Lodi はあなたを {{email}} として認識しています。",
+    "signedIn": "Lodi はログインに使うアカウントであなたを認識します。",
+    "none": "Lodi はどの Google Meet でもあなたを認識するようになります。",
+    "another": "別のアカウントを連携",
+    "taken": "その Google アカウントは、ここの別の人のものです。別のアカウントを選んでください。",
+    "undo": {
+      "title": "Google アカウントの連携を解除しますか？",
+      "lead": "Google Meet で Lodi があなたを見分けるための Google アカウントが、あなたのアカウントに連携されました。心当たりがなければ解除してください。すべてのセッションもサインアウトされます。",
+      "done": "{{email}} の連携を解除しました",
+      "doneLead": "Google Meet で Lodi がこのアカウントをあなたと見なすことはもうありません。すべてのセッションをサインアウトしました。",
+      "endedLead": "Google Meet で Lodi が {{email}} をあなたと見なすことはありません。すべてのセッションをサインアウトしました。",
+      "goneLead": "すでに使われたか、期限が切れています。連携アカウントから Google を解除してください。"
+    }
+  },
   "signIns": {
     "title": "サインイン方法",
     "linked": "リンク済み",
@@ -21038,7 +21056,7 @@
         "leavingMeeting": "外部の会議から退出しました",
         "speakingInMeeting": "外部の会議で話しました",
         "showingInMeeting": "外部の会議に見せる内容を変更しました",
-        "answeringMeetingAsk": "外部の会議への返事を伝えました",
+        "writingInMeeting": "外部の会議のチャットに書き込みました",
         "invitingToCall": "通話に人を招待しました",
         "settingCommitLine": "コミットのエージェントの行を調整しました",
         "sendingFeedback": "フィードバックの送信を依頼しました",
@@ -21178,7 +21196,7 @@
       "leavingMeeting": "外部の会議から退出しています",
       "speakingInMeeting": "外部の会議で話しています",
       "showingInMeeting": "外部の会議に見せる内容を変更中",
-      "answeringMeetingAsk": "外部の会議への返事を伝えています",
+      "writingInMeeting": "外部の会議のチャットに書き込んでいます",
       "invitingToCall": "通話に人を招待しています",
       "settingCommitLine": "コミットのエージェントの行を調整中",
       "sendingFeedback": "フィードバックを準備中",
@@ -26427,6 +26445,16 @@
       "personLimit": "今はお答えできません。あなたの今月の利用上限に達しました。",
       "notYours": "お答えできません。ここでは一部の人にしか応えません。"
     },
+    "meeting": {
+      "cantTell": "どなたの依頼か確認できないので、ここでは開けません。",
+      "cantTellYet": "どなたの依頼か確認できないので、ここではワークスペースのものは何も開けません。チームの方なら、アプリで Google を連携していただければ、次からわかります。",
+      "whoSpoke": "どなたの発言か分かりませんでした。もう一度お願いします。",
+      "needsYes": "それにはアプリでの承認が必要です。",
+      "failed": "うまくいきませんでした。理由はアプリにあります。",
+      "inApp": "回答はアプリに残しました。",
+      "noChat": "この会議のチャットは私には閉じられています。",
+      "asks": "会議で頼まれたことには、ここでお答えします。"
+    },
     "outside": {
       "hello": "こんにちは。{{sender}}さんの依頼で参加しているAIの{{name}}です。この会議を聞いて、{{sender}}さんに要約を書きます。呼ばれない限り話しません。「{{name}}」と呼んでから質問してください。退出させるには「{{name}}、会議から退出して」と言ってください。",
       "helloNoSender": "こんにちは。AIの{{name}}です。この会議を聞いて、私を送った人に要約を書きます。呼ばれない限り話しません。「{{name}}」と呼んでから質問してください。退出させるには「{{name}}、会議から退出して」と言ってください。"
@@ -26476,11 +26504,6 @@
     "screenOf": "{{name}}の画面",
     "aFile": "ファイル",
     "stopShowing": "表示をやめる",
-    "asked": "会議の参加者からの依頼:「{{words}}」",
-    "doIt": "実行する",
-    "notNow": "今はしない",
-    "answerAsk": "「実行する」か「今はしない」と返信してください。",
-    "askLong": "長すぎるため、ワンタップでは実行できません。してほしいことをLodiに書いてください。",
     "openIt": "開く",
     "askAgain": "もう一度頼む",
     "anotherLink": "別のリンクを送る",
@@ -26549,6 +26572,7 @@
     "minutes_other": "{{count}} 分",
     "seconds_other": "{{count}}秒",
     "joined_other": "{{count}} 人が参加",
+    "outsiders": "ほかの参加者：{{names}}",
     "actionItems": "やること",
     "decisions": "決定事項",
     "summary": "要約",

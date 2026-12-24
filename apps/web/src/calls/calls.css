@@ -1119,19 +1119,13 @@ html:not([data-pointer]) .call-zoom:focus-within > .call-zoom__bar {
   justify-content: space-between;
   gap: var(--space-3);
 }
-.call-meeting
-  :is(.call-meeting__state > p, .call-meeting__line, .call-meeting__how, .call-meeting__shown, .call-meeting__ask > p) {
+.call-meeting :is(.call-meeting__state > p, .call-meeting__line, .call-meeting__how, .call-meeting__shown) {
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 .call-meeting__how {
   color: var(--ink2);
-}
-/* Something asked there, whole, with its own two answers: apart from what the meeting itself offers under it. */
-.call-meeting__ask {
-  display: grid;
-  gap: var(--space-2);
 }
 .call-meeting__screen {
   position: relative;
@@ -1185,6 +1179,7 @@ html:not([data-pointer]) .call-zoom:focus-within > .call-zoom__bar {
 .call-recap__state {
   margin: 0;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .call-recap__recordings {
@@ -1239,7 +1234,7 @@ html:not([data-pointer]) .call-zoom:focus-within > .call-zoom__bar {
 
 .call-recap__line {
   display: grid;
-  grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr);
+  grid-template-columns: auto fit-content(40%) minmax(0, 1fr);
   gap: var(--space-2);
   overflow-wrap: anywhere;
 }

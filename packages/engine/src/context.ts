@@ -1228,6 +1228,9 @@ export async function buildRunContext(
   const trigger = triggerRows[0];
   if (!org || !channel || !trigger) throw new Error("run context is incomplete (org, channel or trigger missing)");
   const requester = trigger.authorUserId;
+  // Heard apart from this conversation (`RunAuthority`): of all that was said and done here, it reads its thread alone.
+  const authority = channel.kind === "dm" && !requester ? await runAuthority(db, run, trigger) : null;
+  const apart = authority?.kind === "person" && authority.apart === true;
   // A routine's background run (ADR 0053 §4): its room's history (earlier briefs) is no conversation;
   // it reads its brief, and what people said where it reports comes in the routine block.
   const background = run.background;
@@ -1235,11 +1238,13 @@ export async function buildRunContext(
   const agentsDm = !background && isAgentOnlyDm(channel) && !isHiddenRoomKey(channel.dmKey);
   // Like the open tasks: not for a routine's own task, and not between agents (that run answers one agent).
   const handOffs =
-    options.routine || run.background || isAgentOnlyDm(channel) ? null : handOffsFrom(db, run).catch(() => null);
+    options.routine || run.background || apart || isAgentOnlyDm(channel)
+      ? null
+      : handOffsFrom(db, run).catch(() => null);
   // Its code sessions everyone here also takes part in (ADR 0215 §19): like the open tasks, not for a routine's own
   // task nor background work, and not inside a session or between agents, where no person reads.
   const sessionsHere =
-    options.routine || run.background || channel.kind === "code" || isAgentOnlyDm(channel)
+    options.routine || run.background || apart || channel.kind === "code" || isAgentOnlyDm(channel)
       ? null
       : sessionsReadByAll(db, run.orgId, agent.id, run.channelId, { open: true, limit: 20 })
           .then((rows) => codeSessionsBlock(rows, agent.id, new Date()))
@@ -1274,7 +1279,7 @@ export async function buildRunContext(
   // This conversation's only, and like the hand-offs not for a routine's task nor between agents. Its approval cards
   // are listed from the whole workspace, since it has no other way to see them.
   const openRequests =
-    options.toolsAvailable && !options.routine && !run.background && !isAgentOnlyDm(channel)
+    options.toolsAvailable && !options.routine && !run.background && !apart && !isAgentOnlyDm(channel)
       ? Promise.all([
           openRequestsOf(db, run),
           openApprovalsOf(db, run.orgId, agent.id, run.channelId, run).catch(() => []),
@@ -1312,7 +1317,7 @@ export async function buildRunContext(
           .limit(options.maxMessages),
     // A code session's conversation is its own thread, after the range it was opened from: nothing comes before the
     // main one, and one added beside it starts without the others' history (ADR 0215 §16).
-    background || (!range && channel.kind === "code")
+    background || apart || (!range && channel.kind === "code")
       ? Promise.resolve([] as Message[])
       : range
         ? // The range instead of "the channel before the root": its messages still in the
@@ -1938,10 +1943,10 @@ export async function buildRunContext(
     ...(teammatesNow ? [{ turn: true, found: true, text: teammatesNow, teammates: listed }] : []),
     // Per turn and read whole, like memory: it changes between runs, and a live computer session keeps the
     // system prompt it started with.
-    ...(openTasks ? await openTasks.then((text) => (text ? [{ turn: true, found: true, text }] : [])) : []),
+    ...(openTasks && !apart ? await openTasks.then((text) => (text ? [{ turn: true, found: true, text }] : [])) : []),
     ...(sessionsHere ? await sessionsHere.then((text) => (text ? [{ turn: true, found: true, text }] : [])) : []),
     ...(works ? await works.then((text) => (text ? [{ turn: true, found: true, text }] : [])) : []),
-    ...(returns ? await returns.then((text) => (text ? [{ turn: true, found: true, text }] : [])) : []),
+    ...(returns && !apart ? await returns.then((text) => (text ? [{ turn: true, found: true, text }] : [])) : []),
     ...(heldElsewhere ? await heldElsewhere.then((text) => (text ? [{ turn: true, found: true, text }] : [])) : []),
     ...(openRequests ? await openRequests.then((text) => (text ? [{ turn: true, found: true, text }] : [])) : []),
     ...(waitingOnThem ? await waitingOnThem.then((text) => (text ? [{ turn: true, found: true, text }] : [])) : []),

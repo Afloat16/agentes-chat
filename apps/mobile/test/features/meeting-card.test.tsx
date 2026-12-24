@@ -30,6 +30,9 @@ const { connect, draft, openChat, pass, sockets } = await import("../chat");
 const { useCallEntry, useCallStrip } = await import("../../src/features/calls/entry");
 const { Text } = await import("../../src/ui");
 const { EventLine } = await import("../../src/features/chat/EventLine");
+const { callRecapOf } = await import("../../src/features/calls/logic");
+const { openRecap } = await import("../../src/features/calls/RecapCard");
+const { RecapScreen } = await import("../../src/features/calls/RecapScreen");
 
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const MIN = 60_000;
@@ -45,7 +48,6 @@ const cardOf = (patch: Partial<CallMeetingCard> = {}): CallMeetingCard => ({
   state: "waiting",
   reason: null,
   shown: null,
-  asks: [],
   startedAt: ago(5 * MIN),
   stateAt: ago(42_500),
   joinedAt: null,
@@ -151,38 +153,10 @@ test("in the meeting: its own clock and Leave; what it shows is named, with Stop
   expect(words()).toContain("The meeting sees a file");
 });
 
-test("something asked there is quoted, and only its sender says do it or not now; a long one takes no yes", async () => {
-  const joined = { state: "in", stateAt: ago(MIN), joinedAt: ago(MIN) } as const;
-  const long = "Show the plan. ".repeat(20).trim();
-  const asks = [
-    { id: "one", text: "How much is {{it}}?", at: ago(MIN) },
-    { id: "two", text: long, at: ago(MIN) },
-  ];
-  const slow = Promise.withResolvers<CallMeetingCard>();
-  const answers: unknown[] = [];
-  const state = seedState();
-  state.messages.push(line({ bodyCode: "call_meeting", callMeeting: cardOf({ ...joined, asks }) } as Message["meta"]));
-  await show(<Conversation />, {
-    state,
-    server: (api) => {
-      api.calls.decideMeetingAsk = (_, id, ask, yes) => {
-        answers.push([id, ask, yes]);
-        return slow.promise;
-      };
-    },
-  });
-  expect(words()).toContain("Someone in the meeting asked: “How much is {{it}}?”");
-  expect(words()).toContain(long);
-  expect(controls()).toEqual(["Do it", "Not now", "Not now", "Leave"]);
-  await press("Do it");
-  expect(controls()).toEqual(["Do it (off)", "Not now (off)", "Not now (off)", "Leave (off)"]);
-  slow.resolve(cardOf({ ...joined, asks: asks.slice(1) }));
-  await settle();
-  expect(answers).toEqual([["m1", "one", true]]);
-  expect(controls()).toEqual(["Not now", "Leave"]);
-  expect(words()).toContain("Write to Lodi what you want done.");
-  await draw(cardOf({ ...joined, asks, byUserId: "u-other" }));
-  expect(words()).toContain("How much is {{it}}?");
+test("asks an older server still holds are not drawn: Lodi does what each may have, or says no, in the meeting", async () => {
+  const asks = [{ id: "one", text: "How many red chairs are left?", at: ago(MIN) }];
+  await draw({ ...cardOf({ state: "in", stateAt: ago(MIN), joinedAt: ago(MIN) }), asks } as CallMeetingCard);
+  expect(words()).not.toContain("red chairs");
   expect(controls()).toEqual(["Leave"]);
 });
 
@@ -405,6 +379,39 @@ test("who can't write there reads it with nothing to press; a card this version 
   await draw({ ...cardOf(), platform: "zoom" });
   expect(words()).toContain("Lodi: outside meeting");
   expect(controls()).toEqual([]);
+});
+
+test("the recap names who was there from outside, and who said each line; an older one names nobody", async () => {
+  const recap = { v: 1, callId: "call-1", title: "Catalog", outside: true, state: "posted", participants: [] };
+  const drawn = async (outsiders?: { name: string }[]) => {
+    const card = callRecapOf({ callRecap: { ...recap, startedAt: ago(30 * MIN), endedAt: ago(MIN), outsiders } });
+    if (!card) throw new Error("no recap");
+    openRecap(card);
+    const at = (startMs: number) => ({ speaker: "u:meet_1", startMs, endMs: startMs + 500, lang: null, outside: true });
+    const items = [
+      { ...at(0), name: "Rui Prado", text: "The dates look good." },
+      { ...at(600), name: "Bia Lemos", text: "I agree." },
+      { ...at(1200), text: "Who was that?" },
+      { ...at(1800), speaker: `u:${ME}`, text: "It was me." },
+    ];
+    await show(<RecapScreen callId="call-1" />, {
+      server: (api) => {
+        // `addAgent` tells the phone these are its own calls (`phoneCallsShape`).
+        Object.assign(api.calls, { addAgent: async () => null, transcript: async () => ({ items }) });
+      },
+    });
+    return words();
+  };
+  const long = "Wolfeschlegelsteinhausenbergerdorff".repeat(3).slice(0, 80);
+  expect(await drawn([{ name: "R" }, { name: long }])).toContain(`Also there: R, ${long}`);
+  await press("Transcript");
+  await settle();
+  expect(words()).toMatch(
+    /Rui Prado.*The dates look good\..*Bia Lemos.*I agree\..*Someone.*Who was that\?.*Walter.*It was me\./,
+  );
+  for (const none of [undefined, []]) expect(await drawn(none)).not.toContain("Also there");
+  const forty = await drawn(Array.from({ length: 40 }, (_, i) => ({ name: `Guest ${i}` })));
+  expect([forty.includes("Guest 0,"), forty.includes("Guest 39")]).toEqual([true, true]);
 });
 
 test("a conversation whose call is an outside meeting offers no Call and no Join", async () => {

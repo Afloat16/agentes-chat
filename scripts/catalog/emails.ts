@@ -69,6 +69,14 @@ export const EMAILS: Record<string, Sample | ((locale: EmailLocale) => Sample)> 
     timeZone: "America/New_York",
     url: `${APP}/email-undo?kind=github&token=${TOKEN}`,
   },
+  google_linked: {
+    kind: "google_linked",
+    locale: "en",
+    login: "walter@example.com",
+    at: "2026-10-14T13:44:00.000Z",
+    timeZone: "America/New_York",
+    url: `${APP}/email-undo?kind=google&token=${TOKEN}`,
+  },
   app_connected: {
     kind: "app_connected",
     locale: "en",

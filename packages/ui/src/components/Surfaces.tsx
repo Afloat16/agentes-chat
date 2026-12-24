@@ -297,6 +297,7 @@ export function Notice({
   iconTone,
   title,
   action,
+  close,
   children,
   className,
 }: {
@@ -308,6 +309,8 @@ export function Notice({
   title?: ReactNode;
   /** One button, or a group of them in an `.ac-acts`. */
   action?: ReactNode;
+  /** A `CloseButton`, for one the person may put away: at the end of the words' first line. */
+  close?: ReactNode;
   children?: ReactNode;
   className?: string;
 }) {
@@ -325,6 +328,7 @@ export function Notice({
         </span>
       </p>
       {action}
+      {close && <span className="ac-notice__close">{close}</span>}
     </div>
   );
 }

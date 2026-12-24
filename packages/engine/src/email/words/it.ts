@@ -625,6 +625,18 @@ export const words: EmailWords = {
     button: "Non ero io",
     why: "Ricevi questa email perché un account GitHub è stato collegato al tuo account agentes.chat.",
   },
+  googleLinked: {
+    subject: "Un account Google è stato collegato al tuo account agentes.chat",
+    headline: "Un account Google è stato collegato",
+    body: (login, day, time) => [
+      "L’account Google ",
+      { b: login },
+      ` è stato collegato al tuo account il ${day} alle ${time}. Ora Lodi ti riconosce così in Google Meet. Non serve per accedere al tuo account.`,
+    ],
+    notYou:
+      "Non sei stato tu? Premi il pulsante entro 7 giorni. L’account Google viene scollegato e ogni sessione del tuo account viene chiusa.",
+    why: "Ricevi questa email perché un account Google è stato collegato al tuo account agentes.chat.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} è stato collegato al tuo account agentes.chat`,

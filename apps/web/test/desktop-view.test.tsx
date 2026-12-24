@@ -1857,7 +1857,7 @@ describe("a browser card's view of the screen (ADR 0058 §7)", () => {
       const session = {
         orgId: ORG_ID,
         identity: "u:meet_m1",
-        meeting: { state: "in", shown: { kind: "screen", id: ADA_ID }, asks: [] },
+        meeting: { state: "in", shown: { kind: "screen", id: ADA_ID } },
         locale: "en",
         agent: { id: ADA_ID, name: "Ada" },
       } as unknown as MeetingSession;

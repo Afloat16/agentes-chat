@@ -710,6 +710,18 @@ export const words: EmailWords = {
     button: "To nie ja",
     why: "Otrzymujesz tę wiadomość, ponieważ do twojego konta agentes.chat połączono konto GitHub.",
   },
+  googleLinked: {
+    subject: "Z twoim kontem agentes.chat połączono konto Google",
+    headline: "Połączono konto Google",
+    body: (login, day, time) => [
+      "Konto Google ",
+      { b: login },
+      ` zostało połączone z twoim kontem ${day} o ${time}. Lodi rozpoznaje cię teraz po nim w Google Meet. Nie można się nim zalogować na twoje konto.`,
+    ],
+    notYou:
+      "To nie ty? Naciśnij przycisk w ciągu 7 dni. Konto Google zostanie odłączone, a każda sesja twojego konta wylogowana.",
+    why: "Otrzymujesz tę wiadomość, ponieważ z twoim kontem agentes.chat połączono konto Google.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} połączono z Twoim kontem agentes.chat`,

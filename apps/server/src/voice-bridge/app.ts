@@ -3,11 +3,11 @@ import {
   applyVoiceEvents,
   type CallRoomEvent,
   type CallsEngine,
-  keepMeetingAsk,
   outsideContext,
   recordingUpload,
   relayRoomEvents,
   safeEqual,
+  seatPeople,
   toldToHide,
   toldToLeave,
   type VoiceEvent,
@@ -100,8 +100,11 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       // After what was said: a meeting's end closes its call, which its last words come before.
       for (const event of events) {
         if (event.type === "seat") await applySeatEvent(calls, event);
-        else if (event.type === "seat_ask") await keepMeetingAsk(calls, event);
-        else if (event.type === "agent_state" && event.state === "left" && event.reason === "asked_to_leave")
+        else if (event.type === "seat_people") {
+          // Counts alone, never who: they say whether people there can prove who they are, and what it costs them.
+          const seen = await seatPeople(calls, event);
+          if (seen) log?.info("meeting proof", seen);
+        } else if (event.type === "agent_state" && event.state === "left" && event.reason === "asked_to_leave")
           await toldToLeave(calls, event);
         else if (event.type === "media" && "identity" in event && event.screenAsked && event.screenOn === false)
           await toldToHide(calls, event);

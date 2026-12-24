@@ -1,10 +1,10 @@
 import {
   useAuthConfig,
   useChannels,
+  useLinksShown,
   useOverview,
   useRecents,
   useSidebarItems,
-  useSurfaceLinks,
   useWikiTree,
 } from "@agenteschat/client";
 import { AGENT_SECTIONS, AGENT_TABS, PERSONAL_AGENT_TABS } from "@agenteschat/client/lib/agent-edit";
@@ -18,7 +18,6 @@ import { settingsSectionNameKey } from "@agenteschat/client/lib/personal-view";
 import { recentFace, recentName, recentTarget, recentWhere } from "@agenteschat/client/lib/recents";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { offersCode } from "@agenteschat/client/lib/sidebar-items";
-import { linksShown } from "@agenteschat/client/lib/surface-links";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { Avatar, CommandPalette, Icon, type PaletteItem } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
@@ -89,8 +88,8 @@ function CommandMenuOpen({
   const dir = useDirectory(org.id);
   const channels = useChannels(org.id);
   const server = useAuthConfig().data;
-  // Linked accounts only for an account some bridged surface lets link, as in the settings list.
-  const links = linksShown(useSurfaceLinks().data);
+  // Linked accounts only for who has anything there, as in the settings list.
+  const links = useLinksShown() === true;
   // Code only where it has anything for me, as in the sidebar (ADR 0215 §12).
   const code = offersCode(useOverview(org.id).data?.code, useSidebarItems(org.id).data);
   const navigate = useNavigate();
@@ -228,6 +227,7 @@ function CommandMenuOpen({
           s.id === "usage" ? t("palette.keysKeywords") : "",
           s.id === "account" ? t("palette.accountKeywords") : "",
           s.id === "vault" ? t("palette.vaultKeywords") : "",
+          s.id === "links" ? t("meetingGoogle.none") : "",
           s.id === "devices" || s.id === "apps" ? t("palette.extensionKeywords") : "",
         ].join(" "),
         mark: s.id === "account" ? <MyFace size="xs" /> : <Icon name={s.icon} size={16} />,

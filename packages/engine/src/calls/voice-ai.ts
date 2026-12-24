@@ -121,11 +121,15 @@ interface Seen {
   /** Answers in a row with no word in time. */
   misses: number;
   /** The processes that speak for it, by session: whether each has answered or said it is open, and what closes it. */
-  open: Map<string, { ready: boolean; close: () => Promise<unknown> }>;
+  open: Map<string, { ready: boolean; close: () => Promise<unknown>; member?: true }>;
   /** `calls.fresh_at` as those processes were opened. */
   freshAt?: number;
+  /** In an outside meeting, what its answers there are given: a member met later is made ready for with it. */
+  given?: { system: string; own?: string };
   /** What who sent it to an outside meeting was told already. */
   told: Set<string>;
+  /** See `asksAgain`. */
+  nobodys: { times: number; last?: string };
 }
 
 // ponytail: per process; another replica finds the same again at the cost of one refused try.
@@ -135,7 +139,7 @@ function seenOf(callId: string, agentId: string): Seen {
   const key = `${callId}:${agentId}`;
   let s = seen.get(key);
   if (!s) {
-    s = { ais: new Map(), refused: new Map(), misses: 0, open: new Map(), told: new Set() };
+    s = { ais: new Map(), refused: new Map(), misses: 0, open: new Map(), told: new Set(), nobodys: { times: 0 } };
     seen.set(key, s);
     // The oldest goes: calls whose end never came back here.
     for (const old of seen.keys()) {
@@ -144,6 +148,20 @@ function seenOf(callId: string, agentId: string): Seen {
     }
   }
   return s;
+}
+
+/** How many lines in a row that nobody's tile was lit for are asked for again: past them its page isn't telling. */
+const SAY_AGAIN = 2;
+
+/**
+ * Whether who said a line in an outside meeting that nobody's tile was lit for is asked to say it again. `line`: one
+ * more, as what its answer is given (the same asked for again is no other line); null: somebody's was.
+ */
+export function asksAgain(callId: string, agentId: string, line?: string | null) {
+  const s = seenOf(callId, agentId);
+  if (line === null) s.nobodys = { times: 0 };
+  else if (line !== undefined && line !== s.nobodys.last) s.nobodys = { times: s.nobodys.times + 1, last: line };
+  return s.nobodys.times <= SAY_AGAIN;
 }
 
 /**
@@ -434,11 +452,24 @@ function listen(input: { until: number; gapMs: number; signal?: AbortSignal; say
 }
 type Listening = ReturnType<typeof listen>;
 
+/**
+ * Whose words a process of an outside meeting may hold: one member's (`u:<id>`), who alone hears what it was told for
+ * them, or everyone's (`room`). A CLI remembers its last answers with all it was given, so no two of them share one.
+ */
+type VoiceStanding = "room" | `u:${string}`;
+
+export const memberStanding = (speaker: { userId: string }): VoiceStanding => `u:${speaker.userId}`;
+
 /** A process keeps what it heard in memory: a guest coming in gives the agent a session of its own from there on. */
-const sessionOf = (call: Pick<CallRow, "id" | "freshAt">, agentId: string, plan: BrainPlan) => ({
+const sessionOf = (
+  call: Pick<CallRow, "id" | "freshAt">,
+  agentId: string,
+  plan: BrainPlan,
+  standing: VoiceStanding | undefined,
+) => ({
   id: brainSessionId(
     agentId,
-    `voice:${call.id}:${plan.account?.id ?? "own"}${call.freshAt ? `:${call.freshAt.getTime()}` : ""}`,
+    `voice:${call.id}:${plan.account?.id ?? "own"}${standing ? `:${standing}` : ""}${call.freshAt ? `:${call.freshAt.getTime()}` : ""}`,
     plan.kind,
   ),
   resume: false,
@@ -454,11 +485,17 @@ function closeStale(s: Seen, call: Pick<CallRow, "freshAt">) {
 }
 
 /** What the turn and the warm start share, so the turn finds the process the warm start opened. */
-async function requestOf(deps: VoiceAiDeps, call: CallRow, agentId: string, ai: OnComputer) {
+async function requestOf(
+  deps: VoiceAiDeps,
+  call: CallRow,
+  agentId: string,
+  ai: OnComputer,
+  standing: VoiceStanding | undefined,
+) {
   const scope = await agentScopeFromDb(deps.db)({ orgId: call.orgId, agentId } as BrainTurn);
   return {
     kind: ai.plan.kind,
-    session: sessionOf(call, agentId, ai.plan),
+    session: sessionOf(call, agentId, ai.plan, standing),
     cwd: "",
     ...(ai.plan.model ? { model: ai.plan.model } : {}),
     permissions: { mode: "chat" as const },
@@ -467,13 +504,29 @@ async function requestOf(deps: VoiceAiDeps, call: CallRow, agentId: string, ai: 
   };
 }
 
+/** An outside meeting's processes for one member each, beside everyone's: the newest kept open. */
+const MEMBER_PROCESSES = 2;
+
 /** Remembers the process a request starts, which the agent's leaving closes. The CLIs that start each time keep none. */
-function starts(deps: VoiceAiDeps, s: Seen, callId: string, ai: OnComputer, r: Awaited<ReturnType<typeof requestOf>>) {
+function starts(
+  deps: VoiceAiDeps,
+  s: Seen,
+  callId: string,
+  ai: OnComputer,
+  r: Awaited<ReturnType<typeof requestOf>>,
+  standing: VoiceStanding | undefined,
+) {
   if (ai.plan.kind !== "claude_code" || s.open.has(r.session.id)) return;
   const voice = { callId, system: "", end: true as const };
   const close = async () =>
     deps.hub?.call<"brain.warm">(ai.machineId, { op: "brain.warm", ...r, voice }, { timeoutMs: WARM_CALL_MS });
-  s.open.set(r.session.id, { ready: false, close });
+  const member = standing !== undefined && standing !== "room";
+  const members = member ? [...s.open].filter(([, p]) => p.member) : [];
+  for (const [id, process] of members.slice(0, Math.max(0, members.length - MEMBER_PROCESSES + 1))) {
+    s.open.delete(id);
+    void process.close().catch(() => {});
+  }
+  s.open.set(r.session.id, { ready: false, close, ...(member ? { member } : {}) });
 }
 
 /** The plan's answer, through its CLI on the computer (`BrainTurnRequest.voice`). */
@@ -484,12 +537,13 @@ async function speakOnComputer(
   ai: OnComputer,
   voice: VoiceTurn,
   a: Listening,
+  standing: VoiceStanding | undefined,
 ) {
   const { plan, machineId } = ai;
-  const common = await requestOf(deps, call, agentId, ai);
+  const common = await requestOf(deps, call, agentId, ai, standing);
   if (!deps.hub || a.signal.aborted) return;
   const s = seenOf(call.id, agentId);
-  starts(deps, s, call.id, ai, common);
+  starts(deps, s, call.id, ai, common, standing);
   const runId = crypto.randomUUID();
   let resetsAt: string | undefined;
   let streamed!: () => void;
@@ -559,7 +613,9 @@ export interface OwnVoiceInput {
   /** Whose words it answers; null: nobody's the service named. */
   speaker: string | null;
   /** The outside meeting the call is, whose people hear the answer and never a reason. */
-  meeting: { byUserId: string | null } | null;
+  meeting: { byUserId: string | null; seesPeople: boolean } | null;
+  /** In an outside meeting, whose turn it answers. */
+  standing?: VoiceStanding;
   system: string;
   messages: VoiceTurn["messages"];
   notes: string;
@@ -574,6 +630,8 @@ export interface OwnVoiceInput {
 /** Whose AI rules hold: who spoke, else who brought the agent; in an outside meeting, who sent it there. */
 const askerOf = (input: Pick<OwnVoiceInput, "speaker" | "meeting" | "seat">) =>
   input.meeting ? input.meeting.byUserId : (input.speaker ?? input.seat.invitedByUserId);
+
+const opensWithOwn = (meeting: OwnVoiceInput["meeting"]) => !meeting || meeting.seesPeople;
 
 /** An agent's prompt and what it is told of the call, as one text a CLI's process reads once. */
 const wholeSystem = (system: string, own?: string) => [system, own].filter(Boolean).join("\n\n");
@@ -616,7 +674,7 @@ export async function ownVoiceReply(deps: VoiceAiDeps, input: OwnVoiceInput, onD
     }
     if (input.signal?.aborted) throw left();
     if (!ai.on) return refuse(deps, input, ai.cannot);
-    const warm = ai.on === "computer" && s.open.get(sessionOf(call, agentId, ai.plan).id)?.ready;
+    const warm = ai.on === "computer" && s.open.get(sessionOf(call, agentId, ai.plan, input.standing).id)?.ready;
     const each = ai.on === "computer" && ai.plan.kind !== "claude_code";
     const a = listen({
       until: startedAt + (each ? deadlines.each : warm ? deadlines.open : deadlines.first),
@@ -626,8 +684,9 @@ export async function ownVoiceReply(deps: VoiceAiDeps, input: OwnVoiceInput, onD
     });
     if (ai.on === "computer") {
       const [first, ...rest] = input.messages;
-      // Its own prompt opens the conversation but in an outside meeting: a CLI reads it once, with the system.
-      const own = !input.meeting && first?.role === "user" && rest.length > 0 ? first.content : null;
+      // Its own prompt opens the conversation: a CLI reads it once, with the system. A voice service that tells nobody
+      // apart in an outside meeting sends none, and its first words are a stranger's.
+      const own = opensWithOwn(input.meeting) && first?.role === "user" && rest.length > 0 ? first.content : null;
       const voice: VoiceTurn = {
         callId: call.id,
         system: wholeSystem(input.system, own ?? undefined),
@@ -635,7 +694,7 @@ export async function ownVoiceReply(deps: VoiceAiDeps, input: OwnVoiceInput, onD
         notes: input.notes,
         ...(input.pictures.length ? { pictures: input.pictures } : {}),
       };
-      speakOnComputer(deps, call, agentId, ai, voice, a).catch((error) =>
+      speakOnComputer(deps, call, agentId, ai, voice, a, input.standing).catch((error) =>
         a.end({ failed: claudeCodeCallError(error) as Failure }),
       );
     } else {
@@ -670,14 +729,15 @@ export async function ownVoiceReply(deps: VoiceAiDeps, input: OwnVoiceInput, onD
       return;
     }
     if (a.said() > 0) {
-      if (typeof ended === "object" && ai.on === "computer") await refused(deps, call, agentId, s, ai, ended.failed);
+      if (typeof ended === "object" && ai.on === "computer")
+        await refused(deps, call, agentId, s, ai, ended.failed, input.standing);
       await missed(deps, call, agentId);
       throw new ConflictError("The answer stopped midway", typeof ended === "object" ? ended.failed.code : "timeout");
     }
     if (ended === "late" || ended === "silent") return refuse(deps, input, NO_ANSWER);
     const { failed } = ended;
     const plan = ai.on === "computer" ? ai.plan : null;
-    if (ai.on === "computer") await refused(deps, call, agentId, s, ai, failed);
+    if (ai.on === "computer") await refused(deps, call, agentId, s, ai, failed, input.standing);
     else s.ais.clear();
     // No room there this instant: a moment for something to end.
     if (failed.code === "busy") await Bun.sleep(BUSY_MS);
@@ -687,6 +747,9 @@ export async function ownVoiceReply(deps: VoiceAiDeps, input: OwnVoiceInput, onD
     return refuse(deps, input, NO_ANSWER);
   }
 }
+
+/** What the agent's answers in an outside meeting are given, once its voice service said (`ownVoiceWarm`). */
+export const givenInMeeting = (callId: string, agentId: string) => seen.get(`${callId}:${agentId}`)?.given;
 
 /** Once is a slow moment; twice in a row, everyone sees it. */
 async function missed(deps: VoiceAiDeps, call: CallRow, agentId: string) {
@@ -709,10 +772,18 @@ function keyFailure(error: unknown, s: Seen): Failure {
 }
 
 /** A computer's refusal, kept where the next look finds it. */
-async function refused(deps: VoiceAiDeps, call: CallRow, agentId: string, s: Seen, ai: OnComputer, failure: Failure) {
+async function refused(
+  deps: VoiceAiDeps,
+  call: CallRow,
+  agentId: string,
+  s: Seen,
+  ai: OnComputer,
+  failure: Failure,
+  standing: VoiceStanding | undefined,
+) {
   const { plan, machineId } = ai;
   s.ais.clear();
-  const process = s.open.get(sessionOf(call, agentId, plan).id);
+  const process = s.open.get(sessionOf(call, agentId, plan, standing).id);
   if (process) process.ready = false;
   noteModelRefusal(plan.kind, plan as Pick<BrainTurn, "model" | "session" | "account">, failure);
   const { code, message } = failure;
@@ -898,9 +969,12 @@ export async function unableToAnswer(
  */
 export async function ownVoiceWarm(
   deps: VoiceAiDeps,
-  input: Pick<OwnVoiceInput, "call" | "agentId" | "seat" | "meeting" | "system"> & { own?: string; end?: boolean },
+  input: Pick<OwnVoiceInput, "call" | "agentId" | "seat" | "meeting" | "standing" | "system"> & {
+    own?: string;
+    end?: boolean;
+  },
 ) {
-  const { call, agentId, meeting } = input;
+  const { call, agentId, meeting, standing } = input;
   const on = await ownAi(deps, call.orgId);
   // Turned off meanwhile: what was opened before is still closed.
   if (!on && !input.end) return;
@@ -911,12 +985,14 @@ export async function ownVoiceWarm(
     // Opened by another process of this server: the one who brought it is whose it most likely is.
     if (on && s.open.size === 0) {
       const ai = await voiceAi(deps, call, agentId, asker);
-      if (ai.on === "computer") starts(deps, s, call.id, ai, await requestOf(deps, call, agentId, ai));
+      if (ai.on === "computer")
+        starts(deps, s, call.id, ai, await requestOf(deps, call, agentId, ai, standing), standing);
     }
     seen.delete(`${call.id}:${agentId}`);
     await Promise.all([...s.open.values()].map((p) => p.close().catch(() => {})));
     return;
   }
+  if (standing === "room") s.given = { system: input.system, ...(input.own ? { own: input.own } : {}) };
   let ai = await voiceAi(deps, call, agentId, asker);
   if (!ai.on && ai.cannot.code === "getting_ready" && ai.cannot.machineId) {
     if (!(await computerBackSoon(deps.hub, ai.cannot.machineId, { why: "call" }))) return;
@@ -924,11 +1000,11 @@ export async function ownVoiceWarm(
     await lookAtSeat(deps, call, agentId);
   }
   if (ai.on !== "computer" || ai.plan.kind !== "claude_code" || !deps.hub) return;
-  const request = await requestOf(deps, call, agentId, ai);
+  const request = await requestOf(deps, call, agentId, ai, standing);
   // It left meanwhile: nothing would close what opens now.
   if (seen.get(`${call.id}:${agentId}`) !== s) return;
-  starts(deps, s, call.id, ai, request);
-  const voice = { callId: call.id, system: wholeSystem(input.system, meeting ? undefined : input.own) };
+  starts(deps, s, call.id, ai, request, standing);
+  const voice = { callId: call.id, system: wholeSystem(input.system, opensWithOwn(meeting) ? input.own : undefined) };
   const reply = await deps.hub.call<"brain.warm">(
     ai.machineId,
     { op: "brain.warm", ...request, voice },

@@ -1,6 +1,6 @@
 import type { CallAgentAi } from "@agenteschat/client";
 import { callAiFor, callAiShort, callAiSilent } from "@agenteschat/client/lib/call-ai";
-import { isHandMark } from "@agenteschat/client/lib/call-card";
+import { isHandMark, sameSpeaker } from "@agenteschat/client/lib/call-card";
 import { parseFaceEvent } from "@agenteschat/client/lib/call-faces";
 import { capTiles, raisedHands } from "@agenteschat/client/lib/call-grid";
 import { agentKeepsCallAwake } from "@agenteschat/client/lib/call-idle";
@@ -597,6 +597,10 @@ export function callRecapOf(meta: unknown): CallRecapCard | null {
       return text ? [{ title: str(o.title, 200) ?? "", text, atMs: typeof o.atMs === "number" ? o.atMs : null }] : [];
     }),
     words: typeof c.words === "number" ? c.words : 0,
+    outsiders: list(c.outsiders).flatMap((p) => {
+      const name = p && typeof p === "object" ? str((p as Record<string, unknown>).name, 200) : null;
+      return name ? [{ name }] : [];
+    }),
     state: c.state === "writing" || c.state === "tasks_made" || c.state === "failed" ? c.state : "posted",
     ...(c.outside === true ? { outside: true } : {}),
   };
@@ -627,7 +631,7 @@ export function transcriptParagraphs(items: readonly TranscriptItem[]): Transcri
   const out: TranscriptItem[] = [];
   for (const it of [...items].sort((a, b) => a.startMs - b.startMs)) {
     const last = out.at(-1);
-    if (last && !isHandMark(last) && !isHandMark(it) && last.speaker === it.speaker && it.startMs - last.endMs < 4000)
+    if (last && !isHandMark(last) && !isHandMark(it) && sameSpeaker(last, it) && it.startMs - last.endMs < 4000)
       out[out.length - 1] = { ...last, endMs: it.endMs, text: `${last.text} ${it.text}` };
     else out.push({ ...it });
   }

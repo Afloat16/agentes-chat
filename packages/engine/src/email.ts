@@ -234,9 +234,17 @@ export type EmailTemplate =
   | { kind: "email_changed"; locale: EmailLocale; email: string; newEmail: string; url: string }
   /**
    * A GitHub account, `login`, was linked to the account at `at` (ISO), shown in the reader's `timeZone`: `url` is "This
-   * wasn't me", a page whose button unlinks it for 7 days (`GITHUB_UNDO_MS`).
+   * wasn't me", a page whose button unlinks it for 7 days (`GITHUB_UNDO_MS`). Or a Google account, `login` its address,
+   * was connected for the person to be known by in meetings.
    */
-  | { kind: "github_linked"; locale: EmailLocale; login: string; at: string; timeZone: string; url: string }
+  | {
+      kind: "github_linked" | "google_linked";
+      locale: EmailLocale;
+      login: string;
+      at: string;
+      timeZone: string;
+      url: string;
+    }
   /**
    * An outside chat surface was linked to the account (ADR 0187): `display` is how the surface shows the sender, `url`
    * the undo page that unlinks it, for 7 days.
@@ -1077,8 +1085,9 @@ function docOf(t: EmailTemplate, sender: string | null, help?: EmailHelp): Email
         c.why,
       );
     }
-    case "github_linked": {
-      const c = w.githubLinked;
+    case "github_linked":
+    case "google_linked": {
+      const c = { ...w.githubLinked, ...(t.kind === "google_linked" ? w.googleLinked : {}) };
       const { day, time } = dayAndTime(new Date(t.at), t.timeZone, lang);
       return doc(
         c.subject,

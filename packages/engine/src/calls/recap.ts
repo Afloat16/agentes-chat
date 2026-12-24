@@ -1,11 +1,11 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, asc, type Database, eq, isNull, schema, sql } from "@agenteschat/db";
+import { and, asc, type Database, eq, isNotNull, isNull, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import { requireChannelAccess } from "../channels";
 import { safeZone, zoneOf } from "../context";
 import { ForbiddenError, NotFoundError } from "../errors";
 import { publishChannelEvent, publishMessageCreated } from "../events";
-import { clockOf, clockSeconds } from "../format";
+import { clockOf, clockSeconds, genderLine } from "../format";
 import type { ModelGateway, ServerModel } from "../gateway";
 import { createIssue } from "../issues";
 import { insertMessage, messageView } from "../messages";
@@ -14,15 +14,18 @@ import { PermanentJobError } from "../outbox";
 import { personLocale } from "../requester";
 import { callVocabulary } from "./bridge";
 import { callRoomTitle, MEETING_NAME, meetingIdentity, outsideMeetingOf } from "./calls";
+import { meetingPeople } from "./meeting-people";
 import { recapRecordings } from "./recordings";
 import { type CallOwner, type CallRecapCard, UTTERANCE_MARKS, type UtteranceMark } from "./types";
 
-const { calls, callParticipants, callUtterances, channels, agents, users, messages } = schema;
+const { calls, callMeetings, callParticipants, callUtterances, channels, agents, users, messages } = schema;
 
 /** Fewer words than this and there is nothing to sum up, unless an agent answered someone (`worthARecap`). */
 export const RECAP_MIN_WORDS = 40;
 /** A question and its answer: below this, an exchange with an agent is a greeting. */
 const ANSWERED_MIN_WORDS = 8;
+/** People nobody recognised a card names, of a meeting that says hundreds came. */
+const OUTSIDERS = 100;
 /** About three hours of talk, and what a model with room for 128,000 tokens can still read with its answer. */
 const TRANSCRIPT_CHARS = 200_000;
 /** Every distinct problem, ask or to-do a call raises: a long working call raises dozens. */
@@ -44,13 +47,14 @@ export interface RecapDeps {
 }
 
 const RECAP_SYSTEM = `You write the recap of a call between people and AI agents, from its transcript.
-Each line of the transcript is "[m:ss] <speaker id> <name>: <words>"; a person's id starts with "u", an agent's with "a". A line that ends in "[cut off]" or "—" was cut off there by someone talking over it: what comes before was heard. "[raised a hand]" and "[lowered the hand]" are someone's raised hand, no words.
+Each line of the transcript is "[m:ss] <speaker id> <name>: <words>"; a person's id starts with "u", an agent's with "a", that of someone in a meeting held elsewhere whom nothing says is of the workspace with "g". A line that ends in "[cut off]" or "—" was cut off there by someone talking over it: what comes before was heard. "[raised a hand]" and "[lowered the hand]" are someone's raised hand, no words.
 The lines come from speech recognition, which mishears names: a word that sounds like one of the names and products listed before the transcript is that one, written as listed.
 Answer in the language most of the call was spoken in.
 Every action item, decision and section has "at": the time in brackets of the transcript line it comes from, copied as it is there ("4:05"). One that no line says is left out.
-- actionItems: every distinct problem, request, idea to build and to-do raised in the call, each its own item even when nobody took it, at most ${RECAP_ITEMS}, each one short and concrete. It says what its line says and no more: never a cause, a failure or a figure nobody spoke of. Something praised, or said to work, is no problem and no item. Two mentions of the same thing are one item. Something said and then taken back ("actually, leave it", "não, esquece"), and something said as a joke, is no item and no decision: read on for how it ended. owner is the speaker id ("u1", "a2") of who said they would do it or agreed when asked, else null: null too when the call says the people in it won't act on it themselves (feedback or reports for someone else). due is a date (YYYY-MM-DD) only when one was said ("Friday" is the first one after the call's date), else null.
+- actionItems: every distinct problem, request, idea to build and to-do raised in the call, each its own item even when nobody took it, at most ${RECAP_ITEMS}, each one short and concrete. It says what its line says and no more: never a cause, a failure or a figure nobody spoke of. Something praised, or said to work, is no problem and no item. Two mentions of the same thing are one item. Something said and then taken back ("actually, leave it", "não, esquece"), and something said as a joke, is no item and no decision: read on for how it ended. What someone asked an agent and it answered or did during the call is no item. owner is the speaker id ("u1", "a2") of who said they would do it or agreed when asked, else null: null too for one whose id starts with "g", whose name the item's text then says, and when the call says the people in it won't act on it themselves (feedback or reports for someone else). due is a date (YYYY-MM-DD) only when one was said ("Friday" is the first one after the call's date), else null.
 - decisions: what was decided, at most 10, each text one line.
 - sections: the call's parts in order, at most 8, each with a short title and two or three sentences; its at is the line where it starts.
+Write people's names as the lines have them, and never decide who a line with no name is from.
 Never invent anything that wasn't said.`;
 
 const RECAP_SCHEMA = {
@@ -104,8 +108,12 @@ export function callRecapOf(meta: Record<string, unknown> | null | undefined): C
     : null;
 }
 
-/** Who was in the call, by speaker id, with their names: an agent called again, that didn't come back, spoke all the same. */
-async function rosterOf(db: Database, callId: string) {
+/**
+ * Who was in the call, by speaker id, with their names: an agent called again, that didn't come back, spoke all the same.
+ * Of an outside meeting, its people of the workspace too.
+ */
+async function rosterOf(db: Database, call: Pick<typeof calls.$inferSelect, "id" | "orgId">) {
+  const callId = call.id;
   const rows = await db
     .select({
       kind: callParticipants.kind,
@@ -125,11 +133,16 @@ async function rosterOf(db: Database, callId: string) {
       ),
     )
     .orderBy(asc(callParticipants.joinedAt));
-  return rows.map((r) => {
+  const seated = rows.map((r) => {
     const kind = r.kind;
     const id = (kind === "person" ? r.userId : r.agentId) ?? "";
     return { kind, id, speaker: `${kind === "person" ? "u" : "a"}:${id}`, name: (r.person ?? r.agent ?? "").trim() };
   });
+  const there = (await meetingPeople(db, call)).filter((p) => !seated.some((s) => s.id === p.userId));
+  return [
+    ...seated,
+    ...there.map((p) => ({ kind: "person" as const, id: p.userId, speaker: `u:${p.userId}`, name: p.name.trim() })),
+  ];
 }
 
 const wordsIn = (text: string) => text.split(/\s+/).filter(Boolean).length;
@@ -169,7 +182,7 @@ function emptyCard(
   words: number,
   state: CallRecapCard["state"],
   recordings: CallRecapCard["recordings"],
-  outside: boolean,
+  outside: { names: string[] } | null,
 ): CallRecapCard {
   const endedAt = call.endedAt ?? new Date();
   return {
@@ -187,6 +200,7 @@ function emptyCard(
     state,
     ...(recordings?.length ? { recordings } : {}),
     ...(outside ? { outside: true } : {}),
+    ...(outside?.names.length ? { outsiders: outside.names.map((name) => ({ name })) } : {}),
   };
 }
 
@@ -227,7 +241,7 @@ export async function openCallRecap(deps: Pick<RecapDeps, "db" | "pubsub">, call
   if (!worthARecap(lines, words)) return null;
   const [channel] = await db.select().from(channels).where(eq(channels.id, call.channelId));
   if (!channel) return null;
-  const roster = await rosterOf(db, callId);
+  const roster = await rosterOf(db, call);
   const authorId = await recapAuthor(db, call.orgId, roster.find((r) => r.kind === "agent")?.id ?? null);
   if (!authorId) return null;
   const title = await callRoomTitle(db, channel);
@@ -238,7 +252,7 @@ export async function openCallRecap(deps: Pick<RecapDeps, "db" | "pubsub">, call
     words,
     "writing",
     await recapRecordings(db, callId),
-    !!(await outsideMeetingOf(db, call)),
+    (await outsideMeetingOf(db, call)) ? { names: await outsiderNames(db, call) } : null,
   );
   const locale = await personLocale(db, call.startedByUserId);
   const bodyParams = { name: title };
@@ -300,14 +314,17 @@ export async function postCallRecap(deps: RecapDeps, callId: string): Promise<st
     .orderBy(asc(callUtterances.startMs));
   const words = lines.reduce((n, l) => n + wordsIn(l.text), 0);
   if (!waiting && !worthARecap(lines, words)) return null;
-  const roster = await rosterOf(db, callId);
+  const roster = await rosterOf(db, call);
   // Short ids, never the uuids: on every line those take over a third of the prompt, and one the model copies wrong
   // loses its item's owner.
   const speakers = new Map(roster.map((r, i) => [r.speaker, { ...r, short: `${r.speaker[0]}${i + 1}` }]));
   const meeting = await outsideMeetingOf(db, call);
   const guest = meeting && meetingIdentity(meeting.id);
+  const strangers = meeting ? await outsiderNames(db, call) : [];
   const firstAgent = roster.find((r) => r.kind === "agent")?.id ?? null;
-  const vocabulary = [...new Set([...roster.map((r) => r.name), ...(await callVocabulary(db, call.orgId))])]
+  const vocabulary = [
+    ...new Set([...roster.map((r) => r.name), ...strangers, ...(await callVocabulary(db, call.orgId))]),
+  ]
     .filter(Boolean)
     .slice(0, 300);
   const callDate = new Intl.DateTimeFormat("en-US", {
@@ -317,10 +334,14 @@ export async function postCallRecap(deps: RecapDeps, callId: string): Promise<st
   const transcript = [
     `Names and products: ${vocabulary.join(", ")}`,
     `The call's date: ${callDate}`,
+    ...roster.filter((r) => r.kind === "agent").map((r) => `${r.name}: ${genderLine(r.name)}`),
     "",
     ...lines.map((l) => {
-      // Not in the roster, so nothing in the recap is ever theirs: they aren't of the workspace.
-      const who = l.speaker === guest ? { short: "u0", name: MEETING_NAME } : speakers.get(l.speaker);
+      const who =
+        l.speaker !== guest || l.userId
+          ? speakers.get(l.userId ? `u:${l.userId}` : l.speaker)
+          : // Not in the roster, so nothing in the recap is ever theirs: nothing says they are of the workspace.
+            { short: `g${strangers.indexOf(l.speakerName ?? "") + 1}`, name: l.speakerName ?? MEETING_NAME };
       return `[${clockOf(l.startMs / 1000)}] ${who?.short ?? "?"} ${who?.name ?? ""}: ${markedLine(l)}`;
     }),
   ]
@@ -361,7 +382,15 @@ export async function postCallRecap(deps: RecapDeps, callId: string): Promise<st
   if (!channel) return null;
   const title = await callRoomTitle(db, channel);
   const card: CallRecapCard = {
-    ...emptyCard(call, title, roster, words, "posted", await recapRecordings(db, callId), !!meeting),
+    ...emptyCard(
+      call,
+      title,
+      roster,
+      words,
+      "posted",
+      await recapRecordings(db, callId),
+      meeting && { names: strangers },
+    ),
     actionItems: list(raw.actionItems)
       .filter((i) => saidAt(i) !== undefined)
       .slice(0, RECAP_ITEMS)
@@ -501,17 +530,30 @@ export async function makeRecapTasks(
   return card;
 }
 
+/** The people a meeting showed that nothing proved to be the workspace's, by name alone. */
+async function outsiderNames(db: Database, call: Pick<typeof calls.$inferSelect, "id" | "orgId">) {
+  const [row] = await db
+    .select({ people: callMeetings.people })
+    .from(callMeetings)
+    .where(and(eq(callMeetings.orgId, call.orgId), eq(callMeetings.callId, call.id)));
+  const names = (row?.people?.items ?? []).flatMap((p) => (!p.userId && p.name ? [p.name] : []));
+  return [...new Set(names)].slice(0, OUTSIDERS);
+}
+
 /** What was said in a call, for someone who reads its conversation (people only: agents use `read_call_transcript`). */
 export async function callTranscript(db: Database, orgId: string, callId: string) {
   const lines = await db
-    .select()
+    .select({ l: callUtterances, member: users.name })
     .from(callUtterances)
+    // The meeting's name for a member is what they typed there, another member's maybe: theirs here is their own.
+    .leftJoin(users, and(eq(users.id, callUtterances.userId), isNotNull(callUtterances.speakerName)))
     .where(and(eq(callUtterances.orgId, orgId), eq(callUtterances.callId, callId)))
     .orderBy(asc(callUtterances.startMs));
-  return lines.map((l) => ({
+  return lines.map(({ l, member }) => ({
     speaker: l.speaker,
     kind: l.speaker.startsWith("a:") ? ("agent" as const) : ("person" as const),
     id: l.speaker.slice(2),
+    ...(l.speakerName ? { name: member || l.speakerName, ...(l.userId ? {} : { outside: true as const }) } : {}),
     startMs: l.startMs,
     endMs: l.endMs,
     text: l.text,

@@ -627,6 +627,17 @@ export const words: EmailWords = {
     button: "Bu ben değildim",
     why: "Bu e-postayı, agentes.chat hesabınıza bir GitHub hesabı bağlandığı için aldınız.",
   },
+  googleLinked: {
+    subject: "agentes.chat hesabınıza bir Google hesabı bağlandı",
+    headline: "Bir Google hesabı bağlandı",
+    body: (login, day, time) => [
+      { b: login },
+      ` Google hesabı ${day} ${time} tarihinde hesabınıza bağlandı. Lodi artık sizi Google Meet'te bu hesapla tanıyor. Bu hesapla hesabınıza giriş yapılamaz.`,
+    ],
+    notYou:
+      "Siz değil miydiniz? 7 gün içinde düğmeye basın. Google hesabının bağlantısı kaldırılır ve hesabınızın tüm oturumları kapatılır.",
+    why: "Bu e-postayı, agentes.chat hesabınıza bir Google hesabı bağlandığı için aldınız.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} agentes.chat hesabına bağlandı`,

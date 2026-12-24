@@ -153,6 +153,7 @@ describe("every email, in both languages", () => {
       email_change_link: true,
       email_changed: true,
       github_linked: true,
+      google_linked: true,
       surface_linked: true,
       surface_unlinked: true,
       surface_request: true,

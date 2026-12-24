@@ -70,6 +70,7 @@ import type {
   MachineAccount,
   MachineAccountKind,
   Me,
+  MeetingGoogle,
   Member,
   MemberPresence,
   MemberStatus,
@@ -625,6 +626,8 @@ export interface FakeState {
     /** Thrown by `views.open` before it looks at the token (a busy or restarting server). */
     openFails?: unknown;
   };
+  /** How Lodi knows the person in a Google Meet (`meetingGoogle.get`); unset: this server can't connect one. */
+  meetingGoogle?: MeetingGoogle;
   /**
    * The outside chat surface (`surfaces.*`, ADR 0187); unset: the server bridges none. Set, `authConfig.surface` is
    * true. `undo` is what `surfaces.undo` answers, or the error it throws.
@@ -2555,6 +2558,21 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         },
       };
     })(),
+    meetingGoogle: {
+      get: async () => {
+        log("meetingGoogle.get");
+        return state.meetingGoogle ?? { available: false, signsIn: false, email: null, offer: false };
+      },
+      start: async (orgId, returnTo) => {
+        log("meetingGoogle.start", orgId, returnTo);
+        return { authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth?state=s1" };
+      },
+      unlink: async () => {
+        log("meetingGoogle.unlink");
+        if (state.meetingGoogle) state.meetingGoogle = { ...state.meetingGoogle, email: null };
+      },
+      skip: async () => log("meetingGoogle.skip"),
+    },
     surfaces: {
       list: async () => {
         log("surfaces.list");

@@ -84,6 +84,9 @@ export const GitHubUnlinked: StoryObj = screen("/email-undo?kind=github&token=to
   },
 });
 
+/** The email that says a Google account was connected for meetings. */
+export const GoogleAsk: StoryObj = screen("/email-undo?kind=google&token=tok-1", { state: mailed() });
+
 /** A long chat app's name and a sender with nothing to break at, in German too. */
 export const LongNames: StoryObj = {
   ...screen("/email-undo?kind=surface&token=tok-1", {

@@ -97,6 +97,8 @@ const noop = () => {};
 export const phone = {
   opened: [] as unknown[],
   links: [] as string[],
+  /** What a provider's sign-in page does with the person: the link it comes back by, or null for one they close. */
+  signInPage: (async () => null) as (url: string) => Promise<string | null>,
   /** A text the system may show in its preview of the copy, or `secret`, one it may not. */
   copied: [] as (string | { secret: string })[],
   /** What went to the system's share sheet, by address. */
@@ -197,6 +199,7 @@ export function resetPhone() {
   Object.assign(phone, {
     opened: [],
     links: [],
+    signInPage: async () => null,
     copied: [],
     shared: [],
     refusesCopy: false,
@@ -1296,7 +1299,11 @@ const openBrowserAsync = async (url: string) => {
 };
 standIn("expo-web-browser", () => ({
   openBrowserAsync,
-  openAuthSessionAsync: openBrowserAsync,
+  openAuthSessionAsync: async (url: string) => {
+    const closed = await openBrowserAsync(url);
+    const back = await phone.signInPage(url);
+    return back ? { type: "success", url: back } : closed;
+  },
   dismissBrowser: noop,
   WebBrowserPresentationStyle: {},
 }));

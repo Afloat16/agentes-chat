@@ -153,7 +153,7 @@ for the call is over. "Stop" drops what the person asked and still waits, never 
 
 **Work that goes on through other agents.** An agent that asks a colleague ends its run and is woken by the reply. That
 run still speaks in the call while the agent is in it (`callAskBehind` follows the reply back to the ask, in the same
-conversation), and never in an outside meeting, whose people were promised only the answer to what they asked. An answer
+conversation), and in an outside meeting only for the member who asked it there. An answer
 already kept out of the chat for the call is posted when the call ends first.
 
 **The call's chat, for the voice.** The service gets the last messages as it brings an agent in (`recentChat`). What is
@@ -360,24 +360,57 @@ Lodi answers 409 `meeting.off` and no tool is listed. Whoever sends it needs the
 
 - **One yes.** A link the person typed is the yes, in a conversation (`join_meeting`) or in a routine of theirs. A link
   that came in a forwarded or quoted message, or from text outsiders write, waits for one.
-- **A meeting is a crowd.** It is one member of the call (`u:meet_<id>`) that sends sound and hears agents. Nobody in it
-  has any permission: no other agent joins, no control moves and no work starts by itself from what is said there,
-  refused before anything is looked up, so the answer never tells who works here. People of the workspace only watch.
-- **What Lodi knows there** is the first name of who sent it, their language, and the words and files named for that
-  meeting (`outsideContext`): anyone there can ask for all it holds.
+- **Who is ours.** A meeting is one member of the call (`u:meet_<id>`) that sends sound and hears agents; the people in
+  it are its tiles (`seat_people`, `call_meetings.people`), and a line names the one that was lit (`by`). A tile is a
+  member's only when Google says so (`MeetingProof`). A name is no proof, typed, shown, said or written in the meeting's
+  chat, nor is an account's picture: anyone can have them, and they stop nobody either. Nobody is asked who they are.
+- **How Google says it.** On Google Meet a tile's own id ends in a number (`session`), and so does the name of one of the
+  device sessions Google's Meet API lists under a participant, each with the id of its Google account.
+  `readAccounts` (`meeting-google.ts`) lists who is signed in there (`google-meet.ts`, as `MEETING_GOOGLE_ADDRESS`
+  through `MEETING_GOOGLE_KEY`), asks for the devices only of accounts that are a member's of that workspace, and joins
+  the two by the number. An account two of its members have is nobody's. Google is asked as a tile with a number comes,
+  after 1, 3 and 8 seconds while one has no answer, and once more, at most every 3 seconds, as somebody unknown asks for
+  something of the workspace: that ask waits up to 2 seconds, so a member never asks twice. The log has counts and
+  Google's status, never an id, a name, an address or Google's words.
+- **How long it holds.** While the tile stays: a number is never given again, so who comes back is asked of Google anew. It
+  ends in the transaction that ends its reason (`unproveInMeetings`: the account unlinked, the membership over, the
+  person blocked, a new password), and a reading under way reads whose the account is again under the same lock; what
+  they had shown there goes and the work they asked for there stops (`meeting.unproven`). A reading that fails gives
+  nothing and takes nothing. It needs a voice service that never gives a tile's key again and leaves out `by` on a line
+  two people spoke in (`fresh` in its list). On Teams, with a voice service that sends no number, or without the key,
+  nobody is recognised.
+- **Which account.** The one they sign in with, or one they connect once for all their workspaces (`/me/meeting-google`,
+  `google-link.ts`): any Google account, kept on `users` as its id and address, with no token. It is never a way to sign
+  in and never a row of `accounts`. It is refused when somebody they share a workspace with signs in with it or
+  connected it. Its sign-in uses the server's own Google app, whose one return address for this is the connectors'
+  callback, with a state for one use by who started it; the "linked" email undoes it for 7 days, whichever account was
+  connected in its place since.
+- **Each speaker's own rights.** A member gets there what they would in the app: they hear the workspace's own context
+  (`memberPart`), and the conversation Lodi was sent from only when they read it. What they ask starts work as them, with
+  the lines said before it and the voice's own reading of the ask, both as other people's words: a stranger's may be in
+  them. When they don't read that conversation, the work goes to their own chat with Lodi, in a thread for that meeting
+  (`askPlace`), and its run reads that thread alone (`refs.apart`), since everyone there hears its answer.
+- **Everyone else has nothing.** A stranger, a colleague nothing proves yet and whoever has a colleague's name are
+  treated alike. A line of theirs that asks for work, a screen, a file or a camera is refused with the same words
+  (`refuseOutsider`) before anything is looked up, so the answer never tells whether there is any, nor whether that name
+  is one of ours. Where Google can say who people are, a tile's first refusal adds how a colleague is known. Nobody else
+  is told, and no one is asked to allow it. A line with no tile (typed in the meeting's chat, or said by someone who
+  left as it was heard) is nobody's, even with one member alone there. Said aloud, whoever it was is asked to say it
+  again, twice in a row at most, then hears the same refusal (`asksAgain`). A member's turn and everyone else's never
+  share a process: one remembers what it was told (`VoiceStanding`). What everyone may hear is the first name of who
+  sent Lodi, their language, and the words and files named for that meeting (`outsideContext`).
 - **Silent by default.** It comes in with its microphone and camera off, writes one line in the meeting's own chat
   (`call.outside.hello`, in the sender's language: an AI, who sent it, that it hears and sums up, how to call it and send
-  it away) and speaks only when someone there calls it. Its camera goes on when someone there asks for it, or its sender
-  turns it on from the call; anyone else who watches only turns it off. Told to go (`agent_state` with
+  it away) and speaks only when someone there calls it. Its camera goes on when a member there asks for it, or
+  someone who watches turns it on from the call. Told to go (`agent_state` with
   `asked_to_leave`), it leaves the meeting, not only the call.
-- **Asks.** What someone there wants that it can't answer from what it holds waits on the card for its sender alone
-  (`seat_ask`, `call_meetings.asks`, the newest five). Their yes, once, starts a run of Lodi's as them, with the words
-  marked as a stranger's: they teach it nothing and approve nothing. The meeting hears that run's answer, only while Lodi
-  is in, and the conversation keeps it; what the run waits on, what stopped it short or why it failed stays in the
-  conversation. Its talker reads none of the workspace's own state either (`voiceReply`): no step of that work, no limit it
-  is at, nobody in control of a computer. On a linked chat app, its sender hears there what the work waits for. Words the sender types for it to say there are said (`say_in_meeting`). An ask only to see something
-  already allowed (below) is done at once. Each is taken once (`ask_ids`), however often the voice service sends it. One over 200 characters takes no single press or word: its sender writes what
-  they want done.
+- **What comes back.** The meeting hears the answer of work asked there, only while Lodi is in and the tile of who
+  asked is still there and theirs, and the conversation it ran in keeps it. An answer that holds what only the member
+  may see is not said (`inApp`), nor is what the work waits on, what stopped it or why it failed: that stays with who
+  asked, where they asked from or in their own chat. An approval waits there as any other: a yes said aloud is none.
+  Words the sender types for Lodi to say there are said (`say_in_meeting`), and an agent working for someone there may
+  write in the meeting's own chat (`write_in_meeting`), as itself. Work that goes on from an ask in a later run acts on
+  no meeting: nobody there hears it.
 - **Invited on a calendar.** With `MEETING_CALENDAR_ADDRESS`, people also put Lodi on an event of their calendar
   (`meeting_invites`). The invitation only finds who to ask; what they answer on the card in their own chat with Lodi is the
   permission. The organizer is asked when that address is their confirmed one here (Google's word for who that is), else
@@ -402,19 +435,21 @@ Lodi answers 409 `meeting.off` and no tool is listed. Whoever sends it needs the
   goes once a date; in a call, any trace of the agent is its turn taken. An agent never adds itself: a proposal brings
   only the agents its card names, and the card shows the platform, never the link.
 - **From an outside chat.** Where a card can't show (the conversation is on a linked chat app), each change is a line
-  there (`tellSurfaceMeeting`), a quoted ask marked as outside content, and the sender's own words answer it
-  (`answer_meeting_ask`).
+  there (`tellSurfaceMeeting`).
 - **Shown.** The meeting sees one thing at a time on Lodi's shared window: a live file, or an agent's screen, watch only
-  (`shown_file_id`, `shown_agent_id`). Someone who writes in the conversation shows it (`show_in_meeting`), a file only as
-  who could give it a public link, a screen only as who may watch it, asked again every two seconds. The page's secret
-  opens that one screen while it is shown. While the agent's work in a conversation that person doesn't read runs or waits on someone, or someone
-  controls the screen, the window says so in place of it. Things named as Lodi was sent, or shown since, are in
-  `may_show`: asked for aloud, one of them is shown with no new yes. Stopped in the conversation it leaves that list, even while such words are being weighed, and
-  stopped aloud it only hides. A screen shows whatever is on it, its browser's other tabs hidden
-  as in any call where its computer can hide them, and never an empty desktop: its browser opens first, or nothing is
-  shown. The right hand's is its shared place when others read the conversation. The page is no person's view: it closes
-  the moment anyone takes that control, from a call too. No run shows one by itself.
-- **What is said there** stays in the transcript as that member's, and the recap is marked as outside content.
+  (`shown_file_id`, `shown_agent_id`). Someone who writes in the conversation shows it (`show_in_meeting`), or a member
+  there asks for it, each with their own rights (`may_show`): a file only as who could give it a public link, a screen
+  only as who may watch it, asked again every two seconds. What a member asked for there goes as soon as no tile is
+  theirs. The page's secret opens that one screen while it is shown.
+  While the agent's work in a conversation that person doesn't read runs or waits on someone, or someone controls the
+  screen, the window says so in place of it. A screen shows whatever is on it, its browser's other tabs hidden as in any
+  call where its computer can hide them, and never an empty desktop: its browser opens first, or nothing is shown. The
+  right hand's is the one of the place it works in for who asked. The page is no person's view: it closes the moment
+  anyone takes that control, from a call too.
+- **What is said there** stays in the transcript under the name of its tile (`call_utterances.speaker_name`), a member's
+  under their own name here, and the recap names who else was there and is marked as outside content. An agent working
+  for someone who asked there reads that call's transcript (`read_call_transcript`), whichever conversation the work is
+  in.
 - **Limits.** One Lodi a meeting, across workspaces (the voice service compares the link's `key`), three meetings at once
   and twenty a day for a workspace. A Meet link Lodi was let into for one workspace is refused to every other for 90 days
   (`other_workspace_before`): its host's yes was not for them.

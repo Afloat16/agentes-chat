@@ -508,6 +508,18 @@ export interface SurfaceNudge {
   quietTo: number;
 }
 
+/** How Lodi knows me in an outside Google Meet (`GET /me/meeting-google`). */
+export interface MeetingGoogle {
+  /** False: this server can't connect one, so nothing of it is shown. */
+  available: boolean;
+  /** I sign in with Google: that account is known already. */
+  signsIn: boolean;
+  /** The account I connected for meetings; null: none. */
+  email: string | null;
+  /** Whether to offer it beside a Google Meet. */
+  offer: boolean;
+}
+
 /**
  * `GET /me/surface-links`: `allowed`, never `AuthConfig.surface`, decides whether the apps offer linking. The top-level
  * fields are the chat surface's; `surfaces` lists every one (ADR 0322), absent on an older server

@@ -14589,6 +14589,24 @@
       "removed": "已从这台服务器移除 GitHub 应用。"
     }
   },
+  "meetingGoogle": {
+    "offer": "连接一次 Google，Lodi 就能在每场 Meet 中认出你。",
+    "connect": "连接 Google",
+    "connected": "已连接。Lodi 能在 Google Meet 中认出你。",
+    "known": "Lodi 通过 {{email}} 认出你。",
+    "signedIn": "Lodi 通过你登录所用的账号认出你。",
+    "none": "Lodi 将在每场 Google Meet 中认出你。",
+    "another": "连接其他账号",
+    "taken": "这个 Google 账号属于这里的另一个人。请选择其他账号。",
+    "undo": {
+      "title": "解除关联这个 Google 账号？",
+      "lead": "刚刚有一个 Google 账号连接到了你的账号，用来让 Lodi 在 Google Meet 中认出你。如果不是你本人操作，请解除关联。所有会话也会退出登录。",
+      "done": "已解除关联 {{email}}",
+      "doneLead": "Lodi 在 Google Meet 中不再把它当作你。所有会话都已退出登录。",
+      "endedLead": "Lodi 在 Google Meet 中不会把 {{email}} 当作你。所有会话都已退出登录。",
+      "goneLead": "这个链接已使用或已过期。请改在关联账号中解除 Google。"
+    }
+  },
   "signIns": {
     "title": "登录方式",
     "linked": "已关联",
@@ -21114,7 +21132,7 @@
         "leavingMeeting": "离开了外部会议",
         "speakingInMeeting": "在外部会议中发言了",
         "showingInMeeting": "更改了外部会议看到的内容",
-        "answeringMeetingAsk": "向外部会议转达了答复",
+        "writingInMeeting": "在外部会议的聊天中发了消息",
         "invitingToCall": "邀请他人加入了通话",
         "settingCommitLine": "调整了提交中的智能体署名行",
         "sendingFeedback": "请求发送反馈",
@@ -21254,7 +21272,7 @@
       "leavingMeeting": "正在离开外部会议",
       "speakingInMeeting": "正在外部会议中发言",
       "showingInMeeting": "正在更改外部会议看到的内容",
-      "answeringMeetingAsk": "正在向外部会议转达答复",
+      "writingInMeeting": "正在外部会议的聊天中发消息",
       "invitingToCall": "正在邀请他人加入通话",
       "settingCommitLine": "调整提交中的智能体署名行",
       "sendingFeedback": "准备反馈",
@@ -26611,6 +26629,16 @@
       "personLimit": "我现在无法回答你：你已达到本月的使用额度。",
       "notYours": "我无法回答你：我在这里只回复部分成员。"
     },
+    "meeting": {
+      "cantTell": "我无法确认是谁在提出请求，所以不能在这里打开它。",
+      "cantTellYet": "我无法确认是谁在提出请求，所以不能在这里打开工作区里的任何内容。如果你是团队成员，请在应用中连接 Google，我就能认出你。",
+      "whoSpoke": "我没听出是谁说的。可以再说一遍吗？",
+      "needsYes": "这需要你在应用里同意。",
+      "failed": "没有成功。原因在应用里。",
+      "inApp": "我把答案留在应用里了。",
+      "noChat": "这场会议的聊天对我关闭了。",
+      "asks": "你在会议里问我的，我在这里回答。"
+    },
     "outside": {
       "hello": "大家好，我是 AI {{name}}，应 {{sender}} 的请求来参加。我会听这场会议，并为 {{sender}} 写一份总结。除非有人叫我，否则我不会说话：说“{{name}}”，然后提问。要让我离开，请说“{{name}}，离开会议”。",
       "helloNoSender": "大家好，我是 AI {{name}}。我会听这场会议，并为派我来的人写一份总结。除非有人叫我，否则我不会说话：说“{{name}}”，然后提问。要让我离开，请说“{{name}}，离开会议”。"
@@ -26660,11 +26688,6 @@
     "screenOf": "{{name}} 的屏幕",
     "aFile": "一个文件",
     "stopShowing": "停止显示",
-    "asked": "会议中有人提出：“{{words}}”",
-    "doIt": "执行",
-    "notNow": "暂不",
-    "answerAsk": "请回复“执行”或“暂不”。",
-    "askLong": "内容太长，无法一键执行。请写信息告诉 Lodi 你想做什么。",
     "openIt": "打开",
     "askAgain": "再次请求",
     "anotherLink": "发送另一个链接",
@@ -26733,6 +26756,7 @@
     "minutes_other": "{{count}} 分钟",
     "seconds_other": "{{count}} 秒",
     "joined_other": "{{count}} 人参加",
+    "outsiders": "其他在场的人：{{names}}",
     "actionItems": "待办事项",
     "decisions": "决定",
     "summary": "摘要",

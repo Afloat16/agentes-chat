@@ -596,6 +596,18 @@ export const words: EmailWords = {
     button: "Ini bukan saya",
     why: "Kamu menerima email ini karena sebuah akun GitHub ditautkan ke akun agentes.chat kamu.",
   },
+  googleLinked: {
+    subject: "Sebuah akun Google ditautkan ke akun agentes.chat kamu",
+    headline: "Sebuah akun Google ditautkan",
+    body: (login, day, time) => [
+      "Akun Google ",
+      { b: login },
+      ` dihubungkan ke akunmu pada ${day} pukul ${time}. Sekarang Lodi mengenalimu dengan akun itu di Google Meet. Akun itu tidak bisa dipakai untuk masuk ke akunmu.`,
+    ],
+    notYou:
+      "Bukan kamu? Tekan tombolnya dalam 7 hari. Tautan akun Google itu dilepas dan semua sesi akunmu dikeluarkan.",
+    why: "Kamu menerima email ini karena sebuah akun Google ditautkan ke akun agentes.chat kamu.",
+  },
   surface: {
     linked: {
       subject: (surface) => `${surface} ditautkan ke akun agentes.chat kamu`,

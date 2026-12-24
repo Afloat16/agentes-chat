@@ -163,6 +163,20 @@ describe("back from a provider's sign-in that didn't connect", () => {
     expect(open(`${CONNECTORS}?github_app=nonsense`).shown).toEqual([]);
   });
 
+  test("the Google account for meetings: connected, or somebody else's here; an app's own return stays for its page", () => {
+    const chat = `/org/${ORG_ID}/c/c1`;
+    expect(open(`${chat}?m=1&connected=meeting-google&outcome=connected`, "en")).toEqual({
+      shown: [["Connected. Lodi knows you in Google Meet.", undefined]],
+      left: `${chat}?m=1`,
+    });
+    expect(open(`${chat}?connector_error=meeting_google.taken`, "en")).toEqual({
+      shown: [["That Google account belongs to somebody else here. Pick another one.", "error"]],
+      left: chat,
+    });
+    const app = `${CONNECTORS}?connected=github&outcome=connected`;
+    expect(open(app)).toEqual({ shown: [], left: app });
+  });
+
   test("Gmail's or Outlook's that found no workspace says so on the start; Conectores reads its own", () => {
     expect(open("/?mail=failed&account=a1&x=1")).toEqual({
       shown: [["Não deu para conectar o email. Tente de novo.", "error"]],

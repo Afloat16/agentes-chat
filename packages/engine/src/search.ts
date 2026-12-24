@@ -26,6 +26,7 @@ import {
 } from "@agenteschat/db";
 import type { EmbeddingResult } from "@agenteschat/providers";
 import { agentIdsSeen, isPlaybook } from "./audience";
+import { runAuthorityById } from "./authority";
 import { caches } from "./cache";
 import { CONFIDENTIAL_STUB, isConfidential } from "./confidential";
 import { ACCESS_WORD, HOW_TO_WORD } from "./context/items";
@@ -276,8 +277,17 @@ async function loadAgentChannels(db: Database, orgId: string, agentId: string) {
  * that routine's own runs: never by another routine's run or a conversation's.
  * A routine's run also reads the conversation it reports to, private or a DM, its files included, while its creator
  * is still in it (`routineReportChannel`): everyone who reads its report reads them already (ADR 0053 §2).
+ * `runId`: work heard apart from its conversation (`RunAuthority`) reads its thread alone there, so nothing of it here.
  */
-export async function agentSearchChannels(db: Database, orgId: string, agentId: string, currentChannelId: string) {
+export async function agentSearchChannels(
+  db: Database,
+  orgId: string,
+  agentId: string,
+  conversationId: string,
+  runId?: string | null,
+) {
+  const authority = runId ? await runAuthorityById(db, orgId, runId) : null;
+  const currentChannelId = authority?.kind === "person" && authority.apart ? "" : conversationId;
   const rows = (await caches.scopes.getOrLoad(`${orgId}:${agentId}:visible-kind`, async () =>
     db
       .select({
