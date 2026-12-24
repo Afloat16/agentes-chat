@@ -460,6 +460,21 @@ describe("upload_file", () => {
     expect(await kept(artifact.id)).toBe(`${text}third\n`);
   });
 
+  test("a .txt over a document says which tools change one", async () => {
+    f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+    await grantScopes(f.db, f.org.id, f.agent.id, DRIVE);
+    const { runner } = await connectedComputer(f);
+    const ctx = await runCtx();
+    const { id } = await createArtifact(f.artifactDeps, person(), f.org.id, {
+      title: "Notes",
+      content: { kind: "document", markdown: "first" },
+    });
+    runner.files.set("out/notes.txt", bytesOf("second"));
+    const out = await call(ctx, "export_file", { path: "out/notes.txt", artifact_id: id });
+    expect(out.isError).toBe(true);
+    expect(out.content).toContain("edit_document");
+  });
+
   test("a channel that pushes: the bytes go to the upload URL, never through the tool result", async () => {
     f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
     const { runner } = await pushingComputer();
