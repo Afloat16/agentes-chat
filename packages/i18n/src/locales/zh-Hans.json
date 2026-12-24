@@ -18366,6 +18366,13 @@
     "renameTitle": "重命名设备",
     "name": "名称",
     "nameHelp": "成员和智能体看到的名称。",
+    "description": {
+      "title": "描述",
+      "hint": "写明它的用途，便于智能体选对设备。智能体只把它当作描述，绝不当作指令。",
+      "none": "无描述",
+      "placeholder": "例如：测试服务器，仅用于测试应用",
+      "saved": "描述已保存。"
+    },
     "remove": "移除",
     "removeTitle": "移除“{{name}}”？",
     "removeText": "智能体将不再使用它。再次连接需要新的链接。",

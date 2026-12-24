@@ -32,6 +32,7 @@ function phone(over: Partial<PhoneDevice> & { id: string }): PhoneDevice {
     platform: "android",
     phoneKind: "device",
     name: "Pixel 8",
+    description: "",
     model: "Pixel 8",
     osVersion: "16",
     hostMachineId: "mac",

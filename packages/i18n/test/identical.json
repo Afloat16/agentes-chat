@@ -969,6 +969,7 @@
       "newAgent.steps.instructions.name",
       "newChannel.public",
       "newChannel.topic",
+      "devices.description.title",
       "notifications.actions",
       "notifications.docTitleUnread",
       "notifications.filter.mentions",

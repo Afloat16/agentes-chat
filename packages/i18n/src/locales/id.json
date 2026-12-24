@@ -18354,6 +18354,13 @@
     "renameTitle": "Ganti nama perangkat",
     "name": "Nama",
     "nameHelp": "Begini orang dan agen melihatnya.",
+    "description": {
+      "title": "Deskripsi",
+      "hint": "Untuk apa perangkat ini, agar agen memilih yang tepat. Agen membacanya sebagai deskripsi, bukan instruksi.",
+      "none": "Tanpa deskripsi",
+      "placeholder": "Mis. Server uji, hanya untuk aplikasi uji",
+      "saved": "Deskripsi disimpan."
+    },
     "remove": "Hapus",
     "removeTitle": "Hapus {{name}}?",
     "removeText": "Agen berhenti memakainya. Untuk menghubungkannya lagi, perlu tautan baru.",

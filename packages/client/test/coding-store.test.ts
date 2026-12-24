@@ -122,6 +122,7 @@ const mac: ComputerDevice = {
   id: "mac",
   machineKind: "connected",
   name: "Build box",
+  description: "",
   os: "darwin",
   arch: "arm64",
   hostname: "build",

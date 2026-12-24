@@ -19839,6 +19839,13 @@ export const ptBR = {
     renameTitle: "Renomear o dispositivo",
     name: "Nome",
     nameHelp: "Como as pessoas e os agentes o veem.",
+    description: {
+      title: "Descrição",
+      hint: "Para que ele serve, para os agentes escolherem o certo. Eles leem como descrição, nunca como instrução.",
+      none: "Sem descrição",
+      placeholder: "Ex.: Servidor de testes, só para apps em homologação",
+      saved: "Descrição salva.",
+    },
     remove: "Remover",
     removeTitle: "Remover {{name}}?",
     removeText: "Os agentes deixam de usá-lo. Para conectar de novo, é preciso um novo link.",

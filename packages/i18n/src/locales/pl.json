@@ -20220,6 +20220,13 @@
     "renameTitle": "Zmień nazwę urządzenia",
     "name": "Nazwa",
     "nameHelp": "Tak widzą je osoby i agenci.",
+    "description": {
+      "title": "Opis",
+      "hint": "Do czego służy, żeby agenci wybrali właściwe. Czytają go jako opis, nigdy jako polecenie.",
+      "none": "Brak opisu",
+      "placeholder": "Np. Serwer testowy, tylko aplikacje testowe",
+      "saved": "Opis zapisany."
+    },
     "remove": "Usuń",
     "removeTitle": "Usunąć {{name}}?",
     "removeText": "Agenci przestaną go używać. Ponowne podłączenie wymaga nowego linku.",

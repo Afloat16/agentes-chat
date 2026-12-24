@@ -19575,6 +19575,13 @@
     "renameTitle": "Renommer l'appareil",
     "name": "Nom",
     "nameHelp": "Le nom que voient les personnes et les agents.",
+    "description": {
+      "title": "Description",
+      "hint": "À quoi il sert, pour que les agents choisissent le bon. Ils la lisent comme une description, jamais comme des instructions.",
+      "none": "Aucune description",
+      "placeholder": "Ex. : Serveur de test, apps de test uniquement",
+      "saved": "Description enregistrée."
+    },
     "remove": "Retirer",
     "removeTitle": "Retirer {{name}} ?",
     "removeText": "Les agents cessent de l'utiliser. Pour le reconnecter, il faudra un nouveau lien.",

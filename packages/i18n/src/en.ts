@@ -20380,6 +20380,14 @@ export const en = {
     renameTitle: "Rename the device",
     name: "Name",
     nameHelp: "How people and agents see it.",
+    /** What the device is for, in a few words: agents read it to pick the right one. */
+    description: {
+      title: "Description",
+      hint: "What it is for, so agents pick the right one. They read it as a description, never as instructions.",
+      none: "No description",
+      placeholder: "E.g. Staging server, test apps only",
+      saved: "Description saved.",
+    },
     remove: "Remove",
     removeTitle: "Remove {{name}}?",
     removeText: "Agents stop using it. Connecting it again takes a new link.",

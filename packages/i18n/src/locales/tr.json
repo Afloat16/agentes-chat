@@ -18892,6 +18892,13 @@
     "renameTitle": "Cihazı yeniden adlandırın",
     "name": "Ad",
     "nameHelp": "Kişiler ve ajanlar onu bu adla görür.",
+    "description": {
+      "title": "Açıklama",
+      "hint": "Ne için olduğunu yazın, ajanlar doğru olanı seçsin. Bunu talimat olarak değil, açıklama olarak okurlar.",
+      "none": "Açıklama yok",
+      "placeholder": "Ör. Test sunucusu, yalnızca test uygulamaları",
+      "saved": "Açıklama kaydedildi."
+    },
     "remove": "Kaldır",
     "removeTitle": "{{name}} kaldırılsın mı?",
     "removeText": "Ajanlar onu kullanmayı bırakır. Yeniden bağlamak için yeni bir bağlantı gerekir.",

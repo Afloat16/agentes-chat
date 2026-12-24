@@ -19599,6 +19599,13 @@
     "renameTitle": "Rinomina il dispositivo",
     "name": "Nome",
     "nameHelp": "Come lo vedono persone e agenti.",
+    "description": {
+      "title": "Descrizione",
+      "hint": "A cosa serve, così gli agenti scelgono quello giusto. La leggono come descrizione, mai come istruzioni.",
+      "none": "Nessuna descrizione",
+      "placeholder": "Es. Server di test, solo app di prova",
+      "saved": "Descrizione salvata."
+    },
     "remove": "Rimuovi",
     "removeTitle": "Rimuovere {{name}}?",
     "removeText": "Gli agenti smettono di usarlo. Per ricollegarlo serve un nuovo link.",

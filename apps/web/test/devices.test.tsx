@@ -476,6 +476,7 @@ describe("Settings › Devices", () => {
       platform: "ios",
       phoneKind: "simulator",
       name: "iPhone 17 Pro",
+      description: "",
       model: "iPhone 17 Pro",
       osVersion: "26.2",
       hostMachineId: MAC,

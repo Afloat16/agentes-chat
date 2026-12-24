@@ -18969,6 +18969,13 @@
     "renameTitle": "Gerät umbenennen",
     "name": "Gerätename",
     "nameHelp": "So sehen es Personen und Agenten.",
+    "description": {
+      "title": "Beschreibung",
+      "hint": "Wofür es da ist, damit Agenten das richtige wählen. Sie lesen es als Beschreibung, nie als Anweisung.",
+      "none": "Keine Beschreibung",
+      "placeholder": "Z. B. Testserver, nur für Test-Apps",
+      "saved": "Beschreibung gespeichert."
+    },
     "remove": "Entfernen",
     "removeTitle": "{{name}} entfernen?",
     "removeText": "Agenten nutzen es nicht mehr. Um es wieder zu verbinden, brauchst du einen neuen Link.",

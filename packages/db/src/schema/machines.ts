@@ -333,6 +333,11 @@ export const machines = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     name: text().notNull(),
+    /**
+     * What it is and what it is for, in its people's words ("the build Mac for the iOS app"): its agents read it with
+     * its name, as a description, never as instructions (`DEVICE_DESCRIPTION_MAX`). Empty: none.
+     */
+    description: text().notNull().default(""),
     kind: text().$type<MachineKind>().notNull().default("connected"),
     pairedByUserId: text().references(() => users.id, { onDelete: "set null" }),
     /** SHA-256 (hex) of `agm_…`; null once deleted. */
@@ -922,6 +927,8 @@ export const machinePhones = pgTable(
     /** `device`, `emulator` or `simulator`. */
     kind: text().$type<"device" | "emulator" | "simulator">().notNull().default("device"),
     name: text().notNull(),
+    /** As `machines.description`. */
+    description: text().notNull().default(""),
     model: text().notNull().default(""),
     osVersion: text().notNull().default(""),
     /** `ready`, `needs_you`, `preparing`, `unsupported` or `offline` (its host doesn't see it, or is offline). */

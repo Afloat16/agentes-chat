@@ -19032,6 +19032,13 @@
     "renameTitle": "Apparaat hernoemen",
     "name": "Naam",
     "nameHelp": "Zo zien mensen en agents het.",
+    "description": {
+      "title": "Beschrijving",
+      "hint": "Waarvoor het dient, zodat agents de juiste kiezen. Ze lezen het als beschrijving, nooit als instructie.",
+      "none": "Geen beschrijving",
+      "placeholder": "Bijv. Testserver, alleen voor test-apps",
+      "saved": "Beschrijving opgeslagen."
+    },
     "remove": "Verwijderen",
     "removeTitle": "{{name}} verwijderen?",
     "removeText": "Agents gebruiken het niet meer. Opnieuw koppelen vraagt een nieuwe link.",

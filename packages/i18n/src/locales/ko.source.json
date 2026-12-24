@@ -46205,6 +46205,21 @@
   "devices.nameHelp": {
     "value": "How people and agents see it."
   },
+  "devices.description.title": {
+    "value": "Description"
+  },
+  "devices.description.hint": {
+    "value": "What it is for, so agents pick the right one. They read it as a description, never as instructions."
+  },
+  "devices.description.none": {
+    "value": "No description"
+  },
+  "devices.description.placeholder": {
+    "value": "E.g. Staging server, test apps only"
+  },
+  "devices.description.saved": {
+    "value": "Description saved."
+  },
   "devices.remove": {
     "value": "Remove"
   },

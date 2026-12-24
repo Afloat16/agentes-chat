@@ -406,6 +406,7 @@ describe("'+ Screen'", () => {
     id,
     platform: "android",
     phoneKind: "emulator",
+    description: "",
     name,
     model: "Pixel",
     osVersion: "15",

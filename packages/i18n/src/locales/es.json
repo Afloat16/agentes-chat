@@ -19500,6 +19500,13 @@
     "renameTitle": "Cambiar el nombre del dispositivo",
     "name": "Nombre",
     "nameHelp": "Así lo ven las personas y los agentes.",
+    "description": {
+      "title": "Descripción",
+      "hint": "Para qué sirve, para que los agentes elijan el correcto. La leen como descripción, nunca como instrucciones.",
+      "none": "Sin descripción",
+      "placeholder": "Ej.: Servidor de pruebas, solo apps de prueba",
+      "saved": "Descripción guardada."
+    },
     "remove": "Quitar",
     "removeTitle": "¿Quitar {{name}}?",
     "removeText": "Los agentes dejan de usarlo. Para volver a conectarlo hace falta un enlace nuevo.",

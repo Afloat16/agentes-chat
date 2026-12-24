@@ -295,6 +295,14 @@ export function computerLine(t: TFunction, d: ComputerDevice): string {
     .join(" · ");
 }
 
+// ── Description ──────────────────────────────────────────────────────────────
+
+/** A device's description at most (the server's `MACHINE_LIMITS.descriptionChars`): every agent's prompt names it. */
+export const DEVICE_DESCRIPTION_MAX = 280;
+
+/** As the server keeps it: one line, trimmed. */
+export const cleanDescription = (text: string) => text.replace(/\s+/g, " ").trim();
+
 // ── Tasks at once ────────────────────────────────────────────────────────────
 
 /** The choices for a computer's tasks at once (`TASK_LIMIT_BOUNDS`), with the one it has when that isn't one of them. */
