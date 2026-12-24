@@ -10,6 +10,7 @@ import {
   type PhoneTarget,
   type PubSub,
   parsePermissionNeeds,
+  parseWorkerFailures,
   type RateLimiter,
   type RunnerPhone,
   STREAM_CLOSE,
@@ -175,6 +176,11 @@ export interface ComputerDevice {
   toolchains: Record<string, string>;
   /** The OS permissions its agents' work waits on there, each asked in its agentes.chat app (`OS_PERMISSIONS_PROTOCOL`). */
   permissions: PermissionNeed[];
+  /**
+   * System mode: the agents that can't run anything there, since when, and what the first one's start said (for who
+   * manages the computer; null for everyone else). Null: none, or offline.
+   */
+  workFailed: { agentIds: string[]; since: string; error: string | null } | null;
   /** A Mac whose app opens Xcode and looks at its iPhone again for the iPhone guide (`IPHONE_DEV_MODE_PROTOCOL`). */
   opensXcode: boolean;
   lastSeenAt: string | null;
@@ -549,7 +555,18 @@ export async function listDevices(
         gt(deviceAccessRequests.expiresAt, now),
       ),
     );
-  const agentIds = [...new Set(phones.map((p) => p.holder?.agentId).filter((id): id is string => !!id))];
+  const failing = new Map(
+    rows
+      // The workspace's own computer is a service people use, not a box they look after.
+      .filter((m) => m.kind !== "managed" && machineOnline(m, now))
+      .map((m) => [m.id, parseWorkerFailures(m.executors?.workersFailed)]),
+  );
+  const agentIds = [
+    ...new Set([
+      ...phones.map((p) => p.holder?.agentId).filter((id): id is string => !!id),
+      ...[...failing.values()].flat().map((f) => f.agentId),
+    ]),
+  ];
   const userIds = [...new Set(phones.map((p) => p.holder?.userId).filter((id): id is string => !!id))];
   const names = {
     agents: new Map(
@@ -584,6 +601,11 @@ export async function listDevices(
     const online = machineOnline(m, now);
     const rule = machineRule(m);
     const ongoing = audienceAllows(rule.audience, rule.ownerUserId, person, rule.belongsToWorkspace);
+    const mayManage = !managed && mayManageDevice(membership, viewerUserId, m.pairedByUserId);
+    // An agent deleted meanwhile has no work to run.
+    const failed = (failing.get(m.id) ?? [])
+      .filter((f) => names.agents.has(f.agentId))
+      .sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
     return {
       id: m.id,
       machineKind: m.kind,
@@ -621,11 +643,18 @@ export async function listDevices(
       toolchains: m.executors?.toolchains ?? {},
       // Kept in the runner's memory: an offline computer's last list may be over, and nothing there asks now.
       permissions: online ? parsePermissionNeeds(m.executors?.permissions) : [],
+      workFailed: failed[0]
+        ? {
+            agentIds: failed.map((f) => f.agentId),
+            since: failed[0].since,
+            error: mayManage ? failed[0].error || null : null,
+          }
+        : null,
       opensXcode: !managed && m.os === "darwin" && m.protocol >= IPHONE_DEV_MODE_PROTOCOL,
       lastSeenAt: iso(m.lastSeenAt),
       mayUse: ongoing || grantedMachines.has(m.id),
       commandsAllowed: ongoing && (m.access?.tools.commands ?? m.execAllowed),
-      mayManage: !managed && mayManageDevice(membership, viewerUserId, m.pairedByUserId),
+      mayManage,
       phones: phones
         .filter((p) => p.machineId === m.id)
         .map((p): PhoneDevice => {

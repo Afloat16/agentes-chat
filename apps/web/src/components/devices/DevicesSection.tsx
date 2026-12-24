@@ -14,6 +14,7 @@ import {
   phoneLine,
   powerChoice,
   rowLine,
+  shownStatus,
   statusDetail,
 } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -317,7 +318,8 @@ export function DeviceRowView({
   const d = row.device;
   const host = row.kind === "phone" ? row.host : null;
   const maintenance = row.kind === "computer" ? (row.device.maintenance ?? null) : null;
-  const detail = statusDetail(t, i18n.language, d.status, {
+  const status = row.kind === "computer" ? shownStatus(row.device) : d.status;
+  const detail = statusDetail(t, i18n.language, status, {
     host: host?.name,
     hostOs: host?.os,
     ios: iosOf(d),
@@ -376,7 +378,7 @@ export function DeviceRowView({
           />
         ) : (
           <>
-            <StatusPill status={d.status} />
+            <StatusPill status={status} />
             {detail &&
               (d.status.kind === "needs_you" && row.kind === "phone" && d.mayManage ? (
                 <button type="button" className="ac-link dv-row__detail" onClick={() => onFix(row.device, host)}>

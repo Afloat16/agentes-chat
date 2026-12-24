@@ -20287,6 +20287,14 @@ export const en = {
       agentCount_other: "{{count}} agents",
       noAgents: "No agents",
     },
+    /** On an online computer's page: agents whose commands, tasks and browser don't start there at all. */
+    workFailed: {
+      title_one: "{{count}} agent can't run anything on {{computer}}",
+      title_other: "{{count}} agents can't run anything on {{computer}}",
+      next: "Their commands, tasks and browser don't start there. Restart the computer and, if it goes on, update agentes.chat on it.",
+      /** `{{error}}`: the computer's own words, for who takes care of it. */
+      said: "What it said: {{error}}",
+    },
     permission: {
       title: "Waiting for {{permission}} on {{computer}}",
       next: "Allow it in the agentes.chat app there.",
@@ -20562,6 +20570,8 @@ export const en = {
       wifi_asleep: "The iPhone didn't answer over Wi-Fi",
       tunnel_down: "The Wi-Fi link to the iPhone dropped",
       wifi_untrusted: "The iPhone doesn't trust this Mac",
+      /** A computer that is online, where agents' commands don't start. */
+      work_failed: "Agents can't run anything there",
       other: "It needs something on the device",
       /** An iPhone below iOS 17. */
       iosTooOld: "It runs iOS {{version}}, agents need iOS 17 or newer",
@@ -20593,6 +20603,7 @@ export const en = {
       wifi_asleep: "Wake and unlock the iPhone",
       tunnel_down: "Keep it near the Mac, or plug it in",
       wifi_untrusted: "Plug it in once and tap Trust",
+      work_failed: "Restart the computer",
       other: "See what it needs",
     },
     facts: {

@@ -18279,6 +18279,11 @@
       "agentCount_other": "{{count}} 个智能体",
       "noAgents": "没有智能体"
     },
+    "workFailed": {
+      "title_other": "{{count}} 个智能体无法在 {{computer}} 上运行任何内容",
+      "next": "命令、任务和浏览器都无法在那里启动。请重启这台电脑，如果问题仍在，请更新电脑上的 agentes.chat。",
+      "said": "电脑的提示：{{error}}"
+    },
     "permission": {
       "title": "正在等待 {{computer}} 上的“{{permission}}”权限",
       "next": "请在那台电脑上的 agentes.chat 应用中允许。",
@@ -18514,6 +18519,7 @@
       "wifi_asleep": "iPhone 没有通过 Wi-Fi 响应",
       "tunnel_down": "与 iPhone 的 Wi-Fi 连接断了",
       "wifi_untrusted": "iPhone 不信任这台 Mac",
+      "work_failed": "智能体无法在那里运行任何内容",
       "other": "设备上需要处理一些事",
       "iosTooOld": "它运行 iOS {{version}}，智能体需要 iOS 17 或更新版本"
     },
@@ -18543,6 +18549,7 @@
       "wifi_asleep": "唤醒并解锁 iPhone",
       "tunnel_down": "放在 Mac 附近，或插上数据线",
       "wifi_untrusted": "用数据线连接一次并点按“信任”",
+      "work_failed": "重启电脑",
       "other": "查看需要什么"
     },
     "facts": {

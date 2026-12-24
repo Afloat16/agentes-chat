@@ -19405,6 +19405,13 @@
       "agentCount_other": "{{count}} agentes",
       "noAgents": "Ningún agente"
     },
+    "workFailed": {
+      "title_one": "{{count}} agente no puede ejecutar nada en {{computer}}",
+      "title_many": "{{count}} de agentes no pueden ejecutar nada en {{computer}}",
+      "title_other": "{{count}} agentes no pueden ejecutar nada en {{computer}}",
+      "next": "Los comandos, las tareas y el navegador no se inician allí. Reinicia el equipo y, si sigue pasando, actualiza agentes.chat en él.",
+      "said": "Lo que dijo: {{error}}"
+    },
     "permission": {
       "title": "Esperando {{permission}} en {{computer}}",
       "next": "Permítelo en la app agentes.chat de ese equipo.",
@@ -19648,6 +19655,7 @@
       "wifi_asleep": "El iPhone no respondió por Wi-Fi",
       "tunnel_down": "Se cortó la conexión Wi-Fi con el iPhone",
       "wifi_untrusted": "El iPhone no confía en esta Mac",
+      "work_failed": "Los agentes no pueden ejecutar nada allí",
       "other": "Necesita algo en el dispositivo",
       "iosTooOld": "Usa iOS {{version}}, los agentes necesitan iOS 17 o posterior"
     },
@@ -19677,6 +19685,7 @@
       "wifi_asleep": "Activa y desbloquea el iPhone",
       "tunnel_down": "Déjalo cerca de la Mac o conecta el cable",
       "wifi_untrusted": "Conéctalo una vez y toca Confiar",
+      "work_failed": "Reinicia el equipo",
       "other": "Mira qué necesita"
     },
     "facts": {

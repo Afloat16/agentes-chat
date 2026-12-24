@@ -4,7 +4,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { rememberPublicUrl } from "@/lib/public-origin";
 import { fakeDevicesOf, fakeMachinesOf, NOW } from "../../test/fake-api";
-import { acmeDevices, acmeState, BUILD_PC, IMAC, IPHONE, MAC, ORG_ID, PIXEL } from "../../test/fixtures/devices";
+import { acmeDevices, acmeState, BUILD_PC, IMAC, IPHONE, LIA, MAC, ORG_ID, PIXEL } from "../../test/fixtures/devices";
 import { storyI18n } from "../app";
 import { dialogOpen, openMenu, press } from "../plays";
 import { filesScreen as screen } from "./page";
@@ -122,6 +122,35 @@ export const BrowsersOnly: StoryObj = {
   }),
   tags: ["mid-width", "long-text"],
 };
+
+/** Online, yet nothing an agent runs starts there: its row and its page say so and what to do. */
+const workFailed = (path: string) =>
+  screen(path, {
+    state,
+    prepare: (api) => {
+      const list = acmeDevices(NOW);
+      fakeDevicesOf.get(api)?.set({
+        ...list,
+        devices: list.devices.map((device) =>
+          device.id === MAC
+            ? {
+                ...device,
+                status: { kind: "ready" as const },
+                workFailed: { agentIds: [LIA], since: NOW.toISOString(), error: "Failed to listen at ::1" },
+              }
+            : device,
+        ),
+      });
+    },
+    play: async (context) => {
+      const { t } = storyI18n(context);
+      const said = path === devices ? t("devices.fix.work_failed") : /Failed to listen at ::1/;
+      await expect(await page().findByText(said, {}, { timeout: 5000 })).toBeVisible();
+    },
+  });
+
+export const WorkFailedList: StoryObj = workFailed(devices);
+export const WorkFailedPage: StoryObj = workFailed(`${devices}/${MAC}`);
 
 /** A search that finds nothing. */
 export const NoMatch: StoryObj = withDevices(devices, async () => {

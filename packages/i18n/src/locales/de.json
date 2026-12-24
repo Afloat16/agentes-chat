@@ -18878,6 +18878,12 @@
       "agentCount_other": "{{count}} Agenten",
       "noAgents": "Keine Agenten"
     },
+    "workFailed": {
+      "title_one": "{{count}} Agent kann auf {{computer}} nichts ausführen",
+      "title_other": "{{count}} Agenten können auf {{computer}} nichts ausführen",
+      "next": "Befehle, Aufgaben und der Browser starten dort nicht. Starte den Computer neu und aktualisiere agentes.chat darauf, wenn es weiter passiert.",
+      "said": "Das hat er gemeldet: {{error}}"
+    },
     "permission": {
       "title": "Wartet auf {{permission}} auf {{computer}}",
       "next": "Erlaube es dort in der agentes.chat-App.",
@@ -19117,6 +19123,7 @@
       "wifi_asleep": "Das iPhone hat über WLAN nicht geantwortet",
       "tunnel_down": "Die WLAN-Verbindung zum iPhone ist abgebrochen",
       "wifi_untrusted": "Das iPhone vertraut diesem Mac nicht",
+      "work_failed": "Agenten können dort nichts ausführen",
       "other": "Auf dem Gerät fehlt noch etwas",
       "iosTooOld": "Es läuft mit iOS {{version}}, Agenten brauchen iOS 17 oder neuer"
     },
@@ -19146,6 +19153,7 @@
       "wifi_asleep": "Weck das iPhone auf und entsperr es",
       "tunnel_down": "Lass es nah am Mac oder schließ es an",
       "wifi_untrusted": "Schließ es einmal an und tippe auf Vertrauen",
+      "work_failed": "Starte den Computer neu",
       "other": "Sieh nach, was fehlt"
     },
     "facts": {

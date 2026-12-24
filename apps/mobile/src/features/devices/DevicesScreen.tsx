@@ -13,6 +13,7 @@ import {
   deviceRows,
   phoneLine,
   rowLine,
+  shownStatus,
 } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -239,7 +240,7 @@ function DeviceList({ data, pairs }: { data: DevicesList | undefined; pairs: boo
                 label={name(d)}
                 labelLines={2}
                 sub={rowLine(computerKindText(t, d), access(d))}
-                below={<StatusLine status={d.status} />}
+                below={<StatusLine status={shownStatus(d)} />}
                 chevron
                 {...(childAfter(part, i) ? { tree: "host" as const } : {})}
                 onPress={() => openComputer(d.id)}

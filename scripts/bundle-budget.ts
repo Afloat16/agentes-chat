@@ -51,7 +51,8 @@ export const BUDGET = {
    * an outside meeting's card with every way it can end, the page its guest films and the refusals to join one, ADR
    * 0298; 396: a GIF that is gone, stickers with no agents yet, and an account sign-in's refusal that says why; 398:
    * people brought into a direct call as its guests, what marks them and what they are refused, and how fast an agent
-   * speaks in calls, ADR 0298.
+   * speaks in calls, ADR 0298, and a computer where agents can't run anything, its line, its page's notice and what
+   * to do, ADR 0096.
    */
   locale: 398,
 } as const;

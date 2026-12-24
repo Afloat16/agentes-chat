@@ -19480,6 +19480,13 @@
       "agentCount_other": "{{count}} agents",
       "noAgents": "Aucun agent"
     },
+    "workFailed": {
+      "title_one": "{{count}} agent ne peut rien exécuter sur {{computer}}",
+      "title_many": "{{count}} d'agents ne peuvent rien exécuter sur {{computer}}",
+      "title_other": "{{count}} agents ne peuvent rien exécuter sur {{computer}}",
+      "next": "Les commandes, les tâches et le navigateur n'y démarrent pas. Redémarrez l'ordinateur et, si cela continue, mettez agentes.chat à jour dessus.",
+      "said": "Ce qu'il a répondu : {{error}}"
+    },
     "permission": {
       "title": "En attente de {{permission}} sur {{computer}}",
       "next": "Autorisez-le dans l’app agentes.chat sur cet ordinateur.",
@@ -19723,6 +19730,7 @@
       "wifi_asleep": "L'iPhone n'a pas répondu en Wi-Fi",
       "tunnel_down": "La liaison Wi-Fi avec l'iPhone a été coupée",
       "wifi_untrusted": "L'iPhone ne fait pas confiance à ce Mac",
+      "work_failed": "Les agents ne peuvent rien y exécuter",
       "other": "Il faut faire quelque chose sur l'appareil",
       "iosTooOld": "Il est sous iOS {{version}}, les agents ont besoin d'iOS 17 ou plus récent"
     },
@@ -19752,6 +19760,7 @@
       "wifi_asleep": "Réveillez et déverrouillez l'iPhone",
       "tunnel_down": "Gardez-le près du Mac ou branchez-le",
       "wifi_untrusted": "Branchez-le une fois et touchez Se fier",
+      "work_failed": "Redémarrez l'ordinateur",
       "other": "Voir ce qu'il faut faire"
     },
     "facts": {

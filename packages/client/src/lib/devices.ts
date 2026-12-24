@@ -126,6 +126,7 @@ const REASONS = new Set([
   "no_driver",
   "os_too_old",
   "adb_offline",
+  "work_failed",
   ...IPHONE_WIFI_REASONS,
 ]);
 /** A reason's key. A phone with no driver reads by the host's system: Windows wants its maker's driver, Linux udev rules. */
@@ -345,6 +346,25 @@ export function permissionWaitLines(t: TFunction, need: PermissionNeed, computer
       : agent
         ? t("devices.permission.askedBy", { agent, trigger })
         : t("devices.permission.asked", { trigger }),
+  };
+}
+
+/**
+ * A computer's state as its row and its page's pill say it: online but with agents that can't run anything there, it
+ * needs someone, not "Ready". Busy stays: other agents work there now.
+ */
+export const shownStatus = (d: Pick<ComputerDevice, "status" | "workFailed">): DeviceStatus =>
+  d.workFailed && d.status.kind === "ready" ? { kind: "needs_you", reason: "work_failed" } : d.status;
+
+/**
+ * Agents that can't run anything on a computer that is online: how many and where, what to do, and what the computer
+ * said, for who manages it (null for everyone else).
+ */
+export function workFailedLines(t: TFunction, failed: NonNullable<ComputerDevice["workFailed"]>, computer: string) {
+  return {
+    title: t("devices.workFailed.title", { count: failed.agentIds.length, computer }),
+    next: t("devices.workFailed.next"),
+    said: failed.error ? t("devices.workFailed.said", { error: failed.error }) : null,
   };
 }
 

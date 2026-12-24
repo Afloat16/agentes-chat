@@ -18211,6 +18211,11 @@
       "agentCount_other": "エージェント {{count}} 件",
       "noAgents": "エージェントなし"
     },
+    "workFailed": {
+      "title_other": "{{count}}体のエージェントが{{computer}}で何も実行できません",
+      "next": "コマンド、タスク、ブラウザがそこで起動しません。コンピュータを再起動し、それでも続く場合は、そのコンピュータのagentes.chatをアップデートしてください。",
+      "said": "コンピュータからのメッセージ: {{error}}"
+    },
     "permission": {
       "title": "{{computer}}で{{permission}}の許可を待っています",
       "next": "そのコンピュータのagentes.chatアプリで許可してください。",
@@ -18446,6 +18451,7 @@
       "wifi_asleep": "iPhoneがWi-Fiで応答しませんでした",
       "tunnel_down": "iPhoneとのWi-Fi接続が切れました",
       "wifi_untrusted": "iPhoneがこのMacを信頼していません",
+      "work_failed": "エージェントがそこで何も実行できません",
       "other": "デバイスで対応が必要です",
       "iosTooOld": "iOS {{version}}です。エージェントにはiOS 17以降が必要です"
     },
@@ -18475,6 +18481,7 @@
       "wifi_asleep": "iPhoneのスリープとロックを解除",
       "tunnel_down": "Macの近くに置くか、ケーブルで接続",
       "wifi_untrusted": "一度ケーブルでつないで「信頼」をタップ",
+      "work_failed": "コンピュータを再起動",
       "other": "必要なことを確認"
     },
     "facts": {

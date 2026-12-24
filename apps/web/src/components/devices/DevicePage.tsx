@@ -26,6 +26,7 @@ import {
   SPILL_USES,
   shareInternetHint,
   shareInternetText,
+  shownStatus,
   spillOfUse,
   spillUseOf,
   statusLook,
@@ -35,6 +36,7 @@ import {
   taskLimitLine,
   tasksAutoText,
   terminalInstall,
+  workFailedLines,
 } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { clockAt } from "@agenteschat/client/lib/format";
@@ -361,6 +363,19 @@ function PermissionWait({ need, computer }: { need: PermissionNeed; computer: st
   );
 }
 
+/** Agents that can't run anything here, though the computer is online: how many, what to do, and what it said. */
+function WorkFailed({ failed, computer }: { failed: NonNullable<ComputerDevice["workFailed"]>; computer: string }) {
+  const { t } = useTranslation();
+  const words = workFailedLines(t, failed, computer);
+  return (
+    <Alert tone="danger" className="dv-permission">
+      <strong className="dv-permission__title">{words.title}</strong>
+      {words.next}
+      {words.said && <small className="dv-permission__asked">{words.said}</small>}
+    </Alert>
+  );
+}
+
 /**
  * A computer someone connected: its state and one action, facts and toolchains; who can use it, how many tasks at once
  * and whether it belongs to the workspace; the phones it reaches; then its folders and tools; Remove. The workspace
@@ -457,7 +472,7 @@ function ComputerPage({ machineId }: { machineId: string }) {
           chips={
             <>
               <OwnerChip userId={d.belongsToWorkspace ? null : d.ownerUserId} />
-              <StatusPill status={status} />
+              <StatusPill status={shownStatus({ ...d, status })} />
             </>
           }
           onRename={d.mayManage ? () => setRenaming(target) : undefined}
@@ -488,6 +503,7 @@ function ComputerPage({ machineId }: { machineId: string }) {
           maintenance={d.maintenance}
           cli={terminalInstall(machine)}
         />
+        {d.workFailed && status.kind !== "offline" && <WorkFailed failed={d.workFailed} computer={d.name} />}
         {(d.permissions ?? []).map((need) => (
           <PermissionWait key={need.permission} need={need} computer={d.name} />
         ))}

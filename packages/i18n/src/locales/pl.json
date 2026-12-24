@@ -20121,6 +20121,14 @@
       "agentCount_other": "{{count}} agenta",
       "noAgents": "Brak agentów"
     },
+    "workFailed": {
+      "title_one": "{{count}} agent nie może nic uruchomić na {{computer}}",
+      "title_few": "{{count}} agenci nie mogą nic uruchomić na {{computer}}",
+      "title_many": "{{count}} agentów nie może nic uruchomić na {{computer}}",
+      "title_other": "{{count}} agenta nie może nic uruchomić na {{computer}}",
+      "next": "Polecenia, zadania i przeglądarka się tam nie uruchamiają. Uruchom komputer ponownie, a jeśli to się powtarza, zaktualizuj na nim agentes.chat.",
+      "said": "Komunikat komputera: {{error}}"
+    },
     "permission": {
       "title": "Czeka na uprawnienie {{permission}} na {{computer}}",
       "next": "Zezwól na to w aplikacji agentes.chat na tym komputerze.",
@@ -20368,6 +20376,7 @@
       "wifi_asleep": "iPhone nie odpowiedział przez Wi-Fi",
       "tunnel_down": "Połączenie Wi-Fi z iPhone'em zostało przerwane",
       "wifi_untrusted": "iPhone nie ufa temu Macowi",
+      "work_failed": "Agenci nie mogą tam nic uruchomić",
       "other": "Coś trzeba zrobić na urządzeniu",
       "iosTooOld": "Ma iOS {{version}}, agenci potrzebują iOS 17 lub nowszego"
     },
@@ -20397,6 +20406,7 @@
       "wifi_asleep": "Wybudź i odblokuj iPhone'a",
       "tunnel_down": "Trzymaj go blisko Maca albo podłącz kabel",
       "wifi_untrusted": "Podłącz go raz i stuknij Zaufaj",
+      "work_failed": "Uruchom komputer ponownie",
       "other": "Zobacz, czego potrzebuje"
     },
     "facts": {

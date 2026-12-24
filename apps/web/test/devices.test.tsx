@@ -569,6 +569,29 @@ describe("Settings › Devices", () => {
     ]);
   });
 
+  test("a computer online where agents can't run anything: its page and row say so, what to do, and what it said", async () => {
+    const show = (path: string) =>
+      open(path, (devices) => {
+        const list = acmeDevices();
+        const mac = list.devices.find((d) => d.id === MAC) as ComputerDevice | undefined;
+        if (!mac) throw new Error("fixture");
+        mac.status = { kind: "ready" };
+        mac.workFailed = { agentIds: [LIA], since: "2026-12-23T18:00:00.000Z", error: "Failed to listen at ::1" };
+        devices.set(list);
+      });
+    await show(`/org/${ORG_ID}/settings/devices/${MAC}`);
+    const card = screen().getByRole("heading", { name: "Sam's MacBook Pro" }).closest(".ac-card") as HTMLElement;
+    expect(card.querySelector(".dv-permission")?.textContent).toBe(
+      "1 agent can't run anything on Sam's MacBook ProTheir commands, tasks and browser don't start there. Restart the computer and, if it goes on, update agentes.chat on it.What it said: Failed to listen at ::1",
+    );
+    expect(within(card).getByText("Needs you")).toBeTruthy();
+    cleanup();
+    await show(`/org/${ORG_ID}/settings/devices`);
+    const row = screen().getByText("Restart the computer").closest(".dv-row") as HTMLElement;
+    expect(row.querySelector(".dv-row__name")?.textContent).toBe("Sam's MacBook Pro");
+    expect(within(row).getByText("Needs you")).toBeTruthy();
+  });
+
   test("a computer whose runner is behind this server: its owner sees why and how to update it, no one else", async () => {
     const page = async (update: "command" | "installer" | null, canManage = true) => {
       cleanup();

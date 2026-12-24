@@ -18203,6 +18203,11 @@
       "agentCount_other": "에이전트 {{count}}개",
       "noAgents": "에이전트 없음"
     },
+    "workFailed": {
+      "title_other": "에이전트 {{count}}개가 {{computer}}에서 아무것도 실행하지 못해요",
+      "next": "명령, 작업, 브라우저가 그곳에서 시작되지 않아요. 컴퓨터를 다시 시작하고, 계속되면 그 컴퓨터의 agentes.chat을 업데이트하세요.",
+      "said": "컴퓨터가 알린 내용: {{error}}"
+    },
     "permission": {
       "title": "{{computer}}에서 {{permission}} 허용을 기다리는 중",
       "next": "그 컴퓨터의 agentes.chat 앱에서 허용하세요.",
@@ -18438,6 +18443,7 @@
       "wifi_asleep": "iPhone이 Wi-Fi로 응답하지 않았어요",
       "tunnel_down": "iPhone과의 Wi-Fi 연결이 끊겼어요",
       "wifi_untrusted": "iPhone이 이 Mac을 신뢰하지 않아요",
+      "work_failed": "에이전트가 그곳에서 아무것도 실행하지 못해요",
       "other": "기기에서 확인할 것이 있어요",
       "iosTooOld": "iOS {{version}} 사용 중, 에이전트에는 iOS 17 이상이 필요해요"
     },
@@ -18467,6 +18473,7 @@
       "wifi_asleep": "iPhone을 깨우고 잠금 해제",
       "tunnel_down": "Mac 가까이에 두거나 케이블로 연결",
       "wifi_untrusted": "한 번 케이블로 연결하고 신뢰 탭",
+      "work_failed": "컴퓨터 다시 시작",
       "other": "필요한 것 보기"
     },
     "facts": {

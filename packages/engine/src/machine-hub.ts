@@ -82,6 +82,7 @@ import {
   storeMachineExecutors,
   storeMachinePermissions,
   storeMachineToolchains,
+  storeMachineWorkers,
 } from "./machine-access";
 import {
   accountsToRemove,
@@ -1101,7 +1102,8 @@ export function createMachineHub(deps: MachineHubDeps) {
         frame.clis ||
         frame.windowsBuild ||
         frame.app ||
-        frame.permissions
+        frame.permissions ||
+        frame.workersFailed
           ? {
               executors: {
                 // A runner that hasn't looked yet leaves the CLIs out: the last ones stored stand.
@@ -1124,6 +1126,7 @@ export function createMachineHub(deps: MachineHubDeps) {
                 ...(frame.app ? { app: true as const } : {}),
                 // The OS permissions its agents' work waits on: kept in memory there, so a hello says them all.
                 ...(frame.permissions ? { permissions: frame.permissions } : {}),
+                ...(frame.workersFailed ? { workersFailed: frame.workersFailed } : {}),
                 ...(Object.keys(ownUsage).length > 0 ? { ownUsage } : {}),
                 // A runner whose probe hasn't finished says none: the last ones stored stand.
                 ...((frame.toolchains ?? machine.executors?.toolchains)
@@ -2489,6 +2492,10 @@ export function createMachineHub(deps: MachineHubDeps) {
       } else if (frame.type === "permissions.changed") {
         await storeMachinePermissions({ db, pubsub }, conn.machineId, frame.permissions, frame.allowed).catch((error) =>
           deps.log?.warn("permissions.changed failed", { machineId: conn.machineId, error: String(error) }),
+        );
+      } else if (frame.type === "workers.changed") {
+        await storeMachineWorkers({ db, pubsub }, conn.machineId, frame.failed).catch((error) =>
+          deps.log?.warn("workers.changed failed", { machineId: conn.machineId, error: String(error) }),
         );
       } else if (frame.type === "phones.changed") {
         if (conn.protocol >= PHONES_PROTOCOL && conn.orgId) {

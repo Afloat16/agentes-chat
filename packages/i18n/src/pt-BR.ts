@@ -19755,6 +19755,12 @@ export const ptBR = {
       agentCount_other: "{{count}} agentes",
       noAgents: "Nenhum agente",
     },
+    workFailed: {
+      title_one: "{{count}} agente não consegue rodar nada em {{computer}}",
+      title_other: "{{count}} agentes não conseguem rodar nada em {{computer}}",
+      next: "Comandos, tarefas e o navegador não abrem lá. Reinicie o computador e, se continuar, atualize o agentes.chat nele.",
+      said: "O que ele disse: {{error}}",
+    },
     permission: {
       title: "Aguardando {{permission}} em {{computer}}",
       next: "Permita no app agentes.chat nesse computador.",
@@ -20003,6 +20009,7 @@ export const ptBR = {
       wifi_asleep: "O iPhone não respondeu pelo Wi-Fi",
       tunnel_down: "A ligação pelo Wi-Fi com o iPhone caiu",
       wifi_untrusted: "O iPhone não confia neste Mac",
+      work_failed: "Os agentes não conseguem rodar nada lá",
       other: "Ele precisa de algo no dispositivo",
       iosTooOld: "Ele usa o iOS {{version}}, os agentes precisam do iOS 17 ou mais novo",
     },
@@ -20032,6 +20039,7 @@ export const ptBR = {
       wifi_asleep: "Acorde e desbloqueie o iPhone",
       tunnel_down: "Deixe perto do Mac ou conecte o cabo",
       wifi_untrusted: "Conecte uma vez e toque em Confiar",
+      work_failed: "Reinicie o computador",
       other: "Veja do que ele precisa",
     },
     facts: {

@@ -136,6 +136,10 @@ describe("the phone in hand", () => {
     expect(reasonText(t, "no_driver", "linux")).toBe("Linux needs udev rules for this phone");
     expect(reasonText(t, "no_driver")).toBe("Windows needs the phone maker's USB driver");
   });
+  test("a computer where agents can't run anything says so, not that it isn't ready", async () => {
+    const t = await translator("en");
+    expect(reasonText(t, "work_failed")).toBe("Agents can't run anything there");
+  });
   test("the iPhone's steps follow the Mac's reason", () => {
     expect(iphoneStep(null)).toBe(0);
     expect(iphoneStep(phone({ id: "i", status: needs("untrusted") }))).toBe(1);

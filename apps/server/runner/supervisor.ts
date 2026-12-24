@@ -26,8 +26,11 @@ import {
   type ServerFrame,
   type ToolNotice,
   type TurnContext,
+  WORKER_ERROR_CHARS,
+  WORKER_FAILURES_MAX,
+  type WorkerFailure,
 } from "@agenteschat/adapters/machine-protocol";
-import { saysDiskFull } from "@agenteschat/adapters/redact";
+import { redactCommon, saysDiskFull } from "@agenteschat/adapters/redact";
 import type { AccountGrant } from "./accounts";
 import { type AgentUser, keepContainers, readAgentUsers, rootlessContainers, systemLauncher } from "./agent-users";
 import type { IdleCli } from "./brain-route";
@@ -88,6 +91,8 @@ const WORKER_START_TIMEOUT_MS = 20_000;
 const CRASH_WORDS_WAIT_MS = 200;
 /** A worker that ran this long before it stopped starts again without a wait. */
 const WORKER_STABLE_MS = 60_000;
+/** This many processes in a row that end before their hello: the agent's worker can't start. */
+const SILENT_EXITS = 2;
 /** Pings keep each worker's session alive; well inside its watchdog (two heartbeats). */
 const WORKER_PING_MS = 10_000;
 /** A worker that leaves this much of what was sent to it unread is stopped. */
@@ -386,7 +391,11 @@ export interface SupervisorOptions {
    * (`prepareAgents`: an agent whose check fails is left out, never the whole boot). One that answers each agent's
    * wait (`prepareAgentsInBackground`) leaves the boot at once: only that agent's work waits for its own.
    */
-  prepareExisting?: (users: AgentUser[], signal: AbortSignal) => ((agentId: string) => Promise<void>) | undefined;
+  prepareExisting?: (
+    users: AgentUser[],
+    signal: AbortSignal,
+    onFailed: (agentId: string, err: unknown) => void,
+  ) => ((agentId: string) => Promise<void>) | undefined;
   /** A brain turn's account folder becomes its agent's user's before the turn reaches the worker (`AccountManager.lendTo`). */
   lend?: (kind: AccountKind, accountId: string, uid: number) => Promise<unknown>;
   /**
@@ -507,6 +516,11 @@ interface Worker {
   asks: Map<string, Ask[]>;
   /** Its process said its disk is full (`saysDiskFull`): its stop says so, so the run ends on that cause. */
   diskFull: boolean;
+  /** This process said hello, whatever its sessions did since. */
+  greeted: boolean;
+  /** Processes in a row that ended without a hello, and the last one's last words. */
+  silent: number;
+  lastWords: string;
 }
 
 interface Ask {
@@ -541,6 +555,8 @@ export class Supervisor {
   private readonly preparing = new AbortController();
   /** What the workers said their agents' Chromes sent and received, not taken yet (protocol 23). */
   private traffic = { up: 0, down: 0 };
+  /** The agents whose worker can't start here, until it does: the computer's page says so (ADR 0096). */
+  private readonly failing = new Map<string, WorkerFailure>();
 
   /** The connection's MCP side: answers go back to the worker that asked. */
   readonly mcp = {
@@ -572,7 +588,9 @@ export class Supervisor {
     // Browser ports are guarded for the entire UID range before any worker can bind.
     this.opts.guard?.start();
     const users = readAgentUsers(this.opts.home);
-    this.prepared = this.opts.prepareExisting?.(users, this.preparing.signal);
+    this.prepared = this.opts.prepareExisting?.(users, this.preparing.signal, (agentId, err) =>
+      this.cantStart(agentId, err instanceof Error ? err.message : String(err)),
+    );
     for (const agentId of new Set([...this.owners.values()].map((o) => o.agentId))) {
       const user = users.find((u) => u.id === agentId);
       if (!user) continue;
@@ -1206,6 +1224,9 @@ export class Supervisor {
         hostedTasks: new Set(),
         asks: new Map(),
         diskFull: false,
+        greeted: false,
+        silent: 0,
+        lastWords: "",
       };
       this.workers.set(user.id, w);
     }
@@ -1265,11 +1286,15 @@ export class Supervisor {
       // What waits for it learns why now, not from the start's timeout.
       const failed = new RunnerError("internal", `The agent's worker couldn't start on this computer: ${why}`);
       for (const waiter of [...w.waiters]) waiter.reject(failed);
+      // A network that is changing over is a wait, not a computer where nothing runs.
+      if (!(err instanceof NetworkChangingError)) this.cantStart(w.user.id, why);
       this.stopped(w, null);
       return;
     }
     w.proc = proc;
     w.diskFull = false;
+    w.greeted = false;
+    w.lastWords = "";
     const tag = `[${w.user.user}]`;
     // A broken pipe ends in the worker's exit, handled below.
     proc.stdin.on("error", () => {});
@@ -1290,6 +1315,7 @@ export class Supervisor {
         16 * 1024,
         (line) => {
           if (saysDiskFull(line)) w.diskFull = true;
+          if (line.trim()) w.lastWords = line.trim();
           this.opts.log(`${tag} ${line}`);
         },
         () => this.opts.log(`${tag} (a log line too long was left out)`),
@@ -1344,10 +1370,34 @@ export class Supervisor {
     w.notBefore = w.attempt > 0 ? Date.now() + backoffDelay(w.attempt - 1) : 0;
     if (this.closed) return;
     this.opts.log(`[${w.user.user}] stopped${typeof code === "number" ? ` (exit ${code})` : ""}`);
+    // One that ends before its hello may be a passing failure: the next start tells.
+    if (proc && !w.greeted && !retired && ++w.silent >= SILENT_EXITS) {
+      const exit = `It stopped before it was ready${typeof code === "number" ? ` (exit ${code})` : ""}`;
+      this.cantStart(w.user.id, w.lastWords ? `${exit}: ${w.lastWords}` : exit);
+    }
     // The live view of its agent's browser went with it: the server would otherwise keep a stream nothing sends.
     this.opts.views?.end(w.user.id);
     if (this.online) this.opts.send({ type: "browser.stream.ended", agentId: w.user.id, reason: "closed" });
     if (w.waiters.size > 0 || [...this.owners.values()].some((o) => o.agentId === w.user.id)) this.launch(w);
+  }
+
+  /** The agents whose worker can't start here now (`hello.workersFailed`). */
+  workersFailed(): WorkerFailure[] {
+    return [...this.failing.values()].slice(0, WORKER_FAILURES_MAX);
+  }
+
+  private cantStart(agentId: string, why: string) {
+    if (this.closed) return;
+    const error = redactCommon(why).slice(0, WORKER_ERROR_CHARS);
+    const before = this.failing.get(agentId);
+    if (before?.error === error) return;
+    this.failing.set(agentId, { agentId, since: before?.since ?? new Date().toISOString(), error });
+    this.sayFailing();
+  }
+
+  /** Offline, the next `hello` says it. */
+  private sayFailing() {
+    if (this.online) this.opts.send({ type: "workers.changed", failed: this.workersFailed() });
   }
 
   /**
@@ -1534,6 +1584,9 @@ export class Supervisor {
   private hello(w: Worker) {
     this.endSession(w, "The agent's worker started over. Try again.");
     w.ready = true;
+    w.greeted = true;
+    w.silent = 0;
+    if (this.failing.delete(w.user.id)) this.sayFailing();
     // A new session's stream starts unpaced: its view, if any, says otherwise with its first frame.
     w.browserPaced = false;
     w.state = "";

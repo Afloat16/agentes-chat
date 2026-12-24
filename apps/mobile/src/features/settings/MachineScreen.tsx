@@ -29,6 +29,7 @@ import {
   processorText,
   RUNNER_DOCTOR_COMMAND,
   RUNNER_UPDATE_COMMAND,
+  shownStatus,
   systemText,
   taskLimitLine,
   terminalInstall,
@@ -103,7 +104,7 @@ import { openComputer } from "../computer/AgentComputerRow";
 import { ComputerSection } from "../devices/ComputerSection";
 import { findDevice, statusView } from "../devices/logic";
 import { openProxy, useProxyWord } from "../devices/ProxySection";
-import { PermissionWaits } from "../devices/parts";
+import { PermissionWaits, WorkFailed } from "../devices/parts";
 import { useDevices } from "../devices/queries";
 import { MachineToolButton } from "../devices/ToolOneClick";
 import { UsualConnectionRow } from "../outages/NoInternet";
@@ -251,7 +252,7 @@ function MachinePage({ machineId }: { machineId: string }) {
   const s = device?.status;
   // Its state in one line, in the state's color: paused outranks the rest; online, the device's own word (in use, busy,
   // needs you) where there is one; away for upkeep; else since when it is offline.
-  const deviceView = s && s.kind !== "offline" && s.kind !== "paused" ? statusView(t, s, when) : null;
+  const deviceView = s && s.kind !== "offline" && s.kind !== "paused" ? statusView(t, shownStatus(device), when) : null;
   // Its words where they say why (what it needs, what it prepares), not who uses it since when.
   const why = s?.kind === "needs_you" || s?.kind === "preparing" || s?.kind === "unsupported" ? deviceView?.line : null;
   const state: { label: string; tone: "ok" | "amber" | "quiet" } = paused
@@ -326,6 +327,13 @@ function MachinePage({ machineId }: { machineId: string }) {
         />
       </GroupedList>
       {notes.length > 0 ? <GroupedFooter>{notes.join(" ")}</GroupedFooter> : null}
+
+      {device?.workFailed && m.online ? (
+        <>
+          <Gap />
+          <WorkFailed device={device} />
+        </>
+      ) : null}
 
       {device?.permissions?.length ? (
         <>

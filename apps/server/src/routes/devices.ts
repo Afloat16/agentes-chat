@@ -199,6 +199,13 @@ const Computer = z
       description:
         "The OS permissions its agents' work waits on there (macOS's Full Disk Access, Screen Recording…): what asked, which agent, since when. The agentes.chat app on it asks the person; the wait ends when they allow it there.",
     }),
+    workFailed: z
+      .object({ agentIds: z.array(z.string()), since: z.string(), error: z.string().nullable() })
+      .nullable()
+      .openapi({
+        description:
+          "The agents that can't run anything there, though it is online (their isolation can't be set up, or their process won't start), since when, and what it said (only for who manages the computer). Null: none, or offline.",
+      }),
     opensXcode: z.boolean().openapi({
       description: "A Mac whose agentes.chat opens Xcode and looks at its iPhone again for the iPhone guide.",
     }),
