@@ -3,6 +3,7 @@ import { ACCOUNTS_PROTOCOL, channelTopic, SHARED_LOGIN_OFF, SHARED_LOGIN_STARTIN
 import { and, eq, schema } from "@agenteschat/db";
 import {
   addRunStep,
+  answerQuestion,
   type Brain,
   type BrainEvent,
   type ChannelEvent,
@@ -34,6 +35,7 @@ import {
   OUTAGE_PARK,
   openAgentDm,
   postPersonMessage,
+  RUN_STALE_MS,
   recoverStaleRuns,
   resumeRunsWaitingForMachine,
   runErrorDetail,
@@ -2500,4 +2502,116 @@ test("two gated bridged calls in one turn both wait; a gated call for a run that
   const [third] = await f.db.select().from(schema.approvals).where(eq(schema.approvals.toolUseId, "m-3"));
   expect(third?.status).toBe("canceled");
   expect(gh.executed).toEqual([]);
+});
+
+/** A run whose first turn made `reads` calls that ran (`note_0`…) and then paused for a person: nobody decided yet. */
+async function pausedTurn(pause: "approval" | "question", reads = 1) {
+  const tools: ToolSource = {
+    name: "desk",
+    tools: async () => [
+      ...Array.from({ length: reads }, (_, i) => ({
+        name: `note_${i}`,
+        description: "Writes a note",
+        scope: "",
+        inputSchema: { type: "object", properties: {} },
+        execute: async () => ({ content: `note ${i} written` }),
+      })),
+      {
+        name: "send_report",
+        description: "Sends the report",
+        scope: "",
+        sensitive: true,
+        inputSchema: { type: "object", properties: {} },
+        describe: () => ({ title: "Send the report" }),
+        execute: async () => ({ content: "report sent" }),
+      },
+    ],
+  };
+  f = await setup({ toolSources: [tools], askUser: true });
+  const machineId = await computerAgent(f);
+  const why = "The report goes out to the whole team, so a person says yes first.";
+  const { brain, seen } = scriptedComputerBrain(async function* (n, turn) {
+    if (n === 0) {
+      const id = { orgId: turn.orgId, agentId: turn.agentId, runId: turn.runId, machineId };
+      for (let i = 0; i < reads; i++)
+        await executeToolForRun(f.jobDeps, id, { id: `n-${i}`, name: `note_${i}`, input: {} });
+      await executeToolForRun(
+        f.jobDeps,
+        id,
+        pause === "approval"
+          ? { id: "p-1", name: "send_report", input: { why } }
+          : { id: "p-1", name: "ask_user", input: { why, question: "Which day?", choices: ["Monday", "Friday"] } },
+      );
+    }
+    yield { type: "done", text: n === 0 ? "" : "Pronto." };
+  });
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  await post(f, "@dev write the notes and send the report");
+  await drainOutbox(f.db, handlers);
+  const run = async () => {
+    const [row] = await f.db.select().from(schema.agentRuns);
+    if (!row) throw new Error("no run");
+    return row;
+  };
+  expect((await run()).status).toBe(pause === "approval" ? "waiting_approval" : "waiting_input");
+  const decide = async () => {
+    if (pause === "approval") {
+      const [asked] = await f.db.select().from(schema.approvals);
+      await decideApproval(f.jobDeps, f.owner.id, f.org.id, asked?.id ?? "", { decision: "approve" });
+    } else {
+      const [asked] = await f.db.select().from(schema.agentQuestions);
+      await answerQuestion(f.jobDeps, f.owner.id, f.org.id, asked?.id ?? "", { choice: "Friday" });
+    }
+  };
+  /** The worker that took the run died without a word, and the next sweep finds it. */
+  const workerDies = async () => {
+    await f.db
+      .update(schema.outbox)
+      .set({ status: "processing", lockedBy: "dead", lockedUntil: new Date(Date.now() + 600_000) })
+      .where(eq(schema.outbox.status, "pending"));
+    const beat = new Date(Date.now() - 2 * RUN_STALE_MS);
+    await f.db.update(schema.agentRuns).set({ status: "running", heartbeatAt: beat, finishedAt: null });
+    expect((await recoverStaleRuns({ db: f.db, pubsub: f.pubsub })).resumed.length).toBe(1);
+  };
+  const executed = async () =>
+    ((await run()).transcript as { interruptedTurn?: { executed: string[] } } | null)?.interruptedTurn?.executed;
+  return { seen, handlers, decide, workerDies, executed };
+}
+
+for (const pause of ["approval", "question"] as const)
+  test(`a restart after a turn paused for a person (${pause}): the agent reads what that turn already did`, async () => {
+    const { seen, handlers, decide, workerDies } = await pausedTurn(pause);
+    await decide();
+    await workerDies();
+    await drainOutbox(f.db, handlers);
+    expect(seen.length).toBe(2);
+    const again = seen[1]?.trigger ?? "";
+    expect(again).toContain("write the notes and send the report");
+    expect(again).toContain("do not repeat: note_0.");
+    expect(again).toContain("- note_0: note 0 written");
+    expect(again).toContain(pause === "approval" ? "report sent" : "Friday");
+  });
+
+test("a restart after the turn that followed the pause ended: neither turn's work counts as the cut one's", async () => {
+  const { seen, handlers, decide, workerDies, executed } = await pausedTurn("approval");
+  await decide();
+  await drainOutbox(f.db, handlers);
+  expect(seen.length).toBe(2);
+  await workerDies();
+  expect(await executed()).toEqual([]);
+});
+
+test("a long turn before the pause: the resumed one reads its latest results, and the name of every call", async () => {
+  const { seen, handlers, decide, workerDies } = await pausedTurn("question", 10);
+  await decide();
+  await workerDies();
+  await drainOutbox(f.db, handlers);
+  const again = seen[1]?.trigger ?? "";
+  expect(again).toContain("note_0, note_1,");
+  expect(again).toContain("- note_9: note 9 written");
+  expect(again).not.toContain("- note_0: note 0 written");
 });

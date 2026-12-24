@@ -201,11 +201,14 @@ export async function recoverStaleRuns(
 const thinksOnComputer = (run: Pick<AgentRun, "brain" | "brainSessionId">) =>
   run.brain ? run.brain !== "model" : Boolean(run.brainSessionId);
 
-/** The tools that ran since the run's last model call (its steps, newest first): what a cut computer turn did. */
+/**
+ * The tools that ran since the run's last finished turn (its steps, newest first): what a cut computer turn did, and
+ * before it the turns that paused for a person (`paused`), whose work the pause left half done.
+ */
 function ranSinceLastCall(steps: { kind: string; data: Record<string, unknown> }[]) {
   const names: string[] = [];
   for (const s of steps) {
-    if (s.kind === "model_call") break;
+    if (s.kind === "model_call" && s.data.paused !== true) break;
     if (s.kind === "tool_result" && s.data.isError !== true && typeof s.data.name === "string")
       names.unshift(s.data.name);
   }

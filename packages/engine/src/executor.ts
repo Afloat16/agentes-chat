@@ -7828,30 +7828,33 @@ async function executeRunInner(
           ...own.map((c) => callLine(c.name, c.input, c.result)),
           // More than the judge reads (`triedCalls`), so it can tell it how many earlier ones it doesn't see.
         ].slice(-60);
-      // Independent writes in parallel (different rows).
-      const [counted] = await Promise.all([
-        db
-          .update(agentRuns)
-          .set({ turns: sql`${agentRuns.turns} + 1` })
-          .where(eq(agentRuns.id, run.id))
-          .returning(),
-        addRunStep(db, run, "model_call", {
-          model: result.model,
-          ...(ranItself > 0 ? { executed: ranItself } : {}),
-          ...(toolSearches > 0 ? { toolSearches } : {}),
-          stopReason: result.stopReason,
-          usageRecordId: result.usageRecordId,
-          costNanoUsd: result.costNanoUsd,
-          ...result.usage,
-          thinking: result.thinking,
-          turn,
-          ...(narration ? { narration: cutText(narration, 4000) } : {}),
-        }),
-      ]);
-      if (counted[0]) run = counted[0];
+      const [counted] = await db
+        .update(agentRuns)
+        .set({ turns: sql`${agentRuns.turns} + 1` })
+        .where(eq(agentRuns.id, run.id))
+        .returning();
+      if (counted) run = counted;
       // A computer brain's call through the bridge paused the run during the turn: it waits now.
-      if (turnPlan.kind !== "model" && (run.status === "waiting_approval" || run.status === "waiting_input")) {
-        return suspendedByBridge(run.status, turnText, deltas.text() ? deltas : undefined);
+      const pausedAs =
+        turnPlan.kind !== "model" && (run.status === "waiting_approval" || run.status === "waiting_input")
+          ? run.status
+          : null;
+      await addRunStep(db, run, "model_call", {
+        model: result.model,
+        ...(ranItself > 0 ? { executed: ranItself } : {}),
+        ...(toolSearches > 0 ? { toolSearches } : {}),
+        stopReason: result.stopReason,
+        usageRecordId: result.usageRecordId,
+        costNanoUsd: result.costNanoUsd,
+        ...result.usage,
+        thinking: result.thinking,
+        turn,
+        ...(narration ? { narration: cutText(narration, 4000) } : {}),
+        // Its work goes on after the pause: a restart then still tells the agent what this turn did.
+        ...(pausedAs ? { paused: true } : {}),
+      });
+      if (pausedAs) {
+        return suspendedByBridge(pausedAs, turnText, deltas.text() ? deltas : undefined);
       }
 
       // Canceled while the model answered: its tool calls never run. A shutdown ends the step below instead: its
@@ -9553,23 +9556,26 @@ export interface CutTurnContext {
   results: string[];
 }
 
-/** The most call results a resumed turn reads again, each cut to `CUT_RESULT_CHARS`: its prompt stays short. */
+/** The latest call results a resumed turn reads again, each cut to `CUT_RESULT_CHARS`: its prompt stays short. */
 const CUT_RESULTS_MAX = 8;
 const CUT_RESULT_CHARS = 300;
 
 /**
  * What the turns cut since the run's last finished one left, from its steps (a finished turn writes a `model_call`
- * step, a cut one never does): its lines on the way (`say_now`, the ones posted), the messages people sent that it
- * read mid-turn (live steering) and what its calls through the bridge returned. The session the turn comes back in
- * may have kept none of it (its CLI died with the turn), and a posted line is a promise people still wait on. A
- * result from outside (a page, a mail) or of a confidential thread is never written back into the prompt.
+ * step, a cut one never does, and one that paused for a person marks its own `paused`): its lines on the way
+ * (`say_now`, the ones posted), the messages people sent that it read mid-turn (live steering) and what its calls
+ * through the bridge returned. The session the turn comes back in may have kept none of it (its CLI died with the
+ * turn), and a posted line is a promise people still wait on. A result from outside (a page, a mail) or of a
+ * confidential thread is never written back into the prompt.
  */
 async function cutTurnContext(db: Executor, run: Pick<AgentRun, "id" | "orgId" | "workId">): Promise<CutTurnContext> {
   const steps = schema.agentRunSteps;
   const [last] = await db
     .select({ seq: sql<number | null>`max(${steps.seq})` })
     .from(steps)
-    .where(and(eq(steps.runId, run.id), eq(steps.kind, "model_call")));
+    .where(
+      and(eq(steps.runId, run.id), eq(steps.kind, "model_call"), sql`${steps.data}->>'paused' is distinct from 'true'`),
+    );
   const rows = await db
     .select({ kind: steps.kind, data: steps.data })
     .from(steps)
@@ -9603,14 +9609,14 @@ async function cutTurnContext(db: Executor, run: Pick<AgentRun, "id" | "orgId" |
       continue;
     }
     if (data.external === true || extra.outside === true || extra.confidential === true) continue;
-    if (results.length < CUT_RESULTS_MAX && typeof data.content === "string") {
+    if (typeof data.content === "string") {
       const text = cutMarked(data.content.replace(/\s+/g, " ").trim(), CUT_RESULT_CHARS);
       results.push(`${executedLabel(data.name, id ? inputs.get(id) : undefined)}: ${text}`);
     }
   }
   const heard =
     heardIds.size > 0 ? await renderSteered(db, run.orgId, [...heardIds], { workId: run.workId ?? null }) : [];
-  return { said, heard: heard.map((m) => m.text), results };
+  return { said, heard: heard.map((m) => m.text), results: results.slice(-CUT_RESULTS_MAX) };
 }
 
 /** Identity of a run for tool access from outside the model loop (the runner MCP bridge). */
