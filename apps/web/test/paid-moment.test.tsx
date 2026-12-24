@@ -28,8 +28,10 @@ afterEach(() => {
 });
 
 const ON = "O seu plano está ativo";
-const BETA = "Você chegou cedo. Que bom.";
-const CONNECT = "Conecte uma IA para o seu time pensar";
+/** The welcome wizard's first step (ADR 0160, addendum of 2026-11-26), named after the workspace and the person. */
+const WELCOME = "Boas-vindas à Acme, Walter";
+/** The right hand alone waits for an AI of the person's: the other agents are someone else's. */
+const CONNECT = "Conectar uma IA para o Lodi";
 const SETTINGS = `/org/${ORG_ID}/settings/billing`;
 const OTHER_ID = "00000000-0000-4000-8000-0000000000b2";
 const PENDING = `${STORAGE_KEYS.paidMoment}.${ORG_ID}`;
@@ -97,7 +99,7 @@ describe("the paid moment where the return lands", () => {
     expect(screen().getAllByRole("dialog")).toHaveLength(1);
     expect(card()).toBeNull();
     expect(dialog.querySelector(".arrival-lede__title")?.textContent).toBe(ON);
-    expect(dialog.textContent).toContain("Espaço para 3 pessoas e 50 GB de arquivos.");
+    expect(dialog.textContent).toContain("Espaço para 3 pessoas e 50 GB de armazenamento.");
     expect(dialog.querySelector(".paid-scene")).toBeTruthy();
     // Never the words of a team already working: the plan is on, nothing more.
     expect(dialog.textContent).not.toContain("de pé");
@@ -187,11 +189,11 @@ describe("the paid moment where the return lands", () => {
   });
 
   test("as it shows, the address forgets the return: a reload or Back to it shows nothing", async () => {
-    const { router } = await open(workspace(), `${SETTINGS}?paid=1&plan=team&period=year&tab=x`);
+    const { router } = await open(workspace(), `${SETTINGS}?paid=1&plan=team&period=year&ref=x`);
     expect(moment()).toBeTruthy();
     const search = router.state.location.search as Record<string, unknown>;
     expect([search.paid, search.plan, search.period]).toEqual([undefined, undefined, undefined]);
-    expect(search.tab).toBe("x");
+    expect(search.ref).toBe("x");
   });
 
   test("a return already shown leaves nothing kept for the tab", async () => {
@@ -216,8 +218,9 @@ describe("the paid moment where the return lands", () => {
 describe("the plan card in Settings", () => {
   /** The card's rows, each as its label and its value. */
   const rows = () =>
-    [...(document.querySelector('[aria-label="Plano e cobrança"]')?.querySelectorAll(".row") ?? [])].map((r) =>
-      [r.querySelector("b")?.textContent, r.querySelector(".muted")?.textContent].join(": "),
+    // By its markup: under the paid moment's dialog the page is hidden from the roles' queries.
+    [...(document.querySelector('[aria-labelledby="settings-part-billing"]')?.querySelectorAll(".row") ?? [])].map(
+      (r) => [r.querySelector("b")?.textContent, r.querySelector(".muted")?.textContent].join(": "),
     );
   const bought = () => {
     const state = workspace();
@@ -230,7 +233,7 @@ describe("the plan card in Settings", () => {
   test("names the plan and its period first, from the paid return as the moment does, and keeps it for the tab", async () => {
     const { router } = await open(bought(), `${SETTINGS}?paid=1&plan=team&period=year`);
     expect(screen().getByRole("dialog", { name: "Você está no plano Equipe, anual" })).toBeTruthy();
-    expect(rows()).toEqual(["Plano: Equipe, anual", "Pessoas: Sem limite", "Arquivos: Sem limite"]);
+    expect(rows()).toEqual(["Plano: Equipe, anual", "Pessoas: Sem limite", "Armazenamento: Sem limite"]);
     // The address has forgotten the return as the moment showed: the tab still knows what it bought.
     expect((router.state.location.search as Record<string, unknown>).plan).toBeUndefined();
     cleanup();
@@ -245,10 +248,10 @@ describe("the plan card in Settings", () => {
 
   test("a tab that saw no return, or a plan not in force yet: as before, people and files", async () => {
     await open(bought(), SETTINGS);
-    expect(rows()).toEqual(["Pessoas: Sem limite", "Arquivos: Sem limite"]);
+    expect(rows()).toEqual(["Pessoas: Sem limite", "Armazenamento: Sem limite"]);
     cleanup();
     await open(held(bought()), `${SETTINGS}?paid=1&plan=team&period=year`);
-    expect(rows()).toEqual(["Pessoas: Sem limite", "Arquivos: Sem limite"]);
+    expect(rows()).toEqual(["Pessoas: Sem limite", "Armazenamento: Sem limite"]);
   });
 });
 
@@ -314,26 +317,28 @@ describe("a confirmation that comes later", () => {
 });
 
 describe("with the arrival (a workspace that opens right after its onboarding)", () => {
-  test("the moment first, as a dialog, then the beta notice, then Connect an AI: one at a time", async () => {
+  test("the moment first, as a dialog, then the welcome wizard, then Connect an AI: one at a time", async () => {
     const { router } = await open(withoutAi(workspace()), `/org/${ORG_ID}?paid=1&arrival=1`);
     // Both marks leave the address together: neither brings the other back.
     expect(router.state.location.search).toEqual({});
     const paid = screen().getByRole("dialog", { name: ON });
     expect(screen().getAllByRole("dialog")).toHaveLength(1);
     expect(card()).toBeNull();
-    expect(paid.textContent).toContain("Sem limite de pessoas nem de arquivos.");
+    expect(paid.textContent).toContain("Sem limite de pessoas nem de armazenamento.");
     await click(within(paid).getByRole("button", { name: /Continuar/ }));
-    const beta = screen().getByRole("dialog", { name: BETA });
+    const welcome = screen().getByRole("dialog", { name: WELCOME });
     expect(screen().getAllByRole("dialog")).toHaveLength(1);
-    await click(within(beta).getByRole("button", { name: /Continuar/ }));
+    // Next to its last step (it has no Skip), whose button goes on.
+    for (let n = 1; n < 7; n++) await click(within(welcome).getByRole("button", { name: /^Próximo/ }));
+    await click(within(screen().getByRole("dialog")).getByRole("button", { name: /^Começar/ }));
     expect(screen().getByRole("dialog", { name: CONNECT })).toBeTruthy();
     expect(screen().getAllByRole("dialog")).toHaveLength(1);
     expect(card()).toBeNull();
   });
 
-  test("still held as the notice opens: the notice alone, no moment", async () => {
+  test("still held as the wizard opens: the wizard alone, no moment", async () => {
     await open(held(withoutAi(workspace())), `/org/${ORG_ID}?paid=1&arrival=1`);
-    expect(screen().getByRole("dialog", { name: BETA })).toBeTruthy();
+    expect(screen().getByRole("dialog", { name: WELCOME })).toBeTruthy();
     expect(screen().queryByRole("dialog", { name: ON })).toBeNull();
     expect(card()).toBeNull();
   });
@@ -355,7 +360,7 @@ describe("the worst case (measured by CI's geometry capture)", () => {
     const dialog = screen().getByRole("dialog", { name: `Du nutzt jetzt ${plan}, jährlich` });
     expect(dialog.textContent).toContain("Hallo, Aleksandra");
     // The seats as German writes the number.
-    expect(dialog.textContent).toContain("Platz für 1.284 Personen und 2 TB an Dateien.");
+    expect(dialog.textContent).toContain("Platz für 1.284 Personen und 2 TB Speicher.");
     expect(dialog.textContent).toContain("Dein Computer wird vorbereitet. Wir sagen dir Bescheid, sobald er läuft.");
     expect(
       within(dialog).getByRole("button", { name: /Mit Maximiliana Bartholomew-Fitzgerald sprechen/ }),

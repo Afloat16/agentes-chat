@@ -2,14 +2,22 @@ import type {
   ActiveRun,
   Agent,
   AgentQuestion,
+  AgentStepEvent,
+  AgentToolEvent,
+  AgentToolOutputEvent,
+  AgentToolProgressEvent,
+  AgentWebEvent,
   ApiClient,
   BlockState,
   BudgetEvent,
+  CallPointer,
   ChannelEvent,
   IssueColumn,
   MachineTask,
+  Member,
   MemoryUpdate,
   Message,
+  RelayEvent,
   SecretRequest,
   ThreadInfo,
   VoiceDroppedEvent,
@@ -17,6 +25,7 @@ import type {
 import {
   ApiError,
   applyBrowserHandoff,
+  applyCallEvent,
   applyChannelEvent,
   applyCodeSessionEvent,
   applyComputerEvent,
@@ -30,6 +39,7 @@ import {
   applyNotificationEvent,
   applyReactions,
   applyReceiptEvent,
+  applyTalkAskEvent,
   applyTypingEvent,
   applyUnreadEvent,
   applyWorkspaceEvent,
@@ -37,24 +47,33 @@ import {
   type BrowserInputEvent,
   type BrowserLiveStatus,
   type BrowserLiveUnavailable,
+  type BrowserRefusal,
   type ConnectionStatus,
   type ConsultsState,
   type CountedPointer,
   cacheActionCard,
   cacheAgentProposal,
   cacheApproval,
+  cacheCallMeeting,
   cacheCardDelegate,
   cacheCodeSuggestion,
+  cacheContinued,
   cacheDmRead,
+  cacheMeetingInvite,
   cacheMessage,
   cacheMessageActions,
   cacheMessageMeta,
   cacheMessageWork,
+  cacheMovedMessages,
   cachePinned,
   cacheReceipts,
   cacheResolved,
   cacheTask,
   cacheTeamCard,
+  callMeetingUpdateOf,
+  callPointerOf,
+  callRecapUpdateOf,
+  callRecordingUpdateOf,
   catchUpChannel,
   consultSeeds,
   createBrowserLiveConnection,
@@ -70,7 +89,10 @@ import {
   isNotificationEvent,
   keys,
   markStopping,
+  meetingInviteUpdateOf,
   nextPointer,
+  noteCaptchaAttempt,
+  noteCaptchaRunFinished,
   type OpenConsult,
   openConversation,
   quietRunsByChannel,
@@ -104,18 +126,30 @@ import { newerBlockState } from "@agenteschat/client/lib/blocks";
 import { deviceWaitEventOf } from "@agenteschat/client/lib/devices";
 import { knownErrorText } from "@agenteschat/client/lib/errors";
 import { formatPercent } from "@agenteschat/client/lib/format";
+import { type CopySlot, nextCopy } from "@agenteschat/client/lib/next-copy";
 import { isReturnLine } from "@agenteschat/client/lib/notices";
 import { nextMonthIso, usageWhen } from "@agenteschat/client/lib/plan-usage";
+import { hearRelay } from "@agenteschat/client/lib/relay";
 import { useSeat } from "@agenteschat/client/lib/seat-context";
 import { playSound, soundForEvent } from "@agenteschat/client/lib/sounds";
 import { playAgentReaction } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { checkAppVersion } from "@/lib/app-version";
-import { desktopNotice, inDesktopApp, thisMac } from "@/lib/desktop";
+import { desktopNotice, desktopRelays, inDesktopApp, thisMac } from "@/lib/desktop";
 import { feedIsland, island } from "@/lib/island";
 import { notificationAudience } from "@/lib/sounds";
 import { useToast } from "@/lib/toast";
@@ -141,16 +175,6 @@ export interface LiveState {
   consults: ConsultsState;
 }
 
-/** `run.continued`: someone pressed "Continuar" on a stopped answer. */
-interface RunContinuedEvent {
-  type: "run.continued";
-  channelId: string;
-  threadId: string | null;
-  runId: string;
-  newRunId: string;
-  messageId: string;
-}
-
 export interface LiveNotice {
   key: string;
   agentId: string;
@@ -166,6 +190,8 @@ export interface LiveMemoryCard {
   agentId: string;
   threadId: string;
   update: MemoryUpdate;
+  /** When it was heard: a list of active runs read before that says nothing about its run. */
+  at: number;
 }
 
 /** A small external store; components subscribe to slices of it (`useLive`). */
@@ -188,6 +214,48 @@ function dropMemoryCards(
   const kept = list.filter((c) => !shown.has(c.key));
   return kept.length === list.length ? memory : { ...memory, [channelId]: kept };
 }
+
+/** The live cards `keep` leaves, in every channel; the same object when nothing was dropped. */
+function keepMemoryCards(
+  memory: LiveState["memory"],
+  keep: (card: LiveMemoryCard, channelId: string) => boolean,
+): LiveState["memory"] {
+  if (Object.entries(memory).every(([id, cards]) => cards.every((c) => keep(c, id)))) return memory;
+  return Object.fromEntries(Object.entries(memory).map(([id, cards]) => [id, cards.filter((c) => keep(c, id))]));
+}
+
+const cardRun = (card: LiveMemoryCard) => card.key.slice(0, card.key.indexOf(":"));
+
+/** The run this event says is over (not one that waits and resumes): its message, if any, holds its cards. */
+function endedRun(event: ChannelEvent): string | null {
+  const { type, runId, status = "" } = event as { type: string; runId?: string; status?: string };
+  const over =
+    type === "run.canceled" ||
+    ((type === "agent.run" || type === "run.finished") && ["done", "failed", "canceled"].includes(status));
+  return over ? (runId ?? null) : null;
+}
+
+// These can arrive in bursts. The store still records every event in order, and the next non-streaming
+// change (an answer, failure, question or approval) flushes the latest state immediately.
+const streamed = new Set<
+  (
+    | ChannelEvent
+    | AgentStepEvent
+    | AgentToolEvent
+    | AgentToolOutputEvent
+    | AgentToolProgressEvent
+    | AgentWebEvent
+  )["type"]
+>([
+  "agent.delta",
+  "agent.tool.output",
+  "agent.step",
+  "agent.tool",
+  "agent.tool.progress",
+  "agent.web",
+  "user.typing",
+  "agent.typing",
+]);
 
 export function createStreamsStore(
   initial: StreamsState = emptyStreams,
@@ -244,6 +312,7 @@ export function createStreamsStore(
     get: () => state,
     apply: (event: ChannelEvent) => {
       const typing = applyTypingEvent(state.typing, event, now());
+      const ended = endedRun(event);
       const memory =
         event.type === "memory.updated"
           ? {
@@ -257,12 +326,15 @@ export function createStreamsStore(
                   agentId: event.agentId,
                   threadId: event.threadId,
                   update: event.update,
+                  at: now(),
                 },
               ],
             }
           : event.type === "message.created" && event.message
             ? dropMemoryCards(state.memory, event.channelId, event.message)
-            : state.memory;
+            : ended
+              ? keepMemoryCards(state.memory, (c) => cardRun(c) !== ended)
+              : state.memory;
       const questions =
         event.type === "question.asked" || event.type === "question.answered"
           ? { ...state.questions, [event.question.id]: event.question }
@@ -272,13 +344,7 @@ export function createStreamsStore(
           ? { ...state.secrets, [event.secretRequest.id]: event.secretRequest }
           : state.secrets;
       const continued =
-        event.type === ("run.continued" as string)
-          ? {
-              ...state.continued,
-              [(event as unknown as RunContinuedEvent).runId]: (event as unknown as RunContinuedEvent).newRunId,
-            }
-          : state.continued;
-      const streaming = event.type === "agent.delta" || event.type === ("agent.tool.output" as string);
+        event.type === "run.continued" ? { ...state.continued, [event.runId]: event.newRunId } : state.continued;
       let streams = applyChannelEvent(state.streams, event, now());
       // Tentar de novo: a new run took a message whose run failed (the server deleted that one), so its failed row goes
       // and only the new run's shows.
@@ -305,7 +371,7 @@ export function createStreamsStore(
           ),
           typing,
         },
-        streaming,
+        streamed.has(event.type),
       );
     },
     /**
@@ -320,7 +386,7 @@ export function createStreamsStore(
         receipts = seedReceipt(receipts, m, before !== undefined && receipts[m.id] === before[m.id]);
         memory = dropMemoryCards(memory, m.channelId, m);
       }
-      set({ ...state, receipts, memory });
+      set({ ...state, receipts, memory }, true);
     },
     /** Right after sending: provisional "pensando…" rows and receipts for the agents we mentioned. */
     expect: (channelId: string, messageId: string, agentIds: string[], threadId = messageId) => {
@@ -384,8 +450,14 @@ export function createStreamsStore(
       set({ ...state, streams: markStopping(state.streams, runId, byUserId) }),
     unstopping: (runId: string) => set({ ...state, streams: unmarkStopping(state.streams, runId) }),
     /** The server's active runs for a channel (load, reconnect): stale rows go away. */
-    reconcile: (channelId: string, active: ActiveRun[], askedAt = now()) =>
-      set({ ...state, streams: reconcileRuns(state.streams, channelId, active, now(), askedAt) }),
+    reconcile: (channelId: string, active: ActiveRun[], askedAt = now()) => {
+      const running = new Set(active.map((a) => a.runId));
+      set({
+        ...state,
+        streams: reconcileRuns(state.streams, channelId, active, now(), askedAt),
+        memory: keepMemoryCards(state.memory, (c, id) => id !== channelId || c.at > askedAt || running.has(cardRun(c))),
+      });
+    },
     /** The server's questions still out in a channel (load, reconnect): the "asking…" line. */
     reconcileConsults: (channelId: string, open: OpenConsult[], askedAt = now()) =>
       set({ ...state, consults: reconcileConsults(state.consults, channelId, open, askedAt, now()) }),
@@ -419,7 +491,8 @@ interface RealtimeValue {
 
 const RealtimeContext = createContext<RealtimeValue | null>(null);
 
-const browserSocket: SocketFactory = (url) => new WebSocket(url) as unknown as ReturnType<SocketFactory>;
+const browserSocket: SocketFactory = (url, protocols) =>
+  new WebSocket(url, protocols) as unknown as ReturnType<SocketFactory>;
 
 /** Which WebSocket to open (tests provide a fake; the app uses the browser's). */
 export const SocketFactoryContext = createContext<SocketFactory>(browserSocket);
@@ -498,12 +571,36 @@ export function RealtimeProvider({
     });
     // Approvals I can decide arrive here even when I'm not in that channel (sidebar badge, Aprovações).
     const offUser = conn.onUserEvent((event) => {
+      // Who answered a sign-in through the computer, for the dialog that waits on it (ADR 0299).
+      hearRelay(event);
+      // In the desktop app: a sign-in through the computer I started anywhere (ADR 0299). The app listens for its
+      // return and says so, with this computer's name, to the screen that waits; "Open on" opens its page here.
+      if (desktopRelays() && event.type.startsWith("connector.relay.")) {
+        const relay = event as RelayEvent;
+        if (relay.type === "connector.relay.arm") {
+          void thisMac
+            .relayArm(relay.stateHash)
+            .then((here) => api.connectors.relayReady({ pendingId: relay.pendingId, ...here }))
+            .catch(() => {});
+        }
+        if (relay.type === "connector.relay.open") {
+          // Only the app it names answers (others get nothing back): opened, or its port taken (nothing opened).
+          void thisMac
+            .relayOpen(relay.stateHash, relay.authorizeUrl, relay.deviceId)
+            .then((here) =>
+              here?.deviceId ? api.connectors.relayReady({ pendingId: relay.pendingId, ...here }) : undefined,
+            )
+            .catch(() => {});
+        }
+      }
       if ((event.type === "approval.created" || event.type === "approval.decided") && "approval" in event) {
         cacheApproval(qc, orgId, event.approval);
         void qc.invalidateQueries({ queryKey: keys.approvals(orgId) });
         void qc.invalidateQueries({ queryKey: keys.overview(orgId) });
       }
       if (isAgentUnavailable(event)) streams.unavailable(event);
+      // "Pedir para falar": an ask of mine, or one I may decide, changed in that conversation.
+      applyTalkAskEvent(qc, orgId, event);
       // A change was applied, left out or put back, by someone else or by an agent's review (ADR 0137, ADR 0219): how
       // it ended on its card.
       if (event.type === "proposal.decided") {
@@ -512,6 +609,8 @@ export function RealtimeProvider({
       }
       // A proposal was made: Agent improvements and its cards.
       if (event.type === "proposal.created") void refreshProposals(qc, orgId);
+      // My own AI sent first agents (ADR 0264): the onboarding reads them at once (it also polls while it waits).
+      if (event.type === "first_agents.received") void qc.invalidateQueries({ queryKey: keys.firstAgents(orgId) });
       // A code session I'm in changed (ADR 0215): its worktree, name or pull request.
       applyCodeSessionEvent(qc, orgId, event);
       // Unread marks: a message where I am, and my reads and mutes from any device.
@@ -538,7 +637,9 @@ export function RealtimeProvider({
         inDesktopApp()
       ) {
         const agentName = (id: string) => qc.getQueryData<Agent[]>(keys.agents(orgId))?.find((a) => a.id === id)?.name;
-        const notice = desktopNotice(tRef.current, orgId, event.notification, agentName);
+        const personName = (id: string) =>
+          qc.getQueryData<Member[]>(keys.members(orgId))?.find((m) => m.userId === id)?.name;
+        const notice = desktopNotice(tRef.current, orgId, event.notification, agentName, personName);
         if (notice)
           void thisMac
             .notify(
@@ -546,6 +647,7 @@ export function RealtimeProvider({
               notice.body,
               notice.path,
               notice.phoneId ? { orgId, phoneId: notice.phoneId } : undefined,
+              notice.ring,
             )
             .catch(() => {});
       }
@@ -560,6 +662,8 @@ export function RealtimeProvider({
       }
       // The Vault changed (ADR 0144, org broadcast): what this person may see of it refetches. Never a value.
       if (event.type === "vault.changed") void qc.invalidateQueries({ queryKey: keys.vault(orgId) });
+      // Plugins changed (ADR 0280): the list refetches; an open install polls on its own.
+      if (event.type === "plugins.changed") void qc.invalidateQueries({ queryKey: keys.pluginList(orgId) });
       // The board's columns changed (org broadcast): set them; a deleted column moved its tasks.
       if (event.type === "issue.columns" && "columns" in event && Array.isArray(event.columns)) {
         qc.setQueryData(keys.issueColumns(orgId), event.columns as IssueColumn[]);
@@ -732,6 +836,7 @@ export function applyThreadEvent(
   event: Extract<ChannelEvent, { type: "thread.updated" }>,
 ) {
   const one = keys.threadInfo(orgId, event.threadId);
+  void qc.invalidateQueries({ queryKey: keys.conversationCoding(orgId, event.channelId) });
   if (event.change === "deleted") qc.removeQueries({ queryKey: one });
   else if (event.thread) {
     const fresh = event.thread;
@@ -742,8 +847,22 @@ export function applyThreadEvent(
     if (!qc.getQueryData(one)) void qc.invalidateQueries({ queryKey: one });
   } else void qc.invalidateQueries({ queryKey: one });
   void qc.invalidateQueries({ queryKey: keys.threads(orgId), predicate: (q) => q.queryKey[3] !== "one" });
+  if (event.change === "moved" || event.change === "returned") {
+    cacheMovedMessages(qc, orgId, event.channelId, event.threadId, event.change === "moved", event);
+    // Another device may have changed the conversation that an approval opens.
+    void qc.invalidateQueries({ queryKey: keys.approvals(orgId) });
+  }
   if (["created", "context", "moved", "returned", "deleted"].includes(event.change)) {
     void qc.invalidateQueries({ queryKey: ["org", orgId, "channel", event.channelId] });
+  }
+  // A code session's conversations are its channel's threads (ADR 0215 §16): a new name (the thread's assessment
+  // wrote one), closing or opening one again changes its tabs. Only that session is read again.
+  if (["title", "closed", "reopened"].includes(event.change)) {
+    void qc.invalidateQueries({
+      queryKey: ["org", orgId, "code", "one"],
+      predicate: (q) =>
+        q.queryKey.length === 5 && (q.state.data as { channelId?: string } | undefined)?.channelId === event.channelId,
+    });
   }
 }
 
@@ -797,28 +916,38 @@ export const RESYNC_AFTER_HIDDEN_MS = 10_000;
  */
 const handledEvents = new WeakSet<ChannelEvent>();
 
+/** How many latest messages a subscription catch-up reads first before falling back to a full page. */
+const CATCH_UP_RECENT = 20;
+
 /** Subscribes to a channel while mounted: live runs + message cache updates. */
 export function useChannelRealtime(orgId: string, channelId: string, enabled: boolean) {
   const { connection, streams } = useRealtime();
   const qc = useQueryClient();
   const api = useApi();
+  // Messages heard live since the last `subscribed` confirmation: no proof of what came before them.
+  const heard = useRef(new Set<string>());
   // On load: drop live rows the server no longer runs. The channel's events reach us only once the server confirms
   // its subscription (the first, and again after every reconnect): then the live rows are checked again, and what
   // happened before, after the page read the channel (an answer posted while the socket opened, right after a page
   // change), is read and added.
   useEffect(() => {
     if (!connection || !enabled) return;
+    let subscribedOnce = false;
     void reconcileChannelRuns(api, streams, orgId, channelId).then((dropped) => {
       if (dropped) void qc.invalidateQueries({ queryKey: keys.messages(orgId, channelId) });
     });
-    const resync = () => {
+    const resync = (reconnect: boolean) => {
       void reconcileChannelRuns(api, streams, orgId, channelId);
-      catchUpLists(api, qc, streams, orgId, channelId);
-      // The lines of its computers too: a `computer.queue` it missed leaves a wait's place unsaid.
-      void qc.invalidateQueries({ queryKey: [...keys.machines(orgId), "queue"] });
+      heard.current = new Set();
+      catchUpLists(api, qc, streams, orgId, channelId, { recent: CATCH_UP_RECENT, heard: heard.current });
+      // On reconnect or return after being hidden, refresh computer queues too (a missed `computer.queue` event).
+      if (reconnect) void qc.invalidateQueries({ queryKey: [...keys.machines(orgId), "queue"] });
     };
     const offSubscribed = connection.onSubscribed((id) => {
-      if (id === channelId) resync();
+      if (id !== channelId) return;
+      const isReconnect = subscribedOnce;
+      subscribedOnce = true;
+      resync(isReconnect);
     });
     // Back to the tab after a while: read it again at once. The socket may have died in the meantime (its check takes
     // seconds), or stayed up while events never reached it (a sleeping tab, the server's pub/sub reconnecting).
@@ -831,8 +960,8 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
       const away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
       hiddenAt = null;
       if (away < RESYNC_AFTER_HIDDEN_MS) return;
-      resync();
-      void qc.invalidateQueries({ queryKey: keys.threads(orgId) });
+      resync(true);
+      void qc.invalidateQueries({ queryKey: ["org", orgId, "threads", "channel", channelId] });
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
@@ -851,10 +980,20 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
       if (event.type === "approval.created" || event.type === "approval.decided") {
         cacheApproval(qc, orgId, event.approval);
       }
-      // A file's cards and viewer, an agent's memory list.
+      // The task counts, a file's cards and viewer, an agent's memory list.
       applyConversationEvent(qc, orgId, event, api);
       // Who is in one of the conversation's live files changed (ADR 0196 §5): its cards ask again.
       applyLiveEvent(qc, orgId, event);
+      // The conversation's call started, changed or ended (ADR 0297): the call lists ask again.
+      applyCallEvent(qc, orgId, event);
+      const recap = callRecapUpdateOf(event);
+      if (recap) cacheMessageMeta(qc, orgId, recap.channelId, recap.messageId, () => ({ callRecap: recap.recap }));
+      const rec = callRecordingUpdateOf(event);
+      if (rec) cacheMessageMeta(qc, orgId, rec.channelId, rec.messageId, () => ({ callRecording: rec.recording }));
+      const met = callMeetingUpdateOf(event);
+      if (met) cacheCallMeeting(qc, orgId, met);
+      const invited = meetingInviteUpdateOf(event);
+      if (invited) cacheMeetingInvite(qc, orgId, invited);
       if (event.type === "poll.updated") qc.setQueryData(keys.poll(orgId, event.poll.id), event.poll);
       if (event.type === "block.state") {
         const { block } = event;
@@ -867,6 +1006,10 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
       // An agent's browser request changed (ADR 0040): its card, the live view, the agent's open request.
       if (event.type === "browser.handoff.updated")
         applyBrowserHandoff(qc, orgId, event.handoff, { channelId: event.channelId, threadId: event.threadId });
+      // An agent's automatic verification: its run's browser card stays while it solves, then says how it ended.
+      if (event.type === "browser.captcha.updated") noteCaptchaAttempt(event);
+      // Its run ended: the outcome stops holding the live card, and the run's closed trail takes over at its reply.
+      if (event.type === "run.finished") noteCaptchaRunFinished(event);
       // Missions (ADR 0029): the pinned card, the cards in the thread, the lists; a task's row.
       if (event.type === "mission.updated") applyMissionEvent(qc, orgId, event);
       if (event.type === "machine.task") applyTaskEvent(qc, orgId, event.task);
@@ -914,6 +1057,7 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
         cacheCodeSuggestion(qc, orgId, event.channelId, event.messageId, event.suggestion);
       }
       // Act with undo: an agent message's receipts changed (made, undone, redone): replace the list.
+      if (event.type === "run.continued") cacheContinued(qc, orgId, event.channelId, event.messageId, event.newRunId);
       // A long work moved, updated or ended (ADR 0121): its anchor's line redraws; its card on the board too.
       if (event.type === "agent.work") {
         cacheMessageWork(qc, orgId, event.channelId, event.work);
@@ -926,7 +1070,10 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
           void qc.invalidateQueries({ queryKey: keys.channels(orgId) });
       }
       if (event.type === "message.created") {
-        if (event.message) cacheMessage(qc, orgId, event.message);
+        if (event.message) {
+          heard.current.add(event.message.id);
+          cacheMessage(qc, orgId, event.message);
+        }
         // A return set, canceled or come: the bar's list reads again.
         if (event.message && isReturnLine(event.message.meta))
           void qc.invalidateQueries({ queryKey: keys.followUps(orgId, channelId) });
@@ -960,9 +1107,10 @@ function catchUpLists(
   streams: StreamsStore,
   orgId: string,
   channelId: string,
+  options?: { recent?: number; heard?: ReadonlySet<string> },
 ) {
   const before = streams.get().receipts;
-  void catchUpChannel(api, qc, orgId, channelId).then((read) => {
+  void catchUpChannel(api, qc, orgId, channelId, options).then((read) => {
     streams.seed(read, before);
     cacheReceipts(qc, orgId, channelId, read);
   });
@@ -1007,31 +1155,19 @@ export function useLive<T>(select: (state: LiveState) => T, isEqual: (a: T, b: T
   const store = useContext(RealtimeContext)?.streams ?? quietStore();
   const selectRef = useRef(select);
   selectRef.current = select;
-  const [value, setValue] = useState(() => select(store.get()));
-  const valueRef = useRef(value);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the selector and isEqual are read through refs
-  useEffect(() => {
-    const check = () => {
-      const next = selectRef.current(store.get());
-      if (!isEqual(valueRef.current, next)) {
-        valueRef.current = next;
-        setValue(() => next);
-      }
-    };
-    check();
-    return store.subscribe(check);
-  }, [store]);
-  // The selector may read the component's own state (which runs a channel shows): a render checks again.
-  // A selector that builds a new list or object each call (`runsInChannel`) would set it on every render
-  // and never stop: one with the same items counts as unchanged here.
-  useEffect(() => {
+  const isEqualRef = useRef(isEqual);
+  isEqualRef.current = isEqual;
+  const cacheRef = useRef<{ has: boolean; value: T }>({ has: false, value: undefined as T });
+  const getSnapshot = useCallback(() => {
     const next = selectRef.current(store.get());
-    if (!isEqual(valueRef.current, next) && !shallowEqual(valueRef.current, next)) {
-      valueRef.current = next;
-      setValue(() => next);
+    if (cacheRef.current.has) {
+      const prev = cacheRef.current.value;
+      if (isEqualRef.current(prev, next) || shallowEqual(prev, next)) return prev;
     }
-  });
-  return value;
+    cacheRef.current = { has: true, value: next };
+    return next;
+  }, [store]);
+  return useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot);
 }
 
 export function useStreams<T>(select: (state: StreamsState) => T, isEqual?: (a: T, b: T) => boolean): T {
@@ -1054,12 +1190,19 @@ export function useTypingSender(channelId: string, threadId?: string) {
   };
 }
 
-/** A DM or a thread open on screen (`on`): the agent that answers there gets ready before anything is typed. */
-export function useOpenedConversation(channelId: string, threadId: string | undefined, on: boolean) {
+/** The composer focused, or an agent picked after `@`, in a channel or one of its threads (`sendIntent`). */
+export function useIntentSender(channelId: string, threadId?: string) {
+  const { connection } = useRealtime();
+  return (signal: "focus" | "mention", agentId?: string) =>
+    connection?.sendIntent(channelId, threadId, signal, agentId);
+}
+
+/** A conversation open on screen: the agent that answers there gets ready before anything is typed. */
+export function useOpenedConversation(channelId: string, threadId: string | undefined) {
   const { connection } = useRealtime();
   useEffect(() => {
-    if (on) connection?.sendOpen(channelId, threadId);
-  }, [connection, channelId, threadId, on]);
+    connection?.sendOpen(channelId, threadId);
+  }, [connection, channelId, threadId]);
 }
 
 export function useDismissRun() {
@@ -1072,6 +1215,11 @@ export interface BrowserLiveState {
   status: BrowserLiveStatus | null;
   /** Why nothing is shown now (cleared by the next frame or status). */
   unavailable: { reason: BrowserLiveUnavailable; message?: string } | null;
+  /**
+   * What the computer last said with `unavailable`, kept until a page comes or the person tries again: every watch
+   * that retries gets a status before it is refused again.
+   */
+  refusal: BrowserRefusal | null;
   ended: boolean;
   /** How it ended (cleared with `ended`): Parar says who and when. */
   endedBy: { reason: "stopped" | "closed" | "error"; userId?: string; at?: string } | null;
@@ -1087,6 +1235,7 @@ const EMPTY_LIVE: BrowserLiveState = {
   frame: null,
   status: null,
   unavailable: null,
+  refusal: null,
   ended: false,
   endedBy: null,
   error: null,
@@ -1099,15 +1248,19 @@ const EMPTY_LIVE: BrowserLiveState = {
  * frames, who is in control, and why it can't be shown. Watches again when
  * the socket reconnects, and on `retry`. `sendInput` is for the person in control.
  * `maxFps`: the frames a second this view needs (`BROWSER_FPS.preview` for a small picture; none for the stream's
- * own rate), changed in place, never with a new watch (ADR 0040 §7.1).
+ * own rate), changed in place, never with a new watch (ADR 0040 §7.1). `open`: a closed browser opens for this view.
  */
-export function useBrowserLive(agentId: string, enabled = true, maxFps?: number) {
+export function useBrowserLive(agentId: string, enabled = true, maxFps?: number, open = false) {
   const { connection } = useRealtime();
   const [state, setState] = useState<BrowserLiveState>(EMPTY_LIVE);
   const liveRef = useRef<ReturnType<typeof createBrowserLiveConnection> | null>(null);
+  // Where the page's selection goes after the person's copy keys (`nextCopy`).
+  const copies = useRef<CopySlot["current"]>(null);
   // The rate when the watch starts; a change later goes through `setMaxFps`.
   const fps = useRef(maxFps);
   fps.current = maxFps;
+  const opens = useRef(open);
+  opens.current = open;
   useEffect(() => {
     if (!connection || !enabled) return;
     setState(EMPTY_LIVE);
@@ -1117,14 +1270,36 @@ export function useBrowserLive(agentId: string, enabled = true, maxFps?: number)
       watcher: connection.browserWatcher,
       agentId,
       maxFps: fps.current,
+      open: opens.current,
       // An answer means the watch went through: an earlier refusal (too many browsers) no longer holds.
       onFrame: (frame) =>
-        setState((s) => ({ ...s, frame, unavailable: null, ended: false, endedBy: null, error: null })),
+        setState((s) => ({
+          ...s,
+          frame,
+          unavailable: null,
+          refusal: null,
+          ended: false,
+          endedBy: null,
+          error: null,
+        })),
       onStatus: (status) =>
-        setState((s) => ({ ...s, status, unavailable: null, ended: false, endedBy: null, error: null })),
+        setState((s) => ({
+          ...s,
+          status,
+          unavailable: null,
+          // Hidden: a person holds the page, so it opened, and no frame comes here to say so.
+          refusal: status.hidden ? null : s.refusal,
+          ended: false,
+          endedBy: null,
+          error: null,
+        })),
       onPointer: (pointer) => setState((s) => ({ ...s, pointer: nextPointer(s.pointer, pointer) })),
-      onUnavailable: (reason, message) =>
-        setState((s) => ({ ...s, unavailable: { reason, ...(message ? { message } : {}) } })),
+      onUnavailable: (reason, refusal) =>
+        setState((s) => ({
+          ...s,
+          unavailable: { reason, ...(refusal.message ? { message: refusal.message } : {}) },
+          refusal,
+        })),
       onEnded: (reason, _message, by) =>
         setState((s) => ({
           ...s,
@@ -1133,6 +1308,7 @@ export function useBrowserLive(agentId: string, enabled = true, maxFps?: number)
           endedBy: reason === "stopped" || s.endedBy?.reason !== "stopped" ? { reason, ...by } : s.endedBy,
         })),
       onError: (code) => setState((s) => ({ ...s, error: code, errors: s.errors + 1 })),
+      onCopied: (text) => copies.current?.(text),
     });
     liveRef.current = live;
     const off = connection.onBrowserFrame((frame) => live.handleMessage(frame));
@@ -1155,9 +1331,17 @@ export function useBrowserLive(agentId: string, enabled = true, maxFps?: number)
   useEffect(() => {
     liveRef.current?.setMaxFps(maxFps);
   }, [maxFps]);
+  useEffect(() => {
+    liveRef.current?.setOpen(open);
+  }, [open]);
   const sendInput = useCallback((events: BrowserInputEvent[]) => liveRef.current?.sendInput(events) ?? false, []);
-  const retry = useCallback(() => liveRef.current?.retry(), []);
-  return { ...state, sendInput, retry };
+  const retry = useCallback(() => {
+    setState((s) => ({ ...s, refusal: null }));
+    liveRef.current?.retry();
+  }, []);
+  /** The page's selection the next copy or cut keys sent bring back. */
+  const nextCopied = useCallback(() => nextCopy(copies), []);
+  return { ...state, sendInput, retry, nextCopied };
 }
 
 /**
@@ -1165,7 +1349,8 @@ export function useBrowserLive(agentId: string, enabled = true, maxFps?: number)
  * sends it to whoever has the screen open. `n` counts its gestures.
  */
 export function useDesktopPointer(agentId: string, enabled = true) {
-  const { connection } = useRealtime();
+  // A screen shown with no realtime (a call's recording view) has no pointer to follow.
+  const connection = useContext(RealtimeContext)?.connection ?? null;
   const shared = useSeat(agentId) !== undefined;
   const [pointer, setPointer] = useState<BrowserLiveState["pointer"]>(null);
   useEffect(() => {
@@ -1176,6 +1361,35 @@ export function useDesktopPointer(agentId: string, enabled = true) {
       if (to) setPointer((was) => nextPointer(was, to));
     });
   }, [connection, agentId, enabled, shared]);
+  return pointer;
+}
+
+/** What a call hands its events to (`CallsValue.events`), where the app's own connection isn't there to. */
+export type CallEvents = (listener: (event: { type: string }) => void) => () => void;
+
+/**
+ * Where the person in control of an agent's desktop points, while this view shows it in the call (ADR 0298), and their
+ * last click (`n` counts them). `events`: the recording view's, which has no connection of a person's.
+ */
+export function useCallPointer(callId: string | null, agentId: string, events?: CallEvents) {
+  const connection = useContext(RealtimeContext)?.connection ?? null;
+  const shared = useSeat(agentId) !== undefined;
+  const [pointer, setPointer] = useState<(CallPointer & { click?: { x: number; y: number; n: number } }) | null>(null);
+  useEffect(() => {
+    setPointer(null);
+    if (!callId) return;
+    const listen = (event: { type: string }) => {
+      // The server picks the place a recording films, and sends it that one's pointer alone.
+      const seated = events ? (event as { shared?: unknown }).shared === true : shared;
+      const to = callPointerOf(event, callId, agentId, seated);
+      if (!to) return;
+      setPointer((was) => ({
+        ...to,
+        click: to.act === "click" ? { x: to.x, y: to.y, n: (was?.click?.n ?? 0) + 1 } : was?.click,
+      }));
+    };
+    return events ? events(listen) : connection?.onUserEvent(listen);
+  }, [connection, events, callId, agentId, shared]);
   return pointer;
 }
 

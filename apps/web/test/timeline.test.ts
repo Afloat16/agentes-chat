@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Approval, Message } from "@agenteschat/client";
 import { buildTimeline, mergeTimeline, upsertMessage } from "@agenteschat/client/lib/timeline";
 import { tokenizeBody } from "@/chat/body";
+import { firstTimelineRow } from "@/chat/reading";
 
 const msg = (id: string, minute: number, author: Message["author"], threadId: string | null = null): Message => ({
   id,
@@ -16,6 +17,22 @@ const msg = (id: string, minute: number, author: Message["author"], threadId: st
 const joao = { type: "person" as const, id: "joao" };
 const ada = { type: "agent" as const, id: "ada" };
 
+test("opening at the end prioritizes the newest screen, with room for folded answers and day markers", () => {
+  const items = buildTimeline(
+    Array.from({ length: 40 }, (_, i) => msg(String(i), i, joao)),
+    [],
+    [],
+  );
+  expect(firstTimelineRow(items)).toBe(items.length - 20);
+  const multi = (lines: number) => ({ ...msg("reply", 41, ada), body: "a\n".repeat(lines) });
+  const reply = buildTimeline([multi(9)], [], []);
+  expect(firstTimelineRow([...items, ...reply])).toBe(items.length + reply.length - 17);
+  const long = buildTimeline([multi(10_000)], [], []);
+  expect(firstTimelineRow([...items, ...long])).toBe(items.length + long.length - 12);
+  expect(firstTimelineRow([...long, ...items])).toBe(items.length + long.length - 20);
+  expect(firstTimelineRow(long)).toBe(0);
+});
+
 describe("message body", () => {
   test("mentions, inline code and code blocks; emails are not mentions", () => {
     expect(tokenizeBody("@Ada olha `expires_at` e fala com joao@acme.com")).toEqual([
@@ -29,6 +46,7 @@ describe("message body", () => {
       { type: "codeblock", text: "const a = 1;" },
       { type: "text", text: "\ndepois" },
     ]);
+    expect(tokenizeBody("@João viu")).toEqual([{ type: "text", text: "@João viu" }]);
     expect(tokenizeBody("<b>não é html</b>")).toEqual([{ type: "text", text: "<b>não é html</b>" }]);
   });
 });
@@ -94,5 +112,25 @@ describe("timeline", () => {
       "approval",
       "run",
     ]);
+  });
+
+  test("mine still on its way stands in the day and the group of what is above it, whatever its clock says", () => {
+    const kinds = (list: Message[]) =>
+      buildTimeline(list, [], []).map((i) => (i.kind === "message" ? `${i.key}${i.grouped ? "+" : ""}` : i.key));
+    const today = msg("today", 10, joao);
+    const old = { ...msg("old", 0, joao), createdAt: "2026-10-12T10:00:00.000Z" };
+    const waiting = { ...msg("w", 0, ada), createdAt: "2026-10-12T22:00:00.000Z", local: "pending" as const };
+    const days = kinds([old, today, waiting]);
+    expect(days.filter((key) => key.startsWith("day-"))).toHaveLength(2);
+    expect(days.slice(-2)).toEqual(["today", "w"]);
+    // Two that waited: the second stands under the first, not back in the day it was said.
+    const two = kinds([old, today, waiting, { ...waiting, id: "w2", createdAt: "2026-10-12T22:01:00.000Z" }]);
+    expect(two.slice(-3)).toEqual(["today", "w", "w2+"]);
+    // Under yesterday's last one, what is sent today opens today at once.
+    const next = kinds([old, { ...waiting, createdAt: today.createdAt }]);
+    expect(next.map((key) => key.replace(/^day-.*/, "day"))).toEqual(["day", "old", "day", "w"]);
+    // The server's clock is ahead: the first of two landed later than the second says it was written.
+    const second = { ...msg("second", 9, joao), local: "pending" as const };
+    expect(kinds([today, second]).slice(-2)).toEqual(["today", "second+"]);
   });
 });

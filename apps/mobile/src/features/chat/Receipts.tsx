@@ -1,5 +1,11 @@
-import { type AgentAction, type Message, useApi } from "@agenteschat/client";
-import { actionCardOf } from "@agenteschat/client/lib/action-cards";
+import {
+  type AgentAction,
+  type Message,
+  useApi,
+  useAskUndo,
+  useCardProposalRows,
+  useSetChatPrefs,
+} from "@agenteschat/client";
 import {
   hookToCopy,
   type ReceiptRow,
@@ -7,15 +13,20 @@ import {
   receiptPieces,
   receiptRows,
   receiptUnder,
+  unaskedPeople,
 } from "@agenteschat/client/lib/actions";
 import { managesRoutinesOf } from "@agenteschat/client/lib/audience";
-import { handedTasksOf } from "@agenteschat/client/lib/issues";
+import { errorText } from "@agenteschat/client/lib/errors";
+import { receiptProposalId } from "@agenteschat/client/lib/shown-receipts";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type GestureResponderEvent, Pressable, StyleSheet, View } from "react-native";
+import { type GestureResponderEvent, Platform, Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, LayoutAnimationConfig } from "react-native-reanimated";
-import { Disclosure, GroupedFooter, LineIcon, MESSAGE_CARD_X, Text, useReducedMotion, useToast } from "@/ui";
+import { useOrg } from "@/providers/org";
+import { Disclosure, GroupedFooter, LineIcon, RowAction, Text, useReducedMotion, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
+import { CHAT_CARD_EDGES } from "@/ui/rhythm";
+import { ChangeInChat } from "../agents/InstructionProposalCard";
 import { agoOf } from "../agents/logic";
 import { agoText } from "../agents/work";
 import { useColors, useOrgId } from "../shared/hooks";
@@ -33,31 +44,43 @@ import { useRowDirectory, useRowMeId } from "./row-data";
  * said once ("Criei as tarefas #58, #59 e #60") (B). Every row and every line under it wraps whole, on a card as wide
  * as its words. The bold part of a sentence opens the thing itself, where it is fixed or removed; a tap on the rest of
  * its words lists each change whole in a sheet. One undone elsewhere stays as history: struck through, with
- * "Desfeito por …".
+ * "Desfeito por …". A change of an agent's setup the person may read (`agent.settings_changed`, its proposal behind it)
+ * is the agent's change bubble instead, the one way it reads wherever it shows (ADR 0092, amendment of 2026-12-08), as
+ * on the web: who may not read that change keeps its row, its sentence alone.
  */
-export function Receipts({
-  message: m,
-  onTap,
-  onLongPress,
-}: {
+export function Receipts(props: ReceiptsProps) {
+  const orgId = useOrgId();
+  const ids = props.list.flatMap((a) => receiptProposalId(a) ?? []);
+  const { rows: changes, settled } = useCardProposalRows(orgId, ids);
+  const drawn = new Set(changes.map((p) => p.id));
+  // Neither, until the server answers whose change it is: a row turning into a bubble would move the conversation.
+  const list = props.list.filter((a) => {
+    const id = receiptProposalId(a);
+    return !id || (settled && !drawn.has(id));
+  });
+  return (
+    <>
+      {list.length > 0 ? <ReceiptsCard {...props} list={list} /> : null}
+      {changes.length > 0 ? <ChangeInChat rows={changes} /> : null}
+    </>
+  );
+}
+
+interface ReceiptsProps {
   message: Message;
+  list: readonly AgentAction[];
   /** The message's own: a double tap reacts and a long press opens its menu, on a receipt as on its words. */
   onTap?: (e: GestureResponderEvent) => void;
   onLongPress?: () => void;
-}) {
+}
+
+function ReceiptsCard({ message: m, list, onTap, onLongPress }: ReceiptsProps) {
   const { t } = useTranslation();
   const c = useColors();
   const card = useMessageCardFrame();
   const meId = useRowMeId();
   const dir = useRowDirectory();
   const sheet = useSheetIfAny();
-  // A task the right hand handed on is its chip (`HandedTaskChips`): its agent is at work on it already.
-  const handed = new Set(handedTasksOf(m.meta).map((h) => h.issueId));
-  // A workspace change's card says what was applied and has its own Undo.
-  const onCard = actionCardOf(m.meta)?.kind === "workspace_action";
-  const list = (m.actions ?? []).filter(
-    (a) => !(a.kind === "issue.created" && handed.has(a.target.id)) && !(onCard && a.kind === "workspace.changed"),
-  );
   const layout = receiptLayout(list);
   // A card under the message's words: the body's card gap above it, as every card in a message.
   const cardTop = useCardTop();
@@ -92,24 +115,27 @@ export function Receipts({
         {lines.files ? <UnderLine text={lines.files} /> : null}
         {lines.own ? <UnderLine text={lines.own} /> : null}
         {lines.undone ? <UndoneLine text={lines.undone} /> : r.refs ? null : <CopyHook action={a} />}
+        {r.refs ? null : <UnaskedActions action={a} message={m} />}
       </View>
     );
   };
   const start = groupStart(list);
   // In a conversation of bubbles, a bubble of the message it came with (its fill, joined to it); else the card.
   const frame = [styles.card, card.style];
+  const inset = { paddingHorizontal: CHAT_CARD_EDGES[card.bubble ? "bubbles" : "lines"].x };
   // What changes while it shows (undone from somewhere else) fades in; what is there when it mounts just shows.
   return (
     <View style={cardTop}>
+      {card.face}
       <LayoutAnimationConfig skipEntering>
         {layout === "one" ? (
-          <View style={[styles.one, frame]}>
+          <View style={[styles.one, inset, frame]}>
             <LineIcon name={receiptIcon((list[0] as AgentAction).kind)} size={15} color={c.muted} variant="small" />
             {row(rows[0] as ReceiptRow, "one")}
           </View>
         ) : (
           <View style={[styles.group, frame]}>
-            <View style={styles.hd}>
+            <View style={[styles.hd, inset]}>
               <Text variant="small" tone="muted" style={styles.fit}>
                 <Text variant="small" tone="ink" style={styles.bold}>
                   {t("agentActions.changes", { count: list.length })}
@@ -118,7 +144,7 @@ export function Receipts({
               </Text>
             </View>
             {rows.map((r) => (
-              <View key={r.actions[0]?.id} style={[styles.it, { borderTopColor: c.line2 }]}>
+              <View key={r.actions[0]?.id} style={[styles.it, inset, { borderTopColor: c.line2 }]}>
                 <LineIcon
                   name={receiptIcon((r.actions[0] as AgentAction).kind)}
                   size={13}
@@ -246,10 +272,11 @@ function ChangesSheet({
             icon: receiptIcon(l.action.kind),
             label: l.text,
             ...(l.files ? { hint: l.files } : {}),
-            // A change that opens its own thing says so with the chevron; one with nowhere to go is only read.
+            // A change that opens its own thing says so with the chevron on iOS (Android's rows open with no mark, so
+            // no room is kept for one); one with nowhere to go is only read.
             ...(href
               ? {
-                  trailing: <Disclosure />,
+                  ...(Platform.OS === "ios" ? { trailing: <Disclosure /> } : {}),
                   onPress: () => close(() => router.push(href)),
                 }
               : {}),
@@ -282,8 +309,12 @@ function CopyHook({ action: a }: { action: AgentAction }) {
     setBusy(true);
     try {
       const hook = await api.routines.hook(orgId, routineId);
-      const ok = await copyText(hook.url);
-      toast({ title: t(ok ? "routines.webhookCopied" : "agentActions.errors.generic"), icon: ok ? "check" : "x" });
+      // The copy's word is copyText's to say (Android 13 and later say it themselves); a refusal is said everywhere.
+      const ok = await copyText(hook.url, {
+        sensitive: true,
+        confirm: () => toast({ title: t("routines.webhookCopied"), icon: "check" }),
+      });
+      if (!ok) toast({ title: t("agentActions.errors.generic"), icon: "x" });
     } catch {
       toast({ title: t("agentActions.errors.generic"), icon: "x" });
     } finally {
@@ -302,6 +333,45 @@ function CopyHook({ action: a }: { action: AgentAction }) {
         {t("agentActions.copyWebhook")}
       </Text>
     </Pressable>
+  );
+}
+
+/**
+ * An approval the agent's own rules send to the people who set it to never ask, done at once (`approval.unasked`):
+ * for them, Undo (a reply asking the agent to put it back) and "Ask me next time" (such approvals come as a card).
+ */
+function UnaskedActions({ action: a, message }: { action: AgentAction; message: Message }) {
+  const { t } = useTranslation();
+  const { orgId, org } = useOrg();
+  const meId = useRowMeId();
+  const toast = useToast();
+  const undo = useAskUndo(orgId);
+  const prefs = useSetChatPrefs(orgId);
+  if (!meId || !org || !unaskedPeople(a).includes(meId)) return null;
+  const cards = org.chatPrefs?.approvalCards === true;
+  const failed = (error: unknown) => toast({ title: errorText(t, error), icon: "x" });
+  const summary = typeof a.params.summary === "string" ? a.params.summary : (a.target.title ?? "");
+  return (
+    <>
+      {undo.isSuccess ? <UnderLine text={t("agentActions.approval.undoSent")} /> : null}
+      {cards ? <UnderLine text={t("agentActions.approval.askNextOn")} /> : null}
+      <View style={styles.acts}>
+        {undo.isSuccess ? null : (
+          <RowAction
+            label={t("agentActions.approval.undo")}
+            disabled={undo.isPending}
+            onPress={() =>
+              undo.mutate({ message, body: t("agentActions.approval.undoMessage", { summary }) }, { onError: failed })
+            }
+          />
+        )}
+        <RowAction
+          label={t(cards ? "agentActions.approval.dontAsk" : "agentActions.approval.askNext")}
+          disabled={prefs.isPending}
+          onPress={() => prefs.mutate({ approvalCards: !cards }, { onError: failed })}
+        />
+      </View>
+    </>
   );
 }
 
@@ -327,15 +397,15 @@ const styles = StyleSheet.create({
   fit: { flexShrink: 1, minWidth: 0 },
   bold: { fontWeight: "600" },
   struck: { textDecorationLine: "line-through" },
-  // The tool block's card (ToolCalls.tsx): a hairline and the cut corner, bottom left. As wide as its words.
+  // The tool block's card (ToolCalls.tsx): a hairline and the cut corner, top left. As wide as its words.
   card: {
     alignSelf: "flex-start",
     maxWidth: "100%",
     borderWidth: StyleSheet.hairlineWidth,
-    borderTopLeftRadius: 14,
+    borderTopLeftRadius: 6,
     borderTopRightRadius: 14,
     borderBottomRightRadius: 14,
-    borderBottomLeftRadius: 6,
+    borderBottomLeftRadius: 14,
   },
   // The icon on the sentence's line (as the conversation's event lines): a list row's 12 above and below, one line 44.
   one: {
@@ -343,19 +413,18 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     gap: 8,
     paddingVertical: 12,
-    paddingHorizontal: MESSAGE_CARD_X,
   },
   pressed: { opacity: 0.6 },
   under: { marginTop: 2 },
   copyHook: { alignSelf: "flex-start", marginTop: 6, paddingVertical: 2 },
+  acts: { flexDirection: "row", flexWrap: "wrap", columnGap: 12, marginTop: 4, marginLeft: -4 },
   group: { overflow: "hidden" },
-  hd: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 10, paddingHorizontal: MESSAGE_CARD_X },
+  hd: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 10 },
   it: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 8,
     paddingVertical: 8,
-    paddingHorizontal: MESSAGE_CARD_X,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
 });

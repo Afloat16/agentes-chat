@@ -6,7 +6,7 @@ setupDom();
 import type { Issue, Message, WorkView } from "@agenteschat/client";
 import { act, cleanup } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
-import { renderApp, settle, showIn } from "./render";
+import { renderApp, settle, showIn, talkState, talkWords } from "./render";
 
 afterEach(() => cleanup());
 
@@ -58,7 +58,7 @@ const message = (id: string, body: string, over: Partial<Message> = {}): Message
     ...over,
   }) as Message;
 
-async function chat(view: WorkView, more: Message[] = []) {
+async function chat(view: WorkView | WorkView[], more: Message[] = []) {
   const state = seedState();
   state.messages = state.messages.filter((m) => m.channelId !== ENG_ID);
   state.messages.push(
@@ -68,53 +68,47 @@ async function chat(view: WorkView, more: Message[] = []) {
       createdAt: ago(4),
     }),
   );
-  state.messages.push(message("reply", "I've handed this to Atlas.", { handedWorks: [view] }), ...more);
+  const handedWorks = Array.isArray(view) ? view : [view];
+  state.messages.push(message("reply", "I've handed this to Atlas.", { handedWorks }), ...more);
   const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
   await settle(8);
   await showIn(r.services, "en");
   chatRouter = r.router;
-  return document.querySelector(".handed-line") as HTMLElement | null;
+  return document.querySelector(".talk-line") as HTMLElement | null;
 }
 let chatRouter: Awaited<ReturnType<typeof renderApp>>["router"] | null = null;
 
-describe("the handed line under the reply that handed it (F1)", () => {
-  test("working: handed to Atlas, the state as a badge in the agent's colour, its step and its time, and Stop", async () => {
+describe("the talk line under the reply that handed it (F1)", () => {
+  test("working: 'Ada ⇄ Atlas' and the word in Atlas's colour, no · chain, no step or time, one button", async () => {
     const line = await chat(work());
-    expect(line?.dataset.tone).toBe("working");
-    expect(line?.querySelector(".handed-line__state")?.textContent).toBe("Working");
-    expect(line?.querySelector(".handed-line__text")?.textContent).toContain(
-      "Handed to Atlas · Working step\u00a03\u00a0of\u00a05 · 2\u00a0min",
-    );
-    expect(line?.querySelector(".handed-line__who .ac-avatar")).not.toBeNull();
-    // View opens the two agents' talk, as the bar's does.
-    expect([...(line?.querySelectorAll(".ac-workline__action") ?? [])].map((b) => b.textContent)).toEqual([
-      "View",
-      "Stop",
-    ]);
-    // No task label, no repeated update: the chip above and the messages below say them.
+    expect(talkWords(line)).toBe("Ada ⇄ Atlas");
+    expect(talkState(line)?.words).toBe("working on it");
+    expect(talkState(line)?.tone).toBe("working");
+    expect(line?.getAttribute("style") ?? "").toContain("--agent-tone");
+    expect(line?.textContent).not.toContain("·");
+    expect(line?.textContent).not.toContain("3 of 5");
+    expect(line?.querySelectorAll(".ac-avatar")).toHaveLength(2);
+    // The line is the one way in: Stop, the result and the question are in the talk it opens.
+    expect(line?.querySelectorAll("button")).toHaveLength(1);
     expect(line?.textContent).not.toContain("Task #");
   });
 
   test("waiting on the reader: amber, with what it waits for", async () => {
     const asked = { text: "5 people or 12?", messageId: "q-1", requestedForUserId: "u-walter" };
     const line = await chat(work({ state: "waiting_input", question: asked, startedAt: ago(1) }));
-    expect(line?.dataset.tone).toBe("waiting");
-    expect(line?.querySelector(".handed-line__state")?.textContent).toBe("Waiting for your answer");
-    expect(line?.querySelector(".ac-workline__question")).toBeNull();
+    expect(talkState(line)?.tone).toBe("waiting");
+    expect(talkState(line)?.words).toBe("waiting for your answer");
   });
 
-  test("done: its state, how long it took, and See the result", async () => {
+  test("done: no word at all, only who asked whom", async () => {
     const done = work({ status: "done", state: null, startedAt: ago(10), finishedAt: ago(0), resultMessageId: "r-1" });
     const line = await chat(done);
-    expect(line?.dataset.tone).toBe("done");
-    expect(line?.querySelector(".handed-line__text")?.textContent).toContain("Handed to Atlas · Done 10\u00a0min");
-    expect([...(line?.querySelectorAll(".ac-workline__action") ?? [])].map((b) => b.textContent)).toEqual([
-      "See the result",
-    ]);
+    expect(talkState(line)).toBeNull();
+    expect(talkWords(line)).toBe("Ada ⇄ Atlas");
   });
 });
 
-test("handed from a thread: See the result opens that thread at the report's copy, never a jump that can't find it", async () => {
+test("handed from a thread with no talk of its own: a click on a done one opens that thread at the report's copy", async () => {
   const done = work({
     status: "done",
     state: null,
@@ -122,19 +116,61 @@ test("handed from a thread: See the result opens that thread at the report's cop
     resultMessageId: "r-1",
     threadId: "ask",
     homeThreadId: "ask",
+    handedBy: null,
+    result: { messageId: "r-1", text: "October sales are up 12%." },
   });
   const copy = message("r-1", "October sales are up 12%.", {
     author: { type: "agent", id: ATLAS_ID },
     threadId: "ask",
   });
   const line = await chat(done, [copy]);
-  const see = [...(line?.querySelectorAll<HTMLElement>(".ac-workline__action") ?? [])].find(
-    (b) => b.textContent === "See the result",
-  );
-  await act(async () => see?.click());
+  await act(async () => line?.querySelector<HTMLElement>(".talk-line__open")?.click());
   await settle(6);
   expect(chatRouter?.state.location.search).toMatchObject({ thread: "ask", tm: "r-1" });
   expect(document.body.textContent).not.toContain("That message isn't available");
+});
+
+describe("failed hand-offs are said once, on the reply that handed them", () => {
+  const failed = (id: string, agentId: string, over: Partial<WorkView> = {}) =>
+    work({
+      id,
+      agentId,
+      status: "failed",
+      state: null,
+      finishedAt: ago(0),
+      errorCode: "run.no_ai",
+      resultMessageId: `end-${id}`,
+      handedBy: { agentId: ADA_ID, consultationId: `c-${id}` },
+      ...over,
+    });
+  const report = (w: WorkView) =>
+    message(w.resultMessageId as string, "This background work didn't finish (1 min).", {
+      author: { type: "agent", id: w.agentId },
+      agentRunId: `run-${w.id}`,
+      createdAt: ago(0),
+      meta: { bodyCode: "work_end_failed", workEnd: { status: "failed", errorCode: "run.no_ai" } },
+    });
+
+  test("two for one reason: one line naming both, red, why in its tip; a click lists each", async () => {
+    const works = [failed("w-1", ATLAS_ID), failed("w-2", ADA_ID)];
+    await chat(works, works.map(report));
+    const lines = () => [...document.querySelectorAll<HTMLElement>(".talk-line")];
+    expect(lines()).toHaveLength(1);
+    expect(talkWords(lines()[0])).toBe("Ada ⇄ Atlas and Ada");
+    expect(talkState(lines()[0])).toEqual({ tone: "failed", words: "didn't finish" });
+    // Neither helper's own report is drawn again.
+    for (const w of works) expect(document.querySelector(`[data-message-id="${w.resultMessageId}"]`)).toBeNull();
+    await act(async () => lines()[0]?.querySelector<HTMLElement>(".talk-line__open")?.click());
+    expect(lines()).toHaveLength(3);
+  });
+
+  test("one alone: its own red line, why in its tip, its report not drawn twice", async () => {
+    const one = failed("w-1", ATLAS_ID);
+    const line = await chat(one, [report(one)]);
+    expect(talkState(line)).toEqual({ tone: "failed", words: "didn't finish" });
+    expect(line?.querySelector(".talk-line__open")?.getAttribute("aria-description")).toBe("no AI available");
+    expect(document.querySelector('[data-message-id="end-w-1"]')).toBeNull();
+  });
 });
 
 describe("handed tasks on the board (F2)", () => {

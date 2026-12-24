@@ -10,14 +10,15 @@ import {
 import {
   type AccountChoice,
   accountAbout,
-  accountChain,
   accountChoices,
   accountTitle,
-  chainHasRoom,
   lendable,
+  nextAccounts,
   offersSignInAgain,
+  ownSignInGoesFirst,
   ownSignInListed,
   ownSignInName,
+  ownSignInReady,
   ownSignInTitle,
   signInOf,
   unnamedAccount,
@@ -106,7 +107,7 @@ export interface BrainRow extends HaveItem {
 
 export function useBrainState(view: AgentBrain, opts: { added: readonly MachineAccount[]; signingIn: boolean }) {
   const { t, i18n } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const { agent, g, saved, can, ownerFirst } = useAgentEdit();
   const work = useWork();
   const rename = useRenameAccount();
@@ -130,10 +131,18 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
     machineTitle(computerRow ?? { name: view.computer?.name ?? "" }, t("machines.host.label")),
   );
 
+  // What thinks for the agent with `k` on a computer: on its own, its owner's active account or that computer's own
+  // sign-in for it; elsewhere, its owner's own computer with that CLI signed in (only they see that it is).
+  const usableOn = (k: MachineAccountKind) => (machineId: string) => {
+    if (machineId === work.machineId)
+      return ownSignInReady(view, agentRow, k) || listed.some((a) => a.kind === k && a.status === "active");
+    const row = rowOf(machineId);
+    return agent.ownerUserId === me.user.id && row?.mine === true && row.own?.[k] !== undefined;
+  };
   // A coding plan thinks through Claude Code on the agent's computer, where its key is: it never moves.
   const homeOf = (c: AiChoice) => {
     if (c === "key") return null;
-    if (!isPlanId(c)) return homeFor(kindOf(c), work.machineId, machines);
+    if (!isPlanId(c)) return homeFor(kindOf(c), work.machineId, machines, usableOn(kindOf(c)));
     const here = machines.find((m) => m.machineId === work.machineId);
     return here?.options.some((o) => o.kind === "claude_code" && o.available) ? here : null;
   };
@@ -400,22 +409,36 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
 
   // ── the account in use ──
   const usage: PlanUsage | null = currentRow?.usage ?? null;
-  const limitedNow = usage ? planState(usage).state === "limited" : false;
-  // The accounts its runs go through at a limit (ADR 0041 §6), its own first; one alone when pinned or none move on.
-  const chain =
-    kind === "model"
-      ? []
-      : accountChain(allAccounts, {
-          id: agent.id,
-          ownerId: agent.ownerUserId ?? null,
-          account: view.account,
-          pinned: view.accountPinned === true,
-          ...(view.scope ? { scope: view.scope } : {}),
-        });
-  const moves = chain.length > 1;
-  // At its limit it waits only with no other account of its chain that has room: then the way out is by hand.
-  const waitsAtLimit =
-    limitedNow && !chainHasRoom(chain, (a) => (a.usage ? planState(a.usage).state === "limited" : false));
+  const limitedNow = usage ? planState(usage, Date.now(), view.extraUsage !== false).state === "limited" : false;
+  // The accounts its runs go on with at its limit, in order (ADR 0041 §6): null where none ever does (the computer's
+  // own sign-in only while it can think for it), none where it waits for its own.
+  const order = {
+    ownerId: agent.ownerUserId ?? null,
+    account: view.account,
+    kind,
+    pinned: view.accountPinned === true,
+    ...(view.scope ? { scope: view.scope } : {}),
+  };
+  const next = kind === "model" || (view.account === null && !view.ownSignIn) ? null : nextAccounts(allAccounts, order);
+  const moves = (next?.length ?? 0) > 0;
+  const full = (a: MachineAccount) =>
+    a.usage ? planState(a.usage, Date.now(), a.ownerId === agent.ownerUserId).state === "limited" : false;
+  // At its limit, the first account of the order with room takes its runs meanwhile. With none it is the agent that
+  // waits: then the way out is by hand.
+  const goesOnWith = limitedNow ? next?.find((a) => !full(a)) : undefined;
+  const waitsAtLimit = limitedNow && !goesOnWith;
+  // Alone on an added account: its computer's own sign-in, where it can think for it (and has room while this one is
+  // at its limit), goes first instead with this one after it.
+  const ownFirst =
+    kind !== "model" && ownSignInGoesFirst(allAccounts, order)
+      ? ownRows.find(
+          (r) =>
+            r.brain === kind &&
+            r.act === "use" &&
+            !r.off &&
+            !(limitedNow && r.usage && planState(r.usage, Date.now(), view.extraUsage !== false).state === "limited"),
+        )
+      : undefined;
   // At its limit, its owner's free accounts of the same plan with room, never another agent's (`limitOffers`).
   const offers =
     waitsAtLimit && kind !== "model"
@@ -464,7 +487,7 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
 
   // ── how it thinks ──
   const speedOn = viewSpeedFits(view);
-  const savedContext = isContextLimit(view.contextTokens) ? view.contextTokens : null;
+  const savedContext = view.contextTokens ?? null;
   // The context limits worth offering with the model chosen: under its window ("Automático": any of its line).
   const contextOptions = contextChoices(
     kind === "model"
@@ -474,10 +497,12 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
       : isAuto(view.effectiveModel)
         ? undefined
         : plan
-          ? { modelId: planModelOf(plan, view.effectiveModel).id }
+          ? planModelOf(plan, view.effectiveModel)
           : option?.models.find((m) => m.value === (view.effectiveModel ?? option?.defaultModel)),
+    savedContext,
   );
-  const shownContext = savedContext !== null && contextOptions.includes(savedContext) ? savedContext : null;
+  // "Usar em outros agentes" accepts today's presets. An older stored cap belongs to this agent alone.
+  const shownContext = isContextLimit(savedContext) && contextOptions.includes(savedContext) ? savedContext : null;
   const moreLine = advancedContents(t, { kind, autoModel: isAuto(modelNow), speed: speedOn });
   // The computers this brain runs on: a choice of its own only where there are several.
   const runsOn = kind === "model" ? [] : machines.filter((m) => m.options.some((o) => o.kind === kind && o.available));
@@ -502,7 +527,10 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
     usage,
     limitedNow,
     waitsAtLimit,
+    next,
     moves,
+    goesOnWith,
+    ownFirst,
     offers,
     signedOut,
     unknown,
@@ -529,5 +557,3 @@ export function useBrainState(view: AgentBrain, opts: { added: readonly MachineA
     credentials: credentials.data ?? [],
   };
 }
-
-export type BrainState = ReturnType<typeof useBrainState>;

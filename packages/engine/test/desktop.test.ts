@@ -844,7 +844,7 @@ describe("folders and tools on the machine (protocol 10)", () => {
         code: "not_found",
         message: "/home/ag-x/clips/take.mp4 doesn't exist. Your folder has clips/take.mp4: use that path.",
       },
-      "big.mp4": { ok: false, code: "too_large", message: "The file has 90000000 bytes (max 52428800)" },
+      "big.mp4": { ok: false, code: "too_large", message: "The file has 300000000 bytes (max 268435456)" },
       "gone.mp4": { ok: false, code: "upload_failed", message: "The upload failed: socket closed" },
     };
     const runner = fakeRunner(hub, (req) =>
@@ -878,8 +878,8 @@ describe("folders and tools on the machine (protocol 10)", () => {
 
     const big = await invoke(ctx, "upload_file", { path: "big.mp4" });
     expect(big.isError).toBe(true);
-    expect(big.content).toContain("big.mp4 is over the 50 MB the Drive takes per file");
-    expect(big.content).toContain("in parts under 50 MB");
+    expect(big.content).toContain("big.mp4 is over the 256 MB the Drive takes per file");
+    expect(big.content).toContain("in parts under 256 MB");
     expect(big.content).not.toContain("use upload_file");
     const gone = await invoke(ctx, "upload_file", { path: "gone.mp4" });
     expect(gone.content).toBe("Failed: gone.mp4 didn't reach the Drive. The upload failed: socket closed");
@@ -927,11 +927,15 @@ describe("folders and tools on the machine (protocol 10)", () => {
     );
   });
 
-  test("a person's Mac among the devices: a screenshot is screencapture through commands, Screen Recording in the app", () => {
+  test("a person's Mac among the devices: a screenshot is screencapture through commands, a permission wait is never asked again in chat", () => {
     const phones: { name: string; platform: string }[] = [];
     const mac = devicesText({ computers: [{ name: "Sam's Mac", os: "darwin" }], phones });
     expect(mac).toContain("`screencapture -x screen.png`");
-    expect(mac).toContain("Screen Recording in the agentes.chat app there (Preferences › General › Permissions)");
+    expect(mac).toContain(
+      "the agentes.chat app there is already asking the person and you will be told once it is allowed",
+    );
+    expect(mac).toContain("don't ask them again and don't retry");
+    expect(mac).toContain("System Events needs another permission (Automation)");
     // macOS refuses a protected folder with EPERM: a shell says "Operation not permitted", the runner's file tools
     // "Permission denied".
     expect(mac).toContain('refused with "Operation not permitted" or "Permission denied" needs Full Disk Access');
@@ -952,6 +956,16 @@ describe("folders and tools on the machine (protocol 10)", () => {
     const cloud = machineAccessText({ ...own, tools: { claude: true, codex: true, commands: true } });
     expect(cloud).toContain("read and upload from your home");
     expect(cloud).not.toContain("request_folder_access");
+    expect(cloud).toContain("sudo doesn't work on this computer.");
+    const connected = machineAccessText({
+      ...own,
+      managed: false,
+      tools: { claude: true, codex: true, commands: true },
+    });
+    expect(connected).toContain(
+      "sudo and changes to the system (services, /etc, system packages) follow your approvals",
+    );
+    expect(text).not.toContain("sudo");
     expect(cloud.length).toBeLessThan(
       machineAccessText({ ...own, managed: false, tools: { claude: true, codex: true, commands: true } }).length,
     );

@@ -72,7 +72,7 @@ test("a return leaves the conversation: no line in any state, its reply says it 
   expect(bar().dataset.rest).toBe("true");
   expect(bar().dataset.active).toBe("false");
   expect(words()).toBe(`Atlas retorna às ${formatTime("pt-BR", at)} · rever o deploy de hoje`);
-  expect(bar().querySelectorAll(".ac-typing__tok").length).toBe(1);
+  expect(bar().querySelectorAll(".ac-avatar-stack > .ac-avatar").length).toBe(1);
   expect(bar().querySelector(".ac-typing__more")).toBeNull();
 });
 
@@ -89,7 +89,7 @@ test("⋯ lists the returns here, the soonest first; × cancels for who may, the
 
   // The soonest is named, one face per agent, "+2" for the rest.
   expect(words()).toBe(`Atlas retorna às ${formatTime("pt-BR", soon)} · ver o CI`);
-  expect(bar().querySelectorAll(".ac-typing__tok").length).toBe(2);
+  expect(bar().querySelectorAll(".ac-avatar-stack > .ac-avatar").length).toBe(2);
   expect(bar().querySelector(".ac-typing__more")?.textContent).toBe("+2");
 
   await click(within(bar()).getByRole("button", { name: "Retornos" }));
@@ -228,6 +228,11 @@ test("worst case: three returns (the cap), two agents, a long name, 80-character
   expect(list().querySelectorAll(".pins-pop__item").length).toBe(3);
   expect(list().querySelector(".pins-pop__time")?.textContent).toBe(`amanhã ${formatTime("pt-BR", tomorrow)}`);
   expect(list().querySelector(".thread-pop__sub")?.textContent).toBe(about);
+  // The time ends the name's line, or starts the next one when the long name takes the line (`.ac-tailrow`): never a
+  // column of its own beside the name, which a narrow popover leaves a word a line.
+  for (const item of list().querySelectorAll(".pins-pop__item")) {
+    expect(item.querySelector(".thread-pop__name.ac-tailrow > .pins-pop__time.ac-tail")).not.toBeNull();
+  }
 });
 
 test("in English, 12-hour time; her words stay in the language she wrote them in", async () => {

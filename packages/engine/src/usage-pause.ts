@@ -1,12 +1,23 @@
 import type { PlanUsage, PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, inArray, or, type SQL, schema, sql } from "@agenteschat/db";
+import { serverText } from "@agenteschat/i18n";
+import type { AppLocale } from "@agenteschat/i18n/locale";
+import { OWN_SIGN_IN, ownLimitsModel } from "@agenteschat/providers/plans";
 import { extraUsageLeft, PLAN_PAUSE, planBinding, planState } from "@agenteschat/ui/plan-state";
 import { ACCESS_COLUMNS, type AgentAccessFields, managesRoutinesOf, OWNER_COLUMNS, REACH_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
 import { UUID } from "./authority";
-import { forgetPlanLimit, storedPlanUsage } from "./brains/select";
+import {
+  creditsUnknown,
+  forgetModelLimit,
+  forgetPlanLimit,
+  paidUsageOpen,
+  planRefusedHere,
+  storedPlanUsage,
+} from "./brains/select";
 import type { BrainKind } from "./brains/types";
 import { mayStopRun, runRequester } from "./cancel";
+import { requireChannelAccess } from "./channels";
 import { ConflictError, ForbiddenError } from "./errors";
 import { publishMessageCreated } from "./events";
 import { inMillisecondOf } from "./message-place";
@@ -34,7 +45,7 @@ export const RESUME_AFTER_MS = 30_000;
 export const RESUME_GAP_MS = 60_000;
 /**
  * A wait parked again this soon after its last park was woken into the same limit (`steady`): no wake for this long
- * after that park, only its own timer.
+ * after that park, only its own timer. It stays so each time a wake finds the limit still there.
  */
 export const REPARK_STEADY_MS = 10 * 60_000;
 /** A plan still silent about its reset after this long: the agent's owner hears it once. */
@@ -56,7 +67,7 @@ export const usageWaitKey = (
   w:
     | { code: "plan_limit"; machineId: string; kind: BrainKind; accountId?: string }
     | { code: "budget"; agentId: string },
-) => (w.code === "budget" ? `budget:${w.agentId}` : `plan:${w.machineId}:${w.kind}:${w.accountId ?? "own"}`);
+) => (w.code === "budget" ? `budget:${w.agentId}` : `plan:${w.machineId}:${w.kind}:${w.accountId ?? OWN_SIGN_IN}`);
 
 /**
  * A plan's `usageWaitKey` read back: the computer its sign-in is on and, when the sign-in is an account's, that
@@ -221,7 +232,8 @@ export async function lineHeadLooks(db: Executor, orgId: string, key: string, no
  * going through says nothing about its line. One job per wait; the old timed one finds the wait gone and does nothing.
  * Only waits on the same `model` (a model's own weekly limit isn't lifted by another model's turn); a wait stored
  * without one is woken. `room`: a reading of the plan taken `at` has room again (`wakeOnRoom`): every wait on the
- * account's limit that last parked before it, whatever its model, and every long-work pause on that sign-in that the
+ * account's limit that last parked before it, whatever its model (with `paid`, room only in what the plan's owner pays,
+ * the ones that may spend it), and every long-work pause on that sign-in that the
  * reading puts back under the pause line for its own model (`longWorkHasRoom`). Without the reading's word a pause would
  * sleep on its timer, a reset a day away or, behind the head of an unknown reset, the line's day-long safety timer. A
  * wait that parked again right after a wake (`steady`) isn't woken for `REPARK_STEADY_MS` after that park (a wait behind
@@ -233,7 +245,8 @@ export async function wakePlanWaits(
   key: string,
   model: string | null,
   now = Date.now(),
-  room?: { at: number; usage?: PlanUsage },
+  /** `came`: the paid usage is new since the reading before, so waits it refused before go on too (`paidRefused`). */
+  room?: { at: number; usage?: PlanUsage; kind?: BrainKind; paid?: boolean; came?: boolean },
 ): Promise<string[]> {
   const { agentRuns, agents } = schema;
   const fields = {
@@ -245,6 +258,9 @@ export async function wakePlanWaits(
     since: waitSinceSql,
     parkedAt: sql<string | null>`${runState}->'usageWait'->>'parkedAt'`,
     createdAt: agentRuns.createdAt,
+    brainAccountLentBy: runLentBy,
+    builtin: agents.builtin,
+    paidRefused: sql<boolean>`coalesce(${runState}->'waitingForBrain' ? 'paidRefused', false)`,
   };
   const parked = (code: SQL) =>
     and(
@@ -258,12 +274,15 @@ export async function wakePlanWaits(
         ? sql`not (${runState}->'waitingForBrain' ? 'scope')`
         : sql`(not (${runState}->'waitingForBrain' ? 'model') or ${runState}->'waitingForBrain'->>'model' is not distinct from ${model})`,
     );
-  const limits = await db
-    .select(fields)
-    .from(agentRuns)
-    .where(parked(sql`${runState}->'waitingForBrain'->>'code' = 'plan_limit'`))
-    .orderBy(agentRuns.createdAt)
-    .limit(100);
+  const limits = (
+    await db
+      .select(fields)
+      .from(agentRuns)
+      .innerJoin(agents, eq(agents.id, agentRuns.agentId))
+      .where(parked(sql`${runState}->'waitingForBrain'->>'code' = 'plan_limit'`))
+      .orderBy(agentRuns.createdAt)
+      .limit(100)
+  ).filter((r) => !room?.paid || (paysExtraUsage(r) && (room.came === true || !r.paidRefused)));
   // Pauses have a query of their own, so the ones the reading leaves paused never take the limit waits' places.
   const reading = room?.usage;
   const pauses = reading
@@ -272,15 +291,13 @@ export async function wakePlanWaits(
           .select({
             ...fields,
             waitModel: sql<string | null>`${runState}->'waitingForBrain'->>'model'`,
-            brainAccountLentBy: runLentBy,
-            builtin: agents.builtin,
           })
           .from(agentRuns)
           .innerJoin(agents, eq(agents.id, agentRuns.agentId))
           .where(parked(sql`${runState}->'waitingForBrain'->>'code' = 'usage_pause'`))
           .orderBy(agentRuns.createdAt)
           .limit(100)
-      ).filter((r) => longWorkHasRoom(planReading(reading, r.waitModel, paysExtraUsage(r), now)))
+      ).filter((r) => longWorkHasRoom(planReading(reading, r.waitModel, paysExtraUsage(r), now, room?.kind)))
     : [];
   const due = [...limits, ...pauses]
     .map((r) => ({ ...r, since: Number(r.since), parkedAt: Number(r.parkedAt ?? r.since) }))
@@ -303,7 +320,10 @@ export async function wakePlanWaits(
  * A reading of a sign-in's plan (an account, or `accountId` absent: the computer's own) that the runner just reported:
  * with no window full and no refusal, the plan has room again, so the runs parked on its limit go on now
  * (`wakePlanWaits`), instead of waiting for a reset that already happened, and so does the long work it puts back under
- * the pause line.
+ * the pause line. Full windows with paid usage to go on into (`paidUsageOpen`) are room too, for the agents that may
+ * spend it: not after a refusal here, nor for a wait refused while its reading already had paid usage (`paidRefused`,
+ * on any replica), unless the paid usage came since the reading before (`prev`), so a plan that refuses with credits
+ * on it isn't asked at every reading.
  */
 export async function wakeOnRoom(
   db: Executor,
@@ -313,13 +333,40 @@ export async function wakeOnRoom(
   accountId: string | undefined,
   usage: PlanUsage,
   now = Date.now(),
+  prev?: PlanUsage | null,
 ): Promise<string[]> {
   const at = Date.parse(usage.at);
-  if (!Number.isFinite(at) || planState(usage, now).state === "limited") return [];
+  const paid = planState(usage, now, false).state === "limited";
+  if (!Number.isFinite(at) || (paid && !paidUsageOpen(kind, usage, now))) return [];
+  const came = extraUsageLeft(usage) && !extraUsageLeft(prev);
+  if (paid && !came && planRefusedHere(machineId, kind, accountId, now)) return [];
   forgetPlanLimit(machineId, kind, accountId);
   const key = usageWaitKey({ code: "plan_limit", machineId, kind, accountId });
-  return wakePlanWaits(db, orgId, key, null, now, { at, usage });
+  return wakePlanWaits(db, orgId, key, null, now, { at, usage, kind, paid, came });
 }
+
+/**
+ * Work parked on a ChatGPT plan whose runner doesn't read credits goes on once per process to find out whether there
+ * are some (`paidUsageOpen`): refused, it parks again quietly and the refusal holds (`paidRefused`: never tried again).
+ */
+export async function tryUnknownCredits(
+  db: Executor,
+  orgId: string,
+  machineId: string,
+  kind: BrainKind,
+  accountId: string | undefined,
+  usage: PlanUsage,
+  now = Date.now(),
+): Promise<string[]> {
+  const key = usageWaitKey({ code: "plan_limit", machineId, kind, accountId });
+  if (!creditsUnknown(kind, usage) || !paidUsageOpen(kind, usage, now) || creditsTried.has(key)) return [];
+  if (planRefusedHere(machineId, kind, accountId, now)) return [];
+  creditsTried.add(key);
+  return wakePlanWaits(db, orgId, key, null, now, { at: now, usage, kind, paid: true });
+}
+
+/** The plans `tryUnknownCredits` asked in this process. */
+const creditsTried = new Set<string>();
 
 /**
  * The agent's budget went up (its own, or the workspace's default): the runs that wait for it go on now.
@@ -402,6 +449,8 @@ export function planReading(
   model: string | null,
   extraUsage: boolean,
   now = Date.now(),
+  /** The brain the reading is of: past a ChatGPT plan's full window, credits nobody read yet are worth a turn too. */
+  kind: BrainKind = "model",
 ) {
   const top = planBinding(usage, { model, now });
   if (!top) return null;
@@ -410,7 +459,7 @@ export function planReading(
     used: top.used,
     window: top.kind,
     ...(top.resetsAt ? { resetsAt: top.resetsAt } : {}),
-    extra: extraUsage && extraUsageLeft(usage),
+    extra: extraUsage && paidUsageOpen(kind, usage, now),
   };
 }
 
@@ -440,12 +489,15 @@ export const continuesPastPlan = (r: { source: "plan" | "budget"; used: number; 
   r !== null && r.source === "plan" && !r.extra && r.used >= PLAN_FULL;
 
 /**
- * Long work may go on into the plan's paid extra usage where the plan reports it on (ADR 0118, its 2026-11-15
- * addendum): on the agent's owner's own plan. Never on someone else's plan lent to it, which bills that person, nor
- * for the team's right hand: both started with it off while it was a switch.
+ * A run may go on into what the plan's owner pays at its maker (Claude's extra usage, ChatGPT's credits) where the plan
+ * reports it (ADR 0118, its addenda of 2026-11-15 and 2026-12-07): on the agent's owner's own plan. Never on someone
+ * else's plan lent to it, which bills that person. The team's right hand only on the own plan of the `person` it
+ * answers (`thinkingAgent`'s `ownerUserId` is its plan's).
  */
-export const paysExtraUsage = (agent: { brainAccountLentBy?: string | null; builtin?: string | null }) =>
-  !agent.brainAccountLentBy && !isRightHand(agent);
+export const paysExtraUsage = (
+  agent: { brainAccountLentBy?: string | null; builtin?: string | null; ownerUserId?: string | null },
+  person?: string | null,
+) => (isRightHand(agent) ? Boolean(person) && person === agent.ownerUserId : !agent.brainAccountLentBy);
 
 /** Whose plan lent to a run it thinks with (`paysExtraUsage`): the account it moved to's (`AccountMove.lentBy`), else its agent's. */
 const runLentBy = sql<string | null>`case when ${runState} ? 'accountMove'
@@ -475,7 +527,7 @@ export async function pausedPlanReading(
   if (!ref?.machineId) return null;
   const usage = await storedPlanUsage(db, orgId, ref.machineId, kind, ref.accountId).catch(() => null);
   const top = planBinding(usage, { model: ref.model ?? null });
-  return top ? { source: "plan" as const, used: top.used, extra: extraUsage && extraUsageLeft(usage) } : null;
+  return top ? { source: "plan" as const, used: top.used, extra: extraUsage && paidUsageOpen(kind, usage) } : null;
 }
 
 /** Why Continuar agora on the paused run `runId` would go past its plan without extra usage (`continuesPastPlan`); null: it may go on. */
@@ -539,6 +591,64 @@ export const USAGE_WINDOW_WORDS: Record<string, string> = {
   seven_day_sonnet: "of its Sonnet week",
   monthly: "of its month",
 };
+
+/**
+ * The words a note's stored body uses in place of a code that names when the limit resets: the apps say the time in
+ * the reader's zone by the note's `bodyCode`, while the stored body (read back by agents, the apps' tools and as the
+ * apps' fallback) has no reader's zone to say it in.
+ */
+const WHENLESS: Record<string, string> = {
+  plan_limit_cut: "plan_limit_cut_unknown",
+  plan_limit_wait: "plan_limit_wait_unknown",
+  plan_limit_wait_reset: "plan_limit_wait_unknown",
+  plan_limit_all_wait: "plan_limit_all_wait_unknown",
+  plan_model_limit_wait: "plan_model_limit_wait_unknown",
+};
+
+/** A budget's renewal (the first of a month, UTC) as `chat.usageWhen.date` says it. */
+export const renewalWhen = (locale: AppLocale, at: string | undefined) =>
+  at
+    ? serverText(locale, "chat.usageWhen.date", {
+        date: new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(at)),
+      })
+    : "";
+
+/**
+ * The stored body of a note the server writes as the agent about its plan's or budget's limit, in the language of the
+ * person it serves (`lineLocale`): `code` is its `bodyCode`, `vars` its `bodyParams`.
+ */
+export function usageNoteBody(
+  locale: AppLocale,
+  code: string,
+  vars: Record<string, string>,
+  w: { resetsAt?: string; creditsEnded?: boolean } = {},
+) {
+  const said = serverText(locale, `chat.body.${WHENLESS[code] ?? code}`, {
+    ...vars,
+    when: renewalWhen(locale, w.resetsAt),
+  });
+  return w.creditsEnded ? `${said} ${serverText(locale, "chat.body.usage_credits_ended", vars)}` : said;
+}
+
+/** The stored body of long work's card paused near a limit (ADR 0118), as `usageNoteBody`'s. */
+export function usagePauseBody(
+  locale: AppLocale,
+  pause: { source: "plan" | "budget"; used: number; window?: string },
+  w: { agent: string; plan: string; resetsAt?: string; creditsEnded?: boolean },
+) {
+  const percent = String(pause.used);
+  if (pause.source === "budget")
+    return `${serverText(locale, "chat.body.usage_paused_budget", { agent: w.agent, percent })}. ${serverText(locale, "usageCard.lineBudget", { when: renewalWhen(locale, w.resetsAt) })}`;
+  const window = pause.window ? serverText(locale, `usageCard.window.${pause.window}`) : "";
+  const title = serverText(locale, "chat.body.usage_paused", {
+    agent: w.agent,
+    plan: w.plan,
+    percent,
+    window: window.startsWith("usageCard.") ? "" : window,
+  }).trim();
+  const line = serverText(locale, "usageCard.lineUnknown");
+  return `${title}. ${line}${w.creditsEnded ? ` ${serverText(locale, "chat.body.usage_credits_ended", { plan: w.plan })}` : ""}`;
+}
 
 /**
  * What a computer brain reads in "# This turn" from 90% of its plan (ADR 0118). `granted`: a person let this work go
@@ -966,6 +1076,48 @@ export async function mayContinuePause(
   return mayStopRun(db, userId, membership, { ...row, agent });
 }
 
+/** The waiting runs `where` names, with what `mayContinuePause` and going on read of each. */
+async function waitingRuns(db: Executor, orgId: string, where: SQL) {
+  const { agentRuns, agents, messages, routineRuns, routines } = schema;
+  return db
+    .select({
+      run: {
+        id: agentRuns.id,
+        orgId: agentRuns.orgId,
+        agentId: agentRuns.agentId,
+        channelId: agentRuns.channelId,
+        triggerMessageId: agentRuns.triggerMessageId,
+      },
+      // What `mayContinuePause` reads of each run's agent, read with the runs.
+      agent: ACCESS_COLUMNS,
+      ownerUserId: agents.ownerUserId,
+      ownerRoleId: agents.ownerRoleId,
+      requester: runRequester,
+      routineId: routines.id,
+      routineCreatorId: routines.createdByUserId,
+      cardId: sql<string | null>`${runState}->'usagePause'->>'cardId'`,
+      waitId: sql<string | null>`${runState}->'waitingForBrain'->>'waitId'`,
+      source: sql<string | null>`${runState}->'waitingForBrain'->>'source'`,
+      wait: sql<{
+        code: string;
+        kind: BrainKind;
+        waitKey?: string;
+        model?: string | null;
+      }>`${runState}->'waitingForBrain'`,
+      background: agentRuns.background,
+      workId: agentRuns.workId,
+      since: waitSinceSql,
+      createdAt: agentRuns.createdAt,
+      resetsAt: sql<string | null>`${runState}->'waitingForBrain'->>'resetsAt'`,
+    })
+    .from(agentRuns)
+    .innerJoin(agents, eq(agents.id, agentRuns.agentId))
+    .leftJoin(messages, and(eq(messages.id, agentRuns.triggerMessageId), eq(messages.orgId, agentRuns.orgId)))
+    .leftJoin(routineRuns, and(eq(routineRuns.agentRunId, agentRuns.id), eq(routineRuns.orgId, agentRuns.orgId)))
+    .leftJoin(routines, eq(routines.id, routineRuns.routineId))
+    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.status, "waiting_input"), where));
+}
+
 /**
  * Continuar agora on several paused runs at once (the task manager's line over them): each goes on as from its card or
  * Rotinas, so a run's pause may be refused alone (`assertMayContinuePause`) while the others go on, and a run's card
@@ -979,41 +1131,12 @@ export async function continuePausedRuns(
   options: { grant?: boolean } = {},
 ): Promise<{ continued: number }> {
   const { db } = deps;
-  const { agentRuns, agents, messages, routineRuns, routines } = schema;
   const membership = await requireActiveMembership(db, userId, orgId);
-  const rows = await db
-    .select({
-      run: {
-        id: agentRuns.id,
-        orgId: agentRuns.orgId,
-        agentId: agentRuns.agentId,
-        triggerMessageId: agentRuns.triggerMessageId,
-      },
-      // What `mayContinuePause` reads of each run's agent, read with the runs.
-      agent: ACCESS_COLUMNS,
-      ownerUserId: agents.ownerUserId,
-      ownerRoleId: agents.ownerRoleId,
-      requester: runRequester,
-      routineId: routines.id,
-      routineCreatorId: routines.createdByUserId,
-      cardId: sql<string | null>`${runState}->'usagePause'->>'cardId'`,
-      waitId: sql<string | null>`${runState}->'waitingForBrain'->>'waitId'`,
-      source: sql<string | null>`${runState}->'waitingForBrain'->>'source'`,
-      resetsAt: sql<string | null>`${runState}->'waitingForBrain'->>'resetsAt'`,
-    })
-    .from(agentRuns)
-    .innerJoin(agents, eq(agents.id, agentRuns.agentId))
-    .leftJoin(messages, and(eq(messages.id, agentRuns.triggerMessageId), eq(messages.orgId, agentRuns.orgId)))
-    .leftJoin(routineRuns, and(eq(routineRuns.agentRunId, agentRuns.id), eq(routineRuns.orgId, agentRuns.orgId)))
-    .leftJoin(routines, eq(routines.id, routineRuns.routineId))
-    .where(
-      and(
-        eq(agentRuns.orgId, orgId),
-        inArray(agentRuns.id, runIds),
-        eq(agentRuns.status, "waiting_input"),
-        sql`${runState}->'waitingForBrain'->>'code' = 'usage_pause'`,
-      ),
-    );
+  const rows = await waitingRuns(
+    db,
+    orgId,
+    sql`${inArray(schema.agentRuns.id, runIds)} and ${runState}->'waitingForBrain'->>'code' = 'usage_pause'`,
+  );
   let continued = 0;
   let refused: unknown = null;
   for (const row of rows) {
@@ -1048,6 +1171,79 @@ export async function continuePausedRuns(
   }
   if (continued === 0 && refused) throw refused;
   return { continued };
+}
+
+/**
+ * A person asks for an agent held by its plan to go on (`continue_work`): its paused runs as Continuar agora
+ * (`continuePausedRuns`), and those parked on the plan's limit ask the plan again now, in line order, 60 s apart, with
+ * the refusal kept of it forgotten. One still at its limit parks again quietly. Only in conversations the person reads,
+ * and for who may press Continuar agora (`mayContinuePause`); none of them theirs to continue, the refusal is thrown.
+ */
+export async function resumePlanWaits(
+  deps: { db: Database; pubsub?: PubSub },
+  userId: string,
+  orgId: string,
+  agentId: string,
+  now = Date.now(),
+): Promise<number> {
+  const { db } = deps;
+  const membership = await requireActiveMembership(db, userId, orgId);
+  const found = await waitingRuns(
+    db,
+    orgId,
+    sql`${eq(schema.agentRuns.agentId, agentId)}
+      and ${runState}->'waitingForBrain'->>'code' in ('plan_limit', 'usage_pause')`,
+  );
+  const rows: typeof found = [];
+  for (const row of found)
+    if (await requireChannelAccess(db, userId, orgId, row.run.channelId).catch(() => null)) rows.push(row);
+  const limits: typeof found = [];
+  let refused = false;
+  for (const row of rows) {
+    if (row.wait.code !== "plan_limit" || !row.waitId) continue;
+    if (await mayContinuePause(db, userId, membership, row)) limits.push(row);
+    else refused = true;
+  }
+  const line = limits.map((r) => ({ ...r, id: r.run.id, since: Number(r.since) })).sort(inLineOrder);
+  for (const [i, r] of line.entries()) {
+    const plan = planOfWaitKey(r.wait.waitKey);
+    if (plan?.machineId) forgetPlanLimit(plan.machineId, r.wait.kind, plan.accountId ?? undefined);
+    if (plan?.accountId) {
+      const { machineAccounts } = schema;
+      const [account] = await db
+        .select({ provider: machineAccounts.provider })
+        .from(machineAccounts)
+        .where(and(eq(machineAccounts.orgId, orgId), eq(machineAccounts.id, plan.accountId)));
+      const own = ownLimitsModel(account?.provider, r.wait.model);
+      if (own) await forgetModelLimit(db, orgId, plan.accountId, own.id);
+    }
+    await enqueue(db, {
+      orgId,
+      kind: "agent_run.execute",
+      payload: { runId: r.id, wait: r.waitId },
+      dedupeKey: `agent_run.execute:${r.id}:asked:${r.waitId}`,
+      runAt: new Date(now + i * RESUME_GAP_MS),
+      maxAttempts: 4,
+    });
+    await recordAudit(db, {
+      orgId,
+      actor: { type: "person", id: userId },
+      action: "usage.continued",
+      target: { type: "agent_run", id: r.id },
+      details: { source: "plan", via: "chat" },
+      channelId: r.run.channelId,
+    });
+  }
+  const paused = rows.filter((r) => r.wait.code === "usage_pause").map((r) => r.run.id);
+  const { continued } = paused.length
+    ? await continuePausedRuns(deps, userId, orgId, paused).catch((error) => {
+        if (line.length === 0) throw error;
+        return { continued: 0 };
+      })
+    : { continued: 0 };
+  if (refused && line.length + continued === 0)
+    throw new ForbiddenError("Only who asked, the agent's owner or an admin can do this", "run.answer_forbidden");
+  return line.length + continued;
 }
 
 /**
@@ -1324,6 +1520,69 @@ export async function wakeAgentUsageWaits(
     woken.push(r.id);
   }
   return woken;
+}
+
+/**
+ * The agent has room on a sign-in (`room`, a plan's `usageWaitKey`): a turn just went through there, or the stored
+ * readings say so (`officeOf`). Its runs parked on another sign-in's limit go on now, in line order, 60 s apart, instead
+ * of sleeping until that one resets: each claim moves to the account with room (`nextAccountPlan`), and one with
+ * nothing to go on with parks again. Not the right hand (its plans are each person's), an agent pinned to its account
+ * (it waits for that one), one model's limit, nor a wait that parked again right after a wake (`steady`).
+ * `skipWork`: not a work's runs (ADR 0121). Routines' long work is woken too: its claim moves only under the pause line
+ * and answers the routine's creator only on a plan that answers them, else it parks again (`steady`).
+ */
+export async function wakeLimitWaitsElsewhere(
+  db: Executor,
+  orgId: string,
+  agentId: string,
+  room: string,
+  options: { now?: number; skipWork?: boolean } = {},
+): Promise<string[]> {
+  const { agentRuns, agents } = schema;
+  const now = options.now ?? Date.now();
+  const found = await db
+    .select({
+      id: agentRuns.id,
+      waitId: sql<string | null>`${runState}->'waitingForBrain'->>'waitId'`,
+      until: sql<string | null>`${runState}->'waitingForBrain'->>'until'`,
+      background: agentRuns.background,
+      workId: agentRuns.workId,
+      since: waitSinceSql,
+      createdAt: agentRuns.createdAt,
+    })
+    .from(agentRuns)
+    .innerJoin(agents, eq(agents.id, agentRuns.agentId))
+    .where(
+      and(
+        eq(agentRuns.orgId, orgId),
+        eq(agentRuns.agentId, agentId),
+        eq(agentRuns.status, "waiting_input"),
+        sql`${runState}->'waitingForBrain'->>'code' = 'plan_limit'`,
+        sql`not (${runState}->'waitingForBrain' ? 'scope')`,
+        sql`${runState}->'waitingForBrain'->>'waitKey' is distinct from ${room}`,
+        sql`(not (${runState}->'waitingForBrain' ? 'steady')
+          or coalesce((${runState}->'usageWait'->>'parkedAt')::bigint, 0) < ${now - REPARK_STEADY_MS})`,
+        eq(agents.brainAccountPinned, false),
+        sql`${agents.builtin} is distinct from ${RIGHT_HAND}`,
+        ...(options.skipWork ? [sql`${agentRuns.workId} is null`] : []),
+      ),
+    )
+    .limit(100);
+  const due = found
+    .filter((r) => r.waitId && !(Date.parse(r.until ?? "") <= now + RESUME_GAP_MS))
+    .map((r) => ({ ...r, since: Number(r.since) }))
+    .sort(inLineOrder);
+  for (const [i, r] of due.entries()) {
+    await enqueue(db, {
+      orgId,
+      kind: "agent_run.execute",
+      payload: { runId: r.id, wait: r.waitId },
+      dedupeKey: `agent_run.execute:${r.id}:elsewhere:${r.waitId}`,
+      runAt: new Date(now + i * RESUME_GAP_MS),
+      maxAttempts: 4,
+    });
+  }
+  return due.map((r) => r.id);
 }
 
 /**

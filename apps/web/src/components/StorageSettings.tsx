@@ -10,7 +10,12 @@ import {
 } from "@agenteschat/client";
 import { mayAsk } from "@agenteschat/client/lib/audience";
 import { formatBytes } from "@agenteschat/client/lib/files";
-import { computerStorage } from "@agenteschat/client/lib/machines";
+import {
+  agentsOnDisk,
+  COMPUTER_DISK_LAST,
+  computerStorage,
+  DISK_AGENTS_INLINE,
+} from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import {
@@ -49,17 +54,22 @@ import {
   RadioGroup,
   Select,
   SettingNote,
+  SettingRow,
+  SettingRows,
   UsageSwatch,
 } from "@agenteschat/ui";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
+import { AgentAvatar } from "@/components/AgentAvatar";
 import { AskAgentButton } from "@/components/AskAgentButton";
-import { StorageMeter } from "@/components/Limits";
+import { BillingLinkButton } from "@/components/BillingLinkButton";
+import { StorageMeter, useBillingAccess } from "@/components/Limits";
 import { LoadingCards } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useRevealsFiles } from "@/components/ThisMac";
 import { managedOf, useComputerEdition } from "@/components/WorkspaceComputer";
 import { useDirectory } from "@/hooks/useDirectory";
+import { Trans } from "@/i18n/Trans";
 import { copyText } from "@/lib/context-menu";
 import { thisMac } from "@/lib/desktop";
 import { softBreaks } from "@/lib/soft-breaks";
@@ -222,7 +232,7 @@ export function StorageSection() {
             {/* Under the options, not in one: each option is a label, which can't hold a button. */}
             {!cloud && reveals && config.platform.folder && (
               <div className="row">
-                <Button size="sm" variant="ghost" onClick={() => void thisMac.revealFiles().catch(() => {})}>
+                <Button variant="link" onClick={() => void thisMac.revealFiles().catch(() => {})}>
                   {t("storage.showFolder")}
                 </Button>
               </div>
@@ -251,18 +261,22 @@ export function StorageSection() {
         )}
       </Card>
       <ComputerStorageCard />
+      <ComputerAgentsCard />
     </>
   );
 }
 
 /**
  * The workspace's own Cloud computer's disk: what takes it by kind, as a bar with its legend (each kind's name and
- * amount, then what is free), and near full the way out: an agent clears caches and temporary files.
+ * amount, then what is free), and near full the way out: an agent clears caches and temporary files. Under a storage
+ * limit the storage bar above is the one bar, the computer one of its parts: here only what takes that part, by kind,
+ * with no bar or colors of its own (they'd clash with the storage bar's) and no size or free space.
  */
 function ComputerStorageCard() {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const storage = computerStorage(managedOf(useMachines(org.id).data)?.disk ?? null);
+  const counted = useWorkspaceLimits(org.id).data?.storage.limitBytes != null;
   const lodi = rightHandOf(useDirectory(org.id).agents);
   if (!storage) return null;
   const size = (gb: number) => formatBytes(i18n.language, gb * 2 ** 30);
@@ -270,16 +284,21 @@ function ComputerStorageCard() {
     <Card aria-labelledby="storage-computer">
       <CardHeader
         id="storage-computer"
-        icon="computer"
         title={t("storage.computer.title")}
-        subtitle={t("storage.computer.used", { used: size(storage.usedGb), size: size(storage.sizeGb) })}
+        subtitle={
+          counted
+            ? t("storage.computer.inUse", { used: size(storage.usedGb) })
+            : t("storage.computer.used", { used: size(storage.usedGb), size: size(storage.sizeGb) })
+        }
       />
-      <Meter
-        value={storage.usedGb}
-        max={storage.sizeGb}
-        label={t("storage.computer.bar")}
-        segments={storage.parts.map((p) => ({ key: p.key, value: p.gb, deep: p.light, light: p.dark }))}
-      />
+      {!counted && (
+        <Meter
+          value={storage.usedGb}
+          max={storage.sizeGb}
+          label={t("storage.computer.bar")}
+          segments={storage.parts.map((p) => ({ key: p.key, value: p.gb, deep: p.light, light: p.dark }))}
+        />
+      )}
       {storage.parts.length > 0 ? (
         <div className="plan-legend storage-legend">
           {storage.parts.map((p) => (
@@ -288,14 +307,16 @@ function ComputerStorageCard() {
               className="plan-legend__item"
               style={{ "--seg-deep": p.light, "--seg-light": p.dark } as CSSProperties}
             >
-              <UsageSwatch />
+              {!counted && <UsageSwatch />}
               {t(`storage.computer.part.${p.key}`)} <b>{size(p.gb)}</b>
             </span>
           ))}
-          <span className="plan-legend__item storage-legend__free">
-            <UsageSwatch />
-            {t("storage.computer.part.free")} <b>{size(storage.freeGb)}</b>
-          </span>
+          {!counted && (
+            <span className="plan-legend__item storage-legend__free">
+              <UsageSwatch />
+              {t("storage.computer.part.free")} <b>{size(storage.freeGb)}</b>
+            </span>
+          )}
         </div>
       ) : (
         <p className="small muted">{t("storage.computer.measuring")}</p>
@@ -310,7 +331,77 @@ function ComputerStorageCard() {
           {t("storage.computer.full", { free: size(storage.freeGb) })}
         </SettingNote>
       )}
+      {storage.usedGb / storage.sizeGb >= COMPUTER_DISK_LAST && <BiggerDisk />}
     </Card>
+  );
+}
+
+/**
+ * What each agent keeps on the workspace's own Cloud computer, all kinds together (its home: checkouts, caches, tools),
+ * the largest first, measured with the kinds above: the first few, then all of them on "See all".
+ */
+function ComputerAgentsCard() {
+  const { t, i18n } = useTranslation();
+  const { org } = useOrg();
+  const [all, setAll] = useState(false);
+  const rows = agentsOnDisk(managedOf(useMachines(org.id).data)?.disk ?? null, useDirectory(org.id).agents);
+  if (rows.length === 0) return null;
+  const more = rows.length > DISK_AGENTS_INLINE;
+  return (
+    <Card aria-labelledby="storage-agents">
+      <CardHeader
+        id="storage-agents"
+        title={t("storage.computer.agents")}
+        action={
+          more && (
+            <Button variant="link" aria-expanded={all} onClick={() => setAll(!all)}>
+              {all ? t("folded.less") : t("storage.computer.agentsAll", { count: rows.length })}
+            </Button>
+          )
+        }
+      />
+      <SettingRows>
+        {(all ? rows : rows.slice(0, DISK_AGENTS_INLINE)).map(({ agent, gb }) => (
+          <SettingRow
+            key={agent.id}
+            lead={<AgentAvatar agentId={agent.id} name={agent.name} size="sm" />}
+            title={agent.name}
+            value={<span className="tabular">{formatBytes(i18n.language, gb * 2 ** 30)}</span>}
+          />
+        ))}
+      </SettingRows>
+    </Card>
+  );
+}
+
+/**
+ * Almost no room left: the disk another plan gives (`biggerDisk`, set by the billing service alone, so never on a
+ * self-hosted server), the way to it for whoever pays, whom to ask for other owners and admins. Web only: the phone
+ * offers nothing to buy (App Store 3.1.1).
+ */
+function BiggerDisk() {
+  const { t, i18n } = useTranslation();
+  const { org } = useOrg();
+  const limits = useWorkspaceLimits(org.id).data;
+  const billing = useBillingAccess();
+  const bigger = limits?.biggerDisk;
+  if (!bigger) return null;
+  const payer = limits.members.payer;
+  const offer = t("storage.computer.bigger", { gb: new Intl.NumberFormat(i18n.language).format(bigger.gb) });
+  const ask = payer?.name ? t("queue.bigger.askPayer", { payer: payer.name }) : t("queue.bigger.ask");
+  return (
+    <SettingNote
+      icon="drive"
+      action={
+        billing && payer?.you ? (
+          <BillingLinkButton orgId={org.id} from="disk_full" size="sm">
+            {t("queue.bigger.open")}
+          </BillingLinkButton>
+        ) : undefined
+      }
+    >
+      {billing && !payer?.you ? t("common.joinSentences", { a: offer, b: ask }) : offer}
+    </SettingNote>
   );
 }
 
@@ -336,7 +427,7 @@ function InUse({ config, place, onEdit }: { config: StorageConfig; place: string
         title={t("storage.backTitle", { place })}
         description={t("storage.backText", { place })}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setConfirm(false)}>{t("common.cancel")}</Button>
@@ -438,9 +529,7 @@ function ConnectDialog({
         open={open}
         onOpenChange={onOpenChange}
         title={t("storage.connect.pickTitle")}
-        description={t("storage.connect.pickText")}
         closeLabel={t("common.close")}
-        width={560}
       >
         <DialogBody>
           <OptionLinks
@@ -562,7 +651,8 @@ function ProviderSteps({
       </Field>
     );
   };
-  const keys = (keyName: string, secretName: string) => (
+  // Cloudflare names them as the labels do: no line under them to say it again.
+  const keys = (keyName?: string, secretName?: string) => (
     <>
       {text("accessKeyId", t("storage.connect.accessKeyId"), keyName, true)}
       {text("secretAccessKey", t("storage.connect.secret"), secretName, true)}
@@ -577,7 +667,6 @@ function ProviderSteps({
       title={t(`storage.connect.${editing ? "editTitle" : "title"}.${provider}`)}
       description={editing ? t("storage.connect.editLede") : t(`storage.connect.lede.${provider}`)}
       closeLabel={t("common.close")}
-      width={560}
       unsaved={dirty}
     >
       <DialogBody>
@@ -594,7 +683,7 @@ function ProviderSteps({
                   {bucket}
                 </Step>
                 <Step n={2} title={t("storage.connect.step.keyTitle")} text="storage.connect.step.r2Key">
-                  {keys(t("storage.connect.theirName.r2Key"), t("storage.connect.theirName.r2Secret"))}
+                  {keys()}
                   {text("endpoint", t("storage.connect.r2Endpoint"), t("storage.connect.theirName.r2Endpoint"))}
                 </Step>
               </ol>

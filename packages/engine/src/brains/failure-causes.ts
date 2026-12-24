@@ -1,3 +1,4 @@
+import { ACCOUNT_DISABLED_TEXT } from "@agenteschat/adapters/machine-protocol";
 import type { BrainEvent, BrainTurn } from "./types";
 
 /**
@@ -35,6 +36,12 @@ const unsaid = (cause: string | undefined) => cause === undefined || cause === "
 export const modelUnavailable = (error: { message: string; cause?: string }) =>
   error.cause === "model_unavailable" || (unsaid(error.cause) && MODEL_UNAVAILABLE.test(error.message));
 
+/**
+ * The turn's session can't hold its work: the CLI compacted it and a file or a result filled it again (Claude Code's
+ * "Autocompact is thrashing: …"), or its prompt is over the model's window. Every later turn there ends the same way.
+ */
+export const contextFull = (message: string) => /\b(?:autocompact is thrashing|prompt is too long)\b/i.test(message);
+
 /** The CLI ended its turn without an answer and said nothing more. */
 export const emptyAnswer = (error: { message: string; cause?: string }) =>
   error.cause === "empty_answer" || (unsaid(error.cause) && EMPTY_END.test(error.message.trim()));
@@ -45,6 +52,8 @@ export const emptyAnswer = (error: { message: string; cause?: string }) =>
  */
 export function withFailureCause(event: BrainEvent): BrainEvent {
   if (event.type !== "error" || !unsaid(event.cause)) return event;
+  // An older runner's: its words say the provider holds or shut off the account.
+  if (ACCOUNT_DISABLED_TEXT.test(event.message)) return { ...event, cause: "account_disabled" };
   if (modelUnavailable(event)) return { ...event, cause: "model_unavailable" };
   if (emptyAnswer(event)) return { ...event, cause: "empty_answer" };
   return event;

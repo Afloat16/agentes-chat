@@ -212,7 +212,7 @@ describe("the prompt's rules", () => {
     const perTurn = ctx.system.slice(turnAt).map((b) => b.text.split("\n")[0]);
     expect(perTurn).toEqual([
       "# Now",
-      "The person's app language: pt-BR, Portuguese (Brazil). Still reply in the language they write in.",
+      "The person's app language: pt-BR, Portuguese (Brazil). Unless your instructions say which language to write in, still reply in the language they write in: the language of their message, which a word or two of another one in it (a product's name, a term, a status the app showed) doesn't change.",
       "# Where you are",
     ]);
   });
@@ -668,7 +668,7 @@ describe("a routine's background run", () => {
     const { text } = await routineRun();
     expect(text).toContain("# Where your report goes");
     expect(text).toContain("What was said there lately, so you know what people already know (read-only");
-    expect(text).toMatch(/- \d+ min ago, ana: O checkout caiu de novo\?/);
+    expect(text).toMatch(/- \d+ min ago, ana \(@ana\): O checkout caiu de novo\?/);
     expect(text).toMatch(/- \d+ min ago, you: Vou olhar os e-mails de suporte\./);
     expect(text).not.toContain("relatório interno");
   });

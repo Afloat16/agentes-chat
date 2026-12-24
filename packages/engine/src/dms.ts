@@ -1,18 +1,21 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, inArray, isNull, ne, schema, sql } from "@agenteschat/db";
 import type { Agent } from "./agents";
+import { answersAppSql } from "./app-answers";
 import { audienceError, canTalkTo, managesAgent, speakerOf } from "./audience";
 import { caches } from "./cache";
 import { wordsOf } from "./confidential";
+import { getChannelCached } from "./context";
 import { sha256 } from "./crypto";
-import { NotFoundError, ValidationError } from "./errors";
-import { publishChannelEvent, publishUserEvent } from "./events";
+import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import { publishChannelEvent, publishPlaceVisited, publishUserEvent } from "./events";
 import { followsThreadSql, threadReadAtSql } from "./follows";
 import { landedAfterSql } from "./message-place";
 import { type PreviewMeta, previewMediaKind, previewMeta, readableBody } from "./message-preview";
-import { quietNoticeSql } from "./notices";
+import { agentsTalkSql, quietNoticeSql } from "./notices";
 import { readConversationNotifications, resolveNotifications, unaskedGroup } from "./notifications";
-import { getMembership, requirePermission } from "./organizations";
+import { can, getMembership, type Membership, requirePermission } from "./organizations";
+import { isRightHand } from "./right-hand";
 import { accountInUse, closedRefusal } from "./standing";
 
 const { channels, channelMembers, channelReads, messages, agents, users, organizationMembers } = schema;
@@ -24,6 +27,43 @@ const keyOf = (participants: string[]) => [...new Set(participants)].sort().join
 /** The people a DM's key names (`u:` participants), none in a DM between agents. */
 export const dmPeople = (dmKey: string | null) =>
   (dmKey ?? "").split("|").flatMap((p) => (p.startsWith("u:") ? [p.slice(2)] : []));
+
+/**
+ * The refusal for a person whose roles lack `dm_agents` writing to an agent in a DM (ADR 0085 addendum of 2026-12-02),
+ * null when they may. Their right hand is never kept out, and agents still write to them (`openPersonAgentDm`).
+ */
+export function noDmRefusal(
+  membership: Pick<Membership, "permissions">,
+  agent: Pick<Agent, "id" | "name" | "builtin">,
+): ForbiddenError | null {
+  if (isRightHand(agent) || can(membership, "dm_agents")) return null;
+  return new ForbiddenError(
+    `Your roles don't include direct conversations with agents. Call ${agent.name} in a channel, where the team follows along.`,
+    "audience.no_dm",
+    { agentId: agent.id, agentName: agent.name },
+  );
+}
+
+/** `noDmRefusal` for a message a person writes in a channel: thrown in their DM with an agent, nothing elsewhere. */
+export async function requireDmWriter(
+  db: Executor,
+  orgId: string,
+  membership: Pick<Membership, "permissions">,
+  channel: { kind: string; dmKey: string | null },
+) {
+  if (channel.kind !== "dm" || can(membership, "dm_agents")) return;
+  const agentId = (channel.dmKey ?? "")
+    .split("|")
+    .find((p) => p.startsWith("a:"))
+    ?.slice(2);
+  if (!agentId) return;
+  const [agent] = await db
+    .select({ id: agents.id, name: agents.name, builtin: agents.builtin })
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), eq(agents.id, agentId)));
+  const refusal = agent && noDmRefusal(membership, agent);
+  if (refusal) throw refusal;
+}
 
 /** Of these people, the ones who are members of the workspace and not blocked. */
 async function presentPeople(db: Executor, orgId: string, userIds: string[]) {
@@ -112,6 +152,7 @@ export async function openDm(
   const membership = await requirePermission(db, actorId, orgId, "post");
   let other: string;
   let blockedAgent: Agent | null = null;
+  let noDm: ForbiddenError | null = null;
   if ("userId" in target) {
     if (target.userId === actorId) throw new ValidationError("Pick someone else");
     if (!(await getMembership(db, target.userId, orgId)))
@@ -127,6 +168,7 @@ export async function openDm(
     // private agent stays closed to who merely holds "Editar qualquer agente" (ADR 0085 addendum of 2026-11-17).
     if (!canTalkTo(agent, actorId, speakerOf(membership)) && !managesAgent(agent, actorId, membership))
       blockedAgent = agent;
+    noDm = noDmRefusal(membership, agent);
     other = `a:${target.agentId}`;
   }
   const dmKey = keyOf([`u:${actorId}`, other]);
@@ -146,6 +188,7 @@ export async function openDm(
   }
   // A new DM with an agent this person can't talk to isn't started (unless they manage agents); an old one stays readable.
   if (!found && blockedAgent) throw await audienceError(db, blockedAgent, actorId);
+  if (!found && noDm) throw noDm;
   if (found) await reopenDm(db, orgId, found);
   const created = found
     ? null
@@ -230,6 +273,15 @@ export async function openPersonAgentDm(db: Executor, orgId: string, userId: str
 /** The DM key of a conversation between a person and an agent. */
 export const personAgentDmKey = (userId: string, agentId: string) => keyOf([`u:${userId}`, `a:${agentId}`]);
 
+/** The DM two people have already, if any: never opened for them here. */
+export const peopleDmOf = (db: Executor, orgId: string, a: string, b: string) =>
+  db
+    .select({ id: channels.id, kind: channels.kind })
+    .from(channels)
+    .where(
+      and(eq(channels.orgId, orgId), eq(channels.dmKey, keyOf([`u:${a}`, `u:${b}`])), isNull(channels.archivedAt)),
+    );
+
 /** The DM key of a conversation between two agents (`ask_agent`, ADR 0034): no person in it. */
 export const agentDmKey = (a: string, b: string) => keyOf([`a:${a}`, `a:${b}`]);
 
@@ -239,10 +291,7 @@ export const isAgentOnlyDm = (channel: { kind: string; dmKey: string | null }) =
 
 /** The run's conversation is a DM between agents only (`isAgentOnlyDm`). */
 export async function inAgentOnlyDm(ctx: { db: Executor; orgId: string; channelId: string }) {
-  const [channel] = await ctx.db
-    .select({ kind: schema.channels.kind, dmKey: schema.channels.dmKey })
-    .from(schema.channels)
-    .where(and(eq(schema.channels.orgId, ctx.orgId), eq(schema.channels.id, ctx.channelId)));
+  const channel = await getChannelCached(ctx.db as Database, ctx.orgId, ctx.channelId);
   return Boolean(channel && isAgentOnlyDm(channel));
 }
 
@@ -293,6 +342,8 @@ export interface DmSummary {
   with: { type: "person" | "agent"; id: string; name: string; handle: string | null };
   lastMessage: {
     id: string;
+    /** The latest activity can be a reply, even when opening the DM leads to the main timeline. */
+    threadId?: string;
     body: string;
     /** What the app needs to show a server-written body in the reader's language; null for a plain message. */
     meta: PreviewMeta | null;
@@ -300,6 +351,8 @@ export interface DmSummary {
     mediaKind: "gif" | "sticker" | "voice" | null;
     createdAt: Date;
     authorType: string;
+    /** Written by the reader: the lists say "You:" before it. */
+    mine: boolean;
   } | null;
   unread: number;
   /** Where the unread starts: when I last read it; null when I never did. */
@@ -337,10 +390,12 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
     .select({
       channelId: messages.channelId,
       id: messages.id,
+      threadId: messages.threadId,
       body: messages.body,
       meta: messages.meta,
       createdAt: messages.createdAt,
       authorType: messages.authorType,
+      authorUserId: messages.authorUserId,
     })
     .from(messages)
     .where(
@@ -352,6 +407,7 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
         sql`not (${messages.authorType} = 'person' and ${messages.meta}->'routine' is not null)`,
         // Nor what only its agent reads, nor a receipt like a stopped task (ADR 0128).
         sql`not ${quietNoticeSql(sql`${messages.meta}`)}`,
+        sql`not ${agentsTalkSql(sql`${messages.meta}`)}`,
         // An agent's sticker or GIF after its own reply (ADR 0091) is part of that reply: the reply is the preview.
         sql`${messages.meta}->>'mediaAfter' is null`,
       ),
@@ -386,10 +442,12 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
       .select({
         channelId: newest.channelId,
         id: newest.id,
+        threadId: newest.threadId,
         body: newest.body,
         meta: newest.meta,
         createdAt: newest.createdAt,
         authorType: newest.authorType,
+        authorUserId: newest.authorUserId,
       })
       .from(sql`unnest(${`{${ids.join(",")}}`}::uuid[]) as dm(id)`)
       .crossJoinLateral(newest),
@@ -411,9 +469,10 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
           // (reading the thread clears it here too).
           sql`(${messages.threadId} is null or ((${actorId} = any(${messages.mentionedUserIds})
               or ${followsThreadSql(orgId, actorId, sql`${messages.threadId}`)})
-            and ${landedAfterSql(messages, threadReadAtSql(actorId, sql`${messages.threadId}`))}))`,
-          // Nor one more unread (ADR 0091): it is silent.
+            and ${landedAfterSql(messages, threadReadAtSql(orgId, actorId, sql`${messages.threadId}`))}))`,
+          // Nor one more unread (ADR 0091): it is silent, as what my own AI app asked for and reads is for me (ADR 0071).
           sql`${messages.meta}->>'mediaAfter' is null`,
+          sql`not ${answersAppSql(sql`${messages.meta}`, actorId)}`,
         ),
       )
       .groupBy(messages.channelId),
@@ -436,6 +495,7 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
           lastMessage: m
             ? {
                 id: m.id,
+                ...(m.threadId && { threadId: m.threadId }),
                 body: readableBody(
                   wordsOf(m.body, m.meta as Record<string, unknown> | null),
                   m.meta as Record<string, unknown> | null,
@@ -444,6 +504,7 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
                 mediaKind: previewMediaKind(m.body, m.meta as Record<string, unknown> | null),
                 createdAt: m.createdAt,
                 authorType: m.authorType,
+                mine: m.authorUserId === actorId,
               }
             : null,
           unread: unread.get(c.id) ?? 0,
@@ -460,9 +521,10 @@ export async function listDms(db: Database, actorId: string, orgId: string, only
 
 /**
  * Marks a channel (or DM) read up to now for me. In a DM between people the other one hears it
- * (`channel.read`): their app says "Visto" under the last message I read. An agent's answers there
+ * (`channel.read`): their app says "Visto" under the last message I read. An agent's answers outside its threads
  * (`agent_reply`) and what the right hand wrote there by itself are seen, so they leave the inbox and never push
- * (ADR 0071); what else was said to me there is read (`readConversationNotifications`).
+ * (ADR 0071); what else was said to me there is read (`readConversationNotifications`). An answer in a thread waits
+ * for that thread to be opened (`markThreadRead`): the conversation's own view doesn't show it.
  */
 export async function markChannelRead(
   db: Database,
@@ -485,13 +547,76 @@ export async function markChannelRead(
     .values({ orgId, channelId, userId: actorId, lastReadAt: at })
     .onConflictDoUpdate({ target: [channelReads.channelId, channelReads.userId], set: { lastReadAt: at } });
   // By place, not group key: a long work's end files its reply under `work_end:<id>`.
-  await resolveNotifications({ db, pubsub }, orgId, { place: { channelId }, userIds: [actorId], kind: "agent_reply" });
+  await resolveNotifications({ db, pubsub }, orgId, {
+    place: { channelId, threadId: null },
+    userIds: [actorId],
+    kind: "agent_reply",
+  });
   await resolveNotifications({ db, pubsub }, orgId, { groupKeyPrefix: unaskedGroup(channelId), userIds: [actorId] });
   await readConversationNotifications({ db, pubsub }, orgId, actorId, { channelId }, at);
   const read = { type: "channel.read" as const, channelId, userId: actorId, lastReadAt: at.toISOString() };
   if (member.kind === "dm") await publishChannelEvent(pubsub, read);
   // My other devices: the conversation stops looking unread there too.
   await publishUserEvent(pubsub, orgId, actorId, read);
+  await publishPlaceVisited(pubsub, orgId, actorId, { channelId, threadId: null, at });
+}
+
+/**
+ * "Mark as unread": my read of a channel (or DM) moves back to just before its newest message someone else wrote, so
+ * that message, and whatever landed after it, counts as unread again. With no such message nothing changes (false).
+ * My other devices hear `channel.read` with the new mark. The others in a DM hear nothing and keep their "Visto": how
+ * far I had read stays (`seenAt`, which `dmReads` says), as a read receipt is never taken back.
+ */
+export async function markChannelUnread(
+  db: Database,
+  actorId: string,
+  orgId: string,
+  channelId: string,
+  pubsub?: PubSub,
+): Promise<boolean> {
+  const [member] = await db
+    .select({ id: channelMembers.id })
+    .from(channelMembers)
+    .where(
+      and(eq(channelMembers.orgId, orgId), eq(channelMembers.channelId, channelId), eq(channelMembers.userId, actorId)),
+    );
+  if (!member) throw new NotFoundError("Channel not found");
+  // A message the unread counts count (`listChannels`, `listDms`): on the timeline, not mine, no notice, no media after,
+  // no answer to my own AI app.
+  const [newest] = await db
+    .select({ createdAt: messages.createdAt })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, orgId),
+        eq(messages.channelId, channelId),
+        isNull(messages.threadId),
+        isNull(messages.deletedAt),
+        sql`(${messages.authorUserId} is null or ${messages.authorUserId} <> ${actorId})`,
+        sql`not ${quietNoticeSql(sql`${messages.meta}`)}`,
+        sql`${messages.meta}->>'mediaAfter' is null`,
+        sql`not ${answersAppSql(sql`${messages.meta}`, actorId)}`,
+      ),
+    )
+    .orderBy(desc(messages.createdAt))
+    .limit(1);
+  if (!newest) return false;
+  // Read back cut to milliseconds (Postgres keeps microseconds): a millisecond before it still lies before it.
+  const at = new Date(newest.createdAt.getTime() - 1);
+  await db
+    .insert(channelReads)
+    .values({ orgId, channelId, userId: actorId, lastReadAt: at })
+    .onConflictDoUpdate({
+      target: [channelReads.channelId, channelReads.userId],
+      set: { lastReadAt: at, seenAt: sql`greatest(${channelReads.seenAt}, ${channelReads.lastReadAt})` },
+    });
+  await publishUserEvent(pubsub, orgId, actorId, {
+    type: "channel.read",
+    channelId,
+    userId: actorId,
+    lastReadAt: at.toISOString(),
+  });
+  return true;
 }
 
 /**
@@ -543,10 +668,13 @@ export async function dmReads(
   if (!member) throw new NotFoundError("Channel not found");
   if (member.kind !== "dm") return [];
   const rows = await db
-    .select({ userId: channelReads.userId, lastReadAt: channelReads.lastReadAt })
+    .select({ userId: channelReads.userId, lastReadAt: channelReads.lastReadAt, seenAt: channelReads.seenAt })
     .from(channelReads)
     .where(and(eq(channelReads.orgId, orgId), eq(channelReads.channelId, channelId), ne(channelReads.userId, actorId)));
-  return rows.map((r) => ({ userId: r.userId, lastReadAt: r.lastReadAt.toISOString() }));
+  return rows.map((r) => ({
+    userId: r.userId,
+    lastReadAt: (r.seenAt && r.seenAt > r.lastReadAt ? r.seenAt : r.lastReadAt).toISOString(),
+  }));
 }
 
 /** The agents of a DM other than the author (who answers without a mention). */

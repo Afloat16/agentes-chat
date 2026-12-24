@@ -14,6 +14,7 @@ import {
   postPersonMessage,
   removeMember,
   runRoutineNow,
+  type ToolContext,
   toolPolicy,
   updateAgent,
 } from "../src";
@@ -86,7 +87,12 @@ test("a member's request goes to the agent's owner, never back to the member, an
   expect(mine?.tool).toBe("request_approval");
   expect(mine?.title).toBe("Query last month's sales");
   expect(mine?.canDecide).toBe(false);
-  expect(mine?.approvers).toEqual({ label: f.owner.name, requestedByUserId: bia.id, requesterDecides: false });
+  expect(mine?.approvers).toEqual({
+    label: f.owner.name,
+    requestedByUserId: bia.id,
+    requesterDecides: false,
+    askerOnly: false,
+  });
   const [row] = await f.db.select().from(schema.approvals);
   if (!row) throw new Error("no approval");
   expect(await approverIds(f.db, row)).toEqual([f.owner.id]);
@@ -130,6 +136,8 @@ test("a role named in the request decides it; a refusal says who refused", async
   await drainOutbox(f.db, f.handlers);
   expect(results.at(-1)).toContain("carla refused this action");
   expect(results.at(-1)).toContain("not this quarter");
+  const [run] = await f.db.select().from(schema.agentRuns);
+  expect(run?.transcript).toMatchObject({ refusedToolIds: [row.toolUseId] });
 });
 
 test("the people a request names see its inbox item, and the agent's owner it no longer asks doesn't", async () => {
@@ -148,7 +156,12 @@ test("an approver by role may decide their own request, and it says so", async (
   await ask(carla.id);
   const [view] = await listApprovals(f.db, carla.id, f.org.id, { status: "pending" });
   expect(view?.canDecide).toBe(true);
-  expect(view?.approvers).toEqual({ label: "Diretoria", requestedByUserId: carla.id, requesterDecides: true });
+  expect(view?.approvers).toEqual({
+    label: "Diretoria",
+    requestedByUserId: carla.id,
+    requesterDecides: true,
+    askerOnly: false,
+  });
   await decideApproval({ db: f.db, pubsub: f.pubsub }, carla.id, f.org.id, view?.id ?? "", { decision: "approve" });
 });
 
@@ -202,11 +215,57 @@ test("a routine's request is its creator's: they never approve it", async () => 
   expect(await approverIds(f.db, row)).toEqual([f.owner.id]);
 });
 
-test("at most 5 requests an hour per agent: the next one is refused and asks nobody", async () => {
-  const { bia, results } = await memberAsks();
-  for (let i = 0; i < 6; i++) await ask(bia.id);
-  expect(await f.db.select().from(schema.approvals)).toHaveLength(5);
-  expect(results.at(-1)).toContain("Too many approval requests in the last hour");
+test("no hourly cap: every different request gets its card; an identical one still waiting folds into it", async () => {
+  const results: string[] = [];
+  f = await setup({
+    toolSources: [createApprovalRequestToolSource()],
+    reply: (req: ModelRequest) => {
+      const last = JSON.stringify(req.messages.at(-1)?.content);
+      if (last.includes("tool_result")) {
+        results.push(last);
+        return { chunks: ["Ok."] };
+      }
+      const refund = /refund (\w+)/.exec(last)?.[1];
+      if (!refund) return { chunks: ["Feito."] };
+      const input = { why: WHY, summary: `Refund order ${refund}`, details: `Refund order ${refund} in full` };
+      return { chunks: [], toolUses: [{ name: "request_approval", input }] };
+    },
+  });
+  const bia = await addMember(f.db, f.org.id, "member", "bia");
+  await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bia.id });
+  const asks = async (order: string) => {
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, bia.id, f.org.id, f.general.id, {
+      body: `@dev refund ${order}`,
+    });
+    await drainOutbox(f.db, f.handlers);
+  };
+  for (let i = 1; i <= 8; i++) await asks(`A${i}`);
+  expect(await f.db.select().from(schema.approvals)).toHaveLength(8);
+  expect(results.join()).not.toContain("Too many");
+
+  await asks("A1");
+  expect(await f.db.select().from(schema.approvals)).toHaveLength(8);
+  expect(results.at(-1)).toContain("This same request already waits for a decision on its card");
+
+  // A retried job asks again from its own run: no fold, so the gateway finds its first request.
+  const [waiting] = await f.db.select().from(schema.approvals).where(eq(schema.approvals.title, "Refund order A2"));
+  if (!waiting?.runId) throw new Error("no approval");
+  const [tool] = await createApprovalRequestToolSource().tools({} as ToolContext);
+  const again = (runId: string) =>
+    tool?.approvers?.(
+      waiting.params,
+      { db: f.db, orgId: f.org.id, agentId: waiting.agentId, runId } as ToolContext,
+      null,
+    );
+  expect((await again(waiting.runId))?.ok).toBe(true);
+  expect((await again(crypto.randomUUID()))?.ok).toBe(false);
+
+  const [first] = await f.db.select().from(schema.approvals).where(eq(schema.approvals.title, "Refund order A1"));
+  if (!first) throw new Error("no approval");
+  await decideApproval({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, first.id, { decision: "refuse" });
+  await drainOutbox(f.db, f.handlers);
+  await asks("A1");
+  expect(await f.db.select().from(schema.approvals)).toHaveLength(9);
 });
 
 test("an agent handed to a new owner: they decide its waiting approvals and get the inbox item; the old owner no longer", async () => {
@@ -248,4 +307,66 @@ test("a member removed: whoever inherits their agents decides its waiting approv
   await removeMember(f.db, f.owner.id, f.org.id, bia.id, { pubsub: f.pubsub });
   const [moved] = await f.db.select().from(schema.approvals);
   expect(moved?.ownerUserId).toBe(f.owner.id);
+});
+
+/** "Nunca perguntar": an approval only those who decide the agent's approvals would give is done, with a receipt. */
+async function neverAsks(extra: Record<string, unknown> = {}) {
+  const setup = await memberAsks(extra);
+  await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { approvalsLevel: "never" });
+  return setup;
+}
+
+test("an agent that never asks does at once what its rules send to its owner, with a receipt for them", async () => {
+  const { results } = await neverAsks({ people: [f.owner.name] });
+  await ask(f.owner.id);
+  expect(await runStatus()).toBe("done");
+  expect(await f.db.select().from(schema.approvals)).toHaveLength(0);
+  expect(results.at(-1)).toContain("No card");
+  expect(results.at(-1)).toContain("select sum(total) from sales");
+  const [receipt] = await f.db.select().from(schema.agentActions);
+  expect(receipt?.kind).toBe("approval.unasked");
+  expect(receipt?.params).toEqual({ summary: "Query last month's sales", people: [f.owner.id] });
+  expect(receipt?.messageId).toBeTruthy();
+});
+
+test("nobody named asks the owner: done at once too", async () => {
+  await neverAsks();
+  await ask(f.owner.id);
+  expect(await runStatus()).toBe("done");
+  const [receipt] = await f.db.select().from(schema.agentActions);
+  expect(receipt?.params).toEqual({ summary: "Query last month's sales", people: [f.owner.id] });
+});
+
+test("a role, or someone who doesn't decide its approvals, still gets the card at never", async () => {
+  const { bia } = await neverAsks({ role: "diretoria" });
+  await ask(bia.id);
+  expect(await runStatus()).toBe("waiting_approval");
+  expect(await f.db.select().from(schema.agentActions)).toHaveLength(0);
+});
+
+test("a named member who doesn't decide the agent's approvals gets the card at never", async () => {
+  const { bia } = await neverAsks({ people: ["carla"] });
+  await ask(bia.id);
+  expect(await runStatus()).toBe("waiting_approval");
+});
+
+test("Ask me next time: the owner's own choice brings the card back", async () => {
+  await neverAsks();
+  await f.db
+    .update(schema.organizationMembers)
+    .set({ chatPrefs: { approvalCards: true } })
+    .where(eq(schema.organizationMembers.userId, f.owner.id));
+  await ask(f.owner.id);
+  expect(await runStatus()).toBe("waiting_approval");
+});
+
+test("an agent with no owner, asked by a member who doesn't decide it: nobody would be asked, so the card opens", async () => {
+  const { bia } = await neverAsks();
+  await f.db
+    .update(schema.agents)
+    .set({ ownerUserId: null, ownerRoleId: null })
+    .where(eq(schema.agents.id, f.agent.id));
+  await ask(bia.id);
+  expect(await runStatus()).toBe("waiting_approval");
+  expect(await f.db.select().from(schema.agentActions)).toHaveLength(0);
 });

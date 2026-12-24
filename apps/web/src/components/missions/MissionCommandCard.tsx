@@ -7,7 +7,7 @@ import { Button, Checkbox, Chip, DetailsDialog, DetailsSection, Icon, Skeleton, 
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
-import { AgentSpinner } from "@/components/AgentAvatar";
+import { WorkingFace } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useReveal } from "@/hooks/useReveal";
@@ -37,7 +37,7 @@ export function MissionCommandCard({ command: meta }: { command: MissionCommandM
   const c = commands.data?.commands.find((x) => x.id === meta.id);
   if (!m || !c) {
     return mission.isPending || commands.isPending ? (
-      <div className="mi-card mi-cmd" aria-hidden="true">
+      <div className="mi-card ac-msgcard mi-cmd" aria-hidden="true">
         <Skeleton width="60%" height={18} />
       </div>
     ) : null;
@@ -48,7 +48,7 @@ export function MissionCommandCard({ command: meta }: { command: MissionCommandM
   const by = c.decidedBy ? (dir.memberById.get(c.decidedBy)?.name ?? t("missions.someone")) : "";
   const time = c.decidedAt ? formatTime(i18n.language, c.decidedAt) : "";
   return (
-    <section className="mi-card mi-cmd" aria-label={t("missions.command.label", { executor: who })}>
+    <section className="mi-card ac-msgcard mi-cmd" aria-label={t("missions.command.label", { executor: who })}>
       <div className="mi-tags">
         <Chip icon="code">{t("missions.command.cap", { executor: who })}</Chip>
         {c.state !== "pending" && (
@@ -210,7 +210,7 @@ export function BlockedCommands({
   if (released) {
     return (
       <span className="mi-cmd-blocked" role="status">
-        {released.delivered ? <AgentSpinner agentId={m?.agentId} /> : <Icon name="check" size={14} />}
+        {released.delivered ? <WorkingFace agentId={m?.agentId} /> : <Icon name="check" size={14} />}
         <span>
           {released.delivered
             ? t("missions.command.releasedResuming", { count: released.count })

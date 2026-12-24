@@ -8,8 +8,12 @@ import {
   LAG_PROBE_MS,
   lagStats,
   RETURN_WINDOW_MS,
+  SAMPLES_REPORT_MS,
+  STARTUP_WINDOW_MS,
   SUSPENDED_MS,
+  sampleVital,
   type VitalsHost,
+  type VitalsReport,
 } from "../src/lib/vitals";
 
 afterEach(() => {
@@ -97,6 +101,62 @@ test("a cold start reports once the app is in use with its rows; each return fro
   to("front");
   pass(RETURN_WINDOW_MS);
   expect(sent).toHaveLength(2);
+});
+
+test("a phone's launch phases go once, with its first report, once its first seconds are over; its cold start ends as the splash begins to leave", async () => {
+  jest.useFakeTimers();
+  const phases = { bundleStartMs: 120, readyMs: 800, snapshotHit: true, requestsFirst5s: 4 };
+  let asked = 0;
+  const { host, to, pass } = fakeHost({
+    platform: "ios",
+    startup: () => {
+      asked++;
+      return phases;
+    },
+  });
+  const sent: VitalsReport[] = [];
+  const api = { system: { reportVitals: async (r: VitalsReport) => void sent.push(r) } } as unknown as ApiClient;
+  const vitals = createVitals(host);
+  const qc = new QueryClient();
+  const stop = vitals.start(api, qc);
+  pass(1000);
+  // The splash begins to leave: the app is in view. Its exit takes a moment more, which the cold start leaves out.
+  vitals.markInView();
+  pass(200);
+  vitals.markLaunchedAt();
+  vitals.markFirstRows();
+  pass(1000);
+  // In use with its rows, but within the launch's window: its requests aren't all counted yet.
+  expect(sent).toEqual([]);
+  pass(STARTUP_WINDOW_MS);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ platform: "ios", coldStartMs: 1000, firstRowsMs: 1200, startup: phases });
+  expect(asked).toBe(1);
+  // A return to the app reports its reads, never the launch again.
+  to("away");
+  to("front");
+  await qc.fetchQuery({ queryKey: ["after"], queryFn: async () => 1 });
+  pass(RETURN_WINDOW_MS);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.startup).toBeUndefined();
+  expect(asked).toBe(1);
+  stop();
+});
+
+test("without a splash the cold start ends at the first screen, and nothing waits for a launch window", () => {
+  jest.useFakeTimers();
+  const { host, pass } = fakeHost();
+  const { sent, api } = sink();
+  const vitals = createVitals(host);
+  const stop = vitals.start(api, new QueryClient());
+  pass(700);
+  vitals.markLaunchedAt();
+  vitals.markFirstRows();
+  pass(1000);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ coldStartMs: 700 });
+  expect((sent[0] as VitalsReport).startup).toBeUndefined();
+  stop();
 });
 
 test("the stall probe runs only in front: a late turn is the thread's lag, a hidden stretch none", () => {
@@ -215,4 +275,34 @@ test("an app with no opening to tell drops the page's own: `undefined` from the 
   expect(sent[0]).toMatchObject({ platform: "windows", firstRowsMs: 1200, webviewBytes: 1 });
   expect(sent[0]?.coldStartMs).toBeUndefined();
   stop();
+});
+
+test("what happens many times goes as it came: with the next report, or every few minutes while some wait", () => {
+  jest.useFakeTimers();
+  const { host, pass } = fakeHost();
+  const { sent, api } = sink();
+  const vitals = createVitals(host);
+  // Before the app reports there is nowhere to keep them.
+  sampleVital("chatOpenMs", 999);
+  const stop = vitals.start(api, new QueryClient());
+  vitals.markLaunchedAt();
+  vitals.markFirstRows();
+  sampleVital("chatOpenMs", 84.4);
+  sampleVital("chatOpenMs", 610);
+  sampleVital("historyPageMs", Number.NaN);
+  pass(1000);
+  expect(sent[0]).toMatchObject({ chatOpenMs: [84, 610] });
+  expect(sent[0]).not.toHaveProperty("historyPageMs");
+  // Nothing waits: no report goes on its own.
+  pass(SAMPLES_REPORT_MS);
+  expect(sent).toHaveLength(1);
+  for (let i = 0; i < 60; i++) sampleVital("mediaFirstPaintMs", i);
+  pass(SAMPLES_REPORT_MS);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.mediaFirstPaintMs).toHaveLength(50);
+  // Stopped: nothing is kept.
+  stop();
+  sampleVital("chatOpenMs", 5);
+  pass(SAMPLES_REPORT_MS);
+  expect(sent).toHaveLength(2);
 });

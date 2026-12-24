@@ -6,7 +6,7 @@ setupDom();
 /**
  * TODO(new-event): these tests made `bun test` abort (exit 134, core dumped)
  * in CI right after the calendar proposal test: the "Novo evento" dialog with
- * the new DatePicker / TimeSelect / PeoplePicker, and the DatePicker and
+ * the new DatePicker / TimeSelect / ChipField, and the DatePicker and
  * TimeSelect interaction tests. They are skipped in the main suite; a
  * separate CI step runs this file alone with RUN_NEW_EVENT=1 and a 20 s
  * timeout, and a failure there fails CI. Bring them back into
@@ -14,15 +14,19 @@ setupDom();
  * without aborting.
  */
 
-import { toYmd } from "@agenteschat/client/lib/format";
+import { HOUR_PX, startOfWeek } from "@agenteschat/client/lib/calendar";
 import { DatePicker, Field, TimeSelect } from "@agenteschat/ui";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { useState } from "react";
-import { mondayOf } from "@/pages/CalendarPage";
-import { createFakeApi, ORG_ID, seedState } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { ADA_ID, createFakeApi, ENG_ID, type FakeState, LODI_ID, ORG_ID, seedState, withRightHand } from "./fake-api";
+import { fakeVoiceCalls } from "./fakes/calls";
+import { openMore, renderApp, screen, settle } from "./render";
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  // The view a person left is kept.
+  localStorage.clear();
+});
 
 const body = () => within(document.body);
 const click = (el: Element) => act(async () => fireEvent.click(el));
@@ -150,66 +154,229 @@ describe("TimeSelect (interaction)", () => {
   );
 });
 
+const ME = { type: "person", id: "u-walter" };
+const form = (name = "Novo evento") => within(screen().getByRole("dialog", { name }));
+/** The days, times and repeat, folded under the words that say them. */
+const openWhen = async (dialog: ReturnType<typeof form>) => {
+  await click(dialog.getByRole("button", { expanded: false, name: /\d\d:\d\d às \d\d:\d\d/ }));
+  await settle(2);
+};
+const create = async (state: FakeState = seedState()) => {
+  await go("calendar", createFakeApi(state));
+  await click(screen().getByRole("button", { name: "Criar" }));
+  await settle(4);
+  return { dialog: form(), state };
+};
+const created = (state: FakeState) =>
+  state.calls.find((c) => c.method === "calendar.create")?.args.at(-1) as Record<string, unknown>;
+
 describe("Calendário > Novo evento", () => {
   test.skipIf(!process.env.RUN_NEW_EVENT)(
-    "week navigation and Novo evento",
+    "a name and Salvar are enough; when it is unfolds under its own words",
     async () => {
-      await go("calendar");
-      const label = () => document.querySelector(".ac-pagehead__meta")?.textContent;
-      // The week grid only: Próximos lists this week's daily until it ends, whatever week is shown.
-      const daily = () =>
-        within(screen().getByRole("region", { name: "Grade do calendário" })).queryByRole("button", {
-          name: /^Daily de produto/,
-        });
-      const now = label();
-      expect(daily()).not.toBeNull();
-      await click(screen().getByRole("button", { name: "Próxima semana" }));
-      await settle(4);
-      expect(label()).not.toBe(now);
-      expect(daily()).toBeNull();
-      await click(screen().getByRole("button", { name: "Hoje" }));
-      await settle(4);
-      expect(label()).toBe(now);
+      const { dialog, state } = await create();
+      expect(document.activeElement).toBe(dialog.getByLabelText("Título"));
+      const save = () => dialog.getByRole("button", { name: "Salvar" }) as HTMLButtonElement;
+      expect(save().disabled).toBe(true);
+      await type(dialog.getByLabelText("Título"), "Planejamento da sprint");
+      expect(save().disabled).toBe(false);
 
-      await click(screen().getByRole("button", { name: "Novo evento" }));
-      const dialog = screen().getByRole("dialog", { name: "Novo evento" });
-      await type(within(dialog).getByLabelText("Título"), "Planejamento da sprint");
-      // Our time select: type and confirm with Enter (no native time input).
+      expect(dialog.queryByRole("combobox", { name: "Fim" })).toBeNull();
+      await openWhen(dialog);
+      expect(document.querySelector('input[type="time"], input[type="date"], select')).toBeNull();
       const setTime = async (name: string, value: string) => {
-        const box = within(dialog).getByRole("combobox", { name });
+        const box = dialog.getByRole("combobox", { name });
         await type(box, value);
-        await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
+        await key(box, "Enter");
       };
-      expect(dialog.querySelector('input[type="time"], input[type="date"], select')).toBeNull();
-      await setTime("Fim", "9");
-      expect((within(dialog).getByRole("combobox", { name: "Fim" }) as HTMLInputElement).value).toBe("09:00");
-      expect(dialog.textContent).toContain("O fim precisa ser depois do início.");
-      expect(within(dialog).getByRole("button", { name: "Criar evento" }).hasAttribute("disabled")).toBe(true);
       await setTime("Início", "1400");
+      await setTime("Fim", "9");
+      expect(dialog.getByText("O fim precisa ser depois do início.")).toBeTruthy();
+      expect(save().disabled).toBe(true);
       await setTime("Fim", "15h");
-      // Our date picker: a month grid in a popover.
-      const tuesday = new Date(mondayOf(new Date()).getTime() + 86_400_000 + 3_600_000);
+      const tuesday = new Date(startOfWeek(new Date()).getTime() + 86_400_000 + 3_600_000);
       const dayName = new Intl.DateTimeFormat("pt-BR", { dateStyle: "full" }).format(tuesday);
-      await click(within(dialog).getByRole("button", { name: "Data de início" }));
+      await click(dialog.getByRole("button", { name: "Data de início" }));
       const picker = screen().getByRole("dialog", { name: "Escolher data" });
       await click(within(picker).getByRole("button", { name: dayName }));
       await settle(2);
       expect(picker.isConnected).toBe(false);
-      // Participants: what agents taking part get is the label's ⓘ, which also describes the search.
-      const about = within(dialog).getByRole("button", { name: "Sobre Participantes" });
-      const hint = document.getElementById(about.getAttribute("aria-describedby") ?? "");
-      expect(hint?.textContent).toBe("Agentes participantes recebem a pauta e podem preparar um resumo antes.");
-      expect(
-        within(dialog).getByRole("searchbox", { name: "Buscar pessoas e agentes" }).getAttribute("aria-describedby"),
-      ).toBe(hint?.id ?? null);
-      // Picked ones become tokens above the search.
-      await click(within(dialog).getByRole("checkbox", { name: /Ada/ }));
-      expect(within(dialog).getByRole("button", { name: "Remover Ada" })).toBeTruthy();
-      await click(within(dialog).getByRole("button", { name: "Criar evento" }));
+
+      // Guests stay compact until someone searches. Enter picks a match without submitting the form.
+      const guests = dialog.getByRole("combobox", { name: "Participantes" });
+      expect(body().queryByRole("listbox", { name: "Buscar pessoas e agentes" })).toBeNull();
+      await type(guests, "Ada");
+      expect(body().getByRole("option", { name: /Ada/ })).toBeTruthy();
+      await key(guests, "Enter");
+      await key(guests, "Escape");
+      expect(dialog.getByRole("button", { name: "Remover Ada" })).toBeTruthy();
+      await click(save());
       await settle(5);
-      const col = document.querySelector(`[data-day="${toYmd(tuesday)}"]`) as HTMLElement;
-      expect(within(col).getByRole("button", { name: "Planejamento da sprint, 14:00–15:00" })).toBeTruthy();
-      // A hang (focus or render loop) fails fast instead of taking the run down.
+      expect(screen().queryByRole("dialog", { name: "Novo evento" })).toBeNull();
+      const [y, m, d] = [tuesday.getFullYear(), tuesday.getMonth(), tuesday.getDate()];
+      expect(created(state)).toMatchObject({
+        title: "Planejamento da sprint",
+        start: new Date(y, m, d, 14).toISOString(),
+        end: new Date(y, m, d, 15).toISOString(),
+        participants: [ME, { type: "agent", id: ADA_ID }],
+      });
+    },
+    20_000,
+  );
+
+  test.skipIf(!process.env.RUN_NEW_EVENT)(
+    "held as a call in a channel, or by a pasted meeting link Lodi is sent to",
+    async () => {
+      const state = seedState();
+      withRightHand(state);
+      state.voiceCalls = fakeVoiceCalls({ meetings: {} });
+      const { dialog } = await create(state);
+      await type(dialog.getByLabelText("Título"), "Com o cliente");
+      await click(dialog.getByRole("combobox", { name: "Chamada em um canal" }));
+      await click(body().getByRole("option", { name: /^eng/ }));
+      expect(dialog.getByText("Chamada em #eng")).toBeTruthy();
+      expect(dialog.queryByLabelText("Local ou link")).toBeNull();
+      expect(dialog.queryByRole("switch", { name: "Lodi entra" })).toBeNull();
+      await click(dialog.getByRole("button", { name: "Tirar a chamada" }));
+
+      await type(dialog.getByLabelText("Local ou link"), "https://meet.google.com/abc-defg-hij");
+      await settle(3);
+      expect(dialog.getByLabelText("Local ou link, Google Meet")).toBeTruthy();
+      expect(dialog.queryByRole("combobox", { name: "Chamada em um canal" })).toBeNull();
+      await click(dialog.getByRole("switch", { name: "Lodi entra" }));
+      await click(dialog.getByRole("button", { name: "Salvar" }));
+      await settle(5);
+      expect(created(state)).toMatchObject({
+        location: "https://meet.google.com/abc-defg-hij",
+        participants: [ME, { type: "agent", id: LODI_ID }],
+      });
+      expect(created(state).call).toBeFalsy();
+    },
+    20_000,
+  );
+
+  test.skipIf(!process.env.RUN_NEW_EVENT)(
+    "a call picked is saved as one, in its channel",
+    async () => {
+      const state = seedState();
+      state.voiceCalls = fakeVoiceCalls();
+      const { dialog } = await create(state);
+      await type(dialog.getByLabelText("Título"), "Daily");
+      await click(dialog.getByRole("combobox", { name: "Chamada em um canal" }));
+      await click(body().getByRole("option", { name: /^eng/ }));
+      await click(dialog.getByRole("button", { name: "Salvar" }));
+      await settle(5);
+      expect(created(state)).toMatchObject({ call: true, channelId: ENG_ID });
+    },
+    20_000,
+  );
+
+  test.skipIf(!process.env.RUN_NEW_EVENT)(
+    "a server without calls: a place or a link, and neither a call nor Lodi to offer",
+    async () => {
+      const { dialog } = await create();
+      expect(dialog.queryByRole("combobox", { name: "Chamada em um canal" })).toBeNull();
+      await type(dialog.getByLabelText("Local ou link"), "https://meet.google.com/abc-defg-hij");
+      await settle(3);
+      expect(dialog.queryByRole("switch")).toBeNull();
+    },
+    20_000,
+  );
+});
+
+describe("Calendário > Editar evento", () => {
+  const edit = async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    const event = await api.calendar.create(ORG_ID, {
+      title: "Conferência de entregas",
+      start: "2026-12-01T12:30:00Z",
+      end: "2026-12-01T13:00:00Z",
+      timezone: "America/Sao_Paulo",
+      recurrence: "none",
+      rule: { freq: "daily", times: ["09:30"], timezone: "America/Sao_Paulo", start: "2026-12-01" },
+      participants: [
+        { type: "person", id: "u-walter" },
+        { type: "agent", id: ADA_ID },
+      ],
+    });
+    await go("calendar?day=2026-12-15", api);
+    await click((await screen().findAllByText("Conferência de entregas"))[0] as HTMLElement);
+    await settle(2);
+    const menu = await openMore(screen().getByRole("region", { name: "Conferência de entregas" }));
+    await click(menu.getByRole("menuitem", { name: "Editar" }));
+    await settle(3);
+    return { dialog: form("Editar evento"), state, event };
+  };
+
+  test.skipIf(!process.env.RUN_NEW_EVENT)(
+    "custom rules are staged, can be cancelled, and cannot be applied to a detached occurrence",
+    async () => {
+      const { dialog, state, event } = await edit();
+      await openWhen(dialog);
+      const repeat = () => dialog.getByRole("button", { name: /^Repetição,/ });
+      expect(repeat().textContent).toContain("Todos os dias");
+      expect(dialog.queryByLabelText("Intervalo")).toBeNull();
+      const customize = async () => {
+        await key(repeat(), "Enter");
+        await settle(2);
+        expect(body().getByRole("menuitemradio", { name: "Todos os dias" }).getAttribute("aria-checked")).toBe("true");
+        await click(body().getByRole("menuitem", { name: "Repetição personalizada" }));
+        await settle(3);
+        const custom = within(body().getByRole("dialog", { name: "Repetição personalizada" }));
+        expect(custom.queryByRole("button", { name: "Começa em" })).toBeNull();
+        expect(custom.queryByLabelText("Fuso horário")).toBeNull();
+        await click(custom.getByRole("radio", { name: "Semanal" }));
+        await type(custom.getByLabelText("Intervalo"), "2");
+        return custom;
+      };
+      const first = await customize();
+      await click(first.getByRole("button", { name: "Cancelar" }));
+      await settle(3);
+      expect(repeat().textContent).toContain("Todos os dias");
+      const second = await customize();
+      await click(second.getByRole("radio", { name: "Após" }));
+      await click(second.getByRole("button", { name: "Aplicar repetição" }));
+      await settle(3);
+      expect(repeat().textContent).toContain("A cada 2 semanas");
+      await click(dialog.getByRole("button", { name: "Salvar" }));
+      await settle(2);
+      const scope = within(body().getByRole("dialog", { name: "Alterar evento recorrente" }));
+      expect(scope.queryByRole("button", { name: "Só este" })).toBeNull();
+      await click(scope.getByRole("button", { name: "Este e os próximos" }));
+      await settle(5);
+      expect(state.calls.find((c) => c.method === "calendar.update")?.args).toEqual([
+        event.id,
+        { rule: expect.objectContaining({ freq: "weekly", interval: 2, byWeekday: ["TU"], count: 10 }) },
+        { scope: "following", occurrenceStart: "2026-12-15T12:30:00.000Z" },
+      ]);
+    },
+    20_000,
+  );
+
+  test.skipIf(!process.env.RUN_NEW_EVENT)(
+    "revealing optional fields and removing a guest edits just this occurrence without moving it",
+    async () => {
+      const { dialog, state, event } = await edit();
+      expect(dialog.queryByLabelText("Descrição")).toBeNull();
+      await type(dialog.getByLabelText("Local ou link"), "Sala 1");
+      await click(dialog.getByRole("button", { name: "Adicionar descrição" }));
+      expect(document.activeElement).toBe(dialog.getByLabelText("Descrição"));
+      await type(dialog.getByLabelText("Descrição"), "Conferir o cronograma");
+      await click(dialog.getByRole("button", { name: "Remover Ada" }));
+      await click(dialog.getByRole("button", { name: "Salvar" }));
+      await settle(2);
+      await click(body().getByRole("button", { name: "Só este" }));
+      await settle(5);
+      expect(state.calls.find((c) => c.method === "calendar.update")?.args).toEqual([
+        event.id,
+        {
+          location: "Sala 1",
+          description: "Conferir o cronograma",
+          participants: [{ type: "person", id: "u-walter" }],
+        },
+        { scope: "this", occurrenceStart: "2026-12-15T12:30:00.000Z" },
+      ]);
     },
     20_000,
   );
@@ -225,42 +392,42 @@ describe("RecurrencePicker (interaction)", () => {
       const i18n = createI18n("pt-BR");
       const t = i18n.t.bind(i18n) as unknown as Parameters<typeof ruleSentence>[0];
       type Rule = Parameters<typeof ruleSentence>[2];
+      let selected: Rule = {
+        freq: "weekly",
+        interval: 1,
+        byWeekday: ["MO"],
+        times: ["09:00"],
+        timezone: "America/Sao_Paulo",
+        start: "2026-10-12",
+      };
       function Harness() {
-        const [rule, setRule] = useState<Rule>({
-          freq: "weekly",
-          interval: 1,
-          byWeekday: ["MO"],
-          times: ["09:00"],
-          timezone: "America/Sao_Paulo",
-          start: "2026-10-12",
-        });
+        const [rule, setRule] = useState<Rule>(selected);
         return (
-          <>
-            <RecurrencePicker
-              value={rule}
-              onChange={setRule}
-              labels={recurrenceLabels(t, "pt-BR", rule)}
-              locale="pt-BR"
-              summary={ruleSentence(t, "pt-BR", rule, new Date(2026, 9, 15))}
-            />
-            <output>{JSON.stringify(rule)}</output>
-          </>
+          <RecurrencePicker
+            value={rule}
+            onChange={(next) => {
+              selected = next;
+              setRule(next);
+            }}
+            labels={recurrenceLabels(t, "pt-BR", rule)}
+            locale="pt-BR"
+            summary={ruleSentence(t, "pt-BR", rule, new Date(2026, 9, 15))}
+          />
         );
       }
       render(<Harness />);
-      const out = () => JSON.parse(document.querySelector("output")?.textContent ?? "{}");
       await click(body().getByRole("button", { name: "quarta-feira" }));
-      expect(out().byWeekday).toEqual(["MO", "WE"]);
+      expect(selected.byWeekday).toEqual(["MO", "WE"]);
       await type(body().getByLabelText("Intervalo"), "2");
       expect(document.querySelector(".ac-recur__summary")?.textContent).toBe(
         "A cada 2 semanas, seg e qua, às 09:00 (horário de Brasília)",
       );
       await click(body().getByRole("radio", { name: "Diária" }));
-      expect(out().freq).toBe("daily");
-      await click(body().getByRole("radio", { name: "Só dias úteis" }));
-      expect(out().byWeekday).toEqual(["MO", "TU", "WE", "TH", "FR"]);
+      expect(selected.freq).toBe("daily");
+      await click(body().getByRole("checkbox", { name: "Só dias úteis" }));
+      expect(selected.byWeekday).toEqual(["MO", "TU", "WE", "TH", "FR"]);
       await click(body().getByRole("radio", { name: "Após" }));
-      expect(out().count).toBe(10);
+      expect(selected.count).toBe(10);
     },
     10_000,
   );
@@ -270,15 +437,14 @@ describe("Calendário > arrastar para criar", () => {
   test.skipIf(!process.env.RUN_NEW_EVENT)(
     "a drag on an empty column opens Novo evento with that slot",
     async () => {
-      await go("calendar");
-      const col = document.querySelector(`[data-day="${toYmd(new Date())}"]`) as HTMLElement;
-      await act(async () => fireEvent.pointerDown(col, { clientX: 5, clientY: 14 * 44, button: 0 }));
-      await act(async () => fireEvent.pointerMove(window, { clientX: 5, clientY: 15 * 44 }));
-      await act(async () => fireEvent.pointerUp(window, { clientX: 5, clientY: 15 * 44 }));
+      await go("calendar?view=week");
+      const clock = (hour: number) => ({ clientX: 5, clientY: hour * HOUR_PX });
+      const col = document.querySelector(".cal-week__now")?.parentElement as HTMLElement;
+      await act(async () => fireEvent.pointerDown(col, { ...clock(14), button: 0 }));
+      await act(async () => fireEvent.pointerMove(window, clock(15)));
+      await act(async () => fireEvent.pointerUp(window, clock(15)));
       await settle(3);
-      const dialog = screen().getByRole("dialog", { name: "Novo evento" });
-      expect((within(dialog).getByRole("combobox", { name: "Início" }) as HTMLInputElement).value).toBe("14:00");
-      expect((within(dialog).getByRole("combobox", { name: "Fim" }) as HTMLInputElement).value).toBe("15:00");
+      expect(form().getByRole("button", { name: /^Hoje, 14:00 às 15:00/ })).toBeTruthy();
     },
     20_000,
   );

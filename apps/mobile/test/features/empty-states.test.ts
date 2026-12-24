@@ -5,7 +5,7 @@ import { titleOfSlug } from "@agenteschat/client/lib/wiki";
 import { featureKeysEn } from "../../src/features/i18n/keys.en";
 import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
 import { createItems, mayCreate } from "../../src/features/new/logic";
-import { type EmptyPlace, firstUseCopy } from "../../src/features/shared/first-use";
+import { type EmptyPlace, firstUseCopy, loadFailure } from "../../src/features/shared/first-use";
 
 const source = (file: string) => readFileSync(join(import.meta.dir, "../../src/features", file), "utf8");
 const places = Object.keys(featureKeysEn.empty) as EmptyPlace[];
@@ -46,40 +46,6 @@ describe("who gets the first step", () => {
     // Both read it from the agents the same way.
     for (const file of ["new/NewScreen.tsx", "routines/RoutinesScreen.tsx"])
       expect(source(file)).toContain("const createsRoutines = dir.agents.some((a) => createsRoutinesFor(a));");
-  });
-
-  test.each([
-    ["agents/AgentsScreen.tsx", 'place="agents"', 'acts={mayCreate(org, "agent")}'],
-    ["chats/Greeting.tsx", 'place="agents"', 'if (!mayCreate(org, "agent"))'],
-    ["drive/DriveScreen.tsx", 'place="drive"', 'can(useOrg().org, "upload_files")'],
-    ["issues/IssuesScreen.tsx", 'place="tasks"', 'mayCreate(useOrg().org, "task")'],
-    ["routines/RoutinesScreen.tsx", 'place="routines"', 'mayCreate(useOrg().org, "routine", { createsRoutines })'],
-    ["wiki/WikiScreen.tsx", 'place="wiki"', 'can(org, "edit_wiki")'],
-    ["new/ChatTargets.tsx", 'place="people"', 'mayCreate(org, "invite")'],
-    ["settings/AccessScreen.tsx", 'place="access"', "acts={addsConnectors(org)}"],
-    ["devices/DevicesScreen.tsx", 'firstUseCopy("computers", pairs)', 'can(org, "pair_computers")'],
-    // Every member adds their own on Pessoal: the team's side stays with who manages connectors.
-    ["connectors/ConnectorsScreen.tsx", 'place="connectors"', "acts={mayAdd}"],
-  ])("%s gates %s on the permission", (file, place, gate) => {
-    const code = source(file);
-    expect(code).toContain(place);
-    expect(code).toContain(gate);
-  });
-
-  test.each([
-    ["dashboards/BoardScreen.tsx", "acts={board.canEdit}"],
-    ["vault/VaultScreen.tsx", 'const mayAdd = tab === "personal" || data.canManageTeam;'],
-    ["memory/MemoryScreen.tsx", "find((a) => a && canTalk(a))"],
-    ["chat/ChatScreen.tsx", "acts={member && channel?.can?.post !== false}"],
-  ])("%s takes the server's answer", (file, gate) => {
-    expect(source(file)).toContain(gate);
-  });
-
-  test("the button only ever shows with `acts`, and a screen's own add buttons follow the same gate", () => {
-    expect(source("shared/FirstUse.tsx")).toContain("acts && label && onPress");
-    // The bar's "+" (the system's own button) shows only when the server says the person may add.
-    expect(source("issues/IssuesScreen.tsx")).toContain('{...(mayNew ? { actions: [{ icon: "plus", sf: "plus"');
-    expect(source("routines/RoutinesScreen.tsx")).toContain('{...(mayNew ? { actions: [{ icon: "plus", sf: "plus"');
   });
 });
 
@@ -134,32 +100,9 @@ describe("the words", () => {
     expect(source("shared/FirstUse.tsx")).toContain("firstUseCopy(place, acts, isPersonal(");
   });
 
-  test("every personal word is in both languages", () => {
-    for (const place of places)
-      for (const acts of [true, false]) {
-        const { title, text } = firstUseCopy(place, acts, true);
-        for (const tree of [featureKeysEn, featureKeysPtBR]) {
-          expect({ key: title, has: typeof at(tree, title) }).toEqual({ key: title, has: "string" });
-          expect({ key: text, has: typeof at(tree, text) }).toEqual({ key: text, has: "string" });
-        }
-      }
-  });
-
   test("no semicolons or long dashes, and nothing about a support team", () => {
     for (const tree of [featureKeysEn.empty, featureKeysPtBR.empty])
       expect(JSON.stringify(tree)).not.toMatch(/;|—|suporte|support/i);
-  });
-});
-
-describe("no results keep a way out", () => {
-  test.each([
-    ["drive/DriveScreen.tsx", 'label={t("filters.clearAll")} onPress={clear}'],
-    ["routines/RoutinesScreen.tsx", 'label={t("filters.clearAll")} onPress={clear}'],
-    ["wiki/WikiScreen.tsx", 'label={t("filters.clearSearch")} onPress={() => setQ("")}'],
-    ["memory/MemoryScreen.tsx", 'label={t("filters.clearSearch")} onPress={() => setQ("")}'],
-    ["settings/SkillsScreen.tsx", 'label={t("filters.clearSearch")} onPress={() => setQ("")}'],
-  ])("%s", (file, clear) => {
-    expect(source(file)).toContain(clear);
   });
 });
 
@@ -168,16 +111,25 @@ test("a link to a page that doesn't exist names it from its slug", () => {
   expect(titleOfSlug("onboarding")).toBe("onboarding");
 });
 
-describe("a list that didn't load is not an empty one", () => {
-  test("each says so before its first use or all clear", () => {
-    const before = (file: string, guard: string, empty: string) => {
-      const code = source(file);
-      expect(code.indexOf(guard)).toBeGreaterThan(-1);
-      expect(code.indexOf(guard)).toBeLessThan(code.indexOf(empty));
-    };
-    before("chats/ThreadsScreen.tsx", "list.failed", "<TeamSkyEmpty");
-    before("chats/ConversationListScreen.tsx", "list.failed", "<FirstUse {...firstStep}");
-    before("activity/ActivityScreen.tsx", "list.isError && !list.data", "<AllClear cheer={cheer} />");
-    before("team/TeamScreen.tsx", "!groups.data ? null", "title={t(noSectors.title)}");
+describe("a load that failed", () => {
+  test("on its own line by default (a sheet, a section), one centred block only as a page's whole body", () => {
+    expect(loadFailure()).toEqual({
+      size: "inline",
+      title: "mobile.common.loadFailed",
+      subtitle: null,
+      variant: "secondary",
+    });
+    expect(loadFailure("page")).toEqual({
+      size: "page",
+      title: "mobile.common.loadFailedTitle",
+      subtitle: "mobile.common.loadFailedHint",
+      variant: "primary",
+    });
+    expect(loadFailure("panel")).toEqual({
+      size: "panel",
+      title: "mobile.common.loadFailed",
+      subtitle: null,
+      variant: "primary",
+    });
   });
 });

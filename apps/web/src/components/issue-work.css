@@ -3,17 +3,13 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: var(--msg-card-w);
-  padding: 14px;
-  border-radius: 18px;
-  background: var(--raised);
-  box-shadow: var(--e2), var(--top);
+  padding: var(--msg-card-pad);
 }
 .iw-card__h {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .iw-card__who {
@@ -24,7 +20,7 @@
   width: 30px;
   height: 30px;
   border-radius: 10px;
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -32,7 +28,7 @@
   flex: none;
 }
 .iw-card__t {
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 650;
   letter-spacing: -0.01em;
   line-height: 1.3;
@@ -55,7 +51,7 @@
   align-items: center;
   gap: 4px;
   margin-left: auto;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 /* Where the issue came from: one event pill (`EventPill`), like the other automatic events of a conversation. */
@@ -88,7 +84,7 @@
   background: var(--raised);
   box-shadow: var(--e1), var(--top);
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-decoration: none;
 }
 .iw-chip:hover {
@@ -104,6 +100,23 @@ html:not([data-pointer]) .iw-chip:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 600;
+}
+/* A view's button: its title wraps whole instead of being cut. */
+.iw-chip__t--wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* Its icon stays on the first line of a title that wraps; one line still sits in the middle of the chip's 36px (an
+   engine without the line unit centres the icon on the whole title). */
+@supports (top: 1lh) {
+  .iw-chip:has(> .iw-chip__t--wrap) {
+    align-items: flex-start;
+    padding-block: calc((var(--space-8) + var(--space-1) - 1lh) / 2);
+  }
+  .iw-chip:has(> .iw-chip__t--wrap) > :first-child {
+    flex: none;
+    translate: 0 calc((1lh - 100%) / 2);
+  }
 }
 .iw-chip__agent {
   display: inline-flex;

@@ -14,6 +14,7 @@ import type { Dial, Socket, SocketHandlers } from "../../runner/connection";
 import { EXIT_LOCKED, type RunControlOptions, runControl } from "../../runner/control";
 import { brainLimitsFor, DEFAULT_LIMITS, RunnerDaemon, sizedTaskLimit } from "../../runner/daemon";
 import { RUNNER_VERSION } from "../../runner/errors";
+import type { MachineDevice } from "../../runner/model";
 import { logoDataUrl, ORG_LOGO_MAX_BYTES, orgLogoPath } from "../../runner/org-logo";
 import type { FetchFn } from "../../runner/pairing";
 import { askStandby, standbyAcked } from "../../runner/standby";
@@ -123,6 +124,7 @@ function control(
       // Never this computer's own phones or tools.
       phones: false,
       toolchains: () => undefined,
+      device: async () => ({ model: "" }),
       ...daemon,
     },
   });
@@ -280,6 +282,8 @@ test("paired: status and hello carry pause and access; pause/resume persist, go 
       memoryGb: expect.any(Number),
       diskGb: expect.any(Number),
       maxTasks: DEFAULT_LIMITS.maxConcurrentTasks,
+      // The system and its version ("macOS 26.1"), for the computer's page.
+      system: expect.any(String),
     },
   });
   await waitFor(() => c.events("status").some((e) => e.kind === "status" && e.status.connection === "online"));
@@ -493,6 +497,185 @@ test("a service with no app still looks for the CLIs on a new install, and tells
   await daemon.stop();
 });
 
+test("a model read after the hello reaches the server on the same socket, once; the next hello carries it", async () => {
+  const { home } = pairedHome();
+  const mini: MachineDevice = { model: "Mac mini", formFactor: "desktop" };
+  let land: (d: MachineDevice) => void = () => {};
+  const c = control(home, { device: () => new Promise((resolve) => (land = resolve)) });
+  const open = async (n: number) => {
+    await waitFor(() => c.sockets.length === n);
+    const s = c.sockets[n - 1] as FakeSocket;
+    s.handlers.onOpen();
+    await waitFor(() => s.of("hello").length === 1);
+    return s;
+  };
+  const welcome = { type: "welcome", machineId: "m1", name: "box", heartbeatMs: 25_000 } as const;
+  const told = (s: FakeSocket) => s.of("runner.state").filter((f) => f.device);
+
+  // It lands between the hello and the welcome: said with the welcome.
+  const first = await open(1);
+  expect(first.of("hello")[0]?.size).not.toHaveProperty("model");
+  land(mini);
+  await Bun.sleep(20);
+  expect(told(first)).toEqual([]);
+  first.frame(welcome);
+  await waitFor(() => told(first).length === 1);
+  expect(told(first)[0]).toEqual({ type: "runner.state", paused: { paused: false }, device: mini });
+
+  // A new link says it in its hello, and nothing after.
+  first.close();
+  const second = await open(2);
+  expect(second.of("hello")[0]?.size).toMatchObject(mini);
+  second.frame(welcome);
+  await Bun.sleep(50);
+  expect(told(second)).toEqual([]);
+  expect(c.sockets).toHaveLength(2);
+});
+
+test("a model that lands with the link up is said then; one that can't be read says nothing", async () => {
+  for (const [device, said] of [
+    [{ model: "ThinkPad X1 Carbon Gen 9", formFactor: "laptop" }, 1],
+    [{ model: "" }, 0],
+  ] as [MachineDevice, number][]) {
+    let land: (d: MachineDevice) => void = () => {};
+    const c = control(pairedHome().home, { device: () => new Promise((resolve) => (land = resolve)) });
+    await waitFor(() => c.sockets.length === 1);
+    const s = c.sockets[0] as FakeSocket;
+    s.handlers.onOpen();
+    await waitFor(() => s.of("hello").length === 1);
+    s.frame({ type: "welcome", machineId: "m1", name: "box", heartbeatMs: 25_000 });
+    await Bun.sleep(20);
+    land(device);
+    await Bun.sleep(50);
+    expect(s.of("runner.state").filter((f) => f.device)).toHaveLength(said);
+    expect(s.closed).toBe(false);
+  }
+});
+
+test("desktops installed while the runner runs: it connects again, the new hello says they're available and on", async () => {
+  const { home } = pairedHome();
+  const sockets: FakeSocket[] = [];
+  const daemon = new RunnerDaemon({
+    home,
+    mode: "start",
+    log: () => {},
+    print: () => {},
+    watch: false,
+    self: SELF,
+    caffeinate: false,
+    screensLookMs: 20,
+    installDesktops: () => true,
+    dial: (_url, handlers) => {
+      const s = new FakeSocket(handlers);
+      sockets.push(s);
+      return s;
+    },
+    fetch: async () => new Response(null, { status: 404 }),
+  });
+  daemon.desktops.info = () => ({ available: false, reason: "Install the agents' desktops", code: "desktop_install" });
+  let installs = 0;
+  daemon.desktops.installMissing = async () => {
+    installs++;
+  };
+  void daemon.runStart();
+  await waitFor(() => sockets.length === 1);
+  const first = sockets[0] as FakeSocket;
+  first.handlers.onOpen();
+  await waitFor(() => first.of("hello").length === 1);
+  first.frame({ type: "welcome", machineId: "m1", name: "box", heartbeatMs: 25_000 });
+  expect(first.of("hello")[0]).toMatchObject({ desktop: { available: false, code: "desktop_install" } });
+  // Nothing changed: the same socket stays.
+  await Bun.sleep(100);
+  expect(sockets).toHaveLength(1);
+  daemon.desktops.info = () => ({ available: true, width: 1280, height: 900 });
+  await waitFor(() => first.closed && sockets.length === 2, 3000);
+  const second = sockets[1] as FakeSocket;
+  second.handlers.onOpen();
+  await waitFor(() => second.of("hello").length === 1);
+  // Out of the box: the runner tried to install them itself, and the desktop switch, never chosen, came on.
+  expect(installs).toBeGreaterThan(0);
+  expect(second.of("hello")[0]).toMatchObject({ desktop: { available: true }, access: { tools: { desktop: true } } });
+  await daemon.stop();
+});
+
+test("a desktop switch the person turned off stays off: the runner neither installs the desktops nor turns it on", async () => {
+  const { home } = pairedHome({
+    access: { folders: [], tools: { claude: false, codex: false, commands: false, desktop: false } },
+  });
+  const sockets: FakeSocket[] = [];
+  const daemon = new RunnerDaemon({
+    home,
+    mode: "start",
+    log: () => {},
+    print: () => {},
+    watch: false,
+    self: SELF,
+    caffeinate: false,
+    installDesktops: () => true,
+    dial: (_url, handlers) => {
+      const s = new FakeSocket(handlers);
+      sockets.push(s);
+      return s;
+    },
+    fetch: async () => new Response(null, { status: 404 }),
+  });
+  let installs = 0;
+  daemon.desktops.installMissing = async () => {
+    installs++;
+  };
+  daemon.desktops.info = () => ({ available: true, width: 1280, height: 900 });
+  void daemon.runStart();
+  await waitFor(() => sockets.length === 1);
+  const first = sockets[0] as FakeSocket;
+  first.handlers.onOpen();
+  await waitFor(() => first.of("hello").length === 1);
+  expect(first.of("hello")[0]).toMatchObject({ access: { tools: { desktop: false } } });
+  expect(installs).toBe(0);
+  await daemon.stop();
+});
+
+test("a computer with no browser installs no desktops by itself, and still turns on the ones someone installs", async () => {
+  const { home } = pairedHome();
+  const sockets: FakeSocket[] = [];
+  const daemon = new RunnerDaemon({
+    home,
+    mode: "start",
+    log: () => {},
+    print: () => {},
+    watch: false,
+    self: SELF,
+    caffeinate: false,
+    screensLookMs: 20,
+    installDesktops: () => false,
+    dial: (_url, handlers) => {
+      const s = new FakeSocket(handlers);
+      sockets.push(s);
+      return s;
+    },
+    fetch: async () => new Response(null, { status: 404 }),
+  });
+  let installs = 0;
+  daemon.desktops.installMissing = async () => {
+    installs++;
+  };
+  daemon.desktops.info = () => ({ available: false, reason: "Install the agents' desktops", code: "desktop_install" });
+  void daemon.runStart();
+  await waitFor(() => sockets.length === 1);
+  const first = sockets[0] as FakeSocket;
+  first.handlers.onOpen();
+  await waitFor(() => first.of("hello").length === 1);
+  first.frame({ type: "welcome", machineId: "m1", name: "box", heartbeatMs: 25_000 });
+  await Bun.sleep(100);
+  expect(installs).toBe(0);
+  daemon.desktops.info = () => ({ available: true, width: 1280, height: 900 });
+  await waitFor(() => first.closed && sockets.length === 2, 3000);
+  const second = sockets[1] as FakeSocket;
+  second.handlers.onOpen();
+  await waitFor(() => second.of("hello").length === 1);
+  expect(second.of("hello")[0]).toMatchObject({ desktop: { available: true }, access: { tools: { desktop: true } } });
+  await daemon.stop();
+});
+
 test("an operator's standby: the link drops and stays down with the rest running; resume dials at once", async () => {
   const { home } = pairedHome();
   const sockets: FakeSocket[] = [];
@@ -631,6 +814,32 @@ test("jobs and the activity log: each request is a job while it runs and a line 
   await waitFor(() => c.events("activity").some((e) => e.kind === "activity" && e.entry.result === "refused"));
 });
 
+test("run_code's own script stays out of the activity, and its command reads as its language and first line", async () => {
+  const { home } = pairedHome();
+  const c = control(home);
+  const s = await c.connect();
+  const script = { path: ".agentes/run-1.sh", base64: Buffer.from("ls -la").toString("base64") };
+  s.frame({ type: "request", id: "w1", op: "write", ...script, internal: true, agent: AGENT });
+  await waitFor(() => s.sent.some((f) => f.id === "w1"));
+  s.frame({
+    type: "request",
+    id: "x1",
+    op: "exec",
+    command: "bash .agentes/run-1.sh",
+    label: "bash: ls -la",
+    timeoutSeconds: 10,
+    stream: false,
+    agent: AGENT,
+  });
+  await waitFor(() => c.events("activity").length >= 1);
+  const all = await c.data<{ entries: { summary: string; command?: string }[] }>({ type: "activity" });
+  // Commands are off on a new pairing: the one line is the refused command, by its label.
+  expect(all.entries.map((e) => [e.summary.split(" (refused")[0], e.command])).toEqual([
+    ["bash: ls -la", "bash: ls -la"],
+  ]);
+  expect(c.events("job.started").map((e) => e.kind === "job.started" && e.job.id)).toEqual(["x1"]);
+});
+
 test("a command macOS refused: the reply names the permission, the app and the server hear the wait until it's allowed", async () => {
   const { home } = pairedHome({
     exec: true,
@@ -657,8 +866,62 @@ test("a command macOS refused: the reply names the permission, the app and the s
   // The person allowed it in the app's dialog.
   expect(await c.data({ type: "permission.clear", permission: "app_management" })).toEqual({ cleared: true });
   await waitFor(() => s.of("permissions.changed").length === 2);
-  expect(s.of("permissions.changed")[1]).toEqual({ type: "permissions.changed", permissions: [] });
+  expect(s.of("permissions.changed")[1]).toEqual({
+    type: "permissions.changed",
+    permissions: [],
+    allowed: ["app_management"],
+  });
   expect((await c.request({ type: "permission.clear", permission: "bogus" })).ok).toBe(false);
+});
+
+test("Screen Recording off: the command's screencapture refuses without macOS's prompt, the wait outlives a restart and ends once it is on", async () => {
+  const { home } = pairedHome({
+    exec: true,
+    access: { folders: [], tools: { claude: false, codex: false, commands: true } },
+  });
+  let on = false;
+  const screen = { platform: "darwin", screenAllowed: async () => on, permissionReadEveryMs: 20 };
+  const c = control(home, screen);
+  const s = await c.connect();
+  // A script that goes on after the screenshot and ends well.
+  const command = "screencapture -x shot.png; echo done";
+  s.frame({ type: "request", id: "x1", op: "exec", command, timeoutSeconds: 10, stream: false, agent: AGENT });
+  await waitFor(() => s.of("permissions.changed").length === 1);
+  const reply = s.sent.find((f) => f.id === "x1") as { data: { exitCode: number; stderr: string; permission: string } };
+  expect(reply.data).toMatchObject({ exitCode: 0, permission: "screen" });
+  expect(reply.data.stderr).toContain("could not create image from display");
+  const wait = { permission: "screen", trigger: command, agentId: AGENT.id, since: expect.any(String) };
+  expect(s.of("permissions.changed")[0]).toEqual({ type: "permissions.changed", permissions: [wait] });
+  c.input.end();
+  await c.done;
+
+  // macOS quit and reopened the app: the new runner still knows who waited, and tells the server it is allowed.
+  const again = control(home, screen);
+  const s2 = await again.connect();
+  expect(s2.of("hello")[0]).toMatchObject({ permissions: [wait] });
+  on = true;
+  await waitFor(() => s2.of("permissions.changed").length === 1);
+  expect(s2.of("permissions.changed")[0]).toEqual({
+    type: "permissions.changed",
+    permissions: [],
+    allowed: ["screen"],
+  });
+});
+
+test("Screen Recording on: a capture that fails for another reason starts no wait", async () => {
+  const { home } = pairedHome({
+    exec: true,
+    access: { folders: [], tools: { claude: false, codex: false, commands: true } },
+  });
+  const c = control(home, { platform: "darwin", screenAllowed: async () => true, permissionReadEveryMs: 20 });
+  const s = await c.connect();
+  const command = "echo 'screencapture: could not create image from display' >&2; exit 1";
+  s.frame({ type: "request", id: "x1", op: "exec", command, timeoutSeconds: 10, stream: false, agent: AGENT });
+  await waitFor(() => s.sent.some((f) => f.id === "x1"));
+  const reply = s.sent.find((f) => f.id === "x1") as { data: { exitCode: number; permission?: string } };
+  expect(reply.data.exitCode).toBe(1);
+  expect(reply.data.permission).toBeUndefined();
+  expect(s.of("permissions.changed")).toEqual([]);
 });
 
 test("a command macOS refused under a runner from the terminal: no app there to ask, so no wait", async () => {
@@ -1367,6 +1630,20 @@ test.if(process.platform !== "win32")(
     expect(state).toBe("done");
     const listed = await c.data<{ accounts: { id: string }[] }>({ type: "accounts.list" });
     expect(listed.accounts.map((a) => a.id).sort()).toEqual([existing, begun.loginId].sort());
+
+    // Claude Code waits for the code Claude's page shows: the app hands it over the socket, unsealed.
+    const claude = await c.data<{ loginId: string; url: string }>({ type: "account.begin", kind: "claude_code" });
+    expect(await c.data({ type: "account.code", loginId: claude.loginId, code: "good-code" })).toEqual({ sent: true });
+    let claudeState = "waiting";
+    for (let i = 0; i < 100 && claudeState === "waiting"; i++) {
+      claudeState = (await c.data<{ state: string }>({ type: "account.status", loginId: claude.loginId })).state;
+      if (claudeState === "waiting") await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(claudeState).toBe("done");
+    expect(await c.request({ type: "account.code", loginId: "../x", code: "good-code" })).toMatchObject({
+      ok: false,
+      error: { code: "bad_request" },
+    });
 
     expect(await c.data({ type: "account.remove", kind: "codex", accountId: existing })).toEqual({ removed: true });
     expect(existsSync(dir)).toBe(false);

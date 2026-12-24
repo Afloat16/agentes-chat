@@ -39,6 +39,9 @@ export function holdEvents<T extends PubSub | undefined>(target: T) {
 /** Topic of everything happening in one channel. */
 export const channelTopic = (channelId: string) => `channel:${channelId}`;
 
+/** What a call's hidden recording viewer hears besides the channel's call events (`stop`, and the media lanes' own). */
+export const recorderTopic = (callId: string) => `recorder:${callId}`;
+
 /** Server-side: every `user.typing`, also published on its channel's topic (an agent's quiet window, ADR 0112). */
 export const typingTopic = "typing";
 
@@ -47,6 +50,12 @@ export const orgTopic = (orgId: string) => `org:${orgId}`;
 
 /** Events for one person in one organization (approvals waiting for them, DMs). */
 export const userTopic = (orgId: string, userId: string) => `user:${orgId}:${userId}`;
+
+/**
+ * Events for one person in every organization they have open (a connector sign-in their desktop app may receive,
+ * ADR 0299): a window showing another workspace hears them too.
+ */
+export const personTopic = (userId: string) => `person:${userId}`;
 
 /** Server-side: each new message's channel, for the unread marks of its members' sockets. Never forwarded as is. */
 export const chatActivityTopic = "chat-activity";
@@ -294,7 +303,8 @@ export async function createPostgresPubSub(
     if (full) lastFullResync = Date.now();
     deliver(registry.topics.get(listenResumedTopic), { type: "pubsub.resumed", full });
   };
-  // The heartbeat's numbers: the last one queued, the last one that went out (and when), the last one heard back.
+  // The heartbeat's numbers: the last one queued, the last one that went out (and when), the last one heard
+  // back or sent before the LISTEN was made again.
   let beatSeq = 0;
   let pendingBeat: number | null = null;
   let beatOut = 0;
@@ -330,6 +340,8 @@ export async function createPostgresPubSub(
       () => {
         // postgres.js listening again once its connection came back: whatever was said meanwhile never came.
         if (!started || mine !== generation) return;
+        // The heartbeats sent before this LISTEN say nothing about it: only a later one unheard means it is deaf.
+        beatHeard = beatSeq;
         gap = true;
         broke("deaf", { reason: "listen_reconnected" });
       },

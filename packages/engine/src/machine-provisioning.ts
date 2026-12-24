@@ -1,14 +1,26 @@
 import { randomBytes } from "node:crypto";
 import type { PubSub } from "@agenteschat/adapters";
-import { and, asc, type Database, desc, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
-import { serverText } from "@agenteschat/i18n";
+import {
+  and,
+  asc,
+  type Database,
+  desc,
+  type Executor,
+  eq,
+  inArray,
+  isNull,
+  schema,
+  sql,
+  type Transaction,
+} from "@agenteschat/db";
 import { type AiStatusDeps, orgHasAi } from "./ai-status";
 import { caches } from "./cache";
 import { decodeCursor, encodeCursor } from "./cursor";
-import { type EmailLocale, emailCrew, emailLocale, emailsByLocale, modeStamp, queueEmail } from "./email";
+import { emailCrew, emailLocale, emailsByLocale, modeStamp, queueEmail } from "./email";
 import { ConflictError } from "./errors";
 import { publishOrgEvent } from "./events";
 import { DEVICE_CODE_TTL_MS, generateUserCode } from "./machine-device";
+import { managedMachineName } from "./machine-names";
 import { cleanMachineName, type MachineRow, removeMachine, sha256Hex } from "./machines";
 import { notifyComputerReady } from "./notification-producers";
 import { OrgCursor, orgCreatedAtMs } from "./operator";
@@ -61,10 +73,6 @@ export interface ProvisioningDeps {
 /** Only the computer's first hello says `ready`, and only removing that computer undoes it. */
 const notReady = sql`${machineProvisioning.state} <> 'ready'`;
 
-/** There is no approval step: an older provisioner's `approval` (and a row it wrote) reads as `capacity`. */
-const currentReason = (reason: string | null | undefined): ProvisioningReason | null =>
-  reason == null ? null : reason === "approval" ? "capacity" : (reason as ProvisioningReason);
-
 /** How far a workspace's computer is; nothing reported yet reads as `preparing`. */
 export function provisioningStatus(row: ProvisioningRow | null, orgCreatedAt: Date) {
   return {
@@ -72,7 +80,7 @@ export function provisioningStatus(row: ProvisioningRow | null, orgCreatedAt: Da
     step: (row?.step ?? null) as ProvisioningStep | null,
     /** With `preparing`: what the computer is doing within its step, as the provisioner said it. */
     stage: row?.stage ?? null,
-    reason: currentReason(row?.reason),
+    reason: (row?.reason ?? null) as ProvisioningReason | null,
     /** When this state (and step or reason) began; null before anything was reported. */
     since: row?.since.toISOString() ?? null,
     /** When people started waiting: the computer's last removal, else the workspace's creation. */
@@ -231,12 +239,10 @@ export interface ProvisioningInput {
    * the apps read one they don't know as its step.
    */
   stage?: string | null;
-  /** Kept with `waiting` only; `approval` reads as `capacity`. */
-  reason?: ProvisioningReason | "approval" | null;
+  /** Kept with `waiting` only. */
+  reason?: ProvisioningReason | null;
   /** Kept with `preparing` only: when it should be ready, unless the wait was told an earlier time; none keeps it. */
   expectedReadyAt?: Date | null;
-  /** An older provisioner's countdown, read as that many seconds from now. */
-  etaSeconds?: number | null;
   /** Kept from before when not given. */
   specs?: MachineSpecs | null;
 }
@@ -261,7 +267,7 @@ export async function setProvisioning(
   const now = new Date();
   const step = input.state === "preparing" ? (input.step ?? null) : null;
   const stage = input.state === "preparing" ? (input.stage ?? null) : null;
-  const reason = input.state === "waiting" ? currentReason(input.reason) : null;
+  const reason = input.state === "waiting" ? (input.reason ?? null) : null;
   const done = await db.transaction(async (tx) => {
     // The standing as it is now, not the 5 s cache, under a lock its change waits for (`setOrgStanding` drops the
     // wait in the same transaction): a hold set first refuses this report, one set meanwhile drops it.
@@ -270,12 +276,8 @@ export async function setProvisioning(
     const refusal = workRefusal(org);
     if (refusal) throw refusal;
     const [before] = await tx.select().from(machineProvisioning).where(eq(machineProvisioning.orgId, orgId));
-    const same = before?.state === input.state && before.step === step && currentReason(before.reason) === reason;
-    const reported =
-      input.state !== "preparing"
-        ? null
-        : (input.expectedReadyAt ??
-          (input.etaSeconds == null ? null : new Date(now.getTime() + input.etaSeconds * 1000)));
+    const same = before?.state === input.state && before.step === step && before.reason === reason;
+    const reported = input.state === "preparing" ? (input.expectedReadyAt ?? null) : null;
     // A report without a time is still the same wait: it keeps the earliest time the wait was told.
     const kept = input.state === "preparing" && before?.state === "preparing" ? before.expectedReadyAt : null;
     const expectedReadyAt = !reported || (kept && kept.getTime() < reported.getTime()) ? kept : reported;
@@ -321,24 +323,21 @@ export async function setProvisioning(
 }
 
 /**
- * The workspace's computer's name until someone renames it, in its first owner's language: what the apps call
- * it (mirrors `computerSetup.title` in packages/i18n). A name like any computer's, so every message that names
- * it says a computer, never the bare workspace. A personal workspace's (ADR 0159) is its person's agents' computer
- * (`computerSetup.titlePersonal`), which names no workspace, so a rename never touches it.
+ * The workspace takes the name `to`: its computer, still under the name it got for the old one, follows. Call it in
+ * the transaction that saves the name, before the save: the old name is read under the lock the save takes, since
+ * after a rename at the same moment, or from a cache, the computer would never match again. Returns the old name.
  */
-export const managedMachineName = (orgName: string, locale: EmailLocale, personal = false) =>
-  cleanMachineName(
-    personal
-      ? serverText(locale, "computerSetup.titlePersonal")
-      : serverText(locale, "computerSetup.title", { org: orgName }),
-  );
-
-/** The workspace was renamed: its computer, still under the name it got for the old one, takes the new one. */
-export async function followWorkspaceName(db: Executor, orgId: string, from: string, to: string) {
+export async function followWorkspaceName(tx: Transaction, orgId: string, to: string) {
+  const [org] = await tx
+    .select({ name: organizations.name })
+    .from(organizations)
+    .where(eq(organizations.id, orgId))
+    .for("no key update");
+  if (!org) return null;
   for (const locale of USER_LOCALES) {
-    const [old, next] = [managedMachineName(from, locale), managedMachineName(to, locale)];
+    const [old, next] = [managedMachineName(org.name, locale), managedMachineName(to, locale)];
     if (old === next) continue;
-    await db
+    await tx
       .update(machines)
       .set({ name: next, updatedAt: new Date() })
       .where(
@@ -350,6 +349,7 @@ export async function followWorkspaceName(db: Executor, orgId: string, from: str
         ),
       );
   }
+  return org.name;
 }
 
 /** Codes issued for this computer and not redeemed yet stop working (a poll with one gets `access_denied`). */
@@ -568,7 +568,6 @@ async function queueReadyEmail(
         kind: "computer_ready",
         locale: group.locale,
         orgName: draft.org.name,
-        specs: row.specs ?? null,
         needsAi: draft.needsAi,
         hasAgents: draft.crew.length > 0,
         crew: draft.crew,

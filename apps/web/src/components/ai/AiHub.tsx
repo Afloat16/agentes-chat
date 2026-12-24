@@ -5,28 +5,59 @@ import type {
   AccountPermissions,
   AiHub,
   AiHubAccount,
-  MachineAccount,
+  PlanAccountUsage,
+  PlanUsage,
 } from "@agenteschat/client";
 import {
   useAccountOrder,
+  useAiAccounts,
   useAiHub,
+  useAiStatus,
   useApi,
   useMe,
+  usePlanUsage,
   useRoles,
   useSetAccountPermissions,
   useSetKeyFallback,
+  useSetPlanCredits,
 } from "@agenteschat/client";
-import { orderAccounts, orderPlaces } from "@agenteschat/client/lib/ai-accounts";
-import { accountShortName, hubAccountsInOrder } from "@agenteschat/client/lib/ai-choice";
+import {
+  newestUsage,
+  offersSignInAgain,
+  orderAccounts,
+  orderPlaces,
+  removableLogins,
+} from "@agenteschat/client/lib/ai-accounts";
+import { accountFacts, accountShortName } from "@agenteschat/client/lib/ai-choice";
+import {
+  accountAgentIds,
+  hubBlocks,
+  hubHasAi,
+  hubNotes,
+  idleAgents,
+  leadLogin,
+  usesButton,
+} from "@agenteschat/client/lib/ai-hub";
 import { computerNameOf } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { firstName, joinNames, namesText } from "@agenteschat/client/lib/format";
-import { planMeterText } from "@agenteschat/client/lib/plan-usage";
+import { firstName, formatTokensShort, formatUsd, joinNames } from "@agenteschat/client/lib/format";
+import {
+  accountName,
+  accountShares,
+  accountWhose,
+  groupUsageAccounts,
+  notSharedText,
+  noWindowsText,
+  planMeterText,
+  shareCells,
+} from "@agenteschat/client/lib/plan-usage";
 import { planName, planOf } from "@agenteschat/client/lib/plans";
 import { isEveryone, sortRoles } from "@agenteschat/client/lib/roles";
+import { type AiSource, whoName } from "@agenteschat/client/lib/who-uses";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
   AvatarStack,
+  agentGradient,
   Button,
   Card,
   CardHeader,
@@ -40,69 +71,56 @@ import {
   List,
   Locked,
   Meter,
+  OptionList,
   PLAN_ALMOST,
   PlanMeter,
   ProviderLogo,
-  planLevel,
   planLine,
-  Select,
+  Section,
+  SettingNote,
   SettingRow,
-  SettingsSection,
+  SettingRows,
   Switch,
 } from "@agenteschat/ui";
-import type { TFunction } from "i18next";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { PlanHold, usePlanHold } from "@/components/ai/plan-hold";
 import { useConnectAi, useMayConnectAi } from "@/components/connect-ai-context";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
+import { PlanModels } from "@/components/PlanModels";
+import { AgentShares, HandoffNudge, KindShares, RemoveGrokLogins } from "@/components/PlanUsage";
+import { SettingsHeadActions } from "@/components/SettingsHead";
+import { colorOf } from "@/components/Sky";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
+import { splitUsage } from "@/lib/plan-usage";
+import { softBreaks } from "@/lib/soft-breaks";
 import { useToast } from "@/lib/toast";
+import { AgentsAiDialog } from "../team/AgentsBulk";
 import { useOrderMoves } from "./AccountOrder";
 import { AccountMenu, AccountNotes } from "./AiAccounts";
+import { useWhoList, WhoList } from "./WhoUses";
 import "@/components/plan-usage.css";
 import "./ai-hub.css";
 
 /*
- * Configurações › IA e uso › "Contas de IA": one list of everything the agents think with, in the account picker's
- * groups: the viewer's accounts, the team's, then the workspace's API keys (`keys`). An account is one quiet line (its
- * maker's mark, its name, its plan and whose it is, the agents that think with it, its state at the end) that opens
- * it: its limits and its three permissions (Gerenciar, Usar em agentes, Atender todos), with its actions behind ⋯.
- * "Adicionar conta" (Connect) adds a plan or a key; "Ordem de uso" opens which account the agents go to next at a
- * limit, and the API-key switch.
+ * Configurações › IA e uso › Contas: one list of everything the agents think with. An account is one quiet line (its
+ * maker's mark, its name, its plan and whose it is, its state) that opens it: its limits and its three permissions
+ * (Gerenciar, Usar em agentes, Atender todos), with its actions behind ⋯; the button at its end says who uses it and
+ * opens "Quem usa?". "Adicionar IA" adds a plan or a key and asks the same.
  */
 
-/** The login that speaks for an account: the one shared by its agents, else its first. */
-const lead = <A extends MachineAccount>(logins: readonly A[]): A =>
-  logins.find((l) => l.shared === true) ?? (logins[0] as A);
-
-/** The newest usage any of an account's logins read: they share one plan's windows. */
-const newestUsage = (logins: readonly AiHubAccount[]) =>
-  logins
-    .map((l) => l.usage)
-    .filter((u): u is NonNullable<typeof u> => u !== null)
-    .sort((x, y) => Date.parse(y.at) - Date.parse(x.at))[0] ?? null;
-
-/** "Max · de João": its plan, whose it is (the viewer's own needs no name: it is in "Suas contas"). */
-function facts(t: TFunction, a: AiHubAccount): string {
-  return [
-    a.plan ? planName(a.plan) : null,
-    a.ownerName && !a.mine ? t("aiHub.of", { name: firstName(a.ownerName) }) : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
-/** The maker: a coding plan's own name, else its program's ("Claude", "ChatGPT"). */
-const makerOf = (t: TFunction, a: Pick<MachineAccount, "kind" | "provider">) =>
-  planOf(a.provider)?.label ?? t(`aiAccounts.connect.${a.kind}`);
-
-/** The state at a line's end: signed out, only its owner's, else its window closest to the limit. */
+/** The state at a line's end: on hold by its provider, signed out, only its owner's, else its window closest to the limit. */
 function AccountState({ a, meter }: { a: AiHubAccount; meter: boolean }) {
   const { t, i18n } = useTranslation();
+  if (a.status === "active" && a.hold)
+    return (
+      <span className="aa-state" data-level="limited">
+        {t("aiAccounts.held.state")}
+      </span>
+    );
   if (a.status !== "active")
     return (
       <span className="aa-state" data-level="almost">
@@ -121,60 +139,283 @@ function AccountState({ a, meter }: { a: AiHubAccount; meter: boolean }) {
   const limited = line.state === "limited";
   if (!line.top || !meter)
     return line.top || limited ? (
-      <span className="aa-state" data-level={line.top ? planLevel(line.top.used, limited) : "limited"}>
+      <span className="aa-state" data-level={line.top ? line.level : "limited"}>
         {limited ? line.alert : line.top ? `${text.short(line.top)} ${line.top.used}%` : ""}
       </span>
     ) : null;
   return (
-    <span
-      className="ac-planmeter ac-planmeter--compact plan-row__meter"
-      data-level={planLevel(line.top.used, limited)}
-      title={line.title}
-    >
+    <span className="ac-planmeter ac-planmeter--compact plan-row__meter" data-level={line.level} title={line.title}>
       <span className="ac-planmeter__line">{limited ? line.alert : `${text.short(line.top)} ${line.top.used}%`}</span>
       <Meter value={line.top.used} max={100} label={text.window(line.top)} marks={[PLAN_ALMOST]} />
     </span>
   );
 }
 
-/** "Lia e Dev pensam com ela": the agents an account thinks for, their faces first. */
-function AccountAgents({ logins }: { logins: readonly AiHubAccount[] }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const dir = useDirectory(org.id);
-  const ids = [...new Set(logins.flatMap((l) => l.usedByIds ?? []))];
-  const names = [...new Set(logins.flatMap((l) => l.usedBy))];
-  if (names.length === 0) return <span className="aa-agents">{t("aiHub.thinksNone")}</span>;
+/** A computer's own sign-in's state at its line's end: signed out, else its window closest to the limit. */
+function UsageState({ usage, signedOut }: { usage: PlanUsage | null; signedOut: boolean }) {
+  const { t, i18n } = useTranslation();
+  if (signedOut)
+    return (
+      <span className="aa-state" data-level="almost">
+        {t("aiAccounts.useReason.signed_out")}
+      </span>
+    );
+  const text = planMeterText(t, i18n.language);
+  const line = usage ? planLine(usage, text) : null;
+  if (!line?.top) return null;
+  const limited = line.state === "limited";
   return (
-    <span className="aa-agents">
-      {ids.length > 0 && (
-        <AvatarStack aria-hidden="true">
-          {ids.slice(0, 4).map((id) => (
-            <AgentAvatar key={id} agentId={id} name={dir.agentById.get(id)?.name ?? ""} size="xs" />
-          ))}
-        </AvatarStack>
-      )}
-      <span>{t("aiHub.thinks", { count: names.length, names: namesText(t, names, 2) })}</span>
+    <span className="ac-planmeter ac-planmeter--compact plan-row__meter" data-level={line.level} title={line.title}>
+      <span className="ac-planmeter__line">{limited ? line.alert : `${text.short(line.top)} ${line.top.used}%`}</span>
+      <Meter value={line.top.used} max={100} label={text.window(line.top)} marks={[PLAN_ALMOST]} />
     </span>
   );
 }
 
+/** At most this many faces on an account's Agentes row, and on its button in the list. */
+const AGENT_FACES = 4;
+const USES_FACES = 3;
+
 /**
- * "Contas de IA": the accounts card, in groups (the viewer's, the team's, the API keys: `keys`, drawn by Settings),
- * opening each account and the order of use.
+ * "Adicionar IA" on the page's header, drawn by the section outside its tabs: on every tab of IA e uso, so moving
+ * between tabs moves nothing. None while there is no AI yet: the empty state is the way in.
  */
-export function AiAccountsTab({ keys }: { keys?: ReactNode }) {
+export function AiAccountsActions() {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const { hub } = useAiHub(org.id);
+  const connectAi = useConnectAi();
+  const mayConnect = useMayConnectAi();
+  const hold = usePlanHold();
+  const planUsage = usePlanUsage(org.id);
+  if (!hub || !connectAi || !mayConnect || hold) return null;
+  // A computer's own sign-in counts too, as the accounts' list shows it.
+  const own = (planUsage.data?.accounts ?? []).some((u) => u.accountId === null);
+  if (hub.accounts.length === 0 && hub.keys.length === 0 && !own) return null;
+  return (
+    <SettingsHeadActions>
+      <Button variant="primary" icon="plus" onClick={() => connectAi.open({ account: true })}>
+        {t("aiFlow.title")}
+      </Button>
+    </SettingsHeadActions>
+  );
+}
+
+/**
+ * Who uses an AI, at its row's end: the faces and how many, or "Usar". It opens "Quem usa?" on it. `usable` false: it
+ * can take no agent now (signed out, only its owner's), so with nobody on it there is nothing to open.
+ */
+export function UsesButton({
+  source,
+  name,
+  agentIds,
+  usable = true,
+}: {
+  source: AiSource;
+  name: string;
+  agentIds: readonly string[];
+  usable?: boolean;
+}) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const dir = useDirectory(org.id);
+  const connectAi = useConnectAi();
+  const button = usesButton(t, { name, count: agentIds.length, usable });
+  if (!connectAi || !button) return null;
+  return (
+    <Button
+      size="sm"
+      className="ai-uses"
+      aria-haspopup="dialog"
+      aria-label={button.said}
+      onClick={() => connectAi.open({ who: source })}
+    >
+      {agentIds.length > 0 && (
+        <AvatarStack className="ai-uses__faces">
+          {agentIds.slice(0, USES_FACES).map((id) => (
+            <AgentAvatar key={id} agentId={id} name={dir.agentById.get(id)?.name ?? ""} size="xs" />
+          ))}
+        </AvatarStack>
+      )}
+      {button.label}
+    </Button>
+  );
+}
+
+/** The agents with no AI, and the way to give them one: an AI already here, else the first one. */
+function IdleRow({ hub }: { hub: AiHub }) {
+  const { t } = useTranslation();
+  const { org, me } = useOrg();
+  const dir = useDirectory(org.id);
+  const status = useAiStatus(org.id);
+  const connectAi = useConnectAi();
+  const [picking, setPicking] = useState(false);
+  const { idle, asked } = idleAgents(dir.agents, status.data, me.user.id);
+  if (idle.length === 0 || !connectAi) return null;
+  const names = joinNames(
+    idle.map((x) => x.name),
+    t,
+  );
+  const choose = () =>
+    hubHasAi(hub) ? setPicking(true) : connectAi.open({ account: true, agentIds: idle.map((x) => x.id) });
+  return (
+    <AiRow
+      mark={
+        <span className="ac-brand ac-brand--sm ac-brand--mono" aria-hidden="true">
+          <Icon name="plug" size={16} />
+        </span>
+      }
+      title={t("aiFlow.none")}
+      sub={names}
+    >
+      <Button size="sm" className="ai-uses" onClick={choose}>
+        {t("aiFlow.choose")}
+      </Button>
+      {picking && (
+        <AgentsAiDialog
+          picked={asked}
+          names={joinNames(
+            asked.map((x) => x.name),
+            t,
+          )}
+          onClose={() => setPicking(false)}
+          onReopen={() => setPicking(true)}
+        />
+      )}
+    </AiRow>
+  );
+}
+
+/**
+ * What needs a press on an account its agents use: signed out, the way back in (the viewer's own); at its limit, its
+ * agents moved to the one of the viewer's with the most room.
+ */
+function HubNotes({ blocks }: { blocks: AiHubAccount[][] }) {
+  const { t, i18n } = useTranslation();
+  const connectAi = useConnectAi();
+  const { out, full } = hubNotes(blocks);
+  if (!out && !full) return null;
+  const free = full?.free;
+  return (
+    <div className="ai-notes">
+      {out && (
+        <SettingNote
+          icon="alert"
+          action={
+            connectAi && (
+              <Button size="sm" onClick={() => connectAi.open({ again: out.id })}>
+                {t(planOf(out.provider) ? "aiAccounts.page.newKey" : "aiAccounts.page.signInAgain")}
+              </Button>
+            )
+          }
+        >
+          <b>{whoName(t, { account: out }).inline}</b> {t("aiAccounts.useReason.signed_out")}
+        </SettingNote>
+      )}
+      {full && (
+        <SettingNote
+          icon="alert"
+          action={
+            free &&
+            connectAi && (
+              <Button size="sm" onClick={() => connectAi.open({ who: { account: free.id }, agentIds: full.agentIds })}>
+                {t("aiFlow.pass", { count: full.agentIds.length, name: whoName(t, { account: free }).inline })}
+              </Button>
+            )
+          }
+        >
+          <b>{whoName(t, { account: full.account }).inline}</b>{" "}
+          {planLine(full.usage, planMeterText(t, i18n.language))?.alert}
+        </SettingNote>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One AI on the list: its maker's mark, its name, its plan and whose it is, its state, then who uses it. On a phone the
+ * name has the whole line, its state and its button share the last one. The name opens the row's detail and answers for
+ * the whole row, its state too (its label, over the press so its tip still opens), its buttons on top.
+ */
+export function AiRow({
+  mark,
+  off = false,
+  title,
+  sub,
+  state,
+  onOpen,
+  children,
+}: {
+  /** Its maker (a logo), or a mark of its own. */
+  mark: ReactNode;
+  off?: boolean;
+  title: string;
+  /** Its facts, a dot between them (never the first thing on a line). */
+  sub?: string;
+  state?: ReactNode;
+  /** Its detail (an account's limits, use and permissions). */
+  onOpen?: () => void;
+  /** Its buttons, at the row's end. */
+  children?: ReactNode;
+}) {
+  const id = useId();
+  const name = softBreaks(title, "@.");
+  return (
+    <div className="ac-list__row ai-row ai-row--ai">
+      <span className="ai-row__mark">
+        {typeof mark === "string" ? <ProviderLogo id={mark} size="sm" off={off} /> : mark}
+      </span>
+      <span className="ai-row__text" id={`${id}-words`}>
+        <b>
+          {onOpen ? (
+            <button
+              type="button"
+              id={id}
+              className="ai-row__open"
+              aria-haspopup="dialog"
+              aria-labelledby={`${id}-words ${id}-state`}
+              onClick={onOpen}
+            >
+              {name}
+            </button>
+          ) : (
+            name
+          )}
+        </b>
+        {sub && <span className="small muted">{sub.replaceAll(" · ", "\u00a0· ")}</span>}
+      </span>
+      {state &&
+        (onOpen ? (
+          <label htmlFor={id} className="ai-row__state" id={`${id}-state`}>
+            {state}
+          </label>
+        ) : (
+          <span className="ai-row__state">{state}</span>
+        ))}
+      {children && <span className="ai-row__end ac-acts">{children}</span>}
+    </div>
+  );
+}
+
+/**
+ * IA e uso › Contas: every AI the agents think with in one list, the viewer's accounts first, then the team's, the
+ * computers' own sign-ins and the API keys (`keys`, drawn by Settings), each with who uses it; the agents with none;
+ * then what happens at a limit. An account signed out or at its limit says so on top, with the one press that fixes it.
+ */
+export function AiAccountsTab({ keys, notes }: { keys?: ReactNode; notes?: ReactNode }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const api = useApi();
   const me = useMe();
   const { hub, loading, error, refetch } = useAiHub(org.id);
+  const ai = useAiAccounts(org.id);
   const look = useRightHandLook();
   const connectAi = useConnectAi();
   const mayConnect = useMayConnectAi();
   const hold = usePlanHold();
+  const planUsage = usePlanUsage(org.id);
   const [open, setOpen] = useState<string | null>(null);
-  const [ordering, setOrdering] = useState(false);
+  const [ownOpen, setOwnOpen] = useState<string | null>(null);
   // Looking at the plans: their usage is looked up again (it comes back as `machine.updated`).
   useEffect(() => {
     void api.machines.refreshAccountUsage(org.id).catch(() => undefined);
@@ -191,77 +432,58 @@ export function AiAccountsTab({ keys }: { keys?: ReactNode }) {
         <ErrorState error={error} onRetry={() => void refetch()} />
       </Card>
     );
-  const blocks = hubAccountsInOrder(hub.accounts, me.data?.user.id ?? "");
+  const blocks = hubBlocks(hub.accounts, me.data?.user.id ?? "");
+  const grokLogins = removableLogins(ai.data?.accounts ?? [], "grok");
   const shown = blocks.find((b) => b.some((l) => l.id === open));
-  const connect = connectAi && mayConnect && !hold && (
-    <Button size="sm" icon="plus" onClick={() => connectAi.open({})}>
-      {t("aiHub.choice.add")}
-    </Button>
-  );
-  // No plan yet: the empty state invites one (over the keys, if any), its button the way in.
-  const nothing = blocks.length === 0;
+  // A computer's own sign-in ("Conta deste computador") is no account of the hub's: a line of its own, its use alone.
+  const own = (planUsage.data?.accounts ?? []).filter((u) => u.accountId === null);
+  const ownShown = own.find((u) => u.key === ownOpen);
+  // No AI at all: the empty state is the way in. With one here, a key too, it is the header's button, never both.
+  const nothing = blocks.length === 0 && own.length === 0 && hub.keys.length === 0;
   const row = (logins: AiHubAccount[]) => {
-    const a = lead(logins);
-    const title = accountShortName(t, a);
-    const sub = facts(t, a);
+    const a = leadLogin(logins);
+    const name = whoName(t, { account: a });
     return (
-      <div key={a.id} className="plan-row">
-        <button
-          type="button"
-          className="plan-row__head ac-foldrow__head"
-          aria-haspopup="dialog"
-          onClick={() => setOpen(a.id)}
-        >
-          <ProviderLogo id={a.provider ?? a.kind} size="sm" off={a.status !== "active"} />
-          <span className="plan-acct__name">
-            <span className="plan-row__title" title={title}>
-              {title}
-            </span>
-            {sub && (
-              <span className="plan-row__facts" title={sub}>
-                <span className="plan-row__owner">{sub}</span>
-              </span>
-            )}
-          </span>
-          <AccountState a={{ ...a, usage: newestUsage(logins) }} meter />
-          <AccountAgents logins={logins} />
-          <Icon name="chevronRight" size={16} className="plan-row__chevron" />
-        </button>
-      </div>
+      <AiRow
+        key={a.id}
+        mark={a.provider ?? a.kind}
+        off={a.status !== "active"}
+        title={name.title}
+        sub={accountFacts(t, a)}
+        state={<AccountState a={{ ...a, usage: newestUsage(logins) }} meter />}
+        onOpen={() => setOpen(a.id)}
+      >
+        <UsesButton
+          source={{ account: a.id }}
+          name={name.inline}
+          agentIds={accountAgentIds(logins)}
+          usable={a.status === "active" && !a.hold && a.rights.canUse}
+        />
+      </AiRow>
     );
   };
-  const groups = [
-    { key: "yours", blocks: blocks.filter((b) => lead(b).mine) },
-    { key: "others", blocks: blocks.filter((b) => !lead(b).mine) },
-  ] as const;
-  return (
-    <Card aria-labelledby="sec-ai-accounts">
-      <CardHeader
-        id="sec-ai-accounts"
-        icon="computer"
-        title={t("aiHub.accounts")}
-        hint={{ name: t("common.about", { label: t("aiHub.accounts") }), text: t("aiHub.accountsHint") }}
-        action={
-          !nothing && (
-            <span className="aa-acts">
-              {hub.order.length > 0 && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon="sortAsc"
-                  title={t("aiHub.order.tip")}
-                  aria-haspopup="dialog"
-                  onClick={() => setOrdering(true)}
-                >
-                  {t("aiHub.order.title")}
-                </Button>
-              )}
-              {connect}
-            </span>
-          )
-        }
+  const ownRow = (u: PlanAccountUsage) => (
+    <AiRow
+      key={u.key}
+      mark={u.provider ?? u.kind}
+      off={u.signedOut}
+      title={accountName(t, u)}
+      sub={[u.plan ? planName(u.plan) : null, u.mine ? null : accountWhose(t, u)].filter(Boolean).join(" · ")}
+      state={<UsageState usage={u.usage} signedOut={u.signedOut} />}
+      onOpen={() => setOwnOpen(u.key)}
+    >
+      <UsesButton
+        source={{ own: { machineId: u.machineId, kind: u.kind } }}
+        name={whoName(t, { own: u }).inline}
+        agentIds={u.agents.filter((a) => a.now).map((a) => a.agentId)}
+        usable={!u.signedOut}
       />
+    </AiRow>
+  );
+  return (
+    <section className="ac-groups" aria-label={t("aiHub.accounts")}>
       {hold && <PlanHold hold={hold} />}
+      <HubNotes blocks={blocks} />
       {nothing && !hold && (
         <EmptyState
           size="panel"
@@ -270,8 +492,8 @@ export function AiAccountsTab({ keys }: { keys?: ReactNode }) {
           actions={
             connectAi &&
             mayConnect && (
-              <Button variant="primary" icon="plus" onClick={() => connectAi.open({})}>
-                {t("aiHub.choice.add")}
+              <Button variant="primary" icon="plus" onClick={() => connectAi.open({ account: true })}>
+                {t("aiFlow.title")}
               </Button>
             )
           }
@@ -279,26 +501,127 @@ export function AiAccountsTab({ keys }: { keys?: ReactNode }) {
           {t(mayConnect ? "usageViews.accounts.empty" : "aiAccounts.page.emptyViewer")}
         </EmptyState>
       )}
-      {groups.map(
-        (group) =>
-          group.blocks.length > 0 && (
-            <section key={group.key} className="aa-group" aria-label={t(`aiHub.choice.groups.${group.key}`)}>
-              <p className="aa-group__label">{t(`aiHub.choice.groups.${group.key}`)}</p>
-              <List className="plan-rows aa-list">{group.blocks.map(row)}</List>
-            </section>
-          ),
+      {!nothing && (
+        <List className="ai-rows">
+          {blocks.map(row)}
+          {own.map(ownRow)}
+          {keys}
+          <IdleRow hub={hub} />
+        </List>
       )}
-      {keys}
+      {notes}
+      {/* One Grok login per agent is what connecting the same account for every agent left behind: the batch removal
+          takes them all at once, and only ever the viewer's own. */}
+      {grokLogins.length > 1 && <RemoveGrokLogins logins={grokLogins} />}
+      {blocks.length > 0 && <AtTheLimit hub={hub} />}
       {shown && <AccountDialog logins={shown} onClose={() => setOpen(null)} />}
+      {ownShown && (
+        <OwnSignInDialog used={ownShown} money={planUsage.data?.money ?? false} onClose={() => setOwnOpen(null)} />
+      )}
+    </section>
+  );
+}
+
+/** "Quando uma conta chega no limite": the order its agents follow, and whether they may go on with the API key. */
+function AtTheLimit({ hub }: { hub: AiHub }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const toast = useToast();
+  const fallback = useSetKeyFallback(org.id);
+  const [ordering, setOrdering] = useState(false);
+  const label = t("aiHub.order.fallback");
+  return (
+    <Card aria-labelledby="ai-limit">
+      <CardHeader id="ai-limit" title={t("aiFlow.limit.title")} />
+      <SettingRows>
+        {hub.order.length > 0 && (
+          <SettingRow title={t("aiFlow.limit.next")} value={t("aiHub.order.title")} onOpen={() => setOrdering(true)} />
+        )}
+        <SettingRow
+          title={label}
+          hint={{ name: t("common.about", { label }), text: t("aiHub.order.fallbackHint") }}
+          htmlFor="aa-fallback"
+        >
+          <Switch
+            id="aa-fallback"
+            checked={hub.keyFallback}
+            disabled={!hub.canConfigure || fallback.isPending}
+            onCheckedChange={(on) => fallback.mutate(on, { onError: (e) => toast.show(errorText(t, e), "error") })}
+          />
+        </SettingRow>
+      </SettingRows>
       {ordering && <OrderDialog hub={hub} onClose={() => setOrdering(false)} />}
     </Card>
   );
 }
 
+/** An account's use in one place (the computer's own sign-in): its limits, then what used them. */
+function AccountUse({
+  used,
+  usage,
+  provider,
+  money,
+}: {
+  /** The usage views' row of the account: its agents' parts. */
+  used: PlanAccountUsage | undefined;
+  /** Its newest windows, where the usage views have none. */
+  usage: PlanUsage | null;
+  provider: string | null;
+  money: boolean;
+}) {
+  return (
+    <>
+      <AccountLimits used={used} usage={usage} provider={provider} />
+      {used && <AccountUseDetail used={used} money={money} />}
+    </>
+  );
+}
+
+/** The computer's own sign-in ("Conta deste computador"): its use alone, since it has no permissions of its own. */
+function OwnSignInDialog({ used, money, onClose }: { used: PlanAccountUsage; money: boolean; onClose: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={accountName(t, used)}
+      subtitle={[used.plan ? planName(used.plan) : null, accountWhose(t, used)].filter(Boolean).join(" · ")}
+      leading={<ProviderLogo id={used.provider ?? used.kind} size="sm" off={used.signedOut} />}
+      closeLabel={t("common.close")}
+      size="sm"
+      className="aa-detail"
+    >
+      <div className="ac-dialog__body">
+        <Section
+          title={t("aiHub.detail.limits")}
+          info={{ name: t("common.about", { label: t("aiHub.detail.limits") }), text: t("usageViews.estimate") }}
+        >
+          {used.usage ? (
+            <AccountUse used={used} usage={null} provider={used.provider} money={money} />
+          ) : (
+            <p className="plan-empty">{noWindowsText(t, used)}</p>
+          )}
+        </Section>
+        {used.kind === "codex" && !used.provider && (
+          <SettingRows dialog>
+            <CreditsRow target={{ machineId: used.machineId }} on={used.usage?.creditsOn === true} mine={used.mine} />
+          </SettingRows>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
 type Permission = keyof AccountPermissions;
 const MODES: readonly AccountAudienceMode[] = ["owner", "admins", "roles", "people", "everyone"];
+const PERMISSIONS: readonly Permission[] = ["manage", "use", "reply"];
+/** The detail's pages: its rows open each one in the same dialog, ‹ and Esc going back. */
+type Page = "main" | "agents" | "usage" | Permission;
 
-/** An account opened: its limits, its permissions, its actions behind ⋯. */
+/**
+ * An account opened, as a channel's settings (ADR 0059, addendum 2026-12-08): its limits, then a row each for its
+ * agents, its use and its three permissions, each opening its page; its actions behind ⋯.
+ */
 function AccountDialog({ logins, onClose }: { logins: readonly AiHubAccount[]; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
@@ -306,8 +629,9 @@ function AccountDialog({ logins, onClose }: { logins: readonly AiHubAccount[]; o
   const dir = useDirectory(org.id);
   const roles = useRoles(org.id);
   const save = useSetAccountPermissions(org.id);
+  const [page, setPage] = useState<Page>("main");
   const [picking, setPicking] = useState<{ which: Permission; mode: "roles" | "people" } | null>(null);
-  const a = lead(logins);
+  const a = leadLogin(logins);
   const owner = a.mine ? null : firstName(a.ownerName ?? "");
   const roleName = (id: string) => roles.data?.roles.find((r) => r.id === id)?.name ?? "";
   const modeLabel = (which: Permission, mode: AccountAudienceMode) => {
@@ -316,7 +640,7 @@ function AccountDialog({ logins, onClose }: { logins: readonly AiHubAccount[]; o
     if (mode === "admins") return owner ? t("aiHub.modes.adminsOf", { name: owner }) : t("aiHub.modes.admins");
     return t(`aiHub.modes.${mode}`);
   };
-  const valueLabel = (which: Permission, p: AccountAudience) =>
+  const namesOf = (p: AccountAudience) =>
     p.mode === "roles" && p.roleIds.length
       ? joinNames(p.roleIds.map(roleName).filter(Boolean), t)
       : p.mode === "people" && p.userIds.length
@@ -324,7 +648,8 @@ function AccountDialog({ logins, onClose }: { logins: readonly AiHubAccount[]; o
             p.userIds.map((id) => firstName(dir.memberById.get(id)?.name ?? "")),
             t,
           )
-        : modeLabel(which, p.mode);
+        : null;
+  const valueLabel = (which: Permission, p: AccountAudience) => namesOf(p) ?? modeLabel(which, p.mode);
   const set = (which: Permission, next: AccountAudience) =>
     save.mutate(
       { accountId: a.id, permissions: { [which]: next } },
@@ -339,71 +664,164 @@ function AccountDialog({ logins, onClose }: { logins: readonly AiHubAccount[]; o
     set(which, { mode, userIds: [], roleIds: [] });
   };
   const claude = a.kind === "claude_code" && !a.provider;
-  const rows: { which: Permission; may: boolean }[] = [
-    { which: "manage", may: a.rights.canSetManage },
-    { which: "use", may: a.rights.canManage },
-    { which: "reply", may: a.rights.canReplyAll },
-  ];
-  const text = planMeterText(t, i18n.language);
-  const title = accountShortName(t, a);
-  const more = t("aiHub.detail.more", { name: title });
+  const may: Record<Permission, boolean> = {
+    manage: a.rights.canSetManage,
+    use: a.rights.canManage,
+    reply: a.rights.canReplyAll,
+  };
+  const { title, inline } = whoName(t, { account: a });
+  const more = t("aiHub.detail.more", { name: inline });
+  const connectAi = useConnectAi();
+  // Signed out, the account thinks for nobody: what it needs is the way back in, never its last limits.
+  const signedOut = a.status !== "active";
+  const mayAgain = a.mine && logins.some(offersSignInAgain);
+  // Who used it, from the usage views: the same split the Usage tab showed, now here with its account.
+  const ai = useAiAccounts(org.id);
+  const planUsage = usePlanUsage(org.id);
+  const used = groupUsageAccounts(
+    (planUsage.data?.accounts ?? []).filter((u) => u.accountId !== null && logins.some((l) => l.id === u.accountId)),
+    ai.data,
+  )[0];
+  const money = planUsage.data?.money ?? false;
+  const agentIds = accountAgentIds(logins);
+  const main = page === "main";
+  const back = () => setPage("main");
+  const pageTitle =
+    page === "agents"
+      ? t("aiHub.detail.agents")
+      : page === "usage"
+        ? t("aiHub.detail.usage")
+        : main
+          ? title
+          : t(`aiHub.detail.${page}`);
+  const hint = (which: Permission) =>
+    [t(`aiHub.detail.${which}Hint`), claude && which !== "manage" ? t("aiHub.detail.claudeTerms") : ""]
+      .filter(Boolean)
+      .join(" ");
+  const usage = a.usage || used?.usage;
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={title}
-      subtitle={[makerOf(t, a), facts(t, a)].filter(Boolean).join(" · ")}
-      leading={<ProviderLogo id={a.provider ?? a.kind} size="sm" off={a.status !== "active"} />}
-      actions={<AccountMenu logins={logins} canManage={a.rights.canManage} label={more} />}
+      title={pageTitle}
+      subtitle={main ? accountFacts(t, a, true) : title}
+      description={page === "manage" || page === "use" || page === "reply" ? hint(page) : undefined}
+      // A page opened from a row: its title, the account under it, the way back before them; Esc goes back too.
+      leading={
+        main ? (
+          <ProviderLogo id={a.provider ?? a.kind} size="sm" off={signedOut} />
+        ) : (
+          <Button variant="ghost" size="sm" iconOnly icon="chevronLeft" aria-label={t("common.back")} onClick={back} />
+        )
+      }
+      onEscapeKeyDown={(e) => {
+        if (main) return;
+        e.preventDefault();
+        back();
+      }}
+      actions={main ? <AccountMenu logins={logins} canManage={a.rights.canManage} label={more} /> : undefined}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
       className="aa-detail"
     >
-      <Locked when={save.isPending}>
-        <div className="ac-dialog__body">
-          <AccountNotes logins={logins} />
-          <SettingsSection title={t("aiHub.detail.limits")}>
-            {a.usage ? (
-              <PlanMeter usage={a.usage} text={text} />
-            ) : (
-              <p className="plan-empty">
-                {a.status === "active" ? t("aiHub.detail.noLimits") : t("aiAccounts.useReason.signed_out")}
-              </p>
-            )}
-          </SettingsSection>
-          <SettingsSection title={t("aiHub.detail.permissions")}>
-            {rows.map(({ which, may }) => {
-              const p = a.permissions[which];
-              const name = t(`aiHub.detail.${which}`);
-              const hint = [
-                t(`aiHub.detail.${which}Hint`),
-                claude && which !== "manage" ? t("aiHub.detail.claudeTerms") : "",
-              ]
-                .filter(Boolean)
-                .join(" ");
-              return (
-                <SettingRow
-                  key={which}
-                  title={name}
-                  hint={{ name: t("common.about", { label: name }), text: hint }}
-                  status={t(`aiHub.detail.${which}Line`)}
-                >
-                  <Select<AccountAudienceMode>
-                    size="sm"
-                    align="end"
-                    aria-label={name}
-                    value={p.mode}
-                    disabled={!may || save.isPending}
-                    onValueChange={(mode) => choose(which, mode)}
-                    options={MODES.map((m) => ({ value: m, label: modeLabel(which, m) }))}
-                    renderValue={() => <span className="ac-select__text">{valueLabel(which, p)}</span>}
+      {page === "agents" ? (
+        <AccountAgentsPage account={a} used={used} onDone={back} />
+      ) : (
+        <Locked when={save.isPending}>
+          <div className="ac-dialog__body">
+            {main && (
+              <>
+                <AccountNotes
+                  logins={logins}
+                  title={title}
+                  {...(mayAgain && connectAi
+                    ? {
+                        signIn: (
+                          <Button size="sm" variant="primary" onClick={() => connectAi.open({ again: a.id })}>
+                            {t("aiAccounts.page.signInAgain")}
+                          </Button>
+                        ),
+                      }
+                    : {})}
+                />
+                {!signedOut &&
+                  (usage ? (
+                    <AccountLimits used={used} usage={a.usage} provider={a.provider} />
+                  ) : (
+                    <p className="plan-empty">{notSharedText(t, a) ?? t("aiHub.detail.noLimits")}</p>
+                  ))}
+                {/* The rows under the limits, from edge to edge of the dialog, the last on its bottom edge. */}
+                <SettingRows dialog>
+                  <SettingRow
+                    title={t("aiHub.detail.agents")}
+                    value={
+                      agentIds.length > 0 ? (
+                        <>
+                          <AvatarStack>
+                            {agentIds.slice(0, AGENT_FACES).map((id) => (
+                              <AgentAvatar key={id} agentId={id} name={dir.agentById.get(id)?.name ?? ""} size="xs" />
+                            ))}
+                          </AvatarStack>
+                          {agentIds.length}
+                        </>
+                      ) : (
+                        t("aiHub.detail.agentsNone")
+                      )
+                    }
+                    onOpen={() => setPage("agents")}
                   />
-                </SettingRow>
-              );
-            })}
-          </SettingsSection>
-        </div>
-      </Locked>
+                  {used && used.monthTokens > 0 && (
+                    <SettingRow
+                      title={t("aiHub.detail.usage")}
+                      value={t("usageViews.monthTokens", {
+                        tokens: formatTokensShort(t, i18n.language, used.monthTokens),
+                      })}
+                      onOpen={() => setPage("usage")}
+                    />
+                  )}
+                  {PERMISSIONS.map((which) => (
+                    <SettingRow
+                      key={which}
+                      title={t(`aiHub.detail.${which}`)}
+                      value={valueLabel(which, a.permissions[which])}
+                      {...(may[which] ? { onOpen: () => setPage(which) } : {})}
+                    />
+                  ))}
+                  {a.kind === "codex" && !a.provider && (
+                    <CreditsRow target={{ accountId: a.id }} on={a.creditsOn === true} mine={a.mine} />
+                  )}
+                </SettingRows>
+              </>
+            )}
+            {page === "usage" && used && <AccountUseDetail used={used} money={money} />}
+            {(page === "manage" || page === "use" || page === "reply") && (
+              <OptionList<AccountAudienceMode>
+                aria-label={t(`aiHub.detail.${page}`)}
+                value={a.permissions[page].mode}
+                disabled={!may[page] || save.isPending}
+                onValueChange={(mode) => choose(page, mode)}
+                options={MODES.map((m) => {
+                  const names = m === a.permissions[page].mode ? namesOf(a.permissions[page]) : null;
+                  return {
+                    value: m,
+                    title: modeLabel(page, m),
+                    ...(names ? { description: names } : {}),
+                    ...(names && (m === "roles" || m === "people")
+                      ? {
+                          children: (
+                            <Button size="sm" onClick={() => setPicking({ which: page, mode: m })}>
+                              {t("aiHub.detail.pickAgain")}
+                            </Button>
+                          ),
+                        }
+                      : {}),
+                  };
+                })}
+              />
+            )}
+          </div>
+        </Locked>
+      )}
       {picking && (
         <PickDialog
           mode={picking.mode}
@@ -425,7 +843,154 @@ function AccountDialog({ logins, onClose }: { logins: readonly AiHubAccount[]; o
   );
 }
 
-/** "Cargos…" or "Pessoas…": who besides the account's owner, with a check each. */
+/**
+ * "Usar créditos do ChatGPT" (ADR 0118, addendum 2026-12-09): past its Codex limit a ChatGPT plan's agents go on into
+ * its credits, which Automatic Reload may charge to a card, so it is off until the person who connected it turns it on.
+ */
+function CreditsRow({
+  target,
+  on,
+  mine,
+}: {
+  target: { accountId: string } | { machineId: string };
+  on: boolean;
+  mine: boolean;
+}) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const toast = useToast();
+  const save = useSetPlanCredits(org.id);
+  // What it saved shows at once: the own sign-in's comes back only with the usage views' refetch.
+  const [saved, setSaved] = useState(on);
+  useEffect(() => setSaved(on), [on]);
+  const label = t("aiHub.credits.label");
+  const hint = mine
+    ? t("aiHub.credits.hint")
+    : t("common.joinSentences", { a: t("aiHub.credits.hint"), b: t("aiHub.credits.ownerOnly") });
+  return (
+    <SettingRow title={label} hint={{ name: t("common.about", { label }), text: hint }}>
+      <Switch
+        checked={save.isPending ? save.variables.on : saved}
+        disabled={!mine || save.isPending}
+        onCheckedChange={(next) =>
+          save.mutate(
+            { target, on: next },
+            { onSuccess: (r) => setSaved(r.on), onError: (e) => toast.show(errorText(t, e), "error") },
+          )
+        }
+      />
+    </SettingRow>
+  );
+}
+
+/** The detail's top: its windows, split in each agent's color, its models at a limit of their own, near the limit why. */
+function AccountLimits({
+  used,
+  usage,
+  provider,
+}: {
+  used: PlanAccountUsage | undefined;
+  usage: PlanUsage | null;
+  provider: string | null;
+}) {
+  const { t, i18n } = useTranslation();
+  const { org } = useOrg();
+  const dir = useDirectory(org.id);
+  const text = planMeterText(t, i18n.language);
+  const shown = used?.usage ?? usage;
+  const line = shown ? planLine(shown, text) : null;
+  const listed = Boolean(used && accountShares(used).shown.length > 0);
+  return (
+    <div className="aa-limits">
+      {used?.usage && listed ? (
+        <PlanMeter usage={splitUsage(used.usage, (id) => agentGradient(colorOf(dir.agentById.get(id))))} text={text} />
+      ) : (
+        shown && <PlanMeter usage={shown} text={text} />
+      )}
+      <PlanModels usage={shown} provider={provider} />
+      {used && line && line.state !== "ok" && <HandoffNudge account={used} />}
+    </div>
+  );
+}
+
+/** "Uso": its agents and its kinds of use, biggest first, then the month's tokens. */
+function AccountUseDetail({ used, money }: { used: PlanAccountUsage; money: boolean }) {
+  const { t, i18n } = useTranslation();
+  const text = planMeterText(t, i18n.language);
+  const shares = accountShares(used);
+  const window = shares.window ? text.short(shares.window) : null;
+  return (
+    <>
+      {shares.shown.length > 0 && <AgentShares shares={shares} window={window} />}
+      <KindShares account={used} window={window} />
+      {used.monthTokens > 0 && (
+        <div className="plan-details__facts">
+          {t("usageViews.monthTokens", { tokens: formatTokensShort(t, i18n.language, used.monthTokens) })}
+          {money && typeof used.equivalentUsd === "number"
+            ? ` · ${t("usageViews.equivalent", { amount: formatUsd(i18n.language, used.equivalentUsd) })}`
+            : null}
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * "Agentes": who uses the account (`WhoList`), the ones that do with their part of its week. Nothing changes until
+ * Salvar; Desfazer in the toast puts them all back.
+ */
+function AccountAgentsPage({
+  account: a,
+  used,
+  onDone,
+}: {
+  account: AiHubAccount;
+  used: PlanAccountUsage | undefined;
+  onDone: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const text = planMeterText(t, i18n.language);
+  const who = useWhoList({ account: a.id });
+  const shares = used ? accountShares(used) : null;
+  const shareOf = new Map([...(shares?.shown ?? []), ...(shares?.rest ?? [])].map((r) => [r.agentId, r]));
+  const window = shares?.window ?? null;
+  // "35% da semana · 40,1 mi tokens": its part of the window the meter splits, and its month.
+  const shareLine = (id: string) => {
+    const r = shareOf.get(id);
+    if (!r) return undefined;
+    const cells = shareCells(t, i18n.language, window ? text.short(window) : null, r);
+    const part =
+      cells.share && window
+        ? window.kind === "seven_day"
+          ? t("aiHub.detail.shareWeek", { share: cells.share })
+          : t("aiHub.detail.shareOf", { share: cells.share, window: text.short(window) })
+        : null;
+    // With neither, the list's own "Já usa" says it.
+    return part || r.tokens > 0 ? [part, cells.tokens].filter(Boolean).join(" · ") : undefined;
+  };
+  return (
+    <>
+      <div className="ac-dialog__body">
+        <WhoList who={who} uses={shareLine} />
+      </div>
+      <DialogFooter bar>
+        <Button disabled={who.saving} onClick={onDone}>
+          {t("common.cancel")}
+        </Button>
+        <Button
+          variant="primary"
+          disabled={who.loading || who.count === 0 || who.saving}
+          loading={who.saving}
+          onClick={() => void who.finish().then((ok) => ok && onDone())}
+        >
+          {who.action}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+/** "Cargos" or "Pessoas": who besides the account's owner, with a check each. */
 function PickDialog({
   mode,
   ownerId,
@@ -468,7 +1033,7 @@ function PickDialog({
       title={title}
       description={t(mode === "roles" ? "aiHub.detail.pickRoles" : "aiHub.detail.pickPeople")}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <DialogSearchList
         query={q}
@@ -510,8 +1075,6 @@ function PickDialog({
 function OrderDialog({ hub, onClose }: { hub: AiHub; onClose: () => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const toast = useToast();
-  const fallback = useSetKeyFallback(org.id);
   // The order's own view: a move updates it at once.
   const groups = useAccountOrder(org.id).data?.groups ?? hub.order;
   const several = new Set(groups.map((g) => g.machineId)).size > 1 || groups.length > 1;
@@ -522,30 +1085,12 @@ function OrderDialog({ hub, onClose }: { hub: AiHub; onClose: () => void }) {
       title={t("aiHub.order.title")}
       description={t("aiHub.order.sub")}
       closeLabel={t("common.close")}
-      width={600}
       className="aa-order"
     >
       <div className="ac-dialog__body">
         {groups.map((g) => (
           <OrderGroup key={`${g.machineId}:${g.kind}`} group={g} computer={several} />
         ))}
-        <section className="ac-setsec">
-          <SettingRow
-            title={t("aiHub.order.fallback")}
-            hint={{
-              name: t("common.about", { label: t("aiHub.order.fallback") }),
-              text: t("aiHub.order.fallbackHint"),
-            }}
-            htmlFor="aa-fallback"
-          >
-            <Switch
-              id="aa-fallback"
-              checked={hub.keyFallback}
-              disabled={!hub.canConfigure || fallback.isPending}
-              onCheckedChange={(on) => fallback.mutate(on, { onError: (e) => toast.show(errorText(t, e), "error") })}
-            />
-          </SettingRow>
-        </section>
       </div>
     </Dialog>
   );
@@ -562,8 +1107,10 @@ function OrderGroup({ group, computer }: { group: AccountOrderGroup; computer: b
   const rows = [...blocks.filter((_, i) => places[i] !== null), ...blocks.filter((_, i) => places[i] === null)].map(
     (b) => b[0] as (typeof b)[number],
   );
-  // Alone in its order, an account has nothing to move past: its number, no grip.
+  // Alone in its order, an account has nothing to move past: its number, no grip. With nothing placed (every account
+  // skipped), no place at all: no empty column before the names.
   const alone = places.filter((n) => n !== null).length < 2;
+  const unplaced = places.every((n) => n === null);
   const maker = t(`aiAccounts.connect.${group.kind}`);
   const name = computer
     ? t("aiHub.order.group", {
@@ -596,7 +1143,7 @@ function OrderGroup({ group, computer }: { group: AccountOrderGroup; computer: b
               : limited
                 ? { level: "limited", text: line?.alert ?? "" }
                 : line?.top
-                  ? { level: planLevel(line.top.used, false), text: `${text.short(line.top)} ${line.top.used}%` }
+                  ? { level: line.level, text: `${text.short(line.top)} ${line.top.used}%` }
                   : null;
         const sub = [
           a.plan ? planName(a.plan) : null,
@@ -606,7 +1153,7 @@ function OrderGroup({ group, computer }: { group: AccountOrderGroup; computer: b
           .join(" · ");
         return (
           <div key={a.id} className="plan-row plan-row--placed" data-skipped={skipped || undefined} {...drop(a.id)}>
-            {alone ? (
+            {unplaced ? null : alone ? (
               <span className="plan-row__place" aria-hidden={skipped || undefined}>
                 {skipped ? "" : 1}
               </span>

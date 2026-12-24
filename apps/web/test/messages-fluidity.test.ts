@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ChannelEvent, Message } from "@agenteschat/client";
+import type { Message } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import type { TimelineItem } from "@agenteschat/client/lib/timeline";
@@ -50,6 +50,10 @@ describe("the round button's count and the 'Novas' divider", () => {
     expect(unseenOf(said, "b", "u-me", "helena").mentionsMe).toBe(true);
     expect(unseenOf(said.slice(0, 2), "b", "u-me", "helena").mentionsMe).toBe(false);
     expect(unseenOf(said, "b", "u-me").mentionsMe).toBe(false);
+    // An agent's note to itself: new, and no mention.
+    const note = msg("c", ada, "ver com @helena");
+    if (note.kind === "message") note.message.meta = { notice: { kind: "follow_up", text: "ver com @helena" } };
+    expect(unseenOf([...said.slice(0, 2), note], "b", "u-me", "helena")).toMatchObject({ count: 1, mentionsMe: false });
   });
 
   test("'2 novas · Marina e Ada · Theo escrevendo'; more than two names", () => {
@@ -101,6 +105,51 @@ describe("'Continuar' refused: the reason in the person's language", () => {
   });
 });
 
+test("a typing burst notifies once per frame and an intervening message flushes it immediately", () => {
+  const request = globalThis.requestAnimationFrame;
+  const cancel = globalThis.cancelAnimationFrame;
+  // Render tests flush synchronously under act(). Exercise the production scheduler here with no component mounted.
+  const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const actEnvironment = env.IS_REACT_ACT_ENVIRONMENT;
+  env.IS_REACT_ACT_ENVIRONMENT = false;
+  const frames = new Map<number, FrameRequestCallback>();
+  let seq = 0;
+  globalThis.requestAnimationFrame = (run) => {
+    frames.set(++seq, run);
+    return seq;
+  };
+  globalThis.cancelAnimationFrame = (id) => {
+    frames.delete(id);
+  };
+  try {
+    const store = createStreamsStore();
+    let notifications = 0;
+    const off = store.subscribe(() => {
+      notifications++;
+    });
+    const typing = (userId: string) =>
+      store.apply({ type: "user.typing", channelId: "c", threadId: null, userId, ttlMs: 6000 });
+    typing("one");
+    typing("two");
+    expect(Object.keys(store.get().typing.c ?? {})).toEqual(["one", "two"]);
+    expect(notifications).toBe(0);
+    expect(frames.size).toBe(1);
+    for (const run of frames.values()) run(16);
+    frames.clear();
+    expect(notifications).toBe(1);
+    typing("three");
+    store.apply({ type: "message.created", channelId: "c", messageId: "m", authorUserId: "three" });
+    expect(store.get().typing.c?.three).toBeUndefined();
+    expect(notifications).toBe(2);
+    expect(frames.size).toBe(0);
+    off();
+  } finally {
+    env.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+    globalThis.requestAnimationFrame = request;
+    globalThis.cancelAnimationFrame = cancel;
+  }
+});
+
 describe("'Continuar' in the live store", () => {
   test("our own continue and someone else's (run.continued) hide the button", () => {
     const store = createStreamsStore();
@@ -113,7 +162,7 @@ describe("'Continuar' in the live store", () => {
       runId: "r3",
       newRunId: "r4",
       messageId: "m3",
-    } as unknown as ChannelEvent);
+    });
     expect(store.get().continued.r3).toBe("r4");
   });
 });

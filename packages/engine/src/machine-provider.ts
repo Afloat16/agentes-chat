@@ -10,14 +10,17 @@ import {
   PASSWORD_CLASSES,
   PASSWORD_LENGTH,
   type PasswordClass,
+  PUSH_PARTS_PROTOCOL,
   permissionWaitText,
   policyRefusal,
   type SandboxProvider,
+  SEARCH_PROTOCOL,
   SECRET_ACTIVATE_PROTOCOL,
   SECRETS_PROTOCOL,
   VAULT_PASSWORD_PROTOCOL,
   VAULT_PROTOCOL,
 } from "@agenteschat/adapters";
+import { UPLOAD_PART_BYTES } from "@agenteschat/tokens/files";
 import { ARTIFACT_LIMITS } from "./artifacts";
 import { ToolOffError } from "./errors";
 import { type MachineCaller, MachineRequestError, type MachineStatus } from "./machine-hub";
@@ -94,7 +97,7 @@ function explain(
             { cause: error },
           )
         : said(
-            `Commands are turned off on the computer ${name} (its runner was started with --no-exec): you can only read, write, list and upload files there. Tell the person; its owner can restart the runner without --no-exec.`,
+            `Commands are turned off on the computer ${name} (agentes.chat there was started with --no-exec): you can only read, write, list and upload files there. Tell the person; its owner can start it again without --no-exec.`,
           );
     // The runner names what is wrong with the path and what to use instead.
     case "outside_workspace":
@@ -103,7 +106,7 @@ function explain(
     case "too_large":
       return said(
         tooLarge ??
-          `${path ?? "The file"} is too large to read here (max ${MB(MAX_INLINE_FILE_BYTES)}). upload_file sends it to the Drive, up to ${MB(ARTIFACT_LIMITS.fileBytes)}.`,
+          `${path ?? "The file"} is too large to read here (max ${MB(MAX_INLINE_FILE_BYTES)}). upload_file sends it to the Drive.`,
       );
     case "upload_failed":
       return said(`${path ?? "The file"} didn't reach the Drive. ${error.message}`);
@@ -208,6 +211,8 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
           ...(request.mergeRepos?.length ? { mergeRepos: request.mergeRepos } : {}),
           // Vault keys for this one command (ADR 0144), sealed to a one-use key of this computer.
           ...(request.vault ? { vault: request.vault } : {}),
+          ...(request.label ? { label: request.label } : {}),
+          ...(request.maxOutputBytes ? { maxOutputBytes: request.maxOutputBytes } : {}),
         },
         { signal: request.signal, onOutput },
       );
@@ -225,15 +230,22 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
     id: MACHINE_PROVIDER_ID,
     exec: (id, request) => execOn(id, request),
     execStream: (id, request, onOutput) => execOn(id, request, onOutput),
-    async writeFile(id, path, data) {
+    async writeFile(id, path, data, options) {
       if (data.byteLength > MAX_INLINE_FILE_BYTES) {
         throw new Error(
-          `${path} is too large to write in one piece (max ${MB(MAX_INLINE_FILE_BYTES)}). A Drive file reaches the computer whole with import_file, up to ${MB(ARTIFACT_LIMITS.fileBytes)}.`,
+          `${path} is too large to write in one piece (max ${MB(MAX_INLINE_FILE_BYTES)}). A Drive file reaches the computer whole with import_file.`,
         );
       }
       await guard(
         id,
-        () => hub.call(id, { agent, op: "write", path, base64: Buffer.from(data).toString("base64") }),
+        () =>
+          hub.call(id, {
+            agent,
+            op: "write",
+            path,
+            base64: Buffer.from(data).toString("base64"),
+            ...(options?.internal ? { internal: true } : {}),
+          }),
         path,
       );
     },
@@ -245,11 +257,16 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
       const r = await guard(id, () => hub.call(id, { agent, op: "list", path, depth }), path);
       return r.entries;
     },
+    async searchFiles(id, request) {
+      const status = await hub.status(id);
+      if (status && status.protocol < SEARCH_PROTOCOL) throw new Error(vaultUpdateText(status, "search files"));
+      return guard(id, () => hub.call(id, { agent, op: "search", ...request }), request.path);
+    },
     async secret(id, request) {
       const status = await hub.status(id);
       if (status && status.protocol < SECRETS_PROTOCOL) {
         throw new Error(
-          `The runner on the computer ${status.name} is too old to keep secrets. ${runnerUpdateWay(status)}`,
+          `The agentes.chat program on the computer ${status.name} is too old to keep secrets. ${runnerUpdateWay(status)}`,
         );
       }
       if (
@@ -258,7 +275,7 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
         (request.action === "keypair" || request.action === "deliver" || request.action === "activate")
       ) {
         throw new Error(
-          `The runner on the computer ${status.name} is too old for safe secret delivery. ${runnerUpdateWay(status)}`,
+          `The agentes.chat program on the computer ${status.name} is too old for safe secret delivery. ${runnerUpdateWay(status)}`,
         );
       }
       try {
@@ -272,6 +289,9 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
       }
     },
     async pushFile(id, path, target) {
+      const status = await hub.status(id);
+      const inParts = !status || status.protocol >= PUSH_PARTS_PROTOCOL;
+      const maxBytes = inParts ? target.maxBytes : Math.min(target.maxBytes, ARTIFACT_LIMITS.fileBytes);
       return guard(
         id,
         () =>
@@ -282,17 +302,23 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
               path,
               url: target.url,
               uploadId: target.uploadId,
-              maxBytes: target.maxBytes,
+              maxBytes,
+              ...(inParts ? { partSize: UPLOAD_PART_BYTES } : {}),
             })
             .catch((error: unknown) => {
               if (!(error instanceof MachineRequestError) || error.code !== "too_large") throw error;
+              if (status && maxBytes < target.maxBytes)
+                throw new Error(vaultUpdateText(status, `send files over ${MB(maxBytes)}`), { cause: error });
+              // A folder goes as one .zip made in memory, with a lower limit.
+              const file = error.message.startsWith("The file ");
+              const most = MB(file ? maxBytes : Math.min(maxBytes, ARTIFACT_LIMITS.fileBytes));
               throw new Error(
-                `${path} is over the ${MB(target.maxBytes)} the Drive takes per file, so it stayed on the computer. Make it smaller (a video: re-encode it at a lower resolution or bitrate) or send it in parts under ${MB(target.maxBytes)}, then upload again.`,
+                `${path} is over the ${most} the Drive takes per file, so it stayed on the computer. Make it smaller (a video: re-encode it at a lower resolution or bitrate) or send it in parts under ${most}, then upload again.`,
                 { cause: error },
               );
             }),
         path,
-        `${path} is too large to send to the Drive (max ${MB(target.maxBytes)}).`,
+        `${path} is too large to send to the Drive (max ${MB(maxBytes)}).`,
       );
     },
     pullRefusal,

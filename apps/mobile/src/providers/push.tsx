@@ -1,18 +1,25 @@
 import { type AiStatus, keys, type Me, useApi } from "@agenteschat/client";
 import { type PushOfferMoment, pushOfferDue, pushOffersFrom } from "@agenteschat/client/lib/push-offer";
+import { stalePushTags } from "@agenteschat/client/lib/shown-pushes";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Notifications from "expo-notifications";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AppState } from "react-native";
+import { answerHref } from "@/features/calls/logic";
+import { registerCallActions, runCallAction } from "@/features/calls/push";
 import { registerDeviceActions, runDeviceAction } from "@/features/devices/push";
+import { useAfterLaunch } from "@/features/launch/after-launch";
+import { landsOnRoot } from "@/features/links/landing";
 import { hrefForPush, notificationWebPath, pushAsNotification } from "@/features/links/logic";
 import { openWebPath } from "@/features/links/open-web";
 import { openWorkspace } from "@/features/server";
 import { pushOpens } from "@/lib/org-choice";
 import {
+  clearShownPushes,
   configureForegroundPush,
   ensureAndroidChannel,
+  ensureCallsChannel,
   type PushPermission,
   pushPermission,
   pushTurnedOff,
@@ -23,7 +30,7 @@ import { readPushData } from "@/lib/push-payload";
 import { placeAccounts, placeKey, signedInServers } from "@/lib/server";
 import { pushPlace } from "@/lib/server-choice";
 import { readValueSync, STORED, writeValue } from "@/lib/storage";
-import { router } from "@/ui/navigation";
+import { closeToHome, leaveWorkspace, router } from "@/ui/navigation";
 import { useOrgMaybe } from "./org";
 
 interface PushApi {
@@ -33,12 +40,15 @@ interface PushApi {
   offer: Record<PushOfferMoment, boolean>;
   /** Our sheet opened by itself: counted, so it doesn't open again for the same moment. */
   markOffered: () => void;
+  /** The phone allows the app's notifications (false until it is known). */
+  allowed: boolean;
 }
 
 const PushContext = createContext<PushApi>({
   ask: async () => false,
   offer: { answer: false, approval: false },
   markOffered: () => {},
+  allowed: false,
 });
 
 configureForegroundPush();
@@ -52,15 +62,21 @@ let afterSwitch: Notifications.NotificationResponse | null = null;
 /**
  * Push for a signed-in person with an organization: registers silently when already allowed, says when our
  * sheet should come before the system's prompt (`@agenteschat/client/lib/push-offer`; never at launch, never inside a
- * conversation: Conversas opens it), and opens what a tapped notification is about.
+ * conversation: Conversas opens it), and opens what a tapped notification is about. The notification the app was
+ * opened with opens at once; registering (the permission, the token, the server's call, the lock screen's buttons)
+ * waits until the app is in view (`useAfterLaunch`), out of the first screen's way.
  */
 export function PushProvider({ children }: { children: ReactNode }) {
   const { t, i18n } = useTranslation();
   const org = useOrgMaybe();
   const ready = Boolean(org);
+  const later = useAfterLaunch();
+  const registering = ready && later;
   const setOrgId = org?.setOrgId;
   const setOrgRef = useRef(setOrgId);
   setOrgRef.current = setOrgId;
+  const orgIdRef = useRef(org?.orgId);
+  orgIdRef.current = org?.orgId;
   const locale = i18n.language;
   const localeRef = useRef(locale);
   localeRef.current = locale;
@@ -87,13 +103,16 @@ export function PushProvider({ children }: { children: ReactNode }) {
   }, [offers]);
 
   // Register when already allowed; read what the phone allows again when the app comes back to the front
-  // (Ajustes may have changed it), registering if it became allowed there.
+  // (Ajustes may have changed it), registering if it became allowed there. What was settled on another device while
+  // the app was away (a call answered on the computer) leaves the tray.
   useEffect(() => {
-    if (!ready) return;
+    if (!registering) return;
     let alive = true;
     let was: PushPermission | null = null;
     void ensureAndroidChannel(t("mobile.push.channel"), t("mobile.push.channelDescription"));
+    void ensureCallsChannel(t("mobile.phoneCall.channel"), t("mobile.phoneCall.channelDescription"));
     const check = async () => {
+      void clearShownPushes((ids) => stalePushTags(api, ids));
       const now = await pushPermission();
       const off = await pushTurnedOff();
       if (!alive) return;
@@ -110,18 +129,20 @@ export function PushProvider({ children }: { children: ReactNode }) {
       alive = false;
       sub.remove();
     };
-  }, [ready, locale, t]);
+  }, [registering, api, locale, t]);
 
   // A device notification's buttons on the lock screen, in the person's language.
   useEffect(() => {
-    if (ready) void registerDeviceActions(t);
-  }, [ready, t]);
+    if (!registering) return;
+    void registerDeviceActions(t);
+    void registerCallActions(t);
+  }, [registering, t]);
 
   // The system may hand the app a new token while it runs; it's registered again (ADR 0152, ADR 0178).
   useEffect(() => {
-    if (!ready) return;
+    if (!registering) return;
     return watchPushToken(() => localeRef.current);
-  }, [ready]);
+  }, [registering]);
 
   // A tapped notification opens its screen (after switching to its organization).
   useEffect(() => {
@@ -148,17 +169,23 @@ export function PushProvider({ children }: { children: ReactNode }) {
       });
       if (place.kind === "gone") return;
       if (place.kind === "switch") {
-        afterSwitch = response;
-        opened.delete(id);
-        void openWorkspace(place.server, data.orgId ?? null);
+        leaveWorkspace(() => {
+          afterSwitch = response;
+          opened.delete(id);
+          void openWorkspace(place.server, data.orgId ?? null);
+        });
         return;
       }
       const orgId = data.orgId;
       if (orgId && !pushOpens(qc.getQueryData<Me | null>(keys.me)?.organizations ?? [], orgId)) return;
-      if (orgId) setOrgRef.current?.(orgId);
+      // Another workspace of this server: it comes on screen with the notification's screen, in one change (below).
+      const switching = Boolean(orgId && orgId !== orgIdRef.current);
       // A button pressed on the notification (Stop, Let it join…): done first, then its screen opens as a tap would.
-      if (orgId && response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER)
+      if (orgId && response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) {
+        // Decline on a ringing call opens nothing: the person said no from where they are.
+        if (runCallAction(api, orgId, data, response.actionIdentifier)) return;
         runDeviceAction(api, orgId, data, response.actionIdentifier);
+      }
       // The computer being ready opens Connect an AI while no agent has one: its AI status is asked first.
       const ai: Promise<AiStatus | undefined> =
         data.kind === "computer_ready" && orgId
@@ -171,10 +198,28 @@ export function PushProvider({ children }: { children: ReactNode }) {
               .catch(() => undefined)
           : Promise.resolve(undefined);
       void ai.then((status) => {
-        const href = hrefForPush(data, status);
+        const href = answerHref(hrefForPush(data, status), data.kind, response.actionIdentifier);
         // No screen of its own in the app (the workspace's billing hold): its page on the web, in the in-app browser.
         const web = href || !orgId ? null : notificationWebPath(pushAsNotification(data), orgId);
-        setTimeout(() => (web ? openWebPath(web) : router.push(href ?? "/activity")), 0);
+        const to = href ?? "/activity";
+        // A tap that launches the app pushes before the app's stacks are up, and expo-router builds a stack that
+        // isn't up yet with the pushed screen alone: no screen under it, no back button. With its anchor the screen
+        // comes with the tabs under it, as from a tap inside the app. A tab's root is its stack's bottom already.
+        const anchor = landsOnRoot(to) ? undefined : { withAnchor: true };
+        setTimeout(() => {
+          // The workspace on screen leaves with its screens, as choosing another one in the workspaces list does
+          // (`closeToHome`): left under the notification's screen, Back landed on them read in the new workspace, a
+          // conversation with no name and no messages. The switch, the close and the push go in one change, once what
+          // isn't saved there was asked about (`leaveWorkspace`).
+          const show = () => {
+            if (orgId) setOrgRef.current?.(orgId);
+            if (switching) closeToHome();
+            if (web) openWebPath(web);
+            else router.push(to, anchor);
+          };
+          if (switching) leaveWorkspace(show);
+          else show();
+        }, 0);
       });
     };
     if (afterSwitch) {
@@ -197,6 +242,7 @@ export function PushProvider({ children }: { children: ReactNode }) {
       ask,
       offer: { answer: pushOfferDue(state, "answer"), approval: pushOfferDue(state, "approval") },
       markOffered,
+      allowed: permission === "granted",
     };
   }, [ask, markOffered, permission, turnedOff, offers]);
   return <PushContext.Provider value={value}>{children}</PushContext.Provider>;

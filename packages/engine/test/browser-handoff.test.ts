@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   type BrowserInputEvent,
+  CHROME_FAILURES,
   channelTopic,
   createFakePushSender,
   type MachineRequest,
@@ -22,6 +23,7 @@ import {
   createBrowserHandoffToolSource,
   createBrowserLive,
   createJobHandlers,
+  deleteMachine,
   drainOutbox,
   endHandoffForRestart,
   expireBrowserHandoffs,
@@ -46,6 +48,7 @@ import {
   requireBrowserAccess,
   requireBrowserControl,
   requirePageRead,
+  setAgentComputerTarget,
   setMessageLinkBase,
   startTakeover,
   stopAgentBrowser,
@@ -56,6 +59,7 @@ import {
   waitIfPersonInControl,
 } from "../src";
 import { addMember, addUser, type Fixture, setup } from "./fixtures";
+import { until } from "./live-fixtures";
 import { pairMachine } from "./machine-fixtures";
 
 let f: Fixture;
@@ -70,6 +74,9 @@ const lastText = (req: ModelRequest) => JSON.stringify(req.messages.at(-1)?.cont
 /** "sign in" asks a person; "probe" acts in the browser (waits while a person is in control). */
 const reply = (req: ModelRequest) => {
   const last = lastText(req);
+  // The person couldn't, and the agent asks again for the same step.
+  if (last.includes("tool_result") && last.includes("the check came back"))
+    return { chunks: [], toolUses: [{ name: "browser_ask_person", input: { instructions: "Sign in to Stripe" } }] };
   if (last.includes("tool_result")) return { chunks: ["Ok."] };
   if (last.includes("start over")) {
     const instructions = "Entre no agentes.chat com a conta administradora; deixe o painel aberto para eu continuar.";
@@ -237,6 +244,19 @@ describe("browser_ask_person", () => {
     await drainOutbox(f.db, f.handlers);
     expect((await handoffs())[0]).toMatchObject({ status: "failed", note: "it asked for Ana's code" });
     expect(lastText(f.provider.calls.at(-1)?.request as ModelRequest)).toContain("it asked for Ana's code");
+  });
+
+  test("after Couldn't, the same run asks nobody again: the agent is pointed to the person's own browser", async () => {
+    await start();
+    await post("@dev sign in please");
+    await drainOutbox(f.db, f.handlers);
+    const [h] = await handoffs();
+    await finishHandoff(deps(), f.owner.id, f.org.id, h?.id ?? "", { result: "failed", note: "the check came back" });
+    await drainOutbox(f.db, f.handlers);
+    expect(await handoffs()).toHaveLength(1);
+    const said = lastText(f.provider.calls.at(-1)?.request as ModelRequest);
+    expect(said).toContain("Nothing was asked: a person already couldn't do it in your browser.");
+    expect(said).toContain("/settings/devices)");
   });
 
   test("Couldn't from someone who never took control releases the browser: the agent acts at once, told who answered", async () => {
@@ -417,6 +437,12 @@ describe("browser_ask_person", () => {
     const out = await tool?.execute({ instructions: "Sign in to Stripe" }, ctx);
     expect(out?.isError).toBeUndefined();
     const [h] = await handoffs();
+    // The agent is told who reads its card (a computer brain's CLI sees this before it ends its turn).
+    const [asked] = await f.db
+      .select({ name: schema.users.name })
+      .from(schema.users)
+      .where(eq(schema.users.id, h?.requestedForUserId ?? ""));
+    expect(out?.content).toStartWith(`Asked ${asked?.name} for help`);
     const notices = await f.db
       .select()
       .from(schema.notifications)
@@ -516,7 +542,16 @@ describe("browser_ask_person", () => {
       runId: "00000000-0000-7000-8000-000000000000",
     });
     expect(other).toMatchObject({ isError: true });
-    expect(other?.content).toContain("has been asked to take it");
+    expect(other?.content).toContain("Nobody is using your browser");
+    expect(other?.content).toContain("withdraw_request");
+    const [h] = await handoffs();
+    await claimHandoff(deps(), f.owner.id, f.org.id, h?.id ?? "");
+    const taken = await waitIfPersonInControl(f.db, {
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      runId: crypto.randomUUID(),
+    });
+    expect(taken?.content).toBe("A person has control of your browser. Try again later, or say so in your reply.");
   });
 
   test("a person's message woke the asking run and it ended: the next run's browser call waits on the open help", async () => {
@@ -610,6 +645,58 @@ describe("browser_ask_person", () => {
     // An open handoff wins.
     await f.db.update(schema.agents).set({ browserMachineId: null }).where(eq(schema.agents.id, f.agent.id));
     expect(await browserMachineOf(f.db, f.org.id, f.agent.id)).toBe(other.machineId);
+  });
+
+  test("a pointer to another computer holds only while a mission or a run has its browser there", async () => {
+    const own = await start();
+    const other = await pairMachine(deps(), f.owner.id, f.org.id, { name: "Old box" });
+    const at = () => browserMachineOf(f.db, f.org.id, f.agent.id);
+    await f.db.update(schema.agents).set({ browserMachineId: other.machineId }).where(eq(schema.agents.id, f.agent.id));
+    // Left behind by a move: nothing of the agent's is there.
+    expect(await at()).toBe(own.machineId);
+
+    const { runId } = await runFor(f.owner.id);
+    const run = (values: Partial<typeof schema.agentRuns.$inferInsert>) =>
+      f.db.update(schema.agentRuns).set(values).where(eq(schema.agentRuns.id, runId));
+    await run({ status: "running" });
+    expect(await at()).toBe(own.machineId);
+    await run({ browserMachineId: other.machineId, status: "waiting_input" });
+    expect(await at()).toBe(other.machineId);
+    // Its computer changes meanwhile: the run's browser stays where the run took it.
+    const next = await pairMachine(deps(), f.owner.id, f.org.id, { name: "New box" });
+    await setAgentComputerTarget(deps(), f.owner.id, f.org.id, f.agent.id, next.machineId);
+    expect(await at()).toBe(other.machineId);
+    // A server that restarted never cleared the pointer as the run ended.
+    await run({ status: "done" });
+    expect(await at()).toBe(next.machineId);
+  });
+
+  test("an agent's browser leaves the computer it leaves, unless its mission is there, and one that is removed", async () => {
+    const own = await start();
+    const next = await pairMachine(deps(), f.owner.id, f.org.id, { name: "New box" });
+    const at = () => browserMachineOf(f.db, f.org.id, f.agent.id);
+    await f.db.update(schema.agents).set({ browserMachineId: own.machineId }).where(eq(schema.agents.id, f.agent.id));
+    // Started on the agent's own computer, where it stays: its browser commands still go there.
+    await f.db.insert(schema.missions).values({
+      orgId: f.org.id,
+      threadRootId: crypto.randomUUID(),
+      channelId: f.general.id,
+      agentId: f.agent.id,
+      machineId: own.machineId,
+      title: "t",
+      goal: "g",
+      status: "active",
+      mainSessionId: "s",
+    });
+    await setAgentComputerTarget(deps(), f.owner.id, f.org.id, f.agent.id, next.machineId);
+    expect(await at()).toBe(own.machineId);
+    await f.db.update(schema.missions).set({ status: "done" }).where(eq(schema.missions.agentId, f.agent.id));
+    expect(await at()).toBe(next.machineId);
+
+    // On another computer than the agent's own when that one goes.
+    await deleteMachine(deps(), f.owner.id, f.org.id, own.machineId);
+    const [agent] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id));
+    expect(agent?.browserMachineId).toBeNull();
   });
 
   test("never a hand-off to sign in to our own app: named in the instructions, or the page open on it", async () => {
@@ -868,8 +955,9 @@ describe("take over", () => {
       handoffResultText({ result: "done", note: "Entrei com a conta da loja" }, "takeover", {
         person: "Ana",
         forMs: 125_000,
-        taken: { url: "https://shop.example.com/login", title: "Entrar" },
-        returned: { url: "https://shop.example.com/orders" },
+        // What follows the address may be a sign-in's code or token: it never reaches the agent.
+        taken: { url: "https://shop.example.com/login?next=%2F", title: "Entrar" },
+        returned: { url: "https://shop.example.com/orders?code=fake-code#access_token=fake-token" },
       }),
     ).toBe(
       "A person used your browser and handed it back. The page may have changed: read it again (browser_read) before acting.\n" +
@@ -1203,15 +1291,22 @@ describe("live view", () => {
     await startTakeover(live.handoffDeps, f.owner.id, f.org.id, f.agent.id);
     await Bun.sleep(5);
     const real = live.sendInput;
+    let trips = 0;
+    let arrive = () => {};
+    const arrived = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
     live.sendInput = async (...args) => {
-      // Each round trip to the computer is slow (a far link).
-      await Bun.sleep(30);
+      // The first round trip to the computer is slow (a far link): it is held until the rest is typed, so the
+      // batching is proved by order, not by how fast a loaded machine runs the timers.
+      if (++trips === 1) await arrived;
       return real(...args);
     };
     const typed = "Olá, mundo! ação 123";
     const answers: Promise<unknown>[] = [];
     for (const [i, ch] of [...typed].entries()) {
       answers.push(live.input(f.owner.id, f.org.id, f.agent.id, [{ kind: "text", text: ch }]));
+      if (i === 0) await until(() => trips === 1, "the first key to leave", 30_000);
       // A Backspace in the middle stays a key, between the texts around it.
       if (i === 3) {
         answers.push(
@@ -1223,6 +1318,7 @@ describe("live view", () => {
       }
       await Bun.sleep(2);
     }
+    arrive();
     await Promise.all(answers);
     const batches = calls
       .filter((c) => c.op === "browser.input")
@@ -1231,7 +1327,7 @@ describe("live view", () => {
     const text = events.map((e) => (e.kind === "text" ? e.text : e.kind === "key" && e.type === "keyDown" ? "⌫" : ""));
     expect(text.join("")).toBe(`${typed.slice(0, 4)}⌫${typed.slice(4)}`);
     // The first key goes alone; what was typed while it travelled goes together.
-    expect(batches.length).toBeLessThanOrEqual(4);
+    expect(batches.length).toBe(2);
     // Each key stays its own text: a one-box-per-digit code field moves focus on every character.
     expect(events.filter((e) => e.kind === "text").map((e) => (e.kind === "text" ? e.text : ""))).toEqual([...typed]);
     live.close();
@@ -1374,7 +1470,7 @@ describe("live view", () => {
     expect(a.got.some((m) => m.type === "browser.ended")).toBe(false);
     expect(a.got.some((m) => m.type === "browser.status")).toBe(true);
 
-    // The page of the latest frame is used as it is; a browser showing no web page just starts again.
+    // The page of the latest frame is used as it is; a browser showing no web page opens on its start page.
     const page = (seq: number, url: string) => ({
       ...frame(f.agent.id, seq),
       metadata: { deviceWidth: 1280, deviceHeight: 720, url },
@@ -1383,7 +1479,7 @@ describe("live view", () => {
     expect(await restart()).toEqual(["browser.stop", "act:open", "browser.stream.start"]);
     expect(calls.find((c) => c.op === "browser.act")).toMatchObject({ args: ["https://www.facebook.com/"] });
     live.hubHooks.frame(machine.machineId, page(3, "about:blank"));
-    expect(await restart()).toEqual(["browser.stop", "browser.warm", "browser.stream.start"]);
+    expect(await restart()).toEqual(["browser.stop", "act:tab", "browser.stream.start"]);
 
     // It answers once closed; while it opens again, a view watching anew (the card's own retry) waits: never "closed".
     let opened = () => {};
@@ -1435,7 +1531,7 @@ describe("live view", () => {
     await live.restart(f.owner.id, f.org.id, f.agent.id);
     expect((await handoffs())[0]?.expiresAt.getTime()).toBeGreaterThan(Date.now() + CONTROL_GRACE_MS - 5_000);
     for (let i = 0; i < 50 && !calls.some((c) => c.op === "browser.stream.start"); i++) await Bun.sleep(2);
-    expect(calls.map((c) => c.op)).toEqual(["browser.act", "browser.stop", "browser.warm", "browser.stream.start"]);
+    expect(calls.map((c) => c.op)).toEqual(["browser.act", "browser.stop", "browser.act", "browser.stream.start"]);
     live.close();
   });
 
@@ -1567,24 +1663,67 @@ describe("live view", () => {
     elsewhere.close();
   });
 
-  test("when the browser moves to another computer, the old stream stops and its viewers reconnect", async () => {
+  test("a computer without Google Chrome is said at once, with its code and which computer it is", async () => {
+    const own = await start();
+    const { hub } = fakeHub((request) => {
+      if (request.op === "browser.stream.start")
+        throw new MachineRequestError("browser_closed", "The agent's browser isn't open");
+      if (request.op === "browser.act") throw new MachineRequestError("browser_unavailable", CHROME_FAILURES.missing);
+      return undefined;
+    });
+    const live = createBrowserLive({ db: f.db, pubsub: f.pubsub, hub });
+    const a = viewer(f.owner.id);
+    await live.watch({ ...a.viewer, open: () => true }, f.org.id, f.agent.id);
+    await until(() => a.got.some((m) => m.type === "browser.unavailable"), "the refusal");
+    expect(a.got.find((m) => m.type === "browser.unavailable")).toMatchObject({
+      reason: "unavailable",
+      code: "browser.chrome_missing",
+      machineId: own.machineId,
+    });
+    live.close();
+  });
+
+  test("when the agent's computer changes, the old stream stops and its viewers reconnect", async () => {
     const own = await start();
     const { hub, calls } = fakeHub();
     const live = createBrowserLive({ db: f.db, pubsub: f.pubsub, hub });
     const a = viewer(f.owner.id);
     await live.watch(a.viewer, f.org.id, f.agent.id);
-    const other = await pairMachine(deps(), f.owner.id, f.org.id, { name: "Mission box" });
-    await f.db.update(schema.agents).set({ browserMachineId: other.machineId }).where(eq(schema.agents.id, f.agent.id));
+    await f.db.update(schema.agents).set({ browserMachineId: own.machineId }).where(eq(schema.agents.id, f.agent.id));
+    const other = await pairMachine(deps(), f.owner.id, f.org.id, { name: "New box" });
+    await setAgentComputerTarget(deps(), f.owner.id, f.org.id, f.agent.id, other.machineId);
+    // Told at once, with nobody watching again first.
+    await until(() => a.got.some((m) => m.type === "browser.unavailable" && m.reason === "reconnecting"), "the move");
     const b = viewer(f.owner.id);
     await live.watch(b.viewer, f.org.id, f.agent.id);
-    await Bun.sleep(5);
-    expect(a.got.some((m) => m.type === "browser.unavailable" && m.reason === "reconnecting")).toBe(true);
     expect(calls.some((c) => c.op === "browser.stream.stop")).toBe(true);
     // Frames from the old computer no longer reach anyone; the new one's do.
     live.hubHooks.frame(own.machineId, frame(f.agent.id, 1));
     live.hubHooks.frame(other.machineId, frame(f.agent.id, 2));
     expect(a.got.filter((m) => m.type === "browser.frame")).toHaveLength(0);
     expect(b.got.filter((m) => m.type === "browser.frame")).toHaveLength(1);
+    live.close();
+  });
+
+  test("the agent's computer changes while a person is in control: the view follows once they hand back", async () => {
+    const own = await start();
+    const { hub, calls } = fakeHub();
+    const live = createBrowserLive({ db: f.db, pubsub: f.pubsub, hub });
+    const a = viewer(f.owner.id);
+    await live.watch(a.viewer, f.org.id, f.agent.id);
+    const moved = () => a.got.some((m) => m.type === "browser.unavailable" && m.reason === "reconnecting");
+    const takeover = await startTakeover(live.handoffDeps, f.owner.id, f.org.id, f.agent.id);
+    const next = await pairMachine(deps(), f.owner.id, f.org.id, { name: "New box" });
+    await setAgentComputerTarget(deps(), f.owner.id, f.org.id, f.agent.id, next.machineId);
+    await Bun.sleep(20);
+    expect(moved()).toBe(false);
+    await finishHandoff(live.handoffDeps, f.owner.id, f.org.id, takeover.id, { result: "done" });
+    await until(moved, "the move");
+    expect(calls.at(-1)?.op).toBe("browser.stream.stop");
+    await live.watch(a.viewer, f.org.id, f.agent.id);
+    live.hubHooks.frame(own.machineId, frame(f.agent.id, 1));
+    live.hubHooks.frame(next.machineId, frame(f.agent.id, 2));
+    expect(a.got.flatMap((m) => (m.type === "browser.frame" ? [m.seq] : []))).toEqual([2]);
     live.close();
   });
 
@@ -1753,6 +1892,20 @@ describe("live view", () => {
       accepted: 1,
       refused: false,
       nowhere: true,
+    });
+    live.close();
+  });
+
+  test("the page's selection read for copy keys comes back with the answer", async () => {
+    await start();
+    const { hub } = fakeHub((r) => (r.op === "browser.input" ? { accepted: 1, copied: "Order 1234" } : undefined));
+    const live = createBrowserLive({ db: f.db, pubsub: f.pubsub, hub });
+    await startTakeover({ db: f.db }, f.owner.id, f.org.id, f.agent.id);
+    const keys = [{ kind: "key" as const, type: "keyDown" as const, key: "c", modifiers: 2 }];
+    expect(await live.sendInput(f.owner.id, f.org.id, f.agent.id, keys)).toEqual({
+      accepted: 1,
+      refused: false,
+      copied: "Order 1234",
     });
     live.close();
   });

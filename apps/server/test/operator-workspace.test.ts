@@ -34,6 +34,7 @@ const entry = (n: number) => uid("77777777", n);
 const ask = (n: number) => uid("88888888", n);
 const routine = (n: number) => uid("99999999", n);
 const firing = (n: number) => uid("aaaaaaaa", n);
+const habit = (n: number) => uid("bbbbbbbb", n);
 const UNKNOWN = uid("0b0b0b0b", 1);
 const day = (n: number) => new Date(Date.UTC(2026, 0, n));
 const now = Date.now();
@@ -45,6 +46,7 @@ const HIDDEN = ["canary", "fake-", "box@example.com", "db.example.com", "/sse"];
 const SEALED = { secretCiphertext: "fake-ciphertext", wrappedDataKey: "fake-wrapped", kekId: "local:v1" };
 
 let t: TestServer;
+let app: ReturnType<typeof createOperatorApp>;
 /** A GET with this token (null: none); the read-only one unless said. */
 let get: (path: string, token?: string | null) => Promise<Response>;
 /** Every answer read, to be searched for what is hidden. */
@@ -52,11 +54,7 @@ const answers: string[] = [];
 
 beforeAll(async () => {
   t = await createTestServer({ env: { OPERATOR_API_TOKEN: TOKEN } });
-  const app = createOperatorApp(
-    { db: t.db, config: t.config, version: "test", log: createLogger("error") },
-    TOKEN,
-    READ,
-  );
+  app = createOperatorApp({ db: t.db, config: t.config, version: "test", log: createLogger("error") }, TOKEN, READ);
   get = async (path, token = READ) =>
     app.request(`/api/operator/v1${path}`, { headers: token === null ? {} : { authorization: `Bearer ${token}` } });
   const db = t.db;
@@ -419,6 +417,7 @@ beforeAll(async () => {
       ...routineOf,
       id: routine(1),
       target: { type: "channel", channelId: GENERAL },
+      scriptsAllowed: true,
       triggerType: "schedule",
       phrase: "canary every weekday at nine",
       cron: "0 9 * * 1-5",
@@ -461,6 +460,24 @@ beforeAll(async () => {
       triggerType: "schedule",
     },
   ]);
+  const script = {
+    orgId: ADA,
+    routineId: routine(1),
+    agentId: DEV,
+    status: "retired",
+    code: "canary",
+    summary: "canary",
+    state: { cursor: "canary" },
+    tools: ["canary"],
+    sourceRunId: RUN,
+  };
+  await db.insert(schema.routineScripts).values([
+    { ...script, id: habit(1), createdAt: day(1), retiredAt: day(2), retiredReason: "replaced" },
+    { ...script, id: habit(2), createdAt: day(3), retiredAt: day(12), agreements: 1, retiredReason: "disagreed" },
+    { ...script, id: habit(3), routineId: routine(3), agentId: OPS, retiredReason: "canary", sourceRunId: null },
+    // A mismatched workspace never wins even if its row is newer.
+    { ...script, id: habit(4), orgId: LIA, createdAt: day(13), retiredReason: "failing" },
+  ]);
   const fired = (n: number, over: Partial<typeof schema.routineRuns.$inferInsert> = {}) => ({
     id: firing(n),
     orgId: ADA,
@@ -473,18 +490,20 @@ beforeAll(async () => {
     finishedAt: day(10 + n),
     ...over,
   });
-  await db
-    .insert(schema.routineRuns)
-    .values([
-      fired(1),
-      fired(2),
-      fired(3, { status: "skipped", code: "creator_no_access", finishedAt: null }),
-      fired(4, { status: "silent" }),
-      fired(5, { status: "failed", code: "error", agentRunId: OTHER_RUN }),
-      fired(6, { trigger: "manual", agentRunId: RUN, messageId: ROOT, brain: "model" }),
-      fired(7, { status: "started", code: "canary code in words", finishedAt: null }),
-      fired(8, { routineId: routine(2), trigger: "event", dedupeKey: "fake-delivery" }),
-    ]);
+  await db.insert(schema.routineRuns).values([
+    fired(1, {
+      agentRunId: OTHER_RUN,
+      createdAt: day(11),
+      script: { scriptId: habit(2), mode: "shadow", outcome: "report", calls: 1, ms: 12, verdict: "disagreed" },
+    }),
+    fired(2),
+    fired(3, { status: "skipped", code: "creator_no_access", finishedAt: null }),
+    fired(4, { status: "silent" }),
+    fired(5, { status: "failed", code: "error", agentRunId: OTHER_RUN }),
+    fired(6, { trigger: "manual", agentRunId: RUN, messageId: ROOT, brain: "model" }),
+    fired(7, { status: "started", code: "canary code in words", finishedAt: null }),
+    fired(8, { routineId: routine(2), trigger: "event", dedupeKey: "fake-delivery" }),
+  ]);
 });
 
 afterAll(() => t.close());
@@ -1059,6 +1078,17 @@ test("routines: when each runs, where it delivers and how its latest firings end
       id: routine(3),
       agentId: OPS,
       triggerType: "schedule",
+      scriptsAllowed: false,
+      script: {
+        status: "retired",
+        retiredReason: null,
+        agreements: 0,
+        failuresInRow: 0,
+        finished: 0,
+        escalated: 0,
+        sourceRunId: null,
+        lastAttemptRunId: null,
+      },
       cron: null,
       timezone: null,
       event: null,
@@ -1076,6 +1106,8 @@ test("routines: when each runs, where it delivers and how its latest firings end
       id: routine(2),
       agentId: DEV,
       triggerType: "event",
+      scriptsAllowed: false,
+      script: null,
       cron: null,
       timezone: null,
       event: "webhook.received",
@@ -1094,6 +1126,17 @@ test("routines: when each runs, where it delivers and how its latest firings end
       id: routine(1),
       agentId: DEV,
       triggerType: "schedule",
+      scriptsAllowed: true,
+      script: {
+        status: "retired",
+        retiredReason: "disagreed",
+        agreements: 1,
+        failuresInRow: 0,
+        finished: 0,
+        escalated: 0,
+        sourceRunId: RUN,
+        lastAttemptRunId: OTHER_RUN,
+      },
       cron: "0 9 * * 1-5",
       timezone: "America/Sao_Paulo",
       event: null,
@@ -1149,4 +1192,103 @@ test("these reads need a token, the read-only one is enough, and none says what 
     const named = [...keysOf(JSON.parse(text))].filter((key) => /token|password|secret|hash|cipher|key/i.test(key));
     expect(named).toEqual([]);
   }
+});
+
+test("an operator marks a webhook routine as the workspace's own, recorded in its audit log", async () => {
+  const id = routine(10);
+  await t.db.insert(schema.routines).values({
+    id,
+    orgId: LIA,
+    agentId: LIA_DEV,
+    name: "Alerts",
+    prompt: "Check the alert.",
+    target: { type: "channel", channelId: LIA_GENERAL },
+    triggerType: "event",
+    event: "webhook.received",
+  });
+  await t.db.insert(schema.routineHooks).values({ routineId: id, orgId: LIA, keyId: "k10", tokenHash: "h10" });
+  const put = (path: string, body: unknown, token: string = TOKEN) =>
+    app.request(`/api/operator/v1${path}`, {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  expect(await refusal(await put(`/orgs/${LIA}/routines/${id}/trusted`, { trusted: true }, READ))).toEqual([
+    403,
+    "forbidden",
+  ]);
+  expect(await ok(await put(`/orgs/${LIA}/routines/${id}/trusted`, { trusted: true }))).toEqual({
+    routineId: id,
+    trusted: true,
+  });
+  await ok(await put(`/orgs/${LIA}/routines/${id}/trusted`, { trusted: true }));
+  // Another workspace's id, or a routine no webhook starts, is not found.
+  expect(await refusal(await put(`/orgs/${ADA}/routines/${id}/trusted`, { trusted: true }))).toEqual([
+    404,
+    "not_found",
+  ]);
+  expect(await refusal(await put(`/orgs/${LIA}/routines/${routine(9)}/trusted`, { trusted: true }))).toEqual([
+    404,
+    "not_found",
+  ]);
+  const [hook] = await t.db.select().from(schema.routineHooks).where(sql`${schema.routineHooks.routineId} = ${id}`);
+  expect(hook?.trusted).toBe(true);
+  const audit = await t.db
+    .select({ action: schema.auditLog.action, actorType: schema.auditLog.actorType, details: schema.auditLog.details })
+    .from(schema.auditLog)
+    .where(sql`${schema.auditLog.targetId} = ${id}`);
+  expect(audit).toEqual([
+    { action: "operator.routine_trusted_changed", actorType: "system", details: { from: false, to: true } },
+  ]);
+});
+
+test("an operator pauses and resumes a routine as a person would on its page, recorded in its audit log once each", async () => {
+  const id = routine(11);
+  await t.db.insert(schema.routines).values({
+    id,
+    orgId: LIA,
+    agentId: LIA_DEV,
+    name: "Morning digest",
+    prompt: "Sum up the night.",
+    target: { type: "channel", channelId: LIA_GENERAL },
+    triggerType: "schedule",
+    cron: "0 9 * * *",
+    timezone: "UTC",
+    nextRunAt: soon,
+    failuresInRow: 2,
+  });
+  const put = (path: string, body: unknown, token: string = TOKEN) =>
+    app.request(`/api/operator/v1${path}`, {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const path = `/orgs/${LIA}/routines/${id}/paused`;
+  const stored = async () => {
+    const [row] = await t.db.select().from(schema.routines).where(sql`${schema.routines.id} = ${id}`);
+    return { active: row?.active, next: row?.nextRunAt !== null, failures: row?.failuresInRow };
+  };
+  expect(await refusal(await put(path, { paused: true }, READ))).toEqual([403, "forbidden"]);
+  expect(await ok(await put(path, { paused: true }))).toEqual({ routineId: id, paused: true });
+  expect(await stored()).toEqual({ active: false, next: false, failures: 2 });
+  // Already paused: nothing changes, and nothing more is recorded.
+  await ok(await put(path, { paused: true }));
+  expect(await ok(await put(path, { paused: false }))).toEqual({ routineId: id, paused: false });
+  expect(await stored()).toEqual({ active: true, next: true, failures: 0 });
+  // Another workspace's id, one no routine has, and a deleted routine are not found.
+  expect(await refusal(await put(`/orgs/${ADA}/routines/${id}/paused`, { paused: true }))).toEqual([404, "not_found"]);
+  expect(await refusal(await put(`/orgs/${LIA}/routines/${routine(99)}/paused`, { paused: true }))).toEqual([
+    404,
+    "not_found",
+  ]);
+  await t.db.update(schema.routines).set({ deletedAt: new Date() }).where(sql`${schema.routines.id} = ${id}`);
+  expect(await refusal(await put(path, { paused: true }))).toEqual([404, "not_found"]);
+  const audit = await t.db
+    .select({ action: schema.auditLog.action, actorType: schema.auditLog.actorType, details: schema.auditLog.details })
+    .from(schema.auditLog)
+    .where(sql`${schema.auditLog.targetId} = ${id}`);
+  expect(audit).toEqual([
+    { action: "operator.routine_paused_changed", actorType: "system", details: { from: false, to: true } },
+    { action: "operator.routine_paused_changed", actorType: "system", details: { from: true, to: false } },
+  ]);
 });

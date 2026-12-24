@@ -40,6 +40,8 @@ export function createFakeSkills(
   const assigned = new Map<string, Set<string>>();
   /** Names of skills removed here: a pick named like one replaces it, as the server says. */
   const removed = new Set<string>();
+  /** Puts a removed skill back where it stood, with who had it. */
+  const bin = new Map<string, () => void>();
   /** A waiting update a person chose, as it was: Desfazer makes it wait again. */
   const chosen = new Map<string, Pick<SkillDetail, "body" | "pendingUpdate" | "pending">>();
   /** "Agentes melhoram as skills sozinhos" per workspace (on unless saved off). */
@@ -190,7 +192,10 @@ export function createFakeSkills(
     };
     const all = [...clone(eventsOf.get(s.id) ?? []).reverse(), ...agents, origin];
     // As the server: Desfazer takes back the newest change while the skill still is at the version it made.
-    const newest = all.find((e) => e.kind === "agent" || e.kind === "rewritten" || e.kind === "link");
+    const newest = all.find(
+      (e) =>
+        e.kind === "agent" || e.kind === "rewritten" || e.kind === "link" || (e.kind === "edited" && e.after !== null),
+    );
     if (newest && s.lastUpdate && !newest.undone) newest.undoable = true;
     return all;
   };
@@ -482,7 +487,18 @@ export function createFakeSkills(
       const gone = list[i];
       if (gone) removed.add(gone.name);
       if (i >= 0) list.splice(i, 1);
-      for (const set of assigned.values()) set.delete(id);
+      const had = [...assigned.values()].filter((set) => set.delete(id));
+      if (gone)
+        bin.set(id, () => {
+          list.splice(i, 0, gone);
+          removed.delete(gone.name);
+          for (const set of had) set.add(id);
+        });
+    },
+    restore: async (orgId, id) => {
+      log("skills.restore", orgId, id);
+      bin.get(id)?.();
+      return clone(await find(orgId, id));
     },
     settings: async (orgId) => ({ agentsImprove: settingsOf.get(orgId) ?? true }),
     saveSettings: async (orgId, input) => {
@@ -525,21 +541,35 @@ export function createFakeSkills(
       for (const agentId of agentIds) assigned.set(agentId, new Set(assigned.get(agentId)).add(made.id));
       return detail(orgId, made.id);
     },
-    rewrite: async (orgId, id, words) => {
-      log("skills.rewrite", orgId, id, words);
+    // Lodi's proposal adds the asked words as a last step; nothing changes until it is saved.
+    propose: async (orgId, id, words) => {
+      log("skills.propose", orgId, id, words);
       const change = words.trim();
       if (!change) throw new ApiError(400, "skill.change_empty", "Say what to change.");
       const s = await find(orgId, id);
+      return { description: s.description, body: `${s.body}\n\n${change}`, version: s.version };
+    },
+    saveText: async (orgId, id, input) => {
+      log("skills.saveText", orgId, id, input);
+      const s = await find(orgId, id);
+      if (s.version !== input.version)
+        throw new ApiError(409, "skill.changed_meanwhile", "The skill changed meanwhile.", { version: s.version });
       const me = (await ctx.lookup.me())?.user.id ?? null;
       const before = s.body;
       asked.set(id, before);
       Object.assign(s, {
-        body: `${before}\n\n${change}`,
+        body: input.body,
+        description: input.description,
         version: s.version + 1,
         lastUpdate: { fromVersion: s.version, at: ctx.now().toISOString(), agentId: null, byUserId: me },
         updatedAt: ctx.now().toISOString(),
       });
-      await remember(id, { kind: "rewritten", words: change, before, after: s.body });
+      await remember(id, {
+        kind: input.words ? "rewritten" : "edited",
+        words: input.words ?? null,
+        before,
+        after: s.body,
+      });
       return detail(orgId, id);
     },
     suggestions: async (orgId, agentId) =>

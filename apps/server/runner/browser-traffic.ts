@@ -1,3 +1,5 @@
+import os from "node:os";
+import { isNewTabPage } from "@agenteschat/adapters/browser-start";
 import { BROWSER_DEVICE_SIZES, type BrowserViewport, isObject } from "@agenteschat/adapters/machine-protocol";
 import type { StreamSocket } from "./browser";
 import { urlCarries } from "./vault";
@@ -48,7 +50,13 @@ import { urlCarries } from "./vault";
  * otherwise. A dedicated worker has no `Fetch` of its own ("'Fetch.enable' wasn't
  * found"), and what it requests pauses on its page's session (measured on Chrome
  * for Testing 155 and 157, nested workers too): it isn't asked. reCAPTCHA starts
- * one, so a sign-in page with it could never be guarded otherwise.
+ * one, so a sign-in page with it could never be guarded otherwise. An audio or paint
+ * worklet is the same: no `Fetch`, no network of its own, and the modules it adds or
+ * imports pause on its page's session (measured on Chrome for Testing 155 and 158).
+ *
+ * A connection that closes while Chrome runs is made again, at once for a guard: the
+ * new one attaches to every tab, with the page size, the passkey refusal and the
+ * guards still armed. Only `close` ends it.
  *
  * It also refuses passkeys and security keys on every tab (ADR 0040 addendum): a
  * headless Chrome has no authenticator and no prompt anyone sees, so a page's
@@ -60,6 +68,16 @@ import { urlCarries } from "./vault";
  * Measured 2026-11-18 on Chrome for Testing 156: rejected within 40 ms, popups
  * too; back to hanging once this socket closed (Chrome drops a session's
  * authenticators when it detaches).
+ *
+ * It also takes a new tab a person opens (Chrome's + or its shortcut) to the
+ * agent's start page (`startPage`): a tab that opened while this connection
+ * was up and whose first address is Chrome's own new tab page goes to a blank
+ * page with `Page.navigate`, while its current entry is still that page (or
+ * blank), and the start page is written into it, as into the blank tab Chrome
+ * starts on: neither shows an address of this computer. No
+ * flag, policy or extension: what sites see of the browser stays the same. A
+ * tab whose first address is anything else, or that the person already moved
+ * on, is never touched, nor one that was open before this connection.
  */
 
 /** What Chrome tells of at the browser's level: every target but its own UI and the tabs' wrappers. */
@@ -100,10 +118,21 @@ const NO_PASSKEYS: CdpCommand[] = [
     },
   },
 ];
+/** Chrome's answer to a command sent to a session it no longer has. */
+const sessionGone = (error: string | null) => error !== null && /session with given id not found/i.test(error);
 /** The GET guard pauses every request before it is sent (its address is all it reads). */
 const FETCH = { patterns: [{ urlPattern: "*", requestStage: "Request" }] };
 /** How long a guard waits for Chrome to acknowledge `Fetch.enable` on its sessions before it gives up. */
 export const GUARD_READY_MS = 3_000;
+/** A window whose state was set is looked at once more after this (`fullScreen`). */
+const WINDOW_SETTLES_MS = 1000;
+/** A connection that closed is made again after this long, twice as long each time it closes again, up to the second. */
+const RECONNECT_MS = 250;
+const RECONNECT_MAX_MS = 30_000;
+/** The same while a guard waits for it or is armed. */
+const GUARD_RECONNECT_MS = 100;
+/** Targets with no `Fetch` and no requests of their own: what they load pauses on their page's session. */
+const NO_FETCH = new Set(["worker", "worklet"]);
 
 /** One guarded value set (ADR 0144): until when, and who hears of a request it stopped. */
 interface Guard {
@@ -112,14 +141,26 @@ interface Guard {
   onBlocked: () => void;
 }
 
+/**
+ * Why a guard isn't ready. `down`: the connection to Chrome closed and couldn't be made again in time, or Chrome has
+ * no tab; `slow`: Chrome didn't answer in time over an open connection; `refused`: a target still there can't be
+ * paused. `detail` is for the log: the target's type and Chrome's error, never an address.
+ */
+export interface GuardFailure {
+  why: "down" | "slow" | "refused";
+  detail?: string;
+}
+
 /** A guard just armed: `ready` once Chrome paused every session's requests (false: it couldn't), `release` to undo. */
 export interface ArmedGuard {
   /**
-   * True once Chrome acknowledged `Fetch.enable` on every session it had when the guard was armed (including ones
-   * that attached after an earlier guard's); false when a session still there answered with an error, the socket
-   * closed or no answer came within `readyMs`. Type nothing before it is true.
+   * True once Chrome acknowledged `Fetch.enable` on every session it has (including ones that attached after an
+   * earlier guard's, or meanwhile), over a new connection when the last one closed; false when a session still there
+   * answered with an error, or it took longer than `readyMs`. Type nothing before it is true.
    */
   ready: Promise<boolean>;
+  /** Why `ready` was false. */
+  failure(): GuardFailure | null;
   /** Takes these values back out (a fill that was refused); the guard ends when no value is left. */
   release(): void;
 }
@@ -148,7 +189,39 @@ export interface TrafficCounter {
    * Null ends it on every tab.
    */
   emulate(commands: CdpCommand[] | null): void;
+  /**
+   * Every window with tabs goes full screen, those that open later too, so nothing shows but its page; off, each goes
+   * back to how it was. A sign-in window has no tabs: it stays over the page as it is.
+   */
+  fullScreen(on: boolean): void;
+  /**
+   * Runs `expression` in an isolated world (`FRAME_WORLD`) of every frame of every tab: a tab's own frames on its
+   * session, a frame of another site on its own. The page's scripts share the DOM there but can't patch what the
+   * expression reads. Answers each value that isn't null, with where it ran, for `inFrame`.
+   */
+  eachFrame(expression: string, timeoutMs?: number): Promise<{ at: FrameWorld; value: unknown }[]>;
+  /** Runs `expression` where `eachFrame` ran it: its value, null when it threw or Chrome didn't answer. */
+  inFrame(at: FrameWorld, expression: string, timeoutMs?: number): Promise<unknown>;
   close(): void;
+}
+
+/** One frame's isolated world: the DevTools session of its tab or out-of-process frame, and its context there. */
+export interface FrameWorld {
+  sessionId: string;
+  contextId: number;
+}
+
+/** The isolated world `eachFrame` runs in: one per frame, made again on each call (Chrome reuses nothing by name). */
+const FRAME_WORLD = "agentes-frames";
+/** How long one DevTools call of `eachFrame` waits for Chrome. */
+const FRAME_CALL_MS = 3_000;
+
+/** The ids of a frame tree's frames (`Page.getFrameTree`): a tab's own, never an out-of-process frame's. */
+function frameIds(node: unknown): string[] {
+  if (!isObject(node)) return [];
+  const frame = isObject(node.frame) && typeof node.frame.id === "string" ? [node.frame.id] : [];
+  const children = Array.isArray(node.childFrames) ? node.childFrames : [];
+  return [...frame, ...children.flatMap(frameIds)];
 }
 
 export interface CdpCommand {
@@ -185,7 +258,7 @@ export function emulationCommands(viewport: NonNullable<BrowserViewport>, versio
     },
   ];
   const major = version ? /^(\d+)\./.exec(version)?.[1] : undefined;
-  if (!mobile || !major) return [...commands, NO_USER_AGENT];
+  if (!mobile || !major || !version) return [...commands, NO_USER_AGENT];
   const phone = viewport.device === "phone";
   return [
     ...commands,
@@ -195,11 +268,9 @@ export function emulationCommands(viewport: NonNullable<BrowserViewport>, versio
         userAgent: `Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 ${phone ? "Mobile " : ""}Safari/537.36`,
         platform: "Linux armv8l",
         userAgentMetadata: {
-          brands: [
-            { brand: "Google Chrome", version: major },
-            { brand: "Chromium", version: major },
-            { brand: "Not_A Brand", version: "24" },
-          ],
+          brands: chromeBrands(version),
+          fullVersionList: chromeBrands(version, true),
+          fullVersion: version,
           platform: "Android",
           platformVersion: "10.0.0",
           architecture: "",
@@ -208,6 +279,86 @@ export function emulationCommands(viewport: NonNullable<BrowserViewport>, versio
         },
       },
     },
+  ];
+}
+
+/**
+ * Google Chrome's client hint brands for `version`, in Chrome's own order and with its own GREASE brand for that major
+ * version (Chromium's `GenerateBrandVersionList`, seeded by the major version): Chrome 131 says "Google Chrome" 131,
+ * "Chromium" 131, "Not_A Brand" 24. `full`: full versions, as `fullVersionList` has them.
+ */
+export function chromeBrands(version: string, full = false): { brand: string; version: string }[] {
+  const seed = Number.parseInt(version, 10);
+  const grease = [" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"];
+  const greaseVersion = ["8", "99", "24"][seed % 3] as string;
+  const brands = [
+    {
+      brand: `Not${grease[seed % grease.length]}A${grease[(seed + 1) % grease.length]}Brand`,
+      version: full ? `${greaseVersion}.0.0.0` : greaseVersion,
+    },
+    { brand: "Chromium", version: full ? version : String(seed) },
+    { brand: "Google Chrome", version: full ? version : String(seed) },
+  ];
+  const order = [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+  ][seed % 6] as number[];
+  const shuffled = [...brands];
+  brands.forEach((b, i) => {
+    shuffled[order[i] as number] = b;
+  });
+  return shuffled;
+}
+
+/**
+ * What a headless Chrome says of itself, made to match the user agent it is started with (`--user-agent`): its client
+ * hints otherwise still name "HeadlessChrome", which sites compare with the user agent. Sent to every page (with the
+ * computer's time zone, which a headless Chrome may not read on a server) and, as `Network.setUserAgentOverride`, to
+ * every frame and worker. Null without Chrome's version.
+ */
+export function headlessIdentity(
+  userAgent: string | null,
+  version: string | null,
+  platform: string = process.platform,
+  arch: string = process.arch,
+  osRelease: string = os.release(),
+  timeZone: string | undefined = Intl.DateTimeFormat().resolvedOptions().timeZone,
+): CdpCommand[] | null {
+  if (!userAgent || !version || !/^\d+\.\d+\.\d+\.\d+$/.test(version)) return null;
+  const [major = 0, minor = 0] = osRelease.split(/[.-]/).map((n) => Number.parseInt(n, 10) || 0);
+  const mac = platform === "darwin";
+  const windows = platform === "win32";
+  const params = {
+    userAgent,
+    platform: mac ? "MacIntel" : windows ? "Win32" : arch === "arm64" ? "Linux aarch64" : "Linux x86_64",
+    userAgentMetadata: {
+      brands: chromeBrands(version),
+      fullVersionList: chromeBrands(version, true),
+      fullVersion: version,
+      platform: mac ? "macOS" : windows ? "Windows" : "Linux",
+      // Darwin 24.6 is macOS 15.6 and Darwin 25.6 macOS 26.6; Windows 11 (build 22000 on) says 15.0.0, Windows 10 10.0.0.
+      platformVersion: mac
+        ? `${major >= 25 ? major + 1 : Math.max(major - 9, 10)}.${minor}.0`
+        : windows
+          ? Number.parseInt(osRelease.split(".")[2] ?? "0", 10) >= 22000
+            ? "15.0.0"
+            : "10.0.0"
+          : osRelease.split("-")[0],
+      architecture: arch === "arm64" ? "arm" : "x86",
+      model: "",
+      mobile: false,
+      bitness: "64",
+      wow64: false,
+    },
+  };
+  return [
+    { method: "Emulation.setUserAgentOverride", params },
+    ...(timeZone ? [{ method: "Emulation.setTimezoneOverride", params: { timezoneId: timeZone } }] : []),
+    { method: "Network.setUserAgentOverride", params },
   ];
 }
 
@@ -227,6 +378,8 @@ type Params = Record<string, unknown>;
 /** One session's `Fetch.enable` while armed: `ok` null until Chrome answers (true: paused there; false: it isn't). */
 interface FetchState {
   ok: boolean | null;
+  /** Chrome's error, when it answered with one. */
+  error?: string;
   acked: Promise<boolean>;
 }
 /** Chrome's byte counts: a component extension's worker says -1. */
@@ -256,15 +409,24 @@ function requestBytes(headers: unknown): number {
 
 /**
  * Counts the Chrome whose browser endpoint is `wsUrl` (`ws://127.0.0.1:<port>/devtools/browser/<id>`). `onPage` hears
- * of each tab it has or opens, and whether another page opened it (a popup: `window.open`, a sign-in window);
- * `onPageClosed` of each that closes.
+ * of each tab it has or opens, whether another page opened it and can be reached from it (a popup: `window.open`, a
+ * sign-in window), and which tab opened it (a link's new tab names it too; null: none did);
+ * `onPageClosed` of each that closes. `skipContext`: browser contexts that aren't the agent's (a screen's layout, ADR
+ * 0276), whose targets it never attaches to, counts or resizes. `onReconnect` hears, the first time only, that the
+ * connection had closed under a Chrome still running and was made again, with the close code. `startPage`: the script
+ * that shows the start page in a blank tab (null: the tab stays as it is); `first` for the one Chrome started on.
  */
 export function countChromeTraffic(
   wsUrl: string,
   open: (url: string) => StreamSocket = (url) => new WebSocket(url) as unknown as StreamSocket,
   onCrash?: (page: CrashedPage) => void,
-  onPage?: (targetId: string, popup: boolean) => void,
+  onPage?: (targetId: string, popup: boolean, openerId: string | null) => void,
   onPageClosed?: (targetId: string) => void,
+  skipContext?: (browserContextId: string) => boolean,
+  onReconnect?: (code: number | null) => void,
+  startPage?: (first: boolean) => string | null,
+  /** `headlessIdentity`: on every page first, its `Network` command on every other session too. */
+  identity?: CdpCommand[] | null,
 ): TrafficCounter {
   let up = 0;
   let down = 0;
@@ -273,18 +435,29 @@ export function countChromeTraffic(
   const sessions = new Map<string, Map<string, { bytes: number; fromWorker: boolean }>>([["", new Map()]]);
   /** The tabs' own sessions (pages attached at the browser's level), with their target. */
   const pages = new Map<string, string>();
+  /** The targets attached at the browser's level, by their session. */
+  const topLevel = new Map<string, string>();
+  /** The tabs `onPage` heard of: a new connection tells of them again, and it doesn't. */
+  const told = new Set<string>();
   /** What waits on an answer, by the id it was asked under. */
   const answers = new Map<number, (result: Params) => void>();
-  /** What waits only for Chrome to answer, told whether it was an error, by the id it was asked under. */
-  const acks = new Map<number, (failed: boolean) => void>();
+  /** What waits only for Chrome to answer, told its error (null: none), by the id it was asked under. */
+  const acks = new Map<number, (error: string | null) => void>();
   /** Guards waiting on acknowledgements: told when the socket closes (they never come then). */
   const closeWaiters = new Set<() => void>();
+  /** `close` was called: nothing connects again. */
   let closed = false;
+  /** This connection settled (`TrafficCounter.attached`). */
   let settle = () => {};
-  const attached = new Promise<void>((resolve) => {
-    settle = resolve;
-  });
+  let attached: Promise<void> = Promise.resolve();
+  /** Null between connections. */
   let socket: StreamSocket | null = null;
+  let connectedAt = 0;
+  let retryMs = RECONNECT_MS;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The connection that closed, until `onReconnect` heard of one. */
+  let lost: { code: number | null } | null = null;
+  let saidLost = false;
   /** The GET guard's value sets while armed (empty: disarmed), and whether `Fetch` is on for every session. */
   let guards: Guard[] = [];
   let fetchOn = false;
@@ -293,12 +466,53 @@ export function countChromeTraffic(
   let guardTimer: ReturnType<typeof setTimeout> | undefined;
   /** What each new tab gets (`emulate`), while a size is emulated. */
   let emulation: CdpCommand[] | null = null;
+  /** `fullScreen`, and the tabs whose page another one opened and can reach. */
+  let full = false;
+  const popups = new Set<string>();
+  /** The windows it made full screen, and whether each was maximized before. */
+  const made = new Map<number, boolean>();
+  const setFullScreen = (targets: readonly string[], again = true) => {
+    const done = new Set<unknown>();
+    // Chrome says how a window was until the window manager has changed it, and one still opening may show at its own
+    // size after it was asked.
+    if (again) {
+      const later = setTimeout(() => setFullScreen(targets, false), WINDOW_SETTLES_MS);
+      (later as { unref?: () => void }).unref?.();
+    }
+    for (const targetId of targets) {
+      send("Browser.getWindowForTarget", { targetId }, undefined, ({ windowId, bounds }) => {
+        const state = isObject(bounds) ? bounds.windowState : undefined;
+        if (typeof windowId !== "number" || done.has(windowId)) return;
+        const show = (windowState: string, then?: () => void) =>
+          send("Browser.setWindowBounds", { windowId, bounds: { windowState } }, undefined, then);
+        if (full) {
+          if (state === "fullscreen" || (popups.has(targetId) && state !== "maximized")) return;
+          done.add(windowId);
+          made.set(windowId, made.get(windowId) || state === "maximized");
+          show("fullscreen");
+        } else if (made.has(windowId)) {
+          done.add(windowId);
+          const maximized = made.get(windowId);
+          if (state === "fullscreen") show("normal", () => maximized && show("maximized"));
+          else if (!again) {
+            made.delete(windowId);
+            if (maximized && state === "normal") show("maximized");
+          }
+        }
+      });
+    }
+  };
+  const pageIdentity = (identity ?? []).filter((c) => c.method.startsWith("Emulation."));
+  const otherIdentity = (identity ?? []).filter((c) => c.method.startsWith("Network."));
+  /** Dropping a size's user agent goes back to this Chrome's own identity, not to what headless Chrome says. */
+  const ownUserAgent = (commands: CdpCommand[]) =>
+    commands.map((c) => (c === NO_USER_AGENT ? (pageIdentity[0] ?? c) : c));
   const send = (
     method: string,
     params: Params,
     sessionId?: string,
     then?: (result: Params) => void,
-    ack?: (failed: boolean) => void,
+    ack?: (error: string | null) => void,
   ) => {
     const id = nextId++;
     if (then) answers.set(id, then);
@@ -327,11 +541,94 @@ export function countChromeTraffic(
   let discovered = false;
   /** Targets asked to be attached and not answered yet. */
   let attaching = 0;
+  const isAttached = () => socket !== null && discovered && attaching === 0;
+  /** This connection has said which tabs closed while there was none. */
+  let looked = false;
   const ready = () => {
-    if (discovered && attaching === 0) settle();
+    if (!isAttached()) return;
+    settle();
+    if (looked) return;
+    looked = true;
+    const open = new Set(pages.values());
+    for (const id of [...told]) if (!open.has(id)) pageClosed(id);
   };
-  /** Dedicated workers: no `Fetch` to enable there. */
+  const pageClosed = (targetId: string) => {
+    opening.delete(targetId);
+    newTabs.delete(targetId);
+    popups.delete(targetId);
+    if (told.delete(targetId)) onPageClosed?.(targetId);
+  };
+  /** Tabs that opened while connected whose first address isn't known yet, and new tabs not attached yet. */
+  const opening = new Set<string>();
+  const newTabs = new Set<string>();
+  const toStartPage = (sessionId: string) => {
+    const expression = startPage?.(false);
+    if (!expression) return;
+    send("Page.getNavigationHistory", {}, sessionId, (history) => {
+      const entries = Array.isArray(history.entries) ? history.entries : [];
+      const current: unknown = entries[typeof history.currentIndex === "number" ? history.currentIndex : 0];
+      const at = isObject(current) && typeof current.url === "string" ? current.url : "";
+      if (at === "" || at === "about:blank" || isNewTabPage(at)) {
+        send("Page.navigate", { url: "about:blank", transitionType: "auto_toplevel" }, sessionId, () =>
+          send("Runtime.evaluate", { expression }, sessionId),
+        );
+      }
+    });
+  };
+  /** A tab that opened while connected has its first address: a new tab page goes to the start page. */
+  const firstAddress = (targetId: string, url: unknown) => {
+    if (!opening.has(targetId) || typeof url !== "string" || url === "" || url === "about:blank") return;
+    opening.delete(targetId);
+    if (!isNewTabPage(url)) return;
+    const sessionId = [...pages].find(([, t]) => t === targetId)?.[0];
+    if (sessionId) toStartPage(sessionId);
+    else newTabs.add(targetId);
+  };
+  const attach = (targetId: string) => {
+    attaching++;
+    send("Target.attachToTarget", { targetId, flatten: true }, undefined, undefined, () => {
+      attaching--;
+      ready();
+    });
+  };
+  /** Dedicated workers and worklets (`NO_FETCH`): no `Fetch` to enable there. */
   const workers = new Set<string>();
+  /** Each session's target type, for the log. */
+  const types = new Map<string, string>();
+  /** Tabs and out-of-process frames: where `eachFrame` looks. */
+  const framed = new Set<string>();
+  /** One call and Chrome's result; null on an error, a closed socket or no answer within `ms`. */
+  const ask = (method: string, params: Params, sessionId: string, ms: number) =>
+    new Promise<Params | null>((resolve) => {
+      if (closed || !socket) return resolve(null);
+      const timer = setTimeout(() => resolve(null), ms);
+      (timer as { unref?: () => void }).unref?.();
+      send(
+        method,
+        params,
+        sessionId,
+        (result) => {
+          clearTimeout(timer);
+          resolve(result);
+        },
+        (error) => {
+          if (error === null) return;
+          clearTimeout(timer);
+          resolve(null);
+        },
+      );
+    });
+  const evaluate = async (at: FrameWorld, expression: string, ms: number) => {
+    const r = await ask(
+      "Runtime.evaluate",
+      { expression, contextId: at.contextId, returnByValue: true },
+      at.sessionId,
+      ms,
+    );
+    // An exception's details are never read: they may quote the expression.
+    if (!r || r.exceptionDetails !== undefined || !isObject(r.result)) return null;
+    return r.result.value ?? null;
+  };
   const targets = () => [...sessions.keys()].filter((id) => id !== "" && !workers.has(id));
   const live = () => guards.filter((g) => g.until > Date.now());
   const disarm = () => {
@@ -366,9 +663,18 @@ export function countChromeTraffic(
         resolve(false);
       };
       closeWaiters.add(onClose);
-      send("Fetch.enable", FETCH, sessionId, undefined, (failed) => {
+      send("Fetch.enable", FETCH, sessionId, undefined, (error) => {
         closeWaiters.delete(onClose);
-        state.ok = !failed || !sessions.has(sessionId);
+        // A frame or worker Chrome dropped without telling (a reload under a page whose frames hold their own
+        // workers, as reCAPTCHA's do): nothing left there to pause, so it's forgotten like a detached one. A tab or
+        // worker of the browser's level is attached again, in case only our session with it went.
+        if (sessionGone(error)) {
+          const targetId = topLevel.get(sessionId);
+          forget(sessionId, targetId !== undefined);
+          if (targetId) attach(targetId);
+        }
+        state.ok = error === null || !sessions.has(sessionId);
+        if (!state.ok) state.error = `${types.get(sessionId) ?? "target"}: ${error}`;
         resolve(state.ok);
       });
     });
@@ -377,27 +683,60 @@ export function countChromeTraffic(
   };
   /**
    * Every session paused: each one's `Fetch.enable` asked (again, for one that failed or never answered) and waited
-   * for. True once Chrome acknowledged each; false on an error, on close or after `readyMs`.
+   * for, then those of the sessions that attached meanwhile. A connection that isn't there, or closes meanwhile, is
+   * made again first. Null once Chrome acknowledged each; why not, on an error or after `readyMs`. `armed`: whether
+   * the guard is still wanted.
    */
-  const fetchReady = (readyMs: number): Promise<boolean> => {
-    if (closed || !socket) return Promise.resolve(false);
-    const states = targets().map((id) => {
-      const known = fetchStates.get(id);
-      return known && known.ok !== false ? known : enableFetchOn(id);
-    });
-    if (states.length === 0) return Promise.resolve(true);
-    return new Promise<boolean>((resolve) => {
-      const timer = setTimeout(() => {
+  const fetchReady = async (readyMs: number, armed: () => boolean): Promise<GuardFailure | null> => {
+    const deadline = Date.now() + readyMs;
+    const within = <T>(wait: Promise<T>) =>
+      new Promise<T | null>((resolve) => {
+        const timer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now()));
+        (timer as { unref?: () => void }).unref?.();
+        void wait.then((value) => {
+          clearTimeout(timer);
+          resolve(value);
+        });
+      });
+    while (!closed && armed()) {
+      connect();
+      if (!isAttached()) await within(attached);
+      // With no tab or frame of ours attached, nothing would be paused.
+      if (!isAttached() || framed.size === 0) {
+        // A connection that opened, where Chrome hasn't told of its targets yet, is a busy Chrome: not restarted.
+        if (Date.now() >= deadline) return { why: socket && connectedAt > 0 && !isAttached() ? "slow" : "down" };
+        await within(new Promise((r) => setTimeout(r, GUARD_RECONNECT_MS)));
+        continue;
+      }
+      const on = socket;
+      const states = targets().map((id) => {
+        const known = fetchStates.get(id);
+        return known && known.ok !== false ? known : enableFetchOn(id);
+      });
+      const answered = await within(Promise.all(states.map((state) => state.acked)));
+      if (socket !== on) continue;
+      if (!answered) {
         // Still unanswered: asked again by the next guard.
         for (const state of states) if (state.ok === null) state.ok = false;
-        resolve(false);
-      }, readyMs);
-      (timer as { unref?: () => void }).unref?.();
-      void Promise.all(states.map((state) => state.acked)).then((oks) => {
-        clearTimeout(timer);
-        resolve(oks.every(Boolean));
-      });
-    });
+        return { why: "slow" };
+      }
+      const refused = states.find((state) => !state.ok);
+      if (refused) return { why: "refused", ...(refused.error ? { detail: refused.error } : {}) };
+      if (isAttached() && targets().every((id) => fetchStates.get(id)?.ok)) return null;
+    }
+    return { why: "down" };
+  };
+  /** A session that ended: detached, or one Chrome says it no longer has (`again`: its target is attached again). */
+  const forget = (sessionId: string, again = false) => {
+    const tab = pages.get(sessionId);
+    sessions.delete(sessionId);
+    pages.delete(sessionId);
+    topLevel.delete(sessionId);
+    types.delete(sessionId);
+    workers.delete(sessionId);
+    framed.delete(sessionId);
+    fetchStates.delete(sessionId);
+    if (tab && !again) pageClosed(tab);
   };
   const entry = (sessionId: string, requestId: unknown) => {
     const requests = sessions.get(sessionId);
@@ -425,6 +764,10 @@ export function countChromeTraffic(
     if (!isObject(msg)) return;
     if (msg.id === first) {
       discovered = true;
+      if (lost && !saidLost) {
+        saidLost = true;
+        onReconnect?.(lost.code);
+      }
       ready();
     }
     if (typeof msg.id === "number") {
@@ -432,8 +775,16 @@ export function countChromeTraffic(
       answers.delete(msg.id);
       const ack = acks.get(msg.id);
       acks.delete(msg.id);
-      ack?.(msg.error !== undefined);
-      if (then && isObject(msg.result)) then(msg.result);
+      if (typeof ack === "function") {
+        ack(
+          msg.error === undefined
+            ? null
+            : isObject(msg.error) && typeof msg.error.message === "string"
+              ? msg.error.message.slice(0, 200)
+              : "error",
+        );
+      }
+      if (typeof then === "function" && isObject(msg.result)) then(msg.result);
       return;
     }
     const p = isObject(msg.params) ? msg.params : {};
@@ -442,31 +793,55 @@ export function countChromeTraffic(
       case "Target.targetCreated": {
         const target = isObject(p.targetInfo) ? p.targetInfo : {};
         if (sessionId || typeof target.targetId !== "string" || !TOP_LEVEL.has(String(target.type))) return;
-        attaching++;
-        send("Target.attachToTarget", { targetId: target.targetId, flatten: true }, undefined, undefined, () => {
-          attaching--;
-          ready();
-        });
+        if (typeof target.browserContextId === "string" && skipContext?.(target.browserContextId)) return;
+        // Chrome tells of the targets it already has before it answers `first`: only those after are new.
+        if (discovered && target.type === "page") {
+          opening.add(target.targetId);
+          firstAddress(target.targetId, target.url);
+        }
+        attach(target.targetId);
+        return;
+      }
+      case "Target.targetInfoChanged": {
+        const target = isObject(p.targetInfo) ? p.targetInfo : {};
+        if (!sessionId && typeof target.targetId === "string") firstAddress(target.targetId, target.url);
         return;
       }
       case "Target.attachedToTarget": {
         if (typeof p.sessionId !== "string") return;
         sessions.set(p.sessionId, new Map());
         const target = isObject(p.targetInfo) ? p.targetInfo : {};
+        types.set(p.sessionId, String(target.type));
+        if (!sessionId && typeof target.targetId === "string") topLevel.set(p.sessionId, target.targetId);
         if (!sessionId && target.type === "page" && typeof target.targetId === "string") {
           pages.set(p.sessionId, target.targetId);
-          // A link's new tab (noopener, as `target=_blank` is by default) names its opener too, but can't reach it.
-          onPage?.(
-            target.targetId,
-            typeof target.openerId === "string" && target.openerId !== "" && target.canAccessOpener !== false,
-          );
-          for (const c of [...NO_PASSKEYS, ...(emulation ?? [])]) send(c.method, c.params, p.sessionId);
+          if (!told.has(target.targetId)) {
+            const start = told.size === 0 && (!target.url || target.url === "about:blank") ? startPage?.(true) : null;
+            if (start) send("Runtime.evaluate", { expression: start }, p.sessionId);
+            told.add(target.targetId);
+            // A link's new tab (noopener, as `target=_blank` is by default) names its opener too, but can't reach it.
+            const openerId = typeof target.openerId === "string" && target.openerId ? target.openerId : null;
+            const popup = openerId !== null && target.canAccessOpener !== false;
+            if (popup) popups.add(target.targetId);
+            onPage?.(target.targetId, popup, openerId);
+          }
+          // Off too: the connection may have been down when it ended.
+          if (full || made.size > 0) setFullScreen([target.targetId]);
+          for (const c of [...pageIdentity, ...NO_PASSKEYS, ...ownUserAgent(emulation ?? [])]) {
+            send(c.method, c.params, p.sessionId);
+          }
+          if (newTabs.delete(target.targetId)) toStartPage(p.sessionId);
+          else firstAddress(target.targetId, target.url);
         }
-        if (target.type === "worker") workers.add(p.sessionId);
+        if (NO_FETCH.has(String(target.type))) workers.add(p.sessionId);
+        if (target.type === "page" || target.type === "iframe") framed.add(p.sessionId);
         send("Network.enable", NETWORK, p.sessionId);
-        // A page or frame that opens while a password is guarded is guarded too; the next guard waits for it.
-        if (fetchOn && target.type !== "worker") enableFetchOn(p.sessionId);
+        if (!(!sessionId && target.type === "page"))
+          for (const c of otherIdentity) send(c.method, c.params, p.sessionId);
+        // First, so Chrome tells of the frames it has there before it answers `Fetch.enable`: `fetchReady` waits for them.
         send("Target.setAutoAttach", AUTO_ATTACH_RELATED, p.sessionId);
+        // A page or frame that opens while a password is guarded is guarded too; the next guard waits for it.
+        if (fetchOn && !workers.has(p.sessionId)) enableFetchOn(p.sessionId);
         return;
       }
       case "Fetch.requestPaused": {
@@ -489,14 +864,7 @@ export function countChromeTraffic(
         return;
       }
       case "Target.detachedFromTarget":
-        if (typeof p.sessionId === "string") {
-          const closed = pages.get(p.sessionId);
-          sessions.delete(p.sessionId);
-          pages.delete(p.sessionId);
-          workers.delete(p.sessionId);
-          fetchStates.delete(p.sessionId);
-          if (closed) onPageClosed?.(closed);
-        }
+        if (typeof p.sessionId === "string") forget(p.sessionId);
         return;
       case "Inspector.targetCrashed": {
         const targetId = pages.get(sessionId);
@@ -535,30 +903,69 @@ export function countChromeTraffic(
     }
   };
 
-  try {
-    socket = open(wsUrl);
-    socket.onopen = () => {
-      first = send("Target.setDiscoverTargets", DISCOVER);
-    };
-    socket.onmessage = (event) => onMessage(event.data);
-    socket.onerror = () => settle();
-    socket.onclose = () => {
-      settle();
-      closed = true;
-      guards = [];
-      fetchOn = false;
-      clearTimeout(guardTimer);
-      for (const waiter of [...closeWaiters]) waiter();
-      closeWaiters.clear();
-      fetchStates.clear();
-      sessions.clear();
-      pages.clear();
-      answers.clear();
-      acks.clear();
-    };
-  } catch {
+  /** The connection closed (or couldn't be made): what it held goes, the guards and the page size stay for the next. */
+  const drop = (code: number | null) => {
+    socket = null;
+    for (const waiter of [...closeWaiters]) waiter();
+    for (const held of [
+      closeWaiters,
+      fetchStates,
+      pages,
+      topLevel,
+      types,
+      workers,
+      framed,
+      answers,
+      acks,
+      opening,
+      newTabs,
+    ])
+      held.clear();
+    sessions.clear();
+    sessions.set("", new Map());
     settle();
+    if (closed) return;
+    lost = { code };
+    if (connectedAt > 0 && Date.now() - connectedAt > RECONNECT_MAX_MS) retryMs = RECONNECT_MS;
+    retryTimer = setTimeout(connect, live().length > 0 ? GUARD_RECONNECT_MS : retryMs);
+    (retryTimer as { unref?: () => void }).unref?.();
+    retryMs = Math.min(retryMs * 2, RECONNECT_MAX_MS);
+  };
+  /** Connects unless there is a connection already (or one being made). */
+  function connect() {
+    if (closed || socket) return;
+    clearTimeout(retryTimer);
+    nextId = 1;
+    first = 0;
+    discovered = false;
+    looked = false;
+    attaching = 0;
+    connectedAt = 0;
+    attached = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    try {
+      const s = open(wsUrl);
+      socket = s;
+      s.onopen = () => {
+        if (socket !== s) return;
+        connectedAt = Date.now();
+        first = send("Target.setDiscoverTargets", DISCOVER);
+      };
+      s.onmessage = (event) => {
+        if (socket === s) onMessage(event.data);
+      };
+      s.onerror = () => {
+        if (socket === s) settle();
+      };
+      s.onclose = (event?: { code?: unknown }) => {
+        if (socket === s) drop(typeof event?.code === "number" ? event.code : null);
+      };
+    } catch {
+      drop(null);
+    }
   }
+  connect();
 
   return {
     attached,
@@ -569,7 +976,9 @@ export function countChromeTraffic(
       return out;
     },
     quit() {
-      send("Browser.close", {});
+      connect();
+      if (isAttached()) send("Browser.close", {});
+      else void attached.then(() => send("Browser.close", {}));
     },
     ease() {
       send("Memory.simulatePressureNotification", { level: "critical" });
@@ -577,16 +986,22 @@ export function countChromeTraffic(
     guard(values, ms, onBlocked, readyMs = GUARD_READY_MS) {
       const kept = [...new Set(values.filter((v) => v.length >= 4))];
       // Too short to tell apart from ordinary addresses: nothing to guard (redaction leaves them too).
-      if (kept.length === 0 || ms <= 0) return { ready: Promise.resolve(true), release: () => {} };
-      if (closed) return { ready: Promise.resolve(false), release: () => {} };
+      if (kept.length === 0 || ms <= 0) {
+        return { ready: Promise.resolve(true), failure: () => null, release: () => {} };
+      }
       const entry: Guard = { values: kept, until: Date.now() + ms, onBlocked };
       guards = [...live(), entry];
       fetchOn = true;
       // Every session now, those already paused included: one that attached since, or failed, is waited for too.
-      const ready = fetchReady(readyMs);
+      let failure: GuardFailure | null = null;
+      const ready = fetchReady(readyMs, () => guards.includes(entry)).then((failed) => {
+        failure = failed;
+        return failed === null;
+      });
       schedule();
       return {
         ready,
+        failure: () => failure,
         release: () => {
           if (!guards.includes(entry)) return;
           guards = guards.filter((g) => g !== entry);
@@ -596,9 +1011,37 @@ export function countChromeTraffic(
     },
     emulate(commands) {
       emulation = commands;
-      for (const id of pages.keys()) for (const c of commands ?? CLEAR_EMULATION) send(c.method, c.params, id);
+      for (const id of pages.keys())
+        for (const c of ownUserAgent(commands ?? CLEAR_EMULATION)) send(c.method, c.params, id);
+    },
+    fullScreen(on) {
+      if (on === full) return;
+      full = on;
+      setFullScreen([...pages.values()]);
+    },
+    async eachFrame(expression, ms = FRAME_CALL_MS) {
+      const found: { at: FrameWorld; value: unknown }[] = [];
+      await Promise.all(
+        [...framed].map(async (sessionId) => {
+          const tree = await ask("Page.getFrameTree", {}, sessionId, ms);
+          for (const frameId of frameIds(tree?.frameTree)) {
+            const world = await ask("Page.createIsolatedWorld", { frameId, worldName: FRAME_WORLD }, sessionId, ms);
+            if (typeof world?.executionContextId !== "number") continue;
+            const at = { sessionId, contextId: world.executionContextId };
+            const value = await evaluate(at, expression, ms);
+            if (value !== null) found.push({ at, value });
+          }
+        }),
+      );
+      return found;
+    },
+    inFrame(at, expression, ms = FRAME_CALL_MS) {
+      return evaluate(at, expression, ms);
     },
     close() {
+      closed = true;
+      disarm();
+      clearTimeout(retryTimer);
       try {
         socket?.close();
       } catch {

@@ -21,10 +21,12 @@ import {
   addChannelMember,
   CHANNEL_JOINED_JOB,
   type ContextDeps,
+  captchaJobHandlers,
   createAgent,
   createAgentGifPoster,
   createArtifactToolSource,
   createAskAgentToolSource,
+  createAskLocationToolSource,
   createAskUserToolSource,
   createBlobStoreResolver,
   createBlockToolSource,
@@ -40,6 +42,7 @@ import {
   createHandOffToolSource,
   createIssueToolSource,
   createJobHandlers,
+  createLiveDocs,
   createLocalKeyWrapper,
   createMachineHub,
   createMediaToolSource,
@@ -49,6 +52,7 @@ import {
   createOrganization,
   createPermissionToolSource,
   createReactToolSource,
+  createRoutineScriptToolSource,
   createSandboxToolSource,
   createSayNowToolSource,
   createScheduleToolSource,
@@ -73,6 +77,7 @@ import {
 } from "../src";
 import { settleProposals } from "../src/context/proposal-review";
 import { type LiveSteeringHooks, listenLiveSteering } from "../src/live-steer";
+import { FAST, quietLog } from "./live-fixtures";
 
 export const SECRET = "test-secret-".padEnd(48, "x");
 
@@ -191,6 +196,8 @@ export async function setup(
     contextTools?: boolean;
     /** Add the built-in `ask_user` tool. */
     askUser?: boolean;
+    /** Add the built-in `ask_location` tool (ADR 0277). */
+    askLocation?: boolean;
     /** Add the built-in `request_permission` tool. */
     permissionTools?: boolean;
     /** Add the built-in `ask_agent` tool. */
@@ -211,8 +218,12 @@ export async function setup(
     followUps?: boolean;
     /** Add the built-in `hand_off` tool (background runs: routines). */
     handOff?: boolean;
+    /** Add `propose_routine_script` (ADR 0317): a routine's agent writes its work as a script. */
+    routineScripts?: boolean;
     /** Add the Drive tools (create_artifact…). Storage is always wired (memory platform store, fake S3). */
     artifactTools?: boolean;
+    /** Live files' documents for the Drive and sandbox tools (`f.live`, the test's to stop): a table sent to a spreadsheet. */
+    live?: boolean;
     /** Add `show_block` and `start_poll` (ADR 0113). */
     blockTools?: boolean;
     chatTools?: boolean;
@@ -276,6 +287,12 @@ export async function setup(
     name: "Acme",
     context: "Acme builds rockets.",
   });
+  // The tests' workspace asks for what is risky, as every workspace from before new ones started at `never` does.
+  await db
+    .update(schema.organizationSettings)
+    .set({ approvalsLevel: "risky" })
+    .where(eq(schema.organizationSettings.orgId, org.id));
+  await db.update(schema.agents).set({ approvalsLevel: "risky" }).where(eq(schema.agents.orgId, org.id));
   // Every workspace comes with its right hand (ADR 0137); the tests about it keep it, the others count only theirs.
   if (!options.rightHand) await db.delete(schema.agents).where(eq(schema.agents.orgId, org.id));
   const credential = await createCredential(db, keyWrapper, owner.id, org.id, {
@@ -349,6 +366,9 @@ export async function setup(
     resolveHost: async (host) => (host.endsWith("example.com") ? ["93.184.216.34"] : ["10.0.0.5"]),
   };
   const artifactDeps: ArtifactDeps = { db, blobs: createBlobStoreResolver(storage), pubsub };
+  const live = options.live
+    ? createLiveDocs({ ...artifactDeps, pubsub, replicaId: "replica-a", log: quietLog, timing: FAST })
+    : undefined;
   const machineHub = options.machines ? createMachineHub({ db, pubsub, replicaId: "replica-a" }) : null;
   const sandboxDeps: SandboxDeps | null = machineHub
     ? { db, machines: { hub: machineHub }, publicUrl: "http://localhost:3000" }
@@ -366,6 +386,7 @@ export async function setup(
     ...(options.askUser
       ? [createAskUserToolSource({ judge: context.judge, tools: (): ToolGateway | undefined => tools })]
       : []),
+    ...(options.askLocation ? [createAskLocationToolSource()] : []),
     ...(options.permissionTools ? [createPermissionToolSource()] : []),
     ...(options.askAgent
       ? [
@@ -388,10 +409,20 @@ export async function setup(
           }),
         ]
       : []),
-    ...(options.artifactTools ? [createArtifactToolSource(artifactDeps)] : []),
+    ...(options.routineScripts
+      ? [createRoutineScriptToolSource({ tools: (): ToolGateway | undefined => tools, judge: context.judge })]
+      : []),
+    ...(options.artifactTools ? [createArtifactToolSource(artifactDeps, live)] : []),
     ...(options.blockTools ? [createBlockToolSource(artifactDeps)] : []),
     ...(options.chatTools
-      ? [createChatToolSource({ pubsub, artifacts: artifactDeps, gif: createAgentGifPoster(options.gifs) })]
+      ? [
+          createChatToolSource({
+            pubsub,
+            artifacts: artifactDeps,
+            gif: createAgentGifPoster(options.gifs),
+            relayWaitMs: 0,
+          }),
+        ]
       : []),
     ...(options.issueTools ? [createIssueToolSource(artifactDeps)] : []),
     ...(options.calendarTools ? [createCalendarToolSource({ db, pubsub })] : []),
@@ -417,6 +448,7 @@ export async function setup(
             artifacts: artifactDeps,
             skills: { blobs: artifactDeps.blobs },
             pubsub,
+            live,
           }),
         ]
       : []),
@@ -449,7 +481,20 @@ export async function setup(
     workTickMs: options.workAuto?.tickMs ?? 60_000,
     ...(options.brains ? { brains: options.brains } : {}),
   };
-  const handlers = createJobHandlers(jobDeps);
+  const handlers = {
+    ...createJobHandlers(jobDeps),
+    ...captchaJobHandlers({
+      db,
+      hub: {
+        call: async () => {
+          throw new Error("No CAPTCHA runner in the fixture");
+        },
+      },
+      solvers: {},
+      providerOrder: () => [],
+      freshRead: async () => ({ url: null }),
+    }),
+  };
   // The workspace as it starts: its agents' joins aren't news, so no test meets their lines' jobs.
   await db.delete(schema.outbox).where(eq(schema.outbox.kind, CHANNEL_JOINED_JOB));
 
@@ -484,6 +529,7 @@ export async function setup(
     s3,
     storage,
     artifactDeps,
+    live,
     sandboxDeps,
     machineHub,
     missionDeps: { db, ...missionDeps },
@@ -492,7 +538,73 @@ export async function setup(
 
 export type Fixture = Awaited<ReturnType<typeof setup>>;
 
+/** `n` runs of the fixture's agent, each with a step and what it cost. */
+export async function insertRuns(f: Pick<Fixture, "db" | "org" | "agent" | "general">, n: number) {
+  const orgId = f.org.id;
+  const runs = await f.db
+    .insert(schema.agentRuns)
+    .values(
+      Array.from({ length: n }, () => ({
+        orgId,
+        agentId: f.agent.id,
+        channelId: f.general.id,
+        threadRootId: crypto.randomUUID(),
+        triggerMessageId: crypto.randomUUID(),
+        trigger: "mention" as const,
+        hop: 1,
+      })),
+    )
+    .returning();
+  await f.db
+    .insert(schema.agentRunSteps)
+    .values(runs.map((r) => ({ orgId, runId: r.id, seq: 1, kind: "message" as const, data: {} })));
+  await f.db.insert(schema.usageRecords).values(
+    runs.map((r) => ({
+      orgId,
+      agentId: f.agent.id,
+      runId: r.id,
+      provider: "anthropic",
+      model: "claude-haiku-5-5",
+      requestedModel: "claude-haiku-5-5",
+      inputTokens: 1,
+      outputTokens: 1,
+      costNanoUsd: 1,
+    })),
+  );
+}
+
+/** The operator's deletion hold lands on the workspace right after the next statement that deletes from `table`. */
+export async function holdAfterDelete(f: Pick<Fixture, "db" | "org">, table: "messages" | "agent_runs") {
+  await f.db.execute(sql`create function hold_org() returns trigger language plpgsql as $$
+    begin update organizations set deletion_hold_at = now() where id = ${sql.raw(`'${f.org.id}'`)}; return null; end $$`);
+  await f.db.execute(sql`create trigger hold_org after delete on ${sql.identifier(table)}
+    for each statement execute function hold_org()`);
+}
+
 /** What the review of proposals (ADR 0219) answers for each change it is shown. */
+/**
+ * A database where the search index stores a memory's document again just before each transaction commits, as an
+ * indexing job at work beside a deletion does: in there the memory is gone, and for that job it still exists.
+ */
+export function indexedMeanwhile(f: Pick<Fixture, "db" | "org">, sourceId: string, channelIds: string[]): Database {
+  const doc = { orgId: f.org.id, kind: "context_item", sourceId, channelIds, body: "Stored meanwhile" };
+  return new Proxy(f.db, {
+    get(db, key) {
+      if (key !== "transaction") return Reflect.get(db, key);
+      return (work: Parameters<Database["transaction"]>[0]) =>
+        db.transaction(async (tx) => {
+          const [memory] = await tx.select().from(schema.contextItems).where(eq(schema.contextItems.id, sourceId));
+          const result = await work(tx);
+          const [left] = await tx.select().from(schema.contextItems).where(eq(schema.contextItems.id, sourceId));
+          if (memory && !left) {
+            await tx.insert(schema.searchDocuments).values({ ...doc, sourceCreatedAt: memory.createdAt });
+          }
+          return result;
+        });
+    },
+  });
+}
+
 export interface ReviewVerdict {
   apply: boolean;
   why: string;

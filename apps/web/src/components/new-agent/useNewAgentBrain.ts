@@ -12,6 +12,7 @@ import { type AiChoice, aiChoiceBrainInput } from "@agenteschat/client/lib/ai-ch
 import {
   brainPickInput,
   brainPickOptions,
+  ownSignInOption,
   planAccountOption,
   planAccountOptionOf,
 } from "@agenteschat/client/lib/brain-picker";
@@ -27,8 +28,10 @@ import { useOrg } from "@/components/org-context";
 /**
  * What a new agent made from its card thinks with (ADR 0164), as "Criar agente" starts it (ADR 0094): the last setup
  * saved or used on other agents, where it can think for it; else a plan account of the person's own with room for one
- * more agent; else Automático on the API. `hasAi`: it will be able to think right away (else its chat asks for an AI).
+ * more agent; else a computer of theirs whose Claude Code or Codex is signed in; else Automático on the API.
+ * `hasAi`: it will be able to think right away (else its chat asks for an AI).
  * `accountId`: a plan account of the person's own it starts on instead ("Criar um agente com este plano").
+ * `loading`: what it reads is still on its way (no AI is said missing before it all came).
  */
 export function useNewAgentBrain(accountId?: string, picked: AiChoice | null = null) {
   const { t, i18n } = useTranslation();
@@ -41,6 +44,13 @@ export function useNewAgentBrain(accountId?: string, picked: AiChoice | null = n
   const aiAccounts = useAiAccounts(org.id);
   const lastSetup = useNewAgentSetup(org.id);
   const held = usePlanHold() !== null;
+  const loading =
+    models.isLoading ||
+    credentials.isLoading ||
+    platform.isLoading ||
+    brainMachines.isLoading ||
+    aiAccounts.isLoading ||
+    lastSetup.isLoading;
   const choices = useMemo(
     () => modelChoices(models.data?.models ?? [], credentials.data ?? [], platform.data ?? false),
     [models.data, credentials.data, platform.data],
@@ -65,7 +75,11 @@ export function useNewAgentBrain(accountId?: string, picked: AiChoice | null = n
   );
   const asked = accountId ? planAccountOptionOf(options, accountId)?.pick : undefined;
   const last = asked ? null : start;
-  const own = asked ?? (start === null ? planAccountOption(options)?.pick : undefined);
+  const own =
+    asked ??
+    (start === null
+      ? (planAccountOption(options) ?? ownSignInOption(options, aiAccounts.data?.computers))?.pick
+      : undefined);
   const plan: PlanChoice | null =
     last && last.brain !== "model"
       ? {
@@ -73,8 +87,13 @@ export function useNewAgentBrain(accountId?: string, picked: AiChoice | null = n
           machineId: last.machineId,
           ...(last.account ? { accountId: last.account.id, label: accountInLine(t, last.account) } : {}),
         }
-      : own && "accountId" in own && own.accountId
-        ? { kind: own.kind, machineId: own.machineId, accountId: own.accountId, label: own.account, model: AUTO }
+      : own && own.kind !== "model" && own.kind !== "connect"
+        ? {
+            kind: own.kind,
+            machineId: own.machineId,
+            ...(own.accountId ? { accountId: own.accountId, label: own.account } : {}),
+            model: AUTO,
+          }
         : null;
   const onModel = last?.brain === "model" ? last : null;
   /** What it starts on, as the "Quem pensa" field shows it. */
@@ -87,6 +106,7 @@ export function useNewAgentBrain(accountId?: string, picked: AiChoice | null = n
   if (picked)
     return {
       hasAi: !held,
+      loading,
       choice: picked,
       input: {
         model: picked.brain === "model" ? (picked.model ?? AUTO) : AUTO,
@@ -104,6 +124,7 @@ export function useNewAgentBrain(accountId?: string, picked: AiChoice | null = n
     };
   return {
     choice,
+    loading,
     hasAi: !held && (plan !== null || onModel !== null || usable.size > 0),
     input: {
       model: onModel?.model ?? AUTO,

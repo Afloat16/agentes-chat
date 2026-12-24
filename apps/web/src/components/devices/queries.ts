@@ -1,8 +1,10 @@
 import type {
+  BrowserPairingInput,
   ComputerDevice,
   ComputerDeviceInput,
   DeviceAudience,
   DevicesList,
+  PersonalBrowser,
   PhoneDevice,
   PhoneDeviceInput,
 } from "@agenteschat/client";
@@ -17,13 +19,14 @@ import { useEffect, useState } from "react";
  * `machines`, which every computer event refreshes); `pollMs` also asks on a timer, while a dialog waits for a
  * phone or a computer to show up.
  */
-export const useDevices = (orgId: string, pollMs: number | false = false) => {
+export const useDevices = (orgId: string, pollMs: number | false | "browsers" = false, enabled = true) => {
   const api = useApi();
   return useQuery({
     queryKey: keys.devices(orgId),
     queryFn: () => api.devices.list(orgId),
+    enabled,
     retry: false,
-    refetchInterval: pollMs,
+    refetchInterval: pollMs === "browsers" ? (q) => (q.state.data?.browsers?.length ? 25_000 : false) : pollMs,
     meta: { quiet: true },
   });
 };
@@ -71,16 +74,41 @@ const phoneEdit = (orgId: string, id: string, change: (p: PhoneDevice) => PhoneD
     ),
   }));
 
+export function usePairBrowser(orgId: string) {
+  const api = useApi();
+  return useMutation({
+    mutationFn: (input: BrowserPairingInput) => api.devices.pairBrowser(orgId, input),
+    gcTime: 0,
+    meta: { silent: true },
+  });
+}
+export function useUpdateBrowser(orgId: string) {
+  const api = useApi();
+  return useDevicesMutation(
+    orgId,
+    ({
+      id,
+      ...patch
+    }: Pick<PersonalBrowser, "id"> & Partial<Pick<PersonalBrowser, "name" | "agentIds" | "machineId">>) =>
+      api.devices.updateBrowser(orgId, id, patch),
+  );
+}
+export function useRemoveBrowser(orgId: string) {
+  const api = useApi();
+  return useDevicesMutation(orgId, (id: string) => api.devices.removeBrowser(orgId, id));
+}
+
 export function useUpdateComputer(orgId: string) {
   const api = useApi();
   return useDevicesMutation(
     orgId,
     ({ id, ...input }: ComputerDeviceInput & { id: string }) => api.devices.updateComputer(orgId, id, input),
     // Its name, who may use it, whose it is, its limit and its help show at once.
-    ({ id, name, audience, belongsToWorkspace, maxTasks, spill }) => [
+    ({ id, name, description, audience, belongsToWorkspace, maxTasks, spill }) => [
       computerEdit(orgId, id, (c) => ({
         ...c,
         ...(name !== undefined ? { name } : {}),
+        ...(description !== undefined ? { description } : {}),
         ...(audience !== undefined ? { audience } : {}),
         ...(belongsToWorkspace !== undefined ? { belongsToWorkspace } : {}),
         ...(maxTasks !== undefined ? { maxTasks } : {}),
@@ -105,10 +133,11 @@ export function useUpdatePhone(orgId: string) {
   return useDevicesMutation(
     orgId,
     ({ id, ...input }: PhoneDeviceInput & { id: string }) => api.devices.updatePhone(orgId, id, input),
-    ({ id, name, audience }) => [
+    ({ id, name, description, audience }) => [
       phoneEdit(orgId, id, (p) => ({
         ...p,
         ...(name !== undefined ? { name } : {}),
+        ...(description !== undefined ? { description } : {}),
         ...(audience !== undefined ? { audience } : {}),
       })),
     ],

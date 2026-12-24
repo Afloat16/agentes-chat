@@ -15,6 +15,7 @@ import { ErrorState } from "@/components/Loading";
 import { createI18n } from "@/i18n";
 import { createVersionWatch, reloadForNewVersion, resetVersionReload, startVersionWatch } from "@/lib/app-version";
 import { catchEarlyErrors, type ErrorSdk, foreignStack, reportError, startErrorReports } from "@/lib/error-reports";
+import { laterOsContext, reportContexts } from "@/lib/report-contexts";
 import { Route as RootRoute } from "@/routes/__root";
 import { createFakeApi } from "./fake-api";
 import { renderPage, screen, settle } from "./render";
@@ -66,7 +67,7 @@ function startLater(load: Load) {
 const broken = (error: unknown) => <ErrorScreen error={error} reset={() => {}} info={{ componentStack: "" }} />;
 
 describe("the error screen (ADR 0104)", () => {
-  test("a page that broke: a short message, Recarregar and the code of its report, never the error's words", async () => {
+  test("a page that broke: a short message, Recarregar, the code of its report and the version, the error's words only behind Detalhes", async () => {
     const { sent, load } = fakeSdk();
     await startErrorReports(CONFIG, load);
     const error = new TypeError("Cannot destructure property 'context' of 'f' as it is undefined.");
@@ -78,7 +79,14 @@ describe("the error screen (ADR 0104)", () => {
     expect(sent[0]?.id).toMatch(/^[0-9a-f]{32}$/);
     expect(screen().getByText(TEXT)).toBeTruthy();
     expect(shownCode()).toBe(sent[0]?.id.slice(0, 8) ?? "");
+    expect(screen().getByText("Versão 2026.10.31.4")).toBeTruthy();
     expect(document.body.textContent).not.toContain("destructure");
+    const details = document.querySelector<HTMLDetailsElement>(".auth__details");
+    await act(async () => {
+      if (details) details.open = true;
+      details?.dispatchEvent(new Event("toggle"));
+    });
+    expect(document.querySelector(".auth__details code")?.textContent).toBe(error.message);
     // The same error again (another boundary, a second render) is the same report.
     expect(reportError(error)).toBe(sent[0]?.id ?? "");
     expect(sent).toHaveLength(1);
@@ -86,7 +94,7 @@ describe("the error screen (ADR 0104)", () => {
     expect(RootRoute.options.errorComponent).toBe(ErrorScreen);
   });
 
-  test("in the sign-in's look: the agent dizzy, and Copiar puts the code on the clipboard", async () => {
+  test("in the sign-in's look: the agent dizzy, and Copiar puts the code and the version on the clipboard", async () => {
     const { sent, load } = fakeSdk();
     await startErrorReports(CONFIG, load);
     const copied: string[] = [];
@@ -103,7 +111,8 @@ describe("the error screen (ADR 0104)", () => {
       expect(document.querySelector('.auth__face [data-mood="dizzy"]')).not.toBeNull();
       const code = sent[0]?.id.slice(0, 8) ?? "";
       await act(async () => fireEvent.click(screen().getByRole("button", { name: "Copiar" })));
-      expect(copied).toEqual([code]);
+      // With the version, so one paste tells support both.
+      expect(copied).toEqual([`${code} · 2026.10.31.4`]);
       expect(screen().getByRole("button", { name: "Copiado" })).toBeTruthy();
     } finally {
       if (own) Object.defineProperty(navigator, "clipboard", own);
@@ -399,6 +408,7 @@ describe("what fails in code the app doesn't serve", () => {
         options = given;
       },
       captureException: () => {},
+      setContext: () => {},
       setTags: () => {},
       setUser: () => {},
     }));
@@ -509,5 +519,100 @@ describe("a render error above the router (the app's providers)", () => {
     expect(heard).toEqual([new Error("the theme provider broke"), "string"]);
     fireEvent.click(screen().getByRole("button", { name: "the theme provider broke" }));
     expect(screen().getByRole("button", { name: "fine" })).toBeTruthy();
+  });
+});
+
+describe("a crash in the current version", () => {
+  test("Recarregar loads the newest version: the page from the server again, then the reload", async () => {
+    const order: string[] = [];
+    const fetched = spyOn(globalThis, "fetch").mockImplementation((async (_url: string, init?: RequestInit) => {
+      order.push(`fetch:${init?.cache}`);
+      return new Response("");
+    }) as unknown as typeof fetch);
+    const reload = spyOn(window.location, "reload").mockImplementation(() => {
+      order.push("reload");
+    });
+    try {
+      await renderPage(broken(new TypeError("x is undefined")), { api: createFakeApi() });
+      fireEvent.click(screen().getByRole("button", { name: "Recarregar" }));
+      await waitFor(() => expect(order).toContain("reload"));
+      expect(order.filter((o) => o.startsWith("fetch:reload") || o === "reload")).toEqual(["fetch:reload", "reload"]);
+    } finally {
+      fetched.mockRestore();
+      reload.mockRestore();
+    }
+  });
+});
+
+describe("where a report comes from", () => {
+  const app = (bridge: object | undefined) => {
+    (window as { __agentesDesktop?: object }).__agentesDesktop = bridge;
+  };
+  afterEach(() => app(undefined));
+
+  const MAC_SAFARI =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15";
+  const IPHONE_SAFARI =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1";
+  const ANDROID_CHROME =
+    "Mozilla/5.0 (Linux; Android 15; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36";
+  const WINDOWS_EDGE =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36 Edg/142.0.0.0";
+  const MAC_WEB_VIEW = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+
+  test("error reports say the browser and its system, with a version only where the browser tells the true one", () => {
+    expect(reportContexts(MAC_SAFARI)).toEqual({ browser: { name: "safari", version: "26" }, os: { name: "macOS" } });
+    expect(reportContexts(IPHONE_SAFARI)).toEqual({
+      browser: { name: "safari", version: "18" },
+      os: { name: "iOS", version: "18.6.2" },
+    });
+    expect(reportContexts(ANDROID_CHROME)).toEqual({
+      browser: { name: "chrome", version: "142" },
+      os: { name: "Android", version: "15" },
+    });
+    expect(reportContexts(WINDOWS_EDGE)).toEqual({
+      browser: { name: "edge", version: "142" },
+      os: { name: "Windows" },
+    });
+    expect(reportContexts("")).toEqual({});
+  });
+
+  test("in the desktop app, error reports say its version, the system's as the app says it, and the chip", () => {
+    app({ version: "1.4.0", platform: "mac", osVersion: "26.1", arch: "aarch64" });
+    expect(reportContexts(MAC_WEB_VIEW)).toEqual({
+      os: { name: "macOS", version: "26.1" },
+      app: { app_name: "agentes.chat desktop", app_version: "1.4.0" },
+      device: { arch: "aarch64" },
+    });
+    // An app from before says neither.
+    app({ version: "1.3.0", platform: "windows" });
+    expect(reportContexts(WINDOWS_EDGE)).toEqual({
+      browser: { name: "edge", version: "142" },
+      os: { name: "Windows" },
+      app: { app_name: "agentes.chat desktop", app_version: "1.3.0" },
+    });
+  });
+
+  test("where a Chromium browser tells the system's true version, reports say it once it has", async () => {
+    const hints = (platform: string, platformVersion: string) =>
+      Object.defineProperty(navigator, "userAgentData", {
+        configurable: true,
+        value: { platform, getHighEntropyValues: async () => ({ platformVersion }) },
+      });
+    try {
+      hints("Windows", "15.0.0");
+      expect(await laterOsContext({ name: "Windows" })).toEqual({ name: "Windows", version: "11" });
+      hints("Windows", "10.0.0");
+      expect(await laterOsContext({ name: "Windows" })).toEqual({ name: "Windows", version: "10" });
+      hints("Windows", "0.3.0");
+      expect(await laterOsContext({ name: "Windows" })).toBeNull();
+      hints("macOS", "15.1.0");
+      expect(await laterOsContext({ name: "macOS" })).toEqual({ name: "macOS", version: "15.1.0" });
+      // A version already known stays, and a browser that doesn't tell changes nothing.
+      expect(await laterOsContext({ name: "macOS", version: "26.1" })).toBeNull();
+    } finally {
+      delete (navigator as { userAgentData?: unknown }).userAgentData;
+    }
+    expect(await laterOsContext({ name: "Windows" })).toBeNull();
   });
 });

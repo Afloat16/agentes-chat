@@ -266,13 +266,13 @@ test("a run that looked for another computer and found none looks again only onc
   await drainOutbox(f.db, handlers);
   const id = fired.agentRunId ?? "";
   await waitedLong(id);
-  await drainOutbox(f.db, handlers, { now: new Date(Date.now() + COMPUTER_BUSY_RETRY_MS + 1_000) });
+  await drainOutbox(f.db, handlers, { now: new Date(Date.now() + COMPUTER_BUSY_RETRY_MS + 1_000), maxBatches: 5 });
   expect((await runOf(id))?.waitingMachineId).toBe(home);
   expect((await runOf(id))?.transcript).toHaveProperty("spillLookedAt");
 
   // Marked the workspace's, it could take the routine now; the next retries of the line don't look yet.
   await f.db.update(schema.machines).set({ belongsToWorkspace: true }).where(eq(schema.machines.id, theirs));
-  await drainOutbox(f.db, handlers, { now: new Date(Date.now() + 2 * COMPUTER_BUSY_RETRY_MS + 1_000) });
+  await drainOutbox(f.db, handlers, { now: new Date(Date.now() + 2 * COMPUTER_BUSY_RETRY_MS + 1_000), maxBatches: 5 });
   expect((await runOf(id))?.waitingMachineId).toBe(home);
   expect(seen).toEqual([]);
 
@@ -424,6 +424,53 @@ test("a computer used for its owner's agents' work that can't take the routine n
   expect((await runOf(id))?.status).toBe("done");
   expect(seen.map((t) => t.session?.machineId)).toEqual([shared]);
   expect((await runOf(id))?.transcript).toMatchObject({ spill: { from: home, to: shared, cause: "full" } });
+});
+
+test("a computer used for its owner's agents' work that turns out not signed in to the agent's plan hands the turn back home", async () => {
+  f = await setup();
+  const home = await pair(f.owner.id, "Team computer");
+  await f.db
+    .update(schema.agents)
+    .set({ machineId: home, brain: "claude_code" })
+    .where(eq(schema.agents.id, f.agent.id));
+  await f.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
+  // The PC's runner says nothing of a sign-in: only its first turn finds Claude Code signed out there.
+  const pc = await pair(f.owner.id, "Ana's PC");
+  await updateComputerDevice({ db: f.db }, f.owner.id, f.org.id, pc, { spill: { first: true } });
+  const seen: BrainTurn[] = [];
+  const brain: Brain = {
+    kind: "claude_code",
+    async *run(turn) {
+      seen.push(turn);
+      if (turn.session?.machineId === pc) {
+        yield {
+          type: "error",
+          code: "not_logged_in",
+          message: "Claude Code isn't signed in.",
+          retryable: true,
+        } as BrainEvent;
+        return;
+      }
+      yield { type: "usage", input: 10, output: 2, source: "plan" } as BrainEvent;
+      yield { type: "done", text: "Pronto." } as BrainEvent;
+    },
+  };
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+
+  const routine = await channelRoutine(f);
+  const fired = await fire(f, routine.id, new Date());
+  await drainOutbox(f.db, handlers);
+  const id = fired.agentRunId ?? "";
+  // Its own computer, signed in, answers: no "no AI" for a sign-in the helping computer lacks.
+  expect((await runOf(id))?.status).toBe("done");
+  expect(seen.map((t) => t.session?.machineId)).toEqual([pc, home]);
+  const transcript = (await runOf(id))?.transcript as Record<string, unknown>;
+  expect(transcript.spill).toBeUndefined();
+  expect(transcript.spillRefused).toEqual([pc]);
 });
 
 test("used for its owner's agents' work turns its help on, and help off turns both off; only its owner chooses it", async () => {

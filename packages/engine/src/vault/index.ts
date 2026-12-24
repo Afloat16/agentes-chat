@@ -7,6 +7,7 @@ export {
   checkVaultLogin,
   deleteVaultItemByAgent,
   listUnreachedConnections,
+  listUnsharedTeamVault,
   listUsableVault,
   listVaultPlaces,
   releaseVaultKeys,
@@ -33,13 +34,21 @@ export {
 } from "./items";
 export { importVaultKeys } from "./keys";
 export {
+  VAULT_APPROVED_CODE_MAX,
   VaultRefusal,
   type VaultRefusalCode,
   vaultItemName,
   vaultPlaceName,
   vaultRefusalOutput,
 } from "./refusals";
-export { saveSecretRequestToVault } from "./requests";
+export {
+  answerSecretItem,
+  type SecretItemAnswer,
+  type SecretRequestSaved,
+  savedForSecretRequest,
+  saveSecretRequestToVault,
+  shareSavedWithRequest,
+} from "./requests";
 export * from "./service";
 export { enqueueVaultSyncs, runVaultSync, VAULT_SYNC_EVERY_MS, VAULT_SYNC_JOB } from "./sync";
 export { recordVaultUse } from "./uses";

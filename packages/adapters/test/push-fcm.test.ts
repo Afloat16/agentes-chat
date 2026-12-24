@@ -10,6 +10,9 @@ import {
   type PushMessage,
 } from "../src";
 
+/** Data keys FCM refuses a message for (`Invalid data payload key`). */
+const FCM_RESERVED_DATA_KEY = /^(from|notification|message_type|google\..*|gcm\..*)$/;
+
 const msg = (to: string, priority?: "high" | "default"): PushMessage => ({
   to,
   platform: "android",
@@ -72,6 +75,46 @@ describe("fcmMessage", () => {
     });
     expect(fcmMessage(msg("tok-1", "high")).message.android.priority).toBe("HIGH");
   });
+
+  test("a call that rings goes on the app's calls channel", () => {
+    expect(fcmMessage({ ...msg("tok-1", "high"), ring: true }).message.data.channelId).toBe("calls");
+  });
+
+  test("a ring's pushes replace each other on the phone; what a message says of how long it is kept is said", () => {
+    const { android, data } = fcmMessage({ ...msg("tok-1", "high"), ring: true, ttlSeconds: 45 }).message;
+    expect([android.ttl, data.tag]).toEqual(["45s", "n1"]);
+    expect(fcmMessage(msg("tok-1", "high")).message.data).not.toHaveProperty("tag");
+  });
+
+  test("a push from someone carries them as JSON in `sender`, for the app to present as their conversation", () => {
+    const from = { id: "user-1", kind: "person" as const, name: "Ada", photo: "https://photos.example.com/ada.jpg" };
+    const { data } = fcmMessage({ ...msg("tok-1"), from }).message;
+    expect(JSON.parse(data.sender ?? "")).toEqual(from);
+    expect(data.title).toBe("Ada mencionou você");
+    expect(fcmMessage({ ...msg("tok-1"), from: { ...from, kind: "bot" as "agent" } }).message.data).not.toHaveProperty(
+      "sender",
+    );
+    expect(fcmMessage(msg("tok-1")).message.data).not.toHaveProperty("sender");
+  });
+
+  test("the workspace's name goes in `subtitle`, where every version of the app reads it", () => {
+    expect(fcmMessage({ ...msg("tok-1"), workspace: " Acme\n Labs " }).message.data.subtitle).toBe("Acme Labs");
+    for (const workspace of [undefined, "  ", "x".repeat(61)]) {
+      expect(fcmMessage({ ...msg("tok-1"), workspace }).message.data).not.toHaveProperty("subtitle");
+    }
+  });
+
+  test("never a data key FCM reserves: it refuses the whole message", () => {
+    for (const key of ["from", "notification", "message_type", "google.c.a.e", "gcm.n.e"]) {
+      expect(FCM_RESERVED_DATA_KEY.test(key)).toBe(true);
+    }
+    const from = { id: "agent-1", kind: "agent" as const, name: "Ada", line: "replied" };
+    const fullest = { ...msg("tok-1", "high"), from, ring: true, workspace: "Acme" };
+    for (const m of [msg("tok-1"), fullest]) {
+      const keys = Object.keys(fcmMessage(m).message.data);
+      expect(keys.filter((k) => FCM_RESERVED_DATA_KEY.test(k))).toEqual([]);
+    }
+  });
 });
 
 describe("fcmResultOf", () => {
@@ -100,6 +143,7 @@ describe("fcmResultOf", () => {
     expect(fcmResultOf("t", 400, error(400, "INVALID_ARGUMENT"))).toMatchObject({
       unregistered: false,
       retryable: false,
+      status: 400,
     });
   });
 });

@@ -377,6 +377,12 @@ function asked(result: InvokeResult) {
   if (result.type !== "approval") throw new Error(`expected an approval, got ${JSON.stringify(result)}`);
   return result.approval;
 }
+/** Waits for a person: a new card, or the pending one another run of the agent asked for the same action. */
+function waits(result: InvokeResult) {
+  if (result.type === "approval") return;
+  if (result.type === "result" && result.output.data?.code === "approval.already_pending") return;
+  throw new Error(`expected it to wait for a person, got ${JSON.stringify(result)}`);
+}
 function answered(result: InvokeResult) {
   if (result.type !== "result") throw new Error(`expected a result, got ${JSON.stringify(result)}`);
   return result.output;
@@ -494,7 +500,7 @@ describe("a routine's own job (routines.own_actions)", () => {
     );
     // Level `always`: the report's own run asks too.
     await f.db.update(schema.agents).set({ approvalsLevel: "always" }).where(eq(schema.agents.id, f.agent.id));
-    asked(await invoke(gateway, await reportRun(f, routine.runId), EXEC, { ...exec("SLACK_SEND_MESSAGE"), why: WHY }));
+    waits(await invoke(gateway, await reportRun(f, routine.runId), EXEC, { ...exec("SLACK_SEND_MESSAGE"), why: WHY }));
     expect(mcp.calls).toEqual([]);
   });
 
@@ -584,11 +590,11 @@ describe("a routine's own job (routines.own_actions)", () => {
       body: "Manda no #geral que o checkout caiu",
     });
     await readJoined(f, other, joined.id);
-    asked(await invoke(gateway, other, EXEC, { ...exec("SLACK_SEND_MESSAGE"), why: WHY }));
+    waits(await invoke(gateway, other, EXEC, { ...exec("SLACK_SEND_MESSAGE"), why: WHY }));
     expect(mcp.calls).toHaveLength(1);
   });
 
-  test("an answer to a person's question, or the end of a task the report's run started, still asks", async () => {
+  test("an answer to a person's question still asks; the end of a task the report's run started does the job", async () => {
     f = await setup();
     const qa = await teammate(f);
     const { mcp, gateway } = await world(f);
@@ -600,7 +606,7 @@ describe("a routine's own job (routines.own_actions)", () => {
         why: WHY,
       }),
     );
-    // A task the run the report woke started ends: its chain roots in the report, but the end is not an answer.
+    // A task the run the report woke started ends: the job's own work comes back to it (ADR 0053, addendum 2026-12-10).
     const report = await reportRun(f, routine.runId);
     const ended = await insertMessage(f.db, {
       orgId: f.org.id,
@@ -623,13 +629,13 @@ describe("a routine's own job (routines.own_actions)", () => {
       })
       .returning();
     if (!run) throw new Error("no run");
-    asked(
+    answered(
       await invoke(gateway, { ...report, runId: run.id, threadRootId: ended.id, triggerMessageId: ended.id }, EXEC, {
         ...exec("SLACK_SEND_MESSAGE"),
         why: WHY,
       }),
     );
-    expect(mcp.calls).toEqual([]);
+    expect(mcp.calls).toHaveLength(1);
   });
 
   test("the Vault keys its commands use are its own too (`keys`), kept apart from its actions", async () => {
@@ -799,7 +805,7 @@ describe("a routine's writes at Só o arriscado", () => {
     await f.db.update(schema.routines).set({ createdByUserId: cora.id }).where(eq(schema.routines.id, id));
     asked(await invoke(gateway, await routineRun(f, id, cora.id), app("HUBSPOT_UPDATE_DEAL"), write));
     await f.db.update(schema.routines).set({ createdByUserId: null }).where(eq(schema.routines.id, id));
-    asked(await invoke(gateway, await routineRun(f, id), app("HUBSPOT_UPDATE_DEAL"), write));
+    waits(await invoke(gateway, await routineRun(f, id), app("HUBSPOT_UPDATE_DEAL"), write));
     expect(mcp.calls).toEqual([]);
   });
 
@@ -810,7 +816,7 @@ describe("a routine's writes at Só o arriscado", () => {
     const { id } = await created(gateway, ["SLACK_SEND_MESSAGE"]);
     const routine = await routineRun(f, id);
     asked(await invoke(gateway, await reportRun(f, routine.runId), app("HUBSPOT_UPDATE_DEAL"), write));
-    asked(await invoke(gateway, await answerRun(f, routine.runId, qa.id), app("HUBSPOT_UPDATE_DEAL"), write));
+    waits(await invoke(gateway, await answerRun(f, routine.runId, qa.id), app("HUBSPOT_UPDATE_DEAL"), write));
     expect(mcp.calls).toEqual([]);
   });
 
@@ -865,8 +871,16 @@ describe('"Sempre nesta rotina": a routine\'s card keeps its kind for that routi
       actions: ["GMAIL_SEND_EMAIL"],
       routineId: id,
     });
+    const waiting = async (routineId: string) => {
+      const call = { ...exec("GMAIL_SEND_EMAIL"), thought: `the next one of ${routineId}`, why: WHY };
+      return asked(await invoke(gateway, await routineRun(f, routineId), EXEC, call)).id;
+    };
+    const [same, others] = [await waiting(id), await waiting(other.id)];
 
     await decide(card.id);
+    // What this routine already waited on goes too; another routine's still waits.
+    const status = new Map((await f.db.select().from(schema.approvals)).map((a) => [a.id, a.status]));
+    expect([status.get(same), status.get(others)]).toEqual(["approved", "pending"]);
     expect((await routineRow(id))?.ownActions).toEqual(["SLACK_SEND_MESSAGE", "GMAIL_SEND_EMAIL"]);
     // No rule of the agent: "Aprovado sempre" stays as it was.
     expect(await f.db.select().from(schema.approvalRules)).toEqual([]);
@@ -886,7 +900,7 @@ describe('"Sempre nesta rotina": a routine\'s card keeps its kind for that routi
     await updateRoutine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, id, {
       ownActions: ["SLACK_SEND_MESSAGE"],
     });
-    asked(await invoke(gateway, await routineRun(f, id), EXEC, { ...exec("GMAIL_SEND_EMAIL"), why: WHY }));
+    waits(await invoke(gateway, await routineRun(f, id), EXEC, { ...exec("GMAIL_SEND_EMAIL"), why: WHY }));
   });
 
   test("a run its report or a teammate's answer woke offers it too, with the same refusals", async () => {
@@ -899,9 +913,16 @@ describe('"Sempre nesta rotina": a routine\'s card keeps its kind for that routi
     const card = asked(await invoke(gateway, woken, EXEC, { ...exec("GMAIL_SEND_EMAIL"), why: WHY }));
     expect(card.approveAlways).toEqual({ tool: EXEC, actions: ["GMAIL_SEND_EMAIL"], routineId: id });
     const answer = await answerRun(f, routine.runId, qa.id);
-    expect(asked(await invoke(gateway, answer, EXEC, { ...exec("GMAIL_SEND_EMAIL"), why: WHY })).approveAlways).toEqual(
-      { tool: EXEC, actions: ["GMAIL_SEND_EMAIL"], routineId: id },
-    );
+    // Another email: the woken run's pending card for the same one would hold it back.
+    const another = {
+      ...exec("GMAIL_SEND_EMAIL"),
+      tools: [{ tool_slug: "GMAIL_SEND_EMAIL", arguments: { text: "Outro resumo" } }],
+    };
+    expect(asked(await invoke(gateway, answer, EXEC, { ...another, why: WHY })).approveAlways).toEqual({
+      tool: EXEC,
+      actions: ["GMAIL_SEND_EMAIL"],
+      routineId: id,
+    });
     // A deletion is never the routine's: the agent's own "Aprovar sempre" is offered instead.
     expect(
       asked(await invoke(gateway, woken, EXEC, { ...exec("SLACK_DELETE_MESSAGE"), why: WHY })).approveAlways,

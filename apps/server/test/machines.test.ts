@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createDiskBlobStore } from "@agenteschat/adapters";
 import {
@@ -16,6 +16,7 @@ import { testConfig } from "@agenteschat/config";
 import { eq, schema } from "@agenteschat/db";
 import { ARTIFACT_LIMITS, createUpload, issueManagedMachine, setProvisioning } from "@agenteschat/engine";
 import { type ModelRequest, systemText } from "@agenteschat/providers";
+import { UPLOAD_PART_BYTES } from "@agenteschat/tokens/files";
 import { handleRequest } from "../runner/handlers";
 import { applyBootSwitches } from "../src/start";
 import {
@@ -127,7 +128,9 @@ test("where each workspace gets its own computer the agents read so, and one wit
   await t.drain();
   const request = asked.at(-1);
   if (!request) throw new Error("no model call");
-  expect(systemText(request.system)).toContain("a bigger plan may bring a bigger one (Settings › Plan and billing)");
+  expect(systemText(request.system)).toContain(
+    "a bigger plan may bring a bigger one (Settings › AI and usage › Plan and billing)",
+  );
   // Paid, nothing reported by the provisioner yet: never "connect one".
   const runCode = request.tools?.find((tool) => tool.name === "run_code");
   expect(runCode?.description).toContain("still being prepared");
@@ -385,6 +388,113 @@ test("uploads PUT: machine token, its own upload only, size refused before readi
   expect((await put(a.token)).status).toBe(409);
 });
 
+test("a computer's file in parts: its own upload only, each part checked, finished once into the Drive", async () => {
+  const { pair, orgId, agentId, channelId } = await start();
+  const a = await pair("A");
+  const b = await pair("B");
+  const upload = await createUpload(t.db, {
+    orgId,
+    agentId,
+    channelId,
+    computer: `machine:${a.machineId}`,
+    machineId: a.machineId,
+    path: "out/demo.bin",
+    title: "Demo",
+    maxBytes: 1024 ** 3,
+  });
+  const file = new Uint8Array(UPLOAD_PART_BYTES + 5).fill(7);
+  const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+  const at = `/api/machines/uploads/${upload.id}`;
+  const post = (step: string, json: unknown, token = a.token) =>
+    runnerCall(`${at}/${step}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(json),
+    });
+  const put = (n: number, bytes: Uint8Array, sha256 = sha(bytes)) =>
+    runnerCall(`${at}/parts/${n}`, {
+      method: "PUT",
+      headers: { authorization: `Bearer ${a.token}`, "x-agentes-sha256": sha256 },
+      body: bytes,
+    });
+  const about = { name: "demo.bin", size: file.length, contentType: "application/octet-stream" };
+
+  expect((await post("parts", about, "agm_nope")).status).toBe(401);
+  expect((await post("parts", about, b.token)).status).toBe(403);
+  expect((await post("parts", { name: "demo.bin" })).status).toBe(400);
+  // Nothing was started yet.
+  expect((await put(1, file.slice(0, UPLOAD_PART_BYTES))).status).toBe(404);
+
+  // Asked twice (the first answer was lost): it starts over.
+  expect((await post("parts", about)).status).toBe(201);
+  const started = await post("parts", about);
+  expect(await started.json()).toEqual({ partSize: UPLOAD_PART_BYTES, parts: 2 });
+  expect((await put(1, file.slice(0, 100))).status).toBe(400);
+  expect((await put(1, file.slice(0, UPLOAD_PART_BYTES), "0".repeat(64))).status).toBe(400);
+  expect((await put(1, file.slice(0, UPLOAD_PART_BYTES))).status).toBe(204);
+  expect((await put(2, file.slice(UPLOAD_PART_BYTES))).status).toBe(204);
+
+  const done = await post("finish", { sha256: sha(file) });
+  expect(done.status).toBe(200);
+  const made = await done.json();
+  expect(made).toMatchObject({ ok: true, version: 1 });
+  // Its answer lost, the finish is asked again: the same file.
+  expect(await (await post("finish", { sha256: sha(file) })).json()).toEqual(made);
+  const [version] = await t.db.select().from(schema.artifactVersions);
+  expect(version).toMatchObject({ fileName: "demo.bin", artifactId: (made as { artifactId: string }).artifactId });
+});
+
+test("a push in parts end to end: the runner's own code reads a file and the server's routes, on a real socket, keep it", async () => {
+  const { pair, orgId, agentId, channelId } = await start();
+  const a = await pair("A");
+  const ws = tempDir();
+  dirs.push(ws);
+  const bytes = new Uint8Array(2 * UPLOAD_PART_BYTES + 77);
+  for (let at = 0; at < bytes.length; at += 4099) bytes[at] = at % 251;
+  writeFileSync(path.join(ws, "demo.bin"), bytes);
+  const at = { orgId, agentId, channelId, computer: `machine:${a.machineId}`, machineId: a.machineId };
+  const upload = await createUpload(t.db, { ...at, path: "demo.bin", maxBytes: 1024 ** 3 });
+  server = listen(t);
+  const ctx = {
+    workspaceReal: realpathSync(ws),
+    exec: false,
+    token: a.token,
+    server: `http://127.0.0.1:${server.port}`,
+  };
+  const req = {
+    op: "push",
+    path: "demo.bin",
+    url: `${ORIGIN}/api/machines/uploads/${upload.id}`,
+    uploadId: upload.id,
+    maxBytes: 1024 ** 3,
+    partSize: UPLOAD_PART_BYTES,
+  } as MachineRequest;
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const sent = await handleRequest(ctx, req, { signal: new AbortController().signal, output: () => {} });
+  expect(sent).toMatchObject({ name: "demo.bin", size: bytes.length, sha256 });
+  const [version] = await t.db.select().from(schema.artifactVersions);
+  const kept = await (await t.engine.artifacts.blobs.forOrg(orgId)).store.get(version?.blobKey ?? "");
+  expect(
+    createHash("sha256")
+      .update(kept?.body ?? "")
+      .digest("hex"),
+  ).toBe(sha256);
+}, 60_000);
+
+test("a computer's file over what the server takes is refused at the start", async () => {
+  const { pair, orgId, agentId, channelId } = await start();
+  const a = await pair("A");
+  const at = { orgId, agentId, channelId, computer: `machine:${a.machineId}`, machineId: a.machineId };
+  const upload = await createUpload(t.db, { ...at, path: "out/x.bin", maxBytes: 1000 });
+  const res = await runnerCall(`/api/machines/uploads/${upload.id}/parts`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${a.token}`, "content-type": "application/json" },
+    body: JSON.stringify({ name: "x.bin", size: 1001, contentType: null }),
+  });
+  expect(res.status).toBe(400);
+  expect(((await res.json()) as { error: { code: string } }).error.code).toBe("artifact.file_too_large");
+});
+
 test("rename, delete, target and the computer view; deleting revokes the token", async () => {
   const { api, pair, agentId } = await start();
   const { machineId, token } = await pair();
@@ -498,10 +608,11 @@ test("the runner's WebSocket: no Origin, hello → welcome, online in the list",
     ws.onopen = () => resolve();
   });
   const desktopUse = { available: false, reason: "Install what desktop use needs: …", code: "desktop_use_install" };
-  ws.send(JSON.stringify({ type: "hello", token, ...RUNNER, exec: true, desktopUse }));
+  const desktop = { available: false, reason: "Install the agents' desktops: …", code: "desktop_install" };
+  ws.send(JSON.stringify({ type: "hello", token, ...RUNNER, exec: true, desktop, desktopUse }));
   expect(await welcome).toMatchObject({ type: "welcome", machineId });
   const list = (await (await api("/machines")).json()) as { machines: { online: boolean }[] };
-  expect(list.machines[0]).toMatchObject({ online: true, desktopUse });
+  expect(list.machines[0]).toMatchObject({ online: true, desktop, desktopUse });
   ws.onclose = null;
   ws.close();
 });
@@ -893,4 +1004,31 @@ test("a computer whose runner is behind this server says so with its update, unt
     .from(schema.machines)
     .where(eq(schema.machines.id, paired.machineId));
   expect(row?.executors.app).toBe(true);
+});
+
+test("the right hand's place: your own connected computer or the workspace's, never one brought where workspaces have their own", async () => {
+  const { api, pair } = await start();
+  const { machineId } = await pair("Owner's Mac");
+  const read = async () => (await (await api("/me/right-hand-place")).json()) as Record<string, unknown>;
+  expect(await read()).toMatchObject({
+    canPick: true,
+    fallback: null,
+    computers: [{ machineId, name: "Owner's Mac", audience: "owner" }],
+  });
+
+  const put = (id: string | null) => api("/me/right-hand-place", { method: "PUT", json: { machineId: id } });
+  const moved = await put(machineId);
+  expect(moved.status).toBe(200);
+  expect(await moved.json()).toMatchObject({ current: { machineId, own: true } });
+  expect((await put(crypto.randomUUID())).status).toBe(404);
+  expect(await (await put(null)).json()).toMatchObject({ current: null, computers: [{ machineId }] });
+
+  // Booted as the Cloud boots, a brought computer is no agent's home: nothing to pick.
+  applyBootSwitches({ ...testConfig(), MACHINE_PROVISIONING: "external" } as never);
+  try {
+    expect(await read()).toMatchObject({ computers: [] });
+    expect((await put(machineId)).status).toBe(404);
+  } finally {
+    applyBootSwitches(testConfig());
+  }
 });

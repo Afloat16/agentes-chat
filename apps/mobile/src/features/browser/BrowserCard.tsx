@@ -4,9 +4,12 @@ import {
   type BrowserHandoff,
   browserSiteUrl,
   browserSteps,
+  captchaEndUnheard,
+  captchaPhaseKey,
+  captchaSolvingSince,
   type DesktopViewState,
-  handoffFuse,
   isOpenHandoff,
+  keyEvents,
   type LiveRun,
   profileLiveKey,
   rememberHeldPlace,
@@ -16,27 +19,38 @@ import {
   useBrowserProfileMutations,
   useBrowserScreen,
   useBrowserStuck,
+  useCancelCaptcha,
+  useCaptchaFor,
   useMachines,
 } from "@agenteschat/client";
 import { browserCardLine, hostAndPath, titleKind } from "@agenteschat/client/lib/browser-card";
-import { LEGACY_MOVE, maintenanceNamed, maintenanceOf } from "@agenteschat/client/lib/computer-maintenance";
+import { computerName } from "@agenteschat/client/lib/computer";
+import { maintenanceNamed } from "@agenteschat/client/lib/computer-maintenance";
 import { lowerFirst } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { browserNoAnswerMessage, browserOffMessage, profileRefusalLine } from "@agenteschat/client/lib/machines";
+import {
+  browserNoAnswerMessage,
+  browserOffMessage,
+  profileRefusalLine,
+  toolOneClick,
+} from "@agenteschat/client/lib/machines";
+import { DEFAULT_DESKTOP } from "@agenteschat/client/lib/screen-view";
 import { useSeat } from "@agenteschat/client/lib/seat-context";
-import { isBlankPage, siteName } from "@agenteschat/client/lib/sites";
+import { browserBlockedKey, isBlankPage, siteName } from "@agenteschat/client/lib/sites";
+import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { gradientOf } from "@agenteschat/ui/agent/engine";
+import * as Clipboard from "expo-clipboard";
 import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused } from "expo-router";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Pressable, ScrollView, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { INACTIVE_GRACE_MS, useAppActive } from "@/lib/useAppActive";
+import { useOrg } from "@/providers/org";
 import { Sky } from "@/sky/Sky";
 import {
   Button,
-  Fuse,
   Glass,
   Icon,
   IconButton,
@@ -52,15 +66,15 @@ import {
 } from "@/ui";
 import { useRowDirectory, useRowMeId } from "../chat/row-data";
 import { openComputer } from "../computer/AgentComputerRow";
+import { LastPicture, LastPictureContext } from "../computer/Cover";
 import { ScreenWatch, type ScreenWatchHandle } from "../computer/ScreenWatch";
-import { DEFAULT_DESKTOP } from "../computer/screen-view";
 import { MachineToolButton } from "../devices/ToolOneClick";
 import { ReportProblemButton } from "../report/ReportProblemButton";
 import { withAgentFaces } from "../shared/Face";
-import { useColors, useEdition, useNow, useOrgId, useWhen } from "../shared/hooks";
+import { useColors, useEdition, useOrgId, useWhen } from "../shared/hooks";
 import { agentLook, genderOf } from "../shared/logic";
 import { successHaptic, useSurface } from "../shared/parts";
-import { framesWanted, pageGapKey, pageNoteOf, skyBehind, stepIcon, stepText, waitsForPage } from "./logic";
+import { framesWanted, isShut, pageGapKey, pageNoteOf, skyBehind, stepIcon, stepText, waitsForPage } from "./logic";
 import {
   AddressBar,
   browserTyping,
@@ -105,11 +119,14 @@ const HIST_OUT = FadeOut.duration(120);
 export const BrowserCard = memo(function BrowserCard({
   agentId,
   run,
+  runId,
   handoff: given = null,
   claim = false,
   surface = false,
   canTakeOver = true,
-  onClosed,
+  opens = false,
+  working = false,
+  onLive,
   style,
   profile,
 }: {
@@ -118,35 +135,43 @@ export const BrowserCard = memo(function BrowserCard({
   profile?: { id: string; name: string; machineId?: string };
   /** The agent's run in its browser (what it does now, its steps). */
   run?: LiveRun | null;
+  /** A run with no live row here whose automatic verification holds its card (`run` says it when it has one). */
+  runId?: string;
   /** A request for help this card answers (the request's own message). */
   handoff?: BrowserHandoff | null;
   /** Opened from a push or the inbox: take the control once. */
   claim?: boolean;
   /**
-   * The agent's computer full screen: always open, nothing to fold; Take control also opens a closed browser,
-   * and in control an empty or closed one gets an address to open (the phone has no other way to a site).
+   * The agent's computer full screen: always open, nothing to fold; Take control also opens a stopped browser,
+   * and in control an empty one gets an address to open (the phone has no other way to a site).
    */
   surface?: boolean;
   /** Take control may show: no hold or pause (the server still decides who may). */
   canTakeOver?: boolean;
-  /** Whether the agent's browser is closed (the full-screen view's sub-line says so). */
-  onClosed?: (closed: boolean) => void;
+  /** A closed browser opens by itself here: the full screen, unless the agent is held or its computer paused. */
+  opens?: boolean;
+  /** The full screen's: the agent works now. Idle, Take control is on the picture and a tap there takes it. */
+  working?: boolean;
+  /** Whether its page shows now (the full screen's sub-line says "Live" only then). */
+  onLive?: (live: boolean) => void;
   style?: StyleProp<ViewStyle>;
 }) {
   const { t, i18n } = useTranslation();
   const orgId = useOrgId();
+  const { org } = useOrg();
   const meId = useRowMeId();
   const dir = useRowDirectory();
   const c = useColors();
-  const { shadows } = useTheme();
+  const { shadows, scheme } = useTheme();
   const reduced = useReducedMotion();
   const toast = useToast();
   const raised = useSurface("e2");
+  // A note over the card's own sky: in dark a shadow doesn't show, so it stands out by the lighter raised fill.
+  const lifted = scheme === "dark" ? { ...raised, backgroundColor: c.raised2 } : raised;
   const when = useWhen();
   const seat = useSeat(agentId);
   // The Cloud's computer is always on: when it doesn't answer, it says so.
   const cloud = useEdition() === "cloud";
-  const now = useNow(15_000);
   const actions = useBrowserHandoffActions(orgId);
   const profileActions = useBrowserProfileMutations(orgId);
   const chat = !surface;
@@ -199,17 +224,31 @@ export const BrowserCard = memo(function BrowserCard({
       desktop: onScreen,
     }),
     surface || holding ? undefined : BROWSER_FPS.card,
+    // Whoever opened the agent's computer, or holds its browser, gets it open: they never open it by hand.
+    opens || holding,
   );
+  // A browser that closed is on its way again for them, unless someone stopped it; its last page is no page meanwhile.
+  const ended = isShut(live.unavailable);
+  const reopens = ended && (holding || (opens && live.endedBy?.reason !== "stopped"));
+  // Its computer can't open it until someone acts there: said at once, and kept while the view retries.
+  const blocked = !profile && !onScreen && browserBlockedKey(live.refusal) !== null;
+  const missing = blocked ? "blocked" : reopens ? null : live.unavailable;
+  const page = ended ? null : live.frame;
+  const last = useContext(LastPictureContext);
   // A profile whose browser is off on its computer: the switch in the page's place (ADR 0036 §8).
   const offHere = Boolean(profile) && live.unavailable === "unavailable" && browserOffMessage(live.message);
   const noAnswer = Boolean(profile) && live.unavailable === "unavailable" && browserNoAnswerMessage(live.message);
   const away = live.unavailable === "offline";
-  const machines = useMachines(orgId, offHere || away);
-  const profileMachine = offHere ? machines.data?.find((m) => m.id === profile?.machineId) : undefined;
+  // In control, the address bar's refusals name the computer.
+  const machines = useMachines(orgId, offHere || away || holding || blocked);
+  // The computer the browser runs on: the one that was asked, else the request's, else the agent's own.
+  const machineId = profile ? profile.machineId : (live.refusal?.machineId ?? handoff?.machineId);
+  const machine = machines.data?.find((m) =>
+    profile || machineId ? m.id === machineId : m.agents.some((a) => a.id === agentId),
+  );
+  const switchHere = offHere || (blocked && browserOffMessage(live.refusal?.message) && toolOneClick(machine, meId));
   // Its computer away for what we do to it (a move, a restart…): said so, never that it isn't answering.
-  const moving = away
-    ? machines.data?.find((m) => (profile ? m.id === profile.machineId : m.agents.some((a) => a.id === agentId)))
-    : undefined;
+  const moving = away ? machine : undefined;
   const controller =
     live.handoff?.controllerUserId ??
     live.controllerUserId ??
@@ -222,27 +261,25 @@ export const BrowserCard = memo(function BrowserCard({
   const waiting = handoff?.status === "pending";
   const steps = browserSteps(run?.work);
   const lastStep = steps.at(-1);
+  // The run waits while its verification runs: the server's events say where it stands. No run: the agent's latest.
+  const heard = useCaptchaFor({ runId: run?.runId ?? runId, agentId });
+  // A run back at browser work is past its attempt (it resumes only once the attempt ended): an end gone unheard.
+  const captcha = run && captchaEndUnheard(run.work, heard) ? null : heard;
+  const cancelCaptcha = useCancelCaptcha(orgId);
   const helper = other && controller ? dir.nameOf({ type: "person", id: controller }) : "";
-  const closed = !onScreen && live.unavailable === "closed";
-  useEffect(() => onClosed?.(closed), [closed, onClosed]);
-  // Take control needs a live page to drive; full screen, it also opens a closed browser (there is an address to open
-  // a site there).
-  const ready = onScreen ? pageState === "live" : watching && Boolean(live.frame) && !live.unavailable;
-  const canTake = canTakeOver && (ready || (surface && closed));
-  // Full screen in control with nothing to show (closed, empty, a blank page): an address to open a site.
-  const goShown = mine && (closed || !live.frame || isBlankPage(live.frame.metadata.url));
+  // Take control needs a live page to drive; full screen, it also opens a browser that is stopped or won't come.
+  const ready = onScreen ? pageState === "live" : watching && Boolean(page) && !missing;
+  useEffect(() => onLive?.(ready), [ready, onLive]);
+  const canTake = canTakeOver && (ready || (surface && ended));
+  // Full screen in control with nothing to show (empty, a blank page): an address to open a site.
+  const goShown = mine && (!page || isBlankPage(page.metadata.url));
   // Opening or reconnecting for too long says so, with Try again (as on the web). Only while the app's socket is
   // open: without a network no page can come, and the agent's browser isn't the one to blame.
   const [attempt, setAttempt] = useState(0);
   const waitingForPage =
-    !onScreen &&
-    watching &&
-    live.online &&
-    !live.hidden &&
-    waitsForPage(live.unavailable) &&
-    !(live.frame && !live.unavailable);
+    !onScreen && watching && live.online && !live.hidden && waitsForPage(missing) && !(page && !missing);
   const stuck = useBrowserStuck(waitingForPage, attempt);
-  const note = pageNoteOf(live.unavailable, live.hidden, mine, stuck, noAnswer);
+  const note = pageNoteOf(missing, live.hidden, mine, stuck, noAnswer);
   // biome-ignore lint/correctness/useExhaustiveDependencies: said each time, also when a try that failed fails again
   useEffect(() => {
     if (mine && live.lost) toast({ title: t(live.lost.words), icon: "x" });
@@ -269,6 +306,66 @@ export const BrowserCard = memo(function BrowserCard({
   }, [claim, handoff, actions]);
 
   const failedToast = () => toast({ title: t("mobile.app.failed"), icon: "x" });
+  const cancelAttempt = async () => {
+    if (!captcha) return;
+    try {
+      const result = await cancelCaptcha.mutateAsync(captcha.attemptId);
+      if (!result.cancellationRequested) toast({ title: t("browser.watch.captchaCancelRefused"), icon: "x" });
+    } catch {
+      toast({ title: t("browser.watch.captchaCancelFailed"), icon: "x" });
+    }
+  };
+  const solving = captcha?.phase === "solving";
+  const captchaStatus = captcha ? (
+    <View style={styles.captcha}>
+      <View style={styles.captchaLine} accessibilityRole="text" accessibilityLiveRegion="polite">
+        <View style={styles.histMark}>
+          {solving ? (
+            <PixelOrbit color={color} size={12} />
+          ) : (
+            <Icon
+              name={
+                captcha.phase === "passed"
+                  ? "check"
+                  : captcha.phase === "needs_person"
+                    ? "person"
+                    : captcha.phase === "cancelled"
+                      ? "x"
+                      : "info"
+              }
+              size={14}
+              color={captcha.phase === "passed" ? c.ok : captcha.phase === "failed" ? c.warn : c.muted}
+            />
+          )}
+        </View>
+        <Text variant="footnote" tone={solving ? "ink" : "ink2"} style={[styles.grow, solving && styles.medium]}>
+          {t(captchaPhaseKey(captcha))}
+        </Text>
+      </View>
+      {/* Once its form went there is nothing left to cancel or take: the site's answer comes by itself. */}
+      {solving && !captcha.sent && !mine && !other ? (
+        <View style={styles.captchaActs}>
+          <Button
+            variant="text"
+            size="sm"
+            label={t("common.cancel")}
+            loading={cancelCaptcha.isPending}
+            disabled={cancelCaptcha.isPending || taking}
+            onPress={() => void cancelAttempt()}
+          />
+          {mayDrive ? (
+            <Button
+              variant="text"
+              size="sm"
+              label={t("browser.inCard.takeover")}
+              disabled={taking || cancelCaptcha.isPending}
+              onPress={() => void manualTakeover()}
+            />
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  ) : null;
   // Its buttons give the press's own haptic (`Button`, `IconButton`): none more here, or a press taps twice.
   const answer = async () => {
     if (handoff?.status !== "pending") return;
@@ -278,7 +375,7 @@ export const BrowserCard = memo(function BrowserCard({
       failedToast();
     }
   };
-  const takeover = async () => {
+  const manualTakeover = async () => {
     setTaking(true);
     try {
       if (profile) {
@@ -298,7 +395,21 @@ export const BrowserCard = memo(function BrowserCard({
       setTaking(false);
     }
   };
-  const finishing = useFinishHandoff(handoff, name, doneLabel);
+  const pageTyping = browserTyping(live.sendInput, () =>
+    toast({ title: t("desktop.clipboard.tooLong", grammar), icon: "x" }),
+  );
+  /** Copiar: Ctrl+C on the page (the runner reads its selection for Ctrl or ⌘ alike), its text into the clipboard. */
+  const copyPage = async () => {
+    const next = live.nextCopied();
+    live.sendInput(keyEvents("c", 2));
+    const text = await next.catch(() => null);
+    if (!text) return toast({ title: t("browser.inCard.nothingSelected"), icon: "x" });
+    await Clipboard.setStringAsync(text).then(
+      () => toast({ title: t("desktop.clipboard.copied", grammar), icon: "check" }),
+      failedToast,
+    );
+  };
+  const finishing = useFinishHandoff(handoff, name, doneLabel, undefined, profile ? undefined : pageTyping.onText);
   const couldnt = finishing.couldnt;
   // A profile's control has no task to report on: Hand back just hands it back.
   const handBack = () => {
@@ -335,36 +446,37 @@ export const BrowserCard = memo(function BrowserCard({
   };
 
   // ── The page with nothing (or something going on) to show: why, and the way out ──
+  const computer = computerName(t, org?.name ?? "", machine, isPersonal(org));
+  const blockedKey = note.say === "blocked" && browserBlockedKey(live.refusal, cloud && machine?.kind !== "connected");
   const coverWords = offHere
     ? t("browser.profiles.toolOff")
-    : note.say === "starting"
-      ? profile
-        ? t("browser.profiles.opening", { name: profile.name })
-        : t("browser.inCard.openingLong", grammar)
-      : note.say === "hidden"
-        ? // The card's top (or the full view's head) says who is in control; the page only why it hides.
-          t("browser.inCard.hiddenHelp", grammar)
-        : note.say === "offline" && moving?.moving
-          ? maintenanceNamed(t, maintenanceOf(moving) ?? LEGACY_MOVE, moving.name)
-          : t(pageGapKey(note.say, g, cloud), { name });
+    : blockedKey
+      ? t(blockedKey, { ...grammar, computer })
+      : note.say === "starting"
+        ? profile
+          ? t("browser.profiles.opening", { name: profile.name })
+          : t("browser.inCard.openingLong", grammar)
+        : note.say === "hidden"
+          ? // The card's top (or the full view's head) says who is in control; the page only why it hides.
+            t("browser.inCard.hiddenHelp", grammar)
+          : note.say === "offline" && moving?.maintenance
+            ? maintenanceNamed(t, moving.maintenance, moving.name)
+            : note.say === "closed" || note.say === "ended" || note.say === "blocked"
+              ? ""
+              : t(pageGapKey(note.say, g, cloud), { name });
   const coverHelp =
     note.say === "starting"
       ? t("browser.inCard.openingHelp")
-      : chat && mine && (note.say === "closed" || note.say === "ended")
-        ? // The address to open a site is over the page in the conversation.
-          t("browser.inCard.closedControl")
-        : note.help && (note.help !== "stuckHelp" || mayDrive)
-          ? t(`mobile.browser.live.${note.help}${g}`, { name })
-          : null;
+      : note.help && (note.help !== "stuckHelp" || mayDrive)
+        ? t(`mobile.browser.live.${note.help}${g}`, { name })
+        : null;
   const cover = (over: boolean, onSky: boolean) => (
     <View style={[styles.center, over ? styles.overlay : null]}>
-      <View style={onSky ? [styles.onSky, raised] : styles.lines}>
+      <View style={onSky ? [styles.onSky, lifted] : styles.lines}>
         {note.spin ? (
           <PixelOrbit color={color} size={16} />
         ) : note.say === "hidden" ? (
           <Icon name="eyeoff" size={18} color={c.muted} />
-        ) : note.say === "closed" || note.say === "ended" ? (
-          <Icon name="globe" size={18} color={c.muted} />
         ) : null}
         <Text variant="small" tone="ink" style={[styles.semibold, styles.centerText]}>
           {coverWords}
@@ -374,16 +486,19 @@ export const BrowserCard = memo(function BrowserCard({
             {coverHelp}
           </Text>
         ) : null}
-        {offHere && profileMachine ? (
-          <MachineToolButton machine={profileMachine} tool="browser" onAllowed={retry} />
-        ) : note.say === "stuck" || note.say === "noAnswer" || (note.say === "unavailable" && profile) ? (
+        {switchHere && machine ? (
+          <MachineToolButton machine={machine} tool="browser" onAllowed={retry} />
+        ) : note.say === "stuck" ||
+          note.say === "noAnswer" ||
+          note.say === "blocked" ||
+          (note.say === "unavailable" && profile) ? (
           <View style={styles.noteActs}>
             <Button variant="secondary" size="sm" label={t("mobile.common.retry")} onPress={retry} />
-            {note.say !== "unavailable" && (
+            {(note.say === "stuck" || note.say === "noAnswer") && (
               <ReportProblemButton
                 place="browser"
                 code={note.say === "noAnswer" ? "browser.no_answer" : "browser.stuck"}
-                context={{ agentId, ...(profile?.machineId ? { machineId: profile.machineId } : {}) }}
+                context={{ agentId, ...(machineId ? { machineId } : {}) }}
                 timings={{ attempts: attempt + 1 }}
               />
             )}
@@ -395,7 +510,7 @@ export const BrowserCard = memo(function BrowserCard({
   // A page the agent shows at a phone's (or another) size says so, and the person in control can end it.
   const emulated = (frame: BrowserFrame | null) =>
     frame?.metadata.emulated ? (
-      <View style={[styles.emu, raised]}>
+      <View style={[styles.emu, lifted]}>
         <Text variant="caption" tone="ink" style={styles.semibold}>
           {t(`browser.live.emulated.${frame.metadata.emulated}`, {
             size: `${frame.metadata.deviceWidth}×${frame.metadata.deviceHeight}`,
@@ -422,16 +537,20 @@ export const BrowserCard = memo(function BrowserCard({
     <AddressBar
       name={name}
       cloud={cloud}
+      computer={computer}
       onOpen={(url) =>
         profile ? profileActions.open.mutateAsync({ profileId: profile.id, url }) : actions.open(agentId, url)
       }
     />
   );
-  const typing = (
-    <TypeBar
-      {...browserTyping(live.sendInput, () => toast({ title: t("desktop.clipboard.tooLong", grammar), icon: "x" }))}
-    />
-  );
+  const typing = <TypeBar {...pageTyping} onCopy={() => void copyPage()} />;
+  // Codes and passwords go in the page, not in a note nor the chat.
+  const typeHint =
+    handoff?.kind === "ask" && !profile ? (
+      <Text variant="footnote" tone="muted">
+        {t("browser.inCard.typeHint")}
+      </Text>
+    ) : null;
 
   if (chat) {
     // The agent's own request is open and mine: its card (under the request) is the control, not this one.
@@ -477,8 +596,8 @@ export const BrowserCard = memo(function BrowserCard({
     }
 
     // What the frame knows of the page, as the web's: closed (or ended), someone else's, why nothing can show.
-    const gap = onScreen ? null : live.unavailable;
-    const shut = gap === "closed" || gap === "ended";
+    const gap = onScreen ? null : missing;
+    const shut = isShut(gap);
     const hidden = !onScreen && live.hidden;
     const reconnecting = gap === "reconnecting";
     const blocker =
@@ -486,9 +605,10 @@ export const BrowserCard = memo(function BrowserCard({
       gap === "no_computer" ||
       gap === "forbidden" ||
       gap === "tooMany" ||
+      gap === "blocked" ||
       (gap === "unavailable" && Boolean(profile));
     // What is shown of the page: nothing while it is closed or someone else's (their page stays theirs).
-    const pic = shut || hidden ? null : live.frame;
+    const pic = hidden ? null : page;
     const sky = !onScreen && !pic && skyBehind(note);
     // In control with nothing to show: the address to open a site, over the page as a browser's own.
     const go = mine && !onScreen && (shut || !pic || isBlankPage(pic.metadata.url));
@@ -514,13 +634,20 @@ export const BrowserCard = memo(function BrowserCard({
       controllerName: helper,
       hidden,
       closed: shut,
-      stuck,
+      stuck: stuck || gap === "blocked",
       reconnecting,
-      starting: starting || (!lastStep && !pic && !onScreen),
+      // Solving runs on a page the agent has open, even before its frame shows here.
+      starting: captcha?.phase !== "solving" && (starting || (!lastStep && !pic && !onScreen)),
       ask,
       host,
       profile: profile ? { machineName: null } : null,
-      now: lastStep ? lowerFirst(stepText(t, lastStep), i18n.language) : null,
+      // While its verification runs the run makes no steps: the card's line says it is solving.
+      now:
+        captcha?.phase === "solving"
+          ? t(captchaPhaseKey(captcha))
+          : lastStep
+            ? lowerFirst(stepText(t, lastStep), i18n.language)
+            : null,
     });
     const history = !mine && steps.length > 0;
     const full = (plate: boolean) => (
@@ -571,7 +698,7 @@ export const BrowserCard = memo(function BrowserCard({
               disabled={!history}
               onPress={() => setHist((open) => !open)}
               accessibilityRole="button"
-              accessibilityLabel={line}
+              accessibilityLabel={line || title}
               accessibilityState={{ expanded: hist && history, disabled: !history }}
               accessibilityHint={hist ? t("browser.after.hideSteps") : t("browser.after.showSteps")}
               style={styles.now}
@@ -623,11 +750,17 @@ export const BrowserCard = memo(function BrowserCard({
                     frame={pic}
                     enabled={mine}
                     onInput={live.sendInput}
-                    cursor={{ agentId, name, color, pointer: controller ? null : live.pointer }}
+                    cursor={{
+                      agentId,
+                      name,
+                      color,
+                      pointer: controller ? null : live.pointer,
+                      solving: captchaSolvingSince(captcha),
+                    }}
                   />
                 ) : null}
                 {emulated(pic)}
-                {!pic || gap ? cover(Boolean(pic), sky) : null}
+                {(!pic || gap) && !shut ? cover(Boolean(pic), sky) : null}
               </View>
             )}
             {overShown ? (
@@ -639,7 +772,7 @@ export const BrowserCard = memo(function BrowserCard({
                       size="sm"
                       label={shut ? t("browser.inCard.openBrowser") : t("browser.inCard.takeover")}
                       loading={taking}
-                      onPress={takeover}
+                      onPress={() => void manualTakeover()}
                     />
                   ) : null}
                   {stopShown ? (
@@ -695,9 +828,11 @@ export const BrowserCard = memo(function BrowserCard({
               </>
             ) : null}
           </View>
+          {captchaStatus}
           {mine ? (
             <View style={styles.control}>
               {typing}
+              {typeHint}
               {/* The way back to the agent, as the web's: a word for it, Give up on a request, the main one last. */}
               <View style={styles.back}>
                 {profile ? null : (
@@ -741,9 +876,13 @@ export const BrowserCard = memo(function BrowserCard({
   // ── The agent's computer full screen: what the view's head doesn't say ──
   // A take over asks nothing: its title is the site, as while watching.
   const asked = (mine || waiting) && handoff?.instructions ? handoff.instructions : "";
-  const named = asked || hostAndPath(browserSiteUrl(live.frame?.metadata.url, steps))[0];
-  const hasAction = Boolean(mine && handoff) || waiting || (!controller && canTake && mayDrive);
-  const behind = !live.frame && skyBehind(note);
+  const named = asked || hostAndPath(browserSiteUrl(page?.metadata.url, steps))[0];
+  const shut = isShut(note.say);
+  // Idle (or stopped), Take control is on the picture, and a tap anywhere on it takes it; at work, it is in the head.
+  const takes = !controller && !waiting && canTake && mayDrive;
+  const onPicture = takes && !profile && !reopens && (shut || !working);
+  const hasAction = Boolean(mine && handoff) || waiting || (takes && !onPicture);
+  const behind = !page && (skyBehind(note) || note.say === "starting");
 
   return (
     <View style={[styles.card, raised, style]}>
@@ -768,8 +907,14 @@ export const BrowserCard = memo(function BrowserCard({
             />
           ) : waiting ? (
             <Button variant="primary" size="sm" label={t("mobile.browser.card.open")} onPress={answer} />
-          ) : !controller && canTake && mayDrive ? (
-            <Button variant="secondary" size="sm" label={t("desktop.takeover")} loading={taking} onPress={takeover} />
+          ) : takes && !onPicture ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              label={t("desktop.takeover")}
+              loading={taking}
+              onPress={() => void manualTakeover()}
+            />
           ) : null}
         </View>
       )}
@@ -777,27 +922,50 @@ export const BrowserCard = memo(function BrowserCard({
         style={[
           styles.page,
           // Nothing under the page (no controls, note or steps): it keeps the card's margin at the bottom too.
-          !mine && !(helper && !live.hidden) && steps.length === 0 && styles.pageLast,
+          !mine && !(helper && !live.hidden) && steps.length === 0 && !captcha && styles.pageLast,
           behind ? null : { backgroundColor: c.sunken },
         ]}
       >
-        {behind ? <Sky color={color} surface="raised" depth={0.95} fade={0} style={StyleSheet.absoluteFill} /> : null}
-        {live.frame ? (
+        {behind && last ? (
+          <LastPicture data={last} dim={note.say === "offline"} />
+        ) : behind ? (
+          <Sky color={color} surface="raised" depth={0.95} fade={0} style={StyleSheet.absoluteFill} />
+        ) : null}
+        {page ? (
           <FrameView
-            frame={live.frame}
+            frame={page}
             enabled={mine}
             onInput={live.sendInput}
-            cursor={{ agentId, name, color, pointer: controller ? null : live.pointer }}
+            cursor={{
+              agentId,
+              name,
+              color,
+              pointer: controller ? null : live.pointer,
+              solving: captchaSolvingSince(captcha),
+            }}
             edge={styles.page.borderRadius}
           />
         ) : null}
-        {emulated(live.frame)}
-        {!live.frame || live.unavailable ? cover(Boolean(live.frame), behind) : null}
+        {emulated(page)}
+        {(!page || missing) && !shut ? cover(Boolean(page), behind) : null}
+        {onPicture ? (
+          <Pressable accessible={false} style={styles.take} onPress={() => void manualTakeover()} disabled={taking}>
+            <Button
+              variant="primary"
+              icon="person"
+              label={t("desktop.takeover")}
+              loading={taking}
+              onPress={() => void manualTakeover()}
+            />
+          </Pressable>
+        ) : null}
       </View>
+      {captchaStatus}
       {mine ? (
         <View style={styles.control}>
           {goShown ? address : null}
           {typing}
+          {typeHint}
           {/* A profile goes back to its agents, not to one. A take over asked for nothing: it only hands back. */}
           <View style={styles.surfaceWays}>
             {profile ? null : (
@@ -832,9 +1000,6 @@ export const BrowserCard = memo(function BrowserCard({
             </View>
           ))}
         </View>
-      ) : null}
-      {waiting && handoff?.expiresAt ? (
-        <Fuse color={color} remaining={handoffFuse(handoff, now)} style={styles.fuse} />
       ) : null}
     </View>
   );
@@ -927,7 +1092,6 @@ const styles = StyleSheet.create({
   surfaceWays: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 16 },
   log: { paddingHorizontal: 12, paddingVertical: 6 },
   step: { flexDirection: "row", alignItems: "center", paddingVertical: 6 },
-  fuse: { marginTop: 0 },
   // ── Both ──
   grow: { flex: 1, minWidth: 0 },
   shrink: { flexShrink: 1 },
@@ -937,6 +1101,16 @@ const styles = StyleSheet.create({
   lines: { alignItems: "center", gap: 8 },
   onSky: { alignItems: "center", gap: 4, maxWidth: 420, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 14 },
   centerText: { textAlign: "center" },
+  take: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: "center",
+    justifyContent: "flex-end",
+    paddingBottom: 16,
+  },
   overlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "rgba(0,0,0,0.35)" },
   emu: {
     position: "absolute",
@@ -952,5 +1126,9 @@ const styles = StyleSheet.create({
   },
   control: { padding: 10, gap: 8 },
   note: { paddingHorizontal: 12, paddingVertical: 10 },
+  // Under the page: the verification's line, and while it solves Cancel and Take over on a row of their own.
+  captcha: { paddingHorizontal: 12, paddingVertical: 8, gap: 4 },
+  captchaLine: { flexDirection: "row", alignItems: "center", gap: 8 },
+  captchaActs: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
   flip: { transform: [{ rotate: "180deg" }] },
 });

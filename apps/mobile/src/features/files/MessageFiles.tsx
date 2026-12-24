@@ -1,55 +1,57 @@
-import type { ArtifactDetail } from "@agenteschat/client";
+import type { ArtifactDetail, Message } from "@agenteschat/client";
+import { filesShown, messageAlbum } from "@agenteschat/client/lib/artifacts";
 import { formatBytes, mediaKindOfArtifact, pictureRatio, previewKindOfName } from "@agenteschat/client/lib/files";
 import { keepWhole } from "@agenteschat/client/lib/format";
 import { Image } from "expo-image";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Text as RNText, StyleSheet, View } from "react-native";
-import { Icon, MESSAGE_CARD_X, PressScale, Text } from "@/ui";
+import Animated from "react-native-reanimated";
+import { CHROME_MAX_SCALE, Icon, PressScale, Text } from "@/ui";
+import { router } from "@/ui/navigation";
 import { ChoicesCard } from "../blocks/ChoicesCard";
 import { LiveBlockCard } from "../blocks/LiveBlock";
 import { PollCard } from "../blocks/PollCard";
 import { FileCommentsLink } from "../chat/cards";
-import { useKeptWidth, useMessageCardCorners, useMessageCardFrame } from "../chat/look";
-import { LiveFileCard } from "../live-files/LiveFileCard";
+import { type HeldAlbum, useHoldParts } from "../chat/hold/store";
+import { useCardPlace, useKeptWidth, useMessageCardCorners } from "../chat/look";
+import { lightboxKey, MediaFrom, openMedia, useMediaFrom } from "../lightbox/open";
+import { useLightboxTile } from "../lightbox/store";
 import { opensLive } from "../live-files/routes";
+import { BUBBLE_RADIUS, bubbleCorners } from "../shared/bubble-part";
 import { useColors, useOrgId } from "../shared/hooks";
-import { AttachmentTile } from "./AttachmentTile";
+import { keepAlbumMessage } from "./album-messages";
+import { FileHold } from "./FileHold";
+import { FileList, FileRow } from "./FileRow";
 import { FileVoice } from "./FileVoice";
-import { ImageStack, type StackImage } from "./ImageStack";
+import { fileRowOf } from "./file-row";
 import { isLocalMedia, type LocalFile, localRatio } from "./local-files";
 import {
-  extensionOf,
-  extLabel,
+  albumRoute,
   type FileInfo,
   type FileRef,
   fileInfo,
-  IMAGE_EXT,
-  isLocalPdf,
+  isMediaFile,
+  MIN_PHOTO_RATIO,
+  mediaViewOf,
+  messagePicture,
   singleImageBox,
-  VIDEO_EXT,
   videoBox,
   videoClock,
 } from "./logic";
-import { openFile } from "./open";
-import { LocalPdfPage } from "./pdf-preview";
-import { pictureDrawn, pictureFade, rememberLocalCopy, useArtifacts, usePicture, useRemoteFile } from "./source";
-import { VideoFirstFrame, VideoPlayer } from "./VideoPlayer";
+import { MediaMosaic } from "./MediaMosaic";
+import { openFile, useOpenFile } from "./open";
+import { pictureFade, pictureKey, useArtifacts, useRemoteFile, useTilePicture } from "./source";
+import { useStill, VideoFirstFrame, VideoPlayer } from "./VideoPlayer";
 
-/**
- * A message's files. Pictures alone: one inline, whole in a box of one shape, or several as a deck to swipe through
- * (`ImageStack`), tapping opens the viewer at that picture. Any other attachment: a tile across the row
- * (`AttachmentTile`: what it holds drawn small, its name, whole, with its kind and size under it), with the pictures
- * beside them as tiles of only the picture, two to a row (as on the web's phone width). A video shows its first frame in
- * the pictures' shape and opens in the same viewer as they do. `align="end"`: the viewer's own message, its files sit on
- * the right.
- */
-
+/** Files grouped in reading order. A picture opens the viewer at its own position in the complete set. */
 export interface MessageFile {
   id: string;
-  version?: number;
   title: string;
   deleted: boolean;
+  name?: string;
+  contentType?: string;
+  size?: number;
   /** A picture's size, from its ref on the message (`artifactsOf`). */
   width?: number;
   height?: number;
@@ -57,169 +59,262 @@ export interface MessageFile {
 
 /** Widest a picture block gets in a message. */
 const MAX_WIDTH = 300;
-/** Between two tiles in a row. */
-const GAP = 8;
+/**
+ * From this many pictures and videos a tap on any of them opens the album's own screen at it, one under the other (as
+ * WhatsApp lists an album); fewer open the viewer straight away, where paging through them is quick.
+ */
+const ALBUM_SCREEN_FROM = 4;
 
-export function MessageFiles({ files, align = "start" }: { files: MessageFile[]; align?: "start" | "end" }) {
+interface FilePosition {
+  align?: "start" | "end";
+  /** A picture and the words below it are two parts of the same bubble. */
+  captioned?: boolean;
+}
+
+export function MessageFiles({
+  files: all,
+  align = "start",
+  captioned,
+  message,
+}: FilePosition & {
+  files: MessageFile[];
+  /** The message they came on: the album's screen shows its words and answers it. */
+  message?: Message | undefined;
+}) {
+  const { t, i18n } = useTranslation();
+  const bubbled = useCardPlace() === "bubbles";
   const orgId = useOrgId();
+  const openOne = useOpenFile();
+  // Plan the bounds from the refs alone. Hidden photos and videos need no queries to be available to the pager.
+  const [whole, setWhole] = useState(false);
+  const available = all.filter((file) => !file.deleted);
+  const album = messageAlbum(available, isMediaFile);
+  const limit = filesShown(all.length);
+  const files = whole ? all : album ? [...album.tiles, ...album.rows] : all.slice(0, limit);
   const live = files.filter((f) => !f.deleted);
+  // A file in a message is the file as it is now, whichever version the message named: older ones open from Versões.
   const queries = useArtifacts(
     orgId,
-    live.map((f) => (f.version !== undefined ? { id: f.id, version: f.version } : { id: f.id })),
+    live.map((f) => ({ id: f.id })),
   );
   // The room the files have, kept across the list's unmounts: a row coming back draws its pictures at their size from
   // its first frame, not at the widest and then narrower (shorter), moving the rows under it.
   const [width, onWidth] = useKeptWidth(`files:${align}`);
 
-  const images: { file: MessageFile; detail: ArtifactDetail | undefined }[] = [];
+  const tiles: { file: MessageFile; detail: ArtifactDetail | undefined; video: boolean }[] = [];
   // What lives in the conversation isn't a file: the thing itself (ADR 0113).
   const blocks: ArtifactDetail[] = [];
-  // A live file is its own card: a preview of it as it is now, opening its screen (ADR 0196 §9).
-  const liveFiles: ArtifactDetail[] = [];
-  const videos: { file: MessageFile; detail: ArtifactDetail | undefined }[] = [];
   const sounds: { file: MessageFile; detail: ArtifactDetail | undefined }[] = [];
-  const others: { file: MessageFile; detail: ArtifactDetail | undefined; failed: boolean }[] = [];
-  live.forEach((file, i) => {
-    const q = queries[i];
+  // Every other file is a row of the message's list, what is gone too, in the message's order.
+  const rows: { file: MessageFile; detail?: ArtifactDetail | undefined; failed?: boolean }[] = [];
+  const asked = new Map(live.map((file, i) => [file, queries[i]]));
+  (album ? [...files, ...all.filter((f) => f.deleted && !files.includes(f))] : files).forEach((file) => {
+    if (file.deleted) {
+      rows.push({ file });
+      return;
+    }
+    const q = asked.get(file);
     const detail = q?.data;
     if (detail?.kind === "block" || detail?.kind === "poll" || detail?.kind === "choices") {
       blocks.push(detail);
       return;
     }
-    if (detail && opensLive(detail.kind)) {
-      liveFiles.push(detail);
-      return;
-    }
-    // Until it loads, a name like "print.png" already says it's a picture (no jump into the grid).
-    const isImage = detail ? fileInfo(detail).view === "image" : !q?.isError && IMAGE_EXT.has(extensionOf(file.title));
-    const isVideo = detail ? fileInfo(detail).view === "video" : !q?.isError && VIDEO_EXT.has(extensionOf(file.title));
+    const visual = mediaViewOf({ ...file, detail });
     const isAudio = detail
       ? fileInfo(detail).view === "audio"
       : !q?.isError && previewKindOfName(file.title) === "audio";
-    if (isImage) images.push({ file, detail });
-    else if (isVideo) videos.push({ file, detail });
+    if (visual) tiles.push({ file, detail, video: visual === "video" });
     else if (isAudio) sounds.push({ file, detail });
-    else others.push({ file, detail, failed: Boolean(q?.isError) });
+    else rows.push({ file, detail, failed: Boolean(q?.isError) });
   });
-  const removed = files.filter((f) => f.deleted);
   const blockWidth = Math.min(width || MAX_WIDTH, MAX_WIDTH);
-  // Beside other attachments, pictures are tiles too: one grid, never a deck next to a file.
-  const tiles =
-    others.length > 0
-      ? [
-          ...images.map((i) => ({ ...i, failed: false, picture: true })),
-          ...others.map((o) => ({ ...o, picture: false })),
-        ]
-      : [];
-  const pictures = tiles.length > 0 ? [] : images;
-  // A file's name wraps whole, which half a row would take a word a line: a file takes the row, pictures two to a row.
-  const halfWidth = Math.floor((blockWidth - GAP) / 2);
-
-  const [only] = pictures;
-  // A lone picture of known size: its own shape from the first frame (its file's details, else its ref).
-  const onlyBox = only
-    ? singleImageBox(
-        blockWidth,
-        pictureRatio(only.detail?.content.kind === "file" ? only.detail.content : null) ?? pictureRatio(only.file),
-      )
-    : null;
-  // The message's pictures and videos in the order they show (pictures, then videos; beside other files the videos
-  // come first, the pictures among the tiles): whichever is tapped, the viewer pages through them all.
-  const media: FileRef[] = (tiles.length > 0 ? [...videos, ...images] : [...pictures, ...videos]).map(
-    ({ file, detail }) => ({ id: file.id, version: file.version, title: file.title, detail }),
-  );
-  // The pictures, videos and PDFs here that have comments (ADR 0208), in the message's order: each gets its line.
-  const commented = [...images, ...videos, ...others].flatMap(({ file, detail }) => {
+  const folded = album && !whole ? album.media.slice(album.tiles.length) : [];
+  const media: FileRef[] = [
+    ...tiles.map(({ file, detail, video }) => ({
+      ...file,
+      detail,
+      version: video && tiles.length === 1 ? undefined : detail?.shownVersion,
+    })),
+    ...folded,
+  ];
+  // A failed preview can leave just one visible tile. Keep the list reachable even without the overflow cell.
+  const mosaic = tiles.length > 1;
+  const hidden = whole ? 0 : album ? album.moreFiles + (mosaic ? 0 : folded.length) : all.length - files.length;
+  // Four or more: any tile opens the album's screen at it (the "+N" one at the first it folds), each at its shape.
+  const opensAlbum = mosaic && media.length >= ALBUM_SCREEN_FROM;
+  const showAlbum = (index: number) => {
+    if (message) keepAlbumMessage(message);
+    const entries = media.map((ref) => ({
+      ref,
+      ratio:
+        pictureRatio(ref.detail?.content.kind === "file" ? ref.detail.content : null) ??
+        pictureRatio(ref as MessageFile),
+    }));
+    const from = message ? { channelId: message.channelId, messageId: message.id, threadId: message.threadId } : null;
+    router.push(albumRoute(entries, index, from));
+  };
+  const openRest = () => {
+    const rest = all.slice(files.length).filter((f) => !f.deleted);
+    const first = rest[0];
+    if (!first || !rest.every(isMediaFile)) {
+      setWhole(true);
+      return;
+    }
+    void openOne(
+      first,
+      all.filter((f) => !f.deleted),
+    );
+  };
+  // The message they came on, for the lightbox its pictures open: its words and Reply (a lightbox over the
+  // conversation itself answers in place).
+  const mediaFrom = useMemo(() => (message ? { message } : null), [message]);
+  // A held message's menu sees them all and saves them all (ADR 0310): its album as the tiles open it.
+  const holdParts = useHoldParts();
+  useEffect(() => {
+    const first = media[0];
+    if (!holdParts || !first) return;
+    const album: HeldAlbum = {
+      files: media,
+      open: () => (opensAlbum ? showAlbum(0) : openMedia(first, media, mediaFrom)),
+    };
+    holdParts.album.current = album;
+    return () => {
+      if (holdParts.album.current === album) holdParts.album.current = null;
+    };
+  });
+  const [only] = tiles;
+  const onlyBox =
+    only && !mosaic && !only.video
+      ? singleImageBox(
+          blockWidth,
+          pictureRatio(only.detail?.content.kind === "file" ? only.detail.content : null) ?? pictureRatio(only.file),
+          bubbled,
+        )
+      : null;
+  const caption = captioned ? align : undefined;
+  // The pictures, videos, PDFs and pages here that have comments (ADR 0208), in the message's order: each gets its
+  // line.
+  const commented = [...tiles, ...rows].flatMap(({ file, detail }) => {
     const kind = mediaKindOfArtifact(detail);
     const talk = detail?.conversation;
     return detail && kind && talk && talk.count > 0 ? [{ file, detail, kind, talk }] : [];
   });
   // Opening a file or a picture is plain navigation: the press shows it, with no haptic.
-  const openOnly = () => {
-    if (only)
-      openFile({ id: only.file.id, version: only.file.version, title: only.file.title, detail: only.detail }, media);
-  };
-
   return (
-    <View onLayout={onWidth} style={[styles.wrap, align === "end" && styles.end]}>
-      {pictures.length > 1 ? <ImageStack images={pictures} width={blockWidth} siblings={media} /> : null}
-      {only && onlyBox && pictures.length === 1 ? (
-        <View style={{ width: onlyBox.width }}>
-          <InlineImage
-            file={only.file}
-            box={onlyBox}
-            label={only.detail?.title || only.file.title}
-            onPress={openOnly}
-          />
-        </View>
-      ) : null}
-      {videos.map(({ file, detail }) => (
-        <InlineVideo key={file.id} file={file} detail={detail} width={blockWidth} siblings={media} />
-      ))}
-      {sounds.map(({ file, detail }) => (
-        <InlineAudio key={file.id} file={file} detail={detail} width={blockWidth} />
-      ))}
-      {blocks.map((b) =>
-        b.kind === "poll" ? (
-          <PollCard key={b.id} id={b.id} version={b.shownVersion} />
-        ) : b.kind === "choices" ? (
-          <ChoicesCard key={b.id} id={b.id} version={b.shownVersion} />
-        ) : (
-          <LiveBlockCard key={b.id} id={b.id} version={b.shownVersion} />
-        ),
-      )}
-      {liveFiles.map((d) => (
-        <LiveFileCard key={d.id} detail={d} width={blockWidth} />
-      ))}
-      {tiles.length > 0 ? (
-        <View style={[styles.grid, { width: blockWidth }, align === "end" && styles.gridEnd]}>
-          {tiles.map(({ file, detail, failed, picture }) => (
-            <AttachmentTile
-              key={file.id}
-              file={file}
-              detail={detail}
-              failed={failed}
-              picture={picture}
-              width={picture ? halfWidth : blockWidth}
-              single={tiles.length === 1}
+    <MediaFrom.Provider value={mediaFrom}>
+      <View ref={holdParts?.files} onLayout={onWidth} style={[styles.wrap, align === "end" && styles.end]}>
+        {mosaic ? (
+          <MediaMosaic width={blockWidth} count={media.length} caption={caption}>
+            {(index, box, position, overflow) => {
+              const tile = tiles[index];
+              const opens = media[index];
+              if (!tile || !opens) return null;
+              const label = overflow
+                ? t("artifacts.open", { title: t("artifacts.files", { count: available.length }) })
+                : position;
+              const props = {
+                ...tile,
+                opens,
+                box,
+                position: label,
+                siblings: media,
+                overflow,
+                onOpen: opensAlbum ? () => showAlbum(index) : undefined,
+              };
+              const key = lightboxKey(opens);
+              return tile.video ? <AlbumVideo key={key} {...props} /> : <InlineImage key={key} {...props} />;
+            }}
+          </MediaMosaic>
+        ) : only && onlyBox ? (
+          <View style={{ width: onlyBox.width }}>
+            <InlineImage
+              key={pictureKey(only.file.id, only.detail?.shownVersion)}
+              {...only}
+              opens={media[0] ?? only.file}
+              box={onlyBox}
+              caption={caption}
               siblings={media}
             />
-          ))}
-        </View>
-      ) : null}
-      {commented.map(({ file, detail, kind, talk }) => (
-        <FileCommentsLink
-          key={`talk:${file.id}`}
-          talk={talk}
-          media={kind}
-          onPress={() =>
-            openFile(
-              { id: file.id, version: file.version, title: file.title, detail },
-              // A PDF opens on its own screen; a picture or a video among the message's.
-              kind === "pdf" ? undefined : media,
-            )
-          }
-        />
-      ))}
-      {removed.map((file) => (
-        <RemovedCard key={file.id} />
-      ))}
-    </View>
+          </View>
+        ) : only?.video ? (
+          <FileHold
+            file={only.file}
+            detail={only.detail}
+            onOpen={() => openMedia({ ...only.file, detail: only.detail }, media, mediaFrom)}
+          >
+            {(onHold) => <InlineVideo {...only} width={blockWidth} siblings={media} onHold={onHold} />}
+          </FileHold>
+        ) : null}
+        {sounds.map(({ file, detail }) => (
+          <FileHold key={file.id} file={file} detail={detail}>
+            {(onHold) => <InlineAudio file={file} detail={detail} width={blockWidth} onHold={onHold} />}
+          </FileHold>
+        ))}
+        {blocks.map((b) =>
+          b.kind === "poll" ? (
+            <PollCard key={b.id} id={b.id} version={b.shownVersion} />
+          ) : b.kind === "choices" ? (
+            <ChoicesCard key={b.id} id={b.id} version={b.shownVersion} />
+          ) : (
+            <LiveBlockCard key={b.id} id={b.id} version={b.shownVersion} />
+          ),
+        )}
+        {rows.length > 0 || hidden > 0 ? (
+          <FileList width={blockWidth}>
+            {rows.map(({ file, detail, failed }) =>
+              file.deleted ? (
+                <FileRow key={file.id} name={t("mobile.chat.fileDeleted")} icon="trash" quiet />
+              ) : (
+                <FileHold key={file.id} file={file} detail={detail} onOpen={() => openFile({ ...file, detail }, media)}>
+                  {(onHold) => (
+                    <FileRow
+                      {...fileRowOf(t, i18n.language || "en", file, detail, failed)}
+                      liveId={detail && opensLive(detail.kind) ? detail.id : undefined}
+                      onPress={() => openFile({ ...file, detail }, media)}
+                      onHold={onHold}
+                    />
+                  )}
+                </FileHold>
+              ),
+            )}
+            {hidden > 0 ? (
+              <FileRow name={t("artifacts.moreFiles", { count: hidden })} icon="list" onPress={openRest} />
+            ) : null}
+          </FileList>
+        ) : null}
+        {commented.map(({ file, detail, kind, talk }) => (
+          <FileCommentsLink
+            key={`talk:${file.id}`}
+            talk={talk}
+            media={kind}
+            onPress={() =>
+              openFile(
+                { id: file.id, title: file.title, detail },
+                // A PDF or a page opens on its own screen; a picture or a video among the message's.
+                kind === "pdf" || kind === "page" ? undefined : media,
+              )
+            }
+          />
+        ))}
+      </View>
+    </MediaFrom.Provider>
   );
 }
 
 /**
  * An audio file on a message plays in place, in the voice-message player, with its name under it, which opens it. One
- * this phone can't play is its file's card.
+ * this phone can't play is its file's row.
  */
 function InlineAudio({
   file,
   detail,
   width,
+  onHold,
 }: {
   file: MessageFile;
   detail: ArtifactDetail | undefined;
   width: number;
+  onHold: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
   const title = detail?.title || file.title;
@@ -229,23 +324,14 @@ function InlineAudio({
     <View style={[styles.audio, { width }]}>
       <FileVoice
         id={file.id}
-        version={file.version}
+        name={title}
         wave={detail?.content.kind === "file" ? detail.content.wave : undefined}
-        fallback={
-          <AttachmentTile
-            file={file}
-            detail={detail}
-            failed={false}
-            picture={false}
-            width={width}
-            single
-            siblings={[]}
-          />
-        }
+        fallback={<LoneFile file={file} detail={detail} width={width} onHold={onHold} />}
       />
       <PressScale
         haptic={false}
-        onPress={() => openFile({ id: file.id, version: file.version, title: file.title, detail })}
+        onPress={() => openFile({ id: file.id, title: file.title, detail })}
+        onLongPress={onHold}
         accessibilityRole="button"
         accessibilityLabel={t("artifacts.open", { title })}
         style={styles.audioName}
@@ -258,100 +344,271 @@ function InlineAudio({
   );
 }
 
-function InlineImage({
+/** A sound or a video this phone can't play: its file, as any other. */
+function LoneFile({
   file,
-  box: { width, height },
-  label,
-  onPress,
+  detail,
+  width,
+  siblings,
+  onHold,
 }: {
   file: MessageFile;
-  box: { width: number; height: number };
-  label: string;
-  onPress: () => void;
+  detail: ArtifactDetail | undefined;
+  width: number;
+  siblings?: readonly FileRef[];
+  onHold: (() => void) | undefined;
 }) {
+  const { t, i18n } = useTranslation();
+  return (
+    <FileList width={width}>
+      <FileRow
+        {...fileRowOf(t, i18n.language || "en", file, detail)}
+        onPress={() => openFile({ ...file, detail }, siblings)}
+        onHold={onHold}
+      />
+    </FileList>
+  );
+}
+
+interface MediaTile {
+  file: MessageFile;
+  detail: ArtifactDetail | undefined;
+  opens: FileRef;
+  box: { width: number; height: number };
+  position?: string;
+  siblings: readonly FileRef[];
+  /** The "+N" tile: it stands for the files folded behind it. */
+  overflow?: boolean;
+  /** A tap opens this instead of the viewer (the album's screen). */
+  onOpen?: (() => void) | undefined;
+}
+
+function InlineImage({
+  caption,
+  file,
+  detail,
+  opens,
+  box: { width, height },
+  position,
+  siblings,
+  overflow = false,
+  onOpen,
+}: MediaTile & { caption?: FilePosition["align"] }) {
+  const inAlbum = Boolean(position);
+  const label = [position, detail?.title || file.title].filter(Boolean).join(", ");
+  const from = useMediaFrom();
+  const open = () => openMedia(opens, siblings, from);
   const cardCorners = useMessageCardCorners();
   const { t } = useTranslation();
   const orgId = useOrgId();
   const c = useColors();
-  // The message's own version, from the first frame: switched to the details' once they came, the link and the cache
-  // key changed, and the picture went blank and faded in again.
-  const picture = usePicture(orgId, file.id, file.version);
+  const tile = messagePicture(opens);
+  const picture = useTilePicture(orgId, tile.id, tile.version, {
+    points: Math.max(width, height),
+    small: tile.small,
+  });
   const { key, source, failed } = picture;
+  // Preserve the image’s own shape as the lightbox grows out of the crop.
+  const [drawn, setDrawn] = useState<number | null>(null);
+  // The tile the lightbox opens from: the picture it drew grows out of it and lands back in it (`Lightbox`).
+  const ratio = pictureRatio(detail?.content.kind === "file" ? detail.content : null) ?? pictureRatio(file);
+  const crop = inAlbum || (ratio ?? drawn ?? 1) < MIN_PHOTO_RATIO;
+  const tileRef = useLightboxTile(lightboxKey(opens), {
+    image: source && !failed ? source : null,
+    aspect: drawn ?? ratio ?? (height > 0 ? width / height : null),
+    radius: inAlbum ? 0 : BUBBLE_RADIUS,
+    contain: !crop,
+  });
   return (
-    <PressScale
-      haptic={false}
-      onPress={onPress}
-      accessibilityRole="imagebutton"
-      accessibilityLabel={label || t("mobile.files.openImage")}
-      accessibilityHint={t("mobile.files.openImage")}
-      style={[styles.shot, { width, height, backgroundColor: c.sunken, borderColor: c.line2 }, cardCorners]}
-    >
-      {source && !failed ? (
-        <Image
-          source={source}
-          recyclingKey={key}
-          cachePolicy="memory-disk"
-          contentFit="contain"
-          transition={pictureFade(key)}
-          onLoad={() => pictureDrawn(key)}
-          style={StyleSheet.absoluteFill}
-          onError={picture.onError}
-          accessible={false}
-        />
+    <FileHold file={file} detail={detail} onOpen={open}>
+      {(onHold) => (
+        <PressScale
+          haptic={false}
+          onPress={onOpen ?? open}
+          onLongPress={onHold}
+          accessibilityRole={overflow ? "button" : "imagebutton"}
+          accessibilityLabel={overflow ? position : label || t("mobile.files.openImage")}
+          accessibilityHint={overflow ? undefined : t("mobile.files.openImage")}
+          style={[
+            { width, height, backgroundColor: c.sunken },
+            !inAlbum && [
+              styles.shot,
+              { borderColor: c.line2 },
+              caption ? bubbleCorners("start", caption === "end") : cardCorners,
+            ],
+          ]}
+        >
+          <Animated.View ref={tileRef} style={StyleSheet.absoluteFill} collapsable={false}>
+            {source && !failed ? (
+              <Image
+                source={source}
+                recyclingKey={key}
+                cachePolicy="memory-disk"
+                contentFit={crop ? "cover" : "contain"}
+                transition={pictureFade(key)}
+                onLoad={(e) => {
+                  picture.drawn();
+                  if (e.source.width > 0 && e.source.height > 0) setDrawn(e.source.width / e.source.height);
+                }}
+                style={StyleSheet.absoluteFill}
+                onError={picture.onError}
+                accessible={false}
+              />
+            ) : null}
+            {!overflow && (failed || !detail) ? (
+              <View style={styles.center}>
+                <Icon name="image" size={22} color={c.faint} />
+              </View>
+            ) : null}
+          </Animated.View>
+        </PressScale>
+      )}
+    </FileHold>
+  );
+}
+
+/** The album keeps a still, even while another video is playing in the viewer. */
+function AlbumVideo({
+  file,
+  detail,
+  box: { width, height },
+  opens,
+  siblings,
+  position,
+  overflow = false,
+  onOpen,
+}: MediaTile) {
+  const { t } = useTranslation();
+  const c = useColors();
+  const orgId = useOrgId();
+  const link = useRemoteFile(orgId, detail ? file.id : null, opens.version, { once: true });
+  const key = lightboxKey(opens);
+  const still = useStill(key, link.data ?? null);
+  const [failedFrame, setFailedFrame] = useState<string>();
+  const frame = failedFrame === key ? null : still?.frame;
+  const ref = useLightboxTile(key, {
+    image: frame ?? null,
+    aspect:
+      pictureRatio(frame) ??
+      pictureRatio(detail?.content.kind === "file" ? detail.content : null) ??
+      pictureRatio(file) ??
+      null,
+    radius: 0,
+    contain: false,
+    video: link.data ? { ...link.data, readAt: link.dataUpdatedAt } : null,
+  });
+  const from = useMediaFrom();
+  const open = () => openMedia(opens, siblings, from);
+  const label = t("artifacts.open", { title: detail?.title || file.title });
+  return (
+    <FileHold file={file} detail={detail} onOpen={open}>
+      {(onHold) => (
+        <PressScale
+          haptic={false}
+          onPress={onOpen ?? open}
+          onLongPress={onHold}
+          accessibilityRole="button"
+          accessibilityLabel={overflow ? position : `${t("mobile.files.type.video")}, ${label}`}
+          style={{ width, height, backgroundColor: c.sunken }}
+        >
+          <Animated.View ref={ref} collapsable={false} style={StyleSheet.absoluteFill}>
+            {frame ? (
+              <Image
+                source={frame}
+                contentFit="cover"
+                transition={0}
+                accessible={false}
+                onError={() => setFailedFrame(key)}
+                style={StyleSheet.absoluteFill}
+              />
+            ) : null}
+            <VideoLength duration={still?.duration} centered={!frame && !overflow} />
+          </Animated.View>
+        </PressScale>
+      )}
+    </FileHold>
+  );
+}
+
+/** Give the play action the center of a bare tile. On a cover or under a +N count it stays in the corner. */
+function VideoLength({ duration, centered = false }: { duration: number | undefined; centered?: boolean }) {
+  const badge = (
+    <View style={[styles.length, centered ? styles.play : styles.lengthCorner]} pointerEvents="none">
+      <Icon name="play" size={centered ? 16 : 9} color="#fff" />
+      {duration ? (
+        <RNText maxFontSizeMultiplier={CHROME_MAX_SCALE} style={styles.lengthText}>
+          {videoClock(duration)}
+        </RNText>
       ) : null}
-      {failed ? (
-        <View style={styles.center}>
-          <Icon name="image" size={22} color={c.faint} />
-        </View>
-      ) : null}
-    </PressScale>
+    </View>
+  );
+  return centered ? (
+    <View style={styles.center} pointerEvents="none">
+      {badge}
+    </View>
+  ) : (
+    badge
   );
 }
 
 /**
- * A video on a message: its first frame; a tap opens it in the viewer among the message's pictures and videos
- * (`siblings`); one this phone can't play becomes the file's card. Its link is read once, at the version the message
- * names, so a link refreshed later never reloads the frame (a flash); it's read again when the row comes back.
+ * A video on a message: its first frame; a tap plays it in place, its corner opens it in the viewer among the
+ * message's pictures and videos (`siblings`); one this phone can't play becomes the file's card. Its link is read once,
+ * at the newest version, so a link refreshed later never reloads the frame (a flash); it's read again when
+ * the row comes back, or when it plays here from a link about to run out (`renewLink`).
  */
 function InlineVideo({
   file,
   detail,
   width,
   siblings,
+  onHold,
 }: {
   file: MessageFile;
   detail: ArtifactDetail | undefined;
   width: number;
   siblings: readonly FileRef[];
+  onHold: (() => void) | undefined;
 }) {
   const cardCorners = useMessageCardCorners();
   const orgId = useOrgId();
   const c = useColors();
-  const link = useRemoteFile(orgId, file.id, file.version, { once: true });
+  const link = useRemoteFile(orgId, file.id, undefined, { once: true });
   const [failed, setFailed] = useState(false);
-  // Its own shape from the first frame when the server read its size (its file's details, else its ref).
+  const source = useMemo(() => (link.data ? { uri: link.data.uri, headers: link.data.headers } : null), [link.data]);
+  // Its own shape: the size the server read (its file's details, else its ref), else its still's once read (a WebM, an
+  // older file), never a 16:9 box around a portrait video.
+  const still = useStill(pictureKey(file.id), source);
   const box = videoBox(
     width,
-    pictureRatio(detail?.content.kind === "file" ? detail.content : null) ?? pictureRatio(file),
+    pictureRatio(detail?.content.kind === "file" ? detail.content : null) ??
+      pictureRatio(file) ??
+      pictureRatio(still?.frame),
   );
-  const source = useMemo(() => (link.data ? { uri: link.data.uri, headers: link.data.headers } : null), [link.data]);
-  if (failed || link.isError)
-    return <AttachmentTile file={file} detail={detail} width={width} single siblings={siblings} />;
+  const refetch = link.refetch;
+  const renewLink = useCallback(async () => {
+    const read = await refetch();
+    return read.data && !read.isError ? { ...read.data, readAt: read.dataUpdatedAt } : null;
+  }, [refetch]);
+  // A link that couldn't be read at all; a new one that failed keeps the one it has (a tap tries again).
+  if (failed || (link.isError && !link.data))
+    return <LoneFile file={file} detail={detail} width={width} siblings={siblings} onHold={onHold} />;
   const info = detail ? fileInfo(detail) : null;
-  // In the same viewer as the pictures: one place where media opens.
-  const open = () => {
-    if (detail) openFile({ id: file.id, version: file.version, title: file.title, detail }, siblings);
-  };
   return (
     <View>
       {source ? (
         <VideoPlayer
-          key={`${file.id}@${file.version ?? "latest"}`}
+          key={file.id}
           source={source}
+          linkReadAt={link.dataUpdatedAt}
+          renewLink={renewLink}
+          stillKey={pictureKey(file.id)}
+          onLongPress={onHold}
           name={info?.name || file.title}
           width={box.width}
           height={box.height}
-          onOpen={detail ? open : undefined}
+          // Its corner opens the same viewer as the pictures: one place where media opens.
+          opens={detail ? { file: { id: file.id, title: file.title, detail }, siblings } : undefined}
           onFailed={() => setFailed(true)}
         />
       ) : (
@@ -363,91 +620,85 @@ function InlineVideo({
 
 /**
  * My files on a message I just sent, drawn from the phone while they upload (`meta.localFiles`), in the shapes the sent
- * ones take (a lone picture or video in its own shape, several two to a row, a file as a card): the message is in the
+ * ones take (a photo or video, an album, the files' list): the message is in the
  * conversation the moment I send and the field is free. Sending, each dims under a spinner; when they're up, the
  * message goes with them and the server's copy takes its place.
  */
 export function LocalFiles({
   files,
   align = "start",
+  captioned,
   sending,
-}: {
+}: FilePosition & {
   files: LocalFile[];
-  align?: "start" | "end";
   sending: boolean;
 }) {
-  const c = useColors();
+  const bubbled = useCardPlace() === "bubbles";
   // The same room as the sent ones' (`MessageFiles`), kept the same way.
   const [width, onWidth] = useKeptWidth(`files:${align}`);
   const blockWidth = Math.min(width || MAX_WIDTH, MAX_WIDTH);
   // Laid out as `MessageFiles` lays out the sent ones, so nothing moves when the server's copy takes the place.
-  const pictures = useMemo(() => files.filter((f) => f.type.startsWith("image/")), [files]);
-  const videos = files.filter((f) => f.type.startsWith("video/"));
-  const others = files.filter((f) => !isLocalMedia(f));
-  const halfWidth = Math.floor((blockWidth - GAP) / 2);
-  const [lone] = pictures;
-  // Several pictures alone are the same deck, drawn from the phone's copies.
-  const deck = useMemo(
-    () =>
-      pictures.map((f): StackImage => {
-        const id = `local-${hashUri(f.uri)}`;
-        rememberLocalCopy(id, f.uri);
-        return {
-          file: {
-            id,
-            title: f.name,
-            deleted: false,
-            ...(f.width && f.height ? { width: f.width, height: f.height } : {}),
-          },
-          detail: undefined,
-        };
-      }),
-    [pictures],
-  );
+  const { t, i18n } = useTranslation();
+  const album = messageAlbum(files, isLocalMedia);
+  const lone = files.find(isLocalMedia);
+  const shown = files.slice(0, filesShown(files.length));
+  const rows = album?.rows ?? shown.filter((f) => !isLocalMedia(f));
+  const hidden = album ? album.moreFiles : files.length - shown.length;
   return (
     <View onLayout={onWidth} style={[styles.wrap, align === "end" && styles.end]}>
-      {others.length === 0 && pictures.length > 1 ? (
+      {album ? (
         <View>
-          <ImageStack images={deck} width={blockWidth} openable={false} />
+          <MediaMosaic width={blockWidth} count={album.media.length} caption={captioned ? align : undefined}>
+            {(index, box, position) => {
+              const file = album.tiles[index];
+              return file ? (
+                <LocalMedia key={file.uri} file={file} box={box} position={position} sending={false} />
+              ) : null;
+            }}
+          </MediaMosaic>
           {sending ? (
             <View style={[StyleSheet.absoluteFill, styles.center]} pointerEvents="none">
-              <ActivityIndicator color={c.faint} />
+              <ActivityIndicator color="#fff" />
             </View>
           ) : null}
         </View>
+      ) : lone ? (
+        <LocalMedia
+          file={lone}
+          box={
+            lone.type.startsWith("video/")
+              ? videoBox(blockWidth, localRatio(lone))
+              : singleImageBox(blockWidth, localRatio(lone), bubbled)
+          }
+          sending={sending}
+          caption={captioned ? align : undefined}
+        />
       ) : null}
-      {others.length === 0 && lone && pictures.length === 1 ? (
-        <LocalMedia file={lone} box={singleImageBox(blockWidth, localRatio(lone))} sending={sending} />
-      ) : null}
-      {videos.map((f) => (
-        <LocalMedia key={f.uri} file={f} box={videoBox(blockWidth, localRatio(f))} sending={sending} />
-      ))}
-      {others.length > 0 ? (
-        <View style={[styles.grid, { width: blockWidth }, align === "end" && styles.gridEnd]}>
-          {pictures.map((f) => (
-            <LocalMedia key={f.uri} file={f} box={{ width: halfWidth, height: halfWidth }} sending={sending} />
+      {rows.length > 0 || hidden > 0 ? (
+        <FileList width={blockWidth}>
+          {rows.map((f) => (
+            <FileRow
+              key={f.uri}
+              {...fileRowOf(t, i18n.language || "en", { title: f.name, name: f.name, size: f.size }, undefined)}
+              sending={sending}
+            />
           ))}
-          {others.map((f) => (
-            <LocalFileCard key={f.uri} file={f} sending={sending} />
-          ))}
-        </View>
+          {hidden > 0 ? <FileRow name={t("artifacts.moreFiles", { count: hidden })} icon="list" /> : null}
+        </FileList>
       ) : null}
     </View>
   );
 }
 
-/** A short, stable id for a file on the phone (an id in the link cache, never sent anywhere). */
-function hashUri(uri: string): string {
-  let h = 0;
-  for (let i = 0; i < uri.length; i++) h = (Math.imul(31, h) + uri.charCodeAt(i)) | 0;
-  return (h >>> 0).toString(36);
-}
-
 function LocalMedia({
+  position,
+  caption,
   file,
   box,
   sending,
 }: {
+  position?: string;
+  caption?: FilePosition["align"];
   file: LocalFile;
   box: { width: number; height: number };
   sending: boolean;
@@ -458,12 +709,15 @@ function LocalMedia({
   return (
     <View
       style={[
-        styles.shot,
-        { width: box.width, height: box.height, backgroundColor: c.sunken, borderColor: c.line2 },
-        cardCorners,
+        { width: box.width, height: box.height, backgroundColor: c.sunken },
+        !position && [
+          styles.shot,
+          { borderColor: c.line2 },
+          caption ? bubbleCorners("start", caption === "end") : cardCorners,
+        ],
       ]}
       accessible
-      accessibilityLabel={file.name}
+      accessibilityLabel={position ? `${position}, ${file.name}` : file.name}
     >
       {video ? (
         <VideoFirstFrame uri={file.uri} />
@@ -476,47 +730,12 @@ function LocalMedia({
           style={StyleSheet.absoluteFill}
         />
       )}
-      {video && !sending ? (
-        <View style={styles.length} pointerEvents="none">
-          <Icon name="play" size={9} color="#fff" />
-          {file.duration ? <RNText style={styles.lengthText}>{videoClock(file.duration)}</RNText> : null}
-        </View>
-      ) : null}
+      {video ? <VideoLength duration={file.duration} /> : null}
       {sending ? (
         <View style={[StyleSheet.absoluteFill, styles.veil]} pointerEvents="none">
           <ActivityIndicator color="#fff" />
         </View>
       ) : null}
-    </View>
-  );
-}
-
-function LocalFileCard({ file, sending }: { file: LocalFile; sending: boolean }) {
-  const { i18n } = useTranslation();
-  const c = useColors();
-  const frame = useMessageCardFrame();
-  return (
-    <View style={[styles.card, frame.style]} accessible accessibilityLabel={file.name}>
-      {isLocalPdf(file) ? (
-        // A PDF on its way shows its first page already, read from the phone's own file, as it did in the composer.
-        <View style={styles.page}>
-          <FileTile ext={extLabel(extensionOf(file.name))} />
-          <LocalPdfPage uri={file.uri} />
-        </View>
-      ) : (
-        <FileTile ext={extLabel(extensionOf(file.name))} />
-      )}
-      <View style={styles.grow}>
-        <Text variant="cardTitle" numberOfLines={2}>
-          {file.name}
-        </Text>
-        {file.size !== undefined ? (
-          <Text variant="footnote" tone="faint">
-            {formatBytes(i18n.language || "en", file.size)}
-          </Text>
-        ) : null}
-      </View>
-      {sending ? <ActivityIndicator color={c.faint} /> : null}
     </View>
   );
 }
@@ -535,50 +754,11 @@ export function useFileLine() {
       .join(" · ");
 }
 
-/** The file type's tile: the extension in capitals on a folded page (or the file icon without one). */
-export function FileTile({ ext }: { ext: string }) {
-  const c = useColors();
-  return (
-    <View
-      style={[styles.tile, { backgroundColor: c.sunken }]}
-      accessible={false}
-      importantForAccessibility="no-hide-descendants"
-    >
-      <View style={[styles.fold, { backgroundColor: c.line2, borderColor: c.bg }]} />
-      {ext ? (
-        <Text variant="caption" tone="muted" style={styles.ext} numberOfLines={1}>
-          {ext}
-        </Text>
-      ) : (
-        <Icon name="file" size={19} color={c.muted} />
-      )}
-    </View>
-  );
-}
-
-function RemovedCard() {
-  const { t } = useTranslation();
-  const c = useColors();
-  const frame = useMessageCardFrame();
-  return (
-    <View style={[styles.card, frame.style]}>
-      <View style={[styles.tile, { backgroundColor: c.sunken }]}>
-        <Icon name="file" size={20} color={c.faint} />
-      </View>
-      <Text variant="small" tone="faint" style={styles.grow}>
-        {t("mobile.chat.fileDeleted")}
-      </Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   audio: { gap: 4 },
   // Under the player, in line with its card's inner edge.
   audioName: { paddingHorizontal: 12 },
   wrap: { alignSelf: "stretch", gap: 8 },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: GAP },
-  gridEnd: { justifyContent: "flex-end" },
   end: { alignItems: "flex-end" },
   shot: { borderRadius: 14, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth },
   center: {
@@ -592,42 +772,18 @@ const styles = StyleSheet.create({
   },
   // A file on its way up dims under a spinner; a video's length sits in its corner, as on a sent one.
   veil: { backgroundColor: "rgba(0,0,0,0.3)", alignItems: "center", justifyContent: "center" },
+  lengthCorner: { position: "absolute", left: 8, bottom: 8 },
+  play: { minWidth: 36, minHeight: 36, borderRadius: 18, justifyContent: "center", paddingHorizontal: 8 },
   length: {
-    position: "absolute",
-    left: 8,
-    bottom: 8,
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
     paddingHorizontal: 7,
-    height: 20,
+    // Grows with a large text size (up to the chrome's cap) instead of the time spilling out of it.
+    minHeight: 20,
+    paddingVertical: 2,
     borderRadius: 10,
     backgroundColor: "rgba(0,0,0,0.6)",
   },
   lengthText: { color: "#fff", fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] },
-  card: {
-    maxWidth: MAX_WIDTH,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: MESSAGE_CARD_X,
-    paddingVertical: 10,
-    // As the pictures' beside it.
-    borderRadius: 14,
-  },
-  tile: { width: 40, height: 48, borderRadius: 8, alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  // A PDF's first page in the tile's own box.
-  page: { width: 40, height: 48, borderRadius: 8, overflow: "hidden" },
-  fold: {
-    position: "absolute",
-    top: -1,
-    right: -1,
-    width: 13,
-    height: 13,
-    borderBottomLeftRadius: 3,
-    borderLeftWidth: 1,
-    borderBottomWidth: 1,
-  },
-  ext: { fontSize: 10, fontWeight: "700", letterSpacing: 0.4 },
-  grow: { flex: 1, minWidth: 0 },
 });

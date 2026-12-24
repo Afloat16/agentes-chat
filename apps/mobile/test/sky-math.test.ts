@@ -1,13 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { AGENT_GRADIENTS, mixHex } from "@agenteschat/ui/agent/engine";
 import { FORMING_LOOP_S, formingField } from "@agenteschat/ui/sky/forming";
-import { phoneField } from "@agenteschat/ui/sky/workspace";
+import { ripplesField } from "@agenteschat/ui/sky/ripples";
 import {
-  BAYER,
-  barField,
-  bayerAt,
   COMPUTER_SPRITES,
   computerSpriteAt,
   computerSpriteBlinks,
@@ -15,29 +10,15 @@ import {
   fromSurface,
   fuseField,
   gridOf,
-  horizonField,
   MAX_PLAN_ITEMS,
   paletteUniform,
-  pillField,
-  pillWorkField,
   rgba,
-  shaderBayer,
   shaderCell,
   shaderToneIndex,
-  skyField,
   statesUniform,
-  sweepField,
-  trackField,
   webToneIndex,
 } from "../src/sky/math";
-import { EFFORT_SHADER, shaderSource } from "../src/sky/shaders";
-
-describe("Bayer thresholds", () => {
-  test("the shader's formula equals the web's table for every cell", () => {
-    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) expect(shaderBayer(x, y)).toBe(bayerAt(x, y));
-    expect(BAYER.length).toBe(16);
-  });
-});
+import { shaderSource } from "../src/sky/shaders";
 
 /** Runs the web's loop and the shader's steps over a whole drawing. */
 function compare(field: Field, width: number, height: number, pixel: number, tones: number, times: number[]) {
@@ -59,20 +40,8 @@ function compare(field: Field, width: number, height: number, pixel: number, ton
 }
 
 describe("the shader picks the same tone as the web", () => {
-  test("sky", () => {
-    expect(compare(skyField, 390, 260, 4, 7, [0, 1.3, 7.9])).toBeGreaterThan(1000);
-  });
   test("fuse", () => {
     for (const rem of [0, 0.3, 0.7, 1]) compare(fuseField(rem), 300, 6, 2, 7, [0, 0.5, 2]);
-  });
-  test("workspace sky", () => {
-    expect(compare((u, v, t) => phoneField(u, v, t), 390, 200, 4, 4, [0, 2.1, 9.4])).toBeGreaterThan(1000);
-  });
-  test("spend bar", () => {
-    for (const k of [0, 0.25, 1]) compare(barField(k), 320, 10, 2, 7, [0]);
-  });
-  test("plan track", () => {
-    compare(trackField(["done", "done", "run", "todo", "todo"]), 320, 14, 2, 7, [0, 0.8]);
   });
 });
 
@@ -102,6 +71,7 @@ describe("palettes", () => {
 test("every shader declares the uniforms the component passes", () => {
   for (const kind of [
     "sky",
+    "team",
     "computer",
     "fuse",
     "bar",
@@ -112,6 +82,7 @@ test("every shader declares the uniforms the component passes", () => {
     "workspace",
     "forming",
     "card",
+    "ask",
   ] as const) {
     const src = shaderSource(kind);
     for (const u of ["size", "px", "t", "last", "fade", "clear", "pal"])
@@ -120,12 +91,11 @@ test("every shader declares the uniforms the component passes", () => {
     expect(src).toContain("float field(");
   }
   expect(shaderSource("pill")).toContain("uniform float work;");
-  for (const u of ["size", "px", "pos", "steps", "t", "fillTone", "tipTone", "inkTone", "offTone"])
-    expect(EFFORT_SHADER).toMatch(new RegExp(`uniform \\w+ ${u}\\b`));
   expect(shaderSource("fuse")).toContain("uniform float remaining;");
   expect(shaderSource("bar")).toContain("uniform float value;");
   expect(shaderSource("track")).toContain("uniform float states[48];");
   expect(shaderSource("horizon")).toContain("uniform float level;");
+  expect(shaderSource("team")).toContain("uniform float glow;");
   // The workspace sky: its hour and the field's last tone, and clouds or stars drawn over it.
   const ws = shaderSource("workspace");
   expect(ws).toContain("uniform float hour;");
@@ -133,24 +103,6 @@ test("every shader declares the uniforms the component passes", () => {
   expect(ws).toContain("float o = overlay(x, y, w, h);");
   expect(ws).toContain("down * (0.6 + 0.3 * u) + 0.05 * sin(u * 5.0 + v * 4.0 + t * 0.5)");
   expect(shaderSource("sky")).not.toContain("overlay(");
-});
-
-test("the launch sky: nothing above its level, deepest at the bottom", () => {
-  const half = horizonField(0.5);
-  expect(half(0.3, 0.2, 0, 0, 0)).toBe(0);
-  expect(half(0.3, 1, 0, 0, 0)).toBeGreaterThan(0.9);
-  expect(half(0.3, 0.8, 0, 0, 0)).toBeGreaterThan(half(0.3, 0.6, 0, 0, 0));
-  // Before it rises (and after it sinks), not even the wave shows.
-  for (const u of [0, 0.25, 0.5, 0.75]) expect(horizonField(0)(u, 0.999, 3, 0, 0)).toBe(0);
-  expect(shaderSource("horizon")).toContain("v - (1.0 - level) + 0.08 * level * sin(u * 6.0 + t * 1.1)");
-});
-
-test("the working line's sweep: a band that crosses left to right every 5 s, over a faint wash", () => {
-  // At t = 0 the band's center sits off the left edge (u = -0.3); 2.5 s later it is at u = 0.5.
-  expect(sweepField(0.5, 0, 2.5, 0, 0)).toBeCloseTo(0.58, 5);
-  expect(sweepField(0.5, 0, 0, 0, 0)).toBeLessThan(0.1);
-  expect(sweepField(0.2, 0, 5, 0, 0)).toBeCloseTo(sweepField(0.2, 0, 0, 0, 0), 5);
-  expect(shaderSource("sweep")).toContain("mod(t * 0.32, 1.6) - 0.3");
 });
 
 test("a picture forming out of the sky: from the bottom-left, deeper at the bottom; drawn still, whole", () => {
@@ -168,19 +120,6 @@ test("a picture forming out of the sky: from the bottom-left, deeper at the bott
   expect(src).toContain("float p = mod(t, 8.0) / 6.0;");
   expect(src).toContain("float deep = 0.16 + 0.44 * v;");
   expect(src).toContain("hash2(floor(u * 50.0), floor(v * 50.0)) * 0.16");
-});
-
-test("the header pill: sky only at its right end; working, a sweep that crosses it", () => {
-  // Idle: nothing on the left half, the color gathers at the right end.
-  expect(pillField(0.3, 0.5, 0, 0, 0)).toBe(0);
-  expect(pillField(1, 0, 0, 0, 0)).toBeGreaterThan(0.4);
-  expect(shaderSource("pill")).toContain("(u - 0.55) / 0.45");
-  // Working: the band's center starts off the left edge and reaches the middle ~1.9 s later, every 3.8 s.
-  expect(pillWorkField(0.5, 0, 0.8 / 0.42, 0, 0)).toBeGreaterThan(pillWorkField(0.5, 0, 0, 0, 0));
-  expect(pillWorkField(0.4, 0, 1.6 / 0.42, 0, 0)).toBeCloseTo(pillWorkField(0.4, 0, 0, 0, 0), 1);
-  expect(shaderSource("pill")).toContain("mod(t * 0.42, 1.6) - 0.3");
-  // Over glass the lowest tone is see-through.
-  expect(shaderSource("pill")).toContain("if (clear > 0.5 && idx < 0.5) return half4(0.0);");
 });
 
 test("the computer's sky: its agents rise past the top and start again, at the sides, on whole cells", () => {
@@ -207,11 +146,31 @@ test("the computer's sky: its agents rise past the top and start again, at the s
   expect(computerSpriteBlinks(sprite, 2)).toBe(false);
 });
 
-test("a drawing's uniforms hold while its tones and extras say the same: a parent drawn again rebuilds nothing", () => {
-  const dither = readFileSync(join(import.meta.dir, "../src/sky/Dither.tsx"), "utf8");
-  expect(dither).toContain(
-    'const { pal, last } = useMemo(() => paletteUniform(tonesKey ? tonesKey.split("|") : []), [tonesKey]);',
-  );
-  expect(dither).toContain("[size.width, size.height, pixel, last, fade, fadeTop, clear, pal, extraUniforms],");
-  expect(dither).not.toContain("paletteUniform(tones)");
+describe("an agent's call tile", () => {
+  /** The shader's own `field`, its SkSL read as JavaScript. */
+  const source = shaderSource("ripples");
+  const at = source.indexOf("float field(");
+  const body = source
+    .slice(source.indexOf("{", at) + 1, source.indexOf("\n}", at))
+    .replace(/\b(?:float|int) (\w+) =/g, "let $1 =")
+    .replace(/length\(float2\((.*)\)\);/, "hypot($1);");
+  const field = new Function(
+    "u",
+    "v",
+    "t",
+    "work",
+    "level",
+    "size",
+    `const { max, sin, exp, hypot } = Math; const fract = (a) => a - Math.floor(a); const float = Number; ${body}`,
+  ) as (u: number, v: number, t: number, work: number, level: number, size: { x: number; y: number }) => number;
+  const size = { x: 160, y: 90 };
+  const points = [0.05, 0.2, 0.35, 0.5, 0.7, 0.95].flatMap((u) => [0.1, 0.47, 0.8].map((v) => [u, v] as const));
+
+  test("its rings are the web's while it speaks, and gone while it only listens", () => {
+    for (const t of [0, 0.45, 2.3])
+      for (const [u, v] of points) {
+        expect(field(u, v, t, 1, 0.4, size)).toBeCloseTo(ripplesField(u, v, t, 1, 0.4, 16 / 9), 5);
+        expect(field(u, v, t, 0, 0.4, size)).toBeCloseTo(ripplesField(u, v, t, 0, 0.4, 16 / 9), 5);
+      }
+  });
 });

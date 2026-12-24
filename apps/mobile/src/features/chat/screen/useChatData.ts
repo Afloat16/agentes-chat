@@ -12,6 +12,7 @@ import {
   replyingUnder,
   useAgentsBrowserHandoffs,
   type useApi,
+  useCaptchaPlaces,
   useChannelThreads,
   useDmReads,
   useHeldPlaces,
@@ -26,31 +27,54 @@ import {
 } from "@agenteschat/client";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { CHAT_RHYTHM } from "@agenteschat/client/lib/chat-look";
+import { withoutMovedRequests } from "@agenteschat/client/lib/long-work";
 import { can } from "@agenteschat/client/lib/permissions";
-import { isRightHand, rightHandSeenKey } from "@agenteschat/client/lib/right-hand";
+import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { seenMessageId } from "@agenteschat/client/lib/seen";
 import { makingImage } from "@agenteschat/client/lib/work";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useIsFocused, useIsPreview } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { frameClock } from "@/agent/clock";
-import { rightHandSeen } from "@/lib/storage";
 import { useOrg } from "@/providers/org";
 import type { ComposerWorking } from "@/ui";
 import { useSetupSteps } from "../../agents/setup/SetupCard";
 import { usePlanHold } from "../../ai/parts";
+import { codingRoot } from "../../coding/logic";
 import { type Directory, useConnection } from "../../shared/hooks";
 import { agentLook } from "../../shared/logic";
 import { ownsIn } from "../../shared/owner";
 import { browsingRuns } from "../LiveRows";
 import { useChatLive } from "../live";
-import { mayStopRun, mergeTimeline, pinnedAsListed, quietInset, sameItems, stoppableInLine } from "../logic";
+import {
+  aroundLanded,
+  latestKept,
+  latestOnly,
+  latestReplaced,
+  latestStartOf,
+  mayStopRun,
+  mergeTimeline,
+  NO_OLDER,
+  newerLanded,
+  type Older,
+  olderBefore,
+  olderLanded,
+  olderView,
+  pinnedAsListed,
+  quietInset,
+  replyingKeyOf,
+  sameItems,
+  stoppableInLine,
+} from "../logic";
 import { useConversationLook, useConversationWallpaper } from "../look";
 import { useMentionMembers } from "../MentionPicker";
 import { rememberTurn, turnItems, turnRuns, turnSignature } from "../turn";
 
 /** A run's messages this recent are asked whether a take over still holds the agent's browser. */
 const HELD_RECENT_MS = 12 * 60 * 60_000;
+
+/** No agent replying under a message (a thread's own screen, or none at work): one map, so what reads it keeps. */
+const NO_REPLYING = new Map<string, string[]>();
 
 /**
  * What the conversation shows, read and derived: its row in the lists and its look, its messages and older pages, the
@@ -108,10 +132,6 @@ export function useChatData({
   const rightHand = isRightHand(dmAgent) && !isThread;
   // A new agent's setup checklist (ADR 0155 §2) for whoever sets it up: its greeting and the checklist on top.
   const setupIntro = useSetupSteps(dmAgent).length > 0 && !rightHand && !isThread;
-  // Its DM is open, from its row or any other way in: its row's "Novo" goes.
-  useEffect(() => {
-    if (rightHand && meId) rightHandSeen.mark(rightHandSeenKey(meId, orgId));
-  }, [rightHand, meId, orgId]);
   // Its wave on the person's first visit, kept here: the greeting moves into the list with the first message, and
   // the wave neither goes nor plays again.
   const wave = useRightHandWave(orgId, rightHand && dmAgent ? dmAgent.id : "");
@@ -140,23 +160,42 @@ export function useChatData({
       ),
     [channelThreads.data],
   );
-  const [older, setOlder] = useState<Message[]>([]);
-  const [olderDone, setOlderDone] = useState(false);
-  // Going to a message far back shows the page around it on its own (`older`), apart from the latest page: newer
-  // pages come as the person scrolls down, until they reach it.
-  const [gap, setGap] = useState(false);
+  // Older pages, or the page around a message gone to: joined to the latest page, or apart from it (`gap`), newer
+  // pages coming as the person scrolls down until they reach it. Decided against the latest page as it is now.
+  const [older, setOlder] = useState<Older>(NO_OLDER);
+  // The latest page replaced by one that starts later: the rows joined to it keep what it showed (`latestReplaced`).
+  // Set as it renders, so no frame draws the rows without it.
+  const [latestWas, setLatestWas] = useState(top.data);
+  if (latestWas !== top.data) {
+    setLatestWas(top.data);
+    setOlder((o) => latestReplaced(o, latestWas, top.data));
+  }
+  const latestStart = latestStartOf(top.data);
+  const { gap, above } = useMemo(() => olderView(older, latestStart), [older, latestStart]);
+  // Where scrolling up reads from. None: the conversation's first message is loaded (a thread loads whole), and what
+  // sits above it can show.
+  const before = isThread ? undefined : olderBefore(older, above, top.data, MESSAGES_PAGE);
+  const atStart = before === undefined;
   // Something is pinned here: its lines wait above the first message (`PinnedLines`). Older pages take their pins from
   // it (`pinnedAsListed`): no cache update reaches them.
   const pinsData = usePins(orgId, channelId, member).data;
-  const olderPinned = useMemo(() => pinnedAsListed(older, pinsData), [older, pinsData]);
+  const olderPinned = useMemo(() => pinnedAsListed(above, pinsData), [above, pinsData]);
   const list = useMemo(() => {
     if (isThread) {
       // My replies still sending wait in the channel's list.
       const mine = (top.data ?? []).filter((m) => m.local && m.threadId === threadId);
       return mergeTimeline(threadMessages.data ?? [], [mine]);
     }
-    return mergeTimeline(gap ? olderPinned : [...olderPinned, ...(top.data ?? [])], []);
+    return withoutMovedRequests(mergeTimeline(gap ? olderPinned : [...olderPinned, ...(top.data ?? [])], []));
   }, [isThread, threadId, top.data, threadMessages.data, olderPinned, gap]);
+  const coding = useMemo(
+    () =>
+      threadId && thread.data?.state && !thread.isError && !mission ? codingRoot(list, channelId, threadId) : null,
+    [list, channelId, threadId, thread.data?.state, thread.isError, mission],
+  );
+  // Keep the agent's name visible on both its own replies and messages relayed from the connected app.
+  const showAuthors = Boolean(coding) && rowLook.style === "bubbles" && !rowLook.names;
+  const threadLook = useMemo(() => (showAuthors ? { ...rowLook, names: true } : rowLook), [rowLook, showAuthors]);
   // Messages said in the channel itself: a "thinking" row the app guessed hangs off one of them.
   const topIds = useMemo(() => new Set(list.flatMap((m) => (m.threadId ? [] : [m.id]))), [list]);
   // A DM with a person: their face beside my latest message once they read it (live: `channel.read`).
@@ -173,11 +212,16 @@ export function useChatData({
   const focused = useIsFocused();
   const peeking = useIsPreview();
   const live = useChatLive(orgId, channelId, readable, focused || peeking);
-  // Opened, or back on top: the agent that answers in this DM or thread gets ready before anything is typed.
+  // Opened, or back on top: the agent that answers here gets ready before anything is typed.
   const connection = useConnection();
   useEffect(() => {
-    if (focused && readable && (dmAgentId || isThread)) connection?.sendOpen(channelId, threadId);
-  }, [connection, focused, readable, dmAgentId, isThread, channelId, threadId]);
+    if (focused && readable) connection?.sendOpen(channelId, threadId);
+  }, [connection, focused, readable, channelId, threadId]);
+  // The field focused, or an agent picked after "@": the agents' computer may wake before the message is sent.
+  const sendIntent = useCallback(
+    (signal: "focus" | "mention", agentId?: string) => connection?.sendIntent(channelId, threadId, signal, agentId),
+    [connection, channelId, threadId],
+  );
   // Agents my message here named that won't answer me: in this conversation or this thread only.
   const notices = useMemo(
     () => live.notices.filter((n) => (isThread ? n.threadId === threadId : n.threadId === null)),
@@ -198,10 +242,15 @@ export function useChatData({
   );
   // A channel whose agents reply in threads (ADR 0214): "Ada is replying in the thread" under the message that asked,
   // until its thread has a link of its own.
-  const replying = useMemo(
-    () => (isThread ? new Map<string, string[]>() : replyingUnder(live.runs, topIds, linkThreads)),
+  const replyingNow = useMemo(
+    () => (isThread ? NO_REPLYING : replyingUnder(live.runs, topIds, linkThreads)),
     [live.runs, isThread, topIds, linkThreads],
   );
+  // New only when who replies under which message changes: the runs change with every step of every agent here, and the
+  // list's rows are drawn again with this map.
+  const replyingKey = replyingKeyOf(replyingNow);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `replyingKey` stands for the map
+  const replying = useMemo(() => replyingNow, [replyingKey]);
 
   // "Parar" in the working line (as on the web): who manages the agent (the server's `canManage`), its owner, or who
   // started it.
@@ -260,21 +309,21 @@ export function useChatData({
   // The runs by their ids: an agent's step (a new `runs` many times a second) asks nothing new.
   const runIdsKey = runs.map((r) => r.runId).join(" ");
   const heldAsk = useMemo(() => {
-    const since = Date.now() - HELD_RECENT_MS;
+    const sinceIso = new Date(Date.now() - HELD_RECENT_MS).toISOString();
     const runIds = new Set<string>(runIdsKey ? runIdsKey.split(" ") : []);
     const agentIds = new Set<string>();
     for (const m of list) {
-      if (m.author.type !== "agent" || !m.author.id || !m.agentRunId || Date.parse(m.createdAt) < since) continue;
+      if (m.author.type !== "agent" || !m.author.id || !m.agentRunId || m.createdAt < sinceIso) continue;
       runIds.add(m.agentRunId);
       agentIds.add(m.author.id);
     }
     for (const p of heldPlaces) {
-      if (p.channelId !== channelId || (isThread && p.threadId !== threadId)) continue;
+      if (p.channelId !== channelId || !(isThread ? p.threadId === threadId : inMainTimeline(p, topIds))) continue;
       runIds.add(p.runId);
       agentIds.add(p.agentId);
     }
     return { runIds, agentIds: [...agentIds].sort() };
-  }, [runIdsKey, list, heldPlaces, channelId, threadId, isThread]);
+  }, [runIdsKey, list, heldPlaces, channelId, threadId, isThread, topIds]);
   const agentHandoffs = useAgentsBrowserHandoffs(orgId, heldAsk.agentIds);
   const heldNow = heldTakeoversHere(agentHandoffs, {
     runIds: heldAsk.runIds,
@@ -283,6 +332,19 @@ export function useChatData({
   const heldKey = heldNow.map((h) => `${h.id}:${h.runId}:${h.controllerUserId ?? ""}`).join(" ");
   // biome-ignore lint/correctness/useExhaustiveDependencies: the rows change only when what is held changes
   const held = useMemo(() => heldNow, [heldKey]);
+  // An agent's automatic verification holds its run's card here too while the run waits on it (no live row), and
+  // for a moment after, to say how it ended. One card per agent: a live or held one already says it.
+  const captchaPlaces = useCaptchaPlaces();
+  const captchaNow = captchaPlaces.filter(
+    (p) =>
+      p.channelId === channelId &&
+      (isThread ? p.threadId === threadId : inMainTimeline(p, topIds)) &&
+      !browsing.some((r) => r.agentId === p.agentId) &&
+      !heldNow.some((h) => h.agentId === p.agentId),
+  );
+  const captchaKey = captchaNow.map((p) => `${p.runId}:${p.agentId}`).join(" ");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the rows change only when which runs show changes
+  const captchas = useMemo(() => captchaNow.map((p) => ({ runId: p.runId, agentId: p.agentId })), [captchaKey]);
   // Every agent at work here draws nothing in the conversation while it works: the line above the composer says who
   // works, on what and for how long, and its reply shows whole once posted, with the work it did (kept here, so the
   // reply shows it at once, `recentTurn`). A run in its browser has its browser card instead.
@@ -302,79 +364,65 @@ export function useChatData({
   // time, whatever the state says this render.
   const fetchingOlder = useRef(false);
   const fetchOlder = useCallback(() => {
-    if (isThread || olderDone || fetchingOlder.current || !top.data) return;
-    const oldest = older[0] ?? top.data[0];
-    if (!oldest || top.data.length < MESSAGES_PAGE) {
-      setOlderDone(true);
-      return;
-    }
+    if (before === undefined || fetchingOlder.current || !top.data) return;
+    const ask = { epoch: older.epoch, latest: top.data };
     fetchingOlder.current = true;
     setLoadingOlder(true);
     setOlderFailed(false);
     api.chat
-      .messages(orgId, channelId, { before: oldest.createdAt, limit: MESSAGES_PAGE, onCards: cardsInto(qc, orgId) })
-      .then((page) => {
-        setOlder((prev) => [...page, ...prev]);
-        if (page.length < MESSAGES_PAGE) setOlderDone(true);
-      })
+      .messages(orgId, channelId, { before, limit: MESSAGES_PAGE, onCards: cardsInto(qc, orgId) })
+      .then((page) => setOlder((o) => olderLanded(o, page, ask, page.length < MESSAGES_PAGE)))
       .catch(() => setOlderFailed(true))
       .finally(() => {
         fetchingOlder.current = false;
         setLoadingOlder(false);
       });
-  }, [api, qc, orgId, channelId, isThread, olderDone, top.data, older]);
+  }, [api, qc, orgId, channelId, before, older.epoch, top.data]);
   // The list's own asks (reaching the top, a layout) stop after a page failed: without a connection they would ask
   // again at every layout. "Try again" on the row asks again.
   const loadOlder = useCallback(() => {
     if (!olderFailed && !loadingOlder) fetchOlder();
   }, [olderFailed, loadingOlder, fetchOlder]);
-  /** Shows the page around a message: joined to the latest page when they meet, apart (`gap`) when not. */
-  const showAround = useCallback(
-    (page: Message[]) => {
-      const start = top.data?.[0]?.createdAt;
-      const joins = !start || (page.at(-1)?.createdAt ?? "") >= start;
-      setOlder(joins && start ? page.filter((m) => m.createdAt < start) : page);
-      setGap(!joins);
-      setOlderDone(false);
-      setOlderFailed(false);
-    },
-    [top.data],
-  );
+  // As it is when the page lands: it may have been read again while that page was on its way.
+  const latestNow = useRef(top.data);
+  latestNow.current = top.data;
+  /** Shows the page around a message, whole. */
+  const showAround = useCallback((page: Message[]) => {
+    setOlder((o) => aroundLanded(o, page, latestNow.current));
+    setOlderFailed(false);
+  }, []);
+  // A message found in a saved copy being read again: the copy's rows stay with it, or the message would leave with
+  // them when the server's page starts after it.
+  const keepShown = useCallback(() => setOlder((o) => latestKept(o, top.data)), [top.data]);
   const fetchingNewer = useRef(false);
   const loadNewer = useCallback(() => {
-    const newest = older.at(-1);
+    const newest = older.rows.at(-1);
     if (!gap || fetchingNewer.current || !newest) return;
+    const ask = { epoch: older.epoch, latest: top.data };
     fetchingNewer.current = true;
     api.chat
       .messages(orgId, channelId, { after: newest.createdAt, limit: MESSAGES_PAGE, onCards: cardsInto(qc, orgId) })
-      .then((page) => {
-        const known = new Set(older.map((m) => m.id));
-        const next = [...older, ...page.filter((m) => !known.has(m.id))];
-        const start = top.data?.[0]?.createdAt;
-        const met = page.length < MESSAGES_PAGE || (start !== undefined && (page.at(-1)?.createdAt ?? "") >= start);
-        if (!met) {
-          setOlder(next);
-          return;
-        }
-        showAround(next);
-        setGap(false);
-      })
+      .then((page) => setOlder((o) => newerLanded(o, page, ask)))
       .catch(() => undefined)
       .finally(() => {
         fetchingNewer.current = false;
       });
-  }, [api, qc, orgId, channelId, gap, older, top.data, showAround]);
+  }, [api, qc, orgId, channelId, gap, older, top.data]);
+  // The round button while apart: the latest page alone; a page still on its way for the rows there is dropped.
+  const toLatest = useCallback(() => setOlder(latestOnly), []);
   // The workspace's plan holding its agents: the no-AI banner and the key guard read it.
   const planHeld = usePlanHold(orgId, org) !== null;
 
   return {
     admin,
+    atStart,
     atWork,
     backdrop,
     browsing,
     canStop,
     channel,
     channelThreads,
+    coding,
     consults,
     dm,
     dmAgent,
@@ -383,8 +431,10 @@ export function useChatData({
     focused,
     gap,
     held,
+    captchas,
     isThread,
     join,
+    keepShown,
     lineStop,
     linkThreads,
     list,
@@ -397,7 +447,6 @@ export function useChatData({
     mentionMembers,
     mission,
     notices,
-    olderDone,
     olderFailed,
     org,
     peeking,
@@ -410,19 +459,18 @@ export function useChatData({
     rightHand,
     rightHandId,
     roster,
-    rowLook,
+    rowLook: threadLook,
     runs,
     seenBy,
     seenId,
+    sendIntent,
     sendTyping,
-    setGap,
-    setOlder,
-    setOlderDone,
     setupIntro,
     showAround,
     stopRun,
     thread,
     threadMessages,
+    toLatest,
     top,
     unlisted,
     walled,

@@ -10,7 +10,7 @@ import { setNavigateAway } from "@/lib/navigate";
 import { backToList, connectionLine, openConnection, openStore, pick, service } from "./catalog";
 import { ADA_ID, ATLAS_ID, createFakeApi, fakeMailOf, ORG_ID, seedState } from "./fake-api";
 import { MAIL_PROVIDERS } from "./fakes/mail";
-import { renderApp, screen, settle } from "./render";
+import { renderApp, routineRow, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -18,7 +18,7 @@ const click = (el: Element) => act(async () => fireEvent.click(el));
 const type = (el: Element, value: string) => act(async () => fireEvent.change(el, { target: { value } }));
 const flow = () => screen().getAllByRole("dialog").at(-1) as HTMLElement;
 /** Opens a select and picks an option. */
-const choose = async (combobox: HTMLElement, option: string) => {
+const choose = async (combobox: HTMLElement, option: string | RegExp) => {
   combobox.focus();
   await act(async () => fireEvent.keyDown(combobox, { key: "Enter" }));
   await click(screen().getByRole("option", { name: option }));
@@ -71,13 +71,13 @@ function mailApi(accounts: Partial<MailAccount>[] = []) {
   return { state, api, mail };
 }
 
-/** Settings › Connectors, then Browse connectors: the store, its root. */
+/** Settings › Apps, then Open the app store: the store's dialog, its root. */
 const openCatalog = async (api: ReturnType<typeof createFakeApi>, url = `/org/${ORG_ID}/settings/connectors`) => {
   await renderApp(url, { api });
   await settle(8);
   return openStore();
 };
-/** The store's category tabs. */
+/** The store's categories, the dialog's sections. */
 const tabs = (store: HTMLElement) => within(store).getByRole("navigation", { name: "Categorias" });
 /** The names of the services listed in the store now. */
 const listed = (store: HTMLElement) => [...store.querySelectorAll(".store-item__text b")].map((el) => el.textContent);
@@ -90,18 +90,19 @@ const openLine = async (store: HTMLElement, name: string) => {
   await settle(4);
   return service(name);
 };
-/** From the store, Settings at its top: back to Settings › Connectors and what is connected. */
+/** From the store, Manage apps at its top: back to Settings › Apps and what is connected. */
 const backToSettings = async () => {
-  const store = document.querySelector(".store") as HTMLElement;
-  await click(within(store).getByRole("link", { name: "Configurações" }));
+  const store = document.querySelector(".app-store") as HTMLElement;
+  await click(within(store).getByRole("link", { name: "Gerenciar aplicativos" }));
   await settle(8);
 };
 /** Others' personal connections are folded rows: each opened, so its actions are in reach. */
 const unfold = async () => {
-  for (const head of document.querySelectorAll('.connected-row > [aria-expanded="false"]')) await click(head);
+  for (const row of document.querySelectorAll(".connected-row:not([open])"))
+    await click(row.querySelector(".ac-foldrow__head") as Element);
 };
 
-describe("Connectors → Email", () => {
+describe("Apps → Email", () => {
   test("the Email tab: Gmail, Outlook, iCloud and Other email, each page saying how it connects", async () => {
     const { api } = mailApi();
     const store = await openCatalog(api);
@@ -114,10 +115,10 @@ describe("Connectors → Email", () => {
     const google = (await openLine(store, "Gmail")).textContent;
     expect(google).toContain("Um clique");
     await backToList();
-    const back = document.querySelector(".store") as HTMLElement;
+    const back = document.querySelector(".app-store") as HTMLElement;
     await click(within(tabs(back)).getByRole("button", { name: "Email" }));
     const apple = (await openLine(back, "iCloud")).textContent;
-    expect(apple).toContain("Precisa de uma senha de app");
+    expect(apple).toContain("Como conectaSenha de app");
     // No internal names in the copy.
     expect(`${list} ${google} ${apple}`).not.toMatch(/Composio|IMAP/);
   });
@@ -178,12 +179,12 @@ describe("Connectors → Email", () => {
     const { api, state, mail } = mailApi();
     const store = await openCatalog(api);
     await pick(store, "iCloud");
-    // What an app password is, the steps and the provider's page; the hint for a dedicated mailbox.
+    // What an app password is, the steps and the provider's page, said once: no tip line under them.
     expect(flow().textContent).toContain("O que é uma senha de app?");
     expect(within(flow()).getByRole("link", { name: "Abrir a página de iCloud" }).getAttribute("href")).toBe(
       "https://account.apple.com/account/manage",
     );
-    expect(flow().textContent).toContain("Dica: prefira um email só para os agentes.");
+    expect(flow().textContent).not.toContain("Dica:");
     expect(within(flow()).queryByText("Avançado")).toBeNull();
 
     await click(within(flow()).getByRole("button", { name: "Conectar" }));
@@ -653,7 +654,7 @@ describe("the agent's email rules", () => {
       const sw = within(row).getByRole("switch", { name: /Pode apagar emails/ });
       expect(sw.getAttribute("aria-checked")).toBe("true");
       expect(document.getElementById(sw.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
-        "Mesmo ligado, cada exclusão pede aprovação.",
+        "Mesmo ligado, cada exclusão pede aprovação, a não ser que o agente nunca pergunte.",
       );
       await click(sw);
       expect(
@@ -664,7 +665,7 @@ describe("the agent's email rules", () => {
     });
   });
 
-  test("a Gmail still connecting: its name, 'Conectando' and the way to Conectores, no level to pick", async () => {
+  test("a Gmail still connecting: its name, 'Conectando' and the way to Aplicativos, no level to pick", async () => {
     const { api } = mailApi([
       { provider: "gmail", via: "composio", preset: null, address: "", label: "", status: "pending" },
       { address: "ana@example.com", status: "needs_reconnect" },
@@ -678,7 +679,7 @@ describe("the agent's email rules", () => {
     expect(connecting.textContent).toContain("GmailConectando");
     expect(connecting.textContent).toContain("Ainda não terminou de conectar.");
     expect(within(connecting).queryByRole("radiogroup")).toBeNull();
-    const link = within(connecting).getByRole("link", { name: "Abrir Conectores" });
+    const link = within(connecting).getByRole("link", { name: "Abrir Aplicativos" });
     expect(link.getAttribute("href")).toBe(`/org/${ORG_ID}/settings/connectors`);
     // Needing reconnection: still a level to pick, and what it means.
     expect(reconnect.textContent).toContain("Precisa reconectar");
@@ -709,7 +710,7 @@ describe("the agent's email rules", () => {
       said.push(within(row).getByRole("alert").textContent);
     }
     expect(said).toEqual([
-      "Esta caixa de email não está mais conectada. Conecte de novo em Conectores.",
+      "Esta caixa de email não está mais conectada. Conecte de novo em Aplicativos.",
       "“Enviar como” precisa ser um endereço desta caixa. Escolha outro.",
       "Você não tem permissão para isso.",
       "Não deu para salvar. Tente de novo.",
@@ -758,10 +759,10 @@ describe("Rotinas: quando chegar um email", () => {
     };
     await renderApp(`/org/${ORG_ID}/routines`, { api });
     await settle(8);
-    await click(screen().getByRole("button", { name: "Nova rotina" }));
+    await click(screen().getByRole("button", { name: "Criar" }));
     const dialog = screen().getByRole("dialog", { name: "Nova rotina" });
     await settle(4);
-    await click(within(dialog).getByRole("radio", { name: "Email" }));
+    await choose(within(dialog).getByRole("combobox", { name: "Quando" }), "Quando chegar um email");
     await settle(4);
     expect(within(dialog).getByRole("combobox", { name: "Caixa de email" }).textContent).toContain("ana@example.com");
     expect(within(dialog).getByRole("combobox", { name: "Pasta" }).textContent).toContain("Caixa de entrada");
@@ -795,10 +796,10 @@ describe("Rotinas: quando chegar um email", () => {
     };
     await renderApp(`/org/${ORG_ID}/routines`, { api });
     await settle(8);
-    await click(screen().getByRole("button", { name: "Nova rotina" }));
+    await click(screen().getByRole("button", { name: "Criar" }));
     const dialog = screen().getByRole("dialog", { name: "Nova rotina" });
     await settle(4);
-    await click(within(dialog).getByRole("radio", { name: "Email" }));
+    await choose(within(dialog).getByRole("combobox", { name: "Quando" }), "Quando chegar um email");
     await settle(6);
     const loading = within(dialog).getByRole("combobox", { name: "Caixa de email" }) as HTMLButtonElement;
     expect([loading.textContent, loading.disabled]).toEqual(["Carregando…", true]);
@@ -822,10 +823,10 @@ describe("Rotinas: quando chegar um email", () => {
     const none = mailApi([{ address: "ana@example.com" }]);
     await renderApp(`/org/${ORG_ID}/routines`, { api: none.api });
     await settle(8);
-    await click(screen().getByRole("button", { name: "Nova rotina" }));
+    await click(screen().getByRole("button", { name: "Criar" }));
     const again = screen().getByRole("dialog", { name: "Nova rotina" });
     await settle(4);
-    await click(within(again).getByRole("radio", { name: "Email" }));
+    await choose(within(again).getByRole("combobox", { name: "Quando" }), "Quando chegar um email");
     await settle(6);
     expect(within(again).queryByRole("combobox", { name: "Caixa de email" })).toBeNull();
     const note = within(again).getByText(/ainda não lê nenhuma caixa de email/);
@@ -859,7 +860,7 @@ describe("Rotinas: quando chegar um email", () => {
     };
     await renderApp(`/org/${ORG_ID}/routines`, { api });
     await settle(8);
-    const card = screen().getByRole("article", { name: "Pedidos por email" });
+    const card = routineRow("Pedidos por email");
     expect(card.textContent).toContain("Quando chegar um email em ana@example.com (Clientes)");
     expect(card.textContent).toContain("Precisa reconectar");
   });
@@ -894,10 +895,10 @@ describe("Rotinas: quando chegar um email no MillionSend (ADR 0130)", () => {
     };
     await renderApp(`/org/${ORG_ID}/routines`, { api });
     await settle(8);
-    await click(screen().getByRole("button", { name: "Nova rotina" }));
+    await click(screen().getByRole("button", { name: "Criar" }));
     const dialog = screen().getByRole("dialog", { name: "Nova rotina" });
     await settle(4);
-    await click(within(dialog).getByRole("radio", { name: "Email no MillionSend" }));
+    await choose(within(dialog).getByRole("combobox", { name: "Quando" }), /^Quando chegar um email no MillionSend/);
     await settle(4);
     await type(within(dialog).getByLabelText("Endereço da caixa"), " Vendas@Loja.example ");
     await type(within(dialog).getByLabelText("Assunto contém"), "pedido");
@@ -934,10 +935,10 @@ describe("Rotinas: quando chegar um email no MillionSend (ADR 0130)", () => {
     ];
     await renderApp(`/org/${ORG_ID}/routines`, { api });
     await settle(8);
-    await click(screen().getByRole("button", { name: "Nova rotina" }));
+    await click(screen().getByRole("button", { name: "Criar" }));
     const dialog = screen().getByRole("dialog", { name: "Nova rotina" });
     await settle(4);
-    await click(within(dialog).getByRole("radio", { name: "Email no MillionSend" }));
+    await choose(within(dialog).getByRole("combobox", { name: "Quando" }), /^Quando chegar um email no MillionSend/);
     await settle(6);
     const note = within(dialog).getByText(/ainda não lê o MillionSend/);
     expect(
@@ -951,9 +952,14 @@ describe("Rotinas: quando chegar um email no MillionSend (ADR 0130)", () => {
     const { api } = mailApi([]);
     await renderApp(`/org/${ORG_ID}/routines`, { api });
     await settle(8);
-    await click(screen().getByRole("button", { name: "Nova rotina" }));
+    await click(screen().getByRole("button", { name: "Criar" }));
     const dialog = screen().getByRole("dialog", { name: "Nova rotina" });
     await settle(4);
-    expect(within(dialog).queryByRole("radio", { name: "Email no MillionSend" })).toBeNull();
+    const when = within(dialog).getByRole("combobox", { name: "Quando" });
+    when.focus();
+    await act(async () => fireEvent.keyDown(when, { key: "Enter" }));
+    const options = within(screen().getByRole("listbox"));
+    expect(options.getByRole("option", { name: /^Em um horário definido/ })).toBeTruthy();
+    expect(options.queryByRole("option", { name: /MillionSend/ })).toBeNull();
   });
 });

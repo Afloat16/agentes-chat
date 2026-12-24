@@ -171,6 +171,7 @@ describe("a GIF in a message", () => {
     width: 480,
     height: 270,
     label: "GIF: party cat",
+    gone: "GIF no longer available",
     mark: "GIF",
     source: "GIPHY",
   };
@@ -207,21 +208,20 @@ describe("a GIF in a message", () => {
       expect(img.getAttribute("src")).toBe(props.src);
     }));
 
-  test("a file that no longer loads leaves a quiet card: its title and the mark, no broken picture", async () => {
+  test("a file that no longer loads leaves a quiet card that says so, with its title, no broken picture", async () => {
     render(<ChatGif {...props} title="party cat" />);
     await act(async () => fireEvent.error(body().getByRole("img", { name: "GIF: party cat" })));
-    const card = body().getByRole("img", { name: "GIF: party cat" });
+    const card = body().getByRole("img", { name: "GIF no longer available. GIF: party cat" });
     expect(card.tagName).toBe("SPAN");
     expect(card.querySelector("img")).toBeNull();
     expect(card.querySelector(".ac-gif__title")?.textContent).toBe("party cat");
-    expect(card.querySelector(".ac-gif__mark")?.textContent).toBe("GIF");
+    expect(card.querySelector(".ac-gif__gone")?.textContent).toBe("GIF no longer available");
   });
 });
 
 const EMOJI: EmojiPickerLabels = {
   dialog: "Emojis",
   search: "Buscar emoji",
-  noResults: "Nenhum emoji encontrado.",
   recent: "Usados recentemente",
   results: "Resultados",
   categories: {
@@ -320,7 +320,6 @@ const GIF_LABELS: GifPickerLabels = {
   error: "Não deu para buscar GIFs agora.",
   retry: "Tentar de novo",
   attribution: "GIFs do GIPHY",
-  hint: "Um clique envia",
 };
 
 const gif = (id: string, width: number, height: number): PickerGif => ({
@@ -348,31 +347,34 @@ describe("the GIFs tab", () => {
     const [category, setCategory] = useState<string | null>(null);
     const { log, ...rest } = props;
     return (
-      <GifPicker
-        labels={GIF_LABELS}
-        query={query}
-        onQueryChange={(q) => {
-          log.push(`query:${q}`);
-          setQuery(q);
-        }}
-        categories={[
-          { id: "celebrate", label: "Comemorar" },
-          { id: "thanks", label: "Obrigado" },
-        ]}
-        category={category}
-        onCategoryChange={(c) => {
-          log.push(`category:${c}`);
-          setCategory(c);
-        }}
-        gifs={[gif("a", 480, 270), gif("b", 480, 480), gif("c", 360, 480)]}
-        status="ready"
-        hasMore
-        loadingMore={false}
-        onLoadMore={() => log.push("more")}
-        onRetry={() => log.push("retry")}
-        onPick={(g) => log.push(`pick:${g.id}`)}
-        {...rest}
-      />
+      // The popover's own room around it: its search, grid and credit reach into it (their rings, the foot's rule).
+      <div style={{ padding: 8 }}>
+        <GifPicker
+          labels={GIF_LABELS}
+          query={query}
+          onQueryChange={(q) => {
+            log.push(`query:${q}`);
+            setQuery(q);
+          }}
+          categories={[
+            { id: "celebrate", label: "Comemorar" },
+            { id: "thanks", label: "Obrigado" },
+          ]}
+          category={category}
+          onCategoryChange={(c) => {
+            log.push(`category:${c}`);
+            setCategory(c);
+          }}
+          gifs={[gif("a", 480, 270), gif("b", 480, 480), gif("c", 360, 480)]}
+          status="ready"
+          hasMore
+          loadingMore={false}
+          onLoadMore={() => log.push("more")}
+          onRetry={() => log.push("retry")}
+          onPick={(g) => log.push(`pick:${g.id}`)}
+          {...rest}
+        />
+      </div>
     );
   }
 
@@ -441,7 +443,7 @@ const STICKER_LABELS: StickerPickerLabels = {
   search: "Buscar figurinhas",
   clearSearch: "Limpar busca",
   empty: "Nenhuma figurinha encontrada.",
-  foot: "Feitas do visual de cada agente",
+  noAgents: "Adicione um agente para ter as figurinhas dele.",
   moods: {
     celebrate: "comemorando",
     love: "amei",
@@ -472,7 +474,9 @@ describe("the stickers tab", () => {
   test("a section per agent with its seven moods; a click picks; nothing found says so", async () => {
     const picked: string[] = [];
     render(
-      <StickerPicker labels={STICKER_LABELS} agents={agents} onPick={(a, mood) => picked.push(`${a.id}:${mood}`)} />,
+      <div style={{ padding: 8 }}>
+        <StickerPicker labels={STICKER_LABELS} agents={agents} onPick={(a, mood) => picked.push(`${a.id}:${mood}`)} />
+      </div>,
     );
     const dev = body().getByRole("region", { name: "Dev" });
     expect(within(dev).getAllByRole("button")).toHaveLength(7);
@@ -484,5 +488,10 @@ describe("the stickers tab", () => {
     expect(body().queryByRole("region", { name: "Dev" })).toBeNull();
     await act(async () => fireEvent.change(search, { target: { value: "nada assim" } }));
     expect(body().getByRole("status").textContent).toBe("Nenhuma figurinha encontrada.");
+  });
+
+  test("with no agents it says how to get some, not that a search found nothing", () => {
+    render(<StickerPicker labels={STICKER_LABELS} agents={[]} onPick={() => {}} />);
+    expect(body().getByRole("status").textContent).toBe(STICKER_LABELS.noAgents);
   });
 });

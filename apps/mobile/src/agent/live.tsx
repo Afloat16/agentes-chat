@@ -1,4 +1,16 @@
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { makeMutable } from "react-native-reanimated";
+import { afterLaunch } from "@/lib/after-launch";
 import { frameClock } from "./clock";
 
 /**
@@ -15,12 +27,52 @@ export function LivePause({ paused, children }: { paused: boolean; children?: Re
 
 export const useLivePaused = () => useContext(PausedContext);
 
+/**
+ * On the UI thread: an agent at work holds still now (a screen sliding in, the app in the background; never a list
+ * moving), as the shared frame clock's faces at work do. What moves on the UI thread's own clock (an agent's aura,
+ * `AuraFace`) reads it on each frame, with no message to the JS thread and no render.
+ */
+export const workStill = makeMutable(false);
+frameClock.watchStill((still) => {
+  // The clock already filters unchanged values. Reading a shared value here would wait on UIKit before a push.
+  workStill.value = still;
+});
+
+/**
+ * Living faces wake this long after the launch has left and the JS thread had a moment (`afterLaunch`): the first
+ * screens draw them still, and the launch's own work (the first data, the first rows) has the thread to itself.
+ */
+const FACES_WAKE_MS = 1500;
+let facesAwake = false;
+let wakeAsked = false;
+const wakeListeners = new Set<() => void>();
+function subscribeWake(listener: () => void): () => void {
+  wakeListeners.add(listener);
+  if (!wakeAsked) {
+    wakeAsked = true;
+    afterLaunch(() => {
+      setTimeout(() => {
+        facesAwake = true;
+        for (const l of [...wakeListeners]) l();
+      }, FACES_WAKE_MS);
+    });
+  }
+  return () => {
+    wakeListeners.delete(listener);
+  };
+}
+const isAwake = () => facesAwake;
+
+/** Whether living faces move yet (`FACES_WAKE_MS` after the launch); always, once they have. */
+export const useFacesAwake = () => useSyncExternalStore(subscribeWake, isAwake, isAwake);
+
 /** A glide starts right after the finger lifts: the hold waits this long before letting go. */
 const SETTLE_MS = 150;
 
 /**
- * Living things hold still while a list moves (`frameClock.hold`): the faces' frames are work on the same thread that
- * places the rows. `hold` when a drag or a glide starts, `settle` when it ends.
+ * Idle living things hold still while a list moves (`frameClock.holdIdle`): the faces' frames are work on the same
+ * thread that places the rows. An agent at work keeps moving, its face and its aura: frozen under the finger, its sign
+ * of work read as a stuck app. `hold` when a drag or a glide starts, `settle` when it ends.
  */
 export function useStillWhileScrolling() {
   const release = useRef<(() => void) | null>(null);
@@ -28,7 +80,7 @@ export function useStillWhileScrolling() {
   const hold = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    if (!release.current) release.current = frameClock.hold();
+    if (!release.current) release.current = frameClock.holdIdle();
   }, []);
   const settle = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -46,7 +98,7 @@ export function useStillWhileScrolling() {
     },
     [],
   );
-  return { hold, settle };
+  return useMemo(() => ({ hold, settle }), [hold, settle]);
 }
 
 /** The longest a screen's slide holds the clock, in case its end is never told. */

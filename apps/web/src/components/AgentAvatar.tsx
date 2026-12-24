@@ -2,18 +2,10 @@ import type { Actor } from "@agenteschat/client";
 import { agentStateIn } from "@agenteschat/client";
 import { type AgentFace, agentFaceWord, isOutOfOffice } from "@agenteschat/client/lib/presence";
 import { splitAtNames } from "@agenteschat/client/lib/text";
-import {
-  type AgentAppearance,
-  type AgentState,
-  Avatar,
-  type AvatarProps,
-  PixelSpinner,
-  type PixelSpinnerSize,
-} from "@agenteschat/ui";
+import { type AgentAppearance, type AgentState, Avatar, type AvatarProps, PixelSpinner } from "@agenteschat/ui";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
-import { colorOf } from "@/components/Sky";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useAgentPresence, usePersonPresence } from "@/hooks/usePresence";
 import { opensItsBlock } from "@/lib/inline";
@@ -68,14 +60,26 @@ export function AgentWho({
   agentId,
   name,
   appearance,
+  state,
 }: {
   agentId?: string;
   name: string;
   appearance?: AgentAppearance;
+  state?: AgentState;
 }) {
   return (
     <span className="ac-who" ref={markLead}>
-      <AgentAvatar agentId={agentId} size="xs" name={name} appearance={appearance} />
+      <AgentAvatar agentId={agentId} size="xs" name={name} appearance={appearance} state={state} />
+      <b>{name}</b>
+    </span>
+  );
+}
+
+/** A person named in a line of text outside the workspace's directory (a toast): their photo or initials, their name. */
+export function PersonWho({ name, image }: { name: string; image?: string | null }) {
+  return (
+    <span className="ac-who" ref={markLead}>
+      <Avatar kind="person" name={name} imageUrl={image} size="xs" />
       <b>{name}</b>
     </span>
   );
@@ -160,26 +164,48 @@ function PresentAgentAvatar(props: AgentAvatarProps & { agentId: string }) {
   );
 }
 
-function LiveAgentAvatar({
+type LiveAvatarProps = Omit<AgentAvatarProps, "presence"> & { agentId: string; presence: AgentFace | null };
+
+function LiveAgentAvatar(props: LiveAvatarProps) {
+  // Explicit state (e.g. historical timeline messages with `state="idle"`) skips the `useStreams` subscription completely.
+  if (props.state !== undefined) return <StaticAgentAvatar {...props} resolvedState={props.state} />;
+  return <StreamingAgentAvatar {...props} />;
+}
+
+function StreamingAgentAvatar({ agentId, channelId, running, asleep, ...rest }: LiveAvatarProps) {
+  const live = useStreams((s) => agentStateIn(s, agentId, channelId));
+  const idle = running ? "thinking" : asleep ? "sleeping" : "idle";
+  return (
+    <StaticAgentAvatar
+      agentId={agentId}
+      channelId={channelId}
+      running={running}
+      asleep={asleep}
+      resolvedState={live === "idle" ? idle : live}
+      {...rest}
+    />
+  );
+}
+
+function StaticAgentAvatar({
   agentId,
   agent,
   appearance,
-  channelId,
-  state,
-  running,
+  channelId: _channelId,
+  state: _state,
+  running: _running,
   presence,
-  asleep,
+  asleep: _asleep,
+  resolvedState,
   ...rest
-}: Omit<AgentAvatarProps, "presence"> & { agentId: string; presence: AgentFace | null }) {
-  const live = useStreams((s) => agentStateIn(s, agentId, channelId));
+}: LiveAvatarProps & { resolvedState: NonNullable<AgentAvatarProps["state"]> }) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const known = dir.anyAgent(agentId);
-  const idle = running ? "thinking" : asleep ? "sleeping" : "idle";
   return (
     <Avatar
       kind="agent"
-      state={state ?? (live === "idle" ? idle : live)}
+      state={resolvedState}
       appearance={appearance ?? lookOf(known ?? agent)}
       initials={dir.agentInitials(agentId)}
       presence={presence}
@@ -189,38 +215,46 @@ function LiveAgentAvatar({
 }
 
 /**
- * The working indicator for an agent's work (the pixel orbit in its own
- * tones); the neutral one is `Icon name="spinner"` / `PixelSpinner` alone.
+ * An agent's work as a mark beside words (a task's, a mission's, a thread's state): its small face at work, in its
+ * aura, where a spinner in its tones stood (ADR 0084 §26). Decoration unless `label` names it. With no agent known,
+ * the neutral loader. Where the agent's own face already sits beside the words, that face says it instead.
  */
-export function AgentSpinner({
-  agentId,
-  size = 14,
-  label,
-}: {
-  agentId: string | null | undefined;
-  size?: PixelSpinnerSize;
-  label?: string;
-}) {
+export function WorkingFace({ agentId, label }: { agentId: string | null | undefined; label?: string | undefined }) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const agent = agentId ? dir.agentById.get(agentId) : undefined;
-  return <PixelSpinner size={size} color={agent ? colorOf(agent) : undefined} label={label} />;
+  if (!agentId) return <PixelSpinner size={14} label={label} />;
+  return (
+    <AgentAvatar
+      agentId={agentId}
+      name={label ?? dir.anyAgent(agentId)?.name ?? ""}
+      size="xs"
+      framed
+      state="thinking"
+      labelled={Boolean(label)}
+    />
+  );
 }
 
 /**
- * Anyone's avatar by actor: agents get the living symbol with their look,
- * people their photo or initials.
+ * An author or participant identifies who is there. Only a caller showing presence or work in this
+ * particular conversation should animate the agent, even when that agent is busy elsewhere.
  */
 export function ActorAvatar({
   actor,
   name,
+  running,
   ...rest
 }: Omit<AvatarProps, "kind" | "running" | "state" | "imageUrl" | "appearance" | "presence"> & {
   actor: { type: "agent" | "person"; id: string };
   /** The live presence badge (ADR 0084). */
   presence?: boolean;
+  /** An agent at work: its face in its aura (ADR 0084 §26). A person's face has none. */
+  running?: boolean;
 }) {
-  if (actor.type === "agent") return <AgentAvatar agentId={actor.id} name={name} {...rest} />;
+  if (actor.type === "agent") {
+    const state = running === undefined && rest.presence ? undefined : running ? "thinking" : "idle";
+    return <AgentAvatar agentId={actor.id} name={name} state={state} {...rest} />;
+  }
   return <PersonAvatar id={actor.id} name={name} {...rest} />;
 }
 

@@ -5,7 +5,6 @@ setupDom();
 
 import type { Message } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { openAiSelect, payWith } from "./ai-picker";
 import { createFakeApi, fakeAgentBrain, LODI_ID, NOW, ORG_ID, seedDm, seedState, withRightHand } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -41,7 +40,7 @@ const lodiOnPlan = (reason: string) => {
   return state;
 };
 
-test("its plan's computer away: one plain line in its DM, and Usar uma chave de API opens Connect on the key", async () => {
+test("its plan's computer away: one plain line in its DM, and Usar uma chave de API opens Adicionar IA on the key", async () => {
   await renderApp(`/org/${ORG_ID}/dm/agent/${LODI_ID}`, { api: createFakeApi(lodiOnPlan("computer_away")) });
   await settle(8);
   const card = document.querySelector(".rq-open") as HTMLElement;
@@ -51,15 +50,35 @@ test("its plan's computer away: one plain line in its DM, and Usar uma chave de 
   expect(within(card).queryByRole("button", { name: "Conectar" })).toBeNull();
   await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Usar uma chave de API" })));
   await settle(6);
-  const dialog = screen().getByRole("dialog", { name: /Lodi/ });
+  const dialog = screen().getByRole("dialog", { name: "Adicionar uma chave de API" });
+  expect(within(dialog).getByRole("combobox", { name: "Provedor" })).toBeTruthy();
   // Every plan, as for any agent: Codex's and Cursor's too (ADR 0137 §4, the owner's accepted risk).
-  await act(async () => fireEvent.click(payWith(dialog, "Com um plano")));
-  await settle(4);
-  const plans = (await openAiSelect(dialog)).map((o) => o.textContent);
-  expect(plans).toEqual(expect.arrayContaining(["Claude", "ChatGPT", "Cursor", "OpenCode"]));
+  const press = async (name: string) => {
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name })));
+    await settle(4);
+  };
+  await press("Voltar");
+  await press("Outro plano");
+  for (const name of ["Claude", "ChatGPT", "Cursor", "OpenCode Go"])
+    expect(within(dialog).getByRole("button", { name })).toBeTruthy();
 });
 
-test("the workspace's plan serves only its owner: the line says so, and Conectar meu plano opens Connect", async () => {
+test("a guard stopped its plan's AI: the line says so in a sentence, and Tentar de novo (the kit's button) answers again", async () => {
+  const state = lodiOnPlan("plan_tools");
+  await renderApp(`/org/${ORG_ID}/dm/agent/${LODI_ID}`, { api: createFakeApi(state) });
+  await settle(8);
+  const card = document.querySelector(".rq-open") as HTMLElement;
+  expect(card.textContent).toContain("Lodi parou: a IA do plano tentou usar uma ferramenta fora do agentes.chat.");
+  // One turn stopped, not the plan: never "move to a key".
+  expect(within(card).queryByRole("button", { name: "Usar uma chave de API" })).toBeNull();
+  const retry = within(card).getByRole("button", { name: "Tentar de novo" });
+  expect(retry.classList.contains("ac-btn")).toBe(true);
+  await act(async () => fireEvent.click(retry));
+  await settle(4);
+  expect(state.calls.filter((c) => c.method === "chat.answerNow").map((c) => c.args)).toEqual([[ORG_ID, "m-line"]]);
+});
+
+test("the workspace's plan serves only its owner: the line says so, and Conectar uma IA opens Connect", async () => {
   await renderApp(`/org/${ORG_ID}/dm/agent/${LODI_ID}`, { api: createFakeApi(lodiOnPlan("plan_not_shared")) });
   await settle(8);
   const card = document.querySelector(".rq-open") as HTMLElement;
@@ -67,7 +86,7 @@ test("the workspace's plan serves only its owner: the line says so, and Conectar
     "Conecte o seu plano para conversar com Lodi: o plano do workspace só atende o próprio dono.",
   );
   expect(within(card).queryByRole("button", { name: "Usar uma chave de API" })).toBeNull();
-  await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Conectar meu plano" })));
+  await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Conectar uma IA" })));
   await settle(6);
   expect(screen().getByRole("dialog", { name: /Lodi/ })).toBeTruthy();
 });
@@ -111,7 +130,7 @@ test("Settings › Lodi on someone else's OpenCode plan: its row names it, with 
   expect(
     within(body)
       .getByRole("button", { name: /^IA de quem não tem plano próprio/ })
-      .querySelector(".settings-row__status")?.textContent,
+      .querySelector(".ac-setrow__status")?.textContent,
   ).toBe("Plano Zen da Ana");
   // Who a plan serves is its owner's choice in IA e uso (ADR 0059 §3): no lending switch here.
   expect(within(body).queryByRole("switch", { name: /Emprestar/ })).toBeNull();

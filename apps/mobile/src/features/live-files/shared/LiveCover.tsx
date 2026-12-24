@@ -1,4 +1,4 @@
-import { type ArtifactContent, type ArtifactLiveContent, isLiveFileKind } from "@agenteschat/client";
+import type { ArtifactLiveContent } from "@agenteschat/client";
 import { type CanvasPreview, type NoteColor, strokePath } from "@agenteschat/live/canvas";
 import { blockText, type DocBlock, type DocumentPreview, markdownToBlocks } from "@agenteschat/live/document";
 import { richText } from "@agenteschat/live/rich";
@@ -19,6 +19,7 @@ import { memo } from "react";
 import { Text as RNText, StyleSheet, View } from "react-native";
 import Svg, { G, Line, Path, Rect } from "react-native-svg";
 import { Icon, useTheme } from "@/ui";
+import { cropLine } from "@/ui/crop";
 import { RADIUS } from "@/ui/radius";
 
 /**
@@ -41,10 +42,6 @@ const isNoteColor = (v: string | undefined): v is NoteColor => !!v && v in NOTE_
 
 /** A document's content as its card has it (ADR 0200): its preview, else its whole text in Markdown. */
 export type DocumentCoverContent = { kind: "document"; markdown: string; preview?: DocumentPreview };
-
-/** A file's content when it is a live file's (its card draws it), else null. */
-export const liveCoverContent = (content: ArtifactContent): ArtifactLiveContent | DocumentCoverContent | null =>
-  isLiveFileKind(content.kind) ? (content as ArtifactLiveContent | DocumentCoverContent) : null;
 
 /** Whatever a live file's card draws on top, by its kind. */
 export const LiveCover = memo(function LiveCover({
@@ -151,12 +148,7 @@ export const SheetCover = memo(function SheetCover({ preview }: { preview: Sheet
                 <RNText
                   allowFontScaling={false}
                   numberOfLines={1}
-                  ellipsizeMode="clip"
-                  style={[
-                    styles.sheetText,
-                    { color: c.ink2, textAlign: align === "r" ? "right" : align === "c" ? "center" : "left" },
-                    preview.bold?.[i]?.[j] && styles.bold,
-                  ]}
+                  style={[styles.sheetText, { color: c.ink2 }, preview.bold?.[i]?.[j] && styles.bold, cropLine(align)]}
                 >
                   {text}
                 </RNText>
@@ -228,7 +220,7 @@ export const SlideSketch = memo(function SlideSketch({
     <View
       style={[styles.slide, { width, height, backgroundColor: ground, borderRadius: Math.max(2, 16 * k) }]}
       accessible={false}
-      importantForAccessibility="no-hide-descendants"
+      aria-hidden
     >
       {bgPicture ? (
         <Image
@@ -501,10 +493,6 @@ export const CanvasCover = memo(function CanvasCover({
   );
 });
 
-/** A slide's ground as a color, for what draws around it (its picture's color is the theme's). */
-export const slideGround = (bg: SlideBackground | undefined, themeId: ThemeId | undefined) =>
-  typeof bg === "string" ? bg : themeOf(themeId).colors.bg;
-
 const styles = StyleSheet.create({
   fill: { flex: 1, overflow: "hidden" },
   center: { alignItems: "center", justifyContent: "center" },
@@ -519,7 +507,12 @@ const styles = StyleSheet.create({
   docRule: { height: StyleSheet.hairlineWidth },
   sheetRow: { flexDirection: "row", height: 18, borderBottomWidth: StyleSheet.hairlineWidth },
   sheetHead: { height: 14 },
-  sheetCell: { justifyContent: "center", paddingHorizontal: 4, borderRightWidth: StyleSheet.hairlineWidth },
+  sheetCell: {
+    justifyContent: "center",
+    paddingHorizontal: 4,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    overflow: "hidden",
+  },
   sheetLetter: { fontSize: 8, fontWeight: "600", textAlign: "center" },
   sheetText: { fontSize: 9.5, fontVariant: ["tabular-nums"] },
   slide: { overflow: "hidden", boxShadow: "0px 1px 3px rgba(0, 0, 0, 0.12)" },

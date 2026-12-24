@@ -10,9 +10,12 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./agent-package": "./src/agent-package.ts",
     "./accent": "./src/accent.ts",
     "./channel-refs": "./src/channel-refs.ts",
     "./data": "./src/data.ts",
+    "./files": "./src/files.ts",
+    "./handle-end": "./src/handle-end.ts",
     "./look": "./src/look.ts",
     "./message-links": "./src/message-links.ts",
     "./names": "./src/names.ts",
@@ -20,6 +23,7 @@
     "./skills": "./src/skills.ts"
   },
   "scripts": {
+    "tokens": "bun scripts/generate.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "license": "AGPL-3.0-only"

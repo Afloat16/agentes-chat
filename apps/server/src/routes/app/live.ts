@@ -8,6 +8,7 @@ import {
   getAsset,
   LIVE_ASSET_BYTES,
   LIVE_ASSET_MB,
+  type LiveAssetFile,
   type LiveDeps,
   type LiveDocs,
   liveSnapshotOf,
@@ -23,6 +24,7 @@ import {
   withPersonFacts,
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
+import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { apiError, errorResponse } from "../../http/errors";
 import { Artifact } from "./artifacts";
@@ -65,6 +67,36 @@ const ASSET_TYPES = new Set([
  */
 const SVG_ASSET = "image/svg+xml";
 const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+
+/** A picture's or a font's bytes: named by its id and never changed, so cached for good; only ever served as itself. */
+export function assetResponse(c: Context, asset: LiveAssetFile | null) {
+  const notFound = () => apiError(c, 404, "artifact.not_found", "Picture not found");
+  const svg = asset?.contentType === SVG_ASSET;
+  if (!asset || !(ASSET_TYPES.has(asset.contentType) || svg)) return notFound();
+  const etag = `"${asset.sha256}"`;
+  const headers: Record<string, string> = {
+    "content-type": asset.contentType,
+    "x-content-type-options": "nosniff",
+    "content-security-policy": svg ? SVG_CSP : "sandbox",
+    "cache-control": "private, max-age=31536000, immutable",
+    etag,
+  };
+  if (c.req.header("if-none-match") === etag) return new Response(null, { status: 304, headers });
+  const bytes = "bytes" in asset ? asset.bytes : undefined;
+  if (bytes) {
+    return new Response(bytes as Uint8Array<ArrayBuffer>, {
+      status: 200,
+      headers: { ...headers, "content-length": String(bytes.byteLength) },
+    });
+  }
+  const stream = "stream" in asset ? asset.stream : undefined;
+  if (!stream) return notFound();
+  return new Response(stream as ReadableStream, {
+    status: 200,
+    headers: { ...headers, "content-length": String(asset.size) },
+  });
+}
+
 /** Files whose presence one request asks for (a Drive page's cards). */
 const PRESENCE_IDS = 100;
 
@@ -499,9 +531,9 @@ export function liveRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/messages/{messageId}/resolve",
       tags,
       security,
-      summary: "Resolve a comment on a picture, a video or a PDF, or open it again (ADR 0208)",
+      summary: "Resolve a comment on a picture, a video, a PDF or a page, or open it again (ADR 0208)",
       description:
-        "Only a message of a file's conversation that points at a place there (`liveRef.selection` with `mark`, `time` or `page`); 400 `message.not_comment` otherwise. Whoever writes in that conversation. The message stays; its pin leaves the file. Everyone there gets `message.resolved`.",
+        "Only a message of a file's conversation that points at a place there (`liveRef.selection` with `mark`, `time`, `page` or `element`); 400 `message.not_comment` otherwise. Whoever writes in that conversation. The message stays; its pin leaves the file. Everyone there gets `message.resolved`.",
       request: {
         params: OrgParams.extend({ messageId: z.uuid() }),
         body: { required: true, content: { "application/json": { schema: z.object({ resolved: z.boolean() }) } } },
@@ -604,7 +636,6 @@ export function liveRoutes(deps: AppDeps) {
     },
   );
 
-  // A picture's or a font's bytes: named by its id and never changed, so cached for good; only ever served as itself.
   app.get("/organizations/:orgId/artifacts/:artifactId/assets/:assetId", async (c) => {
     const orgId = c.req.param("orgId");
     const artifactId = c.req.param("artifactId");
@@ -612,30 +643,7 @@ export function liveRoutes(deps: AppDeps) {
     const notFound = () => apiError(c, 404, "artifact.not_found", "Picture not found");
     if (!isUuid(orgId) || !isUuid(artifactId) || !isUuid(assetId)) return notFound();
     const asset = await getAsset(liveDeps(), person(c.get("user").id), orgId, artifactId, assetId);
-    const svg = asset?.contentType === SVG_ASSET;
-    if (!asset || !(ASSET_TYPES.has(asset.contentType) || svg)) return notFound();
-    const etag = `"${asset.sha256}"`;
-    const headers: Record<string, string> = {
-      "content-type": asset.contentType,
-      "x-content-type-options": "nosniff",
-      "content-security-policy": svg ? SVG_CSP : "sandbox",
-      "cache-control": "private, max-age=31536000, immutable",
-      etag,
-    };
-    if (c.req.header("if-none-match") === etag) return new Response(null, { status: 304, headers });
-    const bytes = "bytes" in asset ? asset.bytes : undefined;
-    if (bytes) {
-      return new Response(bytes as Uint8Array<ArrayBuffer>, {
-        status: 200,
-        headers: { ...headers, "content-length": String(bytes.byteLength) },
-      });
-    }
-    const stream = "stream" in asset ? asset.stream : undefined;
-    if (!stream) return notFound();
-    return new Response(stream as ReadableStream, {
-      status: 200,
-      headers: { ...headers, "content-length": String(asset.size) },
-    });
+    return assetResponse(c, asset);
   });
 
   app.openapi(
@@ -758,10 +766,11 @@ export function liveRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/artifacts/{artifactId}/open-as",
       tags,
       security,
-      summary: "Edit an uploaded Office file as a live file (ADR 0198): a new spreadsheet, presentation or document",
+      summary:
+        "Edit an uploaded Office file or an old table as a live file (ADR 0198): a new spreadsheet, presentation or document",
       description:
-        "Made beside the upload (same conversation, same sharing) with a note saying where it came from; the upload " +
-        "stays as it was.",
+        "Made beside the original (same conversation, same sharing) with a note saying where it came from; the " +
+        "original stays as it was.",
       request: { params: ArtifactParams, body: body(z.object({}).passthrough()) },
       responses: { 201: json(Artifact, "Created"), ...errors },
     }),
@@ -809,7 +818,7 @@ function assetView(asset: {
 }
 
 /** A font as the apps get it: what names and draws it, not its license words. */
-function fontView(font: { family: string; style: string; weight: number; italic: boolean }) {
+export function fontView(font: { family: string; style: string; weight: number; italic: boolean }) {
   return { family: font.family, style: font.style, weight: font.weight, italic: font.italic };
 }
 

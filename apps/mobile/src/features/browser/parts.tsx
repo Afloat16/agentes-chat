@@ -1,7 +1,9 @@
+import { CHROME_DOWNLOAD_URL } from "@agenteschat/adapters/machine-protocol";
 import {
   ApiError,
   type BrowserFrame,
   type BrowserInputEvent,
+  type BrowserRefusal,
   browserFrameDataUrl,
   type CountedPointer,
   createBrowserLiveConnection,
@@ -16,27 +18,20 @@ import {
   pasteEvents,
 } from "@agenteschat/client";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { openRefusalKey, siteName } from "@agenteschat/client/lib/sites";
+import { type CopySlot, nextCopy } from "@agenteschat/client/lib/next-copy";
+import { openRefusalKey, refusalGetsChrome } from "@agenteschat/client/lib/sites";
 import { type AgentColorName, gradientOf, mixHex } from "@agenteschat/ui/agent/engine";
 import * as Clipboard from "expo-clipboard";
-import { Image as SiteImage } from "expo-image";
+import { Image } from "expo-image";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Image,
-  type LayoutChangeEvent,
-  Text as RNText,
-  type StyleProp,
-  StyleSheet,
-  TextInput,
-  View,
-  type ViewStyle,
-} from "react-native";
+import { type LayoutChangeEvent, type StyleProp, StyleSheet, TextInput, View, type ViewStyle } from "react-native";
 import { GestureDetector, GestureStateManager, type TouchData, useManualGesture } from "react-native-gesture-handler";
 import { useDerivedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { fieldText, Icon, Locked, PictureEdge, PressScale, Text } from "@/ui";
 import { withAlpha } from "@/ui/palette";
+import { openPage } from "../ai/parts";
 import { AgentPointer } from "../computer/AgentPointer";
 import { useColors, useConnection } from "../shared/hooks";
 import { tapHaptic, useSurface } from "../shared/parts";
@@ -61,7 +56,13 @@ export function FrameView({
   enabled: boolean;
   onInput: (events: BrowserInputEvent[]) => void;
   /** The agent's cursor over its page (null `pointer`: none, as while someone is in control). */
-  cursor?: { agentId: string; name: string; color: string | undefined; pointer: CountedPointer | null };
+  cursor?: {
+    agentId: string;
+    name: string;
+    color: string | undefined;
+    pointer: CountedPointer | null;
+    solving?: number | null;
+  };
   /** The radius of the box that clips the picture: its hairline, over the picture and under the cursor. */
   edge?: number;
 }) {
@@ -129,14 +130,19 @@ export function FrameView({
   });
   const onLayout = (e: LayoutChangeEvent) =>
     setView({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height });
+  const picture = browserFrameDataUrl(frame);
   return (
     <GestureDetector gesture={gesture}>
       <View style={styles.frame} onLayout={onLayout} accessible accessibilityLabel={t("mobile.browser.live.page")}>
+        {/* Each frame is shown once and replaced by the next: no cache, no fade, and no recycling key, so the last
+            frame stays up until the next one is decoded (a new picture per frame blanked between them on Android). */}
         <Image
-          source={{ uri: browserFrameDataUrl(frame) ?? undefined }}
+          source={picture ? { uri: picture } : null}
+          cachePolicy="none"
+          contentFit="contain"
+          transition={0}
+          accessible={false}
           style={StyleSheet.absoluteFill}
-          resizeMode="contain"
-          fadeDuration={0}
         />
         {edge === undefined ? null : <PictureEdge radius={edge} />}
         {cursor ? <AgentPointer {...cursor} view={pointerView} /> : null}
@@ -165,11 +171,14 @@ const KEYCAP: Record<LiveKey, string> = { Tab: "⇥", Enter: "↵", Backspace: "
 export function TypeBar({
   onText,
   onKey,
+  onCopy,
   autoFocus,
   secret: startSecret = false,
 }: {
   onText: (text: string) => void;
   onKey: (key: LiveKey) => void;
+  /** Copiar: what the page has selected, into the person's clipboard. */
+  onCopy?: () => void;
   autoFocus?: boolean;
   /** Opens in its password mode. */
   secret?: boolean;
@@ -199,6 +208,7 @@ export function TypeBar({
     const copied = await Clipboard.getStringAsync().catch(() => "");
     if (copied) onText(copied);
   };
+  const asks = secret ? t("mobile.browser.live.typeMarkedSecret") : t("mobile.browser.live.typeMarked");
   const tool = (on: boolean) => [styles.tool, { backgroundColor: on ? c.sunken : "transparent" }];
   // The keycaps press as the agent's screen's do (`PressScale`, its haptic included).
   const cap = [styles.keyCap, { backgroundColor: c.sunken }];
@@ -237,6 +247,22 @@ export function TypeBar({
               {t("mobile.browser.live.paste")}
             </Text>
           </PressScale>
+          {onCopy ? (
+            <PressScale
+              to={0.92}
+              fill={false}
+              onPress={onCopy}
+              accessibilityRole="button"
+              accessibilityLabel={t("desktop.clipboard.copy")}
+              hitSlop={KEY_SLOP}
+              style={cap}
+              contentStyle={styles.keyCapIn}
+            >
+              <Text variant="footnote" tone="ink2" style={styles.medium}>
+                {t("desktop.clipboard.copy")}
+              </Text>
+            </PressScale>
+          ) : null}
         </View>
       ) : null}
       <View style={[styles.field, { backgroundColor: c.raised, borderColor: c.line }]}>
@@ -248,7 +274,8 @@ export function TypeBar({
             if (e.nativeEvent.key === "Backspace" && keyPastDraft(draft.current, "Backspace")) onKey("Backspace");
           }}
           autoFocus={autoFocus}
-          placeholder={secret ? t("mobile.browser.live.typeMarkedSecret") : t("mobile.browser.live.typeMarked")}
+          placeholder={asks}
+          accessibilityLabel={asks}
           placeholderTextColor={c.faint}
           style={[fieldText("body"), styles.input, { color: c.ink }]}
           secureTextEntry={secret}
@@ -313,16 +340,19 @@ export const browserTyping = (send: (events: BrowserInputEvent[]) => void, tooLo
 /**
  * The address of the agent's browser while a person is in control of its page full screen: the site
  * opens there (a closed browser starts, to sign in ahead of time); a refusal (outside the agent's sites,
- * not an address, a page that didn't load) is said under the field, as on the web.
+ * not an address, a page that didn't load, a computer without Google Chrome) is said under the field, as on the web.
  */
 export function AddressBar({
   name,
   cloud,
+  computer,
   onOpen,
 }: {
   name: string;
   /** The workspace's own computer: its refusals never say it is off. */
   cloud: boolean;
+  /** The computer the browser runs on, as people call it: a refusal about its Chrome names it. */
+  computer: string;
   /** Opens the typed address; rejects with the server's refusal. */
   onOpen: (url: string) => Promise<unknown>;
 }) {
@@ -331,6 +361,7 @@ export function AddressBar({
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [getChrome, setGetChrome] = useState(false);
   const go = async () => {
     const typed = url.trim();
     if (!typed || busy) return;
@@ -340,7 +371,9 @@ export function AddressBar({
       await onOpen(typed);
       setUrl("");
     } catch (e) {
-      setError(t(openRefusalKey(e instanceof ApiError ? e.code : undefined, cloud), agentGrammar(name)));
+      const code = e instanceof ApiError ? e.code : undefined;
+      setError(t(openRefusalKey(code, cloud), { ...agentGrammar(name), computer }));
+      setGetChrome(refusalGetsChrome(code));
     } finally {
       setBusy(false);
     }
@@ -385,49 +418,27 @@ export function AddressBar({
       {error ? (
         <Text variant="caption" tone="danger" accessibilityRole="alert">
           {error}
+          {getChrome ? (
+            <>
+              {" "}
+              <Text
+                variant="caption"
+                tone="ink"
+                accessibilityRole="link"
+                style={styles.link}
+                onPress={() => openPage(CHROME_DOWNLOAD_URL)}
+              >
+                {t("browser.chrome.get")}
+              </Text>
+            </>
+          ) : null}
         </Text>
       ) : null}
     </View>
   );
 }
 
-/** A site's paper and letter, the same in both themes (the web's `--site-paper`, `--site-ink`). */
-export const SITE_PAPER = "#ffffff";
-const SITE_INK = "#111111";
-/** A plain host ("example.com", "localhost:3000"): only those get their icon asked for. */
-const PLAIN_HOST = /^[a-z0-9.-]+(:\d+)?$/i;
-
-/**
- * A site's own icon (its `/favicon.ico`), or its first letter when it has none or `letterOnly` (an app on the desktop):
- * one 18-point tile either way, so the line never shifts (the web's `SiteIcon`). Decorative: the words beside name it.
- */
-export function SiteIcon({ host, letterOnly = false }: { host: string; letterOnly?: boolean }) {
-  const c = useColors();
-  // Keyed by the host it failed for: a new site gets a new try with nothing to reset.
-  const [failed, setFailed] = useState<string | null>(null);
-  const letter = siteName(host).charAt(0);
-  const plain = letterOnly || failed === host || !PLAIN_HOST.test(host);
-  return (
-    <View
-      style={[styles.siteIcon, { borderColor: c.line2 }]}
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-    >
-      {plain ? (
-        <RNText style={styles.siteLetter} allowFontScaling={false}>
-          {letter}
-        </RNText>
-      ) : (
-        <SiteImage
-          source={{ uri: `https://${host}/favicon.ico` }}
-          style={styles.favicon}
-          contentFit="contain"
-          onError={() => setFailed(host)}
-        />
-      )}
-    </View>
-  );
-}
+export { SITE_PAPER, SiteIcon } from "../shared/SiteIcon";
 
 /**
  * The agent's frame closed into its top (the web's `brw-mf-end`): a light band of the agent's color, the size of the
@@ -461,12 +472,19 @@ export interface LiveState {
   unavailable: Unavailable;
   /** The computer's own words with `unavailable` (why it couldn't start the browser). */
   message: string | null;
+  /**
+   * What the computer last said with `unavailable`, kept until a page comes or the person tries again: every watch
+   * that retries gets a status before it is refused again.
+   */
+  refusal: BrowserRefusal | null;
   controllerUserId: string | null;
   /** The handoff the last status carried (undefined until a status arrives). */
   handoff: { controllerUserId: string | null } | null | undefined;
   /** Someone else is in control: no page reaches this view until they hand it back. */
   hidden: boolean;
   sendInput: (events: BrowserInputEvent[]) => void;
+  /** The page's selection the next copy keys sent bring back (rejects when nothing is selected). */
+  nextCopied: () => Promise<string>;
   /** Watches again now (Try again for someone who only watches). */
   retry: () => void;
   /** The app's own socket is open: only then can a page come (its "reconnecting" isn't the computer's). */
@@ -484,13 +502,15 @@ export interface LiveState {
  * web's `useBrowserLive`: frames, who is in control, why it can't be shown. Watches again after the
  * socket reconnects; the shared connection retries on its own while the computer is "reconnecting".
  * `maxFps`: the frames a second this view needs (`BROWSER_FPS.preview` for a small picture; none for the
- * stream's own rate), changed in place as the card opens or closes (ADR 0040 §7.1).
+ * stream's own rate), changed in place as the card opens or closes (ADR 0040 §7.1). `open`: a closed browser opens
+ * for this view.
  */
-export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: number): LiveState {
+export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: number, open = false): LiveState {
   const connection = useConnection();
   const [frame, setFrame] = useState<BrowserFrame | null>(null);
   const [unavailable, setUnavailable] = useState<Unavailable>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<BrowserRefusal | null>(null);
   const [controllerUserId, setControllerUserId] = useState<string | null>(null);
   const [handoff, setHandoff] = useState<{ controllerUserId: string | null } | null | undefined>(undefined);
   const [hidden, setHidden] = useState(false);
@@ -499,9 +519,12 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
   const [pointer, setPointer] = useState<CountedPointer | null>(null);
   const [endedBy, setEndedBy] = useState<LiveState["endedBy"]>(null);
   const liveRef = useRef<ReturnType<typeof createBrowserLiveConnection> | null>(null);
+  const copies = useRef<CopySlot["current"]>(null);
   // The rate when the watch starts; a change later goes through `setMaxFps` (never a new watch).
   const fps = useRef(maxFps);
   fps.current = maxFps;
+  const opens = useRef(open);
+  opens.current = open;
 
   useEffect(() => {
     if (!connection || !enabled) return;
@@ -512,8 +535,10 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
       watcher: connection.browserWatcher,
       agentId,
       maxFps: fps.current,
+      open: opens.current,
       onFrame: (f) => {
         setUnavailable(null);
+        setRefusal(null);
         setEndedBy(null);
         setFrame(f);
       },
@@ -524,12 +549,17 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
         setHandoff(st.handoff ? { controllerUserId: st.handoff.controllerUserId } : null);
         setHidden(st.hidden);
         // What the person in control does isn't ours to keep on screen either.
-        if (st.hidden) setFrame(null);
+        if (st.hidden) {
+          setFrame(null);
+          // They hold the page, so it opened, and no frame comes here to say so.
+          setRefusal(null);
+        }
       },
       onPointer: (p) => setPointer((was) => nextPointer(was, p)),
-      onUnavailable: (reason, words) => {
+      onUnavailable: (reason, said) => {
         setUnavailable(reason);
-        setMessage(words ?? null);
+        setMessage(said.message ?? null);
+        setRefusal(said);
       },
       onEnded: (reason, _words, by) => {
         setUnavailable("ended");
@@ -537,13 +567,15 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
         setEndedBy((was) => (reason === "stopped" || was?.reason !== "stopped" ? { reason, ...by } : was));
       },
       onError: (code) => {
-        if (code === "forbidden" || code === "not_found") setUnavailable("forbidden");
-        else if (code === "too_many_browsers") setUnavailable("tooMany");
-        else {
+        if (code === "forbidden" || code === "not_found" || code === "too_many_browsers") {
+          setUnavailable(code === "too_many_browsers" ? "tooMany" : "forbidden");
+          setRefusal(null);
+        } else {
           const words = inputProblem(code);
           if (words) setLost({ words });
         }
       },
+      onCopied: (text) => copies.current?.(text),
     });
     liveRef.current = live;
     const offFrames = connection.onBrowserFrame((m) => live.handleMessage(m));
@@ -565,6 +597,7 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
       liveRef.current = null;
       // Unwatched, the rest goes stale (the last frame stays as the card's picture).
       setUnavailable(null);
+      setRefusal(null);
       setControllerUserId(null);
       setHandoff(undefined);
       setHidden(false);
@@ -576,19 +609,28 @@ export function useLiveConnection(agentId: string, enabled: boolean, maxFps?: nu
   useEffect(() => {
     liveRef.current?.setMaxFps(maxFps);
   }, [maxFps]);
+  useEffect(() => {
+    liveRef.current?.setOpen(open);
+  }, [open]);
 
   const sendInput = useCallback((events: BrowserInputEvent[]) => {
     liveRef.current?.sendInput(events);
   }, []);
-  const retry = useCallback(() => liveRef.current?.retry(), []);
+  const retry = useCallback(() => {
+    setRefusal(null);
+    liveRef.current?.retry();
+  }, []);
+  const nextCopied = useCallback(() => nextCopy(copies), []);
   return {
     frame,
     unavailable,
     message,
+    refusal,
     controllerUserId,
     handoff,
     hidden,
     sendInput,
+    nextCopied,
     retry,
     online,
     lost,
@@ -605,6 +647,7 @@ const KEY_SLOP = { top: 5, bottom: 5 };
 
 const styles = StyleSheet.create({
   frame: { flex: 1 },
+  link: { textDecorationLine: "underline" },
   hintRow: { position: "absolute", top: 8, left: 8, right: 8, alignItems: "center" },
   hint: { maxWidth: "100%", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
   medium: { fontWeight: "500" },
@@ -628,18 +671,6 @@ const styles = StyleSheet.create({
   keys: { flexDirection: "row", gap: 6, justifyContent: "flex-end" },
   keyCap: { borderRadius: 10 },
   keyCapIn: { minWidth: 44, alignItems: "center", paddingVertical: 8, paddingHorizontal: 8 },
-  siteIcon: {
-    width: 18,
-    height: 18,
-    borderRadius: 5,
-    borderWidth: StyleSheet.hairlineWidth,
-    backgroundColor: SITE_PAPER,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  favicon: { width: 14, height: 14 },
-  siteLetter: { color: SITE_INK, fontSize: 10, lineHeight: 12, fontWeight: "700", textTransform: "uppercase" },
   band: {
     borderWidth: StyleSheet.hairlineWidth,
     borderTopLeftRadius: BAND.radius,

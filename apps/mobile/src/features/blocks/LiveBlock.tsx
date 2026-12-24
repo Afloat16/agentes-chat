@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 import { Button, IconButton, SCREEN_X, Sky, Text, useTheme, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
+import { useRowGrows } from "../chat/ClippedMessage";
 import { useMessageCardFrame } from "../chat/look";
 import { useRowDirectory } from "../chat/row-data";
 import { withOpacity } from "../chat/turn";
@@ -19,7 +20,7 @@ import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useErrorToast, useOrgId, useWhen } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { PushedHeader } from "../shared/parts";
-import { hostScript, INLINE_HEIGHT, ISOLATED_WEB_VIEW, themeScript, withLiveBlock } from "./logic";
+import { hostScript, INLINE_HEIGHT, ISOLATED_WEB_VIEW, sendLine, themeScript, withLiveBlock } from "./logic";
 import { SpecBlock } from "./SpecBlock";
 
 const SYSTEM_FONT = '-apple-system,BlinkMacSystemFont,"SF Pro Text",Roboto,system-ui,sans-serif';
@@ -214,10 +215,12 @@ export function LiveBlock({
   const [height, setHeight] = useState(keptOf(blockKey).height ?? 0);
   const [open, setOpen] = useState(keptOf(blockKey).open ?? false);
   const [run, setRun] = useState(screen || (keptOf(blockKey).run ?? false));
+  const grows = useRowGrows();
   const changedAt = useRef(0);
   // Taller than the card: cut with a fade, "Ver mais" under it, which opens it whole for good.
   const tall = !screen && height > INLINE_HEIGHT;
   const openWhole = () => {
+    grows?.(true);
     keptOf(blockKey).open = true;
     setOpen(true);
   };
@@ -274,6 +277,7 @@ export function LiveBlock({
           wide
           label={t("mobile.blocks.runPage")}
           onPress={() => {
+            grows?.(true);
             keptOf(blockKey).run = true;
             setRun(true);
           }}
@@ -339,7 +343,9 @@ export function LiveBlock({
       ) : draft ? (
         <View style={[styles.foot, { borderTopColor: c.line2 }]}>
           <Text variant="footnote" tone="muted">
-            {draft.ready ? `${t("mobile.blocks.goesTo", { name: agent?.name ?? "" })} ${draft.text}` : draft.hint}
+            {draft.ready
+              ? sendLine(draft.text, agent?.name, (name) => t("mobile.blocks.goesTo", { name }))
+              : draft.hint}
           </Text>
           <Button
             variant="primary"
@@ -487,7 +493,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 16,
-    borderBottomLeftRadius: 4,
+    borderTopLeftRadius: 4,
   },
   loading: { flexDirection: "row", alignItems: "center", gap: 10, padding: 14 },
   sky: { position: "absolute", top: 0, left: 0, right: 0, height: 8, opacity: 0.7 },

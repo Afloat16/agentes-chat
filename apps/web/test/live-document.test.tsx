@@ -20,6 +20,7 @@ import { useState } from "react";
 import * as Y from "yjs";
 import { DocumentEditor, docSchema, docViewOf, tableAt } from "@/components/live/document";
 import { DocCover } from "@/components/live/document/DocCover";
+import { bubbleLeft } from "@/components/live/document/DocumentEditor";
 import { pastedText } from "@/components/live/document/input";
 import type { LiveReveal, LiveSelection } from "@/components/live/editor";
 import { LiveCover } from "@/components/live/LiveCover";
@@ -48,6 +49,7 @@ interface Seen {
   room: LiveRoomView["room"];
   selection: LiveSelection | null;
   asked: number;
+  quoted: string[];
   reveal: (reveal: LiveReveal | null) => void;
 }
 
@@ -92,6 +94,9 @@ function Harness({
                 }
               : undefined
           }
+          onQuote={(text) => {
+            seen.quoted.push(text);
+          }}
           reveal={reveal}
         />
       </div>
@@ -118,7 +123,7 @@ async function setup(options: { blocks?: DocBlock[]; readOnly?: boolean; ask?: b
     title: "Campanha de verão",
     init: (doc) => void writeDocument(doc, blocks, SYSTEM),
   });
-  const seen: Seen = { room: null, selection: null, asked: 0, reveal: () => {} };
+  const seen: Seen = { room: null, selection: null, asked: 0, quoted: [], reveal: () => {} };
   await renderPage(<Harness artifact={file} seen={seen} readOnly={options.readOnly} ask={options.ask} />, {
     api,
     org: true,
@@ -293,6 +298,8 @@ describe("the toolbar", () => {
     const { view, doc } = await setup();
     act(() => select(view(), 12));
     const toolbar = within(screen().getByRole("toolbar", { name: "Ferramentas do documento" }));
+    // The "Aa" menu beside it has a name of its own, so a screen reader tells the two apart.
+    expect(toolbar.getByRole("button", { name: "Formatação do texto" })).toBeTruthy();
     const menu = await openMenu(toolbar.getByRole("button", { name: "Estilo do texto: Texto" }));
     await act(async () => fireEvent.click(menu.getByRole("menuitem", { name: /Título 2/ })));
     expect(readDocument(doc())[1]).toMatchObject({ type: "heading", id: "p1aaaaaaaa", level: 2 });
@@ -381,6 +388,38 @@ describe("pasting", () => {
   });
 });
 
+describe("a link in the text", () => {
+  test("a click opens it while reading; while writing, only with ⌘ or Ctrl", async () => {
+    const link = "https://example.com/plan";
+    const { view } = await setup({
+      blocks: [{ type: "paragraph", id: "p1aaaaaaaa", runs: [{ text: "See " }, { text: "the plan", link }] }],
+    });
+    // The editor's own opening, which stops the click; a browser follows no link in text that can be edited.
+    const open = window.open;
+    let opened: unknown[] = [];
+    window.open = ((url: string) => opened.push(url)) as unknown as typeof window.open;
+    const words = document.querySelector(".lf-doc__body a") as HTMLAnchorElement;
+    const opens = async (init: MouseEventInit = {}) => {
+      opened = [];
+      let ours = false;
+      await act(async () => {
+        fireEvent.mouseDown(words, init);
+        fireEvent.mouseUp(words, init);
+        ours = !fireEvent.click(words, init);
+      });
+      return ours && opened.length === 1 && opened[0] === link;
+    };
+    try {
+      expect(await opens()).toBe(true);
+      await act(async () => view().focus());
+      expect(await opens()).toBe(false);
+      expect(await opens({ metaKey: true, ctrlKey: true })).toBe(true);
+    } finally {
+      window.open = open;
+    }
+  });
+});
+
 describe("read-only", () => {
   test("no toolbar, the text can't be typed in, the title is only a heading", async () => {
     await setup({ readOnly: true });
@@ -453,6 +492,63 @@ describe("the file's conversation", () => {
     const ask = await waitFor(() => screen().getByRole("button", { name: "Pedir ao Atlas" }));
     await act(async () => fireEvent.click(ask));
     expect(seen.asked).toBe(1);
+  });
+
+  test("Citar floats over a selection too (with no agent on the file) and quotes the words whole", async () => {
+    const { view, seen } = await setup();
+    act(() => {
+      view().focus();
+      select(view(), 10, 51);
+    });
+    const quote = await waitFor(() => screen().getByRole("button", { name: "Citar" }));
+    expect(screen().queryByRole("button", { name: "Pedir ao Atlas" })).toBeNull();
+    await act(async () => fireEvent.click(quote));
+    expect(seen.quoted).toEqual(["Pessoas de 25 a 40 anos\n\nBanner principal"]);
+  });
+
+  test("near a line's right edge the bubble moves left, its Citar whole inside the page", async () => {
+    const { view } = await setup({ ask: true });
+    // The layout a browser has: a 760px page, a 230px bubble ("Pedir ao Atlas" + "Citar"), a selection at 700px.
+    const widths = (el: Element) =>
+      el.classList.contains("lf-doc__ask") ? 230 : el.classList.contains("lf-doc__page") ? 760 : 0;
+    const offset = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+    const client = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return widths(this);
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return widths(this);
+      },
+    });
+    try {
+      const v = view();
+      v.coordsAtPos = () => ({ left: 700, right: 700, top: 40, bottom: 60 });
+      act(() => {
+        v.focus();
+        select(v, 10, 17);
+      });
+      await waitFor(() => screen().getByRole("button", { name: "Citar" }));
+      const bubble = document.querySelector<HTMLElement>(".lf-doc__ask");
+      expect(bubble?.style.left).toBe(`${760 - 230 - 8}px`);
+      expect(bubble?.style.top).toBe("40px");
+    } finally {
+      if (offset) Object.defineProperty(HTMLElement.prototype, "offsetWidth", offset);
+      else delete (HTMLElement.prototype as { offsetWidth?: number }).offsetWidth;
+      if (client) Object.defineProperty(HTMLElement.prototype, "clientWidth", client);
+      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+    }
+  });
+
+  test("the bubble's place: at the selection, left of the right edge, never past the left one", () => {
+    expect(bubbleLeft(100, 230, 760)).toBe(100);
+    expect(bubbleLeft(700, 230, 760)).toBe(522);
+    expect(bubbleLeft(700, 230, 200)).toBe(0);
+    expect(bubbleLeft(0, 230, 760)).toBe(0);
   });
 
   test("a message's line about the document: its words selected and lit", async () => {

@@ -187,7 +187,7 @@ export function RolePeople({
         </p>
       ) : shown.length === 0 && !agent ? (
         <p className="roles-empty ac-actline">
-          <span>{t("rolesPage.holders.noMatch", { q: query.trim() })}</span>
+          <span>{t("common.noMatch", { q: query.trim() })}</span>
           <Button size="sm" variant="ghost" onClick={() => setQuery("")}>
             {t("filters.clearSearch")}
           </Button>
@@ -206,7 +206,6 @@ export function RolePeople({
                     gives && (
                       <Button
                         size="sm"
-                        variant="ghost"
                         disabled={set.isPending && set.variables?.userId === p.userId}
                         aria-label={t("rolesPage.removeOf", { person: p.name, name })}
                         onClick={() => (mine ? setSelf(true) : take(p))}
@@ -242,7 +241,7 @@ export function RolePeople({
         title={t("rolesPage.holders.selfTitle", { name })}
         description={t("rolesPage.holders.selfText", { name })}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setSelf(false)}>{t("common.cancel")}</Button>
@@ -317,7 +316,7 @@ export function AddPeopleDialog({
       title={mail ? mailTitle(t, mail.lost) : title}
       description={mail ? undefined : description}
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
     >
       <Locked when={busy && !mail}>
         <DialogBody className="roles-add">
@@ -338,7 +337,7 @@ export function AddPeopleDialog({
               )}
               {shown.length === 0 ? (
                 <p className="roles-empty">
-                  {listed.length === 0 ? emptyText : t("rolesPage.holders.noMatch", { q: query.trim() })}
+                  {listed.length === 0 ? emptyText : t("common.noMatch", { q: query.trim() })}
                 </p>
               ) : (
                 <div className="roles-pick">

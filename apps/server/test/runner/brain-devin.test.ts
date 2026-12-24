@@ -334,6 +334,22 @@ function turnSetup() {
   return { root, home, ws, log, events, sessions, input, opts };
 }
 
+test.skipIf(!posix)("on Windows the CLI keeps a console nobody sees, so what it runs opens no window", async () => {
+  for (const [platform, detached] of [
+    ["win32", false],
+    ["darwin", true],
+  ] as const) {
+    const t = turnSetup();
+    const started: unknown[] = [];
+    const spawn = ((file, args, options) => {
+      started.push(options);
+      return fakeSpawn(file, args, options);
+    }) as typeof fakeSpawn;
+    await runDevinTurn(t.input, { ...t.opts, platform, spawn });
+    expect(started).toMatchObject([{ detached, windowsHide: true }]);
+  }
+});
+
 test.skipIf(!posix)(
   "a work turn: the variant as it starts, our bridge, the CLI's own command allowed, its output, the tokens",
   async () => {
@@ -392,6 +408,24 @@ test.skipIf(!posix)(
     const prompts = logOf(t.log).filter((l) => l.method === "session/prompt" && l.text !== undefined);
     expect(prompts.at(-1)).toMatchObject({ text: "You are Dev.\n\nharder", model: "swe-2-max" });
     expect(logOf(t.log).filter((l) => l.method === "session/new")).toHaveLength(2);
+  },
+  20_000,
+);
+
+test.skipIf(!posix)(
+  "resume asked but no session stored: the new one reads the whole conversation (promptFresh), said with session_fresh",
+  async () => {
+    const t = turnSetup();
+    const whole = "The conversation so far:\n\nUser: build it\n\nYou: built\n\nNow answer this:\n\nand now?";
+    const sent = () => logOf(t.log).filter((l) => l.method === "session/prompt" && l.text !== undefined);
+    await runDevinTurn({ ...t.input, prompt: "and now?", promptFresh: whole }, t.opts);
+    expect(sent().at(-1)?.text).toBe(`You are Dev.\n\n${whole}`);
+    expect(t.events[0]).toEqual({ type: "session_fresh" });
+    // Loaded next time: only what is new.
+    t.events.length = 0;
+    await runDevinTurn({ ...t.input, prompt: "and now?", promptFresh: whole }, t.opts);
+    expect(sent().at(-1)?.text).toBe("and now?");
+    expect(t.events.some((e) => e.type === "session_fresh")).toBe(false);
   },
   20_000,
 );

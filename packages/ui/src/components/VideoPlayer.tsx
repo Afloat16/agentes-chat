@@ -10,9 +10,12 @@ import {
   useState,
 } from "react";
 import { cx } from "../cx";
+import { useNearScreen } from "../hooks/useNearScreen";
 import { Icon } from "../icons/Icon";
+import { videoClock as clock } from "../video-time";
 import { claimPlayback, type PlaybackState, playbackOf, releasePlayback, seatTile, takeOver } from "./media-playback";
 import { PixelSpinner } from "./PixelSpinner";
+import { steadyClock } from "./voice-bars";
 
 export interface VideoPlayerLabels {
   play: string;
@@ -81,13 +84,6 @@ const STEP_S = 5;
 const MEDIA_ERR_NETWORK = 2;
 /** Failing again sooner than this after asking again is no passing drop: the caller shows the file instead. */
 const RELOAD_GAP_MS = 60_000;
-const clock = (seconds: number) => {
-  const s = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const ss = String(s % 60).padStart(2, "0");
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
-};
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 
 type Phase = "idle" | "playing" | "paused" | "ended";
@@ -227,6 +223,9 @@ export function VideoPlayer({
   const [volume, setVolume] = useState(1);
   const [speed, setSpeed] = useState(1);
   const [full, setFull] = useState(false);
+  // A chat tile loads nothing (not even its first frame) until it comes near the screen: a hundred videos on one
+  // message would otherwise fetch every file's header on open.
+  const near = useNearScreen(root, variant !== "tile");
 
   const pause = useCallback(() => video.current?.pause(), []);
   const placeVideo = useCallback(
@@ -404,9 +403,9 @@ export function VideoPlayer({
         ref={placeVideo}
         className="ac-video__media"
         // `#t`: the first frame shows before it plays (Safari shows nothing otherwise).
-        src={`${src}${src.includes("#") ? "" : "#t=0.001"}`}
+        src={near ? `${src}${src.includes("#") ? "" : "#t=0.001"}` : undefined}
         crossOrigin={crossOrigin}
-        preload="metadata"
+        preload={near ? "metadata" : "none"}
         playsInline
         onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
         onDurationChange={(e) => Number.isFinite(e.currentTarget.duration) && setDuration(e.currentTarget.duration)}
@@ -554,7 +553,7 @@ export function VideoPlayer({
           />
         )}
         <span className="ac-video__time tabular">
-          {clock(time)}
+          {steadyClock(clock(time), clock(duration))}
           <span className="ac-video__total"> / {clock(duration)}</span>
         </span>
         <button

@@ -1,5 +1,6 @@
-import { keys, useApi, useMailAccounts, useMailAction } from "@agenteschat/client";
+import { keys, useApi, useMailAccounts, useMailAction, useWorkspaceApprovalsLevel } from "@agenteschat/client";
 import type { Level } from "@agenteschat/client/lib/access-levels";
+import { asksLine } from "@agenteschat/client/lib/approvals-level";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { connectionActs } from "@agenteschat/client/lib/connected";
 import {
@@ -23,6 +24,7 @@ import {
   GroupedHeader,
   GroupedList,
   GroupedRow,
+  rowFace,
   SkeletonList,
   useToast,
 } from "@/ui";
@@ -117,7 +119,7 @@ export function MailboxSheet({ accountId }: { accountId: string }) {
       ) : null}
       <Button variant="primary" wide label={t("mobile.connectors.done")} onPress={sheet.close} />
       {acts.remove ? (
-        // Disconnecting, alone in red after the system's confirmation, as on a connection's screen.
+        // Disconnecting, alone in red after the system's confirmation.
         <GroupedList>
           <GroupedRow
             label={t("mobile.connectors.disconnect")}
@@ -140,12 +142,13 @@ export function MailboxSheet({ accountId }: { accountId: string }) {
 }
 
 /**
- * Who uses a mailbox and how far, as a connection's (`AgentLevelList`): one row per agent, the level as its value
- * in the web's words, a tap opens the system's choice; each change keeps that agent's rules there.
+ * Who uses a mailbox and how far: one row per agent, the level as its value in the web's words, a tap opens the
+ * system's choice; each change keeps that agent's rules there.
  */
 function WhoUses({ accountId }: { accountId: string }) {
   const { t } = useTranslation();
   const dir = useDirectory();
+  const level = useWorkspaceApprovalsLevel(useOrgId());
   return (
     <View>
       <GroupedHeader>{t("mobile.connectors.whoTitle")}</GroupedHeader>
@@ -155,11 +158,11 @@ function WhoUses({ accountId }: { accountId: string }) {
             key={a.id}
             agentId={a.id}
             accountId={accountId}
-            leading={<AgentFace agentId={a.id} size={36} live={false} />}
+            leading={<AgentFace agentId={a.id} size={rowFace(36)} live={false} />}
           />
         ))}
       </GroupedList>
-      <GroupedFooter>{t("mobile.connectors.safe")}</GroupedFooter>
+      <GroupedFooter>{asksLine(t, t("mobile.connectors.safe"), level)}</GroupedFooter>
     </View>
   );
 }
@@ -201,7 +204,7 @@ function AgentMailLevel({ agentId, accountId, leading }: { agentId: string; acco
     <GroupedRow
       leading={leading}
       label={agent?.name ?? ""}
-      {...(agent?.role ? { sub: agent.role } : {})}
+      {...(agent?.role ? { status: agent.role } : {})}
       {...(account && onlyForOwner(account, agent, meId)
         ? {
             hint: {

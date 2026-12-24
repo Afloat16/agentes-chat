@@ -1,8 +1,7 @@
 import type { TFunction } from "i18next";
-import type { AiRouting, AiStatus, DecidedBy } from "../api/types";
+import type { AiRouting, DecidedBy } from "../api/types";
 import type { ReceiptView } from "../realtime/receipts";
 import { agentGrammar } from "./grammar";
-import { providerLabel } from "./providers";
 
 /**
  * Whether something reads this person's messages that mention nobody (Jev, a small model, or their own plan), so an
@@ -10,6 +9,12 @@ import { providerLabel } from "./providers";
  */
 export const picksForMe = (routing: AiRouting | undefined) =>
   !routing || routing.mine === "jev" || routing.mine === "model" || routing.mine === "plan";
+
+/**
+ * Whether the channel's responsible agent, set to answer on its own, takes what a person says to the room: with any
+ * router on, also rules alone (no key, plans only). Only with the router off does it wait for a mention.
+ */
+export const leadTakesRoom = (routing: AiRouting | undefined) => routing?.mine !== "off";
 
 /** What "On its own" means for this person's messages: the topic, only replies and follow-ups, or only mentions. */
 export const replyAloneKey = (routing: AiRouting | undefined) =>
@@ -19,25 +24,9 @@ export const replyAloneKey = (routing: AiRouting | undefined) =>
       ? "channelMembers.replyAloneOff"
       : "channelMembers.replyAloneRules";
 
-/**
- * The line on who picks the agents now, by `ai-status`: its key and words. Null while it loads, in a workspace with
- * no AI, and for a small model the catalog can't name.
- */
-export function routingLineOf(status: AiStatus | undefined, modelLabel: (id: string) => string | null) {
-  const routing = status?.any ? status.routing : undefined;
-  if (!routing) return null;
-  if (routing.by === "model") {
-    const model = routing.model ? modelLabel(routing.model) : null;
-    return model ? { key: "routing.by.model" as const, params: { model } } : null;
-  }
-  if (routing.by === "rules" && routing.noSmallModel)
-    return { key: "routing.by.noSmall" as const, params: { provider: providerLabel(routing.noSmallModel) } };
-  return { key: `routing.by.${routing.by}` as const, params: {} };
-}
-
 /** Why the agent was picked, as the receipt's last line: the rule it followed (ADR 0074). */
 export interface Decider {
-  rule: Exclude<Extract<DecidedBy, { step: "rule" }>["rule"], "coordinator" | "alone">;
+  rule: Exclude<Extract<DecidedBy, { step: "rule" }>["rule"], "alone">;
   text: string;
 }
 
@@ -55,9 +44,7 @@ export function deciderOf(t: TFunction, view: ReceiptView, names: { agent: (id: 
       ? status.agents[0]
       : undefined;
   if (by?.step !== "rule" || by.rule === "alone" || first === undefined) return null;
-  // A coordinator's pick (before ADR 0137) reads as the default it was.
-  const rule = by.rule === "coordinator" ? "default" : by.rule;
-  return { rule, text: t(`receipts.by.${rule}`, agentGrammar(names.agent(first))) };
+  return { rule: by.rule, text: t(`receipts.by.${by.rule}`, agentGrammar(names.agent(first))) };
 }
 
 /**

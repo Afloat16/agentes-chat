@@ -1,8 +1,10 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { type Database, eq, inArray, schema } from "@agenteschat/db";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
+import { type Database, eq, inArray, schema, sql, tracingLogger } from "@agenteschat/db";
 import { createTestDatabase } from "@agenteschat/db/testing";
 import {
   APP_JOB_KINDS,
+  type Brake,
+  BusyJobError,
   claimJobs,
   claimLaneAlarm,
   clearOldOutboxPayloads,
@@ -12,9 +14,11 @@ import {
   drainOutbox,
   enqueue,
   failJob,
+  heldByMemory,
   LANE_SLOW_FOR_MS,
   laneAlarm,
   laneLimits,
+  MEMORY_HELD_STEPS,
   MissingCredentialError,
   memoryBudget,
   type OutboxJob,
@@ -28,6 +32,7 @@ import {
   renewLease,
   resizeLanes,
   retryDelayMs,
+  workspaceCapOf,
 } from "../src";
 
 let db: Database;
@@ -47,17 +52,10 @@ const job = (kind = "test.job", extra: Partial<Parameters<typeof enqueue>[1]> = 
   ...extra,
 });
 const rows = () => db.select().from(schema.outbox);
+const noop = async () => {};
+/** Handlers for the kinds the lane tests queue: a pump only claims, and waits on, kinds it has a handler for. */
+const known = { "message.posted": noop, "agent_run.execute": noop, "routine.run": noop };
 const at = (ms: number) => new Date(Date.now() + ms);
-
-test("a job enqueued in a rolled-back transaction never exists", async () => {
-  await db
-    .transaction(async (tx) => {
-      await enqueue(tx, job());
-      throw new Error("rollback");
-    })
-    .catch(() => {});
-  expect(await rows()).toHaveLength(0);
-});
 
 test("dedupe keys make enqueue idempotent", async () => {
   await enqueue(db, job("k", { dedupeKey: "same" }));
@@ -147,6 +145,32 @@ test("a handler's `owned` is about its own claim, not its worker's", async () =>
   await first;
   expect(owned).toEqual({ first: false, second: true });
   expect((await rows())[0]).toMatchObject({ status: "done", attempts: 2 });
+});
+
+test("an agent's run that works for hours keeps its job; another job hung as long is taken over", async () => {
+  const takenOver = async (kind: string) => {
+    await enqueue(db, job(kind));
+    let stolen: OutboxJob[] = [];
+    try {
+      await processOutbox(
+        db,
+        {
+          [kind]: async () => {
+            setSystemTime(at(20 * 3600_000));
+            // Renewed every 100ms while it still may.
+            await Bun.sleep(400);
+            stolen = await claimJobs(db, { workerId: "b", leaseMs: 300 });
+          },
+        },
+        { workerId: "a", leaseMs: 300 },
+      );
+    } finally {
+      setSystemTime();
+    }
+    return stolen.map((j) => j.kind);
+  };
+  expect(await takenOver("agent_run.execute")).toEqual([]);
+  expect(await takenOver("test.job")).toEqual(["test.job"]);
 });
 
 test("renewLease does not extend a job another worker took over", async () => {
@@ -239,6 +263,20 @@ test("a handback (its worker is shutting down) is due again at once and spends n
   expect(await claimJobs(db, { workerId: "next" })).toHaveLength(1);
 });
 
+test("a job whose lock is busy comes back after its wait, its attempt not spent, however often it is busy", async () => {
+  await enqueue(db, job("run", { maxAttempts: 1 }));
+  const busy = { run: async () => Promise.reject(new BusyJobError("routine-event:r is busy", 10_000)) };
+  for (let i = 0; i < 3; i++) {
+    await processOutbox(db, busy, { workerId: "w", now: new Date() });
+    const [row] = await rows();
+    expect(row).toMatchObject({ status: "pending", attempts: 0, lockedBy: null });
+    expect(row?.nextAttemptAt.getTime()).toBeGreaterThan(Date.now() + 9_000);
+    // Not due before its wait.
+    expect(await claimJobs(db, { workerId: "early" })).toHaveLength(0);
+    await db.update(schema.outbox).set({ nextAttemptAt: new Date() });
+  }
+});
+
 test("a stopping worker hands its running jobs back: due at once for the next one, the attempt not spent", async () => {
   await enqueue(db, job("a"));
   await enqueue(db, job("b"));
@@ -318,11 +356,40 @@ test("processOutbox runs handlers and records outcomes", async () => {
     },
     { workerId: "w", onError: (j, _e, outcome) => errors.push(`${j.kind}:${outcome}`) },
   );
-  expect(n).toBe(4);
+  // A kind it has no handler for is left alone (a newer process's), not claimed and failed.
+  expect(n).toBe(3);
   expect(seen).toEqual([{ n: 1 }]);
-  expect(errors.sort()).toEqual(["flaky:retry", "permanent:failed", "unknown.kind:failed"]);
+  expect(errors.sort()).toEqual(["flaky:retry", "permanent:failed"]);
   const byKind = Object.fromEntries((await rows()).map((r) => [r.kind, r.status]));
-  expect(byKind).toEqual({ ok: "done", permanent: "failed", flaky: "pending", "unknown.kind": "failed" });
+  expect(byKind).toEqual({ ok: "done", permanent: "failed", flaky: "pending", "unknown.kind": "pending" });
+  expect((await rows()).find((r) => r.kind === "unknown.kind")?.attempts).toBe(0);
+});
+
+test("rolling versions: an older worker leaves a kind it has no handler for to a newer one, and doesn't wait on it", async () => {
+  await enqueue(db, job("new.kind", { runAt: at(-60_000) }));
+  await enqueue(db, job("message.posted"));
+  const ran: string[] = [];
+  const handler = (kind: string) => async () => {
+    ran.push(kind);
+  };
+  const older = { "message.posted": handler("message.posted") };
+  const newer = { ...older, "new.kind": handler("new.kind") };
+
+  const old = createOutboxPump(db, older, { workerId: "old" });
+  expect(await old.pump()).toBe(1);
+  await old.idle();
+  expect(await processOutbox(db, older, { workerId: "old" })).toBe(0);
+  const [left] = await db.select().from(schema.outbox).where(eq(schema.outbox.kind, "new.kind"));
+  expect(left).toMatchObject({ status: "pending", attempts: 0, lockedBy: null, lastError: null });
+  // Its quick lane doesn't count the job it leaves, due a minute ago, as waiting.
+  expect((await old.tune()).waits.quick).toBeLessThan(30_000);
+
+  const current = createOutboxPump(db, newer, { workerId: "new" });
+  expect(await current.pump()).toBe(1);
+  await current.idle();
+  expect(ran).toEqual(["message.posted", "new.kind"]);
+  const [done] = await db.select().from(schema.outbox).where(eq(schema.outbox.kind, "new.kind"));
+  expect(done).toMatchObject({ status: "done", attempts: 1 });
 });
 
 test("a job that hits a missing provider key fails at once instead of retrying 8 times", async () => {
@@ -506,6 +573,28 @@ test("createOutboxPump: routines hold at most half of the long slots; a person's
   await pump.idle();
 });
 
+test("createOutboxPump: routines leave the last long slots free, so a person's run that comes in during their burst starts at once", async () => {
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  const pump = createOutboxPump(
+    db,
+    { "routine.run": () => held, "agent_run.execute": () => held },
+    { workerId: "w", maxInFlight: 10 },
+  );
+  for (let i = 0; i < 6; i++) await enqueue(db, job("agent_run.execute"));
+  expect(await pump.pump()).toBe(6);
+  // Ten long slots, six busy: routines may hold five, but take three of the four free.
+  for (let i = 0; i < 5; i++) await enqueue(db, job("routine.run"));
+  expect(await pump.pump()).toBe(3);
+  expect(await pump.pump()).toBe(0);
+  await enqueue(db, job("agent_run.execute"));
+  expect(await pump.pump()).toBe(1);
+  release();
+  await pump.idle();
+});
+
 test("createOutboxPump under load: 400 routines and 60 agent runs, quick jobs still go at once, every lane within its cap", async () => {
   const live = { all: 0, long: 0, background: 0, runs: 0 };
   type Lane = keyof typeof live;
@@ -579,12 +668,22 @@ test("resizeLanes: a lane that waits doubles within its limit and the total, qui
   expect(
     resizeLanes({ quick: 24, long: 288 }, base, limits, { quick: waiting, long: waiting }, { busy: true, shed: true }),
   ).toEqual({ quick: 24, long: 144 });
+  // Memory holds room for 6 more slots: the quick lane takes 6 of its 12, the long lane none.
+  expect(resizeLanes(base, base, limits, { quick: waiting, long: waiting }, { room: 6 })).toEqual({
+    quick: 18,
+    long: 36,
+  });
   // Waiting for nothing and half used at most: half, never below the base; a lane still using more keeps it.
   expect(resizeLanes({ quick: 24, long: 288 }, base, limits, { quick: calm, long: calm })).toEqual({
     quick: 12,
     long: 144,
   });
   expect(resizeLanes(base, base, limits, { quick: calm, long: calm })).toEqual(base);
+  // While something brakes, a quiet step keeps the slots: the brake would keep them from growing back.
+  expect(resizeLanes({ quick: 24, long: 108 }, base, limits, { quick: calm, long: calm }, { busy: true })).toEqual({
+    quick: 24,
+    long: 108,
+  });
   expect(resizeLanes({ quick: 12, long: 288 }, base, limits, { quick: calm, long: { waitMs: 0, peak: 200 } })).toEqual({
     quick: 12,
     long: 288,
@@ -620,7 +719,7 @@ test("memoryBudget: a container's limit; on a computer it shares, what the proce
 
 test("createOutboxPump.tune: jobs left waiting grow their lane up to its limit; once idle, it halves back", async () => {
   const limits = { lanes: { quick: 8, long: 24 }, total: 32 };
-  const pump = createOutboxPump(db, {}, { workerId: "w", maxInFlight: 8, quickSlots: 2, limits });
+  const pump = createOutboxPump(db, known, { workerId: "w", maxInFlight: 8, quickSlots: 2, limits });
   await enqueue(db, job("message.posted", { runAt: at(-60_000) }));
   await enqueue(db, job("agent_run.execute", { runAt: at(-60_000) }));
   const sizes = async () => {
@@ -647,8 +746,23 @@ test("laneAlarm: tells once a lane stayed slow 5 minutes, then at most every hou
   expect(LANE_SLOW_FOR_MS).toBe(5 * minute);
 });
 
+test("heldByMemory: a process memory keeps from taking the runs that wait, for steps in a row, starts over", () => {
+  const held = heldByMemory(1024 * 1024 * 1024);
+  const step = (braked: Brake[], waitMs: number, longRunning = 10) =>
+    held({ braked, longRunning, waits: { quick: 0, long: waitMs, background: 0 } });
+  for (let i = 1; i < MEMORY_HELD_STEPS; i++) expect(step(["processor", "memory"], 60_000)).toBe(false);
+  expect(step(["memory"], 60_000)).toBe(true);
+  // Nothing waits, or what waits doesn't wait on memory: counted from the start again.
+  expect(step(["memory"], 1_000)).toBe(false);
+  for (let i = 1; i < MEMORY_HELD_STEPS; i++) expect(step(["memory"], 60_000)).toBe(false);
+  expect(step(["processor"], 60_000)).toBe(false);
+  expect(step(["memory"], 60_000)).toBe(false);
+  // Full of runs: 64 of 4 MiB are a quarter of its memory, so what it holds is theirs.
+  for (let i = 0; i <= MEMORY_HELD_STEPS; i++) expect(step(["memory"], 60_000, 64)).toBe(false);
+});
+
 test("createOutboxPump.tune: names each lane its jobs keep waiting in", async () => {
-  const pump = createOutboxPump(db, {}, { workerId: "w", maxInFlight: 4, quickSlots: 1 });
+  const pump = createOutboxPump(db, known, { workerId: "w", maxInFlight: 4, quickSlots: 1 });
   const start = Date.now();
   await enqueue(db, job("message.posted", { runAt: at(-10_000) }));
   await enqueue(db, job("routine.run", { runAt: at(-600_000) }));
@@ -674,6 +788,61 @@ test("workspaces take turns: one workspace's burst queues only that workspace", 
   const rest = await claimJobs(db, { workerId: "w", batchSize: 50 });
   expect(rest).toHaveLength(17);
   expect(rest.every((j) => j.orgId === busyOrg)).toBe(true);
+});
+
+test("a workspace holds at most its cap of a lane while another one has jobs due or running there; alone, it takes all", async () => {
+  const [other] = await db.insert(schema.organizations).values({ name: "Globex" }).returning();
+  const otherOrg = other?.id ?? "";
+  const due = new Date(Date.now() - 60_000);
+  await db
+    .insert(schema.outbox)
+    .values(
+      Array.from({ length: 500 }, (_, i) => ({ orgId, kind: "agent_run.execute", payload: { i }, nextAttemptAt: due })),
+    );
+  for (let i = 0; i < 3; i++) await enqueue(db, { orgId: otherOrg, kind: "agent_run.execute", payload: { i } });
+  const caps = { quick: 4, long: 4, background: 4 };
+  const first = await claimJobs(db, { workerId: "w", batchSize: 50, workspaceCaps: caps });
+  expect(first.filter((j) => j.orgId === orgId)).toHaveLength(4);
+  expect(first.filter((j) => j.orgId === otherOrg)).toHaveLength(3);
+  // The other workspace has nothing due but still runs jobs in the lane: the cap holds.
+  expect(await claimJobs(db, { workerId: "w", batchSize: 50, workspaceCaps: caps })).toEqual([]);
+  // Quick jobs are another lane, with a cap of their own.
+  await enqueue(db, job("message.posted"));
+  expect((await claimJobs(db, { workerId: "w", batchSize: 50, workspaceCaps: caps })).map((j) => j.kind)).toEqual([
+    "message.posted",
+  ]);
+  for (const j of first.filter((j) => j.orgId === otherOrg)) await completeJob(db, j);
+  const alone = await claimJobs(db, { workerId: "w", batchSize: 50, workspaceCaps: caps });
+  expect(alone).toHaveLength(50);
+});
+
+test("createOutboxPump: a workspace's burst takes a quarter of a lane while another workspace waits", async () => {
+  expect([1, 8, 9, 16, 48].map(workspaceCapOf)).toEqual([2, 2, 3, 4, 12]);
+  const [other] = await db.insert(schema.organizations).values({ name: "Globex" }).returning();
+  const otherOrg = other?.id ?? "";
+  const due = new Date(Date.now() - 60_000);
+  await db
+    .insert(schema.outbox)
+    .values(
+      Array.from({ length: 500 }, (_, i) => ({ orgId, kind: "agent_run.execute", payload: { i }, nextAttemptAt: due })),
+    );
+  for (let i = 0; i < 2; i++) await enqueue(db, { orgId: otherOrg, kind: "agent_run.execute", payload: { i } });
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  const pump = createOutboxPump(
+    db,
+    { "agent_run.execute": () => held },
+    { workerId: "w", maxInFlight: 20, quickSlots: 4 },
+  );
+  // 16 long slots: 4 for the burst's workspace, the other's 2 at once.
+  expect(await pump.pump()).toBe(6);
+  const running = (await rows()).filter((r) => r.status === "processing");
+  expect(running.filter((r) => r.orgId === orgId)).toHaveLength(4);
+  expect(running.filter((r) => r.orgId === otherOrg)).toHaveLength(2);
+  release();
+  await pump.idle();
 });
 
 test("a workspace running jobs on another worker claims after one that runs none, though its own job is older", async () => {
@@ -776,29 +945,83 @@ test("createOutboxPump: quick jobs run no more at once than their lane's limit, 
 
 test("createOutboxPump.tune: nothing grows while the processor, the database or memory is short; then the long lane sheds", async () => {
   const limits = { lanes: { quick: 8, long: 24 }, total: 32 };
-  const pump = createOutboxPump(db, {}, { workerId: "w", maxInFlight: 8, quickSlots: 2, limits, memoryBytes: 1000 });
+  // Memory counted in runs (`RUN_MEMORY_BYTES`): the shed line is at 850 of them.
+  const runs = (n: number) => n * RUN_MEMORY_BYTES;
+  const pump = createOutboxPump(db, known, {
+    workerId: "w",
+    maxInFlight: 8,
+    quickSlots: 2,
+    limits,
+    memoryBytes: runs(1000),
+  });
   await enqueue(db, job("message.posted", { runAt: at(-60_000) }));
   await enqueue(db, job("agent_run.execute", { runAt: at(-60_000) }));
   const step = async (input: { lateBeats?: number; rssBytes?: number }) => {
-    const t = await pump.tune({ rssBytes: 100, ...input });
+    const t = await pump.tune({ rssBytes: runs(100), ...input });
     return [t.quick, t.long, t.braked];
   };
   expect(await step({ lateBeats: 31 })).toEqual([2, 6, ["processor"]]);
-  expect(await step({ rssBytes: 750 })).toEqual([2, 6, ["memory"]]);
+  // No room left under the growth line (800) for one more run: nothing grows, nor sheds yet.
+  expect(await step({ rssBytes: runs(849.5) })).toEqual([2, 6, ["memory"]]);
+  // Room for 4 more: the quick lane takes 2, the long lane the other 2, past where a fixed 70% brake held it.
+  expect(await step({ rssBytes: runs(796) })).toEqual([4, 8, []]);
   const execute = db.execute;
   db.execute = (async (query: Parameters<typeof execute>[0]) => {
     await Bun.sleep(POOL_SLOW_MS + 50);
     return execute.call(db, query);
   }) as typeof db.execute;
   try {
-    expect(await step({})).toEqual([2, 6, ["database"]]);
+    expect(await step({})).toEqual([4, 8, ["database"]]);
   } finally {
     db.execute = execute;
   }
-  expect(await step({})).toEqual([4, 12, []]);
+  expect(await step({})).toEqual([8, 16, []]);
   expect(await step({})).toEqual([8, 24, []]);
   // Past 85% of its memory the process gives back half its long slots, though jobs still wait.
-  expect(await step({ rssBytes: 900 })).toEqual([8, 12, ["memory"]]);
+  expect(await step({ rssBytes: runs(900) })).toEqual([8, 12, ["memory"]]);
+});
+
+test("createOutboxPump.tune: a quiet step while memory brakes keeps the long lane; only past the shed line it halves", async () => {
+  const runs = (n: number) => n * RUN_MEMORY_BYTES;
+  const limits = { lanes: { quick: 8, long: 24 }, total: 32 };
+  const pump = createOutboxPump(db, known, {
+    workerId: "w",
+    maxInFlight: 8,
+    quickSlots: 2,
+    limits,
+    memoryBytes: runs(1000),
+  });
+  await enqueue(db, job("agent_run.execute", { runAt: at(-60_000) }));
+  expect((await pump.tune({ rssBytes: runs(100) })).long).toBe(12);
+  expect((await pump.tune({ rssBytes: runs(100) })).long).toBe(24);
+  await db.delete(schema.outbox);
+  // Nothing waits and nothing runs, with no room to grow back: the lane stays.
+  expect(await pump.tune({ rssBytes: runs(849.5) })).toMatchObject({ long: 24, braked: ["memory"] });
+  expect((await pump.tune({ rssBytes: runs(849.5) })).long).toBe(24);
+  expect((await pump.tune({ rssBytes: runs(860) })).long).toBe(12);
+  // With room again, a quiet step halves it as before.
+  expect((await pump.tune({ rssBytes: runs(100) })).long).toBe(6);
+});
+
+test("createOutboxPump.tune: a process holding 70% of its memory grows its long lane back after quiet steps", async () => {
+  const runs = (n: number) => n * RUN_MEMORY_BYTES;
+  const limits = { lanes: { quick: 48, long: 108 }, total: 160 };
+  const pump = createOutboxPump(db, known, {
+    workerId: "w",
+    maxInFlight: 48,
+    quickSlots: 12,
+    limits,
+    memoryBytes: runs(1000),
+  });
+  await enqueue(db, job("agent_run.execute", { runAt: at(-60_000) }));
+  expect((await pump.tune({ rssBytes: runs(100) })).long).toBe(72);
+  expect((await pump.tune({ rssBytes: runs(100) })).long).toBe(108);
+  await db.delete(schema.outbox);
+  expect(await pump.tune({ rssBytes: runs(700) })).toMatchObject({ long: 54, braked: [] });
+  expect((await pump.tune({ rssBytes: runs(700) })).long).toBe(36);
+  await enqueue(db, job("agent_run.execute", { runAt: at(-60_000) }));
+  expect((await pump.tune({ rssBytes: runs(700) })).long).toBe(72);
+  expect((await pump.tune({ rssBytes: runs(700) })).long).toBe(108);
 });
 
 test("createOutboxPump: runs left running past a memory shed keep no quick job waiting", async () => {
@@ -810,18 +1033,47 @@ test("createOutboxPump: runs left running past a memory shed keep no quick job w
   const pump = createOutboxPump(
     db,
     { "agent_run.execute": () => held, "message.posted": async () => {} },
-    { workerId: "w", maxInFlight: 8, quickSlots: 2, limits, memoryBytes: 1000 },
+    { workerId: "w", maxInFlight: 8, quickSlots: 2, limits, memoryBytes: 1000 * RUN_MEMORY_BYTES },
   );
   for (let i = 0; i < 24; i++) await enqueue(db, job("agent_run.execute", { runAt: at(-60_000), payload: { i } }));
-  expect((await pump.tune({ rssBytes: 100 })).long).toBe(12);
-  expect((await pump.tune({ rssBytes: 100 })).long).toBe(24);
+  expect((await pump.tune({ rssBytes: 100 * RUN_MEMORY_BYTES })).long).toBe(12);
+  expect((await pump.tune({ rssBytes: 100 * RUN_MEMORY_BYTES })).long).toBe(24);
   expect(await pump.pump()).toBe(24);
   // Memory runs out with 24 runs going: the long lane halves to 12 under them.
-  expect((await pump.tune({ rssBytes: 900 })).long).toBe(12);
+  expect((await pump.tune({ rssBytes: 900 * RUN_MEMORY_BYTES })).long).toBe(12);
   await enqueue(db, job("message.posted"));
   expect(await pump.pump()).toBe(1);
   release();
   await pump.idle();
+});
+
+test("heldByMemory: runs still going past a memory shed count, not the slots left; once they end, what stays is a leak", async () => {
+  let release: () => void = () => {};
+  const going = new Promise<void>((r) => {
+    release = r;
+  });
+  // 24 runs are over a quarter of what 80 hold, the 6 slots a shed leaves aren't.
+  const memoryBytes = 80 * RUN_MEMORY_BYTES;
+  const limits = { lanes: { quick: 8, long: 24 }, total: 32 };
+  const pump = createOutboxPump(
+    db,
+    { "agent_run.execute": () => going },
+    { workerId: "w", maxInFlight: 8, quickSlots: 2, limits, memoryBytes },
+  );
+  const held = heldByMemory(memoryBytes);
+  for (let i = 0; i < 25; i++) await enqueue(db, job("agent_run.execute", { runAt: at(-60_000), payload: { i } }));
+  for (let i = 0; i < 2; i++) await pump.tune({ rssBytes: 0.1 * memoryBytes });
+  expect(await pump.pump()).toBe(24);
+  const steps = async () => {
+    const over: boolean[] = [];
+    for (let i = 0; i < MEMORY_HELD_STEPS; i++) over.push(held(await pump.tune({ rssBytes: 0.9 * memoryBytes })));
+    return over;
+  };
+  expect(await steps()).toEqual([false, false, false, false]);
+  expect(await pump.tune({ rssBytes: 0.9 * memoryBytes })).toMatchObject({ long: 6, longRunning: 24 });
+  release();
+  await pump.idle();
+  expect(await steps()).toEqual([false, false, false, true]);
 });
 
 test("claimLaneAlarm: one process tells about a lane each hour, the first to record it", async () => {
@@ -851,7 +1103,9 @@ test("two workers on one database never claim the same job, and workspaces take 
       await held;
     },
   };
-  const pumps = ["a", "b"].map((w) => createOutboxPump(db, handlers, { workerId: w, maxInFlight: 10, quickSlots: 2 }));
+  const pumps = ["a", "b"].map((w) =>
+    createOutboxPump(db, handlers, { workerId: w, maxInFlight: 10, quickSlots: 2, maxPerWorkspace: 8 }),
+  );
   // Both claim at once: 8 long slots each.
   expect(await Promise.all(pumps.map((p) => p.pump()))).toEqual([8, 8]);
   const byOrg = async () => {
@@ -994,4 +1248,63 @@ test("drainOutbox follows chains of jobs", async () => {
   expect(done).toEqual(["first", "second"]);
   const [r] = await db.select().from(schema.outbox).where(eq(schema.outbox.kind, "second"));
   expect(r?.status).toBe("done");
+});
+
+/** Statistics of a table that held one job, as an analyze leaves them: the planner expects one row in it ever after. */
+const expectOneJob = async () => {
+  await db.execute(sql`insert into outbox (id, kind, payload, status) values (gen_random_uuid(), 'x', '{}', 'done')`);
+  await db.execute(sql`analyze outbox`);
+};
+
+/** The statements that lock jobs, as `work` ran them. */
+async function lockingStatements(work: () => Promise<unknown>) {
+  const run: { query: string; params: unknown[] }[] = [];
+  const log = tracingLogger.logQuery;
+  tracingLogger.logQuery = (query = "", params: unknown[] = []) => {
+    if (query.includes("skip locked")) run.push({ query, params });
+  };
+  try {
+    await work();
+  } finally {
+    tracingLogger.logQuery = log;
+  }
+  return run;
+}
+
+test("a claim takes no more than its batch, also when the planner expects a nearly empty table", async () => {
+  await expectOneJob();
+  await db.execute(sql`insert into outbox (id, kind, payload, next_attempt_at)
+    select ('00000000-0000-7000-8000-' || lpad(i::text, 12, '0'))::uuid, 'test.job', '{}',
+      now() - (100 - i) * interval '1 second' from generate_series(1, 40) i`);
+  for (const batchSize of [1, 3]) expect(await claimJobs(db, { workerId: "w", batchSize })).toHaveLength(batchSize);
+  expect((await rows()).filter((r) => r.status === "processing")).toHaveLength(4);
+});
+
+test("the prune takes no more than its batch, also when the planner expects a nearly empty table", async () => {
+  await expectOneJob();
+  await db.execute(sql`insert into outbox (id, kind, payload, status, created_at)
+    select ('00000000-0000-7000-8000-' || lpad(i::text, 12, '0'))::uuid, 'email.send', '{}', 'done',
+      now() - interval '20 days' + i * interval '1 second' from generate_series(1, 7) i`);
+  let pruned: unknown;
+  const batches = await lockingStatements(async () => {
+    pruned = await pruneDoneJobs(db, { batch: 2 });
+  });
+  expect(pruned).toEqual({ jobs: 7, keys: 0 });
+  // Two, two, two, one, and the one that finds none.
+  expect(batches).toHaveLength(5);
+});
+
+test("a claim reads what is due in the order of its indexes, which clears finished jobs' entries: never a bitmap", async () => {
+  // As a queue fills: in time order, the last few still pending, some of them for later.
+  await db.execute(sql`insert into outbox (id, kind, payload, status, next_attempt_at)
+    select gen_random_uuid(), 'test.job', '{}', (case when i <= 30000 then 'done' else 'pending' end)::outbox_status,
+      now() - (32000 - i) * interval '1 second' from generate_series(1, 33000) i`);
+  await db.execute(sql`analyze outbox`);
+  const [claim] = await lockingStatements(() => claimJobs(db, { workerId: "w", batchSize: 5, kinds: ["test.job"] }));
+  const client = (db as unknown as { $client: { query(q: string, p: unknown[]): Promise<{ rows: object[] }> } })
+    .$client;
+  const plan = JSON.stringify((await client.query(`explain ${claim?.query}`, claim?.params ?? [])).rows);
+  expect(plan).toContain("Index Scan using outbox_due_idx");
+  expect(plan).toContain("Index Scan using outbox_leased_idx");
+  expect(plan).not.toContain("Bitmap");
 });

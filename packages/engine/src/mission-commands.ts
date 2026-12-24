@@ -11,6 +11,8 @@ import {
   commandKind,
   commandOf,
   deniedMessage,
+  ELEVATION_HELD,
+  elevationOnly,
   forbiddenReason,
   inlineCodeCall,
   NO_TERMINAL_COMMANDS,
@@ -19,8 +21,8 @@ import {
   PERMISSION_WAIT_MS,
   readOnlyCall,
   rulesFor,
-  SECRET_MESSAGE,
   secretRead,
+  secretRefusal,
   TASK_LIMITS,
 } from "@agenteschat/adapters";
 import { type Executor, rowsOf, schema, sql } from "@agenteschat/db";
@@ -50,6 +52,7 @@ import {
   requireOpen,
   tellSession,
 } from "./missions";
+import type { ApprovalsLevel } from "./tools/run-policy";
 
 const { missionEvents, machineTasks } = schema;
 
@@ -361,7 +364,7 @@ export async function handlePermissionPrompt(
   if (outbound) return deny(outbound.message, outbound.code);
   const scope = scopeOf(args.scope);
   // Secrets, with any tool that reads: refused the same way (ADR 0053 §3).
-  if (secretRead(tool, input, scope ?? undefined)) return deny(SECRET_MESSAGE, "secret");
+  if (secretRead(tool, input, scope ?? undefined)) return deny(secretRefusal(input), "secret");
   // Plain reads (`ls` of any folder, read-only git, a GET): allowed, nothing posted.
   if (scope && readOnlyCall(tool, input, scope)) return allow();
   if (mission.status !== "active" && mission.status !== "awaiting_close")
@@ -615,14 +618,18 @@ export async function setCommandApproval(
  * ssh, pushes, heredocs, `bash -c`, inline code and installs into its own user
  * are ordinary work. A refusal says why and that the rest of the work goes on
  * (nothing waits for a person here). For an agent that always asks, what would
- * run is denied too, with how to ask a person.
+ * run is denied too, with how to ask a person. sudo or a change to the system
+ * alone follows the approvals level (ADR 0173): it runs at "never", and is sent
+ * to `run_code` to ask a person at any other level.
  */
 export function runPermissionPrompt(
   args: Record<string, unknown>,
   opts: {
     canRun: boolean;
-    /** The agent always asks (ADR 0173): what isn't a plain read is sent to `run_code`, whose call asks a person. */
-    asksFirst?: boolean;
+    /** The agent's approvals level (ADR 0173). "always": what isn't a plain read is sent to `run_code`, whose call asks a person. */
+    level?: ApprovalsLevel;
+    /** "Files only": the CLI edits in its folders by itself; anything else that reaches here is outside them. */
+    filesOnly?: boolean;
   },
 ): string {
   const refused = refusedOnComputer(args);
@@ -640,8 +647,18 @@ export function runPermissionPrompt(
   const outbound = outboundCallProblem(tool, input);
   if (outbound) return deny(outbound.message, outbound.code);
   const scope = scopeOf(args.scope);
-  if (secretRead(tool, input, scope ?? undefined)) return deny(SECRET_MESSAGE, "secret");
+  if (secretRead(tool, input, scope ?? undefined)) return deny(secretRefusal(input), "secret");
   if (scope && readOnlyCall(tool, input, scope)) return allow();
+  if (!opts.canRun && opts.filesOnly) {
+    // Edits in its folders pass on the computer by themselves; with an agent that always asks, each comes here.
+    if (opts.level === "always" && !commandCall(tool, input)) {
+      return deny(approvalMessage("This agent is set to ask before every change", ASK_WITH_WRITE_FILE), "asks");
+    }
+    return deny(
+      `You may edit files only in your own folders and the ones people gave you, and running commands is turned off for you. For another folder, ask with request_folder_access; for commands, ask with request_permission (sandbox:run). ${NO_TERMINAL_COMMANDS}`,
+      "off",
+    );
+  }
   if (!opts.canRun) {
     return deny(
       `Running commands on this computer is turned off for you. If the request needs it, ask for it with request_permission (sandbox:run). ${NO_TERMINAL_COMMANDS}`,
@@ -649,8 +666,14 @@ export function runPermissionPrompt(
     );
   }
   const reason = badActorReason(tool, input, scope ?? NO_SCOPE);
+  const lifted = reason === null ? null : badActorReason(tool, input, scope ?? NO_SCOPE, { elevated: true });
+  if (elevationOnly(reason, lifted)) {
+    return opts.level === "never"
+      ? allow()
+      : deny(approvalMessage(ELEVATION_HELD, commandCall(tool, input) ? ASK_IN_CHAT : ASK_WITH_WRITE_FILE), "asks");
+  }
   if (reason === null) {
-    return opts.asksFirst
+    return opts.level === "always"
       ? deny(
           approvalMessage(
             "This agent is set to ask before every change",
@@ -660,6 +683,6 @@ export function runPermissionPrompt(
         )
       : allow();
   }
-  const refusal = badActorRefusal(reason);
+  const refusal = badActorRefusal(lifted ?? reason, input);
   return deny(refusal.message, refusal.code);
 }

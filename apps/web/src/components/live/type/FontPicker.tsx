@@ -162,7 +162,7 @@ export function FontPicker({
   label?: string;
   /** "Fontes da apresentação…": the file's heading and text fonts. */
   onFileFonts?: () => void;
-  /** "Trazer fonte do Drive…". */
+  /** "Trazer fonte do Drive". */
   onBring?: () => void;
   disabled?: boolean;
 }) {
@@ -185,7 +185,6 @@ export function FontPicker({
       labels={{
         search: t("live.type.search"),
         searchPlaceholder: t("live.type.search"),
-        noResults: t("live.type.noResults"),
         list: t("live.type.list"),
       }}
       renderOption={(o) => <FontRow option={o} />}

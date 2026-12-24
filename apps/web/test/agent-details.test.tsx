@@ -45,6 +45,8 @@ describe("an agent seen from outside its audience", () => {
     expect(screen().queryByRole("heading", { level: 1, name: "Ada" })).toBeNull();
     expect(document.body.textContent).toContain("Este agente não existe ou foi arquivado.");
     expect(document.body.textContent).not.toContain("tabela 4");
+    // One way out: the workspace's agents.
+    expect(screen().getByRole("link", { name: "Ver a equipe" }).getAttribute("href")).toBe(`/org/${ORG_ID}/team`);
   });
 
   test("a teammate's private agent: her message's menu has no Ver perfil for a plain member, who'd find nothing", async () => {
@@ -109,7 +111,7 @@ describe("an agent seen from outside its audience", () => {
     if (ada) ada.audience = { mode: "people", userIds: ["u-someone"] };
     await renderApp(`/org/${ORG_ID}/team`, { api: createFakeApi(state) });
     await settle(4);
-    await act(async () => fireEvent.click(screen().getByRole("radio", { name: "Mapa" })));
+    await act(async () => fireEvent.mouseDown(screen().getByRole("tab", { name: "Mapa" }), { button: 0 }));
     await settle(2);
     const link = screen().getAllByRole("link", { name: /^Ada/ })[0];
     const card = link?.closest(".team-map__card");

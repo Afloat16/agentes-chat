@@ -27,6 +27,7 @@ import {
   setOrgStanding,
   setProvisioning,
   updateOrganization,
+  updateOrgSettings,
 } from "../src";
 import { addMember, addUser, type Fixture, setup } from "./fixtures";
 
@@ -183,8 +184,7 @@ describe("external provisioning", () => {
     await setOrgStanding(deps(), held.organization.id, { state: "hold", reason: "Review", notice: "silent" });
     expect(await requested()).toEqual(["Acme", "Later"]);
 
-    // `approval`, from an older provisioner, reads as capacity: there is no approval step.
-    expect(await setProvisioning(deps(), later.organization.id, { state: "waiting", reason: "approval" })).toBe(true);
+    expect(await setProvisioning(deps(), later.organization.id, { state: "waiting", reason: "capacity" })).toBe(true);
     const one = await page("external", { limit: 1 });
     expect(one.requests.map((r) => r.orgName)).toEqual(["Acme"]);
     const two = await page("external", { limit: 1, cursor: one.next ?? "" });
@@ -392,16 +392,15 @@ describe("external provisioning", () => {
     expect((await status()).expectedReadyAt).toBe(at("16:29:00.000").toISOString());
   });
 
-  test("the ready time: the seconds left come from the server, a past one stays past, older words still read", async () => {
+  test("the ready time: the seconds left come from the server, a past one stays past", async () => {
     f = await setup();
     const events = heard("machine.provisioning");
     const status = () => computerSetup(f.db, "external", f.owner.id, f.org.id, true);
-    const report = (expectedReadyAt?: Date, etaSeconds?: number) =>
+    const report = (expectedReadyAt?: Date) =>
       setProvisioning({ ...deps(), emails: true }, f.org.id, {
         state: "preparing",
         step: "installing",
         expectedReadyAt,
-        etaSeconds,
       });
 
     const sixMinutes = new Date(Date.now() + 360_000);
@@ -443,23 +442,6 @@ describe("external provisioning", () => {
       expectedReadyAt: null,
       secondsLeft: null,
     });
-
-    // A row an older provisioner left says `approval`: it reads as capacity, and the same report keeps `since`.
-    await f.db
-      .update(schema.machineProvisioning)
-      .set({ reason: "approval" })
-      .where(eq(schema.machineProvisioning.orgId, f.org.id));
-    const since = (await status()).since;
-    expect((await status()).reason).toBe("capacity");
-    await setProvisioning(deps(), f.org.id, { state: "waiting", reason: "capacity" });
-    expect((await status()).since).toBe(since);
-
-    // An older provisioner's countdown is a time from now, here the new wait's first.
-    const sent = Date.now();
-    await report(undefined, 600);
-    const eta = Date.parse((await status()).expectedReadyAt ?? "");
-    expect(eta).toBeGreaterThanOrEqual(sent + 600_000);
-    expect(eta).toBeLessThanOrEqual(Date.now() + 600_000);
   });
 
   test("the ready email is promised by a ready time over a minute ahead, waiting or a problem, until it is ready", async () => {
@@ -536,9 +518,16 @@ describe("external provisioning", () => {
     expect(await name()).toBe("Computador da Acme Labs");
     await updateOrganization(f.db, f.owner.id, f.org.id, { context: "Clinics." });
     expect(await name()).toBe("Computador da Acme Labs");
+    // From the workspace's settings too, where the assistant and other apps change them.
+    await updateOrgSettings(f.db, f.owner.id, f.org.id, { name: " Acme Studio " });
+    expect(await name()).toBe("Computador da Acme Studio");
+    await updateOrgSettings(f.db, f.owner.id, f.org.id, { context: "Clinics." });
+    expect(await name()).toBe("Computador da Acme Studio");
     // A name someone gave it stays.
     await renameMachine(deps(), f.owner.id, f.org.id, issued.machineId, { name: "Servidor" });
     await updateOrganization(f.db, f.owner.id, f.org.id, { name: "Acme" });
+    expect(await name()).toBe("Servidor");
+    await updateOrgSettings(f.db, f.owner.id, f.org.id, { name: "Acme Labs" });
     expect(await name()).toBe("Servidor");
 
     const ana = await addUser(f.db, "ana");
@@ -559,6 +548,44 @@ describe("external provisioning", () => {
     expect(await name(personal.machineId)).toBe("Your agents' computer");
     await updateOrganization(f.db, bia.id, home.id, { name: "Home" });
     expect(await name(personal.machineId)).toBe("Your agents' computer");
+  });
+
+  test("two renames at the same moment leave the computer under the workspace's last name", async () => {
+    f = await setup();
+    const issued = await issueManagedMachine(deps(), f.org.id);
+    if (!issued) throw new Error("no org");
+    for (const [rename, first, last] of [
+      [updateOrgSettings, "Acme Labs", "Acme Studio"],
+      [updateOrganization, "Acme Norte", "Acme Sul"],
+    ] as const) {
+      const read = Promise.withResolvers<void>();
+      const gate = Promise.withResolvers<void>();
+      // It checked who asks, and read the workspace as it was, before the other rename was saved.
+      const late = rename(readThenWait(f.db, read.resolve, gate.promise), f.owner.id, f.org.id, { name: last });
+      await read.promise;
+      await updateOrganization(f.db, f.owner.id, f.org.id, { name: first });
+      gate.resolve();
+      await late;
+      expect((await machineRow(issued.machineId)).name).toBe(`Computador da ${last}`);
+    }
+  });
+
+  test("a rename its computer can't follow is not saved, so trying again renames both", async () => {
+    f = await setup();
+    const issued = await issueManagedMachine(deps(), f.org.id);
+    if (!issued) throw new Error("no org");
+    await f.db.execute(sql`create function no_rename() returns trigger language plpgsql as
+      $$ begin raise exception 'connection lost'; end $$`);
+    await f.db.execute(sql`create trigger no_rename before update on machines
+      for each row execute function no_rename()`);
+    for (const rename of [updateOrganization, updateOrgSettings]) {
+      await expect(rename(f.db, f.owner.id, f.org.id, { name: "Acme Labs" })).rejects.toThrow();
+      const [org] = await f.db.select().from(schema.organizations).where(eq(schema.organizations.id, f.org.id));
+      expect(org?.name).toBe("Acme");
+    }
+    await f.db.execute(sql`drop trigger no_rename on machines`);
+    await updateOrganization(f.db, f.owner.id, f.org.id, { name: "Acme Labs" });
+    expect((await machineRow(issued.machineId)).name).toBe("Computador da Acme Labs");
   });
 
   test("an issued code that expires leaves the managed row; a new code still connects it", async () => {
@@ -714,7 +741,6 @@ describe("external provisioning", () => {
         kind: "computer_ready",
         locale: "pt-BR",
         orgName: "Acme",
-        specs: null,
         needsAi: false,
         hasAgents: true,
         crew: [{}],

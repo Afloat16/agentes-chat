@@ -1,5 +1,5 @@
 import type { Agent } from "@agenteschat/client";
-import { mayAsk } from "@agenteschat/client/lib/audience";
+import { mayAsk, writesDm } from "@agenteschat/client/lib/audience";
 import { setDraftFor } from "@agenteschat/client/lib/drafts";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
@@ -18,21 +18,24 @@ export function AskAgentButton({
   draft,
   label,
   variant,
+  size,
 }: {
-  agent?: Pick<Agent, "id" | "name" | "canTalk">;
+  agent?: Pick<Agent, "id" | "name" | "canTalk" | "builtin">;
   draft?: string;
   label?: string;
   variant?: ButtonProps["variant"];
+  size?: ButtonProps["size"];
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const navigate = useNavigate();
   const dir = useDirectory(org.id);
   const who = agent ?? rightHandOf(dir.agents);
-  if (!who || !mayAsk(org, who)) return null;
+  if (!who || !mayAsk(org, who) || !writesDm(org, who)) return null;
   return (
     <Button
       variant={variant}
+      size={size}
       icon="message"
       onClick={() => {
         if (draft) setDraftFor(`agent:${who.id}`, draft);

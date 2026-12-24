@@ -23,6 +23,29 @@ export function engineOfBrain(brain: BrainKind | string | null | undefined): Eng
       : "agent";
 }
 
+/**
+ * Whether a built-in area's level is "Run code" for an agent that thinks with a coding CLI on its computer: turned off,
+ * its turns are locked to agentes.chat's tools, with no shell or files of the CLI's own (ADR 0252 addendum).
+ */
+export const runCodeLocksShell = (area: string | null | undefined, brain: BrainKind | string | null | undefined) =>
+  area === "sandbox" && engineOfBrain(brain) !== "agent";
+
+/**
+ * The line under "Run code" for an agent that thinks with a coding CLI, by its level: off, our tools only; "Files only"
+ * (`read`), its CLI's own file tools where the CLI can be held to them (Claude Code's tool allowlist), else ours, never a
+ * shell (ADR 0252 addendum 2026-12-03). Null for any other area or agent.
+ */
+export function runCodeNote(
+  t: TFunction,
+  area: string | null | undefined,
+  brain: BrainKind | string | null | undefined,
+  level: string,
+): string | null {
+  if (!runCodeLocksShell(area, brain)) return null;
+  if (level === "read") return t(brain === "claude_code" ? "access.filesOnlyShell" : "access.filesOnlyLocked");
+  return t("access.lockedShell");
+}
+
 /** A mission's executor (claude, codex, agent) as its engine. */
 export function engineOfExecutor(executor: string | null | undefined): EngineKind {
   return executor === "claude" ? "claude_code" : executor === "codex" ? "codex" : "agent";
@@ -97,6 +120,10 @@ export function agentThinks(
   return { ...thinks, mark: thinks.mark ?? maker ?? apiProviderOf(agent.model, models) ?? null };
 }
 
+/**
+ * `short`: the model alone where the line says more ("Opus 5.5" of "Opus 5.5 pelo plano do Claude"), what a header
+ * short of room shows (DmPage); null where the line is the model already, or names no model ("Plano do Claude").
+ */
 export function brainLine(
   t: TFunction,
   brain: AgentBrainLine | null | undefined,
@@ -105,20 +132,18 @@ export function brainLine(
     owner,
     agents = [],
   }: { owner?: string | null; agents?: readonly { brain?: Pick<AgentBrainLine, "computer"> | null }[] } = {},
-): { text: string; kind: EngineKind; mark: string | null } {
-  if (!brain || brain.kind === "model") return { text: apiModelLabel, kind: "agent", mark: brain?.maker ?? null };
+): { text: string; short: string | null; kind: EngineKind; mark: string | null } {
+  if (!brain || brain.kind === "model")
+    return { text: apiModelLabel, short: null, kind: "agent", mark: brain?.maker ?? null };
   const plan = planOfAccount({ kind: brain.kind, provider: brain.provider ?? null });
-  const named = thinksWith(
-    t,
-    plan,
-    brain.model && !isAuto(brain.model) ? brain.model : null,
-    brain.computer ? null : owner,
-  );
+  const model = brain.model && !isAuto(brain.model) ? brain.model : null;
+  const named = thinksWith(t, plan, model, brain.computer ? null : owner);
   const computers = new Set(agents.flatMap((a) => (a.brain?.computer ? [a.brain.computer] : [])));
   const text =
     brain.computer && computers.size > 1 ? t("brain.line.on", { line: named, computer: brain.computer }) : named;
   return {
     text,
+    short: model && model !== text ? model : null,
     kind: engineOfBrain(brain.kind),
     mark: brain.provider ?? brain.kind,
   };

@@ -1,22 +1,12 @@
 import type { AiRouting, Credential, JevKey } from "@agenteschat/client";
-import {
-  useAiStatus,
-  useCheckJevKey,
-  useCredentials,
-  useJevKey,
-  useModelLabel,
-  useRemoveJevKey,
-  useSaveJevKey,
-} from "@agenteschat/client";
+import { useCheckJevKey, useCredentials, useJevKey, useRemoveJevKey, useSaveJevKey } from "@agenteschat/client";
 import { errorCode, errorText } from "@agenteschat/client/lib/errors";
 import { formatDecimal, formatUsd } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import { keyLooksValid } from "@agenteschat/client/lib/providers";
-import { routingLineOf } from "@agenteschat/client/lib/routing";
 import {
   Button,
   Card,
-  CardHeader,
   Chip,
   type ChipTone,
   codeAndBold,
@@ -40,9 +30,8 @@ import { useOrg } from "@/components/org-context";
 import { OpenPage, Step, StepTitle } from "./AddAccountFlow";
 
 /*
- * Who picks the agents for a message nobody mentioned (ADR 0074), and Jev on a self-hosted server (ADR 0073):
- * Settings › AI accounts says who picks now, and the installation's owner sets up Jev's key under it, paid at
- * TypeSafe or through OpenRouter (§9). The setup asks for the same key once, with the same steps.
+ * Jev on a self-hosted server (ADR 0073): in Settings › AI accounts the installation's owner sets up Jev's key, paid
+ * at TypeSafe or through OpenRouter (§9). The setup asks for the same key once, with the same steps.
  */
 
 /** TypeSafe's console: where an account is made and credit is added, and where its keys are made. */
@@ -183,7 +172,7 @@ export function JevSteps({
               // Settings opens the steps in place of the button pressed: the field takes the focus.
               autoFocus={focus ?? Boolean(onCancel)}
               invalid={Boolean(error)}
-              aria-describedby={below}
+              aria-describedby={error ? below : undefined}
               onChange={(e) => onChange(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key !== "Enter" || !onSave) return;
@@ -203,9 +192,11 @@ export function JevSteps({
             </Button>
           )}
         </span>
-        <p id={below} className={error ? "jev-steps__below ac-field__error" : "jev-steps__below ac-field__example"}>
-          {error ?? t("jev.steps.sealed")}
-        </p>
+        {error && (
+          <p id={below} className="jev-steps__below ac-field__error">
+            {error}
+          </p>
+        )}
         {saved && (
           <SettingNote icon="check" live>
             {saved}
@@ -217,30 +208,15 @@ export function JevSteps({
 }
 
 /**
- * Settings › AI accounts, after Provider keys: who picks the agents for a message nobody mentioned, for admins, and
- * under it Jev's key for the installation's owner on a self-hosted server (the API answers null to everyone else).
+ * Settings › AI accounts, after Provider keys: Jev's key, for the installation's owner on a self-hosted server (the
+ * API answers null to everyone else).
  */
-export function WhoPicksSection() {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const admin = can(org, "manage_credentials");
+export function JevSection() {
   const jev = useJevKey();
-  // The server's owner gets Jev's card where they aren't an admin too, and its reasons follow who picks.
-  const status = useAiStatus(org.id, admin || Boolean(jev.data));
-  const modelLabel = useModelLabel();
-  const line = admin ? routingLineOf(status.data, modelLabel) : null;
-  if (!line && !jev.data) return null;
+  if (!jev.data) return null;
   return (
-    <Card aria-labelledby="sec-routing" className="who-card">
-      <CardHeader
-        id="sec-routing"
-        icon="agent"
-        title={t("routing.title")}
-        action={<HelpLink slug="who-answers">{t("routing.how")}</HelpLink>}
-      />
-      {line && <p className="who-line">{t(line.key, line.params)}</p>}
-      {line && status.data?.reflection === false && <p className="who-line">{t("routing.reflectionOff")}</p>}
-      {jev.data && <JevCard routing={status.data?.routing?.by} />}
+    <Card>
+      <JevCard />
     </Card>
   );
 }
@@ -256,11 +232,11 @@ const CHIP: Record<
 };
 
 /**
- * Jev's key: why it helps and the steps while there's none; the key's last 4, this month's use and its state once set.
+ * Jev's key: Set up Jev and its steps while there's none; the key's last 4, this month's use and its state once set.
  * Setting it up (or replacing it) asks where Jev is paid: TypeSafe, or OpenRouter, where an OpenRouter key the
  * workspace already has turns it on with one press.
  */
-function JevCard({ routing }: { routing?: AiRouting["by"] }) {
+function JevCard() {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   // Read here rather than handed down: a save or a removal shows its key at once, so focus lands on what stays.
@@ -453,14 +429,10 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
       {label}
     </Button>
   );
-  // What the owner can do: only the console where the key comes from `.env`.
+  // What the owner can do: only the console where the key comes from `.env`. A refused key has a working one's
+  // actions, its chip says why: Replace's steps open the keys page.
   const actions: ReactNode = env ? (
     site
-  ) : view.state === "invalid" ? (
-    <>
-      {site}
-      {ghost(t("settings.rotate"), () => open("replace"), { ref: opener })}
-    </>
   ) : view.state === "no_credit" ? (
     <>
       {site}
@@ -476,8 +448,8 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
     ? view.state === "invalid"
       ? t(openRouter ? "jev.openRouter.line.envInvalid" : "jev.line.envInvalid")
       : t("jev.line.env")
-    : view.state === "invalid" || view.state === "no_credit"
-      ? t(openRouter ? `jev.openRouter.line.${view.state}` : `jev.line.${view.state}`)
+    : view.state === "no_credit"
+      ? t(openRouter ? "jev.openRouter.line.no_credit" : "jev.line.no_credit")
       : null;
   const facts = [
     view.hint && t("settings.keyEndsIn", { hint: view.hint }),
@@ -505,11 +477,9 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
               {t(`jev.state.${chip.word}`)}
             </Chip>
           </span>
-          <span className="ac-mediarow__body small muted">{t("jev.lead")}</span>
         </div>
         {view.source === null ? (
           <div className="ac-list__row jev__body">
-            <JevWhy routing={routing} />
             {steps ? (
               chooser(false)
             ) : (
@@ -548,7 +518,7 @@ function JevCard({ routing }: { routing?: AiRouting["by"] }) {
         title={t("jev.remove.title")}
         description={t("jev.remove.text")}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setRemoving(false)}>{t("common.cancel")}</Button>

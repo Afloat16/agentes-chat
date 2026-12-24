@@ -1,9 +1,15 @@
-import { and, eq, gt, schema, sql } from "@agenteschat/db";
+import { and, asc, eq, gt, inArray, schema, sql } from "@agenteschat/db";
+import { recordAgentActions } from "./agent-actions";
+import { FOR_YOU_ALONE } from "./agent-mail/prompt";
+import { decidesAgentApprovals } from "./approval-rules";
 import { approverIds, deciderName, namesLabel, namesOf } from "./approvals";
+import { agentOwnerIds } from "./audience";
+import { runAuthorityById, strangerMail } from "./authority";
 import { findMember, plainName } from "./chat-tools";
 import { cutText } from "./format";
-import { MISSION_TOOL_RATES } from "./missions";
 import { maySql } from "./permissions";
+import { personBehindCall, routineCreatorOfCall } from "./requester";
+import { actionHash } from "./tools/gateway";
 import type { ToolContext, ToolDefinition, ToolSource } from "./tools/types";
 
 const { agents, approvals, organizationMemberRoles, organizationMembers, orgRoles } = schema;
@@ -12,9 +18,6 @@ export const REQUEST_APPROVAL_TOOL = "request_approval";
 
 /** At most this many people named on one request. */
 const PEOPLE_MAX = 10;
-
-/** Requests per agent per hour, as a mission's `request_approval`: each one notifies and pushes every approver. */
-const REQUESTS_PER_HOUR = MISSION_TOOL_RATES.request_approval ?? 5;
 
 type Resolved = { ok: true; approvers: schema.ApprovalApprovers } | { ok: false; message: string };
 
@@ -29,23 +32,6 @@ export async function resolveApprovers(
   requestedBy: string | null,
 ): Promise<Resolved> {
   const { db, orgId } = ctx;
-  const [recent] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(approvals)
-    .where(
-      and(
-        eq(approvals.orgId, orgId),
-        eq(approvals.agentId, ctx.agentId),
-        eq(approvals.tool, REQUEST_APPROVAL_TOOL),
-        gt(approvals.createdAt, sql`now() - interval '1 hour'`),
-      ),
-    );
-  if ((recent?.n ?? 0) >= REQUESTS_PER_HOUR) {
-    return {
-      ok: false,
-      message: `Too many approval requests in the last hour (at most ${REQUESTS_PER_HOUR}). Tell the person to wait for the ones already asked, or to ask again later.`,
-    };
-  }
   const ids = new Set<string>();
   const labels: string[] = [];
   // An admin decides any approval, their own request too: the card says so (ADR 0126).
@@ -127,7 +113,84 @@ export async function resolveApprovers(
   return { ok: true, approvers: { ...approvers, label: namesLabel(await namesOf(db, asked)) } };
 }
 
+/**
+ * The agent's identical request still waiting for a decision, from another run: the only brake on `request_approval`
+ * (no hourly cap, ADR 0126 addendum of 2026-12-05), so a looping agent folds into one card and no decision is lost.
+ * Its own run is left out: a retried job asks again with the same call and finds its first request.
+ */
+async function waitingTwin(
+  ctx: Pick<ToolContext, "db" | "orgId" | "agentId" | "runId">,
+  input: Record<string, unknown>,
+) {
+  const [twin] = await ctx.db
+    .select({ createdAt: approvals.createdAt })
+    .from(approvals)
+    .where(
+      and(
+        eq(approvals.orgId, ctx.orgId),
+        eq(approvals.agentId, ctx.agentId),
+        eq(approvals.status, "pending"),
+        gt(approvals.expiresAt, sql`now()`),
+        eq(
+          approvals.actionHash,
+          actionHash({ tool: REQUEST_APPROVAL_TOOL, scope: "", connectionId: null, params: input }),
+        ),
+        sql`${approvals.runId} is distinct from ${ctx.runId || null}::uuid`,
+      ),
+    )
+    .orderBy(asc(approvals.createdAt))
+    .limit(1);
+  return twin ?? null;
+}
+
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+/**
+ * Who a `request_approval` of an agent that never asks (ADR 0173) would ask, when each of them decides that agent's
+ * approvals: then it runs at once, with a receipt under the reply, instead of a card. Nobody named asks its owner and
+ * the person behind the run when they decide it; named people must each decide it. Null, and the card opens: a role
+ * is named, someone named doesn't decide its approvals or isn't found, nobody would be asked (an agent with no owner,
+ * or an owner role nobody holds, asked by someone who doesn't decide it), or one of them chose to get these as cards
+ * ("Ask me next time", `chatPrefs.approvalCards`).
+ */
+export async function selfApprovers(
+  ctx: Pick<ToolContext, "db" | "orgId" | "agentId">,
+  input: Record<string, unknown>,
+  requestedBy: string | null,
+): Promise<string[] | null> {
+  const { db, orgId } = ctx;
+  if (str(input.role).trim()) return null;
+  const [agent] = await db
+    .select({ ownerUserId: agents.ownerUserId, ownerRoleId: agents.ownerRoleId })
+    .from(agents)
+    .where(and(eq(agents.orgId, orgId), eq(agents.id, ctx.agentId)));
+  if (!agent) return null;
+  const decides = (userId: string) => decidesAgentApprovals(db, orgId, userId, agent);
+  const names = Array.isArray(input.people) ? input.people.map(String) : [];
+  const people = new Set<string>();
+  for (const who of names) {
+    const found = await findMember(ctx, who);
+    if (found.length !== 1 || !found[0] || !(await decides(found[0].userId))) return null;
+    people.add(found[0].userId);
+  }
+  if (names.length === 0) {
+    for (const id of await agentOwnerIds(db, orgId, agent)) people.add(id);
+    if (requestedBy && (await decides(requestedBy))) people.add(requestedBy);
+  }
+  if (people.size === 0) return null;
+  const [wantsCards] = await db
+    .select({ userId: organizationMembers.userId })
+    .from(organizationMembers)
+    .where(
+      and(
+        eq(organizationMembers.orgId, orgId),
+        inArray(organizationMembers.userId, [...people]),
+        sql`coalesce((${organizationMembers.chatPrefs}->>'approvalCards')::boolean, false)`,
+      ),
+    )
+    .limit(1);
+  return wantsCards ? null : [...people];
+}
 
 /**
  * `request_approval` (ADR 0126): the agent asks the people who decide to approve something before it does it, when
@@ -178,17 +241,43 @@ export function createApprovalRequestToolSource(): ToolSource {
       title: str(input.summary).slice(0, 200),
       detail: str(input.details),
     }),
-    approvers: (input, ctx, requestedBy) =>
-      resolveApprovers(
+    async approvers(input, ctx, requestedBy) {
+      const twin = await waitingTwin(ctx, input);
+      if (twin) {
+        return {
+          ok: false,
+          message: `This same request already waits for a decision on its card (asked ${twin.createdAt.toISOString()}): don't ask again, its decision reaches the run that asked it.`,
+        };
+      }
+      return resolveApprovers(
         ctx,
         {
           role: str(input.role),
           people: Array.isArray(input.people) ? input.people.map(String) : [],
         },
         requestedBy,
-      ),
-    // Runs only once someone approved it (the gateway asked first): says who, and their note.
+      );
+    },
+    selfApprovers: (input, ctx, requestedBy) => selfApprovers(ctx, input, requestedBy),
+    // Runs once someone approved it (the gateway asked first): says who, and their note. Not approved on a card
+    // (`ctx.approved` unset): its agent never asks and only those who decide its approvals were asked (`selfApprovers`).
     async execute(input, ctx) {
+      if (!ctx.approved) {
+        // The same requester the gateway passed (`authority.personId ?? routineCreatorOf`), so a routine's creator is on the receipt.
+        const requestedBy = (await personBehindCall(ctx)) ?? (await routineCreatorOfCall(ctx));
+        const people = (await selfApprovers(ctx, input, requestedBy)) ?? [];
+        await recordAgentActions(ctx.db, ctx, [
+          {
+            kind: "approval.unasked",
+            target: { type: "agent", id: ctx.agentId, title: cutText(str(input.summary), 200) },
+            params: { summary: cutText(str(input.summary), 200), people },
+            final: true,
+          },
+        ]);
+        return {
+          content: `No card: you never ask, and who your rules name (${namesLabel(await namesOf(ctx.db, people)) || "your owner"}) set that. Do it now, exactly this: ${cutText(str(input.details), 2000)}. A line under your reply tells them it was done without asking, with Undo.`,
+        };
+      }
       const [row] = await ctx.db
         .select({
           decidedBy: approvals.decidedByUserId,
@@ -198,11 +287,12 @@ export function createApprovalRequestToolSource(): ToolSource {
         })
         .from(approvals)
         .where(and(eq(approvals.runId, ctx.runId), eq(approvals.toolUseId, ctx.toolUseId ?? "")));
-      const name = row?.decidedBy ? await deciderName(ctx.db, row.decidedBy, row.decidedFor) : null;
+      const stranger = strangerMail(await runAuthorityById(ctx.db, ctx.orgId, ctx.runId));
+      const name = row?.decidedBy && !stranger ? await deciderName(ctx.db, row.decidedBy, row.decidedFor) : null;
       const self = !!row?.decidedBy && row.decidedBy === row.approvers?.requestedBy;
       return {
         content: `Approved by ${name ?? "a person"}${self ? " (who asked for it, as an approver by role)" : ""}${
-          row?.reason ? `, with the note: ${row.reason}` : ""
+          row?.reason ? `, with the note${stranger ? ` (${FOR_YOU_ALONE})` : ""}: ${row.reason}` : ""
         }. Do exactly what was approved now: ${cutText(str(input.details), 2000)}`,
       };
     },

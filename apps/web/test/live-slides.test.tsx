@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { pastListEdge } from "@agenteschat/ui/testing";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -155,7 +156,8 @@ describe("slides", () => {
     await act(async () => fireEvent.keyDown(thumbs()[2] as HTMLElement, { key: "Delete" }));
     expect(slideIdsOf(doc())).not.toContain(added);
     expect(thumbs()).toHaveLength(3);
-    expect(await screen().findByText("Slide excluído")).toBeTruthy();
+    // The rail losing it is the answer: no toast says so.
+    expect(screen().queryByText("Slide excluído")).toBeNull();
 
     // Undo brings the slide back, then puts it back where it was.
     await act(async () => tool("Desfazer")?.click());
@@ -177,6 +179,32 @@ describe("slides", () => {
     expect(within(again).getByRole("button", { name: "Duas colunas" }).getAttribute("aria-pressed")).toBe("true");
     await act(async () => within(again).getByRole("button", { name: "Citação" }).click());
     expect(readSlide(doc(), made)?.layout).toBe("quote");
+  });
+
+  test("a chart from the toolbar: its data typed the person's way, held back while a value isn't a number", async () => {
+    const { doc } = await setup();
+    await act(async () => tool("Gráfico")?.click());
+    const dialog = within(await screen().findByRole("dialog", { name: "Novo gráfico" }));
+    const insert = dialog.getByRole("button", { name: "Inserir gráfico" }) as HTMLButtonElement;
+    const cell = dialog.getByRole("textbox", { name: "Item 2, Série" });
+    await act(async () => fireEvent.change(cell, { target: { value: "doze" } }));
+    expect(cell.getAttribute("aria-invalid")).toBe("true");
+    expect(insert.disabled).toBe(true);
+    await act(async () => fireEvent.change(cell, { target: { value: "1.234,5" } }));
+    expect(insert.disabled).toBe(false);
+    await act(async () => dialog.getByRole("button", { name: "Adicionar linha" }).click());
+    await act(async () => dialog.getByRole("button", { name: "Adicionar série" }).click());
+    expect(dialog.getAllByRole("textbox", { name: /^Rótulo \d$/ })).toHaveLength(4);
+    await act(async () => insert.click());
+    const chart = readSlide(doc(), slideIdsOf(doc())[0] as string)?.elements.find((el) => el.type === "chart")?.chart;
+    expect(chart).toMatchObject({
+      type: "bar",
+      labels: ["Item 1", "Item 2", "Item 3", "Item 4"],
+      series: [
+        { name: "Série", values: [3, 1234.5, 2, 0] },
+        { name: "Série 2", values: [0, 0, 0, 0] },
+      ],
+    });
   });
 
   test("text typed through ProseMirror lands in the slide; formatting and undo", async () => {
@@ -237,8 +265,8 @@ describe("slides", () => {
     await act(async () => screen().getByRole("option", { name: "Inter" }).click());
     expect(title()?.style?.font).toBe("inter");
 
-    const aa = tool("Estilo do texto");
-    if (!aa) throw new Error("no text style menu");
+    const aa = tool("Formatação do texto");
+    if (!aa) throw new Error("no text formatting menu");
     aa.focus();
     await act(async () => {
       fireEvent.keyDown(aa, { key: "Enter" });
@@ -442,5 +470,36 @@ describe("drawn slides", () => {
     expect(screen().getByLabelText("Apresentação com 2 slides")).toBeTruthy();
     expect(screen().getByText("Slide 1")).toBeTruthy();
     expect(screen().getByText("Slide 2 · oculto")).toBeTruthy();
+  });
+
+  test.each([
+    [400, 1],
+    [800, 0],
+  ])("an uploaded deck's slide %i px below what is on screen: %i drawn", async (away, drawn) => {
+    const edge = pastListEdge(away);
+    try {
+      await renderPage(
+        <div style={{ overflowY: "auto" }}>
+          <DeckView
+            deck={{
+              w: 1280,
+              h: 720,
+              slides: [
+                {
+                  elements: [
+                    { type: "text", x: 80, y: 80, w: 800, h: 120, role: "title", text: [{ runs: [{ text: "Acme" }] }] },
+                  ],
+                },
+              ],
+              media: {},
+            }}
+          />
+        </div>,
+        { api: createFakeApi(seedState()), org: true },
+      );
+      expect(screen().queryAllByText("Acme")).toHaveLength(drawn);
+    } finally {
+      edge.undo();
+    }
   });
 });

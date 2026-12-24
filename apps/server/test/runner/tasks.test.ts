@@ -12,7 +12,7 @@ import {
   TASKS_PROTOCOL,
 } from "@agenteschat/adapters/machine-protocol";
 import { ACCOUNT_MISSING_MESSAGE, ACCOUNT_SIGNED_OUT, ACCOUNT_TRANSCRIPT_DAYS } from "../../runner/accounts";
-import { cpuBusyNow, pressureLevelBytes } from "../../runner/desktop-session";
+import { type CpuMark, cpuBusySince, pressureLevelBytes } from "../../runner/desktop-session";
 import { handleRequest } from "../../runner/handlers";
 import { agentWorkspace } from "../../runner/paths";
 import {
@@ -129,7 +129,9 @@ test("executor commands: Claude Code with stream-json and its session; prompts n
   expect(executorCommand("claude", { session: "s-1234567890", resume: true })).toContain("--resume s-1234567890");
   expect(executorCommand("shell", { command: " make test " })).toBe("make test");
   // No `--full-auto` any more (removed from Codex): exec is unattended, the sandbox is the limit, no rule lifts it.
-  expect(executorCommand("codex", {})).toBe("codex exec --json --skip-git-repo-check --ignore-rules -");
+  expect(executorCommand("codex", { platform: "linux" })).toBe(
+    "codex exec --json --skip-git-repo-check --ignore-rules -c 'analytics.enabled=false' -",
+  );
   // The copy the runner picked (and reported), by its full path.
   expect(executorCommand("codex", { program: "'/opt/codex app/codex'" })).toStartWith(
     "'/opt/codex app/codex' exec --json",
@@ -687,6 +689,7 @@ test.skipIf(!posix)(
       settingsEnv: { ANTHROPIC_BASE_URL: "https://api.anthropic.com" },
       cleanupDays: ACCOUNT_TRANSCRIPT_DAYS,
       autoMemoryOff: "1",
+      mcpResultFiles: "false",
     });
 
     // One root keeps (protocol 29): the agent's own folder for it, and root's token on descriptor 3 only.
@@ -751,6 +754,7 @@ test.skipIf(!posix)(
       configDir: path.join(cli.own, ".claude"),
       oauthToken: null,
       autoMemoryOff: "1",
+      mcpResultFiles: "false",
     });
     const failed = done(id(43));
     expect(failed?.exitCode).toBe(1);
@@ -799,6 +803,13 @@ test.skipIf(!posix)(
     await tasks.start(AGENT, { taskId: id(51), executor: "codex", prompt: "CURL401", account: FOLDER_ACCOUNT });
     await waitFor(() => Boolean(done(id(51))), 8000);
     expect(done(id(51))?.result).toBe("curl said 401 Unauthorized");
+
+    // ChatGPT refusing the sign-in itself, though Codex has one, is.
+    await tasks.start(AGENT, { taskId: id(53), executor: "codex", prompt: "ROUTING_401", account: FOLDER_ACCOUNT });
+    await waitFor(() => Boolean(done(id(53))), 8000);
+    expect(done(id(53))?.result).toStartWith(
+      "Codex couldn't sign in with this agent's ChatGPT account on this computer, so the task stopped",
+    );
   },
   20_000,
 );
@@ -1047,12 +1058,15 @@ test.skipIf(!posix)(
       free = 0.4 * GIB;
       expect(await errorCode(() => sleep(7))).toBe("no_slot");
 
-      // A processor near full holds the next one, unless pushing harder.
+      // A busy processor holds nothing and closes nothing: it is only told.
       tasks.setLimits({ pushHarder: false });
       free = 10 * GIB;
       cpuBusy = true;
-      expect(await errorCode(() => sleep(8))).toBe("no_slot");
-      await run(9, { pushHarder: true });
+      closed = 0;
+      await run(9);
+      expect(closed).toBe(0);
+      expect(tasks.room()).toMatchObject({ cpuBusy: true });
+      expect(tasks.room()?.more).toBeGreaterThan(0);
 
       // Memory it can't read (an old setup): the count decides again.
       free = null;
@@ -1066,12 +1080,26 @@ test.skipIf(!posix)(
   20_000,
 );
 
-test("free memory on a Mac is its memory-pressure level, not os.freemem(); a full processor is a minute's load", () => {
+test("free memory on a Mac is its memory-pressure level, not os.freemem()", () => {
   expect(pressureLevelBytes("42\n", 16 * GIB)).toBe(0.42 * 16 * GIB);
   expect(pressureLevelBytes("0", 16 * GIB)).toBe(0);
   for (const bad of ["", "abc", "101", "-1", "4.5"]) expect(pressureLevelBytes(bad, 16 * GIB)).toBeNull();
-  expect(cpuBusyNow(7.3, 8)).toBe(true);
-  expect(cpuBusyNow(7.1, 8)).toBe(false);
+});
+
+test("a busy processor is its CPU time over the last minute: disk wait is not busy, steal is", () => {
+  // user nice system idle iowait irq softirq steal
+  const stat = (user: number, idle: number, iowait: number, steal = 0) =>
+    `cpu  ${user} 0 0 ${idle} ${iowait} 0 0 ${steal} 0 0\ncpu0 1 2 3\n`;
+  const marks: CpuMark[] = [];
+  expect(cpuBusySince(marks, stat(100, 1000, 0), 0)).toBe(false);
+  // Waiting on a slow disk (the load average reads full): 15% busy, 45% disk wait.
+  expect(cpuBusySince(marks, stat(1600, 5000, 4500), 60_000)).toBe(false);
+  // 95% busy over the minute since: user time and steal.
+  expect(cpuBusySince(marks, stat(1600 + 7000, 5000 + 500, 4500, 2500), 120_000)).toBe(true);
+  expect(marks.length).toBeLessThanOrEqual(3);
+  // A window of a few ticks reads nothing.
+  expect(cpuBusySince([{ at: 0, busy: 0, total: 10 }], stat(100, 0, 0), 5_000)).toBe(false);
+  expect(cpuBusySince([], "", 0)).toBe(false);
 });
 
 test("the room is told at once when the computer fills or frees up, its numbers alone only every few minutes", () => {

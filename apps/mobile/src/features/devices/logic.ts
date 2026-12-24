@@ -7,15 +7,10 @@ import type {
   MachineTool,
   PhoneDevice,
 } from "@agenteschat/client";
-import {
-  LEGACY_MOVE,
-  maintenanceLine,
-  maintenanceOf,
-  maintenanceShort,
-} from "@agenteschat/client/lib/computer-maintenance";
+import { maintenanceLine, maintenanceShort } from "@agenteschat/client/lib/computer-maintenance";
 import { offlineCauseText } from "@agenteschat/client/lib/devices";
 import { clockAt, firstName, namesText } from "@agenteschat/client/lib/format";
-import { computerKind, toolWords } from "@agenteschat/client/lib/machines";
+import { computerKind, computerShape, toolWords } from "@agenteschat/client/lib/machines";
 import type { TFunction } from "i18next";
 import type { ComputerState, PortraitKind } from "@/computer/cells";
 import type { IconName } from "@/ui";
@@ -43,6 +38,7 @@ export interface StatusView {
  * since a phone with no driver needs its maker's on Windows and udev rules on Linux.
  */
 export function reasonText(t: TFunction, reason: string | null | undefined, os?: string | null): string {
+  if (reason === "work_failed") return t("devices.reason.work_failed");
   const other = t("mobile.devices.reason.other");
   const key = reason === "no_driver" && os && computerKind(os) === "linux" ? "no_driverLinux" : reason;
   return key ? t(`mobile.devices.reason.${key}`, { defaultValue: other }) : other;
@@ -90,8 +86,7 @@ export function statusView(
         s.until ? t("mobile.devices.status.until", { time: when.time(s.until) }) : null,
       );
     case "moving": {
-      const m = maintenanceOf(s) ?? LEGACY_MOVE;
-      return view(maintenanceShort(t, m), "spin", maintenanceLine(t, m));
+      return view(maintenanceShort(t, s.maintenance), "spin", maintenanceLine(t, s.maintenance));
     }
     case "offline":
       return view(
@@ -99,11 +94,13 @@ export function statusView(
         null,
         s.withHost && hostName
           ? t("mobile.devices.status.withHost", { host: hostName })
-          : s.cause && s.lastSeenAt
-            ? offlineCauseText(t, s.cause, clockAt(when.locale ?? "en", s.lastSeenAt), "detail")
-            : s.lastSeenAt
-              ? t("mobile.devices.status.seen", { when: when.short(s.lastSeenAt) })
-              : null,
+          : s.elsewhere
+            ? t("devices.detail.offlineElsewhere")
+            : s.cause && s.lastSeenAt
+              ? offlineCauseText(t, s.cause, clockAt(when.locale ?? "en", s.lastSeenAt), "detail")
+              : s.lastSeenAt
+                ? t("mobile.devices.status.seen", { when: when.short(s.lastSeenAt) })
+                : null,
       );
     case "unsupported":
       return view(t("mobile.devices.status.unsupported"), "x", reasonText(t, s.reason));
@@ -113,12 +110,12 @@ export function statusView(
 /** Ready to take work (ready, in use by someone, or running tasks). */
 export const isUp = (s: DeviceStatus) => s.kind === "ready" || s.kind === "in_use" || s.kind === "busy";
 
-export function computerPortrait(d: Pick<ComputerDevice, "os" | "status">): {
+export function computerPortrait(d: Pick<ComputerDevice, "os" | "model" | "formFactor" | "status">): {
   kind: PortraitKind;
   state: ComputerState;
 } {
   const state = d.status.kind === "offline" ? "offline" : d.status.kind === "paused" ? "paused" : "online";
-  return { kind: computerKind(d.os), state };
+  return { kind: computerShape(d), state };
 }
 
 /** A phone that waits on someone, or can't be used, is drawn dimmed. */
@@ -137,17 +134,6 @@ export function phoneFacts(t: TFunction, p: Pick<PhoneDevice, "platform" | "osVe
   return [os, hostName ? t("mobile.devices.onHost", { host: hostName }) : null].filter(Boolean).join(" · ");
 }
 
-/** "macOS · 10 CPUs · 32 GB". */
-export function computerFacts(t: TFunction, d: Pick<ComputerDevice, "os" | "cpus" | "memoryGb">) {
-  return [
-    t(`machines.os.${osOf(d.os)}`),
-    d.cpus ? t("mobile.devices.cpus", { count: d.cpus }) : null,
-    d.memoryGb ? t("mobile.devices.memory", { gb: Math.round(d.memoryGb) }) : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
 /** A join request's facts: "Linux · 203.0.113.7 · Lisbon". */
 /** A computer asking to join (named by what the list holds: the shared type's name changes). */
 export type DeviceJoin = DevicesList["requests"][number];
@@ -156,9 +142,9 @@ export const joinFacts = (t: TFunction, r: Pick<DeviceJoin, "os" | "ip" | "locat
   [t(`machines.os.${osOf(r.os)}`), r.ip, r.location].filter(Boolean).join(" · ");
 
 /** "Conectar um dispositivo"'s `?kind=`: another computer through its app, or a one-line link for a server or one. */
-export type ConnectKind = "app" | "server" | "computer";
+export type ConnectKind = "app" | "server" | "computer" | "browser";
 export const connectKindOf = (kind: string | undefined): ConnectKind | null =>
-  kind === "app" || kind === "server" || kind === "computer" ? kind : null;
+  kind === "app" || kind === "server" || kind === "computer" || kind === "browser" ? kind : null;
 
 /** Who may point their agents at a device, said short: "Only me", "Only Sam", "Everyone", "Rui and Mobile team". */
 export function audienceText(
@@ -367,9 +353,15 @@ export interface DeviceWaitInfo {
   device: string;
   host: string | null;
   reason: string | null;
+  /** With `permission`: the OS permission (`devices.permission.names`). */
+  detail: string | null;
   lastSeenAt: string | null;
   /** It came back, or the wait ended: the card is a decided pill. */
   over: boolean;
+  /** The device's owner, whom the agent works for, and with `asked` the request its owner answers on the card. */
+  ownerUserId: string | null;
+  requesterUserId: string | null;
+  requestId: string | null;
 }
 
 export function deviceWaitOf(meta: Record<string, unknown> | null | undefined): DeviceWaitInfo | null {
@@ -383,7 +375,11 @@ export function deviceWaitOf(meta: Record<string, unknown> | null | undefined): 
     device: str(w.deviceName) ?? str(w.device) ?? "",
     host: str(w.hostName) ?? str(w.host),
     reason: str(w.reason) ?? str(w.code),
+    detail: str(w.detail),
     lastSeenAt: str(w.lastSeenAt),
     over: state !== null && state !== "waiting",
+    ownerUserId: str((w.device as Record<string, unknown> | undefined)?.ownerUserId),
+    requesterUserId: str(w.requesterUserId),
+    requestId: str(w.requestId),
   };
 }

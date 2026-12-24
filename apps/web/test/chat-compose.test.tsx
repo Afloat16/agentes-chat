@@ -6,8 +6,10 @@ setupDom();
 import { localMeta, quoteExcerpt, replyOf } from "@agenteschat/client/lib/reply";
 import { installTitleTips, TITLE_TIP_ID, TITLE_TIP_OPEN_MS } from "@agenteschat/ui";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { objectUrls } from "@/components/artifacts/FileView";
-import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { queryVisible } from "@/lib/activity-dom";
+import { forgetComposerFiles } from "@/lib/composer-files";
+import { objectUrls } from "@/lib/object-urls";
+import { ADA_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState, withChatPrefs } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => {
@@ -45,9 +47,9 @@ const rowOf = (box: HTMLElement) =>
   );
 
 describe("composer row and formatting", () => {
-  test("a channel, a thread and a DM: attach, emoji, the text and send, and no formatting bar at rest", async () => {
+  test("a channel, a thread and a DM: the +, the text and send, and no formatting bar at rest", async () => {
     await open();
-    expect(rowOf(composer())).toEqual(["Anexar arquivo", "Emojis, GIFs e figurinhas", "Mensagem para #eng", "Enviar"]);
+    expect(rowOf(composer())).toEqual(["Adicionar", "Mensagem para #eng", "Enviar"]);
     expect(screen().queryByRole("toolbar", { name: "Formatação" })).toBeNull();
     // A draft that calls an agent grows no chip over the text: the @ picker and the sent message say who.
     await act(async () => fireEvent.change(composer(), { target: { value: "@ada olha isso" } }));
@@ -57,15 +59,39 @@ describe("composer row and formatting", () => {
     await act(async () => fireEvent.click(within(bar).getByRole("button", { name: "Responder" })));
     await settle(6);
     const reply = screen().getByRole("combobox", { name: "Responder na thread" });
-    expect(rowOf(reply)).toEqual(["Anexar arquivo", "Emojis, GIFs e figurinhas", "Responder na thread", "Enviar"]);
+    expect(rowOf(reply)).toEqual(["Adicionar", "Responder na thread", "Enviar"]);
     cleanup();
     await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, { api: createFakeApi(seedState()) });
     await settle(8);
     const dm = screen().getByRole("combobox", { name: "Mensagem para Ada" });
-    expect(rowOf(dm)).toEqual(["Anexar arquivo", "Emojis, GIFs e figurinhas", "Mensagem para Ada", "Enviar"]);
+    expect(rowOf(dm)).toEqual(["Adicionar", "Mensagem para Ada", "Enviar"]);
     // No chip for the DM's agent: the header and the placeholder already say who.
     expect(dm.closest(".ac-composer")?.querySelector(".ac-composer__pills")).toBeNull();
     expect(screen().queryByRole("toolbar", { name: "Formatação" })).toBeNull();
+  });
+
+  test("the + menu: what goes in the message, each item told in a line; calling an agent opens the list", async () => {
+    await renderApp(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, { api: createFakeApi(seedState()) });
+    await settle(8);
+    const plus = screen().getByRole("button", { name: "Adicionar" });
+    expect(plus.getAttribute("title")).toBe("Anexar, emoji, agente ou comando");
+    plus.focus();
+    await act(async () => {
+      fireEvent.keyDown(plus, { key: "Enter" });
+      fireEvent.keyUp(plus, { key: "Enter" });
+    });
+    await settle(1);
+    const menu = screen().getByRole("menu", { name: "Adicionar" });
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((i) => i.textContent),
+    ).toEqual(["Anexar arquivo", "Emojis, GIFs e figurinhas:", "Mencionar um agente@", "Comandos/"]);
+    await act(async () => fireEvent.click(within(menu).getByRole("menuitem", { name: /Mencionar um agente/ })));
+    await settle(2);
+    const dm = screen().getByRole("combobox", { name: "Mensagem para Ada" }) as HTMLTextAreaElement;
+    expect(dm.value).toBe("@");
+    expect(screen().getByRole("listbox", { name: "Pessoas e agentes" })).toBeTruthy();
   });
 
   test("Negrito wraps the selection in the channel composer; ⌘K makes a link, not the palette", async () => {
@@ -94,6 +120,28 @@ describe("composer row and formatting", () => {
 });
 
 describe("reactions on any message", () => {
+  test("returning to a conversation keeps its request above the composer and its reactions on the right message", async () => {
+    const { state } = await open(withChatPrefs(seedState(), { dockRequests: true }));
+    const visit = async (name: RegExp) => {
+      const nav = screen().getByRole("navigation", { name: "Navegação do workspace" });
+      await act(async () => fireEvent.click(within(nav).getByRole("link", { name })));
+      await settle(4);
+    };
+    const request = () => screen().queryByRole("group", { name: "Pedido de aprovação" });
+    const message = article("o login está devolvendo 401");
+    expect(request()?.closest(".rq-dock")).toBeTruthy();
+    await visit(/general/);
+    expect(request()).toBeNull();
+    await visit(/eng/);
+    expect(article("o login está devolvendo 401")).toBe(message);
+    expect(request()?.closest(".rq-dock")).toBeTruthy();
+    await pickEmoji(within(message).getByRole("button", { name: "Reagir" }), "party popper");
+    expect(state.calls.filter((call) => call.method === "chat.react").map((call) => call.args)).toEqual([
+      [ORG_ID, "m-1", "🎉"],
+    ]);
+    expect(within(message).getByRole("button", { name: "você reagiu com 🎉" })).toBeTruthy();
+  });
+
   test("a person's message: Reagir picks an emoji, the pill shows who, a click takes it back", async () => {
     const { state } = await open();
     const msg = article("o login está devolvendo 401");
@@ -360,7 +408,7 @@ describe("attachments", () => {
     expect(screen().queryByRole("button", { name: "Remover notas.txt" })).toBeNull();
   });
 
-  test("files sit side by side: an image shows its thumbnail, others their size; the thumbnail is freed on remove", async () => {
+  test("files sit side by side: an image shows its thumbnail, others their type and size; the thumbnail is freed on remove", async () => {
     const realCreate = objectUrls.create;
     const realRevoke = objectUrls.revoke;
     const revoked: string[] = [];
@@ -378,16 +426,130 @@ describe("attachments", () => {
       Object.defineProperty(input, "files", { configurable: true, value: files });
       await act(async () => fireEvent.change(input));
       await settle(4);
-      const tiles = document.querySelectorAll(".ac-composer__attachments > .ac-composer__file");
+      const tiles = document.querySelectorAll(".ac-composer__attachments .ac-composer__file");
       expect(tiles).toHaveLength(2);
       expect(tiles[0]?.querySelector("img")?.getAttribute("src")).toBe("blob:local-1");
       expect(tiles[1]?.querySelector("img")).toBeNull();
-      expect(tiles[1]?.textContent).toMatch(/notas\.txt2\s?(byte|B)/);
+      expect(tiles[1]?.textContent).toMatch(/notas\.txt\s*TXT\s·\s2\s?(byte|B)/);
       await act(async () => fireEvent.click(screen().getByRole("button", { name: "Remover foto.png" })));
       expect(revoked).toEqual(["blob:local-1"]);
     } finally {
       objectUrls.create = realCreate;
       objectUrls.revoke = realRevoke;
     }
+  });
+
+  test("the page asks before it closes while a large file goes up, from another conversation too", async () => {
+    const api = createFakeApi(seedState());
+    const upload = api.artifacts.upload;
+    let arrive = () => {};
+    const held = new Promise<void>((done) => {
+      arrive = done;
+    });
+    api.artifacts.upload = async (orgId, file, ...rest) => {
+      await held;
+      return upload(orgId, new File(["x"], file.name, { type: file.type }), ...rest);
+    };
+    const asks = () => {
+      const e = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(6);
+    expect(asks()).toBe(false);
+    const film = new File(["film"], "show.mp4", { type: "video/mp4" });
+    Object.defineProperty(film, "size", { value: 200 * 1024 ** 2 });
+    await act(async () => fireEvent.paste(composer(), { clipboardData: { files: [film] } }));
+    await settle(4);
+    expect(asks()).toBe(true);
+    const other: string = `/org/${ORG_ID}/c/${GENERAL_ID}`;
+    await act(async () => r.router.navigate({ to: other }));
+    await settle(6);
+    expect(asks()).toBe(true);
+    arrive();
+    await settle(4);
+    expect(asks()).toBe(false);
+    act(forgetComposerFiles);
+  });
+
+  test("files wait in their own conversation while another is open, and one still going up lands there", async () => {
+    const realCreate = objectUrls.create;
+    const realRevoke = objectUrls.revoke;
+    const revoked: string[] = [];
+    objectUrls.create = () => "blob:local-1";
+    objectUrls.revoke = (url) => {
+      revoked.push(url);
+    };
+    try {
+      const state = seedState();
+      const api = createFakeApi(state);
+      const upload = api.artifacts.upload;
+      let arrive = () => {};
+      const held = new Promise<void>((done) => {
+        arrive = done;
+      });
+      api.artifacts.upload = async (...args) => {
+        await held;
+        return upload(...args);
+      };
+      const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+      await settle(6);
+      const go = async (id: string, search = {}) => {
+        await act(async () => r.router.navigate({ to: `/org/${ORG_ID}/c/${id}`, search }));
+        await settle(6);
+      };
+      const shot = new File(["png"], "foto.png", { type: "image/png" });
+      await act(async () => fireEvent.paste(composer(), { clipboardData: { files: [shot] } }));
+      await settle(4);
+      const card = () => queryVisible(".ac-composer__file");
+      expect(card()?.dataset.status).toBe("uploading");
+      await go(GENERAL_ID);
+      expect(composer().getAttribute("aria-label")).toBe("Mensagem para #general");
+      expect(card() === null).toBe(true);
+      arrive();
+      await settle(4);
+      expect([card() === null, revoked]).toEqual([true, []]);
+      // A jump to one of its messages opens the conversation again, none of its last state kept.
+      await go(ENG_ID, { m: "m-1" });
+      expect(card()?.dataset.status).toBe("done");
+      expect(card()?.querySelector("img")?.getAttribute("src")).toBe("blob:local-1");
+      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Enviar" })));
+      await settle(4);
+      const post = state.calls.find((c) => c.method === "chat.post");
+      expect(post?.args[1]).toBe(ENG_ID);
+      expect(post?.args[2]).toMatchObject({ attachments: [expect.any(String)] });
+      expect([card() === null, revoked]).toEqual([true, ["blob:local-1"]]);
+    } finally {
+      objectUrls.create = realCreate;
+      objectUrls.revoke = realRevoke;
+    }
+  });
+
+  test("a file that didn't go says so on its card, and goes again from there", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    const upload = api.artifacts.upload;
+    let tries = 0;
+    api.artifacts.upload = (...args) => (++tries === 1 ? Promise.reject(new Error("offline")) : upload(...args));
+    const r = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(6);
+    await act(async () => r.sockets.last().open());
+    await settle(2);
+    const input = document.querySelector('.channel__composer input[type="file"]') as HTMLInputElement;
+    const file = new File(["oi"], "notas.txt", { type: "text/plain" });
+    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    await act(async () => fireEvent.change(input));
+    await settle(4);
+    const card = () => document.querySelector(".ac-composer__file") as HTMLElement;
+    expect(card().dataset.status).toBe("failed");
+    expect(card().textContent).toContain("Não enviado");
+    await act(async () => fireEvent.click(within(card()).getByRole("button", { name: "Tentar de novo" })));
+    await settle(4);
+    expect(tries).toBe(2);
+    expect(state.calls.filter((c) => c.method === "artifacts.upload").map((c) => c.args[1])).toEqual(["notas.txt"]);
+    expect(card().dataset.status).toBe("done");
+    expect(within(card()).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
+    expect(card().textContent).toMatch(/TXT\s·\s2\s?(byte|B)/);
   });
 });

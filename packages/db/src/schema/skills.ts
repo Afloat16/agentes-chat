@@ -84,6 +84,9 @@ export const skills = pgTable(
      * person is behind. Null: the team's. It leaves with them.
      */
     ownerUserId: text().references(() => users.id, { onDelete: "cascade" }),
+    /** The current audience sees the skill and its files from this version on, and only later uses and edits. */
+    scopeVersion: integer().notNull().default(1),
+    scopeChangedAt: timestamp({ withTimezone: true }),
     /** `person` (installed or written by people) or `agent` (promoted from an agent's how-tos, ADR 0120). */
     origin: text().notNull().default("person"),
     /** An agent-made skill's agent: the only one that may change it with `update_skill`. */
@@ -144,6 +147,8 @@ export const skills = pgTable(
       prior?: { edited: boolean; linkBase: { body: string; description: string; at: string } | null };
       /** A change a person asked for in words (`rewriteSkill`): who asked. */
       byUserId?: string;
+      /** A typed change turned a skill from its link into `manual`: undoing it gives back this `source`. */
+      source?: string;
     }>(),
     /**
      * Its name for people ("Weekly sales report"), written by the workspace's summary model when it is installed or

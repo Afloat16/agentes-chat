@@ -12,7 +12,9 @@ import {
   useMessages,
   useSettings,
   useUpdateSettings,
+  useWorkspaceApprovalsLevel,
 } from "@agenteschat/client";
+import { actsAloneLine, sensitiveAsks } from "@agenteschat/client/lib/approvals-level";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { emailName, joinNames } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
@@ -50,6 +52,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SetupAsks, SetupCardView, StepDialog, useDoneSay } from "@/components/AgentSetup";
 import { usePlanHold } from "@/components/ai/plan-hold";
+import { useOpenAppStore } from "@/components/app-store-context";
 import { BillingLinkButton } from "@/components/BillingLinkButton";
 import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
@@ -437,9 +440,11 @@ function AboutYouDialog({
 function AppsDialog({ team, onClose }: { team: Agent[]; onClose: () => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const navigate = useNavigate();
+  // Every other app: the app store, over this dialog.
+  const openStore = useOpenAppStore();
   const catalog = useCatalog();
   const connections = useConnections(org.id);
+  const asks = sensitiveAsks(useWorkspaceApprovalsLevel(org.id));
   const [flow, setFlow] = useState<FlowState | null>(null);
   const connected = new Set((connections.data ?? []).filter((c) => !c.revokedAt).map((c) => c.connector));
   const list = firstRunAppList(catalog.data?.connectors ?? [], connected, team);
@@ -447,22 +452,23 @@ function AppsDialog({ team, onClose }: { team: Agent[]; onClose: () => void }) {
     <>
       <StepDialog
         title={t(modeKey(org, "agentSetup.firstRun.apps.title"))}
-        description={t(modeKey(org, "agentSetup.firstRun.apps.desc"))}
+        description={
+          asks
+            ? t(modeKey(org, "agentSetup.firstRun.apps.desc"))
+            : t("common.joinSentences", {
+                a: t(modeKey(org, "agentSetup.firstRun.apps.read")),
+                b: actsAloneLine(t),
+              })
+        }
         ok={t("common.close")}
         cancel={false}
         busy={false}
         onOk={onClose}
         onClose={onClose}
         note={
-          <button
-            type="button"
-            className="ac-link"
-            onClick={() =>
-              void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "connectors" } })
-            }
-          >
+          <Button variant="link" onClick={() => openStore()}>
             {t("agentSetup.firstRun.apps.all")}
-          </button>
+          </Button>
         }
       >
         <ul className="setup-apps">

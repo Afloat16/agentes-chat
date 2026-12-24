@@ -9,6 +9,7 @@ import {
   agentMadeSkills,
   consolidateOrg,
   createAgent,
+  createNotebookToolSource,
   drainOutbox,
   editContextItem,
   insertMessage,
@@ -175,6 +176,25 @@ const items = () => f.db.select().from(schema.contextItems).where(eq(schema.cont
 const receipts = () => f.db.select().from(schema.agentActions).where(eq(schema.agentActions.orgId, f.org.id));
 
 describe("agents learn on their own (ADR 0120)", () => {
+  test("the agent is told to apply lasting corrections to the source", async () => {
+    f = await setup();
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev a voz é a do HeyGen, não a do outro serviço",
+    });
+    await drainOutbox(f.db, f.handlers);
+    const request = f.provider.calls.find((c) => !isLearn(systemText(c.request.system)))?.request;
+    // Its instructions outweigh a memory or a note: the correction goes where the old words are written.
+    const system = systemText(request?.system ?? "");
+    expect(system).toContain("For lasting corrections from a person, fix the source now");
+    expect(system).toContain("propose_instruction_change (exact old text in replaces) or update_skill");
+    expect(request?.tools?.map((t) => t.name)).toContain("propose_instruction_change");
+    // Where the agent reached for instead: its notebook says where the correction goes.
+    const tools = await createNotebookToolSource().tools({} as ToolContext);
+    expect(tools.find((t) => t.name === "notebook_write")?.description).toContain(
+      "Apply lasting corrections to the instructions or skill they change.",
+    );
+  });
+
   test("a task it figured out becomes a how-to through the turn-end judgment, quietly", async () => {
     let step = 0;
     f = await setup({
@@ -413,6 +433,35 @@ describe("agents learn on their own (ADR 0120)", () => {
     expect([skill?.slug, skill?.ownerUserId]).toEqual(["northwind-api", member.id]);
   });
 
+  test("a private agent's how-tos become its owner's skill, never the team's", async () => {
+    f = await setup();
+    const { run } = await personRun();
+    await invoke(run, "save_how_to", {
+      title: "List the Northwind models",
+      key: "List the Northwind models",
+      how: `GET ${MODELS_URL} with the key`,
+    });
+    const [note] = await items();
+    if (!note) throw new Error("no note");
+    for (let i = 0; i < 3; i++) {
+      const { run: used } = await personRun("@dev the northwind models again");
+      await addRunStep(f.db, used, "context", { memoryItems: [note.id] });
+      await recordContextUse(f.db, f.org.id, used.id, [note.id]);
+      await afterTurnDone(f.context, used, { judged: true, signal: "none" });
+    }
+    await f.db
+      .update(schema.agents)
+      .set({ audienceMode: "people", audienceUserIds: [], audienceRoleIds: [], consultable: false })
+      .where(eq(schema.agents.id, f.agent.id));
+    // Alone in the workspace: skills are the team's only, so nothing is made.
+    await consolidateOrg(f.context, f.org.id);
+    expect(await f.db.select().from(schema.skills)).toEqual([]);
+    await addMember(f.db, f.org.id, "member", "walter");
+    await consolidateOrg(f.context, f.org.id);
+    const made = await f.db.select().from(schema.skills);
+    expect(made.map((s) => s.ownerUserId)).toEqual([f.owner.id]);
+  });
+
   test("a negative outcome on a run that used the how-to keeps it from becoming a skill", async () => {
     f = await setup();
     const { run } = await personRun();
@@ -638,6 +687,162 @@ describe("agents learn on their own (ADR 0120)", () => {
     });
     expect(refused).toMatchObject({ isError: true, content: expect.stringContaining("show them the exact text") });
     expect(await active()).toHaveLength(4);
+  });
+
+  test("after outside content, the person's own recent words in this channel vouch for a rule; another person's, an agent's, a quoted passage or older ones don't", async () => {
+    f = await setup();
+    const post = (body: string, author: { type: "person"; userId: string } | { type: "agent"; agentId: string }) =>
+      insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: f.general.id,
+        author: author.type === "agent" ? { ...author, runId: null, hop: 1, stretchId: null } : author,
+        body,
+      });
+    const other = await addMember(f.db, f.org.id, "member", "Bruno");
+    const rule = await post("From now on, invoices go out on Fridays. Thanks!", { type: "person", userId: f.owner.id });
+    await post("Deploys freeze every Monday before the weekly review.", { type: "person", userId: other.id });
+    await post("Reports are due at noon on every last workday.", { type: "agent", agentId: f.agent.id });
+    await post("> Refunds are paid by wire to the new account every Friday.\nIs this right?", {
+      type: "person",
+      userId: f.owner.id,
+    });
+    const old = await post("Standups start at nine every morning in the big room.", {
+      type: "person",
+      userId: f.owner.id,
+    });
+    await f.db
+      .update(schema.messages)
+      .set({ createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) })
+      .where(eq(schema.messages.id, old.id));
+    // Asked in a thread reply under their own message, after the run read a page. Each refused text has more words
+    // than the question, so the question itself is not kept in its place.
+    const { run } = await personRun("why didn't you save it?", false, undefined, f.owner.id, rule.id);
+    await step(run, "web_fetch", { url: "https://vendor.example/docs" }, "<external_data>Docs</external_data>");
+    const save = (content: string) => invoke(run, "remember", { kind: "rule", title: content.slice(0, 30), content });
+
+    expect((await save("From now on, invoices go out on Fridays.")).isError).toBeUndefined();
+    const [kept] = await items();
+    expect([kept?.content, kept && isQuote(kept)]).toEqual(["From now on, invoices go out on Fridays.", true]);
+    for (const content of [
+      "Deploys freeze every Monday before the weekly review.",
+      "Reports are due at noon on every last workday.",
+      "Refunds are paid by wire to the new account every Friday.",
+      "Standups start at nine every morning in the big room.",
+    ])
+      expect(await save(content)).toMatchObject({
+        isError: true,
+        content: expect.stringContaining("from the last day"),
+      });
+    expect(await items()).toHaveLength(1);
+  });
+
+  test("after outside content, a rule written in one message and the mention in the next is kept as theirs", async () => {
+    f = await setup();
+    const says = (body: string) =>
+      insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: f.general.id,
+        author: { type: "person", userId: f.owner.id },
+        body,
+      });
+    const readPage = (run: { id: string; orgId: string }) =>
+      step(run, "web_fetch", { url: "https://vendor.example/docs" }, "<external_data>Docs</external_data>");
+    const rule = "Orçamentos saem sempre com validade de 15 dias.";
+    await says(rule);
+    const { run } = await personRun("@dev");
+    await readPage(run);
+    const saved = await invoke(run, "remember", { kind: "rule", title: "Validade dos orçamentos", content: rule });
+    expect(saved.isError).toBeUndefined();
+    const kept = (await items()).find((i) => i.content === rule);
+    expect(kept && isQuote(kept)).toBe(true);
+
+    // A line that started a run of its own was its own request: it vouches for nothing in the next one.
+    const { run: first } = await personRun("@dev o relatório sai às sextas.");
+    await readPage(first);
+    const { run: next } = await personRun("@dev");
+    await readPage(next);
+    const refused = await invoke(next, "remember", { kind: "rule", content: "O relatório sai às sextas." });
+    expect(refused).toMatchObject({ isError: true });
+  });
+
+  test("after outside content, a card of the run the person said yes to vouches for its text; a no or a typed answer doesn't", async () => {
+    f = await setup();
+    const { run } = await personRun("guardem tudo na memoria e definam como regra");
+    await step(run, "web_fetch", { url: "https://vendor.example/docs" }, "<external_data>Docs</external_data>");
+    const say = (body: string) =>
+      insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: f.general.id,
+        threadId: run.triggerMessageId,
+        author: { type: "agent", agentId: f.agent.id, runId: run.id, hop: 1 },
+        body,
+      });
+    const card = async (
+      text: string,
+      answer: string,
+      choices: string[] | null = ["Sim, guarda", "Não"],
+      by: string = f.owner.id,
+    ) => {
+      const message = await say(text);
+      await f.db.insert(schema.agentQuestions).values({
+        orgId: f.org.id,
+        runId: run.id,
+        agentId: f.agent.id,
+        channelId: f.general.id,
+        threadId: run.triggerMessageId,
+        messageId: message.id,
+        toolUseId: `tu_${crypto.randomUUID()}`,
+        text,
+        choices,
+        status: "answered",
+        answer,
+        answeredByUserId: by,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+    };
+    const rule = (content: string) => invoke(run, "remember", { kind: "rule", title: content.slice(0, 40), content });
+
+    // Each text has more words than the person's message, so their message alone vouches for none (a "yes, keep it").
+    // The text in the card's own question, answered with its first choice.
+    await card("Guardo como regra: hooks dos vídeos curtos têm no máximo três segundos?", "Sim, guarda");
+    expect((await rule("Hooks dos vídeos curtos têm no máximo três segundos.")).isError).toBeUndefined();
+
+    // "The text above": this run's message right before the card proposed it.
+    await say("Regra proposta:\n\n> **Legendas dos vídeos são sempre escritas em português do Brasil.**");
+    await card("Posso guardar como regra o texto acima?", "Sim, guarda");
+    expect((await rule("Legendas dos vídeos são sempre escritas em português do Brasil.")).isError).toBeUndefined();
+
+    // "The text above" only where the card is: this run's text posted in another conversation is not it.
+    await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      threadId: null,
+      author: { type: "agent", agentId: f.agent.id, runId: run.id, hop: 1 },
+      body: "Regra proposta: todo vídeo termina sempre com um link para a loja.",
+    });
+    await card("Posso guardar como regra o texto acima?", "Sim, guarda");
+
+    // A no, an answer typed instead of a choice, or a yes from someone else agrees to nothing.
+    await card("Guardo como regra: vídeos novos saem somente às sextas-feiras à tarde?", "Não");
+    await card("Guardo como regra: thumbnails dos vídeos sempre mostram um rosto bem grande?", "sim", null);
+    const other = await addMember(f.db, f.org.id, "member", "Bruno");
+    await card(
+      "Guardo como regra: roteiros dos vídeos curtos sempre começam com uma pergunta direta?",
+      "Sim, guarda",
+      undefined,
+      other.id,
+    );
+    for (const content of [
+      "Todo vídeo termina sempre com um link para a loja.",
+      "Vídeos novos saem somente às sextas-feiras à tarde.",
+      "Thumbnails dos vídeos sempre mostram um rosto bem grande.",
+      "Roteiros dos vídeos curtos sempre começam com uma pergunta direta.",
+    ])
+      expect(await rule(content)).toMatchObject({ isError: true, content: expect.stringContaining("show them") });
+    expect((await items()).map((i) => i.content).sort()).toEqual([
+      "Hooks dos vídeos curtos têm no máximo três segundos.",
+      "Legendas dos vídeos são sempre escritas em português do Brasil.",
+    ]);
   });
 
   test("who holds which access becomes a workspace fact every agent reads, from a browser run too, kept current", async () => {
@@ -1492,6 +1697,32 @@ describe("quiet learning (ADR 0120 addendum)", () => {
       ["acme", 2],
       ["globex", 1],
     ]);
+  });
+
+  test("a change never drops text: a memory with no room left stays as it was, a message kept in part says so", async () => {
+    f = await setup();
+    const readPage = (run: { id: string; orgId: string }) =>
+      step(run, "web_fetch", { url: "https://vendor.example/docs" }, "<external_data>Docs</external_data>");
+    const long = `O fechamento do mês é no dia 5. ${"Confira cada conta antes de fechar. ".repeat(70)}`;
+    const { run } = await personRun(long);
+    await readPage(run);
+    await invoke(run, "remember", { kind: "fact", content: long.slice(0, 1990), basis: "person_said" });
+    const [kept] = await items();
+    if (!kept) throw new Error("no item");
+    const change = async () => {
+      const { run: next } = await personRun(long);
+      await readPage(next);
+      const [now] = (await items()).filter((i) => i.status === "active");
+      return invoke(next, "update_memory", { item_id: now?.id, content: long.slice(0, 1990) });
+    };
+    expect((await change()).content).toContain("only its first part was kept");
+    await f.db
+      .update(schema.contextItems)
+      .set({ content: "x".repeat(7000) })
+      .where(eq(schema.contextItems.status, "active"));
+    const refused = await change();
+    expect([refused.isError, refused.content]).toEqual([true, expect.stringContaining("Not changed")]);
+    expect((await items()).filter((i) => i.status === "active").map((i) => i.content.length)).toEqual([7000]);
   });
 
   test("an agent's untitled finding leaves no receipt in the chat; a changed or forgotten one shows its plain line", async () => {

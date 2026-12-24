@@ -1,33 +1,31 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { EndedTask, ManagedTask } from "@agenteschat/client";
 import {
-  causeWords,
   computerRoomText,
-  computersBesides,
-  endedText,
   returnCanceledText,
   returnPlace,
-  shownCauses,
-  taskTitle,
   taskWaitGroups,
   taskWaitGroupText,
+  waitLeadOf,
 } from "@agenteschat/client/lib/task-manager";
 import {
   agentTasksHref,
   agentTasksOf,
+  busyComputers,
   doneTodayOf,
-  endedLatestFirst,
   groupLine,
+  heldRow,
   isHere,
+  requestWords,
   rowState,
   taskHref,
+  taskLine,
+  taskSection,
   taskStateWords,
-  taskSubline,
+  taskStepLines,
   tasksBadge,
+  tasksByState,
 } from "../../src/features/task-manager/logic";
-import { pushedByDefault } from "../main-stack";
 import { translator } from "./fixtures";
 
 const task = (over: Partial<ManagedTask> & { runId: string }): ManagedTask => ({
@@ -84,41 +82,6 @@ describe("a task's row (ADR 0128)", () => {
     expect(said({ status: "waiting_approval" }, new Set(["r1"]))).toBe("Parando…");
   });
 
-  test("under the title: where, who asked and the plan; where is left out when it already is the title", async () => {
-    const t = await translator("pt-BR");
-    const asked = task({
-      runId: "r1",
-      channelKind: "channel",
-      channelName: "produto",
-      label: "Corrigir o link de cancelar",
-      requester: { userId: "me", name: "Bia" },
-      plan: { done: 9, total: 14 },
-    });
-    expect(taskSubline(t, asked, "me", taskTitle(t, asked))).toBe("#produto · Você pediu · 9 de 14 feitos");
-    expect(taskSubline(t, { ...asked, plan: null }, "other", taskTitle(t, asked))).toBe("#produto · Bia pediu");
-    // A DM's task with no label of its own is titled by where it is: said once.
-    const dm = task({ runId: "r2", requester: { userId: "me", name: "Bia" } });
-    expect(taskTitle(t, dm)).toBe("Conversa direta");
-    expect(taskSubline(t, dm, "me", taskTitle(t, dm))).toBe("Você pediu");
-  });
-
-  test("a task agents asked of each other says who asked and what started it; helpers are counted", async () => {
-    const t = await translator("pt-BR");
-    const helper = task({
-      runId: "r3",
-      betweenAgents: true,
-      label: "Vê o log",
-      requester: null,
-      delegation: { agentId: "a1", origin: { kind: "person", userId: "u2", name: "Ana" } },
-    });
-    const name = (id: string) => (id === "a1" ? "Theo" : undefined);
-    expect(taskSubline(t, helper, "me", "Vê o log", name)).toBe(
-      "Conversa entre agentes · a pedido de Theo · começou com Ana",
-    );
-    const boss = task({ runId: "r4", label: "Bugs", requester: null, helpers: 3 });
-    expect(taskSubline(t, boss, "me", "Bugs")).toContain("3 ajudantes");
-  });
-
   test("an agent's row: how its tasks stand, or queued when they only wait their turn", async () => {
     const t = await translator("pt-BR");
     expect(groupLine(t, { working: 1, waiting: 1 })).toEqual({
@@ -133,124 +96,117 @@ describe("a task's row (ADR 0128)", () => {
   });
 });
 
-describe("one line a row", () => {
-  const read = (f: string) => readFileSync(join(import.meta.dir, "../../src/features/task-manager", f), "utf8");
-
-  test("a task's row: its mark under its agent's face, its title and what it is about cut at the end, its time", () => {
-    const screen = read("TaskManagerScreen.tsx");
-    // One Text, one line: the title, then what it is about in quiet type; "…" at the end when it doesn't fit.
-    expect(screen).toMatch(
-      /<Text variant=\{variant\} numberOfLines=\{1\} style=\{styles\.grow\}>\s*\{title\}\s*\{line \? <Text variant="footnote" tone="muted">/,
-    );
-    expect(screen).toContain("<OneLine title={title} line={line} />");
-    // Its state is its mark, in a box as wide as the agent's face above it; the words stay on its screen.
-    expect(screen).toMatch(/<View style=\{styles\.lead\}>\s*<TaskMark state=\{state\} color=\{color\} \/>/);
-    expect(screen).toContain('lead: { width: LEAD, alignItems: "center" }');
-    expect(screen).not.toContain("<StateLine");
-    expect(screen).not.toContain("MediaRow");
-    // Every row opens what says it whole (a task's screen, its agent's tasks, a computer's line): a chevron, never a
-    // stop button squeezing the title.
-    expect(screen).not.toContain("end={stop}");
-    expect(screen).toContain("<Disclosure />");
-    for (const row of ["computer.name", "title"]) expect(screen).toContain(`<OneLine title={${row}}`);
+describe("by how each stands (direction A)", () => {
+  const work = (state: NonNullable<ManagedTask["work"]>["state"], since = "2026-11-02T14:00:00.000Z") => ({
+    state,
+    since,
+    card: null,
   });
 
-  test("what holds the waiting work: its heading, then up to three causes, each one line that opens its way out", () => {
-    const screen = read("TaskManagerScreen.tsx");
-    expect(screen).toContain("const causes = shownCauses(all);");
-    // One block for what holds the work: no today's line, no second Computadores list.
-    expect(screen).toContain(
-      '<SectionHeader title={t("taskManager.capacity.label")} count={causes.length + lined.length} />',
-    );
-    expect(screen).not.toContain("taskManager.capacity.today");
-    expect(screen).not.toContain("taskManager.queue.computers");
-    // A computer with a line is a row of the same block, opening its line.
-    expect(screen).toContain("const lined = computersBesides(computers, causes).filter((m) => m.inLine > 0);");
-    // No screen asks for today's count any more.
-    for (const other of ["TaskManagerScreen.tsx", "TaskScreen.tsx", "AgentTasksScreen.tsx", "AgentTasksButton.tsx"])
-      expect(read(other)).not.toContain("doneToday: true");
-    expect(read("hooks.ts")).toContain("doneToday: options.doneToday ?? false,");
-    expect(screen).toContain('<OneLine title={title} line={line} variant="subhead" />');
-    for (const way of [
-      'router.push("/usage")',
-      'router.push("/settings/devices")',
-      "router.push(taskHref(first.runId))",
-    ])
-      expect(screen).toContain(way);
-    // Nothing waits, nothing shows.
-    expect(screen).toContain("{causes.length + lined.length > 0 ? (");
+  test("sections: waiting on you, at work, later; the server's word first, an older server's by status", () => {
+    const by = tasksByState([
+      task({ runId: "ok", status: "waiting_approval", work: work("you", "2026-11-02T13:42:00.000Z") }),
+      task({ runId: "ask", status: "waiting_input", work: work("you", "2026-11-02T13:57:00.000Z") }),
+      task({ runId: "run", work: work("working", "2026-11-02T13:50:00.000Z") }),
+      task({ runId: "routine", background: true, work: work("working", "2026-11-02T13:58:00.000Z") }),
+      task({ runId: "line", status: "queued", work: work("queued") }),
+      // Someone else's ok: later, never "Esperando você".
+      task({ runId: "theirs", status: "waiting_approval", work: work("approval") }),
+      // Held by its plan: the server sends no work.
+      task({ runId: "plan", status: "waiting_input", held: "plan", work: null }),
+      // An older server: by its status.
+      task({ runId: "old", status: "waiting_approval" }),
+    ]);
+    // Each section's longest standing first.
+    expect(by.you.map((x) => x.runId)).toEqual(["ok", "ask", "old"]);
+    expect(by.working.map((x) => x.runId)).toEqual(["run", "routine"]);
+    expect(by.later.map((x) => x.runId).sort()).toEqual(["line", "plan", "theirs"]);
+    expect(taskSection(task({ runId: "o2", status: "running" }))).toBe("working");
+    expect(taskSection(task({ runId: "o3", status: "queued" }))).toBe("later");
   });
 
-  test("its screen says it whole: the title and what it is about with no limit of lines, the state's words", () => {
-    const page = read("TaskScreen.tsx");
-    expect(page).toMatch(
-      /label=\{title\}\s*labelLines=\{0\}\s*\{\.\.\.\(request \? \{ sub: request, subLines: 0 \} : \{\}\)\}/,
-    );
-    expect(page).toContain("state={<StateLine task={task} state={state} now={now} />}");
-    // 0 lines is as many as the words need, and such a row puts its lead on the first line.
-    const grouped = readFileSync(join(import.meta.dir, "../../src/ui/Grouped.tsx"), "utf8");
-    expect(grouped).toContain("labelLines !== 1 || subLines !== 1");
-  });
-
-  test("an agent's tasks from its DM: one line each too, its computer's line opened from the task's screen", () => {
-    const list = read("AgentTasksScreen.tsx");
-    expect(list).toMatch(/<Text variant="body" numberOfLines=\{1\} style=\{styles\.grow\}>\s*\{title\}/);
-    expect(list).not.toContain("<StateLine");
-    expect(list).not.toContain("openQueue(");
-    expect(read("TaskScreen.tsx")).toContain("onPress={() => openQueue(line)}");
-  });
-
-  test("an agent's tasks stay folded under its row until it is tapped; the row says how long, as its tasks do", () => {
-    const screen = read("TaskManagerScreen.tsx");
-    expect(screen).toContain("useState<ReadonlySet<string>>(() => new Set())");
-    expect(screen).toContain("open={opened.has(g.agentId)}");
-    expect(screen).toContain("open={opened.has(`by:");
-    expect(screen).not.toContain("closed.has(");
-    expect(screen).toContain("taskTime(t, groupLead(group), now)");
-    // A task's time is its clock at work, how long it has waited otherwise: never "82:07:59".
-    expect(read("parts.tsx")).toContain("taskTime(t, task, now)");
-    expect(read("parts.tsx")).not.toContain("taskClock");
-  });
-
-  test("stopping several asks once, in the system's alert: how many and whose, never a card opened in place", () => {
-    const list = read("AgentTasksScreen.tsx");
-    expect(list).toContain("Alert.alert(");
-    expect(list).toContain('text: t("taskManager.confirm.stop", { count: stoppable.length }),');
-    // The in-place confirmation card it replaced is gone.
-    expect(read("parts.tsx")).not.toContain("StopConfirm");
-  });
-
-  test("a list that didn't load says so and offers to try again; a task's screen loads in its rows' shape", () => {
-    expect(read("TaskManagerScreen.tsx")).toContain("<LoadFailed onRetry={() => void tasks.refetch()} />");
-    expect(read("AgentTasksScreen.tsx")).toContain("<LoadFailed onRetry={() => void query.refetch()} />");
-    const page = read("TaskScreen.tsx");
-    expect(page).toContain("<SkeletonList rows={3} />");
-    expect(page).not.toContain("ActivityIndicator");
-    expect(page).toContain("{stopNote ? <GroupedFooter>{stopNote}</GroupedFooter> : null}");
-  });
-});
-
-describe("what ended today", () => {
-  test("how each ended, and who stopped it", async () => {
+  test("the second line: what it asks of you, who asked and what it does, or what holds it", async () => {
     const t = await translator("pt-BR");
-    expect(endedText(t, ended({ runId: "a" }), "me")).toBe("Terminou");
-    expect(endedText(t, ended({ runId: "b", status: "failed" }), "me")).toBe("Não conseguiu");
-    const byMe = ended({ runId: "c", status: "canceled", stoppedBy: { userId: "me", name: "Bia" } });
-    expect(endedText(t, byMe, "me")).toBe("Você parou");
-    const byAna = ended({ runId: "d", status: "canceled", stoppedBy: { userId: "ana", name: "Ana" } });
-    expect(endedText(t, byAna, "me")).toBe("Ana parou");
-    expect(endedText(t, ended({ runId: "e", status: "canceled" }), "me")).toBe("Parada");
-    // The right hand stopped it at my word: its name, never "Você parou".
-    const byLodi = ended({ runId: "f", status: "canceled", stoppedBy: { userId: "me", name: "Bia", agentId: "lodi" } });
-    expect(endedText(t, byLodi, "me", (id) => (id === "lodi" ? "Lodi" : undefined))).toBe("Lodi parou");
+    const line = (x: ManagedTask, okWhat: string | null = null, stopping = NONE) =>
+      taskLine(t, "pt-BR", x, rowState(x, stopping), {
+        meId: "me",
+        agentName: (id) => (id === "a1" ? "Theo" : undefined),
+        now: Date.parse("2026-11-02T14:10:00.000Z"),
+        okWhat,
+      });
+    const ok = task({ runId: "ok", status: "waiting_approval", work: work("you") });
+    expect(line(ok)).toEqual({ text: "Quer seu ok", tone: "you" });
+    expect(line(ok, "Enviar um e-mail").text).toBe("Quer seu ok · Enviar um e-mail");
+    expect(line(task({ runId: "q", status: "waiting_input", work: work("you") }))).toEqual({
+      text: "Fez uma pergunta para você",
+      tone: "you",
+    });
+    // At work: the reader's own says only what it does; anyone else's says who asked first.
+    expect(line(task({ runId: "w1", requester: { userId: "me", name: "Bia" } }))).toEqual({
+      text: "Trabalhando",
+      tone: "working",
+    });
+    expect(line(task({ runId: "w2", requester: { userId: "u2", name: "Bruno Lima" } })).text).toBe(
+      "Bruno Lima pediu · trabalhando",
+    );
+    const handed = task({ runId: "w3", delegation: { agentId: "a1", origin: { kind: "agent" } } });
+    expect(line(handed).text).toBe("Theo pediu · trabalhando");
+    expect(line(task({ runId: "w4", background: true })).text).toBe("Rotina · trabalhando");
+    // Later: faint, in its wait's words; someone else's ok in neutral words.
+    expect(line(task({ runId: "l1", status: "queued", work: work("queued") }))).toEqual({
+      text: "Na fila",
+      tone: "later",
+    });
+    // The work line's own sentence-start words, never a translation with its first letter changed (ADR 0122).
+    expect(line(task({ runId: "l2", status: "waiting_approval", work: work("approval") })).text).toBe(
+      "Aguardando aprovação",
+    );
+    expect(line(ok, null, new Set(["ok"]))).toEqual({ text: "Parando…", tone: "stopping" });
   });
 
-  test("the latest first", () => {
-    const list = [
-      ended({ runId: "old", finishedAt: "2026-11-02T09:00:00.000Z" }),
-      ended({ runId: "new", finishedAt: "2026-11-02T15:00:00.000Z" }),
+  test("a busy computer is said once over what it holds; the request row says who asked and where", async () => {
+    const t = await translator("pt-BR");
+    const line = { machineId: "m1", position: 1, of: 2, people: false, estimatedStartAt: null };
+    const held = task({ runId: "h", status: "waiting_input", held: "computer_busy", line });
+    const computers = [
+      { id: "m1", name: "Computador da equipe", working: 1, inLine: 1 },
+      { id: "m2", name: "Servidor", working: 0, inLine: 3 },
     ];
-    expect(endedLatestFirst(list).map((e) => e.runId)).toEqual(["new", "old"]);
+    expect(busyComputers([held, task({ runId: "x", status: "queued" })], computers).map((m) => m.id)).toEqual(["m1"]);
+    expect(busyComputers([], computers)).toEqual([]);
+    const names = (id: string) => (id === "a1" ? "Theo" : undefined);
+    const asked = task({ runId: "r", channelKind: "channel", channelName: "vendas" });
+    expect(requestWords(t, { ...asked, requester: { userId: "me", name: "Bia" } }, "me", names)).toEqual({
+      who: "Você pediu",
+      where: "#vendas",
+    });
+    expect(requestWords(t, { ...asked, requester: { userId: "u2", name: "Bruno Lima" } }, "me", names).who).toBe(
+      "Bruno Lima pediu",
+    );
+    expect(
+      requestWords(t, { ...asked, delegation: { agentId: "a1", origin: { kind: "agent" } } }, "me", names).who,
+    ).toBe("Theo pediu");
+    // Nobody asked by name: its place alone.
+    const routine = task({ runId: "rt", background: true, routine: { id: "rt1", name: "Resumo do dia" } });
+    expect(requestWords(t, routine, "me", names)).toEqual({ who: "Rotina «Resumo do dia»", where: null });
+  });
+
+  test("its steps: each call when it was made, the last one running while it works", () => {
+    const at = (s: number) => new Date(Date.UTC(2026, 10, 2, 14, 20, s)).toISOString();
+    const data = {
+      run: { createdAt: at(0), finishedAt: null },
+      steps: [
+        { seq: 1, kind: "tool_call", data: { toolUseId: "t1", name: "create_issue", input: {} }, createdAt: at(1) },
+        { seq: 2, kind: "tool_result", data: { toolUseId: "t1", content: "ok" }, createdAt: at(2) },
+        { seq: 3, kind: "tool_call", data: { toolUseId: "t2", name: "list_issues", input: {} }, createdAt: at(3) },
+      ],
+    };
+    expect(taskStepLines(data, true).map((s) => [s.line.key, s.line.state, s.at])).toEqual([
+      ["t1", "done", at(1)],
+      ["t2", "run", at(3)],
+    ]);
+    // Not working (it waits on you, or it ended): the held call stays held.
+    expect(taskStepLines(data, false).map((s) => s.line.state)).toEqual(["done", "stop"]);
   });
 });
 
@@ -282,7 +238,7 @@ describe("an agent's tasks, from its DM's header", () => {
       ["routine", false],
     ]);
     expect(view?.working).toBe(2);
-    expect(view?.waiting).toBe(1);
+    expect(view?.you).toBe(1);
     expect(view?.stoppable).toEqual(["review", "here", "routine"]);
   });
 
@@ -304,13 +260,20 @@ describe("an agent's tasks, from its DM's header", () => {
     expect(view?.rows.filter((r) => r.here).map((r) => r.task.runId)).toEqual(["thread"]);
   });
 
-  test("the header's count: the orbit while some work, the waiting mark otherwise, and who waits when both", () => {
+  test("the header's count: the clock in ink while some work, the waiting mark otherwise, and who waits when both", () => {
     const both = agentTasksOf([here, review], "dev", place, NONE);
     expect(both && tasksBadge(both)).toEqual({ count: 2, mark: "working", waiting: 1, room: 1.9 });
     const waits = agentTasksOf([review], "dev", place, NONE);
     expect(waits && tasksBadge(waits)).toEqual({ count: 1, mark: "ok", waiting: null, room: 1.3 });
     const queued = agentTasksOf([{ ...here, status: "queued" }], "dev", place, NONE);
     expect(queued && tasksBadge(queued).mark).toBe("queued");
+    // Someone else's ok: no amber count and no waiting mark, the clock.
+    const theirs = { ...review, work: { state: "approval" as const, since: "2026-11-02T13:50:00.000Z", card: null } };
+    const others = agentTasksOf([theirs], "dev", place, NONE);
+    expect(others?.you).toBe(0);
+    expect(others && tasksBadge(others)).toEqual({ count: 1, mark: "queued", waiting: null, room: 1.3 });
+    const busy = agentTasksOf([here, theirs], "dev", place, NONE);
+    expect(busy && tasksBadge(busy)).toEqual({ count: 2, mark: "working", waiting: null, room: 1.3 });
   });
 
   test("'Feitas hoje' counts what the agent finished, not what was stopped or failed", () => {
@@ -372,45 +335,34 @@ describe("a computer's line (ADR 0128)", () => {
     expect(words(task({ runId: "r2" })).state).toBe("Trabalhando");
   });
 
+  test("a task's screen has a row to what holds it with nobody to answer: its plan or budget, its computer away", async () => {
+    const t = await translator("pt-BR");
+    const mac = { id: "m1", name: "Mac" };
+    const row = (x: ManagedTask, stopping = NONE) => heldRow(t, x, rowState(x, stopping));
+    const usage = { icon: "chart", label: "Ver uso", href: "/usage" } as const;
+    expect(row(task({ runId: "p", status: "waiting_input", held: "plan", machine: mac }))).toEqual(usage);
+    expect(row(task({ runId: "b", status: "waiting_input", held: "budget" }))).toEqual(usage);
+    expect(row(task({ runId: "o", status: "waiting_input", held: "computer_offline", machine: mac }))).toEqual({
+      icon: "laptop",
+      label: "Abrir o computador",
+      href: "/computer/dev",
+    });
+    // In line: its line's own row (`QueueSheet`), as the web's wait opens it, not a second one.
+    const inLine = task({ runId: "q", status: "waiting_input", held: "computer_busy", machine: mac, line: full });
+    expect(waitLeadOf(inLine)).toEqual({ to: "queue", machineId: "m1" });
+    expect(row(inLine)).toBeNull();
+    // Waiting on a person, working, or asked to stop: nothing holds it but them.
+    expect(row(task({ runId: "a", status: "waiting_input" }))).toBeNull();
+    expect(row(task({ runId: "w" }))).toBeNull();
+    const plan = task({ runId: "s", status: "waiting_input", held: "plan" });
+    expect(row(plan, new Set(["s"]))).toBeNull();
+  });
+
   test("a computer on the task manager: how many wait, or room, and how many run", async () => {
     const t = await translator("pt-BR");
     expect(computerRoomText(t, { working: 3, inLine: 2 })).toBe("2 na fila · 3 trabalhando");
     expect(computerRoomText(t, { working: 1, inLine: 0 })).toBe("Tem espaço · 1 trabalhando");
     expect(computerRoomText(t, { working: 0, inLine: 0 })).toBe("Tem espaço");
-  });
-
-  test("what holds the work, in the rows' words: a plan by its wait's return; a turn in line is no cause", async () => {
-    const t = await translator("pt-BR");
-    const onPlan = (runId: string) =>
-      task({
-        runId,
-        status: "waiting_input",
-        held: "plan",
-        brain: "claude_code",
-        wait: {
-          code: "plan_limit",
-          key: "plan:m1:claude_code:a1",
-          plan: "Claude",
-          model: null,
-          scope: null,
-          percent: null,
-          window: null,
-          resetsAt: new Date(Date.now() + 3 * 3600_000).toISOString(),
-          canContinue: false,
-        },
-      });
-    const inLine = (runId: string) =>
-      task({ runId, status: "waiting_input", held: "computer_busy", line: { ...full, machineId: "m1" } });
-    const computers = [
-      { id: "m1", name: "Computador da equipe", working: 2, inLine: 4 },
-      { id: "m2", name: "Servidor", working: 1, inLine: 0 },
-    ];
-    const causes = shownCauses([onPlan("a"), onPlan("b"), inLine("c")]);
-    const [plan, ...rest] = causes.map((c) => causeWords(t, "pt-BR", c, computers));
-    expect(plan?.name).toBe("Plano do Claude no limite");
-    expect(plan?.fact).toMatch(/^Volta (às|amanhã|\S+ às) .+ · 2 tarefas$/);
-    expect(rest).toEqual([]);
-    expect(computersBesides(computers, causes).map((c) => c.id)).toEqual(["m1", "m2"]);
   });
 });
 
@@ -457,13 +409,6 @@ describe("why a task waits", () => {
   });
 });
 
-describe("navigation", () => {
-  test("the task manager, a task and an agent's tasks are pushed screens, in the stack", () => {
-    for (const route of ["task-manager/index", "task-manager/[runId]", "agent-tasks/[agentId]"])
-      expect({ route, pushed: pushedByDefault(route) }).toEqual({ route, pushed: true });
-  });
-});
-
 describe("returns agents set (Retornos, ADR 0037 addendum)", () => {
   test("where one lands, and how a canceled one ended: by its time, by you, by someone, by the agent", async () => {
     const t = await translator("pt-BR");
@@ -480,33 +425,5 @@ describe("returns agents set (Retornos, ADR 0037 addendum)", () => {
     expect(returnCanceledText(t, { canceledBy: { kind: "agent", agentId: "a1" } }, "u1", "Ada")).toBe(
       "Retorno cancelado por Ada",
     );
-  });
-
-  test("the screen lists them after the routines, one line each; a tap or a long press opens their whole words", () => {
-    const src = readFileSync(join(import.meta.dir, "../../src/features/task-manager/TaskManagerScreen.tsx"), "utf8");
-    const at = (s: string) => src.indexOf(s);
-    const fn = (name: string) => src.slice(at(`function ${name}(`), src.indexOf("\n}\n", at(`function ${name}(`)));
-    expect(at('t("taskManager.sections.returns")')).toBeGreaterThan(at('t("taskManager.sections.background")'));
-    // Note A on the phone: one line, cut at the end; a tap shows it whole where a return has no screen of its own (a
-    // canceled one shows nowhere else: the conversation has no line for it).
-    for (const row of ["ReturnRow", "CanceledReturnRow"]) {
-      const code = fn(row);
-      expect(code).toMatch(/<OneLine title=\{item\.about\}/);
-      expect(code).toContain("onPress={open}");
-      expect(code).toContain("onLongPress={open}");
-      expect(code).toContain("<ReturnSheet");
-      expect(code).not.toContain("router.push(chatHref(item.channelId, item.threadId)}");
-    }
-    // The same sheet on iOS and Android: her words whole, whose and where, when or how it ended, then its actions.
-    expect(src).not.toContain("ActionSheetIOS");
-    const sheet = fn("ReturnSheet");
-    expect(sheet).toContain("title={item.about}");
-    expect(sheet).toMatch(/subtitle=\{`\$\{line\}\\n\$\{when\}`\}/);
-    expect(sheet).toContain('label: t("taskManager.actions.open")');
-    expect(sheet).toMatch(/"canCancel" in item && item\.canCancel[\s\S]*label: t\("followUps\.cancel"\)/);
-    // While it cancels: its spinner, and nothing else to press; done, the sheet closes.
-    expect(sheet).toContain("trailing: <ActivityIndicator");
-    expect(sheet).toContain("disabled: going");
-    expect(sheet).toContain("onSuccess: () => sheet.close()");
   });
 });

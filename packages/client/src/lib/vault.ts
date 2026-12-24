@@ -18,6 +18,18 @@ export const canMoveVaultItem = (item: Pick<VaultItem, "connectionId" | "can">, 
 export const vaultNoAgents = (access: Pick<VaultAccess, "allAgents" | "agentIds">) =>
   !access.allAgents && access.agentIds.length === 0;
 
+/**
+ * Whether a key is one of several with its name where the viewer's own goes first (`keyOrder` in the engine's
+ * `vault/agents.ts`): agents working for them get theirs, whatever the team's holds. `items`: all the viewer sees.
+ */
+export const ownKeyFirst = (item: Pick<VaultItem, "kind" | "keyName">, items: readonly VaultItem[]) => {
+  if (item.kind !== "key" || !item.keyName) return false;
+  const named = items.filter(
+    (i) => i.keyName === item.keyName && i.hasSecret && !i.missing && !vaultNoAgents(i.access),
+  );
+  return named.some((i) => i.scope === "personal") && named.some((i) => i.scope === "team");
+};
+
 /** A key's variable name, as the computer takes it (`SECRET_NAME` in `packages/adapters/src/secret-box.ts`). */
 export const VAULT_KEY_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 

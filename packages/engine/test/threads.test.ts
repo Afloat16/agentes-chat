@@ -16,6 +16,7 @@ import {
   listMessages,
   listThreads,
   moveContextIntoThread,
+  notifyBrowserHandoff,
   openDm,
   postPersonMessage,
   reopenThread,
@@ -313,6 +314,17 @@ test("the list shows threads of the channels you read: private channel members a
   ]);
 });
 
+test("opening a thread under a channel request leaves the agent's work in the channel", async () => {
+  const root = await post(f.owner.id, f.general.id, "@dev check the release");
+  await post(f.owner.id, f.general.id, "Notes about this release", root.id);
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, root.id));
+  expect(run).toMatchObject({ status: "queued", threadRootId: root.id, replyInThread: false });
+  const view = () => getThread(f.db, f.owner.id, f.org.id, root.id);
+  expect(await view()).toMatchObject({ working: false, worker: null, wait: null });
+  expect(await listed(f.owner.id, { tab: "working" })).toEqual([]);
+  expect(await listed(f.owner.id, { agentId: f.agent.id })).toEqual([]);
+});
+
 test("filters: working, agent, mine, words, needs you; pages by cursor", async () => {
   const bia = await addMember(f.db, f.org.id, "member", "bia");
   await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bia.id });
@@ -353,6 +365,50 @@ test("filters: working, agent, mine, words, needs you; pages by cursor", async (
   const done = await getThread(f.db, f.owner.id, f.org.id, alpha.id);
   expect(done.working).toBe(false);
   expect(done.participants).toContainEqual({ type: "agent", id: f.agent.id });
+});
+
+test("an agent's request for help on its screen, its card in the thread, needs whom it asked until someone takes it", async () => {
+  const bia = await addMember(f.db, f.org.id, "member", "bia");
+  await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bia.id });
+  const root = await post(f.owner.id, f.general.id, "@dev renew the domain");
+  await post(bia.id, f.general.id, "following along", root.id);
+  const card = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    threadId: root.id,
+    author: { type: "agent", agentId: f.agent.id, runId: null, hop: 1, stretchId: null },
+    body: "Needs your help in its browser: sign in to the registrar",
+  });
+  const [machine] = await f.db.insert(schema.machines).values({ orgId: f.org.id, name: "Mac" }).returning();
+  if (!machine) throw new Error("no machine");
+  // Nobody in particular asked (several may drive the screen): it goes to whom its inbox item went, never to every
+  // participant.
+  const [handoff] = await f.db
+    .insert(schema.browserHandoffs)
+    .values({
+      id: card.id,
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      machineId: machine.id,
+      kind: "ask",
+      instructions: "sign in to the registrar",
+      requestedForUserId: null,
+      expiresAt: new Date(Date.now() + 3_600_000),
+    })
+    .returning();
+  if (!handoff) throw new Error("no handoff");
+  expect(await listed(f.owner.id, { needsYou: true })).toEqual([]);
+  await notifyBrowserHandoff(f, handoff, { channelId: f.general.id, threadId: root.id }, [f.owner.id]);
+  expect(await listed(f.owner.id, { needsYou: true })).toEqual([root.id]);
+  expect((await getThread(f.db, f.owner.id, f.org.id, root.id)).needsYou).toBe(true);
+  expect(await listed(bia.id, { needsYou: true })).toEqual([]);
+
+  // A person took control: it is no longer waiting.
+  await f.db
+    .update(schema.browserHandoffs)
+    .set({ status: "active", controllerUserId: f.owner.id })
+    .where(eq(schema.browserHandoffs.id, card.id));
+  expect(await listed(f.owner.id, { needsYou: true })).toEqual([]);
 });
 
 test("the run's context reads the thread's range (minus exclusions), not the channel before the root", async () => {

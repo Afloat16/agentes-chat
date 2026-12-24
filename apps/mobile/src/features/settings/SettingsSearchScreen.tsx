@@ -1,4 +1,4 @@
-import { useAuthConfig } from "@agenteschat/client";
+import { useAuthConfig, useLinksShown } from "@agenteschat/client";
 import { showsAbout } from "@agenteschat/client/lib/about";
 import { markTerms, searchTerms } from "@agenteschat/client/lib/search-filters";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -6,13 +6,14 @@ import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
-import { EmptyState, GroupedHeader, GroupedList, GroupedRow, SearchField, useTheme } from "@/ui";
+import { GroupedHeader, GroupedList, GroupedRow, SearchField, useTheme } from "@/ui";
 import { router } from "@/ui/navigation";
 import { useAppIcon } from "../me/app-icon";
 import { useMePickers } from "../me/pickers";
+import { NoResults } from "../shared/FirstUse";
 import { PushedHeader } from "../shared/parts";
 import { usePersonalView } from "./hooks";
-import { type FoundSetting, findSettings, type SettingEntry, settingsIndex } from "./settings-search";
+import { type FoundSetting, findSettings, prepareSettings, type SettingEntry, settingsIndex } from "./settings-search";
 
 /** Between the parts of where a setting lives ("Você › Preferências"). */
 export const PATH_SEPARATOR = " › ";
@@ -23,10 +24,21 @@ export function useFoundSettings(q: string): FoundSetting[] {
   const { org } = useOrg();
   const { others } = usePersonalView();
   const icon = useAppIcon();
-  const about = showsAbout(useAuthConfig().data);
+  const server = useAuthConfig().data;
+  const about = showsAbout(server);
+  const contact = Boolean(server?.supportChat);
+  const feedback = server?.feedback === true;
   const appIcon = icon.supported && icon.icon !== null;
-  const index = useMemo(() => settingsIndex({ org, others, appIcon, about }), [org, others, appIcon, about]);
-  return useMemo(() => findSettings(q, index, (key) => t(key)), [q, index, t]);
+  const links = useLinksShown() === true;
+  const active = Boolean(q.trim());
+  const index = useMemo(
+    () =>
+      active
+        ? prepareSettings(settingsIndex({ org, others, appIcon, about, contact, feedback, links }), (key) => t(key))
+        : [],
+    [active, org, others, appIcon, about, contact, feedback, links, t],
+  );
+  return useMemo(() => findSettings(q, index), [q, index]);
 }
 
 /**
@@ -72,6 +84,7 @@ export function SettingsSearchScreen() {
       <PushedHeader title={t("mobile.settingsSearch.title")} solid={false} grouped />
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
+        automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         contentContainerStyle={[styles.in, { paddingBottom: 24 + insets.bottom }]}
@@ -108,7 +121,11 @@ export function SettingsSearchScreen() {
           ) : null,
         )}
         {q.trim() && found.length === 0 ? (
-          <EmptyState size="inline" title={t("mobile.find.nothing", { q: q.trim() })} />
+          <NoResults
+            title={t("common.noMatch", { q: q.trim() })}
+            label={t("filters.clearSearch")}
+            onPress={() => setQ("")}
+          />
         ) : null}
       </ScrollView>
     </View>

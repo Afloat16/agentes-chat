@@ -2,6 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { ACCOUNTS_PROTOCOL, LOCKED_BRAIN_PROTOCOL, MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import {
+  addRunStep,
+  answerNow,
   type Brain,
   BrainFailure,
   type BrainTurn,
@@ -242,6 +244,48 @@ test("its computer asleep and nothing to stand in: one line says why, the run fa
   expect(usage.filter((u) => u.billedTo !== "plan")).toEqual([]);
 });
 
+test("its computer away for what we do to it and nothing to stand in: the run waits for it, saying so, never 'no AI'", async () => {
+  const { fx, deps, lodi, noStandIn } = await world();
+  await noStandIn();
+  await setAgentBrain(deps, fx.owner.id, fx.org.id, (await lodi()).id, { brain: "claude_code", account: ANAS });
+  const agent = await lodi();
+  let turns = 0;
+  const brain: Brain = {
+    kind: "claude_code",
+    async *run() {
+      turns++;
+      yield { type: "done", text: "nope" };
+    },
+  };
+  const maintenance = {
+    kind: "host_maintenance" as const,
+    since: new Date().toISOString(),
+    eta: new Date(Date.now() + 20 * 60_000).toISOString(),
+    detail: null,
+    away: true,
+  };
+  const handlers = createJobHandlers({
+    ...fx.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: {
+      status: async (id) =>
+        statusOf(id, { online: false, lastSeenAt: new Date(0).toISOString(), moving: true, maintenance }),
+    },
+  });
+  const dm = await openPersonAgentDm(fx.db, fx.org.id, fx.owner.id, agent.id);
+  await postPersonMessage({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, dm.id, { body: "oi" });
+  await drainOutbox(fx.db, handlers);
+  const [run] = await fx.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, agent.id));
+  expect(run?.status).toBe("waiting_input");
+  expect(turns).toBe(0);
+  const posted = await fx.db.select().from(schema.messages).where(eq(schema.messages.channelId, dm.id));
+  expect(posted.filter((m) => m.meta.bodyCode === "no_ai")).toEqual([]);
+  // Its line says the server is under maintenance and when it is back, and that it answers then.
+  const waiting = posted.find((m) => m.meta.bodyCode === "brain_unavailable");
+  expect(waiting?.body).toContain("on a server under maintenance");
+  expect(waiting?.body).toContain("I'll answer when it's back.");
+});
+
 test("its plan's CLI failing and nothing to stand in: its line says what the CLI said", async () => {
   const { fx, deps, lodi, noStandIn } = await world();
   await noStandIn();
@@ -348,7 +392,53 @@ test("its CLI killed at a tool of its own after a bridge call: nothing of the tu
   );
   expect(said.map((m) => m.meta.bodyCode)).toEqual(["no_ai"]);
   expect(said[0]?.meta.noAi).toMatchObject({ reason: "plan_tools" });
+  expect(said[0]?.body).toBe("I stopped: my plan's AI tried to use a tool outside agentes.chat.");
   expect(said.some((m) => m.body.includes("Looking it up"))).toBe(false);
+  const steps = await fx.db
+    .select()
+    .from(schema.agentRunSteps)
+    .where(eq(schema.agentRunSteps.runId, run?.id ?? ""));
+  // What the CLI reached for stays in the run, for whoever looks into the stop.
+  expect(steps.map((s) => s.data)).toContainEqual({
+    reason: "brain_unavailable",
+    code: "tools_not_locked",
+    message: "Codex used a tool of its own",
+  });
+  // Whom it worked for and whose plan it took, for another agent's conversation.
+  expect(steps.map((s) => s.data.thoughtWith).find(Boolean)).toEqual({
+    person: fx.owner.id,
+    brain: "claude_code",
+    account: ANAS,
+  });
+  // The turn was thrown away whole: "Tentar de novo" starts it over though it had looked things up.
+  const card = said[0];
+  if (!card || !run) throw new Error("no card");
+  const answer = () =>
+    answerNow(
+      { db: fx.db, pubsub: fx.pubsub, gateway: fx.gateway, machines: { status: async (id) => statusOf(id) } },
+      fx.owner.id,
+      fx.org.id,
+      card.id,
+    );
+  await addRunStep(fx.db, run, "tool_call", { toolUseId: "l1", name: "web_fetch", input: {}, builtIn: true });
+  await addRunStep(fx.db, run, "tool_call", { toolUseId: "l2", name: "find_tools", input: {}, builtIn: true });
+  // What may have changed something would happen twice.
+  const wrote: [Parameters<typeof addRunStep>[2], Record<string, unknown>][] = [
+    ["message", { messageId: "m1" }],
+    ["approval", { approvalId: "a1" }],
+    ["tool_call", { toolUseId: "w1", name: "create_issue", input: {}, builtIn: true }],
+    ["tool_call", { toolUseId: "w2", name: "list_issues", input: {}, connector: "Linear" }],
+  ];
+  for (const [kind, data] of wrote) {
+    await addRunStep(fx.db, run, kind, data);
+    expect(await answer().catch((e) => e)).toMatchObject({ code: "run.not_restartable" });
+    await fx.db
+      .delete(schema.agentRunSteps)
+      .where(and(eq(schema.agentRunSteps.runId, run.id), eq(schema.agentRunSteps.kind, kind)));
+    if (kind === "tool_call")
+      await addRunStep(fx.db, run, "tool_call", { toolUseId: "l1", name: "web_fetch", input: {}, builtIn: true });
+  }
+  expect((await answer()).runs).toHaveLength(1);
 });
 
 test("its locked turn is never told of a computer's own tools: it has only ours, and no computer", async () => {
@@ -454,7 +544,8 @@ test("its turn goes to the runner as the locked-down chat profile, with no check
     pubsub: { publish: async () => {}, subscribe: () => () => {} } as never,
     agentScope: async () => ({ id: "a", handle: "lodi" }),
     permissions: () => RIGHT_HAND_TURN,
-    personalMcp: () => true,
+    // What `agentOwnMcp` gives the right hand (sandbox.test.ts): its chat turn asks, like any chat turn.
+    ownMcp: async () => ({}),
     prepare: async () => {
       prepared++;
       return { cwd: "repos/acme/app", prompt: "# Your code", start: "" } as never;
@@ -483,12 +574,13 @@ test("its turn goes to the runner as the locked-down chat profile, with no check
   expect(prepared).toBe(0);
   expect(sent[0]).toMatchObject({ op: "brain.turn", permissions: { mode: "chat" }, personalMcp: false, cwd: "" });
   expect(sent[0]).not.toHaveProperty("personWaiting");
+  expect(sent[0]).not.toHaveProperty("inCall");
   sent.length = 0;
   for await (const _ of brain.run(
-    { ...turn, personWaiting: true },
+    { ...turn, personWaiting: true, inCall: true },
     { signal: new AbortController().signal, executeTool: async () => ({ content: "" }) },
   ));
-  expect(sent[0]).toMatchObject({ personWaiting: true });
+  expect(sent[0]).toMatchObject({ personWaiting: true, inCall: true });
   // An older runner reads any mode but `plan` as `work`: nothing is sent to it.
   sent.length = 0;
   hub.status = async (id: string) => statusOf(id, { protocol: LOCKED_BRAIN_PROTOCOL - 1 });

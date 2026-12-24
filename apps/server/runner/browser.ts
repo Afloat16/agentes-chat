@@ -1,21 +1,10 @@
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import type { EventEmitter } from "node:events";
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-} from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { chmod, mkdir, readFile, readlink, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { isStartPage, NEW_TAB_URL, START_FILE } from "@agenteschat/adapters/browser-start";
 import { AGENT_BROWSER_PROFILE } from "@agenteschat/adapters/command-policy";
 import { cgroupCounters } from "@agenteschat/adapters/host-stats";
@@ -31,17 +20,22 @@ import {
   BROWSER_TABS_LISTED,
   BROWSER_VIEW,
   BROWSER_VIEWPORT_SIDE,
+  type BrowserCaptchaApplyRequest,
+  type BrowserCaptchaDescriptor,
   type BrowserHandoffInfo,
   type BrowserInputEvent,
   type BrowserSetup,
   type BrowserStreamMode,
   type BrowserTabs,
   type BrowserViewport,
+  type BrowserWait,
   browserViewportOf,
+  CAPTCHA_DESCRIPTOR_MAX_BYTES,
   CHROME_FAILURES,
-  CHROMIUM_LINUX,
+  CHROME_LINUX_COMMAND,
   chromeExitCause,
   chromeExitText,
+  copiesSelection,
   DESKTOP_SIZE,
   type MachineReplies,
   type MachineRequest,
@@ -49,16 +43,27 @@ import {
   type RunnerBrowserInfo,
   type RunnerFrame,
   SITE_SECRET_TTL_MS,
-  usesChromium,
   type VaultTypeRefusal,
 } from "@agenteschat/adapters/machine-protocol";
+import type { PageLayoutRequest } from "@agenteschat/adapters/page-layout";
 import type { ControlBrowser, ControlBrowserDoing } from "@agenteschat/adapters/runner-control";
-import { SECRET_NAME } from "@agenteschat/adapters/secret-box";
+import { CODE_VALUE, SECRET_NAME } from "@agenteschat/adapters/secret-box";
 import { vaultRuleLabel, vaultRuleMatches } from "@agenteschat/adapters/vault/site";
+import { applyCaptcha, type CaptchaBridge, type CaptchaObservation, detectCaptcha } from "./browser-captcha";
+import { layoutPage, layoutRequestProblem, snapshotPage } from "./browser-layout";
+import { picturePage } from "./browser-picture";
 import type { BrowserPorts } from "./browser-ports";
-import { type CrashedPage, countChromeTraffic, emulationCommands, type TrafficCounter } from "./browser-traffic";
+import {
+  type CrashedPage,
+  countChromeTraffic,
+  emulationCommands,
+  headlessIdentity,
+  type TrafficCounter,
+} from "./browser-traffic";
+import { ChromeInstaller, forgetChromeForTesting } from "./chrome-install";
 import { BROWSER_WM_CLASS } from "./desktop-look";
 import type { DesktopSessions } from "./desktop-session";
+import { egressProxyChromeArgs } from "./egress-relay";
 import { RunnerError } from "./errors";
 import { processStartedAt } from "./exec";
 import {
@@ -79,8 +84,9 @@ import { bootId } from "./lock";
 import { CRASH_WORDS, pageLocale } from "./page-words";
 import { agentFolderName, isInside, ownedSafely } from "./paths";
 import type { Spawn } from "./scope-gate";
-import { prepareStartPage, type StartPageData } from "./start-page";
+import { prepareStartPage, type StartPageData, writeStartPage } from "./start-page";
 import {
+  BROWSER_RESTARTED,
   FIELD_REFUSAL_MARK,
   fieldRefusalOf,
   fieldWant,
@@ -99,6 +105,7 @@ import {
   VaultOpening,
   VaultRefusal,
   vaultFieldScript,
+  vaultFrameScript,
 } from "./vault";
 
 /**
@@ -118,13 +125,15 @@ import {
  * - Chrome: Google Chrome stable, the computer's own install at its standard
  *   path (`findChrome`), never a copy of our own: it updates itself the normal
  *   way (Google's apt repository on Linux, Google's updater on macOS and
- *   Windows), with no version pinned. On Linux on ARM, where Google makes
- *   none, the distribution's Chromium (ADR 0153). Each agent has its own profile, so the
+ *   Windows), with no version pinned. Each agent has its own profile, so the
  *   person's own Chrome profile is never touched, and our Chrome never starts
  *   Google's updater itself (`--disable-updater-scheduler`: macOS blamed our
  *   app for it, "agentes was prevented from modifying apps"), nor clones its
  *   own app at start (`MacAppCodeSignClone`, see `CHROME_ARGS`). A new version on
  *   disk restarts an agent's Chrome on the same page once it is idle (`sweep`).
+ *   A computer with no Chrome (outside system mode) gets Google Chrome from Google's
+ *   own installer (`ChromeInstaller`, ADR 0133 addendum 2026-12-22); never Chrome
+ *   for Testing nor Chromium.
  *   A Chrome that is missing or won't start is told to the agent in plain words
  *   (`CHROME_FAILURES`), and the server reports it. A runner outside system mode
  *   gets `agent-browser` as it starts, once the browser is on (`prepareInBackground`).
@@ -196,8 +205,11 @@ const SWEEP_MS = 60_000;
  * stay on disk and the agent's next browser command starts it again.
  */
 export const BROWSER_RECLAIM_IDLE_MS = 2 * 60_000;
-/** A Chrome that hasn't opened its debugging port by then is given up. */
-const CHROME_START_MS = 20_000;
+/**
+ * A Chrome still running that hasn't opened its debugging port by then is given up. Long: on a computer whose CPU is
+ * all taken Chrome is slow, not broken, and one stopped too early only starts again from nothing.
+ */
+const CHROME_START_MS = 45_000;
 /** A Chrome started for Browser on its desktop whose window hasn't shown by then, once its port opened, is given up. */
 const WINDOW_MS = 20_000;
 /**
@@ -280,6 +292,8 @@ const CAPTURE_LEFTOVER_MS = 60_000;
 const DESKTOP_RETRY_MS = 5 * 60_000;
 /** A new Chrome's first command waits this long at most for its traffic counter to attach. */
 const TRAFFIC_ATTACH_MS = 1000;
+/** While another app is in front of a browser whose tabs are to hide, it is looked at again this often. */
+const FRONT_LOOK_MS = 1000;
 
 /** What the server may ask for: everything else (vault, plugins, chat, dashboard, sessions, installs) is refused. */
 const COMMANDS = new Set([
@@ -335,6 +349,10 @@ const READS = new Set(["snapshot", "get", "is", "screenshot", "pdf", "console", 
  * (the settling after an action, the server's own looks): an answer there would be lost.
  */
 const actsOnPage = (p: Prepared) => !p.tolerate && !READS.has(p.command) && p.command !== "wait";
+/** Commands that only wait or look: they run in the same `agent-browser` process as the one before them (`together`). */
+const FOLLOWERS = new Set(["wait", "eval", "snapshot", "get", "is"]);
+/** Commands that take an `agent-browser` process, or several, of their own. */
+const ALONE = new Set(["close", "mouse", "keyboard", "screenshot", "pdf", "tab"]);
 /** Commands whose argument is a URL to go to. */
 const NAVIGATIONS = new Set(["open", "goto", "navigate", "read"]);
 /** Commands that write files (paths must stay in the agent's folder). */
@@ -418,7 +436,8 @@ const VAULT_PASSWORD = "VAULT_PASSWORD";
 
 /** For the runner's log: `worker 1.2 s, install 28.1 s, launch 1.4 s`. */
 export function browserSetupText(setup: BrowserSetup): string {
-  return Object.entries(setup)
+  const { commands = [], ...waits } = setup;
+  return [...Object.entries(waits), ...commands.map((c) => [c.command, c.ms] as const)]
     .map(([step, ms]) => `${step} ${(ms / 1000).toFixed(1)} s`)
     .join(", ");
 }
@@ -536,15 +555,11 @@ export function isWebPage(url: string): boolean {
   }
 }
 
-/**
- * Where Google Chrome stable installs itself, in the order looked at. On Linux on ARM, where Google makes no Chrome,
- * the distribution's Chromium after it (`CHROMIUM_LINUX`, ADR 0153).
- */
+/** Where Google Chrome stable installs itself, in the order looked at. */
 export function chromeCandidates(
   home: string = os.homedir(),
   platform: string = process.platform,
   env: NodeJS.ProcessEnv = process.env,
-  arch: string = process.arch,
 ): string[] {
   if (platform === "darwin") {
     const app = path.join("Google Chrome.app", "Contents", "MacOS", "Google Chrome");
@@ -555,28 +570,17 @@ export function chromeCandidates(
       .filter((dir): dir is string => !!dir)
       .map((dir) => path.win32.join(dir, "Google", "Chrome", "Application", "chrome.exe"));
   }
-  return usesChromium(platform, arch) ? [GOOGLE_CHROME_LINUX, ...CHROMIUM_LINUX] : [GOOGLE_CHROME_LINUX];
+  return [GOOGLE_CHROME_LINUX];
 }
 
-/** The computer's Google Chrome (Chromium on Linux on ARM), or null when it has none. */
+/** The computer's Google Chrome, or null when it has none. */
 export function findChrome(
   home: string = os.homedir(),
   platform: string = process.platform,
   env: NodeJS.ProcessEnv = process.env,
-  arch: string = process.arch,
 ): string | null {
-  return chromeCandidates(home, platform, env, arch).find((exe) => existsSync(exe)) ?? null;
+  return chromeCandidates(home, platform, env).find((exe) => existsSync(exe)) ?? null;
 }
-
-/** What people call the browser at `exe`: "Chromium" for one of `CHROMIUM_LINUX`, else "Google Chrome". */
-export const chromeName = (exe: string) =>
-  (CHROMIUM_LINUX as readonly string[]).includes(exe) ? "Chromium" : "Google Chrome";
-
-/**
- * Whether the browser at `exe` is a snap (Ubuntu's Chromium), which reads no hidden folder at the top of the home
- * (`~/.agentes-runner` included), so its agents' start pages go in their own folders (`agentStartDir`).
- */
-export const confinedChrome = (exe: string | null) => !!exe?.startsWith("/snap/");
 
 const VERSION = /^\d+\.\d+\.\d+\.\d+$/;
 
@@ -626,7 +630,17 @@ export function chromeVersion(exe: string, platform: string = process.platform):
  * its cookies when Chrome starts again. Measured 2026-10-31 on Chrome for
  * Testing 155: without `--restore-last-session` those cookies were dropped at
  * the next start; with it they stayed, and so did the last session's tabs,
- * which `forgetTabs` removes before each start.
+ * which `forgetTabs` removes before each start. Most agents' computers have no
+ * GPU (virtual machines, servers), and Chrome no longer falls back to its
+ * software renderer (SwiftShader) for WebGL by itself: without
+ * `--enable-unsafe-swiftshader` pages get no WebGL there, and sites that draw
+ * with it fail (a photo editor's filter previews stay blank, then the site shows
+ * its generic error). With a usable GPU Chrome keeps using it, so the flag
+ * changes nothing there. The runner stops a Chrome that doesn't close in time
+ * itself, which Chrome reads at its next start as a crash and asks to restore
+ * its pages in a bubble people watching the agent's screen see: that bubble
+ * stays off (`--hide-crash-restore-bubble`, and a clean exit written in the
+ * profile before each start, `prepareProfile`).
  */
 export const CHROME_ARGS = [
   "--no-first-run",
@@ -638,9 +652,14 @@ export const CHROME_ARGS = [
   "--force-prefers-reduced-motion",
   "--disable-features=SigninPromoOnAvatarPill,MacAppCodeSignClone",
   "--restore-last-session",
+  "--enable-unsafe-swiftshader",
+  "--hide-crash-restore-bubble",
 ];
-/** `--screen-info`: without it a headless page's `screen` is 800x600, smaller than its own window. */
-const HEADLESS_ARGS = ["--headless=new", "--window-size=1280,800", "--screen-info={1280x800}"];
+/**
+ * `--screen-info`: without it a headless page's `screen` is 800x600, smaller than its own window. `--mute-audio`: a
+ * headless Chrome still plays its pages' sound on the computer's speakers, and people watch it in pictures only.
+ */
+const HEADLESS_ARGS = ["--headless=new", "--window-size=1280,800", "--screen-info={1280x800}", "--mute-audio"];
 /**
  * On the agent's desktop: maximized; X11 even when the runner itself runs in a
  * Wayland session. A headed Chrome shows a bar about the automation flag above
@@ -649,7 +668,6 @@ const HEADLESS_ARGS = ["--headless=new", "--window-size=1280,800", "--screen-inf
  * them there.
  */
 const HEADED_ARGS = ["--start-maximized", "--test-type", "--ozone-platform=x11", `--class=${BROWSER_WM_CLASS}`];
-
 /**
  * A normal Chrome user agent for this Chrome's version, as Chrome itself
  * reduces it (major version only, a fixed platform string), for a headless
@@ -669,11 +687,14 @@ export function chromeUserAgent(version: string | null, platform: string = proce
   return `Mozilla/5.0 (${os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
 }
 
+/** A language tag Chrome takes (`pt-BR`, `en`). */
+const LANG_TAG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
+
 /** The computer's language for Chrome (`pt-BR`), or null. */
 function osLang(): string | null {
   try {
     const locale = Intl.DateTimeFormat().resolvedOptions().locale;
-    return /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(locale) ? locale : null;
+    return LANG_TAG.test(locale) ? locale : null;
   } catch {
     return null;
   }
@@ -695,9 +716,8 @@ function secretStoreArgs(platform: string): string[] {
 /**
  * The whole command line for the agent's Chrome (`version`: the one on disk):
  * our flags, headless or headed (on its desktop), its own port (0: Chrome
- * picks), its profile, the page it opens (`startPage`, the agent's own start
- * page file, in place of a blank one), or the tabs it opens again, the first
- * one in front.
+ * picks), its profile, and the page it opens: a blank one, where the agent's
+ * start page is written (`writeStartPage`), or the one it opens again.
  */
 export function chromeLaunchArgs(
   version: string | null,
@@ -705,10 +725,11 @@ export function chromeLaunchArgs(
   platform: string = process.platform,
   lang: string | null = osLang(),
   headed = false,
-  page: string | readonly string[] = "about:blank",
+  page = "about:blank",
   debuggingPort = 0,
-  startPage?: string,
   privateNetwork = false,
+  /** ADR 0237: a borrowing computer's proxy flags (`egressProxyChromeArgs`). */
+  proxy: readonly string[] = [],
 ): string[] {
   const ua = headed ? null : chromeUserAgent(version, platform);
   return [
@@ -719,8 +740,9 @@ export function chromeLaunchArgs(
     `--user-data-dir=${profile}`,
     ...(ua ? [`--user-agent=${ua}`] : []),
     ...(lang ? [`--lang=${lang}`] : []),
-    ...(privateNetwork ? ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] : []),
-    ...(typeof page === "string" ? [startPage && page === "about:blank" ? pathToFileURL(startPage).href : page] : page),
+    ...(privateNetwork && proxy.length === 0 ? ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] : []),
+    ...proxy,
+    page,
   ];
 }
 
@@ -744,19 +766,13 @@ export function chromeEnv(on: ChromeDisplay, base: NodeJS.ProcessEnv = process.e
   return { ...env, DISPLAY: `:${on.display}`, XAUTHORITY: on.xauthority };
 }
 
-/**
- * `on` for a snap's Chromium (`confinedChrome`): it can't read the desktop's Xauthority under the runner's hidden
- * home, so it gets a copy beside the agent's profile (`.agentes/Xauthority`, owner only), made at each start since the
- * desktop writes a new one when it starts again (ADR 0153 §2).
- */
-export function readableDisplay(on: ChromeDisplay, folder: string): ChromeDisplay {
-  const dir = path.join(folder, path.dirname(AGENT_BROWSER_PROFILE));
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const xauthority = path.join(dir, "Xauthority");
-  copyFileSync(on.xauthority, xauthority);
-  chmodSync(xauthority, 0o600);
-  return { ...on, xauthority };
-}
+/** The process whose window is in front on that desktop; null when it can't be told (no xdotool, no window). */
+const frontWindowPid = (on: ChromeDisplay) =>
+  new Promise<number | null>((resolve) =>
+    execFile("xdotool", ["getactivewindow", "getwindowpid"], { env: chromeEnv(on), timeout: 2000 }, (err, out) =>
+      resolve(err ? null : Number(out) || null),
+    ),
+  );
 
 /** The version of Chrome that last ran on `profile` (its `extensions.last_chrome_version`), or null. */
 export function profileChromeVersion(profile: string): string | null {
@@ -786,10 +802,21 @@ const OLD_START_PAGE_ID = "mbgkclemiokgppkieijlfaoehgdjlhbl";
  *   check and its address and card autofill are off (ADR 0144): passwords
  *   reach an agent's pages only through the runner's typing, which checks
  *   where it types, and nothing an agent typed is saved in its profile.
+ * - Downloads go to `downloads` (the agent's `downloads` folder) without
+ *   asking where: the runner attaches to this Chrome, so agent-browser's own
+ *   `--download-path` doesn't reach it, and Chrome's default is the home's.
+ * - Chrome's offer to translate a page is off: its bubble would cover part of
+ *   the page for people watching the agent's screen. The setting does it, and
+ *   `--disable-features=Translate` doesn't (Chrome 159).
+ * - Its last exit reads as clean, so a Chrome the runner had to stop never
+ *   starts with Chrome's "Restore pages?" bubble.
+ * - Its languages (`intl.accept_languages`, what sites read to pick theirs)
+ *   are `lang`'s, when the server names one: the agent's person's, the same for
+ *   every agent of theirs on a computer, never what a profile picked up.
  * A Preferences file that isn't JSON is Chrome's to deal with, and neither is
  * worth failing a start for.
  */
-export function prepareProfile(profile: string) {
+export function prepareProfile(profile: string, downloads?: string, lang?: string) {
   const file = path.join(profile, "Default", "Preferences");
   try {
     const prefs = existsSync(file) ? readJson<unknown>(file) : {};
@@ -799,6 +826,7 @@ export function prepareProfile(profile: string) {
     const ntp = isRecord(prefs.NewTabPage) ? prefs.NewTabPage : {};
     const profilePrefs = isRecord(prefs.profile) ? prefs.profile : {};
     const autofill = isRecord(prefs.autofill) ? prefs.autofill : {};
+    const translate = isRecord(prefs.translate) ? prefs.translate : {};
     const next: Record<string, unknown> = {
       ...prefs,
       browser: { ...browser, custom_chrome_frame: true },
@@ -806,9 +834,24 @@ export function prepareProfile(profile: string) {
       NewTabPage: { ...ntp, FooterVisible: false },
       credentials_enable_service: false,
       credentials_enable_autosignin: false,
-      profile: { ...profilePrefs, password_manager_enabled: false, password_manager_leak_detection: false },
+      profile: {
+        ...profilePrefs,
+        password_manager_enabled: false,
+        password_manager_leak_detection: false,
+        exit_type: "Normal",
+        exited_cleanly: true,
+      },
       autofill: { ...autofill, profile_enabled: false, credit_card_enabled: false },
+      translate: { ...translate, enabled: false },
     };
+    if (lang) {
+      const intl = isRecord(prefs.intl) ? prefs.intl : {};
+      next.intl = { ...intl, accept_languages: acceptLanguages(lang) };
+    }
+    if (downloads) {
+      const download = isRecord(prefs.download) ? prefs.download : {};
+      next.download = { ...download, default_directory: downloads, prompt_for_download: false };
+    }
     const extensions = isRecord(prefs.extensions) ? prefs.extensions : null;
     const overrides = isRecord(extensions?.chrome_url_overrides) ? extensions.chrome_url_overrides : null;
     if (extensions && overrides && Array.isArray(overrides.newtab)) {
@@ -821,6 +864,12 @@ export function prepareProfile(profile: string) {
   } catch {
     // Chrome starts with the settings it has.
   }
+}
+
+/** Chrome's list of languages for `lang` (`pt-BR`): it, its base language, then English, as Chrome writes it. */
+export function acceptLanguages(lang: string) {
+  const base = lang.split("-")[0] ?? lang;
+  return [...new Set([lang, base, "en-US", "en"])].join(",");
 }
 
 /**
@@ -855,6 +904,8 @@ export interface OwnChrome {
   pid: number;
   /** Its debugging port (`agent-browser --cdp`). */
   port: number;
+  /** Unique to this Chrome process: CAPTCHA bindings never survive a replacement on the same port. */
+  boot?: string;
   /** Its browser endpoint on that port (`/devtools/browser/<id>`), which its traffic is counted on. */
   wsPath?: string;
   /** Asks it to quit, then kills it if it lingers. */
@@ -870,7 +921,7 @@ export interface OwnChrome {
  * printed meanwhile) is for the logs; `missing` lists the libraries this
  * computer lacks, when that is why; `profile`: the agent's profile is what
  * didn't open (another Chrome holds it); `why`: for people, how it closed while starting and the way out
- * (`chromeExitCause`).
+ * (`chromeExitCause`); `slow`: it was still running, only not up in time.
  */
 export class ChromeStartError extends Error {
   constructor(
@@ -879,6 +930,7 @@ export class ChromeStartError extends Error {
     readonly missing: string[] = [],
     readonly profile = false,
     readonly why = "",
+    readonly slow = false,
   ) {
     super(message);
     this.name = "ChromeStartError";
@@ -947,6 +999,7 @@ export async function launchChrome(
   start: Spawn = spawn,
   portListeners: (port: number) => number[] | null = listenerUids,
   uid = process.getuid?.(),
+  startMs = CHROME_START_MS,
 ): Promise<OwnChrome> {
   const portFile = path.join(profile, "DevToolsActivePort");
   const fixedPort = Number(args.find((arg) => arg.startsWith("--remote-debugging-port="))?.split("=")[1] ?? 0);
@@ -1008,7 +1061,7 @@ export async function launchChrome(
     }, CHROME_KILL_MS);
     (timer as { unref?: () => void }).unref?.();
   };
-  const deadline = Date.now() + CHROME_START_MS;
+  const deadline = Date.now() + startMs;
   while (Date.now() < deadline) {
     if (gone) {
       // Its last words can arrive after its exit; a process it started may hold the pipe open, so not for long.
@@ -1066,6 +1119,7 @@ export async function launchChrome(
       return {
         pid: child.pid,
         port,
+        boot: randomUUID(),
         kill,
         exited,
         ...(validPath ? { wsPath } : {}),
@@ -1074,10 +1128,16 @@ export async function launchChrome(
     await new Promise((r) => setTimeout(r, 100));
   }
   kill();
-  // Gone before anyone starts another Chrome on this profile (the headless retry of a headed start that hung):
-  // one still running would hold the profile.
+  // Gone before anyone starts another Chrome on this profile: one still running would hold it.
   await exited;
-  throw new ChromeStartError("Chrome didn't open its debugging port in time", output.trim());
+  throw new ChromeStartError(
+    "Chrome didn't open its debugging port in time",
+    output.trim(),
+    [],
+    false,
+    `It was still starting after ${Math.round(startMs / 1000)} seconds: this computer is busy. Try again in a minute.`,
+    true,
+  );
 }
 
 /** Keys pressed and released at once: `press` fills in their codes and text. */
@@ -1133,12 +1193,19 @@ const POINTER_ACTS: Record<string, AgentPointerAct> = {
  * Chrome at scale 1, as it draws on the agent's desktop.
  */
 const TOOLBAR = { y: -24, back: 23, forward: 58, reload: 95, address: 200 } as const;
-/** What the pointer does on the toolbar for each page change: an address is typed, a button clicked. */
+/** What the pointer does on the toolbar for each page change: an address opens, a button is clicked. */
 const TOOLBAR_GOES: Record<string, { at: Exclude<keyof typeof TOOLBAR, "y">; act: AgentPointerAct }> = {
-  ...Object.fromEntries([...NAVIGATIONS].map((c) => [c, { at: "address", act: "type" } as const])),
+  ...Object.fromEntries([...NAVIGATIONS].map((c) => [c, { at: "address", act: "open" } as const])),
   back: { at: "back", act: "click" },
   forward: { at: "forward", act: "click" },
   reload: { at: "reload", act: "click" },
+};
+/** `scroll <way>`'s pointer, for whoever watches. */
+const SCROLL_WAYS: Record<string, AgentPointerAct> = {
+  up: "scroll-up",
+  down: "scroll-down",
+  left: "scroll-left",
+  right: "scroll-right",
 };
 /** Agent commands that may leave a mouse button down when a person's taking control cuts them off. */
 const POINTER_COMMANDS = new Set([...HUMAN_COMMANDS, "mouse", "drag"]);
@@ -1167,6 +1234,20 @@ const STUCK_STEPS: Record<string, string> = {
 };
 /** A deadline that passed (`deadlined`): the server words it for the agent (`runnerFailureText`). */
 const STUCK_CODE = "browser_stuck";
+/**
+ * `agent-browser`'s CLI stops waiting for its daemon after a read timeout (30 s, or a wait's own timeout plus 10 s):
+ * the socket read fails with EAGAIN (os error 11 on Linux, 35 on macOS) or WSAETIMEDOUT (10060 on Windows), checked
+ * in 0.42.0's source. Its daemon is still held by Chrome (a page that hung), and every command after it waits behind
+ * that and fails the same way until that Chrome stops.
+ */
+const DAEMON_HELD = /\(os error (?:11|35|10060)\)|Resource temporarily unavailable|WouldBlock/;
+/** The answer to a command whose browser stopped answering (`DAEMON_HELD`): its Chrome was stopped. */
+const BROWSER_HUNG: BrowserAnswer = {
+  success: false,
+  data: null,
+  error:
+    "The browser stopped answering on that page for 30 seconds or more, so it was closed (its sign-ins stay). That step may or may not have happened. Your next browser command opens it again: open the page again and read it before going on. If the same page hangs again, tell the person it doesn't load in your browser.",
+};
 /** The answer to a command a person's taking control cut short (`stopInput`). */
 const TOOK_OVER: BrowserAnswer = {
   success: false,
@@ -1192,10 +1273,12 @@ const BATCH_STEP_MS = 8;
  * own `click` watches for the dialog, `mouse up` doesn't): the batch outlasts that, to hear why.
  */
 const HELD_PRESS_MS = 33_000;
-/** How long a tab found showing is taken to still be: the commands of one batch share one look. */
-const SHOWN_MS = 1_000;
-/** How long before a tab that couldn't be told, or brought to the front, is looked at again. */
-const SHOWN_RETRY_MS = 30_000;
+/** The answer to an action whose tab closed since the agent last had an answer: the one now in its place isn't what it saw. */
+const tabGone = (url: string | undefined): BrowserAnswer => ({
+  success: false,
+  data: null,
+  error: `The tab you were working in was closed, so this didn't run. Your browser is now on ${url ? tabLabel(url) : "another tab"}: read that page before going on.`,
+});
 /** Commands that need no page showing: they change which tab it is, or only wait. */
 const NO_PAGE = new Set(["tab", "wait", "dialog", "agentes:viewport"]);
 const VIEWPORT = "[window.innerWidth, window.innerHeight]";
@@ -1277,6 +1360,12 @@ export function hitCheckScript(at: Point, box: Box, typing: boolean): string {
  * it. A frame's focus is the frame's own, so it counts.
  */
 const TAKES_TEXT = `(() => { let e = document.activeElement; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; return !!e && (document.designMode === "on" || /^(I?FRAME|OBJECT|EMBED)$/.test(e.tagName) || ${TEXT_FIELD}); })()`;
+
+/**
+ * What the person's copy or cut keys take on the page: the focused field's selected text (never a password field's,
+ * which the page itself won't copy), else the page's selection, through shadow roots and same-origin frames.
+ */
+const SELECTED_TEXT = `(() => { let d = document; let e = d.activeElement; for (;;) { while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; const inner = e && /^I?FRAME$/.test(e.tagName) ? e.contentDocument : null; if (!inner) break; d = inner; e = d.activeElement; } if (e && e.type === "password") return ""; const text = e && typeof e.selectionStart === "number" && typeof e.value === "string" ? e.value.slice(e.selectionStart, e.selectionEnd) : String(d.getSelection() ?? ""); return text.slice(0, ${BROWSER_LIMITS.copiedText}); })()`;
 
 /** Whether the focus is on a field, before keys go out: anywhere else they would be the page's shortcuts. */
 const FOCUSED_FIELD = `(() => { const e = document.activeElement; if (!e || !${TEXT_FIELD}) throw new Error("agentes:not_text"); return true; })()`;
@@ -1378,6 +1467,17 @@ function batchResults(out: BrowserAnswer): unknown[] | null {
 }
 
 const failedStep = (r: unknown) => !isRecord(r) || r.success !== true;
+
+/** One command's result in a batch as the answer it gives on its own. */
+const stepAnswer = (r: unknown): BrowserAnswer =>
+  isRecord(r)
+    ? {
+        success: r.success === true,
+        data: r.result ?? null,
+        ...(typeof r.error === "string" && r.error ? { error: r.error } : {}),
+        ...(typeof r.code === "string" && r.code ? { code: r.code } : {}),
+      }
+    : { success: false, data: null, error: NO_ANSWER };
 
 /** The longest gap a drag keeps between two of its events: a pause longer than this plays shorter. */
 export const DRAG_GAP_MAX_MS = 100;
@@ -1681,7 +1781,7 @@ export interface BrowserManagerOptions {
   /** Sends a frame on the current connection; false when it is down. */
   send: (frame: RunnerFrame) => boolean;
   /** A secret delivered to the agent (ADR 0027), by name, with the one site it was sealed to, or null. */
-  secret: (agent: AgentScope, name: string) => Promise<{ value: string; site: string | null } | null>;
+  secret: (agent: AgentScope, name: string) => Promise<{ value: string; site: string | null; code?: true } | null>;
   /** The Vault's keys and redaction in this process (ADR 0144; default: the process's own, `runnerVault`). */
   vault?: RunnerVault;
   /** System mode: root preguards this UID's fixed CDP and stream listener ports. */
@@ -1706,6 +1806,13 @@ export interface BrowserManagerOptions {
   userHome?: string;
   /** System mode: root installed Chrome, so a missing one is the installer's to fix, not the person's. */
   installedByRoot?: boolean;
+  /**
+   * Installs Google Chrome from Google when the computer has none (default: one, except with `installedByRoot` or a
+   * test's `chrome`); false: none (system mode's root, whose agents' workers serve the browser).
+   */
+  chromeInstall?: ChromeInstaller | false;
+  /** What `info` says changed since it was last read (a Chrome installed or removed, an install failing). */
+  infoChanged?: (info: RunnerBrowserInfo) => void;
   /** Tests: the shared install's folder (default `SYSTEM_BROWSER_DIR`). */
   sharedDir?: string;
   maxSessions?: number;
@@ -1722,6 +1829,11 @@ export interface BrowserManagerOptions {
   connectStream?: (url: string) => StreamSocket;
   /** Tests: opens a tab's own DevTools socket, where a person's input goes (`PageLink`). */
   connectPage?: (url: string) => StreamSocket;
+  /** Tests: supplies CAPTCHA extraction without a live browser. Production uses the private loopback bridge. */
+  captcha?: {
+    detect: typeof detectCaptcha;
+    apply: typeof applyCaptcha;
+  };
   /** Tests: opens a Chrome's browser endpoint (its traffic and its pages that die). */
   connectDevtools?: (url: string) => StreamSocket;
   /**
@@ -1749,7 +1861,10 @@ export interface BrowserManagerOptions {
   windowMs?: number;
   windowDrawMs?: number;
   /** The agents' desktops (ADR 0058 §7; a worker's are root's): without them every Chrome is headless. */
-  desktops?: Pick<DesktopSessions, "ensure" | "status"> & { session(agentId: string): ChromeDisplay | null };
+  desktops?: Pick<DesktopSessions, "ensure" | "status"> &
+    Partial<Pick<DesktopSessions, "inCall">> & { session(agentId: string): ChromeDisplay | null };
+  /** Tests: whose window is in front on a desktop (default: `frontWindowPid`). */
+  frontWindowPid?: typeof frontWindowPid;
   /** Tests: whether a pid left in `chromes.json` is still that Chrome (default: asks the system). */
   isOurChrome?: (pid: number, profile: string) => Promise<boolean>;
   /** Tests: when a process started (default: `processStartedAt`, Windows only). */
@@ -1855,10 +1970,19 @@ interface Session {
   pointerView?: { width: number; height: number };
   /** Where the page's corner was on the agent's desktop then, while its window is there. */
   pointerCorner?: Point;
-  /** Until when the agent's tab needs no look at whether it shows (`foreground`). */
-  shownUntil?: number;
-  /** Its tab was brought to the front and hasn't been seen showing since. */
-  broughtUp?: boolean;
+  /** The Chrome whose tabs are hidden, and the next look while another app is in front (`hideTabs`). */
+  tabsHidden?: OwnChrome;
+  tabsLook?: ReturnType<typeof setTimeout>;
+  /** The tab the agent works in, by target id (`workTab`); unknown until its first look, and after a person's turn. */
+  tab?: string;
+  /** `agent-browser`'s own name for that tab (`t3`), to send it back there at once (`goBack`). */
+  tabName?: { id: string; name: string };
+  /** The tabs open when `tab` was last checked: while they are the same, and none came or went, no other took its place. */
+  tabsSeen?: string;
+  /** What runs now is meant for `tab`: a tab nobody of the agent's opened meanwhile is left at once. */
+  holding?: boolean;
+  /** Which tab opened each one (null: none did), as its Chrome told. */
+  openers: Map<string, string | null>;
   /** Where its `hover` left it. While that is still `pointer` (the same object), a menu it opened is taken to be open. */
   hovered?: Point;
   /**
@@ -1898,6 +2022,8 @@ interface Session {
   outdatedAt?: number;
   /** When a sweep last found someone watching it or a person's turn open on it. */
   heldAt?: number;
+  /** When a secret or a Vault login was last typed in it: no picture of a page from before is kept (`picture`). */
+  secretAt?: number;
   /** The GET guard stopped a request carrying a typed password since the agent last heard (ADR 0144). */
   guardBlocked?: boolean;
   /** Its tabs a tidy never closes, by target id: popups (sign-in windows) and the ones opened in a person's turn. */
@@ -1908,6 +2034,10 @@ interface Session {
   tabsRecorded?: string;
   /** When a sweep last tidied its tabs while it was kept and idle. */
   tidiedAt?: number;
+  /** The agent's start page file, for its new tabs and, unless `reopenedPage`, the tab its Chrome started on. */
+  startPage?: string;
+  /** Its Chrome started on a page to open again. */
+  reopenedPage?: boolean;
 }
 
 /** One Chrome in `chromes.json`. */
@@ -1951,6 +2081,13 @@ type TabsClosing = "all" | "idle" | "none";
 
 /** A tab with nothing in it: the agent's start page, Chrome's new tab, a blank page. */
 const isEmptyTab = (url: string) => url === "about:blank" || isStartPage(url);
+
+/** One of Chrome's tabs, as its debugging endpoint lists it. */
+interface Page {
+  id: string;
+  url: string;
+  title?: unknown;
+}
 
 /** A tab as the agent is told of it: its host, `blank` when empty, else its kind of address (`chrome:`). */
 export function tabLabel(url: string): string {
@@ -2102,6 +2239,10 @@ export class BrowserManager {
   /** Each agent's session while it opens: commands that come meanwhile get the same one (one queue, one Chrome). */
   private readonly opening = new Map<string, Promise<Session>>();
   private failure: { reason: string; code: string; at: number } | null = null;
+  private readonly installer: ChromeInstaller | null;
+  /** The browser `info` last said it runs (`browserShape`), for `noticeInfo`. */
+  private toldShape: string | null = null;
+  private infoTimer: ReturnType<typeof setInterval> | null = null;
   private closed = false;
   /** Every `closeAll` still running; a new session starts only after them. */
   private closing: Promise<void> = Promise.resolve();
@@ -2113,11 +2254,29 @@ export class BrowserManager {
   private readonly pidFile: string;
   /** What each running Chrome sends and receives (protocol 23). */
   private readonly counters = new Map<OwnChrome, TrafficCounter>();
+  /**
+   * The browser contexts and pages of layouts under way (ADR 0276): never the agent's tabs, so its traffic counter
+   * doesn't attach to them and its tab list leaves them out (a hidden page isn't listed anyway, but a Chrome that
+   * ignores `hidden` would list it).
+   */
+  private readonly layoutContexts = new Set<string>();
+  private readonly layoutPages = new Set<string>();
   /** What the counters of Chromes that are gone counted, not taken yet. */
   private trafficLeft = { up: 0, down: 0 };
   /** Writes to the pid file, one at a time. */
   private pidWrites: Promise<unknown> = Promise.resolve();
   private sweepTimer: ReturnType<typeof setInterval> | null = null;
+  /** One-use CAPTCHA widget bindings, scoped by this browser session and its Chrome process. */
+  private readonly captchaBindings = new Map<
+    string,
+    {
+      chrome: { boot: string; port: number; wsPath?: string };
+      observation: import("./browser-captcha").CaptchaObservation;
+      descriptor: BrowserCaptchaDescriptor;
+    }
+  >();
+  /** Tombstones distinguish a consumed binding from a widget id this runner never issued. */
+  private readonly captchaUsed = new Map<string, number>();
 
   constructor(private readonly opts: BrowserManagerOptions) {
     this.now = opts.now ?? Date.now;
@@ -2128,6 +2287,14 @@ export class BrowserManager {
     this.namespace = `agentes-${createHash("sha256").update(opts.home).digest("hex").slice(0, 8)}`;
     this.configFile = path.join(opts.home, "browser", "config.json");
     this.pidFile = path.join(opts.home, "browser", "chromes.json");
+    this.installer =
+      opts.chromeInstall === false
+        ? null
+        : (opts.chromeInstall ??
+          (opts.installedByRoot || opts.chrome
+            ? null
+            : new ChromeInstaller({ log: opts.log, find: () => findChrome(this.userHome), home: this.userHome })));
+    if (!opts.chrome) void forgetChromeForTesting(opts.home);
   }
 
   // ── Readiness ──────────────────────────────────────────────────────────────
@@ -2144,12 +2311,17 @@ export class BrowserManager {
       };
     }
     const exe = this.chrome();
-    const chrome = exe
-      ? { chrome: version ? `${chromeName(exe)} ${version}` : chromeName(exe) }
-      : { chromeMissing: true as const };
+    this.watchInfo();
+    this.toldShape = this.browserShape(exe);
+    // Google Chrome on its way (installed as the runner starts, or by the first command) is the browser already.
+    const coming = !exe && this.installer?.possible && !this.installer.lastFailure();
+    const chrome =
+      exe || coming
+        ? { chrome: exe && version ? `Google Chrome ${version}` : "Google Chrome" }
+        : { chromeMissing: true as const };
     if (recent)
       return { available: false, version: AGENT_BROWSER_VERSION, reason: recent.reason, code: recent.code, ...chrome };
-    return { available: true, version: AGENT_BROWSER_VERSION, ...chrome };
+    return { available: true, version: AGENT_BROWSER_VERSION, captcha: true, ...chrome };
   }
 
   /** The desktop app's sidecar next to the runner, if there is one. */
@@ -2175,6 +2347,38 @@ export class BrowserManager {
   /** The computer's Google Chrome (tests: `opts.chrome`). */
   private chrome(): string | null {
     return this.opts.chrome ? this.opts.chrome() : findChrome(this.userHome);
+  }
+
+  /** What `info` says of the browser, without its version (read at most every few minutes). */
+  private browserShape(exe: string | null = this.chrome()) {
+    return JSON.stringify([exe, this.installer?.lastFailure() ?? null]);
+  }
+
+  /**
+   * Tells `infoChanged` when the browser `info` said changed: a Chrome installed (`findChrome` reads the disk each
+   * time) or removed, its install failing. Cheap: a few paths looked at.
+   */
+  noticeInfo() {
+    if (this.toldShape === null || this.toldShape === this.browserShape()) return;
+    const info = this.info();
+    try {
+      this.opts.infoChanged?.(info);
+    } catch {}
+  }
+
+  /** Once `info` was read (the `hello`), the browser is looked at every minute (`noticeInfo`). */
+  private watchInfo() {
+    if (this.infoTimer || !this.opts.infoChanged) return;
+    this.infoTimer = setInterval(() => this.noticeInfo(), SWEEP_MS);
+    (this.infoTimer as { unref?: () => void }).unref?.();
+  }
+
+  /** No Google Chrome on the computer: installed now from Google, unless that failed a moment ago. */
+  private async installChrome(): Promise<string | null> {
+    if (!this.installer || this.chrome()) return null;
+    const exe = await this.installer.ensure();
+    this.noticeInfo();
+    return exe;
   }
 
   /** The version of Chrome on disk, read again after `VERSION_CHECK_MS` or when `fresh`; null without a Chrome. */
@@ -2276,12 +2480,15 @@ export class BrowserManager {
    * command to try again at once. Never rejects.
    */
   prepareInBackground(): Promise<void> {
-    return this.ensureReady().then(
-      () => undefined,
-      () => {
-        this.failure = null;
-      },
-    );
+    return this.ensureReady()
+      .then(
+        () => undefined,
+        () => {
+          this.failure = null;
+        },
+      )
+      .then(() => this.installChrome())
+      .then(() => undefined);
   }
 
   /** `code`: the reason as the apps word it (`machines.reasons.<code>`); `reason` is its English. */
@@ -2308,7 +2515,7 @@ export class BrowserManager {
     req: ActRequest,
     signal?: AbortSignal,
     actor: AgentScope = agent,
-  ): Promise<BrowserAnswer & { setup?: BrowserSetup; tabs?: BrowserTabs }> {
+  ): Promise<BrowserAnswer & { setup?: BrowserSetup; tabs?: BrowserTabs; offDesktop?: true }> {
     const allowed = allowedDomainsOf(req.allowedDomains);
     const prepared = this.checkCommand(req.command, req.args, req.timeoutSeconds, folder, allowed);
     // A person drives the browser: only their own commands reach it (`whileDriving`), before and after the queue.
@@ -2336,7 +2543,7 @@ export class BrowserManager {
     d: Deadline,
     signal?: AbortSignal,
     actor: AgentScope = agent,
-  ): Promise<BrowserAnswer & { setup?: BrowserSetup; tabs?: BrowserTabs }> {
+  ): Promise<BrowserAnswer & { setup?: BrowserSetup; tabs?: BrowserTabs; offDesktop?: true }> {
     const session = await this.timedSession(agent, folder, setup);
     const desktop = req.desktop === true;
     const queuedAt = this.now();
@@ -2355,19 +2562,22 @@ export class BrowserManager {
       const opening = this.vaultOpening(actor, session);
       if (!person) session.agentRunning = (session.agentRunning ?? 0) + 1;
       try {
-        const done = await this.perform(
-          agent,
-          session,
-          prepared,
-          allowed,
-          req.link,
-          desktop,
-          signal,
-          setup,
-          { actor, opening },
-          call.signal,
+        const [done] = await this.timed(setup, [prepared], () =>
+          this.perform(
+            agent,
+            session,
+            [prepared],
+            allowed,
+            req.link,
+            desktop,
+            signal,
+            setup,
+            { actor, opening },
+            call.signal,
+          ),
         );
-        const told = (acts ? (this.takeCrash(session, true) ?? this.takeBlocked(session)) : null) ?? done;
+        const told =
+          (acts ? (this.takeCrash(session, true) ?? this.takeBlocked(session)) : null) ?? (done as BrowserAnswer);
         d.step = "tabs";
         // A tab command's numbers are the ones the agent was given: nothing closes under them.
         return { ...told, ...(await this.tabsNow(session, prepared.command === "tab" ? "none" : "all")) };
@@ -2379,7 +2589,12 @@ export class BrowserManager {
       session.calls.delete(call);
       if (session.deadline === d) session.deadline = undefined;
     });
-    return { ...answer, ...withSetup(setup), ...(session.viewport ? { emulated: session.viewport } : {}) };
+    return {
+      ...answer,
+      ...withSetup(setup),
+      ...(session.viewport ? { emulated: session.viewport } : {}),
+      ...this.offDesktop(session, desktop),
+    };
   }
 
   /** A person drives this session's browser now: its live view is in control. */
@@ -2490,24 +2705,29 @@ export class BrowserManager {
       const opening = this.vaultOpening(actor, session);
       session.agentRunning = (session.agentRunning ?? 0) + 1;
       try {
-        for (const p of prepared) {
+        while (answers.length < prepared.length) {
           if (signal?.aborted || d.signal.aborted) break;
-          const acts = actsOnPage(p);
+          const group = this.together(prepared.slice(answers.length), allowed);
+          const acts = actsOnPage(group[0] as Prepared);
           if (acts && died()) break;
           if (acts) acted = answers.length;
-          let answer: BrowserAnswer;
+          const at = answers.length;
           try {
-            answer = await this.perform(
-              agent,
-              session,
-              p,
-              allowed,
-              req.link,
-              desktop,
-              signal,
-              setup,
-              { actor, opening },
-              call.signal,
+            answers.push(
+              ...(await this.timed(setup, group, () =>
+                this.perform(
+                  agent,
+                  session,
+                  group,
+                  allowed,
+                  req.link,
+                  desktop,
+                  signal,
+                  setup,
+                  { actor, opening },
+                  call.signal,
+                ),
+              )),
             );
           } catch (err) {
             // Nothing ran yet: refused as a whole (its error code reaches the server).
@@ -2521,10 +2741,10 @@ export class BrowserManager {
             if (acted >= 0) died();
             break;
           }
-          answers.push(answer);
+          const failed = answers.findIndex((a, k) => k >= at && !a.success && !prepared[k]?.tolerate);
           // A person took control: nothing more of it runs, a step that tolerates failing either.
-          if (call.signal.aborted && !answer.success) break;
-          if ((acted >= 0 && (died() || blocked())) || (!answer.success && !p.tolerate)) break;
+          if (call.signal.aborted && !answers.at(-1)?.success) break;
+          if ((acted >= 0 && (died() || blocked())) || failed >= 0) break;
         }
       } finally {
         session.agentRunning = Math.max(0, (session.agentRunning ?? 1) - 1);
@@ -2538,11 +2758,27 @@ export class BrowserManager {
         ...withSetup(setup),
         ...(session.viewport ? { emulated: session.viewport } : {}),
         ...tabs,
+        ...this.offDesktop(session, desktop),
       };
     }).finally(() => {
       session.calls.delete(call);
       if (session.deadline === d) session.deadline = undefined;
     });
+  }
+
+  /**
+   * How many of `list` go to `agent-browser` in one process: its first command, then what only waits and looks, and a
+   * key pressed again and again. Starting a process is most of what a short command costs, on a busy computer several
+   * times over.
+   * ponytail: an agent held to a list of sites runs one at a time, as each command is checked for having left them.
+   */
+  private together<T extends Prepared>(list: T[], allowed: readonly string[]): T[] {
+    const head = list[0] as T;
+    if (allowed.length > 0 || ALONE.has(head.command) || head.command.startsWith("agentes:")) return [head];
+    const end = list.findIndex(
+      (p, i) => i > 0 && !FOLLOWERS.has(p.command) && !(p.command === "press" && head.command === "press"),
+    );
+    return end < 0 ? list : list.slice(0, end);
   }
 
   /**
@@ -2623,9 +2859,22 @@ export class BrowserManager {
   }
 
   /** `setup[step]`: the time since `since`, when it took 10 ms or more. */
-  private mark(setup: BrowserSetup | undefined, step: keyof BrowserSetup, since: number) {
+  private mark(setup: BrowserSetup | undefined, step: BrowserWait, since: number) {
     const ms = Math.round(this.now() - since);
     if (setup && ms >= 10) setup[step] = ms;
+  }
+
+  /** `run`, the commands of `group`, timed in `setup.commands` without the starts it waited on (`mark`). */
+  private async timed<T>(setup: BrowserSetup, group: Prepared[], run: () => Promise<T>): Promise<T> {
+    const waited = () => (setup.desktop ?? 0) + (setup.launch ?? 0);
+    const before = waited();
+    const since = this.now();
+    try {
+      return await run();
+    } finally {
+      const ms = Math.max(0, Math.round(this.now() - since - (waited() - before)));
+      setup.commands = [...(setup.commands ?? []), { command: group.map((p) => p.command).join("+"), ms }];
+    }
   }
 
   /** The agent's session; when it wasn't open, the time getting it ready took (or waiting on that) is `install`. */
@@ -2710,6 +2959,307 @@ export class BrowserManager {
     });
   }
 
+  /**
+   * `browser.layout` (protocol 106, ADR 0276): a screen's markup laid out in a browser context of its own on the
+   * agent's Chrome (`layoutPage`: no network, no cookies, never one of its tabs), within `PAGE_LAYOUT_LIMITS.seconds`.
+   * It runs beside the session's queue, not in it: it never goes through `agent-browser` or touches a tab, so it
+   * doesn't wait behind the agent's long commands, nor they behind it. It waits only for a Chrome that is starting,
+   * and starts one through the queue (as `warm` does, `desktop` alike) when none runs. Only the agent's own Chrome:
+   * a browser profile's, which turns of other agents use, is refused it (`handleProfileBrowser`).
+   */
+  async layout(
+    agent: AgentScope,
+    folder: string,
+    request: unknown,
+    desktop: boolean,
+    signal?: AbortSignal,
+  ): Promise<MachineReplies["browser.layout"]> {
+    const problem = layoutRequestProblem(request);
+    if (problem) throw new RunnerError("bad_request", problem);
+    const session = await this.session(agent, folder);
+    let chrome = session.chrome ?? (await session.chromeStarting?.catch(() => undefined));
+    if (!chrome) chrome = await this.enqueue(session, () => this.ensureOwnChrome(agent, session, desktop, [], false));
+    session.lastUsed = this.now();
+    const layout = await layoutPage({
+      wsUrl: await this.browserEndpoint(chrome, signal),
+      connect: this.opts.connectDevtools ?? ((url) => new WebSocket(url) as unknown as StreamSocket),
+      request: request as PageLayoutRequest,
+      contexts: this.layoutContexts,
+      pages: this.layoutPages,
+      ...(signal ? { signal } : {}),
+    });
+    return { layout };
+  }
+
+  /**
+   * `browser.snapshot` (protocol 106, ADR 0276 §3): the agent's tab as markup, read on that tab's own DevTools socket
+   * (`snapshotPage`), not through `agent-browser`, whose `eval` answers cut long results. Refused like `capture`:
+   * while a person drives the browser, when it isn't open, and when the page left the allowed sites.
+   */
+  async snapshot(
+    agent: AgentScope,
+    folder: string,
+    allowedDomains?: unknown,
+    signal?: AbortSignal,
+  ): Promise<MachineReplies["browser.snapshot"]> {
+    const allowed = allowedDomainsOf(allowedDomains);
+    const driven = this.sessions.get(String(agent.id ?? ""));
+    if (driven && this.driving(driven)) throw new RunnerError("bad_request", PERSON_DRIVING.error ?? "");
+    const session = await this.session(agent, folder);
+    return this.enqueue(session, async () => {
+      if (this.driving(session)) throw new RunnerError("bad_request", PERSON_DRIVING.error ?? "");
+      if (!(await this.browserOpen(session, signal))) {
+        throw new RunnerError("bad_request", "The browser isn't open: open a page first");
+      }
+      if (allowed.length > 0) {
+        const left = await this.leftAllowedSites(session, allowed, signal);
+        if (left) throw new RunnerError("not_allowed", left);
+      }
+      const chrome = session.chrome;
+      const targetId = chrome ? await this.activeTab(session, chrome, signal) : null;
+      if (!chrome || !targetId) throw new RunnerError("bad_request", "The browser has no page open");
+      const snapshot = await snapshotPage({
+        pageUrl: `ws://127.0.0.1:${chrome.port}/devtools/page/${targetId}`,
+        connect: this.opts.connectPage ?? ((url) => new WebSocket(url) as unknown as StreamSocket),
+        ...(signal ? { signal } : {}),
+      });
+      return { snapshot };
+    });
+  }
+
+  /**
+   * `browser.picture` (protocol 108, ADR 0040 §22): the agent's page in small, for its computer's card. It takes a turn
+   * of the agent's queue, and answers null rather than start, wake or disturb anything: no browser open, a person in
+   * control or asked to be, or a page that isn't kept (`picturePage`).
+   */
+  async picture(
+    agent: AgentScope,
+    allowedDomains?: unknown,
+    signal?: AbortSignal,
+  ): Promise<MachineReplies["browser.picture"]["picture"]> {
+    const agentId = String(agent.id ?? "");
+    const allowed = allowedDomainsOf(allowedDomains);
+    const session = this.sessions.get(agentId);
+    const free = () => (session && !this.driving(session) && !this.personsTurn(agentId) ? session.chrome : undefined);
+    if (!session || !free()) return null;
+    return this.enqueue(session, async () => {
+      const chrome = free();
+      const targetId = chrome ? await this.activeTab(session, chrome, signal) : null;
+      if (!chrome || !targetId) return null;
+      const picture = await picturePage({
+        wsUrl: await this.browserEndpoint(chrome, signal),
+        targetId,
+        connect: this.opts.connectDevtools ?? ((url) => new WebSocket(url) as unknown as StreamSocket),
+        allowed: (url) => domainAllowed(url, allowed),
+        ...(session.secretAt === undefined ? {} : { secretAt: session.secretAt }),
+        ...(signal ? { signal } : {}),
+      });
+      // A scaled shot ends what another DevTools session emulates (measured on Chrome 158): its size goes back.
+      if (session.viewport) this.setViewport(session, session.viewport);
+      return free() ? picture : null;
+    });
+  }
+
+  /** `browser.captcha.detect`: no browser is started; the active tab alone supplies a challenge. */
+  async captchaDetect(
+    agent: AgentScope,
+    allowedDomains?: unknown,
+    signal?: AbortSignal,
+    show = false,
+  ): Promise<MachineReplies["browser.captcha.detect"]> {
+    const allowed = allowedDomainsOf(allowedDomains);
+    const agentId = String(agent.id ?? "");
+    const session = this.sessions.get(agentId);
+    if (!session?.chrome?.boot) return { status: "none" };
+    return this.enqueue(session, async () => {
+      const chrome = session.chrome;
+      if (!chrome?.boot || this.driving(session)) return { status: "none" };
+      const targetId = await this.activeTab(session, chrome, signal);
+      if (!targetId) return { status: "none" };
+      const found = await (this.opts.captcha?.detect ?? detectCaptcha)({
+        bridge: this.captchaBridge(chrome),
+        targetId,
+        allowed: (url) => domainAllowed(url, allowed),
+        now: this.now,
+        signal,
+      });
+      if (found.status !== "detected") return found;
+      const widgetId = found.observation.descriptor.widget.id;
+      const descriptor = found.observation.descriptor;
+      if (Buffer.byteLength(JSON.stringify(descriptor)) > CAPTCHA_DESCRIPTOR_MAX_BYTES) {
+        return { status: "unsupported", kind: found.observation.descriptor.kind };
+      }
+      this.captchaBindings.set(`${agentId}:${widgetId}`, {
+        chrome: { boot: chrome.boot, port: chrome.port, ...(chrome.wsPath ? { wsPath: chrome.wsPath } : {}) },
+        observation: { ...found.observation, descriptor, targetId },
+        descriptor,
+      });
+      const { form, shown, corner } = found.observation;
+      if (show && shown) this.captchaShows(session, shown, session.headed ? corner : undefined);
+      return { status: "detected", descriptor, ...(form ? { form } : {}) };
+    });
+  }
+
+  /**
+   * An automatic verification starts on the widget `shown`: whoever watches sees the agent's cursor go to it, outlined
+   * (`solve`), on the page and, with its window's `corner`, on the desktop. Only the apps draw it: the page and the
+   * agent's real pointer are never touched.
+   */
+  private captchaShows(session: Session, { box, view }: NonNullable<CaptchaObservation["shown"]>, corner?: Point) {
+    const { agentId } = session;
+    // On its checkbox, where a person would click: every supported widget draws it at its left.
+    const at = { x: box.x + Math.min(30, box.width / 2), y: box.y + box.height / 2 };
+    this.opts.send({ type: "browser.pointer", agentId, ...at, ...view, act: "solve", box });
+    if (!corner) return;
+    const onScreen = { ...box, x: corner.x + box.x, y: corner.y + box.y };
+    this.opts.send({
+      type: "desktop.pointer",
+      agentId,
+      x: corner.x + at.x,
+      y: corner.y + at.y,
+      ...DESKTOP_SIZE,
+      act: "solve",
+      box: onScreen,
+    });
+  }
+
+  /** `browser.captcha.apply`: one attempt consumes its binding whether it applies, goes stale or is refused. */
+  async captchaApply(
+    agent: AgentScope,
+    request: BrowserCaptchaApplyRequest,
+    signal?: AbortSignal,
+  ): Promise<MachineReplies["browser.captcha.apply"]> {
+    const bad = (reason: NonNullable<MachineReplies["browser.captcha.apply"]["reason"]>) => ({
+      status: "refused" as const,
+      reason,
+    });
+    if (
+      typeof request.attemptId !== "string" ||
+      request.attemptId.length < 1 ||
+      request.attemptId.length > 128 ||
+      typeof request.expectedFingerprint !== "string" ||
+      !/^[a-f0-9]{64}$/.test(request.expectedFingerprint) ||
+      typeof request.widgetId !== "string" ||
+      request.widgetId.length > 64 ||
+      typeof request.token !== "string" ||
+      request.token.length < 1 ||
+      request.token.length > 16_384 ||
+      (request.userAgent !== undefined && (typeof request.userAgent !== "string" || request.userAgent.length > 512)) ||
+      !Number.isSafeInteger(request.expiresAt) ||
+      (request.submit !== undefined &&
+        (!isRecord(request.submit) ||
+          typeof request.submit.formFingerprint !== "string" ||
+          !/^[a-f0-9]{64}$/.test(request.submit.formFingerprint) ||
+          (request.submit.control !== null &&
+            !(Number.isInteger(request.submit.control) && request.submit.control >= 0))))
+    ) {
+      return bad("attempt");
+    }
+    const agentId = String(agent.id ?? "");
+    const session = this.sessions.get(agentId);
+    if (!session) return bad("unavailable");
+    return this.enqueue(session, async () => {
+      for (const [key, at] of this.captchaUsed) if (at <= this.now() - 15 * 60_000) this.captchaUsed.delete(key);
+      for (const [key, kept] of this.captchaBindings) {
+        if (kept.descriptor.widget.expiresAt <= this.now() - 15 * 60_000) this.captchaBindings.delete(key);
+      }
+      const key = `${agentId}:${request.widgetId}`;
+      if (this.captchaUsed.has(key)) return { status: "refused", reason: "duplicate" as const };
+      const binding = this.captchaBindings.get(key);
+      if (!binding) return { status: "refused", reason: "duplicate" as const };
+      this.captchaBindings.delete(key);
+      this.captchaUsed.set(key, this.now());
+      if (binding.descriptor.widget.expiresAt <= this.now() || request.expiresAt <= this.now()) {
+        return { status: "stale", reason: "expired" as const };
+      }
+      if (request.expectedFingerprint !== binding.descriptor.widget.fingerprint) return bad("fingerprint");
+      const chrome = session.chrome;
+      if (!chrome?.boot || chrome.boot !== binding.chrome.boot || chrome.port !== binding.chrome.port) {
+        return { status: "stale", reason: "tab" as const };
+      }
+      if (this.driving(session)) return bad("unavailable");
+      const targetId = await this.activeTab(session, chrome, signal);
+      if (targetId !== binding.observation.targetId) return { status: "stale", reason: "tab" as const };
+      return (this.opts.captcha?.apply ?? applyCaptcha)({
+        bridge: this.captchaBridge(chrome),
+        observation: binding.observation,
+        request,
+        ...(signal ? { signal } : {}),
+        onSent: () => this.opts.send({ type: "browser.captcha.sent", attemptId: request.attemptId }),
+      });
+    });
+  }
+
+  /** Private loopback DevTools only: neither an agent command nor a new browser-wide debugging server. */
+  private captchaBridge(chrome: OwnChrome): CaptchaBridge {
+    return {
+      open: (targetId, signal) => ({
+        wsUrl: `ws://127.0.0.1:${chrome.port}/devtools/page/${targetId}`,
+        connect: this.opts.connectPage ?? ((url) => new WebSocket(url) as unknown as StreamSocket),
+        ...(signal ? { signal } : {}),
+      }),
+    };
+  }
+
+  /** The Chrome's browser endpoint: the one it printed when it started, or the one it lists now. */
+  private async browserEndpoint(chrome: OwnChrome, signal?: AbortSignal): Promise<string> {
+    if (chrome.wsPath) return `ws://127.0.0.1:${chrome.port}${chrome.wsPath}`;
+    const timeout = AbortSignal.timeout(QUICK_TIMEOUT_MS);
+    const listed = await (this.opts.fetch ?? fetch)(`http://127.0.0.1:${chrome.port}/json/version`, {
+      redirect: "error",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    })
+      .then((r) => r.json() as Promise<unknown>)
+      .catch(() => null);
+    const url = isRecord(listed) && typeof listed.webSocketDebuggerUrl === "string" ? listed.webSocketDebuggerUrl : "";
+    const prefix = `ws://127.0.0.1:${chrome.port}/devtools/browser/`;
+    if (!url.startsWith(prefix)) throw new RunnerError("browser_unavailable", "The browser can't be reached");
+    return url;
+  }
+
+  /**
+   * The tab the agent's commands act on: among Chrome's pages (most recently active first, layouts' left out), the
+   * one its live view follows when it shows the page `agent-browser` is on, else the first on that page, else the
+   * most recently active.
+   */
+  private async activeTab(session: Session, chrome: OwnChrome, signal?: AbortSignal): Promise<string | null> {
+    const pages = await this.pages(chrome, signal);
+    if (!pages) return null;
+    if (pages.length <= 1) return pages[0]?.id ?? null;
+    if (pages.some((p) => p.id === session.tab)) return session.tab ?? null;
+    const current = await this.pageUrl(session, signal, true);
+    const followed = pages.find((p) => p.id === session.stream?.targetId);
+    if (followed && followed.url === current) return followed.id;
+    return (pages.find((p) => p.url === current) ?? pages[0])?.id ?? null;
+  }
+
+  /** One call to Chrome's own debugging endpoint (`/json/<path>`): no process and nothing said to the page. */
+  private chromeCall(chrome: OwnChrome, path: string, signal?: AbortSignal, method = "GET") {
+    const timeout = AbortSignal.timeout(QUICK_TIMEOUT_MS);
+    return (this.opts.fetch ?? fetch)(`http://127.0.0.1:${chrome.port}/json/${path}`, {
+      method,
+      redirect: "error",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+  }
+
+  /** Chrome's tabs, most recently active first, layouts' left out; null when it can't be asked. */
+  private async pages(chrome: OwnChrome, signal?: AbortSignal): Promise<Page[] | null> {
+    const listed = await this.chromeCall(chrome, "list", signal)
+      .then((r) => r.json() as Promise<unknown>)
+      .catch(() => null);
+    if (!Array.isArray(listed)) return null;
+    return listed.filter(
+      (t): t is Page =>
+        isRecord(t) &&
+        t.type === "page" &&
+        typeof t.id === "string" &&
+        TARGET_ID.test(t.id) &&
+        typeof t.url === "string" &&
+        !this.layoutPages.has(t.id),
+    );
+  }
+
   /** One command checked before it runs: known, no flag the runner sets, paths in the folder, URLs allowed. */
   private checkCommand(
     rawCommand: unknown,
@@ -2750,7 +3300,8 @@ export class BrowserManager {
   }
 
   /**
-   * Runs one prepared command in the session's queue (the caller holds it). `desktop`: where its Chrome belongs;
+   * Runs prepared commands (`together`) in the session's queue (the caller holds it): the answers of those that ran,
+   * at least the first one's, in order; fewer than asked after a failure. `desktop`: where its Chrome belongs;
    * `setup`: where starting its desktop and its Chrome go. `taken`: a person took control (`stopInput`): a command
    * that hadn't started never runs, and one under way stops, whatever it is (a read or a wait holds the daemon, and
    * the person's input waits behind it there), told as `TOOK_OVER`.
@@ -2758,7 +3309,7 @@ export class BrowserManager {
   private async perform(
     agent: AgentScope,
     session: Session,
-    p: Prepared,
+    group: Prepared[],
     allowed: string[],
     link: unknown,
     desktop: boolean,
@@ -2766,24 +3317,38 @@ export class BrowserManager {
     setup?: BrowserSetup,
     vault?: { actor: AgentScope; opening: VaultOpening },
     taken?: AbortSignal,
-  ): Promise<BrowserAnswer> {
+  ): Promise<BrowserAnswer[]> {
+    const p = group[0] as Prepared;
     const { command, args, timeoutMs } = p;
-    if (taken?.aborted) return TOOK_OVER;
+    if (taken?.aborted) return [TOOK_OVER];
     if (session.deadline) session.deadline.step = command;
     session.allowed = allowed;
     const actor = vault?.actor ?? agent;
     const stops = signal && taken ? AbortSignal.any([signal, taken]) : (signal ?? taken);
+    /** The answer to an action on a tab that is gone, once the agent's tab is held and in front (`workTab`). */
+    const elsewhere = async () => {
+      const lost = await this.workTab(session, { raise: NAVIGATIONS.has(command), signal: stops });
+      if (!lost || !actsOnPage(p) || NAVIGATIONS.has(command)) return null;
+      const now = session.chrome ? await this.pages(session.chrome, stops) : null;
+      return tabGone(now?.find((t) => t.id === session.tab)?.url);
+    };
+    if (command === "agentes:type_secret" || command === "agentes:type_vault") {
+      const gone = await elsewhere();
+      if (gone) return [gone];
+    }
     if (command === "agentes:type_secret") {
+      session.secretAt = Date.now();
       const answer = await this.typeSecret(agent, session, args, timeoutMs, stops, actor);
       this.noteAct(session, command, [], answer, link);
-      return answer;
+      return [answer];
     }
     if (command === "agentes:type_vault") {
+      session.secretAt = Date.now();
       const opening = vault?.opening ?? this.vaultOpening(actor, session);
       try {
         const answer = await this.typeVault(actor, session, args, timeoutMs, opening, stops);
         this.noteAct(session, command, [], answer, link);
-        return answer;
+        return [answer];
       } finally {
         if (!vault) opening.close();
       }
@@ -2804,68 +3369,117 @@ export class BrowserManager {
       session.url = undefined;
       session.viewport = undefined;
       this.noteAct(session, command, args, answer, link);
-      return answer;
+      return [answer];
     }
     if (!READS.has(command)) await this.ensureOwnChrome(agent, session, desktop, allowed, false, setup);
     if (session.deadline) session.deadline.step = command;
-    if (!NO_PAGE.has(command)) await this.foreground(session, stops);
+    // A wait needs no page showing, but the look that shares its process does.
+    if (group.some((g) => !NO_PAGE.has(g.command))) {
+      const gone = await elsewhere();
+      if (gone) return [gone];
+    }
     if (command === "agentes:viewport") {
       const answer = this.setViewport(session, browserViewportOf(args) ?? null);
       this.noteAct(session, command, args, answer, link);
-      return answer;
+      return [answer];
     }
     if (READS.has(command)) {
       if (!(await this.browserOpen(session, signal))) {
-        return { success: false, data: null, error: "The browser isn't open: open a page first" };
+        return [{ success: false, data: null, error: "The browser isn't open: open a page first" }];
       }
       // A page can move off the allowed sites by itself (a script redirect): checked before it is read.
       if (allowed.length > 0) {
         const left = await this.leftAllowedSites(session, allowed, signal);
-        if (left) return { success: false, data: null, error: left };
-      }
-      // Every snapshot, whoever asks for it: a page that won't take the script is read as it is.
-      if (command === "snapshot") {
-        await this.run(session, ["eval", NAME_CONTROLS], {
-          timeoutMs: QUICK_TIMEOUT_MS,
-          ...(signal ? { signal } : {}),
-        });
+        if (left) return [{ success: false, data: null, error: left }];
       }
     }
+    session.holding = command !== "tab" && !args.includes("--new-tab");
     const human =
       (HUMAN_COMMANDS.has(command) ? await this.humanly(session, command, args, timeoutMs, stops) : null) ??
       (await this.humanAtPoint(session, command, args, timeoutMs, stops));
     if (taken?.aborted && !human?.success) {
       // Cut off during a press, the button would stay down under the person's pointer.
       if (POINTER_COMMANDS.has(command)) await this.run(session, ["mouse", "up"], { timeoutMs: QUICK_TIMEOUT_MS });
-      return TOOK_OVER;
+      return [TOOK_OVER];
     }
-    if (!human) await this.toolbarGoes(session, command, stops);
-    const plain =
-      human ??
-      // `--human`: its drag goes along an eased curve from where the pointer is, slower than a script's.
-      (await this.run(
-        session,
-        [command, ...args, ...(command === "drag" && !args.includes("--human") ? ["--human"] : [])],
-        {
-          timeoutMs,
-          ...(stops ? { signal: stops } : {}),
-        },
-      ));
-    const answer = taken?.aborted && !plain.success ? TOOK_OVER : plain;
+    if (!human) {
+      await this.toolbarGoes(session, command, stops);
+      await this.pointerStays(session, p, stops);
+    }
+    const ran = (human ? [human] : await this.runTogether(session, group, stops)).map((answer) =>
+      taken?.aborted && !answer.success ? TOOK_OVER : answer,
+    );
+    session.holding = false;
+    const last = ran.length - 1;
+    const held = ran[last] as BrowserAnswer;
+    if (!held.success && !group[last]?.tolerate && DAEMON_HELD.test(held.error ?? "")) {
+      // Asking the daemon anything (its page, `close`) waits behind the hung command: Chrome stopping lets go of it.
+      const on = group[last]?.command ?? command;
+      this.opts.log(`the browser of ${agent.handle} stopped answering on "${on}": its Chrome stops`);
+      await this.stopChrome(session);
+      ran[last] = BROWSER_HUNG;
+    }
     // agent-browser sizes the page for a full-page shot and leaves it at the window's pixel ratio after (measured on
     // Chrome for Testing 156): the emulated size goes back.
     if (session.viewport && command === "screenshot" && (args.includes("--full") || args.includes("-f"))) {
       this.setViewport(session, session.viewport);
     }
     // Up when it just answered (the next read skips the check); unknown after an error.
-    session.aliveAt = answer.success ? this.now() : null;
-    this.noteAct(session, command, args, answer, link);
+    session.aliveAt = ran[last]?.success ? this.now() : null;
+    ran.forEach((answer, i) => {
+      const { command, args } = group[i] as Prepared;
+      this.noteAct(session, command, args, answer, link);
+      // The tab it opened or went to is the one it works in now; one it closed or named no more, the browser's own pick.
+      const at = isRecord(answer.data) && typeof answer.data.targetId === "string" ? answer.data.targetId : undefined;
+      if (at || (command === "tab" && args.length > 0) || args.includes("--new-tab")) session.tab = at;
+    });
     // After anything that may move the page (a click, a tab switch, a new tab…): still on an allowed site?
     if (allowed.length > 0 && !READS.has(command)) {
       const left = await this.leftAllowedSites(session, allowed, signal);
-      if (left) return { success: false, data: null, error: left };
+      if (left) return [{ success: false, data: null, error: left }];
     }
-    return answer;
+    return ran;
+  }
+
+  /**
+   * Commands as given to `agent-browser`, in one process (`batch`) when there are several: their answers, up to the
+   * first failure that isn't tolerated. A tolerated one's failure ends that process and the rest goes in another; what
+   * it left waiting on a browser that doesn't answer (`DAEMON_HELD`) isn't asked again before a command that matters.
+   */
+  private async runTogether(session: Session, group: Prepared[], signal?: AbortSignal): Promise<BrowserAnswer[]> {
+    // Every snapshot, whoever asks for it: a page that won't take the script is read as it is.
+    const steps = group.flatMap((p) => [
+      ...(p.command === "snapshot" ? [{ args: ["eval", NAME_CONTROLS], timeoutMs: QUICK_TIMEOUT_MS, of: null }] : []),
+      {
+        // `--human`: its drag goes along an eased curve from where the pointer is, slower than a script's.
+        args: [p.command, ...p.args, ...(p.command === "drag" && !p.args.includes("--human") ? ["--human"] : [])],
+        timeoutMs: p.timeoutMs,
+        of: p,
+      },
+    ]);
+    const answers: BrowserAnswer[] = [];
+    for (let at = 0; at < steps.length; ) {
+      const left = steps.slice(at);
+      const opts = { timeoutMs: left.reduce((ms, s) => ms + s.timeoutMs, 0), ...(signal ? { signal } : {}) };
+      const only = left.length === 1 ? left[0] : undefined;
+      const out = only
+        ? await this.run(session, only.args, opts)
+        : await this.run(session, ["batch", "--bail"], { ...opts, stdin: JSON.stringify(left.map((s) => s.args)) });
+      const results = only ? null : batchResults(out);
+      for (const result of results?.length ? results : [null]) {
+        const step = steps[at++];
+        if (!step) break;
+        const answer = results ? stepAnswer(result) : out;
+        if (step.of) answers.push(answer);
+        if (answer.success) continue;
+        if (step.of && !step.of.tolerate) return answers;
+        if (DAEMON_HELD.test(answer.error ?? "") || signal?.aborted) {
+          for (; at < steps.length && steps[at]?.of?.tolerate !== false; at++) if (steps[at]?.of) answers.push(answer);
+        }
+        break;
+      }
+    }
+    return answers;
   }
 
   /**
@@ -2881,10 +3495,43 @@ export class BrowserManager {
   ) {
     session.pointerView = { width: view.width, height: view.height };
     session.pointerCorner = corner;
-    const { agentId } = session;
-    this.opts.send({ type: "browser.pointer", agentId, x: to.x, y: to.y, ...session.pointerView, act });
-    if (!corner) return;
+    this.pointerSays(session, to, act);
+  }
+
+  /**
+   * Says what the agent's pointer does at `to` on the page last measured (`pointerGoes`), and on the agent's desktop
+   * unless `desktop` is false (a page change there goes to Chrome's toolbar instead, `toolbarGoes`).
+   */
+  private pointerSays(session: Session, to: Point, act: AgentPointerAct, desktop = true) {
+    const { agentId, pointerView: view, pointerCorner: corner } = session;
+    if (!view) return;
+    this.opts.send({ type: "browser.pointer", agentId, x: to.x, y: to.y, ...view, act });
+    if (!corner || !desktop) return;
     this.opts.send({ type: "desktop.pointer", agentId, x: corner.x + to.x, y: corner.y + to.y, ...DESKTOP_SIZE, act });
+  }
+
+  /**
+   * A gesture with no point of its own shows where the pointer is: a page loading (`open`) or awaited (`wait`, not
+   * the server's own settling, which tolerates failing), or the page scrolled from the middle of its view when the
+   * pointer hasn't been on it yet.
+   */
+  private async pointerStays(session: Session, p: Prepared, signal?: AbortSignal) {
+    const { command, args } = p;
+    if (command === "wait" && !p.tolerate && session.pointer) return this.pointerSays(session, session.pointer, "wait");
+    if ((NAVIGATIONS.has(command) || command in TOOLBAR_GOES) && session.pointer) {
+      return this.pointerSays(session, session.pointer, "open", false);
+    }
+    const way = command === "scroll" ? SCROLL_WAYS[args[0] ?? ""] : undefined;
+    if (!way) return;
+    if (session.pointer && session.pointerView) return this.pointerSays(session, session.pointer, way);
+    const seen = await this.run(session, ["eval", session.headed ? VIEWPORT_ON_SCREEN : VIEWPORT], {
+      timeoutMs: QUICK_TIMEOUT_MS,
+      ...(signal ? { signal } : {}),
+    });
+    const viewed = ((isRecord(seen.data) && seen.data.result) || []) as number[];
+    const [width = 0, height = 0] = viewed;
+    if (width < 1 || height < 1) return;
+    this.pointerGoes(session, { x: width / 2, y: height / 2 }, { width, height }, way, screenCorner(viewed));
   }
 
   /**
@@ -2896,11 +3543,15 @@ export class BrowserManager {
   private async toolbarGoes(session: Session, command: string, signal?: AbortSignal) {
     const goes = TOOLBAR_GOES[command];
     if (!goes || !session.headed) return;
-    const seen = await this.run(session, ["eval", VIEWPORT_ON_SCREEN], {
-      timeoutMs: QUICK_TIMEOUT_MS,
-      ...(signal ? { signal } : {}),
-    });
-    const corner = screenCorner(((isRecord(seen.data) && seen.data.result) || []) as unknown[]);
+    // Its window is maximized and stays where it was measured.
+    if (!session.pointerCorner) {
+      const seen = await this.run(session, ["eval", VIEWPORT_ON_SCREEN], {
+        timeoutMs: QUICK_TIMEOUT_MS,
+        ...(signal ? { signal } : {}),
+      });
+      session.pointerCorner = screenCorner(((isRecord(seen.data) && seen.data.result) || []) as unknown[]);
+    }
+    const corner = session.pointerCorner;
     if (!corner) return;
     const x = corner.x + TOOLBAR[goes.at];
     const y = corner.y + TOOLBAR.y;
@@ -2909,41 +3560,114 @@ export class BrowserManager {
   }
 
   /**
-   * The tab `agent-browser` works in, brought to the front when it doesn't show. Chrome starts with the tabs it had
-   * (the agent's sign-ins on session cookies come back with them) in front of which it puts the page it was started
-   * on, and `agent-browser` attaches to the first tab it finds: one in the background. A page that doesn't show
-   * draws nothing and answers no pointer event. Measured on Chrome 156 with `agent-browser` 0.39.1: each
-   * `mouse move` there waited out 5 s, so a click's path ran into the 33 s of its batch (17% of the clicks and 41%
-   * of the fills of a day on one computer), a page's timers ran once a second, and a live view got no picture.
-   * `agent-browser`'s own tab switch brings a tab to the front, so it is told to switch to the tab it holds.
-   * Never an answer of its own: a look that fails, or a tab still hidden after it was brought up (a window someone
-   * minimized on the agent's desktop comes back up; one that can't is left), is tried again later and the command
-   * goes on.
+   * The agent's commands stay on the tab it works in (`session.tab`), and that tab is the one in front: what whoever
+   * watches its desktop sees, and the only kind of tab Chrome draws and gives pointer events at once.
+   *
+   * `agent-browser` (measured on 0.42.0) starts on the first tab Chrome names, not the one in front, and moves to any
+   * tab that opens later, whoever opened it: a program on the desktop, a person, a page restored late. The next key
+   * would go to that page. So only a tab the agent's own opened (a link, a sign-in window) is followed; from any other
+   * `agent-browser` is switched back, and when one of those closes, to the tab that opened it. A tab that came and went
+   * between two commands moves it too, and so does its daemon starting again (it stops when idle). While none of that
+   * happened and Chrome's tabs are the ones last seen, this costs one HTTP call.
+   *
+   * `person`: for the live view of whoever takes the browser, during their turn too, when tabs are otherwise theirs.
+   *
+   * True: the agent's tab is gone, and another one took its place without the agent having seen it.
    */
-  private async foreground(session: Session, signal?: AbortSignal): Promise<void> {
-    if (!session.chrome || (session.shownUntil !== undefined && this.now() < session.shownUntil)) return;
-    const opts = { timeoutMs: QUICK_TIMEOUT_MS, ...(signal ? { signal } : {}) };
-    const later = () => {
-      session.shownUntil = this.now() + SHOWN_RETRY_MS;
-    };
-    const seen = await this.run(session, ["eval", "document.visibilityState"], opts);
-    const state = isRecord(seen.data) ? seen.data.result : null;
-    if (state !== "hidden") {
-      if (state !== "visible") return later();
-      session.shownUntil = this.now() + SHOWN_MS;
-      session.broughtUp = false;
-      return;
+  private async workTab(
+    session: Session,
+    {
+      pages,
+      raise = false,
+      person = false,
+      signal,
+    }: { pages?: Page[]; raise?: boolean; person?: boolean; signal?: AbortSignal } = {},
+  ): Promise<boolean> {
+    const chrome = session.chrome;
+    if (!chrome) return false;
+    // The tab a person leaves it on is the agent's next.
+    if (!person && (this.personsTurn(session.agentId) || this.driving(session))) {
+      session.tab = undefined;
+      return false;
     }
-    // Brought to the front the last time, and still hidden: it can't show now.
-    if (session.broughtUp) return later();
-    const tabs = await this.run(session, ["tab"], opts);
-    const list = isRecord(tabs.data) && Array.isArray(tabs.data.tabs) ? tabs.data.tabs : [];
-    const held = list.find((t) => isRecord(t) && t.active === true);
-    const id = isRecord(held) && typeof held.tabId === "string" ? held.tabId : null;
-    if (!id || !(await this.run(session, ["tab", id], opts)).success) return later();
-    session.shownUntil = this.now() + SHOWN_MS;
-    session.broughtUp = true;
-    this.opts.log(`the browser of ${session.agent.handle} brought its tab to the front`);
+    const open = pages ?? (await this.pages(chrome, signal));
+    if (!open?.length) return false;
+    const seen = open
+      .map((p) => p.id)
+      .sort()
+      .join(" ");
+    let lost = false;
+    // The first look also connects `agent-browser` to a Chrome that only runs, which its status alone never does.
+    if (!session.tab || seen !== session.tabsSeen || (!pages && !this.answering(session))) {
+      // Before asking: a tab that comes or goes meanwhile clears it again (`countTraffic`).
+      session.tabsSeen = seen;
+      const listed = await this.run(session, ["tab"], {
+        timeoutMs: QUICK_TIMEOUT_MS,
+        notUse: true,
+        ...(signal ? { signal } : {}),
+      });
+      const tabs = (isRecord(listed.data) && Array.isArray(listed.data.tabs) ? listed.data.tabs : []).filter(isRecord);
+      const at = tabs.find((t) => t.active === true);
+      const known = (id: string) => tabs.find((t) => t.targetId === id);
+      if (typeof at?.targetId !== "string") {
+        session.tabsSeen = undefined;
+        return false;
+      }
+      session.aliveAt = this.now();
+      // It hears of a new tab on its own connection, maybe later than Chrome lists it, and moves there then.
+      if (open.some((p) => isWebPage(p.url) && !known(p.id))) session.tabsSeen = undefined;
+      let own = session.tab;
+      while (own && !known(own)) own = session.openers.get(own) ?? undefined;
+      lost = session.tab !== undefined && own !== session.tab;
+      const back = own && at.targetId !== own && (lost || !this.openedFrom(session, at.targetId)) ? known(own) : null;
+      session.tab = back ? own : at.targetId;
+      session.tabName = { id: session.tab as string, name: String((back ?? at).tabId) };
+      if (back && !(await this.goBack(session))) {
+        session.tabsSeen = undefined;
+        return lost;
+      }
+    }
+    if (session.tab && (raise || open[0]?.id !== session.tab)) {
+      await this.chromeCall(chrome, `activate/${session.tab}`, signal).catch(() => undefined);
+    }
+    return lost;
+  }
+
+  /** `agent-browser` to the agent's tab, from one it moved to. */
+  private async goBack(session: Session): Promise<boolean> {
+    const { id, name } = session.tabName ?? {};
+    if (!name || id !== session.tab) return false;
+    const { success } = await this.run(session, ["tab", name], { timeoutMs: QUICK_TIMEOUT_MS, notUse: true });
+    if (success) this.opts.log(`the browser of ${session.agent.handle} went back to the agent's tab from another one`);
+    return success;
+  }
+
+  /** The agent's tab opened `tab`, or opened the one that did. One Chrome never told of counts as opened by it. */
+  private openedFrom(session: Session, tab: string): boolean {
+    let at: string | null | undefined = tab;
+    for (let i = 0; i < 10; i++) {
+      at = session.openers.get(at);
+      if (at === undefined || at === session.tab) return true;
+      if (at === null) return false;
+    }
+    return false;
+  }
+
+  /**
+   * The tabs a computer that restarted had, opened behind the one Chrome started on, in its window. Not on Chrome's
+   * command line: headless Chrome closes at once when it is given more than one page.
+   */
+  private async openBehind(session: Session, chrome: OwnChrome, urls: readonly string[]) {
+    const first = (await this.pages(chrome))?.[0]?.id;
+    if (!first) return;
+    session.tab = first;
+    for (const url of urls) {
+      const made = await this.chromeCall(chrome, `new?${encodeURIComponent(url)}`, undefined, "PUT")
+        .then((r) => r.json() as Promise<unknown>)
+        .catch(() => null);
+      if (isRecord(made) && typeof made.id === "string") session.openers.set(made.id, null);
+    }
+    await this.chromeCall(chrome, `activate/${first}`).catch(() => undefined);
   }
 
   /**
@@ -3055,6 +3779,11 @@ export class BrowserManager {
         this.pointerGoes(session, session.pointer, session.pointerView, "click", session.pointerCorner);
       }
     }
+    if (command === "mouse" && what === "wheel" && session.pointer) {
+      const [dy, dx] = [Number(a), Number(b) || 0];
+      const way = dy < 0 ? "scroll-up" : dy > 0 ? "scroll-down" : dx < 0 ? "scroll-left" : "scroll-right";
+      if (dy || dx) this.pointerSays(session, session.pointer, way);
+    }
     if (command === "mouse" && what === "up" && session.pressedAt !== undefined) {
       const left = session.pressedAt + holdMs(randomSource()) - this.now();
       session.pressedAt = undefined;
@@ -3071,7 +3800,7 @@ export class BrowserManager {
       const from = session.pointer ?? startPoint(to, view, rng);
       const path = moveCommands(pointerPath(from, to, rng, { bounds: view, straight: stayed(session) }));
       session.pointer = to;
-      this.pointerGoes(session, to, view, "move", screenCorner(viewed));
+      this.pointerGoes(session, to, view, session.pressedAt === undefined ? "move" : "drag", screenCorner(viewed));
       const out = await this.run(session, ["batch", "--bail"], { ...opts, stdin: JSON.stringify(path) });
       const results = batchResults(out);
       return results && !results.some(failedStep) ? { success: true, data: { moved: true, ...to } } : out;
@@ -3156,6 +3885,8 @@ export class BrowserManager {
       await this.stopChrome(existing);
     } else if (existing) {
       existing.lastUsed = this.now();
+      // The language its next Chrome starts in: the server's latest word (a person changed theirs).
+      if (agent.lang) existing.agent = { ...existing.agent, lang: agent.lang };
       return existing;
     }
     let opening = this.opening.get(agentId);
@@ -3203,6 +3934,7 @@ export class BrowserManager {
       lastUsed: this.now(),
       aliveAt: null,
       crashes: new Map(),
+      openers: new Map(),
       calls: new Set(),
     };
     // Every browser closed while this one opened (the switch went off, the runner stops): it doesn't open after all.
@@ -3269,15 +4001,19 @@ export class BrowserManager {
     }
     const profile = path.join(session.folder, AGENT_BROWSER_PROFILE);
     const starting = (async () => {
-      const exe = this.chrome();
+      const exe = this.chrome() ?? (await this.installChrome());
       if (!exe) {
+        const why = this.installer?.lastFailure();
         throw new RunnerError(
           "browser_unavailable",
           this.opts.installedByRoot
             ? CHROME_FAILURES.missingServer
-            : usesChromium()
-              ? CHROME_FAILURES.missingChromium
-              : CHROME_FAILURES.missing,
+            : CHROME_FAILURES.missing +
+                (why
+                  ? ` (Installing it from Google failed: ${why}.)`
+                  : process.platform === "linux"
+                    ? ` On Debian or Ubuntu: ${CHROME_LINUX_COMMAND}`
+                    : ""),
         );
       }
       const version = this.diskVersion(true);
@@ -3292,26 +4028,28 @@ export class BrowserManager {
       await this.clearStaleLock(profile);
       // A Chrome that only restarts or moves to or from the desktop keeps to its one page.
       const reopened = running || profileSession ? null : this.reopenedTabs(profile, allowed);
+      const lang = session.agent.lang && LANG_TAG.test(session.agent.lang) ? session.agent.lang : undefined;
       const launch = async (on: ChromeDisplay | null) => {
-        prepareProfile(profile);
+        prepareProfile(profile, path.join(session.folder, "downloads"), lang);
         const startPage = this.opts.startPageDirectory
           ? path.join(this.opts.startPageDirectory, START_FILE)
-          : prepareStartPage(this.startDir(agent, session.folder, exe), agent, this.opts.startPageData?.(agent));
+          : prepareStartPage(this.startDir(agent), agent, this.opts.startPageData?.(agent));
+        session.startPage = startPage;
+        session.reopenedPage = !!(reopened?.[0] ?? page);
         await forgetTabs(profile);
         const args = chromeLaunchArgs(
           version,
           profile,
           process.platform,
-          undefined,
+          lang,
           on !== null,
-          reopened ?? page,
+          reopened?.[0] ?? page,
           this.opts.fixedPorts?.cdp ?? 0,
-          startPage,
           this.opts.privateNetwork?.(),
+          egressProxyChromeArgs(),
         );
         try {
-          const display = on && confinedChrome(exe) ? readableDisplay(on, session.folder) : on;
-          const env = display ? chromeEnv(display) : undefined;
+          const env = on ? chromeEnv(on) : undefined;
           const started = await start(exe, args, profile, env).catch(async (err: unknown) => {
             // It exited at once, its start handed to a Chrome that took the profile meanwhile: that one stops, and
             // this starts once more.
@@ -3336,8 +4074,9 @@ export class BrowserManager {
       let chrome: OwnChrome;
       try {
         chrome = await launch(where).catch((err: unknown) => {
-          // Libraries Chrome can't load fail a headless start just the same, and aren't the desktop's doing.
-          if (!where || asked || (err instanceof ChromeStartError && err.missing.length > 0)) throw err;
+          // Libraries Chrome can't load fail a headless start just the same, and aren't the desktop's doing. Nor is a
+          // slow start: headless, whoever watches the desktop would see nothing of the agent's work for minutes.
+          if (!where || asked || (err instanceof ChromeStartError && (err.missing.length > 0 || err.slow))) throw err;
           // A headed start failed (its desktop went away or hung under it): headless for now, like a desktop that
           // can't start.
           session.desktopFailedAt = this.now();
@@ -3382,8 +4121,10 @@ export class BrowserManager {
       session.outdatedAt = undefined;
       session.headed = chrome.display !== undefined;
       session.aliveAt = null;
-      session.shownUntil = undefined;
-      session.broughtUp = false;
+      session.tab = undefined;
+      session.tabsSeen = undefined;
+      session.openers.clear();
+      session.pointerCorner = undefined;
       session.memory = this.memoryCounters();
       await this.rememberChrome(chrome.pid, profile, chrome.display);
       const launchedAt = this.now();
@@ -3401,6 +4142,7 @@ export class BrowserManager {
         this.changed();
       });
       await this.countTraffic(session, chrome);
+      if (reopened) await this.openBehind(session, chrome, reopened.slice(1));
       this.mark(setup, "launch", startedAt);
       return chrome;
     })();
@@ -3419,13 +4161,30 @@ export class BrowserManager {
       `ws://127.0.0.1:${chrome.port}${chrome.wsPath}`,
       this.opts.connectDevtools,
       (page) => this.pageCrashed(session, chrome, page),
-      (targetId, popup) => {
+      (targetId, popup, openerId) => {
+        session.openers.set(targetId, openerId);
+        session.tabsSeen = undefined;
+        // Between two commands of the process running now, so the next one is in the agent's tab again.
+        if (session.holding && session.running && session.tab && !this.openedFrom(session, targetId))
+          void this.goBack(session);
         this.followTab(session, targetId, true);
         if (!popup && !this.personsTurn(session.agentId)) return;
         session.keptTabs ??= new Set();
         session.keptTabs.add(targetId);
       },
-      (targetId) => this.followTab(session, targetId, false),
+      (targetId) => {
+        session.tabsSeen = undefined;
+        this.followTab(session, targetId, false);
+      },
+      (contextId) => this.layoutContexts.has(contextId),
+      (code) =>
+        this.opts.log(
+          `the browser of ${session.name}: the runner's connection to Chrome closed (${code ?? "no code"}) while it ran, and was made again`,
+        ),
+      (first) => this.startPageScript(session, first),
+      chrome.display === undefined
+        ? headlessIdentity(chromeUserAgent(session.version ?? null), session.version ?? null)
+        : null,
     );
     this.counters.set(chrome, counter);
     if (session.viewport) counter.emulate(emulationCommands(session.viewport, session.version ?? null));
@@ -3439,6 +4198,7 @@ export class BrowserManager {
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([counter.attached, new Promise((r) => (timer = setTimeout(r, TRAFFIC_ATTACH_MS)))]);
     clearTimeout(timer);
+    this.hideTabs(session.agentId);
   }
 
   /** `agentes:viewport` (protocol 52): every tab of the session's Chrome shows its page at that size, or its own. */
@@ -3581,6 +4341,12 @@ export class BrowserManager {
   /** Someone may be looking at the agent's Chrome, or working in it (`watched`), or its agent holds it. */
   private inView(session: Session) {
     return this.watched(session) || this.opts.kept?.(session.agentId) === true;
+  }
+
+  /** Its Chrome runs with no window although it belongs on the agent's desktop: the server is told. */
+  private offDesktop(session: Session, desktop: boolean) {
+    const off = desktop && session.chrome?.display === undefined && !!session.chrome && !isProfileKey(session.agentId);
+    return off ? { offDesktop: true as const } : {};
   }
 
   /** Its live view, a person's turn, its desktop's viewers. */
@@ -3726,10 +4492,7 @@ export class BrowserManager {
       return;
     }
     if (!s.chrome || this.closed) return;
-    const exe = this.chrome();
-    this.opts.log(
-      `the browser of ${s.name} restarts on ${exe ? chromeName(exe) : "Chrome"} ${version} (was ${s.version ?? "unknown"})`,
-    );
+    this.opts.log(`the browser of ${s.name} restarts on Google Chrome ${version} (was ${s.version ?? "unknown"})`);
     await this.ensureOwnChrome(s.agent, s, s.chrome.display !== undefined, s.allowed ?? [], false, undefined, true);
   }
 
@@ -3920,6 +4683,11 @@ export class BrowserManager {
     return parseAnswer(out.stdout, out.stderr, out.exitCode);
   }
 
+  /** Its `agent-browser` just answered, and hasn't been idle long enough to stop since. */
+  private answering(session: Session) {
+    return session.aliveAt !== null && this.now() - session.aliveAt < this.idleMs - ALIVE_MARGIN_MS;
+  }
+
   /**
    * Whether the session's Chrome is up and reachable (`stream status` never
    * launches one). No Chrome of ours running: not open. The reachability check
@@ -3927,7 +4695,7 @@ export class BrowserManager {
    */
   private async browserOpen(session: Session, signal?: AbortSignal): Promise<boolean> {
     if (!session.chrome) return false;
-    if (session.aliveAt !== null && this.now() - session.aliveAt < this.idleMs - ALIVE_MARGIN_MS) return true;
+    if (this.answering(session)) return true;
     const status = await this.run(session, ["stream", "status"], {
       timeoutMs: QUICK_TIMEOUT_MS,
       ...(signal ? { signal } : {}),
@@ -3957,21 +4725,14 @@ export class BrowserManager {
   private async tidyTabs(session: Session, close: TabsClosing): Promise<Omit<BrowserTabs, "closed"> | undefined> {
     const chrome = session.chrome;
     if (!chrome || !this.counters.has(chrome)) return undefined;
-    const call = (p: string) =>
-      (this.opts.fetch ?? fetch)(`http://127.0.0.1:${chrome.port}/json/${p}`, {
-        redirect: "error",
-        signal: session.deadline
-          ? AbortSignal.any([AbortSignal.timeout(QUICK_TIMEOUT_MS), session.deadline.signal])
-          : AbortSignal.timeout(QUICK_TIMEOUT_MS),
-      });
-    const listed = (await (await call("list")).json()) as unknown;
-    if (!Array.isArray(listed)) return undefined;
-    // Chrome lists its targets most recently active first.
-    const pages = listed.filter(
-      (t): t is { id: string; url: string; title?: unknown } =>
-        isRecord(t) && t.type === "page" && typeof t.id === "string" && typeof t.url === "string",
-    );
-    const current = pages.length > 1 ? await this.pageUrl(session, undefined, true) : (pages[0]?.url ?? null);
+    const deadline = session.deadline?.signal;
+    const pages = await this.pages(chrome, deadline);
+    if (!pages) return undefined;
+    // Not for a browser nobody uses now: whoever looks at its desktop may have another tab in front.
+    if (close !== "idle") await this.workTab(session, { pages });
+    const held = pages.find((p) => p.id === session.tab);
+    const current =
+      held?.url ?? (pages.length > 1 ? await this.pageUrl(session, undefined, true) : (pages[0]?.url ?? null));
     const shown = this.watched(session) ? pages[0]?.id : undefined;
     const closable = (p: (typeof pages)[number]) =>
       close !== "none" &&
@@ -3997,13 +4758,13 @@ export class BrowserManager {
     const closed = new Set<string>();
     for (const p of pages) {
       if (!closing.has(p.id)) continue;
-      if (!(await call(`close/${encodeURIComponent(p.id)}`).catch(() => null))?.ok) continue;
+      if (!(await this.chromeCall(chrome, `close/${p.id}`, deadline).catch(() => null))?.ok) continue;
       closed.add(p.id);
       session.tabsClosed = [...(session.tabsClosed ?? []), tabLabel(p.url)];
     }
     const open = pages.filter((p) => !closed.has(p.id));
     this.recordTabs(session, open);
-    const own = open.findIndex((p) => p.url === current);
+    const own = open.findIndex((p) => (held ? p === held : p.url === current));
     return {
       count: open.length,
       open: open.slice(0, BROWSER_TABS_LISTED).map((p, i) => ({
@@ -4094,7 +4855,9 @@ export class BrowserManager {
   /**
    * `agentes:type_secret [ref, NAME, site, ...moreRefs]`: types a secret delivered with `request_secret` into a
    * password or one-time-code field. The value goes to `agent-browser` on stdin (never on a command line) and never
-   * back. Protocol 45 (ADR 0144): with more refs, a code goes one character per field, in order (`typeCode`).
+   * back. Protocol 45 (ADR 0144): with more refs, a code goes one character per field, in order (`typeCode`). A
+   * secret asked as a code also goes whole into one text, tel or number field (`typeCode`'s checks): sign-in pages
+   * often render a code field as one plain text input. A password never does.
    */
   private async typeSecret(
     agent: AgentScope,
@@ -4161,6 +4924,10 @@ export class BrowserManager {
     const type = await attr("type");
     const autocomplete = type === "password" ? "" : await attr("autocomplete");
     if (type !== "password" && !/\b(current-password|new-password|one-time-code)\b/.test(autocomplete)) {
+      // `code` rides outside the AAD, so it isn't trusted alone: only a value shaped like the card's code goes here.
+      if (held.code && CODE_VALUE.test(value)) {
+        return this.typeCode(actor, session, name, value, refs, site, timeoutMs, signal);
+      }
       return {
         success: false,
         data: null,
@@ -4170,7 +4937,7 @@ export class BrowserManager {
     // A password (not a one-time code) is guarded from leaving in an address, armed before it is typed (ADR 0144).
     const password = type === "password" || /\b(current-password|new-password)\b/.test(autocomplete);
     const guard = password ? await this.guardBeforeTyping(session, value) : NO_GUARD;
-    if (!guard) return refused("unguarded", UNGUARDED);
+    if ("success" in guard) return guard;
     this.typed(session, actor, name, value);
     const out = await this.run(session, ["batch", "--bail"], {
       timeoutMs,
@@ -4203,7 +4970,7 @@ export class BrowserManager {
     timeoutMs: number,
     signal?: AbortSignal,
   ): Promise<BrowserAnswer> {
-    const chars = Array.from(value);
+    const chars = refs.length === 1 ? [value] : Array.from(value);
     if (chars.length !== refs.length) {
       return {
         success: false,
@@ -4293,11 +5060,17 @@ export class BrowserManager {
     }
     const want = fieldWant(rule, top, "password");
     const guard = await this.guardBeforeTyping(session, value);
-    if (!guard) return refused("unguarded", UNGUARDED);
+    if ("success" in guard) return guard;
     const result = await this.fillChecked(session, [{ ref, text: value }], want, timeoutMs, signal);
+    // The top frame saw the frame the field is in: checked and typed in that frame itself.
+    const framed = !result.ok && result.verdict === "in_frame" ? await this.fillInFrame(session, want, value) : null;
+    if (framed === "typed") {
+      this.typed(session, actor, VAULT_PASSWORD, value);
+      return { success: true, data: { typed: "vault", into: ref, origin: top } };
+    }
     if (!result.ok) {
       guard.release();
-      switch (result.verdict) {
+      switch (framed ?? result.verdict) {
         case "wrong_site":
           return refused(
             "wrong_site",
@@ -4306,7 +5079,7 @@ export class BrowserManager {
         case "in_frame":
           return refused(
             "in_frame",
-            `${ref} is inside an embedded frame, where a Vault login isn't typed. It wasn't typed.`,
+            `${ref} is inside an embedded frame where its field couldn't be checked. It wasn't typed.`,
           );
         case "not_password_field":
         case "not_code_field":
@@ -4322,6 +5095,30 @@ export class BrowserManager {
     }
     this.typed(session, actor, VAULT_PASSWORD, value);
     return { success: true, data: { typed: "vault", into: ref, origin: top } };
+  }
+
+  /**
+   * A Vault login for a field inside a frame (`vaultFrameScript`), once `ref` has the focus: the frame whose focused
+   * element is a field is found through this Chrome's DevTools (the one that holds the focus, when several have one),
+   * checked there by the same rule and typed there. `typed`, or the verdict that refused it; null when no single frame
+   * has a focused field, or this Chrome has no DevTools socket of ours.
+   */
+  private async fillInFrame(
+    session: Session,
+    want: VaultFieldWant,
+    value: string,
+  ): Promise<VaultFieldVerdict | "typed" | null> {
+    const counter = session.chrome ? this.counters.get(session.chrome) : undefined;
+    if (!counter) return null;
+    const found = (await counter.eachFrame(vaultFrameScript(want))).filter((f) => isRecord(f.value));
+    const focused = found.filter((f) => isRecord(f.value) && f.value.focus === true);
+    const [one, other] = focused.length > 0 ? focused : found;
+    if (!one || other) return null;
+    const asked = isRecord(one.value) ? fieldRefusalOf(`${FIELD_REFUSAL_MARK}${String(one.value.refusal)}`) : null;
+    if (asked) return asked;
+    const done = await counter.inFrame(one.at, vaultFrameScript(want, value));
+    if (!isRecord(done)) return null;
+    return done.typed === true ? "typed" : fieldRefusalOf(`${FIELD_REFUSAL_MARK}${String(done.refusal)}`);
   }
 
   /**
@@ -4385,19 +5182,30 @@ export class BrowserManager {
    * Before a password is typed (ADR 0144): its Chrome stops, for 2 minutes, any request that would carry it in an
    * address (`GET_BLOCKED`, told at the next action's answer). Armed and acknowledged by Chrome on every session
    * before the fill, so a page that sends the form the moment the field changes can't get the password out in
-   * between. Null when Chrome didn't confirm it: then nothing is typed. A Chrome the runner has no DevTools socket to
-   * (no traffic counter) has no guard, as before; the caller releases it when the fill is refused.
+   * between. A refusal when Chrome didn't confirm it: then nothing is typed. When that is because the connection to
+   * Chrome is gone and can't be made again, Chrome restarts on its page first, and the refusal tells the agent to type
+   * again there. A Chrome started without a DevTools endpoint (no traffic counter) has no guard, as before; the caller
+   * releases it when the fill is refused.
    */
-  private async guardBeforeTyping(session: Session, value: string): Promise<{ release(): void } | null> {
-    const counter = session.chrome ? this.counters.get(session.chrome) : undefined;
-    if (!counter) return NO_GUARD;
+  private async guardBeforeTyping(session: Session, value: string): Promise<{ release(): void } | BrowserAnswer> {
+    const chrome = session.chrome;
+    const counter = chrome ? this.counters.get(chrome) : undefined;
+    if (!chrome || !counter) return NO_GUARD;
     const guard = counter.guard([value], GET_GUARD_MS, () => {
       session.guardBlocked = true;
       this.opts.log(`the browser of ${session.name} stopped a page sending a typed password in an address`);
     });
     if (await guard.ready) return guard;
     guard.release();
-    return null;
+    const failure = guard.failure();
+    this.opts.log(
+      `the browser of ${session.name}: a password wasn't typed, its guard wasn't ready (${[failure?.why, failure?.detail].filter(Boolean).join(", ")})`,
+    );
+    // Only the Chrome this guard was for: one started meanwhile (moved to a desktop, started again) isn't restarted.
+    if (failure?.why !== "down" || session.chrome !== chrome) return refused("unguarded", UNGUARDED);
+    const onDesktop = chrome.display !== undefined;
+    await this.ensureOwnChrome(session.agent, session, onDesktop, session.allowed ?? [], false, undefined, true);
+    return refused("browser_restarted", BROWSER_RESTARTED);
   }
 
   /** The GET guard stopped a request since the agent last heard: its next action's answer says so, once. */
@@ -4454,7 +5262,7 @@ export class BrowserManager {
       const shown = await this.ensureOwnChrome(agent, session, true, [], true);
       session.lastUsed = this.now();
       if (shown === before) {
-        return (await this.activate(shown))
+        return (await this.activate(shown, NEW_TAB_URL))
           ? "already open: brought to the front"
           : "already open; it didn't come to the front";
       }
@@ -4497,23 +5305,17 @@ export class BrowserManager {
 
   /**
    * Chrome's window in front, on its most recent tab, through Chrome's own debugging endpoint; a Chrome with no
-   * tab left gets a blank one, in a window of its own. False when Chrome didn't take it.
+   * tab left gets a new one on `page`, in a window of its own. False when Chrome didn't take it.
    */
-  private async activate(chrome: OwnChrome): Promise<boolean> {
-    const at = `http://127.0.0.1:${chrome.port}/json`;
-    const call = (p: string, method = "GET") =>
-      (this.opts.fetch ?? fetch)(`${at}/${p}`, {
-        method,
-        redirect: "error",
-        signal: AbortSignal.timeout(QUICK_TIMEOUT_MS),
-      });
+  private async activate(chrome: OwnChrome, page: string): Promise<boolean> {
     try {
-      const targets = (await (await call("list")).json()) as unknown;
-      const page = Array.isArray(targets)
-        ? targets.find((t): t is { id: string } => isRecord(t) && t.type === "page" && typeof t.id === "string")
-        : undefined;
+      const tab = (await this.pages(chrome))?.[0];
       // Chrome takes a new tab only by PUT.
-      return (await (page ? call(`activate/${encodeURIComponent(page.id)}`) : call(`new?${NEW_TAB_URL}`, "PUT"))).ok;
+      return (
+        await (tab
+          ? this.chromeCall(chrome, `activate/${tab.id}`)
+          : this.chromeCall(chrome, `new?${encodeURIComponent(page)}`, undefined, "PUT"))
+      ).ok;
     } catch {
       // It stays where it is: on the desktop, behind whatever is in front.
       return false;
@@ -4543,6 +5345,9 @@ export class BrowserManager {
   /** `browser.handoff` from the server: a request waiting, a person in control, or none (null). */
   setHandoff(agentId: string, handoff: BrowserHandoffInfo | null) {
     if (handoff?.status === "active") this.stopInput(agentId);
+    const session = this.sessions.get(agentId);
+    // Not on the server only saying again that nobody has it, as after each reconnect.
+    if (session && (handoff || this.personsTurn(agentId))) session.tab = undefined;
     this.heldUntil.delete(agentId);
     if (handoff && (handoff.status === "pending" || handoff.status === "active")) {
       this.handoffs.set(agentId, {
@@ -4552,7 +5357,41 @@ export class BrowserManager {
         ...(isLink(handoff.link) ? { link: handoff.link } : {}),
       });
     } else this.handoffs.delete(agentId);
+    this.hideTabs(agentId);
     this.changed();
+  }
+
+  /**
+   * While a live call shows the agent's desktop, its Chrome there is full screen: the titles of its other tabs are for
+   * nobody in the call, nor in its recording. A person in control gets them back, to work in the browser. Not while
+   * another app is in front: the window manager puts a window that goes full screen above it, so it waits.
+   */
+  hideTabs(agentId: string) {
+    const session = this.sessions.get(agentId);
+    const chrome = session?.chrome;
+    const counter = chrome && this.counters.get(chrome);
+    if (!session || !counter || chrome.display === undefined) return;
+    const hidden = () =>
+      session.chrome === chrome &&
+      this.opts.desktops?.inCall?.(agentId) === true &&
+      this.handoffs.get(agentId)?.status !== "active";
+    const set = (on: boolean) => {
+      session.tabsHidden = on ? chrome : undefined;
+      // The page's corner on that screen moves with it.
+      session.pointerCorner = undefined;
+      counter.fullScreen(on);
+    };
+    clearTimeout(session.tabsLook);
+    if (!hidden()) return set(false);
+    const on = this.opts.desktops?.session(agentId);
+    if (!on || session.tabsHidden === chrome) return;
+    void (this.opts.frontWindowPid ?? frontWindowPid)(on).then((pid) => {
+      if (!hidden()) return;
+      if (pid === null || pid === chrome.pid) return set(true);
+      clearTimeout(session.tabsLook);
+      session.tabsLook = setTimeout(() => this.hideTabs(agentId), FRONT_LOOK_MS);
+      session.tabsLook.unref?.();
+    });
   }
 
   /**
@@ -4643,7 +5482,7 @@ export class BrowserManager {
     const run = (async () => {
       const command = this.presentCommand();
       if (command) {
-        // The daemons let go first (and any Chrome an older runner had `agent-browser` launch closes).
+        // The daemons let go first.
         await this.spawn(command, ["--namespace", this.namespace, "--json", "close", "--all"], {
           timeoutMs: QUICK_TIMEOUT_MS,
           cwd: this.opts.home,
@@ -4661,6 +5500,8 @@ export class BrowserManager {
     this.closed = true;
     if (this.sweepTimer) clearInterval(this.sweepTimer);
     this.sweepTimer = null;
+    if (this.infoTimer) clearInterval(this.infoTimer);
+    this.infoTimer = null;
     await this.closeAll();
   }
 
@@ -4736,7 +5577,8 @@ export class BrowserManager {
         if (disconnected(status)) return null;
       }
       // A tab in the background sends no picture: the person would watch a still page.
-      await this.foreground(session);
+      await this.workTab(session, { person: true });
+      if (mode === "control") session.tab = undefined;
       if (!isRecord(status.data) || status.data.enabled !== true) {
         await this.run(session, ["stream", "enable"], { timeoutMs: QUICK_TIMEOUT_MS });
         status = await streamStatus();
@@ -4814,25 +5656,25 @@ export class BrowserManager {
     };
   }
 
-  /**
-   * The folder of the agent's start page: under the runner's home, or, for a snap's Chromium (`confinedChrome`), which
-   * can't read that hidden folder, beside its profile in the agent's own folder (`.agentes/start`).
-   */
-  private startDir(agent: AgentScope, folder: string, exe: string | null = this.chrome()): string {
-    return confinedChrome(exe)
-      ? path.join(folder, path.dirname(AGENT_BROWSER_PROFILE), "start")
-      : path.join(this.opts.home, "start", agentFolderName(agent).suffix);
+  /** The folder of the agent's start page, under the runner's home. */
+  private startDir(agent: AgentScope): string {
+    return path.join(this.opts.home, "start", agentFolderName(agent).suffix);
+  }
+
+  /** What shows the start page in a blank tab, as its file says now; null for a tab that has a page to open. */
+  private startPageScript(session: Session, first: boolean): string | null {
+    if (!session.startPage || (first && session.reopenedPage)) return null;
+    try {
+      return writeStartPage(readFileSync(session.startPage, "utf8"));
+    } catch {
+      return null;
+    }
   }
 
   updateStartPages() {
     if (this.opts.startPageDirectory) return;
-    const exe = this.chrome();
     for (const session of this.sessions.values()) {
-      prepareStartPage(
-        this.startDir(session.agent, session.folder, exe),
-        session.agent,
-        this.opts.startPageData?.(session.agent),
-      );
+      prepareStartPage(this.startDir(session.agent), session.agent, this.opts.startPageData?.(session.agent));
     }
   }
 
@@ -5131,12 +5973,22 @@ export class BrowserManager {
       let failed = 0;
       let asked = false;
       let nowhere = false;
+      let copied: string | undefined;
       for (const e of parsed) {
         const wait = driving() ? dragDelay(e, stream.input, this.now(), until) : 0;
         if (wait > 0) await new Promise((r) => setTimeout(r, wait));
         if (!driving()) {
           failed += 1;
           continue;
+        }
+        // Before the keys: a cut takes the selection away.
+        if (copiesSelection(e)) {
+          const seen = await this.toPage(session, stream, { action: "evaluate", script: SELECTED_TEXT });
+          // Capped here as well: the script runs in the page's own world, where the page can replace `slice`.
+          copied =
+            isRecord(seen?.data) && typeof seen.data.result === "string"
+              ? seen.data.result.slice(0, BROWSER_LIMITS.copiedText)
+              : "";
         }
         let ok = true;
         for (const command of relayCommands(e, stream.input)) {
@@ -5155,7 +6007,12 @@ export class BrowserManager {
         stream.framed = false;
         void this.firstFrame(session, stream);
       }
-      return { accepted, ...(failed > 0 ? { failed } : {}), ...(nowhere ? { nowhere } : {}) };
+      return {
+        accepted,
+        ...(failed > 0 ? { failed } : {}),
+        ...(nowhere ? { nowhere } : {}),
+        ...(copied !== undefined ? { copied } : {}),
+      };
     });
     stream.inputQueue = run.catch(() => undefined);
     return run;

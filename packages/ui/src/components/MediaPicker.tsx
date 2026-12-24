@@ -7,6 +7,7 @@ import { AgentSticker } from "./AgentSticker";
 import { Button } from "./Button";
 import { Carousel } from "./Carousel";
 import { Skeleton, SkeletonGroup, Spinner } from "./Skeleton";
+import { EmptyState } from "./Surfaces";
 import { FilterToggle, SearchField } from "./Toolbar";
 
 export { masonryColumns, stickerMoodsFor };
@@ -57,8 +58,6 @@ export interface GifPickerLabels {
   retry: string;
   /** The provider's credit, under the results ("GIFs do GIPHY"). */
   attribution: string;
-  /** Beside it, what a click does ("Um clique envia"). */
-  hint?: string;
 }
 
 /**
@@ -181,17 +180,22 @@ export function GifPicker({
   } else if (status === "error" && gifs.length === 0) {
     results = (
       <div className="ac-media__empty" role="status">
-        <span>{labels.error}</span>
-        <Button size="sm" onClick={onRetry}>
-          {labels.retry}
-        </Button>
+        <EmptyState
+          size="inline"
+          title={labels.error}
+          actions={
+            <Button size="sm" onClick={onRetry}>
+              {labels.retry}
+            </Button>
+          }
+        />
       </div>
     );
   } else if (gifs.length === 0) {
     results = (
-      <p className="ac-media__empty" role="status">
-        {labels.empty}
-      </p>
+      <div className="ac-media__empty" role="status">
+        <EmptyState size="inline" title={labels.empty} />
+      </div>
     );
   } else {
     results = (
@@ -290,10 +294,7 @@ export function GifPicker({
           </div>
         )}
       </div>
-      <p className="ac-media__foot">
-        <b>{labels.attribution}</b>
-        {labels.hint && <span>{labels.hint}</span>}
-      </p>
+      <p className="ac-media__foot">{labels.attribution}</p>
     </div>
   );
 }
@@ -313,8 +314,8 @@ export interface StickerPickerLabels {
   clearSearch: string;
   /** Nothing found. */
   empty: string;
-  /** Under the stickers ("Feitas do visual de cada agente"). */
-  foot?: string;
+  /** The team has no agent yet, so no stickers: how to get some ("Add an agent to get its stickers."). */
+  noAgents: string;
   /** Each mood's name ("Comemorando"). */
   moods: Record<StickerMood, string>;
   /** Other words each mood is found by ("festa parabéns" for celebrate). */
@@ -376,9 +377,9 @@ export function StickerPicker({
       {/* biome-ignore lint/a11y/noStaticElementInteractions: arrow keys between the sticker buttons of every agent */}
       <div ref={scroll} className="ac-media__scroll" onKeyDown={(e) => moveInGrids(e, search.current)}>
         {sections.length === 0 && (
-          <p className="ac-media__empty" role="status">
-            {labels.empty}
-          </p>
+          <div className="ac-media__empty" role="status">
+            <EmptyState size="inline" title={agents.length === 0 ? labels.noAgents : labels.empty} />
+          </div>
         )}
         {sections.map(({ agent, moods }) => (
           <section key={agent.id} className="ac-stickers" aria-label={agent.name}>
@@ -404,11 +405,6 @@ export function StickerPicker({
           </section>
         ))}
       </div>
-      {labels.foot && (
-        <p className="ac-media__foot">
-          <span>{labels.foot}</span>
-        </p>
-      )}
     </div>
   );
 }

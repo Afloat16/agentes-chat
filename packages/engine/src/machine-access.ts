@@ -3,21 +3,27 @@ import {
   ACCESS_LIMITS,
   ACCESS_PROTOCOL,
   grantedTo,
+  type OsPermission,
   type PermissionNeed,
   type PubSub,
+  permissionAllowedText,
   type RunnerAccess,
+  type RunnerBrowserInfo,
   type RunnerFrame,
   type RunnerInfo,
   type RunnerToolchains,
   type RunnerTools,
+  type WorkerFailure,
 } from "@agenteschat/adapters";
 import { and, type Database, eq, isNull, lt, type SQL, schema, sql } from "@agenteschat/db";
 import { getAgentCached } from "./agents";
 import { recordAudit } from "./audit";
+import { publishDelivery } from "./delivery";
+import { endPermissionWaits } from "./device-waits";
 import { createAgentRuns, eligibleChannelAgents } from "./dispatch";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent, publishMessageCreated } from "./events";
-import type { MachineCaller } from "./machine-hub";
+import { type MachineCaller, requireAwakeForPerson } from "./machine-hub";
 import { taskRequester } from "./machine-tasks";
 import {
   assertNotPaused,
@@ -33,6 +39,7 @@ import { insertMessage, messageView } from "./messages";
 import { type NotificationDeps, notify, resolveNotifications } from "./notifications";
 import { requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
+import { deliverNoticeToRun } from "./run-resume";
 import { folderPickable } from "./runner-update";
 import { replyThreadOf } from "./runs";
 import { hopLimitReached, runStretchOf } from "./stretch";
@@ -50,6 +57,21 @@ const { machines, machineAccessRequests, agentRuns } = schema;
  * agent's thread and wakes it there, like a background task's end.
  */
 export type AccessRequestRow = typeof machineAccessRequests.$inferSelect;
+
+/** The programs and tools a computer lets agents use, each with its own switch (`RunnerTools`). */
+export const MACHINE_TOOLS = [
+  "claude",
+  "codex",
+  "cursor",
+  "opencode",
+  "grok",
+  "antigravity",
+  "devin",
+  "commands",
+  "browser",
+  "desktop",
+  "terminal",
+] as const satisfies readonly (keyof RunnerTools)[];
 
 export interface AccessDeps {
   db: Database;
@@ -101,6 +123,28 @@ export function storedExecutors(stored: schema.MachineExecutors | null | undefin
 }
 
 /**
+ * `outSince` on Claude Code's and Codex's entries: when the computer's own sign-in of that CLI was first reported out,
+ * kept for as long as it stays out (team watch's episode of a computer's own sign-in), dropped once it is back. A CLI
+ * whose first word is that it is out gets none: nobody had signed in to it there, so nothing ended.
+ */
+export function stampSignOuts<T extends { claude?: object; codex?: object }>(
+  prev: schema.MachineExecutors | null | undefined,
+  next: T,
+  now: Date,
+): T {
+  const out = { ...next };
+  for (const cli of ["claude", "codex"] as const) {
+    const entry = next[cli] as { loggedIn?: boolean; outSince?: string } | undefined;
+    if (!entry) continue;
+    const { outSince: _, ...rest } = entry;
+    const before = prev?.[cli] as { loggedIn?: boolean; outSince?: string } | undefined;
+    const since = before?.loggedIn === false ? before.outSince : before && now.toISOString();
+    out[cli] = (entry.loggedIn === false && since ? { ...rest, outSince: since } : rest) as T[typeof cli];
+  }
+  return out;
+}
+
+/**
  * `executors.changed` (protocol 41): the coding CLIs the runner found since `hello`. Only those keys are replaced;
  * what `hello` stored beside them (the browser, the desktops, the own sign-ins' usage) stays.
  */
@@ -109,7 +153,12 @@ export async function storeMachineExecutors(
   machineId: string,
   executors: NonNullable<RunnerInfo["executors"]>,
 ) {
-  const next = JSON.stringify({ ...executors, detectedAt: new Date().toISOString() });
+  const now = new Date();
+  const [prev] = await deps.db
+    .select({ executors: machines.executors })
+    .from(machines)
+    .where(eq(machines.id, machineId));
+  const next = JSON.stringify({ ...stampSignOuts(prev?.executors, executors, now), detectedAt: now.toISOString() });
   const [row] = await deps.db
     .update(machines)
     .set({
@@ -143,8 +192,53 @@ export async function storeMachineToolchains(deps: AccessDeps, machineId: string
   if (row) await publishMachineUpdated(deps.pubsub, row.orgId, machineId, { toolchains: true });
 }
 
+/**
+ * `browser.changed`: what `hello.browser` said, replaced whole (a Chrome installed or removed, the runner's Chrome for
+ * Testing fetched); the rest of `executors` stays. What it said before, for whoever tells a Chrome that went missing.
+ */
+export async function storeMachineBrowser(deps: AccessDeps, machineId: string, browser: RunnerBrowserInfo) {
+  const [before] = await deps.db
+    .select({ executors: machines.executors })
+    .from(machines)
+    .where(eq(machines.id, machineId));
+  const [row] = await deps.db
+    .update(machines)
+    .set({
+      executors: sql`coalesce(${machines.executors}, '{}'::jsonb) || jsonb_build_object('browser', ${JSON.stringify(browser)}::jsonb)`,
+      updatedAt: new Date(),
+    })
+    .where(eq(machines.id, machineId))
+    .returning({ orgId: machines.orgId });
+  if (row) await publishMachineUpdated(deps.pubsub, row.orgId, machineId, { browser: true });
+  return before?.executors?.browser ?? null;
+}
+
+/** `workers.changed`: the agents whose worker can't start there, replaced whole; the rest of `executors` stays. */
+export async function storeMachineWorkers(deps: AccessDeps, machineId: string, failed: WorkerFailure[]) {
+  const [row] = await deps.db
+    .update(machines)
+    .set({
+      executors: sql`coalesce(${machines.executors}, '{}'::jsonb) || jsonb_build_object('workersFailed', ${JSON.stringify(failed)}::jsonb)`,
+      updatedAt: new Date(),
+    })
+    .where(eq(machines.id, machineId))
+    .returning({ orgId: machines.orgId });
+  if (row) await publishMachineUpdated(deps.pubsub, row.orgId, machineId, { workers: true });
+}
+
 /** `permissions.changed`: the OS permissions the computer waits on, replaced whole; the rest of `executors` stays. */
-export async function storeMachinePermissions(deps: AccessDeps, machineId: string, permissions: PermissionNeed[]) {
+export async function storeMachinePermissions(
+  deps: AccessDeps,
+  machineId: string,
+  permissions: PermissionNeed[],
+  allowed: OsPermission[] = [],
+) {
+  const [before] = allowed.length
+    ? await deps.db
+        .select({ orgId: machines.orgId, name: machines.name, executors: machines.executors })
+        .from(machines)
+        .where(eq(machines.id, machineId))
+    : [];
   const [row] = await deps.db
     .update(machines)
     .set({
@@ -154,6 +248,46 @@ export async function storeMachinePermissions(deps: AccessDeps, machineId: strin
     .where(eq(machines.id, machineId))
     .returning({ orgId: machines.orgId });
   if (row) await publishMachineUpdated(deps.pubsub, row.orgId, machineId, { permissions: true });
+  if (!before) return;
+  for (const permission of allowed) {
+    const need = before.executors?.permissions?.find((n) => n.permission === permission && n.agentId);
+    // A run parked on its card (`startPermissionWait`) goes on from there; one that only read the wait is told.
+    if (await endPermissionWaits(deps, before.orgId, machineId, before.name, permission).catch(() => false)) continue;
+    if (need?.agentId) await wakePermissionWaiter(deps, before.orgId, before.name, permission, need);
+  }
+}
+
+/**
+ * The person allowed what an agent's command waited on: that agent hears it in the conversation of the run that ran
+ * it (the latest of its runs started by then), and goes on.
+ */
+async function wakePermissionWaiter(
+  deps: AccessDeps,
+  orgId: string,
+  computer: string,
+  permission: OsPermission,
+  need: { agentId?: string; since: string },
+) {
+  const since = new Date(need.since);
+  if (!need.agentId || Number.isNaN(since.getTime())) return;
+  const [run] = await deps.db
+    .select()
+    .from(agentRuns)
+    .where(
+      and(eq(agentRuns.orgId, orgId), eq(agentRuns.agentId, need.agentId), sql`${agentRuns.createdAt} <= ${since}`),
+    )
+    .orderBy(sql`${agentRuns.createdAt} desc`)
+    .limit(1);
+  if (!run) return;
+  const delivered = await deps.db.transaction((tx) =>
+    deliverNoticeToRun(tx, run, {
+      kind: "wait_result",
+      text: permissionAllowedText(computer, permission),
+      from: `The agentes.chat app on ${computer}`,
+      refs: { runId: run.id, permission },
+    }),
+  );
+  await publishDelivery(deps.pubsub, delivered).catch(() => {});
 }
 
 export interface ReduceAccessInput {
@@ -192,8 +326,7 @@ export async function reduceMachineAccess(
       "machine.access_outdated",
     );
   }
-  const status = await deps.hub.status(machine.id);
-  if (!status?.online) throw new MachineOfflineError(machine.name, machine.kind);
+  await requireAwakeForPerson(deps.hub, machine);
   const removeFolder = input.removeFolder
     ? {
         path: input.removeFolder.path.slice(0, ACCESS_LIMITS.path),
@@ -253,8 +386,7 @@ export async function allowMachineTool(
       { name: machine.name },
     );
   }
-  const status = await deps.hub.status(machine.id);
-  if (!status?.online) throw new MachineOfflineError(machine.name, machine.kind);
+  await requireAwakeForPerson(deps.hub, machine);
   const [me] = await deps.db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, actorId));
   const reply = await deps.hub.call(machine.id, { op: "access.allow", tool, by: actorId, byName: me?.name ?? "" });
   await storeMachineAccess(deps, machine.id, reply.access);
@@ -313,8 +445,7 @@ export async function askMachineFolder(
       throw new ConflictError("This request was already answered or has expired", "machine.request_done");
     }
   }
-  const status = await deps.hub.status(machine.id);
-  if (!status?.online) throw new MachineOfflineError(machine.name, machine.kind);
+  await requireAwakeForPerson(deps.hub, machine);
   const [me] = await deps.db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, actorId));
   await deps.hub.call(machine.id, {
     op: "access.pick",
@@ -435,7 +566,7 @@ export async function requestFolderAccess(
   }
   if (machine.protocol < ACCESS_PROTOCOL) {
     throw new ValidationError(
-      `The computer ${machine.name} can't grant folders yet: its owner should install the agentes app (or update the runner).`,
+      `The computer ${machine.name} can't grant folders yet: its owner should install the agentes app (or update agentes.chat there).`,
     );
   }
   const status = await deps.hub.status(machine.id);

@@ -1,6 +1,7 @@
 import type {
   BrainEffort,
   BrainProgressKind,
+  BrainRefusedBy,
   BrainSpeed,
   BrainStallPhase,
   BrainTurnRequest,
@@ -109,11 +110,13 @@ export function planName(kind: BrainKind, provider?: string): string {
 /** The account a computer brain runs with (ADR 0041): a folder on the agent's machine. */
 export interface BrainAccount {
   id: string;
-  /** What people call it, for messages. */
+  /** What people call it, for messages anyone may read (`accountDisplayName`): never the automatic "Claude 2". */
   label: string;
   status: "active" | "signed_out";
   /** A key account's coding plan (`zai`…), which names the models it runs. */
   provider?: string;
+  /** Its provider holds it (`machine_accounts.provider_hold`): no turn goes to it, with the appeal link if any. */
+  hold?: { appealUrl?: string };
 }
 
 /** A tool as the engine offers it to a brain (same data the Tool Gateway lists for the run). */
@@ -190,6 +193,14 @@ export interface BrainTurn {
   contextTokens?: number;
   /** Computer brains: a person waits on this turn (the line's first rank); the runner holds a slot for one. */
   personWaiting?: boolean;
+  /** Computer brains: work asked for in a live call the agent is in; its computer puts it first while the turn runs. */
+  inCall?: boolean;
+  /**
+   * Computer brains: this turn only answers a routine's question about its script, its firing's work done (ADR 0317
+   * §1). It gets our tools and nothing else, so its shell can't act outside the firing's record either: the gateway
+   * keeps those tools to reads and the script (`scriptAnswerAllows`).
+   */
+  scriptAnswer?: true;
   /**
    * Computer brains: the IANA zone of "Now" in the context (the person's, else the workspace's, a routine's own), which
    * the CLI's clock reads too, so the date it sees is the one the person lives.
@@ -202,6 +213,11 @@ export interface BrainTurn {
    * starting one (`prepareAgentCode`).
    */
   code?: Promise<CodeSetup | null>;
+  /**
+   * Computer brains: the run's turn already runs on `session`'s computer, started by a worker that is gone
+   * (`Transcript.reattach`): it is taken over there, never started. Not there any more, the turn ends in `turn_gone`.
+   */
+  reattach?: true;
 }
 
 export interface ToolResult {
@@ -303,11 +319,15 @@ export type BrainEvent =
   | { type: "answer"; text: string }
   /** Fast failed (`message`: the provider's words) and this turn answered at standard speed. */
   | { type: "speed_fallback"; message: string }
+  /** Resume was asked, but the computer's CLI started a new session, given the whole conversation (`promptFresh`). */
+  | { type: "session_fresh" }
   /**
    * A computer brain started a call of its own: shown only, its `tool_call` with `executed` follows. `input`: what it
    * was given, from a newer runner (a code session shows its line while it runs, ADR 0215).
    */
   | { type: "tool_started"; id: string; name: string; input?: unknown }
+  /** What a command of the brain's own prints while it runs (Codex's), by its call: shown live in a code session. */
+  | { type: "tool_output"; id: string; stream: "stdout" | "stderr"; text: string }
   /** A file a tool of the brain's own made, in the agent's folder (Codex's image generation): shown with the reply. */
   | { type: "file"; path: string }
   /**
@@ -315,6 +335,8 @@ export type BrainEvent =
    * turn goes on in a resumed session (`resumed`), or ends (`brain_stalled`). Kept on the run's trail.
    */
   | { type: "stalled"; phase: BrainStallPhase; tool?: string; label?: string; silentMs: number; resumed: boolean }
+  /** Its CLI refused a call of its own before it ran or reached the bridge (Codex's automatic review). Kept on the trail. */
+  | { type: "refused"; by: BrainRefusedBy; tool: string; label?: string; why?: string }
   /**
    * A call of the brain's own that runs subagents (Claude Code's `Agent`, `Workflow`, ADR 0215) while they work: the
    * subagent's latest call, how many it made, a workflow's agents, `ended` once over. Shown live only.

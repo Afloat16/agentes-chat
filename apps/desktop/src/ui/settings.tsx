@@ -1,6 +1,7 @@
-import { InfoHint } from "@agenteschat/ui";
+import { CountChip, Icon, type IconName, InfoHint } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
+import { createPortal } from "react-dom";
 
 /** An ⓘ's accessible name ("About Show the agents in the notch") and the plain sentences it holds. */
 export type Hint = { name: string; text: ReactNode };
@@ -11,16 +12,30 @@ export const hintFor = (t: TFunction, label: string, text: ReactNode): Hint => (
   text,
 });
 
-/** A tab's heading: title in Funnel Display, at most one line under it, an action on the right. */
-export function PrefHead({ title, lead, action }: { title: string; lead?: ReactNode; action?: ReactNode }) {
+/** A disclosure's label names what's inside, including how many rows it holds. */
+export function SettingsSummary({ icon, label, count }: { icon: IconName; label: string; count: number }) {
   return (
-    <div className="dk-phead">
-      <div>
-        <h2>{title}</h2>
-        {lead && <p className="dk-lead">{lead}</p>}
-      </div>
-      {action}
-    </div>
+    <span className="dk-sx__summary">
+      <Icon name={icon} size={16} tone="muted" />
+      <span>{label}</span> <CountChip>{count}</CountChip>
+    </span>
+  );
+}
+
+/** The This Mac dialog's head line, where the open section puts its actions (beside ×). */
+export const HeadActions = createContext<HTMLElement | null>(null);
+
+/**
+ * The top of a section's page in the This Mac dialog: its state line, when it has one, and its actions, which go up to
+ * the dialog's head beside × (`HeadActions`). The dialog's nav already names the section.
+ */
+export function PageHead({ lead, action }: { lead?: ReactNode; action?: ReactNode }) {
+  const head = useContext(HeadActions);
+  return (
+    <>
+      {lead && <p className="dk-pagelead">{lead}</p>}
+      {action && head && createPortal(action, head)}
+    </>
   );
 }
 
@@ -35,16 +50,10 @@ export function CardTitle({ children, hint }: { children: ReactNode; hint?: Hint
   );
 }
 
-/** A neutral card of rows (never tinted by state). */
-export const PrefCard = ({ children, padded }: { children: ReactNode; padded?: boolean }) => (
-  <div className="dk-card" data-padded={padded || undefined}>
-    {children}
-  </div>
-);
-
 /**
  * One row: optional lead, a title with its ⓘ and one line under it, the control at the end. The line under the
- * title is for a state ("Turn on reach first."); what a setting does goes in the ⓘ.
+ * title is for a state ("Turn on reach first."); what a setting does goes in the ⓘ. The end is a line of actions
+ * (`ac-acts`): a ghost or icon button there reaches out to the same edge as a switch or a button.
  */
 export function PrefRow({
   lead,
@@ -56,6 +65,7 @@ export function PrefRow({
   htmlFor,
   top,
   under,
+  nested,
 }: {
   lead?: ReactNode;
   /** Omitted: a row of one small line, or of a button alone. */
@@ -71,6 +81,8 @@ export function PrefRow({
   top?: boolean;
   /** A full-width line under the row (a warning). */
   under?: ReactNode;
+  /** A setting that only applies while the row above is on: its words under that row's, no hairline between. */
+  nested?: boolean;
 }) {
   const label =
     title == null ? null : htmlFor ? (
@@ -81,8 +93,8 @@ export function PrefRow({
       <b className="dk-crow__title">{title}</b>
     );
   return (
-    <div className="dk-crow" data-top={top || undefined}>
-      {lead}
+    <div className="dk-crow" data-top={top || undefined} data-nested={nested || undefined}>
+      {lead != null && lead !== false && lead}
       <span className="dk-crow__text">
         {/* The ⓘ sits outside the label: the label stays the control's name, and a press on the ⓘ never
             reaches the control. */}
@@ -101,7 +113,7 @@ export function PrefRow({
         )}
         {desc && <small>{desc}</small>}
       </span>
-      {end && <span className="dk-crow__end">{end}</span>}
+      {end && <span className="dk-crow__end ac-acts">{end}</span>}
       {under && <div className="dk-crow__under">{under}</div>}
     </div>
   );

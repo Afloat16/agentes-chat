@@ -11,27 +11,20 @@ import {
 import {
   accountInLine,
   accountTitle,
+  type ExistingAi,
   existingAi,
   groupPlans,
-  ownSignInLower,
   pickable,
   planWordOf,
-  signInPlan,
+  runsFreeModels,
   unnamedAccount,
   withSub,
 } from "@agenteschat/client/lib/ai-accounts";
 import { answersOthers, audienceOf } from "@agenteschat/client/lib/audience";
-import {
-  computerEdition,
-  computerName,
-  etaLine,
-  managedNamed,
-  setupView,
-  statusRestatesChip,
-} from "@agenteschat/client/lib/computer";
+import { computerEdition, computerName, etaLine, managedNamed, setupView } from "@agenteschat/client/lib/computer";
 import { CUSTOM_PROVIDER } from "@agenteschat/client/lib/endpoints";
 import { errorText, holdText, keyRefusal } from "@agenteschat/client/lib/errors";
-import { NAMES_SHOWN, namesText } from "@agenteschat/client/lib/format";
+import { joinNames, NAMES_SHOWN, namesText } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { brainTool, cliCommandWayOut, installableCli, machineTitle } from "@agenteschat/client/lib/machines";
 import {
@@ -41,8 +34,8 @@ import {
   catchUp,
   dimmedLine,
   type ExistingSignIn,
-  freePlanAccount,
-  gateDims,
+  FREE_PLAN,
+  firstDimmed,
   gateLine,
   hostConnecting,
   kindOf,
@@ -58,12 +51,13 @@ import {
   planPickText,
   planTitle,
   signsInOnce,
+  withHomeComputer,
 } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
   geminiPersonal,
   isPlanId,
-  planOf,
+  type planOf,
   planReplies,
   providerFitsChoice,
   signInProviderOf,
@@ -77,15 +71,16 @@ import {
   providerLabel,
   providerOf,
 } from "@agenteschat/client/lib/providers";
-import { agentOnKey, rightHandOnKey, thinksWithLine } from "@agenteschat/client/lib/right-hand";
+import { agentOnKey, rightHandOnKey } from "@agenteschat/client/lib/right-hand";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
   type AgentAppearance,
-  AvatarStack,
   Button,
   Card,
   Dialog,
   DialogBody,
+  Disclosure,
+  Field,
   Icon,
   InfoHint,
   Input,
@@ -94,7 +89,6 @@ import {
   ProviderLogo,
   RadioGroup,
   Segmented,
-  Select,
   SettingNote,
   Spinner,
 } from "@agenteschat/ui";
@@ -104,15 +98,7 @@ import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
-import {
-  ConnectHave,
-  type HaveItem,
-  HaveRow,
-  haveId,
-  haveMark,
-  renameOf,
-  sortHave,
-} from "@/components/arrival/ConnectHave";
+import { ConnectHave, type HaveItem, HaveRow, haveMark, renameOf, sortHave } from "@/components/arrival/ConnectHave";
 import { ToolOffWayOut } from "@/components/devices/ToolOneClick";
 import { useOrg } from "@/components/org-context";
 import { KeyMismatch, KeyRefused, ProviderSelect } from "@/components/ProviderKey";
@@ -123,17 +109,16 @@ import { useToast } from "@/lib/toast";
 import { AddAccount, OpenPage, Step, StepTitle } from "./AddAccountFlow";
 import { CliCheckAgain, CliMissing } from "./CliMissing";
 import { EndpointForm } from "./EndpointForm";
-import { PlanReplies, usePlanRepliesShown } from "./PlanReplies";
+import { AnswersLine, usePlanRepliesShown } from "./PlanReplies";
 import { PlanHold, usePlanHold } from "./plan-hold";
 
 export { PlanHold, usePlanHold };
 
 /*
- * One picker wherever an AI is connected (the setup's AI step, Connect an AI, Settings › AI accounts): for one agent
- * with no AI what the person already has (`ExistingRows`), then a plan or an API key, and one select of whose, by
- * their makers' marks; the chosen option's panel right under it. A plan
- * signs in on the agent's computer (ADR 0059): while the workspace's computer is on its way, its panel waits in
- * place and turns on by itself, with what needs no computer (a maker's page, a key to paste) on meanwhile.
+ * The steps of connecting an AI, under the one narrow dialog that names it (`BandDialog`): what the person already has
+ * for the agent, a plan's sign-in on the agent's computer (ADR 0059), or an API key. While the workspace's computer is
+ * on its way, a plan's steps wait in place and turn on by themselves, with what needs no computer (a maker's page, a
+ * key to paste) on meanwhile. `AiPicker` and `ExistingList` are the page other AI apps open (ADR 0187).
  */
 
 /**
@@ -154,7 +139,8 @@ export function usePlanGates(orgId: string, agentId: string | undefined, poll: n
   const setupQ = useComputerSetup(orgId);
   const edition = computerEdition(setupQ.data);
   const setup = setupView(setupQ.data, setupQ.dataUpdatedAt);
-  const view = brain.data;
+  const machines = useMachines(orgId, asks, poll);
+  const view = withHomeComputer(brain.data, ai.data?.computers, machines.data, edition);
   const row = ai.data?.computers.find((c) => c.machineId === view?.computer?.machineId);
   // Once ready, the workspace's computer is every agent's: a view from before that still has none is asked again
   // now with the accounts (a coding plan reads that computer's row there), not at their next poll. Until both
@@ -196,11 +182,13 @@ export function usePlanGates(orgId: string, agentId: string | undefined, poll: n
   // A poll that fails once keeps the last view: a sign-in in progress goes on. A read that failed with nothing to show
   // ends the panel's wait with Tentar de novo.
   const failed = (brain.isError && !view) || (ai.isError && !ai.data) || (setupQ.isError && !setupQ.data);
+  // Its first reads still on their way (a gate that stays loading once they are in waits on something else).
+  const reading = asks && (brain.isPending || ai.isPending || setupQ.isPending);
   const { refetch: setupAgain } = setupQ;
   const retry = useCallback(() => {
     for (const again of [brainAgain, accountsAgain, setupAgain]) void again();
   }, [brainAgain, accountsAgain, setupAgain]);
-  return { gateOf, view, row, failed, retry, edition, waited, markWaited, catching };
+  return { gateOf, view, row, failed, reading, retry, edition, waited, markWaited, catching };
 }
 
 export type PlanGates = ReturnType<typeof usePlanGates>;
@@ -208,7 +196,7 @@ export type PlanGates = ReturnType<typeof usePlanGates>;
 /**
  * Which one the person pays with, a plan or an API key, then one select of whose (a plan that can't sign in dims, and
  * still opens its panel), with the chosen option's `panel` right under it: nothing comes between an option and its
- * steps. `have`: what the person already has (`ExistingRows`), before them; with `choice` null one of its rows is
+ * steps. `have`: what the person already has (`ExistingList`), before them; with `choice` null one of its rows is
  * chosen, and it gets the panel. `keySelect`: the key's makers (its draft is the caller's), when one may be chosen.
  */
 export function AiPicker({
@@ -285,10 +273,7 @@ export interface ExistingUsed {
   label: string;
   choice: AiChoice;
   account?: MachineAccount;
-  /** On a plan: it answers only its owner (ADR 0059 §5). */
-  onlyOwner: boolean;
-  /** The team's right hand's own AI for the person (ADR 0137 §11): it serves them alone, so no switch. */
-  personal?: boolean;
+  key?: Credential;
   /** Which of the team's right hand's AIs moved: the words say whose it is. */
   scope?: BrainScope;
   /** A workspace endpoint's key none of whose models has passed a test yet: said, with the way to test them. */
@@ -297,23 +282,19 @@ export interface ExistingUsed {
 
 /**
  * What the person already has for one agent (`existingAi`) and what using a row does: an account moves the agent onto
- * it, a workspace key puts it on the workspace's model with that key. Shared by the picker's rows (`ExistingRows`) and
- * the conversation's Connect, which picks one and then confirms it.
+ * it, a workspace key puts it on the workspace's model with that key. The account the agent is set to think with is
+ * listed too while signed out: that sign-in ended or never began, and signing in again is the way out.
  */
 export function useExistingAi({
   gates,
   agent,
   credentials,
-  toEveryone = false,
-  withOwn = false,
   onUsed,
 }: {
   gates: PlanGates;
   agent: PlanAgent;
+  /** The workspace's keys the person may give it (none for someone who may not). */
   credentials: readonly Credential[];
-  toEveryone?: boolean;
-  /** The account the agent is set to think with is listed too while signed out: that sign-in ended or never began. */
-  withOwn?: boolean;
   onUsed: (agentId: string, used: ExistingUsed) => void;
 }) {
   const { t } = useTranslation();
@@ -326,12 +307,7 @@ export function useExistingAi({
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<ReturnType<typeof keyRefusal>>(null);
   const view = gates.view?.agentId === agent.id ? gates.view : undefined;
-  // Its own account only while signed out (signing in again is the way out): one still signed in is already what it
-  // thinks with, so picking it again changes nothing.
-  const own = view?.accounts.find((a) => a.id === view.account);
-  const rows = view
-    ? existingAi(withOwn && own?.status !== "active" ? { ...view, account: null } : view, credentials)
-    : null;
+  const rows = view ? existingAi(view, credentials) : null;
   const save = async (run: () => Promise<ExistingUsed>) => {
     setBusy(true);
     setRefused(null);
@@ -341,7 +317,7 @@ export function useExistingAi({
         keys.agentBrain(org.id, agent.id),
         keys.agents(org.id),
         keys.aiAccounts(org.id),
-        keys.aiStatus(org.id),
+        keys.credentials(org.id),
       ])
         void qc.invalidateQueries({ queryKey: key });
       onUsed(agent.id, used);
@@ -359,14 +335,11 @@ export function useExistingAi({
         brain: a.kind,
         account: a.id,
         ...(move ? { moveAccount: true } : {}),
-        ...(toEveryone ? { onlyOwner: false } : {}),
       });
       return {
         label: accountInLine(t, a),
         choice: planOfAccount(a),
         account: a,
-        onlyOwner: next.onlyOwner,
-        personal: next.scope === "mine",
         ...(next.scope ? { scope: next.scope } : {}),
       };
     });
@@ -384,7 +357,7 @@ export function useExistingAi({
       // The team's right hand: a key is the workspace's AI, so everyone without their own thinks with it.
       if (view?.scope === "mine" && row) {
         await rightHandOnKey(api, org.id, row, key, models.data?.models ?? []);
-        return { label: key.label, choice: "key", onlyOwner: false, scope: "workspace", ...untested };
+        return { label: key.label, choice: "key", key, scope: "workspace", ...untested };
       }
       await agentOnKey(
         api,
@@ -393,107 +366,80 @@ export function useExistingAi({
         key,
         models.data?.models ?? [],
       );
-      return { label: key.label, choice: "key", onlyOwner: false, ...untested };
+      return { label: key.label, choice: "key", key, ...untested };
     });
   return { rows, busy, refused, pickAccount, pickKey };
 }
 
 /**
- * What the person already has for one agent with no AI (`existingAi`), as the picker's first rows, under a line that
- * says what a pick does, listed as Connect from a conversation lists them (`ConnectHave`): grouped by whose they are,
- * past three rows the three with most room and the rest in "Todas as contas". An account on its computer is used in
- * one click (taken from the agent on it where it may think for one agent only), or signed in once more for this agent
- * in its plan's panel (`onSignIn`, under the list); a workspace key in one click on the workspace's model. Someone
- * else's the person can't pick is counted under its owner's group, not listed. A plan that can't run on that computer
- * dims its rows, as its tile.
+ * Why a row of what the person already has is off (its plan's gate dims it), said once under the rows, with the way out
+ * where its program is switched off on that computer. Nothing while every row can be picked.
  */
-export function ExistingRows({
-  gates,
-  agent,
-  credentials,
-  signIn,
-  panel,
-  toEveryone = false,
-  onSignIn,
-  onUsed,
-  onManageKeys,
-}: {
-  /** The agent's own (`usePlanGates`): its accounts, and what each plan can do there. */
-  gates: PlanGates;
-  agent: PlanAgent;
-  /** The workspace's keys the person may give it (none for someone who may not). */
-  credentials: readonly Credential[];
-  signIn?: ExistingSignIn | null;
-  /** That sign-in's plan panel, from `AiPicker`. */
-  panel?: ReactNode;
-  /** A plan picked here lets everyone talk to it ("Responde a todos" on where the caller keeps it). */
-  toEveryone?: boolean;
-  onSignIn: (signIn: ExistingSignIn) => void;
-  onUsed: (agentId: string, used: ExistingUsed) => void;
-  /** Where a key shown here is removed: Settings › AI accounts. */
-  onManageKeys?: () => void;
-}) {
+export function DimmedWhy({ rows, gates }: { rows: readonly ExistingAi[]; gates: PlanGates }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const dir = useDirectory(org.id);
   const machines = useMachines(org.id, gates.edition !== null);
-  const {
-    rows: found,
-    busy,
-    refused,
-    pickAccount,
-    pickKey,
-  } = useExistingAi({
-    gates,
-    agent,
-    credentials,
-    toEveryone,
-    onUsed,
-  });
-  const [all, setAll] = useState(false);
-  const view = gates.view;
-  if (!view || !found) return null;
-  const rows = found;
-  if (rows.length === 0 && !panel) return null;
-  const g = agentGrammar(agent.name);
-  // A row a plan's gate dims is off for a reason the panel under the picker may not be showing: said once, under them.
-  const dimmed = rows.flatMap((r) => {
-    if (r.kind !== "account") return [];
-    const gate = gates.gateOf(planOfAccount(r.choice.login));
-    return gateDims(gate) ? [{ gate, kind: r.choice.login.kind }] : [];
-  })[0];
-  const dimmedOn = machines.data?.find((m) => m.id === view.computer?.machineId);
-  const dimmedWhy =
-    dimmed &&
-    dimmedLine(t, dimmed.gate, {
-      ...dimmed,
-      edition: gates.edition,
-      computer: computerName(t, org.name, managedNamed(view.computer), isPersonal(org)),
-      machine: dimmedOn,
-    });
-  // A program off there: its way out under the line, as in its plan's panel.
-  const dimmedOff =
-    dimmed?.gate.state === "unsupported" && dimmed.gate.reason === "tool_off" && dimmedOn?.kind !== "managed"
-      ? dimmedOn
+  const { view } = gates;
+  const dimmed = firstDimmed(pickable(rows), gates.gateOf);
+  if (!view || !dimmed) return null;
+  const machine = machines.data?.find((m) => m.id === view.computer?.machineId);
+  const off =
+    dimmed.gate.state === "unsupported" && dimmed.gate.reason === "tool_off" && machine?.kind !== "managed"
+      ? machine
       : undefined;
-  const dims = (choice: PlanChoice) => gateDims(gates.gateOf(choice));
-  const pick = (id: string) => {
-    const r = rows.find((x) => haveId(x) === id);
-    if (!r) return;
-    setAll(false);
-    if (r.kind === "key") return void pickKey(r.key);
-    const a = r.choice.login;
-    const choice = planOfAccount(a);
-    if (r.act === "use" || r.act === "move") void pickAccount(a, r.act === "move");
-    else if (r.act === "also") onSignIn({ choice, from: a.id, email: a.email });
-    else if (r.act === "again") onSignIn({ choice, from: a.id, again: a.id, email: a.email });
-  };
+  return (
+    <>
+      <SettingNote icon={off ? "computer" : "alert"}>
+        {dimmedLine(t, dimmed.gate, {
+          edition: gates.edition,
+          kind: dimmed.kind,
+          computer: computerName(t, org.name, managedNamed(view.computer), isPersonal(org)),
+          machine,
+        })}
+      </SettingNote>
+      {off && <ToolOffWayOut machine={off} tool={brainTool(dimmed.kind)} />}
+    </>
+  );
+}
+
+/**
+ * The rows of what the person already has, on the page other AI apps open: the line over them while one can be picked,
+ * the list with its "all accounts" dialog, why dimmed rows are off, a refusal, the note on someone else's plan
+ * (`lends`), then "or" over the new sign-ins under them.
+ */
+export function ExistingList({
+  rows,
+  agentName,
+  lead,
+  dims,
+  onPick,
+  busy,
+  refused,
+  why,
+  lends,
+}: {
+  rows: readonly ExistingAi[];
+  agentName: string;
+  lead: string;
+  dims: (choice: PlanChoice) => boolean;
+  onPick: (id: string) => void;
+  busy: boolean;
+  refused: ReturnType<typeof keyRefusal>;
+  /** Why a dimmed row is off, said once under the rows. */
+  why?: ReactNode;
+  lends: boolean;
+}) {
+  const { t } = useTranslation();
+  const [all, setAll] = useState(false);
   const list = (wide: boolean) => (
     <ConnectHave
       rows={rows}
-      agentName={agent.name}
-      value={signIn ? `account:${signIn.from}` : undefined}
-      onChange={pick}
+      agentName={agentName}
+      value={undefined}
+      onChange={(id) => {
+        setAll(false);
+        onPick(id);
+      }}
       dims={dims}
       all={wide}
       onAll={() => setAll(true)}
@@ -501,37 +447,16 @@ export function ExistingRows({
       acts
     />
   );
-  // Someone else's plan, for whoever may use other people's plans: its owner hears it and may take it back.
-  const ownerId = dir.agentById.get(agent.id)?.ownerUserId;
-  const lends = rows.some(
-    (r) => r.kind === "account" && !r.choice.login.mine && r.choice.login.ownerId !== ownerId && r.act === "use",
-  );
   return (
     <>
-      {pickable(rows).length > 0 && <p className="ai-picker__or">{t("connectAi.have.pickLine", g)}</p>}
+      {pickable(rows).length > 0 && <p className="ai-picker__or">{lead}</p>}
       {list(false)}
-      {/* A row's sign-in panel, under the list: mounted while the rows change around it. */}
-      {panel}
-      <Dialog
-        open={all}
-        onOpenChange={setAll}
-        title={t("connectAi.chat.allTitle")}
-        closeLabel={t("common.close")}
-        width={520}
-      >
+      <Dialog open={all} onOpenChange={setAll} title={t("connectAi.chat.allTitle")} closeLabel={t("common.close")}>
         {all && <DialogBody>{list(true)}</DialogBody>}
       </Dialog>
-      {dimmedWhy && <SettingNote icon={dimmedOff ? "computer" : "alert"}>{dimmedWhy}</SettingNote>}
-      {dimmed && dimmedOff && <ToolOffWayOut machine={dimmedOff} tool={brainTool(dimmed.kind)} />}
+      {why}
       {refused && <KeyRefused refusal={refused} />}
       {lends && <p className="ai-picker__or ai-picker__or--note">{t("agentPage.work.brain.accountOthers")}</p>}
-      {onManageKeys && rows.some((r) => r.kind === "key") && (
-        <p className="ai-picker__or ai-picker__or--note">
-          <button type="button" className="ac-link ac-link--muted" onClick={onManageKeys}>
-            {t("connectAi.have.manageKeys")}
-          </button>
-        </p>
-      )}
       <p className="ai-picker__or">{t("connectAi.have.other")}</p>
     </>
   );
@@ -559,7 +484,6 @@ export function KeyUntested({ cred, onTested }: { cred: Credential; onTested: (c
         onOpenChange={setOpen}
         title={t("endpoint.modelsTitle", { name: cred.label })}
         closeLabel={t("common.close")}
-        width={520}
       >
         {open && (
           <EndpointForm
@@ -577,83 +501,7 @@ export function KeyUntested({ cred, onTested }: { cred: Credential; onTested: (c
   );
 }
 
-/** After a row of what the person already had: what the agent thinks with now, and on a plan whom it answers. */
-export function ExistingThinks({ agent, used }: { agent: PlanAgent; used: ExistingUsed }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
-  const api = useApi();
-  const qc = useQueryClient();
-  const toast = useToast();
-  const [on, setOn] = useState(!used.onlyOwner);
-  const [busy, setBusy] = useState(false);
-  const [untested, setUntested] = useState(used.untested);
-  const repliesShown = usePlanRepliesShown(on);
-  const a = used.account;
-  const reply = async (next: boolean) => {
-    setOn(next);
-    setBusy(true);
-    try {
-      const saved = await api.agents.setBrain(org.id, agent.id, { onlyOwner: !next });
-      // The server keeps "Só algumas pessoas" with nobody picked as it is: the switch shows what it saved.
-      setOn(!saved.onlyOwner);
-      if (next && saved.onlyOwner) toast.show(t("aiAccounts.share.pickPeople", agentGrammar(agent.name)), "info");
-      void qc.invalidateQueries({ queryKey: keys.agentBrain(org.id, agent.id) });
-      void qc.invalidateQueries({ queryKey: keys.agents(org.id) });
-    } catch {
-      setOn(!next);
-      toast.show(t("agentPage.work.failed"), "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Card as="section" className="ai-panel ai-panel--plan" aria-label={used.label}>
-      {untested && !keyThinks(untested) ? (
-        <KeyUntested cred={untested} onTested={setUntested} />
-      ) : (
-        <SettingNote icon="check" live>
-          {thinksWithLine(t, used.scope, agent.name, used.label)}
-        </SettingNote>
-      )}
-      {a?.kind === "antigravity" && geminiPersonal(a) && (
-        <SettingNote icon="alert">{t("connectAi.plan.gemini.warning")}</SettingNote>
-      )}
-      {a && !used.personal && repliesShown && (
-        <div className="ac-card__foot ac-iconline ai-panel__replies">
-          <Icon name={on ? "audienceEveryone" : "audienceOwner"} size={14} />
-          <PlanReplies
-            agent={agent.name}
-            on={on}
-            onChange={(v) => void reply(v)}
-            brain={a.kind}
-            plan={a.plan}
-            coding={planOf(a.provider)}
-            disabled={busy}
-          />
-        </div>
-      )}
-    </Card>
-  );
-}
-
-/**
- * A panel's head: the option's mark, its name with what it covers under it (the name's capitals at the mark's top),
- * and (aside) for whom.
- */
-function PanelHead({ lead, title, sub, aside }: { lead: ReactNode; title: string; sub: string; aside?: ReactNode }) {
-  return (
-    <div className="ai-panel__head ac-mediarow ac-mediarow--row">
-      <span className="ac-mediarow__face">{lead}</span>
-      <span className="ac-mediarow__head">
-        <b className="ai-panel__name">{title}</b>
-      </span>
-      {aside && <span className="ac-mediarow__end ac-mediarow__end--wrap">{aside}</span>}
-      <span className="ac-mediarow__body ai-panel__sub">{sub}</span>
-    </div>
-  );
-}
-
-/** An agent a plan may think for, as the "For" select and the who row draw it. */
+/** An agent a plan may think for, as the row of faces draws it. */
 export interface PlanAgent {
   id: string;
   name: string;
@@ -662,60 +510,33 @@ export interface PlanAgent {
 }
 
 /** An agent of "All agents"; `done`: it already thinks with this plan. */
-export type PlanSetAgent = PlanAgent & { done?: boolean };
+type PlanSetAgent = PlanAgent & { done?: boolean };
 
-export interface PlanPanelProps {
+interface PlanPanelProps {
   choice: PlanChoice;
   gates: PlanGates;
-  /** The viewer's agents a plan may think for, in the order offered; the select shows with more than one. */
+  /** The viewer's agents a plan may think for, in the order offered. */
   agents: PlanAgent[];
   /** "All agents" for this plan (`allAgents`): none where it signs in once per account. */
   all: PlanSetAgent[];
   /** An agent's id, or `ALL_AGENTS` (`defaultTarget`). */
   target: string | undefined;
-  onTarget: (target: string) => void;
-  /** Why this person connects no plan here (an agent of someone else's, no agent of their own): nothing else shows. */
-  locked?: ReactNode;
-  /**
-   * The setup on a computer the person connected: its own sign-in thinks for every agent, chosen or not (saved by
-   * the caller). Elsewhere, choosing it saves it for the agent at once.
-   */
-  own?: { chosen: boolean; onChoose: (own: boolean) => void };
   /** The person came because the computer just got ready (its email, its notification): said first, once it is. */
   justReady?: boolean;
-  /**
-   * The setup's rail beside the panel says where the computer is: a line that would only say it again stays out, as
-   * `SetupProgress`'s `said`.
-   */
-  said?: boolean;
-  /**
-   * "Atende outras pessoas" kept by the caller, which saves the computer's own sign-in for every agent itself (the
-   * setup).
-   */
-  replies?: { on: boolean; onChange: (on: boolean) => void };
   /** A row of what the person already has signs in here, for the one agent: that sign-in, never the agent's own. */
   login?: ExistingSignIn;
   /**
-   * An account of this plan picked before the panel opened (the stage's "Use …" card): whom the panel is for moves
-   * onto it as soon as the plan is ready there, with no second click.
+   * An account of this plan picked before the panel opened ("Usar …"): whom the panel is for moves onto it as soon as
+   * the plan is ready there, with no second click.
    */
   use?: MachineAccount;
-  /**
-   * Under the conversation's Connect, which already says whom it is for: no list of the agents, and an account the
-   * person already has is a button to use it, with another sign-in as the quiet one beside it.
-   */
-  plain?: boolean;
-  /**
-   * With `plain`: where the dialog keeps its footer. The account to use and another sign-in go there, as the dialog's
-   * main action and the one beside it.
-   */
+  /** The dialog's footer: the account to use, and a sign-in's own buttons, go there. */
   actionsAt?: HTMLElement | null;
   /** "Usar uma chave de API agora": the API key row. */
   onKey: () => void;
   /**
-   * Self-host with no computer for the agent: where one is connected. None on the onboarding, whose workspace pages
-   * don't open until it ends (the org route sends them back to it): the panel says a computer comes after, and offers
-   * the key.
+   * Self-host with no computer for the agent: Connect a device, in place over the dialog, on the onboarding too (its
+   * flows wait by polling, since no socket is open there).
    */
   onComputer?: () => void;
   /**
@@ -740,13 +561,13 @@ export interface PlanPanelProps {
    */
   onStart?: () => void;
   /**
-   * With `plain`: the panel lists the person's accounts of this plan (`accounts`), or signs in another one (`other`,
-   * whose `back` returns to the list), so the dialog's title asks that; null otherwise.
+   * The panel lists the person's accounts of this plan (`accounts`), or signs in another one (`other`, whose `back`
+   * returns to the list), so the dialog's title asks that; null otherwise.
    */
   onStage?: (stage: PlanStage | null) => void;
 }
 
-/** Where a plain plan panel is (`PlanPanelProps.onStage`). */
+/** Where a plan's panel is (`PlanPanelProps.onStage`). */
 export interface PlanStage {
   kind: "accounts" | "other";
   back?: () => void;
@@ -764,9 +585,10 @@ function SayStage({ stage, onStage }: { stage: PlanStage; onStage: ((stage: Plan
 
 /**
  * `usePlanGates` for a person who owns no agent yet: each plan's gate on the computer it would sign in on. `poll` as
- * `usePlanGates`'s, so a computer that connects lights its plans up without an event.
+ * `usePlanGates`'s, so a computer that connects lights its plans up without an event. `machineId`: that computer only
+ * (the agent the sign-in is for works there).
  */
-export function useGatesWithoutAgent(orgId: string, on: boolean, poll: number | false = false) {
+export function useGatesWithoutAgent(orgId: string, on: boolean, poll: number | false = false, machineId?: string) {
   const { org } = useOrg();
   const ai = useAiAccounts(orgId, on, poll);
   const machines = useMachines(orgId, on, poll);
@@ -780,16 +602,19 @@ export function useGatesWithoutAgent(orgId: string, on: boolean, poll: number | 
       setup,
       computers: ai.data?.computers,
       machines: machines.data,
+      ...(machineId ? { machineId } : {}),
       standing: org.standing,
     });
-  return { at, edition, accounts: ai.data?.accounts };
+  const reading = on && (ai.isPending || machines.isPending || setupQ.isPending);
+  return { at, edition, accounts: ai.data?.accounts, reading, pinned: machineId !== undefined };
 }
 
 export type GatesWithoutAgent = ReturnType<typeof useGatesWithoutAgent>;
 
 /**
- * A plan's panel for a person who owns no agent yet: it signs in on a computer they may add accounts to, waiting and
- * saying why as `PlanPanel` does, and the account then thinks for the agents they create there.
+ * One more account of a plan (`AddAccountDialog`, which asks who uses it at the end): it signs in on a computer the
+ * person may add accounts to, waiting and saying why as `PlanPanel` does. Always a new sign-in, even where they already
+ * have an account of this plan there. OpenCode's free models need none: they come first, before its key (`onFree`).
  */
 export function PlanWithoutAgent({
   choice,
@@ -798,25 +623,29 @@ export function PlanWithoutAgent({
   onKey,
   onComputer,
   onDone,
+  onFree,
+  actionsAt,
 }: {
   choice: PlanChoice;
   gates: GatesWithoutAgent;
   /** Only an admin adds an API key: the way on from someone else's computer for them. */
   mayAddKey: boolean;
   onKey: () => void;
-  /** None on the onboarding (`PlanPanelProps.onComputer`). */
+  /** Connect a computer, in place (`PlanPanelProps.onComputer`). */
   onComputer?: () => void;
   onDone: (account: MachineAccount) => void;
+  /** OpenCode's free models, on the computer that runs them. */
+  onFree: (machineId: string) => void;
+  /** The dialog's footer, where the sign-in's buttons go. */
+  actionsAt?: HTMLElement | null;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const machines = useMachines(org.id, gates.edition !== null);
   const [signingIn, setSigningIn] = useState(false);
-  const [added, setAdded] = useState<MachineAccount | null>(null);
+  const [withKey, setWithKey] = useState(false);
   const { gate, computer } = gates.at(choice);
-  // An account of this plan they already have (their agents deleted) thinks for the next one: no second sign-in.
-  const has = added ?? freePlanAccount(gates.accounts, choice);
-  const title = planTitle(t, choice);
+  const free = choice === FREE_PLAN && gate.state === "ready" && runsFreeModels(computer) ? computer : undefined;
   const cloud = gates.edition === "cloud";
   const row = machines.data?.find((m) => m.id === computer?.machineId);
   // The server's own computer has no name until its runner's first sync: said as that computer meanwhile.
@@ -829,140 +658,93 @@ export function PlanWithoutAgent({
     gate.state === "ready" ||
     gate.state === "preparing" ||
     (gate.state === "offline" && (signingIn || hostConnecting(gate, row)));
-  // Only whoever connected the computers there signs a plan in on them: a computer of their own is the way on.
+  // Only whoever connected the computers there signs a plan in on them: a computer of their own is the way on, but not
+  // for an agent that works on someone else's (`pinned`).
   const elsewhere = gate.state === "locked" && !cloud;
-  const pairsOwn = elsewhere && can(org, "pair_computers");
+  const pairsOwn = elsewhere && !gates.pinned && can(org, "pair_computers");
+  // Another account of a plan the browser is likely signed in to already: the provider's page would take that one.
+  const kind = kindOf(choice);
+  const theirs = (gates.accounts ?? []).filter(
+    (a) => a.mine && a.machineId === computer?.machineId && planOfAccount(a) === choice,
+  );
   return (
-    <Card as="section" className="ai-panel ai-panel--plan" aria-label={title}>
-      <PanelHead
-        lead={<ProviderLogo id={planMark(choice)} size="sm" />}
-        title={title}
-        sub={t(`connectAi.plan.${choice}.tiers`)}
+    <div className="arrival-main__steps">
+      <GateWait
+        gate={gate}
+        kind={kind}
+        coding={isPlanId(choice)}
+        machineId={computer?.machineId}
+        computer={name}
+        edition={gates.edition}
+        signingIn={signingIn}
+        onKey={onKey}
+        onComputer={onComputer}
       />
-      {has ? (
-        <>
-          <SettingNote icon="check" live>
-            {t("connectAi.forNewAgents", { label: has.label })}
-          </SettingNote>
-          {choice === "gemini" && geminiPersonal(has) && (
-            <SettingNote icon="alert">{t("connectAi.plan.gemini.warning")}</SettingNote>
-          )}
-        </>
-      ) : (
-        <>
-          <GateWait
-            gate={gate}
-            kind={kindOf(choice)}
-            coding={isPlanId(choice)}
-            machineId={computer?.machineId}
-            computer={name}
-            edition={gates.edition}
-            said={false}
-            signingIn={signingIn}
-            onKey={onKey}
-            onComputer={onComputer}
-          />
-          {pairsOwn && onComputer && (
-            <span>
-              <Button size="sm" variant="primary" onClick={onComputer}>
-                {t("connectAi.connectMine")}
-              </Button>
-            </span>
-          )}
-          {elsewhere && mayAddKey && keyFitsPlan(kindOf(choice)) && (
-            <span>
-              <Button size="sm" onClick={onKey}>
-                {t("connectAi.wait.useKey")}
-              </Button>
-            </span>
-          )}
-          {steps && (
-            <AddAccount
-              machineId={computer?.machineId ?? ""}
-              kind={kindOf(choice)}
-              computer={cloud ? t("connectAi.theComputer") : name}
-              {...(isPlanId(choice) ? { provider: choice } : {})}
-              local={computer?.mine}
-              ready={gate.state === "ready"}
-              onAdded={(a) => {
-                setAdded(a);
-                onDone(a);
-              }}
-              onSigningIn={setSigningIn}
-            />
-          )}
-          {steps && <p className="small muted">{t("connectAi.forNewAgentsHint")}</p>}
-        </>
+      {pairsOwn && onComputer && (
+        <span className="ai-panel__act">
+          <Button size="sm" variant="primary" onClick={onComputer}>
+            {t("connectAi.connectMine")}
+          </Button>
+        </span>
       )}
-    </Card>
+      {elsewhere && mayAddKey && keyFitsPlan(kind) && (
+        <span className="ai-panel__act">
+          <Button size="sm" onClick={onKey}>
+            {t("connectAi.wait.useKey")}
+          </Button>
+        </span>
+      )}
+      {steps && theirs.length > 0 && !isPlanId(choice) && (
+        <SettingNote icon="info">
+          {t("agentPage.work.brain.add.haveNote", {
+            accounts: joinNames([...new Set(theirs.map((a) => accountInLine(t, a)))], t),
+            brand: planLabel(t, choice),
+          })}
+        </SettingNote>
+      )}
+      {free && (
+        // The same two as in an agent's own steps (`PlanSteps`): the free models, or a key.
+        // biome-ignore lint/a11y/useSemanticElements: pressable cards, not a native fieldset
+        <div className="grid-options grid-options--sm" role="group" aria-label={planTitle(t, choice)}>
+          <OptionCard pressed={false} onClick={() => onFree(free.machineId)}>
+            <span className="ac-option__text">
+              <span className="ac-option__title">{t("connectAi.own.free")}</span>
+            </span>
+          </OptionCard>
+          <OptionCard pressed={withKey} onClick={() => setWithKey(true)}>
+            <span className="ac-option__text">
+              <span className="ac-option__title">{t("agentPage.work.brain.add.title.opencode")}</span>
+            </span>
+          </OptionCard>
+        </div>
+      )}
+      {steps && (!free || withKey) && (
+        <AddAccount
+          machineId={computer?.machineId ?? ""}
+          kind={kind}
+          computer={cloud ? t("connectAi.theComputer") : name}
+          {...(isPlanId(choice) ? { provider: choice } : {})}
+          fresh
+          {...(actionsAt ? { actionsAt } : {})}
+          ready={gate.state === "ready"}
+          onAdded={onDone}
+          onSigningIn={setSigningIn}
+        />
+      )}
+    </div>
   );
 }
 
-/** A plan's panel: what it covers and for whom, its steps or what they wait for, then who the agents answer. */
+/** A plan's steps for the agents that wait for it, or what they wait for. The dialog names the plan and whom it is for. */
 export function PlanPanel(props: PlanPanelProps) {
   const { t } = useTranslation();
-  const { choice, gates, agents, all, target, onTarget, own, locked, plain } = props;
-  const title = planTitle(t, choice);
-  // The computer's own sign-in covers every agent: no agent to choose then.
-  const everyAgent =
-    own?.chosen === true && ownSignInFor(choice, gates.view, gates.row) && gates.gateOf(choice).state === "ready";
+  const { choice, agents, all, target } = props;
   const forWhom: PlanSetAgent[] = target === ALL_AGENTS ? all : agents.filter((a) => a.id === target);
   const [agent] = forWhom;
   return (
-    <Card as="section" className="ai-panel ai-panel--plan" aria-label={title}>
-      {/* Under the conversation's Connect the dialog already names the plan and whom it is for. */}
-      {!plain && (
-        <PanelHead
-          lead={<ProviderLogo id={planMark(choice)} size="sm" />}
-          title={title}
-          sub={t(`connectAi.plan.${choice}.tiers`)}
-          aside={
-            agents.length > 1 &&
-            forWhom.length > 0 &&
-            !everyAgent && <ForSelect agents={agents} all={all} target={target} onTarget={onTarget} />
-          }
-        />
-      )}
-      {locked ? (
-        <SettingNote icon="lock">{locked}</SettingNote>
-      ) : agent ? (
-        <PlanSteps key={target} {...props} forWhom={forWhom} agent={agent} everyAgent={everyAgent} />
-      ) : (
-        <Spinner />
-      )}
+    <Card as="section" className="ai-panel ai-panel--plan" aria-label={planTitle(t, choice)}>
+      {agent ? <PlanSteps key={target} {...props} forWhom={forWhom} agent={agent} /> : <Spinner />}
     </Card>
-  );
-}
-
-/** "For [All agents ▾]": "All agents" first, with their faces, then each agent. Every option one line tall. */
-function ForSelect({ agents, all, target, onTarget }: Pick<PlanPanelProps, "agents" | "all" | "target" | "onTarget">) {
-  const { t } = useTranslation();
-  const face = (a: PlanAgent, size: "xs" | "sm" = "xs") => (
-    <AgentAvatar key={a.id} name={a.name} initials={a.initials} appearance={a.appearance} size={size} />
-  );
-  return (
-    <span className="ai-panel__agent">
-      <span aria-hidden="true">{t("connectAi.for")}</span>
-      <Select
-        size="sm"
-        align="end"
-        aria-label={t("connectAi.agentAria")}
-        value={target}
-        onValueChange={onTarget}
-        options={[
-          ...(all.length > 1
-            ? [
-                {
-                  value: ALL_AGENTS,
-                  label: t("connectAi.all"),
-                  leading: <AvatarStack>{all.slice(0, 3).map((a) => face(a))}</AvatarStack>,
-                },
-              ]
-            : []),
-          ...agents.map((a) => ({ value: a.id, label: a.name, leading: face(a, "sm") })),
-        ]}
-      />
-    </span>
   );
 }
 
@@ -1012,11 +794,14 @@ export function PlanAudience({
   brain,
   plan,
   coding,
+  free = false,
 }: {
   agents: readonly PlanAgent[];
   brain: MachineAccountKind;
   plan?: string | null;
   coding?: ReturnType<typeof planOf>;
+  /** OpenCode's free models: nobody's subscription, so no terms of one. */
+  free?: boolean;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -1058,39 +843,33 @@ export function PlanAudience({
   };
   const line =
     agents.length === 1
-      ? t(on ? "connectAi.team.audience.on" : "connectAi.team.audience.off", agentGrammar(one.name))
-      : t(on ? "connectAi.team.audience.onAll" : "connectAi.team.audience.offAll");
+      ? t(
+          on ? "connectAi.team.audience.on" : free ? "aiAccounts.share.savedOwner" : "connectAi.team.audience.off",
+          agentGrammar(one.name),
+        )
+      : t(on ? "connectAi.team.audience.onAll" : free ? "aiFlow.eachOwner" : "connectAi.team.audience.offAll");
   return (
-    <p className="ai-aud ac-iconline">
-      <Icon name={on ? "audienceEveryone" : "audienceOwner"} size={16} />
-      <span className="ai-aud__text">
-        <span>{line}</span>{" "}
-        <button type="button" className="ac-link" disabled={busy} onClick={() => void toggle(!on)}>
-          {t(on ? "connectAi.team.audience.unshare" : "connectAi.team.audience.share")}
-        </button>{" "}
-        <InfoHint name={says.about}>{says.text}</InfoHint>
-      </span>
-    </p>
+    <AnswersLine
+      on={on}
+      line={line}
+      action={t(on ? "connectAi.team.audience.unshare" : "connectAi.team.audience.share")}
+      about={says.about}
+      text={free ? null : says.text}
+      busy={busy}
+      onAction={() => void toggle(!on)}
+    />
   );
 }
-
-/** The computer's own sign-in as a brain view says it: no account. */
-const OWN_SIGN_IN = { account: null, accounts: [] } as const;
 
 function PlanSteps({
   choice,
   gates,
   forWhom,
   agent,
-  everyAgent,
   target,
-  own,
   justReady,
-  said = false,
-  replies,
   login,
   use,
-  plain = false,
   actionsAt,
   onKey,
   onComputer,
@@ -1103,7 +882,6 @@ function PlanSteps({
   forWhom: PlanSetAgent[];
   /** The agent it's for, or the first of "All agents". */
   agent: PlanSetAgent;
-  everyAgent: boolean;
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -1122,34 +900,27 @@ function PlanSteps({
   const todo = everyone ? forWhom.filter((a) => !a.done || assigned[a.id]) : forWhom;
   const [saving, setSaving] = useState(0);
   const [failed, setFailed] = useState<{ agentId: string; account: MachineAccount } | null>(null);
-  const [sent, setSent] = useState(false);
-  // Of "All agents", those whose login ended without signing in: none runs for them until the key goes again.
-  const [missed, setMissed] = useState<string[]>([]);
   // One login per agent in turn: those the person skipped after their login didn't end, and why the one signing in now
   // ended without signing in (`AddAccount`'s `onEnd`), while it shows.
   const [skipped, setSkipped] = useState<string[]>([]);
   const [endWhy, setEndWhy] = useState<string | null>(null);
   const [other, setOther] = useState(false);
-  // The account picked in the list of the person's accounts of this plan (`plain`), before "Usar".
+  // The account picked in the list of the person's accounts of this plan, before "Usar".
   const [pickedId, setPickedId] = useState<string>();
   const rename = useRenameAccount();
   const [ownSaved, setOwnSaved] = useState(false);
   // A sign-in begun here keeps its steps while its computer is offline: they say Reconnecting, and it goes on.
   const [signingIn, setSigningIn] = useState(false);
   const dir = useDirectory(org.id);
-  // "Atende outras pessoas" (ADR 0059 §5) for whom the panel is: an agent already on this brain shows its own and
-  // changes it at once, one moved onto it starts on its owner alone unless this is on (the move says so).
-  const onBrain = (id: string) => ownSaved || id in assigned || dir.agentById.get(id)?.brain?.kind === kind;
-  const repliesNow = (id: string) => {
-    const row = dir.agentById.get(id);
-    return row !== undefined && answersOthers(audienceOf(row), row.ownerUserId);
-  };
-  const [ownReplies, setOwnReplies] = useState(() => forWhom.every((a) => onBrain(a.id) && repliesNow(a.id)));
-  const replyAll = replies?.on ?? ownReplies;
-  const repliesShown = usePlanRepliesShown(replyAll);
-  const setReplies = replies?.onChange ?? setOwnReplies;
-  const [replying, setReplying] = useState(false);
-  const toEveryone = replyAll ? { onlyOwner: false } : {};
+  // Agents already on this plan that answer other people (ADR 0059 §5) keep doing so on the new sign-in; one moved onto
+  // it starts on its owner alone. Whom they answer is asked once they think, at the dialog's end (`PlanAudience`).
+  const [keepsOthers] = useState(() =>
+    forWhom.every((a) => {
+      const row = dir.agentById.get(a.id);
+      return row?.brain?.kind === kind && answersOthers(audienceOf(row), row.ownerUserId);
+    }),
+  );
+  const toEveryone = keepsOthers ? { onlyOwner: false } : {};
   // It turns ready while the person watches, or they came because it did: said in place, and again on a way back.
   const waited = gates.waited || justReady === true;
   const { markWaited } = gates;
@@ -1169,7 +940,7 @@ function PlanSteps({
       keys.agents(org.id),
       keys.machines(org.id),
       keys.aiAccounts(org.id),
-      keys.aiStatus(org.id),
+      keys.credentials(org.id),
     ])
       void qc.invalidateQueries({ queryKey: key });
   };
@@ -1208,43 +979,22 @@ function PlanSteps({
   };
   const account = Object.values(assigned)[0];
   // Every agent signed in, or skipped once at least one did: those that think now are told. A caller that hears of
-  // each skip (`onSkip`) is told too when every agent was skipped, with nobody.
+  // each skip (`onSkip`) is told too when every agent was skipped, with nobody. Nobody left to sign in is done too:
+  // they were all put on this plan somewhere else meanwhile.
+  const already = todo.length === 0;
   const allDone =
-    todo.length > 0 &&
-    todo.every((a) => assigned[a.id] || skipped.includes(a.id)) &&
-    (onSkip !== undefined || todo.some((a) => assigned[a.id]));
+    already ||
+    (todo.every((a) => assigned[a.id] || skipped.includes(a.id)) &&
+      (onSkip !== undefined || todo.some((a) => assigned[a.id])));
   const told = useRef(false);
   useEffect(() => {
     if (!allDone || told.current) return;
     told.current = true;
     onDone(
-      todo.filter((a) => assigned[a.id]).map((a) => a.id),
+      (already ? forWhom : todo.filter((a) => assigned[a.id])).map((a) => a.id),
       account ?? null,
     );
-  }, [allDone, todo, account, onDone, assigned]);
-
-  const replyToEveryone = async (on: boolean) => {
-    setReplies(on);
-    const now = forWhom.filter((a) => onBrain(a.id)).map((a) => a.id);
-    if (now.length === 0) return;
-    setReplying(true);
-    try {
-      const saved = [];
-      for (const id of now) saved.push(await api.agents.setBrain(org.id, id, { onlyOwner: !on }));
-      refresh(now);
-      // The server keeps "Só algumas pessoas" with nobody picked as it is: the switch shows what it saved.
-      if (on && saved.every((s) => s.onlyOwner)) {
-        setReplies(false);
-        const one = now.length === 1 ? forWhom.find((a) => a.id === now[0]) : undefined;
-        if (one) toast.show(t("aiAccounts.share.pickPeople", agentGrammar(one.name)), "info");
-      }
-    } catch {
-      setReplies(!on);
-      toast.show(t("agentPage.work.failed"), "error");
-    } finally {
-      setReplying(false);
-    }
-  };
+  }, [allDone, already, todo, forWhom, account, onDone, assigned]);
 
   const ready = gate.state === "ready";
   // The account picked before the panel opened: used once, when the plan can run there.
@@ -1259,25 +1009,6 @@ function PlanSteps({
   const current = view?.accounts.find(
     (a) => a.id === view.account && a.kind === kind && providerFitsChoice(a.provider, choice, coding),
   );
-  // The sign-in in play: one just made, the computer's own chosen here, or what the agent already thinks with.
-  const signIn = own?.chosen || ownSaved ? OWN_SIGN_IN : view?.brain === kind ? view : undefined;
-  // Who the agents answer, once for the plan, as its foot: its icon says it, its switch changes it. The team's right
-  // hand's own AI for the person serves them alone: no switch.
-  const foot =
-    view?.scope === "mine" || !repliesShown ? null : (
-      <div className="ac-card__foot ac-iconline ai-panel__replies">
-        <Icon name={replyAll ? "audienceEveryone" : "audienceOwner"} size={14} />
-        <PlanReplies
-          agent={everyone || everyAgent ? null : agent.name}
-          on={replyAll}
-          onChange={(on) => void replyToEveryone(on)}
-          brain={kind}
-          plan={account?.plan ?? (signIn ? signInPlan(signIn, gates.row, kind) : null)}
-          coding={planOf(choice)}
-          disabled={replying}
-        />
-      </div>
-    );
 
   if (gates.failed)
     return (
@@ -1290,49 +1021,8 @@ function PlanSteps({
         </Button>
       </div>
     );
-  // Every agent passed over: the caller says so in place of the panel.
-  if (allDone && !todo.some((a) => assigned[a.id])) return null;
-  // Done, or nothing to do: every agent of "All agents" already thought with this plan.
-  if (allDone || (everyone && todo.length === 0)) {
-    return (
-      <>
-        <SettingNote icon="check" live>
-          {everyone
-            ? t("connectAi.doneAll", {
-                names: namesText(
-                  t,
-                  // A skipped agent stays out: only those that think now.
-                  forWhom.filter((a) => a.done || assigned[a.id]).map((a) => a.name),
-                  NAMES_SHOWN,
-                ),
-                label: account ? accountInLine(t, account) : brand,
-              })
-            : thinksWithLine(t, view?.scope, agent.name, account ? accountInLine(t, account) : "")}
-        </SettingNote>
-        {foot}
-      </>
-    );
-  }
-  if (ownSaved) {
-    const label = ownSignInLower(t, kind);
-    return (
-      <>
-        <SettingNote icon="check" live>
-          {everyone
-            ? t("connectAi.doneAll", {
-                names: namesText(
-                  t,
-                  todo.map((a) => a.name),
-                  NAMES_SHOWN,
-                ),
-                label,
-              })
-            : thinksWithLine(t, view?.scope, agent.name, label)}
-        </SettingNote>
-        {foot}
-      </>
-    );
-  }
+  // Done, or every agent passed over: the dialog says so in place of the panel.
+  if (allDone || ownSaved) return null;
   // The picked account is being given to each agent: nothing to choose meanwhile.
   if (use && ready && !failed) return <Spinner />;
   const retry = failed && (
@@ -1349,15 +1039,7 @@ function PlanSteps({
     </div>
   );
   // One agent: its sign-in gives way to the move and what came of it.
-  if (!everyone && (saving > 0 || failed))
-    return saving > 0 ? (
-      <Spinner />
-    ) : (
-      <>
-        {retry}
-        {foot}
-      </>
-    );
+  if (!everyone && (saving > 0 || failed)) return saving > 0 ? <Spinner /> : retry;
 
   const wait = (
     <GateWait
@@ -1367,7 +1049,6 @@ function PlanSteps({
       computer={computer}
       coding={coding}
       edition={edition}
-      said={said}
       signingIn={signingIn}
       onKey={onKey}
       onComputer={onComputer}
@@ -1401,7 +1082,7 @@ function PlanSteps({
         ).flatMap((g) => g.logins.slice(0, 1))
       : [];
   const choosing = ownable || existing.length > 0;
-  // `existing` as the list's rows (`plain`): the one with most room first, and picked until the person picks another.
+  // `existing` as the list's rows: the one with most room first, and picked until the person picks another.
   const mineRows: (HaveItem & { account: MachineAccount })[] = sortHave(
     existing.map((a) => ({
       account: a,
@@ -1422,22 +1103,13 @@ function PlanSteps({
     })),
   );
   const picked = (mineRows.find((r) => r.id === pickedId) ?? mineRows[0])?.account;
-  const otherChosen = ownable && own ? !own.chosen : other;
   const signedOut = !everyone && current?.status === "signed_out" ? current : undefined;
-  // One sign-in per agent, in turn: the agent signing in now, and the account the first one signed in as.
+  // One sign-in per agent, in turn: the agent signing in now, and the account the first one signed in as. One
+  // instruction at a time: how far along, whose turn it is, and every agent's face in order; a login that didn't end
+  // says so in its place, with the way to skip that agent beside "Try again": always where the caller hears of skips
+  // (the team's end lists who stayed, ADR 0160 addendum), else once someone else is left or done.
   const turn = everyone && !coding && !once ? todo.find((a) => !assigned[a.id] && !skipped.includes(a.id)) : undefined;
   const sameAs = Object.values(assigned).find((a) => a.email)?.email ?? undefined;
-  const stateOf = (a: PlanSetAgent) =>
-    a.done || assigned[a.id]
-      ? "done"
-      : !missed.includes(a.id) && (coding || once ? sent : a.id === turn?.id)
-        ? "now"
-        : "next";
-  // Under a dialog that already names the plan (`plain`), one login per agent is one instruction at a time: how far
-  // along, whose turn it is, and every agent's face in order; a login that didn't end says so in its place, with the
-  // way to skip that agent beside "Try again": always where the caller hears of skips (the team's end lists who
-  // stayed, ADR 0160 addendum), else once someone else is left or done.
-  const perAgent = plain && turn !== undefined;
   const turnAt = turn ? todo.findIndex((a) => a.id === turn.id) + 1 : 0;
   const maySkip =
     onSkip !== undefined ||
@@ -1451,7 +1123,7 @@ function PlanSteps({
         : a.id === turn?.id
           ? "now"
           : "next";
-  const turnHead = perAgent && turn && (
+  const turnHead = turn && (
     <div className="ai-turn">
       {/* The words change with each turn and slide in; the faces stay, so the ring moves and a check appears. */}
       <div key={`${turn.id}:${endWhy ? "end" : "on"}`} className="ai-turn__words arrival-swap" data-dir="fwd">
@@ -1480,55 +1152,26 @@ function PlanSteps({
   return (
     <>
       {wait}
-      {ready &&
-        waited &&
-        (said ? (
-          // The rail says it to the eye, and a screen reader still hears the sign-in come on.
-          <p className="ac-visually-hidden" role="status">
-            {t("connectAi.wait.ready")}
-          </p>
-        ) : (
-          // A group of its own over a hairline, so it never reads as part of the account choice under it.
-          <SettingNote icon="check" live className="ai-panel__ready">
-            {t("connectAi.wait.ready")}
-          </SettingNote>
-        ))}
-      {everyone && steps && !plain && (
-        <ul className="ai-panel__who" aria-label={t("connectAi.agentAria")}>
-          {forWhom.map((a) => {
-            const state = stateOf(a);
-            return (
-              <li key={a.id} data-state={state}>
-                <AgentAvatar name={a.name} initials={a.initials} appearance={a.appearance} size="xs" />
-                <span>{a.name}</span>
-                {state === "done" ? (
-                  <Icon name="check" size={14} label={t("connectAi.who.state.done")} />
-                ) : state === "now" ? (
-                  <Icon name="spinner" size={14} label={t("connectAi.who.state.now")} />
-                ) : (
-                  <span className="ac-visually-hidden">{t("connectAi.who.state.next")}</span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+      {/* The sign-in coming on says it to the eye; a screen reader still hears it. */}
+      {ready && waited && (
+        <p className="ac-visually-hidden" role="status">
+          {t("connectAi.wait.ready")}
+        </p>
       )}
       {steps && turnHead}
-      {everyone && !coding && steps && !perAgent && (
+      {everyone && !coding && steps && !turn && (
         <p className="ai-panel__each">
           <span className="ac-hintline">
-            <span>{t(once ? "connectAi.once" : "connectAi.each")}</span>
-            <InfoHint name={t("common.about", { label: t(once ? "connectAi.once" : "connectAi.each") })}>
-              {t(once ? "connectAi.onceHint" : "connectAi.eachHint")}
-            </InfoHint>
+            <span>{t("connectAi.once")}</span>
+            <InfoHint name={t("common.about", { label: t("connectAi.once") })}>{t("connectAi.onceHint")}</InfoHint>
           </span>
         </p>
       )}
       {retry}
-      {choice === "gemini" && choosing && !otherChosen && existing.some(geminiPersonal) && (
+      {choice === "gemini" && choosing && !other && existing.some(geminiPersonal) && (
         <SettingNote icon="alert">{t("connectAi.plan.gemini.warning")}</SettingNote>
       )}
-      {choosing && plain && !ownable && !otherChosen && (
+      {choosing && !ownable && !other && (
         // The person's accounts of this plan on that computer, each by its email (or the name they gave it), to pick
         // one and use it from the footer; another sign-in is the list's last line.
         <>
@@ -1559,25 +1202,22 @@ function PlanSteps({
             )}
         </>
       )}
-      {choosing && plain && !ownable && otherChosen && (
+      {choosing && !ownable && other && (
         <SayStage stage={{ kind: "other", back: () => setOther(false) }} onStage={onStage} />
       )}
-      {choosing && !(plain && !ownable) && (
+      {ownable && (
         // Who shares the sign-in: the computer's own, which any of its pairer's agents there thinks with, an account
-        // of this plan the person already has there for all of their agents, or another sign-in (ADR 0059 §2). Small
-        // columns: indented to the panel's text column, two still fit side by side in the setup's column.
+        // of this plan the person already has there for all of their agents, or another sign-in (ADR 0059 §2).
         // biome-ignore lint/a11y/useSemanticElements: pressable cards, not a native fieldset
         <div className="grid-options grid-options--sm" role="group" aria-label={planTitle(t, choice)}>
-          {ownable && (
-            <OptionCard pressed={own?.chosen ?? false} onClick={() => (own ? own.onChoose(true) : void saveOwn())}>
-              <span className="ac-option__text">
-                <span className="ac-option__title">
-                  {kind === "opencode" ? t("connectAi.own.free") : t("connectAi.own.shared")}
-                </span>
-                {ownPlan && <span className="ac-option__desc">{`${brand} ${ownPlan}`}</span>}
+          <OptionCard pressed={false} onClick={() => void saveOwn()}>
+            <span className="ac-option__text">
+              <span className="ac-option__title">
+                {kind === "opencode" ? t("connectAi.own.free") : t("connectAi.own.shared")}
               </span>
-            </OptionCard>
-          )}
+              {ownPlan && <span className="ac-option__desc">{`${brand} ${ownPlan}`}</span>}
+            </span>
+          </OptionCard>
           {mineRows.map((r) => (
             <OptionCard
               key={r.id}
@@ -1590,20 +1230,16 @@ function PlanSteps({
               </span>
             </OptionCard>
           ))}
-          <OptionCard pressed={otherChosen} onClick={() => (ownable && own ? own.onChoose(false) : setOther(true))}>
+          <OptionCard pressed={other} onClick={() => setOther(true)}>
             <span className="ac-option__text">
               <span className="ac-option__title">
-                {!ownable
-                  ? t("connectAi.another")
-                  : everyone
-                    ? t("connectAi.own.each")
-                    : t("connectAi.own.one", agentGrammar(agent.name))}
+                {everyone ? t("connectAi.own.each") : t("connectAi.own.one", agentGrammar(agent.name))}
               </span>
             </span>
           </OptionCard>
         </div>
       )}
-      {steps && (!choosing || otherChosen) && (
+      {steps && (!choosing || other) && (
         <AddAccount
           key={turn?.id ?? login?.from}
           machineId={view?.computer?.machineId ?? ""}
@@ -1616,32 +1252,20 @@ function PlanSteps({
               ? { provider: signInProviderOf(signedOut?.provider) }
               : {})}
           again={login ? login.again : signedOut?.id}
-          fresh={existing.length > 0 && otherChosen}
+          fresh={existing.length > 0 && other}
           email={turn && sameAs ? sameAs : login ? login.email : signedOut?.email}
-          local={view?.ownSignIn}
           ready={ready}
           loading={gates.catching}
-          {...(perAgent
-            ? { signInLabel: t("connectAi.team.signIn", { plan: brand }), quiet: true, onEnd: setEndWhy }
-            : turn
-              ? { signInLabel: t("connectAi.signInFor", agentGrammar(turn.name)) }
-              : {})}
-          {...(perAgent && maySkip ? { endActions: skip } : {})}
+          {...(turn ? { signInLabel: t("connectAi.team.signIn", { plan: brand }), quiet: true, onEnd: setEndWhy } : {})}
+          {...(turn && maySkip ? { endActions: skip } : {})}
           {...(everyone && coding && !once ? { fanOut: todo.map((a) => ({ id: a.id })) } : {})}
-          onSent={() => {
-            setSent(true);
-            setMissed([]);
-            onStart?.();
-          }}
-          onFailed={(id) => setMissed((m) => [...m, id])}
+          onSent={() => onStart?.()}
           onAdded={(a, id) => void (everyone && once ? assignAll(a) : assign(id ?? turn?.id ?? agent.id, a))}
           onUse={(a) => void (everyone && once ? assignAll(a) : assign(turn?.id ?? agent.id, a))}
           onSigningIn={setSigningIn}
-          {...(plain && actionsAt ? { actionsAt } : {})}
+          {...(actionsAt ? { actionsAt } : {})}
         />
       )}
-      {/* Under the conversation's Connect who the agents answer is said once they think, not at every step. */}
-      {(steps || ownable) && !plain && foot}
     </>
   );
 }
@@ -1663,7 +1287,6 @@ function GateWait({
   machineId,
   computer,
   edition,
-  said,
   signingIn,
   onKey,
   onComputer,
@@ -1676,10 +1299,9 @@ function GateWait({
   /** Its name, as the panel says it. */
   computer: string;
   edition: Edition | null;
-  said: boolean;
   signingIn: boolean;
   onKey: () => void;
-  /** None on the onboarding (`PlanPanelProps.onComputer`). */
+  /** Connect a computer, in place (`PlanPanelProps.onComputer`). */
   onComputer?: () => void;
 }) {
   const { t } = useTranslation();
@@ -1709,8 +1331,8 @@ function GateWait({
   else if (gate.state === "billing") {
     wait = <PlanHold hold={gate.hold} />;
   } else if (gate.state === "preparing") {
-    // The computer's wait in one well: how far it is and the time left, or why it waits (not where the rail beside it
-    // already says so), then when the step under it turns on, said once (the owner's email line says it for them). A
+    // The computer's wait in one well: how far it is and the time left, or why it waits, then when the step under it
+    // turns on, said once (the owner's email line says it for them). A
     // hold decides when anything runs there: it speaks alone. The well's lines start on the panel's text edge, so none
     // leads with an icon. With no view of it yet the well still says what the disabled step under it waits for.
     wait = (
@@ -1724,8 +1346,7 @@ function GateWait({
             {preparing?.step ? (
               <SetupProgress view={preparing} />
             ) : (
-              preparing &&
-              !(said && statusRestatesChip(preparing)) && (
+              preparing && (
                 <p className="setup-line" role="status">
                   {t(preparing.textKey)}
                 </p>
@@ -1805,20 +1426,18 @@ function GateWait({
       </>
     );
   } else if (gate.state === "missing") {
-    wait = onComputer ? (
+    // A computer connects in place, the onboarding's too; a key thinks with none meanwhile.
+    wait = (
       <>
         <SettingNote icon="computer">{t("aiAccounts.connect.noComputer")}</SettingNote>
-        <span>
-          <Button size="sm" variant="primary" onClick={onComputer}>
-            {t("aiAccounts.connect.addComputer")}
-          </Button>
-        </span>
-      </>
-    ) : (
-      // On the onboarding no page to connect one is open yet: it comes once the workspace opens, the key meanwhile.
-      <>
-        <SettingNote icon="computer">{t("connectAi.wait.computerLater")}</SettingNote>
-        {useKey}
+        <div className="ac-acts">
+          {onComputer && (
+            <Button size="sm" variant="primary" onClick={onComputer}>
+              {t("aiAccounts.connect.addComputer")}
+            </Button>
+          )}
+          {keyButton}
+        </div>
       </>
     );
   } else if (gate.state === "locked") {
@@ -1840,7 +1459,18 @@ export interface KeyDraft {
   /** `custom`: a workspace's own endpoint (ADR 0146), which has a form of its own (`endpoint`). */
   provider: ProviderId | typeof CUSTOM_PROVIDER;
   apiKey: string;
+  /** Under "Mais opções": its name (else its maker's) and, a Claude key's, the one Console workspace it is for. */
+  label?: string;
+  workspaceId?: string;
 }
+
+/** What saving it sends. */
+export const keyInput = (draft: KeyDraft, provider: ProviderId) => ({
+  provider,
+  label: draft.label?.trim() || providerLabel(provider),
+  apiKey: draft.apiKey.trim(),
+  ...(provider === "anthropic" && draft.workspaceId?.trim() ? { workspaceId: draft.workspaceId.trim() } : {}),
+});
 
 /**
  * The API key: who charges for it, where its maker's keys are made (the maker comes from the picker's select), then the
@@ -1852,14 +1482,16 @@ export function KeyPanel({
   locked,
   saved,
   savedNote,
-  forLine,
   refused,
   saving,
   onSave,
   endpoint,
+  more = false,
 }: {
   draft: KeyDraft;
   onDraft: (draft: KeyDraft) => void;
+  /** "Mais opções", for a key saved in the workspace: its name and its Claude Console workspace. */
+  more?: boolean;
   /** The "Outro provedor" form, shown when it is chosen. */
   endpoint?: ReactNode;
   /** Only an admin adds an API key. */
@@ -1867,8 +1499,6 @@ export function KeyPanel({
   saved?: boolean;
   /** What the save came to, as its own line, in place of the usual one (whom it thinks for, a check that got no answer). */
   savedNote?: ReactNode;
-  /** Before saving, whom the key will think for, in place of the usual line (the one agent it goes on). */
-  forLine?: string;
   /** The provider refused the key on its test call: nothing was kept. */
   refused?: ReturnType<typeof keyRefusal>;
   saving?: boolean;
@@ -1884,14 +1514,9 @@ export function KeyPanel({
   const valid = keyOf === null || keyLooksValid(keyOf, apiKey);
   const wrong = touched && apiKey.trim().length > 0 && !valid;
   const site = maker ? new URL(`https://${maker.site}`) : null;
-  const pick = (next: ProviderId) => onDraft({ provider: next, apiKey });
+  const pick = (next: ProviderId) => onDraft({ ...draft, provider: next });
   return (
     <Card as="section" className="ai-panel" aria-label={t("connectAi.key.title")}>
-      {keyOf && (
-        <p className="small muted" style={{ margin: 0 }}>
-          {t("connectAi.key.sub")}
-        </p>
-      )}
       {locked ? (
         <SettingNote icon="lock">{t("connectAi.keyLocked")}</SettingNote>
       ) : saved ? (
@@ -1936,7 +1561,7 @@ export function KeyPanel({
                   placeholder={maker.placeholder}
                   value={apiKey}
                   invalid={wrong}
-                  onChange={(e) => onDraft({ provider, apiKey: e.target.value })}
+                  onChange={(e) => onDraft({ ...draft, apiKey: e.target.value })}
                   onBlur={() => setTouched(true)}
                   onKeyDown={(e) => {
                     if (e.key !== "Enter" || !onSave) return;
@@ -1959,18 +1584,40 @@ export function KeyPanel({
             )}
             {refused && <KeyRefused refusal={refused} />}
           </Step>
-          <SettingNote icon="agent">{forLine ?? t("connectAi.key.forAll")}</SettingNote>
+          {more && (
+            <Disclosure summary={t("common.more")}>
+              <Locked when={Boolean(saving)}>
+                <div className="ac-form">
+                  <Field label={t("settings.keyLabel")} id={`${fieldId}-name`}>
+                    <Input
+                      value={draft.label ?? ""}
+                      onChange={(e) => onDraft({ ...draft, label: e.target.value })}
+                      placeholder={t("settings.keyLabelPlaceholder", { provider: providerLabel(keyOf) })}
+                    />
+                  </Field>
+                  {keyOf === "anthropic" && (
+                    <Field
+                      label={t("onboarding.anthropicWorkspace")}
+                      id={`${fieldId}-ws`}
+                      hint={{
+                        name: t("common.about", { label: t("onboarding.anthropicWorkspace") }),
+                        text: t("onboarding.anthropicWorkspaceHelp"),
+                      }}
+                    >
+                      <Input
+                        value={draft.workspaceId ?? ""}
+                        onChange={(e) => onDraft({ ...draft, workspaceId: e.target.value })}
+                        placeholder={t("settings.workspaceIdPlaceholder")}
+                        autoComplete="off"
+                      />
+                    </Field>
+                  )}
+                </div>
+              </Locked>
+            </Disclosure>
+          )}
         </>
       ) : null}
     </Card>
   );
-}
-
-/** One agent of the team and what it thinks with: an account's name, "API key · Claude", or nothing yet. */
-export interface WhoRow {
-  id: string;
-  name: string;
-  appearance?: AgentAppearance;
-  initials?: string;
-  thinks: { label: string; mark: string } | null;
 }

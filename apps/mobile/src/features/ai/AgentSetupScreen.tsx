@@ -1,4 +1,17 @@
-import { currentOf, keys, useAgentBrain, useAiAccounts, useApi, useModels, useSetupPreview } from "@agenteschat/client";
+import {
+  type Agent,
+  type AgentSetup,
+  type AgentSetupResult,
+  aiLists,
+  currentOf,
+  keys,
+  useAgentAi,
+  useAgentBrain,
+  useAgentsBulk,
+  useAiAccounts,
+  useApi,
+  useSetupPreview,
+} from "@agenteschat/client";
 import {
   autonomyName,
   changes,
@@ -8,38 +21,45 @@ import {
   sortedResults,
   takers,
 } from "@agenteschat/client/lib/agent-setup";
-import { type AiChoice, aiChoiceRows, aiChoiceSetup } from "@agenteschat/client/lib/ai-choice";
+import { setupsBefore } from "@agenteschat/client/lib/agents-bulk";
+import { type AiChoice, aiChoiceRows, aiChoiceSetup, aiChoiceStart } from "@agenteschat/client/lib/ai-choice";
 import { setupPlanOpens, setupPlanQuestion } from "@agenteschat/client/lib/audience";
-import { brainLine } from "@agenteschat/client/lib/brain";
 import { firstName } from "@agenteschat/client/lib/format";
+import { hasAiToAdd } from "@agenteschat/client/lib/no-ai";
 import { accountPlan } from "@agenteschat/client/lib/plans";
-import { isAuto } from "@agenteschat/client/lib/providers";
+import { WHO_SEARCH_FROM } from "@agenteschat/client/lib/who-uses";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { AgentAvatar, Button, GroupedFooter, GroupedList, GroupedRow, SkeletonList, useToast } from "@/ui";
+import { Button, EmptyState, GroupedHeader, GroupedList, GroupedRow, SearchField, SkeletonList, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
+import { SPACE } from "@/ui/rhythm";
+import { useBulkToast } from "../agents/bulk-toast";
 import { confirmQuestion } from "../chat/ReachLines";
-import { Gap } from "../settings/parts";
-import { LoadFailed } from "../shared/FirstUse";
-import { useColors, useDirectory, useMeId } from "../shared/hooks";
-import { agentLook } from "../shared/logic";
-import { BottomBar, PushedHeader } from "../shared/parts";
+import { Gap, SettingsPage } from "../settings/parts";
+import { LoadFailed, NoResults } from "../shared/FirstUse";
+import { useDirectory, useEndOnce, useMeId } from "../shared/hooks";
 import { advancedOf } from "./AgentAdvancedScreen";
-import { AiChoiceFields } from "./AiChoice";
-import { choiceText } from "./hub";
+import { AiChoiceFields, addAiExtra } from "./AiChoice";
+import { choiceInLine, withPicks } from "./hub";
 import { setupWords } from "./logic";
+import { openConnectAi } from "./NoAiCard";
+import { usePlanHold } from "./parts";
+import { AgentLead, PlanAnswers, SelectAllRow } from "./WhoUses";
 
 /*
- * "Usar em outros agentes" on the phone (ADR 0094), the web's dialog as a screen of its own and the one way to give
- * several agents one AI: from "Pensa com" (the agent's setup), a coding plan's key ("Usar em todos os agentes") or a
- * reply's stand-in model. The one choice on top, then every other agent with what the setup would do to it (the
- * server's preview), those that can take it first, "Todos" on top. "Usar" sends them in one call; the server checks
- * each again.
+ * One AI for several agents (ADR 0094), the web's `UseOnAgentsDialog` as a screen of its own: an agent's whole setup
+ * with its model and effort ("Usar em outros agentes", from "Pensa com"), a reply's stand-in model, or "Mudar IA" on the
+ * agents picked in a list. The one choice on top, then every other agent with what the setup would do to it (the
+ * server's preview), those that can take it first, "Selecionar todos" over them. The button sends them in one call; the
+ * server checks each again. An account or a key alone goes to many in "Quem usa?" (`WhoUses.tsx`).
  */
+
+/** Opens "Mudar IA" for the agents picked in a list (each on its own rules, all picked that can take it). */
+export const openAgentsAi = (agentIds: readonly string[]) =>
+  router.push(`/agents-ai?ids=${encodeURIComponent(agentIds.join(","))}` as never);
 
 /** Opens "Usar em outros agentes" for an agent's saved setup. */
 export const openAgentSetup = (agentId: string) => router.push(`/agent-setup/${agentId}` as never);
@@ -53,27 +73,33 @@ export const openKeyForAll = (machineId: string, accountId: string, model?: stri
 export function AgentSetupScreen({
   agentId,
   account,
+  agentIds,
 }: {
   /** The agent whose setup the others take (it is left out of the list). */
   agentId?: string;
+  /** Or only these agents, picked in a list ("Mudar IA"). */
+  agentIds?: readonly string[];
   /** Or a plan account the others take, on its `model` when one is given. */
   account?: { id: string; machineId: string; model?: string | undefined };
 }) {
   const { t, i18n } = useTranslation();
-  const { orgId } = useOrg();
+  const { orgId, org } = useOrg();
   const api = useApi();
   const qc = useQueryClient();
   const toast = useToast();
-  const c = useColors();
-  const insets = useSafeAreaInsets();
   const dir = useDirectory();
   const meId = useMeId();
+  const aiOf = useAgentAi(orgId);
+  const held = usePlanHold(orgId, org) !== null;
   const brain = useAgentBrain(orgId, agentId ?? "", Boolean(agentId));
-  const models = useModels();
   // "Levar a autonomia" off: the others keep their own.
   const [withAutonomy, setWithAutonomy] = useState(true);
   const view = brain.data && !withAutonomy ? { ...brain.data, autonomy: undefined } : brain.data;
-  const others = dir.agents.filter((a) => a.id !== agentId);
+  const others = agentIds
+    ? dir.agents.filter((a) => agentIds.includes(a.id))
+    : dir.agents.filter((a) => a.id !== agentId);
+  const bulk = useAgentsBulk(orgId);
+  const bulkToast = useBulkToast();
   const ai = useAiAccounts(orgId);
   const hub = ai.data?.hub ?? null;
   // An older server has no hub: the account is still in its plain list.
@@ -82,13 +108,16 @@ export function AgentSetupScreen({
         (a) => a.id === account.id && a.machineId === account.machineId,
       )
     : undefined;
+  // "Mudar IA" starts on the viewer's first account with room, as on the web, settled once as the accounts load.
+  const [start, setStart] = useState<AiChoice | null>(null);
+  if (agentIds && !start && !ai.isLoading) setStart(aiChoiceStart(hub, meId ?? ""));
   // The agent's AI as it is (or the account's), or another one picked here (the one choice): what the others take.
   const [picked, setChoice] = useState<AiChoice | null>(null);
   const choice: AiChoice | null =
     picked ??
     (login
       ? { brain: login.kind, account: login.id, machineId: login.machineId, model: account?.model ?? null }
-      : null);
+      : start);
   const target = { kind: "agents" as const, agentIds: others.map((a) => a.id) };
   const base = view ? setupOfBrain(view) : null;
   const setup = choice ? { ...base, ...aiChoiceSetup(choice) } : base;
@@ -102,21 +131,33 @@ export function AgentSetupScreen({
   );
   // null: as it opens (a plan account's: every agent that can take it), again after another AI is picked.
   const [agentsPicked, setPicked] = useState<ReadonlySet<string> | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState("");
+  const { ending, end } = useEndOnce();
   const results = sortedResults(preview.data ?? []);
   const can = takers(results);
-  const chosenSet = agentsPicked ?? new Set(account ? can : []);
+  const chosenSet = agentsPicked ?? new Set(account || agentIds ? can : []);
   const chosen = can.filter((id) => chosenSet.has(id));
   const setupText = pickedRow
-    ? choiceText(t, pickedRow, i18n.language).label
+    ? choiceInLine(t, pickedRow, i18n.language)
     : view
       ? setupWords(t, i18n.language, view, { now: advancedOf(view) })
       : (accountPlan(login)?.label ?? "");
-  const toggle = (id: string) => {
-    const next = new Set(chosenSet);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setPicked(next);
+  const stays = results.filter((r) => !changes(r));
+  const query = q.trim().toLowerCase();
+  const shown = results.filter((r) => !query || dir.agentById.get(r.agentId)?.name.toLowerCase().includes(query));
+  // "Selecionar todos" is for the ones the search shows. One agent is its own choice.
+  const reach = shown.filter(changes).map((r) => r.agentId);
+  const pick = (ids: readonly string[], on: boolean) => setPicked(withPicks(chosenSet, ids, on));
+  /** An agent's row: what it thinks with now and what the setup would do to it. */
+  const rowOf = (a: Agent, r: AgentSetupResult) => {
+    const owner = a.ownerUserId ? dir.memberById.get(a.ownerUserId)?.name : undefined;
+    return {
+      leading: <AgentLead agent={a} />,
+      label: a.name,
+      labelLines: 0,
+      sub: setupResultLine(t, r, { now: aiOf(t, a).text, owner: owner ? firstName(owner) : undefined }),
+      subLines: 0,
+    };
   };
   const use = async () => {
     if (!setup || chosen.length === 0) return;
@@ -132,7 +173,12 @@ export function AgentSetupScreen({
       : (view?.accounts.find((a) => a.id === view.account)?.provider ?? null);
     const kind = setup.brain;
     if (!(await confirmQuestion(t, setupPlanQuestion(t, { kind, provider }, opens)))) return;
-    setBusy(true);
+    await end(
+      () => apply(setup),
+      () => router.back(),
+    );
+  };
+  const apply = async (setup: AgentSetup) => {
     try {
       const results = await api.agents.applySetup(orgId, { setup, agentIds: chosen });
       const { done, autonomyOnly, missed } = setupOutcome(results, chosen.length);
@@ -142,146 +188,172 @@ export function AgentSetupScreen({
         autonomyOnly > 0 ? t("agentPage.work.brain.copy.autonomyOnly", { count: autonomyOnly }) : null,
         missed > 0 ? t("agentPage.work.brain.copy.missed", { count: missed }) : null,
       ].filter((line) => line !== null);
+      // Desfazer puts each agent it changed back on its own AI.
+      const back = setupsBefore(results);
       if (title)
         toast({
           title,
           ...(rest.length > 0 ? { subtitle: rest.join(" ") } : {}),
           icon: done + autonomyOnly > 0 ? "check" : "x",
+          ...(back.length > 0
+            ? { action: bulkToast.undo(() => bulk.mutateAsync({ type: "setups", changes: back })) }
+            : {}),
         });
-      router.back();
+      return true;
     } catch {
       toast({ title: t("agentPage.work.failed"), icon: "x" });
+      return false;
     } finally {
-      for (const key of [
-        ...chosen.map((id) => keys.agentBrain(orgId, id)),
-        keys.agents(orgId),
-        keys.aiStatus(orgId),
-        keys.aiAccounts(orgId),
-        keys.newAgentSetup(orgId),
-        // Nova missão starts from each agent's Autonomia.
-        [...keys.missions(orgId), "eligible"],
-      ])
-        void qc.invalidateQueries({ queryKey: key });
-      setBusy(false);
+      for (const key of [...aiLists(orgId), keys.newAgentSetup(orgId)]) void qc.invalidateQueries({ queryKey: key });
     }
   };
 
+  const plan = pickedRow?.account;
   return (
-    <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-      <PushedHeader title={t("agentPage.work.brain.copy.title")} solid={false} grouped />
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.in, { paddingBottom: 24 }]}>
-        {(agentId ? brain.isPending : ai.isLoading) ? (
-          <SkeletonList rows={4} />
-        ) : !setup || preview.isError ? (
-          <LoadFailed
-            onRetry={() => {
-              // The preview is asked again only once there is a setup to preview (a refetch ignores `enabled`).
-              if (setup) void preview.refetch();
-              else if (agentId) void brain.refetch();
-              else void ai.refetch();
-            }}
-          />
-        ) : (
-          <>
-            {/* What goes, said once over the lists, on their headers' edge; another AI picked here instead. */}
-            <GroupedFooter>{t("agentPage.work.brain.copy.sub", { setup: setupText })}</GroupedFooter>
-            <AiChoiceFields
-              target={target}
-              value={
-                choice ??
-                (brain.data ? currentOf({ kind: "agent", agentId: agentId ?? "" }, { brain: brain.data }) : null)
-              }
-              onChange={(next) => {
-                setChoice(next);
-                setPicked(null);
-              }}
-              disabled={busy}
-            />
-            {brain.data?.autonomy ? (
-              <>
-                <Gap />
-                <GroupedList>
-                  <GroupedRow
-                    icon="shield"
-                    label={t("agentPage.work.brain.copy.withAutonomy")}
-                    sub={t("agentPage.work.brain.copy.withAutonomyLine", {
-                      value: autonomyName(t, brain.data.autonomy),
-                    })}
-                    subLines={2}
-                    toggle={withAutonomy}
-                    disabled={busy}
-                    onPress={() => setWithAutonomy((on) => !on)}
-                  />
-                </GroupedList>
-              </>
-            ) : null}
-            {preview.isPending ? (
-              <SkeletonList rows={4} />
-            ) : (
-              <>
-                <Gap />
-                <GroupedList>
-                  <GroupedRow
-                    icon="members"
-                    label={t("agentPage.work.brain.copy.all")}
-                    sub={
-                      can.length === 0
-                        ? t("agentPage.work.brain.copy.none")
-                        : t("agentPage.work.brain.copy.allLine", { count: can.length })
-                    }
-                    checked={can.length > 0 && chosen.length === can.length}
-                    disabled={busy || can.length === 0}
-                    onPress={() => setPicked(new Set(chosen.length === can.length ? [] : can))}
-                  />
-                </GroupedList>
-                <Gap />
-                <GroupedList>
-                  {results.map((r) => {
-                    const a = dir.agentById.get(r.agentId);
-                    if (!a) return null;
-                    const ownerName = a.ownerUserId ? dir.memberById.get(a.ownerUserId)?.name : undefined;
-                    const owner = ownerName ? firstName(ownerName) : undefined;
-                    const api = isAuto(a.model)
-                      ? t("brain.auto.label")
-                      : (models.data?.models.find((m) => m.id === a.model)?.label ?? a.model);
-                    const now = brainLine(t, a.brain, api).text;
-                    return (
-                      <GroupedRow
-                        key={a.id}
-                        leading={<AgentAvatar agent={{ ...agentLook(a), id: a.id }} size={32} live={false} />}
-                        label={a.name}
-                        sub={setupResultLine(t, r, { now, owner })}
-                        checked={changes(r) && chosenSet.has(a.id)}
-                        disabled={busy || !changes(r)}
-                        onPress={() => toggle(a.id)}
-                      />
-                    );
-                  })}
-                </GroupedList>
-              </>
-            )}
-          </>
-        )}
-      </ScrollView>
-      <BottomBar bottom={insets.bottom}>
+    <SettingsPage
+      title={agentIds ? t("agentsBulk.aiFor", { count: others.length }) : t("agentPage.work.brain.copy.title")}
+      locked={ending}
+      bottom={
         <Button
           variant="primary"
           wide
           label={
-            chosen.length === 0
-              ? t("agentPage.work.brain.copy.pick")
-              : t("agentPage.work.brain.copy.use", { count: chosen.length })
+            agentIds
+              ? chosen.length > 0
+                ? t("team.list.bulk.apply", { count: chosen.length })
+                : t("team.sectors.apply")
+              : chosen.length === 0
+                ? t("agentPage.work.brain.copy.pick")
+                : t("agentPage.work.brain.copy.use", { count: chosen.length })
           }
-          loading={busy}
-          disabled={chosen.length === 0}
+          loading={ending}
+          disabled={chosen.length === 0 || preview.isPlaceholderData}
           onPress={() => void use()}
         />
-      </BottomBar>
-    </View>
+      }
+    >
+      {(agentId ? brain.isPending : ai.isLoading) ? (
+        <SkeletonList rows={4} />
+      ) : !setup || preview.isError ? (
+        <LoadFailed
+          onRetry={() => {
+            // The preview is asked again only once there is a setup to preview (a refetch ignores `enabled`).
+            if (setup) void preview.refetch();
+            else if (agentId) void brain.refetch();
+            else void ai.refetch();
+          }}
+        />
+      ) : (
+        <>
+          <AiChoiceFields
+            target={target}
+            value={
+              choice ??
+              (brain.data ? currentOf({ kind: "agent", agentId: agentId ?? "" }, { brain: brain.data }) : null)
+            }
+            onChange={(next) => {
+              setChoice(next);
+              setPicked(null);
+            }}
+            extras={
+              agentIds && !held && hasAiToAdd(org, meId, dir.agents)
+                ? [addAiExtra(t("aiFlow.title"), () => openConnectAi({ add: "1", ids: agentIds.join(",") }))]
+                : []
+            }
+          />
+          {plan ? (
+            <PlanAnswers
+              key={plan.id}
+              ai={{ account: plan }}
+              agents={(agentIds ? can : chosen).flatMap((id) => dir.agentById.get(id) ?? [])}
+              busy={ending}
+              inset
+            />
+          ) : null}
+          {brain.data?.autonomy ? (
+            <>
+              <Gap />
+              <GroupedList>
+                <GroupedRow
+                  icon="shield"
+                  label={t("agentPage.work.brain.copy.withAutonomy")}
+                  sub={t("agentPage.work.brain.copy.withAutonomyLine", { value: autonomyName(t, brain.data.autonomy) })}
+                  subLines={2}
+                  toggle={withAutonomy}
+                  onPress={() => setWithAutonomy((on) => !on)}
+                />
+              </GroupedList>
+            </>
+          ) : null}
+          {others.length === 0 && !dir.loading ? (
+            <EmptyState size="panel" icon="members" title={t("agentPage.work.brain.copy.none")} />
+          ) : preview.isPending ? (
+            <SkeletonList rows={4} />
+          ) : agentIds ? (
+            // The agents picked in a list: nothing to pick from again, only who stays as it is and why.
+            stays.length > 0 ? (
+              <>
+                <GroupedHeader>{t("agentsBulk.stays")}</GroupedHeader>
+                <GroupedList>
+                  {stays.map((r) => {
+                    const a = dir.agentById.get(r.agentId);
+                    return a ? <GroupedRow key={a.id} {...rowOf(a, r)} /> : null;
+                  })}
+                </GroupedList>
+              </>
+            ) : null
+          ) : (
+            <>
+              <Gap />
+              {results.length >= WHO_SEARCH_FROM ? (
+                <View style={styles.search}>
+                  <SearchField
+                    raised
+                    value={q}
+                    onChangeText={setQ}
+                    placeholder={t("agentPage.work.brain.copy.search")}
+                  />
+                </View>
+              ) : null}
+              {shown.length === 0 ? (
+                <NoResults
+                  title={t("common.noMatch", { q: q.trim() })}
+                  label={t("filters.clearSearch")}
+                  onPress={() => setQ("")}
+                />
+              ) : (
+                <GroupedList>
+                  {reach.length > 1 ? (
+                    <SelectAllRow
+                      count={reach.filter((id) => chosenSet.has(id)).length}
+                      total={reach.length}
+                      disabled={false}
+                      onChange={(on) => pick(reach, on)}
+                    />
+                  ) : null}
+                  {shown.map((r) => {
+                    const a = dir.agentById.get(r.agentId);
+                    if (!a) return null;
+                    const on = changes(r) && chosenSet.has(a.id);
+                    return (
+                      <GroupedRow
+                        key={a.id}
+                        {...rowOf(a, r)}
+                        checked={on}
+                        many
+                        disabled={!changes(r)}
+                        onPress={() => pick([a.id], !on)}
+                      />
+                    );
+                  })}
+                </GroupedList>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </SettingsPage>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  in: { paddingHorizontal: 16, paddingTop: 8 },
-});
+const styles = StyleSheet.create({ search: { paddingBottom: SPACE[4] } });

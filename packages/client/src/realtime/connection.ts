@@ -1,3 +1,4 @@
+import { notifyManager } from "@tanstack/react-query";
 import type { ChannelEvent, UserEvent } from "../api/types";
 import { decodeBrowserFrameBytes } from "../browser/frame-bytes";
 import { type BrowserWatcher, createBrowserWatches } from "../browser/watches";
@@ -82,7 +83,7 @@ export interface SocketLike {
   onerror: ((ev: unknown) => void) | null;
 }
 
-export type SocketFactory = (url: string) => SocketLike;
+export type SocketFactory = (url: string, protocols?: string[]) => SocketLike;
 
 export interface Timers {
   setTimeout(fn: () => void, ms: number): unknown;
@@ -355,6 +356,22 @@ export class RealtimeConnection {
     const frame = { type: "open" as const, channelId, ...(threadId ? { threadId } : {}) };
     if (this.confirmed.has(channelId)) this.send(frame);
     else this.opening.set(channelId, frame);
+  }
+
+  /**
+   * A sign that a message to an agent comes soon, in a channel this socket reads: the composer focused (`focus`), or an
+   * agent picked after `@` (`mention`, with its id). The server may wake the agents' computer for it. Older servers
+   * answer `bad_frame`, which nothing reads.
+   */
+  sendIntent(channelId: string, threadId: string | null | undefined, signal: "focus" | "mention", agentId?: string) {
+    if (!this.confirmed.has(channelId)) return;
+    this.send({
+      type: "intent",
+      channelId,
+      ...(threadId ? { threadId } : {}),
+      signal,
+      ...(agentId ? { agentId } : {}),
+    });
   }
 
   onStatus(listener: (status: ConnectionStatus) => void) {
@@ -711,7 +728,8 @@ export class RealtimeConnection {
       this.lastHeardAt = this.now();
       if (this.pongTimer !== null) this.timers.clearTimeout(this.pongTimer);
       this.pongTimer = null;
-      this.handle(parseServerFrame(ev.data));
+      // What one frame changes in the caches (a message, its thread's line, the run's state) tells the screens once.
+      notifyManager.batch(() => this.handle(parseServerFrame(ev.data)));
     };
     socket.onerror = () => {
       // `onclose` follows and schedules the retry.

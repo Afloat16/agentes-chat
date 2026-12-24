@@ -3,7 +3,7 @@ import { ApiError, isLiveFileKind, keys } from "@agenteschat/client";
 import { fileName } from "@agenteschat/client/lib/artifacts";
 import { artifactPlace } from "@agenteschat/client/lib/drive";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { Button, Dialog, DialogFooter, type IconName, Menu } from "@agenteschat/ui";
+import { Button, Dialog, DialogFooter, type IconName, MoreMenu } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -101,7 +101,7 @@ export function useDeleteArtifact(onDeleted?: (ids: string[]) => void) {
       }
       description={t("artifacts.deleteBody")}
       closeLabel={t("common.close")}
-      width={460}
+      size="sm"
     >
       <DialogFooter>
         <Button onClick={() => setTargets([])}>{t("common.cancel")}</Button>
@@ -128,6 +128,7 @@ export function useArtifactDownload() {
   const { t } = useTranslation();
   const { org } = useOrg();
   const api = useApi();
+  const toast = useToast();
   const original = async (a: Downloadable, version?: number, content?: ArtifactContent) => {
     // A live file's version holds its document: what it downloads as is written by the server (ADR 0198).
     if (isLiveFileKind(a.kind)) {
@@ -144,7 +145,9 @@ export function useArtifactDownload() {
     fileSaver.save(url, fileName(a.title, content ?? { kind: a.kind }));
   };
   const save = async (a: Downloadable, format?: DownloadFormat, version?: number, content?: ArtifactContent) => {
-    if (!format) return original(a, version, content);
+    // The browser shows nothing until the server answers, and it may first have a PDF or a Word file to make.
+    toast.show(t("artifacts.downloading"), "info", undefined, undefined, "download");
+    if (!format) return original(a, version, content).catch((err) => toast.show(errorText(t, err), "error"));
     fileSaver.save(
       api.artifacts.fileUrl(org.id, a.id, { version, format }),
       fileName(a.title, content ?? { kind: a.kind }).replace(/\.[a-z0-9]+$/i, `.${format}`),
@@ -187,7 +190,7 @@ export function useArtifactDownload() {
 /**
  * A file's actions, for its "…" (viewer header, Drive rows) and its right click (Drive cards and rows): open and
  * download when given, Compartilhar, its link (through the share dialog while only its conversation sees it), its
- * conversation, versions, move to the trash. The caller renders `dialog`.
+ * conversation, versions, move to the trash. The caller renders `dialog`, which `share` opens too.
  */
 export function useArtifactEntries() {
   const { t } = useTranslation();
@@ -211,7 +214,7 @@ export function useArtifactEntries() {
   };
   const build = (
     artifact: Artifact,
-    { onOpen, onVersions, onDelete, download, onRename, onMove }: ArtifactMenuOptions,
+    { onOpen, onVersions, onDelete, download, share: shareEntry = true, onRename, onMove }: ArtifactMenuOptions,
   ): MenuEntry[] => [
     ...(onOpen
       ? ([
@@ -229,7 +232,7 @@ export function useArtifactEntries() {
           },
         ] satisfies MenuEntry[])
       : []),
-    ...(artifact.inDrive !== false
+    ...(shareEntry && artifact.inDrive !== false
       ? ([
           { kind: "item", id: "share", label: t("share.button"), icon: "personAdd", run: () => share.open(artifact) },
         ] satisfies MenuEntry[])
@@ -237,7 +240,7 @@ export function useArtifactEntries() {
     {
       kind: "item",
       id: "copy-link",
-      label: t("artifacts.copyLink"),
+      label: t("publicLink.workspace"),
       icon: "link",
       run: () => share.copyLink(artifact),
     },
@@ -260,7 +263,7 @@ export function useArtifactEntries() {
         ] satisfies MenuEntry[])
       : []),
   ];
-  return Object.assign(build, { dialog: share.dialog });
+  return Object.assign(build, { dialog: share.dialog, share: share.open });
 }
 
 export interface ArtifactMenuOptions {
@@ -270,7 +273,9 @@ export interface ArtifactMenuOptions {
   onDelete: () => void;
   /** "Baixar" the original (Drive's right click; the details and the viewer have their own button). */
   download?: boolean;
-  /** The Drive's own: "Renomear" and "Mover para…" (who adds to the Drive). */
+  /** False where a Share button sits beside the menu (the viewer's header). */
+  share?: boolean;
+  /** The Drive's own: "Renomear" and "Mover para" (who adds to the Drive). */
   onRename?: () => void;
   onMove?: () => void;
 }
@@ -290,26 +295,9 @@ export function ArtifactMoreMenu({
   const label = t("artifacts.more", { title: artifact.title });
   return (
     <>
-      <Menu
-        align="end"
-        label={label}
-        trigger={
-          plain ? (
-            <Button iconOnly icon="more" aria-label={label} title={t("artifacts.moreShort")} />
-          ) : (
-            <Button
-              size="sm"
-              variant="ghost"
-              iconOnly
-              icon="more"
-              aria-label={label}
-              title={t("artifacts.moreShort")}
-            />
-          )
-        }
-      >
+      <MoreMenu label={label} title={t("artifacts.moreShort")} plain={plain}>
         <MenuEntries entries={entries(artifact, options)} />
-      </Menu>
+      </MoreMenu>
       {entries.dialog}
     </>
   );

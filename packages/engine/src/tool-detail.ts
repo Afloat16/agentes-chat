@@ -16,7 +16,7 @@ import { clipText } from "@agenteschat/ui/widgets/spec";
 
 const MAX = 80;
 
-function short(v: unknown): string | undefined {
+export function short(v: unknown): string | undefined {
   if (typeof v !== "string") return undefined;
   const t = v.replace(/\s+/g, " ").trim();
   if (!t) return undefined;
@@ -24,7 +24,7 @@ function short(v: unknown): string | undefined {
 }
 
 /** "https://shop.example/checkout?token=…" → "shop.example/checkout". */
-function siteOf(v: unknown): string | undefined {
+export function siteOf(v: unknown): string | undefined {
   if (typeof v !== "string") return undefined;
   const m = /^https?:\/\/([^/?#\s]+)([^?#\s]*)/i.exec(v.trim());
   if (!m) return undefined;
@@ -83,17 +83,90 @@ const OPTION = /^-|[<>]/;
 const PLACE = /^(?:\.{0,2}\/|~\/|[a-z][a-z0-9+.-]*:\/\/)/i;
 
 /**
- * A command line, credentials already masked, in a few words: its first program (past `cd` and the like, wrappers
- * and env assignments left out) and its main argument, the words before its first option ("npm run build", "git
- * commit"), else its first path or web address ("rm /etc/x", "curl api.example.com/v1"). Never another word after
- * an option, which could be that option's value; a web address keeps its site and path only.
+ * Programs that only run the command after them (`timeout 30 npm test`, `sudo -u app npm test`): never the label. Each
+ * with its options that take the next word (`timeout -s KILL`, `sudo -u app`, `nice -n 5`): per program, since `-n`
+ * takes a count for `nice` but nothing for `sudo`.
  */
-function commandGist(masked: string): string | undefined {
+const RUNS_NEXT = new Map<string, ReadonlySet<string>>(
+  Object.entries({
+    timeout: ["-s", "-k", "--signal", "--kill-after"],
+    gtimeout: ["-s", "-k", "--signal", "--kill-after"],
+    sudo: ["-u", "-g", "-C", "-h", "-p", "-U", "-D", "-r", "-t"],
+    doas: ["-u", "-C"],
+    nice: ["-n"],
+    ionice: ["-c", "-n", "-p"],
+    nohup: [],
+    time: [],
+    env: ["-u", "-C", "-S"],
+    command: [],
+    builtin: [],
+    exec: ["-a"],
+    caffeinate: ["-t", "-w"],
+    stdbuf: ["-i", "-o", "-e"],
+    setsid: [],
+    unbuffer: [],
+  }).map(([program, options]) => [program, new Set(options)]),
+);
+/** What they take before the command: a duration or a count (`30`, `30s`, `1.5m`), an env assignment. */
+const RUNS_NEXT_ARG = /^\d+(?:\.\d+)?[smhd]?$|^[A-Za-z_][A-Za-z0-9_]*=/;
+/** Shells: with `-c` (`bash -lc "…"`) the command they run is that script, read in its turn. */
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish"]);
+
+/**
+ * What a shell is fed from a heredoc (`bash <<'EOF' … EOF`), its lines already one line of words: between the marker
+ * and its end.
+ */
+function heredoc(args: readonly string[]): string | undefined {
+  const at = args.findIndex((w) => w.startsWith("<<") && w !== "<<<");
+  if (at < 0) return undefined;
+  const glued = (args[at] as string).replace(/^<<-?/, "");
+  const marker = (glued || args[at + 1] || "").replace(/^['"]|['"]$/g, "");
+  const body = args.slice(at + (glued ? 1 : 2));
+  const end = body.lastIndexOf(marker);
+  return (end < 0 ? body : body.slice(0, end)).join(" ") || undefined;
+}
+
+/** `argv` from the command its wrappers run on: `timeout -s KILL 30 bash …` → `bash …`. */
+function pastWrappers(argv: readonly string[]): string[] {
+  let i = 0;
+  const wrapper = () => RUNS_NEXT.get(argv[i]?.split("/").pop() ?? "");
+  for (let takes = wrapper(); takes; takes = wrapper()) {
+    i++;
+    while (i < argv.length - 1) {
+      const w = argv[i] as string;
+      if (takes.has(w)) i += 2;
+      else if (w.startsWith("-") || RUNS_NEXT_ARG.test(w)) i++;
+      else break;
+    }
+  }
+  return argv.slice(i);
+}
+
+/**
+ * A command line, credentials already masked, in a few words: its first program (past `cd` and the like, wrappers
+ * such as `timeout 30` or `sudo`, and env assignments left out; a shell's `-c` script read in its place) and its main
+ * argument, the words before its first option ("npm run build", "git commit"), else its first path or web address
+ * ("rm /etc/x", "curl api.example.com/v1"). Never another word after an option, which could be that option's value;
+ * a web address keeps its site and path only. A shell with no script of its own (fed from a heredoc) says nothing:
+ * the commands it was fed come next.
+ */
+function commandGist(masked: string, depth = 0): string | undefined {
   for (const argv of commandWords(masked)) {
-    const start = argv.findIndex((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w));
+    const words = pastWrappers(argv);
+    const start = words.findIndex((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w));
     if (start < 0) continue;
-    const [program = "", ...rest] = normalizedCommand(argv.slice(start)).split(" ");
+    const [program = "", ...rest] = normalizedCommand(words.slice(start)).split(" ");
     if (!program || SETUP.has(program)) continue;
+    if (SHELLS.has(program)) {
+      const flag = words.slice(start + 1).findIndex((w) => /^-[a-z]*c[a-z]*$/.test(w));
+      const script = flag < 0 ? heredoc(words.slice(start + 1)) : words[start + 2 + flag];
+      if (script && depth < 3) {
+        const inner = commandGist(script, depth + 1);
+        if (inner) return inner;
+      }
+      // Only a script file names the shell's work (`bash deploy.sh`); a `-c` or a heredoc it couldn't read says nothing.
+      if (script !== undefined || flag >= 0 || !rest.some((w) => !OPTION.test(w))) continue;
+    }
     const options = rest.findIndex((w) => OPTION.test(w));
     const lead = rest.slice(0, Math.min(options < 0 ? rest.length : options, 2));
     const args = lead.length > 0 ? lead : rest.filter((w) => PLACE.test(w)).slice(0, 1);
@@ -114,6 +187,16 @@ function promptLabel(i: Record<string, unknown>): string | undefined {
 export function toolCommand(name: string, input: Record<string, unknown> | undefined): string | undefined {
   const asked = name === PERMISSION_TOOL ? promptAsked(input ?? {}) : null;
   return asked ? redactCredentials(commandOf(asked.tool, asked.input)) || undefined : undefined;
+}
+
+/**
+ * A call's input as cards, events, run steps and the audit give it: an outside meeting's address, which may carry its
+ * passcode, lets in whoever reads it.
+ */
+export function shownInput(tool: string, input: Record<string, unknown>): Record<string, unknown> {
+  if (tool !== "join_meeting") return input;
+  const { link: _, ...rest } = input;
+  return rest;
 }
 
 /**
@@ -144,8 +227,15 @@ export function toolDetail(name: string, input: Record<string, unknown> | undefi
       return short(i.title);
     case "update_artifact":
       return short(i.title);
+    case "move_files":
+    case "organize_folder":
+      return short(i.folder);
+    case "delete_files":
+      return Array.isArray(i.folders) ? short(i.folders.filter((f) => typeof f === "string").join(", ")) : undefined;
     case "run_code":
       return short(i.language);
+    case "search_files":
+      return short(i.pattern);
     case "write_file":
     case "read_file":
     case "review_media":
@@ -161,8 +251,31 @@ export function toolDetail(name: string, input: Record<string, unknown> | undefi
     case "browser_open":
     case "browser_tabs":
       return siteOf(i.url);
+    // The public web: what it searches for, and the pages it opens as the browser's are said.
+    case "web_search":
+    case "image_search":
+      return typeof i.query === "string" ? short(redactCredentials(i.query)) : undefined;
+    case "web_fetch": {
+      const sites = [i.url, ...(Array.isArray(i.urls) ? i.urls : [])].flatMap((u) => siteOf(u) ?? []);
+      // Several pages: their first site and how many more, "lonelyplanet.com +4", in any language.
+      const hosts = [...new Set(sites.map((s) => (s.split("/")[0] ?? s).replace(/^www\./, "")))];
+      return hosts.length > 1 ? `${short(hosts[0])} +${hosts.length - 1}` : sites[0];
+    }
+    // Where a file went: the host alone, since an upload address carries its signature.
+    case "send_file_to_url":
+      return siteOf(i.url)?.split("/")[0];
     case PERMISSION_TOOL:
       return promptLabel(i);
+    // The phone tools (ADR 0215 §18): the phone's name as the agent gave it, none when it left it out for a code
+    // session's only phone. By name: a connected app's tool can start with `phone_` too.
+    case "phone_install":
+    case "phone_launch":
+    case "phone_flow":
+    case "phone_record":
+    case "phone_screenshot":
+    case "phone_repair":
+    case "phone_logs":
+      return short(i.phone);
     default:
       return undefined;
   }
@@ -183,6 +296,7 @@ const FILE_FIELD: Readonly<Record<string, string>> = {
   read_document: "file",
   edit_document: "file",
   generate_image: "canvas",
+  generate_video: "start_image",
 };
 
 /** Drive tools by id: the file's title, only when it belongs to this same channel (so no title leaks elsewhere). */

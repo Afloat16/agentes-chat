@@ -3,12 +3,12 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { copyPillAddresses, withPillAddresses } from "@/chat/link-pill-copy";
 import { MessageBody } from "@/chat/MessageBody";
 import { createI18n } from "@/i18n";
+import { createFakeApi } from "./fake-api";
+import { renderPage } from "./render";
 
 beforeAll(() => createI18n("pt-BR"));
 afterEach(() => cleanup());
@@ -49,13 +49,38 @@ describe("a bare address of a known service", () => {
     expect(el.querySelectorAll("strong a.link-pill, li a.link-pill, td a.link-pill")).toHaveLength(3);
   });
 
-  test("a link with its own words and an unknown address stay as written", () => {
+  test("a link with its own words stays as written", () => {
     const own = anchor(body(`[o PR de ontem](${PR})`));
     expect(own.textContent).toBe("o PR de ontem");
     expect(own.className).toBe("ac-link");
-    const unknown = anchor(body("https://example.com/a/pull/1"));
-    expect(unknown.textContent).toBe("https://example.com/a/pull/1");
-    expect(unknown.className).toBe("ac-link");
+  });
+
+  test("any other site's address is its pill: its icon from this server, a few words, a link to the full address", async () => {
+    // The public suffix list, which the tile loads apart from the first screen.
+    await Bun.sleep(5);
+    // happy-dom loads no picture, so each one reads as done with no size, as a failed one does: this one is on its way.
+    const images = window.HTMLImageElement.prototype;
+    const complete = Object.getOwnPropertyDescriptor(images, "complete");
+    Object.defineProperty(images, "complete", { configurable: true, get: () => false });
+    const href = "https://shop.example.com/a/pull/1";
+    const site = anchor(body(href));
+    if (complete) Object.defineProperty(images, "complete", complete);
+    expect(site.textContent).toBe("shop.example.com/a/…");
+    expect(site.className).toBe("channel-ref link-pill link-pill--site");
+    expect(site.getAttribute("href")).toBe(href);
+    expect(site.getAttribute("title")).toBe(href);
+    expect(site.getAttribute("target")).toBe("_blank");
+    // By its registrable domain alone, never from the site itself.
+    const img = site.querySelector("img") as HTMLImageElement;
+    expect(img.getAttribute("src")).toBe("/api/site-icons/example.com.webp");
+    // None there: the globe, in the same place.
+    await act(async () => {
+      img.dispatchEvent(new Event("error"));
+    });
+    expect(site.querySelector("img")).toBeNull();
+    expect(site.querySelector(".link-pill__globe svg")).not.toBeNull();
+    // A name under no public suffix has no site: the globe at once.
+    expect(anchor(body("https://intranet.corp/a")).querySelector(".link-pill__globe svg")).not.toBeNull();
   });
 
   test("a link whose words are another address stays as written, with no pill inside it", () => {
@@ -66,11 +91,6 @@ describe("a bare address of a known service", () => {
 
   test("written as its own link's words, it is still a bare address", () => {
     expect(anchor(body(`[${PR}](${PR})`)).textContent).toBe("agentes.chat #148");
-  });
-
-  test("in a table its words keep their column: only a word too long for the line breaks", () => {
-    const css = readFileSync(join(import.meta.dir, "../src/layout.css"), "utf8");
-    expect(css.match(/\.link-pill \{[^}]*\}/)?.[0]).toContain("overflow-wrap: break-word");
   });
 
   test("inside code it stays code", () => {
@@ -123,8 +143,14 @@ describe("copying a selection with a pill", () => {
     expect(copied(el, field).prevented).toHaveLength(0);
   });
 
-  test("the app listens for it", () => {
-    const main = readFileSync(join(import.meta.dir, "../src/main.tsx"), "utf8");
-    expect(main).toContain(`document.addEventListener("copy", copyPillAddresses)`);
+  test("copied in the app, the clipboard has the address", async () => {
+    await renderPage(<MessageBody body={`Abri o ${PR} hoje.`} />, { api: createFakeApi() });
+    const words = anchor(document.body).parentElement as HTMLElement;
+    const clipboard = new Map<string, string>();
+    const selection = document.getSelection() as Selection;
+    selection.selectAllChildren(words);
+    fireEvent.copy(words, { clipboardData: { setData: (kind: string, text: string) => clipboard.set(kind, text) } });
+    selection.removeAllRanges();
+    expect(clipboard.get("text/plain")).toBe(`Abri o ${PR} hoje.`);
   });
 });

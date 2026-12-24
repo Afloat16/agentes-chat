@@ -1,0 +1,138 @@
+const pt = navigator.language.toLowerCase().startsWith("pt");
+document.documentElement.lang = pt ? "pt-BR" : "en";
+
+// A place in the app reads "Settings › Devices": the space before each › never ends a line.
+const words = {
+  pair: ["Connect this browser", "Conecte este navegador"],
+  where: ["Where do you use agentes.chat?", "Onde você usa o agentes.chat?"],
+  // The app's page in front is on it already, before it has a code.
+  beside: ["Go on in the page beside this one.", "Continue na página ao lado."],
+  cloud: ["agentes.chat Cloud", "agentes.chat Cloud"],
+  ownServer: ["On my own server", "No meu servidor"],
+  haveCode: ["I have a code", "Tenho um código"],
+  address: ["Server address or code", "Endereço do servidor ou código"],
+  either: [
+    "The address you open in the browser, or the code the app showed.",
+    "O endereço que você abre no navegador ou o código que o app mostrou.",
+  ],
+  continue: ["Continue", "Continuar"],
+  manualCode: ["Use another server or code", "Usar outro servidor ou código"],
+  browser: ["My browser", "Meu navegador"],
+  connect: ["Connect", "Conectar"],
+  server: ["App address", "Endereço do app"],
+  offline: [
+    "Can’t reach the app. Check your connection and try again.",
+    "Não consegui acessar o app. Confira a conexão e tente de novo.",
+  ],
+  pause: ["Pause", "Pausar"],
+  resume: ["Resume", "Retomar"],
+  inControl: ["You’re in control", "Você está no controle"],
+  manual: ["No tabs are shared.", "Nenhuma aba está compartilhada."],
+  settings: ["Browser settings", "Configurações do navegador"],
+  manage: ["Manage access", "Gerenciar acesso"],
+  back: ["Back", "Voltar"],
+  disconnect: ["Disconnect", "Desconectar"],
+  disconnectTitle: ["Disconnect this browser?", "Desconectar este navegador?"],
+  disconnectInfo: [
+    "Sharing will stop. You’ll need a new code to connect again.",
+    "O compartilhamento vai parar. Você vai precisar de outro código para conectar de novo.",
+  ],
+  cancel: ["Cancel", "Cancelar"],
+  ready: ["Browser connected", "Navegador conectado"],
+  pick: [
+    "In the app, choose who can help you in Settings\u00a0› Devices.",
+    "No app, escolha em Configurações\u00a0› Dispositivos quem vai ajudar você.",
+  ],
+  refresh: ["Try again", "Tentar de novo"],
+  agent: ["Choose an agent", "Escolher agente"],
+  chat: ["Ask in the app", "Conversar no app"],
+  reveal: ["View tab", "Ver aba"],
+  share: ["Share this tab", "Compartilhar esta aba"],
+  sharing: ["Shared tabs", "Abas compartilhadas"],
+  stop: ["Stop sharing", "Parar de compartilhar"],
+  noTab: ["I can open a site for you.", "Posso abrir um site para você."],
+  toolbar: ["To share an open tab, click", "Para usar uma aba aberta, clique em"],
+  canAct: [
+    "I can read, take screenshots and make changes on this tab.",
+    "Vou poder ler, fazer capturas e agir por você nesta aba.",
+  ],
+  working: ["Working on this tab", "Trabalhando na aba"],
+  shared: ["Tab shared", "Aba compartilhada"],
+  tabsShared: ["shared tabs", "abas compartilhadas"],
+  approve: ["Allow once", "Permitir uma vez"],
+  deny: ["Deny", "Negar"],
+  siteAccess: ["Allow access to this site?", "Permitir acesso a este site?"],
+  useSite: ["Allow access", "Permitir acesso"],
+  // Only a site the person kept from the extension in the browser asks (ADR 0304, addendum of 2026-12-14).
+  allSites: [
+    "To stop this question, allow the extension on all sites in its details.",
+    "Para não perguntar mais, permita a extensão em todos os sites nos detalhes dela.",
+  ],
+  payment: ["Confirm a payment?", "Confirmar uma transação?"],
+  accessChange: ["Allow a change to account access?", "Permitir alteração de acesso?"],
+  destruction: ["Allow a permanent change?", "Permitir uma alteração irreversível?"],
+  disclosure: ["Allow sharing private data?", "Permitir o envio de dados privados?"],
+  external: ["Continue to another site?", "Continuar em outro site?"],
+  remaining: ["Time left", "Tempo restante"],
+  recent: ["Recent activity", "Atividade recente"],
+  denied: ["Denied", "Negado"],
+  stopped: ["Stopped", "Interrompido"],
+  failed: ["Couldn’t complete the action", "A ação falhou"],
+  tabs: ["List shared tabs", "Listar abas compartilhadas"],
+  open: ["Open a new tab", "Abrir uma nova aba"],
+  focus: ["Bring the tab to the front", "Trazer a aba para frente"],
+  navigate: ["Go to another page", "Ir para outra página"],
+  read: ["Read the page", "Ler a página"],
+  scroll: ["Scroll the page", "Rolar a página"],
+  click: ["Click", "Clicar"],
+  fill: ["Fill in a field", "Preencher um campo"],
+  select: ["Select an option", "Selecionar uma opção"],
+  press: ["Press a key", "Pressionar uma tecla"],
+  screenshot: ["Capture the visible area", "Capturar a área visível"],
+  close: ["Close the tab", "Fechar a aba"],
+  code: [
+    "Check your server’s address, or copy the code again in the app.",
+    "Confira o endereço do servidor ou copie o código de novo no app.",
+  ],
+  // What people bring from "Open on another device", which signs them in to their account.
+  signIn: [
+    "This code signs you in on another device. Here, type your server’s address.",
+    "Este código é para entrar na sua conta em outro dispositivo. Aqui, digite o endereço do servidor.",
+  ],
+  https: [
+    "The extension needs your server on an https address.",
+    "A extensão precisa do seu servidor num endereço https.",
+  ],
+  invalid: [
+    "This code has expired or was already used. Generate a new one in Devices.",
+    "Este código expirou ou já foi usado. Gere outro em Dispositivos.",
+  ],
+  access: [
+    "Access was denied. Check the site and agent permissions.",
+    "Acesso negado. Confira as permissões do site e do agente.",
+  ],
+  revoked: [
+    "This browser was disconnected. Generate a new code to connect it again.",
+    "Este navegador foi desconectado. Gere outro código para conectar de novo.",
+  ],
+  tab: [
+    "The tab changed or can’t be shared. Click the extension icon on the page you want.",
+    "A aba mudou ou não pode ser compartilhada. Clique no ícone da extensão na página desejada.",
+  ],
+  unavailable: [
+    "This tab is already shared, paused or unavailable.",
+    "Esta aba já está compartilhada, pausada ou indisponível.",
+  ],
+  expired: ["This request ended. Ask me to try again.", "O pedido terminou. Peça para eu tentar de novo."],
+  refused: ["Site permission was declined. The action was canceled.", "Permissão recusada. A ação foi cancelada."],
+  capture: [
+    "Open the tab and click the extension icon. Then ask for a new screenshot.",
+    "Abra a aba e clique no ícone da extensão. Depois peça outra captura.",
+  ],
+  disconnected: [
+    "Disconnected here. Remove this browser from Devices when you’re online.",
+    "Desconectado aqui. Quando tiver conexão, remova este navegador em Dispositivos.",
+  ],
+  slow: ["Please try again in a moment.", "Aguarde um pouco e tente de novo."],
+};
+export const t = (key: keyof typeof words) => words[key][pt ? 1 : 0] ?? key;

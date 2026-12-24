@@ -2,12 +2,13 @@ import { randomBytes } from "node:crypto";
 import { isRunToolToken, RUN_TOOL_TOKEN_PREFIX } from "@agenteschat/adapters";
 import { and, type Executor, eq, isNull, schema, sql } from "@agenteschat/db";
 import { sha256 } from "./crypto";
+import { type RunRow, runColumns } from "./run-state";
 
 const { runToolTokens, agentRuns, machineTasks } = schema;
 
 /** A computer-brain turn's token lives as long as a long run may (it dies with the run anyway). */
 export const RUN_TOOL_TOKEN_TTL_MS = 24 * 3600_000;
-/** A mission task can run for days (resumes get a new task, and a new token). */
+/** A task can run for days (resumes get a new task, and a new token). */
 export const TASK_TOOL_TOKEN_TTL_MS = 7 * 24 * 3600_000;
 
 /**
@@ -22,16 +23,33 @@ export interface BridgeIdentity {
   runId: string;
   machineId: string;
   taskId?: string;
+  /**
+   * A task outside a mission: its tools are the agent's own (its gateway, with its scopes and approval rules), not a
+   * mission's.
+   */
+  agentTools?: true;
+  /**
+   * The run already waits on a card its computer brain's call posted, in the same turn: only another call that needs an
+   * approval may still be made, and it joins that card (`joinsPause` in `suspendRunForTool`). Anything else, a question
+   * or a secret's ask included, is refused.
+   */
+  askOnly?: true;
 }
 
 export type RunToolTokenCheck =
-  | { ok: true; identity: BridgeIdentity }
-  | { ok: false; error: { code: string; message: string } };
+  /** `run`: the token's run as this check read it, for whoever serves the frame to read it no more. */
+  | { ok: true; identity: BridgeIdentity; run?: RunRow }
+  /** `run`: the token's run, when it names one, so the refusal shows in that run's steps. */
+  | { ok: false; error: { code: string; message: string }; run?: { id: string; orgId: string } };
 
-const refuse = (code: string, message: string): RunToolTokenCheck => ({ ok: false, error: { code, message } });
+const refuse = (code: string, message: string, run?: { id: string; orgId: string }): RunToolTokenCheck => ({
+  ok: false,
+  error: { code, message },
+  ...(run ? { run } : {}),
+});
 
 /**
- * Issues the bridge token for a computer-brain run or a mission task, bound
+ * Issues the bridge token for a computer-brain run or a background task, bound
  * to org, agent, machine and that run (or task). Only its SHA-256 is kept.
  */
 export async function issueRunToolToken(
@@ -75,20 +93,32 @@ export async function verifyRunToolToken(
   now = new Date(),
 ): Promise<RunToolTokenCheck> {
   if (!isRunToolToken(token)) return refuse("bridge.invalid_token", "Not allowed: unknown tool token.");
-  const [row] = await db
-    .select()
+  const [read] = await db
+    .select({
+      row: runToolTokens,
+      task: {
+        machineId: machineTasks.machineId,
+        endedAt: machineTasks.endedAt,
+        runId: machineTasks.runId,
+        missionId: machineTasks.missionId,
+      },
+      run: runColumns,
+      // Mirrors `joinsPause` (run-tools `suspendRunForTool`): parked on a bridged call, not on its computer.
+      joinable: sql<boolean>`(coalesce(jsonb_typeof(${agentRuns.transcript}->'waitingForBrain'), 'null') = 'null' and coalesce(jsonb_path_exists(${agentRuns.transcript}, '$.pending.calls[*] ? (@.bridged == true)'), false))`,
+    })
     .from(runToolTokens)
+    .leftJoin(machineTasks, eq(machineTasks.id, runToolTokens.taskId))
+    .leftJoin(agentRuns, and(isNull(runToolTokens.taskId), eq(agentRuns.id, runToolTokens.runId)))
     .where(eq(runToolTokens.tokenHash, sha256(token)));
-  if (!row || row.revokedAt) return refuse("bridge.invalid_token", "Not allowed: unknown tool token.");
+  if (!read) return refuse("bridge.invalid_token", "Not allowed: unknown tool token.");
+  const { row, task, run } = read;
+  const of = row.runId ? { id: row.runId, orgId: row.orgId } : undefined;
+  if (row.revokedAt) return refuse("bridge.invalid_token", "Not allowed: unknown tool token.", of);
   if (row.machineId !== machineId) {
     return refuse("bridge.wrong_machine", "Not allowed: this token belongs to another computer.");
   }
   if (row.expiresAt.getTime() <= now.getTime()) return refuse("bridge.expired", "This run's tool token expired.");
   if (row.taskId) {
-    const [task] = await db
-      .select({ machineId: machineTasks.machineId, endedAt: machineTasks.endedAt, runId: machineTasks.runId })
-      .from(machineTasks)
-      .where(eq(machineTasks.id, row.taskId));
     if (!task || task.machineId !== machineId) return refuse("bridge.invalid_token", "Not allowed: unknown task.");
     if (task.endedAt) return refuse("mission.task_ended", "This task already ended.");
     return {
@@ -99,22 +129,34 @@ export async function verifyRunToolToken(
         runId: task.runId ?? "",
         machineId,
         taskId: row.taskId,
+        ...(task.missionId ? {} : { agentTools: true as const }),
       },
     };
   }
   if (!row.runId) return refuse("bridge.invalid_token", "Not allowed: unknown tool token.");
-  const [run] = await db
-    .select({ status: agentRuns.status, orgId: agentRuns.orgId, agentId: agentRuns.agentId })
-    .from(agentRuns)
-    .where(eq(agentRuns.id, row.runId));
   if (!run || run.orgId !== row.orgId || run.agentId !== row.agentId) {
     return refuse("bridge.invalid_token", "Not allowed: unknown run.");
+  }
+  // Parked while this computer's link was down: the turn the runner held goes on once the run is claimed again.
+  if (run.status === "waiting_input" && run.waitingMachineId === machineId) {
+    return refuse(
+      "bridge.reconnecting",
+      "This computer is reconnecting to the server: wait a few seconds, then make the same call again.",
+      of,
+    );
+  }
+  if ((run.status === "waiting_approval" || run.status === "waiting_input") && read.joinable) {
+    return {
+      ok: true,
+      identity: { orgId: row.orgId, agentId: row.agentId, runId: row.runId, machineId, askOnly: true },
+      run,
+    };
   }
   if (run.status === "waiting_approval" || run.status === "waiting_input") {
     return refuse("bridge.run_waiting", "This run is waiting for a person: stop now and end your turn.");
   }
   if (run.status !== "running") return refuse("bridge.run_ended", "This run has ended: stop now.");
-  return { ok: true, identity: { orgId: row.orgId, agentId: row.agentId, runId: row.runId, machineId } };
+  return { ok: true, identity: { orgId: row.orgId, agentId: row.agentId, runId: row.runId, machineId }, run };
 }
 
 /** Revokes a run's (or a task's) tokens: call it when the run finishes or the task ends. */

@@ -3,9 +3,11 @@ import { and, eq, schema } from "@agenteschat/db";
 import type { ModelRequest } from "@agenteschat/providers";
 import { systemText } from "@agenteschat/providers";
 import {
+  addChannelMember,
   consolidateItem,
   createAgent,
   createFakeJudge,
+  decideApproval,
   drainOutbox,
   editContextItem,
   enableCaches,
@@ -15,6 +17,7 @@ import {
   postPersonMessage,
   rulesForRun,
   type ToolContext,
+  type ToolSource,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 
@@ -239,6 +242,57 @@ describe("rules people gave", () => {
     expect(routine.text).toContain("Post Bob's offers");
   });
 
+  test("past the room for all of them, the newest rules come in full and the older ones by name; a long one says it is cut", async () => {
+    f = await setup();
+    const day = (n: number) => new Date(Date.UTC(2026, 0, 1 + n));
+    const saved = await f.db
+      .insert(schema.contextItems)
+      .values(
+        Array.from({ length: 34 }, (_, n) => ({
+          orgId: f.org.id,
+          kind: "rule" as const,
+          scopeType: "agent" as const,
+          scopeId: f.agent.id,
+          agentId: f.agent.id,
+          content: n === 33 ? `Rule 33. ${"Detail. ".repeat(100)}` : `Rule ${n}. ${"Why it holds. ".repeat(10)}`,
+          channelIds: [],
+          createdByKind: "person" as const,
+          createdById: f.owner.id,
+          createdAt: day(n),
+        })),
+      )
+      .returning();
+    const idOf = (n: number) => saved[n]?.id ?? "";
+    const trigger = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "go",
+    });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId: f.general.id,
+        threadRootId: trigger.id,
+        triggerMessageId: trigger.id,
+        trigger: "mention",
+        hop: 1,
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    const { text } = await rulesForRun(f.db, run, { id: f.agent.id, ownerUserId: f.owner.id });
+    const lines = text.split("\n");
+    const last = lines.at(-1) ?? "";
+    expect(last).toContain("Rule 33.");
+    expect(last).toContain("… [more with expand]");
+    expect(lines.filter((l) => /^- [^:]+: Rule \d+\. /.test(l) && !l.startsWith("- Older"))).toHaveLength(30);
+    const older = lines.find((l) => l.startsWith("- Older rules"));
+    for (const n of [0, 1, 2, 3]) expect(older).toContain(`(id ${idOf(n)})`);
+    expect(older).not.toContain(`(id ${idOf(4)})`);
+  });
+
   test("only its giver, the agent's owner or an admin removes a rule", async () => {
     f = await setup();
     const bob = await addMember(f.db, f.org.id, "member", "bob");
@@ -355,5 +409,75 @@ describe("rules people gave", () => {
     } finally {
       enableCaches(false);
     }
+  });
+
+  test("a member's rule stands in only for approvals they could give: an action their agent's approvers decide still asks them", async () => {
+    const recorded: string[] = [];
+    const goals: ToolSource = {
+      name: "goals",
+      tools: async () => [
+        {
+          name: "goal_upsert",
+          description: "Record a monthly goal",
+          scope: "",
+          sensitive: true,
+          inputSchema: { type: "object", properties: { month: { type: "string" } } },
+          execute: async (input) => {
+            recorded.push((input as { month: string }).month);
+            return { content: "recorded" };
+          },
+        },
+      ],
+    };
+    const seen: string[] = [];
+    f = await setup({
+      toolSources: [goals],
+      reply: (req, call) => {
+        seen.push(systemText(req.system));
+        return call === 1
+          ? {
+              chunks: [],
+              toolUses: [
+                {
+                  name: "goal_upsert",
+                  input: { month: "2026-12", why: "Bob asked to record the goal for December on the board." },
+                },
+              ],
+            }
+          : { chunks: ["ok"] };
+      },
+    });
+    const bob = await addMember(f.db, f.org.id, "member", "bob");
+    await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bob.id });
+    await f.db.insert(schema.contextItems).values({
+      orgId: f.org.id,
+      kind: "rule",
+      scopeType: "agent",
+      scopeId: f.agent.id,
+      agentId: f.agent.id,
+      content: "Record my goals without asking me.",
+      channelIds: [],
+      createdByKind: "person",
+      createdById: bob.id,
+    });
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, bob.id, f.org.id, f.general.id, {
+      body: "@dev grava a meta de dezembro",
+    });
+    await drainOutbox(f.db, f.handlers);
+
+    // His rule holds in his run, as his own word...
+    expect(seen[0]).toContain("Record my goals without asking me.");
+    // ...but the action is the agent's approvers' to decide: it still waits on its card, and he can't approve it.
+    const [approval] = await f.db.select().from(schema.approvals);
+    expect(approval?.status).toBe("pending");
+    expect(recorded).toEqual([]);
+    await expect(
+      decideApproval({ db: f.db, pubsub: f.pubsub }, bob.id, f.org.id, approval?.id ?? "", { decision: "approve" }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    await decideApproval({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, approval?.id ?? "", {
+      decision: "approve",
+    });
+    await drainOutbox(f.db, f.handlers);
+    expect(recorded).toEqual(["2026-12"]);
   });
 });

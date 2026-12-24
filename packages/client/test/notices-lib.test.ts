@@ -11,7 +11,9 @@ import {
   answeredNotices,
   consultationOfNotice,
   isAgentOnlyNotice,
+  isEventLine,
   isReturnLine,
+  isSystemLine,
   isTalkerReply,
   joinLineOf,
   NOTICE_KINDS,
@@ -446,6 +448,23 @@ describe("what lists a GitHub event (previews, notifications)", () => {
   });
 });
 
+describe("what lists a reminder (previews, notifications)", () => {
+  const pt = i18next.createInstance();
+  void pt.init({ lng: "pt-BR", resources, initAsync: false, interpolation: { escapeValue: false } });
+  const t: TFunction = pt.t.bind(pt);
+
+  test("as its card says it: the reader's label, its words without the server's mention and English prefix", () => {
+    const meta = { reminder: true };
+    expect(previewBody(t, "@walter Reminder: sexta, 6/3: ligar para o fornecedor", meta)).toBe(
+      "Lembrete: sexta, 6/3: ligar para o fornecedor",
+    );
+    // The inbox's text is already the reminder's own words.
+    expect(latestText(t, { text: "ligar para o fornecedor", meta })).toBe("Lembrete: ligar para o fornecedor");
+    // Not a reminder: the words as written.
+    expect(previewBody(t, "Reminder: x", null)).toBe("Reminder: x");
+  });
+});
+
 describe("who joined or left a channel", () => {
   const meta = (kind: string, refs: Record<string, string>) => ({
     notice: { kind, text: "Iara and Bento joined this channel, added by Ana", refs },
@@ -480,5 +499,30 @@ describe("who joined or left a channel", () => {
       values: { who: "Ana", count: "1" },
     });
     expect(noticeView({ body: "", meta: meta("left", { members: "agent:a1" }) }, names)?.key).toBe("chat.notice.left");
+  });
+});
+
+describe("system lines", () => {
+  test("a call's recap and the voice time used up stand alone, whoever is stored as their author", () => {
+    const recap = { bodyCode: "call_recap", bodyParams: { name: "Standup" }, callRecap: { v: 1 } };
+    const capped = { bodyCode: "call_voice_capped", bodyParams: { date: "2027-01-01" } };
+    expect(isSystemLine(recap)).toBe(true);
+    expect(isSystemLine(capped)).toBe(true);
+    expect(isEventLine(recap)).toBe(true);
+    // An agent's own words in the server's language are its voice.
+    expect(isSystemLine({ bodyCode: "lodi_slowed" })).toBe(false);
+    expect(isSystemLine(undefined)).toBe(false);
+    const items = buildTimeline(
+      [msg("said", 0, ada), msg("recap", 1, ada, recap), msg("again", 2, ada), msg("capped", 3, ada, capped)],
+      [],
+      [],
+    );
+    // Nothing groups with a system line: the agent's next message shows its own header.
+    expect(items.flatMap((i) => (i.kind === "message" ? [[i.message.id, i.grouped]] : []))).toEqual([
+      ["said", false],
+      ["recap", false],
+      ["again", false],
+      ["capped", false],
+    ]);
   });
 });

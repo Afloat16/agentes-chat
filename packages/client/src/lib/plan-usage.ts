@@ -6,6 +6,7 @@ import type {
   AgentUsageSource,
   AiAccounts,
   AiStatus,
+  OrgPlanUsage,
   PlanAccountInfo,
   PlanAccountUsage,
   PlanUsage,
@@ -20,6 +21,7 @@ import {
   ownSignInName,
   ownSignIns,
   ownSignInTitle,
+  shownLabel,
 } from "./ai-accounts";
 import {
   daysBetween,
@@ -28,10 +30,11 @@ import {
   formatShortDate,
   formatTime,
   formatTokensShort,
+  keepWhole,
   relativeTime,
 } from "./format";
 import { brainName } from "./outages";
-import { isPlanId, modelLimitOf, ownLimitsModel, planOf, planReplies } from "./plans";
+import { isPlanId, modelLimitOf, ownLimitsModel, planOf } from "./plans";
 
 /**
  * The words of the plan usage views (ADR 0063), shared by the web and the phone: a plan meter's text, an
@@ -172,13 +175,23 @@ export function planModelUsage(
     );
 }
 
+/** The sign-ins whose limits the computer reads (mirror of `USAGE_PROBE_KINDS` in `@agenteschat/adapters`). */
+const READ_KINDS: readonly string[] = ["claude_code", "codex", "antigravity"];
+
 /**
- * "MiniMax não mostra o uso por aqui": the plan's maker has no usage endpoint we can read (`plans.ts` `usage`). Null
- * for a plan we read, and for no plan at all (a computer's own sign-in, which its CLI reports).
+ * "MiniMax não mostra o uso por aqui": the plan's maker has no usage endpoint we can read (`plans.ts` `usage`), or a
+ * sign-in no probe reads (Grok Build, Cursor, Devin CLI), whose limits only show once it refuses a request. Null for a
+ * plan we read, and for a Claude Code, Codex or Gemini sign-in, which its CLI reports.
  */
-export function notSharedText(t: TFunction, provider: string | null | undefined): string | null {
-  const plan = planOf(provider);
-  return plan && !plan.usage ? t("aiAccounts.usage.notShared", { maker: plan.maker }) : null;
+export function notSharedText(
+  t: TFunction,
+  account: { kind?: string | null; provider?: string | null },
+): string | null {
+  const plan = planOf(account.provider);
+  if (plan) return plan.usage ? null : t("aiAccounts.usage.notShared", { maker: plan.maker });
+  return account.kind && !READ_KINDS.includes(account.kind)
+    ? t("aiAccounts.usage.notShared", { maker: brainName(account.kind) })
+    : null;
 }
 
 /**
@@ -241,21 +254,27 @@ export function planMeterText(
 ): {
   window(w: Pick<MeterWindow, "kind" | "label">): string;
   short(w: Pick<MeterWindow, "kind" | "label">): string;
+  used(percent: number): string;
   resets(iso: string): string;
   almost: string;
   limited(until: string | null): string;
+  paid(by: "credits" | "extra"): string;
+  credits(c: NonNullable<PlanUsage["credits"]>): { name: string; amount: string } | null;
   updated(iso: string): string;
   ago(iso: string): string;
   stale(iso: string): string;
+  lastRead(windows: string, iso: string): string;
   group(name: string | null): string;
 } {
   const named = (w: Pick<MeterWindow, "kind" | "label">, words: "window" | "short") => {
     const kind = WINDOW_NAMES.find((k) => k === w.kind) ?? LABEL_NAMES.get(w.label ?? "");
     return kind ? t(`aiAccounts.usage.${words}.${kind}`) : (w.label ?? t(`aiAccounts.usage.${words}.other`));
   };
+  const ago = (iso: string) => keepWhole(relativeTime(t, locale, iso, now));
   return {
     window: (w) => named(w, "window"),
     short: (w) => named(w, "short"),
+    used: (percent) => t("billing.shareUsed", { share: `${percent}%` }),
     resets: (iso) => {
       const { day, time } = resetWhen(locale, iso, now);
       return day ? t("aiAccounts.usage.resetsOn", { day, time }) : t("aiAccounts.usage.resetsAt", { time });
@@ -266,9 +285,20 @@ export function planMeterText(
       const { day, time } = resetWhen(locale, until, now);
       return t("aiAccounts.usage.limitedUntil", { when: day ? `${day} ${time}` : time });
     },
-    updated: (iso) => t("aiAccounts.usage.updated", { ago: relativeTime(t, locale, iso, now) }),
-    ago: (iso) => t("aiAccounts.usage.ago", { ago: relativeTime(t, locale, iso, now) }),
-    stale: (iso) => t("aiAccounts.usage.stale", { ago: relativeTime(t, locale, iso, now) }),
+    paid: (by) => t(`aiAccounts.usage.paid.${by}`),
+    credits: (c) => {
+      if (!c.left) return null;
+      const amount = c.unlimited
+        ? t("aiAccounts.usage.credits.unlimited")
+        : c.balance
+          ? new Intl.NumberFormat(locale).format(Math.max(1, Math.round(c.balance)))
+          : t("aiAccounts.usage.credits.some");
+      return { name: t("aiAccounts.usage.credits.name"), amount };
+    },
+    updated: (iso) => t("aiAccounts.usage.updated", { ago: ago(iso) }),
+    ago: (iso) => t("aiAccounts.usage.ago", { ago: ago(iso) }),
+    stale: (iso) => t("aiAccounts.usage.stale", { ago: ago(iso) }),
+    lastRead: (windows, iso) => t("aiAccounts.usage.lastRead", { windows, ago: ago(iso) }),
     group: (name) => (name === null ? t("aiAccounts.usage.allModels") : t("aiAccounts.usage.onlyModels", { name })),
   };
 }
@@ -280,12 +310,12 @@ export function planMeterText(
 export function planWord(
   t: TFunction,
   locale: string,
-  plan: { state: "ok" | "almost" | "limited"; until: string | null } | null,
+  plan: { state: "ok" | "almost" | "limited"; until: string | null; paid?: "credits" | "extra" } | null,
   now = new Date(),
 ) {
   if (!plan || plan.state === "ok") return null;
   const text = planMeterText(t, locale, now);
-  return plan.state === "limited" ? text.limited(plan.until) : text.almost;
+  return plan.state === "limited" ? text.limited(plan.until) : plan.paid ? text.paid(plan.paid) : text.almost;
 }
 
 /** Someone else's plan's state in a few words, said too when it is fine ("Com folga"): nothing else on its row says it. */
@@ -316,6 +346,17 @@ export function usageShown(
     budget: budgetUsedPercent > 0,
   };
 }
+
+/**
+ * An agent's share of its budget this month in "API do workspace": from the money when the server sent it (its
+ * `budgetPercent` has one decimal, so a tiny spend comes as 0), else the server's percent.
+ */
+export const apiBudgetShare = (a: Pick<OrgPlanUsage["api"][number], "budgetPercent" | "costUsd" | "budgetUsd">) =>
+  a.costUsd !== undefined && a.budgetUsd ? (a.costUsd / a.budgetUsd) * 100 : a.budgetPercent;
+
+/** The gateway warns at 80% of an agent's budget (`BUDGET_WARNING_RATIO`) and stops it at 100%: its share's tone. */
+export const budgetLevel = (percent: number): "over" | "almost" | null =>
+  percent >= 100 ? "over" : percent >= 80 ? "almost" : null;
 
 /**
  * The workspace's budget is worth a line (the Uso tile, the phone's workspace page) when its agents spent through the
@@ -547,18 +588,6 @@ export function servesText(t: TFunction, a: Pick<PlanAccountInfo, "serves" | "ow
 export const loginsText = (t: TFunction, a: Pick<PlanAccountInfo, "logins">) =>
   (a.logins ?? 1) > 1 ? t("usageViews.logins", { count: a.logins }) : null;
 
-/** The ⓘ of "Quem usa": what the plan's terms say about letting other people use it (`planReplies`). */
-export function servesTerms(t: TFunction, a: Pick<PlanAccountInfo, "kind" | "plan" | "provider">) {
-  const { about, text } = planReplies(t, {
-    on: true,
-    agent: null,
-    brain: a.kind,
-    plan: a.plan,
-    ...(planOf(a.provider) ? { coding: planOf(a.provider) } : {}),
-  });
-  return { about, text };
-}
-
 type AccountWindows = NonNullable<PlanAccountUsage["usage"]>;
 
 /**
@@ -677,17 +706,19 @@ export const accountName = (
       // alone, as before: the row's chip says the plan.
       a.mine && a.kind !== "opencode" && !isPlanId(a.provider)
       ? accountTitle(t, { ...a, label: a.label, keyHint: null })
-      : a.label;
+      : shownLabel({ ...a, label: a.label });
 
 /** Who makes what an account thinks with: a coding plan's maker, else Claude Code or Codex. */
 export const brandOf = (a: Pick<PlanAccountInfo, "kind" | "provider">) =>
   planOf(a.provider)?.maker ?? brainName(a.kind);
 
+/** Who put an account on hold (`MachineAccount.hold`): a coding plan's name, Google for Gemini, else Claude. */
+export const holderOf = (a: { kind: string; provider?: string | null }) =>
+  planOf(a.provider)?.label ?? (a.kind === "antigravity" ? "Google" : "Claude");
+
 /** Why an account shows no windows: its maker doesn't tell them here, nobody used it yet, or nobody uses it. */
-export function noWindowsText(t: TFunction, account: Pick<PlanAccountUsage, "provider" | "agents">) {
-  return (
-    notSharedText(t, account.provider) ?? (account.agents.length ? t("usageViews.noWindows") : t("usageViews.unused"))
-  );
+export function noWindowsText(t: TFunction, account: Pick<PlanAccountUsage, "kind" | "provider" | "agents">) {
+  return notSharedText(t, account) ?? (account.agents.length ? t("usageViews.noWindows") : t("usageViews.unused"));
 }
 
 /** Where an agent's tokens went, by name: the account, "API", a removed account or the plan before accounts were recorded. */

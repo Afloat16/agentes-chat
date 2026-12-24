@@ -4,7 +4,7 @@
 // $ANTHROPIC_AUTH_TOKEN, the OAuth token it holds (`oauthToken`: read where
 // $CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR says, as Claude Code does, or $CLAUDE_CODE_OAUTH_TOKEN),
 // $CLAUDE_CODE_OAUTH_TOKEN itself (`oauthEnv`), the descriptor (`oauthFd`) and its `--settings`
-// file's `env` and its `--append-system-prompt-file`'s text (`system`) to $FAKE_CLAUDE_LOG (one JSON line).
+// file's `env` and its `--append-system-prompt-file` or `--system-prompt-file`'s text (`system`) to $FAKE_CLAUDE_LOG (one JSON line).
 // Prompts drive it: "CRASH" exits mid-turn once (marker file in the log's
 // folder), "SLOW" answers after 300 ms, "TOOL" calls one of our tools and one
 // of its own, "LIMIT" hits the plan limit, "AUTH" fails to authenticate,
@@ -66,6 +66,7 @@ if (log) {
   const tz = process.env.TZ ?? null;
   const tmpdir = process.env.TMPDIR ?? null;
   const autoMemoryOff = process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY ?? null;
+  const mcpResultFiles = process.env.ENABLE_MCP_LARGE_OUTPUT_FILES ?? null;
   const at = args.indexOf("--settings");
   let settingsEnv = null;
   let cleanupDays = null;
@@ -74,14 +75,14 @@ if (log) {
     settingsEnv = settings.env ?? null;
     cleanupDays = settings.cleanupPeriodDays ?? null;
   } catch {}
-  const sysAt = args.indexOf("--append-system-prompt-file");
+  const sysAt = args.findIndex((a) => a === "--append-system-prompt-file" || a === "--system-prompt-file");
   let system = null;
   try {
     system = sysAt >= 0 ? readFileSync(args[sysAt + 1], "utf8") : null;
   } catch {}
   appendFileSync(
     log,
-    `${JSON.stringify({ pid: process.pid, args, configDir, cwd: process.cwd(), apiKey, authToken, oauthToken, oauthEnv, oauthFd, baseUrl, settingsEnv, cleanupDays, compactWindow, tz, tmpdir, autoMemoryOff, system })}\n`,
+    `${JSON.stringify({ pid: process.pid, args, configDir, cwd: process.cwd(), apiKey, authToken, oauthToken, oauthEnv, oauthFd, baseUrl, settingsEnv, cleanupDays, compactWindow, tz, tmpdir, autoMemoryOff, mcpResultFiles, system })}\n`,
   );
 }
 const flag = (name) => {
@@ -93,6 +94,10 @@ if (flag("--json-schema") !== undefined) {
   process.exit(0);
 }
 if (flag("--input-format") === undefined) await task();
+if (args.includes("--system-prompt-file")) {
+  (await import("./fake-claude-voice.mjs")).speak();
+  await new Promise(() => {});
+}
 
 async function task() {
   let prompt = "";
@@ -177,9 +182,23 @@ const mcpServers = (() => {
   }
 })();
 const toolsFlag = flag("--tools");
+// $FAKE_CLAUDE_LOCAL_TOOLS: the tools of the owner's servers it loads, as JSON by server name. As Claude Code does, a
+// tool its `--settings` deny takes is left off the list, unless $FAKE_CLAUDE_KEEPS_DENIED (a version that wouldn't).
+const denied = (() => {
+  try {
+    return JSON.parse(readFileSync(flag("--settings") ?? "", "utf8")).permissions?.deny ?? [];
+  } catch {
+    return [];
+  }
+})();
+const localTools = Object.entries(JSON.parse(process.env.FAKE_CLAUDE_LOCAL_TOOLS || "{}"))
+  .filter(([server]) => mcpServers.includes(server))
+  .flatMap(([server, tools]) => tools.map((tool) => `mcp__${server.replace(/[^A-Za-z0-9_-]/g, "_")}__${tool}`))
+  .filter((name) => process.env.FAKE_CLAUDE_KEEPS_DENIED || !denied.includes(name));
 const initTools = [
   ...(toolsFlag === undefined ? ["Bash", "Read", "Edit"] : toolsFlag.split(",").filter(Boolean)),
   ...(mcpServers.includes("agentes") ? ["mcp__agentes__post_message"] : []),
+  ...localTools,
   ...(process.env.FAKE_CLAUDE_EXTRA_TOOL ? [process.env.FAKE_CLAUDE_EXTRA_TOOL] : []),
 ];
 // Claude Code says `init` as each turn starts.

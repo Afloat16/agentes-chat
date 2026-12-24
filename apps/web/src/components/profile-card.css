@@ -76,7 +76,7 @@
   align-items: flex-start;
 }
 .mcard__names .profile-card__name {
-  font-size: 19px;
+  font-size: var(--text-h2);
   line-height: 24px;
   overflow-wrap: anywhere;
 }
@@ -87,7 +87,7 @@
 .mcard .profile-card__status {
   border-radius: var(--radius-md);
   background: var(--sunken);
-  box-shadow: none;
+  box-shadow: var(--sunken-edge, none);
 }
 .mcard .profile-card__status small {
   color: var(--muted);
@@ -102,8 +102,12 @@
   align-items: baseline;
   justify-content: space-between;
 }
-.mcard__label {
-  font-size: 12px;
+/* One label look for every part of the card: a section's name, a fact's name and the "Detalhes" fold alike. */
+.mcard__label,
+.mcard .profile-card__facts dt,
+.mcard .profile-card__more > .ac-disclosure__summary {
+  font-size: var(--text-xs);
+  line-height: 16px;
   font-weight: 600;
   color: var(--faint);
 }
@@ -113,7 +117,7 @@
   padding: 0;
   background: none;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--muted);
   cursor: pointer;
@@ -155,7 +159,7 @@ html:not([data-pointer]) .mcard__edit:focus-visible {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--ink);
 }
 .mcard__who .ac-avatar {
@@ -215,7 +219,6 @@ html:not([data-pointer]) .mcard__emoji:focus-visible {
   flex-direction: column;
   gap: 12px;
   width: 380px;
-  max-width: calc(100vw - 24px);
   overflow-y: auto;
   /* The foot's room is Cancelar and Salvar's own (below), so they pin to the edge with it. */
   padding: var(--menu-pad) var(--menu-pad) 0;
@@ -227,7 +230,7 @@ html:not([data-pointer]) .mcard__emoji:focus-visible {
 }
 .mcard-audience__title {
   padding-top: var(--popover-in);
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 650;
 }
 .mcard-audience__err {
@@ -247,21 +250,21 @@ html:not([data-pointer]) .mcard__emoji:focus-visible {
   background: linear-gradient(to bottom, transparent, var(--glass-solid) 12px);
 }
 
-/* The right hand's "Como funciona" (ADR 0137): a fact a line, its icon muted. */
-.mcard__facts {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: 14px;
-  color: var(--ink);
-}
-.mcard__facts .ac-icon {
-  color: var(--muted);
-}
 /* Two buttons sharing the card's width. */
 .profile-card__actions--split > .ac-btn {
   flex: 1 1 0;
+}
+/* The agent's email address, its copy button beside the first line without making the row any taller. */
+.mcard .profile-card__email {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.profile-card__copy {
+  flex: none;
+}
+@supports (top: 1lh) {
+  .profile-card__copy {
+    margin-block: calc((1lh - var(--control-h-sm)) / 2);
+  }
 }

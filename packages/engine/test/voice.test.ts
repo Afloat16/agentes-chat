@@ -11,18 +11,26 @@ import {
 import { and, eq, schema } from "@agenteschat/db";
 import {
   acceptVoiceClip,
+  attachedLine,
+  createChannel,
   createFileArtifact,
+  createLiveFile,
   createLocalKeyWrapper,
   createSpeechSettings,
   envSpeechEngines,
+  fileBytesOf,
   MAX_MESSAGE_LENGTH,
+  openFileConversation,
   previewMediaKind,
   previewMeta,
   publishTyping,
   readableBody,
   renderPush,
   replyExcerpt,
+  shareArtifact,
   storedBytes,
+  storedFileById,
+  storedFileOfArtifact,
   sweepExpiredVoice,
   transcribeVoiceClip,
   VOICE_NO_ENGINE_BODY,
@@ -114,6 +122,110 @@ const messageOf = async (clipId: string) => {
     .where(and(eq(messages.orgId, f.org.id), eq(messages.id, clip.messageId)));
   return m ?? null;
 };
+
+describe("agents use the recording itself", () => {
+  const agentIn = (channelId: string, runId: string | null = null) => ({
+    type: "agent" as const,
+    agentId: f.agent.id,
+    channelId,
+    runId,
+  });
+
+  const posted = async (deps: VoiceDeps, channelId = f.general.id) => {
+    const { clipId } = await acceptVoiceClip(deps, f.owner.id, f.org.id, channelId, recording());
+    await transcribeVoiceClip(deps, clipId, { finalAttempt: false });
+    return { clipId, message: await messageOf(clipId) };
+  };
+
+  test("the context names the voice clip, and every file path resolves it to the same bytes, with no file made", async () => {
+    f = await setup();
+    const { clipId, message } = await posted(voiceDeps([engine("faz um vídeo com a minha voz")]));
+    expect(attachedLine({ meta: message?.meta ?? {} })).toContain(`voice clip ${clipId}`);
+    // Written by speech to text: the agent is told, and not of a take with no words heard.
+    expect(attachedLine({ meta: message?.meta ?? {} })).toContain("a name may be misheard");
+    const take = { clipId, durationMs: 4200, peaks: [] };
+    expect(attachedLine({ meta: { voice: { ...take, noWords: true } } })).not.toContain("misheard");
+    expect(await f.db.select().from(schema.artifacts)).toEqual([]);
+    const agent = agentIn(f.general.id);
+    const file = await fileBytesOf(f.artifactDeps, agent, f.org.id, clipId);
+    expect(file).toMatchObject({ contentType: "audio/mp4", bytes: new Uint8Array([1, 2, 3, 4]) });
+    expect(file.name).toMatch(/^voice-message-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}\.m4a$/);
+    expect(await storedFileOfArtifact(f.artifactDeps, agent, f.org.id, clipId)).toMatchObject({ size: 4 });
+    // A link this server signed for a vendor (ADR 0170 §4) opens it too.
+    expect(await storedFileById(f.artifactDeps, f.org.id, clipId)).toMatchObject({ contentType: "audio/mp4", size: 4 });
+    // A person's own paths (a thumbnail, the Drive) never take a clip's id.
+    const person = { type: "person" as const, userId: f.owner.id };
+    await expect(fileBytesOf(f.artifactDeps, person, f.org.id, clipId)).rejects.toThrow();
+  });
+
+  test("a run that doesn't read the conversation is refused", async () => {
+    f = await setup();
+    const notes = await createChannel(f.db, f.owner.id, f.org.id, { name: "private-notes", visibility: "private" });
+    const { clipId } = await posted(voiceDeps([engine("o plano")]), notes.id);
+    await expect(fileBytesOf(f.artifactDeps, agentIn(f.general.id), f.org.id, clipId)).rejects.toThrow(
+      "in a conversation you don't read",
+    );
+  });
+
+  test("past its retention the reference says only the words remain", async () => {
+    f = await setup();
+    const deps = voiceDeps([engine("oi")]);
+    const { clipId } = await accept(deps);
+    await age(clipId, 91);
+    await transcribeVoiceClip(deps, clipId, { finalAttempt: false });
+    const message = await messageOf(clipId);
+    expect(attachedLine({ meta: message?.meta ?? {} })).toContain("its recording is no longer kept");
+    await expect(fileBytesOf(f.artifactDeps, agentIn(f.general.id), f.org.id, clipId)).rejects.toThrow(
+      "only its words remain",
+    );
+  });
+
+  test("a confidential thread's clip resolves only for a run of that thread, and not once its prune took it", async () => {
+    f = await setup();
+    const { clipId, message } = await posted(voiceDeps([engine("o plano secreto")]));
+    const root = message?.id ?? "";
+    await f.db
+      .insert(schema.confidentialThreads)
+      .values({ orgId: f.org.id, channelId: f.general.id, rootMessageId: root, markedAt: new Date() });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId: f.general.id,
+        threadRootId: root,
+        triggerMessageId: root,
+        trigger: "mention",
+        hop: 1,
+        brain: "claude_code",
+      })
+      .returning();
+    await expect(fileBytesOf(f.artifactDeps, agentIn(f.general.id), f.org.id, clipId)).rejects.toThrow("confidential");
+    const inThread = agentIn(f.general.id, run?.id ?? null);
+    // A program on a computer reads the thread's words as the stub: not their audio either.
+    await expect(fileBytesOf(f.artifactDeps, inThread, f.org.id, clipId)).rejects.toThrow("confidential");
+    await f.db
+      .update(schema.agentRuns)
+      .set({ brain: "model" })
+      .where(eq(schema.agentRuns.id, run?.id ?? ""));
+    expect((await fileBytesOf(f.artifactDeps, inThread, f.org.id, clipId)).bytes).toEqual(new Uint8Array([1, 2, 3, 4]));
+    await f.db.update(voiceClips).set({ audioDeletedAt: new Date() }).where(eq(voiceClips.id, clipId));
+    await expect(fileBytesOf(f.artifactDeps, inThread, f.org.id, clipId)).rejects.toThrow("no longer kept");
+  });
+
+  test("kept as a file only when asked: share_artifact makes one normal file of it", async () => {
+    f = await setup();
+    const { clipId } = await posted(voiceDeps([engine("salva esse áudio")]));
+    const shared = await shareArtifact(f.artifactDeps, agentIn(f.general.id), f.org.id, clipId, {
+      requesterUserId: f.owner.id,
+    });
+    expect(shared).toMatchObject({ copied: true, from: { kind: "voice" } });
+    const person = { type: "person" as const, userId: f.owner.id };
+    const file = await fileBytesOf(f.artifactDeps, person, f.org.id, shared.artifact.id);
+    expect(file).toMatchObject({ contentType: "audio/mp4", bytes: new Uint8Array([1, 2, 3, 4]) });
+    expect((await f.db.select().from(schema.artifacts)).map((a) => a.id)).toEqual([shared.artifact.id]);
+  });
+});
 
 describe("sending", () => {
   test("the recording becomes a message whose words are in its body", async () => {
@@ -471,6 +583,42 @@ describe("typed text and files beside the take", () => {
   });
 });
 
+describe("in a live file's conversation (ADR 0199)", () => {
+  test("a take keeps what was selected in the file and its thread panel's reply, as a typed message does", async () => {
+    f = await setup();
+    const deps = voiceDeps([engine("muda este valor")]);
+    const byDev = { type: "agent" as const, agentId: f.agent.id, channelId: f.general.id, threadId: null };
+    const sheet = await createLiveFile(f.artifactDeps, byDev, f.org.id, { kind: "canvas", title: "Plano" });
+    const at = await openFileConversation(f.artifactDeps, f.owner.id, f.org.id, sheet.id);
+    const selection = { label: "1 imagem", shapes: ["img_1"] };
+    const { clipId } = await acceptVoiceClip(deps, f.owner.id, f.org.id, at.channelId, {
+      ...recording(),
+      threadId: at.rootId,
+      liveRef: { artifactId: sheet.id, selection },
+      openThread: true,
+    });
+    expect((await clipOf(clipId)).openThread).toBe(true);
+    await transcribeVoiceClip(deps, clipId, { finalAttempt: false });
+    const message = await messageOf(clipId);
+    expect(message?.meta.liveRef).toEqual({ artifactId: sheet.id, kind: "canvas", title: "Plano", selection });
+    const [thread] = await f.db.select().from(schema.threads).where(eq(schema.threads.rootMessageId, at.rootId));
+    expect(thread?.openedByReplyAt).toBeInstanceOf(Date);
+    // Another file, or a channel that isn't a file's conversation, is refused before anything is stored.
+    const other = await createLiveFile(f.artifactDeps, byDev, f.org.id, { kind: "canvas", title: "Outro" });
+    await expect(
+      acceptVoiceClip(deps, f.owner.id, f.org.id, at.channelId, {
+        ...recording(),
+        threadId: at.rootId,
+        liveRef: { artifactId: other.id },
+      }),
+    ).rejects.toMatchObject({ code: "message.live_ref" });
+    await expect(accept(deps, { liveRef: { artifactId: sheet.id } })).rejects.toMatchObject({
+      code: "message.live_ref",
+    });
+    expect(await f.db.select().from(voiceClips)).toHaveLength(1);
+  });
+});
+
 describe("fair use", () => {
   const limits: VoiceLimits = { personMinutesPerDay: 1, orgMinutesPerMember: 0, orgMinMinutesPerDay: 0 };
 
@@ -672,7 +820,7 @@ describe("what agents know of voice here", () => {
     expect(voiceStatusText({ state: "ready", owner: "Walter" })).toBe("");
     const none = voiceStatusText({ state: "none", owner: "Walter" });
     expect(none).toContain("nothing on this server turns voice into text yet");
-    expect(none).toContain("Walter (who runs this server) turns it on in Settings › Voice");
+    expect(none).toContain("Walter (who runs this server) turns it on in Settings › Workspace › Voice");
     expect(voiceStatusText({ state: "failed", owner: null })).toContain("Whoever runs this server");
     const installing = voiceStatusText({ state: "installing", owner: null });
     expect(installing).toContain("getting ready");

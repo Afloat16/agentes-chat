@@ -143,13 +143,19 @@ export interface ConnectionOptions {
     observeEgress: boolean;
     /** `EGRESS_SHARE_PROTOCOL`: the workspace's own computer offers its guard the lent connections' socket. */
     egressRelay: boolean;
+    /** `EGRESS_PROXY_PROTOCOL`: this computer borrows a person's internet through its loopback proxy. */
+    egressProxy: boolean;
+    /** `CUSTOM_PROXY_PROTOCOL`: the proxy the workspace chose for its agents, user and password included; null: none. */
+    proxy: string | null;
+    /** `EGRESS_ONLY_PROTOCOL`: its workspace uses only the lending computer's internet. */
+    egressOnly: boolean;
   }) => void;
   /** Protocol 9: the server's `agents` frame (the agents that use this machine). */
   onAgents?: (agents: unknown, deleted: unknown) => void;
   /** Protocol 12: a person's turn in an agent's browser started, changed or ended (`browser.handoff`). */
   onBrowserHandoff?: (frame: Extract<ServerFrame, { type: "browser.handoff" }>) => void;
   /** `CLI_COPIES_PROTOCOL`: the server's pin list for the coding CLIs (`clis.pins`), checked by the runner. */
-  onPins?: (pins: unknown) => void;
+  onPins?: (pins: unknown, released: unknown) => void;
   /** The socket's state: dialing, welcomed, or down (reconnecting). */
   onState?: (state: "connecting" | "online" | "offline") => void;
   /** Sees every request start and end (the desktop app's jobs, the activity log). */
@@ -392,6 +398,9 @@ export class RunnerConnection {
               heartbeatMs,
               observeEgress,
               egressRelay: frame.egressRelay === true,
+              egressProxy: frame.egressProxy === true,
+              proxy: typeof frame.proxy === "string" ? frame.proxy : null,
+              egressOnly: frame.egressOnly === true,
             });
             // First: a supervisor passes what this server does with a repeated call on to its workers' welcome.
             opts.mcp?.attach(send, { mcpOnce: frame.mcpOnce === true });
@@ -405,7 +414,7 @@ export class RunnerConnection {
             opts.onBrowserHandoff?.(frame);
             return;
           case "clis.pins":
-            opts.onPins?.(frame.pins);
+            opts.onPins?.(frame.pins, frame.released);
             return;
           case "mcp.result":
             opts.mcp?.result(frame);

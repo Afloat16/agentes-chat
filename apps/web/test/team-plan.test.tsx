@@ -79,6 +79,7 @@ const CARD: TeamProposalCard = {
     weekly: routine("A semana do time"),
     approvals: "As respostas da Iara esperam a sua aprovação.",
     invite: ["Bruno"],
+    apps: ["GitHub", "Linear"],
   },
   state: "pending",
   decidedByUserId: null,
@@ -148,17 +149,22 @@ describe("answers to tap", () => {
 });
 
 describe("the team card", () => {
-  test("each agent with its channel (new ones marked), the routines, the skills and what waits", async () => {
+  test("each agent with its channel (new ones marked); the routines, the skills and what waits under Ver detalhes", async () => {
     await openDm(lodiDm());
     const card = teamCard();
     expect(card.hasAttribute("data-ask-mine")).toBe(true);
     expect(card.textContent).toContain("3 agentes para a Acme, cada um no seu canal.");
     expect(card.textContent).toContain("Responde os clientes no WhatsApp e no e-mail.");
     expect(card.textContent).toContain("atendimentonovo");
+    // The agents at a glance; no count repeating them.
+    expect(card.textContent).not.toContain("Tom de voz");
+    expect(card.textContent).not.toContain("2 agentes · 1 canal novo · 2 rotinas");
+    await click(within(card).getByRole("button", { name: "Ver detalhes" }), 2);
     expect(card.textContent).toContain("Tom de voz · como a Acme fala");
     expect(card.textContent).toContain("As respostas da Iara esperam a sua aprovação.");
+    // The connected apps each agent gets as it is made.
+    expect(card.textContent).toContain("GitHub, Linear · consulta e muda");
     expect(card.textContent).toContain("eu conto aqui como foi a semana do time");
-    expect(card.textContent).toContain("2 agentes · 1 canal novo · 2 rotinas");
     for (const name of ["Criar o time", "Ver como mapa", "Descartar", "Ajustar Iara", "Ajustar Ada"])
       expect(within(card).getByRole("button", { name })).toBeTruthy();
     // Each agent a MediaRow: the face, the name and the role on one line, its channel and Ajustar at that line's end
@@ -340,7 +346,15 @@ describe("team templates", () => {
     // The other ways in, under the list.
     for (const name of ["Trazer agentes de outro app", "Criar um agente do zero"])
       expect(within(dialog).getByRole("button", { name }).className).toBe("ac-link");
-    await click(within(dialog).getByRole("button", { name: "Criar o time" }), 12);
+    // Importing opens over the conversation, which stays.
+    await click(within(dialog).getByRole("button", { name: "Trazer agentes de outro app" }), 10);
+    const importing = screen().getByRole("dialog", { name: "Trazer agentes de outro app" });
+    expect(screen().queryByRole("dialog", { name: "Modelos de time" })).toBeNull();
+    await click(within(importing).getAllByRole("button", { name: "Fechar" })[0] as HTMLElement, 6);
+    await click(button("Ver modelos de time"), 10);
+    const again = screen().getByRole("dialog", { name: "Modelos de time" });
+    await click(within(again).getByRole("button", { name: /Clínica ou consultório/ }), 4);
+    await click(within(again).getByRole("button", { name: "Criar o time" }), 12);
     expect(calls(state, "agents.applyTeamTemplate").map((c) => c.args[1])).toEqual(["clinic"]);
     expect(screen().queryByRole("dialog", { name: "Modelos de time" })).toBeNull();
   });

@@ -87,6 +87,102 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       throw new ConfigError([`SURFACE_BRIDGE_TOKEN must differ from ${other}`]);
     }
   }
+  const extra = config.SURFACES ?? [];
+  const unkeyed = extra.find((s) => !s.id && [...s.name.toLowerCase()].some((c) => c.charCodeAt(0) > 0x7f));
+  if (unkeyed) {
+    throw new ConfigError([
+      `SURFACES: "${unkeyed.name}" is not plain ASCII, so it can't be the key its links are stored by: set its "id"`,
+    ]);
+  }
+  const surfaceIds = [
+    config.SURFACE_BRIDGE_TOKEN ? config.SURFACE_NAME?.toLowerCase() : undefined,
+    ...extra.map((s) => s.id ?? s.name.toLowerCase()),
+  ].filter((id): id is string => Boolean(id));
+  if (new Set(surfaceIds).size !== surfaceIds.length) {
+    throw new ConfigError([
+      "SURFACES: every surface needs its own id (its lower-cased name when it has none, SURFACE_NAME's included)",
+    ]);
+  }
+  const chats = extra.filter((s) => s.reply !== "app").length + (config.SURFACE_BRIDGE_TOKEN ? 1 : 0);
+  if (chats > 1) {
+    throw new ConfigError([
+      'SURFACES: at most one surface replies on the chat (SURFACE_* counts as one): set "reply": "app"',
+    ]);
+  }
+  // Each surface's token speaks for that surface alone: shared, one service could post as another's senders.
+  const otherTokens = [
+    config.OPERATOR_API_TOKEN,
+    config.OPERATOR_API_READ_TOKEN,
+    config.OPERATOR_API_REVEAL_TOKEN,
+    config.SURFACE_BRIDGE_TOKEN,
+    config.VOICE_SERVICE_TOKEN,
+    config.VOICE_BRIDGE_TOKEN,
+  ].filter(Boolean);
+  const extraTokens = extra.map((s) => s.token);
+  if (new Set(extraTokens).size !== extraTokens.length || extraTokens.some((t) => otherTokens.includes(t))) {
+    throw new ConfigError(["SURFACES: every token must differ from the others and from every other token"]);
+  }
+  const agentMail = [
+    "AGENT_MAIL_API_KEY",
+    "AGENT_MAIL_API_URL",
+    "AGENT_MAIL_WEBHOOK_SECRET",
+    "AGENT_MAIL_DOMAIN",
+  ] as const;
+  const missingMail = agentMail.filter((name) => !config[name]);
+  if (missingMail.length > 0 && missingMail.length < agentMail.length) {
+    throw new ConfigError([`${agentMail.join(", ")} go together: set ${missingMail.join(", ")} too, or none`]);
+  }
+  const voiceSet = [config.VOICE_SERVICE_URL, config.VOICE_SERVICE_TOKEN, config.VOICE_BRIDGE_TOKEN].filter(Boolean);
+  if (voiceSet.length > 0 && voiceSet.length < 3) {
+    throw new ConfigError([
+      "VOICE_SERVICE_URL, VOICE_SERVICE_TOKEN and VOICE_BRIDGE_TOKEN go together: set all three or none",
+    ]);
+  }
+  const replySet = [
+    config.VOICE_REPLY_URL,
+    config.VOICE_REPLY_API_KEY,
+    config.VOICE_REPLY_MODEL,
+    config.VOICE_REPLY_PRICES,
+  ].filter(Boolean);
+  if (replySet.length > 0 && replySet.length < 4) {
+    throw new ConfigError([
+      "VOICE_REPLY_URL, VOICE_REPLY_API_KEY, VOICE_REPLY_MODEL and VOICE_REPLY_PRICES go together: set all four or none",
+    ]);
+  }
+  if (config.VOICE_REPLY_STYLE && replySet.length === 0) {
+    throw new ConfigError([
+      "VOICE_REPLY_STYLE needs VOICE_REPLY_URL, VOICE_REPLY_API_KEY, VOICE_REPLY_MODEL and VOICE_REPLY_PRICES",
+    ]);
+  }
+  if (Boolean(config.VOICE_TALK_MODEL) !== Boolean(config.VOICE_TALK_PRICES)) {
+    throw new ConfigError(["VOICE_TALK_MODEL and VOICE_TALK_PRICES go together: set both or none"]);
+  }
+  if (config.VOICE_TALK_MODEL && replySet.length === 0) {
+    throw new ConfigError([
+      "VOICE_TALK_MODEL needs VOICE_REPLY_URL, VOICE_REPLY_API_KEY, VOICE_REPLY_MODEL and VOICE_REPLY_PRICES",
+    ]);
+  }
+  for (const [address, key] of [
+    ["MEETING_CALENDAR_ADDRESS", "MEETING_CALENDAR_KEY"],
+    ["MEETING_GOOGLE_ADDRESS", "MEETING_GOOGLE_KEY"],
+  ] as const) {
+    if (Boolean(config[address]) !== Boolean(config[key])) {
+      throw new ConfigError([`${address} and ${key} go together: set both or none`]);
+    }
+    if (config[address] && !config.VOICE_SERVICE_URL) throw new ConfigError([`${address} needs VOICE_SERVICE_URL`]);
+  }
+  // Each token opens one door: equal to another, the voice service could walk through that one too.
+  for (const other of [
+    "OPERATOR_API_TOKEN",
+    "OPERATOR_API_READ_TOKEN",
+    "OPERATOR_API_REVEAL_TOKEN",
+    "SURFACE_BRIDGE_TOKEN",
+    "VOICE_SERVICE_TOKEN",
+  ] as const) {
+    if (config.VOICE_BRIDGE_TOKEN && config.VOICE_BRIDGE_TOKEN === config[other]) {
+      throw new ConfigError([`VOICE_BRIDGE_TOKEN must differ from ${other}`]);
+    }
+  }
   if (config.MACHINE_PROVISIONING === "external" && config.HOST_COMPUTER_TOKEN) {
     throw new ConfigError([
       "HOST_COMPUTER_TOKEN can't be set with MACHINE_PROVISIONING=external: every workspace gets its own computer, and no other computer joins it",
@@ -152,6 +248,112 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   return config;
 }
 
+/**
+ * Product analytics as this server runs it (`ANALYTICS_*`): the collector's address, its key (this server's alone,
+ * never sent to an app), the names and domain of the web tracker's cookies, and the web app's extra script. Null: none.
+ */
+export function productAnalyticsOf(
+  config: Pick<
+    Config,
+    | "ANALYTICS_API_URL"
+    | "ANALYTICS_API_KEY"
+    | "ANALYTICS_COOKIE_PREFIX"
+    | "ANALYTICS_COOKIE_DOMAIN"
+    | "ANALYTICS_WEB_SCRIPT_URL"
+  >,
+): ProductAnalyticsSetup | null {
+  if (!config.ANALYTICS_API_URL) return null;
+  return {
+    url: config.ANALYTICS_API_URL,
+    key: config.ANALYTICS_API_KEY ?? null,
+    cookiePrefix: config.ANALYTICS_COOKIE_PREFIX,
+    cookieDomain: config.ANALYTICS_COOKIE_DOMAIN ?? null,
+    webScriptUrl: config.ANALYTICS_WEB_SCRIPT_URL ?? null,
+  };
+}
+
+/** Agents' own email addresses as this server runs them (`AGENT_MAIL_*`, ADR 0333); null: none. */
+export function agentMailOf(
+  config: Pick<
+    Config,
+    | "AGENT_MAIL_API_KEY"
+    | "AGENT_MAIL_API_URL"
+    | "AGENT_MAIL_WEBHOOK_SECRET"
+    | "AGENT_MAIL_DOMAIN"
+    | "AGENT_MAIL_ONLY_ORGS"
+    | "AGENT_MAIL_OWN_DOMAIN_ORGS"
+  >,
+) {
+  const { AGENT_MAIL_API_KEY, AGENT_MAIL_API_URL, AGENT_MAIL_WEBHOOK_SECRET, AGENT_MAIL_DOMAIN } = config;
+  if (!AGENT_MAIL_API_KEY || !AGENT_MAIL_API_URL || !AGENT_MAIL_WEBHOOK_SECRET || !AGENT_MAIL_DOMAIN) return null;
+  const ownDomainOrgs = config.AGENT_MAIL_OWN_DOMAIN_ORGS;
+  return {
+    apiKey: AGENT_MAIL_API_KEY,
+    baseUrl: AGENT_MAIL_API_URL,
+    webhookSecret: AGENT_MAIL_WEBHOOK_SECRET,
+    domain: AGENT_MAIL_DOMAIN,
+    /** The only workspaces that have it; null: every one. */
+    onlyOrgs: config.AGENT_MAIL_ONLY_ORGS ?? null,
+    /** The workspaces that may have a domain of their own; null: every one. */
+    ownDomainOrgs: ownDomainOrgs.includes("*") ? null : ownDomainOrgs,
+  };
+}
+
+const ANALYTICS_SETTINGS = [
+  "ANALYTICS_API_URL",
+  "ANALYTICS_API_KEY",
+  "ANALYTICS_COOKIE_PREFIX",
+  "ANALYTICS_COOKIE_DOMAIN",
+  "ANALYTICS_WEB_SCRIPT_URL",
+] as const;
+
+/**
+ * The `ANALYTICS_*` set in `env` that this server leaves unused: not valid (the schema reads them as unset), or with
+ * no collector (`ANALYTICS_API_URL`). Product analytics is optional, so none of them stops the server: it warns.
+ */
+export function unusedAnalyticsSettings(
+  env: Record<string, string | undefined>,
+  config: Pick<Config, (typeof ANALYTICS_SETTINGS)[number]>,
+): string[] {
+  return ANALYTICS_SETTINGS.filter((name) => env[name] && (!config.ANALYTICS_API_URL || config[name] !== env[name]));
+}
+
+export interface ProductAnalyticsSetup {
+  url: string;
+  key: string | null;
+  cookiePrefix: string;
+  cookieDomain: string | null;
+  /** `ANALYTICS_WEB_SCRIPT_URL`. */
+  webScriptUrl: string | null;
+}
+
+/** The support chat (`SUPPORT_CHAT_*`): its origin and tokens, or null unless all three are set. */
+export function supportChatOf(
+  config: Pick<Config, "SUPPORT_CHAT_URL" | "SUPPORT_CHAT_WEBSITE_TOKEN" | "SUPPORT_CHAT_HMAC_TOKEN">,
+) {
+  const {
+    SUPPORT_CHAT_URL: url,
+    SUPPORT_CHAT_WEBSITE_TOKEN: websiteToken,
+    SUPPORT_CHAT_HMAC_TOKEN: hmacToken,
+  } = config;
+  return url && websiteToken && hmacToken ? { url: new URL(url).origin, websiteToken, hmacToken } : null;
+}
+
+/**
+ * How this server's emails tell people where to get help: its support chat, a reply when replies reach someone
+ * (`EMAIL_REPLY_TO`), else `SUPPORT_EMAIL`.
+ */
+export const emailHelpOf = (
+  config: Pick<
+    Config,
+    "SUPPORT_CHAT_URL" | "SUPPORT_CHAT_WEBSITE_TOKEN" | "SUPPORT_CHAT_HMAC_TOKEN" | "EMAIL_REPLY_TO" | "SUPPORT_EMAIL"
+  >,
+) => ({
+  chat: supportChatOf(config) !== null,
+  replies: Boolean(config.EMAIL_REPLY_TO),
+  email: config.SUPPORT_EMAIL ?? null,
+});
+
 /** What signs the link to the referral service (ADR 0192): its own secret, else the billing link's. */
 export const referralsLinkSecret = (config: Pick<Config, "REFERRALS_LINK_SECRET" | "BILLING_LINK_SECRET">) =>
   config.REFERRALS_LINK_SECRET ?? config.BILLING_LINK_SECRET;
@@ -189,6 +391,19 @@ export function configFacts(config: Config): Record<string, string> {
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
   facts["config.publicUrl"] = loopback ? "loopback" : url.protocol === "https:" ? "https" : "http";
   return facts;
+}
+
+/** The largest file people and agents may add, in bytes (`MAX_FILE_MB`, ADR 0328). */
+export function maxFileBytes(
+  config: Pick<
+    Config,
+    "MAX_FILE_MB" | "FILES_DIR" | "S3_ENDPOINT" | "S3_BUCKET" | "S3_ACCESS_KEY_ID" | "S3_SECRET_ACCESS_KEY"
+  >,
+): number {
+  const bucket = config.S3_ENDPOINT && config.S3_BUCKET && config.S3_ACCESS_KEY_ID && config.S3_SECRET_ACCESS_KEY;
+  // In Postgres a file weighs on every backup and on the database's own disk.
+  const mb = config.MAX_FILE_MB ?? (bucket || config.FILES_DIR ? 10 * 1024 : 1024);
+  return mb * 1024 * 1024;
 }
 
 /**

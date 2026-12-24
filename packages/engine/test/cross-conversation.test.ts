@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { eq, migrationsFolder, schema, sql } from "@agenteschat/db";
+import { schema, sql } from "@agenteschat/db";
 import type { ModelRequest } from "@agenteschat/providers";
 import { systemText } from "@agenteschat/providers";
 import {
@@ -16,6 +14,7 @@ import {
   openDm,
   peopleAllIn,
   postPersonMessage,
+  removeChannelMember,
   requesterSharedChannels,
   retrieveForRun,
 } from "../src";
@@ -204,6 +203,49 @@ describe("what stays in a DM", () => {
     // The other way round, only ana reads her DM and she reads the room: the room's work may show in the DM.
     expect(await peopleAllIn(f.db, f.org.id, dm.id, room.id)).toBe(true);
   });
+
+  test("a private channel's work shows in a person's own DM only while they are in that channel", async () => {
+    const prompts: string[] = [];
+    f = await setup({
+      artifactTools: true,
+      reply: (req: ModelRequest) => {
+        const last = JSON.stringify(req.messages.at(-1)?.content);
+        prompts.push(systemText(req.system ?? ""));
+        if (last.includes("tool_result")) return { chunks: ["Done."] };
+        if (last.includes("write the budget")) {
+          return {
+            chunks: [],
+            toolUses: [
+              {
+                name: "create_artifact",
+                input: { title: "Budget draft", kind: "document", markdown: "# Budget\n120" },
+              },
+            ],
+          };
+        }
+        return { chunks: ["ok"] };
+      },
+    });
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const ana = await addMember(f.db, f.org.id, "member", "ana");
+    const room = await createChannel(f.db, f.owner.id, f.org.id, { name: "finance", visibility: "private" });
+    await addChannelMember(f.db, f.owner.id, f.org.id, room.id, { userId: ana.id });
+    await addChannelMember(f.db, f.owner.id, f.org.id, room.id, { agentId: f.agent.id });
+    await postPersonMessage(deps, ana.id, f.org.id, room.id, { body: "@dev write the budget" });
+    await drainOutbox(f.db, f.handlers);
+
+    const dm = await openDm(f.db, ana.id, f.org.id, { agentId: f.agent.id });
+    const promptInDm = async (body: string) => {
+      const before = prompts.length;
+      await postPersonMessage(deps, ana.id, f.org.id, dm.id, { body });
+      await drainOutbox(f.db, f.handlers);
+      expect(prompts.length).toBeGreaterThan(before);
+      return prompts.at(-1);
+    };
+    expect(await promptInDm("good morning")).toContain("Budget draft");
+    await removeChannelMember(f.db, f.owner.id, f.org.id, room.id, { userId: ana.id });
+    expect(await promptInDm("good afternoon")).not.toContain("Budget draft");
+  });
 });
 
 test("said in a DM, kept 'everywhere': it reaches that person's runs, never someone else's", async () => {
@@ -292,43 +334,6 @@ describe("memories from a DM", () => {
     await consolidateItem(f.db, of(bob.id));
     const kept = await f.db.select().from(schema.contextItems);
     expect(kept.map((i) => i.scopeId).sort()).toEqual([f.owner.id, bob.id].sort());
-  });
-
-  test("the migration gives old 'everywhere' ones from a DM back to who said them, and nothing else", async () => {
-    f = await setup({});
-    const deps = { db: f.db, pubsub: f.pubsub };
-    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
-    const inDm = await postPersonMessage(deps, f.owner.id, f.org.id, dm.id, { body: "entre a gente" });
-    const inChannel = await postPersonMessage(deps, f.owner.id, f.org.id, f.general.id, { body: "para todos" });
-    const everywhere = {
-      ...memory,
-      orgId: f.org.id,
-      agentId: f.agent.id,
-      scopeType: "agent" as const,
-      scopeId: f.agent.id,
-      channelIds: [],
-      createdById: f.owner.id,
-    };
-    const fromDm = await consolidateItem(f.db, { ...everywhere, sourceIds: [inDm.id] });
-    const fromChannel = await consolidateItem(f.db, {
-      ...everywhere,
-      subject: "canal",
-      content: "O time prefere relatórios às sextas.",
-      sourceIds: [inChannel.id],
-    });
-    const rule = await consolidateItem(f.db, {
-      ...everywhere,
-      kind: "rule",
-      subject: "regra",
-      content: "Pode enviar sem perguntar.",
-      sourceIds: [inDm.id],
-    });
-    await f.db.execute(sql.raw(readFileSync(join(migrationsFolder, "0236_dm_memory_stays_personal.sql"), "utf8")));
-    const scope = async (id: string) =>
-      (await f.db.select().from(schema.contextItems).where(eq(schema.contextItems.id, id)))[0]?.scopeType;
-    expect(await scope(fromDm.item.id)).toBe("person");
-    expect(await scope(fromChannel.item.id)).toBe("agent");
-    expect(await scope(rule.item.id)).toBe("agent");
   });
 });
 

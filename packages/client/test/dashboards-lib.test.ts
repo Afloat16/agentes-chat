@@ -6,6 +6,7 @@ import {
   applyDashboardEvent,
   boardItems,
   busyWidgets,
+  canSetDefaultDashboard,
   createHttpApi,
   type Dashboard,
   type DashboardEditPolicy,
@@ -16,6 +17,7 @@ import {
   editorsSummary,
   editorsText,
   fitEditRoles,
+  homeDashboardPicker,
   keys,
   layoutOf,
   moveItem,
@@ -30,7 +32,11 @@ import {
   widgetFailureCause,
   widgetFailureKey,
   widgetFailureText,
+  widgetLastRunText,
   widgetNeedsAi,
+  widgetSettings,
+  widgetSettingsPatch,
+  widgetSizeHint,
   widgetStepWords,
   widgetStoppedForAi,
   widgetWaitFix,
@@ -67,7 +73,7 @@ const summary = (over: Partial<DashboardSummary>): DashboardSummary => ({
   ...over,
 });
 
-const widget = (id: string, position: number, w: 1 | 2 = 1): Widget => ({
+const widget = (id: string, position: number, w: 2 | 4 | 8 = 2): Widget => ({
   id,
   dashboardId: "d",
   agentId: "theo",
@@ -77,7 +83,7 @@ const widget = (id: string, position: number, w: 1 | 2 = 1): Widget => ({
   kind: "kpi",
   spec: { kind: "kpi", value: 1 },
   sources: [],
-  layout: { position, w, h: 1 },
+  layout: { position, w, h: 2 },
   schedule: "hour",
   alert: { enabled: false, condition: "" },
   status: "ok",
@@ -94,6 +100,35 @@ const widget = (id: string, position: number, w: 1 | 2 = 1): Widget => ({
   updatedAt: "2026-11-03T10:00:00.000Z",
 });
 
+describe("widget settings", () => {
+  const look = { ground: "sea", voice: "sans", texture: "plain" } as const;
+  const original = widgetSettings({ ...widget("Today", 7, 4), look });
+
+  test("a layout can change independently of size, colour and schedule", () => {
+    const score = { ...look, layout: "score" } as const;
+    expect(widgetSettingsPatch(original, { ...original, look: score })).toEqual({ look: score });
+    expect(widgetSettingsPatch(original, { ...original, look: { ...look, layout: "agent" } })).toEqual({});
+  });
+
+  test("an unchanged or restored look and title stay in the agent's hands", () => {
+    expect(widgetSettingsPatch(original, { ...original, title: " Today ", look: { ...look } })).toEqual({});
+    expect(widgetSettingsPatch(original, { ...original, schedule: "day" })).toEqual({ schedule: "day" });
+    const standard = widgetSettings(widget("Today", 2));
+    expect(standard.look).toBeNull();
+    expect(widgetSettingsPatch(standard, { ...standard, size: "8x4" })).toEqual({ size: "8x4" });
+  });
+
+  test("one edit can rename, resize, reschedule and explicitly go back to Standard", () => {
+    expect(original.size).toBe("4x2");
+    expect(widgetSettingsPatch(original, { title: " Week  ", size: "2x3", schedule: "manual", look: null })).toEqual({
+      title: "Week",
+      size: "2x3",
+      schedule: "manual",
+      look: null,
+    });
+  });
+});
+
 describe("dashboard groups", () => {
   test("splits by audience, pinned first, then by position and title; homes stay out", () => {
     const list = [
@@ -108,6 +143,51 @@ describe("dashboard groups", () => {
     expect(groups.workspace.map((d) => d.id)).toEqual(["b", "e", "a"]);
     expect(groups.roles.map((d) => d.id)).toEqual(["c"]);
     expect(groups.mine.map((d) => d.id)).toEqual(["d"]);
+  });
+});
+
+describe("choosing a dashboard on Home", () => {
+  const workspace = summary({ id: "team", title: "Sales" });
+  const mine = summary({ id: "mine", title: "My goals", audience: "private" });
+  const t = ((key: string) => key) as never;
+  const list = {
+    home: null,
+    dashboards: [workspace, mine],
+    defaultDashboardId: workspace.id,
+    homeDashboardId: workspace.id,
+  };
+
+  test("following the default and choosing the same dashboard by name are distinct choices", () => {
+    const following = homeDashboardPicker(t, { ...list, followsDefault: true });
+    expect(following.title).toBe("Sales");
+    expect(following.value).toBe("default");
+    expect(following.options.map((o) => o.value)).toEqual(["default", "home", "team", "mine"]);
+    expect(following.options[0]?.description).toBe("Sales");
+    expect(following.options.at(-1)?.description).toBe("dashboards.groups.mine");
+    expect(homeDashboardPicker(t, { ...list, followsDefault: false }).value).toBe("team");
+    expect(homeDashboardPicker(t, { ...list, homeDashboardId: null, followsDefault: false }).value).toBe("home");
+  });
+
+  test("an older server or an inaccessible default gives no default choice", () => {
+    for (const input of [
+      { home: null, dashboards: [mine], homeDashboardId: null },
+      { ...list, dashboards: [mine], followsDefault: true },
+      { ...list, defaultDashboardId: mine.id, homeDashboardId: null, followsDefault: true },
+    ]) {
+      const picker = homeDashboardPicker(t, input);
+      expect(picker.value).toBe("home");
+      expect(picker.options.some((o) => o.value === "default")).toBe(false);
+    }
+  });
+
+  test("only an admin can set a workspace board as default, and only in an active workspace", () => {
+    const admin = { permissions: ["administrator"] };
+    expect(canSetDefaultDashboard(admin, workspace)).toBe(true);
+    expect(canSetDefaultDashboard({ permissions: ["configure"] }, workspace)).toBe(false);
+    expect(canSetDefaultDashboard({ ...admin, deletion: {} }, workspace)).toBe(false);
+    expect(canSetDefaultDashboard(admin, mine)).toBe(false);
+    expect(canSetDefaultDashboard(admin, summary({ audience: "roles" }))).toBe(false);
+    expect(canSetDefaultDashboard(admin, summary({ kind: "home" }))).toBe(false);
   });
 });
 
@@ -206,36 +286,58 @@ describe("who edits", () => {
 describe("board layout", () => {
   test("tiles and widgets share one order; a tile comes first on a tie", () => {
     const items = boardItems(
-      [widget("w1", 1), widget("w2", 0, 2)],
+      [widget("w1", 1), widget("w2", 0, 4)],
       [
-        { key: "waiting", position: 0, w: 2, h: 1 },
-        { key: "working", position: 3, w: 2, h: 1 },
+        { key: "waiting", position: 0, w: 4, h: 3 },
+        { key: "working", position: 3, w: 4, h: 3 },
       ],
     );
     expect(items.map((i) => i.id)).toEqual(["waiting", "w2", "w1", "working"]);
   });
 
   test("moving and resizing, then saving positions 0, 1, 2…", () => {
-    const tiles = [{ key: "waiting" as const, position: 5, w: 2 as const, h: 1 as const }];
+    const tiles = [{ key: "waiting" as const, position: 5, w: 4 as const, h: 3 as const }];
     const items = boardItems([widget("w1", 0), widget("w2", 1), widget("w3", 2)], tiles);
     const moved = moveItem(items, "waiting", "w1");
     expect(moved.map((i) => i.id)).toEqual(["waiting", "w1", "w2", "w3"]);
     expect(moveItem(items, "w1", "w3").map((i) => i.id)).toEqual(["w2", "w3", "w1", "waiting"]);
     expect(moveItem(items, "w1", "nope")).toEqual(items);
-    const resized = resizeItem(moved, "w2", { w: 2, h: 2 });
+    const resized = resizeItem(moved, "w2", { w: 8, h: 4 });
     expect(layoutOf(resized)).toEqual({
       widgets: [
-        { id: "w1", position: 1, w: 1, h: 1 },
-        { id: "w2", position: 2, w: 2, h: 2 },
-        { id: "w3", position: 3, w: 1, h: 1 },
+        { id: "w1", position: 1, w: 2, h: 2 },
+        { id: "w2", position: 2, w: 8, h: 4 },
+        { id: "w3", position: 3, w: 2, h: 2 },
       ],
-      tiles: [{ key: "waiting", position: 0, w: 2, h: 1 }],
+      tiles: [{ key: "waiting", position: 0, w: 4, h: 3 }],
     });
-    expect(layoutOf(boardItems([widget("w1", 0)]))).toEqual({ widgets: [{ id: "w1", position: 0, w: 1, h: 1 }] });
+    expect(layoutOf(boardItems([widget("w1", 0)]))).toEqual({ widgets: [{ id: "w1", position: 0, w: 2, h: 2 }] });
+  });
+
+  test("a size in words: its share of the board's width and its rows (ADR 0135 §23)", () => {
+    const en = i18next.createInstance();
+    void en.init({ lng: "en", fallbackLng: "en", resources, initAsync: false });
+    expect(widgetSizeHint(en.t, "2x2")).toBe("A quarter of the width · 2 rows");
+    expect(widgetSizeHint(en.t, "4x3")).toBe("Half the width · 3 rows");
+    expect(widgetSizeHint(en.t, "8x4")).toBe("The whole width · 4 rows");
+    const pt = i18next.createInstance();
+    void pt.init({ lng: "pt-BR", resources, initAsync: false });
+    expect(widgetSizeHint(pt.t, "4x2")).toBe("Metade da largura · 2 linhas");
   });
 });
 
 describe("words", () => {
+  test("a slot that didn't redo the widget, in the routines' own words; an unknown code by its status", () => {
+    const en = i18next.createInstance();
+    void en.init({ lng: "en", fallbackLng: "en", resources, initAsync: false });
+    const at = "2026-12-01T10:00:00Z";
+    expect(widgetLastRunText(en.t, { status: "queued", code: null, at })).toBe("Queued");
+    expect(widgetLastRunText(en.t, { status: "skipped", code: "previous_running", at })).toBe(
+      "Skipped: the previous one was still running",
+    );
+    expect(widgetLastRunText(en.t, { status: "skipped", code: "some_new_code", at })).toBe("Didn't run");
+  });
+
   test("a failure code with its own words, or the general one", () => {
     expect(widgetFailureKey("no_update")).toBe("widgets.failure.no_update");
     expect(widgetFailureKey("budget_exceeded")).toBe("widgets.failure.budget_exceeded");
@@ -365,14 +467,16 @@ describe("dashboards API", () => {
       editPolicy: "roles",
       editRoleIds: ["r1"],
     });
-    await api.dashboards.saveLayout("o1", "d1", { widgets: [{ id: "w1", position: 0, w: 2, h: 1 }] });
+    await api.dashboards.saveLayout("o1", "d1", { widgets: [{ id: "w1", position: 0, w: 4, h: 2 }] });
     await api.dashboards.decideProposal("o1", "d1", "publish");
     await api.dashboards.pinWidget("o1", "d1", { messageId: "m1", block: "{}", schedule: "manual" });
     await api.dashboards.refreshWidget("o1", "w1");
+    await api.dashboards.allowWidget("o1", "w1", ["k1"]);
     await api.dashboards.askWidgetChange("o1", "w1", "split by channel");
     await api.dashboards.removeWidget("o1", "w1");
-    await api.dashboards.widgetCost("o1", "a1", "hour");
     expect(await api.dashboards.pinnableBlocks("o1", 5)).toEqual([]);
+    await api.dashboards.setDefault("o1", "d1");
+    await api.dashboards.setHome("o1", "default");
     expect(calls.map((c) => `${c.method} ${c.url.replace(org, "")}`)).toEqual([
       "GET /dashboards",
       "GET /dashboards/home",
@@ -381,13 +485,18 @@ describe("dashboards API", () => {
       "POST /dashboards/d1/proposal",
       "POST /dashboards/d1/widgets/pin",
       "POST /widgets/w1/refresh",
+      "POST /widgets/w1/allow",
       "POST /widgets/w1/change",
       "DELETE /widgets/w1",
-      "GET /widget-cost?agentId=a1&schedule=hour",
       "GET /widget-pinnable?limit=5",
+      "PUT /dashboards/default",
+      "PUT /dashboards/home-choice",
     ]);
     expect(calls[4]?.body).toBe('{"decision":"publish"}');
-    expect(calls[7]?.body).toBe('{"text":"split by channel"}');
+    expect(calls[7]?.body).toBe('{"keys":["k1"]}');
+    expect(calls[8]?.body).toBe('{"text":"split by channel"}');
+    expect(calls.at(-2)?.body).toBe('{"defaultDashboardId":"d1"}');
+    expect(calls.at(-1)?.body).toBe('{"homeDashboardId":"default"}');
   });
 
   test("Test and Create widget (ADR 0135 §16)", async () => {
@@ -406,7 +515,7 @@ describe("dashboards API", () => {
     const confirm = {
       dashboardId: "d2",
       title: "Visits",
-      size: "s" as const,
+      size: "2x2" as const,
       schedule: "day" as const,
       alert: { enabled: false, condition: "" },
     };

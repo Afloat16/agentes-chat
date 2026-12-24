@@ -15,12 +15,12 @@ import type {
   Model,
   ModelTier,
 } from "../api/types";
-import { ACCOUNT_KINDS, accountTitle, orderAccounts } from "./ai-accounts";
+import { ACCOUNT_KINDS, accountInLine, accountTitle, orderAccounts, shownLabel, unnamedAccount } from "./ai-accounts";
 import { type EffortLevel, effortLevelsFor } from "./brain-advanced";
 import { type ModelRow, modelRows } from "./brain-picker";
 import { firstName } from "./format";
-import { isPlanId, planOf } from "./plans";
-import { AUTO, isAuto } from "./providers";
+import { isPlanId, planName, planOf } from "./plans";
+import { AUTO, isAuto, providerLabel } from "./providers";
 
 /*
  * The one "account + model + effort" choice (web and phone): which AI a target thinks with, built from "Contas de IA"
@@ -123,6 +123,7 @@ const takesKeys = (t: AiChoiceTarget) => t.kind !== "mission" && !(t.kind === "l
 /** Why an account can't think for the target, or null when it can. */
 function blocked(a: AiHubAccount, ctx: AiChoiceContext): AccountUseReason | null {
   if (a.status !== "active") return "signed_out";
+  if (a.hold) return "held";
   if (ctx.usable) return ctx.usable.has(a.id) ? null : (a.rights.useReason ?? "not_allowed");
   if (ctx.target.kind === "lodi" && ctx.target.scope === "workspace")
     return a.permissions.use.mode === "everyone" ? null : (a.rights.useReason ?? "not_allowed");
@@ -212,6 +213,27 @@ export function aiChoiceRows(hub: AiHub | null | undefined, ctx: AiChoiceContext
   return AI_CHOICE_GROUPS.flatMap((g) => rows.filter((r) => r.group === g));
 }
 
+/** The models an API key calls, Automático first: its provider's in the catalog, or its endpoint's own. */
+export function apiKeyModels(
+  t: TFunction,
+  key: { provider: string | null; endpointKey: string | null },
+  chosen: string | null,
+  models: readonly Model[],
+): ModelRow[] {
+  const list = models.filter((m) =>
+    key.endpointKey ? m.endpoint?.credentialId === key.endpointKey : m.provider === key.provider && m.pick !== false,
+  );
+  return [
+    {
+      value: AUTO,
+      label: t("brain.auto.label"),
+      sub: t("brain.auto.hint"),
+      checked: chosen !== null && isAuto(chosen),
+    },
+    ...list.map((m) => ({ value: m.id, label: m.label, checked: m.id === chosen })),
+  ];
+}
+
 /**
  * The "Modelo" select for a row: a plan's models from its computer's brain options (`options`, Automático first), an
  * API key's from the catalog for its provider (its endpoint's own for a workspace endpoint), the chosen one checked.
@@ -225,14 +247,8 @@ export function aiChoiceModels(
   const same = ctx.current?.brain === row.brain && (row.type !== "plan" || row.selected);
   if (row.type === "key") {
     const k = row.apiKey;
-    const chosen = same ? (ctx.current?.model ?? AUTO) : AUTO;
-    const list = ctx.models.filter((m) =>
-      k?.endpoint ? m.endpoint?.credentialId === k.id : m.provider === k?.provider && m.pick !== false,
-    );
-    return [
-      { value: AUTO, label: t("brain.auto.label"), sub: t("brain.auto.hint"), checked: isAuto(chosen) },
-      ...list.map((m) => ({ value: m.id, label: m.label, checked: m.id === chosen })),
-    ];
+    const key = { provider: k?.provider ?? null, endpointKey: k?.endpoint ? k.id : null };
+    return apiKeyModels(t, key, same ? (ctx.current?.model ?? AUTO) : AUTO, ctx.models);
   }
   return modelRows(
     t,
@@ -255,16 +271,21 @@ export const aiChoiceEfforts = (
   row: AiChoiceRow,
   model: string | null | undefined,
   options: readonly BrainOption[],
-): readonly EffortLevel[] => (row.type === "workspace" ? [] : effortLevelsFor(row.brain, model, options));
+  catalog?: readonly Pick<Model, "id" | "efforts">[],
+): readonly EffortLevel[] =>
+  row.type === "workspace"
+    ? []
+    : effortLevelsFor(row.brain, model, options, { catalog, provider: row.account?.provider });
 
-/** The choice a row makes, keeping the model and effort when the brain stays. */
+/** The choice a row makes, keeping the model and effort when the brain (and API key) stays. */
 export function aiChoiceOf(row: AiChoiceRow, current: AiChoice | null): AiChoice {
   // Lodi's "A do workspace": the workspace's own AI, nothing of the person's to carry.
   if (row.type === "workspace") return { brain: "model" };
-  const keep = current?.brain === row.brain;
+  const sameKey = row.type === "key" && !!row.apiKey && !!current && keyChosen(current, row.apiKey);
+  const keep = current?.brain === row.brain && (row.type !== "key" || sameKey);
   const rest = keep
     ? { model: current?.model ?? null, effort: current?.effort ?? null }
-    : { model: null, effort: null };
+    : { model: row.type === "key" && current?.brain === "model" ? AUTO : null, effort: null };
   if (row.type === "plan" && row.account)
     return { brain: row.brain, account: row.account.id, machineId: row.account.machineId, ...rest };
   if (row.type === "key")
@@ -316,7 +337,48 @@ export function aiChoiceSetup(choice: AiChoice): AgentSetup {
 export const accountShortName = (
   t: TFunction,
   a: Pick<AiHubAccount, "label" | "plan" | "email" | "mine" | "named" | "keyHint" | "provider">,
-) => (!a.mine || a.keyHint != null || isPlanId(a.provider) ? a.label : accountTitle(t, a));
+) => (!a.mine || a.keyHint != null || isPlanId(a.provider) ? shownLabel(a) : accountTitle(t, a));
+
+/** That name inside a sentence ("Quem usa ChatGPT?"): an account with no name by its maker, as `accountInLine` has it. */
+export const accountShortInLine = (
+  t: TFunction,
+  a: Parameters<typeof accountShortName>[1] & Pick<AiHubAccount, "kind">,
+) => (unnamedAccount(a) ? accountInLine(t, a) : accountShortName(t, a));
+
+/**
+ * What goes under that name: its plan and, for someone else's, whose it is ("Max · de João"). "Unnamed account" tells
+ * no two apart, so its line starts with its maker ("ChatGPT · Plus"), as every account's does with `maker` (its own
+ * page).
+ */
+export function accountFacts(
+  t: TFunction,
+  a: Pick<AiHubAccount, "label" | "plan" | "email" | "mine" | "named" | "keyHint" | "provider" | "kind" | "ownerName">,
+  maker = unnamedAccount(a),
+): string {
+  return [
+    maker ? (a.provider ? providerLabel(a.provider) : t(`aiAccounts.connect.${a.kind}`)) : null,
+    a.plan ? planName(a.plan) : null,
+    a.ownerName && !a.mine ? t("aiHub.of", { name: firstName(a.ownerName) }) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * What several agents' "Mudar IA" starts on: the first account they may use that isn't at its limit (the picker's own
+ * order), else the workspace's key on Automático.
+ */
+export function aiChoiceStart(hub: AiHub | null | undefined, viewerId: string): AiChoice {
+  const usable = aiChoiceRows(hub, { target: { kind: "agents", agentIds: [] }, viewerId, current: null }).filter(
+    (r) => r.usable,
+  );
+  const plans = usable.filter((r) => r.type === "plan");
+  const full = (r: AiChoiceRow) => (r.account?.usage?.windows ?? []).some((w) => w.usedPercent >= 100);
+  const row = plans.find((r) => !full(r)) ?? plans[0] ?? usable[0];
+  return row
+    ? { ...aiChoiceOf(row, null), ...(row.type === "key" ? { model: AUTO } : {}) }
+    : { brain: "model", model: AUTO };
+}
 
 /** Why a row is dimmed, in words: its owner by name. */
 export const reasonText = (t: TFunction, row: Pick<AiChoiceRow, "reason" | "account">) =>

@@ -1,8 +1,13 @@
 import type { ControlAgent } from "@agenteschat/adapters/runner-control";
 import type { WifiIphone } from "@agenteschat/client";
 import { WIFI_IPHONES_POLL_MS } from "@agenteschat/client/lib/devices";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useHost } from "./app";
+import { visibleInterval } from "./control/visible-interval";
+import { prefKey, readPref, writePref } from "./prefs";
+
+export { readPref, writePref };
+
 import { siteApi } from "./control/devices";
 import { type LocalServerStatus, NO_SERVER, type Tailnet } from "./control/local-server";
 import type { ServerWorkspaces } from "./control/server";
@@ -15,7 +20,8 @@ import {
   type UpdateState,
   updateStateOf,
 } from "./control/version";
-import type { AppInfo, WindowName } from "./host/types";
+import type { AppInfo, Host, LayerState, WindowName } from "./host/types";
+import { settingsRouteOf } from "./layer/routes";
 
 /**
  * The iPhones on this Mac's Wi-Fi that trust it, from its server (`GET …/wifi-iphones`, for who may manage the Mac),
@@ -42,12 +48,10 @@ export function useWifiIphones(
         .then((r) => live && setAvailable(r.available))
         .catch(() => live && setAvailable([]));
     void ask();
-    const timer = setInterval(() => {
-      if (!document.hidden) void ask();
-    }, WIFI_IPHONES_POLL_MS);
+    const stop = visibleInterval(ask, WIFI_IPHONES_POLL_MS);
     return () => {
       live = false;
-      clearInterval(timer);
+      stop();
     };
   }, [host, server, orgId, machineId, on]);
   const pick = async (serial: string) => {
@@ -62,14 +66,26 @@ export function useWifiIphones(
   return { available, pick, using };
 }
 
-/** The app's version and the Mac's arch (from the shell). */
+// Version, architecture and renderer cannot change during a launch. Share the pending call too.
+const appInfo = new WeakMap<Host, Promise<AppInfo>>();
+export function readAppInfo(host: Host): Promise<AppInfo> {
+  let result = appInfo.get(host);
+  if (!result) {
+    result = host.appInfo().catch((error) => {
+      appInfo.delete(host);
+      throw error;
+    });
+    appInfo.set(host, result);
+  }
+  return result;
+}
+
 export function useAppInfo(): AppInfo | null {
   const host = useHost();
   const [info, setInfo] = useState<AppInfo | null>(null);
   useEffect(() => {
     let live = true;
-    host
-      .appInfo()
+    void readAppInfo(host)
       .then((i) => live && setInfo(i))
       .catch(() => {});
     return () => {
@@ -136,36 +152,68 @@ export function useUpdateCheck(auto: boolean): UpdateCheck {
   return { state: updateStateOf(version ?? "0.0.0", latest), checkedAt, checking, failed, check, version };
 }
 
-/** The server here (`local_server.rs`), kept current. */
-export function useLocalServer(): LocalServerStatus {
-  const host = useHost();
-  const [local, setLocal] = useState<LocalServerStatus>(NO_SERVER);
-  useEffect(() => {
-    let live = true;
-    host
-      .localServer()
-      .then((s) => live && setLocal(s))
-      .catch(() => {});
-    const off = host.onLocalServer(setLocal);
+/** Share one initial read and one subscription among all the sections in a window. */
+function localServerStore(host: Host) {
+  let value = NO_SERVER;
+  const listeners = new Set<() => void>();
+  let stop: (() => void) | undefined;
+  function subscribe(listener: () => void) {
+    listeners.add(listener);
+    if (listeners.size === 1) {
+      let live = true;
+      let received = false;
+      const update = (next: LocalServerStatus) => {
+        if (!live) return;
+        received = true;
+        value = next;
+        for (const notify of listeners) notify();
+      };
+      const off = host.onLocalServer(update);
+      // A state change during the initial read is newer than its reply.
+      void host
+        .localServer()
+        .then((first) => {
+          if (!received) update(first);
+        })
+        .catch(() => {});
+      stop = () => {
+        live = false;
+        off();
+      };
+    }
     return () => {
-      live = false;
-      off();
+      listeners.delete(listener);
+      if (listeners.size === 0) {
+        stop?.();
+        stop = undefined;
+      }
     };
-  }, [host]);
-  return local;
+  }
+  return { subscribe, get: () => value };
 }
 
-/** Every server's workspaces as the app last read them, again whenever they change. */
-export function useWorkspaces(): ServerWorkspaces[] {
+const localServers = new WeakMap<Host, ReturnType<typeof localServerStore>>();
+export function useLocalServer(): LocalServerStatus {
   const host = useHost();
-  const [list, setList] = useState<ServerWorkspaces[]>([]);
+  let store = localServers.get(host);
+  if (!store) {
+    store = localServerStore(host);
+    localServers.set(host, store);
+  }
+  return useSyncExternalStore(store.subscribe, store.get, store.get);
+}
+
+/** Every server's workspaces, read again whenever they change. Null until the first answer. */
+export function useWorkspaces(): ServerWorkspaces[] | null {
+  const host = useHost();
+  const [list, setList] = useState<ServerWorkspaces[] | null>(null);
   useEffect(() => {
     let live = true;
     const read = () =>
       void host
         .workspaces()
         .then((l) => live && setList(l))
-        .catch(() => {});
+        .catch(() => live && setList((last) => last ?? []));
     read();
     const off = host.onWorkspaces(read);
     return () => {
@@ -204,7 +252,7 @@ export function useTailnet(): Tailnet | null {
 
 const TAILNET_READ_GAP_MS = 15_000;
 
-/** Runs `fn` whenever the shell brings this window up. */
+/** Runs `fn` whenever the shell brings this window up (the popover, the notch; the app layer has `useLayerShown`). */
 export function useOnShown(name: WindowName, fn: () => void) {
   const host = useHost();
   const ref = useRef(fn);
@@ -218,6 +266,30 @@ export function useOnShown(name: WindowName, fn: () => void) {
   );
 }
 
+/**
+ * Runs `fn` whenever the app layer puts a route on screen (a new `seq` with the layer showing): what `useOnShown` was
+ * for the windows it replaced. Not for the state it starts with: the screen reads that when it mounts.
+ */
+export function useLayerShown(fn: (state: LayerState) => void) {
+  const host = useHost();
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => {
+    let last: number | null = null;
+    void host
+      .layerState()
+      .then((s) => {
+        last ??= s.seq;
+      })
+      .catch(() => {});
+    return host.onLayer((state) => {
+      if (state.mode === "hidden" || state.route === null || state.seq === last) return;
+      last = state.seq;
+      ref.current(state);
+    });
+  }, [host]);
+}
+
 /** The agent's look from its organization's agents list (jobs and requests carry only id and name). */
 export function agentOf(home: Home | undefined, agent: { id: string; name: string }): ControlAgent {
   const known = home?.status?.agents.find((a) => a.id === agent.id);
@@ -228,7 +300,7 @@ export function agentOf(home: Home | undefined, agent: { id: string; name: strin
 export function usePref<T>(key: string, fallback: T): [T, (value: T) => void] {
   const read = (): T => {
     try {
-      const raw = localStorage.getItem(`agentes.desktop.${key}`);
+      const raw = localStorage.getItem(prefKey(key));
       return raw === null ? fallback : (JSON.parse(raw) as T);
     } catch {
       return fallback;
@@ -239,7 +311,7 @@ export function usePref<T>(key: string, fallback: T): [T, (value: T) => void] {
     (v: T) => {
       setValue(v);
       try {
-        localStorage.setItem(`agentes.desktop.${key}`, JSON.stringify(v));
+        localStorage.setItem(prefKey(key), JSON.stringify(v));
       } catch {
         // Not kept; still applies now.
       }
@@ -249,30 +321,12 @@ export function usePref<T>(key: string, fallback: T): [T, (value: T) => void] {
   return [value, set];
 }
 
-export function readPref<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(`agentes.desktop.${key}`);
-    return raw === null ? fallback : (JSON.parse(raw) as T);
-  } catch {
-    return fallback;
-  }
-}
-
-export function writePref<T>(key: string, value: T) {
-  try {
-    localStorage.setItem(`agentes.desktop.${key}`, JSON.stringify(value));
-  } catch {
-    // ignore
-  }
-}
-
-/** Preferences, on `tab` when given: the window reads the tab it is asked for when it shows (`Prefs`). */
+/** This computer's settings (the app layer, ADR 0265), on the section an old Preferences tab name became. */
 export function useOpenPrefs() {
   const host = useHost();
   return useCallback(
     (tab?: string) => {
-      if (tab) writePref("prefsTab", tab);
-      void host.showWindow("prefs").catch(() => {});
+      void host.showLayer(settingsRouteOf(tab)).catch(() => {});
     },
     [host],
   );
@@ -297,4 +351,29 @@ export function usePending<K extends string>() {
     }
   }, []);
   return [pending, run] as const;
+}
+
+/**
+ * Whether the person signed in to the server at `address` has no password (the owner signs in on this computer
+ * without one, the app's one-time sign-in): elsewhere they need one, or a code from a device signed in. Asked while
+ * `on`; false until known.
+ */
+export function useNoPassword(address: string, on: boolean): boolean {
+  const host = useHost();
+  const [noPassword, setNoPassword] = useState(false);
+  useEffect(() => {
+    if (!on || !address) return;
+    let live = true;
+    void host
+      .siteFetch(address, "GET", "/api/app/me")
+      .then((a) => {
+        const me = a.status === 200 ? (JSON.parse(a.body) as { user?: { hasPassword?: boolean } }) : null;
+        if (live) setNoPassword(me?.user?.hasPassword === false);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [host, address, on]);
+  return noPassword;
 }

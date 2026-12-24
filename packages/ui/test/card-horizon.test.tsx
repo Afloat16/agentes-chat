@@ -4,7 +4,7 @@ import { setupDom } from "../testing/dom";
 setupDom();
 
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { CardMore, horizonCrest, horizonHeight, horizonTones, WidgetCard } from "../src";
+import { CardMore, horizonHeight, horizonTones, WidgetCard } from "../src";
 import type { WidgetSpec } from "../src/widgets/spec";
 
 afterEach(() => cleanup());
@@ -18,9 +18,9 @@ const card = (spec: WidgetSpec | null, over: Partial<Parameters<typeof WidgetCar
       spec={spec}
       status="ok"
       color="green"
-      size={{ w: 2, h: 1 }}
+      size={{ w: 4, h: 2 }}
       locale="en"
-      footer={<span>Rui · 5 min ago</span>}
+      agent={{ face: <span>R</span>, name: "Rui" }}
       onOpen={() => {}}
       {...over}
     />,
@@ -51,26 +51,15 @@ describe("a card's horizon", () => {
     const lum = (hex: string) => Number.parseInt(hex.slice(1, 3), 16) + Number.parseInt(hex.slice(5, 7), 16);
     for (let i = 1; i < dark.length; i++) expect(lum(dark[i] ?? "")).toBeGreaterThan(lum(dark[i - 1] ?? ""));
   });
-
-  test("the crest stays in the horizon's upper half", () => {
-    for (let u = 0; u < 4; u += 0.05) {
-      expect(horizonCrest(u)).toBeGreaterThan(0.15);
-      expect(horizonCrest(u)).toBeLessThan(0.5);
-    }
-  });
 });
 
 describe("a widget on a board", () => {
-  test("is capped and has the horizon under its text", () => {
+  test("is capped, and no horizon under its text: its agent's face and name close it (ADR 0135 §22)", () => {
     const { container } = card({ kind: "text", items: ["All orders shipped."] }, { board: labels });
     const el = container.querySelector(".wg");
     expect(el?.hasAttribute("data-capped")).toBe(true);
-    expect(container.querySelector("canvas.ac-card-horizon")?.getAttribute("aria-hidden")).toBe("true");
-  });
-
-  test("a number with its trend keeps the trend at its foot, no horizon", () => {
-    const { container } = card({ kind: "kpi", value: 7, spark: [1, 3, 2, 5] }, { board: labels });
     expect(container.querySelector(".ac-card-horizon")).toBeNull();
+    expect(container.querySelector(".wg__rest .wg__name")?.textContent).toBe("Rui");
   });
 
   test("off a board (a panel, a preview) and in Organize: neither cap nor horizon", () => {
@@ -84,7 +73,9 @@ describe("a widget on a board", () => {
         board: labels,
         organize: {
           sizeLabel: "Size",
-          sizeText: "M",
+          size: "4x2",
+          sizeText: "4 × 2",
+          sizes: [{ value: "4x2", label: "4 × 2", w: 4, h: 2 }],
           removeLabel: "Remove",
           dragLabel: "Drag",
           onSize: () => {},

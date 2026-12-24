@@ -5,6 +5,8 @@
  * still (and again when its kind or state changes).
  */
 
+import { onSight, outOfSight } from "../sight";
+import { motionHeld, onMotionHeld } from "../sky/engine";
 import { onThemeChange } from "../theme";
 import { COMPUTER_ART, type ComputerState, drawComputer, type PortraitKind } from "./portrait.js";
 
@@ -19,9 +21,10 @@ const visible = new WeakSet<Element>();
 let timer: ReturnType<typeof setTimeout> | 0 = 0;
 let observer: IntersectionObserver | null = null;
 let themeWatched = false;
+let sightWatched = false;
 
 const reduced = () =>
-  typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches === true;
+  motionHeld() || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches === true);
 const now = () => (typeof performance === "object" ? performance.now() : Date.now()) / 1000;
 const isDark = (el: Element) => el.closest("[data-theme]")?.getAttribute("data-theme") === "dark";
 
@@ -47,23 +50,45 @@ export function drawLiveComputer(c: LiveComputer, t = now()) {
 
 function tick() {
   timer = 0;
+  if (outOfSight() || !computers.size || reduced()) return;
   const t = now();
-  if (typeof document === "undefined" || !document.hidden)
-    for (const c of computers) if (visible.has(c.canvas)) drawLiveComputer(c, t);
+  for (const c of computers) if (visible.has(c.canvas)) drawLiveComputer(c, t);
   schedule();
 }
 
 function schedule() {
-  if (timer || !computers.size || reduced()) return;
+  if (timer || !computers.size || reduced() || outOfSight()) return;
   timer = setTimeout(() => {
+    if (outOfSight() || !computers.size) {
+      timer = 0;
+      return;
+    }
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(tick);
     else tick();
   }, 90);
 }
 
+function watchVisibility() {
+  if (sightWatched) return;
+  sightWatched = true;
+  const sync = () => {
+    if (outOfSight()) {
+      if (timer) {
+        clearTimeout(timer);
+        timer = 0;
+      }
+    } else {
+      schedule();
+    }
+  };
+  onSight(sync);
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", sync);
+}
+
 /** Starts drawing a portrait; returns the cleanup. */
 export function addLiveComputer(c: LiveComputer): () => void {
   computers.add(c);
+  watchVisibility();
   if (typeof IntersectionObserver === "function") {
     observer ??= new IntersectionObserver((entries) => {
       for (const e of entries) {
@@ -79,6 +104,10 @@ export function addLiveComputer(c: LiveComputer): () => void {
     onThemeChange(() => {
       for (const one of computers) drawLiveComputer(one);
     });
+    onMotionHeld(() => {
+      if (reduced()) for (const one of computers) drawLiveComputer(one);
+      else schedule();
+    });
   }
   drawLiveComputer(c);
   schedule();
@@ -86,5 +115,9 @@ export function addLiveComputer(c: LiveComputer): () => void {
     computers.delete(c);
     observer?.unobserve(c.canvas);
     visible.delete(c.canvas);
+    if (!computers.size && timer) {
+      clearTimeout(timer);
+      timer = 0;
+    }
   };
 }

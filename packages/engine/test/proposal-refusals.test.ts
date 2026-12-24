@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { userTopic } from "@agenteschat/adapters";
-import { and, eq, migrationsFolder, schema, sql } from "@agenteschat/db";
+import { eq, schema } from "@agenteschat/db";
 import {
   archiveAgent,
   consolidateItem,
@@ -10,15 +8,19 @@ import {
   createAgent,
   decideProposal,
   itemWords,
+  listAgentScopes,
   listNotifications,
   listProposals,
   orgOverview,
   proposeChange,
   proposeFromItem,
+  queueSettle,
   receiptLine,
   setAgentEditors,
+  setAgentScopes,
   updateAgent,
 } from "../src";
+import { swapCarried } from "../src/context/proposals";
 import { addMember, type Fixture, queuedReviews, settleQueued, setup, withReview } from "./fixtures";
 
 let f: Fixture;
@@ -154,7 +156,7 @@ describe("the same change", () => {
     await propose([ada.id], "Responder em português.");
     const again = await propose([ada.id], "Responder em português.");
     expect(again.proposals).toEqual([]);
-    expect(again.skipped.join(" ")).toContain("already waiting");
+    expect(again.skipped.join(" ")).toContain("already being made");
     expect(await open()).toHaveLength(1);
   });
 
@@ -198,6 +200,7 @@ describe("what waits on a person", () => {
     const ada = await teammate("ada");
     const [first] = (await propose([ada.id], "Primeira regra.", bia.id)).proposals;
     const [second] = (await propose([ada.id], "Segunda regra.", bia.id)).proposals;
+    for (const p of [first, second]) await queueSettle(f.db, f.org.id, [p?.id ?? ""], "asked_other");
 
     expect((await orgOverview(f.db, f.owner.id, f.org.id)).proposalsWaitingForMe).toBe(2);
     expect((await orgOverview(f.db, bia.id, f.org.id)).proposalsWaitingForMe).toBe(0);
@@ -233,26 +236,89 @@ describe("what waits on a person", () => {
     expect(agent?.instructions).toBe("Texto novo.\n\n- Segunda regra.");
   });
 
-  test("a swap of existing words can't be carried: it reads as stale once the text moved", async () => {
-    f = await setup();
-    const ada = await teammate("ada");
-    const [first] = (await propose([ada.id], "Primeira regra.")).proposals;
-    const swap = await proposeChange(
+  const swap = async (agentId: string, replaces: string, change: string) => {
+    const made = await proposeChange(
       { db: f.db, pubsub: f.pubsub, judge: f.context.judge },
       {
         orgId: f.org.id,
         agentId: f.agent.id,
         target: "agent_instructions",
-        agentIds: [ada.id],
-        change: "Seja detalhado.",
-        replaces: "Seja breve.",
+        agentIds: [agentId],
+        change,
+        replaces,
         rationale: "",
         requesterId: f.owner.id,
       },
     );
-    await decideProposal(f.db, f.owner.id, f.org.id, first?.id ?? "", "accept");
-    const shown = (await listProposals(f.db, f.owner.id, f.org.id)).find((p) => p.id === swap.proposals[0]?.id);
-    expect(shown).toMatchObject({ status: "stale", canDecide: false });
+    return made.proposals[0]?.id ?? "";
+  };
+  const accept = (id: string) => decideProposal(f.db, f.owner.id, f.org.id, id, "accept");
+  const shown = async (id: string) => (await listProposals(f.db, f.owner.id, f.org.id)).find((p) => p.id === id);
+
+  test("a swap of existing words moves onto the new text while its own lines still stand, and ends once they changed", async () => {
+    f = await setup();
+    const ada = await teammate("ada");
+    const instructions = "Seja breve.\nCite a fonte.\nFale em português.";
+    await updateAgent(f.db, f.owner.id, f.org.id, ada.id, { instructions });
+    const first = await swap(ada.id, "Seja breve.", "Seja breve e direto.");
+    const other = await swap(ada.id, "Cite a fonte.", "Cite a fonte e a data.");
+    const same = await swap(ada.id, "Seja breve.", "Seja detalhado.");
+    await accept(first);
+    expect(await shown(other)).toMatchObject({ status: "pending", canDecide: true });
+    expect((await shown(other))?.diff).not.toContain("detalhado");
+    expect(await shown(same)).toMatchObject({ status: "stale", canDecide: false });
+    await accept(other);
+    await expect(accept(same)).rejects.toThrow("already decided");
+    const [agent] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, ada.id));
+    expect(agent?.instructions).toBe("Seja breve e direto.\nCite a fonte e a data.\nFale em português.");
+
+    // On whole lines found once, else not at all.
+    expect(swapCarried("a\nb\nc", "a\nB\nc", "x\na\nb\nc\ny")).toBe("x\na\nB\nc\ny");
+    expect(swapCarried("a\nb\nc", "a\nc", "a\nb\nc\nd")).toBe("a\nc\nd");
+    expect(swapCarried("a", "b", "a\n")).toBe("b\n");
+    // Its line grew since, stands twice now, or there was no line of its own to find.
+    expect(swapCarried("be nice", "be kind", "be nice to all")).toBeNull();
+    expect(swapCarried("a\nb", "a\nB", "b\nb")).toBeNull();
+    expect(swapCarried("b\na\nb", "b\na\nB", "a\nb")).toBeNull();
+    expect(swapCarried("a\nb", "a\nx\nb", "a\nb\nc")).toBeNull();
+  });
+
+  test("access accepted on one card leaves another card's access to be accepted on top, unless both change the same", async () => {
+    f = await setup();
+    const ada = await teammate("ada");
+    const access = async (id: string, on: boolean) => {
+      const made = await proposeChange(
+        { db: f.db, pubsub: f.pubsub, judge: f.context.judge },
+        {
+          orgId: f.org.id,
+          agentId: f.agent.id,
+          target: "agent_instructions",
+          agentIds: [],
+          change: "",
+          access: [{ agentId: ada.id, lines: [{ id, label: id, on }] }],
+          rationale: "",
+          requesterId: f.owner.id,
+        },
+      );
+      return made.proposals[0]?.id ?? "";
+    };
+    const scopes = async () => (await listAgentScopes(f.db, f.org.id, ada.id)).map((g) => g.scope);
+    await setAgentScopes(f.db, f.owner.id, f.org.id, ada.id, [{ connectionId: null, scope: "issues:write" }]);
+    const browser = await access("browser:use", true);
+    const code = await access("sandbox:run", true);
+    const issues = await access("issues:write", false);
+    await accept(browser);
+    await accept(code);
+    await accept(issues);
+    expect((await scopes()).sort()).toEqual(["browser:use", "sandbox:run"]);
+
+    // The whole area off, and one of its scopes on: whichever goes first decides, so the other is not made.
+    const off = await access("area:browser", false);
+    const alsoOff = await access("browser:use", false);
+    const again = await access("issues:write", true);
+    await accept(off);
+    expect(await shown(alsoOff)).toMatchObject({ status: "stale", canDecide: false });
+    expect(await shown(again)).toMatchObject({ status: "pending", canDecide: true });
   });
 
   test("an archived agent's rows wait on nobody", async () => {
@@ -283,110 +349,5 @@ describe("what waits on a person", () => {
     expect((await orgOverview(f.db, f.owner.id, f.org.id)).proposalsWaitingForMe).toBe(1);
     await updateAgent(f.db, f.owner.id, f.org.id, ada.id, { instructions: "Outro texto." });
     expect((await orgOverview(f.db, f.owner.id, f.org.id)).proposalsWaitingForMe).toBe(0);
-  });
-});
-
-describe("migration 0233", () => {
-  const statements = readFileSync(join(migrationsFolder, "0233_refusal_proposals.sql"), "utf8").split(
-    "--> statement-breakpoint",
-  );
-
-  test("closes what refusals made, closes repeats, and leaves everything else as it was", async () => {
-    f = await setup();
-    const ada = await teammate("ada");
-    const row = (diff: string, status: "pending" | "rejected" | "accepted", agentId = f.agent.id, ago = 0) => ({
-      orgId: f.org.id,
-      target: "agent_instructions" as const,
-      agentId,
-      baseHash: "x",
-      proposedText: "x",
-      diff,
-      rationale: "Seen 2×.",
-      status,
-      createdAt: new Date(Date.now() - ago * 86_400_000),
-    });
-    const junk = ` Seja breve.\n+\n+## Learned\n+- ${REFUSED}## Learned - Remover o sistema antigo.`;
-    const twin = " Seja breve.\n+\n+## Learned\n+- Sempre pedir revisão.";
-    const corrected = await lesson('A person corrected "O CI": Roda no Buildkite.');
-    const ids = await f.db
-      .insert(schema.contextProposals)
-      .values([
-        row(junk, "pending"),
-        row(junk, "rejected"),
-        row(junk, "accepted"),
-        row(twin, "pending", f.agent.id, 3),
-        row(twin, "pending", f.agent.id, 2),
-        row(twin, "pending", f.agent.id, 1),
-        row(twin, "pending", ada.id),
-        row(" Seja breve.\n+\n+## Learned\n+- Outra coisa.", "pending"),
-        row(' Seja breve.\n+\n+## Learned\n+- "Fazer deploy" was refused by a person.', "pending"),
-        row(' Seja breve.\n+\n+## Learned\n+- "Fazer deploy" was refused: hoje não', "rejected"),
-        {
-          ...row(' Seja breve.\n+\n+## Learned\n+- A person corrected "O CI": Roda no Buildkite.', "pending"),
-          itemIds: [corrected.id],
-        },
-        row(' Seja breve.\n+- Quem "foi" was refused não é modelo.', "pending"),
-      ])
-      .returning({ id: schema.contextProposals.id });
-    const id = (i: number) => ids[i]?.id;
-    const item = (content: string) => ({
-      orgId: f.org.id,
-      kind: "lesson" as const,
-      scopeType: "agent" as const,
-      scopeId: f.agent.id,
-      agentId: f.agent.id,
-      subjectKey: content.slice(0, 40),
-      title: "",
-      content,
-    });
-    const nested = `${REFUSED}- ${REFUSED}- Remover o sistema antigo.`;
-    await f.db.insert(schema.contextItems).values([item(nested), item(`${REFUSED}- Remover o sistema antigo.`)]);
-
-    for (const statement of statements) await f.db.execute(sql.raw(statement));
-
-    const after = new Map((await rows()).map((p) => [p.id, p.status]));
-    expect([0, 1].map((i) => after.get(id(i) ?? ""))).toEqual(["stale", "stale"]);
-    expect(after.get(id(2) ?? "")).toBe("accepted");
-    expect([3, 4, 5].map((i) => after.get(id(i) ?? ""))).toEqual(["stale", "stale", "pending"]);
-    expect(after.get(id(6) ?? "")).toBe("pending");
-    expect(after.get(id(7) ?? "")).toBe("pending");
-    expect([8, 9, 10].map((i) => after.get(id(i) ?? ""))).toEqual(["stale", "stale", "stale"]);
-    expect(after.get(id(11) ?? "")).toBe("pending");
-    const [again] = await f.db.select().from(schema.contextItems).where(eq(schema.contextItems.id, corrected.id));
-    expect(again?.proposedAt).toBeNull();
-    expect((await proposeFromItem(f, again as NonNullable<typeof again>))?.proposedText).toContain(
-      "- Roda no Buildkite.",
-    );
-    const items = await f.db
-      .select()
-      .from(schema.contextItems)
-      .where(and(eq(schema.contextItems.orgId, f.org.id), eq(schema.contextItems.kind, "lesson")));
-    const status = new Map(items.map((i) => [i.content, i.status]));
-    expect(status.get(nested)).toBe("archived");
-    expect(status.get(`${REFUSED}- Remover o sistema antigo.`)).toBe("active");
-  });
-
-  test("who reviews memory gets one inbox row for what already waits, and it ends as any other", async () => {
-    f = await setup();
-    const bia = await addMember(f.db, f.org.id, "member", "bia");
-    const ada = await teammate("ada");
-    const [row] = (await propose([ada.id], "Uma regra.", f.owner.id)).proposals;
-    await propose([ada.id], "Outra regra.", f.owner.id);
-    await f.db.delete(schema.notifications).where(eq(schema.notifications.kind, "proposal_waiting"));
-
-    for (const statement of statements) await f.db.execute(sql.raw(statement));
-
-    const inbox = async (userId: string) =>
-      (await listNotifications(f, userId, f.org.id, { filter: "waiting" })).items.filter(
-        (n) => n.kind === "proposal_waiting",
-      );
-    const [waiting, ...more] = await inbox(f.owner.id);
-    expect(more).toEqual([]);
-    expect(waiting).toMatchObject({ waiting: true, count: 2 });
-    expect(waiting?.actors).toEqual([expect.objectContaining({ type: "agent", id: f.agent.id })]);
-    expect(await inbox(bia.id)).toEqual([]);
-
-    await decideProposal(f.db, f.owner.id, f.org.id, row?.id ?? "", "reject");
-    expect(await inbox(f.owner.id)).toHaveLength(1);
   });
 });

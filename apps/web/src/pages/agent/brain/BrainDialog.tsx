@@ -1,31 +1,31 @@
 import type { AgentBrain, AgentBrainInput, BrainKind, MachineAccount, MachineAccountKind } from "@agenteschat/client";
 import { useAgents, useAiChoice, useAiStatus, useApi, useSetComputerTarget, useUpdateAgent } from "@agenteschat/client";
 import { CLI_OF_BRAIN } from "@agenteschat/client/lib/activity";
-import type { BrainScreen } from "@agenteschat/client/lib/agent-edit";
-import { accountInLine } from "@agenteschat/client/lib/ai-accounts";
+import { type BrainLink, brainLinkParts } from "@agenteschat/client/lib/agent-edit";
+import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
+import { accountInLine, limitOrderText } from "@agenteschat/client/lib/ai-accounts";
 import type { AiChoiceRow, AiChoice as AiChoiceValue } from "@agenteschat/client/lib/ai-choice";
-import { EVERYONE_AUDIENCE } from "@agenteschat/client/lib/audience";
+import { EVERYONE_AUDIENCE, managesAgent } from "@agenteschat/client/lib/audience";
 
 import { type Advanced, advancedDefaults } from "@agenteschat/client/lib/brain-advanced";
 import { contextSize } from "@agenteschat/client/lib/context-limits";
-import { keyRefusal } from "@agenteschat/client/lib/errors";
+import { keyRefusal, saveErrorText } from "@agenteschat/client/lib/errors";
 import { heldWhole, namesText } from "@agenteschat/client/lib/format";
 import { brainTool, cliCommandWayOut, installableCli } from "@agenteschat/client/lib/machines";
 import {
   type AiChoice,
-  kindOf,
+  aiStateOf,
   PLAN_CHOICES,
-  type PlanChoice,
   planLabel,
   planMark,
   planOfAccount,
 } from "@agenteschat/client/lib/no-ai";
-import { can as canDo } from "@agenteschat/client/lib/permissions";
-import { usageWhen } from "@agenteschat/client/lib/plan-usage";
 import { geminiPersonal, isPlanId, signInProviderOf } from "@agenteschat/client/lib/plans";
 import { AUTO, isAuto, modelOnKey } from "@agenteschat/client/lib/providers";
+import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import {
   Button,
+  CloseButton,
   cx,
   Dialog,
   DialogBody,
@@ -33,12 +33,11 @@ import {
   Icon,
   type IconName,
   ProviderLogo,
-  planState,
   SettingNote,
 } from "@agenteschat/ui";
 
 import { useNavigate } from "@tanstack/react-router";
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NO_COMPUTER } from "@/components/AgentComputer";
 import { DEFAULT_KEY } from "@/components/AgentFields";
@@ -46,14 +45,16 @@ import { AddAccount, OpenPage } from "@/components/ai/AddAccountFlow";
 import { type AiChoiceExtra, AiChoiceFields } from "@/components/ai/AiChoice";
 import { CliFetchLine } from "@/components/ai/CliFetchLine";
 import { CliMissing } from "@/components/ai/CliMissing";
-import { PlanHold } from "@/components/ai/plan-hold";
+import { PlanHold, usePlanHold } from "@/components/ai/plan-hold";
 import { UseOnAgentsDialog } from "@/components/ai/UseOnAgents";
+import { WhoThinksDialog } from "@/components/ai/WhoThinksDialog";
 import { TeamScene, useDawn } from "@/components/arrival/TeamScene";
-import { useConnectAi } from "@/components/connect-ai-context";
+import { type ConnectAiRequest, useConnectAi } from "@/components/connect-ai-context";
 import { ToolOffWayOut } from "@/components/devices/ToolOneClick";
 import { useOrg } from "@/components/org-context";
 import { useWidenAsk } from "@/components/ReachLines";
 import { ToolsOffHereNote, useIsThisMac } from "@/components/ThisMac";
+import { useDirectory } from "@/hooks/useDirectory";
 import { useAdminsLock } from "@/hooks/usePersonalView";
 import { modelLimitText } from "@/lib/plan-usage";
 import { useToast } from "@/lib/toast";
@@ -64,19 +65,19 @@ import { useRefresh, useWork } from "./work";
 import "./brain-dialog.css";
 
 /*
- * "Quem pensa" (ADR 0032 §5, addendum 2026-11-10): the same dialog as Connect from a conversation (ADR 0160,
- * addendum). The sky with the agent awake and the AI's mark at the trail's end, the title, one thing in the middle and
- * a footer that is always the same: a note at its start, one button at its end. Its first screen holds the account,
- * the model and "Mais opções", one line each. Picking another account switches at once: a note under it says so with
- * "Desfazer", and offers the other agents still on the account it left ("Trocar também"). An account signed out, at its
- * limit or none at all is said there too, the footer's button being the way out. "Adicionar conta" (the account list's
- * foot) opens a screen of its own in the same dialog: one line per AI, then that AI's sign-in on the agent's computer,
- * after which the agent thinks with the new account. Where it can't sign in there (no computer, nobody to sign in, its
- * CLI missing) and for an API key, Connect takes over, its Back leading here again. Screens slide in from the side they
- * come from, and the dialog's height glides between them.
+ * "Quem pensa" on the agent's page (ADR 0032 §5, addenda 2026-11-10 and 2026-12-21). It opens as the dialog every other
+ * place opens (`WhoThinksDialog`). What that one can't hold is behind its "Mais opções", this file's own screens, in
+ * the same look as Connect from a conversation (ADR 0160, addendum). The sky with the agent awake and the AI's mark at the trail's end, the title, one thing in the
+ * middle and a footer that is always the same, its main button at its end. Its first screen holds the account, the model
+ * and "Mais opções", one line each. Picking another account switches at once: a note under it says so with "Desfazer",
+ * and offers the other agents still on the account it left ("Trocar também"). An account signed out, at its limit or
+ * none at all is said there too, the footer's button being the way out. An account listed here signs in again inside
+ * this dialog. An AI that isn't here yet comes from the one flow that adds them ("Adicionar IA", `AddAccountDialog`): it
+ * takes this dialog's place, with this agent already checked in its "Quem usa?", and its Back leads here again. Screens
+ * slide in from the side they come from, and the dialog's height glides between them.
  */
 
-type Screen = "glance" | "more" | "computer" | "add" | "signin";
+type Screen = "glance" | "more" | "computer" | "signin";
 
 /** What this agent thought with before a switch, for "Desfazer". */
 interface Before {
@@ -93,79 +94,170 @@ interface Before {
 interface Switched {
   row: BrainRow;
   before: Before;
-  others: { id: string; name: string; brain: BrainKind; account: string | null; model: string | null }[];
+  others: {
+    id: string;
+    name: string;
+    brain: BrainKind;
+    account: string | null;
+    model: string | null;
+    /** Given the key by "Use it for them too": it had none of its own, and has none again on "Undo". */
+    keyGiven?: boolean;
+  }[];
   /** What it thinks with now, in a sentence: the account ("ana@acme.com"), else the plan or the key. */
   said: string;
   line: string;
   missed: string[];
   /** "Atende outras pessoas" off after it, as the server put it. */
   onlyOwnerAfter: boolean;
-  /** A sign-in here just brought the account. */
-  added: boolean;
   /** The others of the person's agents still on the account it left, for "Trocar também". */
   team: { id: string; name: string }[];
+  /**
+   * It had no AI, and the new one thinks for its owner's other agents with none yet: "Use it for them too" gives it to them,
+   * as Connect gave one account to all of them.
+   */
+  idle: { id: string; name: string }[];
   /** The account it left, in a sentence. */
   from: string;
 }
 
-/**
- * A sign-in on the agent's computer: a new account of a plan (`choice`), or an account listed here signed in again
- * (`again`) or for this agent too (`also`).
- */
+/** A sign-in on the agent's computer: of an account listed here, again (`again`) or for this agent too (`also`). */
 interface Adding {
-  choice?: PlanChoice;
-  row?: BrainRow;
+  row: BrainRow;
   again?: MachineAccount;
   also?: MachineAccount;
 }
 
-/** "Adicionar conta": the three most used AIs first, the other plans folded under one line, an API key last. */
-const ADD_FIRST: readonly PlanChoice[] = ["claude", "chatgpt", "gemini"];
-const ADD_MORE = PLAN_CHOICES.filter((c) => !ADD_FIRST.includes(c));
-/** The accounts that sign in on their maker's page in the browser (a key's plan takes the key pasted instead). */
-const BROWSER_SIGN_IN: readonly MachineAccountKind[] = [
-  "claude_code",
-  "codex",
-  "antigravity",
-  "cursor",
-  "grok",
-  "devin",
-];
+/** Where "Adicionar IA" opens from here: on its first step, or past it (a maker's sign-in, the API key). */
+type AddAi = Pick<ConnectAiRequest, "start" | "provider" | "spare">;
 
 /**
- * `at`: a screen to open on (a link's): "Mais opções" or "Adicionar conta" past the first one, which "back" leads to;
- * `switch` opens the first one with its account list shown; `model` the first one. One this person can't change opens
- * the first screen.
+ * A link that asks for another AI (`add`, `add:<plan>`, `key`, `key:<provider>`) as "Adicionar IA" opened for that
+ * agent (ADR 0061, addendum of 2026-12-21); null for a screen of "Who thinks".
  */
-export function BrainDialog({
-  onClose,
-  at,
-  onReopen,
-}: {
-  onClose: () => void;
-  at?: BrainScreen;
-  /** Opens it again on `at`: Connect, which it closes for, comes back to it by its Back. */
-  onReopen?: (at?: BrainScreen) => void;
-}) {
+function addAiRequest(agentId: string, link: BrainLink): ConnectAiRequest | null {
+  const { screen, ai } = brainLinkParts(link);
+  const request: ConnectAiRequest = { account: true, agentIds: [agentId] };
+  if (screen === "key") return { ...request, start: "key", ...(ai ? { provider: ai } : {}) };
+  if (screen !== "add") return null;
+  const start = PLAN_CHOICES.find((c) => c === ai);
+  return { ...request, ...(start ? { start } : {}) };
+}
+
+/**
+ * `at`: a screen to open on (a link's): `more`, "Mais opções"; `switch`, the account list shown. A link that asks for
+ * another AI (`add`, `add:<plan>`, `key`, `key:<provider>`: `BrainLink`) opens "Adicionar IA" in this dialog's place.
+ * One this person can't change opens the first screen. `onReopen`: this dialog again, where "Adicionar IA" goes Back to.
+ */
+export function BrainDialog({ onClose, onReopen, at }: { onClose: () => void; onReopen: () => void; at?: BrainLink }) {
   const work = useWork();
+  const { agent, can } = useAgentEdit();
+  const connect = useConnectAi();
+  const hold = usePlanHold();
+  // Past the one dialog: "Mais opções", or `pick`, a way to think only this file's screens can switch to.
+  const [rest, setRest] = useState<{ pick?: string } | null>(at === "more" ? {} : null);
   // Every screen starts from what is saved: the dialog mounts once it is loaded.
   if (!work.brain.data || !work.computer.data) return null;
-  return <BrainFlow view={work.brain.data} onClose={onClose} at={at} onReopen={onReopen} />;
+  const open = (request: ConnectAiRequest) => {
+    onClose();
+    connect?.open(request);
+  };
+  // Whoever may change the agent's AI adds one for it, since a plan serves the whole workspace (ADR 0059 §3, amended
+  // 2026-11-12).
+  const mayAdd = connect !== null && can("brain") && !hold;
+  const asked = mayAdd && at ? addAiRequest(agent.id, at) : null;
+  if (asked) return <AddNow onAdd={() => open(asked)} />;
+  if (!rest)
+    return (
+      <Choice
+        view={work.brain.data}
+        list={at === "switch" && can("brain")}
+        onClose={onClose}
+        onReopen={onReopen}
+        onRest={setRest}
+      />
+    );
+  return (
+    <BrainFlow
+      view={work.brain.data}
+      onClose={onClose}
+      {...(rest.pick ? { pick: rest.pick } : {})}
+      onAdd={mayAdd ? (o) => open({ account: true, agentIds: [agent.id], ...o, onBack: onReopen }) : null}
+    />
+  );
 }
+
+/** A link that asks for another AI: "Adicionar IA" opens at once, in this dialog's place. */
+function AddNow({ onAdd }: { onAdd: () => void }) {
+  const add = useEffectEvent(onAdd);
+  useEffect(() => add(), []);
+  return null;
+}
+
+/**
+ * What the accounts don't list, from the page's own rows: its computer's own sign-ins, a plan that would move it to
+ * another computer. One whose program doesn't run there isn't a way to think at all, so it isn't listed.
+ */
+const extraRows = (rows: readonly BrainRow[], mine: boolean, onPick: (row: BrainRow) => void): AiChoiceExtra[] =>
+  rows
+    .filter((r) => (r.kind === "own" || r.kind === "plan") && !r.off)
+    .map((r) => ({
+      key: r.id,
+      group: mine || r.free ? "yours" : "others",
+      name: r.title,
+      ...(r.about ? { meta: r.about } : {}),
+      // The maker's bare mark, as the accounts' options draw theirs: the row's own is the switch list's 30px tile, which
+      // makes a one-line option taller than the others.
+      mark: <ProviderLogo id={r.kind === "plan" && r.choice !== "key" ? planMark(r.choice) : r.brain} size="xs" />,
+      usage: r.usage,
+      onPick: () => onPick(r),
+    }));
+
+/** The one dialog, with the ways to think only this page knows. */
+function Choice({
+  view,
+  list,
+  onClose,
+  onReopen,
+  onRest,
+}: {
+  view: AgentBrain;
+  list: boolean;
+  onClose: () => void;
+  onReopen: () => void;
+  onRest: (rest: { pick?: string }) => void;
+}) {
+  const { agent } = useAgentEdit();
+  const s = useBrainState(view, NOTHING_ADDED);
+  return (
+    <WhoThinksDialog
+      open
+      onClose={onClose}
+      onReopen={onReopen}
+      onMore={() => onRest({})}
+      agent={agent}
+      list={list}
+      extra={extraRows(s.rows, view.canUsePlans, (r) => onRest({ pick: r.id }))}
+    />
+  );
+}
+const NOTHING_ADDED = { added: [], signingIn: false };
 
 function BrainFlow({
   view,
   onClose,
-  at,
-  onReopen,
+  pick,
+  onAdd,
 }: {
   view: AgentBrain;
   onClose: () => void;
-  at?: BrainScreen;
-  onReopen?: ((at?: BrainScreen) => void) | undefined;
+  /** The row of the one dialog to switch to as this opens, on the first screen; else it opens on "Mais opções". */
+  pick?: string;
+  /** "Adicionar IA" in this dialog's place; null for whoever can't add one for this agent. */
+  onAdd: ((o?: AddAi) => void) | null;
 }) {
   const { t, i18n } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
+  const directory = useDirectory(org.id);
   const api = useApi();
   const toast = useToast();
   const navigate = useNavigate();
@@ -175,39 +267,24 @@ function BrainFlow({
   const work = useWork();
   const update = useUpdateAgent(org.id, agent.id);
   const setTarget = useSetComputerTarget(org.id);
-  const connect = useConnectAi();
   const asks = useWidenAsk(agent);
   const hasOthers = (useAgents(org.id).data ?? []).some((a) => a.id !== agent.id);
-  const aiState = useAiStatus(org.id).data?.agents.find((a) => a.agentId === agent.id);
+  const status = useAiStatus(org.id).data;
+  const aiState = status?.agents.find((a) => a.agentId === agent.id);
   // Accounts a sign-in here just brought, before the next fetch has them.
   const [added, setAdded] = useState<MachineAccount[]>([]);
   const [signingIn, setSigningIn] = useState(false);
   const s = useBrainState(view, { added, signingIn });
 
-  // ── adding an account ──
-  // A plan signs in on the agent's computer by its owner (or whoever connected that computer, ADR 0059 §1); a key is
-  // the workspace's, which only who manages keys adds. Anything else goes through Connect, which says what is missing.
+  // An account signs in again on the agent's computer, where this person adds accounts (ADR 0059 §1).
   const signs = view.canManageAccounts && !s.hold && view.computer !== null && view.accountsSupported;
-  const plansAdd = view.canUsePlans && !s.hold && (!!connect || signs);
-  const keysAdd = canDo(org, "manage_credentials") && !s.hold && !!connect;
-  const mayAdd = can("brain") && (plansAdd || keysAdd);
-  const signsHere = (c: PlanChoice) =>
-    signs &&
-    (isPlanId(c)
-      ? s.homeOf(c)?.machineId === work.machineId
-      : view.options.some((o) => o.kind === kindOf(c) && o.available));
-  /** The viewer's accounts of a plan on the agent's computer. */
-  const mineOf = (c: PlanChoice) => s.listed.filter((a) => a.mine && planOfAccount(a) === c);
 
   // The way through the screens: back pops one, a save lands on the first again.
-  const [trail, setTrail] = useState<Screen[]>(() =>
-    at === "more" ? ["glance", "more"] : at === "add" && mayAdd ? ["glance", "add"] : ["glance"],
-  );
+  const [trail, setTrail] = useState<Screen[]>(pick ? ["glance"] : ["glance", "more"]);
   const screen: Screen = trail[trail.length - 1] ?? "glance";
   const [dir, setDir] = useState<"fwd" | "back">("fwd");
   const choice = useAiChoice(org.id, { kind: "agent", agentId: agent.id });
   const [adding, setAdding] = useState<Adding>();
-  const [othersOpen, setOthersOpen] = useState(false);
   const [arrived, setArrived] = useState<MachineAccount | null>(null);
   const [more, setMore] = useState<Advanced | null>(null);
   const [fold, setFold] = useState<"effort" | "speed" | "context" | null>(null);
@@ -232,12 +309,6 @@ function BrainFlow({
     setTrail(["glance"]);
   };
 
-  // A link to the account list opens it once, on the first screen's first showing.
-  const listAsked = useRef(at === "switch" && can("brain"));
-  useEffect(() => {
-    if (screen !== "glance") listAsked.current = false;
-  }, [screen]);
-
   // Opening it is looking at the plans: their usage is looked up again (it comes back as `machine.updated`).
   useEffect(() => {
     void api.machines.refreshAccountUsage(org.id).catch(() => undefined);
@@ -257,7 +328,7 @@ function BrainFlow({
   const glide = useGlide<HTMLDivElement>(`${screen}:${trail.length}`);
 
   const failed = (e: unknown) => {
-    toast.show(keyRefusal(t, e)?.text ?? t("agentPage.work.failed"), "error");
+    toast.show(keyRefusal(t, e)?.text ?? saveErrorText(t, e), "error");
     refresh();
   };
 
@@ -303,8 +374,9 @@ function BrainFlow({
    * This agent alone onto `row`: the note under the account says so, with "Desfazer", and offers the others of the
    * person's agents still on the account it left (when the new one thinks for all of them).
    */
-  const switchTo = async (row: BrainRow, fresh = false) => {
+  const switchTo = async (row: BrainRow) => {
     const team = s.takesTeam(row) ? s.team.map((a) => ({ id: a.id, name: a.name })) : [];
+    const idle = idleFor(row);
     const from = s.currentAccount ? accountInLine(t, s.currentAccount) : (s.currentRow?.title ?? "");
     setBusy(true);
     try {
@@ -349,8 +421,8 @@ function BrainFlow({
         line,
         missed: [],
         onlyOwnerAfter: result?.onlyOwner ?? view.onlyOwner,
-        added: fresh,
         team,
+        idle,
         from,
       });
       home();
@@ -368,7 +440,7 @@ function BrainFlow({
                 run: () =>
                   void api.agents.setBrain(org.id, agent.id, { onlyOwner: false }).then(
                     () => refresh(),
-                    () => toast.show(t("agentPage.work.failed"), "error"),
+                    (e: unknown) => toast.show(saveErrorText(t, e), "error"),
                   ),
               },
         );
@@ -381,9 +453,36 @@ function BrainFlow({
   };
 
   /** "Trocar também": the others left on the old account onto the new one, each by the server's own rules. */
-  const switchTeam = async () => {
-    if (!switched || switched.team.length === 0) return;
-    const { row, team } = switched;
+  /**
+   * Its owner's other agents with no AI yet, when this one had none (the first screen said so) and `row` thinks for
+   * them too: a key, the computer's own sign-in or an account shared with all of them. Only the ones this person may
+   * change, never the right hand; for a key, only the ones with no key of their own.
+   */
+  const idleFor = (row: BrainRow) => {
+    const serves =
+      row.kind === "key"
+        ? row.keyId !== undefined && row.keyId !== DEFAULT_KEY
+        : row.kind === "own" || (row.kind === "account" && row.account?.shared === true && row.act === "use");
+    if (!empty || !serves || !agent.ownerUserId) return [];
+    const roles = directory.rolesOf(me.user.id);
+    return directory.agents
+      .filter(
+        (a) =>
+          a.id !== agent.id &&
+          a.ownerUserId === agent.ownerUserId &&
+          !isRightHand(a) &&
+          aiStateOf(status, a.id) === "no_ai" &&
+          (row.kind !== "key" || !a.hasCredential) &&
+          (managesAgent(a) || ownsAgentAs(a, me.user.id, roles)),
+      )
+      .map((a) => ({ id: a.id, name: a.name }));
+  };
+
+  /** "Switch them too" (`team`) or "Use it for them too" (`idle`): those agents onto the row this one just took. */
+  const takeAlong = async (which: "team" | "idle") => {
+    if (!switched || switched[which].length === 0) return;
+    const { row } = switched;
+    const team = switched[which];
     setBusy(true);
     try {
       // What each had, read before anything changes ("Desfazer" puts it back).
@@ -400,18 +499,30 @@ function BrainFlow({
       for (const [i, a] of team.entries()) {
         const was = theirs[i];
         // One the server refuses keeps what it had, said by name.
-        const ok =
-          was &&
-          (await api.agents
-            .setBrain(org.id, a.id, {
+        const keyId = row.kind === "key" && row.keyId !== DEFAULT_KEY ? row.keyId : undefined;
+        const onto = async () => {
+          if (!keyId) {
+            await api.agents.setBrain(org.id, a.id, {
               brain: row.brain,
               account: row.kind === "account" ? (row.account?.id ?? null) : null,
-            })
-            .then(
-              () => true,
-              () => false,
-            ));
-        if (ok && was) others.push(was);
+            });
+            return;
+          }
+          // A key: it thinks with models, on that key, with a model the key runs.
+          if (was?.brain !== "model") await api.agents.setBrain(org.id, a.id, { brain: "model" });
+          const cred = s.credentials.find((c) => c.id === keyId);
+          await api.agents.update(org.id, a.id, {
+            credentialId: keyId,
+            ...(cred ? modelOnKey(cred, directory.agentById.get(a.id)?.model, s.models) : {}),
+          });
+        };
+        const ok =
+          was &&
+          (await onto().then(
+            () => true,
+            () => false,
+          ));
+        if (ok && was) others.push(keyId ? { ...was, keyGiven: true } : was);
         else missed.push(a.name);
       }
       refresh(team.map((a) => a.id));
@@ -420,7 +531,7 @@ function BrainFlow({
         ...switched,
         others,
         missed,
-        team: [],
+        [which]: [],
         line:
           names.length > 1
             ? t("connectAi.doneAll", { names: namesText(t, names, 2), label: switched.said })
@@ -454,10 +565,12 @@ function BrainFlow({
             ? { brain: "model", ...share }
             : { brain: b.brain, account: b.account, model: b.model, ...share },
         );
-      for (const o of others)
+      for (const o of others) {
+        if (o.keyGiven) await api.agents.update(org.id, o.id, { credentialId: null }).catch(() => undefined);
         await api.agents
           .setBrain(org.id, o.id, { brain: o.brain, account: o.account, model: o.model })
           .catch(() => undefined);
+      }
       refresh(others.map((o) => o.id));
       setSwitched(null);
       toast.show(t("agentPage.work.brain.v2.undone"));
@@ -516,35 +629,20 @@ function BrainFlow({
     if (match) confirm(match);
   };
 
-  /** Connect on one AI's steps, for what can't sign in here and for a key: its Back opens "Adicionar conta" again. */
-  const connectOn = (start: AiChoice) => {
-    if (!connect) return;
-    onClose();
-    connect.open({ agentId: agent.id, chat: true, start, ...(onReopen ? { onBack: () => onReopen("add") } : {}) });
-  };
-  const addPlan = (c: PlanChoice) => {
-    if (!signsHere(c)) return connectOn(c);
-    setAdding({ choice: c });
-    go("signin");
-  };
-  // What the accounts don't list, from "Quem pensa"'s own rows: its computer's own sign-ins, a plan that would move it to
-  // another computer. Drawn in the same list, each picked the way a switch goes here; one whose program doesn't run
-  // there isn't a way to think at all, so it isn't listed.
-  const extra: AiChoiceExtra[] = s.rows
-    .filter((r) => (r.kind === "own" || r.kind === "plan") && !r.off)
-    .map((r) => ({
-      key: r.id,
-      group: view.canUsePlans || r.free ? "yours" : "others",
-      name: r.title,
-      ...(r.about ? { meta: r.about } : {}),
-      mark: r.mark,
-      usage: r.usage,
-      onPick: () => confirm(r),
-    }));
+  const extra = extraRows(s.rows, view.canUsePlans, confirm);
+  const pickAsked = useEffectEvent(() => {
+    const row = s.rows.find((r) => r.id === pick);
+    if (row) confirm(row);
+  });
+  useEffect(() => pickAsked(), []);
   /** "Gerenciar contas": every account in Settings (Contas de IA). */
   const manage = () => {
     onClose();
-    void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "usage" } });
+    void navigate({
+      to: "/org/$orgId/settings/$section",
+      params: { orgId: org.id, section: "usage" },
+      search: { tab: "accounts" },
+    });
   };
 
   // What a chosen model needs from its plan's account, with where to give it.
@@ -677,9 +775,6 @@ function BrainFlow({
     (installableCli(view.brain) || cliCommandWayOut(t, view.brain, offOn, missingReason, offOn.name))
       ? { kind: view.brain, reason: missingReason, machine: offOn }
       : null;
-  const pairer = work.machines.data?.find((x) => x.id === view.computer?.machineId)?.pairedBy?.name.split(" ")[0];
-  // On someone else's computer only whoever connected it adds a sign-in: "Adicionar conta" says so over the AIs.
-  const lockedHere = view.canUsePlans && !view.canManageAccounts && view.computer !== null;
   // No AI to think with at all (nothing signed in, no key): the first screen offers to add one.
   const empty =
     !switched &&
@@ -692,46 +787,90 @@ function BrainFlow({
   const asleep = atLimit || signedOut || empty;
   const day = useDawn(!asleep);
   const acc = adding?.again ?? adding?.also;
-  const addPlanOf = adding?.choice ?? (adding?.row && adding.row.choice !== "key" ? adding.row.choice : undefined);
-  const addKind: MachineAccountKind = acc?.kind ?? (addPlanOf ? kindOf(addPlanOf) : "claude_code");
-  const addCoding = addPlanOf && isPlanId(addPlanOf) ? addPlanOf : undefined;
+  const signPlan = adding && adding.row.choice !== "key" ? adding.row.choice : undefined;
+  const signKind: MachineAccountKind = acc?.kind ?? "claude_code";
+  const signCoding = signPlan && isPlanId(signPlan) ? signPlan : undefined;
   // Whose page the sign-in is on: Gemini's is Google's.
-  const brand = addKind === "antigravity" ? "Google" : t(`aiAccounts.connect.${addKind}`);
-  // The sky's mark: the AI it thinks with, the one signing in, or an empty place while one is being chosen.
+  const brand = signKind === "antigravity" ? "Google" : t(`aiAccounts.connect.${signKind}`);
+  // The sky's mark: the AI it thinks with, the one signing in, or an empty place while it has none.
   const markOf: AiChoice | "slot" | undefined =
-    screen === "add" || (screen === "glance" && empty)
-      ? "slot"
-      : screen === "signin"
-        ? addPlanOf
-        : (switched?.row.choice ?? s.savedCard);
+    screen === "signin" ? signPlan : screen === "glance" && empty ? "slot" : (switched?.row.choice ?? s.savedCard);
   const title =
     screen === "more"
       ? t("agentPage.work.brain.v2.moreTitle", g)
       : screen === "computer"
         ? t("agentPage.work.computer.title", g)
-        : screen === "add"
-          ? t("agentPage.work.brain.add.pickTitle")
-          : screen === "signin"
-            ? adding?.again
-              ? addCoding
-                ? t("aiAccounts.page.newKey")
-                : t("agentPage.work.brain.add.againTitle", { brand })
-              : addCoding
-                ? t("agentPage.work.brain.add.titlePlan", { plan: planLabel(t, addCoding) })
-                : t(`agentPage.work.brain.add.title.${addKind}`)
-            : t("agentPage.work.brain.v2.title", g);
+        : screen === "signin"
+          ? adding?.again
+            ? signCoding
+              ? t("aiAccounts.page.newKey")
+              : t("agentPage.work.brain.add.againTitle", { brand })
+            : signCoding
+              ? t("agentPage.work.brain.add.titlePlan", { plan: planLabel(t, signCoding) })
+              : t(`agentPage.work.brain.add.title.${signKind}`)
+          : t("agentPage.work.brain.v2.title", g);
+
+  /**
+   * What its runs do at its plan's limit (ADR 0041 §6), while that plan can think for it: the accounts they go on with,
+   * or that it waits, with a way out where nothing else would take its runs: its computer's own sign-in first, where
+   * that can think for it, else one more account of its AI. A plan whose runs never move on says only that it waits,
+   * once at its limit.
+   */
+  const limitNote = (): ReactNode => {
+    if (empty || signedOut || s.savedCard === "key" || (s.next === null && !s.limitedNow)) return null;
+    const next = s.next ?? [];
+    const alone = s.limitedNow
+      ? !s.goesOnWith && s.offers.length === 0
+      : s.next !== null && next.length === 0 && view.accountPinned !== true;
+    const ownFirst = alone && can("brain") ? s.ownFirst : undefined;
+    // At its limit the new account takes its runs now; before it, one more stays as backup, next in its order.
+    const add = alone && signs && !ownFirst ? onAdd : null;
+    const text = s.goesOnWith
+      ? t("agentPage.work.brain.limit.now", { account: accountInLine(t, s.goesOnWith) })
+      : s.limitedNow
+        ? [
+            t("agentPage.work.brain.limit.waitsNow"),
+            s.offers.length > 0 ? t("agentPage.work.brain.v2.limitHelp", g) : "",
+          ]
+            .filter(Boolean)
+            .join(" ")
+        : limitOrderText(t, next);
+    const choice = s.savedCard;
+    return (
+      <SettingNote icon={s.goesOnWith || (!s.limitedNow && next.length > 0) ? "layers" : "clock"} live>
+        {text}
+        {ownFirst && (
+          <>
+            {" "}
+            <Button variant="link" disabled={busy} onClick={() => confirm(ownFirst)}>
+              {t("agentPage.work.brain.limit.ownFirst")}
+            </Button>
+          </>
+        )}
+        {add && (
+          <>
+            {" "}
+            <Button
+              variant="link"
+              disabled={busy}
+              onClick={() => add({ start: choice, ...(s.limitedNow ? {} : { spare: true }) })}
+            >
+              {t("usageCard.addAccount")}
+            </Button>
+          </>
+        )}
+      </SettingNote>
+    );
+  };
 
   /** What the account in use and the last change say, under the account. */
   const accountNotes = (): ReactNode => {
-    const until = s.usage ? planState(s.usage).until : null;
     const inUse = s.currentAccount ? accountInLine(t, s.currentAccount) : (s.currentRow?.title ?? "");
     return (
       <>
         {switched && (
           <SettingNote icon="check" live>
-            {switched.added && switched.others.length === 0
-              ? t("agentPage.work.brain.v2.added", { ...g, account: switched.said })
-              : switched.line}
+            {switched.line}
             {/* "e-mail" whole: the line never breaks at its hyphen. */}
             {switched.row.lends && ` ${heldWhole(t("connectAi.chat.told", { name: switched.row.ownerName ?? "" }))}`}{" "}
             <Button variant="link" disabled={busy} onClick={() => void undo()}>
@@ -758,8 +897,23 @@ function BrainFlow({
               ),
               account: switched.from,
             })}{" "}
-            <Button variant="link" disabled={busy} onClick={() => void switchTeam()}>
+            <Button variant="link" disabled={busy} onClick={() => void takeAlong("team")}>
               {t("agentPage.work.brain.v2.alsoSwitch")}
+            </Button>
+          </SettingNote>
+        )}
+        {switched && switched.idle.length > 0 && (
+          <SettingNote icon="layers" live>
+            {t("agentPage.work.brain.v2.idleToo", {
+              count: switched.idle.length,
+              names: namesText(
+                t,
+                switched.idle.map((a) => a.name),
+                2,
+              ),
+            })}{" "}
+            <Button variant="link" disabled={busy} onClick={() => void takeAlong("idle")}>
+              {t("agentPage.work.brain.v2.idleUse")}
             </Button>
           </SettingNote>
         )}
@@ -774,14 +928,7 @@ function BrainFlow({
             {t("agentPage.work.brain.v2.signedOut", { ...g, account: inUse, brand: planLabel(t, s.savedCard) })}
           </SettingNote>
         )}
-        {atLimit && (
-          <SettingNote icon="clock">
-            {until
-              ? t("agentPage.work.brain.v2.limitBack", { account: inUse, when: usageWhen(t, i18n.language, until) })
-              : t("agentPage.work.brain.v2.limitSoon", { account: inUse })}
-            {s.offers.length > 0 ? `. ${t("agentPage.work.brain.v2.limitHelp", g)}` : "."}
-          </SettingNote>
-        )}
+        {limitNote()}
         {s.kind !== "model" && !view.canUsePlans && ownerFirst && (
           <SettingNote icon="info">{t("agentPage.work.brain.accountWho", { ...g, owner: ownerFirst })}</SettingNote>
         )}
@@ -816,10 +963,9 @@ function BrainFlow({
             parts={["account"]}
             onAccount={pickAccount}
             extra={extra}
-            {...(mayAdd ? { onAdd: () => go("add") } : {})}
+            {...(onAdd ? { onAdd: () => onAdd() } : {})}
             {...(signs ? { onAgain: againFrom } : {})}
             onManage={manage}
-            open={listAsked.current}
             disabled={busy || !can("brain")}
           />
           {accountNotes()}
@@ -852,72 +998,8 @@ function BrainFlow({
           {s.kind === "model" && !can("model") && <SettingNote icon="lock">{adminsOnly}</SettingNote>}
         </>
       );
-    if (screen === "add") {
-      const line = (c: PlanChoice, inner = false) => {
-        const n = mineOf(c).length;
-        return (
-          <BrainLine
-            key={c}
-            label={planLabel(t, c)}
-            mark={<ProviderLogo id={planMark(c)} size="xs" />}
-            inner={inner}
-            value={n > 0 ? t("agentPage.work.brain.add.have", { count: n }) : undefined}
-            disabled={busy || (!signsHere(c) && !connect)}
-            onOpen={() => addPlan(c)}
-          />
-        );
-      };
-      return (
-        <>
-          {plansAdd && lockedHere && (
-            <SettingNote icon="lock">
-              {t("connectAi.accountsLocked", { name: pairer ?? "", computer: s.computerName })}
-            </SettingNote>
-          )}
-          <div className="bd-lines bd-lines--add">
-            {plansAdd && ADD_FIRST.map((c) => line(c))}
-            {plansAdd && (
-              <BrainLine
-                label={t("agentPage.work.brain.add.others")}
-                mark={<Icon name="grid" size={16} />}
-                value={
-                  othersOpen
-                    ? undefined
-                    : namesText(
-                        t,
-                        ADD_MORE.map((c) => planLabel(t, c)),
-                        2,
-                      )
-                }
-                folds
-                open={othersOpen}
-                controls="bd-add-more"
-                onOpen={() => setOthersOpen(!othersOpen)}
-              />
-            )}
-            {plansAdd && (
-              <div id="bd-add-more" className="bd-lines__group">
-                {othersOpen && ADD_MORE.map((c) => line(c, true))}
-              </div>
-            )}
-            {keysAdd && (
-              <BrainLine
-                label={t("agentPage.work.brain.add.key")}
-                mark={<Icon name="key" size={16} />}
-                value={t("agentPage.work.brain.add.keyLine")}
-                opensDialog
-                disabled={busy}
-                onOpen={() => connectOn("key")}
-              />
-            )}
-          </div>
-        </>
-      );
-    }
-    if (screen === "signin" && adding && view.computer) {
-      const provider = addCoding ?? (acc ? signInProviderOf(acc.provider) : undefined);
-      // Another account of a plan the person already signed in here: the browser would sign in as that one again.
-      const have = acc || !addPlanOf || addCoding ? [] : mineOf(addPlanOf);
+    if (screen === "signin" && adding && acc && view.computer) {
+      const provider = signCoding ?? signInProviderOf(acc.provider);
       const signedIn = (a: MachineAccount) => {
         setAdded((list) => [...list.filter((x) => x.id !== a.id), a]);
         // The account in use signed in again: nothing to switch, it thinks again.
@@ -928,59 +1010,34 @@ function BrainFlow({
           home();
           return;
         }
-        const base: Omit<BrainRow, "id" | "kind" | "choice" | "brain" | "act" | "current"> = adding.row ?? {
-          title: accountInLine(t, a),
-          whose: t("connectAi.chat.yours"),
-          group: { key: "mine", label: t("connectAi.chat.mine") },
-          mark: <ProviderLogo id={a.provider ?? a.kind} size="xs" />,
-          usage: a.usage ?? null,
-          lends: false,
+        void switchTo({
+          ...adding.row,
+          id: `account:${a.id}`,
+          kind: "account",
+          choice: planOfAccount(a),
+          brain: a.kind,
+          account: a,
+          act: "use",
+          current: false,
           moves: null,
-        };
-        void switchTo(
-          {
-            ...base,
-            id: `account:${a.id}`,
-            kind: "account",
-            choice: planOfAccount(a),
-            brain: a.kind,
-            account: a,
-            act: "use",
-            current: false,
-            moves: null,
-          },
-          !adding.again && !adding.also,
-        );
+        });
       };
       return (
         <div className="arrival-main__steps">
-          {have.length > 0 && BROWSER_SIGN_IN.includes(addKind) && (
-            <SettingNote icon="info">
-              {t("agentPage.work.brain.add.haveNote", {
-                accounts: namesText(
-                  t,
-                  have.map((a) => accountInLine(t, a)),
-                  2,
-                ),
-                brand,
-              })}
-            </SettingNote>
-          )}
-          {adding.again && !addCoding && (
+          {adding.again && !signCoding && (
             <SettingNote icon="info">
               {t("agentPage.work.brain.add.againNote", { ...g, account: accountInLine(t, adding.again) })}
             </SettingNote>
           )}
           <AddAccount
-            key={acc?.id ?? addPlanOf}
+            key={acc.id}
             machineId={view.computer.machineId}
-            kind={addKind}
+            kind={signKind}
             computer={s.computerName}
             again={adding.again?.id}
             fresh
             {...(provider ? { provider } : {})}
-            email={acc?.email}
-            local={view.ownSignIn}
+            email={acc.email}
             onAdded={signedIn}
             onUse={signedIn}
             onSigningIn={setSigningIn}
@@ -1070,25 +1127,13 @@ function BrainFlow({
 
   /** A row in a button or a sentence: an unnamed account by its maker ("Usar Claude"), else its title. */
   const rowSaid = (r: BrainRow) => (r.account ? accountInLine(t, r.account) : r.title);
-  /** The footer, always the same: a quiet note at its start, the main action at its end. */
-  const footer = (o: { note?: ReactNode; icon?: IconName; second?: ReactNode; main?: ReactNode }) => {
-    const note = o.note ? (
-      <span className="ac-iconline">
-        <Icon name={o.icon ?? "info"} />
-        <span>{o.note}</span>
-      </span>
-    ) : null;
-    return (
-      <DialogFooter
-        key={screen}
-        className={cx("bd-foot", note && o.second && o.main ? "bd-foot--two" : null)}
-        {...(note ? { note } : {})}
-      >
-        {o.second}
-        {o.main}
-      </DialogFooter>
-    );
-  };
+  /** The footer, always the same: the main action at its end. */
+  const footer = (o: { second?: ReactNode; main?: ReactNode }) => (
+    <DialogFooter key={screen} className="bd-foot">
+      {o.second}
+      {o.main}
+    </DialogFooter>
+  );
   const cancel = (
     <Button variant="ghost" disabled={busy} onClick={back}>
       {t("common.cancel")}
@@ -1108,7 +1153,6 @@ function BrainFlow({
       // At its limit, its owner's account with the most room, one click away.
       const best = atLimit && can("brain") ? s.offers[0] : undefined;
       return footer({
-        note: t("agentPage.work.brain.v2.only", g),
         main: signIn ? (
           <Button
             variant="primary"
@@ -1119,9 +1163,9 @@ function BrainFlow({
           >
             {t(isPlanId(s.savedCard) ? "aiAccounts.page.newKey" : "agentPage.work.brain.signInAgain")}
           </Button>
-        ) : empty && mayAdd ? (
-          <Button variant="primary" onClick={() => go("add")}>
-            {t("aiHub.choice.add")}
+        ) : empty && onAdd ? (
+          <Button variant="primary" onClick={() => onAdd()}>
+            {t("aiFlow.title")}
           </Button>
         ) : best ? (
           <Button variant="primary" disabled={busy} loading={busy} onClick={() => confirm(best)}>
@@ -1132,16 +1176,7 @@ function BrainFlow({
         ),
       });
     }
-    if (screen === "add") return footer({ icon: "lock", note: t("agentPage.work.brain.add.pickFoot"), main: cancel });
-    if (screen === "signin")
-      return footer({
-        icon: "lock",
-        note:
-          addCoding || addKind === "opencode"
-            ? t("agentPage.work.brain.add.footKey", { computer: s.computerName })
-            : t("agentPage.work.brain.add.footSignIn", { brand }),
-        main: cancel,
-      });
+    if (screen === "signin") return footer({ main: cancel });
     if (screen === "more") {
       const now: Advanced = {
         effort: m.effort,
@@ -1197,7 +1232,6 @@ function BrainFlow({
       onOpenChange={(o) => !o && onClose()}
       title={title}
       closeLabel={t("common.close")}
-      width={520}
       bare
       className="arrival arrival-chat bd"
     >
@@ -1235,15 +1269,7 @@ function BrainFlow({
             </>
           )}
         </TeamScene>
-        <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
-          icon="close"
-          className="arrival-hero__close"
-          aria-label={t("common.close")}
-          onClick={onClose}
-        />
+        <CloseButton glass className="arrival-hero__close" onClick={onClose} />
       </div>
       <div className="bd-glide" ref={glide}>
         {/* The screen takes the focus as it comes: named by its title, so a screen reader says where it is (the drawn

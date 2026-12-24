@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
@@ -274,6 +274,8 @@ test("a background command answers at once, keeps its output, and says when it e
     await call("Bash", { command: "sleep 0.2; echo ready; exit 4", run_in_background: true, description: "Start it" }),
   );
   expect(started).toMatch(/^Command running in background with ID: b[0-9a-f]+\. Output is being written to: /);
+  // Its end is heard only while the turn goes on, and it is told so.
+  expect(started).toEndWith("if its result matters, wait for it with TaskOutput before you reply.");
   const id = idIn(started);
   await waitFor(() => notices.length === 1);
   expect(notices[0]).toMatchObject({ shellId: id, status: "running", summary: "Start it" });
@@ -1286,11 +1288,6 @@ test("a delegated call runs here, a server tool still goes to the server, and a 
   expect((await running)?.id).toBe(9);
 });
 
-test("a cancel without a delegated session stays a notification nobody answers", async () => {
-  const none: ToolCaller = async () => ({ ok: true, text: "" });
-  expect(await handleMcpMessage(rpc("notifications/cancelled", { requestId: 1 }, null), none)).toBeNull();
-});
-
 test("the CLI's MCP config names the relay only for a delegated CLI", () => {
   const config = (relay?: boolean) =>
     claudeMcpConfig({
@@ -1389,11 +1386,17 @@ test("a relay needs the right token and a delegated task", async () => {
     ["proc-0002", "bridge-token"],
     ["proc-0003", "bridge-token"],
   ] as const) {
-    const relay = relayTo(bridge.socketPath, id, token);
-    relay.send(rpc("tools/list", {}, 1));
-    await waitFor(() => relay.seen.length === 1);
-    expect(relay.seen[0]).toEqual({ ok: false, error: "Not allowed: this task has no agentes tools." });
-    expect(await relay.done).toBe(0);
+    // Refused: said on stderr and the relay fails, so the CLI never reads the refusal as an MCP answer.
+    const stderr = spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const relay = relayTo(bridge.socketPath, id, token);
+      relay.send(rpc("tools/list", {}, 1));
+      expect(await relay.done).toBe(1);
+      expect(relay.seen).toEqual([]);
+      expect(String(stderr.mock.calls[0]?.[0])).toContain("Not allowed: this task has no agentes tools.");
+    } finally {
+      stderr.mockRestore();
+    }
   }
 });
 
@@ -1490,6 +1493,10 @@ test("a bridge entry carries the tools, relays for its run, and rests between tu
   expect(idle).toMatchObject({ running: false, idle: true });
   expect(idle.runId).toBeUndefined();
   expect(idle.serverToken).toBeUndefined();
+  // The agent's last list covers a slow server for its turns, never for a background task.
+  expect(running.agentId).toBe(AGENT.id);
+  expect(idle.agentId).toBe(AGENT.id);
+  expect(delegatedTask({ ...bridge, task: "mission" }, tools, where).agentId).toBeUndefined();
 });
 
 test("the worker link hears root's frames and says its own", async () => {

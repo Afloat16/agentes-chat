@@ -631,7 +631,7 @@ describe("the broker", () => {
     expect(terminal.viewer.closed?.code).toBe(STREAM_CLOSE.badRequest);
   });
 
-  test("caps: 4 viewers per desktop, 3 terminals per agent and 10 per computer; closeWhere and stop", async () => {
+  test("caps: 50 viewers per desktop, 3 terminals per agent and 10 per computer; closeWhere and stop", async () => {
     f = await setup();
     const machine = await paired();
     const { broker } = brokerFor(machine);
@@ -642,7 +642,7 @@ describe("the broker", () => {
       return { viewer, stream };
     };
     const watchers = [];
-    for (let i = 0; i < 3; i++) watchers.push(await open(WATCH));
+    for (let i = 0; i < 49; i++) watchers.push(await open(WATCH));
     const bia = await open(WATCH, f.agent.id, "bia");
     expect([...watchers, bia].every((w) => w.viewer.closed === null)).toBe(true);
     expect((await open(WATCH)).viewer.closed?.code).toBe(STREAM_CLOSE.tooMany);
@@ -652,7 +652,7 @@ describe("the broker", () => {
     expect(broker.closeWhere(others, STREAM_CLOSE.hidden)).toBe(1);
     expect(bia.viewer.closed?.code).toBe(STREAM_CLOSE.hidden);
     expect((await open(WATCH)).viewer.closed).toBeNull();
-    expect(broker.count(f.agent.id, "desktop")).toBe(4);
+    expect(broker.count(f.agent.id, "desktop")).toBe(50);
 
     for (let i = 0; i < 3; i++) expect((await open(TERMINAL)).viewer.closed).toBeNull();
     expect((await open(TERMINAL)).viewer.closed?.code).toBe(STREAM_CLOSE.tooMany);
@@ -663,7 +663,7 @@ describe("the broker", () => {
     expect((await open(TERMINAL, "d")).viewer.closed?.code).toBe(STREAM_CLOSE.tooMany);
 
     broker.stop();
-    expect(watchers.map((w) => w.viewer.closed?.code)).toEqual([1001, 1001, 1001]);
+    expect(watchers.map((w) => w.viewer.closed?.code)).toEqual(Array(49).fill(1001));
     expect(broker.count(f.agent.id, "desktop")).toBe(0);
   });
 });
@@ -701,6 +701,7 @@ describe("a phone's screen", () => {
       mode: "control",
       phoneId,
       phone,
+      start: true,
     });
     const runner = runners[0] as (typeof runners)[number];
     await broker.fromRunner(runner.link, new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
@@ -727,6 +728,41 @@ describe("a phone's screen", () => {
     expect(other.viewer.closed?.code).toBe(STREAM_CLOSE.badRequest);
   });
 
+  test("control waits a start's time for the phone's driver (an iPhone's test helper starting); watching, an open's", async () => {
+    f = await setup();
+    const machine = await paired();
+    const { broker } = brokerFor(machine, {
+      limits: { openTimeoutMs: 60, startTimeoutMs: 2_000 },
+      authorize: async () => ({ machineId: machine.machineId }),
+      // The first picture comes well after an open's own wait.
+      reply: async (request) => {
+        if (request.op !== "stream.open") throw new Error(`unexpected ${request.op}`);
+        await Bun.sleep(200);
+        const link = broker.accept(fakeSocket().socket);
+        const hello = { type: "stream.hello", token: machine.token, streamId: request.streamId };
+        await broker.fromRunner(link, JSON.stringify(hello));
+        return { opened: true };
+      },
+    });
+    const phoneId = crypto.randomUUID();
+    const open = (mode: "watch" | "control") => {
+      const viewer = fakeSocket();
+      const stream = broker.open(viewer.socket, {
+        userId: f.owner.id,
+        orgId: f.org.id,
+        agentId: "",
+        request: { kind: "phone", mode, phoneId },
+      });
+      return { viewer, stream };
+    };
+    const control = open("control");
+    await until(() => control.stream.runner !== null, "the data socket");
+    expect(control.viewer.closed).toBeNull();
+    const watch = open("watch");
+    await until(() => watch.viewer.closed !== null, "the timeout");
+    expect(watch.viewer.closed).toEqual({ code: STREAM_CLOSE.late, reason: "timeout" });
+  });
+
   test("at most 4 people watch one phone", async () => {
     f = await setup();
     const machine = await paired();
@@ -748,7 +784,7 @@ describe("a phone's screen", () => {
 });
 
 describe("a browser card's view of the screen (ADR 0058 §7)", () => {
-  test("never starts the desktop, holds 3 of its 4 places, yields to a full viewer and never changes mode", async () => {
+  test("never starts the desktop, leaves one place, yields to a full viewer and never changes mode", async () => {
     f = await setup();
     const machine = await paired();
     let off = true;
@@ -759,6 +795,7 @@ describe("a browser card's view of the screen (ADR 0058 §7)", () => {
         agent: { id: input.agentId, handle: "dev" },
         switches: true,
       }),
+      limits: { viewersPerDesktop: 4 },
       reply: async (request) => {
         if (request.op !== "stream.open") throw new Error(`unexpected ${request.op}`);
         if (off && request.start !== true) {
@@ -826,6 +863,128 @@ describe("a browser card's view of the screen (ADR 0058 §7)", () => {
     expect(requests.slice(before).map((r) => r.op)).toEqual(["stream.open", "stream.open"]);
     expect(requests.at(-1)).toMatchObject({ start: true });
     expect(broker.count(f.agent.id, "desktop")).toBe(4);
+  });
+
+  test("a computer that takes fewer viewers than the server refuses the screen itself: a card gives its place there too", async () => {
+    f = await setup();
+    const machine = await paired();
+    let full = false;
+    const { broker, requests } = brokerFor(machine, {
+      reply: async (request) => {
+        if (request.op !== "stream.open") throw new Error(`unexpected ${request.op}`);
+        if (full) {
+          full = false;
+          throw new MachineRequestError("too_many_streams", "Too many");
+        }
+        const link = broker.accept(fakeSocket().socket);
+        const hello = { type: "stream.hello", token: machine.token, streamId: request.streamId };
+        await broker.fromRunner(link, JSON.stringify(hello));
+        return { opened: true };
+      },
+    });
+    const open = async (what: StreamInput) => {
+      const viewer = fakeSocket();
+      const stream = broker.open(viewer.socket, what);
+      await until(() => stream.runner !== null || viewer.closed !== null, "the stream");
+      return viewer;
+    };
+    const card = { ...input(WATCH), preview: true };
+    const cards = [await open(card), await open(card)];
+    full = true;
+    expect((await open(input(CONTROL))).closed).toBeNull();
+    expect(cards.map((c) => c.closed?.reason ?? null)).toEqual(["preview_yield", null]);
+    // A card takes nobody's place, and with no card left the computer's word stands.
+    full = true;
+    expect((await open(card)).closed?.reason).toBe("too_many_streams");
+    broker.closeWhere((s) => s.preview === true, STREAM_CLOSE.normal);
+    full = true;
+    const before = requests.length;
+    expect((await open(input(WATCH))).closed?.reason).toBe("too_many_streams");
+    expect(requests).toHaveLength(before + 1);
+  });
+});
+
+describe("a screen watched through a call alone (ADR 0298)", () => {
+  const brokerOf = (machine: Paired, options: Parameters<typeof brokerFor>[1] = {}) => {
+    const made = brokerFor(machine, {
+      // "caller…" have no right of their own to that computer.
+      authorize: async (input) => ({
+        machineId: machine.machineId,
+        agent: { id: input.agentId, handle: "dev" },
+        saysStarting: true,
+        ...(input.userId.startsWith("caller") ? { viaCall: "call-1" } : {}),
+      }),
+      ...options,
+    });
+    const open = async (userId: string, more: Partial<StreamInput> = {}) => {
+      const viewer = fakeSocket();
+      const stream = made.broker.open(viewer.socket, { ...input(WATCH, f.agent.id, userId), preview: true, ...more });
+      await until(() => stream.runner !== null || viewer.closed !== null, "the stream");
+      return viewer;
+    };
+    return { ...made, open };
+  };
+
+  test("with every place taken, they give theirs to who has a right to that computer and to the film, never to each other", async () => {
+    f = await setup();
+    const { open } = brokerOf(await paired(), { limits: { viewersPerDesktop: 4 } });
+    const callers = [await open("caller-1"), await open("caller-2"), await open("caller-3")];
+    const reasons = () => callers.map((c) => c.closed?.reason ?? null);
+    expect((await open("caller-4")).closed?.reason).toBe("too_many_streams");
+    expect(reasons()).toEqual([null, null, null]);
+    // The film, though who started it has no right either.
+    const film = await open("caller-1", { recording: "call-1" });
+    expect([film.closed, ...reasons()]).toEqual([null, "preview_yield", null, null]);
+    const card = await open("ana");
+    expect([card.closed, ...reasons()]).toEqual([null, "preview_yield", "preview_yield", null]);
+    // A full viewer has the place kept free, then theirs before any card's; the film goes last.
+    const full = { preview: false };
+    expect((await open("ana", full)).closed).toBeNull();
+    expect((await open("bia", full)).closed).toBeNull();
+    expect([card.closed, reasons().at(-1)]).toEqual([null, "preview_yield"]);
+    expect((await open("eva", full)).closed).toBeNull();
+    expect([film.closed, card.closed?.reason]).toEqual([null, "preview_yield"]);
+  });
+
+  test("a computer that takes fewer than the server has them give their place there too", async () => {
+    f = await setup();
+    const machine = await paired();
+    let full = false;
+    const made = brokerOf(machine, {
+      reply: async (request) => {
+        if (request.op !== "stream.open") throw new Error(`unexpected ${request.op}`);
+        if (full) {
+          full = false;
+          throw new MachineRequestError("too_many_streams", "Too many");
+        }
+        const link = made.broker.accept(fakeSocket().socket);
+        const hello = { type: "stream.hello", token: machine.token, streamId: request.streamId };
+        await made.broker.fromRunner(link, JSON.stringify(hello));
+        return { opened: true };
+      },
+    });
+    const caller = await made.open("caller-1");
+    full = true;
+    expect((await made.open("ana")).closed).toBeNull();
+    expect(caller.closed?.reason).toBe("preview_yield");
+  });
+
+  test("one slow answer of the store ends no view; the next checks wait for it", async () => {
+    f = await setup();
+    let asked = 0;
+    const { open } = brokerOf(await paired(), {
+      limits: { callRecheckMs: 10, accessRecheckMs: 10_000 },
+      recheck: async () => {
+        asked++;
+        if (asked === 1) await Bun.sleep(120);
+        return null;
+      },
+    });
+    const viewer = await open("caller-1");
+    await Bun.sleep(90);
+    expect([viewer.closed, asked]).toEqual([null, 1]);
+    await until(() => asked > 2, "the checks go on");
+    expect(viewer.closed).toBeNull();
   });
 });
 

@@ -3,12 +3,13 @@ import type { EventEmitter } from "node:events";
 import { createInterface } from "node:readline";
 import {
   PLAN_USAGE_LIMITS,
+  type PlanCredits,
   type PlanUsage,
   type PlanWindow,
   type PlanWindowKind,
 } from "@agenteschat/adapters/machine-protocol";
 import { type PlanId, planOf } from "@agenteschat/providers/plans";
-import { killTree } from "./exec";
+import { endTree } from "./exec";
 import { cliSpawn } from "./executors";
 
 /**
@@ -58,11 +59,12 @@ const usedIn = (u: PlanUsage | undefined, w: PlanWindow) =>
   u?.windows.find((x) => x.kind === w.kind && x.label === w.label)?.usedPercent;
 
 /**
- * People should hear it at once: a limit hit or cleared, or a window crossing a line where its bar changes color
+ * People should hear it at once: a limit hit or cleared, credits that came or ran out, or a window crossing a line where its bar changes color
  * (80, 90) or 100.
  */
 export function usageCrossed(prev: PlanUsage | undefined, next: PlanUsage): boolean {
   if (!prev || Boolean(prev.limited) !== Boolean(next.limited)) return true;
+  if (prev.credits?.left !== next.credits?.left) return true;
   return next.windows.some((w) => {
     const before = usedIn(prev, w) ?? 0;
     // `PLAN_ALMOST` and `PLAN_CRITICAL` in packages/ui/src/plan-state.ts, then the limit.
@@ -114,17 +116,25 @@ export function withRateLimit(prev: PlanUsage | undefined, info: unknown, now = 
       read.set(windowKey(at), planWindow(at, usedOf(reading), w.resetsAt));
   }
   if (read.size === 0 && limited === Boolean(prev?.limited)) return null;
-  // A window this event didn't name keeps the time it was read: a week Claude restarted early must look old, not fresh.
-  const windows = (prev?.windows ?? [])
-    .filter((w) => !read.has(windowKey(w)))
-    .map((w) => (prev && !w.at && prev.at < iso(now) ? { ...w, at: prev.at } : w));
-  windows.push(...read.values());
+  const windows = keptWindows(prev, [...read.values()], now);
   return {
     windows: windows.slice(-PLAN_USAGE_LIMITS.windows),
     ...(limited ? { limited: true } : {}),
     source: "turn",
     at: iso(now),
   };
+}
+
+/**
+ * A turn's reading over what was known: `read` replaces its windows, and a window it didn't name keeps the time it
+ * was read (a week the provider restarted early must look old, not fresh).
+ */
+function keptWindows(prev: PlanUsage | undefined, read: PlanWindow[], now: number): PlanWindow[] {
+  const named = new Set(read.map(windowKey));
+  const kept = (prev?.windows ?? [])
+    .filter((w) => !named.has(windowKey(w)))
+    .map((w) => (prev && !w.at && prev.at < iso(now) ? { ...w, at: prev.at } : w));
+  return [...kept, ...read];
 }
 
 /** When a reading was read, as of its oldest window (a turn that named only some windows leaves the others older); 0: none. */
@@ -166,12 +176,63 @@ export function claudeUsage(response: unknown, now = Date.now()): PlanUsage | nu
 // ── Codex ────────────────────────────────────────────────────────────────────
 
 /**
+ * Codex's `rateLimits.credits` (0.172.0's `RateLimitSnapshot`). `hasCredits` or `unlimited`: OpenAI lets turns go on
+ * into them once a window is full, with nothing to turn on. A workspace's spend cap (`spendControlReached`, an
+ * `individualLimit` with nothing left, a `workspace_*` reached type) closes them whatever the balance. A full read
+ * with none has none; a turn's update is sparse, and what it doesn't say stays as it was (`prev`). A turn's update
+ * may close them but never opens them: its credits come from response headers that never carry the spend cap
+ * (`codex-api/src/rate_limits.rs`), so only a full read can say no cap is reached.
+ */
+function codexCredits(
+  limits: Record<string, unknown>,
+  source: PlanUsage["source"],
+  full: boolean,
+  prev: PlanCredits | undefined,
+): PlanCredits | undefined {
+  const said = isObj(limits.credits) ? limits.credits : null;
+  if (!said && source === "turn" && !prev) return undefined;
+  const kept = said || source === "probe" ? undefined : prev;
+  const reached = typeof limits.rateLimitReachedType === "string" ? limits.rateLimitReachedType : "";
+  const cap = isObj(limits.individualLimit) ? finite(limits.individualLimit.remainingPercent) : undefined;
+  const closed =
+    limits.spendControlReached === true || (cap !== undefined && cap <= 0) || reached.startsWith("workspace_");
+  const unlimited = said ? said.unlimited === true : kept?.unlimited === true;
+  const balance = said ? numeric(said.balance) : kept?.balance;
+  const opens = source === "probe" || prev?.left === true;
+  const left = !closed && (said ? opens && (unlimited || said.hasCredits === true) : kept?.left === true);
+  const ended =
+    !left &&
+    (reached.endsWith("_credits_depleted") || (!closed && full && (prev?.left === true || prev?.ended === true)));
+  return {
+    left,
+    ...(unlimited ? { unlimited: true as const } : {}),
+    ...(balance !== undefined && balance >= 0 ? { balance } : {}),
+    ...(ended ? { ended: true as const } : {}),
+  };
+}
+
+/** The bucket `account/rateLimits/read`'s single-bucket `rateLimits` mirrors: the plan's own limits. */
+const CODEX_PLAN_LIMIT = "codex";
+
+/**
  * Codex's `rateLimits` (`account/rateLimits/read`, `account/rateLimits/updated`):
  * `primary` and `secondary` windows, told apart by their length (300 minutes,
- * 10080), else primary is the 5 hours and secondary the week.
+ * 10080), else primary is the 5 hours and secondary the week; and the plan's
+ * credits (`codexCredits`, over the last reading's, `prev`). A turn's update is
+ * sparse and per bucket (`limitId`, Codex 0.169's `AccountRateLimitsUpdatedNotification`):
+ * one of another bucket (a model with limits of its own) says nothing of the
+ * plan's windows, and a window the update leaves out keeps its last reading.
  */
-export function codexUsage(rateLimits: unknown, source: PlanUsage["source"], now = Date.now()): PlanUsage | null {
+export function codexUsage(
+  rateLimits: unknown,
+  source: PlanUsage["source"],
+  now = Date.now(),
+  prev?: PlanUsage,
+): PlanUsage | null {
   if (!isObj(rateLimits)) return null;
+  // ponytail: another bucket's windows are dropped; show them as their model's own once people ask for them.
+  const otherBucket = typeof rateLimits.limitId === "string" && rateLimits.limitId !== CODEX_PLAN_LIMIT;
+  if (otherBucket && source === "turn") return null;
   const windows: PlanWindow[] = [];
   const add = (w: unknown, fallback: PlanWindowKind) => {
     const used = isObj(w) ? finite(w.usedPercent) : undefined;
@@ -187,7 +248,10 @@ export function codexUsage(rateLimits: unknown, source: PlanUsage["source"], now
   };
   add(rateLimits.primary, "five_hour");
   add(rateLimits.secondary, "seven_day");
-  return snapshot(windows, source, now);
+  const usage = snapshot(source === "turn" && windows.length ? keptWindows(prev, windows, now) : windows, source, now);
+  const full = (usage?.windows ?? []).some((w) => w.usedPercent >= 100);
+  const credits = codexCredits(rateLimits, source, full, prev?.credits);
+  return usage && credits ? { ...usage, credits } : usage;
 }
 
 // ── Coding-plan keys ─────────────────────────────────────────────────────────
@@ -321,8 +385,8 @@ export interface UsageProbe {
 
 /**
  * Runs a CLI that speaks JSON lines until `onLine` has its answer (or the CLI
- * ends, or the timeout): the answer, else null. Its process tree is killed at
- * the end either way.
+ * ends, or the timeout): the answer, else null. Its process tree is ended at
+ * the end either way (`endTree`: a refresh it started is saved first).
  */
 export function jsonLines<T>(
   p: UsageProbe,
@@ -352,7 +416,7 @@ export function jsonLines<T>(
       if (done) return;
       done = true;
       clearTimeout(timer);
-      killTree(child, "SIGKILL");
+      endTree(child);
       resolve(v);
     };
     const timer = setTimeout(() => finish(null), p.timeoutMs ?? USAGE_PROBE_TIMEOUT_MS);
@@ -405,12 +469,18 @@ export const CLAUDE_PROBE_ARGS = [
   "--no-session-persistence",
 ];
 
-/** `get_usage` on a short-lived Claude Code (after `initialize`): the snapshot, or null. */
-export function probeClaudeUsage(p: UsageProbe): Promise<PlanUsage | null> {
+/** What `get_usage` on a short-lived Claude Code answered: its response, the CLI's words for a refusal, or null. */
+type ClaudeUsageAnswer = { ok: true; response: unknown } | { ok: false; error: string };
+
+function askClaudeUsage(p: UsageProbe): Promise<ClaudeUsageAnswer | null> {
   const request = (id: string, body: Record<string, unknown>) => ({
     type: "control_request",
     request_id: id,
     request: body,
+  });
+  const refusal = (r: Record<string, unknown>): ClaudeUsageAnswer => ({
+    ok: false,
+    error: typeof r.error === "string" ? r.error : "",
   });
   return jsonLines(
     p,
@@ -419,12 +489,29 @@ export function probeClaudeUsage(p: UsageProbe): Promise<PlanUsage | null> {
     (msg, send) => {
       const r = msg.type === "control_response" && isObj(msg.response) ? msg.response : null;
       if (r?.request_id === "init") {
-        if (r.subtype !== "success") return null;
+        if (r.subtype !== "success") return refusal(r);
         send(request("usage", { subtype: "get_usage", skip_behaviors: true }));
-      } else if (r?.request_id === "usage") return r.subtype === "success" ? claudeUsage(r.response) : null;
+      } else if (r?.request_id === "usage")
+        return r.subtype === "success" ? { ok: true, response: r.response } : refusal(r);
       return undefined;
     },
   );
+}
+
+/** `get_usage` on a short-lived Claude Code (after `initialize`): the snapshot, or null. */
+export async function probeClaudeUsage(p: UsageProbe): Promise<PlanUsage | null> {
+  const answer = await askClaudeUsage(p);
+  return answer?.ok ? claudeUsage(answer.response) : null;
+}
+
+/**
+ * Whether a Claude login still signs in now, after a turn was refused: `get_usage` reads the folder's sign-in as it is
+ * now and refreshes it first when it is due, as the CLI's next turn would. `ok`: the provider answered; else the CLI's
+ * words for why not (the caller tells a refusal from a passing failure), or null when no answer came at all.
+ */
+export async function checkClaudeSignIn(p: UsageProbe): Promise<{ ok: true } | { ok: false; error: string } | null> {
+  const answer = await askClaudeUsage(p);
+  return answer?.ok ? { ok: true } : answer;
 }
 
 /** A token check: the cheapest model, no tools, a one-word answer (Claude refuses it before any token when full). */
@@ -458,7 +545,7 @@ export function checkClaudeToken(p: UsageProbe, prev: PlanUsage | undefined): Pr
 }
 
 /** `account/rateLimits/read` on a short-lived `codex app-server` (after `initialize`): the snapshot, or null. */
-export function probeCodexUsage(p: UsageProbe): Promise<PlanUsage | null> {
+export function probeCodexUsage(p: UsageProbe, prev?: PlanUsage): Promise<PlanUsage | null> {
   return jsonLines(
     p,
     ["app-server"],
@@ -469,7 +556,7 @@ export function probeCodexUsage(p: UsageProbe): Promise<PlanUsage | null> {
         send({ method: "initialized" });
         send({ id: 2, method: "account/rateLimits/read", params: {} });
       } else if (msg.id === 2) {
-        return isObj(msg.result) ? codexUsage(msg.result.rateLimits, "probe") : null;
+        return isObj(msg.result) ? codexUsage(msg.result.rateLimits, "probe", Date.now(), prev) : null;
       }
       return undefined;
     },

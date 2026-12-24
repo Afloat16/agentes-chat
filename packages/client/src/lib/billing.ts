@@ -135,11 +135,15 @@ export function planHeldNext(
   return { held: next, turnedOn };
 }
 
-/** The plan the onboarding offers: its key for the billing link, its name, and its price as the billing service writes it. */
+/**
+ * The plan the onboarding offers: its key for the billing link, its name, its price as the billing service writes it,
+ * and the people it includes (`people`) when the list says so.
+ */
 export interface PlanOffer {
   key: string;
   name: string;
   price?: string;
+  people?: number;
 }
 
 const PLAN_KEY = /^[a-z][a-z0-9_]{0,31}$/;
@@ -166,5 +170,35 @@ export function planOfferOf(json: unknown, key?: string, alone = false): PlanOff
   const name = shortText(plan?.name, 40);
   if (!plan || !PLAN_KEY.test(wanted) || !name) return null;
   const price = shortText(plan.price, 24);
-  return { key: wanted, name, ...(price ? { price } : {}) };
+  const people =
+    typeof plan.people === "number" && Number.isInteger(plan.people) && plan.people > 0 && plan.people <= 10_000
+      ? plan.people
+      : undefined;
+  return { key: wanted, name, ...(price ? { price } : {}), ...(people ? { people } : {}) };
+}
+
+/**
+ * What the billing service takes off a plan for this workspace: the percent, for how many monthly payments, and the
+ * plan's price meanwhile, written by the billing service as its list writes prices.
+ */
+export interface PlanDiscount {
+  percent: number;
+  months: number;
+  price: string;
+}
+
+/**
+ * The discount on the plan `key` in the billing service's answer for this workspace (its `offer.json`, at the address
+ * this server seals, ADR 0079: `{ offer: { discount_percent, months, prices: { <key>: price } } | null }`), or null
+ * when it takes nothing off that plan. A percent of 0 is no discount.
+ */
+export function planDiscountOf(json: unknown, key: string | undefined): PlanDiscount | null {
+  const offer = (json as { offer?: unknown } | null)?.offer;
+  if (!key || !offer || typeof offer !== "object") return null;
+  const { discount_percent: percent, months, prices } = offer as Record<string, unknown>;
+  const price =
+    prices && typeof prices === "object" ? shortText((prices as Record<string, unknown>)[key], 24) : undefined;
+  if (!price || typeof percent !== "number" || typeof months !== "number") return null;
+  const whole = Number.isInteger(percent) && Number.isInteger(months);
+  return whole && percent > 0 && percent < 100 && months > 0 && months <= 120 ? { percent, months, price } : null;
 }

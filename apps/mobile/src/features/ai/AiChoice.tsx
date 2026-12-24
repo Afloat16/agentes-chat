@@ -9,21 +9,21 @@ import {
   giveBackLogin,
   loginHolders,
 } from "@agenteschat/client/lib/ai-choice";
-import { type EffortLevel, effortLevel, shownEffort } from "@agenteschat/client/lib/brain-advanced";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { isAuto } from "@agenteschat/client/lib/providers";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { Button, GroupedList, GroupedRow, ProviderLogo, Text, useToast } from "@/ui";
+import { Button, GroupedList, GroupedRow, ProviderLogo, useToast } from "@/ui";
 import { useMeId } from "../shared/hooks";
 import { type PickOption, pickOne } from "../shared/PickerSheet";
-import { choiceText, withModel } from "./hub";
+import { EffortRow } from "./EffortRow";
+import { choiceInLine, choiceText, withModel } from "./hub";
 import { Note } from "./parts";
 
-/** An option the caller adds to the "Conta" list (the computer's own sign-in, Conectar uma IA). */
-export interface ChoiceExtra {
+/** An option the caller adds to the "Conta" list (the computer's own sign-in, Adicionar IA). */
+interface ChoiceExtra {
   option: PickOption;
   /** It is what the target thinks with now: the field shows it. */
   selected?: boolean;
@@ -32,7 +32,17 @@ export interface ChoiceExtra {
   onPick: () => void;
 }
 
+/** "Adicionar IA" at the end of the "Conta" list, a group of its own under the AIs there are. */
+export const addAiExtra = (label: string, onPick: () => void): ChoiceExtra => ({
+  option: { key: "add-ai", label, leading: { kind: "icon", name: "plus" }, section: " " },
+  onPick,
+});
+
 const GROUP_NAMES = { workspace: null, yours: "yours", others: "others", keys: "keys" } as const;
+
+/** The rows a caller draws (the web's `parts`): an agent's own screen lists its accounts itself, then Modelo and Esforço. */
+export type ChoicePart = "account" | "model" | "effort";
+const ALL_PARTS: readonly ChoicePart[] = ["account", "model", "effort"];
 
 /**
  * The one "Quem pensa" choice on the phone (the web's `<AiChoice>`): Conta, Modelo and Esforço one under the other,
@@ -51,6 +61,7 @@ export function AiChoiceFields({
   ask,
   disabled = false,
   lockAccount = false,
+  parts = ALL_PARTS,
 }: {
   target: AiChoiceTarget;
   /** A choice the caller keeps (several agents, a new agent): shown, and changed through `onChange`. */
@@ -64,6 +75,8 @@ export function AiChoiceFields({
   disabled?: boolean;
   /** The account (a mission's brain after Start) stays; the model still changes. */
   lockAccount?: boolean;
+  /** Which rows show (all three by default). */
+  parts?: readonly ChoicePart[];
 }) {
   const { t, i18n } = useTranslation();
   const { orgId } = useOrg();
@@ -121,12 +134,13 @@ export function AiChoiceFields({
       return {
         key: r.key,
         label: text.label,
-        ...(text.sub ? { sub: text.sub } : {}),
+        labelLines: 0,
+        ...(text.sub ? { sub: text.sub, subLines: 0 } : {}),
         ...(text.value ? { value: text.value } : {}),
         keywords: text.keywords,
         ...(group ? { section: t(`mobile.aiHub.choice.${group}`) } : {}),
         ...(text.mark
-          ? { leading: { kind: "node" as const, node: <ProviderLogo id={text.mark} size="sm" off={!r.usable} /> } }
+          ? { leading: { kind: "node" as const, node: <ProviderLogo id={text.mark} size="row" off={!r.usable} /> } }
           : {
               leading: {
                 kind: "icon" as const,
@@ -156,7 +170,9 @@ export function AiChoiceFields({
 
   // The computer's own sign-in has its CLI's models too.
   const active = selected ?? extraOn?.row ?? null;
-  const models = active ? state.models(active, t) : [];
+  // Until the list that names its models is here the row holds its place, never the model's id.
+  const naming = !!active && state.naming(active);
+  const models = active && !naming ? state.models(active, t) : [];
   // A choice the caller keeps names its model; with none (the brain's default) the list says which that is.
   const model = models.find((m) => (controlled && current?.model ? m.value === current.model : m.checked)) ?? models[0];
   const pickModel = async () => {
@@ -178,29 +194,10 @@ export function AiChoiceFields({
     apply(withModel(current, picked));
   };
 
-  const efforts =
-    active && target.kind !== "mission"
-      ? state.efforts(active, isAuto(model?.value) ? null : (model?.value ?? null))
-      : [];
-  const effort: EffortLevel | null =
-    current?.effort && !isAuto(current.effort) ? shownEffort(effortLevel(current.effort), efforts) : null;
-  const effortName = (e: EffortLevel | null) => t(`agentPage.work.brain.efforts.${e ?? "none"}`);
-  const pickEffort = async () => {
-    if (!current) return;
-    const picked = await pickOne({
-      title: t("mobile.aiHub.choice.effort"),
-      options: efforts.map((e) => ({ key: e, label: effortName(e) })),
-      value: effort,
-      lit: true,
-    });
-    // Against what is stored, not shown: a stored level the model doesn't take shows as the one under it, which then
-    // saves when picked.
-    if (picked === null || picked === current.effort) return;
-    apply({ ...current, effort: picked as EffortLevel });
-  };
+  const autoModel = !model || isAuto(model.value);
+  const efforts = active && target.kind !== "mission" ? state.efforts(active, autoModel ? null : model.value) : [];
 
   const account = selected ? choiceText(t, selected, i18n.language) : null;
-  const autoModel = !model || isAuto(model.value);
   // Codex on a Windows computer without MXC: what its own sandbox holds there, behind Conta's ⓘ.
   const partial =
     active && state.sandboxPartial(active)
@@ -209,31 +206,39 @@ export function AiChoiceFields({
   return (
     <>
       <GroupedList>
-        <GroupedRow
-          label={t("mobile.aiHub.choice.account")}
-          value={extraOn?.option.label ?? account?.label ?? ""}
-          {...(partial ? { hint: partial } : {})}
-          {...(account?.mark ? { valueLeading: <ProviderLogo id={account.mark} size="xs" /> } : {})}
-          menu={!lockAccount}
-          disabled={locked || lockAccount || state.loading}
-          onPress={() => void pickAccount()}
-        />
-        {models.length > 0 ? (
+        {parts.includes("account") ? (
+          <GroupedRow
+            label={t("mobile.aiHub.choice.account")}
+            value={extraOn?.option.label ?? account?.label ?? ""}
+            {...(partial ? { hint: partial } : {})}
+            {...(account?.mark ? { valueLeading: <ProviderLogo id={account.mark} size="xs" /> } : {})}
+            wholeValue
+            menu={!lockAccount}
+            disabled={locked || lockAccount || state.loading}
+            onPress={() => void pickAccount()}
+          />
+        ) : null}
+        {/* While the accounts load, Modelo and Esforço hold their rows (read-only), so nothing under them jumps. */}
+        {parts.includes("model") && (models.length > 0 || naming || state.loading) ? (
           <GroupedRow
             label={t("mobile.aiHub.choice.model")}
             value={model?.label ?? ""}
             menu
-            disabled={locked}
+            disabled={locked || models.length === 0}
             onPress={() => void pickModel()}
           />
         ) : null}
-        {efforts.length > 0 && !autoModel ? (
-          <GroupedRow
-            label={t("mobile.aiHub.choice.effort")}
-            value={effortName(effort ?? "medium")}
-            menu
-            disabled={locked}
-            onPress={() => void pickEffort()}
+        {/* Esforço stays under Modelo whatever the model takes, so switching models never moves what is under it. */}
+        {parts.includes("effort") &&
+        target.kind !== "mission" &&
+        (models.length > 0 || efforts.length > 0 || naming || state.loading) ? (
+          <EffortRow
+            value={current?.effort}
+            onChange={(effort) => current && apply({ ...current, effort })}
+            levels={efforts}
+            kind={active?.brain}
+            autoModel={autoModel}
+            disabled={locked || !current}
           />
         ) : null}
       </GroupedList>
@@ -246,7 +251,7 @@ export function AiChoiceFields({
           ]
             .filter(Boolean)
             .join(" ")}
-          action={t("agentPage.work.brain.v2.switchTo", { label: choiceText(t, asking, i18n.language).label })}
+          action={t("agentPage.work.brain.v2.switchTo", { label: choiceInLine(t, asking, i18n.language) })}
           disabled={locked}
           onPress={() => void take(asking, Boolean(asks.takesFrom))}
         />
@@ -261,15 +266,12 @@ export function AiChoiceFields({
 export function AskLine({
   icon,
   text,
-  link,
   action,
   disabled = false,
   onPress,
 }: {
   icon: "mail" | "info" | "clock";
   text: string;
-  /** A link after the words ("Ver uso"). */
-  link?: { label: string; onPress: () => void };
   action: string;
   disabled?: boolean;
   onPress: () => void;
@@ -278,14 +280,6 @@ export function AskLine({
     <>
       <Note icon={icon} live inset>
         {text}
-        {link ? (
-          <>
-            {" "}
-            <Text variant="small" accessibilityRole="link" style={styles.link} onPress={link.onPress}>
-              {link.label}
-            </Text>
-          </>
-        ) : null}
       </Note>
       <View style={styles.ask}>
         <Button variant="primary" label={action} wide disabled={disabled} onPress={onPress} />
@@ -297,5 +291,4 @@ export function AskLine({
 const styles = StyleSheet.create({
   // Under its line, on the groups' sides.
   ask: { paddingHorizontal: 16, paddingTop: 12 },
-  link: { textDecorationLine: "underline" },
 });

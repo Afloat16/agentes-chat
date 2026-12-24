@@ -9,6 +9,7 @@ import {
   type BrainEvent,
   type BrainTurn,
   BUSY_RETRIES,
+  bindingReset,
   CANCELED_NOTE_QUIET_MS,
   cancelRun,
   cancelUsageQueue,
@@ -32,6 +33,7 @@ import {
   noticeCategoryOf,
   operatorRuns,
   overruledHere,
+  planLimitOf,
   planOfWaitKey,
   postPersonMessage,
   REPARK_STEADY_MS,
@@ -41,10 +43,12 @@ import {
   recoverStaleRuns,
   storeOwnUsage as reportOwnUsage,
   resumeBudgetWaits,
+  resumePlanWaits,
   runRoutineNow,
   setAgentBrain,
   stopRun,
   storedPlanLimit,
+  UNKNOWN_LIMIT_MS,
   updateAgent,
   usageQueue,
   usageWaitKey,
@@ -195,6 +199,8 @@ test("a turn cut by the plan after a tool waits in its session and picks up afte
   const [note] = await notes(f, "plan_limit_cut");
   expect(note?.meta.usageWait).toEqual({ code: "plan_limit", runId: run?.id, forUserId: f.owner.id, resetsAt });
   expect(note?.meta.bodyParams).toEqual({ plan: "Claude" });
+  // Written in the language of the person it serves (the fixture's people read Portuguese), not in English.
+  expect(note?.body).toBe("Parei no limite do plano do Claude. Continuo de onde parei assim que ele renovar.");
 
   setSystemTime(new Date(now + 200));
   await drainOutbox(f.db, handlers, { now: later(RESUME_AFTER_MS + RESUME_GAP_MS) });
@@ -501,7 +507,7 @@ test("runs waiting on one plan resume 60 s apart, people's first; a resume still
   expect(await at(a?.id)).toBe(reset + RESUME_AFTER_MS + 2 * RESUME_GAP_MS);
 
   // Its job runs while the plan is still at its limit: it parks again, with no second note.
-  await drainOutbox(f.db, handlers, { now: new Date(reset + RESUME_AFTER_MS + 1000) });
+  await drainOutbox(f.db, handlers, { now: new Date(reset + RESUME_AFTER_MS + 1000), maxBatches: 5 });
   const again = (await runs(f)).find((r) => r.id === b?.id);
   expect(again?.status).toBe("waiting_input");
   expect(await notes(f, "plan_limit_wait", roots[1])).toHaveLength(1);
@@ -528,7 +534,7 @@ test("a plan still silent about its reset after a day: the agent's owner hears i
       .update(schema.agentRuns)
       .set({ transcript: t as never })
       .where(eq(schema.agentRuns.id, run?.id ?? ""));
-    await drainOutbox(f.db, handlers, { now: later(3 * 3600_000) });
+    await drainOutbox(f.db, handlers, { now: later(3 * 3600_000), maxBatches: 5 });
   };
   await waitedADay();
   const [notice] = await heard();
@@ -629,7 +635,7 @@ test("a routine waiting on the plan says so in Rotinas, not running, and its peo
     f.db.select().from(schema.notifications).where(eq(schema.notifications.kind, "routine_waiting_plan"));
   expect((await heard()).map((n) => n.userId)).toEqual([f.owner.id]);
   // Its resume finds the plan still limited: it parks again, and nobody hears it twice.
-  await drainOutbox(f.db, handlers, { now: later(3600_000 + RESUME_AFTER_MS + 1000) });
+  await drainOutbox(f.db, handlers, { now: later(3600_000 + RESUME_AFTER_MS + 1000), maxBatches: 5 });
   expect((await runs(f))[0]?.status).toBe("waiting_input");
   expect((await heard())[0]?.count ?? 1).toBe(1);
   expect(await heard()).toHaveLength(1);
@@ -709,13 +715,13 @@ test("a routine slot that waited on the plan past 12 hours is missed for the pla
       .where(eq(schema.agentRuns.id, r?.id ?? ""));
   };
   await setCut(true);
-  await drainOutbox(f.db, handlers, { now: later(3600_000 + RESUME_AFTER_MS + 1000) });
+  await drainOutbox(f.db, handlers, { now: later(3600_000 + RESUME_AFTER_MS + 1000), maxBatches: 5 });
   expect((await runs(f))[0]?.status).toBe("waiting_input");
   const [open] = await f.db.select().from(schema.routineRuns);
   expect(open?.status).not.toBe("missed");
 
   await setCut(false);
-  await drainOutbox(f.db, handlers, { now: later(2 * 3600_000 + RESUME_AFTER_MS + 1000) });
+  await drainOutbox(f.db, handlers, { now: later(2 * 3600_000 + RESUME_AFTER_MS + 1000), maxBatches: 5 });
   const [missed] = await f.db.select().from(schema.routineRuns);
   expect([missed?.status, missed?.code]).toEqual(["missed", "waiting_plan_late"]);
 });
@@ -737,6 +743,73 @@ test("a refusal known only from its words holds until the first window resets, n
   const bare: PlanUsage = { windows: [], limited: true, source: "turn", at: new Date(at).toISOString() };
   expect(storedPlanLimit(bare, at + 60_000)).toEqual({ until: null });
   expect(storedPlanLimit(bare, at + 3600_000)).toBeNull();
+});
+
+test("a refusal known only from its words, after a window's stored reset passed: the reset is unknown, never the week's", () => {
+  const at = Date.parse("2026-11-02T18:00:00Z");
+  // The 5 hours were read before their 14:00 reset; the plan refused at 18:00 with no rate_limit_event.
+  const usage: PlanUsage = {
+    windows: [
+      { kind: "five_hour", usedPercent: 60, resetsAt: "2026-11-02T14:00:00Z", at: "2026-11-02T10:00:00Z" },
+      { kind: "seven_day", usedPercent: 40, resetsAt: "2026-11-07T10:00:00Z", at: "2026-11-02T10:00:00Z" },
+    ],
+    limited: true,
+    source: "turn",
+    at: new Date(at).toISOString(),
+  };
+  expect(bindingReset(usage, at)).toBeNull();
+  // It holds a while, then a turn asks the plan again, days before the week resets.
+  expect(storedPlanLimit(usage, at + 60_000)).toEqual({ until: null });
+  expect(storedPlanLimit(usage, at + UNKNOWN_LIMIT_MS)).toBeNull();
+  expect(planLimitOf("m1", "claude_code", undefined, usage, at + UNKNOWN_LIMIT_MS)).toBeNull();
+  // A full window still says its own reset.
+  const full: PlanUsage = {
+    ...usage,
+    windows: [{ kind: "five_hour", usedPercent: 100, resetsAt: "2026-11-02T20:00:00Z" }, ...usage.windows.slice(1)],
+  };
+  expect(bindingReset(full, at)).toBe(Date.parse("2026-11-02T20:00:00Z"));
+});
+
+test("a full month with the 5 hours and the week free holds no run until the plan refuses one", () => {
+  const at = Date.parse("2026-12-11T18:00:00Z");
+  const usage: PlanUsage = {
+    windows: [
+      { kind: "five_hour", usedPercent: 12, resetsAt: "2026-12-11T21:00:00Z" },
+      { kind: "seven_day", usedPercent: 30, resetsAt: "2026-12-15T10:00:00Z" },
+      { kind: "monthly", usedPercent: 100, resetsAt: "2027-01-01T00:00:00Z" },
+    ],
+    source: "turn",
+    at: new Date(at).toISOString(),
+  };
+  expect(storedPlanLimit(usage, at + 60_000)).toBeNull();
+  // A refusal with no reset of its own waits for the 5 hours, never the month.
+  expect(bindingReset(usage, at + 60_000)).toBe(Date.parse("2026-12-11T21:00:00Z"));
+  // The plan refused a turn: the month holds then, until it resets.
+  expect(storedPlanLimit({ ...usage, limited: true }, at + 60_000)).toEqual({
+    until: Date.parse("2027-01-01T00:00:00Z"),
+  });
+  // A full 5 hours still holds as before.
+  const fiveFull: PlanUsage = {
+    ...usage,
+    windows: [{ kind: "five_hour", usedPercent: 100, resetsAt: "2026-12-11T21:00:00Z" }, ...usage.windows.slice(1)],
+  };
+  expect(storedPlanLimit(fiveFull, at + 60_000)).toEqual({ until: Date.parse("2027-01-01T00:00:00Z") });
+});
+
+test("a full window read too long ago holds no run without a new refusal", () => {
+  const at = Date.parse("2026-12-11T08:00:00Z");
+  const usage: PlanUsage = {
+    windows: [
+      { kind: "five_hour", usedPercent: 20, resetsAt: "2026-12-11T12:00:00Z" },
+      { kind: "seven_day", usedPercent: 100, resetsAt: "2026-12-14T10:00:00Z" },
+    ],
+    source: "turn",
+    at: new Date(at).toISOString(),
+  };
+  expect(storedPlanLimit(usage, at + 3600_000)).toEqual({ until: Date.parse("2026-12-14T10:00:00Z") });
+  // Seven hours on, the week may have started again early: a turn asks the plan.
+  expect(storedPlanLimit(usage, at + 7 * 3600_000)).toBeNull();
+  expect(bindingReset(usage, at + 7 * 3600_000)).toBeNull();
 });
 
 /** A scheduled slot of a routine of the agent's, started now. */
@@ -776,6 +849,42 @@ test("a turn that goes through on the plan wakes the runs parked on its limit no
   await post(f, "@dev oi");
   await drainOutbox(f.db, handlers);
   expect(seen).toHaveLength(2);
+  expect((await runs(f)).map((r) => r.status)).toEqual(["done", "done"]);
+});
+
+test("a turn cut at the plan's limit with its reset 90 minutes away goes on once another run's turn gets through on that sign-in", async () => {
+  f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
+  await computerAgent(f);
+  const resetsAt = later(90 * 60_000).toISOString();
+  const { brain, seen } = scripted((n) =>
+    n === 0
+      ? [
+          {
+            type: "tool_call",
+            id: "t1",
+            name: "Bash",
+            input: { command: "bun run migrate" },
+            executed: { content: "ok" },
+          },
+          { type: "limit", resetsAt },
+          { type: "error", code: "plan_limit", message: "You've hit your session limit", worked: true },
+        ]
+      : [{ type: "done", text: "Feito." }],
+  );
+  const handlers = handlersWith(f, brain);
+  await post(f, "@dev roda a migração");
+  await drainOutbox(f.db, handlers);
+  const [cut] = await runs(f);
+  expect(cut?.status).toBe("waiting_input");
+  expect((await resumeJob(f, cut?.id ?? ""))?.nextAttemptAt.getTime()).toBe(Date.parse(resetsAt) + RESUME_AFTER_MS);
+
+  // The sign-in has room again long before that reset: another conversation's turn goes through on it.
+  clearPlanLimits();
+  await post(f, "@dev e o resumo de ontem?", (await post(f, "outra conversa")).id);
+  await drainOutbox(f.db, handlers);
+  const jobs = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "agent_run.execute"));
+  expect(jobs.some((j) => j.payload.runId === cut?.id && j.dedupeKey?.includes(":plan_back:"))).toBe(true);
+  expect(seen).toHaveLength(3);
   expect((await runs(f)).map((r) => r.status)).toEqual(["done", "done"]);
 });
 
@@ -845,6 +954,52 @@ test("back from a wait on the plan, the agent's status moves at once: the apps d
   // Told before its first turn back, not only when it ends.
   expect(atResume).toBeGreaterThan(parked);
 });
+
+for (const signIn of ["account", "own"] as const)
+  test(`a Gemini turn refused at its limit waits for the reset; only an account's plan, whose usage is read, promises to notice it freed sooner (${signIn})`, async () => {
+    f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
+    const machineId = await computerAgent(f, { brain: "antigravity" });
+    if (signIn === "account") {
+      const accountId = crypto.randomUUID();
+      await f.db.insert(schema.machineAccounts).values({
+        id: accountId,
+        orgId: f.org.id,
+        machineId,
+        kind: "antigravity",
+        label: "Gemini",
+        status: "active",
+        createdBy: f.owner.id,
+      });
+      await f.db.update(schema.agents).set({ brainAccountId: accountId }).where(eq(schema.agents.id, f.agent.id));
+    }
+    const brain: Brain = {
+      kind: "antigravity",
+      async *run() {
+        yield { type: "limit", resetsAt: later(3600_000).toISOString() };
+        yield { type: "error", code: "plan_limit", message: "Individual quota reached", worked: false };
+      },
+    };
+    const handlers = createJobHandlers({
+      ...f.jobDeps,
+      brains: { antigravity: () => brain },
+      machines: {
+        status: async (id) => ({
+          ...statusOf(id),
+          protocol: MACHINE_PROTOCOL_VERSION,
+          executors: { antigravity: { version: "agy 1.4.12" }, detectedAt: new Date().toISOString() },
+        }),
+      },
+      planLimitGraceMs: 50,
+    });
+    await post(f, "@dev oi");
+    await drainOutbox(f.db, handlers);
+    const [note, ...rest] = [...(await notes(f, "plan_limit_wait")), ...(await notes(f, "plan_limit_wait_reset"))];
+    expect(rest).toEqual([]);
+    // The apps say "If it's freed sooner…" by the code alone: the stored body has no reset time to say.
+    expect(note?.meta.bodyCode).toBe(signIn === "account" ? "plan_limit_wait" : "plan_limit_wait_reset");
+    expect(note?.body).toBe("O plano do Gemini chegou ao limite. Respondo assim que ele renovar.");
+    expect(note?.meta.usageWait).toMatchObject({ code: "plan_limit" });
+  });
 
 test("Don't run it: who asked cancels a reply waiting on the plan; its note says so and nothing runs at the reset", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
@@ -936,7 +1091,7 @@ test("one catch-up per conversation: a later ask joins the waiting run, its Não
   expect(await notes(f, "plan_limit_wait")).toHaveLength(2);
 });
 
-test("two people asking in a channel share one catch-up and one note: only who asked first, the owner or an admin stops it", async () => {
+test("two people asking in a channel each get a catch-up and a note of their own: neither stops the other's", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
   await computerAgent(f);
   const resetsAt = later(3600_000).toISOString();
@@ -953,10 +1108,12 @@ test("two people asking in a channel share one catch-up and one note: only who a
     body: "@dev e eu?",
   });
   await drainOutbox(f.db, handlers);
-  const [a, ...more] = await runs(f);
+  // Her ask never joins the owner's run: the agent waits on the plan for each of them apart.
+  const [a, b, ...more] = await runs(f);
   expect(more).toHaveLength(0);
-  expect(a?.pendingMessageIds).toEqual([asked.id]);
-  expect(await notes(f, "plan_limit_wait")).toHaveLength(1);
+  expect(a?.pendingMessageIds).toEqual([]);
+  expect(b).toMatchObject({ triggerMessageId: asked.id, status: "waiting_input" });
+  expect(await notes(f, "plan_limit_wait")).toHaveLength(2);
   await expect(cancelRun({ db: f.db, pubsub: f.pubsub }, bia.id, f.org.id, a?.id ?? "")).rejects.toThrow();
   expect((await runs(f))[0]?.status).toBe("waiting_input");
 });
@@ -1341,15 +1498,15 @@ test("the usage queue: rows in line order with what happened since, hidden rows 
     threadId: root.id,
     // "Ver conversa" opens the ask itself.
     messageId: a?.triggerMessageId,
-    // A reply in the thread joins its catch-up: Nina is one more person waiting on it.
-    askers: [f.owner.id, nina.id],
+    // A reply in the thread from someone else never joins it: only who asked waits on it.
+    askers: [f.owner.id],
     state: "queued",
     mayStop: true,
     after: { count: 1, names: ["nina"] },
   });
   expect(q.rows[1]).toMatchObject({ threadId: null, after: { count: 0, names: [] } });
 
-  // Nina joined one catch-up, she didn't start either: she sees the rows, can't stop them, nor all of them.
+  // Nina started neither: she sees the rows, can't stop them, nor all of them.
   const theirs = await usageQueue(f.db, nina.id, f.org.id, f.agent.id);
   expect(theirs.rows.map((r) => r.mayStop)).toEqual([false, false]);
   expect(theirs.mayStopAll).toBe(false);
@@ -1366,7 +1523,7 @@ test("the usage queue: rows in line order with what happened since, hidden rows 
   expect((await runs(f)).map((r) => r.status)).toEqual(["canceled", "canceled"]);
 });
 
-test("who asked stops only their own ask: someone else's that joined the catch-up still gets its answer", async () => {
+test("who asked stops only their own ask: someone else's, in a catch-up of its own, still gets its answer", async () => {
   f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
   await computerAgent(f);
   const { brain } = scripted(() => [
@@ -1384,7 +1541,7 @@ test("who asked stops only their own ask: someone else's that joined the catch-u
   const theirs = await postPersonMessage(deps, bia.id, f.org.id, f.general.id, { body: "@dev e eu?" });
   await drainOutbox(f.db, handlers);
   const [a] = await runs(f);
-  expect(a?.pendingMessageIds).toEqual([mine.id, theirs.id]);
+  expect(a?.pendingMessageIds).toEqual([mine.id]);
 
   await cancelRun(deps, ana.id, f.org.id, a?.id ?? "");
   await drainOutbox(f.db, handlers);
@@ -2249,6 +2406,67 @@ test("a wait woken into the same limit backs off to its own reset, with no new n
   expect(await wakePlanWaits(f.db, f.org.id, key, model, Date.now() + REPARK_STEADY_MS + 1000)).toEqual([
     first?.id ?? "",
   ]);
+});
+
+test("asked to go on, a run parked on its plan's limit asks the plan again: refused, it waits as before, quietly", async () => {
+  f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
+  await computerAgent(f);
+  const reset = later(3600_000).toISOString();
+  const { brain, seen } = scripted((n) =>
+    n < 2
+      ? [
+          { type: "limit", resetsAt: reset },
+          { type: "error", code: "plan_limit", message: "You've hit your session limit", worked: false },
+        ]
+      : [{ type: "done", text: "Voltei." }],
+  );
+  const handlers = handlersWith(f, brain);
+  await post(f, "@dev oi");
+  await drainOutbox(f.db, handlers);
+  const goOn = (userId: string) => resumePlanWaits({ db: f.db, pubsub: f.pubsub }, userId, f.org.id, f.agent.id);
+
+  // Someone who may not press Continue now may not do it by asking either.
+  const other = await addMember(f.db, f.org.id, "member", "caio");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, userId: other.id });
+  await expect(goOn(other.id)).rejects.toMatchObject({ code: "run.answer_forbidden" });
+  await drainOutbox(f.db, handlers);
+  expect(seen).toHaveLength(1);
+
+  expect(await goOn(f.owner.id)).toBe(1);
+  await drainOutbox(f.db, handlers);
+  expect(seen).toHaveLength(2);
+  const [again] = await runs(f);
+  expect(again?.status).toBe("waiting_input");
+  expect(waitOf(again)).toMatchObject({ code: "plan_limit", resetsAt: reset });
+  expect(await notes(f, "plan_limit_wait")).toHaveLength(1);
+
+  expect(await goOn(f.owner.id)).toBe(1);
+  await drainOutbox(f.db, handlers);
+  expect(seen).toHaveLength(3);
+  expect((await runs(f))[0]?.status).toBe("done");
+  expect(await goOn(f.owner.id)).toBe(0);
+});
+
+test("asked to go on in a conversation the person can't read, nothing is woken nor told", async () => {
+  f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
+  await computerAgent(f);
+  const { brain, seen } = scripted(() => [
+    { type: "limit", resetsAt: later(3600_000).toISOString() },
+    { type: "error", code: "plan_limit", message: "You've hit your session limit", worked: false },
+  ]);
+  const handlers = handlersWith(f, brain);
+  const secret = await createChannel(f.db, f.owner.id, f.org.id, { name: "reservado", visibility: "private" });
+  await f.db
+    .insert(schema.channelMembers)
+    .values({ orgId: f.org.id, channelId: secret.id, agentId: f.agent.id })
+    .onConflictDoNothing();
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, secret.id, { body: "@dev oi" });
+  await drainOutbox(f.db, handlers);
+  expect((await runs(f)).map((r) => r.status)).toEqual(["waiting_input"]);
+  const other = await addMember(f.db, f.org.id, "member", "caio");
+  expect(await resumePlanWaits({ db: f.db }, other.id, f.org.id, f.agent.id)).toBe(0);
+  await drainOutbox(f.db, handlers);
+  expect(seen).toHaveLength(1);
 });
 
 describe("a model its plan's live list dropped", () => {

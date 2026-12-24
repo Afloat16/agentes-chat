@@ -1,8 +1,9 @@
-import { and, type Database, eq, inArray, isNull, rowsOf, schema, sql } from "@agenteschat/db";
+import { and, type Database, eq, inArray, isNull, rowsOf, schema, sql, untimedTransaction } from "@agenteschat/db";
 import { caches, rulesPresenceKey } from "../cache";
 import { isAgentOnlyDm } from "../dms";
 import { ownTypedSql } from "../message-origin";
 import { unaskedDestination } from "../outside";
+import { isMailRoomKey } from "../routine-brief";
 import { enqueueIndex } from "../search";
 import { howToChannels, howToSql, isVerified } from "./items";
 
@@ -65,9 +66,12 @@ export async function backfillMemoryTrust(db: Database): Promise<TrustBackfill> 
   const byId = new Map(said.map((m) => [m.id, m]));
   const refused = new Set(
     rowsOf<{ id: string }>(
-      await db.execute(sql`select distinct r.trigger_message_id as id from agent_run_steps s
+      // Untimed: every run step there is, scanned once.
+      await untimedTransaction(db, (tx) =>
+        tx.execute(sql`select distinct r.trigger_message_id as id from agent_run_steps s
         join agent_runs r on r.id = s.run_id and r.org_id = s.org_id
         where s.kind = 'tool_result' and s.data->>'name' = 'remember' and s.data->>'content' like ${RULE_REFUSED}`),
+      ),
     ).map((r) => String(r.id)),
   );
   const changed: Record<string, number> = {};
@@ -138,7 +142,7 @@ export async function widenDmHowTos(db: Database): Promise<number> {
     );
   let widened = 0;
   for (const row of rows) {
-    if (!isAgentOnlyDm(row.channel)) continue;
+    if (!isAgentOnlyDm(row.channel) || isMailRoomKey(row.channel.dmKey)) continue;
     if ((await howToChannels(db, row.orgId, row.channel, `${row.title}\n${row.content}`)).length > 0) continue;
     await db.update(contextItems).set({ channelIds: [] }).where(eq(contextItems.id, row.id));
     await enqueueIndex(db, { orgId: row.orgId, kind: "context_item", sourceId: row.id });

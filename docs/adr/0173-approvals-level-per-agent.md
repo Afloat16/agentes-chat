@@ -86,8 +86,8 @@ sentence of 5 above, and the Consequences where they differ.
 1. **`never`: no approval card for anything the agent may already use**, on every run that has one (a person's,
    the agent's own, a routine's, one a routine's reading or outside text feeds). That covers merge, deploy and
    rollback, what starts them under another name or runs whatever its arguments say (`alwaysAsks`), a call
-   whose actions can't be read, a tool with its own approvers (someone's mailbox), a connected app's write from a
-   routine, our own sensitive tools (`run_code`, `run_skill_script` and `start_task` where every command asks,
+   whose actions can't be read, a tool with its own approvers (someone's mailbox), a push to an existing branch that
+   isn't the agent's own (item 12), a connected app's write from a routine, our own sensitive tools (`run_code`, `run_skill_script` and `start_task` where every command asks,
    `desktop_do`), and a command the computer held: the computer ran nothing when it held it, so the gateway runs
    the same call again the approved way instead of asking. "Pode fazer merge sem perguntar" is not needed: the
    agent merges in any repository it may use, with the same audit line and receipt, through the connector or by
@@ -101,8 +101,8 @@ sentence of 5 above, and the Consequences where they differ.
    the hourly cap on pull requests all hold: they are limits, not questions. A mission task's call has no run and
    follows the mission's own setting, as before.
 3. **What still shows a card at `never`**: only the tools whose job is asking a person, because the agent chose
-   to ask: `request_approval`, `request_permission`, `send_feedback`, `request_branch_push`, and the question
-   and proposal cards (`ask_user`, `ask_choices`, `propose_*`, `offer_*`, `request_secret`).
+   to ask: `request_approval`, `request_permission`, `send_feedback`, and the question and proposal cards
+   (`ask_user`, `ask_choices`, `propose_*`, `offer_*`, `request_secret`).
 4. **One place decides it.** `unaskedAtNever(level, tool, authority)` is read by the call, the listing (the tool
    lists without its `why` and is marked `unasked`, so no directory or prompt line says it asks), the held
    command and the brakes. The policy table still answers `approve` for a routine's write, and the gateway lifts
@@ -160,15 +160,39 @@ sentence of 5 above, and the Consequences where they differ.
     person's, the agent's own, a routine's and one a routine's reading feeds. What is kept: the tool by the
     server's own name, and each action for a tool that runs others. A command on the computer is kept by its kind
     (`gh pr merge`, a held one too), and one with no kind (a script, a pipeline) by the tool itself, which then
-    covers only commands with no kind of their own: a merge or a deploy needs its own rule. SQL proven read-only
+    covers only commands with no kind of their own: a merge or a deploy needs its own rule. So once the computer
+    holds a command, only a rule of that command's kind covers it, also after `cd <folder> &&`; a script, a pipeline
+    or a longer list that holds one asks each time and offers no "Aprovar sempre" (`heldKinds`). SQL proven read-only
     is kept as that project's reads, anything else as the tool. A held command of a kept kind runs again the
     approved way, with the merge receipt when it is one. Not offered: on a mailbox's tools (whether a send asks is
     the mailbox's setting, and a card that names who decides is kept for good by them alone), on the agent's own
-    asking tools (`request_approval`, `request_permission`, `send_feedback`; `request_branch_push` keeps its
-    one-branch rule, which the git proxy stops reading while the agent always asks), at `always` (no rule is
+    asking tools (`request_approval`, `request_permission`, `send_feedback`), at `always` (no rule is
     offered or read), and where a routine's card offers the narrower "Sempre nesta rotina", which still leaves out
     merge, deploy, payments and deletions. A rule only skips the question: scopes, the run policy's refusals, the
-    credential refusal on a fed run and the arguments' checks still come first.
+    credential refusal on a fed run and the arguments' checks still come first. `request_branch_push` keeps a rule for
+    its one branch, which the git proxy stops reading while the agent always asks.
+12. **Pushing to someone else's branch is an ordinary push** (added 2026-12-23). `request_branch_push` is the
+    permission step of a push, not a question the agent chose to put, so it isn't in item 3's list. At `never` the git
+    proxy lets the agent push to an existing branch that isn't its own with no call first, and a call of the tool,
+    after its own checks, answers "Go ahead" with no card. The level is read on each push, once it has arrived whole, so an
+    agent moved to `risky` or `always` stops with the next one, and a card already waiting is released as any other
+    when it is moved to `never`. The proxy's limits all hold: the agent's repositories, no new branch in someone
+    else's name, no tag, no delete, never the default or a protected branch (its host is asked on every push),
+    fast-forward only, and nothing while `request_branch_push` is denied to the agent. `git.push` keeps
+    `{ approvalsLevel: "never" }` as the ground of each such ref.
+    - The proxy knows the agent, not the run, so it can't tell a run that text from outside the team feeds (a plain
+      webhook's calls, an integration app's message). It doesn't need to: at `never` such a run has no shell of its
+      own (`turnLock`) and `run_code`, tasks, a skill's script and the desktop are refused to it (`outsideWrite`), so
+      none of its pushes reaches the proxy, and its call of the tool is refused as any connected app's write. A grant
+      left by the tool for the proxy to read would add a step and a record for the same answer, and any run of the
+      agent could use it anyway.
+    - A git server by address doesn't say which branches are protected, and a host's token may not be allowed to read
+      it: there we refuse the default branch, and the server's own rules decide the rest.
+    - The computer's git credential (6 hours, ADR 0024) names the agent, not a run, so at `never` it is enough by itself
+      for these pushes. Agents whose computer runs them as one OS user share that reach, as they share the rest of
+      that user's files (ADR 0025).
+    - A mission's turn and a background task push through the same proxy, so the level lets theirs go too, as an
+      approval or a rule already did. What a mission asks before a command stays its own setting.
 
 Consequences of the amendment:
 
@@ -178,7 +202,9 @@ Consequences of the amendment:
   run. A workspace's "every command asks" switch (sandbox settings) is no longer the only way to get that.
 - Still unasked at `always`, each stated because it is not closed: a mission's turns and tasks, which follow the
   mission's own command setting. A Claude Code turn that loads the computer owner's own settings and MCP servers
-  (`personalMcp`), where a rule in the owner's settings can allow a command before our prompt sees it. A
+  (`personalMcp`), where a rule in the owner's settings can allow a command before our prompt sees it: *corrected
+  2026-12-02*, only on runners before protocol 100. From 100 on the turn loads the picked servers into its own config
+  and none of the owner's settings, and each of their tools asks by this level (ADR 0032, addendum 2026-12-02). A
   background task started with `start_task` runs under its own rules once its start was approved. What speaks in
   the run's own conversation and the run's own bookkeeping (item 6).
 - A kept "Aprovar sempre" rule now covers runs that outside text feeds (a routine reading mail, a webhook, and
@@ -243,6 +269,10 @@ agent now proposes the change where it was asked, as a card a person confirms. W
 3. **Only the person's own words** (ADR 0250). The card is posted only when the run answers the person's own typed
    message and read nothing anyone else wrote (`ownWords`). A relayed request (a token, an AI app, a bridged chat)
    gets `relayedRefusal`. Text an agent read can't put this card in front of a person.
+   Amended 2026-11-28: the conversation before the person's message no longer counts (`ownWords(ctx, false)`). Once
+   one agent reply relayed outside content, every later reply carried the mark too, so the person's plain request in
+   their own DM was refused for good. The card still needs their click, the trigger must be their own typed message,
+   and what the run itself reads from outside, or anyone else writing into it, still refuses it.
 4. **Who confirms it** is the person's role: who holds the key sees Aplicar; anyone else sends it to whoever does
    ("Pedir a quem pode"), whose click applies it as them.
 5. **The card** names the level by its title on the agent's page ("Nunca perguntar") and says under it what the level
@@ -252,3 +282,64 @@ agent now proposes the change where it was asked, as a card a person confirms. W
 The other settings people ask for in words already had a way: who may use a computer (`set_permission_holders`, the
 computers row), an agent's model and AI account (`propose_settings_change`), a routine on or off (`update_routine`
 `active`), their own notifications (`set_notifications`).
+
+## Addendum 2026-12-08: an agent's level and "Aprovar sempre" apply when the person says so
+
+Amends 1 of the addendum of 2026-11-26 for one agent's level, under the rule that what a person who may decide asks
+in their own words is made at once with Undo, and text others wrote waits for their click. Product decision, confirmed
+by the product owner on 2026-12-09: this reversal of the 2026-11-26 confirm card stands, for an agent's approvals
+level, "Aprovar sempre" and creating an agent in the app (`propose_agent`, Undo archives it).
+
+1. `set_agent_approvals_level` and `approve_always` are `mode: "now"`. A new catalog action, `approve_always_off`,
+   takes an "Aprovar sempre" back (`removeApprovalRule`, as the agent page's list of approved actions); its Undo keeps
+   the same rules again.
+2. `propose_settings_change` and `request_settings_change` (`approvals`, `always_approve`, `always_approve_off`) run
+   these actions through `workspace_action`'s own flow: made at once with Undo when the run answers the person's own
+   message (`askedFor`) and the screen's rule lets them, else the card for whoever may. 3 still holds: only the
+   person's own typed words put either in front of anyone (`levelRefusal`).
+3. The workspace's level (`set_approvals_level`) and the action check stay cards.
+
+## Addendum 2026-12-02: on the phone, a request's own screen holds when its agent asks
+
+The phone's approval card in a conversation now says only what it asks (ADR 0273): no kind line, and no "Change when
+it asks" under its buttons, on the card of one request and on a card of several. The link never said what the choice
+was now. What each level means, and who may change it (`changesWhenAsks`), are unchanged.
+
+1. **A request's own screen** (`approvals/ApprovalSheet.tsx`, opened by "See the whole request" on the card of one,
+   and by each request's words on a card of several) has, under "Next time", one row: "Ask before acting", the
+   agent's choice now as its value ("Always", "Only when risky", "Never"), the label and the value one sentence with
+   the three choices' own verb. While the agent follows the workspace, "like the workspace" follows the value. The
+   row opens the same three choices in place (`when-asks.tsx`, `useWhenAsks`), approves nothing, saves at once and
+   says the new choice in a toast with Undo, as the link did.
+2. **The right hand's digest of routine requests**, when one agent asked them all, keeps it as one line of the same
+   words, which wraps ("Ask before acting: Only when risky"), and opens the same choices.
+3. **Nowhere else on the phone.** The conversation's cards and the inbox (which decides nothing on its rows, ADR
+   0218) don't offer it; the agent's profile keeps its "Approvals" row. The web keeps "Change when it asks" on every
+   waiting approval (the addendum of 2026-11-15).
+4. **The saved choice stays in view.** A saved change, and its Undo, write the levels the server now holds into the
+   agents' list (and the workspace's into its settings) before they are read again (`changeWhenAsksMutation`,
+   `undoWhenAsksMutation` in the client), so a row showing the level never goes back to the old one in between.
+
+## Addendum 2026-12-15: sudo and system changes
+
+`sudo` and changes to the system on a connected computer follow the level too, where they used to be refused at every level but a person's approval of that one call: "Nunca perguntar" runs them, the other levels ask, and "Aprovar sempre" keeps them by `sudo` and the command's kind. What else the command policy refuses stays refused. See ADR 0053, addendum 2026-12-15.
+
+## Addendum 2026-12-16: a new workspace starts at `never`
+
+Amends 1 and 2 of the addendum of 2026-11-15 for new workspaces. Approvals are absolute, and agents act by default
+within their permissions: a new workspace's agents ask for nothing until someone chooses a level that asks.
+
+1. **A new workspace starts at `never`.** `organization_settings.approvals_level` defaults to `never`, and a workspace
+   with no row reads as `never` too (`NEW_WORKSPACE_APPROVALS_LEVEL`), on every way a workspace is made: sign-up,
+   a self-hosted server's first run and `POST /organizations`. `createOrganization` writes every new workspace's
+   settings row, so a release from before, which reads a missing row as `risky`, still reads `never` after a rollback.
+   Its right hand and every agent made after follow it, as before.
+2. **Every workspace from before keeps its level.** Migration `new_workspaces_never_ask` gives each workspace with no
+   settings row a row at `risky`, the level it had, before the default changes. A row that already existed holds the
+   level it said. Agents that follow the workspace keep reading their copied level, so nothing changes on deploy.
+3. **What each level means is unchanged.** `never` still asks for nothing, merge, deploy and payments included, with
+   the same exception for runs that outside text started. `DEFAULT_APPROVALS_LEVEL` stays `risky`: it is the level a
+   call that only looks is judged at, not where a workspace starts. `agents.approvals_level`'s column default stays
+   `risky`: every agent is made with its workspace's level.
+4. **The words.** The help page on approvals, the agent's own description of the levels and the API's say where a new
+   workspace starts instead of calling `risky` the default.

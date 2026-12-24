@@ -13,7 +13,17 @@ import {
 } from "@agenteschat/client/lib/audience";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createI18n } from "@/i18n";
-import { ADA_ID, ADMIN_ROLE_ID, createFakeApi, ENG_ID, ORG_ID, seedDm, seedRoles, seedState } from "./fake-api";
+import {
+  ADA_ID,
+  ADMIN_ROLE_ID,
+  ATLAS_ID,
+  createFakeApi,
+  ENG_ID,
+  ORG_ID,
+  seedDm,
+  seedRoles,
+  seedState,
+} from "./fake-api";
 import { hintOf, shownText } from "./hint";
 import { proceed, startAs } from "./new-agent-flow";
 import { renderApp, screen, settle } from "./render";
@@ -25,8 +35,9 @@ const typeIn = (el: HTMLTextAreaElement, value: string) =>
   act(async () => {
     fireEvent.change(el, { target: { value, selectionStart: value.length, selectionEnd: value.length } });
   });
+let router: Awaited<ReturnType<typeof renderApp>>["router"];
 const go = async (path: string, state = seedState()) => {
-  await renderApp(`/org/${ORG_ID}/${path}`, { api: createFakeApi(state) });
+  ({ router } = await renderApp(`/org/${ORG_ID}/${path}`, { api: createFakeApi(state) }));
   await settle(8);
   return state;
 };
@@ -73,11 +84,12 @@ describe("Quem pode falar com a Ada", () => {
     expect(results.textContent).not.toContain("everyone");
     const text = results.textContent ?? "";
     expect(text.indexOf("Cargos")).toBeLessThan(text.indexOf("Pessoas"));
-    // Each section's heading is the kit's picker heading: the roles' description under its label, apart.
+    // Each section's heading is the kit's picker heading: what a role grants is behind its label's ⓘ.
     expect([...results.querySelectorAll(".ac-picker-head")].map((h) => h.textContent)).toEqual([
       "CargosQuem tem o cargo pode falar, inclusive quem entrar nele depois.",
       "Pessoas",
     ]);
+    expect(within(results).getByRole("button", { name: "Sobre Cargos" })).toBeTruthy();
     expect(
       within(results)
         .getByLabelText(/Suporte/)
@@ -145,20 +157,15 @@ describe("Quem pode falar com a Ada", () => {
     expect(section.textContent).toContain("Vale para agentes também. A Ada usa o plano de IA do responsável");
   });
 
-  test("an agent that doesn't answer me: chip, no @ suggestion, DM composer off with the notice", async () => {
+  test("an agent that doesn't answer me wrote me: whose it is, no @ suggestion, the way to its owner in its DM", async () => {
     const withDm = onlyOwner();
     seedDm(withDm, { type: "agent", id: ADA_ID });
-    // An owner lists the agents that don't talk to them only when they ask to (Agentes' ⋯).
-    withDm.sidebarView = { agentSort: "workspace", showAllAgents: true, pins: null };
     await go(`c/${ENG_ID}`, withDm);
     const nav = screen().getByRole("navigation", { name: "Navegação do workspace" });
     const sidebarAda = within(nav).getByRole("link", { name: /^Ada/ });
-    // In the sidebar: who she talks to in place of her role, and a lock that says it whole. The chip is in the DM's
-    // header.
-    expect(sidebarAda.textContent).toContain("só fala com João");
-    expect(within(sidebarAda).getByRole("img", { name: "Pessoal" }).getAttribute("title")).toBe(
-      "A Ada só responde a João.",
-    );
+    // In the sidebar: whose she is in place of her role, no lock.
+    expect(sidebarAda.querySelector(".sidebar__kind")?.textContent).toBe("de João");
+    expect(sidebarAda.querySelector(".ac-icon")).toBeNull();
     const box = screen().getByRole("combobox", { name: /Mensagem para/ }) as HTMLTextAreaElement;
     await typeIn(box, "oi @a");
     const list = screen().getByRole("listbox", { name: "Pessoas e agentes" });
@@ -168,11 +175,62 @@ describe("Quem pode falar com a Ada", () => {
     expect(names.some((n) => n.includes("Ada"))).toBe(false);
     expect(names.some((n) => n.includes("Atlas"))).toBe(true);
     cleanup();
+    // In her DM: no "Pessoal", and in place of the composer whose she is and the way to João.
     await go(`dm/agent/${ADA_ID}`, onlyOwner());
-    expect(screen().getByRole("heading", { level: 1, name: /^Ada/ }).textContent).toContain("Pessoal");
-    const dm = screen().getByRole("combobox", { name: /Mensagem para Ada/ }) as HTMLTextAreaElement;
-    expect(dm.disabled).toBe(true);
-    expect(screen().getByText("A Ada só responde a João.")).toBeTruthy();
+    expect(screen().getByRole("heading", { level: 1, name: /^Ada/ }).textContent).toBe("Ada");
+    expect(screen().queryByRole("combobox", { name: /Mensagem para Ada/ })).toBeNull();
+    const note = screen().getByRole("note");
+    expect(note.textContent).toContain("A Ada trabalha só para João. Para responder, fale com João.");
+    await click(within(note).getByRole("button", { name: "Abrir conversa com João" }));
+    await settle(4);
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/dm/person/u-joao`);
+  });
+
+  test("my roles don't write to agents in DMs: the history stays, the cause and its channel replace the composer", async () => {
+    const state = seedState();
+    seedDm(state, { type: "agent", id: ADA_ID }, { body: "Aviso: deploy às 18h." });
+    const org = state.me?.organizations[0];
+    if (org) Object.assign(org, { role: "member", permissions: ["read", "post", "talk_to_agents"] });
+    await go(`dm/agent/${ADA_ID}`, state);
+    expect(screen().getByText("Aviso: deploy às 18h.", { selector: "p" })).toBeTruthy();
+    expect(screen().queryByRole("combobox", { name: /Mensagem para Ada/ })).toBeNull();
+    const note = screen().getByRole("note");
+    expect(note.textContent).toContain(
+      "Seus cargos não incluem conversa direta com agentes. Chame a Ada num canal, onde o time acompanha.",
+    );
+    await click(within(note).getByRole("button", { name: "Ir para #eng" }));
+    await settle(4);
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
+  });
+
+  test("kept from every agent by my roles or by the channel: my message still says why once it is read again", async () => {
+    const asked = (permissions: string[], callAgents: boolean) => {
+      const state = seedState();
+      const org = state.me?.organizations[0];
+      if (org) Object.assign(org, { role: "member", permissions });
+      const channel = state.channels.find((c) => c.id === ENG_ID);
+      if (channel) channel.can = { post: true, callAgents, manage: false };
+      state.messages.push({
+        id: "m-refused",
+        channelId: ENG_ID,
+        threadId: null,
+        author: { type: "person", id: "u-walter" },
+        body: "@ada @atlas podem revisar?",
+        mentionedAgentIds: [ADA_ID, ATLAS_ID],
+        agentRunId: null,
+        meta: {},
+        receipts: { seenBy: [], pickedBy: [], handled: [], blocked: [ADA_ID, ATLAS_ID] },
+        createdAt: new Date().toISOString(),
+      });
+      return state;
+    };
+    const said = () => document.querySelector('[data-message-id="m-refused"]')?.textContent ?? "";
+    await go(`c/${ENG_ID}`, asked(["read", "post"], true));
+    expect(said().split("Seus cargos não incluem").length).toBe(2);
+    cleanup();
+    await go(`c/${ENG_ID}`, asked(["read", "post", "talk_to_agents"], false));
+    expect(said().split("Você não pode chamar agentes neste canal").length).toBe(2);
+    expect(within(document.body).queryByRole("button", { name: "Pedir para falar" })).toBeNull();
   });
 
   test("Criar agente: everyone by default, sent with the new agent", async () => {

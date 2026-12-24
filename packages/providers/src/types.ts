@@ -1,4 +1,5 @@
 import type { ImageCallOptions, ImageRequest, ImageResult } from "./images";
+import type { VideoCallOptions, VideoCheck, VideoJob, VideoRequest } from "./videos";
 
 /**
  * Provider-neutral model interface. Only the Model Gateway
@@ -169,6 +170,11 @@ export interface ModelRequest {
    */
   cacheTtl?: "1h";
   /**
+   * `false`: no prompt-cache breakpoint at all, for a one-shot call whose prefix is seldom sent again (a summary): a
+   * cache write costs more than plain input and almost nothing reads it.
+   */
+  promptCache?: false;
+  /**
    * What changes from run to run, read after the history (token-trim B8): `text` follows the text of message `at` (the
    * trigger's), whose own text then carries a cache point when history comes before it; the system blocks marked
    * `after` are left out of the system. Absent: the system as it is.
@@ -271,6 +277,18 @@ export interface ModelProvider {
    * own id. Optional: a provider without one makes none.
    */
   generateImage?(request: ImageRequest, options: ImageCallOptions): Promise<ImageResult>;
+  /**
+   * A clip handed to the provider (ADR 0293), where it has a video API: the request's `model` is the provider's own
+   * id. Answers once the provider took it, with the job to ask about; a request it refuses throws.
+   */
+  startVideo?(request: VideoRequest, options: VideoCallOptions): Promise<VideoJob>;
+  /** Where a clip's job stands (`startVideo`): still working, failed, or done with the video's bytes. */
+  checkVideo?(jobId: string, options: VideoCallOptions & { signal?: AbortSignal }): Promise<VideoCheck>;
+  /**
+   * The most output tokens `model` takes, as the provider's model list says (a workspace endpoint's `GET /models`);
+   * null when it says nothing. Optional: the gateway then learns the limit from a refusal (`outputCapRefusal`).
+   */
+  outputLimit?(model: string, options: Pick<StreamOptions, "apiKey" | "endpoint">): Promise<number | null>;
 }
 
 /** What the provider had already reported or sent when a stream failed. */
@@ -316,7 +334,26 @@ export type ProviderCause =
   | "rate_limit"
   | "down"
   | "timeout"
-  | "unreachable";
+  | "unreachable"
+  | "too_many_tools"
+  | "small_context";
+
+/** A provider's words refusing a request for the number of tools it listed ("Too many tools: at most 150 per request"). */
+export const TOO_MANY_TOOLS =
+  /too many tools|tools?\W.{0,60}(?:at most|maximum|too long|exceed|limit)|(?:at most|maximum of|limit of) \d+ tools/i;
+
+/** The context an agent's prompt, tools and reply need, as we recommend it for a person's own model server. */
+const AGENT_CONTEXT = 32_000;
+/** The window a model server names when a request is over it: llama.cpp's words, then vLLM's. */
+const CONTEXT_WINDOW = /available context size \((\d+) tokens|maximum context length is (\d+) tokens/i;
+/** Ollama's words, which name no window. */
+const OLLAMA_CONTEXT = /prompt is longer than the context length currently available/i;
+
+/** A model server refusing a request over a window no agent fits. A long conversation over a large window is not that. */
+function smallContext(words: string) {
+  const window = CONTEXT_WINDOW.exec(words);
+  return window ? Number(window[1] ?? window[2]) < AGENT_CONTEXT : OLLAMA_CONTEXT.test(words);
+}
 
 const NO_CREDIT =
   /no prepaid credit|insufficient[ _](?:credits?|quota|balance|funds)|credit balance|requires more credits|exceeded your current quota|key limit exceeded|quota used up|api usage limits|billing (?:hard )?limit/i;
@@ -336,10 +373,48 @@ export function providerCause(error: Pick<ProviderError, "status" | "message" | 
   if (status === 404 || NO_MODEL.test(words)) return "model_unavailable";
   // OpenRouter's 403 is also its moderation refusing the text: no key fixes that, its words say why.
   if (status === 403) return /moderation|flagged/i.test(words) ? null : "no_access";
+  if ([400, 413, 422].includes(status) && TOO_MANY_TOOLS.test(words.slice(0, 2000))) return "too_many_tools";
+  if ([400, 413, 422].includes(status) && smallContext(words)) return "small_context";
   if (status === 429 || /rate.?limit|too many requests/i.test(words)) return "rate_limit";
   if (status === 408 || status === 504 || status === 524 || /timed? ?out/i.test(words)) return "timeout";
   if (status >= 500 || /overloaded/i.test(words)) return "down";
   return /could not reach/.test(words) ? "unreachable" : null;
+}
+
+const OUTPUT_CAP_WORDS =
+  /max(?:imum)?[_ ]?(?:completion|output|new)?[_ ]?tokens|(?:completion|output) tokens|in the completion/i;
+// A number standing alone: not a piece of a model id (`claude-opus-4-20250514`), a version or a request id.
+const LONE_NUMBER = /(?<![\w.-])\d{1,3}(?:,\d{3}){1,4}(?![\w-])|(?<![\w.-])\d{1,12}(?![\w-])/g;
+
+/**
+ * A provider refusing the output cap asked for (`asked`), before anything streamed: the cap to send again, and the
+ * one to remember for that key and model (null: none). Null when the refusal is about something else. The numbers in
+ * its words below `asked` say it, across the common shapes: one is the limit ("supports at most 16384 completion
+ * tokens", "the valid range of max_tokens is [1, 8192]", "65536 > 64000, which is the maximum", "to 65537
+ * (exclusive)"); several are a window and the prompt in it ("maximum context length is 32768 tokens ... 6000 in the
+ * messages"), so the window less the rest now, and at least a quarter of the window remembered, since that limit
+ * moves with the prompt. No number: half of `asked`, remembered never.
+ */
+export function outputCapRefusal(
+  error: Pick<ProviderError, "status" | "message" | "said" | "partial">,
+  asked: number,
+): { retry: number; learn: number | null } | null {
+  if (error.partial || ![400, 413, 422].includes(error.status ?? 0)) return null;
+  // Bounded: a provider's words are no input to scan in quadratic time.
+  const words = `${error.said ?? ""} ${error.message}`
+    .slice(0, 2000)
+    .replace(/(?<!\d)(\d{1,12}) ?\(exclusive\)/gi, (_, n) => `${Number(n) - 1}`);
+  if (!OUTPUT_CAP_WORDS.test(words)) return null;
+  const numbers = new Set(
+    [...words.matchAll(LONE_NUMBER)]
+      .map((m) => Number(m[0].replaceAll(",", "")))
+      .filter((n) => n >= 64 && n < asked && n !== error.status),
+  );
+  if (numbers.size === 0) return { retry: Math.floor(asked / 2), learn: null };
+  const most = Math.max(...numbers);
+  if (numbers.size === 1) return { retry: most, learn: most };
+  const room = most - ([...numbers].reduce((sum, n) => sum + n, 0) - most);
+  return room > 0 ? { retry: room, learn: Math.max(room, Math.floor(most / 4)) } : null;
 }
 
 /** A provider's words on one line, short enough to show. */

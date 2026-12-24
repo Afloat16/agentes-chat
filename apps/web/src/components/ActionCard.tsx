@@ -1,5 +1,7 @@
-import type { AgentDraft, AgentProposalCard, Message, SkillSourceUpdate } from "@agenteschat/client";
+import type { AgentDraft, AgentProposalCard, AudienceMode, Message, SkillSourceUpdate } from "@agenteschat/client";
 import {
+  proxyTestLine,
+  useAgentProxyMutations,
   useAiStatus,
   useAllInvitations,
   useAskAgentProposal,
@@ -12,6 +14,7 @@ import {
   useDenyAgentProposal,
   useMailAccounts,
   useMembers,
+  useModelLabel,
   useRoles,
   useSkillAction,
   useSkills,
@@ -21,43 +24,50 @@ import {
   agentProposalEnd,
   type ConnectAppCard,
   connectAiDone,
-  connectAppDone,
+  connectAppItem,
+  connectAppToRenew,
+  connectSignInLine,
   type InstallSkillCard,
   type InviteCard,
   installSkillDone,
   installSkillSource,
   inviteDone,
   type ProposalLine,
+  type ProxyCard,
   proposalLines,
   proposalStatus,
   routineLeft,
+  settingKey,
   skillUpdateState,
   suggestedAiText,
   type UpdateSkillsCard,
 } from "@agenteschat/client/lib/action-cards";
 import { delegateUndoLine } from "@agenteschat/client/lib/approval-words";
 import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
-import { connectedItems, itemName, personalServesAgents } from "@agenteschat/client/lib/connected";
+import { connectedItems, connectedSummary, itemName, personalServesAgents } from "@agenteschat/client/lib/connected";
 import { setDraftFor } from "@agenteschat/client/lib/drafts";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { joinNames, whenAt } from "@agenteschat/client/lib/format";
 import { hostOf } from "@agenteschat/client/lib/import/shared";
 import { choiceOf } from "@agenteschat/client/lib/mail";
 import { can } from "@agenteschat/client/lib/permissions";
-import { sentToText } from "@agenteschat/client/lib/proposals";
+import { sentToText, settingLineText } from "@agenteschat/client/lib/proposals";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { holdersOf } from "@agenteschat/client/lib/roles";
 import { connectorName } from "@agenteschat/client/lib/scopes";
 import { SKILL_UPDATE_TOAST } from "@agenteschat/client/lib/skills";
-import { Button, EventPillAction, Icon } from "@agenteschat/ui";
+import { BrainLogo, Button, EventPillAction, Icon } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useConnectedById } from "@/components/AccessLevels";
+import { AskAdminButton } from "@/components/AdminAsk";
+import { AUDIENCE_ICON } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentPackageCard } from "@/components/AgentPackageCard";
 import { useOpenAgentPanel } from "@/components/agent-panel-context";
 import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
-import { ConnectorIcon } from "@/components/ConnectorIcon";
+import { ConnectorIcon, hasOwnMark } from "@/components/ConnectorIcon";
 import { CostlyProposalCardView } from "@/components/CostlyProposalCard";
 import { CalendarProposalCardView } from "@/components/calendar/ProposalCard";
 import { useConnectAi } from "@/components/connect-ai-context";
@@ -66,24 +76,17 @@ import { MailIcon } from "@/components/MailConnect";
 import { useNewAgent } from "@/components/new-agent/new-agent-context";
 import { useOrg } from "@/components/org-context";
 import { PersonLimitCardView } from "@/components/PeopleUsage";
-import {
-  type RequestAnswer,
-  RequestCard,
-  RequestDone,
-  RequestFuse,
-  RequestOpen,
-  useExpired,
-} from "@/components/RequestCard";
+import { type RequestAnswer, RequestCard, RequestDone, RequestOpen, useExpired } from "@/components/RequestCard";
 import { ApprovalsCardView } from "@/components/RightHandApprovalsCard";
 import {
   MemberChangesCardView,
   OpenPageCardView,
+  RuleChoiceCardView,
   SettingsProposalCardView,
   WorkspaceActionCardView,
 } from "@/components/RightHandCards";
 import { DelegateNote, DelegateUndo, useDelegateLine } from "@/components/RightHandDelegate";
 import { InstallSkillDialog } from "@/components/Skills";
-import { StretchCardView } from "@/components/StretchCard";
 import { skillTitle } from "@/components/skills/common";
 import { TeamPlanCardView } from "@/components/TeamPlan";
 import { TeamWeekCardView } from "@/components/TeamWeekCard";
@@ -96,10 +99,6 @@ import { inPlaceClick } from "@/lib/navigate";
 import { proposedRoutineWhen } from "@/lib/recurrence";
 import { STORAGE_KEYS, sessionStore } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
-import { expiryText } from "@/pages/ApprovalsPage";
-
-/** The whole time a proposal has (a day when its message doesn't say): the fuse burns down over it. */
-const DAY_MS = 24 * 3_600_000;
 
 /** "Criar agente" in the card's review, loaded when it opens. */
 
@@ -119,20 +118,15 @@ export function ActionCard({ message }: { message: Message }) {
   const connect = useConnectAi();
   const card = actionCardOf(message.meta);
   if (!card) return null;
+  if (card.kind === "agent_package") return <AgentPackageCard message={message} card={card} />;
   if (card.kind === "agent_proposal")
-    return (
-      <AgentProposalCardView
-        messageId={message.id}
-        proposerId={message.author.id}
-        sentAt={message.createdAt}
-        card={card}
-      />
-    );
+    return <AgentProposalCardView messageId={message.id} proposerId={message.author.id} card={card} />;
   if (card.kind === "team_proposal") return <TeamPlanCardView message={message} card={card} />;
-  if (card.kind === "settings_proposal") return <SettingsProposalCardView message={message} card={card} />;
+  if (card.kind === "settings_proposal") return <SettingsProposalCardView card={card} />;
+  if (card.kind === "rule_choice") return <RuleChoiceCardView message={message} card={card} />;
   if (card.kind === "approvals") return <ApprovalsCardView message={message} card={card} />;
   if (card.kind === "member_changes") return <MemberChangesCardView message={message} card={card} />;
-  if (card.kind === "open_page") return <OpenPageCardView card={card} />;
+  if (card.kind === "open_page") return <OpenPageCardView message={message} card={card} />;
   if (card.kind === "voice_setup") return <VoiceSetupCardView card={card} />;
   if (card.kind === "workspace_action")
     return (
@@ -143,10 +137,10 @@ export function ActionCard({ message }: { message: Message }) {
         actions={message.actions}
       />
     );
-  if (card.kind === "stretch_paused") return <StretchCardView message={message} card={card} />;
   if (card.kind === "usage_paused") return <UsagePauseCardView message={message} card={card} />;
   if (card.kind === "person_limit") return <PersonLimitCardView message={message} card={card} />;
-  if (card.kind === "connect_app") return <ConnectAppCardView card={card} morphKey={`act:${message.id}`} />;
+  if (card.kind === "connect_app") return <ConnectAppCardView card={card} messageId={message.id} />;
+  if (card.kind === "proxy_setup") return <ProxyCardView card={card} messageId={message.id} />;
   if (card.kind === "invite_people") return <InviteCardView card={card} morphKey={`act:${message.id}`} />;
   if (card.kind === "install_skill")
     return <InstallSkillCardView card={card} agentId={message.author.id} morphKey={`act:${message.id}`} />;
@@ -169,7 +163,9 @@ export function ActionCard({ message }: { message: Message }) {
       </RequestDone>
     );
   }
-  // The dialog says what each person may connect: Connect is everyone's.
+  // A key named for no agent is the workspace's: "Add AI" on its key, as in Settings. Else Connect, which gives each
+  // agent an AI and says what each person may do.
+  const orgKey = card.agentIds.length === 0 && card.what === "api_key" && can(org, "manage_credentials");
   return (
     <RequestOpen
       morphKey={`act:${message.id}`}
@@ -181,12 +177,16 @@ export function ActionCard({ message }: { message: Message }) {
           <EventPillAction
             primary
             onClick={() =>
-              connect.open({
-                intent: card.what,
-                provider: card.provider,
-                agentIds: card.agentIds,
-                agentId: card.agentIds[0],
-              })
+              connect.open(
+                orgKey
+                  ? { account: true, start: "key", ...(card.provider ? { provider: card.provider } : {}) }
+                  : {
+                      intent: card.what,
+                      provider: card.provider,
+                      agentIds: card.agentIds,
+                      agentId: card.agentIds[0],
+                    },
+              )
             }
           >
             {t("actionCard.connect")}
@@ -203,30 +203,50 @@ export function ActionCard({ message }: { message: Message }) {
 /**
  * "Connect Linear" / "Add MCP" (`offer_connect_app`) as a waiting pill: "Connect" opens the same connect dialog as
  * Settings, at the catalog entry or at connecting by address with the address filled in; the person signs in or types
- * the key there. Its why and address go under it. Every member connects it, as their own when they may not add the
- * team's ("Para quem" there); GitHub connects for the team only, so who may not reads who does. Done once the viewer
- * has it, theirs or the team's.
+ * the key there. Its why, address, how it signs in and the scopes it asks go under it. Every member connects it, as
+ * their own when they may not add the team's ("Para quem" there); GitHub connects for the team only, so who may not
+ * reads who does, with one tap to ask them. Done once the viewer has it, theirs or the team's: who uses it, in the
+ * dialog's own sentence (the agent that posted it was woken to go on, `settleConnectCards`).
  */
-function ConnectAppCardView({ card, morphKey }: { card: ConnectAppCard; morphKey: string }) {
+function ConnectAppCardView({ card, messageId }: { card: ConnectAppCard; messageId: string }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
+  const dir = useDirectory(org.id);
   const catalog = useCatalog();
   const connections = useConnections(org.id);
   const servers = useCustomServers(org.id);
   const [flow, setFlow] = useState<FlowState | null>(null);
+  const morphKey = `act:${messageId}`;
   const defs = catalog.data?.connectors ?? [];
   const def = defs.find((d) => d.id === card.connector) ?? null;
   const name = def ? connectorName(t, def) : card.url ? hostOf(card.url) : "";
   const title = name ? t("actionCard.connect_app.title", { name }) : t("actionCard.connect_app.mcp");
-  if (connectAppDone(card, connectedItems(connections.data ?? [], servers.data ?? [], defs))) {
+  const items = connectedItems(connections.data ?? [], servers.data ?? [], defs);
+  const item = connectAppItem(card, items);
+  if (item) {
     return (
-      <RequestDone done label={title} morphKey={morphKey}>
-        {t("actionCard.connected")}: <b>{title}</b>
+      <RequestDone
+        done
+        label={title}
+        morphKey={morphKey}
+        note={item.ownerUserId ? t("connectors.personal.done") : connectedSummary(t, item)}
+      >
+        <span className="ac-iconline">
+          <ConnectorIcon def={item.def} label={itemName(t, item)} image={item.image} />
+          <span>
+            {t("actionCard.connected")}: <b>{itemName(t, item)}</b>
+          </span>
+        </span>
       </RequestDone>
     );
   }
   const admin = can(org, "manage_connectors");
+  const renew = connectAppToRenew(card, items, { userId: me.user.id, managesConnectors: admin });
   const may = admin || personalServesAgents(card.connector);
+  const deciders = joinNames(
+    (card.deciderIds ?? []).map((id) => dir.memberById.get(id)?.name).filter((n): n is string => !!n),
+    t,
+  );
   return (
     <>
       <RequestOpen
@@ -240,32 +260,105 @@ function ConnectAppCardView({ card, morphKey }: { card: ConnectAppCard; morphKey
               primary
               onClick={() =>
                 setFlow(
-                  def ? { step: 0, def, personal: !admin } : { step: 0, def: null, url: card.url, personal: !admin },
+                  renew
+                    ? { step: 0, def: renew.def, item: renew, mode: "reconnect" }
+                    : def
+                      ? { step: 0, def, personal: !admin }
+                      : { step: 0, def: null, url: card.url, personal: !admin },
                 )
               }
             >
-              {t("actionCard.connect")}
+              {renew ? t("connectors.detail.reconnect") : t("actionCard.connect")}
             </EventPillAction>
           ) : undefined
         }
         below={
-          card.why || card.url || !may ? (
-            <>
-              {card.why && <p>{inlineWords(card.why)}</p>}
-              {card.url && (
+          <>
+            {card.why && <p>{inlineWords(card.why)}</p>}
+            {card.url && (
+              <p>
+                <code>{card.url}</code>
+              </p>
+            )}
+            {card.signIn && <p className="muted">{connectSignInLine(t, card)}</p>}
+            {!may && (
+              <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 <p>
-                  <code>{card.url}</code>
+                  {deciders
+                    ? t("actionCard.connect_app.whoCan", { names: deciders })
+                    : t("actionCard.connect_app.adminOnly")}
                 </p>
-              )}
-              {!may && <p>{t("actionCard.connect_app.adminOnly")}</p>}
-            </>
-          ) : undefined
+                <AskAdminButton ask={{ what: "connector", messageId }} />
+              </div>
+            )}
+          </>
         }
       >
         {title}
       </RequestOpen>
       <ConnectFlow flow={flow} onChange={setFlow} onClose={() => setFlow(null)} />
     </>
+  );
+}
+
+/**
+ * "Use this proxy" (`offer_proxy`, ADR 0262) as a waiting pill: who may set it saves it in one click (the server reads
+ * the address from the person's message and hides its password there), then the card says where agents come out.
+ * Who may not reads that an admin does.
+ */
+function ProxyCardView({ card, messageId }: { card: ProxyCard; messageId: string }) {
+  const { t, i18n } = useTranslation();
+  const { org } = useOrg();
+  const toast = useToast();
+  const act = useAgentProxyMutations(org.id);
+  const morphKey = `act:${messageId}`;
+  const title = t("actionCard.proxy.title", { proxy: card.label });
+  const where = card.machineName ?? t("actionCard.proxy.everyComputer");
+  if (card.savedAt) {
+    const exit = card.exit
+      ? proxyTestLine(
+          t,
+          "ip" in card.exit ? { ok: true, ...card.exit } : { ok: false, reason: card.exit.failed },
+          i18n.language,
+        )
+      : undefined;
+    return (
+      <RequestDone done label={title} morphKey={morphKey} note={exit}>
+        {t("actionCard.proxy.saved", { proxy: card.label, where })}
+      </RequestDone>
+    );
+  }
+  const may = card.machineId === null ? can(org, "configure") : true;
+  return (
+    <RequestOpen
+      morphKey={morphKey}
+      mine={may}
+      icon="globe"
+      label={title}
+      action={
+        may ? (
+          <EventPillAction
+            primary
+            disabled={act.fromCard.isPending}
+            onClick={() => act.fromCard.mutate(messageId, { onError: (e) => toast.show(errorText(t, e), "error") })}
+          >
+            {t("actionCard.proxy.save")}
+          </EventPillAction>
+        ) : undefined
+      }
+      below={
+        <>
+          {card.why && <p>{inlineWords(card.why)}</p>}
+          <p className="muted">
+            {t("actionCard.proxy.for", { where })}
+            {card.hasAuth ? ` · ${t("agentProxy.withSignIn")}` : ""}
+          </p>
+          {!may && <p>{t("actionCard.proxy.adminOnly")}</p>}
+        </>
+      }
+    >
+      {title}
+    </RequestOpen>
   );
 }
 
@@ -484,11 +577,10 @@ function InviteCardView({ card, morphKey }: { card: InviteCard; morphKey: string
 
 /**
  * "Ada propõe um novo agente". While it is open, a request card like every other: the agent's reason, the draft in the
- * well (its face, name, handle and role, and the AI it would think with where the line has room), what it gets a line
- * each, and the fuse to its expiry. Create makes it as it is, in one click, with each line the person may give; Review
- * opens the new agent's dialog filled in with it, the proposal beside the card; Decline says no; all three for who may
- * create agents.
- * Then one line says what was decided, the draft and what it got behind "Ver detalhes"; created, it links to the agent
+ * well (its face, name and role), and under "O que Ada recebe" the AI it would think with and what it gets, a line
+ * each. Create makes it as it is, in one click, with each line the person may give; Review opens the new agent's
+ * dialog filled in with it, the proposal beside the card; Decline says no; all three for who may create agents.
+ * Then one line says what was decided, what it got still under "O que Ada recebe"; created, it links to the agent
  * there.
  *
  * The right hand's (ADR 0137) reads Criar e testar when it comes with a first task (created, the task goes from the
@@ -499,13 +591,10 @@ function InviteCardView({ card, morphKey }: { card: InviteCard; morphKey: string
 export function AgentProposalCardView({
   messageId,
   proposerId,
-  sentAt,
   card,
 }: {
   messageId: string;
   proposerId: string | null;
-  /** When the card was posted: the fuse burns from it to the expiry. */
-  sentAt: string;
   card: AgentProposalCard;
 }) {
   const { t, i18n } = useTranslation();
@@ -565,7 +654,7 @@ export function AgentProposalCardView({
         object={{
           logo: <AgentAvatar name={draft.name} appearance={lookOf(draft)} size="md" />,
           title: draft.name,
-          detail: [`@${draft.handle}`, draft.role, suggestedAiText(t, draft.ai)].filter(Boolean).join(" · "),
+          detail: draft.role || `@${draft.handle}`,
         }}
         what={draft.name}
       />
@@ -620,126 +709,121 @@ export function AgentProposalCardView({
         )}
     </div>
   );
-  const end = Date.parse(card.expiresAt);
-  const span = Math.max(1, end - Date.parse(sentAt) || DAY_MS);
   return (
-    <>
-      <RequestCard
-        id={messageId}
-        kind="agent"
-        agent={agent}
-        label={title}
-        mine={decides}
-        waitingFor={t(asks && !card.askedAt ? "rightHand.card.onlyCreators" : "proposals.waitingAdmin")}
-        answer={answer}
-        lead={(byRightHand && delegate?.reason) || why || title}
-        object={{
-          logo: <AgentAvatar name={draft.name} appearance={lookOf(draft)} size="md" />,
-          title: draft.name,
-          // The AI comes last: where the line runs out, it is what gives way.
-          detail: [`@${draft.handle}`, draft.role, suggestedAiText(t, draft.ai)].filter(Boolean).join(" · "),
-        }}
-        body={
-          (open && delegated) || lines.length > 0 || after ? (
-            <>
-              {open && <DelegateNote d={delegate} />}
-              {lines.length > 0 && <ProposalLines lines={lines} draft={draft} />}
-              {after}
-            </>
-          ) : undefined
-        }
-        actions={
-          !open ? undefined : decides ? (
-            <>
-              <Button
-                size="sm"
-                variant="primary"
-                loading={create.isPending}
-                disabled={deny.isPending}
-                icon={test ? "bolt" : undefined}
-                onClick={() =>
-                  create.mutate(
-                    { messageId, test },
-                    {
-                      // Nothing to think with yet (the clicker's accounts decide, not the suggestion): it is
-                      // created all the same, and Connect opens for it. Tried: its DM, the task in the composer.
-                      onSuccess: ({ agent: made, ai, testChannelId }) => {
-                        if (ai === "none") connect?.open({ agentId: made.id, agentIds: [made.id] });
-                        else if (testChannelId) {
-                          if (firstTask) setDraftFor(`agent:${made.id}`, firstTask);
-                          void navigate({
-                            to: "/org/$orgId/dm/agent/$agentId",
-                            params: { orgId: org.id, agentId: made.id },
-                          });
-                        }
-                      },
-                      onError: failed,
-                    },
-                  )
-                }
-              >
-                {test ? t("rightHand.card.createTest") : t("newAgent.create", { name: draft.name })}
-              </Button>
-              {newAgent && (
-                // The new agent's dialog filled in with the draft, the proposal beside it (ADR 0081, ADR 0164).
-                <Button
-                  size="sm"
-                  disabled={busy}
-                  onClick={() =>
-                    newAgent.open({
-                      proposal: {
-                        messageId,
-                        card,
-                        proposerId,
-                        proposerName: proposer,
-                        ...(firstTask ? { firstTask } : {}),
-                      },
-                    })
-                  }
-                >
-                  {t(rightHand ? "rightHand.card.editFirst" : "actionCard.agentProposal.review")}
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant={rightHand ? "ghost" : undefined}
-                loading={deny.isPending}
-                disabled={create.isPending}
-                onClick={() => deny.mutate(messageId, { onError: failed })}
-              >
-                {t(rightHand ? "rightHand.card.dismiss" : "approval.refuse")}
-              </Button>
-            </>
-          ) : sent ? (
-            <span className="rq__sent ac-iconline">
-              <Icon name="arrowUp" size={14} />
-              <span>{sent}</span>
-            </span>
-          ) : asks ? (
+    <RequestCard
+      id={messageId}
+      kind="agent"
+      agent={agent}
+      label={title}
+      mine={decides}
+      waitingFor={t(asks && !card.askedAt ? "rightHand.card.onlyCreators" : "proposals.waitingAdmin")}
+      answer={answer}
+      lead={(byRightHand && delegate?.reason) || why || title}
+      object={{
+        logo: <AgentAvatar name={draft.name} appearance={lookOf(draft)} size="md" />,
+        title: draft.name,
+        // One fact at a glance; its AI and what it gets wait under "O que Ada recebe".
+        detail: draft.role || `@${draft.handle}`,
+        more: t("actionCard.agentProposal.lines", { name: draft.name }),
+      }}
+      details={<ProposalLines lines={lines} draft={draft} />}
+      body={
+        (open && delegated) || after ? (
+          <>
+            {open && <DelegateNote d={delegate} />}
+            {after}
+          </>
+        ) : undefined
+      }
+      actions={
+        !open ? undefined : decides ? (
+          <>
             <Button
               size="sm"
               variant="primary"
-              icon="arrowUp"
-              loading={ask.isPending}
-              onClick={() => ask.mutate(messageId, { onError: failed })}
+              loading={create.isPending}
+              disabled={deny.isPending}
+              icon={test ? "bolt" : undefined}
+              onClick={() =>
+                create.mutate(
+                  { messageId, test },
+                  {
+                    // Nothing to think with yet (the clicker's accounts decide, not the suggestion): it is
+                    // created all the same, and Connect opens for it. Tried: its DM, the task in the composer.
+                    onSuccess: ({ agent: made, ai, testChannelId }) => {
+                      if (ai === "none") connect?.open({ agentId: made.id, agentIds: [made.id] });
+                      else if (testChannelId) {
+                        if (firstTask) setDraftFor(`agent:${made.id}`, firstTask);
+                        void navigate({
+                          to: "/org/$orgId/dm/agent/$agentId",
+                          params: { orgId: org.id, agentId: made.id },
+                        });
+                      }
+                    },
+                    onError: failed,
+                  },
+                )
+              }
             >
-              {t("rightHand.card.askAdmin")}
+              {test ? t("rightHand.card.createTest") : t("newAgent.create", { name: draft.name })}
             </Button>
-          ) : undefined
-        }
-        end={
-          open && <RequestFuse left={Math.max(0, end - Date.now()) / span} agent={agent} text={expiryText(t, card)} />
-        }
-        what={draft.name}
-        locked={busy || ask.isPending}
-      />
-    </>
+            {newAgent && (
+              // The new agent's dialog filled in with the draft, the proposal beside it (ADR 0081, ADR 0164).
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  newAgent.open({
+                    proposal: {
+                      messageId,
+                      card,
+                      proposerId,
+                      proposerName: proposer,
+                      ...(firstTask ? { firstTask } : {}),
+                    },
+                  })
+                }
+              >
+                {t(rightHand ? "rightHand.card.editFirst" : "actionCard.agentProposal.review")}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant={rightHand ? "ghost" : undefined}
+              loading={deny.isPending}
+              disabled={create.isPending}
+              onClick={() => deny.mutate(messageId, { onError: failed })}
+            >
+              {t(rightHand ? "rightHand.card.dismiss" : "approval.refuse")}
+            </Button>
+          </>
+        ) : sent ? (
+          <span className="rq__sent ac-iconline">
+            <Icon name="arrowUp" size={14} />
+            <span>{sent}</span>
+          </span>
+        ) : asks ? (
+          <Button
+            size="sm"
+            variant="primary"
+            icon="arrowUp"
+            loading={ask.isPending}
+            onClick={() => ask.mutate(messageId, { onError: failed })}
+          >
+            {t("rightHand.card.askAdmin")}
+          </Button>
+        ) : undefined
+      }
+      what={draft.name}
+      locked={busy || ask.isPending}
+    />
   );
 }
 
 /**
- * What the proposed agent gets, a line each: its channels, its apps and mailboxes at their level, its routine. A line
- * the viewer can't give says who gives it; created in one click, the lines it got take a check.
+ * What the proposed agent gets, a line each: the AI it would think with, its channels, its apps and mailboxes at their
+ * level, its routine and what each run is told. A line the viewer can't give says who gives it; created in one click,
+ * the lines it got take a check.
  */
 function ProposalLines({ lines, draft }: { lines: ProposalLine[]; draft: AgentDraft }) {
   const { t, i18n } = useTranslation();
@@ -748,9 +832,44 @@ function ProposalLines({ lines, draft }: { lines: ProposalLine[]; draft: AgentDr
   const channels = useChannels(org.id);
   const apps = useConnectedById();
   const mail = useMailAccounts(org.id);
+  const modelLabel = useModelLabel();
   const says = (level: "read" | "write" | undefined, name: string) =>
     t(level === "write" ? "newAgent.preview.readsWrites" : "newAgent.preview.reads", { name });
   const shown = (l: ProposalLine): { icon: ReactNode; text: string } => {
+    if (l.kind === "approvals")
+      return {
+        icon: <Icon name="shield" size={14} />,
+        text: `${t("approvalsLevel.title")}: ${t(`approvalsLevel.${draft.approvals ?? "risky"}.when`)}`,
+      };
+    if (l.kind === "setting") {
+      const setting = draft.settings?.find((s) => settingKey(s) === l.id);
+      const words = setting
+        ? settingLineText(
+            t,
+            i18n.language,
+            { ...setting, from: null },
+            {
+              model: (id) => modelLabel(id) ?? id,
+              person: (id) => dir.memberById.get(id)?.name,
+              channel: (id) => channels.data?.find((c) => c.id === id)?.name,
+              role: dir.roleName,
+            },
+          )
+        : null;
+      return {
+        icon: (
+          <Icon
+            name={
+              setting?.field === "audience"
+                ? AUDIENCE_ICON[(setting.to as { mode?: AudienceMode }).mode ?? "everyone"]
+                : "cog"
+            }
+            size={14}
+          />
+        ),
+        text: words ? `${words.field}: ${words.to}` : l.id,
+      };
+    }
     if (l.kind === "channel") {
       const name = channels.data?.find((c) => c.id === l.id)?.name;
       return {
@@ -762,7 +881,12 @@ function ProposalLines({ lines, draft }: { lines: ProposalLine[]; draft: AgentDr
       const item = apps.get(l.id);
       const name = item ? itemName(t, item) : t("actionCard.agentProposal.anApp");
       return {
-        icon: item ? <ConnectorIcon def={item.def} image={item.image} label={name} /> : <Icon name="plug" size={14} />,
+        icon:
+          item && hasOwnMark(item.def, item.image) ? (
+            <ConnectorIcon def={item.def} image={item.image} label={name} size="line" />
+          ) : (
+            <Icon name="plug" size={14} />
+          ),
         text: says(l.level, name),
       };
     }
@@ -770,7 +894,7 @@ function ProposalLines({ lines, draft }: { lines: ProposalLine[]; draft: AgentDr
       const box = draft.mail?.find((m) => m.accountId === l.id);
       const account = mail.data?.find((a) => a.id === l.id);
       return {
-        icon: account ? <MailIcon choice={choiceOf(account)} /> : <Icon name="mail" size={14} />,
+        icon: account ? <MailIcon choice={choiceOf(account)} size="line" /> : <Icon name="mail" size={14} />,
         text: says(l.level, box?.address ?? ""),
       };
     }
@@ -788,8 +912,13 @@ function ProposalLines({ lines, draft }: { lines: ProposalLine[]; draft: AgentDr
         : t("actionCard.agentProposal.needsPerson", {
             name: dir.memberById.get(l.needs.userId)?.name ?? t("actionCard.agentProposal.itsOwner"),
           });
+  const ai = draft.ai;
   return (
     <ul className="waitcard__lines" aria-label={t("actionCard.agentProposal.lines", { name: draft.name })}>
+      <li className="ac-iconline">
+        {ai.kind === "account" ? <BrainLogo kind={ai.brain} size="xs" /> : <Icon name="brainAgent" size={14} />}
+        <span>{suggestedAiText(t, ai)}</span>
+      </li>
       {lines.map((l) => {
         const { icon, text } = shown(l);
         const who = needs(l);
@@ -803,10 +932,7 @@ function ProposalLines({ lines, draft }: { lines: ProposalLine[]; draft: AgentDr
                 <span className="waitcard__needs"> · {t("actionCard.agentProposal.routineNotMade")}</span>
               )}
               {l.kind === "routine" && draft.routine && (
-                <details className="waitcard__prompt">
-                  <summary className="small muted">{t("routines.form.what")}</summary>
-                  <p className="small">{draft.routine.prompt}</p>
-                </details>
+                <span className="waitcard__prompt">{draft.routine.prompt}</span>
               )}
             </span>
           </li>

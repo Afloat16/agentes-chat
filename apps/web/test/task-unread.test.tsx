@@ -3,10 +3,11 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { Message } from "@agenteschat/client";
+import { type Message, THREAD_READ_REFRESH_MS } from "@agenteschat/client";
 import { ISSUES_VIEW_DEFAULT } from "@agenteschat/client/lib/issues-view";
+import { applyStyles, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent } from "@testing-library/react";
-import { builtCss, declarations, topLevel } from "./built-css";
+import { appCss } from "./app-css";
 import { createFakeApi, ORG_ID, seedState } from "./fake-api";
 import { renderApp, settle } from "./render";
 
@@ -38,16 +39,21 @@ async function mentioned(state = seedState()) {
   return { api, state, issue, at, marked };
 }
 
-const tasksRow = () => document.querySelector<HTMLElement>(".sidebar__item[href$='/issues']") as HTMLElement;
-const mentionsIn = (el: Element | null) => el?.querySelector('[aria-label="1 menção a você"]')?.textContent ?? null;
+/** Tarefas' tile in the tool column (ADR 0260): a count, red for mentions of me, ink for tasks with something unread. */
+const tasksRow = () => document.querySelector<HTMLElement>(".sidebar__tile[href$='/issues']") as HTMLElement;
+/** The task's card says a mention; the sidebar's red count says what is for me. */
+const mentionsIn = (el: Element | null) =>
+  el?.querySelector('[aria-label="1 menção a você"], [aria-label="1 para você"]')?.textContent ?? null;
 
 describe("mentions of me in a task's conversation (ADR 0145)", () => {
-  test("Tarefas in the sidebar, the task's card and its row in the list carry the red count", async () => {
+  test("Tarefas' tile carries the red count, the task's card and its row in the list too", async () => {
     const state = seedState();
     const { api } = await mentioned(state);
     await renderApp(`/org/${ORG_ID}/issues`, { api });
     await settle(8);
-    expect(mentionsIn(tasksRow())).toBe("1");
+    expect(tasksRow().dataset.mark).toBe("you");
+    expect(tasksRow().querySelector(".sidebar__tile-count.ac-count")?.textContent).toBe("1");
+    expect(tasksRow().getAttribute("aria-label")).toBe("Tarefas, 1 para você");
     // Beside the conversation's count, among the card's facts.
     expect(mentionsIn(document.querySelector('[data-card="131"] .issue-card__facts'))).toBe("1");
     expect(mentionsIn(document.querySelector('[data-card="132"]'))).toBeNull();
@@ -59,21 +65,23 @@ describe("mentions of me in a task's conversation (ADR 0145)", () => {
     expect(mentionsIn(document.querySelector('.issue-list__row[data-card="131"] .issue-card__facts'))).toBe("1");
   });
 
-  test("a plain reply I haven't read in a task's conversation makes Tarefas bold, as a channel, with no red count", async () => {
+  test("a plain reply I haven't read in a task's conversation puts an ink count on Tarefas, not the red one", async () => {
     const state = seedState();
     const { api } = await mentioned(state);
     const [first] = state.unreadTasks ?? [];
     state.unreadTasks = first ? [{ ...first, mentions: 0 }] : [];
     await renderApp(`/org/${ORG_ID}/issues`, { api });
     await settle(8);
-    expect(tasksRow().dataset.unread).toBe("true");
-    expect(mentionsIn(tasksRow())).toBeNull();
+    expect(tasksRow().dataset.mark).toBe("unread");
+    expect(tasksRow().querySelector(".sidebar__tile-count--quiet")?.textContent).toBe("1");
+    expect(tasksRow().getAttribute("aria-label")).toBe("Tarefas, 1 não lido");
     cleanup();
 
     state.unreadTasks = [];
     await renderApp(`/org/${ORG_ID}/issues`, { api });
     await settle(8);
-    expect(tasksRow().dataset.unread).toBe("false");
+    expect(tasksRow().dataset.mark).toBeUndefined();
+    expect(tasksRow().querySelector(".sidebar__tile-count")).toBeNull();
   });
 
   test("Conversa on the task's page lights up with it; read there, every mark goes", async () => {
@@ -91,36 +99,27 @@ describe("mentions of me in a task's conversation (ADR 0145)", () => {
     expect(pane?.classList.contains("thread-panel")).toBe(true);
     expect(pane?.previousElementSibling?.classList.contains("thread-panel__scrim")).toBe(true);
     expect(marked).toContain(at.rootId);
+    await act(() => Bun.sleep(THREAD_READ_REFRESH_MS));
     await settle(6);
     expect(mentionsIn(tasksRow())).toBeNull();
     expect(document.querySelector(".task-talk__toggle")?.hasAttribute("data-unread")).toBe(false);
   });
 });
 
-test("what ships floats every side pane 10px in from the window's top, right and bottom, rounded", async () => {
-  const css = topLevel(await builtCss("src/styles.css", "src/components/threads/threads.css", "src/pages/issues.css"));
-  const last = (selector: string, property: string) =>
-    declarations(css, selector)
-      .filter(([p]) => p === property)
-      .at(-1)?.[1];
-  expect(last(".thread-panel", "position")).toBe("fixed");
-  for (const edge of ["right", "bottom"]) expect(last(".thread-panel", edge)).toBe("10px");
-  // Its top clears the Mac app's window buttons too (`--window-top`, 0 in a browser).
-  expect(last(".thread-panel", "top")).toBe("calc(10px + var(--window-top))");
-  expect(last(".thread-panel", "border-radius")).toBe("var(--radius-section)");
-  // The task's page has no layout of its own for its conversation any more.
-  expect(css).not.toContain(".issue-page--talk");
-});
-
-test("an unread reply visibly changes Conversa: a ghost button is already 600 in the muted color", async () => {
-  const css = topLevel(await builtCss("src/styles.css", "src/pages/issues.css"));
-  const last = (selector: string, property: string) =>
-    declarations(css, selector)
-      .filter(([p]) => p === property)
-      .at(-1)?.[1];
-  expect(last(".ac-btn--ghost", "color")).toBe("var(--muted)");
-  expect(last(".task-talk__toggle[data-unread]", "color")).toBe("var(--ink)");
-  expect(Number(last(".task-talk__toggle[data-unread]", "font-weight"))).toBeGreaterThan(
-    Number(last(".ac-btn", "font-weight")),
-  );
+test("an unread reply visibly changes Conversa from what it is once read", async () => {
+  const { api } = await mentioned();
+  await renderApp(`/org/${ORG_ID}/issues/131`, { api });
+  await settle(8);
+  const toggle = document.querySelector(".task-talk__toggle") as HTMLElement;
+  const undo = applyStyles(await appCss("pages/issues.css"));
+  try {
+    const look = () => ({ color: styleOf(toggle, "color"), weight: Number(styleOf(toggle, "font-weight")) });
+    const unread = look();
+    toggle.removeAttribute("data-unread");
+    const read = look();
+    expect(unread.color).not.toBe(read.color);
+    expect(unread.weight).toBeGreaterThan(read.weight);
+  } finally {
+    undo();
+  }
 });

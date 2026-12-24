@@ -123,7 +123,8 @@ export function VaultNewScreen({ scope: asked }: { scope: VaultScope }) {
             icon={KIND_ICON[kind]}
             label={t(`mobile.vault.kind.${kind}`)}
             sub={t(`mobile.vault.kindText.${kind}`)}
-            subLines={2}
+            // Whole: a kind's line says what agents can't see, the part a cut lost.
+            subLines={0}
             checked={form.kind === kind}
             onPress={() => pickKind(kind)}
           />
@@ -202,6 +203,7 @@ export function VaultNewScreen({ scope: asked }: { scope: VaultScope }) {
               value={form.secret}
               onChange={(secret) => set({ secret })}
               secureTextEntry
+              lines
               textContentType="none"
               autoComplete="off"
               autoCapitalize="none"
@@ -241,7 +243,6 @@ export function VaultNewScreen({ scope: asked }: { scope: VaultScope }) {
       ) : null}
 
       <ScopeRows scope={scope} onChange={pickScope} canTeam={canTeam} />
-      {scope === "team" ? <GroupedFooter>{t("mobile.vault.teamAudience")}</GroupedFooter> : null}
       <AgentRows scope={scope} access={access} onChange={setTouched} />
     </SettingsPage>
   );

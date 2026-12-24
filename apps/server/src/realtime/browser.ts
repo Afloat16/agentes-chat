@@ -3,9 +3,11 @@ import { BROWSER_LIMITS, BROWSER_VIEW, type BrowserInputEvent, parseBrowserInput
 /**
  * The agent browser's live view on `/api/ws` (ADR 0040 §7). Client frames:
  *
- * - `{"type":"browser.watch","agentId","acks"?:true,"frames"?:true,"maxFps"?}`:
+ * - `{"type":"browser.watch","agentId","acks"?:true,"frames"?:true,"maxFps"?,"open"?:true}`:
  *   start getting that agent's browser (checked like the HTTP routes:
- *   `requireBrowserAccess`). `acks`: this client answers each `browser.frame`
+ *   `requireBrowserAccess`). `open`: the person opened the agent's computer
+ *   (not a card in a conversation), so a closed browser opens on its start
+ *   page instead of answering `closed`. `acks`: this client answers each `browser.frame`
  *   that says `"ack":true` with `{"type":"browser.ack","agentId","seq"}` once
  *   it drew it, and gets frames in a window (`createViewerPacer`, ADR 0040
  *   §7.1), at most `maxFps` a second (`1..BROWSER_VIEW.maxFps`; absent, or the
@@ -41,9 +43,10 @@ import { BROWSER_LIMITS, BROWSER_VIEW, type BrowserInputEvent, parseBrowserInput
  * so no frames reach this viewer until they hand it back, then the newest
  * comes at once),
  * `browser.unavailable` (`{agentId, reason: reconnecting | offline |
- * no_computer | closed | unavailable | forbidden, message?}`: send
- * `browser.watch` again with backoff on `reconnecting`, and on `closed` (the
- * agent's browser isn't open; it shows once something opens it); a repeated
+ * no_computer | closed | unavailable | forbidden, message?, machineId?,
+ * code?}`: send `browser.watch` again with backoff on `reconnecting`, and on
+ * `closed` (the agent's browser isn't open; it shows once something opens
+ * it); a repeated
  * watch restarts the view, so it also recovers after `offline`, an ended
  * stream or `forbidden`),
  * `browser.ended` (`{agentId, reason, message?}`), and `error` with
@@ -52,7 +55,7 @@ import { BROWSER_LIMITS, BROWSER_VIEW, type BrowserInputEvent, parseBrowserInput
  * reached a page with nothing focused to take it), `rate_limited`).
  */
 export type BrowserClientFrame =
-  | { type: "browser.watch"; agentId: string; acks?: true; frames?: true; maxFps?: number }
+  | { type: "browser.watch"; agentId: string; acks?: true; frames?: true; maxFps?: number; open?: true }
   | { type: "browser.fps"; agentId: string; maxFps: number }
   | { type: "browser.frames.renew"; agentId: string }
   | { type: "browser.unwatch"; agentId: string }
@@ -108,6 +111,7 @@ export function parseBrowserClientFrame(raw: string | Buffer): BrowserClientFram
       acks?: unknown;
       frames?: unknown;
       maxFps?: unknown;
+      open?: unknown;
     };
     if (typeof frame.agentId !== "string" || !UUID.test(frame.agentId)) return null;
     const maxFps = fps(frame.maxFps);
@@ -120,6 +124,7 @@ export function parseBrowserClientFrame(raw: string | Buffer): BrowserClientFram
         // Frames on their own socket, and a rate of its own, come in a window: only for a client that answers them.
         ...(acks && frame.frames === true ? { frames: true as const } : {}),
         ...(acks && maxFps !== undefined ? { maxFps } : {}),
+        ...(frame.open === true ? { open: true as const } : {}),
       };
     }
     if (frame.type === "browser.fps") {

@@ -1,11 +1,26 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { applyStyles, kitCss, px, styleOf } from "../testing";
 import { setupDom } from "../testing/dom";
 
 setupDom();
 
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { useState } from "react";
-import { ChipField, type ChipFieldOption, type ChipFieldToken, Field, Locked, Token } from "../src";
+import {
+  AffixInput,
+  ChipField,
+  type ChipFieldOption,
+  type ChipFieldToken,
+  Composer,
+  EmojiPicker,
+  type EmojiPickerLabels,
+  Field,
+  Input,
+  Locked,
+  SearchField,
+  Textarea,
+  Token,
+} from "../src";
 
 afterEach(cleanup);
 
@@ -187,11 +202,32 @@ test("inside a Locked that runs it's off too: its box says so, and a press on it
   expect(picks).toEqual([]);
 });
 
-test("on a phone or a touch screen its words are 16px, as every field's there: iOS zooms into a smaller one", async () => {
-  const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
-  const touch = css.split("\n@media (max-width: 760px), (pointer: coarse) {")[1]?.split("\n}")[0] ?? "";
-  const sixteen = touch.split("}").find((rule) => rule.includes("font-size: 16px;")) ?? "";
-  expect(sixteen.split("{")[0]).toContain(".ac-chipfield__input");
+test("on a phone or a touch screen every field's words are 16px or more: iOS zooms into a smaller one", async () => {
+  const change = () => {};
+  render(
+    <>
+      <ChipField placeholder="nome@example.com" tokens={[]} onRemove={change} onCommit={change} aria-label="Para" />
+      <Input aria-label="Nome" />
+      <Input size="sm" aria-label="Sobrenome" />
+      <AffixInput prefix="https://" aria-label="Endereço" />
+      <Textarea aria-label="Texto" />
+      <SearchField value="" onChange={change} aria-label="Buscar" />
+      <SearchField size="sm" value="" onChange={change} aria-label="Buscar aqui" />
+      <Composer value="" onChange={change} onSend={change} label="Mensagem" sendLabel="Enviar" />
+      <EmojiPicker labels={{ search: "Buscar emoji", categories: {} } as EmojiPickerLabels} onPick={change} />
+    </>,
+  );
+  const fields = [...document.querySelectorAll("input, textarea")];
+  expect(fields.length).toBeGreaterThanOrEqual(9);
+  const css = await kitCss();
+  for (const device of [{ touch: true }, { touch: true, width: 390 }]) {
+    const undo = applyStyles(css, device);
+    for (const field of fields) {
+      const size = px(styleOf(field, "font-size"));
+      expect([field.getAttribute("aria-label"), size >= 16]).toEqual([field.getAttribute("aria-label"), true]);
+    }
+    undo();
+  }
 });
 
 describe("Token", () => {
@@ -218,5 +254,27 @@ describe("Token", () => {
     expect(fixed?.querySelector(".ac-token__remove")).toBeNull();
     expect(body().queryByRole("button", { name: "Remover Lodi" })).toBeNull();
     expect(fresh?.hasAttribute("data-fresh")).toBe(true);
+  });
+
+  test("a choice of its own after its label (an address's role); done: what became of it, after its check", () => {
+    render(
+      <>
+        <Token choice={<button type="button">Membro</button>} onRemove={() => {}} removeLabel="Remover ana@example.com">
+          ana@example.com
+        </Token>
+        <Token state="done" note="convidado" fixed>
+          bruno@example.com
+        </Token>
+      </>,
+    );
+    const [chosen, done] = [...document.querySelectorAll(".ac-token")] as HTMLElement[];
+    expect([...(chosen?.children ?? [])].map((c) => c.getAttribute("class"))).toEqual([
+      "ac-token__label",
+      "ac-token__choice",
+      "ac-token__remove",
+    ]);
+    expect(done?.getAttribute("data-state")).toBe("done");
+    expect(done?.querySelector(".ac-token__note > .ac-icon")).not.toBeNull();
+    expect(done?.querySelector(".ac-token__note")?.textContent).toBe("convidado");
   });
 });

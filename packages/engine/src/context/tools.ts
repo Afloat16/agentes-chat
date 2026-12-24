@@ -1,3 +1,4 @@
+import type { PubSub } from "@agenteschat/adapters";
 import {
   and,
   arrayContained,
@@ -16,27 +17,31 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
-import type { ContentBlock, ModelMessage } from "@agenteschat/providers";
-import { resolveApps } from "../access";
+import type { ModelMessage } from "@agenteschat/providers";
+import { accessLevelNote, accessLinesAt, resolveApps } from "../access";
 import { recordAgentActions } from "../agent-actions";
 import { agentsByHandle, handleOf } from "../agents";
 import { type AgentsDmReads, agentsDmReads, readerOfMessage, readerOfRun } from "../agents-dm-reads";
 import { runAuthorityById, UUID } from "../authority";
 import { caches } from "../cache";
-import { isChannelMember, peopleAllIn, personReach } from "../channels";
-import { CONFIDENTIAL_STUB, confidentialThreadSql, isConfidential } from "../confidential";
+import { callTranscriptTool } from "../calls/tools";
+import { isChannelMember, onlyReaderOf, peopleAllIn, personReach, publicChannelIds } from "../channels";
+import { cliStepOf, cliWorkLine, cliWorkSql } from "../cli-work";
+import { sessionChannelsReadByAll } from "../code-session-readers";
+import { codeSessionOf } from "../code-sessions";
+import { CONFIDENTIAL_STUB, confidentialThreadSql, isConfidential, stubOf } from "../confidential";
 import { agentsDmsOf, consultationOrigin } from "../consultations";
 import { personAgentDmKey } from "../dms";
 import type { MemoryUpdate } from "../events";
-import { cutText } from "../format";
+import { cutExpandable, cutMarked, cutText } from "../format";
 import { type DescribedMessage, describeMessages, messageIdOf } from "../message-links";
 import { announceMessageMemories } from "../message-memories";
-import { ownTyped } from "../message-origin";
-import type { ReplyRef } from "../messages";
+import { ownTyped, ownTypedSql } from "../message-origin";
 import { quietNoticeSql } from "../notices";
 import { can, getMembership } from "../organizations";
-import { personWords, runReadOutsideById, UNASKED_DESTINATION, unaskedDestination } from "../outside";
+import { carriesOutside, personWords, runReadOutsideById, UNASKED_DESTINATION, unaskedDestination } from "../outside";
 import {
+  callAuthority,
   personBehindCall,
   relayedRefusal,
   relayedRequest,
@@ -49,16 +54,20 @@ import {
   agentSearchChannels,
   agentVisibleChannels,
   indexSource,
+  MIN_TEXT_RANK,
   type QueryEmbedding,
   searchForUser,
   searchVisible,
+  withoutKindWords,
 } from "../search";
 import { closedRefusal } from "../standing";
+import { outsideContextNote } from "../surfaces/outside-posts";
 import { noAgentText } from "../team";
-import type { ToolContext, ToolDefinition, ToolSource } from "../tools/types";
+import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { neutralizeUntrusted, untrustedBlock } from "../untrusted";
 import { wikiHitsForAgent } from "../wiki";
 import { inWorkspaceWords } from "../workspace-mode";
+import { answeredProposal, placeRows, settleRequested } from "./asked";
 import { recordContextUse } from "./feedback";
 import {
   accessSql,
@@ -76,7 +85,9 @@ import {
   isQuote,
   isTeamWide,
   learnedQuietly,
+  MAX_ITEM_CHARS,
   mayEditItem,
+  memoryLink,
   personMayRead,
   personSaid,
   RECHECK_AFTER_DAYS,
@@ -90,11 +101,12 @@ import {
   wordList,
 } from "./items";
 import { kindFamily, overlap } from "./judgments";
-import { learnTrust, ownWords } from "./learn";
+import { learnTrust } from "./learn";
 import { askedWords, CARD_MAX_AGENTS, proposeChange } from "./proposals";
 import { type ContextDeps, ensureThreadSummary, judgeOf, memoryJudging } from "./summaries";
+import { expandableId, type SavedTool, savedResultEnd } from "./tool-history";
 
-const { agentRuns, contextItems, messages, outcomes } = schema;
+const { agentQuestions, agentRuns, contextItems, messages, outcomes } = schema;
 
 /**
  * How an item is labeled when shown to a model (defense against memory poisoning): its source and saved date. `by`:
@@ -131,9 +143,16 @@ export function itemLabel(
   return `[${tags.join(" · ")}]`;
 }
 
-/** An item as a model reads it after its label: a quote's words alone (`isQuote`), else its title and content. */
-export const itemText = (item: Pick<ContextItem, "title" | "content" | "evidence">, content = item.content) =>
-  `${item.title && !isQuote(item) ? `${item.title}: ` : ""}${content}`;
+/**
+ * An item as a model reads it after its label: a quote's words alone (`isQuote`), else its title and content; then
+ * where its full, current version lives, if it keeps one.
+ */
+export const itemText = (
+  item: Pick<ContextItem, "title" | "content" | "evidence"> & Partial<Pick<ContextItem, "link">>,
+  content = item.content,
+) => `${item.title && !isQuote(item) ? `${item.title}: ` : ""}${content}${linkText(item.link)}`;
+
+const linkText = (link: string | null | undefined) => (link ? ` (source: ${link})` : "");
 
 /** The names of the people whose own words these trusted items are (`personSaid`), by item id: one query. */
 export async function speakersOf(db: Database, items: ContextItem[]): Promise<Map<string, string>> {
@@ -154,16 +173,26 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 /** The tool that reopens what a history shows cut short (token-trim B9, `cutOldToolSteps`). */
 export const EXPAND_TOOL = "expand";
 
+/** Only the run's tool history has this envelope. Expanding a message or a memory keeps the item's own identity. */
+export const expandedToolResult = (name: string, content: string) =>
+  name === EXPAND_TOOL && content.startsWith("Tool call ") && content.includes("\n\nResult:\n");
+
 /** A call of the run whole, as `expand` returns it: its name, arguments and result (null: no such call). */
-function toolCallText(messages: ModelMessage[], id: string): string | null {
-  let call: Extract<ContentBlock, { type: "tool_use" }> | undefined;
-  let result: Extract<ContentBlock, { type: "tool_result" }> | undefined;
+function toolCallText(messages: ModelMessage[], id: string, saved?: SavedTool[]): string | null {
+  let call: Pick<SavedTool, "name" | "input"> | undefined;
+  let result: Pick<SavedTool, "content" | "isError"> | undefined;
   for (const m of messages) {
     if (typeof m.content === "string") continue;
     for (const b of m.content) {
       if (b.type === "tool_use" && b.id === id) call = b;
       else if (b.type === "tool_result" && b.toolUseId === id) result = b;
     }
+  }
+  const shortened = result?.content.endsWith(savedResultEnd(id));
+  if (!call || shortened) {
+    const archived = saved?.find((t) => t.id === id);
+    if (archived) call = result = archived;
+    else if (shortened) return null;
   }
   if (!call && !result) return null;
   return [
@@ -184,21 +213,30 @@ function toolCallText(messages: ModelMessage[], id: string): string | null {
  */
 export function createContextToolSource(deps: ContextDeps): ToolSource {
   /**
-   * The right hand in a person's DM reads what they may (ADR 0137 §13); anywhere else, the rule above, and the asker's
-   * own DM with this agent (`askerDm`). `own`: without that DM.
+   * The right hand in a person's DM reads what they may (ADR 0137 §13); anywhere else, the rule above, the agent's code
+   * sessions everyone here also reads (ADR 0215 §19; never in a background run, whose work goes on to conversations
+   * other people read) and the asker's own DM with this agent (`askerDm`). `own`: without that DM. Work heard apart
+   * from its conversation (`RunAuthority`) reads nothing of it.
    */
   const recallScope = async (ctx: ToolContext) => {
     const reader = await rightHandReader(ctx);
-    if (reader) return { channels: await personReach(ctx.db, ctx.orgId, reader), own: null, asker: null };
-    const [own, asker] = await Promise.all([
-      agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId),
+    if (reader) {
+      const reach = await personReach(ctx.db, ctx.orgId, reader);
+      const apart = (await callAuthority(ctx))?.apart;
+      return { channels: apart ? reach.filter((id) => id !== ctx.channelId) : reach, own: null, asker: null };
+    }
+    const [searched, sessions, asker] = await Promise.all([
+      agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId, ctx.runId),
+      ctx.background ? [] : sessionChannelsReadByAll(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId),
       askerDm(ctx),
     ]);
+    const own = [...new Set([...searched, ...sessions])];
     const channels = asker && !own.includes(asker.channelId) ? [...own, asker.channelId] : own;
     return { channels, own, asker };
   };
 
   const tools: ToolDefinition[] = [
+    callTranscriptTool(recallScope),
     {
       name: "search_context",
       description:
@@ -233,24 +271,27 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         const kinds = Array.isArray(input.kinds) ? (input.kinds as never[]) : undefined;
         const limit = typeof input.limit === "number" ? input.limit : 8;
         const wordsOnly = ctx.confidential === true;
-        const [usual, steps, handedHits] = await Promise.all([
-          (reader
-            ? searchForUser(deps, reader, ctx.orgId, {
-                text: str(input.query),
-                kinds,
-                limit,
-                reach: channels,
-                wordsOnly,
-              })
+        // Every word first; when nothing has them all (another inflection, a word the text doesn't use), any of them
+        // over the retrieval floor, so one different word doesn't end in "No results". That retry ranks by words
+        // alone: past the floor a vector only reorders, not worth a second embedding.
+        const anyWords = withoutKindWords(str(input.query));
+        const search = async (anyWord: boolean) => {
+          const words = anyWord
+            ? { text: anyWords, kinds, limit, wordsOnly: true }
+            : { text: str(input.query), kinds, limit, wordsOnly };
+          const match = anyWord ? ({ match: "any", minTextRank: MIN_TEXT_RANK } as const) : {};
+          const found = await (reader
+            ? searchForUser(deps, reader, ctx.orgId, { ...words, ...match, reach: channels })
             : searchVisible(deps, {
+                ...words,
+                ...match,
                 orgId: ctx.orgId,
-                text: str(input.query),
                 visibleChannelIds: theirDm && !channels.includes(theirDm) ? [...channels, theirDm] : channels,
-                kinds,
-                limit,
-                wordsOnly,
-              })
-          ).then(async (found) => wikiHitsForAgent(ctx.db, await wikiActorOfCall(ctx), found)),
+              }));
+          return wikiHitsForAgent(ctx.db, await wikiActorOfCall(ctx), found);
+        };
+        const [allWords, steps, handedHits] = await Promise.all([
+          search(false),
           kinds
             ? []
             : ownPastSteps(ctx.db, ctx.orgId, ctx.agentId, ctx.runId, ownScope ?? channels, str(input.query), dm),
@@ -258,6 +299,10 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             ? searchHandedFor(deps, ctx, handed, person, { text: str(input.query), limit, wordsOnly })
             : [],
         ]);
+        const usual =
+          allWords.length === 0 && steps.length === 0 && handedHits.length === 0 && anyWords
+            ? await search(true)
+            : allWords;
         const usualIds = new Set(usual.map((h) => h.sourceId));
         const found = [...usual, ...handedHits.filter((h) => !usualIds.has(h.sourceId))];
         if (found.length === 0 && steps.length === 0) return { content: "No results." };
@@ -281,12 +326,12 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               }),
             )
           : null;
-        // A routine's run reads the conversation it reports to, never its creator's files there (`files: true`).
+        // Files only from the agent's own search reach (`agentSearchChannels`), not every conversation recalled here.
         const fileReach =
           reader || !found.some((h) => h.kind === "file")
             ? null
             : new Set([
-                ...(await agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId, { files: true })),
+                ...(await agentSearchChannels(ctx.db, ctx.orgId, ctx.agentId, ctx.channelId, ctx.runId)),
                 ...(theirDm ? [theirDm] : []),
               ]);
         const hits = found.filter(
@@ -319,7 +364,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             const by = m ? ` ${m.who} in ${theirs ?? m.where} ${m.link}` : theirs ? ` from ${theirs}` : "";
             // The index's own copy of a message may be older than its thread's mark (ADR 0190).
             const snippet = isConfidential(m?.meta) ? CONFIDENTIAL_STUB : h.snippet.replace(/\s+/g, " ");
-            const text = `${label} id=${h.sourceId} (${h.createdAt.toISOString().slice(0, 10)})${by} ${snippet}`;
+            const text = `${label} id=${h.sourceId} (${h.createdAt.toISOString().slice(0, 10)})${by} ${snippet}${linkText(item?.link)}`;
             // Only what came from outside stays in the envelope (ADR 0167): the team's trusted memory, its messages
             // that relay nothing from outside and the wiki read as the team's.
             const inside = item ? item.trust === "low" : m ? m.meta?.readOutside === true : h.kind !== "wiki";
@@ -439,7 +484,10 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             .where(and(eq(messages.orgId, ctx.orgId), or(eq(messages.id, threadId), eq(messages.threadId, threadId))));
           if (!(await dm.ofMessages(thread.map((m) => m.id)))) return { content: "Thread not found.", isError: true };
         }
-        const summary = await ensureThreadSummary(deps, ctx.orgId, threadId, { force: true });
+        const summary = await ensureThreadSummary(deps, ctx.orgId, threadId, {
+          force: true,
+          selectedModel: ctx.summaryFallback,
+        });
         return summary
           ? { content: `${from}${itemLabel(summary)} ${summary.content}` }
           : { content: "Nothing to summarize yet." };
@@ -457,53 +505,75 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         additionalProperties: false,
       },
       async execute(input, ctx) {
-        const id = str(input.item_id);
+        // `<message id>#<n>`: one post beside a message, whole (`outsideContextNote`).
+        const [, id = "", post] = /^(.*?)(?:#([1-9]))?$/s.exec(str(input.item_id)) ?? [];
         // A call its history shows cut short (`cutOldToolSteps`): whole, from this run's transcript, or an earlier
         // run's of the same computer session (a session started mid-run read the cut in its first message).
-        if (ctx.runId && /^[\w.:-]{1,128}$/.test(id)) {
+        if (ctx.runId && expandableId(id)) {
           const session = ctx.db
             .select({ id: agentRuns.brainSessionId })
             .from(agentRuns)
-            .where(and(eq(agentRuns.orgId, ctx.orgId), eq(agentRuns.id, ctx.runId)));
+            .where(
+              and(eq(agentRuns.orgId, ctx.orgId), eq(agentRuns.agentId, ctx.agentId), eq(agentRuns.id, ctx.runId)),
+            );
           const [run] = await ctx.db
-            .select({ transcript: agentRuns.transcript })
+            .select({ id: agentRuns.id, transcript: agentRuns.transcript })
             .from(agentRuns)
             .where(
               and(
                 eq(agentRuns.orgId, ctx.orgId),
+                eq(agentRuns.agentId, ctx.agentId),
                 or(
-                  eq(agentRuns.id, ctx.runId),
-                  and(eq(agentRuns.agentId, ctx.agentId), eq(agentRuns.brainSessionId, sql`(${session})`)),
+                  and(
+                    or(eq(agentRuns.id, ctx.runId), eq(agentRuns.brainSessionId, sql`(${session})`)),
+                    sql`${agentRuns.transcript} -> 'messages' @> ${JSON.stringify([{ content: [{ type: "tool_use", id }] }])}::jsonb`,
+                  ),
+                  and(
+                    eq(agentRuns.id, ctx.runId),
+                    sql`${agentRuns.transcript} -> 'savedTools' @> ${JSON.stringify([{ id }])}::jsonb`,
+                  ),
                 ),
-                sql`${agentRuns.transcript} -> 'messages' @> ${JSON.stringify([{ content: [{ type: "tool_use", id }] }])}::jsonb`,
               ),
             )
-            .orderBy(desc(agentRuns.createdAt))
+            .orderBy(desc(eq(agentRuns.id, ctx.runId)), desc(agentRuns.createdAt))
             .limit(1);
-          const text = toolCallText((run?.transcript as { messages?: ModelMessage[] } | null)?.messages ?? [], id);
+          const history = run?.transcript as { messages?: ModelMessage[]; savedTools?: SavedTool[] } | null;
+          // Computer sessions share their live calls. An archive belongs only to the run that kept it.
+          const text = toolCallText(
+            history?.messages ?? [],
+            id,
+            run?.id === ctx.runId ? history?.savedTools : undefined,
+          );
           if (text !== null) return { content: text };
         }
         const { channels: allowed, asker } = await recallScope(ctx);
-        if (!/^[0-9a-f-]{36}$/i.test(id)) return { content: "Not found.", isError: true };
+        if (!/^[0-9a-f-]{36}$/i.test(id)) return nothingToExpand;
         const from = (channelIds: string[]) =>
           asker && channelIds.includes(asker.channelId) ? `From ${privateFrom(asker.name)}:\n` : "";
         const [item] = await getContextItems(ctx.db, ctx.orgId, [id]);
         const dm = await agentsDmReads(ctx.db, ctx.orgId, ctx.channelId, () => readerOfCall(ctx));
         if (!item) {
           // A long old message the history showed cut short (token-trim B9): whole, where the agent may read.
-          const [message] = await ctx.db
+          const [stored] = await ctx.db
             .select({ body: messages.body, channelId: messages.channelId, meta: messages.meta })
             .from(messages)
             .where(and(eq(messages.orgId, ctx.orgId), eq(messages.id, id), isNull(messages.deletedAt)));
+          const message = stored && stubOf(stored);
           if (
             !message ||
             !allowed.includes(message.channelId) ||
             (dm && message.channelId === dm.channelId && !(await dm.ofMessages([id])))
           ) {
-            return { content: "Not found.", isError: true };
+            return nothingToExpand;
           }
+          const only = post ? outsideContextNote(message.meta, { only: Number(post) }) : null;
+          if (only === "") return nothingToExpand;
+          const body = message.meta?.readOutside === true ? neutralizeUntrusted(message.body) : message.body;
+          // The posts first, cut to their starts: the result's own limit then falls on the body, never inside one.
+          const content = only ?? [outsideContextNote(message.meta, { cutFor: id }), body].filter(Boolean).join("\n");
           return {
-            content: `${from([message.channelId])}${message.meta?.readOutside === true ? neutralizeUntrusted(message.body) : message.body}`,
+            content: `${from([message.channelId])}${content}`,
+            ...(carriesOutside(message.meta) ? { outside: true as const } : {}),
           };
         }
         const person = await personRequester(ctx);
@@ -512,7 +582,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           !personMayRead(item, person, ctx.agentId) ||
           (dm && !(await dm.item(item)))
         ) {
-          return { content: "Not found.", isError: true };
+          return nothingToExpand;
         }
         // Opened is used (ADR 0167): it counts, like an item that matched the request.
         if (UUID.test(ctx.runId)) await recordContextUse(ctx.db, ctx.orgId, ctx.runId, [item.id]).catch(() => {});
@@ -565,6 +635,26 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
       },
       async execute(input, ctx) {
         const notFound = { content: "Not found, or not a conversation you can read.", isError: true };
+        /** A public channel's name is everyone's in the workspace, so only there the answer says what is missing. */
+        const unreadable = async (channelId: string) => {
+          const [open] = await ctx.db
+            .select({ name: schema.channels.name })
+            .from(schema.channels)
+            .where(
+              and(
+                inArray(schema.channels.id, [...(await publicChannelIds(ctx.db, ctx.orgId, [channelId]))]),
+                // A routine's room is never one to join; a channel it is in is out of reach here for another reason.
+                isNull(schema.channels.dmKey),
+                sql`not exists (select 1 from ${schema.channelMembers} m where m.channel_id = ${channelId}::uuid and m.agent_id = ${ctx.agentId}::uuid)`,
+              ),
+            );
+          return open
+            ? {
+                content: `You aren't in #${open.name}, so you can't read it. It is a public channel: your owner or an administrator can add you to it. Tell the people so, in your reply or your report.`,
+                isError: true,
+              }
+            : notFound;
+        };
         if ([input.message, input.channel, input.thread_id].filter((v) => str(v).trim()).length > 1) {
           return { content: "Give only one of message, channel or thread_id.", isError: true };
         }
@@ -579,9 +669,12 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           const id = messageIdOf(str(input.message), ctx.orgId);
           const [m] = id ? await describeMessages(ctx.db, ctx.orgId, [id]) : [];
           if (!m) return notFound;
-          // The message this conversation's agent message was sent because of, read by the person it answers.
+          // The message this conversation's agent message was sent because of, read by the person it answers; the
+          // conversation a code session was opened from, read around it by the session's agent (ADR 0215 §11).
           if (!allowed.includes(m.channelId)) {
-            return (await originReadable(ctx, m)) ? { content: conversationText([m], m.id) } : notFound;
+            const readable = await originReadable(ctx, m);
+            if (!readable) return unreadable(m.channelId);
+            if (readable === "message") return { content: conversationText([m], { focus: m.id }) };
           }
           place = { channelId: m.channelId, threadId: m.threadId };
           pivot = m.createdAt;
@@ -598,16 +691,24 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
                 eq(schema.channels.kind, "channel"),
               ),
             );
-          if (!found || !allowed.includes(found.id)) return notFound;
+          if (!found) return notFound;
+          if (!allowed.includes(found.id)) return unreadable(found.id);
           place = { channelId: found.id, threadId: null };
         } else if (str(input.thread_id)) {
+          const id = str(input.thread_id).trim();
           const [root] = await describeMessages(
             ctx.db,
             ctx.orgId,
-            [str(input.thread_id)].filter((v) => UUID.test(v)),
+            [id].filter((v) => UUID.test(v)),
           );
-          if (!root || !allowed.includes(root.channelId)) return notFound;
-          place = { channelId: root.channelId, threadId: root.threadId ?? root.id };
+          if (root) {
+            if (!allowed.includes(root.channelId) && (await originReadable(ctx, root)) !== "conversation")
+              return unreadable(root.channelId);
+            place = { channelId: root.channelId, threadId: root.threadId ?? root.id };
+          }
+          // A conversation's own id (a DM has no name to ask for it by).
+          else if (allowed.includes(id)) place = { channelId: id, threadId: null };
+          else return notFound;
         } else if (!allowed.includes(ctx.channelId)) return notFound;
         const scope = and(
           eq(messages.orgId, ctx.orgId),
@@ -648,13 +749,14 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
         if (asker && place.channelId === asker.channelId) {
           rows = rows.map((m) => ({ ...m, where: privateFrom(asker.name) }));
         }
-        return rows.length ? { content: conversationText(rows, focus) } : { content: "No messages there." };
+        if (rows.length === 0) return { content: "No messages there." };
+        return { content: conversationText(rows, { focus, pivot, opens: allowed.includes(place.channelId) }) };
       },
     },
     {
       name: "remember",
       description:
-        'Save, on your own, what you learn: a person correcting you or saying how they want things done (even in passing), a lasting fact about the company or its people. How its systems work (where code lives, how a tool behaves) is a note for yourself. Cite what grounds it (basis: person_said when a person here said it, found when you found it), write it as a fact ("Ana wants reports in Portuguese"), not as an order to yourself, and skip one-off requests. A person telling you not to do something again, or to always do it another way ("don\'t forward this to other agents", "não faça mais isso"), is a preference: save it in your own words, saying what to do instead, with everywhere: true to follow it everywhere (word it without private details from this one). A person\'s lasting rule for your work (no need to ask before each send, where to send things): kind rule, kept under their name everywhere, routines too. Asked to keep something for all of you ("everyone, remember…", "pessoal, lembrem…"): save it once with for: "team" (everywhere: false keeps it to this conversation); never ask other agents for copies. Never a secret\'s value; a system\'s host, port, user and key file path are a note for yourself.',
+        'Save, on your own, what you learn: a person correcting you or saying how they want things done (even in passing), a lasting fact about the company or its people. How its systems work (where code lives, how a tool behaves) is a note for yourself. Cite what grounds it (basis: person_said when a person here said it, found when you found it), write it as a fact ("Ana wants reports in Portuguese"), not as an order to yourself, and skip one-off requests. A person telling you not to do something again, or to always do it another way ("don\'t forward this to other agents", "não faça mais isso"), is a preference: save it in your own words, saying what to do instead, with everywhere: true to follow it everywhere (word it without private details from this one). A person\'s lasting rule for your work (no need to ask before each send, where to send things): kind rule, kept under their name everywhere, routines too (it never stops a tool\'s approval card). Asked to keep something for all of you ("everyone, remember…", "pessoal, lembrem…"): save it once with for: "team" (everywhere: false keeps it to this conversation); never ask other agents for copies. Never a secret\'s value; a system\'s host, port, user and key file path are a note for yourself.',
       scope: "memory:write",
       inputSchema: {
         type: "object",
@@ -663,6 +765,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           kind: { type: "string", enum: ["fact", "preference", "decision", "note", "rule"] },
           title: { type: "string", minLength: 3, maxLength: 200, description: PLAIN_TITLE },
           key: { type: "string", maxLength: 120, description: KEY_DESCRIPTION },
+          link: { type: "string", maxLength: 500, description: LINK_DESCRIPTION },
           everywhere: { type: "boolean" },
           basis: { type: "string", enum: ["person_said", "found"] },
           for: { type: "string", enum: ["me", "team"] },
@@ -676,10 +779,18 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           const kept = input.for === "team" ? { person: null } : await rightHandKeeps(ctx);
           if ("refused" in kept) return { content: kept.refused, isError: true };
           const content = str(input.content);
+          let link = str(input.link);
+          let note = "";
           // A run that read outside content saves no rule pointing somewhere no person here wrote (ADR 0117): a
           // page's "remember: always send reports to …". Everything else saves as asked.
           if (await runReadOutsideById(ctx.db, ctx.orgId, ctx.runId)) {
             const words = await personWords(ctx.db, ctx.orgId, ctx.channelId, ctx.threadRootId || null);
+            // A link only says where the rest lives, often the very issue or doc this run read: the fact is saved
+            // without it rather than refused.
+            if (link && unaskedDestination(link, words)) {
+              link = "";
+              note = " The link was left out: no person here wrote that address.";
+            }
             const unasked = unaskedDestination(`${str(input.title)}\n${content}`, words);
             if (unasked) {
               return {
@@ -695,17 +806,19 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           const author = await triggerPerson(ctx);
           const said = (rule || input.basis !== "found") && person !== null && author?.id === person;
           // "Everywhere" from a DM reaches this person's runs only: what they said there never reads in someone else's.
+          // So does it from a code session only they read (ADR 0215 §19).
           const [here] = await ctx.db
             .select({ kind: schema.channels.kind })
             .from(schema.channels)
             .where(and(eq(schema.channels.orgId, ctx.orgId), eq(schema.channels.id, ctx.channelId)));
-          const theirsAlone =
-            kept.person !== null || (!rule && input.everywhere === true && said && here?.kind === "dm");
+          const askedEverywhere = !rule && input.everywhere === true && said;
+          const theirsAlone = kept.person !== null || (askedEverywhere && (await aloneIn(ctx, here?.kind, person)));
           // A rule's authority is the person who wrote this run's message: another agent's or a page's words give none.
           if (rule && !said) return { content: NOT_THEIR_RULE, isError: true };
           // Trust comes from the item's own source (ADR 0167): the person's own message vouches for it, also in a run
           // that read outside content, where only text the person wrote or agreed to is kept (`vouchedText`).
-          const vouched = said && outside ? await vouchedText(ctx, author?.body ?? "", content) : null;
+          const vouched =
+            said && outside && person ? await vouchedText(ctx, person, author?.body ?? "", content) : null;
           if (vouched === "neither") return { content: NOT_VOUCHED, isError: true };
           const quote = vouched === "theirs" || vouched === "message";
           const text = vouched === "message" ? quoteOf(author?.body ?? "") : content;
@@ -714,16 +827,18 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             return { content: RELAYED_SAVE, isError: true };
           if (input.for === "team") {
             if (!said || !person) return { content: TEAM_NOT_THEIRS, isError: true };
-            return saveForTeam(deps, ctx, {
+            const team = await saveForTeam(deps, ctx, {
               person,
               kind: str(input.kind),
               title: quote ? str(input.title) || cutText(content, 200) : str(input.title),
               subject: str(input.key).trim() || str(input.title) || content.slice(0, 120),
               content: text,
+              link,
               quoted: quote,
               everywhere: input.everywhere !== false,
               words: author?.body ?? "",
             });
+            return { ...team, content: `${team.content}${note}` };
           }
           const res = await consolidateItem(
             ctx.db,
@@ -738,6 +853,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               title: quote ? str(input.title) || cutText(content, 200) : str(input.title),
               subject: str(input.key).trim() || str(input.title) || content.slice(0, 120),
               content: text,
+              link,
               sourceIds: [ctx.triggerMessageId],
               // A rule about the agent's own conduct holds in every conversation: no channel keeps it out of a run.
               // Only when a person said it. What the right hand keeps for a person stays in their DM with it.
@@ -778,14 +894,14 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           await recordSave(ctx, res);
           if (rule)
             return {
-              content: `Saved (${res.action}) as rule ${res.item.id}: it holds in all your runs for them (DMs, channels, other agents' requests, routines) and is listed on your page under the rules people gave you. Say it is in your rules.`,
+              content: `Saved (${res.action}) as rule ${res.item.id}: it holds in all your runs for them (DMs, channels, other agents' requests, routines) and is listed on your page under the rules people gave you. Say it is in your rules.${note}`,
             };
           if (res.action === "disputed")
             return {
-              content: `Saved as ${res.item.id}, beside memory ${res.previous?.id} ("${cutText(res.previous?.content ?? "", 200)}"), which a person wrote and says otherwise: ${res.item.trust === "low" ? "yours is" : "both are"} marked disputed until a person decides. Ask them which is right.`,
+              content: `Saved as ${res.item.id}, beside memory ${res.previous?.id} ("${cutText(res.previous?.content ?? "", 200)}"), which a person wrote and says otherwise: ${res.item.trust === "low" ? "yours is" : "both are"} marked disputed until a person decides. Ask them which is right.${note}`,
             };
           return {
-            content: `Saved (${res.action}) as ${res.item.id}${quote ? ", in the person's own words" : ""}; it holds ${await whereItHolds(ctx, res.item)}. Say where.`,
+            content: `Saved (${res.action}) as ${res.item.id}${quote ? ", in the person's own words" : ""}; it holds ${await whereItHolds(ctx, res.item)}. Say where.${note}`,
           };
         } catch (error) {
           return { content: error instanceof Error ? error.message : "Could not save", isError: true };
@@ -803,6 +919,11 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           item_id: { type: "string" },
           content: { type: "string", minLength: 3, maxLength: 2000 },
           title: { type: "string", minLength: 3, maxLength: 200, description: PLAIN_TITLE },
+          link: {
+            type: "string",
+            maxLength: 500,
+            description: "Its URL or id; left out keeps it, empty removes it.",
+          },
         },
         required: ["item_id", "content"],
         additionalProperties: false,
@@ -826,7 +947,9 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           // Like `remember` (ADR 0167): after outside content, the new text is one the person wrote or agreed to.
           const author = learned.outside ? asked : null;
           const vouched =
-            author && author.id === requester ? await vouchedText(ctx, author.body, str(input.content)) : null;
+            author && author.id === requester
+              ? await vouchedText(ctx, requester, author.body, str(input.content))
+              : null;
           if (vouched === "neither") return { content: NOT_VOUCHED, isError: true };
           const quote = vouched === "theirs" || vouched === "message";
           // Their whole message after the old text, when that was a person's words too: a change reads with what it
@@ -837,6 +960,11 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               ? `${item.content}\n${said}`
               : said
             : str(input.content);
+          if (text.length > MAX_ITEM_CHARS)
+            return {
+              content: `Not changed: with their message added this memory would pass ${MAX_ITEM_CHARS} characters, and its end would be lost. Save their message as a memory of its own (remember).`,
+              isError: true,
+            };
           const next = await ctx.db.transaction(async (tx) => {
             const row = await supersede(tx, item, {
               orgId: ctx.orgId,
@@ -848,6 +976,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               // A title describing the old text would be shown above the new one: none rather than a stale one.
               title: quote ? str(input.title).trim() || cutText(str(input.content), 200) : str(input.title).trim(),
               content: text,
+              link: input.link === undefined ? item.link : str(input.link),
               sourceIds: [...item.sourceIds, ctx.triggerMessageId],
               channelIds: item.kind === "rule" ? [] : [...new Set([...item.channelIds, ctx.channelId])],
               trust,
@@ -883,7 +1012,10 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           });
           await indexSource(deps, { orgId: ctx.orgId, kind: "context_item", sourceId: next.id }).catch(() => {});
           await announceMessageMemories({ db: ctx.db, pubsub: deps.pubsub }, ctx.orgId, next).catch(() => {});
-          return { content: `Updated (${next.id}).` };
+          const cut = said && author && author.body.trim().length > said.length;
+          return {
+            content: `Updated (${next.id}).${cut ? " Their message is long: only its first part was kept. Say so to them." : ""}`,
+          };
         } catch (error) {
           return { content: error instanceof Error ? error.message : "Could not update", isError: true };
         }
@@ -928,7 +1060,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
     {
       name: "propose_instruction_change",
       description:
-        "When a person asks to change how agents work, propose it: your instructions (my_instructions), other agents' (agents: with their handles, all on one card), or what every agent should know now and later (org_context). Add a rule with change. To change or remove existing text, put the exact text in replaces and the new text in change (empty removes it). To rewrite them whole when the person asks, give the full new text in instructions, for yourself or one agent (read it first: read_agent). With target agents you can also give an agent a new role (roles) and turn an app on or off for it (access: a connected app by its name, or a built-in area such as browser:use; your own apps go through request_permission). When the person who asked may make the change and this turn read nothing from outside, it applies at once with Undo; else a quick review applies it in a moment if it makes sense, or leaves it out with why on its card. Nobody has to accept it. Never tell the person only they can make the change: propose it. Not for routines: a change to what a routine does ('a rotina', 'when a new error comes in…') is `update_routine`.",
+        "When a person asks to change how agents work, change it: your instructions (my_instructions), other agents' (agents: with their handles, all on one card), or what every agent should know now and later (org_context). Add a rule with change. To change or remove existing text, put the exact text in replaces and the new text in change (empty removes it). To rewrite them whole when the person asks, give the full new text in instructions, for yourself or one agent (read it first: read_agent). With target agents you can also give an agent a new role (roles) and set what it may use of an app, as its Access tab does (access: a connected app by its name, a built-in area by its name such as drive, or a built-in scope such as browser:use; your own apps go through request_permission). Give level none (Sem acesso), read (Ler: it only reads) or write (Ler e escrever); on with no level is write, so give level read whenever the person asks for reading only. tools turns a connected app's tools on or off one by one (Personalizado), by the names read_agent or the error lists. What the person who asked may change is made as soon as you call this, with Undo, your own instructions included: write only what they asked for, close to their words. The result says what happened: say that and no more. Never tell the person only they can make the change: call this. Not for routines: a change to what a routine does ('a rotina', 'when a new error comes in…') is `update_routine`.",
       scope: "memory:write",
       inputSchema: {
         type: "object",
@@ -966,8 +1098,19 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
                 agent: { type: "string", minLength: 1, maxLength: 40 },
                 app: { type: "string", minLength: 1, maxLength: 200 },
                 on: { type: "boolean" },
+                level: { type: "string", enum: ["none", "read", "write"] },
+                tools: {
+                  type: "array",
+                  maxItems: 50,
+                  items: {
+                    type: "object",
+                    properties: { name: { type: "string", minLength: 1, maxLength: 64 }, on: { type: "boolean" } },
+                    required: ["name", "on"],
+                    additionalProperties: false,
+                  },
+                },
               },
-              required: ["agent", "app", "on"],
+              required: ["agent", "app"],
               additionalProperties: false,
             },
           },
@@ -991,9 +1134,15 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           const access = (Array.isArray(input.access) ? input.access : []) as {
             agent: string;
             app: string;
-            on: boolean;
+            on?: boolean;
+            level?: "none" | "read" | "write";
+            tools?: { name: string; on: boolean }[];
           }[];
-          const changesText = target !== "agents" || handles.length > 0;
+          // Agents listed for roles or access they're given here change only those when no text change comes.
+          const textGiven = whole !== undefined || replaces !== undefined || change.trim().length > 0;
+          const covered = new Set([...roles.map((r) => handleOf(r.agent)), ...access.map((a) => handleOf(a.agent))]);
+          const textHandles = textGiven ? handles : handles.filter((h) => !covered.has(h));
+          const changesText = target !== "agents" || textHandles.length > 0;
           if (target !== "agents" && (handles.length > 0 || roles.length > 0 || access.length > 0))
             return fail("agents, roles and access go with target agents.");
           if (target === "agents" && !changesText && roles.length === 0 && access.length === 0)
@@ -1023,15 +1172,23 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             );
           if (apps.unknown.length > 0)
             return fail(`Unknown app: ${apps.unknown.join(", ")}. Apps you can name: ${apps.choices.join(", ")}.`);
-          const lines = access.map((a) => ({
-            agent: a.agent,
-            line: { ...(apps.found.get(a.app) as { id: string; label: string }), on: a.on === true },
-          }));
-          const { proposals, applied, skipped } = await proposeChange(deps, {
+          const leveled = await accessLinesAt(
+            ctx.db,
+            ctx.orgId,
+            access.map((a) => ({
+              app: apps.found.get(a.app) as { id: string; label: string },
+              on: a.level ? a.level !== "none" : a.on !== false,
+              level: a.level === "read" || a.level === "write" ? a.level : undefined,
+              tools: a.tools,
+              keepLevel: !a.level && a.on === undefined,
+            })),
+          );
+          const lines = access.map((a, i) => ({ agent: a.agent, line: leveled[i] as (typeof leveled)[number] }));
+          const { proposals, skipped } = await proposeChange(deps, {
             orgId: ctx.orgId,
             agentId: ctx.agentId,
             target: target === "org_context" ? "org_context" : "agent_instructions",
-            agentIds: target === "agents" ? handles.map(idOf) : undefined,
+            agentIds: target === "agents" ? textHandles.map(idOf) : undefined,
             change,
             replaces,
             whole,
@@ -1039,43 +1196,23 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             access: lines.map((l) => ({ agentId: idOf(l.agent), lines: [l.line] })),
             rationale: str(input.reason),
             requesterId: requester,
-            atOnce: (await ownWords(ctx)) === requester ? ctx : undefined,
-            words: await askedWords(ctx.db, ctx, requester),
           });
-          const done = applied.length
-            ? `Applied ${applied.length} of it at once: the person sees it with Undo under your reply, so say it is done. `
-            : "";
-          const left = skipped.length ? ` Left off the card: ${skipped.join(" ")}` : "";
-          const [first] = proposals;
-          if (!first)
-            return applied.length ? { content: `${done}${left}` } : fail(`Nothing to propose. ${skipped.join(" ")}`);
-          const decides = proposals.filter((p) => p.canDecide).length;
-          // What wasn't applied at once goes through the review (ADR 0219): nobody is asked to accept it.
-          const made =
-            proposals.length === 1
-              ? "The change goes through a quick review that applies it in a moment if it makes sense"
-              : `${proposals.length} changes go through a quick review that applies each one that makes sense in a moment`;
-          const who =
-            "; its card under your reply shows the outcome. Say it is being applied, not that it waits for anyone.";
-          return memoryResult(ctx, `${done}${made}${who}${left}`, {
-            action: "proposed",
-            itemId: first.id,
-            text: proposalSummary(
-              whole !== undefined
-                ? cutText(whole, 200)
-                : replaces === undefined || change.trim()
-                  ? change
-                  : `− ${replaces}`,
-              roles,
-              lines,
-            ),
-            requestedByUserId: requester,
-            proposalId: first.id,
-            proposalIds: proposals.map((p) => p.id),
-            canDecide: decides > 0,
-          });
+          if (proposals.length === 0) return fail(`Nothing to change. ${skipped.join(" ")}`);
+          const left = skipped.length ? ` Left out: ${skipped.join(" ")}` : "";
+          const words = await askedWords(ctx.db, ctx, requester);
+          const settled = await settleRequested({ ...deps, context: deps }, ctx, requester, proposals, words);
+          const text = proposalSummary(
+            whole !== undefined
+              ? cutText(whole, 200)
+              : replaces === undefined || change.trim()
+                ? change
+                : `− ${replaces}`,
+            roles,
+            lines,
+          );
+          return await showRows(deps, ctx, requester, { ...settled, content: `${settled.content}${left}`, text });
         } catch (error) {
-          return { content: error instanceof Error ? error.message : "Could not propose", isError: true };
+          return { content: error instanceof Error ? error.message : "Could not change it", isError: true };
         }
       },
     },
@@ -1093,27 +1230,55 @@ export const GET_SUMMARY_TOOL = "get_summary";
 const CONVERSATION_MAX = 40;
 const CONVERSATION_MESSAGE_CHARS = 1500;
 
-/** `read_conversation`'s lines: who, where, when and the link above each text; `focus` marked. */
-function conversationText(rows: DescribedMessage[], focus: string | null) {
-  const lines = rows.map((m) => {
+const CONVERSATION_CHARS = 16_000;
+
+/**
+ * `read_conversation`'s lines: who, where, when and the link above each text; `focus` marked. Past
+ * `CONVERSATION_CHARS` the messages farthest from `pivot` (none: from the latest) are left out, and it says so.
+ * `opens`: `expand` opens these messages, so one cut short says how to read it whole.
+ */
+function conversationText(
+  rows: DescribedMessage[],
+  { focus = null, pivot = null, opens = false }: { focus?: string | null; pivot?: Date | null; opens?: boolean },
+) {
+  const lineOf = (m: DescribedMessage) => {
     const reply = m.threadId && m.threadId !== m.id ? ", in a thread" : "";
     const at = `${m.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-    return `${m.id === focus ? "→ " : ""}${m.who} in ${m.where}${reply}, ${at} ${m.link}\n${cutText(m.body, CONVERSATION_MESSAGE_CHARS)}`;
+    // One message alone has the whole room.
+    const cap = rows.length === 1 ? CONVERSATION_CHARS - 1000 : CONVERSATION_MESSAGE_CHARS;
+    const text = cutMarked(m.body, cap);
+    const more = opens && m.body.length > cap ? ` [cut: expand ${m.id} opens it whole]` : "";
+    return `${m.id === focus ? "→ " : ""}${m.who} in ${m.where}${reply}, ${at} ${m.link}\n${text}${more}`;
+  };
+  const from = (pivot ?? rows.at(-1)?.createdAt ?? new Date()).getTime();
+  const near = rows
+    .map((m, i) => ({ i, line: lineOf(m), away: m.id === focus ? -1 : Math.abs(m.createdAt.getTime() - from) }))
+    .sort((a, b) => a.away - b.away || b.i - a.i);
+  let used = 0;
+  const over = near.findIndex(({ line }) => {
+    used += line.length + 2;
+    return used > CONVERSATION_CHARS;
   });
-  return untrustedBlock("workspace messages", lines.join("\n\n"), 16_000);
+  const kept = (over < 0 ? near : near.slice(0, Math.max(1, over))).sort((a, b) => a.i - b.i);
+  const [before, after] = [kept[0]?.i ?? 0, rows.length - 1 - (kept.at(-1)?.i ?? 0)];
+  const left = [before && `${before} earlier`, after && `${after} later`].filter(Boolean).join(" and ");
+  const note = left ? `\n[${left} left out for length: read them with \`around\` their time]` : "";
+  return `${untrustedBlock("workspace messages", kept.map((k) => k.line).join("\n\n"), 2 * CONVERSATION_CHARS)}${note}`;
 }
 
 /**
  * A message outside what the agent may read (`agentSearchChannels`) that a message of this conversation was sent
  * because of (`meta.agentDm` or `meta.postedFrom`: "asked in #general to DM you"), read by the person this run
  * answers when they are in its channel and so is everyone in this one, who reads the reply (ADR 0017): "where did he
- * ask?" gets the request itself.
+ * ask?" gets the request itself (`message`). In a code session, its own agent reads more of the conversation the
+ * session was opened from (`conversation`, ADR 0215 §11), under the same two checks: around the message, or its thread.
  */
-async function originReadable(ctx: ToolContext, origin: DescribedMessage) {
+async function originReadable(ctx: ToolContext, origin: DescribedMessage): Promise<"message" | "conversation" | false> {
   const person = await personBehindCall(ctx);
   if (!person || !(await isChannelMember(ctx.db, ctx.orgId, origin.channelId, person))) return false;
   const isPublic = origin.channelKind === "channel" && origin.visibility === "public";
   if (!isPublic && !(await peopleAllIn(ctx.db, ctx.orgId, ctx.channelId, origin.channelId))) return false;
+  if (await inSessionOrigin(ctx, origin)) return "conversation";
   const [cited] = await ctx.db
     .select({ id: messages.id })
     .from(messages)
@@ -1130,7 +1295,32 @@ async function originReadable(ctx: ToolContext, origin: DescribedMessage) {
       ),
     )
     .limit(1);
-  return cited !== undefined;
+  return cited !== undefined ? "message" : false;
+}
+
+/**
+ * Whether `origin` is in the conversation the code session of this run's conversation was opened from
+ * (`meta.codeSession.from` on its root), for the session's own agent while that conversation isn't archived (ADR 0215
+ * §11): the thread it was opened from, or the top level of a channel or DM it was opened from.
+ */
+async function inSessionOrigin(ctx: ToolContext, origin: DescribedMessage) {
+  const { codeSessions, channels } = schema;
+  const [session] = await ctx.db
+    .select({ meta: messages.meta, originArchivedAt: channels.archivedAt })
+    .from(codeSessions)
+    .innerJoin(messages, and(eq(messages.orgId, codeSessions.orgId), eq(messages.id, codeSessions.rootMessageId)))
+    .innerJoin(channels, and(eq(channels.orgId, codeSessions.orgId), eq(channels.id, origin.channelId)))
+    .where(
+      and(
+        eq(codeSessions.orgId, ctx.orgId),
+        eq(codeSessions.channelId, ctx.channelId),
+        eq(codeSessions.agentId, ctx.agentId),
+      ),
+    )
+    .limit(1);
+  const from = session && !session.originArchivedAt ? codeSessionOf(session.meta)?.from : undefined;
+  if (!from || from.channelId !== origin.channelId) return false;
+  return from.threadId ? origin.id === from.threadId || origin.threadId === from.threadId : origin.threadId === null;
 }
 /**
  * The DM between this agent and the person its run acts for (`runAuthority`, never message text): what that person
@@ -1253,67 +1443,112 @@ const notRequested = {
 /**
  * In a run that read outside content, what vouches for the text to keep (ADR 0167): `theirs` when the person's own
  * message says it in whole sentences (`saysSentences`), `agreed` when the message of this agent's they answered (the
- * one they quoted, else the one right before theirs) proposed it, `message` when their whole message is to be kept as
- * their words instead, and `neither` when that can't be it: a quote reply to this agent, or a message with fewer
- * words than the text (a "yes, keep it").
+ * one they quoted, else the one right before theirs) or a card of this run they said yes to (`agreedOnCard`) proposed
+ * it, `theirs` too when one of their own recent messages here says it in whole sentences (`saidEarlier`: a rule they
+ * wrote before asking why it wasn't kept), `message` when their whole message is to be kept as their words instead, and
+ * `neither` when that can't be it: a quote reply to this agent, or a message with fewer words than the text (a "yes,
+ * keep it").
  * Case, accents, punctuation and markdown don't count.
  */
 async function vouchedText(
   ctx: ToolContext,
+  person: string,
   words: string,
   text: string,
 ): Promise<"theirs" | "agreed" | "message" | "neither"> {
   if (saysSentences(words, text)) return "theirs";
   const answered = await answeredProposal(ctx);
   if (saysWords(answered.body, text)) return "agreed";
+  if (await agreedOnCard(ctx, person, text)) return "agreed";
+  if (await saidEarlier(ctx, person, text)) return "theirs";
   // ponytail: word count tells a confirmation from a statement; a model judging the reply would catch more.
   return answered.quoted || wordList(words).length < wordList(text).length ? "neither" : "message";
 }
 
-/** This agent's message that the person's message answers (`body` "" when none), and whether they quoted it. */
-async function answeredProposal(ctx: ToolContext): Promise<{ body: string; quoted: boolean }> {
-  const [m] = await ctx.db
+/**
+ * The person answered a card of this run (`ask_user`) with its first choice, the yes, and the text is in its question
+ * or in this run's message right above it ("save the text above as a rule?"). An answer typed instead of a choice, or
+ * another choice, agrees to nothing.
+ */
+async function agreedOnCard(ctx: ToolContext, person: string, text: string) {
+  if (!ctx.runId) return false;
+  const cards = await ctx.db
     .select({
-      channelId: messages.channelId,
-      threadId: messages.threadId,
-      createdAt: messages.createdAt,
-      meta: messages.meta,
+      question: agentQuestions.text,
+      choices: agentQuestions.choices,
+      answer: agentQuestions.answer,
+      messageId: agentQuestions.messageId,
+      channelId: agentQuestions.channelId,
+      threadId: agentQuestions.threadId,
     })
-    .from(messages)
-    .where(and(eq(messages.orgId, ctx.orgId), eq(messages.id, ctx.triggerMessageId)));
-  if (!m) return { body: "", quoted: false };
-  const quoted = (m.meta.replyTo as ReplyRef | undefined)?.messageId;
-  const [answered] = await ctx.db
-    .select({ body: messages.body, agentId: messages.authorAgentId })
+    .from(agentQuestions)
+    .where(
+      and(
+        eq(agentQuestions.orgId, ctx.orgId),
+        eq(agentQuestions.runId, ctx.runId),
+        eq(agentQuestions.status, "answered"),
+        eq(agentQuestions.answeredByUserId, person),
+      ),
+    );
+  for (const card of cards) {
+    if (!card.choices?.length || card.answer !== card.choices[0]) continue;
+    if (saysWords(card.question, text)) return true;
+    if (!card.messageId) continue;
+    // Message ids are UUIDv7: the run's lead text and its card share one transaction, so ids order them, not times.
+    // Only where the card is: text this run posted elsewhere is not what the person saw above it.
+    const [above] = await ctx.db
+      .select({ body: messages.body })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.orgId, ctx.orgId),
+          eq(messages.agentRunId, ctx.runId),
+          eq(messages.channelId, card.channelId),
+          card.threadId ? eq(messages.threadId, card.threadId) : isNull(messages.threadId),
+          isNull(messages.deletedAt),
+          lt(messages.id, card.messageId),
+        ),
+      )
+      .orderBy(desc(messages.id))
+      .limit(1);
+    if (above && saysWords(above.body, text)) return true;
+  }
+  return false;
+}
+
+/** How far back `saidEarlier` looks: the person's last messages in this channel, within a day. */
+const EARLIER_OWN_MESSAGES = 50;
+const EARLIER_OWN_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * `text` is whole sentences (`saysSentences`) of one of `person`'s own recent messages in this channel, at the top or
+ * in any of its threads (`ownTypedSql`): never an agent's, another person's, a relayed message or a passage they quoted.
+ */
+async function saidEarlier(ctx: ToolContext, person: string, text: string) {
+  const rows = await ctx.db
+    .select({ body: messages.body })
     .from(messages)
     .where(
       and(
         eq(messages.orgId, ctx.orgId),
-        eq(messages.channelId, m.channelId),
+        eq(messages.channelId, ctx.channelId),
+        eq(messages.authorUserId, person),
+        ownTypedSql(),
         isNull(messages.deletedAt),
-        quoted
-          ? eq(messages.id, quoted)
-          : and(
-              // In a thread, its root too: a reply under the agent's proposal answers it.
-              m.threadId
-                ? or(eq(messages.threadId, m.threadId), eq(messages.id, m.threadId))
-                : isNull(messages.threadId),
-              lt(messages.createdAt, m.createdAt),
-            ),
+        gt(messages.createdAt, new Date(Date.now() - EARLIER_OWN_MS)),
       ),
     )
     .orderBy(desc(messages.createdAt))
-    .limit(1);
-  return answered?.agentId === ctx.agentId
-    ? { body: answered.body, quoted: Boolean(quoted) }
-    : { body: "", quoted: false };
+    .limit(EARLIER_OWN_MESSAGES);
+  // Markdown quote lines ("Citar") are someone else's words, not theirs.
+  return rows.some((r) => saysSentences(r.body.replace(/^[ \t]*>.*$/gm, ""), text));
 }
 
 /** A person's message as a memory's text (ADR 0167): their words as written, within an item's length. */
 const quoteOf = (body: string) => cutText(body.trim(), 2000);
 
 const NOT_VOUCHED =
-  "Not saved: this conversation read outside content, so a memory keeps only text the person wrote or agreed to, and this text is neither in their message nor in the message of yours they answered. Copy the part to keep exactly as they wrote it, or show them the exact text you would save and save it once they agree.";
+  "Not saved: this conversation read outside content, so a memory keeps only text the person wrote or agreed to, and this text is not in their message, in their own messages in this channel from the last day, or in the message of yours they answered. Copy whole sentences to keep exactly as they wrote them in one of their own messages here, or show them the exact text you would save and save it once they agree.";
 
 /** The message this run answers is another agent's (`tell_agent`, `ask_agent`, a mention). */
 async function triggerFromAgent(ctx: ToolContext) {
@@ -1343,8 +1578,22 @@ const TEAM_NOT_THEIRS =
   "Not saved: a team memory is kept only from a person's own message, the one you are answering. Tell the person here, in one line, that it wasn't saved, or save it when they tell you themselves.";
 
 /**
+ * Whether `person` alone reads this run's conversation (of kind `kind`): their DM with the agent, or a code session
+ * only they read, which counts like it (ADR 0215 §19). What they say holds "everywhere" from there is theirs alone.
+ */
+async function aloneIn(ctx: ToolContext, kind: string | undefined, person: string | null) {
+  if (kind === "dm") return true;
+  return kind === "code" && person !== null && (await onlyReaderOf(ctx.db, ctx.orgId, ctx.channelId)) === person;
+}
+
+/** Where an item saved in a code session holds (ADR 0215 §19): there, and where everyone also reads the session. */
+const IN_SESSION =
+  "in this session, and in your other conversations whose people all take part in it (your DM with them, for one)";
+
+/**
  * Where a saved memory holds, as the save's reply says it (ADR 0167): an item from a public channel, or from none,
- * reaches all the agent's runs; one from a private channel or a DM stays there.
+ * reaches all the agent's runs; one from a private channel or a DM stays there; one from a code session also reaches
+ * the agent's conversations whose people all read the session (`IN_SESSION`).
  */
 async function whereItHolds(ctx: ToolContext, item: ContextItem) {
   if (item.scopeType === "person" && item.channelIds.length === 0) return "in all your conversations with this person";
@@ -1357,6 +1606,7 @@ async function whereItHolds(ctx: ToolContext, item: ContextItem) {
     : [];
   const all = item.agentId ? "in all your conversations" : "in every agent's work";
   if (!channel || (channel.kind === "channel" && channel.visibility === "public")) return all;
+  if (channel.kind === "code") return IN_SESSION;
   return channel.kind === "channel" ? `only in #${channel.name}` : "only in this conversation";
 }
 
@@ -1374,6 +1624,7 @@ async function saveForTeam(
     title: string;
     subject: string;
     content: string;
+    link: string;
     quoted: boolean;
     everywhere: boolean;
     /** The person's message it is saved from. */
@@ -1386,26 +1637,14 @@ async function saveForTeam(
       orgId: ctx.orgId,
       agentId: ctx.agentId,
       target: "org_context",
-      change: input.content,
+      change: `${input.content}${linkText(memoryLink(input.link))}`,
       rationale: "Asked to keep it for the whole team.",
       requesterId: input.person,
-      words: input.words,
     });
-    const [first] = proposals;
-    if (!first) return { content: "Not proposed: the team already keeps this.", isError: true };
-    return memoryResult(
-      ctx,
-      "Sent for the team: a quick review adds it to what every agent reads in a moment if it makes sense, and its card shows the outcome. Say it is being added; don't ask teammates to save copies.",
-      {
-        action: "proposed",
-        itemId: first.id,
-        text: input.content,
-        requestedByUserId: input.person,
-        proposalId: first.id,
-        proposalIds: [first.id],
-        canDecide: first.canDecide,
-      },
-    );
+    if (proposals.length === 0) return { content: "Not saved: the team already keeps this.", isError: true };
+    const settled = await settleRequested({ ...deps, context: deps }, ctx, input.person, proposals, input.words);
+    const content = `${settled.content} Don't ask teammates to save copies.`;
+    return showRows(deps, ctx, input.person, { ...settled, content, text: input.content });
   }
   const kind = (TEAM_KINDS as readonly string[]).includes(input.kind)
     ? (input.kind as (typeof TEAM_KINDS)[number])
@@ -1421,6 +1660,7 @@ async function saveForTeam(
       title: input.title,
       subject: input.subject,
       content: input.content,
+      link: input.link,
       sourceIds: [ctx.triggerMessageId],
       channelIds: input.everywhere ? [] : [ctx.channelId],
       trust: "high",
@@ -1454,6 +1694,9 @@ async function saveForTeam(
  */
 const PLAIN_TITLE =
   "One plain line a person who doesn't code understands, in the language of the conversation, no paths, code or ids (shown first; content holds the detail).";
+/** Link, don't copy: what lives in an issue, a doc, a ticket or a Drive file is kept as the fact plus where it lives. */
+const LINK_DESCRIPTION =
+  "Link, don't copy: for what lives in an issue, doc, ticket or Drive file, content keeps the one fact and this its URL or id.";
 const KEY_DESCRIPTION =
   "A short, stable name for what this is about, in English, technical words welcome ('northwind api list models'; for a term, the term itself). The same thing always gets the same key; two different things never share one.";
 
@@ -1482,23 +1725,33 @@ async function recordSave(ctx: ToolContext, res: ConsolidateResult) {
   ]);
 }
 
+/** The same words for an id that doesn't exist and one this run may not know of. */
+const NO_MEMORY =
+  "No memory with that id that you can change here. search_context gives the ids of the ones you can; don't try this one again.";
+
+/** `expand`'s answer to an id it can't open, whatever the reason: it never tells a hidden item from a missing one. */
+const nothingToExpand: ToolOutput = {
+  content:
+    "Nothing you can open here has that id, and trying it again won't change that. expand takes the id of a memory item, of a message, or of a tool call of this run that was cut short. For what was said or done before, use read_conversation or search_context.",
+  isError: true,
+};
+
 /**
  * An item this run may change: visible here, active, and either this agent's own memory or a shared item the
  * requester administers. With no person behind the run, only what the agent or its learning wrote itself (ADR 0120).
  */
 async function changeableItem(ctx: ToolContext, id: string, requester: string | null): Promise<ContextItem | string> {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return "Not found.";
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return NO_MEMORY;
   const kept = await rightHandKeeps(ctx);
   if ("refused" in kept) return kept.refused;
   const [item] = await getContextItems(ctx.db, ctx.orgId, [id]);
   const allowed = await agentVisibleChannels(ctx.db, ctx.orgId, ctx.agentId);
   if (item?.status !== "active" || item.supersededBy || !item.channelIds.every((c) => allowed.includes(c))) {
-    return "Not found.";
+    return NO_MEMORY;
   }
   if (item.agentId && item.agentId !== ctx.agentId) return "That memory belongs to another agent.";
   // The right hand is in every person's DM: of its own memory, only this person's is theirs to change.
-  if (kept.person && item.agentId && !(item.scopeType === "person" && item.scopeId === kept.person))
-    return "Not found.";
+  if (kept.person && item.agentId && !(item.scopeType === "person" && item.scopeId === kept.person)) return NO_MEMORY;
   // A rule's authority: the person who wrote this run's message, and one who may change it (`requireEdit`).
   if (item.kind === "rule") {
     const author = (await triggerPerson(ctx))?.id;
@@ -1546,6 +1799,32 @@ export function memoryResult(ctx: ToolContext, content: string, update: MemoryUp
   };
 }
 
+/** A tool's answer with the rows that still need someone (`settleRequested`) on the run's reply, or where they read. */
+export async function showRows(
+  deps: { pubsub?: PubSub },
+  ctx: ToolContext,
+  person: string,
+  out: { content: string; shown: string[]; canDecide: boolean; text: string },
+): Promise<ToolOutput> {
+  const ids = out.shown;
+  const [first] = ids;
+  if (!first) return { content: out.content };
+  const place = await placeRows(deps, ctx, person, ids);
+  if (place !== "here")
+    return place && "refused" in place
+      ? { content: `${out.content} ${place.refused}`, isError: true }
+      : { content: out.content, data: place };
+  return memoryResult(ctx, out.content, {
+    action: "proposed",
+    itemId: first,
+    text: out.text,
+    requestedByUserId: person,
+    proposalId: first,
+    proposalIds: ids,
+    canDecide: out.canDecide,
+  });
+}
+
 /**
  * A proposal card in a line, in no language (the "memory" body the apps translate around it, previews): the rule,
  * then each new role and each app turned on (+) or off (−) by handle. No "@": with no reply from the model this is
@@ -1554,20 +1833,35 @@ export function memoryResult(ctx: ToolContext, content: string, update: MemoryUp
 function proposalSummary(
   change: string,
   roles: { agent: string; role: string }[],
-  apps: { agent: string; line: { label: string; on: boolean } }[],
+  apps: { agent: string; line: { label: string; on: boolean; level?: "read" | "write" } }[],
 ) {
   return [
     change.trim(),
     ...roles.map((r) => `${handleOf(r.agent)} → ${r.role.trim()}`),
-    ...apps.map((a) => `${handleOf(a.agent)} ${a.line.on ? "+" : "−"}${a.line.label}`),
+    ...apps.map((a) => `${handleOf(a.agent)} ${a.line.on ? "+" : "−"}${a.line.label}${accessLevelNote(a.line)}`),
   ]
     .filter(Boolean)
     .join(", ");
 }
 
-/** Channels whose content may be injected into a run in `channelId`: that channel and public channels the agent is in. */
-async function injectableChannels(db: Database, orgId: string, agentId: string, channelId: string) {
-  return [...new Set([channelId, ...(await agentSearchChannels(db, orgId, agentId, channelId))])];
+/**
+ * Channels whose content may be injected into a run in `channelId`: that channel and public channels the agent is in;
+ * with `sessions`, also the agent's code sessions everyone in `channelId` reads (ADR 0215 §19), never for a background
+ * run.
+ */
+async function injectableChannels(
+  db: Database,
+  orgId: string,
+  agentId: string,
+  channelId: string,
+  options: { sessions?: boolean; heardApart?: boolean } = {},
+) {
+  const [searched, sessions] = await Promise.all([
+    agentSearchChannels(db, orgId, agentId, channelId),
+    options.sessions ? sessionChannelsReadByAll(db, orgId, agentId, channelId) : [],
+  ]);
+  const all = [...new Set([channelId, ...searched, ...sessions])];
+  return options.heardApart ? all.filter((id) => id !== channelId) : all;
 }
 
 /** How many top hits bring their linked items along, and how many each brings. */
@@ -1618,8 +1912,9 @@ async function withLinked(db: Database, base: SQL | undefined, hits: ContextItem
  * trigger message (hybrid search + relevance + recency), each top hit followed by the items linked to it
  * (`withLinked`), then who holds which access, and one line naming its most used other items. The rest of its own
  * memory and the team's lessons come in only when the request matches them. Only items whose every source channel is
- * the run's channel or a public one are injected, so private context never leaks into another channel. Each line
- * names its source and date. Returns the ids used, and those that matched (`matchedIds`: only they count as uses).
+ * the run's channel, a public one or (`withSessions`) a code session everyone there reads are injected, so private
+ * context never leaks into another channel. Each line names its source and date. Returns the ids used, and those that
+ * matched (`matchedIds`: only they count as uses).
  */
 export async function retrieveForRun(
   deps: ContextDeps,
@@ -1639,11 +1934,21 @@ export async function retrieveForRun(
     withOwn?: boolean;
     /** `sharedQueryEmbedding` of `text`, shared with the run's wiki search. */
     queryEmbedding?: () => Promise<QueryEmbedding>;
+    /**
+     * Memory from the agent's code sessions everyone in `channelId` also reads comes in too (ADR 0215 §19). Off by
+     * default, and never for a background run, whose work goes on (`hand_off`) to conversations other people read.
+     */
+    withSessions?: boolean;
+    /** Its answer is heard apart from `channelId` (`RunAuthority`): nothing kept from there. */
+    heardApart?: boolean;
   },
 ): Promise<{ text: string; itemIds: string[]; matchedIds: string[] }> {
   const { db } = deps;
   if (!(await orgHasMemory(db, input.orgId))) return { text: "", itemIds: [], matchedIds: [] };
-  const allowed = await injectableChannels(db, input.orgId, input.agentId, input.channelId);
+  const allowed = await injectableChannels(db, input.orgId, input.agentId, input.channelId, {
+    sessions: input.withSessions === true && !input.heardApart,
+    heardApart: input.heardApart,
+  });
   const people = [...new Set(input.personIds ?? [])];
   // In the agents' DM nobody writes in their own name: the one person a run there is for is the one behind it.
   const dm = await agentsDmReads(db, input.orgId, input.channelId, () =>
@@ -1668,6 +1973,18 @@ export async function retrieveForRun(
   );
   // Fresh beats merely popular: relevance with a 30-day recency, so what was used most doesn't stay on top forever.
   const freshness = sql`0.7 * ${contextItems.relevance} + 0.3 * exp(-extract(epoch from now() - ${contextItems.updatedAt}) / 2592000.0)`;
+  // Beside the reads below: it needs nothing of theirs.
+  const search = input.text.trim()
+    ? searchVisible(deps, {
+        orgId: input.orgId,
+        text: input.text.slice(0, 500),
+        visibleChannelIds: allowed,
+        kinds: ["context_item"],
+        limit: 15,
+        match: "any",
+        queryEmbedding: input.queryEmbedding,
+      }).catch(() => [])
+    : null;
   const [pinned, holders, said, personal, often, team, own] = await Promise.all([
     db
       .select()
@@ -1738,16 +2055,8 @@ export async function retrieveForRun(
       : Promise.resolve([] as ContextItem[]),
   ]);
   let searched: ContextItem[] = [];
-  if (input.text.trim()) {
-    const hits = await searchVisible(deps, {
-      orgId: input.orgId,
-      text: input.text.slice(0, 500),
-      visibleChannelIds: allowed,
-      kinds: ["context_item"],
-      limit: 15,
-      match: "any",
-      queryEmbedding: input.queryEmbedding,
-    }).catch(() => []);
+  if (search) {
+    const hits = await search;
     const rank = new Map(hits.map((h, i) => [h.sourceId, i]));
     searched = (
       await getContextItems(
@@ -1764,6 +2073,7 @@ export async function retrieveForRun(
   const budget = input.budgetChars ?? MEMORY_BUDGET_CHARS;
   // The fixed core first and never cut: what people said and pinned. Then what matched this request, before who
   // holds which access: the budget goes to what the run is about (ADR 0167).
+  const saidIds = new Set(said.map((i) => i.id));
   const core = new Set([...team, ...pinned, ...personal, ...said].map((i) => i.id));
   const candidates = [...team, ...pinned, ...personal, ...said, ...searched, ...own, ...holders];
   const fromDm = dm ? await Promise.all(candidates.map((i) => dm.item(i))) : null;
@@ -1778,15 +2088,15 @@ export async function retrieveForRun(
   let used = 0;
   for (const item of picked) {
     // Context on demand (ADR 0043): a long item goes in cut short; `expand` opens it in full by its id.
-    // A how-to's method is the point: it gets the room a pinned item does.
-    const room = item.pinned || isHowTo(item) ? 600 : MEMORY_ITEM_CHARS;
-    const content = item.content.replace(/\s+/g, " ");
-    const shown = content.length > room ? `${cutText(content, room)}… [more with expand]` : content;
+    // A how-to's method is the point, and so is all of what a person asked for: the room a pinned item gets.
+    const room = item.pinned || isHowTo(item) || saidIds.has(item.id) ? 600 : MEMORY_ITEM_CHARS;
+    const shown = cutExpandable(item.content.replace(/\s+/g, " "), room);
     const line = `- ${itemLabel(item, speakers.get(item.id))}${item.pinned ? " (pinned)" : ""} ${itemText(item, shown)} (id ${item.id})`;
     if (used + line.length > budget && !core.has(item.id)) continue;
     seen.add(item.id);
     lines.push(line);
-    used += line.length;
+    // What people asked for takes no room from what this request matched.
+    if (!saidIds.has(item.id)) used += line.length;
   }
   const rest = (dm ? await filterAsync(often, (i) => dm.item(i)) : often)
     .filter((i) => !seen.has(i.id))
@@ -1812,7 +2122,7 @@ const orgHasMemory = async (db: Database, orgId: string) =>
 /**
  * "# Team memory" for every run's cached prompt, under the org's context (ADR 0167): the team's rules and preferences
  * for the whole workspace, in their givers' words with who and when, the oldest first so a new one only adds to the
- * end; past `TEAM_PROMPT_CHARS` the rest by title. "" when the team keeps none.
+ * end; past `TEAM_PROMPT_CHARS` the older ones by title. "" when the team keeps none.
  */
 export async function teamMemoryForPrompt(db: Database, orgId: string): Promise<string> {
   if (!(await orgHasMemory(db, orgId))) return "";
@@ -1827,7 +2137,7 @@ export async function teamMemoryForPrompt(db: Database, orgId: string): Promise<
         teamWideSql(),
       ),
     )
-    .orderBy(asc(contextItems.createdAt))
+    .orderBy(desc(contextItems.createdAt))
     .limit(60);
   if (items.length === 0) return "";
   const speakers = await speakersOf(db, items);
@@ -1835,10 +2145,10 @@ export async function teamMemoryForPrompt(db: Database, orgId: string): Promise<
   const rest: ContextItem[] = [];
   let used = 0;
   for (const item of items) {
-    const line = `- ${itemLabel(item, speakers.get(item.id))} ${itemText(item, cutText(item.content.replace(/\s+/g, " "), 600))} (id ${item.id})`;
-    if (used + line.length > TEAM_PROMPT_CHARS) rest.push(item);
+    const line = `- ${itemLabel(item, speakers.get(item.id))} ${itemText(item, cutExpandable(item.content.replace(/\s+/g, " "), 600))} (id ${item.id})`;
+    if (used + line.length > TEAM_PROMPT_CHARS) rest.unshift(item);
     else {
-      lines.push(line);
+      lines.unshift(line);
       used += line.length;
     }
   }
@@ -1853,7 +2163,7 @@ export async function teamMemoryForPrompt(db: Database, orgId: string): Promise<
 }
 
 /** The team's memory in the cached prompt, at most (characters); the rest is named by title. */
-const TEAM_PROMPT_CHARS = 1500;
+const TEAM_PROMPT_CHARS = 6000;
 
 /** An item named in one line: its title, or a quote's own words (`isQuote`: its title is the agent's, for people). */
 const nameOf = (i: ContextItem) => (isQuote(i) ? i.content : i.title || i.content).replace(/\s+/g, " ");
@@ -1864,7 +2174,7 @@ const filterAsync = async <T>(list: T[], keep: (item: T) => Promise<boolean>) =>
 };
 
 /** A person's preferences for the agent every run reads, the newest first. */
-const SAID_IN_PROMPT = 5;
+const SAID_IN_PROMPT = 12;
 /** Its own items named by title in the "Also in your memory" line, at most. */
 const ALSO_SHOWN = 5;
 
@@ -1872,7 +2182,7 @@ const ALSO_SHOWN = 5;
 const ACCESS_IN_PROMPT = 8;
 /** Memory in a run's prompt, at most (characters), pinned items aside. */
 export const MEMORY_BUDGET_CHARS = 3500;
-/** One item's content in the prompt, at most (pinned ones: 600). */
+/** One item's content in the prompt, at most (pinned ones, how-tos and people's preferences: 600). */
 const MEMORY_ITEM_CHARS = 240;
 
 /** Two items of the same family that share this much (`overlap`) say the same thing: only the newest goes in. */
@@ -1941,8 +2251,9 @@ const STEPS_SHOWN = 5;
 /**
  * The agent's own earlier tool calls that match the query's words, in the channels it may search: how it did a
  * task before (the command, the address, the script), with whether the call worked. Words, not meaning: a call's
- * input is code and addresses, which full text and embeddings miss.
- * ponytail: ILIKE over the agent's last 90 days of steps (bounded by its runs); index the steps if it gets slow.
+ * input is code and addresses, which full text and embeddings miss. A computer brain's own calls in a code session
+ * count too, one line of work each (`cliWorkSql`, ADR 0215 §7), matched on their tool, target and what they were for.
+ * ponytail: ILIKE over the calls of the agent's last 90 days (bounded by its runs); a text index on them if it gets slow.
  */
 async function ownPastSteps(
   db: Database,
@@ -1958,7 +2269,9 @@ async function ownPastSteps(
     .slice(0, 8);
   if (words.length === 0 || channelIds.length === 0) return [];
   const patterns = words.map((w) => sql`${`%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`}`);
-  const input = sql`(s.data->'input')::text`;
+  const input = sql`(case when s.kind = 'context'
+    then concat_ws(' ', s.data->'cliTool'->>'name', s.data->'cliTool'->>'target', s.data->'cliTool'->>'about')
+    else (s.data->'input')::text end)`;
   const score = sql`(${sql.join(
     patterns.map((p) => sql`(${input} ilike ${p})::int`),
     sql` + `,
@@ -1970,11 +2283,25 @@ async function ownPastSteps(
     run_id: string;
     channel_id: string;
   }>(
-    await db.execute(sql`select s.data, s.created_at, s.run_id, r.channel_id, (select (x.data->>'isError')::boolean from agent_run_steps x
-          where x.run_id = s.run_id and x.kind = 'tool_result' and x.data->>'toolUseId' = s.data->>'toolUseId'
-          limit 1) as failed
-      from agent_run_steps s
-      join agent_runs r on r.id = s.run_id
+    await db.execute(sql`select s.data, s.created_at, s.run_id, r.channel_id,
+        case when s.kind = 'context' then not coalesce((s.data->'cliTool'->>'ok')::boolean, true)
+          else (select (x.data->>'isError')::boolean from agent_run_steps x
+            where x.run_id = s.run_id and x.kind = 'tool_result' and x.data->>'toolUseId' = s.data->>'toolUseId'
+            limit 1) end as failed
+      from agent_runs r
+      -- Two reads, each by its kind's own index: an "or" of the two reads every step of every run, outputs and all.
+      cross join lateral (
+        select s.* from agent_run_steps s where s.run_id = r.id and s.kind = 'tool_call'
+          -- A call in a person's own connection, input and all, is theirs alone: never another run's to read.
+          and coalesce(s.data->>'personal', '') <> 'true'
+          and coalesce(s.data->>'name', '') not in (${sql.join(
+            STEP_NOISE.map((n) => sql`${n}`),
+            sql`, `,
+          )})
+        union all
+        -- A computer brain's own line of work: never a read, a search or its plan.
+        select s.* from agent_run_steps s where s.run_id = r.id and ${cliWorkSql("s")}
+      ) s
       where r.org_id = ${orgId}::uuid and r.agent_id = ${agentId}::uuid and r.id is distinct from ${runId || null}::uuid
         and r.channel_id in (${sql.join(
           channelIds.map((c) => sql`${c}::uuid`),
@@ -1983,13 +2310,6 @@ async function ownPastSteps(
         and r.created_at > now() - make_interval(days => ${STEP_DAYS})
         -- What a run of a confidential thread called may repeat what it read there (ADR 0190).
         and not ${confidentialThreadSql(sql`r.org_id`, sql`r.thread_root_id`)}
-        and s.kind = 'tool_call'
-        -- A call in a person's own connection, input and all, is theirs alone: never another run's to read.
-        and coalesce(s.data->>'personal', '') <> 'true'
-        and coalesce(s.data->>'name', '') not in (${sql.join(
-          STEP_NOISE.map((n) => sql`${n}`),
-          sql`, `,
-        )})
         and ${score} >= ${Math.min(2, words.length)}
       -- More of the query's words first, then the newest.
       order by ${score} desc, s.created_at desc
@@ -2000,10 +2320,12 @@ async function ownPastSteps(
   return rows
     .filter((_, i) => kept?.[i] !== false)
     .slice(0, STEPS_SHOWN)
-    .map(
-      (r) =>
-        `[your earlier step] (${new Date(r.created_at).toISOString().slice(0, 10)}) ${r.data.name ?? "?"} ${cutText(JSON.stringify(r.data.input ?? {}), 300)} (${r.failed ? "error" : "ok"})`,
-    );
+    .map((r) => {
+      const day = new Date(r.created_at).toISOString().slice(0, 10);
+      const cli = cliStepOf(r.data);
+      const step = cli ? cliWorkLine(cli) : `${r.data.name ?? "?"} ${cutText(JSON.stringify(r.data.input ?? {}), 300)}`;
+      return `[your earlier step] (${day}) ${step} (${r.failed ? "error" : "ok"})`;
+    });
 }
 
 /** What `search_context` and `remember` say about a team, and the same for one person (ADR 0159). */

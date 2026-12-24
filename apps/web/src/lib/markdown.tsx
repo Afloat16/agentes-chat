@@ -1,17 +1,33 @@
 import { splitChannelRefs } from "@agenteschat/client/lib/channel-refs";
 import { loneIdRef, splitIdRefs } from "@agenteschat/client/lib/id-refs";
-import { linkPill } from "@agenteschat/client/lib/link-pills";
-import { headingId, INLINE, MENTION, parseMarkdown, parseWikiToken, SAFE_URL } from "@agenteschat/client/lib/markdown";
+import { linkPill, sitePill } from "@agenteschat/client/lib/link-pills";
+import {
+  headingId,
+  INLINE,
+  type MdBlock,
+  MENTION,
+  parseMarkdown,
+  parseWikiToken,
+  plainInline,
+  SAFE_URL,
+  TASK_ITEM,
+  taskLines,
+} from "@agenteschat/client/lib/markdown";
 import { parseFileLink, parseMessageLink } from "@agenteschat/client/lib/message-links";
+import { splitPhones } from "@agenteschat/client/lib/phones";
+import { CLOSE_QUOTE, OPEN_QUOTE, splitQuoted, wholeQuote } from "@agenteschat/client/lib/quoted-words";
 import { BoundedMap } from "@agenteschat/ui";
 import { type ReactNode, useMemo } from "react";
+import { AppLink } from "@/chat/AppLink";
 import { FileRef } from "@/chat/FileRef";
-import { LinkPill } from "@/chat/LinkPill";
+import { LinkPill, SitePill } from "@/chat/LinkPill";
 import { MessageRef } from "@/chat/MessageRef";
 import { MermaidOrCode } from "@/components/artifacts/Mermaid";
 import { ChartOrCode } from "@/components/ChartBlock";
 import { CodeBlock } from "@/components/CodeBlock";
-import { TableBox } from "@/components/TableBox";
+import { TableCard } from "@/components/TableCard";
+import { ownOrigins } from "@/lib/public-origin";
+import { inAppPath } from "@/lib/web-push";
 
 /**
  * A small, safe Markdown renderer for chat messages and artifact documents
@@ -35,8 +51,32 @@ export type EmbedRenderer = (target: string, key: string, block: boolean) => Rea
  */
 export type IdRenderer = (id: string, text: string, key: string, shown?: ReactNode) => ReactNode;
 
-/** Internal ids first (`idRef`), then `#channel` references, then @mentions. */
+/**
+ * Quotes keep the surrounding emphasis. Read references inside the marks so a leading @mention or
+ * `#channel` still works.
+ */
 function withRefs(
+  text: string,
+  key: string,
+  mention?: MentionRenderer,
+  channel?: ChannelRenderer,
+  idRef?: IdRenderer,
+): ReactNode[] {
+  const quoted = splitQuoted(text);
+  if (quoted.length === 1 && !quoted[0]?.quoted) return refsIn(text, key, mention, channel, idRef);
+  const out: ReactNode[] = [];
+  let n = 0;
+  for (const part of quoted) {
+    const at = `${key}-q${n++}`;
+    if (part.quoted) out.push(OPEN_QUOTE);
+    out.push(...refsIn(part.text, at, mention, channel, idRef));
+    if (part.quoted) out.push(CLOSE_QUOTE);
+  }
+  return out;
+}
+
+/** Internal ids first (`idRef`), then `#channel` references, then @mentions. */
+function refsIn(
   text: string,
   key: string,
   mention?: MentionRenderer,
@@ -47,7 +87,7 @@ function withRefs(
   if (idRef && parts.some((p) => p.id !== undefined)) {
     return parts.flatMap((part, i) =>
       part.id === undefined
-        ? withRefs(part.text, `${key}-x${i}`, mention, channel)
+        ? refsIn(part.text, `${key}-x${i}`, mention, channel)
         : [idRef(part.id, part.text, `${key}-id${i}`)],
     );
   }
@@ -60,17 +100,38 @@ function withRefs(
 }
 
 function withMentions(text: string, key: string, mention?: MentionRenderer): ReactNode[] {
-  if (!mention) return withRuns(text, key);
+  if (!mention) return withPhones(text, key);
   const out: ReactNode[] = [];
   let last = 0;
   let n = 0;
   for (const m of text.matchAll(MENTION)) {
     const start = (m.index ?? 0) + (m[1]?.length ?? 0);
-    if (start > last) out.push(...withRuns(text.slice(last, start), `${key}-p${n}`));
+    if (start > last) out.push(...withPhones(text.slice(last, start), `${key}-p${n}`));
     out.push(mention(m[2] ?? "", `${key}-m${n++}`));
     last = start + 1 + (m[2]?.length ?? 0);
   }
-  if (last < text.length) out.push(...withRuns(text.slice(last), `${key}-p${n}`));
+  if (last < text.length) out.push(...withPhones(text.slice(last), `${key}-p${n}`));
+  return out;
+}
+
+/** Phone numbers in the words (`splitPhones`) as links that call them; the rest as `withRuns` reads it. */
+function withPhones(text: string, key: string): ReactNode[] {
+  const parts = splitPhones(text);
+  if (parts.length === 1) return withRuns(text, key);
+  const out: ReactNode[] = [];
+  let n = 0;
+  for (const part of parts) {
+    const at = `${key}-w${n++}`;
+    if (!part.tel) {
+      out.push(...withRuns(part.text, at));
+      continue;
+    }
+    out.push(
+      <a key={at} href={part.tel} className="ac-link">
+        {part.text}
+      </a>,
+    );
+  }
   return out;
 }
 
@@ -100,17 +161,27 @@ function withRuns(text: string, key: string): ReactNode[] {
 }
 
 /**
- * A link opens in a new tab; one to a message or a file here (`parseMessageLink`, `parseFileLink`) is its pill, opening
- * in the app. `bare`: an
- * address written as it is, shown as its service's pill when its shape is known (`linkPill`).
+ * A link opens in a new tab; one to a message or a file here (`parseMessageLink`, `parseFileLink`) is its pill, and any
+ * other page here (`AppLink`) opens in this tab, both in the app. `bare`: an address written as it is, shown as its
+ * service's pill when its shape is known (`linkPill`).
  */
 function link(href: string, key: string, children: ReactNode, bare = false) {
-  const message = parseMessageLink(href, [window.location.origin]);
+  const message = parseMessageLink(href, ownOrigins());
   if (message) return <MessageRef key={key} link={message} />;
-  const file = parseFileLink(href, [window.location.origin]);
+  const file = parseFileLink(href, ownOrigins());
   if (file) return <FileRef key={key} link={file} />;
   const pill = bare ? linkPill(href) : null;
   if (pill) return <LinkPill key={key} href={href} pill={pill} />;
+  // Any other site written bare: its icon and a few words, as a known service's pill.
+  const site = bare && !ownOrigins().some((o) => href.startsWith(o)) ? sitePill(href) : null;
+  if (site) return <SitePill key={key} href={href} pill={site} />;
+  const own = inAppPath(href, ownOrigins());
+  if (own)
+    return (
+      <AppLink key={key} path={own} className="ac-link">
+        {children}
+      </AppLink>
+    );
   return (
     <a key={key} href={href} target="_blank" rel="noopener noreferrer" className="ac-link">
       {children}
@@ -220,9 +291,12 @@ export interface MarkdownProps {
   className?: string;
   /** The blocks without a wrapper of their own: a `<details>`'s body, inside its parent's. */
   bare?: boolean;
+  /** Single line breaks kept (a message's reading) in a document too; a message keeps them always. */
+  breaks?: boolean;
+  /** Its task boxes tick and clear: the box on this line of the source was pressed (`toggleTask` in the wiki's lib). */
+  onToggleTask?: (line: number) => void;
 }
 
-const TASK = /^\[( |x|X)\]\s+(.*)$/;
 const CALLOUT = /^\[!([\w-]+)\][+-]?\s*(.*)$/i;
 /**
  * Texts parsed already, by source: a row drawn again (the conversation opened again, scrolled back to) shows its
@@ -231,11 +305,11 @@ const CALLOUT = /^\[!([\w-]+)\][+-]?\s*(.*)$/i;
  */
 export const PARSED_CHARS = 1_000_000;
 const PARSED = new BoundedMap<string, ReturnType<typeof parseMarkdown>>(PARSED_CHARS, (key) => key.length);
-export function parsedMarkdown(source: string, message: boolean) {
-  const key = `${message ? "m" : "d"}${source}`;
+export function parsedMarkdown(source: string, breaks: boolean) {
+  const key = `${breaks ? "m" : "d"}${source}`;
   let blocks = PARSED.get(key);
   if (!blocks) {
-    blocks = parseMarkdown(source, { breaks: message, details: true });
+    blocks = parseMarkdown(source, { breaks, details: true });
     PARSED.set(key, blocks);
   }
   return blocks;
@@ -261,12 +335,78 @@ export function Markdown({
   excerpt,
   className,
   bare,
+  breaks,
+  onToggleTask,
 }: MarkdownProps) {
   const message = variant === "message";
+  const lineBreaks = message || Boolean(breaks);
   const inline = (text: string, k: string) =>
     renderInline(text, k, mention, wikiLink, embed, channel, undefined, idRef);
   // Parsed once per source (a streaming row re-renders every reveal frame); never mutated.
-  const all = useMemo(() => parsedMarkdown(source, message), [source, message]);
+  const all = useMemo(() => parsedMarkdown(source, lineBreaks), [source, lineBreaks]);
+  // The boxes in the order `taskLines` counts them (the lists' own, in reading order), and the line of each.
+  const ticks = Boolean(onToggleTask);
+  const taskAt = useMemo(() => (ticks ? taskLines(source) : []), [ticks, source]);
+  let tasks = 0;
+  /** An item, and under it the items nested in it (`kids`, drawn after its own box is counted). */
+  const item = (text: string, k: string, kids: () => ReactNode) => {
+    // "- [ ] tarefa" / "- [x] feita": a task with our own box, which ticks when the text lets it.
+    const task = text.match(TASK_ITEM);
+    if (!task) {
+      return (
+        <li key={k}>
+          {inline(text, k)}
+          {kids()}
+        </li>
+      );
+    }
+    const done = task[1] !== " ";
+    const line = taskAt[tasks++];
+    const words = task[2] ?? "";
+    return (
+      <li key={k} className="md__task" data-done={done || undefined}>
+        {onToggleTask && line !== undefined ? (
+          // biome-ignore lint/a11y/useSemanticElements: the reader's own drawn box (`.md__task-box`), which a native input can't wear
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={done}
+            aria-label={plainInline(words)}
+            className="md__task-box"
+            onClick={(e) => {
+              // Inside a field that opens its editor on a press: the box only ticks.
+              e.stopPropagation();
+              onToggleTask(line);
+            }}
+          />
+        ) : (
+          <span className="md__task-box" role="img" aria-label={done ? "✓" : "○"} />
+        )}
+        <span className="md__task-text">{inline(words, k)}</span>
+        {kids()}
+      </li>
+    );
+  };
+  /** A list's items from `from` to `to` at `depth`, each with the deeper ones after it nested inside it. */
+  const items = (b: Extract<MdBlock, { type: "list" }>, k: string, from: number, to: number, depth: number) => {
+    const level = (j: number) => b.nest?.[j]?.level ?? 0;
+    const out: ReactNode[] = [];
+    for (let j = from; j < to; ) {
+      let end = j + 1;
+      while (end < to && level(end) > depth) end++;
+      const sub = j + 1;
+      const last = end;
+      out.push(
+        item(b.items[j] ?? "", `${k}-${j}`, () => {
+          if (last === sub) return null;
+          const L = b.nest?.[sub]?.ordered ? "ol" : "ul";
+          return <L>{items(b, k, sub, last, depth + 1)}</L>;
+        }),
+      );
+      j = end;
+    }
+    return out;
+  };
   const [first] = all;
   const parsed =
     title && first?.type === "heading" && first.level === 1 && first.text.trim() === title.trim() ? all.slice(1) : all;
@@ -289,8 +429,13 @@ export function Markdown({
           </H>
         );
       }
-      case "paragraph":
+      case "paragraph": {
+        // In a message, a paragraph that is one quotation (a message the agent sent, a caption) reads as a quote, its
+        // marks left out.
+        const quoted = message ? wholeQuote(b.text) : null;
+        if (quoted) return <blockquote key={k}>{inline(quoted, k)}</blockquote>;
         return <p key={k}>{inline(b.text, k)}</p>;
+      }
       case "code": {
         const lang = b.lang.toLowerCase();
         if (lang === "chart") return <ChartOrCode key={k} text={b.text} />;
@@ -299,24 +444,12 @@ export function Markdown({
       }
       case "list": {
         const L = b.ordered ? "ol" : "ul";
+        // A message draws its own numbers (layout.css `.md--message ol`): its counter starts where the list does.
+        const from =
+          message && b.ordered && b.start !== undefined ? { counterReset: `md-ol ${b.start - 1}` } : undefined;
         return (
-          <L key={k} start={b.start}>
-            {b.items.map((item, j) => {
-              // "- [ ] tarefa" / "- [x] feita": a task with our own (read-only) box.
-              const task = item.match(TASK);
-              if (task) {
-                const done = task[1] !== " ";
-                return (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: static list
-                  <li key={j} className="md__task" data-done={done || undefined}>
-                    <span className="md__task-box" role="img" aria-label={done ? "✓" : "○"} />
-                    <span>{inline(task[2] ?? "", `${k}-${j}`)}</span>
-                  </li>
-                );
-              }
-              // biome-ignore lint/suspicious/noArrayIndexKey: static list
-              return <li key={j}>{inline(item, `${k}-${j}`)}</li>;
-            })}
+          <L key={k} start={b.start} style={from}>
+            {items(b, k, 0, b.items.length, 0)}
           </L>
         );
       }
@@ -353,40 +486,13 @@ export function Markdown({
               embed={embed}
               idRef={idRef}
               excerpt={excerpt}
+              breaks={breaks}
               bare
             />
           </details>
         );
       case "table":
-        return (
-          <TableBox key={k}>
-            <table>
-              <thead>
-                <tr>
-                  {b.header.map((h, j) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: static table
-                    <th key={j} style={{ textAlign: b.align[j] }}>
-                      {inline(h, `${k}-h${j}`)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {b.rows.map((r, j) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: static table
-                  <tr key={j}>
-                    {r.map((c, x) => (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: static table
-                      <td key={x} style={{ textAlign: b.align[x] }}>
-                        {inline(c, `${k}-${j}-${x}`)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableBox>
-        );
+        return <TableCard key={k} header={b.header} rows={b.rows} align={b.align} inline={inline} preview={message} />;
     }
     return null;
   });

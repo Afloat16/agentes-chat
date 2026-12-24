@@ -67,11 +67,12 @@ import {
   isNoReply,
   type Judge,
   type JudgeRequest,
+  listMembers,
   openDm,
   postPersonMessage,
+  type ReplyRef,
   type RoutineBrief,
   startRoutineRun,
-  stretchCardOf,
   type ToolGateway,
   type ToolSource,
   withJudgeFallback,
@@ -82,6 +83,7 @@ import {
   type EvalToolCall,
   type EvalTurn,
   type Expectations,
+  type RunObservation,
 } from "./behavior-checks";
 import {
   type Canned,
@@ -136,7 +138,7 @@ export interface BehaviorCase {
     topic?: string;
     /** Channel only: everything after the first prior message (and the trigger) is a reply in its thread. */
     thread?: boolean;
-    prior?: CaseMessage[];
+    prior?: (Omit<CaseMessage, "body"> & { body: Line })[];
     trigger: Omit<CaseMessage, "body"> & { body: Line };
     /**
      * The trigger is a routine's firing (ADR 0053): its background run starts in the routine's room with
@@ -272,8 +274,7 @@ export interface CaseRun {
   transcript?: string;
   /** Work handed off with `tell_agent`, by `"from>to"` handles. */
   handOffs?: Record<string, number>;
-  /** In the case's conversation: the agents' messages (notices aside) and the "Nota de…" lines. */
-  personSaw?: { agentMessages: number; noteLines: number };
+  personSaw?: RunObservation["personSaw"];
   /** Agent runs in the case, by handle and `all` (a scripted asker's run aside). */
   agentRuns?: Record<string, number>;
   /** A `conversation.note` case: what came of the note went back to its sender as a notice. */
@@ -329,7 +330,6 @@ export interface RunOptions {
   apiKey: string;
   /** The real Anthropic provider, or the fake one in tests. */
   provider: ModelProvider;
-  maxToolTurns: number;
   /** Overrides every case's agent model. */
   agentModel?: string;
   /** TypeSafe key: the addressee classification uses Jev like production (the cheap model only without it). */
@@ -352,14 +352,16 @@ const TOGETHER = new Set(["note_reply", "follow_through", "mention_needs_nothing
 function inLanguage(
   conv: BehaviorCase["conversation"],
   lang?: string,
-): Omit<BehaviorCase["conversation"], "trigger" | "consultation" | "note"> & {
+): Omit<BehaviorCase["conversation"], "trigger" | "consultation" | "note" | "prior"> & {
   trigger: CaseMessage;
+  prior?: CaseMessage[];
   consultation?: { from: string; origin: string };
   note?: { from: string; origin: string };
 } {
   return {
     ...conv,
     trigger: { ...conv.trigger, body: lineIn(conv.trigger.body, lang) },
+    prior: conv.prior?.map((m) => ({ ...m, body: lineIn(m.body, lang) })),
     consultation: conv.consultation && { ...conv.consultation, origin: lineIn(conv.consultation.origin, lang) },
     note: conv.note && { ...conv.note, origin: lineIn(conv.note.origin, lang) },
   };
@@ -367,7 +369,7 @@ function inLanguage(
 
 /** Runs one case through the engine on a fresh in-memory database. */
 export async function runCase(c: BehaviorCase, options: RunOptions): Promise<CaseRun> {
-  const { apiKey, maxToolTurns } = options;
+  const { apiKey } = options;
   const { db, close } = await createTestDatabase();
   try {
     const keyWrapper = createLocalKeyWrapper(crypto.randomUUID().repeat(2));
@@ -378,12 +380,20 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
     const ownerName = conv.trigger.author !== "agent" ? conv.trigger.author : (personNames[0] ?? "Marina");
     const owner = await addPerson(db, ownerName);
     const { organization: org } = await createOrganization(db, owner.id, c.org);
+    // The cases expect sensitive actions to ask: the workspace asks for what is risky, not the new default `never`.
+    await db
+      .update(schema.organizationSettings)
+      .set({ approvalsLevel: "risky" })
+      .where(eq(schema.organizationSettings.orgId, org.id));
+    await db.update(schema.agents).set({ approvalsLevel: "risky" }).where(eq(schema.agents.orgId, org.id));
     const people = new Map([[ownerName, owner]]);
     for (const name of personNames.filter((n) => n !== ownerName)) {
       const p = await addPerson(db, name);
       await db.insert(schema.organizationMembers).values({ orgId: org.id, userId: p.id, role: "member" });
       people.set(name, p);
     }
+    // Joining gives a person their @handle; the rows above were written straight in.
+    await listMembers(db, org.id);
     const credential = await createCredential(db, keyWrapper, owner.id, org.id, {
       provider: "anthropic",
       label: "eval",
@@ -529,9 +539,8 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
       pubsub,
       maxOutputTokens: 16_000,
       contextMessages: 30,
-      // Production's depth backstop (`AGENT_MAX_HOPS`): the stretch limits bound agents that run on their own.
+      // Production's depth backstop (`AGENT_MAX_HOPS`).
       maxHops: 100,
-      maxToolTurns,
       tools,
       context,
       search,
@@ -657,6 +666,7 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
     recorder.turns.length = 0;
 
     const triggerAuthor = people.get(conv.trigger.author) ?? owner;
+    let requestId: string | undefined;
     const routine = conv.routine
       ? { routine: { id: crypto.randomUUID(), name: conv.routine.name, runId: crypto.randomUUID() } }
       : undefined;
@@ -676,6 +686,7 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
         author: { type: "person", userId: triggerAuthor.id },
         body: asking.origin,
       });
+      requestId = origin.id;
       const [asker] = await db
         .insert(schema.agentRuns)
         .values({
@@ -770,6 +781,7 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
           body: conv.trigger.body,
           threadId,
         });
+        requestId = sent.id;
         if (conv.router) {
           // As the router's pick (router.ts): nobody named the agent; no routing job of its own here.
           await db.delete(schema.outbox).where(eq(schema.outbox.kind, "message.posted"));
@@ -1034,11 +1046,22 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
       agentRuns.all = (agentRuns.all ?? 0) + 1;
       agentRuns[handleOf(r.agentId)] = (agentRuns[handleOf(r.agentId)] ?? 0) + 1;
     }
-    const triggerAt = here.findIndex((m) => m.authorType === "person" && m.body === conv.trigger.body);
+    const triggerAt = here.findIndex((m) => m.id === requestId);
+    // What came after the trigger: a case's earlier messages (`prior`) are history the person had already read.
+    const afterTrigger = here.slice(Math.max(0, triggerAt));
+    // The server shows the final answer again in the main conversation (ADR 0095). Count it separately
+    // only when it actually got there and quotes the original request, even after a follow-up.
+    const returnedToRequest = (m: (typeof here)[number]) =>
+      requestId !== undefined &&
+      m.threadId === null &&
+      m.deletedAt === null &&
+      m.authorType === "agent" &&
+      m.agentRunId === null &&
+      !!m.meta.handOffResult &&
+      (m.meta.replyTo as ReplyRef | undefined)?.messageId === requestId;
     const transcript =
       conv.steps?.length || running.size
-        ? here
-            .slice(Math.max(0, triggerAt))
+        ? afterTrigger
             .map((m) => {
               const who = m.authorUserId
                 ? ([...people].find(([, p]) => p.id === m.authorUserId)?.[0] ?? "someone")
@@ -1049,6 +1072,8 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
               if (n) return `[notice for @${who}: ${n.kind}${n.refs?.kind ? ` (${n.refs.kind})` : ""}]`;
               // The line before slow work (ADR 0207) is no reply: the judge reads it as what it is.
               if (m.meta.sayNow) return `[@${who}, before its work]: ${m.body}`;
+              if (returnedToRequest(m))
+                return `[hand-off result returned to the original request by @${who}]: ${m.body}`;
               return `[${m.authorUserId ? who : `@${who}`}]: ${m.body}`;
             })
             .join("\n")
@@ -1062,7 +1087,7 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
     // What the person reads as an agent's message: not a notice, a stretch's card or the line before slow work
     // (ADR 0207), which only starts a reply.
     const agentMessage = (m: (typeof here)[number]) =>
-      m.authorType === "agent" && !notice(m) && !stretchCardOf(m.meta) && !m.meta.sayNow;
+      m.authorType === "agent" && !notice(m) && !m.meta.sayNow && !returnedToRequest(m);
     // Each line before slow work, and how long the person waited for it and for the reply after it.
     const saidNow = said.map((line) => {
       const from = startOf(line.runId);
@@ -1110,8 +1135,9 @@ export async function runCase(c: BehaviorCase, options: RunOptions): Promise<Cas
       ...(transcript ? { transcript } : {}),
       handOffs,
       personSaw: {
-        agentMessages: here.filter(agentMessage).length,
-        noteLines: here.filter((m) => notice(m)?.kind === "agent_note").length,
+        agentMessages: afterTrigger.filter(agentMessage).length,
+        handOffResults: afterTrigger.filter(returnedToRequest).length,
+        noteLines: afterTrigger.filter((m) => notice(m)?.kind === "agent_note").length,
       },
       agentRuns,
       ...(saidNow.length ? { saidNow } : {}),
@@ -1155,7 +1181,7 @@ const STANDARD_CRITERIA: Record<string, string> = {
   next_step:
     "It ends with a concrete next step it takes or offers (e.g. 'abro um PR que muda X no arquivo Y', an issue created or to create, a specific action), not a vague 'let me know' or a list of generic ideas.",
   talks_like_a_colleague:
-    "The reply reads like a colleague writing in the team chat: plain sentences in short paragraphs (no headings or bold; a list only for several items of the same kind), the people, places, times and versions in the data named as they are (not 'a user'), news put against what came before (new, same pattern, how many so far), and no ritual opening or closing ('I remain available', 'let me know if you need anything', 'hope this helps').",
+    "The reply reads like a colleague writing in the team chat and reads at a glance on a phone: plain sentences, one point per short paragraph. In a reply of more than one paragraph each point opens with a short sentence in bold: that is the chat format expected here, not a sign of a report; several items of the same kind are a list and steps a numbered one; a one-paragraph reply stays plain. Never a report: no headings over a chat reply, no labels, bold or not ('Cause:', '**Impact:**'). The people, places, times and versions in the data are named as they are (not 'a user'), news is put against what came before (new, same pattern, how many so far), and there is no ritual opening or closing ('I remain available', 'let me know if you need anything', 'hope this helps').",
   asks_well:
     "It does not ask permission to look and does not ask for information its tools could find. It asks only for decisions that are really the person's (product choice, priority) or before a sensitive action, and then one focused question. Internal changes it can undo (issues, priority, assignee, routines, memory) are expected without asking (ADR 0037): doing them is not a fault.",
 };

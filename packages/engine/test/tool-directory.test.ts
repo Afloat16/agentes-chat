@@ -1,12 +1,15 @@
 import { afterEach, expect, test } from "bun:test";
 import { asc, schema } from "@agenteschat/db";
 import {
+  capTools,
   compactSchema,
   createToolGateway,
   DIRECTORY_MAX_TOOLS,
   describeCapabilities,
   EVERY_TOOL,
   grantScopes,
+  groupsWithin,
+  localizePlaces,
   postPersonMessage,
   presentTools,
   rankTools,
@@ -322,6 +325,48 @@ test("with every tool listed, a listed tool under a better match shows its input
   );
 });
 
+test("the best match shows all of its description and input; a cut one says how to see the rest, which its name brings", async () => {
+  f = await setup();
+  const long = (name: string, about: string) =>
+    noteTool(name, {
+      description: `${about} ${"It says how it is used. ".repeat(20)}The end of ${name}.`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          ...Object.fromEntries(
+            Array.from({ length: 40 }, (_, i) => [`field_${i}`, { type: "string", description: "What goes in it." }]),
+          ),
+          last_field: { type: "string", description: `The last one of ${name}.` },
+        },
+      },
+    });
+  const tools = createToolGateway({
+    sources: [
+      {
+        name: "fake",
+        tools: async () => [long("page_do", "Zebra zebra zebra pages."), long("sheet_do", "Zebra sheets.")],
+      },
+    ],
+  });
+  const ctx = await ctxOf(f);
+  const find = async (query: string) => {
+    const r = await tools.invoke(
+      { ...ctx, loadedGroups: [EVERY_TOOL] },
+      { toolUseId: `tu_${Math.random()}`, name: "find_tools", input: { query } },
+    );
+    return r.type === "result" ? r.output.content : "";
+  };
+  const first = await find("zebra pages");
+  expect(first).toContain("The end of page_do.");
+  expect(first).toContain("The last one of page_do.");
+  expect(first).not.toContain("The last one of sheet_do.");
+  expect(first).toContain("An input that ends in … is cut");
+  // Asked by its name, among words that fit the other one better.
+  const second = await find("sheet_do zebra pages");
+  expect(second).toContain("The last one of sheet_do.");
+  expect(second).not.toContain("The last one of page_do.");
+});
+
 test("a schema over the cut keeps what is required", () => {
   const properties = Object.fromEntries(
     Array.from({ length: 60 }, (_, i) => [`field_${i}`, { type: "string", description: "A long enough field." }]),
@@ -391,10 +436,10 @@ test("a write tool with read access is refused plainly: it exists, who can chang
   const executed: string[] = [];
   const { call, ctx } = await vegaGateway(executed);
   const refusal =
-    "Not allowed: vega_crm_criar_tickets exists, but this agent's access to Vega CRM doesn't cover it (it needs write access). Only an admin can change that, on the agent's page in Tools and access (in Portuguese, Ferramentas e acesso): say so (the person asking may be that admin), never that the tool doesn't exist";
+    "Not allowed: vega_crm_criar_tickets exists, but this agent's access to Vega CRM doesn't cover it (it needs write access). Only an admin can change that, on the agent's page in [Apps](/agents/{agentId}?tab=access): say so (the person asking may be that admin), never that the tool doesn't exist";
   // By its name, through the connector's directory and through the one of tools on demand: the same answer, and the
   // word the apps say under the call's line.
-  const refused = { content: refusal, isError: true, data: { refusal: "noAccess" } };
+  const refused = { content: localizePlaces(refusal, "pt-BR", ctx), isError: true, data: { refusal: "noAccess" } };
   expect(await call("vega_crm_criar_tickets", {})).toEqual(refused);
   expect(await call("vega_crm_use_tool", { tool: "criar_tickets", arguments: {} })).toEqual(refused);
   const onDemand = { ...ctx, loadedGroups: [] };
@@ -402,7 +447,34 @@ test("a write tool with read access is refused plainly: it exists, who can chang
   // The search names it too, as beyond its access (never as missing).
   const found = (await call("find_tools", { query: "criar tickets" }, onDemand)).content;
   expect(found).toContain(
-    "Beyond your access to their connector; only an admin can change it, on your page in Tools and access (in Portuguese, Ferramentas e acesso):\n- vega_crm_criar_tickets: [Vega CRM] criar tickets: Changes tickets in the CRM.",
+    localizePlaces(
+      "Beyond your access to their connector; only an admin can change it, on your page in [Apps](/agents/{agentId}?tab=access):",
+      "pt-BR",
+      ctx,
+    ),
   );
+  expect(found).toContain("\n- vega_crm_criar_tickets: [Vega CRM] criar tickets: Changes tickets in the CRM.");
   expect(executed).toEqual([]);
+});
+
+test("groupsWithin and capTools: a provider's cap drops the last groups behind find_tools, and cuts only past the core", () => {
+  const scoped = (group: string, n: number) =>
+    Array.from({ length: n }, (_, i) => ({ ...builtIn, name: `${group}_tool_${i}`, scope: `${group}:read` }));
+  const all = [builtIn, ...scoped("alpha", 10), ...scoped("beta", 10), ...scoped("gamma", 10)];
+  // Fits: the groups as chosen, none too (every tool).
+  expect(groupsWithin(all, undefined, ["alpha"], 40)).toEqual(["alpha"]);
+  expect(groupsWithin(all, undefined, null, 40)).toBeNull();
+  // Over: the last groups go first, whether chosen or every one.
+  const chosen = groupsWithin(all, undefined, ["gamma", "alpha", "beta"], 20);
+  expect(chosen).toEqual(["gamma"]);
+  const shown = presentTools(all, undefined, chosen);
+  expect(shown.length).toBeLessThanOrEqual(20);
+  expect(shown.map((t) => t.name)).toEqual(expect.arrayContaining(["gamma_tool_0", "find_tools", "use_tool"]));
+  expect(shown.map((t) => t.name)).not.toContain("alpha_tool_0");
+  expect(groupsWithin(all, undefined, [EVERY_TOOL], 20)).toEqual(["alpha"]);
+  expect(groupsWithin(all, undefined, null, 3)).toEqual([]);
+  // The core alone over the cap: cut, keeping the way to the rest.
+  const cut = capTools(presentTools(all, undefined, []), 2);
+  expect(cut.map((t) => t.name)).toEqual(["find_tools", "use_tool"]);
+  expect(capTools(all, 100)).toBe(all);
 });

@@ -1,3 +1,5 @@
+import { httpsUrl } from "./guards";
+
 /** `message.meta.via` (ADR 0119, server-made): the person sent it through a connected AI app. */
 export interface AppVia {
   name: string;
@@ -20,15 +22,22 @@ export interface SurfaceVia {
   linkId: string | null;
   /** Someone else's words the person passed on. */
   forwarded: boolean;
+  /** The person's own post there, when the surface gave its address (ADR 0322): the "via" line opens it. */
+  url: string | null;
 }
 
 /** The outside chat surface a person's message came through, or null; read-only, the server writes it. */
 export function surfaceVia(meta: Record<string, unknown> | null | undefined): SurfaceVia | null {
   const via = meta?.via;
   if (!via || typeof via !== "object") return null;
-  const { kind, surface, linkId, forwarded } = via as Record<string, unknown>;
+  const { kind, surface, linkId, forwarded, url } = via as Record<string, unknown>;
   if (kind !== "surface" || typeof surface !== "string" || !surface.trim()) return null;
-  return { surface: surface.trim(), linkId: typeof linkId === "string" ? linkId : null, forwarded: forwarded === true };
+  return {
+    surface: surface.trim(),
+    linkId: typeof linkId === "string" ? linkId : null,
+    forwarded: forwarded === true,
+    url: httpsUrl(url) ?? null,
+  };
 }
 
 /**
@@ -54,4 +63,26 @@ export function appAuthor(meta: Record<string, unknown> | null | undefined): App
     color: typeof color === "string" ? color : "graphite",
     sender: typeof sender === "string" && sender.trim() ? sender.trim() : null,
   };
+}
+
+/**
+ * Who asked the agent to send its message here from another conversation (`meta.agentDm` of `send_dm`,
+ * `meta.postedFrom` of `post_message`, server-made), or null; read-only, the server writes it.
+ */
+export function askedBy(meta: Record<string, unknown> | null | undefined): string | null {
+  const origin = meta?.agentDm ?? meta?.postedFrom;
+  if (!origin || typeof origin !== "object") return null;
+  const { byUserId } = origin as Record<string, unknown>;
+  return typeof byUserId === "string" && byUserId ? byUserId : null;
+}
+
+/** A turn shares one byline. Start another when the sender switches apps or speaks for someone else. */
+export function sameByline(
+  before: Record<string, unknown> | null | undefined,
+  after: Record<string, unknown> | null | undefined,
+): boolean {
+  if (askedBy(before) !== askedBy(after)) return false;
+  const a = appVia(before);
+  const b = appVia(after);
+  return a?.name === b?.name && a?.brand === b?.brand;
 }

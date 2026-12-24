@@ -34,7 +34,7 @@ export interface AgentAudience {
 /** An audience as a save takes it: an older app sends no roles, and a change then keeps the ones picked. */
 export type AudienceInput = Omit<AgentAudience, "roleIds"> & { roleIds?: string[] };
 
-type AudienceFields = Pick<
+export type AudienceFields = Pick<
   Agent,
   "audienceMode" | "audienceUserIds" | "audienceRoleIds" | "ownerUserId" | "ownerRoleId" | "consultable" | "brain"
 >;
@@ -233,6 +233,23 @@ export async function newRoleMemberMailLoss(
 export const answersOthers = (a: AgentAudience, ownerUserId: string | null) =>
   widensAudience(OWNER_ONLY, a, ownerUserId);
 
+/** The agent thinks with its owner's own plan, which answers only its owner (ADR 0059 §5): nobody else reaches it. */
+export const onOwnersPlanOnly = (a: AudienceFields) =>
+  isComputerBrain(a.brain) && !answersOthers({ ...audienceOf(a), consultable: false }, a.ownerUserId);
+
+/**
+ * Why an agent's mention or request couldn't reach `a` for the person behind it (`person`, null for nobody): the real
+ * cause, so the asker says it right. Its owner's own plan answering only its owner (ADR 0059 §5) keeps everyone else
+ * out, consultations too, and no switch of the agent's opens that.
+ */
+export function unreachableWhy(a: AudienceFields, person: string | null) {
+  if (onOwnersPlanOnly(a)) return "it thinks with its owner's own AI plan, which answers only its owner";
+  const who = person ? "the person you work for isn't one" : "nobody is behind this work";
+  return a.consultable
+    ? `only certain people may talk to it, and ${who}`
+    : `only certain people may talk to it, it takes no requests from other agents for anyone else, and ${who}`;
+}
+
 /** What the audience rule needs of a person: whether their roles let them talk to agents, and which roles they hold. */
 export interface Speaker {
   talks: boolean;
@@ -381,6 +398,7 @@ export const seesAgentDetails = (a: AgentAccessFields, userId: string, membershi
 
 /** What a person may do with an agent, as the apps read it beside `canTalk`. */
 export const agentRights = (a: AgentAccessFields, userId: string, membership: Viewer) => ({
+  owns: ownsAgent(a, userId, membership?.roleIds ?? []),
   canManage: managesAgent(a, userId, membership),
   canEdit: editsAgent(a, userId, membership),
   canManageRoutines: managesRoutinesOf(a, userId, membership),
@@ -427,13 +445,15 @@ export const hidesAgentPage = (a: AgentAccessFields, userId: string, membership:
  * owner, an administrator or who its "Quem pode editar" names, so a teammate's agent doesn't discover it either.
  */
 export const findsAgent = (a: AgentAccessFields, person: string | null, speaker: Speaker) =>
-  canTalkTo(a, person, speaker) &&
-  (!isPrivateAgent(a) ||
-    (!!person &&
-      (ownsAgent(a, person, speaker.roleIds) ||
-        speaker.admin === true ||
-        a.editorUserIds.includes(person) ||
-        a.editorRoleIds.some((id) => speaker.roleIds.includes(id)))));
+  canTalkTo(a, person, speaker) && (!isPrivateAgent(a) || knowsPrivateAgent(a, person, speaker));
+
+/** Who may know a private agent (`isPrivateAgent`) exists: its owner, an administrator, who "Quem pode editar" names. */
+export const knowsPrivateAgent = (a: AgentAccessFields, person: string | null, speaker: Speaker) =>
+  !!person &&
+  (ownsAgent(a, person, speaker.roleIds) ||
+    speaker.admin === true ||
+    a.editorUserIds.includes(person) ||
+    a.editorRoleIds.some((id) => speaker.roleIds.includes(id)));
 
 /** The agent, for someone who sees how it works (`seesAgentDetails`); 403 `agent.details_hidden` for anyone else. */
 export async function requireAgentDetails(db: Database, userId: string, orgId: string, agentId: string) {
@@ -485,11 +505,14 @@ export async function agentIdsSeen(db: Database, userId: string, orgId: string) 
  * with no owner compares to null: `coalesce` makes that a no, so `not allowed` holds for it too (the blocked person's
  * notice).
  * In a channel (`channelId`), `talk_to_agents` is the person's in that channel, with its exceptions (ADR 0134).
+ * `plan: false`: its plan's "Atender todos" left to the run's start, where the person's own plan thinks instead or the
+ * plan's owner is asked (`insertPlanAsk`): for an agent the person addresses.
  */
-export function audienceSql(alias: string, userId: SQL, options: { channelId?: SQL } = {}): SQL {
+export function audienceSql(alias: string, userId: SQL, options: { channelId?: SQL; plan?: boolean } = {}): SQL {
+  const plan = options.plan === false ? sql`true` : replyAllowsSql(alias, userId);
   return sql`coalesce((${userId} is not null and ${ownsAgentSql(alias, userId)})
     or (${audienceTakesSql(alias, userId)}
-      and (${userId} is null or (${talksSql(alias, userId, options.channelId)} and ${replyAllowsSql(alias, userId)}))), false)`;
+      and (${userId} is null or (${talksSql(alias, userId, options.channelId)} and ${plan}))), false)`;
 }
 
 /** `audienceSql`'s audience alone: everyone, or the person by name or by one of their roles. */
@@ -515,6 +538,7 @@ async function refusalOf(
   db: Executor,
   a: Pick<Agent, "orgId" | "id">,
   ask: { userId: string; channelId?: string },
+  besidesAudience = false,
 ): Promise<"audience" | "talk" | "plan"> {
   const u = sql`${ask.userId}::text`;
   const [row] = await db
@@ -525,15 +549,37 @@ async function refusalOf(
     })
     .from(agents)
     .where(and(eq(agents.orgId, a.orgId), eq(agents.id, a.id)));
-  if (!row?.takes) return "audience";
+  if (!row || (!besidesAudience && !row.takes)) return "audience";
   if (!row.talks) return "talk";
   return row.replies ? "audience" : "plan";
 }
 
-/** `audienceSql` for one agent and person: who may start its runs, its plan's "Atender todos" included. */
-export async function reachesAgent(db: Executor, orgId: string, agentId: string, userId: string): Promise<boolean> {
+/**
+ * What would still turn this person down once the agent's audience took them: their `talk_to_agents` here (`talk`,
+ * the channel's exceptions included). Null: its audience alone. Its plan never does: the run its message starts asks
+ * the plan's owner (`insertPlanAsk`).
+ */
+export async function refusalBesidesAudience(
+  db: Executor,
+  a: Pick<Agent, "orgId" | "id">,
+  ask: { userId: string; channelId: string },
+): Promise<"talk" | null> {
+  return (await refusalOf(db, a, ask, true)) === "talk" ? "talk" : null;
+}
+
+/**
+ * `audienceSql` for one agent and person: who may start its runs, its plan's "Atender todos" included unless `plan`
+ * is false (an agent the person addresses, as `insertMessageWithRuns` reads it).
+ */
+export async function reachesAgent(
+  db: Executor,
+  orgId: string,
+  agentId: string,
+  userId: string,
+  options: { plan?: boolean } = {},
+): Promise<boolean> {
   const [row] = await db
-    .select({ ok: audienceSql("agents", sql`${userId}::text`) })
+    .select({ ok: audienceSql("agents", sql`${userId}::text`, options) })
     .from(agents)
     .where(and(eq(agents.orgId, orgId), eq(agents.id, agentId)));
   return row?.ok === true;
@@ -672,12 +718,18 @@ export async function audienceDetail(db: Database, a: Agent, ask?: { userId: str
       params: { agentId: a.id, agentName: a.name },
       english: "Your roles don't include “Talk to agents”. An admin can add it to one of them.",
     };
-  if (why === "plan")
+  if (why === "plan") {
+    // Named only when the plan is its owner's own: the one it answers is the one whose plan it is.
+    const planOwner = await replyPlanOwner(db, a);
+    const owner = planOwner?.id === a.ownerUserId ? planOwner : null;
     return {
       code: "audience.plan_owner_only",
-      params: { agentId: a.id, agentName: a.name },
-      english: `${a.name} thinks with a plan that answers only its owner. Whoever looks after ${a.name} can turn on “Answers other people” on its page.`,
+      params: { agentId: a.id, agentName: a.name, ...(owner ? { ownerUserId: owner.id, ownerName: owner.name } : {}) },
+      english: owner
+        ? `${a.name} answers only ${owner.name}: it uses ${owner.name}'s plan.`
+        : `${a.name} thinks with a plan that answers only its owner. Whoever looks after ${a.name} can turn on “Answers other people” on its page.`,
     };
+  }
   const { roles, people } = await answered(db, a);
   const names = [...roles, ...people].map((r) => r.name);
   const code = names.length === 0 ? "audience.nobody" : "audience.only";
@@ -689,6 +741,17 @@ export async function audienceDetail(db: Database, a: Agent, ask?: { userId: str
     names,
   };
   return { code, params, english: englishNotice(a.name, names) };
+}
+
+/** Who signed in the plan account the agent thinks with (`audience.plan_owner_only`): null when nobody did. */
+async function replyPlanOwner(db: Executor, a: Pick<Agent, "orgId" | "brainAccountId">) {
+  if (!a.brainAccountId) return null;
+  const [row] = await db
+    .select({ id: users.id, name: users.name })
+    .from(schema.machineAccounts)
+    .innerJoin(users, eq(users.id, schema.machineAccounts.createdBy))
+    .where(and(eq(schema.machineAccounts.orgId, a.orgId), eq(schema.machineAccounts.id, a.brainAccountId)));
+  return row ?? null;
 }
 
 const englishNotice = (agentName: string, names: string[]) => {
@@ -926,7 +989,7 @@ export const editorsOf = (a: Pick<Agent, "editorUserIds" | "editorRoleIds">): Ag
  * Changes who edits the agent's instructions, role, skills and routines ("Quem pode editar", ADR 0085, addendum of
  * 2026-11-17): its owner or who manages it, as who talks to it. Its owner always edits, so naming them adds nothing;
  * someone no longer in the workspace drops out, and every role must be one of the workspace's own. The team's right
- * hand is the product's (ADR 0137): nobody edits how it works. `checked`: the caller already decided who may
+ * hand has no list (ADR 0137): who manages agents edits it. `checked`: the caller already decided who may
  * (`audienceEditable`). Audited as `agent.editors_changed`.
  */
 export async function setAgentEditors(

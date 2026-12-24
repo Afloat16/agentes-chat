@@ -20,7 +20,7 @@ import type { TFunction } from "i18next";
  * own: it is a mark beside the message (`markOf`): the clock, one tick or two (`receiptTicks`), its words its label,
  * except what asks something of you (send it again, connect an AI) and what nobody can act on (the AI provider being
  * down, the plan or budget to renew), which keep their line under the message, as on the web. "Nobody will answer" and "No one replied" (every agent it was for passed) are
- * two ticks whose sheet says it, with "Chamar um agente". Pure, so it is tested; the state itself is the shared `receipts.ts` (seeded from the lists, moved
+ * two ticks whose sheet says it, with "Mencionar um agente". Pure, so it is tested; the state itself is the shared `receipts.ts` (seeded from the lists, moved
  * by the channel's events).
  */
 
@@ -51,6 +51,8 @@ export type ReceiptWords =
   | "receipts.outage"
   | "receipts.queued"
   | "receipts.away"
+  | "receipts.offline"
+  | "receipts.reconnecting"
   | "receipts.plan"
   | "receipts.budget"
   | "receipts.line"
@@ -102,6 +104,8 @@ export function receiptLine(receipt: MessageReceipt | undefined): ReceiptLine | 
     case "outage":
     case "queued":
     case "away":
+    case "offline":
+    case "reconnecting":
     case "plan":
     case "budget": {
       const words = { key: `receipts.${status.kind}` as const, agents: status.agents };

@@ -1,3 +1,4 @@
+import { codingToolBaseName } from "@agenteschat/providers/coding";
 import type { TFunction } from "i18next";
 import type { ConnectorDef, Message, OrgSummary, Run, RunStep } from "../api/types";
 import type { LiveCode, LiveOutput, LivePhase, LiveRun, LiveStep, LiveWork } from "../realtime/streams";
@@ -16,7 +17,8 @@ import { POSTGRES_MARK } from "./databases";
 import { capitalize, joinNames, lowerFirst, shortTarget } from "./format";
 import { workDuration } from "./long-work";
 import { MAIL_BRANDS } from "./mail";
-import { catalogLabel, toolKey } from "./tool-labels";
+import { catalogLabel, connectorToolWords, toolKey } from "./tool-labels";
+import { readingSites } from "./web-sites";
 
 /**
  * Whether a finished reply shows what the agent did ("Usou 4 ferramentas"): only for a person who turned it on in this
@@ -54,6 +56,8 @@ export interface WorkItem extends Activity {
   refusal?: string | null;
   /** No result: it never ran (it waited on a person, or the run stopped first). */
   held?: boolean;
+  /** The run was stopped during it. */
+  stopped?: boolean;
   /** What it was given and what it answered, for its open line (shortened). */
   input?: string | null;
   result?: string | null;
@@ -82,17 +86,15 @@ export function autoApprovedWords(t: TFunction, a: AutoApproved): string {
 }
 
 /**
- * A line's grey words: none beside code, who approved it for good where a rule did, else its hint, a connector
- * tool's name by the catalog's words where it has them ("Buscar issues", not "search issues").
+ * A line's hint in words: a connector tool's name by the catalog's words where it has them ("Buscar issues", not
+ * "search issues"), else by the words written for the workspace in the reader's language (`connectorToolWords`).
  */
+export const hintWords = (t: TFunction, l: Pick<ToolLine, "hint" | "kind">) =>
+  l.kind === "consulting" && l.hint ? connectorToolWords(t, l.hint) : l.hint;
+
+/** A line's grey words: none beside code, who approved it for good where a rule did, else its hint (`hintWords`). */
 export const toolLineHint = (t: TFunction, l: Pick<ToolLine, "code" | "hint" | "autoApproved" | "kind">) =>
-  l.code
-    ? null
-    : l.autoApproved
-      ? autoApprovedWords(t, l.autoApproved)
-      : l.kind === "consulting" && l.hint
-        ? (catalogLabel(t, l.hint) ?? l.hint)
-        : l.hint;
+  l.code ? null : l.autoApproved ? autoApprovedWords(t, l.autoApproved) : hintWords(t, l);
 
 /** What the agent said before a model call's tools (`model_call` step: `narration`, `turn`). */
 export interface WorkNarration {
@@ -103,10 +105,94 @@ export interface WorkNarration {
   at: number;
 }
 
+/**
+ * One of the agent's own MCP servers the run didn't load (`context` step `ownMcpMissing`, engine `local-mcp.ts`), and
+ * why. `every`: the computer owner's every server, unnamed.
+ */
+export interface LeftOutServer {
+  name: string;
+  reason: LeftOutReason;
+  keys: string[];
+  every: boolean;
+}
+
+const LEFT_OUT = {
+  app: "app",
+  webhook: "webhook",
+  not_lent: "notLent",
+  computer: "computer",
+  vault_off: "vaultOff",
+  creator: "creator",
+  vault: "vault",
+} as const;
+type LeftOutReason = keyof typeof LEFT_OUT;
+
+/** A run's `ownMcpMissing` entries; one saved before they carried a reason is none. */
+function leftOutOf(value: unknown): LeftOutServer[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((v: Partial<Record<string, unknown>> | null) =>
+    v && typeof v.name === "string" && typeof v.reason === "string" && v.reason in LEFT_OUT
+      ? [
+          {
+            name: v.name,
+            reason: v.reason as LeftOutReason,
+            keys: Array.isArray(v.keys) ? v.keys.filter((k): k is string => typeof k === "string") : [],
+            every: v.every === true,
+          },
+        ]
+      : [],
+  );
+}
+
+/** "Left out: acme (the routine doesn't lend ACME_API_KEY). Add it under …": the way out where there is one. */
+export function leftOutLine(t: TFunction, l: LeftOutServer): string {
+  const reason = LEFT_OUT[l.reason];
+  const name = l.every ? t("chat.work.leftOut.every") : l.name;
+  const why = t(`chat.work.leftOut.why.${reason}`, { keys: l.keys.join(", ") });
+  return reason === "app" || reason === "webhook"
+    ? t("chat.work.leftOut.line", { name, why })
+    : t("chat.work.leftOut.lineFix", { name, why, fix: t(`chat.work.leftOut.fix.${reason}`) });
+}
+
+/**
+ * A run whose tools were cut to what its AI takes in one request (the engine's `toolsCapped`): at most `max`, of the
+ * `total` it would have listed (absent on runs saved before it was counted); the rest wait behind tool search.
+ */
+export interface ToolsCapped {
+  max: number;
+  total: number | null;
+}
+
+/** The run's last `toolsCapped` (a refusal later in the run lowers it), or null when its tools were never cut. */
+function toolsCappedOf(steps: readonly RunStep[]): ToolsCapped | null {
+  let found = null as ToolsCapped | null;
+  for (const s of steps) {
+    const c = s.kind === "context" ? (s.data.toolsCapped as { max?: unknown; total?: unknown } | undefined) : undefined;
+    if (typeof c?.max !== "number" || c.max < 1) continue;
+    const total: number | null = typeof c.total === "number" && c.total > c.max ? c.total : (found?.total ?? null);
+    found = { max: c.max, total };
+  }
+  return found;
+}
+
+/**
+ * "This AI takes at most 150 tools per request: it saw 150 of the agent's 212, the others one search away": why an
+ * agent may look a tool up before using it, and the provider's own limit as the reason.
+ */
+export function toolsCappedLine(t: TFunction, c: ToolsCapped): string {
+  return c.total !== null
+    ? t("chat.work.toolsCapped.line", { max: c.max, total: c.total })
+    : t("chat.work.toolsCapped.lineNoTotal", { max: c.max });
+}
+
 export interface Work {
   steps: WorkItem[];
   /** The narration between tool calls, in order. */
   narration: WorkNarration[];
+  /** The agent's own MCP servers the run didn't load, each once. */
+  leftOut: LeftOutServer[];
+  /** Its tools were cut to what its AI takes in one request (`toolsCappedLine`). */
+  toolsCapped: ToolsCapped | null;
   /** Apps it used ("himetrica", "Drive"), in order of first use. */
   connectors: string[];
   durationMs: number | null;
@@ -202,7 +288,7 @@ const time = (iso: string) => new Date(iso).getTime();
 /** Tool calls of a run (paired with their results), the apps it used and how long it took. */
 export function workFromSteps(
   steps: RunStep[],
-  run?: Pick<Run, "createdAt" | "finishedAt">,
+  run?: Pick<Run, "createdAt" | "finishedAt"> & Partial<Pick<Run, "status">>,
   /** `quietChecks`: a code session's run, where a check that let a command through at once is no line (`quietCheck`). */
   options: { quietChecks?: boolean } = {},
 ): Work {
@@ -214,6 +300,7 @@ export function workFromSteps(
   const items: WorkItem[] = [];
   const narration: WorkNarration[] = [];
   const connectors: string[] = [];
+  const leftOut: LeftOutServer[] = [];
   // Permission checks waiting on a person, by their request (Claude Code may ask twice while the card is open): the
   // runner asking again brings the answer.
   const waiting = new Map<string, { item: WorkItem; since: number }[]>();
@@ -228,6 +315,10 @@ export function workFromSteps(
           at: items.length,
         });
       continue;
+    }
+    // Each server once: a run saved before the engine noted them once a run has them once per turn.
+    for (const l of s.kind === "context" ? leftOutOf(s.data.ownMcpMissing) : []) {
+      if (!leftOut.some((x) => x.name === l.name)) leftOut.push(l);
     }
     // A call of the computer brain's own in a code session (ADR 0215): one line each, as a terminal shows them.
     const own = s.kind === "context" ? cliStepOf(s.data) : null;
@@ -320,6 +411,7 @@ export function workFromSteps(
       why,
       ...(refusal ? { refusal } : {}),
       ...(held ? { held: true } : {}),
+      ...(!result && run?.status === "canceled" ? { stopped: true } : {}),
       ...(autoApproved ? { autoApproved } : {}),
       // A permission check opens on the whole command it checked (recorded masked), not on its JSON.
       input: source !== null ? null : typeof s.data.command === "string" ? s.data.command : shortJson(input),
@@ -351,7 +443,7 @@ export function workFromSteps(
       : first && last
         ? Math.max(0, time(last.createdAt) - time(first.createdAt))
         : null;
-  return { steps: items, narration, connectors, durationMs };
+  return { steps: items, narration, connectors, leftOut, toolsCapped: toolsCappedOf(steps), durationMs };
 }
 
 /**
@@ -390,26 +482,6 @@ export const sameActivity = (a: Activity & { tool: string }, b: Activity & { too
   (a.app ?? "") === (b.app ?? "") &&
   (a.service ?? "") === (b.service ?? "") &&
   (a.kind !== "usingTool" || a.tool === b.tool);
-
-/** How many tool calls the work stands for (folded lines count each call). */
-export const workCalls = (w: Work) => w.steps.reduce((n, s) => n + s.count, 0);
-
-/**
- * The live work with repeats folded: a call followed by the same kind of call (no code or output to
- * show) is dropped, so five browser steps and the one running read as "Usando o navegador…".
- */
-export function foldLiveWork(work: LiveWork[]): LiveWork[] {
-  // A computer brain's own call in a code session is its own line (ADR 0215).
-  const plain = (w: LiveWork | undefined) =>
-    w?.kind === "call" && !w.code && w.output.length === 0 && !w.autoApproved && !w.cli
-      ? { ...toolActivity(w.tool, w.connector, w.detail, w), tool: w.tool }
-      : null;
-  return work.filter((w, i) => {
-    const a = plain(w);
-    const b = plain(work[i + 1]);
-    return !(a && b && sameActivity(a, b));
-  });
-}
 
 /** "12 s", "3 min", "21 h 55 min": past a minute, as people say it (`workDuration`). */
 export function formatDuration(t: TFunction, ms: number) {
@@ -488,8 +560,8 @@ export function replyStopOf(canceled: unknown): ReplyStop {
 }
 
 /**
- * A message of a stopped run (`meta.canceled`, `true` or an object) ends with the server's English "_Stopped by
- * Walter._": that line leaves the text, and the apps word the stop in the person's language from the meta.
+ * A message of a stopped run (`meta.canceled`, `true` or an object) ends with the server's line ("_Stopped by
+ * Walter._", in the language of whom the agent works for): that line leaves the text, and the apps word the stop in the person's language from the meta.
  */
 export function splitCanceled(
   body: string,
@@ -516,7 +588,10 @@ export function stopsMovedOn(
 ): Set<string> {
   const busy = new Set(working);
   const moved = new Set<string>();
-  const stops = messages.filter((m) => m.author.type === "agent" && m.agentRunId && m.meta?.canceled);
+  // Another job's reply says nothing about this stop. A background job is resumed by its own Continue event.
+  const stops = messages.filter(
+    (m) => m.author.type === "agent" && m.agentRunId && m.meta?.canceled && !m.meta.workEnd,
+  );
   for (const stop of stops) {
     const wroteAgain = (m: (typeof messages)[number]) =>
       m.author.type === "agent" &&
@@ -610,7 +685,8 @@ export function toolHint(tool: string, activity: Activity, detail?: string | nul
   // Never what the phrase already says ("Abriu a skill relatorio", "Rodou: Rerun the tests").
   if (detail?.trim()) return detail.trim() === activity.app ? null : detail.trim();
   if (activity.kind !== "consulting") return null;
-  const name = tool.trim().replace(/^mcp__[^_]+(?:_[^_]+)*?__/, "");
+  // Recognize the coding route before the hint turns underscores into spaces.
+  const name = codingToolBaseName(tool.trim()).replace(/^mcp__[^_]+(?:_[^_]+)*?__/, "");
   // A connector may share its service name with a mailbox (Gmail): only `mail_` tools are a mailbox's.
   if (
     activity.service === "mail" ||
@@ -643,6 +719,8 @@ export interface ToolLine extends Activity {
   ms: number | null;
   count: number;
   why: string | null;
+  /** The run was stopped during it: its line says so in words. */
+  stopped?: boolean;
   /** Refused for its arguments and made right, or being made right: quiet, its own line. */
   slip?: boolean;
   /** A refused command: the refusal's code (`toolWhy` says it in the person's words). */
@@ -671,9 +749,10 @@ const sameLine = (a: ToolLine, b: Activity & { tool: string }) =>
  * Reactions, tool lookups and the line before slow work are left out (`unlisted`), as in `workFromSteps`. `stopped`:
  * the run is over, so the call still running shows as stopped. A call refused for its arguments reads as still at it
  * while the agent tries again, and quietly once one of the same tool works; an error only if the run ends or moves on
- * without that.
+ * without that. `canceled`: someone stopped it, so the call it cut says "Stopped" (`ToolLine.stopped`); false for a
+ * reply that ended by itself.
  */
-export function toolItemsLive(work: LiveWork[], stopped = false): ToolItem[] {
+export function toolItemsLive(work: LiveWork[], stopped = false, canceled = stopped): ToolItem[] {
   const items: ToolItem[] = [];
   const listed = work.filter(listedCall);
   const cliRun = work.some((w) => w.kind === "call" && w.cli !== undefined);
@@ -697,6 +776,7 @@ export function toolItemsLive(work: LiveWork[], stopped = false): ToolItem[] {
           : w.failed
             ? "fail"
             : "done";
+    const cut = canceled && state === "stop" && w.running && !slip;
     const hasCode = Boolean(w.code) || w.output.length > 0;
     const prev = items[items.length - 1];
     const autoApproved = w.autoApproved ?? null;
@@ -713,6 +793,7 @@ export function toolItemsLive(work: LiveWork[], stopped = false): ToolItem[] {
     ) {
       prev.line.count += 1;
       prev.line.state = state;
+      if (cut) prev.line.stopped = true;
       prev.line.ms = prev.line.ms !== null && w.ms !== undefined ? prev.line.ms + w.ms : (prev.line.ms ?? w.ms ?? null);
       return;
     }
@@ -728,6 +809,7 @@ export function toolItemsLive(work: LiveWork[], stopped = false): ToolItem[] {
         ms: w.ms ?? null,
         count: 1,
         why: w.why ? plainWhy(w.why) : null,
+        ...(cut ? { stopped: true } : {}),
         ...(slip ? { slip: true } : {}),
         refusal: w.refusal ?? null,
         input: w.command ?? w.cli?.target ?? null,
@@ -759,6 +841,7 @@ export function toolItemsSaved(work: Work): ToolItem[] {
           ...(s.icon ? { icon: s.icon } : {}),
           tool: s.tool,
           state: slip ? "stop" : s.failed ? "fail" : s.held ? "stop" : "done",
+          ...(s.stopped && !slip ? { stopped: true } : {}),
           ...(slip ? { slip: true } : {}),
           hint: s.hint ?? null,
           ms: s.ms,
@@ -908,7 +991,10 @@ export function waitStep(
   // The folded line keeps its first call's hint; the step line names the call running now, one the block lists: a call
   // it leaves out (the line before slow work, after a call refused for its arguments) never lends it its name.
   const listed = (work ?? []).findLast(listedCall);
-  const hint = listed?.running ? toolHint(listed.tool, now, listed.detail) : now.hint;
+  const hint = hintWords(t, {
+    kind: now.kind,
+    hint: listed?.running ? toolHint(listed.tool, now, listed.detail) : now.hint,
+  });
   const target = hint ? shortTarget(hint) : "";
   return target ? `${verb} · ${target}…` : `${verb}…`;
 }
@@ -921,15 +1007,69 @@ export function waitStep(
  */
 export function barStep(
   t: TFunction,
-  run: Pick<LiveRun, "status" | "work" | "step" | "startedAt" | "workingSince" | "intent" | "phase">,
+  run: Pick<LiveRun, "status" | "work" | "step" | "startedAt" | "workingSince" | "intent" | "phase" | "web">,
   locale?: string,
   now = Date.now(),
 ): string {
+  // The sites it reads stand under the line: it says how many.
+  const reading = readingSites(t, run);
+  if (reading) return reading;
   const calling = (run.work ?? []).some((w) => w.kind === "call" && w.running);
   if (!calling && run.status === "running")
     return run.intent ? `${lowerFirst(run.intent, locale)}…` : `${activityVerb(t, { kind: "writing" })}…`;
   const long = now - (run.workingSince ?? run.startedAt ?? now) >= STEP_WORDS_AFTER_MS;
   return lowerFirst(waitStep(t, run.work, long ? run.step : undefined, run.intent, locale, run.phase), locale);
+}
+
+/** How many of a long work's latest steps its line unfolds to. */
+export const WORK_RECENT_STEPS = 4;
+
+/**
+ * A long work's live line (ADR 0121), from its run as it goes (`workRunOf`): what it does now in the waiting row's words
+ * (`now`, "Consultando o GitHub · issue 42…", none between calls), and its latest steps before that, oldest first
+ * (`recent`: what the line unfolds to). Null when this app hasn't heard the run since it moved.
+ */
+export function workNow(
+  t: TFunction,
+  run: Pick<LiveRun, "work" | "step" | "intent" | "phase"> | undefined,
+  locale?: string,
+): { now: string | null; recent: string[] } | null {
+  if (!run) return null;
+  // Between calls with nothing of its own to say, "Pensando…" says less than its last update: no line then.
+  const busy = (run.work ?? []).some((w) => w.kind === "call" && w.running) || run.step || run.phase || run.intent;
+  const now = busy ? waitStep(t, run.work, run.step, run.intent, locale, run.phase) : null;
+  // The call running now is the line itself: the steps before it are the ones that ended.
+  const recent = linesOf(toolItemsLive(run.work ?? []))
+    .filter((l) => l.state !== "run")
+    .slice(-WORK_RECENT_STEPS)
+    .map((l) => {
+      const hint = hintWords(t, l);
+      return hint ? `${toolPhrase(t, l, locale)} · ${shortTarget(hint)}` : toolPhrase(t, l, locale);
+    });
+  return now || recent.length ? { now, recent } : null;
+}
+
+/** A call to an app that just ended keeps its mark on the face this long (`barApp`): a burst of calls reads as one. */
+export const BAR_APP_HOLD_MS = 2500;
+
+/**
+ * The app an agent is in now, for the mark on its face in the working row (web and phone alike): its last listed call
+ * when that is to an app (`consulting`, with the app's name and service for its logo), running or ended under
+ * `BAR_APP_HOLD_MS` ago; none while it writes its words, and none for a call that failed (the row goes on to what it
+ * does next, never to the error).
+ */
+export function barApp(run: Pick<LiveRun, "status" | "work">, now = Date.now()): ToolLine | null {
+  const work = run.work ?? [];
+  const calls = work.filter((w): w is Extract<LiveWork, { kind: "call" }> => w.kind === "call");
+  if (run.status === "running" && !calls.some((w) => w.running)) return null;
+  const last = toolItemsLive(work)
+    .flatMap((i) => (i.kind === "call" ? [i.line] : []))
+    .at(-1);
+  if (last?.kind !== "consulting" || last.state === "fail" || last.state === "stop") return null;
+  if (last.state === "run") return last;
+  const call = calls.at(-1);
+  const ended = call?.since === undefined ? undefined : call.since + (call.ms ?? 0);
+  return ended !== undefined && now - ended < BAR_APP_HOLD_MS ? last : null;
 }
 
 export { formatLineTime } from "./format";

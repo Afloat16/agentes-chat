@@ -1,12 +1,18 @@
-import { spawnSync } from "node:child_process";
-import { accessSync, constants, readdirSync, readFileSync } from "node:fs";
+import { accessSync, constants, readdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { machineSize } from "@agenteschat/adapters/host-stats";
-import type { RunnerInfo, RunnerPhone, RunnerToolchains } from "@agenteschat/adapters/machine-protocol";
+import { cpuName, machineSize, systemName } from "@agenteschat/adapters/host-stats";
+import {
+  CHROME_DOWNLOAD_URL,
+  CHROME_LINUX_COMMAND,
+  type RunnerInfo,
+  type RunnerPhone,
+  type RunnerToolchains,
+} from "@agenteschat/adapters/machine-protocol";
 import type { Term } from "@agenteschat/setup/src/term";
 import { TOOL_LABELS } from "./access";
+import { chromeVersion, findChrome } from "./browser";
 import { effectiveAccess, readStoredConfig } from "./config";
 import { shortTime } from "./daemon";
 import { errnoCode } from "./errors";
@@ -53,6 +59,8 @@ export interface DoctorSources {
   phones(): Promise<DoctorPhone[]>;
   /** The runner is this user's systemd unit: whether it outlives their logout. Null: not one, or unknown. */
   linger?(): boolean | null;
+  /** The computer's Google Chrome, which the agents' browsers run on: its version, or null when it has none. */
+  chrome?(): { version: string | null } | null;
 }
 
 export interface Check {
@@ -179,6 +187,36 @@ function toolchainChecks(t: RunnerToolchains, platform: NodeJS.Platform): Check[
   return checks;
 }
 
+function chromeCheck(s: DoctorSources): Check[] {
+  if (!s.chrome) return [];
+  const chrome = s.chrome();
+  if (chrome) {
+    const title = `Google Chrome${chrome.version ? ` ${chrome.version}` : ""}`;
+    return [{ key: "browser", status: "ok", title, detail: ["The agents' browsers run on it; it updates itself"] }];
+  }
+  if (s.platform !== "linux") {
+    return [
+      {
+        key: "browser",
+        status: "needs",
+        title: "Google Chrome isn't installed",
+        detail: [],
+        fix: `The runner installs it from Google when an agent first opens its browser, or install it from ${CHROME_DOWNLOAD_URL}`,
+      },
+    ];
+  }
+  return [
+    {
+      key: "browser",
+      status: "needs",
+      title: "Google Chrome isn't installed, so agents have no browser here",
+      detail: [],
+      fix: "Install it (Debian or Ubuntu):",
+      command: CHROME_LINUX_COMMAND,
+    },
+  ];
+}
+
 /** What a wait for each reason waits for ("Waiting for Developer Mode on Sam's iPhone 16"). */
 const WAIT_FOR: Partial<Record<NonNullable<RunnerPhone["reason"]>, (phone: string) => string>> = {
   unauthorized: (phone) => `USB debugging to be allowed on ${phone}`,
@@ -256,7 +294,7 @@ export async function runDoctor(o: DoctorOptions): Promise<number> {
   if (!o.json) term.intro(`check this ${deviceWord(sources.platform)}`, false);
   const [apps, toolchains, firstPhones] = await Promise.all([sources.apps(), sources.toolchains(), sources.phones()]);
   let phones = firstPhones;
-  const fixed = [...appChecks(apps), ...toolchainChecks(toolchains, sources.platform)];
+  const fixed = [...chromeCheck(sources), ...appChecks(apps), ...toolchainChecks(toolchains, sources.platform)];
   // What a wait looks at again: the connections and the phones.
   let live = [...connectionChecks(sources), ...phoneChecks(phones)];
   const all = () => [
@@ -295,35 +333,6 @@ export async function runDoctor(o: DoctorOptions): Promise<number> {
 }
 
 // ── What it looks at, on this computer ──────────────────────────────────────────
-
-/** "macOS 26.1", "Ubuntu 24.04", "Windows 11". */
-function systemName(platform: NodeJS.Platform): string {
-  if (platform === "darwin") {
-    const v = spawnSync("sw_vers", ["-productVersion"], { encoding: "utf8" }).stdout?.trim();
-    return v ? `macOS ${v}` : "macOS";
-  }
-  if (platform === "win32") return Number(os.release().split(".")[2]) >= 22000 ? "Windows 11" : "Windows 10";
-  if (platform === "linux") {
-    try {
-      const text = readFileSync("/etc/os-release", "utf8");
-      const field = (k: string) => new RegExp(`^${k}="?([^"\\n]+)`, "m").exec(text)?.[1];
-      return [field("NAME"), field("VERSION_ID")].filter(Boolean).join(" ") || "Linux";
-    } catch {
-      return "Linux";
-    }
-  }
-  return os.type();
-}
-
-/** `AMD Ryzen 9 7950X 16-Core Processor` → `AMD Ryzen 9 7950X`; `Intel(R) Xeon(R) CPU E5-2680 @ 2.40GHz` → `Intel Xeon E5-2680`. */
-export const cpuName = (model: string) =>
-  model
-    .replace(/\((R|TM)\)/gi, "")
-    .replace(/\s*@.*$/, "")
-    .replace(/\s+\d+-Core Processor$/i, "")
-    .replace(/\bCPU\b/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
 
 export function systemLine(platform: NodeJS.Platform = process.platform): string {
   const size = machineSize(os.homedir());
@@ -384,6 +393,10 @@ export function localSources(home: string): DoctorSources {
     user: os.userInfo().username,
     connections: () => connections(home),
     linger: () => userUnitLinger(),
+    chrome: () => {
+      const exe = findChrome();
+      return exe ? { version: chromeVersion(exe) } : null;
+    },
     apps: async () => (await detectExecutors()).found,
     toolchains: () => probeToolchains(),
     phones: async () => {

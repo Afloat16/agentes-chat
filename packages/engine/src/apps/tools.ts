@@ -5,9 +5,8 @@ import {
   type GifProvider,
   type PubSub,
   type RateLimiter,
-  retryInSeconds,
 } from "@agenteschat/adapters";
-import { and, type Database, desc, eq, gte, inArray, isNull, lte, or, schema, sql } from "@agenteschat/db";
+import { and, type Database, desc, eq, gte, inArray, isNull, lt, lte, or, schema, sql } from "@agenteschat/db";
 import {
   type AuthInfo,
   type CallToolResult,
@@ -19,35 +18,49 @@ import {
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { type Agent, listAgents } from "../agents";
+import { waitsOnPerson } from "../app-answers";
+import type { ArtifactDeps } from "../artifacts";
 import { audienceError, canTalkTo, listsAgentTo, speakerOf } from "../audience";
 import { recordAudit } from "../audit";
-import { listChannels, requireChannelAccess } from "../channels";
+import { listArchivedChannels, listChannels, requireChannelAccess } from "../channels";
+import { visibleCodingTask } from "../coding/visibility";
 import { stubOf, threadIsConfidential } from "../confidential";
 import { consultationWait } from "../consultations";
 import type { ContextDeps } from "../context/summaries";
 import { sha256 } from "../crypto";
-import { openDm } from "../dms";
+import { listDms, openDm } from "../dms";
 import { ConflictError, ForbiddenError, NotFoundError, TooManyError, ValidationError } from "../errors";
 import { type IntegrationPrincipal, isIntegrationPrincipal } from "../integrations/apps";
 import { buildIntegrationMcpServer } from "../integrations/mcp";
 import type { Judge } from "../judge";
+import type { MachineCaller } from "../machine-hub";
+import { appWordsMeta } from "../message-origin";
 import { getMessage, listMessages, type MessageView, postPersonMessage } from "../messages";
+import { isAgentOnlyNotice } from "../notices";
+import { quietForPeople } from "../notification-producers";
 import { getMembership } from "../organizations";
-import { outageParkedOf } from "../runs";
+import type { RoutineHookDeps } from "../routine-hooks";
+import type { RoutineDeps } from "../routines";
+import { outageParkedOf, usageWaitOf } from "../runs";
 import type { Talker } from "../talker";
+import { noRunReason } from "../why-no-answer";
 import { listWorkingRuns } from "../working";
+import { type AreaToolName, registerAreaTools } from "./areas";
+import { type APP_FIRST_AGENT_TOOL_NAMES, registerFirstAgentTools } from "./first-agents-tool";
 import type { AppPrincipal } from "./grants";
 import { type APP_MANAGE_TOOL_NAMES, registerManageTools } from "./manage-tools";
 import { type AppScope, appsUrls } from "./urls";
 import { type APP_WIKI_TOOL_NAMES, registerWikiTools } from "./wiki-tools";
+import { type AppsServices, CURSOR, ID, int, LIMIT, SEND_LIMITS, takeOrRefuse, text } from "./writes";
 
 const { agentGroups, agentRuns, appSends, approvals, messages, users, agents, channels } = schema;
 
 /**
- * The tools an AI app gets on `/mcp` (ADR 0119 §3). They act as the person, through the same engine calls the web
- * app makes, so every permission is the person's own. None decides an approval, changes a setting or manages
- * people: approvals stay a human action inside agentes.chat. What they answer is read by the app's model, not by
- * the person, so a confidential message is its stub with nothing attached (`stubOf`, ADR 0190).
+ * The tools an AI app gets on `/mcp` (ADR 0119 §7 and its addendum of 2026-12-08). They act as the person, through the
+ * same engine calls and permission checks the web app makes, so a connection does what the person may do in the app and
+ * nothing more: reads with `read`, conversation acts with `write`, every other change with `manage`. What they answer
+ * is read by the app's model, not by the person, so a confidential message is its stub with nothing attached
+ * (`stubOf`, ADR 0190), and a secret we make is answered once and kept nowhere on our side.
  */
 
 export interface AppsToolDeps {
@@ -62,12 +75,22 @@ export interface AppsToolDeps {
   context?: ContextDeps;
   /** Where skills keep their files (`create_skill`). */
   blobs?: BlobStoreResolver;
+  /** Routines as the app's routes make them (mail watches, webhook addresses, connector events). */
+  routines?: RoutineDeps;
+  /** A webhook routine's address and signing secret. */
+  routineHooks?: RoutineHookDeps;
+  /** Blocks in conversations (polls, choice cards, kept blocks). */
+  artifacts?: ArtifactDeps;
+  /** Connected computers: deleting a channel stops their work in it. */
+  hub?: MachineCaller | null;
   /** Wakes the in-process workers after a send (the agent starts sooner than at the next poll). */
   wakeWorkers?: () => void;
   /** Unknown failures, for the error reporter; their text never reaches the app. */
   report?: (error: unknown, context: Record<string, unknown>) => void;
   /** Requests the protocol layer refused (malformed, wrong version): logged only. */
   onRefused?: (error: Error) => void;
+  /** What the area tools reach beyond the database, as the app routes reach it; absent: those actions refuse. */
+  services?: AppsServices;
 }
 
 export const APP_TOOL_NAMES = [
@@ -83,7 +106,10 @@ const WAIT_MAX_S = 45;
 const NO_RUN_AFTER_MS = 10_000;
 const RECHECK_MS = 3_000;
 const REPLY_CHARS = 8_000;
-const CONVERSATION_BUDGET = 48_000;
+/** Characters of others' text one answer holds. */
+export const CONVERSATION_BUDGET = 48_000;
+/** What an agent posted for a task before its last message: how many of the latest are read. */
+const EARLIER_REPLIES = 20;
 const OLDER_MESSAGE_CHARS = 2_000;
 /** Open waits per person (personal tokens are cheap to make, so not per connection) and per workspace. */
 const WAITS_PER_PERSON = 3;
@@ -172,11 +198,8 @@ export function errorResult(
 
 // ── Links and lists ──────────────────────────────────────────────────────────
 
-const linkTo = (deps: AppsToolDeps, orgId: string, channelId: string, messageId?: string | null) =>
+export const linkTo = (deps: AppsToolDeps, orgId: string, channelId: string, messageId?: string | null) =>
   `${appsUrls(deps.publicUrl).issuer}/org/${orgId}/c/${channelId}${messageId ? `?m=${messageId}` : ""}`;
-
-const LIMIT = z.number().int().min(1).max(50).optional().describe("Results per page, 1 to 50 (default 25)");
-const CURSOR = z.string().max(200).optional().describe("next_cursor of the previous page");
 
 /** An opaque page cursor tied to the filters it was made with. */
 const encodeCursor = (offset: number, key: string) =>
@@ -192,14 +215,14 @@ function decodeCursor(cursor: string | undefined, key: string): number {
   }
 }
 
-function page<T>(items: T[], cursor: string | undefined, limit: number | undefined, key: string) {
+export function page<T>(items: T[], cursor: string | undefined, limit: number | undefined, key: string) {
   const offset = decodeCursor(cursor, key);
   const size = limit ?? 25;
   const slice = items.slice(offset, offset + size);
   return { slice, next_cursor: offset + size < items.length ? encodeCursor(offset + size, key) : null };
 }
 
-const matches = (query: string | undefined, ...values: (string | null | undefined)[]) => {
+export const matches = (query: string | undefined, ...values: (string | null | undefined)[]) => {
   if (!query) return true;
   const q = query.toLowerCase();
   return values.some((v) => v?.toLowerCase().includes(q));
@@ -253,10 +276,23 @@ async function agentMessage(db: Database, orgId: string, run: RunRow) {
   const [last] = await db
     .select()
     .from(messages)
-    .where(and(eq(messages.orgId, orgId), eq(messages.agentRunId, run.id), isNull(messages.deletedAt)))
+    .where(
+      and(
+        eq(messages.orgId, orgId),
+        eq(messages.agentRunId, run.id),
+        eq(messages.channelId, run.channelId),
+        isNull(messages.deletedAt),
+      ),
+    )
     .orderBy(desc(messages.createdAt))
     .limit(1);
   return last ?? null;
+}
+
+/** The local card id, after stubOf has removed every field of a confidential message. */
+function codingReference(meta: Record<string, unknown>) {
+  const id = ((meta.codingTask ?? meta.codingUpdate ?? meta.codingReply) as { id?: unknown } | undefined)?.id;
+  return typeof id === "string" && ID.safeParse(id).success ? { coding_task_id: id } : {};
 }
 
 function replyOf(deps: AppsToolDeps, orgId: string, stored: Message) {
@@ -266,9 +302,44 @@ function replyOf(deps: AppsToolDeps, orgId: string, stored: Message) {
     id: m.id,
     untrusted_text: text,
     truncated,
+    ...codingReference(m.meta),
     attachments: attachmentsOf(deps, orgId, m),
     url: linkTo(deps, orgId, m.channelId, m.id),
   };
+}
+
+/**
+ * The reply as the app reads it: the run's last message, and in `earlier` what it posted for this task before it, the
+ * latest that fit. Not what people get no news of (progress lines), nor a question or an approval, which has its own
+ * state here.
+ */
+async function repliesOf(deps: AppsToolDeps, orgId: string, message: Message, run: RunRow, reply: Message) {
+  const posted = await deps.db
+    .select()
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, orgId),
+        eq(messages.agentRunId, run.id),
+        eq(messages.channelId, run.channelId),
+        isNull(messages.deletedAt),
+        // A run already at work when this task reached it wrote the ones before it for someone else.
+        gte(messages.createdAt, message.createdAt),
+        lt(messages.createdAt, reply.createdAt),
+      ),
+    )
+    .orderBy(desc(messages.createdAt))
+    .limit(EARLIER_REPLIES);
+  const earlier: ReturnType<typeof replyOf>[] = [];
+  let budget = CONVERSATION_BUDGET;
+  for (const m of posted) {
+    if (quietForPeople(m.meta) || waitsOnPerson(m.meta)) continue;
+    const shown = replyOf(deps, orgId, m);
+    budget -= shown.untrusted_text.length;
+    if (budget < 0) break;
+    earlier.unshift(shown);
+  }
+  return { reply: replyOf(deps, orgId, reply), ...(earlier.length > 0 ? { earlier } : {}) };
 }
 
 function attachmentsOf(deps: AppsToolDeps, orgId: string, m: Pick<Message, "meta" | "channelId" | "id">) {
@@ -280,55 +351,95 @@ function attachmentsOf(deps: AppsToolDeps, orgId: string, m: Pick<Message, "meta
 }
 
 /** Where a run stands, as the app reads it. An unknown status is `failed`, never a reason to keep polling. */
-async function taskState(deps: AppsToolDeps, p: AppPrincipal, message: Message, run: RunRow | null) {
+async function taskState(
+  deps: AppsToolDeps,
+  p: AppPrincipal,
+  message: Message,
+  run: RunRow | null,
+  agentId: string | null,
+) {
   if (!run) {
-    return Date.now() - message.createdAt.getTime() > NO_RUN_AFTER_MS
-      ? {
-          status: "no_run" as TaskStatus,
-          detail: "No agent run started for this message. The agent may not reply to it.",
-        }
-      : { status: "still_running" as TaskStatus };
+    if (Date.now() - message.createdAt.getTime() <= NO_RUN_AFTER_MS) return { status: "still_running" as TaskStatus };
+    const why = await noRunReason(deps.db, message, agentId, p.userId);
+    return {
+      status: "no_run" as TaskStatus,
+      detail: `No agent run started for this message. ${why || "The agent may not reply to it."}`,
+    };
   }
   switch (run.status) {
     case "queued":
     case "running":
       return { status: "still_running" as TaskStatus, run };
     case "done": {
-      const reply = await agentMessage(deps.db, p.orgId, run);
-      return { status: "done" as TaskStatus, run, ...(reply ? { reply: replyOf(deps, p.orgId, reply) } : {}) };
+      // A follow-up answer can be separate from the message opening the coding thread. Keep its reference.
+      const { codingTasks } = schema;
+      const [reply, [coding]] = await Promise.all([
+        agentMessage(deps.db, p.orgId, run),
+        deps.db
+          .select({ id: codingTasks.id })
+          .from(codingTasks)
+          .where(
+            and(
+              eq(codingTasks.orgId, p.orgId),
+              eq(codingTasks.channelId, message.channelId),
+              eq(codingTasks.runId, run.id),
+              visibleCodingTask,
+            ),
+          )
+          .orderBy(desc(codingTasks.createdAt))
+          .limit(1),
+      ]);
+      const associated =
+        coding && !(await threadIsConfidential(deps.db, p.orgId, run.threadRootId))
+          ? { coding_task_id: coding.id }
+          : {};
+      if (!reply) return { status: "done" as TaskStatus, run, ...associated };
+      const replies = await repliesOf(deps, p.orgId, message, run, reply);
+      return { status: "done" as TaskStatus, run, ...replies, reply: { ...replies.reply, ...associated } };
     }
     case "waiting_input": {
-      // Also held, with nobody to answer, while its computer is away or its AI isn't answering: it carries on
-      // by itself, and an "answer" sent now would land in the middle of it.
-      const wait = consultationWait({ ...run, outage: outageParkedOf(run) });
-      if (wait === "computer" || wait === "outage")
+      // Also held, with nobody to answer, while its computer is away, its AI isn't answering, its plan or budget
+      // is at its limit or its own long work goes first: it carries on by itself, and an "answer" sent now would land
+      // in the middle of it.
+      const code = (run.transcript as { waitingForBrain?: { code?: string } } | null)?.waitingForBrain?.code;
+      const wait = consultationWait({ ...run, outage: outageParkedOf(run), usage: usageWaitOf(run), code });
+      if (wait && ["computer", "outage", "plan", "budget", "queued"].includes(wait))
         return {
           status: "still_running" as TaskStatus,
           run,
           detail:
             wait === "computer"
               ? "The agent is waiting for its computer to come back. It carries on by itself."
-              : "The agent's AI isn't answering right now. The task resumes by itself once it is back.",
+              : wait === "outage"
+                ? "The agent's AI isn't answering right now. The task resumes by itself once it is back."
+                : wait === "queued"
+                  ? "The agent finishes its own long work first. The task resumes by itself after it."
+                  : `The agent's AI ${wait === "plan" ? "plan" : "budget"} is at its limit. The task resumes by itself once it renews.`,
         };
       const question = await agentMessage(deps.db, p.orgId, run);
       return {
         status: "waiting_input" as TaskStatus,
         run,
-        ...(question ? { reply: replyOf(deps, p.orgId, question) } : {}),
+        ...(question ? await repliesOf(deps, p.orgId, message, run, question) : {}),
       };
     }
     case "waiting_approval": {
       const [card] = await deps.db
-        .select({ messageId: approvals.messageId })
+        .select({ id: approvals.id, messageId: approvals.messageId })
         .from(approvals)
         .where(and(eq(approvals.orgId, p.orgId), eq(approvals.runId, run.id)))
         .orderBy(desc(approvals.createdAt))
         .limit(1);
+      // With `manage` the person may decide it here too, with their own permission (ADR 0119 addendum of 2026-12-08).
+      const here = p.scopes.includes("manage") && card;
       return {
         status: "waiting_approval" as TaskStatus,
         run,
         approval_url: linkTo(deps, p.orgId, run.channelId, card?.messageId ?? message.id),
-        detail: "A person decides this approval inside agentes.chat.",
+        ...(here ? { approval_id: card.id } : {}),
+        detail: here
+          ? "A person decides this approval in agentes.chat, or through the approvals tool with approval_ids."
+          : "A person decides this approval inside agentes.chat.",
       };
     }
     case "canceled":
@@ -370,7 +481,7 @@ async function waitForTask(
     [`org:${p.orgId}`, WAITS_PER_ORG],
   ] as const;
   if (seconds > 0 && (slots.some(([key, max]) => (waits.get(key) ?? 0) >= max) || waitsTotal >= WAITS_PER_PROCESS)) {
-    const state = await taskState(deps, p, message, await runFor(deps.db, message, agentId));
+    const state = await taskState(deps, p, message, await runFor(deps.db, message, agentId), agentId);
     return state.status === "still_running" ? { ...state, retry_after_seconds: 5 } : state;
   }
   if (seconds > 0) {
@@ -385,7 +496,7 @@ async function waitForTask(
   signal?.addEventListener("abort", onAbort);
   try {
     for (;;) {
-      const state = await taskState(deps, p, message, await runFor(deps.db, message, agentId));
+      const state = await taskState(deps, p, message, await runFor(deps.db, message, agentId), agentId);
       const left = deadline - Date.now();
       if (state.status !== "still_running" || left <= 0 || signal?.aborted) {
         return state.status === "still_running" ? { ...state, poll_after_seconds: 5, activity: null } : state;
@@ -468,9 +579,19 @@ export function appsInstructions(p: AppPrincipal) {
   return [
     `agentes.chat is a workspace where people and AI agents work together. This connection acts as ${p.personName} in the workspace "${p.orgName}".`,
     `Messages sent here are posted as ${p.personName} and marked as sent through ${p.app.name}.`,
-    "Agents may stop to ask for approval of sensitive actions. Approvals are decided by people inside agentes.chat, and no tool here can approve, deny or change permissions.",
-    "Ids come from list_agents, list_channels and earlier results.",
+    `Tools act with ${p.personName}'s own permissions in agentes.chat: what the app refuses them, a tool refuses too.`,
+    "Agents may stop to ask for approval of sensitive actions: whoever has the right to decide one does so in agentes.chat, or here when an approvals tool is listed.",
+    "Ids come from list_agents, list_channels, list_people and earlier results.",
+    // The onboarding asks the person's AI for their first agents (ADR 0264): before its first plan, only that works.
+    p.stillOpen?.length
+      ? "This workspace waits for its first plan: until then propose_first_agents is the one tool that works."
+      : "",
+    // Named only while the person may still pick one (`firstAgentsOpen`): after that, nothing would read it.
+    p.firstAgentsOpen
+      ? "Asked for the person's first agents in agentes.chat, propose_first_agents sends up to 3 options: nothing is created until they pick one there."
+      : "",
   ]
+    .filter(Boolean)
     .join(" ")
     .slice(0, 900);
 }
@@ -508,8 +629,11 @@ export type ToolConfig<S extends z.ZodObject> = {
 
 type AppToolName =
   | (typeof APP_TOOL_NAMES)[number]
+  | AreaToolName
   | (typeof APP_MANAGE_TOOL_NAMES)[number]
-  | (typeof APP_WIKI_TOOL_NAMES)[number];
+  | (typeof APP_WIKI_TOOL_NAMES)[number]
+  | (typeof APP_FIRST_AGENT_TOOL_NAMES)[number]
+  | AreaToolName;
 
 /** Registers a tool on this request's server when the connection holds its scope. */
 export type RegisterTool = <S extends z.ZodObject>(
@@ -518,17 +642,14 @@ export type RegisterTool = <S extends z.ZodObject>(
   run: (args: z.output<S>, signal: AbortSignal | undefined) => Promise<Record<string, unknown>>,
 ) => void;
 
-const AGENT = z.string().min(1).max(64).describe("Agent id or handle (from list_agents)");
+const AGENT = text(64, 1).describe("Agent id or handle (from list_agents)");
 
 const sendInput = z
   .object({
     agent: AGENT,
-    message: z.string().min(1).max(8000).describe("What to ask the agent, in the person's words"),
-    channel_id: z.uuid().optional().describe("Post in this channel (from list_channels) with the agent mentioned"),
-    thread_id: z
-      .uuid()
-      .optional()
-      .describe("Continue this thread (a message id) in the channel or the direct conversation"),
+    message: text(8000, 1).describe("What to ask the agent, in the person's words"),
+    channel_id: ID.optional().describe("Post in this channel, the agent mentioned"),
+    thread_id: ID.optional().describe("Continue this thread (its first message id)"),
     wait_seconds: z
       .number()
       .int()
@@ -536,12 +657,12 @@ const sendInput = z
       .max(WAIT_MAX_S)
       .optional()
       .describe("Seconds to wait for the reply, 0 to 45 (default 30)"),
-    idempotency_key: z.string().max(64).optional().describe("The same key sends the message once"),
+    idempotency_key: text(64).optional().describe("The same key sends the message once"),
   })
   .strict();
 const waitInput = z
   .object({
-    task_id: z.uuid().describe("task_id from send_to_agent"),
+    task_id: ID.describe("From send_to_agent"),
     timeout_seconds: z
       .number()
       .int()
@@ -553,21 +674,26 @@ const waitInput = z
   .strict();
 const listAgentsInput = z
   .object({
-    query: z.string().max(64).optional().describe("Part of a name, handle or role"),
+    query: text(64).optional().describe("Part of a name, handle or role"),
     limit: LIMIT,
     cursor: CURSOR,
   })
   .strict();
 const listChannelsInput = z
-  .object({ query: z.string().max(64).optional().describe("Part of a channel name"), limit: LIMIT, cursor: CURSOR })
+  .object({
+    kind: z.enum(["channels", "dms", "archived"]).optional(),
+    query: text(64).optional().describe("Part of a name"),
+    limit: LIMIT,
+    cursor: CURSOR,
+  })
   .strict();
 const readInput = z
   .object({
-    channel_id: z.uuid().optional().describe("A channel's recent messages"),
-    thread_id: z.uuid().optional().describe("A thread (its first message's id)"),
-    task_id: z.uuid().optional().describe("The conversation of a task from send_to_agent"),
-    before: z.uuid().optional().describe("Only messages older than this message id"),
-    limit: z.number().int().min(1).max(50).optional().describe("Messages, 1 to 50 (default 20)"),
+    channel_id: ID.optional(),
+    thread_id: ID.optional().describe("A thread's first message id"),
+    task_id: ID.optional().describe("A task from send_to_agent"),
+    before: ID.optional().describe("Only messages older than this id"),
+    limit: int(1, 50).optional().describe("Messages, 1 to 50 (default 20)"),
   })
   .strict();
 const recentInput = z
@@ -581,12 +707,6 @@ const recentInput = z
     cursor: CURSOR,
   })
   .strict();
-
-/** Rate limits of sending (per person and workspace), beyond the connection's own. */
-const SEND_LIMITS = [
-  { limit: 20, windowMs: 60_000 },
-  { limit: 500, windowMs: 86_400_000 },
-];
 
 async function resolveAgent(deps: AppsToolDeps, p: AppPrincipal, ref: string) {
   const handle = ref.replace(/^@/, "").toLowerCase();
@@ -636,7 +756,7 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
         },
       },
       (async (args: z.output<S>, ctx: { mcpReq?: { signal?: AbortSignal } }) => {
-        if (p.refusal) return toolError(p.refusal);
+        if (p.refusal && !p.stillOpen?.includes(name)) return toolError(p.refusal);
         try {
           return toolResult(await run(args, ctx?.mcpReq?.signal));
         } catch (error) {
@@ -652,7 +772,7 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
     {
       scope: "write",
       title: "Send a task to an agent",
-      description: `Sends a message from ${person} to an agentes.chat agent and returns the agent's reply when it arrives within wait_seconds. Without channel_id the message goes to the private conversation between ${person} and the agent. With channel_id it is posted in that channel with the agent mentioned. The message shows in agentes.chat as sent by ${person} through this app. When the agent is still working, the result has status still_running and a task_id for wait_for_reply. Approvals the agent asks for are decided by people inside agentes.chat.`,
+      description: `Sends a message from ${person} to an agentes.chat agent, marked as sent through this app, and returns the reply when it arrives within wait_seconds. It goes to the direct conversation with the agent, or with channel_id to that channel with the agent mentioned. While the agent works, the result is still_running with a task_id for wait_for_reply.`,
       input: sendInput,
       readOnly: false,
       destructive: true,
@@ -660,13 +780,12 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
       openWorld: true,
     },
     async (args, signal) => {
-      for (const [i, rule] of SEND_LIMITS.entries()) {
-        const r = await deps.rateLimiter.consume(`mcp:send:${i}:${p.userId}:${p.orgId}`, rule);
-        if (!r.allowed)
-          throw new AppToolError("Too many messages sent from apps. Try again later.", {
-            retry_after: retryInSeconds(r.resetAt),
-          });
-      }
+      await takeOrRefuse(
+        deps.rateLimiter,
+        `mcp:send:${p.userId}:${p.orgId}`,
+        SEND_LIMITS,
+        "Too many messages sent from apps",
+      );
       const agent = await resolveAgent(deps, p, args.agent);
       const membership = await getMembership(deps.db, p.userId, p.orgId);
       if (!canTalkTo(agent, p.userId, speakerOf(membership))) throw await audienceError(deps.db, agent, p.userId);
@@ -690,11 +809,11 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
           threadId: args.thread_id ?? null,
           clientId: `app:${sha256(`${p.grantId}:${key}`).slice(0, 40)}`,
           origin: "mcp",
-          // The person's own request, with their permissions, but written by their AI, which may carry text it read
-          // elsewhere: outside content for learning and for what the run relays (ADR 0117, ADR 0120).
+          // The person's request, written by their AI: their own words when the connection holds `manage`, else
+          // relayed (`appWordsMeta`, ADR 0250 addendum of 2026-12-13). `via` keeps the "sent through" mark.
           meta: {
             via: { kind: "app", grantId: p.grantId, name: p.app.name, brand: p.app.brand, host: p.app.host },
-            readOutside: true,
+            ...appWordsMeta(p.scopes),
           },
         },
       );
@@ -733,7 +852,7 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
       scope: "read",
       title: "Wait for an agent's reply",
       description:
-        "Waits up to timeout_seconds for the agent's reply to a task sent with send_to_agent and returns its status: done (with the reply), waiting_approval (a person decides in agentes.chat, approval_url links there), waiting_input (the agent asked a question, and send_to_agent with the same thread answers it), failed, canceled, no_run, or still_running. Repeating the call with the same task_id continues waiting.",
+        "Waits up to timeout_seconds for a send_to_agent task's reply and gives its status: done (with the reply and earlier messages), waiting_approval (see approval_url), waiting_input (the agent asked; send_to_agent in the same thread answers), failed, canceled, no_run or still_running. The same task_id continues waiting.",
       input: waitInput,
       readOnly: true,
       destructive: false,
@@ -753,7 +872,7 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
     {
       scope: "read",
       title: "List agents",
-      description: `Lists the agents in this workspace that ${person} can see, with whether ${person} can message each one, its department (null when it is in none) and its look (color, eyes and accessory, or null).`,
+      description: `The agents ${person} can see, with can_message, department and look (each null when none).`,
       input: listAgentsInput,
       readOnly: true,
       destructive: false,
@@ -799,7 +918,7 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
     {
       scope: "read",
       title: "List channels",
-      description: `Lists the channels ${person} can read in this workspace: public channels, private channels ${person} is in and private channels limited to a department or role ${person} holds (is_member false until they join in the app). Direct conversations are not listed: send_to_agent without channel_id uses the direct conversation with that agent. Reading or posting in a channel needs is_member true.`,
+      description: `Lists what ${person} can read, by kind: channels (default; public ones, private ones ${person} is in or whose role audience ${person} holds, is_member false until joined), dms (${person}'s direct conversations) or archived (channels ${person} may bring back). Reading or posting in a channel needs is_member true.`,
       input: listChannelsInput,
       readOnly: true,
       destructive: false,
@@ -807,14 +926,47 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
       openWorld: false,
     },
     async (args) => {
+      const key = `channels:${args.kind ?? ""}:${args.query ?? ""}`;
+      const topic = (text: string) => (text ? { untrusted_text: cleanUntrusted(text, 250).text } : null);
+      if (args.kind === "dms") {
+        const all = (await listDms(deps.db, p.userId, p.orgId)).filter((d) => matches(args.query, d.with.name));
+        const { slice, next_cursor } = page(all, args.cursor, args.limit, key);
+        return {
+          dms: slice.map((d) => ({
+            id: d.channelId,
+            with: { kind: d.with.type, id: d.with.id, name: d.with.name, handle: d.with.handle },
+            unread: d.unread,
+            url: linkTo(deps, p.orgId, d.channelId),
+          })),
+          next_cursor,
+        };
+      }
+      if (args.kind === "archived") {
+        const all = (await listArchivedChannels(deps.db, p.userId, p.orgId)).filter((c) => matches(args.query, c.name));
+        const { slice, next_cursor } = page(all, args.cursor, args.limit, key);
+        return {
+          channels: slice.map((c) => ({
+            id: c.id,
+            name: c.name,
+            topic: topic(c.topic),
+            visibility: c.visibility,
+            archived_at: c.archivedAt,
+          })),
+          next_cursor,
+        };
+      }
       const all = (await listChannels(deps.db, p.userId, p.orgId)).filter((c) => matches(args.query, c.name, c.topic));
-      const { slice, next_cursor } = page(all, args.cursor, args.limit, `channels:${args.query ?? ""}`);
+      const { slice, next_cursor } = page(all, args.cursor, args.limit, key);
       return {
         channels: slice.map((c) => ({
           id: c.id,
           name: c.name,
+          topic: topic(c.topic),
           visibility: c.visibility,
+          audience_role_ids: c.audienceRoleIds,
+          sector_id: c.groupId,
           is_member: c.isMember,
+          unread: c.unreadCount,
           url: linkTo(deps, p.orgId, c.id),
         })),
         next_cursor,
@@ -828,7 +980,7 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
       scope: "read",
       title: "Read a conversation",
       description:
-        "Returns recent messages of a channel, a thread, or the conversation of a task (exactly one of channel_id, thread_id, task_id), newest last, within a 48,000-character budget: newest messages whole, older ones cut to 2,000 characters with truncated true.",
+        "Messages by channel_id, thread_id or task_id, newest last. Older messages cut at 2,000 characters (48,000 in all), whole with before. Coding cards include coding_task_id.",
       input: readInput,
       readOnly: true,
       destructive: false,
@@ -862,9 +1014,22 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
       }
       let list: MessageView[];
       try {
-        list = await listMessages(deps.db, p.userId, p.orgId, channelId, { threadId, before, limit: args.limit ?? 20 });
+        // A whole channel's: each thread's size and last reply, so news in an older thread shows.
+        list = await listMessages(deps.db, p.userId, p.orgId, channelId, {
+          threadId,
+          before,
+          limit: args.limit ?? 20,
+          includeReplies: !threadId,
+        });
         // `listMessages` reads as the person does, words included: what answers here is read by the app's model.
-        list = list.map(stubOf);
+        // What the apps leave out of the conversation stays out: notices only their agent reads (the server's
+        // prompts to it, in English) and a return's line (`follow_up`, the bar's).
+        list = list
+          .filter(
+            (m) =>
+              !isAgentOnlyNotice(m.meta) && (m.meta?.notice as { kind?: unknown } | undefined)?.kind !== "follow_up",
+          )
+          .map(stubOf);
       } catch (error) {
         if (error instanceof ForbiddenError) throw new NotFoundError("No channel with this id that you can read");
         throw error;
@@ -883,8 +1048,10 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
           sent_at: m.createdAt,
           untrusted_text: text,
           truncated: truncated || (i > 0 && m.body.length > OLDER_MESSAGE_CHARS),
+          ...codingReference(m.meta),
           attachments: attachmentsOf(deps, p.orgId, { meta: m.meta, channelId: m.channelId, id: m.id }),
           ...(via && typeof via.name === "string" ? { via: via.name } : {}),
+          ...(m.replies?.count ? { reply_count: m.replies.count, last_reply_at: m.replies.lastAt } : {}),
         };
       });
       return { channel_id: channelId, thread_id: threadId ?? null, messages: out.reverse() };
@@ -980,6 +1147,8 @@ export function buildAppsMcpServer(deps: AppsToolDeps, p: AppPrincipal, version:
 
   registerManageTools(deps, p, tool);
   registerWikiTools(deps, p, tool);
+  registerAreaTools(deps, p, tool);
+  registerFirstAgentTools(deps, p, tool);
   return server;
 }
 

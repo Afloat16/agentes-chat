@@ -28,6 +28,8 @@ import {
   newAgentStartText,
 } from "@agenteschat/client/lib/agent-setup";
 import { accountInLine } from "@agenteschat/client/lib/ai-accounts";
+import type { AiChoice } from "@agenteschat/client/lib/ai-choice";
+import { sensitiveAsks } from "@agenteschat/client/lib/approvals-level";
 import { thinksWith } from "@agenteschat/client/lib/brain";
 import {
   type BrainPickOption,
@@ -36,6 +38,7 @@ import {
   brainPickValue,
   needsOwnSignIn,
   newPlanAccountOption,
+  ownSignInOption,
   planAccountOption,
 } from "@agenteschat/client/lib/brain-picker";
 import { type ConnectedItem, itemName, personalAllowed } from "@agenteschat/client/lib/connected";
@@ -65,7 +68,6 @@ import {
   type IconName,
   InfoHint,
   Input,
-  Kbd,
   Locked,
   Logo,
   modKey,
@@ -111,7 +113,7 @@ import { useMediaQuery } from "@/components/NavDrawer";
 import { AppsPickerDialog } from "@/components/new-agent/AppsPicker";
 import { useOrg } from "@/components/org-context";
 import { InstallSkillDialog, SkillPicker } from "@/components/Skills";
-import { AgentBornSky, AgentPreviewSky, OnboardingHorizon } from "@/components/Sky";
+import { AgentBornSky, AgentPreviewSky, agentLightGround, OnboardingHorizon } from "@/components/Sky";
 import { StepRail } from "@/components/StepRail";
 import { useFlowExit } from "@/hooks/useFlowExit";
 import { useKeeperName, usePersonalView } from "@/hooks/usePersonalView";
@@ -144,6 +146,7 @@ import {
   stepErrors,
   takenHandles,
 } from "@/lib/new-agent";
+import { usePageTitle } from "@/lib/page-title";
 import { STORAGE_KEYS } from "@/lib/storage";
 import { useTheme } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
@@ -237,14 +240,19 @@ export function NewAgentPage({
   const { org } = useOrg();
   const allowed = can(org, "create_agents");
   const keeper = useKeeperName();
+  usePageTitle([t("newAgent.title")]);
   if (!allowed) {
     return (
       <main className="shell__main">
-        <div className="page page--narrow">
+        <div className="page page--full">
           <header className="page__header">
             <h1 className="page-title">{t("newAgent.title")}</h1>
           </header>
-          <EmptyState icon="agent" actions={<AskAdminButton ask={{ what: "create_agents" }} variant="primary" />}>
+          <EmptyState
+            size="page"
+            icon="agent"
+            actions={<AskAdminButton ask={{ what: "create_agents" }} variant="primary" />}
+          >
             {t(keeperKey(org, keeper, "newAgent.adminsOnly"), { org: org.name, keeper })}
           </EmptyState>
         </div>
@@ -432,9 +440,9 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
     setLevels((prev) => {
       const missing = connectedList.filter((i) => prev[i.id] === undefined);
       if (missing.length === 0) return prev;
-      return { ...prev, ...presetLevels(role ?? "custom", missing, personal) };
+      return { ...prev, ...presetLevels(role ?? "custom", missing) };
     });
-  }, [connectedList, role, managesAgents, personal]);
+  }, [connectedList, role, managesAgents]);
 
   // Before a sign-in on another site may reload the app.
   const keepForReturn = () => {
@@ -501,23 +509,44 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
   const connectHere = () => {
     if (!connect) return;
     setOptionsBefore(ownerId === me.user.id ? new Set(brainOptions.map((o) => o.value)) : null);
-    connect.open(ownerId === me.user.id ? { forNewAgent: true } : { intent: "api_key", overDraft: true });
+    connect.open({
+      forNewAgent: true,
+      onAdded: addedHere,
+      ...(ownerId === me.user.id ? {} : { start: "key" as const }),
+    });
+  };
+  // A key saved there, or OpenCode's free models, is what the agent thinks with, at once; a plan account once its
+  // computer lists it.
+  const addedHere = (ai: AiChoice) => {
+    if (ai.account || (ai.brain !== "model" && !ai.machineId)) return;
+    setOptionsBefore(null);
+    setAiPicked(true);
+    setConnectPlan(null);
+    setPlan(ai.brain !== "model" && ai.machineId ? { kind: ai.brain, machineId: ai.machineId, model: AUTO } : null);
+    setModel(ai.model ?? AUTO);
+    if (ai.brain === "model") setKey(ai.key ?? DEFAULT_KEY);
   };
   const connectedHere = optionsBefore ? newPlanAccountOption(brainOptions, optionsBefore) : undefined;
   // A plan account of mine that can think for it (one connected in place from the model step, or before I had any
-  // agent), with nothing else to think with or no last setup to start from: the agent thinks with it. A default, not
-  // a pick: another owner drops it.
+  // agent), else a computer of mine whose Claude Code or Codex is signed in on its own, with nothing else to think
+  // with or no last setup to start from: the agent thinks with it. A default, not a pick: another owner drops it.
   const ownPlan =
     connectedHere ??
     (connectAfter || (!aiPicked && plan === null && connectPlan === null && startOf(me.user.id) === null)
-      ? planAccountOption(brainOptions)
+      ? (planAccountOption(brainOptions) ??
+        (owner === me.user.id ? ownSignInOption(brainOptions, aiAccounts.data?.computers) : undefined))
       : undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once an account shows up, after what it starts with
   useEffect(() => {
     const p = ownPlan?.pick;
-    if (!startsReady || !started.current || !p || !("accountId" in p) || !p.accountId) return;
+    if (!startsReady || !started.current || !p || p.kind === "model" || p.kind === "connect") return;
     setModel(AUTO);
-    setPlan({ kind: p.kind, machineId: p.machineId, accountId: p.accountId, label: p.account, model: AUTO });
+    setPlan({
+      kind: p.kind,
+      machineId: p.machineId,
+      ...(p.accountId ? { accountId: p.accountId, label: p.account } : {}),
+      model: AUTO,
+    });
   }, [ownPlan?.value, startsReady]);
   const check: DraftCheck = {
     role,
@@ -601,11 +630,13 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
   const keyLabel = keys.find((k) => k.value === key)?.label ?? t("newAgent.defaultKey");
   const granted = connectedList.filter((i) => (levels[i.id] ?? "none") !== "none");
   const grantedMail = mailboxes.filter((a) => (mailLevels[a.id] ?? "none") !== "none");
-  const mailAsks = MAIL_ACTIONS.approval.map((a) => t(`mail.action.${a}.name`));
+  // A new agent follows the workspace's approvals level: at "never" nothing it may do asks first.
+  const asking = sensitiveAsks(settings.data?.approvalsLevel);
+  const mailAsks = asking ? MAIL_ACTIONS.approval.map((a) => t(`mail.action.${a}.name`)) : [];
   const skills = (library.data ?? []).filter((s) => skillIds?.has(s.id));
   const joined = myChannels.filter((c) => channelIds.has(c.id));
   const asksOf = (item: ConnectedItem) =>
-    (item.def?.scopes ?? []).filter((s) => s.sensitive).map((s) => scopeText(t, s).label);
+    asking ? (item.def?.scopes ?? []).filter((s) => s.sensitive).map((s) => scopeText(t, s).label) : [];
 
   const scrollTop = () => {
     try {
@@ -706,11 +737,11 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
       ))
         ? joined
         : [];
-    // New agents start with the built-in defaults; the chosen connector levels go on top, in one
-    // write that reads the agent's grants first (nothing written afterwards replaces them).
+    // New agents start with the built-in defaults and every connected app (`createAgent`); the levels chosen here go
+    // on top, "none" too, in one write that reads the agent's grants first (nothing written afterwards replaces them).
     const chosen = Object.fromEntries(
       connectedList
-        .filter((item) => (levels[item.id] ?? "none") !== "none")
+        .filter((item) => levels[item.id] !== undefined)
         .map((item) => [`connector:${item.id}`, levels[item.id] as Level]),
     );
     if (Object.keys(chosen).length > 0) await savePart(failures, () => saveLevels(api, org.id, agent.id, chosen));
@@ -744,8 +775,8 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
     scrollTop();
     // On a billing hold nothing connects before the plan.
     if (held) return;
-    if (plan && signIn) connect?.open({ agentId: agent.id, plan: planOfKind(plan.kind) });
-    if (connectPlan) connect?.open({ agentId: agent.id, plan: connectPlan });
+    if (plan && signIn) connect?.open({ agentId: agent.id, start: planOfKind(plan.kind) });
+    if (connectPlan) connect?.open({ agentId: agent.id, start: connectPlan });
     if (connectAfter) connect?.open({ agentId: agent.id, agentIds: [agent.id] });
   };
   const next = () => {
@@ -785,7 +816,7 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
     setHandleTouched(false);
     setLook(BLANK_LOOK);
     setInstructions("");
-    setLevels(presetLevels("custom", connectedList, personal));
+    setLevels(presetLevels("custom", connectedList));
     setSkillIds(library.data ? new Set(library.data.filter((s) => s.defaultForNewAgents).map((s) => s.id)) : null);
     setChannelIds(new Set(asked));
     setOwner(me.user.id);
@@ -849,7 +880,7 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
     setHandleTouched(false);
     setLook({ ...preset.look });
     setInstructions(t(`newAgent.roles.${id}.instructions`));
-    if (managesAgents) setLevels(presetLevels(id, connectedList, personal));
+    if (managesAgents) setLevels(presetLevels(id, connectedList));
     setChannelIds(new Set([...asked, ...presetChannels(id, myChannels)]));
     startWith(startOf(ownerId));
     setAiPicked(false);
@@ -871,7 +902,7 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
     setHandleTouched(false);
     setLook({ ...s.look });
     setInstructions(t(`teamTemplates.agents.${s.id}.line`));
-    if (managesAgents) setLevels(presetLevels("custom", connectedList, personal));
+    if (managesAgents) setLevels(presetLevels("custom", connectedList));
     setChannelIds(new Set(asked));
     startWith(startOf(ownerId));
     setAiPicked(false);
@@ -983,18 +1014,18 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
           </>
         );
       }
-      const roleHead = (tile: ReactNode, title: string, sub: string) => (
+      const roleHead = (tile: ReactNode, title: string, sub?: string) => (
         <span className="newag__role-head">
           {tile}
           <span className="newag__role-name">
             <b>{title}</b>
-            <span>{sub}</span>
+            {sub && <span>{sub}</span>}
           </span>
         </span>
       );
       return (
         <>
-          {head(t("newAgent.steps.role.title"), t("newAgent.steps.role.lead"))}
+          {head(t("newAgent.steps.role.title"))}
           {/* biome-ignore lint/a11y/useSemanticElements: pressable cards, not a native fieldset */}
           <div className="newag__role-groups" role="group" aria-label={t("newAgent.steps.role.name")}>
             <div className="newag__scratch">
@@ -1066,7 +1097,9 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
                       {/* Its name on top and what it does under it, as an agent shows everywhere: a role in a
                           sentence ("Agenda e lembretes") is too long for the cards' big title. */}
                       {roleHead(
-                        <AgentAvatar name={s.name} appearance={s.look} size="lg" className="newag__role-agent" />,
+                        <span className="newag__role-face">
+                          <AgentAvatar name={s.name} appearance={s.look} size="fill" className="newag__role-agent" />
+                        </span>,
                         s.name,
                         t(`teamTemplates.agents.${s.id}.role`),
                       )}
@@ -1087,12 +1120,6 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
                 <div className="newag__roles">
                   {group.roles.map((id) => {
                     const preset = ROLE_PRESETS[id];
-                    const kit = managesAgents
-                      ? connectedList.filter((i) => i.def && (preset.levels[i.def.id] ?? "none") !== "none")
-                      : [];
-                    const room = presetChannels(id, myChannels)
-                      .map((cid) => myChannels.find((c) => c.id === cid)?.name)
-                      .filter(Boolean)[0];
                     return (
                       <button
                         key={id}
@@ -1105,27 +1132,17 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
                           <Icon name="check" size={14} />
                         </span>
                         {roleHead(
-                          <AgentAvatar
-                            name={t(`newAgent.roles.${id}.agent`)}
-                            appearance={preset.look}
-                            size="lg"
-                            className="newag__role-agent"
-                          />,
+                          <span className="newag__role-face">
+                            <AgentAvatar
+                              name={t(`newAgent.roles.${id}.agent`)}
+                              appearance={preset.look}
+                              size="fill"
+                              className="newag__role-agent"
+                            />
+                          </span>,
                           t(`newAgent.roles.${id}.name`),
-                          t("newAgent.startsAs", { name: t(`newAgent.roles.${id}.agent`) }),
                         )}
                         <span className="newag__role-desc">{t(`newAgent.roles.${id}.desc`)}</span>
-                        {(kit.length > 0 || room) && (
-                          <span className="newag__chips">
-                            {kit.slice(0, 3).map((i) => (
-                              <span key={i.id} className="ac-chip">
-                                <ConnectorIcon def={i.def} image={i.image} label={itemName(t, i)} />
-                                {itemName(t, i)}
-                              </span>
-                            ))}
-                            {room && chip("channel", room)}
-                          </span>
-                        )}
                       </button>
                     );
                   })}
@@ -1139,7 +1156,7 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
     },
     identity: () => (
       <>
-        {head(t("newAgent.steps.identity.title"), t(modeKey(org, "newAgent.steps.identity.lead")))}
+        {head(t("newAgent.steps.identity.title"))}
         <Card as="div" className="newag__card">
           <div className="newag__grid2">
             <Field
@@ -1148,7 +1165,6 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
               error={errorOf("name") ? errorText(errorOf("name") as DraftError) : undefined}
             >
               <Input
-                className="newag__big"
                 value={name}
                 maxLength={32}
                 autoComplete="off"
@@ -1167,7 +1183,6 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
               }}
             >
               <AffixInput
-                className="newag__big"
                 prefix="@"
                 value={handle}
                 maxLength={32}
@@ -1276,12 +1291,7 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
     },
     tools: () => (
       <>
-        {head(
-          t("newAgent.steps.tools.title"),
-          managesAgents
-            ? t("newAgent.steps.tools.lead", { ...g, org: org.name })
-            : t("newAgent.steps.tools.leadNoAccess", g),
-        )}
+        {head(t("newAgent.steps.tools.title"), managesAgents ? undefined : t("newAgent.steps.tools.leadNoAccess", g))}
         <Card as="div" className="newag__card">
           {connectedList.length + mailboxes.length > 0 ? (
             <>
@@ -1304,7 +1314,7 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
                       }
                       onValueChange={(l) => {
                         if (l === "none") {
-                          setLevels(presetLevels("custom", connectedList, personal));
+                          setLevels(Object.fromEntries(connectedList.map((i) => [i.id, "none" as Level])));
                           setMailLevels({});
                         } else if (l === "read") {
                           setLevels(Object.fromEntries(connectedList.map((i) => [i.id, "read" as Level])));
@@ -1369,17 +1379,10 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
           {managesAgents && (
             <button type="button" className="newag__addrow ac-iconline" onClick={() => setPicking(true)}>
               <Icon name="plug" />
-              {t("newAgent.connectOther")}
+              {t("connectors.add")}
             </button>
           )}
         </Card>
-        <p className="newag__note ac-iconline">
-          <Icon name="shield" size={16} />
-          <span>
-            <b>{t("newAgent.approvalsNote")}</b>{" "}
-            {ownerLabel ? t("newAgent.approverOwner", { name: ownerLabel }) : t("newAgent.approverAdmins")}
-          </span>
-        </p>
         {/* Who manages agents installs one from here, so the section shows for them with an empty library too. */}
         {(managesAgents || (library.data ?? []).length > 0) && (
           <section className="newag__section" aria-labelledby="ag-skills">
@@ -1413,7 +1416,7 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
     ),
     where: () => (
       <>
-        {head(t("newAgent.steps.where.title"), t(modeKey(org, "newAgent.steps.where.lead"), g))}
+        {head(t("newAgent.steps.where.title"))}
         <div className="newag__sect newag__sect--first">
           <div className="ac-hintline">
             <h2>
@@ -1500,7 +1503,7 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
     model: () => {
       return (
         <>
-          {head(t("newAgent.steps.model.title"), t("newAgent.steps.model.lead"))}
+          {head(t("newAgent.steps.model.title"))}
           {startLine && <SettingNote icon="repeat">{t("newAgent.lastSetup", { setup: startLine })}</SettingNote>}
           {onStart && start?.autonomy && (
             <SettingRow
@@ -1750,28 +1753,6 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
     !importing &&
     ((role !== null && role !== "custom") || Boolean(roleText.trim() || name.trim() || instructions.trim()));
   const footErrors = errors.map(errorText);
-  const hint: Record<NewAgentStep, ReactNode> = {
-    role: role
-      ? role === "custom"
-        ? t("newAgent.roles.custom.name")
-        : t("newAgent.startsAs", { name: t(`newAgent.roles.${role}.agent`) })
-      : t("newAgent.hints.role"),
-    identity: handle ? t("newAgent.hints.identity", { handle }) : "",
-    instructions: (
-      <>
-        <Kbd>{modKey()}</Kbd>
-        <Kbd>↵</Kbd>
-        {t("newAgent.hints.instructions")}
-      </>
-    ),
-    tools:
-      granted.length + grantedMail.length
-        ? t("newAgent.hints.tools", { count: granted.length + grantedMail.length })
-        : t("newAgent.hints.noTools"),
-    where: joined.length ? t("newAgent.hints.where", { count: joined.length }) : t("newAgent.noChannelsYet"),
-    model: modelLabel,
-    review: t("newAgent.hints.review"),
-  };
 
   return (
     <div className="onb newag" ref={root}>
@@ -1784,16 +1765,13 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
             </div>
           </Locked>
           <div className="newag__foot">
-            <span className="newag__hint" data-bad={footErrors.length > 0 || undefined}>
-              {importing ? null : footErrors.length > 0 ? (
-                <>
-                  <Icon name="info" size={14} />
-                  {footErrors[0]}
-                </>
-              ) : (
-                hint[step]
-              )}
-            </span>
+            {/* The foot says something only when the step can't go on. */}
+            {!importing && footErrors.length > 0 && (
+              <span className="newag__hint" data-bad>
+                <Icon name="info" size={14} />
+                {footErrors[0]}
+              </span>
+            )}
             {index > 0 || importing ? (
               <Button variant="ghost" size="lg" icon="chevronLeft" disabled={create.isPending} onClick={back}>
                 {t("common.back")}
@@ -1807,7 +1785,7 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
               <Button
                 variant="primary"
                 size="lg"
-                kbd={["↵"]}
+                kbd={step === "instructions" ? [modKey(), "↵"] : ["↵"]}
                 loading={create.isPending}
                 aria-disabled={footErrors.length > 0 || undefined}
                 onClick={next}
@@ -1826,17 +1804,14 @@ function NewAgentFlow({ channelId = null }: { channelId?: string | null }) {
               <div className="newag__pv-cover" ref={preview}>
                 <AgentPreviewSky
                   color={look.color as AgentColor}
-                  clear={() => [...(preview.current?.querySelectorAll(".newag__pv-state, .newag__pv-agent") ?? [])]}
+                  clear={() => [...(preview.current?.querySelectorAll(".newag__pv-agent") ?? [])]}
                 />
-                <span className="newag__pv-state">
-                  <Icon name="edit" size={14} />
-                  {t("newAgent.preview.draft")}
-                </span>
                 <AgentAvatar
                   name={previewName}
                   appearance={look}
                   size="xl"
                   className="newag__pv-agent"
+                  ground={agentLightGround(look.color as AgentColor)}
                   state={mood.typing ? "writing" : undefined}
                   expression={mood.face}
                 />
@@ -2073,45 +2048,55 @@ function CreatedMoment({
     t,
   );
   return (
-    <section className="newag__born" aria-labelledby="ag-born">
-      <AgentBornSky
-        color={created.look.color}
-        at={phone ? [0.5, 0.26] : [0.8, 0.45]}
-        calm={() => [text.current]}
-        clear={() => [born.current]}
-      />
-      <span className="newag__born-agent" ref={born}>
-        <AgentAvatar name={agent.name} appearance={created.look} size="xl" expression={face} />
-      </span>
-      <div className="newag__born-text" ref={text}>
-        <p className="onb__eyebrow onb__eyebrow--sky">{t(modeKey(org, "newAgent.newOnTeam"))}</p>
-        <h1 id="ag-born" className="newag__born-title" ref={heading} tabIndex={-1}>
-          {t(modeKey(org, "newAgent.createdTitle"), { name: agent.name })}
-        </h1>
-        <p className="newag__born-lead">
-          {channels.length > 0
-            ? t("newAgent.createdText", { channels: names, handle: agent.handle })
-            : t(modeKey(org, "newAgent.createdTextNoChannels"), { name: agent.name, handle: agent.handle })}
-        </p>
-        <div className="newag__born-actions">
-          {first && (
-            <Button asChild variant="primary" className="newag__on-sky">
-              <Link to="/org/$orgId/c/$channelId" params={{ orgId: org.id, channelId: first.id }}>
-                {t("newAgent.goTo", { channel: first.name })}
-                <Icon name="arrowRight" size={16} />
+    <>
+      <section className="newag__born" aria-labelledby="ag-born">
+        <AgentBornSky
+          color={created.look.color}
+          at={phone ? [0.5, 0.26] : [0.8, 0.45]}
+          calm={() => [text.current]}
+          clear={() => [born.current]}
+        />
+        <span className="newag__born-agent" ref={born}>
+          <AgentAvatar
+            name={agent.name}
+            appearance={created.look}
+            size="xl"
+            ground={agentLightGround(created.look.color)}
+            expression={face}
+          />
+        </span>
+        <div className="newag__born-text" ref={text}>
+          <p className="onb__eyebrow onb__eyebrow--sky">{t(modeKey(org, "newAgent.newOnTeam"))}</p>
+          <h1 id="ag-born" className="newag__born-title" ref={heading} tabIndex={-1}>
+            {t(modeKey(org, "newAgent.createdTitle"), { name: agent.name })}
+          </h1>
+          <p className="newag__born-lead">
+            {channels.length > 0
+              ? t("newAgent.createdText", { channels: names, handle: agent.handle })
+              : t(modeKey(org, "newAgent.createdTextNoChannels"), { name: agent.name, handle: agent.handle })}
+          </p>
+          <div className="newag__born-actions">
+            {first && (
+              <Button asChild variant="primary" className="newag__on-sky">
+                <Link to="/org/$orgId/c/$channelId" params={{ orgId: org.id, channelId: first.id }}>
+                  {t("newAgent.goTo", { channel: first.name })}
+                  <Icon name="arrowRight" size={16} />
+                </Link>
+              </Button>
+            )}
+            <Button asChild variant={first ? "default" : "primary"} className="newag__on-sky">
+              <Link to="/org/$orgId/agents/$agentId" params={{ orgId: org.id, agentId: agent.id }}>
+                {t("newAgent.openProfile")}
               </Link>
             </Button>
-          )}
-          <Button asChild variant={first ? "default" : "primary"} className="newag__on-sky">
-            <Link to="/org/$orgId/agents/$agentId" params={{ orgId: org.id, agentId: agent.id }}>
-              {t("newAgent.openProfile")}
-            </Link>
-          </Button>
-          <Button icon="plus" className="newag__on-sky" onClick={onAgain}>
-            {t("newAgent.createAnother")}
-          </Button>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+      {/* Making one more is a link under the sky, not a third button on it: on the page its contrast holds, whatever
+          the agent's colour. */}
+      <Button variant="link" className="newag__born-again" onClick={onAgain}>
+        {t("newAgent.createAnother")}
+      </Button>
+    </>
   );
 }

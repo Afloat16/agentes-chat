@@ -97,6 +97,18 @@ export const movesByKeys = () => byKeys;
  */
 export const onScreenNow = (entries: readonly { isIntersecting: boolean }[]) => entries.at(-1)?.isIntersecting;
 
+/**
+ * The element that scrolls what `el` is in (the work area, a conversation, else the document). `fits`: one whose content
+ * still fits counts too, for who keeps the answer while the content grows.
+ */
+export function scrollerOf(el: Element | null, fits = false): HTMLElement | null {
+  for (let p = el?.parentElement; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY;
+    if ((o === "auto" || o === "scroll") && (fits || p.scrollHeight > p.clientHeight)) return p;
+  }
+  return (document.scrollingElement as HTMLElement | null) ?? null;
+}
+
 /** The last control in `root` that Tab reaches, counted as Radix's focus scope does: tab index 0 or more, enabled, shown. */
 export const lastTabbable = (root: Element) =>
   [...root.querySelectorAll<HTMLElement>("*")]
@@ -152,8 +164,12 @@ export const mayTakeFocus = () => {
 
 /** Focus a text box with the caret after its text, the page left where it is (a jump to a message stays put). */
 export const focusAtEnd = (box: HTMLTextAreaElement | HTMLInputElement) => {
-  box.focus({ preventScroll: true });
-  box.setSelectionRange(box.value.length, box.value.length);
+  if (document.activeElement !== box) box.focus({ preventScroll: true });
+  // An empty field already has its caret at the end. Reading scrollHeight after focus forces
+  // WebKit to lay out the newly visible conversation again.
+  const end = box.value.length;
+  if (!end) return;
+  box.setSelectionRange(end, end);
   // A draft taller than the box: its end in view, where the caret is (not every browser scrolls to it).
   box.scrollTop = box.scrollHeight;
 };

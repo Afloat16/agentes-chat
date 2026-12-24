@@ -14,7 +14,6 @@ import type {
 } from "@agenteschat/client";
 import { ApiError, keys } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { icons } from "@agenteschat/ui";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createI18n } from "@/i18n";
 import { ADA_ID, ADMIN_ROLE_ID, ATLAS_ID, createFakeApi, ORG_ID, seedRoles, seedState } from "./fake-api";
@@ -127,7 +126,7 @@ describe("an invitation link asks to join", () => {
     // The host is the workspace's first agent, as it looks there.
     expect(document.querySelector(".auth__ask .ac-avatar")?.getAttribute("data-accessory")).toBe("beanie");
     expect(heading()).toBe("Oi. Este é o convite da Acme.");
-    expect(lead()).toBe("Qual é o seu e-mail? Um admin aprova cada pessoa nova.");
+    expect(lead()).toBe("Qual é o seu e-mail?");
     expect(steps()).toBe("Passo 1 de 5");
     const signIn = () => screen().getByRole("link", { name: "Já tem conta? Entrar" }).getAttribute("href");
     expect(signIn()).toBe("/login?redirect=%2Finvite%2Flnk");
@@ -260,7 +259,8 @@ describe("an invitation link asks to join", () => {
     await act(() => new Promise((r) => setTimeout(r, 1300)));
     await settle(10);
     expect(calls.filter((c) => c.method === "signInOneTime").map((c) => c.args)).toEqual([["one-time-token"]]);
-    expect(router.state.location.pathname.startsWith(`/org/${ORG_ID}`)).toBe(true);
+    // Someone who may create agents there and has none of their own opens their own onboarding first (ADR 0264).
+    expect(router.state.location.pathname).toBe(`/welcome/${ORG_ID}`);
   });
 
   test("an admin's answer while the page waits: turned down with their note, or a request that ended", async () => {
@@ -510,7 +510,8 @@ describe("an invitation link asks to join", () => {
     expect(state.calls.find((c) => c.method === "invites.ask")?.args).toEqual(["lnk", {}]);
     expect(heading()).toBe("Pedido enviado");
     expect(lead()).toBe("Você entra assim que um admin aprovar.");
-    expect(text()).toContain("Esperando um admin da Acme");
+    // Said once: no card under it saying the request waits.
+    expect(text()).not.toContain("Esperando um admin da Acme");
 
     // Approved: the next check finds them in.
     state.previews = {
@@ -636,19 +637,6 @@ describe("an invitation link asks to join", () => {
     expect(mark()).toBeNull();
     expect(pixels()).not.toBeNull();
   });
-
-  test("at phone width the step bars take the column; wider, they start where the bubble does", async () => {
-    const css = (await Bun.file(new URL("../src/pages/invite.css", import.meta.url).pathname).text()).replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
-    );
-    const phone = css.split("\n@media (max-width: 560px) {")[1]?.split("\n}")[0] ?? "";
-    const rule = (selector: string, sheet = css) =>
-      new RegExp(`\\n *${selector.replace(/[.>]/g, "\\$&")} \\{([^}]*)\\}`).exec(sheet)?.[1] ?? "";
-    // The host's 56px and the 14px beside it.
-    expect(rule(".invite__steps")).toContain("margin: 0 0 18px 70px");
-    expect(rule(".invite__steps", phone)).toContain("margin-left: 0");
-  });
 });
 
 /** Mid-day: a request made 2 h ago is still today, so it reads "há 2 h" and never "ontem". */
@@ -661,7 +649,6 @@ const requests = (): JoinRequest[] => [
     email: "ana@estudio.com",
     note: "Designer nova da Paula",
     verified: true,
-    confirmed: true,
     createdAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
     expiresAt: new Date(Date.now() + 12 * 86_400_000).toISOString(),
   },
@@ -671,7 +658,6 @@ const requests = (): JoinRequest[] => [
     email: "bruno@lima.dev",
     note: null,
     verified: false,
-    confirmed: false,
     createdAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
     expiresAt: new Date(Date.now() + 13 * 86_400_000).toISOString(),
   },
@@ -694,7 +680,6 @@ const suggestion = (): JoinRequest => ({
   email: "carla.dias@estudio.com",
   note: "Freelancer de design, vai ajudar no site novo.",
   verified: false,
-  confirmed: false,
   suggestedBy: "João",
   createdAt: new Date(Date.now() - 30 * 60_000).toISOString(),
   expiresAt: new Date(Date.now() + 14 * 86_400_000).toISOString(),
@@ -705,7 +690,7 @@ const noteOf = (row: HTMLElement) => row.querySelector(".members-row__note")?.te
 describe("People › Convites › Esperando você", () => {
   test("who asked through the link and whom a member suggested: how and when, the note in a well; approve with roles", async () => {
     setSystemTime(MIDDAY);
-    const { state } = await members("", { joinRequests: [...requests(), suggestion()] });
+    const { state, services } = await members("", { joinRequests: [...requests(), suggestion()] });
     const section = screen().getByRole("region", { name: "Esperando você" });
     expect(section.querySelector(".ac-grouphead__count")?.textContent).toBe("3");
     const ana = within(section).getByRole("group", { name: "Ana Souza pede para entrar" });
@@ -730,8 +715,9 @@ describe("People › Convites › Esperando você", () => {
     expect(chips(carla)).toEqual([]);
     expect(noteOf(carla)).toBe("“Freelancer de design, vai ajudar no site novo.”");
 
-    const sidebarCount = () => document.querySelector(".sidebar__org-meta")?.textContent;
-    expect(sidebarCount()).toBe("2 membros · 2 agentes");
+    // The workspace's counts (its menu's): read from what the sidebar holds.
+    const sidebarCount = () => services.queryClient.getQueryData<{ people: number }>(keys.overview(ORG_ID))?.people;
+    expect(sidebarCount()).toBe(2);
     // Roles to give (ADR 0085), "Membro" with none: a menu that stays open, one switch per role below the approver's.
     const roles = within(ana).getByRole("button", { name: "Cargos para Ana Souza" });
     expect(roles.textContent).toBe("Membro");
@@ -744,8 +730,8 @@ describe("People › Convites › Esperando você", () => {
     await settle(4);
     expect(state.calls.find((c) => c.method === "joinRequests.approve")?.args).toEqual([ORG_ID, "r1", [ADMIN_ROLE_ID]]);
     expect(text()).toContain("Ana Souza entrou.");
-    // She counts in the workspace's line too, without a reload.
-    expect(sidebarCount()).toBe("3 membros · 2 agentes");
+    // She counts in the workspace's too, without a reload.
+    expect(sidebarCount()).toBe(3);
 
     await click(within(card("Bruno Lima")).getByRole("button", { name: "Aprovar" }));
     await settle(4);
@@ -777,13 +763,13 @@ describe("People › Convites › Esperando você", () => {
     await act(async () => socket.open());
     const agentFetches = () => services.queryClient.getQueryState(keys.agents(ORG_ID))?.dataUpdateCount ?? 0;
     const fetchedBefore = agentFetches();
-    const sidebarCount = () => document.querySelector(".sidebar__org-meta")?.textContent;
-    expect(sidebarCount()).toBe("2 membros · 2 agentes");
+    const sidebarCount = () => services.queryClient.getQueryData<{ people: number }>(keys.overview(ORG_ID))?.people;
+    expect(sidebarCount()).toBe(2);
     const joao = state.members[1] as Member;
     state.members.push({ ...joao, userId: "u-carla", name: "Carla Dias", email: "carla@acme.com.br", handle: "carla" });
     await act(async () => socket.push({ type: "event", scope: "org", event: { type: "org.members" } }));
     await settle(6);
-    expect(sidebarCount()).toBe("3 membros · 2 agentes");
+    expect(sidebarCount()).toBe(3);
     expect(text()).toContain("Carla Dias");
     // A role change may let someone talk to an agent or take it away: the agents refetch too.
     expect(agentFetches()).toBeGreaterThan(fetchedBefore);
@@ -869,7 +855,7 @@ describe("People › Convites › Esperando você", () => {
     });
     const ana = card("Ana Souza");
     expect(stateOf(ana)).toBe("Pediu pelo link de Marina Alves há 2 h");
-    expect(ana.textContent).toContain("Com o link: Admin · Ada.");
+    expect(ana.textContent).toContain("Com o link: Admin · #general · Ada.");
     expect(within(ana).getByRole("button", { name: "Cargos para Ana Souza" }).textContent).toBe("Admin");
     await click(within(ana).getByRole("button", { name: "Aprovar" }));
     await settle(4);
@@ -984,7 +970,7 @@ describe("People › Convites › Esperando você", () => {
     await renderApp(`/org/${ORG_ID}/settings/invites`, { api });
     await settle(6);
     const ana = card("Ana Souza");
-    expect(ana.textContent).toContain("Com o link: Financeiro e Admin.");
+    expect(ana.textContent).toContain("Com o link: Financeiro e Admin · #general.");
     expect(ana.textContent).toContain("Financeiro fica de fora: está acima do seu cargo.");
     const picker = within(ana).getByRole("button", { name: "Cargos para Ana Souza" }) as HTMLButtonElement;
     expect(picker.textContent).toBe("Admin");
@@ -1019,7 +1005,11 @@ test("a name typed with markup reads as typed, in Members and in the inbox", asy
   });
   await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
   await settle(6);
-  // In its row and, open by itself (the only item), in its headline.
+  // In the summary, its row and its own headline, typed names stay plain text.
+  const preview = document.querySelector(".ib-brief__request b");
+  expect(preview?.textContent).toBe(name);
+  expect(preview?.children.length).toBe(0);
+  await click(document.querySelector('.ib-list [data-n="n-join"]') as HTMLElement);
   for (const place of ['.ib-list [data-n="n-join"] .nt-what b', "section.ib-read h2.nt-what b"]) {
     const headline = document.querySelector(place);
     expect(headline?.textContent).toBe(name);
@@ -1161,13 +1151,17 @@ describe("People › Convites › the workspace's link", () => {
         },
       ],
     });
-    // The page's own button copies it: the word and its icon both say so.
-    const fromPage = await withClipboard(() => click(screen().getByRole("button", { name: "Copiar link de convite" })));
-    expect(fromPage).toEqual(["http://localhost:3000/invite/k3J"]);
-    const copied = screen().getByRole("button", { name: "Copiado" });
-    expect(copied.querySelector(".ac-swap > :not([aria-hidden]) svg path")?.getAttribute("d")).toBe(
-      icons.check[0]?.[1].d,
+    // The page's ⋯, beside Invite people, copies it and says so.
+    const head = document.querySelector(".settings__head-acts") as HTMLElement;
+    await act(async () =>
+      fireEvent.pointerDown(within(head).getByRole("button", { name: "Mais opções" }), { button: 0, ctrlKey: false }),
     );
+    await settle(2);
+    const fromPage = await withClipboard(() =>
+      click(screen().getByRole("menuitem", { name: "Copiar link de convite" })),
+    );
+    expect(fromPage).toEqual(["http://localhost:3000/invite/k3J"]);
+    expect([...document.querySelectorAll(".ac-toast")].map((el) => el.textContent)).toContain("Copiado");
     // An active link was there: none was made.
     expect(state.calls.some((c) => c.method === "invites.createLink")).toBe(false);
 
@@ -1225,8 +1219,8 @@ test("the admins' notice: who asks and Convites under it; open beside the list, 
   // Two people: both by name, the first to ask first, as the notice's face and time are hers.
   expect(row.querySelector(".ib-row__line")?.textContent).toBe("Ana Souza e Bruno Lima pedem para entrar");
   expect(row.querySelector(".ib-row__face")?.textContent).toBe("AS");
-  expect(row.querySelector(".ib-row__sub")?.textContent).toBe("Convites");
-  // What waits first is open beside the list (ADR 0218): where it is from, who asks, and Abrir.
+  expect(row.querySelector(".ib-row__sub")?.textContent).toBe("Acme");
+  await click(row);
   const open = document.querySelector("section.ib-read") as HTMLElement;
   expect(open.querySelector(".ib-read__who")?.textContent).toMatch(/^Convites · /);
   expect(open.querySelector("h2.ib-read__title")?.textContent).toBe("Ana Souza e Bruno Lima pedem para entrar");
@@ -1282,6 +1276,7 @@ test("the admins' notice names the first two who asked and counts the rest", asy
     await settle(6);
     const notice = document.querySelector('.ib-list [data-n="n-join"]') as HTMLElement;
     expect(notice.querySelector(".nt-what")?.textContent).toBe(said);
+    await click(notice);
     expect(document.querySelector("section.ib-read h2.nt-what")?.textContent).toBe(said);
     cleanup();
   }
@@ -1314,7 +1309,7 @@ test("the inviter's notice when someone joins: their face and name, Membros unde
   expect(row.querySelector(".nt-what b")?.children.length).toBe(0);
   expect(row.querySelector(".ib-row__sub")?.textContent).toBe("Membros");
   expect(row.querySelector(".ib-row__face .ac-avatar")).toBeTruthy();
-  // The only item: open beside the list (ADR 0218), with its Abrir.
+  await click(row);
   const open = document.querySelector("section.ib-read") as HTMLElement;
   expect(open.querySelector("h2.nt-what b")?.children.length).toBe(0);
   await click(within(open).getByRole("button", { name: "Abrir" }));

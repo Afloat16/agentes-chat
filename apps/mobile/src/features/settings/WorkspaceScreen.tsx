@@ -13,17 +13,19 @@ import { computerEdition } from "@agenteschat/client/lib/computer";
 import { can } from "@agenteschat/client/lib/permissions";
 import { settingsSectionNameKey } from "@agenteschat/client/lib/personal-view";
 import type { TFunction } from "i18next";
-import { Fragment, type ReactElement } from "react";
+import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/providers/org";
 import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, haptics } from "@/ui";
+import { ROW_TILE } from "@/ui/IconTile";
 import { router } from "@/ui/navigation";
 import { OrgAvatar } from "../shared/OrgAvatar";
 import { useLitPage, useOpenPage } from "../shared/SplitPanes";
 import { usePersonalView } from "./hooks";
 import {
   areaValues,
-  GROUP_LABEL,
+  groupLabel,
+  loneGroup,
   PERSONAL_ICON,
   personalSections,
   SECTION_SHORT,
@@ -93,7 +95,7 @@ function PersonalSettingsList({ others }: { others: number | undefined }) {
             key={s.id}
             icon={PERSONAL_ICON[s.id] ?? s.icon}
             label={t(settingsSectionNameKey(org, s.id))}
-            {...(values[s.id] ? { value: values[s.id] } : {})}
+            {...(values[s.id] ? { value: values[s.id], figure: FIGURE(s.id) } : {})}
             {...lit(s.href)}
             chevron
             onPress={() => open(s.href)}
@@ -117,16 +119,13 @@ function PersonalSettingsList({ others }: { others: number | undefined }) {
 
 /**
  * Sections in the phone's groups, each with its header: the workspace itself by its mark and name, the rest by a
- * neutral tile, a short name and one value. `extra`: rows a group ends with (a
- * personal workspace's delegated approvals under People); a group with none of either draws nothing.
+ * neutral tile, a short name and one value. A group with no rows draws nothing.
  */
 export function SectionGroups({
   areas,
-  extra,
   untitled,
 }: {
   areas: readonly SettingsEntry[];
-  extra?: Partial<Record<SettingsGroup, ReactElement>>;
   /** The group the screen's own title already names (Advanced on the Advanced screen): its rows, no header. */
   untitled?: SettingsGroup;
 }) {
@@ -142,19 +141,21 @@ export function SectionGroups({
     <>
       {SETTINGS_GROUPS.map((group) => {
         const rows = areas.filter((s) => s.group === group);
-        const more = extra?.[group];
-        if (rows.length === 0 && !more) return null;
+        if (rows.length === 0) return null;
+        const title = group === untitled ? null : groupLabel(group);
+        const label = (s: SettingsEntry) => t(SECTION_SHORT[s.id] ?? `settings.section.${s.id}`);
+        const lone = loneGroup(title && t(title), rows.map(label));
         return (
           <Fragment key={group}>
-            {group === untitled ? <Gap /> : <GroupedHeader>{t(GROUP_LABEL[group])}</GroupedHeader>}
+            {title && !lone ? <GroupedHeader>{t(title)}</GroupedHeader> : <Gap />}
             <GroupedList>
               {rows.map((s) =>
                 s.id === "general" ? (
                   <GroupedRow
                     key={s.id}
-                    leading={<OrgAvatar logo={org?.logo} size={36} />}
+                    // The size of the other rows' tiles, so the workspace's mark lines up with them.
+                    leading={<OrgAvatar logo={org?.logo} size={ROW_TILE} />}
                     label={name}
-                    sub={t("mobile.settings.editSub")}
                     {...lit(s.href)}
                     chevron
                     onPress={() => open(s.href)}
@@ -163,15 +164,14 @@ export function SectionGroups({
                   <GroupedRow
                     key={s.id}
                     icon={s.icon}
-                    label={t(SECTION_SHORT[s.id] ?? `settings.section.${s.id}`)}
-                    {...(values[s.id] ? { value: values[s.id] } : {})}
+                    label={label(s)}
+                    {...(values[s.id] ? { value: values[s.id], figure: FIGURE(s.id) } : {})}
                     {...lit(s.href)}
                     chevron
                     onPress={() => open(s.href)}
                   />
                 ),
               )}
-              {more}
             </GroupedList>
           </Fragment>
         );
@@ -241,6 +241,9 @@ export function DeleteWorkspaceRow() {
     </>
   );
 }
+
+/** Every area's value is a figure (a count, a share used) but the computers', which says how many are online. */
+const FIGURE = (id: string) => id !== "computers";
 
 /** Each area's value, as the web's tiles count (`areaValues`): asked only for the areas shown. */
 function useAreaValues(areas: readonly SettingsEntry[]) {

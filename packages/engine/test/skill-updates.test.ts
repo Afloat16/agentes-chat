@@ -4,6 +4,7 @@ import {
   actionsFor,
   addRunStep,
   approveSkillUpdate,
+  ConflictError,
   createFileArtifact,
   createSkillToolSource,
   createToolGateway,
@@ -102,6 +103,27 @@ describe("updating a skill from its link", () => {
     await expect(undoSkillUpdate(deps, f.owner.id, f.org.id, skill.id)).rejects.toMatchObject({
       code: "skill.nothing_to_undo",
     });
+  });
+
+  test("an in-flight fetch cannot recreate a team skill after its author made it personal", async () => {
+    f = await setup();
+    const { gh, deps, skill } = await install(f, { "deploy/SKILL.md": skillMd("# v1") });
+    gh.state.files = { "deploy/SKILL.md": skillMd("# v2") };
+    const fetch = async (url: string) => {
+      if (url.startsWith("https://codeload.github.com/")) {
+        await f.db
+          .update(schema.skills)
+          .set({ ownerUserId: f.owner.id, version: 2, scopeVersion: 2, scopeChangedAt: new Date() })
+          .where(and(eq(schema.skills.orgId, f.org.id), eq(schema.skills.id, skill.id)));
+      }
+      return deps.fetch(url);
+    };
+    await expect(updateSkillFromSource({ ...deps, fetch }, f.owner.id, f.org.id, skill.id)).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    const rows = await f.db.select().from(schema.skills);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ ownerUserId: f.owner.id, body: "# v1", version: 2 });
   });
 
   test("a new or changed script waits for who manages skills; applied as shown, refused once", async () => {
@@ -530,6 +552,18 @@ describe("agents installing and updating skills", () => {
       .from(schema.agentSkills)
       .where(and(eq(schema.agentSkills.orgId, f.org.id), eq(schema.agentSkills.agentId, f.agent.id)));
     expect(on.map((r) => [r.skillId, r.enabled])).toEqual([[skill.id, true]]);
+    // The agent whose card it was hears it, in the run that posted it.
+    const told = async () =>
+      (await f.db.select({ meta: schema.messages.meta }).from(schema.messages)).flatMap((m) =>
+        m.meta.notice ? [m.meta.notice as { kind: string; text: string; refs: Record<string, string> }] : [],
+      );
+    expect(await told()).toMatchObject([
+      {
+        kind: "proposal_result",
+        text: expect.stringMatching(/ installed it: deploy\. On for you now\.$/),
+        refs: { messageId: (await cardsOf(f))[0]?.id, runId: ctx.runId },
+      },
+    ]);
 
     // A member reads the file but doesn't install for the team.
     const member = await addMember(f.db, f.org.id, "member");

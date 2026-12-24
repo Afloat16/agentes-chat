@@ -1,7 +1,15 @@
 import { Image } from "expo-image";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Platform, type ScrollViewInstance, StyleSheet, View } from "react-native";
+import {
+  type AccessibilityActionEvent,
+  ActivityIndicator,
+  Platform,
+  type ScrollViewInstance,
+  StyleSheet,
+  View,
+  type ViewStyle,
+} from "react-native";
 import {
   GestureDetector,
   type PanGesture,
@@ -14,6 +22,7 @@ import {
   useTapGesture,
 } from "react-native-gesture-handler";
 import Animated, {
+  type AnimatedStyle,
   cancelAnimation,
   type SharedValue,
   useAnimatedReaction,
@@ -25,6 +34,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { Button, Icon, type IconName, Text, useReducedMotion } from "@/ui";
+import { pictureDrawn, pictureFade } from "./source";
 import {
   clamp,
   dragWithin,
@@ -49,6 +59,8 @@ export interface ZoomPictureProps {
   screen: Size;
   /** The viewer's pull to close: first in line for a touch, and only offered at 1×. */
   pull: PanGesture;
+  /** Hide just the pixels during the tile's lift. A transparent gesture target can't receive a pull on iOS. */
+  pictureStyle?: AnimatedStyle<ViewStyle>;
   /** Off while the pages slide: a touch then is the pager's. */
   enabled: boolean;
   /** The page in sight: zoomed in, it shows the picture's own pixels; the pages beside it a copy the screen's size. */
@@ -61,6 +73,15 @@ export interface ZoomPictureProps {
   onZoom: (zoomed: boolean) => void;
   /** "Try again" on a picture that couldn't load: its link is read again. */
   onRetry: () => void;
+  /** It didn't draw: true when another source is on its way (a copy on the phone gone: the link), so it waits. */
+  onSourceError?: (() => boolean) | undefined;
+  /** The picture is drawn, at these pixels (the lightbox learns its shape from them when its tile didn't say). */
+  onDrawn?: ((pixels: Size) => void) | undefined;
+  /**
+   * Its tile's picture shows under it while it loads (the server's small copy): no spinner over it (a failure still
+   * says so), and it takes that picture's place at once, with no fade, as the one under it goes once it is drawn.
+   */
+  standIn?: boolean | undefined;
   /**
    * Drawn over the picture, in its box, zooming with it (a file's comments, ADR 0208), once the picture's shape is
    * known; `zoom` is the picture's zoom now, for what keeps the screen's own size.
@@ -82,12 +103,16 @@ export function ZoomPicture({
   cacheKey,
   screen,
   pull,
+  pictureStyle,
   enabled,
   active,
   onTap,
   onLongPress,
   onZoom,
   onRetry,
+  onSourceError,
+  onDrawn,
+  standIn = false,
   overlay,
 }: ZoomPictureProps) {
   const reduced = useReducedMotion();
@@ -112,8 +137,19 @@ export function ZoomPicture({
     setTries((n) => n + 1);
     onRetry();
   };
+  // The spinner only for a picture that keeps it waiting: one on the phone draws before it would flash.
+  const waiting = !pixels && !failed;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!waiting) {
+      setSlow(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlow(true), WAIT_SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
   const picture = fitted(pixels ? pixels.width / pixels.height : null, screen);
-  const max = maxZoom(pixels?.width, screen.width);
+  const max = maxZoom(pixels?.width, picture.width);
   const image = (
     <Image
       key={tries}
@@ -121,17 +157,26 @@ export function ZoomPicture({
       recyclingKey={cacheKey}
       contentFit="contain"
       allowDownscaling={!(active && sharp)}
-      transition={160}
+      // Drawn already (in its message, or before in this run), or over its tile's small copy: there at once, no fade.
+      transition={standIn ? 0 : pictureFade(cacheKey)}
       onLoad={(e) => {
-        if (e.source.width > 0 && e.source.height > 0) setPixels({ width: e.source.width, height: e.source.height });
+        pictureDrawn(cacheKey);
+        if (e.source.width > 0 && e.source.height > 0) {
+          const drawn = { width: e.source.width, height: e.source.height };
+          setPixels(drawn);
+          onDrawn?.(drawn);
+        }
       }}
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (!onSourceError?.()) setFailed(true);
+      }}
       style={StyleSheet.absoluteFill}
       accessible={false}
     />
   );
   const zoom = {
     picture,
+    pictureStyle,
     screen,
     max,
     pull,
@@ -146,13 +191,15 @@ export function ZoomPicture({
   return (
     <View style={screen}>
       {Platform.OS === "ios" ? <SystemZoom {...zoom} /> : <OwnZoom {...zoom} />}
-      {pixels ? null : <PageWait failed={failed} onRetry={retry} />}
+      {pixels || !(failed || (slow && !standIn)) ? null : <PageWait failed={failed} onRetry={retry} />}
     </View>
   );
 }
 
 const WHITE = "#fff";
 const DIM = "rgba(255,255,255,0.6)";
+/** A picture still loading after this long shows the spinner. */
+const WAIT_SHOWN_MS = 350;
 /** A double tap's zoom, in or out, and a pinch springing back inside its limits: settles without overshooting. */
 const ZOOM_SPRING = { dampingRatio: 1, duration: 360 };
 
@@ -165,14 +212,18 @@ export function PageWait({
   failed,
   retrying = false,
   icon = "image",
+  standIn = false,
   onRetry,
 }: {
   failed: boolean;
   retrying?: boolean;
   icon?: IconName;
+  /** Its tile's picture shows under it while the whole one comes: no spinner over it. */
+  standIn?: boolean;
   onRetry: () => void;
 }) {
   const { t } = useTranslation();
+  if (!failed && standIn) return null;
   if (!failed)
     return (
       <View style={[StyleSheet.absoluteFill, styles.center]} pointerEvents="none">
@@ -198,6 +249,7 @@ export function PageWait({
 interface ZoomProps {
   /** The picture's box at 1×, centered on the screen. */
   picture: Size;
+  pictureStyle: ZoomPictureProps["pictureStyle"];
   screen: Size;
   max: number;
   pull: PanGesture;
@@ -211,6 +263,17 @@ interface ZoomProps {
   children: ReactNode;
 }
 
+/** A live picture (a call's shared screen) zoomed in place, with no viewer around it to close or say what it is. */
+interface LiveZoom {
+  /** The shape of the window or screen it shows: another one is seen whole again. */
+  shape: number;
+  /** For a screen reader, which also gets the zoom as actions. */
+  label: string;
+  onPress: (() => void) | undefined;
+}
+/** A screen reader's step in or out. */
+const STEP = 1.5;
+
 /** How long a touch is held before it marks a point (the system's own press and hold). */
 const HOLD_MS = 450;
 const noTap = (_at: PictureTap) => {};
@@ -218,6 +281,7 @@ const noTap = (_at: PictureTap) => {};
 /** iOS: the scroll view zooms, pans and bounces; ours are only the taps and the pull before them. */
 function SystemZoom({
   picture,
+  pictureStyle,
   screen,
   max,
   pull,
@@ -263,6 +327,7 @@ function SystemZoom({
     enabled,
     onDeactivate: (e) => {
       "worklet";
+      if (e.canceled) return;
       scheduleOnRN(onTap, tapOnZoomed({ x: e.x, y: e.y }, picture, screen, scale.value, offset.value));
     },
   });
@@ -280,6 +345,7 @@ function SystemZoom({
     numberOfTaps: 2,
     onDeactivate: (e) => {
       "worklet";
+      if (e.canceled) return;
       // Zoomed: back to the whole picture. Else in at the spot, far enough to fill the screen.
       const rect = zoomed.value
         ? { x: 0, y: 0, width: picture.width, height: picture.height }
@@ -323,10 +389,10 @@ function SystemZoom({
         contentInsetAdjustmentBehavior="never"
         automaticallyAdjustContentInsets={false}
       >
-        <View style={picture}>
+        <Animated.View style={[picture, pictureStyle]}>
           {children}
           {overlay?.(scale)}
-        </View>
+        </Animated.View>
       </Animated.ScrollView>
     </GestureDetector>
   );
@@ -335,9 +401,11 @@ function SystemZoom({
 /**
  * Android: pinch around the fingers, giving a little past the limits and springing back; a zoomed picture dragged
  * with one finger, resisting past the screen's edges, and flung to glide, bouncing off an edge it hits; double tap.
+ * On both systems it also zooms a call's shared screen (`live`).
  */
-function OwnZoom({
+export function OwnZoom({
   picture,
+  pictureStyle,
   screen,
   max,
   pull,
@@ -347,8 +415,10 @@ function OwnZoom({
   onLongPress,
   onZoom,
   overlay,
+  live,
   children,
-}: ZoomProps) {
+}: ZoomProps & { live?: LiveZoom }) {
+  const { t } = useTranslation();
   const scale = useSharedValue(1);
   const x = useSharedValue(0);
   const y = useSharedValue(0);
@@ -389,6 +459,43 @@ function OwnZoom({
     scale.value = withSpring(to.scale, ZOOM_SPRING);
     x.value = withSpring(to.x, ZOOM_SPRING);
     y.value = withSpring(to.y, ZOOM_SPRING);
+  };
+  // A box of another size (the call's captions opened) keeps the same spot in its middle; another picture is seen whole.
+  const width = useRef(picture.width);
+  useEffect(() => {
+    const grown = width.current > 0 ? picture.width / width.current : 1;
+    width.current = picture.width;
+    if (!live || grown === 1) return;
+    x.value *= grown;
+    y.value *= grown;
+  }, [live, picture.width, x, y]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when it is a picture of something else
+  useEffect(() => {
+    stop();
+    scale.value = 1;
+    x.value = 0;
+    y.value = 0;
+  }, [live?.shape]);
+  // A screen reader's way to the same, around the middle.
+  const zoomBy = (by: number | null) => {
+    const at = { scale: scale.value * (by ?? 1), x: x.value * (by ?? 1), y: y.value * (by ?? 1) };
+    stop();
+    settle(by === null ? { scale: 1, x: 0, y: 0 } : pinchRest(picture, screen, at, { x: 0, y: 0 }, max));
+  };
+  const spoken = live && {
+    accessible: true,
+    accessibilityRole: live.onPress ? ("button" as const) : ("image" as const),
+    accessibilityLabel: live.label,
+    accessibilityActions: [
+      ...(live.onPress ? [{ name: "activate" }] : []),
+      { name: "zoomIn", label: t("files.zoom.in") },
+      { name: "zoomOut", label: t("files.zoom.out") },
+      { name: "zoomFit", label: t("files.zoom.fit") },
+    ],
+    onAccessibilityAction: ({ nativeEvent: { actionName } }: AccessibilityActionEvent) => {
+      if (actionName === "activate") live.onPress?.();
+      else zoomBy(actionName === "zoomIn" ? STEP : actionName === "zoomOut" ? 1 / STEP : null);
+    },
   };
   // A one-finger fling on one axis: it glides to a stop, carried past an edge it reaches and sprung back to it (a
   // scroll view's bounce); with reduced motion it stays where the finger left it, back inside the edges.
@@ -461,6 +568,7 @@ function OwnZoom({
     enabled,
     onDeactivate: (e) => {
       "worklet";
+      if (e.canceled) return;
       scheduleOnRN(
         onTap,
         tapOnPlaced({ x: e.x, y: e.y }, picture, screen, { scale: scale.value, x: x.value, y: y.value }),
@@ -484,6 +592,7 @@ function OwnZoom({
     numberOfTaps: 2,
     onDeactivate: (e) => {
       "worklet";
+      if (e.canceled) return;
       stop();
       settle(
         scale.value > 1.01
@@ -501,8 +610,8 @@ function OwnZoom({
   }));
   return (
     <GestureDetector gesture={gesture}>
-      <View style={[screen, styles.center]} collapsable={false}>
-        <Animated.View style={[picture, moved]}>
+      <View style={[screen, styles.center]} collapsable={false} {...spoken}>
+        <Animated.View style={[picture, moved, pictureStyle]}>
           {children}
           {overlay?.(scale)}
         </Animated.View>

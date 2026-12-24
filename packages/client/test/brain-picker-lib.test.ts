@@ -18,6 +18,7 @@ import {
   modelPickerUndo,
   needsOwnSignIn,
   newPlanAccountOption,
+  ownSignInOption,
   pickGroups,
   planAccountOptionOf,
 } from "../src/lib/brain-picker";
@@ -333,6 +334,20 @@ describe("OpenCode (ADR 0132) in Quem pensa", () => {
   });
 });
 
+test('two keys of one coding plan: an unnamed one reads by its key\'s end, a named one by its name, never "OpenCode Go 2"', () => {
+  const go2 = { ...goKey, id: "acc-go2", label: "OpenCode Go 2", named: false, keyHint: "wxyz" };
+  const work = { ...goKey, id: "acc-go3", label: "Trabalho", named: true, keyHint: "1234" };
+  const groups = new Set(
+    build([go2, work])
+      .filter((o) => "accountId" in o.pick && o.pick.accountId)
+      .map((o) => o.group),
+  );
+  expect([...groups].map((g) => g?.split(" · ").at(-1))).toEqual([
+    'aiAccounts.page.keyEnds{"hint":"wxyz"}',
+    "Trabalho",
+  ]);
+});
+
 test("the plan account just connected: one not among the options when Conectar uma IA opened, else none", () => {
   const row = (value: string, accountId?: string) =>
     ({
@@ -355,6 +370,39 @@ test("a plan account by its id: its Automático option, never another account's 
   expect(planAccountOptionOf(options, "b")?.value).toBe("claude@m1#b/auto");
   expect(planAccountOptionOf(options, "c")).toBeUndefined();
   expect(planAccountOptionOf(options, "missing")).toBeUndefined();
+});
+
+test("ownSignInOption: a new agent starts on the person's own computer whose CLI is signed in, an online one first", () => {
+  const row = (machineId: string, kind = "claude_code", extra: Record<string, unknown> = {}) =>
+    ({
+      value: `${kind}@${machineId}/auto`,
+      disabled: false,
+      pick: { kind, machineId, model: AUTO, ...extra },
+    }) as never;
+  const computer = (machineId: string, patch: Partial<AiAccounts["computers"][number]> = {}) => ({
+    machineId,
+    name: machineId,
+    online: true,
+    mine: true,
+    canAdd: true,
+    keys: true,
+    brains: { claude_code: true, codex: true },
+    own: { claude_code: {} },
+    ...patch,
+  });
+  const options = [row("host"), row("old"), row("mac"), row("mac", "claude_code", { accountId: "a" })];
+  const computers = [
+    computer("host", { mine: false }),
+    computer("old", { online: false }),
+    computer("mac"),
+  ] as AiAccounts["computers"];
+  expect(ownSignInOption(options, computers)?.value).toBe("claude_code@mac/auto");
+  expect(ownSignInOption(options, [computers[1]] as AiAccounts["computers"])?.value).toBe("claude_code@old/auto");
+  expect(ownSignInOption(options, [computer("mac", { own: {} })] as AiAccounts["computers"])).toBeUndefined();
+  expect(ownSignInOption([row("mac", "codex")], [computer("mac", { own: { codex: {} } })] as never)?.value).toBe(
+    "codex@mac/auto",
+  );
+  expect(ownSignInOption(options, undefined)).toBeUndefined();
 });
 
 test("a key's models for every agent: the one that answered, the refused ones and why, the rest not tried", () => {
@@ -398,6 +446,11 @@ test("who changes an agent's model in place: an admin or its owner, never on the
   expect(mayPickModel(agent, "u2", true)).toBe(true);
   expect(mayPickModel({ builtin: "right_hand", ownerUserId: "u1" }, "u1", true)).toBe(false);
   expect(mayPickModel(undefined, "u1", true)).toBe(false);
+  // A role owns it: whoever holds the role (the server's `owns`) picks, whoever doesn't needs to be an admin.
+  const roleOwned = { builtin: null, ownerUserId: null };
+  expect(mayPickModel({ ...roleOwned, owns: true }, "u2", false)).toBe(true);
+  expect(mayPickModel({ ...roleOwned, owns: false }, "u2", false)).toBe(false);
+  expect(mayPickModel({ ...roleOwned, owns: false }, "u2", true)).toBe(true);
 });
 
 describe("the model picker: the agent's AI changed in place", () => {

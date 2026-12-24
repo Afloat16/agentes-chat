@@ -18,16 +18,21 @@ export function openDetails(within: Element) {
   details.dispatchEvent(new Event("toggle"));
 }
 
-/** IA e uso opens on Contas de IA: the usage views are the Uso tab's. */
-export async function usageTab() {
-  await act(async () => fireEvent.mouseDown(screen().getByRole("tab", { name: "Uso" }), { button: 0 }));
+const tab = async (name: string) => {
+  await act(async () => fireEvent.mouseDown(screen().getByRole("tab", { name }), { button: 0 }));
   await settle(4);
-}
+};
 
-/** "Ordem de uso" from Contas de IA's card: its dialog. */
+/** IA e uso's Consumo (ADR 0296): how much was used, and the API's budget. */
+export const usageTab = () => tab("Consumo");
+
+/** IA e uso opens on Contas, every AI and who uses it: its tab, clicked again. */
+export const accountsTab = () => tab("Contas");
+
+/** "Ordem de uso" from its row on Contas ("Quando uma conta chega no limite"): its dialog. */
 export async function openOrder() {
-  const card = screen().getByRole("region", { name: "Contas" });
-  await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Ordem de uso" })));
+  const limit = screen().getByRole("region", { name: "Quando uma conta chega no limite" });
+  await act(async () => fireEvent.click(within(limit).getByRole("button", { name: /^Passar para a próxima conta/ })));
   await settle(4);
   return screen().getByRole("dialog", { name: "Ordem de uso" });
 }

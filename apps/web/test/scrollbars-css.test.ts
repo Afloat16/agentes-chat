@@ -58,23 +58,29 @@ const SIDEWAYS: Record<string, "strip" | "content"> = {
   ".agp-subnav": "strip",
   ".ac-tabs": "strip",
   ".settings__groups": "strip",
-  ".store-cats": "strip",
-  ".channel-settings__nav": "strip",
+  // A dialog's pages on a phone (`DialogSections`), a row over the page.
+  ".ac-dialog__nav": "strip",
   ".onb__steps": "strip",
   ".newag .onb__steps": "strip",
-  ".newag__tips": "strip",
-  ".threads-tabs": "strip",
+  // The onboarding's row of assistants (ADR 0264), the most used first.
+  ".onb-ask__ais": "strip",
   ".nt-segwrap": "strip",
   ".mi-files__tabs": "strip",
   ".ac-seg": "strip",
   ".ac-toolbar__filters": "strip",
   ".ac-toolbar[data-stack]>.ac-toolbar__filters": "strip",
   ".ac-carousel__track": "strip",
+  // One large picture at a time (`PictureCarousel`): its chevrons, swipes and drags move it, never a bar.
+  ".ac-pics__track": "strip",
+  // A composer's files on a touch screen too narrow for two cards (`ComposerFiles`): one row that slides.
+  ".ac-composer__files-row": "strip",
   ".dk-orgpick": "strip",
   ".wiki-doc .wiki-editor__bar": "strip",
   ".nac-band__path": "strip",
   ".cnv-dock": "strip",
   ".sheet-tabs__strip": "strip",
+  // The people under live work on a call's stage.
+  ".call-stage__strip": "strip",
   ".sheet-tools": "strip",
   ".sl-tools": "strip",
   ".ac-formatbar__row": "strip",
@@ -84,11 +90,11 @@ const SIDEWAYS: Record<string, "strip" | "content"> = {
   ".code-card__code": "content",
   ".code-card__preview": "content",
   ".code-tabs": "strip",
-  ".level-matrix": "content",
   ".pu-table-card": "content",
   ".spec-block__table": "content",
   ".machine-command__code": "content",
   ".md__table-scroll": "content",
+  ".table-card__scroll": "content",
   ".issues-boardwrap": "content",
   ".issue-tablewrap": "content",
   ".team-tree": "content",
@@ -99,35 +105,6 @@ const SIDEWAYS: Record<string, "strip" | "content"> = {
 };
 
 describe("our scrollbars, never the browser's", () => {
-  test("the kit draws one for whatever scrolls under a mouse or a trackpad: thin and rounded on a clear track, no arrows, in the theme's ink", async () => {
-    const source = await read(KIT);
-    const kit = atRule(source, POINTER);
-    // A touch screen keeps the platform's: nothing of ours outside that block.
-    expect(declarations(source, "::-webkit-scrollbar")).toEqual(declarations(kit, "::-webkit-scrollbar"));
-    expect(atRule(source, FIREFOX)).toBe(atRule(kit, FIREFOX));
-    expect(px(value(kit, "::-webkit-scrollbar", "width"))).toBeLessThanOrEqual(10);
-    expect(value(kit, "::-webkit-scrollbar", "height")).toBe(value(kit, "::-webkit-scrollbar", "width"));
-    expect(value(kit, "::-webkit-scrollbar-track", "background")).toBe("transparent");
-    expect(value(kit, "::-webkit-scrollbar-corner", "background")).toBe("transparent");
-    expect(value(kit, "::-webkit-scrollbar-button", "display")).toBe("none");
-    expect(value(kit, "::-webkit-scrollbar-thumb", "border-radius")).toBe("var(--radius-full)");
-    expect(value(kit, "::-webkit-scrollbar-thumb", "background")).toStartWith("var(--scroll-thumb) ");
-    expect(value(kit, "::-webkit-scrollbar-thumb:hover", "background-color")).toBe("var(--scroll-thumb-hover)");
-    // Mixed from the ink on the page's root and on any subtree with its own theme; stronger under the pointer.
-    const tokens = topLevel(source);
-    const share = (token: string) => {
-      const mix = value(tokens, "[data-theme]", token);
-      expect(value(tokens, ":root", token)).toBe(mix);
-      return Number(mix.match(/^color-mix\(in srgb, var\(--ink\) (\d+)%, transparent\)$/)?.[1]);
-    };
-    expect(share("--scroll-thumb")).toBeGreaterThan(0);
-    expect(share("--scroll-thumb-hover")).toBeGreaterThan(share("--scroll-thumb"));
-    expect(declarations(atRule(kit, FIREFOX), "*")).toEqual([
-      ["scrollbar-width", "thin"],
-      ["scrollbar-color", "var(--scroll-thumb) transparent"],
-    ]);
-  });
-
   test("nothing brings the browser's back: the standard properties only for Firefox, a pseudo-element only to hide", async () => {
     const standard = (p: string, v: string) => p === "scrollbar-color" || (p === "scrollbar-width" && v !== "none");
     const stated = (css: string) =>
@@ -240,40 +217,10 @@ describe("our scrollbars, never the browser's", () => {
       /^rgba\(128,\s*128,\s*128,\s*\.\d+\) padding-box$/,
     );
   });
-
-  test("a code card's longer code scrolls into its height in a message too, where the kit keeps code from scrolling up and down", async () => {
-    const layout = topLevel(await read("apps/web/src/layout.css"));
-    expect(value(topLevel(await read(KIT)), ".ac-msg__text pre", "overflow-y")).toBe("hidden");
-    expect(value(layout, ".code-card__code", "max-height")).toBe("420px");
-    expect(value(layout, ".ac-msg__text .code-card__code", "overflow-y")).toBe("auto");
-  });
-
-  test("an agent's face by a scroller's edge never scrolls it: the room for its accessories is drawn, not laid out", async () => {
-    const kit = topLevel(await read(KIT));
-    // The canvas reaches past the face (ACCESSORY_REACH): as ink overflow, a scroller doesn't count it.
-    expect(value(kit, ".ac-avatar__canvas", "height")).toBe("200%");
-    expect(value(kit, ".ac-avatar--agent", "contain")).toBe("layout");
-  });
 });
 
 describe("the collapsed sidebar", () => {
   const RAIL = '.sidebar[data-rail="true"]';
-
-  test("a channel is a tile of its initials, as big as an agent's face, centred in its row", async () => {
-    const layout = topLevel(await read("apps/web/src/layout.css"));
-    const kit = topLevel(await read(KIT));
-    const tile = (property: string) => value(layout, `${RAIL} .sidebar__channel-abbr`, property);
-    expect([tile("width"), tile("height")]).toEqual([
-      value(kit, ".ac-avatar--sm", "width"),
-      value(kit, ".ac-avatar--sm", "height"),
-    ]);
-    expect([tile("display"), tile("place-items")]).toEqual(["grid", "center"]);
-    expect(tile("background")).not.toBe("");
-    expect(tile("border-radius")).not.toBe("");
-    // The rows a face sits in.
-    expect(value(layout, `${RAIL} .sidebar__item`, "width")).toBe("var(--control-h-md)");
-    expect(value(layout, `${RAIL} .sidebar__item`, "justify-content")).toBe("center");
-  });
 
   test("nothing cut: one column for an item and its focus ring, on the rail's middle, with the scrollbar's room beside it", async () => {
     const layout = topLevel(await read("apps/web/src/layout.css"));
@@ -281,7 +228,14 @@ describe("the collapsed sidebar", () => {
     const tokens = await read("packages/ui/src/styles/tokens.css");
     const item = px(tokens.match(/--control-h-md:\s*([\d.]+)px/)?.[1] ?? "");
     const ring = await focusRing();
-    const rail = { width: px(value(layout, RAIL, "width")), padding: sides(value(layout, RAIL, "padding")) };
+    // The floating sidebar leaves the same space beside the page as the collapsed rail takes.
+    const width = value(layout, RAIL, "width");
+    expect(value(layout, '.sidebar[data-float="true"] ~ .shell__work', "margin-left")).toBe(width);
+    const token = /^var\((--[\w-]+)\)$/.exec(width)?.[1];
+    const rail = {
+      width: px(token ? value(layout, ":root", token) : width),
+      padding: sides(value(layout, RAIL, "padding")),
+    };
     const list = `${RAIL} .sidebar__scroll`;
     const column = px(value(layout, list, "grid-template-columns"));
     const padding = sides(value(layout, list, "padding"));
@@ -301,14 +255,6 @@ describe("the collapsed sidebar", () => {
     // …nor makes the list scroll sideways, whatever an engine's takes (Firefox's thin is 11px on macOS).
     expect(value(layout, list, "overflow-x")).toBe("hidden");
   });
-
-  test("its scrollbar shows only while the pointer is on the list or the keyboard moves through it", async () => {
-    const layout = topLevel(await read("apps/web/src/layout.css"));
-    // Through the token: Chrome repaints a scrollbar on a change to its element's style, not to its pseudo-elements'.
-    const quiet = rules(layout).find((r) => r.selectors.some((s) => s.endsWith(":not(:hover,:has(:focus-visible))")));
-    expect(quiet?.declarations).toEqual([["--scroll-thumb", "transparent"]]);
-    expect(quiet?.selectors[0]).toContain(".sidebar__scroll");
-  });
 });
 
 describe("the open sidebar", () => {
@@ -316,50 +262,23 @@ describe("the open sidebar", () => {
     const source = await read("apps/web/src/layout.css");
     const layout = topLevel(source);
     const kit = atRule(await read(KIT), POINTER);
-    // Where the kit draws ours and the room is really kept, and only there: elsewhere the scrollbar takes no room, or
-    // room of its own size, and a WebKit without `scrollbar-gutter` (the Mac app's) keeps none while the list doesn't
-    // scroll, so the list keeps its full side padding.
-    const ours = atRule(
-      atRule(source, POINTER),
-      "@supports selector(::-webkit-scrollbar) and (scrollbar-gutter: stable)",
-    );
+    // Where the room can be kept, the same room on both sides; where it can't (the Mac app's WebKit), no scrollbar
+    // here, so the list keeps its full side padding on both sides.
+    const ours = atRule(atRule(source, POINTER), "@supports (scrollbar-gutter: stable)");
+    const none = atRule(atRule(source, POINTER), "@supports not (scrollbar-gutter: stable)");
     const list = '.sidebar:not([data-rail="true"]) .sidebar__scroll';
     const sidebar = sides(value(layout, ".sidebar", "padding"));
-    const padding = px(value(ours, list, "padding-right"));
-    // The list reaches the sidebar's edge, where its scrollbar sits…
+    const padding = px(value(ours, list, "padding-inline"));
+    // The list reaches the sidebar's edges, where its scrollbar sits…
     expect(sides(value(layout, ".sidebar__scroll", "margin")).right).toBe(-sidebar.right);
-    // …in room kept whether it scrolls or not…
-    expect(value(ours, list, "scrollbar-gutter")).toBe("stable");
-    // …taken from the list's side padding, so its rows end as far from the edge as everything else in the sidebar…
+    expect(sides(value(layout, ".sidebar__scroll", "margin")).left).toBe(-sidebar.left);
+    // …in room kept on both sides whether it scrolls or not…
+    expect(value(ours, list, "scrollbar-gutter")).toBe("stable both-edges");
+    // …taken from the list's side padding, so its rows end as far from each edge as everything else in the sidebar…
     expect(padding + px(value(kit, "::-webkit-scrollbar", "width"))).toBe(sidebar.right);
+    expect(sidebar.left).toBe(sidebar.right);
+    expect(value(none, `${list}::-webkit-scrollbar`, "display")).toBe("none");
     // …with what is left of it holding a row's focus ring, which the list would clip.
     expect(padding).toBeGreaterThanOrEqual(await focusRing());
-  });
-});
-
-describe("columns that scroll on their own", () => {
-  /** The work area's columns: each one scrolls by itself, its thumb shows only while the pointer is on it. */
-  const COLUMNS = [
-    ".sidebar__scroll",
-    ".shell__main",
-    ".shell__main .page-split>*",
-    ".issues-col>.issues-col__cards",
-    ".members-side",
-    ".dm-side__scroll",
-    ".thread-panel__page",
-    ".wiki-nav",
-    ".wiki__center",
-    ".cal-side",
-    ".cal-agenda",
-    ".cal-week__scroll",
-    ".onb",
-  ];
-  test("each hides its thumb until the pointer or the keyboard is on it, with its room kept", async () => {
-    const layout = topLevel(await read("apps/web/src/layout.css"));
-    const quiet = rules(layout).find((r) => r.selectors.some((s) => s.endsWith(":not(:hover,:has(:focus-visible))")));
-    const listed = (quiet?.selectors[0] ?? "").replace(/^:is\(|\):not\(:hover,:has\(:focus-visible\)\)$/g, "");
-    expect(listed.split(",")).toEqual(COLUMNS);
-    // The scrollbar stays drawn (clear), so nothing moves when it shows.
-    expect(quiet?.declarations).toEqual([["--scroll-thumb", "transparent"]]);
   });
 });

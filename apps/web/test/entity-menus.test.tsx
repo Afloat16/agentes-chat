@@ -3,10 +3,11 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { readFileSync } from "node:fs";
+import { applyStyles, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedDm, seedState } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { read } from "./ratchet";
+import { renderApp, routineRow, screen, settle } from "./render";
 
 /**
  * The right click (and Shift+F10, the menu key) on the things that have their own menu, in the browser: one list of
@@ -51,7 +52,7 @@ const pick = async (name: string) => {
 const sidebarLink = (name: string) => within(nav()).getByRole("link", { name: new RegExp(`^#?${name}\\b`) });
 
 describe("a channel", () => {
-  test("its sidebar row: mark read when unread, edit and arrange (I manage it), copy link, archive; the browser's menu stays shut", async () => {
+  test("its sidebar row: mark read when unread, edit, duplicate, favorite, a section of mine, copy link, archive; the browser's menu stays shut", async () => {
     const state = seedState();
     const eng = state.channels.find((c) => c.id === ENG_ID);
     if (eng) eng.unreadCount = 3;
@@ -62,14 +63,44 @@ describe("a channel", () => {
       "Marcar como lida",
       "Silenciar canal",
       "Editar canal",
-      "Fixar no topo",
-      "Novo setor com #eng",
+      "Duplicar canal",
+      "Adicionar aos favoritos",
+      "Nova seção",
       "Copiar link",
       "Sair do canal",
       "Arquivar canal",
     ]);
     await pick("Marcar como lida");
     expect(state.calls.some((c) => c.method === "dms.markRead" && c.args[1] === ENG_ID)).toBe(true);
+  });
+
+  test("read, with its newest message someone else's: Marcar como não lida, which makes its row unread at once", async () => {
+    const state = seedState();
+    const eng = state.channels.find((c) => c.id === ENG_ID);
+    if (!eng) throw new Error("no eng");
+    eng.unreadCount = 0;
+    eng.lastMessage = {
+      id: "m-last",
+      authorType: "agent",
+      authorId: ATLAS_ID,
+      authorName: "Atlas",
+      preview: "Pronto.",
+      createdAt: "2026-11-02T10:00:00.000Z",
+    };
+    await go(`c/${state.channels[1]?.id}`, state);
+    await rightClick(sidebarLink("eng"));
+    expect(items()).toContain("Marcar como não lida");
+    expect(items()).not.toContain("Marcar como lida");
+    await pick("Marcar como não lida");
+    expect(state.calls.some((c) => c.method === "reads.markUnread" && c.args[1] === ENG_ID)).toBe(true);
+    expect(sidebarLink("eng").getAttribute("data-unread")).toBe("true");
+    // Mine last, or muted: nothing to mark.
+    eng.lastMessage = { ...eng.lastMessage, authorType: "person", authorId: seedState().me?.user.id ?? "" };
+    eng.unreadCount = 0;
+    cleanup();
+    await go(`c/${state.channels[1]?.id}`, state);
+    await rightClick(sidebarLink("eng"));
+    expect(items()).not.toContain("Marcar como não lida");
   });
 
   test("#general can't be archived; Copiar link copies the channel's address", async () => {
@@ -107,14 +138,26 @@ describe("a channel", () => {
     expect(state.calls.some((c) => c.method === "chat.leave" && c.args[1] === ENG_ID)).toBe(true);
   });
 
+  test("Duplicar canal: the copy opens on its details, named by the server, and the toast says so", async () => {
+    const state = seedState();
+    const { router } = await go(`c/${ENG_ID}`, state);
+    await rightClick(sidebarLink("eng"));
+    await pick("Duplicar canal");
+    expect(state.calls.some((c) => c.method === "chat.duplicate" && c.args[1] === ENG_ID)).toBe(true);
+    const copy = state.channels.find((c) => c.name === "eng-2");
+    expect(router.state.location.pathname).toContain(`/c/${copy?.id}`);
+    expect(screen().getByText("#eng-2 criado com as mesmas configurações.")).toBeTruthy();
+  });
+
   test("the channel's header has the same menu", async () => {
     await go();
     await rightClick(screen().getByRole("heading", { level: 1, name: "eng" }));
     expect(items()).toEqual([
       "Silenciar canal",
       "Editar canal",
-      "Fixar no topo",
-      "Fundo da conversa…",
+      "Duplicar canal",
+      "Adicionar aos favoritos",
+      "Fundo da conversa",
       "Copiar link",
       "Sair do canal",
       "Arquivar canal",
@@ -132,7 +175,7 @@ const withDms = () => {
 };
 
 describe("an agent", () => {
-  test("Shift+F10 on its row: talk, profile, pin, copy @, a new group with it, edit (owner or admin), link, id", async () => {
+  test("Shift+F10 on its row: talk, profile, favorite, copy @, edit (owner or admin), link, archive, delete, id", async () => {
     await go(undefined, withDms());
     const row = within(nav()).getByRole("link", { name: /^Ada/ });
     row.focus();
@@ -141,15 +184,61 @@ describe("an agent", () => {
     expect(items()).toEqual([
       "Mensagem direta",
       "Ver perfil",
-      "Fixar no topo",
+      "Adicionar aos favoritos",
       "Copiar @ada",
-      "Novo setor com Ada",
+      "Marcar como não lida",
       "Editar agente",
       "Copiar link",
+      "Arquivar agente",
+      "Apagar agente",
       "Copiar ID",
     ]);
     await pick("Copiar @ada");
     expect(copied.at(-1)).toBe("@ada");
+  });
+
+  test("Arquivar agente: asks first, then out of the sidebar at once, off its open conversation, and Desfazer brings it back there", async () => {
+    const state = withDms();
+    const { router } = await go(`dm/agent/${ADA_ID}`, state);
+    await rightClick(within(nav()).getByRole("link", { name: /^Ada/ }));
+    await pick("Arquivar agente");
+    await settle(6);
+    // Nothing archived from the menu itself: its dialog says what depends on the agent first.
+    expect(state.calls.some((c) => c.method === "agents.archive")).toBe(false);
+    const dialog = screen().getByRole("dialog", { name: "Arquivar a Ada?" });
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Arquivar" })));
+    await settle(6);
+    expect(state.calls.find((c) => c.method === "agents.archive")?.args).toEqual([
+      ORG_ID,
+      ADA_ID,
+      { routines: null, tasks: null, channels: null },
+    ]);
+    expect(within(nav()).queryByRole("link", { name: /^Ada/ })).toBeNull();
+    expect(router.state.location.pathname).not.toContain(ADA_ID);
+    expect(document.body.textContent).toContain("A Ada foi arquivada.");
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Desfazer" })));
+    await settle(6);
+    expect(state.calls.find((c) => c.method === "agents.unarchive")?.args).toEqual([ORG_ID, ADA_ID]);
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/dm/agent/${ADA_ID}`);
+  });
+
+  test("Apagar agente: the name typed to confirm, as on its page; the right hand has neither", async () => {
+    const state = withDms();
+    await go(undefined, state);
+    await rightClick(within(nav()).getByRole("link", { name: /^Ada/ }));
+    await pick("Apagar agente");
+    const dialog = screen().getByRole("dialog", { name: "Apagar a Ada de vez?" });
+    const confirm = within(dialog).getByRole("button", { name: "Apagar" }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    await act(async () =>
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "Digite Ada para confirmar" }), {
+        target: { value: "Ada" },
+      }),
+    );
+    await act(async () => fireEvent.click(confirm));
+    await settle(6);
+    expect(state.calls.find((c) => c.method === "agents.purge")?.args).toEqual([ORG_ID, ADA_ID]);
+    expect(within(nav()).queryByRole("link", { name: /^Ada/ })).toBeNull();
   });
 
   test("the menu key opens it too; Editar agente goes to its settings", async () => {
@@ -169,7 +258,14 @@ describe("a person", () => {
     const row = nav().querySelector('a[href$="/dm/person/u-joao"]');
     if (!row) throw new Error("no row for João");
     await rightClick(row);
-    expect(items()).toEqual(["Mensagem direta", "Fixar no topo", "Copiar @joao", "Remover do workspace", "Copiar ID"]);
+    expect(items()).toEqual([
+      "Mensagem direta",
+      "Adicionar aos favoritos",
+      "Copiar @joao",
+      "Marcar como não lida",
+      "Remover do workspace",
+      "Copiar ID",
+    ]);
     await pick("Copiar ID");
     expect(copied.at(-1)).toBe("u-joao");
   });
@@ -197,12 +293,12 @@ describe("lists of things", () => {
     const card = document.querySelector(".drive-card");
     if (!card) throw new Error("no Drive card");
     await rightClick(card);
-    expect(items().slice(0, 4)).toEqual(["Abrir", "Baixar", "Compartilhar", "Copiar link"]);
+    expect(items().slice(0, 4)).toEqual(["Abrir", "Baixar", "Compartilhar", "Copiar link interno"]);
   });
 
   test("a routine: run, pause, then its … (edit, runs, duplicate, delete); the … lists the same", async () => {
     await go("routines");
-    await rightClick(screen().getByRole("article", { name: "Resumo da semana" }));
+    await rightClick(routineRow("Resumo da semana"));
     const fromRightClick = items();
     expect(fromRightClick).toEqual(
       expect.arrayContaining(["Rodar agora", "Pausar", "Editar", "Ver execuções", "Apagar"]),
@@ -230,83 +326,90 @@ describe("typing keeps the browser's menu", () => {
   });
 });
 
-describe("the sidebar's sections, in my order", () => {
+describe("a personal workspace's parts, in my order (a team's list keeps its fixed one, ADR 0260)", () => {
   const blocks = () => [...nav().querySelectorAll<HTMLElement>(".sidebar__block")].map((b) => b.dataset.section);
+  const personal = (over: Parameters<typeof seedState>[0] = {}) => {
+    const state = seedState(over);
+    const org = state.me?.organizations[0];
+    if (org) org.mode = "personal";
+    return state;
+  };
 
-  test("the default order; Mover para baixo on Canais saves the new one; Restaurar ordem padrão goes back", async () => {
-    const { state } = await go();
-    expect(blocks()).toEqual(["tools", "channels", "agents", "people"]);
+  test("Mover para baixo on its conversations saves the new order; Restaurar ordem padrão goes back", async () => {
+    const { state } = await go(`c/${ENG_ID}`, personal());
+    const before = blocks();
+    expect(before.indexOf("channels")).toBeLessThan(before.indexOf("people"));
     await act(async () =>
       fireEvent.click(
-        within(nav()).getByRole("button", { name: "Arraste para mover a seção Canais ou clique para ver as opções" }),
+        within(nav()).getByRole("button", {
+          name: "Arraste para mover a seção Conversas em grupo ou clique para ver as opções",
+        }),
       ),
     );
     await settle(2);
-    expect(within(menu()).getByRole("menuitem", { name: "Mover para cima" }).getAttribute("aria-disabled")).toBe(null);
     await pick("Mover para baixo");
-    expect(blocks()).toEqual(["tools", "agents", "channels", "people"]);
-    expect(state.calls.filter((c) => c.method === "orgs.setSidebarOrder").map((c) => c.args[1])).toEqual([
-      ["tools", "agents", "channels", "people"],
-    ]);
-
+    const after = blocks();
+    expect(after.indexOf("channels")).toBeGreaterThan(after.indexOf("people"));
+    expect(state.calls.filter((c) => c.method === "orgs.setSidebarOrder")).toHaveLength(1);
     await rightClick(within(nav()).getByRole("button", { name: "Mensagens diretas" }));
     await pick("Restaurar ordem padrão");
-    expect(blocks()).toEqual(["tools", "channels", "agents", "people"]);
+    expect(blocks()).toEqual(before);
     expect(state.calls.filter((c) => c.method === "orgs.setSidebarOrder").at(-1)?.args[1]).toBeNull();
-  });
-
-  test("a saved order comes back: agents first; the top one can't go up", async () => {
-    await go(`c/${ENG_ID}`, seedState({ sidebarOrder: ["agents", "people", "tools", "channels"] }));
-    expect(blocks()).toEqual(["agents", "people", "tools", "channels"]);
-    await rightClick(within(nav()).getByRole("button", { name: "Agentes" }));
-    expect(within(menu()).getByRole("menuitem", { name: "Mover para cima" }).hasAttribute("data-disabled")).toBe(true);
   });
 });
 
 describe("dragging in the sidebar", () => {
   test("a section's ghost is its header row, not a long list over the others", async () => {
-    await go();
+    const state = seedState();
+    const org = state.me?.organizations[0];
+    if (org) org.mode = "personal";
+    await go(`c/${ENG_ID}`, state);
     const images: Element[] = [];
     const dataTransfer = { setData: () => {}, setDragImage: (el: Element) => void images.push(el) };
     const grip = within(nav()).getByRole("button", {
-      name: "Arraste para mover a seção Canais ou clique para ver as opções",
+      name: "Arraste para mover a seção Conversas em grupo ou clique para ver as opções",
     });
     await act(async () => fireEvent.dragStart(grip, { dataTransfer }));
     expect(images).toHaveLength(1);
     expect(images[0]?.classList.contains("sidebar__section-head")).toBe(true);
-    expect(images[0]?.textContent).toContain("Canais");
+    expect(images[0]?.textContent).toContain("Conversas em grupo");
     await act(async () => fireEvent.dragEnd(grip, { dataTransfer }));
-    await act(async () =>
-      fireEvent.dragStart(
-        within(nav()).getByRole("button", {
-          name: "Arraste para mover a seção Ferramentas ou clique para ver as opções",
-        }),
-        { dataTransfer },
-      ),
-    );
-    // The tools have no header: the ghost is all of them, which is what moves.
-    expect(images[1]?.classList.contains("sidebar__tools")).toBe(true);
   });
 
-  test("one mark where a drag lands, the same for sections, channels, categories and agents", () => {
-    const css = readFileSync(new URL("../src/layout.css", import.meta.url), "utf8");
-    const rule = (selector: string) => {
-      const start = css.indexOf(`${selector} {`);
-      return start < 0 ? "" : css.slice(start, css.indexOf("}", start));
-    };
-    // The line: the accent at reduced strength, 2px, round ends, from the names' column.
-    const line = rule('.sidebar :is([data-drop="before"], [data-drop="after"])::after,\n.sidebar__drop-line');
-    expect(line).toContain("height: 2px");
-    expect(line).toContain("border-radius: 999px");
-    expect(line).toContain("color-mix(in srgb, var(--agent) 60%, transparent)");
-    expect(line).toContain("left: var(--drop-inset, 36px)");
-    // No second line in ink stacked on it (a section's box once drew both).
-    expect(css).not.toMatch(/data-drop[^{]*\{[^}]*inset 0 -?2px 0 var\(--ink\)/);
-    expect(rule(".sidebar__block[data-drop]::after")).not.toContain("background");
-    expect(rule(".sidebar__drop-line")).not.toContain("var(--ink)");
-    // The desktop app lets the section's grip (a draggable button) start its drag.
-    const desktop = readFileSync(new URL("../src/desktop.css", import.meta.url), "utf8");
-    expect(desktop).toContain('button:not([draggable="true"])');
+  const inSections = () => {
+    const state = seedState();
+    const org = state.me?.organizations[0];
+    if (org) {
+      org.mode = "personal";
+      org.chatPrefs = { agentList: "sections" };
+    }
+    state.agentGroups = [{ id: "g-1", name: "Produto", agentIds: [ADA_ID] }];
+    return state;
+  };
+
+  test("the agents' ghost is never the header of a sector listed inside them", async () => {
+    await go(`c/${ENG_ID}`, inSections());
+    const images: Element[] = [];
+    const dataTransfer = { setData: () => {}, setDragImage: (el: Element) => void images.push(el) };
+    const block = nav().querySelector('[data-section="agents"]') as HTMLElement;
+    expect(block.querySelector('[data-section="sector"]')).not.toBeNull();
+    const grip = block.querySelector(":scope > .sidebar__grip") as HTMLElement;
+    await act(async () => fireEvent.dragStart(grip, { dataTransfer }));
+    expect(images.some((el) => el.textContent?.includes("Produto"))).toBe(false);
+    await act(async () => fireEvent.dragEnd(grip, { dataTransfer }));
+  });
+
+  test("in the desktop app a section's grip starts its drag, where any other button is held still", async () => {
+    await go(`c/${ENG_ID}`, inSections());
+    document.documentElement.dataset.desktop = "mac";
+    const unstyle = applyStyles(read("apps/web/src/desktop.css"));
+    const drag = (el: Element | null) => styleOf(el as Element, "-webkit-user-drag");
+    const grips = nav().querySelectorAll(".sidebar__grip");
+    expect(grips.length).toBeGreaterThan(0);
+    for (const grip of grips) expect(drag(grip)).not.toBe("none");
+    expect(drag(nav().querySelector('button:not([draggable="true"])'))).toBe("none");
+    delete document.documentElement.dataset.desktop;
+    unstyle();
   });
 });
 

@@ -10,13 +10,15 @@
 // `acp --login` prints its Google sign-in link and prompt as 1.5.0 does and, as 1.5.x does, reads the pasted code only
 // from its terminal (none: "no controlling terminal", exit 1), then exchanges it: a code with "bad" in it, or with paste
 // marks it never turned on, is refused by Google (`invalid_grant`), one with "offline" can't reach Google, one with
-// "ineligible" signs in an account `models` then refuses; else "Logged in as …", exit 0. `-p /usage` prints the
-// quotas ($FAKE_AGY_REFRESH_MS: it refreshes its sign-in in place first, the file empty for that long), `-p /logout`
-// signs out. `-p <prompt> --output-format stream-json` prints one turn: init (the conversation:
+// "ineligible" signs in an account `models` then refuses; else "Logged in as …", exit 0. `models` in a signed-in home
+// with $FAKE_AGY_REFRESH_MS refreshes its sign-in in place first, the file empty for that long. `-p /usage` prints the
+// quotas, `-p /logout` signs out. `-p <prompt> --output-format stream-json` prints one turn: init (the conversation:
 // `--conversation`'s, or a new one when it doesn't know that one; its tools: our server's alone with `--agent`, else
 // the CLI's own and ours, or $FAKE_AGY_TOOLS), a text delta, a shell step (none with "BRIDGE_ONLY"), a call to our
 // server (a tool of the CLI's own with "OWN_TOOL"), the last delta with usage and the result. "LIMIT": an AGY_ERROR
-// quota line on stderr and exit 3. "ENV": the shell step's output is the env.
+// quota line on stderr and exit 3. "WORDS": words alone, no tool; "SLOW": stops after the first words. A conversation is
+// kept as a file of its own; with no token our server offers nothing. "ENV": the shell step's output is the env. `--effort` with a `--model` named in
+// $FAKE_AGY_NO_EFFORT: refused before the turn starts, exit 1.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -65,6 +67,12 @@ if (args[0] === "models") {
       'Error: Post "https://oauth2.googleapis.com/token": dial tcp: lookup oauth2.googleapis.com: no such host\n',
     );
     process.exit(1);
+  }
+  if (env.FAKE_AGY_REFRESH_MS && existsSync(auth) && path.basename(env.HOME ?? "") !== ".check") {
+    const whole = readFileSync(auth, "utf8");
+    writeFileSync(auth, "");
+    await new Promise((r) => setTimeout(r, Number(env.FAKE_AGY_REFRESH_MS)));
+    writeFileSync(auth, whole);
   }
   const token = stored();
   if (!token || (env.FAKE_AGY_BOUND && token.home !== env.HOME)) {
@@ -119,12 +127,6 @@ if (args[0] === "acp" && args[1] === "--login") {
   process.exit(0);
 }
 if (args[0] === "-p" && args[1] === "/usage") {
-  if (env.FAKE_AGY_REFRESH_MS && existsSync(auth)) {
-    const whole = readFileSync(auth, "utf8");
-    writeFileSync(auth, "");
-    await new Promise((r) => setTimeout(r, Number(env.FAKE_AGY_REFRESH_MS)));
-    writeFileSync(auth, whole);
-  }
   process.stdout.write(
     "Model quotas\n\nGemini Models\nWeekly Limit Remaining\n75%\nFive Hour Limit Remaining\n40% · resets in 2h 30m\n\nClaude and GPT models\nWeekly Limit Remaining\n100%\n",
   );
@@ -141,6 +143,10 @@ if (args[0] === "-p") {
     process.stderr.write("Error: authentication required\n");
     process.exit(1);
   }
+  if (flag("--effort") && env.FAKE_AGY_NO_EFFORT && flag("--model") === env.FAKE_AGY_NO_EFFORT) {
+    process.stderr.write(`Error: Effort isn't adjustable for ${flag("--model")}.\n`);
+    process.exit(1);
+  }
   const known = path.join(dir, "fake-conversations.json");
   const conversations = existsSync(known) ? JSON.parse(readFileSync(known, "utf8")) : [];
   let conversation = flag("--conversation");
@@ -152,12 +158,16 @@ if (args[0] === "-p") {
     conversation = `c3b60000-0000-4000-8000-${String(conversations.length + 1).padStart(12, "0")}`;
     writeFileSync(known, JSON.stringify([...conversations, conversation]));
   }
+  mkdirSync(path.join(dir, "conversations"), { recursive: true });
+  writeFileSync(path.join(dir, "conversations", `${conversation}.db`), prompt);
   const agent = flag("--agent");
   const lazyMcp = prompt.includes("LAZY_MCP");
   const tools = env.FAKE_AGY_TOOLS
     ? env.FAKE_AGY_TOOLS.split(",")
     : agent && !lazyMcp
-      ? ["agenteschat_agentes/post_message"]
+      ? env.AGENTES_MCP_TOKEN
+        ? ["agenteschat_agentes/post_message"]
+        : []
       : ["ask_permission", "call_mcp_tool", "run_command", "write_to_file", "agenteschat_agentes/post_message"];
   const step = (o) => out({ event: "step_update", step_update: { conversation_id: conversation, ...o } });
   out({
@@ -180,10 +190,11 @@ if (args[0] === "-p") {
     process.exit(3);
   }
   step({ step_index: 1, state: "ACTIVE", step_type: "agent_response", text_delta: "Let me check. " });
+  if (prompt.includes("SLOW")) await new Promise((resolve) => setTimeout(resolve, 120_000));
   if (prompt.includes("SUBAGENT")) {
     step({ step_index: 2, state: "ACTIVE", step_type: "agent_response", subagent_info: { subagents: [] } });
   }
-  if (!prompt.includes("BRIDGE_ONLY")) {
+  if (!/BRIDGE_ONLY|WORDS/.test(prompt)) {
     step({
       step_index: 2,
       state: "DONE",
@@ -209,7 +220,7 @@ if (args[0] === "-p") {
         output: "ok",
       },
     });
-  } else {
+  } else if (!prompt.includes("WORDS")) {
     const call = prompt.includes("OWN_TOOL") ? "view_file" : "agenteschat_agentes/post_message";
     step({
       step_index: 3,

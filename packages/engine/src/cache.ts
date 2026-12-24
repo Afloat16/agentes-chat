@@ -28,6 +28,7 @@ export class TtlCache<V> {
   private readonly loading = new Map<string, { generation: number; value: Promise<V> }>();
   /** Bumped by every invalidation, so a load that began before one never stores what it read. */
   private generation = 0;
+  private sweepAt = 0;
   constructor(
     private readonly ttlMs: number,
     private readonly max = 5000,
@@ -44,11 +45,17 @@ export class TtlCache<V> {
   }
 
   set(key: string, value: V) {
+    const now = Date.now();
+    // A key nobody reads again would stay until the cache is full.
+    if (now >= this.sweepAt) {
+      for (const [k, e] of this.entries) if (e.expires < now) this.entries.delete(k);
+      this.sweepAt = now + Math.max(this.ttlMs, 60_000);
+    }
     if (this.entries.size >= this.max) {
       const oldest = this.entries.keys().next().value;
       if (oldest !== undefined) this.entries.delete(oldest);
     }
-    this.entries.set(key, { value, expires: Date.now() + this.ttlMs });
+    this.entries.set(key, { value, expires: now + this.ttlMs });
   }
 
   /** Told of each invalidation made in this process (`shareCacheInvalidations`). */
@@ -121,6 +128,9 @@ export class TtlCache<V> {
 
 const TTL_MS = 30_000;
 
+/** How long an org's standing is kept per process (`caches.standing`): a change bites everywhere within it. */
+export const STANDING_CACHE_MS = 5_000;
+
 /** The engine's caches, keyed `orgId:id`. Invalidated by the functions that write them. */
 export const caches = {
   agents: new TtlCache<unknown>(TTL_MS),
@@ -142,6 +152,12 @@ export const caches = {
    */
   membership: new TtlCache<unknown>(5_000),
   /**
+   * Channel read authorization (`requireChannelAccess`, `orgId:userId:channelId`) for normal channels and DMs.
+   * Opening a conversation fires 6–7 channel-scoped reads in parallel; caching for 5s (invalidated immediately on
+   * any channel, channel-member, membership or standing change) collapses 7 heavy joins into 1.
+   */
+  channelAccess: new TtlCache<unknown>(5_000, 20_000),
+  /**
    * A signed-in request's session and person, by its signed session cookie (the server's `sessionOf`): a tab's polls
    * and lists read them once every few seconds instead of a session and a user row each. A session that ends or
    * changes is forgotten here and in every process at once: by its token (`${token}.`) from Better Auth's hooks, all
@@ -149,7 +165,7 @@ export const caches = {
    */
   sessions: new TtlCache<unknown>(5_000, 50_000),
   /** An org's standing (`standing.ts`), read before every model and computer call: a hold bites within 5 s everywhere. */
-  standing: new TtlCache<unknown>(5_000),
+  standing: new TtlCache<unknown>(STANDING_CACHE_MS),
   /** Whether an org spent its platform AI for the month (`limits.ts`), read before every Jev call and route. */
   platformSpend: new TtlCache<unknown>(60_000),
   /**
@@ -157,6 +173,26 @@ export const caches = {
    * (a follow-up, CI, an approval) walks only its newest links, never the whole chain again (2 queries a link).
    */
   messageRoots: new TtlCache<unknown>(24 * 3600_000, 20_000),
+  /** What a run was started by (`runTrigger`), which never changes: noted as it is claimed, read at each message it writes. */
+  runTriggers: new TtlCache<{ triggerMessageId: string; background: boolean } | undefined>(24 * 3600_000, 20_000),
+  /**
+   * The ask out loud behind a message (`callAskBehind`; `later`: through another agent's reply), null for any other:
+   * written once, read by each tool list of its run.
+   */
+  callAsks: new TtlCache<{
+    callId: string;
+    personId: string | null;
+    agentId: string;
+    askedAt: Date;
+    later: boolean;
+  } | null>(3600_000, 20_000),
+  /** Runs whose screen went on in their call already (`callScreenInUse`), until it leaves the tile (`callScreenIdle`). */
+  callScreens: new TtlCache<true>(6 * 3600_000, 2000),
+  /**
+   * Whether an agent is the workspace's right hand (`isRightHandId`): its built-in role never changes while it lives,
+   * and a reset, which ends it, forgets the workspace (`invalidateOrg`).
+   */
+  rightHands: new TtlCache<boolean>(TTL_MS, 20_000),
   /** Runs that read outside content (`runReadOutside`): only `true` is kept, since it never turns false. */
   readOutsideRuns: new TtlCache<true>(3600_000, 20_000),
   /** The workspace's devices by name (`deviceRoster`): a run's prompt and its tool lists read it once. */
@@ -176,6 +212,8 @@ export const caches = {
   intents: new TtlCache<unknown>(3600_000, 5000),
   /** Automático's choice for a routine's prompt (`orgId:agentId:routineId:hash`): the same work every firing. */
   routineAutoModel: new TtlCache<unknown>(24 * 3600_000, 5000),
+  /** The tool groups the judge chose for a routine's prompt (`orgId:agentId:routineId:hash:groups`), as above. */
+  routineToolGroups: new TtlCache<unknown>(24 * 3600_000, 5000),
   /**
    * The whole workspace's part of what its members poll (`orgId:what`): its agents' statuses and work, its returns
    * still to come, the task manager's asks and computers. What each person may see of it is read apart, per request
@@ -189,6 +227,20 @@ const followOrgReads = (op: CacheOp, key: string) =>
   caches.orgReads.apply(op === "clear" ? "clear" : "deletePrefix", key.slice(0, key.indexOf(":") + 1));
 caches.agents.followers.push(followOrgReads);
 caches.channels.followers.push(followOrgReads);
+/**
+ * A thread's range from another channel is used only while everyone in the thread is in its source (ADR 0029,
+ * `rangeStillVisible`): any change of a conversation's members, made here or in another process, forgets the org's
+ * answers at once instead of after their TTL.
+ */
+caches.channelMembers.followers.push((op, key) =>
+  caches.rangeVisible.apply(op === "clear" ? "clear" : "deletePrefix", key.slice(0, key.indexOf(":") + 1)),
+);
+const followChannelAccess = (op: CacheOp, key: string) =>
+  caches.channelAccess.apply(op === "clear" ? "clear" : "deletePrefix", key.slice(0, key.indexOf(":") + 1));
+caches.channels.followers.push(followChannelAccess);
+caches.channelMembers.followers.push(followChannelAccess);
+caches.membership.followers.push(followChannelAccess);
+caches.standing.followers.push(followChannelAccess);
 
 /**
  * Forgets an org's reads (`caches.orgReads`) here at once, and in every process through `pubsub` ahead of what is

@@ -1,24 +1,25 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentAccess, Connection, CustomServer, ToolDecision } from "@agenteschat/client";
+import type { AccessInput, AgentAccess, Connection, CustomServer, ScopeGrant, ToolDecision } from "@agenteschat/client";
 import {
+  accessParts,
   catalogToolClass,
   inputFromAccess,
   inputWithLevels,
+  inUse,
+  type Level,
   levelIn,
+  levelsOf,
   resourcesOf,
+  saveLevelsUndoable,
+  undoLevels,
 } from "@agenteschat/client/lib/access-levels";
 import { connectedIds, connectedItems } from "@agenteschat/client/lib/connected";
-import {
-  decisionsOf,
-  defaultAccess,
-  draftFrom,
-  exposedTools,
-  humanize,
-  toolsToReview,
-} from "@agenteschat/client/lib/custom-tools";
+import { appsInUseText } from "@agenteschat/client/lib/connector-use";
+import { exposedTools, humanize, toolsToReview } from "@agenteschat/client/lib/custom-tools";
 import { connectorName } from "@agenteschat/client/lib/scopes";
 import { createI18n } from "@/i18n";
 import { CATALOG } from "./fake-api";
+import { createFakeAccess } from "./fakes/access";
 
 const server = (reviewedAt: string | null, accesses: (ToolDecision | null)[]): CustomServer => ({
   id: "s",
@@ -39,30 +40,19 @@ const server = (reviewedAt: string | null, accesses: (ToolDecision | null)[]): C
 });
 
 describe("what a custom server's tools do", () => {
-  test("undecided tools start with the suggestion (else read-only → Lê, the rest asks for approval)", () => {
-    expect(defaultAccess({ readOnlyHint: true })).toBe("read");
-    expect(defaultAccess({ readOnlyHint: null })).toBe("approval");
-    const drafts = draftFrom(server(null, [null, null, null]));
-    expect(drafts.map((d) => [d.access, d.on, d.label])).toEqual([
-      ["read", true, "Tool 0"],
-      ["write", true, "Tool 1"],
-      ["approval", true, "Tool 2"],
-    ]);
+  // Tools come in working at their level (ADR 0016 addendum of 2026-12-09): no save is waited for.
+  test("every tool that is on is offered, whether or not anyone saved the levels; off is never offered", () => {
     expect(humanize("list_tickets")).toBe("List tickets");
+    expect(exposedTools(server(null, ["read", "approval"])).map((t) => t.name)).toEqual(["tool_0", "tool_1"]);
+    const s = server("2026-10-14", ["read", "off", "write"]);
+    expect(exposedTools(s).map((t) => t.name)).toEqual(["tool_0", "tool_2"]);
+    expect(toolsToReview(s)).toBe(0);
   });
 
-  test("off is a decision: kept off, not offered, not waiting for review; saved as `off`", () => {
-    const s = server("2026-10-14", ["read", "off", null]);
-    const drafts = draftFrom(s);
-    expect(drafts.map((d) => [d.on, d.isNew])).toEqual([
-      [true, false],
-      [false, false],
-      [true, true],
-    ]);
-    expect(toolsToReview(s)).toBe(1);
+  test("a row stored with no level (before tools came in with one) is neither offered nor counted as a tool", () => {
+    const s = server(null, ["read", null]);
     expect(exposedTools(s).map((t) => t.name)).toEqual(["tool_0"]);
-    expect(exposedTools(server(null, ["read"]))).toEqual([]);
-    expect(decisionsOf(drafts).map((d) => d.access)).toEqual(["read", "off", "approval"]);
+    expect(toolsToReview(s)).toBe(1);
   });
 });
 
@@ -86,11 +76,14 @@ describe("Conectados: one row per connection, whatever its kind", () => {
       serverUrl: "https://oauth.zapier.example/mcp/",
       createdAt: "2026-10-03T00:00:00Z",
     };
-    const items = connectedItems([conn("c1", "github")], [server(null, [null]), zapier], CATALOG.connectors);
+    const fresh = { ...server(null, ["read", "approval"]), id: "n", createdAt: "2026-10-04T00:00:00Z" };
+    const items = connectedItems([conn("c1", "github")], [server(null, [null]), zapier, fresh], CATALOG.connectors);
+    // A server no one saved yet offers its tools as they came in; only rows with no level (from before) wait.
     expect(items.map((i) => [i.id, i.custom, i.def?.id ?? null, i.tools, i.pending, i.needsReview])).toEqual([
       ["s", true, null, 0, 1, true],
       ["c1", false, "github", 3, 0, false],
       ["z", true, "zapier", 1, 1, true],
+      ["n", true, null, 2, 0, false],
     ]);
     expect(items[2]?.account).toBe("oauth.zapier.example");
     expect([...connectedIds(items)].sort()).toEqual(["github", "zapier"]);
@@ -256,10 +249,149 @@ describe("one level per agent and connection", () => {
     });
   });
 
+  test("a level saved at once keeps how it was for Undo, tools picked one by one included", async () => {
+    // GitHub tool by tool: merging on, reading files off ("Personalizado"), and everything else as it is.
+    const access = tree((a) => {
+      const merge = a.connectors[0]?.scopes[1]?.tools[0];
+      if (merge) merge.state = "granted";
+      const s1 = a.connectors[1];
+      if (s1) s1.state = "granted";
+    });
+    expect(levelIn(access, "connector:conn-gh")).toBe("custom");
+    const raw: ScopeGrant[] = [{ connectionId: "s1", scope: "connector:*" }];
+    const sent: AccessInput[] = [];
+    const api = {
+      access: {
+        get: async () => access,
+        set: async (_org: string, _agent: string, body: AccessInput) => {
+          sent.push(body);
+          return access;
+        },
+      },
+      scopes: { get: async () => raw },
+    } as unknown as Parameters<typeof saveLevelsUndoable>[0];
+    const { before } = await saveLevelsUndoable(api, "org", "agent", { "connector:conn-gh": "write" });
+    expect(sent[0]?.connectors).toEqual({ s1: true, "conn-gh": true });
+    // Undo puts back the one tool, not a level.
+    expect(before.input).toEqual(inputFromAccess(access, raw));
+    expect(before.input.connectors).toEqual({ s1: true });
+    expect(before.input.tools.allow).toEqual([{ connectionId: "conn-gh", name: "github_merge" }]);
+    expect(before.changed).toEqual(["connector:conn-gh"]);
+  });
+
   test("our tools by scope: sensitive ones always ask, *.read only reads", () => {
     expect(catalogToolClass({ scope: "github:pr.merge", sensitive: true })).toBe("approval");
     expect(catalogToolClass({ scope: "github:repo.read", sensitive: false })).toBe("read");
     expect(catalogToolClass({ scope: "github:pr.write", sensitive: false })).toBe("write");
+  });
+});
+
+/** Levels saved one after another over the tests' server, each with its own Undo. */
+describe("Undo of a level saved at once", () => {
+  const start = async (over: Partial<AccessInput> = {}) => {
+    const access = createFakeAccess(
+      async () => [conn("conn-gh", "github")],
+      () => {},
+    );
+    const api = { access, scopes: { get: async () => [] } } as unknown as Parameters<typeof undoLevels>[0];
+    const input: AccessInput = {
+      all: false,
+      connectors: {},
+      scopes: [{ connectionId: null, scope: "memory:write" }],
+      tools: { allow: [], deny: [] },
+      ...over,
+    };
+    await access.set("org", "ada", input);
+    return {
+      input,
+      save: async (id: string, level: Level) => (await saveLevelsUndoable(api, "org", "ada", { [id]: level })).before,
+      undo: (before: Parameters<typeof undoLevels>[3]) => undoLevels(api, "org", "ada", before),
+      now: () => access.get("org", "ada"),
+    };
+  };
+  const GITHUB = "connector:conn-gh";
+
+  test("only its own change goes back: a level saved after it stays, whichever is undone first", async () => {
+    const { save, undo, now } = await start();
+    const github = await save(GITHUB, "read");
+    const drive = await save("area:drive", "write");
+    expect(levelsOf(await undo(github))).toMatchObject({ [GITHUB]: "none", "area:drive": "write" });
+    expect(levelsOf(await undo(drive))).toMatchObject({ [GITHUB]: "none", "area:drive": "none" });
+    // What neither touched is as it was.
+    expect((await now()).builtins.find((s) => s.scope === "memory:write")?.state).toBe("granted");
+  });
+
+  test("with nothing saved since, the grants come back exactly as they were, 'all tools' included", async () => {
+    const { input, save, undo, now } = await start({ all: true });
+    const drive = await save("area:drive", "none");
+    expect((await now()).all).toBe(false);
+    const back = await undo(drive);
+    expect(back.all).toBe(true);
+    expect(inputFromAccess(back)).toEqual(input);
+  });
+
+  test("tools picked one by one come back as they were, with another level saved in between", async () => {
+    const merge = { connectionId: "conn-gh", name: "github_merge_pull_request" };
+    const { save, undo } = await start({ tools: { allow: [merge], deny: [] } });
+    const github = await save(GITHUB, "write");
+    await save("area:issues", "write");
+    const back = await undo(github);
+    expect(levelsOf(back)).toMatchObject({ [GITHUB]: "custom", "area:issues": "write" });
+    expect(inputFromAccess(back).tools.allow).toEqual([merge]);
+    expect(inputFromAccess(back).connectors).toEqual({});
+  });
+
+  test("what 'all tools' gave comes back whole, but for what was denied, and later saves stay", async () => {
+    const merge = { connectionId: "conn-gh", name: "github_merge_pull_request" };
+    const { save, undo } = await start({ all: true, tools: { allow: [], deny: [merge] } });
+    const github = await save(GITHUB, "none");
+    await save("area:drive", "none");
+    const back = await undo(github);
+    expect(levelsOf(back)).toMatchObject({ [GITHUB]: "custom", "area:drive": "none", "area:issues": "write" });
+    expect(inputFromAccess(back).connectors).toEqual({ "conn-gh": true });
+    expect(inputFromAccess(back).tools.deny).toEqual([merge]);
+  });
+});
+
+describe("an agent's apps on one line", () => {
+  test("the team's apps, then the reader's own, then the built-in areas; in use is any level but Sem acesso", () => {
+    const access = tree((a) => {
+      const gh = a.connectors[0];
+      // The reader's own GitHub, one tool of it on.
+      if (gh) gh.ownerUserId = "ana";
+      const merge = gh?.scopes[1]?.tools[0];
+      if (merge) merge.state = "granted";
+    });
+    const { apps, builtins } = accessParts(access);
+    expect(apps.map((r) => [r.id, r.personal])).toEqual([
+      ["connector:s1", false],
+      ["connector:conn-gh", true],
+    ]);
+    expect(builtins.map((r) => r.id)).toEqual(["area:context"]);
+    expect(inUse(apps).map((r) => r.id)).toEqual(["connector:conn-gh"]);
+    expect(inUse(builtins)).toHaveLength(1);
+  });
+
+  test("the names, those past three counted, every app by its number, or none yet", () => {
+    const i18n = createI18n("pt-BR");
+    const t = i18n.t.bind(i18n);
+    const say = (names: string[], total = 9) => appsInUseText(t, names, total).replaceAll("\u00a0", " ");
+    expect(say([])).toBe("Nenhum app ainda");
+    expect(say(["GitHub"])).toBe("GitHub");
+    // A fourth name takes the room "e mais 1" would.
+    expect(say(["GitHub", "Linear", "Sentry", "Notion"])).toBe("GitHub, Linear, Sentry, Notion");
+    expect(say(["GitHub", "Linear", "Sentry", "Notion", "Stripe"])).toBe("GitHub, Linear, Sentry e mais 2");
+    // Every app, by its number only when the line couldn't name them.
+    expect(say(["GitHub", "Linear"], 2)).toBe("GitHub, Linear");
+    expect(say(["GitHub", "Linear", "Sentry", "Notion", "Stripe"], 5)).toBe("Todos os 5 apps");
+  });
+
+  test("a short name never breaks in two; one longer than a line may", () => {
+    const i18n = createI18n("en");
+    const t = i18n.t.bind(i18n);
+    expect(appsInUseText(t, ["Google Drive"], 9)).toBe("Google\u00a0Drive");
+    const long = "Servidor interno de relatórios financeiros";
+    expect(appsInUseText(t, [long], 9)).toBe(long);
   });
 });
 

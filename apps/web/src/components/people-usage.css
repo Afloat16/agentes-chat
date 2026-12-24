@@ -22,13 +22,13 @@
 /* With its ⓘ, an `.ac-hintline`: the ⓘ after the last word, on that line's capitals. */
 .pu-title {
   margin: 0;
-  font-size: 19px;
+  font-size: var(--text-h2);
   font-weight: 700;
   line-height: 26px;
 }
 .pu-h4 {
   margin: 0 0 8px;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 650;
   color: var(--muted);
 }
@@ -40,25 +40,12 @@
   flex: none;
 }
 
-.pu-summary {
-  margin: 0;
-  font-size: 14.5px;
-  color: var(--muted);
-}
-.pu-summary [data-tone="near"] {
-  color: var(--warn);
-  font-weight: 600;
-}
-.pu-summary [data-tone="at"] {
-  color: var(--danger);
-  font-weight: 600;
-}
 .pu-hint {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 
@@ -70,12 +57,12 @@
 .pu-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14.5px;
+  font-size: var(--text-md);
 }
 .pu-table th {
   padding: 12px 8px;
   text-align: left;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--muted);
   white-space: nowrap;
@@ -152,7 +139,7 @@ th.pu-num .pu-sort {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -167,11 +154,6 @@ th.pu-num .pu-sort {
 }
 .pu-now > .ac-iconline {
   gap: 6px;
-}
-/* Cut out of the card's own face (the kit's `--stack-ring`): inside the card `--surface-raised` is a step up, a lighter
-   ring in dark. */
-.pu-faces .ac-avatar {
-  outline: 2px solid var(--stack-ring, var(--surface-raised));
 }
 
 /* A month's use against its limit: the words, then the bar; amber from 80%, red at it. */
@@ -208,7 +190,7 @@ th.pu-num .pu-sort {
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 650;
 }
 .pu-live__dot {
@@ -229,7 +211,7 @@ th.pu-num .pu-sort {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .pu-live__text {
   min-width: 0;
@@ -243,12 +225,12 @@ th.pu-num .pu-sort {
 .ac-dialog.pu-drawer {
   left: auto;
   right: 0;
-  top: 0;
+  top: var(--window-top);
   bottom: 0;
   transform: none;
   width: min(480px, 100%);
   max-height: none;
-  height: 100dvh;
+  height: calc(100dvh - var(--window-top));
   border-radius: 0;
   animation: none;
 }
@@ -281,7 +263,7 @@ th.pu-num .pu-sort {
   flex-wrap: wrap;
 }
 .pu-limit__line {
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 .pu-limit[data-state="at"] .pu-limit__line {
@@ -295,7 +277,7 @@ th.pu-num .pu-sort {
   gap: 8px;
 }
 .pu-limit__asked {
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 /* A small field of the ruler, as the small Save and Cancel beside it (as a task's reason field is). */
@@ -309,12 +291,25 @@ th.pu-num .pu-sort {
 .pu-days .ac-usage-days {
   height: 110px;
 }
+/* A column per day, as the chart above draws them (`.ac-usage-days`, whose 3px gaps move a number at most 1.5px):
+   each number under its own day's bar, the first and the last kept inside the chart's edges. */
 .pu-axis {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(var(--days, 31), minmax(0, 1fr));
   margin: 6px 0 8px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--faint);
+}
+.pu-axis > span {
+  display: flex;
+  justify-content: center;
+  white-space: nowrap;
+}
+.pu-axis > :first-child {
+  justify-content: flex-start;
+}
+.pu-axis > :last-child {
+  justify-content: flex-end;
 }
 .pu-agents,
 .pu-recent {
@@ -332,7 +327,7 @@ th.pu-num .pu-sort {
 }
 /* A MediaRow: the agent's face, what it did and its amount on one line, where under them. */
 .pu-recent__row > .ac-mediarow__body {
-  font-size: 13.5px;
+  font-size: var(--text-sm);
 }
 .pu-recent__title .ac-icon--inline {
   margin-right: 6px;
@@ -384,23 +379,14 @@ th.pu-num .pu-sort {
 }
 .pu-mine__line {
   margin: 0 0 8px;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 @media (max-width: 760px) {
   .pu-head {
     flex-direction: column;
   }
-  /* A control stays on its row's line while the words wrap, down to 14 characters a line (at 320 it goes under them,
-     on the rows' right edge); the lone Salvar fills the card. */
-  .pu-limits .settings-row > .ac-actrow__text {
-    flex-basis: 14ch;
-  }
-  .pu-limits .settings-row > .settings-row__end {
-    flex-basis: auto;
-    margin-left: auto;
-    padding-left: 0;
-  }
+  /* The lone Salvar fills the card. */
   .pu-pick__select {
     width: 176px;
   }
@@ -418,7 +404,7 @@ th.pu-num .pu-sort {
   margin-top: var(--space-2);
 }
 .pu-asks__see {
-  font-size: 14px;
+  font-size: var(--text-md);
   white-space: nowrap;
 }
 /* Right under a waiting row's card, as a change request's card is. */

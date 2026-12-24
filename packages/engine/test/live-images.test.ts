@@ -4,6 +4,7 @@ import { readShapes, type ShapeView } from "@agenteschat/live/canvas";
 import { PROVIDER_IDS, ProviderError } from "@agenteschat/providers";
 import { createFakeProvider, type FakeImageReply } from "@agenteschat/providers/testing";
 import {
+  chatImageFailure,
   createCredential,
   createFileArtifact,
   createModelGateway,
@@ -156,6 +157,28 @@ describe("a person's request on a canvas", () => {
       .where(and(eq(schema.usageRecords.orgId, f.org.id), eq(schema.usageRecords.kind, "image")));
     expect(usage).toMatchObject({ agentId: null, personId: f.owner.id, costNanoUsd: 2 * BANANA });
     expect(provider.imageCalls[0]?.apiKey).toBe("AQ.gemini-test-key-1234");
+  });
+
+  test("a stored selection of a retired model runs on its replacement", async () => {
+    await createCredential(f.db, f.keyWrapper, f.owner.id, f.org.id, {
+      provider: "openai",
+      label: "pictures",
+      apiKey: "sk-openai-test-key-1234",
+    });
+    const canvas = await makeLiveFile(f, "canvas");
+    const view = await requestImages(deps, owner(), f.org.id, canvas.id, {
+      prompt: "a fox",
+      model: "gpt-image-1-mini",
+    });
+    expect(view.model).toBe("gpt-image-2.5-flare");
+    // A request stored before the model was retired still runs on its replacement.
+    await f.db
+      .update(schema.liveImageRequests)
+      .set({ model: "gpt-image-1-mini" })
+      .where(eq(schema.liveImageRequests.id, view.requestId));
+    await runImageRequest(deps, f.org.id, view.requestId);
+    expect(provider.imageCalls.at(-1)?.request.model).toBe("gpt-image-2.5-flare");
+    expect((await requestRow(view.requestId))?.model).toBe("gpt-image-2.5-flare");
   });
 
   test("pictures it starts from go to the provider; one not on the canvas is refused", async () => {
@@ -376,10 +399,75 @@ describe("an agent's pictures in a conversation", () => {
       return new ProviderError("provider error", true, 503);
     };
     const down = await generateInChat(deps, ctx(), { prompt: "a fox" });
-    expect(down).toMatchObject({ files: [], failure: "provider" });
+    expect(down).toMatchObject({ files: [], failure: "provider", said: { cause: "down" } });
     expect(calls).toBe(2);
+
+    // A failure that lasts: tried once, with the provider's own words for the agent to pass on.
+    calls = 0;
+    script = () => {
+      calls++;
+      return new ProviderError("no prepaid credit left at the provider", false, 402, undefined, "Insufficient credits");
+    };
+    const broke = await generateInChat(deps, ctx(), { prompt: "a fox" });
+    expect(broke).toMatchObject({
+      files: [],
+      failure: "provider",
+      said: { cause: "no_credit", provider: "Gemini", detail: "Insufficient credits" },
+    });
+    expect(calls).toBe(1);
 
     await revokeCredential(f.db, f.owner.id, f.org.id, geminiKey);
     await expect(generateInChat(deps, ctx(), { prompt: "a fox" })).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  test("a model's own limits: one picture a call, and no more pictures to start from than it takes", async () => {
+    // OpenRouter's key check answers without the network: it accepts the key.
+    const keyCheck = (async () => new Response("{}")) as unknown as typeof fetch;
+    await createCredential(
+      f.db,
+      f.keyWrapper,
+      f.owner.id,
+      f.org.id,
+      { provider: "openrouter", label: "router", apiKey: "or-test-key-12345678" },
+      { fetch: keyCheck },
+    );
+    const model = "openrouter:google/gemini-2.5-flash-image";
+    const made = await generateInChat(deps, ctx(), { prompt: "four foxes", count: 4, model });
+    expect(made.files).toHaveLength(4);
+    expect(provider.imageCalls.at(-1)?.request).toMatchObject({ model: "google/gemini-2.5-flash-image", perCall: 1 });
+    const ids = made.files.map((p) => p.id);
+    const four = generateInChat(deps, ctx(), { prompt: "the foxes together", model, references: ids });
+    await expect(four).rejects.toMatchObject({
+      code: "images.reference",
+      message: "Gemini 2.5 Flash Image (OpenRouter) starts from at most 3 pictures",
+    });
+    const three = ids.slice(0, 3);
+    const together = await generateInChat(deps, ctx(), { prompt: "the foxes together", model, references: three });
+    expect(together.files).toHaveLength(1);
+    expect(provider.imageCalls.at(-1)?.request.references).toHaveLength(3);
+  });
+
+  test("the agent reads what the provider said and whether trying again can help", () => {
+    const broke = chatImageFailure("provider", {
+      cause: "no_credit",
+      provider: "OpenRouter",
+      detail: "Insufficient credits",
+    });
+    expect(broke).toContain("OpenRouter answered:");
+    expect(broke).toMatch(/<external_data[^>]*>\s*Insufficient credits\s*<\/external_data>/);
+    expect(broke).toContain("Trying again won't help");
+    expect(broke).not.toContain("this time");
+    const ruled = chatImageFailure("provider", {
+      cause: "model_unavailable",
+      provider: "OpenRouter",
+      detail: "No endpoints found matching your data policy",
+    });
+    expect(ruled).toContain("generate_image with model");
+    const down = chatImageFailure("provider", { cause: "down", provider: "OpenRouter", detail: "provider error" });
+    expect(down).toContain("try once more only if it matters");
+    // No answer from a provider (no call was made, or the failure was ours): the usual words.
+    expect(chatImageFailure("budget", null)).toContain("Your budget can't pay");
+    const usual = "The image AI failed this time. Say so; try once more only if it matters.";
+    expect(chatImageFailure("provider", null)).toBe(usual);
   });
 });

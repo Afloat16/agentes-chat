@@ -138,6 +138,16 @@ business step: its agents (bringing them from another app, or "Seguir sem agente
 for its first one, and connecting an AI, then the right hand's DM. On a billing hold the card's first row is "Ligue os
 seus agentes.", before the four rows above.
 
+## Amendment (2026-11-26): the personal onboarding asks its AI (§2)
+
+ADR 0162 (amended 2026-11-26), ADR 0264: after "For me", the personal onboarding no longer asks about the person or
+brings agents first. It asks how to start, in the person's own words: their AI (Claude, ChatGPT, Gemini or another)
+finds the tasks that take most of their time, at work or outside it, and proposes an agent for each, or they start
+from scratch with the right hand. A picked agent's first week follows, then the plan ("Hire <name>"), the team's photo
+once paid ("Welcome to your team"), and connecting an AI; there is still no name and no people step. Its count is four
+steps (how to start, asking its AI with the pick, the week, the plan), two from scratch. What the AI said about the
+person becomes the workspace's context when it has none, what the person wants help with (ADR 0264).
+
 ## Amendment (2026-11-26): group conversations by their names and their agents
 
 A personal workspace's group conversations read as conversations with people and agents, not as a team's channels.
@@ -168,3 +178,55 @@ A personal workspace's group conversations read as conversations with people and
   from an older server a group conversation stays a channel with its `#`, and the phone's field stays lower case with no
   spaces, as that server requires. An older phone app on a newer server shows the names as written, with a `#` before
   them, and creates groups as before.
+
+## Amendment (2026-11-29): every channel's face on the phone, its people too
+
+On the phone a channel no longer stands as a `#`: a blue tile with a big `#` was the loudest thing on the list and
+said nothing about the channel. Every channel, in both modes, shows who is in it in the group's face (`GroupFace`): its
+agents first, then its people, four at most and "+N" past them. The channel list carries each channel's first four
+people other than the reader and how many there are (`personIds`, `personCount`), beside its agents; a personal
+workspace's group has only its owner, so its face stays its agents. Wherever the phone shows a channel where a face
+would go (the home's rows and Favoritos, the switcher, Search, a channel's menu and options), it reads the face off the
+channel list (`ChannelTile` with its `channelId`); until the list knows it, a quiet tile with the people mark, never a
+`#`. The web keeps its `#` for a team's channels.
+
+
+## Amendment (2026-12-13): Appearance, one place for how things look (§3)
+
+How the app and conversations look was spread over Your account: a "Conversation" card that drew every choice as a
+large picture (four styles, two ways a conversation opens, two sidebar lists, two places for agents), and "On this
+device" below it. People couldn't find the theme under the pictures, and the card read as the page.
+
+- **One entry, Appearance**, right after Your account, in a personal workspace's short list and a team's
+  (`PERSONAL_SETTINGS`, `TEAM_SETTINGS`; the web's section `appearance`, `/settings/appearance`). The phone's twin is
+  the Appearance page Você already had, so the phone's settings lists don't change.
+- **What it holds, one control each:** On this device (theme, the app icon of ADR 0179, sounds, the desktop app's menus);
+  Conversation (each kind's style as a select, Clara or Forte nested under a kind in Bolhas, the text size, the
+  background, whole messages, where a conversation opens, how agents talk to you of ADR 0147); Sidebar (the list's look,
+  and in a team where agents are listed).
+- **One live preview per kind**, channels and DMs side by side above the controls (one over the other on a narrow
+  card), drawn by the conversation's own code at the chosen size over the chosen background. No picture per option.
+- **Your account keeps the person:** profile, e-mail, time zone and language (language joins the first card), what
+  agents show under their replies, where the app opens, usage data, the phone, the password, plans and deleting the
+  account.
+
+## Amendment (2026-12-15): one picture for a group
+
+The phone's conversation list and channel header use the same picture. The reader is outside the picture and
+included in the title's member total. Two participants share one portrait. Three fill a mosaic with a tall first
+column, four fill a two-by-two grid. Further participants count towards a badge on the picture, up to “99+”.
+The web uses the same layout for personal groups. Team channels on the web keep their `#`.
+
+On the phone, tapping the count in the list shows the participants outside the picture without opening the
+conversation. From there the full member list is one tap away. In the iPhone header, the name overlaps the bottom
+of the picture slightly, so its count moves to the upper right. The picture opens the other participants when there
+are any. The name always opens the full list.
+
+## Amendment (2026-12-22): a team's channel is named in any script
+
+A team's channel kept lower-case names of a-z only, so the name field dropped what a person typed in Korean, Japanese,
+Russian or Hindi. `CHANNEL_NAME` (`packages/tokens/src/channel-refs.ts`), one rule for the server and the apps, now also
+takes letters and digits of other scripts. Latin names are as before, ASCII and lower case ("Ação" → `acao`). Words may
+run on past a `#name` in a script that puts no space there ("#마케팅에서"): the longest channel name it starts with is the
+link and the rest stays text (`channelRefNames`). That holds for Hangul, Han, Hiragana, Katakana, Thai, Lao, Khmer and
+Myanmar. A word of any other script, Latin or Russian, is never cut.

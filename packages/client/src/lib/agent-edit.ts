@@ -1,6 +1,7 @@
 import type { AgentAudience, BrainKind, Run } from "../api/types";
 import type { EditorsValue } from "./audience";
 import { readBudget } from "./new-agent";
+import { sameSet } from "./sets";
 
 /*
  * The agent page: one draft over
@@ -15,6 +16,7 @@ export const AGENT_TABS = [
   "access",
   "skills",
   "memory",
+  "email",
   "files",
   "usage",
   "activity",
@@ -40,16 +42,35 @@ export type AgentSection = (typeof AGENT_SECTIONS)[number];
 export const isAgentSection = (v: unknown): v is AgentSection => AGENT_SECTIONS.includes(v as AgentSection);
 
 /**
- * The screens "Quem pensa" can open on from a link (ADR 0032 §5, addendum 2026-11-10): `switch` is its first screen
- * with the account list open, `add` its "Add account" screen (Back leads to the first one).
+ * What a link to "Quem pensa" can ask for (ADR 0032 §5, addenda 2026-11-10 and 2026-12-21): `model` its first screen,
+ * `switch` that screen with the account list open, `more` "Mais opções". `add` and `key` ask for an AI that isn't here
+ * yet: the apps open "Adicionar IA" for the agent, on its choices or on the API key.
  */
-export const BRAIN_SCREENS = ["model", "more", "switch", "add"] as const;
+export const BRAIN_SCREENS = ["model", "more", "switch", "add", "key"] as const;
 export type BrainScreen = (typeof BRAIN_SCREENS)[number];
 export const isBrainScreen = (v: unknown): v is BrainScreen => BRAIN_SCREENS.includes(v as BrainScreen);
 
+/**
+ * A `BrainScreen` with what a notice asked for on it: `key:<provider>` picks that provider for the key, `add:<plan>`
+ * opens on that plan's sign-in (Back leads to every other choice). A plain screen otherwise.
+ */
+export type BrainLink = BrainScreen | `key:${string}` | `add:${string}`;
+export function brainLinkParts(link: BrainLink): { screen: BrainScreen; ai?: string } {
+  const [screen, ai] = link.split(":", 2) as [BrainScreen, string | undefined];
+  return ai ? { screen, ai } : { screen };
+}
+export const isBrainLink = (v: unknown): v is BrainLink => {
+  if (typeof v !== "string") return false;
+  const [screen, ai, rest] = v.split(":");
+  if (rest !== undefined) return false;
+  return ai === undefined
+    ? isBrainScreen(screen)
+    : (screen === "key" || screen === "add") && /^[a-z0-9_-]{1,40}$/.test(ai);
+};
+
 /*
  * A personal workspace's agent page (ADR 0159 §3): the same page, simpler. Its bar keeps what one person uses
- * (Overview, Instructions, Skills, Memory, the apps it can use, its name and look) and an Advanced tab holds the rest:
+ * (Overview, Email, Instructions, Skills, Memory, the apps it can use, its name and look) and an Advanced tab holds the rest:
  * who owns it and talks to it, its conversations, computer, brakes and danger zone, its built-in areas, databases and
  * rules, with Activity, Files and Usage a click away. Every tab and section keeps its address. Skills is a tab as in a
  * team's page: what the agent knows is something one person looks for, not a setting to dig for in Advanced.
@@ -58,6 +79,7 @@ export const isBrainScreen = (v: unknown): v is BrainScreen => BRAIN_SCREENS.inc
 /** The bar in a personal workspace; Activity, Files or Usage join it while open. */
 export const PERSONAL_AGENT_TABS = [
   "overview",
+  "email",
   "instructions",
   "skills",
   "memory",
@@ -84,23 +106,27 @@ export function shownAgentTab(tab: AgentTab, sec: AgentSection | undefined, pers
 
 /**
  * `?tab=settings&sec=brain` (unknown values are dropped; the old `sec=model` lands on "Quem pensa"), with `&brain=model`
- * (or `more`, `switch`) opening "Quem pensa" on that screen.
+ * (or `more`, `switch`, `add`, `key`, `key:<provider>`, `add:<plan>`: a `BrainLink`) opening "Who thinks" on that screen.
  * `?computer=1` opens the agent's computer; `?browser=1`, `?desktop=1` and `?terminal=1` are older links to it
- * (notifications, the Mac app's tray).
+ * (notifications, the Mac app's tray). `?tab=email&mail=` opens one email conversation.
  */
 export function agentSearch(search: Record<string, unknown>): {
   tab?: AgentTab;
   sec?: AgentSection;
-  brain?: BrainScreen;
+  brain?: BrainLink;
   computer?: 1;
+  mail?: string;
 } {
   const sec = search.sec === "model" ? "brain" : search.sec;
   const on = (v: unknown) => v === 1 || v === "1" || v === true;
   return {
     tab: isAgentTab(search.tab) ? search.tab : undefined,
     sec: isAgentSection(sec) ? sec : undefined,
-    ...(sec === "brain" && isBrainScreen(search.brain) ? { brain: search.brain } : {}),
+    ...(sec === "brain" && isBrainLink(search.brain) ? { brain: search.brain } : {}),
     ...([search.computer, search.browser, search.desktop, search.terminal].some(on) ? { computer: 1 as const } : {}),
+    ...(search.tab === "email" && typeof search.mail === "string" && /^[\w-]{1,64}$/.test(search.mail)
+      ? { mail: search.mail }
+      : {}),
   };
 }
 
@@ -119,11 +145,6 @@ export const sameAudience = (a: AgentAudience, b: AgentAudience) =>
   a.mode === b.mode &&
   (a.mode !== "people" || (sameList(a.userIds, b.userIds) && sameList(a.roleIds ?? [], b.roleIds ?? [])));
 
-const sameSet = (a: readonly string[], b: readonly string[]) => {
-  const x = new Set(a);
-  const y = new Set(b);
-  return x.size === y.size && [...x].every((id) => y.has(id));
-};
 /** The people and roles a "Quem pode editar" choice names: none under "owner". */
 const editorIds = (e: EditorsValue) => (e.mode === "people" ? e : { userIds: [], roleIds: [] });
 /**
@@ -142,7 +163,10 @@ export const budgetValue = (text: string): number | null | undefined => {
   return b.invalid ? undefined : b.amount;
 };
 
-/** Lines added and removed between two texts (the instructions' "2 linhas novas, 1 removida"). */
+/**
+ * Lines changed, added and removed between two texts (the instructions' "1 line changed, 2 new lines"). A removed line
+ * and an added one pair up as one changed line, since a person who edits a line thinks of it as changed.
+ */
 export function lineChanges(before: string, after: string) {
   const a = before.split("\n");
   const b = after.split("\n");
@@ -156,7 +180,8 @@ export function lineChanges(before: string, after: string) {
     for (let j = m - 1; j >= 0; j--)
       lcs[i * w + j] = a[i] === b[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
   const same = at(0, 0);
-  return { added: m - same, removed: n - same };
+  const changed = Math.min(m - same, n - same);
+  return { changed, added: m - same - changed, removed: n - same - changed };
 }
 
 /** The new channel list (PUT replaces it): keeps DMs, private channels and auto-reply; adds and removes. */

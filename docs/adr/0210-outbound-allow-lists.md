@@ -61,4 +61,51 @@ it. A server open to sign-up had no way to allow one network without opening all
 - `assertPublicHttpsUrl` also guards the pages agents read and the skills they fetch, so what the lists allow, an
   agent may open too. The lists are the operator's to keep narrow.
 - The switch's plain `fetch` stays where no list is set, so a self-hosted server that reached public addresses
-  through a proxy the plain `fetch` honours keeps doing so.
+  through a proxy the plain `fetch` honours keeps doing so (no longer: addendum 2026-12-18).
+
+## Addendum (2026-12-01): custom MCP servers over http:// and on loopback (#288, #872)
+
+A self-hosted install often runs its MCP servers as plain HTTP on the LAN, a tailnet or the same machine, with no
+TLS. Those were refused twice: http:// everywhere, loopback always.
+
+1. **Only a custom MCP server's addresses, only where listed.** The connect check (`connectors/custom.ts`,
+   `own-client.ts`), its OAuth discovery, registration and token calls (`oauth-mcp.ts`, `connections.ts`
+   `namedTokenFetch`) and the MCP transport (`mcp.ts` `connectOverHttp`) pass `{ localMcp: true }`
+   (`OutboundReach`) to `assertPublicHttpsUrl`, `publicHttpsFetch` and `outboundFetch`. With it, an `http://`
+   address passes when every address it resolves to is private and allowed by the lists (§2), and the request goes
+   over `node:http` to the same pinned address. Every other caller (pages agents read, skills, webhooks, a
+   workspace's bucket, a database, a mail server) keeps https:// only and no loopback.
+2. **http:// never reaches a public address.** A key or a token sent there would cross the internet in clear text.
+   The refusal is `url.http_not_listed`, with the host; the apps say to use https:// or to list the host.
+3. **Loopback only when written down as such.** Under `localMcp`, a loopback address passes when the operator put
+   it in `OUTBOUND_ALLOW_CIDRS` itself, alone (`127.0.0.1`, `::1`, or with `/32` or `/128`; a range such as
+   `0.0.0.0/0` or `127.0.0.0/8` never opens loopback), or the name typed is `localhost` and
+   `OUTBOUND_ALLOW_HOSTS` holds `localhost` (the one single-label entry the setting takes). A listed suffix or name
+   whose DNS answers loopback doesn't count: its DNS isn't the operator saying "this machine". `*.localhost`,
+   unspecified, link-local and metadata addresses stay refused (§4).
+4. **No new setting.** The lists stay the opt-in, so agentes.chat Cloud, which never sets them, is unchanged. The
+   apps' forms take `http://` for a server by address (`isServerUrl`) and leave the refusal to the server, which
+   knows its lists.
+
+Consequences: listing loopback opens every port on the server's machine to everyone who can add a custom MCP
+server, so the docs say to do it only with sign-up closed. In a container, `localhost` is the container itself, so a server on the host is reached at its LAN or
+`host.docker.internal` address, listed. A program that speaks MCP over stdio on a paired computer is out of reach
+here: the server never runs programs there.
+
+## Addendum (2026-12-18): always pinned, and IPv4 inside translated IPv6 addresses
+
+1. **`outboundFetch` is never the plain `fetch`.** With the private switch on and no list set, it was the runtime's
+   `fetch`: no address checked at connect time, and redirects followed wherever they pointed. It is now always the
+   pinned `publicHttpsFetch`, with or without the lists (§3), so every request and every redirect hop
+   (`ownRedirects`) is checked and pinned, and §4's addresses never pass. `allowPrivateOutbound` is gone; the switch
+   opens a workspace's own model endpoint only (ADR 0146), which already was all it opened at save time (§1). A
+   server that reached the internet only through a proxy set in its environment now reaches typed addresses
+   directly, as it already did with a list set.
+2. **Translated IPv6 addresses are judged by the IPv4 they carry.** NAT64's well-known prefix (`64:ff9b::/96`,
+   RFC 6052), 6to4 (`2002::/16`, RFC 3056) and IPv4-translated (`::ffff:0:0:0/96`, RFC 2765) are judged as their
+   IPv4 address, like an IPv4-mapped one (§4).
+   Prefixes whose IPv4 address can't be read from the address alone, the rest of `64:ff9b::/32` (local-use NAT64,
+   RFC 8215) and Teredo (`2001::/32`), never pass. The 6to4 relay range `192.88.99.0/24` counts as reserved, and an IPv6 address
+   outside global unicast (`2000::/3`) is never public, as the runner already judged it. The
+   runner's check of a lent connection's addresses (`publicAddress`) reads them the same way; both use
+   `@agenteschat/adapters/ip-address`.

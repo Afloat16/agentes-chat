@@ -1,6 +1,6 @@
 /*
- * What a person meets right after the onboarding (ADR 0160): the beta notice, Connect an AI with the team on its
- * stage, and the feedback form. One pixel sky for the three, with the workspace's own agents on it.
+ * The narrow dialogs under the pixel sky, with the workspace's own agents on it (ADR 0160): connecting and adding an
+ * AI, and the feedback form (the welcome wizard has its own sheets).
  */
 
 /* ---------- the team on its sky ---------- */
@@ -27,10 +27,6 @@
   justify-content: center;
   gap: 14px;
 }
-.team-scene--tall .team-scene__row {
-  flex-direction: column-reverse;
-  gap: 16px;
-}
 .team-scene__cast {
   display: flex;
   align-items: flex-end;
@@ -48,14 +44,6 @@
 .team-scene .team-scene__agent[data-lead] .ac-avatar {
   width: 56px;
   height: 56px;
-}
-.team-scene--tall .team-scene__agent .ac-avatar {
-  width: 52px;
-  height: 52px;
-}
-.team-scene--tall .team-scene__agent[data-lead] .ac-avatar {
-  width: 72px;
-  height: 72px;
 }
 /* Up: each one hops once, one after the other. */
 .team-scene__cast[data-awake] .team-scene__agent {
@@ -98,9 +86,6 @@
   display: flex;
   gap: 5px;
 }
-.team-scene--tall .team-scene__trail {
-  flex-direction: column-reverse;
-}
 .team-scene__trail i {
   width: 6px;
   height: 6px;
@@ -114,6 +99,33 @@
 }
 .team-scene__trail[data-state="done"] i {
   background: #fff;
+}
+/* A key its provider refused: the trail broken in the middle, red on the night, and the mark ringed in it, shaken once. */
+.team-scene__trail[data-state="failed"] i {
+  background: var(--on-dark-danger);
+}
+.team-scene__trail[data-state="failed"] i:nth-child(3) {
+  visibility: hidden;
+}
+.team-scene__mark[data-state="failed"] {
+  box-shadow:
+    0 0 0 2px var(--on-dark-danger),
+    0 6px 18px -6px #00000059;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-scene__mark[data-state="failed"] {
+    animation: team-refused 0.42s var(--out) both;
+  }
+}
+@keyframes team-refused {
+  20%,
+  60% {
+    transform: translateX(-3px);
+  }
+  40%,
+  80% {
+    transform: translateX(3px);
+  }
 }
 @keyframes team-walk {
   0% {
@@ -130,46 +142,6 @@
 /* A one-colour mark stays dark on the white plate, on a dark page too. */
 .team-scene__mark .ac-brand--mono {
   color: inherit;
-}
-
-/* ---------- the band over Conectar uma IA: the team, their computer, the AIs ---------- */
-.team-scene.connect-scene {
-  height: 132px;
-  border-radius: var(--radius-lg);
-}
-.connect-scene .team-scene__row {
-  gap: var(--space-3);
-}
-.connect-scene .ac-computer {
-  flex: none;
-}
-.connect-scene__marks {
-  display: flex;
-  flex: none;
-}
-.connect-scene__marks > .team-scene__mark {
-  width: 36px;
-  height: 36px;
-  animation: none;
-}
-/* Each plate over the one before by less than the room around its mark: no mark is covered. */
-.connect-scene__marks > .team-scene__mark + .team-scene__mark {
-  margin-inline-start: calc(-1 * var(--space-2));
-}
-/* A phone: two faces and three pixels a trail, so nothing is cut at the band's edges. */
-@media (max-width: 520px) {
-  .connect-scene .team-scene__row {
-    gap: var(--space-2);
-  }
-  .connect-scene .team-scene__agent:nth-child(3),
-  .connect-scene .team-scene__trail i:nth-child(n + 4) {
-    display: none;
-  }
-}
-@media (max-width: 359px) {
-  .connect-scene .team-scene__trail {
-    display: none;
-  }
 }
 
 /* ---------- the dialogs ---------- */
@@ -193,12 +165,6 @@
   top: 12px;
   right: 12px;
   z-index: 1;
-  background: #00000038;
-  color: #fff;
-}
-.arrival-hero__close:hover {
-  background: #00000059;
-  color: #fff;
 }
 .arrival-lede {
   padding: 20px var(--dialog-pad) 8px;
@@ -214,114 +180,22 @@
 .arrival-lede__text {
   margin: 0;
   color: var(--muted);
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 22px;
   text-wrap: pretty;
 }
 .arrival .ac-dialog__foot-note {
   line-height: 18px;
 }
-.arrival .ac-dialog__foot-note .ac-icon {
-  width: 16px;
-  height: 16px;
-  color: var(--faint);
-}
 
-/* ---------- the beta notice ---------- */
-/* The word in the dot font: an occasion of its own, like a big number. */
-.arrival-beta__word {
-  position: absolute;
-  inset: 20px 0 auto;
-  font-family: var(--font-dot);
-  font-size: 46px;
-  font-weight: 900;
-  line-height: 1;
-  letter-spacing: 0.14em;
-  text-indent: 0.14em;
-  text-align: center;
-  color: #fff;
-  pointer-events: none;
-}
-.arrival-points {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  margin: 0;
-  padding: 6px 0 4px;
-  list-style: none;
-}
-/* An `.ac-iconline`: the icon on the title's line, never centered against the two lines. */
-.arrival-points li {
-  gap: 12px;
-}
-.arrival-points .ac-icon {
-  color: var(--muted);
-}
-.arrival-points b {
-  display: block;
-  font-weight: 600;
-}
-.arrival-points span {
-  display: block;
-  color: var(--muted);
-  font-size: 14px;
-  line-height: 20px;
-  text-wrap: pretty;
-}
-
-/* ---------- Connect an AI, with the team on its stage ---------- */
-.ac-dialog.arrival-connect {
-  display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
-  min-height: 548px;
-}
-.arrival-stage {
-  position: relative;
-  min-height: 0;
-}
-.arrival-stage__cap {
-  position: absolute;
-  inset: 22px 22px auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  color: #fff;
-  pointer-events: none;
-}
-.arrival-stage__cap b {
-  font-size: 19px;
-  font-weight: 650;
-  line-height: 25px;
-  text-wrap: balance;
-}
-.arrival-stage__cap span {
-  font-size: 14px;
-  line-height: 20px;
-  opacity: 0.86;
-  text-wrap: pretty;
-}
-.arrival-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-.arrival-main > .ac-dialog__body {
-  flex: 1 1 auto;
-}
 .arrival-main__steps {
   display: flex;
   flex-direction: column;
   gap: var(--form-gap);
 }
-.arrival-opts {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-/* From a conversation (ADR 0160, addendum): every screen is the sky with who wakes, the title, one thing in the middle
-   (the accounts, the choices, or one instruction) and a footer that is always the same: a note on one line at its
-   start, the secondary action and the main one at its end, as tall as each other. */
+/* Connecting and adding an AI (ADR 0160, addendum): every screen is the sky with who wakes, the title, one thing in the
+   middle (the accounts, the choices, or one instruction) and a footer that is always the same: a note on one line at
+   its start, the secondary action and the main one at its end, as tall as each other. */
 .arrival-chat .arrival-hero {
   height: 132px;
 }
@@ -348,7 +222,7 @@
 .arrival-opts__label {
   margin: 8px 2px 0;
   color: var(--ink-muted);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .arrival-opts__label:first-child {
@@ -387,8 +261,7 @@
 .arrival-chat__acts:empty {
   display: none;
 }
-/* With no footer under it, the body keeps the dialog's own edge at its foot. */
-.arrival-chat > .ac-dialog__body:last-child,
+/* Before the plan's empty actions, the body keeps the dialog's own edge at its foot, as the kit gives a last body. */
 .arrival-chat > .ac-dialog__body:has(+ .arrival-chat__acts:empty) {
   padding-bottom: var(--dialog-pad);
 }
@@ -406,9 +279,7 @@
   flex-direction: column;
   gap: var(--space-2);
 }
-.arrival-for .ac-option[aria-pressed="true"] {
-  --pressed: inset 0 0 0 2px var(--ink);
-}
+
 .arrival-for .ac-option[aria-pressed="true"]::after {
   content: none;
 }
@@ -440,11 +311,11 @@
   min-width: 0;
   overflow-x: clip;
 }
-.arrival-for__title > * + * {
+.arrival-for__title > :where(:not(:first-child)) {
   margin-inline-start: calc(-1 * var(--sep));
   padding-inline-start: var(--sep);
 }
-.arrival-for__title > * + *::before {
+.arrival-for__title > :where(:not(:first-child))::before {
   content: "·";
   display: inline-block;
   width: var(--sep);
@@ -464,7 +335,7 @@
   margin-inline-start: -4px;
   color: #fff;
   font-family: var(--font-dot);
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 900;
   line-height: 1;
 }
@@ -475,7 +346,7 @@
   min-width: 0;
   margin-bottom: 6px;
   color: var(--ink-muted);
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .arrival-forline > b {
   min-width: 0;
@@ -488,7 +359,7 @@
 .arrival-forline__pick {
   flex: none;
   margin-inline-start: auto;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
 }
 /* Whom of them: one row each, a long name whole (it wraps, never cut; ADR 0160 addendum) with the box and the face on
    its first line. No box of its own: the dialog's body scrolls it, only when the window can't hold it, the foot in
@@ -504,7 +375,7 @@
   align-items: start;
   min-height: 44px;
   padding: 10px 2px;
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 24px;
   border-top: 1px solid var(--line);
   cursor: pointer;
@@ -535,13 +406,13 @@
 }
 .ai-turn__count {
   color: var(--ink-muted);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .ai-turn__title {
   margin: 0;
   max-width: 440px;
-  font-size: 17px;
+  font-size: var(--text-h3);
   font-weight: 600;
   line-height: 24px;
   text-wrap: pretty;
@@ -549,7 +420,7 @@
 .ai-turn__help {
   max-width: 440px;
   color: var(--ink-muted);
-  font-size: 14.5px;
+  font-size: var(--text-md);
   line-height: 21px;
   text-wrap: pretty;
 }
@@ -595,15 +466,19 @@
   background: var(--attention);
   color: #fff;
 }
-/* Whom they answer, over a hairline under who woke: the icon on the first line, the way to change it in the words. */
+/* Whom they answer: the icon on the first line, the way to change it in the words. Over "Quem usa?" it stands on its
+   own; under who woke it has a hairline. */
 .ai-aud {
   align-self: stretch;
-  margin: 14px 0 0;
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--text-md);
+  line-height: 20px;
+}
+.ai-turn > :not(.ac-visually-hidden) ~ .ai-aud {
+  margin-top: 14px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
-  color: var(--ink-muted);
-  font-size: 14px;
-  line-height: 20px;
 }
 .ai-aud > .ac-icon {
   color: var(--faint);
@@ -616,7 +491,7 @@
 }
 .agp-addacct__starting {
   color: var(--ink-muted);
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 /* What is already connected. A row: the mark, the name and how full the plan is on one line; who else thinks with it
@@ -656,7 +531,7 @@
 }
 .arrival-have__why {
   color: var(--ink-muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   overflow-wrap: anywhere;
 }
@@ -739,13 +614,13 @@ html:not([data-pointer]) button.arrival-have__row[data-state="checked"]:focus-vi
   overflow-wrap: anywhere;
 }
 .arrival-have__title {
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 600;
   line-height: 20px;
 }
 .arrival-have__line {
   color: var(--ink-muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 /* The title and, after it, the pencil that names the account (ADR 0059 §4): one line, in the title's size. */
@@ -754,7 +629,7 @@ html:not([data-pointer]) button.arrival-have__row[data-state="checked"]:focus-vi
   align-items: center;
   gap: 4px;
   min-width: 0;
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 20px;
 }
 /* "Unnamed account": quieter than a name or an email, until its owner names it. */
@@ -798,7 +673,7 @@ html:not([data-pointer]) .arrival-have__edit:focus-visible {
   gap: 8px;
   height: 20px;
   color: var(--ink-muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   line-height: 20px;
 }
@@ -842,7 +717,7 @@ html:not([data-pointer]) .arrival-have__edit:focus-visible {
   background: none;
   color: var(--ink2, var(--ink));
   font: inherit;
-  font-size: 14.5px;
+  font-size: var(--text-md);
   font-weight: 600;
   text-align: start;
   cursor: pointer;
@@ -890,7 +765,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   background: none;
   color: var(--ink);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-base);
 }
 .arrival-have__search:focus-within {
   box-shadow: inset 0 0 0 2px var(--ink);
@@ -906,13 +781,13 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 .arrival-have__note {
   margin: 0 2px;
   color: var(--ink-muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 .arrival-have__none {
   margin: 12px 2px;
   color: var(--ink-muted);
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 /* A plan's or a key's panel is the dialog's own content here, not a card inside it: no face, no edge; its words start
@@ -924,67 +799,15 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   box-shadow: none;
   border-radius: 0;
 }
-.arrival-chat .ai-panel > .ac-card__foot {
-  padding-block: 12px 0;
-}
-/* With no card's padding round it, a note keeps its own line: trimmed to its capitals (layout.css) it would stand past
-   the panel, and the dialog's body would scroll by that much. */
-.arrival-chat .ai-panel--plan > .ac-setnote {
-  margin-block: 0;
-}
 .arrival-chat .ai-panel .setup-line.ac-iconline > .ac-icon:first-child {
   display: none;
 }
 /* One instruction at a time: the step's title is what to do, its line under it the help. */
 .arrival-chat .agp-addacct__text b {
-  font-size: 17px;
+  font-size: var(--text-h3);
   font-weight: 600;
   line-height: 24px;
 }
-.arrival-opts__tile {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 48px;
-  height: 48px;
-  box-sizing: border-box;
-  border-radius: 14px 14px 14px 4px;
-  background: var(--raised);
-  box-shadow:
-    inset 0 0 0 1px var(--line),
-    var(--top);
-}
-/* Four marks in one tile: the other plans. */
-.arrival-opts__tile--four {
-  grid-template-columns: 1fr 1fr;
-  gap: 3px;
-  padding: 8px;
-}
-@media (max-width: 760px) {
-  .ac-dialog.arrival-connect {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 150px minmax(0, 1fr);
-    min-height: 0;
-  }
-  .arrival-stage__cap {
-    display: none;
-  }
-  .arrival-connect .team-scene--tall .team-scene__row {
-    flex-direction: row;
-  }
-  .arrival-connect .team-scene--tall .team-scene__trail {
-    flex-direction: row;
-  }
-  .arrival-connect .team-scene--tall .team-scene__agent .ac-avatar {
-    width: 42px;
-    height: 42px;
-  }
-  .arrival-connect .team-scene--tall .team-scene__agent[data-lead] .ac-avatar {
-    width: 56px;
-    height: 56px;
-  }
-}
-
 /* ---------- feedback ---------- */
 .arrival-feedback .arrival-hero {
   height: 132px;
@@ -1029,7 +852,6 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 }
 .arrival-feedback__text {
   min-height: 112px;
-  resize: vertical;
 }
 
 /* What the feedback is about: its name, then its words behind a rule, as a quote. No box inside the dialog. */
@@ -1041,7 +863,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 }
 .arrival-about__title {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .arrival-about__text {
@@ -1049,10 +871,8 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   overflow: hidden;
   max-width: 100%;
   margin: 0;
-  padding-left: 12px;
-  border-left: 2px solid var(--line2);
   color: var(--ink2);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1066,7 +886,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   background: none;
   color: var(--muted);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-decoration: underline;
   text-decoration-color: var(--line2);
   text-underline-offset: 3px;
@@ -1106,14 +926,14 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 }
 .arrival-files__name {
   overflow: hidden;
-  font-size: 14px;
+  font-size: var(--text-md);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .arrival-files__size {
   display: inline-flex;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 /* The button over its line of limits, both on the form's left edge: the button's own padding is taken back, so its
@@ -1129,26 +949,34 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 }
 .arrival-feedback__limits {
   color: var(--faint);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 
-/* The way to the feedback form: a quiet row at the sidebar's bottom, over its foot when it has one. */
-.sidebar__feedback {
-  flex: none;
-  margin-top: auto;
+/* The support chat: a narrower pane on a wide window, since the chat's page is made for a phone's width, which its
+   page fills. Under 1200 it keeps the thread panel's width, and under 861 the whole screen (threads.css). */
+@media (min-width: 1200px) {
+  .thread-panel.support-chat-panel {
+    width: min(420px, calc(100vw - 16px));
+  }
 }
-.sidebar__feedback + .sidebar__foot {
-  margin-top: 0;
+.support-chat {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
 }
-.sidebar__feedback > .sidebar__item {
-  color: var(--muted);
+.support-chat > iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  visibility: hidden;
 }
-.sidebar__feedback > .sidebar__item > .ac-icon {
-  color: inherit;
-}
-.sidebar__feedback .ac-chip {
-  margin-left: auto;
+.support-chat[data-ready] > iframe {
+  visibility: visible;
 }
 
 /* A screen that changes slides in from the side it comes from (deeper ones from the end), its title with it; who is
@@ -1209,7 +1037,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   opacity: 1;
 }
 /* A phone: two faces, so the computer and the hello keep their room. */
-@media (max-width: 520px) {
+@media (max-width: 640px) {
   .paid-scene .team-scene__agent:nth-child(3) {
     display: none;
   }
@@ -1233,7 +1061,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 .paid-computer {
   margin: 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   text-wrap: pretty;
 }
@@ -1262,18 +1090,24 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   box-shadow: var(--e3);
   animation: arrival-in var(--dur-base) var(--out) both;
 }
+/* Over a conversation it stands above the message box at the window's foot, never on its send button: 12 over the box
+   at rest (52 tall) and the room under it (the page's 20 and the shell's 8). */
+.paid-card[data-composer] {
+  bottom: 92px;
+}
 .paid-card__band {
   position: relative;
   height: 112px;
 }
-.paid-card__band .team-scene__row {
+/* The team on a card's 112 band, here and on the consent page (`.consent__band`). */
+:is(.paid-card__band, .consent__band) .team-scene__row {
   bottom: var(--space-3);
 }
-.paid-card__band .team-scene__agent .ac-avatar {
+:is(.paid-card__band, .consent__band) .team-scene__agent .ac-avatar {
   width: 36px;
   height: 36px;
 }
-.paid-card__band .team-scene__agent[data-lead] .ac-avatar {
+:is(.paid-card__band, .consent__band) .team-scene__agent[data-lead] .ac-avatar {
   width: 44px;
   height: 44px;
 }
@@ -1289,7 +1123,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 }
 .paid-card__title {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 650;
   line-height: 22px;
   text-wrap: balance;
@@ -1297,7 +1131,7 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 .paid-card__line {
   margin: 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 20px;
   overflow-wrap: anywhere;
   text-wrap: pretty;
@@ -1306,9 +1140,13 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   align-self: flex-start;
   margin-top: var(--space-2);
 }
-@media (max-width: 520px) {
+@media (max-width: 640px) {
   .paid-card {
     bottom: calc(env(safe-area-inset-bottom, 0px) + var(--space-4));
+  }
+  /* A phone's message box has 10 under it, over the home bar. */
+  .paid-card[data-composer] {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 74px);
   }
   /* A card's lone primary button fills it on a phone. */
   .paid-card__go {
@@ -1330,4 +1168,21 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   .arrival-envelope[data-sent] {
     display: none;
   }
+}
+/*
+ * The AI's choices as flat rows (ConnectChoices, ADR 0264): one mark column on every row, as wide as the other plans'
+ * deck of makers (kept when the row opens into the plans, so no word moves); each maker's own mark bare at a line
+ * icon's size, in ink where it is one color.
+ */
+.arrival-opts.ac-optlinks--flat {
+  --optlinks-lead: var(--optlinks-deck);
+}
+.arrival-opts.ac-optlinks--flat > .ac-optrow--link > .ac-optrow__lead {
+  color: var(--ink);
+}
+.arrival-opts.ac-optlinks--flat .ac-optrow__lead > .ac-brand--xs,
+.arrival-opts.ac-optlinks--flat .ac-optrow__lead > .ac-brand--xs svg,
+.arrival-opts.ac-optlinks--flat .ac-optrow__lead > .ac-brand--xs img {
+  width: 20px;
+  height: 20px;
 }

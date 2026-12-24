@@ -6,6 +6,7 @@ export { changeActorOf, originFor, originOfActor, personHides } from "./access";
 export { askAgentAbout, cleanSelection, type LiveAskDeps, type LiveAskSelection } from "./ask";
 export {
   type AssetSource,
+  assetFile,
   copyAssetFrom,
   getAsset,
   LIVE_ASSET_BYTES,
@@ -56,7 +57,7 @@ export {
   markWords,
   openFileConversation,
 } from "./conversation";
-export { createLiveFile } from "./create";
+export { createLiveFile, createTableSpreadsheet } from "./create";
 export {
   createLiveDocs,
   INLINE_BYTES,
@@ -70,7 +71,7 @@ export {
   type LiveTiming,
 } from "./docs";
 export { DOCUMENT_TOOL_LIMITS, documentTools } from "./document-tools";
-export { type FileFont, readFileFonts } from "./file-fonts";
+export { type FileFont, readFileFonts, sortedFileFonts } from "./file-fonts";
 export {
   AGENT_IMAGE_WAIT_MS,
   type AgentImageContext,
@@ -84,11 +85,13 @@ export {
   IMAGE_CALL_TIMEOUT_MS,
   type ImageFailure,
   type ImageModelOption,
+  type ImageProviderSaid,
   type ImageRequestInput,
   type ImageRequestStatus,
   type ImageRequestView,
   imageFailureOf,
   imageModelsFor,
+  imageProviderSaid,
   imageRequestOf,
   LIVE_IMAGE_JOB,
   type LiveImageDeps,
@@ -112,7 +115,16 @@ export {
   type LiveJobDeps,
   liveJobHandlers,
 } from "./jobs";
-export { isMediaKind, isTalkKind, MEDIA_KINDS, type MediaKind, mediaOfType, type TalkKind, talkKindOf } from "./media";
+export {
+  isMediaKind,
+  isTalkKind,
+  MEDIA_KINDS,
+  type MediaKind,
+  mediaOfFile,
+  mediaOfType,
+  type TalkKind,
+  talkKindOf,
+} from "./media";
 export {
   exportLive,
   type LiveExportFormat,
@@ -158,6 +170,7 @@ export {
 export { enableSvgRasterizer } from "./svg-raster";
 export {
   carriesLiveFile,
+  chatImageFailure,
   createLiveFileToolSource,
   LIVE_ACTIVITY,
   LIVE_TOOL_LIMITS,

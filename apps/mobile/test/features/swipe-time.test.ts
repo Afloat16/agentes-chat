@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { giveWay, pullOf, rubberband, TIME_REVEAL, timeShown } from "../../src/features/chat/pull";
-import { chatScreenSource } from "./chat-screen-source";
 
 const src = (file: string) => readFileSync(join(import.meta.dir, "../../src", file), "utf8");
 
@@ -46,45 +45,23 @@ describe("a pull to the left shows the times", () => {
     expect(giveWay(TIME_REVEAL, 320, 320, 44)).toBe(TIME_REVEAL - 44);
     expect(giveWay(40, 320, 320, 44)).toBe(0);
     const row = src("features/chat/MessageRow.tsx");
-    expect(row).toContain("const giveWay = useGiveWay(ROW_BODY_INSET.bubbles.right - BUBBLES_EDGE);");
+    expect(row).toContain("spare={ROW_BODY_INSET.bubbles.right - BUBBLES_EDGE}");
+    // A card fills its row even when its opening words are short, including before the first measurement.
+    expect(giveWay(TIME_REVEAL, 298, 100, 24)).toBe(0);
+    expect(giveWay(TIME_REVEAL, 298, null, 24)).toBe(40);
+    expect(giveWay(TIME_REVEAL, 0, null, 24)).toBe(40);
+    expect(giveWay(20, 298, null, 24)).toBe(0);
     expect(row).toContain('me: { paddingLeft: 64, paddingRight: BUBBLES_EDGE, alignItems: "flex-end" },');
   });
+});
 
-  test("bubbles hold no time and no mark: the pull shows them, beside every bubble", () => {
-    const row = src("features/chat/MessageRow.tsx");
-    expect(row).not.toContain("styles.stamp");
-    expect(row).not.toContain("bubbleLine");
-    // Mine slides over with the pull; its time and what became of it come in at the edge.
-    expect(row).toContain("<SwipeSlide on={bubbled} style={styles.meSlide}>");
-    expect(row).toContain("<ReceiptMark message={m} mine receipt={receipt} seenBy={seenBy} />\n        </SwipeTime>");
-    // Someone else's has its time there too, and gives way, face and body together, only when too wide.
-    expect(row).toMatch(/\{inBubble \|\| compact \? \(\s+<SwipeTime>/);
-    expect(row).toContain("<View onLayout={inBubble ? giveWay.onArea : undefined}>");
-    expect(row).toContain("giveWay.onBubble(e);");
-    expect(row).toContain(
-      "<Animated.View style={[styles.body, { gap: rhythm.part }, inBubble && giveWay.style, compact && slide]}>",
-    );
-    expect(row).toMatch(/styles\.avslot,[\s\S]{0,120}inBubble && giveWay\.style,/);
-    // The hook runs before my rows' branch: the same hooks every time.
-    expect(row.indexOf("const giveWay = useGiveWay();")).toBeLessThan(row.indexOf("if (onRight) {"));
-  });
-
-  test("the pull takes only a leftward drag, and lets go with a spring at the finger's speed", () => {
-    const swipe = src("features/chat/swipe-time.tsx");
-    expect(swipe).toContain("activeOffsetX: [-20, 1e6],");
-    // Right (a reply's swipe) or up and down (the scroll) first: it steps aside.
-    expect(swipe).toContain("failOffsetX: [-1e6, 8],");
-    expect(swipe).toContain("failOffsetY: [-8, 8],");
-    expect(swipe).toContain("withSpring(0, { duration: 400, dampingRatio: 0.9, velocity: -e.velocityX })");
-    // Reduce Motion: a short ease, no spring.
-    expect(swipe).toContain("withTiming(0, { duration: 150, easing: EASE_OUT })");
-    // The times take no touch.
-    expect(swipe).toContain('<Animated.View pointerEvents="none" style={[styles.time, shown]}>');
-    // On where messages hold no time (bubbles, compact), over the whole list.
-    const chat = chatScreenSource();
-    expect(chat).toContain("const timePan = useSwipeTimePan(timePull, timesOnPull(rowLook.style), stillRows);");
-    expect(chat).toContain("<SwipeTimeFrame pull={timePull} gesture={timePan}>");
-    // One rubber band for both sideways pulls.
-    expect(src("features/chat/SwipeReply.tsx")).toContain('import { rubberband } from "./pull";');
+describe("a bubble's time after its words", () => {
+  test("it stands on the last line only when the words end in a line of words", async () => {
+    const { endsInWords } = await import("../../src/features/chat/logic");
+    expect(endsInWords("Ok")).toBe(true);
+    expect(endsInWords("Two things:\n- the first\n- the second")).toBe(true);
+    expect(endsInWords("The log:\n```\nerror at line 42\n```")).toBe(false);
+    expect(endsInWords("| a | b |\n|---|---|\n| 1 | 2 |")).toBe(false);
+    expect(endsInWords("> a quote")).toBe(false);
   });
 });

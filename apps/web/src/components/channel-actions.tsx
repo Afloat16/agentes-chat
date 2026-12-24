@@ -1,11 +1,12 @@
 import type { Agent, Message as MessageType } from "@agenteschat/client";
 import type { ConsultPairItem } from "@agenteschat/client/lib/consult-group";
+import type { QuoteSource } from "@agenteschat/client/lib/quotes";
 import { Menu, MenuItem } from "@agenteschat/ui";
 import { createContext, useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 
-/** What rows deeper in the timeline can do with the composer ("Chamar um agente", retry). */
+/** What rows deeper in the timeline can do with the composer ("Mencionar um agente", retry). */
 export interface ChannelActions {
   insertMention: (handle: string) => void;
   retry: (local: MessageType) => void;
@@ -24,16 +25,19 @@ export interface ChannelActions {
   /** The conversation's name ("eng"), for what its rows say about where they are (a copied link's text). */
   channelName?: string;
   /**
-   * "Responder": in a channel, that message's thread opens in the panel beside it (a reply there
-   * starts the thread); in a thread view, the next message answers this one ("Respondendo a Ana"). Absent where
-   * nothing can be written.
+   * "Responder" quotes in place inside a thread or on a work card or report. Other messages open their
+   * thread beside the channel. The menu can explicitly request a thread. Absent where nothing can be written.
    */
-  reply?: (message: MessageType) => void;
+  reply?: (message: MessageType, mode?: "thread") => void;
   /**
    * A thread's line or link: the panel beside the channel (absent in a thread view: links go to its page). With
    * `focusMessageId`, it opens at that message (a pin).
    */
   openThread?: (threadId: string, focusMessageId?: string) => void;
+  /** Whether this is a live, writable conversation. */
+  canMoveWork?: boolean;
+  /** Return to the main chat from its thread, including when opened directly. */
+  openMain?: (messageId: string) => void;
   /**
    * A question an agent asked another from here ("Theo ⇄ Iris" in the reply's block): what the two said for it, in
    * the panel beside the channel, read only (absent in a thread view: the block opens it in place). `group`: the
@@ -46,6 +50,11 @@ export interface ChannelActions {
   requestCorrection?: (message: MessageType, text: string) => void;
   /** A quote was clicked: scroll to the original and highlight it (paging back if needed). */
   jumpTo?: (messageId: string) => void;
+  /**
+   * "Citar" on selected words: they go into this conversation's composer as a quote at its caret, the caret on the line
+   * under it (`insertQuote`). Absent where nothing can be written.
+   */
+  quote?: (text: string, source: QuoteSource) => void;
   /** "Mudar algo" on a mission's plan: the next message goes to its executor ("Respondendo: Plano"). */
   replyToMission?: (missionId: string, label: string) => void;
 }
@@ -61,7 +70,7 @@ const inlineButton = {
   color: "inherit",
 };
 
-/** "Chamar um agente": inserts `@handle` into the composer. */
+/** "Mencionar um agente": inserts `@handle` into the composer. */
 export function CallAgentMenu() {
   const { t } = useTranslation();
   const actions = useChannelActions();

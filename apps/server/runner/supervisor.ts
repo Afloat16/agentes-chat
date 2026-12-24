@@ -1,19 +1,6 @@
 import { execFile, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import type { EventEmitter } from "node:events";
-import {
-  chmodSync,
-  chownSync,
-  closeSync,
-  constants,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  renameSync,
-  rmdirSync,
-  unlinkSync,
-} from "node:fs";
+import { chmodSync, chownSync, lstatSync, mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
@@ -39,33 +26,31 @@ import {
   type ServerFrame,
   type ToolNotice,
   type TurnContext,
+  WORKER_ERROR_CHARS,
+  WORKER_FAILURES_MAX,
+  type WorkerFailure,
 } from "@agenteschat/adapters/machine-protocol";
-import { saysDiskFull } from "@agenteschat/adapters/redact";
+import { redactCommon, saysDiskFull } from "@agenteschat/adapters/redact";
 import type { AccountGrant } from "./accounts";
 import { type AgentUser, keepContainers, readAgentUsers, rootlessContainers, systemLauncher } from "./agent-users";
+import type { IdleCli } from "./brain-route";
 import { type BindPolicyOptions, ensureBrowserBindPolicy } from "./browser-bind-policy";
 import type { BrowserViews } from "./browser-views";
 import { backoffDelay } from "./connection";
 import type { DelegatedBridge } from "./delegated-tools";
 import { DESKTOP_USE_OPS } from "./desktop";
 import { SHOW_MS } from "./desktop-browser";
-import { errnoCode, NetworkChangingError, RunnerError, toMachineError } from "./errors";
+import { NetworkChangingError, RunnerError, toMachineError } from "./errors";
 import { localCloneSlot } from "./git";
 import type { RequestScope } from "./handlers";
 import { readJson, writeJson } from "./json-file";
 import { readLines } from "./lines";
 import { type NetworkConfig, networkConfig, networkKey } from "./network-state";
+import { type ParkedCli, type ParkedClis, parseParked } from "./parked-clis";
 import { PULL_TIMEOUT_MS } from "./pull";
-import { type FetchLike, UPLOAD_TIMEOUT_MS, uploadUrl } from "./push";
+import { type FetchLike, FOLDER_ZIP_BYTES, pushStep, UPLOAD_TIMEOUT_MS, uploadUrl } from "./push";
 import type { ScopeKind } from "./scope-gate";
-import {
-  type ActivatedSecret,
-  activatedSecret,
-  dropStoredSiteSecrets,
-  handedSiteSecret,
-  handleSecret,
-  handOffSiteSecret,
-} from "./secrets";
+import { type ActivatedSecret, activatedSecret, handedSiteSecret, handleSecret, handOffSiteSecret } from "./secrets";
 import { agentCategorySlice, agentSlice, scopeOomPolicy } from "./service";
 import type { RelayCount } from "./streams";
 import type { HostedExit } from "./tasks";
@@ -88,7 +73,10 @@ import type { HostedExit } from "./tasks";
  *
  * Worker sessions follow the server's: when the socket drops, theirs end too
  * (what they ran is aborted, as in a single runner) and they say hello again,
- * to be welcomed once the server is back.
+ * to be welcomed once the server is back. A brain turn is the exception, as in a
+ * single runner (`HELD_TURN_PROTOCOL`): the worker keeps it running, and its
+ * next welcomed session is asked to take it back, so the server's reattach finds
+ * the turn still going here.
  */
 
 /**
@@ -103,6 +91,8 @@ const WORKER_START_TIMEOUT_MS = 20_000;
 const CRASH_WORDS_WAIT_MS = 200;
 /** A worker that ran this long before it stopped starts again without a wait. */
 const WORKER_STABLE_MS = 60_000;
+/** This many processes in a row that end before their hello: the agent's worker can't start. */
+const SILENT_EXITS = 2;
 /** Pings keep each worker's session alive; well inside its watchdog (two heartbeats). */
 const WORKER_PING_MS = 10_000;
 /** A worker that leaves this much of what was sent to it unread is stopped. */
@@ -134,6 +124,8 @@ const WORKER_ASK_MS = 20_000;
 const MAX_WORKER_SLOTS = 64;
 /** How long `reclaimBrains` waits for a worker's answer (a close waits up to `RECLAIM_EXIT_MS` for the CLI to exit). */
 const RECLAIM_REPLY_MS = 3_000;
+/** Once a worker said it has something to close, how long the others have to say theirs: one slow to answer held every turn. */
+const RECLAIM_PEEK_GRACE_MS = 250;
 
 /** The broker is a child of the root runner home, never of an agent-owned home. */
 function secureSecretRoot(home: string, requireRoot = false): string {
@@ -161,6 +153,8 @@ const busctl = (args: string[]) =>
 /** What a worker must know about its computer, sent after each hello and when it changes. */
 export interface WorkerState {
   privateNetwork?: boolean;
+  /** ADR 0237: the computer's loopback proxy its agents use now (`setEgressProxy`); null or absent: none. */
+  egressProxy?: { port: number; direct: string[]; only?: boolean } | null;
   /** The server's host: an agent's commit email without one in its checkout is `<handle>@agents.<host>`. */
   commitHost?: string;
   access: RunnerAccess;
@@ -180,6 +174,8 @@ export interface WorkerState {
   };
   /** People watching or controlling its agent's desktop (root's): its Chrome there isn't idle meanwhile. */
   desktopViewers?: number;
+  /** A live call shows that desktop (`DesktopSessions.inCall`): its Chrome there hides its tabs. */
+  desktopInCall?: boolean;
   /** Its agent holds its browser (`keep_running`, ADR 0176): it isn't closed as idle meanwhile. */
   browserKept?: boolean;
   /** The account its agent thinks with now (null: none): its processes on any other close (`keepAccount`). */
@@ -228,11 +224,14 @@ function desktopUseOf(req: MachineRequest): WorkerDesktopUse | null {
   return BROWSER_SETUP_OPS.has(req.op) && "desktop" in req && req.desktop === true ? "browser" : null;
 }
 
+/** Which worker's idle CLI closes first: a Claude Code, then a Codex app-server, the waiting session's own last. */
+const reclaimRank = (idle: IdleCli) => (idle.spare ? 2 : idle.codex ? 1 : 0);
+
 /** The link's own frames, besides the machine protocol's. */
 /** A worker's answer to `brain.reclaim`. */
 export interface BrainReclaimed {
   closed: boolean;
-  idle?: { since: number; spare: boolean };
+  idle?: IdleCli;
   /** A peek: `spare` has an open CLI. */
   warm?: boolean;
   /** A browser peek: when the agent's browser `BrowserManager.reclaimIdle` would close was last used. */
@@ -251,7 +250,7 @@ export type WorkerLinkFrame =
   /** From the worker: a piece of a `push`'s bytes (base64). */
   | { type: "upload.chunk"; uploadId: string; data: string }
   /** From the worker: every piece was sent; upload them. */
-  | { type: "upload.end"; uploadId: string; contentType: string; name: string; sha256: string }
+  | { type: "upload.end"; uploadId: string; contentType: string; name: string; sha256: string; step?: string }
   /** From the worker: fetch the file of its `pull` request of this id, whose URL root takes from the request itself. */
   | { type: "pull.start"; pullId: string }
   /** To the worker: the server's status for its `pull`; the body's pieces follow. */
@@ -272,8 +271,9 @@ export type WorkerLinkFrame =
   /** From the worker: its agent's Chrome is in use on the agent's desktop (`BROWSER_LEASE_MS`). */
   | { type: "browser.desktop" }
   /**
-   * To the worker: close its least recently used idle brain CLI (`BrainManager.reclaimIdle`), `spare` last, or with
-   * `browser` its agent's idle browser (`BrowserManager.reclaimIdle`); with `peek`, only say which it would.
+   * To the worker: close its least recently used idle brain CLI (`BrainManager.reclaimIdle`), `spare` last, else its
+   * idle Codex app-server (`CodexAppServers.reclaimIdle`), or with `browser` its agent's idle browser
+   * (`BrowserManager.reclaimIdle`); with `peek`, only say which it would.
    */
   | { type: "brain.reclaim"; reclaimId: string; spare?: string; peek?: boolean; browser?: boolean }
   /** From the worker: whether it closed one, or (`peek`) when the one it would close was last used. */
@@ -323,6 +323,8 @@ export type WorkerLinkFrame =
   | ({ type: "tool.notice" } & ToolNotice)
   /** From the worker: its process `pid`, held until the answer, into the agent's slice for `kind` (`scope-gate.ts`). */
   | { type: "scope.enter"; enterId: string; pid: number; kind: ScopeKind }
+  /** From the worker: its AI CLIs that only wait for their next turn (`ParkedClis`), all of them, on each change. */
+  | { type: "brain.parked"; clis: ParkedCli[] }
   /** To the worker: it is there, or why not (it starts where it is either way). */
   | { type: "scope.entered"; enterId: string; error?: string }
   /** From the worker: one of the computer's clone slots (ADR 0116), until it sends `clone.release`. */
@@ -386,9 +388,14 @@ export interface SupervisorOptions {
   guard?: { start(): void; stop(): void };
   /**
    * System mode: apply socket bind policy to every persisted UID before restoring or serving workers
-   * (`prepareAgents`: an agent whose check fails is left out, never the whole boot).
+   * (`prepareAgents`: an agent whose check fails is left out, never the whole boot). One that answers each agent's
+   * wait (`prepareAgentsInBackground`) leaves the boot at once: only that agent's work waits for its own.
    */
-  prepareExisting?: (users: AgentUser[]) => void;
+  prepareExisting?: (
+    users: AgentUser[],
+    signal: AbortSignal,
+    onFailed: (agentId: string, err: unknown) => void,
+  ) => ((agentId: string) => Promise<void>) | undefined;
   /** A brain turn's account folder becomes its agent's user's before the turn reaches the worker (`AccountManager.lendTo`). */
   lend?: (kind: AccountKind, accountId: string, uid: number) => Promise<unknown>;
   /**
@@ -414,6 +421,8 @@ export interface SupervisorOptions {
   desktop?: (agent: AgentScope, use: WorkerDesktopUse) => Promise<WorkerDesktop>;
   /** How many people watch or control the agent's desktop (`DesktopSessions.status`). */
   desktopViewers?: (agentId: string) => number;
+  /** A live call shows the agent's desktop (`DesktopSessions.inCall`). */
+  desktopInCall?: (agentId: string) => boolean;
   /** The agent holds its browser (`keep_running`, ADR 0176): its worker keeps it open meanwhile. */
   browserKept?: (agentId: string) => boolean;
   /** The account an agent thinks with now, still on this computer (the agents frame); null: none. */
@@ -432,6 +441,8 @@ export interface SupervisorOptions {
   reclaimMs?: number;
   /** What root relayed, `relayed.json` (the live view of the agents' browsers is counted here). */
   relayed?: RelayCount;
+  /** System mode under systemd: `parked-clis.json`. */
+  parked?: Pick<ParkedClis, "set">;
   /** Tests: where processes are read (`/proc`), and how systemd is asked to move one. */
   proc?: string;
   busctl?: (args: string[]) => Promise<{ code: number; output: string }>;
@@ -453,6 +464,11 @@ interface Inflight {
   upload?: { parts: Buffer[]; size: number; sent: boolean };
   /** `pull`: the file was asked for; fetched once. */
   pulling?: boolean;
+  /**
+   * A brain turn whose worker session ended under it: the worker holds the turn, so it waits for that worker's next
+   * welcomed session (`waiting`), which is asked to take it back (`asked`).
+   */
+  held?: "waiting" | "asked";
 }
 
 interface Worker {
@@ -486,6 +502,8 @@ interface Worker {
   grokAuths: Set<string>;
   /** When it asked for its processes to be moved, in the last minute (`scope.enter`). */
   enters: number[];
+  /** What it last said of its parked CLIs (`brain.parked`). */
+  parked: ParkedCli[];
   /** Its clone slots, by its id (`release` once it has one): a worker that stops gives them back. */
   slots: Map<string, { release?: () => void }>;
   /** `brain.reclaim`s it hasn't answered, by this side's id. */
@@ -498,6 +516,11 @@ interface Worker {
   asks: Map<string, Ask[]>;
   /** Its process said its disk is full (`saysDiskFull`): its stop says so, so the run ends on that cause. */
   diskFull: boolean;
+  /** This process said hello, whatever its sessions did since. */
+  greeted: boolean;
+  /** Processes in a row that ended without a hello, and the last one's last words. */
+  silent: number;
+  lastWords: string;
 }
 
 interface Ask {
@@ -526,8 +549,14 @@ export class Supervisor {
   private seq = 0;
   private readonly secretRoot: string;
   private pinger: ReturnType<typeof setInterval> | null = null;
+  /** Each listed agent's wait for its check at the runner's start (`prepareExisting`), when it runs in the background. */
+  private prepared: ((agentId: string) => Promise<void>) | undefined;
+  /** Ends the checks still running in the background when the session ends, so the next session's don't add up. */
+  private readonly preparing = new AbortController();
   /** What the workers said their agents' Chromes sent and received, not taken yet (protocol 23). */
   private traffic = { up: 0, down: 0 };
+  /** The agents whose worker can't start here, until it does: the computer's page says so (ADR 0096). */
+  private readonly failing = new Map<string, WorkerFailure>();
 
   /** The connection's MCP side: answers go back to the worker that asked. */
   readonly mcp = {
@@ -542,8 +571,6 @@ export class Supervisor {
   constructor(private readonly opts: SupervisorOptions) {
     this.network = networkConfig(opts.network ?? {});
     this.secretRoot = secureSecretRoot(opts.home, opts.requireRootBroker);
-    // A site's password an older runner kept in the broker's `store.json` goes (ADR 0144).
-    void dropStoredSiteSecrets(this.secretRoot);
     const saved = readJson<Record<string, { agentId?: unknown; startedAt?: unknown } | null>>(this.ownersFile);
     const cutoff = Date.now() - TASK_OWNER_KEEP_MS;
     for (const [taskId, o] of Object.entries(saved ?? {})) {
@@ -561,12 +588,17 @@ export class Supervisor {
     // Browser ports are guarded for the entire UID range before any worker can bind.
     this.opts.guard?.start();
     const users = readAgentUsers(this.opts.home);
-    this.opts.prepareExisting?.(users);
+    this.prepared = this.opts.prepareExisting?.(users, this.preparing.signal, (agentId, err) =>
+      this.cantStart(agentId, err instanceof Error ? err.message : String(err)),
+    );
     for (const agentId of new Set([...this.owners.values()].map((o) => o.agentId))) {
       const user = users.find((u) => u.id === agentId);
+      if (!user) continue;
       // A restored owner must not keep the machine offline while its old network drains. launch() owns
       // resolution failures and retry/backoff; normal new requests still resolve eagerly in entry().
-      if (user) this.launch(this.entry(user, false));
+      const restore = () => !this.closed && this.launch(this.entry(user, false));
+      if (this.prepared) void this.prepared(agentId).then(restore);
+      else restore();
     }
     this.pinger = setInterval(() => {
       for (const w of this.workers.values()) this.send(w, { type: "ping", at: Date.now() });
@@ -587,6 +619,11 @@ export class Supervisor {
     const now = this.opts.now ?? Date.now;
     const since = now();
     const cold = BROWSER_SETUP_OPS.has(req.op) && this.workers.get(String(req.agent.id))?.ready !== true;
+    // Only with a wait: without one, the worker starts within this call.
+    if (this.prepared) {
+      await this.prepared(String(req.agent.id));
+      if (this.closed) throw new RunnerError("dropped", STOPPING);
+    }
     let w = this.entryNow(req.agent);
     if (!w) {
       const started = Date.now();
@@ -627,6 +664,7 @@ export class Supervisor {
         settle: (outcome) => {
           if (w.inflight.get(id) !== entry) return;
           w.inflight.delete(id);
+          if (req.op === "brain.turn") this.noteParked(w);
           scope.signal.removeEventListener("abort", onAbort);
           if (!outcome.ok) reject(outcome.error);
           else if (worker < 10 || !isObject(outcome.data)) resolve(outcome.data);
@@ -637,6 +675,7 @@ export class Supervisor {
         },
       };
       w.inflight.set(id, entry);
+      if (req.op === "brain.turn") this.noteParked(w);
       scope.signal.addEventListener("abort", onAbort, { once: true });
       this.send(w, { ...req, type: "request", id, ...(grant ? { grant } : {}) } as ServerFrame);
     });
@@ -645,7 +684,7 @@ export class Supervisor {
   /** Its OS user with the network it has now, its worker up (`AgentWorkers`). */
   async agentReady(agent: AgentScope, signal: AbortSignal): Promise<AgentUser> {
     if (this.closed) throw new RunnerError("dropped", STOPPING);
-    const w = this.entryNow(agent) ?? (await this.entryAfterNetworkSwitch(agent, "dropped", signal));
+    const w = await this.workerFor(agent, "dropped", signal);
     await this.ready(w, signal);
     if (!w.ready) throw new RunnerError("internal", "The agent's worker isn't connected right now. Try again.");
     return w.user;
@@ -728,7 +767,7 @@ export class Supervisor {
   async secret(req: Extract<MachineRequest, { op: "secret" }>, scope: RequestScope): Promise<MachineReplies["secret"]> {
     if (!req.agent) throw new RunnerError("bad_request", "Secrets belong to an agent");
     if (this.closed) throw new RunnerError("internal", STOPPING);
-    const w = this.entryNow(req.agent) ?? (await this.entryAfterNetworkSwitch(req.agent, "internal", scope.signal));
+    const w = await this.workerFor(req.agent, "internal", scope.signal);
     if (req.action === "discard" || req.action === "keypair")
       return handleSecret(this.secretRoot, req.agent, this.opts.home, req, { storageOnly: true });
     if (req.action === "remove") {
@@ -857,33 +896,56 @@ export class Supervisor {
   }
 
   /**
-   * A brain turn found no room on the computer: one idle CLI closes, the least recently used across the workers
-   * (never one mid-turn or holding its agent's work; `spare`, the waiting turn's own session, last). Every worker
+   * A brain turn found no room on the computer: idle CLIs close, `count` at once at most and one of each worker's (true
+   * once those did, if any), the least recently used across the workers
+   * (never one mid-turn or holding its agent's work; Claude Code's before Codex app-servers, `spare`, the waiting
+   * turn's own session, last: `reclaimRank`). Every worker
    * says which it would close, then they are asked in that order until one did. A worker that doesn't answer in
-   * time counts as none.
+   * time (`peekWorkers`) counts as none.
    */
-  async reclaimBrains(spare?: string): Promise<boolean> {
-    const workers = [...this.workers.values()].filter((w) => w.ready);
-    const peeks = await Promise.all(
-      workers.map(async (w) => ({ w, idle: (await this.askBrains(w, { spare, peek: true }))?.idle })),
+  async reclaimBrains(spare?: string, count = 1): Promise<boolean> {
+    const order = (await this.peekWorkers({ spare, peek: true }, (r) => r.idle)).sort(
+      (a, b) => reclaimRank(a.idle) - reclaimRank(b.idle) || a.idle.since - b.idle.since,
     );
-    const order = peeks
-      .flatMap(({ w, idle }) => (idle ? [{ w, idle }] : []))
-      .sort((a, b) => Number(a.idle.spare) - Number(b.idle.spare) || a.idle.since - b.idle.since);
-    for (const { w } of order) if ((await this.askBrains(w, { spare }))?.closed) return true;
-    return false;
+    const closeNext = async () => {
+      for (let next = order.shift(); next; next = order.shift())
+        if ((await this.askBrains(next.w, { spare }))?.closed) return true;
+      return false;
+    };
+    // Beside another that closes, the waiting turn's own session stays open: it may be enough without it.
+    const others = order.filter((o) => !o.idle.spare).length;
+    const closed = await Promise.all(Array.from({ length: Math.max(1, Math.min(count, others)) }, closeNext));
+    return closed.includes(true);
   }
 
   /** No idle CLI was left to close: the least recently used idle agent's browser across the workers closes instead. */
   async reclaimBrowsers(): Promise<boolean> {
-    const workers = [...this.workers.values()].filter((w) => w.ready);
-    const peeks = await Promise.all(
-      workers.map(async (w) => ({ w, since: (await this.askBrains(w, { peek: true, browser: true }))?.browserIdle })),
-    );
-    const order = peeks.flatMap(({ w, since }) => (since === undefined ? [] : [{ w, since }]));
-    order.sort((a, b) => a.since - b.since);
+    const order = await this.peekWorkers({ peek: true, browser: true }, (r) => r.browserIdle);
+    order.sort((a, b) => a.idle - b.idle);
     for (const { w } of order) if ((await this.askBrains(w, { browser: true }))?.closed) return true;
     return false;
+  }
+
+  /** The workers with something idle to close: all that answer in time, or by `RECLAIM_PEEK_GRACE_MS` after the first. */
+  private async peekWorkers<T>(
+    ask: { spare?: string; peek: true; browser?: boolean },
+    idleOf: (reply: BrainReclaimed) => T | undefined,
+  ): Promise<{ w: Worker; idle: T }[]> {
+    const found: { w: Worker; idle: T }[] = [];
+    let grace: ReturnType<typeof setTimeout> | undefined;
+    await new Promise<void>((resolve) => {
+      const workers = [...this.workers.values()].filter((w) => w.ready);
+      const asks = workers.map(async (w) => {
+        const reply = await this.askBrains(w, ask);
+        const idle = reply ? idleOf(reply) : undefined;
+        if (idle === undefined) return;
+        found.push({ w, idle });
+        grace ??= setTimeout(resolve, RECLAIM_PEEK_GRACE_MS);
+      });
+      void Promise.all(asks).then(() => resolve());
+    });
+    clearTimeout(grace);
+    return [...found];
   }
 
   /** Whether the session `key` (`brainKey`) has an open CLI in its agent's worker. */
@@ -1022,7 +1084,7 @@ export class Supervisor {
    */
   async showBrowser(agent: AgentScope, installing: () => void): Promise<void> {
     if (this.closed) throw new RunnerError("internal", STOPPING);
-    const w = this.entryNow(agent) ?? (await this.entryAfterNetworkSwitch(agent, "internal"));
+    const w = await this.workerFor(agent, "internal");
     await this.ready(w, new AbortController().signal);
     if (!w.ready) throw new RunnerError("internal", "The agent's worker isn't connected right now. Try again.");
     const showId = String(++this.seq);
@@ -1057,6 +1119,7 @@ export class Supervisor {
   /** The session is over: workers' stdin closes (they finish and exit), and the ones still there after `graceMs` are killed. */
   async close(graceMs = 5000) {
     this.closed = true;
+    this.preparing.abort();
     if (this.pinger) clearInterval(this.pinger);
     this.opts.guard?.stop();
     const exits: Promise<unknown>[] = [];
@@ -1080,6 +1143,20 @@ export class Supervisor {
   }
 
   // ── Workers ────────────────────────────────────────────────────────────────
+
+  /** Resolves once the agent's check at the runner's start is done, for what root itself starts as the agent. */
+  async agentPrepared(agentId: string): Promise<void> {
+    await this.prepared?.(agentId);
+  }
+
+  /** The agent's worker once its check at the runner's start is done (`prepareExisting`) and its network settled. */
+  private async workerFor(agent: AgentScope, closedCode: "dropped" | "internal", signal?: AbortSignal) {
+    if (this.prepared) {
+      await this.prepared(String(agent.id));
+      if (this.closed) throw new RunnerError(closedCode, STOPPING);
+    }
+    return this.entryNow(agent) ?? (await this.entryAfterNetworkSwitch(agent, closedCode, signal));
+  }
 
   /** The agent's worker, or null while its network is switching (`entryAfterNetworkSwitch`). */
   private entryNow(agent: AgentScope): Worker | null {
@@ -1140,12 +1217,16 @@ export class Supervisor {
         codexAuths: new Set(),
         grokAuths: new Set(),
         enters: [],
+        parked: [],
         slots: new Map(),
         reclaims: new Map(),
         hosted: new Set(),
         hostedTasks: new Set(),
         asks: new Map(),
         diskFull: false,
+        greeted: false,
+        silent: 0,
+        lastWords: "",
       };
       this.workers.set(user.id, w);
     }
@@ -1205,11 +1286,15 @@ export class Supervisor {
       // What waits for it learns why now, not from the start's timeout.
       const failed = new RunnerError("internal", `The agent's worker couldn't start on this computer: ${why}`);
       for (const waiter of [...w.waiters]) waiter.reject(failed);
+      // A network that is changing over is a wait, not a computer where nothing runs.
+      if (!(err instanceof NetworkChangingError)) this.cantStart(w.user.id, why);
       this.stopped(w, null);
       return;
     }
     w.proc = proc;
     w.diskFull = false;
+    w.greeted = false;
+    w.lastWords = "";
     const tag = `[${w.user.user}]`;
     // A broken pipe ends in the worker's exit, handled below.
     proc.stdin.on("error", () => {});
@@ -1230,6 +1315,7 @@ export class Supervisor {
         16 * 1024,
         (line) => {
           if (saysDiskFull(line)) w.diskFull = true;
+          if (line.trim()) w.lastWords = line.trim();
           this.opts.log(`${tag} ${line}`);
         },
         () => this.opts.log(`${tag} (a log line too long was left out)`),
@@ -1276,25 +1362,55 @@ export class Supervisor {
       true,
     );
     this.endShows(w, "The agent's worker stopped on this computer. Try again.");
+    w.parked = [];
+    this.noteParked(w);
     for (const slot of w.slots.values()) slot.release?.();
     w.slots.clear();
     w.attempt = retired || Date.now() - w.startedAt >= WORKER_STABLE_MS ? 0 : w.attempt + 1;
     w.notBefore = w.attempt > 0 ? Date.now() + backoffDelay(w.attempt - 1) : 0;
     if (this.closed) return;
     this.opts.log(`[${w.user.user}] stopped${typeof code === "number" ? ` (exit ${code})` : ""}`);
+    // One that ends before its hello may be a passing failure: the next start tells.
+    if (proc && !w.greeted && !retired && ++w.silent >= SILENT_EXITS) {
+      const exit = `It stopped before it was ready${typeof code === "number" ? ` (exit ${code})` : ""}`;
+      this.cantStart(w.user.id, w.lastWords ? `${exit}: ${w.lastWords}` : exit);
+    }
     // The live view of its agent's browser went with it: the server would otherwise keep a stream nothing sends.
     this.opts.views?.end(w.user.id);
     if (this.online) this.opts.send({ type: "browser.stream.ended", agentId: w.user.id, reason: "closed" });
     if (w.waiters.size > 0 || [...this.owners.values()].some((o) => o.agentId === w.user.id)) this.launch(w);
   }
 
+  /** The agents whose worker can't start here now (`hello.workersFailed`). */
+  workersFailed(): WorkerFailure[] {
+    return [...this.failing.values()].slice(0, WORKER_FAILURES_MAX);
+  }
+
+  private cantStart(agentId: string, why: string) {
+    if (this.closed) return;
+    const error = redactCommon(why).slice(0, WORKER_ERROR_CHARS);
+    const before = this.failing.get(agentId);
+    if (before?.error === error) return;
+    this.failing.set(agentId, { agentId, since: before?.since ?? new Date().toISOString(), error });
+    this.sayFailing();
+  }
+
+  /** Offline, the next `hello` says it. */
+  private sayFailing() {
+    if (this.online) this.opts.send({ type: "workers.changed", failed: this.workersFailed() });
+  }
+
   /**
    * Whatever the worker's last session ran is gone: its requests fail, its calls go nowhere. `dropped`: the
-   * server waits for the computer and resumes an agent's turn instead of failing it. `workerGone`: the worker itself
-   * goes, with what its hosted tasks stand on.
+   * server waits for the computer and resumes an agent's turn instead of failing it. A brain turn waits instead, held
+   * by the worker for its next session (`welcome`), but for an answer in a call, over with its link. `workerGone`: the worker itself goes, with what its hosted tasks
+   * and turns stand on.
    */
   private endSession(w: Worker, message: string, workerGone = false) {
-    for (const e of [...w.inflight.values()]) e.settle({ ok: false, error: new RunnerError("dropped", message) });
+    for (const e of [...w.inflight.values()]) {
+      if (!workerGone && e.req.op === "brain.turn" && !e.req.voice) e.held = "waiting";
+      else e.settle({ ok: false, error: new RunnerError("dropped", message) });
+    }
     for (const install of [...w.installs.values()]) install.settle(new RunnerError("internal", message));
     for (const [callId, caller] of this.calls) if (caller === w) this.calls.delete(callId);
     const gone = new RunnerError("dropped", message);
@@ -1336,6 +1452,13 @@ export class Supervisor {
     });
     const handoff = this.handoffs.get(w.user.id);
     if (handoff) this.send(w, handoff);
+    for (const [id, e] of w.inflight) {
+      if (e.held !== "waiting") continue;
+      e.held = "asked";
+      // Its run was canceled meanwhile: taken back only to stop it.
+      const reattach = e.scope.signal.aborted ? "stop" : true;
+      this.send(w, { ...e.req, type: "request", id, reattach } as ServerFrame);
+    }
   }
 
   /** The worker sees only its own agent's folders, who watches its own agent's desktop and its account. */
@@ -1351,6 +1474,7 @@ export class Supervisor {
         w.user.networkLauncher || w.user.networkMark ? true : s.privateNetwork === undefined ? undefined : false,
       access: { ...s.access, folders },
       ...(viewers > 0 ? { desktopViewers: viewers } : {}),
+      ...(this.opts.desktopInCall?.(w.user.id) ? { desktopInCall: true } : {}),
       ...(this.opts.browserKept?.(w.user.id) ? { browserKept: true } : {}),
       ...(this.opts.account ? { account: this.opts.account(w.user.id) } : {}),
       ...(this.opts.accounts?.(w.user.id).length ? { accounts: this.opts.accounts(w.user.id) } : {}),
@@ -1383,6 +1507,9 @@ export class Supervisor {
       case "result": {
         const e = w.inflight.get(f.id);
         if (!e) return;
+        // The worker no longer holds that turn (its hold ran out, or it restarted): a cut turn, which the server resumes.
+        if (!f.ok && e.held === "asked" && f.error.code === "not_found")
+          return e.settle({ ok: false, error: new RunnerError("dropped", f.error.message) });
         // Refused by the worker: that task never started.
         if (!f.ok && e.req.op === "task.start") this.disown(e.req.taskId);
         if (f.ok && e.req.op === "browser.stream.start") w.browserStreaming = true;
@@ -1457,6 +1584,9 @@ export class Supervisor {
   private hello(w: Worker) {
     this.endSession(w, "The agent's worker started over. Try again.");
     w.ready = true;
+    w.greeted = true;
+    w.silent = 0;
+    if (this.failing.delete(w.user.id)) this.sayFailing();
     // A new session's stream starts unpaced: its view, if any, says otherwise with its first frame.
     w.browserPaced = false;
     w.state = "";
@@ -1534,6 +1664,12 @@ export class Supervisor {
       );
       return;
     }
+    // Its CLIs outlive its session too.
+    if (f?.type === "brain.parked") {
+      w.parked = parseParked(f.clis);
+      this.noteParked(w);
+      return;
+    }
     // A clone outlives the worker's session (ADR 0116): its slot and its cache too.
     if (f?.type === "clone.slot") return this.cloneSlot(w, typeof f.slotId === "string" ? f.slotId.slice(0, 64) : "");
     if (f?.type === "clone.release") {
@@ -1560,7 +1696,15 @@ export class Supervisor {
       const valid = typeof idle?.since === "number" && Number.isFinite(idle.since) && typeof idle.spare === "boolean";
       w.reclaims.get(typeof f.reclaimId === "string" ? f.reclaimId : "")?.({
         closed: f.closed === true,
-        ...(valid ? { idle: { since: idle.since as number, spare: idle.spare as boolean } } : {}),
+        ...(valid
+          ? {
+              idle: {
+                since: idle.since as number,
+                spare: idle.spare as boolean,
+                ...(idle.codex === true ? { codex: true } : {}),
+              },
+            }
+          : {}),
         ...(f.warm === true ? { warm: true } : {}),
         ...(typeof f.browserIdle === "number" && Number.isFinite(f.browserIdle) ? { browserIdle: f.browserIdle } : {}),
       });
@@ -1642,7 +1786,8 @@ export class Supervisor {
     e.upload ??= { parts: [], size: 0, sent: false };
     const u = e.upload;
     if (u.sent) return;
-    const max = Math.max(0, Math.floor(Number(req.maxBytes) || 0));
+    // One request's body: a whole small file, a folder's .zip or one part. Root holds it, so no worker makes it larger.
+    const max = Math.min(FOLDER_ZIP_BYTES, Math.max(0, Math.floor(Number(req.maxBytes) || 0)));
     if (f.type === "upload.chunk") {
       const bytes = typeof f.data === "string" ? Buffer.from(f.data, "base64") : Buffer.alloc(0);
       u.size += bytes.length;
@@ -1661,7 +1806,17 @@ export class Supervisor {
             body: JSON.stringify({ error: { message: `The file is larger than ${max} bytes` } }),
           })
         : this.upload(req, body, f, e.scope.signal);
-    void reply.then((r) => this.send(w, { type: "upload.reply", uploadId, ...r }));
+    void reply.then((r) => {
+      // A step of an upload in parts: the next one's bytes come after its answer.
+      if (typeof f.step === "string") e.upload = undefined;
+      this.send(w, { type: "upload.reply", uploadId, ...r });
+    });
+  }
+
+  /** While a turn runs in the worker none of its CLIs is parked: root knows before the worker does. */
+  private noteParked(w: Worker) {
+    const turn = [...w.inflight.values()].some((e) => e.req.op === "brain.turn");
+    this.opts.parked?.set(w.user.id, turn ? [] : w.parked, w.user.uid);
   }
 
   /**
@@ -1829,13 +1984,17 @@ export class Supervisor {
 
   /** To the request's upload on the server this computer is paired with, with the machine token; from the worker only the file's name, type and hash. */
   private async upload(req: Push, body: Buffer, end: Record<string, unknown>, signal: AbortSignal) {
-    const target = uploadUrl(this.opts.server, req.url);
-    if (!target) return { error: "The upload URL must be http(s)" };
+    const base = uploadUrl(this.opts.server, req.url);
+    if (!base) return { error: "The upload URL must be http(s)" };
+    // Only the steps an upload has: from the worker comes which one, never an address.
+    const step = typeof end.step === "string" ? pushStep(end.step) : { method: "PUT", path: "" };
+    if (!step) return { error: "Unknown upload step" };
+    const target = `${base}${step.path}`;
     const doFetch: FetchLike = this.opts.fetch ?? ((url, init) => fetch(url, init));
     const sha256 = typeof end.sha256 === "string" && /^[0-9a-f]{64}$/.test(end.sha256) ? end.sha256 : "";
     try {
       const res = await doFetch(target, {
-        method: "PUT",
+        method: step.method,
         body: body as unknown as RequestInit["body"],
         headers: {
           authorization: `Bearer ${this.opts.token}`,
@@ -1876,93 +2035,6 @@ export function workerHome(base: string, user: AgentUser): string {
   return dir;
 }
 
-/**
- * Pre-broker keys were readable by the agent UID. They cannot be trusted for
- * a later committed delivery, even if copied into a root directory: the
- * agent may already have copied or changed them. Retire them before the new
- * worker starts. Active values in store.json remain available to the agent.
- * Linux /proc/self/fd pins both agent-owned parent directories, so a symlink
- * swap cannot redirect root's rename into another tree.
- */
-export function retireLegacyPending(
-  base: string,
-  home: string,
-  user: AgentUser,
-  afterRetire?: (name: string, attempt: number) => void,
-): void {
-  if (process.platform !== "linux" || process.getuid?.() !== 0)
-    throw new RunnerError("internal", "Retiring legacy secrets requires root on Linux");
-  const baseStat = lstatSync(base);
-  if (!baseStat.isDirectory() || baseStat.uid !== 0 || baseStat.mode & 0o022)
-    throw new RunnerError("internal", "The worker home base is not owned securely");
-  const quarantine = path.join(base, ".legacy-secret-quarantine");
-  mkdirSync(quarantine, { mode: 0o700, recursive: true });
-  const qst = lstatSync(quarantine);
-  if (!qst.isDirectory() || qst.uid !== 0 || qst.mode & 0o077)
-    throw new RunnerError("internal", "The legacy secret quarantine is not owned securely");
-  const flags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
-  let secretsFd: number;
-  try {
-    secretsFd = openSync(path.join(home, "secrets"), flags);
-  } catch (err) {
-    if (errnoCode(err) === "ENOENT") return;
-    throw err;
-  }
-  try {
-    const id8 = user.user.slice(3);
-    if (!/^[a-z0-9]{8}$/.test(id8)) throw new RunnerError("internal", "Invalid agent user");
-    let agentFd: number;
-    try {
-      agentFd = openSync(`/proc/self/fd/${secretsFd}/${id8}`, flags);
-    } catch (err) {
-      if (errnoCode(err) === "ENOENT") return;
-      throw err;
-    }
-    try {
-      for (const name of ["keys", "staged"]) {
-        // An agent that continually recreates this directory makes startup
-        // fail closed. No new broker key is ever written under this home.
-        for (let attempt = 0; attempt < 3; attempt++) {
-          const source = `/proc/self/fd/${agentFd}/${name}`;
-          const retired = path.join(quarantine, randomUUID());
-          try {
-            renameSync(source, retired);
-          } catch (err) {
-            if (errnoCode(err) === "ENOENT") break;
-            throw err;
-          }
-          afterRetire?.(name, attempt);
-          const retiredFd = openSync(retired, flags);
-          try {
-            for (const entry of readdirSync(retired)) {
-              if (entry === "." || entry === "..") continue;
-              const file = `/proc/self/fd/${retiredFd}/${entry}`;
-              const item = lstatSync(file);
-              if (item.isDirectory()) throw new RunnerError("internal", "Legacy pending secrets contain a directory");
-              unlinkSync(file);
-            }
-          } finally {
-            closeSync(retiredFd);
-          }
-          rmdirSync(retired);
-          if (attempt === 2) {
-            try {
-              lstatSync(source);
-              throw new RunnerError("internal", "Legacy pending secrets were recreated during startup");
-            } catch (err) {
-              if (errnoCode(err) !== "ENOENT") throw err;
-            }
-          }
-        }
-      }
-    } finally {
-      closeSync(agentFd);
-    }
-  } finally {
-    closeSync(secretsFd);
-  }
-}
-
 /** `agentes-runner worker` for one agent through its launcher (its user, its slice, only its environment). */
 export function workerCommand(
   user: AgentUser,
@@ -1997,7 +2069,6 @@ export function launchWorker(
     const problem = rootlessContainers() ? keepContainers(user, containers(user.id)) : null;
     if (problem) log?.(`[${user.user}] containers unavailable: ${problem}`);
     const home = workerHome(base, user);
-    retireLegacyPending(base, home, user);
     const { argv, cwd, env } = workerCommand(user, runner, home);
     const [file = "", ...args] = argv;
     const child = spawn(file, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });

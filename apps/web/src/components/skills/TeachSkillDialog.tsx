@@ -23,6 +23,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { useConnectAi } from "@/components/connect-ai-context";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { Markdown } from "@/lib/markdown";
@@ -72,6 +73,10 @@ export function TeachSkillDialog({
   const [draft, setDraft] = useState<SkillDraft | null>(null);
   const [change, setChange] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // No AI in the workspace to write it with, or its plan didn't answer: the way out is to connect one, for the agents
+  // chosen.
+  const [noAi, setNoAi] = useState(false);
+  const connect = useConnectAi();
   // biome-ignore lint/correctness/useExhaustiveDependencies: a fresh dialog on each opening
   useEffect(() => {
     if (!open) return;
@@ -81,12 +86,17 @@ export function TeachSkillDialog({
     setDraft(null);
     setChange("");
     setError(null);
+    setNoAi(false);
   }, [open]);
 
   const nameOf = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
   const whoNames = joinNames(who.map(nameOf), t);
   const busy = write.isPending || save.isPending;
-  const fail = (e: unknown) => setError(errorText(t, e as Error));
+  const fail = (e: unknown) => {
+    setError(errorText(t, e as Error));
+    const code = (e as { code?: unknown } | null)?.code;
+    setNoAi(code === "skill.draft_no_ai" || code === "skill.draft_plan_failed");
+  };
 
   const writeIt = (withChange?: string) => {
     setError(null);
@@ -217,7 +227,6 @@ export function TeachSkillDialog({
       onOpenChange={onOpenChange}
       title={t("skills.page.teachNew")}
       closeLabel={t("common.close")}
-      width={560}
       unsaved={words.trim().length > 0 && !save.isSuccess}
     >
       <Locked when={busy}>
@@ -296,7 +305,23 @@ export function TeachSkillDialog({
               </form>
             </>
           )}
-          {error && <Alert>{error}</Alert>}
+          {error && (
+            <Alert>
+              {error}
+              {noAi && connect && (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    className="ac-link"
+                    onClick={() => connect.open(who.length > 0 ? { agentIds: who } : {})}
+                  >
+                    {t("aiAccounts.page.connect")}
+                  </button>
+                </>
+              )}
+            </Alert>
+          )}
         </DialogBody>
       </Locked>
       <DialogFooter

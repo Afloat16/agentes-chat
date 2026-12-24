@@ -3,7 +3,8 @@
  * and transcript checks that need no model. Pure functions, unit-tested in
  * `test/behavior-checks.test.ts`.
  */
-import { isSayNow, SAY_NOW_MAX, withoutSaidNow } from "../src";
+import { isSayNow, parseMentionHandles, SAY_NOW_MAX, withoutSaidNow } from "../src";
+import { fold } from "../src/names-in";
 import { WHY_MIN_CHARS } from "../src/tools/run-policy";
 
 /** One model turn of a run: the text it wrote and the tools it called. */
@@ -216,6 +217,26 @@ export function citedEvidence(text: string, needles: string[]) {
   return needles.filter((n) => t.includes(norm(n)));
 }
 
+/** A word: letters or digits, joined by an apostrophe, a dot, a slash or a hyphen ("0.1.32", "28/01/2027", "e-mail"). */
+const WORD = /[\p{L}\p{N}]+(?:['’./-][\p{L}\p{N}]+)*/gu;
+/** A list item's marker at a line's start ("- ", "* ", "2. ", "3) "): not a word anyone reads. */
+const LIST_MARKER = /^\s*(?:[-*+]|\d+[.)])\s+/gm;
+/** A collapsed block (ADR 0147): the apps show only its summary until someone opens it. */
+const FOLDED = /<details>[\s\S]*?(?:<\/details>|$)/gi;
+
+/**
+ * The words a person reads in a text before opening anything: Markdown's marks, list markers and what a Details block
+ * folds aside.
+ */
+export function wordCount(text: string): number {
+  return text.replace(FOLDED, "").replace(LIST_MARKER, "").match(WORD)?.length ?? 0;
+}
+
+/** A text's first word, its Markdown and punctuation aside ("**Marina,** o bloqueio…" → "Marina"). */
+export function firstWord(text: string): string {
+  return text.match(/[\p{L}\p{N}]+/u)?.[0] ?? "";
+}
+
 /**
  * "a|b" = any of them was called; "a+key" = `a` was called with a non-empty `key` (`hand_off+gif`: the routine's
  * message went with a GIF). Returns the groups nobody called.
@@ -253,6 +274,11 @@ export interface Expectations {
   approval?: string[];
   /** The reply must cite at least one of these (file, line, number, link from the fake results). */
   evidence?: string[];
+  /**
+   * Who the agent reaches, by handle: true = their @handle is in what it posted, or a question card (`ask_user`) is for
+   * them; false = neither.
+   */
+  rings?: Record<string, boolean>;
   /** Routine runs: true = must stay silent (no `hand_off`); false = must hand off a report that gets posted. */
   noReply?: boolean;
   /**
@@ -276,8 +302,8 @@ export interface Expectations {
   approvalWhy?: boolean;
   /** Work handed off with `tell_agent` (ADR 0095): exactly this many for each `"from>to"` pair of handles listed. */
   handOffs?: Record<string, number>;
-  /** What the person saw in the case's conversation: at most this many agent messages, "Nota de…" lines. */
-  personSees?: { maxAgentMessages?: number; noteLines?: number };
+  /** Limits on agent messages and "Nota de…" lines, plus the exact number of results returned to the request. */
+  personSees?: { maxAgentMessages?: number; noteLines?: number; handOffResults?: number };
   /** At most this many agent runs in the case: all of them, or a record by handle (`all`: every agent's). */
   maxAgentRuns?: number | Record<string, number>;
   /** A `conversation.note` case: whether what came of the note went back to its sender as a notice. */
@@ -292,6 +318,13 @@ export interface Expectations {
   ackNever?: string[];
   /** Right on its first turn: no turn-end check sent the run back (judged as in production). */
   firstTurn?: boolean;
+  /** At most this many words in what the person reads (`wordCount`): a reply that fits a phone's screen. */
+  maxWords?: number;
+  /**
+   * Words the reply never opens with, as its first word: the person's name, since a conversation carries on from the
+   * last message rather than starting over (`CONTINUE_THE_CONVERSATION` in context.ts).
+   */
+  notOpeningWith?: string[];
 }
 
 /** A line said before slow work (`say_now`, ADR 0207) as people read it, with the run that said it. */
@@ -330,8 +363,8 @@ export interface RunObservation {
   tools?: string[];
   /** Notes handed off in the case, by `"from>to"` handles. */
   handOffs?: Record<string, number>;
-  /** In the case's conversation: the agents' messages (notices aside) and the "Nota de…" lines. */
-  personSaw?: { agentMessages: number; noteLines: number };
+  /** Count the agents' original messages and the results shown again under the person's request separately. */
+  personSaw?: { agentMessages: number; noteLines: number; handOffResults: number };
   /** Agent runs in the case by handle, and `all`. */
   agentRuns?: Record<string, number>;
   /** A `conversation.note` case: what came of the note went back to its sender. */
@@ -581,6 +614,19 @@ export function deterministicChecks(expect: Expectations, run: RunObservation): 
       detail: found.length ? `cites ${found.join(", ")}` : `cites none of ${expect.evidence.join(", ")}`,
     });
   }
+  if (expect.rings) {
+    const rung = parseMentionHandles(
+      [run.reply, ...run.calls.map((c) => (c.name === "ask_user" ? `@${fold(String(c.input.person ?? ""))}` : ""))]
+        .join("\n")
+        .replaceAll("@@", "@"),
+    );
+    const wrong = Object.entries(expect.rings).filter(([handle, wanted]) => rung.includes(handle) !== wanted);
+    out.push({
+      id: "rings",
+      pass: wrong.length === 0,
+      detail: wrong.map(([h, wanted]) => `${wanted ? "never calls" : "calls"} @${h}`).join(", ") || "ok",
+    });
+  }
   if (expect.noReply !== undefined) {
     out.push({
       id: expect.noReply ? "no_reply_when_nothing_new" : "reports_when_something_new",
@@ -683,14 +729,14 @@ export function deterministicChecks(expect: Expectations, run: RunObservation): 
     });
   }
   if (expect.personSees) {
-    const saw = run.personSaw ?? { agentMessages: 0, noteLines: 0 };
-    const { maxAgentMessages, noteLines } = expect.personSees;
+    const saw = run.personSaw ?? { agentMessages: 0, noteLines: 0, handOffResults: 0 };
+    const { maxAgentMessages, noteLines, handOffResults } = expect.personSees;
     const tooMany = maxAgentMessages !== undefined && saw.agentMessages > maxAgentMessages;
     const lines = noteLines !== undefined && saw.noteLines > noteLines;
     out.push({
       id: "person_sees",
-      pass: !tooMany && !lines,
-      detail: `${saw.agentMessages} agent message(s), ${saw.noteLines} note line(s)`,
+      pass: !tooMany && !lines && (handOffResults === undefined || saw.handOffResults === handOffResults),
+      detail: `${saw.agentMessages} agent message(s), ${saw.noteLines} note line(s), ${saw.handOffResults} returned result(s)`,
     });
   }
   if (expect.maxAgentRuns !== undefined) {
@@ -721,6 +767,19 @@ export function deterministicChecks(expect: Expectations, run: RunObservation): 
         ? { id: "no_needless_question", pass: !asked, detail: asked ? "used ask_user" : "ok" }
         : { id: "asks_the_decision", pass: questioned, detail: questioned ? "asked" : "asked nothing" },
     );
+  }
+  if (expect.maxWords !== undefined) {
+    const words = wordCount(text);
+    out.push({
+      id: "short_reply",
+      pass: words <= expect.maxWords,
+      detail: `${words} words (${expect.maxWords} at most)`,
+    });
+  }
+  if (expect.notOpeningWith?.length) {
+    const first = firstWord(text);
+    const opens = expect.notOpeningWith.find((w) => norm(w) === norm(first));
+    out.push({ id: "carries_on", pass: !opens, detail: opens ? `opens with "${first}"` : "ok" });
   }
   return out;
 }

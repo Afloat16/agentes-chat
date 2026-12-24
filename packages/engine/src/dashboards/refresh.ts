@@ -1,9 +1,14 @@
 import { and, type Database, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
+import { type CustomWidgetSpec, withKeptData } from "@agenteschat/ui/widgets/custom";
+import { validateWidgetLook, widgetLookOf } from "@agenteschat/ui/widgets/look";
 import {
   isWidgetSchedule,
+  noteLimitFor,
   validateWidgetSpec,
   WIDGET_SCHEDULE_CRON,
   type WidgetSchedule,
+  type WidgetSpec,
+  widgetSpecOf,
 } from "@agenteschat/ui/widgets/spec";
 import { getAgent } from "../agents";
 import { canTalkTo, speakerOf } from "../audience";
@@ -14,10 +19,14 @@ import { notifyWidgetAlert, resolveRoutinePaused, resolveWidgetFailed } from "..
 import { can, getMembership, type Membership } from "../organizations";
 import { type EventMerge, queueEventRun, routineInFlight } from "../routine-events";
 import { haltRoutineRuns } from "../routine-firing";
+import { commitScriptReport, lockScriptDelivery } from "../routine-scripts/guards";
+import { widgetChanged } from "../routine-scripts/store";
 import { queueRoutineRun } from "../routines";
+import type { ToolContext } from "../tools/types";
 import { assertMayContinuePause, overrideUsagePause } from "../usage-pause";
 import { dashboardRights, requireWidget, viewerOf } from "./access";
 import { publishWidgetChanged, widgetEvent } from "./events";
+import { saveWidgetReading } from "./recipe-store";
 import {
   mayContinueWidgetWait,
   rightHandWidgetsReady,
@@ -51,6 +60,12 @@ import {
 
 export { widgetRoutineEnded } from "./refresh-ledger";
 
+/** A stored spec when it is a custom widget's (the data people left on it), else null. */
+const customOf = (raw: unknown): CustomWidgetSpec | null => {
+  const spec: WidgetSpec | null = raw ? widgetSpecOf(raw) : null;
+  return spec?.kind === "custom" ? spec : null;
+};
+
 const {
   dashboards,
   dashboardWidgets,
@@ -82,8 +97,8 @@ export { rightHandWidgetsReady, WIDGET_CHANGE_EVENT };
 /** Most sources a widget names (what its agent read), and how long each. */
 const SOURCES_MAX = 12;
 const SOURCE_MAX = 80;
-/** A history line and an alert, at most. */
-const SUMMARY_MAX = 280;
+/** A history line and an alert, at most (`update_widget`'s own limits; a routine's script cuts its summary to it). */
+export const WIDGET_SUMMARY_MAX = 280;
 const ALERT_MAX = 280;
 
 /** English words of each schedule, for the routine's description (the apps say it in the person's words). */
@@ -217,6 +232,8 @@ export async function syncWidgetRoutine(
       .set({ ...fields, nextRunAt, updatedAt: now })
       .where(eq(routines.id, existing.id));
     routineId = existing.id;
+    // A script proved on what the widget was goes now (ADR 0317 §6); each firing checks the same before one runs.
+    await widgetChanged(db, existing, { prompt: fields.prompt, widget }, now);
   } else {
     const [made] = await db
       .insert(routines)
@@ -571,7 +588,15 @@ async function refuseData(
  */
 export async function applyWidgetUpdate(
   deps: DashboardDeps,
-  input: { orgId: string; widgetId: string; routineRunId: string; agentRunId: string; update: WidgetUpdateInput },
+  input: {
+    orgId: string;
+    widgetId: string;
+    routineRunId: string;
+    agentRunId: string;
+    update: WidgetUpdateInput;
+    replay?: ToolContext["widgetReplay"];
+    script?: ToolContext["scriptDelivery"];
+  },
 ): Promise<WidgetView> {
   const { db } = deps;
   const { orgId, update } = input;
@@ -590,6 +615,16 @@ export async function applyWidgetUpdate(
     .limit(1);
   if (done || rr.finishedAt || !OPEN_RUN.includes(rr.status)) {
     throw new ConflictError("This run already updated its widget", "widget.already_updated");
+  }
+  const { replay, script } = input;
+  if (
+    (script || replay) &&
+    (rr.trigger !== "schedule" ||
+      rr.event ||
+      rr.agentRunId !== input.agentRunId ||
+      widget.updatedAt.getTime() !== (script?.widgetUpdatedAt ?? replay?.updatedAt)?.getTime())
+  ) {
+    throw new ConflictError("The widget changed while reading", "widget.read_changed");
   }
   const asked = widgetChangeOf(rr.event);
   const change = asked?.text ?? null;
@@ -612,10 +647,18 @@ export async function applyWidgetUpdate(
     return widgetView(db, await widgetRow(db, widget.id));
   }
 
-  const check = validateWidgetSpec(update.spec);
+  // A note is one line of the card's foot: shorter on a card a quarter of the board wide (`noteLimitFor`). A custom
+  // widget's data goes over what people left first: a value the agent leaves out keeps their presses (ADR 0324 §5).
+  const noteMax = noteLimitFor(widget.w);
+  const check = validateWidgetSpec(withKeptData(update.spec, customOf(widget.spec)), { noteMax });
   if (!check.ok) return refuseData(db, rr.id, check.error);
-  const spec = check.spec;
+  let spec = check.spec;
   const firstBuild = widget.spec === null || widget.kind === null;
+  // Its look, from its agent only on a first build or a change request, never over a person's (ADR 0324 §2).
+  const styling = (firstBuild || change !== null) && !widget.lookSetByUser && update.look !== undefined;
+  const lookCheck = styling ? validateWidgetLook(update.look) : null;
+  if (lookCheck && !lookCheck.ok) return refuseData(db, rr.id, lookCheck.error);
+  const look = lookCheck?.ok ? lookCheck.look : widgetLookOf(widget.look);
   // The agent names it on its first build (a draft's test too) and on a change request, never over a person's title
   // and never on a plain refresh (ADR 0135 §17). Too long is refused, never cut mid-word.
   const naming = (firstBuild || change !== null) && !widget.titleSetByUser;
@@ -657,10 +700,39 @@ export async function applyWidgetUpdate(
   // A draft raises no alert: nobody is watching it yet (ADR 0135 §16).
   const alert =
     widget.alertEnabled && !widget.draft && update.alert?.trim() ? update.alert.trim().slice(0, ALERT_MAX) : null;
-  const summary = (update.summary ?? "").replace(/\s+/g, " ").trim().slice(0, SUMMARY_MAX);
+  const summary = (update.summary ?? "").replace(/\s+/g, " ").trim().slice(0, WIDGET_SUMMARY_MAX);
+  const request = rr.agentRunId === input.agentRunId ? update.recipe : undefined;
   const now = nowOf(deps);
 
   const row = await db.transaction(async (tx) => {
+    if (script && !(await lockScriptDelivery(tx, orgId, rr.routineId, script)))
+      throw new ConflictError("The widget's script changed while reading", "widget.read_changed");
+    if (script || replay) {
+      // A cancellation or replacement during a slow read wins. Do not apply an obsolete value or send an alert.
+      const [live] = await tx
+        .select({ id: routineRuns.id })
+        .from(routineRuns)
+        .where(
+          and(
+            eq(routineRuns.orgId, orgId),
+            eq(routineRuns.id, rr.id),
+            eq(routineRuns.status, "started"),
+            eq(routineRuns.agentRunId, input.agentRunId),
+          ),
+        )
+        .for("update");
+      if (!live) throw new ConflictError("The widget run ended", "widget.already_updated");
+    }
+    if (spec.kind === "custom") {
+      // Presses wait on this lock (`pressWidget`): one that landed since the check is kept too.
+      const [now] = await tx
+        .select({ spec: dashboardWidgets.spec })
+        .from(dashboardWidgets)
+        .where(and(eq(dashboardWidgets.orgId, orgId), eq(dashboardWidgets.id, widget.id)))
+        .for("update");
+      const again = validateWidgetSpec(withKeptData(update.spec, customOf(now?.spec ?? null)), { noteMax });
+      if (again.ok) spec = again.spec;
+    }
     const [updated] = await tx
       .update(dashboardWidgets)
       .set({
@@ -668,6 +740,7 @@ export async function applyWidgetUpdate(
         kind: spec.kind,
         format,
         title,
+        look: look as Record<string, unknown> | null,
         prompt,
         // Instructions a change request rewrote are its asker's words: its builds think with their AI from now on.
         ...(prompt !== widget.prompt && asked?.byUserId ? { createdByUserId: asked.byUserId } : {}),
@@ -679,8 +752,16 @@ export async function applyWidgetUpdate(
         ...(alert ? { lastAlertAt: now } : {}),
         updatedAt: now,
       })
-      .where(eq(dashboardWidgets.id, widget.id))
+      .where(
+        and(
+          eq(dashboardWidgets.orgId, orgId),
+          eq(dashboardWidgets.id, widget.id),
+          script || replay || request ? eq(dashboardWidgets.updatedAt, widget.updatedAt) : undefined,
+        ),
+      )
       .returning();
+    if (!updated) throw new ConflictError("The widget changed while reading", "widget.read_changed");
+    await saveWidgetReading(tx, { ...widget, prompt }, spec, input.agentRunId, now, Boolean(alert), request, replay);
     await tx.insert(dashboardWidgetUpdates).values({
       orgId,
       widgetId: widget.id,
@@ -699,6 +780,7 @@ export async function applyWidgetUpdate(
       .update(routineRuns)
       .set({ status: "reported", code: null, summary })
       .where(and(eq(routineRuns.id, rr.id), inArray(routineRuns.status, OPEN_RUN)));
+    if (script) await commitScriptReport(tx, orgId, script);
     return updated ?? widget;
   });
 

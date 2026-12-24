@@ -1,4 +1,4 @@
-import { boolean, index, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, index, pgTable, smallint, text, timestamp } from "drizzle-orm/pg-core";
 
 /**
  * Tables owned by Better Auth (people signing in). Columns mirror Better
@@ -45,6 +45,27 @@ export const users = pgTable("users", {
    * the operator API's account (which kinds of people stay). Not a Better Auth field.
    */
   workArea: text(),
+  /**
+   * This server sends product analytics about the person (`ANALYTICS_API_URL`, ADR 0274: the onboarding's steps and
+   * what they do in the workspaces, under this account's id, with its e-mail and language): what the person chose, in the
+   * onboarding or under Settings › Your account. Null until they choose: `productAnalyticsAsk` says then. A server
+   * without a collector sends nothing whatever this says. Not a Better Auth field.
+   */
+  productAnalytics: boolean(),
+  /**
+   * Where the person last opened the apps, the law asks for their yes first (or the place isn't known): without a
+   * choice, nothing is sent about them. False: on without one. Not a Better Auth field.
+   */
+  productAnalyticsAsk: boolean().notNull().default(true),
+  /**
+   * The Google account (its id, and its address for the person alone) they are known by in an outside Google Meet, when
+   * it isn't the one they sign in with: it never signs anybody in, and Google vouched for it (ADR 0298). Not Better Auth
+   * fields.
+   */
+  meetingGoogleId: text(),
+  meetingGoogleEmail: text(),
+  /** How many times they put off connecting one: from the second on, nothing offers it but the settings. Not a Better Auth field. */
+  meetingGoogleSkips: smallint().notNull().default(0),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });

@@ -24,12 +24,14 @@ import {
   AffixInput,
   Button,
   Checkbox,
+  CloseButton,
   DialogBody,
   DialogFooter,
   Field,
   FormActions,
   FormStack,
   Icon,
+  InfoHint,
   Input,
   Locked,
   SearchField,
@@ -37,8 +39,9 @@ import {
   SettingNote,
   Spinner,
 } from "@agenteschat/ui";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useContext, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SignInHostContext } from "./sign-in-host";
 
 /**
  * "Outro provedor" (ADR 0146): a workspace's own OpenAI- or Anthropic-compatible endpoint. The admin names it, picks
@@ -46,17 +49,20 @@ import { useTranslation } from "react-i18next";
  * prices, then saves: the server runs one test call per model and the results show here. With `credential`, it
  * changes a saved endpoint's models and prices (its address and key stay). With `onCancel` it fills a dialog, its
  * body and footer; without, it is a block of a panel whose action comes up under it once there's something to save,
- * like the panel's own Salvar chave. `onDone` gets the key with its models' tests just run.
+ * like the panel's own Salvar chave. `onDone` gets the key with its models' tests just run. With `from`, a new one
+ * starts filled in as that saved one (its key typed again).
  */
 export function EndpointForm({
   orgId,
   credential,
+  from,
   lead,
   onCancel,
   onDone,
 }: {
   orgId: string;
   credential?: Credential;
+  from?: Credential;
   /** The form's first field, owned by the caller (the provider's select): locked and laid out with the rest. */
   lead?: ReactNode;
   onCancel?: () => void;
@@ -65,9 +71,10 @@ export function EndpointForm({
 }) {
   const { t } = useTranslation();
   const ids = useId();
-  const [draft, setDraft] = useState<EndpointDraft>(() =>
-    credential?.endpoint ? draftOfEndpoint(credential.label, credential.endpoint) : emptyEndpointDraft(),
-  );
+  const [draft, setDraft] = useState<EndpointDraft>(() => {
+    const seed = credential ?? from;
+    return seed?.endpoint ? draftOfEndpoint(seed.label, seed.endpoint) : emptyEndpointDraft();
+  });
   const [typed, setTyped] = useState("");
   const [typedWrong, setTypedWrong] = useState(false);
   const typedBox = useRef<HTMLInputElement>(null);
@@ -81,8 +88,9 @@ export function EndpointForm({
   };
   const searching = draft.models.length > ENDPOINT_SEARCH_FROM;
   const shown = searching ? modelsShown(draft.models, query, pinned) : draft.models;
-  const list = useEndpointModels(orgId);
-  const add = useAddCredential(orgId);
+  const host = useContext(SignInHostContext);
+  const list = useEndpointModels(orgId, host?.agents);
+  const add = useAddCredential(orgId, false, host?.agents);
   const change = useSetEndpointModels(orgId);
   const editing = credential !== undefined;
   const set = (patch: Partial<EndpointDraft>) => setDraft((d) => ({ ...d, ...patch }));
@@ -162,7 +170,7 @@ export function EndpointForm({
             })}
           </ul>
         </Body>
-        <Foot>
+        <Foot className="ai-endpoint__foot">
           <Button
             variant="primary"
             loading={closing}
@@ -243,7 +251,7 @@ export function EndpointForm({
               !editing && (
                 <button
                   type="button"
-                  className="ac-link ac-link--muted small"
+                  className="ac-link ac-link--muted"
                   aria-busy={list.isPending || undefined}
                   disabled={list.isPending || !endpointAddressLooksValid(draft.baseURL)}
                   onClick={fetchModels}
@@ -304,7 +312,7 @@ export function EndpointForm({
                 />
               )}
               {searching && shown.length === 0 && (
-                <SettingNote icon="search">{t("endpoint.noMatch", { query: query.trim() })}</SettingNote>
+                <SettingNote icon="search">{t("common.noMatch", { q: query.trim() })}</SettingNote>
               )}
               {shown.map((m) => {
                 const problem = m.on ? pricesProblem(m) : null;
@@ -312,12 +320,8 @@ export function EndpointForm({
                   <div key={m.id} className="endpoint-model">
                     <Checkbox id={`${ids}-m-${m.id}`} checked={m.on} onCheckedChange={(on) => setModel(m.id, { on })} />
                     <label htmlFor={`${ids}-m-${m.id}`}>{m.id}</label>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      iconOnly
-                      icon="close"
-                      aria-label={t("common.removeName", { name: m.id })}
+                    <CloseButton
+                      label={t("common.removeName", { name: m.id })}
                       onClick={() => {
                         setDraft((d) => withoutModel(d, m.id));
                         typedBox.current?.focus();
@@ -343,6 +347,22 @@ export function EndpointForm({
                         />
                       </span>
                     )}
+                    {m.on && (
+                      <span className="endpoint-model__images">
+                        <Checkbox
+                          id={`${ids}-img-${m.id}`}
+                          checked={m.images}
+                          aria-label={t("endpoint.imagesFor", { model: m.id })}
+                          onCheckedChange={(images) => setModel(m.id, { images })}
+                        />
+                        <span className="ac-hintline">
+                          <label htmlFor={`${ids}-img-${m.id}`}>{t("endpoint.images")}</label>
+                          <InfoHint name={t("common.about", { label: t("endpoint.images") })}>
+                            {t("endpoint.imagesHelp")}
+                          </InfoHint>
+                        </span>
+                      </span>
+                    )}
                     {problem && (
                       <div className="ac-field__error endpoint-model__error" role="alert">
                         {t(problem === "both" ? "endpoint.priceBoth" : "endpoint.priceInvalid")}
@@ -358,7 +378,7 @@ export function EndpointForm({
         </Body>
       </Locked>
       {(onCancel || ready || saving) && (
-        <Foot note={saving ? t("endpoint.testing") : undefined}>
+        <Foot className="ai-endpoint__foot" note={saving ? t("endpoint.testing") : undefined}>
           {onCancel && (
             <Button onClick={onCancel} disabled={saving}>
               {t("common.cancel")}

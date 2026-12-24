@@ -1,3 +1,4 @@
+import { expandedToolResult } from "./context/tools";
 import { cutText } from "./format";
 import type { Judge, JudgeQuestion } from "./judge";
 import { canonicalJson } from "./tools/json-schema";
@@ -24,7 +25,14 @@ import { canonicalJson } from "./tools/json-schema";
  * - `window`: the steps remembered (and the ones the judge reads), enough to see a three-step cycle come round twice.
  * - `verdict`: stuck when the judge gives it this much, as the other judgments that act (a stop, a promise).
  */
-export const STUCK = { sameCall: 3, sameError: 3, failing: 4, nothingNew: 5, window: 8, verdict: 0.6 } as const;
+export const STUCK = {
+  sameCall: 3,
+  sameError: 3,
+  failing: 4,
+  nothingNew: 5,
+  window: 8,
+  verdict: 0.6,
+} as const;
 
 export type StuckSign = "same_call" | "same_error" | "failing" | "nothing_new";
 
@@ -59,11 +67,11 @@ export interface StuckState {
 export const STUCK_NOTE =
   "Your last steps repeat without getting you closer to done. Try a different approach. If something blocks you, stop and say plainly what it is.";
 
-/** What a conversation run found stuck again reads: the run ends with its answer, and Continuar under it. */
+/** What a conversation run found stuck again reads: the run ends with its answer; the person's next message picks it up. */
 export const STUCK_END_REPLY_NOTE =
-  "You are still going in circles, so this run stops here. Stop starting new work and reply with what you did, what you tried and what is left, so the person can let you pick up from there.";
+  "You are still going in circles, so this run stops here. Stop starting new work and reply with what you did, what you tried and what is left.";
 
-/** What a routine's run found stuck again reads: it hands off what it has, as near its limit of steps. */
+/** What a routine's run found stuck again reads: it hands off what it has, then its run fails with its record. */
 export const STUCK_END_NOTE =
   "You are still going in circles, so this run stops here. If the people need to know what you found or what blocks you, call hand_off now with it. Then end with your record (a short summary of what you tried).";
 
@@ -79,7 +87,13 @@ export function noteStep(
 ): { state: StuckState; sign: StuckSign | null } {
   const before = state?.steps ?? [];
   const seen = new Set(before.flatMap((s) => s.outcomes));
-  const outcomes = calls.map((c) => print(canonicalJson([c.name, c.input ?? null, normalized(c.content)])));
+  // Reopening the same read under a new tool-call id is still the same evidence. The envelope already names
+  // the original tool and arguments. Compare it exactly so a changed amount or a different page counts as new.
+  const outcomes = calls.map((c) =>
+    !c.isError && expandedToolResult(c.name, c.content)
+      ? print(c.content)
+      : print(canonicalJson([c.name, c.input ?? null, normalized(c.content)])),
+  );
   const failed = calls.filter((c) => c.isError).map((c) => normalized(c.content));
   const step: StepPrint = {
     turn,

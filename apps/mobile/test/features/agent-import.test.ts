@@ -38,7 +38,16 @@ const bundle = (over: Partial<MigrationBundle> = {}): MigrationBundle => ({
   ],
   skills: [],
   channels: [],
-  routines: [{ key: "daily", name: "Resumo", agent: "otto", channel: null, schedule: "0 9 * * *", prompt: "x" }],
+  routines: [
+    {
+      key: "daily",
+      name: "Resumo",
+      agent: "otto",
+      channel: null,
+      trigger: { cron: "0 9 * * *", timezone: null },
+      prompt: "x",
+    },
+  ],
   notes: [],
   todo: [],
   leftOut: [],
@@ -151,6 +160,18 @@ describe("Importar agentes on the phone: the preview", () => {
     expect(agentRows(b, items, new Set(), new Map())[0]?.on).toBe(false);
   });
 
+  test("how much a new agent asks: the level it gets, or that the source's never-ask stays behind", () => {
+    const b = bundle();
+    const vera = b.agents[0] as MigrationBundle["agents"][number];
+    expect(agentRows(b, [item("agent", "vera", "create")], new Set(), new Map())[0]?.asks).toBeNull();
+    vera.approvals = "never";
+    expect(agentRows(b, [item("agent", "vera", "create")], new Set(), new Map())[0]?.asks).toBe("dropped");
+    const set = item("agent", "vera", "create", { approvals: "never" });
+    expect(agentRows(b, [set], new Set(), new Map())[0]?.asks).toBe("never");
+    // An agent already here keeps what people set since.
+    expect(agentRows(b, [item("agent", "vera", "update")], new Set(), new Map())[0]?.asks).toBeNull();
+  });
+
   test("an id another app gave an agent is no handle and no rename", () => {
     const id = "0f8e2a1c-4b3d-4e5f-9a7b-1c2d3e4f5a6b";
     const b = bundle({
@@ -251,6 +272,7 @@ describe("todoHref", () => {
     expect(todoHref("app")).toBe("/connectors");
     expect(todoHref("file")).toBe("/drive");
     expect(todoHref("path")).toBe("/drive");
+    expect(todoHref("computer")).toBe("/settings/computers");
     expect(todoHref("secret")).toBeNull();
     expect(todoHref("model")).toBeNull();
   });

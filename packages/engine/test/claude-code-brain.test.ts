@@ -9,6 +9,7 @@ import {
   CONTEXT_LIMIT_PROTOCOL,
   CONVERSATION_PROTOCOL,
   createMemoryPubSub,
+  FILES_TURN_PROTOCOL,
   HELD_TURN_PROTOCOL,
   MACHINE_PROTOCOL_VERSION,
   type MachineReplies,
@@ -37,6 +38,7 @@ import {
   restatesReaction,
   SHUTDOWN_REASON,
 } from "../src";
+import { noteModelRefusal } from "../src/brains/failure-causes";
 import { type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
@@ -475,6 +477,21 @@ test("a turn cut mid-way (the link dropped, the agent's worker stopped) waits fo
   }
 });
 
+test("the end of the turn our restart stopped doesn't end the run's next one; a person's cancel still does", async () => {
+  const canceled: WireBrainEvent = { type: "error", code: "canceled", message: "The turn was canceled." };
+  const pubsub = createMemoryPubSub();
+  // The run's turn before this one, stopped on the computer, says so only now, on the same run's stream.
+  const { hub } = fakeHub(pubsub, { events: [canceled, { type: "text_delta", text: "Hello world" }] });
+  expect(await collect(brainWith(pubsub, hub).run(turn(), io()))).toEqual([
+    { type: "text_delta", text: "Hello world" },
+    { type: "done", text: "Hello world", session: { id: SESSION } },
+  ]);
+  const person = new AbortController();
+  person.abort(new Error("run canceled"));
+  const stopped = await collect(brainWith(pubsub, hub).run(turn(), io(person.signal)));
+  expect(stopped).toEqual([expect.objectContaining({ type: "error", code: "canceled" })]);
+});
+
 describe("a turn whose computer dropped mid-way (HELD_TURN_PROTOCOL)", () => {
   /**
    * The link drops once mid-turn; the computer is back after `awayMs`. `held`: the runner kept the turn and the
@@ -525,6 +542,54 @@ describe("a turn whose computer dropped mid-way (HELD_TURN_PROTOCOL)", () => {
     expect(events.some((e) => e.type === "error")).toBe(false);
     // One turn on the computer: the second ask takes it over, it never starts one.
     expect(calls.map((r) => (r as { reattach?: boolean }).reattach === true)).toEqual([false, true]);
+  });
+
+  /** A hub on a computer where the run's turn already runs (`held`), started by a worker that is gone. */
+  function takingHub(pubsub: PubSub, held: boolean) {
+    const calls: MachineRequest[] = [];
+    const hub = {
+      // Nothing about starting a turn is asked of it: its CLI reads as signed out.
+      status: async () => status({ protocol: HELD_TURN_PROTOCOL, executors: {} }),
+      call: async (_machineId: string, request: MachineRequest) => {
+        calls.push(request);
+        if (!held) throw new MachineRequestError("not_found", "The turn stopped on the computer");
+        const runId = (request as { runId: string }).runId;
+        const final = { type: "done", text: "Done.", session: { id: SESSION } } as const;
+        await pubsub.publish(brainTopic(runId), { type: "brain.event", machineId: MACHINE, event: final });
+        await pubsub.publish(brainTopic(runId), { type: "brain.done", machineId: MACHINE });
+        return { runId, final } as never;
+      },
+    };
+    let prepared = 0;
+    const brain = createClaudeCodeBrain({
+      hub,
+      pubsub,
+      agentScope: async (t) => ({ id: t.agentId, handle: "dev" }),
+      prepare: async () => {
+        prepared++;
+        return null;
+      },
+      finalGraceMs: 20,
+      heldTurnWaitMs: 2_000,
+    });
+    return { brain, calls, prepared: () => prepared };
+  }
+
+  test("a turn another worker started (`reattach`): the first ask takes it over, with nothing prepared", async () => {
+    const pubsub = createMemoryPubSub();
+    const { brain, calls, prepared } = takingHub(pubsub, true);
+    const events = await collect(brain.run({ ...turn(), reattach: true }, io()));
+    expect(events.at(-1)).toEqual(expect.objectContaining({ type: "done", text: "Done." }));
+    expect(calls.map((r) => (r as { reattach?: unknown }).reattach)).toEqual([true]);
+    expect(prepared()).toBe(0);
+  });
+
+  test("a turn to take over that isn't there any more is `turn_gone`, never started again here", async () => {
+    const pubsub = createMemoryPubSub();
+    const { brain, calls } = takingHub(pubsub, false);
+    const events = await collect(brain.run({ ...turn(), reattach: true }, io()));
+    expect(events).toEqual([expect.objectContaining({ type: "error", code: "turn_gone", retryable: false })]);
+    expect(calls).toHaveLength(1);
   });
 
   test("the runner no longer has it, an older runner, or a computer not back in time: the drop stands", async () => {
@@ -895,7 +960,7 @@ test("brain.warm: a locked-down turn (the right hand's) warms with its turn's ow
     pubsub,
     agentScope: async (t) => ({ id: t.agentId, handle: "lodi" }),
     permissions: async () => ({ mode: "chat" }),
-    personalMcp: () => true,
+    ownMcp: async () => ({ personalMcp: true }),
     finalGraceMs: 20,
   });
   const locked = turn({ session: { id: SESSION, resume: true, machineId: MACHINE, cwd: "", codeSession: true } });
@@ -912,4 +977,108 @@ test("brain.warm: a locked-down turn (the right hand's) warms with its turn's ow
   expect(run?.op).toBe("brain.turn");
   expect(launch(warm)).toEqual(launch(run));
   expect(launch(warm)).toMatchObject({ permissions: { mode: "chat" }, personalMcp: false, codeSession: undefined });
+});
+
+test("brain.warm: a model its sign-in refused lately is left out, as on the turn", async () => {
+  const pubsub = createMemoryPubSub();
+  const { hub, calls } = fakeHub(pubsub, { status: status({ protocol: BRAIN_WARM_PROTOCOL }) });
+  const brain = createClaudeCodeBrain({
+    hub,
+    pubsub,
+    agentScope: async (t) => ({ id: t.agentId, handle: "dev" }),
+    finalGraceMs: 20,
+  });
+  const asked = turn({ model: "claude-refused-1" });
+  const refusal = { type: "error", code: "claude_failed", message: "", retryable: false, cause: "model_unavailable" };
+  noteModelRefusal("claude_code", asked, refusal as BrainEvent);
+  await brain.warm?.(asked);
+  await collect(brain.run(asked, io()));
+  const [warm, run] = calls.map((c) => c.request as Record<string, unknown>);
+  expect([warm?.op, run?.op]).toEqual(["brain.warm", "brain.turn"]);
+  expect([warm?.model, run?.model]).toEqual([undefined, undefined]);
+});
+
+test("the owner's picked MCP servers ride on a work turn and its warm start, on a locked one from protocol 102, never on a plan one", async () => {
+  const pubsub = createMemoryPubSub();
+  const box = { v: 1, epk: "e", iv: "i", ct: "c" } as never;
+  const asked: boolean[] = [];
+  const run = async (mode: "work" | "chat" | "plan" | "files", keyed: boolean, protocol = BRAIN_WARM_PROTOCOL) => {
+    const { hub, calls } = fakeHub(pubsub, { status: status({ protocol }) });
+    const brain = createClaudeCodeBrain({
+      hub,
+      pubsub,
+      agentScope: async (t) => ({ id: t.agentId, handle: "dev" }),
+      permissions: async () => ({ mode }),
+      ownMcp: async (_turn, _agent, warm) => {
+        asked.push(warm);
+        if (keyed && warm) return null;
+        return {
+          localMcp: keyed
+            ? { servers: [{ name: "notes", keys: [{ name: "NOTES_TOKEN", box }] }], keyId: "k" }
+            : { servers: [{ name: "notes" }] },
+        };
+      },
+      finalGraceMs: 20,
+    });
+    await brain.warm?.(turn());
+    await collect(brain.run(turn(), io()));
+    return calls.map((c) => c.request as Record<string, unknown>);
+  };
+  const [warm, work] = await run("work", false);
+  expect(warm).toMatchObject({ op: "brain.warm", localMcp: { servers: [{ name: "notes" }] }, personalMcp: false });
+  expect(work).toMatchObject({ op: "brain.turn", localMcp: { servers: [{ name: "notes" }] }, personalMcp: false });
+  // Keys are released for the turn only: a warm start can't guess its launch, so nothing warms.
+  const keyed = await run("work", true);
+  expect(keyed.map((r) => r.op)).toEqual(["brain.turn"]);
+  expect(keyed[0]?.localMcp).toMatchObject({ keyId: "k" });
+  // A locked turn on a runner before `FILES_TURN_PROTOCOL`: never asked, never sent; "Files only" is locked there.
+  asked.length = 0;
+  const locked = await run("chat", false);
+  expect(asked).toEqual([]);
+  expect(locked.every((r) => r.localMcp === undefined && r.personalMcp === false)).toBe(true);
+  const oldFiles = await run("files", false);
+  expect(asked).toEqual([]);
+  expect(oldFiles.every((r) => (r.permissions as { mode?: string }).mode === "chat" && !r.localMcp)).toBe(true);
+  // From it, they follow their own setting, not Run code: a locked turn and a files one load them too.
+  for (const mode of ["chat", "files"] as const) {
+    const sent = await run(mode, false, FILES_TURN_PROTOCOL);
+    expect(sent.every((r) => (r.permissions as { mode?: string }).mode === mode)).toBe(true);
+    expect(sent.every((r) => (r.localMcp as { servers?: unknown[] } | undefined)?.servers?.length === 1)).toBe(true);
+  }
+  asked.length = 0;
+  // A plan turn loads none of them either, so no Vault key is released (or recorded as used) for it.
+  const plan = await run("plan", true);
+  expect(asked).toEqual([]);
+  expect(plan.map((r) => r.op)).toContain("brain.turn");
+  expect(plan.every((r) => r.localMcp === undefined && r.personalMcp === false)).toBe(true);
+});
+
+test("a turn that loads fewer of the agent's own MCP servers than it has says which and why in its prompt", async () => {
+  const pubsub = createMemoryPubSub();
+  const { hub, calls } = fakeHub(pubsub, { status: status({ protocol: BRAIN_WARM_PROTOCOL }) });
+  const brain = createClaudeCodeBrain({
+    hub,
+    pubsub,
+    agentScope: async (t) => ({ id: t.agentId, handle: "dev" }),
+    permissions: async () => ({ mode: "work" }),
+    ownMcp: async () => ({
+      localMcp: { servers: [{ name: "notes" }] },
+      withheld: [
+        {
+          name: "tracker",
+          why: "its Vault keys (TRACKER_TOKEN) couldn't be released for this run",
+          reason: "vault",
+          keys: ["TRACKER_TOKEN"],
+        },
+      ],
+    }),
+    finalGraceMs: 20,
+  });
+  await collect(brain.run(turn(), io()));
+  const sent = calls.map((c) => c.request as Record<string, unknown>).find((r) => r.op === "brain.turn");
+  expect(sent?.localMcp).toEqual({ servers: [{ name: "notes" }] });
+  expect(sent).not.toHaveProperty("withheld");
+  expect(String(sent?.prompt)).toContain(
+    "# Own MCP servers not loaded\n- tracker: its Vault keys (TRACKER_TOKEN) couldn't be released for this run.",
+  );
 });

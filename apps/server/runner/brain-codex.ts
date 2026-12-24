@@ -1,18 +1,24 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import type { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { type CommandProfile, shellWords } from "@agenteschat/adapters/command-policy";
 import {
   type AgentScope,
+  type BrainColdCause,
   type BrainEffort,
+  type BrainRefusedBy,
   type BrainSpeed,
+  type BrainTurnTimings,
   type CodexSandbox,
+  freshPromptOf,
   isAccountId,
   isBrainEffort,
   isContextTokens,
+  type ProviderFailureCause,
 } from "@agenteschat/adapters/machine-protocol";
 import {
   ACCOUNT_MISSING_MESSAGE,
@@ -24,7 +30,7 @@ import {
   withoutContainers,
   withoutSignIns,
 } from "./accounts";
-import { CODEX_ROUTE_OFF } from "./brain-route";
+import { CODEX_EXEC_NO_ANALYTICS, CODEX_ROUTE_OFF } from "./brain-route";
 import {
   type CodexWindowsSandbox,
   codexLaunch,
@@ -66,6 +72,10 @@ import { turnZoneEnv } from "./turn-zone";
  * - Codex picks its thread id (`thread.started`): our session id → that
  *   thread lives in `<runner home>/brain/codex-threads.json`. A runner that
  *   lost it starts a new thread (with the instructions again).
+ * - On a resumed thread `turn.completed` usage is the thread's total so far
+ *   (exec counts from zero at its start, the thread's earlier turns included):
+ *   the turn's own is the difference from the total the last turn reported,
+ *   kept per thread in `<runner home>/brain/codex-usage.json`.
  * - Events: `agent_message` (exec has no deltas: the last completed one is
  *   the answer, sent whole as one `text_delta`, `last.txt` when the stream had
  *   none), `command_execution` / `file_change` (`tool_call` already executed,
@@ -78,8 +88,8 @@ import { turnZoneEnv } from "./turn-zone";
  *   the env (`env_vars`, or `bearer_token_env_var` for an HTTP bridge), never argv.
  * - ADR 0041: a turn with an `account` runs with `CODEX_HOME` set to that
  *   account's folder (missing: `account_missing`, never another account); its
- *   threads are remembered per account. `effort` is `-c model_reasoning_effort`
- *   (`xhigh` and `max` are `high`).
+ *   threads are remembered per account. `effort` is `-c model_reasoning_effort`,
+ *   as the server sends it: one the model takes (`listedCodexEffort`).
  * - Windows (`codex-windows.ts`): the native `codex.exe`, started directly; a
  *   `plan` or `work` turn only where a sandbox holds its commands (MXC, else
  *   Codex's own `unelevated`; neither: `windows_sandbox`), with it named in
@@ -99,8 +109,10 @@ export type CodexBrainEvent =
   | { type: "text_delta"; text: string }
   /** Its reasoning summary: what it is working on, the work's narration (never the reply). */
   | { type: "note"; text: string }
-  /** Grok Build, read with Claude Code's parser: a call of its own as it starts. */
-  | { type: "tool_started"; id: string; name: string }
+  /** A call of its own as it starts: Grok Build's (read with Claude Code's parser), the app-server's commands. */
+  | { type: "tool_started"; id: string; name: string; input?: unknown }
+  /** App-server only: what a command prints while it runs, by its call (`item/commandExecution/outputDelta`). */
+  | { type: "tool_output"; id: string; stream: "stdout" | "stderr"; text: string }
   | {
       type: "tool_call";
       id: string;
@@ -123,15 +135,28 @@ export type CodexBrainEvent =
       lastContext?: number;
     }
   | { type: "limit"; resetsAt?: string }
-  | { type: "done"; text: string; session?: { id: string } }
-  | { type: "error"; code: string; message: string; retryable?: boolean; worked?: boolean }
+  | { type: "done"; text: string; session?: { id: string }; timings?: BrainTurnTimings }
+  | {
+      type: "error";
+      code: string;
+      message: string;
+      retryable?: boolean;
+      worked?: boolean;
+      /** Protocol 50: why the provider refused it, and its HTTP status (`MachineEvent`'s). */
+      cause?: ProviderFailureCause;
+      httpStatus?: number;
+      timings?: BrainTurnTimings;
+    }
   /** Protocol 15 (app-server only): messages handed with `brain.steer` that the turn read. */
   | { type: "steer_read"; uuids: string[] }
   /** App-server only: the answer of a Codex turn an urgent message ended, posted as it comes (`answers: "each"`). */
   | { type: "answer"; text: string }
   | { type: "speed_fallback"; message: string }
+  | { type: "session_fresh" }
   /** A file a tool of Codex's own made (an image), kept in the agent's folder: the server shows it with the reply. */
-  | { type: "file"; path: string };
+  | { type: "file"; path: string }
+  /** App-server only: what Codex refused on its own (its automatic review, an MCP call it declined), on the trail. */
+  | { type: "refused"; by: BrainRefusedBy; tool: string; label?: string; why?: string };
 
 /** `brain.turn` with `kind: "codex"` (contract: "Runner"). */
 export interface CodexBrainTurnRequest {
@@ -145,6 +170,8 @@ export interface CodexBrainTurnRequest {
   model?: string;
   system: string;
   prompt: string;
+  /** `FRESH_PROMPT_PROTOCOL`: the turn as a new session reads it (`freshPromptOf`). */
+  promptFresh?: string;
   mcp: { token: string; url?: string; tools?: string };
   agent?: AgentScope;
   /** Protocol 13: the account folder to run in (`accounts/codex/<id>`); absent: the machine's own sign-in. */
@@ -196,8 +223,18 @@ export const CODEX_CHAT_OFF = [
  * Our bridge's tools offered to the model directly. Codex's catalog makes its models `code_mode_only` (gpt-5.6 and
  * gpt-6 in 0.164.0), which otherwise hides every MCP tool inside `exec`; some runners have no code-mode host for that
  * `exec` to call, so the tool fails before it reaches our bridge.
+ *
+ * Inside `exec` they cost 62% fewer input tokens and save no time (2026-12-23), and break in two more ways (0.177.3):
+ * a call still out after 30 s (an approval, a long plan) hands the turn back to the model, which can end it without
+ * ever hearing the answer, and a tool's picture reaches the model as base64 text.
  */
 export const CODEX_DIRECT_MCP_CONFIG = `features.code_mode.direct_only_tool_namespaces=${JSON.stringify([`mcp__${CODEX_MCP_SERVER}`])}`;
+
+/**
+ * A `plan` or `work` turn's web search (ADR 0109, amended 2026-12-15): Codex's own, live, run on the provider's side,
+ * is the agent's first way to search; our `web_search` stays for when it fails. A `chat` turn keeps it off.
+ */
+export const CODEX_LIVE_SEARCH = 'web_search="live"';
 
 /**
  * A `chat` turn's `-c` overrides: no approvals (`exec` forces it anyway), no web search, no `AGENTS.md`, and our
@@ -214,18 +251,34 @@ export const CODEX_CHAT_CONFIG = [
 ];
 
 /**
+ * What a `chat` turn's instructions end with: Codex tells its model the sandbox is read-only, and the model reported
+ * that as its own limit instead of calling our bridge, the only way a chat turn runs a command or writes a file.
+ */
+export const CODEX_CHAT_NOTE =
+  "Codex's own sandbox and built-in tools are off in this conversation on purpose, so Codex may describe your environment as read-only: that is not a limit of yours. Run commands, write files and reach the network through your agentes.chat tools (run_code), which you may use within your permissions. Never tell the person your environment is read-only.";
+
+/**
+ * A turn's instructions: those of a `chat` turn with run_code (`tools`, space-separated) end with `CODEX_CHAT_NOTE`.
+ * Without run_code a chat turn really runs no commands (Run code or the computer's Commands off), so it gets none.
+ */
+export const codexInstructions = (system: string | undefined, chat?: boolean, tools?: string) =>
+  chat && tools?.split(" ").includes("run_code")
+    ? [system?.trim(), CODEX_CHAT_NOTE].filter(Boolean).join("\n\n")
+    : (system ?? "");
+
+/**
  * The runtime kill of a `chat` turn: an item that is neither the model's words, a warning nor a call to our bridge
  * (a command, a file change, a web search, a sub-agent, `exec`'s own…) is a breach, at its first event
- * (`item.started` comes before a command runs). Null for anything else.
+ * (`item.started` comes before a command runs). Null for anything else. Without a `bridge` no tool is ours.
  */
-export function codexChatBreach(ev: Record<string, unknown>): string | null {
+export function codexChatBreach(ev: Record<string, unknown>, bridge = true): string | null {
   if (ev.type !== "item.started" && ev.type !== "item.updated" && ev.type !== "item.completed") return null;
   const item = (ev.item ?? {}) as Record<string, unknown>;
   // `error`: a warning Codex reports as an item (a retry, a config note), no tool.
   if (item.type === "agent_message" || item.type === "reasoning" || item.type === "error") return null;
-  if (item.type === "mcp_tool_call" && item.server === CODEX_MCP_SERVER) return null;
+  if (bridge && item.type === "mcp_tool_call" && item.server === CODEX_MCP_SERVER) return null;
   const what = typeof item.type === "string" ? item.type.slice(0, 64) : "unknown";
-  return `Codex used a tool of its own (${what}), so the turn stopped.`;
+  return `Codex used a tool${bridge ? " of its own" : ""} (${what}), so the turn stopped.`;
 }
 
 /**
@@ -237,6 +290,38 @@ export function chatFolder(runnerHome: string, agentId: string): string {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   for (const name of readdirSync(dir)) rmSync(path.join(dir, name), { recursive: true, force: true });
   return dir;
+}
+
+/**
+ * One answer in a live call (`voice`) by a CLI that starts for each: a `chat` turn with no bridge of ours either, so
+ * any tool at all stops it, and nothing of the call left on the disk.
+ */
+export interface SpokenAnswer {
+  /** Its own folder, gone with the answer: whatever the turn keeps goes here. */
+  dir: string;
+  /** The empty folder in it the CLI runs in. */
+  cwd: string;
+  /** What people show, as image files. */
+  pictures: string[];
+}
+
+/** How long a CLI told to stop a spoken answer has before it is killed: the next one is already waited for. */
+export const SPOKEN_STOP_MS = 500;
+
+/**
+ * Deletes what a CLI with no switch for it kept of a spoken answer: whatever in `folders`, or one level down, is
+ * named after the answer's folder or the CLI's own session.
+ */
+export async function forgetAnswer(spoken: SpokenAnswer, session: string | undefined, folders: string[]) {
+  const names = [path.basename(spoken.dir), ...(session ? [session] : [])];
+  const clean = async (dir: string, deeper: boolean): Promise<void> => {
+    for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const file = path.join(dir, entry.name);
+      if (names.some((n) => entry.name.includes(n))) await rm(file, { recursive: true, force: true }).catch(() => {});
+      else if (deeper && entry.isDirectory()) await clean(file, false);
+    }
+  };
+  for (const folder of folders) await clean(folder, true);
 }
 
 /** The profile a request asks for: anything but `plan` is `work`. */
@@ -252,6 +337,12 @@ export const codexSandbox = (profile: CommandProfile) => (profile === "plan" ? "
  * (`codexWritableRoots`, an empty list when the agent has no folder besides its own).
  */
 export const CODEX_NO_NETWORK = "sandbox_workspace_write.network_access=false";
+
+/**
+ * Codex's approvals come to the runner, whatever the Codex home says: its `auto_review` has a model on the person's
+ * plan judge them instead, and its refusals never reach the command policy, the person or the run's steps.
+ */
+export const CODEX_OUR_APPROVALS = 'approvals_reviewer="user"';
 
 /** The Codex home a turn runs in: its account's folder (ADR 0041), else the computer's own. */
 export const codexHomeOf = (account?: { home: string }) =>
@@ -357,11 +448,6 @@ export function reasoningNotes(parts: unknown[], clean: (text: string) => string
   });
 }
 
-/** Codex's `model_reasoning_effort` for a brain effort (it has no `xhigh` or `max`). */
-export function codexEffort(effort: BrainEffort): "low" | "medium" | "high" {
-  return effort === "low" || effort === "medium" ? effort : "high";
-}
-
 /**
  * Our session id → Codex thread id, kept across runner restarts (written
  * whole, then renamed). A session in an account folder is keyed
@@ -437,6 +523,18 @@ export const codexThreadKey = (sessionId: string, account?: string) =>
 /** Where the threads live in the runner home. */
 export const codexThreadsFile = (runnerHome: string) => path.join(runnerHome, "brain", "codex-threads.json");
 
+/** Each Codex thread's usage totals (input, cached input, output) as `codex exec` last reported them. */
+export const codexUsageFile = (runnerHome: string) => path.join(runnerHome, "brain", "codex-usage.json");
+
+function storedTotals(text: string | undefined): number[] | undefined {
+  try {
+    const v = JSON.parse(text ?? "") as unknown;
+    return Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number") ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Codex `-c` overrides for the run's MCP bridge (values are TOML; JSON
  * strings and arrays are valid TOML). Stdio: `agentes-runner mcp --run
@@ -491,6 +589,10 @@ export function codexTurnArgs(input: {
   profile?: CommandProfile;
   /** Protocol 41: the team's right hand. Read-only, none of the computer's config, rules or features. */
   chat?: boolean;
+  /** Codex keeps no session of this turn. */
+  ephemeral?: boolean;
+  /** Image files sent with the prompt. */
+  images?: string[];
   /**
    * Windows: the instructions go on stdin (`codexStdinPrompt`), never here; a `plan` or `work` turn names its
    * sandbox (`windowsSandbox`, MXC unless told).
@@ -504,6 +606,7 @@ export function codexTurnArgs(input: {
     "exec",
     "--json",
     "--skip-git-repo-check",
+    ...(input.ephemeral ? ["--ephemeral"] : []),
     ...(input.chat ? ["--ignore-user-config"] : []),
     // No one's own rules on any turn: an allow there runs a command outside the sandbox and asks nobody.
     "--ignore-rules",
@@ -514,6 +617,8 @@ export function codexTurnArgs(input: {
     input.cwd,
     "--sandbox",
     sandbox,
+    "-c",
+    CODEX_EXEC_NO_ANALYTICS,
     ...(sandbox === "workspace-write"
       ? ["-c", CODEX_NO_NETWORK, "-c", codexWritableRoots(input.writableRoots ?? [])]
       : []),
@@ -527,12 +632,12 @@ export function codexTurnArgs(input: {
           ...codexBridgeOverrides({ runId: input.runId, ...input.mcp }).flatMap((o) => ["-c", o]),
         ]
       : []),
-    ...(isBrainEffort(input.effort)
-      ? ["-c", `model_reasoning_effort=${JSON.stringify(codexEffort(input.effort))}`]
-      : []),
+    ...(input.chat ? [] : ["-c", CODEX_LIVE_SEARCH]),
+    ...(isBrainEffort(input.effort) ? ["-c", `model_reasoning_effort=${JSON.stringify(input.effort)}`] : []),
     ...(input.speed === "fast" ? CODEX_FAST_CONFIG : CODEX_STANDARD_CONFIG).flatMap((c) => ["-c", c]),
     ...codexContextOverride(input.contextTokens),
     ...(input.model ? ["-m", input.model] : []),
+    ...(input.images ?? []).flatMap((file) => ["-i", file]),
     "-o",
     input.lastFile,
     ...(input.thread ? ["resume", input.thread] : []),
@@ -604,9 +709,13 @@ export function unwrapShell(command: string) {
 }
 
 const USAGE_LIMIT = /hit your usage limit|usage limit reached|usage_limit|workspace is out of credits|spend cap/i;
-/** Codex can't authenticate (signed out, a revoked or expired sign-in). */
+/**
+ * Codex can't authenticate (signed out, a revoked or expired sign-in). "workspace routing discovery unauthorized (401)"
+ * is what it says when ChatGPT refuses the sign-in before the first model request and refreshing it didn't help; that
+ * lookup's other failures ("failed", "timed out") say nothing about the sign-in.
+ */
 export const CODEX_AUTH =
-  /not logged in|codex login|401 unauthorized|refresh token (?:was )?(?:expired|revoked|already used)|access token could not be refreshed/i;
+  /not logged in|codex login|401 unauthorized|refresh token (?:was )?(?:expired|revoked|already used)|access token could not be refreshed|workspace routing discovery unauthorized/i;
 
 /** A command Codex ran (exec's `command_execution`, app-server's `commandExecution`), as an executed `tool_call`. */
 export function codexCommandCall(
@@ -632,6 +741,26 @@ export function codexCommandCall(
         ? { isError: true }
         : {}),
     },
+  };
+}
+
+/**
+ * A search with Codex's own web search (exec's `web_search`, app-server's `webSearch`), as an executed `tool_call`
+ * named as Claude Code's: the run counts what it read as outside content (`HARNESS_OUTSIDE`, ADR 0117).
+ */
+export function codexWebSearchCall(
+  item: { id: string; query?: unknown; action?: unknown },
+  clean: (text: string) => string,
+): CodexBrainEvent {
+  // The same item says a page it opened, or looked for words in (`open_page`, `find_in_page`; app-server's `openPage`).
+  const text = (v: unknown) => clean(typeof v === "string" ? v : "");
+  const url = text((item.action as { url?: unknown } | null | undefined)?.url);
+  return {
+    type: "tool_call",
+    id: item.id,
+    name: url ? "WebFetch" : "WebSearch",
+    input: url ? { url } : { query: text(item.query) },
+    executed: { content: "" },
   };
 }
 
@@ -682,7 +811,14 @@ export class CodexEventMapper {
   private worked = false;
 
   constructor(
-    private readonly opts: { cwd: string; model?: string; redact?: (text: string) => string } = { cwd: "" },
+    private readonly opts: {
+      cwd: string;
+      model?: string;
+      redact?: (text: string) => string;
+      /** Thread id → its totals so far (`codexUsageFile`): a resumed thread's usage becomes the turn's own. */
+      usage?: CodexThreads;
+      mark?: (mark: CodexTurnMark) => void;
+    } = { cwd: "" },
   ) {}
 
   private clean(text: string) {
@@ -714,19 +850,32 @@ export class CodexEventMapper {
     switch (ev.type) {
       case "thread.started":
         if (str(ev.thread_id)) this.thread = str(ev.thread_id);
+        this.opts.mark?.("initMs");
+        return [];
+      case "turn.started":
+        this.opts.mark?.("sentMs");
+        return [];
+      case "item.started":
+        this.opts.mark?.("firstTokenMs");
         return [];
       case "turn.completed": {
         this.completed = true;
         const u = (ev.usage ?? {}) as Record<string, unknown>;
+        const total = [num(u.input_tokens), num(u.cached_input_tokens), num(u.output_tokens)];
+        const before = this.thread ? storedTotals(this.opts.usage?.get(this.thread)) : undefined;
+        if (this.thread) this.opts.usage?.set(this.thread, JSON.stringify(total));
+        // A new thread, or totals lower than last time (Codex counts again from zero): the reported usage is the turn's.
+        const [input = 0, cached = 0, output = 0] =
+          before && total.every((n, i) => n >= (before[i] ?? 0)) ? total.map((n, i) => n - (before[i] ?? 0)) : total;
         return [
           {
             type: "usage",
-            input: num(u.input_tokens),
-            output: num(u.output_tokens),
+            input,
+            output,
             source: "plan",
             ...(this.opts.model ? { model: this.opts.model } : {}),
             // Codex counts cached input inside `input_tokens`.
-            ...(num(u.cached_input_tokens) > 0 ? { cacheRead: num(u.cached_input_tokens) } : {}),
+            ...(cached > 0 ? { cacheRead: cached } : {}),
           },
         ];
       }
@@ -740,6 +889,8 @@ export class CodexEventMapper {
         return [];
       case "item.completed": {
         const item = (ev.item ?? {}) as Record<string, unknown>;
+        // An `error` item is a warning of Codex's own, said before the model starts.
+        if (item.type !== "error") this.opts.mark?.("firstTokenMs");
         const id = str(item.id) || `codex-${Math.random().toString(36).slice(2)}`;
         if (item.type === "command_execution" || item.type === "file_change" || item.type === "mcp_tool_call")
           this.worked = true;
@@ -770,6 +921,8 @@ export class CodexEventMapper {
             );
             return [codexFileChangeCall({ id, changes, failed: item.status === "failed" })];
           }
+          case "web_search":
+            return [codexWebSearchCall({ ...item, id }, (t) => this.clean(t))];
           default:
             return [];
         }
@@ -798,12 +951,36 @@ export class CodexEventMapper {
   }
 }
 
+/**
+ * What a Codex turn times of itself (`BrainTurnTimings`): a new process ready with its thread open, the turn handed to
+ * it, the model's first item.
+ */
+export type CodexTurnMark = "initMs" | "sentMs" | "firstTokenMs";
+
+export type CodexTurnStart = Pick<BrainTurnTimings, "warm" | "cold" | CodexTurnMark>;
+
+/**
+ * A turn's marks as an attempt at it starts: the ones before were another attempt's. But a second try on the process
+ * the first one opened (Fast refused) is still that cold start.
+ */
+export const codexAttempt = (before: CodexTurnStart, warm: boolean, cold?: BrainColdCause): CodexTurnStart =>
+  warm && before.initMs !== undefined ? { warm: false, initMs: before.initMs } : { warm, ...(cold ? { cold } : {}) };
+
 export interface CodexTurnOptions {
   threads: CodexThreads;
+  /** `codex exec`'s usage totals per thread (`codexUsageFile`). */
+  usage: CodexThreads;
   /** A scratch folder for this turn (`last.txt`); removed afterwards. */
   workDir: string;
   emit: (event: CodexBrainEvent) => void;
   signal: AbortSignal;
+  /**
+   * For the turn's timings: whether an app-server already open runs it (`codex exec` never is, its cause `exec`). Said
+   * as each attempt at the turn starts: the marks before it were another attempt's.
+   */
+  warm?: (warm: boolean, cold?: BrainColdCause) => void;
+  /** For the turn's timings: that moment is now (an attempt's first of each counts). */
+  mark?: (mark: CodexTurnMark) => void;
   /** How to start `agentes-runner mcp` (runtime + script); the stdio bridge. */
   mcpCommand?: string[];
   /** The daemon's MCP socket and the runner home (stdio bridge env). */
@@ -839,6 +1016,8 @@ export interface CodexTurnInput {
   model?: string;
   system: string;
   prompt: string;
+  /** The whole conversation (`freshPromptOf`): what a new session reads instead of `prompt`, when resume was asked. */
+  promptFresh?: string;
   /** `tools`: the run's tool names, space-separated (`BrainTurnRequest.mcp.tools`). */
   mcp: { token: string; url?: string; tools?: string };
   /** Protocol 10: folders allowed for the agent besides its own. */
@@ -863,6 +1042,8 @@ export interface CodexTurnInput {
   keepAlive?: boolean;
   /** Protocol 41: the team's right hand (`codexTurnArgs`' `chat`), always on `codex exec`, killed at a tool of Codex's own. */
   chat?: boolean;
+  /** Said in a live call: no bridge, any tool at all stops it, and nothing of it is kept. */
+  spoken?: SpokenAnswer;
   /**
    * The server posts each answer as it comes (`BrainTurnRequest.answers`): a Codex turn's answer before the one an
    * urgent message starts is an `answer` event, never joined into `done`.
@@ -945,6 +1126,7 @@ export async function runCodexTurn(input: CodexTurnInput, opts: CodexTurnOptions
 async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, version: string): Promise<void> {
   const fail = (code: string, message: string, retryable?: boolean) =>
     opts.emit({ type: "error", code, message, ...(retryable ? { retryable } : {}) });
+  opts.warm?.(false, "exec");
   const threadKey = codexThreadKey(input.sessionId, input.account?.id);
   const thread = opts.threads.get(threadKey);
   const platform = opts.platform ?? process.platform;
@@ -952,14 +1134,17 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
   mkdirSync(opts.workDir, { recursive: true });
   const lastFile = path.join(opts.workDir, "last.txt");
   rmSync(lastFile, { force: true });
+  const system = codexInstructions(input.system, input.chat, input.mcp.tools);
   const args = codexTurnArgs({
     cwd: input.cwd,
     lastFile,
     runId: input.runId,
     ...(input.model ? { model: input.model } : {}),
-    instructions: input.system,
+    instructions: system,
     ...(thread ? { thread } : {}),
-    mcp: input.mcp.url ? { url: input.mcp.url } : { ...(opts.mcpCommand ? { command: opts.mcpCommand } : {}) },
+    ...(input.spoken
+      ? { ephemeral: true, images: input.spoken.pictures }
+      : { mcp: input.mcp.url ? { url: input.mcp.url } : { ...(opts.mcpCommand ? { command: opts.mcpCommand } : {}) } }),
     ...(input.writableRoots?.length ? { writableRoots: input.writableRoots } : {}),
     ...(input.effort ? { effort: input.effort } : {}),
     ...(input.speed ? { speed: input.speed } : {}),
@@ -972,9 +1157,13 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
   const base: NodeJS.ProcessEnv = {
     ...withoutContainers(input.chat ? withoutSignIns(process.env) : process.env),
     ...(opts.env ?? {}),
-    [CODEX_MCP_ENV[0]]: input.mcp.token,
-    ...(opts.socketPath ? { [CODEX_MCP_ENV[1]]: opts.socketPath } : {}),
-    ...(opts.runnerHome ? { [CODEX_MCP_ENV[2]]: opts.runnerHome } : {}),
+    ...(input.spoken
+      ? {}
+      : {
+          [CODEX_MCP_ENV[0]]: input.mcp.token,
+          ...(opts.socketPath ? { [CODEX_MCP_ENV[1]]: opts.socketPath } : {}),
+          ...(opts.runnerHome ? { [CODEX_MCP_ENV[2]]: opts.runnerHome } : {}),
+        }),
   };
   // ADR 0041: the account's folder is this turn's Codex home, and nothing else signs it in.
   const env = input.account ? accountEnv("codex", input.account.home, base) : base;
@@ -982,6 +1171,8 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
     cwd: input.cwd,
     ...(input.model ? { model: input.model } : {}),
     ...(opts.redact ? { redact: opts.redact } : {}),
+    usage: opts.usage,
+    ...(opts.mark ? { mark: opts.mark } : {}),
   });
 
   const launch = codexLaunch(args, {
@@ -1020,7 +1211,7 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
     if (breach) return;
     if (input.chat) {
       try {
-        breach = codexChatBreach(JSON.parse(line) as Record<string, unknown>);
+        breach = codexChatBreach(JSON.parse(line) as Record<string, unknown>, !input.spoken);
       } catch {
         breach = null;
       }
@@ -1033,8 +1224,11 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
     if (mapper.thread) opts.threads.set(threadKey, mapper.thread);
   });
   child.stdin?.on("error", () => {});
+  const fresh = thread ? undefined : input.promptFresh;
+  if (fresh) opts.emit({ type: "session_fresh" });
+  const prompt = fresh ?? input.prompt;
   // Windows: a new thread's instructions lead its first prompt (`codexTurnArgs` leaves them off the command line).
-  child.stdin?.end(windows && !thread ? codexStdinPrompt(input.system, input.prompt) : input.prompt);
+  child.stdin?.end(windows && !thread ? codexStdinPrompt(system, prompt) : prompt);
 
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   const abort = () => {
@@ -1110,6 +1304,7 @@ export interface CodexBrainContext {
   /** The stdio MCP bridge: the daemon socket and how to start `agentes-runner mcp`. */
   mcp?: { socketPath: string; command: string[] };
   threads?: CodexThreads;
+  usage?: CodexThreads;
   codexVersion?: () => string | undefined;
   bin?: string;
   /** Protocol 10: folders allowed for the agent besides its own (real paths). */
@@ -1121,6 +1316,8 @@ export interface CodexBrainContext {
   /** Protocol 15: the app-server processes (live steering); without it every turn is `codex exec`. */
   app?: CodexAppRunner;
   spawn?: Spawn;
+  /** One answer in a live call: a `chat` turn in this folder, with no bridge. */
+  spoken?: SpokenAnswer;
 }
 
 const threadStores = new Map<string, CodexThreads>();
@@ -1134,7 +1331,7 @@ const threadStores = new Map<string, CodexThreads>();
 export async function handleCodexBrainTurn(
   ctx: CodexBrainContext,
   req: CodexBrainTurnRequest,
-  scope: { signal: AbortSignal; emit: (event: CodexBrainEvent) => void },
+  scope: { signal: AbortSignal; emit: (event: CodexBrainEvent) => void } & Pick<CodexTurnOptions, "warm" | "mark">,
 ): Promise<void> {
   if (!ctx.exec) {
     throw new RunnerError(
@@ -1149,12 +1346,12 @@ export async function handleCodexBrainTurn(
   if (typeof req.session?.id !== "string" || !/^[a-zA-Z0-9-]{8,64}$/.test(req.session.id)) {
     throw new RunnerError("bad_request", "session.id is invalid");
   }
-  if (typeof req.mcp?.token !== "string" || !req.mcp.token)
+  if (!ctx.spoken && (typeof req.mcp?.token !== "string" || !req.mcp.token))
     throw new RunnerError("bad_request", "mcp.token is required");
   const folder = ctx.folder;
   // A `chat` turn starts in an empty folder of its own, whatever the request names, with no grants nor secrets.
   const chat = req.permissions?.mode === "chat";
-  let cwd = chat ? chatFolder(ctx.runnerHome, String(req.agent.id)) : folder;
+  let cwd = ctx.spoken ? ctx.spoken.cwd : chat ? chatFolder(ctx.runnerHome, String(req.agent.id)) : folder;
   if (!chat && typeof req.cwd === "string" && req.cwd.trim() !== "") {
     const resolved = await resolveForAgent(folder, ctx.grants, req.cwd);
     if (!resolved.exists) throw new RunnerError("not_found", `The folder ${req.cwd} doesn't exist`);
@@ -1186,6 +1383,9 @@ export async function handleCodexBrainTurn(
   const file = codexThreadsFile(ctx.runnerHome);
   const threads = ctx.threads ?? threadStores.get(file) ?? new CodexThreads(file);
   threadStores.set(file, threads);
+  const usageFile = codexUsageFile(ctx.runnerHome);
+  const usage = ctx.usage ?? threadStores.get(usageFile) ?? new CodexThreads(usageFile);
+  threadStores.set(usageFile, usage);
   try {
     await runCodexTurn(
       {
@@ -1195,6 +1395,7 @@ export async function handleCodexBrainTurn(
         ...(typeof req.model === "string" && req.model ? { model: req.model } : {}),
         system: typeof req.system === "string" ? req.system : "",
         prompt: typeof req.prompt === "string" ? req.prompt : "",
+        promptFresh: freshPromptOf(req),
         mcp: {
           token: req.mcp.token,
           ...(typeof req.mcp.url === "string" && req.mcp.url ? { url: req.mcp.url } : {}),
@@ -1211,13 +1412,17 @@ export async function handleCodexBrainTurn(
         ...(req.permissions?.asks === "never" ? { asks: "never" as const } : {}),
         ...(req.keepAlive === false ? { keepAlive: false } : {}),
         ...(chat ? { chat } : {}),
+        ...(ctx.spoken ? { spoken: ctx.spoken } : {}),
         ...(req.answers === "each" ? { answers: "each" as const } : {}),
       },
       {
         threads,
-        workDir: path.join(ctx.runnerHome, "brain", "turns", req.runId),
+        usage,
+        workDir: path.join(ctx.spoken?.dir ?? path.join(ctx.runnerHome, "brain"), "turns", req.runId),
         emit: scope.emit,
         signal: scope.signal,
+        ...(scope.warm ? { warm: scope.warm } : {}),
+        ...(scope.mark ? { mark: scope.mark } : {}),
         runnerHome: ctx.runnerHome,
         ...(ctx.mcp ? { mcpCommand: ctx.mcp.command, socketPath: ctx.mcp.socketPath } : {}),
         env: { ...secrets?.env, ...turnZoneEnv(req.timeZone) },

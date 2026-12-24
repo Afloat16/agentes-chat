@@ -6,6 +6,18 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { renderUnicodeCompact } from "uqr";
+import {
+  CODE_PROGRAMS,
+  DESKTOP_PROGRAMS,
+  DESKTOP_USE_PACKAGES,
+  DESKTOP_USE_PROGRAMS,
+  MISSING_PROGRAMS,
+  REQUIREMENTS,
+  type Requirement,
+  TOOLS_SUPPORT,
+} from "./programs";
+
+export { REQUIREMENTS, type Requirement } from "./programs";
 
 /** The one-line installer (install.sh at the repository's root, which calls it INSTALL_URL too). */
 export const INSTALL_URL = "https://agentes.chat/install";
@@ -52,6 +64,7 @@ export interface Problem {
   check: string;
   error: string;
   fix: string;
+  missingRequirements?: Requirement[];
 }
 
 // ── Options ─────────────────────────────────────────────────────────────────
@@ -861,7 +874,7 @@ export const COMPUTER_WAIT_S = 90;
 
 export interface ThisMachine {
   platform: Platform;
-  /** `process.arch`: on Linux on ARM the agents' browser is Chromium (ADR 0153). */
+  /** `process.arch`. */
   arch: string;
   /** In bytes. */
   memory: number;
@@ -881,9 +894,12 @@ export interface ThisMachine {
 
 /**
  * `simple`: Linux without systemd's BPF_FRAMEWORK (Ubuntu), where agents can't each be a user of their own: offered
- * in simple mode instead, all of them as one user without sudo (`SIMPLE_USER`, ADR 0153 §5).
+ * in simple mode instead, all of them as one user without sudo (`SIMPLE_USER`, ADR 0153 §5). `lite`: a machine too
+ * small for agents' screens and browsers, offered without them: the terminal and the AI plans' programs.
  */
-export type ComputerOffer = { mac: boolean; simple: boolean; yes: boolean; why: string | null } | { problem: Problem };
+export type ComputerOffer =
+  | { mac: boolean; simple: boolean; lite?: true; yes: boolean; why: string | null }
+  | { problem: Problem };
 
 /**
  * A setting the server refuses to start with alongside HOST_COMPUTER_TOKEN (packages/config, `loadConfig`),
@@ -899,7 +915,8 @@ export function hostTokenConflict(content: string | null): { now: string; off: s
 
 /**
  * Whether this machine can be its agents' computer, and the answer when nobody gives one: yes, except on
- * a Linux machine too small for agents' screens or without apt-get for their packages, which `why` says.
+ * a Linux machine without apt-get for their packages, which `why` says. One too small for agents' screens is still
+ * offered without them (`lite`): an AI plan signs in only on the agents' computer, and needs no screen there.
  * `dir` is the folder the setup runs in, where a run as root goes on.
  */
 export function computerOffer(
@@ -963,8 +980,9 @@ export function computerOffer(
   return {
     mac,
     simple,
-    yes: false,
-    why: `This machine has ${gb} GB of memory. Each agent's screen needs about 0.2 GB, and its browser 0.6 GB more.`,
+    lite: true,
+    yes: true,
+    why: `This machine has ${gb} GB of memory, too little for agents' screens and browsers (about 0.8 GB each). So they work in its terminal, with no screen or browser: enough for AI plans like Claude and ChatGPT.`,
   };
 }
 
@@ -1026,6 +1044,8 @@ export interface ComputerInstall {
 export function computerInstall(p: {
   mac: boolean;
   simple?: boolean;
+  /** No screens or browsers (`ComputerOffer.lite`). */
+  lite?: boolean;
   server: string;
   tokenFile: string;
   commands: boolean;
@@ -1034,7 +1054,7 @@ export function computerInstall(p: {
     server: p.server,
     script: `${p.server}/api/machines/install.sh`,
     args: [
-      ...(p.mac || p.simple ? [] : ["--system", "--desktop"]),
+      ...(p.mac || p.simple ? [] : ["--system", p.lite ? "--no-browser" : "--desktop"]),
       "--server",
       p.server,
       "--host-token-file",
@@ -1049,10 +1069,6 @@ export const computerCommand = (install: ComputerInstall) =>
   `curl -fsSL ${install.script} | ${install.user ? `runuser -u ${install.user} -- ` : ""}sh -s -- ${install.args.map(quoteEnvValue).join(" ")}`;
 
 // ── What the agents need on this machine ───────────────────────────────────
-
-/** What the requirements step can install (the computers' installer's `--requirements`, ADR 0153 §6). */
-export const REQUIREMENTS = ["browser", "desktop", "claude", "codex"] as const;
-export type Requirement = (typeof REQUIREMENTS)[number];
 
 /** `--requirements`: `all`, `none`, or a comma-separated list; null when it isn't one of those. */
 export function parseRequirements(text: string): Requirement[] | null {
@@ -1071,19 +1087,27 @@ export interface RequirementCheck {
   present: boolean;
   /** System mode's own installer brings it (`--system --desktop`): not asked. */
   withComputer: boolean;
+  /** What to install on Debian or Ubuntu when only some of a group are present. */
+  packages?: string[];
 }
 
 /**
- * What the agents need on this Linux machine and whether it's there, where the runner looks for each: the browser
- * (Google Chrome, or Chromium on ARM), the packages for their screens, and Claude Code and Codex on an agent's PATH
- * (/usr/local/bin or /usr/bin). On a Mac, Claude Code and Codex alone, where the runner finds them there (`home`'s
- * ~/.local/bin, where the installer puts them, or Homebrew's): the agents run as the person, with their browser.
+ * What the agents need on this Linux machine, checked on their PATH instead of root's. On a Mac, Claude Code
+ * and Codex alone, in ~/.local/bin or Homebrew's bin. The agents run as the person, with their browser.
  */
 export function checkRequirements(m: {
   mac: boolean;
   simple: boolean;
+  /** No screens or browsers (`ComputerOffer.lite`): only the AI plans' programs and the tools. */
+  lite?: boolean;
   arch: string;
+  commands?: boolean;
+  /** A simple-mode service that fell back to Node can connect but can't start a screen. */
+  needsBun?: boolean;
+  /** A regular file executable by the agents. */
   exists: (path: string) => boolean;
+  linkTarget?: (path: string) => string | null;
+  installed?: (pkg: string) => boolean;
   home?: string;
 }): RequirementCheck[] {
   const any = (paths: string[]) => paths.some(m.exists);
@@ -1108,39 +1132,102 @@ export function checkRequirements(m: {
       },
     ];
   }
-  const arm = m.arch === "arm64";
-  return [
+  const has = (name: string) => any([`/usr/local/bin/${name}`, `/usr/bin/${name}`]);
+  // Match cli_whole in the computers' installer. Older installs put only the binary here, without its helpers.
+  const codex = "/usr/local/bin/codex";
+  const hasCodex = () => {
+    if (!m.exists(codex)) return m.exists("/usr/bin/codex");
+    const target = m.linkTarget?.(codex);
+    if (target === "/usr/local/lib/codex/bin/codex") return m.exists("/usr/local/lib/codex/bin/codex-code-mode-host");
+    return Boolean(target || m.exists("/usr/local/bin/codex-code-mode-host"));
+  };
+  const screens: RequirementCheck[] = [
     {
       id: "browser",
-      label: arm
-        ? "Chromium (the agents' browser; Google makes no Chrome for Linux on ARM)"
-        : "Google Chrome (the agents' browser)",
-      present: any(["/opt/google/chrome/chrome", ...(arm ? ["/usr/bin/chromium", "/snap/bin/chromium"] : [])]),
+      label: "Google Chrome (the agents' browser)",
+      present: any(["/opt/google/chrome/chrome"]),
       withComputer: !m.simple,
     },
     {
       id: "desktop",
-      label: "A screen for each agent (Xtigervnc and XFCE, about 300 MB)",
-      present: any(["/usr/bin/Xtigervnc"]) && any(["/usr/bin/xfce4-session"]),
+      label: m.needsBun
+        ? "Bun for the agents' screens (the runner will restart, with TigerVNC and XFCE installed if missing)"
+        : "TigerVNC and XFCE (a screen for each agent with Xtigervnc, about 300 MB)",
+      present: !m.needsBun && DESKTOP_PROGRAMS.every(([command]) => has(command)),
       withComputer: !m.simple,
     },
+  ];
+  const checks: RequirementCheck[] = [
+    ...(m.lite ? [] : screens),
     {
       id: "claude",
       label: "Claude Code (for agents that think with a Claude plan)",
-      present: any(["/usr/local/bin/claude", "/usr/bin/claude"]),
+      present: has("claude"),
       withComputer: false,
     },
     {
       id: "codex",
       label: "Codex (for agents that think with a ChatGPT plan)",
-      present: any(["/usr/local/bin/codex", "/usr/bin/codex"]),
+      present: hasCodex(),
       withComputer: false,
     },
   ];
+  if (m.commands !== false) {
+    const tools = CODE_PROGRAMS.filter(([cmd]) => !has(cmd)).map(([, pkg]) => pkg);
+    checks.push({
+      id: "tools",
+      label: "Git, ripgrep, Python 3 and Node.js (for repositories, file searches and scripts)",
+      present: tools.length === 0,
+      withComputer: false,
+      packages: tools,
+    });
+    if (!m.simple && !m.lite) {
+      const control = DESKTOP_USE_PACKAGES.filter((pkg) =>
+        DESKTOP_USE_PROGRAMS.includes(pkg) ? !has(pkg) : !m.installed?.(pkg),
+      );
+      checks.push({
+        id: "desktop-use",
+        label: "Desktop control packages (so agents can read and use apps on their own screens)",
+        present: control.length === 0,
+        withComputer: false,
+        packages: control,
+      });
+    }
+  }
+  return checks;
 }
 
-/** The requirements to ask about: missing and not brought by the computer's own installer. */
-export const askableRequirements = (checks: RequirementCheck[]) => checks.filter((c) => !c.present && !c.withComputer);
+/** A kept service may need its screen or browser repaired without running the service installer. */
+export const askableRequirements = (checks: RequirementCheck[], kept = false) =>
+  checks.filter((c) => !c.present && (kept || !c.withComputer));
+
+/** Check the requested programs and anything the service installer promised to bring on this run. */
+export const missingRequirements = (checks: RequirementCheck[], chosen: Requirement[], includeBundled: boolean) =>
+  checks.filter((c) => !c.present && (chosen.includes(c.id) || (includeBundled && c.withComputer)));
+
+/** Servers before the tools and desktop-use groups only accept the original four names. */
+export function installSteps(script: string, missing: RequirementCheck[]) {
+  const packages = new Set<string>();
+  const requirements: Requirement[] = [];
+  const current = script.includes(TOOLS_SUPPORT);
+  for (const check of missing) {
+    if (!current && check.packages) {
+      for (const pkg of check.packages) packages.add(pkg);
+    } else requirements.push(check.id);
+  }
+  return { packages: [...packages], requirements };
+}
+
+/** A --version failure can leave an executable on disk. Keep it in the report even if the file check passes. */
+export function failedRequirements(output: string, attempted: Requirement[]): Requirement[] {
+  const message = output
+    .split("\n")
+    .map(outputLine)
+    .filter((line) => line.startsWith(MISSING_PROGRAMS))
+    .pop();
+  const failed = attempted.filter((id) => message?.split(" ").includes(id));
+  return failed.length ? failed : attempted;
+}
 
 /** The computers' installer run for the requirements chosen, as root. */
 export const requirementsCommand = (install: ComputerInstall, list: Requirement[]) =>
@@ -1153,6 +1240,8 @@ export type ComputerPlan =
       mac: boolean;
       /** Simple mode: every agent as `SIMPLE_USER` (`ComputerOffer.simple`). */
       simple: boolean;
+      /** No screens or browsers (`ComputerOffer.lite`). */
+      lite?: true;
       commands: boolean;
       install: ComputerInstall;
       /** On before this run, and nothing asked to change it: set up again only when it needs to be. */
@@ -1207,7 +1296,7 @@ export function decideComputer(p: {
   const on = p.computer ? p.computer === "yes" : now ? now === "on" : p.answers.on;
   if (on === undefined) return { ask: "computer", yes: p.offer.yes };
   if (!on) return off();
-  const { mac, simple } = p.offer;
+  const { mac, simple, lite } = p.offer;
   // Commands start on everywhere (product decision). On a Mac agents work as the person, so the question is still
   // asked there, with yes as its answer by default.
   const unsaid = mac ? (now === "on" ? true : p.answers.commands) : true;
@@ -1218,8 +1307,9 @@ export function decideComputer(p: {
       state: "on",
       mac,
       simple,
+      ...(lite ? { lite } : {}),
       commands,
-      install: computerInstall({ mac, simple, server: p.server, tokenFile: p.tokenFile, commands }),
+      install: computerInstall({ mac, simple, lite, server: p.server, tokenFile: p.tokenFile, commands }),
       kept: now === "on" && !p.computer && !p.commands,
     },
     entries: now === "on" ? {} : { HOST_COMPUTER_TOKEN: randomBytes(48).toString("base64") },
@@ -1257,6 +1347,10 @@ export function computerFiles(mac: boolean, home: string, runnerHome: string, si
 }
 
 export const hostLogFile = (runnerHome: string) => join(runnerHome, "runner.log");
+
+/** The user service may still use Node even after Bun was installed on the server. */
+export const hostUsesNode = (service: string | null) =>
+  /^ExecStart=(?:"[^"\n]*\/node"|\S*\/node)\s/m.test(service ?? "");
 
 /** Whether the service installed here lets agents run commands; null when it isn't this server's computer's. */
 export function installedCommands(service: string | null): boolean | null {
@@ -1466,7 +1560,9 @@ function computerStep(c: ComputerPlan): string {
     ? `this Mac, agents working as you in folders of their own, commands ${c.commands ? "on" : "off"}`
     : c.simple
       ? `this machine in simple mode, every agent as the user ${SIMPLE_USER} (no sudo), commands ${c.commands ? "on" : "off"}`
-      : "this machine, each agent a user of its own with a screen";
+      : c.lite
+        ? "this machine, each agent a user of its own, in the terminal (no screens or browsers)"
+        : "this machine, each agent a user of its own with a screen";
   return `agents' computer: ${who} (HOST_COMPUTER_TOKEN, also in ${HOST_TOKEN_FILE})`;
 }
 

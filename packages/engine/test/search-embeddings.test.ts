@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ErrorReporter } from "@agenteschat/adapters";
-import { and, eq, schema, sql } from "@agenteschat/db";
+import { and, countQueries, currentQueryCount, eq, schema, sql } from "@agenteschat/db";
 import { type EmbeddingProvider, ProviderError } from "@agenteschat/providers";
 import { createFakeEmbeddings } from "@agenteschat/providers/testing";
 import {
@@ -20,6 +20,7 @@ import {
   searchVisible,
 } from "../src";
 import { type Fixture, setup } from "./fixtures";
+import { until } from "./stream-fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -126,7 +127,9 @@ describe("a query's vector is compared with the same model's only", () => {
     expect((await near("fake-embed")).map((h) => h.sourceId)).toEqual([memory.id]);
     expect(await near("another-model")).toEqual([]);
 
-    // Through search: "deploys" isn't in it, so only the vector finds it, and only this model's.
+    // Through search: "deploys" isn't in it, so only the vector finds it, and only this model's (without pg_trgm,
+    // whose typo fallback would find it by its other words).
+    await f.db.execute(sql`drop extension pg_trgm`);
     const query = { orgId: f.org.id, text: "pipeline staging deploys", visibleChannelIds: [f.general.id] };
     expect((await searchVisible(deps(), query)).map((h) => h.sourceId)).toEqual([memory.id]);
     const otherModel: SearchDeps["gateway"] = {
@@ -210,6 +213,27 @@ describe("a slow or failing embeddings server leaves search to its words", () =>
     expect(await embeddingCalls()).toBe(calls + 1);
   });
 
+  test("the words are searched while the query's vector is still being made, which then adds its matches", async () => {
+    f = await setup({ embeddings: { kinds: ["context_item"] } });
+    const memory = await remember("Deploy Northwind with scripts/blue.sh.");
+    const near = await remember("The harbour opens at nine.");
+    const vector = (await documents()).get(near.id)?.embedding as number[];
+    const made = Promise.withResolvers<{ vectors: number[][]; model: string }>();
+    const { result: hits } = await countQueries(async () => {
+      const searching = searchVisible(f.context, {
+        orgId: f.org.id,
+        text: "northwind",
+        visibleChannelIds: [f.general.id],
+        kinds: ["context_item"],
+        queryEmbedding: () => made.promise as ReturnType<SearchDeps["gateway"]["embed"]>,
+      });
+      await until(() => currentQueryCount() > 0, "the search by words");
+      made.resolve({ vectors: [vector], model: "fake-embed" });
+      return searching;
+    });
+    expect(hits.map((h) => h.sourceId).sort()).toEqual([memory.id, near.id].sort());
+  });
+
   test("a query's vector that comes after its search stopped waiting is there for the next search of the same words", async () => {
     const fake = createFakeEmbeddings();
     let calls = 0;
@@ -226,10 +250,12 @@ describe("a slow or failing embeddings server leaves search to its words", () =>
     const call = { orgId: f.org.id, texts: ["northwind deploy"], inputType: "query" as const };
     const [first, second] = await Promise.allSettled([f.gateway.embed(call), f.gateway.embed(call)]);
     expect([first.status, second.status, calls]).toEqual(["rejected", "rejected", 1]);
-    await Bun.sleep(100);
+    // Long enough for the slow embed (120 ms) to land even on a busy CI runner; the next search then takes the stored
+    // vector, well under the 120 ms a new call would take (and `calls` below proves no new call was made).
+    await Bun.sleep(250);
     const started = Date.now();
     expect((await f.gateway.embed(call))?.vectors).toHaveLength(1);
-    expect(Date.now() - started).toBeLessThan(40);
+    expect(Date.now() - started).toBeLessThan(100);
     expect([calls, await embeddingCalls()]).toEqual([1, 1]);
   });
 

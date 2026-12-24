@@ -327,7 +327,7 @@ beforeAll(async () => {
       kind: "router",
       provider: "typesafe",
       model: "jev-1",
-      requestedModel: "jev-1",
+      requestedModel: "follow_through",
       inputTokens: 30,
       outputTokens: 0,
       costNanoUsd: 300,
@@ -385,7 +385,7 @@ const EVERY_READ = [
   `/jobs?runId=${RUN}`,
   `/jobs?summary=true&${JANUARY}`,
   `/usage?${JANUARY}`,
-  ...["agent", "day", "hour", "model", "provider", "payer"].map((by) => `/usage?groupBy=${by}&${JANUARY}`),
+  ...["agent", "day", "hour", "model", "provider", "payer", "purpose"].map((by) => `/usage?groupBy=${by}&${JANUARY}`),
   `/usage?orgId=${ADA}&groupBy=agent&${JANUARY}`,
   `/usage?agentId=${DEV}&groupBy=model&${JANUARY}`,
   `/usage?runId=${RUN}&groupBy=hour&to=2026-02-01T00:00:00Z`,
@@ -542,6 +542,26 @@ test("a run's jobs are found by how their name starts, through the index of run 
   );
 });
 
+test("stuck jobs of every workspace are read from the open jobs alone, never by walking every job", async () => {
+  // Stuck jobs are old: a walk from the newest job of all reads every finished one before the first of them. Read
+  // whole (a bitmap) or walked in order for a page, only the open jobs' rows are read.
+  const plan = await planOfLast(t, "outbox", () => get("/jobs?stuck=true"));
+  expect(plan).toContain("Recheck Cond: (status = ANY ('{pending,processing}'::outbox_status[]))");
+  const walked = await planOfLast(t, "outbox", () => get("/jobs?stuck=true"), ["enable_sort", "enable_bitmapscan"]);
+  expect(walked).toMatch(/Index Scan Backward using outbox_open_created_idx on outbox/);
+  expect(walked).not.toContain("outbox_created_idx");
+  expect(walked).not.toContain("Sort");
+  // A prepared statement's plan for any values still knows the states.
+  const generic = await planOfLast(
+    t,
+    "outbox",
+    () => get("/jobs?stuck=true"),
+    ["enable_sort", "enable_bitmapscan"],
+    true,
+  );
+  expect(generic).toMatch(/Index Scan Backward using outbox_open_created_idx on outbox/);
+});
+
 test("jobs in counts: by kind and status, with since when the oldest one due has waited", async () => {
   const count = (kind: string, status: string, oldestDueAt: string | null = null) => ({
     kind,
@@ -624,6 +644,12 @@ test("usage: in all and by group, of the instance, a workspace, an agent or a ru
     ["claude-sonnet-5-5", 3],
     ["jev-1", 1],
   ]);
+  // A platform judgment by its kind, any other call by the model it asked for.
+  expect(await groups("groupBy=purpose")).toEqual([
+    ["claude-opus-5", 1],
+    ["claude-sonnet-5-5", 3],
+    ["follow_through", 1],
+  ]);
   expect(await groups("groupBy=provider")).toEqual([
     ["claude_code", 1],
     ["anthropic", 3],
@@ -696,6 +722,9 @@ test("computers: what its runner found, its AI accounts, and how much is open on
     // A run of the workspace is queued.
     busy: true,
     lastUsedAt: TIME,
+    // The run: work, not a visit.
+    workedAt: TIME,
+    routineDueAt: null,
     executors: [
       { name: "browser", version: "0.9.1" },
       { name: "claude", version: "2.0.31 (Claude Code)" },
@@ -738,6 +767,11 @@ test("computers: what its runner found, its AI accounts, and how much is open on
     holds: 2,
     waitingRuns: 1,
     deletedAt: null,
+    egressShare: true,
+    egressOnly: false,
+    egressVia: null,
+    egressStalledAt: null,
+    lentCutOffSince: null,
   };
   const mac = {
     id: MAC,
@@ -752,6 +786,8 @@ test("computers: what its runner found, its AI accounts, and how much is open on
     standby: false,
     busy: false,
     lastUsedAt: null,
+    workedAt: null,
+    routineDueAt: null,
     executors: [],
     accounts: [],
     accountCount: 0,
@@ -759,6 +795,11 @@ test("computers: what its runner found, its AI accounts, and how much is open on
     holds: 0,
     waitingRuns: 0,
     deletedAt: null,
+    egressShare: true,
+    egressOnly: false,
+    egressVia: null,
+    egressStalledAt: null,
+    lentCutOffSince: null,
   };
   expect(await ok(await get(`/orgs/${ADA}/machines`))).toEqual({
     machines: [box, mac],
@@ -788,13 +829,6 @@ test("computers: what its runner found, its AI accounts, and how much is open on
   expect(await refusal(await get(`/orgs/${UNKNOWN}/machines`))).toEqual([404, "not_found"]);
   expect(await refusal(await get(`/machines/${UNKNOWN}`))).toEqual([404, "not_found"]);
   expect((await get("/machines/7")).status).toBe(400);
-});
-
-test("the OpenAPI document lists the reads", async () => {
-  const doc = await ok<{ paths: Record<string, Record<string, unknown>> }>(await get("/openapi.json"));
-  for (const path of ["/jobs", "/usage", "/machines/{machineId}", "/orgs/{orgId}/machines"]) {
-    expect({ path, get: Boolean(doc.paths[path]?.get) }).toEqual({ path, get: true });
-  }
 });
 
 test("a job that failed says the status its error carried, never its words; one that then worked says none", async () => {

@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import config from "../app.config";
 import { liveActivityLinkHref } from "../src/features/links/app-links";
-import { facePath, liveActivityTargetOf } from "../src/features/live-activity/props";
+import { liveActivityTargetOf, takesBroadcast } from "../src/features/live-activity/props";
 
 const src = (file: string) => readFileSync(join(import.meta.dir, "..", file), "utf8");
 
@@ -26,24 +27,21 @@ describe("the agents' Live Activity (ADR 0210)", () => {
     expect(src("app/+native-intent.tsx")).toContain("const island = liveActivityLinkHref(path, workspaceOnScreen());");
   });
 
-  test("the faces are where the server points: <widgets directory>/faces/<agent id>.png", () => {
-    expect(facePath("file:///group/widgets/", "a1")).toBe("file:///group/widgets/faces/a1.png");
-    expect(facePath("file:///group/widgets", "a1")).toBe("file:///group/widgets/faces/a1.png");
-  });
-
-  test("iOS only: Android never loads expo-widgets, and the switch has nothing native", () => {
-    expect(src("src/features/live-activity/useLiveActivity.ts")).not.toContain('from "expo-widgets"');
-    expect(src("src/features/live-activity/switch.ts")).not.toContain('from "expo-widgets"');
-    expect(src("src/features/me/PreferencePages.tsx")).toContain(
-      'import { setLiveActivityOn, useLiveActivityOn } from "@/features/live-activity/switch";',
-    );
-    expect(src("src/features/live-activity/useLiveActivity.ios.ts")).toContain("addPushToStartTokenListener");
-  });
-
-  test("the extension is the widgets plugin's, with the Live Activity's pushes", () => {
-    expect(src("app.config.ts")).toContain(
-      '["expo-widgets", { enablePushNotifications: true, frequentUpdates: true }],',
-    );
+  test("the Home Screen shares the extension with the Live Activity and its pushes", () => {
+    const plugins = config({ config: {} } as never).plugins ?? [];
+    const extension = plugins.findIndex((p) => Array.isArray(p) && p[0] === "expo-widgets");
+    expect(plugins[extension]).toEqual([
+      "expo-widgets",
+      expect.objectContaining({
+        enablePushNotifications: true,
+        frequentUpdates: true,
+        widgets: [expect.objectContaining({ name: "DashboardWidget", android: null })],
+      }),
+    ]);
+    // Expo applies project mods in reverse order. Register the Swift source after the target exists.
+    const native = plugins.indexOf("./plugins/with-home-widgets");
+    expect(native).toBeGreaterThanOrEqual(0);
+    expect(native).toBeLessThan(extension);
     const layout = src("src/features/live-activity/AgentsActivity.tsx");
     expect(layout).toContain('"widget";');
     expect(layout).toContain('export const AGENTS_ACTIVITY = "AgentsActivity";');
@@ -58,12 +56,21 @@ describe("the agents' Live Activity (ADR 0210)", () => {
       expect([region, layout.includes(region)]).toEqual([region, true]);
   });
 
-  test("the app registers its push-to-start token and every running activity's token, and stops when off", () => {
+  test("iOS 18 and later take a start on a broadcast channel; an activity a push started hands its token over in the background", () => {
+    expect(takesBroadcast("18.0")).toBe(true);
+    expect(takesBroadcast("26.1")).toBe(true);
+    expect(takesBroadcast(18)).toBe(true);
+    expect(takesBroadcast("17.6")).toBe(false);
+    expect(takesBroadcast("")).toBe(false);
     const hook = src("src/features/live-activity/useLiveActivity.ios.ts");
-    expect(hook).toContain("void api.push.liveActivityOff(id).catch(() => undefined);");
-    expect(hook).toContain('activity.end("immediate")');
-    expect(hook).toContain("activity.addPushTokenListener(");
-    expect(hook).toContain("const token = await activity.getPushToken().catch(() => null);");
-    expect(src("app/(app)/_layout.tsx")).toContain("<LiveActivityWork />");
+    expect(hook).toContain("const broadcast = takesBroadcast(Platform.Version);");
+    expect(hook).toContain("addActivityPushTokenListener((event) => {");
+    // The listener comes from the expo-widgets patch, which observes the activities iOS starts from a push.
+    const patch = src("../../patches/expo-widgets@58.0.29.patch");
+    expect(patch).toContain("for await activity in Activity<LiveActivityAttributes>.activityUpdates {");
+    expect(patch).toContain("export function addActivityPushTokenListener(listener) {");
+    expect(JSON.parse(src("../../package.json")).patchedDependencies["expo-widgets@58.0.29"]).toBe(
+      "patches/expo-widgets@58.0.29.patch",
+    );
   });
 });

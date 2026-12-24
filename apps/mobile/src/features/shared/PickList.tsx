@@ -36,7 +36,6 @@ export function PickList<O extends PickRow>({
   onPick,
   placeholder,
   searchLabel,
-  noResults,
   notes = [],
 }: {
   options: readonly O[];
@@ -46,7 +45,6 @@ export function PickList<O extends PickRow>({
   onPick: (option: O) => void;
   placeholder: string;
   searchLabel: string;
-  noResults: string;
 }) {
   const { t } = useTranslation();
   const [q, setQ] = useState("");
@@ -65,7 +63,7 @@ export function PickList<O extends PickRow>({
       />
       {groups.length === 0 ? (
         <Text variant="body" tone="muted" style={styles.empty}>
-          {noResults}
+          {t("common.noMatch", { q: q.trim() })}
         </Text>
       ) : (
         groups.map((g, i) => (
@@ -76,11 +74,12 @@ export function PickList<O extends PickRow>({
                 <GroupedRow
                   key={o.value}
                   label={o.label}
-                  {...(o.description ? { sub: o.description, subLines: o.subLines ?? 2 } : {})}
+                  labelLines={0}
+                  {...(o.description ? { status: o.description, subLines: o.subLines ?? 2 } : {})}
                   {...(o.below ? { belowText: o.below } : {})}
                   {...(o.hint ? { hint: { name: t("common.about", { label: o.label }), text: o.hint } } : {})}
                   {...(o.mark
-                    ? { leading: <ProviderLogo id={o.mark} size="sm" off={o.off ?? false} /> }
+                    ? { leading: <ProviderLogo id={o.mark} size="row" off={o.off ?? false} /> }
                     : o.leading
                       ? { leading: o.leading }
                       : { icon: o.icon ?? ("sparkle" as const) })}

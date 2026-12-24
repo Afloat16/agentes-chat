@@ -1,18 +1,32 @@
-import { Canvas, Group, LinearGradient, Path, Rect, rect, Skia, type SkPath, vec } from "@shopify/react-native-skia";
-import { useState } from "react";
-import { type LayoutChangeEvent, StyleSheet, type ViewStyle } from "react-native";
+import {
+  Canvas,
+  Group,
+  LinearGradient,
+  Mask,
+  Path,
+  Rect,
+  rect,
+  Skia,
+  type SkPath,
+  vec,
+} from "@shopify/react-native-skia";
+import { useMemo, useState } from "react";
+import { type LayoutChangeEvent, StyleSheet, View, type ViewStyle } from "react-native";
 import { type SharedValue, useDerivedValue } from "react-native-reanimated";
 import {
   WAVE_CELL as CELL,
   columnsIn,
   WAVE_HANDLE as HANDLE,
-  handleAt,
+  handleMiddle,
+  handleRoom,
   WAVE_PITCH as PITCH,
   playedColumns,
 } from "./logic";
 
 /** How much of the left end fades into the field while a recording grows from the right. */
 const FADE = 0.35;
+/** The wave's own alpha along that end, for a field of glass: clear at the edge, whole past it. */
+const CLEAR_TO_WHOLE = ["rgba(0,0,0,0)", "rgba(0,0,0,1)"];
 
 /** A column's cells, split so each can take its own tone: the first and last cell (`edge`) and the rest (`inner`). */
 export interface WavePaths {
@@ -22,10 +36,17 @@ export interface WavePaths {
 
 /**
  * `peaks` as columns of cells, each centered on the middle row. `tail`: the newest columns at the right end, the way a
- * live recording looks (the rest of the width stays empty); otherwise spread over the width, clear of the handle's
- * room at both ends (`playedColumns`).
+ * live recording looks (the rest of the width stays empty); otherwise spread over the width, the handle's half
+ * overhang clear at both ends (`playedColumns`).
  */
-export function wavePaths(peaks: readonly number[], width: number, height: number, tail = false): WavePaths {
+export function wavePaths(
+  peaks: readonly number[],
+  width: number,
+  height: number,
+  tail = false,
+  /** A column of one or two cells is all fill (its ends tone only a taller column's top and bottom). */
+  shortSolid = false,
+): WavePaths {
   const inner = Skia.PathBuilder.Make();
   const edge = Skia.PathBuilder.Make();
   const rows = Math.max(1, Math.floor(height / CELL));
@@ -38,9 +59,10 @@ export function wavePaths(peaks: readonly number[], width: number, height: numbe
     const cells = Math.max(1, Math.min(rows, Math.round(level * rows)));
     const top = Math.round((rows - cells) / 2);
     const x = startAt + i * PITCH;
+    const ends = !shortSolid || cells > 2;
     for (let c = 0; c < cells; c++) {
       const r = rect(x, (top + c) * CELL, CELL, CELL);
-      if (c === 0 || c === cells - 1) edge.addRect(r);
+      if (ends && (c === 0 || c === cells - 1)) edge.addRect(r);
       else inner.addRect(r);
     }
   });
@@ -65,6 +87,7 @@ export function PixelWave({
   progress,
   tones,
   off,
+  offEdge,
   onWidth,
   height,
   handle = false,
@@ -76,12 +99,17 @@ export function PixelWave({
   progress: SharedValue<number>;
   tones: readonly [string, string];
   off: string;
+  /** The column ends not played yet: `off` when not given. */
+  offEdge?: string;
   onWidth?: (width: number) => void;
   height: number;
-  /** A square at `progress`, to grab and drag, on a spread wave (`wavePaths` without `tail`). */
+  /** A square at `progress`, in place of the columns under it, to grab and drag, on a spread wave (not `tail`). */
   handle?: boolean;
-  /** The field's color: the left end of a growing recording fades into it. */
-  fade?: string;
+  /**
+   * The field's color: the left end of a growing recording fades into it. `null`: a field with no color of its own (the
+   * glass on iOS 26 and later), where the wave itself fades out toward that end.
+   */
+  fade?: string | null;
   style?: ViewStyle;
 }) {
   const [width, setWidth] = useState(0);
@@ -91,24 +119,54 @@ export function PixelWave({
     onWidth?.(next);
   };
   // Where the audio is: the handle's middle, and how far the played tones reach.
-  const at = useDerivedValue(() => (handle ? handleAt(progress.value, width) + HANDLE / 2 : width * progress.value));
+  const at = useDerivedValue(() => (handle ? handleMiddle(progress.value, width) : width * progress.value));
   const clip = useDerivedValue(() => rect(0, 0, at.value, height));
   const handleX = useDerivedValue(() => at.value - HANDLE / 2);
-  return (
-    <Canvas onLayout={layout} style={[styles.canvas, { height }, style]}>
+  // Where the columns start (`playedColumns`, as `wavePaths` lays them), for the columns under the handle.
+  const start = useMemo(() => (handle ? playedColumns(width).start : null), [handle, width]);
+  const clear = useDerivedValue(() => {
+    if (start === null) return rect(0, 0, 0, 0);
+    const r = handleRoom(handleX.value, start);
+    return rect(r.left, 0, r.width, height);
+  });
+  const columns = (
+    <Group clip={clear} invertClip>
       <Path path={inner} color={off} />
-      <Path path={edge} color={off} />
+      <Path path={edge} color={offEdge ?? off} />
       <Group clip={clip}>
         <Path path={inner} color={tones[0]} />
         <Path path={edge} color={tones[1]} />
       </Group>
-      {fade ? (
-        <Rect x={0} y={0} width={width * FADE} height={height}>
-          <LinearGradient start={vec(0, 0)} end={vec(width * FADE, 0)} colors={[fade, transparent(fade)]} />
-        </Rect>
-      ) : null}
-      {handle ? <Rect x={handleX} y={height / 2 - HANDLE / 2} width={HANDLE} height={HANDLE} color={tones[0]} /> : null}
-    </Canvas>
+    </Group>
+  );
+  return (
+    // Skia's canvas has no layout event on Fabric. Measure the space left by the player controls instead.
+    <View onLayout={layout} style={[styles.canvas, { height }, style]}>
+      <Canvas style={StyleSheet.absoluteFill}>
+        {fade === null ? (
+          <Mask
+            mode="alpha"
+            mask={
+              <Rect x={0} y={0} width={width} height={height}>
+                <LinearGradient start={vec(0, 0)} end={vec(width * FADE, 0)} colors={CLEAR_TO_WHOLE} />
+              </Rect>
+            }
+          >
+            {columns}
+          </Mask>
+        ) : (
+          columns
+        )}
+        {fade ? (
+          <Rect x={0} y={0} width={width * FADE} height={height}>
+            <LinearGradient start={vec(0, 0)} end={vec(width * FADE, 0)} colors={[fade, transparent(fade)]} />
+          </Rect>
+        ) : null}
+        {handle ? (
+          <Rect x={handleX} y={height / 2 - HANDLE / 2} width={HANDLE} height={HANDLE} color={tones[0]} />
+        ) : null}
+      </Canvas>
+    </View>
   );
 }
 

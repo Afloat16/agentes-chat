@@ -8,11 +8,28 @@ import { localeInfo } from "@agenteschat/i18n/locale";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { detectedLocale } from "@/i18n";
 import { setNavigateAway } from "@/lib/navigate";
-import { connectedNames, connectionLine, openConnection, openStore, pick, searchStore } from "./catalog";
+import { addKey, chooseAi } from "./ai-picker";
+import { aiRows, rowState, rowSub, rowTitle } from "./ai-rows";
+import {
+  connectedNames,
+  connectionLine,
+  connectorDialog,
+  openConnection,
+  openDialogs,
+  openMenu,
+  openRow,
+  openService,
+  openStore,
+  pick,
+  searchStore,
+  shownToolGroups,
+  toastAction,
+  toasts,
+} from "./catalog";
 import { createFakeApi, OPENROUTER_KEY, OPENROUTER_MODELS, ORG_ID, seedState } from "./fake-api";
-import { shownText } from "./hint";
+import { apiBudgets } from "./fakes/usage-overview";
 import { pick as pickOption } from "./new-agent-flow";
-import { openDetails, shareRow, usageTab } from "./plan-rows";
+import { shareRow, usageTab } from "./plan-rows";
 import { renderApp, screen, settle, showIn } from "./render";
 
 afterEach(() => cleanup());
@@ -29,12 +46,19 @@ async function keyMenu(label: string) {
   return screen().getByRole("menu");
 }
 
+/** An API key's row in the one list of IA e uso, by its name. */
+const keyRow = (name: string) =>
+  aiRows().find((row) => rowTitle(row) === name && rowSub(row)?.startsWith("Chave de API"));
+
 const go = async (state = seedState(), path = "settings") => {
   const r = await renderApp(`/org/${ORG_ID}/${path}`, { api: createFakeApi(state) });
   await settle(5);
   return { ...r, state };
 };
 const click = (el: Element) => act(async () => fireEvent.click(el));
+/** The connectors store's page. */
+/** The app store's dialog while it is open, else Settings › Apps' list. */
+const storeOf = () => (document.querySelector(".app-store") ?? document.querySelector(".store")) as HTMLElement;
 const type = (el: Element, value: string) => act(async () => fireEvent.change(el, { target: { value } }));
 /** The texts an element is described by, in order (an ⓘ's hidden text, a line under it). */
 const describedBy = (el: Element) =>
@@ -52,7 +76,7 @@ const hintOf = (label: string, inside: HTMLElement = document.body) => {
 describe("Configurações do workspace", () => {
   test("organization context saves by itself with PATCH /settings (no save button)", async () => {
     const { state } = await go();
-    expect(screen().getByRole("heading", { level: 2, name: "Geral" })).toBeTruthy();
+    expect(screen().getByRole("heading", { level: 2, name: "Workspace" })).toBeTruthy();
     expect(screen().queryByRole("button", { name: "Salvar organização" })).toBeNull();
     const field = screen().getByLabelText("Contexto do workspace");
     // Nothing typed or pasted is cut: the limit shows near it, never a native cap.
@@ -68,7 +92,7 @@ describe("Configurações do workspace", () => {
   test("Geral: each row is its label and control; what a setting means is behind its ⓘ", async () => {
     await go();
     const org = screen().getByRole("region", { name: "Workspace" });
-    expect(org.querySelectorAll(".settings-row__status")).toHaveLength(0);
+    expect(org.querySelectorAll(".ac-setrow__status")).toHaveLength(0);
     expect(hintOf("Fuso horário", org)).toMatchObject({
       text: "As rotinas e os resumos usam este fuso.",
       hidden: true,
@@ -106,7 +130,7 @@ describe("Configurações do workspace", () => {
     expect(describedBy(toggle)).toEqual([
       "Contagens como pessoas, agentes, tamanho das máquinas, tokens de IA usados, o volume de dados que os navegadores dos agentes enviam e recebem e com que rapidez os apps abrem e respondem. Nunca mensagens, arquivos, nomes ou sites.",
     ]);
-    expect(card.querySelector(".settings-row__status")).toBeNull();
+    expect(card.querySelector(".ac-setrow__status")).toBeNull();
     await click(toggle);
     await settle(4);
     expect(state.calls.findLast((c) => c.method === "system.setTelemetry")?.args).toEqual([false]);
@@ -123,7 +147,7 @@ describe("Configurações do workspace", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(toggle.hasAttribute("disabled")).toBe(true);
     // Locked: one line says where it was turned off.
-    expect(card.querySelector(".settings-row__status")?.textContent).toBe(
+    expect(card.querySelector(".ac-setrow__status")?.textContent).toBe(
       "Desligado nas configurações deste servidor (TELEMETRY=off).",
     );
     expect(describedBy(toggle)).toEqual([
@@ -134,15 +158,15 @@ describe("Configurações do workspace", () => {
     // Run by the desktop app on its own computer: the switch that turned it off is in the app.
     await go(seedState({ telemetry: { enabled: true, envOff: true, report: { report: 1, install: "desktop" } } }));
     const desktop = screen().getByRole("region", { name: "Estatísticas de uso" });
-    expect(desktop.querySelector(".settings-row__status")?.textContent).toBe(
-      "Desligado no app do agentes.chat no computador deste servidor (Preferências\u00a0›\u00a0Servidores).",
+    expect(desktop.querySelector(".ac-setrow__status")?.textContent).toBe(
+      "Desligado no app do agentes.chat no computador deste servidor (Configurações\u00a0›\u00a0Servidor neste Mac).",
     );
     expect(desktop.textContent).not.toContain("TELEMETRY=off");
     cleanup();
-    // In that app, on that very computer: the line says so and the button opens its Preferences › Servers.
+    // In that app, on that very computer: the line says so and the button opens its Server on this Mac, at the switch.
     const win = window as { __agentesDesktop?: unknown; __TAURI_INTERNALS__?: unknown };
     const asked: Record<string, unknown>[] = [];
-    win.__agentesDesktop = { version: "0.8.6" };
+    win.__agentesDesktop = { version: "0.20.0", settings: 1 };
     win.__TAURI_INTERNALS__ = {
       invoke: async (cmd: string, args: { request?: Record<string, unknown> }) => {
         if (cmd !== "this_mac" || !args.request) return {};
@@ -153,10 +177,19 @@ describe("Configurações do workspace", () => {
     try {
       await go(seedState({ telemetry: { enabled: true, envOff: true, report: { report: 1, install: "desktop" } } }));
       const here = screen().getByRole("region", { name: "Estatísticas de uso" });
-      expect(here.querySelector(".settings-row__status")?.textContent).toBe(
-        "Desligado no app do agentes.chat deste computador.Abrir Servidores",
+      expect(here.querySelector(".ac-setrow__status")?.textContent).toBe(
+        "Desligado no app do agentes.chat deste computador.",
       );
-      await click(within(here).getByRole("button", { name: "Abrir Servidores" }));
+      // Its way there on a line of its own under the row, not beside the switch.
+      expect(here.querySelector(".ac-setrow__under")?.textContent).toBe("Abrir Servidor neste Mac");
+      await click(within(here).getByRole("button", { name: "Abrir Servidor neste Mac" }));
+      expect(asked).toContainEqual({ kind: "settings", section: "server", focus: "telemetry" });
+      // An app from before This Mac's settings: its Preferences, on Servers.
+      cleanup();
+      win.__agentesDesktop = { version: "0.8.6" };
+      await go(seedState({ telemetry: { enabled: true, envOff: true, report: { report: 1, install: "desktop" } } }));
+      const before = screen().getByRole("region", { name: "Estatísticas de uso" });
+      await click(within(before).getByRole("button", { name: "Abrir Servidor neste Mac" }));
       expect(asked).toContainEqual({ kind: "prefs", tab: "servers" });
     } finally {
       delete win.__agentesDesktop;
@@ -170,17 +203,49 @@ describe("Configurações do workspace", () => {
   test("Notificações: no phone gets them yet, so the row opens the phone app with a code", async () => {
     await go(seedState(), "settings/notifications");
     // How to turn them on is the ⓘ's, as on the rows beside it; the button keeps the name's line.
-    const row = document.getElementById("notice-phone-help")?.closest(".settings-row") as HTMLElement;
+    const row = document.getElementById("notice-phone-help")?.closest(".ac-setrow") as HTMLElement;
     expect(document.getElementById("notice-phone-help")?.textContent).toBe("Ative no app do celular");
     expect(document.getElementById("notice-phone-status")).toBeNull();
-    expect(row.classList.contains("settings-row--button")).toBe(true);
     expect(row.textContent).not.toContain("›");
     // The button's word is short enough for the name's line; a screen reader hears what it opens.
     const open = within(row).getByRole("button", { name: "Abrir no celular" });
     expect(open.textContent).toBe("Abrir");
     await click(open);
     await settle(4);
-    expect(screen().getByRole("dialog", { name: "Abrir no celular" })).toBeTruthy();
+    expect(screen().getByRole("dialog", { name: "Abrir em outro dispositivo" })).toBeTruthy();
+  });
+
+  test("Notificações: the Mac app's row offers the app in a browser, its own settings in the app", async () => {
+    await go(seedState(), "settings/notifications");
+    const row = document.getElementById("notice-mac-help")?.closest(".ac-setrow") as HTMLElement;
+    const get = within(row).getByRole("link", { name: "Baixar" });
+    expect(get.getAttribute("href")).toBe(`/org/${ORG_ID}/settings/download`);
+    // In the app itself there is nothing to download.
+    cleanup();
+    const win = window as { __agentesDesktop?: unknown; __TAURI_INTERNALS__?: unknown };
+    win.__agentesDesktop = { version: "0.8.6" };
+    const asked: Record<string, unknown>[] = [];
+    try {
+      await go(seedState(), "settings/notifications");
+      const inApp = document.getElementById("notice-mac-help")?.closest(".ac-setrow") as HTMLElement;
+      expect(within(inApp).queryByRole("link")).toBeNull();
+      // An app with its own settings: the row opens them where its notifications are chosen.
+      cleanup();
+      win.__agentesDesktop = { version: "0.20.0", settings: 1 };
+      win.__TAURI_INTERNALS__ = {
+        invoke: async (cmd: string, args: { request?: Record<string, unknown> }) => {
+          if (cmd === "this_mac" && args.request) asked.push(args.request);
+          return args.request?.kind === "status" ? { orgs: [] } : {};
+        },
+      };
+      await go(seedState(), "settings/notifications");
+      const withSettings = document.getElementById("notice-mac-help")?.closest(".ac-setrow") as HTMLElement;
+      await click(within(withSettings).getByRole("button", { name: "Ajustes do app" }));
+      expect(asked.at(-1)).toEqual({ kind: "settings", section: "app", focus: "notifications" });
+    } finally {
+      delete win.__agentesDesktop;
+      delete win.__TAURI_INTERNALS__;
+    }
   });
 
   test("connected connectors are listed; disconnect asks first", async () => {
@@ -189,9 +254,9 @@ describe("Configurações do workspace", () => {
       "settings/connectors",
     );
     const section = document.querySelector(".store") as HTMLElement;
-    // Over the list, the way to the store: a few services and Browse connectors.
+    // Over the list, the way to the app store: a few services and Open the app store.
     expect(
-      within(section.querySelector(".store-band") as HTMLElement).getByRole("button", { name: "Ver conectores" }),
+      within(section.querySelector(".store-band") as HTMLElement).getByRole("button", { name: "Abrir a loja de apps" }),
     ).toBeTruthy();
     const github = screen().getByRole("region", { name: "Repositórios do GitHub" });
     expect(hintOf("Repositórios do GitHub", github).text).toBe(
@@ -210,81 +275,85 @@ describe("Configurações do workspace", () => {
     expect(line.querySelector(".store-who")?.textContent).toBe("Nenhum agente ainda");
     expect(line.textContent).not.toContain("Conectado como");
     expect(within(section).queryByRole("button", { name: "Quem usa GitHub" })).toBeNull();
-    const page = await openConnection("GitHub");
-    expect(page.querySelector(".store-page__title p")?.textContent).toContain("Conectado");
-    expect(page.textContent).toContain("Conectado como acme");
-    expect(page.textContent).toContain("3 ferramentas");
-    expect(page.textContent).toContain("Nenhum agente ainda");
-    // Each line says what is set and has its own button.
-    expect(within(page).getByRole("button", { name: "Quem usa GitHub" }).textContent).toBe("Alterar");
-    expect(within(page).getByRole("button", { name: "Ferramentas de GitHub" }).textContent).toBe("Ver");
-    expect(within(page).getByRole("button", { name: "Reconectar GitHub" }).textContent).toBe("Reconectar");
-    await click(within(page).getByRole("button", { name: "Desconectar GitHub" }));
+    // Its line opens its dialog: the account under its name, then who uses it and what they can do.
+    const dialog = await openConnection("GitHub");
+    expect(dialog.querySelector(".ac-dialog__desc")?.textContent).toBe("Conectado como acme");
+    expect(within(dialog).getByRole("button", { name: /^Quem usa/ }).textContent).toContain("Nenhum agente ainda");
+    expect(within(dialog).getByRole("button", { name: /^O que podem fazer/ }).textContent).toContain("3 ferramentas");
+    // Signing in again and disconnecting are in its ⋯.
+    const menu = await openMenu("Mais ações de GitHub");
+    expect(within(menu).getByRole("menuitem", { name: "Reconectar" })).toBeTruthy();
+    await click(within(menu).getByRole("menuitem", { name: "Desconectar" }));
     await settle(2);
-    const dialog = screen().getByRole("dialog", { name: "Desconectar GitHub?" });
-    expect(dialog.textContent).toContain("Nenhum agente usa agora.");
-    await click(within(dialog).getByRole("button", { name: "Desconectar" }));
+    const ask = screen().getByRole("dialog", { name: "Desconectar GitHub?" });
+    expect(ask.textContent).toContain("Nenhum agente usa agora.");
+    await click(within(ask).getByRole("button", { name: "Desconectar" }));
     await settle(4);
     expect(state.calls.find((c) => c.method === "connectors.disconnect")?.args).toEqual([ORG_ID, "conn-gh"]);
-    // Its page went with it: back on the list, which has nothing now.
+    // Its dialog went with it: back on the list, which has nothing now.
+    expect(openDialogs()).toEqual([]);
     expect((document.querySelector(".store") as HTMLElement).textContent).toContain("Conecte os apps do seu time");
   });
 
-  test("add a connector from the searchable store with an API key, then review what it does", async () => {
+  test("add a connector from the searchable store with an API key, then see what it does", async () => {
     const { state } = await go(seedState(), "settings/connectors");
     const store = await openStore();
-    expect(within(store).getByRole("heading", { name: "Conectores" })).toBeTruthy();
+    expect(within(store).getByRole("heading", { name: "Loja de apps" })).toBeTruthy();
     await searchStore(store, "sentry");
     // Only Sentry stays, with its own Connect.
     expect(within(store).getAllByRole("listitem")).toHaveLength(1);
     await pick(store, "Sentry");
     const connect = screen().getByRole("dialog", { name: "Conectar Sentry" });
-    // Sentry has no OAuth app on this server: API key only.
+    // Sentry has no OAuth app on this server: API key only, asked for at once.
     expect(within(connect).queryByRole("button", { name: "Continuar no Sentry" })).toBeNull();
-    await click(within(connect).getByRole("button", { name: "Conectar com a chave" }));
+    await click(within(connect).getByRole("button", { name: "Conectar" }));
     expect(connect.textContent).toContain("Cole a chave de API (pelo menos 8 caracteres).");
     await type(within(connect).getByLabelText("Chave de API"), "sntrys_abcdef123");
-    await click(within(connect).getByRole("button", { name: "Conectar com a chave" }));
+    await click(within(connect).getByRole("button", { name: "Conectar" }));
     await settle(4);
     expect(state.calls.find((c) => c.method === "connectors.connectWithKey")?.args[1]).toEqual({
       connector: "sentry",
       apiKey: "[redacted]",
-      serverUrl: undefined,
     });
-    // Connecting ends on the confirmation; the tools are one step further, under Adjust.
-    await click(
-      within(screen().getByRole("dialog", { name: "Sentry conectado" })).getByRole("button", { name: "Ajustar" }),
+    // Connecting ends in one notice, back on the store; what it does is in its dialog, under Ajustar.
+    expect(openDialogs()).toEqual(["store"]);
+    expect(toasts().at(-1)).toStartWith("Sentry conectado.");
+    await toastAction("Ajustar");
+    await openRow("O que podem fazer");
+    // Built-in connector: the tools read-only, by what they do, readable names first; the technical one in its title.
+    expect(shownToolGroups()).toEqual([{ level: "Só consultam", count: 1, tools: ["Buscar issues"] }]);
+    expect((connectorDialog() as HTMLElement).querySelector(".conn-tool--still")?.getAttribute("title")).toContain(
+      "search_issues",
     );
+    await click(within(connectorDialog() as HTMLElement).getByRole("button", { name: "Fechar" }));
     await settle(2);
-    const tools = screen().getByRole("dialog", { name: "O que Sentry faz" });
-    // Built-in connector: the tools read-only, grouped by subject, readable names first.
-    const issues = within(tools).getByRole("region", { name: "Issues" });
-    expect(issues.textContent).toContain("1 ferramenta");
-    // The technical name only shows up when searched for.
-    await type(within(tools).getByRole("searchbox", { name: "Buscar ferramenta" }), "search_issues");
-    const hit = within(tools).getByRole("region", { name: "Issues" });
-    expect(hit.textContent).toContain("Buscar issues");
-    expect(hit.textContent).toContain("search_issues");
-    await click(within(tools).getByRole("button", { name: "Cancelar" }));
-    await settle(2);
-    // In the store it now reads as connected; back in Settings it's on the list.
-    expect(within(document.querySelector(".store") as HTMLElement).getByText("Conectado")).toBeTruthy();
-    await click(screen().getByRole("link", { name: "Configurações" }));
+    // In the store it now reads as connected; Manage apps closes it onto Settings, where it's on the list.
+    expect(within(store).getByText("Conectado")).toBeTruthy();
+    await click(within(store).getByRole("link", { name: "Gerenciar aplicativos" }));
     await settle(6);
     expect(connectedNames()).toContain("Sentry");
   });
 
-  test("Google Drive connects through Composio: its page, no address or key of ours", async () => {
+  test("Google Drive connects through Composio: straight to its page, no address or key of ours", async () => {
     const left: string[] = [];
     setNavigateAway((url) => left.push(url));
     const { state } = await go(seedState({ connections: [] }), "settings/connectors");
     const store = await openStore();
-    await pick(store, "Google Drive");
-    const connect = screen().getByRole("dialog", { name: "Conectar Google Drive" });
-    expect(connect.textContent).toContain("Você entra na página da Composio, em inglês, e volta para cá.");
-    expect(within(connect).queryByLabelText("Endereço do servidor MCP")).toBeNull();
-    expect(within(connect).queryByLabelText("Chave de API")).toBeNull();
-    await click(within(connect).getByRole("button", { name: "Continuar na Composio" }));
+    // Its advanced settings say where it signs in, and ask for no address or key.
+    await click(
+      within(await openService(store, "Google Drive")).getByRole("button", { name: "Configurações avançadas" }),
+    );
+    await settle(4);
+    const form = screen().getByRole("dialog", { name: "Conectar Google Drive" });
+    expect(form.textContent).toContain("Você entra na página da Composio, em inglês, e volta para cá.");
+    expect(within(form).queryByLabelText("Endereço do servidor MCP")).toBeNull();
+    expect(within(form).queryByLabelText("Chave de API")).toBeNull();
+    expect(within(form).getByRole("button", { name: "Continuar na Composio" })).toBeTruthy();
+    await click(within(form).getByRole("button", { name: "Fechar" }));
+    await settle(2);
+    // Its Connect goes straight there.
+    await pick(storeOf(), "Google Drive");
+    expect(openDialogs()).toEqual(["store"]);
     expect(state.calls.find((c) => c.method === "customConnectors.connect")?.args[1]).toMatchObject({
       serverUrl: "https://backend.composio.dev/api/v3.1/toolkits/googledrive",
       label: "Google Drive",
@@ -292,164 +361,113 @@ describe("Configurações do workspace", () => {
     expect(left).toEqual(["https://composio.example/connect/ca_1?state=s"]);
   });
 
-  test("a key that isn't the chosen provider's: it asks whose it is (any sk- key could be several) and saves it there", async () => {
+  test("a key pasted under another maker: it asks whose it is and saves it there, by its name", async () => {
     const { state } = await go(seedState(), "settings/keys");
-    const keys = screen().getByRole("region", { name: "Chaves de API" });
-    // Where the keys are kept is the title's ⓘ, not a line under it.
-    expect(hintOf("Chaves de API", keys).text).toBe(
-      "Ficam cifradas no servidor e nunca aparecem no navegador. Os agentes usam a chave que você escolher.",
+    // No reassurance on the page about how keys are kept.
+    expect(screen().getByRole("region", { name: "Contas" }).textContent).not.toMatch(/cifrad/);
+    const add = await addKey();
+    const field = () => within(add).getByLabelText("Cole aqui");
+    const paste = async (key: string) => {
+      await type(field(), key);
+      await act(async () => fireEvent.blur(field()));
+    };
+    const offered = () =>
+      [...add.querySelectorAll('[role="alert"] button')].map((button) => button.textContent).filter(Boolean);
+
+    // Any sk- key could be several makers'.
+    await paste("sk-0123456789abcdef0123456789abcdef");
+    expect(add.textContent).toContain("As chaves de API do Claude começam com sk-ant-.");
+    expect(add.textContent).toContain("É de outro provedor?");
+    expect(offered()).toEqual(["OpenAI", "DeepSeek", "Kimi", "MiniMax"]);
+    // A shape only one maker has offers that one; Z.ai and MiniMax publish none for theirs. Joined at run time: a
+    // literal key shape reads as a real key to the secret scan.
+    for (const [key, makers] of [
+      ["AQ.Ab8RN6LxSampleOnlyKey_0123456789", ["Gemini"]],
+      [["sk", "or", "v1", "0123456789abcdef".repeat(4)].join("-"), ["OpenRouter"]],
+      [["user", "x".repeat(24)].join("_"), ["Z.ai", "MiniMax", "Command Code"]],
+    ] as const) {
+      await paste(key);
+      expect(offered()).toEqual([...makers]);
+    }
+    // MiniMax also sells a plan: its sk-cp- keys are refused here.
+    await chooseAi(add, "MiniMax", true);
+    await paste("sk-cp-abcdefghijklmnopqrst");
+    expect(add.textContent).toContain("As que começam com sk-cp- são do plano");
+    expect(within(add).getByRole("button", { name: "Salvar chave" }).hasAttribute("disabled")).toBe(true);
+
+    await chooseAi(add, "Claude", true);
+    await paste("sk-0123456789abcdef0123456789abcdef");
+    await click(within(add).getByRole("button", { name: "DeepSeek" }));
+    expect(add.textContent).not.toContain("É de outro provedor?");
+    expect(within(add).getByRole("link", { name: "Abrir platform.deepseek.com" }).getAttribute("href")).toBe(
+      "https://platform.deepseek.com/api_keys",
     );
-    expect(
-      within(keys)
-        .getAllByText(/^Ficam cifradas/)
-        .map((el) => el.hidden),
-    ).toEqual([true]);
-    await click(within(keys).getByRole("button", { name: "Adicionar chave" }));
-    const add = screen().getByRole("dialog", { name: "Adicionar chave de API" });
-    // Claude: the key's line says where to create it; the workspace ID is explained by its ⓘ, and its empty field
-    // says it can stay empty.
-    expect(add.textContent).toContain("Crie a chave em platform.claude.com/settings/keys.");
-    expect(add.textContent).not.toContain("ninguém vê depois");
+    await click(within(add).getByRole("button", { name: "Salvar chave" }));
+    await settle(6);
+    expect(state.calls.find((c) => c.method === "agents.addCredential")?.args[1]).toEqual({
+      provider: "deepseek",
+      label: "DeepSeek",
+      apiKey: "[redacted]",
+    });
+    expect(within(add).getByRole("heading", { name: "Quem usa DeepSeek?" })).toBeTruthy();
+  });
+
+  test("Mais opções: a key's own name, and the one Claude Console workspace it is for", async () => {
+    const { state } = await go(seedState(), "settings/keys");
+    const add = await addKey();
+    const more = within(add).getByText("Mais opções").closest("details") as HTMLDetailsElement;
+    // Closed: what most people never need.
+    expect(more.open).toBe(false);
+    const name = within(more).getByLabelText("Nome da chave");
+    expect(name.getAttribute("placeholder")).toBe("Ex.: Claude da Acme");
+    const workspace = within(more).getByLabelText("ID do workspace no Claude Console");
+    expect(workspace.getAttribute("placeholder")).toBe("Opcional");
     expect(hintOf("ID do workspace no Claude Console", add).text).toBe(
       "Só para uma chave que vale em mais de um workspace. O ID começa com wrkspc_.",
     );
-    expect(within(add).getByLabelText("ID do workspace no Claude Console").getAttribute("placeholder")).toBe(
-      "Opcional",
-    );
-    const choose = async (name: string) => {
-      const trigger = within(add).getByRole("combobox", { name: "Provedor" });
-      trigger.focus();
-      await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
-      await act(async () => fireEvent.click(screen().getByRole("option", { name })));
-      await settle();
-    };
-    const field = within(add).getByLabelText("Chave da API");
-    // The name's example is the chosen provider's; the key's, how its keys start where the maker publishes it.
-    const name = () => within(add).getByLabelText("Nome da chave");
-    expect(name().getAttribute("placeholder")).toBe("Ex.: Claude da Acme");
-    expect(field.getAttribute("placeholder")).toBe("sk-ant-…");
-
-    // MiniMax also sells a plan: the help says its key won't do, and its sk-cp- keys are refused.
-    await choose("MiniMax");
-    expect(name().getAttribute("placeholder")).toBe("Ex.: MiniMax da Acme");
-    expect(field.hasAttribute("placeholder")).toBe(false);
-    expect(add.textContent).toContain("Use uma chave de pagamento por uso");
-    await type(field, "sk-cp-abcdefghijklmnopqrst");
+    // The name's example is the chosen maker's; the workspace is Claude's alone.
+    await chooseAi(add, "MiniMax", true);
+    expect(within(more).getByLabelText("Nome da chave").getAttribute("placeholder")).toBe("Ex.: MiniMax da Acme");
+    expect(within(more).queryByLabelText("ID do workspace no Claude Console")).toBeNull();
+    await chooseAi(add, "Claude", true);
+    await type(within(more).getByLabelText("Nome da chave"), "Claude do suporte");
+    await type(within(more).getByLabelText("ID do workspace no Claude Console"), " wrkspc_01acme ");
+    await type(within(add).getByLabelText("Cole aqui"), "sk-ant-api03-abcdefghijklmnop");
     await click(within(add).getByRole("button", { name: "Salvar chave" }));
-    expect(add.textContent).toContain("As que começam com sk-cp- são do plano");
-
-    // A DeepSeek key while Claude is chosen: whose is it?
-    await choose("Claude");
-    await type(field, "sk-0123456789abcdef0123456789abcdef");
-    expect(add.textContent).toContain("As chaves de API do Claude começam com sk-ant-.");
-    expect(add.textContent).toContain("É de outro provedor?");
-    for (const name of ["OpenAI", "DeepSeek", "Kimi", "MiniMax"])
-      expect(within(add).getByRole("button", { name })).toBeTruthy();
-    await click(within(add).getByRole("button", { name: "DeepSeek" }));
-    expect(add.textContent).not.toContain("É de outro provedor?");
-    expect(within(add).getByRole("link", { name: "Crie a chave em platform.deepseek.com/api_keys." })).toBeTruthy();
-    await click(within(add).getByRole("button", { name: "Salvar chave" }));
-    await settle(4);
-    expect(state.calls.find((c) => c.method === "agents.addCredential")?.args[1]).toMatchObject({
-      provider: "deepseek",
-      label: "DeepSeek",
+    await settle(6);
+    expect(state.calls.find((c) => c.method === "agents.addCredential")?.args[1]).toEqual({
+      provider: "anthropic",
+      label: "Claude do suporte",
+      apiKey: "[redacted]",
+      workspaceId: "wrkspc_01acme",
     });
+    expect(within(add).getByRole("heading", { name: "Quem usa Claude do suporte?" })).toBeTruthy();
   });
 
-  test("a Gemini key pasted while Claude is chosen: only Gemini is offered; its line says where and to turn on billing", async () => {
-    const { state } = await go(seedState(), "settings/keys");
-    const keys = screen().getByRole("region", { name: "Chaves de API" });
-    await click(within(keys).getByRole("button", { name: "Adicionar chave" }));
-    const add = screen().getByRole("dialog", { name: "Adicionar chave de API" });
-    const field = within(add).getByLabelText("Chave da API");
-    const save = () => click(within(add).getByRole("button", { name: "Salvar chave" }));
-    await type(field, "AQ.Ab8RN6LxSampleOnlyKey_0123456789");
-    await save();
-    expect(add.textContent).toContain("As chaves de API do Claude começam com sk-ant-.");
-    expect(add.textContent).toContain("É de outro provedor?");
-    for (const name of ["OpenAI", "DeepSeek", "Kimi", "Z.ai", "MiniMax"])
-      expect(within(add).queryByRole("button", { name })).toBeNull();
-    await click(within(add).getByRole("button", { name: "Gemini" }));
-    expect(add.textContent).not.toContain("É de outro provedor?");
-    expect(within(add).getByRole("link", { name: "Crie a chave em aistudio.google.com/api-keys." })).toBeTruthy();
-    expect(add.textContent).toContain(
-      "Ative o faturamento no projeto da chave. Sem faturamento, o Google pode usar o que os agentes enviam.",
-    );
-    expect(field.getAttribute("placeholder")).toBe("AQ.…");
-    // Gemini chosen, a key that isn't one: its own line.
-    await type(field, "sk-ant-api03-abcdefghijklmnop");
-    expect(add.textContent).toContain("As chaves de API do Gemini começam com AQ. ou AIza. Confira e cole de novo.");
-    await type(field, "AIzaSyD-sample0only1key2for3tests4567");
-    await save();
-    await settle(4);
-    expect(state.calls.find((c) => c.method === "agents.addCredential")?.args[1]).toMatchObject({
-      provider: "gemini",
-      label: "Gemini",
-    });
-  });
-
-  test("an OpenRouter key: found by its shape, its line says where and who may keep what is sent; refused, it says so", async () => {
-    const { state } = await go(seedState({ keyRefusal: "provider_key_invalid" }), "settings/keys");
-    const keys = screen().getByRole("region", { name: "Chaves de API" });
-    await click(within(keys).getByRole("button", { name: "Adicionar chave" }));
-    const add = screen().getByRole("dialog", { name: "Adicionar chave de API" });
-    const field = within(add).getByLabelText("Chave da API");
-    await type(field, ["sk", "or", "v1", "0123456789abcdef".repeat(4)].join("-"));
-    await click(within(add).getByRole("button", { name: "Salvar chave" }));
-    // Only OpenRouter's keys look like it.
-    for (const name of ["OpenAI", "DeepSeek", "Kimi", "MiniMax"])
-      expect(within(add).queryByRole("button", { name })).toBeNull();
-    await click(within(add).getByRole("button", { name: "OpenRouter" }));
-    expect(field.getAttribute("placeholder")).toBe("sk-or-v1-…");
-    expect(within(add).getByRole("link", { name: "Crie a chave em openrouter.ai/keys." })).toBeTruthy();
-    expect(add.textContent).toContain(
-      "O que seus agentes enviam é repassado por OpenRouter à empresa que faz ou hospeda o modelo, sob os termos e as configurações de privacidade de OpenRouter.",
-    );
-    await click(within(add).getByRole("button", { name: "Salvar chave" }));
-    await settle(4);
-    expect(state.calls.find((c) => c.method === "agents.addCredential")?.args[1]).toMatchObject({
-      provider: "openrouter",
-      label: "OpenRouter",
-    });
-    expect(document.body.textContent).toContain("O provedor não aceitou esta chave.");
-  });
-
-  test("a Command Code key: its line names Command Code as the one that passes what is sent on", async () => {
-    await go(seedState(), "settings/keys");
-    const keys = screen().getByRole("region", { name: "Chaves de API" });
-    await click(within(keys).getByRole("button", { name: "Adicionar chave" }));
-    const add = screen().getByRole("dialog", { name: "Adicionar chave de API" });
-    // Joined at run time: a literal key shape reads as a real key to the secret scan.
-    await type(within(add).getByLabelText("Chave da API"), ["user", "x".repeat(24)].join("_"));
-    await click(within(add).getByRole("button", { name: "Salvar chave" }));
-    await click(within(add).getByRole("button", { name: "Command Code" }));
-    expect(add.textContent).toContain(
-      "O que seus agentes enviam é repassado por Command Code à empresa que faz ou hospeda o modelo, sob os termos e as configurações de privacidade de Command Code.",
-    );
-    expect(add.textContent).not.toContain("OpenRouter");
-  });
-
-  test("a key with no credit: nothing saved, the provider's words in the dialog, and the page that fixes it", async () => {
+  test("a key its maker refuses: nothing saved, the maker's words on a screen of their own, the page that fixes it", async () => {
     const said = "You exceeded your current quota.";
     const { state } = await go(
       seedState({ keyRefusal: "provider_key_no_credit", keyRefusalParams: { provider: "OpenAI", said } }),
       "settings/keys",
     );
     const before = state.credentials.length;
-    const keys = screen().getByRole("region", { name: "Chaves de API" });
-    await click(within(keys).getByRole("button", { name: "Adicionar chave" }));
-    const add = screen().getByRole("dialog", { name: "Adicionar chave de API" });
-    await type(within(add).getByLabelText("Chave da API"), "sk-proj-abcdefghijklmnop1234");
-    await click(within(add).getByRole("button", { name: "Salvar chave" }));
-    await click(within(add).getByRole("button", { name: "OpenAI" }));
+    const add = await addKey();
+    await chooseAi(add, "OpenAI", true);
+    await type(within(add).getByLabelText("Cole aqui"), "sk-proj-abcdefghijklmnop1234");
     await click(within(add).getByRole("button", { name: "Salvar chave" }));
     await settle(4);
+    expect(within(add).getByRole("heading", { name: "A chave não funcionou" })).toBeTruthy();
     expect(add.textContent).toContain("OpenAI diz que esta chave está sem crédito");
     expect(add.textContent).toContain(said);
-    expect(within(add).getByRole("link", { name: "platform.openai.com" }).getAttribute("href")).toBe(
+    expect(within(add).getByRole("link", { name: "Abrir platform.openai.com" }).getAttribute("href")).toBe(
       "https://platform.openai.com/settings/organization/billing/overview",
     );
     expect(state.credentials.length).toBe(before);
+    // Again: the maker stays, its field empty.
+    await click(within(add).getByRole("button", { name: "Tentar de novo" }));
+    await settle(3);
+    expect(within(add).getByRole("combobox", { name: "Provedor" }).textContent).toBe("OpenAI");
+    expect((within(add).getByLabelText("Cole aqui") as HTMLInputElement).value).toBe("");
   });
 
   test("Modelos do Automático: with an OpenRouter key, each size of task gets a model of its own or the default", async () => {
@@ -460,9 +478,9 @@ describe("Configurações do workspace", () => {
     });
     seeded.credentials.push(OPENROUTER_KEY);
     const { state } = await go(seeded, "settings/keys");
-    const keys = screen().getByRole("region", { name: "Chaves de API" });
-    expect(keys.textContent).toContain("Cada tarefa usa um destes, conforme a dificuldade.");
-    await click(within(keys).getByRole("button", { name: "Escolher" }));
+    const accounts = screen().getByRole("region", { name: "Contas" });
+    expect(hintOf("Modelos do Automático", accounts).text).toBe("Cada tarefa usa um destes, conforme a dificuldade.");
+    await click(within(accounts).getByRole("button", { name: "Escolher" }));
     const dialog = screen().getByRole("dialog", { name: "Modelos do Automático" });
     const field = (name: string) => within(dialog).getByRole("combobox", { name });
     expect(["Tarefas rápidas", "Trabalho do dia a dia", "Trabalho difícil"].map((n) => field(n).textContent)).toEqual([
@@ -487,12 +505,10 @@ describe("Configurações do workspace", () => {
 
   test("provider keys: default marked; rotate keeps the key; the default can't be deleted; usage by kind", async () => {
     const { state, router } = await go(seedState(), "settings/keys");
-    const keys = () => screen().getByRole("region", { name: "Chaves de API" });
-    expect(keys().textContent).toContain("Claude da Acme");
-    expect(keys().textContent).toContain("Claude · Termina em 7f2a");
-    expect(keys().textContent).toContain("Padrão do workspace");
+    const accounts = () => screen().getByRole("region", { name: "Contas" });
+    expect(rowSub(keyRow("Claude da Acme"))).toBe("Chave de API · Padrão do workspace · Termina em 7f2a");
     // Platform key not offered by this server: not mentioned.
-    expect(keys().textContent).not.toContain("chave do Claude deste servidor");
+    expect(accounts().textContent).not.toContain("chave do Claude deste servidor");
     // The default key can go too: its dialog says what happens. The row's actions are in its ⋯ menu.
     const menu = await keyMenu("Claude da Acme");
     expect(
@@ -501,41 +517,35 @@ describe("Configurações do workspace", () => {
         .map((i) => i.textContent),
     ).toEqual(["Trocar a chave", "Apagar"]);
     await click(within(menu).getByRole("menuitem", { name: "Trocar a chave" }));
-    const rotate = screen().getByRole("dialog", { name: "Trocar a chave Claude da Acme" });
+    const rotate = screen().getByRole("dialog", { name: "Trocar Claude da Acme" });
     expect(rotate.textContent).toContain("Os agentes que usam esta chave passam para a nova na hora.");
     await type(within(rotate).getByLabelText("Chave da API"), "sk-ant-api03-new-key-9999");
     await click(within(rotate).getByRole("button", { name: "Trocar a chave" }));
     await settle(4);
     expect(state.calls.find((c) => c.method === "agents.rotateCredential")?.args[1]).toBe("cred-1");
-    expect(keys().textContent).toContain("Termina em 9999");
+    expect(rowSub(keyRow("Claude da Acme"))).toContain("Termina em 9999");
 
     // Another provider's key, then make it the default and delete the old one.
-    await click(within(keys()).getByRole("button", { name: "Adicionar chave" }));
-    const add = screen().getByRole("dialog", { name: "Adicionar chave de API" });
-    const trigger = within(add).getByRole("combobox", { name: "Provedor" });
-    trigger.focus();
-    await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
-    await act(async () => fireEvent.click(screen().getByRole("option", { name: "OpenAI" })));
-    await settle();
-    await type(within(add).getByLabelText("Chave da API"), "sk-ant-errado-0000000000");
+    const add = await addKey();
+    await chooseAi(add, "OpenAI", true);
+    await type(within(add).getByLabelText("Cole aqui"), "sk-proj-abcdefghijklmnop1234");
     await click(within(add).getByRole("button", { name: "Salvar chave" }));
-    expect(add.textContent).toContain("As chaves da OpenAI começam com sk-.");
-    await type(within(add).getByLabelText("Chave da API"), "sk-proj-abcdefghijklmnop1234");
-    await click(within(add).getByRole("button", { name: "Salvar chave" }));
-    await settle(4);
+    await settle(6);
     expect(state.calls.find((c) => c.method === "agents.addCredential")?.args[1]).toMatchObject({
       provider: "openai",
       label: "OpenAI",
     });
-    const openaiRow = within(keys()).getByText("OpenAI").closest(".ac-list__row") as HTMLElement;
-    await click(within(openaiRow).getByRole("button", { name: "Tornar padrão" }));
+    // Who uses it: nobody for now, it stays on the list.
+    await click(within(add).getByRole("button", { name: "Deixar de reserva" }));
+    await settle(4);
+    await click(within(await keyMenu("OpenAI")).getByRole("menuitem", { name: "Tornar padrão" }));
     await settle(4);
     expect(state.calls.filter((c) => c.method === "orgs.updateSettings").at(-1)?.args[1]).toEqual({
       defaultCredentialId: state.credentials[1]?.id,
     });
     await click(within(await keyMenu("Claude da Acme")).getByRole("menuitem", { name: "Apagar" }));
     await click(
-      within(screen().getByRole("dialog", { name: /Apagar a chave/ })).getByRole("button", { name: "Apagar" }),
+      within(screen().getByRole("dialog", { name: "Apagar Claude da Acme?" })).getByRole("button", { name: "Apagar" }),
     );
     await settle(4);
     expect(state.calls.find((c) => c.method === "agents.removeCredential")?.args).toEqual([
@@ -548,24 +558,24 @@ describe("Configurações do workspace", () => {
       router.navigate({ to: "/org/$orgId/settings/$section", params: { orgId: ORG_ID, section: "usage" } }),
     );
     await settle(4);
-    // On Uso, the plan accounts, each a row that opens to its windows with every agent's part, then the API per agent
-    // (ADR 0063).
-    await usageTab();
-    const plans = screen().getByRole("region", { name: "Contas" });
-    const head = within(plans).getByRole("button", { name: /^A conta que os seus agentes dividem/ });
-    // Closed: its name, plan and owner, and one meter, the fullest window. One computer: it isn't named.
-    expect(head.textContent).toBe("A conta que os seus agentes dividem\u2002Max\u2002de Walter5h 62%");
-    expect(head.getAttribute("aria-expanded")).toBe("false");
-    expect(within(plans).getAllByRole("meter")).toHaveLength(1);
-    expect(plans.textContent).not.toContain("MacBook");
+    // On Contas de IA, the computer's own sign-in is a line of its own that opens to its windows with every agent's
+    // part (ADR 0063); Uso holds the API per agent.
+    const head = screen().getByRole("button", { name: /^A conta que os seus agentes dividem/ });
+    // Its name, plan and one meter, the fullest window. One computer: it isn't named.
+    const own = head.closest<HTMLElement>(".ai-row") as HTMLElement;
+    expect([rowTitle(own), rowSub(own), rowState(own)]).toEqual([
+      "A conta que os seus agentes dividem",
+      "Max",
+      "5h 62%",
+    ]);
+    expect(within(own).getAllByRole("meter")).toHaveLength(1);
     await click(head);
-    expect(head.getAttribute("aria-expanded")).toBe("true");
+    const plans = screen().getAllByRole("dialog").at(-1) as HTMLElement;
+    expect(plans.textContent).not.toContain("MacBook");
     // The logo names the maker: no line saying it again.
-    expect(plans.querySelector(".plan-row__body")?.textContent).not.toContain("Claude Code");
+    expect(plans.textContent).not.toContain("Claude Code");
+    // The week's bar splits by agent, over one list that says whose each colour is.
     expect(within(plans).getByRole("meter", { name: "Semana" }).getAttribute("aria-valuenow")).toBe("41");
-    // The bars stay plain until Detalhes opens; then the week's bar splits by agent, over one list.
-    expect(within(plans).getByRole("meter", { name: "Semana" }).querySelectorAll(".ac-meter__seg").length).toBe(0);
-    await act(async () => openDetails(plans));
     expect(within(plans).getByRole("meter", { name: "Semana" }).querySelectorAll(".ac-meter__seg").length).toBe(2);
     expect(plans.textContent).not.toContain("Ada ≈ 30%");
     expect([...plans.querySelectorAll(".plan-shares__row")].map(shareRow)).toEqual([
@@ -573,12 +583,18 @@ describe("Configurações do workspace", () => {
       "Atlas · 11% · 600 mil tokens",
     ]);
     expect(plans.textContent).toContain("5,1 mi tokens este mês · ≈ US$\u00a092,00 pelo preço da API");
+    await act(async () => fireEvent.keyDown(plans, { key: "Escape" }));
+    await settle(2);
+    await usageTab();
     const api = screen().getByRole("region", { name: "API do workspace" });
-    expect(api.textContent).toContain("23% do orçamento");
-    expect(api.textContent).toContain("US$\u00a011,50 de US$\u00a050,00 (padrão do workspace)");
-    expect(within(api).getByRole("meter", { name: "Orçamento usado de Atlas" }).getAttribute("aria-valuenow")).toBe(
-      "23",
-    );
+    // A row is the agent, its bar in its own colour, its share of the budget and the money: no other words.
+    expect([...api.querySelectorAll(".plan-api__row")].map((r) => r.textContent)).toEqual([
+      "Atlas23%US$\u00a011,50 de US$\u00a050,00",
+    ]);
+    const atlas = within(api).getByRole("meter", { name: "Orçamento usado de Atlas" });
+    expect(atlas.getAttribute("aria-valuenow")).toBe("23");
+    expect(atlas.dataset.fill).toBe("");
+    expect(atlas.style.getPropertyValue("--meter-deep")).not.toBe("");
     // Admins also see the API's spend by kind, and the default budget.
     const usage = screen().getByRole("region", { name: "Gastos da API por tipo" });
     expect(usage.textContent).toContain("Agentes154 chamadasUS$\u00a015,40");
@@ -600,56 +616,19 @@ describe("Configurações do workspace", () => {
     expect(document.body.textContent).not.toMatch(/jev|typesafe/i);
   });
 
-  test("on the Cloud, Jev is named only in who picks the agents: no card, no TypeSafe", async () => {
+  test("on the Cloud, an admin's AI accounts say nothing about who picks the agents or Jev", async () => {
     const state = seedState({
       aiStatus: {
         any: true,
         agents: [],
         routing: { by: "jev", mine: "jev", model: null, noSmallModel: null },
+        checks: { by: "jev", model: null, plan: null },
         apiKey: true,
       },
     });
     await go(state, "settings/keys");
-    const section = screen().getByRole("region", { name: "Quem escolhe os agentes" });
-    expect(section.textContent).toBe(
-      "Quem escolhe os agentesComo os agentes são escolhidosO Jev escolhe quem responde cada mensagem sem menção.",
-    );
     expect(screen().queryByRole("region", { name: "Jev" })).toBeNull();
-    expect(document.body.textContent).not.toMatch(/typesafe/i);
-    // A workspace with no AI says nothing about who picks.
-    cleanup();
-    state.aiStatus = { ...(state.aiStatus as NonNullable<typeof state.aiStatus>), any: false };
-    await go(state, "settings/keys");
-    expect(screen().queryByRole("region", { name: "Quem escolhe os agentes" })).toBeNull();
-    // Members don't read it.
-    cleanup();
-    if (state.me?.organizations[0]) state.me.organizations[0].role = "member";
-    state.aiStatus = { ...(state.aiStatus as NonNullable<typeof state.aiStatus>), any: true };
-    await go(state, "settings/keys");
-    expect(screen().queryByRole("region", { name: "Quem escolhe os agentes" })).toBeNull();
-  });
-
-  test("who picks, as ai-status says: a small model by its name, Kimi's missing one, the router off", async () => {
-    const routing = (r: Partial<NonNullable<ReturnType<typeof seedState>["aiStatus"]>["routing"]>) =>
-      seedState({
-        aiStatus: {
-          any: true,
-          agents: [],
-          routing: { by: "rules", mine: "rules", model: null, noSmallModel: null, ...r },
-          apiKey: true,
-        },
-      });
-    const line = () => screen().getByRole("region", { name: "Quem escolhe os agentes" }).querySelector(".who-line");
-    await go(routing({ by: "model", mine: "model", model: "claude-haiku-5-5" }), "settings/keys");
-    expect(line()?.textContent).toBe("O Claude Haiku 5.5 escolhe quem responde cada mensagem sem menção.");
-    cleanup();
-    await go(routing({ noSmallModel: "moonshot" }), "settings/keys");
-    expect(line()?.textContent).toBe(
-      "Kimi não tem um modelo pequeno para isso. Os agentes respondem a menções, respostas e continuações.",
-    );
-    cleanup();
-    await go(routing({ by: "off", mine: "off" }), "settings/keys");
-    expect(line()?.textContent).toBe("Os agentes só respondem quando mencionados.");
+    expect(document.body.textContent).not.toMatch(/jev|typesafe|quem responde cada mensagem|confere cada resposta/i);
   });
 
   test("members see only their own settings: no Geral, roles, GIFs or voice, never the workspace's keys or money", async () => {
@@ -663,24 +642,26 @@ describe("Configurações do workspace", () => {
         .getAllByRole("link")
         .map((l) => l.lastChild?.textContent),
     ).toEqual([
-      // With their notifications, who approves for them and their AI apps (ADR 0119) as its tabs.
+      // With their notifications and their AI apps (ADR 0119) as its tabs.
       "Sua conta",
+      "Aparência",
       // The people, where a member who may not invite suggests someone (ADR 0090).
       "Pessoas",
       // The AI accounts and their meters, in percentages (ADR 0063).
       "IA e uso",
-      // With the Vault as a tab: their own logins, keys and contacts (ADR 0144).
-      "Conectores",
+      "Aplicativos",
+      // Their own logins, keys and contacts (ADR 0144).
+      "Cofre",
     ]);
-    // What no entry holds is under Advanced: the devices on a self-hosted server, and AGPL's legal notices and the
-    // attribution, for everyone (the section 7(b) term in NOTICE).
+    // What no entry holds is under Advanced: who approves for them first, the devices on a self-hosted server, and
+    // AGPL's legal notices and the attribution, for everyone (the section 7(b) term in NOTICE).
     await click(within(nav).getByRole("button", { name: "Avançado" }));
     expect(
       within(nav)
         .getAllByRole("link")
-        .slice(4)
+        .slice(6)
         .map((l) => l.lastChild?.textContent),
-    ).toEqual(["Dispositivos", "Sobre o agentes.chat"]);
+    ).toEqual(["Aprovações", "Dispositivos", "Sobre o agentes.chat"]);
     // Settings opens on their account: what the agents know of the workspace is not theirs to read.
     expect(screen().queryByLabelText("O que os agentes sabem da Acme")).toBeNull();
     expect(document.body.textContent).not.toContain("Acme builds rockets");
@@ -691,9 +672,8 @@ describe("Configurações do workspace", () => {
     expect(screen().queryByRole("button", { name: "Adicionar conector" })).toBeNull();
     cleanup();
     // IA e uso: the plans in percentages, never the workspace's keys, money or report.
-    await go(state, "settings/usage");
+    await go(state, "settings/usage?tab=accounts");
     expect(screen().queryByRole("region", { name: "Chaves de API" })).toBeNull();
-    await usageTab();
     const plans = screen().getByRole("region", { name: "Contas" });
     expect(within(plans).getByRole("meter", { name: "5 horas" }).getAttribute("aria-valuenow")).toBe("62");
     expect(screen().queryByRole("region", { name: "Chaves de API" })).toBeNull();
@@ -740,29 +720,26 @@ describe("Configurações do workspace", () => {
     expect(screen().getByRole("heading", { level: 2, name: "Sua conta" })).toBeTruthy();
   });
 
-  test("AI and usage: the plans' estimate is their title's ⓘ, no card has a subtitle or footer; no plans, one line", async () => {
-    await go(seedState(), "settings/usage");
-    await usageTab();
-    const plans = screen().getByRole("region", { name: "Contas" });
-    expect(hintOf("Contas", plans)).toMatchObject({
-      text: "Os planos só dizem quanto a conta inteira usou. A parte de cada agente é uma estimativa, pelo que cada um gastou nela.",
-      hidden: true,
-    });
-    expect(shownText(plans)).not.toContain("estimativa");
-    for (const card of [plans, screen().getByRole("region", { name: "API do workspace" })])
-      expect(card.querySelector(".ac-card__sub, .ac-card__foot")).toBeNull();
-    cleanup();
-    const api = createFakeApi(seedState());
-    api.orgs.planUsage = async () => ({ month: "2026-10", money: true, accounts: [], api: [] });
-    await renderApp(`/org/${ORG_ID}/settings/usage`, { api });
-    await settle(5);
-    await usageTab();
-    const empty = screen().getByRole("region", { name: "Contas" });
-    expect(shownText(empty)).toBe(
-      "ContasUse o plano de IA que você já pagaConecte um plano e acompanhe aqui o quanto cada agente usa dele.Conectar uma IA",
-    );
-    // One way to connect one, in the empty state: the head's button is for a list that has accounts.
-    expect(within(empty).getAllByRole("button", { name: "Conectar uma IA" })).toHaveLength(1);
+  test("AI and usage: the API card's percent turns amber near an agent's stop and red past it, each bar its agent's colour", async () => {
+    await go(apiBudgets(seedState()), "settings/usage?tab=usage");
+    const api = screen().getByRole("region", { name: "API do workspace" });
+    const rows = [...api.querySelectorAll<HTMLElement>(".plan-api__row")];
+    expect(rows.map((r) => r.querySelector(".plan-api__name")?.textContent)).toEqual(["Ada", "Atlas", "Bea", "Caio"]);
+    expect(rows.map((r) => r.querySelector<HTMLElement>(".plan-api__pct")?.dataset.level)).toEqual([
+      "over",
+      "almost",
+      undefined,
+      undefined,
+    ]);
+    // Past the budget the bar stays full in the agent's colour: the red is the percent's.
+    const meters = within(api).getAllByRole("meter");
+    expect(meters.map((m) => m.getAttribute("aria-valuenow"))).toEqual(["100", "84.2", "41", "3"]);
+    expect(meters.map((m) => m.dataset.over)).toEqual([undefined, undefined, undefined, undefined]);
+    // Ada is violet and Atlas sky: two agents, two colours.
+    const deep = meters.map((m) => m.style.getPropertyValue("--meter-deep"));
+    expect(deep[0]).not.toBe(deep[1]);
+    // The money gives a tiny spend its share: Caio's US$ 0,60 of US$ 20 reads 3%, not 0%.
+    expect(rows[3]?.textContent).toBe("Caio3%US$\u00a00,60 de US$\u00a020,00");
   });
 });
 
@@ -791,12 +768,10 @@ describe("a plan account's agents (IA e uso › Contas)", () => {
   };
 
   test("the bar split in each agent's color, then one list biggest share first, then when it renews and the month", async () => {
-    await renderApp(`/org/${ORG_ID}/settings/usage`, { api: crowded() });
+    await renderApp(`/org/${ORG_ID}/settings/usage?tab=accounts`, { api: crowded() });
     await settle(5);
-    await usageTab();
-    const plans = screen().getByRole("region", { name: "Contas" });
-    await click(within(plans).getByRole("button", { name: /^A conta que os seus agentes dividem/ }));
-    await act(async () => openDetails(plans));
+    await click(screen().getByRole("button", { name: /^A conta que os seus agentes dividem/ }));
+    const plans = screen().getAllByRole("dialog").at(-1) as HTMLElement;
     const week = within(plans).getByRole("meter", { name: "Semana" });
     const segs = [...week.querySelectorAll<HTMLElement>(".ac-meter__seg")];
     // Colours only for the agents the list shows: the folded ones stay the plain use under them.
@@ -816,14 +791,12 @@ describe("a plan account's agents (IA e uso › Contas)", () => {
     ]);
     expect(plans.querySelector(".plan-group__label .plan-shares__share")?.textContent).toBe("semana");
     expect(plans.textContent).not.toContain("Este mês");
-    // Each window says when it renews under its own bar; fresh numbers say nothing of their age; Detalhes ends on the
-    // month.
+    // Each window says when it renews under its own bar; fresh numbers say nothing of their age; the month ends it.
     const text = plans.textContent ?? "";
     expect(plans.querySelectorAll(".ac-planmeter__window .ac-planmeter__reset").length).toBeGreaterThan(0);
     expect(text).not.toContain("Atualizado");
     const at = (piece: string) => text.indexOf(piece);
-    expect(at("renova")).toBeLessThan(at("Detalhes"));
-    expect(at("Detalhes")).toBeLessThan(at("+2 agentes"));
+    expect(at("renova")).toBeLessThan(at("+2 agentes"));
     expect(at("+2 agentes")).toBeLessThan(at("5,1 mi tokens este mês"));
     expect(text.split("tokens este mês").length).toBe(2);
     // The folded row opens the rest in place.
@@ -945,10 +918,10 @@ test("Sua conta and Notificações in German and Japanese: every row keeps its �
     ] as const) {
       await showIn(services, lang);
       expect(document.body.textContent).toContain(title);
-      const rows = [...document.querySelectorAll(".settings-row")];
+      const rows = [...document.querySelectorAll(".ac-setrow")];
       expect(rows.length).toBeGreaterThan(2);
       // An ⓘ lives in its label's line, never in a paragraph under it.
-      for (const hint of document.querySelectorAll(".settings-row .ac-hint"))
+      for (const hint of document.querySelectorAll(".ac-setrow .ac-hint"))
         expect(hint.closest(".ac-hintline")).not.toBeNull();
     }
     cleanup();
@@ -968,7 +941,7 @@ const endpointCred: Credential = {
 test("a workspace's own endpoint key rotates whatever it looks like", async () => {
   const { state } = await go(seedState({ credentials: [endpointCred] }), "settings/keys");
   await click(within(await keyMenu("Gateway")).getByRole("menuitem", { name: "Trocar a chave" }));
-  const rotate = screen().getByRole("dialog", { name: "Trocar a chave Gateway" });
+  const rotate = screen().getByRole("dialog", { name: "Trocar Gateway" });
   const field = within(rotate).getByLabelText("Chave da API");
   // No provider's example or placeholder: this key is nobody's format.
   expect(rotate.textContent).not.toContain("platform.claude.com");
@@ -979,13 +952,13 @@ test("a workspace's own endpoint key rotates whatever it looks like", async () =
   await settle(4);
   // The fake logs the key redacted: the call itself is the proof the value passed the form's check.
   expect(state.calls.find((c) => c.method === "agents.rotateCredential")?.args[1]).toBe("cred-custom");
-  expect(screen().queryByRole("dialog", { name: "Trocar a chave Gateway" })).toBeNull();
+  expect(screen().queryByRole("dialog", { name: "Trocar Gateway" })).toBeNull();
 });
 
 test("an endpoint key shorter than the server's floor is still caught", async () => {
   const { state } = await go(seedState({ credentials: [endpointCred] }), "settings/keys");
   await click(within(await keyMenu("Gateway")).getByRole("menuitem", { name: "Trocar a chave" }));
-  const rotate = screen().getByRole("dialog", { name: "Trocar a chave Gateway" });
+  const rotate = screen().getByRole("dialog", { name: "Trocar Gateway" });
   await type(within(rotate).getByLabelText("Chave da API"), "tr_1");
   await click(within(rotate).getByRole("button", { name: "Trocar a chave" }));
   await settle(4);
@@ -1013,9 +986,9 @@ describe("the same key saved more than once", () => {
       key("cred-d", { copyOf: "cred-a" }),
     ];
     const { state } = await go(seedState({ credentials }), "settings/keys");
-    const keys = screen().getByRole("region", { name: "Chaves de API" });
-    expect(within(keys).getAllByText("Gateway")).toHaveLength(1);
-    expect(keys.textContent).toContain("4 cópias iguais");
+    const keys = screen().getByRole("region", { name: "Contas" });
+    expect(aiRows().filter((row) => rowTitle(row) === "Gateway")).toHaveLength(1);
+    expect(rowSub(keyRow("Gateway"))).toContain("4 cópias iguais");
     await click(within(await keyMenu("Gateway")).getByRole("menuitem", { name: "Remover cópias" }));
     const confirm = screen().getByRole("dialog", { name: "Remover as cópias de Gateway?" });
     expect(confirm.textContent).toContain("Os agentes, o padrão e os gastos das cópias passam para ela.");
@@ -1029,20 +1002,18 @@ describe("the same key saved more than once", () => {
   test("a key with no copies offers no Remover cópias", async () => {
     await go(seedState({ credentials: [key("cred-a")] }), "settings/keys");
     const items = within(await keyMenu("Gateway")).getAllByRole("menuitem");
-    expect(items.map((i) => i.textContent)).toEqual(["Trocar a chave", "Apagar"]);
+    expect(items.map((i) => i.textContent)).toEqual(["Modelos", "Trocar a chave", "Apagar"]);
   });
 
   test("saving a key the workspace already has says it was updated, and adds no row", async () => {
     const claude = key("cred-a", { provider: "anthropic", label: "Claude", keyHint: "9999", endpoint: undefined });
     const { state } = await go(seedState({ credentials: [claude] }), "settings/keys");
-    const keys = screen().getByRole("region", { name: "Chaves de API" });
-    await click(within(keys).getByRole("button", { name: "Adicionar chave" }));
-    const add = screen().getByRole("dialog", { name: "Adicionar chave de API" });
-    await type(within(add).getByLabelText("Chave da API"), "sk-ant-api03-same-key-9999");
+    const add = await addKey();
+    await type(within(add).getByLabelText("Cole aqui"), "sk-ant-api03-same-key-9999");
     await click(within(add).getByRole("button", { name: "Salvar chave" }));
-    await settle(4);
+    await settle(6);
     expect(state.credentials).toHaveLength(1);
-    expect(document.body.textContent).toContain("Essa chave já estava salva. Atualizei os dados.");
+    expect(add.textContent).toContain("Essa chave já estava salva. Atualizei os dados.");
   });
 });
 
@@ -1059,16 +1030,5 @@ describe("Geral's cards and header", () => {
     expect(list?.classList.contains("agp-list")).toBe(true);
     expect(list?.classList.contains("list-col")).toBe(false);
     (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
-  });
-
-  test("the workspace's name under Configurações stands 4px apart from the title, past the page meta's -2px", async () => {
-    const css = (await Bun.file(new URL("../src/layout.css", import.meta.url).pathname).text()).replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
-    );
-    const body = css.split("\n.settings__head .ac-pagehead__meta {")[1]?.split("}")[0] ?? "";
-    expect(body).toContain("margin-top: var(--space-1);");
-    await go();
-    expect(document.querySelector(".settings__head .ac-pagehead__meta .settings__org")?.textContent).toContain("Acme");
   });
 });

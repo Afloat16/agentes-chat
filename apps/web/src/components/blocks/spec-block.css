@@ -8,7 +8,7 @@
   gap: 14px;
   padding: 6px 16px 16px;
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.5;
   overflow-wrap: break-word;
 }
@@ -17,7 +17,7 @@
 }
 .spec-block__heading {
   margin: 0;
-  font-size: 15.5px;
+  font-size: var(--text-base);
   line-height: 22px;
   font-weight: 650;
   letter-spacing: -0.01em;
@@ -30,7 +30,7 @@
 }
 .spec-block__note {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--faint);
   text-wrap: pretty;
@@ -51,7 +51,7 @@
   justify-content: space-between;
   gap: 12px;
   margin-bottom: var(--space-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 550;
   color: var(--muted);
 }
@@ -62,7 +62,7 @@
 }
 .spec-block__title {
   margin-bottom: var(--space-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 550;
   color: var(--muted);
 }
@@ -131,32 +131,34 @@ html:not([data-pointer]) .spec-block__slider input[type="range"]:focus-visible {
   justify-content: space-between;
   gap: 12px;
   min-height: 30px;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 550;
   color: var(--ink2);
 }
 
-/* Numbers: tiles in a row, the cut corner of the app's cards. */
+/* Numbers: tiles in a row, the cut corner of the app's cards. A row that wraps is filled by its tiles, one left alone
+   takes the row's width (the phone app's `stats`), never a hole beside it. */
 .spec-block__stats {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
-  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
 }
 .spec-block__stat {
+  flex: 1 1 96px;
   padding: 10px 12px;
   border-radius: 12px 12px 12px 4px;
-  background: color-mix(in srgb, var(--sunken) 45%, var(--raised));
+  background: color-mix(in srgb, var(--tray, var(--sunken)) 45%, var(--raised));
   box-shadow: inset 0 0 0 1px var(--line);
 }
 .spec-block__stat span {
   display: block;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .spec-block__stat b {
   display: block;
   margin-top: 1px;
-  font-size: 21px;
+  font-size: var(--text-h2);
   line-height: 27px;
   font-weight: 650;
   letter-spacing: -0.01em;
@@ -165,7 +167,7 @@ html:not([data-pointer]) .spec-block__slider input[type="range"]:focus-visible {
 }
 .spec-block__stat small {
   display: block;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 17px;
   color: var(--faint);
   font-variant-numeric: tabular-nums;
@@ -181,18 +183,18 @@ html:not([data-pointer]) .spec-block__slider input[type="range"]:focus-visible {
   padding: 10px 14px 12px;
   text-align: center;
   border-radius: 14px 14px 14px 4px;
-  background: color-mix(in srgb, var(--sunken) 45%, var(--raised));
+  background: color-mix(in srgb, var(--tray, var(--sunken)) 45%, var(--raised));
   box-shadow: inset 0 0 0 1px var(--line);
   overflow: hidden;
 }
 .spec-block__result span {
   display: block;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .spec-block__result b {
   display: block;
-  font-size: 20px;
+  font-size: var(--text-h2);
   line-height: 28px;
   font-weight: 650;
   letter-spacing: -0.01em;
@@ -242,42 +244,11 @@ html:not([data-pointer]) .spec-block__slider input[type="range"]:focus-visible {
   overflow-x: auto;
 }
 
-.spec-block__more summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--muted);
-  cursor: pointer;
-  list-style: none;
-  border-radius: 6px;
-}
-.spec-block__more summary::-webkit-details-marker {
-  display: none;
-}
-.spec-block__more summary::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-right: 1.6px solid;
-  border-bottom: 1.6px solid;
-  transform: rotate(-45deg);
-  transition: transform 0.15s;
-}
-.spec-block__more[open] summary::before {
-  transform: rotate(45deg);
-}
-html:not([data-pointer]) .spec-block__more summary:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
 .spec-block__more-body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 8px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
 }
@@ -326,11 +297,11 @@ html:not([data-pointer]) .spec-block__card:focus-visible {
   gap: 0 10px;
 }
 .spec-block__card-head b {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 650;
 }
 .spec-block__card-head small {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 17px;
   color: var(--faint);
 }
@@ -363,14 +334,21 @@ html:not([data-pointer]) .spec-block__card:focus-visible {
   flex-direction: column;
 }
 .live-block__gate b {
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .live-block__gate small {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 17px;
   color: var(--muted);
   text-wrap: pretty;
+}
+@media (max-width: 640px) {
+  .live-block__gate {
+    flex-direction: column;
+    align-items: stretch;
+    padding-right: var(--space-4);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -98,9 +98,9 @@ describe("live files in the Drive", () => {
     const { api, methods } = setup();
     const app = await renderApp(`/org/${ORG_ID}/drive`, { api });
     const menu = await openMenu(screen().getByRole("button", { name: "Novo" }));
-    // Each kind with a quiet line on what it is for.
-    expect(menu.getByRole("menuitem", { name: /Apresentação/ }).textContent).toContain("Slides para mostrar");
-    expect(menu.getByRole("menuitem", { name: /Quadro/ }).textContent).toContain("Imagens, notas e ideias soltas");
+    // Each kind by its name alone: no line under it that only says the name again.
+    expect(menu.getByRole("menuitem", { name: /Apresentação/ }).textContent).toBe("Apresentação");
+    expect(menu.getByRole("menuitem", { name: /Quadro/ }).textContent).toBe("Quadro");
     await click(menu.getByRole("menuitem", { name: /Planilha/ }));
     await settle(8);
     expect(methods()).toContain("live.create");
@@ -209,6 +209,26 @@ describe("live files in the Drive", () => {
     expect((await api.artifacts.get(ORG_ID, id as string)).kind).toBe("spreadsheet");
   });
 
+  test("an old table offers Edit as spreadsheet over it, which makes a live copy and opens it", async () => {
+    const { api, methods } = setup();
+    const table = await api.artifacts.create(ORG_ID, {
+      title: "Metas",
+      content: { kind: "table", columns: ["Mês", "Meta"], rows: [["jan", "10"]] },
+    });
+    const app = await renderApp(`/org/${ORG_ID}/drive?artifact=${table.id}`, { api });
+    await settle(8);
+    const bar = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(".artifact-table__bar");
+      if (!found) throw new Error("no bar");
+      return found;
+    });
+    expect(bar.textContent).toContain("Tabela");
+    await click(within(bar).getByRole("button", { name: "Editar como planilha" }));
+    await settle(8);
+    expect(methods()).toContain("live.openAs");
+    expect(pageOf(app.router.state.location.pathname)).toBeTruthy();
+  });
+
   test("a PowerPoint shows its slides, a Word document its page; one the server can't read says so", async () => {
     const { api, live } = setup();
     const deck = await api.artifacts.upload(
@@ -253,7 +273,7 @@ describe("live files in the Drive", () => {
 });
 
 describe("a live file's card in a message", () => {
-  test("draws the file as it is now, says how much it holds, and opens its page", async () => {
+  test("says how much the file holds as it is now, and opens its page", async () => {
     const { api, live } = setup();
     const deck = await live.addFile(ORG_ID, { kind: "slides", title: "Pitch" });
     const page = await renderPage(
@@ -263,8 +283,9 @@ describe("a live file's card in a message", () => {
       { api, org: true },
     );
     await settle(6);
-    const tile = await waitFor(() => document.querySelector(".artifact-tile") as HTMLElement);
-    expect(tile.querySelector(".lf-cover--slides")).toBeTruthy();
+    const tile = await waitFor(
+      () => screen().getByRole("button", { name: "Abrir Pitch" }).parentElement as HTMLElement,
+    );
     expect(tile.textContent).toContain("Apresentação · 1 slide");
     await click(within(tile).getByRole("button", { name: "Abrir Pitch" }));
     await settle(4);

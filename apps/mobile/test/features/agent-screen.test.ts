@@ -1,21 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { pointerInView, pointerShare, CURSOR_TAG_BELOW as TAG_BELOW } from "@agenteschat/client";
-import { pointerStep, watchView } from "../../src/features/computer/agent-pointer";
-import { CURSOR_CELLS, cursorCells } from "../../src/features/computer/pixel-cursor";
-import {
-  BUTTON,
-  POINTER_MS,
-  PointerLine,
-  pageCall,
-  screenCall,
-  screenEvent,
-  screenPageStays,
-  screenPageUrl,
-  screenWaits,
-  sessionAnswer,
-  sessionCookieScript,
-  typedSince,
-} from "../../src/features/computer/screen-page";
+import { CURSOR_CELLS, cursorCells } from "@agenteschat/client/lib/pixel-cursor";
+import { BUTTON, POINTER_MS, PointerLine, typedSince } from "@agenteschat/client/lib/screen-input";
 import {
   atDesktopEdge,
   boundCamera,
@@ -35,7 +21,18 @@ import {
   TAP_DRAG_MS,
   toDesktop,
   zoomCamera,
-} from "../../src/features/computer/screen-view";
+} from "@agenteschat/client/lib/screen-view";
+import { pointerStep, watchView } from "../../src/features/computer/agent-pointer";
+import {
+  pageCall,
+  screenCall,
+  screenEvent,
+  screenPageStays,
+  screenPageUrl,
+  screenWaits,
+  sessionAnswer,
+  sessionCookieScript,
+} from "../../src/features/computer/screen-page";
 
 const SERVER = "https://app.example";
 const PHONE = { width: 336, height: 320 };
@@ -347,12 +344,6 @@ describe("the person's cursor", () => {
       expect(c.y).toBeLessThan(CURSOR_CELLS.height);
     }
   });
-
-  test("its body is dithered: both tones, and always the same drawing", () => {
-    const tones = new Set(cursorCells().map((c) => c.tone));
-    expect(tones).toEqual(new Set(["rim", "body", "light"]));
-    expect(cursorCells()).toEqual(cursorCells());
-  });
 });
 
 describe("pressing and dragging with one finger", () => {
@@ -373,39 +364,6 @@ describe("pressing and dragging with one finger", () => {
     ["tap", 100],
     ["lift", 100],
   ];
-
-  test("a tap clicks; a swipe only moves", () => {
-    expect(acts(tapped)).toEqual(["click"]);
-    expect(
-      acts([
-        ["touch", 0],
-        ["move", 50],
-        ["lift", 400],
-      ]),
-    ).toEqual([]);
-  });
-
-  test("a hold presses, and the lift lets go however far the finger went after", () => {
-    // The hold's own gesture ends a few points into the move: only the lift lets go.
-    expect(
-      acts([
-        ["touch", 0],
-        ["hold", 320],
-        ["move", 400],
-        ["lift", 900],
-      ]),
-    ).toEqual(["press", "release"]);
-  });
-
-  test("tap, then touch again soon and move: pressed from the move to the lift", () => {
-    const again = 100 + TAP_DRAG_MS - 50;
-    const run: [DragEvent, number][] = [...tapped, ["touch", again], ["move", again + 60], ["lift", 900]];
-    expect(acts(run)).toEqual(["click", "press", "release"]);
-  });
-
-  test("tap, then a second tap soon is a double click, never a press left down", () => {
-    expect(acts([...tapped, ["touch", 200], ["tap", 280], ["lift", 280]])).toEqual(["click", "click"]);
-  });
 
   test("a touch long after a tap that moves only moves the cursor", () => {
     const late = 101 + TAP_DRAG_MS;
@@ -472,32 +430,8 @@ describe("typing straight onto the screen", () => {
 describe("the agent's own pointer on its screen", () => {
   const desk = DEFAULT_DESKTOP;
   const view = (camera: { x: number; y: number }, s: number) => ({ s, ...camera, ...desk });
-  // The picture draws desktop pixel p at (p - camera) × s: the arrow's tip must land on the same spot.
-  const drawn = (p: { x: number; y: number }, camera: { x: number; y: number }, s: number) => ({
-    x: (p.x - camera.x) * s,
-    y: (p.y - camera.y) * s,
-  });
   // The agent's computer says its points on a screen of its own size (here twice the desktop's pixels).
   const said = (x: number, y: number) => pointerShare({ x: x * 2, y: y * 2, width: 2560, height: 1800, act: "move" });
-
-  test("watching the whole screen, upright and sideways, each corner is the picture's corner", () => {
-    for (const box of [PHONE, { width: 932, height: 430 }]) {
-      const s = fitScale(box, desk);
-      const camera = boundCamera(0, 0, s, box, desk);
-      for (const p of [
-        { x: 0, y: 0 },
-        { x: 1280, y: 0 },
-        { x: 0, y: 900 },
-        { x: 1280, y: 900 },
-        { x: 640, y: 450 },
-      ]) {
-        const at = pointerInView(said(p.x, p.y), view(camera, s));
-        const want = drawn(p, camera, s);
-        expect(at.x).toBeCloseTo(want.x, 6);
-        expect(at.y).toBeCloseTo(want.y, 6);
-      }
-    }
-  });
 
   test("after a pinch the arrow stays on the point under the fingers, and its size never changes", () => {
     const before = boundCamera(0, 0, fitScale(PHONE, desk), PHONE, desk);
@@ -507,17 +441,6 @@ describe("the agent's own pointer on its screen", () => {
     const at = pointerInView(said(pixel.x, pixel.y), view(after, 2));
     expect(at.x).toBeCloseTo(focal.x, 6);
     expect(at.y).toBeCloseTo(focal.y, 6);
-  });
-
-  test("panned to the desktop's far corner, its far corner is the box's; a point out of view lands outside the box", () => {
-    const s = 2;
-    const camera = boundCamera(9999, 9999, s, PHONE, desk);
-    const corner = pointerInView(said(1280, 900), view(camera, s));
-    expect(corner.x).toBeCloseTo(PHONE.width, 6);
-    expect(corner.y).toBeCloseTo(PHONE.height, 6);
-    const gone = pointerInView(said(0, 0), view(camera, s));
-    expect(gone.x).toBeLessThan(0);
-    expect(gone.y).toBeLessThan(0);
   });
 
   test("the card's view of the screen is pinned at its top left, scaled to fit", () => {
@@ -532,20 +455,34 @@ describe("the agent's own pointer on its screen", () => {
   const card = watchView({ width: 336, height: 336 * (900 / 1280) }, desk);
   const p = { x: 640, y: 450, width: 1280, height: 900, n: 1, at: 10_000 };
 
-  test("a click rings once, a double click twice, typing leaves only the face; past 0.74 of the box the name turns", () => {
+  test("a click rings once, a double click twice, typing shows a caret, a scroll its way; the bubble turns where the right edge is near", () => {
     expect(pointerStep({ ...p, act: "click" }, card, 10_000)).toEqual({
       to: { x: 0.5, y: 0.5 },
       presses: 1,
-      quiet: false,
+      held: false,
+      mark: null,
+      turn: 0,
+      words: "click",
       flip: false,
       lift: false,
       rest: false,
     });
     expect(pointerStep({ ...p, act: "double" }, card, 10_000)?.presses).toBe(2);
-    expect(pointerStep({ ...p, act: "move" }, card, 10_000)?.presses).toBe(0);
-    expect(pointerStep({ ...p, act: "type" }, card, 10_000)).toMatchObject({ presses: 0, quiet: true });
-    expect(pointerStep({ ...p, x: 1000, act: "move" }, card, 10_000)?.flip).toBe(true);
-    expect(pointerStep({ ...p, x: 900, act: "move" }, card, 10_000)?.flip).toBe(false);
+    expect(pointerStep({ ...p, act: "move" }, card, 10_000)).toMatchObject({ presses: 0, words: null });
+    expect(pointerStep({ ...p, act: "type" }, card, 10_000)).toMatchObject({
+      presses: 0,
+      mark: "caret",
+      words: "type",
+    });
+    expect(pointerStep({ ...p, act: "scroll-up" }, card, 10_000)).toMatchObject({ mark: "scroll", turn: 180 });
+    expect(pointerStep({ ...p, act: "drag" }, card, 10_000)).toMatchObject({ held: true, words: "drag" });
+    // A verification's point alone is a plain one: its look shows only while the attempt solves.
+    expect(pointerStep({ ...p, act: "solve" }, card, 10_000)).toMatchObject({ mark: null, words: null });
+    // Shown later, a click is placed at rest: no ring.
+    expect(pointerStep({ ...p, act: "click" }, card, 20_000)).toMatchObject({ presses: 0, rest: true });
+    // The card is 336 wide: the widest bubble needs 152 to the tip's right.
+    expect(pointerStep({ ...p, x: 800, act: "move" }, card, 10_000)?.flip).toBe(true);
+    expect(pointerStep({ ...p, x: 600, act: "move" }, card, 10_000)?.flip).toBe(false);
   });
 
   test("zoomed in and panned, the name turns where the tip lands near the box's right edge, not by the desktop", () => {
@@ -586,35 +523,6 @@ describe("the agent's own pointer on its screen", () => {
     expect(pointerStep(tip, zoomed, 10_000)?.lift).toBe(true);
     // Unzoomed, the same point is the card's middle: the name stays below.
     expect(pointerStep(tip, card, 10_000)?.lift).toBe(false);
-  });
-
-  test("a gesture over before the view showed it is placed at rest where it went, never replayed", () => {
-    expect(pointerStep({ ...p, act: "click" }, card, 10_000 + 4000)).toMatchObject({ presses: 1, rest: false });
-    const placed = { to: { x: 0.5, y: 0.5 }, presses: 0, quiet: false, flip: false, lift: false, rest: true };
-    expect(pointerStep({ ...p, act: "click" }, card, 10_000 + 4001)).toEqual(placed);
-    expect(pointerStep({ ...p, act: "double" }, card, 10_000 + 60_000)).toEqual(placed);
-    // The server's copy of the last one, sent as the view opened (`at` 0): at rest at once.
-    expect(pointerStep({ ...p, act: "click", at: 0 }, card, 10_000)).toEqual(placed);
-    // Typing then, only its face still.
-    expect(pointerStep({ ...p, act: "type", at: 0 }, card, 10_000)).toMatchObject({ quiet: true, rest: true });
-  });
-
-  test("its fade ends at the resting look, and the help request's peek of the page draws it too", async () => {
-    const read = (file: string) => Bun.file(new URL(`../../src/features/${file}`, import.meta.url)).text();
-    const pointer = await read("computer/AgentPointer.tsx");
-    expect(pointer).toContain("withTiming(CURSOR_REST_OPACITY");
-    expect(pointer).not.toContain("withTiming(0, { duration: FADE_MS })");
-    const peek = (await read("browser/HandoffCard.tsx")).split("function ScreenPeek")[1] ?? "";
-    expect(peek).toMatch(/<FrameView[^>]*cursor=\{/);
-  });
-
-  test("a desktop's last pointer, said as its stream opens and before its picture shows, is heard and then drawn", async () => {
-    const pointer = await Bun.file(new URL("../../src/features/computer/AgentPointer.tsx", import.meta.url)).text();
-    // The hook listens whatever the view shows; the view only decides whether it is drawn.
-    const hook = pointer.split("function useDesktopPointer")[1]?.split("\n}\n")[0] ?? "";
-    expect(hook).toContain("connection.onUserEvent");
-    expect(hook).not.toContain("enabled");
-    expect(pointer).toContain("pointer={enabled ? pointer : null}");
   });
 
   test("a resting pointer said before its box was laid out turns and lifts its name once the box has its size", async () => {

@@ -1,4 +1,4 @@
-import { and, asc, count, type Database, desc, eq, gte, lt, or, type SQL, schema, sql } from "@agenteschat/db";
+import { and, asc, count, type Database, desc, eq, gte, lt, type SQL, schema, sql } from "@agenteschat/db";
 import { confidentialThreadSql } from "./confidential";
 import { decodeCursor, encodeCursor } from "./cursor";
 import { ValidationError } from "./errors";
@@ -105,10 +105,10 @@ const jobsIn = (q: JobFilters, now: Date) =>
     q.status ? eq(outbox.status, q.status) : undefined,
     q.runId ? jobsOfRun(q.runId) : undefined,
     q.stuck
-      ? or(
-          and(eq(outbox.status, "pending"), lt(outbox.nextAttemptAt, new Date(now.getTime() - OPERATOR_JOB_STUCK_MS))),
-          and(eq(outbox.status, "processing"), lt(outbox.lockedUntil, now)),
-        )
+      ? // Literal states, never parameters: a prepared statement's plan for any values can then still read the open jobs
+        // alone (`outbox_open_created_idx`); with parameters it walks every job from the newest.
+        sql`((${outbox.status} = 'pending' and ${lt(outbox.nextAttemptAt, new Date(now.getTime() - OPERATOR_JOB_STUCK_MS))})
+          or (${outbox.status} = 'processing' and ${lt(outbox.lockedUntil, now)}))`
       : undefined,
     q.from ? gte(outbox.createdAt, q.from) : undefined,
     q.to ? lt(outbox.createdAt, q.to) : undefined,
@@ -245,7 +245,7 @@ export const spentOf = <T extends { costNanoUsd: number }>({ costNanoUsd, ...spe
   costUsd: Math.round(costNanoUsd / 1e3) / 1e6,
 });
 
-export const OPERATOR_USAGE_GROUPS = ["agent", "day", "hour", "model", "provider", "payer"] as const;
+export const OPERATOR_USAGE_GROUPS = ["agent", "day", "hour", "model", "provider", "payer", "purpose"] as const;
 type UsageGroup = (typeof OPERATOR_USAGE_GROUPS)[number];
 
 /** How far back usage is read when no start is given, and the longest stretch one read covers. */
@@ -261,6 +261,8 @@ const GROUPS: Record<UsageGroup, SQL<string | null>> = {
   model: sql`${usageRecords.model}`,
   provider: sql`${usageRecords.provider}`,
   payer: sql`${usageRecords.billedTo}`,
+  // A platform judgment records its kind here (`follow_through`, `router`…), so a day of Jev splits by what it was for.
+  purpose: sql`${usageRecords.requestedModel}`,
 };
 const TOKENS = sql`sum(${usageRecords.inputTokens} + ${usageRecords.outputTokens}
   + ${usageRecords.cacheReadTokens} + ${usageRecords.cacheWriteTokens})`;

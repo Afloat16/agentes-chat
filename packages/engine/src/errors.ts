@@ -63,6 +63,15 @@ export class ValidationError extends Error {
   }
 }
 
+/**
+ * What applying an agent's card was refused with. A refusal of its values with no code of its own gets one: the
+ * person filled nothing in there, so "check what you filled in" would send them nowhere.
+ */
+export const cardRefusal = (error: unknown) =>
+  error instanceof ValidationError && error.code === "invalid_request"
+    ? new ValidationError(error.message, "card.not_applicable", error.params)
+    : error;
+
 /** Too many of something for now (HTTP 429). */
 export class TooManyError extends Error {
   constructor(
@@ -145,6 +154,18 @@ export function isUniqueViolation(error: unknown): boolean {
   return false;
 }
 
+/** Postgres `foreign_key_violation`, as the driver raises it or wrapped by Drizzle (`cause`). */
+export function isForeignKeyViolation(error: unknown): boolean {
+  for (let e: unknown = error, depth = 0; e && typeof e === "object" && depth < 3; depth++) {
+    if ((e as { code?: unknown }).code === "23503") return true;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/** A lock waited past `lock_timeout` (SQLSTATE 55P03), with postgres.js and PGlite. */
+export const isLockTimeout = (error: unknown) => codedError(error)?.code === "55P03";
+
 /** The first error in `error`'s cause chain with a string `code` (the driver's, under Drizzle's wrapper), or null. */
 function codedError(error: unknown): { code: string; message?: string } | null {
   let e: unknown = error;
@@ -172,6 +193,20 @@ export const codedErrorMessage = (error: unknown): string | null => {
   const e = codedError(error);
   return e ? e.message || e.code : null;
 };
+
+/**
+ * What a failed call says of itself: under Drizzle's "Failed query: <SQL> params: <values>" wrapper, the database's own
+ * words and SQLSTATE (the SQL tells nobody why it failed, and the values are anyone's data); any other error's message
+ * as it is.
+ */
+export function failureWords(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (!message.startsWith("Failed query:")) return message;
+  const coded = codedError(error);
+  return coded
+    ? `The database refused it (SQLSTATE ${coded.code}): ${coded.message || "no detail"}`
+    : "The database query failed";
+}
 
 const DOMAIN_ERRORS = new Set([
   "ForbiddenError",

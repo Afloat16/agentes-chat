@@ -11,7 +11,8 @@ import { STORAGE_KEYS, storage } from "./storage";
  */
 export type MenuEntry =
   | { kind: "item"; id: string; label: string; icon?: IconName; danger?: boolean; disabled?: boolean; run: () => void }
-  | { kind: "header"; label: string }
+  /** `plain`: a line about what the menu is of, under its name, as it is written. */
+  | { kind: "header"; label: string; plain?: boolean }
   | { kind: "separator" }
   | {
       kind: "reactions";
@@ -81,11 +82,13 @@ export function toSystem(entries: MenuEntry[]): { items: SystemItem[]; runs: Map
 
 /**
  * Where the system's menu keeps its place: typing (spelling, paste) and, in the browser, links, images, video and
- * code (open in a new tab, copy the address, save the image).
+ * code (open in a new tab, copy the address, save the image). Not inside something whose own menu is its whole point
+ * (`data-own-menu`: a call's tile, whose face is a picture and whose camera is a video).
  */
 export function keepsSystemMenu(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   if (inTextField(target)) return true;
+  if (target.closest("[data-own-menu]")) return false;
   return !inDesktopApp() && Boolean(target.closest("a[href], img, video, pre, code"));
 }
 
@@ -199,25 +202,50 @@ export function contextMenuHandler(build: (e: MouseEvent) => MenuEntry[]) {
   };
 }
 
-/** Copies `text` and says so (the toast's words come from the caller). */
-export async function copyText(text: string, done: () => void) {
+/** On HTTP the async clipboard is missing. Supply only this click's text, without disturbing the selection. */
+function copyDuringClick(text: string) {
+  let wrote = false;
+  const onCopy = (event: ClipboardEvent) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!event.clipboardData) return;
+    event.clipboardData.setData("text/plain", text);
+    wrote = true;
+  };
+  document.addEventListener("copy", onCopy, true);
   try {
-    await navigator.clipboard?.writeText(text);
-    done();
-  } catch {
-    // Clipboard refused: nothing copied, nothing said.
+    return document.execCommand?.("copy") && wrote;
+  } finally {
+    document.removeEventListener("copy", onCopy, true);
   }
+}
+
+/** Only confirm after the browser actually accepted the text. */
+export async function copyText(text: string, done: () => void, failed?: () => void) {
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+    else if (!copyDuringClick(text)) return failed?.();
+  } catch {
+    return failed?.();
+  }
+  done();
 }
 
 /** A picture as PNG (what the clipboard takes everywhere). */
 export async function asPng(blob: Blob): Promise<Blob> {
   if (blob.type === "image/png") return blob;
   const bitmap = await createImageBitmap(blob);
-  const canvas = document.createElement("canvas");
-  canvas.width = bitmap.width;
-  canvas.height = bitmap.height;
-  canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+  const png = drawnPng(bitmap, bitmap.width, bitmap.height);
   bitmap.close();
+  return png;
+}
+
+/** A picture already decoded, on screen or not, as PNG in its own size. */
+export function drawnPng(picture: CanvasImageSource, w: number, h: number): Promise<Blob> {
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext("2d")?.drawImage(picture, 0, 0, w, h);
   return new Promise((resolve, reject) =>
     canvas.toBlob((png) => (png ? resolve(png) : reject(new Error("png"))), "image/png"),
   );

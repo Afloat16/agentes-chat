@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   foreignKey,
   index,
@@ -25,8 +26,8 @@ import { organizations } from "./tenancy";
  * neither a bucket (S3_*) nor a folder on disk (FILES_DIR). Keys start with
  * `orgs/{org_id}/` or `org-logos/{org_id}/` (the row carries that org and is
  * deleted with it) or `avatars/{user_id}/` (a person's photo, shown in every
- * org they are in, so org_id is null). Content is base64 (artifacts are
- * small; big files belong in a bucket).
+ * org they are in, so org_id is null). Content is base64; an object written
+ * in parts (ADR 0328) has none here, only how many `blob_parts` hold it.
  */
 export const blobs = pgTable(
   "blobs",
@@ -34,11 +35,31 @@ export const blobs = pgTable(
     key: text().primaryKey(),
     orgId: uuid().references(() => organizations.id, { onDelete: "cascade" }),
     contentType: text().notNull(),
+    /** Of `content`: 0 for an object written in parts, whose rows say their own. */
+    size: integer().notNull(),
+    content: text().notNull(),
+    /** Written in parts: how many rows of `blob_parts` are its bytes, in order. */
+    parts: integer(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index().on(t.orgId)],
+);
+
+/**
+ * The parts of an object in Postgres storage, base64 like `blobs`: there while its upload is under way, before the
+ * `blobs` row that makes them a file. Number 0, empty, holds the upload open and says its content type.
+ */
+export const blobParts = pgTable(
+  "blob_parts",
+  {
+    key: text().notNull(),
+    number: integer().notNull(),
+    orgId: uuid().references(() => organizations.id, { onDelete: "cascade" }),
     size: integer().notNull(),
     content: text().notNull(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index().on(t.orgId)],
+  (t) => [primaryKey({ columns: [t.key, t.number] }), index().on(t.orgId)],
 );
 
 /**
@@ -161,6 +182,9 @@ export const auditLog = pgTable(
     index().on(t.orgId, t.createdAt),
     index().on(t.orgId, t.id),
     index().on(t.orgId, t.actorType, t.actorId, t.id),
+    // A run's rows of one action (`othersPersonalTools`, whenever a run's steps are opened): the org's indexes read
+    // every row of the workspace for it. Built concurrently: every tool call is a row here.
+    index("audit_log_run_action_idx").on(t.runId, t.action).where(sql`${t.runId} is not null`).concurrently(),
   ],
 );
 
@@ -282,6 +306,10 @@ export const artifacts = pgTable(
     index().on(t.channelId),
     index().on(t.folderId),
     uniqueIndex().on(t.conversationChannelId),
+    // Recent files per conversation (`useRecentFiles` in channel and DM sidebars).
+    index("artifacts_org_channel_recent_idx")
+      .on(t.orgId, t.channelId, t.updatedAt)
+      .where(sql`${t.deletedAt} is null and ${t.inDrive} = true`),
   ],
 );
 
@@ -301,7 +329,8 @@ export const artifactVersions = pgTable(
     storageConfigId: uuid(),
     blobKey: text().notNull(),
     contentType: text().notNull(),
-    size: integer().notNull(),
+    size: bigint({ mode: "number" }).notNull(),
+    /** Empty for a file uploaded in parts until `file.hash` read it (ADR 0328). */
     sha256: text().notNull(),
     /** `file` versions: the original file name (`report.pdf`). */
     fileName: text(),
@@ -351,7 +380,7 @@ export const artifactUploads = pgTable(
     targetArtifactId: uuid(),
     /** `pending`, `storing` (bytes arrived, being saved), `done` or `failed`. */
     status: text().notNull().default("pending"),
-    maxBytes: integer().notNull(),
+    maxBytes: bigint({ mode: "number" }).notNull(),
     artifactId: uuid(),
     version: integer(),
     error: text(),
@@ -363,6 +392,56 @@ export const artifactUploads = pgTable(
     index().on(t.orgId, t.createdAt),
     foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade"),
   ],
+);
+
+/** What a file uploaded in parts becomes once it is whole. */
+export interface FileUploadTarget {
+  title?: string | null;
+  channelId?: string | null;
+  threadId?: string | null;
+  folderId?: string | null;
+  note?: string | null;
+  /** A new version of this file instead of a new file. */
+  artifactId?: string | null;
+}
+
+/**
+ * A file on its way in parts (ADR 0328), from a person's app (`user_id`) or an agent's computer (`artifact_upload_id`):
+ * its size is taken from the workspace's storage from the start. The parts themselves are the store's to list. A done
+ * row stays until it expires, so an app that lost the answer asks again and gets the same file.
+ */
+export const fileUploads = pgTable(
+  "file_uploads",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => Bun.randomUUIDv7()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text().references(() => users.id, { onDelete: "set null" }),
+    artifactUploadId: uuid().references(() => artifactUploads.id, { onDelete: "set null" }),
+    /** The file it becomes, or gets a new version of: named before its bytes, whose key holds it. */
+    artifactId: uuid().notNull(),
+    name: text().notNull(),
+    contentType: text(),
+    size: bigint({ mode: "number" }).notNull(),
+    partSize: integer().notNull(),
+    target: jsonb().$type<FileUploadTarget>().notNull(),
+    /** Where the bytes go (null: this server's storage), under which key, and the store's own id for the upload. */
+    storageConfigId: uuid(),
+    blobKey: text().notNull(),
+    storeUploadId: text().notNull(),
+    /** `open`: parts still coming; `stored`: the store has it whole; `done`: it is a file. */
+    status: text().$type<"open" | "stored" | "done">().notNull().default("open"),
+    /** Being finished since then, by one request at a time; null, or old: nobody is. */
+    finishingAt: timestamp({ withTimezone: true }),
+    /** The version it made, once done. */
+    version: integer(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index().on(t.orgId, t.status), index().on(t.expiresAt), index().on(t.artifactUploadId)],
 );
 
 /**
@@ -450,4 +529,55 @@ export const blockStates = pgTable(
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.artifactId, t.version] }), index().on(t.orgId)],
+);
+
+/** One revocable address per file. Legacy root and folder rows are invalid, including during a rolling deploy. */
+export const drivePublicLinks = pgTable(
+  "drive_public_links",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    artifactId: uuid().references(() => artifacts.id, { onDelete: "cascade" }),
+    folderId: uuid().references(() => driveFolders.id, { onDelete: "cascade" }),
+    createdBy: text()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text().notNull().unique(),
+    /** NULL only when the publisher explicitly chose access until revoked. */
+    expiresAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex().on(t.orgId, t.artifactId),
+    uniqueIndex().on(t.orgId, t.folderId),
+    uniqueIndex("drive_public_links_root").on(t.orgId).where(sql`${t.artifactId} is null and ${t.folderId} is null`),
+    index().on(t.expiresAt),
+  ],
+);
+
+/** The saved file version behind a public link. Its opaque item id is independent of the workspace ids. */
+export const drivePublicItems = pgTable(
+  "drive_public_items",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    linkId: uuid()
+      .notNull()
+      .references(() => drivePublicLinks.id, { onDelete: "cascade" }),
+    artifactId: uuid()
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    version: integer().notNull(),
+    title: text().notNull(),
+    path: text().array().notNull(),
+  },
+  (t) => [uniqueIndex().on(t.linkId, t.artifactId), index().on(t.orgId, t.artifactId)],
 );

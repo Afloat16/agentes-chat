@@ -1,3 +1,4 @@
+import { pointIn, scrollerOf } from "@agenteschat/ui";
 import {
   type CSSProperties,
   type DragEvent as ReactDragEvent,
@@ -30,8 +31,9 @@ import {
 
 export interface GridItem {
   id: string;
-  w: 1 | 2;
-  h: 1 | 2;
+  /** Its span: columns and rows of the grid. */
+  w: number;
+  h: number;
 }
 
 /** A card moved: `index` counts the grid's cards without it, as on screen; `order` is every id after the move. */
@@ -44,7 +46,7 @@ export interface GridMove {
 
 export type GridEntry<T> =
   | { kind: "item"; item: T; state?: "hidden" | "landing" | "picked" }
-  | { kind: "spot"; key: string; w: 1 | 2; h: 1 | 2; style: CSSProperties };
+  | { kind: "spot"; key: string; w: number; h: number; style: CSSProperties };
 
 interface GridWords<T> {
   picked: (item: T) => string;
@@ -109,8 +111,6 @@ const frame = (run: () => void) =>
 const cancelFrame = (id: number) =>
   typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(id) : window.clearTimeout(id);
 
-const inside = (r: DOMRect, x: number, y: number) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-
 /** Where an element sits in the layout, without the slide it may be in the middle of. */
 function restRect(el: Element): DOMRect {
   const r = el.getBoundingClientRect();
@@ -130,15 +130,6 @@ function placed(ids: readonly string[], id: string, index: number) {
   const rest = ids.filter((x) => x !== id);
   rest.splice(Math.max(0, Math.min(index, rest.length)), 0, id);
   return rest;
-}
-
-/** The element that scrolls the page under the grid (the work area, else the document). */
-function scrollerOf(el: HTMLElement | null): HTMLElement | null {
-  for (let p = el?.parentElement; p; p = p.parentElement) {
-    const o = getComputedStyle(p).overflowY;
-    if ((o === "auto" || o === "scroll") && p.scrollHeight > p.clientHeight) return p;
-  }
-  return (document.scrollingElement as HTMLElement | null) ?? null;
 }
 
 interface Press {
@@ -365,13 +356,13 @@ function createEngine<T extends GridItem>(ctx: EngineContext<T>) {
     const el = ctx.root.current;
     if (!g || !el) return;
     const spot = el.querySelector<HTMLElement>("[data-spot]");
-    if (spot && inside(restRect(spot), g.x, g.y)) {
+    if (spot && pointIn(restRect(spot), g.x, g.y)) {
       g.over = null;
       return;
     }
     const others = g.base.filter((id) => id !== g.id);
     const cells = slots();
-    const under = cells.find((s) => inside(restRect(s), g.x, g.y));
+    const under = cells.find((s) => pointIn(restRect(s), g.x, g.y));
     let index: number;
     let over: string | null = null;
     if (under) {
@@ -851,5 +842,3 @@ export function useGridDrag<T extends GridItem>(options: GridDragOptions<T>) {
     }),
   };
 }
-
-export type GridDrag<T extends GridItem> = ReturnType<typeof useGridDrag<T>>;

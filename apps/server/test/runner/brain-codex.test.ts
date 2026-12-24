@@ -5,15 +5,18 @@ import path from "node:path";
 import { type CodexSandbox, type MachineRequest, parseBrainEvent } from "@agenteschat/adapters";
 import {
   CODEX_CHAT_CONFIG,
+  CODEX_CHAT_NOTE,
   CODEX_CHAT_OFF,
+  CODEX_LIVE_SEARCH,
   type CodexBrainEvent,
   CodexEventMapper,
   CodexThreads,
   chatFolder,
+  codexAttempt,
   codexBridgeOverrides,
   codexChatBreach,
   codexContextOverride,
-  codexEffort,
+  codexInstructions,
   codexProfileOf,
   codexRulesNear,
   codexThreadKey,
@@ -98,6 +101,8 @@ test("command line: first turn with instructions, resume by id without them, opt
   expect(first).toContain(`developer_instructions=${JSON.stringify('Be "brief".\nUse tools.')}`);
   expect(first).toContain(`features.code_mode.direct_only_tool_namespaces=["mcp__${CODEX_MCP_SERVER}"]`);
   expect(first.slice(-5)).toEqual(["-m", "gpt-5.5", "-o", "/r/last.txt", "-"]);
+  // Else Codex exits, and the answer leaves, only once its analytics requests were answered.
+  expect(first[first.indexOf("analytics.enabled=false") - 1]).toBe("-c");
   expect(first).not.toContain("resume");
   expect(first).not.toContain("--full-auto");
 
@@ -227,6 +232,7 @@ test("Windows: a plan or work turn runs only inside the sandbox chosen there, by
       },
       {
         threads: new CodexThreads(path.join(dir, "threads.json")),
+        usage: new CodexThreads(path.join(dir, "usage.json")),
         workDir: path.join(dir, "turn"),
         emit: (e) => events.push(e),
         signal: new AbortController().signal,
@@ -334,6 +340,15 @@ test("reasoning: its summary is a note (masked), the server keeps it; an empty o
 });
 
 test("turn end: failed turns, usage limits, a stream error with a bad exit, last.txt as the fallback answer", () => {
+  const marks: string[] = [];
+  const timed = new CodexEventMapper({ cwd: "/w", mark: (mark) => marks.push(mark) });
+  timed.event({ type: "thread.started", thread_id: "t" });
+  timed.event({ type: "item.completed", item: { type: "error", message: "a warning before the model" } });
+  timed.event({ type: "turn.started" });
+  expect(marks).toEqual(["initMs", "sentMs"]);
+  timed.event({ type: "item.completed", item: { type: "agent_message", text: "oi" } });
+  expect(marks).toEqual(["initMs", "sentMs", "firstTokenMs"]);
+
   const failed = new CodexEventMapper();
   failed.line('{"type":"turn.failed","error":{"message":"model overloaded"}}');
   expect(failed.finish({ exitCode: 1, sessionId: SESSION })).toEqual([
@@ -492,6 +507,52 @@ test.skipIf(!posix)(
 );
 
 test.skipIf(!posix)(
+  "resume asked but no thread stored: the new thread reads the whole conversation (promptFresh), said with session_fresh",
+  async () => {
+    const root = tempDir("brain-codex-");
+    dirs.push(root);
+    const fake = path.join(root, "fake");
+    const ws = path.join(root, "ws");
+    const home = path.join(root, "home");
+    for (const d of [fake, ws, home]) mkdirSync(d, { recursive: true });
+    const bin = fakeCodex(fake);
+    const folder = await agentWorkspace(ws, AGENT);
+    const ctx = { folder, exec: true, runnerHome: home, codexVersion: () => "codex-cli 0.163.0", bin };
+    const req = {
+      runId: RUN,
+      kind: "codex" as const,
+      session: { id: SESSION, resume: true },
+      system: "You are Dev.",
+      prompt: "New messages since your last reply:\n\nUser: and now?",
+      promptFresh: "The conversation so far:\n\nUser: build it\n\nYou: built\n\nNow answer this:\n\nand now?",
+      mcp: { token: "tok" },
+      agent: AGENT,
+    };
+    const signal = new AbortController().signal;
+    process.env.FAKE_DIR = fake;
+    try {
+      const events: CodexBrainEvent[] = [];
+      await handleCodexBrainTurn(ctx, req, { signal, emit: (e) => events.push(e) });
+      expect(readFileSync(path.join(fake, "prompt-0"), "utf8")).toBe(req.promptFresh);
+      expect(events[0]).toEqual({ type: "session_fresh" });
+      expect(parseBrainEvent(events[0])).toEqual({ type: "session_fresh" });
+      // The thread is stored now: the next turn resumes it with only what is new.
+      events.length = 0;
+      await handleCodexBrainTurn(
+        ctx,
+        { ...req, runId: RUN.replace(/1$/, "2") },
+        { signal, emit: (e) => events.push(e) },
+      );
+      expect(readFileSync(path.join(fake, "prompt-1"), "utf8")).toBe(req.prompt);
+      expect(events.some((e) => e.type === "session_fresh")).toBe(false);
+    } finally {
+      delete process.env.FAKE_DIR;
+    }
+  },
+  15_000,
+);
+
+test.skipIf(!posix)(
   "runs any Codex version, refuses a missing one without starting it; bad requests fail",
   async () => {
     const root = tempDir("brain-codex-");
@@ -506,6 +567,7 @@ test.skipIf(!posix)(
     const events: CodexBrainEvent[] = [];
     const opts = {
       threads: new CodexThreads(path.join(root, "threads.json")),
+      usage: new CodexThreads(path.join(root, "usage.json")),
       workDir: path.join(root, "turn"),
       emit: (e: CodexBrainEvent) => events.push(e),
       signal: new AbortController().signal,
@@ -550,18 +612,12 @@ test.skipIf(!posix)(
 
 const ACCOUNT = "0193ffff-0000-7000-8000-000000000002";
 
-test("effort: model_reasoning_effort, with xhigh and max as high; nothing for an unknown level", () => {
-  expect(["low", "medium", "high", "xhigh", "max"].map((e) => codexEffort(e as never))).toEqual([
-    "low",
-    "medium",
-    "high",
-    "high",
-    "high",
-  ]);
+test("effort: model_reasoning_effort as sent, xhigh and max too; nothing for an unknown level", () => {
   const args = (effort?: string) =>
     codexTurnArgs({ cwd: "/w", lastFile: "/l.txt", runId: RUN, model: "gpt-5.5", effort: effort as never });
   const max = args("max");
-  expect(max[max.indexOf('model_reasoning_effort="high"') - 1]).toBe("-c");
+  expect(max[max.indexOf('model_reasoning_effort="max"') - 1]).toBe("-c");
+  expect(args("xhigh")).toContain('model_reasoning_effort="xhigh"');
   expect(args("low")).toContain('model_reasoning_effort="low"');
   expect(args("turbo").some((a) => a.startsWith("model_reasoning_effort"))).toBe(false);
   expect(args().some((a) => a.startsWith("model_reasoning_effort"))).toBe(false);
@@ -635,6 +691,7 @@ async function fastTurn(
     },
     {
       threads: new CodexThreads(path.join(root, "threads.json")),
+      usage: new CodexThreads(path.join(root, "usage.json")),
       workDir: path.join(root, "turn"),
       emit: (e) => events.push(e),
       signal: new AbortController().signal,
@@ -751,6 +808,23 @@ test("a not-logged-in Codex is not_logged_in (the server marks the account signe
   ]);
 });
 
+test("ChatGPT refusing the sign-in as Codex looks up its workspace is not_logged_in; that lookup's other failures aren't", () => {
+  const ends = (message: string) => {
+    const m = new CodexEventMapper({ cwd: "/w" });
+    m.event({ type: "turn.failed", error: { message } });
+    return m.finish({ exitCode: 1, sessionId: SESSION });
+  };
+  const refused = "workspace routing discovery unauthorized (401)";
+  expect(ends(refused)).toEqual([{ type: "error", code: "not_logged_in", message: refused, retryable: true }]);
+  for (const other of [
+    "workspace routing discovery failed",
+    "workspace routing discovery timed out",
+    "selected workspace missing from routing discovery",
+  ]) {
+    expect(ends(other)).toEqual([{ type: "error", code: "codex_failed", message: other }]);
+  }
+});
+
 test.skipIf(!posix)(
   "an account turn runs with CODEX_HOME at the account's folder and keeps its own thread; a missing one fails",
   async () => {
@@ -801,7 +875,7 @@ test.skipIf(!posix)(
     expect(readFileSync(path.join(fake, "home"), "utf8")).toBe(accountDir);
     // Its sandbox holds the turn, so the agent's containers service isn't named to it (ADR 0169).
     expect(readFileSync(path.join(fake, "containers"), "utf8")).toBe("");
-    expect(readFileSync(path.join(fake, "args"), "utf8").split("\n")).toContain('model_reasoning_effort="high"');
+    expect(readFileSync(path.join(fake, "args"), "utf8").split("\n")).toContain('model_reasoning_effort="xhigh"');
     // The thread is this account's: the machine's own sign-in won't resume it.
     const threads = new CodexThreads(codexThreadsFile(home));
     expect(threads.get(codexThreadKey(SESSION, ACCOUNT))).toBe(THREAD);
@@ -851,19 +925,38 @@ test.skipIf(!posix)(
       // Never the computer's own codex: the fake answers whatever the runner finds on the PATH.
       codex: { runnerHome: home, runs: new Map(), spawn: ((_, args, options) => spawn(bin, args, options)) as Spawn },
     };
+    // The runner looks for a Codex on the PATH before it starts one: a computer without it (CI) finds this.
+    const PATH = process.env.PATH;
+    const onPath = path.join(root, "path");
+    mkdirSync(onPath);
+    writeFileSync(path.join(onPath, "codex"), "#!/bin/sh\necho codex-cli 0.163.0\n", { mode: 0o755 });
+    process.env.PATH = `${onPath}:${PATH}`;
     process.env.FAKE_DIR = fake;
     try {
       const reply = (await handleRequest(ctx, req, { signal: new AbortController().signal, output: () => {} })) as {
         final: CodexBrainEvent;
       };
-      expect(reply.final.type === "error" ? reply.final.code : "done").not.toBe("not_found");
+      expect(reply.final.type === "error" ? reply.final.code : "done").toBe("done");
       expect(existsSync(path.join(folder, path.basename(folder)))).toBe(false);
+      // Timed as a Claude Code turn is: `codex exec` is never a process already open.
+      const ms = expect.any(Number);
+      expect(reply.final).toMatchObject({
+        timings: { warm: false, cold: "exec", initMs: ms, sentMs: ms, firstTokenMs: ms, firstEventMs: ms },
+      });
     } finally {
       delete process.env.FAKE_DIR;
+      process.env.PATH = PATH;
     }
   },
   15_000,
 );
+
+test("a turn tried again keeps no mark of the attempt before, but stays cold on the process that one opened", () => {
+  const refused = { warm: false, initMs: 2500, sentMs: 2510, firstTokenMs: 2600 };
+  expect(codexAttempt(refused, true)).toEqual({ warm: false, initMs: 2500 });
+  expect(codexAttempt(refused, false, "exec")).toEqual({ warm: false, cold: "exec" });
+  expect(codexAttempt({ warm: true, sentMs: 5 }, true)).toEqual({ warm: true });
+});
 
 test("a chat turn (protocol 41): no user config nor rules, every feature that adds a tool off, read-only, no roots", () => {
   const args = codexTurnArgs({
@@ -903,6 +996,17 @@ test("a chat turn (protocol 41): no user config nor rules, every feature that ad
   expect(args).toContain(`mcp_servers.${CODEX_MCP_SERVER}.required=true`);
 });
 
+test("a chat turn with run_code is told Codex's read-only sandbox is no limit of the agent's; one without isn't", () => {
+  const tools = "read_file run_code web_search";
+  expect(codexInstructions("You are Ada.", true, tools)).toBe(`You are Ada.\n\n${CODEX_CHAT_NOTE}`);
+  expect(codexInstructions("", true, tools)).toBe(CODEX_CHAT_NOTE);
+  expect(CODEX_CHAT_NOTE).toContain("run_code");
+  // Run code or the computer's Commands off: the turn really runs no commands. A work turn never carries the note.
+  expect(codexInstructions("You are Ada.", true, "read_file web_search")).toBe("You are Ada.");
+  expect(codexInstructions("You are Ada.", true)).toBe("You are Ada.");
+  expect(codexInstructions("You are Ada.", false, tools)).toBe("You are Ada.");
+});
+
 test("a chat turn offers our bridge's tools outside code mode, whose host stays off", () => {
   const args = codexTurnArgs({ cwd: "/c", lastFile: "/l.txt", runId: RUN, mcp: {}, chat: true });
   const overrides = args.flatMap((a, i) => (args[i - 1] === "-c" ? [a] : []));
@@ -917,6 +1021,22 @@ test("a chat turn has no sub-agents: the catalog's collaboration tools are off",
   const work = codexTurnArgs({ cwd: "/c", lastFile: "/l.txt", runId: RUN, mcp: {} });
   expect(overrides(chat)).toContain("agents.enabled=false");
   expect(overrides(work)).not.toContain("agents.enabled=false");
+});
+
+test("a plan or work turn searches the web with Codex's own live search, a chat turn never; each search is on the trail", () => {
+  const overrides = (args: string[]) => args.flatMap((a, i) => (args[i - 1] === "-c" ? [a] : []));
+  for (const profile of ["work", "plan"] as const) {
+    const turn = codexTurnArgs({ cwd: "/c", lastFile: "/l.txt", runId: RUN, mcp: {}, profile });
+    expect(overrides(turn)).toContain(CODEX_LIVE_SEARCH);
+  }
+  const chat = overrides(codexTurnArgs({ cwd: "/c", lastFile: "/l.txt", runId: RUN, mcp: {}, chat: true }));
+  expect(chat).toContain('web_search="disabled"');
+  expect(chat).not.toContain(CODEX_LIVE_SEARCH);
+  // Named as Claude Code's, so the run counts it as outside content (ADR 0117) and the trail shows it.
+  const m = new CodexEventMapper({ cwd: "/c" });
+  expect(m.event({ type: "item.completed", item: { id: "w1", type: "web_search", query: "preço do voo" } })).toEqual([
+    { type: "tool_call", id: "w1", name: "WebSearch", input: { query: "preço do voo" }, executed: { content: "" } },
+  ]);
 });
 
 test("a chat turn's kill: anything but the model's words or our bridge's calls", () => {
@@ -1018,4 +1138,72 @@ test.skipIf(!posix)(
     }
   },
   15_000,
+);
+
+/** A `codex exec` whose `turn.completed` usage is the thread's total, as on a resumed thread: one total per start. */
+function cumulativeCodex(dir: string, totals: [number, number, number][]) {
+  const bin = path.join(dir, "codex");
+  const usage = (t: [number, number, number]) =>
+    JSON.stringify({
+      type: "turn.completed",
+      usage: { input_tokens: t[0], cached_input_tokens: t[1], output_tokens: t[2], reasoning_output_tokens: 0 },
+    });
+  writeFileSync(
+    bin,
+    [
+      "#!/bin/sh",
+      `n=$(ls "${dir}" | grep -c "^start-")`,
+      `touch "${dir}/start-$n"`,
+      "cat > /dev/null",
+      `echo '${JSON.stringify({ type: "thread.started", thread_id: THREAD })}'`,
+      `echo '${JSON.stringify({ type: "item.completed", item: { id: "m", type: "agent_message", text: "pong" } })}'`,
+      'case "$n" in',
+      ...totals.map((t, i) => `  ${i}) echo '${usage(t)}';;`),
+      "esac",
+    ].join("\n"),
+  );
+  chmodSync(bin, 0o755);
+  return bin;
+}
+
+test.skipIf(!posix)(
+  "exec on a resumed thread records each turn's own usage, across a runner restart; lower totals start over",
+  async () => {
+    const root = tempDir("brain-codex-usage-");
+    dirs.push(root);
+    const bin = cumulativeCodex(root, [
+      [1000, 800, 50],
+      [2500, 2000, 120],
+      [4200, 3500, 200],
+      [6000, 5100, 260],
+      [300, 0, 10],
+    ]);
+    const store = () => ({
+      threads: new CodexThreads(path.join(root, "threads.json")),
+      usage: new CodexThreads(path.join(root, "usage.json")),
+    });
+    let stores = store();
+    const turn = async () => {
+      const events: CodexBrainEvent[] = [];
+      await runCodexTurn(
+        { runId: RUN, sessionId: SESSION, cwd: root, system: "", prompt: "hi", mcp: { token: "t" }, chat: true },
+        {
+          ...stores,
+          workDir: path.join(root, "turn"),
+          emit: (e) => events.push(e),
+          signal: new AbortController().signal,
+          bin,
+          codexVersion: () => "codex-cli 0.170.0",
+        },
+      );
+      expect(events.at(-1)).toMatchObject({ type: "done", text: "pong" });
+      return events.find((e) => e.type === "usage");
+    };
+    expect(await turn()).toEqual({ type: "usage", input: 1000, output: 50, source: "plan", cacheRead: 800 });
+    expect(await turn()).toEqual({ type: "usage", input: 1500, output: 70, source: "plan", cacheRead: 1200 });
+    expect(await turn()).toEqual({ type: "usage", input: 1700, output: 80, source: "plan", cacheRead: 1500 });
+    stores = store();
+    expect(await turn()).toEqual({ type: "usage", input: 1800, output: 60, source: "plan", cacheRead: 1600 });
+    expect(await turn()).toEqual({ type: "usage", input: 300, output: 10, source: "plan" });
+  },
 );

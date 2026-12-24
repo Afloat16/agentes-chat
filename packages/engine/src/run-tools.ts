@@ -2,22 +2,24 @@ import { PERMISSION_TOOL, type PubSub } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, inArray, isNull, type SQL, schema, sql } from "@agenteschat/db";
 import { linkRunActions, publishMessageActions } from "./agent-actions";
 import { announceAgentStatus, followWork } from "./agent-status";
-import { openApprovalCard, publishApproval, supersedeApprovals } from "./approvals";
-import { runAuthorityById } from "./authority";
+import { PLAN_ANSWER_TOOL } from "./ai-accounts/reply";
+import { openApprovalCard, publishApproval, replacedApprovals, supersedeApprovals } from "./approvals";
+import { authorityOfRun } from "./authority";
 import type { BrainTool, ToolResult } from "./brains/types";
 import { readableChannelIds } from "./channels";
 import { codeSessionContext } from "./code-sessions";
 import { type CodeSuggestion, codeSuggestionOf } from "./code-suggestions";
 import { isConfidential, threadIsConfidential } from "./confidential";
-import { announceConsultationChange, consultationCardThread, consultationOrigin } from "./consultations";
-import { getChannelCached } from "./context";
+import { announceConsultationChange, asksThroughAsker, cardOrigin } from "./consultations";
+import { APPROVAL_PAUSE_NEXT, getChannelCached } from "./context";
 import { NotFoundError } from "./errors";
 import { type MemoryUpdate, publishChannelEvent, publishMessageCreated, takeStepWords } from "./events";
 import { type PendingFeedbackOffer, pendingFeedbackOfferOf } from "./feedback-offers";
+import type { ContactOffer } from "./feedback-tools";
 import { pgSafeStringify } from "./format";
 import type { Judge } from "./judge";
 import { queueLiveActivityRun } from "./live-activity-queue";
-import { insertMessage, type Message, messageView } from "./messages";
+import { insertMessage, type Message, messageView, workRequest } from "./messages";
 import { notifyMissionApproval } from "./mission-tools";
 import { notifyQuestion } from "./notification-producers";
 import {
@@ -32,18 +34,21 @@ import {
 } from "./questions";
 import { PASS_TOOL } from "./reply-policy";
 import { routineBriefOf } from "./routine-brief";
-import { heldHereIds } from "./run-inbox";
+import { BOUNDARY_IN_FLIGHT, heldHereIds } from "./run-inbox";
 import { type RunRow, runColumns } from "./run-state";
 import type { BridgeIdentity } from "./run-tool-tokens";
 import { type AgentRun, replyThreadOf } from "./runs";
 import { isSayNow, type SaidNow } from "./say-now";
 import { publishSecret, type SecretRequestRow, secretLabelOf, secretRequestView, syncSecretMessage } from "./secrets";
+import type { SurfaceViewRef } from "./surfaces/views";
 import { artifactToolDetail, promptAnswer, promptPoll, toolCode, toolCommand, toolDetail } from "./tool-detail";
 import { directoryRole, HARNESS_PREFIX, ON_DEMAND_USE, resolveDirectoryTool } from "./tools/directory";
-import { type Approval, type InvokeResult, isSensitive, type ToolGateway } from "./tools/gateway";
+import { type Approval, type InvokeResult, isSensitive, TASK_CANT_ASK, type ToolGateway } from "./tools/gateway";
 import { WIDGET_UP_FRONT_MAX, widgetUpFront, withWhy } from "./tools/run-policy";
 import type { ToolContext, ToolDefinition, ToolOutput } from "./tools/types";
+import { WEB_READ_TOOLS } from "./web-tools";
 import { withWikiLinks } from "./wiki-links";
+import { lockWorkPlace } from "./work-thread";
 
 const { agentRuns, agents, agentWorks, approvals, agentQuestions, secretRequests, machineTasks, messages } = schema;
 
@@ -125,6 +130,8 @@ export interface ToolSideEffects {
   reacted?: boolean;
   /** It sent a GIF or its sticker (`send_gif`, `send_sticker`, ADR 0091): an empty final reply posts nothing. */
   mediaSent?: boolean;
+  /** What `post_message` posted at its own conversation's top level: its reply, so saying it again posts nothing. */
+  repliedHere?: string;
   /** A mission `report` card was posted: it is the answer, an empty final reply posts nothing. */
   reported?: boolean;
   /** Nobody called it by name and it called `pass` (reply-policy.ts): the run ends without a message. */
@@ -137,15 +144,48 @@ export interface ToolSideEffects {
   browser?: BrowserTrailStep[];
   /** Its desktop calls since the last post (`meta.desktop`, ADR 0062), the same shape: the app an open started. */
   desktop?: BrowserTrailStep[];
+  /** Its phone calls since the last post (`meta.phone`, ADR 0215 §18), the same shape: the phone each one reached. */
+  phone?: BrowserTrailStep[];
   /** Tasks the right hand handed to an agent (`create_issue`), shown as chips on its reply (`meta.tasks`). */
   tasks?: HandedTask[];
+  /** Routine runs it started (`run_routine_now`): each one's card on its reply (`meta.routineRuns`). */
+  routineRuns?: StartedRoutineRun[];
+  /** Widgets it made (`create_widget`, ADR 0324 §6): each one drawn on its reply for whoever sees its board. */
+  widgets?: MadeWidget[];
   /** A report it offered about the app (`offer_feedback`, ADR 0160 §12), for its next reply (`meta.feedbackOffer`). */
   feedbackOffer?: PendingFeedbackOffer;
+  /** A Contact us button for its next reply (`offer_contact_us`, `meta.contactOffer`). */
+  contactOffer?: ContactOffer;
   /** A call refused for a switch off on its computer (`ToolOffError`): its reply's one-click card (`meta.toolOff`). */
   toolOff?: { machineId: string; tool: string };
   /** The line it told them on the way (`say_now`, ADR 0207): never its reply, which it still owes. */
   saidNow?: SaidNow[];
+  /** Views it sent a link to on the outside chat (`send_view_link`): the reply's buttons in the app (`meta.views`). */
+  views?: SurfaceViewRef[];
 }
+
+/**
+ * A routine run an agent started from a conversation (`run_routine_now`): the routine works in its own room (ADR 0053
+ * §4), so its card under the reply is all the conversation sees of it until it reports.
+ */
+export interface StartedRoutineRun {
+  routineId: string;
+  runId: string;
+}
+
+/**
+ * A widget an agent made in a conversation, as its reply carries it (`meta.widgets`): its ids, read again by the apps,
+ * and the size it was made at, so the reply holds its room while the widget loads.
+ */
+export interface MadeWidget {
+  id: string;
+  dashboardId: string;
+  w?: number;
+  h?: number;
+}
+
+/** The most widgets one reply draws. */
+export const REPLY_WIDGETS_MAX = 4;
 
 /** A task handed on, as a reply's chip reads it: the task, its agent and its conversation's root (the thread). */
 export interface HandedTask {
@@ -166,28 +206,37 @@ export interface BrowserTrailStep {
   detail?: string;
   at: string;
   failed?: true;
+  /** An open its browser ran, so the site was asked already: not one refused, or waiting for an approval. */
+  opened?: true;
   /** It ran in a shared browser profile (ADR 0110): its id and its name then (a renamed one still reads). */
   profileId?: string;
   profileName?: string;
+  /** A phone's call: the phone it reached (its result's `data.phoneId`, ADR 0215 §18). */
+  phoneId?: string;
 }
 
-/** The most browser steps one message keeps (the latest ones); as many desktop steps. */
+/** The most browser steps one message keeps (the latest ones); as many desktop steps, and phone steps. */
 export const BROWSER_TRAIL_MAX = 200;
 
 /** The screens whose calls a message keeps as a trail, by their tools' prefix. */
-type TrailScreen = "browser" | "desktop";
+type TrailScreen = "browser" | "desktop" | "phone";
 
-/** A plan's result carries its steps (`browserTrail`, `desktopTrail`): the plan call itself isn't one. */
-const TRAIL_DATA: Record<TrailScreen, { data: string; plan: string }> = {
+/**
+ * A plan's result carries its steps (`browserTrail`, `desktopTrail`): the plan call itself isn't one. The phone tools
+ * have no plan: each call is one step.
+ */
+const TRAIL_DATA = {
   browser: { data: "browserTrail", plan: "browser_do" },
   desktop: { data: "desktopTrail", plan: "desktop_do" },
-};
+  phone: { data: null, plan: null },
+} as const satisfies Record<TrailScreen, { data: string | null; plan: string | null }>;
 
 /** A computer brain's call carries the bridge's prefix (`mcp__agentes__browser_open`); the screen whose trail it joins. */
 const screenTool = (name: string): { tool: string; screen: TrailScreen } | null => {
   const tool = name.replace(HARNESS_PREFIX, "");
   if (tool.startsWith("browser_")) return { tool, screen: "browser" };
   if (tool.startsWith("desktop_")) return { tool, screen: "desktop" };
+  if (tool.startsWith("phone_")) return { tool, screen: "phone" };
   return null;
 };
 
@@ -195,14 +244,15 @@ const withTrail = (list: BrowserTrailStep[] | undefined, more: BrowserTrailStep[
   [...(list ?? []), ...more].slice(-BROWSER_TRAIL_MAX);
 
 /**
- * Adds a browser or desktop call to `t`'s trail of that screen; any other tool
- * leaves it as it is. A plan (`browser_do`, `desktop_do`) isn't one step: its
- * steps come in its result (`absorbToolData`), each as the tool it stands for.
+ * Adds a browser, desktop or phone call to `t`'s trail of that screen; any
+ * other tool leaves it as it is. A plan (`browser_do`, `desktop_do`) isn't one
+ * step: its steps come in its result (`absorbToolData`), each as the tool it
+ * stands for. `failed` null: it hasn't run (it waits for a person).
  */
 export function absorbBrowserCall(
   t: ToolSideEffects,
   call: { name: string; input: unknown },
-  failed: boolean,
+  failed: boolean | null,
   at = new Date(),
 ) {
   const found = screenTool(call.name);
@@ -211,7 +261,13 @@ export function absorbBrowserCall(
   const { tool, screen } = found;
   const detail = toolDetail(tool, call.input as Record<string, unknown> | undefined);
   t[screen] = withTrail(t[screen], [
-    { tool, ...(detail ? { detail } : {}), at: at.toISOString(), ...(failed ? { failed: true as const } : {}) },
+    {
+      tool,
+      ...(detail ? { detail } : {}),
+      at: at.toISOString(),
+      ...(failed ? { failed: true as const } : {}),
+      ...(tool === "browser_open" && failed === false ? { opened: true as const } : {}),
+    },
   ]);
 }
 
@@ -224,21 +280,58 @@ export type ArtifactLink = {
   id: string;
   version: number;
   title: string;
+  /** Only on the pending reply: an attached choice card already asks the person (ADR 0124). */
+  waitsForChoice?: true;
+  /** Only on the pending reply: an attached vote waits for people's picks. */
+  waitsForVotes?: true;
   /** A picture's size (`pictureSize`): its card's box before it loads. */
   width?: number;
   height?: number;
+  /** A phone's recording or screenshot (ADR 0215 §6): in a code session it opens as one of the session's tabs. */
+  capture?: ArtifactCapture;
 };
 
-/** Adds files to the reply's cards: one per file, its newest version in the first one's place. */
-function withArtifacts(list: ArtifactLink[] | undefined, more: ArtifactLink[]): ArtifactLink[] {
+/**
+ * Which phone took a recording or screenshot (ADR 0215 §6), on its file's link: the device tools set it, and the
+ * reply's `meta.artifacts` keeps it as it is. `device`: the phone's name; `seconds`: a recording's length.
+ */
+export type ArtifactCapture = { kind: "video" | "screenshot"; phoneId: string; device: string; seconds?: number };
+
+/**
+ * Most files one reply carries as cards. A run that saves more (a hundred uploads, a batch of pictures) leaves the rest
+ * in the Drive, and the call's result says so (`filesLeftOff`): a message with a hundred tiles is unreadable and heavy.
+ */
+export const REPLY_FILES_MAX = 10;
+
+/** Adds files to the reply's cards: one per file, its newest version in the first one's place, up to `REPLY_FILES_MAX`. */
+export function withArtifacts(list: ArtifactLink[] | undefined, more: ArtifactLink[]): ArtifactLink[] {
   const out = [...(list ?? [])];
   for (const a of more) {
     const i = out.findIndex((x) => x.id === a.id);
-    if (i < 0) out.push(a);
-    else if (a.version >= (out[i] as ArtifactLink).version) out[i] = a;
+    if (i < 0) {
+      if (out.length < REPLY_FILES_MAX) out.push(a);
+    } else if (a.version >= (out[i] as ArtifactLink).version) out[i] = a;
   }
   return out;
 }
+
+/** The files a tool's result puts on the reply: `data.artifact`, and several at once in `data.artifacts` (ADR 0197). */
+function linksOf(data: Record<string, unknown>): ArtifactLink[] {
+  const one = data.artifact as ArtifactLink | undefined;
+  const several = Array.isArray(data.artifacts) ? (data.artifacts as ArtifactLink[]) : [];
+  return one ? [one, ...several] : several;
+}
+
+/** How many of the files a call returned found no room on the reply (`REPLY_FILES_MAX`), once absorbed into `t`. */
+export function filesLeftOff(t: ToolSideEffects, data: Record<string, unknown> | undefined): number {
+  if (!data) return 0;
+  const on = new Set((t.artifacts ?? []).map((a) => a.id));
+  return new Set(linksOf(data).flatMap((a) => (on.has(a.id) ? [] : [a.id]))).size;
+}
+
+/** The line a call's result gets when some of its files found no room on the reply. */
+export const filesLeftOffNote = (count: number) =>
+  `${count === 1 ? "1 file is" : `${count} files are`} saved in the Drive but not attached to your reply: it already carries ${REPLY_FILES_MAX}. Say where they are (their folder) instead of attaching more.`;
 
 /**
  * Moves what a tool returned (`output.data`) onto `t`. Returns the memory
@@ -246,11 +339,9 @@ function withArtifacts(list: ArtifactLink[] | undefined, more: ArtifactLink[]): 
  */
 export function absorbToolData(t: ToolSideEffects, data: Record<string, unknown> | undefined): MemoryUpdate | null {
   if (!data) return null;
-  const artifact = data.artifact as ArtifactLink | undefined;
-  if (artifact) t.artifacts = withArtifacts(t.artifacts, [artifact]);
   // Several files from one call (pictures made in a conversation, ADR 0197): each a card on the reply.
-  const several = Array.isArray(data.artifacts) ? (data.artifacts as ArtifactLink[]) : [];
-  if (several.length > 0) t.artifacts = withArtifacts(t.artifacts, several);
+  const links = linksOf(data);
+  if (links.length > 0) t.artifacts = withArtifacts(t.artifacts, links);
   const link = data.missionLink as { missionId: string; threadId: string } | undefined;
   if (link?.missionId && link.threadId) t.missionLink = link;
   // A code session it suggested (ADR 0215 §11): the newest one rides on the reply.
@@ -258,8 +349,11 @@ export function absorbToolData(t: ToolSideEffects, data: Record<string, unknown>
   if (suggestion) t.codeSuggestion = suggestion;
   if (data.reacted) t.reacted = true;
   if (data.mediaSent) t.mediaSent = true;
+  if (typeof data.repliedHere === "string") t.repliedHere = data.repliedHere.trim();
   if (data.reported) t.reported = true;
-  const passed = data.passed as { reason?: unknown } | undefined;
+  // Only the `pass` tool's `{ reason }` (reply-policy.ts) ends the run without a message: a phone flow's `passed` says
+  // whether its test did, and never swallows the reply.
+  const passed = typeof data.passed === "object" ? (data.passed as { reason?: unknown } | null) : undefined;
   if (passed) t.passed = { reason: typeof passed.reason === "string" ? passed.reason : "" };
   if (typeof data.repo === "string") t.repo = data.repo;
   if (typeof data.deniedRepo === "string") t.deniedRepo = data.deniedRepo;
@@ -268,7 +362,7 @@ export function absorbToolData(t: ToolSideEffects, data: Record<string, unknown>
     const list = data[TRAIL_DATA[screen].data];
     if (!Array.isArray(list)) continue;
     const steps = list.flatMap((s): BrowserTrailStep[] => {
-      const step = s as { tool?: unknown; detail?: unknown; failed?: unknown };
+      const step = s as { tool?: unknown; detail?: unknown; failed?: unknown; opened?: unknown };
       if (typeof step.tool !== "string" || !step.tool.startsWith(`${screen}_`)) return [];
       return [
         {
@@ -276,6 +370,7 @@ export function absorbToolData(t: ToolSideEffects, data: Record<string, unknown>
           ...(typeof step.detail === "string" ? { detail: step.detail } : {}),
           at,
           ...(step.failed === true ? { failed: true as const } : {}),
+          ...(step.opened === true ? { opened: true as const } : {}),
         },
       ];
     });
@@ -290,14 +385,36 @@ export function absorbToolData(t: ToolSideEffects, data: Record<string, unknown>
       step.profileName = profile.name;
     }
   }
+  // The call reached a phone (ADR 0215 §18): its step, absorbed just before, says which. A step that already says
+  // one keeps it: a simulator's start or stop names its phone too, but adds no step of its own.
+  const reached = t.phone?.at(-1);
+  if (typeof data.phoneId === "string" && reached && !reached.phoneId) reached.phoneId = data.phoneId;
   const task = data.handedTask as HandedTask | undefined;
   if (task && typeof task.issueId === "string" && typeof task.rootId === "string")
     t.tasks = [...(t.tasks ?? []).filter((x) => x.issueId !== task.issueId), task];
+  const started = data.routineRun as Partial<StartedRoutineRun> | undefined;
+  if (typeof started?.routineId === "string" && typeof started.runId === "string") {
+    const ref = { routineId: started.routineId, runId: started.runId };
+    t.routineRuns = [...(t.routineRuns ?? []).filter((r) => r.runId !== ref.runId), ref];
+  }
+  const made = data.madeWidget as Partial<MadeWidget> | undefined;
+  if (typeof made?.id === "string" && typeof made.dashboardId === "string") {
+    const ref: MadeWidget = {
+      id: made.id,
+      dashboardId: made.dashboardId,
+      ...(typeof made.w === "number" && typeof made.h === "number" ? { w: made.w, h: made.h } : {}),
+    };
+    t.widgets = [...(t.widgets ?? []).filter((w) => w.id !== ref.id), ref].slice(-REPLY_WIDGETS_MAX);
+  }
   const offer = pendingFeedbackOfferOf(data.feedbackOffer);
   if (offer) t.feedbackOffer = offer;
+  const contact = data.contactOffer as Partial<ContactOffer> | undefined;
+  if (typeof contact?.forUserId === "string") t.contactOffer = { forUserId: contact.forUserId };
   const off = data.toolOff as { machineId?: unknown; tool?: unknown } | undefined;
   if (off && typeof off.machineId === "string" && typeof off.tool === "string")
     t.toolOff = { machineId: off.machineId, tool: off.tool };
+  const view = data.appView as SurfaceViewRef | undefined;
+  if (view && typeof view.kind === "string" && typeof view.id === "string") t.views = withView(t.views ?? [], view);
   const said = data.saidNow as { text?: unknown; messageId?: unknown } | undefined;
   if (said && typeof said.text === "string" && typeof said.messageId === "string")
     t.saidNow = [...(t.saidNow ?? []), { text: said.text, messageId: said.messageId }];
@@ -305,6 +422,10 @@ export function absorbToolData(t: ToolSideEffects, data: Record<string, unknown>
   if (update) t.memoryUpdates = [...(t.memoryUpdates ?? []), update];
   return update ?? null;
 }
+
+/** One button per page, where it was first asked for, as the outside chat's delivery keeps them (`viewLinksOf`). */
+const withView = (list: SurfaceViewRef[], view: SurfaceViewRef) =>
+  list.some((v) => v.kind === view.kind && v.id === view.id) ? list : [...list, view];
 
 /** Adds side effects gathered elsewhere (the bridge's) onto `t`. */
 export function mergeToolEffects(t: ToolSideEffects, e: ToolSideEffects | null | undefined) {
@@ -315,16 +436,22 @@ export function mergeToolEffects(t: ToolSideEffects, e: ToolSideEffects | null |
   if (e.codeSuggestion) t.codeSuggestion = e.codeSuggestion;
   if (e.reacted) t.reacted = true;
   if (e.mediaSent) t.mediaSent = true;
+  if (e.repliedHere) t.repliedHere = e.repliedHere;
   if (e.reported) t.reported = true;
   if (e.passed) t.passed = e.passed;
   if (e.repo) t.repo = e.repo;
   if (e.deniedRepo) t.deniedRepo = e.deniedRepo;
   if (e.browser?.length) t.browser = withTrail(t.browser, e.browser);
   if (e.desktop?.length) t.desktop = withTrail(t.desktop, e.desktop);
+  if (e.phone?.length) t.phone = withTrail(t.phone, e.phone);
   if (e.tasks?.length) t.tasks = [...(t.tasks ?? []), ...e.tasks];
+  if (e.routineRuns?.length) t.routineRuns = [...(t.routineRuns ?? []), ...e.routineRuns];
+  if (e.widgets?.length) t.widgets = [...(t.widgets ?? []), ...e.widgets].slice(-REPLY_WIDGETS_MAX);
   if (e.feedbackOffer) t.feedbackOffer = e.feedbackOffer;
+  if (e.contactOffer) t.contactOffer = e.contactOffer;
   if (e.toolOff) t.toolOff = e.toolOff;
   if (e.saidNow?.length) t.saidNow = [...(t.saidNow ?? []), ...e.saidNow];
+  if (e.views?.length) t.views = e.views.reduce(withView, t.views ?? []);
 }
 
 const hasEffects = (e: ToolSideEffects) =>
@@ -335,16 +462,22 @@ const hasEffects = (e: ToolSideEffects) =>
       e.codeSuggestion ||
       e.reacted ||
       e.mediaSent ||
+      e.repliedHere ||
       e.reported ||
       e.passed ||
       e.repo ||
       e.deniedRepo ||
       e.browser?.length ||
       e.desktop?.length ||
+      e.phone?.length ||
       e.tasks?.length ||
+      e.routineRuns?.length ||
+      e.widgets?.length ||
       e.feedbackOffer ||
+      e.contactOffer ||
       e.toolOff ||
-      e.saidNow?.length,
+      e.saidNow?.length ||
+      e.views?.length,
   );
 
 /** The transcript key where the bridge leaves a computer-brain turn's side effects for the engine. */
@@ -369,11 +502,24 @@ async function recordBridgeEffects(
   outcome: InvokeResult,
 ) {
   const effects: ToolSideEffects = {};
-  absorbBrowserCall(effects, call, outcome.type === "result" && outcome.output.isError === true);
+  absorbBrowserCall(effects, call, outcome.type === "result" ? outcome.output.isError === true : null);
   const update = outcome.type === "result" ? absorbToolData(effects, outcome.output.data) : null;
   // Its line on the way (`say_now`, ADR 0207) is talk, never counted as work done.
   const executed = outcome.type === "result" && !isSayNow(call.name) ? 1 : 0;
-  if (!hasEffects(effects) && executed === 0) return;
+  if (!hasEffects(effects)) {
+    if (executed === 0) return;
+    // The usual call leaves nothing to merge: counted in place, the transcript (tens of KB) never leaving the database.
+    const calls = sql`${agentRuns.transcript} -> ${BRIDGE_CALLS}::text`;
+    await deps.db
+      .update(agentRuns)
+      .set({
+        transcript: sql`${agentRuns.transcript} || jsonb_build_object(${BRIDGE_CALLS}::text,
+          case when jsonb_typeof(${calls}) = 'number' then (${calls})::int else 0 end + ${executed}::int)`,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(agentRuns.id, run.id), sql`jsonb_typeof(${agentRuns.transcript}) = 'object'`));
+    return;
+  }
   await deps.db.transaction(async (tx) => {
     const [row] = await tx
       .select({ transcript: agentRuns.transcript })
@@ -406,14 +552,21 @@ async function recordBridgeEffects(
  * computer brain's side effects on the row (`bridgeEffects`) while the engine
  * holds that copy, so a save never writes the key from memory: a stale copy
  * would bring files it already took back (the same file twice on the reply) or
- * drop ones kept since. The row's value stays as it is.
+ * drop ones kept since. The row's value stays as it is, as for the messages a
+ * tool boundary handed the turn (`BOUNDARY_IN_FLIGHT`).
  */
 export function storedTranscript(t: object): SQL {
-  const { [BRIDGE_EFFECTS]: _kept, [BRIDGE_CALLS]: _calls, ...rest } = t as Record<string, unknown>;
+  const {
+    [BRIDGE_EFFECTS]: _kept,
+    [BRIDGE_CALLS]: _calls,
+    [BOUNDARY_IN_FLIGHT]: _inFlight,
+    ...rest
+  } = t as Record<string, unknown>;
   return sql`(${pgSafeStringify(rest)}::jsonb || jsonb_strip_nulls(jsonb_build_object(
     ${BRIDGE_EFFECTS}::text, ${agentRuns.transcript} -> ${BRIDGE_EFFECTS}::text,
     ${BRIDGE_CALLS}::text, ${agentRuns.transcript} -> ${BRIDGE_CALLS}::text,
-    ${USAGE_GRANT}::text, ${agentRuns.transcript} -> ${USAGE_GRANT}::text
+    ${USAGE_GRANT}::text, ${agentRuns.transcript} -> ${USAGE_GRANT}::text,
+    ${BOUNDARY_IN_FLIGHT}::text, ${agentRuns.transcript} -> ${BOUNDARY_IN_FLIGHT}::text
   )))`;
 }
 
@@ -466,6 +619,7 @@ type ChipEnd = {
   refusal?: string;
   requestId?: string;
   autoApproved?: { by: string | null; reads: boolean };
+  phoneId?: string;
 };
 
 /** The end's fields that say something. */
@@ -477,11 +631,16 @@ const endFields = (end: ChipEnd) => ({
   ...(end.refusal ? { refusal: end.refusal } : {}),
   ...(end.requestId ? { requestId: end.requestId } : {}),
   ...(end.autoApproved ? { autoApproved: end.autoApproved } : {}),
+  ...(end.phoneId ? { phoneId: end.phoneId } : {}),
 });
 
 /** The Tool Gateway's own refusal of a call (`data.refusal`), for the apps' words under its line. */
 const gatewayRefusal = (output: ToolOutput): Pick<ChipEnd, "refusal"> =>
   output.isError && typeof output.data?.refusal === "string" ? { refusal: output.data.refusal.slice(0, 40) } : {};
+
+/** The phone a call reached (`data.phoneId`, ADR 0215 §18): its line opens that phone's screen in a code session. */
+const reachedPhone = (output: ToolOutput): Pick<ChipEnd, "phoneId"> =>
+  typeof output.data?.phoneId === "string" ? { phoneId: output.data.phoneId } : {};
 
 /**
  * A permission check's end as the chat shows it: refused (the policy's own reason, and its code for the apps'
@@ -546,13 +705,17 @@ export async function invokeWithChip(
   const connector = def?.connectorLabel;
   // A short label for the UI (skill, issue, file); built-in tools only, never connector inputs.
   const builtIn = scope.turnTools !== null && !(connector || def?.connectionId);
-  // The agent's browser and desktop are ours on every brain (a computer brain's open names its site too), and so
-  // is the computer's permission check, which only exists on the bridge: its line says the command it checked.
+  // Taken before anything awaits: of reads started side by side, the first one called carries the words.
+  const words = takeStepWords(where.runId);
+  // The agent's browser, desktop and phones are ours on every brain (a computer brain's open names its site too, its
+  // phone call the phone), and so is the computer's permission check, which only exists on the bridge: its line says
+  // the command it checked. The public web's tools are ours too: a connected app's names carry its own prefix.
   const screen = screenTool(use.name)?.tool;
+  const own = use.name === PERMISSION_TOOL || WEB_READ_TOOLS.has(use.name);
   const prompt = use.name === PERMISSION_TOOL;
   const detail = screen
     ? toolDetail(screen, input)
-    : prompt
+    : own
       ? toolDetail(use.name, input)
       : builtIn
         ? (toolDetail(use.name, input) ??
@@ -562,7 +725,6 @@ export async function invokeWithChip(
   const command = toolCommand(use.name, input);
   // The agent's line follows what it does now (ADR 0084 §10), beside the call, never in its way.
   if (def) void followWork(deps, ctx, def).catch(() => {});
-  const words = takeStepWords(where.runId);
   // What it wrote before staying quiet was never meant for people: shown, it would vanish with the pass. Before its line
   // on the way (`say_now`) it is that line again, which the chat already shows.
   const said = use.name === PASS_TOOL || isSayNow(use.name) ? undefined : words;
@@ -591,8 +753,11 @@ export async function invokeWithChip(
     });
   return scope.tools.invoke(ctx, call).then(
     async (outcome) => {
+      // A managed launch has already gone through the normal action audit, even when it needs a model.
+      const ask = outcome.type === "result" && outcome.output.waitForAnswer;
+      const modelQuestion = ask && ask.kind === "coding" ? ask : null;
       await ended(
-        outcome.type !== "result"
+        outcome.type !== "result" || modelQuestion
           ? { held: true }
           : prompt
             ? promptEnd(outcome.output)
@@ -601,12 +766,14 @@ export async function invokeWithChip(
                 slip: outcome.output.isError === true && codeOf(outcome.output.content) === "tool.invalid_input",
                 ...gatewayRefusal(outcome.output),
                 autoApproved: outcome.autoApproved,
+                ...reachedPhone(outcome.output),
               },
       );
       // An action approved ahead went out (or couldn't): its cards, Aprovações and its routine's page show it.
       if (outcome.type === "result" && outcome.ran && deps.pubsub) {
         await publishApproval({ db: deps.db, pubsub: deps.pubsub }, outcome.ran, "approval.decided").catch(() => {});
       }
+      if (modelQuestion) return { type: "question" as const, why: "", ...modelQuestion };
       return outcome;
     },
     async (error: unknown) => {
@@ -620,19 +787,27 @@ type Located = { ctx: ToolContext; run: RunRow | null };
 
 /**
  * The code session of a conversation, for a tool context (ADR 0215): read only in a session's conversation, the same
- * place the run's own turn got.
+ * place the run's own turn got. `as`: the run or the task behind the call, so its tools know whether it writes there
+ * now (ADR 0215 §15), never claiming the write (only a run starting does).
  */
-const codeSessionOf = async (db: Database, orgId: string, channelId: string, agentId: string) =>
+const codeSessionOf = async (
+  db: Database,
+  orgId: string,
+  channelId: string,
+  agentId: string,
+  as: { runId: string } | { taskId: string },
+) =>
   (await getChannelCached(db, orgId, channelId))?.kind === "code"
-    ? await codeSessionContext(db, orgId, channelId, agentId)
+    ? await codeSessionContext(db, orgId, channelId, agentId, as)
     : null;
 
 /**
  * The tool context of an identity. A run: its row (org and agent must match).
  * A mission task (`taskId`): the task's channel and thread, no run (the
- * gateway records no steps), marked as the task's bridge call.
+ * gateway records no steps), marked as the task's bridge call. `read`: the run's
+ * row, when the token's check just read it.
  */
-async function locate(db: Database, id: BridgeIdentity): Promise<Located> {
+async function locate(db: Database, id: BridgeIdentity, read?: RunRow): Promise<Located> {
   if (id.taskId) {
     const [task] = await db
       .select()
@@ -641,7 +816,7 @@ async function locate(db: Database, id: BridgeIdentity): Promise<Located> {
         and(eq(machineTasks.id, id.taskId), eq(machineTasks.orgId, id.orgId), eq(machineTasks.agentId, id.agentId)),
       );
     if (!task) throw new NotFoundError("Task not found");
-    const codeSession = await codeSessionOf(db, task.orgId, task.channelId, task.agentId);
+    const codeSession = await codeSessionOf(db, task.orgId, task.channelId, task.agentId, { taskId: task.id });
     return {
       run: null,
       ctx: {
@@ -657,12 +832,14 @@ async function locate(db: Database, id: BridgeIdentity): Promise<Located> {
       },
     };
   }
-  const [run] = await db
-    .select(runColumns)
-    .from(agentRuns)
-    .where(and(eq(agentRuns.id, id.runId), eq(agentRuns.orgId, id.orgId), eq(agentRuns.agentId, id.agentId)));
+  const [run] = read
+    ? [read]
+    : await db
+        .select(runColumns)
+        .from(agentRuns)
+        .where(and(eq(agentRuns.id, id.runId), eq(agentRuns.orgId, id.orgId), eq(agentRuns.agentId, id.agentId)));
   if (!run) throw new NotFoundError("Run not found");
-  const codeSession = await codeSessionOf(db, run.orgId, run.channelId, run.agentId);
+  const codeSession = await codeSessionOf(db, run.orgId, run.channelId, run.agentId, { runId: run.id });
   return {
     run,
     ctx: {
@@ -673,9 +850,11 @@ async function locate(db: Database, id: BridgeIdentity): Promise<Located> {
       channelId: run.channelId,
       threadRootId: run.threadRootId,
       triggerMessageId: run.triggerMessageId,
+      readRun: run,
       ...(codeSession ? { codeSession } : {}),
       replyInThread: run.replyInThread,
       ...(id.machineId ? { bridge: { machineId: id.machineId } } : {}),
+      ...(id.askOnly ? { askOnly: true } : {}),
       ...(run.brain ? { thinksWith: run.brain } : {}),
       // Tools on demand (ADR 0043): the same list the run's turns see.
       loadedGroups: loadedGroupsOf(run.state),
@@ -691,20 +870,57 @@ const loadedGroupsOf = (state: unknown): string[] | null => {
 };
 
 /**
+ * What a background task outside a mission (`agentTools`) leaves out of the agent's tools, neither listed nor called:
+ * tools that ask a person, or that work from the run, the message or the thread a call comes from (a task has none of
+ * them, and such a call would fail on an empty id).
+ */
+const TASK_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
+  "ask_user",
+  "ask_choices",
+  "ask_location",
+  "request_secret",
+  "request_permission",
+  "request_folder_access",
+  "schedule_action",
+  "schedule_reminder",
+  "cancel_reminder",
+  "list_reminders",
+  "create_routine",
+  "update_routine",
+  "delete_routine",
+  "run_routine_now",
+  "follow_up",
+  "cancel_follow_up",
+  "start_task",
+  "task_status",
+  "cancel_task",
+  "list_tasks",
+  "post_message",
+  "send_dm",
+  "get_summary",
+  "remember",
+  "save_how_to",
+  "upload_file",
+]);
+
+/**
  * The tools of a bridge identity, as `BrainTool[]`: a run's (the Tool Gateway
  * list with its scopes, mission tools when in a mission thread) or a mission
  * task's (its own gateway). `machineId` marks the context as a bridge call.
  * The run's policy applies as for the model loop (`run-policy.ts`): a tool the
  * run may not use isn't listed, and every call is checked again.
+ * `read`: see `locate`.
  */
-export async function bridgeToolsFor(deps: RunToolsDeps, id: BridgeIdentity): Promise<BrainTool[]> {
+export async function bridgeToolsFor(deps: RunToolsDeps, id: BridgeIdentity, read?: RunRow): Promise<BrainTool[]> {
   if (!deps.tools) return [];
-  const { ctx, run } = await locate(deps.db, id);
+  const { ctx, run } = await locate(deps.db, id, read);
+  const behind = run ? authorityOfRun(deps.db, run) : null;
   // A code session's hidden tools are left out by the gateway itself, for every brain (`ctx.codeSession`).
-  const tools = await deps.tools.list(ctx);
+  const all = await deps.tools.list(ctx, run && behind ? { run, authority: behind } : undefined);
+  const tools = id.agentTools ? all.filter((t) => !TASK_HIDDEN_TOOLS.has(t.name)) : all;
   // Our own tools before the connectors': a cap on the list (`MCP_TOOLS_MAX`) only ever drops connector tools.
   const ordered = [...tools.filter((t) => !t.connectionId), ...tools.filter((t) => t.connectionId)];
-  const authority = run ? await runAuthorityById(deps.db, run.orgId, run.id) : null;
+  const authority = await behind;
   // The line before slow work (ADR 0207) is in hand from the first round, never behind a computer brain's tool search.
   if (!(authority?.kind === "routine" && authority.brief?.widget))
     return ordered.map((t) => (isSayNow(t.name) ? { ...brainToolOf(t), upFront: true } : brainToolOf(t)));
@@ -730,16 +946,20 @@ function codeOf(content: string, data?: Record<string, unknown>) {
  * (`recordBridgeEffects`), and a gated call (approval, `ask_user`,
  * `request_secret`, a mission tool's own wait) suspends the run
  * (`suspendRunForTool`). A mission task's tools are never gated (their waits
- * are the mission's own).
+ * are the mission's own). `read`: see `locate`.
  */
 export async function invokeToolForRun(
   deps: RunToolsDeps,
   id: BridgeIdentity,
   call: { id: string; name: string; input: unknown },
+  read?: RunRow,
 ): Promise<BridgeCallResult> {
   const tools = deps.tools;
   if (!tools) return { result: { content: "No tools are available in this run.", isError: true }, code: "tool.none" };
-  const { ctx, run } = await locate(deps.db, id);
+  if (id.agentTools && TASK_HIDDEN_TOOLS.has(call.name)) {
+    return { result: { content: `Unknown tool ${call.name}`, isError: true }, code: "tool.unknown" };
+  }
+  const { ctx, run } = await locate(deps.db, id, read);
   const input = (
     call.input && typeof call.input === "object" && !Array.isArray(call.input) ? call.input : {}
   ) as Record<string, unknown>;
@@ -772,6 +992,7 @@ export async function invokeToolForRun(
     };
   }
   if (!run) {
+    if (id.taskId) return { result: { content: TASK_CANT_ASK, isError: true }, code: "task.needs_person" };
     return { result: { content: "This call can't wait for a person here.", isError: true }, code: "tool.not_allowed" };
   }
   return suspend(outcome, run);
@@ -805,6 +1026,8 @@ export interface PauseRequests {
     /** The person the agent said it is for; else `impliedAddressee` reads it from the run. */
     requestedForUserId?: string | null;
     why?: string;
+    /** Only the requester may give a location, choose a skill audience or select a coding model. */
+    kind?: "location" | "skill" | "coding";
   }[];
   secretRequestIds: string[];
 }
@@ -895,14 +1118,27 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
   // A question is answered by a reply where it was asked: in a confidential thread (ADR 0190) that is under its
   // root. The message that asked carries the thread's mark, and only then is the thread's row read.
   const confidential = isConfidential(trigger?.meta) && (await threadIsConfidential(tx, run.orgId, run.threadRootId));
-  const home = brief?.deliverTo ?? { channelId: run.channelId, threadId: replyThreadOf({ ...run, confidential }) };
-  // A consulted run asks from the agents' DM, which no person reads: its questions and secret requests go where
-  // the person behind it asked, like its approvals (the gateway already placed those). Only a DM run answers one.
+  // Whoever acquires the run first either moves these exact cards or posts them at the new destination.
+  const place = !brief && !confidential ? await lockWorkPlace(tx, run) : null;
+  const home = brief?.deliverTo ?? {
+    channelId: run.channelId,
+    threadId: place ? place.threadId : replyThreadOf({ ...run, confidential }),
+  };
+  // A consulted run asks from the agents' DM, or a handed task's conversation the person isn't in
+  // (`asksThroughAsker`), which no person reads: its questions and secret requests go where the person behind it
+  // asked, like its approvals (the gateway already placed those).
   const origin =
-    !brief && run.trigger === "dm" && requests.questions.length + requests.secretRequestIds.length > 0
-      ? await consultationOrigin(tx, run.orgId, run.id)
+    !brief &&
+    requests.questions.length + requests.secretRequestIds.length > 0 &&
+    (run.trigger === "dm" || (await asksThroughAsker(tx, run)))
+      ? await cardOrigin(tx, run.orgId, run.id, run.channelId)
       : null;
   const asked = origin ? { channelId: origin.channelId, threadId: origin.threadId } : home;
+  // Several works may ask in the same timeline, out of order. Each card points back to its own request.
+  const request =
+    run.workId && !confidential && !brief && !origin && !home.threadId
+      ? await workRequest(tx, run.orgId, run.channelId, run.workId)
+      : null;
   const card = async (
     to: { channelId: string; threadId: string | null },
     body: string,
@@ -914,7 +1150,11 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
       threadId: to.threadId,
       author: { type: "agent", agentId: run.agentId, runId: run.id, hop: run.hop },
       body,
-      meta: { ...meta, ...extra },
+      meta: {
+        ...meta,
+        ...extra,
+        ...(request && to.channelId === run.channelId && !to.threadId ? { replyTo: request } : {}),
+      },
     });
     // Act with undo (ADR 0037): what the run changed so far rides on its first message (its receipts).
     if ((await linkRunActions(tx, run.orgId, run.id, message.id)) > 0) out.withReceipts.push(message.id);
@@ -956,16 +1196,22 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
 
   // A work's question names no one: it is its asker's, or another person's answer would move it on their access.
   const [work] = run.workId
-    ? await tx.select({ asker: agentWorks.requestedByUserId }).from(agentWorks).where(eq(agentWorks.id, run.workId))
+    ? await tx
+        .select({ asker: agentWorks.requestedByUserId })
+        .from(agentWorks)
+        .where(and(eq(agentWorks.orgId, run.orgId), eq(agentWorks.id, run.workId)))
     : [];
   // Someone who can't read where the card goes could never answer it: it waits on the room instead.
   const reader = async (userId: string | null | undefined) =>
     userId && (await readableChannelIds(tx, run.orgId, userId, [asked.channelId])).size > 0 ? userId : null;
   for (const ask of requests.questions) {
+    // These choices are the requester’s alone, even in a room they left.
     const requestedForUserId =
-      (await reader(ask.requestedForUserId)) ??
-      (await impliedAddressee(tx, run, asked, ask.text)) ??
-      (await reader(work?.asker));
+      ask.kind === "location" || ask.kind === "skill" || ask.kind === "coding"
+        ? (ask.requestedForUserId ?? null)
+        : ((await reader(ask.requestedForUserId)) ??
+          (await impliedAddressee(tx, run, asked, ask.text)) ??
+          (await reader(work?.asker)));
     const [inserted] = await tx
       .insert(agentQuestions)
       .values({
@@ -978,7 +1224,8 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
         threadId: asked.threadId,
         toolUseId: ask.toolUseId,
         text: ask.text,
-        choices: ask.choices,
+        choices: ask.kind === "location" ? null : ask.choices,
+        ...(ask.kind === "location" ? { kind: "location" as const } : {}),
         requestedForUserId,
         expiresAt: new Date(Date.now() + QUESTION_TTL_MS),
       })
@@ -1000,6 +1247,8 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
 
   // What its requests wait for once approved: what it was told already waited here when it started (ADR 0182).
   const afterIds = requests.approvals.length > 0 ? await heldHereIds(tx, run) : [];
+  // The card this run posted in a conversation for a re-ask: the run's later requests there join it.
+  const posted = new Map<string, string>();
   for (const approval of requests.approvals) {
     const meta = {
       ...bodyCode("approval_request", { title: approval.title }),
@@ -1007,36 +1256,47 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
       ...(approval.why ? { why: approval.why } : {}),
       ...(approval.origin ? { origin: approval.origin } : {}),
     };
-    const to =
-      !brief && approval.channelId !== run.channelId
-        ? {
-            channelId: approval.channelId,
-            threadId: await consultationCardThread(tx, run.orgId, run.id, approval.threadRootId),
-          }
-        : home;
-    // Several requests of the agent in one conversation share one card: this one joins it, live.
-    const joined = await openApprovalCard(tx, {
-      orgId: run.orgId,
-      agentId: run.agentId,
-      channelId: to.channelId,
-      threadRootId: approval.threadRootId,
-      runId: run.id,
-      exceptId: approval.id,
-    });
+    const elsewhere = !brief && approval.channelId !== run.channelId;
+    const placed = elsewhere ? await cardOrigin(tx, run.orgId, run.id, run.channelId) : null;
+    const to = elsewhere
+      ? { channelId: approval.channelId, threadId: placed ? placed.threadId : approval.threadRootId }
+      : home;
+    // Several requests of the agent in one conversation share one card: this one joins it, live. One that asks again
+    // for what is still waiting there gets a card of its own instead, at the bottom: the one to decide is the newest,
+    // and the older card says it was replaced by the version below. This run's other requests join that new card.
+    const threadRootId = place && to === home ? place.threadRootId : approval.threadRootId;
+    const conversation = `${to.channelId}:${threadRootId}`;
+    const replaced = await replacedApprovals(tx, approval, { channelId: to.channelId, threadRootId });
+    const joined =
+      (approval.tool === PLAN_ANSWER_TOOL ? undefined : posted.get(conversation)) ??
+      (replaced.length > 0
+        ? null
+        : await openApprovalCard(tx, {
+            orgId: run.orgId,
+            agentId: run.agentId,
+            channelId: to.channelId,
+            threadRootId,
+            runId: run.id,
+            exceptId: approval.id,
+            tool: approval.tool,
+          }));
     if (joined && (await linkRunActions(tx, run.orgId, run.id, joined)) > 0) out.withReceipts.push(joined);
     const messageId = joined ?? (await card(to, `Approval request: ${approval.title}`, meta)).id;
+    if (replaced.length > 0) posted.set(conversation, messageId);
     const [linked] = await tx
       .update(approvals)
       .set({
         messageId,
         afterIds,
+        threadRootId,
         // A routine's approval lives where its card is: decided, announced and listed there.
         ...(brief ? { channelId: home.channelId, threadRootId: home.threadId ?? messageId } : {}),
+        ...(placed?.apart ? { threadRootId: messageId } : {}),
       })
       .where(eq(approvals.id, approval.id))
       .returning();
     out.approvals.push(linked ?? approval);
-    out.superseded.push(...(await supersedeApprovals(tx, linked ?? approval)));
+    out.superseded.push(...(await supersedeApprovals(tx, linked ?? approval, replaced)));
   }
   return out;
 }
@@ -1138,6 +1398,7 @@ export async function suspendRunForTool(
                 choices: gated.choices,
                 requestedForUserId: gated.requestedForUserId,
                 why: gated.why,
+                ...(gated.kind ? { kind: gated.kind } : {}),
               },
             ]
           : [],
@@ -1153,6 +1414,7 @@ export async function suspendRunForTool(
       inTurn: true,
       ...(gated.type === "approval" ? { approvalId: gated.approval.id } : {}),
       ...(questionId ? { questionId, askedAt: Date.now() } : {}),
+      ...(gated.type === "question" && gated.kind === "coding" ? { codingLaunch: gated.launch } : {}),
       ...(gated.type === "secret" ? { secretRequestId: gated.requestId } : {}),
       ...(gated.type === "wait" ? { waitId: gated.id } : {}),
     };
@@ -1204,13 +1466,14 @@ export async function suspendRunForTool(
 
   if (gated.type === "approval") {
     return {
-      content: `Waiting for a person to approve: ${gated.approval.title}. Stop now and end your turn; you'll be resumed with the decision.`,
+      content: `Asked a person to approve: ${gated.approval.title}.${gated.offers ? ` ${gated.offers}` : ""} ${APPROVAL_PAUSE_NEXT}`,
       pause: { kind: "approval", id: gated.approval.id },
     };
   }
   if (gated.type === "secret") {
     return {
-      content: "Waiting for a person to provide the secret. Stop now and end your turn; you'll be resumed.",
+      content:
+        "Waiting for a person to provide the secret: its card shows under your reply. Stop now and end your turn; you'll be resumed.",
       pause: { kind: "input", id: gated.requestId },
     };
   }

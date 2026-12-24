@@ -1,9 +1,10 @@
+import { TRACKER_LIMITS } from "@agenteschat/analytics";
 import { FEEDBACK_INBOX_BYTES } from "@agenteschat/engine";
 import { SKILL_ZIP_BASE64_CHARS } from "@agenteschat/tokens/skills";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";
-import { MULTIPART_PATHS } from "../routes/app/context";
+import { FILE_PART_PATH, MULTIPART_PATHS } from "../routes/app/context";
 import { apiError } from "./errors";
 
 const KIB = 1024;
@@ -22,6 +23,7 @@ export const API_BODY_BYTES = 8 * MIB;
  */
 const OWN_LIMIT = [
   ...MULTIPART_PATHS,
+  FILE_PART_PATH,
   /\/organizations\/[^/]+\/imports$/,
   /\/organizations\/[^/]+\/vault\/import$/,
   /^\/api\/machines\/uploads\//,
@@ -46,6 +48,8 @@ const LIMITS: [RegExp, number][] = [
   [/\/organizations\/[^/]+\/wiki\/import$/, 32 * MIB],
   // Another server's feedback with its pictures as base64 (ADR 0160 §13).
   [/^\/api\/feedback\/inbox$/, FEEDBACK_INBOX_BYTES],
+  // Product analytics' tracker calls (ADR 0274): a view or an event, read before anyone is known.
+  [/^\/api\/app\/t\//, TRACKER_LIMITS.bodyBytes],
 ];
 
 /** The most a request to `path` may send, or null where the route caps it itself. */
@@ -108,9 +112,10 @@ export function uploadRoom(budget = UPLOAD_BUDGET_BYTES, waitMs = UPLOAD_WAIT_MS
 }
 const withUploadRoom = uploadRoom();
 
-/** The bodies `withUploadRoom` counts: files, imports and another server's feedback. */
+/** The bodies `withUploadRoom` counts: files, their parts, imports and another server's feedback. */
 const UPLOADS = [
   ...MULTIPART_PATHS,
+  FILE_PART_PATH,
   /\/organizations\/[^/]+\/imports$/,
   /\/organizations\/[^/]+\/vault\/import$/,
   /\/organizations\/[^/]+\/skills\/import$/,

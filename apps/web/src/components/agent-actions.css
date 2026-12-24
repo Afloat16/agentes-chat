@@ -3,12 +3,16 @@
  * the reply's tools (the card face, its hairline and cut corner), flat icons. Every row wraps whole, the icon on its
  * first line, never cut with "…". Undone rows are struck through and dimmed.
  */
-/* As wide as its words, up to about 60 characters, and never past the column. */
+/* The width of every card in a message (its tools, a request), never past the column. */
 .ag-rc,
 .ag-rcg {
-  width: fit-content;
-  max-width: min(100%, 480px);
+  width: 100%;
+  max-width: var(--msg-card-w);
   box-sizing: border-box;
+}
+/* A card's gap from the words above it, as every card in a message has (the kit's `--msg-card-gap`). */
+.ac-msg.ac-msg .ac-msg__body > :is(.ac-msg__text, .ac-msg-media) ~ .ag-rcs {
+  margin-top: var(--msg-card-gap);
 }
 /* Its own room outside a message: in one, the conversation's rhythm sets it (`.ac-msg .ac-msg__body > *`). */
 :where(:not(.ac-msg__body)) > .ag-rcs {
@@ -20,16 +24,17 @@
   flex-direction: column;
   gap: 6px;
 }
+/* One bubble for all the changes, keeping the same room by the clock as the agent's words. */
+[data-look="bubbles"] .ag-rcs--changes {
+  max-width: var(--bubble-w);
+}
 /* The same room on both sides (its icon's glyph and its action's words 12px in) and the kit's gap after the icon. */
 .ag-rc {
   display: flex;
   align-items: flex-start;
   gap: var(--icon-gap);
   padding: 7px 12px;
-  border-radius: var(--radius-item) var(--radius-item) var(--radius-item) 4px;
-  background: var(--surface-raised);
-  box-shadow: var(--card-shadow);
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 /* The icon sits flat on the card, no tile of its own inside it: its box is its 16px glyph, 12px in from the card's
@@ -79,9 +84,17 @@
   font-weight: 600;
 }
 .ag-rc__by {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--faint);
   overflow-wrap: anywhere;
+}
+/* Undo and "Ask me next time" on a receipt: muted words in its line, ink on hover, as a change line's Undo. */
+.ag-rc__by .ag-rc__act {
+  color: var(--muted);
+  text-decoration: none;
+}
+.ag-rc__by .ag-rc__act:hover {
+  color: var(--ink);
 }
 /* On a screen with no hover, a row's changes listed whole in a popover (the kit's rows), each sentence opening its own
    thing, with a chevron where it does. As wide as its words want, up to what the window leaves. */
@@ -124,7 +137,7 @@ a.ag-rcpop__words:hover {
   text-underline-offset: 2px;
 }
 .ag-rcpop__by {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--faint);
   overflow-wrap: anywhere;
@@ -142,7 +155,7 @@ a.ag-rcpop__words:hover {
   color: var(--agent);
   font: inherit;
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--text-md);
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
@@ -177,10 +190,6 @@ html:not([data-pointer]) .ag-rc__btn:focus-visible {
 
 /* B: several changes */
 .ag-rcg {
-  margin-top: 8px;
-  border-radius: var(--radius-item) var(--radius-item) var(--radius-item) 4px;
-  background: var(--surface-raised);
-  box-shadow: var(--card-shadow);
   overflow: hidden;
 }
 .ag-rcg__hd {
@@ -189,7 +198,7 @@ html:not([data-pointer]) .ag-rc__btn:focus-visible {
   gap: 8px;
   min-height: 40px;
   padding: 4px 12px;
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 .ag-rcg__hd b {
@@ -203,7 +212,7 @@ html:not([data-pointer]) .ag-rc__btn:focus-visible {
   min-height: 38px;
   padding: 3px 12px;
   border-top: 0.5px solid var(--line2);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--ink2);
 }
 .ag-rcg__ic {
@@ -212,7 +221,7 @@ html:not([data-pointer]) .ag-rc__btn:focus-visible {
   color: var(--muted);
 }
 .ag-rcg__it .ag-rc__btn {
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .ag-rcg__it .ag-rc__btn:enabled {
   color: var(--muted);
@@ -226,35 +235,11 @@ html:not([data-pointer]) .ag-rc__btn:focus-visible {
   display: flex;
   margin: 4px 0 -2px;
 }
-/* A hand-off by direct message: the two agents' pair row, across the conversation as any pair row is, from past the
-   row's face. An action goes on its own line under it, so the two stay on the middle. */
-.ag-rc--talk {
+/* A hand-off by direct message: the one talk line, its action ("Add to channel") right under it on the same middle. */
+.reach-talk {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  flex-direction: column;
   align-items: center;
-  gap: 6px;
-  margin-left: calc(-1 * var(--msg-lead));
-}
-/* A line across the conversation stands between turns, as the list's own pair line does: the turn's gap on both sides,
-   of which the body's part gap is one. */
-.ag-rcs .ag-rc--talk {
-  padding-block: calc(var(--msg-turn-gap) - var(--msg-part-gap));
-}
-/* Two lines in a row stack as one group, as the list's quiet lines do: the part gap between them, past the room the
-   one above keeps under it and the stack's 6px. */
-.ag-rcs .ag-rc--talk + .ag-rc--talk {
-  padding-top: 0;
-  margin-top: calc(2 * var(--msg-part-gap) - var(--msg-turn-gap) - 6px);
-}
-.ag-rc--talk > .ag-rc__btn {
-  min-height: 26px;
-  font-size: 13px;
-}
-/* The row's own edge is short of the line's (`.consult-pair`) by a look's side padding: the rest is the same 16px. */
-.ag-rcs .ag-rc--talk > .consult-pair {
-  flex: 1 1 100%;
-  padding-inline: calc(16px - var(--msg-inline));
 }
 
 /*
@@ -313,7 +298,7 @@ html:not([data-pointer]) .ag-fb__more:focus-visible {
 /* The report is the agent's words, as the email carries them: its lines kept, a long word wrapped. */
 .ag-fb__text {
   margin: 0;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 20px;
   color: var(--ink2);
   white-space: pre-wrap;
@@ -321,12 +306,46 @@ html:not([data-pointer]) .ag-fb__more:focus-visible {
 }
 .ag-fb__note {
   margin: 6px 0 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--faint);
 }
 /* Under a sent report's pill, the report takes the pill's own opened box: its "Ask before sending" starts a line. */
 .rq__details > .ag-fb__more {
   align-self: flex-start;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
+}
+
+/* "A Ada trabalha só para João." and the way to João, where the composer goes: an archived thread's note (threads.css). */
+.agent-owner-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 10px 10px 10px 14px;
+  border-radius: 16px;
+  background: var(--sunken);
+  box-shadow: var(--sunken-edge, none);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+/* Words that need more than a row's width beside the button keep the row, and the button goes under them. */
+.agent-owner-note > span {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+/* A phone: the card's one button across it. */
+@media (max-width: 760px) {
+  .agent-owner-note > .ac-btn {
+    flex-basis: 100%;
+  }
+}
+/* A row's way to say no ("Agora não"): beside its other actions, in the sentence's quiet colour. */
+.ag-rc__btn--quiet:enabled {
+  color: var(--muted);
+}
+/* Several actions in a row (Responder esta vez, Deixar sempre, Agora não): on a phone the one that doesn't fit beside
+   the others goes under them, never past the card's edge. */
+.ag-rc > .ac-actline > .ac-acts {
+  flex-wrap: wrap;
 }

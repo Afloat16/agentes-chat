@@ -117,7 +117,7 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       ),
       "git.write": s(
         "Push branches (git push)",
-        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches (delete_branches) and pushing to someone else's branch (request_branch_push) ask for approval first.",
+        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches (delete_branches) and pushing to someone else's branch (request_branch_push) ask for approval first, unless the agent never asks.",
       ),
       "pr.read": s("Read pull requests", "List and read pull requests and their checks."),
       "pr.write": s("Open pull requests", "Open pull requests and comment on them."),
@@ -465,7 +465,7 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       ),
       "git.write": s(
         "Push branches (git push)",
-        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first.",
+        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first, unless the agent never asks.",
       ),
       "pr.write": s("Open merge requests", "Open merge requests from a pushed branch. Merging stays with people."),
     },
@@ -500,7 +500,7 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       ),
       "git.write": s(
         "Push branches (git push)",
-        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first.",
+        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Deleting branches and pushing to someone else's branch ask for approval first, unless the agent never asks.",
       ),
       "pr.write": s("Open pull requests", "Open pull requests from a pushed branch. Merging stays with people."),
     },
@@ -528,7 +528,7 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       ),
       "git.write": s(
         "Push branches (git push)",
-        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Pushing to someone else's branch asks for approval first.",
+        "Push commits to agentes/{agent}/… branches: never to the default branch, no force push, no tags. Pushing to someone else's branch asks for approval first, unless the agent never asks.",
       ),
     },
     tools: {
@@ -578,6 +578,24 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
         askAlways: true,
         title: "Create an invite link to Telegram chat {chat_id}",
       },
+    },
+  },
+  clarity: {
+    id: "clarity",
+    category: "data",
+    label: "Microsoft Clarity",
+    description: "A Clarity project's traffic, engagement and frustration signals for the last 3 days.",
+    serverUrl: "https://www.clarity.ms/export-data/api/v1",
+    auth: ["api_key"],
+    native: true,
+    scopes: {
+      "insights.read": s(
+        "Read the dashboard",
+        "Read the project's figures for the last 1 to 3 days, by browser, device, country, source, campaign or page. Clarity allows 10 reads a day per project.",
+      ),
+    },
+    tools: {
+      live_insights: { scope: "insights.read", ours: true },
     },
   },
 };

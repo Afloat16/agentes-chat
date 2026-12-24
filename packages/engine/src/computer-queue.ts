@@ -11,7 +11,9 @@ import {
   type SQL,
   schema,
   sql,
+  tryXactLock,
 } from "@agenteschat/db";
+import { OWN_SIGN_IN } from "@agenteschat/providers/plans";
 import { managesAgentSql, ownsAgentSql } from "./audience";
 import type { BrainPlan } from "./brains/select";
 import { TtlCache } from "./cache";
@@ -23,7 +25,7 @@ import { enqueue } from "./outbox";
 import { runState } from "./run-state";
 import { RUN_STALE_MS, replyThreadOf } from "./runs";
 
-const { agentRuns, agents, channelMembers, channels, machines, messages } = schema;
+const { agentRuns, agents, channelMembers, channels, machines, messages, outbox } = schema;
 
 /**
  * The line for a shared computer's room (ADR 0032, "Calm waits" and "Calm wakes"). The runner admits a turn only
@@ -68,6 +70,12 @@ export const ROOM_BEHIND_RETRY_MS = 10_000;
  */
 export const ROOM_RANK_AGE_MS = 10 * 60_000;
 
+/**
+ * How long a run's due wake may wait for one of the server's job slots before the run stops holding its computer's
+ * line. A free slot takes a job in well under a second.
+ */
+export const ROOM_SLOT_GRACE_MS = 5_000;
+
 const inLine = and(eq(agentRuns.status, "waiting_input"), sql`${runState}->'waitingForBrain'->>'code' = 'busy'`);
 const waitingForRoom = (machineId: string) => and(eq(agentRuns.waitingMachineId, machineId), inLine);
 /**
@@ -90,6 +98,19 @@ const rankSql = (now: number) =>
 export type RoomRank = 0 | 1 | 2;
 
 /**
+ * A run whose wake is due and that no worker has taken: it waits for a job slot (routines' runs share half of the
+ * long ones, ADR 0053 §10), not for the computer, so it can't ask for the room it is first for. It keeps its place
+ * and asks first once a worker takes the wake; until then it holds back nobody who can ask. Its jobs are a byte range
+ * of `outbox_open_dedupe2_idx`, read as `routineJobAlive` reads one, the outer row's id written out for the same reason.
+ */
+const wantsWorkerSql = (now: number) => {
+  const name = sql.raw(`('agent_run.execute:' || "agent_runs"."id"::text)`);
+  return sql`exists (select 1 from ${outbox} o where o.status = 'pending'
+    and o.dedupe_key ~>=~ ${name} and o.dedupe_key ~<~ (${name} || ';')
+    and o.next_attempt_at < ${new Date(now - ROOM_SLOT_GRACE_MS).toISOString()}::timestamptz offset 0)`;
+};
+
+/**
  * Which gate held a run waiting for room, kept on its wait step (`room`): another run ahead in the line, its plan
  * sign-in at its cap, `ROOM_ASK_SPACING_MS`, or the runner's own room check (`no_slot`, free memory on Linux).
  */
@@ -108,11 +129,11 @@ export interface SignInSlot {
  */
 export function signInSlotOf(plan: Pick<BrainPlan, "kind" | "account">, cap: number): SignInSlot | undefined {
   if (plan.kind !== "claude_code" || plan.account?.provider || cap <= 0) return undefined;
-  return { key: plan.account?.id ?? "own", cap };
+  return { key: plan.account?.id ?? OWN_SIGN_IN, cap };
 }
 
 /** A computer's own sign-in is that computer's; an account is the workspace's, whichever computer its runs think on. */
-const ownSignIn = (key: string) => key === "own";
+const ownSignIn = (key: string) => key === OWN_SIGN_IN;
 
 /**
  * The sign-in a run in line waits to think with (`signInWait`), whatever held it (its cap, the line, the spacing):
@@ -135,17 +156,18 @@ export async function fullSignIns(db: Executor, orgId: string, cap: number): Pro
   const rows = await db
     .select({ key })
     .from(agentRuns)
-    .where(and(holdsSlot(orgId, Date.now()), sql`${key} is not null`, sql`${key} <> 'own'`))
+    .where(and(holdsSlot(orgId, Date.now()), sql`${key} is not null`, sql`${key} <> ${OWN_SIGN_IN}`))
     .groupBy(key)
     .having(sql`count(*) >= ${cap}`);
   return new Set(rows.map((r) => r.key));
 }
 
-/** The run first in line for room on this computer, with the wait its job must carry. */
+/** The first run in line for room on this computer that can ask for it (`wantsWorkerSql`), with the wait its job must carry. */
 export async function roomHead(
   db: Database,
   machineId: string,
 ): Promise<{ id: string; orgId: string; waitId: string | null } | null> {
+  const now = Date.now();
   const [head] = await db
     .select({
       id: agentRuns.id,
@@ -153,8 +175,8 @@ export async function roomHead(
       waitId: waitIdSql,
     })
     .from(agentRuns)
-    .where(waitingForRoom(machineId))
-    .orderBy(rankSql(Date.now()), sinceSql, agentRuns.id)
+    .where(and(waitingForRoom(machineId), sql`not ${wantsWorkerSql(now)}`))
+    .orderBy(rankSql(now), sinceSql, agentRuns.id)
     .limit(1);
   return head ?? null;
 }
@@ -224,8 +246,8 @@ export async function kickSignInLine(db: Executor, machineId: string, key: strin
 /**
  * Whether this run may send its computer turn now. Null: go (its ask is recorded, and the next in line is asked
  * at once on a computer with clear headroom, else once the spacing is over). Otherwise it is behind: `retryAt` is when
- * it may look again. Behind when a run waiting for room ranks ahead of it (by rank, then the longest wait), or, for
- * agents' work on a computer without clear headroom (`roomIsClear`), when another run asked it less than
+ * it may look again. Behind when a run waiting for room that can ask for it (`wantsWorkerSql`) ranks ahead of it (by
+ * rank, then the longest wait), or, for agents' work on a computer without clear headroom (`roomIsClear`), when another run asked it less than
  * `ROOM_ASK_SPACING_MS` ago. A person's turn and one on a CLI already open on this computer (`warmOn`: it starts no process) never wait
  * for the spacing; the runner's memory floor still decides whether each fits.
  */
@@ -240,7 +262,9 @@ export async function roomGate(
   const rank = place.rank === 2 && place.since < now - ROOM_RANK_AGE_MS ? 1 : place.rank;
   let clear = false;
   const behind = await db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`room:${machineId}`}))`);
+    // Another run is at this computer's gate now: look again soon rather than hold a connection waiting for it.
+    if (!(await tryXactLock(tx, `room:${machineId}`)))
+      return { retryAt: now + ROOM_BEHIND_RETRY_MS, cause: "line" as const };
     const [ahead] = await tx
       .select({ id: agentRuns.id })
       .from(agentRuns)
@@ -251,13 +275,14 @@ export async function roomGate(
           sql`(${rankSql(now)}, ${sinceSql}, ${agentRuns.id}) < (${rank}::int, ${place.since}::bigint, ${run.id}::uuid)`,
           // A run held only by another sign-in's limit doesn't hold this one back.
           sql`(${signInWaitSql} is null or ${signInWaitSql} = ${signIn?.key ?? ""})`,
+          sql`not ${wantsWorkerSql(now)}`,
         ),
       )
       .limit(1);
     if (ahead) return { retryAt: now + ROOM_BEHIND_RETRY_MS, cause: "line" as const };
     if (signIn) {
-      if (!ownSignIn(signIn.key))
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`sign-in:${signIn.key}`}))`);
+      if (!ownSignIn(signIn.key) && !(await tryXactLock(tx, `sign-in:${signIn.key}`)))
+        return { retryAt: now + ROOM_BEHIND_RETRY_MS, cause: "sign_in" as const };
       const [taken] = await tx
         .select({ n: sql<number>`count(*)::int` })
         .from(agentRuns)
@@ -368,6 +393,8 @@ export interface QueueWaiting extends QueueAccess {
   estimatedStartAt: string | null;
   /** Who it waits for: for the head, the running turn expected to end first; behind it, the agents ahead in line. */
   after: string[];
+  /** When it started waiting for room (ISO); null when not known. */
+  since: string | null;
 }
 
 export interface ComputerQueue {
@@ -379,6 +406,11 @@ export interface ComputerQueue {
   maintenance: ShownMaintenance | null;
   working: QueueWorking[];
   waiting: QueueWaiting[];
+  /**
+   * A provider's computer (`managed`), not away, where a run waits because its memory is short: a bigger computer would
+   * shorten the wait. Never for a sign-in's limit, the spacing between agents' asks, or a line held by either.
+   */
+  full: boolean;
 }
 
 /**
@@ -592,7 +624,11 @@ export async function computerQueue(
         ),
       )
       .orderBy(askAt),
-    lineRows({ people: sql<boolean>`${peopleSql}` })
+    lineRows({
+      people: sql<boolean>`${peopleSql}`,
+      roomSince: sql<string | null>`${runState}->>'roomWaitSince'`,
+      room: sql<string | null>`${runState}->'waitingForBrain'->>'room'`,
+    })
       .where(and(eq(agentRuns.orgId, orgId), shownInLine(machineId)))
       .orderBy(rankSql(now), sinceSql, agentRuns.id),
     typicalTurns(db, orgId),
@@ -621,10 +657,12 @@ export async function computerQueue(
     canOpen: r.sees,
     canStop: r.manages === true || r.owns === true || r.authorUserId === actorId,
   });
+  const moving = shownMoving(machine);
+  const full = machine.kind === "managed" && !moving && waitingRows.some((r) => r.room === "memory");
   return {
     machineId,
     name: machine.name,
-    moving: shownMoving(machine),
+    moving,
     maintenance: shownMaintenance(machine),
     working: working.map((r, i) => ({
       runId: r.runId,
@@ -645,8 +683,10 @@ export async function computerQueue(
       position: i + 1,
       estimatedStartAt: iso(est.starts[i]),
       after: est.after[i] ?? [],
+      since: r.roomSince === null ? null : iso(Number(r.roomSince)),
       ...access(r),
     })),
+    full,
   };
 }
 

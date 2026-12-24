@@ -63,9 +63,13 @@ export interface HaveItem {
   free?: boolean;
 }
 
-/** How much of its plan an item has used, and whether it is near or at its limit; null where nothing says. */
-const roomOf = (usage: PlanUsage | null) => (usage ? planState(usage) : null);
-const limited = (i: Pick<HaveItem, "usage">) => roomOf(i.usage)?.state === "limited";
+/**
+ * How much of its plan an item has used, and whether it is near or at its limit; null where nothing says. Someone
+ * else's plan (`mine` false) is at its limit with its windows full: their paid usage isn't the viewer's to spend.
+ */
+const roomOf = (usage: PlanUsage | null, mine: boolean) => (usage ? planState(usage, Date.now(), mine) : null);
+const itemRoom = (i: Pick<HaveItem, "usage" | "group">) => roomOf(i.usage, i.group.key === "mine");
+const limited = (i: Pick<HaveItem, "usage" | "group">) => itemRoom(i)?.state === "limited";
 
 type Rankable = Pick<HaveItem, "usage" | "off" | "signIn" | "isKey" | "free">;
 
@@ -158,7 +162,7 @@ function itemOf(
     whose: a.mine ? t("connectAi.chat.yours") : group.label,
     group,
     mark: haveMark(a.provider ?? a.kind),
-    ...(a.mine ? {} : { word: roomWord(t, locale, roomOf(a.usage)) }),
+    ...(a.mine ? {} : { word: roomWord(t, locale, roomOf(a.usage, false)) }),
     ...rankOf(r, dims),
   };
 }
@@ -190,7 +194,7 @@ export function HaveRow({
   const dom = useId();
   const [renaming, setRenaming] = useState(false);
   const off = disabled || item.off === true;
-  const state = roomOf(item.usage);
+  const state = itemRoom(item);
   // Among mixed owners an account's own line still tells it apart (an email, whose it is); a key says whose.
   const about = whose && (item.isKey || !item.about) ? item.whose : item.about;
   const shownWord =
@@ -314,22 +318,6 @@ function RenameRow({ item, onDone }: { item: HaveItem; onDone: () => void }) {
 }
 
 /**
- * A plan that can't be picked now, with why and its way out (`why`). Only its mark and name are dimmed: the reason
- * and its link stay readable.
- */
-export function HaveOffRow({ item, why }: { item: Pick<HaveItem, "title" | "mark">; why: ReactNode }) {
-  return (
-    <div className="arrival-have__row" data-disabled="" data-why="">
-      {item.mark}
-      <span className="arrival-have__text">
-        <span className="arrival-have__title">{item.title}</span>
-        <span className="arrival-have__why">{why}</span>
-      </span>
-    </div>
-  );
-}
-
-/**
  * Rows to pick one from (`HaveItem`): few are grouped (the person's, the workspace's keys, each other owner's); many
  * show the three with most room, each saying whose it is, and `all` lists every one under a search, by owner, those at
  * their limit last. `byAi`: those groups go by AI instead of by owner. `pinned`: a group over the rest whatever their
@@ -444,7 +432,7 @@ export function HaveList({
           found.length > 0 ? (
             found.map((i) => row(i, true))
           ) : (
-            <p className="arrival-have__none">{t("connectAi.chat.none")}</p>
+            <p className="arrival-have__none">{t("common.noMatch", { q: query.trim() })}</p>
           )
         ) : (
           grouped

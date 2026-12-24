@@ -22,10 +22,12 @@ import {
   type MachineStatus,
   parkedOnBlock,
   postPersonMessage,
+  queueOnRun,
   RESUME_AFTER_MS,
   receiptsFor,
   type ToolContext,
 } from "../src";
+import { triageSnapshot } from "../src/catch-up-triage";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
@@ -159,9 +161,17 @@ async function twoAskers(verdicts: Parameters<typeof byAsker>[0]) {
   await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: ada.id });
   const asked = await postPersonMessage(deps, bia.id, f.org.id, f.general.id, { body: "@dev o deploy saiu?" });
   await drainOutbox(f.db, handlers);
-  const second = await postPersonMessage(deps, caio.id, f.org.id, f.general.id, {
+  // Caio's ask in the waiting run's inbox, as another person's ask joined such a run before a run served one
+  // principal (ADR 0053 §9, addendum of 2026-12-10): runs still waiting from then keep both askers.
+  const [held] = await runsOf(f, f.agent.id);
+  const second = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "person", userId: caio.id },
     body: "@dev cria a tarefa do rollback",
+    meta: { steeredRunIds: [held?.id ?? ""] },
   });
+  await queueOnRun(f.db, held?.id ?? "", second.id);
   await drainOutbox(f.db, handlers);
   /** Ada's reply in the thread under `root`, as another agent answering there. */
   const adaReplies = (root: string, body: string) =>
@@ -581,6 +591,38 @@ test("an agent's own question answered meanwhile is withdrawn quietly: it reads 
   expect(asking?.status).toBe("waiting_input");
   const [question] = await f.db.select().from(schema.agentQuestions);
   expect(question?.status).toBe("open");
+
+  // The same yes addressed to a different job or card is never evidence about this question.
+  if (!asking || !question) throw new Error("missing open request");
+  const source = await getMessage(f.db, f.org.id, asking.triggerMessageId);
+  if (!source) throw new Error("missing trigger");
+  const target = crypto.randomUUID();
+  for (const meta of [
+    { replyToWorkId: target },
+    { answersQuestionId: crypto.randomUUID() },
+    { blockReply: {} },
+    { choiceReply: {} },
+  ]) {
+    const posted = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: bia.id },
+      body: "Sim",
+      meta,
+    });
+    // Only the server can attach a work id. Seed that persisted state after the input filter.
+    if (meta.replyToWorkId) await f.db.update(schema.messages).set({ meta }).where(eq(schema.messages.id, posted.id));
+  }
+  const other = await triageSnapshot(f.db, asking, source, "Dev", question.createdAt.getTime());
+  expect(other.posts).toHaveLength(0);
+  const own = await triageSnapshot(
+    f.db,
+    asking,
+    { ...source, meta: { replyToWorkId: target } },
+    "Dev",
+    question.createdAt.getTime(),
+  );
+  expect(own.posts.map((p) => p.text)).toEqual(["Sim"]);
 
   // Someone else says it is already there: no answer on the card, nor one for the agent.
   await postPersonMessage(deps, bia.id, f.org.id, f.general.id, { body: "A conta de revisão já existe, criei ontem." });

@@ -1,32 +1,35 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { chatScreenSource } from "./chat-screen-source";
+import { dockFade } from "../../src/features/chat/dock-height";
+import { headerFade, LIST_TOP_GAP } from "../../src/features/chat/screen/who-logic";
 
-const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
-
-test("the composer's box is solid under its first line: the fade is a short band at its top", () => {
-  const wall = src("features/chat/ChatWallpaper.tsx");
-  expect(wall).toContain("export const DOCK_FADE = 16;");
-  // Over a background: clear to solid in the box's first points, never down a third of it.
-  expect(wall).toContain('const UNDER_ALPHA = ["rgba(0,0,0,0)", "rgba(0,0,0,1)", "rgba(0,0,0,1)"];');
-  expect(wall).toContain("positions={[0, Math.min(1, DOCK_FADE / tall), 1]}");
-  expect(wall).not.toContain("positions={[0, 0.3, 1]}");
-  // On the page's own color: the band, then the page.
-  const chat = chatScreenSource();
-  expect(chat).toContain("<LinearGradient colors={[withOpacity(c.bg, 0), c.bg]} style={styles.dockFade} />");
-  expect(chat).toContain("dockFade: { height: DOCK_FADE },");
-  expect(chat).not.toContain("locations={[0, 0.3, 1]}");
+test("the glass composer never paints over the conversation, including with a working line", () => {
+  expect(dockFade({ lead: true, glass: true })).toBeNull();
+  expect(dockFade({ lead: false, glass: true })).toBeNull();
 });
 
-test("the top is solid through the bar and fades only under it", () => {
-  const chat = chatScreenSource();
-  expect(chat).toContain(
-    "const topFadeSolid = headerHeight > 0 ? Math.min(1, headerHeight / (headerHeight + 28)) : 0;",
-  );
-  expect(chat).toContain("colors={[c.bg, c.bg, withOpacity(c.bg, 0)]}");
-  expect(chat).toContain("locations={[0, topFadeSolid, 1]}");
-  const wall = src("features/chat/ChatWallpaper.tsx");
-  expect(wall).toContain('const BAND_ALPHA = ["rgba(0,0,0,1)", "rgba(0,0,0,1)", "rgba(0,0,0,0)"];');
-  expect(wall).toContain("positions={[0, from, 1]}");
+test("solid fields keep their reach, and the working line stays clear", () => {
+  expect(dockFade({ lead: true, glass: false })).toEqual({ top: -32, height: 48 });
+  expect(dockFade({ lead: false, glass: false })).toEqual({ top: 0, height: 16 });
+});
+
+test("a thread covers scrolling messages behind the entire title and clears before the first row", () => {
+  for (const [status, bar] of [
+    [0, 32],
+    [20, 64],
+    [59, 103],
+    [59, 113],
+    [62, 116],
+  ] as const) {
+    const { band, hold } = headerFade(bar, status, true);
+    expect(hold * band).toBeCloseTo(bar);
+    expect(band).toBeGreaterThan(bar);
+    expect(band).toBeLessThanOrEqual(bar + LIST_TOP_GAP);
+  }
+  expect(headerFade(0, 59, true)).toEqual({ band: 0, hold: 0 });
+});
+
+test("a conversation with portraits keeps its gradual blur through the name", () => {
+  const { band, hold } = headerFade(147, 59, false);
+  expect(hold * band).toBeCloseTo(59);
+  expect(band).toBe(191);
 });

@@ -2,10 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DeviceAudience, DeviceStatus, PhoneDevice } from "@agenteschat/client";
+import { waitDecider } from "@agenteschat/client/lib/devices";
 import { placeOf, subtitleOf } from "../../src/features/activity/logic";
 import {
   androidStage,
   audienceText,
+  computerPortrait,
   connectKindOf,
   deviceHref,
   deviceNoticeOf,
@@ -30,6 +32,7 @@ function phone(over: Partial<PhoneDevice> & { id: string }): PhoneDevice {
     platform: "android",
     phoneKind: "device",
     name: "Pixel 8",
+    description: "",
     model: "Pixel 8",
     osVersion: "16",
     hostMachineId: "mac",
@@ -67,11 +70,18 @@ describe("a device's state, as its chip and the words after it", async () => {
       "with Ana's iMac",
     );
     expect(statusView(t, { kind: "busy", running: 1, max: 1 }, when).label).toBe("Busy 1/1");
-    const moving = statusView(t, { kind: "moving", since: AT }, when);
+    const move = { kind: "moving", since: AT, eta: null, detail: null, away: true };
+    const moving = statusView(t, { kind: "moving", since: AT, maintenance: move }, when);
     expect([moving.label, moving.line]).toEqual(["Moving servers", "Moving to a new server… back in a few minutes"]);
     const dropped = statusView(t, { kind: "offline", lastSeenAt: AT, cause: "dropped" }, when);
     expect(dropped.label).toBe("Offline");
     expect(dropped.line).toStartWith("connection dropped at ");
+  });
+  test("a computer just gone reads Reconnecting, back by itself, with the spinner, never offline", () => {
+    const maintenance = { kind: "reconnecting", since: AT, eta: null, detail: null, away: true };
+    const v = statusView(t, { kind: "moving", since: AT, maintenance }, when);
+    expect([v.label, v.icon, v.line]).toEqual(["Reconnecting", "spin", "Reconnecting… back in a few minutes"]);
+    expect(computerPortrait({ os: "darwin", status: { kind: "moving", since: AT, maintenance } }).state).toBe("online");
   });
 });
 
@@ -126,6 +136,10 @@ describe("the phone in hand", () => {
     expect(reasonText(t, "no_driver", "windows")).toBe("Windows needs the phone maker's USB driver");
     expect(reasonText(t, "no_driver", "linux")).toBe("Linux needs udev rules for this phone");
     expect(reasonText(t, "no_driver")).toBe("Windows needs the phone maker's USB driver");
+  });
+  test("a computer where agents can't run anything says so, not that it isn't ready", async () => {
+    const t = await translator("en");
+    expect(reasonText(t, "work_failed")).toBe("Agents can't run anything there");
   });
   test("the iPhone's steps follow the Mac's reason", () => {
     expect(iphoneStep(null)).toBe(0);
@@ -269,6 +283,19 @@ describe("notices, waits and facts", async () => {
     ).toMatchObject({ device: "Pixel 8", host: "Sam's MacBook Pro", reason: "offline", over: false });
     expect(deviceWaitOf({ brainUnavailable: { kind: "device", device: "Pixel 8", state: "back" } })?.over).toBe(true);
     expect(deviceWaitOf({ brainUnavailable: { brain: "claude_code", machineId: "k1" } })).toBeNull();
+    // A wait on its owner's yes names them and the request they answer on the card itself.
+    const asked = deviceWaitOf({
+      deviceWait: {
+        deviceName: "Sam's MacBook Pro",
+        reason: "asked",
+        requestId: "ar-1",
+        requesterUserId: "u-rui",
+        device: { ownerUserId: "u-sam" },
+      },
+    });
+    expect(asked).toMatchObject({ requestId: "ar-1", ownerUserId: "u-sam", requesterUserId: "u-rui" });
+    expect(waitDecider({ reason: asked?.reason ?? "", ownerUserId: asked?.ownerUserId ?? null })).toBe("u-sam");
+    expect(waitDecider({ reason: "offline", ownerUserId: "u-sam" })).toBeNull();
   });
   test("facts read in the app's language, Android's own prompt included", () => {
     expect(phoneFacts(en, phone({ id: "p" }), "Sam's MacBook Pro")).toBe("Android 16 · on Sam's MacBook Pro");
@@ -283,10 +310,11 @@ describe("notices, waits and facts", async () => {
   });
 
   test("connecting another computer: through its app, or one line; the app's Allow named as the app names it", () => {
-    expect(["app", "server", "computer", "phone", undefined].map(connectKindOf)).toEqual([
+    expect(["app", "server", "computer", "browser", "phone", undefined].map(connectKindOf)).toEqual([
       "app",
       "server",
       "computer",
+      "browser",
       null,
       null,
     ]);
@@ -306,12 +334,15 @@ test("a folder an agent waits for on my computer: its card says No from here, ne
   expect(card).not.toMatch(/allow/i);
 });
 
-test("a simulator's screen: Start or Shut down from the shared choice, its toast, the computer's refusal in words", () => {
-  const source = readFileSync(join(import.meta.dir, "../../src/features/devices/PhoneScreen.tsx"), "utf8");
-  expect(source).toContain("const powers = powerChoice(p);");
-  expect(source).toContain("api.devices.powerPhone(orgId, v.id, v.on)");
-  expect(source).toContain('t(powers === "start" ? "devices.power.start" : "devices.power.stop")');
-  expect(source).toContain("disabled={power.isPending}");
-  expect(source).toContain('t(on ? "devices.power.starting" : "devices.power.stopped", { name: p.name })');
-  expect(source).toMatch(/onError: \(err\) => toast\(\{ title: errorText\(t, err\)/);
+test("an agent asks for my phone in a code session: the phone reads the shared words (ADR 0215 §18)", async () => {
+  const en = await translator("en");
+  const pt = await translator("pt-BR");
+  expect(en("devices.notice.onceSession")).toBe("Allow for this session");
+  expect(en("devices.notice.sessionLine")).toBe(
+    "It's for a code session: everyone in it, now or later, sees its screen while the session is open.",
+  );
+  for (const key of ["devices.notice.onceSession", "devices.notice.sessionLine"]) {
+    expect(pt(key)).not.toBe(key);
+    expect(pt(key)).not.toBe(en(key));
+  }
 });

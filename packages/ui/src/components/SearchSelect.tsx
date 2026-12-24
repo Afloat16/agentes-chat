@@ -2,8 +2,10 @@ import { Popover as RPopover } from "radix-ui";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { cx } from "../cx";
 import { EDGE_ROOM } from "../floating";
+import { usePullToFit } from "../hooks/usePullToFit";
 import { matchesWords } from "../search";
 import { useFieldControl } from "./Field";
+import { NoMatch } from "./KitWords";
 import { ChosenValue, type SelectOption } from "./Select";
 import { SearchField } from "./Toolbar";
 
@@ -11,8 +13,7 @@ export interface SearchSelectLabels {
   /** Accessible name of the search field ("Buscar modelos"). */
   search: string;
   searchPlaceholder: string;
-  noResults: string;
-  /** With no option at all and nothing typed; default: `noResults`. */
+  /** With no option at all and nothing typed. */
   empty?: string;
   /** Accessible name of the list ("Modelos"). */
   list: string;
@@ -40,6 +41,8 @@ export interface SearchSelectProps<V extends string = string, O extends SelectOp
   footer?: (close: () => void) => ReactNode;
   /** Opens with the list shown (a link that leads straight to the choice). */
   defaultOpen?: boolean;
+  /** `sm`: the 32 trigger of a row's control (a settings row, a toolbar), as `Select`'s. */
+  size?: "md" | "sm";
   id?: string;
   disabled?: boolean;
   "aria-label"?: string;
@@ -91,6 +94,7 @@ export function SearchSelect<V extends string = string, O extends SelectOption<V
   placeholder,
   footer,
   defaultOpen = false,
+  size = "md",
   id,
   disabled,
   className,
@@ -99,6 +103,8 @@ export function SearchSelect<V extends string = string, O extends SelectOption<V
   const wiring = useFieldControl({ id });
   const listId = useId();
   const [open, setOpen] = useState(false);
+  // Its rows whole where the window holds them, as `Menu`'s: on the other side, else over the trigger.
+  const fit = usePullToFit("--radix-popover-content-available-height", { scroller: ".ac-tz__list" });
   // Asked to open shown: once, as soon as it can be used (a list still loading starts disabled).
   const shownOnce = useRef(false);
   useEffect(() => {
@@ -153,7 +159,7 @@ export function SearchSelect<V extends string = string, O extends SelectOption<V
 
   let index = -1;
   return (
-    <div className={cx("ac-select", className)}>
+    <div className={cx("ac-select", size === "sm" && "ac-select--sm", className)}>
       <RPopover.Root open={open} onOpenChange={setOpen}>
         <RPopover.Trigger asChild disabled={disabled}>
           <button
@@ -166,6 +172,8 @@ export function SearchSelect<V extends string = string, O extends SelectOption<V
             aria-label={rest["aria-label"]}
             aria-describedby={wiring["aria-describedby"]}
             aria-invalid={wiring["aria-invalid"]}
+            // Its placeholder in a placeholder's tone, as `Select`'s: never read as a value already chosen.
+            data-placeholder={chosen || renderValue ? undefined : ""}
             onKeyDown={(e) => {
               // The keys that open `Select`'s list open this one too.
               if (open || !["Enter", " ", "ArrowDown", "ArrowUp"].includes(e.key)) return;
@@ -181,7 +189,7 @@ export function SearchSelect<V extends string = string, O extends SelectOption<V
                   <ChosenValue option={chosen} />
                 </span>
               ) : (
-                placeholder
+                <span className="ac-select__text">{placeholder}</span>
               )}
             </span>
             <svg className="ac-select__chev" viewBox="0 0 20 20" aria-hidden="true">
@@ -190,8 +198,16 @@ export function SearchSelect<V extends string = string, O extends SelectOption<V
           </button>
         </RPopover.Trigger>
         <RPopover.Portal>
-          <RPopover.Content className="ac-menu ac-tz__menu" align="start" sideOffset={4} collisionPadding={EDGE_ROOM}>
-            <div className="ac-tz__searchrow">
+          <RPopover.Content
+            ref={fit.ref}
+            className="ac-menu ac-tz__menu"
+            align="start"
+            side={fit.side}
+            sideOffset={4 - fit.pull}
+            collisionPadding={EDGE_ROOM}
+          >
+            {/* Nothing to pick from: nothing to search either. The field stays in the page for the keys. */}
+            <div className={cx("ac-tz__searchrow", all.length === 0 && "ac-visually-hidden")}>
               <SearchField
                 size="sm"
                 role="combobox"
@@ -210,9 +226,7 @@ export function SearchSelect<V extends string = string, O extends SelectOption<V
               />
             </div>
             <div className="ac-tz__list ac-search__list" role="listbox" id={listId} aria-label={labels.list}>
-              {flat.length === 0 && (
-                <p className="ac-tz__empty">{query.trim() ? labels.noResults : (labels.empty ?? labels.noResults)}</p>
-              )}
+              {flat.length === 0 && <NoMatch query={query} empty={labels.empty} />}
               {groups.map(([group, list], g) => {
                 const rows = list.map((o) => {
                   index += 1;

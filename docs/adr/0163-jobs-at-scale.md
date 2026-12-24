@@ -24,8 +24,8 @@ every other workspace's routines wait behind it.
    uses every slot. Jobs of no workspace (an email to an address, an account's contact) take turns by kind
    (`coalesce(org_id::text, kind)`, bytewise), so a backfill of one kind holds back neither the workspaces nor the
    other kinds: a sync of every account's contact, say, and the sign-in emails. The ranking runs in materialized
-   CTEs without locks (a window function can't take `FOR UPDATE`); the outer select locks with
-   `FOR UPDATE … SKIP LOCKED` and checks the due condition again. It ranks every due job of the lane, however long
+   CTEs without locks (a window function can't take `FOR UPDATE`); one more, which runs once whatever the plan, locks
+   with `FOR UPDATE … SKIP LOCKED` and checks the due condition again. It ranks every due job of the lane, however long
    one workspace's backlog is: the claim read them all before too, since the due condition's two states (pending, and
    a lease run out) can't come in order from the partial indexes, and it now sorts them by workspace as well.
 2. **Runs hold no database connection while they wait.** Every transaction in the engine and the server (350 sites)
@@ -47,9 +47,15 @@ every other workspace's routines wait behind it.
 4. **Growth, and what stops it.** Every 30 s, a lane whose jobs waited over 2 s doubles, within its limit and the
    total's, quick first; one that waited for nothing and used half its slots or fewer halves, never below where it
    started. Nothing grows while the processor is busy (over 30 of the step's 300 timer beats late by 100 ms or more,
-   each beat a long block swallowed counted), the database is slow (a `select 1` over 100 ms, waiting for a
-   connection included) or the process holds over 70% of its memory; past 85%, the long lane halves. The runs it
-   holds go on, no new one starts until they fit, and quick jobs keep their own slots.
+   each beat a long block swallowed counted) or the database is slow (a `select 1` over 100 ms, waiting for a
+   connection included), and the lanes grow only by the slots the memory left under 80% holds (`RUN_MEMORY_BYTES`
+   each); past 85%, the long lane halves, and between the two nothing grows or halves, so memory a process keeps
+   doesn't shed at the line it just grew to. The runs it holds go on, no new one starts until they fit, and quick jobs
+   keep their own slots. While something brakes, a quiet step halves nothing: the brake would keep the lane from
+   growing back, and a process that held more memory each hour (a leak) ratcheted its long lane down to a third in
+   two hours. The limits stay those worked out at boot: worked out again from a leaking process's memory, the long
+   one fell to where the lane starts once the process held half its memory, and the lane, halved on quiet steps with
+   nothing braking, could no longer grow back.
 5. **Worker processes.** `SERVER_ROLE=worker` runs the jobs and the timers, with no app, API, sockets, operator API
    or usage report; over HTTP it answers `/api/health` alone, so its container turns healthy and a deploy that waits
    for it goes on. Every process claims from the same queue without two holding a job at once (a job whose process
@@ -66,6 +72,13 @@ every other workspace's routines wait behind it.
    - Caches: an invalidation of the per-process caches (scopes, members, credentials, settings) made in one process
      is published over the Postgres pub/sub and applied in every other one, which never publishes it again. A process
      whose LISTEN came back after a gap forgets everything it cached: what was sent meanwhile never reached it.
+   - Starting over: shedding gives back what runs hold, never what the process itself keeps (a leak), so a worker past
+     the brake stays at the slots it was cut to while runs wait. After two minutes of that (`heldByMemory`: memory
+     brakes, runs wait over 30 s and the runs going, not the slots left, explain under a quarter of its memory, four
+     steps in a row) it stops as for a deploy, by the same signal, and its supervisor starts it again. One worker each
+     10 minutes (`worker.startOver`, a row all of them take turns on), none in its first 10 minutes. The app never does:
+     people's
+     sockets are on it.
    - The way to scale: when jobs keep waiting, add a worker process (SELF_HOSTING.md, "More at once: worker
      processes"). Each one adds as many jobs at once as the app runs, with its own `DATABASE_POOL_MAX` connections
      and one it listens on.
@@ -122,3 +135,34 @@ it fell behind again. Four changes keep a process that falls behind from taking 
 Tests: server `load-shed.test.ts` (each signal, the 503s and the health check, writes and open sockets carrying on,
 a tab's socket replaced, the per-person cap); engine `outbox.test.ts` (the ramp, the ceiling, `poolNeededFor`);
 client `busy-retry-lib.test.ts`, `realtime.test.ts` (the tab id).
+
+## Addendum (2026-12-06): a cap per workspace, gates that don't wait on their locks
+
+Taking turns orders the claims but caps nothing: a workspace alone in a lane for a moment took every slot, and its
+slow jobs then held them, and the database connections behind them, while other workspaces' jobs came in.
+
+- **A cap per workspace and lane** (`claimWhere`'s `cap`, `workspaceCapOf`, `ClaimOptions.workspaceCaps`): while
+  another workspace (or, for jobs of none, another kind) has jobs due or running in a lane, a workspace holds at most
+  a quarter of that lane's slots in the claiming process, at least 2, across every process (`busy` counts them all).
+  The quick lane counts every slot it may take now. Alone in the lane, it still takes every slot. The cap grows with
+  the slots; `OUTBOX_MAX_PER_WORKSPACE` sets it instead. It is checked as the claim ranks, so workers claiming at the
+  same instant may each fill it once.
+- **Gates that look again instead of waiting** (`tryXactLock`): a computer's room gate (`room:`, and a sign-in's
+  `sign-in:`), a key's line (`key-line:`) and a parked wake's look (`inbox:`) take their advisory lock only if it is
+  free within a few looks 25 ms apart (its holders keep it for a few short queries, so a gate that only raced another
+  one goes on). Busy, they answer when to look again (`ROOM_BEHIND_RETRY_MS`, `KEY_LINE_SPACING_MS`, the next look after
+  `INBOX_LOOK_MS`) instead of holding a connection while they wait.
+
+Tests: engine `outbox.test.ts` (a burst of 500 against another workspace's jobs, the pump's default cap),
+`calm-wakes.test.ts` (a busy room gate, a busy parked wake), `key-line.test.ts` (a busy line).
+
+## Addendum (2026-12-21): a workspace's own burst is no slow worker
+
+`GET /vitals`' `runClaims` says how long runs wait for a worker, and an operator's alarm reads it. It counted the runs
+a workspace's cap held back, so one workspace's burst read as every worker being slow. Those runs are now apart, in
+`runClaims.held` (`runClaimWaits`): the workspace had a run at work, and another workspace's later run was claimed
+within 10 s of its creation, in the last 5 minutes of the wait. What the workers did is read, not the cap: each process
+has its own, and it moves with the slots. When the workers stall nothing is claimed at once: runs created since count
+right away, and the held ones after those 5 minutes.
+
+Tests: engine `process-vitals.test.ts`.

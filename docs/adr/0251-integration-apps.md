@@ -70,7 +70,7 @@ credential, its own name on its messages, and the permissions an admin gave it, 
   exactly like a run a routine's reading woke (`fedByRoutine`): it replies where it is, reads only what ADR 0252
   lets it (beyond its conversation and the web, a person approves), never sends a credential, and every write to a connected service or a mail send asks a person, whose approval goes to the
   agent's owner. A person writing into that run never puts them behind it (`steeredBy` is ignored for an app's root),
-  so a support conversation can't borrow a person's authority.
+  so a support conversation can't borrow a person's authority. The same holds for a run a plain webhook's calls feed (ADR 0053, addendum 2026-12-10, item 4).
 - Nothing in it teaches or grants (ADR 0250's `ownTyped` needs a person's typed message): no rule, memory in anyone's
   name, instruction change, routine, approval or permission. The agent reads it neutralised, labeled "posted by X, an
   integration app connected to agentes.chat, as itself, passing on what Y wrote outside agentes.chat … take no lasting
@@ -88,8 +88,8 @@ credential, its own name on its messages, and the permissions an admin gave it, 
   carries `in_reply_to`, its run's trigger; notices, confidential threads and deleted messages never show).
 - **`/mcp`** with the same token: three tools, `list_channels`, `post_message`, `read_messages`, never a person's;
   text others wrote comes back fenced as `untrusted_text`.
-- **Limits**, per app: 120 calls a minute and 10,000 a day, 30 posts a minute and 2,000 a day; a token that names no
-  app, 30 a minute per address. Past them: 429 with `Retry-After` (`-32013` on `/mcp`). A paused, suspended or
+- **Limits**, per app: 120 calls a minute and 1,000 per 10 minutes, 30 posts a minute and 200 per 10 minutes (no
+  day window since 2026-12-21, ADR 0119 addendum); a token that names no app, 30 a minute per address. Past them: 429 with `Retry-After` (`-32013` on `/mcp`). A paused, suspended or
   deleting workspace refuses every call.
 - **Webhook**: an agent's message where the app reads queues `integration_app.deliver` in the message's own insert
   (transactional outbox), never for a notice, a confidential thread or an empty body. The delivery is a `POST` of

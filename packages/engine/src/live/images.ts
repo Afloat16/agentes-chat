@@ -4,10 +4,13 @@ import { addShape, deleteShapes, fillPending, placeBoxes, readShapes, updateShap
 import {
   aspectRatio,
   bytesToBase64,
+  currentImageModelId,
   IMAGE_ASPECTS,
   type ImageAspect,
+  type ImageModelInfo,
   type ImageReference,
   imageModelInfo,
+  imageReferencesAtMost,
   isImageBlocked,
   MAX_IMAGE_PROMPT_CHARS,
   MAX_IMAGE_REFERENCES,
@@ -31,7 +34,7 @@ import {
 import type { ModelGateway } from "../gateway";
 import { pictureSize } from "../image-size";
 import { enqueue, type JobHandlers } from "../outbox";
-import { replyThreadOf } from "../runs";
+import { type ProviderFailure, providerFailureOf, replyThreadOf } from "../runs";
 import { originFor } from "./access";
 import { getAsset, type LiveAsset, putAsset, readPictureFile } from "./assets";
 import type { LiveDocs } from "./docs";
@@ -72,6 +75,17 @@ export type ImageRequestStatus = "queued" | "running" | "done" | "failed";
  * full.
  */
 export type ImageFailure = "no_key" | "budget" | "limit" | "blocked" | "provider" | "too_many";
+
+/**
+ * A provider's own answer to a failed call, masked (`providerFailureOf`): who answered, what it comes down to (no
+ * credit, a model the key may not use, a limit, an outage…; `said` when only its words tell) and those words, so the
+ * agent tells people what to fix instead of "it failed this time".
+ */
+export type ImageProviderSaid = ProviderFailure;
+
+/** The provider's answer in a failure, when the provider gave the failure (null: ours, or no call was made). */
+export const imageProviderSaid = (error: unknown): ImageProviderSaid | null =>
+  error instanceof ProviderError ? providerFailureOf(error) : null;
 
 export interface LiveImageDeps {
   artifacts: ArtifactDeps;
@@ -217,13 +231,23 @@ async function modelFor(deps: Pick<LiveImageDeps, "gateway">, orgId: string, ask
       "images.no_model",
     );
   }
-  const model = asked ?? available[0];
+  const model = asked ? currentImageModelId(asked) : available[0];
   if (!model || !available.includes(model)) {
     throw new ValidationError(`The image model ${asked} isn't available in this workspace`, "images.model_unavailable");
   }
   const info = imageModelInfo(model);
   if (!info) throw new ValidationError(`The image model ${model} isn't available`, "images.model_unavailable");
   return { model, info };
+}
+
+/** Refuses more pictures to start from than the model takes (`imageReferencesAtMost`): its API would refuse them. */
+function checkReferences(info: ImageModelInfo, count: number) {
+  const most = imageReferencesAtMost(info);
+  if (count <= most) return;
+  throw new ValidationError(
+    most > 0 ? `${info.label} starts from at most ${most} pictures` : `${info.label} takes no pictures to start from`,
+    "images.reference",
+  );
 }
 
 /** A canvas the actor may change, or why not. */
@@ -351,9 +375,7 @@ export async function requestImages(
   const aspect = nearestAspect(info, input.aspect && IMAGE_ASPECTS.includes(input.aspect) ? input.aspect : "1:1");
   const fileId = (await writableCanvas(deps, actor, orgId, canvasId)).artifact.id;
   const references = await referenceAssets(deps, orgId, fileId, input.references ?? []);
-  if (references.length > 0 && !info.refs) {
-    throw new ValidationError(`${info.label} takes no pictures to start from`, "images.reference");
-  }
+  checkReferences(info, references.length);
   const requestId = Bun.randomUUIDv7();
   const by = peerOf(actor);
   const origin = originFor(authorOf(actor), runOf(actor));
@@ -581,9 +603,10 @@ export async function runImageRequest(
     return ended ? viewOf(ended) : null;
   };
   if (!file || file.deletedAt) return finish({ status: "failed", error: "provider" });
+  const model = currentImageModelId(row.model);
   await db
     .update(liveImageRequests)
-    .set({ status: "running" })
+    .set(model === row.model ? { status: "running" } : { status: "running", model })
     .where(and(eq(liveImageRequests.id, requestId), inArray(liveImageRequests.status, ["queued", "running"])));
 
   const actor = await actorOfRequest(db, row, file.channelId);
@@ -641,7 +664,7 @@ export async function runImageRequest(
       personId,
       runId,
       request: {
-        model: row.model,
+        model,
         prompt: row.prompt,
         count: waiting.length,
         aspect,
@@ -697,7 +720,7 @@ export async function runImageRequest(
               nh: asset.height ?? h,
               gen: {
                 prompt: row.prompt,
-                model: row.model,
+                model,
                 by,
                 at,
                 request: requestId,
@@ -885,6 +908,8 @@ export interface ChatImagesView {
   /** How many were asked for; fewer were made when `failure` says why. */
   count: number;
   failure: ImageFailure | null;
+  /** With a failure the provider gave, its answer (`imageProviderSaid`). */
+  said: ImageProviderSaid | null;
   costNanoUsd: number;
 }
 
@@ -941,9 +966,7 @@ export async function generateInChat(
   if (wanted.length > MAX_IMAGE_REFERENCES) {
     throw new ValidationError(`At most ${MAX_IMAGE_REFERENCES} pictures to start from`, "images.reference");
   }
-  if (wanted.length > 0 && !info.refs) {
-    throw new ValidationError(`${info.label} takes no pictures to start from`, "images.reference");
-  }
+  checkReferences(info, wanted.length);
   const references: ImageReference[] = [];
   for (const id of wanted) {
     const picture = await readPictureFile(deps.artifacts, actor, ctx.orgId, id).catch((error: unknown) => {
@@ -959,12 +982,13 @@ export async function generateInChat(
   const personId = runId ? accountablePerson(await runAuthorityById(db, ctx.orgId, runId)) : null;
   const limit = AbortSignal.timeout(IMAGE_CALL_TIMEOUT_MS);
   const signal = ctx.signal ? AbortSignal.any([ctx.signal, limit]) : limit;
-  const none = (failure: ImageFailure): ChatImagesView => ({
+  const none = (failure: ImageFailure, said: ImageProviderSaid | null): ChatImagesView => ({
     files: [],
     images: [],
     model,
     count,
     failure,
+    said,
     costNanoUsd: 0,
   });
   let result: Awaited<ReturnType<ModelGateway["generateImages"]>> | null = null;
@@ -981,7 +1005,7 @@ export async function generateInChat(
     } catch (error) {
       if (error instanceof ProviderError && error.retryable && attempt < CHAT_ATTEMPTS && !signal.aborted) continue;
       deps.log?.warn("chat images failed", { error: error instanceof Error ? error.message : String(error) });
-      return none(imageFailureOf(error));
+      return none(imageFailureOf(error), imageProviderSaid(error));
     }
   }
 
@@ -1006,8 +1030,12 @@ export async function generateInChat(
       break;
     }
   }
-  if (!failure && files.length < count) failure = result.error ? imageFailureOf(result.error) : "provider";
-  return { files, images: forTheModel(kept), model, count, failure, costNanoUsd: result.costNanoUsd };
+  let said: ImageProviderSaid | null = null;
+  if (!failure && files.length < count) {
+    failure = result.error ? imageFailureOf(result.error) : "provider";
+    said = imageProviderSaid(result.error);
+  }
+  return { files, images: forTheModel(kept), model, count, failure, said, costNanoUsd: result.costNanoUsd };
 }
 
 /** The deps bound once: what the routes, the tools and the jobs call. */

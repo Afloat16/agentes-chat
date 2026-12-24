@@ -1,4 +1,4 @@
-import { holdEvents, type PubSub } from "@agenteschat/adapters";
+import { type CallPace, holdEvents, type PubSub } from "@agenteschat/adapters";
 import {
   and,
   arrayContains,
@@ -23,9 +23,11 @@ import {
   parseCustomModel,
 } from "@agenteschat/providers";
 import { isIdHandle } from "@agenteschat/ui/names";
+import type { ArchiveChoices, ArchiveHandover } from "./agent-handover";
+import { addressForNewAgent, renameInboxes } from "./agent-mail/addresses";
 import { type AgentAppearance, type AppearanceInput, setAgentAppearance } from "./appearance";
 import { dropAgentRules } from "./approval-rules";
-import { releaseUnasked } from "./approvals";
+import { cancelAgentApprovals, publishApproval, releaseUnasked } from "./approvals";
 import {
   ACCESS_COLUMNS,
   type AgentAccessFields,
@@ -50,6 +52,7 @@ import { type AutonomySettings, autonomySettings, chosenAutonomy } from "./auton
 import { isComputerBrain } from "./brains/types";
 import { resolveBudgetPaused } from "./budget-paused-rows";
 import { caches } from "./cache";
+import { activeService } from "./connectors/transport";
 import { hasLearnedSection, moveLearnedSections } from "./context/learned-sections";
 import { modelInfoFor, usableCredentialRow } from "./credentials";
 import { ConflictError, ForbiddenError, isUniqueViolation, NotFoundError, ValidationError } from "./errors";
@@ -57,7 +60,14 @@ import { publishAgentsChanged, publishListChanged } from "./events";
 import type { CommandApproval } from "./missions";
 import { recordOperatorEvent } from "./operator-events";
 import { can, getMembership, type Membership, requireActiveMembership, requirePermission } from "./organizations";
-import { isRightHand, RIGHT_HAND_EDITABLE, refuseRightHand, rightHandPermanent } from "./right-hand";
+import { productEvent } from "./product-events";
+import {
+  isRightHand,
+  RIGHT_HAND_EDITABLE,
+  refuseRightHand,
+  rightHandNameFixed,
+  rightHandPermanent,
+} from "./right-hand";
 import { newSetup, type SetupExtras, setupOf } from "./setup-checklist";
 import { APPROVALS_LEVELS, type ApprovalsLevel } from "./tools/run-policy";
 import {
@@ -67,7 +77,7 @@ import {
   grantScopes,
   PERSONAL_AGENT_SCOPES,
 } from "./tools/scopes";
-import { orgDefaultAgentBudget, resyncBudgetCounter } from "./usage";
+import { ensureBudgetCounter, orgDefaultAgentBudget } from "./usage";
 import { resumeBudgetWaits, wakeAgentsBrainWaits } from "./usage-pause";
 import { workspaceApprovalsLevel } from "./workspace-approvals";
 import { isPersonalWorkspace } from "./workspace-mode";
@@ -104,13 +114,17 @@ export function freeHandle(base: string, taken: Set<string>) {
   }
 }
 
+/** Said beside a taken handle: who holds it may be nowhere in sight. */
+export const HANDLES_KEPT = "archived and renamed agents keep their old handle";
+
 /** "@ada is taken", with the first free one (`ada-2`) for the apps to offer. */
 const handleTaken = (handle: string, taken: Set<string>) => {
   const suggestion = freeHandle(handle, taken);
-  return new ConflictError(`@${handle} is already taken. How about @${suggestion}?`, "agent.handle_taken", {
-    handle,
-    suggestion,
-  });
+  return new ConflictError(
+    `@${handle} is already taken (${HANDLES_KEPT}). How about @${suggestion}?`,
+    "agent.handle_taken",
+    { handle, suggestion },
+  );
 };
 
 export interface AgentInput {
@@ -133,6 +147,16 @@ export interface AgentInput {
   autonomyBrakes?: Partial<AutonomySettings>;
   /** How much it asks before acting (ADR 0173): its own choice; null follows the workspace's. */
   approvalsLevel?: ApprovalsLevel | null;
+  /** Its voice in calls (ADR 0298), one of the voice service's; null: the service picks one when it first joins. */
+  voiceId?: string | null;
+  /** How lively its face is in calls (ADR 0298). */
+  callLook?: "calm" | "natural" | "expressive";
+  /** How fast it speaks in calls (ADR 0298). */
+  callPace?: CallPace;
+  /** The room its camera shows in calls (`CAMERA_SCENES`); null: its default room again. */
+  cameraScene?: string | null;
+  /** In a call, it shares an office with teammates whose rooms are offices too (on by default). */
+  shareOffice?: boolean;
 }
 
 /**
@@ -181,7 +205,7 @@ export async function validateAgentFields(db: Database, orgId: string, input: Pa
     const onEndpoint = await endpointModelError(db, orgId, input.model, input.credentialId);
     if (onEndpoint) throw onEndpoint;
     throw new ValidationError(
-      `model must be ${AUTO_MODEL}, one of: ${Object.keys(MODEL_CATALOG).join(", ")}, or one OpenRouter lists`,
+      `model must be ${AUTO_MODEL}, one of: ${Object.keys(MODEL_CATALOG).join(", ")}, one OpenRouter lists, or one the workspace's own key lists`,
     );
   }
   if (input.monthlyBudgetNanoUsd != null && input.monthlyBudgetNanoUsd < 0) {
@@ -334,13 +358,26 @@ export async function createAgent(
      * card (ADR 0164): how it introduced itself, the personal starter it began as and the apps it was made to use.
      */
     setup?: { role: string | null } & SetupExtras;
+    /** Whether it starts with its email address on, where agents have one; left out: as the workspace's new agents do. */
+    email?: boolean;
   },
   defaults: { model: string },
-  /** `via`: the agent whose card it was created from (the audit's "via"). */
-  options: { remember?: boolean; via?: string; pubsub?: PubSub } = {},
+  /**
+   * `via`: the agent whose card it was created from (the audit's "via"). `asksAlways`: it asks a person before every
+   * tool call, whoever creates it: asking more is never wider, so this needs no `manage_agents` (an import's own level).
+   */
+  options: {
+    remember?: boolean;
+    via?: string;
+    pubsub?: PubSub;
+    asksAlways?: boolean;
+    fromPackage?: boolean;
+    /** None of the team's apps: the right hand creating it for a person (ADR 0139 §2: never an agent with apps). */
+    noApps?: boolean;
+  } = {},
 ): Promise<Agent> {
   const membership = await requirePermission(db, actorId, orgId, "create_agents");
-  const { autonomy, audienceMode, audience, editors, appearance, setup, approvalsLevel, ...fields } = input;
+  const { autonomy, audienceMode, audience, editors, appearance, setup, approvalsLevel, email, ...fields } = input;
   // `create_agents` makes the creator's own agent (ADR 0085 §5): another owner, or none, is for who edits any agent.
   // So whoever gets this far may also set its Autonomia (ADR 0094): an admin or the new agent's owner.
   if (
@@ -391,10 +428,13 @@ export async function createAgent(
   const brainAuto = isAutoModel(values.model) ? { brainModel: AUTO_MODEL, brainEffort: AUTO_MODEL } : {};
   // One still being prepared gives itself to the agents with none when it is ready.
   const home = await workspaceHomeId(db, orgId);
-  // A personal workspace's agent starts with broad access (ADR 0159 §3a): every app connected there and its
-  // calendar. Only from someone who may give access, so a family member's own agent starts as a team's does.
-  // Sensitive tools still ask a person on every call; mail, databases and the computer keep their own switches.
-  const broad = personal && can(membership, "manage_agents");
+  // A new agent starts with every app the team connected, as each agent already there got it when it was connected
+  // (`grantInitialAccess`): without them its first use of each would be a "Turn on" card. Only from someone who may
+  // give access (ADR 0085 §5): a member's agent starts with their own connections alone. A personal workspace's also
+  // gets its calendar (ADR 0159 §3a). Sensitive tools still ask a person on every call; mail, databases and the
+  // computer keep their own switches.
+  const givesApps = !options.fromPackage && !options.noApps && can(membership, "manage_agents");
+  const broad = givesApps && personal;
   let agent: Agent;
   try {
     // One transaction: a value refused on the way (a role of its audience that isn't the workspace's) makes no agent.
@@ -405,7 +445,7 @@ export async function createAgent(
         .values({
           ...values,
           ...brainAuto,
-          ...(await approvalsLevelFields(tx, orgId, approvalsLevel)),
+          ...(await approvalsLevelFields(tx, orgId, options.asksAlways ? "always" : approvalsLevel)),
           machineId: home,
           orgId,
           ownerUserId,
@@ -429,6 +469,7 @@ export async function createAgent(
           handle: row.handle,
           model: row.model,
           ...(autonomy ? { autonomy } : {}),
+          ...(row.approvalsLevelOwn ? { approvalsLevel: row.approvalsLevel } : {}),
           ...(broad ? { access: "broad" } : {}),
           ...(options.via ? { via: options.via } : {}),
         },
@@ -444,42 +485,35 @@ export async function createAgent(
         tx,
         orgId,
         made.id,
-        DEFAULT_AGENT_SCOPES.map((scope) => ({ connectionId: null, scope })),
+        // Imported instructions start with workspace tools only. The owner can grant computer and other access later.
+        DEFAULT_AGENT_SCOPES.filter(
+          (scope) =>
+            !options.fromPackage ||
+            ["context", "memory", "issues", "drive", "skills", "wiki"].includes(scope.split(":")[0] ?? ""),
+        ).map((scope) => ({ connectionId: null, scope })),
       );
-      if (broad) {
+      if (givesApps) {
         const apps = await tx
           .select({ id: connectorConnections.id })
           .from(connectorConnections)
-          .where(
-            and(
-              eq(connectorConnections.orgId, orgId),
-              isNull(connectorConnections.revokedAt),
-              isNull(connectorConnections.ownerUserId),
-            ),
-          );
+          .where(and(activeService(orgId), isNull(connectorConnections.ownerUserId)));
         await grantScopes(
           tx,
           orgId,
           made.id,
           [
-            ...PERSONAL_AGENT_SCOPES.map((scope) => ({ connectionId: null, scope })),
+            ...(broad ? PERSONAL_AGENT_SCOPES : []).map((scope) => ({ connectionId: null, scope })),
             ...apps.map((c) => ({ connectionId: c.id, scope: CONNECTOR_ALL })),
           ],
           actorId,
         );
       }
       // Its owner's personal connections go on for it, as for their other agents (ADR 0099 addendum).
-      if (made.ownerUserId) {
+      if (made.ownerUserId && !options.fromPackage) {
         const own = await tx
           .select({ id: connectorConnections.id })
           .from(connectorConnections)
-          .where(
-            and(
-              eq(connectorConnections.orgId, orgId),
-              isNull(connectorConnections.revokedAt),
-              eq(connectorConnections.ownerUserId, made.ownerUserId),
-            ),
-          );
+          .where(and(activeService(orgId), eq(connectorConnections.ownerUserId, made.ownerUserId)));
         if (own.length > 0)
           await grantScopes(
             tx,
@@ -508,7 +542,8 @@ export async function createAgent(
       }
       // Every agent has a budget (its own or the org's default): the month's counter exists
       // from the start, so the first call reserves in one statement.
-      await resyncBudgetCounter(tx, orgId, made.id);
+      await ensureBudgetCounter(tx, orgId, made.id);
+      await addressForNewAgent(tx, made, email);
       await recordOperatorEvent(tx, { type: "agent.created", orgId, userId: actorId, data: { agentId: made.id } });
       // A model or key the creator picked is their latest choice; "Automático" with the default key is no choice.
       if (options.remember && (!isAutoModel(made.model) || made.credentialId)) {
@@ -523,6 +558,13 @@ export async function createAgent(
   caches.agents.delete(`${orgId}:team`);
   agent = await moveOwnLearned(db, actorId, agent, options.pubsub);
   await publishAgentsChanged(options.pubsub, orgId);
+  // Product analytics: from an agent's card or by a person, and the ready-made role it started from, if any.
+  await productEvent(db, {
+    orgId,
+    userId: actorId,
+    event: "agent_created",
+    props: { from: options.via ? "agent_card" : "person", ...(setup?.role ? { role: setup.role } : {}) },
+  });
   return agent;
 }
 
@@ -584,19 +626,36 @@ export async function handOver(
   await repointApprovals(deps, before.orgId, [before.id], owner);
 }
 
-/** The right hand's instructions, role, owner and the rest are the product's (ADR 0137): only `RIGHT_HAND_EDITABLE` changes. */
-function refuseRightHandFields(agent: Pick<Agent, "builtin">, patch: Partial<AgentInput>) {
+/**
+ * The right hand's role, owner and the rest are the product's (ADR 0137): only `RIGHT_HAND_EDITABLE` changes. Its name
+ * and handle sent as they are change nothing, so a form that sends every field still saves.
+ */
+function refuseRightHandFields(agent: Pick<Agent, "builtin" | "name" | "handle">, patch: Partial<AgentInput>) {
+  if (!isRightHand(agent)) return;
+  if (
+    (patch.name !== undefined && patch.name !== agent.name) ||
+    (patch.handle !== undefined && patch.handle !== agent.handle)
+  )
+    throw rightHandNameFixed();
   const fixed = Object.keys(patch).filter(
-    (k) => patch[k as keyof AgentInput] !== undefined && !RIGHT_HAND_EDITABLE.has(k),
+    (k) => patch[k as keyof AgentInput] !== undefined && k !== "name" && k !== "handle" && !RIGHT_HAND_EDITABLE.has(k),
   );
-  if (fixed.length > 0 && isRightHand(agent)) throw rightHandPermanent(`changed this way (${fixed.join(", ")})`);
+  if (fixed.length > 0) throw rightHandPermanent(`changed this way (${fixed.join(", ")})`);
 }
 
 /** What an agent's owner may change besides who manages it: its API model, among the keys the workspace connected. */
 const OWNER_MODEL_FIELDS: ReadonlySet<string> = new Set(["model", "credentialId"]);
 
 /** What whoever edits an agent changes (`editsAgent`, ADR 0085 addendum of 2026-11-17): how it works, not its reach. */
-const EDITOR_FIELDS: ReadonlySet<string> = new Set(["instructions", "role"]);
+const EDITOR_FIELDS: ReadonlySet<string> = new Set([
+  "instructions",
+  "role",
+  "voiceId",
+  "callLook",
+  "callPace",
+  "cameraScene",
+  "shareOffice",
+]);
 
 /**
  * Who may make this change of an agent's fields: who manages it anything (`managesAgent`); who edits it its
@@ -624,6 +683,8 @@ async function agentToUpdate(db: Executor, orgId: string, agentId: string) {
       id: agents.id,
       orgId: agents.orgId,
       builtin: agents.builtin,
+      name: agents.name,
+      handle: agents.handle,
       model: agents.model,
       credentialId: agents.credentialId,
       autonomyBrakes: agents.autonomyBrakes,
@@ -733,7 +794,16 @@ export async function updateAgent(
   try {
     [agent] = await db
       .update(agents)
-      .set({ ...stored, ...(next ?? {}), ...level, ...handover, ...previous, ...editors, updatedAt: new Date() })
+      .set({
+        ...stored,
+        ...(stored.voiceId === undefined ? {} : { voiceSource: stored.voiceId ? ("chosen" as const) : null }),
+        ...(next ?? {}),
+        ...level,
+        ...handover,
+        ...previous,
+        ...editors,
+        updatedAt: new Date(),
+      })
       .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)))
       .returning();
   } catch (error) {
@@ -757,6 +827,7 @@ export async function updateAgent(
     caches.agents.delete(`${orgId}:old-handles`);
     caches.channelMembers.deletePrefix(`${orgId}:`);
   }
+  if (agent.name !== current.name) await renameInboxes(db, orgId, agentId);
   if (before && "brain" in handover) {
     await recordAudit(db, {
       orgId,
@@ -788,7 +859,7 @@ export async function updateAgent(
     await releaseUnasked({ db, pubsub: options.pubsub }, actorId, orgId, { agentIds: [agentId] });
   }
   if (input.monthlyBudgetNanoUsd !== undefined) {
-    await resyncBudgetCounter(db, orgId, agentId);
+    await ensureBudgetCounter(db, orgId, agentId);
     // Its runs that wait for the budget look again now: one that still doesn't fit parks again quietly.
     await resumeBudgetWaits(db, orgId, agentId);
     await resolveBudgetPaused({ db, pubsub: options.pubsub }, orgId, [agentId]);
@@ -895,6 +966,12 @@ function forgetAgentCaches(orgId: string, agentId: string) {
   caches.channelMembers.deletePrefix(`${orgId}:`);
 }
 
+/**
+ * Takes an agent out of the team (ADR 0082's archive). `choices` (the archive dialog): another agent takes its routines
+ * (with their widgets), its open tasks or its channels; what nobody takes stays as archiving always left it. The agent,
+ * the handover, its tasks and its waiting requests change in one transaction, audited as `agent.archived` with the
+ * tasks it left (its unarchive gives them back). Returns what was handed over; null when it was archived already.
+ */
 export async function archiveAgent(
   db: Database,
   actorId: string,
@@ -903,40 +980,79 @@ export async function archiveAgent(
   pubsub?: PubSub,
   /** The caller already checked who may (the right hand's Desfazer, ADR 0139: the person it created it for). */
   checked = false,
-) {
+  choices: ArchiveChoices = {},
+): Promise<ArchiveHandover | null> {
   if (!checked) await requireAgentManager(db, actorId, orgId, agentId);
   await refuseRightHand(db, orgId, agentId, "archived");
-  const [gone] = await db
-    .update(agents)
-    .set({ archivedAt: new Date() })
-    .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.archivedAt)))
-    .returning({ name: agents.name, handle: agents.handle });
-  if (gone) {
-    await recordAudit(db, {
+  // Loaded here: these modules build on this one.
+  const handover = await import("./agent-handover");
+  const { handRoutinesTo } = await import("./routines");
+  if (choices.routines || choices.tasks || choices.channels) {
+    const membership = await requireActiveMembership(db, actorId, orgId);
+    const [from] = await db
+      .select()
+      .from(agents)
+      .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId)));
+    if (from) await handover.requireSuccessors(db, actorId, membership, from, choices);
+  }
+  const events = holdEvents(pubsub);
+  const done = await db.transaction(async (raw) => {
+    const tx = raw as unknown as Database;
+    const [gone] = await tx
+      .update(agents)
+      .set({ archivedAt: new Date() })
+      .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.archivedAt)))
+      .returning({ name: agents.name, handle: agents.handle });
+    if (!gone) return null;
+    const deps = { db: tx, pubsub: events.pubsub };
+    const routines = choices.routines ? await handRoutinesTo(deps, actorId, orgId, agentId, choices.routines) : 0;
+    const handed = choices.tasks ? await handover.handTasksTo(tx, orgId, agentId, choices.tasks) : [];
+    const channels = choices.channels
+      ? await handover.handChannelsTo(deps, actorId, orgId, agentId, choices.channels)
+      : 0;
+    // It leaves every task left (ADR 0188): an archived agent answers no task's conversation and starts no work.
+    const dropped = await handover.dropFromTasks(tx, orgId, agentId);
+    // What it asked and nobody decided never runs.
+    const canceled = await cancelAgentApprovals(tx, orgId, agentId, actorId);
+    await recordAudit(tx, {
       orgId,
       actor: { type: "person", id: actorId },
       action: "agent.archived",
       target: { type: "agent", id: agentId },
-      details: { name: gone.name, handle: gone.handle },
+      details: {
+        name: gone.name,
+        handle: gone.handle,
+        tasks: dropped,
+        handover: {
+          routines: choices.routines ?? null,
+          tasks: choices.tasks ?? null,
+          channels: choices.channels ?? null,
+        },
+      },
     });
-    // What waits on its plan or budget won't run: its notes say so now. Loaded here: the usage pause loads agents.
-    const { stopAgentUsageWaits } = await import("./usage-pause");
-    await stopAgentUsageWaits({ db, pubsub }, orgId, agentId).catch(() => null);
-    // It leaves every task it was on (ADR 0188): an archived agent answers no task's conversation and starts no work.
-    const { unassignGone } = await import("./issues");
-    await unassignGone({ db, pubsub }, orgId, { type: "agent", id: agentId }).catch(() => null);
-    // Its routines can't run: they read as paused now, and a person may still pause, edit or delete them.
-    const { pauseRoutinesOf } = await import("./routine-firing");
-    await pauseRoutinesOf({ db, pubsub }, orgId, { agentId }).catch(() => 0);
-  }
+    return { routines, tasks: [...handed, ...dropped.map((t) => t.id)], handed: handed.length, channels, canceled };
+  });
   // Its channel memberships stay: what runs read of a channel's members leaves it out from now on.
   forgetAgentCaches(orgId, agentId);
-  if (gone) await publishAgentsChanged(pubsub, orgId);
+  if (!done) return null;
+  await events.flush();
+  for (const row of done.canceled) await publishApproval({ db, pubsub }, row, "approval.decided").catch(() => {});
+  // What waits on its plan or budget won't run: its notes say so now.
+  const { stopAgentUsageWaits } = await import("./usage-pause");
+  await stopAgentUsageWaits({ db, pubsub }, orgId, agentId).catch(() => null);
+  const { announceTasks } = await import("./issues");
+  await announceTasks({ db, pubsub }, orgId, done.tasks).catch(() => null);
+  // The routines nobody took can't run: they read as paused now, and a person may still pause, edit or delete them.
+  const { pauseRoutinesOf } = await import("./routine-firing");
+  const kept = await pauseRoutinesOf({ db, pubsub }, orgId, { agentId }).catch(() => 0);
+  await publishAgentsChanged(pubsub, orgId);
+  return { routines: done.routines, routinesKept: kept, tasks: done.handed, channels: done.channels };
 }
 
 /**
  * Brings an archived agent back (an archive's Undo, ADR 0137): its handle was kept for it all along (`takenHandles`
- * holds archived agents'), so nothing else took it meanwhile. Not a deleted one.
+ * holds archived agents'), so nothing else took it meanwhile. Not a deleted one. Its paused routines and the tasks its
+ * archive took it off come back; what that archive handed to another agent stays there.
  */
 export async function unarchiveAgent(
   db: Database,
@@ -946,20 +1062,33 @@ export async function unarchiveAgent(
   options: { pubsub?: PubSub } = {},
 ) {
   await requireAgentManager(db, actorId, orgId, agentId);
-  const [back] = await db
-    .update(agents)
-    .set({ archivedAt: null, updatedAt: new Date() })
-    .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)))
-    .returning({ name: agents.name, handle: agents.handle });
-  if (!back) throw new NotFoundError("Agent not found");
-  await recordAudit(db, {
-    orgId,
-    actor: { type: "person", id: actorId },
-    action: "agent.unarchived",
-    target: { type: "agent", id: agentId },
-    details: { name: back.name, handle: back.handle },
+  const { restoreTasks } = await import("./agent-handover");
+  const { back, tasks } = await db.transaction(async (raw) => {
+    const tx = raw as unknown as Database;
+    const [was] = await tx
+      .select({ archivedAt: agents.archivedAt })
+      .from(agents)
+      .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)))
+      .for("update");
+    const [row] = await tx
+      .update(agents)
+      .set({ archivedAt: null, updatedAt: new Date() })
+      .where(and(eq(agents.id, agentId), eq(agents.orgId, orgId), isNull(agents.deletedAt)))
+      .returning({ name: agents.name, handle: agents.handle });
+    if (!row) return { back: null, tasks: [] };
+    await recordAudit(tx, {
+      orgId,
+      actor: { type: "person", id: actorId },
+      action: "agent.unarchived",
+      target: { type: "agent", id: agentId },
+      details: { name: row.name, handle: row.handle },
+    });
+    return { back: row, tasks: was?.archivedAt ? await restoreTasks(tx, orgId, agentId) : [] };
   });
+  if (!back) throw new NotFoundError("Agent not found");
   forgetAgentCaches(orgId, agentId);
+  const { announceTasks } = await import("./issues");
+  await announceTasks({ db, pubsub: options.pubsub }, orgId, tasks).catch(() => null);
   // Its archive paused its routines: they come back with it. Loaded here: routines builds on this module.
   const { resumeArchivedAgentRoutines } = await import("./routines");
   await resumeArchivedAgentRoutines({ db, pubsub: options.pubsub }, orgId, agentId, actorId).catch(() => 0);
@@ -1047,6 +1176,15 @@ export const agentView = (a: Agent) => ({
   approvalsLevel: a.approvalsLevel,
   /** Whether that level is its own choice; false: it follows the workspace's. */
   approvalsLevelOwn: a.approvalsLevelOwn,
+  /** Its voice in calls (ADR 0298); null: none chosen yet. */
+  voiceId: a.voiceId ?? null,
+  /** How lively its face is in calls. */
+  callLook: a.callLook,
+  callPace: a.callPace,
+  /** The room its camera shows, as a person chose it; null: its default room (`cameraScenes`). */
+  cameraScene: a.cameraScene ?? null,
+  /** In a call, it shares an office with teammates whose rooms are offices too. */
+  shareOffice: a.shareOffice,
   createdAt: a.createdAt,
 });
 

@@ -7,27 +7,40 @@ import {
   useRoutineAction,
 } from "@agenteschat/client";
 import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
+import { addDays, sameDay } from "@agenteschat/client/lib/calendar";
 import { knownErrorText } from "@agenteschat/client/lib/errors";
-import { relativeTime, toYmd, whenAt } from "@agenteschat/client/lib/format";
+import { formatTime, relativeTime, toYmd, upperFirst, whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import {
   atWorkWords,
   type RoutineFix,
   routineChannelOf,
   runPixels,
+  WAITING_KEYS,
   type Words,
 } from "@agenteschat/client/lib/routine-view";
-import { browserTimezone, onceParts, routineHookUrl, timezoneName } from "@agenteschat/client/lib/routines";
+import { browserTimezone, onceParts, routineHookUrl, routineZoneNote } from "@agenteschat/client/lib/routines";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "react-native";
 import { type HeaderAction, type HeaderMenuItem, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
+import { shortDate } from "../calendar/logic";
 import { widgetHref } from "../links/logic";
 import { chooseAction } from "../settings/parts";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { copyText, errorHaptic, successHaptic } from "../shared/parts";
-import { everyMinutes, isInbox, isRunning, nextLine, RUN_SLOTS, routineTitle, runCaption, toastParts } from "./logic";
+import {
+  everyMinutes,
+  isInbox,
+  isRunning,
+  nextLine,
+  RUN_SLOTS,
+  routineTitle,
+  runCaption,
+  toastParts,
+  zoneOf,
+} from "./logic";
 import { fromApiRule, nextLabel, ruleSentence } from "./rule";
 
 /** Rotinas' words and actions, shared by the list, a routine's screen and the form. */
@@ -54,12 +67,11 @@ export function useMyZone(fallback = "UTC"): string {
   return (meId ? dir.memberById.get(meId)?.timezone : null) || browserTimezone() || fallback;
 }
 
-/** "Quando" in words, in the routine's zone (the zone shows only when it isn't mine). */
+/** "Quando" in words, in the routine's zone (named when it isn't the phone's, the zone next runs are drawn in). */
 export function useWhenText() {
   const { t, i18n } = useTranslation();
   const orgId = useOrgId();
   const mailboxes = useMailAccounts(orgId);
-  const myZone = useMyZone();
   return useCallback(
     (r: Routine) => {
       if (r.trigger.type === "email") {
@@ -76,7 +88,7 @@ export function useWhenText() {
         return to ? t("mail.routine.when", { address: to }) : t("mail.routine.whenMillionSend");
       }
       const zone = r.trigger.timezone || "UTC";
-      const zoneNote = zone !== myZone ? ` (${timezoneName(zone, i18n.language)})` : "";
+      const zoneNote = routineZoneNote(zone, i18n.language);
       if (r.trigger.type === "once")
         return t("routines.once", { ...onceParts(i18n.language, r.trigger.at, zone), zone: zoneNote });
       const every = everyMinutes(r.trigger.cron);
@@ -87,7 +99,7 @@ export function useWhenText() {
           : r.trigger.description;
       return `${sentence}${zoneNote}`;
     },
-    [t, i18n.language, mailboxes.data, myZone],
+    [t, i18n.language, mailboxes.data],
   );
 }
 
@@ -96,8 +108,8 @@ export function useNextText() {
   const { t, i18n } = useTranslation();
   const say = useSay();
   return useCallback(
-    (r: Routine, now: Date): string => {
-      const n = nextLine(r, now);
+    (r: Routine, now: Date, listed?: readonly string[]): string => {
+      const n = nextLine(r, now, listed);
       switch (n.kind) {
         case "running":
           return say(atWorkWords(r));
@@ -108,11 +120,10 @@ export function useNextText() {
         case "paused":
           return t("routines.paused");
         case "email":
-          return n.week > 0 ? t("mail.routine.thisWeek", { count: n.week }) : t("mail.routine.waiting");
         case "event":
-          return n.week > 0 ? t("routines.eventThisWeek", { count: n.week }) : t("routines.waitingEvent");
         case "webhook":
-          return n.week > 0 ? t("routines.eventThisWeek", { count: n.week }) : t("routines.webhook.waiting");
+          if (n.week === 0) return t(WAITING_KEYS[n.kind]);
+          return t(n.kind === "email" ? "mail.routine.thisWeek" : "routines.eventThisWeek", { count: n.week });
         case "none":
           return "";
         case "soon":
@@ -124,10 +135,37 @@ export function useNextText() {
             when: n.m ? t("routines.hoursMinutes", { h: n.h, m: n.m }) : t("format.inHours", { count: n.h }),
           });
         case "at":
-          return t("routines.next", { when: nextLabel(i18n.language, n.iso) });
+          return t("routines.next", { when: nextLabel(i18n.language, n.iso, zoneOf(r)) });
       }
     },
     [t, i18n.language, say],
+  );
+}
+
+/**
+ * The next run at a row's end: "In 10 min", "Tomorrow, 8:00 AM", "Fri, Dec 4"; "Now" while it runs, "Paused"; empty for
+ * one that waits on something other than the clock.
+ */
+export function useNextShort() {
+  const { t, i18n } = useTranslation();
+  return useCallback(
+    (r: Routine, now: Date): string => {
+      const n = nextLine(r, now);
+      if (n.kind === "running") return t("calendar.now");
+      if (n.kind === "paused") return t("routines.paused");
+      if (n.kind === "soon" || n.kind === "minutes") {
+        const time = t("format.inMinutes", { count: n.kind === "minutes" ? n.minutes : 1 });
+        return upperFirst(t("followUps.inTime", { time }), i18n.language);
+      }
+      if ((n.kind !== "hours" && n.kind !== "at") || !r.nextRunAt) return "";
+      const at = new Date(r.nextRunAt);
+      const time = formatTime(i18n.language, r.nextRunAt);
+      if (sameDay(at, now)) return time;
+      return sameDay(at, addDays(now, 1))
+        ? t("mobile.calendar.line", { what: t("mobile.calendar.tomorrow"), more: time })
+        : upperFirst(shortDate(i18n.language, at), i18n.language);
+    },
+    [t, i18n.language],
   );
 }
 
@@ -248,6 +286,21 @@ export function useRoutineControls(r: Routine) {
           onError: failed,
         },
       ),
+    /** "Voltar ao agente", or "Parar o teste" while it is tested (ADR 0317): its agent does every run again. */
+    undoScript: (testing: boolean) =>
+      action.mutate(
+        { type: "undoScript", id: r.id },
+        {
+          onSuccess: () => say(t(testing ? "routines.script.testStopped" : "routines.script.undone")),
+          onError: failed,
+        },
+      ),
+    /** "Pode virar hábito" (ADR 0317), off by default: on, its agent may be asked for one; off, its habit stops at once. */
+    allowHabits: (allowed: boolean) =>
+      action.mutate({ type: "update", id: r.id, patch: { scriptsAllowed: allowed } }, { onError: failed }),
+    /** Its own model (ADR 0331); null: its agent's again. */
+    setModel: (model: string | null) =>
+      action.mutate({ type: "update", id: r.id, patch: { model } }, { onError: failed }),
     continueUsage: () =>
       action.mutate(
         { type: "continueUsage", id: r.id },
@@ -287,7 +340,12 @@ export function useRoutineControls(r: Routine) {
  * (`PushedHeader actions`); Android lists the same choices in the app's sheet (`chooseAction`). Null with nothing to
  * offer. `onDeleted`: after Apagar worked (the screen goes back).
  */
-export function useRoutineMenu(r: Routine, onDeleted?: () => void): HeaderAction | null {
+export function useRoutineMenu(
+  r: Routine,
+  onDeleted?: () => void,
+  /** The screen's own items on top (Pause or Resume). */
+  first: HeaderMenuItem[] = [],
+): HeaderAction | null {
   const { t } = useTranslation();
   const toast = useToast();
   const failed = useFailed();
@@ -333,11 +391,15 @@ export function useRoutineMenu(r: Routine, onDeleted?: () => void): HeaderAction
       },
     );
   const hookUrl = routineHookUrl(r);
+  // The copy's word is copyText's to say (Android 13 and later say it themselves); a refusal is said everywhere.
   const copyWebhook = async () => {
-    const ok = await copyText(hookUrl ?? "");
-    toast(ok ? { title: t("routines.webhookCopied") } : { title: t("mobile.app.failed"), icon: "x" });
+    const ok = await copyText(hookUrl ?? "", {
+      sensitive: true,
+      confirm: () => toast({ title: t("routines.webhookCopied") }),
+    });
+    if (!ok) toast({ title: t("mobile.app.failed"), icon: "x" });
   };
-  const items: HeaderMenuItem[] = [];
+  const items: HeaderMenuItem[] = [...first];
   // A widget's routine is changed from its widget (ADR 0135): "Open widget" stands for Edit, and it isn't duplicated.
   const widget = r.target.type === "widget" ? r.target : null;
   if (widget)

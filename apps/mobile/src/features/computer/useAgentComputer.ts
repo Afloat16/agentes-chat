@@ -1,8 +1,10 @@
 import {
-  ApiError,
+  desktopOffCall,
   isOpenHandoff,
   keys,
   type LiveRun,
+  opensComputer,
+  refusesComputer,
   useAgentAccess,
   useAgentBrowserSettings,
   useApi,
@@ -27,9 +29,9 @@ const HANDOFF_POLL_MS = 30_000;
  * What the entry and the full-screen view know of an agent's computer, as on the web: the edition (from the
  * workspace's computer setup), its screen as this person may see it (`GET …/desktop`: a 403 means they may not
  * watch it, and see no entry), its computer, browser, open request and whether it works now. `poll`: how often
- * the screen's state is asked again.
+ * the screen's state is asked again. `wake`: the view opens the computer (`useDesktopStatus`).
  */
-export function useAgentComputer(agentId: string, poll: number | false = false) {
+export function useAgentComputer(agentId: string, poll: number | false = false, wake = false) {
   const orgId = useOrgId();
   const meId = useMeId();
   const { org } = useOrg();
@@ -37,9 +39,9 @@ export function useAgentComputer(agentId: string, poll: number | false = false) 
   const setupQ = useComputerSetup(orgId);
   const edition = computerEdition(setupQ.data);
   const setup = setupView(setupQ.data, setupQ.dataUpdatedAt);
-  const desktopQ = useDesktopStatus(orgId, agentId, { poll });
-  const forbidden = desktopQ.error instanceof ApiError && desktopQ.error.status === 403;
-  const watches = desktopQ.isSuccess;
+  const desktopQ = useDesktopStatus(orgId, agentId, { poll, wake });
+  const forbidden = refusesComputer(desktopQ);
+  const watches = opensComputer(desktopQ);
   const machines = useMachines(orgId);
   const machine = machines.data?.find((m) => m.agents.some((a) => a.id === agentId)) ?? null;
   const browserQ = useAgentBrowserSettings(orgId, agentId, watches);
@@ -53,7 +55,7 @@ export function useAgentComputer(agentId: string, poll: number | false = false) 
   });
   // A run going now, as the web says it: an active mission between its runs isn't at work on the computer.
   const working = (useWorkingRuns(orgId).data ?? []).some((r) => r.agentId === agentId && r.status === "running");
-  const desktop = desktopQ.data ?? null;
+  const desktop = desktopOffCall(desktopQ.data);
   const browserOpen = handoffQ.data && isOpenHandoff(handoffQ.data) ? handoffQ.data : null;
   // The screen's own request or take over, or the browser's when its window is on the screen.
   const screenOpen = desktop?.handoff && isOpenHandoff(desktop.handoff) ? desktop.handoff : null;

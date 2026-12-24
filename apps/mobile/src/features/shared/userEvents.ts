@@ -7,6 +7,7 @@ import {
   applyLiveEvent,
   applyMachineEvent,
   applyNotificationEvent,
+  applyTalkAskEvent,
   applyUnreadEvent,
   applyWorkspaceEvent,
   cacheApproval,
@@ -18,11 +19,14 @@ import {
   type ThreadFollowEvent,
   type ThreadInfo,
 } from "@agenteschat/client";
+import { hearRelay } from "@agenteschat/client/lib/relay";
+import { pushTagsToClear } from "@agenteschat/client/lib/shown-pushes";
 import { playSound, soundForEvent } from "@agenteschat/client/lib/sounds";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { countReconnect } from "@/lib/perf";
+import { clearShownPushes } from "@/lib/push";
 import { feedIsland, island } from "../island/island";
 import { useConnection, useOrgId } from "./hooks";
 
@@ -39,6 +43,8 @@ export function useUserEvents() {
   useEffect(() => {
     if (!connection) return;
     const offUser = connection.onUserEvent((event) => {
+      // Who answered a sign-in through the computer, for the screen that hands it to one (ADR 0299).
+      hearRelay(event);
       if ((event.type === "approval.created" || event.type === "approval.decided") && "approval" in event) {
         cacheApproval(qc, orgId, event.approval as Approval);
         void qc.invalidateQueries({ queryKey: keys.approvals(orgId) });
@@ -47,6 +53,9 @@ export function useUserEvents() {
         applyNotificationEvent(qc, orgId, event);
         // The island at the top (ADR 0071 §9): what reaches me while the app is open, and what I settled elsewhere.
         feedIsland(event);
+        // Read or settled on another device, a call answered there included: it leaves this phone's tray too.
+        const settled = pushTagsToClear(event);
+        if (settled.length) void clearShownPushes(() => settled);
         // Something new reached you somewhere: the conversation list's unread and last lines, at once, unless its
         // message's `channel.activity` already put them in. A fetch under way serves a burst (the undo of "Clear all"
         // restores row by row); a new one stands for the burst read the message's own `channel.activity` queued.
@@ -59,6 +68,8 @@ export function useUserEvents() {
       }
       // Unread marks: a message where you are, and your reads and mutes from any device.
       applyUnreadEvent(qc, orgId, event);
+      // "Pedir para falar": an ask of mine, or one I may decide, changed in that conversation.
+      applyTalkAskEvent(qc, orgId, event);
       // "Seguir" changed on one of your devices.
       if (event.type === "thread.follow" && "threadId" in event) {
         const follow = event as ThreadFollowEvent;

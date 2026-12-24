@@ -6,21 +6,24 @@ import { type SQL, sql } from "@agenteschat/db";
  * delete the workspace). Agents never hold these: what an agent may do comes from its own scopes (Tool Gateway).
  * The apps draw the roles screen from `PERMISSION_AREAS` (sent by `GET …/roles`) and name each key with i18n.
  * `mention_everyone` (Discord's "Mention @everyone"): `@todos` in any conversation but a DM mentions all its members,
- * people and agents; administrators and owners hold it, `everyone` doesn't, so no migration backfills it. Keys no
+ * people and agents; administrators and owners hold it, `everyone` doesn't, so no migration backfills it.
+ * `dm_agents`: writing to an agent in a DM (ADR 0085 addendum of 2026-12-02). Without it a person calls agents in
+ * channels and still reads what agents send them; their right hand is never kept out. Keys no
  * longer listed here (`use_others_plans`, retired when plans began serving the whole workspace, ADR 0059 §3) may still
  * sit in stored roles: every reader skips them (`isRolePermission`).
  */
 export const PERMISSION_AREAS = [
   {
     id: "chat",
-    use: ["post", "create_channels"],
-    keys: ["post", "create_channels", "mention_everyone", "manage_channels"],
+    use: ["post", "create_channels", "record_calls", "bring_agents_out"],
+    keys: ["post", "create_channels", "record_calls", "bring_agents_out", "mention_everyone", "manage_channels"],
   },
   {
     id: "agents",
-    use: ["talk_to_agents", "view_all_agents", "assign_work", "manage_routines"],
+    use: ["talk_to_agents", "dm_agents", "view_all_agents", "assign_work", "manage_routines"],
     keys: [
       "talk_to_agents",
+      "dm_agents",
       "view_all_agents",
       "assign_work",
       "manage_routines",
@@ -111,13 +114,16 @@ export const isRolePermission = (v: unknown): v is RolePermission =>
 
 /**
  * What the `everyone` role ("Todos") holds in a new workspace: what any member could do before roles, now as
- * keys (the same list as migration 0130, with `own_computers` from migration 0211, `create_agents` from 0272 and
- * `view_all_agents` from 0275).
+ * keys (the same list as migration 0130, with `own_computers` from migration 0211, `create_agents` from 0272,
+ * `view_all_agents` from 0275, `dm_agents` from 0386, `record_calls` from 0467 and `bring_agents_out` from 0514).
  */
 export const EVERYONE_DEFAULTS: readonly RolePermission[] = [
   "post",
   "create_channels",
+  "record_calls",
+  "bring_agents_out",
   "talk_to_agents",
+  "dm_agents",
   "view_all_agents",
   "assign_work",
   "create_agents",

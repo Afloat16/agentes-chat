@@ -3,13 +3,14 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { join } from "node:path";
+import { toChannelName } from "@agenteschat/client/lib/channel-refs";
 import { modelChoices } from "@agenteschat/client/lib/providers";
+import { applyStyles, kitCss, styleOf } from "@agenteschat/ui/testing";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { channelNameError, toChannelName } from "@/components/NewChannelDialog";
-import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedDm, seedState } from "./fake-api";
+import { channelNameError, typedName } from "@/components/NewChannelDialog";
+import { ADA_ID, ATLAS_ID, comfortable, createFakeApi, ENG_ID, ORG_ID, seedDm, seedState } from "./fake-api";
 import { proceed, startAs } from "./new-agent-flow";
-import { endExit, exitsLast, renderApp, screen, settle } from "./render";
+import { endExit, exitsLast, openChannelSettings, renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -31,18 +32,31 @@ const pick = async (combobox: HTMLElement, option: RegExp | string) => {
 };
 const nav = () => screen().getByRole("navigation", { name: "Navegação do workspace" });
 
-describe("receipt on the right of the header line", () => {
-  test("a person's message carries the check in the header aside", async () => {
-    await go(`c/${ENG_ID}`);
-    const ask = screen()
+describe("a teammate's receipt", () => {
+  const ask = () => {
+    const message = screen()
       .getAllByRole("article")
-      .find((a) => a.textContent?.includes("o login está devolvendo 401")) as HTMLElement;
-    expect(ask.querySelector(".ac-msg__head .ac-msg__aside .ac-receipt__check")).not.toBeNull();
+      .find((a) => a.textContent?.includes("o login está devolvendo 401"));
+    if (!message) throw new Error("Missing teammate's question");
+    return message;
+  };
+
+  test("comfortable keeps the check in the header aside", async () => {
+    await go(`c/${ENG_ID}`, comfortable(seedState()));
+    expect(ask().querySelector(".ac-msg__head .ac-msg__aside .ac-receipt__check")).not.toBeNull();
+  });
+
+  test("bubbles keep the check beside the time in the bubble, out of the byline", async () => {
+    await go(`c/${ENG_ID}`);
+    const message = ask();
+    expect(message.querySelectorAll(".ac-receipt__check")).toHaveLength(1);
+    expect(message.querySelector(".ac-msg__text > .ac-msg__in-time .ac-receipt__check")).not.toBeNull();
+    expect(message.querySelector(".ac-msg__text > .ac-msg__bubble-face")).not.toBeNull();
   });
 });
 
 describe("sidebar: no agent twice", () => {
-  test("an agent's DM is its row under Agentes, with its unread; 'Mensagens diretas' lists the people", async () => {
+  test("an agent's DM is its one row, with its unread; 'Mensagens diretas' lists people and agents together", async () => {
     const state = seedState();
     seedDm(state, { type: "agent", id: ADA_ID }, { ago: 1, unread: 3 });
     seedDm(state, { type: "person", id: "u-joao" }, { ago: 5, unread: 1 });
@@ -53,9 +67,14 @@ describe("sidebar: no agent twice", () => {
       .filter((l) => l.textContent?.includes("Ada"));
     expect(adaLinks).toHaveLength(1);
     expect(adaLinks[0]?.getAttribute("href")).toBe(`/org/${ORG_ID}/dm/agent/${ADA_ID}`);
-    expect(within(adaLinks[0] as HTMLElement).getByLabelText("3 mensagens não lidas").textContent).toBe("3");
+    expect(within(adaLinks[0] as HTMLElement).getByText("3 mensagens não lidas")).toBeTruthy();
+    expect(adaLinks[0]?.querySelector(".sidebar__face-count")?.textContent).toBe("3");
     const dmsGroup = within(nav()).getByText("Mensagens diretas").closest(".sidebar__group") as HTMLElement;
-    expect([...dmsGroup.querySelectorAll("a .sidebar__item-label")].map((l) => l.textContent)).toEqual(["João"]);
+    expect([...dmsGroup.querySelectorAll("a .sidebar__item-label")].map((l) => l.textContent)).toEqual([
+      "Ada",
+      "João",
+      "Atlas",
+    ]);
   });
 });
 
@@ -83,8 +102,6 @@ describe("Criar canal", () => {
     await newChannel();
     return screen().getByRole("dialog", { name: "Criar canal" });
   };
-  const sheet = (path: string) => Bun.file(join(import.meta.dir, path)).text();
-  const rule = (css: string, selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
 
   for (const count of [2, 30]) {
     test(`one column with ${count} agents: name, description, then the members; the footer outside the scroll`, async () => {
@@ -112,29 +129,30 @@ describe("Criar canal", () => {
       expect(foot.closest(".ac-dialog__body, .ac-dialog__list")).toBeNull();
       expect(foot.textContent).toContain("0 selecionado");
       expect(within(foot).getByRole("button", { name: "Cancelar" })).toBeTruthy();
-      expect(within(foot).getByRole("button", { name: "Criar #canal" })).toBeTruthy();
-      // The column scrolls when the screen is short (a phone's sheet too); the list scrolls in its box; the footer
-      // never shrinks.
-      const ui = await sheet("../../../packages/ui/src/styles/components.css");
-      const app = await sheet("../src/layout.css");
-      expect(rule(ui, ".ac-dialog__body")).toContain("overflow-y: auto;");
-      expect(rule(ui, ".ac-dialog__body")).toContain("flex-direction: column;");
-      expect(rule(app, ".people-picker__results")).toMatch(/max-height: \d+px;[\s\S]*overflow-y: auto;/);
-      expect(ui).toMatch(/\.ac-dialog__foot \{\n {2}flex: none;/);
-      // The list ends the body, right over the footer's line: it drops its own, so one line shows there, not two.
+      // With no name yet, the button says what it does, never a made-up name; the rule for names is the label's ⓘ.
+      expect(within(foot).getByRole("button", { name: "Criar canal" })).toBeTruthy();
+      expect(dialog.textContent).not.toContain("#canal");
+      expect(within(dialog).getByRole("button", { name: "Sobre Nome" })).toBeTruthy();
+      // On a short screen the column scrolls and the footer never shrinks.
+      const unstyle = applyStyles(await kitCss());
+      expect(styleOf(body as Element, "overflow-y")).toMatch(/^(auto|scroll)$/);
+      expect(styleOf(foot, "flex-shrink")).toBe("0");
+      unstyle();
+      // The list ends the body, right over the footer's line.
       expect(body?.lastElementChild?.classList.contains("people-picker")).toBe(true);
       expect(foot.classList.contains("ac-dialog__foot--bar")).toBe(true);
-      expect(rule(ui, ".ac-dialog__foot--bar")).toContain("border-top: 1px solid");
-      expect(rule(app, ".people-picker__results")).toContain("border-bottom: 1px solid");
-      expect(rule(app, ".ac-dialog__body > .people-picker:last-child .people-picker__results")).toContain(
-        "border-bottom: 0;",
-      );
     });
   }
 
   test("name rules", () => {
     expect(toChannelName("Marketing Brasil")).toBe("marketing-brasil");
     expect(toChannelName("Ação!")).toBe("acao");
+    expect(toChannelName("마케팅 회의!")).toBe("마케팅-회의");
+    expect(channelNameError("마케팅-회의", new Set())).toBeNull();
+    // Mid-composition the text stays: "か" is typed as "ｋ" first.
+    const composing = new InputEvent("input", { isComposing: true });
+    expect(typedName("ｋ", composing, false)).toBe("ｋ");
+    expect(typedName("営業 １", null, false)).toBe("営業-1");
     expect(channelNameError("eng", new Set(["eng"]))).toBe("taken");
     expect(channelNameError("-x", new Set())).toBe("invalid");
     expect(channelNameError("vendas", new Set(["eng"]))).toBeNull();
@@ -176,11 +194,12 @@ describe("Criar canal", () => {
 
 describe("Detalhes do canal: membros", () => {
   const openDetails = async () => {
-    await click(within(screen().getByRole("main")).getByRole("button", { name: "Configurações do canal" }));
+    await openChannelSettings();
     await settle(3);
     const dialog = screen().getByRole("dialog", { name: "#eng" });
-    // Who manages it lands on Visão geral (ADR 0134); a member sees the members alone.
-    const members = within(dialog).queryByRole("button", { name: "Membros" });
+    // Who manages it lands on the channel's fields and opens Membros from its row, the dialog then named for it (ADR
+    // 0134); a member sees the members alone.
+    const members = within(dialog).queryByRole("button", { name: /^Membros/ });
     if (members) {
       await click(members);
       await settle(2);
@@ -221,7 +240,7 @@ describe("Detalhes do canal: membros", () => {
         .getAttribute("aria-checked"),
     ).toBe("true");
     expect(await mentionOnly(state, menu)).toEqual({ patch: [ORG_ID, ENG_ID, ATLAS_ID, false], put: false });
-    expect(screen().getByRole("dialog", { name: "#eng" }).textContent).toContain("Espera alguém chamar @atlas");
+    expect(screen().getByRole("dialog", { name: "Membros" }).textContent).toContain("Espera alguém chamar @atlas");
     // Not on my own row; on another, it asks first.
     expect(within(dialog).queryByRole("button", { name: "Opções de Walter" })).toBeNull();
     await click(within(await openMenu("João")).getByRole("menuitem", { name: "Tirar do canal" }));
@@ -234,7 +253,7 @@ describe("Detalhes do canal: membros", () => {
       ENG_ID,
       { userId: "u-joao" },
     ]);
-    dialog = screen().getByRole("dialog", { name: "#eng" });
+    dialog = screen().getByRole("dialog", { name: "Membros" });
     await click(within(dialog).getByRole("button", { name: "Adicionar pessoa ou agente" }));
     const add = screen().getByRole("dialog", { name: "Adicionar a #eng" });
     // Only who isn't in the channel.
@@ -251,7 +270,7 @@ describe("Detalhes do canal: membros", () => {
       ENG_ID,
       { userId: "u-joao" },
     ]);
-    dialog = screen().getByRole("dialog", { name: "#eng" });
+    dialog = screen().getByRole("dialog", { name: "Membros" });
     expect(dialog.textContent).toContain("João");
   });
 
@@ -471,21 +490,37 @@ describe("agent questions (ask_user)", () => {
     );
     const card = screen().getByRole("group", { name: "Pergunta de Ada" });
     expect(card.textContent).toContain("Faço o deploy agora ou depois das 18h?");
-    // A request card: what kind of request (waiting for me needs no words); the choices in its footer.
+    // A request card: the question as its title, with no kind's mark (waiting for me needs no words); the choices
+    // under it.
     expect(card.getAttribute("data-ask-kind")).toBe("question");
-    expect(card.querySelector(".rq__head")?.textContent).toBe("Pergunta");
+    expect(card.querySelector(".rq__top .rq__mark")).toBeNull();
+    expect(card.querySelector(".rq__top-words")?.textContent).toBe("Faço o deploy agora ou depois das 18h?");
+    // In Bolhas it is one of Ada's bubbles: named over it as any, its first line only what it asks.
+    expect(card.querySelector(".profile-trigger--name")).toBeNull();
+    expect(card.closest("article")?.querySelector(".profile-trigger--name")?.textContent).toBe("Ada");
     // With choices, writing another answer is "Outra resposta": a field opens in the card, focused.
     await click(within(card).getByRole("button", { name: "Outra resposta" }));
     expect(document.activeElement === within(card).getByRole("textbox", { name: "Sua resposta" })).toBe(true);
     await click(within(card).getByRole("button", { name: "Depois das 18h" }));
     await settle(4);
-    // Answered: the same card, the question still its words, the answer bold where the choices were.
+    // Answered: folded to one line, what was picked and when, all of it the button that opens the card again.
+    const folded = screen().getByRole("group", { name: "Pergunta de Ada" });
+    expect(folded.classList.contains("rq--receipt")).toBe(true);
+    expect(folded.querySelector(".rq__receipt-words")?.textContent).toStartWith("Você respondeu: Depois das 18h");
+    await click(within(folded).getByRole("button", { expanded: false }));
+    // Opened: the same card, the question still its title, the answer bold where the choices were.
     const done = screen().getByRole("group", { name: "Pergunta de Ada" });
     expect(done.classList.contains("rq--ended")).toBe(true);
-    expect(done.querySelector(".rq__lead")?.textContent).toBe("Faço o deploy agora ou depois das 18h?");
-    expect(done.querySelector(".rq__answer-text")?.textContent).toBe("Você respondeu: Depois das 18h");
-    expect(within(done).queryByRole("button")).toBeNull();
-    expect(done.querySelector(".rq-done__mark[data-done]")).not.toBeNull();
+    expect(done.querySelector(".rq__top-words")?.textContent).toBe("Faço o deploy agora ou depois das 18h?");
+    expect(done.querySelector(".rq__result-text")?.textContent).toBe("Você respondeu: Depois das 18h");
+    // No request actions remain, only the chevron that folds it back (the name over the bubble is the row's).
+    expect(
+      within(done)
+        .queryAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Recolher"]);
+    expect(done.querySelector(".rq__result")?.getAttribute("data-tone")).toBe("ok");
+    expect(done.querySelector(".rq__result-mark")).toBeNull();
     expect(done.querySelector("b")?.textContent).toBe("Depois das 18h");
     expect(done.closest("article")?.textContent).toContain("Faço o deploy agora ou depois das 18h?");
     expect(state.calls.find((c) => c.method === "questions.answer")?.args).toEqual([
@@ -493,6 +528,8 @@ describe("agent questions (ask_user)", () => {
       "q1",
       { choice: "Depois das 18h" },
     ]);
+    await click(within(done).getByRole("button", { name: "Recolher" }));
+    expect(screen().getByRole("group", { name: "Pergunta de Ada" }).classList.contains("rq--receipt")).toBe(true);
   });
 
   test("the choices are a list, one a line with its number key; with the focus in it, a number answers", async () => {
@@ -524,14 +561,14 @@ describe("agent questions (ask_user)", () => {
     await settle();
     const card = screen().getByRole("group", { name: "Pergunta de Ada" });
     const list = card.querySelector(".rq__choices") as HTMLElement;
-    // Each choice its key and words; "Outra resposta" the list's last line; the footer says the keys.
+    // Each choice its key and words; "Outra resposta" the list's last line.
     expect([...list.querySelectorAll(".rq__choice")].map((b) => b.textContent)).toEqual([
       "1Teste fechado",
       "2Teste aberto",
       "3Produção",
       "Outra resposta",
     ]);
-    expect(card.querySelector(".rq__foot .rq__keys")?.textContent).toBe("Tecle 1–3 para responder");
+    expect(card.querySelector(".rq__keys")).toBeNull();
     within(list).getByRole("button", { name: "Teste fechado" }).focus();
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: "2" });
     await settle(4);
@@ -661,9 +698,43 @@ describe("agent questions (ask_user)", () => {
       createdAt: new Date().toISOString(),
     });
     await go(`c/${ENG_ID}`, state);
+    // Answered, it folds to its one line: opened, the question is its card's alone.
+    await click(within(screen().getByRole("group", { name: "Pergunta de Ada" })).getByRole("button"));
     const card = screen().getByRole("group", { name: "Pergunta de Ada" });
     const message = card.closest("article") as HTMLElement;
     expect(message.textContent?.split(text).length).toBe(2);
+  });
+
+  test("an open question shows the agent's why whole under it", async () => {
+    const state = seedState();
+    const why = "O aviso vai para o canal todo:\nBom dia, time! Hoje às 15h a gente revisa o roteiro da feira.";
+    const question = {
+      id: "q4",
+      agentId: ADA_ID,
+      channelId: ENG_ID,
+      threadId: null,
+      messageId: "msg-q4",
+      text: "Posso mandar este aviso no canal?",
+      choices: ["Pode mandar", "Não mande"],
+      status: "open",
+      answer: null,
+      answeredByUserId: null,
+    };
+    state.messages.push({
+      id: "msg-q4",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "agent", id: ADA_ID },
+      body: question.text,
+      mentionedAgentIds: [],
+      agentRunId: "r-q4",
+      meta: { question, questionId: "q4", why },
+      createdAt: new Date().toISOString(),
+    });
+    await go(`c/${ENG_ID}`, state);
+    const card = screen().getByRole("group", { name: "Pergunta de Ada" });
+    const line = card.querySelector(".rq__why--whole");
+    expect(line?.textContent).toContain("Hoje às 15h a gente revisa o roteiro da feira.");
   });
 
   test("a question someone already answered (409) is explained on the card", async () => {

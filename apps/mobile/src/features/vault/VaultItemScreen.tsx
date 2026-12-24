@@ -10,7 +10,7 @@ import {
   type VaultScope,
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { canMoveVaultItem } from "@agenteschat/client/lib/vault";
+import { canMoveVaultItem, ownKeyFirst } from "@agenteschat/client/lib/vault";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -23,7 +23,6 @@ import { LoadFailed } from "../shared/FirstUse";
 import { useNow, useOrgId } from "../shared/hooks";
 import { goBack, successHaptic } from "../shared/parts";
 import {
-  accessSentence,
   agentsSummary,
   CONTACT_FIELDS,
   editProblem,
@@ -81,7 +80,8 @@ function ItemPage({ item }: { item: VaultItemDetail }) {
   const update = useUpdateVaultItem(orgId);
   const remove = useDeleteVaultItem(orgId);
   const move = useMoveVaultItem(orgId);
-  const movable = canMoveVaultItem(item, useVault(orgId).data?.canManageTeam ?? false);
+  const vault = useVault(orgId).data;
+  const movable = canMoveVaultItem(item, vault?.canManageTeam ?? false);
   const moveTo: VaultScope = item.scope === "team" ? "personal" : "team";
   const moveLabel = t(moveTo === "team" ? "vault.move.toTeam" : "vault.move.toPersonal");
   const [form, setForm] = useState<VaultForm>(() => formOf(item));
@@ -180,6 +180,11 @@ function ItemPage({ item }: { item: VaultItemDetail }) {
           <Note icon="wait">{t("mobile.vault.item.missingText", { name: item.sourceName ?? "" })}</Note>
         </View>
       ) : null}
+      {ownKeyFirst(item, vault?.items ?? []) ? (
+        <View style={styles.note}>
+          <Note icon="key">{t("vault.item.ownFirst", { name: item.keyName })}</Note>
+        </View>
+      ) : null}
       {/* A contact whose saved fields don't open on the server (ADR 0144): who manages it types them again. */}
       {item.unreadable ? (
         <View style={styles.note}>
@@ -255,8 +260,6 @@ function ItemPage({ item }: { item: VaultItemDetail }) {
         <GroupedFooter>{t("mobile.vault.item.externalText", { name: item.sourceName ?? "" })}</GroupedFooter>
       ) : hasValue && !item.hasSecret ? (
         <GroupedFooter>{t("mobile.vault.item.noValue")}</GroupedFooter>
-      ) : hasValue && ownFields ? (
-        <GroupedFooter>{t("mobile.vault.item.sealedHelp")}</GroupedFooter>
       ) : null}
 
       {hasValue && ownFields ? (
@@ -269,6 +272,7 @@ function ItemPage({ item }: { item: VaultItemDetail }) {
                 value={form.secret}
                 onChange={(secret) => set({ secret })}
                 secureTextEntry
+                lines={item.kind === "key"}
                 textContentType="none"
                 autoComplete="off"
                 autoCapitalize="none"
@@ -282,7 +286,6 @@ function ItemPage({ item }: { item: VaultItemDetail }) {
               />
             )}
           </GroupedList>
-          {changing ? <GroupedFooter>{t("mobile.vault.item.changeHelp")}</GroupedFooter> : null}
         </>
       ) : null}
 
@@ -318,12 +321,6 @@ function ItemPage({ item }: { item: VaultItemDetail }) {
 
       <GroupedHeader>{t("mobile.vault.access.title")}</GroupedHeader>
       <GroupedList>
-        <GroupedRow
-          icon={item.scope === "personal" ? "lock" : "members"}
-          label={scopeName}
-          sub={item.scope === "personal" ? t("mobile.vault.scope.personalText") : t("mobile.vault.scope.teamText")}
-          subLines={3}
-        />
         {item.scope === "team" ? (
           <GroupedRow
             icon="person"
@@ -350,46 +347,41 @@ function ItemPage({ item }: { item: VaultItemDetail }) {
           />
         ) : null}
       </GroupedList>
-      <GroupedFooter>
-        {[
-          accessSentence(t, item.scope, item.access, names),
-          external && item.accessFromConnection ? t("mobile.vault.access.followsConnection") : null,
-        ]
-          .filter(Boolean)
-          .join(" ")}
-      </GroupedFooter>
+      {external && item.accessFromConnection ? (
+        <GroupedFooter>{t("mobile.vault.access.followsConnection")}</GroupedFooter>
+      ) : null}
 
-      <GroupedHeader>{t("mobile.vault.uses.title")}</GroupedHeader>
-      {item.uses.length === 0 ? (
-        <GroupedFooter>{t("mobile.vault.uses.none")}</GroupedFooter>
-      ) : (
-        <GroupedList>
-          {item.uses.map((use) => (
-            <GroupedRow
-              key={use.id}
-              leading={
-                <Face
-                  who={use.agentId ? { type: "agent", id: use.agentId } : { type: "person", id: use.userId }}
-                  size={32}
-                  live={false}
-                />
-              }
-              label={usageWords(t, use, names)}
-              labelLines={2}
-              sub={usageFacts(t, i18n.language, use, names, new Date(now))}
-            />
-          ))}
-        </GroupedList>
-      )}
+      {item.uses.length > 0 ? (
+        <>
+          <GroupedHeader>{t("mobile.vault.uses.title")}</GroupedHeader>
+          <GroupedList>
+            {item.uses.map((use) => (
+              <GroupedRow
+                key={use.id}
+                leading={
+                  <Face
+                    who={use.agentId ? { type: "agent", id: use.agentId } : { type: "person", id: use.userId }}
+                    size={32}
+                    live={false}
+                  />
+                }
+                label={usageWords(t, use, names)}
+                labelLines={2}
+                sub={usageFacts(t, i18n.language, use, names, new Date(now))}
+              />
+            ))}
+          </GroupedList>
+        </>
+      ) : null}
 
       {item.can.delete ? (
         <>
           <Gap />
           <GroupedList>
             <GroupedRow
-              icon="trash"
               label={t("mobile.vault.item.delete")}
               danger
+              centered
               disabled={remove.isPending}
               onPress={askDelete}
             />

@@ -17,14 +17,15 @@ import {
   usageWaitingText,
 } from "@agenteschat/client/lib/usage-queue";
 import { Button, Chip, Dialog, DialogBody, DialogFooter, InfoHint, Segmented, useNow } from "@agenteschat/ui";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentAvatar, AgentSpinner } from "@/components/AgentAvatar";
+import { AgentAvatar } from "@/components/AgentAvatar";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { OpensAgent } from "@/components/OpensAgent";
 import { useOrg } from "@/components/org-context";
 import { AnswerAnywayButton, DontRunButton, TextAction } from "@/components/UsagePauseCard";
+import { useWhoThinks } from "@/components/who-thinks-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useAgentPresence } from "@/hooks/usePresence";
 import { useToast } from "@/lib/toast";
@@ -95,6 +96,7 @@ export function UsageQueueDialog({
   // The switch only when both lists have something: otherwise the one that does.
   const tab: UsageQueueTab = waiting === 0 ? "skipped" : skipped === 0 ? "queued" : chosen;
   const leave = () => onOpenChange(false);
+  const thinks = useWhoThinks();
   // "Não rodar nenhuma?" asked in place takes the whole footer.
   const [asking, setAsking] = useState(false);
   const title = queue ? usageQueueTitle(t, i18n.language, agent, queue, new Date(now)) : agent;
@@ -125,19 +127,21 @@ export function UsageQueueDialog({
           title
         )
       }
-      // Asleep while it waits on the limit, awake (its live state) once it picks up.
+      // Asleep while it waits on the limit, awake (its live state) once it picks up, in its aura while it answers one:
+      // the row's "Respondendo" needs no sign of its own (ADR 0084 §26).
       leading={
         <OpensAgent agentId={agentId} onOpen={leave}>
           <AgentAvatar
             agentId={agentId}
             name={agent}
             size="sm"
+            running={queue?.rows.some((row) => row.state === "answering")}
             state={queue?.reason && !usageQueueResuming(queue) ? "sleeping" : undefined}
           />
         </OpensAgent>
       }
       closeLabel={t("common.close")}
-      width={440}
+      size="sm"
       className="cq-dialog uq-dialog"
     >
       <DialogBody>
@@ -145,7 +149,6 @@ export function UsageQueueDialog({
           <div className="uq">
             {waiting > 0 && skipped > 0 && (
               <Segmented
-                block
                 size="sm"
                 label={t("usageQueue.lists")}
                 value={tab}
@@ -159,7 +162,7 @@ export function UsageQueueDialog({
             {waiting === 0 && skipped === 0 ? (
               <p className="cq__empty">{t("usageQueue.empty")}</p>
             ) : tab === "queued" ? (
-              <WaitingRows queue={queue} agentId={agentId} now={now} onLeave={leave} />
+              <WaitingRows queue={queue} now={now} onLeave={leave} />
             ) : (
               <SkippedRows rows={queue.closed} agentId={agentId} now={now} onLeave={leave} />
             )}
@@ -175,15 +178,16 @@ export function UsageQueueDialog({
           bar
           note={
             asking ? undefined : (
-              <Link
+              <Button
+                variant="bare"
                 className="cq-link"
-                to="/org/$orgId/agents/$agentId"
-                params={{ orgId: org.id, agentId }}
-                search={{ tab: "settings", sec: "brain" }}
-                onClick={leave}
+                onClick={() => {
+                  leave();
+                  thinks?.open(agentId);
+                }}
               >
                 {t("usageQueue.switchAi", agentGrammar(agent))}
-              </Link>
+              </Button>
             )
           }
         >
@@ -226,17 +230,7 @@ function useOpenConversation(onLeave: () => void) {
  * In the order it picks them up, one line each: "1 #suporte · Ana e Bruno · há 40 min", with "Não rodar" only where the
  * viewer may use it and "Respondendo" on the one it answers now. The whole row opens the conversation.
  */
-function WaitingRows({
-  queue,
-  agentId,
-  now,
-  onLeave,
-}: {
-  queue: UsageQueue;
-  agentId: string;
-  now: number;
-  onLeave: () => void;
-}) {
+function WaitingRows({ queue, now, onLeave }: { queue: UsageQueue; now: number; onLeave: () => void }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
@@ -262,10 +256,7 @@ function WaitingRows({
               </button>
               <span className="uq__act">
                 {row.state === "answering" ? (
-                  <span className="uq__now">
-                    <AgentSpinner agentId={agentId} />
-                    {t("usageQueue.answering")}
-                  </span>
+                  <span className="uq__now">{t("usageQueue.answering")}</span>
                 ) : row.mayStop ? (
                   <DontRunButton runId={row.runId} may />
                 ) : null}

@@ -1,14 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { CHROME_DOWNLOAD_URL } from "@agenteschat/adapters/machine-protocol";
+import { ApiError, type VaultImportResult } from "@agenteschat/client";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { AddressBar } from "../src/components/browser/AddressBar";
+import { ImageCropDialog } from "../src/components/ProfilePhoto";
 import { RequestCard } from "../src/components/RequestCard";
+import { VaultImportDialog } from "../src/components/vault/VaultImportDialog";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { notification } from "./fakes/notifications";
-import { renderApp, screen, settle } from "./render";
+import { renderApp, renderPage, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -16,33 +20,87 @@ afterEach(() => cleanup());
 const off = (el: Element) => (el as HTMLButtonElement).disabled || el.closest("fieldset[disabled]") !== null;
 
 describe("a form whose action is on its way", () => {
-  test("what the CSS reached as a child it still reaches through the lock's fieldset", async () => {
-    const read = (path: string) => Bun.file(new URL(path, import.meta.url).pathname).text();
-    expect(await read("../src/components/tasks/tasks.css")).toMatch(/\.tm-saywhy \.tm-why \{\s*flex: 1;/);
-    expect(await read("../src/layout.css")).toContain(".rq > .ac-locked > .waitcard__lines {");
+  const drop = (on: Element, file: File) =>
+    act(async () => {
+      fireEvent.drop(on, { dataTransfer: { types: ["Files"], files: [file], items: [] } });
+      await Bun.sleep(1);
+    });
+
+  test("a passwords file dropped while another is being read starts no second import", async () => {
+    const api = createFakeApi();
+    const read = Promise.withResolvers<VaultImportResult>();
+    const sent: string[] = [];
+    api.vault = {
+      importCsv: async (_orgId: string, input: { csv: string }) => {
+        sent.push(input.csv);
+        return read.promise;
+      },
+    } as unknown as NonNullable<typeof api.vault>;
+    await renderPage(<VaultImportDialog canManageTeam scope="team" onClose={() => {}} />, { api, org: true });
+    const area = document.querySelector(".vlt-drop__area") as HTMLElement;
+    await drop(area, new File(["first"], "a.csv", { type: "text/csv" }));
+    await drop(area, new File(["second"], "b.csv", { type: "text/csv" }));
+    expect(sent).toEqual(["first"]);
+    await act(async () => read.resolve({ added: 2, updated: 0, skipped: [], format: "chrome" }));
+    await settle(2);
+    expect(document.querySelector(".vlt-import__file")?.textContent).toContain("a.csv");
   });
 
-  test("the kit's small buttons with no disabled look of their own dim with the form", async () => {
-    const css = await Bun.file(new URL("../src/layout.css", import.meta.url).pathname).text();
-    for (const name of [".ac-recur__day", ".ac-token__remove", ".ac-searchfield__clear", ".ac-setmore__toggle"])
-      expect(css).toMatch(new RegExp(`\\.ac-locked:disabled :is\\([^)]*\\${name}`));
+  /** The photo's dialog, its saving and removing on their way until the test ends. */
+  const photo = async () => {
+    const never = () => new Promise<never>(() => {});
+    await renderPage(
+      <ImageCropDialog
+        open
+        onClose={() => {}}
+        title="Foto"
+        help=""
+        placeholder={null}
+        hasImage
+        removeLabel="Remover foto"
+        save={never}
+        remove={never}
+        onSaved={() => {}}
+        onRemoved={() => {}}
+      />,
+      { api: createFakeApi() },
+    );
+  };
+  const picture = new File(["png"], "eu.png", { type: "image/png" });
+
+  test("a photo dropped while the old one is being removed isn't taken", async () => {
+    await photo();
+    const area = () => document.querySelector(".photo-drop") as HTMLElement;
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Remover foto" })));
+    await settle(2);
+    await drop(area(), picture);
+    expect(screen().queryByRole("img", { name: "Prévia da foto" })).toBeNull();
   });
 
-  test("what a fieldset can't stop waits on the flag itself: a dropped file, the photo's crop", async () => {
-    const read = (path: string) => Bun.file(new URL(path, import.meta.url).pathname).text();
-    expect(await read("../src/components/vault/VaultImportDialog.tsx")).toContain("return !importer.busy;");
-    const photo = await read("../src/components/ProfilePhoto.tsx");
-    expect(photo).toContain("if (busy) return;");
-    expect(photo).toContain("if (!busy) void choose(");
-  });
-
-  test("the island's reply locks with its send; a mission's join answer takes its row away at once, with no lock", async () => {
-    const read = (path: string) => Bun.file(new URL(path, import.meta.url).pathname).text();
-    const island = await read("../src/components/NoticeIsland.tsx");
-    expect(island).toMatch(/<Locked when=\{reply\.isPending\}>\s*<input/);
-    const mission = await read("../src/components/missions/MissionDialogs.tsx");
-    expect(mission).not.toMatch(/<Locked when=\{decide\.isPending\}>/);
-    expect(mission).toMatch(/decide\.mutateAsync\(/);
+  test("the crop being saved stays as it was sent: a drag moves it before, not during", async () => {
+    await photo();
+    await drop(document.querySelector(".photo-drop") as HTMLElement, picture);
+    const frame = screen().getByRole("img", { name: "Prévia da foto" });
+    const img = frame.querySelector("img") as HTMLImageElement;
+    for (const [side, px] of [
+      ["naturalWidth", 1000],
+      ["naturalHeight", 500],
+    ] as const)
+      Object.defineProperty(img, side, { configurable: true, value: px });
+    await act(async () => fireEvent.load(img));
+    const drag = async (by: number) => {
+      const before = img.style.transform;
+      await act(async () => {
+        fireEvent.pointerDown(frame, { pointerId: 1, clientX: 100, clientY: 100 });
+        fireEvent.pointerMove(frame, { pointerId: 1, clientX: 100 + by, clientY: 100 });
+        fireEvent.pointerUp(frame, { pointerId: 1 });
+      });
+      return img.style.transform !== before;
+    };
+    expect(await drag(-30)).toBe(true);
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Salvar" })));
+    await settle(2);
+    expect(await drag(-30)).toBe(false);
   });
 
   const card = (locked: boolean) => (
@@ -113,9 +171,14 @@ describe("a form whose action is on its way", () => {
       });
       return approve(...args);
     };
-    await renderApp(`/org/${ORG_ID}/notifications`, { api });
+    await renderApp(`/org/${ORG_ID}/notifications?approval=ap-merge`, { api });
     await settle(4);
     const card = document.querySelector(".ib-read .rq") as HTMLElement;
+    // Each request's own decision is in its details.
+    for (const open of within(card).getAllByRole("button", { name: "Ver detalhes" })) {
+      await act(async () => fireEvent.click(open));
+      await settle(2);
+    }
     // One request's own button approves it alone; "Approve all" over the card is another mutation.
     const all = () => within(card).getByRole("button", { name: "Aprovar tudo" });
     const others = () => [...card.querySelectorAll<HTMLElement>('.rq__item[data-status="pending"] [data-approve]')];
@@ -132,7 +195,7 @@ describe("a form whose action is on its way", () => {
   });
 
   const failing = (open: () => Promise<void>) => (
-    <AddressBar url="https://a.test" host="a.test" grammar={{ name: "Lia" } as never} onOpen={open} />
+    <AddressBar url="https://a.test" host="a.test" grammar={{ name: "Lia" } as never} computer="Studio" onOpen={open} />
   );
   const typeAndSend = async (input: HTMLInputElement) => {
     input.focus();
@@ -162,5 +225,16 @@ describe("a form whose action is on its way", () => {
     await settle(1);
     expect(document.activeElement === input).toBe(false);
     expect(input.value).toBe("a.test");
+  });
+
+  test("the address bar: a computer without Google Chrome is named, with the link to get it", async () => {
+    const { container } = render(
+      failing(() => Promise.reject(new ApiError(409, "browser.chrome_missing", "Google Chrome isn't installed"))),
+    );
+    await typeAndSend(container.querySelector("input") as HTMLInputElement);
+    await settle(1);
+    const alert = container.querySelector("[role=alert]") as HTMLElement;
+    expect(alert.textContent).not.toContain("actionFailed");
+    expect(alert.querySelector("a")?.getAttribute("href")).toBe(CHROME_DOWNLOAD_URL);
   });
 });

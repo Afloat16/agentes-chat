@@ -1,23 +1,48 @@
+import type { CustomWords } from "@agenteschat/ui/widgets/custom";
+import {
+  sameLook,
+  WIDGET_GROUNDS,
+  WIDGET_READING_LAYOUTS,
+  WIDGET_TEXTURES,
+  WIDGET_VOICES,
+  type WidgetGround,
+  type WidgetLookWords,
+  type WidgetReadingLayout,
+  type WidgetTexture,
+  type WidgetVoice,
+} from "@agenteschat/ui/widgets/look";
+import { layoutToSize, sizeToLayout } from "@agenteschat/ui/widgets/spec";
 import type { TFunction } from "i18next";
 import type { AiStatus } from "../api/types";
 import { activityVerb, toolActivity } from "../lib/activity";
 import { capitalize } from "../lib/format";
+import { agentGrammar } from "../lib/grammar";
+import { can } from "../lib/permissions";
 import { modelLimitWords, usageWhen } from "../lib/plan-usage";
+import { runOutcome } from "../lib/routine-view";
 import { waitFix } from "../lib/usage-pause";
 import type {
   DashboardAudience,
   DashboardEditPolicy,
   DashboardKind,
   DashboardLayoutInput,
+  DashboardList,
   DashboardSummary,
   HomeTile,
+  UpdateWidgetInput,
   Widget,
+  WidgetAllow,
   WidgetCostEstimate,
   WidgetFailure,
+  WidgetHeight,
+  WidgetLastRun,
+  WidgetPress,
   WidgetSchedule,
+  WidgetSize,
   WidgetStatus,
   WidgetStep,
   WidgetWait,
+  WidgetWidth,
 } from "./types";
 
 /**
@@ -33,6 +58,35 @@ export const frozenBoard = <B extends Pick<DashboardSummary, "canEdit" | "canMan
   board: B,
   org: { deletion?: unknown } | null | undefined,
 ): B => (org?.deletion ? { ...board, canEdit: false, canManage: false } : board);
+
+/** The board's owner can share or pin it. Only administrators can change everyone's starting board. */
+export function canSetDefaultDashboard(
+  org: { permissions?: readonly string[]; deletion?: unknown },
+  board: Pick<DashboardSummary, "kind" | "audience">,
+) {
+  return board.kind === "board" && board.audience === "workspace" && !org.deletion && can(org, "administrator");
+}
+
+/** The two Home pickers share the current choice and the same options. Following a default keeps following it
+ * when an admin changes it. Choosing that board by name instead keeps it as a personal choice. */
+export function homeDashboardPicker(t: TFunction, list: DashboardList) {
+  const team = list.dashboards.find((b) => b.id === list.defaultDashboardId && b.audience === "workspace");
+  const current = list.dashboards.find((b) => b.id === list.homeDashboardId);
+  const home = t("dashboards.home");
+  return {
+    title: current?.title ?? home,
+    value: team && list.followsDefault ? "default" : (current?.id ?? "home"),
+    options: [
+      ...(team ? [{ value: "default", label: t("dashboards.workspaceDefault"), description: team.title }] : []),
+      { value: "home", label: home, description: t("dashboards.groups.mine") },
+      ...list.dashboards.map((board) => ({
+        value: board.id,
+        label: board.title,
+        description: t(board.audience === "private" ? "dashboards.groups.mine" : `dashboards.groups.${board.audience}`),
+      })),
+    ],
+  };
+}
 
 const byOrder = (a: DashboardSummary, b: DashboardSummary) =>
   Number(b.pinned) - Number(a.pinned) || a.position - b.position || a.title.localeCompare(b.title);
@@ -155,8 +209,8 @@ export function editorsText(t: TFunction, summary: EditorsSummary): string {
 
 /** One cell of a board: a widget, or a home board's fixed tile. */
 export type BoardItem =
-  | { type: "widget"; id: string; position: number; w: 1 | 2; h: 1 | 2; widget: Widget }
-  | { type: "tile"; id: HomeTile["key"]; position: number; w: 1 | 2; h: 1 | 2; tile: HomeTile };
+  | { type: "widget"; id: string; position: number; w: WidgetWidth; h: WidgetHeight; widget: Widget }
+  | { type: "tile"; id: HomeTile["key"]; position: number; w: WidgetWidth; h: WidgetHeight; tile: HomeTile };
 
 /** A board's widgets and tiles in their order (a tile first on a tie). */
 export function boardItems(widgets: readonly Widget[], tiles: readonly HomeTile[] = []): BoardItem[] {
@@ -192,13 +246,50 @@ export function moveItem<T extends { id: string }>(items: readonly T[], id: stri
   return next;
 }
 
-/** `items` with one resized. */
-export function resizeItem<T extends { id: string; w: 1 | 2; h: 1 | 2 }>(
+/** `items` with one resized (width and height in the board's cells). */
+export function resizeItem<T extends { id: string; w: WidgetWidth; h: WidgetHeight }>(
   items: readonly T[],
   id: string,
-  size: { w: 1 | 2; h: 1 | 2 },
+  size: { w: WidgetWidth; h: WidgetHeight },
 ): T[] {
   return items.map((x) => (x.id === id ? { ...x, w: size.w, h: size.h } : x));
+}
+
+/** Capture once when the editor opens. A live refresh can change the data under the preview while editing. */
+export function widgetSettings(widget: Pick<Widget, "title" | "layout" | "schedule" | "look">) {
+  return {
+    title: widget.title,
+    size: layoutToSize(widget.layout),
+    schedule: widget.schedule,
+    look: widget.look ?? null,
+  };
+}
+
+/** Only a deliberate change should pin the title or the look against future agent updates (ADR 0324 §2).
+ * Comparing with the opening snapshot also leaves concurrent edits to untouched fields alone. */
+export function widgetSettingsPatch(
+  original: ReturnType<typeof widgetSettings>,
+  draft: ReturnType<typeof widgetSettings>,
+): UpdateWidgetInput {
+  const patch: UpdateWidgetInput = {};
+  if (draft.title.trim() !== original.title.trim()) patch.title = draft.title.trim();
+  if (draft.size !== original.size) patch.size = draft.size;
+  if (draft.schedule !== original.schedule) patch.schedule = draft.schedule;
+  if (!sameLook(original.look, draft.look)) patch.look = draft.look;
+  return patch;
+}
+
+/**
+ * What a size takes, in words, for a picker (ADR 0135 §23): its share of the board's width and its rows, "Half the
+ * width · 3 rows" (its cells, "4 × 3", are `sizeText`'s).
+ */
+export function widgetSizeHint(t: TFunction, size: WidgetSize): string {
+  const { w, h } = sizeToLayout(size);
+  const wide = w >= 8 ? "full" : w >= 4 ? "half" : "quarter";
+  return t("widgets.sizes.hint", {
+    wide: t(`widgets.sizes.wide.${wide}`),
+    rows: t("widgets.sizes.rows", { count: h }),
+  });
 }
 
 /** What "Done" in Organize saves: positions 0, 1, 2… in the order shown, and each size. */
@@ -286,6 +377,67 @@ export function widgetFailureText(t: TFunction, failure: WidgetFailure | null, n
 }
 
 /**
+ * "Allow" on a failed widget, said before it is pressed (ADR 0135, addendum of 2026-12-23): for each tool, its name
+ * with its app, what it covers from now on and where to undo it (the words of "Always approve"), and that it may
+ * change things in the app when nothing says it only reads.
+ */
+export function widgetAllowWords(t: TFunction, allow: readonly WidgetAllow[], agentName: string) {
+  const g = agentGrammar(agentName);
+  return {
+    title: t("widgets.failure.allow.title", { ...g }),
+    body: t("widgets.failure.allow.body", { ...g }),
+    tools: allow.map(({ key, app, tool, reads, target }) => {
+      const actions = t("widgets.failure.allow.tool", { tool, app });
+      const note = reads ? (target ? "noteReads" : "noteReadsAll") : "note";
+      return {
+        key,
+        covers: t(`approval.always.${note}`, { ...g, actions, target: target ?? "" }),
+        caution: reads ? null : t("widgets.failure.allow.changes", { app }),
+      };
+    }),
+  };
+}
+
+/** A custom widget's words in the reader's language (ADR 0324 §4): its countdown's time left, its stars, its checks. */
+export function customWidgetWords(t: TFunction): CustomWords {
+  return {
+    units: {
+      d: t("widgets.kindWords.leftDays"),
+      h: t("widgets.kindWords.leftHours"),
+      m: t("widgets.kindWords.leftMinutes"),
+      s: t("widgets.kindWords.leftSeconds"),
+    },
+    leftDone: t("widgets.kindWords.leftDone"),
+    stars: (value) => t("widgets.kindWords.stars", { value }),
+    checked: (done, total) => t("widgets.kindWords.checked", { done, total }),
+  };
+}
+
+/** A look's names in the reader's language (ADR 0324 §1), for its picker on the web and the phone. */
+export function widgetLookWords(t: TFunction): WidgetLookWords {
+  const each = <K extends string>(keys: readonly K[], name: (k: K) => string) =>
+    Object.fromEntries(keys.map((k) => [k, name(k)])) as Record<K, string>;
+  return {
+    standard: t("widgets.look.standard"),
+    ground: t("widgets.look.ground"),
+    layout: t("widgets.look.layout"),
+    layouts: each<WidgetReadingLayout>(WIDGET_READING_LAYOUTS, (s) => t(`widgets.look.layouts.${s}`)),
+    voice: t("widgets.look.voice"),
+    texture: t("widgets.look.texture"),
+    grounds: each<WidgetGround>(WIDGET_GROUNDS, (g) => t(`widgets.look.grounds.${g}`)),
+    voices: each<WidgetVoice>(WIDGET_VOICES, (v) => t(`widgets.look.voices.${v}`)),
+    textures: each<WidgetTexture>(WIDGET_TEXTURES, (x) => t(`widgets.look.textures.${x}`)),
+  };
+}
+
+/** A person's press in a widget's history (ADR 0324 §5): "Ana pressed “Reset”", "Ana ticked “Tests”". */
+export function widgetPressText(t: TFunction, press: WidgetPress): string {
+  const name = press.by?.name ?? t("widgets.press.someone");
+  if ("button" in press) return t("widgets.press.button", { name, label: press.button });
+  return t(press.done ? "widgets.press.ticked" : "widgets.press.unticked", { name, item: press.check });
+}
+
+/**
  * The widget waits for its agent to have an AI (ADR 0135 §20): no build starts until then, so its way out is
  * connecting one (it builds by itself after), never Resolve. The server's `widgetNeedsAi`.
  */
@@ -350,6 +502,17 @@ export function widgetWaiting(w: Pick<Widget, "status" | "wait">, now = Date.now
   if (!wait || (w.status !== "building" && w.status !== "updating")) return null;
   if (wait.code === "busy") return wait.since && now - Date.parse(wait.since) >= WIDGET_LINE_NOTE_MS ? wait : null;
   return wait.resetsAt && Date.parse(wait.resetsAt) <= now ? null : wait;
+}
+
+/**
+ * What became of a widget's latest slot when nothing on the card shows it (`Widget.lastRun`), in the routines' own words:
+ * "Queued", "Skipped: the previous one was still running", "Gave way to the next run".
+ */
+export function widgetLastRunText(t: TFunction, last: WidgetLastRun): string {
+  const words = runOutcome({ status: last.status, code: last.code, approvalId: null });
+  const say = t as unknown as (key: string, values?: Record<string, string | number>) => string;
+  const said = say(words.key, words.values);
+  return said === words.key && words.fallback ? say(words.fallback) : said;
 }
 
 /** The status a widget's card draws: one whose refresh waits (`widgetWaiting`) stands still, its data as it was. */
@@ -417,6 +580,16 @@ export const WIDGET_STILL_MS = 45_000;
  * The building card's step line, in the chat's own words for a call ("Consultando o Stripe", "Pesquisando na web"),
  * never a tool's name; "Pensando" between calls, and its own words for the call that hands the data in.
  */
+/**
+ * What a widget's agent is doing now, to follow its name in the card's foot ("reading GitHub", "Atlas reading
+ * GitHub"); null between calls (it is thinking) and for its last call (the card says it is updating).
+ */
+export function widgetStepActivity(t: TFunction, step: WidgetStep | null | undefined): string | null {
+  if (!step?.tool) return null;
+  if (step.tool === "update_widget" && !step.connector) return null;
+  return activityVerb(t, toolActivity(step.tool, step.connector, null, { service: step.service }));
+}
+
 export function widgetStepWords(t: TFunction, step: WidgetStep | null | undefined, locale?: string): string {
   if (!step?.tool) return t("dashboards.newWidget.thinking");
   if (step.tool === "update_widget" && !step.connector) return t("dashboards.newWidget.finishing");

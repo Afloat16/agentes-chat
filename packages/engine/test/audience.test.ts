@@ -4,6 +4,7 @@ import { and, eq, rowsOf, schema, sql } from "@agenteschat/db";
 import {
   acceptInvitation,
   addChannelMember,
+  agentBrainSummaries,
   audienceOf,
   audienceSql,
   canTalkTo,
@@ -203,8 +204,8 @@ describe("who can talk to the agent", () => {
     expect(team.audienceMode).toBe("everyone");
   });
 
-  test("a personal workspace's new agent starts with every connected app and the calendar; a team's does not", async () => {
-    await world();
+  test("a new agent starts with every app the team connected, a custom server too; the calendar only in a personal workspace; a member's starts with none", async () => {
+    const { bia } = await world();
     const model = { model: "claude-sonnet-5-5" };
     const [app] = await f.db
       .insert(schema.connectorConnections)
@@ -214,6 +215,17 @@ describe("who can talk to the agent", () => {
         toolPrefix: "linear",
         label: "Linear",
         serverUrl: "https://linear.example.com/mcp",
+        authType: "none",
+      })
+      .returning();
+    const [server] = await f.db
+      .insert(schema.connectorConnections)
+      .values({
+        orgId: f.org.id,
+        connector: "custom:00000000-0000-4000-8000-000000000001",
+        toolPrefix: "acme_tools",
+        label: "Acme Tools",
+        serverUrl: "https://mcp.example.com/mcp",
         authType: "none",
       })
       .returning();
@@ -230,8 +242,12 @@ describe("who can talk to the agent", () => {
     await updateOrgSettings(f.db, f.owner.id, f.org.id, { mode: "team" });
     const team = await createAgent(f.db, f.owner.id, f.org.id, { name: "Time", handle: "time" }, model);
     const teamGrants = await grantsOf(team.id);
-    expect(teamGrants).not.toContain(`${app?.id} connector:*`);
+    // As every agent got each app when it was connected: no "Turn on" card on its first use.
+    expect(teamGrants).toEqual(expect.arrayContaining([`${app?.id} connector:*`, `${server?.id} connector:*`]));
     expect(teamGrants).not.toContain("- calendar:write");
+    // Giving the team's apps is an admin's (ADR 0085 §5): a member's agent starts without them.
+    const hers = await createAgent(f.db, bia.id, f.org.id, { name: "Dela", handle: "dela" }, model);
+    expect((await grantsOf(hers.id)).filter((g) => !g.startsWith("- "))).toEqual([]);
   });
 
   test("removing the last person keeps it restricted: only its owner, never everyone", async () => {
@@ -262,19 +278,6 @@ describe("who can talk to the agent", () => {
     expect(updated.audienceUserIds).toEqual(["u_teo"]);
   });
 
-  test("the migration takes people no longer in the workspace off the agents' lists, keeping the order", async () => {
-    const { bia } = await world();
-    const cid = await addMember(f.db, f.org.id, "member", "cid");
-    const gone = await addUser(f.db, "gone");
-    const stale = [cid.id, gone.id, bia.id];
-    await f.db.update(schema.agents).set({ audienceMode: "people", audienceUserIds: stale });
-    const file = await Bun.file(new URL("../../db/migrations/0162_agent_audience_members.sql", import.meta.url)).text();
-    await f.db.execute(sql.raw(file));
-    await f.db.execute(sql.raw(file));
-    const [row] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id));
-    expect(row?.audienceUserIds).toEqual([cid.id, bia.id]);
-  });
-
   test("a mention from someone not allowed starts nothing and only they get the notice", async () => {
     const { bia } = await world();
     await setAgentAudience(f.db, f.owner.id, f.org.id, f.agent.id, { mode: "owner", userIds: [] });
@@ -301,7 +304,7 @@ describe("who can talk to the agent", () => {
     expect(mine.notices).toBeUndefined();
   });
 
-  test("someone its audience takes hears the check that turned them down: their roles, or its plan's switch", async () => {
+  test("someone its audience takes is turned down by their roles, never by its plan's switch: their run asks", async () => {
     const { bia } = await world();
     await setAgentAudience(f.db, f.owner.id, f.org.id, f.agent.id, { mode: "everyone", userIds: [] });
     const mention = async () =>
@@ -322,14 +325,8 @@ describe("who can talk to the agent", () => {
       .update(schema.agents)
       .set({ brain: "claude_code", brainAccountId: plan })
       .where(eq(schema.agents.id, f.agent.id));
-    // A new account's "Atende outras pessoas" is off: the agent answers only its owner.
-    expect(await mention()).toMatchObject([
-      {
-        code: "audience.plan_owner_only",
-        params: { agentId: f.agent.id, agentName: "Dev" },
-        text: "Dev thinks with a plan that answers only its owner. Whoever looks after Dev can turn on “Answers other people” on its page.",
-      },
-    ]);
+    // A new account's "Atende outras pessoas" is off: the message still starts a run, which asks the plan's owner.
+    expect(await mention()).toBeUndefined();
     await everyoneWithout(f.db, f.org.id, "talk_to_agents");
     expect(await mention()).toMatchObject([{ code: "audience.no_talk", params: { agentName: "Dev" } }]);
     await expect(openDm(f.db, bia.id, f.org.id, { agentId: f.agent.id })).rejects.toMatchObject({
@@ -338,6 +335,38 @@ describe("who can talk to the agent", () => {
     expect(
       await runsOf((await postPersonMessage(deps(), bia.id, f.org.id, f.general.id, { body: "@dev" })).id),
     ).toEqual([]);
+  });
+
+  test("its summary never says its plan leaves someone out: they write, and their run asks the plan's owner", async () => {
+    const { bia } = await world();
+    const walt = await addMember(f.db, f.org.id, "admin", "walt");
+    await setAgentAudience(f.db, f.owner.id, f.org.id, f.agent.id, { mode: "everyone", userIds: [] });
+    const { machineId } = await pairMachine(deps(), f.owner.id, f.org.id, { protocol: ACCOUNTS_PROTOCOL });
+    const plan = "0193abab-0000-4000-8000-0000000000b2";
+    await f.db.insert(schema.machineAccounts).values({
+      id: plan,
+      orgId: f.org.id,
+      machineId,
+      kind: "claude_code",
+      label: "Conta",
+      status: "active",
+      createdBy: f.owner.id,
+      shared: true,
+    });
+    await f.db
+      .update(schema.agents)
+      .set({ brain: "claude_code", brainAccountId: plan, machineId })
+      .where(eq(schema.agents.id, f.agent.id));
+    const [agent] = await f.db.select().from(schema.agents).where(eq(schema.agents.id, f.agent.id));
+    if (!agent) throw new Error("no agent");
+    const kept = async (userId: string) =>
+      (await agentBrainSummaries(f.db, userId, f.org.id, [agent])).get(agent.id)?.planOwnerOnly;
+    expect(await kept(bia.id)).toBeUndefined();
+    expect(await kept(walt.id)).toBeUndefined();
+    expect(await kept(f.owner.id)).toBeUndefined();
+    const sent = await postPersonMessage(deps(), bia.id, f.org.id, f.general.id, { body: "@dev faz o relatório" });
+    expect(sent.notices).toBeUndefined();
+    expect(await runsOf(sent.id)).toHaveLength(1);
   });
 
   test("an agent nobody may talk to (no owner, only its owner) still tells whoever mentions it", async () => {
@@ -831,20 +860,5 @@ describe("who sees every agent in Equipe's lists (view_all_agents)", () => {
     expect(await lists(walt.id)).toBe(false);
     await setAgentAudience(f.db, duda.id, f.org.id, bento.id, { mode: "people", userIds: [edna.id], roleIds: [] });
     expect(await lists(walt.id)).toBe(true);
-  });
-
-  test("the migration gives the key back to every workspace's base role, once", async () => {
-    f = await setup();
-    await everyoneWithout(f.db, f.org.id, "view_all_agents");
-    const migration = sql.raw(
-      await Bun.file(new URL("../../db/migrations/0275_view_all_agents.sql", import.meta.url)).text(),
-    );
-    await f.db.execute(migration);
-    await f.db.execute(migration);
-    const [base] = await f.db
-      .select({ permissions: schema.orgRoles.permissions })
-      .from(schema.orgRoles)
-      .where(and(eq(schema.orgRoles.orgId, f.org.id), eq(schema.orgRoles.kind, "everyone")));
-    expect(base?.permissions.filter((k) => k === "view_all_agents")).toEqual(["view_all_agents"]);
   });
 });

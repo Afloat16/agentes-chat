@@ -2,16 +2,39 @@
  * Dashboards and widgets (ADR 0135) as the API sends them: the server's views
  * (`packages/engine/src/dashboards/types.ts`) and request bodies. `WidgetSpec` mirrors
  * `@agenteschat/ui/widgets/spec` (where it is checked and its helpers live): the web and the phone pass these
- * straight to the renderers, so the two stay the same shape.
+ * straight to the renderers, so the two stay the same shape. The custom kind and a widget's look (ADR 0324) are the
+ * kit's own types, read from there.
  */
 
-export type WidgetKind = "kpi" | "goal" | "bars" | "line" | "list" | "text";
+import type { CustomPress, CustomWidgetSpec } from "@agenteschat/ui/widgets/custom";
+import type { WidgetLook, WidgetLookInput } from "@agenteschat/ui/widgets/look";
+
+export type { CustomPress, CustomWidgetSpec, WidgetLook, WidgetLookInput };
+
+export type WidgetKind =
+  | "kpi"
+  | "goal"
+  | "bars"
+  | "line"
+  | "list"
+  | "text"
+  | "stats"
+  | "rank"
+  | "days"
+  | "status"
+  | "funnel"
+  | "share"
+  | "custom";
 /** What a person asks for: a kind, or `auto` (the agent picks). */
 export type WidgetFormat = "auto" | WidgetKind;
 /** Every 30 min (the floor), every hour, every day at 08:00, every Monday at 08:00, or only when asked. */
 export type WidgetSchedule = "half" | "hour" | "day" | "week" | "manual";
-/** S = 1×1, M = 2×1, L = 2×2. */
-export type WidgetSize = "s" | "m" | "l";
+/** A widget's width in the board's cells (ADR 0135 §23): a quarter of the 8-column board, half of it or all of it. */
+export type WidgetWidth = 2 | 4 | 8;
+/** Its height in the board's rows. */
+export type WidgetHeight = 2 | 3 | 4;
+/** Width × height in cells, "4x3" (`@agenteschat/ui/widgets/spec`'s `WIDGET_SIZES`). */
+export type WidgetSize = `${WidgetWidth}x${WidgetHeight}`;
 /** Its first run, data shown, a refresh running (the last data stays), or it failed. */
 export type WidgetStatus = "building" | "ok" | "updating" | "failed";
 
@@ -24,6 +47,8 @@ export interface KpiWidgetSpec {
   delta?: { text: string; up: boolean };
   note?: string;
   spark?: number[];
+  /** One per `spark` number: its date, mostly. */
+  sparkLabels?: string[];
 }
 export interface GoalWidgetSpec {
   kind: "goal";
@@ -54,13 +79,62 @@ export interface TextWidgetSpec {
   kind: "text";
   items: string[];
 }
+export interface StatsWidgetSpec {
+  kind: "stats";
+  items: {
+    label: string;
+    value: number;
+    prefix?: string;
+    suffix?: string;
+    delta?: { text: string; up: boolean };
+    spark?: number[];
+  }[];
+  note?: string;
+}
+export interface RankWidgetSpec {
+  kind: "rank";
+  rows: { label: string; value: number; delta?: { text: string; up: boolean } }[];
+  unit?: string;
+  note?: string;
+}
+export interface DaysWidgetSpec {
+  kind: "days";
+  /** The last day, "YYYY-MM-DD"; `values` one per day, oldest first. */
+  end: string;
+  values: number[];
+  unit?: string;
+  note?: string;
+}
+export interface StatusWidgetSpec {
+  kind: "status";
+  rows: { label: string; state: "ok" | "warn" | "down"; value: string; checks: number[] }[];
+  note?: string;
+}
+export interface FunnelWidgetSpec {
+  kind: "funnel";
+  steps: { label: string; value: number }[];
+  note?: string;
+}
+export interface ShareWidgetSpec {
+  kind: "share";
+  parts: { label: string; value: number }[];
+  unit?: string;
+  note?: string;
+}
 export type WidgetSpec =
   | KpiWidgetSpec
   | GoalWidgetSpec
   | BarsWidgetSpec
   | LineWidgetSpec
   | ListWidgetSpec
-  | TextWidgetSpec;
+  | TextWidgetSpec
+  | StatsWidgetSpec
+  | RankWidgetSpec
+  | DaysWidgetSpec
+  | StatusWidgetSpec
+  | FunnelWidgetSpec
+  | ShareWidgetSpec
+  | CustomWidgetSpec;
 
 export type DashboardKind = "board" | "home";
 /** Every member, whoever holds one of its roles (ADR 0085), or only its owner. */
@@ -71,8 +145,8 @@ export type DashboardEditPolicy = "viewers" | "owner" | "roles";
 export interface HomeTile {
   key: "waiting" | "working";
   position: number;
-  w: 1 | 2;
-  h: 1 | 2;
+  w: WidgetWidth;
+  h: WidgetHeight;
 }
 
 export interface DashboardOwner {
@@ -109,7 +183,7 @@ export interface DashboardSummary {
   mine: boolean;
   widgetCount: number;
   /** Its first widgets for the thumbnail: whose tones and how wide. */
-  thumbs: { agentId: string; w: 1 | 2 }[];
+  thumbs: { agentId: string; w: WidgetWidth }[];
   viewerCount: number;
   canEdit: boolean;
   /** Share, delete, pin. */
@@ -125,6 +199,10 @@ export interface DashboardList {
   dashboards: DashboardSummary[];
   /** The board Início shows instead of my own home (one of `dashboards`, "Use on Home"); null = my own. */
   homeDashboardId: string | null;
+  /** A board shared with everyone. Older servers have no workspace default. */
+  defaultDashboardId?: string | null;
+  /** False for an explicit choice, including My Home. */
+  followsDefault?: boolean;
 }
 
 export interface WidgetFailure {
@@ -133,6 +211,21 @@ export interface WidgetFailure {
   detail: string | null;
   /** With `failing` (it stopped after failing in a row): the code of the last of those failures (`detail` is its). */
   cause?: string;
+  /**
+   * What its last update was refused only for want of people's word, for a viewer who may give it ("Allow", ADR 0135):
+   * absent for anyone else. Older servers send none.
+   */
+  allow?: WidgetAllow[];
+}
+
+/** One tool of a connected app a failed widget's agent may use once allowed, as "Always approve" would keep it. */
+export interface WidgetAllow {
+  key: string;
+  app: string;
+  tool: string;
+  /** Only its queries proven read-only (SQL), of `target` (null: of the whole connection). */
+  reads: boolean;
+  target: string | null;
 }
 
 /**
@@ -162,8 +255,10 @@ export interface Widget {
   format: WidgetFormat;
   kind: WidgetKind | null;
   spec: WidgetSpec | null;
+  /** How it is drawn (ADR 0324); null for the standard look. Absent from an older server. */
+  look?: WidgetLook | null;
   sources: string[];
-  layout: { position: number; w: 1 | 2; h: 1 | 2 };
+  layout: { position: number; w: WidgetWidth; h: WidgetHeight };
   schedule: WidgetSchedule;
   alert: { enabled: boolean; condition: string };
   status: WidgetStatus;
@@ -179,8 +274,24 @@ export interface Widget {
   draft: boolean;
   /** What its latest update cost ("This test cost $0.01"); null on a plan, or before it is known. */
   lastCostUsd: number | null;
+  /**
+   * While it is `building` or `updating`: the call its run is in ("reading GitHub", `widgetStepWords`); null between
+   * calls. Absent from an older server.
+   */
+  step?: WidgetStep | null;
+  /**
+   * Its routine's latest slot when it hasn't redone the widget since: in line, or passed without a run and why (the
+   * routine ledger's code, `routines.code.*`). Absent from an older server.
+   */
+  lastRun?: WidgetLastRun | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface WidgetLastRun {
+  status: "queued" | "skipped" | "superseded" | "missed";
+  code: string | null;
+  at: string;
 }
 
 export interface Dashboard extends DashboardSummary {
@@ -198,7 +309,15 @@ export interface WidgetUpdate {
   failureCode: string | null;
   change: string | null;
   costUsd: number | null;
+  /** A person's press on a custom widget (ADR 0324 §5); null for its agent's update. Absent from an older server. */
+  press?: WidgetPress | null;
 }
+
+/** Who pressed a custom widget's button (its label) or ticked its checklist's item (its text, ticked now or not). */
+export type WidgetPress = { by: { id: string; name: string } | null } & (
+  | { button: string }
+  | { check: string; done: boolean }
+);
 
 /** The tool call a widget's build is in (`widgetStepWords` says it): the live chip's fields, never its input. */
 export interface WidgetStep {
@@ -280,7 +399,7 @@ export interface ShareDashboardInput {
 }
 
 export interface DashboardLayoutInput {
-  widgets: { id: string; position: number; w: 1 | 2; h: 1 | 2 }[];
+  widgets: { id: string; position: number; w: WidgetWidth; h: WidgetHeight }[];
   tiles?: HomeTile[];
 }
 
@@ -318,6 +437,8 @@ export interface UpdateWidgetInput {
   schedule?: WidgetSchedule;
   alert?: { enabled: boolean; condition: string };
   size?: WidgetSize;
+  /** Its look (null: the standard one), kept from then on (ADR 0324 §2). */
+  look?: WidgetLookInput | null;
   dashboardId?: string;
 }
 

@@ -1,9 +1,9 @@
 # 0160. The arrival after the onboarding, and feedback by email
 
-- Status: Accepted. Amended 2026-11-16 (the addendum on support requests: a record that a member asked, and where their words are kept)
+- Status: Accepted. Amended 2026-11-16 (the addendum on support requests: a record that a member asked, and where their words are kept), 2026-11-26 (the welcome wizard in place of the beta notice), 2026-12-13 (what saving a key in Connect an AI came to is a screen of its own), 2026-12-17 (Send feedback in the person's menu, no Beta mark), 2026-12-21 (one look for every way to connect an AI: no stage, no plain dialog)
 - Date: 2026-11-09
-- Code: web `components/arrival/*` (`Arrival`, `BetaDialog`, `TeamScene`, `ConnectChoices`, `FeedbackDialog`,
-  `FeedbackMark`), `components/ConnectAi.tsx` (`ConnectAiRequest.arrival`), `pages/OnboardingPage.tsx`
+- Code: web `components/arrival/*` (`Arrival`, `WelcomeWizard`, `WelcomeArt`, `TeamScene`, `ConnectChoices`, `FeedbackDialog`),
+  `components/Sidebar.tsx` (`AccountMenu`), `components/ConnectAi.tsx`, `pages/OnboardingPage.tsx`
   (`?arrival=1`); server `routes/app/feedback.ts` (`POST /api/app/feedback`, `…/feedback/files`, `GET /api/feedback-files/{token}`), `auth.ts` (`auth-config.feedback`);
   engine `feedback.ts` (jobs `feedback.send`, `feedback.file.purge`), `feedback-tools.ts` (`send_feedback`, `offer_feedback`), `feedback-offers.ts` (`decideFeedbackOffer`, `APP_FAULT_HINT`); server `POST …/feedback/offers/{messageId}`; web `components/FeedbackOffer.tsx`, phone `features/chat/FeedbackOffer.tsx`; config `FEEDBACK_EMAIL`, `FEEDBACK_RELAY`, `FEEDBACK_URL`, `FEEDBACK_INBOX`; the inbox `POST /api/feedback/inbox` (`registerFeedbackInbox`, `relayQueuedFeedback`, `sendRelayedFeedback`); web
   `lib/feedback.ts`, `lib/context-menu.ts` (`setMenuReporter`); table `feedback_files` (migration 0246)
@@ -214,3 +214,121 @@ A feedback was one email and nothing else: "Nothing is stored beyond the outbox 
 - **For how long.** The words 90 days, the row a year (a daily sweep). It goes with its workspace or with the person's account. Words kept while the token was set stay their 90 days when it is taken away: the door is closed then, so nothing reads them, and the sweep drops them by their age.
 - **Who reads it.** Nobody in the apps. The operator API lists a workspace's requests without their words, and gives the words only through its reveal door, one at a time, on record, and shown in the workspace's audit log.
 - **What the form says is unchanged**: who reads the feedback. On a server that keeps the words, its operator owes its workspaces that notice (ADR 0056).
+
+## Addendum (2026-11-26): the welcome wizard in place of the beta notice
+
+The beta notice said one thing (the product is in beta) to someone about to meet everything else for the first time:
+what an agent's computer is, where a question goes, what the wiki and the memory are, and that routines run alone
+while anything serious waits for them. They found each of those by stumbling on it, and the onboarding no longer
+walks them through a team. This supersedes §2's first half: the notice is now the wizard's last step.
+
+- **What it is.** A dialog in seven short steps (`WelcomeWizard`): the welcome (the right hand, the person and the
+  person's own agents rise on the day sky, the right hand saying who it is), every agent's own computer (it opens
+  sites, uses apps and runs code alone; the person watches live or takes control), a subject per channel, the wiki as
+  the workspace's documentation, memory the person reviews, routines and the approvals that wait for an ok, and "All
+  set to begin". Each step has a picture on top, its title and one or two sentences, dots for where it is, Skip
+  (straight to the last step), Back and Next; the last one's button is "Get started". Enter goes on.
+- **Pictures made of the app.** Each picture (`WelcomeArt`) is drawn with the app's own pieces (the team's sky, the
+  living avatars, a message, a card, the kit's buttons) and the workspace's real agents: the person's first agent at
+  work, else the right hand, by its real name and look. They are decorative and inert: the step's words say the
+  same, and their sample words (a site's list of payments, a chat, notes, a routine) are never the person's data and
+  name no brand. A personal workspace (ADR 0159) has its own samples and words, its third step about conversations
+  instead of channels. Each picture plays once as its step opens; for whoever asked for less motion each is drawn
+  whole and still, as its animation ends.
+- **The last step is the first-run list.** "All set to begin" shows the beta word over the team and the right hand's
+  first-run rows (ADR 0155 §6, ADR 0162) as the data has them, from the same facts as its card (`useFirstRun`): the
+  plan (in force by its name when this tab bought it, or its way to Checkout while the workspace waits for its first
+  one), the AI ("Claude connected"), people (on the team or invited) and the apps ("Choose"). A row still open has its
+  button, which closes the wizard and opens its own way (Connect, the invite dialog, the connectors' page, billing);
+  rows that open with the plan say so with no button. Above them, how many are left and that the same list stays in
+  the person's conversation with the right hand; with nothing left, that everything is in place. Under them, the beta
+  line: it gets better every week and a failure is ours, and, only where the server takes feedback, that "Send
+  feedback" is at the bottom of the sidebar. The rows are the owners', as the card's: anyone else sees none.
+- **Once per person and workspace.** Asked for by the address as before (`?arrival=1`, `?arrival=beta`), and this
+  browser now keeps that it was on screen for that person there (`welcomeSeen`, a `STORAGE_KEYS` entry), so a reload
+  or the same address again opens nothing. Another browser can show it once more: nothing is stored on the server.
+- **The same sequence.** A paid moment that came with it still comes first (ADR 0079, `usePaidMoment`); after "Get
+  started", Esc or a press outside, Connect an AI follows as it followed the notice (`?arrival=1`, someone who may
+  connect, an agent that can't think, no paid moment waiting). A last-step row that leads somewhere of its own
+  replaces that hand-off. Its code loads when it first opens (`lazyDialog`), so the workspace's first page doesn't
+  carry it.
+- New strings under `arrival.welcome`; `arrival.beta` is gone.
+
+## Addendum (2026-12-13): what saving a key came to is a screen of its own
+
+Saving an API key in Connect an AI ended on the same step: its field gone and one quiet line where it had been
+("Saved. Your agents still think with …"). A key its provider refused was one more line under the field. People could
+not tell whether it had worked, since the dialog looked almost the same either way.
+
+- **It thinks.** A key that thinks (`keyThinks`) ends on a screen of its own, in every shape of the dialog: the team's,
+  one agent's, the arrival's, the plain dialog and Add account (`ConnectResult`). The sky turns to day, the agents wake
+  happy, the trail between them and the key lights up, and the title says who thinks with it now ("Your agents now
+  think with Claude", "Lodi now thinks with Claude"). Under it, its lines (`keyResult`, shared by web and phone): that
+  it was already saved, then whom it reaches (every agent without an AI of its own, or the key it took the place of),
+  or that another key stays the workspace's, with "Use this key for everyone". When its provider didn't answer the
+  check, the title says only that it is saved, and why it may still fail. Done is its only way on: no way back to the
+  steps.
+- **It was refused.** A key its provider refused (`keyRefusal`: invalid, no credit, denied) ends on the night. The
+  agents stay asleep, the trail breaks in the middle in red (`--on-dark-danger`), and the key's mark is ringed in red
+  and shaken once (still for whoever asked for less motion). The title says the key didn't work, the line says why,
+  in the provider's words too, and a button opens the provider's page that fixes it. "Try again" goes back to the
+  key's step with its field empty and its provider kept. Nothing was saved.
+- **Anything else stays where it was.** A key that doesn't think yet (an endpoint none of whose models passed a test)
+  keeps its step and the line that says so. A failure that is not a refusal (the server out of reach) keeps its note
+  under the field. An agent's own key, from its AI settings (ADR 0032), keeps its own way back to "Thinks with".
+- **The phone.** The key's page of Conectar uma IA ends the same way (`keyEnding` in `features/ai/logic.ts`), on the
+  cover its first page has (`CoverStep`): the team, or the one agent the flow was for, under the day or the night
+  (`ConnectScene` and `AgentScene` with `day` and `failed`), the title and its line, the button that offers the key to
+  everyone or opens the provider's page, and Done or Try again at the foot. Over a light day the clock and the back
+  arrow keep the theme's dark ink. A screen reader hears what took the page's place.
+- New strings under `connectAi.result`. `connectAi.key.savedFor`, `savedAll`, `savedMade` and `savedOther` are gone,
+  with `savedKeyLine`.
+
+## Addendum (2026-12-17): Send feedback in the person's menu
+
+The row at the bottom of the sidebar (point 8) took a line of the sidebar for something used rarely, and its Beta mark
+said nothing a person acts on. Send feedback is now an item of the person's menu (the one their name opens: at the
+sidebar's foot in a team's workspace, on top in a personal one), beside Chat with us, both above Sign out, each only
+where this server offers it. The sidebar keeps no row for either and the Beta mark is gone (`feedback.mark`). A
+personal workspace's Settings gear, which shared Send feedback's line, keeps that line alone. The welcome wizard's
+line says where the item is (`arrival.welcome.ready.feedback`).
+
+## Addendum (2026-12-19): a Help menu, and you as a tile
+
+Help sat inside the menu a person's name opens, where nobody looks for it. Now:
+
+- **Help.** A "?" tile at the foot of a team's tool column opens the Help menu: Contact us (renamed from Chat with us: the
+  support chat, else the server's support email or who runs it, as the desktop app's Help menu does), Help center (the docs' index), Send feedback (where this server takes
+  it) and, under a line, What's new (the site's changelog). The two site pages open in a new tab. A personal
+  workspace's sidebar has the same tile beside its Settings gear at the bottom (under More on its rail). Go to finds
+  the same four in a Help group for "help", "support", "contact" and the like (`help.keywords`), shown only for a
+  typed query. The person's menu no longer holds Contact us or Send feedback.
+- **You.** In a team's workspace the card at the sidebar's foot is gone: your face is a tile at the tool column's foot,
+  under Help, its menu opening on its right with you on top (your face, name and line, which opens your profile), then
+  Set status, Settings, this computer's settings in the desktop app, Affiliates where offered, Open on another device
+  and Sign out. The sidebar's foot holds only the call while in one, with the microphone and the sound on the call's
+  card; out of a call there is no microphone or sound anywhere in the sidebar.
+- The welcome wizard's line says where Send feedback is now (`arrival.welcome.ready.feedback`).
+
+## Addendum (2026-12-21): one look for every way to connect an AI
+
+Connect an AI had three shapes: the arrival's stage (point 3), the narrow dialog under the sky (addendum of 2026-11-10)
+and a plain dialog for what neither covered (one agent opened from anywhere but its conversation, someone else's agent,
+a sign-in again, a key, nobody to wake). Which one a person met depended on the button they had pressed, so it read as
+several features. Adding an AI is now one flow (ADR 0061, addendum of the same day), and this is its one look.
+
+- **Only the narrow dialog** (`BandDialog`): the sky with whom it is for, the title with the way back on its line, one
+  thing in the middle, the footer. "Adicionar IA", "Quem usa?", signing in again and an agent whose AI is someone
+  else's to set wear it too. The stage and the plain dialog are gone, with `ConnectAiRequest.arrival` and the picker's
+  two tabs. This supersedes point 3 and the list of ways in that kept the plain dialog (addendum of 2026-11-10,
+  amended 2026-11-12).
+- **After the welcome wizard** the whole team's dialog opens, the same one as from any notice that names nobody.
+- **One agent that waits** gets the dialog of its own conversation from every door: what the person already has first,
+  then the choices. The two cards that say whom it is for ("All agents", or this one) show only where more agents of
+  the person's wait on that computer.
+- **How it ends.** An account used or signed in says who thinks with it now, under the day, and whom they answer there,
+  in one line. Then what comes next: more agents on that AI, or one more account of its maker where there is nobody
+  left to add. A key keeps its result screen (addendum of 2026-12-13).
+- **"Quem usa?"** shows on the sky the agents as they are checked.
+- **The phone** has the same screens under its cover (`CoverStep`), one pushed over the other. There a team ends in
+  "Quem usa?" with those agents checked.

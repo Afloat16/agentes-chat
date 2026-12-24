@@ -11,8 +11,6 @@ import {
   createAgent,
   createAgentRuns,
   createChannel,
-  createJobHandlers,
-  createOrganization,
   deliverNoticeToRun,
   drainOutbox,
   EARLY_CHECK_JOB,
@@ -21,19 +19,17 @@ import {
   type Message,
   openDm,
   postPersonMessage,
-  refusedAtLimit,
   replyThreadOf,
   restartAfterStopAndSend,
-  STRETCH,
   scheduleParkedChecks,
-  stretchCardOf,
+  stopError,
   type ToolSource,
   updateChannel,
   wakeConversationForTask,
   wakeForAccessDecision,
 } from "../src";
 import type { Transcript } from "../src/executor";
-import { addMember, addUser, type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
 /**
@@ -67,7 +63,7 @@ const threadRow = async (rootId: string) =>
   (await f.db.select().from(schema.threads).where(eq(schema.threads.rootMessageId, rootId)))[0];
 const asked = (req: ModelRequest, words: string) => JSON.stringify(req.messages).includes(words);
 const called = (req: ModelRequest, tool: string) => JSON.stringify(req.messages).includes(`"name":"${tool}"`);
-/** @dev looks at the stores twice: with `maxToolTurns: 2` its run stops at its step limit, which Continuar goes on from. */
+/** @dev looks at the stores twice, then answers. */
 const lookingTwice = () =>
   setup({
     toolSources: [
@@ -87,6 +83,19 @@ const lookingTwice = () =>
     reply: (_req, n) =>
       n <= 2 ? { chunks: ["Olhando."], toolUses: [{ name: "look", input: {} }] } : { chunks: ["Pronto."] },
   });
+/** @dev's first run, as if a person stopped it while it worked: Continuar goes on from it. */
+const stoppedByPerson = async () => {
+  const [run] = await runs();
+  await f.db
+    .update(schema.agentRuns)
+    .set({ status: "canceled", error: stopError({ type: "person", id: f.owner.id }) })
+    .where(eq(schema.agentRuns.id, run?.id ?? ""));
+  await f.db
+    .update(schema.messages)
+    .set({ meta: { canceled: { byUserId: f.owner.id } } })
+    .where(eq(schema.messages.id, run?.replyMessageId ?? crypto.randomUUID()));
+  return run;
+};
 /** The run waits on its budget (a catch-up): it takes the next messages of its conversation. */
 const waitOnBudget = (runId: string) =>
   f.db
@@ -142,48 +151,26 @@ test("off: the reply stays in the main timeline and no thread opens", async () =
   expect(await threadRow(asking.id)).toBeUndefined();
 });
 
-test("on by default for a channel made with another person; existing channels too; a DM never", async () => {
+test("off by default, for existing channels too; a channel turns it on with its switch", async () => {
   f = await setup({ reply: () => ({ chunks: ["Conferi."] }) });
-  const dmBefore = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
-  // Test databases keep the old default (packages/db/test/pglite.ts); the migration sets production's.
-  await runMigration(f.db, "channels_reply_in_threads_by_default");
   const row = async (id: string) => (await f.db.select().from(schema.channels).where(eq(schema.channels.id, id)))[0];
-  expect((await row(f.general.id))?.replyInThreads).toBe(true);
-  expect((await row(dmBefore.id))?.replyInThreads).toBe(false);
-
-  // Made with no one but its creator, it starts in the main timeline; made with another person, in threads.
-  const solo = await createChannel(f.db, f.owner.id, f.org.id, { name: "solo", members: [{ agentId: f.agent.id }] });
-  expect(solo.replyInThreads).toBe(false);
   const bia = await addMember(f.db, f.org.id, "member", "bia");
   const vendas = await createChannel(f.db, f.owner.id, f.org.id, {
     name: "vendas",
     members: [{ userId: bia.id }, { agentId: f.agent.id }],
   });
-  expect(vendas.replyInThreads).toBe(true);
-  const members = await f.db.select().from(schema.channelMembers).where(eq(schema.channelMembers.channelId, vendas.id));
-  expect(members.map((m) => m.userId ?? m.agentId).sort()).toEqual([bia.id, f.agent.id, f.owner.id].sort());
+  expect(vendas.replyInThreads).toBe(false);
   const asking = await say("@dev confere as lojas", { channelId: vendas.id });
   await drainOutbox(f.db, f.handlers);
-  expect((await postsOf()).at(-1)).toMatchObject({ channelId: vendas.id, threadId: asking.id });
+  expect((await postsOf()).at(-1)).toMatchObject({ channelId: vendas.id, threadId: null });
+  expect(asking.threadId).toBeNull();
 
-  await threadsOn(false, vendas.id);
+  // A channel that had them on (the default from migration 0325 on) answers in the channel again.
+  await threadsOn(true, vendas.id);
+  await runMigration(f.db, "channels_reply_in_channel_by_default");
   expect((await row(vendas.id))?.replyInThreads).toBe(false);
-
-  await say("oi", { channelId: dmBefore.id });
-  await drainOutbox(f.db, f.handlers);
-  expect((await postsOf()).at(-1)).toMatchObject({ channelId: dmBefore.id, threadId: null });
-});
-
-test("a personal workspace's channels start in the main timeline, #general and one made with family alike", async () => {
-  f = await setup({ reply: () => ({ chunks: ["Conferi."] }) });
-  await runMigration(f.db, "channels_reply_in_threads_by_default");
-  const me = await addUser(f.db, "eu");
-  const { organization: home, general } = await createOrganization(f.db, me.id, { name: "Pessoal", mode: "personal" });
-  expect(general.replyInThreads).toBe(false);
-  const family = await addUser(f.db, "bia");
-  await f.db.insert(schema.organizationMembers).values({ orgId: home.id, userId: family.id, role: "member" });
-  const casa = await createChannel(f.db, me.id, home.id, { name: "casa", members: [{ userId: family.id }] });
-  expect(casa.replyInThreads).toBe(false);
+  await threadsOn(true, vendas.id);
+  expect((await row(vendas.id))?.replyInThreads).toBe(true);
 });
 
 test("its cards, files, question cards and live events land in the thread too", async () => {
@@ -383,12 +370,10 @@ test("move_here is refused to a run that replies in its thread, and to a channel
 
 test("Continuar on a reply asked before the channel replied in threads goes on where that run was born", async () => {
   f = await lookingTwice();
-  const handlers = createJobHandlers({ ...f.jobDeps, maxToolTurns: 2 });
+  const handlers = f.handlers;
   await say("@dev olha as lojas");
   await drainOutbox(f.db, handlers);
-  const [stopped] = await runs();
-  const [capped] = await postsOf();
-  expect(capped?.meta.stepLimit).toBeDefined();
+  const stopped = await stoppedByPerson();
 
   await threadsOn();
   const { runId } = await continueRun(deps(), f.owner.id, f.org.id, stopped?.id as string);
@@ -501,8 +486,8 @@ for (const on of [false, true]) {
     f = await lookingTwice();
     if (on) await threadsOn();
     const asking = await say("@dev olha as lojas");
-    await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, maxToolTurns: 2 }));
-    const [stopped] = await runs();
+    await drainOutbox(f.db, f.handlers);
+    const stopped = await stoppedByPerson();
     const { runId } = await continueRun(deps(), f.owner.id, f.org.id, stopped?.id as string);
 
     const next = await say("@dev e confere o estoque também");
@@ -516,8 +501,8 @@ test("after Continuar, the asker's next message in the main timeline without @ j
   f = await lookingTwice();
   await threadsOn();
   await say("@dev olha as lojas");
-  await drainOutbox(f.db, createJobHandlers({ ...f.jobDeps, maxToolTurns: 2 }));
-  const [stopped] = await runs();
+  await drainOutbox(f.db, f.handlers);
+  const stopped = await stoppedByPerson();
   const { runId } = await continueRun(deps(), f.owner.id, f.org.id, stopped?.id as string);
 
   // Its trigger is @dev's reply now; the thread's root still names who asked.
@@ -697,39 +682,6 @@ test('"Tentar de novo" on a request asked while on never joins the main-timeline
   expect(replyThreadOf(taker)).toBe(first.id);
 });
 
-for (const on of [false, true]) {
-  test(`Continuar on a stretch's pause card after the channel was turned ${on ? "off" : "on"} goes on where the run answered`, async () => {
-    f = await setup({ reply: () => ({ chunks: ["Sigo daqui."] }) });
-    if (on) await threadsOn();
-    const asking = await say("@dev confira todas as lojas");
-    const original = await runOf((await runs())[0]?.id);
-    // Its stretch is at its run limit: @dev's next wake-up is held for a pause card.
-    await f.db.insert(schema.agentRuns).values(
-      Array.from({ length: STRETCH.runs }, () => ({
-        orgId: f.org.id,
-        agentId: f.agent.id,
-        channelId: f.general.id,
-        threadRootId: asking.id,
-        triggerMessageId: Bun.randomUUIDv7(),
-        trigger: "mention" as const,
-        hop: 2,
-        stretchId: asking.id,
-        status: "done" as const,
-      })),
-    );
-    expect(await refusedAtLimit(f.db, original, f.agent.id)).not.toBeNull();
-    await drainOutbox(f.db, f.handlers);
-    const card = (await f.db.select().from(schema.messages)).find((m) => stretchCardOf(m.meta));
-    expect(card?.threadId).toBe(on ? asking.id : null);
-
-    await threadsOn(!on);
-    const { runs: going } = await answerNow({ ...deps(), gateway: f.gateway }, f.owner.id, f.org.id, card?.id ?? "");
-    const resumed = await runOf(going[0]?.runId);
-    expect(resumed.replyInThread).toBe(on);
-    expect(replyThreadOf(resumed)).toBe(on ? asking.id : null);
-  });
-}
-
 /** @dev answered a request asked while the channel did (`on`) or didn't reply in threads; then it was switched. */
 async function answeredThenSwitched(on: boolean) {
   f = await setup({ reply: () => ({ chunks: ["Ok."] }) });
@@ -756,7 +708,11 @@ for (const on of [false, true]) {
   test(`a notice for a run that ended, after the channel was turned ${on ? "off" : "on"}, goes on where it answered`, async () => {
     const { asking, ended } = await answeredThenSwitched(on);
     const { runs: woken } = await f.db.transaction((tx) =>
-      deliverNoticeToRun(tx, ended, { kind: "follow_up", text: "Hora de conferir de novo." }),
+      deliverNoticeToRun(tx, ended, {
+        kind: "follow_up",
+        text: "Hora de conferir de novo.",
+        refs: { runId: ended.id },
+      }),
     );
     await wentOnWhereItAnswered(on, asking, woken[0]);
   });

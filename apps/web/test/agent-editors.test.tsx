@@ -17,7 +17,7 @@ import {
   seedState,
   withRightHand,
 } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { renderApp, routineRow, screen, settle } from "./render";
 
 /*
  * "Who can edit" (ADR 0085, addendum of 2026-11-17): who changes how an agent works (its instructions, role, skills and
@@ -68,20 +68,20 @@ const click = async (el: Element) => {
 const updates = (state: FakeState) => state.calls.filter((c) => c.method === "agents.update").map((c) => c.args[2]);
 /** The overview's "Who it works with" card. */
 const withWhom = () => screen().getByRole("region", { name: "Com quem" });
-/** The fact sheet's "Who can edit" row, if shown. */
-const editorsRow = () => within(withWhom()).queryByRole("button", { name: "Quem pode editar" });
-const rowValue = (row: Element | null) => row?.querySelector(".agp-cell__value")?.textContent;
+/** Its "Who can edit" row, if shown. */
+const editorsRow = () => within(withWhom()).queryByRole("button", { name: /^Quem pode editar/ });
+const rowValue = (row: Element | null) => row?.querySelector(".ac-setrow__value")?.textContent;
 const choice = (inside: HTMLElement, name: RegExp) =>
   within(within(inside).getByRole("radiogroup", { name: "Quem pode editar a Ada" })).getByRole("radio", { name });
 const ONLY_WHO_LOOKS_AFTER = /^Só quem cuida da Ada/;
 const ALSO_SOME = /^Também algumas pessoas ou cargos/;
 
-describe("Who can edit on the overview's Who it works with card", () => {
+describe("Who can edit on the overview's Com quem card", () => {
   test("its row, after Who can talk: only who looks after it, or its owner then whom it names", async () => {
     await go();
     const rows = within(withWhom())
       .getAllByRole("button")
-      .map((b) => b.getAttribute("aria-label"));
+      .map((b) => b.querySelector(".ac-setrow__title")?.textContent);
     expect(rows.slice(0, 4)).toEqual(["Responsável", "Quem pode falar", "Quem pode editar", "Canais"]);
     expect(rowValue(editorsRow())).toBe("Só quem cuida dela");
     cleanup();
@@ -91,9 +91,7 @@ describe("Who can edit on the overview's Who it works with card", () => {
 
   test("its dialog: the two choices; a role picked and saved sends the whole lists", async () => {
     const { state } = await go();
-    const row = editorsRow() as HTMLElement;
-    await click(row);
-    expect(row.getAttribute("data-open")).toBe("true");
+    await click(editorsRow() as HTMLElement);
     const dialog = screen().getByRole("dialog", { name: "Quem pode editar a Ada" });
     expect(choice(dialog, ONLY_WHO_LOOKS_AFTER).getAttribute("aria-checked")).toBe("true");
     // Who looks after it, said by name; what editing is, and what stays with who edits agents.
@@ -313,12 +311,12 @@ describe("Who can edit, for someone it names who doesn't talk to it", () => {
     await visit("routines", namedOnly());
     // No agent answers me and lets me set up its routines: nothing to make one for, no New routine, and N opens nothing
     // (the server's createRoutine).
-    expect(screen().queryByRole("button", { name: "Nova rotina" })).toBeNull();
+    expect(screen().queryByRole("button", { name: /^(Criar|Nova rotina)$/ })).toBeNull();
     await act(async () => fireEvent.keyDown(window, { key: "n" }));
     await settle(2);
     expect(screen().queryByRole("dialog")).toBeNull();
     // One of hers: Edit, never Duplicate.
-    await rightClick(screen().getByRole("article", { name: "Revisar PR aberto" }));
+    await rightClick(routineRow("Revisar PR aberto"));
     const items = within(screen().getByRole("menu", { name: "Ações" }))
       .getAllByRole("menuitem")
       .map((i) => i.textContent);
@@ -330,7 +328,7 @@ describe("Who can edit, for someone it names who doesn't talk to it", () => {
     const state = namedOnly();
     meWithRole(state, ["manage_routines"]);
     await visit("routines", state);
-    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Nova rotina" })));
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Criar" })));
     await settle(4);
     const field = within(screen().getByRole("dialog", { name: "Nova rotina" })).getByRole("combobox", {
       name: "Agente",

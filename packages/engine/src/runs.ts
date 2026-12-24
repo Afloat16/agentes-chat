@@ -1,13 +1,17 @@
-import { and, type Executor, eq, notInArray, type SQL, schema, sql } from "@agenteschat/db";
+import { providerAppealUrl } from "@agenteschat/adapters";
+import { and, type Executor, eq, isNull, notInArray, type SQL, schema, sql } from "@agenteschat/db";
+import { serverText } from "@agenteschat/i18n";
+import type { AppLocale } from "@agenteschat/i18n/locale";
 import { PROVIDERS, type ProviderCause, ProviderError, providerCause } from "@agenteschat/providers";
 import { wakeLineOfRun } from "./approval-order";
-import { emptyAnswer } from "./brains/failure-causes";
+import { contextFull, emptyAnswer } from "./brains/failure-causes";
 import { BRAIN_NAMES, type ComputerBrainKind, planName, SYSTEM_REFUSED } from "./brains/types";
 import { kickSignInLine } from "./computer-queue";
 import { UNREADABLE_KEY } from "./errors";
 import { cutText, pgSafeJson } from "./format";
 import { recordRunFinished } from "./operator-events";
 import { runState } from "./run-state";
+import { markSetupUsed } from "./setup-checklist";
 import { standingErrorDetail } from "./standing";
 import { cliErrorWords, redactCredentials } from "./tool-detail";
 import type { ToolContext } from "./tools/types";
@@ -50,9 +54,13 @@ export const passedSql = sql<boolean>`((${agentRuns.status} = 'done' and ${agent
  * For a select over `agent_runs`: waiting for its computer, in line for room (`queued`) or for it to be back (`away`),
  * or long work waiting in the agent's line of work (`line`, ADR 0121): nobody is asked anything.
  */
-export const computerWaitSql = sql<"queued" | "away" | "line" | null>`(case when ${agentRuns.status} = 'waiting_input'
+export const computerWaitSql = sql<
+  "queued" | "away" | "line" | "offline" | "reconnecting" | null
+>`(case when ${agentRuns.status} = 'waiting_input'
   and ${agentRuns.waitingMachineId} is not null then (case when ${runState}->'waitingForBrain'->>'code' = 'busy'
-  then 'queued' else 'away' end)
+  then 'queued' when ${runState}->'waitingForBrain'->'noInternet'->>'cause' = 'ours' then 'reconnecting'
+  when ${runState}->'waitingForBrain' ? 'noInternet' then 'offline'
+  when ${runState}->'waitingForBrain'->>'restart' = 'true' then 'reconnecting' else 'away' end)
   when ${agentRuns.status} = 'running' and ${agentRuns.waitingMachineId} is not null then 'queued'
   when ${agentRuns.status} = 'waiting_input' and ${runState}->'waitingForBrain'->>'code' = 'work_queue' then 'line' end)`;
 
@@ -65,8 +73,15 @@ export function computerWaitOf(run: Pick<AgentRun, "status" | "waitingMachineId"
   if (!run.waitingMachineId) return null;
   if (run.status === "running") return "queued" as const;
   if (run.status !== "waiting_input") return null;
-  const wait = (run.transcript as { waitingForBrain?: { code?: string } } | null)?.waitingForBrain;
-  return wait?.code === "busy" ? ("queued" as const) : ("away" as const);
+  const wait = (
+    run.transcript as {
+      waitingForBrain?: { code?: string; noInternet?: { cause?: string }; restart?: boolean };
+    } | null
+  )?.waitingForBrain;
+  if (wait?.code === "busy") return "queued" as const;
+  if (wait?.noInternet) return wait.noInternet.cause === "ours" ? ("reconnecting" as const) : ("offline" as const);
+  // Dropped by our own server stopping: it is us reconnecting, not the computer gone.
+  return wait?.restart ? ("reconnecting" as const) : ("away" as const);
 }
 
 /** `r.status` as people read it (`computerWaitOf`), for a raw select over `agent_runs r`. */
@@ -90,6 +105,63 @@ export function usageWaitOf(run: Pick<AgentRun, "status" | "waitingMachineId" | 
   if (wait?.code === "budget") return "budget" as const;
   if (wait?.code === "usage_pause") return wait.source === "budget" ? ("budget" as const) : ("plan" as const);
   return null;
+}
+
+/** A wait that ends by itself this soon is no news to someone waiting on the answer (`longWaitOf`). */
+const SHORT_WAIT_MS = 90_000;
+
+/** Its computer gone for now: any other refusal of one (signed out, its AI switched off there) a person puts right. */
+const COMPUTER_AWAY: ReadonlySet<string> = new Set([
+  "machine_offline",
+  "machine_paused",
+  "lent_offline",
+  "lent_stalled",
+  "no_internet",
+]);
+
+/** A model its plan refuses for good (`refusalScope`): no reset ends it. */
+const NEVER_RESETS: ReadonlySet<string> = new Set(["region", "off", "inactive"]);
+
+/**
+ * What a parked run waits on, and when it goes on, when known (ISO). `ai`: it has nothing to think with until a person
+ * puts right what its note in the chat says; every other one ends by itself.
+ */
+export interface LongWait {
+  on: "plan" | "budget" | "computer" | "provider" | "ai";
+  until?: string;
+}
+
+/**
+ * What a loaded run is parked on for long: its plan's limit, its budget, its computer, its provider or having no AI.
+ * Null for one at work or that asked a person something, and for a wait that ends in moments: in a line for room, a computer just gone or
+ * waking, a budget held only by calls under way, a try or a reset within `SHORT_WAIT_MS`.
+ */
+export function longWaitOf(
+  run: Pick<AgentRun, "status" | "waitingMachineId" | "transcript">,
+  now = new Date(),
+): LongWait | null {
+  if (run.status !== "waiting_input") return null;
+  const t = run.transcript as {
+    waitingForBrain?: { code?: string; quiet?: boolean; resetsAt?: string; scope?: string };
+    outage?: { since?: number; at?: number };
+  } | null;
+  const soon = now.getTime() + SHORT_WAIT_MS;
+  const usage = usageWaitOf(run);
+  if (usage) {
+    if (NEVER_RESETS.has(t?.waitingForBrain?.scope ?? "")) return { on: "ai" };
+    const until = t?.waitingForBrain?.resetsAt;
+    if (until ? Date.parse(until) <= soon : usage === "budget") return null;
+    return { on: usage, ...(until ? { until } : {}) };
+  }
+  if (run.waitingMachineId) {
+    const wait = t?.waitingForBrain;
+    if (!wait || wait.quiet || wait.code === "busy" || wait.code === "machine_dropped") return null;
+    return { on: COMPUTER_AWAY.has(wait.code ?? "") ? "computer" : "ai" };
+  }
+  if (!outageParkedOf(run)) return null;
+  // One down for a while is said however soon the next try comes.
+  const { since = 0, at = 0 } = t?.outage ?? {};
+  return at <= soon && now.getTime() - since < SHORT_WAIT_MS ? null : { on: "provider" };
 }
 
 /**
@@ -141,6 +213,28 @@ export const COMPUTER_BUSY = "computer_busy" as const;
 export const STUCK_ERROR = "stuck" as const;
 /** A run's error when its computer's disk is full (`saysDiskFull`): every turn there fails until someone frees space. */
 export const DISK_FULL = "disk_full" as const;
+/**
+ * A run's error when its computer's AI program started twice, each with a fresh tool token, without the tools of
+ * agentes.chat (`lostAgentesTools`): the program on that computer needs a restart or an update.
+ */
+export const COMPUTER_TOOLS = "computer_tools" as const;
+
+/**
+ * Claude Code's words when the tools of agentes.chat never reached it (their MCP server didn't start or didn't list
+ * any): `MCP tool mcp__agentes__permission_prompt … not found. Available MCP tools: none`.
+ */
+export const lostAgentesTools = (said: string) =>
+  /\bmcp__agentes__\w+\b[^\n]{0,200}\bnot found\b|\bAvailable MCP tools: none\b/i.test(said);
+/**
+ * A run's error when its computer kept failing while the platform was restarting or recovering it
+ * (`platformRecovering`): its words say that it is being brought back and to send the message again then.
+ */
+export const COMPUTER_RECOVERING = "computer_recovering" as const;
+/**
+ * A run's error when the AI account its agent thinks with doesn't answer the person behind the run ("Atender todos"),
+ * and no other account of the order that does could take it: another account for the agent fixes it.
+ */
+export const PLAN_NOT_SHARED = "plan_not_shared" as const;
 
 /** A run's error when its server stopped in the middle of a tool call (a deploy, a crash, a reboot). */
 export const INTERRUPTED_BY_RESTART = "Interrupted by a server restart";
@@ -191,7 +285,7 @@ const API_ERROR = /\bAPI Error:? (\d{3})\b/;
  * Code's (`ended without an answer (exit 1): …`) and the other CLIs' (`Codex exited with code 1: …`).
  */
 const ENDED =
-  /^\S.*? (?:ended without an answer \(((?:exit|signal) [^)]*)\)|exited with code (\S+?))(?::\s*([\s\S]*))?$/;
+  /^\S.*? (?:ended without an answer \(((?:exit|signal) [^)]{0,100})\)|exited with code (\S+?))(?::\s*([\s\S]*))?$/;
 /**
  * The CLI's turn ended failed and it said nothing more: Claude Code's result (`error_during_execution`, `an error`),
  * another CLI that left with exit 0 short of its answer (`ended without finishing the turn`).
@@ -268,7 +362,8 @@ export function cliWords(failure: CliFailure): string {
  * A CLI's failure as its run stores it (`runErrorDetail` reads it back): the provider's as a key's
  * (`provider_error: cause@Claude: …`, `gave_up: …` after the outage's waits), else `cli_failed: Claude Code: what it
  * said`, `cli_sandbox: Grok Build` when its sandbox didn't start, `cli_empty: Codex` when it ended its turn with nothing
- * in it, or `cli_closed: Claude Code: exit 1` when it ended without a word. Null for any other code.
+ * in it, `cli_full: Claude Code` when its session couldn't hold the work, or `cli_closed: Claude Code: exit 1` when it
+ * ended without a word. Null for any other code.
  */
 export function cliFailureText(
   failure: CliFailure,
@@ -277,9 +372,15 @@ export function cliFailureText(
 ): string | null {
   const of = cliFailureOf(failure, account);
   if (!of) return null;
-  if ("provider" in of) return providerFailureText(kind, of.provider);
+  if ("provider" in of) {
+    const text = providerFailureText(kind, of.provider);
+    const brain = CLI_CODES[failure.code];
+    const refused = providerCause(of.provider) === "no_access" || failure.provider?.cause === "account_disabled";
+    return brain && PLAN_BRAINS.has(brain) && refused ? text.replace(/^(\w+): \w+@/, "$1: plan_no_access@") : text;
+  }
   if (SANDBOX_FAILED.test(failure.message)) return `cli_sandbox: ${of.brain}`;
   // It ended its turn with nothing in it: a CLI that answers nothing says why nowhere, so the line says what to do.
+  if (contextFull(failure.message)) return `cli_full: ${of.brain}`;
   if (emptyAnswer({ message: failure.message, cause: failure.provider?.cause })) return `cli_empty: ${of.brain}`;
   if (of.words) return `cli_failed: ${of.brain}: ${of.words}`;
   return of.ended ? `cli_closed: ${of.brain}: ${of.ended}` : `cli_failed: ${of.brain}`;
@@ -300,7 +401,7 @@ export function brainFailureText(failure: CliFailure, kind: ComputerBrainKind): 
 }
 
 /** `cli_failed: Claude Code: what it said` (`cliFailureText`); `cli_closed` when it ended without a word. */
-const CLI_FAILURE = /^cli_(failed|closed|sandbox|system|empty): ([^:]+?)(?:: ([\s\S]*))?$/;
+const CLI_FAILURE = /^cli_(failed|closed|sandbox|system|empty|full): ([^:]+?)(?:: ([\s\S]*))?$/;
 
 /** A run that stopped on an error of ours that kept repeating (`gave up` in the executor): its stored text's start. */
 export const OUR_ERROR = "Stopped after an error";
@@ -323,7 +424,16 @@ export function keyRefused(error: ProviderError) {
  * A provider failure in the terms the apps word it: a known cause, `ours` (it came on the server's own key, so nothing
  * of the person's is wrong), or `said` (only the provider's own words, masked and cut, tell).
  */
-export function providerFailureOf(error: ProviderError) {
+export interface ProviderFailure {
+  cause: ProviderCause | "ours" | "said";
+  /** Who answered, as people read the name. */
+  provider: string;
+  /** Its words (or ours when it gave none), credentials masked, 200 characters at most. */
+  detail: string;
+}
+
+/** `ProviderFailure` of a provider's error. */
+export function providerFailureOf(error: ProviderError): ProviderFailure {
   const found = providerCause(error);
   const ours = error.platformKey && found !== null && OUR_KEY_CAUSES.has(found);
   return {
@@ -333,9 +443,15 @@ export function providerFailureOf(error: ProviderError) {
   };
 }
 
+/**
+ * Computer brains signed in with a person's own plan: the provider refusing that sign-in (`plan_no_access`) is fixed by
+ * the provider's link or another account, never by an API key.
+ */
+const PLAN_BRAINS: ReadonlySet<ComputerBrainKind> = new Set(["claude_code", "codex", "antigravity"]);
+
 /** `cause@Provider: detail`, after a stored `provider_error:` or `gave_up:`. Older rows hold only the detail. */
 const PROVIDER_FAILURE =
-  /^(no_credit|invalid_key|no_access|model_unavailable|rate_limit|down|timeout|unreachable|said|ours)@(.*?): ([\s\S]*)$/;
+  /^(no_credit|invalid_key|no_access|plan_no_access|model_unavailable|rate_limit|down|timeout|unreachable|too_many_tools|small_context|said|ours)@(.*?): ([\s\S]*)$/;
 
 /** A provider failure as a run stores it (`runErrorDetail` reads it back). */
 export function providerFailureText(kind: "provider_error" | "gave_up", error: ProviderError) {
@@ -380,6 +496,9 @@ export function runErrorDetail(error: string | null | undefined): {
     COMPUTER_BUSY,
     STUCK_ERROR,
     DISK_FULL,
+    COMPUTER_TOOLS,
+    COMPUTER_RECOVERING,
+    PLAN_NOT_SHARED,
     // A Codex turn on a Windows computer where no sandbox holds its commands (the runner's own words say what to do).
     "windows_sandbox",
     // A code session's worktree isn't there for its agent's computer brain (ADR 0215): still being prepared, gone, or
@@ -410,9 +529,13 @@ export function runErrorDetail(error: string | null | undefined): {
   const coded = PROVIDER_FAILURE.exec(error.replace(/^(?:provider_error|gave_up):\s*/, ""));
   if (coded) {
     const [, cause, provider = "", detail = ""] = coded;
-    return cause === "ours"
-      ? { errorCode: "run.our_error", errorParams: { provider } }
-      : { errorCode: `run.provider_${cause}`, errorParams: { provider, detail } };
+    if (cause === "ours") return { errorCode: "run.our_error", errorParams: { provider } };
+    // `why` over a code every app knows: one without words for it still shows the server's.
+    if (cause === "small_context")
+      return { errorCode: "run.provider_said", errorParams: { provider, detail, why: cause } };
+    // The provider's own page for it (a sign-in to confirm, a plan to check), when its words carry one.
+    const link = cause === "plan_no_access" ? providerAppealUrl(detail) : undefined;
+    return { errorCode: `run.provider_${cause}`, errorParams: { provider, detail, ...(link ? { link } : {}) } };
   }
   if (error.startsWith("provider_error:")) {
     const detail = error.slice(15).trim();
@@ -484,9 +607,14 @@ export type StopActor = { type: "person"; id: string; agentId?: string } | { typ
 export const stopError = (actor: StopActor) =>
   actor.type === "system" ? actor.reason : `${CANCELED_BY}${actor.id}${actor.agentId ? `|agent:${actor.agentId}` : ""}`;
 
-/** The stop written under what the agent wrote, in the message's body; the apps say it from `meta.canceled`. */
-export const stopNote = (person?: string | null, stopper?: string | null) =>
-  `_Stopped${person ? ` by ${stopper ? `${stopper} for ` : ""}${person}` : ""}._`;
+/**
+ * The stop written under what the agent wrote, in the message's body (what a linked chat and the agent read later), in
+ * `locale`; the apps say it from `meta.canceled`. Named by the agent that stopped it, as the apps name it, else the person.
+ */
+export const stopNote = (locale: AppLocale, person?: string | null, stopper?: string | null) => {
+  const name = stopper || person;
+  return `_${name ? serverText(locale, "run.canceledBy", { name }) : serverText(locale, "run.canceled")}._`;
+};
 
 /** A person's stop read back from its run's error (`stopError`); null for any other error. */
 export function personStopOf(error: string | null | undefined) {
@@ -510,6 +638,7 @@ export const SYSTEM_STOP_REASONS = [
   "mission_stopped",
   "mission_closed",
   "mission_executor_changed",
+  "code_session_closed",
   "routine_superseded",
   "routine_waiting_plan",
   "routine_waiting_budget",
@@ -572,18 +701,13 @@ export const canceledBySql = (error: SQL) =>
     then split_part(substring(${error} from ${sql.raw(String(CANCELED_BY.length + 1))}), '|', 1) end)`;
 
 /**
- * Whether Continuar can go on from how a run ended (`continueRun`): a person stopped it, its reply says it reached its
- * step limit or was stuck (`meta.stepLimit`), or its AI provider cut its background work off. A work that ended any
- * other way is followed up instead (`endWork`).
+ * Whether Continuar can go on from how a run ended (`continueRun`): a person stopped it, or its AI provider cut its
+ * background work off. A work that ended any other way is followed up instead (`endWork`).
  */
-export function continuableEnd(
-  run: Pick<AgentRun, "status" | "error" | "workId" | "transcript">,
-  reply: { meta: Record<string, unknown> } | null | undefined,
-) {
+export function continuableEnd(run: Pick<AgentRun, "status" | "error" | "workId" | "transcript">) {
   if (!run.transcript) return false;
   if (run.status === "canceled") return canceledBy(run.error) !== null;
-  if (run.status === "failed") return Boolean(run.workId) && providerFailure(run.error) !== null;
-  return run.status === "done" && Boolean(reply?.meta.stepLimit);
+  return run.status === "failed" && Boolean(run.workId) && providerFailure(run.error) !== null;
 }
 
 export const isTerminal = (status: RunStatus) => RUN_TRANSITIONS[status].length === 0;
@@ -595,6 +719,22 @@ export class InvalidRunTransitionError extends Error {
     this.name = "InvalidRunTransitionError";
   }
 }
+
+/**
+ * The transcript key where a tool boundary (`readAtToolBoundary`, `live-steer.ts`) keeps the messages it handed a
+ * computer turn until the executor confirms them: off the inbox, but still on the run if its executor never hears.
+ */
+export const BOUNDARY_IN_FLIGHT = "boundaryInFlight";
+
+const inFlightSql = sql`(${agentRuns.transcript} -> ${BOUNDARY_IN_FLIGHT}::text)`;
+
+/**
+ * An ending's inbox: what a boundary left in flight goes first, then the unread ones, once each. An ended run never
+ * holds in-flight ids, so its releaseInbox or the ended-inbox sweep hands them on like any unread message.
+ */
+const foldedInboxSql = sql`(case when jsonb_typeof(${inFlightSql}) = 'array' then array(
+  select u.id from unnest(array(select jsonb_array_elements_text(${inFlightSql})::uuid) || ${agentRuns.pendingMessageIds})
+  with ordinality as u(id, n) group by u.id order by min(u.n)) else ${agentRuns.pendingMessageIds} end)`;
 
 /**
  * Compare-and-set transition: succeeds only if the run is still in `from`.
@@ -619,6 +759,16 @@ export async function transitionRun(
   if (!canTransition(from, to)) throw new InvalidRunTransitionError(from, to);
   const { failure, ...set } = patch;
   const now = new Date();
+  if (isTerminal(to)) {
+    const t = set.transcript;
+    set.transcript =
+      t === undefined
+        ? sql`(case when ${agentRuns.transcript} ? ${BOUNDARY_IN_FLIGHT}::text
+            then ${agentRuns.transcript} - ${BOUNDARY_IN_FLIGHT}::text else ${agentRuns.transcript} end)`
+        : "getSQL" in t
+          ? sql`((${t}) - ${BOUNDARY_IN_FLIGHT}::text)`
+          : Object.fromEntries(Object.entries(t).filter(([k]) => k !== BOUNDARY_IN_FLIGHT));
+  }
   const [row] = await db
     .update(agentRuns)
     .set({
@@ -630,7 +780,7 @@ export async function transitionRun(
       // Back to work after waiting (a person, an approval, its computer): its "thinking for …" counts from here. A
       // first start keeps counting from when the run was created, as the person who wrote to it saw it.
       ...(to === "running" && from !== "queued" ? { workingSince: now } : {}),
-      ...(isTerminal(to) ? { finishedAt: now } : {}),
+      ...(isTerminal(to) ? { finishedAt: now, pendingMessageIds: foldedInboxSql } : {}),
       // Only a run waiting for its computer keeps the machine it waits for.
       waitingMachineId: null,
       ...set,
@@ -650,9 +800,21 @@ export async function transitionRun(
         : undefined,
     );
     await releaseProfileTurns(db, row.id);
+    // Canceling a model choice ends only the launch still waiting for it. Remote work lives past the run.
+    const pending = (row.transcript as { pending?: { calls?: { codingLaunch?: unknown }[] } } | null)?.pending;
+    if (pending?.calls?.some((call) => call.codingLaunch)) {
+      const tasks = schema.codingTasks;
+      await db
+        .update(tasks)
+        .set({ state: "stopped", updatedAt: now, revision: sql`${tasks.revision} + 1` })
+        .where(
+          and(eq(tasks.orgId, row.orgId), eq(tasks.runId, row.id), eq(tasks.state, "waiting"), isNull(tasks.session)),
+        );
+    }
     // Failed or stopped, its requests no longer hold the agent's later actions on their cards (ADR 0182). A run that
     // ends done settled its own on resuming (and woke the line there): no query on every reply.
     if (to !== "done") await wakeLineOfRun(db, row.id);
+    else await markSetupUsed(db, row.orgId, row.agentId);
   }
   return row ?? null;
 }
@@ -678,6 +840,7 @@ const STEP_TRIES = 20;
 const TALK_TOOLS = [
   "react",
   "ask_user",
+  "ask_location",
   "ask_choices",
   "say_now",
   // A suggested code session (ADR 0215 §11) waits for the person: the run hasn't started the change.

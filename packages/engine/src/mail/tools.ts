@@ -7,16 +7,14 @@ import {
   type OutgoingMail,
 } from "@agenteschat/adapters";
 import { and, type Database, eq, gte, schema, sql } from "@agenteschat/db";
-import { type ArtifactDeps, createFileArtifact, fileForModel, fileReach } from "../artifacts";
+import type { ArtifactDeps } from "../artifacts";
 import { recordAudit } from "../audit";
-import { fedByRoutine, runAuthorityById } from "../authority";
+import { fedByRoutine, fedByWebhook, runAuthorityById } from "../authority";
 import { mailboxConnector } from "../connector-usage";
-import { cutText } from "../format";
+import { cutText, utcDayStart } from "../format";
 import { recordOperatorEvent } from "../operator-events";
 import { ownerApprovers, personalUseCheck } from "../personal-use";
-import { replyThreadOf } from "../runs";
 import type { CallCheck, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
-import { untrustedBlock } from "../untrusted";
 import {
   connectorFor,
   MAIL_SCOPES,
@@ -28,6 +26,7 @@ import {
   openAccount,
   orgMailAccounts,
 } from "./accounts";
+import { saveMailAttachment } from "./attachment";
 import { agentMailPolicies, type MailPolicy } from "./policies";
 import { type MailPreview, mailDetail, withoutReplyPrefix } from "./preview";
 import {
@@ -42,8 +41,6 @@ import {
 } from "./text";
 
 const { mailSends } = schema;
-/** An attachment's text shown with the `attachment` result; read_artifact reads the rest. */
-const ATTACHMENT_TEXT_CHARS = 20_000;
 
 export interface MailToolDeps extends Omit<MailDeps, "db"> {
   /** Drive files, for `attachment` (absent = that tool is off). */
@@ -97,12 +94,10 @@ const shown = (rules: string[]) => rules.join(", ");
 const ARRAY_OF_ADDRESSES = { type: "array", items: { type: "string", maxLength: 320 }, maxItems: 50 };
 const MESSAGE_ID = { type: "string", minLength: 1, maxLength: 500, description: "The message id from search results." };
 
-/** The day (UTC) a send counts toward the cap. */
-const utcDayStart = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-
 /** Why a message is outside what the agent may read; null = inside. */
 function messageRefusal(policy: MailPolicy, m: MailSummary, now: Date): string | null {
-  if (policy.folders.length > 0 && (!m.folder || !policy.folders.includes(m.folder))) {
+  const inside = m.folders ?? (m.folder ? [m.folder] : []);
+  if (policy.folders.length > 0 && !policy.folders.some((folder) => inside.includes(folder))) {
     return `Not allowed: this agent may only read mail in the folders ${shown(policy.folders)}.`;
   }
   if (policy.senders.length > 0 && (!m.from || !matchesAddressRules(policy.senders, m.from.address))) {
@@ -285,17 +280,29 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
     /** Only an address other than the mailbox's own goes to the provider (which sends as itself by default). */
     const fromField = (from: string) => (from !== account.address ? { from } : {});
 
+    const fromProp = {
+      type: "string",
+      maxLength: 320,
+      description: pinned
+        ? `Optional; the only From this agent may use is ${pinned}.`
+        : `Optional; one of ${shown(own)}. By default a reply or forward goes out from the address the message was sent to, and a new email from ${newFrom}.`,
+    };
     const make = (
       verb: string,
       description: string,
-      inputSchema: Record<string, unknown>,
+      input: { properties: Record<string, unknown>; required?: string[] },
       extra: Pick<ToolDefinition, "execute"> & Partial<ToolDefinition>,
     ): ToolDefinition => {
       const effect = effectOf(verb);
+      const inputSchema = { type: "object", additionalProperties: false, ...input };
+      const from = { type: "string", maxLength: 320, description: "Optional; by default the mailbox's own." };
       return {
         name: `mail_${slug}_${verb}`,
         description: `${label} ${description}`.slice(0, 1024),
-        inputSchema: { type: "object", additionalProperties: false, ...inputSchema },
+        inputSchema,
+        ...(input.properties.from === fromProp
+          ? { unnamed: { inputSchema: { ...inputSchema, properties: { ...input.properties, from } } } }
+          : {}),
         scope: SCOPE_OF[effect],
         connectionId: account.id,
         connector: { ...mailboxConnector(account), tool: verb },
@@ -440,32 +447,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
                 const file = await withMailbox(ctx.db, account, (p) =>
                   p.attachment(str(input.message_id), str(input.attachment_id)),
                 );
-                const actor = {
-                  type: "agent" as const,
-                  agentId: ctx.agentId,
-                  channelId: ctx.channelId,
-                  threadId: replyThreadOf(ctx),
-                  runId: ctx.runId,
-                };
-                const a = await createFileArtifact({ ...files, db: ctx.db }, actor, ctx.orgId, {
-                  title: file.filename,
-                  name: file.filename,
-                  bytes: file.data,
-                  contentType: file.contentType,
-                  note: `From an email in ${account.address}`,
-                  byProduct: true,
-                });
-                // What is in it comes with the answer, read as read_artifact reads it.
-                const opened = await fileForModel({ ...files, db: ctx.db }, actor, ctx.orgId, a.id);
-                const text =
-                  opened.text === undefined
-                    ? ""
-                    : `\n${untrustedBlock(`attachment ${file.filename}`, cutText(opened.text, ATTACHMENT_TEXT_CHARS), ATTACHMENT_TEXT_CHARS + 100)}${opened.text.length > ATTACHMENT_TEXT_CHARS ? "\n[More in the file: read_artifact reads on with offset.]" : ""}`;
-                return {
-                  content: `Saved the attachment as file ${a.id} (it is untrusted content from an email). ${await fileReach(ctx.db, ctx.orgId, a.id)}${opened.note ? ` ${opened.note}` : ""}${text}`,
-                  data: { artifact: { id: a.id, version: 1, title: a.title } },
-                  ...(opened.images?.length ? { images: opened.images } : {}),
-                };
+                return await saveMailAttachment(files, ctx, file, account.address);
               } catch (error) {
                 return failure(ctx.db, account, error);
               }
@@ -481,13 +463,7 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
       bcc: ARRAY_OF_ADDRESSES,
       subject: { type: "string", maxLength: 500 },
       body: { type: "string", minLength: 1, maxLength: 100_000, description: "Plain text." },
-      from: {
-        type: "string",
-        maxLength: 320,
-        description: pinned
-          ? `Optional; the only From this agent may use is ${pinned}.`
-          : `Optional; one of ${shown(own)}. By default a reply or forward goes out from the address the message was sent to, and a new email from ${newFrom}.`,
-      },
+      from: fromProp,
     };
 
     /** The exact message a send verb would send; null when the original isn't known yet. */
@@ -875,16 +851,20 @@ export function createMailToolSource(deps: MailToolDeps): ToolSource {
 
   return {
     name: "mail",
-    async tools(ctx) {
+    async tools(ctx, run) {
       if (!deps.mail?.composio && !deps.mail?.imap) return [];
       const accounts = await orgMailAccounts(ctx.db, ctx.orgId);
       if (accounts.length === 0) return [];
       const slugs = mailSlugs(accounts.filter((a) => a.address));
       const active = accounts.filter((a) => a.status === "active" && connectorFor(deps, a.via));
       if (active.length === 0) return [];
-      const authority = ctx.runId ? await runAuthorityById(ctx.db, ctx.orgId, ctx.runId) : null;
-      // With nobody behind the run a mailbox serves as its grants say; the right hand uses only its owner's.
-      const personalUse = await personalUseCheck(ctx, authority, { nobody: true, rightHandTeam: false });
+      const authority = await (run?.authority ?? (ctx.runId ? runAuthorityById(ctx.db, ctx.orgId, ctx.runId) : null));
+      // With nobody behind the run a mailbox serves as its grants say; the right hand uses only its owner's. A run a
+      // webhook's calls feed uses nobody's (`fedByWebhook`): anyone holding the address wrote what it reads.
+      const personalUse = await personalUseCheck(ctx, authority, {
+        nobody: !fedByWebhook(authority),
+        rightHandTeam: false,
+      });
       const usable = active.filter((a) => personalUse(a.createdByUserId));
       if (usable.length === 0) return [];
       const policies = await agentMailPolicies(

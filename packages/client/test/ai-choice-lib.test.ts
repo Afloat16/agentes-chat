@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import type { TFunction } from "i18next";
+import { resources } from "@agenteschat/i18n";
+import i18next, { type TFunction } from "i18next";
 import { currentOf } from "../src/api/ai-hub";
 import type { AccountAudience, AiHub, AiHubAccount, AiHubKey, BrainOption, Model } from "../src/api/types";
-import { accountChain } from "../src/lib/ai-accounts";
+import { nextAccounts } from "../src/lib/ai-accounts";
 import {
   type AiChoiceContext,
+  accountFacts,
+  accountShortInLine,
+  accountShortName,
   aiChoiceBrainInput,
   aiChoiceEfforts,
   aiChoiceModels,
@@ -163,6 +167,34 @@ describe("aiChoiceRows: one list for every picker", () => {
   });
 });
 
+describe("an account's two lines", () => {
+  test("its plan and whose it is; the maker first on its own page, and where the name says nothing", () => {
+    const words = i18next.createInstance();
+    void words.init({ lng: "pt-BR", resources, initAsync: false, interpolation: { escapeValue: false } });
+    const pt = words.t;
+    const lines = (a: AiHubAccount, maker?: boolean) => [accountShortName(pt, a), accountFacts(pt, a, maker)];
+    const theirs = account("w1", { label: "Trabalho", named: true, ownerName: "Walter Silva" });
+    expect(lines(theirs)).toEqual(["Trabalho", "Max · de Walter"]);
+    expect(lines(theirs, true)).toEqual(["Trabalho", "Claude · Max · de Walter"]);
+    const mine = account("a1", { label: "Claude 2", named: false, mine: true, email: "ana@example.com" });
+    expect(lines(mine)).toEqual(["ana@example.com", "Max"]);
+    // ChatGPT's sign-in never says an email: two unnamed accounts are told apart by their maker, in words.
+    const unnamed = account("a2", { label: "ChatGPT", named: false, mine: true, kind: "codex", plan: "plus" });
+    expect(lines(unnamed)).toEqual(["Conta sem nome", "ChatGPT · Plus"]);
+    // Inside a sentence it goes by its maker: "11 agentes agora pensam com ChatGPT".
+    expect([unnamed, mine, theirs].map((a) => accountShortInLine(pt, a))).toEqual([
+      "ChatGPT",
+      "ana@example.com",
+      "Trabalho",
+    ]);
+    // In the order of use its group's heading says the maker.
+    expect(lines(unnamed, false)).toEqual(["Conta sem nome", "Plus"]);
+    // A coding plan by its own name, not by the program it runs on.
+    const coding = account("a3", { label: "Z.ai", mine: true, provider: "zai", keyHint: "AbCd", plan: null });
+    expect(lines(coding, true)[1]).toBe("Z.ai");
+  });
+});
+
 describe("what a row chooses and saves", () => {
   test("the model and effort stay while the brain stays; a key by its id, the default as null", () => {
     const [plan, def, other] = aiChoiceRows(hub([account("w1")], [key("k1", { isDefault: true }), key("k2")]), ctx());
@@ -203,6 +235,20 @@ describe("what a row chooses and saves", () => {
     // A model the catalog doesn't list takes up to high; Claude 5.5's row lists every level.
     expect(aiChoiceEfforts(k, "claude-a", [])).toEqual(["low", "medium", "high"]);
     expect(aiChoiceEfforts(k, "claude-opus-5-5", [])).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    const custom = "custom:key1:flash";
+    expect(
+      aiChoiceEfforts(
+        k,
+        custom,
+        [],
+        [
+          { id: "custom:key2:flash", efforts: ["medium"] },
+          { id: custom, efforts: ["low", "high", "max"] },
+        ],
+      ),
+    ).toEqual(["low", "high", "max"]);
+    expect(aiChoiceEfforts(k, custom, [], [{ id: custom, efforts: [] }])).toEqual([]);
+    expect(aiChoiceEfforts(k, custom, [], [{ id: custom }])).toEqual(["low", "medium", "high"]);
   });
 
   test("the current choice as each target's own view says it", () => {
@@ -243,12 +289,80 @@ describe("what a row chooses and saves", () => {
     expect(chosen([key("k1"), key("k2")], { brain: "model", key: "k1", usesKey: "k2" })).toEqual(["key:k1"]);
     expect(currentOf(agent, { brain: { ...brain, brain: "claude_code", keyId: "k2" } })).not.toHaveProperty("usesKey");
   });
+
+  test("on the API, currentOf reads apiModel and switching to another key resets model and effort", () => {
+    const endpointKey = key("k_ep", {
+      provider: "custom",
+      endpoint: {
+        style: "openai",
+        baseURL: "https://example.com/v1",
+        models: [{ id: "fast-model", label: "Fast Model" }],
+      },
+    });
+    const otherKey = key("k_other", { provider: "openai" });
+    const customModel = "custom:k_ep:fast-model";
+    const now = currentOf(
+      { kind: "agent", agentId: "a" },
+      {
+        brain: {
+          brain: "model",
+          account: null,
+          model: null,
+          apiModel: customModel,
+          effort: "medium",
+          computer: null,
+          keyId: "k_ep",
+        },
+      },
+    );
+    expect(now).toEqual({
+      brain: "model",
+      account: null,
+      machineId: null,
+      model: customModel,
+      effort: "medium",
+      usesKey: "k_ep",
+    });
+    // On a plan, apiModel is ignored in favor of the plan's own model.
+    expect(
+      currentOf(
+        { kind: "agent", agentId: "a" },
+        {
+          brain: {
+            brain: "claude_code",
+            account: "w1",
+            model: "opus",
+            apiModel: customModel,
+            effort: "high",
+            computer: { machineId: "m1" },
+          },
+        },
+      ),
+    ).toMatchObject({ brain: "claude_code", model: "opus" });
+    // Keeping the same key keeps its model and effort; switching to another key resets to auto so the old key's model is never sent.
+    const rows = aiChoiceRows(hub([], [endpointKey, otherKey]), ctx({ current: now }));
+    const [epRow, otherRow] = rows;
+    if (!epRow || !otherRow) throw new Error("key rows");
+    expect(aiChoiceOf(epRow, now)).toEqual({ brain: "model", key: "k_ep", model: customModel, effort: "medium" });
+    expect(aiChoiceOf(otherRow, now)).toEqual({ brain: "model", key: "k_other", model: "auto", effort: null });
+  });
+
+  test("on the API, the model is the agent's own, which its brain's view leaves out", () => {
+    const brain = { brain: "model" as const, account: null, model: null, effort: null, computer: null };
+    const agent = { kind: "agent" as const, agentId: "a" };
+    expect(currentOf(agent, { brain, apiModel: "claude-sonnet-5-5" })).toMatchObject({ model: "claude-sonnet-5-5" });
+    // Not known yet: the view's own, as before.
+    expect(currentOf(agent, { brain })).toMatchObject({ model: null });
+    // A computer's brain says its model itself.
+    const onPlan = { ...brain, brain: "claude_code" as const, account: "w1", model: "opus" };
+    expect(currentOf(agent, { brain: onPlan, apiModel: "claude-sonnet-5-5" })).toMatchObject({ model: "opus" });
+  });
 });
 
-describe("accountChain follows the one order and the server's word", () => {
+describe("nextAccounts follows the one order and the server's word", () => {
   test("its owner's first, then by place; an account that can't serve the agent's owner is skipped", () => {
     const own = account("own", { ownerId: "u_ana", mine: true });
-    const chain = accountChain(
+    const next = nextAccounts(
       [
         own,
         account("w1", { useOrder: 1 }),
@@ -256,8 +370,8 @@ describe("accountChain follows the one order and the server's word", () => {
         account("no", { usable: false }),
         account("a2", { ownerId: "u_ana" }),
       ],
-      { id: "agent", ownerId: "u_ana", account: "own" },
+      { ownerId: "u_ana", account: "own", kind: "claude_code" },
     );
-    expect(chain.map((a) => a.id)).toEqual(["own", "a2", "w0", "w1"]);
+    expect(next?.map((a) => a.id)).toEqual(["a2", "w0", "w1"]);
   });
 });

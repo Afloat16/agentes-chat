@@ -2,7 +2,7 @@ import { markTerms } from "@agenteschat/client/lib/search-filters";
 import { matchesWords } from "@agenteschat/ui/search";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import {
   GroupedHeader,
   GroupedList,
@@ -21,6 +21,7 @@ import { useColors } from "./hooks";
 import { SheetTitle } from "./PromptForm";
 import { ActionList } from "./parts";
 import { sectionsOf } from "./picker-sections";
+import { setSheetUp } from "./sheet-up";
 
 /**
  * What leads an option: a person's photo (or initial), an agent's living face, an icon's tile, a mark of the caller's
@@ -37,8 +38,10 @@ export interface PickOption {
   label: string;
   /** A quieter line under it: a person's or an agent's role, a computer's state ("Desligado"). */
   sub?: string | undefined;
-  /** Lines `sub` may take when it is a sentence that must be read whole; one when left out. */
+  /** Lines `sub` may take when it is a sentence that must be read whole (0: as many as it takes); one when left out. */
   subLines?: number | undefined;
+  /** The same for the label: a name told from the next one by its end (an AI account's). */
+  labelLines?: number | undefined;
   leading?: PickLeading | undefined;
   /** Red, for the action menus that come here ("Apagar conta"). */
   destructive?: boolean | undefined;
@@ -69,6 +72,8 @@ export interface PickAsk {
   lit?: boolean | undefined;
 }
 
+const ANDROID = Platform.OS === "android";
+
 /** From this many options the list gets its search field (people, languages, times, zones). */
 const SEARCH_FROM = 9;
 /** Faces stay alive in a short list; a long one draws them still, as long lists do everywhere. */
@@ -79,6 +84,18 @@ const LIVE_UP_TO = 12;
  */
 const SEARCH_DETENTS = [0.7, 1];
 const TYPING_DETENTS = [1];
+/** A person's or an agent's face before an option: 36 on iOS; Material's list avatar on Android, 40dp. */
+const FACE = ANDROID ? 40 : 36;
+/** The check on the action in use: 18 on iOS; a Material list's 24dp trailing icon on Android. */
+const CHECK = ANDROID ? 24 : 18;
+
+/**
+ * A pick, felt: iOS ticks as an option is chosen; Android's lists give a pick no vibration (its press is the row's
+ * ripple).
+ */
+const pickTick = () => {
+  if (!ANDROID) haptics.selection();
+};
 
 type Pending = PickAsk & { mode: "pick" | "actions"; done: (key: string | null) => void };
 
@@ -87,10 +104,10 @@ let present: ((ask: Pending) => void) | null = null;
 /**
  * One choice in the app's own sheet (never the system's alert list): the title in the sheet's bar (the task sheets'
  * `SheetBar`, no ×: the sheet goes with a pull down or a tap outside), an optional line under it, then a grouped list
- * where each option shows who or what it is (a face, a photo, a tile), a quieter line, and the check on the one in use;
- * a search field when the list is long. Resolves with the chosen key, or null when the person cancels (the scrim, a
- * flick down). The row's value changes
- * at once: the promise resolves on the pick while the sheet slides away.
+ * where each option shows who or what it is (a face, a photo, a tile), a quieter line, and the check on the one in use
+ * (on Android a radio on every option, the list flat on the sheet: `SheetLists`); a search field when the list is
+ * long. Resolves with the chosen key, or null when the person cancels (the scrim, a flick down). The row's value
+ * changes at once: the promise resolves on the pick while the sheet slides away.
  */
 export function pickOne(ask: PickAsk): Promise<string | null> {
   return new Promise((resolve) => {
@@ -112,22 +129,34 @@ export function showActionSheet(
   title: string,
   actions: readonly {
     label: string;
+    /** What it does, under its name, read whole. */
+    sub?: string | undefined;
+    /** The choice it changes, as it is now, faint on the right. */
+    value?: string | undefined;
     icon?: IconName | undefined;
     destructive?: boolean | undefined;
     checked?: boolean | undefined;
+    /** Listed but not pickable: faint, its `sub` saying why, readable. */
+    disabled?: boolean | undefined;
     onPress: () => void;
   }[],
+  /** One quiet line under the title. */
+  note?: string,
 ): boolean {
   if (!present) return false;
   const options = actions.map((a, i) => ({
     key: String(i),
     label: a.label,
+    sub: a.sub,
+    value: a.value,
     destructive: a.destructive,
+    ...(a.disabled ? { disabled: true } : {}),
     ...(a.icon ? { leading: { kind: "icon" as const, name: a.icon } } : {}),
   }));
   const checkedAt = actions.findIndex((a) => a.checked);
   present({
     title,
+    note,
     options,
     value: checkedAt >= 0 ? String(checkedAt) : null,
     mode: "actions",
@@ -170,6 +199,8 @@ export function PickerHost() {
       present = null;
     };
   }, []);
+
+  useEffect(() => setSheetUp(open), [open]);
 
   const finish = (key: string | null) => {
     const pending = current.current;
@@ -242,12 +273,22 @@ export function PickerHost() {
               label: o.label,
               ...(o.leading?.kind === "icon" ? { icon: o.leading.name } : {}),
               ...(o.destructive ? { danger: true } : {}),
-              // The one in use, in a menu that is a short choice (a template, a level).
+              ...(o.disabled ? { disabled: true } : {}),
+              ...(o.sub ? { hint: o.sub } : {}),
+              // The one in use, in a menu that is a short choice (a template, a level); else the value it changes.
               ...(ask.value != null && o.key === ask.value
-                ? { trailing: <Icon name="check" size={18} color={c.ink} /> }
-                : {}),
+                ? { trailing: <Icon name="check" size={CHECK} color={c.ink} /> }
+                : o.value
+                  ? {
+                      trailing: (
+                        <Text variant="body" tone="muted">
+                          {o.value}
+                        </Text>
+                      ),
+                    }
+                  : {}),
               onPress: () => {
-                haptics.selection();
+                pickTick();
                 finish(o.key);
               },
             }))}
@@ -271,14 +312,15 @@ export function PickerHost() {
                         ? { labelParts: [{ text: o.label, mark: true }] }
                         : {})}
                     {...(o.sub ? { sub: o.sub } : {})}
-                    {...(o.subLines ? { subLines: o.subLines } : {})}
+                    {...(o.subLines !== undefined ? { subLines: o.subLines } : {})}
+                    {...(o.labelLines !== undefined ? { labelLines: o.labelLines } : {})}
                     {...(o.value ? { value: o.value } : {})}
                     {...(o.depth && !typed ? { depth: o.depth, labelLines: 0 } : {})}
                     {...(lead?.kind === "icon" ? { icon: lead.name } : {})}
                     {...(lead?.kind === "person"
-                      ? { leading: <Face who={{ type: "person", id: lead.userId }} size={36} /> }
+                      ? { leading: <Face who={{ type: "person", id: lead.userId }} size={FACE} /> }
                       : lead?.kind === "agent"
-                        ? { leading: <AgentFace agentId={lead.agentId} size={36} framed live={live} /> }
+                        ? { leading: <AgentFace agentId={lead.agentId} size={FACE} framed live={live} /> }
                         : lead?.kind === "node"
                           ? { leading: lead.node }
                           : {})}
@@ -287,7 +329,7 @@ export function PickerHost() {
                     faint={Boolean(o.disabled)}
                     disabled={Boolean(o.disabled)}
                     onPress={() => {
-                      haptics.selection();
+                      pickTick();
                       finish(o.key);
                     }}
                   />
@@ -315,7 +357,7 @@ export function PickerHost() {
       ) : null}
       {ask && shown.length === 0 ? (
         <Text variant="subhead" tone="muted" style={styles.empty}>
-          {t("mobile.picker.none", { text: typed })}
+          {t("common.noMatch", { q: typed })}
         </Text>
       ) : null}
     </Sheet>
@@ -324,7 +366,10 @@ export function PickerHost() {
 
 const styles = StyleSheet.create({
   section: { marginTop: 4 },
-  note: { textAlign: "center", paddingHorizontal: 24, paddingBottom: 8 },
+  // Under the bar's title: centred under iOS's centred one; on Android at the sheet's side, where that title starts.
+  note: ANDROID
+    ? { paddingHorizontal: SHEET_X, paddingBottom: 8 }
+    : { textAlign: "center", paddingHorizontal: 24, paddingBottom: 8 },
   search: { paddingHorizontal: SHEET_X, paddingBottom: 12 },
   empty: { textAlign: "center", paddingVertical: 24 },
   // 24 under the list: the body's own 12 between them and 12 more.

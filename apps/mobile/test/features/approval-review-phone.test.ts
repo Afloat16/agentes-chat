@@ -2,80 +2,68 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { approvalPhase, PHASE_STATUS } from "@agenteschat/client/lib/approval-card";
-import { requestFacts } from "../../src/features/approvals/logic";
+import { askKindWords } from "@agenteschat/client/lib/approval-words";
+import { approvalDoingLine } from "../../src/features/activity/logic";
+import { approvalWrites } from "../../src/features/approvals/logic";
+import { approvalAsksMe } from "../../src/features/chat/logic";
 import { approval, translator } from "./fixtures";
 
 const read = (path: string) => readFileSync(join(import.meta.dir, "../../src/features", path), "utf8");
-/** The source between two of its own lines, both of which must be there. */
-const between = (source: string, from: string, to: string) => {
-  const start = source.indexOf(from);
-  const end = source.indexOf(to, start);
-  expect({ from, found: start >= 0 }).toEqual({ from, found: true });
-  expect({ to, found: end > start }).toEqual({ to, found: true });
-  return source.slice(start, end);
+/** A function's source, up to the next one at the file's top level. */
+const fn = (source: string, name: string) => {
+  const start = source.indexOf(`function ${name}(`);
+  expect({ name, found: start >= 0 }).toEqual({ name, found: true });
+  const end = source.slice(start + 1).search(/\n(?:export )?function /);
+  return source.slice(start, end < 0 ? undefined : start + 1 + end);
 };
 
-describe("the phone's request screen reads as the web's review (ADR 0218, addendum 2026-11-24)", () => {
-  test("its facts: where it acts with the repository and its pull request, what it does outside, who answers for it", async () => {
-    const pt = await translator("pt-BR");
-    const merge = approval({
-      id: "m",
-      tool: "github_create_issue_comment",
-      scope: "github:issues.write",
+describe("the phone's request, read in the order it is decided (ADR 0273)", () => {
+  test("what a request will write: a description, a message a connector sends with its subject, nothing for a merge", () => {
+    const pull = approval({
+      id: "d",
+      tool: "github_update_pull_request",
       connector: "github",
-      params: { owner: "acme", repo: "loja", issue_number: 45 },
+      params: { owner: "acme", repo: "loja", pull_number: 128, body: "## Build\n\n- Ready" },
     });
-    const facts = requestFacts(pt, merge, { source: "GitHub", mark: null, role: "Ops" });
-    expect(facts.map((f) => [f.label, f.value])).toEqual([
-      ["Onde", "GitHub · acme/loja #45"],
-      ["Efeito", "Sai da empresa"],
-      ["Quem decide", "Qualquer pessoa de Ops"],
-    ]);
-    // A personal workspace has no company to leave (ADR 0159); a decided request has nobody left to answer for it.
-    const personal = requestFacts(
-      pt,
-      { ...merge, status: "approved" },
-      { source: "GitHub", mark: null, personal: true },
-    );
-    expect(personal.map((f) => f.value)).toEqual(["GitHub · acme/loja #45", "Sai do seu workspace"]);
-    // Production is said in amber, as on the web.
-    const deploy = approval({ id: "d", tool: "vercel_deploy", scope: "vercel:deploy" });
-    expect(requestFacts(pt, deploy, { source: "Vercel", mark: null }).find((f) => f.key === "effect")).toMatchObject({
-      value: "Vai para produção",
-      tone: "waiting",
+    expect(approvalWrites(pull)).toEqual({ kind: "description", text: "## Build\n\n- Ready" });
+    const letter = approval({
+      id: "l",
+      tool: "gmail_send_email",
+      connector: "gmail",
+      params: { to: "ana@acme.com", subject: "Proposal", body: "Hi Ana" },
     });
+    expect(approvalWrites(letter)).toEqual({ kind: "message", text: "**Proposal**\n\nHi Ana" });
+    const merge = approval({ id: "m", connector: "github", params: { owner: "acme", repo: "loja", pull_number: 42 } });
+    expect(approvalWrites(merge)).toBeNull();
   });
 
-  test("each fact once: the deadline stays the fuse's line, how it ended the foot's line, the effect leaves the foot", () => {
-    const sheet = read("approvals/ApprovalSheet.tsx");
-    const who = between(sheet, "const who = (", "// The decision stays at the screen's foot");
-    expect(who.indexOf("<RequestFacts approval={a}")).toBeGreaterThan(who.indexOf("<ApprovalUndoChip approval={a} />"));
-    expect(who).toContain("{pending ? <ExpiryLine createdAt={a.createdAt} expiresAt={a.expiresAt} /> : null}");
-    expect(sheet).toContain(".filter((tr) => tr !== undo && tr !== effect)");
-    expect(read("approvals/logic.ts")).not.toContain("approvals.review.deadline");
+  test("Atividade says what the agent wants to do: its name on line 1, the action under it, the sentence read aloud", async () => {
+    const pt = await translator("pt-BR");
+    expect(approvalDoingLine(pt, "Ada", "atualizar a descrição do PR #128", "pt-BR")).toEqual({
+      title: "Ada",
+      action: "Quer atualizar a descrição do PR #128",
+      whole: "Ada quer atualizar a descrição do PR #128",
+    });
+    const en = await translator("en");
+    expect(approvalDoingLine(en, "Ada", "merge PR #42", "en")).toEqual({
+      title: "Ada",
+      action: "Wants to merge PR #42",
+      whole: "Ada wants to merge PR #42",
+    });
+    // A row shows when it was asked, never the time left, an approval or any other request.
+    const row = fn(read("activity/ActivityScreen.tsx"), "WaitingRow");
+    expect(row).not.toContain("timeLeft(");
+    expect(row).toContain("time={when.short(asked)}");
+    expect(row).toContain('card.kind === "approval" ? (request?.createdAt ?? n.createdAt) : n.updatedAt');
+    expect(row).toContain("approvalDoingLine(t, name, approvalDoing(t, request, i18n.language), i18n.language)");
   });
 
-  test("what approving lets the agent do, over the buttons; Aprovar sempre on says it in its own row", () => {
-    const sheet = read("approvals/ApprovalSheet.tsx");
-    const decision = between(sheet, "if (!refusing)", "body = refusing ? (");
-    const line = between(decision, "{always ? null : (", "<View style={styles.pair}>");
-    expect(line).toContain('t("approvals.review.grants", {');
-    expect(line).toContain("doing: approvalDoing(t, a, i18n.language)");
-    expect(line).toContain('t("approvals.clickNoteAhead", { when: runAt ?? "" })');
-    // The line may wrap: the request scrolls clear of the dock's measured height, not a fixed one.
-    expect(sheet).toContain("bottomInset={dock ? dockHeight : 24}");
-    expect(sheet).toContain("onLayout={(e) => setDockHeight(Math.ceil(e.nativeEvent.layout.height) + 24)}");
-  });
-
-  test("Como chegou aqui: the steps before the ask, the ask, the decision and what ran after, in one block", () => {
-    const sheet = read("approvals/ApprovalSheet.tsx");
-    expect(sheet).toContain("<ApprovalTrail approval={a} color={agentLook(agent).color} />");
-    const trail = between(read("chat/ToolCalls.tsx"), "export function ApprovalTrail(", "/** A call's row:");
-    expect(trail).toContain("const around = stepsAround(run.data.steps, a);");
-    expect(trail).toContain('milestone("asked", t("approvals.review.asked")');
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: the component's own template, read as source text
-    expect(trail).toContain("t(`approvals.status.${PHASE_STATUS[phase]}`)");
-    expect(trail).toContain('text: [t("approvals.review.trail"), t("chat.work.steps", { count: steps })].join(" · ")');
+  test("only an approval addressed to me asks for my approval", async () => {
+    const t = await translator("pt-BR");
+    const request = approval({ id: "merge", canDecide: true });
+    expect(askKindWords(t, "approval", approvalAsksMe(request))).toBe("Pede sua aprovação");
+    expect(askKindWords(t, "approval", approvalAsksMe(request, true))).toBe("Pede aprovação");
+    expect(askKindWords(t, "approval", approvalAsksMe({ canDecide: false }))).toBe("Pede aprovação");
   });
 
   test("the phases the web and the phone read a request by live in the client, one word each", () => {

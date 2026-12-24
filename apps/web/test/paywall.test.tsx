@@ -96,7 +96,7 @@ describe("the wall", () => {
     const pay = within(card()).getByRole("button", { name: PLANS });
     expect(pay.className).toContain("ac-btn--primary");
     expect(pay.parentElement?.className).toBe("rq__foot");
-    expect(within(card()).queryByRole("button", { name: "Conectar" })).toBeNull();
+    expect(within(card()).queryByRole("button", { name: "Conectar uma IA" })).toBeNull();
     expect(document.querySelector(".noai-banner")).toBeNull();
     await click(about, 2);
     expect(screen().getByRole("tooltip").textContent).toContain("O plano traz o computador dos agentes");
@@ -158,7 +158,7 @@ describe("the wall", () => {
 });
 
 describe("after the plan", () => {
-  test("hold lifted, no AI: the card says so and Connect is for the whole team", async () => {
+  test("hold lifted, no AI: the card says so, and Connect adds one where nobody of the person's waits", async () => {
     const state = seedState({ aiStatus: noAi(ADA_ID) });
     state.messages.push(wall());
     await open(state);
@@ -166,8 +166,8 @@ describe("after the plan", () => {
       "Plano ativo",
       "Conecte uma IA e Ada responde aqui.",
     ]);
-    await click(within(card()).getByRole("button", { name: "Conectar" }));
-    expect(screen().getByRole("dialog", { name: /Conectar uma IA/ })).toBeTruthy();
+    await click(within(card()).getByRole("button", { name: "Conectar uma IA" }));
+    expect(screen().getByRole("dialog", { name: "Adicionar IA" })).toBeTruthy();
   });
 
   test("an AI connected from anywhere: opening the conversation starts the answer, once, with no click", async () => {
@@ -281,6 +281,7 @@ describe("what stays out of reach on a hold", () => {
   test("Membros offers no invitation link that would open on a refusal", async () => {
     await open(held(seedState()), "members");
     expect(screen().queryByRole("button", { name: "Copiar link de convite" })).toBeNull();
+    expect(document.querySelector(".settings__head-acts")?.querySelector('[aria-label="Mais opções"]')).toBeNull();
   });
 
   test("an agent's page says neither Sem IA nor Conectar", async () => {
@@ -328,11 +329,12 @@ describe("Lodi's DM on a hold", () => {
     expect(text).not.toContain("Como prefere que eu fale com você?");
   });
 
-  test("with a team on a hold, its lead says what it does, not how the team comes", async () => {
+  test("with a team on a hold, its greeting stays alone, never how the team comes", async () => {
     await open(withRightHand(held(seedState()), { setup: { role: null, done: [] } }), dm);
     const text = document.body.textContent ?? "";
     expect(text).not.toContain("Escolha o que a sua empresa faz");
-    expect(text).toContain("Crio os agentes, conecto os apps e convido as pessoas.");
+    expect(text).toContain("Oi, eu sou o Lodi. Monto o time com você.");
+    expect(text).not.toContain("Crio os agentes");
   });
 
   test("the plan leads with the card's one button, the AI row is next, the rest wait; no asks (ADR 0162)", async () => {
@@ -493,5 +495,5 @@ test("the receipt of a channel message nobody mentioned says it is kept, with th
   const receipt = row.querySelector(".ac-receipt") as HTMLElement;
   expect(receipt.textContent).toContain("Guardada. Os agentes respondem quando o workspace tiver um plano");
   expect(within(receipt).getByRole("button", { name: PLANS })).toBeTruthy();
-  expect(within(receipt).queryByRole("button", { name: "Conectar" })).toBeNull();
+  expect(within(receipt).queryByRole("button", { name: "Conectar uma IA" })).toBeNull();
 });

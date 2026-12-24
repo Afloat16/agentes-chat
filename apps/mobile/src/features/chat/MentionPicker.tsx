@@ -33,13 +33,19 @@ export function MentionPicker({
   pick,
   channelId,
   members,
+  peopleOnly = false,
   everyone = false,
+  onAgent,
 }: {
   query: string;
   pick: (handle: string) => void;
+  /** An agent picked: its id. */
+  onAgent?: (agentId: string) => void;
   channelId: string;
   /** The channel's members; null = no sections and no "Adicionar" (a DM). */
   members: ReadonlySet<string> | null;
+  /** A DM between people: no agent is offered. */
+  peopleOnly?: boolean;
   /** The person may mention everyone here (`offersEveryone`): `@todos`, in their language, comes first. */
   everyone?: boolean;
 }) {
@@ -52,7 +58,7 @@ export function MentionPicker({
   const toast = useToast();
   const add = useAddChannelMember(orgId);
   const people = useMemo(() => [...dir.memberById.values()], [dir.memberById]);
-  const options = mentionOptions({ query, agents: dir.agents, people, meId, members });
+  const options = mentionOptions({ query, agents: dir.agents, people, meId, members, peopleOnly });
   const all = everyone ? everyoneSuggestion(query, i18n.language) : null;
   if (options.length === 0 && !all) return null;
 
@@ -119,7 +125,10 @@ export function MentionPicker({
               </Text>
             ) : null}
             <RowPressable
-              onPress={() => pick(o.handle)}
+              onPress={() => {
+                if (o.type === "agent") onAgent?.(o.id);
+                pick(o.handle);
+              }}
               accessibilityRole="button"
               accessibilityLabel={`${o.name}, @${o.handle}`}
               style={styles.row}

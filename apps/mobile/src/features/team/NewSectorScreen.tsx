@@ -43,7 +43,8 @@ export function NewSectorScreen({ channelId }: { channelId?: string }) {
     <SettingsPage
       title={t("agentGroups.newGroup")}
       {...(channelId ? { subtitle: `#${channelName ?? ""}` } : {})}
-      action={{ label: t("agentGroups.create"), onPress: save, disabled: action.isPending || !name.trim() }}
+      // The bar's word short ("Create"): "Create department" squeezed the title into "New departme…".
+      action={{ label: t("mobile.new.create"), onPress: save, disabled: action.isPending || !name.trim() }}
     >
       <Gap />
       <GroupedList>
@@ -51,6 +52,7 @@ export function NewSectorScreen({ channelId }: { channelId?: string }) {
           <TextInput
             value={name}
             onChangeText={setName}
+            accessibilityLabel={t("agentGroups.nameLabel")}
             placeholder={t("agentGroups.namePlaceholder")}
             placeholderTextColor={c.faint}
             maxLength={NAME_MAX}

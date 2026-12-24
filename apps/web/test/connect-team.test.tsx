@@ -76,9 +76,9 @@ async function withPopup(run: () => Promise<void>) {
 }
 
 /**
- * Settings › AI accounts with Ada, Atlas and Lia, all Walter's and none with an AI: Ada and Atlas on the MacBook, Lia
- * there too or on another computer (`liaElsewhere`). `hand`: the team's right hand too, listed first as the onboarding
- * and the first-run list name it. `ready`: agents that already think. Connect opened from Settings' "Add account".
+ * A workspace with Ada, Atlas and Lia, all Walter's and none with an AI: Ada and Atlas on the MacBook, Lia there too or
+ * on another computer (`liaElsewhere`). `hand`: the team's right hand too, listed first as the onboarding and the
+ * first-run list name it. `ready`: agents that already think. Connect opened by the link of the computer's email.
  */
 async function team({
   hand = false,
@@ -120,10 +120,8 @@ async function team({
   machines?.setAiAccounts({ accounts: [], computers: [MAC] });
   const viewOf = api.agents.brain;
   api.agents.brain = async (orgId, agentId) => ({ ...(await viewOf(orgId, agentId)), ownSignIn: false });
-  const { services } = await renderApp(`/org/${ORG_ID}/settings/keys`, { api });
-  await settle(6);
-  await click(screen().getByRole("button", { name: "Adicionar conta" }));
-  await settle(4);
+  const { services } = await renderApp(`/org/${ORG_ID}?connect=ai`, { api });
+  await settle(10);
   return { state, machines, services, dialog: screen().getByRole("dialog") };
 }
 
@@ -166,9 +164,9 @@ describe("whom it is for: the right hand never picks the computer", () => {
     expect(calls(state, "agents.setBrain").map((c) => c.args[1])).toEqual([ADA_ID, ATLAS_ID]);
     // The right hand is counted by its own AI status: still none, so it is named apart, with its own Connect.
     expect(shownText(dialog)).toContain("2 agentes acordaram");
-    expect(shownText(dialog)).toMatch(/(O|A) Lodi ainda não tem IA para você\./);
+    expect(shownText(dialog)).toContain("O Lodi ainda não tem IA para você.");
     expect(facesOf(dialog)).toEqual(["done", "done", "failed"]);
-    expect(within(dialog).getByRole("button", { name: /^Conectar (o|a) Lodi$/ })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Conectar o Lodi" })).toBeTruthy();
     // Once the status says it thinks (the person's own AI now serves it), the whole team is awake.
     state.aiStatus = {
       any: true,
@@ -187,19 +185,17 @@ describe("whom it is for: the right hand never picks the computer", () => {
     for (const n of [1, 2, 3]) machines?.endLogin(`login_${n}`, { state: "done", account: max(n) });
     await pickPlan(dialog, "Claude");
     for (const _ of [1, 2, 3]) await signIn(dialog);
-    await click(within(dialog).getByRole("button", { name: /^Conectar (o|a) Lodi$/ }));
+    await click(within(dialog).getByRole("button", { name: "Conectar o Lodi" }));
     await settle(4);
-    const own = screen().getByRole("dialog", { name: /^Conectar uma IA para (o|a) Lodi$/ });
+    const own = screen().getByRole("dialog", { name: "Conectar uma IA para o Lodi" });
     expect(inBand(own)).toBe(true);
-    expect(own.querySelector(".ai-picker")).toBeNull();
   });
 
   test("the right hand the only one to wake: one agent alone, the narrow dialog named for it", async () => {
     const { dialog } = await team({ hand: true, ready: [ADA_ID, ATLAS_ID, LIA_ID] });
     expect(inBand(dialog)).toBe(true);
-    expect(dialog.querySelector(".ai-picker")).toBeNull();
     // Its own dialog, named for it, never the generic one over agents that already think.
-    expect(screen().getByRole("dialog", { name: /^Conectar uma IA para (o|a) Lodi$/ })).toBe(dialog);
+    expect(screen().getByRole("dialog", { name: "Conectar uma IA para o Lodi" })).toBe(dialog);
     expect(within(dialog).queryByRole("combobox", { name: "Agentes que usam este plano" })).toBeNull();
   });
 });
@@ -224,13 +220,16 @@ describe("the arrival's Connect: the right hand never picks the computer either"
     machines?.setAiAccounts({ accounts: [], computers: [MAC] });
     await renderApp(`/org/${ORG_ID}?arrival=1`, { api });
     await settle(6);
-    await click(
-      within(screen().getByRole("dialog", { name: "Você chegou cedo. Que bom." })).getByRole("button", {
-        name: /Continuar/,
-      }),
-    );
+    // The welcome wizard first (ADR 0160), taken to its last step with Next (it has no Skip), whose button goes on to
+    // Connect.
+    screen().getByRole("dialog", { name: "Boas-vindas à Acme, Walter" });
+    for (let n = 1; n < 7; n++) {
+      await click(within(screen().getByRole("dialog")).getByRole("button", { name: /^Próximo/ }));
+      await settle(2);
+    }
+    await click(within(screen().getByRole("dialog")).getByRole("button", { name: /^Começar/ }));
     await settle(6);
-    const dialog = screen().getByRole("dialog", { name: "Conecte uma IA para o seu time pensar" });
+    const dialog = screen().getByRole("dialog", { name: "Conectar uma IA para o time" });
     await pickPlan(dialog, "Claude");
     const panel = within(dialog).getByRole("region", { name: "Seu plano do Claude" });
     expect(shownText(panel)).not.toContain("Lodi");
@@ -352,36 +351,64 @@ describe("the team dialog's styles", () => {
     expect(still).not.toMatch(/\.arrival-swap[^{]*\{[^}]*animation/);
     expect(still).not.toMatch(/\.ai-strip__badge[^{]*\{[^}]*animation/);
   });
+});
 
-  test("a choice's title and its line sit as one block on the tile's middle, with what ends the card", async () => {
-    // The choices are the kit's rows (OptionLinks): the row centres the tile, the text and the chevron.
-    const kit = await stylesheet("../../../packages/ui/src/styles/components.css");
-    const rule = kit.split(/\n\.ac-optrow \{/)[1]?.split("}")[0] ?? "";
-    expect(rule).toContain("align-items: center");
-    const css = await stylesheet("../src/components/arrival/arrival.css");
-    // No nudge pulling the title up to the tile's top any more.
-    expect(css).not.toContain(
-      ".arrival-opts .ac-option > :is(.ac-brand, .arrival-opts__tile):first-child + .ac-option__text > .ac-option__title {",
+describe("a key: what saving it came to is a screen of its own (ADR 0160, addendum of 2026-12-13)", () => {
+  const saveKey = async (dialog: HTMLElement) => {
+    await click(within(dialog).getByRole("button", { name: /^Chave de API/ }));
+    await act(async () =>
+      fireEvent.change(within(dialog).getByPlaceholderText(/^sk-ant-/), {
+        target: { value: `sk-ant-api03-${"x".repeat(40)}` },
+      }),
     );
+    await click(within(dialog).getByRole("button", { name: "Salvar chave" }));
+    await settle(6);
+  };
+
+  test("saved for the team: day comes, they get up, and the title says they think with it, then Done", async () => {
+    const { state, dialog } = await team();
+    state.credentials = [];
+    state.defaultCredentialId = null;
+    await saveKey(dialog);
+    expect(screen().getByRole("dialog", { name: "Seus agentes já pensam com Claude" })).toBe(dialog);
+    expect(dialog.querySelector(".connect-result")?.textContent).toBe("Vale para todo agente sem uma IA própria.");
+    expect(within(dialog).queryByLabelText("Cole aqui")).toBeNull();
+    expect(dialog.querySelector(".team-scene__cast[data-awake]")).not.toBeNull();
+    expect(dialog.querySelector('.team-scene__trail[data-state="done"]')).not.toBeNull();
+    // An end: no way back to the steps, only Done.
+    expect(within(dialog).queryByRole("button", { name: "Voltar" })).toBeNull();
+    await click(within(dialog).getByRole("button", { name: "Pronto" }));
+    expect(screen().queryAllByRole("dialog")).toHaveLength(0);
   });
 
-  test("an account row's name and lines wrap whole, never cut", async () => {
-    const css = await stylesheet("../src/components/arrival/arrival.css");
-    const rule = css.split("\n.arrival-have__title,\n.arrival-have__line {")[1]?.split("}")[0] ?? "";
-    expect(rule).toContain("overflow-wrap: anywhere");
-    for (const sel of [".arrival-have__title {", ".arrival-have__line {"]) {
-      for (const block of css.split(`\n${sel}`).slice(1)) {
-        expect(block.split("}")[0]).not.toMatch(/ellipsis|nowrap/);
-      }
-    }
+  test("refused: the night stays and the trail breaks, why and where to fix it, then Try again on an empty field", async () => {
+    const { state, dialog } = await team();
+    state.keyRefusal = "provider_key_invalid";
+    state.keyRefusalParams = { provider: "Claude", said: "invalid x-api-key" };
+    const before = state.credentials.length;
+    await saveKey(dialog);
+    expect(screen().getByRole("dialog", { name: "A chave não funcionou" })).toBe(dialog);
+    const why = within(dialog).getByRole("alert");
+    expect(why.textContent).toContain("O provedor não aceitou esta chave. Claude disse: invalid x-api-key");
+    expect(within(why).getByRole("link", { name: "Abrir platform.claude.com" })).toBeTruthy();
+    expect(dialog.querySelector('.team-scene__trail[data-state="failed"]')).not.toBeNull();
+    expect(dialog.querySelector('.team-scene__mark[data-state="failed"]')).not.toBeNull();
+    expect(dialog.querySelector(".team-scene__cast[data-awake]")).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Voltar" })).toBeNull();
+    expect(state.credentials).toHaveLength(before);
+    await click(within(dialog).getByRole("button", { name: "Tentar de novo" }));
+    expect((within(dialog).getByPlaceholderText(/^sk-ant-/) as HTMLInputElement).value).toBe("");
+    expect(within(dialog).getByRole("combobox", { name: "Provedor" }).textContent).toBe("Claude");
+    expect(dialog.querySelector('.team-scene__trail[data-state="walk"]')).not.toBeNull();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
   });
 
-  test("Choose keeps long names whole, the box and the face on the name's first line", async () => {
-    const css = await stylesheet("../src/components/arrival/arrival.css");
-    const rule = (selector: string) =>
-      css.split(new RegExp(`\\n${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{`))[1]?.split("}")[0] ?? "";
-    expect(rule(".arrival-pick__name")).not.toContain("ellipsis");
-    expect(rule(".arrival-pick__name")).toContain("overflow-wrap: anywhere");
-    expect(rule(".arrival-pick")).toContain("align-items: start");
+  test("the right hand alone without an AI: its own dialog names it, thinking with the key", async () => {
+    const { dialog } = await team({ hand: true, ready: [ADA_ID, ATLAS_ID, LIA_ID] });
+    // What the workspace already has comes first: another AI leads to the choices.
+    await click(within(dialog).getByRole("button", { name: "Conectar outra IA" }));
+    await saveKey(dialog);
+    expect(screen().getByRole("dialog", { name: "O Lodi já pensa com Claude" })).toBe(dialog);
+    expect(dialog.querySelector(".team-scene__cast[data-awake]")).not.toBeNull();
   });
 });

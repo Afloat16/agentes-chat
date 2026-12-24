@@ -3,7 +3,7 @@ import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import { withHandedWork } from "../src/api/queries";
 import type { Message, WorkView } from "../src/api/types";
-import { handedLine } from "../src/lib/long-work";
+import { handedLine, handedReportsShown, handedRows, questionWorkTitle } from "../src/lib/long-work";
 
 const NOW = new Date("2026-11-15T21:20:00Z");
 const ago = (min: number) => new Date(NOW.getTime() - min * 60_000).toISOString();
@@ -99,4 +99,112 @@ describe("the cache puts the line under the run that handed it", () => {
     const list = [message("m-1", "run-walter")];
     expect(withHandedWork(list, work())).toBe(list);
   });
+});
+
+describe("failed hand-offs, said once (handedRows, handedReportsShown)", () => {
+  const failed = (id: string, errorCode: string | null = "run.no_ai") =>
+    work({
+      id,
+      agentId: `agent-${id}`,
+      status: "failed",
+      state: null,
+      errorCode,
+      resultMessageId: `end-${id}`,
+      handedBy: { agentId: "lodi", consultationId: `c-${id}` },
+    });
+
+  test("two or more that failed for one reason are one line where the first was; the rest stay their own", () => {
+    const rows = handedRows(en, [
+      work({ id: "live" }),
+      failed("a"),
+      failed("b"),
+      failed("c", "run.stuck"),
+      failed("d"),
+    ]);
+    expect(rows.map((r) => (r.kind === "one" ? r.work.id : r.works.map((w) => w.id).join("+")))).toEqual([
+      "live",
+      "a+b+d",
+      "c",
+    ]);
+    expect(rows[1]).toMatchObject({ kind: "failed", text: "3 agents didn't finish: no AI available" });
+    // A second hand-off to one of them isn't in the group, nor folded into: a failure keeps its own line.
+    const again = handedRows(en, [failed("a"), { ...failed("e"), agentId: "agent-a", status: "live" as const }]);
+    expect(again.map((r) => (r.kind === "one" ? [r.work.id, r.earlier?.length ?? 0] : null))).toEqual([
+      ["a", 0],
+      ["e", 0],
+    ]);
+  });
+
+  test("a hand-off right after finished ones to the same agent is their line, saying the newest", () => {
+    const done = (id: string) => ({ ...failed(id), agentId: "rio", status: "done" as const, errorCode: null });
+    const live = { ...done("n"), status: "live" as const };
+    const rows = handedRows(en, [done("a"), done("b"), live]);
+    expect(rows).toMatchObject([{ kind: "one", work: { id: "n" }, earlier: [{ id: "a" }, { id: "b" }] }]);
+    // One still at work before it, one stopped, or another agent's, keeps its own line.
+    expect(handedRows(en, [{ ...done("a"), status: "canceled" as const }, live]).length).toBe(2);
+    expect(handedRows(en, [live, { ...live, id: "m" }]).length).toBe(2);
+    expect(handedRows(en, [done("a"), { ...live, agentId: "iris" }]).length).toBe(2);
+  });
+
+  test("one failed alone: its line says why", () => {
+    expect(handedLine(en, failed("a"), ctx)).toMatchObject({ state: "didn't finish", why: "no AI available" });
+  });
+
+  test("the helpers' own reports give way to the line, but never one with Continuar", () => {
+    const reply = { id: "reply", handedWorks: [failed("a"), failed("b")] };
+    const end = (id: string, errorCode = "run.no_ai") => ({
+      id,
+      meta: { bodyCode: "work_end_failed", workEnd: { status: "failed", errorCode } },
+    });
+    const shown = handedReportsShown([reply, end("end-a"), end("end-b", "run.provider_overloaded"), end("other")]);
+    expect([...shown]).toEqual(["end-a"]);
+  });
+});
+
+test("a question out of view names only the matching live job in the loaded conversation", () => {
+  const ask = { id: "q", kind: "question", agentId: "atlas" };
+  const question = { text: "Which version?", messageId: "card" };
+  const task = work({
+    how: "agent",
+    handedBy: null,
+    state: "waiting_input",
+    question,
+    title: "October\n  sales report",
+  });
+  const place = { channelId: task.channelId, threadId: null };
+  const card = { ...place, id: "card", meta: { questionId: "q" } };
+  const anchor = { ...place, id: task.anchorMessageId, longWork: task };
+  const later = {
+    ...place,
+    id: "other",
+    longWork: work({
+      ...task,
+      id: "w-2",
+      anchorMessageId: "other",
+      title: "New task",
+      question: { ...question, messageId: "other-card" },
+    }),
+  };
+  const title = (over: Partial<WorkView>) =>
+    questionWorkTitle([later, { ...anchor, longWork: { ...task, ...over } }, card], ask);
+  expect(title({})).toBe("October sales report");
+  expect(title({ title: "  " })).toBeNull();
+  expect(title({ agentId: "someone-else" })).toBeNull();
+  expect(title({ threadId: "legacy" })).toBeNull();
+  expect(title({ status: "done" })).toBeNull();
+  expect(title({ question: null })).toBeNull();
+  expect(title({ question: { ...question, messageId: "other-card" } })).toBeNull();
+  expect(questionWorkTitle([later, card], ask)).toBeNull();
+  expect(questionWorkTitle([anchor], ask)).toBeNull();
+  expect(questionWorkTitle([anchor, card], { ...ask, kind: "secret" })).toBeNull();
+  expect(questionWorkTitle([anchor, { ...card, meta: { ...card.meta, confidential: true } }], ask)).toBeNull();
+  expect(questionWorkTitle([{ ...anchor, meta: { confidential: true } }, card], ask)).toBeNull();
+  const threadId = "thread";
+  const inThread = [
+    { ...anchor, threadId, longWork: { ...task, threadId, homeThreadId: threadId } },
+    { ...card, threadId },
+  ];
+  expect(questionWorkTitle(inThread, ask, threadId)).toBe("October sales report");
+  expect(questionWorkTitle(inThread, ask, null)).toBeNull();
+  expect(questionWorkTitle(inThread, ask, "other-thread")).toBeNull();
 });

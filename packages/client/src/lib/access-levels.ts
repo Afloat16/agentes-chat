@@ -1,5 +1,15 @@
+import type { TFunction } from "i18next";
 import type { ApiClient } from "../api/client";
-import type { AccessInput, AccessScope, AccessState, AccessTool, AgentAccess, ScopeGrant, ToolRef } from "../api/types";
+import type {
+  AccessInput,
+  AccessScope,
+  AccessState,
+  AccessTool,
+  AgentAccess,
+  ApprovalsLevel,
+  ScopeGrant,
+  ToolRef,
+} from "../api/types";
 
 /**
  * One access model for everything an agent can use: per connector (and per
@@ -45,6 +55,8 @@ export interface AccessResource {
   whole: boolean;
   /** Not covered by "all tools" (running code). */
   notInAll: boolean;
+  /** A person's own connection (whoever reads the tree): it works only when they ask, and "all tools" never covers it. */
+  personal: boolean;
 }
 
 const on = (s: AccessState) => s === "granted" || s === "inherited";
@@ -77,6 +89,19 @@ export function builtinArea(scope: string): string | null {
 
 const isReadScope = (scope: string) => /[.:]read$/.test(scope);
 
+/**
+ * "Files only" (ADR 0252 addendum 2026-12-03): the running-code area's middle level, its file tools without commands.
+ * Running code implies it, so its "Ler e escrever" is the whole area.
+ */
+export const FILES_ONLY_SCOPE = "sandbox:files";
+
+/** A built-in area's scopes its middle level grants: its reads, and for running code its files. */
+const isMiddleScope = (scope: string) => isReadScope(scope) || scope === FILES_ONLY_SCOPE;
+
+/** The word a level goes by for an area (`access.level.*`): running code's middle level is "Files only". */
+export const levelWord = (area: string | null | undefined, level: LevelState) =>
+  area === "sandbox" && level === "read" ? "files" : level;
+
 function connectorResource(c: AgentAccess["connectors"][number]): AccessResource {
   const tools = c.scopes.flatMap((s) => s.tools);
   const readScopes = c.custom
@@ -100,6 +125,7 @@ function connectorResource(c: AgentAccess["connectors"][number]): AccessResource
     tools,
     whole: on(c.state),
     notInAll: false,
+    personal: Boolean(c.ownerUserId),
   };
 }
 
@@ -115,7 +141,7 @@ function builtinResources(builtins: AccessScope[], all: boolean): AccessResource
     .sort(([a], [b]) => order(a) - order(b))
     .map(([area, scopes]) => {
       const names = scopes.map((s) => s.scope);
-      const readScopes = names.filter(isReadScope);
+      const readScopes = names.filter(isMiddleScope);
       const levels: Level[] = ["none"];
       if (readScopes.length > 0) levels.push("read");
       if (readScopes.length < names.length) levels.push("write");
@@ -135,6 +161,7 @@ function builtinResources(builtins: AccessScope[], all: boolean): AccessResource
         tools: scopes.flatMap((s) => s.tools),
         whole: all && !notInAll,
         notInAll,
+        personal: false,
       };
     });
 }
@@ -144,6 +171,22 @@ export function resourcesOf(access: AgentAccess): AccessResource[] {
   return [...access.connectors.map(connectorResource), ...builtinResources(access.builtins, access.all)];
 }
 
+/**
+ * An agent's tree as a list of its access reads: the workspace's apps, the team's before the reader's own personal
+ * ones, then the built-in areas.
+ */
+export function accessParts(access: AgentAccess): { apps: AccessResource[]; builtins: AccessResource[] } {
+  const all = resourcesOf(access);
+  const apps = all.filter((r) => r.kind === "connector");
+  return {
+    apps: [...apps.filter((r) => !r.personal), ...apps.filter((r) => r.personal)],
+    builtins: all.filter((r) => r.kind === "builtin"),
+  };
+}
+
+/** The ones the agent uses: at any level but "Sem acesso", tools picked one by one included. */
+export const inUse = (resources: AccessResource[]) => resources.filter((r) => levelOf(r) !== "none");
+
 /** The tools a level gives (sensitive ones included: they still ask). */
 export function toolsAt(r: Pick<AccessResource, "tools" | "readScopes">, level: LevelState): AccessTool[] {
   if (level === "write") return r.tools;
@@ -152,9 +195,31 @@ export function toolsAt(r: Pick<AccessResource, "tools" | "readScopes">, level: 
   return [];
 }
 
-/** The sensitive tools a level gives: they always ask a person. */
-export const asksAt = (r: Pick<AccessResource, "tools" | "readScopes">, level: LevelState) =>
-  level === "none" ? [] : toolsAt(r, level).filter((t) => t.sensitive);
+/**
+ * What a built-in area's level gives, in the agent's own words (`agentGrammar`), as the ⓘ beside the area says it on
+ * the web and on the phone; "" when the area has no sentence for that level.
+ */
+export const areaLevelText = (
+  t: TFunction,
+  area: string,
+  level: Level,
+  g: { name: string; context?: string | undefined },
+): string =>
+  (t as unknown as (key: string, options: Record<string, string>) => string)(`access.areaText.${area}.${level}`, {
+    name: g.name,
+    context: g.context ?? "",
+    defaultValue: "",
+  });
+
+/**
+ * The sensitive tools a level gives: they ask a person first, unless the agent's approvals level (`approvals`, ADR
+ * 0173) is "never", where none does.
+ */
+export const asksAt = (
+  r: Pick<AccessResource, "tools" | "readScopes">,
+  level: LevelState,
+  approvals?: ApprovalsLevel | null,
+) => (level === "none" || approvals === "never" ? [] : toolsAt(r, level).filter((t) => t.sensitive));
 
 /** The resource's level, from the effective state of its tools. */
 export function levelOf(r: AccessResource): LevelState {
@@ -192,12 +257,6 @@ export function levelIn(access: AgentAccess | undefined, resourceId: string): Le
 export function sharedLevel(levels: LevelState[]): LevelState | null {
   const [first] = levels;
   return first !== undefined && levels.every((l) => l === first) ? first : null;
-}
-
-/** The next level of a matrix cell: Sem acesso → Ler → Ler e escrever → Sem acesso (custom → the first after none). */
-export function nextLevel(r: Pick<AccessResource, "levels">, current: LevelState): Level {
-  const i = current === "custom" ? 0 : r.levels.indexOf(current);
-  return r.levels[(i + 1) % r.levels.length] ?? "none";
 }
 
 /** Grant rows that aren't plain scopes (`*`, `connector:*`, `tool:…`, `deny:…`): the tree already says them. */
@@ -241,13 +300,20 @@ export function inputFromAccess(access: AgentAccess, raw: ScopeGrant[] = []): Ac
   return input;
 }
 
+/** Which grants belong to a resource: a connection's by its id, a built-in area's by its scopes and tools. */
+function ownedBy(r: AccessResource) {
+  const names = new Set(r.tools.map((t) => t.name));
+  return {
+    owns: (connectionId: string | null, scope: string) =>
+      r.kind === "connector" ? connectionId === r.connectionId : connectionId === null && r.scopes.includes(scope),
+    ownsTool: (t: ToolRef) =>
+      r.kind === "connector" ? t.connectionId === r.connectionId : t.connectionId === null && names.has(t.name),
+  };
+}
+
 /** Replaces what a resource grants with a level (or, for `custom`, the tools it has on now). */
 function apply(input: AccessInput, r: AccessResource, level: LevelState) {
-  const owns = (connectionId: string | null, scope: string) =>
-    r.kind === "connector" ? connectionId === r.connectionId : connectionId === null && r.scopes.includes(scope);
-  const names = new Set(r.tools.map((t) => t.name));
-  const ownsTool = (t: ToolRef) =>
-    r.kind === "connector" ? t.connectionId === r.connectionId : t.connectionId === null && names.has(t.name);
+  const { owns, ownsTool } = ownedBy(r);
   if (level === "custom") {
     // Keep it as it is, tool by tool (when "all tools" goes away).
     for (const t of r.tools) {
@@ -300,6 +366,72 @@ export async function saveLevels(
 ): Promise<AgentAccess> {
   const [access, raw] = await Promise.all([api.access.get(orgId, agentId), api.scopes.get(orgId, agentId)]);
   return api.access.set(orgId, agentId, inputWithLevels(access, raw, changes));
+}
+
+/** What a save replaced, for its "Undo": the grants as they were, what it changed, and the tree it left. */
+export interface AccessBefore {
+  input: AccessInput;
+  changed: string[];
+  after: AgentAccess;
+}
+
+/**
+ * `saveLevels`, also giving back what its "Undo" needs (`undoLevels`), after a level saved at once, outside the page's
+ * save bar.
+ */
+export async function saveLevelsUndoable(
+  api: Pick<ApiClient, "access" | "scopes">,
+  orgId: string,
+  agentId: string,
+  changes: Record<string, Level>,
+): Promise<{ saved: AgentAccess; before: AccessBefore }> {
+  const [access, raw] = await Promise.all([api.access.get(orgId, agentId), api.scopes.get(orgId, agentId)]);
+  const saved = await api.access.set(orgId, agentId, inputWithLevels(access, raw, changes));
+  return { saved, before: { input: inputFromAccess(access, raw), changed: Object.keys(changes), after: saved } };
+}
+
+/**
+ * The PUT body that gives some resources back what they had `before` and keeps everything else as it is now. Tools
+ * picked one by one ("Personalizado") come back as they were, which no level could say.
+ */
+export function inputWithBefore(
+  access: AgentAccess,
+  raw: ScopeGrant[],
+  before: AccessInput,
+  ids: string[],
+): AccessInput {
+  const input = inputWithLevels(access, raw, Object.fromEntries(ids.map((id) => [id, "none" as const])));
+  for (const r of resourcesOf(access).filter((r) => ids.includes(r.id))) {
+    const { owns, ownsTool } = ownedBy(r);
+    // "All tools" gave it whole, but for what was denied.
+    if (before.all && !r.notInAll && !r.personal) apply(input, r, "write");
+    else {
+      if (r.connectionId && before.connectors[r.connectionId]) input.connectors[r.connectionId] = true;
+      input.scopes.push(...before.scopes.filter((s) => owns(s.connectionId, s.scope)));
+      input.tools.allow.push(...before.tools.allow.filter(ownsTool));
+    }
+    input.tools.deny.push(...before.tools.deny.filter(ownsTool));
+  }
+  return input;
+}
+
+/**
+ * "Undo" of one save: what it changed goes back to how it was, and whatever was saved since stays. Nothing saved
+ * since: the grants exactly as they were, "all tools" included.
+ */
+export async function undoLevels(
+  api: Pick<ApiClient, "access" | "scopes">,
+  orgId: string,
+  agentId: string,
+  before: AccessBefore,
+): Promise<AgentAccess> {
+  const [access, raw] = await Promise.all([api.access.get(orgId, agentId), api.scopes.get(orgId, agentId)]);
+  const untouched = JSON.stringify(access) === JSON.stringify(before.after);
+  return api.access.set(
+    orgId,
+    agentId,
+    untouched ? before.input : inputWithBefore(access, raw, before.input, before.changed),
+  );
 }
 
 /** How a catalog connector's tool is used: sensitive ones always ask; `*.read` scopes only read. */

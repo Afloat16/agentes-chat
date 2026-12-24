@@ -176,27 +176,34 @@ export function applyMachineEvent(qc: QueryClient, orgId: string, event: { type:
     case "machine.status": {
       // A computer gone into standby reads online still (ADR 0161); its hello ends the standby.
       const asleep = e.online !== true && qc.getQueryData<Machine[]>(list)?.find((m) => m.id === machineId)?.standby;
-      const online = e.online === true || asleep === true;
+      // Gone: the server says whether it is reconnecting or offline, so nothing reads offline before it does.
+      if (e.online !== true && !asleep) {
+        void qc.invalidateQueries({ queryKey: list });
+        void qc.invalidateQueries({ queryKey: keys.computers(orgId) });
+        break;
+      }
       const now = new Date().toISOString();
       qc.setQueryData<Machine[]>(list, (old) =>
         old?.map((m) =>
           m.id === machineId
             ? {
                 ...m,
-                online,
+                online: true,
                 egress: null,
                 lastSeenAt: e.online === true ? now : m.lastSeenAt,
-                ...(online ? { offlineCause: null } : {}),
+                offlineCause: null,
+                movedAway: false,
                 ...(e.online === true && m.standby ? { standby: false } : {}),
                 // Back on the new server: it moved.
                 ...(e.online === true && m.moving ? { moving: false } : {}),
+                ...(e.online === true && m.maintenance?.kind === "reconnecting" ? { maintenance: null } : {}),
               }
             : m,
         ),
       );
-      patchTargets(qc, orgId, machineId, { online });
-      // A machine we don't know yet (paired in another tab), or one gone offline (why it went is on the server): fetch.
-      if (!online || !qc.getQueryData<Machine[]>(list)?.some((m) => m.id === machineId)) {
+      patchTargets(qc, orgId, machineId, { online: true });
+      // A machine we don't know yet (paired in another tab): fetch.
+      if (!qc.getQueryData<Machine[]>(list)?.some((m) => m.id === machineId)) {
         void qc.invalidateQueries({ queryKey: list });
       }
       break;
@@ -229,13 +236,9 @@ export function applyMachineEvent(qc: QueryClient, orgId: string, event: { type:
         typeof e.egress.at === "string" &&
         Number.isFinite(Date.parse(e.egress.at))
       ) {
-        patch.egress = {
-          ip: e.egress.ip,
-          at: e.egress.at,
-          ...(typeof e.egress.country === "string" && /^[A-Z]{2}$/.test(e.egress.country)
-            ? { country: e.egress.country }
-            : {}),
-        };
+        // Its country is the server's to say (`egressOnRoute`): only once it was seen on the route the agents take
+        // now, which the event doesn't know. Until the list comes back, no flag rather than the last route's.
+        patch.egress = { ip: e.egress.ip, at: e.egress.at };
       }
       if (typeof e.name === "string") patch.name = e.name;
       // Put in standby once it is asleep (ADR 0161): online again to people, its agents' computer too.
@@ -262,7 +265,9 @@ export function applyMachineEvent(qc: QueryClient, orgId: string, event: { type:
         if (patch.online) patchTargets(qc, orgId, machineId, { online: true });
       }
       // Nothing to patch, or `access: true` (it changed, and who may see it differs per person): refetch.
-      if (Object.keys(patch).length === 0 || e.access === true) void qc.invalidateQueries({ queryKey: list });
+      if (Object.keys(patch).length === 0 || e.access === true || patch.egress) {
+        void qc.invalidateQueries({ queryKey: list });
+      }
       // Out of standby: whether it is online is the server's again.
       if (e.standby === false) {
         void qc.invalidateQueries({ queryKey: list });
@@ -395,12 +400,19 @@ export function applyMembershipEvent(qc: QueryClient, orgId: string, event: Chan
 }
 
 /**
- * What the open conversation says about lists shown elsewhere too: a file saved, changed or deleted there (its cards,
+ * What the open conversation says about lists shown elsewhere too: a task started or ended, a file changed (its cards,
  * the open viewer, the Drive; a deleted one's cards say so, from the conversation read again), and an agent changing its
  * memory there (its memory list). A live block, vote or question card made there is read at once (`api`): its message
  * lands after it, and the card draws whole then. Returns whether the event was one of these.
  */
 export function applyConversationEvent(qc: QueryClient, orgId: string, event: ChannelEvent, api?: ApiClient): boolean {
+  // The DM header counts tasks in the whole workspace. A question answered here must leave that count as
+  // soon as the run resumes. Pace these reads across the main view and its thread, even during a burst.
+  if (event.type === "agent.run" || event.type === "run.finished") {
+    readList(qc, `${orgId}:working`, { queryKey: keys.working(orgId) });
+    readList(qc, `${orgId}:task-manager`, { queryKey: keys.taskManager(orgId) });
+    return true;
+  }
   const type: string = event.type;
   if (type === "artifact.created" || type === "artifact.updated" || type === "artifact.deleted") {
     const e = event as { artifact?: { id?: unknown }; artifactId?: unknown };
@@ -420,15 +432,57 @@ export function applyConversationEvent(qc: QueryClient, orgId: string, event: Ch
     );
     if (api && event.type === "artifact.created") prefetchCard(api, qc, orgId, event.artifact);
     const channelId = (event as { channelId?: unknown }).channelId;
-    if (type === "artifact.deleted" && typeof channelId === "string")
-      void qc.invalidateQueries({ queryKey: ["org", orgId, "channel", channelId] });
+    if (type === "artifact.deleted" && typeof channelId === "string") {
+      // Its cards say so where they are, as the server writes a deleted file's attachment (`{ id, deleted, title }`):
+      // the conversation's lists stay, rather than all read again for one file.
+      const lists = (k: readonly unknown[]) => k[4] === "messages" || k[4] === "thread";
+      if (typeof id === "string") markFileDeleted(qc, orgId, channelId, id);
+      void qc.invalidateQueries({
+        queryKey: ["org", orgId, "channel", channelId],
+        predicate: (q) => typeof id !== "string" || !lists(q.queryKey),
+      });
+    }
     return true;
   }
   if (event.type === "memory.updated") {
     void qc.invalidateQueries({ queryKey: keys.memory(orgId, event.agentId) });
     return true;
   }
+  if ((event.type === "question.asked" || event.type === "question.answered") && event.threadId) {
+    void qc.invalidateQueries({ queryKey: keys.unreadThreads(orgId) });
+    return true;
+  }
   return false;
+}
+
+/**
+ * A deleted file in the message lists of its conversation: each attachment of it becomes what the server lists for a
+ * deleted one (`{ id, deleted: true, title }`). Returns whether a loaded list held it.
+ */
+export function markFileDeleted(qc: QueryClient, orgId: string, channelId: string, artifactId: string): boolean {
+  let found = false;
+  const lists = {
+    queryKey: ["org", orgId, "channel", channelId],
+    predicate: ({ queryKey: k }: { queryKey: readonly unknown[] }) => k[4] === "messages" || k[4] === "thread",
+  };
+  qc.setQueriesData<unknown>(lists, (data: unknown) => {
+    if (!Array.isArray(data)) return data;
+    const list = data as { meta?: Record<string, unknown> | null }[];
+    let changed = false;
+    const next = list.map((m) => {
+      const files = m?.meta?.artifacts;
+      if (!Array.isArray(files) || !files.some((f) => f?.id === artifactId && f?.deleted !== true)) return m;
+      changed = true;
+      const artifacts = files.map((f) =>
+        f?.id === artifactId ? { id: artifactId, deleted: true, title: typeof f.title === "string" ? f.title : "" } : f,
+      );
+      return { ...m, meta: { ...m.meta, artifacts } };
+    });
+    if (!changed) return data;
+    found = true;
+    return next;
+  });
+  return found;
 }
 
 /** What a card shows (the same caches its card reads), before its message lands. */
@@ -487,6 +541,11 @@ export function applyWorkspaceEvent(qc: QueryClient, orgId: string, event: { typ
     readList(qc, `${orgId}:agent-pages`, { predicate: (q) => isAgentPart(q.queryKey, orgId, "detail") });
     // The library and each agent's skills: an agent page saves its whole list, so a stale one would undo a card's.
     readList(qc, `${orgId}:skills`, { queryKey: keys.skills(orgId) });
+    // What they wait on: "Aprovar sempre" follows an agent's level and owner now (`approveAlwaysOff`, ADR 0273
+    // addendum of 2026-12-16), changed in another tab or by someone else.
+    readList(qc, `${orgId}:approvals`, { queryKey: keys.approvals(orgId) });
+    // Their own addresses: a new handle or a switch flipped elsewhere.
+    readList(qc, `${orgId}:email`, { queryKey: keys.email(orgId) });
     return true;
   }
   if (event.type === "channels.changed") {
@@ -622,6 +681,7 @@ export function applyWorkspaceEvent(qc: QueryClient, orgId: string, event: { typ
   // A routine's run was queued, started or ended, or a routine was made, changed or deleted: Rotinas follows.
   if (event.type === "routine.runs" || event.type === "routines.changed") {
     void qc.invalidateQueries({ queryKey: keys.routines(orgId) });
+    if (event.type === "routines.changed") void qc.invalidateQueries({ queryKey: keys.calendar(orgId) });
     return true;
   }
   // The Drive's lists and its trash; a file's own content follows its conversation (`applyConversationEvent`).

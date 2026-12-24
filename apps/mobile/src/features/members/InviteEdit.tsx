@@ -9,12 +9,13 @@ import {
   useUpdateInvitation,
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { formatShortDate } from "@agenteschat/client/lib/format";
+import { formatShortDate, heldWhole } from "@agenteschat/client/lib/format";
 import { changedLists, inviteRefusal, inviteRefusalText, type RefusedPick } from "@agenteschat/client/lib/invite-start";
 import { sendsEmail } from "@agenteschat/client/lib/join-requests";
 import { can } from "@agenteschat/client/lib/permissions";
-import { useLocalSearchParams, usePreventRemove } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { breaksAfterSlashes } from "@agenteschat/client/lib/text";
+import { useLocalSearchParams } from "expo-router";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
@@ -23,6 +24,7 @@ import { Note } from "../ai/parts";
 import { RowBones } from "../roles/parts";
 import { Gap, SettingsPage } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
+import { useHoldWhileBusy } from "../shared/hold-screen";
 import { copyText, errorHaptic, goBack, successHaptic } from "../shared/parts";
 import { EMPTY_INVITE, useDraftStart, useInviteDraft } from "./draft";
 import { openPick, useStartFields } from "./InviteFields";
@@ -99,11 +101,7 @@ export function EditLinkScreen() {
   const draft = useInviteDraft(key);
   const start = useStartFields(key, draft, { refused });
   const busy = edit.isPending || turnOff.isPending;
-  // While it saves, nothing goes back from under it; a finished save goes back itself.
-  const leaving = useRef(false);
-  usePreventRemove(busy, ({ repeat }) => {
-    if (leaving.current) repeat();
-  });
+  const saved = useHoldWhileBusy(busy);
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(false), COPIED_MS);
@@ -118,8 +116,7 @@ export function EditLinkScreen() {
       await edit.mutateAsync({ id, ...changes });
       successHaptic();
       toast({ title: t("invites.linkSaved") });
-      leaving.current = true;
-      goBack();
+      saved(goBack);
     } catch (e) {
       if (!take(e)) failed(e);
     }
@@ -128,8 +125,7 @@ export function EditLinkScreen() {
     try {
       await turnOff.mutateAsync(id);
       toast({ title: t("invites.linkTurnedOff") });
-      leaving.current = true;
-      goBack();
+      saved(goBack);
     } catch (e) {
       failed(e);
     }
@@ -171,18 +167,23 @@ export function EditLinkScreen() {
         <>
           <GroupedHeader>{t("members.link.title")}</GroupedHeader>
           <GroupedList>
-            <GroupedRow icon="link" label={url} labelLines={0} />
+            {/* Broken after its slashes, never at a hyphen ("acme" then "-link"); copied from the button at its end. */}
             <GroupedRow
-              icon={copied ? "check" : "copy"}
-              label={copied ? t("common.copied") : t("members.copyLink")}
-              onPress={() =>
-                void copyText(url).then((ok) => {
-                  // A copy the system refused says so, never a row that did nothing.
-                  if (!ok) return toast({ title: t("mobile.app.failed"), icon: "x" });
-                  successHaptic();
-                  setCopied(true);
-                })
-              }
+              label={breaksAfterSlashes(heldWhole(url))}
+              labelLines={0}
+              buttons={[
+                {
+                  icon: copied ? "check" : "copy",
+                  label: copied ? t("common.copied") : t("members.copyLink"),
+                  onPress: () =>
+                    void copyText(url).then((ok) => {
+                      // A copy the system refused says so, never a button that did nothing.
+                      if (!ok) return toast({ title: t("mobile.app.failed"), icon: "x" });
+                      successHaptic();
+                      setCopied(true);
+                    }),
+                },
+              ]}
             />
           </GroupedList>
         </>
@@ -212,7 +213,7 @@ export function EditLinkScreen() {
       {uses > 0 ? <GroupedFooter>{t("invites.usedSoFar", { count: uses })}</GroupedFooter> : null}
       <Gap />
       <GroupedList>
-        <GroupedRow icon="x" label={t("invites.turnOff")} danger disabled={busy} onPress={confirmOff} />
+        <GroupedRow label={t("invites.turnOff")} danger centered disabled={busy} onPress={confirmOff} />
       </GroupedList>
     </SettingsPage>
   );
@@ -240,11 +241,7 @@ export function EditInvitationScreen() {
   const draft = useInviteDraft(key);
   const start = useStartFields(key, draft, { refused });
   const busy = update.isPending || resend.isPending;
-  // While it saves, nothing goes back from under it; a finished save goes back itself.
-  const leaving = useRef(false);
-  usePreventRemove(busy, ({ repeat }) => {
-    if (leaving.current) repeat();
-  });
+  const saved = useHoldWhileBusy(busy);
   const expired = Boolean(inv && invitationExpired(inv) && !renewed);
   const changes = inv ? changedLists(inv, start.send) : {};
   const changed = Object.keys(changes).length > 0;
@@ -255,8 +252,7 @@ export function EditInvitationScreen() {
       await update.mutateAsync({ id, ...changes });
       successHaptic();
       toast({ title: t("invites.invitationSaved", { email: inv.email }) });
-      leaving.current = true;
-      goBack();
+      saved(goBack);
     } catch (e) {
       if (!take(e)) failed(e);
     }
@@ -270,6 +266,7 @@ export function EditInvitationScreen() {
       toast({
         title: t(emails ? "members.invitations.renewed" : "members.invitations.renewedNoEmail", { email: inv.email }),
       });
+      saved();
     } catch (e) {
       failed(e);
     }
@@ -317,7 +314,6 @@ export function EditInvitationScreen() {
       <Locked when={expired} readable>
         <GroupedList>{start.fields}</GroupedList>
       </Locked>
-      <GroupedFooter>{t("members.invitations.roleText")}</GroupedFooter>
       <Lines refused={refused} lines={start.lines} />
     </SettingsPage>
   );

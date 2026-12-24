@@ -9,7 +9,7 @@ import {
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { firstName } from "@agenteschat/client/lib/format";
-import { cliInstallFailure, computerKind, installableCli } from "@agenteschat/client/lib/machines";
+import { cliInstallFailure, computerShape, installableCli } from "@agenteschat/client/lib/machines";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -19,6 +19,7 @@ import { Button, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { AskButtons } from "../chat/asks";
 import { useRowDirectory } from "../chat/row-data";
+import { confirmAction } from "../settings/parts";
 import { useColors, useDirectory, useOrgId, useWhen } from "../shared/hooks";
 import { Tile } from "../shared/parts";
 import { WaitingCard } from "../shared/WaitingCard";
@@ -215,7 +216,7 @@ function JoinNotice({ n, d }: { n: AppNotification; d: DeviceNotice }) {
       <WaitingCard
         leading={
           <Tile>
-            <ComputerIcon kind={computerKind(request.os)} size={18} color={c.muted} />
+            <ComputerIcon kind={computerShape(request)} size={18} color={c.muted} />
           </Tile>
         }
         name={request.name || request.hostname}
@@ -227,7 +228,7 @@ function JoinNotice({ n, d }: { n: AppNotification; d: DeviceNotice }) {
         <Text variant="small" tone="muted">
           {joinFacts(t, request)}
         </Text>
-        <JoinInternetLine />
+        <JoinInternetLine os={request.os} />
       </WaitingCard>
     );
   // Answered elsewhere, or out of time: the card opens the devices.
@@ -253,6 +254,9 @@ function AccessNotice({ n, d, first }: { n: AppNotification; d: DeviceNotice; fi
   );
   const agent = n.actors.find((a) => a.type === "agent");
   const name = dir.nameOf(agent ? { type: "agent", id: agent.id } : null);
+  // Asked in a code session (ADR 0215 §18): its "once" lets the agent use the phone while that session is open.
+  const inSession = Boolean(n.source.codeSessionId);
+  const allowOnce = t(inSession ? "devices.notice.onceSession" : "mobile.devices.notice.allowOnce");
   const answer = (decision: "once" | "always" | "no") =>
     decide.mutate(decision, { onSuccess: done, onError: (err) => toast({ title: errorText(t, err), icon: "x" }) });
   const button = (decision: "once" | "no", label: string, primary: boolean) => (
@@ -276,7 +280,7 @@ function AccessNotice({ n, d, first }: { n: AppNotification; d: DeviceNotice; fi
       decision={
         <View style={styles.decide}>
           <AskButtons
-            primary={button("once", t("mobile.devices.notice.allowOnce"), first)}
+            primary={button("once", allowOnce, first)}
             secondary={button("no", t("mobile.devices.notice.no"), false)}
           />
           <Button
@@ -293,6 +297,11 @@ function AccessNotice({ n, d, first }: { n: AppNotification; d: DeviceNotice; fi
       {d.doing ? (
         <Text variant="small" tone="muted">
           {d.doing}
+        </Text>
+      ) : null}
+      {inSession ? (
+        <Text variant="small" tone="muted">
+          {t("devices.notice.sessionLine")}
         </Text>
       ) : null}
     </WaitingCard>
@@ -340,8 +349,19 @@ export function DeviceNoticeActions({ item: n }: { item: AppNotification }) {
         size="sm"
         label={t("mobile.devices.notice.stop")}
         disabled={stop.isPending}
+        // Asked first, as the phone's page asks: what runs on it now stops, and can't be taken back.
         onPress={() =>
-          stop.mutate(phoneId, { onSuccess: done, onError: (err) => toast({ title: errorText(t, err), icon: "x" }) })
+          confirmAction({
+            title: t("mobile.devices.notice.stopTitle", { device: d.device }),
+            text: t("mobile.devices.page.stopText"),
+            action: t("taskManager.confirm.stop", { count: 1 }),
+            cancel: t("common.cancel"),
+            onConfirm: () =>
+              stop.mutate(phoneId, {
+                onSuccess: done,
+                onError: (err) => toast({ title: errorText(t, err), icon: "x" }),
+              }),
+          })
         }
       />
     </View>

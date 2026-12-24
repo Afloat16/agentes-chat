@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { RealtimeEvent } from "@agenteschat/adapters";
+import { MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import { ProviderError } from "@agenteschat/providers";
 import {
@@ -22,9 +23,11 @@ import {
   previewMeta,
   type RouterStrategy,
   runAuthorityById,
+  runErrorDetail,
 } from "../src";
 import { addMember, everyoneWithout, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
+import { channelRoutine, fire } from "./routine-fixtures";
 
 /**
  * ADR 0061 §2 and §5: a run that can't think fails with `no_ai` right after its agent is read (no judge,
@@ -532,7 +535,13 @@ test("Tentar de novo on a person's message whose run failed: the same message, o
   await drainOutbox(f.db, f.handlers);
   expect(await runs()).toMatchObject([{ id: runId, status: "done" }]);
   const [audit] = await f.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "run.retried"));
-  expect(audit).toMatchObject({ actorId: f.owner.id, targetId: runId, details: { oldRunId: failed?.id } });
+  // The deleted run's failure stays readable in the audit: its code and its stored text.
+  expect(audit).toMatchObject({
+    actorId: f.owner.id,
+    targetId: runId,
+    details: { oldRunId: failed?.id, errorCode: runErrorDetail(failed?.error)?.errorCode, error: failed?.error },
+  });
+  expect(failed?.error).toBeTruthy();
   // Only the agent's reply is new.
   const people = (await f.db.select().from(schema.messages)).filter((m) => m.authorType === "person");
   expect(people.map((m) => m.id)).toEqual([asked.id]);
@@ -574,4 +583,111 @@ test("an agent's message: only a no_ai run starts again, never a run that failed
   expect(failed).toMatchObject({ agentId: qa.id, status: "failed" });
   expect(await answerNow(deps(), f.owner.id, f.org.id, handed.id)).toEqual({ runs: [] });
   expect(await runs()).toMatchObject([{ id: failed?.id, status: "failed" }]);
+});
+
+test("a routine whose account signed out says so where it reports; Answer now runs it again once signed in", async () => {
+  f = await setup();
+  const paired = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "MacBook" });
+  const accountId = crypto.randomUUID();
+  await f.db.insert(schema.machineAccounts).values({
+    id: accountId,
+    orgId: f.org.id,
+    machineId: paired.machineId,
+    kind: "claude_code",
+    label: "Trabalho",
+    status: "signed_out",
+    createdBy: f.owner.id,
+  });
+  await f.db
+    .update(schema.agents)
+    .set({ brain: "claude_code", machineId: paired.machineId, brainAccountId: accountId, brainAccountPinned: true })
+    .where(eq(schema.agents.id, f.agent.id));
+  await revokeKeys();
+  const status: MachineStatus = {
+    id: paired.machineId,
+    orgId: f.org.id,
+    name: "MacBook",
+    online: true,
+    execAllowed: true,
+    os: "darwin",
+    protocol: MACHINE_PROTOCOL_VERSION,
+    executors: { claude: { version: "2.1.300", loggedIn: true }, detectedAt: new Date().toISOString() },
+  };
+  const machines = { status: async () => status };
+  const handlers = createJobHandlers({ ...f.jobDeps, machines });
+  const routine = await channelRoutine(f);
+  await fire(f, routine.id, new Date());
+  await drainOutbox(f.db, handlers);
+  expect((await runs()).find((r) => r.background)).toMatchObject({ status: "failed", error: "no_ai" });
+  const [card] = await cards();
+  expect(card).toMatchObject({
+    channelId: f.general.id,
+    threadId: null,
+    body: "I can't answer yet: my AI is disconnected.",
+  });
+  expect(card?.meta.noAi).toMatchObject({ reason: "not_signed_in", routineId: routine.id });
+  expect(judgeKinds()).toEqual([]);
+
+  const again = () => answerNow({ ...deps(), machines }, f.owner.id, f.org.id, card?.id ?? "");
+  expect((await again().catch((e) => e)).code).toBe("ai.still_missing");
+  await f.db.update(schema.machineAccounts).set({ status: "active" }).where(eq(schema.machineAccounts.id, accountId));
+  expect(await again()).toEqual({ runs: [] });
+  const fired = await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.routineId, routine.id));
+  expect(fired.map((r) => r.trigger).sort()).toEqual(["manual", "manual"]);
+});
+
+test("a routine of an agent a role answers for, with no plan there that may think for it, says so instead of waiting", async () => {
+  f = await setup();
+  const paired = await pairMachine({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, { name: "MacBook" });
+  const bia = await addMember(f.db, f.org.id, "member", "bia");
+  const [role] = await f.db.insert(schema.orgRoles).values({ orgId: f.org.id, name: "Suporte" }).returning();
+  if (!role) throw new Error("no role");
+  await f.db.insert(schema.organizationMemberRoles).values({ orgId: f.org.id, userId: bia.id, roleId: role.id });
+  // Ana's plan, kept to her alone, and Ana doesn't hold the role.
+  const accountId = crypto.randomUUID();
+  await f.db.insert(schema.machineAccounts).values({
+    id: accountId,
+    orgId: f.org.id,
+    machineId: paired.machineId,
+    kind: "claude_code",
+    label: "Trabalho",
+    status: "active",
+    createdBy: f.owner.id,
+    useMode: "owner",
+  });
+  await f.db
+    .update(schema.agents)
+    .set({
+      ownerUserId: null,
+      ownerRoleId: role.id,
+      brain: "claude_code",
+      machineId: paired.machineId,
+      brainAccountId: accountId,
+      brainAccountPinned: true,
+    })
+    .where(eq(schema.agents.id, f.agent.id));
+  await revokeKeys();
+  const status: MachineStatus = {
+    id: paired.machineId,
+    orgId: f.org.id,
+    name: "MacBook",
+    online: true,
+    execAllowed: true,
+    os: "darwin",
+    protocol: MACHINE_PROTOCOL_VERSION,
+    executors: { claude: { version: "2.1.300", loggedIn: true }, detectedAt: new Date().toISOString() },
+  };
+  const handlers = createJobHandlers({ ...f.jobDeps, machines: { status: async () => status } });
+  const routine = await channelRoutine(f);
+  await fire(f, routine.id, new Date());
+  await drainOutbox(f.db, handlers);
+  const run = (await runs()).find((r) => r.background);
+  expect(run).toMatchObject({ status: "failed", error: "no_ai", waitingMachineId: null });
+  const [card] = await cards();
+  expect(card).toMatchObject({
+    channelId: f.general.id,
+    threadId: null,
+    body: "I can't answer yet: I have no AI connected.",
+  });
+  expect(card?.meta.noAi).toMatchObject({ reason: "no_key", routineId: routine.id });
 });

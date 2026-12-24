@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join, relative } from "node:path";
+import { loadStrings } from "@agenteschat/i18n/load";
 import { LOCALES } from "@agenteschat/i18n/locale";
 import { checkLocale } from "@agenteschat/i18n/testing";
 import identical from "../../../packages/i18n/test/identical.json";
@@ -12,12 +13,12 @@ import {
   DESKTOP_STRINGS,
   desktopStrings,
   loadDesktopI18n,
-  pickLocale,
+  loadDesktopStrings,
   switchDesktopLocale,
-  withDesktopKeys,
 } from "../src/i18n";
 import { desktopEn } from "../src/i18n/keys.en";
 import { desktopPtBR } from "../src/i18n/keys.pt-BR";
+import { desktopShared, missingGroup } from "../vite-shared-strings";
 
 /** Every leaf path of a strings tree. */
 function leaves(tree: object, prefix = ""): string[] {
@@ -30,6 +31,26 @@ function values(tree: object): string[] {
 }
 
 describe("desktop strings", () => {
+  test("the window bundle keeps shared groups complete in every language, including device and error words", async () => {
+    for (const { code } of LOCALES) {
+      const all = await loadStrings[code]();
+      const window = desktopShared(all);
+      for (const name of ["common", "devices", "errors", "resetOrg", "work", "agentPage", "machines", "format"]) {
+        expect(window[name]).toBe(all[name]);
+      }
+      expect(window.onboarding).toBeUndefined();
+    }
+  });
+
+  test("a new shared key in bundled code needs its group, including keys assembled from a prefix", () => {
+    expect(missingGroup('t("calendar.title")')).toBe("calendar");
+    expect(missingGroup(`t(\`onboarding.\${key}\`)`)).toBe("onboarding");
+    expect(
+      missingGroup(`t("desktop.tray.now"); t("common.close"); t(\`devices.permission.names.\${name}\`)`),
+    ).toBeUndefined();
+    expect(missingGroup('if (code === "calendar.not_found") return')).toBeUndefined();
+  });
+
   test("every language against English: keys, plural forms, placeholders, tags (ADR 0122)", () => {
     for (const { code, ready } of LOCALES.filter((l) => l.code !== "en")) {
       const same = (identical.desktop as Record<string, string[]>)[code] ?? [];
@@ -74,20 +95,6 @@ describe("desktop strings", () => {
     }
   });
 
-  test("merged under desktop.* next to the shared strings", () => {
-    const res = withDesktopKeys({ "pt-BR": { translation: { a: "1" } }, en: { translation: { a: "2" } } });
-    expect(res.en?.translation?.desktop).toBe(desktopEn);
-    expect(res["pt-BR"]?.translation?.a).toBe("1");
-  });
-
-  test("translates with plurals in both languages", () => {
-    const pt = createDesktopI18n("pt-BR");
-    expect(pt.t("desktop.orgCount", { count: 1 })).toBe("1 workspace");
-    expect(pt.t("desktop.orgCount", { count: 2 })).toBe("2 workspaces");
-    const en = createDesktopI18n("en");
-    expect(en.t("desktop.tray.now")).toBe("Now");
-  });
-
   test("the Mac lists only ready languages as the app's", async () => {
     const plist = await Bun.file(join(import.meta.dir, "../src-tauri/Info.plist")).text();
     const listed = plist.match(/<key>CFBundleLocalizations<\/key>\s*<array>([\s\S]*?)<\/array>/)?.[1] ?? "";
@@ -100,7 +107,7 @@ describe("desktop strings", () => {
     const tauri = join(import.meta.dir, "../src-tauri");
     const plist = await Bun.file(join(tauri, "Info.plist")).text();
     const prompts = [...plist.matchAll(/<key>(NS\w+UsageDescription)<\/key>/g)].map((m) => m[1]).sort();
-    expect(prompts.length).toBe(5);
+    expect(prompts.length).toBe(6);
     const config = await Bun.file(join(tauri, "tauri.macos.conf.json")).json();
     const files: Record<string, string> = config.bundle.macOS.files;
     for (const { code } of LOCALES.filter((l) => l.ready && l.code !== "en")) {
@@ -127,6 +134,20 @@ describe("desktop strings", () => {
     const english = keysOf("ENGLISH");
     expect(english.length).toBe(11);
     for (const lang of listed) expect({ lang, keys: keysOf(lang.toUpperCase()) }).toEqual({ lang, keys: english });
+  });
+
+  test("the cover gets the same complete words as a window, including English fallbacks", async () => {
+    for (const { code } of LOCALES) expect(await loadDesktopStrings(code)).toEqual(desktopStrings(code));
+  });
+
+  test("the language picked in one instance cannot cancel a pending switch in another", async () => {
+    const [a, b] = await Promise.all([loadDesktopI18n("en", "mac"), loadDesktopI18n("en", "windows")]);
+    const switched = [a, b].map((i) => new Promise<void>((done) => i.on("languageChanged", () => done())));
+    switchDesktopLocale(a, "pt-BR", "mac");
+    switchDesktopLocale(b, "ja", "windows");
+    await Promise.all(switched);
+    expect(a.t("desktop.place.here")).toBe("Neste Mac");
+    expect(b.t("desktop.tray.now")).toBe("現在");
   });
 
   test("a window loads only its language and English, and the next one when picked", async () => {
@@ -157,8 +178,13 @@ describe("desktop strings", () => {
   test("what the app shows in the Cloud names no computer", () => {
     const get = (tree: object, path: string) =>
       path.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown>)?.[k], tree);
+    // The first run's offer to run on this computer and its steps are about this computer by design (as `place.here`
+    // was): its "Run free on this Mac" row, the server found running here, and the run-here steps (ADR 0265 §2, §3).
+    const aboutThisComputer = (k: string) => k.startsWith("run.") || k === "welcome.here" || k === "welcome.foundHere";
     const cloudKeys = [
-      ...leaves(desktopEn.first).map((k) => `first.${k}`),
+      ...leaves(desktopEn.first)
+        .filter((k) => !aboutThisComputer(k))
+        .map((k) => `first.${k}`),
       "servers.title",
       "servers.lead",
       "servers.cloud",
@@ -171,12 +197,10 @@ describe("desktop strings", () => {
       "servers.removeTitle",
       "servers.removeBody",
       "tray.open",
-      "tray.prefs",
       "tray.quit",
       "tray.label",
       "tray.waiting_one",
       "tray.waiting_other",
-      "tray.nothingWaiting",
       "tray.unreachable",
       "cover.offline",
       "cover.unreachable",
@@ -199,6 +223,13 @@ describe("desktop strings", () => {
       "prefs.general.notifySiteDesc",
       "prefs.general.menuBarTitle",
       ...leaves(desktopEn.prefs.updates).map((k) => `prefs.updates.${k}`),
+      // Settings with no computer of this app's own: App settings and its parts.
+      "settings.nav.label",
+      "settings.nav.app",
+      "settings.app.title",
+      "settings.app.notifications",
+      "settings.app.thisApp",
+      "settings.app.servers",
     ];
     for (const tree of [desktopEn, desktopPtBR]) {
       for (const key of cloudKeys) {
@@ -210,11 +241,5 @@ describe("desktop strings", () => {
         });
       }
     }
-  });
-
-  test("picks the Mac's language", () => {
-    expect(pickLocale(["pt-PT"])).toBe("pt-BR");
-    expect(pickLocale(["en-GB", "pt-BR"])).toBe("en");
-    expect(pickLocale(["xx-XX"])).toBe("en");
   });
 });

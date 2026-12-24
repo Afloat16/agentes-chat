@@ -16,11 +16,12 @@ import { and, type Database, eq, isNull, lte, or, schema } from "@agenteschat/db
 import { getAgentCached } from "../agents";
 import { recordAudit } from "../audit";
 import { activeConnections } from "../connectors/connections";
-import { ago } from "../context";
+import { ago } from "../format";
 import type { MachineCaller, MachineCallOptions, MachineStatus } from "../machine-hub";
 import { MachineOfflineError, MachinePausedError, REMOVED_COMPUTER_MESSAGE } from "../machines";
 import { missionOfRun } from "../mission-context";
-import { toolMachineId } from "../right-hand-seats";
+import { isRightHand } from "../right-hand";
+import { rightHandPlaceOn } from "../right-hand-seats";
 import { runnerUpdateWay } from "../runner-update";
 import { SAY_NOW_TOOL } from "../say-now";
 import { standingRefusal } from "../standing";
@@ -96,7 +97,7 @@ export function machineGitUnavailable(status: MachineStatus | null, orgId: strin
   if (status.paused) return new MachinePausedError(status.name, status.paused.until, status.paused.timezone);
   if (status.protocol < GIT_PROTOCOL) {
     return new Error(
-      `The agentes app (runner) on the computer ${status.name} is too old to clone repositories. ${runnerUpdateWay(status)}`,
+      `The agentes.chat app on the computer ${status.name} is too old to clone repositories. ${runnerUpdateWay(status)}`,
     );
   }
   return null;
@@ -125,7 +126,9 @@ export async function machineGitSetup(
   if (!gitAccess(keys, connection.id, host).read) return null;
   const agent = await getAgentCached(deps.db, orgId, agentId);
   // Without a scope (a brain's turn) the right hand has no checkout: its locked turn prepares none (ADR 0137 §4).
-  if (!agent || (scope ? await toolMachineId(deps.db, agent) : agent.machineId) !== machineId) return null;
+  // The right hand's checkout is a seat's, on any computer one of its seats sits on (ADR 0175).
+  const placed = scope && isRightHand(agent) ? await rightHandPlaceOn(deps.db, orgId, machineId) : false;
+  if (!agent || (!placed && agent.machineId !== machineId)) return null;
   const [machine] = await deps.db
     .select({ tokenHash: schema.machines.tokenHash })
     .from(schema.machines)
@@ -248,7 +251,7 @@ export async function cloneOnMachine(
   // A path deeper than `owner/name` (a GitLab subgroup) is one an older runner refuses.
   if (!isGitRepoName(ref.path) && status.protocol < GIT_HOST_PATH_PROTOCOL) {
     throw new Error(
-      `The agentes app (runner) on the computer ${status.name} is too old to clone ${input.repo}. ${runnerUpdateWay(status)}`,
+      `The agentes.chat app on the computer ${status.name} is too old to clone ${input.repo}. ${runnerUpdateWay(status)}`,
     );
   }
   const { agent, ...rest } = setup;

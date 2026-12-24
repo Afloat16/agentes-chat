@@ -27,6 +27,7 @@ import {
   formatShortDate,
   formatUsd,
   relativeTime,
+  usdSign,
 } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
@@ -50,7 +51,6 @@ import {
   Button,
   Card,
   CountChip,
-  cx,
   Dialog,
   DialogBody,
   EmptyState,
@@ -66,6 +66,8 @@ import {
   RoleMark,
   Segmented,
   Select,
+  SettingRow,
+  SettingRows,
   Switch,
   TabPanel,
   Tabs,
@@ -75,21 +77,25 @@ import {
 } from "@agenteschat/ui";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
 import { AskAgentButton } from "@/components/AskAgentButton";
+import { AgentsAiTab } from "@/components/ai/AgentsAiTab";
 import { fileSaver } from "@/components/artifacts/fileSaver";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { RequestDone, RequestOpen } from "@/components/RequestCard";
 import { colorOf } from "@/components/Sky";
+import { UsageOverview } from "@/components/usage/UsageOverview";
 import { useDirectory } from "@/hooks/useDirectory";
 import { usePersonalView } from "@/hooks/usePersonalView";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
+import { holdOnScreen, island } from "@/lib/island";
 import { useToast } from "@/lib/toast";
+import type { UsageTab } from "@/pages/settings-sections";
 import "./people-usage.css";
 
 /*
@@ -107,35 +113,64 @@ const partStyle = (dir: Dir, agentId: string) =>
 const agentName = (t: TFunction, dir: Dir, id: string) => dir.anyAgent(id)?.name ?? t("channel.unknownAgent");
 
 /**
- * The tabs of Orçamento e uso: Resumo (what was there) and Pessoas for who sees money, else Seu uso. Alone in a
- * personal workspace, only Resumo, without tabs (ADR 0159): an owner has no limit and nobody else uses it. A link to a
- * person still opens Pessoas.
+ * The tabs of IA e uso: Contas (every AI and who uses it), Agentes (each agent's AI), Consumo (ADR 0296), then Pessoas
+ * for who sees money, else Seu uso; not that one alone in a personal workspace (ADR 0159): an owner has no limit and
+ * nobody else uses it. A link to a person still opens Pessoas.
  */
-export function UsageTabs({ accounts, summary, person }: { accounts: ReactNode; summary: ReactNode; person?: string }) {
+export function UsageTabs({
+  accounts,
+  summary,
+  person,
+  opens,
+}: {
+  accounts: ReactNode;
+  /** What bills per use and Composio's calls, under the overview; none when nothing does. */
+  summary?: ReactNode;
+  person?: string;
+  opens?: UsageTab;
+}) {
   const { t } = useTranslation();
   const { org } = useOrg();
+  const navigate = useNavigate();
   const { solo } = usePersonalView();
   const money = can(org, "view_usage");
-  const [tab, setTab] = useState<"accounts" | "summary" | "people">(person ? "people" : "accounts");
-  useEffect(() => {
-    if (person) setTab("people");
-  }, [person]);
   const people = !solo || Boolean(person);
+  // On screen, an account's trouble shows no notice on the island (ADR 0071 §9): the account says it here.
+  useEffect(() => {
+    island.opened({ aiAccounts: true });
+    return holdOnScreen({ aiAccounts: true });
+  }, []);
+  // The address holds the tab (one person's month is Pessoas): a reload stays on it, and a link opens its own.
+  const asked = person ? "people" : opens;
+  const tab = asked && (people || asked !== "people") ? asked : "accounts";
+  const show = (next: UsageTab) =>
+    void navigate({
+      to: ".",
+      search: ((s: Record<string, unknown>) => ({ ...s, tab: next, person: undefined })) as never,
+      replace: true,
+      resetScroll: false,
+    });
   return (
     <Tabs
       value={tab}
-      onValueChange={setTab}
+      onValueChange={show}
       label={t(settingsSectionNameKey(org, "usage"))}
       items={[
-        { value: "accounts", label: t("aiHub.tab") },
-        { value: "summary", label: t("aiHub.usageTab") },
+        { value: "accounts", label: t("aiFlow.tabs.accounts") },
+        { value: "agents", label: t("aiFlow.tabs.agents") },
+        { value: "usage", label: t("aiFlow.tabs.usage") },
         ...(people
           ? [{ value: "people" as const, label: money ? t("peopleUsage.tabs.people") : t("peopleUsage.tabs.mine") }]
           : []),
       ]}
     >
       <TabPanel value="accounts">{accounts}</TabPanel>
-      <TabPanel value="summary">{summary}</TabPanel>
+      <TabPanel value="agents">
+        <AgentsAiTab />
+      </TabPanel>
+      <TabPanel value="usage">
+        <UsageOverview orgId={org.id}>{summary && <div className="uso-more">{summary}</div>}</UsageOverview>
+      </TabPanel>
       {people && <TabPanel value="people">{money ? <PeopleTab person={person} /> : <MyUsage />}</TabPanel>}
     </Tabs>
   );
@@ -359,13 +394,6 @@ function PeopleView({ switcher, person, onLimits }: { switcher: ReactNode; perso
         ))}
       </Toolbar>
       <Refreshing busy={usage.isPlaceholderData} label={t("common.loading")}>
-        <p className="pu-summary">
-          <span data-tone="near">{t("peopleUsage.summary.near", { n: counts.near })}</span>
-          {" · "}
-          <span data-tone="at">{t("peopleUsage.summary.at", { n: counts.at })}</span>
-          {" · "}
-          <span>{t("peopleUsage.summary.idle", { n: counts.idle })}</span>
-        </p>
         {!data.limitsOn && (
           <p className="pu-hint">
             <Icon name="info" size={16} />
@@ -474,9 +502,14 @@ function Faces({ ids, titles }: { ids: string[]; titles?: string[] }) {
   return (
     <AvatarStack className="pu-faces">
       {ids.slice(0, 3).map((id, i) => (
-        <span key={id} title={titles?.[i] ?? agentName(t, dir, id)}>
-          <AgentAvatar agentId={id} name={agentName(t, dir, id)} size="xs" labelled />
-        </span>
+        <AgentAvatar
+          key={id}
+          agentId={id}
+          name={agentName(t, dir, id)}
+          title={titles?.[i] ?? agentName(t, dir, id)}
+          size="xs"
+          labelled
+        />
       ))}
     </AvatarStack>
   );
@@ -553,10 +586,16 @@ function DaysChart({ data, money }: { data: PersonUsage; money: boolean }) {
     <div className="pu-days">
       <UsageDays days={columns} label={t("peopleUsage.drawer.days")} />
       {sameMonth && (
-        <div className="pu-axis tabular" aria-hidden="true">
-          <span>{formatShortDate(i18n.language, `${month}-01T12:00:00`)}</span>
-          <span>15</span>
-          <span>{daysInMonth}</span>
+        <div className="pu-axis tabular" style={{ "--days": daysInMonth } as CSSProperties} aria-hidden="true">
+          {columns.map((c, i) => (
+            <span key={c.key}>
+              {i === 0
+                ? formatShortDate(i18n.language, `${month}-01T12:00:00`)
+                : i + 1 === 15 || i + 1 === daysInMonth
+                  ? i + 1
+                  : ""}
+            </span>
+          ))}
         </div>
       )}
       <div className="plan-legend">
@@ -677,7 +716,7 @@ function PersonDrawer({ userId, onClose }: { userId: string | null; onClose: () 
       title={data?.name ?? member?.name ?? ""}
       closeLabel={t("common.close")}
       className="pu-drawer"
-      width={480}
+      size="sm"
       leading={
         userId ? (
           <ActorAvatar actor={{ type: "person", id: userId }} name={member?.name ?? ""} size="md" presence />
@@ -849,7 +888,7 @@ function LimitPick({
     <span className="pu-pick">
       {choice === "amount" && (
         <span className="pu-usd">
-          <span aria-hidden="true">US$</span>
+          <span aria-hidden="true">{usdSign(i18n.language)}</span>
           <Input
             aria-label={label}
             inputMode="decimal"
@@ -923,25 +962,6 @@ function LimitsView({ switcher }: { switcher: ReactNode }) {
     else delete copy[id];
     set({ [field]: copy });
   };
-  const row = (label: ReactNode, pick: ReactNode, lead?: ReactNode) => (
-    <div className={cx("settings-row ac-actrow", lead !== undefined && "settings-row--lead")}>
-      {lead !== undefined && (
-        <span className="settings-row__icon" aria-hidden="true">
-          {lead}
-        </span>
-      )}
-      <span className="settings-row__text ac-actrow__text">{label}</span>
-      <span className="settings-row__end">{pick}</span>
-    </div>
-  );
-  const hinted = (id: string, label: string, hint: string) => (
-    <span className="ac-hintline">
-      <label className="settings-row__label" htmlFor={id}>
-        {label}
-      </label>
-      <InfoHint name={t("common.about", { label })}>{hint}</InfoHint>
-    </span>
-  );
   return (
     <>
       <div className="pu-head">
@@ -958,9 +978,12 @@ function LimitsView({ switcher }: { switcher: ReactNode }) {
       </div>
       <Card className="pu-limits">
         <Locked when={save.isPending}>
-          <div className="settings-rows">
-            {row(
-              hinted("pu-default", t("peopleUsage.limits.default"), t("peopleUsage.limits.defaultHint")),
+          <SettingRows>
+            <SettingRow
+              title={t("peopleUsage.limits.default")}
+              htmlFor="pu-default"
+              hint={t("peopleUsage.limits.defaultHint")}
+            >
               <LimitPick
                 id="pu-default"
                 label={t("peopleUsage.limits.default")}
@@ -968,10 +991,13 @@ function LimitsView({ switcher }: { switcher: ReactNode }) {
                 has={draft.defaultUsd !== null}
                 allowDefault={false}
                 onChange={(n) => set({ defaultUsd: n.value })}
-              />,
-            )}
-            {row(
-              hinted("pu-when", t("peopleUsage.limits.whenTitle"), t("peopleUsage.limits.whenHint")),
+              />
+            </SettingRow>
+            <SettingRow
+              title={t("peopleUsage.limits.whenTitle")}
+              htmlFor="pu-when"
+              hint={t("peopleUsage.limits.whenHint")}
+            >
               <Select
                 size="sm"
                 id="pu-when"
@@ -983,17 +1009,15 @@ function LimitsView({ switcher }: { switcher: ReactNode }) {
                   value: v,
                   label: t(v === "block" ? "peopleUsage.limits.blockShort" : "peopleUsage.limits.notify"),
                 }))}
-              />,
-            )}
-            {row(
-              hinted("pu-warn", t("peopleUsage.limits.warn"), t("peopleUsage.limits.warnHint")),
-              <Switch id="pu-warn" checked={draft.warn} onCheckedChange={(on) => set({ warn: on })} />,
-            )}
+              />
+            </SettingRow>
+            <SettingRow title={t("peopleUsage.limits.warn")} htmlFor="pu-warn" hint={t("peopleUsage.limits.warnHint")}>
+              <Switch id="pu-warn" checked={draft.warn} onCheckedChange={(on) => set({ warn: on })} />
+            </SettingRow>
             {roleList.length > 0 && <GroupHeading level={4} title={t("peopleUsage.limits.byRole")} />}
             {roleList.map((r) => (
               <Fragment key={r.id}>
-                {row(
-                  <span className="settings-row__label">{r.name}</span>,
+                <SettingRow title={r.name} lead={<RoleMark color={r.color} icon={r.icon} size={20} />}>
                   <LimitPick
                     id={`pu-role-${r.id}`}
                     label={r.name}
@@ -1001,9 +1025,8 @@ function LimitsView({ switcher }: { switcher: ReactNode }) {
                     has={r.id in draft.roles}
                     allowDefault
                     onChange={(n) => setIn("roles", r.id, n)}
-                  />,
-                  <RoleMark color={r.color} icon={r.icon} size={20} />,
-                )}
+                  />
+                </SettingRow>
               </Fragment>
             ))}
             {people.length + others.length > 0 && (
@@ -1032,8 +1055,10 @@ function LimitsView({ switcher }: { switcher: ReactNode }) {
             )}
             {people.map((m) => (
               <Fragment key={m.userId}>
-                {row(
-                  <span className="settings-row__label">{m.name}</span>,
+                <SettingRow
+                  title={m.name}
+                  lead={<ActorAvatar actor={{ type: "person", id: m.userId }} name={m.name} size="xs" />}
+                >
                   <LimitPick
                     id={`pu-person-${m.userId}`}
                     label={m.name}
@@ -1041,12 +1066,11 @@ function LimitsView({ switcher }: { switcher: ReactNode }) {
                     has
                     allowDefault
                     onChange={(n) => setIn("people", m.userId, n)}
-                  />,
-                  <ActorAvatar actor={{ type: "person", id: m.userId }} name={m.name} size="xs" />,
-                )}
+                  />
+                </SettingRow>
               </Fragment>
             ))}
-          </div>
+          </SettingRows>
         </Locked>
         {editable && (
           <div className="pu-save">
@@ -1163,13 +1187,15 @@ export function PersonLimitCardView({ card }: { message: Message; card: PersonLi
               </EventPillAction>
             )}
             {/* A link (it opens in a new tab too), drawn as the pill's action. */}
-            <Link
-              to="/org/$orgId/settings/$section"
-              params={{ orgId: org.id, section: "usage" }}
-              className="ac-eventpill__action"
-            >
-              {t("peopleUsage.card.see")}
-            </Link>
+            <EventPillAction asChild>
+              <Link
+                to="/org/$orgId/settings/$section"
+                params={{ orgId: org.id, section: "usage" }}
+                search={{ tab: "people" }}
+              >
+                {t("peopleUsage.card.see")}
+              </Link>
+            </EventPillAction>
           </>
         ) : undefined
       }

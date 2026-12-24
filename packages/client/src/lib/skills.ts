@@ -11,7 +11,12 @@ import type {
 } from "../api/types";
 import { errorText } from "./errors";
 import { joinNames, relativeTime } from "./format";
+import { headingOf } from "./markdown";
 import { ownerSplit, ownerTabsShown } from "./owner-split";
+
+/** A save refused because the skill moved past the version it was begun on (`saveSkillText`). */
+export const skillChangedMeanwhile = (error: unknown) =>
+  error instanceof ApiError && error.code === "skill.changed_meanwhile";
 
 /**
  * What a GitHub link holds when `skills.import` answers with skills to pick from, else null. `via`: which of the
@@ -172,6 +177,13 @@ export interface SkillText {
   description: string;
 }
 
+/** A skill's text and the version it is on (a draft, Lodi's proposal, the skill read again), and nothing else. */
+export const skillTextOn = (x: SkillText & { version: number }) => ({
+  description: x.description,
+  body: x.body,
+  version: x.version,
+});
+
 /**
  * One way to read a waiting update on the skill's page (`skills.diff.{id}`): what the agents changed since its link
  * last wrote it, what its link changed since, and the skill now against its link's version. Without what its link
@@ -261,8 +273,11 @@ export function skillUpdateWords(t: TFunction, lang: string, s: SkillDetail) {
   };
 }
 
-/** What removing a skill does: who loses it, that it leaves the workspace, and that there's no way back in the apps. */
-export function skillRemovalText(t: TFunction, users: readonly { name: string }[]) {
+/**
+ * What removing a skill does: who loses it and that it leaves the workspace. `theirs`: someone else's personal one, which
+ * only its person brings back, so whoever removes it has no way back.
+ */
+export function skillRemovalText(t: TFunction, users: readonly { name: string }[], { theirs = false } = {}) {
   const who =
     users.length > 0
       ? t("skills.removeAgents", {
@@ -273,7 +288,7 @@ export function skillRemovalText(t: TFunction, users: readonly { name: string }[
           ),
         })
       : t("skills.removeNone");
-  return t("common.joinSentences", { a: who, b: t("skills.removeGone") });
+  return t("common.joinSentences", { a: who, b: t(theirs ? "skills.removeGone" : "skills.removeLeaves") });
 }
 
 /**
@@ -288,3 +303,12 @@ export const skillsToGive = <T extends Pick<Skill, "ownerUserId">>(skills: reado
 
 /** Whether Skills shows "Equipe | Pessoal": a workspace of one person keeps one library, unless personal ones exist. */
 export const skillsSplit = ownerTabsShown;
+
+/** A skill's text to read under its name: a first heading that only says the name again (`# PR review`) is left out. */
+export function skillBodyToRead(body: string, name: string) {
+  const start = body.length - body.trimStart().length;
+  const end = body.indexOf("\n", start);
+  const first = headingOf(body.slice(start, end < 0 ? undefined : end));
+  if (!first?.title || first.level > 2 || first.title.toLowerCase() !== name.trim().toLowerCase()) return body;
+  return end < 0 ? "" : body.slice(end + 1).replace(/^\s*\n/, "");
+}

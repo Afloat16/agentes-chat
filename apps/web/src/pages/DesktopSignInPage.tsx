@@ -1,5 +1,5 @@
 import { type SignInProvider, useAuthConfig } from "@agenteschat/client";
-import { signInRefusalText } from "@agenteschat/client/lib/errors";
+import { cancelledReturn, signInRefusalText } from "@agenteschat/client/lib/errors";
 import { Button } from "@agenteschat/ui";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -17,7 +17,10 @@ import { APP_FRONT_LINK, BROWSER_SIGN_IN_PATH } from "@/lib/desktop";
  * A refusal (`error`, the provider's or the server's) comes back here too: why, and
  * back to the app to try again, never the provider once more.
  * `access`: an early-access link's token the app's window had, for the sign-up this makes.
- * `back`: the app takes its link back (`APP_FRONT_LINK`): once done, the page hands the person back to it.
+ * `back`: the app takes its link back (`APP_FRONT_LINK`): once done, the page hands the person back to it. On macOS
+ * that link ends the system's sign-in sheet the page runs in (apps/desktop sign_in_sheet.rs), which closes it; in a
+ * browser tab it asks to open the app and the tab tries to close. The app's window signs itself in and comes forward
+ * either way, so the done page has no button of its own, only that the tab can be closed.
  */
 export function DesktopSignInPage({
   provider,
@@ -78,19 +81,28 @@ export function DesktopSignInPage({
     if (!request || working) return;
     setWorking(true);
     const r = await auth.desktopHandoff(request).catch(() => ({ ok: false }));
+    setWorking(false);
     setState(r.ok ? "done" : "expired");
   };
 
   const name = provider ? t(`auth.provider.${provider}`) : "";
+  // A cancel at the provider is its own title: "didn't finish" over "was cancelled" would say it twice. Any other
+  // refusal's why ends in its own way on, so no second one follows it.
+  const why = state === "refused" && error ? signInRefusalText(t, error, canReset) : "";
   const [title, lead] =
     state === "done"
-      ? [t("auth.desktop.done"), t(toApp ? "auth.desktop.back" : "auth.desktop.doneLead")]
+      ? [t("auth.desktop.done"), t("auth.desktop.doneLead")]
       : state === "confirm"
         ? [t("auth.desktop.confirm"), t("auth.desktop.confirmLead")]
         : state === "expired"
-          ? [t("auth.desktop.expired"), t("auth.desktop.expiredLead", { provider: name })]
-          : state === "refused" && error
-            ? [t("auth.desktop.refused"), `${signInRefusalText(t, error, canReset)} ${t("auth.desktop.refusedLead")}`]
+          ? [
+              t("auth.desktop.expired"),
+              name ? t("auth.desktop.expiredLead", { provider: name }) : t("auth.desktop.refusedLead"),
+            ]
+          : why
+            ? cancelledReturn(error)
+              ? [why, t("auth.desktop.refusedLead")]
+              : [t("auth.desktop.refused"), why]
             : [t("auth.desktop.opening", { provider: name }), ""];
 
   return (
@@ -121,8 +133,8 @@ export function DesktopSignInPage({
             </button>
           </div>
         )}
-        {/* Done: back to the app on its own, this the way by hand. Expired or refused: the way back to try again. */}
-        {back && (state === "done" || state === "expired" || state === "refused") && (
+        {/* Expired or refused: the way back to the app to try again. */}
+        {back && (state === "expired" || state === "refused") && (
           <div className="auth__step">
             <OpenAppButton link={APP_FRONT_LINK} />
           </div>

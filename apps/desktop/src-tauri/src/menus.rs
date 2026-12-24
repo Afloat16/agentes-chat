@@ -28,7 +28,15 @@ const SITE_ACTIONS: &[(&str, Option<&str>)] = &[
     ("goWiki", Some("CmdOrCtrl+4")),
     ("goDrive", Some("CmdOrCtrl+5")),
     ("orgSettings", Some("CmdOrCtrl+Shift+,")),
+    ("contactUs", None),
+    ("helpCenter", None),
+    ("sendFeedback", None),
+    ("whatsNew", None),
 ];
+
+/// The Help menu, in order (`None`: a separator); every item is the site's.
+const HELP_ITEMS: &[Option<&str>] =
+    &[Some("contactUs"), Some("helpCenter"), None, Some("sendFeedback"), Some("whatsNew")];
 
 /// Zoom steps of the main window (⌘+ / ⌘− / ⌘0).
 const ZOOM_STEPS: &[f64] = &[0.67, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75];
@@ -47,6 +55,11 @@ pub struct MenuParts {
 /// The labels the popover sent last (empty before it did).
 pub fn labels(app: &AppHandle) -> HashMap<String, String> {
     app.state::<MenuParts>().labels.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Looks up one label without cloning the entire map.
+pub fn label(app: &AppHandle, key: &str) -> Option<String> {
+    app.state::<MenuParts>().labels.lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned()
 }
 
 /// An organization's name from the site's last list (the Go menu's).
@@ -96,9 +109,10 @@ fn site_call(function: &str, args: &[&str]) -> String {
     format!("window.{function}?.({})", args.join(","))
 }
 
-/// A choice for the site. From the menu bar it also brings the window forward (⌘K from Preferences lands in
-/// the window, not in a hidden page).
+/// A choice for the site. From the menu bar it also brings the window forward, and settings step aside (⌘K from
+/// This computer's settings lands in the site, not under the app layer, ADR 0265).
 fn to_site(app: &AppHandle, js: String) {
+    crate::app_layer::dismiss_settings(app);
     if let Some(page) = app.get_webview(main_window::LABEL) {
         let _ = page.eval(js);
         let _ = main_window::open(app, None);
@@ -129,11 +143,18 @@ pub fn on_event(app: &AppHandle, id: &str) {
     }
     let Some(action) = id.strip_prefix("app:") else { return };
     match action {
+        // ⌘, and the tray's item: This computer's settings, the app layer's (ADR 0265).
         "prefs" => {
-            let _ = crate::present(app, "prefs");
+            let _ = crate::app_layer::show(app, crate::app_layer::Route::settings(None, None));
+        }
+        // The tray's "needs you" line (Windows, Linux): the Overview, where each essential has its fix (ADR 0265 §7).
+        "attention" => {
+            let route = crate::app_layer::Route::settings(Some(crate::app_layer::Section::Overview), None);
+            let _ = crate::app_layer::show(app, route);
         }
         "serversAdd" => {
-            let _ = crate::present(app, "welcome");
+            let route = crate::app_layer::Route::first_run(Some(crate::app_layer::FirstRunMode::Add));
+            let _ = crate::app_layer::show(app, route);
         }
         "open" => crate::open_app(app),
         // The tray's line for the server here (Windows and Linux).
@@ -288,8 +309,15 @@ fn build_app_menu(
         window = window.item(&own("thisMac", None)?).item(&own("requests", None)?).item(&sep()?);
     }
     let window = window.bring_all_to_front_with_text(l("bringAllToFront")).build()?;
-    // Empty on purpose: the Mac puts its search of every menu item there.
-    let help = SubmenuBuilder::new(app, l("help")).build()?;
+    // The Mac puts its search of every menu item above these.
+    let mut help = SubmenuBuilder::new(app, l("help"));
+    for item in HELP_ITEMS {
+        help = match item {
+            Some(key) => help.item(&site(key)?),
+            None => help.item(&sep()?),
+        };
+    }
+    let help = help.build()?;
     #[cfg(target_os = "macos")]
     {
         let _ = window.set_as_windows_menu_for_nsapp();
@@ -301,7 +329,7 @@ fn build_app_menu(
 
 const MAX_LABEL: usize = 120;
 
-/// "Servers ›": the servers this app opens (✓ the one open now), then Add a server… and Manage servers….
+/// "Servers ›": the servers this app opens (✓ the one open now), then Add a server and Manage servers.
 pub fn servers_menu(
     app: &AppHandle,
     l: &dyn Fn(&str) -> String,
@@ -334,7 +362,7 @@ pub fn here_state(phase: crate::local_server::Phase) -> (&'static str, bool) {
     match phase {
         Phase::Running => ("serverRunning", true),
         Phase::Starting | Phase::Updating | Phase::Restarting => ("serverStarting", true),
-        Phase::Failing => ("serverFailing", false),
+        Phase::Failing | Phase::Foreign => ("serverFailing", false),
         Phase::Stopped | Phase::Off => ("serverStopped", false),
     }
 }
@@ -579,6 +607,15 @@ mod tests {
             site_call("__agentesContextMenu", &["7", "copy\");alert(1)//"]),
             r#"window.__agentesContextMenu?.("7","copy\");alert(1)//")"#
         );
+    }
+
+    #[test]
+    fn the_help_menu_goes_to_the_site() {
+        // Its choices reach `__agentesMenu` only as site actions (`on_event`).
+        for key in HELP_ITEMS.iter().flatten() {
+            assert!(SITE_ACTIONS.iter().any(|(a, _)| a == key), "{key}");
+        }
+        assert_eq!(HELP_ITEMS.iter().flatten().count(), 4);
     }
 
     #[test]

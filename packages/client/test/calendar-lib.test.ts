@@ -1,24 +1,33 @@
 import { describe, expect, test } from "bun:test";
+import { resources } from "@agenteschat/i18n";
+import i18next, { type TFunction } from "i18next";
+import type { Actor } from "../src/api/types";
 import {
+  addDays,
   type CalItem,
-  collapseRoutines,
+  clockRange,
+  clockText,
   dayEntries,
-  dayItemsKey,
-  dayRuns,
+  dayRoutines,
   dragRange,
-  grownHeights,
   HOUR_PX,
   initialScrollMinutes,
-  itemOwners,
-  keptHeights,
+  isOnNow,
+  isOver,
+  itemMark,
+  itemWhen,
   layoutBars,
   layoutDay,
+  newEventStart,
   onDay,
-  rangeLabel,
-  runStacks,
+  placeText,
+  proposalConfirmedText,
+  proposalConfirmText,
+  proposalDetail,
+  routinePreview,
+  scheduledRoutines,
+  startOfWeek,
   toItems,
-  upcomingItems,
-  viewDays,
 } from "../src/lib/calendar";
 
 const day = new Date(2026, 9, 14);
@@ -35,225 +44,87 @@ const item = (key: string, start: Date, end: Date, allDay = false): CalItem => (
   people: [],
 });
 
-const run = (key: string, start: Date): CalItem => ({
-  ...item(key, start, new Date(start.getTime() + 15 * 60_000)),
-  kind: "routine",
-  source: "routine",
-  routineId: key,
+const reminder = (key: string, start: Date): CalItem => ({
+  ...item(key, start, new Date(start.getTime() + 60_000)),
+  kind: "reminder",
+  source: "reminder",
 });
-/** A stack as the grid shows it: its first run's minute, its runs, the rows it shows and how many go behind "+N". */
-const stacked = (list: ReturnType<typeof runStacks>) =>
-  list.map((s) => [Math.round(s.top), s.runs.map((r) => r.key), s.shown, s.more]);
 
 describe("calendar layout", () => {
-  test("runs that would meet stack (earliest first): two rows, then +N; events and bands stay out", () => {
-    const band: CalItem = { ...run("band", at(0)), allDay: true, end: at(0, 0, new Date(2026, 9, 15)), runs: [at(1)] };
-    const stacks = runStacks(
-      [
-        run("b", at(9, 30)),
-        run("a", at(9, 10)),
-        run("c", at(9, 45)),
-        run("d", at(9, 50)),
-        run("e", at(18)),
-        run("other-day", at(9, 0, new Date(2026, 9, 15))),
-        item("event", at(9), at(10)),
-        band,
-      ],
-      day,
+  test("a busy day shows three upcoming routines, with the full count, even when one runs every 15 minutes", () => {
+    const slots = Array.from({ length: 80 }, (_, i) => ({
+      routineId: String(i),
+      name: "Report",
+      agentId: "ada",
+      at: at(0, i * 15).toISOString(),
+      target: { type: "dm" as const },
+    }));
+    const repeated = slots.map((slot) => ({ ...slot, routineId: "0" }));
+    const result = (hour: number) => routinePreview([...slots, ...repeated], at(hour));
+    expect(result(12).total).toBe(80);
+    expect(result(12).preview.map((slot) => slot.at)).toEqual([at(12), at(12), at(12, 15)].map((d) => d.toISOString()));
+    expect(result(23).preview.map((slot) => slot.at)).toEqual(
+      [at(19, 30), at(19, 45), at(19, 45)].map((d) => d.toISOString()),
     );
-    expect(stacked(stacks)).toEqual([
-      [9 * 60 + 10, ["a", "b", "c", "d"], 2, 2],
-      [18 * 60, ["e"], 1, 0],
-    ]);
-    expect(stacks[0]?.kind).toBe("runs");
+    expect(routinePreview([], at(0))).toEqual({ total: 0, preview: [] });
   });
 
-  test("a stack shows only the rows that fit before the next item under it, at least one", () => {
-    // A meeting 40 minutes after three runs: room for one row and "+2" (40px), not two rows and "+1" (62px).
-    const runs = [run("a", at(7)), run("b", at(7, 1)), run("c", at(7, 2))];
-    expect(stacked(runStacks([...runs, item("meeting", at(7, 40), at(8, 40))], day))).toEqual([
-      [7 * 60, ["a", "b", "c"], 1, 2],
+  test("the selected day's list keeps visible records and their permissions in forecast order", () => {
+    const late = { id: "late", canManage: true };
+    const early = { id: "early", canManage: false };
+    const schedules = [late, { id: "other-day", canManage: true }, early];
+    const slots = ["unknown", "early", "late", "early"].map((routineId, i) => ({
+      routineId,
+      name: "Report",
+      agentId: "ada",
+      at: at(9 + i).toISOString(),
+      target: { type: "dm" as const },
+    }));
+    expect(scheduledRoutines(schedules, slots, at(8))).toEqual([
+      { routine: early, at: at(10).toISOString() },
+      { routine: late, at: at(11).toISOString() },
     ]);
-    // A run an hour later starts its own stack, under the first one's line and "+2".
-    expect(stacked(runStacks([...runs, run("d", at(8))], day))).toEqual([
-      [7 * 60, ["a", "b", "c"], 1, 2],
-      [8 * 60, ["d"], 1, 0],
+    expect(scheduledRoutines(schedules, slots, at(11))).toEqual([
+      { routine: late, at: at(11).toISOString() },
+      { routine: early, at: at(12).toISOString() },
     ]);
-    // Ten minutes after the first run there's no room even for one line: it still shows one.
-    expect(stacked(runStacks([run("a", at(7)), item("soon", at(7, 10), at(8))], day))).toEqual([[7 * 60, ["a"], 1, 0]]);
   });
 
-  test("a stack drawn taller than a line (a name that wraps) takes in the run that would start inside it", () => {
-    const runs = [run("a", at(7)), run("b", at(7, 40))];
-    expect(stacked(runStacks(runs, day))).toEqual([
-      [7 * 60, ["a"], 1, 0],
-      [7 * 60 + 40, ["b"], 1, 0],
-    ]);
-    const tall = new Map([["runs-a", 3 * 16 + 4]]);
-    expect(stacked(runStacks(runs, day, tall))).toEqual([[7 * 60, ["a", "b"], 2, 0]]);
+  test("one forecast per routine, even with the same name, out of order or repeated throughout the day", () => {
+    const slot = (routineId: string, hour: number) => ({
+      routineId,
+      name: "Report",
+      agentId: "ada",
+      at: at(hour).toISOString(),
+      target: { type: "dm" as const },
+    });
+    const slots = [slot("a", 16), slot("a", 8), slot("b", 11), slot("a", 12)];
+    expect(dayRoutines(slots, at(8))).toEqual([slot("a", 8), slot("b", 11)]);
+    expect(dayRoutines(slots, at(10))).toEqual([slot("b", 11), slot("a", 12)]);
+    expect(dayRoutines(slots, at(17))).toEqual([slot("b", 11), slot("a", 16)]);
+    expect(
+      dayRoutines(
+        [
+          { ...slot("rem", 8), target: { type: "conversation", channelId: "c", threadId: null, reminder: true } },
+          { ...slot("widget", 9), target: { type: "widget", widgetId: "w", dashboardId: "d" } },
+          { ...slot("a", 9), target: { type: "conversation", channelId: "c", threadId: null } },
+        ],
+        at(8),
+      ).map((r) => r.routineId),
+    ).toEqual(["a"]);
   });
 
-  test("a stack is one item beside the meetings it meets; a block drawn past its slot pushes the next beside it", () => {
-    const runs = [run("a", at(7)), run("b", at(7, 1)), run("c", at(7, 2))];
-    const meeting = item("meeting", at(7, 40), at(8, 40));
-    const stacks = runStacks([...runs, meeting], day);
-    const placed = layoutDay([meeting], day, stacks);
-    expect(placed.map((p) => [p.item.key, p.col, p.cols])).toEqual([
-      ["runs-a", 0, 2],
-      ["meeting", 1, 2],
-    ]);
-    // The runs' column is the narrow one: the meeting keeps room for its name.
-    expect(placed.map((p) => [p.thin, p.thins, p.thinBefore])).toEqual([
-      [true, 1, 0],
-      [false, 1, 1],
-    ]);
-    // A stack alone takes the column, and meetings beside meetings share it evenly.
-    const two = runStacks([run("x", at(7)), run("y", at(7, 1)), run("z", at(7, 2)), item("m", at(7, 50), at(9))], day);
-    expect(layoutDay([], day, two).map((p) => p.thins)).toEqual([0]);
-    expect(layoutDay([item("p", at(9), at(10)), item("q", at(9), at(10))], day).map((p) => p.thins)).toEqual([0, 0]);
-    // 09:00–09:30 drawn 50px tall (its title wraps) reaches 10:08: the 09:45 meeting goes beside it.
-    const short = item("short", at(9), at(9, 30));
-    const next = item("next", at(9, 45), at(10, 15));
-    expect(layoutDay([short, next], day).map((p) => p.cols)).toEqual([1, 1]);
-    expect(layoutDay([short, next], day, [], new Map([["short", 50]])).map((p) => [p.col, p.cols])).toEqual([
-      [0, 2],
-      [1, 2],
-    ]);
-    // Its own slot stays its slot: only what it reaches into moves.
-    expect(layoutDay([short], day, [], new Map([["short", 50]]))[0]?.height).toBe(30);
-  });
-
-  test("measured heights only grow, so a layout that changes how tall it draws settles instead of flipping", () => {
-    const heights = new Map([["a", 40]]);
-    expect(grownHeights(heights, new Map([["a", 30]]))).toBe(heights);
-    expect(grownHeights(heights, new Map([["a", 40.4]]))).toBe(heights);
-    expect([
-      ...grownHeights(
-        heights,
-        new Map([
-          ["a", 52],
-          ["b", 20],
-        ]),
-      ),
-    ]).toEqual([
-      ["a", 52],
-      ["b", 20],
-    ]);
-    // Runs 40 minutes apart (29px): alone the first one wraps (44px) and takes in the second; together they draw 24px,
-    // which lets the second go again. Taking each measure as it is flips the stacks on every render.
-    const runs = [run("a", at(7)), run("b", at(7, 40))];
-    const draw = (stacks: ReturnType<typeof runStacks>) =>
-      new Map(stacks.map((s) => [s.key, s.runs.length === 1 ? 44 : 24] as const));
-    const renders = (
-      next: (before: ReadonlyMap<string, number>, drawn: Map<string, number>) => ReadonlyMap<string, number>,
-    ) => {
-      let measured: ReadonlyMap<string, number> = new Map();
-      const stackCounts: number[] = [];
-      for (let render = 0; render < 6; render++) {
-        const stacks = runStacks(runs, day, measured);
-        stackCounts.push(stacks.length);
-        measured = next(measured, draw(stacks));
-      }
-      return stackCounts;
-    };
-    expect(renders((_, drawn) => drawn)).toEqual([2, 1, 2, 1, 2, 1]);
-    expect(renders(grownHeights)).toEqual([2, 1, 1, 1, 1, 1]);
-  });
-
-  test("a change on a day measures again the clusters it was in and lands in, and only those", () => {
-    // Two runs in one stack (drawn 44px: an hour), a meeting with the one that starts inside it, one in the evening.
-    const items = [
-      run("a", at(7)),
-      run("b", at(7, 40)),
-      item("planning", at(14), at(16)),
-      item("coffee", at(15), at(15, 30)),
-      item("late", at(18), at(19)),
-    ];
-    const heights = new Map([
-      ["runs-a", 44],
-      ["planning", 86],
-      ["coffee", 60],
-      ["late", 42],
-    ]);
-    const was = dayItemsKey(items, day);
-    const after = (key: string, change: Partial<CalItem>) => {
-      const changed = items.map((it) => (it.key === key ? { ...it, ...change } : it));
-      return keptHeights(heights, was, dayItemsKey(changed, day));
-    };
-    expect(keptHeights(heights, was, was)).toBe(heights);
-    // An hour shorter: the meeting, and the one beside it, which may now go under it.
-    expect([...after("planning", { end: at(15) })]).toEqual([
-      ["runs-a", 44],
-      ["late", 42],
-    ]);
-    // A routine renamed: its run's stack.
-    expect([...after("b", { title: "Resumo do dia" })]).toEqual([
-      ["planning", 86],
-      ["coffee", 60],
-      ["late", 42],
-    ]);
-    // Moved to the evening: where it was, and the meeting it lands beside.
-    expect([...after("coffee", { start: at(18, 30), end: at(19) })]).toEqual([["runs-a", 44]]);
-  });
-
-  test("a day's rows for the month and the agenda: all day first, then by time, a frequent routine once", () => {
-    const band: CalItem = {
-      ...run("band", at(0)),
-      allDay: true,
-      end: at(0, 0, new Date(2026, 9, 15)),
-      runs: [at(6), at(12), at(18)],
-    };
+  test("a day's rows for the month and the schedule: all day first, then by time", () => {
     const rows = dayEntries(
       [
-        run("late", at(18, 30)),
+        reminder("late", at(18, 30)),
         item("lunch", at(12), at(13)),
         item("holiday", at(0), at(0, 0, new Date(2026, 9, 15)), true),
-        band,
+        item("tomorrow", at(9, 0, new Date(2026, 9, 15)), at(10, 0, new Date(2026, 9, 15))),
       ],
       day,
     );
-    expect(rows.map((r) => [r.key, r.day?.count])).toEqual([
-      ["holiday", undefined],
-      [`band@${day.getFullYear()}-${day.getMonth() + 1}-${day.getDate()}`, 3],
-      ["lunch", undefined],
-      ["late", undefined],
-    ]);
-  });
-
-  test("a day's routine runs: a mark per single run, one per frequent routine with its count; time-ordered", () => {
-    const run = (key: string, start: Date): CalItem => ({
-      ...item(key, start, new Date(start.getTime() + 15 * 60_000)),
-      kind: "routine",
-      source: "routine",
-      routineId: key,
-    });
-    const next = new Date(2026, 9, 15);
-    const band: CalItem = {
-      ...run("band", at(0)),
-      allDay: true,
-      end: at(0, 0, new Date(2026, 9, 16)),
-      runs: [...Array.from({ length: 24 }, (_, h) => at(h, 30)), at(1, 30, next), at(2, 30, next)],
-      pastRuns: [
-        { at: at(3, 30), status: "ok" },
-        { at: at(2, 30), status: "failed" },
-      ],
-    };
-    const entries = dayRuns(
-      [
-        run("late", at(18)),
-        { ...run("early", at(0, 10)), result: "ok" },
-        run("tomorrow", at(9, 0, next)),
-        item("event", at(9), at(10)),
-        band,
-      ],
-      day,
-    );
-    expect(entries.map((e) => [e.item.key, e.count, e.status])).toEqual([
-      ["early", 1, "ok"],
-      ["band", 24, "failed"],
-      ["late", 1, undefined],
-    ]);
-    expect(dayRuns([band], next).map((e) => [e.count, e.status])).toEqual([[2, undefined]]);
+    expect(rows.map((r) => r.key)).toEqual(["holiday", "lunch", "late"]);
   });
 
   test("a reminder late at night stays on its day, in the grid, tall enough to read", () => {
@@ -280,11 +151,13 @@ describe("calendar layout", () => {
     const next = new Date(2026, 9, 15);
     expect(onDay(reminder, day)).toBe(true);
     expect(onDay(reminder, next)).toBe(false);
-    expect(layoutDay([reminder], day).map((p) => [p.top, p.height])).toEqual([[1430, 10]]);
-    expect(layoutDay([{ ...reminder, start: at(9), end: at(9, 1) }], day).map((p) => p.height)).toEqual([30]);
+    expect(layoutDay([reminder], day).map((p) => [p.top, p.height])).toEqual([[1430, 1]]);
+    // Its line needs room of its own: what starts right after goes beside it, not over it.
+    const moment = { ...reminder, start: at(9), end: at(9, 1) };
+    expect(layoutDay([moment, item("next", at(9, 10), at(10))], day).map((p) => p.width)).toEqual([0.5, 0.5]);
   });
 
-  test("each item knows whose it is: who made an event, a run's and a reminder's agent, who has a task", () => {
+  test("each item knows whose it is: who made an event, a reminder's agent, who has a task; no routine run", () => {
     const event = (id: string, createdBy: { type: "person" | "agent"; id: string }) => ({
       id,
       title: id,
@@ -302,6 +175,7 @@ describe("calendar layout", () => {
     });
     const items = toItems({
       events: [event("by-person", { type: "person", id: "u-ana" }), event("by-agent", { type: "agent", id: "ag-ada" })],
+      // A routine's runs: never an item of the calendar.
       routines: [
         { routineId: "r1", name: "Diária", agentId: "ag-atlas", at: at(7).toISOString(), target: { type: "dm" } },
       ],
@@ -337,43 +211,54 @@ describe("calendar layout", () => {
     expect(items.map((it) => [it.key, it.owner])).toEqual([
       ["by-person", { type: "person", id: "u-ana" }],
       ["by-agent", { type: "agent", id: "ag-ada" }],
-      [`r1@${at(7).toISOString()}`, { type: "agent", id: "ag-atlas" }],
       ["reminder-rem", { type: "agent", id: "ag-ada" }],
       ["deadline-i1", { type: "agent", id: "ag-ada" }],
       ["deadline-i2", undefined],
       ["deadline-i3", undefined],
     ]);
-    // A task due that several have counts for each of them; any other item, for its one owner.
-    const owners = (key: string) => itemOwners(items.find((it) => it.key === key) ?? {});
-    expect(owners("deadline-i1")).toEqual([
-      { type: "agent", id: "ag-ada" },
-      { type: "person", id: "u1" },
-    ]);
-    expect(owners("deadline-i2")).toEqual([]);
-    expect(owners("by-person")).toEqual([{ type: "person", id: "u-ana" }]);
   });
 
-  test("overlapping events sit side by side; a later one gets the full width again", () => {
-    const placed = layoutDay(
-      [
-        item("a", at(9), at(10)),
-        item("b", at(9, 30), at(11)),
-        item("c", at(10), at(10, 30)),
-        item("d", at(14), at(15)),
-      ],
-      day,
-    );
-    const by = Object.fromEntries(placed.map((p) => [p.item.key, [p.col, p.cols, p.top, p.height]]));
-    expect(by).toEqual({
-      a: [0, 2, 540, 60],
-      b: [1, 2, 570, 90],
-      c: [0, 2, 600, 30],
-      d: [0, 1, 840, 60],
+  const placed = (items: CalItem[]) =>
+    Object.fromEntries(layoutDay(items, day).map((p) => [p.item.key, [p.top, p.height, p.left, p.width, p.over]]));
+
+  test("events that start together share the width; a later one takes it all again", () => {
+    expect(placed([item("a", at(9), at(10)), item("b", at(9, 15), at(11)), item("d", at(14), at(15))])).toEqual({
+      a: [540, 60, 0, 0.5, false],
+      b: [555, 105, 0.5, 0.5, false],
+      d: [840, 60, 0, 1, false],
     });
   });
 
+  test("one that starts while another is on lies over it, stepped in, so both names show", () => {
+    expect(
+      placed([item("long", at(9), at(12)), item("inside", at(10), at(10, 30)), item("deep", at(10, 30), at(11))]),
+    ).toEqual({
+      long: [540, 180, 0, 1, false],
+      inside: [600, 30, 0.2, 0.8, true],
+      deep: [630, 30, 0.2, 0.8, true],
+    });
+  });
+
+  test("an hour with more names than fit folds what is left into one place that has them all", () => {
+    const four = ["a", "b", "c", "d"].map((k) => item(k, at(9), at(10)));
+    const [first, rest, ...none] = layoutDay(four, day);
+    expect(none).toEqual([]);
+    expect([first?.item.key, first?.more, first?.width]).toEqual(["a", undefined, 0.5]);
+    expect(rest?.more?.map((it) => it.key)).toEqual(["b", "c", "d"]);
+  });
+
+  test("two folded places one after the other never lie over each other", () => {
+    const early = ["a", "b", "c"].map((k) => item(k, at(9), at(10)));
+    const late = ["d", "e", "f"].map((k) => item(k, at(9, 30), at(11)));
+    const folded = layoutDay([...early, ...late], day).filter((p) => p.more);
+    expect(folded.map((p) => [p.top, p.height])).toEqual([
+      [540, 30],
+      [570, 30],
+    ]);
+  });
+
   test("all-day and multi-day items become bars in lanes", () => {
-    const days = viewDays("week", day);
+    const days = Array.from({ length: 7 }, (_, i) => addDays(startOfWeek(day), i));
     const bars = layoutBars(
       [
         item("trip", at(0, 0, days[1] as Date), at(0, 0, days[4] as Date), true),
@@ -401,67 +286,116 @@ describe("calendar layout", () => {
     expect(initialScrollMinutes([item("early", at(6), at(7))], [day])).toBe(5 * 60 + 30);
   });
 
-  test("week of 7 days, or only business days; the header range", () => {
-    expect(viewDays("week", day)).toHaveLength(7);
-    expect(viewDays("week", day, true).map((d) => d.getDay())).toEqual([1, 2, 3, 4, 5]);
-    const week = rangeLabel("pt-BR", "week", viewDays("week", day), day);
-    expect(week).toContain("12");
-    expect(week).toContain("18");
-    expect(week).toContain("2026");
-    expect(rangeLabel("pt-BR", "month", [], day)).toBe("outubro de 2026");
+  test("a week starts on the day its language starts it", () => {
+    expect([startOfWeek(day, 1), startOfWeek(day, 0)].map((d) => d.getDate())).toEqual([12, 11]);
+    expect(startOfWeek(new Date(2026, 9, 18), 1).getDate()).toBe(12);
+  });
+
+  test("a new event starts at the next whole hour today, at 9 on another day", () => {
+    expect(newEventStart(day, at(14, 20))).toEqual(at(15));
+    expect(newEventStart(day, at(23, 20))).toEqual(at(23));
+    expect(newEventStart(addDays(day, 1), at(14, 20))).toEqual(at(9, 0, addDays(day, 1)));
   });
 });
 
-describe("hour labels", () => {
-  test("12-hour locales: 1 AM … 12 PM; 24-hour: 01:00 … 23:00", async () => {
-    const { hourLabel, uses12h } = await import("../src/lib/calendar");
-    expect(uses12h("en")).toBe(true);
-    expect(uses12h("pt-BR")).toBe(false);
-    expect([1, 12, 13].map((h) => hourLabel("en", h).replace(/\s/g, " "))).toEqual(["1 AM", "12 PM", "1 PM"]);
-    expect([1, 13, 23].map((h) => hourLabel("pt-BR", h))).toEqual(["01:00", "13:00", "23:00"]);
+const i18n = i18next.createInstance();
+void i18n.init({ lng: "pt-BR", resources, initAsync: false, interpolation: { escapeValue: false } });
+const t = i18n.t.bind(i18n) as TFunction;
+const en = i18n.getFixedT("en") as TFunction;
+const flat = (text: string) => text.replace(/\s/g, " ");
+
+describe("times as the calendar says them", () => {
+  test("a round hour needs no minutes, and both ends share one half of the day", () => {
+    expect([at(14), at(14, 30), at(0)].map((d) => flat(clockText("en", d)))).toEqual(["2 PM", "2:30 PM", "12 AM"]);
+    expect([at(14), at(9, 5)].map((d) => clockText("pt-BR", d))).toEqual(["14:00", "09:05"]);
+    expect(flat(clockRange(en, "en", at(14), at(14, 45)))).toBe("2 to 2:45 PM");
+    expect(flat(clockRange(en, "en", at(11, 30), at(12, 30)))).toBe("11:30 AM to 12:30 PM");
+    expect(clockRange(t, "pt-BR", at(14), at(14, 45))).toBe("14:00 às 14:45");
+  });
+
+  test("the day is today or tomorrow by name; an all-day event says its days, a reminder one time", () => {
+    const now = at(8);
+    const say = (it: CalItem) => flat(itemWhen(en, "en", it, now));
+    expect(say(item("a", at(14), at(14, 45)))).toBe("Today, 2 to 2:45 PM");
+    expect(say(reminder("r", at(17, 0, addDays(day, 1))))).toBe("Tomorrow, 5 PM");
+    expect(say(item("d", at(0), addDays(day, 1), true))).toBe("Today");
+    // It opens a line, so a day by its name has a capital too.
+    expect(itemWhen(t, "pt-BR", item("far", at(10, 0, addDays(day, 5)), at(11, 0, addDays(day, 5))), now)).toBe(
+      "Seg, 19 out, 10:00 às 11:00",
+    );
+    expect(say(item("trip", at(0), addDays(day, 3), true))).toBe("Today – Fri, Oct 16");
+    expect(say(item("night", at(22), at(2, 0, addDays(day, 1))))).toBe("Today, 10 PM – Tomorrow, 2 AM");
   });
 });
 
-describe("routines on the calendar", () => {
-  const run = (routineId: string, start: Date): CalItem => ({
-    ...item(`${routineId}@${start.getTime()}`, start, new Date(start.getTime() + 15 * 60_000)),
-    kind: "routine",
-    source: "routine",
-    recurring: true,
-    routineId,
-    agentId: "a1",
-  });
-  const week = viewDays("week", day);
-  const hourly = week.flatMap((d) => Array.from({ length: 24 }, (_, h) => run("hourly", at(h, 0, d))));
+describe("what an item is, and where", () => {
+  const meet = "https://meet.google.com/abc-defg-hij";
 
-  test("a routine that runs often is one band over the week, with its runs and cadence", () => {
-    const sparse = run("daily", at(9));
-    const out = collapseRoutines([...hourly, sparse, item("meet", at(10), at(11))], week);
-    const bands = out.filter((it) => it.runs);
-    expect(bands).toHaveLength(1);
-    const band = bands[0] as CalItem;
-    expect(band.allDay).toBe(true);
-    expect(band.runs).toHaveLength(24 * 7);
-    expect(band.every).toBe(60);
-    expect(layoutBars(bands, week)[0]).toMatchObject({ from: 0, span: 7 });
-    // Sparse runs and events stay as they are.
-    expect(out.map((it) => it.key)).toContain(sparse.key);
-    expect(out.map((it) => it.key)).toContain("meet");
+  test("its mark: a call here, a meeting elsewhere, an event, a reminder, a task", () => {
+    const marks = [
+      { kind: "event" as const, call: true, location: meet },
+      { kind: "event" as const, location: meet },
+      { kind: "event" as const, location: "Room 2" },
+      { kind: "event" as const },
+      { kind: "reminder" as const },
+      { kind: "deadline" as const },
+    ].map(itemMark);
+    expect(marks).toEqual(["call", "meet", "event", "event", "reminder", "task"]);
   });
 
-  test("a band only spans days that follow each other; a light day breaks it", () => {
-    const light = new Date((week[2] as Date).getTime());
-    const runs = hourly.filter((r) => !(r.start.toDateString() === light.toDateString() && r.start.getHours() > 1));
-    const bands = collapseRoutines(runs, week).filter((it) => it.runs);
-    expect(bands.map((b) => b.runs?.length)).toEqual([48, 96]);
-    const businessWeek = viewDays("week", day, true);
-    expect(collapseRoutines(hourly, businessWeek).filter((it) => it.runs)).toHaveLength(1);
+  test("its place in words: never a meeting's link, never a private channel's name", () => {
+    expect(placeText(en, { call: true }, { name: "launch" })).toBe("Call in #launch");
+    expect(placeText(en, { call: true }, { name: "Daily", voice: true })).toBe("Daily");
+    expect(placeText(en, { call: true }, { name: "Maya", dm: true })).toBe("Call with Maya");
+    expect(placeText(en, { call: true }, null)).toBe("Call");
+    expect(placeText(en, { location: meet })).toBe("Google Meet");
+    // An agent's proposal says only which platform its link is on.
+    expect(placeText(en, { meeting: "meet" })).toBe("Google Meet");
+    expect(placeText(en, { location: "Room 2" })).toBe("Room 2");
+    expect(placeText(en, {})).toBe("");
   });
 
-  test("Próximos shows a routine only by its next run", () => {
-    const now = at(8, 30);
-    const next = upcomingItems([...hourly, item("meet", at(10), at(11))], now);
-    expect(next.filter((it) => it.routineId)).toHaveLength(1);
-    expect(next.map((it) => it.key)).toContain("meet");
+  test("on now from its first minute to its last; a moment is over once it came", () => {
+    const it = item("a", at(9), at(10));
+    expect([at(8, 59), at(9), at(9, 59), at(10)].map((now) => isOnNow(it, now))).toEqual([false, true, true, false]);
+    expect([at(9, 59), at(10)].map((now) => isOver(it, now))).toEqual([false, true]);
+    expect(isOver(reminder("r", at(9)), at(9))).toBe(true);
+    expect(isOnNow({ ...it, allDay: true }, at(9, 30))).toBe(false);
+  });
+});
+
+describe("an agent's event proposal", () => {
+  const me: Actor = { type: "person", id: "u-ana" };
+  const names: Record<string, string> = { "u-ana": "Ana", "u-bruno": "Bruno", theo: "Theo" };
+  const nameOf = (a: Actor) => names[a.id] ?? a.id;
+  const proposal = (participants: Actor[]) => ({
+    start: new Date(2026, 11, 17, 10, 10).toISOString(),
+    end: new Date(2026, 11, 17, 10, 40).toISOString(),
+    participants,
+  });
+
+  test("it invites only when it names someone besides who confirms: else the button only confirms", () => {
+    const words = (participants: Actor[]) => [
+      proposalConfirmText(t, proposal(participants), me.id),
+      proposalConfirmedText(t, proposal(participants), me.id),
+    ];
+    expect(words([])).toEqual(["Confirmar", "Evento criado."]);
+    // Who confirms makes the event: naming them invites nobody.
+    expect(words([me])).toEqual(["Confirmar", "Evento criado."]);
+    expect(words([me, { type: "person", id: "u-bruno" }])).toEqual([
+      "Confirmar e convidar",
+      "Evento criado e convites enviados.",
+    ]);
+    expect(words([{ type: "agent", id: "theo" }])[0]).toBe("Confirmar e convidar");
+  });
+
+  test("under its title, when it is and who goes, or its time alone when it names nobody", () => {
+    expect(proposalDetail(t, "pt-BR", proposal([]), nameOf)).toBe("qui, 17 dez, 10:10–10:40");
+    expect(proposalDetail(t, "pt-BR", proposal([me, { type: "person", id: "u-bruno" }]), nameOf)).toBe(
+      "qui, 17 dez, 10:10–10:40 · Ana e Bruno",
+    );
+    expect(proposalDetail(t, "pt-BR", proposal([me]), nameOf, "Google Meet")).toBe(
+      "qui, 17 dez, 10:10–10:40 · Ana · Google Meet",
+    );
   });
 });

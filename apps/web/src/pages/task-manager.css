@@ -35,9 +35,11 @@
 }
 
 /* The agents as filter chips in a row that slides: face, name, how many tasks. */
+/* The kit's room for the chips' rings at the ends, the margin giving back what it takes past the 2 they stood in. */
 .tm-cards .ac-carousel__track {
   gap: var(--space-2);
-  padding: var(--space-1) 2px;
+  margin: 0 calc(2px - var(--ring-room));
+  padding: var(--space-1) var(--ring-room);
 }
 .tm-chip {
   flex: none;
@@ -73,19 +75,18 @@
 }
 .tm-tools h2 {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--text-h3);
   font-weight: 650;
   letter-spacing: -0.01em;
 }
-/* Its tools are one group: after the heading while they fit, else together on the line under it. */
+/* Its tools are one group: after the heading while they fit, else together on the line under it, and one under the
+   other when even that line is too narrow (a long name in German at 320). */
 .tm-tools__acts {
   display: flex;
-  flex: none;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-}
-.tm-tool-stop.ac-btn:not(:disabled) {
-  color: var(--danger);
+  min-width: 0;
 }
 
 .tm-table.ac-card,
@@ -118,7 +119,7 @@
   /* A 32px button, the kit's row air (`--row-py`) above and below it, and the hairline over it. */
   min-height: calc(var(--control-h-sm) + 2 * var(--row-py) + 1px);
   border-top: 1px solid var(--line);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--ink2);
 }
 .tm-row[data-look="grouped"] {
@@ -128,7 +129,7 @@
 .tm-row--head {
   min-height: 0;
   border-top: 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--faint);
 }
@@ -226,7 +227,7 @@ html:not([data-pointer]) .tm-row:has(.tm-hit:focus-visible) {
   transition: opacity 0.12s;
 }
 @media (hover: hover) {
-  .tm-row:not(.tm-row--agent, :hover, [data-selected], :focus-within) .tm-cell--act:not(:has([data-state="open"])) {
+  .tm-row:not(.tm-row--agent, :hover, [data-selected], :focus-within) > .tm-cell--act:not(:has([data-state="open"])) {
     opacity: 0;
     pointer-events: none;
   }
@@ -240,7 +241,7 @@ html:not([data-pointer]) .tm-row:has(.tm-hit:focus-visible) {
   margin: 0;
   padding: var(--space-3) var(--space-3) var(--space-1);
   border-top: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 650;
   color: var(--faint);
 }
@@ -253,7 +254,7 @@ html:not([data-pointer]) .tm-row:has(.tm-hit:focus-visible) {
 .tm-none {
   margin: 0;
   padding: var(--space-3);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--faint);
 }
 
@@ -275,7 +276,7 @@ html:not([data-pointer]) .tm-row:has(.tm-hit:focus-visible) {
   border-radius: var(--control-r-sm);
   background: none;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 650;
   color: var(--muted);
   cursor: pointer;
@@ -314,6 +315,7 @@ html:not([data-pointer]) .tm-more:focus-visible {
     display: none;
   }
   .tm-cards .ac-carousel__track {
+    --carousel-room: 0px;
     margin-inline: calc(-1 * var(--page-x));
     padding-inline: var(--page-x);
     scroll-padding-inline: var(--page-x);
@@ -399,13 +401,13 @@ html:not([data-pointer]) .tm-more:focus-visible {
   text-overflow: ellipsis;
 }
 .tm-computer__text b {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
   color: var(--ink);
 }
 .tm-computer__text small {
   margin-left: var(--space-2);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .tm-computer > .ac-btn {

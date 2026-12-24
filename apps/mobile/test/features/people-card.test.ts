@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { askTitleOf } from "../../src/features/chat/logic";
 
 const src = (file: string) => readFileSync(join(import.meta.dir, "../../src/features", file), "utf8");
 
@@ -26,15 +27,15 @@ test("the people card applies each row as the web does: the shared words and key
   expect(card).toContain("if (!people || !known.isSuccess) return null;");
 });
 
-test("a settings row is the agent's review's: Reviewing… until it ends, then how it did and Undo", () => {
-  // Nobody is asked to apply it, so nobody is sent it with "Ask an admin" (ADR 0219).
-  const card = src("right-hand/SettingsCard.tsx");
-  expect(card).toContain("const outcome = proposalOutcome(t, p, meId);");
-  expect(card).toContain("waitsFor={outcome.reviewing ? outcome.words : null}");
-  expect(card).toContain("p.undoable && !back ? <UndoProposal id={p.id} /> : null");
-  expect(card).not.toContain("decidersOf(");
-  expect(card).not.toContain("useAskProposal");
-  expect(card).not.toContain("useDecideProposal");
+test("a change the review left out offers to make it to whoever may make it, on every card, as the web does", () => {
+  const card = src("agents/InstructionProposalCard.tsx");
+  expect(card).toContain(
+    "{p.undoable ? <UndoProposal id={p.id} row /> : p.applicable ? <ApplyProposal id={p.id} row /> : null}",
+  );
+  expect(card).toContain(") : only.applicable ? (\n            <ApplyProposal id={only.id} />");
+  expect(card).toContain("const apply = useApplyProposal(orgId);");
+  expect(card).toContain('label={t("proposals.makeChange")}');
+  expect(src("right-hand/TeamWeekCard.tsx")).toContain("<ApplyProposal id={proposal.id} row />");
 });
 
 test("a workspace change's card says who asked, and its tap says which action this app showed", () => {
@@ -48,5 +49,7 @@ test("a workspace change's card says who asked, and its tap says which action th
   // line over it.
   expect(card).toContain("label={t(actionCardApplyKey(card))}");
   expect(card).toContain("headless={actionCardSaysDone(card)}");
-  expect(src("chat/asks.tsx")).toContain("{headless ? null : (");
+  // Headless, a card that offers a change has no title at all: its sentence leads it (`askTitleOf`).
+  expect(askTitleOf({ kind: "proposal", heading: false, lead: "Convites enviados", headless: true })).toBeNull();
+  expect(askTitleOf({ kind: "proposal", heading: false, lead: "Convidar Ana", headless: false })).toBe("kind");
 });

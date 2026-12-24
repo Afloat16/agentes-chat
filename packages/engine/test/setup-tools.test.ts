@@ -114,6 +114,7 @@ describe("the setup group", () => {
       "offer_connect_ai",
       "offer_connect_app",
       "offer_invites",
+      "offer_proxy",
       "propose_agent",
       "propose_remove_agents",
       "propose_settings_change",
@@ -121,7 +122,7 @@ describe("the setup group", () => {
     ]);
     // An agent's own settings go with the conversation's rarer tools, whatever its setup grant (ADR 0137).
     expect(deferrableGroups(granted).map((g) => [g.key, g.tools.length])).toEqual([
-      ["setup", 7],
+      ["setup", 8],
       ["more", 1],
     ]);
     expect(deferrableGroups(granted)[0]?.label).toBe(
@@ -134,6 +135,7 @@ describe("the setup group", () => {
       "offer_connect_ai",
       "offer_connect_app",
       "offer_invites",
+      "offer_proxy",
       "propose_agent",
       "propose_remove_agents",
       "propose_settings_change",
@@ -221,7 +223,7 @@ describe("offer_connect_app", () => {
     expect((await cards(f)).length).toBe(2);
   });
 
-  test("a catalog MCP server by name, however it's said; a brand with variants or a typo gets the closest names", async () => {
+  test("a catalog MCP server by name, however it's said; a brand's variant it doesn't have or a typo gets the closest names", async () => {
     f = await setup();
     const ctx = await runFor(f, f.owner.id, "adiciona o MCP do Vercel");
     const out = await call(f, ctx, "offer_connect_app", { app: "MCP do Vercel", why: "Para ver os deploys." });
@@ -237,13 +239,15 @@ describe("offer_connect_app", () => {
     expect(catalogConnector("Intercom")?.id).toBe("intercom");
     expect(catalogConnector("GitLab")?.id).toBe("gitlab");
 
-    const brand = await call(f, ctx, "offer_connect_app", { app: "Cloudflare MCP", why: "x" });
+    // The brand alone is its whole-account server, not one of its variants.
+    expect(catalogConnector("Cloudflare MCP")?.id).toBe("cloudflare");
+    const brand = await call(f, ctx, "offer_connect_app", { app: "Datadog US", why: "x" });
     expect(brand.isError).toBe(true);
-    expect(brand.content).toContain("Closest: Cloudflare (Workers), Cloudflare (logs).");
+    expect(brand.content).toContain("Closest: Datadog, Datadog (US3), Datadog (US5), Datadog (EU), Datadog (AP1).");
     const typo = await call(f, ctx, "offer_connect_app", { app: "Supabse", why: "x" });
     expect(typo.content).toContain("Closest: Supabase, Supabase (read-only).");
     expect((await call(f, ctx, "offer_connect_app", { app: "Gmail MCP", why: "x" })).content).toContain(
-      "Browse connectors › Email",
+      "[Loja de apps](/org/",
     );
     const none = await call(f, ctx, "offer_connect_app", { app: "Acme Interno", why: "x" });
     expect(none.content).not.toContain("Closest");
@@ -273,6 +277,62 @@ describe("offer_connect_app", () => {
   });
 });
 
+test("offer_connect_app: an app already connected and working posts no card and says the way out", async () => {
+  f = await setup();
+  const bia = await addMember(f.db, f.org.id, "member", "bia");
+  const connect = async (values: { connector: string; serverUrl: string; ownerUserId?: string }) => {
+    const [c] = await f.db
+      .insert(schema.connectorConnections)
+      .values({
+        orgId: f.org.id,
+        toolPrefix: values.connector.replace(":", "_"),
+        label: values.connector,
+        authType: "none",
+        ...values,
+      })
+      .returning();
+    if (!c) throw new Error("no connection");
+    return c;
+  };
+  const why = "Para ler as issues.";
+  await f.db.delete(schema.agentScopes).where(eq(schema.agentScopes.scope, "*"));
+  const linear = await connect({ connector: "linear", serverUrl: "https://linear.example.com/mcp" });
+  const ctx = await runFor(f, f.owner.id, "conecta o linear");
+  const off = await call(f, ctx, "offer_connect_app", { app: "Linear", why });
+  expect(off.isError).toBe(true);
+  expect(off.content).toContain(`Linear is already connected. It isn't on for you`);
+  expect(off.content).toContain(`request_permission (connector:${linear.id})`);
+  expect(off.content).toContain("Another account");
+  await f.db
+    .insert(schema.agentScopes)
+    .values({ orgId: f.org.id, agentId: f.agent.id, connectionId: linear.id, scope: "*" });
+  expect((await call(f, ctx, "offer_connect_app", { app: "Linear", why })).content).toContain("use its tools");
+
+  // A server by its address, the slash and case aside.
+  await connect({ connector: "custom:crm", serverUrl: "https://mcp.acme.example.com/mcp" });
+  const crm = await call(f, ctx, "offer_connect_app", { url: "https://mcp.acme.example.com/MCP/", why });
+  expect(crm.content).toContain("mcp.acme.example.com is already connected.");
+  expect(await cards(f)).toEqual([]);
+
+  // Someone's own connection is theirs alone: they hear it, anyone else gets the card.
+  await connect({ connector: "sentry", serverUrl: "https://sentry.example.com/mcp", ownerUserId: bia.id });
+  const hers = await runFor(f, bia.id, "conecta o sentry");
+  expect((await call(f, hers, "offer_connect_app", { app: "Sentry", why })).content).toContain(
+    "as the person's own. It isn't on for you: the person gives it to you",
+  );
+  const other = await call(f, ctx, "offer_connect_app", { app: "Sentry", why });
+  expect(other.isError).toBeUndefined();
+  expect(other.content).not.toContain("already");
+
+  // Its sign-in stopped working: the card signs it in again.
+  await f.db
+    .update(schema.connectorConnections)
+    .set({ status: "needs_reconnect" })
+    .where(eq(schema.connectorConnections.id, linear.id));
+  expect((await call(f, ctx, "offer_connect_app", { app: "Linear", why })).isError).toBeUndefined();
+  expect((await cards(f)).length).toBe(2);
+});
+
 test("offer_connect_app: a mailbox or a database says where it's connected; a service this server can't connect posts nothing", async () => {
   f = await setup();
   const server = { oauthApps: {} };
@@ -285,9 +345,10 @@ test("offer_connect_app: a mailbox or a database says where it's connected; a se
   };
   const gmail = await run({ app: "Gmail", why: "x" });
   expect(gmail).toMatchObject({ isError: true });
-  expect(gmail.content).toContain("Browse connectors › Email");
+  expect(gmail.content).toContain("[Loja de apps](/org/");
+  expect(gmail.content).toContain("under Email.");
   expect(gmail.content).not.toContain("https address");
-  expect((await run({ app: "Postgres", why: "x" })).content).toContain("Browse connectors › Database");
+  expect((await run({ app: "Postgres", why: "x" })).content).toContain("under Database.");
   const listing = connectorListing(server);
   const soon = listing.find((e) => e.soon);
   const off = listing.find((e) => !e.available && !e.soon);
@@ -466,6 +527,22 @@ describe("create_channel", () => {
     expect(await archived()).toBeNull();
   });
 
+  test("private and with its responsible agent from the start, never made public and closed after", async () => {
+    f = await setup();
+    const lia = await addLia(f, f.owner.id);
+    await addMember(f.db, f.org.id, "member", "bia");
+    const ctx = await runFor(f, f.owner.id, "cria um canal privado #diretoria com a bia, a lia cuida dele");
+    const out = await call(f, ctx, "create_channel", {
+      name: "diretoria",
+      private: true,
+      people: ["bia"],
+      responsible: "@lia",
+    });
+    expect(out.content).toBe(`Created the private channel #diretoria with bia, @lia, ${lia.name} responsible for it.`);
+    const channel = await channelNamed(f, "diretoria");
+    expect(channel).toMatchObject({ visibility: "private", leadAgentId: lia.id });
+  });
+
   test("with the rights of the person who asked: a member can't bring an agent they don't own, and nothing is created", async () => {
     f = await setup();
     const bia = await addMember(f.db, f.org.id, "member", "bia");
@@ -489,7 +566,7 @@ describe("create_channel", () => {
     const ctx = await runFor(f, f.owner.id, "cria canais");
     expect(await call(f, ctx, "create_channel", { name: "Lançamento Q4" })).toMatchObject({
       isError: true,
-      content: "Failed: channel name: lower-case letters, digits, - or _ (max 80)",
+      content: "Failed: channel name: lower-case letters (Latin ones without accents), digits, - or _ (max 80)",
     });
     expect(await call(f, ctx, "create_channel", { name: "general" })).toMatchObject({
       isError: true,

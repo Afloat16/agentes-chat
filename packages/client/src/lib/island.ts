@@ -1,13 +1,14 @@
-import type { AppNotification, MediaKind, NotificationEvent } from "../api/types";
+import type { AppNotification, Channel, MediaKind, NotificationEvent } from "../api/types";
 import { mediaKindOf } from "./media";
-import { channelOf, isSnoozed } from "./notifications";
+import { channelOf, headlineNames, isSnoozed, type TeamWatchCause, teamWatchOf } from "./notifications";
 
 /**
- * The island (ADR 0071 §9): what reaches me while the app is open shows in a dark pill at the top of the screen
- * (on the phone it grows out of the camera's island), in place of the system's banner. It opens with the whole text
- * and the answer right there; what isn't waiting on me leaves on its own, what is (an approval, a question, a
- * browser) shrinks and stays until I decide. Nothing shows for the conversation on screen, and whatever leaves the
- * island stays in the inbox. The same rules on the web and on the phone; each draws it its own way.
+ * The island (ADR 0071 §9): what reaches me while the app is open appears in a single line at the top of
+ * the screen in place of the system's banner. Hover, focus or a tap opens the notification to show the
+ * preview and actions. What isn't waiting on me leaves on its own, what is (an approval, a question, a
+ * browser) shrinks and stays until I decide. Nothing shows for the conversation on screen, nor for an AI account while
+ * IA e uso is, and whatever leaves the island stays in the inbox. The same rules on the web and on the phone; each
+ * draws it its own way.
  */
 
 /** How long a notice stays before it leaves (or, waiting on me, shrinks). */
@@ -15,18 +16,37 @@ export const ISLAND_LIFE_MS = 6000;
 /** At most this many at once: past it, the oldest one that isn't waiting leaves first (the inbox keeps it). */
 export const ISLAND_MAX = 6;
 
-/** A conversation on screen: a channel or a DM, or one of its threads. */
-export interface OnScreen {
-  channelId: string;
-  threadId: string | null;
+/** The channel under a sender's name, only when the headline doesn't already say where the message came from. */
+export function islandChannel(
+  n: AppNotification,
+  channels: readonly Pick<Channel, "id" | "name" | "visibility">[] | undefined,
+) {
+  const { channelId, dmId, issueId } = n.source;
+  if (!channelId || dmId || issueId || n.kind === "dm") return;
+  const channel = channels?.find((c) => c.id === channelId);
+  return channel?.name && !headlineNames(n, channel.name) ? channel : undefined;
 }
 
-/** Whether a notification is about a conversation on screen, where its message already shows. */
-export function isOnScreen(n: Pick<AppNotification, "source">, screens: readonly OnScreen[]): boolean {
+/** A place on screen: a conversation (a channel or a DM, or one of its threads), or IA e uso and what signs an AI in. */
+export type OnScreen = { channelId: string; threadId: string | null } | { aiAccounts: true };
+
+/** What IA e uso says on the account itself, with its way out: signed out, held by its provider, at its limit. */
+const SAID_ON_ACCOUNT: ReadonlySet<TeamWatchCause | null> = new Set<TeamWatchCause>([
+  "sign_in",
+  "sign_in_hold",
+  "plan_limit",
+]);
+
+/** Whether a notification is about a place on screen, where it already shows: its conversation, or its AI account. */
+export function isOnScreen(
+  n: Pick<AppNotification, "kind" | "count" | "latest" | "source">,
+  screens: readonly OnScreen[],
+): boolean {
+  if (SAID_ON_ACCOUNT.has(teamWatchOf(n)?.cause ?? null)) return screens.some((s) => "aiAccounts" in s);
   const channel = channelOf(n);
   if (!channel) return false;
   const thread = n.source.threadId ?? null;
-  return screens.some((s) => s.channelId === channel && s.threadId === thread);
+  return screens.some((s) => "channelId" in s && s.channelId === channel && s.threadId === thread);
 }
 
 type Upserted = Extract<NotificationEvent, { type: "notification.upserted" }>;
@@ -51,7 +71,7 @@ export function settledBy(event: NotificationEvent, now = Date.now()): string | 
 }
 
 /** Kinds whose `latest.title` says it better than its text (an approval's action, a routine's name). */
-const TITLED = new Set(["approval", "mission_stopped", "routine_failed", "routine_paused"]);
+const TITLED = new Set(["approval", "mission_stopped", "routine_failed", "routine_paused", "routine_script"]);
 
 /**
  * The line under a notice's headline: the message's snippet, an approval's action, the word for a GIF, a sticker
@@ -73,7 +93,7 @@ export interface IslandItem {
   left: number;
   /** Shrunk to the small island: waiting on me, past its time or put away once. */
   small: boolean;
-  /** Its arrival, counted: a new one (or the same one again, merged) makes the island pulse. */
+  /** Its arrival, counted so the phone can give feedback on a new or merged notice. */
   seq: number;
 }
 
@@ -128,6 +148,13 @@ export function createIsland({ life = ISLAND_LIFE_MS, max = ISLAND_MAX }: { life
       items = without(id);
       emit();
     },
+    /** A place opens: what already shows there leaves. */
+    opened(screen: OnScreen) {
+      const rest = items.filter((i) => !isOnScreen(i.n, [screen]));
+      if (rest.length === items.length) return;
+      items = rest;
+      emit();
+    },
     /** ×: what is waiting on me shrinks first (it still waits); anything else, or a second ×, leaves. */
     dismiss(id: string) {
       const item = items.find((i) => i.n.id === id);
@@ -178,9 +205,14 @@ export type Island = ReturnType<typeof createIsland>;
 
 /**
  * What the closed island shows: the newest one still in its time (else the newest, small), whether it is the small
- * island (everything left is waiting and shrunk) and how many others there are.
+ * island (everything left is waiting and shrunk) and how many others there are. `overCall`: the call's page is on
+ * screen, where the small island would rest over the stage: nothing until the person leaves it (what waits is still in
+ * the inbox, the sidebar and over the call's chat box).
  */
-export function islandLead(items: readonly IslandItem[]): { lead: IslandItem | null; small: boolean; others: number } {
-  const lead = items.find((i) => !i.small) ?? items[0] ?? null;
+export function islandLead(
+  items: readonly IslandItem[],
+  overCall = false,
+): { lead: IslandItem | null; small: boolean; others: number } {
+  const lead = items.find((i) => !i.small) ?? (overCall ? null : items[0]) ?? null;
   return { lead, small: lead !== null && items.every((i) => i.small), others: Math.max(0, items.length - 1) };
 }

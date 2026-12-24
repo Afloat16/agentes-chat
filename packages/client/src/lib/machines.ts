@@ -16,6 +16,7 @@ import type {
   MachineTool,
   MachineToolName,
 } from "../api/types";
+import { maintenanceShort } from "./computer-maintenance";
 import { errorCode, errorText, sendWaits } from "./errors";
 import { formatBytes } from "./files";
 import { clockAt, firstName } from "./format";
@@ -52,6 +53,12 @@ export function shellQuote(value: string): string {
   return /^[\w@%+=:,./~-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
+/**
+ * Connects a computer installed from the Terminal to this server again: it prints a code to confirm in the browser, and
+ * a computer that left for another workspace comes back as the computer it was.
+ */
+export const pairCommand = (origin: string) => `agentes-runner pair --server ${origin.replace(/\/+$/, "")}`;
+
 /** The terminal installer (servers, Linux): no code; it prints one to confirm in the browser. */
 export const installCommand = (origin: string) =>
   `curl -fsSL ${origin.replace(/\/+$/, "")}/api/machines/install.sh | sh`;
@@ -81,6 +88,19 @@ export function commandInReason(reason: string | null | undefined): string | nul
   const m = reason ? /`([^`]+)`/.exec(reason) : null;
   return m?.[1] ?? null;
 }
+
+/**
+ * What a Linux computer still lacks for each agent's own screen, with the code its words go by: the desktops first,
+ * since until they run nothing desktop use lacks (each agent its own user, say) is the next step; null when nothing.
+ */
+export function screensLack(m: Pick<Machine, "desktop" | "desktopUse">) {
+  if (m.desktop?.available === false) return { info: m.desktop, install: "desktop_install" };
+  if (m.desktopUse?.available === false) return { info: m.desktopUse, install: "desktop_use_install" };
+  return null;
+}
+
+/** The computer's runner installs the desktops' packages by itself right now: its page says so until they run. */
+export const desktopsInstalling = (m: Pick<Machine, "desktop">) => m.desktop?.code === "desktop_installing";
 
 /**
  * Turns a tool on at the computer (`desktop`: the agents' screens): its runner's settings, which are root's in system
@@ -361,6 +381,8 @@ export type ComputerPart = (typeof COMPUTER_PARTS)[number];
 
 /** A disk this full is filling up: the server's own line for telling admins (`DISK_WARN_USE` in notification-producers.ts). */
 export const COMPUTER_DISK_FULL = 0.85;
+/** The server's second line (`DISK_LAST_USE`): almost nothing left, so a bigger disk is worth saying. */
+export const COMPUTER_DISK_LAST = 0.95;
 
 export interface ComputerStorage {
   sizeGb: number;
@@ -388,6 +410,27 @@ export function computerStorage(disk: Machine["disk"]): ComputerStorage | null {
       })).filter((p) => p.gb >= 0.05)
     : [];
   return { sizeGb, usedGb, freeGb: disk.freeGb, full: usedGb / sizeGb >= COMPUTER_DISK_FULL, parts };
+}
+
+/** How many agents a computer's storage lists before "See all". */
+export const DISK_AGENTS_INLINE = 5;
+
+/**
+ * What each agent keeps on a computer's disk (`Machine.disk.agents`), the largest first: only the agents in `agents`
+ * (the reader's directory), so an agent removed since the measure, or one they don't see, isn't listed.
+ */
+export function agentsOnDisk<A extends { id: string }>(
+  disk: Machine["disk"],
+  agents: readonly A[],
+): { agent: A; gb: number }[] {
+  const by = disk?.agents;
+  if (!by) return [];
+  return agents
+    .flatMap((agent) => {
+      const gb = by[agent.id];
+      return gb ? [{ agent, gb }] : [];
+    })
+    .sort((a, b) => b.gb - a.gb);
 }
 
 /** Paused now: `until` absent or still ahead. */
@@ -450,6 +493,19 @@ export function platformOf(userAgent: string): Platform {
   return "linux";
 }
 
+/**
+ * A device's system from its user agent, as `osName` says it: `darwin`, `windows`, `linux`, or `iOS` and `Android`
+ * named as they are; null when it names none.
+ */
+export function systemOfUserAgent(userAgent: string): string | null {
+  if (/iPhone|iPad|iPod/i.test(userAgent)) return "iOS";
+  if (/Android/i.test(userAgent)) return "Android";
+  if (/Windows/i.test(userAgent)) return "windows";
+  if (/Macintosh|Mac OS X/i.test(userAgent)) return "darwin";
+  if (/Linux|X11|CrOS/i.test(userAgent)) return "linux";
+  return null;
+}
+
 /** A phone or a tablet, from its browser's user agent: the app is for computers. */
 export const isHandheld = (userAgent: string) => /Android|iPhone|iPad|iPod/i.test(userAgent);
 
@@ -504,16 +560,61 @@ export function computerKind(os: string | null | undefined): ComputerKind {
   return "linux";
 }
 
+/** What a computer looks like; same names as `ComputerShape` in @agenteschat/ui. */
+export type ComputerShape = ComputerKind | "macMini" | "macStudio" | "imac" | "windowsLaptop" | "linuxLaptop";
+
+/**
+ * A computer's portrait and icon, from its system, model and kind of box: a Mac mini, Studio (or Pro) and iMac by
+ * their model, a PC laptop by its kind of box. A MacBook, a Windows monitor or a Linux tower when nothing says more.
+ */
+export function computerShape(
+  m: { os?: string | null; model?: string | null; formFactor?: string | null } | null | undefined,
+): ComputerShape {
+  const kind = computerKind(m?.os);
+  const model = (m?.model ?? "").toLowerCase();
+  if (kind === "mac") {
+    if (model.includes("mac mini")) return "macMini";
+    if (model.includes("mac studio") || model.includes("mac pro")) return "macStudio";
+    if (model.includes("imac")) return "imac";
+    return m?.formFactor === "desktop" ? "macMini" : "mac";
+  }
+  if (m?.formFactor !== "laptop") return kind;
+  return kind === "windows" ? "windowsLaptop" : "linuxLaptop";
+}
+
 /**
  * Who may turn a tool off or take a folder away here: an admin or whoever connected it, never on the
  * workspace's own computer, where nobody in the workspace could turn them back on (ADR 0056 §10).
  */
 export const canReduceAccess = (m: Pick<Machine, "canManage" | "kind">) => m.canManage && m.kind !== "managed";
 
-/** Paused wins over online (a paused machine is still connected); otherwise online or offline. */
-export function computerState(m: Pick<Machine, "online" | "paused">, now = Date.now()): ComputerState {
+/**
+ * Paused wins over online (a paused machine is still connected); otherwise online or offline. Away for what we do to
+ * it, or reconnecting (`maintenance`), it is drawn dimmed, never dark: it comes back by itself.
+ */
+export function computerState(
+  m: Pick<Machine, "online" | "paused"> & { maintenance?: Machine["maintenance"] },
+  now = Date.now(),
+): ComputerState {
   if (isPaused(m, now)) return "paused";
+  if (!m.online && m.maintenance?.away) return "paused";
   return m.online ? "online" : "offline";
+}
+
+/**
+ * Away for what we do to it, or just gone (`maintenance.away`): a person's request to it waits on the server for it to
+ * come back, so the app says it is updating instead of failing.
+ */
+export const comingBack = (m: Pick<Machine, "online" | "maintenance"> | undefined) =>
+  m !== undefined && !m.online && m.maintenance?.away === true;
+
+/** A computer's state in words ("online", "Reconnecting", "Restarting"): away for maintenance, never "paused". */
+export function computerStateText(
+  t: TFunction,
+  m: Pick<Machine, "online" | "paused"> & { maintenance?: Machine["maintenance"] },
+) {
+  if (!m.online && m.maintenance?.away && !isPaused(m)) return maintenanceShort(t, m.maintenance);
+  return (t as unknown as (key: string) => string)(`computers.agents.state.${computerState(m)}`);
 }
 
 /**
@@ -551,6 +652,19 @@ export function isSignInCode(text: string, signInUrl: string): boolean {
   const code = text.trim();
   return Boolean(state) && code.length > (state?.length ?? 0) + 1 && code.endsWith(`#${state}`) && !/\s/.test(code);
 }
+
+/**
+ * A paste that is only digits: the verification code Claude shows when its email link opens in another browser, meant
+ * for Claude's own sign-in page. Claude Code's login refuses it the same way (`^\d{4,10}$` once spaces and dashes go),
+ * so it is never sent.
+ */
+export const isEmailVerificationCode = (text: string) => /^\d{4,10}$/.test(text.replace(/[\s-]/g, ""));
+
+/**
+ * A Claude sign-in whose page opened this long ago with no code back is most likely stuck at the verification code of
+ * an email link opened in another browser.
+ */
+export const SIGN_IN_STALL_MS = 3 * 60_000;
 
 /**
  * A pasted address that carries no sign-in code (no `code` in its query): Google's page shows the code and takes it
@@ -633,6 +747,13 @@ export function freeDuplicate(status: AccountLoginStatus | undefined): MachineAc
 }
 
 /**
+ * Signing in again to an account (`again`) came back as another one (`signedInAs`): its email, which "Usar" keeps for
+ * the account's agents (`keepSignedInAccount`). Null otherwise.
+ */
+export const keptSignIn = (again: string | undefined, status: AccountLoginStatus | undefined): string | null =>
+  again && status?.state === "failed" && status.signedInAs ? status.signedInAs : null;
+
+/**
  * A Gemini sign-in for all agents the computer couldn't hand to each of them (`not_kept`: its copy didn't sign in, or
  * the CLI kept it where no copy can be made). Signing in again ends the same way, so the way out is a Gemini API key.
  */
@@ -694,11 +815,52 @@ const OS_CODES = new Set(["linux", "darwin", "windows", "other"]);
 export const osName = (t: TFunction, os: string) =>
   OS_CODES.has(os) ? (t as unknown as (key: string) => string)(`machines.os.${os}`) : os;
 
-/** ADR 0237: "Agents use the internet of Ana's laptop (Ana)" while a person's computer lends its internet; else null. */
+/** ADR 0237: "Agents use the internet of Ana's laptop" while a person's computer lends its internet; else null. */
 export function egressViaText(t: TFunction, m: Pick<Machine, "kind" | "online" | "egressVia">): string | null {
-  const via = m.kind === "managed" && m.online ? m.egressVia : null;
+  const via = m.online ? m.egressVia : null;
+  return via ? t("machines.egress.via", { name: via.name }) : null;
+}
+
+/**
+ * The workspace's own computer's agents have no internet: the computer they use only the internet of is offline, or
+ * online but passing nothing on.
+ */
+export function egressOfflineText(t: TFunction, m: Pick<Machine, "kind" | "egressOffline">): string | null {
+  const lent = m.kind === "managed" ? m.egressOffline : null;
+  if (!lent) return null;
+  return t(lent.stalled ? "machines.egress.stalled" : "machines.egress.offline", { name: lent.name });
+}
+
+/**
+ * A computer whose agents wait for its own internet (`Machine.noInternet`): ours reconnecting the workspace's computer,
+ * or the computer's own connection down. Null: nothing waits on it.
+ */
+export function noInternetText(t: TFunction, m: Pick<Machine, "kind" | "noInternet">): string | null {
+  if (m.noInternet === "ours" && m.kind === "managed") return t("machines.egress.waiting");
+  return m.noInternet === "own" && m.kind !== "managed" ? t("machines.egress.own") : null;
+}
+
+/**
+ * Who may go back to the usual connection from the workspace's computer's page or an agent's line: the lent
+ * computer's owner and who configures the workspace (`updateComputerDevice`), never anyone else. `undo`: only its
+ * owner may turn "use only" on again.
+ */
+export function usualConnectionRight(
+  lender: { userId?: string | null } | null | undefined,
+  me: string | null | undefined,
+  configures: boolean,
+): { may: boolean; undo: boolean } {
+  const owner = Boolean(me && lender?.userId === me);
+  return { may: owner || configures, undo: owner };
+}
+
+/**
+ * `egressViaText` as the words around the lending computer's name, in the language's order, so a screen can give the
+ * name alone a tip: who connected it ("Connected by Ana"), or null when nobody is named.
+ */
+export function egressViaParts(t: TFunction, m: Pick<Machine, "kind" | "online" | "egressVia">) {
+  const via = m.online ? m.egressVia : null;
   if (!via) return null;
-  return via.userName
-    ? t("machines.egress.viaBy", { name: via.name, person: via.userName })
-    : t("machines.egress.via", { name: via.name });
+  const [before = "", after = ""] = t("machines.egress.via", { name: "\u0000" }).split("\u0000");
+  return { before, name: via.name, after, by: via.userName ? t("machines.pairedBy", { name: via.userName }) : null };
 }

@@ -22,7 +22,7 @@ import { AccessList, type AccessListRow } from "../shared/AccessList";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useOrgId } from "../shared/hooks";
 import { goBack, successHaptic } from "../shared/parts";
-import { accessProblem, accessSentence, forScope, sameAccess, vaultHref } from "./logic";
+import { accessProblem, forScope, sameAccess, vaultHref } from "./logic";
 import { AgentRows, useVaultNames } from "./parts";
 
 type Level = "in" | "out";
@@ -177,13 +177,6 @@ function AccessForm({
       locked={busy}
       action={{ label: t("common.save"), onPress: save, disabled: !savable || busy }}
     >
-      <GroupedFooter>
-        {connectionId
-          ? t("mobile.vault.access.defaultText")
-          : scope === "personal"
-            ? t("mobile.vault.scope.personalText")
-            : t("mobile.vault.access.teamText")}
-      </GroupedFooter>
       {scope === "team" ? (
         <View style={styles.bleed}>
           <AccessList
@@ -195,8 +188,8 @@ function AccessForm({
               {
                 key: "everyone",
                 icon: "members",
+                // Its name says who: no line under it to say it again.
                 label: t("mobile.vault.access.everyone"),
-                hint: t("mobile.vault.access.everyoneText"),
                 level: draft.everyone ? "in" : "out",
                 levels: ["in", "out"],
                 onChange: (next) => setDraft((d) => ({ ...d, everyone: next === "in" })),
@@ -210,6 +203,7 @@ function AccessForm({
                 levelName={levelName}
                 rows={roleList.map((r) => ({
                   ...pick("roleIds", r.id),
+                  hint: t("channel.memberCount", { count: r.people }),
                   leading: <RoleMark color={r.color} icon={r.icon} size={24} />,
                 }))}
               />
@@ -220,15 +214,14 @@ function AccessForm({
               />
             </>
           )}
-          <View style={styles.inset}>
-            <GroupedFooter>
-              {draft.everyone ? t("mobile.vault.access.everyoneHelp") : t("mobile.vault.access.managersHelp")}
-            </GroupedFooter>
-          </View>
+          {draft.everyone ? null : (
+            <View style={styles.inset}>
+              <GroupedFooter>{t("mobile.vault.access.managersHelp")}</GroupedFooter>
+            </View>
+          )}
         </View>
       ) : null}
       <AgentRows scope={scope} access={draft} onChange={setDraft} disabled={busy} />
-      <GroupedFooter>{accessSentence(t, scope, forScope(draft, scope), names)}</GroupedFooter>
     </SettingsPage>
   );
 }
