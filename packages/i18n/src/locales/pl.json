@@ -5975,6 +5975,7 @@
       "missingText": "Nie ma go już w {{source}}. Agenci nie mogą go używać, dopóki nie wróci.",
       "editIn": "Edytuj go w {{source}}. Zmiany dotrą tutaj przy następnej synchronizacji.",
       "unreadable": "Nie można tu odczytać danych tego kontaktu. Osoba, która nim zarządza, może wpisać je ponownie i zapisać.",
+      "ownFirst": "Jest więcej niż jeden {{name}}. Gdy agenci pracują dla ciebie, używają twojego klucza osobistego.",
       "hidden": "Ukryte",
       "endsIn": "kończy się na {{hint}}",
       "noValue": "Nic nie zapisano",
@@ -6023,7 +6024,6 @@
         "use": "Widzi i używa",
         "none": "Brak dostępu"
       },
-      "roleDetail": "Wszyscy z tą rolą",
       "roles": "Role",
       "peopleGroup": "Osoby",
       "add": "Dodaj rolę lub osobę",

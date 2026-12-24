@@ -13742,6 +13742,9 @@
   "vault.item.unreadable": {
     "value": "This contact's details can't be read here. Whoever manages it can type them again and save."
   },
+  "vault.item.ownFirst": {
+    "value": "There is more than one {{name}}. When agents work for you, they use your personal key."
+  },
   "vault.item.hidden": {
     "value": "Hidden"
   },
@@ -13861,9 +13864,6 @@
   },
   "vault.access.level.none": {
     "value": "No access"
-  },
-  "vault.access.roleDetail": {
-    "value": "Everyone with this role"
   },
   "vault.access.roles": {
     "value": "Roles"

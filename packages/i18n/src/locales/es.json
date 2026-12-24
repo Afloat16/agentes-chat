@@ -5782,6 +5782,7 @@
       "missingText": "Ya no está en {{source}}. Los agentes no pueden usarlo hasta que vuelva.",
       "editIn": "Edítalo en {{source}}. Los cambios llegan aquí en la próxima sincronización.",
       "unreadable": "Los datos de este contacto no se pueden leer aquí. Quien lo gestiona puede escribirlos de nuevo y guardar.",
+      "ownFirst": "Hay más de una {{name}}. Cuando los agentes trabajan para ti, usan tu clave personal.",
       "hidden": "Oculto",
       "endsIn": "termina en {{hint}}",
       "noValue": "Nada guardado",
@@ -5828,7 +5829,6 @@
         "use": "Puede ver y usar",
         "none": "Sin acceso"
       },
-      "roleDetail": "Todos con este rol",
       "roles": "Roles",
       "peopleGroup": "Personas",
       "add": "Agregar un rol o una persona",

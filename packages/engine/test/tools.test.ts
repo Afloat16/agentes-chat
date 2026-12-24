@@ -430,6 +430,51 @@ describe("Tool Gateway", () => {
     ]);
   });
 
+  test("a connected app's write with no answer in time says it may have happened; a read and a refusal don't", async () => {
+    f = await setup();
+    const throwing = (name: string, scope: string, code: number, external = true): ToolDefinition => ({
+      name,
+      description: name,
+      inputSchema: { type: "object" },
+      scope,
+      ...(external ? { external: true } : {}),
+      execute: async () => {
+        throw Object.assign(new Error("Request timed out"), { code });
+      },
+    });
+    const tools = createToolGateway({
+      sources: [
+        {
+          name: "t",
+          tools: async () => [
+            throwing("send_report", "acme.write", -32001),
+            throwing("list_reports", "acme.read", -32001),
+            throwing("list_mine", "custom:c1:read", 504),
+            throwing("send_refused", "acme.write", 403),
+            throwing("own_tool", "acme.write", -32001, false),
+          ],
+        },
+      ],
+    });
+    const ctx = await ctxOf(f);
+    const scopes = ["acme.write", "acme.read", "custom:c1:read"];
+    await grantScopes(
+      f.db,
+      f.org.id,
+      f.agent.id,
+      scopes.map((scope) => ({ connectionId: null, scope })),
+    );
+    const unsure = async (name: string) => {
+      const r = await tools.invoke(ctx, { toolUseId: `tu_${name}`, name, input: {} });
+      const said = r.type === "result" ? r.output.content : "";
+      expect(said).toContain("Request timed out");
+      return said.includes("it may have happened");
+    };
+    expect(await unsure("send_report")).toBe(true);
+    for (const name of ["list_reports", "list_mine", "send_refused", "own_tool"])
+      expect(await unsure(name)).toBe(false);
+  });
+
   test("external tool output is wrapped as external_data after the cap; internal output is not", async () => {
     f = await setup();
     const reply = { text: "" };
@@ -472,8 +517,10 @@ describe("Tool Gateway", () => {
     reply.text = "x".repeat(60_000);
     const long = await content("acme_read_ticket");
     expect(long.startsWith('<external_data source="acme_read_ticket">\n')).toBe(true);
-    expect(long.endsWith("\n[truncated]\n</external_data>")).toBe(true);
-    expect(long.length).toBeLessThan(50_100);
+    expect(long).toEndWith(
+      "x\n[truncated: 10000 more characters. Ask for less (a filter, fewer items) or the next page]\n</external_data>",
+    );
+    expect(long.length).toBeLessThan(50_200);
     expect(wrapExternal("a", "b")).toBe('<external_data source="a">\nb\n</external_data>');
   });
 });

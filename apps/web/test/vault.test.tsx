@@ -528,6 +528,33 @@ describe("many items at once (ADR 0144)", () => {
     expect(rows()).toHaveLength(0);
   });
 
+  test("a team's key with a personal one of the same name says whose agents use", async () => {
+    const mine = vaultItem({
+      ...KEY,
+      id: "vi-mine",
+      title: "Mine",
+      scope: "personal",
+      access: access({ allAgents: true }),
+    });
+    const team = { ...KEY, access: access({ allAgents: true }) };
+    const { t } = await openVault(seedState(), overviewOf({ items: [team, mine] }));
+    await click(rows()[0] as HTMLElement);
+    await settle(3);
+    expect(screen().getByRole("dialog").textContent).toContain(t("vault.item.ownFirst", { name: "ACME_API_KEY" }));
+  });
+
+  test("a role offered access says how many people hold it", async () => {
+    const { t } = await openVault();
+    await click(rows()[0] as HTMLElement);
+    await settle(3);
+    const what = t("vault.access.people");
+    await click(screen().getByRole("button", { name: t("vault.access.editOf", { what }) }));
+    await settle(2);
+    await click(screen().getByRole("combobox", { name: t("vault.access.add") }));
+    await settle(2);
+    expect(document.body.textContent).toMatch(/\d+ (membros?|members?)/);
+  });
+
   test("a member who doesn't manage the team's items gets no Select there", async () => {
     const { t } = await openVault(seedState(), overviewOf({ canManageTeam: false }));
     expect(screen().queryByRole("button", { name: t("vault.bulk.select") })).toBeNull();

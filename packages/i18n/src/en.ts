@@ -6423,6 +6423,8 @@ export const en = {
       editIn: "Edit it in {{source}}. Changes arrive here at the next sync.",
       /** A contact whose saved details don't open here (its key is gone): someone who manages it types them again. */
       unreadable: "This contact's details can't be read here. Whoever manages it can type them again and save.",
+      /** On a key, the person's own or the team's, when both have the same name: whose value agents get. */
+      ownFirst: "There is more than one {{name}}. When agents work for you, they use your personal key.",
       hidden: "Hidden",
       /** Next to a hidden key: the last characters it ends with. */
       endsIn: "ends in {{hint}}",
@@ -6472,7 +6474,6 @@ export const en = {
         use: "Can see and use",
         none: "No access",
       },
-      roleDetail: "Everyone with this role",
       roles: "Roles",
       peopleGroup: "People",
       add: "Add a role or a person",

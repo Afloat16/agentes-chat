@@ -25,6 +25,7 @@ import {
   type ConnectAppCard,
   connectAiDone,
   connectAppItem,
+  connectAppToRenew,
   connectSignInLine,
   type InstallSkillCard,
   type InviteCard,
@@ -209,7 +210,7 @@ export function ActionCard({ message }: { message: Message }) {
  */
 function ConnectAppCardView({ card, messageId }: { card: ConnectAppCard; messageId: string }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const catalog = useCatalog();
   const connections = useConnections(org.id);
@@ -220,7 +221,8 @@ function ConnectAppCardView({ card, messageId }: { card: ConnectAppCard; message
   const def = defs.find((d) => d.id === card.connector) ?? null;
   const name = def ? connectorName(t, def) : card.url ? hostOf(card.url) : "";
   const title = name ? t("actionCard.connect_app.title", { name }) : t("actionCard.connect_app.mcp");
-  const item = connectAppItem(card, connectedItems(connections.data ?? [], servers.data ?? [], defs));
+  const items = connectedItems(connections.data ?? [], servers.data ?? [], defs);
+  const item = connectAppItem(card, items);
   if (item) {
     return (
       <RequestDone
@@ -239,6 +241,7 @@ function ConnectAppCardView({ card, messageId }: { card: ConnectAppCard; message
     );
   }
   const admin = can(org, "manage_connectors");
+  const renew = connectAppToRenew(card, items, { userId: me.user.id, managesConnectors: admin });
   const may = admin || personalServesAgents(card.connector);
   const deciders = joinNames(
     (card.deciderIds ?? []).map((id) => dir.memberById.get(id)?.name).filter((n): n is string => !!n),
@@ -257,11 +260,15 @@ function ConnectAppCardView({ card, messageId }: { card: ConnectAppCard; message
               primary
               onClick={() =>
                 setFlow(
-                  def ? { step: 0, def, personal: !admin } : { step: 0, def: null, url: card.url, personal: !admin },
+                  renew
+                    ? { step: 0, def: renew.def, item: renew, mode: "reconnect" }
+                    : def
+                      ? { step: 0, def, personal: !admin }
+                      : { step: 0, def: null, url: card.url, personal: !admin },
                 )
               }
             >
-              {t("actionCard.connect")}
+              {renew ? t("connectors.detail.reconnect") : t("actionCard.connect")}
             </EventPillAction>
           ) : undefined
         }

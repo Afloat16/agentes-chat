@@ -5585,6 +5585,7 @@
       "missingText": "Artık {{source}} içinde yok. Geri gelene kadar ajanlar onu kullanamaz.",
       "editIn": "{{source}} içinde düzenleyin. Değişiklikler bir sonraki eşitlemede buraya gelir.",
       "unreadable": "Bu kişinin bilgileri burada okunamıyor. Onu yöneten kişi bilgileri yeniden girip kaydedebilir.",
+      "ownFirst": "Birden fazla {{name}} var. Ajanlar sizin için çalışırken sizin kişisel anahtarınızı kullanır.",
       "hidden": "Gizli",
       "endsIn": "sonu {{hint}}",
       "noValue": "Kayıtlı bir şey yok",
@@ -5631,7 +5632,6 @@
         "use": "Görebilir ve kullanabilir",
         "none": "Erişim yok"
       },
-      "roleDetail": "Bu roldeki herkes",
       "roles": "Roller",
       "peopleGroup": "Kişiler",
       "add": "Rol ya da kişi ekle",

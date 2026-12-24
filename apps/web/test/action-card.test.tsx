@@ -31,8 +31,8 @@ const card = (id: string, params: Record<string, unknown>, minute = 0): Message 
   createdAt: new Date(NOW.getTime() + minute * 60_000).toISOString(),
 });
 
-const open = async (state: State) => {
-  await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+const open = async (state: State, api = createFakeApi(state)) => {
+  await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
   await settle(5);
 };
 const click = async (el: HTMLElement, rounds = 6) => {
@@ -186,6 +186,25 @@ describe("an agent's card to connect an app or an MCP server, and to invite peop
     await click(within(cardRow("Adicionar um servidor MCP")).getByRole("button", { name: "Conectar" }));
     const flow = screen().getByRole("dialog", { name: /^Conectar pelo endereço/ });
     expect((within(flow).getByLabelText("Endereço do servidor MCP") as HTMLInputElement).value).toBe("");
+  });
+
+  test("a server whose sign-in stopped working: the card signs that one in again, never a second one beside it", async () => {
+    const state = seedState({ connections: [] });
+    const api = createFakeApi(state);
+    const serverUrl = "https://oauth.acme.example.com/mcp";
+    const made = await api.customConnectors.connect(ORG_ID, { serverUrl, label: "Acme", returnTo: "/" });
+    const list = api.customConnectors.list;
+    api.customConnectors.list = async (orgId) =>
+      (await list(orgId)).map((s) => ({ ...s, status: "needs_reconnect" as const }));
+    state.messages.push(offer("c-mcp", "connect_app", { url: serverUrl, why: "Para ler os pedidos." }));
+    await open(state, api);
+    const row = cardRow("Conectar oauth.acme.example.com");
+    expect(within(row).queryByRole("button", { name: "Conectar" })).toBeNull();
+    await click(within(row).getByRole("button", { name: "Reconectar" }), 4);
+    const calls = state.calls.filter((c) => c.method === "customConnectors.connect");
+    expect(calls).toHaveLength(2);
+    const id = made.status === "connected" ? made.server.id : (await list(ORG_ID))[0]?.id;
+    expect(calls[1]?.args[1]).toMatchObject({ serverUrl, connectionId: id });
   });
 
   test("invites: Convidar opens the invite dialog with the addresses in it; done once they're invited", async () => {

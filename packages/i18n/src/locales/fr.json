@@ -5787,6 +5787,7 @@
       "missingText": "Il n'est plus dans {{source}}. Les agents ne peuvent pas l'utiliser tant qu'il n'est pas revenu.",
       "editIn": "Modifiez-le dans {{source}}. Les changements arrivent ici à la prochaine synchronisation.",
       "unreadable": "Les coordonnées de ce contact ne peuvent pas être lues ici. La personne qui le gère peut les saisir à nouveau et enregistrer.",
+      "ownFirst": "Il existe plusieurs {{name}}. Quand les agents travaillent pour vous, ils utilisent votre clé personnelle.",
       "hidden": "Masqué",
       "endsIn": "se termine par {{hint}}",
       "noValue": "Rien d'enregistré",
@@ -5833,7 +5834,6 @@
         "use": "Peut voir et utiliser",
         "none": "Aucun accès"
       },
-      "roleDetail": "Toutes les personnes avec ce rôle",
       "roles": "Rôles",
       "peopleGroup": "Personnes",
       "add": "Ajouter un rôle ou une personne",

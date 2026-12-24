@@ -44,6 +44,7 @@ import {
   KEY_GUIDES,
   type KeyGuideId,
   keyGuideOf,
+  keyPageOf,
   sameServer,
 } from "@agenteschat/client/lib/custom-tools";
 import { errorCode, errorText } from "@agenteschat/client/lib/errors";
@@ -64,6 +65,7 @@ import {
   savedHeadersUnreadable,
 } from "@agenteschat/client/lib/request-headers";
 import { connectorBrand, connectorDescription, connectorName } from "@agenteschat/client/lib/scopes";
+import { siteHost } from "@agenteschat/client/lib/secret-requests";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
   Alert,
@@ -737,6 +739,7 @@ function ConnectStep({
   const preset = catalog.data?.connectors.find((c) => c.kind === "remote_mcp" && sameServer(c.serverUrl, serverUrl));
   const guide = preset?.id === "meta-ads" ? t("connectFlow.ownClient.guide.metaAds") : null;
   const keyGuide = keyGuideOf(preset?.id);
+  const keyPage = keyPageOf(def?.id ?? preset?.id, typedAddress);
   const keyForm = (
     <form
       className="cflow__key"
@@ -782,6 +785,12 @@ function ConnectStep({
           onChange={(e) => setApiKey(e.target.value)}
         />
       </Field>
+      {keyPage && (
+        <a className="ac-link small mail-howto__link" href={keyPage} target="_blank" rel="noreferrer noopener">
+          <Icon name="external" size={14} />
+          {t("secret.items.help", { host: siteHost(keyPage) })}
+        </a>
+      )}
     </form>
   );
   const ownFields =

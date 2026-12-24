@@ -24,7 +24,7 @@ import type { Level } from "./access-levels";
 import { alwaysKindOfWords, workspaceActionContext, workspaceActionWords } from "./actions";
 import { type AppPage, isAppPage } from "./app-pages";
 import { approveAlwaysHint } from "./approval-words";
-import type { ConnectedItem } from "./connected";
+import { type ConnectedItem, connectionActs } from "./connected";
 import { isHttpsUrl, serverCovers } from "./custom-tools";
 import { formatUsd, joinNames } from "./format";
 import { agentGrammar } from "./grammar";
@@ -739,27 +739,42 @@ export function connectAiDone(
  * Done once the workspace has it working: a connection of its catalog entry, or a server at its address, whose sign-in
  * still works (one to reconnect opens the card again).
  */
-export const connectAppDone = (
-  card: ConnectAppCard,
-  items: readonly (Pick<ConnectedItem, "def" | "server"> & Partial<Pick<ConnectedItem, "needsReconnect" | "id">>)[],
-) => connectAppItem(card, items) !== undefined;
+export const connectAppDone = (card: ConnectAppCard, items: readonly CardItem[]) =>
+  connectAppItem(card, items) !== undefined;
 
-/** The connection that does what the card asks, working now (the one that settled it first), or undefined. */
-export const connectAppItem = <
-  T extends Pick<ConnectedItem, "def" | "server"> & Partial<Pick<ConnectedItem, "needsReconnect" | "id">>,
->(
-  card: ConnectAppCard,
-  items: readonly T[],
-): T | undefined => {
-  const working = items.filter((i) => !i.needsReconnect);
-  const settled = card.connectionId ? working.find((i) => i.id === card.connectionId) : undefined;
+type CardItem = Pick<ConnectedItem, "def" | "server"> & Partial<Pick<ConnectedItem, "needsReconnect" | "id">>;
+
+/** Of `items`, the one the card is about (the one that settled it first), or undefined. */
+const cardConnection = <T extends CardItem>(card: ConnectAppCard, items: readonly T[]): T | undefined => {
+  const settled = card.connectionId ? items.find((i) => i.id === card.connectionId) : undefined;
   if (settled) return settled;
   return card.connector
-    ? working.find((i) => i.def?.id === card.connector)
+    ? items.find((i) => i.def?.id === card.connector)
     : card.url
-      ? working.find((i) => serverCovers(i.server?.serverUrl, card.url))
+      ? items.find((i) => serverCovers(i.server?.serverUrl, card.url))
       : undefined;
 };
+
+/** The connection that does what the card asks, working now, or undefined. */
+export const connectAppItem = <T extends CardItem>(card: ConnectAppCard, items: readonly T[]) =>
+  cardConnection(
+    card,
+    items.filter((i) => !i.needsReconnect),
+  );
+
+/**
+ * With none working, the one whose sign-in stopped working and the viewer may sign in again: the card's button does
+ * that, so it keeps its agents. Connecting afresh would make a second connection beside it.
+ */
+export const connectAppToRenew = <T extends CardItem & Pick<ConnectedItem, "ownerUserId">>(
+  card: ConnectAppCard,
+  items: readonly T[],
+  viewer: { userId: string; managesConnectors: boolean },
+) =>
+  cardConnection(
+    card,
+    items.filter((i) => i.needsReconnect && connectionActs(i, viewer.userId, viewer.managesConnectors).change),
+  );
 
 /** How a server by address signs in and what it asks, in one line ("Signs in with an account · Asks for: read, write"). */
 export function connectSignInLine(t: TFunction, card: Pick<ConnectAppCard, "signIn" | "scopes">) {

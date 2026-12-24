@@ -5419,6 +5419,7 @@
       "missingText": "Item ini sudah tidak ada di {{source}}. Agen tidak bisa menggunakannya sampai kembali.",
       "editIn": "Edit di {{source}}. Perubahan masuk ke sini pada sinkronisasi berikutnya.",
       "unreadable": "Detail kontak ini tidak bisa dibaca di sini. Orang yang mengelolanya bisa mengetiknya lagi lalu menyimpan.",
+      "ownFirst": "Ada lebih dari satu {{name}}. Saat agen bekerja untukmu, mereka memakai kunci pribadimu.",
       "hidden": "Tersembunyi",
       "endsIn": "berakhiran {{hint}}",
       "noValue": "Belum ada yang disimpan",
@@ -5464,7 +5465,6 @@
         "use": "Bisa melihat dan menggunakan",
         "none": "Tanpa akses"
       },
-      "roleDetail": "Semua orang dengan peran ini",
       "roles": "Peran",
       "peopleGroup": "Orang",
       "add": "Tambahkan peran atau orang",

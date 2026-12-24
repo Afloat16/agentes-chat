@@ -5609,6 +5609,7 @@
       "missingText": "Het staat niet meer in {{source}}. Agenten kunnen het niet gebruiken tot het terug is.",
       "editIn": "Bewerk het in {{source}}. Wijzigingen komen hier binnen bij de volgende synchronisatie.",
       "unreadable": "De gegevens van dit contact kunnen hier niet worden gelezen. Wie het beheert, kan ze opnieuw invullen en opslaan.",
+      "ownFirst": "Er is meer dan één {{name}}. Als agents voor jou werken, gebruiken ze je persoonlijke sleutel.",
       "hidden": "Verborgen",
       "endsIn": "eindigt op {{hint}}",
       "noValue": "Niets opgeslagen",
@@ -5655,7 +5656,6 @@
         "use": "Mag zien en gebruiken",
         "none": "Geen toegang"
       },
-      "roleDetail": "Iedereen met deze rol",
       "roles": "Rollen",
       "peopleGroup": "Mensen",
       "add": "Een rol of persoon toevoegen",

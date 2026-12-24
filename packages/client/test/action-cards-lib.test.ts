@@ -18,6 +18,7 @@ import {
   cardKeepsWords,
   connectAppDone,
   connectAppItem,
+  connectAppToRenew,
   connectSignInLine,
   draftLevels,
   draftMailLevels,
@@ -325,6 +326,17 @@ test("connect-an-app and invite cards: read from the message, a plain http addre
   const second = { id: "c2", ...server("https://mcp.acme.dev/mcp") };
   expect(connectAppItem(asked, [first, second])).toBe(second);
   expect(connectAppItem(app, [first, second])).toBe(first);
+
+  // None works: the one to sign in again is the button's, for whoever may change it.
+  const dead = { ...first, needsReconnect: true, ownerUserId: null };
+  const admin = { userId: "u1", managesConnectors: true };
+  const member = { userId: "u2", managesConnectors: false };
+  expect(connectAppToRenew(app, [dead], admin)).toBe(dead);
+  expect(connectAppToRenew(app, [dead], member)).toBeUndefined();
+  const hers = { ...dead, ownerUserId: "u2" };
+  expect(connectAppToRenew(app, [hers], member)).toBe(hers);
+  expect(connectAppToRenew(app, [hers], admin)).toBeUndefined();
+  expect(connectAppToRenew(app, [{ ...dead, needsReconnect: false }], admin)).toBeUndefined();
 
   const invite = actionCardOf({
     actionCard: { kind: "invite_people", forUserId: "u1", params: { emails: ["ana@x.com", 3], why: "Design" } },

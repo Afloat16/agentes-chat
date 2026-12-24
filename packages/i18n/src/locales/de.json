@@ -5613,6 +5613,7 @@
       "missingText": "Er ist nicht mehr in {{source}}. Agenten können ihn erst wieder verwenden, wenn er zurück ist.",
       "editIn": "Bearbeite ihn in {{source}}. Änderungen kommen bei der nächsten Synchronisierung hier an.",
       "unreadable": "Die Angaben dieses Kontakts können hier nicht gelesen werden. Wer ihn verwaltet, kann sie neu eingeben und speichern.",
+      "ownFirst": "Es gibt mehr als einen {{name}}. Wenn Agenten für dich arbeiten, nutzen sie deinen persönlichen Schlüssel.",
       "hidden": "Verborgen",
       "endsIn": "endet auf {{hint}}",
       "noValue": "Nichts gespeichert",
@@ -5659,7 +5660,6 @@
         "use": "Kann sehen und verwenden",
         "none": "Kein Zugriff"
       },
-      "roleDetail": "Alle mit dieser Rolle",
       "roles": "Rollen",
       "peopleGroup": "Personen",
       "add": "Rolle oder Person hinzufügen",

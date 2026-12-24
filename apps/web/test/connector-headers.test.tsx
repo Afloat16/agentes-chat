@@ -101,6 +101,16 @@ async function openReconnect(names = ["X-API-Key", "X-Tenant"]) {
   return { state, api, app, server: res.server, reconnect };
 }
 
+test("the key's field links to the page where a service we know makes one, and to none for another server", async () => {
+  await openForm();
+  await howIn("Chave de API");
+  expect(within(flow()).queryByRole("link", { name: /^Como conseguir/ })).toBeNull();
+  await type(within(flow()).getByLabelText("Endereço do servidor MCP"), "https://mcp.stripe.com");
+  await settle(2);
+  const link = within(flow()).getByRole("link", { name: /dashboard\.stripe\.com/ });
+  expect(link.getAttribute("href")).toBe("https://dashboard.stripe.com/apikeys");
+});
+
 describe("request headers for a server by address", () => {
   test("folded under the advanced settings until asked for; a name and a secret value per row; headers alone connect", async () => {
     const { state } = await openForm();

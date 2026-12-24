@@ -136,6 +136,9 @@ const NO_OUTPUT_VALIDATION: jsonSchemaValidator = {
 type McpContent = {
   type: string;
   text?: string;
+  /** Of a `resource_link`: a file the server only names, for whoever wants it to fetch. */
+  name?: unknown;
+  uri?: unknown;
   data?: unknown;
   mimeType?: unknown;
   resource?: { text?: unknown; blob?: unknown; uri?: unknown; mimeType?: unknown };
@@ -288,7 +291,9 @@ export async function mcpSessionOver(transport: Transport): Promise<McpSession> 
           ? (c.text ?? "")
           : c.type === "resource" && typeof c.resource?.text === "string"
             ? c.resource.text
-            : (pictures.notes.get(i) ?? files.notes.get(i) ?? `[${c.type}]`),
+            : c.type === "resource_link" && typeof c.uri === "string"
+              ? `[file ${(typeof c.name === "string" && c.name) || fileNameOf(c.uri) || "file"}, not downloaded: ${c.uri}]`
+              : (pictures.notes.get(i) ?? files.notes.get(i) ?? `[${c.type}]`),
       );
       if (parts.length === 0 && res.structuredContent !== undefined) parts.push(JSON.stringify(res.structuredContent));
       return {

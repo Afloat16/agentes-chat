@@ -6100,6 +6100,7 @@ export const ptBR = {
       editIn: "Edite no {{source}}. As mudanças chegam aqui na próxima sincronização.",
       unreadable:
         "Os dados deste contato não podem ser lidos aqui. Quem gerencia o contato pode digitá-los de novo e salvar.",
+      ownFirst: "Existe mais de uma {{name}}. Quando agentes trabalham para você, eles usam a sua chave pessoal.",
       hidden: "Oculto",
       endsIn: "termina em {{hint}}",
       noValue: "Nada salvo",
@@ -6146,7 +6147,6 @@ export const ptBR = {
         use: "Vê e usa",
         none: "Sem acesso",
       },
-      roleDetail: "Todos com este cargo",
       roles: "Cargos",
       peopleGroup: "Pessoas",
       add: "Adicionar um cargo ou uma pessoa",
