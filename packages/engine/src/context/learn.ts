@@ -297,7 +297,18 @@ export async function afterTurnDone(
       await db
         .update(contextItems)
         .set({ recurrence: sql`${contextItems.recurrence} + 1`, updatedAt: new Date() })
-        .where(inArray(contextItems.id, usedHowTos));
+        .where(
+          inArray(
+            contextItems.id,
+            // Locked in one order: two turns that used the same how-tos would each wait for the other's.
+            db
+              .select({ id: contextItems.id })
+              .from(contextItems)
+              .where(inArray(contextItems.id, usedHowTos))
+              .orderBy(contextItems.id)
+              .for("update"),
+          ),
+        );
       await addRunStep(db, run, "context", { [HOW_TOS_COUNTED]: true });
     }
     // What it saved itself is its own; who holds an access is the team's, so that is still learned.
