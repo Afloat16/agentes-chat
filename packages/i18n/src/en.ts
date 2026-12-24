@@ -19940,6 +19940,8 @@ export const en = {
       desktop_unavailable: "The agents' desktops can't run on this computer.",
       desktop_linux: "The agents' desktops run on Linux computers only.",
       desktop_install: "Install the agents' desktops on this computer:",
+      /** The computer's own program installs them by itself: the page shows it until they're ready. */
+      desktop_installing: "agentes.chat is installing the agents' desktops on this computer. It takes a few minutes.",
       not_as_root: "The agents' desktops and terminals never run as root. Run agentes.chat as a normal user.",
       runner_bun_old: "This needs agentes.chat on Bun 1.3.5 or newer. Update agentes.chat on this computer.",
       terminal_unsupported: "Terminals run on Linux and Mac computers only.",
@@ -25539,6 +25541,8 @@ export const en = {
       off: "Off",
       /** A Linux computer that still lacks what the screens need: the line under it says what. */
       unavailable: "Needs setup",
+      /** The computer installs what the screens need by itself (`machines.reasons.desktop_installing` says so under it). */
+      installing: "Installing",
       offHelp: "Turn on the screens and commands on this computer:",
       /** Whoever connected it turns each switch on with the buttons that follow. */
       offOne: "This computer needs both the screen and commands on.",

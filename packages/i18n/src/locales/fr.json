@@ -19195,6 +19195,7 @@
       "desktop_unavailable": "Les écrans des agents ne peuvent pas fonctionner sur cet ordinateur.",
       "desktop_linux": "Les écrans des agents fonctionnent uniquement sur les ordinateurs Linux.",
       "desktop_install": "Installez les écrans des agents sur cet ordinateur :",
+      "desktop_installing": "agentes.chat installe les écrans des agents sur cet ordinateur. Cela prend quelques minutes.",
       "not_as_root": "Les écrans et terminaux des agents ne tournent jamais en root. Lancez agentes.chat avec un utilisateur normal.",
       "runner_bun_old": "Il faut agentes.chat sur Bun 1.3.5 ou plus récent. Mettez à jour agentes.chat sur cet ordinateur.",
       "terminal_unsupported": "Les terminaux fonctionnent uniquement sur les ordinateurs Linux et Mac."
@@ -24264,6 +24265,7 @@
       "ready": "Prêt",
       "off": "Désactivé",
       "unavailable": "À préparer",
+      "installing": "Installation",
       "offHelp": "Activez les écrans et les commandes sur cet ordinateur :",
       "offOne": "Cet ordinateur a besoin de l'écran et des commandes activés.",
       "agent": "{{name}} ne peut pas encore utiliser d'applications sur son écran sur {{computer}}.",

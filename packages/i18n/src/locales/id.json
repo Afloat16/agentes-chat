@@ -17992,6 +17992,7 @@
       "desktop_unavailable": "Layar agen tidak bisa berjalan di komputer ini.",
       "desktop_linux": "Layar agen hanya berjalan di komputer Linux.",
       "desktop_install": "Pasang layar agen di komputer ini:",
+      "desktop_installing": "agentes.chat sedang memasang layar agen di komputer ini. Butuh beberapa menit.",
       "not_as_root": "Layar dan terminal agen tidak pernah berjalan sebagai root. Jalankan agentes.chat sebagai pengguna biasa.",
       "runner_bun_old": "Ini butuh agentes.chat di Bun 1.3.5 atau lebih baru. Perbarui agentes.chat di komputer ini.",
       "terminal_unsupported": "Terminal hanya berjalan di komputer Linux dan Mac."
@@ -22862,6 +22863,7 @@
       "ready": "Siap",
       "off": "Nonaktif",
       "unavailable": "Perlu disiapkan",
+      "installing": "Memasang",
       "offHelp": "Aktifkan layar dan perintah di komputer ini:",
       "offOne": "Komputer ini perlu layar dan perintah menyala.",
       "agent": "{{name}} belum bisa memakai aplikasi di layarnya di {{computer}}.",

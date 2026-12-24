@@ -19455,6 +19455,8 @@ export const ptBR = {
       desktop_unavailable: "As áreas de trabalho dos agentes não rodam neste computador.",
       desktop_linux: "As áreas de trabalho dos agentes rodam só em computadores Linux.",
       desktop_install: "Instale neste computador as áreas de trabalho dos agentes:",
+      desktop_installing:
+        "O agentes.chat está instalando as áreas de trabalho dos agentes neste computador. Leva alguns minutos.",
       not_as_root:
         "As áreas de trabalho e os terminais dos agentes nunca rodam como root. Rode o agentes.chat como um usuário comum.",
       runner_bun_old:
@@ -24864,6 +24866,7 @@ export const ptBR = {
       ready: "Pronto",
       off: "Desligado",
       unavailable: "Falta preparar",
+      installing: "Instalando",
       offHelp: "Ligue a tela e os comandos neste computador:",
       /** Whoever connected it turns each switch on with the buttons that follow. */
       offOne: "A tela e os comandos precisam estar ligados neste computador.",

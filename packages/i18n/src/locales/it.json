@@ -19219,6 +19219,7 @@
       "desktop_unavailable": "Gli schermi degli agenti non possono funzionare su questo computer.",
       "desktop_linux": "Gli schermi degli agenti funzionano solo sui computer Linux.",
       "desktop_install": "Installa su questo computer gli schermi degli agenti:",
+      "desktop_installing": "agentes.chat sta installando gli schermi degli agenti su questo computer. Ci vogliono alcuni minuti.",
       "not_as_root": "Gli schermi e i terminali degli agenti non girano mai come root. Avvia agentes.chat come utente normale.",
       "runner_bun_old": "Serve agentes.chat su Bun 1.3.5 o più recente. Aggiorna agentes.chat su questo computer.",
       "terminal_unsupported": "I terminali funzionano solo sui computer Linux e Mac."
@@ -24284,6 +24285,7 @@
       "ready": "Pronto",
       "off": "Disattivato",
       "unavailable": "Da preparare",
+      "installing": "Installazione",
       "offHelp": "Attiva schermi e comandi su questo computer:",
       "offOne": "Questo computer ha bisogno di schermo e comandi attivi.",
       "agent": "{{name}} non può ancora usare app sul suo schermo sul {{computer}}.",

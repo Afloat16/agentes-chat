@@ -1620,30 +1620,35 @@ your organization. Then it installs a background service
 `--dir <folder>` (where agents work, default `~/agentes`), `--name <name>`, `--no-exec` (files only,
 no commands) and `--no-service`.
 
-**Give your agents a desktop.** Out of the box an agent on a connected computer has its browser, which
-you watch and take control of from its page. A desktop of its own (a whole screen with its browser,
-files and a terminal, that you watch live and take control of) takes one more step, by system:
+**Your agents' desktops.** On Linux an agent gets a desktop of its own out of the box (a whole screen
+with its browser, files and a terminal, that you watch live and take control of from its page):
 
-- **Linux, x64 or ARM (arm64), Debian or Ubuntu.** In the desktop app, open **Settings › This computer ›
-  Folders and tools**. Next to **Virtual desktop for agents**, choose **Install for me** or copy the
-  command if prompted. After connecting your workspace, turn the switch on.
-  For a terminal install, run the commands below. Put `sudo` before `agentes-runner` in system mode.
+- **Linux, x64 or ARM (arm64), Debian or Ubuntu.** The installer above installs the desktop's packages
+  (TigerVNC, XFCE, fonts and what agents use apps with, the same on x64 and ARM) when it runs as root
+  (`| sudo sh`) or as a user whose `sudo` asks no password, and the desktop tool comes on once they are
+  there. In the desktop app, open **Settings › This computer › Folders and tools** and, next to
+  **Virtual desktop for agents**, choose **Install for me** or copy the command if prompted.
+  Run as any other user, the installer prints the one command that installs them as root:
 
   ```sh
   curl -fsSL https://chat.example.com/api/machines/install.sh | sudo sh -s -- --requirements desktop
-  agentes-runner tools enable desktop terminal
   ```
 
-  The first line installs only the packages (TigerVNC, XFCE and fonts, the same on x64 and ARM) and
-  leaves the runner as it is. The server setup includes them in system mode (`--system --desktop`).
-  Within a minute the computer tells your server, and the agent's page shows its screen. The
-  computer's page in **Settings › Devices** says what is still missing there, with the command to
-  copy, and `agentes-runner status` says it on the computer. On other distributions, install the
-  packages listed under Desktops and terminal (below) with their own names.
+  That command installs only the packages and leaves the runner as it is. The server setup includes them in
+  system mode (`--system --desktop`). A runner in system mode (`--system`, which runs as root) that finds
+  them missing installs them itself, except on a computer with no browser (`--no-browser`): the computer's
+  page in **Settings › Devices** says **Installing** meanwhile. Any other runner never installs system
+  packages by itself; its page says what is missing, with the command to copy, and `agentes-runner status`
+  says it on the computer. Within a minute of their install the computer tells your server, and the agent's
+  page shows its screen. `--no-desktop` installs none and turns the desktop tool off, which also keeps the
+  runner from installing them (`agentes-runner tools enable desktop` turns it on later, with `sudo` before it
+  in system mode).
+- **Other Linux distributions** (Fedora, Arch, Alpine and the rest, without apt). Nothing is installed
+  for the desktop: the installer and the computer's page name the packages by their Debian names, to
+  install with that distribution's own package manager; the runner sees them within a minute.
 - **macOS and Windows.** Agents get no desktop of their own there: they work in their browser, which
   you watch and take control of. For a desktop, connect a Linux VM instead (UTM, Parallels or
-  OrbStack on a Mac, Hyper-V or VirtualBox on Windows, ARM or x64 to match the computer)
-  and follow the Linux step inside it.
+  OrbStack on a Mac, Hyper-V or VirtualBox on Windows, ARM or x64 to match the computer).
 
 The details (memory, the look, who may take control) are under **Desktops and terminal (Linux)** below.
 
@@ -1729,7 +1734,8 @@ repository; `--system` also installs agent-browser's arm64 build.
 its browser on it, that people watch live from the agent's page and take control of when it needs a
 hand (to sign in, say); and people can open a terminal there, a shell as the agent. Both need the
 runner on Bun 1.3.5 or newer (the installer's, above), and the desktop needs these packages (Debian
-and Ubuntu names); then turn both on at that computer:
+and Ubuntu names), which the installer and the runner install where they can (above), and the desktop
+comes on by itself once they are there. By hand, with the terminal turned on too:
 
 ```sh
 sudo apt install --no-install-recommends tigervnc-standalone-server xauth dbus-x11 xfce4-session \
@@ -1742,7 +1748,7 @@ Keep `--no-install-recommends`: without it every desktop gets a screen locker no
 background services, and a set of empty folders in each agent's home. `agentes-runner status` says
 whether each of the two can run there and, when one can't, what is missing. `fonts-noto-cjk` is for
 Chinese, Japanese and Korean, which the agent's browser and apps otherwise show as empty boxes; it takes
-about 91 MB on Debian 13 and on Ubuntu 24.04 (a download of 57 MB and 61 MB), and `--system --desktop`
+about 91 MB on Debian 13 and on Ubuntu 24.04 (a download of 57 MB and 61 MB), and the installer
 installs it where apt has it.
 
 `agentes-runner desktop-check --agent <handle>` starts that agent's desktop, logs in to it and opens a
@@ -1762,7 +1768,7 @@ the runner installed it as it started, it is installed first, which takes about 
 writes the look into that desktop's own settings (`<agent folder>/.agentes/home`, or the agent's own
 home with `--system`), never your user's or the computer's, so your own desktop stays as it is. For
 its rounded windows, also install Orchis and the SVG loader it draws its buttons with (Debian 12 and
-13, Ubuntu 24.04; `--system --desktop` installs them where apt has them); without them the desktops
+13, Ubuntu 24.04; the installer installs them where apt has them); without them the desktops
 use GTK's and XFCE's own theme.
 Orchis takes about 42 MB on Debian 13 with what it brings along (GTK 2's theme engines among them), and
 its package alone about 84 MB on Ubuntu 24.04, where it carries every color variant (the desktops use
@@ -1773,7 +1779,7 @@ sudo apt install --no-install-recommends orchis-gtk-theme librsvg2-common
 ```
 
 On Debian 13 and Ubuntu 25.04 or newer, also install the dock's plugin, so an app's open windows show on
-its own icon in the dock (`--system --desktop` installs it where apt has it; Debian 12 and Ubuntu 22.04
+its own icon in the dock (the installer installs it where apt has it; Debian 12 and Ubuntu 22.04
 and 24.04 don't have it, and there each open window gets a button of its own after the icons):
 
 ```sh
@@ -1782,7 +1788,7 @@ sudo apt install --no-install-recommends xfce4-docklike-plugin
 
 What a person changes on a desktop (its theme, its panel) stays until the runner writes the look again:
 for a new version of the look, once Orchis, the SVG loader or the dock's plugin is installed or removed
-(running the installer again with `--desktop` installs them), when the agent is renamed, or when the
+(running the installer again installs them), when the agent is renamed, or when the
 agent's folder moves (without `--system`, it is renamed with the agent's handle). The runner writes it
 as a desktop starts, and into a desktop that is running once nobody watches it and its agent isn't using
 it: its settings change in place and its dock starts over, so nothing open on it closes. A desktop whose

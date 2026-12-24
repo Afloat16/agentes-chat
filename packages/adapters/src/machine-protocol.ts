@@ -6552,7 +6552,8 @@ export function parseAccess(v: unknown): RunnerAccess | undefined {
       ...(typeof t.devin === "boolean" ? { devin: t.devin } : {}),
       commands: t.commands === true,
       ...(t.browser === true ? { browser: true } : {}),
-      ...(t.desktop === true ? { desktop: true } : {}),
+      // Kept off too: absent means never chosen, which the runner turns on once its desktops run.
+      ...(typeof t.desktop === "boolean" ? { desktop: t.desktop } : {}),
       ...(t.terminal === true ? { terminal: true } : {}),
     },
   };

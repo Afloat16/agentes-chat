@@ -18661,6 +18661,7 @@
       "desktop_unavailable": "De schermen van de agents kunnen niet op deze computer draaien.",
       "desktop_linux": "De schermen van de agents draaien alleen op Linux-computers.",
       "desktop_install": "Installeer op deze computer de schermen van de agents:",
+      "desktop_installing": "agentes.chat installeert de schermen van de agents op deze computer. Dat duurt een paar minuten.",
       "not_as_root": "De schermen en terminals van de agents draaien nooit als root. Start agentes.chat als gewone gebruiker.",
       "runner_bun_old": "Hiervoor is agentes.chat op Bun 1.3.5 of nieuwer nodig. Werk agentes.chat op deze computer bij.",
       "terminal_unsupported": "Terminals werken alleen op Linux- en Mac-computers."
@@ -23656,6 +23657,7 @@
       "ready": "Klaar",
       "off": "Uit",
       "unavailable": "Moet nog ingesteld worden",
+      "installing": "Bezig met installeren",
       "offHelp": "Zet de schermen en opdrachten op deze computer aan:",
       "offOne": "Deze computer heeft het scherm en de commando's aan nodig.",
       "agent": "{{name}} kan nog geen apps op zijn scherm gebruiken op {{computer}}.",
