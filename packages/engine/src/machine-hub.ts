@@ -2051,7 +2051,12 @@ export function createMachineHub(deps: MachineHubDeps) {
       if (secret || SCREEN_PICTURE_OPS.has(request.op)) {
         await db
           .update(machineRpc)
-          .set({ reply: null, ...(secret ? { request: { op: request.op } } : {}) })
+          .set({
+            reply: null,
+            // Given up on while it still runs there: ended here, so its late reply is not written (`serveClaimed`).
+            status: sql`case when ${machineRpc.status} in ('pending', 'running') then 'failed' else ${machineRpc.status} end`,
+            ...(secret ? { request: { op: request.op } } : {}),
+          })
           .where(eq(machineRpc.id, rpc.id))
           .catch(() => undefined);
       }
@@ -2159,7 +2164,8 @@ export function createMachineHub(deps: MachineHubDeps) {
         reply = { ok: false, error: { code, message: error instanceof Error ? error.message : String(error) } };
       }
     }
-    // The only record of a turn that may have run for an hour.
+    // The only record of a turn that may have run for an hour. A row its caller ended takes none: nobody reads it, and
+    // what a call said or a screen showed would stay there.
     await untilWritten(() =>
       db
         .update(machineRpc)
@@ -2168,7 +2174,7 @@ export function createMachineHub(deps: MachineHubDeps) {
           reply: reply as unknown as Record<string, unknown>,
           repliedAt: new Date(),
         })
-        .where(eq(machineRpc.id, rpcId)),
+        .where(and(eq(machineRpc.id, rpcId), eq(machineRpc.status, "running"))),
     );
     await pubsub.publish(machineRpcReplyTopic(rpcId), { type: "machine.rpc.reply", rpcId }).catch(() => undefined);
   }

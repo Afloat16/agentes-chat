@@ -76,7 +76,7 @@ import {
   grantScopes,
   PERSONAL_AGENT_SCOPES,
 } from "./tools/scopes";
-import { orgDefaultAgentBudget, resyncBudgetCounter } from "./usage";
+import { ensureBudgetCounter, orgDefaultAgentBudget } from "./usage";
 import { resumeBudgetWaits, wakeAgentsBrainWaits } from "./usage-pause";
 import { workspaceApprovalsLevel } from "./workspace-approvals";
 import { isPersonalWorkspace } from "./workspace-mode";
@@ -533,7 +533,7 @@ export async function createAgent(
       }
       // Every agent has a budget (its own or the org's default): the month's counter exists
       // from the start, so the first call reserves in one statement.
-      await resyncBudgetCounter(tx, orgId, made.id);
+      await ensureBudgetCounter(tx, orgId, made.id);
       await recordOperatorEvent(tx, { type: "agent.created", orgId, userId: actorId, data: { agentId: made.id } });
       // A model or key the creator picked is their latest choice; "Automático" with the default key is no choice.
       if (options.remember && (!isAutoModel(made.model) || made.credentialId)) {
@@ -847,7 +847,7 @@ export async function updateAgent(
     await releaseUnasked({ db, pubsub: options.pubsub }, actorId, orgId, { agentIds: [agentId] });
   }
   if (input.monthlyBudgetNanoUsd !== undefined) {
-    await resyncBudgetCounter(db, orgId, agentId);
+    await ensureBudgetCounter(db, orgId, agentId);
     // Its runs that wait for the budget look again now: one that still doesn't fit parks again quietly.
     await resumeBudgetWaits(db, orgId, agentId);
     await resolveBudgetPaused({ db, pubsub: options.pubsub }, orgId, [agentId]);

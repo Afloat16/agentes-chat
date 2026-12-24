@@ -613,6 +613,26 @@ test("a call for the workspace's own keys only never falls back to the platform'
   expect(await f.gateway.hasModelCredential(agent)).toBe(true);
 });
 
+test("a new budget keeps what a call's answers for nobody spent, and leaves the calls' own model out", async () => {
+  f = await setup();
+  const counted = async () => (await f.db.select().from(schema.agentBudgetPeriods)).map((r) => r.spentNanoUsd);
+  // The right hand's: on the workspace's key, on no person's month.
+  const said = await call(f, [], 100, { kind: "voice", ownKeyOnly: true, personId: null });
+  await f.gateway.complete({
+    orgId: f.org.id,
+    agentId: f.agent.id,
+    kind: "voice",
+    model: f.agent.model,
+    system: "You talk in a call.",
+    messages: [{ role: "user", content: "hello" }],
+    maxTokens: 100,
+  });
+  expect(said.costNanoUsd).toBeGreaterThan(0);
+  expect(await counted()).toEqual([said.costNanoUsd]);
+  await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { monthlyBudgetNanoUsd: 20_000_000_000 });
+  expect(await counted()).toEqual([said.costNanoUsd]);
+});
+
 test("a key saved under another AGENTES_SECRET fails the run at once, saying to paste it again", async () => {
   f = await setup();
   await rotateCredential(f.db, createLocalKeyWrapper("another-install-secret"), f.owner.id, f.org.id, f.credential.id, {
