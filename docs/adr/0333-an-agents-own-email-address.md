@@ -63,6 +63,17 @@ address is on for every agent.
     of the workspace's sending, never of its receiving, when too large a share of its email bounces or is marked as
     spam. All the workspaces of a server share one team at the provider, and one of them must not stop the email of the
     others.
+15. **A workspace may bring its own domain, and DNS says whose it is.** Asking for one gives no right to it and keeps
+    nobody out. It becomes the workspace's when its DNS has every record the provider asks for and its email goes to
+    the provider and nowhere else, not even in a tie. Once a second workspace has ever asked for the same name, each
+    one also has to publish a code only it was shown (`TXT _agentes.<domain>`): the other records are the same for all
+    of them, and may be left over from one that gave up. The decision is one transaction, with the name locked. One
+    that another workspace has is refused without saying whose it is, and a domain the provider has that no row of ours
+    asked for is never taken over or deleted. On its own domain names are the workspace's, so `mail_names` doesn't
+    count there: an agent made again gets its address back, once the old inbox is gone.
+16. **An agent has one address it writes from and may have others that receive.** Moving to another domain makes a new
+    inbox first and writes from it only then. Conversations go on from the address they began at. The switch and who may
+    write hold for all of them.
 
 ## Consequences
 
@@ -80,8 +91,16 @@ address is on for every agent.
 - An email MillionSend released from its quarantine, or one with a virus, follows its rules there: the operator of that
   MillionSend decides, and there is no button for it here.
 
+- Migration 0527 adds `agent_mail_domains` and `agent_addresses.domain_id`. While an own domain's records are gone,
+  emails from it wait and it goes on receiving. Removing it deletes its inboxes at the provider: their conversations
+  stay readable on the agent's other address, and nobody can go on with them. After 30 days without its records the
+  server removes it the same way: whoever has the name by then may be somebody else, whom the one here would keep out.
+
 ## Alternatives considered
 
+- **The first to ask for a domain gets it**: anyone could keep a company from its own name, or wait for its records to
+  be there and be the one they verify.
+- **More than one own domain per workspace**: every screen that shows an address would need a second choice.
 - **A provider of ADR 0038's mailboxes**: item 2. Every place that reads mailboxes would need to leave these out, and
   one forgotten would show or share an agent's email.
 - **One inbox for the whole domain, sorted here**: one leaked or misfiled email crosses workspaces, and the provider

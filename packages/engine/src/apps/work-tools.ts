@@ -1,6 +1,7 @@
 import { LOCATION_MAX } from "@agenteschat/ui/meeting-link";
 import { z } from "zod";
 import { listAudit } from "../agent-audit";
+import { getOwnDomain } from "../agent-mail/domains";
 import { getArtifact, listArtifacts, listArtifactVersions, listDeletedArtifacts } from "../artifacts";
 import {
   type CalendarDeps,
@@ -93,6 +94,7 @@ const READS = [
   "computers",
   "devices",
   "sandbox",
+  "email_domain",
 ] as const;
 
 const WORK = [
@@ -386,6 +388,8 @@ export function registerWorkTools(deps: AppsToolDeps, p: AppPrincipal, tool: Reg
         case "sandbox":
           await requirePermission(deps.db, p.userId, p.orgId, "read");
           return one(await getSandboxSettings(deps.db, p.orgId));
+        case "email_domain":
+          return one(await getOwnDomain(deps.db, p.userId, p.orgId));
       }
     },
   );

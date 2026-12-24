@@ -3472,6 +3472,10 @@
       "workspace_accent_default": "将工作区的强调色恢复为默认",
       "usage_limits": "更改成员每月的 AI 支出上限",
       "sandbox_settings": "更改工作区的代码沙盒",
+      "set_email_domain_add": "为智能体的电子邮件申请域名 <b>{{name}}</b>",
+      "set_email_domain_use": "将智能体的电子邮件地址放到 <b>{{name}}</b>",
+      "set_email_domain_stop": "将智能体的电子邮件地址从 <b>{{name}}</b> 移除",
+      "set_email_domain_remove": "移除域名 <b>{{name}}</b> 并永久删除其收件箱",
       "computer_rename": "重命名电脑 <b>{{name}}</b>",
       "computer_pause": "暂停电脑 <b>{{name}}</b>",
       "computer_resume": "恢复电脑 <b>{{name}}</b>",
@@ -4483,6 +4487,10 @@
       "changed_workspace_accent_default": "工作区的强调色已恢复为默认",
       "changed_usage_limits": "更改了成员每月的 AI 支出上限",
       "changed_sandbox_settings": "更改了工作区的代码沙盒",
+      "changed_set_email_domain_add": "已为智能体的电子邮件添加域名 <b>{{name}}</b>",
+      "changed_set_email_domain_use": "已将智能体的电子邮件地址放到 <b>{{name}}</b>",
+      "changed_set_email_domain_stop": "已将智能体的电子邮件地址从 <b>{{name}}</b> 移除",
+      "changed_set_email_domain_remove": "已移除域名 <b>{{name}}</b> 及其收件箱",
       "changed_computer_rename": "重命名了电脑 <b>{{name}}</b>",
       "changed_computer_pause": "暂停了电脑 <b>{{name}}</b>",
       "changed_computer_resume": "恢复了电脑 <b>{{name}}</b>",
@@ -17438,6 +17446,14 @@
       "card": "这张卡片无法按现状应用。请让代理重新发一张。",
       "conflict": "现在无法这样做。请刷新后重试。",
       "computer": "电脑现在无法完成这项操作。请确认电脑已开机后重试。"
+    },
+    "emailDomain": {
+      "invalid": "请输入你自己的域名，例如 example.com。",
+      "taken": "此域名不能在这里使用。",
+      "hasEmail": "此域名的邮件已经发往别处。请改用 {{suggestion}}。",
+      "exists": "此工作区已有域名 {{domain}}。请先移除它。",
+      "notReady": "域名的记录还没有全部就位。",
+      "limit": "今天新增的域名已经够多了。请明天再试。"
     },
     "codeSession": {
       "noComputer": "这个智能体还没有电脑。在它的设置里给它配一台，就能和它一起写代码。",

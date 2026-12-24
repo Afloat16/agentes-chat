@@ -229,6 +229,7 @@ describe("loadConfig", () => {
       webhookSecret: "test-secret-not-real",
       domain: "agents.example.com",
       onlyOrgs: null,
+      ownDomainOrgs: [],
     });
     expect(redactConfig(on).AGENT_MAIL_API_KEY).toBe("********");
     expect(redactConfig(on).AGENT_MAIL_WEBHOOK_SECRET).toBe("********");
@@ -244,6 +245,10 @@ describe("loadConfig", () => {
     const some = loadConfig({ ...valid, ...mail, AGENT_MAIL_ONLY_ORGS: ` ${one.toUpperCase()}, ${two} ` });
     expect(agentMailOf(some)?.onlyOrgs).toEqual([one, two]);
     expect(() => loadConfig({ ...valid, ...mail, AGENT_MAIL_ONLY_ORGS: "acme" })).toThrow(/AGENT_MAIL_ONLY_ORGS/);
+    const own = (list: string) => loadConfig({ ...valid, ...mail, AGENT_MAIL_OWN_DOMAIN_ORGS: list });
+    expect(agentMailOf(own(` ${one.toUpperCase()}, ${two} `))?.ownDomainOrgs).toEqual([one, two]);
+    expect(agentMailOf(own("*"))?.ownDomainOrgs).toBeNull();
+    expect(() => own("acme")).toThrow(/AGENT_MAIL_OWN_DOMAIN_ORGS/);
     // Alone it turns nothing on, and it is no half of a set.
     expect(agentMailOf(loadConfig({ ...valid, AGENT_MAIL_ONLY_ORGS: one }))).toBeNull();
   });

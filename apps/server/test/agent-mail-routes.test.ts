@@ -91,6 +91,7 @@ describe("routes", () => {
       domain: "agents.example.com",
       suffix: "@acme.agents.example.com",
       newAgents: true,
+      ownDomain: false,
     });
 
     const settings = `/agents/${agentId}/email/settings`;

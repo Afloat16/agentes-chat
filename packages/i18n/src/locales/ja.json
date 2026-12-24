@@ -3473,6 +3473,10 @@
       "workspace_accent_default": "ワークスペースのアクセントカラーを既定に戻す",
       "usage_limits": "メンバーの毎月の AI 支出上限を変更",
       "sandbox_settings": "ワークスペースのコードサンドボックスを変更",
+      "set_email_domain_add": "エージェントのメール用にドメイン <b>{{name}}</b> を申請",
+      "set_email_domain_use": "エージェントのメールアドレスを <b>{{name}}</b> に移す",
+      "set_email_domain_stop": "エージェントのメールアドレスを <b>{{name}}</b> から外す",
+      "set_email_domain_remove": "ドメイン <b>{{name}}</b> を削除し、その受信トレイを完全に消去",
       "computer_rename": "コンピューター<b>{{name}}</b>の名前を変更",
       "computer_pause": "コンピューター<b>{{name}}</b>を一時停止",
       "computer_resume": "コンピューター<b>{{name}}</b>を再開",
@@ -4484,6 +4488,10 @@
       "changed_workspace_accent_default": "ワークスペースのアクセントカラーを既定に戻しました",
       "changed_usage_limits": "メンバーの毎月の AI 支出上限を変更しました",
       "changed_sandbox_settings": "ワークスペースのコードサンドボックスを変更しました",
+      "changed_set_email_domain_add": "エージェントのメール用にドメイン <b>{{name}}</b> を追加しました",
+      "changed_set_email_domain_use": "エージェントのメールアドレスを <b>{{name}}</b> に移しました",
+      "changed_set_email_domain_stop": "エージェントのメールアドレスを <b>{{name}}</b> から外しました",
+      "changed_set_email_domain_remove": "ドメイン <b>{{name}}</b> とその受信トレイを削除しました",
       "changed_computer_rename": "コンピューター<b>{{name}}</b>の名前を変更しました",
       "changed_computer_pause": "コンピューター<b>{{name}}</b>を一時停止しました",
       "changed_computer_resume": "コンピューター<b>{{name}}</b>を再開しました",
@@ -17370,6 +17378,14 @@
       "card": "このカードはこのままでは適用できません。エージェントに新しいカードを依頼してください。",
       "conflict": "今はできません。更新して、もう一度お試しください。",
       "computer": "コンピューターが今はこれを実行できませんでした。電源が入っているか確認して、もう一度お試しください。"
+    },
+    "emailDomain": {
+      "invalid": "example.com のように、お持ちのドメインを入力してください。",
+      "taken": "このドメインはここでは使えません。",
+      "hasEmail": "このドメインのメールはすでに別の場所に届いています。代わりに {{suggestion}} を使ってください。",
+      "exists": "このワークスペースにはすでにドメイン {{domain}} があります。先に削除してください。",
+      "notReady": "ドメインのレコードがまだそろっていません。",
+      "limit": "今日追加できる新しいドメインはここまでです。明日もう一度お試しください。"
     },
     "codeSession": {
       "noComputer": "このエージェントにはまだコンピューターがありません。一緒にコードを書くには、エージェントの設定でコンピューターを割り当ててください。",

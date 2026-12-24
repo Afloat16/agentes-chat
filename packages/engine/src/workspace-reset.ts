@@ -15,6 +15,7 @@ import {
 } from "@agenteschat/db";
 import { type AgentDeletionDeps, eraseAgent } from "./agent-deletion";
 import { releaseAddresses } from "./agent-mail/addresses";
+import { releaseOwnDomain } from "./agent-mail/domains";
 import { recordAudit } from "./audit";
 import { invalidateOrg } from "./cache";
 import { ForbiddenError } from "./errors";
@@ -156,6 +157,7 @@ export const RESET_ERASES = [
   "agent_consultations",
   "agent_groups",
   "agent_learning_days",
+  "agent_mail_domains",
   "agent_mail_items",
   "agent_mail_threads",
   "agent_notebook_versions",
@@ -435,6 +437,7 @@ export async function resetWorkspace(
       );
     // Of an agent made while the ones above went: theirs were released as they were erased.
     await releaseAddresses(tx, eq(schema.agentAddresses.orgId, orgId));
+    await releaseOwnDomain(tx, orgId);
     // ponytail: one transaction for every table but the bulk of messages and runs; batch others if a reset outlives
     // the job's lease.
     for (const table of RESET_ERASES) {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { ACCOUNTS_PROTOCOL, createFakeMillionSend } from "@agenteschat/adapters";
-import { and, countQueries, eq, schema, sql } from "@agenteschat/db";
+import { and, countQueries, eq, gt, schema, sql } from "@agenteschat/db";
 import {
   type Agent,
   addressForNewAgent,
@@ -35,7 +35,7 @@ afterEach(async () => {
   await f?.close();
 });
 
-const { agentAddresses, agentMailItems, agentMailThreads, agentRuns, approvals, auditLog } = schema;
+const { agentAddresses, agentMailItems, agentMailThreads, agentRuns, approvals, auditLog, outbox } = schema;
 type Item = Partial<typeof agentMailItems.$inferInsert> & Pick<typeof agentMailItems.$inferInsert, "direction">;
 
 async function world(options?: Parameters<typeof setup>[0]) {
@@ -204,6 +204,15 @@ describe("an agent's email", () => {
     expect(await found("old order")).toEqual(["Old order"]);
   });
 
+  test("a word that is only in an email held back finds nothing", async () => {
+    await world();
+    await thread(f.agent, "Prize", [{ direction: "in", state: "held", reason: "spam", text: "The purple kettle" }]);
+    const found = async (q: string) =>
+      (await listAgentEmail(f.db, f.owner.id, f.org.id, f.agent.id, { q })).threads.map((t) => t.subject);
+    expect(await found("purple")).toEqual([]);
+    expect(await found("prize")).toEqual(["Prize"]);
+  });
+
   test("the right hand on a plan that serves only its owner says why it answers nobody outside", async () => {
     await world({ rightHand: true });
     const [lodi] = await f.db
@@ -363,6 +372,16 @@ describe("its settings", () => {
     expect(saved.address).toEndWith("@acme.agents.example.com");
   });
 
+  test("who may write, with no address yet and none to be had, fails and says nothing changed", async () => {
+    await world();
+    const ada = await make("Ada");
+    await f.db.delete(agentAddresses).where(eq(agentAddresses.agentId, ada.id));
+    await f.db.execute(sql`alter table mail_names rename to mail_names_away`);
+    await expect(updateAgentEmail(f.db, f.owner.id, f.org.id, ada.id, { writers: "team" })).rejects.toThrow();
+    const audited = await f.db.select().from(auditLog).where(eq(auditLog.action, "agent.email_changed"));
+    expect(audited).toEqual([]);
+  });
+
   test("an entry that is neither an address nor a domain saves nothing", async () => {
     await world();
     await expect(
@@ -445,6 +464,28 @@ describe("its settings", () => {
     expect(more.off.result.changed).toHaveLength(13);
     expect(more.on.result.changed).toHaveLength(13);
     expect([more.off.queries, more.on.queries]).toEqual([few.off.queries, few.on.queries]);
+  });
+
+  test("many turned on at once ask for their inboxes a hundred at a time, and the sweep waits for them", async () => {
+    await world();
+    await updateWorkspaceEmail(f.db, f.owner.id, f.org.id, { newAgents: false });
+    const base = await make("Ada", { email: false });
+    // One turned off, whose inbox was never made, and the rest with no address at all.
+    await f.db.execute(sql`insert into agents (id, org_id, name, handle, model)
+      select gen_random_uuid(), ${f.org.id}, 'Agent ' || n, 'agent' || n, ${base.model} from generate_series(1, 101) n`);
+    await f.db.delete(outbox);
+    const start = Date.now();
+    await updateWorkspaceEmail(f.db, f.owner.id, f.org.id, { agentIds: "all", enabled: true });
+    const jobs = await f.db.select().from(outbox).where(eq(outbox.kind, "agent_mail.provision"));
+    const late = jobs.filter((job) => job.nextAttemptAt.getTime() > start + 11 * 60_000);
+    expect(jobs.length - late.length).toBe(100);
+    expect(late.length).toBeGreaterThan(0);
+    // The late ones have a job still: none is taken for stuck in the quarter of an hour after it is due.
+    const waiting = await f.db
+      .select()
+      .from(agentAddresses)
+      .where(gt(agentAddresses.updatedAt, new Date(start + 11 * 60_000)));
+    expect(waiting).toHaveLength(late.length);
   });
 
   test("turned on together, an inbox that was never made or failed is asked for again", async () => {

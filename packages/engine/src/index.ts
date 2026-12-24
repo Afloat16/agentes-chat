@@ -9,6 +9,7 @@ export * from "./agent-groups";
 export * from "./agent-handover";
 export * from "./agent-import";
 export * from "./agent-mail/addresses";
+export * from "./agent-mail/domains";
 export * from "./agent-mail/erase";
 export * from "./agent-mail/jobs";
 export * from "./agent-mail/names";

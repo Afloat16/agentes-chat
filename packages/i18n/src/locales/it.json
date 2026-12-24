@@ -3760,6 +3760,10 @@
       "workspace_accent_default": "Riporta il colore di accento dello spazio di lavoro a quello predefinito",
       "usage_limits": "Cambia i limiti mensili di spesa IA delle persone",
       "sandbox_settings": "Modifica la sandbox di codice dello spazio di lavoro",
+      "set_email_domain_add": "Richiedi il dominio <b>{{name}}</b> per le email degli agenti",
+      "set_email_domain_use": "Metti gli indirizzi email degli agenti su <b>{{name}}</b>",
+      "set_email_domain_stop": "Togli gli indirizzi email degli agenti da <b>{{name}}</b>",
+      "set_email_domain_remove": "Rimuovi il dominio <b>{{name}}</b> ed elimina per sempre le sue caselle",
       "computer_rename": "Rinomina il computer <b>{{name}}</b>",
       "computer_pause": "Metti in pausa il computer <b>{{name}}</b>",
       "computer_resume": "Riprendi il computer <b>{{name}}</b>",
@@ -4843,6 +4847,10 @@
       "changed_workspace_accent_default": "Lo spazio di lavoro ha di nuovo il colore di accento predefinito",
       "changed_usage_limits": "Ho cambiato i limiti mensili di spesa IA delle persone",
       "changed_sandbox_settings": "Ho modificato la sandbox di codice dello spazio di lavoro",
+      "changed_set_email_domain_add": "Ho aggiunto il dominio <b>{{name}}</b> per le email degli agenti",
+      "changed_set_email_domain_use": "Ho messo gli indirizzi email degli agenti su <b>{{name}}</b>",
+      "changed_set_email_domain_stop": "Ho tolto gli indirizzi email degli agenti da <b>{{name}}</b>",
+      "changed_set_email_domain_remove": "Ho rimosso il dominio <b>{{name}}</b> e le sue caselle",
       "changed_computer_rename": "Ho rinominato il computer <b>{{name}}</b>",
       "changed_computer_pause": "Ho messo in pausa il computer <b>{{name}}</b>",
       "changed_computer_resume": "Ho ripreso il computer <b>{{name}}</b>",
@@ -18655,6 +18663,14 @@
       "card": "Questa scheda non può essere applicata così com'è. Chiedine una nuova all'agente.",
       "conflict": "Ora non si può fare. Aggiorna e riprova.",
       "computer": "Il computer ora non è riuscito a farlo. Controlla che sia acceso e riprova."
+    },
+    "emailDomain": {
+      "invalid": "Scrivi un tuo dominio, come example.com.",
+      "taken": "Questo dominio non si può usare qui.",
+      "hasEmail": "Le email di questo dominio arrivano già altrove. Usa {{suggestion}}.",
+      "exists": "Questo spazio di lavoro ha già il dominio {{domain}}. Rimuovilo prima.",
+      "notReady": "Mancano ancora dei record del dominio.",
+      "limit": "Per oggi bastano i nuovi domini. Riprova domani."
     },
     "codeSession": {
       "noComputer": "Questo agente non ha ancora un computer. Dagliene uno nelle sue impostazioni per programmare con lui.",

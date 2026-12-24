@@ -113,6 +113,83 @@ describe("inboxes", () => {
   });
 });
 
+describe("domains", () => {
+  const NAME = "example.org";
+
+  test("one goes where the server's own is, untracked, with the records its DNS needs", async () => {
+    const ms = createFakeMillionSend();
+    const added = await ms.mail.addDomain(NAME);
+    expect(ms.calls.at(-1)?.body).toEqual({
+      name: NAME,
+      region: "us-east-1",
+      open_tracking: false,
+      click_tracking: false,
+    });
+    expect(added).toMatchObject({ verified: false, receiving: false });
+    expect(added.records.map((r) => [r.purpose, r.type, r.name, r.priority, r.found])).toEqual([
+      ["sign", "TXT", "ms1._domainkey.example.org", null, false],
+      ["return", "MX", "send.example.org", 10, false],
+      ["return", "TXT", "send.example.org", null, false],
+      ["policy", "TXT", "_dmarc.example.org", null, false],
+    ]);
+    // Without the quotes a zone file puts around them.
+    expect(added.records[0]?.value).toMatch(/^v=DKIM1; .*[^"]$/);
+    expect(await ms.mail.findDomain(NAME)).toBe(added.id);
+    expect(await ms.mail.receivingMx()).toEqual({ host: ms.mxHost, priority: 10 });
+    // The server's own domain is asked about once.
+    expect(ms.calls.filter((c) => /^\/domains\/[^/]+$/.test(c.path))).toHaveLength(1);
+  });
+
+  test("verified from DNS, then receiving; its inboxes go with it", async () => {
+    const ms = createFakeMillionSend();
+    const { id, records } = await ms.mail.addDomain(NAME);
+    const inbox = () => ms.mail.createInbox({ address: `ada@${NAME}`, fromNames: ["Ada"] });
+    await expect(ms.mail.receiveOn(id)).rejects.toMatchObject({ retryable: false, code: "validation_error" });
+    await expect(inbox()).rejects.toMatchObject({ code: "validation_error" });
+    ms.publish(records.filter((r) => r.purpose !== "policy"));
+    expect(await ms.mail.verifyDomain(id)).toMatchObject({ verified: true, receiving: false });
+    await ms.mail.receiveOn(id);
+    const now = await ms.mail.verifyDomain(id);
+    expect(now?.receiving).toBe(true);
+    expect(now?.records.filter((r) => !r.found).map((r) => r.purpose)).toEqual(["policy", "receive"]);
+    await inbox();
+    // Its records gone, then given up.
+    const txt = new Map(ms.dns.txt);
+    ms.dns.txt.clear();
+    expect(await ms.mail.verifyDomain(id)).toMatchObject({ verified: false, failed: false, receiving: true });
+    for (const [name, value] of txt) ms.dns.txt.set(name, value);
+    Object.assign(ms.domains.get(id) ?? {}, { failed: true });
+    expect(await ms.mail.verifyDomain(id)).toMatchObject({ verified: false, failed: true });
+    await ms.mail.removeDomain(id);
+    expect([ms.inboxes.size, await ms.mail.findDomain(NAME)]).toEqual([0, null]);
+    await ms.mail.removeDomain(id);
+    expect(await ms.mail.verifyDomain(id)).toBeNull();
+  });
+
+  test("one that exists there, in this team or another, is said to exist and nothing else", async () => {
+    const ms = createFakeMillionSend();
+    await ms.mail.addDomain(NAME);
+    ms.elsewhere.add("example.edu");
+    for (const name of [NAME, "example.edu"])
+      await expect(ms.mail.addDomain(name)).rejects.toMatchObject({ code: "domain_exists", retryable: false });
+    expect(await ms.mail.findDomain("example.edu")).toBeNull();
+  });
+
+  test("found among more than a page of them", async () => {
+    const ms = createFakeMillionSend();
+    for (let n = 0; n < 120; n++) await ms.mail.addDomain(`d${n}.example.org`);
+    expect(await ms.mail.findDomain("d119.example.org")).toBeTruthy();
+    expect(ms.calls.filter((c) => c.path.startsWith("/domains?")).length).toBeGreaterThan(1);
+  });
+
+  test("a server's own domain that can't be read is asked about again", async () => {
+    const ms = createFakeMillionSend();
+    ms.next("GET /domains", "unreachable");
+    await expect(ms.mail.receivingMx()).rejects.toMatchObject({ retryable: true });
+    expect((await ms.mail.receivingMx()).host).toBe(ms.mxHost);
+  });
+});
+
 describe("receiving", () => {
   test("an email as this inbox got it, its sender's name decoded", async () => {
     const { ms, mail, inboxId } = await setup();

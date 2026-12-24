@@ -3618,6 +3618,10 @@
       "workspace_accent_default": "Accentkleur van de werkruimte terugzetten naar de standaard",
       "usage_limits": "Maandelijkse AI-uitgavenlimieten van mensen wijzigen",
       "sandbox_settings": "Code-sandbox van de werkruimte wijzigen",
+      "set_email_domain_add": "Het domein <b>{{name}}</b> aanvragen voor de e-mail van de agents",
+      "set_email_domain_use": "De e-mailadressen van de agents op <b>{{name}}</b> zetten",
+      "set_email_domain_stop": "De e-mailadressen van de agents van <b>{{name}}</b> af halen",
+      "set_email_domain_remove": "Het domein <b>{{name}}</b> verwijderen en de inboxen ervan voorgoed wissen",
       "computer_rename": "Computer <b>{{name}}</b> hernoemen",
       "computer_pause": "Computer <b>{{name}}</b> pauzeren",
       "computer_resume": "Computer <b>{{name}}</b> hervatten",
@@ -4673,6 +4677,10 @@
       "changed_workspace_accent_default": "Accentkleur van de werkruimte teruggezet naar de standaard",
       "changed_usage_limits": "Maandelijkse AI-uitgavenlimieten van mensen gewijzigd",
       "changed_sandbox_settings": "Code-sandbox van de werkruimte gewijzigd",
+      "changed_set_email_domain_add": "Domein <b>{{name}}</b> toegevoegd voor de e-mail van de agents",
+      "changed_set_email_domain_use": "E-mailadressen van de agents op <b>{{name}}</b> gezet",
+      "changed_set_email_domain_stop": "E-mailadressen van de agents van <b>{{name}}</b> af gehaald",
+      "changed_set_email_domain_remove": "Domein <b>{{name}}</b> en de inboxen ervan verwijderd",
       "changed_computer_rename": "Computer <b>{{name}}</b> hernoemd",
       "changed_computer_pause": "Computer <b>{{name}}</b> gepauzeerd",
       "changed_computer_resume": "Computer <b>{{name}}</b> hervat",
@@ -18096,6 +18104,14 @@
       "card": "Deze kaart kan zo niet worden toegepast. Vraag de agent om een nieuwe.",
       "conflict": "Dat kan nu niet. Vernieuw en probeer het opnieuw.",
       "computer": "De computer kon dit nu niet doen. Controleer of hij aanstaat en probeer het opnieuw."
+    },
+    "emailDomain": {
+      "invalid": "Typ een domein van jezelf, zoals example.com.",
+      "taken": "Dit domein kan hier niet worden gebruikt.",
+      "hasEmail": "E-mail voor dit domein gaat al ergens anders heen. Gebruik {{suggestion}}.",
+      "exists": "Deze werkruimte heeft al het domein {{domain}}. Verwijder dat eerst.",
+      "notReady": "De records van het domein zijn er nog niet allemaal.",
+      "limit": "Dat zijn genoeg nieuwe domeinen voor vandaag. Probeer het morgen opnieuw."
     },
     "codeSession": {
       "noComputer": "Deze agent heeft nog geen computer. Geef er een in de instellingen van de agent om ermee te programmeren.",

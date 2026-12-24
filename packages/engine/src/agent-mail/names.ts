@@ -73,19 +73,30 @@ const FROM_NAME_MAX = 78;
 const LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
 const sixRandom = () => Array.from({ length: 6 }, () => LETTERS[randomInt(LETTERS.length)]).join("");
 
+/** Keeps `key` for good; false: it was there already. */
+export async function rememberName(tx: Executor, key: string): Promise<boolean> {
+  const [kept] = await tx
+    .insert(mailNames)
+    .values({ nameHash: sha256(key) })
+    .onConflictDoNothing()
+    .returning({ hash: mailNames.nameHash });
+  return Boolean(kept);
+}
+
+/** The names tried for one wanted, by number: `base`, `base-2` to `base-9`, then `base-` and six random characters. */
+export const nthName = (base: string, n: number) => (n === 1 ? base : `${base}-${n <= 9 ? n : sixRandom()}`);
+
+/** What stands before the `@` for an agent called `handle`, unless another agent has it (`nthName`). */
+export const localPart = (handle: string) => (RESERVED_LOCAL_PARTS.has(handle) ? `${handle}-agent` : handle);
+
 /**
- * Takes the first free name, for good: `base`, `base-2` to `base-9`, then `base-` and six random characters. `keyOf`:
- * what its hash is of. A name asked for by two transactions at once goes to the first that commits.
+ * Takes the first free name (`nthName`), for good. `keyOf`: what its hash is of. A name asked for by two transactions
+ * at once goes to the first that commits.
  */
 async function reserve(tx: Executor, base: string, keyOf: (name: string) => string, reserved = false): Promise<string> {
   for (let n = reserved ? 2 : 1; ; n++) {
-    const name = n === 1 ? base : `${base}-${n <= 9 ? n : sixRandom()}`;
-    const [taken] = await tx
-      .insert(mailNames)
-      .values({ nameHash: sha256(keyOf(name)) })
-      .onConflictDoNothing()
-      .returning({ hash: mailNames.nameHash });
-    if (taken) return name;
+    const name = nthName(base, n);
+    if (await rememberName(tx, keyOf(name))) return name;
   }
 }
 
@@ -122,11 +133,7 @@ export async function workspaceMailSlug(tx: Executor, orgId: string): Promise<st
 
 /** A new address for an agent called `handle` on `domain` (the workspace's own part included), never given before. */
 export async function reserveAddress(tx: Executor, handle: string, domain: string): Promise<string> {
-  const local = await reserve(
-    tx,
-    RESERVED_LOCAL_PARTS.has(handle) ? `${handle}-agent` : handle,
-    (name) => `${name}@${domain}`,
-  );
+  const local = await reserve(tx, localPart(handle), (name) => `${name}@${domain}`);
   return `${local}@${domain}`;
 }
 

@@ -200,6 +200,7 @@ import type {
   DriveLinkInspection,
   DriveLinkTarget,
   EmailChange,
+  EmailDomain,
   EndpointCheck,
   EndpointModel,
   EndpointStyle,
@@ -2788,6 +2789,24 @@ export interface ApiClient {
     test(orgId: string, input: { machineId: string | null; url?: string }): Promise<AgentProxyTest>;
     /** Saves the proxy an agent's card offers, then tests it. */
     fromCard(orgId: string, messageId: string): Promise<{ proxy: AgentProxyView; test: AgentProxyTest }>;
+  };
+  /**
+   * The workspace's own domain for its agents' email (ADR 0333), for who may configure it. 404 `agent_mail.off` where
+   * agents have no email; each call answers how the domain is now, null without one.
+   */
+  emailDomain?: {
+    get(orgId: string): Promise<EmailDomain | null>;
+    /**
+     * Also starts an expired one again. 400 `agent_mail.domain_invalid`; 409 `agent_mail.domain_taken`,
+     * `agent_mail.domain_exists`, `agent_mail.domain_has_email` (`params.suggestion`: a name to use instead); 429
+     * `agent_mail.domain_limit`.
+     */
+    add(orgId: string, domain: string): Promise<EmailDomain | null>;
+    /** Looks for its records now. */
+    check(orgId: string): Promise<EmailDomain | null>;
+    /** Puts the agents' addresses on it, or back. 409 `agent_mail.domain_not_ready`. */
+    use(orgId: string, inUse: boolean): Promise<EmailDomain | null>;
+    remove(orgId: string): Promise<EmailDomain | null>;
   };
   /**
    * Browser profiles (ADR 0110): named, shared logins on one computer. Everyone sees the list; creating, choosing

@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { type AgentMail, type AgentMailTrust, type AgentMailVerdict, createAgentMail } from "./agent-mail";
+import type { DomainDns } from "./domain-dns";
 
 interface FakeInbox {
   id: string;
@@ -7,6 +8,19 @@ interface FakeInbox {
   fromName: string | null;
   kind: string;
   safety: Record<string, unknown>;
+}
+
+interface FakeDomain {
+  id: string;
+  name: string;
+  region: string;
+  /** Another at every add. */
+  key: string;
+  verified: boolean;
+  /** MillionSend gave up on it: no look at its DNS verifies it any more. */
+  failed: boolean;
+  receiving: boolean;
+  createdAt: Date;
 }
 
 interface FakeReceived {
@@ -118,7 +132,8 @@ const isFromName = (name: string) =>
  * An in-process MillionSend for tests (no network), with what an agent's inbox meets there: one inbox per address, on
  * the domain or one label under it, a reply held as a draft (202), one unsent reply draft per email (200 with the old
  * text, and a second held reply takes it over), idempotency keys whose hash covers the route and the body (409), and
- * held mail that a full access key reads. `mail` is the real adapter over it.
+ * held mail that a full access key reads. Domains are verified from `dns`, the public DNS as a test publishes it.
+ * `mail` is the real adapter over it.
  */
 export function createFakeMillionSend(options: { domain?: string; baseUrl?: string } = {}) {
   const domain = options.domain ?? "agents.example.com";
@@ -126,6 +141,34 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
   const apiKey = "test-key-not-real";
   const webhookSecret = "test-webhook-secret-not-real";
 
+  const mxHost = "inbound.mail.example.com";
+  const home: FakeDomain = {
+    id: randomUUID(),
+    name: domain,
+    region: "us-east-1",
+    key: "home",
+    verified: true,
+    failed: false,
+    receiving: true,
+    createdAt: new Date(),
+  };
+  const domains = new Map<string, FakeDomain>([[home.id, home]]);
+  /** Domains other teams of MillionSend have. */
+  const elsewhere = new Set<string>();
+  const dns = {
+    mx: new Map<string, { host: string; priority: number }[]>(),
+    txt: new Map<string, string[]>(),
+    /** Names that are zones. */
+    ns: new Set<string>(),
+    /** No lookup gets an answer. */
+    down: false,
+  };
+  const looked = <T>(value: T) => (dns.down ? Promise.reject(new Error("queryMx ETIMEOUT")) : Promise.resolve(value));
+  const resolver: DomainDns = {
+    mx: (name) => looked(dns.mx.get(name) ?? []),
+    txt: (name) => looked(dns.txt.get(name) ?? []),
+    hasNs: (name) => looked(dns.ns.has(name)),
+  };
   const inboxes = new Map<string, FakeInbox>();
   const received = new Map<string, FakeReceived>();
   const drafts = new Map<string, FakeDraft>();
@@ -449,6 +492,79 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
     });
   }
 
+  function wireDomain(d: FakeDomain) {
+    const txt = (record: string, name: string, value: string) => {
+      const live = dns.txt.get(name)?.includes(value) ? "found" : "missing";
+      return { record, type: "TXT", name, value: `"${value}"`, ttl: "Auto", live, status: rowStatus(d, live) };
+    };
+    const mx = (record: string, name: string, value: string) => {
+      const live = dns.mx.get(name)?.some((r) => r.host === value) ? "found" : "missing";
+      return { record, type: "MX", name, value, priority: 10, ttl: "Auto", live, status: rowStatus(d, live) };
+    };
+    return {
+      id: d.id,
+      name: d.name,
+      status: d.failed ? "failed" : d.verified ? "verified" : "pending",
+      created_at: d.createdAt.toISOString(),
+      region: d.region,
+      capabilities: { sending: "enabled", receiving: d.receiving ? "enabled" : "disabled" },
+      records: [
+        txt("DKIM", `ms1._domainkey.${d.name}`, `v=DKIM1; k=rsa; p=${d.key}`),
+        mx("SPF", `send.${d.name}`, "feedback.mail.example.com"),
+        txt("SPF", `send.${d.name}`, "v=spf1 include:mail.example.com ~all"),
+        txt("DMARC", `_dmarc.${d.name}`, "v=DMARC1; p=none;"),
+        ...(d.receiving ? [mx("Receiving", d.name, mxHost)] : []),
+      ],
+    };
+  }
+  const rowStatus = (d: FakeDomain, live: string) =>
+    live === "missing" ? "not_started" : d.verified ? "verified" : "pending";
+
+  function underDomain({ method, body = {} }: Call, d: FakeDomain, verify: boolean): Answer {
+    if (method === "DELETE") {
+      domains.delete(d.id);
+      for (const i of inboxes.values()) if (i.address.endsWith(`@${d.name}`)) inboxes.delete(i.id);
+      return answer(200, { object: "domain", id: d.id, deleted: true });
+    }
+    if (verify) {
+      const waiting = wireDomain(d).records.filter(
+        (r) => (r.record === "DKIM" || r.record === "SPF") && r.live !== "found",
+      );
+      d.verified = waiting.length === 0 && !d.failed;
+    }
+    if (method === "PATCH" && (body.capabilities as { receiving?: string } | undefined)?.receiving === "enabled") {
+      if (!d.verified) return refusal(422, "validation_error", "Receiving needs a verified domain");
+      d.receiving = true;
+    }
+    return answer(200, { object: "domain", ...wireDomain(d) });
+  }
+
+  function addDomain(body: Record<string, unknown>): Answer {
+    const name = String(body.name);
+    if ([...domains.values()].some((d) => d.name === name)) return refusal(409, "conflict", "domain already added");
+    if (elsewhere.has(name)) return refusal(409, "conflict", "domain already registered");
+    const added: FakeDomain = {
+      id: randomUUID(),
+      name,
+      region: String(body.region),
+      key: randomUUID(),
+      verified: false,
+      failed: false,
+      receiving: false,
+      createdAt: new Date(),
+    };
+    domains.set(added.id, added);
+    return answer(200, wireDomain(added));
+  }
+
+  function listDomains(query: URLSearchParams): Answer {
+    const all = [...domains.values()];
+    const from = query.has("after") ? all.findIndex((d) => d.id === query.get("after")) + 1 : 0;
+    const limit = Number(query.get("limit") ?? 20);
+    const data = all.slice(from, from + limit).map((d) => ({ ...wireDomain(d), records: undefined }));
+    return answer(200, { object: "list", has_more: all.length > from + limit, data });
+  }
+
   function createInbox(body: Record<string, unknown>): Answer {
     const address = String(body.email_address).toLowerCase();
     const fromName = body.from_name === undefined ? null : String(body.from_name);
@@ -456,7 +572,8 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
       return refusal(422, "validation_error", "from_name must be a plain name");
     }
     const host = address.slice(address.lastIndexOf("@") + 1);
-    if (host !== domain && host.replace(/^[^.]+\./, "") !== domain) {
+    const own = [...domains.values()].some((d) => d.name === host && d.verified && d.receiving);
+    if (!own && host.replace(/^[^.]+\./, "") !== domain) {
       return refusal(422, "validation_error", "email_address must be on a verified domain of this team");
     }
     if ([...inboxes.values()].some((i) => i.address === address)) {
@@ -478,6 +595,12 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
     const { method, body = {} } = call;
     const path = decodeURIComponent(url.pathname);
     if (path === "/inboxes" && method === "POST") return createInbox(body);
+    if (path === "/domains") return method === "POST" ? addDomain(body) : listDomains(url.searchParams);
+    const [, domainId, verify] = /^\/domains\/([^/]+)(\/verify)?$/.exec(path) ?? [];
+    if (domainId) {
+      const found = domains.get(domainId);
+      return found ? underDomain(call, found, Boolean(verify)) : missing("Domain");
+    }
     const inInbox = /^\/inboxes\/([^/]+)(.*)$/.exec(path);
     if (inInbox) {
       const ref = (inInbox[1] ?? "").toLowerCase();
@@ -558,6 +681,11 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
     webhookSecret,
     state,
     inboxes,
+    domains,
+    elsewhere,
+    dns,
+    resolver,
+    mxHost,
     received,
     drafts,
     sent,
@@ -572,6 +700,14 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
      */
     next(match: string, what: Refusal | "unreachable" | "lost", times = 1) {
       planned.push({ match, answer: what, times });
+    },
+
+    /** Adds records to the public DNS, as a person does where their domain is managed. */
+    publish(records: { type: "TXT" | "MX"; name: string; value: string; priority: number | null }[]) {
+      for (const { type, name, value, priority } of records) {
+        if (type === "TXT") dns.txt.set(name, [...(dns.txt.get(name) ?? []), value]);
+        else dns.mx.set(name, [...(dns.mx.get(name) ?? []), { host: value, priority: priority ?? 10 }]);
+      }
     },
 
     /** An email from outside; the webhooks MillionSend would send for it come back, one per inbox. */

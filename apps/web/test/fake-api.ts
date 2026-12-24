@@ -3345,6 +3345,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       },
     },
     agentEmail: agentEmail.client,
+    emailDomain: agentEmail.domain.client,
     agents: {
       performance: async () => ({
         week: {

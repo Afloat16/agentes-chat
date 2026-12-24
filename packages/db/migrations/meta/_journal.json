@@ -3424,6 +3424,13 @@
       "when": 1798097712116,
       "tag": "0529_new_workspaces_never_ask",
       "breakpoints": true
+    },
+    {
+      "idx": 530,
+      "version": "7",
+      "when": 1798100890944,
+      "tag": "0530_agent_mail_domains",
+      "breakpoints": true
     }
   ]
 }

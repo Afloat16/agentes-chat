@@ -3473,6 +3473,10 @@
       "workspace_accent_default": "Kembalikan warna aksen ruang kerja ke default",
       "usage_limits": "Ubah batas pengeluaran AI bulanan tiap orang",
       "sandbox_settings": "Ubah sandbox kode ruang kerja",
+      "set_email_domain_add": "Minta domain <b>{{name}}</b> untuk email para agen",
+      "set_email_domain_use": "Pindahkan alamat email para agen ke <b>{{name}}</b>",
+      "set_email_domain_stop": "Lepaskan alamat email para agen dari <b>{{name}}</b>",
+      "set_email_domain_remove": "Hapus domain <b>{{name}}</b> dan kotak masuknya selamanya",
       "computer_rename": "Ganti nama komputer <b>{{name}}</b>",
       "computer_pause": "Jeda komputer <b>{{name}}</b>",
       "computer_resume": "Lanjutkan komputer <b>{{name}}</b>",
@@ -4501,6 +4505,10 @@
       "changed_workspace_accent_default": "Warna aksen ruang kerja kembali ke default",
       "changed_usage_limits": "Mengubah batas pengeluaran AI bulanan tiap orang",
       "changed_sandbox_settings": "Mengubah sandbox kode ruang kerja",
+      "changed_set_email_domain_add": "Menambahkan domain <b>{{name}}</b> untuk email para agen",
+      "changed_set_email_domain_use": "Memindahkan alamat email para agen ke <b>{{name}}</b>",
+      "changed_set_email_domain_stop": "Melepaskan alamat email para agen dari <b>{{name}}</b>",
+      "changed_set_email_domain_remove": "Menghapus domain <b>{{name}}</b> dan kotak masuknya",
       "changed_computer_rename": "Mengganti nama komputer <b>{{name}}</b>",
       "changed_computer_pause": "Menjeda komputer <b>{{name}}</b>",
       "changed_computer_resume": "Melanjutkan komputer <b>{{name}}</b>",
@@ -17426,6 +17434,14 @@
       "card": "Kartu ini tidak bisa diterapkan apa adanya. Minta kartu baru ke agen.",
       "conflict": "Itu tidak bisa dilakukan sekarang. Muat ulang dan coba lagi.",
       "computer": "Komputer tidak bisa melakukan ini sekarang. Pastikan komputer menyala dan coba lagi."
+    },
+    "emailDomain": {
+      "invalid": "Ketik domain milikmu, seperti example.com.",
+      "taken": "Domain ini tidak bisa dipakai di sini.",
+      "hasEmail": "Email untuk domain ini sudah masuk ke tempat lain. Pakai {{suggestion}}.",
+      "exists": "Ruang kerja ini sudah punya domain {{domain}}. Hapus dulu.",
+      "notReady": "Catatan domain ini belum lengkap.",
+      "limit": "Sudah cukup domain baru untuk hari ini. Coba lagi besok."
     },
     "codeSession": {
       "noComputer": "Agen ini belum punya komputer. Beri satu lewat pengaturannya untuk menulis kode bersamanya.",

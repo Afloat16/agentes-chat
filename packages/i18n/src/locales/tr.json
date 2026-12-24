@@ -3613,6 +3613,10 @@
       "workspace_accent_default": "Çalışma alanının vurgu rengini varsayılana döndür",
       "usage_limits": "Kişilerin aylık yapay zeka harcama sınırlarını değiştir",
       "sandbox_settings": "Çalışma alanının kod korumalı alanını değiştir",
+      "set_email_domain_add": "Ajanların e-postası için <b>{{name}}</b> alan adını iste",
+      "set_email_domain_use": "Ajanların e-posta adreslerini <b>{{name}}</b> alan adına taşı",
+      "set_email_domain_stop": "Ajanların e-posta adreslerini <b>{{name}}</b> alan adından çıkar",
+      "set_email_domain_remove": "<b>{{name}}</b> alan adını kaldır ve gelen kutularını kalıcı olarak sil",
       "computer_rename": "<b>{{name}}</b> bilgisayarını yeniden adlandır",
       "computer_pause": "<b>{{name}}</b> bilgisayarını duraklat",
       "computer_resume": "<b>{{name}}</b> bilgisayarını sürdür",
@@ -4650,6 +4654,10 @@
       "changed_workspace_accent_default": "Çalışma alanının vurgu rengi yeniden varsayılan",
       "changed_usage_limits": "Kişilerin aylık yapay zeka harcama sınırlarını değiştirdim",
       "changed_sandbox_settings": "Çalışma alanının kod korumalı alanını değiştirdim",
+      "changed_set_email_domain_add": "Ajanların e-postası için <b>{{name}}</b> alan adı eklendi",
+      "changed_set_email_domain_use": "Ajanların e-posta adresleri <b>{{name}}</b> alan adına taşındı",
+      "changed_set_email_domain_stop": "Ajanların e-posta adresleri <b>{{name}}</b> alan adından çıkarıldı",
+      "changed_set_email_domain_remove": "<b>{{name}}</b> alan adı ve gelen kutuları kaldırıldı",
       "changed_computer_rename": "<b>{{name}}</b> bilgisayarını yeniden adlandırdım",
       "changed_computer_pause": "<b>{{name}}</b> bilgisayarını duraklattım",
       "changed_computer_resume": "<b>{{name}}</b> bilgisayarını sürdürdüm",
@@ -17956,6 +17964,14 @@
       "card": "Bu kart bu haliyle uygulanamıyor. Ajandan yeni bir kart isteyin.",
       "conflict": "Bu şu anda yapılamıyor. Yenileyip tekrar deneyin.",
       "computer": "Bilgisayar bunu şu anda yapamadı. Açık olduğunu kontrol edip tekrar deneyin."
+    },
+    "emailDomain": {
+      "invalid": "Kendine ait bir alan adı yaz, örneğin example.com.",
+      "taken": "Bu alan adı burada kullanılamaz.",
+      "hasEmail": "Bu alan adının e-postaları zaten başka bir yere gidiyor. Bunun yerine {{suggestion}} kullan.",
+      "exists": "Bu çalışma alanının zaten bir alan adı var: {{domain}}. Önce onu kaldır.",
+      "notReady": "Alan adının kayıtlarının hepsi henüz yerinde değil.",
+      "limit": "Bugünlük bu kadar yeni alan adı yeter. Yarın yeniden dene."
     },
     "codeSession": {
       "noComputer": "Bu ajanın henüz bir bilgisayarı yok. Onunla kod yazmak için ayarlarından ona bir bilgisayar verin.",

@@ -1273,6 +1273,17 @@ export const envVars = {
     section: "Email for agents",
     example: "7eeb9517-aed7-40d7-ad65-500be42ed147",
   },
+  AGENT_MAIL_OWN_DOMAIN_ORGS: {
+    schema: commaList(
+      (entry) => entry === "*" || z.uuid().safeParse(entry).success,
+      "must be workspace ids separated by commas, or *",
+      (entry) => entry.toLowerCase(),
+    ),
+    description:
+      "Which workspaces may put their agents' addresses on a domain of their own (`ada@example.com`): their ids, separated by commas, or `*` for every one. Unset (default): none. Each such domain is added to the MillionSend team of `AGENT_MAIL_API_KEY`, and counts toward what that team may have.",
+    section: "Email for agents",
+    example: "*",
+  },
   EMAIL_REPLY_TO: {
     schema: z.string().optional(),
     description: "Optional Reply-To address for transactional emails.",

@@ -8964,6 +8964,18 @@
   "rightHand.action.sandbox_settings": {
     "value": "Change the workspace's code sandbox"
   },
+  "rightHand.action.set_email_domain_add": {
+    "value": "Ask for the domain <b>{{name}}</b> for the agents' email"
+  },
+  "rightHand.action.set_email_domain_use": {
+    "value": "Put the agents' email addresses on <b>{{name}}</b>"
+  },
+  "rightHand.action.set_email_domain_stop": {
+    "value": "Take the agents' email addresses off <b>{{name}}</b>"
+  },
+  "rightHand.action.set_email_domain_remove": {
+    "value": "Remove the domain <b>{{name}}</b> and delete its inboxes for good"
+  },
   "rightHand.action.computer_rename": {
     "value": "Rename the computer <b>{{name}}</b>"
   },
@@ -11420,6 +11432,18 @@
   },
   "agentActions.workspace.changed_sandbox_settings": {
     "value": "Changed the workspace's code sandbox"
+  },
+  "agentActions.workspace.changed_set_email_domain_add": {
+    "value": "Added the domain <b>{{name}}</b> for the agents' email"
+  },
+  "agentActions.workspace.changed_set_email_domain_use": {
+    "value": "Put the agents' email addresses on <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_set_email_domain_stop": {
+    "value": "Took the agents' email addresses off <b>{{name}}</b>"
+  },
+  "agentActions.workspace.changed_set_email_domain_remove": {
+    "value": "Removed the domain <b>{{name}}</b> and its inboxes"
   },
   "agentActions.workspace.changed_computer_rename": {
     "value": "Renamed the computer <b>{{name}}</b>"
@@ -43895,6 +43919,24 @@
   },
   "errors.said.computer": {
     "value": "The computer couldn't do this now. Check that it's on and try again."
+  },
+  "errors.emailDomain.invalid": {
+    "value": "Type a domain of yours, like example.com."
+  },
+  "errors.emailDomain.taken": {
+    "value": "This domain can't be used here."
+  },
+  "errors.emailDomain.hasEmail": {
+    "value": "Email for this domain already goes somewhere else. Use {{suggestion}} instead."
+  },
+  "errors.emailDomain.exists": {
+    "value": "This workspace already has the domain {{domain}}. Remove it first."
+  },
+  "errors.emailDomain.notReady": {
+    "value": "The domain's records aren't all there yet."
+  },
+  "errors.emailDomain.limit": {
+    "value": "That's enough new domains for today. Try again tomorrow."
   },
   "errors.codeSession.noComputer": {
     "value": "This agent has no computer yet. Give it one in its settings to code with it."

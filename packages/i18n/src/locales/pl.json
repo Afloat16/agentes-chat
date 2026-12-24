@@ -3911,6 +3911,10 @@
       "workspace_accent_default": "Przywróć domyślny kolor akcentu przestrzeni roboczej",
       "usage_limits": "Zmień miesięczne limity wydatków na AI dla osób",
       "sandbox_settings": "Zmień piaskownicę kodu przestrzeni roboczej",
+      "set_email_domain_add": "Poproś o domenę <b>{{name}}</b> na e-maile agentów",
+      "set_email_domain_use": "Przenieś adresy e-mail agentów na <b>{{name}}</b>",
+      "set_email_domain_stop": "Zdejmij adresy e-mail agentów z <b>{{name}}</b>",
+      "set_email_domain_remove": "Usuń domenę <b>{{name}}</b> i na zawsze skasuj jej skrzynki",
       "computer_rename": "Zmień nazwę komputera <b>{{name}}</b>",
       "computer_pause": "Wstrzymaj komputer <b>{{name}}</b>",
       "computer_resume": "Wznów komputer <b>{{name}}</b>",
@@ -5005,6 +5009,10 @@
       "changed_workspace_accent_default": "Przywrócono domyślny kolor akcentu przestrzeni roboczej",
       "changed_usage_limits": "Zmieniono miesięczne limity wydatków na AI dla osób",
       "changed_sandbox_settings": "Zmieniono piaskownicę kodu przestrzeni roboczej",
+      "changed_set_email_domain_add": "Dodano domenę <b>{{name}}</b> na e-maile agentów",
+      "changed_set_email_domain_use": "Przeniesiono adresy e-mail agentów na <b>{{name}}</b>",
+      "changed_set_email_domain_stop": "Zdjęto adresy e-mail agentów z <b>{{name}}</b>",
+      "changed_set_email_domain_remove": "Usunięto domenę <b>{{name}}</b> i jej skrzynki",
       "changed_computer_rename": "Zmieniono nazwę komputera <b>{{name}}</b>",
       "changed_computer_pause": "Wstrzymano komputer <b>{{name}}</b>",
       "changed_computer_resume": "Wznowiono komputer <b>{{name}}</b>",
@@ -19268,6 +19276,14 @@
       "card": "Tej karty nie można zastosować w obecnej postaci. Poproś agenta o nową.",
       "conflict": "Teraz nie można tego zrobić. Odśwież i spróbuj ponownie.",
       "computer": "Komputer nie mógł tego teraz zrobić. Sprawdź, czy jest włączony, i spróbuj ponownie."
+    },
+    "emailDomain": {
+      "invalid": "Wpisz własną domenę, na przykład example.com.",
+      "taken": "Tej domeny nie można tu użyć.",
+      "hasEmail": "E-maile tej domeny trafiają już gdzie indziej. Użyj {{suggestion}}.",
+      "exists": "Ta przestrzeń robocza ma już domenę {{domain}}. Najpierw ją usuń.",
+      "notReady": "Brakuje jeszcze rekordów domeny.",
+      "limit": "Na dziś wystarczy nowych domen. Spróbuj ponownie jutro."
     },
     "codeSession": {
       "noComputer": "Ten agent nie ma jeszcze komputera. Daj mu go w jego ustawieniach, żeby z nim programować.",

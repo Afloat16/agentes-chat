@@ -336,6 +336,10 @@ const COVERED: Record<string, string> = {
   "PATCH /issues/:issueId": "work.update",
   // workspace_admin
   "PUT /accent": "workspace_admin.accent",
+  "POST /email/domain": "workspace_admin.email_domain",
+  "POST /email/domain/check": "workspace_admin.email_domain",
+  "PATCH /email/domain": "workspace_admin.email_domain",
+  "DELETE /email/domain": "workspace_admin.email_domain",
   "POST /billing-link": "workspace_admin.billing_link",
   "DELETE /join-requests/:requestId": "workspace_admin.cancel_suggestion",
   "POST /task-manager/continue": "workspace_admin.continue_paused",

@@ -3622,6 +3622,10 @@
       "workspace_accent_default": "Akzentfarbe des Workspace auf den Standard zurücksetzen",
       "usage_limits": "Monatliche KI-Ausgabenlimits der Personen ändern",
       "sandbox_settings": "Code-Sandbox des Workspace ändern",
+      "set_email_domain_add": "Die Domain <b>{{name}}</b> für die E-Mails der Agenten anfordern",
+      "set_email_domain_use": "Die E-Mail-Adressen der Agenten auf <b>{{name}}</b> umstellen",
+      "set_email_domain_stop": "Die E-Mail-Adressen der Agenten von <b>{{name}}</b> wegnehmen",
+      "set_email_domain_remove": "Die Domain <b>{{name}}</b> entfernen und ihre Postfächer endgültig löschen",
       "computer_rename": "Computer <b>{{name}}</b> umbenennen",
       "computer_pause": "Computer <b>{{name}}</b> pausieren",
       "computer_resume": "Computer <b>{{name}}</b> fortsetzen",
@@ -4677,6 +4681,10 @@
       "changed_workspace_accent_default": "Akzentfarbe des Workspace auf den Standard zurückgesetzt",
       "changed_usage_limits": "Monatliche KI-Ausgabenlimits der Personen geändert",
       "changed_sandbox_settings": "Code-Sandbox des Workspace geändert",
+      "changed_set_email_domain_add": "Domain <b>{{name}}</b> für die E-Mails der Agenten hinzugefügt",
+      "changed_set_email_domain_use": "E-Mail-Adressen der Agenten auf <b>{{name}}</b> umgestellt",
+      "changed_set_email_domain_stop": "E-Mail-Adressen der Agenten von <b>{{name}}</b> weggenommen",
+      "changed_set_email_domain_remove": "Domain <b>{{name}}</b> und ihre Postfächer entfernt",
       "changed_computer_rename": "Computer <b>{{name}}</b> umbenannt",
       "changed_computer_pause": "Computer <b>{{name}}</b> pausiert",
       "changed_computer_resume": "Computer <b>{{name}}</b> fortgesetzt",
@@ -18033,6 +18041,14 @@
       "card": "Diese Karte lässt sich so nicht anwenden. Bitte den Agenten um eine neue.",
       "conflict": "Das geht gerade nicht. Lade neu und versuch es noch einmal.",
       "computer": "Der Computer konnte das gerade nicht tun. Prüf, ob er an ist, und versuch es noch einmal."
+    },
+    "emailDomain": {
+      "invalid": "Gib eine eigene Domain ein, zum Beispiel example.com.",
+      "taken": "Diese Domain kann hier nicht verwendet werden.",
+      "hasEmail": "E-Mails für diese Domain gehen schon woandershin. Nimm stattdessen {{suggestion}}.",
+      "exists": "Dieser Workspace hat schon die Domain {{domain}}. Entferne sie zuerst.",
+      "notReady": "Die Einträge der Domain sind noch nicht alle da.",
+      "limit": "Das sind genug neue Domains für heute. Versuch es morgen noch einmal."
     },
     "codeSession": {
       "noComputer": "Dieser Agent hat noch keinen Computer. Gib ihm in seinen Einstellungen einen, um mit ihm zu programmieren.",

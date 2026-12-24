@@ -12,17 +12,91 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { agents } from "./agents";
+import { users } from "./auth";
 import { organizations } from "./tenancy";
 
 /**
  * Every address and workspace name ever given for agents' email (ADR 0333), as a hash: sha256 of the lower-case
  * address, or of `slug:<slug>`. Rows are never deleted, so mail for an agent or a workspace that is gone can't reach
- * whoever would take its name. The installation's own table: a workspace's rows go with it, and this must not.
+ * whoever would take its name. The installation's own table: a workspace's rows go with it, and this must not. Of a
+ * workspace's own domain, `domain:<name>`: someone asked for it once, so whoever asks next proves it is theirs.
  */
 export const mailNames = pgTable("mail_names", {
   nameHash: text().primaryKey(),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
+
+/** One DNS record of a workspace's own domain, as the person has to add it. */
+export interface AgentMailDomainRecord {
+  type: "TXT" | "MX";
+  /** The whole name. */
+  name: string;
+  /** Without the quotes a zone file puts around text. */
+  value: string;
+  /** An MX record's. */
+  priority: number | null;
+  purpose: "sign" | "return" | "receive" | "policy" | "proof";
+  /** Recommended, and never waited for. */
+  optional: boolean;
+  /** As of the last check. */
+  found: boolean;
+  /**
+   * On the one for receiving: another mail server that gets the domain's email first, or as often. Its MX record has to
+   * go before the domain works. `.` is a record that says the domain takes no email.
+   */
+  conflict?: string;
+}
+
+/**
+ * The domain a workspace's agents may have their addresses on, in place of the server's own (ADR 0333). Who owns one is
+ * decided by DNS: a `pending` row gives no right to it and keeps nobody else out.
+ */
+export const agentMailDomains = pgTable(
+  "agent_mail_domains",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => Bun.randomUUIDv7()),
+    orgId: uuid()
+      .notNull()
+      .unique()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    /** Lower case, punycode. */
+    domain: text().notNull(),
+    /** Its id at the email provider. Workspaces waiting for one name share it. */
+    providerId: text(),
+    /**
+     * Set before the provider is asked for the name, and false again once it refused or ours was let go: only then is one
+     * found there ours.
+     */
+    asked: boolean().notNull().default(false),
+    /** `broken`: it was ready and its records are gone. `expired`: never finished, or broken for too long: its records are no good any more. */
+    state: text().$type<"pending" | "ready" | "broken" | "expired">().notNull().default("pending"),
+    /** The agents' addresses are on it. */
+    inUse: boolean().notNull().default(false),
+    /** Another workspace asked for this name too, now or before: the `proof` has to be in its DNS. Never false again. */
+    needsProof: boolean().notNull().default(false),
+    proof: text().notNull(),
+    /** The DNS zone it is in. */
+    zone: text().notNull(),
+    /** The proof's own is not among them. Null until the provider has the domain. */
+    records: jsonb().$type<AgentMailDomainRecord[]>(),
+    proofFound: boolean().notNull().default(false),
+    createdBy: text().references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /** When a pending one is given up: the provider deletes a domain it never verified. */
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    checkedAt: timestamp({ withTimezone: true }),
+    nextCheckAt: timestamp({ withTimezone: true }).notNull(),
+    /** A ready one's first check in a row that failed. */
+    failingSince: timestamp({ withTimezone: true }),
+    readyAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("agent_mail_domains_one_holder").on(t.domain).where(sql`${t.state} in ('ready', 'broken')`),
+    index().on(t.domain),
+  ],
+);
 
 /** An agent's own email address (ADR 0333). `id` is also the app id of its email rooms' messages. */
 export const agentAddresses = pgTable(
@@ -37,6 +111,8 @@ export const agentAddresses = pgTable(
     agentId: uuid()
       .notNull()
       .references(() => agents.id, { onDelete: "cascade" }),
+    /** The workspace's own domain it is on; null: the server's. Never deleted with it: its conversations would be. */
+    domainId: uuid().references(() => agentMailDomains.id),
     /** The whole address, lower case. */
     address: text().notNull().unique(),
     /** The inbox at the email provider; null until it is created. */
@@ -61,7 +137,11 @@ export const agentAddresses = pgTable(
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("agent_addresses_one_current").on(t.agentId).where(sql`${t.isCurrent}`), index().on(t.orgId)],
+  (t) => [
+    uniqueIndex("agent_addresses_one_current").on(t.agentId).where(sql`${t.isCurrent}`),
+    index().on(t.orgId),
+    index().on(t.domainId).where(sql`${t.domainId} is not null`),
+  ],
 );
 
 /** One conversation by email of one agent, with the hidden room its runs work in (ADR 0333). */

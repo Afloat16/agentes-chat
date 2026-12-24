@@ -278,10 +278,12 @@ export function agentMailOf(
     | "AGENT_MAIL_WEBHOOK_SECRET"
     | "AGENT_MAIL_DOMAIN"
     | "AGENT_MAIL_ONLY_ORGS"
+    | "AGENT_MAIL_OWN_DOMAIN_ORGS"
   >,
 ) {
   const { AGENT_MAIL_API_KEY, AGENT_MAIL_API_URL, AGENT_MAIL_WEBHOOK_SECRET, AGENT_MAIL_DOMAIN } = config;
   if (!AGENT_MAIL_API_KEY || !AGENT_MAIL_API_URL || !AGENT_MAIL_WEBHOOK_SECRET || !AGENT_MAIL_DOMAIN) return null;
+  const ownDomainOrgs = config.AGENT_MAIL_OWN_DOMAIN_ORGS;
   return {
     apiKey: AGENT_MAIL_API_KEY,
     baseUrl: AGENT_MAIL_API_URL,
@@ -289,6 +291,8 @@ export function agentMailOf(
     domain: AGENT_MAIL_DOMAIN,
     /** The only workspaces that have it; null: every one. */
     onlyOrgs: config.AGENT_MAIL_ONLY_ORGS ?? null,
+    /** The workspaces that may have a domain of their own; null: every one. */
+    ownDomainOrgs: ownDomainOrgs.includes("*") ? null : ownDomainOrgs,
   };
 }
 

@@ -1,5 +1,6 @@
 import { PROVIDER_IDS, usdToNanoUsd } from "@agenteschat/providers";
 import { z } from "zod";
+import { addOwnDomain, checkOwnDomain, removeOwnDomain, setOwnDomainInUse } from "../agent-mail/domains";
 import { updateWorkspaceEmail } from "../agent-mail/views";
 import { removeOrgLogo, setOrgAccent, setOrgLogo } from "../avatars";
 import { BILLING_FROM, mintBillingLink } from "../billing-link";
@@ -133,6 +134,7 @@ const ACTIONS = [
   "credential_rotate",
   "credential_default",
   "credential_check",
+  "email_domain",
 ] as const;
 
 /** What creates something new each time, or hands out a new secret: refused without an idempotency key. */
@@ -306,6 +308,13 @@ export const ADMIN_FIELDS = z
     label: z.string().min(1).max(80).optional(),
     key: z.string().min(8).max(500).optional(),
     make_default: z.boolean().optional(),
+    op: z
+      .enum(["add", "check", "use", "stop", "remove"])
+      .optional()
+      .describe(
+        "The workspace's own domain for its agents' email: add answers the DNS records it needs (read_workspace email_domain reads them again), use puts the agents on it, stop takes them off",
+      ),
+    domain: z.string().min(1).max(300).optional().describe("Such as example.com (add)"),
   })
   .strict();
 
@@ -895,6 +904,24 @@ export function registerAdminTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
                 check: await checkCredential(deps.db, gateway, p.userId, p.orgId, credential()),
               };
             }
+            case "email_domain":
+              switch (needArgs(args, a, "op").op) {
+                case "add":
+                  return data(await addOwnDomain(deps.db, p.userId, p.orgId, needArgs(args, a, "domain").domain));
+                case "check":
+                  return data(await checkOwnDomain(deps.db, p.userId, p.orgId));
+                case "use":
+                  return data(await setOwnDomainInUse(deps.db, p.userId, p.orgId, true));
+                case "stop":
+                  return data(await setOwnDomainInUse(deps.db, p.userId, p.orgId, false));
+                case "remove":
+                  confirmed(
+                    args,
+                    "Removing it deletes the inboxes on it, and nobody can answer in their conversations.",
+                  );
+                  await removeOwnDomain(deps.db, p.userId, p.orgId);
+                  return { domain: null };
+              }
           }
         },
       );

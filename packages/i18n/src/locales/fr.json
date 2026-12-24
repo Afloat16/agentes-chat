@@ -3766,6 +3766,10 @@
       "workspace_accent_default": "Remettre la couleur d'accent par défaut de l'espace de travail",
       "usage_limits": "Modifier les limites mensuelles de dépenses d'IA des personnes",
       "sandbox_settings": "Modifier le bac à sable de code de l'espace de travail",
+      "set_email_domain_add": "Demander le domaine <b>{{name}}</b> pour les e-mails des agents",
+      "set_email_domain_use": "Mettre les adresses e-mail des agents sur <b>{{name}}</b>",
+      "set_email_domain_stop": "Retirer les adresses e-mail des agents de <b>{{name}}</b>",
+      "set_email_domain_remove": "Retirer le domaine <b>{{name}}</b> et supprimer définitivement ses boîtes",
       "computer_rename": "Renommer l'ordinateur <b>{{name}}</b>",
       "computer_pause": "Mettre en pause l'ordinateur <b>{{name}}</b>",
       "computer_resume": "Relancer l'ordinateur <b>{{name}}</b>",
@@ -4835,6 +4839,10 @@
       "changed_workspace_accent_default": "L'espace de travail a de nouveau sa couleur d'accent par défaut",
       "changed_usage_limits": "J'ai modifié les limites mensuelles de dépenses d'IA des personnes",
       "changed_sandbox_settings": "J'ai modifié le bac à sable de code de l'espace de travail",
+      "changed_set_email_domain_add": "J'ai ajouté le domaine <b>{{name}}</b> pour les e-mails des agents",
+      "changed_set_email_domain_use": "J'ai mis les adresses e-mail des agents sur <b>{{name}}</b>",
+      "changed_set_email_domain_stop": "J'ai retiré les adresses e-mail des agents de <b>{{name}}</b>",
+      "changed_set_email_domain_remove": "J'ai retiré le domaine <b>{{name}}</b> et ses boîtes",
       "changed_computer_rename": "J'ai renommé l'ordinateur <b>{{name}}</b>",
       "changed_computer_pause": "J'ai mis en pause l'ordinateur <b>{{name}}</b>",
       "changed_computer_resume": "J'ai relancé l'ordinateur <b>{{name}}</b>",
@@ -18631,6 +18639,14 @@
       "card": "Cette carte ne peut pas être appliquée telle quelle. Demandez-en une nouvelle à l'agent.",
       "conflict": "Ce n'est pas possible pour le moment. Actualisez et réessayez.",
       "computer": "L'ordinateur n'a pas pu faire ceci pour le moment. Vérifiez qu'il est allumé et réessayez."
+    },
+    "emailDomain": {
+      "invalid": "Saisissez un domaine à vous, comme example.com.",
+      "taken": "Ce domaine ne peut pas être utilisé ici.",
+      "hasEmail": "Les e-mails de ce domaine arrivent déjà ailleurs. Utilisez plutôt {{suggestion}}.",
+      "exists": "Cet espace de travail a déjà le domaine {{domain}}. Retirez-le d'abord.",
+      "notReady": "Il manque encore des enregistrements du domaine.",
+      "limit": "Assez de nouveaux domaines pour aujourd'hui. Réessayez demain."
     },
     "codeSession": {
       "noComputer": "Cet agent n'a pas encore d'ordinateur. Donnez-lui-en un dans ses paramètres pour coder avec lui.",

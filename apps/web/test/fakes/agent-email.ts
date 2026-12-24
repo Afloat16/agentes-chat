@@ -4,22 +4,29 @@
  */
 import type {
   AgentEmailConversation,
+  AgentEmailHealth,
   AgentEmailSettings,
   AgentEmailThread,
   ApiClient,
+  OrgAgentMail,
   WorkspaceEmail,
 } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
 import { clone } from "./context";
+import { createFakeEmailDomain, type FakeEmailDomain } from "./email-domain";
 
 export const EMAIL_DOMAIN = "agents.example.com";
 
 export interface FakeAgentEmail {
   client: NonNullable<ApiClient["agentEmail"]>;
   /** What `GET /me` says of it (`OrgSummary.agentMail`); undefined while off. */
-  org: { domain: string; suffix: string | null; newAgents: boolean } | undefined;
-  /** Turns the feature on, with an address for each agent there is. */
-  on(suffix?: string): void;
+  org: OrgAgentMail | undefined;
+  /** The workspace's own domain (`emailDomain`), for one that may have it (`org.ownDomain`). */
+  domain: FakeEmailDomain;
+  /** How the workspace's emails fare, on every read; null: a server that doesn't say. */
+  health: AgentEmailHealth | null;
+  /** Turns the feature on, with an address for each agent there is. `ownDomain`: the workspace may have its own. */
+  on(suffix?: string, ownDomain?: boolean): void;
   settings: Map<string, AgentEmailSettings>;
   threads: Map<string, AgentEmailThread[]>;
   conversations: Map<string, AgentEmailConversation>;
@@ -27,6 +34,36 @@ export interface FakeAgentEmail {
   /** The address a new agent gets, as the server gives it. */
   add(agent: { id: string; handle: string }, enabled?: boolean): void;
 }
+
+/** Every notice there is of bounces and complaints, with numbers the server's own lines give. */
+export const EMAIL_HEALTH = {
+  ok: { status: "ok", metric: null, rate: 0, limit: 0, sent: 0, resumesAt: null },
+  bounceWarning: { status: "warning", metric: "bounce", rate: 0.043, limit: 0.04, sent: 300, resumesAt: null },
+  complaintWarning: {
+    status: "warning",
+    metric: "complaint",
+    rate: 0.0006,
+    limit: 0.0005,
+    sent: 5_000,
+    resumesAt: null,
+  },
+  bouncePaused: {
+    status: "paused",
+    metric: "bounce",
+    rate: 0.062,
+    limit: 0.05,
+    sent: 210,
+    resumesAt: "2026-01-10T00:00:00.000Z",
+  },
+  complaintPaused: {
+    status: "paused",
+    metric: "complaint",
+    rate: 0.002,
+    limit: 0.001,
+    sent: 1_500,
+    resumesAt: "2026-01-10T00:00:00.000Z",
+  },
+} satisfies Record<string, AgentEmailHealth>;
 
 /** The server's own check: an address, or `@domain` (its `@` may be left out). */
 const RULE = /^(?:[^\s@]+)?@?[^\s@]+\.[^\s@.]+$/;
@@ -49,13 +86,31 @@ export function createFakeAgentEmail(
       throw new ApiError(403, "agent_mail.not_allowed", "Only who edits the agent reads and sets its email");
     return found;
   };
-  const workspace = (): WorkspaceEmail => ({
-    ...org(),
-    agents: agents().flatMap((a) => {
-      const s = fake.settings.get(a.id);
-      return s ? [{ agentId: a.id, address: s.address, enabled: s.enabled, state: s.state }] : [];
-    }),
-  });
+  const health = () => (fake.health ? { health: fake.health } : {});
+  const workspace = (): WorkspaceEmail => {
+    const { ownDomain: _, ...mail } = org();
+    return {
+      ...mail,
+      agents: agents().flatMap((a) => {
+        const s = fake.settings.get(a.id);
+        return s ? [{ agentId: a.id, address: s.address, enabled: s.enabled, state: s.state }] : [];
+      }),
+      ...health(),
+    };
+  };
+  /** The part of its addresses the server gave, back when they are on the workspace's own domain. */
+  let home: string | null = null;
+  const domain = createFakeEmailDomain(
+    log,
+    () => org().ownDomain,
+    (own) => {
+      // New agents go on it at once; the ones there are, once their inbox is made, and stay while it is broken.
+      org().suffix = own?.inUse && own.state === "ready" ? `@${own.domain}` : home;
+      const at = own?.inUse ? `@${own.domain}` : home;
+      if (at && !own?.moving)
+        for (const s of fake.settings.values()) if (s.address) s.address = s.address.replace(/@.*/, at);
+    },
+  );
   const turn = (s: AgentEmailSettings, enabled: boolean) =>
     Object.assign(s, { enabled, state: enabled ? "on" : "off" });
 
@@ -65,8 +120,11 @@ export function createFakeAgentEmail(
     threads: new Map(),
     conversations: new Map(),
     notice: null,
-    on(suffix = `@acme.${EMAIL_DOMAIN}`) {
-      fake.org = { domain: EMAIL_DOMAIN, suffix, newAgents: true };
+    health: null,
+    domain,
+    on(suffix = `@acme.${EMAIL_DOMAIN}`, ownDomain = false) {
+      home = suffix;
+      fake.org = { domain: EMAIL_DOMAIN, suffix, newAgents: true, ownDomain };
       for (const agent of agents()) fake.add(agent);
     },
     add(agent, enabled = fake.org?.newAgents ?? true) {
@@ -97,6 +155,7 @@ export function createFakeAgentEmail(
           },
           nextCursor: null,
           notice: fake.notice,
+          ...health(),
         });
       },
       thread: async (orgId, agentId, threadId) => {
@@ -108,7 +167,7 @@ export function createFakeAgentEmail(
       },
       settings: async (orgId, agentId) => {
         log("agentEmail.settings", orgId, agentId);
-        return clone(settingsOf(agentId));
+        return clone({ ...settingsOf(agentId), ...health() });
       },
       update: async (orgId, agentId, input) => {
         log("agentEmail.update", orgId, agentId, input);
@@ -119,7 +178,7 @@ export function createFakeAgentEmail(
         if (input.enabled !== undefined) turn(s, input.enabled);
         if (input.writers) s.writers = input.writers;
         if (input.writerRules) s.writerRules = input.writerRules.map((entry) => entry.trim().toLowerCase());
-        return clone(s);
+        return clone({ ...s, ...health() });
       },
       workspace: async (orgId) => {
         log("agentEmail.workspace", orgId);

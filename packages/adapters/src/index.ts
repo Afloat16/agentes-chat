@@ -31,6 +31,7 @@ export * from "./command-policy";
 export * from "./composio";
 export { parseAddressList } from "./composio-mail";
 export * from "./database";
+export * from "./domain-dns";
 export * from "./email";
 export * from "./error-reports";
 export * from "./error-scrub";
