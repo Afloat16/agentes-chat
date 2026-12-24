@@ -330,7 +330,7 @@ describe("what the workspace is for, first (ADR 0159)", () => {
     await open(state, "/onboarding", 10);
     const note = () => document.querySelector(".onb-usage")?.textContent;
     expect(note()).toBe(
-      "Para melhorar o app, podemos registrar como você o usa, junto com o seu e-\u2060mail? Nunca o que você escreve. Política de privacidadePermitirNão permitir",
+      "Para melhorar o app, podemos registrar como você o usa, junto com o seu e-\u2060mail? Política de privacidadePermitirNão permitir",
     );
     await click(button("Não permitir"));
     expect(note()).toBe("Registro de uso desativado. · Ativar");

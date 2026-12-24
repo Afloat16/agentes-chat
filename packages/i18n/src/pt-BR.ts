@@ -1003,10 +1003,10 @@ export const ptBR = {
       /** `\u2060` (word joiner) keeps "e-mail" on one line. */
       usage: {
         /** Instead, where the law asks first (the EEA, the UK, Switzerland): off until they allow it. The privacy policy's link follows. */
-        ask: "Para melhorar o app, podemos registrar como você o usa, junto com o seu e-\u2060mail? Nunca o que você escreve.",
+        ask: "Para melhorar o app, podemos registrar como você o usa, junto com o seu e-\u2060mail?",
         allow: "Permitir",
         deny: "Não permitir",
-        on: "Para melhorar o app, registramos como você o usa, junto com o seu e-\u2060mail. Nunca o que você escreve.",
+        on: "Para melhorar o app, registramos como você o usa, junto com o seu e-\u2060mail.",
         off: "Registro de uso desativado.",
         turnOff: "Desativar",
         turnOn: "Ativar",
@@ -21364,7 +21364,7 @@ export const ptBR = {
       activityFailed: "Não deu para salvar. Tente de novo.",
       usage: "Enviar dados de uso",
       usageHelp:
-        "Ajuda a melhorar o app: como você o usa, junto com o seu e-\u2060mail, nunca o que você escreve. Vale em todos os seus aparelhos.",
+        "Ajuda a melhorar o app: como você o usa, junto com o seu e-\u2060mail. Vale em todos os seus aparelhos.",
       /** Yours in this workspace, for every agent (ADR 0147). */
       chat: {
         title: "Conversa",

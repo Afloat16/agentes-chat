@@ -1042,10 +1042,10 @@ export const en = {
        */
       usage: {
         /** Instead, where the law asks first (the EEA, the UK, Switzerland): off until they allow it. The privacy policy's link follows. */
-        ask: "To improve the app, can we record how you use it, along with your email? Never what you write.",
+        ask: "To improve the app, can we record how you use it, along with your email?",
         allow: "Allow",
         deny: "Don't allow",
-        on: "To improve the app, we record how you use it, along with your email. Never what you write.",
+        on: "To improve the app, we record how you use it, along with your email.",
         off: "Usage data is off.",
         turnOff: "Turn off",
         turnOn: "Turn on",
@@ -22020,8 +22020,7 @@ export const en = {
       activityFailed: "Couldn't save that. Try again.",
       /** Product analytics, about the person on every device: shown only where the server sends it. */
       usage: "Send usage data",
-      usageHelp:
-        "Helps improve the app: how you use it, along with your email, never what you write. Applies on all your devices.",
+      usageHelp: "Helps improve the app: how you use it, along with your email. Applies on all your devices.",
       /** Yours in this workspace, for every agent (ADR 0147). */
       chat: {
         title: "Conversations",

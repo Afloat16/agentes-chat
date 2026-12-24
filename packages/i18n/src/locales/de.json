@@ -941,10 +941,10 @@
       },
       "account": "Dein Konto",
       "usage": {
-        "ask": "Dürfen wir, um die App zu verbessern, erfassen, wie du sie nutzt, zusammen mit deiner E-⁠Mail? Nie, was du schreibst.",
+        "ask": "Dürfen wir, um die App zu verbessern, erfassen, wie du sie nutzt, zusammen mit deiner E-⁠Mail?",
         "allow": "Erlauben",
         "deny": "Nicht erlauben",
-        "on": "Um die App zu verbessern, erfassen wir, wie du sie nutzt, zusammen mit deiner E-⁠Mail. Nie, was du schreibst.",
+        "on": "Um die App zu verbessern, erfassen wir, wie du sie nutzt, zusammen mit deiner E-⁠Mail.",
         "off": "Nutzungsdaten sind aus.",
         "turnOff": "Ausschalten",
         "turnOn": "Einschalten"
@@ -20434,7 +20434,7 @@
       "activityHelp": "Die Tools, die sie genutzt haben, und wie lange es gedauert hat. Während sie arbeiten, siehst du weiterhin, was sie tun.",
       "activityFailed": "Das konnte nicht gespeichert werden. Versuch es noch einmal.",
       "usage": "Nutzungsdaten senden",
-      "usageHelp": "Hilft, die App zu verbessern: wie du sie nutzt, zusammen mit deiner E-⁠Mail, nie, was du schreibst. Gilt auf all deinen Geräten.",
+      "usageHelp": "Hilft, die App zu verbessern: wie du sie nutzt, zusammen mit deiner E-⁠Mail. Gilt auf all deinen Geräten.",
       "chat": {
         "title": "Unterhaltungen",
         "density": "Dichte der Unterhaltung",

@@ -2295,7 +2295,7 @@
     "value": "Your account"
   },
   "onboarding.flow.usage.ask": {
-    "value": "To improve the app, can we record how you use it, along with your email? Never what you write."
+    "value": "To improve the app, can we record how you use it, along with your email?"
   },
   "onboarding.flow.usage.allow": {
     "value": "Allow"
@@ -2304,7 +2304,7 @@
     "value": "Don't allow"
   },
   "onboarding.flow.usage.on": {
-    "value": "To improve the app, we record how you use it, along with your email. Never what you write."
+    "value": "To improve the app, we record how you use it, along with your email."
   },
   "onboarding.flow.usage.off": {
     "value": "Usage data is off."
@@ -49910,7 +49910,7 @@
     "value": "Send usage data"
   },
   "settings.account.usageHelp": {
-    "value": "Helps improve the app: how you use it, along with your email, never what you write. Applies on all your devices."
+    "value": "Helps improve the app: how you use it, along with your email. Applies on all your devices."
   },
   "settings.account.chat.title": {
     "value": "Conversations"

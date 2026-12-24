@@ -961,10 +961,10 @@
       },
       "account": "Votre compte",
       "usage": {
-        "ask": "Pour améliorer l'app, pouvons-nous enregistrer la façon dont vous l'utilisez, avec votre e-⁠mail ? Jamais ce que vous écrivez.",
+        "ask": "Pour améliorer l'app, pouvons-nous enregistrer la façon dont vous l'utilisez, avec votre e-⁠mail ?",
         "allow": "Autoriser",
         "deny": "Ne pas autoriser",
-        "on": "Pour améliorer l'app, nous enregistrons la façon dont vous l'utilisez, avec votre e-⁠mail. Jamais ce que vous écrivez.",
+        "on": "Pour améliorer l'app, nous enregistrons la façon dont vous l'utilisez, avec votre e-⁠mail.",
         "off": "Les données d'utilisation sont désactivées.",
         "turnOff": "Désactiver",
         "turnOn": "Activer"
@@ -21059,7 +21059,7 @@
       "activityHelp": "Les outils utilisés et le temps que cela a pris. Pendant qu'ils travaillent, vous voyez toujours ce qu'ils font.",
       "activityFailed": "Impossible d'enregistrer. Réessayez.",
       "usage": "Envoyer les données d'utilisation",
-      "usageHelp": "Aide à améliorer l'app : la façon dont vous l'utilisez, avec votre e-⁠mail, jamais ce que vous écrivez. S'applique sur tous vos appareils.",
+      "usageHelp": "Aide à améliorer l'app : la façon dont vous l'utilisez, avec votre e-⁠mail. S'applique sur tous vos appareils.",
       "chat": {
         "title": "Discussions",
         "density": "Densité de la conversation",

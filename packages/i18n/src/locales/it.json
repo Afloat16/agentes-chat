@@ -961,10 +961,10 @@
       },
       "account": "Il tuo account",
       "usage": {
-        "ask": "Per migliorare l'app, possiamo registrare come la usi, insieme alla tua email? Mai quello che scrivi.",
+        "ask": "Per migliorare l'app, possiamo registrare come la usi, insieme alla tua email?",
         "allow": "Consenti",
         "deny": "Non consentire",
-        "on": "Per migliorare l'app, registriamo come la usi, insieme alla tua email. Mai quello che scrivi.",
+        "on": "Per migliorare l'app, registriamo come la usi, insieme alla tua email.",
         "off": "I dati di utilizzo sono disattivati.",
         "turnOff": "Disattiva",
         "turnOn": "Attiva"
@@ -21083,7 +21083,7 @@
       "activityHelp": "Gli strumenti che hanno usato e quanto tempo ci è voluto. Mentre lavorano, vedi comunque cosa stanno facendo.",
       "activityFailed": "Non è stato possibile salvare. Riprova.",
       "usage": "Invia dati di utilizzo",
-      "usageHelp": "Aiuta a migliorare l'app: come la usi, insieme alla tua email, mai quello che scrivi. Vale su tutti i tuoi dispositivi.",
+      "usageHelp": "Aiuta a migliorare l'app: come la usi, insieme alla tua email. Vale su tutti i tuoi dispositivi.",
       "chat": {
         "title": "Conversazioni",
         "density": "Densità della conversazione",

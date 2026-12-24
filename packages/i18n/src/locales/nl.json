@@ -941,10 +941,10 @@
       },
       "account": "Je account",
       "usage": {
-        "ask": "Mogen we, om de app te verbeteren, vastleggen hoe je hem gebruikt, samen met je e-⁠mailadres? Nooit wat je schrijft.",
+        "ask": "Mogen we, om de app te verbeteren, vastleggen hoe je hem gebruikt, samen met je e-⁠mailadres?",
         "allow": "Toestaan",
         "deny": "Niet toestaan",
-        "on": "Om de app te verbeteren, leggen we vast hoe je hem gebruikt, samen met je e-⁠mailadres. Nooit wat je schrijft.",
+        "on": "Om de app te verbeteren, leggen we vast hoe je hem gebruikt, samen met je e-⁠mailadres.",
         "off": "Gebruiksgegevens staan uit.",
         "turnOff": "Uitzetten",
         "turnOn": "Aanzetten"
@@ -20497,7 +20497,7 @@
       "activityHelp": "De tools die ze gebruikten en hoe lang het duurde. Terwijl ze werken, zie je nog steeds waar ze mee bezig zijn.",
       "activityFailed": "Kon dat niet opslaan. Probeer het opnieuw.",
       "usage": "Gebruiksgegevens versturen",
-      "usageHelp": "Helpt de app te verbeteren: hoe je hem gebruikt, samen met je e-⁠mailadres, nooit wat je schrijft. Geldt op al je apparaten.",
+      "usageHelp": "Helpt de app te verbeteren: hoe je hem gebruikt, samen met je e-⁠mailadres. Geldt op al je apparaten.",
       "chat": {
         "title": "Gesprekken",
         "density": "Dichtheid van het gesprek",
