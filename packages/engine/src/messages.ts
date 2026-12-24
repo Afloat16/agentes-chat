@@ -1272,7 +1272,8 @@ export async function insertMessageWithRuns(
           and q.id = (select id from candidates
             where (select count(distinct run_id) from candidates) = 1
               and (accepts_text or (matches_option and (select count(*) from candidates where matches_option) = 1))
-            order by created_at desc, id desc limit 1)
+            -- The option they typed names its question. Any other words answer the oldest, the card in front of them.
+            order by (matches_option and (select count(*) from candidates where matches_option) = 1) desc, created_at, id limit 1)
           and (${threadId}::uuid is null or exists (
             select 1 from ${messages} r where r.id = ${threadId}::uuid and r.org_id = ${input.orgId}::uuid
               and r.channel_id = ${input.channelId}::uuid and r.thread_id is null))

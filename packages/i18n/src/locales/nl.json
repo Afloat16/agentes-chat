@@ -18159,6 +18159,7 @@
       "tooManyUploads": "Er worden te veel bestanden tegelijk geüpload. Wacht tot er een paar klaar zijn en probeer het opnieuw.",
       "serverKey": "Deze sleutel staat in de instellingen van de server.",
       "input": "Dat lukte niet. Controleer wat je hebt ingevuld en probeer het opnieuw.",
+      "card": "Deze kaart kan zo niet worden toegepast. Vraag de agent om een nieuwe.",
       "conflict": "Dat kan nu niet. Vernieuw en probeer het opnieuw.",
       "computer": "De computer kon dit nu niet doen. Controleer of hij aanstaat en probeer het opnieuw."
     },

@@ -224,3 +224,10 @@ waiting.
 
 **Rejected.** Keeping the receipt and dropping the bubble: a receipt can't say how a change stands, nor show it. A
 look of its own for a change in the dock: every request there has the same frame, with the change's words inside it.
+
+## Amendment (2026-12-23): accepting one card keeps the others that change something else
+
+Accepting a change moved the text, the grants or the value every other open card for that agent was made against, so they read as outdated with no button, although most changed something else. Only a rule added to a text was carried over.
+
+- **Carried** (`carryOpenRows`, in the acceptance's transaction): a text change that swaps lines, when those lines still stand whole and once in the text as it is now (`swapCarried`); an access change, when it and the accepted one come to the same whichever goes first; a setting of another field, as before. Its card then shows the difference from how things are now.
+- **Ended**: a change to the same lines, the same app or the same setting, and any second role. It becomes stale, nothing made in between is overwritten, and the agent that proposed it reads a `proposal_result` notice, since nobody clicked that card (§6 stays silent only when the person who clicked got the refusal).

@@ -1071,7 +1071,7 @@ export async function buildRunContext(
     options.toolsAvailable && !options.routine && !run.background && !isAgentOnlyDm(channel)
       ? Promise.all([
           openRequestsOf(db, run),
-          openApprovalsOf(db, run.orgId, agent.id, run.channelId).catch(() => []),
+          openApprovalsOf(db, run.orgId, agent.id, run.channelId, run).catch(() => []),
         ]).then(
           ([rows, cards]) => openRequestsBlock(rows, cards),
           () => null,

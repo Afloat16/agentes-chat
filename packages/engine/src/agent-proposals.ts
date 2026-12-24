@@ -40,7 +40,7 @@ import { normalizeNote } from "./consultations";
 import { type ContextDeps, schedulesOf } from "./context/summaries";
 import { publishDelivery } from "./delivery";
 import { openPersonAgentDm } from "./dms";
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import { ConflictError, cardRefusal, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishAgentsChanged, publishChannelEvent } from "./events";
 import { agentNamed } from "./format";
 import { setAgentComputerTarget } from "./machines";
@@ -980,7 +980,7 @@ export async function createProposedAgent(
     if (draft.appearance) agent = await setAgentAppearance(deps.db, userId, orgId, agent.id, draft.appearance, deps);
   } catch (error) {
     await setCard(deps.db, found.message, found.before, "creating");
-    throw error;
+    throw cardRefusal(error);
   }
   const given = await giveLines(deps, userId, found.message, agent, draft, {
     apiOnly: !!delegated,

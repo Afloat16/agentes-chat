@@ -44084,6 +44084,9 @@
   "errors.said.input": {
     "value": "That didn't go through. Check what you filled in and try again."
   },
+  "errors.said.card": {
+    "value": "This card can't be applied as it is. Ask the agent for a new one."
+  },
   "errors.said.conflict": {
     "value": "That can't be done right now. Refresh and try again."
   },

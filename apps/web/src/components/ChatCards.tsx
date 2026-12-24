@@ -12,10 +12,12 @@ import { formatTime, whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { MAX_MESSAGE_LENGTH } from "@agenteschat/client/lib/message-length";
 import { messagePath } from "@agenteschat/client/lib/message-links";
-import { appLabel, cardProposalIds, settingLineText } from "@agenteschat/client/lib/proposals";
+import { accessLines, appLabel, cardProposalIds, settingLineText } from "@agenteschat/client/lib/proposals";
 import { sealSecret, secretAad } from "@agenteschat/client/lib/secret-box";
 import {
   asksUsername,
+  CODE_DIGITS,
+  codeSendable,
   latestSecret,
   secretClosedBy,
   secretLabel,
@@ -143,7 +145,7 @@ export function SettingChange({ p }: { p: Proposal }) {
     );
   return (
     <span className="proposal-change proposal-change--apps">
-      {(p.access ?? []).map((l) => (
+      {accessLines(p.access).map((l) => (
         <Chip key={l.id} icon={l.on ? "plus" : "dash"}>
           {t(l.on ? "proposals.accessOn" : "proposals.accessOff", { app: appLabel(t, l) })}
         </Chip>
@@ -823,7 +825,7 @@ export function SecretCard({
     if (!typing || looking) return;
     const problem = secretValueProblem(value);
     if (problem) return setError(t(problem));
-    if (codeDigits && value.length !== codeDigits) return setError(t("vault.card.codeShort", { count: codeDigits }));
+    if (codeDigits && !codeSendable(value)) return setError(t("vault.card.codeShort", { count: codeDigits }));
     // Sent (or refused): the typed value leaves the mutation at once.
     const user = withUsername ? username.trim() : "";
     deliver.mutate({ text: value, user, keep: savable && keep }, { onSettled: () => deliver.reset() });
@@ -918,6 +920,7 @@ export function SecretCard({
                     // A verification code (ADR 0144): one box per digit, typed by the agent's browser, never saved.
                     <CodeInput
                       length={codeDigits}
+                      max={CODE_DIGITS.max}
                       value={value}
                       onChange={setValue}
                       label={label}

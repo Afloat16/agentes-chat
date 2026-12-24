@@ -303,6 +303,9 @@ describe("a failed request in the person's words (errorText)", () => {
     expect(errorText(lang("en"), error)).toBe("That thing is busy right now.");
     expect(errorText(lang("pt-BR"), error)).toBe(ptBR.errors.said.conflict);
     expect(errorText(lang("pt-BR"), new ApiError(400, "thing.bad", "Bad thing"))).toBe(ptBR.errors.said.input);
+    const card = new ApiError(400, "card.not_applicable", "At most 5 agents");
+    expect(errorText(lang("pt-BR"), card)).toBe(ptBR.errors.said.card);
+    expect(errorText(lang("en"), card)).toBe("At most 5 agents");
     expect(errorText(lang("pt-BR"), new ApiError(404, "thing.gone", "No thing"))).toBe(ptBR.errors.said.gone);
     expect(errorText(lang("pt-BR"), new ApiError(503, "machine.busy", "Busy computer"))).toBe(
       ptBR.errors.said.computer,
@@ -562,6 +565,8 @@ test("a provider refused this server's own OAuth app: what's wrong and who fixes
  * hit goes in `KNOWN` instead.
  */
 const PLAIN_LINE = new Set([
+  // An agent's card refused by its values: the server's sentence in English, `errors.said.card` in any other language.
+  "card.not_applicable",
   // A right hand's catalog action on a server that didn't pass it what its screen needs: only the agent reads it, and
   // the app's own routes always pass it (`actionServices`).
   "action.no_service",

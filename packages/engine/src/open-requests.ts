@@ -19,7 +19,7 @@ const OPEN_CHANGE_DAYS = 30;
  */
 export interface OpenRequest {
   id: string;
-  kind: "browser" | "desktop" | "secret" | "question" | "change";
+  kind: "browser" | "desktop" | "secret" | "question" | "change" | "approval";
   /** What it asked, in its words. */
   what: string;
   runId: string | null;
@@ -145,6 +145,29 @@ function openRequestQueries(db: Executor, caller: Caller) {
           gt(agentQuestions.expiresAt, now),
         ),
       ),
+    /** Its approval cards asked in this conversation: `openApprovalsOf` lists them, with the workspace's others. */
+    approvals: db
+      .select({
+        id: approvals.id,
+        kind: sql<OpenRequest["kind"]>`'approval'`.as("kind"),
+        what: sql<string>`${approvals.title}`.as("what"),
+        runId: sql<string | null>`${approvals.runId}`.as("run_id"),
+        createdAt: approvals.createdAt,
+        ...place,
+      })
+      .from(approvals)
+      .innerJoin(messages, and(eq(messages.orgId, approvals.orgId), eq(messages.id, approvals.messageId)))
+      .innerJoin(channels, eq(channels.id, approvals.channelId))
+      .where(
+        and(
+          eq(approvals.orgId, orgId),
+          eq(approvals.agentId, agentId),
+          eq(approvals.channelId, channelId),
+          requestHere(caller, sql`${approvals.runId}`, sql`${messages.threadId}`),
+          eq(approvals.status, "pending"),
+          gt(approvals.expiresAt, now),
+        ),
+      ),
     // Waiting for a person's click: not decided yet, or left out by the review for a person to apply (`leftOutByReview`).
     changes: db
       .select({
@@ -175,16 +198,20 @@ export const openChangeSql = sql`(${contextProposals.status} = 'pending' or (${c
   and ${contextProposals.decidedByUserId} is null and ${contextProposals.review} is not null
   and cardinality(${contextProposals.itemIds}) = 0))`;
 
-/** A request a run waits on (help, a secret, a question): every kind but a proposed change, which no run waits on. */
-export type AskRequest = OpenRequest & { kind: Exclude<OpenRequest["kind"], "change"> };
-export const isAsk = (r: OpenRequest): r is AskRequest => r.kind !== "change";
+/**
+ * A request a run waits on for an answer (help, a secret, a question): not a proposed change, which no run waits on,
+ * nor an approval, which is a decision.
+ */
+export type AskRequest = OpenRequest & { kind: Exclude<OpenRequest["kind"], "change" | "approval"> };
+export const isAsk = (r: OpenRequest): r is AskRequest => r.kind !== "change" && r.kind !== "approval";
 
 /** Whether the agent has any open request in this conversation: one query, asked on every tool listing. */
 export async function hasOpenRequest(db: Executor, caller: Caller) {
   const q = openRequestQueries(db, caller);
   const [row] = rowsOf<{ open: boolean }>(
     await db.execute(
-      sql`select (exists(${q.handoffs}) or exists(${q.secrets}) or exists(${q.questions}) or exists(${q.changes})) as open`,
+      sql`select (exists(${q.handoffs}) or exists(${q.secrets}) or exists(${q.questions}) or exists(${q.changes})
+        or exists(${q.approvals})) as open`,
     ),
   );
   return row?.open === true;
@@ -198,12 +225,20 @@ export async function openRequestsOf(db: Executor, caller: Caller): Promise<Open
   return rows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 }
 
+/** One of the agent's open requests `withdraw_request` may take back from this conversation. */
+export async function openRequestHere(db: Executor, caller: Caller, id: string): Promise<OpenRequest | undefined> {
+  return [...(await openRequestsOf(db, caller)), ...(await openRequestQueries(db, caller).approvals)].find(
+    (r) => r.id === id,
+  );
+}
+
 const KIND_TEXT: Record<OpenRequest["kind"], string> = {
   browser: "help in your browser",
   desktop: "help on your desktop",
   secret: "a secret",
   question: "a question",
   change: "a change you proposed, waiting for a person's click",
+  approval: "an approval",
 };
 
 /** One request as the agent reads it: id, what, where (a proposed change has no one place: its card goes where asked). */
@@ -236,6 +271,8 @@ export interface OpenApproval {
    * later): then only that a card waits is said, not what or where.
    */
   shown: boolean;
+  /** Asked in this conversation: the agent may take it back from here, by its id. */
+  here: boolean;
 }
 
 /** The most approval cards the block lists; it reads one more to say older ones wait too. */
@@ -250,6 +287,7 @@ export async function openApprovalsOf(
   orgId: string,
   agentId: string,
   channelId: string,
+  caller?: Caller,
 ): Promise<OpenApproval[]> {
   const rows = await db
     .select({
@@ -269,6 +307,10 @@ export async function openApprovalsOf(
           or (exists (select 1 from ${everyReaderSql(sql`${orgId}::uuid`, sql`${channelId}::uuid`)} h)
             and not exists (select 1 from ${everyReaderSql(sql`${orgId}::uuid`, sql`${channelId}::uuid`)} h
               where not ${channelReaderSql(sql`${approvals.channelId}`, sql`h.user_id`)}))))`,
+      here: caller
+        ? sql<boolean>`(${approvals.channelId} = ${channelId}::uuid
+            and ${requestHere(caller, sql`${approvals.runId}`, sql`${messages.threadId}`)})`
+        : sql<boolean>`false`,
     })
     .from(approvals)
     .innerJoin(channels, eq(channels.id, approvals.channelId))
@@ -286,6 +328,7 @@ export async function openApprovalsOf(
   return rows.map(({ channelId: cid, messageId, threadId, ...r }) => ({
     ...r,
     shown: r.shown === true,
+    here: r.here === true,
     inThread: threadId !== null && threadId !== messageId,
     link: messageId ? messageLink(orgId, { id: messageId, channelId: cid, threadId }) : null,
   }));
@@ -303,7 +346,7 @@ export function openApprovalLine(a: OpenApproval, now = Date.now()) {
       : a.inThread
         ? `in a thread in #${a.channelName}`
         : `in #${a.channelName}`;
-  return `- "${cutText(a.title, 200)}" (\`${a.tool}\`), ${where}${a.link ? ` (${a.link})` : ""}, ${when}`;
+  return `- ${a.here ? `${a.id}: ` : ""}"${cutText(a.title, 200)}" (\`${a.tool}\`), ${where}${a.link ? ` (${a.link})` : ""}, ${when}`;
 }
 
 /** "# Your open requests", read every turn; null with none. */
@@ -317,6 +360,11 @@ export function openRequestsBlock(rows: OpenRequest[], cards: OpenApproval[] = [
     ...(cards.length > 0
       ? [
           "Your approval cards nobody decided yet, in the whole workspace, newest first. A person decides each on its card and it expires by itself: when someone asks about one, point to it instead of asking for the same action again.",
+          ...(cards.some((c) => c.shown && c.here)
+            ? [
+                "One with an id was asked here: when the person no longer wants it, take it back with `withdraw_request`.",
+              ]
+            : []),
           ...cards.slice(0, MAX_OPEN_APPROVALS).map((a) => openApprovalLine(a, now)),
           ...(cards.length > MAX_OPEN_APPROVALS ? ["- and older ones"] : []),
         ]

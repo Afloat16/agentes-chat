@@ -701,6 +701,56 @@ describe("Aprovar sempre", () => {
     expect(mcp.calls.map((c) => c.tool)).toEqual([COMPOSIO_EXECUTOR]);
   });
 
+  test("approved for good, what already waits of that kind goes too, in the same person's name; anything else waits", async () => {
+    f = await setup();
+    const { gateway, serverId } = await world(f);
+    const other = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Ops", handle: "ops", role: "Ops", instructions: "", credentialId: f.credential.id },
+      { model: "claude-sonnet-5-5" },
+    );
+    await grantScopes(f.db, f.org.id, other.id, [{ connectionId: serverId, scope: "connector:*" }]);
+    await f.db.update(schema.agents).set({ approvalsLevel: "risky" }).where(eq(schema.agents.id, other.id));
+    const owner = await addMember(f.db, f.org.id, "member", "bia");
+    const own = eq(schema.agents.id, f.agent.id);
+    await f.db.update(schema.agents).set({ ownerUserId: owner.id }).where(own);
+    const COMMENT = "GITHUB_CREATE_AN_ISSUE_COMMENT";
+    const ask = async (agentId: string, ...slugs: string[]) =>
+      asked(await invoke(gateway, await runOf(f, agentId), EXEC, { ...exec(...slugs), why: WHY })).id;
+    const first = await ask(f.agent.id, COMMENT);
+    // The same call from another run is a twin of the first one's card: another value makes it a request of its own.
+    const again = async (over: Partial<typeof schema.approvals.$inferInsert> = {}, slugs = [COMMENT], n = 90) => {
+      const input = { ...exec(...slugs), why: WHY, thought: `issue ${n}` };
+      const { id } = asked(await invoke(gateway, await runOf(f), EXEC, input));
+      if (Object.keys(over).length > 0)
+        await f.db.update(schema.approvals).set(over).where(eq(schema.approvals.id, id));
+      return id;
+    };
+    const covered = await again();
+    const named = { label: "Rui", requestedBy: null, requesterDecides: false };
+    const kept = {
+      otherAction: await again({}, [COMMENT, "GITHUB_MERGE_A_PULL_REQUEST"], 91),
+      notOffered: await again({ approveAlways: null }, [COMMENT], 92),
+      someoneElses: await again({ approvers: { ...named, userIds: [f.owner.id] } }, [COMMENT], 93),
+      formerOwners: await again({ ownerUserId: f.owner.id }, [COMMENT], 94),
+      ahead: await again({ runAt: new Date(Date.now() + 3_600_000) }, [COMMENT], 95),
+      otherAgent: await ask(other.id, COMMENT),
+    };
+    await decide(f, owner.id, first, { decision: "approve", always: true });
+    const rows = await f.db.select().from(schema.approvals);
+    const status = (id: string) => rows.find((r) => r.id === id)?.status;
+    expect(status(covered)).toBe("approved");
+    expect(Object.fromEntries(Object.entries(kept).map(([k, id]) => [k, status(id)]))).toEqual(
+      Object.fromEntries(Object.keys(kept).map((k) => [k, "pending"])),
+    );
+    const audits = await f.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "approval.approved"));
+    expect(audits.map((a) => [a.targetId, a.actorId]).sort()).toEqual(
+      [first, covered].map((id) => [id, owner.id]).sort(),
+    );
+  });
+
   test("only who decides the agent's approvals approves for good, and only where it's offered", async () => {
     f = await setup();
     const { gateway } = await world(f);
