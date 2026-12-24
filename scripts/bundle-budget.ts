@@ -54,9 +54,10 @@ export const BUDGET = {
    * agent does in that meeting and who was there, ADR 0298; 398: people brought into a direct call as its guests, what
    * marks them and what they are refused, and how fast an agent speaks in calls, ADR 0298, and a computer where agents
    * can't run anything, its line, its page's notice and what to do, ADR 0096; 400: the agents' own email, its page,
-   * settings, notices and a domain's records with each way they can fail, ADR 0333.
+   * settings, notices and a domain's records with each way they can fail, ADR 0333; 401: what an app's connection, a
+   * long read and a file say when they stop, four sentences on words that already filled 400.
    */
-  locale: 400,
+  locale: 401,
 } as const;
 
 const kib = (bytes: number) => Math.round(bytes / 1024);
