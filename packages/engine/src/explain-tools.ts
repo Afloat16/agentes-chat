@@ -7,6 +7,7 @@ import { canTalkTo, seesAgentDetails, speakerFor } from "./audience";
 import { UUID } from "./authority";
 import { readableChannelIds } from "./channels";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import { cutText } from "./format";
 import { inStandby, machineOnline } from "./machines";
 import { getMembership } from "./organizations";
 import { personBehindCall } from "./requester";
@@ -53,6 +54,8 @@ const FIRING_WAY_OUT: Record<string, string> = {
   person_limit: "its creator's monthly limit was reached",
   computer_failed: "the agent's computer had a problem. Way out: offer_open_page computers",
   computer_timeout: "the agent's computer took too long to answer. Way out: offer_open_page computers",
+  cli_failed:
+    "the AI program on the agent's computer stopped with an error. Way out: run it again (offer_open_page routines); if it keeps failing, offer_open_page computers",
   waiting_computer: "it waited for the agent's computer. Way out: offer_open_page computers",
   stale: "the agent's computer came back too late. Way out: offer_open_page computers",
   waiting_plan: "it waited for the AI plan's limit to reset",
@@ -333,7 +336,8 @@ export function explainTools(deps: { ai?: Pick<AiStatusDeps, "gateway" | "machin
       else lines.push("Last firings, newest first:");
       for (const f of firings.slice(0, FIRINGS)) {
         const why = firingWords(f.code);
-        lines.push(`- ${f.at}: ${f.status}${why ? `, ${why}` : ""}.`);
+        const said = f.codeParams?.detail ? ` It said: "${cutText(f.codeParams.detail, 160)}"` : "";
+        lines.push(`- ${f.at}: ${f.status}${why ? `, ${why}` : ""}.${said}`);
       }
       return { content: lines.join("\n") };
     },

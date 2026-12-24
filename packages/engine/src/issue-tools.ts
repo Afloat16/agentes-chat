@@ -7,6 +7,7 @@ import { canTalkTo, speakerFor } from "./audience";
 import { UUID } from "./authority";
 import { callableAgents, notCallableText } from "./brakes";
 import { consultationOrigin } from "./consultations";
+import { NotFoundError } from "./errors";
 import { cutText } from "./format";
 import { boardColumns, type IssueColumnView } from "./issue-columns";
 import { projectByName } from "./issue-projects";
@@ -271,7 +272,16 @@ const issueKey = (ref: string) => {
 };
 
 async function find(deps: IssueDeps, ctx: ToolContext, ref: string) {
-  return getIssue(deps.db, actorOf(ctx), ctx.orgId, issueKey(ref));
+  const key = issueKey(ref);
+  try {
+    if (key.id !== undefined && !UUID.test(key.id)) throw new NotFoundError();
+    return await getIssue(deps.db, actorOf(ctx), ctx.orgId, key);
+  } catch (error) {
+    if (!(error instanceof NotFoundError)) throw error;
+    throw new NotFoundError(
+      `no task "${cutText(ref, 60)}" that you can see here. Find it by its words (list_issues with query), and use the number it shows.`,
+    );
+  }
 }
 
 /** `assignees` as given: the whole list in its order, or undefined when left out. An empty list is nobody. */

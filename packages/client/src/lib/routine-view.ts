@@ -166,6 +166,13 @@ export function runOutcome(
   // A provider's failure by its cause, in the words the conversation uses for it.
   if (run.code.startsWith("provider_") && run.codeParams?.provider)
     return { key: `agentPage.activity.errors.${run.code}`, values: run.codeParams, fallback };
+  // The AI program on the computer the same way: which one, and what it said.
+  if (run.code === "cli_failed" && run.codeParams?.brain && run.codeParams.error)
+    return {
+      key: `agentPage.activity.errors.${run.codeParams.error}`,
+      values: run.codeParams,
+      fallback: `routines.code.${run.code}`,
+    };
   if ((RUN_CODES as readonly string[]).includes(run.code))
     return { key: `routines.code.${run.code}`, values: { ...(run.codeParams ?? {}) }, fallback };
   return { key: fallback, values: {} };

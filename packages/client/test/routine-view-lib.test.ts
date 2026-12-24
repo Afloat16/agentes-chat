@@ -79,6 +79,13 @@ describe("a routine's runs", () => {
       fallback: "routines.outcome.failed",
     });
     expect(say(run({ status: "failed", code: "provider_no_credit" })).key).toBe("routines.outcome.failed");
+    // The AI program on the computer: which one and what it said; without them, its plain words.
+    const cli = { brain: "Codex", error: "cli_failed", detail: "cannot fork" };
+    expect(say(run({ status: "failed", code: "cli_failed", codeParams: cli }))).toEqual({
+      key: "agentPage.activity.errors.cli_failed",
+      values: cli,
+      fallback: "routines.code.cli_failed",
+    });
     // A run that told people says so, whatever its code (its final text became the report).
     expect(say(run({ status: "reported", code: "auto_report" })).key).toBe("routines.outcome.reported");
     expect(say(run({ status: "silent" })).key).toBe("routines.outcome.silent");

@@ -1820,6 +1820,17 @@ test.if(posix)("a turn in one of its checkouts keeps the agent's whole folder (-
   expect(args[args.indexOf("--add-dir") + 1]).toBe(folder);
 });
 
+test.if(posix)("a folder granted to the agent is one of its folders for the command check too", async () => {
+  const { spawns, turn, ws } = setup();
+  const folder = await agentWorkspace(ws, AGENT);
+  const shared = tempDir("brain-shared-");
+  dirs.push(shared);
+  await turn(1, "hi", {}, undefined, { grants: [shared] });
+  const args = spawns()[0]?.args ?? [];
+  const config = JSON.parse(readFileSync(args[args.indexOf("--mcp-config") + 1] as string, "utf8"));
+  expect(config.mcpServers.agentes.env.AGENTES_MCP_FOLDERS.split(path.delimiter)).toEqual([folder, shared]);
+});
+
 test.if(posix)(
   "a chat turn starts in the agent's own folder, reads none of it and may only call our tools",
   async () => {

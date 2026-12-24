@@ -304,6 +304,47 @@ describe("read_conversation", () => {
     expect(await read(ctx, { channel: "general", message: ask.id })).toMatchObject({ isError: true });
   });
 
+  test("a public channel the agent isn't in says so; a private one, or none, reads as not found", async () => {
+    f = await setup({ contextTools: true });
+    const say = (channelId: string, body: string) =>
+      insertMessage(f.db, { orgId: f.org.id, channelId, author: { type: "person", userId: f.owner.id }, body });
+    const open = await createChannel(f.db, f.owner.id, f.org.id, { name: "produto" });
+    const secret = await createChannel(f.db, f.owner.id, f.org.id, { name: "diretoria", visibility: "private" });
+    const old = await createChannel(f.db, f.owner.id, f.org.id, { name: "antigo" });
+    await f.db.update(schema.channels).set({ archivedAt: new Date() }).where(eq(schema.channels.id, old.id));
+    const [inOpen, inSecret] = [await say(open.id, "aberto"), await say(secret.id, "fechado")];
+    const ctx = await runOn(f.general.id, (await say(f.general.id, "@dev lê os canais")).id);
+    for (const input of [{ channel: "produto" }, { message: inOpen.id }, { thread_id: inOpen.id }]) {
+      const out = await read(ctx, input);
+      expect(out.isError).toBe(true);
+      expect(out.content).toContain("You aren't in #produto");
+      expect(out.content).not.toContain("aberto");
+    }
+    const missing = (await read(ctx, { channel: "nada" })).content;
+    expect(missing).toStartWith("Not found");
+    for (const input of [
+      { channel: "diretoria" },
+      { channel: "antigo" },
+      { message: inSecret.id },
+      { thread_id: inSecret.id },
+      { thread_id: secret.id },
+    ])
+      expect(await read(ctx, input)).toEqual({ content: missing, isError: true });
+  });
+
+  test("thread_id takes the id of a DM the agent may read here", async () => {
+    f = await setup({ contextTools: true });
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+    const ask = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dm.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "o que eu pedi ontem?",
+    });
+    const ctx = await runOn(dm.id, ask.id);
+    expect((await read(ctx, { thread_id: dm.id })).content).toContain("o que eu pedi ontem?");
+  });
+
   test("search_context names who wrote a message, where, and its link", async () => {
     f = await setup({ contextTools: true });
     const m = await insertMessage(f.db, {

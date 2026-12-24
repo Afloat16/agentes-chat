@@ -25,7 +25,7 @@ import { type AgentsDmReads, agentsDmReads, readerOfMessage, readerOfRun } from 
 import { runAuthorityById, UUID } from "../authority";
 import { caches } from "../cache";
 import { callTranscriptTool } from "../calls/tools";
-import { isChannelMember, onlyReaderOf, peopleAllIn, personReach } from "../channels";
+import { isChannelMember, onlyReaderOf, peopleAllIn, personReach, publicChannelIds } from "../channels";
 import { cliStepOf, cliWorkLine, cliWorkSql } from "../cli-work";
 import { sessionChannelsReadByAll } from "../code-session-readers";
 import { codeSessionOf } from "../code-sessions";
@@ -547,7 +547,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           if (text !== null) return { content: text };
         }
         const { channels: allowed, asker } = await recallScope(ctx);
-        if (!/^[0-9a-f-]{36}$/i.test(id)) return { content: "Not found.", isError: true };
+        if (!/^[0-9a-f-]{36}$/i.test(id)) return nothingToExpand;
         const from = (channelIds: string[]) =>
           asker && channelIds.includes(asker.channelId) ? `From ${privateFrom(asker.name)}:\n` : "";
         const [item] = await getContextItems(ctx.db, ctx.orgId, [id]);
@@ -564,10 +564,10 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
             !allowed.includes(message.channelId) ||
             (dm && message.channelId === dm.channelId && !(await dm.ofMessages([id])))
           ) {
-            return { content: "Not found.", isError: true };
+            return nothingToExpand;
           }
           const only = post ? outsideContextNote(message.meta, { only: Number(post) }) : null;
-          if (only === "") return { content: "Not found.", isError: true };
+          if (only === "") return nothingToExpand;
           const body = message.meta?.readOutside === true ? neutralizeUntrusted(message.body) : message.body;
           // The posts first, cut to their starts: the result's own limit then falls on the body, never inside one.
           const content = only ?? [outsideContextNote(message.meta, { cutFor: id }), body].filter(Boolean).join("\n");
@@ -582,7 +582,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           !personMayRead(item, person, ctx.agentId) ||
           (dm && !(await dm.item(item)))
         ) {
-          return { content: "Not found.", isError: true };
+          return nothingToExpand;
         }
         // Opened is used (ADR 0167): it counts, like an item that matched the request.
         if (UUID.test(ctx.runId)) await recordContextUse(ctx.db, ctx.orgId, ctx.runId, [item.id]).catch(() => {});
@@ -635,6 +635,26 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
       },
       async execute(input, ctx) {
         const notFound = { content: "Not found, or not a conversation you can read.", isError: true };
+        /** A public channel's name is everyone's in the workspace, so only there the answer says what is missing. */
+        const unreadable = async (channelId: string) => {
+          const [open] = await ctx.db
+            .select({ name: schema.channels.name })
+            .from(schema.channels)
+            .where(
+              and(
+                inArray(schema.channels.id, [...(await publicChannelIds(ctx.db, ctx.orgId, [channelId]))]),
+                // A routine's room is never one to join; a channel it is in is out of reach here for another reason.
+                isNull(schema.channels.dmKey),
+                sql`not exists (select 1 from ${schema.channelMembers} m where m.channel_id = ${channelId}::uuid and m.agent_id = ${ctx.agentId}::uuid)`,
+              ),
+            );
+          return open
+            ? {
+                content: `You aren't in #${open.name}, so you can't read it. It is a public channel: your owner or an administrator can add you to it. Tell the people so, in your reply or your report.`,
+                isError: true,
+              }
+            : notFound;
+        };
         if ([input.message, input.channel, input.thread_id].filter((v) => str(v).trim()).length > 1) {
           return { content: "Give only one of message, channel or thread_id.", isError: true };
         }
@@ -653,7 +673,7 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           // conversation a code session was opened from, read around it by the session's agent (ADR 0215 §11).
           if (!allowed.includes(m.channelId)) {
             const readable = await originReadable(ctx, m);
-            if (!readable) return notFound;
+            if (!readable) return unreadable(m.channelId);
             if (readable === "message") return { content: conversationText([m], m.id) };
           }
           place = { channelId: m.channelId, threadId: m.threadId };
@@ -671,17 +691,24 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
                 eq(schema.channels.kind, "channel"),
               ),
             );
-          if (!found || !allowed.includes(found.id)) return notFound;
+          if (!found) return notFound;
+          if (!allowed.includes(found.id)) return unreadable(found.id);
           place = { channelId: found.id, threadId: null };
         } else if (str(input.thread_id)) {
+          const id = str(input.thread_id).trim();
           const [root] = await describeMessages(
             ctx.db,
             ctx.orgId,
-            [str(input.thread_id)].filter((v) => UUID.test(v)),
+            [id].filter((v) => UUID.test(v)),
           );
-          if (!root || (!allowed.includes(root.channelId) && (await originReadable(ctx, root)) !== "conversation"))
-            return notFound;
-          place = { channelId: root.channelId, threadId: root.threadId ?? root.id };
+          if (root) {
+            if (!allowed.includes(root.channelId) && (await originReadable(ctx, root)) !== "conversation")
+              return unreadable(root.channelId);
+            place = { channelId: root.channelId, threadId: root.threadId ?? root.id };
+          }
+          // A conversation's own id (a DM has no name to ask for it by).
+          else if (allowed.includes(id)) place = { channelId: id, threadId: null };
+          else return notFound;
         } else if (!allowed.includes(ctx.channelId)) return notFound;
         const scope = and(
           eq(messages.orgId, ctx.orgId),
@@ -1671,23 +1698,33 @@ async function recordSave(ctx: ToolContext, res: ConsolidateResult) {
   ]);
 }
 
+/** The same words for an id that doesn't exist and one this run may not know of. */
+const NO_MEMORY =
+  "No memory with that id that you can change here. search_context gives the ids of the ones you can; don't try this one again.";
+
+/** `expand`'s answer to an id it can't open, whatever the reason: it never tells a hidden item from a missing one. */
+const nothingToExpand: ToolOutput = {
+  content:
+    "Nothing you can open here has that id, and trying it again won't change that. expand takes the id of a memory item, of a message, or of a tool call of this run that was cut short. For what was said or done before, use read_conversation or search_context.",
+  isError: true,
+};
+
 /**
  * An item this run may change: visible here, active, and either this agent's own memory or a shared item the
  * requester administers. With no person behind the run, only what the agent or its learning wrote itself (ADR 0120).
  */
 async function changeableItem(ctx: ToolContext, id: string, requester: string | null): Promise<ContextItem | string> {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return "Not found.";
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return NO_MEMORY;
   const kept = await rightHandKeeps(ctx);
   if ("refused" in kept) return kept.refused;
   const [item] = await getContextItems(ctx.db, ctx.orgId, [id]);
   const allowed = await agentVisibleChannels(ctx.db, ctx.orgId, ctx.agentId);
   if (item?.status !== "active" || item.supersededBy || !item.channelIds.every((c) => allowed.includes(c))) {
-    return "Not found.";
+    return NO_MEMORY;
   }
   if (item.agentId && item.agentId !== ctx.agentId) return "That memory belongs to another agent.";
   // The right hand is in every person's DM: of its own memory, only this person's is theirs to change.
-  if (kept.person && item.agentId && !(item.scopeType === "person" && item.scopeId === kept.person))
-    return "Not found.";
+  if (kept.person && item.agentId && !(item.scopeType === "person" && item.scopeId === kept.person)) return NO_MEMORY;
   // A rule's authority: the person who wrote this run's message, and one who may change it (`requireEdit`).
   if (item.kind === "rule") {
     const author = (await triggerPerson(ctx))?.id;
