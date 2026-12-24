@@ -219,7 +219,8 @@ export function EmailDomainDialog({
         <Button
           variant="primary"
           loading={act.remove.isPending || act.add.isPending}
-          onClick={() => act.remove.mutate(undefined, { onSuccess: again })}
+          // A refusal shows on the first step's field, which holds the name.
+          onClick={() => act.remove.mutate(undefined, { onSuccess: () => act.add.mutate(name) })}
         >
           {t("agentEmail.domain.lost.again")}
         </Button>

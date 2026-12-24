@@ -390,6 +390,22 @@ test("a domain says what really happened to it: broken, lost, never finished or 
   }
 });
 
+test("a lost domain that can't be added again says why once, its name still in the field", async () => {
+  await open("/settings/email", {
+    own: true,
+    change: (mail) => {
+      mail.domain.show("lost", "agents.example.org");
+      mail.domain.client.add = async () => {
+        throw emailDomainRefusals.limit();
+      };
+    },
+  });
+  await click(button(/^agents\.example\.org/));
+  await click(button("Remove and add again"));
+  expect(screen().getByRole<HTMLInputElement>("textbox", { name: "Domain" }).value).toBe("agents.example.org");
+  expect(document.body.textContent?.split("That's enough new domains for today").length).toBe(2);
+});
+
 test("a record to remove is what the dialog asks for, and it stands before the ones that were found", async () => {
   await open("/settings/email", {
     own: true,
