@@ -60,7 +60,8 @@ describe("inboxes", () => {
 
   test("an address that has an inbox already keeps it; one that can't be read is tried later", async () => {
     const { ms, mail, inboxId } = await setup();
-    expect(await mail.createInbox({ address: ADA, fromNames: ["Ada"] })).toEqual({ inboxId });
+    expect(await mail.createInbox({ address: ADA, fromNames: ["Grace"] })).toEqual({ inboxId });
+    expect(ms.inboxes.get(inboxId)?.fromName).toBe("Grace");
     ms.next("GET /inboxes/", { status: 404, name: "not_found" });
     const taken = await failure(mail.createInbox({ address: ADA, fromNames: ["Ada"] }));
     expect([taken.code, taken.retryable]).toEqual(["address_taken", true]);

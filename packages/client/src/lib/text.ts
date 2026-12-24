@@ -1,14 +1,6 @@
 import { plainLines } from "./markdown";
 
-/** `Acme Saúde` → `acme-saude` (display only: the backend has no slug yet). */
-export const slugify = (value: string) =>
-  value
-    .trim()
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
+export { slugify } from "@agenteschat/tokens/names";
 
 /** `Íris B.` → `irisb`: an agent @handle (2–32 chars: a-z, 0-9, - or _; see HANDLE_PATTERN in the engine). */
 export function handleFrom(name: string) {

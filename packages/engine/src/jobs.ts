@@ -12,6 +12,7 @@ import type {
 } from "@agenteschat/adapters";
 import { and, count, eq, inArray, isNull, ne, queryTrace, schema, sql } from "@agenteschat/db";
 import { ACCOUNT_CONTACT_JOB, saveAccountContact } from "./account-contacts";
+import { agentMailJobHandlers } from "./agent-mail/jobs";
 import { AGENT_MEDIA_JOB, enqueueAgentMedia, maybeSendAgentMedia } from "./agent-media";
 import { AGENT_QUALITY_JOB, measureAgentQuality } from "./agent-quality";
 import { ACCOUNT_OPENED_JOB } from "./ai-accounts/serves";
@@ -1515,6 +1516,8 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     },
     // What else the right hand does by itself: each lane's own jobs (`right-hand-lane.ts`).
     ...lodiLaneHandlers(deps),
+    // Agents' own email addresses (ADR 0333): their inboxes made, renamed and deleted at the provider.
+    ...agentMailJobHandlers(deps.db),
     // Live files (ADR 0196): their changes folded into the state, and a version after a quiet spell.
     ...liveJobHandlers({ artifacts: deps.artifacts, pubsub: deps.pubsub, log: deps.log }),
     // Pictures asked for on a canvas (ADR 0197): made through the gateway, placed where their placeholders wait.

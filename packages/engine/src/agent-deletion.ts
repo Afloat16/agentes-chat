@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNull, like, ne, or, schema, sql } from "@agenteschat/db";
+import { eraseAgentMail } from "./agent-mail/erase";
 import { deletedHandle, requireAgentManager } from "./agents";
 import { recordAudit } from "./audit";
 import { notifyBrowser, revokeAgentBrowsers } from "./browser/devices";
@@ -168,6 +169,7 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
     ]) {
       await tx.delete(table).where(and(eq(table.orgId, orgId), eq(table.agentId, agentId)));
     }
+    await eraseAgentMail(tx, orgId, agentId, now);
     // Out of every channel, it is responsible for none.
     await tx
       .update(channels)

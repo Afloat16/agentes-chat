@@ -68,6 +68,12 @@ address is on for every agent.
 
 - Migration 0526 adds `mail_names`, `agent_addresses`, `agent_mail_threads` and `agent_mail_items`, and
   `mail_slug` and `mail_new_agents` on `organization_settings`. An older server ignores them.
+- An agent is made without waiting for the provider: its address is reserved with it, and a job makes the inbox. Agents
+  there before get theirs from a sweep, a few a minute, workspaces at work first.
+- The provider makes only so many inboxes an hour for the whole server, so the sweep takes one turn a minute however many
+  processes run, and a workspace on hold has its new agents' names kept and their inboxes made once it is open.
+- Deleting an agent deletes its email, its rooms and its inbox. What it sent in the last 7 days stays as rows with no
+  words, names or recipients, so that deleting an agent doesn't clear the workspace's bounces.
 - Turning an address off keeps it and its inbox. Email that arrives meanwhile is not brought in later.
 - Resetting a workspace deletes its agents, so its assistant gets a new address: the old name can't be told apart from
   one given again.

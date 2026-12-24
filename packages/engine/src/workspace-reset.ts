@@ -14,6 +14,7 @@ import {
   untimedTransaction,
 } from "@agenteschat/db";
 import { type AgentDeletionDeps, eraseAgent } from "./agent-deletion";
+import { releaseAddresses } from "./agent-mail/addresses";
 import { recordAudit } from "./audit";
 import { invalidateOrg } from "./cache";
 import { ForbiddenError } from "./errors";
@@ -432,6 +433,8 @@ export async function resetWorkspace(
           notInArray(schema.outbox.kind, [...RESET_KEEPS_JOBS]),
         ),
       );
+    // Of an agent made while the ones above went: theirs were released as they were erased.
+    await releaseAddresses(tx, eq(schema.agentAddresses.orgId, orgId));
     // ponytail: one transaction for every table but the bulk of messages and runs; batch others if a reset outlives
     // the job's lease.
     for (const table of RESET_ERASES) {

@@ -19,7 +19,8 @@ import { type AppLocale, isAppLocale, localeInfo } from "@agenteschat/i18n/local
 import type { ModelMessage, SystemBlock } from "@agenteschat/providers";
 import { codingApps, isCodingApp } from "@agenteschat/providers/coding";
 import { UNDO_WINDOW_MS } from "./agent-actions";
-import { type MailMessage, mailNote, mailOf, mailPlace, mailText } from "./agent-mail/prompt";
+import { currentAddress } from "./agent-mail/addresses";
+import { type MailMessage, mailNote, mailOf, mailPlace, mailText, ownAddress } from "./agent-mail/prompt";
 import { agentStyleLine, isAgentStyle } from "./agent-style";
 import type { Agent } from "./agents";
 import { readerOf, readerOfMessage } from "./agents-dm-reads";
@@ -1056,7 +1057,7 @@ async function strangerContext(
 ): Promise<RunContext> {
   const { org, channel, trigger, personal } = here;
   const inMailRoom = isMailRoomKey(channel.dmKey);
-  const [rows, zone, root] = await Promise.all([
+  const [rows, zone, root, own] = await Promise.all([
     db
       .select()
       .from(messages)
@@ -1072,6 +1073,7 @@ async function strangerContext(
       .limit(options.maxMessages),
     zoneOf(db, run.orgId, null),
     messageRoot(db, run.orgId, trigger.id),
+    currentAddress(db, agent.id),
   ]);
   const thread = root.kind === "app" ? root.conversation : null;
   const its = await Promise.all(
@@ -1095,6 +1097,7 @@ async function strangerContext(
     rulesText(run, agent, options, {}, personal, level),
     [workspaceLine(org.name, personal), aboutWorkspace(org.context, personal)].filter(Boolean).join("\n\n"),
     agentText(agent, personal),
+    ...(own ? [ownAddress(own.address)] : []),
   ];
   const system: ContextBlock[] = [
     ...settled.map((text, i) => ({ text, ...(i > 0 ? { cache: true } : {}) })),

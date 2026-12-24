@@ -125,7 +125,7 @@ export interface AgentMailDraft {
 export interface AgentMail {
   readonly domain: string;
   /**
-   * Creates it, or finds the one that already has this address. `fromNames`: what recipients see, the one wanted
+   * Creates it, or takes over the one that already has this address, with these names. `fromNames`: what recipients see, the one wanted
    * first. MillionSend refuses a name that reads like an address, a link or a phone number: the next one is tried.
    */
   createInbox(i: { address: string; fromNames: string[] }): Promise<{ inboxId: string }>;
@@ -377,6 +377,11 @@ export function createAgentMail(options: {
     };
   }
 
+  async function renameInbox(inboxId: string, fromNames: string[]): Promise<void> {
+    const answer = await named(fromNames, (from_name) => request("PATCH", `/inboxes/${idOf(inboxId)}`, { from_name }));
+    if (!ok(answer)) throw refused(answer);
+  }
+
   return {
     domain: options.domain,
 
@@ -405,15 +410,13 @@ export function createAgentMail(options: {
       // Held by another team, or deleted this moment.
       if (existing.status === 404) throw new AgentMailError(`${address} is taken`, true, "address_taken");
       if (!ok(existing)) throw refused(existing);
-      return { inboxId: idIn(existing.data, "id") };
+      const inboxId = idIn(existing.data, "id");
+      // Made by an attempt whose answer was lost, maybe with names that changed since.
+      await renameInbox(inboxId, fromNames);
+      return { inboxId };
     },
 
-    async renameInbox(inboxId, fromNames) {
-      const answer = await named(fromNames, (from_name) =>
-        request("PATCH", `/inboxes/${idOf(inboxId)}`, { from_name }),
-      );
-      if (!ok(answer)) throw refused(answer);
-    },
+    renameInbox,
 
     async deleteInbox(address) {
       const inbox = await request("GET", `/inboxes/${encodeURIComponent(address)}`);

@@ -173,6 +173,10 @@ export const LONG_JOB_KINDS = [
   "clis.releases",
   // A file uploaded in parts is read whole, as a stream, for its hash.
   "file.hash",
+  // An agent's inbox at the email provider: a workspace renamed or purged queues one per agent (`agent-mail/`).
+  "agent_mail.provision",
+  "agent_mail.release",
+  "agent_mail.rename",
 ];
 
 const longJobSql = inArray(outbox.kind, LONG_JOB_KINDS);

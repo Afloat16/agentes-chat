@@ -1087,7 +1087,9 @@ links, and budget and approval alerts. `MILLIONSEND_API_KEY` wins when both are 
    each workspace's agents are on a name of their own under it. Besides the domain's own records it needs an MX record
    for `*.agents.example.com` to the same mail server, or email to agents never arrives. Use a domain with no other
    mailboxes, and a MillionSend team of its own: bounces and complaints about any agent's email count for the whole
-   team.
+   team. Its return path stays `send`, and its tracking subdomain, if you set one, has to be `links`, `link`, `track`,
+   `tracking`, `click` or `clicks`: MillionSend takes no inbox on those two names, and no workspace is given one of
+   these.
 2. Create an API key with full access, not limited to a domain or an inbox (`AGENT_MAIL_API_KEY`).
 3. Create a webhook to `{PUBLIC_URL}/api/webhooks/agent-mail` for the events `inbox.email.received`,
    `inbox.email.quarantined`, `email.delivered`, `email.bounced` and `email.complained`, and set its signing secret in

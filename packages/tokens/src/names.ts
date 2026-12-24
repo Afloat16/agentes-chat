@@ -4,6 +4,16 @@
  */
 export const isIdHandle = (handle: string) => /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/i.test(handle);
 
+/** `Acme Saúde` → `acme-saude`: lower-case letters, digits and single dashes, none first or last. */
+export const slugify = (value: string) =>
+  value
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
 /** A last word that tells same-named relatives apart ("III", "Jr.", "Filho"), not a surname. */
 const AGNOMEN = /^(?:jr|sr|ii|iii|iv|j[uú]nior|filho|neto|sobrinho)\.?$/i;
 
