@@ -63,13 +63,16 @@ export function registerDocumentBuilder(kind: SearchKind, builder: DocumentBuild
 }
 
 registerDocumentBuilder("message", async (db, orgId, id) => {
-  const [m] = await db
-    .select()
+  const [row] = await db
+    .select({ m: messages, channelDeletedAt: channels.deletedAt })
     .from(messages)
+    .innerJoin(channels, eq(channels.id, messages.channelId))
     .where(and(eq(messages.id, id), eq(messages.orgId, orgId)));
+  if (!row || row.channelDeletedAt) return null;
+  const { m } = row;
   // A notice only its agent reads, or one written for the agent that is never news, is nobody's to find. Nor is a
   // message of a confidential thread (ADR 0190): the job that asks for it deletes what was indexed before the mark.
-  if (!m || m.deletedAt || isQuietNotice(m.meta) || isConfidential(m.meta)) return null;
+  if (m.deletedAt || isQuietNotice(m.meta) || isConfidential(m.meta)) return null;
   return { orgId, kind: "message", sourceId: m.id, channelIds: [m.channelId], body: m.body, createdAt: m.createdAt };
 });
 
@@ -147,7 +150,12 @@ async function upsertWithEmbeddings(deps: SearchDeps, orgId: string, docs: Searc
       withVectors.push({ ...d, embedding: embedded?.vectors[i] ?? null, embeddingModel: embedded?.model ?? null });
     }
   }
-  await (await deps.search.forOrg(orgId)).upsert(withVectors);
+  const index = await deps.search.forOrg(orgId);
+  await index.upsert(withVectors);
+  // What was deleted since `docs` were built may have left the index before they went in: nothing else takes it out.
+  const gone: SearchDocument[] = [];
+  for (const d of docs) if (!(await builders.get(d.kind)?.(deps.db, orgId, d.sourceId))) gone.push(d);
+  if (gone.length > 0) await index.delete(gone.map(({ kind, sourceId }) => ({ kind, sourceId })));
   if (failed) throw failure;
 }
 
