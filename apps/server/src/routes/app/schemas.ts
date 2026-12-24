@@ -2,6 +2,7 @@ import { ACCOUNT_KINDS, BRAIN_EFFORTS, BRAIN_SPEEDS } from "@agenteschat/adapter
 import { schema } from "@agenteschat/db";
 import {
   AGENT_ACTION_KINDS,
+  AGENT_EMAIL_STATES,
   AGENT_STYLES,
   CHAT_AGENT_LISTS,
   CHAT_LIST_STYLES,
@@ -364,6 +365,19 @@ export const Organization = z
       description:
         "Who the workspace is for (ADR 0159): `team` or `personal`. It changes the apps' defaults and words, never what anyone may do. Changed with `PATCH …/settings`.",
     }),
+    agentMail: z
+      .object({
+        domain: z.string(),
+        suffix: z.string().nullable().openapi({
+          description:
+            "What the workspace's addresses end with, `@acme.agents.example.com`; null until its first agent has one.",
+        }),
+        newAgents: z.boolean().openapi({ description: "Whether a new agent's email starts on." }),
+      })
+      .optional()
+      .openapi({
+        description: "In `GET /me`: its agents have their own email addresses (ADR 0333). Absent: they have none here.",
+      }),
   })
   .openapi("Organization");
 
@@ -714,6 +728,13 @@ export const Agent = z
       description:
         "Whether the current person's lists and pickers name it: every agent with `view_all_agents` or `manage_agents`, but a private one (it answers only its owner) only for who sees how it works (`seesDetails`). False: it stays out of every list; its messages and its public card still show. Absent (older servers): true.",
     }),
+    email: z
+      .object({ address: z.string(), state: z.enum(AGENT_EMAIL_STATES) })
+      .optional()
+      .openapi({
+        description:
+          "Its own email address (ADR 0333), for whoever its lists name it to. `creating`: it doesn't receive yet. Absent: agents have no email here, or its address is still on the way.",
+      }),
     appearance: AgentAppearance.nullable().openapi({ description: "Its look; null = the default." }),
     mediaReplies: z.boolean().openapi({
       description:

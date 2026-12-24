@@ -57,6 +57,9 @@ import type {
   AgentComputer,
   AgentDatabase,
   AgentDetail,
+  AgentEmailConversation,
+  AgentEmailPage,
+  AgentEmailSettings,
   AgentForYou,
   AgentGroup,
   AgentHolds,
@@ -341,6 +344,7 @@ import type {
   WorkspaceActionCard,
   WorkspaceActionCardView,
   WorkspaceBoot,
+  WorkspaceEmail,
   WorkspaceLimits,
   WorkThreadResult,
   XcodeFixView,
@@ -600,6 +604,23 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       stop: (orgId, agentId, seat) =>
         request<void>(`${org(orgId)}/agents/${enc(agentId)}/browser/stop`, { json: {}, query: seat ? { seat } : {} }),
       restart: (orgId, agentId) => request<void>(`${org(orgId)}/agents/${enc(agentId)}/browser/restart`, { json: {} }),
+    },
+    agentEmail: {
+      list: (orgId, agentId, { filter, q, cursor } = {}) =>
+        request<AgentEmailPage>(`${org(orgId)}/agents/${enc(agentId)}/email`, {
+          query: { ...(filter ? { filter } : {}), ...(q ? { q } : {}), ...(cursor ? { cursor } : {}) },
+        }),
+      thread: (orgId, agentId, threadId) =>
+        request<AgentEmailConversation>(`${org(orgId)}/agents/${enc(agentId)}/email/threads/${enc(threadId)}`),
+      settings: (orgId, agentId) => request<AgentEmailSettings>(`${org(orgId)}/agents/${enc(agentId)}/email/settings`),
+      update: (orgId, agentId, input) =>
+        request<AgentEmailSettings>(`${org(orgId)}/agents/${enc(agentId)}/email/settings`, {
+          method: "PATCH",
+          json: input,
+        }),
+      workspace: (orgId) => request<WorkspaceEmail>(`${org(orgId)}/email`),
+      updateWorkspace: (orgId, input) =>
+        request<WorkspaceEmail>(`${org(orgId)}/email`, { method: "PATCH", json: input }),
     },
     agentProxies: {
       list: (orgId) => request<AgentProxies>(`${org(orgId)}/agent-proxies`),

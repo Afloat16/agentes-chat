@@ -283,6 +283,7 @@ const COVERED: Record<string, string> = {
   "POST /dms": "send_message",
   // update_agent
   "PATCH /agents/:agentId": "update_agent",
+  "PATCH /agents/:agentId/email/settings": "update_agent",
   "PUT /agents/:agentId/brain": "update_agent",
   "PUT /agents/:agentId/channels": "update_agent",
   "PUT /agents/:agentId/group": "update_agent",
@@ -359,6 +360,7 @@ const COVERED: Record<string, string> = {
   "DELETE /members/:userId": "workspace_admin.member_remove",
   "PATCH /members/:userId": "workspace_admin.member_role",
   "PUT /members/:userId/roles": "workspace_admin.member_roles",
+  "PATCH /email": "workspace_admin.email_settings",
   "PATCH /onboarding": "workspace_admin.onboarding",
   "PATCH /": "workspace_admin.organization",
   "POST /members/:userId/password-link": "workspace_admin.password_link",

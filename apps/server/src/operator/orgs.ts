@@ -2,6 +2,7 @@ import { isWorkAreaAnswer, WORK_AREA_ANSWERS } from "@agenteschat/client/lib/wor
 import { eq, schema } from "@agenteschat/db";
 import {
   liveProcesses,
+  OPERATOR_AGENT_MAIL_DAYS,
   operatorListOrgs,
   operatorOrg,
   operatorUser,
@@ -270,6 +271,25 @@ const Org = z
       })
       .nullable()
       .openapi({ description: "The operator's deletion hold (`PUT /orgs/{orgId}/deletion-hold`); null when none." }),
+    agentMail: z
+      .object({
+        addresses: z
+          .object({ on: z.number().int(), off: z.number().int(), creating: z.number().int(), failed: z.number().int() })
+          .openapi({ description: "Its agents' own addresses, by state." }),
+        emails: z
+          .object({
+            received: z.number().int(),
+            held: z.number().int().openapi({ description: "Of `received`: set aside unread, as spam or unsafe." }),
+            sent: z.number().int(),
+            bounced: z.number().int().openapi({ description: "Of `sent`." }),
+            complained: z.number().int().openapi({ description: "Of `sent`: reported as spam." }),
+          })
+          .openapi({ description: `In the last ${OPERATOR_AGENT_MAIL_DAYS} days.` }),
+      })
+      .nullable()
+      .openapi({
+        description: "Its agents' own email (ADR 0333), in counts: no address. Null where agents have none.",
+      }),
   })
   .openapi("OperatorOrg");
 

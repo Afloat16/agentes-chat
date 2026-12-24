@@ -536,6 +536,57 @@
             },
             "required": ["heldAt", "reason"],
             "description": "The operator's deletion hold (`PUT /orgs/{orgId}/deletion-hold`); null when none."
+          },
+          "agentMail": {
+            "type": ["object", "null"],
+            "properties": {
+              "addresses": {
+                "type": "object",
+                "properties": {
+                  "on": {
+                    "type": "integer"
+                  },
+                  "off": {
+                    "type": "integer"
+                  },
+                  "creating": {
+                    "type": "integer"
+                  },
+                  "failed": {
+                    "type": "integer"
+                  }
+                },
+                "required": ["on", "off", "creating", "failed"],
+                "description": "Its agents' own addresses, by state."
+              },
+              "emails": {
+                "type": "object",
+                "properties": {
+                  "received": {
+                    "type": "integer"
+                  },
+                  "held": {
+                    "type": "integer",
+                    "description": "Of `received`: set aside unread, as spam or unsafe."
+                  },
+                  "sent": {
+                    "type": "integer"
+                  },
+                  "bounced": {
+                    "type": "integer",
+                    "description": "Of `sent`."
+                  },
+                  "complained": {
+                    "type": "integer",
+                    "description": "Of `sent`: reported as spam."
+                  }
+                },
+                "required": ["received", "held", "sent", "bounced", "complained"],
+                "description": "In the last 7 days."
+              }
+            },
+            "required": ["addresses", "emails"],
+            "description": "Its agents' own email (ADR 0333), in counts: no address. Null where agents have none."
           }
         },
         "required": [
@@ -548,7 +599,8 @@
           "limits",
           "meters",
           "deletion",
-          "deletionHold"
+          "deletionHold",
+          "agentMail"
         ]
       },
       "OperatorStanding": {

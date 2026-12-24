@@ -217,6 +217,43 @@ describe("names", () => {
     expect([...ms.inboxes.values()].map((i) => i.fromName)).toEqual(["Grace, AI agent at Acme"]);
   });
 
+  test("renamed in a transaction still open when its inbox is saved, the inbox gets the new name", async () => {
+    await world();
+    const ada = await make("Ada");
+    // What making it reads and saves while the rename isn't committed: the old name, twice.
+    const own = await currentAddress(f.db, ada.id);
+    const { inboxId } = await ms.mail.createInbox({
+      address: own?.address ?? "",
+      fromNames: fromNames("Ada", "Acme"),
+    });
+    await f.db.delete(outbox).where(eq(outbox.kind, "agent_mail.provision"));
+    await updateAgent(f.db, f.owner.id, f.org.id, ada.id, { name: "Grace" });
+    await f.db.update(agentAddresses).set({ inboxId, state: "ready" }).where(eq(agentAddresses.agentId, ada.id));
+    await drain();
+    expect(ms.inboxes.get(inboxId)?.fromName).toBe("Grace, AI agent at Acme");
+  });
+
+  test("two renames that cross end on the newer name", async () => {
+    await world();
+    const ada = await make("Ada");
+    await drain();
+    const { renameInbox } = ms.mail;
+    let crossed = false;
+    ms.mail.renameInbox = async (inboxId, names) => {
+      if (!crossed) {
+        crossed = true;
+        // The newer rename, whole, between this one's read and its call.
+        await updateAgent(f.db, f.owner.id, f.org.id, ada.id, { name: "Hopper" });
+        await f.db.delete(outbox).where(eq(outbox.kind, "agent_mail.rename"));
+        await renameInbox(inboxId, fromNames("Hopper", "Acme"));
+      }
+      return renameInbox(inboxId, names);
+    };
+    await updateAgent(f.db, f.owner.id, f.org.id, ada.id, { name: "Grace" });
+    await drain();
+    expect([...ms.inboxes.values()].map((i) => i.fromName)).toEqual(["Hopper, AI agent at Acme"]);
+  });
+
   test("renamed between two attempts, the first having made the inbox, the second puts the new name on it", async () => {
     await world();
     ms.next("POST /inboxes", "lost");

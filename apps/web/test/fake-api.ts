@@ -159,6 +159,7 @@ import type {
 import { outlookSource } from "@agenteschat/client/lib/usage-overview";
 import { driveFolder, isSecretFile } from "@agenteschat/ui/names";
 import { createFakeAccess } from "./fakes/access";
+import { createFakeAgentEmail, type FakeAgentEmail } from "./fakes/agent-email";
 import { createFakeApps, type FakeApps } from "./fakes/apps";
 import { createMockArtifacts } from "./fakes/artifacts";
 import { createFakeBrowser, type FakeBrowser } from "./fakes/browser";
@@ -843,6 +844,8 @@ export interface FakeState {
   closeThreadByItself?: (orgId: string, threadId: string) => Promise<void>;
   /** Set by `createFakeApi`: the Drive an import copies the agents' files into (the artifacts fake). */
   drive?: ApiClient["artifacts"];
+  /** Set by `createFakeApi`: the agents' own email (off until a test turns it on, `fakeAgentEmailOf`). */
+  agentEmail?: FakeAgentEmail;
   /** Make `chat.post` fail (optimistic send tests): `true` is the server refusing it, or this error. */
   failPosts?: boolean | ApiError;
   /** `chat.post` waits for this (to see the pending state). */
@@ -1938,9 +1941,15 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
   };
   // A person who picked Portuguese, as the screens' tests read it (`useServerLocale` keeps the app in it), and who said
   // their own area already (the onboarding asks it once per account): a test of that screen sets `workArea: null`.
-  const meNow = () =>
-    state.me &&
-    withPermissions({ ...state.me, user: { locale: "pt-BR", localeAuto: false, workArea: "dev", ...state.me.user } });
+  const meNow = () => {
+    if (!state.me) return state.me;
+    const mail = state.agentEmail?.org;
+    return withPermissions({
+      ...state.me,
+      ...(mail ? { organizations: state.me.organizations.map((o) => ({ ...o, agentMail: { ...mail } })) } : {}),
+      user: { locale: "pt-BR", localeAuto: false, workArea: "dev", ...state.me.user },
+    });
+  };
   /** What finishing a workspace's onboarding answers, as the server does: where it opens, and `/me` now. */
   const opened = () => ({
     rightHandId: state.agents.find((a) => a.builtin === "right_hand")?.id ?? null,
@@ -2001,6 +2010,13 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     const canEdit = a.canEdit ?? (a.ownerUserId === me || canManage || named);
     const canManageRoutines = a.canManageRoutines ?? (canEdit || (holds("manage_routines") && reach));
     return { canManage, canEdit, canManageRoutines };
+  };
+  const agentEmail = createFakeAgentEmail(log, () => state.agents.map((a) => ({ ...a, ...rightsOf(a) })));
+  state.agentEmail = agentEmail;
+  /** Its address, to whoever sees it listed; absent while agents have no email. */
+  const emailLine = (a: Agent) => {
+    const s = agentEmail.settings.get(a.id);
+    return s?.address && listsToMe(a) ? { email: { address: s.address, state: s.state } } : {};
   };
   /** The agent with what I may do with it and its "Who can edit", as the server sends it (`toAgent`). */
   const withRights = (a: Agent, seesDetails: boolean) => ({
@@ -3328,6 +3344,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         return structuredClone(state.agentGroups);
       },
     },
+    agentEmail: agentEmail.client,
     agents: {
       performance: async () => ({
         week: {
@@ -3462,6 +3479,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
             ...withRights(a, seesDetails),
             seesDetails,
             listed: listsToMe(a),
+            ...emailLine(a),
           };
         }),
       create: async (orgId, input) => {
@@ -3488,8 +3506,9 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           setup: { role: input.setup?.role ?? null, done: ["who", "how"] },
         };
         state.agents.push(agent);
+        agentEmail.add(agent, input.email);
         if (input.proposal) Object.assign(proposalCard(input.proposal).card, { state: "created", agentId: agent.id });
-        return agent;
+        return { ...agent, ...emailLine(agent) };
       },
       proposal: async (_orgId, messageId) => proposalView(messageId),
       // The right hand's team card (ADR 0137 §10): the card in its message changes as the server's does.
@@ -5628,6 +5647,9 @@ export const fakeDevicesOf = new WeakMap<ApiClient, FakeDevices>();
 /** The mailboxes fake behind each `createFakeApi` client (tests add mailboxes and failures with it). */
 export const fakeMailOf = new WeakMap<ApiClient, FakeMail>();
 
+/** The agents' own email behind each `createFakeApi` client: off until a test calls its `on()`. */
+export const fakeAgentEmailOf = new WeakMap<ApiClient, FakeAgentEmail>();
+
 /** The databases fake behind each `createFakeApi` client (tests add failures and tables with it). */
 export const fakeDatabasesOf = new WeakMap<ApiClient, FakeDatabases>();
 
@@ -6331,6 +6353,7 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
   fakeMachinesOf.set(client, machines);
   fakeDevicesOf.set(client, devices);
   fakeMailOf.set(client, mail);
+  if (state.agentEmail) fakeAgentEmailOf.set(client, state.agentEmail);
   fakeDatabasesOf.set(client, databases);
   fakeDashboardsOf.set(client, dashboards);
   fakeLiveOf.set(client, live);

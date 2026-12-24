@@ -103,7 +103,8 @@ const WAIT_MAX_S = 45;
 const NO_RUN_AFTER_MS = 10_000;
 const RECHECK_MS = 3_000;
 const REPLY_CHARS = 8_000;
-const CONVERSATION_BUDGET = 48_000;
+/** Characters of others' text one answer holds. */
+export const CONVERSATION_BUDGET = 48_000;
 const OLDER_MESSAGE_CHARS = 2_000;
 /** Open waits per person (personal tokens are cheap to make, so not per connection) and per workspace. */
 const WAITS_PER_PERSON = 3;

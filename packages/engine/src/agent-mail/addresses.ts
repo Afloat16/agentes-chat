@@ -1,5 +1,5 @@
 import type { AgentMail } from "@agenteschat/adapters";
-import { and, type Database, type Executor, eq, isNotNull, isNull, type SQL, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, isNull, type SQL, schema, sql } from "@agenteschat/db";
 import { sha256 } from "../crypto";
 import { type EnqueueInput, enqueue, enqueueBatch } from "../outbox";
 import { reserveAddress, workspaceMailSlug } from "./names";
@@ -188,18 +188,18 @@ export const renameJob = (addressId: string): EnqueueInput => ({
   payload: { addressId },
 });
 
-/** After an agent (`agentId`) or its whole workspace changed name: recipients see the new one. Addresses stay. */
+/**
+ * After an agent (`agentId`) or its whole workspace changed name: recipients see the new one. Addresses stay. With the
+ * inbox still being made too, and in the transaction that saves the name: the job then finds the inbox, or whoever is
+ * making it reads the new name once it is saved (`agent-mail/jobs.ts`).
+ */
 export async function renameInboxes(db: Executor, orgId: string, agentId?: string): Promise<void> {
   if (!agentMailFor(orgId)) return;
   const rows = await db
     .select({ id: agentAddresses.id })
     .from(agentAddresses)
     .where(
-      and(
-        eq(agentAddresses.orgId, orgId),
-        isNotNull(agentAddresses.inboxId),
-        agentId === undefined ? undefined : eq(agentAddresses.agentId, agentId),
-      ),
+      and(eq(agentAddresses.orgId, orgId), agentId === undefined ? undefined : eq(agentAddresses.agentId, agentId)),
     );
   await enqueueBatch(
     db,

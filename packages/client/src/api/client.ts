@@ -78,6 +78,11 @@ import type {
   AgentDatabase,
   AgentDatabaseInput,
   AgentDetail,
+  AgentEmailConversation,
+  AgentEmailFilter,
+  AgentEmailInput,
+  AgentEmailPage,
+  AgentEmailSettings,
   AgentForYou,
   AgentGroup,
   AgentGroupPatch,
@@ -465,6 +470,8 @@ import type {
   WorkspaceActionCardView,
   WorkspaceBoot,
   WorkspaceBootPart,
+  WorkspaceEmail,
+  WorkspaceEmailInput,
   WorkspaceLimits,
   WorkspaceMode,
   WorkThreadResult,
@@ -2747,6 +2754,26 @@ export interface ApiClient {
      * stay), and every live view gets it again. Resolves once it closed. Only who may drive it (403 otherwise).
      */
     restart(orgId: string, agentId: string): Promise<void>;
+  };
+  /**
+   * The agents' own email addresses (ADR 0333), where the workspace has them (`OrgSummary.agentMail`); 404
+   * `agent_mail.off` elsewhere. Only who edits an agent (`Agent.canEdit`) reads and sets its email (403 otherwise).
+   * Optional so older fakes type-check (`createHttpApi` has it).
+   */
+  agentEmail?: {
+    list(
+      orgId: string,
+      agentId: string,
+      query?: { filter?: AgentEmailFilter; q?: string; cursor?: string },
+    ): Promise<AgentEmailPage>;
+    /** 404 `agent_mail.thread_not_found`. */
+    thread(orgId: string, agentId: string, threadId: string): Promise<AgentEmailConversation>;
+    settings(orgId: string, agentId: string): Promise<AgentEmailSettings>;
+    /** 422 `agent_mail.rule` (`params.entry`: the one that is neither an address nor a domain); nothing is saved. */
+    update(orgId: string, agentId: string, input: AgentEmailInput): Promise<AgentEmailSettings>;
+    /** The workspace's, for who may `configure`. */
+    workspace(orgId: string): Promise<WorkspaceEmail>;
+    updateWorkspace(orgId: string, input: WorkspaceEmailInput): Promise<WorkspaceEmail>;
   };
   /**
    * Proxies for agents (ADR 0262): the workspace's and each computer's own, never with their user or password. A
