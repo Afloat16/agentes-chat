@@ -12248,6 +12248,7 @@
     "removeAgents_other": "{{names}} usano questa skill e non potranno più accedervi.",
     "removeNone": "Nessun agente usa questa skill.",
     "removeGone": "Esce dallo spazio di lavoro e non si può annullare.",
+    "removeLeaves": "Esce dallo spazio di lavoro.",
     "removed": "{{name}} rimossa.",
     "agentTitle": "Skill",
     "manage": "Gestisci skill",

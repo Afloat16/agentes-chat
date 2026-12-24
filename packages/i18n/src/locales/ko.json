@@ -11304,6 +11304,7 @@
     "removeAgents_other": "{{names}}이(가) 이 스킬을 사용하고 있어서 더 이상 쓸 수 없게 돼요.",
     "removeNone": "이 스킬을 사용하는 에이전트가 없어요.",
     "removeGone": "워크스페이스에서 빠지고, 되돌릴 수 없어요.",
+    "removeLeaves": "워크스페이스에서 빠져요.",
     "removed": "{{name}}을(를) 삭제했어요.",
     "agentTitle": "스킬",
     "manage": "스킬 관리",

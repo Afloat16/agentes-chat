@@ -28640,6 +28640,9 @@
   "skills.removeGone": {
     "value": "It leaves the workspace and this can't be undone."
   },
+  "skills.removeLeaves": {
+    "value": "It leaves the workspace."
+  },
   "skills.removed": {
     "value": "{{name}} removed."
   },

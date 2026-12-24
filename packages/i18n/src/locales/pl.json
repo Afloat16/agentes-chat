@@ -12660,6 +12660,7 @@
     "removeAgents_other": "{{names}} używają tej umiejętności i stracą do niej dostęp.",
     "removeNone": "Żaden agent nie używa tej umiejętności.",
     "removeGone": "Znika z przestrzeni roboczej i tego nie da się cofnąć.",
+    "removeLeaves": "Znika z przestrzeni roboczej.",
     "removed": "Usunięto: {{name}}.",
     "agentTitle": "Umiejętności",
     "manage": "Zarządzaj umiejętnościami",

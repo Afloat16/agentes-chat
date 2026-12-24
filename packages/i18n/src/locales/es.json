@@ -12171,6 +12171,7 @@
     "removeAgents_other": "{{names}} usan esta habilidad y pierden el acceso a ella.",
     "removeNone": "Ningún agente usa esta habilidad.",
     "removeGone": "Sale del espacio de trabajo y no se puede deshacer.",
+    "removeLeaves": "Sale del espacio de trabajo.",
     "removed": "{{name}} quitada.",
     "agentTitle": "Habilidades",
     "manage": "Gestionar habilidades",

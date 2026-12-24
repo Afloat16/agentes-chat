@@ -12220,6 +12220,7 @@
     "removeAgents_other": "{{names}} utilisent cette compétence et n'y auront plus accès.",
     "removeNone": "Aucun agent n'utilise cette compétence.",
     "removeGone": "Elle quitte l'espace de travail, et cette action est définitive.",
+    "removeLeaves": "Elle quitte l'espace de travail.",
     "removed": "{{name}} retirée.",
     "agentTitle": "Compétences",
     "manage": "Gérer les compétences",

@@ -12523,6 +12523,7 @@ export const ptBR = {
     removeAgents_other: "{{names}} usam esta skill e deixam de ter acesso a ela.",
     removeNone: "Nenhum agente usa esta skill.",
     removeGone: "Ela sai do workspace e não dá para desfazer.",
+    removeLeaves: "Ela sai do workspace.",
     removed: "{{name}} removida.",
     agentTitle: "Skills",
     manage: "Gerenciar skills",

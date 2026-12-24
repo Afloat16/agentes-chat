@@ -167,9 +167,10 @@ describe("Skills, a page of its own", () => {
         .map((i) => i.textContent),
     ).toEqual(["Remover"]);
     await click(within(menu).getByRole("menuitem", { name: "Remover" }));
-    await click(
-      within(screen().getByRole("dialog", { name: "Remover propostas?" })).getByRole("button", { name: "Remover" }),
-    );
+    const confirm = screen().getByRole("dialog", { name: "Remover propostas?" });
+    // Only its person brings a personal skill back.
+    expect(confirm.textContent).toContain("não dá para desfazer");
+    await click(within(confirm).getByRole("button", { name: "Remover" }));
     await settle(4);
     expect(calls(state, "skills.remove")).toEqual([[theirs.id]]);
     // The row leaving is the answer: no toast repeats it.
@@ -362,12 +363,19 @@ describe("a skill's page", () => {
     await fromMenu(one(), "Remover");
     const confirm = screen().getByRole("dialog", { name: "Remover Revisão de PR?" });
     expect(confirm.textContent).toContain("Ada usa esta skill e deixa de ter acesso a ela.");
+    expect(confirm.textContent).not.toContain("desfazer");
     await click(within(confirm).getByRole("button", { name: "Remover" }));
     await settle(8);
     expect(calls(state, "skills.remove")).toEqual([[review.id]]);
     expect(screen().getByText("Revisão de PR removida.")).toBeTruthy();
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/skills`);
     expect(shown()).toEqual(["Atendimento", "Relatório semanal"]);
+
+    // Its page is gone; the notice still brings it back.
+    await click(screen().getByRole("button", { name: "Desfazer" }));
+    await settle(8);
+    expect(calls(state, "skills.restore")).toEqual([[review.id]]);
+    expect(shown()).toContain("Revisão de PR");
   });
 
   test("one that isn't there says so; one that failed to load offers Tentar de novo, which brings it", async () => {

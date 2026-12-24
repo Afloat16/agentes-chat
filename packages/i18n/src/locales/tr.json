@@ -11727,6 +11727,7 @@
     "removeAgents_other": "{{names}} bu beceriyi kullanıyor ve erişimlerini kaybeder.",
     "removeNone": "Bu beceriyi kullanan ajan yok.",
     "removeGone": "Çalışma alanından çıkar ve bu işlem geri alınamaz.",
+    "removeLeaves": "Çalışma alanından çıkar.",
     "removed": "{{name}} kaldırıldı.",
     "agentTitle": "Beceriler",
     "manage": "Becerileri yönet",

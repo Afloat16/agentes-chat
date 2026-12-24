@@ -446,7 +446,7 @@ export function SkillsPage({
         open={removing !== null}
         onOpenChange={(o) => !o && setRemoving(null)}
         title={t("skills.removeTitle", { name: removing ? skillTitle(removing) : "" })}
-        description={skillRemovalText(t, [])}
+        description={skillRemovalText(t, [], { theirs: true })}
         closeLabel={t("common.close")}
         size="sm"
       >

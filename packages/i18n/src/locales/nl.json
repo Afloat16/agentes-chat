@@ -11834,6 +11834,7 @@
     "removeAgents_other": "{{names}} gebruiken deze skill en verliezen de toegang ertoe.",
     "removeNone": "Geen agent gebruikt deze skill.",
     "removeGone": "Hij verlaat de werkruimte en dit kan niet ongedaan worden gemaakt.",
+    "removeLeaves": "Hij verlaat de werkruimte.",
     "removed": "{{name}} verwijderd.",
     "agentTitle": "Skills",
     "manage": "Skills beheren",

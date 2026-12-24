@@ -11362,6 +11362,7 @@
     "removeAgents_other": "{{names}} memakai skill ini dan akan kehilangan aksesnya.",
     "removeNone": "Tidak ada agen yang memakai skill ini.",
     "removeGone": "Skill ini keluar dari ruang kerja dan tidak bisa diurungkan.",
+    "removeLeaves": "Skill ini keluar dari ruang kerja.",
     "removed": "{{name}} dihapus.",
     "agentTitle": "Skill",
     "manage": "Kelola skill",

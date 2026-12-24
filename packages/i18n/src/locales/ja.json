@@ -11310,6 +11310,7 @@
     "removeAgents_other": "{{names}}はこのスキルを使っており、使えなくなります。",
     "removeNone": "このスキルを使っているエージェントはいません。",
     "removeGone": "ワークスペースから外れ、元に戻せません。",
+    "removeLeaves": "ワークスペースから外れます。",
     "removed": "{{name}}を削除しました。",
     "agentTitle": "スキル",
     "manage": "スキルを管理",

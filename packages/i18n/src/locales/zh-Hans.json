@@ -11352,6 +11352,7 @@
     "removeAgents_other": "{{names}} 正在使用这个技能，移除后将无法再使用。",
     "removeNone": "没有智能体使用这个技能。",
     "removeGone": "它会从工作区移除，此操作无法撤销。",
+    "removeLeaves": "它会从工作区移除。",
     "removed": "已移除 {{name}}。",
     "agentTitle": "技能",
     "manage": "管理技能",

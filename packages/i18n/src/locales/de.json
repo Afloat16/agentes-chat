@@ -11795,6 +11795,7 @@
     "removeAgents_other": "{{names}} nutzen diesen Skill und verlieren den Zugriff darauf.",
     "removeNone": "Kein Agent nutzt diesen Skill.",
     "removeGone": "Er verlässt den Workspace, und das lässt sich nicht rückgängig machen.",
+    "removeLeaves": "Er verlässt den Workspace.",
     "removed": "{{name}} entfernt.",
     "agentTitle": "Skills",
     "manage": "Skills verwalten",
