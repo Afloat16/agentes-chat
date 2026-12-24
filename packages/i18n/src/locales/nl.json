@@ -12930,6 +12930,16 @@
     "maestriUnsupported": "Werk Maestri en de app van agentes.chat bij op de gekoppelde computer en probeer het opnieuw.",
     "maestriUnavailable": "Controleer of de computer online is en Wire in Maestri is ingeschakeld. Controleer ook het adres en de poort.",
     "maestriFailed": "Het verbinden met Maestri is mislukt. Controleer de Wire-instellingen en probeer het opnieuw.",
+    "orcaReady": "Orca is verbonden",
+    "orcaGet": "Orca downloaden",
+    "orcaAllow": "Toestaan en verbinden",
+    "orcaNeed": {
+      "online": "Deze computer is offline. Zet hem aan om door te gaan.",
+      "commands": "Om Orca te gebruiken, voeren agents opdrachten uit op deze computer.",
+      "appMac": "Orca is niet gevonden. Installeer het in Apps en het verbindt vanzelf.",
+      "update": "Werk de agentes.chat-app bij, zodat die Orca kan vinden.",
+      "appLinux": "Orca is niet gevonden. Open in Orca Settings → General → Orca CLI en registreer de opdracht."
+    },
     "storeOrcaSetup": "Open de repository in Orca op een Mac of Linux-computer. Koppel die computer hier en sta toe dat er opdrachten worden uitgevoerd. De Orca-CLI moet Orchestration ondersteunen.",
     "storeAfter": "Vraag in de chat om een wijziging. Je agent opent een thread voor vragen en resultaten.",
     "storeManage": "Verbinding beheren",
@@ -18778,11 +18788,9 @@
     },
     "commandCopied": "Opdracht gekopieerd. Plak hem in de Terminal van de computer.",
     "thisMac": {
-      "text": "Agents gebruiken alleen de mappen die je op deze {{device}} toestaat.",
       "connect": "Deze {{device}} gebruiken",
-      "connected": "Deze {{device}} is verbonden. Kies de mappen die agents mogen gebruiken.",
+      "connected": "Deze {{device}} is verbonden.",
       "failed": "Kon deze {{device}} niet koppelen. Probeer het opnieuw.",
-      "folders": "Mappen van deze {{device}}",
       "device": {
         "mac": "Mac",
         "windows": "pc",
@@ -19333,7 +19341,7 @@
       "thisPc": "Deze pc",
       "thisComputer": "Deze computer",
       "thisLine": "Via de app van agentes.chat",
-      "openApp": "Open de app",
+      "thisConnected": "Al verbonden",
       "server": "Een server of VPS",
       "serverLine": "Eén regel om in de terminal te plakken",
       "httpLine": "Eén regel om in de terminal te plakken. De app koppelt hem met één klik op een https-adres.",

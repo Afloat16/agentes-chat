@@ -12409,6 +12409,16 @@
     "maestriUnsupported": "Perbarui Maestri dan aplikasi agentes.chat di komputer yang sudah dipasangkan, lalu coba lagi.",
     "maestriUnavailable": "Pastikan komputer sedang online dan Wire sudah aktif di Maestri. Periksa juga alamat dan port.",
     "maestriFailed": "Tidak bisa terhubung ke Maestri. Periksa pengaturan Wire dan coba lagi.",
+    "orcaReady": "Orca terhubung",
+    "orcaGet": "Unduh Orca",
+    "orcaAllow": "Izinkan dan hubungkan",
+    "orcaNeed": {
+      "online": "Sedang offline. Nyalakan komputer itu untuk melanjutkan.",
+      "commands": "Untuk memakai Orca, agen menjalankan perintah di komputer ini.",
+      "appMac": "Orca tidak ditemukan. Pasang di Applications dan Orca akan terhubung sendiri.",
+      "update": "Perbarui aplikasi agentes.chat agar bisa menemukan Orca.",
+      "appLinux": "Orca tidak ditemukan. Di Orca, buka Settings → General → Orca CLI dan daftarkan perintahnya."
+    },
     "storeOrcaSetup": "Buka repositori di Orca pada Mac atau komputer Linux. Hubungkan komputer itu di sini dan izinkan eksekusi perintah. CLI Orca harus mendukung Orchestration.",
     "storeAfter": "Minta perubahan lewat chat. Agen kamu akan membuka utas untuk pertanyaan dan hasilnya.",
     "storeManage": "Kelola koneksi",
@@ -18107,11 +18117,9 @@
     },
     "commandCopied": "Perintah disalin. Tempel di Terminal komputer itu.",
     "thisMac": {
-      "text": "Agen hanya memakai folder yang kamu izinkan di {{device}} ini.",
       "connect": "Pakai {{device}} ini",
-      "connected": "{{device}} ini terhubung. Pilih folder yang boleh dipakai agen.",
+      "connected": "{{device}} ini terhubung.",
       "failed": "Tidak bisa menghubungkan {{device}} ini. Coba lagi.",
-      "folders": "Folder {{device}} ini",
       "device": {
         "mac": "Mac",
         "windows": "PC",
@@ -18652,7 +18660,7 @@
       "thisPc": "PC ini",
       "thisComputer": "Komputer ini",
       "thisLine": "Lewat aplikasi agentes.chat",
-      "openApp": "Buka aplikasinya",
+      "thisConnected": "Sudah terhubung",
       "server": "Server atau VPS",
       "serverLine": "Satu baris untuk ditempel di terminalnya",
       "httpLine": "Satu baris untuk ditempel di terminalnya. Aplikasi menghubungkannya dengan sekali klik di alamat https.",

@@ -223,7 +223,7 @@ export function NewMissionDialog({
               </span>
               <span>{cloud ? waitWords : t("missions.new.noEligibleText")}</span>
               {/* agentes for Mac: this Mac first, then the agent points at it (ADR 0036). */}
-              {!cloud && <ThisMacButton orgId={org.id} canPair={can(org, "pair_computers")} folders={false} />}
+              {!cloud && <ThisMacButton orgId={org.id} canPair={can(org, "pair_computers")} />}
               {setupAgent && !cloud && (
                 <ComputerFor agentId={setupAgent.id} onLeave={() => onOpenChange(false)}>
                   {t("missions.new.connectComputer", agentGrammar(setupAgent.name))}

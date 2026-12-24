@@ -13366,6 +13366,16 @@
     "maestriUnsupported": "Aggiorna Maestri e l’app agentes.chat sul computer abbinato, poi riprova.",
     "maestriUnavailable": "Verifica che il computer sia online e che Wire sia attivo in Maestri. Controlla anche l’indirizzo e la porta.",
     "maestriFailed": "Impossibile connettersi a Maestri. Controlla le impostazioni di Wire e riprova.",
+    "orcaReady": "Orca è collegato",
+    "orcaGet": "Scarica Orca",
+    "orcaAllow": "Autorizza e collega",
+    "orcaNeed": {
+      "online": "È offline. Accendi quel computer per continuare.",
+      "commands": "Per usare Orca, gli agenti eseguono comandi su questo computer.",
+      "appMac": "Orca non è stato trovato. Installalo in Applicazioni e si collegherà da solo.",
+      "update": "Aggiorna l’app agentes.chat perché trovi Orca.",
+      "appLinux": "Orca non è stato trovato. In Orca, apri Settings → General → Orca CLI e registra il comando."
+    },
     "storeOrcaSetup": "Apri il repository in Orca su un Mac o un computer Linux. Collega qui il computer e autorizza l’esecuzione dei comandi. La CLI di Orca deve supportare Orchestration.",
     "storeAfter": "Chiedi una modifica in chat. Il tuo agente aprirà un thread per le domande e i risultati.",
     "storeManage": "Gestisci connessione",
@@ -19338,11 +19348,9 @@
     },
     "commandCopied": "Comando copiato. Incollalo nel Terminale del computer.",
     "thisMac": {
-      "text": "Gli agenti usano solo le cartelle che consenti su questo {{device}}.",
       "connect": "Usa questo {{device}}",
-      "connected": "Questo {{device}} è collegato. Scegli le cartelle che gli agenti possono usare.",
+      "connected": "Questo {{device}} è collegato.",
       "failed": "Impossibile collegare questo {{device}}. Riprova.",
-      "folders": "Cartelle di questo {{device}}",
       "device": {
         "mac": "Mac",
         "windows": "PC",
@@ -19903,7 +19911,7 @@
       "thisPc": "Questo PC",
       "thisComputer": "Questo computer",
       "thisLine": "Con l'app agentes.chat",
-      "openApp": "Apri l'app",
+      "thisConnected": "Già collegato",
       "server": "Un server o VPS",
       "serverLine": "Una riga da incollare nel suo terminale",
       "httpLine": "Una riga da incollare nel suo terminale. L'app lo collega con un clic su un indirizzo https.",

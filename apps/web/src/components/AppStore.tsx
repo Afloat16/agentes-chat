@@ -171,7 +171,7 @@ export function AppStore({ request, onClose }: { request: AppStoreRequest; onClo
     else setPairing({ step: "choose", computerSetup: t("coding.maestriSetup") });
   };
   const connectT3 = () => setFlow(codingConnectFlow(t, "t3"));
-  const pair = () => setPairing({ step: "choose", computerSetup: t("coding.storeOrcaSetup") });
+  const pair = () => setPairing({ step: "choose", computerSetup: t("coding.storeOrcaSetup"), orca: true });
   const manageServer = (id?: string) => {
     const only = id && items.find((item) => item.server?.id === id);
     if (only) return setFlow({ step: "open", item: only });

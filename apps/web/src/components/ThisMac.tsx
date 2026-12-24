@@ -86,20 +86,18 @@ export function useOrgName(orgId: string): string | undefined {
 }
 
 /**
- * "Usar este Mac" (one click), or, once connected, "Pastas deste Mac" (`folders: false` hides it).
+ * "Usar este Mac" (one click), and nothing once it is connected.
  * `canPair`: may connect a computer. `onConnected`: the new machine, e.g. to pick it right away.
  */
 export function ThisMacButton({
   orgId,
   canPair,
   primary = false,
-  folders = true,
   onConnected,
 }: {
   orgId: string;
   canPair: boolean;
   primary?: boolean;
-  folders?: boolean;
   onConnected?: (machineId: string) => void;
 }) {
   const { t } = useTranslation();
@@ -120,16 +118,7 @@ export function ThisMacButton({
     if (machineId) onConnected?.(machineId);
   }, [connecting, connected, machineId, onConnected, toast, t]);
 
-  if (!agentsHere || mine.isLoading) return null;
-  if (connected) {
-    if (!folders) return null;
-    return (
-      <Button size="sm" icon="drive" onClick={() => void openThisDeviceSettings("folders").catch(() => {})}>
-        {t("machines.thisMac.folders")}
-      </Button>
-    );
-  }
-  if (!canPair) return null;
+  if (!agentsHere || mine.isLoading || connected || !canPair) return null;
 
   const start = async () => {
     setConnecting(true);

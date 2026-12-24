@@ -12348,6 +12348,16 @@
     "maestriUnsupported": "페어링된 컴퓨터에서 Maestri와 agentes.chat 앱을 업데이트한 다음 다시 시도하세요.",
     "maestriUnavailable": "컴퓨터가 온라인 상태이고 Maestri에서 Wire가 켜져 있는지 확인하세요. 주소와 포트도 확인하세요.",
     "maestriFailed": "Maestri에 연결하지 못했어요. Wire 설정을 확인하고 다시 시도하세요.",
+    "orcaReady": "Orca가 연결됐어요",
+    "orcaGet": "Orca 받기",
+    "orcaAllow": "허용하고 연결",
+    "orcaNeed": {
+      "online": "오프라인이에요. 계속하려면 그 컴퓨터를 켜세요.",
+      "commands": "Orca를 사용하려면 에이전트가 이 컴퓨터에서 명령을 실행해야 해요.",
+      "appMac": "Orca를 찾을 수 없어요. 응용 프로그램 폴더에 설치하면 자동으로 연결돼요.",
+      "update": "Orca를 찾을 수 있도록 agentes.chat 앱을 업데이트하세요.",
+      "appLinux": "Orca를 찾을 수 없어요. Orca에서 Settings → General → Orca CLI를 열고 명령을 등록하세요."
+    },
     "storeOrcaSetup": "Mac 또는 Linux 컴퓨터에서 Orca로 저장소를 여세요. 여기에 해당 컴퓨터를 연결하고 명령 실행을 허용하세요. Orca CLI가 Orchestration을 지원해야 해요.",
     "storeAfter": "채팅에서 변경을 요청하세요. 에이전트가 질문과 결과를 공유할 스레드를 열어요.",
     "storeManage": "연결 관리",
@@ -18045,11 +18055,9 @@
     },
     "commandCopied": "명령을 복사했어요. 컴퓨터의 터미널에 붙여넣으세요.",
     "thisMac": {
-      "text": "에이전트는 이 {{device}}에서 허용한 폴더만 사용해요.",
       "connect": "이 {{device}} 사용",
-      "connected": "이 {{device}}가 연결됐어요. 에이전트가 사용할 수 있는 폴더를 고르세요.",
+      "connected": "이 {{device}}가 연결됐어요.",
       "failed": "이 {{device}}를 연결하지 못했어요. 다시 시도하세요.",
-      "folders": "이 {{device}}의 폴더",
       "device": {
         "mac": "Mac",
         "windows": "PC",
@@ -18588,7 +18596,7 @@
       "thisPc": "이 PC",
       "thisComputer": "이 컴퓨터",
       "thisLine": "agentes.chat 앱으로",
-      "openApp": "앱 열기",
+      "thisConnected": "이미 연결됨",
       "server": "서버 또는 VPS",
       "serverLine": "터미널에 한 줄 붙여 넣기",
       "httpLine": "터미널에 한 줄 붙여 넣기. https 주소에서는 앱이 클릭 한 번으로 연결해요.",

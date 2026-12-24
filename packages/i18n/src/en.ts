@@ -14079,6 +14079,17 @@ export const en = {
     maestriUnsupported: "Update Maestri and the agentes.chat app on the paired computer, then try again.",
     maestriUnavailable: "Check that the computer is online and Wire is on in Maestri. Check the address and port.",
     maestriFailed: "We couldn't connect to Maestri. Check the Wire settings and try again.",
+    orcaReady: "Orca is connected",
+    orcaGet: "Get Orca",
+    orcaAllow: "Allow and connect",
+    /** Under a connected computer's name while Orca can't be used there: the one thing missing. */
+    orcaNeed: {
+      online: "It's offline. Turn that computer on to continue.",
+      commands: "To use Orca, agents run commands on this computer.",
+      appMac: "Orca wasn't found. Install it in Applications and it connects on its own.",
+      update: "Update the agentes.chat app so it can find Orca.",
+      appLinux: "Orca wasn't found. In Orca, open Settings → General → Orca CLI and register the command.",
+    },
     storeOrcaSetup:
       "Open the repository in Orca on a Mac or Linux computer. Connect that computer here and allow commands. The Orca CLI must support Orchestration.",
     storeAfter: "Ask for a change in chat. Your agent will open a thread for questions and results.",
@@ -20118,11 +20129,9 @@ export const en = {
     commandCopied: "Command copied. Paste it in the computer's Terminal.",
     // agentes for Mac (ADR 0036): this Mac, from the site inside the app.
     thisMac: {
-      text: "Agents only use the folders you allow on this {{device}}.",
       connect: "Use this {{device}}",
-      connected: "This {{device}} is connected. Choose the folders agents may use.",
+      connected: "This {{device}} is connected.",
       failed: "Couldn't connect this {{device}}. Try again.",
-      folders: "This {{device}}'s folders",
       // `{{device}}` in these strings, inside the desktop app (lib/desktop.ts).
       device: { mac: "Mac", windows: "PC", linux: "computer" },
       grantHere: "It's this {{device}}: allow folders in This {{device}} settings, under Folders and tools.",
@@ -20741,7 +20750,7 @@ export const en = {
       thisPc: "This PC",
       thisComputer: "This computer",
       thisLine: "Through the agentes.chat app",
-      openApp: "Open the app",
+      thisConnected: "Already connected",
       server: "A server or VPS",
       serverLine: "One line to paste in its terminal",
       /** This computer, on a server at a plain http address: the app's one-click link needs https. */

@@ -12864,6 +12864,16 @@
     "maestriUnsupported": "Aktualisiere Maestri und die App agentes.chat auf dem gekoppelten Computer und versuche es erneut.",
     "maestriUnavailable": "Prüfe, ob der Computer online und Wire in Maestri aktiviert ist. Prüfe auch die Adresse und den Port.",
     "maestriFailed": "Die Verbindung zu Maestri ist fehlgeschlagen. Prüfe die Wire-Einstellungen und versuche es erneut.",
+    "orcaReady": "Orca ist verbunden",
+    "orcaGet": "Orca laden",
+    "orcaAllow": "Erlauben und verbinden",
+    "orcaNeed": {
+      "online": "Dieser Computer ist offline. Schalte ihn ein, um fortzufahren.",
+      "commands": "Um Orca zu nutzen, führen Agenten auf diesem Computer Befehle aus.",
+      "appMac": "Orca wurde nicht gefunden. Installiere es unter „Programme“, dann verbindet es sich von selbst.",
+      "update": "Aktualisiere die agentes.chat-App, damit sie Orca findet.",
+      "appLinux": "Orca wurde nicht gefunden. Öffne in Orca Settings → General → Orca CLI und registriere den Befehl."
+    },
     "storeOrcaSetup": "Öffne das Repository in Orca auf einem Mac oder Linux-Computer. Verbinde den Computer hier und erlaube die Ausführung von Befehlen. Die Orca-CLI muss Orchestration unterstützen.",
     "storeAfter": "Bitte im Chat um eine Änderung. Dein Agent öffnet einen Thread für Fragen und Ergebnisse.",
     "storeManage": "Verbindung verwalten",
@@ -18715,11 +18725,9 @@
     },
     "commandCopied": "Befehl kopiert. Füge ihn im Terminal des Computers ein.",
     "thisMac": {
-      "text": "Agenten nutzen nur die Ordner, die du auf diesem {{device}} erlaubst.",
       "connect": "Diesen {{device}} nutzen",
-      "connected": "Dieser {{device}} ist verbunden. Wähle die Ordner, die Agenten nutzen dürfen.",
+      "connected": "Dieser {{device}} ist verbunden.",
       "failed": "Dieser {{device}} konnte nicht verbunden werden. Versuch es noch einmal.",
-      "folders": "Ordner auf diesem {{device}}",
       "device": {
         "mac": "Mac",
         "windows": "PC",
@@ -19270,7 +19278,7 @@
       "thisPc": "Dieser PC",
       "thisComputer": "Dieser Computer",
       "thisLine": "Über die agentes.chat-App",
-      "openApp": "App öffnen",
+      "thisConnected": "Bereits verbunden",
       "server": "Ein Server oder VPS",
       "serverLine": "Eine Zeile für sein Terminal",
       "httpLine": "Eine Zeile für sein Terminal. Die App verbindet ihn mit einem Klick unter einer https-Adresse.",

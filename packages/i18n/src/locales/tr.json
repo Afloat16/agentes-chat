@@ -12793,6 +12793,16 @@
     "maestriUnsupported": "Eşleştirdiğiniz bilgisayarda Maestri’yi ve agentes.chat uygulamasını güncelleyip tekrar deneyin.",
     "maestriUnavailable": "Bilgisayarın çevrimiçi olduğundan ve Maestri’de Wire’ın açık olduğundan emin olun. Adresi ve bağlantı noktasını kontrol edin.",
     "maestriFailed": "Maestri’ye bağlanılamadı. Wire ayarlarını kontrol edip tekrar deneyin.",
+    "orcaReady": "Orca bağlandı",
+    "orcaGet": "Orca’yı indir",
+    "orcaAllow": "İzin ver ve bağla",
+    "orcaNeed": {
+      "online": "Çevrimdışı. Devam etmek için o bilgisayarı açın.",
+      "commands": "Orca’yı kullanmak için ajanlar bu bilgisayarda komut çalıştırır.",
+      "appMac": "Orca bulunamadı. Uygulamalar klasörüne yükleyin, kendiliğinden bağlanır.",
+      "update": "Orca’yı bulabilmesi için agentes.chat uygulamasını güncelleyin.",
+      "appLinux": "Orca bulunamadı. Orca’da Settings → General → Orca CLI bölümünü açın ve komutu kaydedin."
+    },
     "storeOrcaSetup": "Mac veya Linux bilgisayarınızda depoyu Orca’da açın. Bu bilgisayarı buradan bağlayın ve komut çalıştırmaya izin verin. Orca CLI, Orchestration özelliğini desteklemelidir.",
     "storeAfter": "Sohbette bir değişiklik isteyin. Ajanınız sorular ve sonuçlar için bir ileti dizisi açar.",
     "storeManage": "Bağlantıyı yönet",
@@ -18638,11 +18648,9 @@
     },
     "commandCopied": "Komut kopyalandı. Bilgisayarın Terminal'ine yapıştırın.",
     "thisMac": {
-      "text": "Ajanlar bu {{device}} üzerinde yalnızca izin verdiğiniz klasörleri kullanır.",
       "connect": "Bu {{device}} cihazını kullan",
-      "connected": "Bu {{device}} bağlı. Ajanların kullanabileceği klasörleri seçin.",
+      "connected": "Bu {{device}} bağlı.",
       "failed": "Bu {{device}} bağlanamadı. Tekrar deneyin.",
-      "folders": "Bu {{device}} klasörleri",
       "device": {
         "mac": "Mac",
         "windows": "PC",
@@ -19193,7 +19201,7 @@
       "thisPc": "Bu PC",
       "thisComputer": "Bu bilgisayar",
       "thisLine": "agentes.chat uygulamasıyla",
-      "openApp": "Uygulamayı aç",
+      "thisConnected": "Zaten bağlı",
       "server": "Bir sunucu ya da VPS",
       "serverLine": "Terminaline yapıştırılacak tek satır",
       "httpLine": "Terminaline yapıştırılacak tek satır. Uygulama, https adresinde tek tıkla bağlar.",

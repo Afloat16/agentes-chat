@@ -13336,6 +13336,16 @@
     "maestriUnsupported": "Mettez à jour Maestri et l’app agentes.chat sur l’ordinateur associé, puis réessayez.",
     "maestriUnavailable": "Vérifiez que l’ordinateur est en ligne et que Wire est activé dans Maestri. Vérifiez aussi l’adresse et le port.",
     "maestriFailed": "Impossible de se connecter à Maestri. Vérifiez les paramètres de Wire et réessayez.",
+    "orcaReady": "Orca est connecté",
+    "orcaGet": "Télécharger Orca",
+    "orcaAllow": "Autoriser et connecter",
+    "orcaNeed": {
+      "online": "Il est hors ligne. Allumez cet ordinateur pour continuer.",
+      "commands": "Pour utiliser Orca, les agents exécutent des commandes sur cet ordinateur.",
+      "appMac": "Orca est introuvable. Installez-le dans Applications et il se connectera tout seul.",
+      "update": "Mettez à jour l’app agentes.chat pour qu’elle trouve Orca.",
+      "appLinux": "Orca est introuvable. Dans Orca, ouvrez Settings → General → Orca CLI et enregistrez la commande."
+    },
     "storeOrcaSetup": "Ouvrez le dépôt dans Orca sur un Mac ou un ordinateur sous Linux. Connectez cet ordinateur ici et autorisez l’exécution de commandes. La CLI d’Orca doit prendre en charge Orchestration.",
     "storeAfter": "Demandez une modification dans le chat. Votre agent ouvrira un fil pour les questions et les résultats.",
     "storeManage": "Gérer la connexion",
@@ -19314,11 +19324,9 @@
     },
     "commandCopied": "Commande copiée. Collez-la dans le Terminal de l'ordinateur.",
     "thisMac": {
-      "text": "Les agents n'utilisent que les dossiers que vous autorisez sur ce {{device}}.",
       "connect": "Utiliser ce {{device}}",
-      "connected": "Ce {{device}} est connecté. Choisissez les dossiers que les agents peuvent utiliser.",
+      "connected": "Ce {{device}} est connecté.",
       "failed": "Impossible de connecter ce {{device}}. Réessayez.",
-      "folders": "Dossiers de ce {{device}}",
       "device": {
         "mac": "Mac",
         "windows": "PC",
@@ -19879,7 +19887,7 @@
       "thisPc": "Ce PC",
       "thisComputer": "Cet ordinateur",
       "thisLine": "Avec l'app agentes.chat",
-      "openApp": "Ouvrir l'app",
+      "thisConnected": "Déjà connecté",
       "server": "Un serveur ou un VPS",
       "serverLine": "Une ligne à coller dans son terminal",
       "httpLine": "Une ligne à coller dans son terminal. L'app le connecte en un clic sur une adresse https.",

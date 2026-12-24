@@ -45,8 +45,17 @@ import {
   whoChoices,
   whoChosen,
 } from "./catalog";
-import { ADA_ID, ATLAS_ID, CATALOG, createFakeApi, type FakeState, ORG_ID, seedState } from "./fake-api";
-import { acmeDevices, MAC } from "./fixtures/devices";
+import {
+  ADA_ID,
+  ATLAS_ID,
+  CATALOG,
+  createFakeApi,
+  type FakeState,
+  fakeMachinesOf,
+  ORG_ID,
+  seedState,
+} from "./fake-api";
+import { acmeDevices, acmeState, MAC } from "./fixtures/devices";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => {
@@ -58,10 +67,10 @@ const click = (el: Element) => act(async () => fireEvent.click(el));
 const type = (el: Element, value: string) => act(async () => fireEvent.change(el, { target: { value } }));
 /** Settings › Apps, then "Open the app store": the store, a dialog over it (ADR 0016, addendum of 2026-12-13). */
 const open = async (state = seedState({ connections: [] }), api = createFakeApi(state)) => {
-  const { router } = await renderApp(`/org/${ORG_ID}/settings/connectors`, { api });
+  const { router, services } = await renderApp(`/org/${ORG_ID}/settings/connectors`, { api });
   await settle(8);
   const store = await openStore();
-  return { state, store, router };
+  return { state, store, router, services };
 };
 /** The app store's dialog while it is open (the features, the sections and the lines), else Settings › Apps' list. */
 const storeRoot = () => (document.querySelector(".app-store") ?? document.querySelector(".store")) as HTMLElement;
@@ -234,6 +243,43 @@ describe("coding apps in the store", () => {
     expect(flow().textContent).toContain("Orchestration");
     expect(flow().querySelector("#dv-ch-computers")).toBeTruthy();
     expect(flow().querySelector("#dv-ch-phones")).toBeNull();
+  });
+
+  test("connecting Orca on a Mac already connected: allow commands, get Orca, and it ends on its own", async () => {
+    const state = acmeState();
+    const api = createFakeApi(state);
+    const list = acmeDevices();
+    const mac = list.devices.find((d) => d.id === MAC);
+    if (!mac) throw new Error("Mac missing from fixture");
+    mac.commandsAllowed = false;
+    api.devices.list = async () => structuredClone(list);
+    fakeMachinesOf.get(api)?.pair({
+      id: MAC,
+      name: mac.name,
+      os: "darwin",
+      accessAllow: true,
+      pairedBy: { id: mac.ownerUserId ?? "", name: "Sam Rivera" },
+      access: { folders: [], tools: { claude: true, codex: true, commands: false } },
+    });
+    const { store, services } = await open(state, api);
+    await click(within(await openService(store, "Orca")).getByRole("button", { name: "Conectar Orca" }));
+    await settle(8);
+    const row = () => within(flow()).getByText(mac.name).closest(".dv-need") as HTMLElement;
+    expect(row().textContent).toContain("os agentes rodam comandos neste computador");
+    // The server says so once the computer took it.
+    mac.commandsAllowed = true;
+    await click(within(row()).getByRole("button", { name: "Permitir e conectar" }));
+    await settle(8);
+    expect(state.calls.find((c) => c.method === "machines.allowTool")?.args).toEqual([ORG_ID, MAC, "commands"]);
+    expect(row().textContent).toContain("O Orca não foi encontrado");
+    expect(within(row()).getByRole("link", { name: "Baixar o Orca" })).toBeTruthy();
+    mac.toolchains.orca = "present";
+    await act(async () => services.queryClient.invalidateQueries({ queryKey: keys.devices(ORG_ID) }));
+    await settle(8);
+    const done = screen().getByRole("dialog", { name: "O Orca está conectado" });
+    await click(within(done).getByRole("button", { name: "Pronto" }));
+    await settle(4);
+    expect(screen().queryByRole("dialog", { name: "O Orca está conectado" })).toBeNull();
   });
 
   test("Maestri opens computer pairing when the person has no eligible computer", async () => {

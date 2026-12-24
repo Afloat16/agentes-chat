@@ -621,7 +621,7 @@ function ComputerForm({ onClose }: { onClose: () => void }) {
       <Footer
         note={
           thisMacFree ? (
-            <ThisMacButton orgId={org.id} canPair folders={false} onConnected={setChoice} />
+            <ThisMacButton orgId={org.id} canPair onConnected={setChoice} />
           ) : (
             connect &&
             canDo(org, "pair_computers") && (
@@ -844,9 +844,7 @@ function BrowserForm({ onClose }: { onClose: () => void }) {
                   : t("agentPage.work.browserDialog.noComputer")}
               </SettingNote>
             )}
-            {blocked && inDesktopApp() && (
-              <ThisMacButton orgId={org.id} canPair={canDo(org, "pair_computers")} folders={false} />
-            )}
+            {blocked && inDesktopApp() && <ThisMacButton orgId={org.id} canPair={canDo(org, "pair_computers")} />}
             {on && (moveTo ? !ready(moveTo) : work.browser.data?.reason === "switched_off") && (
               <BrowserSteps
                 computer={moveTo?.name ?? work.browser.data?.machine?.name ?? ""}

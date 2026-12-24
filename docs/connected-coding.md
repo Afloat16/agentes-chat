@@ -55,8 +55,9 @@ rejects the base, check that the reference resolves to a commit in the project o
 ## Connect Orca
 
 1. Open **App store → Development → Orca** and choose **Connect Orca** (**Connect** on mobile).
-   Pair the Mac or Linux computer running Orca. If it is already paired, check **Settings → Devices**.
-   Allow commands on the computer, enable code execution for the workspace and give the agent permission
+   Pair the Mac or Linux computer running Orca. If it is already paired, the dialog shows it with the one thing
+   missing: **Allow and connect** turns on commands there, and an Orca that isn't found can be installed. It ends by
+   itself once Orca is found. No folder is asked for. Also enable code execution for the workspace and give the agent permission
    to run code. Anyone who requests work on a separate paired device
    needs ongoing access under that device's sharing settings.
 2. Open a local Git repository in Orca. Keep Orca running under the same OS account as the runner, with a default

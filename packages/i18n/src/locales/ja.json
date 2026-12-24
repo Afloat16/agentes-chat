@@ -12354,6 +12354,16 @@
     "maestriUnsupported": "ペアリングしたコンピュータで Maestri と agentes.chat アプリを更新し、もう一度お試しください。",
     "maestriUnavailable": "コンピュータがオンラインで、Maestri で Wire が有効になっていることを確認してください。アドレスとポートも確認してください。",
     "maestriFailed": "Maestri に接続できませんでした。Wire の設定を確認し、もう一度お試しください。",
+    "orcaReady": "Orca が接続されました",
+    "orcaGet": "Orca を入手",
+    "orcaAllow": "許可して接続",
+    "orcaNeed": {
+      "online": "オフラインです。続けるにはそのコンピューターの電源を入れてください。",
+      "commands": "Orca を使うため、エージェントはこのコンピューターでコマンドを実行します。",
+      "appMac": "Orca が見つかりません。「アプリケーション」にインストールすると自動で接続されます。",
+      "update": "Orca を見つけられるように、agentes.chat アプリを更新してください。",
+      "appLinux": "Orca が見つかりません。Orca で Settings → General → Orca CLI を開き、コマンドを登録してください。"
+    },
     "storeOrcaSetup": "Mac または Linux コンピューターで Orca を開き、リポジトリを選択します。そのコンピューターをここで接続し、コマンドの実行を許可してください。Orchestration に対応した Orca CLI が必要です。",
     "storeAfter": "チャットで変更を依頼すると、エージェントが質問や結果を共有するスレッドを作成します。",
     "storeManage": "接続を管理",
@@ -18051,11 +18061,9 @@
     },
     "commandCopied": "コマンドをコピーしました。コンピューターのターミナルに貼り付けてください。",
     "thisMac": {
-      "text": "エージェントは、この{{device}}で許可したフォルダだけを使います。",
       "connect": "この{{device}}を使う",
-      "connected": "この{{device}}は接続済みです。エージェントが使えるフォルダを選んでください。",
+      "connected": "この{{device}}は接続済みです。",
       "failed": "この{{device}}を接続できませんでした。もう一度お試しください。",
-      "folders": "この{{device}}のフォルダ",
       "device": {
         "mac": "Mac",
         "windows": "PC",
@@ -18596,7 +18604,7 @@
       "thisPc": "このPC",
       "thisComputer": "このコンピューター",
       "thisLine": "agentes.chatアプリから",
-      "openApp": "アプリを開く",
+      "thisConnected": "接続済み",
       "server": "サーバーまたはVPS",
       "serverLine": "ターミナルに1行貼り付けるだけ",
       "httpLine": "ターミナルに1行貼り付けるだけ。httpsのアドレスなら、アプリがワンクリックで接続します。",

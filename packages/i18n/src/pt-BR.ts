@@ -13743,6 +13743,17 @@ export const ptBR = {
     maestriUnavailable:
       "Confira se o computador está online e se o Wire está ativo no Maestri. Verifique o endereço e a porta.",
     maestriFailed: "Não foi possível conectar ao Maestri. Confira as configurações do Wire e tente de novo.",
+    orcaReady: "O Orca está conectado",
+    orcaGet: "Baixar o Orca",
+    orcaAllow: "Permitir e conectar",
+    /** Under a connected computer's name while Orca can't be used there: the one thing missing. */
+    orcaNeed: {
+      online: "Está offline. Ligue esse computador para continuar.",
+      commands: "Para usar o Orca, os agentes rodam comandos neste computador.",
+      appMac: "O Orca não foi encontrado. Instale em Aplicativos e ele se conecta sozinho.",
+      update: "Atualize o app do agentes.chat para ele encontrar o Orca.",
+      appLinux: "O Orca não foi encontrado. No Orca, abra Settings → General → Orca CLI e registre o comando.",
+    },
     storeOrcaSetup:
       "Abra o repositório no Orca em um Mac ou computador com Linux. Conecte esse computador aqui e permita a execução de comandos. A CLI do Orca precisa ter suporte ao Orchestration.",
     storeAfter: "Peça uma alteração no chat. Seu agente vai abrir uma thread para as perguntas e os resultados.",
@@ -19603,11 +19614,9 @@ export const ptBR = {
     commandCopied: "Comando copiado. Cole no Terminal do computador.",
     // agentes for Mac (ADR 0036): this Mac, from the site inside the app.
     thisMac: {
-      text: "Os agentes só usam as pastas que você liberar neste {{device}}.",
       connect: "Usar este {{device}}",
-      connected: "Este {{device}} está conectado. Escolha as pastas que os agentes podem usar.",
+      connected: "Este {{device}} está conectado.",
       failed: "Não deu para conectar este {{device}}. Tente de novo.",
-      folders: "Pastas deste {{device}}",
       // `{{device}}` in these strings, inside the desktop app (lib/desktop.ts).
       device: { mac: "Mac", windows: "PC", linux: "computador" },
       grantHere:
@@ -20170,7 +20179,7 @@ export const ptBR = {
       thisPc: "Este PC",
       thisComputer: "Este computador",
       thisLine: "Pelo app agentes.chat",
-      openApp: "Abrir o app",
+      thisConnected: "Já conectado",
       server: "Um servidor ou VPS",
       serverLine: "Uma linha para colar no terminal dele",
       httpLine: "Uma linha para colar no terminal dele. O app conecta com um clique num endereço https.",

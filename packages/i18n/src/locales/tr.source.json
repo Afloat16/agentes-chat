@@ -31245,6 +31245,30 @@
   "coding.maestriFailed": {
     "value": "We couldn't connect to Maestri. Check the Wire settings and try again."
   },
+  "coding.orcaReady": {
+    "value": "Orca is connected"
+  },
+  "coding.orcaGet": {
+    "value": "Get Orca"
+  },
+  "coding.orcaAllow": {
+    "value": "Allow and connect"
+  },
+  "coding.orcaNeed.online": {
+    "value": "It's offline. Turn that computer on to continue."
+  },
+  "coding.orcaNeed.commands": {
+    "value": "To use Orca, agents run commands on this computer."
+  },
+  "coding.orcaNeed.appMac": {
+    "value": "Orca wasn't found. Install it in Applications and it connects on its own."
+  },
+  "coding.orcaNeed.update": {
+    "value": "Update the agentes.chat app so it can find Orca."
+  },
+  "coding.orcaNeed.appLinux": {
+    "value": "Orca wasn't found. In Orca, open Settings → General → Orca CLI and register the command."
+  },
   "coding.storeOrcaSetup": {
     "value": "Open the repository in Orca on a Mac or Linux computer. Connect that computer here and allow commands. The Orca CLI must support Orchestration."
   },
@@ -45552,20 +45576,14 @@
   "machines.commandCopied": {
     "value": "Command copied. Paste it in the computer's Terminal."
   },
-  "machines.thisMac.text": {
-    "value": "Agents only use the folders you allow on this {{device}}."
-  },
   "machines.thisMac.connect": {
     "value": "Use this {{device}}"
   },
   "machines.thisMac.connected": {
-    "value": "This {{device}} is connected. Choose the folders agents may use."
+    "value": "This {{device}} is connected."
   },
   "machines.thisMac.failed": {
     "value": "Couldn't connect this {{device}}. Try again."
-  },
-  "machines.thisMac.folders": {
-    "value": "This {{device}}'s folders"
   },
   "machines.thisMac.device.mac": {
     "value": "Mac"
@@ -46997,8 +47015,8 @@
   "devices.choose.thisLine": {
     "value": "Through the agentes.chat app"
   },
-  "devices.choose.openApp": {
-    "value": "Open the app"
+  "devices.choose.thisConnected": {
+    "value": "Already connected"
   },
   "devices.choose.server": {
     "value": "A server or VPS"
