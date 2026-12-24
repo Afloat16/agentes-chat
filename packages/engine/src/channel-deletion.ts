@@ -185,7 +185,7 @@ export async function purgeChannel(
     .from(notifications)
     .where(and(eq(notifications.orgId, orgId), sql`${notifications.source}->>'channelId' = ${channelId}`));
   for (const { userId } of told) await clearChannelNotifications(deps, orgId, userId, channelId);
-  const inChannel = sql`${channelId}::uuid = any(${searchDocuments.channelIds})`;
+  const found = and(eq(searchDocuments.orgId, orgId), sql`${channelId}::uuid = any(${searchDocuments.channelIds})`);
   // ponytail: one transaction for the whole channel; page by `created_at` if a channel ever holds millions of messages.
   await untimedTransaction(db, async (tx) => {
     const ids = tx
@@ -202,7 +202,7 @@ export async function purgeChannel(
     await tx
       .delete(searchDocuments)
       .where(and(eq(searchDocuments.kind, "context_item"), inArray(searchDocuments.sourceId, memory)));
-    await tx.delete(searchDocuments).where(and(eq(searchDocuments.orgId, orgId), inChannel));
+    await tx.delete(searchDocuments).where(found);
     await tx
       .delete(contextItems)
       .where(and(eq(contextItems.orgId, orgId), sql`${channelId}::uuid = any(${contextItems.channelIds})`));
@@ -240,5 +240,7 @@ export async function purgeChannel(
       await tx.delete(table).where(and(eq(table.orgId, orgId), eq(table.channelId, channelId)));
     }
   });
+  // Again: a document stored while that transaction was open still saw its source there (`upsertWithEmbeddings`).
+  await untimedTransaction(db, (tx) => tx.delete(searchDocuments).where(found));
   if (deps.blobs) await dropChannelVoice({ db, blobs: deps.blobs }, orgId, channelId);
 }

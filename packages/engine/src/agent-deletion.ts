@@ -13,6 +13,7 @@ import { publishMachineAgentsChanged } from "./machines";
 import { concludeMission, type MissionDeps, OPEN_MISSION_STATUSES } from "./missions";
 import { resolveNotifications } from "./notifications";
 import { recordOperatorEvent } from "./operator-events";
+import { enqueueBatch } from "./outbox";
 import { removeAgentPlugins } from "./plugins/installs";
 import { refuseRightHand } from "./right-hand";
 import { deleteAgentRoutines, type RoutineDeps } from "./routines";
@@ -143,6 +144,15 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
     await tx
       .delete(searchDocuments)
       .where(and(eq(searchDocuments.kind, "context_item"), inArray(searchDocuments.sourceId, memory)));
+    // Again once this commits: a document stored until then still saw its source there (`upsertWithEmbeddings`).
+    await enqueueBatch(
+      tx,
+      (await memory).map(({ id }) => ({
+        orgId,
+        kind: "search.index",
+        payload: { kind: "context_item", sourceId: id },
+      })),
+    );
     // A decided card's rows stay: the card that deleted it (or changed it before) still reads how it ended.
     await tx
       .delete(contextProposals)
