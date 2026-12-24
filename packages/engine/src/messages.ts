@@ -18,6 +18,7 @@ import {
   sql,
 } from "@agenteschat/db";
 import { isEveryoneWord, mentionsEveryone, unquoted } from "@agenteschat/i18n/everyone";
+import { HANDLE_END } from "@agenteschat/tokens/handle-end";
 import { CHANNEL_REF, channelRefNames } from "@agenteschat/ui/channel-refs";
 import { plainLine } from "@agenteschat/ui/markdown";
 import { type AgentActionView, actionsFor } from "./agent-actions";
@@ -425,7 +426,7 @@ function decisionOf(strategy: string | undefined, authorUserId: string | null): 
 }
 
 /** An `@handle` token: its handle is the second group. */
-const MENTION_TOKEN = /(^|[^\w@.])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})(?![\w@-])/g;
+const MENTION_TOKEN = new RegExp(`(^|[^\\w@.])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})${HANDLE_END}`, "g");
 
 /** `@handle` tokens in a message, lower-cased and de-duplicated. Emails (`a@b.c`) and quoted lines (`> …`) are not mentions. */
 export function parseMentionHandles(body: string): string[] {
@@ -527,7 +528,7 @@ export function mentionsAsNames(
   for (const m of [...members].sort((a, b) => Number(a.person) - Number(b.person))) {
     if (m.handle) nameOf.set(m.handle.toLowerCase(), m.name?.trim() ?? "");
   }
-  const mention = new RegExp(`${CODE_OR_LINK.source}|(^|[^\\w@./])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})(?![\\w@-])`, "g");
+  const mention = new RegExp(`${CODE_OR_LINK.source}|(^|[^\\w@./])@([a-zA-Z0-9][a-zA-Z0-9_-]{1,31})${HANDLE_END}`, "g");
   return body.replace(mention, (whole, before: string | undefined, handle: string | undefined) => {
     if (handle === undefined || isEveryoneWord(handle)) return whole;
     const name = nameOf.get(handle.toLowerCase());

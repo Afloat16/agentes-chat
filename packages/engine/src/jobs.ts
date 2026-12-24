@@ -11,6 +11,7 @@ import type {
   WebPushSender,
 } from "@agenteschat/adapters";
 import { and, count, eq, inArray, isNull, ne, queryTrace, schema, sql } from "@agenteschat/db";
+import { HANDLE_END } from "@agenteschat/tokens/handle-end";
 import { ACCOUNT_CONTACT_JOB, saveAccountContact } from "./account-contacts";
 import { agentMailJobHandlers } from "./agent-mail/jobs";
 import { AGENT_MEDIA_JOB, enqueueAgentMedia, maybeSendAgentMedia } from "./agent-media";
@@ -1645,8 +1646,10 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
   return handlers;
 }
 
+const OPENING_MENTIONS = new RegExp(`^\\s*((?:@[\\w.-]+${HANDLE_END}[\\s,]*)+)`);
+
 /** The message opens by addressing `handle` ("@ada …", after any other leading mentions). */
 export function opensWith(body: string, handle: string): boolean {
-  const lead = /^\s*((?:@[\w.-]+[\s,]*)+)/.exec(body)?.[1] ?? "";
+  const lead = OPENING_MENTIONS.exec(body)?.[1] ?? "";
   return (lead.match(/@([\w.-]+)/g) ?? []).some((m) => m.slice(1).toLowerCase() === handle.toLowerCase());
 }

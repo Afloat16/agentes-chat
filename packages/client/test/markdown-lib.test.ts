@@ -19,6 +19,14 @@ describe("mentions", () => {
     expect(firstMentioned("mande para lia@acme.com.br", team)).toBeUndefined();
     expect(firstMentioned("bom dia, time", team)).toBeUndefined();
   });
+
+  test("an accented name mentions nobody by its first letters; a word in another script right after a handle does", () => {
+    const team = [{ handle: "jo" }];
+    for (const text of ["@João, pode ver?", "@João".normalize("NFD"), "@Joệ viu"])
+      expect(firstMentioned(text, team)).toBeUndefined();
+    for (const text of ["@joさん", "@jo你好", "@jo님", "@jo — viu", "“@jo”"])
+      expect(firstMentioned(text, team)).toBe(team[0]);
+  });
 });
 
 const TABLE = [
