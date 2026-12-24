@@ -18503,7 +18503,8 @@
       "lost": "Kendali berakhir. Kamu menonton {{name}} lagi.",
       "controlLate": "Kontrol tidak dimulai tepat waktu. {{host}} masih menyiapkan {{name}}: coba lagi dalam satu menit.",
       "controlFailed": "Tidak bisa mengambil kontrol {{name}}. Coba lagi, atau mulai ulang aplikasi agentes.chat di {{host}}.",
-      "typeLabel": "Ketik di {{name}}"
+      "typeLabel": "Ketik di {{name}}",
+      "plainOnly": "Dari sini, hanya huruf A–Z, angka, dan simbol umum yang sampai ke {{name}}. Ketik selain itu langsung di ponselnya."
     },
     "status": {
       "ready": "Siap",

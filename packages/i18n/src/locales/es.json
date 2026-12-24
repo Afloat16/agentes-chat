@@ -19643,7 +19643,8 @@
       "lost": "El control terminó. Vuelves a mirar {{name}}.",
       "controlLate": "El control no empezó a tiempo. {{host}} todavía está preparando {{name}}: inténtalo de nuevo en un minuto.",
       "controlFailed": "No se pudo tomar el control de {{name}}. Inténtalo de nuevo o reinicia la app de agentes.chat en {{host}}.",
-      "typeLabel": "Escribir en {{name}}"
+      "typeLabel": "Escribir en {{name}}",
+      "plainOnly": "Desde aquí solo llegan a {{name}} las letras de la A a la Z sin acentos, números y símbolos comunes. Escribe lo demás en el propio teléfono."
     },
     "status": {
       "ready": "Listo",

@@ -1536,9 +1536,12 @@ test("a normal Chrome user agent for the platform, and the whole launch line per
   expect(args.at(-1)).toBe("about:blank");
   // Headless: our user agent, as "HeadlessChrome" would be refused. Headed (the agent's desktop): Chrome's own.
   expect(args).toContain("--headless=new");
+  // Nobody hears a headless page, and it would play on the speakers of the person whose computer this is.
+  expect(args).toContain("--mute-audio");
   expect(args.some((a) => a.startsWith("--user-agent=") && a.includes("Chrome/155.0.0.0"))).toBe(true);
   const headed = chromeLaunchArgs(version, "/p", "linux", null, true);
   expect(headed).not.toContain("--headless=new");
+  expect(headed).not.toContain("--mute-audio");
   expect(headed.some((a) => a.startsWith("--user-agent"))).toBe(false);
   // The automation flag's bar hidden; no flag only Chrome for Testing knew, nothing starting Google's updater.
   expect(headed).toContain("--test-type");

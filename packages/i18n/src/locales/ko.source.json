@@ -46642,6 +46642,9 @@
   "devices.screen.typeLabel": {
     "value": "Type on {{name}}"
   },
+  "devices.screen.plainOnly": {
+    "value": "From here, only A–Z letters, numbers and common symbols reach {{name}}. Type anything else on the phone itself."
+  },
   "devices.status.ready": {
     "value": "Ready"
   },

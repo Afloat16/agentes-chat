@@ -18439,7 +18439,8 @@
       "lost": "제어가 끝났어요. 다시 {{name}}을(를) 보고 있어요.",
       "controlLate": "제시간에 제어를 시작하지 못했어요. {{host}}에서 아직 {{name}}을(를) 준비하고 있어요. 1분 후에 다시 시도하세요.",
       "controlFailed": "{{name}}을(를) 제어하지 못했어요. 다시 시도하거나 {{host}}에서 agentes.chat 앱을 다시 시작하세요.",
-      "typeLabel": "{{name}}에 입력"
+      "typeLabel": "{{name}}에 입력",
+      "plainOnly": "여기서는 {{name}}에 A~Z 영문자, 숫자, 일반 기호만 입력할 수 있어요. 나머지는 휴대폰에서 직접 입력하세요."
     },
     "status": {
       "ready": "준비됨",

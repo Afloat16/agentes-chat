@@ -419,10 +419,10 @@ test.skipIf(process.platform === "win32")("--enroll-file reaches pair, also in a
   const site = path.join(dir, "site");
   const calls = path.join(dir, "calls");
   mkdirSync(path.join(site, "runner"), { recursive: true });
-  // Stands in for the runner: notes the arguments of each run.
+  // Stands in for the runner: notes the arguments of each run, and whether it trusts the system's certificates.
   writeFileSync(
     path.join(site, "runner", "agentes-runner.mjs"),
-    `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");\n`,
+    `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(calls)}, [...process.argv.slice(2), "CA=" + process.env.NODE_USE_SYSTEM_CA].join(" ") + "\\n");\n`,
   );
   const home = path.join(dir, "home");
   mkdirSync(home);
@@ -440,7 +440,7 @@ test.skipIf(process.platform === "win32")("--enroll-file reaches pair, also in a
   expect(run.stderr).toBe("");
   expect(run.status).toBe(0);
   expect(readFileSync(calls, "utf8")).toBe(
-    `pair --server file://${site} --enroll-file /run/agentes/enroll-code --dir /srv/work\n`,
+    `pair --server file://${site} --enroll-file /run/agentes/enroll-code --dir /srv/work CA=1\n`,
   );
 });
 
@@ -1263,6 +1263,7 @@ test("service files: systemd unit, launchd plist and the Windows task command", 
   // Restarting the runner (an update) leaves background tasks running.
   expect(unit).toContain("KillMode=process");
   expect(unit).toContain('Environment="AGENTES_RUNNER_HOME=/home/me/.agentes-runner"');
+  expect(unit).toContain('Environment="NODE_USE_SYSTEM_CA=1"');
   expect(unit).toContain("Description=agentes.chat runner (connected computer)");
   // The server's own computer as a user unit: the setup's simple mode (ADR 0153 §5).
   expect(systemdUnit(launch, ["host", "--server", "http://127.0.0.1:3000"])).toContain(
@@ -1277,6 +1278,7 @@ test("service files: systemd unit, launchd plist and the Windows task command", 
   expect(plist).toContain("<string>chat.agentes.runner</string>");
   expect(plist).toContain("<string>/Users/me/a&amp;b/agentes-runner.mjs</string>");
   expect(plist).toContain("<key>RunAtLoad</key>");
+  expect(plist).toContain("<key>NODE_USE_SYSTEM_CA</key>\n    <string>1</string>");
   expect(plist).toContain("<key>AbandonProcessGroup</key>\n  <true/>");
   expect(plist).toContain("<string>/home/me/.agentes-runner/runner.log</string>");
 
@@ -1480,7 +1482,7 @@ const WINDOWS_CMDLETS: Record<string, string[] | "builtin"> = {
 };
 /** Variables Windows sets for every signed-in user, and the installer's own. */
 const WINDOWS_ENV = ["PROCESSOR_ARCHITECTURE", "PROCESSOR_ARCHITEW6432", "USERPROFILE"];
-const OWN_ENV = ["AGENTES_RUNNER_HOME", "AGENTES_FRAME"];
+const OWN_ENV = ["AGENTES_RUNNER_HOME", "AGENTES_FRAME", "NODE_USE_SYSTEM_CA"];
 /** .NET Framework 4.x types (what Windows PowerShell 5.1 runs on) the installer uses. */
 const FRAMEWORK_TYPES = [
   "Net.ServicePointManager",

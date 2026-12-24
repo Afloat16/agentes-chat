@@ -409,9 +409,10 @@ export interface DevinTurnOptions {
   runnerHome: string;
   env?: Record<string, string>;
   redact?: (text: string) => string;
-  /** Tests: the executable, how it starts, the silence limit, the exit grace and the clock. */
+  /** Tests: the executable, how it starts, the system, the silence limit, the exit grace and the clock. */
   bin?: string;
   spawn?: Spawn;
+  platform?: NodeJS.Platform;
   silenceMs?: number;
   exitGraceMs?: number;
   now?: () => number;
@@ -489,7 +490,9 @@ export async function runDevinTurn(input: DevinTurnInput, opts: DevinTurnOptions
       cwd: input.cwd,
       env,
       stdio: ["pipe", "pipe", "pipe"],
-      detached: true,
+      // Its own process group (posix). On Windows it would have no console, so each command it runs would open a window.
+      detached: (opts.platform ?? process.platform) !== "win32",
+      windowsHide: true,
     });
   } catch (err) {
     const missing = (err as NodeJS.ErrnoException).code === "ENOENT";

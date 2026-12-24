@@ -1078,7 +1078,7 @@ async function gitContext(cwd: string): Promise<string> {
         resolve(GIT_UNREAD);
         child.kill("SIGKILL");
       }, GIT_CONTEXT_MS);
-      const child = execFile("git", argv, { cwd }, (err, stdout) => {
+      const child = execFile("git", argv, { cwd, windowsHide: true }, (err, stdout) => {
         clearTimeout(late);
         resolve(err ? null : stdout.trim());
       });

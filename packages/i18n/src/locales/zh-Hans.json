@@ -18515,7 +18515,8 @@
       "lost": "控制已结束。你又在观看 {{name}} 了。",
       "controlLate": "未能及时开始控制。{{host}} 仍在准备 {{name}}，请一分钟后再试。",
       "controlFailed": "无法控制 {{name}}。请重试，或在 {{host}} 上重新启动 agentes.chat 应用。",
-      "typeLabel": "在 {{name}} 上输入"
+      "typeLabel": "在 {{name}} 上输入",
+      "plainOnly": "从这里只能向 {{name}} 输入 A–Z 字母、数字和常用符号。其他内容请直接在手机上输入。"
     },
     "status": {
       "ready": "就绪",

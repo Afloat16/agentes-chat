@@ -19178,7 +19178,8 @@
       "lost": "De controle is voorbij. Je kijkt weer mee met {{name}}.",
       "controlLate": "De bediening is niet op tijd begonnen. {{host}} maakt {{name}} nog klaar: probeer het over een minuut opnieuw.",
       "controlFailed": "Kon {{name}} niet overnemen. Probeer het opnieuw, of start de agentes.chat-app op {{host}} opnieuw.",
-      "typeLabel": "Typen op {{name}}"
+      "typeLabel": "Typen op {{name}}",
+      "plainOnly": "Vanaf hier komen alleen de letters A–Z, cijfers en gewone symbolen aan op {{name}}. Typ al het andere op de telefoon zelf."
     },
     "status": {
       "ready": "Klaar",

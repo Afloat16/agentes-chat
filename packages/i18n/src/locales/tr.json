@@ -19038,7 +19038,8 @@
       "lost": "Kontrol sona erdi. {{name}} cihazını yeniden izliyorsunuz.",
       "controlLate": "Kontrol zamanında başlamadı. {{host}} hâlâ {{name}} cihazını hazırlıyor: bir dakika sonra yeniden deneyin.",
       "controlFailed": "{{name}} kontrol edilemedi. Yeniden deneyin ya da {{host}} üzerinde agentes.chat uygulamasını yeniden başlatın.",
-      "typeLabel": "{{name}} üzerinde yaz"
+      "typeLabel": "{{name}} üzerinde yaz",
+      "plainOnly": "Buradan {{name}} cihazına yalnızca A–Z harfleri, rakamlar ve yaygın semboller yazılabilir. Gerisini telefonun kendisinde yazın."
     },
     "status": {
       "ready": "Hazır",

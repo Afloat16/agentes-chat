@@ -19115,7 +19115,8 @@
       "lost": "Die Steuerung ist vorbei. Du schaust {{name}} wieder zu.",
       "controlLate": "Die Steuerung hat nicht rechtzeitig begonnen. {{host}} macht {{name}} noch bereit: versuch es in einer Minute noch mal.",
       "controlFailed": "Die Steuerung von {{name}} hat nicht geklappt. Versuch es noch mal oder starte die agentes.chat-App auf {{host}} neu.",
-      "typeLabel": "Auf {{name}} schreiben"
+      "typeLabel": "Auf {{name}} schreiben",
+      "plainOnly": "Von hier kommen nur die Buchstaben A–Z, Zahlen und gängige Zeichen auf {{name}} an. Schreib alles andere direkt auf dem Telefon."
     },
     "status": {
       "ready": "Bereit",

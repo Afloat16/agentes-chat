@@ -19742,7 +19742,8 @@
       "lost": "Il controllo è finito. Stai di nuovo guardando {{name}}.",
       "controlLate": "Il controllo non è partito in tempo. {{host}} sta ancora preparando {{name}}: riprova tra un minuto.",
       "controlFailed": "Impossibile prendere il controllo di {{name}}. Riprova, oppure riavvia l'app di agentes.chat su {{host}}.",
-      "typeLabel": "Scrivi su {{name}}"
+      "typeLabel": "Scrivi su {{name}}",
+      "plainOnly": "Da qui arrivano su {{name}} solo lettere A–Z senza accenti, numeri e simboli comuni. Scrivi il resto direttamente sul telefono."
     },
     "status": {
       "ready": "Pronto",

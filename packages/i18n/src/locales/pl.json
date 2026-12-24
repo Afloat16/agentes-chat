@@ -20360,7 +20360,8 @@
       "lost": "Kontrola się skończyła. Znów oglądasz urządzenie {{name}}.",
       "controlLate": "Sterowanie nie zaczęło się na czas. {{host}} wciąż przygotowuje {{name}}: spróbuj ponownie za minutę.",
       "controlFailed": "Nie udało się przejąć sterowania {{name}}. Spróbuj ponownie albo uruchom ponownie aplikację agentes.chat na {{host}}.",
-      "typeLabel": "Pisz na urządzeniu {{name}}"
+      "typeLabel": "Pisz na urządzeniu {{name}}",
+      "plainOnly": "Stąd na urządzenie {{name}} trafiają tylko litery A–Z, cyfry i zwykłe symbole. Resztę wpisz na samym telefonie."
     },
     "status": {
       "ready": "Gotowe",

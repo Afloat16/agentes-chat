@@ -343,6 +343,7 @@ get_runner() {
     printf '#!/bin/sh\\n'
     printf 'AGENTES_RUNNER_HOME=%s\\n' "$(quote "$RUNNER_HOME")"
     printf 'export AGENTES_RUNNER_HOME\\n'
+    printf 'export NODE_USE_SYSTEM_CA=1\\n'
     printf 'exec %s %s "$@"\\n' "$(quote "$RUNTIME")" "$(quote "$BUNDLE")"
   } > "$LAUNCHER.new"
   chmod 755 "$LAUNCHER.new"
@@ -1276,12 +1277,13 @@ function Install-AgentesRunner {
   Invoke-WebRequest -UseBasicParsing -Uri "$Server/runner/agentes-runner.mjs" -OutFile "$Bundle.download"
   Move-Item -Force "$Bundle.download" $Bundle
   $Launcher = Join-Path $Bin 'agentes-runner.cmd'
-  Set-Content -Path $Launcher -Encoding ASCII -Value @('@echo off', "set ""AGENTES_RUNNER_HOME=$RunnerHome""", """$Bun"" ""$Bundle"" %*")
+  Set-Content -Path $Launcher -Encoding ASCII -Value @('@echo off', "set ""AGENTES_RUNNER_HOME=$RunnerHome""", 'set "NODE_USE_SYSTEM_CA=1"', """$Bun"" ""$Bundle"" %*")
   Step "The runner, from $Server"
   Gap
 
   # Waits until the link's maker lets this computer join (or says no). It draws in this frame.
   $env:AGENTES_RUNNER_HOME = $RunnerHome
+  $env:NODE_USE_SYSTEM_CA = '1'
   $env:AGENTES_FRAME = '1'
   & $Bun $Bundle pair --server $Server --link $Link
   $Paired = $LASTEXITCODE
@@ -1295,7 +1297,7 @@ function Install-AgentesRunner {
     try { Stop-Process -Id ((Get-Content -Raw $Lock | ConvertFrom-Json).pid) -Force -ErrorAction SilentlyContinue } catch { }
   }
   $Start = Join-Path $Bin 'agentes-runner-start.ps1'
-  Set-Content -Path $Start -Encoding ASCII -Value @("\`$env:AGENTES_RUNNER_HOME = $(Q $RunnerHome)", "& $(Q $Bun) $(Q $Bundle) start")
+  Set-Content -Path $Start -Encoding ASCII -Value @("\`$env:AGENTES_RUNNER_HOME = $(Q $RunnerHome)", "\`$env:NODE_USE_SYSTEM_CA = '1'", "& $(Q $Bun) $(Q $Bundle) start")
   $Run = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $Start + '"'
   try {
     # The signed-in account as Windows itself names it: on a workgroup computer USERDOMAIN can hold the workgroup's

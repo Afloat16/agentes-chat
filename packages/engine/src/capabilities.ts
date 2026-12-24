@@ -337,6 +337,10 @@ export const BROWSER_GUIDANCE =
  */
 export const PERSONAL_BROWSER_HINT = `The person you're talking to may have their own Chrome connected to agentes.chat, already signed in to their accounts. When a site needs their own sign-in or keeps refusing your browser and request_permission lists one of theirs (\`personal-browser:…\`), call it: a card in this chat lets them allow it with one click and your work goes on with personal_browser by itself. With none listed, suggest once that they connect their Chrome in ${place("devices")}.`;
 
+/** A person's request outside their DM with the agent, where `personal_browser` never comes (ADR 0303 §2). */
+export const PERSONAL_BROWSER_ELSEWHERE =
+  "If the person asks you to use their own browser: you can only do that when they ask in their direct messages with you. Say so before anything else; never use your own browser in its place without telling them.";
+
 /**
  * App control on the person's computer (ADR 0258) is the way left for a web task that neither the agent's browser nor
  * the person's can do.
