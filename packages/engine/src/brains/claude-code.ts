@@ -513,6 +513,28 @@ export function claudeCodeCallError(error: unknown): BrainEvent {
 const toBrainEvent = (e: WireBrainEvent): BrainEvent => withFailureCause(e as BrainEvent);
 const isFinal = (e: BrainEvent) => e.type === "done" || e.type === "error";
 
+/**
+ * Whether a frame of the run's stream ends an earlier turn of the same run, not this one. The stream goes by run, and a
+ * turn stopped on the computer (a restart of ours hands its run to the next process, "stop and send" starts its next
+ * turn) says `canceled` only once its CLI is gone, when the run's next turn may already listen. This turn is canceled
+ * only when its own `signal` is: any other `canceled`, and the `brain.done` right behind it, is that earlier turn's.
+ * A turn the computer did cancel by itself still ends, by its own request's reply.
+ */
+export function earlierTurnsEnd(signal: AbortSignal) {
+  let ending = false;
+  return (frame: { type: "brain.done" } | { type: "brain.event"; event: { type: string; code?: string } }) => {
+    if (frame.type === "brain.done") {
+      const theirs = ending;
+      ending = false;
+      return theirs;
+    }
+    const { event } = frame;
+    if (signal.aborted || event.type !== "error" || event.code !== "canceled") return false;
+    ending = true;
+    return true;
+  };
+}
+
 type Item = { kind: "event"; event: BrainEvent } | { kind: "stream_end" } | { kind: "reply"; final: BrainEvent };
 
 /** A tiny async queue with an optional wait limit. */
@@ -634,13 +656,18 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
       }
       const queue = new Queue();
       let steering = false;
+      const earlier = earlierTurnsEnd(io.signal);
       const off = deps.pubsub.subscribe(brainTopic(turn.runId), (e) => {
         // Only the agent's own computer speaks for this run.
         if (e.machineId !== session.machineId) return;
-        if (e.type === "brain.done") return queue.push({ kind: "stream_end" });
+        if (e.type === "brain.done") {
+          if (!earlier({ type: "brain.done" })) queue.push({ kind: "stream_end" });
+          return;
+        }
         if (e.type !== "brain.event") return;
         const event = parseBrainEvent(e.event);
-        if (event) queue.push({ kind: "event", event: toBrainEvent(event) });
+        if (event && !earlier({ type: "brain.event", event }))
+          queue.push({ kind: "event", event: toBrainEvent(event) });
       });
       try {
         const agent = await deps.agentScope(turn);

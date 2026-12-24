@@ -36,6 +36,7 @@ import {
   callTurnThroughDrops,
   cliOutdated,
   contextFields,
+  earlierTurnsEnd,
   speedFields,
   steerOnMachine,
 } from "./claude-code";
@@ -633,16 +634,18 @@ export function hubBrainLink(deps: {
       let streamEnded = false;
       let finalSeen = false;
       let wake: (() => void) | null = null;
+      const earlier = earlierTurnsEnd(options.signal);
       const off = deps.pubsub.subscribe(brainTopic(request.runId), (e) => {
         if (e.machineId !== machineId) return;
         if (e.type === "brain.done") {
+          if (earlier({ type: "brain.done" })) return;
           streamEnded = true;
           wake?.();
           return;
         }
         if (e.type !== "brain.event") return;
         const event = parseBrainEvent(e.event);
-        if (!event) return;
+        if (!event || earlier({ type: "brain.event", event })) return;
         if (event.type === "done" || event.type === "error") finalSeen = true;
         options.onEvent(withFailureCause(event as BrainEvent));
       });

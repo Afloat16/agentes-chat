@@ -558,3 +558,66 @@ test("Codex, Antigravity and the rest: a turn the link cut mid-way is taken over
   expect(events.at(-1)).toEqual(expect.objectContaining({ type: "done", text: "On it: done." }));
   expect(calls.map((r) => (r as { reattach?: boolean }).reattach === true)).toEqual([false, true]);
 });
+
+/**
+ * A computer whose run had a turn stopped a moment ago (a restart of ours handed the run to this process): that turn
+ * still says it was canceled, on the run's stream, while this one has just gone out. `own`: how this turn's request ends.
+ */
+function stillStopping(pubsub: ReturnType<typeof createMemoryPubSub>, own: "done" | Error) {
+  return {
+    status: async () => ({ online: true, protocol: HELD_TURN_PROTOCOL }) as never,
+    call: async (_machineId: string, request: MachineRequest) => {
+      const { runId } = request as { runId: string };
+      const say = (event: WireBrainEvent) =>
+        pubsub.publish(brainTopic(runId), { type: "brain.event", machineId: "m1", event });
+      await say({ type: "error", code: "canceled", message: "The turn was canceled." });
+      await pubsub.publish(brainTopic(runId), { type: "brain.done", machineId: "m1" });
+      if (own !== "done") throw own;
+      const final = { type: "done", text: "Finished." } as const;
+      await say({ type: "text_delta", text: "Finished." });
+      await say(final);
+      await pubsub.publish(brainTopic(runId), { type: "brain.done", machineId: "m1" });
+      return { runId, final } as never;
+    },
+  };
+}
+
+const COMPUTER_CLIS = ["codex", "cursor", "opencode", "grok", "antigravity", "devin"] as const;
+
+test.each(COMPUTER_CLIS)("%s: the end of the turn our restart stopped doesn't end the run's next one", async (kind) => {
+  const pubsub = createMemoryPubSub();
+  const run = async (own: "done" | Error, signal = new AbortController().signal) => {
+    const events: BrainEvent[] = [];
+    const sent = hubBrainLink({ hub: stillStopping(pubsub, own), pubsub, finalGraceMs: 20 }).turn(
+      "m1",
+      {
+        runId: turn().runId,
+        kind,
+        session: { id: SESSION, resume: true },
+        cwd: "",
+        system: "",
+        prompt: "hi",
+        mcp: { token: "t" },
+      },
+      { signal, onEvent: (e) => events.push(e) },
+    );
+    const failed = await sent.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    return { events, failed };
+  };
+  expect((await run("done")).events).toEqual([
+    { type: "text_delta", text: "Finished." },
+    { type: "done", text: "Finished." },
+  ]);
+  // The computer canceled this one by itself: its request says so, never the other turn's words.
+  const own = new MachineRequestError("internal", "Canceled");
+  expect(await run(own)).toEqual({ events: [], failed: own });
+  // Canceled by a person: the turn's own signal, so the word is this turn's.
+  const person = new AbortController();
+  person.abort(new Error("run canceled"));
+  expect((await run(own, person.signal)).events).toEqual([
+    { type: "error", code: "canceled", message: "The turn was canceled." },
+  ]);
+});
