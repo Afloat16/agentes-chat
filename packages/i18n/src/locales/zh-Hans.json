@@ -6350,6 +6350,12 @@
         "calm": "沉稳",
         "natural": "自然",
         "expressive": "生动"
+      },
+      "pace": "语速",
+      "paces": {
+        "slower": "慢一些",
+        "normal": "正常",
+        "faster": "快一些"
       }
     },
     "camera": {
@@ -9312,8 +9318,6 @@
     }
   },
   "routines": {
-    "filters": "筛选例行工作",
-    "agentFilter": "智能体",
     "resume": "恢复",
     "pause": "暂停",
     "edit": "编辑",
@@ -9478,15 +9482,12 @@
       "skipped": "未运行"
     },
     "search": "搜索例行工作",
-    "statusLabel": "显示",
     "status": {
       "all": "全部",
       "active": "运行中",
       "paused": "已暂停",
       "event": "事件触发"
     },
-    "groupLive": "运行中",
-    "groupPaused": "已暂停",
     "noResults": "没有符合筛选条件的例行工作。",
     "emptyTitle": "把重复的工作交给智能体",
     "empty": "例行工作会在设定时间自动运行，并把结果送到你指定的地方。",
@@ -9513,7 +9514,6 @@
     "pausedToast": "例行工作已暂停。在你重新开启之前它不会运行。",
     "resumedToast": "例行工作已恢复。",
     "horizon": {
-      "label": "接下来几小时",
       "title": "接下来 {{count}} 小时",
       "lanes_other": "{{count}} 个定时例行工作",
       "later_other": "之后 {{count}} 个",
@@ -9522,16 +9522,9 @@
       "laneNone": "{{name}}：接下来几小时没有安排",
       "agentRoutines_other": "{{count}} 个例行工作",
       "andMore": "{{name}} 等另外 {{count}} 个",
-      "pick": "查看 {{name}} 的例行工作",
       "restLater_other": "另有 {{count}} 个智能体稍后运行",
       "restIdle_other": "{{count}} 个在接下来 {{hours}} 小时内没有安排",
-      "showAll": "全部显示",
-      "legend": {
-        "ok": "已回答",
-        "silent": "没有新内容",
-        "failed": "失败",
-        "next": "将运行"
-      }
+      "showAll": "全部显示"
     },
     "panel": {
       "label": "详情：{{name}}",
@@ -10001,7 +9994,6 @@
     },
     "openInChat": "在对话中打开",
     "stop": "停止",
-    "stopName": "停止 {{name}}",
     "stoppedToast": "运行已停止。",
     "usagePause": {
       "line": "限额重置后会自动继续。不会在对话中发布任何内容。",
@@ -11048,54 +11040,47 @@
   },
   "calendar": {
     "title": "日历",
+    "timeRange": "{{from}} 至 {{to}}",
+    "callIn": "在 #{{channel}} 通话",
+    "mark": {
+      "call": "通话",
+      "event": "日程",
+      "reminder": "提醒",
+      "task": "任务到期"
+    },
+    "inCall_other": "{{count}} 人在通话中",
+    "whoIsIn_other": "{{names}} 在通话中",
+    "nothing": "暂无安排。",
+    "half": "日历或例行工作",
+    "people": "成员",
+    "agents": "智能体",
+    "joins": "{{name}} 加入",
+    "proposedBy": "{{name}} 的提议",
     "create": "创建",
-    "dayRoutines": "当天的例行工作",
-    "todayRoutines": "今天的例行工作",
     "allRoutines": "查看所有例行工作",
     "seeDayRoutines": "查看当天全部 {{total}} 项例行工作",
-    "next30": "未来 30 天",
-    "emptyDay": "当天没有安排。",
     "prev": {
-      "day": "前一天",
       "week": "上一周",
-      "month": "上个月",
-      "agenda": "上一时段"
+      "month": "上个月"
     },
     "next": {
-      "day": "后一天",
       "week": "下一周",
-      "month": "下个月",
-      "agenda": "下一时段"
+      "month": "下个月"
     },
     "today": "今天",
     "nav": "浏览日历",
     "view": "视图",
     "views": {
-      "day": "日",
       "week": "周",
       "month": "月",
       "agenda": "日程"
     },
-    "businessDays": "工作日",
-    "showPanel": "显示面板",
-    "hidePanel": "隐藏面板",
-    "panel": "日历面板",
-    "filters": "筛选",
     "filter": {
       "person": "成员",
-      "agent": "智能体",
-      "reminder": "提醒",
-      "deadline": "任务截止日期"
+      "agent": "智能体"
     },
-    "upcoming": "即将到来",
-    "upcomingEmpty": "近期没有安排。",
-    "owners": "智能体和成员",
-    "showOwner": "显示 {{name}}",
-    "viewZone": "日历时区",
     "miniMonth": "选择日期",
     "new": "新建日程",
-    "eventAria": "{{title}}，{{time}}",
-    "allDayAria": "{{title}}，全天",
     "deadline": "#{{number}} {{title}}",
     "proposal": "日程提议",
     "proposes": "<0>{{name}}</0> 建议了一个时间",
@@ -11114,25 +11099,14 @@
       "accept": "参加",
       "decline": "不参加",
       "accepted": "参加",
-      "declined": "不参加",
-      "mine": {
-        "needs_action": "你在此日程的受邀者之中。",
-        "accepted": "你会参加。",
-        "declined": "你不参加。"
-      }
+      "declined": "不参加"
     },
-    "deadlineDetail": "任务到期了。",
     "reminderBy": "由 {{name}} 设置",
-    "reminderPosted": "提醒 · 发布在 {{target}}",
+    "reminderPosted": "发布在 {{target}}",
     "cancelReminder": "取消提醒",
     "reminderCancelled": "提醒已取消",
     "openIssue": "打开任务",
-    "runHint": "{{name}} · {{agent}} · {{time}}",
     "upcomingMeta": "{{day}} · {{time}}",
-    "emptyHint": "没有安排。拖动即可创建，或按 N",
-    "agendaEmpty": "接下来 30 天的日程和提醒会显示在这里。",
-    "agendaEmptyTitle": "未来 30 天日程空闲",
-    "noResults": "此筛选下没有内容。",
     "more": "还有 {{count}} 项",
     "allDay": "全天",
     "now": "现在",
@@ -11153,7 +11127,6 @@
     },
     "form": {
       "title": "标题",
-      "titlePlaceholder": "例如：迭代规划",
       "editTitle": "编辑日程",
       "allDay": "全天",
       "startDate": "开始日期",
@@ -11171,11 +11144,11 @@
       "addDescription": "添加描述",
       "participantsSearch": "搜索成员和智能体",
       "participantsEmpty": "没有这个名字的人。",
+      "callIn": "在频道中通话",
+      "noCall": "移除通话",
       "location": "地点或链接",
       "locationPlaceholder": "会议室、地址或通话链接",
       "description": "描述",
-      "cancel": "取消",
-      "create": "创建日程",
       "created": "日程已创建。",
       "save": "保存"
     }
@@ -17334,13 +17307,16 @@
       "personNotHere": "只有这个对话里的人能加入它的通话。其他人请从你们共同所在的频道呼叫。",
       "personNotMember": "{{personName}} 不在这个频道里，只有频道创建者或管理员能添加成员。请让他们先添加 {{personName}}。",
       "personSelf": "你已经在这个通话中了。",
+      "personMayNot": "{{name}} 无法加入此工作区的通话。",
+      "guestInvite": "只有私聊中的人可以邀请他人或更改其中的智能体。",
       "notIn": "请先加入通话再录制。",
       "recording": {
         "forbidden": "你的角色不能录制通话。管理员可以在角色中允许。",
         "busy": "现在无法开始录制：正在录制的通话太多。请几分钟后再试。",
         "storageUnsupported": "录制需要支持直接上传的文件存储。管理员可以在设置的存储中更改。",
         "storageFull": "这个工作区的文件已没有空间保存录制。请在 Drive 中腾出空间。",
-        "off": "此处未开启通话录制。"
+        "off": "此处未开启通话录制。",
+        "guest": "只有私聊中的人可以录制此通话。"
       }
     },
     "meeting": {
@@ -26395,6 +26371,10 @@
     "invitePeople": "成员",
     "inviteAgents": "智能体",
     "inviteJoins": "还不在这个频道",
+    "inviteGuest": "不在此对话中，仅加入通话",
+    "guestName": "私聊通话",
+    "guestMark": "不在此对话中",
+    "guestChat": "此聊天、文字记录和录制内容都保留在私聊中。",
     "inviteIn": "已在通话中",
     "ringing": "正在呼叫",
     "inProgress": "通话进行中",
@@ -26507,7 +26487,6 @@
       "fixAdmins": "只有管理员可以解决。",
       "details": "{{status}}。{{name}} 为什么没有回答"
     },
-    "joiningSoon": "{{name}} 马上加入",
     "capped": "本月的语音时长已用完。{{name}} 会继续听、做笔记，并在聊天中回复。语音将于 {{date}} 恢复。",
     "micOff": "麦克风已关闭",
     "cameraOffFor": "关闭{{name}}的摄像头",
@@ -26538,6 +26517,7 @@
     "ended": {
       "idle": "安静 5 分钟后，通话已结束。",
       "ended": "通话已结束。",
+      "noAnswer": "{{name}} 未接听",
       "left": "你已离开通话。",
       "moved": "你已在另一台设备上加入此通话。",
       "removed": "你已被移出通话。",
@@ -26575,6 +26555,8 @@
       "failed": "我没能完成这件事。请稍后再让我试一次。",
       "noAi": "我现在没有可用的 AI，所以还做不了这件事。聊天里会显示缺少什么。",
       "inTurn": "我先完成手头的另一件事，接着马上做这个。",
+      "inChat": "答案在聊天里。",
+      "askInChat": "我在聊天里留了一个问题。",
       "wait": {
         "plan": "我的套餐已达限额。重置后我会马上做。",
         "planAt": "我的套餐已达限额。{{when}}重置后我会做。",

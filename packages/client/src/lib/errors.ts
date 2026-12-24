@@ -72,6 +72,8 @@ const KNOWN = {
   "call.person_not_here": "errors.call.personNotHere",
   "call.person_not_member": "errors.call.personNotMember",
   "call.person_self": "errors.call.personSelf",
+  "call.person_may_not": "errors.call.personMayNot",
+  "call.guest_invite": "errors.call.guestInvite",
   "call.not_found": "errors.said.gone",
   "call.voice_not_found": "errors.said.gone",
   "call.no_recap": "errors.said.gone",
@@ -83,6 +85,7 @@ const KNOWN = {
   "recording.storage_unsupported": "errors.call.recording.storageUnsupported",
   "recording.storage_full": "errors.call.recording.storageFull",
   "recording.off": "errors.call.recording.off",
+  "recording.guest": "errors.call.recording.guest",
   // Sending Lodi to an outside meeting, again from its card; `meeting.ended`: someone else stopped it meanwhile.
   "meeting.forbidden": "errors.meeting.forbidden",
   "meeting.off": "errors.meeting.off",

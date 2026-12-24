@@ -6837,6 +6837,12 @@
         "calm": "Tranquilo",
         "natural": "Natural",
         "expressive": "Expresivo"
+      },
+      "pace": "Ritmo al hablar",
+      "paces": {
+        "slower": "Más lento",
+        "normal": "Normal",
+        "faster": "Más rápido"
       }
     },
     "camera": {
@@ -9920,8 +9926,6 @@
     }
   },
   "routines": {
-    "filters": "Filtrar rutinas",
-    "agentFilter": "Agente",
     "resume": "Reanudar",
     "pause": "Pausar",
     "edit": "Editar",
@@ -10087,15 +10091,12 @@
       "skipped": "no se ejecutó"
     },
     "search": "Buscar rutinas",
-    "statusLabel": "Mostrar",
     "status": {
       "all": "Todas",
       "active": "Activas",
       "paused": "En pausa",
       "event": "Por eventos"
     },
-    "groupLive": "Activas",
-    "groupPaused": "En pausa",
     "noResults": "Ninguna rutina coincide con estos filtros.",
     "emptyTitle": "Deja el trabajo repetitivo a tus agentes",
     "empty": "Una rutina se ejecuta sola a la hora fijada y entrega donde pidas.",
@@ -10122,7 +10123,6 @@
     "pausedToast": "Rutina en pausa. No se ejecutará hasta que la vuelvas a activar.",
     "resumedToast": "Rutina reanudada.",
     "horizon": {
-      "label": "Próximas horas",
       "title": "Próximas {{count}} horas",
       "lanes_one": "{{count}} rutina programada",
       "lanes_many": "{{count}} rutinas programadas",
@@ -10137,20 +10137,13 @@
       "agentRoutines_many": "{{count}} rutinas",
       "agentRoutines_other": "{{count}} rutinas",
       "andMore": "{{name}} y {{count}} más",
-      "pick": "Ver las rutinas de {{name}}",
       "restLater_one": "{{count}} agente más se ejecuta más tarde",
       "restLater_many": "{{count}} agentes más se ejecutan más tarde",
       "restLater_other": "{{count}} agentes más se ejecutan más tarde",
       "restIdle_one": "{{count}} sin nada en las próximas {{hours}} horas",
       "restIdle_many": "{{count}} sin nada en las próximas {{hours}} horas",
       "restIdle_other": "{{count}} sin nada en las próximas {{hours}} horas",
-      "showAll": "Mostrar todos",
-      "legend": {
-        "ok": "respondió",
-        "silent": "nada nuevo",
-        "failed": "falló",
-        "next": "se ejecutará"
-      }
+      "showAll": "Mostrar todos"
     },
     "panel": {
       "label": "Detalles: {{name}}",
@@ -10633,7 +10626,6 @@
     },
     "openInChat": "Abrir en la conversación",
     "stop": "Detener",
-    "stopName": "Detener {{name}}",
     "stoppedToast": "Ejecución detenida.",
     "usagePause": {
       "line": "Retoma sola cuando el límite se renueva. No se publica nada en la conversación.",
@@ -11848,54 +11840,51 @@
   },
   "calendar": {
     "title": "Calendario",
+    "timeRange": "{{from}} a {{to}}",
+    "callIn": "Llamada en #{{channel}}",
+    "mark": {
+      "call": "Llamada",
+      "event": "Evento",
+      "reminder": "Recordatorio",
+      "task": "Vence una tarea"
+    },
+    "inCall_one": "{{count}} en la llamada",
+    "inCall_many": "{{count}} en la llamada",
+    "inCall_other": "{{count}} en la llamada",
+    "whoIsIn_one": "{{names}} está en la llamada",
+    "whoIsIn_many": "{{names}} están en la llamada",
+    "whoIsIn_other": "{{names}} están en la llamada",
+    "nothing": "Nada planeado.",
+    "half": "Calendario o rutinas",
+    "people": "Personas",
+    "agents": "Agentes",
+    "joins": "{{name}} entra",
+    "proposedBy": "Propuesta de {{name}}",
     "create": "Crear",
-    "dayRoutines": "Rutinas del día",
-    "todayRoutines": "Rutinas de hoy",
     "allRoutines": "Ver todas las rutinas",
     "seeDayRoutines": "Ver las {{total}} del día",
-    "next30": "Próximos 30 días",
-    "emptyDay": "No hay nada programado para este día.",
     "prev": {
-      "day": "Día anterior",
       "week": "Semana anterior",
-      "month": "Mes anterior",
-      "agenda": "Período anterior"
+      "month": "Mes anterior"
     },
     "next": {
-      "day": "Día siguiente",
       "week": "Semana siguiente",
-      "month": "Mes siguiente",
-      "agenda": "Período siguiente"
+      "month": "Mes siguiente"
     },
     "today": "Hoy",
     "nav": "Moverse por el calendario",
     "view": "Vista",
     "views": {
-      "day": "Día",
       "week": "Semana",
       "month": "Mes",
       "agenda": "Agenda"
     },
-    "businessDays": "Días hábiles",
-    "showPanel": "Mostrar panel",
-    "hidePanel": "Ocultar panel",
-    "panel": "Panel del calendario",
-    "filters": "Filtros",
     "filter": {
       "person": "Personas",
-      "agent": "Agentes",
-      "reminder": "Recordatorios",
-      "deadline": "Fechas de entrega de tareas"
+      "agent": "Agentes"
     },
-    "upcoming": "Próximos",
-    "upcomingEmpty": "No hay nada próximo.",
-    "owners": "Agentes y personas",
-    "showOwner": "Mostrar a {{name}}",
-    "viewZone": "Zona horaria del calendario",
     "miniMonth": "Elige un día",
     "new": "Nuevo evento",
-    "eventAria": "{{title}}, {{time}}",
-    "allDayAria": "{{title}}, todo el día",
     "deadline": "#{{number}} {{title}}",
     "proposal": "Propuesta de evento",
     "proposes": "<0>{{name}}</0> sugiere un horario",
@@ -11914,26 +11903,15 @@
       "accept": "Voy",
       "decline": "No voy",
       "accepted": "va",
-      "declined": "no va",
-      "mine": {
-        "needs_action": "Estás entre los invitados de este evento.",
-        "accepted": "Vas.",
-        "declined": "No vas."
-      }
+      "declined": "no va"
     },
-    "deadlineDetail": "La tarea vence.",
     "reminderBy": "Creado por {{name}}",
-    "reminderPosted": "Recordatorio · se publica en {{target}}",
+    "reminderPosted": "Se publica en {{target}}",
     "cancelReminder": "Cancelar recordatorio",
     "reminderCancelled": "Recordatorio cancelado",
     "openIssue": "Abrir tarea",
-    "runHint": "{{name}} · {{agent}} · {{time}}",
     "upcomingMeta": "{{day}} · {{time}}",
-    "emptyHint": "Nada programado. Arrastra para crear o presiona N",
-    "agendaEmpty": "Los eventos y recordatorios de los próximos 30 días aparecen aquí.",
-    "agendaEmptyTitle": "Agenda libre los próximos 30 días",
-    "noResults": "Nada con este filtro.",
-    "more": "+{{count}} más",
+    "more": "{{count}} más",
     "allDay": "Todo el día",
     "now": "Ahora",
     "recurring": "Evento recurrente",
@@ -11953,7 +11931,6 @@
     },
     "form": {
       "title": "Título",
-      "titlePlaceholder": "Ej.: Planificación del sprint",
       "editTitle": "Editar evento",
       "allDay": "Todo el día",
       "startDate": "Fecha de inicio",
@@ -11971,11 +11948,11 @@
       "addDescription": "Añadir descripción",
       "participantsSearch": "Buscar personas y agentes",
       "participantsEmpty": "Nadie con ese nombre.",
+      "callIn": "Llamada en un canal",
+      "noCall": "Quitar la llamada",
       "location": "Lugar o enlace",
       "locationPlaceholder": "Sala, dirección o enlace de la llamada",
       "description": "Descripción",
-      "cancel": "Cancelar",
-      "create": "Crear evento",
       "created": "Evento creado.",
       "save": "Guardar"
     }
@@ -18448,13 +18425,16 @@
       "personNotHere": "Solo las personas de esta conversación entran en su llamada. Llama a cualquier otra persona desde un canal que compartan.",
       "personNotMember": "{{personName}} no está en este canal, y solo quien lo creó o un admin puede añadir personas. Pide a una de ellas que añada a {{personName}} primero.",
       "personSelf": "Ya estás en esta llamada.",
+      "personMayNot": "{{name}} no puede entrar en llamadas en este espacio.",
+      "guestInvite": "Solo las personas de la conversación directa pueden traer a otras o cambiar sus agentes.",
       "notIn": "Únete a la llamada antes de grabarla.",
       "recording": {
         "forbidden": "Tu rol no puede grabar llamadas. Un admin puede permitirlo en Roles.",
         "busy": "No se puede empezar a grabar ahora: se están grabando demasiadas llamadas. Vuelve a intentarlo en unos minutos.",
         "storageUnsupported": "Grabar necesita un almacenamiento de archivos que acepte subidas directas. Un admin puede cambiarlo en Configuración, Almacenamiento.",
         "storageFull": "No queda espacio en los archivos de este workspace para una grabación. Libera espacio en el Drive.",
-        "off": "La grabación de llamadas no está activada aquí."
+        "off": "La grabación de llamadas no está activada aquí.",
+        "guest": "Solo las personas de la conversación directa pueden grabar esta llamada."
       }
     },
     "meeting": {
@@ -27704,6 +27684,10 @@
     "invitePeople": "Personas",
     "inviteAgents": "Agentes",
     "inviteJoins": "Aún no está en este canal",
+    "inviteGuest": "No está en esta conversación, entra solo a la llamada",
+    "guestName": "Llamada directa",
+    "guestMark": "No está en esta conversación",
+    "guestChat": "Este chat, la transcripción y la grabación se quedan en la conversación directa.",
     "inviteIn": "Ya está en la llamada",
     "ringing": "Sonando",
     "inProgress": "Llamada en curso",
@@ -27820,7 +27804,6 @@
       "fixAdmins": "Solo un admin puede resolverlo.",
       "details": "{{status}}. Por qué {{name}} no responde"
     },
-    "joiningSoon": "{{name}} se une en un momento",
     "capped": "Se agotó el tiempo de voz de este mes. {{name}} sigue escuchando, toma notas y responde en el chat. La voz vuelve el {{date}}.",
     "micOff": "Micrófono apagado",
     "cameraOffFor": "Apagar la cámara de {{name}}",
@@ -27851,6 +27834,7 @@
     "ended": {
       "idle": "La llamada terminó tras 5 minutos de silencio.",
       "ended": "La llamada terminó.",
+      "noAnswer": "{{name}} no contestó",
       "left": "Saliste de la llamada.",
       "moved": "Te uniste a esta llamada en otro dispositivo.",
       "removed": "Te sacaron de la llamada.",
@@ -27888,6 +27872,8 @@
       "failed": "No pude terminar eso. Pídemelo de nuevo en un momento.",
       "noAi": "Ahora mismo no tengo una IA con la que trabajar, así que todavía no puedo hacerlo. El chat muestra qué falta.",
       "inTurn": "Primero termino otra cosa. Hago esto justo después.",
+      "inChat": "La respuesta está en el chat.",
+      "askInChat": "Dejé una pregunta en el chat.",
       "wait": {
         "plan": "Mi plan llegó a su límite. Lo haré en cuanto se renueve.",
         "planAt": "Mi plan llegó a su límite. Lo haré {{when}}, cuando se renueve.",

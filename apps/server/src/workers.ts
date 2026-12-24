@@ -4,6 +4,7 @@ import {
   type ArtifactDeps,
   analyzeDatabase,
   type BrowserLive,
+  CALENDAR_JOINS_JOB,
   CALL_SWEEP_JOB,
   type CallsEngine,
   CLI_RELEASES_JOB,
@@ -567,6 +568,8 @@ export function startWorkers(deps: WorkerDeps) {
     every("calls", WORKER_INTERVALS_MS.calls, async () => {
       const minute = Math.floor(Date.now() / WORKER_INTERVALS_MS.calls);
       await enqueue(db, { orgId: null, kind: CALL_SWEEP_JOB, payload: {}, dedupeKey: `${CALL_SWEEP_JOB}:${minute}` });
+      const joins = `${CALENDAR_JOINS_JOB}:${minute}`;
+      await enqueue(db, { orgId: null, kind: CALENDAR_JOINS_JOB, payload: {}, dedupeKey: joins });
       if (calls.meetings?.calendar) {
         const dedupeKey = `${MEETING_INVITES_JOB}:${minute}`;
         await enqueue(db, { orgId: null, kind: MEETING_INVITES_JOB, payload: {}, dedupeKey });

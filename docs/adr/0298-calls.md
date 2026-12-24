@@ -53,10 +53,23 @@ caller may add to the channel (its creator or an admin), who is added first (els
 who declined or missed it can be rung again, each ring with its own 45 s. The phone's native call screens (the system's
 incoming call UI and call list) are not used yet: they need a VoIP push token per device.
 
+**Being called.** Nobody looks in a call before they can hear it. Someone called and not in yet, a person or an agent,
+rings on every device in it: their tile, their line in the people list, and nowhere counted. `callSeats`
+(`packages/client/src/lib/call-seat.ts`) decides it once for the web and the phone, from the call's participants and who
+the media room has: `calling`, `connecting` (an agent that placed the call itself), `back` (was in, its connection
+coming back: Reconnecting, never ringing) or `in`. `joinedAt` is when someone was first in it, kept over a new
+connection and cleared when they are called anew; `startedBy` is who placed the call. A direct call says Ringing where
+its clock goes, and its clock runs from the first pickup; a channel's runs from its start. An agent the service gives up
+on before it was ever in is `missed`, and a direct call left with nobody to answer ends there. One the service says
+nothing more of is given up on by the calls' sweep after `AGENT_RING_MS`, so nobody rings for ever. A call that
+ends as nobody answered says who didn't pick up, with Call again (`whoDidNotPickUp`). A guest of a direct call (below) is
+called, counted and starts its clock as anyone, and is named there when their silence ended the call; one taken out while
+they rang isn't. An agent whose connection is made again as a guest comes in is `back`, and keeps its `joinedAt`.
+
 **Agents.** Bringing an agent into a call follows the rules of talking to it there: its audience, `talk_to_agents`,
 and `dm_agents` in a DM. An agent that isn't in the channel joins it only for someone who may place it there (else
-403 `call.agent_not_member`). The service answers whether the agent is in or will join in a moment (its machines'
-live limit); the apps never say a call is full. Each agent gets one voice for every language, picked by the service
+403 `call.agent_not_member`). The service answers whether the agent is in or on its way (its machines'
+live limit); the apps show it ringing, never a full call. Each agent gets one voice for every language, picked by the service
 the first time it joins (`agents.voice_id`), and a look for its face (`agents.call_look`: calm, natural, expressive).
 The server tells the service how the name reads (`voiceHint`: `feminine` or `masculine`, the same reading as the apps'
 grammar, `isFeminineName`) and who picked the voice it has (`voiceSource`). The service picks a voice of that kind
@@ -153,8 +166,8 @@ Told to stop, the service moves `stop_work` (`/control`), which stops the runs t
 would from the app (`cancelRun`), and drops what they asked and the agent hadn't read. A run may call someone into the
 call (`invite_to_call`), only as the person who asked for it in their own words and with their permissions; someone in
 the call already is left as they are and said to be there. An agent in a live call changes its
-own voice when asked (`set_call_voice`, saved as chosen), and its answer comes in the new voice. Short written
-answers go in as the agent's own line (`/chat`).
+own voice when asked (`set_call_voice`, saved as chosen), and its answer comes in the new voice. It is saved for every
+call, so only when whoever asked may change the agent. Short written answers go in as the agent's own line (`/chat`).
 
 **Its own AI.** An agent speaks on the AI a message of the same person would get (`voiceAi`, `calls/voice-ai.ts`): the
 plan it thinks with, through its CLI on its computer, or the workspace's key. It never runs on the server's key, and a
@@ -283,7 +296,9 @@ computer, so a frozen one is no obstacle.
 **What takes the main place.** A person's shared screen at once; an agent's only once its picture is up, waiting on its
 own tile until then (the phone's tiles draw no screen: there it opens out of sight). The recording films a screen or a
 live file at the page's whole height, with the call's name, the people and the captions in a column beside it, and only
-captions that fit whole.
+captions that fit whole. It leaves an agent's screen out, its face in its place, while the agent has work under way
+that is neither this conversation's nor asked in the call, or any in a confidential thread: the video goes to everyone
+who reads the conversation. That is checked every two seconds, and the screen comes back once such work ends.
 
 **What an agent needs to show its screen.** Its tile shows its desktop, so its browser has to run there. For an agent
 in a live call `browser:use` is enough: `showsDesktop` puts its browser on its desktop and lets who may watch the
@@ -376,6 +391,16 @@ Lodi answers 409 `meeting.off` and no tool is listed. Whoever sends it needs the
   apart from the five they organize, and a guest whose meeting moves once Lodi went, or said it was about to, is asked
   again. The event's title and its organizer's address are a stranger's text: on the card alone, never in the message's
   text, which agents and pushes read, nor in a failed job's error.
+- **On the workspace's own calendar.** An event is held as a call in a channel (`calendar_events.call`), or in an outside
+  meeting when its place holds a Meet or Teams link. The guest list is the permission: Lodi, a guest of an event with
+  such a link, goes to it at each start, and the agents who are guests of a call come once a person is in it, from five
+  minutes before the event until its end. Both go with the rights of who invited them, or last changed where the event is
+  held (`calendar_attendees.added_by_id`), through `startMeeting` and `inviteAgent`, so nothing is allowed that this
+  person asking would be refused. Nothing is scheduled ahead: each minute (`calendar.joins`), and when a person comes
+  into a channel's call that has such an event, the calendar is read as it is then. A moved, deleted or repeating event
+  needs no care of its own, and a server that was down joins what still runs. `joined_at` is taken before Lodi goes, so it
+  goes once a date; in a call, any trace of the agent is its turn taken. An agent never adds itself: a proposal brings
+  only the agents its card names, and the card shows the platform, never the link.
 - **From an outside chat.** Where a card can't show (the conversation is on a linked chat app), each change is a line
   there (`tellSurfaceMeeting`), a quoted ask marked as outside content, and the sender's own words answer it
   (`answer_meeting_ask`).
@@ -396,6 +421,26 @@ Lodi answers 409 `meeting.off` and no tool is listed. Whoever sends it needs the
 - **The address** is stored encrypted with the meeting, never in a card, an event, an error or a log, and erased at the
   end; after an end nobody decided (nobody answered, the connection dropped) it is kept an hour, for its sender to ask
   again. The message it was sent in and the stored request of a yes it waited for keep it as sent.
+
+**Guests of a direct call.** Anyone of the workspace who may post can be rung into a DM's live call by the people of that
+DM, and joins as its guest (`call_participants.guest`). They get the call itself and nothing of the conversation, then or
+after: `callFor` stays the rule of whoever reads the conversation, so a route nobody thought of refuses them, and only what
+the call needs takes `callHere`. They never subscribe to the conversation: the call's events reach them on their own topic,
+as a view with no file they can't open and nobody who didn't come or left (`startedBy` included). Bringing people or agents, removing an agent and
+recording stay with the conversation's people, any of whom takes a guest out. One taken out stays a guest until the media
+server has let them go, and is there as before if it couldn't. Whoever is taken out, guest or not, is told on their own
+topic (`call.ring_ended`, `removed`): the call answers a guest without a seat the same as after its end. Whoever has no right
+to a seat any more gets none from a late event of the media server: their session is let go.
+
+An agent can't be asked to be discreet, so it isn't given what it shouldn't say. As a guest comes in, `calls.fresh_at` is
+set and the voice service makes every agent there forget what it knew, before the join is answered; one that can't
+(`guests` absent from its config) takes no guests. One back within two minutes of a drop finds them as they were; one who
+pressed Leave, or never arrived, makes them forget again. While a guest is there, the agent's context and notes hold no
+chat, title or parked work. What a guest asks runs in their own DM with that agent, by the rules of writing to it there, and so with
+their reach. Work asked before they came answers in the conversation, and the call hears only that it did.
+
+**Pace.** `agents.call_pace` (slower, normal, faster) is how fast an agent speaks, changed by whoever edits it, on its page or
+by asking it. Asked by someone who may not, it holds for that call alone.
 
 **Realtime.** A call's roster goes only on its conversation's topic (`call.started`, `call.updated`, `call.ended`),
 where every subscriber passed the access check; rings on the callee's own topic; and the sidebar's lists hear an

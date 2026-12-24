@@ -1,6 +1,4 @@
 [
-  "calstack@1280 button.cal-chip.cal-chip--block in div.cal-week__moment",
-  "calstack@1280 div.cal-week__moment in div.cal-week__moment",
   "captop@1280 canvas.ac-computer in div.computers-card__head",
   "captop@1280 canvas.ac-computer in div.connect-page__computer",
   "captop@1280 canvas.ac-computer.agp-pc__logo in div.agp-pc__now",
@@ -419,11 +417,7 @@
   "viewport@390 html in p.ac-card__foot",
   "viewport@390 html in p.ac-media__foot",
   "viewport@390 p.nac__group",
-  "wordwrap@1280 button.cal-chip.cal-chip--line in div.cal-month__cell",
-  "wordwrap@1280 button.cal-chip.cal-chip--moment in div.cal-week__moment",
   "wordwrap@1280 span in div.isc-row",
-  "wordwrap@1280 span.cal-chip__title in button.cal-chip.cal-chip--bar",
-  "wordwrap@1280 span.cal-chip__title in button.cal-chip.cal-chip--block",
   "wordwrap@1280 span.roles-check__name in label.roles-check",
   "wordwrap@320 button.ac-link in span.nac__similar",
   "wordwrap@320 small in span.wd__grow",

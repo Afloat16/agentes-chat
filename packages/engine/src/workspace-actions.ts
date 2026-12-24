@@ -22,6 +22,7 @@ import {
 } from "./approval-rules";
 import type { ArtifactDeps } from "./artifacts";
 import { recordAudit } from "./audit";
+import type { CalendarDeps } from "./calendar";
 import { cancelRun } from "./cancel";
 import { deleteChannel } from "./channel-deletion";
 import { setChannelOverride } from "./channel-permissions";
@@ -189,6 +190,8 @@ export interface ActionServices {
   artifacts?: Omit<ArtifactDeps, "db" | "pubsub">;
   /** The computers' hub, for what reaches a computer (a pause) when the call didn't bring one (`ActionDeps.hub`). */
   hub?: ActionDeps["hub"];
+  /** The server's calls, for an event held as one or in an outside meeting (`CalendarDeps`). */
+  calls?: CalendarDeps["calls"];
 }
 
 export interface ServerLinks {

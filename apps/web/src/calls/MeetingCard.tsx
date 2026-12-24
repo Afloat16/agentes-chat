@@ -6,6 +6,7 @@ import {
   type OrgSummary,
   useApi,
   useArtifact,
+  useMeetingWays,
   useMessages,
 } from "@agenteschat/client";
 import {
@@ -109,14 +110,9 @@ export function MeetingCard({
 function OtherPlatform({ card }: { card: CallMeetingCard }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const api = useApi();
   const down = card.state === "ended" && card.reason === "page_changed";
-  const ways = useQuery({
-    queryKey: ["org", org.id, "meeting-ways"],
-    queryFn: () => api.calls.meetingWays(org.id),
-    enabled: down,
-  });
-  const other = down && ways.data?.guest.find((p) => p !== card.platform);
+  const ways = useMeetingWays(org.id, down);
+  const other = down && ways.find((p) => p !== card.platform);
   return other ? ` ${t("callMeeting.otherWorks", { platform: MEETING_PLATFORMS[other].name })}` : null;
 }
 

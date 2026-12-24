@@ -1,6 +1,7 @@
 import {
   type CallWork,
   useAgents,
+  useCallsTakeGuests,
   useChannelCall,
   useChannelMembers,
   useChannels,
@@ -12,9 +13,10 @@ import { callAiFor } from "@agenteschat/client/lib/call-ai";
 import { callIdentity, parseCallIdentity, voiceBackDate } from "@agenteschat/client/lib/call-card";
 import { captionWaiting } from "@agenteschat/client/lib/call-faces";
 import { capTiles, fitSquares, fitTiles, raisedHands, screenOrder } from "@agenteschat/client/lib/call-grid";
-import { callInvitees } from "@agenteschat/client/lib/call-invite";
+import { callInvitees, INVITE_BUSY_KEY } from "@agenteschat/client/lib/call-invite";
 import { speakerOrder } from "@agenteschat/client/lib/call-room";
-import { type CallMember, type CaptionsAt, captionsFollow } from "@agenteschat/client/lib/call-store";
+import { callSeats } from "@agenteschat/client/lib/call-seat";
+import { type CallMember, type CaptionsAt, captionsFollow, roomIdentities } from "@agenteschat/client/lib/call-store";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { dateFormat } from "@agenteschat/client/lib/format";
 import { taskClock } from "@agenteschat/client/lib/task-manager";
@@ -59,7 +61,7 @@ import { useCallAiBefore } from "./CallAi";
 import { useCallState, useCalls } from "./CallProvider";
 import { CallName, CallSeat, CallTile, StagePin, tileFitStyle, useCallName } from "./CallTile";
 import { CameraPanel } from "./CameraPanel";
-import { useOpenConversation } from "./conversation";
+import { useIsGuest, useOpenConversation } from "./conversation";
 import { cameraSupported, screenShareSupported } from "./media";
 import { useRecordControl } from "./recording";
 import { useStageWork } from "./stage-work";
@@ -85,67 +87,94 @@ export function useVoiceBackOn(): string {
   );
 }
 
-/** Who shows on the stage: the room's people and agents, then agents still waiting for a voice and people it rings. */
+/** Everyone's seat in the conversation's call and its line (`callSeats`), as this device and the server see them. */
+export function useCallSeats(channelId: string) {
+  const { org, me } = useOrg();
+  const call = useChannelCall(org.id, channelId);
+  const room = useCallState((s) => (s.channelId === channelId ? roomIdentities(s) : null));
+  return useMemo(
+    () => callSeats(call, room === null ? null : new Set(room.split(" ")), me.user.id),
+    [call, room, me.user.id],
+  );
+}
+
+/** The call's clock: a direct call's from its first pickup, "Ringing" until then; any other's from `since`. */
+export function CallTime({ channelId, since }: { channelId: string; since: string | null }) {
+  const { t } = useTranslation();
+  const line = useCallSeats(channelId);
+  return line.ringing ? (
+    <span className="call-clock">{t("call.ringing")}</span>
+  ) : (
+    <CallClock since={line.since ?? since} />
+  );
+}
+
+/** Someone with a seat in the call and nothing from the room yet. */
+const seatMember = (identity: string, patch: Partial<CallMember> = {}): CallMember[] => {
+  const who = parseCallIdentity(identity);
+  if (!who) return [];
+  return [
+    {
+      ...who,
+      identity,
+      speaking: false,
+      micOn: true,
+      cameraOn: false,
+      screenOn: false,
+      activity: who.kind === "agent" ? "listening" : null,
+      voice: null,
+      hand: null,
+      quiet: false,
+      ...patch,
+    },
+  ];
+};
+
+/**
+ * Who shows on the stage: `members`, in the call as the room has them (an agent on its way back as reconnecting), and
+ * `joining`, who it calls or waits for, never counted as in it.
+ */
 export function useStageMembers(channelId: string): { members: CallMember[]; joining: CallMember[] } {
   const { org, me } = useOrg();
   const roomMembers = useCallState((s) => s.members);
   const connecting = useCallState((s) => s.status === "connecting" && s.channelId === channelId);
   const micOn = useCallState((s) => s.micOn);
   const call = useChannelCall(org.id, channelId);
+  const { seats } = useCallSeats(channelId);
   return useMemo(() => {
+    const members: CallMember[] = [];
+    const joining: CallMember[] = [];
+    const inRoom = new Set(roomMembers.map((m) => m.identity));
+    const mine = callIdentity("person", me.user.id);
     // While my device connects the room says nothing yet: me and who the call says is in it hold their tiles, never a
     // blank stage that fills in later.
-    const members = roomMembers.length || !connecting ? roomMembers : waitingRoom(call, me.user.id, micOn);
-    const inRoom = new Set(members.map((m) => m.identity));
-    const joining = (call?.participants ?? [])
-      .filter(
-        (p) =>
-          ((p.kind === "agent" && p.state === "joining") || (p.kind === "person" && p.state === "ringing")) &&
-          !inRoom.has(callIdentity(p.kind, p.id)),
-      )
-      .map<CallMember>((p) => ({
-        identity: callIdentity(p.kind, p.id),
-        kind: p.kind,
-        id: p.id,
-        speaking: false,
-        micOn: false,
-        cameraOn: false,
-        screenOn: false,
-        activity: null,
-        voice: p.voice,
-        hand: null,
-        quiet: false,
-      }));
-    return { members: withSeats(members, call, me.user.id), joining };
-  }, [roomMembers, connecting, micOn, me.user.id, call]);
+    if (connecting && !inRoom.has(mine)) members.push(...seatMember(mine, { micOn }));
+    const add = (identity: string, m: CallMember | null) => {
+      const seat = seats.get(identity) ?? "in";
+      if (seat === "calling" || seat === "connecting") joining.push(...seatMember(identity, { waits: seat }));
+      else if (seat === "back")
+        members.push(...(m ? [{ ...m, reconnecting: true }] : seatMember(identity, { reconnecting: true })));
+      else if (m) members.push(m);
+      else if (connecting) members.push(...seatMember(identity));
+    };
+    for (const m of roomMembers) add(m.identity, m);
+    for (const identity of seats.keys()) if (identity !== mine && !inRoom.has(identity)) add(identity, null);
+    return { members: withSeats(members, call, me.user.id), joining: withSeats(joining, call, me.user.id) };
+  }, [roomMembers, connecting, micOn, me.user.id, call, seats]);
 }
 
-/** What the call alone says of its agents: their voice time (the media's word for it may lag or be missing), their AI. */
-export function withSeats(members: CallMember[], call: ReturnType<typeof useChannelCall>, meId: string): CallMember[] {
+/**
+ * What the call alone says of who is in it: its agents' voice time (the media's word for it may lag or be missing) and
+ * their AI, and which people are guests, being called too.
+ */
+function withSeats(members: CallMember[], call: ReturnType<typeof useChannelCall>, meId: string): CallMember[] {
   const seats = new Map((call?.participants ?? []).map((p) => [callIdentity(p.kind, p.id), p]));
   return members.map((m) => {
-    const seat = m.kind === "agent" && seats.get(m.identity);
-    return seat ? { ...m, voice: seat.voice ?? m.voice, ai: callAiFor(seat.ai, meId) } : m;
+    const seat = seats.get(m.identity);
+    if (!seat) return m;
+    if (m.kind === "person") return seat.guest ? { ...m, guest: true } : m;
+    return m.waits ? m : { ...m, voice: seat.voice ?? m.voice, ai: callAiFor(seat.ai, meId) };
   });
-}
-
-/** Me first, then the people and agents the call has in it, as tiles while my device connects. */
-function waitingRoom(call: ReturnType<typeof useChannelCall>, meId: string, micOn: boolean): CallMember[] {
-  const tile = (kind: "person" | "agent", id: string, mine: boolean): CallMember => ({
-    identity: callIdentity(kind, id),
-    kind,
-    id,
-    speaking: false,
-    micOn: mine ? micOn : true,
-    cameraOn: false,
-    screenOn: false,
-    activity: kind === "agent" ? "listening" : null,
-    voice: null,
-    hand: null,
-    quiet: false,
-  });
-  const others = (call?.participants ?? []).filter((p) => p.state === "in" && !(p.kind === "person" && p.id === meId));
-  return [tile("person", meId, true), ...others.map((p) => tile(p.kind, p.id, false))];
 }
 
 /**
@@ -339,13 +368,11 @@ export function CallCaptions({ stage, film = false }: { stage: HTMLElement | nul
 function InviteDialog({
   callId,
   channelId,
-  present,
   open,
   onOpenChange,
 }: {
   callId: string;
   channelId: string;
-  present: Set<string>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -357,6 +384,8 @@ function InviteDialog({
   const members = useChannelMembers(org.id, channelId);
   const channel = useChannels(org.id).data?.find((c) => c.id === channelId);
   const call = useChannelCall(org.id, channelId);
+  const guests = useCallsTakeGuests(org.id);
+  const { seats } = useCallSeats(channelId);
   const inviteAgent = useInviteAgentToCall(org.id, callId);
   const invitePerson = useInvitePersonToCall(org.id, callId);
   const [query, setQuery] = useState("");
@@ -368,8 +397,9 @@ function InviteDialog({
     agents: (agents.data ?? []).filter((a) => a.listed !== false),
     members: members.data,
     mayAdd: channel?.can?.manage === true,
-    participants: call?.participants ?? [],
-    present,
+    dm: call?.kind === "dm",
+    guests,
+    seats,
   });
   const people = choices.people.filter((p) => matchesWords(p.name, query));
   const shownAgents = choices.agents.filter((a) => matchesWords(`${a.name} ${a.role}`, query));
@@ -411,7 +441,7 @@ function InviteDialog({
                   key={p.userId}
                   face={<PersonAvatar id={p.userId} name={p.name} size="sm" />}
                   name={p.name}
-                  meta={p.joins ? t("call.inviteJoins") : undefined}
+                  meta={p.guest ? t("call.inviteGuest") : p.joins ? t("call.inviteJoins") : undefined}
                   busy={invitePerson.isPending && invitePerson.variables === p.userId}
                   onClick={() => invitePerson.mutate(p.userId, done)}
                 />
@@ -435,13 +465,7 @@ function InviteDialog({
                   key={`${m.kind}:${m.id}`}
                   face={<ActorAvatar actor={{ type: m.kind, id: m.id }} name={m.name} size="sm" />}
                   name={m.name}
-                  meta={
-                    m.busy === "ringing"
-                      ? t("call.ringing")
-                      : m.busy === "joining"
-                        ? t("call.joiningSoon", { name: m.name })
-                        : t("call.inviteIn")
-                  }
+                  meta={t(INVITE_BUSY_KEY[m.busy])}
                   disabled
                 />
               ))}
@@ -476,19 +500,15 @@ export function CallControls({
   const cameraOn = useCallState((x) => x.cameraOn);
   const screenOn = useCallState((x) => x.screenOn);
   const captionsOn = useCallState((x) => x.captionsOn);
-  const agentIds = useCallState((x) =>
-    x.members
-      .filter((m) => m.kind === "agent")
-      .map((m) => m.id)
-      .join(" "),
-  );
+  const guest = useCallState((x) => x.guest);
+  // One still being called too, so the bar keeps its controls as they pick up.
+  const { seats } = useCallSeats(channelId ?? "");
+  const hasAgent = [...seats.keys()].some((id) => parseCallIdentity(id)?.kind === "agent");
   const handUp = useCallState((x) => x.members.some((m) => m.identity === meId && m.hand !== null));
   const [inviting, setInviting] = useState(false);
   const record = useRecordControl();
   const connecting = status === "connecting";
   if (!calls || (!callId && !connecting)) return null;
-  const hasAgent = agentIds !== "";
-  const present = new Set(hasAgent ? agentIds.split(" ") : []);
   return (
     <>
       <KitCallControls
@@ -523,19 +543,13 @@ export function CallControls({
         onHand={calls.toggleHand}
         recording={compact ? undefined : record.state}
         onRecord={compact ? undefined : record.onRecord}
-        onInvite={compact ? undefined : () => setInviting(true)}
+        onInvite={compact || guest ? undefined : () => setInviting(true)}
         onLeave={() => calls.leave()}
         connecting={connecting}
       />
       {record.dialog}
       {inviting && callId && channelId && (
-        <InviteDialog
-          callId={callId}
-          channelId={channelId}
-          present={present}
-          open={inviting}
-          onOpenChange={setInviting}
-        />
+        <InviteDialog callId={callId} channelId={channelId} open={inviting} onOpenChange={setInviting} />
       )}
     </>
   );
@@ -619,7 +633,7 @@ function CallTiles({
         ),
       ]
     : members;
-  const tiles = [...all.map((m) => ({ m, joining: false })), ...joining.map((m) => ({ m, joining: true }))];
+  const tiles = [...all, ...joining];
   const { shown, more } = narrow ? capTiles(tiles, NARROW_CAP) : { shown: tiles, more: [] };
   const count = shown.length + (more.length ? 1 : 0);
   useScrollEdges(box, [count, strip], "x");
@@ -632,7 +646,7 @@ function CallTiles({
     (narrow
       ? fitSquares(room, count, room.gap)
       : fitTiles(room, count, { ratio: 16 / 9, gap: room.gap, minWidth: TILE_MIN }));
-  const small = shown.filter(({ m }) => m.identity !== main).length;
+  const small = shown.filter((m) => m.identity !== main).length;
   const stripW =
     strip && room && room.width > 0 && small > 0
       ? beside
@@ -660,12 +674,11 @@ function CallTiles({
             : undefined
       }
     >
-      {shown.map(({ m, joining: waits }) => (
+      {shown.map((m) => (
         <CallTile
           key={m.identity}
           member={m}
           me={m.kind === "person" && m.id === meId}
-          joining={waits}
           voiceBackOn={back}
           plain={plain}
           small={strip && m.identity !== main}
@@ -676,7 +689,7 @@ function CallTiles({
       {more.length > 0 && (
         <div className="call-tile-slot call-more-tile">
           <AvatarStack>
-            {more.slice(0, 3).map(({ m }) => (
+            {more.slice(0, 3).map((m) => (
               <ActorAvatar key={m.identity} actor={{ type: m.kind, id: m.id }} name={name(m.kind, m.id)} size="sm" />
             ))}
           </AvatarStack>
@@ -689,11 +702,12 @@ function CallTiles({
   );
 }
 
-/** An agent's live file on the stage; Open the file goes back to the conversation, the file beside it. */
+/** An agent's live file on the stage; Open the file goes back to the conversation, the file beside it (a guest: its page). */
 function StageWork({ channelId, work }: { channelId: string; work: CallWork }) {
   const openConversation = useOpenConversation();
+  const guest = useIsGuest()(channelId);
   return (
-    <FilePanelContext.Provider value={(fileId) => openConversation(channelId, fileId)}>
+    <FilePanelContext.Provider value={guest ? null : (fileId) => openConversation(channelId, fileId)}>
       <Suspense fallback={<div className="call-work" />}>
         <CallWorkView work={work} />
       </Suspense>

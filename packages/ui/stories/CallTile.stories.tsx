@@ -99,8 +99,8 @@ export const SilencedAndQuiet: Story = {
     hand: "Hand raised",
   },
 };
-export const Joining: Story = {
-  args: { state: "joining", chip: "Ada will join in a moment", backdrop: sky("sky", "joining") },
+export const Ringing: Story = {
+  args: { state: "ringing", chip: "Ringing", backdrop: sky("sky", "ringing") },
 };
 export const VoiceTimeUsedUp: Story = {
   name: "Voice time used up",
@@ -112,12 +112,12 @@ export const VoiceTimeUsedUp: Story = {
 };
 export const Notice: Story = {
   name: "Why it can't answer",
-  args: { state: "joining", notice: <CallTileNotice icon="alert" words="Claude is signed out" /> },
+  args: { state: "listening", notice: <CallTileNotice icon="alert" words="Claude is signed out" /> },
 };
 export const NoticeNarrow: Story = {
   name: "Why it can't answer, on a narrow tile",
   parameters: { cell: 150 },
-  args: { state: "joining", notice: <CallTileNotice plain icon="clock" words="Out of plan usage until 6:20 PM" /> },
+  args: { state: "listening", notice: <CallTileNotice plain icon="clock" words="Out of plan usage until 6:20 PM" /> },
 };
 export const Person: Story = {
   args: {
@@ -289,8 +289,8 @@ export const LongNames: Story = {
   parameters: { cell: 200 },
   args: {
     name: "Maximiliana Wolfeschlegelsteinhausenberger",
-    state: "joining",
-    chip: "Maximiliana Wolfeschlegelsteinhausenberger will join in a moment",
+    state: "ringing",
+    chip: "Ringing",
     muted: "Muted",
   },
 };

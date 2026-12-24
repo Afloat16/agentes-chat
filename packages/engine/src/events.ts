@@ -1182,10 +1182,13 @@ export type CallMediaEvent = { type: "call.media"; callId: string; list: CallMed
 /** What the agents in a call I'm in show live (faces, captions, what they are doing): on my own topic, never stored. */
 export type CallRoomPushEvent = { type: "call.room"; callId: string; events: CallRoomEvent[] };
 
-/** The ring stopped on every one of my devices: answered or declined on one of them, missed, or the call ended. */
+/**
+ * The ring stopped on every one of my devices: answered or declined on one of them, missed, or the call ended.
+ * `removed`: someone took me out of the call, ringing or in it. A device in it hears so here alone.
+ */
 export type CallRingEndedEvent = {
   type: "call.ring_ended";
   callId: string;
   channelId: string;
-  reason: "answered" | "declined" | "missed" | "ended";
+  reason: "answered" | "declined" | "missed" | "ended" | "removed";
 };

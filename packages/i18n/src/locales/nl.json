@@ -6627,6 +6627,12 @@
         "calm": "Rustig",
         "natural": "Natuurlijk",
         "expressive": "Expressief"
+      },
+      "pace": "Spreektempo",
+      "paces": {
+        "slower": "Langzamer",
+        "normal": "Normaal",
+        "faster": "Sneller"
       }
     },
     "camera": {
@@ -9677,8 +9683,6 @@
     }
   },
   "routines": {
-    "filters": "Routines filteren",
-    "agentFilter": "Agent",
     "resume": "Hervatten",
     "pause": "Pauzeren",
     "edit": "Bewerken",
@@ -9843,15 +9847,12 @@
       "skipped": "niet gedraaid"
     },
     "search": "Routines zoeken",
-    "statusLabel": "Tonen",
     "status": {
       "all": "Alle",
       "active": "Actief",
       "paused": "Gepauzeerd",
       "event": "Bij gebeurtenissen"
     },
-    "groupLive": "Live",
-    "groupPaused": "Gepauzeerd",
     "noResults": "Geen routines die bij deze filters passen.",
     "emptyTitle": "Laat terugkerend werk aan je agents over",
     "empty": "Een routine draait vanzelf op het gekozen moment en levert waar je wilt.",
@@ -9878,7 +9879,6 @@
     "pausedToast": "Routine gepauzeerd. Hij draait niet tot je hem weer aanzet.",
     "resumedToast": "Routine hervat.",
     "horizon": {
-      "label": "Komende uren",
       "title": "Komende {{count}} uur",
       "lanes_one": "{{count}} geplande routine",
       "lanes_other": "{{count}} geplande routines",
@@ -9890,18 +9890,11 @@
       "agentRoutines_one": "{{count}} routine",
       "agentRoutines_other": "{{count}} routines",
       "andMore": "{{name}} en nog {{count}}",
-      "pick": "Routines van {{name}} bekijken",
       "restLater_one": "nog {{count}} agent draait later",
       "restLater_other": "nog {{count}} agents draaien later",
       "restIdle_one": "{{count}} zonder iets in de komende {{hours}} uur",
       "restIdle_other": "{{count}} zonder iets in de komende {{hours}} uur",
-      "showAll": "Alles tonen",
-      "legend": {
-        "ok": "geantwoord",
-        "silent": "niets nieuws",
-        "failed": "mislukt",
-        "next": "gaat draaien"
-      }
+      "showAll": "Alles tonen"
     },
     "panel": {
       "label": "Details: {{name}}",
@@ -10377,7 +10370,6 @@
     },
     "openInChat": "Openen in het gesprek",
     "stop": "Stoppen",
-    "stopName": "{{name}} stoppen",
     "stoppedToast": "Run gestopt.",
     "usagePause": {
       "line": "Hij gaat vanzelf verder als de limiet opnieuw begint. Er wordt niets in het gesprek gepost.",
@@ -11520,54 +11512,49 @@
   },
   "calendar": {
     "title": "Agenda",
+    "timeRange": "{{from}} tot {{to}}",
+    "callIn": "Gesprek in #{{channel}}",
+    "mark": {
+      "call": "Gesprek",
+      "event": "Afspraak",
+      "reminder": "Herinnering",
+      "task": "Taak verloopt"
+    },
+    "inCall_one": "{{count}} in het gesprek",
+    "inCall_other": "{{count}} in het gesprek",
+    "whoIsIn_one": "{{names}} doet mee",
+    "whoIsIn_other": "{{names}} doen mee",
+    "nothing": "Niets gepland.",
+    "half": "Agenda of routines",
+    "people": "Mensen",
+    "agents": "Agents",
+    "joins": "{{name}} doet mee",
+    "proposedBy": "Voorstel van {{name}}",
     "create": "Maken",
-    "dayRoutines": "Routines voor deze dag",
-    "todayRoutines": "Routines van vandaag",
     "allRoutines": "Alle routines bekijken",
     "seeDayRoutines": "Alle {{total}} routines voor deze dag bekijken",
-    "next30": "Komende 30 dagen",
-    "emptyDay": "Niets gepland voor deze dag.",
     "prev": {
-      "day": "Vorige dag",
       "week": "Vorige week",
-      "month": "Vorige maand",
-      "agenda": "Vorige periode"
+      "month": "Vorige maand"
     },
     "next": {
-      "day": "Volgende dag",
       "week": "Volgende week",
-      "month": "Volgende maand",
-      "agenda": "Volgende periode"
+      "month": "Volgende maand"
     },
     "today": "Vandaag",
     "nav": "Door de agenda bladeren",
     "view": "Weergave",
     "views": {
-      "day": "Dag",
       "week": "Week",
       "month": "Maand",
       "agenda": "Lijst"
     },
-    "businessDays": "Werkdagen",
-    "showPanel": "Paneel tonen",
-    "hidePanel": "Paneel verbergen",
-    "panel": "Agendapaneel",
-    "filters": "Filters",
     "filter": {
       "person": "Mensen",
-      "agent": "Agents",
-      "reminder": "Herinneringen",
-      "deadline": "Deadlines van taken"
+      "agent": "Agents"
     },
-    "upcoming": "Binnenkort",
-    "upcomingEmpty": "Er komt niets aan.",
-    "owners": "Agents en mensen",
-    "showOwner": "{{name}} tonen",
-    "viewZone": "Tijdzone van de agenda",
     "miniMonth": "Kies een dag",
     "new": "Nieuwe afspraak",
-    "eventAria": "{{title}}, {{time}}",
-    "allDayAria": "{{title}}, hele dag",
     "deadline": "#{{number}} {{title}}",
     "proposal": "Voorstel voor een afspraak",
     "proposes": "<0>{{name}}</0> stelt een tijd voor",
@@ -11586,26 +11573,15 @@
       "accept": "Ik kom",
       "decline": "Ik kom niet",
       "accepted": "komt",
-      "declined": "komt niet",
-      "mine": {
-        "needs_action": "Je bent uitgenodigd voor deze afspraak.",
-        "accepted": "Je komt.",
-        "declined": "Je komt niet."
-      }
+      "declined": "komt niet"
     },
-    "deadlineDetail": "De deadline van de taak.",
     "reminderBy": "Ingesteld door {{name}}",
-    "reminderPosted": "Herinnering · verschijnt in {{target}}",
+    "reminderPosted": "Verschijnt in {{target}}",
     "cancelReminder": "Herinnering annuleren",
     "reminderCancelled": "Herinnering geannuleerd",
     "openIssue": "Taak openen",
-    "runHint": "{{name}} · {{agent}} · {{time}}",
     "upcomingMeta": "{{day}} · {{time}}",
-    "emptyHint": "Niets gepland. Sleep om te maken of druk op N",
-    "agendaEmpty": "Afspraken en herinneringen van de komende 30 dagen verschijnen hier.",
-    "agendaEmptyTitle": "Agenda vrij voor de komende 30 dagen",
-    "noResults": "Niets met dit filter.",
-    "more": "+{{count}} meer",
+    "more": "Nog {{count}}",
     "allDay": "Hele dag",
     "now": "Nu",
     "recurring": "Terugkerende afspraak",
@@ -11625,7 +11601,6 @@
     },
     "form": {
       "title": "Titel",
-      "titlePlaceholder": "Bijv. Sprintplanning",
       "editTitle": "Afspraak bewerken",
       "allDay": "Hele dag",
       "startDate": "Begindatum",
@@ -11643,11 +11618,11 @@
       "addDescription": "Beschrijving toevoegen",
       "participantsSearch": "Mensen en agents zoeken",
       "participantsEmpty": "Niemand met die naam.",
+      "callIn": "Gesprek in een kanaal",
+      "noCall": "Gesprek weghalen",
       "location": "Locatie of link",
       "locationPlaceholder": "Ruimte, adres of link naar het gesprek",
       "description": "Beschrijving",
-      "cancel": "Annuleren",
-      "create": "Afspraak maken",
       "created": "Afspraak gemaakt.",
       "save": "Opslaan"
     }
@@ -17990,13 +17965,16 @@
       "personNotHere": "Alleen de mensen in dit gesprek doen mee aan het gesprek. Bel anderen vanuit een kanaal dat jullie delen.",
       "personNotMember": "{{personName}} zit niet in dit kanaal, en alleen de maker of een admin kan mensen toevoegen. Vraag een van hen om {{personName}} eerst toe te voegen.",
       "personSelf": "Je zit al in dit gesprek.",
+      "personMayNot": "{{name}} kan in deze workspace niet meedoen aan gesprekken.",
+      "guestInvite": "Alleen de mensen in het directe gesprek kunnen anderen erbij halen of de agents wijzigen.",
       "notIn": "Doe eerst mee aan het gesprek om het op te nemen.",
       "recording": {
         "forbidden": "Jouw rol kan geen gesprekken opnemen. Een admin kan het toestaan bij Rollen.",
         "busy": "Opnemen kan nu niet starten: er worden te veel gesprekken opgenomen. Probeer het over een paar minuten opnieuw.",
         "storageUnsupported": "Opnemen heeft bestandsopslag nodig die directe uploads aanneemt. Een admin kan dat wijzigen bij Instellingen, Opslag.",
         "storageFull": "Er is geen ruimte meer in de bestanden van deze workspace voor een opname. Maak wat ruimte vrij in de Drive.",
-        "off": "Gesprekken opnemen staat hier niet aan."
+        "off": "Gesprekken opnemen staat hier niet aan.",
+        "guest": "Alleen de mensen in het directe gesprek kunnen deze call opnemen."
       }
     },
     "meeting": {
@@ -27189,6 +27167,10 @@
     "invitePeople": "Mensen",
     "inviteAgents": "Agents",
     "inviteJoins": "Nog niet in dit kanaal",
+    "inviteGuest": "Niet in dit gesprek, doet alleen mee aan de call",
+    "guestName": "Directe call",
+    "guestMark": "Niet in dit gesprek",
+    "guestChat": "Deze chat, het transcript en de opname blijven in het directe gesprek.",
     "inviteIn": "Al in het gesprek",
     "ringing": "Gaat over",
     "inProgress": "Gesprek bezig",
@@ -27303,7 +27285,6 @@
       "fixAdmins": "Alleen een beheerder kan dit oplossen.",
       "details": "{{status}}. Waarom {{name}} niet antwoordt"
     },
-    "joiningSoon": "{{name}} komt er zo bij",
     "capped": "De spreektijd voor deze maand is op. {{name}} blijft luisteren, maakt notities en antwoordt in de chat. De stem komt terug op {{date}}.",
     "micOff": "Microfoon uit",
     "cameraOffFor": "Camera van {{name}} uitzetten",
@@ -27334,6 +27315,7 @@
     "ended": {
       "idle": "Het gesprek is gestopt na 5 stille minuten.",
       "ended": "Het gesprek is afgelopen.",
+      "noAnswer": "{{name}} nam niet op",
       "left": "Je hebt het gesprek verlaten.",
       "moved": "Je neemt op een ander apparaat deel aan dit gesprek.",
       "removed": "Je bent uit het gesprek gehaald.",
@@ -27371,6 +27353,8 @@
       "failed": "Dat lukte me niet. Vraag het me zo nog een keer.",
       "noAi": "Ik heb nu geen AI om mee te werken, dus dit kan nog niet. De chat laat zien wat er ontbreekt.",
       "inTurn": "Ik maak eerst iets anders af. Dit doe ik meteen daarna.",
+      "inChat": "Het antwoord staat in de chat.",
+      "askInChat": "Ik heb een vraag in de chat gezet.",
       "wait": {
         "plan": "Mijn abonnement heeft de limiet bereikt. Ik doe dit zodra de limiet reset.",
         "planAt": "Mijn abonnement heeft de limiet bereikt. Ik doe dit {{when}}, als de limiet is gereset.",

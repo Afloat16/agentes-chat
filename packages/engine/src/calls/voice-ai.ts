@@ -122,6 +122,8 @@ interface Seen {
   misses: number;
   /** The processes that speak for it, by session: whether each has answered or said it is open, and what closes it. */
   open: Map<string, { ready: boolean; close: () => Promise<unknown> }>;
+  /** `calls.fresh_at` as those processes were opened. */
+  freshAt?: number;
   /** What who sent it to an outside meeting was told already. */
   told: Set<string>;
 }
@@ -432,17 +434,31 @@ function listen(input: { until: number; gapMs: number; signal?: AbortSignal; say
 }
 type Listening = ReturnType<typeof listen>;
 
-const sessionOf = (callId: string, agentId: string, plan: BrainPlan) => ({
-  id: brainSessionId(agentId, `voice:${callId}:${plan.account?.id ?? "own"}`, plan.kind),
+/** A process keeps what it heard in memory: a guest coming in gives the agent a session of its own from there on. */
+const sessionOf = (call: Pick<CallRow, "id" | "freshAt">, agentId: string, plan: BrainPlan) => ({
+  id: brainSessionId(
+    agentId,
+    `voice:${call.id}:${plan.account?.id ?? "own"}${call.freshAt ? `:${call.freshAt.getTime()}` : ""}`,
+    plan.kind,
+  ),
   resume: false,
 });
+
+/** Closes the processes from before the last guest came in: nothing answers with what they remember. */
+function closeStale(s: Seen, call: Pick<CallRow, "freshAt">) {
+  const freshAt = call.freshAt?.getTime();
+  if (s.freshAt === freshAt) return;
+  s.freshAt = freshAt;
+  for (const process of s.open.values()) void process.close().catch(() => {});
+  s.open.clear();
+}
 
 /** What the turn and the warm start share, so the turn finds the process the warm start opened. */
 async function requestOf(deps: VoiceAiDeps, call: CallRow, agentId: string, ai: OnComputer) {
   const scope = await agentScopeFromDb(deps.db)({ orgId: call.orgId, agentId } as BrainTurn);
   return {
     kind: ai.plan.kind,
-    session: sessionOf(call.id, agentId, ai.plan),
+    session: sessionOf(call, agentId, ai.plan),
     cwd: "",
     ...(ai.plan.model ? { model: ai.plan.model } : {}),
     permissions: { mode: "chat" as const },
@@ -579,6 +595,7 @@ const TRY_AGAIN: ReadonlySet<string> = new Set([
 export async function ownVoiceReply(deps: VoiceAiDeps, input: OwnVoiceInput, onDelta: (text: string) => void) {
   const { call, agentId } = input;
   const s = seenOf(call.id, agentId);
+  closeStale(s, call);
   const asker = askerOf(input);
   const deadlines = { ...DEADLINES, ...deps.voiceDeadlines };
   let ai = await voiceAi(deps, call, agentId, asker);
@@ -599,7 +616,7 @@ export async function ownVoiceReply(deps: VoiceAiDeps, input: OwnVoiceInput, onD
     }
     if (input.signal?.aborted) throw left();
     if (!ai.on) return refuse(deps, input, ai.cannot);
-    const warm = ai.on === "computer" && s.open.get(sessionOf(call.id, agentId, ai.plan).id)?.ready;
+    const warm = ai.on === "computer" && s.open.get(sessionOf(call, agentId, ai.plan).id)?.ready;
     const each = ai.on === "computer" && ai.plan.kind !== "claude_code";
     const a = listen({
       until: startedAt + (each ? deadlines.each : warm ? deadlines.open : deadlines.first),
@@ -695,7 +712,7 @@ function keyFailure(error: unknown, s: Seen): Failure {
 async function refused(deps: VoiceAiDeps, call: CallRow, agentId: string, s: Seen, ai: OnComputer, failure: Failure) {
   const { plan, machineId } = ai;
   s.ais.clear();
-  const process = s.open.get(sessionOf(call.id, agentId, plan).id);
+  const process = s.open.get(sessionOf(call, agentId, plan).id);
   if (process) process.ready = false;
   noteModelRefusal(plan.kind, plan as Pick<BrainTurn, "model" | "session" | "account">, failure);
   const { code, message } = failure;
@@ -731,12 +748,14 @@ async function refuse(deps: VoiceAiDeps, input: OwnVoiceInput, why: Cannot): Pro
   }
   const locale = await input.locale();
   const say = meeting ? serverText(locale, "call.aiSay.outside") : serverText(locale, key, params ?? {});
-  throw new ConflictError(`The agent's AI can't answer now (${why.code})`, "call.ai", {
-    ai: why.code,
-    say,
-    forYou: !meeting && (why.personal === true || input.lodi),
-  });
+  throw unanswered(why.code, say, !meeting && (why.personal === true || input.lodi));
 }
+
+const unanswered = (ai: CallAiCode, say: string, forYou: boolean) =>
+  new ConflictError(`The agent's AI can't answer now (${ai})`, "call.ai", { ai, say, forYou });
+
+/** The agent answers only people someone chose, and this one isn't among them. */
+export const notTheirs = (locale: AppLocale) => unanswered(NOT_THEM.code, serverText(locale, NOT_THEM.line.key), true);
 
 // ── The seat ─────────────────────────────────────────────────────────────────
 
@@ -886,6 +905,7 @@ export async function ownVoiceWarm(
   // Turned off meanwhile: what was opened before is still closed.
   if (!on && !input.end) return;
   const s = seenOf(call.id, agentId);
+  if (!input.end) closeStale(s, call);
   const asker = askerOf({ ...input, speaker: null });
   if (input.end) {
     // Opened by another process of this server: the one who brought it is whose it most likely is.

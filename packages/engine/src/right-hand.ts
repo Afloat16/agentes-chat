@@ -237,6 +237,7 @@ export const RIGHT_HAND_EDITABLE: ReadonlySet<string> = new Set([
   "approvalsLevel",
   "voiceId",
   "callLook",
+  "callPace",
   "cameraScene",
   "shareOffice",
 ]);

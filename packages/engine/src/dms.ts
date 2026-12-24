@@ -273,6 +273,15 @@ export async function openPersonAgentDm(db: Executor, orgId: string, userId: str
 /** The DM key of a conversation between a person and an agent. */
 export const personAgentDmKey = (userId: string, agentId: string) => keyOf([`u:${userId}`, `a:${agentId}`]);
 
+/** The DM two people have already, if any: never opened for them here. */
+export const peopleDmOf = (db: Executor, orgId: string, a: string, b: string) =>
+  db
+    .select({ id: channels.id, kind: channels.kind })
+    .from(channels)
+    .where(
+      and(eq(channels.orgId, orgId), eq(channels.dmKey, keyOf([`u:${a}`, `u:${b}`])), isNull(channels.archivedAt)),
+    );
+
 /** The DM key of a conversation between two agents (`ask_agent`, ADR 0034): no person in it. */
 export const agentDmKey = (a: string, b: string) => keyOf([`a:${a}`, `a:${b}`]);
 

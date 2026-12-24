@@ -1681,47 +1681,52 @@ export const featureKeysEn = {
     /** An agent's proposed time among the day's rows, under its title. */
     proposalBy: "{{name}}'s proposal",
     proposalBy_female: "{{name}}'s proposal",
+    /** Who a proposal is with, under where it is held: people and agents. */
+    withNames: "With {{names}}",
     /** A proposal's answer that makes it an event and sends the invitations. */
     confirm: "Confirm",
-    /** A task due that day, in the time's column. */
-    due: "due",
-    /** An all-day event, in the time's column. */
+    /** A day's heading in the schedule, before its weekday. */
+    tomorrow: "Tomorrow",
+    /** A quiet button over today's rows: shows what is already over today. */
+    earlier: "Earlier today",
+    /** A line of two facts: "Google Meet, 45 min", "Today, 2:00 PM to 2:45 PM". */
+    line: "{{what}}, {{more}}",
+    /** What an event is, when it names no place. `call`: a call (a noun) in a channel this person can't see. */
+    event: "Event",
+    call: "Call",
+    /** Where a call is held: `place` is a channel ("#launch"), `name` who a direct conversation is with. */
+    callIn: "Call in {{place}}",
+    callWith: "Call with {{name}}",
+    /** A task due that day, under its title. */
+    taskDue: "Task due",
+    /** After "Event" or its place, for one that takes the whole day. */
     allDay: "all day",
-    /** An event on now, under its title: until when it lasts. */
-    until: "until {{time}}",
+    /** On an event's page, under its call: who is in it now ("Walter and Maya are in"). */
+    areIn_one: "{{names}} is in",
+    areIn_other: "{{names}} are in",
+    /** A switch: the workspace's coordinator (Lodi) goes to this outside meeting by itself when it starts. */
+    lodiJoins: "{{name}} joins",
+    /** The event form's row that picks the channel to hold a call in, and that list's title. */
+    callInChannel: "Call in a channel",
     /** A day with nothing on it. */
     nothingThatDay: "Nothing planned.",
-    /** Over the next thing planned, under a day with nothing. */
-    after: "Later",
-    /** The handle under the month: folds it into its week, or opens it again. */
-    showWeek: "Show only the week",
-    showMonth: "Show the month",
-    /** An event's page: its rows. */
-    day: "Day",
-    time: "Time",
     repeats: "Repeats",
     /** Over the reader's answer to an event they're invited to: Going / Not going. */
     going: "Are you going?",
-    participantsCount: "Participants · {{count}}",
-    /** An event's times on its page: "2:00 PM to 3:00 PM". */
+    /** An event's times: "2:00 PM to 3:00 PM". */
     timeRange: "{{from}} to {{to}}",
-    /** An event over several days, on its page. */
+    /** Its days when it takes several: "Thu, Dec 4 to Sat, Dec 6". */
     dayRange: "{{from}} to {{to}}",
     /** An invited person who hasn't answered yet. */
     noAnswer: "No answer yet",
-    /** An agent among an event's participants: what it does with it. */
-    agentPrepares: "Prepares a summary before it starts",
     /** The task an event belongs to. */
     task: "Task",
     /** The conversation an event was made in. */
     conversation: "Conversation",
-    deleteEvent: "Delete event",
     deleteAsk: "Delete this event?",
     /** New event: when it starts and ends, each with its day and its hour. */
     starts: "Starts",
     ends: "Ends",
-    /** The repeat row's value for an event that happens once. */
-    noRepeat: "Doesn't repeat",
     /** The participants' last row: opens the picker of people and agents. */
     addPeople: "Add a person or agent",
   },
@@ -3746,7 +3751,6 @@ export const featureKeysEn = {
       thinking: "Thinking",
       working: "Working",
       ringing: "Ringing",
-      joining: "{{name}} will join in a moment",
       sharing: "Sharing its screen",
     },
     /** A tap on an agent's tile while it shows its computer's screen. */

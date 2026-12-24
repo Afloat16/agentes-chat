@@ -1805,7 +1805,7 @@ async function executeRunInner(
       // Work asked out loud goes on once the agent's other run for that call is over, whoever asked it: two at once
       // would drive its one browser together (`startOrJoinRun`).
       const ask = held ? null : await callAskBehind(db, run);
-      const behind = ask && (await otherWork(db, { ...run, runId: run.id }, ask.callId));
+      const behind = ask && (await otherWork(db, { ...run, runId: run.id, callId: ask.callId }));
       if (behind) {
         const at = Date.now() + CALL_TURN_RETRY_MS;
         await enqueue(db, {

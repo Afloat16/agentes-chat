@@ -6362,6 +6362,12 @@
         "calm": "Tenang",
         "natural": "Alami",
         "expressive": "Ekspresif"
+      },
+      "pace": "Tempo bicara",
+      "paces": {
+        "slower": "Lebih lambat",
+        "normal": "Normal",
+        "faster": "Lebih cepat"
       }
     },
     "camera": {
@@ -9308,8 +9314,6 @@
     }
   },
   "routines": {
-    "filters": "Saring rutinitas",
-    "agentFilter": "Agen",
     "resume": "Lanjutkan",
     "pause": "Jeda",
     "edit": "Ubah",
@@ -9475,15 +9479,12 @@
       "skipped": "tidak jalan"
     },
     "search": "Cari rutinitas",
-    "statusLabel": "Tampilkan",
     "status": {
       "all": "Semua",
       "active": "Aktif",
       "paused": "Dijeda",
       "event": "Saat ada peristiwa"
     },
-    "groupLive": "Berjalan",
-    "groupPaused": "Dijeda",
     "noResults": "Tidak ada rutinitas yang cocok dengan filter ini.",
     "emptyTitle": "Serahkan pekerjaan berulang ke agenmu",
     "empty": "Rutinitas berjalan sendiri pada waktu yang ditentukan dan mengirim hasil ke tempat yang kamu minta.",
@@ -9510,7 +9511,6 @@
     "pausedToast": "Rutinitas dijeda. Tidak akan jalan sampai kamu mengaktifkannya lagi.",
     "resumedToast": "Rutinitas dilanjutkan.",
     "horizon": {
-      "label": "Beberapa jam ke depan",
       "title": "{{count}} jam ke depan",
       "lanes_other": "{{count}} rutinitas terjadwal",
       "later_other": "{{count}} setelahnya",
@@ -9519,16 +9519,9 @@
       "laneNone": "{{name}}: tidak ada dalam beberapa jam ke depan",
       "agentRoutines_other": "{{count}} rutinitas",
       "andMore": "{{name}} dan {{count}} lainnya",
-      "pick": "Lihat rutinitas {{name}}",
       "restLater_other": "{{count}} agen lagi berjalan nanti",
       "restIdle_other": "{{count}} tanpa jadwal dalam {{hours}} jam ke depan",
-      "showAll": "Tampilkan semua",
-      "legend": {
-        "ok": "menjawab",
-        "silent": "tidak ada yang baru",
-        "failed": "gagal",
-        "next": "akan jalan"
-      }
+      "showAll": "Tampilkan semua"
     },
     "panel": {
       "label": "Detail: {{name}}",
@@ -9999,7 +9992,6 @@
     },
     "openInChat": "Buka di percakapan",
     "stop": "Hentikan",
-    "stopName": "Hentikan {{name}}",
     "stoppedToast": "Proses dihentikan.",
     "usagePause": {
       "line": "Dia lanjut sendiri saat batasnya diatur ulang. Tidak ada yang diposting di percakapan.",
@@ -11058,54 +11050,47 @@
   },
   "calendar": {
     "title": "Kalender",
+    "timeRange": "{{from}} sampai {{to}}",
+    "callIn": "Panggilan di #{{channel}}",
+    "mark": {
+      "call": "Panggilan",
+      "event": "Acara",
+      "reminder": "Pengingat",
+      "task": "Tenggat tugas"
+    },
+    "inCall_other": "{{count}} dalam panggilan",
+    "whoIsIn_other": "{{names}} ada di panggilan",
+    "nothing": "Belum ada rencana.",
+    "half": "Kalender atau rutinitas",
+    "people": "Orang",
+    "agents": "Agen",
+    "joins": "{{name}} ikut",
+    "proposedBy": "Usulan dari {{name}}",
     "create": "Buat",
-    "dayRoutines": "Rutinitas pada hari tersebut",
-    "todayRoutines": "Rutinitas hari ini",
     "allRoutines": "Lihat semua rutinitas",
     "seeDayRoutines": "Lihat {{total}} rutinitas pada hari tersebut",
-    "next30": "30 hari ke depan",
-    "emptyDay": "Tidak ada jadwal pada hari tersebut.",
     "prev": {
-      "day": "Hari sebelumnya",
       "week": "Minggu sebelumnya",
-      "month": "Bulan sebelumnya",
-      "agenda": "Periode sebelumnya"
+      "month": "Bulan sebelumnya"
     },
     "next": {
-      "day": "Hari berikutnya",
       "week": "Minggu berikutnya",
-      "month": "Bulan berikutnya",
-      "agenda": "Periode berikutnya"
+      "month": "Bulan berikutnya"
     },
     "today": "Hari ini",
     "nav": "Jelajahi kalender",
     "view": "Tampilan",
     "views": {
-      "day": "Hari",
       "week": "Minggu",
       "month": "Bulan",
       "agenda": "Agenda"
     },
-    "businessDays": "Hari kerja",
-    "showPanel": "Tampilkan panel",
-    "hidePanel": "Sembunyikan panel",
-    "panel": "Panel kalender",
-    "filters": "Filter",
     "filter": {
       "person": "Orang",
-      "agent": "Agen",
-      "reminder": "Pengingat",
-      "deadline": "Tenggat tugas"
+      "agent": "Agen"
     },
-    "upcoming": "Mendatang",
-    "upcomingEmpty": "Tidak ada yang akan datang.",
-    "owners": "Agen dan orang",
-    "showOwner": "Tampilkan {{name}}",
-    "viewZone": "Zona waktu kalender",
     "miniMonth": "Pilih hari",
     "new": "Acara baru",
-    "eventAria": "{{title}}, {{time}}",
-    "allDayAria": "{{title}}, sepanjang hari",
     "deadline": "#{{number}} {{title}}",
     "proposal": "Usulan acara",
     "proposes": "<0>{{name}}</0> menyarankan waktu",
@@ -11124,26 +11109,15 @@
       "accept": "Hadir",
       "decline": "Tidak hadir",
       "accepted": "hadir",
-      "declined": "tidak hadir",
-      "mine": {
-        "needs_action": "Kamu termasuk yang diundang ke acara ini.",
-        "accepted": "Kamu hadir.",
-        "declined": "Kamu tidak hadir."
-      }
+      "declined": "tidak hadir"
     },
-    "deadlineDetail": "Tugas ini jatuh tempo.",
     "reminderBy": "Dibuat oleh {{name}}",
-    "reminderPosted": "Pengingat · diposting di {{target}}",
+    "reminderPosted": "Diposting di {{target}}",
     "cancelReminder": "Batalkan pengingat",
     "reminderCancelled": "Pengingat dibatalkan",
     "openIssue": "Buka tugas",
-    "runHint": "{{name}} · {{agent}} · {{time}}",
     "upcomingMeta": "{{day}} · {{time}}",
-    "emptyHint": "Tidak ada jadwal. Seret untuk membuat atau tekan N",
-    "agendaEmpty": "Acara dan pengingat 30 hari ke depan muncul di sini.",
-    "agendaEmptyTitle": "Agenda kosong 30 hari ke depan",
-    "noResults": "Tidak ada apa pun dengan filter ini.",
-    "more": "+{{count}} lainnya",
+    "more": "{{count}} lagi",
     "allDay": "Sepanjang hari",
     "now": "Sekarang",
     "recurring": "Acara berulang",
@@ -11163,7 +11137,6 @@
     },
     "form": {
       "title": "Judul",
-      "titlePlaceholder": "Misalnya Perencanaan sprint",
       "editTitle": "Ubah acara",
       "allDay": "Sepanjang hari",
       "startDate": "Tanggal mulai",
@@ -11181,11 +11154,11 @@
       "addDescription": "Tambahkan deskripsi",
       "participantsSearch": "Cari orang dan agen",
       "participantsEmpty": "Tidak ada yang bernama itu.",
+      "callIn": "Panggilan di kanal",
+      "noCall": "Hapus panggilan",
       "location": "Lokasi atau tautan",
       "locationPlaceholder": "Ruangan, alamat, atau tautan panggilan",
       "description": "Deskripsi",
-      "cancel": "Batal",
-      "create": "Buat acara",
       "created": "Acara dibuat.",
       "save": "Simpan"
     }
@@ -17322,13 +17295,16 @@
       "personNotHere": "Hanya orang di percakapan ini yang bergabung ke panggilannya. Panggil orang lain dari kanal yang sama-sama kalian ikuti.",
       "personNotMember": "{{personName}} tidak ada di kanal ini, dan hanya pembuatnya atau admin yang bisa menambahkan orang. Minta salah satu dari mereka menambahkan {{personName}} dulu.",
       "personSelf": "Kamu sudah ada di panggilan ini.",
+      "personMayNot": "{{name}} tidak bisa bergabung ke panggilan di ruang kerja ini.",
+      "guestInvite": "Hanya orang di percakapan langsung yang bisa mengajak orang lain atau mengubah agennya.",
       "notIn": "Gabung ke panggilan dulu untuk merekamnya.",
       "recording": {
         "forbidden": "Peranmu tidak bisa merekam panggilan. Admin bisa mengizinkannya di Peran.",
         "busy": "Rekaman belum bisa dimulai sekarang: terlalu banyak panggilan yang sedang direkam. Coba lagi beberapa menit lagi.",
         "storageUnsupported": "Rekaman butuh penyimpanan file yang menerima unggahan langsung. Admin bisa mengubahnya di Pengaturan, Penyimpanan.",
         "storageFull": "Tidak ada ruang lagi di file workspace ini untuk rekaman. Kosongkan ruang di Drive.",
-        "off": "Perekaman panggilan belum dinyalakan di sini."
+        "off": "Perekaman panggilan belum dinyalakan di sini.",
+        "guest": "Hanya orang di percakapan langsung yang bisa merekam panggilan ini."
       }
     },
     "meeting": {
@@ -26314,6 +26290,10 @@
     "invitePeople": "Orang",
     "inviteAgents": "Agen",
     "inviteJoins": "Belum ada di kanal ini",
+    "inviteGuest": "Tidak ada di percakapan ini, hanya ikut panggilan",
+    "guestName": "Panggilan langsung",
+    "guestMark": "Tidak ada di percakapan ini",
+    "guestChat": "Chat ini, transkrip, dan rekaman tetap di percakapan langsung.",
     "inviteIn": "Sudah dalam panggilan",
     "ringing": "Berdering",
     "inProgress": "Panggilan berlangsung",
@@ -26426,7 +26406,6 @@
       "fixAdmins": "Hanya admin yang bisa memperbaikinya.",
       "details": "{{status}}. Alasan {{name}} tidak menjawab"
     },
-    "joiningSoon": "{{name}} akan bergabung sebentar lagi",
     "capped": "Waktu suara bulan ini sudah habis. {{name}} tetap mendengarkan, mencatat, dan menjawab di chat. Suara kembali pada {{date}}.",
     "micOff": "Mikrofon mati",
     "cameraOffFor": "Matikan kamera {{name}}",
@@ -26457,6 +26436,7 @@
     "ended": {
       "idle": "Panggilan berakhir setelah 5 menit hening.",
       "ended": "Panggilan berakhir.",
+      "noAnswer": "{{name}} tidak mengangkat",
       "left": "Kamu keluar dari panggilan.",
       "moved": "Kamu bergabung ke panggilan ini di perangkat lain.",
       "removed": "Kamu dikeluarkan dari panggilan.",
@@ -26494,6 +26474,8 @@
       "failed": "Aku tidak bisa menyelesaikannya. Minta lagi sebentar lagi, ya.",
       "noAi": "Saat ini aku tidak punya AI untuk bekerja, jadi ini belum bisa kulakukan. Chat menunjukkan apa yang kurang.",
       "inTurn": "Aku selesaikan hal lain dulu. Setelah itu langsung kukerjakan ini.",
+      "inChat": "Jawabannya ada di chat.",
+      "askInChat": "Aku meninggalkan pertanyaan di chat.",
       "wait": {
         "plan": "Paketku mencapai batasnya. Aku akan melakukannya begitu batasnya direset.",
         "planAt": "Paketku mencapai batasnya. Aku akan melakukannya {{when}}, saat batasnya direset.",

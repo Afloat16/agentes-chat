@@ -1004,6 +1004,8 @@ export const UNREPEATABLE_JOB_KINDS = [
   "call.sweep",
   // The calendar the right hand is invited on: its keys name a minute, or the moment of a yes.
   "meeting.invites",
+  // Who the calendar sends to calls and meetings: its keys name a minute, or the moment someone came in.
+  "calendar.joins",
   // The CLIs' releases (ADR 0327): its keys name an hour.
   "clis.releases",
   // A recording's start watch and length limit, once per recording.

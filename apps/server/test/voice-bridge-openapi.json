@@ -1366,9 +1366,23 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4000
+          },
+          "speaker": {
+            "type": "string",
+            "pattern": "^u:[A-Za-z0-9_-]{1,64}$",
+            "description": "Whom it is for: a guest reads it in their own conversation with the agent. Absent: the call's."
           }
         },
         "required": ["callId", "agentId", "text"]
+      },
+      "VoiceKept": {
+        "type": "object",
+        "properties": {
+          "kept": {
+            "type": "boolean"
+          }
+        },
+        "required": ["kept"]
       },
       "VoiceControl": {
         "type": "object",
@@ -1388,14 +1402,19 @@
           },
           "action": {
             "type": "string",
-            "enum": ["record", "stop_recording", "invite", "stop_work"],
-            "description": "`stop_work`: what the agent does for this call, asked by them (or by anyone, when they may stop it)."
+            "enum": ["record", "stop_recording", "invite", "stop_work", "pace"],
+            "description": "`stop_work`: what the agent does for this call, asked by them (or by anyone, when they may stop it). `pace`: keep the agent's `pace` for every call."
           },
           "name": {
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
             "description": "`invite`: whom, as said aloud."
+          },
+          "pace": {
+            "type": "string",
+            "enum": ["slower", "normal", "faster"],
+            "description": "`pace`: how fast the agent speaks from now on."
           }
         },
         "required": ["callId", "agentId", "speaker", "action"]
@@ -2086,8 +2105,8 @@
     "/control": {
       "post": {
         "tags": ["Voice"],
-        "summary": "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone, stop its work",
-        "description": "Moves as the person who asked, with their permissions: a refusal (`recording.forbidden`, `call.invitee_not_found`, …) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off or work already over, is done.",
+        "summary": "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone, stop its work, keep its pace",
+        "description": "Moves as the person who asked, with their permissions: a refusal (`recording.forbidden`, `call.invitee_not_found`, …) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off or work already over, is done. `pace` answers `kept`: false when who asked can't change the agent, so it holds for this call alone.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2104,7 +2123,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VoiceOk"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/VoiceOk"
+                    },
+                    {
+                      "$ref": "#/components/schemas/VoiceKept"
+                    }
+                  ]
                 }
               }
             }

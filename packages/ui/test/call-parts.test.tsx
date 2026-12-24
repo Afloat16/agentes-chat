@@ -238,8 +238,8 @@ describe("CallTile", () => {
   test("thinking: the chip leads with the kit's pixel loader, other chips have none", () => {
     const thinking = render(<CallTile name="Ada" face={face} state="thinking" chip="Thinking" />);
     expect(thinking.container.querySelector(".ac-call-tile__chip > .ac-pixspin")).not.toBeNull();
-    const joining = render(<CallTile name="Ada" face={face} state="joining" chip="Ada will join in a moment" />);
-    expect(joining.container.querySelector(".ac-pixspin")).toBeNull();
+    const ringing = render(<CallTile name="Ada" face={face} state="ringing" chip="Ringing" />);
+    expect(ringing.container.querySelector(".ac-pixspin")).toBeNull();
   });
 
   test("a dropped connection dims the tile under one mark: the loader while it tries, the alert once it gave up", () => {
@@ -268,13 +268,29 @@ describe("CallTile", () => {
 
   test("a camera covers the face; speaking and the agent's state show on the tile", () => {
     const { container } = render(
-      <CallTile name="Ada" face={face} video={<canvas />} speaking state="joining" chip="Ada will join in a moment" />,
+      <CallTile name="Ada" face={face} video={<canvas />} speaking state="thinking" chip="Thinking" />,
     );
     const tile = container.firstElementChild as HTMLElement;
-    expect(tile.dataset.state).toBe("joining");
+    expect(tile.dataset.state).toBe("thinking");
     expect(tile.hasAttribute("data-speaking")).toBe(true);
     expect(tile.querySelector(".ac-call-tile__face")).toBeNull();
-    expect(tile.textContent).toContain("Ada will join in a moment");
+    expect(tile.textContent).toContain("Thinking");
+  });
+
+  test("ringing: rings go out from the face; picked up, the face and its sky stay under the camera until it has faded in", async () => {
+    const tile = (props: Partial<Parameters<typeof CallTile>[0]>) => <CallTile name="Ada" face={face} {...props} />;
+    const { container, rerender } = render(tile({ state: "ringing", backdrop: <i id="sky" /> }));
+    const root = container.firstElementChild as HTMLElement;
+    const rang = root.querySelector(".ac-call-tile__face");
+    expect(rang?.classList.contains("ac-ring-out")).toBe(true);
+    rerender(tile({ state: "listening", video: <canvas /> }));
+    expect(root.querySelector(".ac-call-tile__face")).toBe(rang);
+    expect(rang?.classList.contains("ac-ring-out")).toBe(false);
+    expect(root.querySelector("#sky")).not.toBeNull();
+    await act(async () => new Promise((done) => setTimeout(done, 350)));
+    expect(root.querySelector(".ac-call-tile__face")).toBeNull();
+    expect(root.querySelector("#sky")).toBeNull();
+    expect(root.querySelector(".ac-call-tile__video canvas")).not.toBeNull();
   });
 
   test("a raised hand rings the tile in the hand's tones besides its mark: a person's amber, an agent's own", () => {
@@ -332,7 +348,7 @@ describe("CallTileSky", () => {
     expect(ripplesMotes(1, 120, 68)).not.toEqual(motes);
   });
 
-  test("only a speaking or thinking agent's sky moves; a listening or joining one is drawn once", () => {
+  test("only a speaking or thinking agent's sky moves; a listening or ringing one is drawn once", () => {
     const still = (mode: RippleMode) => callTileSkyOptions("sky", mode, { current: 0 }, () => 1).still;
     expect(still("speaking")).toBe(false);
     expect(still("thinking")).toBe(false);
@@ -342,7 +358,7 @@ describe("CallTileSky", () => {
 
   test("one canvas behind the tile, its mode from the tile's state", () => {
     const { container } = render(
-      <CallTile name="Ada" face={<Avatar name="Ada" size="fill" />} backdrop={<CallTileSky state="joining" />} />,
+      <CallTile name="Ada" face={<Avatar name="Ada" size="fill" />} backdrop={<CallTileSky state="ringing" />} />,
     );
     const sky = container.querySelector(".ac-call-tile__backdrop > .ac-call-sky");
     expect(sky?.getAttribute("data-mode")).toBe("quiet");

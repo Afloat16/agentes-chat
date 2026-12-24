@@ -3701,44 +3701,59 @@
     "value": "{{name}}'s proposal",
     "female": "{{name}}'s proposal"
   },
+  "calendar.withNames": {
+    "value": "With {{names}}"
+  },
   "calendar.confirm": {
     "value": "Confirm"
   },
-  "calendar.due": {
-    "value": "due"
+  "calendar.tomorrow": {
+    "value": "Tomorrow"
+  },
+  "calendar.earlier": {
+    "value": "Earlier today"
+  },
+  "calendar.line": {
+    "value": "{{what}}, {{more}}"
+  },
+  "calendar.event": {
+    "value": "Event"
+  },
+  "calendar.call": {
+    "value": "Call"
+  },
+  "calendar.callIn": {
+    "value": "Call in {{place}}"
+  },
+  "calendar.callWith": {
+    "value": "Call with {{name}}"
+  },
+  "calendar.taskDue": {
+    "value": "Task due"
   },
   "calendar.allDay": {
     "value": "all day"
   },
-  "calendar.until": {
-    "value": "until {{time}}"
+  "calendar.areIn": {
+    "value": {
+      "one": "{{names}} is in",
+      "other": "{{names}} are in"
+    }
+  },
+  "calendar.lodiJoins": {
+    "value": "{{name}} joins"
+  },
+  "calendar.callInChannel": {
+    "value": "Call in a channel"
   },
   "calendar.nothingThatDay": {
     "value": "Nothing planned."
-  },
-  "calendar.after": {
-    "value": "Later"
-  },
-  "calendar.showWeek": {
-    "value": "Show only the week"
-  },
-  "calendar.showMonth": {
-    "value": "Show the month"
-  },
-  "calendar.day": {
-    "value": "Day"
-  },
-  "calendar.time": {
-    "value": "Time"
   },
   "calendar.repeats": {
     "value": "Repeats"
   },
   "calendar.going": {
     "value": "Are you going?"
-  },
-  "calendar.participantsCount": {
-    "value": "Participants · {{count}}"
   },
   "calendar.timeRange": {
     "value": "{{from}} to {{to}}"
@@ -3749,17 +3764,11 @@
   "calendar.noAnswer": {
     "value": "No answer yet"
   },
-  "calendar.agentPrepares": {
-    "value": "Prepares a summary before it starts"
-  },
   "calendar.task": {
     "value": "Task"
   },
   "calendar.conversation": {
     "value": "Conversation"
-  },
-  "calendar.deleteEvent": {
-    "value": "Delete event"
   },
   "calendar.deleteAsk": {
     "value": "Delete this event?"
@@ -3769,9 +3778,6 @@
   },
   "calendar.ends": {
     "value": "Ends"
-  },
-  "calendar.noRepeat": {
-    "value": "Doesn't repeat"
   },
   "calendar.addPeople": {
     "value": "Add a person or agent"
@@ -8091,9 +8097,6 @@
   },
   "phoneCall.chip.ringing": {
     "value": "Ringing"
-  },
-  "phoneCall.chip.joining": {
-    "value": "{{name}} will join in a moment"
   },
   "phoneCall.chip.sharing": {
     "value": "Sharing its screen"

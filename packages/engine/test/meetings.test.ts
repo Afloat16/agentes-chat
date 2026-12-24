@@ -432,14 +432,18 @@ test("a meeting ends with its agent's or its sender's place in the workspace, an
   const kept = await by(f.owner.id);
   const gone = await by(f.owner.id);
   const removed = await by(bia.id);
-  await f.db
-    .update(schema.callParticipants)
-    .set({ state: "left" })
-    .where(eq(schema.callParticipants.callId, gone.callId));
+  const seatOf = (callId: string, state: "left" | "missed") =>
+    f.db.update(schema.callParticipants).set({ state }).where(eq(schema.callParticipants.callId, callId));
+  await seatOf(gone.callId, "left");
   await f.db.delete(schema.organizationMembers).where(eq(schema.organizationMembers.userId, bia.id));
   await sweepMeetings(deps);
   expect([(await row(gone.meetingId)).reason, (await row(removed.meetingId)).reason]).toEqual(["lost", "left"]);
   expect((await row(kept.meetingId)).state).toBe("starting");
+  // An agent that never came up is gone too.
+  const never = await by(f.owner.id);
+  await seatOf(never.callId, "missed");
+  await sweepMeetings(deps);
+  expect((await row(never.meetingId)).reason).toBe("lost");
 
   // The first one's end fails: the next one's call is still marked, so nothing ends it for being quiet.
   const next = await start();
@@ -604,6 +608,7 @@ test("outside it is always the original Lodi, with the sender's words and files 
       instructions: "SECRET-PERSONA",
       appearance: { color: "red", eyes: "round", accessory: "none" },
       callLook: "expressive",
+      callPace: "faster",
       voiceId: "v9",
       voiceSource: "chosen",
     })
@@ -630,6 +635,7 @@ test("outside it is always the original Lodi, with the sender's words and files 
       voiceHint: "masculine",
       takenVoiceIds: [],
       look: "calm",
+      pace: "normal",
       locale: expect.any(String),
       outside: true,
     },

@@ -958,6 +958,26 @@ test("warmed at the join and closed when it leaves: the same process its answers
   expect(w.warms[1]).toMatchObject({ session: opened?.session, voice: { callId: w.call.id, end: true } });
 });
 
+test("a guest coming in: it answers from a process that never heard what was said before, and the old one closes", async () => {
+  const w = await world();
+  await w.ask();
+  await w.ask();
+  const session = (n: number) => w.turns[n]?.session.id;
+  expect(session(1)).toBe(session(0) as string);
+  await w.fx.db.update(schema.calls).set({ freshAt: new Date() }).where(eq(schema.calls.id, w.call.id));
+  await w.ask();
+  expect(session(2)).not.toBe(session(0) as string);
+  await w.until(() => w.warms.length === 1);
+  expect(w.warms).toEqual([
+    expect.objectContaining({
+      session: expect.objectContaining({ id: session(0) }),
+      voice: expect.objectContaining({ callId: w.call.id, end: true }),
+    }),
+  ]);
+  await w.ask();
+  expect(session(3)).toBe(session(2) as string);
+});
+
 test("an agent that left while its computer was coming back opens nothing there", async () => {
   const w = await world();
   w.status.online = false;

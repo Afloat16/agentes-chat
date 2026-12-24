@@ -378,8 +378,8 @@ export const VoiceCapped: StoryObj = screen(ENG, {
   play: async () => press("Join"),
 });
 
-/** An agent waiting for a voice: it says it will join in a moment, never that anything is full. */
-export const AgentJoining: StoryObj = screen(ENG, {
+/** An agent just added: its tile rings until it is really in, never counted before. */
+export const AgentRinging: StoryObj = screen(ENG, {
   state: standup({}, [{ kind: "agent", id: ATLAS_ID, state: "joining", voice: "on" }], [ADA_ID]),
   play: async () => press("Join"),
 });

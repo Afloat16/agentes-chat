@@ -15,6 +15,7 @@ import {
   voiceContext,
   voiceControl,
   voiceHandoff,
+  voicePace,
   voiceReply,
   voiceWarm,
   voiceWho,
@@ -29,6 +30,7 @@ import {
   VoiceControl,
   VoiceEvents,
   VoiceHandoff,
+  VoiceKept,
   VoiceOk,
   VoicePosted,
   VoiceRecordingUpload,
@@ -307,15 +309,17 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       path: "/control",
       tags,
       summary:
-        "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone, stop its work",
+        "A call control an agent moves when someone asks it out loud: start or stop the recording, invite someone, stop its work, keep its pace",
       description:
         "Moves as the person who asked, with their permissions: a refusal (`recording.forbidden`, `call.invitee_not_found`, " +
-        "…) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off or work already over, is done.",
+        "…) comes back with a message the agent can say. Starting a recording already on, or stopping one that is off or work already over, is done. `pace` answers `kept`: false when who asked can't change the agent, so it holds for this call alone.",
       request: { body: body(VoiceControl) },
-      responses: { 200: json(VoiceOk), ...errors },
+      responses: { 200: json(z.union([VoiceOk, VoiceKept])), ...errors },
     }),
     async (c) => {
-      await voiceControl(calls, c.req.valid("json"));
+      const { action, pace, ...by } = c.req.valid("json");
+      if (action === "pace" && pace) return c.json({ kept: await voicePace(calls, { ...by, pace }) }, 200);
+      if (action !== "pace") await voiceControl(calls, { ...by, action });
       return c.json({ ok: true as const }, 200);
     },
   );

@@ -56,6 +56,7 @@ import { useCallState, useCalls } from "./CallProvider";
 import { MemberCamera } from "./MemberCamera";
 import { useOfficeView } from "./office";
 import { useScreenControl } from "./screen-control";
+import { StageActs } from "./stage-work";
 import { ZoomScreen } from "./ZoomScreen";
 
 /** An agent's computer on its tile: the screen viewer loads only when an agent shares. */
@@ -131,7 +132,8 @@ const FACE_STATE: Record<NonNullable<CallMember["activity"]>, AgentState> = {
  * What can be done to someone in the call from their tile, by its right click and its ⋯: an agent stopped from
  * speaking (or let speak), its camera off or on and its screen off for everyone, muted for me, its profile, taken out
  * of the call; a person muted for me, their profile, taken out by owners and admins; my own hand. Only what the server
- * would allow shows. `takeScreen`: takes control of the computer its tile shows.
+ * would allow shows. `takeScreen`: takes control of the computer its tile shows. Null for someone still being called,
+ * except a guest I can take out: only that and their profile.
  */
 export function useTileMenu(
   member: CallMember,
@@ -154,12 +156,20 @@ export function useTileMenu(
   const removePerson = useRemovePersonFromCall(callOrg, callId);
   const mutePerson = useMutePersonInCall(callOrg, callId);
   const stopScreen = useStopAgentScreenInCall(callOrg, callId);
+  const guest = useCallState((s) => s.guest);
   const host = member.kind === "person" && can(org, "manage_members");
+  // Whoever is in the direct conversation takes out a guest of its call; a guest takes out nobody of theirs.
+  const removes = member.kind === "agent" ? !guest : host || (member.guest === true && !guest);
   const pin = useContext(StagePin);
   const failed = (error: unknown) => toast.show(errorText(t, error));
   const mine = member.kind === "person" && member.id === me.user.id;
+  if (member.waits && !(member.guest && removes)) return null;
   return (): MenuEntry[] => {
     if (!calls) return [];
+    const head: MenuEntry[] = [
+      { kind: "header", label: name },
+      ...(member.guest ? ([{ kind: "header", label: t("call.guestMark"), plain: true }] satisfies MenuEntry[]) : []),
+    ];
     const pinEntry: MenuEntry[] = pin
       ? [
           {
@@ -187,7 +197,7 @@ export function useTileMenu(
     };
     if (mine) {
       return [
-        { kind: "header", label: name },
+        ...head,
         {
           kind: "item",
           id: "hand",
@@ -199,8 +209,17 @@ export function useTileMenu(
         viewProfile,
       ];
     }
+    const removeEntry: MenuEntry = {
+      kind: "item",
+      id: "remove",
+      label: t("call.tile.remove"),
+      icon: "leave",
+      danger: true,
+      run: () => (member.kind === "agent" ? removeAgent : removePerson).mutate(member.id, { onError: failed }),
+    };
+    if (member.waits) return [...head, viewProfile, { kind: "separator" }, removeEntry];
     return tidy([
-      { kind: "header", label: name },
+      ...head,
       ...(takeScreen
         ? ([
             { kind: "item", id: "control", label: t("desktop.takeover"), icon: "person", run: takeScreen },
@@ -261,29 +280,7 @@ export function useTileMenu(
       },
       viewProfile,
       { kind: "separator" },
-      ...(talks
-        ? ([
-            {
-              kind: "item",
-              id: "remove",
-              label: t("call.tile.remove"),
-              icon: "leave",
-              danger: true,
-              run: () => removeAgent.mutate(member.id, { onError: failed }),
-            },
-          ] satisfies MenuEntry[])
-        : host
-          ? ([
-              {
-                kind: "item",
-                id: "remove",
-                label: t("call.tile.remove"),
-                icon: "leave",
-                danger: true,
-                run: () => removePerson.mutate(member.id, { onError: failed }),
-              },
-            ] satisfies MenuEntry[])
-          : []),
+      ...(removes && (talks || member.kind === "person") ? [removeEntry] : []),
     ]);
   };
 }
@@ -306,13 +303,11 @@ export interface CallTileProps {
   member: CallMember;
   /** This device's own tile. */
   me?: boolean;
-  /** An agent waiting for a free voice ("{name} will join in a moment"), or a person the call rings ("Ringing"). */
-  joining?: boolean;
   /** "January 1": when a capped voice comes back, said in the muted mark's tip. */
   voiceBackOn?: string;
   /** No menu: a window of its own, where the page's menus don't reach. */
   plain?: boolean;
-  /** A small tile in the strip under live work: the face, the name, the ring and the hand, no chip but `ai`'s. */
+  /** A small tile in the strip under live work: the face, the name, the ring and the hand, no chip but `ai`'s and "Ringing". */
   small?: boolean;
   /** The stage's main tile: as big as its room holds, a shared screen in its own shape. */
   main?: boolean;
@@ -324,7 +319,6 @@ export interface CallTileProps {
 export function CallTile({
   member,
   me = false,
-  joining = false,
   voiceBackOn = "",
   plain = false,
   small = false,
@@ -333,6 +327,8 @@ export function CallTile({
 }: CallTileProps) {
   const { t } = useTranslation();
   const calls = useCalls();
+  /** Not in the call yet: nothing on the tile looks as if they could hear. */
+  const joining = member.waits !== undefined;
   const { org, me: account } = useOrg();
   const dir = useDirectory(org.id);
   const driverName = useCallName();
@@ -400,8 +396,10 @@ export function CallTile({
   const agent = member.kind === "agent" ? dir.anyAgent(member.id) : undefined;
   const color = lookOf(agent)?.color ?? "sky";
   const speaking = member.speaking || member.activity === "speaking";
-  const state = joining
-    ? "joining"
+  const state = member.waits
+    ? member.waits === "calling"
+      ? "ringing"
+      : "connecting"
     : isAtWork(member.activity) && !silent
       ? (member.activity as "thinking" | "working")
       : member.activity === "speaking"
@@ -410,12 +408,8 @@ export function CallTile({
           ? "listening"
           : undefined;
   // Speaking shows as the ring and listening is the rest state: only what the face can't say gets words.
-  const chip = joining
-    ? member.kind === "person"
-      ? t("call.ringing")
-      : naming
-        ? undefined
-        : t("call.joiningSoon", { name })
+  const chip = member.waits
+    ? t(member.waits === "calling" ? "call.ringing" : "call.connecting")
     : myTrouble
       ? t(`call.tile.${myTrouble}`)
       : state === "thinking"
@@ -454,6 +448,7 @@ export function CallTile({
       ? t("call.tile.handPlace", { name: shown, place: handPlace })
       : t("call.tile.handRaised", { name: shown })
     : undefined;
+  const films = !useContext(StageActs);
   const screen = agentScreen ? (
     <Suspense fallback={null}>
       <AgentScreen
@@ -461,6 +456,7 @@ export function CallTile({
         name={name}
         driving={control.mine}
         by={control.by}
+        forgets={films}
         onView={setScreenView}
         onShape={setShape}
       />
@@ -471,7 +467,7 @@ export function CallTile({
   ) : null;
   const faceGaze: readonly [number, number] | null =
     handUp && member.activity !== "speaking" && member.activity !== "thinking" ? HAND_GAZE : gaze;
-  const onMenu = joining || plain ? undefined : contextMenuHandler(menu);
+  const onMenu = plain || !menu ? undefined : contextMenuHandler(menu);
   const pin = useContext(StagePin);
   // In control, a press on the picture and every key are the computer's. One that zooms takes its own presses: the
   // tile's menu lets it go.
@@ -491,7 +487,7 @@ export function CallTile({
       ref={setBox}
       className="call-tile-slot"
       data-call-identity={member.identity}
-      data-own-menu={joining || plain ? undefined : ""}
+      data-own-menu={onMenu && ""}
       data-pinned={pin?.pinned === member.identity ? "" : undefined}
       data-main={main || undefined}
       data-sharing={sharing || undefined}
@@ -519,7 +515,7 @@ export function CallTile({
         name={me ? t("call.you") : name}
         naming={naming && !me}
         state={state}
-        chip={small ? undefined : chip}
+        chip={small && !joining ? undefined : chip}
         notice={
           member.ai && !joining ? (
             <CallAiNotice agentId={member.id} name={name} ai={member.ai} plain={plain} />
@@ -547,19 +543,21 @@ export function CallTile({
         muted={muted}
         camera={member.cameraOn && !joining ? t("call.roster.camera") : undefined}
         dropped={
-          status === "connecting"
-            ? { words: t("call.connecting"), trying: true }
-            : // A drop of mine: my own tile says so, and the call's line says Reconnecting for the rest. Someone else's
-              // is on their tile.
-              !me
-              ? member.reconnecting
-                ? { words: t("call.reconnecting"), trying: true }
-                : undefined
-              : status === "reconnecting"
-                ? { words: t("call.reconnecting"), trying: true }
-                : status === "lost"
-                  ? { words: t("call.drop.lost"), trying: false }
+          member.waits === "calling"
+            ? undefined
+            : status === "connecting" || member.waits
+              ? { words: t("call.connecting"), trying: true }
+              : // A drop of mine: my own tile says so, and the call's line says Reconnecting for the rest. Someone else's
+                // is on their tile.
+                !me
+                ? member.reconnecting
+                  ? { words: t("call.reconnecting"), trying: true }
                   : undefined
+                : status === "reconnecting"
+                  ? { words: t("call.reconnecting"), trying: true }
+                  : status === "lost"
+                    ? { words: t("call.drop.lost"), trying: false }
+                    : undefined
         }
         weak={member.weak && !member.reconnecting ? t("call.tile.weakLink", { name }) : undefined}
         silenced={silenced ? t("call.tile.mutedForYou") : undefined}
@@ -579,9 +577,9 @@ export function CallTile({
             : undefined
         }
         actions={
-          joining || plain || control.mine ? undefined : (
+          plain || !menu || control.mine ? undefined : (
             <MoreMenu label={t("call.tile.actions", { name })} align="end">
-              <MenuEntries entries={menu().filter((e) => e.kind !== "header")} />
+              <MenuEntries entries={menu().filter((e) => e.kind !== "header" || e.plain)} />
             </MoreMenu>
           )
         }
@@ -630,7 +628,7 @@ export function CallTile({
                 name={name}
                 size="fill"
                 framed={false}
-                state={joining ? "waiting" : member.activity && !silent ? FACE_STATE[member.activity] : "idle"}
+                state={member.activity && !silent ? FACE_STATE[member.activity] : "idle"}
                 reactionKey={reactionKey}
                 level={level}
                 gaze={faceGaze}

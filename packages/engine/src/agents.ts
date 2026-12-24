@@ -1,4 +1,4 @@
-import { holdEvents, type PubSub } from "@agenteschat/adapters";
+import { type CallPace, holdEvents, type PubSub } from "@agenteschat/adapters";
 import {
   and,
   arrayContains,
@@ -146,6 +146,8 @@ export interface AgentInput {
   voiceId?: string | null;
   /** How lively its face is in calls (ADR 0298). */
   callLook?: "calm" | "natural" | "expressive";
+  /** How fast it speaks in calls (ADR 0298). */
+  callPace?: CallPace;
   /** The room its camera shows in calls (`CAMERA_SCENES`); null: its default room again. */
   cameraScene?: string | null;
   /** In a call, it shares an office with teammates whose rooms are offices too (on by default). */
@@ -642,6 +644,7 @@ const EDITOR_FIELDS: ReadonlySet<string> = new Set([
   "role",
   "voiceId",
   "callLook",
+  "callPace",
   "cameraScene",
   "shareOffice",
 ]);
@@ -1168,6 +1171,7 @@ export const agentView = (a: Agent) => ({
   voiceId: a.voiceId ?? null,
   /** How lively its face is in calls. */
   callLook: a.callLook,
+  callPace: a.callPace,
   /** The room its camera shows, as a person chose it; null: its default room (`cameraScenes`). */
   cameraScene: a.cameraScene ?? null,
   /** In a call, it shares an office with teammates whose rooms are offices too. */

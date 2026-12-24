@@ -16266,6 +16266,18 @@
   "agentPage.voice.looks.expressive": {
     "value": "Expressive"
   },
+  "agentPage.voice.pace": {
+    "value": "Speaking pace"
+  },
+  "agentPage.voice.paces.slower": {
+    "value": "Slower"
+  },
+  "agentPage.voice.paces.normal": {
+    "value": "Normal"
+  },
+  "agentPage.voice.paces.faster": {
+    "value": "Faster"
+  },
   "agentPage.camera.title": {
     "value": "Camera"
   },
@@ -23352,12 +23364,6 @@
   "issues.event.agent_asked": {
     "value": "asked {{name}} to do it"
   },
-  "routines.filters": {
-    "value": "Filter routines"
-  },
-  "routines.agentFilter": {
-    "value": "Agent"
-  },
   "routines.resume": {
     "value": "Resume"
   },
@@ -23790,9 +23796,6 @@
   "routines.search": {
     "value": "Search routines"
   },
-  "routines.statusLabel": {
-    "value": "Show"
-  },
   "routines.status.all": {
     "value": "All"
   },
@@ -23804,12 +23807,6 @@
   },
   "routines.status.event": {
     "value": "On events"
-  },
-  "routines.groupLive": {
-    "value": "Live"
-  },
-  "routines.groupPaused": {
-    "value": "Paused"
   },
   "routines.noResults": {
     "value": "No routines match these filters."
@@ -23880,9 +23877,6 @@
   "routines.resumedToast": {
     "value": "Routine resumed."
   },
-  "routines.horizon.label": {
-    "value": "Next hours"
-  },
   "routines.horizon.title": {
     "value": "Next {{count}} hours"
   },
@@ -23916,9 +23910,6 @@
   "routines.horizon.andMore": {
     "value": "{{name}} and {{count}} more"
   },
-  "routines.horizon.pick": {
-    "value": "See {{name}}'s routines"
-  },
   "routines.horizon.restLater": {
     "value": {
       "one": "{{count}} more agent runs later",
@@ -23933,18 +23924,6 @@
   },
   "routines.horizon.showAll": {
     "value": "Show all"
-  },
-  "routines.horizon.legend.ok": {
-    "value": "answered"
-  },
-  "routines.horizon.legend.silent": {
-    "value": "nothing new"
-  },
-  "routines.horizon.legend.failed": {
-    "value": "failed"
-  },
-  "routines.horizon.legend.next": {
-    "value": "will run"
   },
   "routines.panel.label": {
     "value": "Details: {{name}}"
@@ -25005,9 +24984,6 @@
   },
   "routines.stop": {
     "value": "Stop"
-  },
-  "routines.stopName": {
-    "value": "Stop {{name}}"
   },
   "routines.stoppedToast": {
     "value": "Run stopped."
@@ -27829,14 +27805,56 @@
   "calendar.title": {
     "value": "Calendar"
   },
+  "calendar.timeRange": {
+    "value": "{{from}} to {{to}}"
+  },
+  "calendar.callIn": {
+    "value": "Call in #{{channel}}"
+  },
+  "calendar.mark.call": {
+    "value": "Call"
+  },
+  "calendar.mark.event": {
+    "value": "Event"
+  },
+  "calendar.mark.reminder": {
+    "value": "Reminder"
+  },
+  "calendar.mark.task": {
+    "value": "Task due"
+  },
+  "calendar.inCall": {
+    "value": {
+      "one": "{{count}} in the call",
+      "other": "{{count}} in the call"
+    }
+  },
+  "calendar.whoIsIn": {
+    "value": {
+      "one": "{{names}} is in",
+      "other": "{{names}} are in"
+    }
+  },
+  "calendar.nothing": {
+    "value": "Nothing planned."
+  },
+  "calendar.half": {
+    "value": "Calendar or routines"
+  },
+  "calendar.people": {
+    "value": "People"
+  },
+  "calendar.agents": {
+    "value": "Agents"
+  },
+  "calendar.joins": {
+    "value": "{{name}} joins"
+  },
+  "calendar.proposedBy": {
+    "value": "Proposed by {{name}}"
+  },
   "calendar.create": {
     "value": "Create"
-  },
-  "calendar.dayRoutines": {
-    "value": "Routines for the day"
-  },
-  "calendar.todayRoutines": {
-    "value": "Today’s routines"
   },
   "calendar.allRoutines": {
     "value": "View all routines"
@@ -27844,35 +27862,17 @@
   "calendar.seeDayRoutines": {
     "value": "View all {{total}} for the day"
   },
-  "calendar.next30": {
-    "value": "Next 30 days"
-  },
-  "calendar.emptyDay": {
-    "value": "Nothing scheduled for this day."
-  },
-  "calendar.prev.day": {
-    "value": "Previous day"
-  },
   "calendar.prev.week": {
     "value": "Previous week"
   },
   "calendar.prev.month": {
     "value": "Previous month"
   },
-  "calendar.prev.agenda": {
-    "value": "Previous period"
-  },
-  "calendar.next.day": {
-    "value": "Next day"
-  },
   "calendar.next.week": {
     "value": "Next week"
   },
   "calendar.next.month": {
     "value": "Next month"
-  },
-  "calendar.next.agenda": {
-    "value": "Next period"
   },
   "calendar.today": {
     "value": "Today"
@@ -27883,9 +27883,6 @@
   "calendar.view": {
     "value": "View"
   },
-  "calendar.views.day": {
-    "value": "Day"
-  },
   "calendar.views.week": {
     "value": "Week"
   },
@@ -27893,22 +27890,7 @@
     "value": "Month"
   },
   "calendar.views.agenda": {
-    "value": "Agenda"
-  },
-  "calendar.businessDays": {
-    "value": "Weekdays"
-  },
-  "calendar.showPanel": {
-    "value": "Show panel"
-  },
-  "calendar.hidePanel": {
-    "value": "Hide panel"
-  },
-  "calendar.panel": {
-    "value": "Calendar panel"
-  },
-  "calendar.filters": {
-    "value": "Filters"
+    "value": "Schedule"
   },
   "calendar.filter.person": {
     "value": "People"
@@ -27916,38 +27898,11 @@
   "calendar.filter.agent": {
     "value": "Agents"
   },
-  "calendar.filter.reminder": {
-    "value": "Reminders"
-  },
-  "calendar.filter.deadline": {
-    "value": "Task due dates"
-  },
-  "calendar.upcoming": {
-    "value": "Upcoming"
-  },
-  "calendar.upcomingEmpty": {
-    "value": "Nothing coming up."
-  },
-  "calendar.owners": {
-    "value": "Agents and people"
-  },
-  "calendar.showOwner": {
-    "value": "Show {{name}}"
-  },
-  "calendar.viewZone": {
-    "value": "Calendar time zone"
-  },
   "calendar.miniMonth": {
     "value": "Pick a day"
   },
   "calendar.new": {
     "value": "New event"
-  },
-  "calendar.eventAria": {
-    "value": "{{title}}, {{time}}"
-  },
-  "calendar.allDayAria": {
-    "value": "{{title}}, all day"
   },
   "calendar.deadline": {
     "value": "#{{number}} {{title}}"
@@ -28003,23 +27958,11 @@
   "calendar.rsvp.declined": {
     "value": "not going"
   },
-  "calendar.rsvp.mine.needs_action": {
-    "value": "You're invited to this event."
-  },
-  "calendar.rsvp.mine.accepted": {
-    "value": "You're going."
-  },
-  "calendar.rsvp.mine.declined": {
-    "value": "You're not going."
-  },
-  "calendar.deadlineDetail": {
-    "value": "The task is due."
-  },
   "calendar.reminderBy": {
     "value": "Set by {{name}}"
   },
   "calendar.reminderPosted": {
-    "value": "Reminder · posts in {{target}}"
+    "value": "Posts in {{target}}"
   },
   "calendar.cancelReminder": {
     "value": "Cancel reminder"
@@ -28030,26 +27973,11 @@
   "calendar.openIssue": {
     "value": "Open task"
   },
-  "calendar.runHint": {
-    "value": "{{name}} · {{agent}} · {{time}}"
-  },
   "calendar.upcomingMeta": {
     "value": "{{day}} · {{time}}"
   },
-  "calendar.emptyHint": {
-    "value": "Nothing scheduled. Drag to create or press N"
-  },
-  "calendar.agendaEmpty": {
-    "value": "Events and reminders in the next 30 days show up here."
-  },
-  "calendar.agendaEmptyTitle": {
-    "value": "A clear calendar for the next 30 days"
-  },
-  "calendar.noResults": {
-    "value": "Nothing with this filter."
-  },
   "calendar.more": {
-    "value": "+{{count}} more"
+    "value": "{{count}} more"
   },
   "calendar.allDay": {
     "value": "All day"
@@ -28098,9 +28026,6 @@
   },
   "calendar.form.title": {
     "value": "Title"
-  },
-  "calendar.form.titlePlaceholder": {
-    "value": "E.g. Sprint planning"
   },
   "calendar.form.editTitle": {
     "value": "Edit event"
@@ -28153,6 +28078,12 @@
   "calendar.form.participantsEmpty": {
     "value": "Nobody by that name."
   },
+  "calendar.form.callIn": {
+    "value": "Call in a channel"
+  },
+  "calendar.form.noCall": {
+    "value": "Remove the call"
+  },
   "calendar.form.location": {
     "value": "Location or link"
   },
@@ -28161,12 +28092,6 @@
   },
   "calendar.form.description": {
     "value": "Description"
-  },
-  "calendar.form.cancel": {
-    "value": "Cancel"
-  },
-  "calendar.form.create": {
-    "value": "Create event"
   },
   "calendar.form.created": {
     "value": "Event created."
@@ -43616,6 +43541,12 @@
   "errors.call.personSelf": {
     "value": "You're in this call already."
   },
+  "errors.call.personMayNot": {
+    "value": "{{name}} can't join calls in this workspace."
+  },
+  "errors.call.guestInvite": {
+    "value": "Only people in the direct conversation can bring others or change its agents."
+  },
   "errors.call.notIn": {
     "value": "Join the call first to record it."
   },
@@ -43633,6 +43564,9 @@
   },
   "errors.call.recording.off": {
     "value": "Call recording isn't turned on here."
+  },
+  "errors.call.recording.guest": {
+    "value": "Only people in the direct conversation can record this call."
   },
   "errors.meeting.forbidden": {
     "value": "Your role can't send Lodi to outside meetings. An admin can allow it in Roles."
@@ -65643,6 +65577,18 @@
   "call.inviteJoins": {
     "value": "Not in this channel yet"
   },
+  "call.inviteGuest": {
+    "value": "Not in this conversation, joins the call only"
+  },
+  "call.guestName": {
+    "value": "Direct call"
+  },
+  "call.guestMark": {
+    "value": "Not in this conversation"
+  },
+  "call.guestChat": {
+    "value": "This chat, the transcript and any recording stay in the direct conversation."
+  },
   "call.inviteIn": {
     "value": "Already in the call"
   },
@@ -65919,9 +65865,6 @@
   "call.ai.details": {
     "value": "{{status}}. Why {{name}} isn't answering"
   },
-  "call.joiningSoon": {
-    "value": "{{name}} will join in a moment"
-  },
   "call.capped": {
     "value": "Voice time for this month is used up. {{name}} still listens, takes notes and answers in the chat. Voice comes back on {{date}}."
   },
@@ -65990,6 +65933,9 @@
   },
   "call.ended.ended": {
     "value": "The call ended."
+  },
+  "call.ended.noAnswer": {
+    "value": "{{name}} didn't pick up"
   },
   "call.ended.left": {
     "value": "You left the call."
@@ -66083,6 +66029,12 @@
   },
   "call.spoken.inTurn": {
     "value": "I'm finishing something else first. I'll do this right after."
+  },
+  "call.spoken.inChat": {
+    "value": "The answer is in the chat."
+  },
+  "call.spoken.askInChat": {
+    "value": "I left a question in the chat."
   },
   "call.spoken.wait.plan": {
     "value": "My plan is at its limit. I'll do this as soon as it resets."

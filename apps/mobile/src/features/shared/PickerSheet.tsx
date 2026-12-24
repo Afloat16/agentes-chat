@@ -140,6 +140,8 @@ export function showActionSheet(
     disabled?: boolean | undefined;
     onPress: () => void;
   }[],
+  /** One quiet line under the title. */
+  note?: string,
 ): boolean {
   if (!present) return false;
   const options = actions.map((a, i) => ({
@@ -154,6 +156,7 @@ export function showActionSheet(
   const checkedAt = actions.findIndex((a) => a.checked);
   present({
     title,
+    note,
     options,
     value: checkedAt >= 0 ? String(checkedAt) : null,
     mode: "actions",

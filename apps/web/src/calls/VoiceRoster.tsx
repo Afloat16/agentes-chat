@@ -1,4 +1,4 @@
-import { useChannelCall } from "@agenteschat/client";
+import { type CallParticipant, useChannelCall } from "@agenteschat/client";
 import { CALL_AI_ICON, callAiFor } from "@agenteschat/client/lib/call-ai";
 import { callIdentity } from "@agenteschat/client/lib/call-card";
 import { raisedHands } from "@agenteschat/client/lib/call-grid";
@@ -13,7 +13,7 @@ import { lookOf } from "@/lib/look";
 import { fadeOf, revealBy } from "@/lib/reveal-in";
 import { useCallAiWords } from "./CallAi";
 import { useCallState, useCalls } from "./CallProvider";
-import { useVoiceBackOn } from "./CallStage";
+import { useCallSeats, useVoiceBackOn } from "./CallStage";
 import { useCallName } from "./CallTile";
 import { RecordingBadge } from "./recording";
 
@@ -44,7 +44,9 @@ export function VoiceRoster({ channelId }: { channelId: string }) {
   const back = useVoiceBackOn();
   const dir = useDirectory(org.id);
   const list = useRef<HTMLUListElement>(null);
-  const inCall = call?.participants.filter((p) => p.state === "in" || p.state === "joining") ?? [];
+  const { seats } = useCallSeats(channelId);
+  const seatOf = (p: CallParticipant) => seats.get(callIdentity(p.kind, p.id));
+  const inCall = call?.participants.filter((p) => seatOf(p) === "in" || seatOf(p) === "back") ?? [];
   // My call's tree stays in sight above the call's panel at the sidebar's foot, as its people come and go.
   const mine = room !== null;
   const rows = inCall.length;
@@ -110,7 +112,7 @@ export function VoiceRoster({ channelId }: { channelId: string }) {
           <li
             key={`${p.kind}:${p.id}`}
             className="voice-roster__row ac-iconline"
-            data-joining={p.state === "joining" || undefined}
+            data-joining={seatOf(p) === "back" || undefined}
             data-speaking={speaking || undefined}
           >
             <span className="voice-roster__face">

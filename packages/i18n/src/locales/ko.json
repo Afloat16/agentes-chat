@@ -6339,6 +6339,12 @@
         "calm": "차분하게",
         "natural": "자연스럽게",
         "expressive": "풍부하게"
+      },
+      "pace": "말하는 속도",
+      "paces": {
+        "slower": "느리게",
+        "normal": "보통",
+        "faster": "빠르게"
       }
     },
     "camera": {
@@ -9265,8 +9271,6 @@
     }
   },
   "routines": {
-    "filters": "루틴 필터",
-    "agentFilter": "에이전트",
     "resume": "재개",
     "pause": "일시 중지",
     "edit": "편집",
@@ -9432,15 +9436,12 @@
       "skipped": "실행 안 됨"
     },
     "search": "루틴 검색",
-    "statusLabel": "표시",
     "status": {
       "all": "전체",
       "active": "활성",
       "paused": "일시 중지됨",
       "event": "이벤트 기반"
     },
-    "groupLive": "실행 중",
-    "groupPaused": "일시 중지됨",
     "noResults": "이 필터에 맞는 루틴이 없어요.",
     "emptyTitle": "반복되는 일은 에이전트에게 맡겨 보세요",
     "empty": "루틴은 정한 시간에 알아서 실행되고 원하는 곳에 결과를 전달해요.",
@@ -9467,7 +9468,6 @@
     "pausedToast": "루틴을 일시 중지했어요. 다시 켤 때까지 실행되지 않아요.",
     "resumedToast": "루틴을 재개했어요.",
     "horizon": {
-      "label": "다음 몇 시간",
       "title": "다음 {{count}}시간",
       "lanes_other": "예약된 루틴 {{count}}개",
       "later_other": "그 후 {{count}}개",
@@ -9476,16 +9476,9 @@
       "laneNone": "{{name}}: 다음 몇 시간 동안 일정 없음",
       "agentRoutines_other": "루틴 {{count}}개",
       "andMore": "{{name}} 외 {{count}}개",
-      "pick": "{{name}}의 루틴 보기",
       "restLater_other": "에이전트 {{count}}개는 나중에 실행",
       "restIdle_other": "{{count}}개는 다음 {{hours}}시간 동안 일정 없음",
-      "showAll": "모두 보기",
-      "legend": {
-        "ok": "답함",
-        "silent": "새 소식 없음",
-        "failed": "실패",
-        "next": "실행 예정"
-      }
+      "showAll": "모두 보기"
     },
     "panel": {
       "label": "세부 정보: {{name}}",
@@ -9956,7 +9949,6 @@
     },
     "openInChat": "대화에서 열기",
     "stop": "중지",
-    "stopName": "{{name}} 중지",
     "stoppedToast": "실행을 중지했어요.",
     "usagePause": {
       "line": "한도가 초기화되면 자동으로 이어서 해요. 대화에는 아무것도 게시되지 않아요.",
@@ -11000,54 +10992,47 @@
   },
   "calendar": {
     "title": "캘린더",
+    "timeRange": "{{from}}~{{to}}",
+    "callIn": "#{{channel}}에서 통화",
+    "mark": {
+      "call": "통화",
+      "event": "일정",
+      "reminder": "리마인더",
+      "task": "작업 마감"
+    },
+    "inCall_other": "{{count}}명 통화 중",
+    "whoIsIn_other": "{{names}} 통화 중",
+    "nothing": "예정된 일정이 없습니다.",
+    "half": "캘린더 또는 루틴",
+    "people": "사람",
+    "agents": "에이전트",
+    "joins": "{{name}} 참여",
+    "proposedBy": "{{name}}의 제안",
     "create": "만들기",
-    "dayRoutines": "선택한 날의 루틴",
-    "todayRoutines": "오늘의 루틴",
     "allRoutines": "모든 루틴 보기",
     "seeDayRoutines": "이날의 루틴 {{total}}개 모두 보기",
-    "next30": "향후 30일",
-    "emptyDay": "이날은 일정이 없습니다.",
     "prev": {
-      "day": "이전 날",
       "week": "이전 주",
-      "month": "이전 달",
-      "agenda": "이전 기간"
+      "month": "이전 달"
     },
     "next": {
-      "day": "다음 날",
       "week": "다음 주",
-      "month": "다음 달",
-      "agenda": "다음 기간"
+      "month": "다음 달"
     },
     "today": "오늘",
     "nav": "캘린더 이동",
     "view": "보기",
     "views": {
-      "day": "일",
       "week": "주",
       "month": "월",
       "agenda": "일정 목록"
     },
-    "businessDays": "평일",
-    "showPanel": "패널 표시",
-    "hidePanel": "패널 숨기기",
-    "panel": "캘린더 패널",
-    "filters": "필터",
     "filter": {
       "person": "사람",
-      "agent": "에이전트",
-      "reminder": "리마인더",
-      "deadline": "작업 마감일"
+      "agent": "에이전트"
     },
-    "upcoming": "다가오는 일정",
-    "upcomingEmpty": "다가오는 일정이 없어요.",
-    "owners": "에이전트와 사람",
-    "showOwner": "{{name}} 표시",
-    "viewZone": "캘린더 시간대",
     "miniMonth": "날짜 선택",
     "new": "새 일정",
-    "eventAria": "{{title}}, {{time}}",
-    "allDayAria": "{{title}}, 종일",
     "deadline": "#{{number}} {{title}}",
     "proposal": "일정 제안",
     "proposes": "<0>{{name}}</0>이(가) 시간을 제안해요",
@@ -11066,26 +11051,15 @@
       "accept": "참석",
       "decline": "불참",
       "accepted": "참석",
-      "declined": "불참",
-      "mine": {
-        "needs_action": "이 일정에 초대받았어요.",
-        "accepted": "참석해요.",
-        "declined": "참석하지 않아요."
-      }
+      "declined": "불참"
     },
-    "deadlineDetail": "작업 마감일이에요.",
     "reminderBy": "{{name}} 님이 설정",
-    "reminderPosted": "리마인더 · {{target}}에 게시",
+    "reminderPosted": "{{target}}에 게시",
     "cancelReminder": "리마인더 취소",
     "reminderCancelled": "리마인더를 취소했습니다",
     "openIssue": "작업 열기",
-    "runHint": "{{name}} · {{agent}} · {{time}}",
     "upcomingMeta": "{{day}} · {{time}}",
-    "emptyHint": "예약된 일정이 없어요. 드래그하거나 N을 눌러 만드세요",
-    "agendaEmpty": "앞으로 30일의 일정과 리마인더가 여기에 표시돼요.",
-    "agendaEmptyTitle": "앞으로 30일은 일정이 비어 있어요",
-    "noResults": "이 필터에 해당하는 항목이 없어요.",
-    "more": "+{{count}}개 더",
+    "more": "{{count}}개 더",
     "allDay": "종일",
     "now": "지금",
     "recurring": "반복 일정",
@@ -11105,7 +11079,6 @@
     },
     "form": {
       "title": "제목",
-      "titlePlaceholder": "예: 스프린트 계획",
       "editTitle": "일정 편집",
       "allDay": "종일",
       "startDate": "시작 날짜",
@@ -11123,11 +11096,11 @@
       "addDescription": "설명 추가",
       "participantsSearch": "사람과 에이전트 검색",
       "participantsEmpty": "그 이름을 가진 사람이 없어요.",
+      "callIn": "채널에서 통화",
+      "noCall": "통화 빼기",
       "location": "장소 또는 링크",
       "locationPlaceholder": "회의실, 주소 또는 통화 링크",
       "description": "설명",
-      "cancel": "취소",
-      "create": "일정 만들기",
       "created": "일정을 만들었어요.",
       "save": "저장"
     }
@@ -17260,13 +17233,16 @@
       "personNotHere": "이 대화에 있는 사람만 통화에 참여할 수 있어요. 다른 사람은 함께 있는 채널에서 전화하세요.",
       "personNotMember": "{{personName}}님은 이 채널에 없고, 사람을 추가할 수 있는 건 채널을 만든 사람이나 관리자뿐이에요. 그중 한 명에게 {{personName}}님을 먼저 추가해 달라고 요청하세요.",
       "personSelf": "이미 이 통화에 참여 중이에요.",
+      "personMayNot": "{{name}}님은 이 워크스페이스의 통화에 참여할 수 없어요.",
+      "guestInvite": "다이렉트 대화에 있는 사람만 다른 사람을 부르거나 에이전트를 바꿀 수 있어요.",
       "notIn": "녹화하려면 먼저 통화에 참여하세요.",
       "recording": {
         "forbidden": "내 역할로는 통화를 녹화할 수 없어요. 관리자가 역할에서 허용할 수 있어요.",
         "busy": "지금은 녹화를 시작할 수 없어요. 녹화 중인 통화가 너무 많아요. 몇 분 뒤에 다시 시도하세요.",
         "storageUnsupported": "녹화하려면 직접 업로드를 받는 파일 저장소가 필요해요. 관리자가 설정의 저장 공간에서 바꿀 수 있어요.",
         "storageFull": "이 워크스페이스의 파일에 녹화를 저장할 공간이 없어요. Drive에서 공간을 비우세요.",
-        "off": "여기서는 통화 녹화가 켜져 있지 않아요."
+        "off": "여기서는 통화 녹화가 켜져 있지 않아요.",
+        "guest": "다이렉트 대화에 있는 사람만 이 통화를 녹화할 수 있어요."
       }
     },
     "meeting": {
@@ -26203,6 +26179,10 @@
     "invitePeople": "사람",
     "inviteAgents": "에이전트",
     "inviteJoins": "아직 이 채널에 없음",
+    "inviteGuest": "이 대화에 없는 사람, 통화에만 참여해요",
+    "guestName": "다이렉트 통화",
+    "guestMark": "이 대화에 없는 사람",
+    "guestChat": "이 채팅과 대화록, 녹화는 다이렉트 대화에 남아요.",
     "inviteIn": "이미 통화 중",
     "ringing": "전화 거는 중",
     "inProgress": "통화 중",
@@ -26315,7 +26295,6 @@
       "fixAdmins": "관리자만 해결할 수 있어요.",
       "details": "{{status}}. {{name}}이(가) 답하지 않는 이유"
     },
-    "joiningSoon": "{{name}}이(가) 곧 참여해요",
     "capped": "이번 달 음성 시간을 다 썼어요. {{name}}은(는) 계속 듣고 메모하며 채팅으로 답해요. 음성은 {{date}}에 돌아와요.",
     "micOff": "마이크 꺼짐",
     "cameraOffFor": "{{name}}의 카메라 끄기",
@@ -26346,6 +26325,7 @@
     "ended": {
       "idle": "5분 동안 조용해서 통화가 끝났어요.",
       "ended": "통화가 끝났어요.",
+      "noAnswer": "{{name}}이(가) 받지 않았어요",
       "left": "통화에서 나왔어요.",
       "moved": "다른 기기에서 이 통화에 참여했어요.",
       "removed": "통화에서 내보내졌어요.",
@@ -26383,6 +26363,8 @@
       "failed": "끝내지 못했어요. 잠시 후에 다시 부탁해 주세요.",
       "noAi": "지금은 쓸 수 있는 AI가 없어서 아직 할 수 없어요. 무엇이 필요한지 채팅에 나와 있어요.",
       "inTurn": "먼저 하던 일을 끝낼게요. 이건 바로 다음에 할게요.",
+      "inChat": "답은 채팅에 있어요.",
+      "askInChat": "채팅에 질문을 남겼어요.",
       "wait": {
         "plan": "제 요금제가 한도에 도달했어요. 초기화되는 대로 할게요.",
         "planAt": "제 요금제가 한도에 도달했어요. 초기화되는 {{when}}에 할게요.",

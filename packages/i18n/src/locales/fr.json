@@ -6851,6 +6851,12 @@
         "calm": "Calme",
         "natural": "Naturel",
         "expressive": "Expressif"
+      },
+      "pace": "Rythme de parole",
+      "paces": {
+        "slower": "Plus lent",
+        "normal": "Normal",
+        "faster": "Plus rapide"
       }
     },
     "camera": {
@@ -9969,8 +9975,6 @@
     }
   },
   "routines": {
-    "filters": "Filtrer les routines",
-    "agentFilter": "Agent",
     "resume": "Reprendre",
     "pause": "Mettre en pause",
     "edit": "Modifier",
@@ -10136,15 +10140,12 @@
       "skipped": "ne s'est pas exécutée"
     },
     "search": "Rechercher des routines",
-    "statusLabel": "Afficher",
     "status": {
       "all": "Toutes",
       "active": "Actives",
       "paused": "En pause",
       "event": "Sur événement"
     },
-    "groupLive": "Actives",
-    "groupPaused": "En pause",
     "noResults": "Aucune routine ne correspond à ces filtres.",
     "emptyTitle": "Confiez le travail répétitif à vos agents",
     "empty": "Une routine s'exécute seule à l'heure prévue et livre là où vous le demandez.",
@@ -10171,7 +10172,6 @@
     "pausedToast": "Routine en pause. Elle ne s'exécutera pas tant que vous ne la réactivez pas.",
     "resumedToast": "Routine reprise.",
     "horizon": {
-      "label": "Prochaines heures",
       "title": "Prochaines {{count}} heures",
       "lanes_one": "{{count}} routine programmée",
       "lanes_many": "{{count}} routines programmées",
@@ -10186,20 +10186,13 @@
       "agentRoutines_many": "{{count}} routines",
       "agentRoutines_other": "{{count}} routines",
       "andMore": "{{name}} et {{count}} de plus",
-      "pick": "Voir les routines de {{name}}",
       "restLater_one": "{{count}} autre agent s’exécute plus tard",
       "restLater_many": "{{count}} autres agents s’exécutent plus tard",
       "restLater_other": "{{count}} autres agents s’exécutent plus tard",
       "restIdle_one": "{{count}} sans rien dans les {{hours}} prochaines heures",
       "restIdle_many": "{{count}} sans rien dans les {{hours}} prochaines heures",
       "restIdle_other": "{{count}} sans rien dans les {{hours}} prochaines heures",
-      "showAll": "Tout afficher",
-      "legend": {
-        "ok": "a répondu",
-        "silent": "rien de nouveau",
-        "failed": "a échoué",
-        "next": "va s'exécuter"
-      }
+      "showAll": "Tout afficher"
     },
     "panel": {
       "label": "Détails : {{name}}",
@@ -10682,7 +10675,6 @@
     },
     "openInChat": "Ouvrir dans la conversation",
     "stop": "Arrêter",
-    "stopName": "Arrêter {{name}}",
     "stoppedToast": "Exécution arrêtée.",
     "usagePause": {
       "line": "Elle reprend seule quand la limite se renouvelle. Rien n'est publié dans la conversation.",
@@ -11897,54 +11889,51 @@
   },
   "calendar": {
     "title": "Agenda",
+    "timeRange": "{{from}} à {{to}}",
+    "callIn": "Appel dans #{{channel}}",
+    "mark": {
+      "call": "Appel",
+      "event": "Événement",
+      "reminder": "Rappel",
+      "task": "Tâche à rendre"
+    },
+    "inCall_one": "{{count}} dans l'appel",
+    "inCall_many": "{{count}} dans l'appel",
+    "inCall_other": "{{count}} dans l'appel",
+    "whoIsIn_one": "{{names}} est dans l'appel",
+    "whoIsIn_many": "{{names}} sont dans l'appel",
+    "whoIsIn_other": "{{names}} sont dans l'appel",
+    "nothing": "Rien de prévu.",
+    "half": "Agenda ou routines",
+    "people": "Personnes",
+    "agents": "Agents",
+    "joins": "{{name}} participe",
+    "proposedBy": "Proposé par {{name}}",
     "create": "Créer",
-    "dayRoutines": "Routines du jour",
-    "todayRoutines": "Routines d’aujourd’hui",
     "allRoutines": "Voir toutes les routines",
     "seeDayRoutines": "Voir les {{total}} routines du jour",
-    "next30": "30 prochains jours",
-    "emptyDay": "Rien de prévu ce jour-là.",
     "prev": {
-      "day": "Jour précédent",
       "week": "Semaine précédente",
-      "month": "Mois précédent",
-      "agenda": "Période précédente"
+      "month": "Mois précédent"
     },
     "next": {
-      "day": "Jour suivant",
       "week": "Semaine suivante",
-      "month": "Mois suivant",
-      "agenda": "Période suivante"
+      "month": "Mois suivant"
     },
     "today": "Aujourd'hui",
     "nav": "Se déplacer dans l'agenda",
     "view": "Vue",
     "views": {
-      "day": "Jour",
       "week": "Semaine",
       "month": "Mois",
       "agenda": "Planning"
     },
-    "businessDays": "Jours ouvrés",
-    "showPanel": "Afficher le panneau",
-    "hidePanel": "Masquer le panneau",
-    "panel": "Panneau de l'agenda",
-    "filters": "Filtres",
     "filter": {
       "person": "Personnes",
-      "agent": "Agents",
-      "reminder": "Rappels",
-      "deadline": "Échéances des tâches"
+      "agent": "Agents"
     },
-    "upcoming": "À venir",
-    "upcomingEmpty": "Rien à venir.",
-    "owners": "Agents et personnes",
-    "showOwner": "Afficher {{name}}",
-    "viewZone": "Fuseau horaire de l'agenda",
     "miniMonth": "Choisir un jour",
     "new": "Nouvel événement",
-    "eventAria": "{{title}}, {{time}}",
-    "allDayAria": "{{title}}, toute la journée",
     "deadline": "#{{number}} {{title}}",
     "proposal": "Proposition d'événement",
     "proposes": "<0>{{name}}</0> propose un horaire",
@@ -11963,26 +11952,15 @@
       "accept": "J'y vais",
       "decline": "Je n'y vais pas",
       "accepted": "y va",
-      "declined": "n'y va pas",
-      "mine": {
-        "needs_action": "Vous faites partie des invités de cet événement.",
-        "accepted": "Vous y allez.",
-        "declined": "Vous n'y allez pas."
-      }
+      "declined": "n'y va pas"
     },
-    "deadlineDetail": "La tâche arrive à échéance.",
     "reminderBy": "Créé par {{name}}",
-    "reminderPosted": "Rappel · publié dans {{target}}",
+    "reminderPosted": "Publié dans {{target}}",
     "cancelReminder": "Annuler le rappel",
     "reminderCancelled": "Rappel annulé",
     "openIssue": "Ouvrir la tâche",
-    "runHint": "{{name}} · {{agent}} · {{time}}",
     "upcomingMeta": "{{day}} · {{time}}",
-    "emptyHint": "Rien de prévu. Faites glisser pour créer ou appuyez sur N",
-    "agendaEmpty": "Les événements et rappels des 30 prochains jours apparaissent ici.",
-    "agendaEmptyTitle": "Agenda libre pour les 30 prochains jours",
-    "noResults": "Rien avec ce filtre.",
-    "more": "+{{count}} de plus",
+    "more": "{{count}} de plus",
     "allDay": "Toute la journée",
     "now": "Maintenant",
     "recurring": "Événement récurrent",
@@ -12002,7 +11980,6 @@
     },
     "form": {
       "title": "Titre",
-      "titlePlaceholder": "Ex. Planification du sprint",
       "editTitle": "Modifier l'événement",
       "allDay": "Toute la journée",
       "startDate": "Date de début",
@@ -12020,11 +11997,11 @@
       "addDescription": "Ajouter une description",
       "participantsSearch": "Rechercher des personnes et des agents",
       "participantsEmpty": "Personne de ce nom.",
+      "callIn": "Appel dans un canal",
+      "noCall": "Retirer l'appel",
       "location": "Lieu ou lien",
       "locationPlaceholder": "Salle, adresse ou lien d'appel",
       "description": "Description",
-      "cancel": "Annuler",
-      "create": "Créer l'événement",
       "created": "Événement créé.",
       "save": "Enregistrer"
     }
@@ -18523,13 +18500,16 @@
       "personNotHere": "Seules les personnes de cette conversation rejoignent son appel. Appelez les autres depuis un canal que vous partagez.",
       "personNotMember": "{{personName}} n'est pas dans ce canal, et seuls son créateur ou un admin peuvent y ajouter des personnes. Demandez à l'un d'eux d'ajouter {{personName}} d'abord.",
       "personSelf": "Vous êtes déjà dans cet appel.",
+      "personMayNot": "{{name}} ne peut pas rejoindre les appels de cet espace.",
+      "guestInvite": "Seules les personnes de la conversation directe peuvent en inviter d'autres ou changer ses agents.",
       "notIn": "Rejoins d'abord l'appel pour l'enregistrer.",
       "recording": {
         "forbidden": "Ton rôle ne peut pas enregistrer les appels. Un admin peut l'autoriser dans Rôles.",
         "busy": "L'enregistrement ne peut pas démarrer pour l'instant : trop d'appels sont en cours d'enregistrement. Réessaie dans quelques minutes.",
         "storageUnsupported": "L'enregistrement a besoin d'un stockage de fichiers qui accepte les envois directs. Un admin peut le changer dans Paramètres, Stockage.",
         "storageFull": "Il n'y a plus de place dans les fichiers de ce workspace pour un enregistrement. Libère de l'espace dans le Drive.",
-        "off": "L'enregistrement des appels n'est pas activé ici."
+        "off": "L'enregistrement des appels n'est pas activé ici.",
+        "guest": "Seules les personnes de la conversation directe peuvent enregistrer cet appel."
       }
     },
     "meeting": {
@@ -27855,6 +27835,10 @@
     "invitePeople": "Personnes",
     "inviteAgents": "Agents",
     "inviteJoins": "Pas encore dans ce canal",
+    "inviteGuest": "Hors de cette conversation, rejoint seulement l'appel",
+    "guestName": "Appel direct",
+    "guestMark": "Hors de cette conversation",
+    "guestChat": "Ce chat, la transcription et l'enregistrement restent dans la conversation directe.",
     "inviteIn": "Déjà dans l'appel",
     "ringing": "Ça sonne",
     "inProgress": "Appel en cours",
@@ -27971,7 +27955,6 @@
       "fixAdmins": "Seul un admin peut régler ça.",
       "details": "{{status}}. Pourquoi {{name}} ne répond pas"
     },
-    "joiningSoon": "{{name}} arrive dans un instant",
     "capped": "Le temps de voix de ce mois est épuisé. {{name}} continue d'écouter, prend des notes et répond dans le chat. La voix revient le {{date}}.",
     "micOff": "Micro coupé",
     "cameraOffFor": "Couper la caméra de {{name}}",
@@ -28002,6 +27985,7 @@
     "ended": {
       "idle": "L'appel s'est terminé après 5 minutes de silence.",
       "ended": "L'appel est terminé.",
+      "noAnswer": "{{name}} n'a pas décroché",
       "left": "Vous avez quitté l'appel.",
       "moved": "Vous avez rejoint cet appel sur un autre appareil.",
       "removed": "Vous ne faites plus partie de l'appel.",
@@ -28039,6 +28023,8 @@
       "failed": "Je n'ai pas pu terminer. Redemande-moi dans un instant.",
       "noAi": "Je n'ai pas d'IA pour travailler en ce moment, je ne peux donc pas encore le faire. Le chat indique ce qui manque.",
       "inTurn": "Je termine d'abord autre chose. Je fais ça juste après.",
+      "inChat": "La réponse est dans le chat.",
+      "askInChat": "J'ai laissé une question dans le chat.",
       "wait": {
         "plan": "Mon abonnement a atteint sa limite. Je le ferai dès qu'elle se réinitialisera.",
         "planAt": "Mon abonnement a atteint sa limite. Je le ferai {{when}}, quand elle se réinitialisera.",

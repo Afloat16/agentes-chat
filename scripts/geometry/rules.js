@@ -354,7 +354,7 @@
    * column, Google's, its words from its start and the room after them the column's.
    */
   const PILLS =
-    ".ac-btn:not(.ac-btn--icon,.ac-btn--glyph,.ac-btn--loading),.ac-token,.ac-chip,.ac-countchip,[class*='pill'],[class*='chip']:not(.cal-chip,.ac-menu),[class*='__tag'],[class*='-tag']";
+    ".ac-btn:not(.ac-btn--icon,.ac-btn--glyph,.ac-btn--loading),.ac-token,.ac-chip,.ac-countchip,[class*='pill'],[class*='chip']:not(.ac-menu),[class*='__tag'],[class*='-tag']";
   /**
    * A card: a row with a surface of its own that starts with an icon and ends with what can be done about it (a button,
    * a link) or another icon. Pills are the `pad` rule's.
@@ -868,6 +868,10 @@
         // screen can't measure): an action there is cut, not on the card's edge.
         const cut = el.closest("[data-capped] > *");
         if (cut && row.box.contains(cut) && a.bottom > cut.getBoundingClientRect().bottom) continue;
+        // Past the end of a list that scrolls inside the box: out of sight, not on the box's edge.
+        let list = el.parentElement;
+        while (list !== row.box && !/auto|scroll/.test(style(list).overflowY)) list = list.parentElement;
+        if (list !== row.box && a.bottom > list.getBoundingClientRect().bottom) continue;
         const b = row.box.getBoundingClientRect();
         const s = style(row.box);
         const inset = {
@@ -1137,9 +1141,12 @@
         blocks.set(block, b);
       }
       for (const [el, { tops, text }] of blocks) {
-        if (!seen(el) || el.closest("svg,pre,code,table")) continue;
+        // A week's day is as narrow as the days beside it leave: a name fills it down its event's length.
+        if (!seen(el) || el.closest("svg,pre,code,table,.cal-week__ev")) continue;
         const s = style(el);
         if (s.whiteSpace.startsWith("pre") || s.whiteSpace === "break-spaces") continue;
+        // Cut after its first or second line: the rest lays out, unseen.
+        if (Number(s.webkitLineClamp) < 3) continue;
         // Lines by their tops: words of another size on the same line sit a few pixels off.
         const step = parseFloat(s.fontSize) * 0.6;
         let lines = 0;
@@ -2184,7 +2191,7 @@
      */
     pagetop(out) {
       const roots = [
-        ...document.querySelectorAll(".shell__main > .page:not(.agp),.settings,.wiki__center,.cal-page__header"),
+        ...document.querySelectorAll(".shell__main > .page:not(.agp),.settings,.wiki__center,.cal-bar"),
       ].map((root) => [root, ["Top", "Left"]]);
       for (const body of document.querySelectorAll(".settings__body")) {
         const nav = body.parentElement?.querySelector(":scope > .settings__nav");
@@ -3314,25 +3321,26 @@
       }
     },
     /**
-     * A day's column of the calendar: no item covers another. A reminder and a meeting that meet sit side by side
-     * (`layoutDay`). A meeting reaches down its slot (its
-     * `min-height`): what a wrapped title draws past it, the page measures and lays out again (`TimeGrid`'s heights),
-     * which a captured screen never ran, so only the slots are held here.
+     * A day's column of the calendar: one that starts while another is on lies over it, stepped in (`layoutDay`), and
+     * never over the first line of its name.
      */
     calstack(out) {
-      const slot = (el) => {
-        const r = el.getBoundingClientRect();
-        const planned = parseFloat(el.style.minHeight);
-        return { left: r.left, right: r.right, top: r.top, bottom: planned > 0 ? r.top + planned : r.bottom };
-      };
       for (const col of document.body.querySelectorAll(".cal-week__col")) {
-        const items = [...col.querySelectorAll(":scope > .cal-chip--block, :scope > .cal-week__moment")].filter(seen);
-        for (const [i, a] of items.entries()) {
-          const ra = slot(a);
-          for (const b of items.slice(i + 1)) {
-            const rb = slot(b);
-            const across = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
-            const down = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+        const items = [...col.querySelectorAll(":scope > :is(.cal-week__ev, .cal-week__more)")].filter(seen);
+        for (const a of items) {
+          const name = a.querySelector(".cal-ev__name") ?? a;
+          const lines = document.createRange();
+          lines.selectNodeContents(name);
+          const line = lines.getClientRects()[0];
+          if (!line) continue;
+          for (const b of items) {
+            const [over, under] = [b, a].map((el) => Number(el.classList.contains("is-over")));
+            const after = Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+            if (a === b || over < under || (over === under && !after)) continue;
+            const r = b.getBoundingClientRect();
+            // A cut name lays out past its own block, where nobody sees it.
+            const across = Math.min(line.right, r.right, a.getBoundingClientRect().right) - Math.max(line.left, r.left);
+            const down = Math.min(line.bottom, r.bottom) - Math.max(line.top, r.top);
             if (across > 1 && down > 1)
               out.push({ rule: "calstack", node: b, el: sig(b), box: sig(a), px: +Math.min(across, down).toFixed(1) });
           }

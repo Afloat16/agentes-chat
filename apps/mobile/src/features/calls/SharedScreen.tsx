@@ -97,7 +97,7 @@ export function SharedScreen({
         <View style={styles.sharing}>
           <LineIcon variant="caption" name={tile.controlledBy ? "person" : "laptop"} size={16} color={colors.muted} />
           <Text variant="caption" tone="muted" style={styles.words}>
-            {chipText(t, { ...tile, chip: "sharing" }, name, viewer, (id) => dir.nameOf({ type: "person", id }))}
+            {chipText(t, { ...tile, chip: "sharing" }, viewer, (id) => dir.nameOf({ type: "person", id }))}
           </Text>
         </View>
       </View>

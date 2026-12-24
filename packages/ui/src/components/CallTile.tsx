@@ -1,4 +1,12 @@
-import type { ComponentPropsWithRef, CSSProperties, HTMLAttributes, ReactNode } from "react";
+import {
+  type ComponentPropsWithRef,
+  type CSSProperties,
+  type HTMLAttributes,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { workAuraColors } from "../agent/aura";
 import type { AgentColorName } from "../agent/engine.js";
 import { cx } from "../cx";
@@ -9,10 +17,14 @@ import { PixelSpinner } from "./PixelSpinner";
 import { Skeleton } from "./Skeleton";
 
 /**
- * What an agent in a call is doing, for its chip and its aura: people get none. `working`: a longer job it took on
- * from the call is running.
+ * What an agent in a call is doing, for its chip and its aura: people in it get none. `working`: a longer job it took
+ * on from the call is running. `ringing`: a person or an agent the call rings, not in it yet: rings go out from the
+ * face. `connecting`: one that placed the call, on its way in.
  */
-export type CallTileState = "listening" | "thinking" | "working" | "speaking" | "joining";
+export type CallTileState = "listening" | "thinking" | "working" | "speaking" | "ringing" | "connecting";
+
+/** After the ringing the face stays this long under the camera fading in over it (`ac-call-camera-in`). */
+const ARRIVE_MS = 300;
 
 export interface CallTileProps extends HTMLAttributes<HTMLDivElement> {
   /** The name at the tile's foot (the app adds "(you)" to its own). */
@@ -32,9 +44,9 @@ export interface CallTileProps extends HTMLAttributes<HTMLDivElement> {
    * screen, whose own foot they would cover.
    */
   foot?: "over" | "under";
-  /** An agent's state, for its chip's mark and the joining look (the face waits, dimmed). */
+  /** An agent's state, for its chip's mark and the ringing look. */
   state?: CallTileState;
-  /** The chip's words ("Ada will join in a moment"). */
+  /** The chip's words ("Thinking", "Ringing"). */
   chip?: string;
   /** Why an agent can't answer now (`CallTileNotice`), in the chip's place. */
   notice?: ReactNode;
@@ -142,6 +154,19 @@ export function CallTile({
   ...rest
 }: CallTileProps) {
   const atWork = state === "thinking" || state === "working";
+  const ringing = state === "ringing";
+  const [rang, setRang] = useState(ringing);
+  if (ringing && !rang) setRang(true);
+  const arriving = rang && !ringing;
+  // The sky it rang on stays too, or the camera would fade in from a bare tile.
+  const rangOn = useRef<ReactNode>(null);
+  if (ringing) rangOn.current = backdrop;
+  const behind = backdrop ?? (arriving ? rangOn.current : null);
+  useEffect(() => {
+    if (!arriving) return;
+    const timer = setTimeout(() => setRang(false), ARRIVE_MS);
+    return () => clearTimeout(timer);
+  }, [arriving]);
   const ring = {
     "--call-ring-l": workAuraColors(color).glow,
     "--call-ring-d": workAuraColors(color, true).mid,
@@ -158,16 +183,19 @@ export function CallTile({
       data-foot={foot === "under" ? foot : undefined}
       data-foot-action={footAction ? "" : undefined}
       data-dropped={dropped ? "" : undefined}
+      data-arriving={arriving ? "" : undefined}
       style={{ ...ring, ...style }}
       {...rest}
     >
-      {backdrop && <div className="ac-call-tile__backdrop">{backdrop}</div>}
+      {behind && <div className="ac-call-tile__backdrop">{behind}</div>}
       {video && (
         <div className="ac-call-tile__video" data-hidden={videoHidden ? "" : undefined}>
           {video}
         </div>
       )}
-      {(!video || videoHidden) && <div className="ac-call-tile__face">{face}</div>}
+      {(!video || videoHidden || arriving) && (
+        <div className={cx("ac-call-tile__face", ringing && "ac-ring-out")}>{face}</div>
+      )}
       {pick && (
         <button
           type="button"

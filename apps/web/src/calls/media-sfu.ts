@@ -633,7 +633,7 @@ export async function connectSfu(join: CallJoinSfu, options: CallMediaOptions): 
     else for (const v of views.get(key) ?? []) v.show();
   });
   s.onStatus((status) => {
-    if (status === "ended" || status === "moved") {
+    if (status === "ended" || status === "moved" || status === "removed") {
       if (leaving) return;
       cleanup();
     }

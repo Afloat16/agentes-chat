@@ -375,13 +375,9 @@ export {
   PlanStrip,
   type PlanStripCell,
   planCellPixel,
-  type RunBar,
-  RunKey,
-  RunLane,
   RunMark,
   type RunPixel,
   type RunPixelStatus,
-  RunStrip,
   SkyStrip,
   STRIP_CELL,
 } from "./components/RunPixels";

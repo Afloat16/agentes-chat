@@ -7,7 +7,7 @@ import { cameraSceneMeta } from "@agenteschat/ui/camera/catalog";
 import { createLogger } from "../src/logger";
 import { OPERATOR_API_PREFIX, operatorFetch } from "../src/operator/app";
 import { VOICE_PREFIX } from "../src/voice-bridge/app";
-import { type Browser, browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
+import { type Browser, browser, createTestServer, joinByInvitation, seedOrg, signUp, type TestServer } from "./harness";
 
 /** The voice service's way back in (ADR 0298): its own token, its events, spoken answers and work handed over. */
 
@@ -608,4 +608,26 @@ test("the OpenAPI document is the committed contract", async () => {
   const body = await doc.json();
   if (process.env.UPDATE_VOICE_OPENAPI === "1") await Bun.write(file, `${JSON.stringify(body, null, 2)}\n`);
   expect(body).toEqual(await file.json());
+});
+
+test("a pace asked for aloud is kept for every call only when who asked may change the agent", async () => {
+  const bia = await joinByInvitation(t, owner, org.orgId, "bia@example.com");
+  const idOf = async (b: Browser) =>
+    ((await (await b("/api/auth/get-session")).json()) as { user: { id: string } }).user.id;
+  const ask = (speaker: string, json: object) =>
+    call(`${VOICE_PREFIX}/control`, VOICE, { json: { callId, agentId: org.agentId, speaker, ...json } });
+  const saved = async () =>
+    (await t.db.select().from(schema.agents).where(eq(schema.agents.id, org.agentId)))[0]?.callPace;
+  const me = `u:${await idOf(owner)}`;
+  const said = voice.nows.length;
+  const kept = await ask(me, { action: "pace", pace: "slower" });
+  expect([kept.status, await kept.json()]).toEqual([200, { kept: true }]);
+  expect(await saved()).toBe("slower");
+  // The call it was asked in has it already: an echo there could undo a newer one.
+  expect(voice.nows.slice(said)).toEqual([]);
+  const not = await ask(`u:${await idOf(bia)}`, { action: "pace", pace: "faster" });
+  expect([not.status, await not.json()]).toEqual([200, { kept: false }]);
+  expect(await saved()).toBe("slower");
+  expect((await ask(me, { action: "pace" })).status).toBe(400);
+  expect((await ask(me, { action: "pace", pace: "hurried" })).status).toBe(400);
 });

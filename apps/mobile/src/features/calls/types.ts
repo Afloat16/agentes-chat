@@ -23,6 +23,8 @@ export interface CallParticipant extends CallMedia {
   id: string;
   state: ParticipantState;
   voice: VoiceState | null;
+  /** When they were first in the call; null while they weren't yet. Absent from an older server. */
+  joinedAt?: string | null;
   /** Agents only: its office group (shared offices on camera); null or absent keeps its own room. */
   office?: string | null;
   /**
@@ -34,6 +36,8 @@ export interface CallParticipant extends CallMedia {
   controlledBy?: string | null;
   /** Agents only: why its AI can't answer now (null: it can). Absent from an older server. */
   ai?: CallAgentAi | null;
+  /** People only: brought into this direct call without being in its conversation, for everyone in the call to see. */
+  guest?: true;
 }
 
 export interface CallView {
@@ -42,6 +46,8 @@ export interface CallView {
   kind: CallKind;
   state: "live" | "ended";
   startedAt: string;
+  /** Who placed it; null: nobody does. Absent from an older server. */
+  startedBy?: { kind: "person" | "agent"; id: string } | null;
   endedAt: string | null;
   endReason: string | null;
   participants: CallParticipant[];
@@ -51,6 +57,8 @@ export interface CallView {
   recording?: { id: string; startedAt: string | null; state: "starting" | "recording" } | null;
   /** The call is this outside meeting, which people only watch; null, or absent from an older server: none. */
   meetingId?: string | null;
+  /** I am a guest in it: in this call while it is live, and never in its direct conversation, which I can't open. */
+  guest?: true;
 }
 
 export interface CallWork {
