@@ -46,7 +46,7 @@ export async function showRecordingView(): Promise<never> {
       </StrictMode>,
     );
   };
-  // Someone the directory doesn't know joined: their name and face, once per wave of newcomers.
+  // Someone the directory doesn't know rings or joined: their name and face, once per wave of newcomers.
   function again() {
     if (asking) return;
     asking = true;
