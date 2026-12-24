@@ -77,6 +77,7 @@ import { getOrgSettings, updateChannel, updateOrgSettings } from "./management";
 import { AVAILABILITIES, type Availability, setMyStatus } from "./member-status";
 import { getMessage, insertMessage, messageView } from "./messages";
 import { NOTICE_CATEGORIES, type NoticeCategory, noticePrefsView, setNoticePref } from "./notice-prefs";
+import { notifyCardWaits } from "./notification-producers";
 import { notify, resolveNotifications } from "./notifications";
 import {
   announceMembers,
@@ -2795,6 +2796,19 @@ export async function offerWorkspaceAction(
     decidedAt: null,
   };
   const message = await postActionCard(deps, ctx, at, card, extra);
+  await notifyCardWaits(
+    { db: ctx.db, pubsub: deps.pubsub },
+    {
+      orgId: ctx.orgId,
+      messageId: message,
+      ...at,
+      agentId: ctx.agentId,
+      forUserId: person,
+      groupKey: `${ASK_GROUP}${message}`,
+      why,
+      of: { action: a.id },
+    },
+  ).catch(() => {});
   return {
     content: `Posted a card to ${a.id} (${describe(resolved.words)}). ${
       may
@@ -3050,6 +3064,8 @@ export async function askWorkspaceAction(deps: ActionDeps, userId: string, orgId
     )
     .returning({ id: messages.id });
   if (!row) throw new ConflictError("It was already sent", "action_card.asked");
+  // It waits on whoever may now, no longer on who sent it.
+  await resolveNotifications(deps, orgId, { groupKey: `${ASK_GROUP}${messageId}`, userIds: [userId] }).catch(() => 0);
   // A card that must be read says all of it in the inbox too (every address and role), in no language's own words.
   // By key: the stored card keeps no order, and this puts an invite's addresses before its roles.
   const all = a.mustBeRead

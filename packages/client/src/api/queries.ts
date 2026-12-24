@@ -289,6 +289,7 @@ import type {
   ThreadPatch,
   ToolDecision,
   UnreadEvent,
+  UnreadTask,
   UsageOverviewPeriod,
   WaitingList,
   WebhookProvider,
@@ -10036,7 +10037,8 @@ export function useMarkThreadRead(orgId: string) {
 }
 
 /**
- * "Marcar tudo como lido" on Threads: every row's unread and the Threads mark clear at once, then everything that
+ * "Marcar tudo como lido" on Threads: every row's unread, the Threads mark and the Tasks one clear at once, then
+ * everything that
  * counts a thread's replies reads again. A failure says why (the app's error toast) and the reads bring the counts back.
  */
 export function useMarkAllThreadsRead(orgId: string) {
@@ -10047,6 +10049,7 @@ export function useMarkAllThreadsRead(orgId: string) {
     onMutate: () => {
       // Reading every thread answers nothing that waits on me: only the dot goes.
       qc.setQueryData<UnreadThreads>(keys.unreadThreads(orgId), (n) => (n === undefined ? n : { ...n, count: 0 }));
+      qc.setQueryData<UnreadTask[]>(keys.unreadTasks(orgId), (list) => (list ? [] : list));
       qc.setQueriesData<InfiniteData<ThreadPage>>({ queryKey: [...keys.threads(orgId), "list"] }, (data) =>
         data
           ? { ...data, pages: data.pages.map((p) => ({ ...p, threads: p.threads.map((t) => ({ ...t, unread: 0 })) })) }

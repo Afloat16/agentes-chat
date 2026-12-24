@@ -3,6 +3,7 @@ import {
   useChannels,
   useMarkAllThreadsRead,
   useMissionList,
+  useTasksUnread,
   useThreadList,
   useUnreadThreads,
 } from "@agenteschat/client";
@@ -115,7 +116,8 @@ export function ThreadsPage({ initialTab, initialChannel }: { initialTab?: Threa
   const threads = useMemo(() => list.data?.pages.flatMap((p) => p.threads) ?? [], [list.data]);
   const controls = useThreadControls();
   const toast = useToast();
-  const unread = useUnreadThreads(org.id).data?.count ?? 0;
+  // The button reads the tasks' conversations too, so it stays while one has something unread.
+  const unread = (useUnreadThreads(org.id).data?.count ?? 0) + useTasksUnread(org.id).unread;
   const markAllRead = useMarkAllThreadsRead(org.id);
   const selected = threads.filter((x) => picked.has(x.id));
   const filtered = Boolean(channel.length || agent.length || needsYou || mine || query);

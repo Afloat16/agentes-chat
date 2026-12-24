@@ -847,7 +847,7 @@ async function settle(
   by?: string,
 ) {
   const { message, card } = found;
-  await resolveNotifications(deps, message.orgId, { groupKey: askGroup(message.id) }).catch(() => 0);
+  await resolveNotifications(deps, message.orgId, { groupKey: agentProposalGroup(message.id) }).catch(() => 0);
   await publishChannelEvent(deps.pubsub, {
     type: "agent.proposal.updated",
     channelId: message.channelId,
@@ -1371,7 +1371,7 @@ export async function supersedeOlderProposals(deps: AgentProposalDeps, newer: Me
   for (const m of older) {
     const card = agentProposalOf(m.meta);
     if (!card || !(await setCard(deps.db, m, { ...card, state: "superseded" }, "pending"))) continue;
-    await resolveNotifications(deps, m.orgId, { groupKey: askGroup(m.id) });
+    await resolveNotifications(deps, m.orgId, { groupKey: agentProposalGroup(m.id) });
     await publishChannelEvent(deps.pubsub, {
       type: "agent.proposal.updated",
       channelId: m.channelId,
@@ -1386,7 +1386,7 @@ export async function supersedeOlderProposals(deps: AgentProposalDeps, newer: Me
 }
 
 const ASK_GROUP = "change_request:agent:";
-const askGroup = (messageId: string) => `${ASK_GROUP}${messageId}`;
+export const agentProposalGroup = (messageId: string) => `${ASK_GROUP}${messageId}`;
 
 /**
  * Closes the inbox entries of sent cards that ran out or are gone (expiry is read, never stored), so no admin is left
@@ -1445,6 +1445,10 @@ export async function askAgentProposal(deps: AgentProposalDeps, userId: string, 
     )
     .returning({ id: messages.id });
   if (!row) throw new ConflictError("It was already sent", "agent_proposal.asked");
+  // It waits on whoever may now, no longer on who sent it.
+  await resolveNotifications(deps, orgId, { groupKey: agentProposalGroup(message.id), userIds: [userId] }).catch(
+    () => 0,
+  );
   const deciders = await deps.db
     .select({ userId: organizationMembers.userId })
     .from(organizationMembers)
@@ -1453,7 +1457,7 @@ export async function askAgentProposal(deps: AgentProposalDeps, userId: string, 
     orgId,
     userIds: deciders.map((d) => d.userId),
     kind: "change_request",
-    groupKey: askGroup(message.id),
+    groupKey: agentProposalGroup(message.id),
     waiting: true,
     actor: { type: "user", id: userId },
     source: { messageId: message.id, agentId: found.proposedBy, label: card.params.draft.name },

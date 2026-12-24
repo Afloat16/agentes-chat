@@ -458,11 +458,17 @@ function IssueDescription({ issue: i, hasFiles, onSaved }: { issue: Issue; hasFi
   const sent = useSent<string>(i.description);
   const description = sent.pending ?? i.description;
   const limit = useTextLimit(FIELD_LIMITS.issueDescription);
-  const send = (next: string) => {
+  const send = (next: string, failed?: () => void) => {
     sent.send(next);
     action.mutate(
       { type: "update", id: i.id, patch: { description: next } },
-      { onSuccess: onSaved, onError: sent.clear },
+      {
+        onSuccess: onSaved,
+        onError: () => {
+          sent.clear();
+          failed?.();
+        },
+      },
     );
   };
   const save = () => {
@@ -475,7 +481,8 @@ function IssueDescription({ issue: i, hasFiles, onSaved }: { issue: Issue; hasFi
     }
     const next = text.trim();
     setDraft(null);
-    if (next !== description.trim()) send(next);
+    // Not saved: the box comes back with what was typed.
+    if (next !== description.trim()) send(next, () => setDraft((now) => now ?? next));
   };
   if (draft !== null)
     return (
