@@ -5,6 +5,7 @@ import {
   isOpenHandoff,
   keys,
   machineProfiles,
+  opensComputer,
   useAgentsBrowserHandoffs,
   useAllAgents,
   useAllowMachineTool,
@@ -376,7 +377,7 @@ function MachinePage({ machineId }: { machineId: string }) {
                 sub={`@${a.handle}`}
                 // View screen: the agent's computer, full screen, for whoever may watch it (its screen's state answers
                 // them; anyone else gets a refusal), as on the agent's page.
-                {...(desktops[i]?.isSuccess
+                {...(desktops[i] && opensComputer(desktops[i])
                   ? {
                       action: {
                         label: t("mobile.settings.machine.seeScreen"),
@@ -388,7 +389,7 @@ function MachinePage({ machineId }: { machineId: string }) {
                 onPress={() => router.push(`/agent/${a.id}`)}
               />
             ))}
-            {sharedOf && sharedDesktop.isSuccess ? (
+            {sharedOf && opensComputer(sharedDesktop) ? (
               <GroupedRow
                 leading={<AgentFace agentId={sharedOf.id} size={rowFace(30)} live={false} />}
                 label={t("rightHand.sharedName", { name: sharedOf.name })}

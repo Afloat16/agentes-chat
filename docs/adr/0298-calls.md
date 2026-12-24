@@ -278,9 +278,24 @@ anew whenever the work stops, goes on or ends (`pausedWork`), so a line told lat
 nobody is waited on. The first line of `/reply` says whether the agent's screen can show now
 (`screen`), since a person may have allowed it after the agent joined. An older service ignores both.
 
+**Who sees an agent's shared screen.** Everyone in the call, a guest too. With no right to that computer, a person
+watches its desktop exactly while they are `in` a live call where the agent is `in` with `screen_on` (`watchesInCall`,
+asked by `streamAccess` and the desktop's status, so older apps get it as they are). Watch only: control, the terminal,
+the files, the pictures and the browser's own view stay refused, and the status says `viaCall`, so the apps offer no way
+into the computer. The server closes the open stream within about two seconds of any of it ending
+(`STREAM_LIMITS.callRecheckMs`), and the tile goes back to the face. While the agent has work under way in a confidential
+thread on that screen, they see the face; work of other conversations hides nothing. Of the right hand they see only the
+place its work in that conversation is on: a guest of someone's own conversation with it sees neither. The recording
+sees what the call's people see, its stricter rules below unchanged. An outside meeting's call gives nobody anything,
+and the screen shown to one still needs the right of the person who allowed it. A desktop takes 50 viewers at once
+(`STREAM_LIMITS.viewersPerDesktop`, 12 on a computer not updated since). Past that, someone who watches only through the
+call gives their place to the recording and to whoever has a right to that computer, and their tile tries again by itself.
+Who has the agent's browser but not its whole computer keeps it: their status stays `browser_only`, with `available`
+for the tile.
+
 **Taking control in a call.** A person in the call who may control an agent's desktop (ADR 0058 §4, unchanged) takes it
-with `callId` (`POST …/desktop/takeover`); `browser_handoffs.call_id` keeps it. Meanwhile the people in that call who may
-already watch that desktop go on watching, and so does the call's recording (`seesControl`); everyone else's view closes
+with `callId` (`POST …/desktop/takeover`); `browser_handoffs.call_id` keeps it. Meanwhile the people in that call who watch
+that desktop go on watching, and so does the call's recording (`seesControl`); everyone else's view closes
 with 4409, as for a control taken outside a call, which stays private to the person even inside one. A person's own seat
 of the right hand is never shared. Help the agent asked for in its browser, on that same window, is given from here too,
 shared. The agent's tools wait as for any control, which the call is told in no line; its talker's notes and the other

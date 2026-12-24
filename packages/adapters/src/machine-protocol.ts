@@ -2380,7 +2380,8 @@ export const STREAM_LIMITS = {
   /** A viewer's frame, and how many bytes a second a viewer may send. */
   clientFrameMax: 1 << 20,
   clientBytesPerSecond: 512 << 10,
-  viewersPerDesktop: 12,
+  /** An agent's screen shared in a call is watched by everyone there. */
+  viewersPerDesktop: 50,
   viewersPerPhone: 4,
   /** A controlling person's moves go to the others at most this often, and so do their clicks. */
   personPointerMs: 50,
@@ -2402,6 +2403,8 @@ export const STREAM_LIMITS = {
   opensPerMinute: 30,
   /** The server checks this often that whoever has an open stream may still have it. */
   accessRecheckMs: 30_000,
+  /** The same for a desktop someone watches only while it is shared in a call: it closes this soon after that ends. */
+  callRecheckMs: 2_000,
   /** A terminal's size, inclusive. */
   cols: [20, 400],
   rows: [5, 200],

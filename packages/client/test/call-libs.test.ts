@@ -421,6 +421,41 @@ test("an agent's computer changes hands in a call: whether this person sees it i
   ]);
 });
 
+test("an agent shares its screen in a call, or no longer, or I come in or go meanwhile: whether I see it is asked again", async () => {
+  const { QueryClient } = await import("@tanstack/react-query");
+  const { keys } = await import("../src");
+  const qc = new QueryClient();
+  const call = (screenOn: boolean, ...people: string[]) => ({
+    id: "c1",
+    channelId: "ch",
+    state: "live",
+    participants: [
+      { kind: "agent", id: "a1", state: "in", screenOn },
+      ...people.map((id) => ({ kind: "person", id, state: "in" })),
+    ],
+  });
+  qc.setQueryData(keys.me, { user: { id: "ana" } });
+  qc.setQueryData(callKeys.live("o"), [call(false, "ana")]);
+  const both = [keys.agentDesktop("o", "a1"), keys.agentDesktop("o", "a1:shared")];
+  const askedAgain = (next: ReturnType<typeof call>) => {
+    for (const key of both) qc.setQueryData(key, {});
+    applyCallEvent(qc, "o", { type: "call.updated", call: next } as never);
+    return both.map((key) => qc.getQueryState(key)?.isInvalidated);
+  };
+  const [again, not] = [
+    [true, true],
+    [false, false],
+  ];
+  expect(askedAgain(call(false, "ana", "rui"))).toEqual(not);
+  expect(askedAgain(call(true, "ana", "rui"))).toEqual(again);
+  // Others coming and going change nothing of mine.
+  expect(askedAgain(call(true, "rui", "ana", "eva"))).toEqual(not);
+  expect(askedAgain(call(true, "ana"))).toEqual(not);
+  expect(askedAgain(call(true, "rui"))).toEqual(again);
+  expect(askedAgain(call(true, "rui", "ana"))).toEqual(again);
+  expect(askedAgain(call(false, "ana"))).toEqual(again);
+});
+
 test("the pointer of the person in control: only for that call and computer, and only a point on it", () => {
   const event = { type: "call.desktop.pointer", callId: "c1", agentId: "a1", userId: "ana", x: 0.2, y: 1, act: "move" };
   expect(callPointerOf(event, "c1", "a1")).toEqual({ userId: "ana", x: 0.2, y: 1, act: "move" });

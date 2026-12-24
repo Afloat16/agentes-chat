@@ -1,6 +1,7 @@
 import type { Widget, WidgetKind, WidgetStatus, WidgetWait } from "@agenteschat/client";
 import {
   customWidgetWords,
+  opensComputer,
   useDesktopStatus,
   useWidgetLacksAi,
   widgetCardStatus,
@@ -315,7 +316,7 @@ function WaitFix({ agentId, wait }: { agentId: string; wait: WidgetWait }) {
   // Its owner: the person, or whoever holds the role that answers for it (ADR 0085, addendum of 2026-11-21).
   const owner = !!agent && ownsAgentAs(agent, me.user.id, dir.rolesOf(me.user.id));
   const fix = widgetWaitFix(wait, { admin: managesAgent(agent), owner });
-  const watches = useDesktopStatus(org.id, agentId, { enabled: fix === "openComputer" }).isSuccess;
+  const watches = opensComputer(useDesktopStatus(org.id, agentId, { enabled: fix === "openComputer" }));
   const stop = (e: MouseEvent) => e.stopPropagation();
   if (fix === "openComputer")
     return watches ? (

@@ -43,14 +43,6 @@ import { newerSetup } from "../lib/computer";
 import { CONSULT_CONVERSATION_POLL_MS, CONSULT_GROUP_POLL_MS } from "../lib/consult-group";
 import { forPeople } from "../lib/consultations";
 import {
-  PHONE_LOOK_MS,
-  WIFI_IPHONES_POLL_MS,
-  WIFI_PAIR_POLL_MS,
-  wifiPairLive,
-  XCODE_FIX_POLL_MS,
-  xcodeFixLive,
-} from "../lib/devices";
-import {
   answerWithin,
   isGone,
   noAnswer,
@@ -122,8 +114,6 @@ import type {
   AgentAction,
   AgentAudience,
   AgentComputer,
-  AgentDatabase,
-  AgentDatabaseInput,
   AgentDetail,
   AgentGroup,
   AgentGroupPatch,
@@ -139,7 +129,6 @@ import type {
   AgentStyle,
   AiStatus,
   ApiRule,
-  AppConsentDecision,
   AppNotification,
   Approval,
   ApprovalCoverInput,
@@ -172,8 +161,6 @@ import type {
   ComputerSetup,
   Connection,
   CustomServer,
-  DatabaseActionName,
-  DatabaseConnectionInput,
   DeletionProofInput,
   DirectMessage,
   DmRead,
@@ -190,7 +177,6 @@ import type {
   GifCategory,
   GifKey,
   InstallableCli,
-  IntegrationAppInput,
   Invitation,
   InvitationWithStatus,
   InviteBatch,
@@ -237,7 +223,6 @@ import type {
   OrgSummary,
   PendingReturn,
   Person,
-  PersonalTokenInput,
   PersonLimits,
   ProblemReportPreviewInput,
   ProblemReportSendInput,
@@ -294,7 +279,6 @@ import type {
   WaitingList,
   WebhookProvider,
   WebhookSetup,
-  WifiPairing,
   WikiBulkFailed,
   WikiBulkTarget,
   WikiPage,
@@ -10759,337 +10743,4 @@ export function useLinkPreview(orgId: string | null | undefined, url: string, me
     meta: { quiet: true },
   });
   return data?.preview ?? null;
-}
-
-// ── Databases (ADR 0039) ────────────────────────────────────────────────────
-
-/** The organization's databases (no passwords), with the agents that read each. */
-export const useDatabases = (orgId: string, enabled = true) => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.databaseList(orgId),
-    queryFn: () => api.databases.list(orgId),
-    enabled,
-    staleTime: 30_000,
-    retry: false,
-  });
-};
-
-/** A database's tables (the rules' table picker); on a whole server, of `database` (default: the sample). */
-export const useDatabaseTables = (orgId: string, connectionId: string | null, database?: string) => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.databaseTables(orgId, connectionId ?? "", database),
-    queryFn: () => api.databases.tables(orgId, connectionId ?? "", database),
-    enabled: Boolean(connectionId),
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
-};
-
-/** A whole-server connection's databases; `refresh()` reads the list again on the server. */
-export const useServerDatabases = (orgId: string, connectionId: string, enabled = true) => {
-  const api = useApi();
-  const qc = useQueryClient();
-  const query = useQuery({
-    queryKey: keys.serverDatabases(orgId, connectionId),
-    queryFn: () => api.databases.serverDatabases(orgId, connectionId),
-    enabled,
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
-  const refresh = useMutation({
-    mutationFn: () => api.databases.serverDatabases(orgId, connectionId, true),
-    onSuccess: (names) => qc.setQueryData(keys.serverDatabases(orgId, connectionId), names),
-  });
-  return { ...query, refresh };
-};
-
-/** An agent's access and rules per database. */
-export const useAgentDatabases = (orgId: string, agentId: string, enabled = true) => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.agentDatabases(orgId, agentId),
-    queryFn: () => api.databases.agent(orgId, agentId),
-    enabled,
-    retry: false,
-  });
-};
-
-/** Connect, rename or reconnect, and disconnect a database; each refreshes every database read. */
-export function useDatabaseAction(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  const done = () => qc.invalidateQueries({ queryKey: keys.databases(orgId) });
-  return {
-    connect: useMutation({
-      mutationFn: (input: DatabaseConnectionInput) => api.databases.connect(orgId, input),
-      onSuccess: done,
-      // The form says why (wrong password, server not reachable…).
-      meta: { silent: true },
-    }),
-    update: useMutation({
-      mutationFn: ({
-        connectionId,
-        ...input
-      }: DatabaseConnectionInput & { connectionId: string; offActions?: DatabaseActionName[] }) =>
-        api.databases.update(orgId, connectionId, input),
-      onSuccess: done,
-      meta: { silent: true },
-    }),
-    disconnect: useMutation({
-      mutationFn: (connectionId: string) => api.databases.disconnect(orgId, connectionId),
-      onSuccess: done,
-    }),
-  };
-}
-
-/** Saves an agent's access and rules for one database. */
-export function useSetAgentDatabase(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      agentId,
-      connectionId,
-      input,
-    }: {
-      agentId: string;
-      connectionId: string;
-      input: AgentDatabaseInput;
-    }) => api.databases.setAgent(orgId, agentId, connectionId, input),
-    meta: { silent: true },
-    onSuccess: (saved, { agentId }) => {
-      qc.setQueryData<AgentDatabase[]>(keys.agentDatabases(orgId, agentId), (list) =>
-        list ? list.map((d) => (d.connectionId === saved.connectionId ? saved : d)) : list,
-      );
-      void qc.invalidateQueries({ queryKey: keys.databaseList(orgId) });
-      void qc.invalidateQueries({ queryKey: keys.scopes(orgId, agentId) });
-    },
-  });
-}
-
-/** `/autorizar?req=`: the app asking and the workspaces it could get (ADR 0119). Asked once: it answers once. */
-export const useAppConsent = (requestId: string) => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.appConsent(requestId),
-    queryFn: () => api.apps.consent(requestId),
-    enabled: requestId.length > 0,
-    retry: false,
-    staleTime: Number.POSITIVE_INFINITY,
-    meta: { quiet: true },
-  });
-};
-
-/** Permitir or Cancelar on the consent page; the page goes to `redirectTo` once. */
-export function useDecideAppConsent(requestId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: AppConsentDecision) => api.apps.decide(requestId, input),
-    meta: { silent: true },
-    onSuccess: (_r, input) => {
-      if (input.orgId) void qc.invalidateQueries({ queryKey: ["org", input.orgId, "apps"] });
-    },
-  });
-}
-
-/** Settings → AI apps. `pollMs`: also refetch this often (while waiting for an app to connect). */
-export const useApps = (orgId: string, all = false, pollMs: number | false = false) => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.apps(orgId, all),
-    queryFn: () => api.apps.list(orgId, all),
-    refetchInterval: pollMs,
-    // "Show all" keeps the shorter list on screen until the whole one comes.
-    placeholderData: (prev) => prev,
-  });
-};
-
-/** Settings › Integrations (ADR 0251): the workspace's integration apps. */
-export const useIntegrationApps = (orgId: string, enabled = true) => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.integrationApps(orgId),
-    queryFn: () => api.integrationApps.list(orgId),
-    enabled,
-  });
-};
-
-/** Make, change, rotate and remove integration apps; what shows once comes back in each answer. */
-export function useIntegrationAppActions(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  const done = () => void qc.invalidateQueries({ queryKey: keys.integrationApps(orgId) });
-  const silent = { meta: { silent: true }, onSuccess: done };
-  return {
-    create: useMutation({
-      mutationFn: (input: IntegrationAppInput) => api.integrationApps.create(orgId, input),
-      ...silent,
-    }),
-    update: useMutation({
-      mutationFn: (v: { appId: string; input: Partial<IntegrationAppInput> }) =>
-        api.integrationApps.update(orgId, v.appId, v.input),
-      ...silent,
-    }),
-    newToken: useMutation({ mutationFn: (appId: string) => api.integrationApps.newToken(orgId, appId), ...silent }),
-    revokeToken: useMutation({
-      mutationFn: (appId: string) => api.integrationApps.revokeToken(orgId, appId),
-      ...silent,
-    }),
-    newWebhookSecret: useMutation({
-      mutationFn: (appId: string) => api.integrationApps.newWebhookSecret(orgId, appId),
-      ...silent,
-    }),
-    remove: useMutation({ mutationFn: (appId: string) => api.integrationApps.remove(orgId, appId), ...silent }),
-  };
-}
-
-/** Desconectar an app, Revogar a token, Criar token: both lists refresh. */
-export function useAppActions(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  const done = () => void qc.invalidateQueries({ queryKey: ["org", orgId, "apps"] });
-  return {
-    disconnect: useMutation({ mutationFn: (grantId: string) => api.apps.disconnect(orgId, grantId), onSuccess: done }),
-    revokeToken: useMutation({
-      mutationFn: (grantId: string) => api.apps.revokeToken(orgId, grantId),
-      onSuccess: done,
-    }),
-    createToken: useMutation({
-      mutationFn: (input: PersonalTokenInput) => api.apps.createToken(orgId, input),
-      meta: { silent: true },
-      onSuccess: done,
-    }),
-  };
-}
-
-/**
- * While a phone guide waits for a phone on `machineId` (`on`), asks that computer now and every 20 s to also look for
- * a plugged phone it has no driver for: adb never lists one, and the computer looks only while asked.
- */
-export function useLookForPhones(orgId: string, machineId: string | null, on: boolean) {
-  const api = useApi();
-  useEffect(() => {
-    if (!on || !machineId) return;
-    const look = () => void api.devices.lookForPhones(orgId, machineId).catch(() => undefined);
-    look();
-    const id = setInterval(look, PHONE_LOOK_MS);
-    return () => clearInterval(id);
-  }, [api, orgId, machineId, on]);
-}
-
-/**
- * The iPhones `machineId` (a Mac) offers over Wi-Fi, asked while `on` (its page or the iPhone guide is open, for who
- * may manage it): one is picked with `pick`, and the devices refetch so it shows up among the Mac's phones.
- */
-export function useWifiIphones(orgId: string, machineId: string | null, on: boolean) {
-  const api = useApi();
-  const qc = useQueryClient();
-  const list = useQuery({
-    queryKey: keys.wifiIphones(orgId, machineId ?? ""),
-    queryFn: () => api.devices.wifiIphones(orgId, machineId ?? ""),
-    enabled: on && machineId !== null,
-    retry: false,
-    refetchInterval: WIFI_IPHONES_POLL_MS,
-    meta: { quiet: true },
-  });
-  const pick = useMutation({
-    mutationFn: (serial: string) => api.devices.pickIphoneOverWifi(orgId, machineId ?? "", serial),
-    meta: { silent: true },
-    onSuccess: (data) => {
-      qc.setQueryData(keys.wifiIphones(orgId, machineId ?? ""), data);
-      void qc.invalidateQueries({ queryKey: keys.devices(orgId) });
-    },
-  });
-  return { available: on ? (list.data?.available ?? []) : [], pick };
-}
-
-/**
- * The iPhone guide's Developer Mode step asks its Mac: `look` reads the iPhone again now (the devices refetch once it
- * answered), `openXcode` opens Xcode there, which shows the switch on a plugged iPhone that hides it.
- */
-export function useIphoneDevMode(orgId: string, machineId: string | null) {
-  const api = useApi();
-  const qc = useQueryClient();
-  const look = useMutation({
-    mutationFn: () => api.devices.lookForPhones(orgId, machineId ?? ""),
-    meta: { silent: true },
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.devices(orgId) }),
-  });
-  const openXcode = useMutation({
-    mutationFn: () => api.devices.openXcode(orgId, machineId ?? ""),
-    meta: { silent: true },
-  });
-  return { look, openXcode };
-}
-
-/** The iPhone guide's Repair: its Mac stops the iPhone's test helper, builds it again and checks it (devices refetch). */
-export function useIphoneRepair(orgId: string) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (phoneId: string) => api.devices.repairIphone(orgId, phoneId),
-    meta: { silent: true },
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.devices(orgId) }),
-  });
-}
-
-/**
- * A Mac fixing its own Xcode for the iPhone guide (`on`: the guide shows the Xcode step to who may manage the Mac):
- * where the last fix stands, asked every 1.5 s while macOS's password window is open or the commands run. Once done,
- * the devices refetch: the Mac has already looked at Xcode again.
- */
-export function useXcodeFix(orgId: string, machineId: string | null, on: boolean) {
-  const api = useApi();
-  const qc = useQueryClient();
-  const key = keys.xcodeFix(orgId, machineId ?? "");
-  const state = useQuery({
-    queryKey: key,
-    queryFn: () => api.devices.xcodeFix(orgId, machineId ?? ""),
-    enabled: on && machineId !== null,
-    retry: false,
-    refetchInterval: (q) => (xcodeFixLive(q.state.data?.fix) ? XCODE_FIX_POLL_MS : false),
-    meta: { quiet: true },
-  });
-  const done = state.data?.fix?.state === "done";
-  useEffect(() => {
-    if (done) void qc.invalidateQueries({ queryKey: keys.devices(orgId) });
-  }, [done, qc, orgId]);
-  const start = useMutation({
-    mutationFn: (kind: "select" | "update") => api.devices.startXcodeFix(orgId, machineId ?? "", kind),
-    meta: { silent: true },
-    onSuccess: (data) => qc.setQueryData(key, data),
-  });
-  const cancel = useMutation({
-    mutationFn: () => api.devices.cancelXcodeFix(orgId, machineId ?? ""),
-    meta: { silent: true },
-    onSuccess: (data) => qc.setQueryData(key, data),
-  });
-  return { view: on ? state.data : undefined, start, cancel };
-}
-
-/**
- * Where a Wi-Fi pairing that `started` stands (bring your own devices), asked every 1.5 s while the computer looks
- * for the phone, pairs or connects it. Another try, another computer or leaving the screen stops it on the computer.
- * The QR comes only with the start, so it is kept from there.
- */
-export function useWifiPairState(orgId: string, machineId: string | null, started: WifiPairing | undefined) {
-  const api = useApi();
-  const id = started && wifiPairLive(started) ? started.id : null;
-  const state = useQuery({
-    queryKey: ["wifi-pair-state", orgId, machineId, id],
-    queryFn: () => api.devices.wifiPairing(orgId, machineId ?? "", id ?? ""),
-    enabled: id !== null && machineId !== null,
-    gcTime: 0,
-    retry: false,
-    refetchInterval: (q) => (wifiPairLive(q.state.data ?? started) ? WIFI_PAIR_POLL_MS : false),
-    meta: { quiet: true },
-  });
-  useEffect(() => {
-    if (!id || !machineId) return;
-    return () => void api.devices.cancelWifiPairing(orgId, machineId, id).catch(() => undefined);
-  }, [api, orgId, machineId, id]);
-  return started && state.data ? { ...state.data, qr: started.qr } : started;
 }

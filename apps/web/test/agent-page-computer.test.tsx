@@ -130,6 +130,22 @@ describe("the agent page's one entry: its status line", () => {
     expect(line(await entryOf({ machine: { paused: { until } } }))).toMatch(/^Pausado no Mac mini até \d\d:\d\d$/);
   });
 
+  test("a computer I see only through a call has no entry, as one I may not watch", async () => {
+    const through = await entryOf({ desktop: { available: true, reason: null, running: true, viaCall: true } });
+    cleanup();
+    expect([Boolean(through), Boolean(await entryOf())]).toEqual([false, true]);
+  });
+
+  test("who has the agent's browser alone keeps the entry while a call shows them its screen", async () => {
+    const browser = { available: false, reason: "browser_only", controlRefusal: "role" as const };
+    const before = line(await entryOf({ desktop: browser }));
+    cleanup();
+    const shown = await entryOf({
+      desktop: { ...browser, available: true, running: true, controllerUserId: "u-joao" },
+    });
+    expect(line(shown)).toBe(before);
+  });
+
   test("why nothing shows: uses neither, can't show; and no computer yet", async () => {
     const neither = { desktop: { available: false, reason: "no_desktop" } };
     const screens = { available: true, reason: null };

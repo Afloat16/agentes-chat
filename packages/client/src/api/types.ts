@@ -10132,6 +10132,8 @@ export interface DesktopStatus {
   held: boolean;
   /** The agent's browser runs on this desktop (ADR 0058 §7). Absent from older servers. */
   browserOnDesktop?: boolean;
+  /** Watched only while the agent shares it in a call this person is in: nothing offers to open its computer. */
+  viaCall?: true;
 }
 
 /**

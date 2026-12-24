@@ -6,7 +6,7 @@ import { useSeat } from "@agenteschat/client/lib/seat-context";
 import { type SoundName, setSoundPlayer } from "@agenteschat/client/lib/sounds";
 import { environmentManager, type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
-import { LODI_ID, withRightHand } from "../../../web/test/fake-api";
+import { fakeBrowserOf, LODI_ID, withRightHand } from "../../../web/test/fake-api";
 import type { RoomMember } from "../../src/features/calls/logic";
 import type { RoomHandlers } from "../../src/features/calls/room-sfu";
 import type { CallsApi } from "../../src/features/calls/routes";
@@ -210,7 +210,7 @@ test("Try again on a call I started starts it again: leaving it alone ended it",
 const sends = new Set<string>();
 
 /** In the call, connected, its screen drawn, the room heard from by `room`. */
-async function inCall(answers?: (api: ApiClient) => void) {
+async function inCall(answers?: (api: ApiClient) => void, more: ReactNode = null) {
   connects = async () => ({
     disconnect: async () => undefined,
     setFacing: async () => undefined,
@@ -223,7 +223,13 @@ async function inCall(answers?: (api: ApiClient) => void) {
   screenCalls = { get: async () => new Promise<never>(() => undefined) };
   await join(s.calls);
   room?.onStatus("connected");
-  await show(<CallScreen callId="call" />, { ...(answers ? { server: answers } : {}) });
+  await show(
+    <>
+      <CallScreen callId="call" />
+      {more}
+    </>,
+    { ...(answers ? { server: answers } : {}) },
+  );
 }
 const there = (identity: string, more: Partial<RoomMember> = {}): RoomMember => ({
   identity,
@@ -355,6 +361,73 @@ test("a computer that couldn't show its agent's screen is woken, and the screen 
   environmentManager.setIsServer(() => server);
 }, 15_000);
 
+test("hidden for the agent's other work, the screen it shares later is on the stage as any other", async () => {
+  const server = environmentManager.isServer();
+  environmentManager.setIsServer(() => false);
+  const seen: Partial<DesktopStatus> = { running: true, controllerUserId: null, viaCall: true };
+  let now: Partial<DesktopStatus> | null = { ...seen, available: true, reason: null };
+  let queries: QueryClient | undefined;
+  const Probe = () => {
+    queries = useQueryClient();
+    return null;
+  };
+  await inCall(
+    (api) => {
+      api.desktop.status = async () => {
+        if (!now) throw new ApiError(403, "forbidden", "No");
+        return now as DesktopStatus;
+      };
+    },
+    <Probe />,
+  );
+  const ask = async (next: typeof now) => {
+    now = next;
+    await act(async () => void queries?.invalidateQueries());
+    await settle(4);
+  };
+  const sharing = there(`a:${ADA_ID}`, { marks: { ...NO_MARKS, screen: true } });
+  room?.onMembers([there("u:me"), sharing]);
+  await settle(4);
+  watching.get(ADA_ID)?.("live");
+  await settle();
+  expect(onStage(ADA_ID)).toBe(true);
+  await ask({ ...seen, available: false, running: false, reason: "busy_elsewhere" });
+  expect(onStage(ADA_ID)).toBeNull();
+  await ask(null);
+  room?.onMembers([there("u:me"), there(`a:${ADA_ID}`)]);
+  await settle(4);
+  now = { ...seen, available: true, reason: null };
+  room?.onMembers([there("u:me"), sharing]);
+  await settle(4);
+  expect(onStage(ADA_ID)).not.toBeNull();
+  environmentManager.setIsServer(() => server);
+});
+
+test("a screen that was full when this person came is tried again out of sight, until there is a place", async () => {
+  const wait = globalThis.setTimeout;
+  // Its ten seconds, short.
+  globalThis.setTimeout = ((run: () => void, ms?: number) =>
+    wait(run, ms === 10_000 ? 50 : ms)) as typeof globalThis.setTimeout;
+  try {
+    await inCall((api) => {
+      api.desktop.status = async () =>
+        ({ available: true, reason: null, running: true, controllerUserId: null, viaCall: true }) as DesktopStatus;
+    });
+    room?.onMembers([there("u:me"), there(`a:${ADA_ID}`, { marks: { ...NO_MARKS, screen: true } })]);
+    await settle();
+    watching.get(ADA_ID)?.("busy");
+    await settle(1);
+    expect(onStage(ADA_ID)).toBeNull();
+    await act(async () => void (await Bun.sleep(150)));
+    expect(onStage(ADA_ID)).toBe(false);
+    watching.get(ADA_ID)?.("live");
+    await settle();
+    expect(onStage(ADA_ID)).toBe(true);
+  } finally {
+    globalThis.setTimeout = wait;
+  }
+});
+
 test("a call that drops while I'm muted comes back muted, with a microphone to turn on", async () => {
   await inCall();
   await setMic(false);
@@ -374,6 +447,7 @@ async function lodiShowing(
   others: object[] = [],
   more: ReactNode = null,
   seed: Partial<ReturnType<typeof seedState>> = {},
+  desktop: Partial<DesktopStatus> = {},
 ) {
   sent.length = 0;
   connects = async () => ({ disconnect: async () => undefined });
@@ -402,7 +476,10 @@ async function lodiShowing(
       <ControlTakenOver />
       {more}
     </>,
-    { state: { ...withRightHand(seedState()), ...seed } },
+    {
+      state: { ...withRightHand(seedState()), ...seed },
+      server: (api) => void fakeBrowserOf.get(api)?.desktops.set(LODI_ID, desktop),
+    },
   );
   await settle(4);
 }
@@ -416,6 +493,13 @@ test("an agent's shown computer in someone's control says who; a tap opens the p
   expect(phone.opened).toEqual([
     { pathname: "/computer/[agentId]", params: { agentId: LODI_ID, seat: "shared", call: "call" } },
   ]);
+});
+
+test("a computer this person sees only through the call has no page to open from its tile", async () => {
+  await lodiShowing({ controlledBy: "u-joao" }, [], null, {}, { available: true, running: true, viaCall: true });
+  expect(words()).toContain("João is in control");
+  expect(words()).toContain(`the screen of ${LODI_ID}`);
+  expect(pressable(/^Lodi, João is in control/)).toBeNull();
 });
 
 test("the right hand's screen on a channel call's stage is its shared place, never the viewer's own", async () => {

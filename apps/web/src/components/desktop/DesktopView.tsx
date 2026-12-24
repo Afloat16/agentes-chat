@@ -331,9 +331,10 @@ export function DesktopView({
           if (rfbRef.current === rfb) rfbRef.current = null;
           if (cancelled) return;
           setTaking(false);
-          const next = desktopCloseState(e.code, e.reason, { preview });
-          // A card's screen that keeps dropping says so, and the card shows the frames.
-          const spent = preview && next.retry !== "never" && attempts.current >= PREVIEW_RETRIES;
+          const next = desktopCloseState(e.code, e.reason, { preview, tile });
+          // A card's screen that keeps dropping says so, and the card shows the frames. A tile waits for a place.
+          const spent =
+            preview && next.retry !== "never" && next.state !== "busy" && attempts.current >= PREVIEW_RETRIES;
           // The full screen says why under its cover, and stops trying by itself once it has opened for long.
           const failed = preview ? null : desktopOpenFailed(e.code, e.reason, since.current);
           if (failed) setWhy(failed.why);
