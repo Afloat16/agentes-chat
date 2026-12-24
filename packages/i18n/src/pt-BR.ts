@@ -21,6 +21,7 @@ export const ptBR = {
     details: "Detalhes",
     joinSentences: "{{a}} {{b}}",
     cantUndo: "Não dá para desfazer.",
+    noMatch: "Nada encontrado com “{{q}}”.",
     removeName: "Remover {{name}}",
     /** The ⓘ hint's name beside a label: "Sobre Fuso horário". */
     about: "Sobre {{label}}",
@@ -212,7 +213,6 @@ export const ptBR = {
     /** Settings › Cargos (ADR 0085, addendum of 2026-11-13): the list, a cargo's page and its tabs. */
     search: "Buscar cargo",
     noneYet: "Nenhum cargo ainda. Crie um para dar mais a algumas pessoas.",
-    noMatch: "Nenhum cargo com “{{q}}”.",
     full: "Este workspace já tem {{max}} cargos. Apague um para criar outro.",
     loadError: "Não consegui carregar os cargos. {{cause}}",
     move: "Mover {{name}}",
@@ -252,7 +252,6 @@ export const ptBR = {
     gone: "Alguém apagou este cargo.",
     backToList: "Voltar aos cargos",
     searchPermission: "Buscar permissão",
-    noPermissionMatch: "Nenhuma permissão com “{{q}}”.",
     everyoneTip: "Todo mundo pode. Clique para escolher quem pode.",
     /** Who has something, as a chip: "Só Suporte e Ana". */
     only: "Só {{names}}",
@@ -299,7 +298,6 @@ export const ptBR = {
       openAllText: "Todo o histórico fica aberto para o workspace.",
       admin: "Com Administrador, quem tem {{name}} vê todos os canais.",
       onlyGeneral: "Só existe o #general por enquanto.",
-      noMatch: "Nenhum canal com “{{q}}”.",
     },
     /** "Quem vê #canal": the three words a channel's own details use. */
     sees: {
@@ -320,11 +318,9 @@ export const ptBR = {
       notYours_female: "Só {{owner}}, responsável pela {{name}}, ou quem edita agentes muda.",
       notYoursNoOwner: "Só quem edita agentes muda.",
       none: "Ainda não há agentes.",
-      noMatch: "Nenhum agente com “{{q}}”.",
     },
     /** "Quem fala com Ada": the agent page's "Quem pode falar" in a dialog. */
     talks: {
-      title: "Quem fala com {{name}}",
       some: "Só alguns cargos e pessoas",
       ownerDesc: "Quem é responsável pelo {{name}}",
       ownerDesc_female: "Quem é responsável pela {{name}}",
@@ -339,7 +335,6 @@ export const ptBR = {
       undo: "Desfazer",
       selfTitle: "Tirar você de {{name}}?",
       selfText: "Você deixa de poder o que só {{name}} dá. Só alguém acima de você devolve.",
-      noMatch: "Ninguém com “{{q}}”.",
     },
     /** Giving a cargo that takes a mailbox from an agent asks first. */
     mail: {
@@ -2001,7 +1996,6 @@ export const ptBR = {
       planLaterAny: "Assinar um plano",
       aiDone: "{{label}} conectado",
       aiDoneAny: "IA conectada",
-      connect: "Conectar a IA",
       working: "O {{name}} está fazendo a primeira entrega",
       working_female: "A {{name}} está fazendo a primeira entrega",
       workingLine: "A primeira entrega chega em alguns minutos.",
@@ -2598,7 +2592,6 @@ export const ptBR = {
     /** Under the agents, only when some aren't listed (they don't talk to me): it opens Equipe, where all are. */
     more_one: "Mais 1 agente na Equipe",
     more_other: "Mais {{count}} agentes na Equipe",
-    newAgent: "Novo agente",
     count_one: "{{count}} agente",
     count_other: "{{count}} agentes",
     /** Under an agent's name while it works, lower case like its role. */
@@ -2963,7 +2956,6 @@ export const ptBR = {
         caresFor: "Cuida de",
       },
       noChannel: "Em nenhum canal",
-      none: "Nenhum agente encontrado.",
       /** Vários agentes escolhidos na lista, mudados juntos (cada um pelas suas regras), com um Desfazer só. */
       bulk: {
         label: "Agentes selecionados",
@@ -3123,7 +3115,6 @@ export const ptBR = {
       targets: "Cargos e pessoas com exceção",
       add: "Adicionar cargo ou pessoa",
       addSearch: "Buscar cargo ou pessoa",
-      addNone: "Nenhum cargo ou pessoa encontrado",
       groupRoles: "Cargos",
       groupPeople: "Pessoas",
       clear: "Tirar exceção",
@@ -3247,7 +3238,6 @@ export const ptBR = {
     detailsTitle: "#{{channel}}",
     detailsTitlePersonal: "{{channel}}",
     detailsSearch: "Buscar pessoa ou agente",
-    detailsEmpty: "Ninguém encontrado com “{{q}}”.",
     topicLabel: "Descrição do canal",
     topicPlaceholder: "Sobre o que é este canal?",
     noTopic: "Sem descrição",
@@ -3581,7 +3571,6 @@ export const ptBR = {
       mineTitle_female: "Quem pensa pela {{name}} para você",
       mineHelp: "Sua conversa com o {{name}} pensa com um plano seu ou compartilhado com você, e só a sua.",
       mineHelp_female: "Sua conversa com a {{name}} pensa com um plano seu ou compartilhado com você, e só a sua.",
-      connectMine: "Conectar meu plano",
       mineYours: "seu plano",
       mineOf: "plano de {{owner}}",
       mineKey: "chave do workspace",
@@ -4133,7 +4122,6 @@ export const ptBR = {
     banner: {
       org: "Os agentes ainda não têm uma\u00a0IA.",
       orgHint: "Você também pode pedir no chat, como “usar meu plano do Claude”.",
-      orgAction: "Conectar uma IA",
     },
     agent: "{{name}} não vai responder porque não tem uma IA\u00a0conectada.",
     /** Its computer has no such CLI installed (`reason: cli_missing`). */
@@ -4204,7 +4192,6 @@ export const ptBR = {
       answering: "{{name}} está respondendo…",
       stillMissing: "Ainda falta conectar uma IA para\u00a0{{name}}.",
     },
-    action: "Conectar",
     locked: "Quem conecta a IA de {{name}}: um admin, com uma chave de API, ou {{owner}}, com o próprio plano.",
     lockedAdmins: "Só um admin pode conectar uma IA.",
     useOwn: "Usar {{plan}} em {{computer}}",
@@ -4348,7 +4335,6 @@ export const ptBR = {
       seeAll: "Ver as {{count}} contas",
       allTitle: "Todas as contas",
       search: "Buscar conta ou pessoa",
-      none: "Nenhuma conta com esse nome.",
       other: "Conectar outra IA",
       told: "{{name}} recebe um aviso por e-mail.",
     },
@@ -4439,7 +4425,6 @@ export const ptBR = {
       placeholder: "Escolha um plano",
       search: "Buscar provedores",
       searchPlaceholder: "Nome do provedor",
-      noResults: "Nenhum provedor encontrado",
       list: "Provedores",
     },
     plan: {
@@ -4696,7 +4681,7 @@ export const ptBR = {
     changeModel: "Trocar modelo",
     changeAccount: "Escolher outra conta",
     chooseTools: "Escolher ferramentas",
-    addAccount: "Adicionar outra conta",
+    addAccount: "Adicionar IA",
     /** An agent left without what it thought with (a plan not saved, its owner's plan gone): its "Quem pensa". */
     chooseBrain: "Escolher quem pensa",
     raiseBudget: "Aumentar orçamento",
@@ -5267,7 +5252,6 @@ export const ptBR = {
     members: "Membros iniciais",
     membersPersonal: "Quem participa",
     membersSearch: "Buscar pessoa ou agente",
-    membersEmpty: "Ninguém encontrado com “{{q}}”.",
     selected_one: "{{count}} selecionado",
     selected_other: "{{count}} selecionados",
     create: "Criar #{{name}}",
@@ -5658,6 +5642,7 @@ export const ptBR = {
     by: "{{person}} · {{time}}",
     remove: "Remover",
     removeLabel: "Remover {{name}}",
+    removeTitle: "Remover {{name}}?",
     removeFailed: "Não deu para remover. O computador está ligado?",
   },
   vault: {
@@ -5853,7 +5838,6 @@ export const ptBR = {
       peopleGroup: "Pessoas",
       add: "Adicionar um cargo ou uma pessoa",
       addSearch: "Buscar cargos e pessoas",
-      noMatch: "Ninguém encontrado",
       levelOf: "O que {{name}} pode fazer",
       follows: "Segue o acesso padrão do {{source}}.",
       own: "Tem acesso próprio, não o padrão do {{source}}.",
@@ -7161,7 +7145,6 @@ export const ptBR = {
     viewMemory: "Ver memória",
     runsSearch: "Buscar execuções",
     runsPlaceholder: "Buscar por canal, PR ou assunto",
-    runsEmpty: "Nenhuma execução com “{{q}}”.",
     runsNone: "Nenhuma execução ainda.",
     runNoText: "Sem texto",
     runPrivate: "Em uma conversa da qual você não participa",
@@ -7496,7 +7479,7 @@ export const ptBR = {
             failed: "Não deu para mudar agora",
           },
           search: "Buscar agente",
-          noMatch: "Nenhum agente com “{{q}}”",
+          noMatch: "Nada encontrado com “{{q}}”.",
           pick: "Escolha os agentes",
           use_one: "Usar em {{count}} agente",
           use_other: "Usar em {{count}} agentes",
@@ -7919,7 +7902,6 @@ export const ptBR = {
       setAll: "Mudar todos",
       connectorsPersonal: "Os seus apps",
       builtin: "Nativos do agentes",
-      noMatch: "Nada com “{{q}}”",
       noneHere: "Nada neste filtro",
       fineTune: "O ajuste fino, ferramenta por ferramenta, fica em Aplicativos. Aqui é um nível por app.",
       always: {
@@ -8356,7 +8338,6 @@ export const ptBR = {
       lesson: "Ações desta lição",
       rule: "Ações desta regra",
     },
-    emptySearch: "Nada encontrado com “{{q}}”.",
     emptyTab: "Nada aqui por enquanto.",
     emptyTitle: "A memória de {{name}} começa aqui",
     emptyText: "Cada conversa ensina algo novo sobre o jeito do time.",
@@ -8543,7 +8524,6 @@ export const ptBR = {
       okNone: "Continuar sem apps",
       empty: "Ainda não tem nenhum app conectado em {{org}}.",
       emptyPersonal: "Você ainda não conectou nenhum app.",
-      connectOther: "Conectar outro app",
     },
     where: {
       todo: "Entrar em {{channel}}",
@@ -8570,8 +8550,6 @@ export const ptBR = {
       doneYou: "Falo só com você",
       doneOwner: "Falo só com {{name}}",
       donePeople: "Falo com quem você escolheu",
-      title: "Quem fala com o {{name}}",
-      title_female: "Quem fala com a {{name}}",
       people: "Pessoas e cargos",
       add: "Escolher pessoas",
       addMore: "Adicionar outra pessoa",
@@ -8953,7 +8931,6 @@ export const ptBR = {
     connectedCount_other: "{{count}} conectados pelo workspace",
     all: "Todos:",
     connectorsLabel: "Apps e níveis",
-    connectOther: "Conectar outro app",
     skillsTitle: "Skills do workspace",
     skillsHelp: "Manuais que o {{name}} abre quando precisa.",
     skillsHelp_female: "Manuais que a {{name}} abre quando precisa.",
@@ -9657,9 +9634,7 @@ export const ptBR = {
     addChannel: "Adicionar canal",
     addChannelPersonal: "Adicionar conversa",
     addAgent: "Adicionar agente",
-    noChannel: "Nenhum canal com “{{query}}”.",
     noChannels: "Ainda não há outros canais.",
-    noAgent: "Nenhum agente com “{{query}}”.",
     noAgents: "Ainda não há outros agentes.",
     general: "Todo mundo entra no #{{channel}}.",
     rightHand: "Todo mundo tem o {{name}}.",
@@ -9737,7 +9712,6 @@ export const ptBR = {
     types: { requests: "Pedidos", links: "Links", emails: "E-mails" },
     typesCount_one: "{{count}} tipo",
     typesCount_other: "{{count}} tipos",
-    noMatch: "Nenhum convite com “{{query}}”.",
     links: "Links",
     emails: "Convites por e-mail",
     viaLinkOf: "Pediu pelo link de {{name}} {{when}}",
@@ -10321,7 +10295,6 @@ export const ptBR = {
       value: "Depois da #{{number}}",
       placeholder: "Depois de uma tarefa",
       search: "Buscar tarefa",
-      noResults: "Nenhuma tarefa aberta com essas palavras",
       clear: "Tirar a ordem",
       waits: "O {{name}} começa quando a #{{number}} estiver feita",
       waits_female: "A {{name}} começa quando a #{{number}} estiver feita",
@@ -10729,7 +10702,6 @@ export const ptBR = {
       placeholder: "Escolher um modelo",
       search: "Buscar modelos",
       searchPlaceholder: "Nome, área ou app",
-      noResults: "Nenhum modelo encontrado",
       list: "Modelos",
       needsApp: "Precisa deste app: {{app}}",
       needsApps: "Precisa de um destes apps: {{apps}}",
@@ -11846,7 +11818,6 @@ export const ptBR = {
       comment: "Pode comentar",
       add: "Adicionar",
       added: "{{name}} entrou na missão",
-      noMatch: "Ninguém com esse nome.",
       who: "Quem participa",
       owner: "Responsável",
       you: "você",
@@ -12094,7 +12065,6 @@ export const ptBR = {
   models: {
     search: "Buscar modelos",
     searchPlaceholder: "Nome ou fabricante",
-    noResults: "Nenhum modelo encontrado",
     list: "Modelos",
     picks: "{{provider}} · Boas escolhas",
   },
@@ -12116,7 +12086,6 @@ export const ptBR = {
     listFailed: "O servidor não listou modelos ({{error}}). Digite o id de cada modelo abaixo.",
     choose: "Escolha os modelos que os agentes podem usar",
     search: "Buscar modelo",
-    noMatch: "Nenhum modelo com “{{query}}”.",
     addModel: "Adicionar um modelo",
     add: "Adicionar",
     modelPlaceholder: "Id do modelo, como llama-4",
@@ -12151,7 +12120,6 @@ export const ptBR = {
   timezone: {
     search: "Buscar fuso",
     searchPlaceholder: "Cidade, país, UTC−3…",
-    noResults: "Nenhum fuso com esse nome.",
     list: "Fusos horários",
     group: {
       suggested: "Sugeridos",
@@ -12376,7 +12344,6 @@ export const ptBR = {
     emptyTitle: "Ensine uma vez, e todo agente sabe",
     emptyText: "Uma skill é um jeito de fazer que os agentes seguem sempre que o trabalho pede.",
     search: "Buscar skill",
-    noResults: "Nenhuma skill com “{{q}}”.",
     version: "v{{version}}",
     usedBy_zero: "nenhum agente usa",
     usedBy_one: "{{count}} agente usa",
@@ -12832,7 +12799,7 @@ export const ptBR = {
     spare: "Deixar de reserva",
     spareSaved: "{{name}} ficou de reserva.",
     connected: "{{name}} está conectada.",
-    choose: "Escolher IA",
+    choose: "Conectar uma IA",
     use: "Usar",
     useIt: "Usar {{name}}",
     more: "Usar em mais agentes",
@@ -12867,8 +12834,6 @@ export const ptBR = {
       workspace: "A do workspace",
       none: "Escolha uma conta",
       search: "Buscar por nome, IA, plano ou dono",
-      noMatch: "Nenhuma conta encontrada.",
-      noModel: "Nenhum modelo encontrado.",
       empty: "Nenhuma conta ainda.",
       /** The account list's foot, under every row: "Add AI" and what that is. */
       addLine: "Claude, ChatGPT, Gemini e outras, ou uma chave de API",
@@ -13253,8 +13218,6 @@ export const ptBR = {
     onlyOwnerRoleForNow: "Só quem tem {{role}}, por enquanto",
     search: "Buscar cargos e pessoas",
     searchPeople: "Buscar pessoas",
-    noMatch: "Nenhum cargo ou pessoa com esse nome.",
-    noMatchPeople: "Ninguém com esse nome.",
     pickSomeone: "Escolha pelo menos uma pessoa ou cargo.",
     summary: {
       everyone: "Todos do workspace",
@@ -13378,7 +13341,6 @@ export const ptBR = {
   emoji: {
     dialog: "Emojis",
     search: "Buscar emoji",
-    noResults: "Nenhum emoji encontrado.",
     recent: "Usados recentemente",
     results: "Resultados",
     categories: {
@@ -13698,7 +13660,6 @@ export const ptBR = {
     createKeywords: "criar novo adicionar",
     appsKeywords:
       "app apps aplicativo aplicativos loja conectar conector conectores integração integrações mcp serviço",
-    empty: "Nada com “{{q}}”.",
   },
   /** Onde você esteve, em qualquer aparelho (`GET …/recents`): o card do Início, o de Conversas no celular e o ⌘K. */
   recents: {
@@ -14074,7 +14035,6 @@ export const ptBR = {
       refresh: "Ler de novo",
       reading: "Lendo os arquivos no computador…",
       empty: "Nenhum arquivo ainda.",
-      noMatch: "Nenhum arquivo com “{{query}}”.",
       truncated_one: "Mostrando o primeiro {{formatted}} arquivo.",
       truncated_other: "Mostrando os primeiros {{formatted}} arquivos.",
       hasChanges: "Tem mudanças",
@@ -14598,7 +14558,6 @@ export const ptBR = {
     },
     allPages: "Todas",
     search: "Buscar páginas",
-    noMatch: "Nenhuma página com esse nome.",
     tags: "Tags",
     recent: "Editadas recentemente",
     emptyTitle: "Guarde o que o time precisa saber",
@@ -14791,7 +14750,6 @@ export const ptBR = {
       restore: "Restaurar",
       restoreMany_one: "Restaurar {{count}}",
       restoreMany_other: "Restaurar {{count}}",
-      purge: "Apagar para sempre",
       empty: "Esvaziar Lixeira",
       emptyTitle_one: "Apagar {{count}} página para sempre?",
       emptyTitle_other: "Apagar {{count}} páginas para sempre?",
@@ -14817,7 +14775,6 @@ export const ptBR = {
     audienceRoleDetail: "Cargo",
     audienceAgentDetail: "Agente",
     audiencePeople: "Pessoas",
-    audienceNoMatch: "Ninguém com esse nome.",
     audienceSaved: "Acesso atualizado.",
     audienceOpened: "Todos podem ver e editar.",
     noAccessTitle: "Você não tem acesso a esta página",
@@ -15110,10 +15067,8 @@ export const ptBR = {
       account: "Conta",
       /** The account part of the AI's control: what it says to a screen reader. */
       accountOf: "Conta: {{account}}",
-      connectAccount: "Conectar outra conta",
       /** The AIs it may think with, as a row of their marks. */
       ais: "IA",
-      connect: "Conectar uma IA",
       applies: "Vale a partir da próxima resposta.",
       more: "Mais opções",
       undo: "Desfazer",
@@ -15817,7 +15772,6 @@ export const ptBR = {
     moveTitle_other: "Mover {{count}} itens",
     moveTo: "Pastas",
     moveSearch: "Buscar pastas",
-    moveEmpty: "Nenhuma pasta chamada “{{q}}”.",
     /** Beside the folder the items are in now. */
     moveHere: "Está aqui",
     moveToName: "Mover para {{name}}",
@@ -16290,7 +16244,6 @@ export const ptBR = {
     dialogTitle: "Repositórios do {{name}}",
     dialogTitle_female: "Repositórios da {{name}}",
     search: "Buscar repositório",
-    noMatch: "Nenhum repositório com “{{q}}”",
     noMatchHelp:
       "Aparecem só os das contas conectadas ao GitHub. Se ele está em outra conta, instale o app do GitHub nela.",
     installOther: "Instalar em outra conta",
@@ -16433,7 +16386,6 @@ export const ptBR = {
     addAccountName: "Adicionar outra conta do {{name}}",
     search: "Buscar apps",
     searchPlaceholder: "Buscar por nome ou o que faz",
-    empty: "Nenhum app com “{{q}}”",
     emptyText: "Você pode conectar qualquer serviço pelo endereço dele.",
     noneTitle: "Conecte os apps do seu time",
     noneTitlePersonal: "Conecte os seus apps",
@@ -17797,7 +17749,6 @@ export const ptBR = {
     all_other: "Todas as {{count}} ferramentas, por assunto",
     search: "Buscar ferramenta",
     clearSearch: "Limpar busca",
-    noMatch: "Nada encontrado para “{{q}}”.",
     noTools: "O servidor não ofereceu nenhuma ferramenta.",
     unreadable: "Não deu para ler as ferramentas do app: {{reason}}",
     refresh: "Buscar ferramentas novas",
@@ -18557,7 +18508,6 @@ export const ptBR = {
     filter: "Tipo",
     all: "Tudo",
     kinds: { message: "Mensagens", context_item: "Contexto", action: "Ações do time" },
-    empty: "Nada encontrado com “{{q}}”.",
     hint: "Busca nos canais em que você está.",
     inChannel: "em #{{channel}}",
     count_one: "{{count}} resultado",
@@ -18602,8 +18552,6 @@ export const ptBR = {
     clearRecent: "Limpar",
     pickDate: "Data",
     dateHint: "Digite uma data: 2026-10-05, 2026-10 ou 2026",
-    noMatch: "Ninguém com esse nome aqui.",
-    noPlace: "Nenhum canal ou DM com esse nome.",
     sort: { label: "Ordenar", newest: "Mais recentes", oldest: "Mais antigas", relevance: "Mais relevantes" },
     searchHere: "Buscar nesta conversa",
     optionHint: { from: "nome", in: "canal", has: "link, arquivo, imagem ou cartão", mentions: "nome" },
@@ -20156,7 +20104,6 @@ export const ptBR = {
       text: "Conecte um computador, celular ou navegador para seus agentes usarem.",
       phonesTitle: "Nenhum celular ainda",
       phonesText: "Conecte um Android a um computador conectado, ou um iPhone a um Mac.",
-      searchTitle: "Nenhum dispositivo com esse nome",
       searchText: "Tente outro nome.",
     },
     choose: {
@@ -21760,7 +21707,7 @@ export const ptBR = {
     },
     day: { today: "hoje", tomorrow: "amanhã", weekday: "{{day}}", date: "em {{date}}" },
     daysHours: "{{days}} e {{hours}}",
-    connect: "Adicionar outra conta",
+    connect: "Adicionar IA",
     chart: {
       label: "{{name}} até agora e no ritmo de hoje",
       apiLabel: "O gasto do mês na API até agora e no ritmo de hoje",
@@ -25298,7 +25245,6 @@ export const ptBR = {
     },
     cards: { label: "Agentes", previous: "Agentes anteriores", next: "Mais agentes" },
     table: "Tarefas",
-    noResults: "Nenhuma tarefa com essa busca.",
     toggleAgent: "Mostrar ou esconder as tarefas de {{name}}",
     using: "Usando {{names}}",
     panel: { steps: "Passos", noSteps: "Nenhum passo ainda." },
@@ -25583,7 +25529,6 @@ export const ptBR = {
   agentPicker: {
     search: "Buscar agente",
     list: "Agentes",
-    empty: "Nenhum agente com “{{q}}”",
     more: "+{{count}}",
   },
   // Painéis (ADR 0135).
@@ -25941,7 +25886,6 @@ export const ptBR = {
     adminsPersonal: "Quem cuida daqui também vê.",
     tied: "Segue quem está na conversa, até você mudar.",
     search: "Buscar pessoa",
-    noMatch: "Ninguém com esse nome",
     moreOptions: "Mais opções",
     limited: "acesso limitado",
     rolesToo: "Os cargos que já estão nesta página continuam vendo.",
@@ -26005,6 +25949,8 @@ export const ptBR = {
     renew: "Renovar por 24 h",
     changed: "Prazo do link atualizado",
     revoke: "Revogar link",
+    revokeTitle: "Revogar o link público?",
+    revokeText: "Quem tem o link não abre mais o arquivo. Um link novo tem outro endereço.",
     revoked: "Link revogado",
     created: "Link público criado",
     expiry: "Expira em {{when}}",
@@ -26035,7 +25981,6 @@ export const ptBR = {
     /** Para quem não está na DM e recebeu o arquivo por Compartilhar. */
     whereDmBetween: "A DM entre {{names}}",
     whereChannel: "Membros de #{{name}}",
-    noResults: "Ninguém com esse nome",
     groupPeople: "Pessoas",
     groupRoles: "Cargos",
     you: "{{name}} (você)",
@@ -26637,7 +26582,6 @@ export const ptBR = {
     type: {
       font: "Fonte",
       search: "Buscar fonte",
-      noResults: "Nenhuma fonte com esse nome",
       list: "Fontes",
       groups: {
         slides: "Nesta apresentação",
@@ -28506,7 +28450,7 @@ export const ptBR = {
     inviteTitle: "Convidar para a chamada",
     inviteNone: "Todos que você pode chamar já estão aqui.",
     inviteSearch: "Buscar pessoas e agentes",
-    inviteEmpty: "Ninguém com “{{q}}”",
+    inviteEmpty: "Nada encontrado com “{{q}}”.",
     invitePeople: "Pessoas",
     inviteAgents: "Agentes",
     inviteJoins: "Ainda não está neste canal",

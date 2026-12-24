@@ -1464,7 +1464,7 @@ function ChannelView({
     [t],
   );
   useChannelRealtime(org.id, channel.id, readable);
-  useNoAiAutoOpen(channel.id, isMember, chrome?.panel ? outerPanel : openAgentPanel);
+  useNoAiAutoOpen(channel.id, isMember);
 
   const channelAgents = useMemo(
     () =>
@@ -6657,7 +6657,7 @@ function ChannelDetails({
       searchLabel={t("channel.detailsSearch")}
       searchPlaceholder={t("channel.detailsSearch")}
       isEmpty={roster.isSuccess && shown.length === 0 && Boolean(needle)}
-      emptyText={t("channel.detailsEmpty", { q })}
+      emptyText={t("common.noMatch", { q })}
     >
       <p className="member-caption">
         {t(channel.visibility === "public" ? "channelMembers.captionOpen" : "channelMembers.caption")}

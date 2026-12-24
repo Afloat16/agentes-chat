@@ -63,7 +63,7 @@ export function CallAiCard({ agentId, ai, onClose }: { agentId: string; ai: Call
   const shared = fix === "share" ? share : null;
   const actions =
     fix === "connect"
-      ? go(t("noAi.action"), () => openConnectAi({ agentId }))
+      ? go(t("connectAi.title.any"), () => openConnectAi({ agentId }))
       : fix === "budget"
         ? go(t("usageCard.raiseBudget"), () => openAgentEdit(agentId))
         : fix === "computer"

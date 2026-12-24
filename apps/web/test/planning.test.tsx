@@ -1128,7 +1128,7 @@ describe("Rotinas", () => {
     expect(found()).toEqual([expect.stringContaining("De olho na concorrência")]);
     await type(search, "sem resultado aqui");
     expect(found()).toEqual([]);
-    expect(screen().getByRole("listbox").textContent).toContain("Nenhum modelo encontrado");
+    expect(screen().getByRole("listbox").textContent).toContain("Nada encontrado com");
   });
 
   test("Nova rotina: the templates work from the keyboard alone, and Esc leaves the form open", async () => {

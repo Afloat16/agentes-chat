@@ -40,12 +40,13 @@ function pictures() {
 test("who may add an AI is offered one when the plan runs out, anyone else only sees which account it is", async () => {
   await open(usageRunsOut);
   expect(words()).toContain("Will run out");
-  expect(pressable("Add another account")).not.toBeNull();
+  // The page's own, and the one beside the warning.
+  expect(controls().filter((c) => c === "Add AI")).toHaveLength(2);
   await open((state) => {
     usageRunsOut(state);
     meWithRole(state, []);
   });
-  expect(pressable("Add another account")).toBeNull();
+  expect(controls()).not.toContain("Add AI");
   await press("See details");
   // Its own view: its limits now, and nothing to share of one account.
   expect(words()).toContain("Limits now");

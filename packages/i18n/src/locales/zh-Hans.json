@@ -12,6 +12,7 @@
     "details": "详情",
     "joinSentences": "{{a}}{{b}}",
     "cantUndo": "此操作无法撤销。",
+    "noMatch": "没有找到“{{q}}”相关内容。",
     "removeName": "移除 {{name}}",
     "about": "关于“{{label}}”",
     "askAgent": "让 {{name}} 来做",
@@ -186,7 +187,6 @@
     "aboveYou": "高于你的角色",
     "search": "搜索角色",
     "noneYet": "还没有角色。创建一个，给部分成员更多权限。",
-    "noMatch": "没有与“{{q}}”匹配的角色。",
     "full": "这个工作区已有 {{max}} 个角色。删除一个才能创建新的。",
     "loadError": "无法加载角色。{{cause}}",
     "move": "移动{{name}}",
@@ -216,7 +216,6 @@
     "gone": "有人删除了这个角色。",
     "backToList": "返回角色",
     "searchPermission": "搜索权限",
-    "noPermissionMatch": "没有与“{{q}}”匹配的权限。",
     "everyoneTip": "所有人都可以。点击选择谁可以。",
     "only": "仅{{names}}",
     "notHeld": "你没有这项权限。",
@@ -257,8 +256,7 @@
       "openAllTitle": "要向所有人开放 #{{channel}} 吗？",
       "openAllText": "全部历史将对工作区开放。",
       "admin": "开启管理员后，拥有{{name}}的人能看到所有频道。",
-      "onlyGeneral": "目前只有 #general。",
-      "noMatch": "没有与“{{q}}”匹配的频道。"
+      "onlyGeneral": "目前只有 #general。"
     },
     "sees": {
       "title": "谁能看到 #{{channel}}",
@@ -275,11 +273,9 @@
       "search": "搜索智能体",
       "notYours": "只有{{name}}的负责人{{owner}}或可以编辑智能体的人能更改。",
       "notYoursNoOwner": "只有可以编辑智能体的人能更改。",
-      "none": "还没有智能体。",
-      "noMatch": "没有与“{{q}}”匹配的智能体。"
+      "none": "还没有智能体。"
     },
     "talks": {
-      "title": "谁与{{name}}对话",
       "some": "仅部分角色和成员",
       "ownerDesc": "{{name}}的负责人",
       "losing": "将不再与{{agent}}对话："
@@ -290,8 +286,7 @@
       "removed": "{{person}}不再拥有{{name}}",
       "undo": "撤销",
       "selfTitle": "要把自己从{{name}}移除吗？",
-      "selfText": "你将失去只有{{name}}给你的权限。只有比你高的人才能还给你。",
-      "noMatch": "没有与“{{q}}”匹配的人。"
+      "selfText": "你将失去只有{{name}}给你的权限。只有比你高的人才能还给你。"
     },
     "mail": {
       "title": "{{agent}}将失去{{owner}}的邮箱",
@@ -1788,7 +1783,6 @@
       "planLaterAny": "订阅套餐",
       "aiDone": "已连接 {{label}}",
       "aiDoneAny": "已连接 AI",
-      "connect": "连接 AI",
       "working": "{{name}} 正在做第一项成果",
       "workingLine": "第一项成果几分钟后就到。",
       "waiting": "{{name}} 的第一项成果",
@@ -2365,7 +2359,6 @@
   },
   "sidebarAgents": {
     "more_other": "团队中还有 {{count}} 个智能体",
-    "newAgent": "新智能体",
     "count_other": "{{count}} 个智能体",
     "workingIn": "正在 #{{channel}} 工作",
     "ofOwner": "{{owner}} 的"
@@ -2700,7 +2693,6 @@
         "caresFor": "负责"
       },
       "noChannel": "不在任何频道",
-      "none": "没有匹配的智能体。",
       "bulk": {
         "label": "已选的智能体",
         "select": "选择",
@@ -2832,7 +2824,6 @@
       "targets": "有例外的角色和成员",
       "add": "添加角色或成员",
       "addSearch": "搜索角色或成员",
-      "addNone": "没有找到角色或成员",
       "groupRoles": "角色",
       "groupPeople": "成员",
       "clear": "移除例外",
@@ -2949,7 +2940,6 @@
     "detailsTitle": "#{{channel}}",
     "detailsTitlePersonal": "{{channel}}",
     "detailsSearch": "搜索成员或智能体",
-    "detailsEmpty": "没有找到“{{q}}”。",
     "topicLabel": "频道描述",
     "topicPlaceholder": "这个频道是关于什么的？",
     "noTopic": "无描述",
@@ -3210,7 +3200,6 @@
       "mine": "你的 AI",
       "mineTitle": "与你对话时 {{name}} 的思考方式",
       "mineHelp": "你与{{name}}的对话使用你的套餐或共享给你的套餐思考，且仅限你的对话。",
-      "connectMine": "连接我的套餐",
       "mineYours": "你的套餐",
       "mineOf": "{{owner}}的套餐",
       "mineKey": "工作区的密钥",
@@ -3670,8 +3659,7 @@
   "noAi": {
     "banner": {
       "org": "你的智能体还没有 AI。",
-      "orgHint": "你也可以直接在聊天中说，比如“用我的 Claude 套餐”。",
-      "orgAction": "连接 AI"
+      "orgHint": "你也可以直接在聊天中说，比如“用我的 Claude 套餐”。"
     },
     "agent": "{{name}} 不会回复，因为他还没有连接 AI。",
     "agent_female": "{{name}} 不会回复，因为她还没有连接 AI。",
@@ -3709,7 +3697,6 @@
       "answering": "{{name}} 正在回复…",
       "stillMissing": "{{name}} 仍未连接 AI。"
     },
-    "action": "连接",
     "locked": "谁可以为 {{name}} 连接 AI：管理员（使用 API 密钥），或 {{owner}}（使用自己的套餐）。",
     "lockedAdmins": "只有管理员可以连接 AI。",
     "useOwn": "使用 {{computer}} 上的 {{plan}}",
@@ -3815,7 +3802,6 @@
       "seeAll": "查看全部 {{count}} 个账号",
       "allTitle": "所有账号",
       "search": "搜索账号或成员",
-      "none": "没有这个名称的账号。",
       "other": "连接其他 AI",
       "told": "{{name}} 会收到一封相关邮件。"
     },
@@ -3874,7 +3860,6 @@
       "placeholder": "选择套餐",
       "search": "搜索服务商",
       "searchPlaceholder": "服务商名称",
-      "noResults": "没有找到服务商",
       "list": "服务商"
     },
     "plan": {
@@ -4122,7 +4107,7 @@
     "changeModel": "更换模型",
     "changeAccount": "选择其他账号",
     "chooseTools": "选择工具",
-    "addAccount": "再添加一个账号",
+    "addAccount": "添加 AI",
     "chooseBrain": "选择由谁思考",
     "raiseBudget": "提高预算",
     "lineUnknown": "套餐一重置就会继续。快速回复不受影响。",
@@ -4657,7 +4642,6 @@
     "members": "初始成员",
     "membersPersonal": "参与的人",
     "membersSearch": "搜索成员或智能体",
-    "membersEmpty": "没有找到“{{q}}”。",
     "selected_other": "已选 {{count}} 个",
     "create": "创建 #{{name}}",
     "createPersonal": "创建对话"
@@ -5011,6 +4995,7 @@
     "by": "{{person}} · {{time}}",
     "remove": "移除",
     "removeLabel": "移除 {{name}}",
+    "removeTitle": "移除 {{name}}？",
     "removeFailed": "无法移除。电脑开着吗？"
   },
   "vault": {
@@ -5194,7 +5179,6 @@
       "peopleGroup": "成员",
       "add": "添加角色或成员",
       "addSearch": "搜索角色和成员",
-      "noMatch": "未找到任何人",
       "levelOf": "{{name}} 可以做什么",
       "follows": "它遵循 {{source}} 的默认权限。",
       "own": "它有自己的权限，而不是 {{source}} 的默认权限。",
@@ -6339,7 +6323,6 @@
     "viewMemory": "查看记忆",
     "runsSearch": "搜索运行记录",
     "runsPlaceholder": "按频道、PR 或主题搜索",
-    "runsEmpty": "没有与“{{q}}”匹配的运行记录。",
     "runsNone": "还没有运行记录。",
     "runNoText": "无文本",
     "runPrivate": "在你未参与的对话中",
@@ -6660,7 +6643,7 @@
             "failed": "暂时无法更改"
           },
           "search": "查找智能体",
-          "noMatch": "没有名为“{{q}}”的智能体",
+          "noMatch": "没有找到“{{q}}”相关内容。",
           "pick": "选择智能体",
           "use_other": "用于 {{count}} 个智能体",
           "done_other": "{{count}} 个智能体现在使用 {{setup}} 思考。",
@@ -6992,7 +6975,6 @@
       "setAll": "全部更改",
       "connectorsPersonal": "你的应用",
       "builtin": "agentes 内置",
-      "noMatch": "没有与“{{q}}”匹配的内容",
       "noneHere": "此筛选下没有内容",
       "fineTune": "逐个工具的精细设置在 设置 › 应用 中进行。这里是每个应用一个级别。",
       "always": {
@@ -7391,7 +7373,6 @@
       "lesson": "此经验的操作",
       "rule": "此规则的操作"
     },
-    "emptySearch": "没有找到与“{{q}}”相关的内容。",
     "emptyTab": "这里暂时没有内容。",
     "emptyTitle": "{{name}} 的记忆从这里开始",
     "emptyText": "每次对话都能学到团队工作方式的新内容。",
@@ -7554,8 +7535,7 @@
       "ok_other": "允许 {{count}} 个应用",
       "okNone": "不用应用，继续",
       "empty": "{{org}}还没有连接任何应用。",
-      "emptyPersonal": "你还没有连接任何应用。",
-      "connectOther": "连接其他应用"
+      "emptyPersonal": "你还没有连接任何应用。"
     },
     "where": {
       "todo": "加入{{channel}}",
@@ -7581,8 +7561,6 @@
       "doneYou": "我只和你交流",
       "doneOwner": "我只和{{name}}交流",
       "donePeople": "我和你选的人交流",
-      "title": "谁可以和{{name}}交流",
-      "title_female": "谁可以和{{name}}交流",
       "people": "人员和角色",
       "add": "选择人员",
       "addMore": "再添加一个人",
@@ -7944,7 +7922,6 @@
     "connectedCount_other": "工作区已连接 {{count}} 个",
     "all": "全部：",
     "connectorsLabel": "应用和权限级别",
-    "connectOther": "连接其他应用",
     "skillsTitle": "工作区的技能",
     "skillsHelp": "{{name}} 需要时会查阅的手册。",
     "importCard": "来自其他应用",
@@ -8554,9 +8531,7 @@
     "addChannel": "添加频道",
     "addChannelPersonal": "添加对话",
     "addAgent": "添加智能体",
-    "noChannel": "没有与“{{query}}”匹配的频道。",
     "noChannels": "还没有其他频道。",
-    "noAgent": "没有与“{{query}}”匹配的智能体。",
     "noAgents": "还没有其他智能体。",
     "general": "所有人都在 #{{channel}}。",
     "rightHand": "每个人都有 {{name}}。",
@@ -8624,7 +8599,6 @@
       "emails": "邮件"
     },
     "typesCount_other": "{{count}} 种类型",
-    "noMatch": "没有与“{{query}}”匹配的邀请。",
     "links": "链接",
     "emails": "邮件邀请",
     "viaLinkOf": "{{when}}通过 {{name}} 的链接申请",
@@ -9237,7 +9211,6 @@
       "value": "在 #{{number}} 之后",
       "placeholder": "在某个任务之后",
       "search": "搜索任务",
-      "noResults": "没有包含这些词的未完成任务",
       "clear": "取消顺序",
       "waits": "#{{number}} 完成后，{{name}} 会开始",
       "startNow": "现在开始"
@@ -9637,7 +9610,6 @@
       "placeholder": "选择模板",
       "search": "搜索模板",
       "searchPlaceholder": "名称、领域或应用",
-      "noResults": "未找到模板",
       "list": "模板",
       "needsApp": "需要这个应用：{{app}}",
       "needsApps": "需要以下应用之一：{{apps}}",
@@ -10683,7 +10655,6 @@
       "comment": "可以评论",
       "add": "添加",
       "added": "{{name}} 已加入专项任务",
-      "noMatch": "没有叫这个名字的人。",
       "who": "参与者",
       "owner": "所有者",
       "you": "你",
@@ -10906,7 +10877,6 @@
   "models": {
     "search": "搜索模型",
     "searchPlaceholder": "名称或厂商",
-    "noResults": "没有找到模型",
     "list": "模型",
     "picks": "{{provider}} · 推荐选择"
   },
@@ -10928,7 +10898,6 @@
     "listFailed": "服务器没有列出模型（{{error}}）。请在下方输入每个模型的 ID。",
     "choose": "选择智能体可以使用的模型",
     "search": "搜索模型",
-    "noMatch": "没有包含“{{query}}”的模型。",
     "addModel": "添加模型",
     "add": "添加",
     "modelPlaceholder": "模型 ID，例如 llama-4",
@@ -10961,7 +10930,6 @@
   "timezone": {
     "search": "搜索时区",
     "searchPlaceholder": "城市、国家、UTC+8…",
-    "noResults": "没有这个名称的时区。",
     "list": "时区",
     "group": {
       "suggested": "推荐",
@@ -11227,7 +11195,6 @@
     "emptyTitle": "教一次，每个智能体都会",
     "emptyText": "技能是智能体在工作需要时遵循的做事方式。",
     "search": "搜索技能",
-    "noResults": "没有与“{{q}}”匹配的技能。",
     "version": "v{{version}}",
     "usedBy_other": "{{count}} 个智能体在使用",
     "agents": {
@@ -11646,7 +11613,7 @@
     "spare": "留作后备",
     "spareSaved": "{{name}} 已留作后备。",
     "connected": "{{name}} 已连接。",
-    "choose": "选择 AI",
+    "choose": "连接 AI",
     "use": "使用",
     "useIt": "使用 {{name}}",
     "more": "用于更多智能体",
@@ -11678,8 +11645,6 @@
       "workspace": "工作区的",
       "none": "选择账号",
       "search": "按名称、AI、套餐或所有者搜索",
-      "noMatch": "没有匹配的账号。",
-      "noModel": "没有匹配的模型。",
       "empty": "还没有账号。",
       "addLine": "Claude、ChatGPT、Gemini 等，或 API 密钥",
       "manage": "管理账号",
@@ -11997,8 +11962,6 @@
     "onlyOwnerRoleForNow": "暂时只有拥有 {{role}} 角色的人",
     "search": "搜索角色和成员",
     "searchPeople": "搜索成员",
-    "noMatch": "没有这个名称的角色或成员。",
-    "noMatchPeople": "没有这个名字的人。",
     "pickSomeone": "请至少选择一位成员或一个角色。",
     "summary": {
       "everyone": "工作区所有人",
@@ -12101,7 +12064,6 @@
   "emoji": {
     "dialog": "表情",
     "search": "搜索表情",
-    "noResults": "没有找到表情。",
     "recent": "最近使用",
     "results": "结果",
     "categories": {
@@ -12401,8 +12363,7 @@
     "accountKeywords": "主题 外观 浅色 深色 夜间模式 语言 theme language",
     "newChannel": "新建频道",
     "createKeywords": "创建 新建 添加 create new",
-    "appsKeywords": "应用 商店 应用商店 连接 连接器 集成 mcp 服务 app",
-    "empty": "没有找到“{{q}}”相关内容。"
+    "appsKeywords": "应用 商店 应用商店 连接 连接器 集成 mcp 服务 app"
   },
   "recents": {
     "title": "从上次离开的地方继续",
@@ -12696,7 +12657,6 @@
       "refresh": "重新读取",
       "reading": "正在读取电脑上的文件…",
       "empty": "还没有文件。",
-      "noMatch": "没有与“{{query}}”匹配的文件。",
       "truncated_other": "显示前 {{formatted}} 个文件。",
       "hasChanges": "有改动",
       "opening": "正在打开文件…",
@@ -13181,7 +13141,6 @@
     },
     "allPages": "全部",
     "search": "搜索页面",
-    "noMatch": "没有这个名称的页面。",
     "tags": "标签",
     "recent": "最近编辑",
     "emptyTitle": "留下团队需要知道的内容",
@@ -13364,7 +13323,6 @@
       "none": "回收站是空的。",
       "restore": "恢复",
       "restoreMany_other": "恢复 {{count}} 个",
-      "purge": "永久删除",
       "empty": "清空回收站",
       "emptyTitle_other": "永久删除 {{count}} 页？",
       "emptyText": "它们会连同历史一起消失。此操作无法撤销。",
@@ -13386,7 +13344,6 @@
     "audienceRoleDetail": "角色",
     "audienceAgentDetail": "智能体",
     "audiencePeople": "成员",
-    "audienceNoMatch": "没有这个名称的人。",
     "audienceSaved": "访问权限已更新。",
     "audienceOpened": "所有人都可以查看和编辑。",
     "noAccessTitle": "你没有这个页面的访问权限",
@@ -13653,9 +13610,7 @@
       "search": "搜索模型",
       "account": "账号",
       "accountOf": "账号：{{account}}",
-      "connectAccount": "连接其他账号",
       "ais": "AI",
-      "connect": "连接一个 AI",
       "applies": "从下一次回复起生效。",
       "more": "更多选项",
       "undo": "撤销",
@@ -14290,7 +14245,6 @@
     "moveTitle_other": "移动 {{count}} 项",
     "moveTo": "文件夹",
     "moveSearch": "搜索文件夹",
-    "moveEmpty": "没有名为“{{q}}”的文件夹。",
     "moveHere": "当前位置",
     "moveToName": "移动到 {{name}}",
     "moved_other": "已将 {{count}} 项移动到 {{name}}。",
@@ -14697,7 +14651,6 @@
     "emptyError": "请至少选择一个仓库，或改回“全部”。",
     "dialogTitle": "{{name}} 的仓库",
     "search": "搜索仓库",
-    "noMatch": "没有包含“{{q}}”的仓库",
     "noMatchHelp": "只会显示已连接到 GitHub 的账号下的仓库。如果仓库在其他账号下，请在那里安装 GitHub 应用。",
     "installOther": "安装到其他账号",
     "dialogDesc": "{{name}} 可以在这些地方拉取代码、推送和创建 PR。",
@@ -14817,7 +14770,6 @@
     "addAccountName": "添加另一个 {{name}} 账号",
     "search": "搜索应用",
     "searchPlaceholder": "按名称或功能搜索",
-    "empty": "没有与“{{q}}”匹配的应用",
     "emptyText": "你可以通过地址连接任意服务。",
     "noneTitle": "连接团队的应用",
     "noneTitlePersonal": "连接你的应用",
@@ -15921,7 +15873,7 @@
       "list_threads": "列出对话",
       "forward_message": "转发邮件",
       "add_label_to_email": "为邮件添加标签",
-      "move_to_trash": "移到废纸篓",
+      "move_to_trash": "移到回收站",
       "get_profile": "查看已登录账号",
       "find_file": "查找文件",
       "find_folder": "查找文件夹",
@@ -16433,7 +16385,6 @@
     "all_other": "全部 {{count}} 个工具，按主题分类",
     "search": "搜索工具",
     "clearSearch": "清除搜索",
-    "noMatch": "没有找到“{{q}}”相关内容。",
     "noTools": "服务器没有提供任何工具。",
     "unreadable": "无法读取应用的工具：{{reason}}",
     "refresh": "查找新工具",
@@ -17184,7 +17135,6 @@
       "context_item": "上下文",
       "action": "团队操作"
     },
-    "empty": "没有找到“{{q}}”相关内容。",
     "hint": "搜索你所在的频道。",
     "inChannel": "在 #{{channel}}",
     "count_other": "{{count}} 个结果",
@@ -17242,8 +17192,6 @@
     "clearRecent": "清除",
     "pickDate": "日期",
     "dateHint": "输入日期，例如 2026-10-05、2026-10 或 2026",
-    "noMatch": "这里没有叫这个名字的人。",
-    "noPlace": "没有这个名字的频道或私信。",
     "sort": {
       "label": "排序",
       "newest": "最新",
@@ -18675,7 +18623,6 @@
       "text": "连接电脑、手机或浏览器供智能体使用。",
       "phonesTitle": "还没有手机",
       "phonesText": "把 Android 手机插到已连接的电脑上，或把 iPhone 插到 Mac 上。",
-      "searchTitle": "没有匹配的设备",
       "searchText": "试试其他名称。"
     },
     "choose": {
@@ -20192,7 +20139,7 @@
       "date": "{{date}}"
     },
     "daysHours": "{{days}}{{hours}}",
-    "connect": "再添加一个账号",
+    "connect": "添加 AI",
     "chart": {
       "label": "{{name}}目前的用量和按今天速度的预计",
       "apiLabel": "本月 API 花费：目前和按今天速度的预计",
@@ -23303,7 +23250,6 @@
       "next": "更多智能体"
     },
     "table": "任务",
-    "noResults": "没有符合这次搜索的任务。",
     "toggleAgent": "显示或隐藏 {{name}} 的任务",
     "using": "正在使用 {{names}}",
     "panel": {
@@ -23614,7 +23560,6 @@
   "agentPicker": {
     "search": "搜索智能体",
     "list": "智能体",
-    "empty": "没有与“{{q}}”匹配的智能体",
     "more": "+{{count}}"
   },
   "dashboards": {
@@ -23960,7 +23905,6 @@
     "adminsPersonal": "管理这里的人也能看到。",
     "tied": "在你更改之前，跟随对话中的成员。",
     "search": "搜索成员",
-    "noMatch": "没有这个名字的人",
     "moreOptions": "更多选项",
     "limited": "访问受限",
     "rolesToo": "已在此页面上的角色仍可查看。"
@@ -24022,6 +23966,8 @@
     "renew": "续期 24 小时",
     "changed": "链接有效期已更新",
     "revoke": "撤销链接",
+    "revokeTitle": "撤销公开链接？",
+    "revokeText": "持有此链接的人将无法再打开文件。新链接会使用另一个地址。",
     "revoked": "链接已撤销",
     "created": "已创建公开链接",
     "expiry": "{{when}} 到期",
@@ -24049,7 +23995,6 @@
     "whereDmGone": "一条私信",
     "whereDmBetween": "{{names}} 之间的私信",
     "whereChannel": "#{{name}} 的成员",
-    "noResults": "没有这个名字的人",
     "groupPeople": "人",
     "groupRoles": "角色",
     "you": "{{name}}（你）",
@@ -24639,7 +24584,6 @@
     "type": {
       "font": "字体",
       "search": "搜索字体",
-      "noResults": "没有这个名称的字体",
       "list": "字体",
       "groups": {
         "slides": "此演示文稿中",
@@ -26447,7 +26391,7 @@
     "inviteTitle": "邀请加入通话",
     "inviteNone": "你能呼叫的人都已经在这里了。",
     "inviteSearch": "搜索成员和智能体",
-    "inviteEmpty": "没有与“{{q}}”匹配的人",
+    "inviteEmpty": "没有找到“{{q}}”相关内容。",
     "invitePeople": "成员",
     "inviteAgents": "智能体",
     "inviteJoins": "还不在这个频道",

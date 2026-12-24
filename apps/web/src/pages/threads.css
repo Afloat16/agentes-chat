@@ -18,15 +18,6 @@
 }
 
 /* Out over the page's side room: where the tabs scroll, they slide under the work area's edges. */
-.threads-tabs {
-  overflow-x: auto;
-  scrollbar-width: none;
-  margin: 0 calc(-1 * var(--page-x));
-  padding: 2px var(--page-x);
-}
-.threads-tabs::-webkit-scrollbar {
-  display: none;
-}
 /* One toolbar: search, filter menus and toggles share a height (36), the pill radius and the field look. */
 .threads-note {
   flex-wrap: wrap;

@@ -354,7 +354,7 @@ export function PickerHost() {
       ) : null}
       {ask && shown.length === 0 ? (
         <Text variant="subhead" tone="muted" style={styles.empty}>
-          {t("mobile.picker.none", { text: typed })}
+          {t("common.noMatch", { q: typed })}
         </Text>
       ) : null}
     </Sheet>

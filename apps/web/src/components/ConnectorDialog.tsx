@@ -738,7 +738,7 @@ function WhoChecks({ who }: { who: ReturnType<typeof useWho> }) {
       searchPlaceholder={t("agentPicker.search")}
       listLabel={t("agentPicker.list")}
       isEmpty={shown.length === 0}
-      emptyText={t("agentPicker.empty", { q: query.trim() })}
+      emptyText={t("common.noMatch", { q: query.trim() })}
     >
       <div className="conn-who">
         {shown.length > 1 ? (

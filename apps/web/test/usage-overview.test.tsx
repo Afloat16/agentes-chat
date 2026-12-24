@@ -313,7 +313,7 @@ test("a plan that runs out says when, offers another account and opens its own l
   };
   await openUsage(createFakeApi(state));
   expect(text(status())).toMatch(/^Vai faltar .+ chega ao limite .+, por volta das .+ Só renova /);
-  expect(within(status()).getByRole("button", { name: "Adicionar outra conta" })).toBeTruthy();
+  expect(within(status()).getByRole("button", { name: "Adicionar IA" })).toBeTruthy();
   // The plans cover it all: no amount paid by a key.
   expect(text(document.querySelector(".uso-facts > div:last-child"))).toBe("Preço na API≈ US$ 77,00");
   await press(within(status()).getByRole("button", { name: "Ver detalhes" }));

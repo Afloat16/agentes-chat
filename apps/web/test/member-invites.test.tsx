@@ -978,7 +978,7 @@ describe("People › Convites", () => {
     const rows = within(screen().getByRole("region", { name: "Convites por e-mail" })).getAllByRole("group");
     expect(rows.map((r) => r.getAttribute("aria-label"))).toEqual(["Convite para sup@example.com"]);
     await type(search, "ninguém");
-    expect(text()).toContain("Nenhum convite com “ninguém”.");
+    expect(text()).toContain("Nada encontrado com “ninguém”.");
     cleanup();
 
     await members(seedState(), "invites");

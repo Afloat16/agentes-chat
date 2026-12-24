@@ -12,6 +12,7 @@
     "details": "Detalles",
     "joinSentences": "{{a}} {{b}}",
     "cantUndo": "No se puede deshacer.",
+    "noMatch": "No se encontró nada para “{{q}}”.",
     "removeName": "Quitar a {{name}}",
     "about": "Acerca de {{label}}",
     "askAgent": "Pídele a {{name}}",
@@ -196,7 +197,6 @@
     "aboveYou": "Por encima de tu rol",
     "search": "Buscar rol",
     "noneYet": "Todavía no hay roles. Crea uno para darles más a algunas personas.",
-    "noMatch": "Ningún rol con “{{q}}”.",
     "full": "Este espacio de trabajo ya tiene {{max}} roles. Borra uno para crear otro.",
     "loadError": "No se pudieron cargar los roles. {{cause}}",
     "move": "Mover {{name}}",
@@ -240,7 +240,6 @@
     "gone": "Alguien borró este rol.",
     "backToList": "Volver a los roles",
     "searchPermission": "Buscar permiso",
-    "noPermissionMatch": "Ningún permiso con “{{q}}”.",
     "everyoneTip": "Todos pueden. Haz clic para elegir quién puede.",
     "only": "Solo {{names}}",
     "notHeld": "No tienes este permiso.",
@@ -283,8 +282,7 @@
       "openAllTitle": "¿Abrir #{{channel}} para todos?",
       "openAllText": "Todo el historial queda abierto para el espacio de trabajo.",
       "admin": "Con Administrador, quien tiene {{name}} ve todos los canales.",
-      "onlyGeneral": "Por ahora solo existe #general.",
-      "noMatch": "Ningún canal con “{{q}}”."
+      "onlyGeneral": "Por ahora solo existe #general."
     },
     "sees": {
       "title": "Quién ve #{{channel}}",
@@ -301,11 +299,9 @@
       "search": "Buscar agente",
       "notYours": "Solo {{owner}}, responsable de {{name}}, o quien edita agentes lo cambia.",
       "notYoursNoOwner": "Solo quien edita agentes lo cambia.",
-      "none": "Todavía no hay agentes.",
-      "noMatch": "Ningún agente con “{{q}}”."
+      "none": "Todavía no hay agentes."
     },
     "talks": {
-      "title": "Quién habla con {{name}}",
       "some": "Solo algunos roles y personas",
       "ownerDesc": "Quien es responsable de {{name}}",
       "losing": "Dejan de hablar con {{agent}}:"
@@ -316,8 +312,7 @@
       "removed": "{{person}} ya no tiene {{name}}",
       "undo": "Deshacer",
       "selfTitle": "¿Quitarte de {{name}}?",
-      "selfText": "Dejas de poder lo que solo {{name}} da. Solo alguien por encima de ti lo devuelve.",
-      "noMatch": "Nadie con “{{q}}”."
+      "selfText": "Dejas de poder lo que solo {{name}} da. Solo alguien por encima de ti lo devuelve."
     },
     "mail": {
       "title": "{{agent}} pierde el buzón de {{owner}}",
@@ -1932,7 +1927,6 @@
       "planLaterAny": "Suscribirse a un plan",
       "aiDone": "{{label}} conectado",
       "aiDoneAny": "IA conectada",
-      "connect": "Conectar la IA",
       "working": "{{name}} está haciendo la primera entrega",
       "workingLine": "La primera entrega llega en unos minutos.",
       "waiting": "La primera entrega de {{name}}",
@@ -2531,7 +2525,6 @@
     "more_one": "1 agente más en Equipo",
     "more_many": "{{count}} agentes más en Equipo",
     "more_other": "{{count}} agentes más en Equipo",
-    "newAgent": "Nuevo agente",
     "count_one": "{{count}} agente",
     "count_many": "{{count}} agentes",
     "count_other": "{{count}} agentes",
@@ -2884,7 +2877,6 @@
         "caresFor": "Se ocupa de"
       },
       "noChannel": "En ningún canal",
-      "none": "Ningún agente coincide.",
       "bulk": {
         "label": "Agentes seleccionados",
         "select": "Seleccionar",
@@ -3060,7 +3052,6 @@
       "targets": "Roles y personas con excepción",
       "add": "Agregar un rol o una persona",
       "addSearch": "Buscar roles o personas",
-      "addNone": "Ningún rol o persona encontrado",
       "groupRoles": "Roles",
       "groupPeople": "Personas",
       "clear": "Quitar excepción",
@@ -3179,7 +3170,6 @@
     "detailsTitle": "#{{channel}}",
     "detailsTitlePersonal": "{{channel}}",
     "detailsSearch": "Buscar personas o agentes",
-    "detailsEmpty": "No se encontró a nadie para “{{q}}”.",
     "topicLabel": "Descripción del canal",
     "topicPlaceholder": "¿De qué trata este canal?",
     "noTopic": "Sin descripción",
@@ -3483,7 +3473,6 @@
       "mine": "Tu IA",
       "mineTitle": "Quién piensa por {{name}} para ti",
       "mineHelp": "Tu conversación con {{name}} piensa con tu plan o uno compartido contigo, y solo la tuya.",
-      "connectMine": "Conectar mi plan",
       "mineYours": "tu plan",
       "mineOf": "plan de {{owner}}",
       "mineKey": "clave del workspace",
@@ -3987,8 +3976,7 @@
   "noAi": {
     "banner": {
       "org": "Tus agentes todavía no tienen una IA.",
-      "orgHint": "También puedes pedirlo en el chat, como “usa mi plan de Claude”.",
-      "orgAction": "Conectar una IA"
+      "orgHint": "También puedes pedirlo en el chat, como “usa mi plan de Claude”."
     },
     "agent": "{{name}} no responderá porque no tiene una IA conectada.",
     "agent_female": "{{name}} no responderá porque no tiene una IA conectada.",
@@ -4026,7 +4014,6 @@
       "answering": "{{name}} está respondiendo…",
       "stillMissing": "{{name}} todavía no tiene una IA conectada."
     },
-    "action": "Conectar",
     "locked": "Quién conecta la IA de {{name}}: un admin, con una clave de API, o {{owner}}, con su propio plan.",
     "lockedAdmins": "Solo un admin puede conectar una IA.",
     "useOwn": "Usar {{plan}} en {{computer}}",
@@ -4136,7 +4123,6 @@
       "seeAll": "Ver las {{count}} cuentas",
       "allTitle": "Todas las cuentas",
       "search": "Buscar una cuenta o una persona",
-      "none": "Ninguna cuenta con ese nombre.",
       "other": "Conectar otra IA",
       "told": "{{name}} recibe un correo sobre esto."
     },
@@ -4203,7 +4189,6 @@
       "placeholder": "Elige un plan",
       "search": "Buscar proveedores",
       "searchPlaceholder": "Nombre del proveedor",
-      "noResults": "No se encontró ningún proveedor",
       "list": "Proveedores"
     },
     "plan": {
@@ -4453,7 +4438,7 @@
     "changeModel": "Cambiar modelo",
     "changeAccount": "Elegir otra cuenta",
     "chooseTools": "Elegir herramientas",
-    "addAccount": "Agregar otra cuenta",
+    "addAccount": "Agregar IA",
     "chooseBrain": "Elegir quién piensa",
     "raiseBudget": "Aumentar el presupuesto",
     "lineUnknown": "Retoma en cuanto el plan se renueve. Las respuestas rápidas siguen.",
@@ -5006,7 +4991,6 @@
     "members": "Miembros iniciales",
     "membersPersonal": "Quién participa",
     "membersSearch": "Buscar personas o agentes",
-    "membersEmpty": "No se encontró a nadie para “{{q}}”.",
     "selected_one": "{{count}} seleccionado",
     "selected_many": "{{count}} seleccionados",
     "selected_other": "{{count}} seleccionados",
@@ -5369,6 +5353,7 @@
     "by": "{{person}} · {{time}}",
     "remove": "Quitar",
     "removeLabel": "Quitar {{name}}",
+    "removeTitle": "¿Quitar {{name}}?",
     "removeFailed": "No se pudo quitar. ¿La computadora está encendida?"
   },
   "vault": {
@@ -5572,7 +5557,6 @@
       "peopleGroup": "Personas",
       "add": "Agregar un rol o una persona",
       "addSearch": "Buscar roles y personas",
-      "noMatch": "No se encontró a nadie",
       "levelOf": "Qué puede hacer {{name}}",
       "follows": "Sigue el acceso predeterminado de {{source}}.",
       "own": "Tiene su propio acceso, no el predeterminado de {{source}}.",
@@ -6827,7 +6811,6 @@
     "viewMemory": "Ver memoria",
     "runsSearch": "Buscar ejecuciones",
     "runsPlaceholder": "Busca por canal, PR o tema",
-    "runsEmpty": "No hay ejecuciones que coincidan con “{{q}}”.",
     "runsNone": "Todavía no hay ejecuciones.",
     "runNoText": "Sin texto",
     "runPrivate": "En una conversación de la que no formas parte",
@@ -7138,7 +7121,7 @@
             "failed": "No se pudo cambiar ahora"
           },
           "search": "Buscar un agente",
-          "noMatch": "Ningún agente se llama “{{q}}”",
+          "noMatch": "No se encontró nada para “{{q}}”.",
           "pick": "Elige los agentes",
           "use_one": "Usar en {{count}} agente",
           "use_many": "Usar en {{count}} agentes",
@@ -7489,7 +7472,6 @@
       "setAll": "Cambiar todos",
       "connectorsPersonal": "Tus apps",
       "builtin": "Integrado en agentes",
-      "noMatch": "Nada coincide con “{{q}}”",
       "noneHere": "Nada en este filtro",
       "fineTune": "El ajuste fino, herramienta por herramienta, está en Aplicaciones. Aquí es un nivel por app.",
       "always": {
@@ -7904,7 +7886,6 @@
       "lesson": "Acciones de esta lección",
       "rule": "Acciones de esta regla"
     },
-    "emptySearch": "No se encontró nada para “{{q}}”.",
     "emptyTab": "Nada por aquí por ahora.",
     "emptyTitle": "La memoria de {{name}} empieza aquí",
     "emptyText": "Cada conversación enseña algo nuevo sobre cómo trabaja el equipo.",
@@ -8079,8 +8060,7 @@
       "ok_other": "Permitir {{count}} apps",
       "okNone": "Continuar sin apps",
       "empty": "{{org}} aún no tiene apps conectadas.",
-      "emptyPersonal": "Aún no tienes apps conectadas.",
-      "connectOther": "Conectar otra app"
+      "emptyPersonal": "Aún no tienes apps conectadas."
     },
     "where": {
       "todo": "Unirse a {{channel}}",
@@ -8108,8 +8088,6 @@
       "doneYou": "Hablo solo contigo",
       "doneOwner": "Hablo solo con {{name}}",
       "donePeople": "Hablo con las personas que elegiste",
-      "title": "Quién habla con {{name}}",
-      "title_female": "Quién habla con {{name}}",
       "people": "Personas y roles",
       "add": "Elegir personas",
       "addMore": "Agregar a alguien más",
@@ -8478,7 +8456,6 @@
     "connectedCount_other": "{{count}} conectadas por el espacio de trabajo",
     "all": "Todas:",
     "connectorsLabel": "Apps y niveles",
-    "connectOther": "Conectar otra app",
     "skillsTitle": "Habilidades del espacio de trabajo",
     "skillsHelp": "Manuales que {{name}} abre cuando los necesita.",
     "importCard": "De otra app",
@@ -9124,9 +9101,7 @@
     "addChannel": "Agregar canal",
     "addChannelPersonal": "Agregar conversación",
     "addAgent": "Agregar agente",
-    "noChannel": "Ningún canal con “{{query}}”.",
     "noChannels": "Todavía no hay otros canales.",
-    "noAgent": "Ningún agente con “{{query}}”.",
     "noAgents": "Todavía no hay otros agentes.",
     "general": "Todos entran en #{{channel}}.",
     "rightHand": "Todos tienen a {{name}}.",
@@ -9204,7 +9179,6 @@
     "typesCount_one": "{{count}} tipo",
     "typesCount_many": "{{count}} tipos",
     "typesCount_other": "{{count}} tipos",
-    "noMatch": "Ninguna invitación con “{{query}}”.",
     "links": "Enlaces",
     "emails": "Invitaciones por correo",
     "viaLinkOf": "Lo pidió con el enlace de {{name}} {{when}}",
@@ -9839,7 +9813,6 @@
       "value": "Después de #{{number}}",
       "placeholder": "Después de una tarea",
       "search": "Buscar tarea",
-      "noResults": "Ninguna tarea abierta con esas palabras",
       "clear": "Quitar el orden",
       "waits": "{{name}} empieza cuando #{{number}} esté hecha",
       "startNow": "Empezar ahora"
@@ -10257,7 +10230,6 @@
       "placeholder": "Elegir una plantilla",
       "search": "Buscar plantillas",
       "searchPlaceholder": "Nombre, área o app",
-      "noResults": "No se encontró ninguna plantilla",
       "list": "Plantillas",
       "needsApp": "Necesita esta app: {{app}}",
       "needsApps": "Necesita una de estas apps: {{apps}}",
@@ -11413,7 +11385,6 @@
       "comment": "Puede comentar",
       "add": "Añadir",
       "added": "{{name}} se sumó a la misión",
-      "noMatch": "Nadie con ese nombre.",
       "who": "Quiénes participan",
       "owner": "Responsable",
       "you": "tú",
@@ -11692,7 +11663,6 @@
   "models": {
     "search": "Buscar modelos",
     "searchPlaceholder": "Nombre o fabricante",
-    "noResults": "No se encontró ningún modelo",
     "list": "Modelos",
     "picks": "{{provider}} · Buenas opciones"
   },
@@ -11714,7 +11684,6 @@
     "listFailed": "El servidor no listó modelos ({{error}}). Escribe abajo el id de cada modelo.",
     "choose": "Elige los modelos que los agentes pueden usar",
     "search": "Buscar modelos",
-    "noMatch": "Ningún modelo contiene “{{query}}”.",
     "addModel": "Añadir un modelo",
     "add": "Añadir",
     "modelPlaceholder": "Id del modelo, como llama-4",
@@ -11747,7 +11716,6 @@
   "timezone": {
     "search": "Buscar zona horaria",
     "searchPlaceholder": "Ciudad, país, UTC−3…",
-    "noResults": "No hay ninguna zona horaria con ese nombre.",
     "list": "Zonas horarias",
     "group": {
       "suggested": "Sugeridas",
@@ -12027,7 +11995,6 @@
     "emptyTitle": "Enséñalo una vez y todos los agentes lo saben",
     "emptyText": "Una habilidad es una forma de trabajar que los agentes siguen cuando el trabajo lo pide.",
     "search": "Buscar habilidades",
-    "noResults": "Ninguna habilidad coincide con “{{q}}”.",
     "version": "v{{version}}",
     "usedBy_one": "la usa {{count}} agente",
     "usedBy_many": "la usan {{count}} agentes",
@@ -12479,7 +12446,7 @@
     "spare": "Dejar de reserva",
     "spareSaved": "{{name}} quedó de reserva.",
     "connected": "{{name}} está conectada.",
-    "choose": "Elegir IA",
+    "choose": "Conecta una IA",
     "use": "Usar",
     "useIt": "Usar {{name}}",
     "more": "Usar en más agentes",
@@ -12515,8 +12482,6 @@
       "workspace": "La del espacio de trabajo",
       "none": "Elige una cuenta",
       "search": "Buscar por nombre, IA, plan o dueño",
-      "noMatch": "Ninguna cuenta coincide.",
-      "noModel": "Ningún modelo coincide.",
       "empty": "Todavía no hay ninguna cuenta.",
       "addLine": "Claude, ChatGPT, Gemini y otras, o una clave de API",
       "manage": "Gestionar cuentas",
@@ -12837,8 +12802,6 @@
     "onlyOwnerRoleForNow": "Solo quien tenga el rol {{role}}, por ahora",
     "search": "Buscar roles y personas",
     "searchPeople": "Buscar personas",
-    "noMatch": "Ningún rol ni persona con ese nombre.",
-    "noMatchPeople": "Nadie con ese nombre.",
     "pickSomeone": "Elige al menos una persona o un rol.",
     "summary": {
       "everyone": "Todo el espacio de trabajo",
@@ -12933,7 +12896,6 @@
   "emoji": {
     "dialog": "Emojis",
     "search": "Buscar emoji",
-    "noResults": "No se encontraron emojis.",
     "recent": "Usados recientemente",
     "results": "Resultados",
     "categories": {
@@ -13235,8 +13197,7 @@
     "accountKeywords": "tema apariencia claro oscuro modo nocturno idioma lengua theme language",
     "newChannel": "Nuevo canal",
     "createKeywords": "crear nuevo añadir create new",
-    "appsKeywords": "app apps aplicación aplicaciones tienda conectar conector conectores integración integraciones mcp servicio",
-    "empty": "Nada para “{{q}}”."
+    "appsKeywords": "app apps aplicación aplicaciones tienda conectar conector conectores integración integraciones mcp servicio"
   },
   "recents": {
     "title": "Continúa donde lo dejaste",
@@ -13548,7 +13509,6 @@
       "refresh": "Leer de nuevo",
       "reading": "Leyendo los archivos en la computadora…",
       "empty": "Todavía no hay archivos.",
-      "noMatch": "Ningún archivo coincide con “{{query}}”.",
       "truncated_one": "Mostrando el primer {{formatted}} archivo.",
       "truncated_many": "Mostrando los primeros {{formatted}} archivos.",
       "truncated_other": "Mostrando los primeros {{formatted}} archivos.",
@@ -14045,7 +14005,6 @@
     },
     "allPages": "Todas",
     "search": "Buscar páginas",
-    "noMatch": "Ninguna página con ese nombre.",
     "tags": "Etiquetas",
     "recent": "Editadas recientemente",
     "emptyTitle": "Guarda lo que el equipo debe saber",
@@ -14245,16 +14204,15 @@
       "restore": "Restaurar",
       "restoreMany_one": "Restaurar {{count}}",
       "restoreMany_other": "Restaurar {{count}}",
-      "purge": "Borrar para siempre",
       "empty": "Vaciar papelera",
-      "emptyTitle_one": "¿Borrar {{count}} página para siempre?",
-      "emptyTitle_other": "¿Borrar {{count}} páginas para siempre?",
+      "emptyTitle_one": "¿Eliminar {{count}} página para siempre?",
+      "emptyTitle_other": "¿Eliminar {{count}} páginas para siempre?",
       "emptyText": "Desaparecen con su historial. No se puede deshacer.",
       "deletedWhen": "borrada {{when}}",
       "restored_one": "{{count}} página restaurada.",
       "restored_other": "{{count}} páginas restauradas.",
-      "purged_one": "{{count}} página borrada para siempre.",
-      "purged_other": "{{count}} páginas borradas para siempre."
+      "purged_one": "{{count}} página eliminada para siempre.",
+      "purged_other": "{{count}} páginas eliminadas para siempre."
     },
     "audienceLevel": "Qué puede hacer {{name}}",
     "audienceLevelNone": "Sin acceso",
@@ -14270,7 +14228,6 @@
     "audienceRoleDetail": "Rol",
     "audienceAgentDetail": "Agente",
     "audiencePeople": "Personas",
-    "audienceNoMatch": "Nadie con ese nombre.",
     "audienceSaved": "Acceso actualizado.",
     "audienceOpened": "Todos pueden verla y editarla.",
     "noAccessTitle": "No tienes acceso a esta página",
@@ -14587,9 +14544,7 @@
       "search": "Buscar modelos",
       "account": "Cuenta",
       "accountOf": "Cuenta: {{account}}",
-      "connectAccount": "Conectar otra cuenta",
       "ais": "IA",
-      "connect": "Conectar una IA",
       "applies": "Se aplica desde la próxima respuesta.",
       "more": "Más opciones",
       "undo": "Deshacer",
@@ -15284,7 +15239,6 @@
     "moveTitle_other": "Mover {{count}} elementos",
     "moveTo": "Carpetas",
     "moveSearch": "Buscar carpetas",
-    "moveEmpty": "Ninguna carpeta se llama “{{q}}”.",
     "moveHere": "Está aquí",
     "moveToName": "Mover a {{name}}",
     "moved_one": "Movido a {{name}}.",
@@ -15707,7 +15661,6 @@
     "dialogTitle": "Repositorios de {{name}}",
     "dialogTitle_female": "Repositorios de {{name}}",
     "search": "Buscar repositorios",
-    "noMatch": "Ningún repositorio con “{{q}}”",
     "noMatchHelp": "Solo aparecen repositorios de cuentas conectadas a GitHub. Si está en otra cuenta, instala la app de GitHub allí.",
     "installOther": "Instalar en otra cuenta",
     "dialogDesc": "Dónde {{name}} puede bajar código, hacer push y abrir PRs.",
@@ -15845,7 +15798,6 @@
     "addAccountName": "Agregar otra cuenta de {{name}}",
     "search": "Buscar apps",
     "searchPlaceholder": "Busca por nombre o por lo que hace",
-    "empty": "Ninguna app coincide con “{{q}}”",
     "emptyText": "Puedes conectar cualquier servicio por su dirección.",
     "noneTitle": "Conecta las apps de tu equipo",
     "noneTitlePersonal": "Conecta tus apps",
@@ -17473,7 +17425,6 @@
     "all_other": "Las {{count}} herramientas, por tema",
     "search": "Buscar herramientas",
     "clearSearch": "Borrar búsqueda",
-    "noMatch": "No se encontró nada para “{{q}}”.",
     "noTools": "El servidor no ofreció ninguna herramienta.",
     "unreadable": "No se pudieron leer las herramientas de la app: {{reason}}",
     "refresh": "Buscar herramientas nuevas",
@@ -18280,7 +18231,6 @@
       "context_item": "Contexto",
       "action": "Acciones del equipo"
     },
-    "empty": "No se encontró nada para “{{q}}”.",
     "hint": "Busca en los canales donde estás.",
     "inChannel": "en #{{channel}}",
     "count_one": "{{count}} resultado",
@@ -18342,8 +18292,6 @@
     "clearRecent": "Borrar",
     "pickDate": "Fecha",
     "dateHint": "Escribe una fecha: 2026-10-05, 2026-10 o 2026",
-    "noMatch": "No hay nadie con ese nombre aquí.",
-    "noPlace": "No hay ningún canal ni MD con ese nombre.",
     "sort": {
       "label": "Ordenar",
       "newest": "Más recientes",
@@ -19809,7 +19757,6 @@
       "text": "Conecta un ordenador, teléfono o navegador para que lo usen tus agentes.",
       "phonesTitle": "Aún no hay teléfonos",
       "phonesText": "Conecta un teléfono Android a una computadora conectada, o un iPhone a una Mac.",
-      "searchTitle": "Ningún dispositivo coincide",
       "searchText": "Prueba con otro nombre."
     },
     "choose": {
@@ -21380,7 +21327,7 @@
       "date": "el {{date}}"
     },
     "daysHours": "{{days}} y {{hours}}",
-    "connect": "Agregar otra cuenta",
+    "connect": "Agregar IA",
     "chart": {
       "label": "{{name}} hasta ahora y al ritmo de hoy",
       "apiLabel": "El gasto del mes por la API, hasta ahora y al ritmo de hoy",
@@ -24536,7 +24483,6 @@
       "next": "Más agentes"
     },
     "table": "Tareas",
-    "noResults": "Ninguna tarea coincide con esta búsqueda.",
     "toggleAgent": "Mostrar u ocultar las tareas de {{name}}",
     "using": "Usando {{names}}",
     "panel": {
@@ -24853,7 +24799,6 @@
   "agentPicker": {
     "search": "Buscar agentes",
     "list": "Agentes",
-    "empty": "Ningún agente coincide con “{{q}}”",
     "more": "+{{count}}"
   },
   "dashboards": {
@@ -25212,7 +25157,6 @@
     "adminsPersonal": "Quienes administran este espacio también lo ven.",
     "tied": "Sigue a quienes están en la conversación, hasta que lo cambies.",
     "search": "Buscar persona",
-    "noMatch": "Nadie con ese nombre",
     "moreOptions": "Más opciones",
     "limited": "acceso limitado",
     "rolesToo": "Los roles que ya están en esta página la siguen viendo."
@@ -25274,6 +25218,8 @@
     "renew": "Renovar por 24 h",
     "changed": "Duración del enlace actualizada",
     "revoke": "Revocar enlace",
+    "revokeTitle": "¿Revocar el enlace público?",
+    "revokeText": "Quien lo tenga ya no podrá abrir el archivo. Un enlace nuevo tendrá otra dirección.",
     "revoked": "Enlace revocado",
     "created": "Enlace público creado",
     "expiry": "Caduca el {{when}}",
@@ -25301,7 +25247,6 @@
     "whereDmGone": "Un mensaje directo",
     "whereDmBetween": "El mensaje directo entre {{names}}",
     "whereChannel": "Miembros de #{{name}}",
-    "noResults": "Nadie con ese nombre",
     "groupPeople": "Personas",
     "groupRoles": "Roles",
     "you": "{{name}} (tú)",
@@ -25899,7 +25844,6 @@
     "type": {
       "font": "Fuente",
       "search": "Buscar fuente",
-      "noResults": "Ninguna fuente con ese nombre",
       "list": "Fuentes",
       "groups": {
         "slides": "En esta presentación",
@@ -27756,7 +27700,7 @@
     "inviteTitle": "Invitar a la llamada",
     "inviteNone": "Todas las personas y agentes a los que puedes llamar ya están aquí.",
     "inviteSearch": "Buscar personas y agentes",
-    "inviteEmpty": "Nadie coincide con «{{q}}»",
+    "inviteEmpty": "No se encontró nada para “{{q}}”.",
     "invitePeople": "Personas",
     "inviteAgents": "Agentes",
     "inviteJoins": "Aún no está en este canal",

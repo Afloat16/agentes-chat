@@ -1246,7 +1246,7 @@ describe("calls in a conversation", () => {
     await click(within(adaTile()).getByRole("button", { name: /^Sem IA\. Por que Ada/ }));
     const card = screen().getByRole("dialog", { name: /Por que Ada/ });
     expect(card.textContent).toContain("Ada não vai responder");
-    await click(within(card).getByRole("button", { name: "Conectar" }));
+    await click(within(card).getByRole("button", { name: "Conectar uma IA" }));
     // The existing dialog, and still in the call.
     expect(screen().queryByRole("dialog", { name: /Por que Ada/ })).toBeNull();
     expect(screen().getAllByRole("dialog").length).toBe(1);
@@ -1318,7 +1318,7 @@ describe("calls in a conversation", () => {
     const side = callPage().getByRole("complementary", { name: "Ao lado da chamada" });
     await click(within(side).getByRole("button", { name: /^Sem IA/ }));
     expect(
-      within(screen().getByRole("dialog", { name: /^Sem IA/ })).getByRole("button", { name: "Conectar" }),
+      within(screen().getByRole("dialog", { name: /^Sem IA/ })).getByRole("button", { name: "Conectar uma IA" }),
     ).toBeTruthy();
   });
 

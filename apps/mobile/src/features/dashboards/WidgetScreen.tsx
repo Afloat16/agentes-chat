@@ -309,7 +309,7 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
                 aiWay ? (
                   <View style={styles.failure}>
                     {"connect" in aiWay ? (
-                      <Button size="sm" variant="secondary" label={t("noAi.action")} onPress={aiWay.connect} />
+                      <Button size="sm" variant="secondary" label={t("connectAi.title.any")} onPress={aiWay.connect} />
                     ) : (
                       <Text variant="footnote" tone="muted" style={styles.grow}>
                         {aiWay.locked}

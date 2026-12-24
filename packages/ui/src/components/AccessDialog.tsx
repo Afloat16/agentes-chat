@@ -36,7 +36,6 @@ export interface AccessDialogLabels {
   /** Accessible name of the list of who can be added. */
   addList: string;
   addSearch: string;
-  noResults: string;
   /** Accessible name of the button that takes someone out ("Remover Ana"). */
   removeOf: (name: string) => string;
   /** Accessible name of a row's level ("O que Ana pode fazer"). */
@@ -169,7 +168,6 @@ export function AccessDialog<L extends string = string>({
               labels={{
                 search: labels.addSearch,
                 searchPlaceholder: labels.addSearch,
-                noResults: labels.noResults,
                 list: labels.addList,
               }}
               options={() =>

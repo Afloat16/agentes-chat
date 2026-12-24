@@ -30,7 +30,7 @@ import {
   PageHeader,
   Refreshing,
   SearchField,
-  Segmented,
+  Tabs,
   Toolbar,
 } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -190,21 +190,21 @@ export function ThreadsPage({ initialTab, initialChannel }: { initialTab?: Threa
             )
           }
         />
-        <div className="threads-tabs">
-          <Segmented
-            label={t("threads.tabsLabel")}
-            value={tab}
-            onValueChange={(v) => {
-              setTab(v);
-              setOpenId(null);
-            }}
-            options={THREAD_TABS.map((v) => ({
-              value: v,
-              label: t(`threads.tabs.${v}`),
-              ...(v === "missions" && missionCounts?.active ? { count: missionCounts.active } : {}),
-            }))}
-          />
-        </div>
+        <Tabs
+          label={t("threads.tabsLabel")}
+          value={tab}
+          onValueChange={(v) => {
+            setTab(v);
+            setOpenId(null);
+          }}
+          items={THREAD_TABS.map((v) => ({
+            value: v,
+            label: t(`threads.tabs.${v}`),
+            ...(v === "missions" && missionCounts?.active ? { count: missionCounts.active } : {}),
+          }))}
+        >
+          {null}
+        </Tabs>
         {!nothingYet && (
           <Toolbar
             search={
@@ -243,7 +243,6 @@ export function ThreadsPage({ initialTab, initialChannel }: { initialTab?: Threa
                       clearLabel={copy.clearOf(t("threads.filterChannel"))}
                       searchLabel={copy.searchLabel}
                       searchPlaceholder={copy.searchPlaceholder}
-                      noResults={copy.noResults}
                     />
                   ),
                 },
@@ -261,7 +260,6 @@ export function ThreadsPage({ initialTab, initialChannel }: { initialTab?: Threa
                       clearLabel={copy.clearOf(t("threads.filterAgent"))}
                       searchLabel={copy.searchLabel}
                       searchPlaceholder={copy.searchPlaceholder}
-                      noResults={copy.noResults}
                     />
                   ),
                 },

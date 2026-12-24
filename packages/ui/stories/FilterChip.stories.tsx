@@ -44,7 +44,6 @@ const meta = {
     onChange: fn(),
     clearLabel: "Clear Type",
     searchPlaceholder: "Search",
-    noResults: "Nothing found",
   },
 } satisfies Meta<typeof FilterChip>;
 

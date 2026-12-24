@@ -1623,13 +1623,13 @@ describe("the team's photo, the onboarding's end", () => {
     expect(landed.at(-1)?.arrival).toBe("beta");
   });
 
-  test("the AI left for later: Connect the AI to do, the first delivery waiting, muted, with no working sign", async () => {
+  test("the AI left for later: Connect an AI to do, the first delivery waiting, muted, with no working sign", async () => {
     plans(PLANS);
     await open(noAiYet(settingUp({ billing: true, step: "ai", area: "support" })), "/onboarding", 18);
     expect(heading()).toBe(TEAM_PHOTO);
     expect(photoRows()).toEqual([
       { text: "Plano Equipe ativo (concluído)", done: true, working: false },
-      { text: "2Conectar a IA", done: false, working: false },
+      { text: "2Conectar uma IA", done: false, working: false },
       { text: "3A primeira entrega da Iara", done: false, working: false },
     ]);
     expect(box().querySelector(".onb-next__delivery")?.hasAttribute("data-waiting")).toBe(true);

@@ -9781,18 +9781,6 @@ html:not([data-pointer]) .newag__addrow:focus-visible {
     min-width: 2ch;
   }
 }
-/* The sentence's dialogs: the link by the buttons ("Conectar outro computador"). */
-.agp-wdlg__link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  font-weight: 600;
-  text-decoration: none;
-}
-.agp-wdlg__link:hover {
-  color: var(--ink);
-}
 .agp-wdlg__key {
   display: inline-grid;
   place-items: center;

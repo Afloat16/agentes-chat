@@ -23,7 +23,6 @@ import { AvatarStack, Button, HintLine, Icon, type IconName, PixelSpinner, Popov
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar, AgentAvatar } from "@/components/AgentAvatar";
-import { brainLinkFor, useAgentBrainOpener, useAnswerOnceConnected } from "@/components/agent-brain-opener";
 import { usePlanHold } from "@/components/ai/plan-hold";
 import { useOpenBilling } from "@/components/BillingLinkButton";
 import { FanOutStrip } from "@/components/ComputerQueue";
@@ -247,11 +246,8 @@ function NoAiReceipt({ agents, ...props }: ShownProps & { agents: string[] }) {
   const connect = useConnectAi();
   const held = usePlanHold() !== null;
   const aiStatus = useAiStatus(org.id).data;
-  // The one agent with no AI it waited on: Connect opens that agent's "Who thinks", and the message is answered once it
-  // thinks.
+  // The one agent with no AI it waited on: Connect is for it, and the message is answered once it thinks.
   const only = agents.length === 1 ? agents[0] : undefined;
-  const brainOf = useAgentBrainOpener();
-  useAnswerOnceConnected(message.id, only);
   const mayConnect = mayConnectAi(only ? dir.agentById.get(only) : null, me.user.id, org);
   // Every plan here serves only someone else: the agent's card has the way out, so the line only says whose.
   const notYours = plansNotYoursOf(aiStatus, only);
@@ -280,18 +276,16 @@ function NoAiReceipt({ agents, ...props }: ShownProps & { agents: string[] }) {
                 <Button
                   variant="bare"
                   className="ac-receipt__action"
-                  onClick={
-                    brainOf(only, brainLinkFor(receipt?.noAi?.intent, receipt?.noAi?.provider), message.id) ??
-                    (() =>
-                      connect.open({
-                        intent: receipt?.noAi?.intent,
-                        provider: receipt?.noAi?.provider,
-                        agentId: only,
-                        from: message.id,
-                      }))
+                  onClick={() =>
+                    connect.open({
+                      intent: receipt?.noAi?.intent,
+                      provider: receipt?.noAi?.provider,
+                      agentId: only,
+                      from: message.id,
+                    })
                   }
                 >
-                  {t("noAi.action")}
+                  {t("connectAi.title.any")}
                 </Button>
               </ReceiptAction>
             )}

@@ -125,7 +125,7 @@ function Details({
   );
   const actions =
     fix === "connect" && connect
-      ? act(t("noAi.action"), () => {
+      ? act(t("connectAi.title.any"), () => {
           onDone();
           connect.open({ agentId });
         })

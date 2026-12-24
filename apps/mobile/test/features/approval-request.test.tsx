@@ -105,10 +105,10 @@ describe("deciding a request", () => {
 
   test("refusing asks first, and sends the reason typed there", async () => {
     const { state } = await show(<Card />, { state: withApprovals(merge()) });
-    await press("Decline");
+    await press("Refuse");
     expect(asked(state, "approvals.refuse")).toEqual([]);
-    await type(/Decline/, "Not today");
-    await press("Decline");
+    await type(/Refuse/, "Not today");
+    await press("Refuse");
     expect(asked(state, "approvals.refuse").map((args) => args.slice(1))).toEqual([["merge", "Not today"]]);
   });
 

@@ -1029,7 +1029,14 @@ function RoutineRow({
       : []),
     ...(r.canManage
       ? ([
-          { kind: "item", id: "delete", label: t("routines.delete"), icon: "trash", run: () => setDeleting(true) },
+          {
+            kind: "item",
+            id: "delete",
+            label: t("routines.delete"),
+            icon: "trash",
+            danger: true,
+            run: () => setDeleting(true),
+          },
         ] satisfies MenuEntry[])
       : []),
   ];

@@ -6,6 +6,7 @@ import { usePullToFit } from "../hooks/usePullToFit";
 import { Icon, type IconName } from "../icons/Icon";
 import { Button } from "./Button";
 import { CountChip } from "./Chip";
+import { NoMatch } from "./KitWords";
 import { SearchField } from "./Toolbar";
 
 export interface FilterOption {
@@ -37,7 +38,6 @@ export interface FilterChipProps {
   clearLabel: string;
   searchLabel?: string;
   searchPlaceholder?: string;
-  noResults?: string;
   /** The chip with one value shows that option's `leading` in place of the filter's icon (a project's dot). */
   valueLeading?: boolean;
   /** One row under the options, past a line, that makes a new one ("Novo projeto"). It closes the menu. */
@@ -69,7 +69,6 @@ export function FilterChip({
   clearLabel,
   searchLabel,
   searchPlaceholder,
-  noResults,
   valueLeading,
   action,
   className,
@@ -172,7 +171,7 @@ export function FilterChip({
               onKeyDown={onKey}
               tabIndex={-1}
             >
-              {shown.length === 0 && noResults && <p className="ac-tz__empty">{noResults}</p>}
+              {shown.length === 0 && <NoMatch query={query} />}
               {shown.map((o) => {
                 const heading = o.group && o.group !== lastGroup ? o.group : null;
                 lastGroup = o.group;

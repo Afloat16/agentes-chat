@@ -390,6 +390,7 @@ export function useRightHandNoComputer(reason: string | null | undefined) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const auth = useAuthConfig();
+  const connect = useConnectAi();
   const none = rightHandNoComputer(reason, selfHosted(auth.data));
   if (!none) return null;
   return {
@@ -400,10 +401,8 @@ export function useRightHandNoComputer(reason: string | null | undefined) {
         t(none)
       ),
     action: none === "rightHand.computerNoHome" && can(org, "pair_computers") && (
-      <Button asChild size="sm" icon="plus">
-        <Link to="/org/$orgId/settings/$section" params={{ orgId: org.id, section: "devices" }} search={{}}>
-          {t("rightHand.addComputer")}
-        </Link>
+      <Button size="sm" icon="plus" onClick={() => connect?.pairComputer()}>
+        {t("rightHand.addComputer")}
       </Button>
     ),
   };

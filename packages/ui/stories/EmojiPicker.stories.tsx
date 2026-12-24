@@ -7,7 +7,6 @@ const labels: EmojiPickerLabels = {
   dialog: "Emojis",
   search: "Search emoji",
   clearSearch: "Clear search",
-  noResults: "No emoji found.",
   recent: "Recently used",
   results: "Results",
   categories: {
@@ -68,7 +67,7 @@ export const NoResults: Story = {
   decorators: popoverWidth,
   play: async ({ canvasElement }) => {
     await userEvent.type(within(canvasElement).getByRole("searchbox"), "zzzzqqqq");
-    await expect(await within(canvasElement).findByText(labels.noResults)).toBeVisible();
+    await expect(await within(canvasElement).findByText(/^Nothing found for/)).toBeVisible();
   },
 };
 

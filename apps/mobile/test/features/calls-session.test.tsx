@@ -535,7 +535,7 @@ test("an agent whose AI can't answer says why on its tile and in the people list
   phone.opened.length = 0;
   await press(/^Lodi, Microphone off, Camera on, No AI/);
   expect(words()).toContain("Lodi won't reply because");
-  await press("Connect");
+  await press("Connect an AI");
   expect(phone.opened).toEqual([`/connect-ai?agentId=${LODI_ID}`]);
   expect(words()).not.toContain("Lodi won't reply because");
   expect(callNow()?.status).not.toBe("ended");

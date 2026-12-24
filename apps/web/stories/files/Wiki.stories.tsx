@@ -257,7 +257,7 @@ export const NoMatch: StoryObj = screen(wiki, {
       .findAllByRole("searchbox", { name: "Search pages" }, { timeout: 5000 })
       .catch(() => page().findAllByPlaceholderText("Search pages"));
     await userEvent.type(search as HTMLElement, "zzzz-nothing");
-    await expect(await page().findByText("No page with that name.", {}, { timeout: 5000 })).toBeVisible();
+    await expect(await page().findByText(/^Nothing found for/, {}, { timeout: 5000 })).toBeVisible();
   },
 });
 

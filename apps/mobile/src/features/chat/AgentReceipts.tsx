@@ -277,7 +277,7 @@ export const AgentReceiptLine = memo(function AgentReceiptLine({
         <Button
           variant="ghost"
           size="sm"
-          label={action === "retry" ? t(retrying ? "receipts.retrying" : "receipts.retry") : t("noAi.action")}
+          label={action === "retry" ? t(retrying ? "receipts.retrying" : "receipts.retry") : t("connectAi.title.any")}
           loading={action === "retry" && retrying}
           onPress={act}
         />
@@ -555,7 +555,7 @@ function ReceiptsSheet({
         <Button
           variant={action === "connect" ? "primary" : "secondary"}
           wide
-          label={action === "retry" ? t("receipts.retry") : t("noAi.action")}
+          label={action === "retry" ? t("receipts.retry") : t("connectAi.title.any")}
           onPress={onAction}
         />
       ) : null}

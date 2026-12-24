@@ -837,7 +837,7 @@ export const Sidebar = memo(function Sidebar() {
     </Link>
   );
   const newAgentRow = createAgentItem.length > 0 && (
-    <AddRow icon="plus" label={t("sidebarAgents.newAgent")} onClick={newAgent} />
+    <AddRow icon="plus" label={t("shell.createAgent")} onClick={newAgent} />
   );
   // Mensagens diretas' ⋯ (apart, Agentes' too): "Mostrar" filters agents and people alike; "Agentes na lista" lists the
   // agents with the people or apart, by sector, here where it shows rather than only in Aparência (ADR 0260, addendum of
@@ -1166,7 +1166,7 @@ function NewAgentRow({ onOpen }: { onOpen: () => void }) {
       <span className="sidebar__new-agent-face" aria-hidden="true">
         <Icon name="plus" size={16} />
       </span>
-      <RowLabel>{t("sidebarAgents.newAgent")}</RowLabel>
+      <RowLabel>{t("shell.createAgent")}</RowLabel>
     </button>
   );
 }

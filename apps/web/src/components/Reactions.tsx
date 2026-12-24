@@ -50,7 +50,6 @@ export function useEmojiLabels(): EmojiPickerLabels {
         dialog: t("emoji.dialog"),
         search: t("emoji.search"),
         clearSearch: t("filters.clearSearch"),
-        noResults: t("emoji.noResults"),
         recent: t("emoji.recent"),
         results: t("emoji.results"),
         categories: Object.fromEntries(EMOJI_CATEGORIES.map((c) => [c, t(`emoji.categories.${c}`)])) as Record<

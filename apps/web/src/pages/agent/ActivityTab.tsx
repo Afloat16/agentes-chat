@@ -323,7 +323,7 @@ export function ActivityTab() {
               </Button>
             }
           >
-            {q.trim() ? t("agent.runsEmpty", { q }) : t("agentPage.activity.noneFilter")}
+            {q.trim() ? t("common.noMatch", { q }) : t("agentPage.activity.noneFilter")}
           </EmptyState>
         ) : (
           <div className="ac-groups">

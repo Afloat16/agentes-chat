@@ -305,10 +305,9 @@ describe("My Home as a mural (ADR 0135)", () => {
     });
     expect(within(card).queryByRole("button", { name: "Resolver" })).toBeNull();
     expect(calls(noAi.state, "dashboards.refreshWidget")).toEqual([]);
-    await click(within(card).getByRole("button", { name: "Conectar" }));
-    // Her own "Who thinks", her account list open, over Home: never Connect's dialog.
-    expect(await screen().findByRole("dialog", { name: "Quem pensa pela Ada" })).toBeTruthy();
-    expect(screen().queryByRole("dialog", { name: /Conectar uma IA/ })).toBeNull();
+    await click(within(card).getByRole("button", { name: "Conectar uma IA" }));
+    // Connect for her, over Home, which stays.
+    expect(await screen().findByRole("dialog", { name: "Conectar uma IA para a Ada" })).toBeTruthy();
     cleanup();
 
     // An AI is there again: nothing starts it by itself (it stopped), and Resolver does, never Conectar.
@@ -318,7 +317,7 @@ describe("My Home as a mural (ADR 0135)", () => {
     expect(said(ready).line).toBe(COULDNT);
     expect(said(ready).why).toContain("Parou depois de 5 falhas seguidas. A última: Ada está sem chave");
     expect(calls(back.state, "dashboards.refreshWidget")).toEqual([]);
-    expect(within(ready).queryByRole("button", { name: "Conectar" })).toBeNull();
+    expect(within(ready).queryByRole("button", { name: "Conectar uma IA" })).toBeNull();
     await click(within(ready).getByRole("button", { name: "Resolver" }));
     await settle(3);
     expect(last(back.state, "dashboards.refreshWidget")).toEqual([ORG_ID, back.builds.id]);
@@ -331,7 +330,7 @@ describe("My Home as a mural (ADR 0135)", () => {
       line: COULDNT,
       why: "Parou depois de 5 falhas seguidas. A última: A atualização demorou demais.",
     });
-    expect(within(again).queryByRole("button", { name: "Conectar" })).toBeNull();
+    expect(within(again).queryByRole("button", { name: "Conectar uma IA" })).toBeNull();
     await click(within(again).getByRole("button", { name: "Resolver" }));
     await settle(3);
     expect(last(slow.state, "dashboards.refreshWidget")).toEqual([ORG_ID, slow.builds.id]);
@@ -367,10 +366,9 @@ describe("My Home as a mural (ADR 0135)", () => {
     expect(within(card).queryByRole("button", { name: "Resolver" })).toBeNull();
     // Nothing is asked of the server while there's no AI: a build would only fail.
     expect(calls(state, "dashboards.refreshWidget")).toEqual([]);
-    await click(within(card).getByRole("button", { name: "Conectar" }));
-    // Her own "Who thinks", her account list open, in her page's panel over Home, which stays: never Connect's dialog.
-    expect(await screen().findByRole("dialog", { name: "Quem pensa pela Ada" })).toBeTruthy();
-    expect(screen().queryByRole("dialog", { name: /Conectar uma IA/ })).toBeNull();
+    await click(within(card).getByRole("button", { name: "Conectar uma IA" }));
+    // Connect for her, over Home, which stays.
+    expect(await screen().findByRole("dialog", { name: "Conectar uma IA para a Ada" })).toBeTruthy();
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/home`);
     expect(mural()).toBeTruthy();
     cleanup();
@@ -386,7 +384,7 @@ describe("My Home as a mural (ADR 0135)", () => {
     expect(said(locked).why).toContain(
       "Quem conecta a IA de Ada: um admin, com uma chave de API, ou João, com o próprio plano.",
     );
-    expect(within(locked).queryByRole("button", { name: "Conectar" })).toBeNull();
+    expect(within(locked).queryByRole("button", { name: "Conectar uma IA" })).toBeNull();
     cleanup();
 
     // The build nobody pressed for (`auto`): the server only queues it.
@@ -460,7 +458,7 @@ describe("My Home as a mural (ADR 0135)", () => {
     expect(said(card).line).toBe(NEEDS_AI);
     expect(said(card).why).toContain("O plano de Lodi só atende o próprio dono, então não atualiza widgets.");
     expect(calls(state, "dashboards.refreshWidget")).toEqual([]);
-    await click(within(card).getByRole("button", { name: "Conectar" }));
+    await click(within(card).getByRole("button", { name: "Conectar uma IA" }));
     expect(
       within(await screen().findByRole("dialog", { name: "Adicionar uma chave de API" })).getByLabelText("Cole aqui"),
     ).toBeTruthy();
@@ -472,7 +470,7 @@ describe("My Home as a mural (ADR 0135)", () => {
     if (mine) mine.role = "member";
     await open(`/org/${ORG_ID}/home`, member);
     const locked = widget("Resumo");
-    expect(within(locked).queryByRole("button", { name: "Conectar" })).toBeNull();
+    expect(within(locked).queryByRole("button", { name: "Conectar uma IA" })).toBeNull();
     expect(said(locked).why).toContain(
       "Quem conecta a IA de Lodi: um admin, com uma chave de API, ou João, com o próprio plano.",
     );
@@ -537,13 +535,13 @@ describe("My Home as a mural (ADR 0135)", () => {
     const s = setup();
     const wait = waitOf({ scope: "region", model: "DeepSeek V4 Pro", resetsAt: soon(90) });
     Object.assign(s.sales, { status: "updating", wait });
-    await open(`/org/${ORG_ID}/home`, s);
+    const { router } = await open(`/org/${ORG_ID}/home`, s);
     const line = widget("Vendas hoje").querySelector(".wg__wait");
     expect(line?.textContent).toContain("O DeepSeek V4 Pro precisa da região Global ligada no OpenCode");
     expect(line?.textContent).not.toContain("renovar");
-    const change = within(widget("Vendas hoje")).getByRole("link", { name: "Trocar modelo" });
-    expect(change.getAttribute("href")).toContain(`/agents/${ADA_ID}`);
-    expect(change.getAttribute("href")).toContain("sec=brain");
+    await click(within(widget("Vendas hoje")).getByRole("button", { name: "Trocar modelo" }));
+    expect(await screen().findByRole("dialog", { name: "Quem pensa pela Ada" })).toBeTruthy();
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/home`);
   });
 
   test("in line for its computer: at work at first, then, ten minutes in, it says it waits for room", async () => {

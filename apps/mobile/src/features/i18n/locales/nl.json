@@ -373,7 +373,6 @@
     "switchAgents": "Agents",
     "switchChannels": "Kanalen",
     "switchPeople": "Mensen",
-    "switchNone": "Geen gesprek met die naam.",
     "switchWorking": "aan het werk",
     "join": "Lid worden van het kanaal",
     "sending": "Versturen…",
@@ -1027,7 +1026,6 @@
     "filter": {
       "all": "Alles"
     },
-    "nothing": "Niets gevonden voor “{{q}}”.",
     "filters": "Filters",
     "filterWord": {
       "from": "Van",
@@ -1234,8 +1232,7 @@
       "search": "Zoek een stad of zone",
       "useOrg": "De tijdzone van de werkruimte gebruiken",
       "suggested": "Voorgesteld",
-      "all": "Alle",
-      "none": "Geen tijdzone met die naam"
+      "all": "Alle"
     }
   },
   "delete": {
@@ -1324,7 +1321,6 @@
     "viewList": "Lijst",
     "viewBoard": "Bord",
     "search": "Taken zoeken",
-    "noMatch": "Geen taak met die naam.",
     "list": {
       "mine": "Voor jou",
       "in_progress": "Bezig",
@@ -1445,7 +1441,6 @@
     "all": "Alles",
     "recent": "Net geleerd",
     "mostUsed": "Meest gebruikt",
-    "noMatch": "Geen herinnering daarmee.",
     "gone": "Deze herinnering bestaat niet meer.",
     "of": "Herinnering van {{name}}",
     "uses_one": "{{count}} keer gebruikt",
@@ -2153,7 +2148,6 @@
     "search": "Zoek of plak een adres",
     "connected": "Verbonden",
     "seeAll": "Alles bekijken",
-    "noResults": "Geen app met die naam. Probeer het adres.",
     "soon": "Binnenkort",
     "adminsOnly": "Alleen een beheerder van {{org}} koppelt apps. Vraag het een van hen.",
     "adminsOnlyPersonal": "Alleen wie deze werkruimte beheert, koppelt apps. Vraag het aan die persoon.",
@@ -2196,7 +2190,6 @@
       "canTitle": "Wat agents ermee doen",
       "address": "Adres"
     },
-    "fromAgent": "Een app koppelen",
     "githubApp": {
       "createInBrowser": "Maken in de browser"
     },
@@ -2407,7 +2400,6 @@
     "down": "{{name}} omlaag",
     "orderChanged": "De rollen zijn veranderd terwijl je ze verplaatste. Laad opnieuw en probeer het nog eens.",
     "none": "Nog geen rollen. Maak er een om sommige mensen meer te geven.",
-    "noMatch": "Geen rol komt overeen met “{{q}}”.",
     "tooMany": "Deze werkruimte heeft al 100 rollen. Verwijder er een om een nieuwe te maken.",
     "loadFailed": "De rollen konden niet worden geladen. {{cause}}",
     "nobody": "Niemand",
@@ -2453,7 +2445,6 @@
     "everyoneCan": "Iedereen mag het",
     "only": "Alleen {{names}}",
     "notHeld": "Je hebt dit recht niet.",
-    "noPermissionMatch": "Geen recht komt overeen met “{{q}}”.",
     "advanced": "Geavanceerd",
     "peopleOnly": "Rollen gelden voor mensen. Elke agent heeft eigen rechten, op zijn pagina.",
     "nowAbove": "Deze rol staat nu boven de jouwe. Alleen iemand hoger kan hem wijzigen.",
@@ -2510,7 +2501,6 @@
       "openAllText": "De hele geschiedenis komt open voor de werkruimte.",
       "admin": "Met Beheerder ziet wie {{name}} heeft alle kanalen.",
       "onlyGeneral": "Er is voorlopig alleen #general.",
-      "noMatch": "Geen kanaal komt overeen met “{{q}}”.",
       "ungrouped": "Kanalen",
       "whoSees": "Wie ziet",
       "invited": "Alleen wie wordt toegevoegd",
@@ -2549,7 +2539,6 @@
   "vault": {
     "newItem": "Nieuw item",
     "search": "Zoeken in de Vault",
-    "noResults": "Niets komt overeen met “{{q}}”.",
     "missing": "Ontbreekt",
     "usedAt": "gebruikt {{when}}",
     "neverUsed": "nog niet gebruikt",
@@ -2833,7 +2822,6 @@
     },
     "agentPick": {
       "search": "Agents zoeken",
-      "noMatch": "Geen agent met die naam of rol.",
       "note": "Elke agent leest alleen de apps waar hij toegang toe heeft.",
       "reads": "Leest {{apps}}",
       "noApps": "Geen gekoppelde apps"
@@ -2979,7 +2967,7 @@
       "text": "Koppel een app en stel hier de toegang van elke agent in.",
       "viewerTitle": "De toegang van elke agent verschijnt hier",
       "viewerText": "Wie de apps beheert, koppelt de eerste.",
-      "action": "Een app koppelen"
+      "action": "App toevoegen"
     },
     "board": {
       "title": "Zie wat telt op één dashboard",

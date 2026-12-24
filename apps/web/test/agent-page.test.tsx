@@ -481,7 +481,7 @@ describe("agent page: quick edits on the overview", () => {
     const menu = screen().getByRole("menu", { name: "Adicionar app" });
     expect(menu.textContent).toContain("No workspace");
     const items = within(menu).getAllByRole("menuitem");
-    expect(items.at(-1)?.textContent).toContain("Conectar outro app");
+    expect(items.at(-1)?.textContent).toContain("Adicionar app");
     // Given at once at its first level: reading.
     await click(within(menu).getByRole("menuitem", { name: "GitHub" }));
     await settle(6);
@@ -1407,6 +1407,31 @@ describe("agent page: Run code on a computer brain (ADR 0252 addendum)", () => {
 
     await open();
     expect(runCodeRow().textContent).not.toContain(LOCKED);
+  });
+});
+
+describe("the secrets on its computer", () => {
+  test("Remover asks first: a secret taken off can't be put back", async () => {
+    const state = seedState();
+    state.agentSecrets = {
+      [ADA_ID]: [
+        {
+          name: "STAGING_KEY",
+          label: "Chave de homologação",
+          target: { kind: "env" },
+          machineId: "machine_1",
+          deliveredByUserId: "u-walter",
+          deliveredAt: "2026-10-23T12:00:00.000Z",
+        },
+      ],
+    };
+    await go("?tab=settings", state);
+    const removed = () => state.calls.filter((c) => c.method === "secrets.remove");
+    await click(screen().getByRole("button", { name: "Remover Chave de homologação" }));
+    const asked = screen().getByRole("dialog", { name: "Remover Chave de homologação?" });
+    expect(removed()).toHaveLength(0);
+    await click(within(asked).getByRole("button", { name: "Remover" }));
+    expect(removed().map((c) => c.args)).toEqual([[ORG_ID, ADA_ID, "STAGING_KEY", "machine_1"]]);
   });
 });
 

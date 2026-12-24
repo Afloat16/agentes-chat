@@ -27,7 +27,6 @@ const EMOJI = {
   button: "Emoji",
   dialog: "Emojis",
   search: "Search emoji",
-  noResults: "No emoji found",
   recent: "Recently used",
   results: "Results",
   categories: {
