@@ -21427,6 +21427,11 @@
         "writing": "撰写了"
       }
     },
+    "webSites": {
+      "reading_other": "正在阅读 {{count}} 个网站",
+      "more": "另外 {{count}} 个",
+      "label": "看过的网站"
+    },
     "activity": {
       "schedulingReminder": "设置提醒",
       "creatingRoutine": "创建例行工作",

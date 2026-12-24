@@ -6,6 +6,7 @@ import type {
   AgentToolEvent,
   AgentToolOutputEvent,
   AgentToolProgressEvent,
+  AgentWebEvent,
   ApiClient,
   BlockState,
   BudgetEvent,
@@ -215,13 +216,21 @@ function dropMemoryCards(
 // These can arrive in bursts. The store still records every event in order, and the next non-streaming
 // change (an answer, failure, question or approval) flushes the latest state immediately.
 const streamed = new Set<
-  (ChannelEvent | AgentStepEvent | AgentToolEvent | AgentToolOutputEvent | AgentToolProgressEvent)["type"]
+  (
+    | ChannelEvent
+    | AgentStepEvent
+    | AgentToolEvent
+    | AgentToolOutputEvent
+    | AgentToolProgressEvent
+    | AgentWebEvent
+  )["type"]
 >([
   "agent.delta",
   "agent.tool.output",
   "agent.step",
   "agent.tool",
   "agent.tool.progress",
+  "agent.web",
   "user.typing",
   "agent.typing",
 ]);

@@ -857,7 +857,7 @@ export function callLine(name: string, input: unknown, result?: { content: strin
     : [];
   const arg = ["query", "url", "command", "q", "prompt", "question", "message", "text", "path", "name"]
     .map((k) => i[k])
-    .concat(asked.join(" / "))
+    .concat(asked.join(" / "), Array.isArray(i.urls) ? i.urls.join(" ") : "")
     .find((v): v is string => typeof v === "string" && v.trim() !== "");
   const outcome = !result ? "" : ` → ${result.isError ? "failed: " : ""}${oneLineCut(result.content, 90) || "(empty)"}`;
   return `${name}${arg ? `(${oneLineCut(arg, 80)})` : ""}${outcome}`;

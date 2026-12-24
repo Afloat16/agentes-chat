@@ -163,6 +163,13 @@ export function serverSays(context: { loaded: Record<string, unknown> }, scope: 
     if (socket.url.includes("/api/ws")) socket.push({ type: "event", scope, event });
 }
 
+/** The server tells a conversation something as it happens (an agent's step), as its socket would. */
+export function channelHears(context: { loaded: Record<string, unknown> }, channelId: string, event: object) {
+  const { sockets } = context.loaded.app as App;
+  for (const socket of sockets.sockets)
+    if (socket.url.includes("/api/ws")) socket.push({ type: "event", channelId, event: { channelId, ...event } });
+}
+
 /** Goes to another page of the app, as the sidebar would where it is open (a phone's is closed). */
 export async function goTo(context: { loaded: Record<string, unknown> }, path: string) {
   await (context.loaded.app as App).router.navigate({ to: path });

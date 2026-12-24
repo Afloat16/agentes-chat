@@ -23218,6 +23218,15 @@ export const ptBR = {
         writing: "Escreveu",
       },
     },
+    /** An agent reading web pages: the row that says it works, and the sites under it. */
+    webSites: {
+      reading_one: "lendo {{count}} site",
+      reading_other: "lendo {{count}} sites",
+      /** After the sites' names, for the ones not shown. */
+      more: "mais {{count}}",
+      /** What a screen reader calls the list. */
+      label: "Sites que olhou",
+    },
     activity: {
       schedulingReminder: "agendando um lembrete",
       creatingRoutine: "criando uma rotina",

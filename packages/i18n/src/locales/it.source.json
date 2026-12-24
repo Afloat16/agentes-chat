@@ -53941,6 +53941,18 @@
   "chat.work.step.writing": {
     "value": "Wrote"
   },
+  "chat.webSites.reading": {
+    "value": {
+      "one": "reading {{count}} site",
+      "other": "reading {{count}} sites"
+    }
+  },
+  "chat.webSites.more": {
+    "value": "{{count}} more"
+  },
+  "chat.webSites.label": {
+    "value": "Sites it looked at"
+  },
   "chat.activity.schedulingReminder": {
     "value": "scheduling a reminder"
   },

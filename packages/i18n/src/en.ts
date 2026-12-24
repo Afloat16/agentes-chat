@@ -23902,6 +23902,15 @@ export const en = {
         writing: "Wrote",
       },
     },
+    /** An agent reading web pages: the row that says it works, and the sites under it. */
+    webSites: {
+      reading_one: "reading {{count}} site",
+      reading_other: "reading {{count}} sites",
+      /** After the sites' names, for the ones not shown. */
+      more: "{{count}} more",
+      /** What a screen reader calls the list. */
+      label: "Sites it looked at",
+    },
     activity: {
       schedulingReminder: "scheduling a reminder",
       creatingRoutine: "creating a routine",

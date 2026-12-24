@@ -748,13 +748,21 @@ export function codexCommandCall(
  * A search with Codex's own web search (exec's `web_search`, app-server's `webSearch`), as an executed `tool_call`
  * named as Claude Code's: the run counts what it read as outside content (`HARNESS_OUTSIDE`, ADR 0117).
  */
-export const codexWebSearchCall = (id: string, query: string): CodexBrainEvent => ({
-  type: "tool_call",
-  id,
-  name: "WebSearch",
-  input: { query },
-  executed: { content: "" },
-});
+export function codexWebSearchCall(
+  item: { id: string; query?: unknown; action?: unknown },
+  clean: (text: string) => string,
+): CodexBrainEvent {
+  // The same item says a page it opened, or looked for words in (`open_page`, `find_in_page`; app-server's `openPage`).
+  const text = (v: unknown) => clean(typeof v === "string" ? v : "");
+  const url = text((item.action as { url?: unknown } | null | undefined)?.url);
+  return {
+    type: "tool_call",
+    id: item.id,
+    name: url ? "WebFetch" : "WebSearch",
+    input: url ? { url } : { query: text(item.query) },
+    executed: { content: "" },
+  };
+}
 
 /** Files Codex changed (exec's `file_change`, app-server's `fileChange`), as an executed `tool_call`. */
 export function codexFileChangeCall(item: {
@@ -914,7 +922,7 @@ export class CodexEventMapper {
             return [codexFileChangeCall({ id, changes, failed: item.status === "failed" })];
           }
           case "web_search":
-            return [codexWebSearchCall(id, this.clean(str(item.query)))];
+            return [codexWebSearchCall({ ...item, id }, (t) => this.clean(t))];
           default:
             return [];
         }

@@ -1065,6 +1065,23 @@ test("the app-server searches the web live, and each search is a WebSearch call 
   const args = codexAppServerArgs({ processId: "proc-0001" });
   expect(args[args.indexOf(CODEX_LIVE_SEARCH) - 1]).toBe("-c");
   const m = new CodexAppMapper({ cwd: "" });
+  // The same item for a page it opened: people see which site, and the run counts it as read from outside.
+  expect(
+    m.completed({
+      id: "w2",
+      type: "webSearch",
+      query: "",
+      action: { type: "openPage", url: "https://voos.example.com/lis" },
+    }).events,
+  ).toEqual([
+    {
+      type: "tool_call",
+      id: "w2",
+      name: "WebFetch",
+      input: { url: "https://voos.example.com/lis" },
+      executed: { content: "" },
+    },
+  ]);
   expect(m.completed({ id: "w1", type: "webSearch", query: "preço do voo" }).events).toEqual([
     { type: "tool_call", id: "w1", name: "WebSearch", input: { query: "preço do voo" }, executed: { content: "" } },
   ]);

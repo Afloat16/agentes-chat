@@ -451,6 +451,8 @@ const OWN_TOOLS: Record<string, ActivityKind> = {
   bash: "runningCommandAny",
   shell: "runningCommandAny",
   toolsearch: "findingTools",
+  websearch: "searchingWeb",
+  webfetch: "readingWeb",
 };
 
 /** Catalog connectors (packages/engine/src/connectors/catalog.ts): tools are exposed as `<id>_<tool>`. */

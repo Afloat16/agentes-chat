@@ -22147,6 +22147,12 @@
         "writing": "Geschreven"
       }
     },
+    "webSites": {
+      "reading_one": "{{count}} site aan het lezen",
+      "reading_other": "{{count}} sites aan het lezen",
+      "more": "nog {{count}}",
+      "label": "Bekeken sites"
+    },
     "activity": {
       "schedulingReminder": "een herinnering aan het plannen",
       "creatingRoutine": "een routine aan het maken",

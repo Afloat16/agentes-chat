@@ -21407,6 +21407,11 @@
         "writing": "Menulis"
       }
     },
+    "webSites": {
+      "reading_other": "membaca {{count}} situs",
+      "more": "{{count}} lagi",
+      "label": "Situs yang dilihat"
+    },
     "activity": {
       "schedulingReminder": "menjadwalkan pengingat",
       "creatingRoutine": "membuat rutinitas",

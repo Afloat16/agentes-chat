@@ -513,6 +513,7 @@ import { UsageWaitCancel, UsageWaitClosed } from "@/components/UsagePauseCard";
 import { useVoiceSetup } from "@/components/VoiceSetupDialog";
 import { ApprovalSource, WaitingLine } from "@/components/WaitingLine";
 import { PushAskContext, PushAskInline, usePushAsk } from "@/components/WebPush";
+import { WebSites } from "@/components/WebSites";
 import { renderWikiLink } from "@/components/WikiLinks";
 import { BarPhrase, BarStep, ConsultClock, TypingMark } from "@/components/WorkingLine";
 import { ReplyWidgets } from "@/components/widgets/ReplyWidgets";
@@ -5309,7 +5310,7 @@ function ActivityBar({
  * the agent at work in its face's column, in its aura, with the app it is in now as a mark on the face's corner
  * (`barApp`), then one line that says only what it does now ("Nina consultando o Email · 12 s"), a light running
  * across its words. No stop (the composer's is there) and no trail of what it did: its reply's block shows that once
- * it posts. With several at work the line says them all and their faces stand as one group in that column, each a
+ * it posts. The sites it reads stand under the line (`WebSites`). With several at work the line says them all and their faces stand as one group in that column, each a
  * little over the one before it in its own aura. Only
  * agents: people typing are the line above the composer (`ActivityBar`). A question or hand-off out keeps its own
  * phrase, time and "Ver". Long work whose card is further up has its "Ver" too, to that card (`worksBelow`).
@@ -5450,6 +5451,7 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
             </>
           )}
         </div>
+        {solo && step !== null && <WebSites run={solo} />}
         {code && codeOpen && (
           <div className="working-tail__code">
             <CodePanel code={code.code} output={code.output} live={code.running} header={code.code.language} />

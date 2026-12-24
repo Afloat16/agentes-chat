@@ -800,6 +800,8 @@ export function buildEngine(o: EngineOptions) {
         // ADR 0237 on a self-hosted server: pages through the computer that lends the workspace its internet.
         lent: (orgId) => egressFetch.lentFetch(orgId),
         usage: gateway,
+        pubsub: adapters.pubsub,
+        nameSites: (hosts) => void o.siteIcons?.name(hosts),
         // `show_image` (ADR 0217): pictures from the web saved where the run posts.
         artifacts,
       }),

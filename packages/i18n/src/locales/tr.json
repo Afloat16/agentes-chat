@@ -21993,6 +21993,12 @@
         "writing": "Yazdı"
       }
     },
+    "webSites": {
+      "reading_one": "{{count}} site okuyor",
+      "reading_other": "{{count}} site okuyor",
+      "more": "{{count}} tane daha",
+      "label": "Baktığı siteler"
+    },
     "activity": {
       "schedulingReminder": "hatırlatıcı planlıyor",
       "creatingRoutine": "rutin oluşturuyor",

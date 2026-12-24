@@ -22659,6 +22659,13 @@
         "writing": "Escribió"
       }
     },
+    "webSites": {
+      "reading_one": "leyendo {{count}} sitio",
+      "reading_many": "leyendo {{count}} de sitios",
+      "reading_other": "leyendo {{count}} sitios",
+      "more": "{{count}} más",
+      "label": "Sitios que miró"
+    },
     "activity": {
       "schedulingReminder": "programando un recordatorio",
       "creatingRoutine": "creando una rutina",

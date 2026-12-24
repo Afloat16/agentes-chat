@@ -22076,6 +22076,12 @@
         "writing": "Geschrieben"
       }
     },
+    "webSites": {
+      "reading_one": "liest {{count}} Website",
+      "reading_other": "liest {{count}} Websites",
+      "more": "{{count}} weitere",
+      "label": "Angesehene Websites"
+    },
     "activity": {
       "schedulingReminder": "Planen einer Erinnerung",
       "creatingRoutine": "Erstellen einer Routine",

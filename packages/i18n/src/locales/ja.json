@@ -21351,6 +21351,11 @@
         "writing": "書きました"
       }
     },
+    "webSites": {
+      "reading_other": "{{count}}件のサイトを読み中",
+      "more": "ほか{{count}}件",
+      "label": "見たサイト"
+    },
     "activity": {
       "schedulingReminder": "リマインダーを設定中",
       "creatingRoutine": "ルーティンを作成中",

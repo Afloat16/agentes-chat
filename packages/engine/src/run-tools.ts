@@ -46,6 +46,7 @@ import { directoryRole, HARNESS_PREFIX, ON_DEMAND_USE, resolveDirectoryTool } fr
 import { type Approval, type InvokeResult, isSensitive, TASK_CANT_ASK, type ToolGateway } from "./tools/gateway";
 import { WIDGET_UP_FRONT_MAX, widgetUpFront, withWhy } from "./tools/run-policy";
 import type { ToolContext, ToolDefinition, ToolOutput } from "./tools/types";
+import { WEB_READ_TOOLS } from "./web-tools";
 import { withWikiLinks } from "./wiki-links";
 import { lockWorkPlace } from "./work-thread";
 
@@ -708,12 +709,13 @@ export async function invokeWithChip(
   const words = takeStepWords(where.runId);
   // The agent's browser, desktop and phones are ours on every brain (a computer brain's open names its site too, its
   // phone call the phone), and so is the computer's permission check, which only exists on the bridge: its line says
-  // the command it checked.
+  // the command it checked. The public web's tools are ours too: a connected app's names carry its own prefix.
   const screen = screenTool(use.name)?.tool;
+  const own = use.name === PERMISSION_TOOL || WEB_READ_TOOLS.has(use.name);
   const prompt = use.name === PERMISSION_TOOL;
   const detail = screen
     ? toolDetail(screen, input)
-    : prompt
+    : own
       ? toolDetail(use.name, input)
       : builtIn
         ? (toolDetail(use.name, input) ??

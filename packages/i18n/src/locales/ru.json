@@ -23367,6 +23367,14 @@
         "writing": "Написал"
       }
     },
+    "webSites": {
+      "reading_one": "читает {{count}} сайт",
+      "reading_few": "читает {{count}} сайта",
+      "reading_many": "читает {{count}} сайтов",
+      "reading_other": "читает {{count}} сайта",
+      "more": "ещё {{count}}",
+      "label": "Просмотренные сайты"
+    },
     "activity": {
       "schedulingReminder": "ставит напоминание",
       "creatingRoutine": "создаёт регулярную задачу",

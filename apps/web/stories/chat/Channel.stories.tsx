@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, waitFor, within } from "storybook/test";
 import type { FakeState } from "../../test/fake-api";
-import { ADA_ID, ENG_ID, ORG_ID, screen, storyI18n } from "../app";
+import { ADA_ID, channelHears, ENG_ID, ORG_ID, screen, storyI18n } from "../app";
 import { albumConversation, coverNotes, report, tallPhotoConversation, views } from "./album";
 import { workConversation, workFurtherUp } from "./background-work";
 import { channelEvents } from "./events";
@@ -22,6 +22,7 @@ const meta = {
         "components/artifacts/FileRow.tsx",
         "components/BackgroundWork.tsx",
         "components/WaitingLine.tsx",
+        "components/WebSites.tsx",
         "pages/ApprovalsPage.tsx",
       ],
     },
@@ -642,6 +643,38 @@ export const BackgroundWorkFurtherUp: StoryObj = {
       await expect(within(tail).getByRole("button", { name: storyI18n(context).t("run.strip.see") })).toBeVisible();
     },
   }),
+};
+
+/** More sites than the row names, one that didn't open and an address wider than a phone: what wraps and is counted. */
+const READ = [
+  "www.guide.example",
+  "blog.example",
+  "a-very-long-name-for-a-travel-magazine-that-nobody-shortened.example.com",
+  ...Array.from({ length: 12 }, (_, i) => `city${i + 1}.example`),
+];
+
+/** An agent reading the web: the sites it looked at stand under the row that says it works. */
+export const ReadingTheWeb: StoryObj = {
+  ...screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
+    play: async (context) => {
+      const run = { threadId: null, runId: "reads", agentId: ADA_ID };
+      const list = await waitFor(
+        () => {
+          channelHears(context, ENG_ID, { type: "agent.run", ...run, status: "running" });
+          channelHears(context, ENG_ID, { type: "agent.tool", ...run, tool: "web_fetch", toolUseId: "pages" });
+          const looks = READ.map((site, i) => ({ site, state: i === 1 ? "failed" : i < 9 ? "done" : "open" }));
+          channelHears(context, ENG_ID, { type: "agent.web", ...run, toolUseId: "pages", looks });
+          const shown = document.querySelector<HTMLElement>(".working-tail .web-sites");
+          if (!shown) throw new Error("Missing the sites it reads");
+          return shown;
+        },
+        { timeout: 5000 },
+      );
+      await expect(within(list).getByText("blog.example")).toBeVisible();
+      await expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+    },
+  }),
+  tags: ["narrow", "long-text"],
 };
 
 export const BackgroundWork: StoryObj = {

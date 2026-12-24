@@ -619,6 +619,44 @@ describe("approval flow (end to end)", () => {
     expect(steps.filter((s) => s.kind === "tool_result")).toHaveLength(3);
   });
 
+  test("a turn reads up to ten web pages at the same time, a connected app four", async () => {
+    let running = 0;
+    let most = 0;
+    const tool = (name: string, scope: string): ToolDefinition => ({
+      name,
+      description: `${name} (fake)`,
+      scope,
+      inputSchema: { type: "object" },
+      execute: async () => {
+        most = Math.max(most, ++running);
+        await Bun.sleep(30);
+        running--;
+        return { content: "ok" };
+      },
+    });
+    let ask = "web_fetch";
+    f = await setup({
+      toolSources: [
+        { name: "fake-reads", tools: async () => [tool("web_fetch", ""), tool("list_orders", "orders:list.read")] },
+      ],
+      reply: (req) => {
+        const last = req.messages.at(-1);
+        if (typeof last?.content !== "string" && last?.content.some((b) => b.type === "tool_result"))
+          return { chunks: ["Done."] };
+        return { chunks: ["Looking."], toolUses: Array.from({ length: 12 }, () => ({ name: ask, input: {} })) };
+      },
+    });
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "orders:list.read" }]);
+    await post(f, "@dev read them");
+    await drainOutbox(f.db, f.handlers);
+    expect(most).toBe(10);
+    ask = "list_orders";
+    most = 0;
+    await post(f, "@dev and the orders");
+    await drainOutbox(f.db, f.handlers);
+    expect(most).toBe(4);
+  });
+
   test("meta.work names each app once: a connector's many tools or the browser's leave room for the next apps", async () => {
     const tool = (name: string, extra: Partial<ToolDefinition> = {}): ToolDefinition => ({
       name,

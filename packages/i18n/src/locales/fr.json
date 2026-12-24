@@ -22748,6 +22748,13 @@
         "writing": "A écrit"
       }
     },
+    "webSites": {
+      "reading_one": "lecture de {{count}} site",
+      "reading_many": "lecture de {{count}} de sites",
+      "reading_other": "lecture de {{count}} sites",
+      "more": "{{count}} de plus",
+      "label": "Sites consultés"
+    },
     "activity": {
       "schedulingReminder": "programmation d'un rappel",
       "creatingRoutine": "création d'une routine",

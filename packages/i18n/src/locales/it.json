@@ -22766,6 +22766,13 @@
         "writing": "Ha scritto"
       }
     },
+    "webSites": {
+      "reading_one": "leggendo {{count}} sito",
+      "reading_many": "leggendo {{count}} di siti",
+      "reading_other": "leggendo {{count}} siti",
+      "more": "altri {{count}}",
+      "label": "Siti consultati"
+    },
     "activity": {
       "schedulingReminder": "programmando un promemoria",
       "creatingRoutine": "creando una routine",

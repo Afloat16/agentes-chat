@@ -21343,6 +21343,11 @@
         "writing": "작성했어요"
       }
     },
+    "webSites": {
+      "reading_other": "사이트 {{count}}개를 읽는 중",
+      "more": "{{count}}개 더",
+      "label": "살펴본 사이트"
+    },
     "activity": {
       "schedulingReminder": "리마인더를 예약하는 중",
       "creatingRoutine": "루틴을 만드는 중",

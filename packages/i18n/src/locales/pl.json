@@ -23445,6 +23445,14 @@
         "writing": "Pisanie"
       }
     },
+    "webSites": {
+      "reading_one": "czytanie {{count}} strony",
+      "reading_few": "czytanie {{count}} stron",
+      "reading_many": "czytanie {{count}} stron",
+      "reading_other": "czytanie {{count}} strony",
+      "more": "jeszcze {{count}}",
+      "label": "Przejrzane strony"
+    },
     "activity": {
       "schedulingReminder": "planowanie przypomnienia",
       "creatingRoutine": "tworzenie rutyny",
