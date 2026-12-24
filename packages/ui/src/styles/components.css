@@ -2784,6 +2784,7 @@ html:not([data-pointer]) .ac-chip--button:focus-visible {
 
 /* Counter badge */
 .ac-count {
+  flex: none;
   min-width: 20px;
   height: 20px;
   padding: 0 6px;

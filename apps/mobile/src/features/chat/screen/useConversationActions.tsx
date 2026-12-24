@@ -1,9 +1,11 @@
 import {
   ApiError,
   cardsInto,
+  catchUpLatestTo,
   type Message,
   type MessagePin,
   type ReplyRef,
+  readThreadBackTo,
   type SearchHit,
   type useApi,
 } from "@agenteschat/client";
@@ -164,6 +166,11 @@ export function useConversationActions({
   const [flashId, setFlashId] = useState<string | null>(null);
   // The target whose page was asked for, and whether it came.
   const [around, setAround] = useState<{ id: string; done: boolean } | null>(null);
+  // The message last gone to, and whether it came: a page asked for on the way to another one lands, or fails, with
+  // nothing.
+  const goingTo = useRef({ id: seek, landed: false });
+  if (seek) goingTo.current = { id: seek, landed: false };
+  else goingTo.current.landed = true;
   const seekReady = isThread ? threadMessages.isSuccess && !threadMessages.isPlaceholderData : top.isSuccess;
   const seekRefreshing = isThread ? threadMessages.isFetching : top.isFetching;
   useEffect(() => {
@@ -184,7 +191,9 @@ export function useConversationActions({
       setFlashId(seek);
       return;
     }
+    const left = () => goingTo.current.id !== seek;
     const missing = (error?: unknown) => {
+      if (left() || goingTo.current.landed) return;
       setSeek(null);
       if (quietSeek.current === seek) {
         quietSeek.current = null;
@@ -205,13 +214,16 @@ export function useConversationActions({
     if (around?.id === seek) return;
     // A thread holds all of its thread: a message of the conversation outside it (a long work's report, posted where
     // it was asked) opens in the conversation, at it, and only one there is nowhere says it is gone.
-    if (isThread) {
+    if (threadId) {
       if (seekRefreshing) return;
       setAround({ id: seek, done: false });
-      api.chat
-        .messages(orgId, channelId, { around: seek, limit: 1 })
+      readThreadBackTo(qc, api, orgId, channelId, threadId, seek)
+        .then((read) => (read ? null : api.chat.messages(orgId, channelId, { around: seek, limit: 1 })))
         .then((page) => {
+          if (left()) return;
           setAround({ id: seek, done: true });
+          // Older in this thread than what it opened with: here now, and lit above.
+          if (!page) return;
           if (!page.some((m) => m.id === seek)) return missing();
           setSeek(null);
           router.push(chatHref(channelId, null, seek));
@@ -222,7 +234,14 @@ export function useConversationActions({
     setAround({ id: seek, done: false });
     api.chat
       .messages(orgId, channelId, { around: seek, limit: SEEK_PAGE, onCards: cardsInto(qc, orgId) })
-      .then((page) => {
+      .then(async (page) => {
+        await catchUpLatestTo(
+          qc,
+          orgId,
+          channelId,
+          page.find((m) => m.id === seek),
+        );
+        if (left()) return;
         showAround(page);
         setAround({ id: seek, done: true });
       })
@@ -234,6 +253,7 @@ export function useConversationActions({
     seekRefreshing,
     shownRows,
     isThread,
+    threadId,
     around,
     api,
     qc,

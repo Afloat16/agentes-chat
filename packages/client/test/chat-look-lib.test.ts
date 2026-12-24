@@ -118,6 +118,18 @@ test("opened with an unread reply in a thread and nothing new at the end: the th
       "me",
     ),
   ).toBe("other");
+  // One with something for me before a later one with none.
+  expect(
+    unreadThreadRootId(
+      list,
+      [
+        { ...thread("root", ada, "2026-11-05T12:00:00.000Z"), unread: 1 },
+        { ...thread("other", ada, "2026-11-05T13:00:00.000Z"), unread: 0 },
+      ],
+      read,
+      "me",
+    ),
+  ).toBe("root");
   // A reply before my read, my own reply, and a thread with no reply: nothing to bring.
   expect(unreadThreadRootId(list, [thread("root", ada, "2026-11-05T10:30:00.000Z")], read, "me")).toBeNull();
   expect(unreadThreadRootId(list, [thread("root", me, "2026-11-05T12:00:00.000Z")], read, "me")).toBeNull();

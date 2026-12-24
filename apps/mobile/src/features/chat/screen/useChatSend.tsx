@@ -950,6 +950,7 @@ export function useChatSend({
     [pending, preparing, removeFromStrip, attachLink],
   );
   const everyoneOffered = offersEveryone(org, Boolean(dm));
+  const peopleOnly = dm?.with.type === "person";
   const mentionCard = useCallback<NonNullable<ComposerProps["mention"]>>(
     ({ query, sigil, pick }) =>
       sigil === "#" ? (
@@ -960,11 +961,12 @@ export function useChatSend({
           pick={pick}
           channelId={channelId}
           members={mentionMembers}
+          peopleOnly={peopleOnly}
           everyone={everyoneOffered}
           onAgent={(agentId) => sendIntent("mention", agentId)}
         />
       ),
-    [channelId, mentionMembers, everyoneOffered, sendIntent],
+    [channelId, mentionMembers, peopleOnly, everyoneOffered, sendIntent],
   );
   const onType = useCallback((text: string) => sendTyping(threadId, text), [sendTyping, threadId]);
   const onFocusField = useCallback(() => sendIntent("focus"), [sendIntent]);

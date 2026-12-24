@@ -107,7 +107,7 @@ const Thread = z
     }),
     unread: z.number().int().openapi({
       description:
-        "Replies you haven't read in a thread you follow (0 otherwise), at most 100: not yours, not moved in from the channel, after your read of the thread (`POST …/read`, or your joining its channel). Left out of `thread.updated` events.",
+        "Replies you haven't read in a thread you follow, else those that mention you, at most 100: not yours, not moved in from the channel, after your read of the thread (`POST …/read`, or your joining its channel). Left out of `thread.updated` events.",
     }),
     mission: z
       .object({

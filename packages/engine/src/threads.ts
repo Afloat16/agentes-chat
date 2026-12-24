@@ -169,8 +169,9 @@ export interface ThreadInfo {
    */
   following: boolean;
   /**
-   * Replies I haven't read in a thread I follow (0 otherwise), at most `MAX_THREAD_UNREAD`: not mine, after my read
-   * of the thread (`markThreadRead`; reading its channel doesn't count, replies aren't shown there).
+   * Replies I haven't read in a thread I follow, else those that mention me (what its channel counts as for me), at
+   * most `MAX_THREAD_UNREAD`: not mine, after my read of the thread (`markThreadRead`; reading its channel doesn't
+   * count, replies aren't shown there).
    */
   unread: number;
   /** The thread's mission (ADR 0029), in short: details at `GET …/threads/{id}/mission`. */
@@ -1387,9 +1388,9 @@ async function queryThreads(
       )
       select l.*, l.needs_you_since is not null as needs_you, ${threadWorkRunsSql(orgId)} as work_runs,
         to_char(l.last_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at,
-        case when l.following then (select count(*)::int from (select 1 from ${messages} ur
-          where ${unreadReplySql(orgId, userId, sql`l.id`, sql`l.joined_at`)} limit ${MAX_THREAD_UNREAD}) x) else 0 end
-          as unread
+        (select count(*)::int from (select 1 from ${messages} ur
+          where ${unreadReplySql(orgId, userId, sql`l.id`, sql`l.joined_at`)}
+            and (l.following or ${userId} = any(ur.mentioned_user_ids)) limit ${MAX_THREAD_UNREAD}) x) as unread
       from listed l
       where ${stateFilter}
         ${agentFilter}

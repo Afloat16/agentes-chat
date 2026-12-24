@@ -336,6 +336,74 @@ describe("a file card's right click (desktop app)", () => {
   });
 });
 
+describe("the opened picture's right click (desktop app)", () => {
+  test("Copiar imagem puts the picture on the clipboard as a PNG, in its own size", async () => {
+    const w = window as { __agentesDesktop?: unknown; __TAURI_INTERNALS__?: unknown };
+    w.__agentesDesktop = { version: "0.6.0" };
+    w.__TAURI_INTERNALS__ = { invoke: async (cmd: string) => (cmd === "this_mac" ? { orgs: [] } : {}) };
+    const g = globalThis as { ClipboardItem?: unknown };
+    const had = g.ClipboardItem;
+    const written: Record<string, Promise<Blob>>[] = [];
+    g.ClipboardItem = class {
+      constructor(items: Record<string, Promise<Blob>>) {
+        written.push(items);
+      }
+    };
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (v: string) => void copied.push(v), write: async () => undefined },
+    });
+    const sizes: number[][] = [];
+    const toBlob = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (this: HTMLCanvasElement, done: BlobCallback, type?: string) {
+      sizes.push([this.width, this.height]);
+      done(new Blob(["drawn"], { type }));
+    };
+    try {
+      const state = seedState();
+      const api = createFakeApi(state);
+      const shot = await api.artifacts.upload(ORG_ID, new File(["jpg"], "tela.jpg", { type: "image/jpeg" }), {
+        channelId: ENG_ID,
+      });
+      state.messages.push({
+        id: "m-pic",
+        channelId: ENG_ID,
+        threadId: null,
+        author: { type: "agent", id: ATLAS_ID },
+        body: "A tela.",
+        mentionedAgentIds: [],
+        agentRunId: "r-pic",
+        meta: { artifacts: [{ id: shot.id, version: 1 }] },
+        createdAt: new Date().toISOString(),
+      });
+      await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+      await settle(8);
+      const dialog = await openCard("tela.jpg");
+      await settle(4);
+      const img = dialog.querySelector(".izoom__img") as HTMLImageElement;
+      Object.defineProperty(img, "naturalWidth", { value: 640 });
+      Object.defineProperty(img, "naturalHeight", { value: 360 });
+      await act(async () => fireEvent.load(img));
+      await act(async () => fireEvent.contextMenu(img, { clientX: 40, clientY: 60 }));
+      await settle(2);
+      await click(screen().getByRole("menuitem", { name: "Copiar imagem" }));
+      await settle(4);
+      expect((await written.at(-1)?.["image/png"])?.type).toBe("image/png");
+      expect(sizes).toEqual([[640, 360]]);
+      expect(screen().getByText("Imagem copiada.")).toBeTruthy();
+    } finally {
+      HTMLCanvasElement.prototype.toBlob = toBlob;
+      g.ClipboardItem = had;
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: async (v: string) => void copied.push(v) },
+      });
+      delete w.__agentesDesktop;
+      delete w.__TAURI_INTERNALS__;
+    }
+  });
+});
+
 describe("artifact viewer", () => {
   test("an uploaded text file (HTML, JSON, code): the head keeps Baixar; its name's menu has Copiar texto and Enviar nova versão", async () => {
     const api = createFakeApi(seedState());

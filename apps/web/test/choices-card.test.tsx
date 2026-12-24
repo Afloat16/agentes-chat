@@ -139,6 +139,17 @@ test("someone answering first is no failure: no 'try again'; another error still
   expect(toasts[0]).toContain("Não deu para mandar sua escolha");
 });
 
+test("a refusal the app has words for says its reason, not that the pick didn't go through", async () => {
+  await card([QUESTIONS[0] as (typeof QUESTIONS)[number]], async () => {
+    throw new ApiError(403, "forbidden", "Forbidden");
+  });
+  await act(async () => fireEvent.click(option()));
+  await settle(6);
+  const toasts = [...document.querySelectorAll(".ac-toast")].map((t) => t.textContent);
+  expect(toasts).toHaveLength(1);
+  expect(toasts[0]).toContain("Você não tem permissão para isso.");
+});
+
 test("Outra resposta: the last row opens a field; Enter sends what was written, and the card shows it", async () => {
   const sent: unknown[] = [];
   const one = [{ question: "Qual cor?", options: [{ label: "Azul" }, { label: "Verde" }] }];

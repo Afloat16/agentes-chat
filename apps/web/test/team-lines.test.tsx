@@ -101,6 +101,25 @@ describe("Responde a, by clicking (ADR 0148 addendum)", () => {
     expect(chip.textContent).toContain("acompanha tudo com você");
   });
 
+  test("Organograma: a long line widens its column, never narrows its cards", async () => {
+    const state = lined();
+    const ada = state.agents.find((a) => a.id === ADA_ID) as Agent;
+    for (const [i, id] of ["c1", "c2", "c3", "c4"].entries())
+      state.agents.push({
+        ...ada,
+        id,
+        name: `Analista ${i + 1}`,
+        handle: `analista-${i + 1}`,
+        role: "Vendas e contratos",
+        reportsToAgentId: i === 0 ? ADA_ID : `c${i}`,
+      });
+    await team(state, "chart");
+    expect(document.querySelectorAll(".team-line .team-line .team-line .team-line .team-line")).toHaveLength(2);
+    const css = await Bun.file(new URL("../src/pages/team.css", import.meta.url)).text();
+    expect(css).toMatch(/\.team-tree__col \{[^}]*\n {2}width: min-content;\n {2}min-width: 180px;/);
+    expect(css).toMatch(/\.team-tree__agents \.team-node \{[^}]*min-width: 220px;/);
+  });
+
   test("Organograma: dragging an agent onto another makes it report there, onto a person clears it", async () => {
     const state = await team(withRightHand(seedState()), "chart");
     const node = (id: string) => document.querySelector(`.team-tree [data-agent-row="${id}"]`) as HTMLElement;

@@ -394,7 +394,8 @@
   flex: none;
   flex-direction: column;
   gap: 8px;
-  width: 180px;
+  width: min-content;
+  min-width: 180px;
   padding-top: 20px;
 }
 /* The bar across the columns, and each column's drop to its person. */
@@ -430,6 +431,15 @@
   margin-left: 12px;
   padding-left: 12px;
   border-left: 1px solid var(--line);
+}
+/* A card holds its role in a couple of lines however deep its line goes: the column grows with the line, never the card
+   narrower. A long word breaks inside its card, so it widens no column. */
+.team-tree__agents .team-node {
+  box-sizing: border-box;
+  min-width: 220px;
+}
+.team-tree__agents .team-node__text {
+  overflow-wrap: anywhere;
 }
 /* A phone has no room for two people's columns side by side (two of 180 ran past the screen's edge): each person
    comes under the one before, as wide as the page, their agents indented under them. The bar across the columns

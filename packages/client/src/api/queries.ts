@@ -98,7 +98,7 @@ import { repinAgent, SIDEBAR_VIEW_DEFAULT, unpinAgents } from "../lib/sidebar-vi
 import { playSound } from "../lib/sounds";
 import type { TeamWeekAct } from "../lib/team-week";
 import { threadStartOf } from "../lib/threads";
-import { landedAfter, postedAtOf, upsertMessage, withLocalCopies } from "../lib/timeline";
+import { landedAfter, mergeTimeline, postedAtOf, upsertMessage, withLocalCopies } from "../lib/timeline";
 import { MAX_CHANNEL_UNREAD, type UnreadThreads, unreadThreadsOf } from "../lib/unread";
 import { listedText } from "../lib/voice";
 import type { Wallpaper } from "../lib/wallpaper";
@@ -8969,10 +8969,78 @@ export const threadMessagesQuery = (api: ApiClient, orgId: string, channelId: st
         limit: THREAD_PAGE,
         onCards: cardsInto(client, orgId),
       });
-      return withLocalCopies(read, client.getQueryData<Message[]>(queryKey), outbox.has, start);
+      const whole = withRepliesAbove(read, start, rootId);
+      return withLocalCopies(whole, client.getQueryData<Message[]>(queryKey), outbox.has, start);
     },
     staleTime: 30_000,
   });
+
+const repliesOf = (list: readonly Message[] | undefined, rootId: string) =>
+  (list ?? []).filter((m) => !m.local && m.id !== rootId);
+
+/** A thread's newest page read again keeps the replies read above it (`readThreadBackTo`), while the two still meet. */
+function withRepliesAbove(read: Message[], start: Message[] | undefined, rootId: string): Message[] {
+  const replies = repliesOf(read, rootId);
+  const first = replies[0];
+  if (!first || replies.length < THREAD_PAGE || !start?.some((m) => m.id === first.id)) return read;
+  const above = repliesOf(start, rootId).filter((m) => m.createdAt < first.createdAt);
+  return above.length === 0 ? read : mergeTimeline([...above, ...read], []);
+}
+
+/** Resolves once the screens have what the cache holds now: they are told of a change a moment after it. */
+const screensTold = () => new Promise<void>((done) => notifyManager.schedule(done));
+
+/**
+ * Reads a thread's replies above the ones kept, page by page, until `replyId`: the thread then shows all of them. False
+ * when the thread, kept whole or read to its start, doesn't hold it.
+ */
+export async function readThreadBackTo(
+  qc: QueryClient,
+  api: ApiClient,
+  orgId: string,
+  channelId: string,
+  rootId: string,
+  replyId: string,
+): Promise<boolean> {
+  const key = keys.thread(orgId, channelId, rootId);
+  const kept = repliesOf(qc.getQueryData<Message[]>(key), rootId);
+  let before = kept.length < THREAD_PAGE ? undefined : kept[0]?.createdAt;
+  const above: Message[] = [];
+  while (before) {
+    const read = await api.chat.messages(orgId, channelId, {
+      threadId: rootId,
+      before,
+      limit: THREAD_PAGE,
+      onCards: cardsInto(qc, orgId),
+    });
+    const page = repliesOf(read, rootId);
+    above.unshift(...page);
+    if (page.some((m) => m.id === replyId)) {
+      qc.setQueryData<Message[]>(key, (now) => mergeTimeline([...above, ...(now ?? [])], []));
+      await screensTold();
+      return true;
+    }
+    before = page.length < THREAD_PAGE ? undefined : page[0]?.createdAt;
+  }
+  return false;
+}
+
+/**
+ * The page read around a message holds it where the kept latest page has a hole or ends short of it: that page is read
+ * whole again, or joining the two would leave the message out.
+ */
+export async function catchUpLatestTo(
+  qc: QueryClient,
+  orgId: string,
+  channelId: string,
+  target: Message | undefined,
+): Promise<void> {
+  const key = keys.messages(orgId, channelId);
+  const kept = (qc.getQueryData<Message[]>(key) ?? []).filter((m) => !m.local);
+  if (!target || !kept[0] || target.createdAt < kept[0].createdAt || kept.some((m) => m.id === target.id)) return;
+  await qc.invalidateQueries({ queryKey: key, exact: true });
+  await screensTold();
+}
 
 export function useThreadMessages(orgId: string, channelId: string | undefined, rootId: string) {
   const api = useApi();
