@@ -30,7 +30,6 @@ import {
   codexBridgeOverrides,
   codexCommandCall,
   codexContextOverride,
-  codexEffort,
   codexFileChangeCall,
   codexProblem,
   codexSandbox,
@@ -1338,7 +1337,7 @@ export class CodexAppServers implements CodexAppRunner {
     });
     const overrides = {
       ...(input.model ? { model: input.model } : {}),
-      ...(isBrainEffort(input.effort) ? { effort: codexEffort(input.effort) } : {}),
+      ...(isBrainEffort(input.effort) ? { effort: input.effort } : {}),
       serviceTier: input.speed === "fast" ? "fast" : null,
     };
     return new Promise<AppOutcome>((resolve) => {

@@ -259,8 +259,14 @@ test("hello: Claude Code's own models, as its stream-json initialize lists them"
   ]);
   // The server keeps both CLIs' lists now (an older server dropped them).
   expect(
-    parseExecutors({ claude: { version: "2.1", models }, codex: { version: "0.180", models: [{ id: "gpt-9" }] } }),
-  ).toEqual({ claude: { version: "2.1", models }, codex: { version: "0.180", models: [{ id: "gpt-9" }] } });
+    parseExecutors({
+      claude: { version: "2.1", models },
+      codex: { version: "0.180", models: [{ id: "gpt-9", efforts: ["high", "max"] }] },
+    }),
+  ).toEqual({
+    claude: { version: "2.1", models },
+    codex: { version: "0.180", models: [{ id: "gpt-9", efforts: ["high", "max"] }] },
+  });
 });
 
 test.if(posix)("the computer's own sign-in: its tier read through a link, as Claude Code reads it", async () => {
