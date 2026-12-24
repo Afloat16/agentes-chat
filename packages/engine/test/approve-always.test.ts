@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { ASK_AGAIN, approvalMessage } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -994,6 +995,54 @@ describe("Aprovar sempre for a command on the agent's computer", () => {
     },
   };
   const bash = (code: string, why?: string) => ({ language: "bash", code, ...(why ? { why } : {}) });
+
+  test("a command the computer holds runs only on its own kind's rule, however it is wrapped", async () => {
+    f = await setup();
+    const done: string[] = [];
+    const holding: ToolSource = {
+      name: "computer",
+      tools: async (ctx) =>
+        (await computer.tools(ctx)).map((tool) => ({
+          ...tool,
+          sensitive: false,
+          async execute(input, run) {
+            const code = String(input.code);
+            if (code.includes("merge") && !run.approved)
+              return {
+                content: approvalMessage("This is a merge", ASK_AGAIN),
+                isError: true,
+                data: { code: "command.approval_needed" },
+              };
+            done.push(code);
+            return { content: "ok" };
+          },
+        })),
+    };
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "sandbox:run" }]);
+    const gateway = createToolGateway({ sources: [holding] });
+    const ctx = await runOf(f);
+    // Kept on a script's card at some point: any code of its own runs.
+    await f.db.insert(schema.approvalRules).values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      connectionId: null,
+      tool: "run_code",
+      action: "",
+      createdByUserId: f.owner.id,
+    });
+    for (const code of ["gh pr merge 1 | cat", 'bash -c "gh pr merge 1"', "gh pr checks 1 && gh pr merge 1"])
+      expect(asked(await invoke(gateway, ctx, "run_code", bash(code, WHY))).approveAlways).toBeNull();
+    const python = { language: "python", code: "os.system('gh pr merge 1')", why: WHY };
+    expect(asked(await invoke(gateway, ctx, "run_code", python)).approveAlways).toBeNull();
+    const merge = asked(await invoke(gateway, ctx, "run_code", bash("cd app && gh pr merge 1", WHY)));
+    expect(merge.approveAlways).toEqual({ tool: COMMAND_RULE_TOOL, actions: ["gh pr merge"] });
+    expect(done).toEqual([]);
+
+    await decide(f, f.owner.id, merge.id, { decision: "approve", always: true });
+    expect((await invoke(gateway, ctx, "run_code", bash("cd web && gh pr merge 2"))).type).toBe("result");
+    expect(done).toEqual(["cd web && gh pr merge 2"]);
+    asked(await invoke(gateway, ctx, "run_code", bash("gh pr merge 3 | cat", WHY)));
+  });
 
   test("keeps the command's kind for the agent: the same kind with other arguments runs, any other command asks", async () => {
     f = await setup();

@@ -160,7 +160,9 @@ sentence of 5 above, and the Consequences where they differ.
     person's, the agent's own, a routine's and one a routine's reading feeds. What is kept: the tool by the
     server's own name, and each action for a tool that runs others. A command on the computer is kept by its kind
     (`gh pr merge`, a held one too), and one with no kind (a script, a pipeline) by the tool itself, which then
-    covers only commands with no kind of their own: a merge or a deploy needs its own rule. SQL proven read-only
+    covers only commands with no kind of their own: a merge or a deploy needs its own rule. So once the computer
+    holds a command, only a rule of that command's kind covers it, also after `cd <folder> &&`; a script, a pipeline
+    or a longer list that holds one asks each time and offers no "Aprovar sempre" (`heldKinds`). SQL proven read-only
     is kept as that project's reads, anything else as the tool. A held command of a kept kind runs again the
     approved way, with the merge receipt when it is one. Not offered: on a mailbox's tools (whether a send asks is
     the mailbox's setting, and a card that names who decides is kept for good by them alone), on the agent's own
