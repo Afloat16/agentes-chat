@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import { fakeUsageOverview } from "../../../web/test/fake-api";
 import { manyUsageRows, usageFirstDay, usageRunsOut } from "../../../web/test/fakes/usage-overview";
 import { motion, spokenActions } from "../native";
 import {
@@ -55,12 +56,16 @@ test("who may add an AI is offered one when the plan runs out, anyone else only 
 test("a press leaves one agent alone on the page, another press gives the page back", async () => {
   await open();
   expect(words()).toContain("so far");
+  // The fake month runs to today, so its numbers grow with the date.
+  const { responses } = fakeUsageOverview(false);
+  const everyone = `${responses.toLocaleString("en-US")} responses`;
+  const ada = `${(responses * 0.8).toLocaleString("en-US")} responses`;
   await press("Ada");
   expect(controls().filter((c) => /^(Ada|Atlas), /.test(c))).toHaveLength(2);
-  expect(words()).toContain("736 responses");
-  expect(words()).not.toContain("920 responses");
+  expect(words()).toContain(ada);
+  expect(words()).not.toContain(everyone);
   await press("Ada");
-  expect(words()).toContain("920 responses");
+  expect(words()).toContain(everyone);
 });
 
 test("a long list folds, and opens whole", async () => {
