@@ -1714,6 +1714,8 @@ interface Login {
 
 export class AccountManager {
   private readonly logins = new Map<string, Login>();
+  /** Accounts whose sign-in is being set up, before `logins` has it: another one on the same account is refused. */
+  private readonly starting = new Set<string>();
   private cache: { at: number; value: RunnerAccountInfo[] } | null = null;
   private listing: Promise<RunnerAccountInfo[]> | null = null;
   private announce = false;
@@ -2106,17 +2108,64 @@ export class AccountManager {
     // Asked again, since that can take minutes: a runner that is stopping, or another sign-in on this account that got
     // here first, must not have the folder emptied under it.
     if (this.closed) throw new RunnerError("internal", "The runner is stopping");
-    if (this.logins.get(loginId)?.state === "waiting") {
+    // Claimed at once: two sign-ins may wait for one download, and both go on when it ends.
+    if (this.starting.has(loginId) || this.logins.get(loginId)?.state === "waiting") {
       throw new RunnerError("bad_request", "This sign-in already exists");
     }
+    this.starting.add(loginId);
+    try {
+      return await this.signIn({
+        kind,
+        loginId,
+        dir,
+        again,
+        email,
+        provider,
+        enterprise,
+        cliKey,
+        forAll,
+        cliShared,
+        toToken,
+      });
+    } finally {
+      this.starting.delete(loginId);
+    }
+  }
+
+  /** `begin` once the request is checked and its CLI is here: the folder made or started over, then the sign-in. */
+  private async signIn({
+    kind,
+    loginId,
+    dir,
+    again,
+    email,
+    provider,
+    enterprise,
+    cliKey,
+    forAll,
+    cliShared,
+    toToken,
+  }: {
+    kind: AccountKind;
+    loginId: string;
+    dir: string;
+    again: boolean;
+    email: string | undefined;
+    provider: string | undefined;
+    enterprise: boolean;
+    cliKey: CliKeyProvider | null;
+    forAll: boolean;
+    cliShared: boolean;
+    toToken: boolean;
+  }): Promise<MachineReplies["account"]> {
+    // What an agent's user could write is never run or written by root, and a sign-in for all agents never keeps one
+    // agent's login (nor the other way round): it starts over, as root's.
     if (again) {
-      // Read only now: while the CLI was fetched the account may have been removed, or lent to an agent's user.
-      if (!existsSync(dir)) throw new RunnerError("not_found", "That account is no longer on this computer");
-      // What an agent's user could write is never run or written by root, and a sign-in for all agents never
-      // keeps one agent's login (nor the other way round): it starts over, as root's.
-      if (toToken || this.lentTo(kind, loginId) !== null || forAll !== this.isShared(kind, loginId)) {
-        await this.startOver(kind, loginId);
-      }
+      await this.startOver(
+        kind,
+        loginId,
+        () => toToken || this.lentTo(kind, loginId) !== null || forAll !== this.isShared(kind, loginId),
+      );
     }
     // Claude Code and the Antigravity CLI: the key the browser seals the pasted code (or a plan's key) to; the private
     // half stays in memory.
@@ -2382,11 +2431,14 @@ export class AccountManager {
   /**
    * System mode, signing in again where an agent's user had the folder, or for all agents where it was one
    * agent's (or the other way round): root takes it back and empties it. A sign-in with its own user loses that user
-   * and its store with it.
+   * and its store with it. `needed` is asked in the folder's own turn, after a lend that was still being written; by
+   * then the account may also have been removed.
    */
-  private async startOver(kind: AccountKind, id: string) {
+  private async startOver(kind: AccountKind, id: string, needed: () => boolean) {
     const dir = this.dirOf(kind, id);
     await this.serial(id, async () => {
+      if (!existsSync(dir)) throw new RunnerError("not_found", "That account is no longer on this computer");
+      if (!needed()) return;
       if (this.isCliShared(kind, id)) this.opts.sharedLogin?.remove(id);
       if (this.lentTo(kind, id)) await this.reclaimNow(kind, id);
       for (const name of await readdir(dir)) await rm(path.join(dir, name), { recursive: true, force: true });

@@ -643,6 +643,50 @@ test.if(posix)("of two sign-ins on one account, the one whose CLI comes later le
   expect(existsSync(kept)).toBe(true);
 });
 
+test.if(posix)("of two sign-ins that wait for one download, only one goes on", async () => {
+  let prepare = async () => {};
+  const { m } = setup({ lending: { chown: async () => {} }, prepare: () => prepare() });
+  const id = LOGIN(52);
+  await m.begin("codex", id);
+  await waitFor(() => m.status(id).state !== "waiting", 5000);
+  expect(await m.lendTo("codex", id, 21001)).toBe(true);
+  const download = Promise.withResolvers<void>();
+  prepare = () => download.promise;
+  const again = () => m.begin("codex", id, true, undefined, undefined, true);
+  const both = [again(), errorCode(again)] as const;
+  download.resolve();
+  expect((await both[0]).url).toStartWith("https://");
+  expect(await both[1]).toBe("bad_request");
+  await waitFor(() => m.status(id).state !== "waiting", 5000);
+  expect(m.status(id).state).toBe("done");
+  // The account is free again once that one ended.
+  prepare = async () => {};
+  expect((await again()).url).toStartWith("https://");
+});
+
+test.if(posix)("signing in again waits for a lend still being written, then starts over", async () => {
+  let prepare = async () => {};
+  const { m, root } = setup({ lending: { chown: async () => {} }, prepare: () => prepare() });
+  const id = LOGIN(53);
+  await m.begin("codex", id);
+  await waitFor(() => m.status(id).state !== "waiting", 5000);
+  const theirs = path.join(root, "codex", id, "from-the-agent");
+  let lend = Promise.resolve(false);
+  prepare = async () => {
+    lend = m.lendTo("codex", id, 21001).then((ok) => {
+      writeFileSync(theirs, "");
+      return ok;
+    });
+    // The lend holds the folder's turn, and its mark isn't written yet.
+    const { folderOps } = m as unknown as { folderOps: Map<string, unknown> };
+    while (!folderOps.has(id)) await new Promise((r) => setImmediate(r));
+  };
+  expect((await m.begin("codex", id, true)).url).toStartWith("https://");
+  expect(await lend).toBe(true);
+  expect(existsSync(path.join(root, "codex", `${id}.lent`))).toBe(false);
+  expect(existsSync(theirs)).toBe(false);
+});
+
 test.if(posix)("a sign-in nobody finishes expires: the CLI is killed and the folder removed", async () => {
   const { m, root } = setup({ ttlMs: 400 });
   const id = LOGIN(7);
