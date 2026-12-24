@@ -2372,6 +2372,10 @@ the runs, the app mostly holds the open apps' connections: give it `AGENTES_MEMO
 A process that still grew past its limit is stopped alone and restarts, and every app on it
 reconnects to the others, instead of the whole machine swapping.
 
+A worker whose memory keeps it from taking the runs that wait, for two minutes, stops on its own as for a
+deploy (its log says `starts over`) and hands its work back: `restart: unless-stopped`, as above, starts
+it again. Elsewhere, have your supervisor start it again after any exit, a clean one too.
+
 When a process is overloaded (its event loop late by over `LOAD_SHED_EVENT_LOOP_MS`, or a database
 connection slower than `LOAD_SHED_DB_WAIT_MS` to come), it turns new connections and the apps' reads
 away with a 503 and a `Retry-After` of 5 to 15 seconds, and the apps try again then; writes and open

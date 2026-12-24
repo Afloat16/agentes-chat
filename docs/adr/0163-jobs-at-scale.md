@@ -72,6 +72,13 @@ every other workspace's routines wait behind it.
    - Caches: an invalidation of the per-process caches (scopes, members, credentials, settings) made in one process
      is published over the Postgres pub/sub and applied in every other one, which never publishes it again. A process
      whose LISTEN came back after a gap forgets everything it cached: what was sent meanwhile never reached it.
+   - Starting over: shedding gives back what runs hold, never what the process itself keeps (a leak), so a worker past
+     the brake stays at the slots it was cut to while runs wait. After two minutes of that (`heldByMemory`: memory
+     brakes, runs wait over 30 s and the runs going, not the slots left, explain under a quarter of its memory, four
+     steps in a row) it stops as for a deploy, by the same signal, and its supervisor starts it again. One worker each
+     10 minutes (`worker.startOver`, a row all of them take turns on), none in its first 10 minutes. The app never does:
+     people's
+     sockets are on it.
    - The way to scale: when jobs keep waiting, add a worker process (SELF_HOSTING.md, "More at once: worker
      processes"). Each one adds as many jobs at once as the app runs, with its own `DATABASE_POOL_MAX` connections
      and one it listens on.

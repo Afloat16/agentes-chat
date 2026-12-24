@@ -714,6 +714,8 @@ async function boot(
   if (!(await enableSvgRasterizer())) log.warn("svg pictures", { drawn: false, because: "resvg didn't load" });
   const workers = startWorkers({
     db: database.db,
+    // By the signal a deploy sends: the same way out, with its drain and its hand-back.
+    ...(worker && { startOver: () => void process.kill(process.pid, "SIGTERM") }),
     handlers: engine.handlers,
     pubsub: adapters.pubsub,
     context: engine.context,
