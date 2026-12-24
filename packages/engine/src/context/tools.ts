@@ -84,6 +84,7 @@ import {
   isQuote,
   isTeamWide,
   learnedQuietly,
+  MAX_ITEM_CHARS,
   mayEditItem,
   memoryLink,
   personMayRead,
@@ -925,6 +926,11 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
               ? `${item.content}\n${said}`
               : said
             : str(input.content);
+          if (text.length > MAX_ITEM_CHARS)
+            return {
+              content: `Not changed: with their message added this memory would pass ${MAX_ITEM_CHARS} characters, and its end would be lost. Save their message as a memory of its own (remember).`,
+              isError: true,
+            };
           const next = await ctx.db.transaction(async (tx) => {
             const row = await supersede(tx, item, {
               orgId: ctx.orgId,
@@ -972,7 +978,10 @@ export function createContextToolSource(deps: ContextDeps): ToolSource {
           });
           await indexSource(deps, { orgId: ctx.orgId, kind: "context_item", sourceId: next.id }).catch(() => {});
           await announceMessageMemories({ db: ctx.db, pubsub: deps.pubsub }, ctx.orgId, next).catch(() => {});
-          return { content: `Updated (${next.id}).` };
+          const cut = said && author && author.body.trim().length > said.length;
+          return {
+            content: `Updated (${next.id}).${cut ? " Their message is long: only its first part was kept. Say so to them." : ""}`,
+          };
         } catch (error) {
           return { content: error instanceof Error ? error.message : "Could not update", isError: true };
         }

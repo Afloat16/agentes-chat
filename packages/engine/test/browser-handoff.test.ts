@@ -955,8 +955,9 @@ describe("take over", () => {
       handoffResultText({ result: "done", note: "Entrei com a conta da loja" }, "takeover", {
         person: "Ana",
         forMs: 125_000,
-        taken: { url: "https://shop.example.com/login", title: "Entrar" },
-        returned: { url: "https://shop.example.com/orders" },
+        // What follows the address may be a sign-in's code or token: it never reaches the agent.
+        taken: { url: "https://shop.example.com/login?next=%2F", title: "Entrar" },
+        returned: { url: "https://shop.example.com/orders?code=fake-code#access_token=fake-token" },
       }),
     ).toBe(
       "A person used your browser and handed it back. The page may have changed: read it again (browser_read) before acting.\n" +

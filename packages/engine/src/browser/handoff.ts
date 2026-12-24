@@ -331,8 +331,14 @@ async function lastAskFailed(db: Database, orgId: string, runId: string): Promis
   return last?.status === "failed";
 }
 
-/** A page as the agent reads it: the title (the site's words, quoted) and the address. */
-const pageText = (p: BrowserPage) => (p.title ? `${JSON.stringify(p.title.slice(0, 120))} at ${p.url}` : p.url);
+/**
+ * A page as the agent reads it: the title (the site's words, quoted) and the address, without what follows `?` or `#`:
+ * a person who just signed in may be on a page whose address carries the sign-in's code or token.
+ */
+const pageText = (p: BrowserPage) => {
+  const address = p.url.replace(/[?#].*$/s, "");
+  return p.title ? `${JSON.stringify(p.title.slice(0, 120))} at ${address}` : address;
+};
 
 /** The facts of a person's turn, on their own line; their note quoted as their own words. */
 function factsText(result: BrowserHandoffResult, facts?: HandoffFacts, screen: ScreenKind = "browser"): string {
