@@ -11011,6 +11011,7 @@
       "declined": "Tym razem nie uruchomiono: właściciel planu odmówił",
       "declinedBy": "Tym razem nie uruchomiono: {{name}} odmówił(a)",
       "stalled": "Zwolnione: przez 20 minut nic się nie ruszyło",
+      "ahead_lapsed": "Działanie zatwierdzone na tę godzinę nie zostało wykonane",
       "no_report": "Zakończone bez przekazania wyniku",
       "handoff_blocked": "Nie udało się przekazać: rutyna została wstrzymana albo jej twórca nie może już tam pisać",
       "deleted": "Zatrzymane: rutyna została usunięta",

@@ -11427,6 +11427,7 @@ export const en = {
       declined: "Not run this time: the plan's owner said no",
       declinedBy: "Not run this time: {{name}} said no",
       stalled: "Let go: nothing moved in it for 20 minutes",
+      ahead_lapsed: "An action approved for this time didn't run",
       no_report: "Finished without telling the result",
       handoff_blocked: "Couldn't tell: the routine was paused or its creator can no longer post there",
       deleted: "Stopped: the routine was deleted",

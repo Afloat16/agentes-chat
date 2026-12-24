@@ -941,7 +941,8 @@ async function routineAudience(deps: Pick<NotificationDeps, "db">, orgId: string
 /**
  * A routine's run failed after a good one (§6.6): its creator (else the agent's owner) hears it
  * once per failure streak (`streakKey`: the streak's first failed run), with the run's coded reason
- * (`latest.reason`: the app says it in the person's language). Resolved by the next good run.
+ * (`latest.reason`: the app says it in the person's language). Resolved by the next good run. An action approved
+ * ahead that its time passed by is told the same way (`ahead_lapsed`, `expireApprovals`).
  */
 export async function notifyRoutineFailed(
   deps: NotificationDeps,

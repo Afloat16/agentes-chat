@@ -10266,6 +10266,7 @@
       "declined": "Bu sefer çalışmadı: planın sahibi hayır dedi",
       "declinedBy": "Bu sefer çalışmadı: {{name}} hayır dedi",
       "stalled": "Bırakıldı: 20 dakika boyunca hiçbir şey ilerlemedi",
+      "ahead_lapsed": "Bu saat için onaylanan bir işlem yapılmadı",
       "no_report": "Sonucu bildirmeden bitti",
       "handoff_blocked": "Bildirilemedi: rutin duraklatıldı ya da oluşturan kişi artık oraya yazamıyor",
       "deleted": "Durduruldu: rutin silindi",

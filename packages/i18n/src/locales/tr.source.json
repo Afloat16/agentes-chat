@@ -24958,6 +24958,9 @@
   "routines.code.stalled": {
     "value": "Let go: nothing moved in it for 20 minutes"
   },
+  "routines.code.ahead_lapsed": {
+    "value": "An action approved for this time didn't run"
+  },
   "routines.code.no_report": {
     "value": "Finished without telling the result"
   },

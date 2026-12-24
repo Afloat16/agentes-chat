@@ -21,6 +21,8 @@ export interface AheadRequest {
   why: string;
   /** Makes or finds the run it is for, called only once the call passed every check. */
   slot(): Promise<{ routineId: string; runAt: Date }>;
+  /** Refused while the same call is already set and waiting: set twice, it would go out twice. */
+  once?: boolean;
 }
 
 /** `scheduled`: the agent never asks (ADR 0173), so nobody approves it: what the agent reads instead of waiting. */

@@ -11095,6 +11095,7 @@ export const ptBR = {
       declined: "Não rodou desta vez: o dono do plano disse não",
       declinedBy: "Não rodou desta vez: {{name}} disse não",
       stalled: "Liberada: nada andou nela por 20 minutos",
+      ahead_lapsed: "Uma ação aprovada para este horário não aconteceu",
       no_report: "Terminou sem contar o resultado",
       handoff_blocked: "Não pôde contar: a rotina foi pausada ou quem criou não pode mais falar ali",
       deleted: "Parou: a rotina foi apagada",

@@ -10617,6 +10617,7 @@
       "declined": "No se ejecutó esta vez: el dueño del plan dijo que no",
       "declinedBy": "No se ejecutó esta vez: {{name}} dijo que no",
       "stalled": "Liberada: nada avanzó en ella durante 20 minutos",
+      "ahead_lapsed": "Una acción aprobada para esta hora no se ejecutó",
       "no_report": "Terminó sin contar el resultado",
       "handoff_blocked": "No pudo contarlo: la rutina se pausó o quien la creó ya no puede publicar allí",
       "deleted": "Detenida: la rutina se eliminó",

@@ -10682,6 +10682,7 @@
       "declined": "Non eseguita questa volta: il proprietario del piano ha detto di no",
       "declinedBy": "Non eseguita questa volta: {{name}} ha detto di no",
       "stalled": "Liberata: niente si è mosso per 20 minuti",
+      "ahead_lapsed": "Un'azione approvata per quest'ora non è stata eseguita",
       "no_report": "Terminata senza riferire il risultato",
       "handoff_blocked": "Non ha potuto riferire: la routine era in pausa o chi l'ha creata non può più scrivere lì",
       "deleted": "Fermata: la routine è stata eliminata",

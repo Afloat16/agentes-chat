@@ -56,7 +56,12 @@ import type { MemoryJudging } from "./context/items";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors";
 import { publishChannelEvent, publishUserEvent } from "./events";
 import { type MailPreview, parseMailDetail, withoutReplyPrefix } from "./mail/preview";
-import { notifyApproval, notifyNewcomers, resolveApprovalNotifications } from "./notification-producers";
+import {
+  notifyApproval,
+  notifyNewcomers,
+  notifyRoutineFailed,
+  resolveApprovalNotifications,
+} from "./notification-producers";
 import { can, type Membership, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
 import { quietEnd, withMootRequest } from "./parked-asks";
@@ -1771,7 +1776,7 @@ async function auditDecision(
  * their run asks a person again.
  */
 export async function expireApprovals(deps: { db: Database; pubsub: PubSub }, now = new Date()) {
-  const expired = await deps.db.transaction(async (tx) => {
+  const { expired, lapsed } = await deps.db.transaction(async (tx) => {
     const rows = await tx
       .update(approvals)
       .set({ status: "expired" })
@@ -1794,13 +1799,45 @@ export async function expireApprovals(deps: { db: Database; pubsub: PubSub }, no
       )
       .returning();
     for (const row of lapsed) await auditDecision(tx, row, null);
-    return [...rows, ...lapsed];
+    return { expired: [...rows, ...lapsed], lapsed };
   });
   for (const row of expired) await publishApproval(deps, row, "approval.decided");
+  for (const row of lapsed) await tellLapsed(deps, row).catch(() => {});
   await resolveStaleApprovalNotifications(deps).catch(() => {});
   // The same minute's safety net for runs waiting their turn behind a request whose run ended (`approval-order.ts`).
   await resumeHeldRuns(deps.db, now).catch(() => 0);
   return expired.length;
+}
+
+/**
+ * An action approved ahead whose time passed without it: whoever set its routine up hears it, since they count on it
+ * being done. Not when they know already: the routine is deleted, its run failed (told by itself) or was stopped, or
+ * the same action was asked again since.
+ */
+async function tellLapsed(deps: { db: Database; pubsub: PubSub }, row: Approval) {
+  if (!row.routineId || !row.runAt) return;
+  const { routineRuns } = schema;
+  const [known] = await deps.db
+    .select({ id: routines.id })
+    .from(routines)
+    .where(
+      and(
+        eq(routines.id, row.routineId),
+        eq(routines.orgId, row.orgId),
+        isNull(routines.deletedAt),
+        sql`not exists (select 1 from ${routineRuns} rr where rr.routine_id = ${row.routineId}
+          and rr.at = ${row.runAt.toISOString()}::timestamptz and rr.status in ('failed', 'canceled'))`,
+        sql`not exists (select 1 from ${approvals} a where a.org_id = ${row.orgId} and a.agent_id = ${row.agentId}
+          and a.action_hash = ${row.actionHash} and a.created_at > ${row.createdAt.toISOString()}::timestamptz)`,
+      ),
+    );
+  if (!known) return;
+  await notifyRoutineFailed(deps, {
+    orgId: row.orgId,
+    routineId: row.routineId,
+    streakKey: `ahead:${row.id}`,
+    reason: "ahead_lapsed",
+  });
 }
 
 /**
