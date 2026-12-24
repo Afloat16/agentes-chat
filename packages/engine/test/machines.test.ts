@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, jest, test } from "bun:test";
+import { afterEach, describe, expect, jest, setSystemTime, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
   CO_AUTHOR_CASE_PROTOCOL,
@@ -82,6 +82,7 @@ import { until } from "./stream-fixtures";
 let f: Fixture;
 const hubs: MachineHub[] = [];
 afterEach(async () => {
+  setSystemTime();
   for (const hub of hubs.splice(0)) await hub.stop();
   await f?.machineHub?.stop();
   const current = f;
@@ -1429,6 +1430,58 @@ describe("hub", () => {
 
     await runner.disconnect();
     await expect(hubB.call(paired.machineId, { op: "list", path: "", depth: 1 })).rejects.toThrow(MachineOfflineError);
+  });
+
+  test("another replica gets the answer of a turn that worked for hours", async () => {
+    f = await setup({ machines: true });
+    const hubA = f.machineHub as MachineHub;
+    const hubB = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-b", rpcPollMs: 20 });
+    hubs.push(hubB);
+    const paired = await pair();
+    const runner = fakeRunner(hubA);
+    await runner.hello(paired.token);
+
+    const runId = crypto.randomUUID();
+    const turn = hubB.call(paired.machineId, brainTurn(runId));
+    turn.catch(() => {});
+    const asked = () => runner.sent.find((s) => s.type === "request" && s.op === "brain.turn") as Request | undefined;
+    while (!asked()) await Bun.sleep(5);
+    const later = new Date(Date.now() + 5 * 3600_000);
+    // Its computer was online all along.
+    await f.db.update(schema.machines).set({ lastSeenAt: later });
+    setSystemTime(later);
+    // Another request has the old rows pruned.
+    await hubB.call(paired.machineId, { op: "read", path: "notes.txt", maxBytes: 1 });
+    expect(await within(turn, 100)).toBe("pending");
+    await runner.frame({
+      type: "result",
+      id: asked()?.id ?? "",
+      ok: true,
+      data: { runId, final: { type: "done", text: "ok" } },
+    });
+    expect(await within(turn, 2000)).toBe("resolved");
+    expect(await turn).toMatchObject({ final: { type: "done" } });
+  });
+
+  test("a turn another replica never heard of ends long before the longest turn", async () => {
+    f = await setup({ machines: true });
+    const hubA = f.machineHub as MachineHub;
+    // The signal that tells the holder of a new request is lost.
+    const lossy: PubSub = {
+      publish: (topic, event) => (event.type === "machine.rpc" ? Promise.resolve() : f.pubsub.publish(topic, event)),
+      subscribe: (topic, handler) => f.pubsub.subscribe(topic, handler),
+    };
+    const hubB = createMachineHub({ db: f.db, pubsub: lossy, replicaId: "replica-b", rpcPollMs: 20 });
+    hubs.push(hubB);
+    const paired = await pair();
+    await fakeRunner(hubA).hello(paired.token);
+
+    const turn = hubB.call(paired.machineId, brainTurn());
+    expect(await within(turn, 100)).toBe("pending");
+    const later = new Date(Date.now() + 3600_000);
+    await f.db.update(schema.machines).set({ lastSeenAt: later });
+    setSystemTime(later);
+    expect(await within(turn, 2000)).toMatchObject({ code: "timeout" });
   });
 
   test("a caller whose read of its machine_rpc row fails (the database restarting) reads again, never fails the call", async () => {

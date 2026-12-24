@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { type Database, eq, inArray, schema, sql, tracingLogger } from "@agenteschat/db";
 import { createTestDatabase } from "@agenteschat/db/testing";
 import {
@@ -142,6 +142,32 @@ test("a handler's `owned` is about its own claim, not its worker's", async () =>
   await first;
   expect(owned).toEqual({ first: false, second: true });
   expect((await rows())[0]).toMatchObject({ status: "done", attempts: 2 });
+});
+
+test("an agent's run that works for hours keeps its job; another job hung as long is taken over", async () => {
+  const takenOver = async (kind: string) => {
+    await enqueue(db, job(kind));
+    let stolen: OutboxJob[] = [];
+    try {
+      await processOutbox(
+        db,
+        {
+          [kind]: async () => {
+            setSystemTime(at(20 * 3600_000));
+            // Renewed every 100ms while it still may.
+            await Bun.sleep(400);
+            stolen = await claimJobs(db, { workerId: "b", leaseMs: 300 });
+          },
+        },
+        { workerId: "a", leaseMs: 300 },
+      );
+    } finally {
+      setSystemTime();
+    }
+    return stolen.map((j) => j.kind);
+  };
+  expect(await takenOver("agent_run.execute")).toEqual([]);
+  expect(await takenOver("test.job")).toEqual(["test.job"]);
 });
 
 test("renewLease does not extend a job another worker took over", async () => {

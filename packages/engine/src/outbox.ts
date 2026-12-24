@@ -13,6 +13,7 @@ import {
 } from "@agenteschat/db";
 import { errorNumber } from "./errors";
 import { percentile } from "./format";
+import { RUN_TOOL_TOKEN_TTL_MS } from "./run-tool-tokens";
 
 const { outbox } = schema;
 
@@ -81,6 +82,12 @@ export const DEFAULT_LEASE_MS = 2 * 60_000;
 
 /** A handler still running after this (hung on a socket) stops renewing: its lease expires and another worker retries. */
 export const MAX_RENEWED_MS = 6 * 3600_000;
+/**
+ * The same for an agent's run, whose one turn on a computer may take as long as its tool token lives
+ * (`requestTimeoutMs`): with its lease lapsed, a second job of the run would no longer see the first at work and would
+ * run it beside it.
+ */
+export const MAX_RUN_RENEWED_MS = RUN_TOOL_TOKEN_TTL_MS + 3600_000;
 
 /** Delay before attempt n+1 after n failed attempts (last value repeats). */
 export const RETRY_BACKOFF_MS = [5_000, 30_000, 2 * 60_000, 10 * 60_000, 30 * 60_000, 60 * 60_000, 3 * 3600_000];
@@ -524,7 +531,7 @@ async function runJob(db: Database, handlers: JobHandlers, job: OutboxJob, optio
   const handler = handlers[job.kind];
   // A long handler (an agent run can outlast the lease) keeps its lease so no other worker re-claims it mid-run.
   const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
-  const until = Date.now() + MAX_RENEWED_MS;
+  const until = Date.now() + (job.kind === RUN_JOB ? MAX_RUN_RENEWED_MS : MAX_RENEWED_MS);
   const renew = setInterval(() => {
     if (Date.now() > until) return clearInterval(renew);
     // Taken over (our lease lapsed, or a stale-run recovery ended it): renewing again can't help.

@@ -125,7 +125,7 @@ export interface ClaudeCodeBrainDeps {
    * system text ("# Your code"). Null or a failure: the turn runs as before.
    */
   prepare?: (turn: BrainTurn, signal: AbortSignal) => Promise<CodeSetup | null>;
-  /** How long a turn may take (default: the hub's, 3 h). */
+  /** How long a turn may take (default: the hub's, `requestTimeoutMs`). */
   timeoutMs?: number;
   /** After the request's result, how long to wait for the stream's last events (default 1.5 s). */
   finalGraceMs?: number;
