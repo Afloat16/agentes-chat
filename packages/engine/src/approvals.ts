@@ -44,7 +44,7 @@ import {
   REACH_COLUMNS,
 } from "./audience";
 import { recordAudit } from "./audit";
-import { runAuthorityById } from "./authority";
+import { mailFed, runAuthorityById } from "./authority";
 import { approvalCardVia } from "./card-via";
 import { readableChannelIds } from "./channels";
 import { CONNECTOR_CATALOG } from "./connectors/catalog";
@@ -71,10 +71,10 @@ import { keysOfCall, routineOwnsActions } from "./routine-keys";
 import { accountInUse } from "./standing";
 import { fileConversationReaderSql, taskReaderSql } from "./task-access";
 import { shownInput } from "./tool-detail";
-import { AHEAD_GRACE_MS, type Approval, asksByChoice, isSensitive, readsSqlOnly, routineCall } from "./tools/gateway";
+import { AHEAD_GRACE_MS, type Approval, isSensitive, readsSqlOnly, routineCall, unaskedAtNever } from "./tools/gateway";
 import { canonicalJson } from "./tools/json-schema";
 import { REQUEST_PERMISSION_TOOL } from "./tools/permission";
-import { type ApprovalOrigin, type ApprovalsLevel, outsideWrite } from "./tools/run-policy";
+import { type ApprovalOrigin, type ApprovalsLevel, isOwnMail } from "./tools/run-policy";
 
 const {
   approvalCovers,
@@ -371,7 +371,7 @@ async function approvalContexts(db: Database, rows: Approval[], trail = false): 
   const issueOfRun = new Map(runs.map((r) => [r.id, issueRows.find((i) => i.id === r.issueId) ?? null]));
   for (const row of rows) {
     const connection = row.connectionId ? connectionOf.get(row.connectionId) : undefined;
-    const mailbox = row.connectionId ? mailboxOf.get(row.connectionId) : undefined;
+    const mailbox = row.connectionId ? mailboxOf.get(row.connectionId) : ownMailboxOf(row);
     // A person's own connection: its tools named the card as others read it (`auditLabel`), and so does the card.
     const others = connection?.ownerUserId
       ? { ...connection, label: auditLabel({ ...connection, accountLabel: connection.account }), account: null }
@@ -409,6 +409,15 @@ function accountNote(c: { connector: string; label: string; account: string | nu
 }
 
 const MAIL_VERBS = ["draft", "send", "reply", "forward"] as const;
+
+/**
+ * The agent's own address as the mailbox of a card its own mail tools opened: no connection names it, and the letter
+ * says which one it leaves from.
+ */
+function ownMailboxOf(row: Pick<Approval, "tool" | "scope" | "connectionId" | "detail">) {
+  const from = isOwnMail({ name: row.tool, ...row }) ? parseMailDetail(row.detail)?.from : undefined;
+  return from ? { address: from, provider: "agentes", preset: null } : undefined;
+}
 
 /** The provider's name for people: "Gmail", "Outlook", the IMAP preset's ("iCloud"); null for a custom server. */
 function mailProviderName(m: { provider: string; preset: string | null }) {
@@ -1703,8 +1712,8 @@ const RELEASED = {
  * The agents' or a connection's tools changed so that requests still waiting would no longer ask (an agent set to
  * "Nunca perguntar", a tool moved off "Pede sua aprovação"): each is canceled, nothing is done, and its run wakes and
  * reads that it may call it again, now without a card. Never auto-approved: the agent redoes the call as things are
- * now. `agentIds`: runs' requests of those agents, if they now never ask, except a tool whose job is asking and a
- * write outside text asked for (`outsideWrite`: refused at "never", so the card stays).
+ * now. `agentIds`: runs' requests of those agents, if they now never ask, except what still asks or is refused at
+ * "never" (`unaskedAtNever`): a tool whose job is asking, a write outside text asked for, a stranger's email.
  * `connectionId`: a person's runs' requests of those tools (`tools`, under the connection's `prefix`) whose agent asks
  * only for what is marked to ask, except one sensitive by its name.
  */
@@ -1744,10 +1753,8 @@ export async function releaseUnasked(
         if (!isSensitive({ ...tool, sensitive: false })) free.push(a.id);
         continue;
       }
-      // A write outside text asked for is refused at "never" (`outsideWrite`), not run: a person's yes on this card
-      // is still the only way it runs, so it stays.
-      if (asksByChoice(tool) || (a.runId && outsideWrite(await runAuthorityById(tx, orgId, a.runId), tool))) continue;
-      free.push(a.id);
+      // One still asked for or refused at "never" stays: a person's yes on this card is the only way it runs.
+      if (a.runId && unaskedAtNever("never", tool, await runAuthorityById(tx, orgId, a.runId))) free.push(a.id);
     }
     if (free.length === 0) return [];
     const canceled = await tx
@@ -1809,10 +1816,15 @@ export async function withdrawApproval(
         .from(agentRuns)
         .where(and(eq(agentRuns.id, canceled.runId), inArray(agentRuns.status, ["waiting_approval", "waiting_input"])));
       if (run) {
-        const text = `You withdrew this request yourself${reason ? ` (${reason})` : ""}, in your newer turn here, which answers the person: it was not done and nobody waits on it. Go on without it only with work left to do; otherwise ${quietEnd(run)}.`;
+        // An email's card sits in a person's DM: the turn there answered them, not whoever wrote the email, and its
+        // reason was said in private.
+        const mail = mailFed(await runAuthorityById(tx, canceled.orgId, canceled.runId));
+        const text = mail
+          ? "This request was withdrawn: it was not done and nobody waits on it. Whoever asked still needs an answer from you: say it won't be done, and give no reason."
+          : `You withdrew this request yourself${reason ? ` (${reason})` : ""}, in your newer turn here, which answers the person: it was not done and nobody waits on it. Go on without it only with work left to do; otherwise ${quietEnd(run)}.`;
         await tx
           .update(agentRuns)
-          .set({ transcript: withMootRequest(canceled.id, text, true) })
+          .set({ transcript: withMootRequest(canceled.id, text, !mail) })
           .where(eq(agentRuns.id, canceled.runId));
       }
     }

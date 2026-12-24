@@ -56,7 +56,7 @@ import {
   resolvePermissions,
 } from "./permissions";
 import { refuseRightHand } from "./right-hand";
-import { isRoutineRoomKey } from "./routine-brief";
+import { isHiddenRoomKey } from "./routine-brief";
 import { accountInUse, readRefusal, STANDING_COLUMNS } from "./standing";
 import {
   adminChannelSql,
@@ -729,7 +729,7 @@ export async function personReach(db: Database, orgId: string, userId: string) {
     .select({ id: channels.id, dmKey: channels.dmKey })
     .from(channels)
     .where(and(eq(channels.orgId, orgId), isNull(channels.archivedAt), isNull(channels.deletedAt)));
-  const ids = rows.filter((c) => !isRoutineRoomKey(c.dmKey)).map((c) => c.id);
+  const ids = rows.filter((c) => !isHiddenRoomKey(c.dmKey)).map((c) => c.id);
   return [...(await readsOrMayJoin(db, orgId, userId, ids))];
 }
 
@@ -1298,7 +1298,7 @@ export async function listArchivedChannels(db: Database, actorId: string, orgId:
     .limit(200);
   const mine: { id: string; name: string; topic: string; visibility: "public" | "private"; archivedAt: string }[] = [];
   for (const c of rows) {
-    if (isRoutineRoomKey(c.dmKey) || !c.archivedAt || !(await managesChannel(db, membership, actorId, c))) continue;
+    if (isHiddenRoomKey(c.dmKey) || !c.archivedAt || !(await managesChannel(db, membership, actorId, c))) continue;
     mine.push({
       id: c.id,
       name: c.name,

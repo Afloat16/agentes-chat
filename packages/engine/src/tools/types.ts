@@ -197,6 +197,11 @@ export interface ToolDefinition {
   description: string;
   inputSchema: JsonSchema;
   /**
+   * What is listed instead where the description or the input names a thing of the workspace beyond the connection it
+   * opens with (a computer, a shared browser, an address), for a run that must not learn it (`strangerMail`).
+   */
+  unnamed?: Partial<Pick<ToolDefinition, "description" | "inputSchema">>;
+  /**
    * Scope the agent must hold, e.g. `context:read` or `github:pr.merge`.
    * Empty only for built-in tools every agent has (`ask_user`).
    */

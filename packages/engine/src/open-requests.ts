@@ -1,5 +1,5 @@
 import { and, desc, type Executor, eq, gt, isNull, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
-import { UUID } from "./authority";
+import { messageRoot, samePrincipal, UUID } from "./authority";
 import { CONFIDENTIAL_STUB, confidentialThreadSql } from "./confidential";
 import { ago, cutText, fromNow } from "./format";
 import { messageLink } from "./message-links";
@@ -205,7 +205,10 @@ export const openChangeSql = sql`(${contextProposals.status} = 'pending' or (${c
 export type AskRequest = OpenRequest & { kind: Exclude<OpenRequest["kind"], "change" | "approval"> };
 export const isAsk = (r: OpenRequest): r is AskRequest => r.kind !== "change" && r.kind !== "approval";
 
-/** Whether the agent has any open request in this conversation: one query, asked on every tool listing. */
+/**
+ * Whether the agent has any open request in this conversation: one query, asked on every tool listing. For an email's
+ * run it may be one that run can't take back (`askedHere`).
+ */
 export async function hasOpenRequest(db: Executor, caller: Caller) {
   const q = openRequestQueries(db, caller);
   const [row] = rowsOf<{ open: boolean }>(
@@ -222,14 +225,28 @@ export async function openRequestsOf(db: Executor, caller: Caller): Promise<Open
   // One statement: it is read before the model call on every turn with tools (packages/engine/test/budget-queries).
   const q = openRequestQueries(db, caller);
   const rows = await q.handoffs.unionAll(q.secrets).unionAll(q.questions).unionAll(q.changes);
-  return rows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  return (await askedHere(db, caller, rows)).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+}
+
+/**
+ * An email's run, a teammate's it asked included, has only what its own conversation asked for: whoever wrote may not
+ * have the agent take back anything else. A proposed change names no run, so it has none.
+ */
+async function askedHere(db: Executor, caller: Caller, rows: OpenRequest[]) {
+  const { orgId, triggerMessageId } = caller;
+  const root = rows.length > 0 ? await messageRoot(db, orgId, triggerMessageId) : null;
+  if (root?.kind !== "app" || !root.mail) return rows;
+  const own = "runId" in caller ? caller.runId : caller.id;
+  const its = await Promise.all(
+    rows.map((r) => r.runId !== null && (r.runId === own || samePrincipal(db, orgId, triggerMessageId, r.runId))),
+  );
+  return rows.filter((_, i) => its[i]);
 }
 
 /** One of the agent's open requests `withdraw_request` may take back from this conversation. */
 export async function openRequestHere(db: Executor, caller: Caller, id: string): Promise<OpenRequest | undefined> {
-  return [...(await openRequestsOf(db, caller)), ...(await openRequestQueries(db, caller).approvals)].find(
-    (r) => r.id === id,
-  );
+  const cards = await askedHere(db, caller, await openRequestQueries(db, caller).approvals);
+  return [...(await openRequestsOf(db, caller)), ...cards].find((r) => r.id === id);
 }
 
 const KIND_TEXT: Record<OpenRequest["kind"], string> = {

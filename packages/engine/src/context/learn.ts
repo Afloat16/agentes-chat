@@ -17,7 +17,7 @@ import { modelInfo } from "@agenteschat/providers";
 import { recordAgentActions } from "../agent-actions";
 import { handleOf } from "../agents";
 import { othersEditAgent } from "../audience";
-import { steeredByOthers } from "../authority";
+import { mailFed, runAuthorityById, steeredByOthers } from "../authority";
 import { cliWorkCall, runCliWork } from "../cli-work";
 import { isConfidentialRun, threadIsConfidential } from "../confidential";
 import { callLine, type LearnSignal, type RunCall, runCalls } from "../continuation";
@@ -318,6 +318,8 @@ export async function afterTurnDone(
       ? input.signal !== undefined && input.signal !== "none"
       : fixedAfterFailing(calls, cfg.minToolCalls) || (repeatedTask(calls) && usedHowTos.length === 0);
     if (!learn) return false;
+    // An email holds what others wrote, and no person reads its room to see or undo what was kept there.
+    if (mailFed(await runAuthorityById(db, run.orgId, run.id))) return false;
     // A person's correction is never crowded out by the day's other learning (a routine every 15 minutes).
     if (input.signal !== "correction" && (await jobsToday(db, run.agentId)) >= cfg.maxPerAgentDay) return false;
     await enqueue(db, {

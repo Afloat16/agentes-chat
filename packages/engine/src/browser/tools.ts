@@ -2663,6 +2663,15 @@ export function createBrowserToolSource(
     description: `${BROWSER_TOOL_INFO.browser_profile.description} Your next browser calls in this run go to the one you pick: a profile is a shared browser of the workspace, already signed in to its sites, used by one agent at a time (someone else's turn makes you wait, then tells you who has it). Give "own" to go back to your own browser. Yours: ${profiles
       .map((p) => `"${p.name}"`)
       .join(", ")}.`,
+    unnamed: {
+      description: BROWSER_TOOL_INFO.browser_profile.description,
+      inputSchema: {
+        type: "object",
+        properties: { name: { type: "string", description: 'A profile\'s name, or "own".' } },
+        required: ["name"],
+        additionalProperties: false,
+      },
+    },
     scope: BROWSER_SCOPE,
     inputSchema: {
       type: "object",

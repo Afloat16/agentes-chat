@@ -339,13 +339,14 @@ function directoryTools(
  * and the loaded ones go as they are; the rest sit behind one directory of
  * their own, `find_tools` / `use_tool`, at the end of the list. Without
  * `loaded` every tool goes. `blocked`: what that `find_tools` also names as
- * not allowed yet (the gateway's, when it runs a call).
+ * not allowed yet (the gateway's, when it runs a call); null: that search names these tools alone, no plugin and no
+ * teammate either.
  */
 export function presentTools(
   tools: ToolDefinition[],
   sensitive: IsSensitive = (t) => t.sensitive === true,
   loaded?: readonly string[] | null,
-  blocked?: BlockedTools,
+  blocked?: BlockedTools | null,
 ): ToolDefinition[] {
   if (loaded?.includes(EVERY_TOOL)) {
     if (tools.length === 0) return [];
@@ -615,7 +616,7 @@ function onDemandTools(
   tools: ToolDefinition[],
   sensitive: IsSensitive,
   loaded: ToolDefinition[],
-  blocked?: BlockedTools,
+  blocked?: BlockedTools | null,
   /** Every tool is listed (`EVERY_TOOL`): the groups the agent has, named the same in every run. */
   every?: string[],
 ): ToolDefinition[] {
@@ -652,15 +653,19 @@ function onDemandTools(
     ...(personal ? { ownerUserId: personal } : {}),
     execute: async (input, ctx) => {
       const names = new Set([...tools, ...loaded].map((t) => t.name));
-      const team = reachesTeammates(names)
-        ? await import("../team").then((m) => m.reachableTeam(ctx)).catch(() => null)
-        : null;
+      const team =
+        blocked !== null && reachesTeammates(names)
+          ? await import("../team").then((m) => m.reachableTeam(ctx)).catch(() => null)
+          : null;
       const personal = await import("../workspace-mode")
         .then((m) => m.isPersonalWorkspace(ctx.db, ctx.orgId))
         .catch(() => false);
-      const plugins = await findPlugins(ctx, String(input.query ?? ""), names, team?.agents ?? []).catch(
-        () => "Plugin availability could not be checked. Don't infer that a plugin is missing.",
-      );
+      const plugins =
+        blocked === null
+          ? ""
+          : await findPlugins(ctx, String(input.query ?? ""), names, team?.agents ?? []).catch(
+              () => "Plugin availability could not be checked. Don't infer that a plugin is missing.",
+            );
       return {
         content: findTools(
           tools,

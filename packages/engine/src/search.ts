@@ -39,7 +39,7 @@ import { isQuietNotice } from "./notices";
 import { can, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
 import { rightHandId } from "./right-hand";
-import { isRoutineRoomKey } from "./routine-brief";
+import { isHiddenRoomKey, isRoutineRoomKey } from "./routine-brief";
 import { openOrg } from "./standing";
 import { adminChannelSql, fileSeenSql, fileSharedSql, taskSeenSql } from "./task-access";
 import { visibleWikiPageIds } from "./wiki-links";
@@ -289,7 +289,7 @@ export async function agentSearchChannels(db: Database, orgId: string, agentId: 
       (r) =>
         r.id === currentChannelId ||
         r.id === reports ||
-        (r.visibility === "public" && r.kind === "channel" && !isRoutineRoomKey(r.dmKey)),
+        (r.visibility === "public" && r.kind === "channel" && !isHiddenRoomKey(r.dmKey)),
     )
     .map((r) => r.id);
 }

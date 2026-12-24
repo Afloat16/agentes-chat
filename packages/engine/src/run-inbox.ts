@@ -16,6 +16,7 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
+import { readsOfRun } from "./agents-dm-reads";
 import { scalarParams } from "./approvals";
 import { runAuthorityById } from "./authority";
 import { callAskBehind } from "./calls/asked";
@@ -479,6 +480,18 @@ const heldHereWhere = (
     or(eq(agentRuns.threadRootId, run.threadRootId), replyThreadOf(run) ? undefined : inChannelRun(sql`${agentRuns}`)),
   );
 
+/** Of those requests, the ones made for whom this run works for, in a room the agent shares with nobody (`readsOfRun`). */
+async function forSameReader<T extends { runId: string | null }>(
+  db: Executor,
+  run: Pick<AgentRun, "id" | "orgId" | "channelId">,
+  rows: T[],
+): Promise<T[]> {
+  const reads = rows.length > 0 ? await readsOfRun(db, run) : null;
+  if (!reads) return rows;
+  const mine = await Promise.all(rows.map((r) => r.runId !== null && reads.ofRun(r.runId)));
+  return rows.filter((_, i) => mine[i]);
+}
+
 /**
  * What a run's new requests wait for once approved (`approvals.after_ids`, ADR 0182 addendum of 2026-11-24): the
  * requests `heldHere` tells it about that were asked before it started. A background run is told none.
@@ -500,12 +513,12 @@ export async function heldHereIds(
 ): Promise<string[]> {
   if (run.background) return [];
   const rows = await db
-    .select({ id: approvals.id })
+    .select({ id: approvals.id, runId: approvals.runId })
     .from(approvals)
     .innerJoin(agentRuns, eq(agentRuns.id, approvals.runId))
     .where(and(heldHereWhere(run), lt(approvals.createdAt, run.createdAt)))
     .limit(50);
-  return rows.map((r) => r.id);
+  return (await forSameReader(db, run, rows)).map((r) => r.id);
 }
 
 /**
@@ -520,13 +533,14 @@ export async function heldHere(
   db: Executor,
   run: Pick<AgentRun, "id" | "orgId" | "agentId" | "channelId" | "threadRootId" | "triggerMessageId" | "replyInThread">,
 ): Promise<string | null> {
-  const rows = await db
-    .select({ title: approvals.title, params: approvals.params, status: approvals.status })
+  const held = await db
+    .select({ title: approvals.title, params: approvals.params, status: approvals.status, runId: approvals.runId })
     .from(approvals)
     .innerJoin(agentRuns, eq(agentRuns.id, approvals.runId))
     .where(heldHereWhere(run))
     .orderBy(asc(approvals.createdAt))
-    .limit(10);
+    .limit(50);
+  const rows = (await forSameReader(db, run, held)).slice(0, 10);
   if (rows.length === 0) return null;
   const lines = rows.map((r) => {
     const params = Object.entries(scalarParams(r.params))
@@ -568,6 +582,7 @@ export async function whileHeld(
   const threadId = replyThreadOf(run);
   const rows = await db
     .select({
+      id: messages.id,
       body: messages.body,
       person: users.name,
       userId: messages.authorUserId,
@@ -605,7 +620,11 @@ export async function whileHeld(
   for (const m of rows)
     if (work && m.agent && m.runId && !forAsker.has(m.runId))
       forAsker.set(m.runId, (await runAuthorityById(db, run.orgId, m.runId)).personId === work.asker);
-  const lines = rows.flatMap((m) => {
+  // In a room the agent shares with nobody, only what is for whom this run works for.
+  const reads = await readsOfRun(db, run);
+  const mine = await Promise.all(rows.map((m) => (reads ? reads.ofMessages([m.id]) : true)));
+  const lines = rows.flatMap((m, i) => {
+    if (!mine[i]) return [];
     if (work && (m.agent ? !m.runId || !forAsker.get(m.runId) : m.userId !== work.asker)) return [];
     const text = cutText(stripSentinel(m.body), 1500);
     if (!text) return [];

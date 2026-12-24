@@ -1,6 +1,6 @@
 import { and, type Executor, eq, type SQL, schema, sql } from "@agenteschat/db";
 import type { Agent } from "../agents";
-import { accountablePerson, fromApp, runAuthorityById, UUID } from "../authority";
+import { accountablePerson, fromApp, mailFed, runAuthorityById, UUID } from "../authority";
 import type { AgentRun } from "../runs";
 import { planAnswersSql } from "./serves";
 
@@ -17,7 +17,8 @@ export const PLAN_ANSWER_TOOL = "answer_with_plan";
  * (`accountablePerson`, any trigger), so a routine never thinks on a plan that wouldn't answer them in a chat. So does
  * a run a routine's work or report woke (an agent it asked, its work coming back): its routine's creator (`brief`).
  * Null when that is the owner or nobody. A run an integration app's message started (ADR 0251) answers someone
- * outside: `app:<id>`, nobody's id, so only an account whose audience is everyone takes it.
+ * outside: `app:<id>`, nobody's id, so only an account whose audience is everyone takes it. One a member's email
+ * started answers that member.
  */
 export async function runAsker(
   db: Executor,
@@ -36,8 +37,9 @@ async function askerOf(
   const authority = await runAuthorityById(db, run.orgId, run.id).catch(() => null);
   const brief = authority?.kind === "routine" || authority?.kind === "unattended" ? (authority.brief ?? null) : null;
   const woken = authority?.kind === "unattended" ? (brief?.creatorUserId ?? null) : null;
+  const writer = mailFed(authority) ? authority.memberId : undefined;
   if (fromApp(authority)) return { person: `app:${authority.appId ?? ""}`, routineRunId: null };
-  const person = woken ?? (authority ? accountablePerson(authority) : null);
+  const person = writer ?? woken ?? (authority ? accountablePerson(authority) : null);
   return {
     person: person && person !== agent.ownerUserId ? person : null,
     routineRunId: brief?.routineRunId ?? null,
