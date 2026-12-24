@@ -4605,11 +4605,11 @@
       "attention": "Ha bisogno di te",
       "records": {
         "title": "Aggiungi questi record per {{domain}}",
-        "text": "Incollali dove gestisci {{zone}}. Continuiamo a controllare, quindi puoi chiudere questa finestra.",
+        "text": "Incollali dove gestisci {{zone}}. Continuiamo a controllare, quindi puoi chiudere questa schermata.",
         "conflictTitle": "Rimuovi l'altro record MX di {{domain}}",
-        "conflictText": "Finché c'è, le email di questo dominio non arrivano ai tuoi agenti. Rimuovilo dove gestisci {{zone}}. Continuiamo a controllare, quindi puoi chiudere questa finestra.",
+        "conflictText": "Finché c'è, le email di questo dominio non arrivano ai tuoi agenti. Rimuovilo dove gestisci {{zone}}. Continuiamo a controllare, quindi puoi chiudere questa schermata.",
         "makingTitle": "Recupero dei record per {{domain}}",
-        "makingText": "Ci vuole circa un minuto. Puoi chiudere questa finestra.",
+        "makingText": "Ci vuole circa un minuto. Puoi chiudere questa schermata.",
         "brokenTitle": "{{domain}} non funziona più",
         "brokenText": "Rimetti ciò che manca dove gestisci {{zone}}, e gli agenti potranno inviare di nuovo da lì. Le email le ricevono ancora.",
         "brokenReceiveText": "Correggi il problema dove gestisci {{zone}}. Fino ad allora le nuove email a questo dominio non arrivano e gli agenti non possono inviare da lì.",
@@ -4638,9 +4638,9 @@
       },
       "used": {
         "text": "I tuoi agenti scrivono da @{{domain}}. I loro vecchi indirizzi ricevono ancora.",
-        "moving_one": "{{count}} agente sta passando a @{{domain}}. Puoi chiudere questa finestra.",
-        "moving_many": "{{count}} agenti stanno passando a @{{domain}}. Puoi chiudere questa finestra.",
-        "moving_other": "{{count}} agenti stanno passando a @{{domain}}. Puoi chiudere questa finestra.",
+        "moving_one": "{{count}} agente sta passando a @{{domain}}. Puoi chiudere questa schermata.",
+        "moving_many": "{{count}} agenti stanno passando a @{{domain}}. Puoi chiudere questa schermata.",
+        "moving_other": "{{count}} agenti stanno passando a @{{domain}}. Puoi chiudere questa schermata.",
         "stop": "Smetti di usarlo",
         "stopped": "I tuoi agenti stanno tornando a {{domain}}"
       },

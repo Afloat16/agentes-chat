@@ -1107,6 +1107,8 @@ export const featureKeysEn = {
       computer_back_other: "A computer is back",
       app_created_one: "An AI app created things for you",
       app_created_other: "An AI app created things for you",
+      /** A notification this version of the app has no words for, with nobody behind it. */
+      unknown: "Update the app to see this notification",
     },
     markRead: "Mark as read",
     markUnread: "Mark as unread",
@@ -1173,6 +1175,7 @@ export const featureKeysEn = {
     placeholder: "Search settings",
     workspace: "Workspace settings",
     words: {
+      email: "address, domain, inbox, mail",
       status: "away, busy, presence, online",
       account: "name, photo, email, time zone, password, handle",
       deleteAccount: "delete, remove, close account",

@@ -1084,7 +1084,8 @@
       "computer_back_other": "Un computer è di nuovo disponibile",
       "app_created_one": "Un'app di IA ha creato qualcosa per te",
       "app_created_many": "Un'app di IA ha creato qualcosa per te",
-      "app_created_other": "Un'app di IA ha creato qualcosa per te"
+      "app_created_other": "Un'app di IA ha creato qualcosa per te",
+      "unknown": "Aggiorna l'app per vedere questa notifica"
     },
     "markRead": "Segna come letto",
     "markUnread": "Segna come non letto",
@@ -1145,6 +1146,7 @@
     "placeholder": "Cerca nelle impostazioni",
     "workspace": "Impostazioni del workspace",
     "words": {
+      "email": "indirizzo, dominio, posta in arrivo, mail",
       "status": "assente, occupato, presenza, online",
       "account": "nome, foto, email, fuso orario, password, nome utente",
       "deleteAccount": "elimina, rimuovi, chiudi account",

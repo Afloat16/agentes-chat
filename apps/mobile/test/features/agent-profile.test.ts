@@ -473,7 +473,7 @@ describe("Perfil: o mês, com os limites do plano (ADR 0063 §5)", () => {
         usage: { agentId: "a1", handle: "lia", costUsd: 0.58, calls: 1, inputTokens: 10, outputTokens: 4 },
       },
     });
-    const wrapped = "conta.equipe.de.pesquisa@\u200bexample.com · Team";
+    const wrapped = "conta.equipe.de.pesquisa@example.com · Team".replace(/[.@]/g, "$&\u200b");
     expect(rows.thinks).toEqual({ label: "Pensa com", labelLines: 0, sub: wrapped, subLines: 0 });
     expect(rows.usage).toMatchObject({ label: "Uso", subLines: 0 });
     expect(rows.usage.sub?.replaceAll("\u00a0", " ")).toBe("semana 67% usado\nUS$ 0,58 de US$ 50,00");

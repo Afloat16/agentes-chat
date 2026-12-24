@@ -918,7 +918,8 @@
       "computer_no_chrome_other": "Komputer memerlukan Google Chrome. Unduh di google.com/chrome",
       "computer_down_other": "Sebuah komputer tidak merespons",
       "computer_back_other": "Sebuah komputer sudah kembali",
-      "app_created_other": "Aplikasi AI membuat sesuatu untukmu"
+      "app_created_other": "Aplikasi AI membuat sesuatu untukmu",
+      "unknown": "Perbarui aplikasi untuk melihat notifikasi ini"
     },
     "markRead": "Tandai sudah dibaca",
     "markUnread": "Tandai belum dibaca",
@@ -979,6 +980,7 @@
     "placeholder": "Cari di pengaturan",
     "workspace": "Pengaturan workspace",
     "words": {
+      "email": "alamat, domain, kotak masuk, surel, mail",
       "status": "tidak di tempat, sibuk, kehadiran, online",
       "account": "nama, foto, email, zona waktu, kata sandi, nama pengguna",
       "deleteAccount": "hapus, buang, tutup akun",

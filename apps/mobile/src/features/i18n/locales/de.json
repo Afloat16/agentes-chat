@@ -1001,7 +1001,8 @@
       "computer_back_one": "Ein Computer ist wieder da",
       "computer_back_other": "Ein Computer ist wieder da",
       "app_created_one": "Eine KI-App hat etwas für dich erstellt",
-      "app_created_other": "KI-Apps haben etwas für dich erstellt"
+      "app_created_other": "KI-Apps haben etwas für dich erstellt",
+      "unknown": "Aktualisiere die App, um diese Benachrichtigung zu sehen"
     },
     "markRead": "Als gelesen markieren",
     "markUnread": "Als ungelesen markieren",
@@ -1062,6 +1063,7 @@
     "placeholder": "Einstellungen durchsuchen",
     "workspace": "Workspace-Einstellungen",
     "words": {
+      "email": "Adresse, Domain, Posteingang, Mail",
       "status": "abwesend, beschäftigt, Präsenz, online",
       "account": "Name, Foto, E-Mail, Zeitzone, Passwort, Handle",
       "deleteAccount": "löschen, entfernen, Konto schließen",

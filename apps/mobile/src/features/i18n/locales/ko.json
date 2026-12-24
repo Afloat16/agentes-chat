@@ -918,7 +918,8 @@
       "computer_no_chrome_other": "컴퓨터에 Google Chrome이 필요해요. google.com/chrome에서 받으세요",
       "computer_down_other": "컴퓨터가 응답하지 않아요",
       "computer_back_other": "컴퓨터가 다시 연결됐어요",
-      "app_created_other": "AI 앱이 나를 위해 항목을 만들었어요"
+      "app_created_other": "AI 앱이 나를 위해 항목을 만들었어요",
+      "unknown": "이 알림을 보려면 앱을 업데이트하세요"
     },
     "markRead": "읽음으로 표시",
     "markUnread": "안 읽음으로 표시",
@@ -979,6 +980,7 @@
     "placeholder": "설정에서 검색",
     "workspace": "워크스페이스 설정",
     "words": {
+      "email": "주소, 도메인, 받은편지함, 메일, mail",
       "status": "자리 비움, 바쁨, 상태, 온라인",
       "account": "이름, 사진, 이메일, 시간대, 비밀번호, 핸들",
       "deleteAccount": "삭제, 제거, 계정 닫기",

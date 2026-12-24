@@ -106,7 +106,11 @@ describe("the workspace's settings on the phone: who opens what (the web's sub-n
       "manage_roles",
       "manage_connectors",
     ];
-    expect(visibleSections(as("owner", all)).length).toBe(SETTINGS_SECTIONS.length);
+    // Email (ADR 0333) is there only where the server gives agents an address.
+    const agentMail = { domain: "agents.example.com", suffix: null, newAgents: true, ownDomain: false };
+    expect(visibleSections({ ...as("owner", all), agentMail }).length).toBe(SETTINGS_SECTIONS.length);
+    expect(ids(all)).not.toContain("email");
+    expect(visibleSections({ ...as("member", ["read"]), agentMail }).map((s) => s.id)).not.toContain("email");
     // Integration apps (ADR 0251): only for who manages connectors.
     expect(ids(["read", "manage_connectors"])).toContain("integrations");
     // No Geral (what the agents know of the workspace) or GIFs: those are the workspace's, for admins. Uso stays:

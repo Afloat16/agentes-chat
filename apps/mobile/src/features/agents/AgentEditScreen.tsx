@@ -241,6 +241,11 @@ export function AgentEditScreen({ id }: { id: string }) {
               next
             />
           </GroupedList>
+          {moved && !handleIssue && agent.email ? (
+            <GroupedFooter>
+              {t("agentEmail.addressStays", { ...agentGrammar(draft.name), address: agent.email.address })}
+            </GroupedFooter>
+          ) : null}
           {handleIssue ? (
             <View style={styles.foot}>
               <ErrorLine text={handleIssue} />

@@ -1084,7 +1084,8 @@
       "computer_back_other": "Una computadora volvió",
       "app_created_one": "Una app de IA creó cosas para ti",
       "app_created_many": "Una app de IA creó cosas para ti",
-      "app_created_other": "Una app de IA creó cosas para ti"
+      "app_created_other": "Una app de IA creó cosas para ti",
+      "unknown": "Actualiza la app para ver esta notificación"
     },
     "markRead": "Marcar como leído",
     "markUnread": "Marcar como no leído",
@@ -1145,6 +1146,7 @@
     "placeholder": "Buscar en los ajustes",
     "workspace": "Ajustes del workspace",
     "words": {
+      "email": "dirección, dominio, bandeja de entrada, email, mail",
       "status": "ausente, ocupado, presencia, en línea",
       "account": "nombre, foto, correo, zona horaria, contraseña, usuario",
       "deleteAccount": "eliminar, borrar, cerrar cuenta",

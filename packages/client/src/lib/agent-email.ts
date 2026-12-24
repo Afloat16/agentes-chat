@@ -113,6 +113,9 @@ export function emailHealthNotice(
   };
 }
 
+/** The longest text the server searches an agent's email for. */
+export const EMAIL_SEARCH_MAX = 200;
+
 /** A name to type where a domain is asked for. */
 export const EMAIL_DOMAIN_EXAMPLE = "agents.example.com";
 

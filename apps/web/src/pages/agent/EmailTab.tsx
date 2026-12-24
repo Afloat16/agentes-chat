@@ -10,7 +10,7 @@ import {
   useAgentEmailSettings,
   useAgentEmailThread,
 } from "@agenteschat/client";
-import { heldReason, sentLine, unansweredReason } from "@agenteschat/client/lib/agent-email";
+import { EMAIL_SEARCH_MAX, heldReason, sentLine, unansweredReason } from "@agenteschat/client/lib/agent-email";
 import { clockAt, formatShortDate, listTime } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
@@ -46,9 +46,6 @@ import { softBreaks } from "@/lib/soft-breaks";
 import { CardHead, useAgentEdit } from "./context";
 import { AgentEmailDialog } from "./EmailDialog";
 import "./email.css";
-
-/** The longest text the server searches for. */
-const SEARCH_MAX = 200;
 
 /**
  * Email: the agent's own address and its conversations by it (ADR 0333), one open at a time in the same place. Every
@@ -148,7 +145,7 @@ export function EmailTab({ mail, onMail }: { mail?: string; onMail?: (threadId: 
           search={
             <SearchField
               size="sm"
-              maxLength={SEARCH_MAX}
+              maxLength={EMAIL_SEARCH_MAX}
               aria-label={t("agentEmail.search")}
               placeholder={t("agentEmail.search")}
               value={q}

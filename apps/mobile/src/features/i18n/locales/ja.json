@@ -918,7 +918,8 @@
       "computer_no_chrome_other": "コンピューターにGoogle Chromeが必要です。google.com/chromeからダウンロードしてください",
       "computer_down_other": "コンピューターが応答していません",
       "computer_back_other": "コンピューターが復旧しました",
-      "app_created_other": "AIアプリがあなたのために作成しました"
+      "app_created_other": "AIアプリがあなたのために作成しました",
+      "unknown": "この通知を見るにはアプリを更新してください"
     },
     "markRead": "既読にする",
     "markUnread": "未読にする",
@@ -979,6 +980,7 @@
     "placeholder": "設定を検索",
     "workspace": "ワークスペースの設定",
     "words": {
+      "email": "アドレス、ドメイン、受信箱、mail",
       "status": "不在, 取り込み中, 在席, オンライン",
       "account": "名前, 写真, メール, タイムゾーン, パスワード, ハンドル",
       "deleteAccount": "削除, 消去, アカウントを閉じる",

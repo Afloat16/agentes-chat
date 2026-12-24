@@ -1167,7 +1167,8 @@
       "app_created_one": "Aplikacja AI coś dla ciebie utworzyła",
       "app_created_few": "Aplikacje AI coś dla ciebie utworzyły",
       "app_created_many": "Aplikacje AI coś dla ciebie utworzyły",
-      "app_created_other": "Aplikacje AI coś dla ciebie utworzyły"
+      "app_created_other": "Aplikacje AI coś dla ciebie utworzyły",
+      "unknown": "Zaktualizuj aplikację, aby zobaczyć to powiadomienie"
     },
     "markRead": "Oznacz jako przeczytane",
     "markUnread": "Oznacz jako nieprzeczytane",
@@ -1228,6 +1229,7 @@
     "placeholder": "Szukaj w ustawieniach",
     "workspace": "Ustawienia workspace",
     "words": {
+      "email": "adres, domena, skrzynka, poczta, mail",
       "status": "nieobecny, zajęty, obecność, online",
       "account": "imię, zdjęcie, e-mail, strefa czasowa, hasło, nazwa użytkownika",
       "deleteAccount": "usuń, skasuj, zamknij konto",

@@ -82,6 +82,7 @@ import {
   GroupedHeader,
   GroupedList,
   GroupedRow,
+  type GroupedRowProps,
   haptics,
   Icon,
   type IconName,
@@ -150,6 +151,7 @@ import { useAgentProfileStatus, usePresenceOf } from "../status/hooks";
 import { StatusCard } from "../status/StatusCard";
 import { openAgentUsage } from "../usage/parts";
 import { openAgentEdit } from "./AgentEditScreen";
+import { openAgentEmail, useCopyAddress } from "./AgentEmailScreen";
 import { AgentFacts } from "./AgentFacts";
 import { useAgentMailboxes } from "./AgentMailSection";
 import { openAgentTools } from "./AgentToolServersScreen";
@@ -203,6 +205,28 @@ export type ProfileView = "access" | "memory" | "did";
 /** One part of an agent's profile on its own pushed screen (`agent-view/[id]?v=`), back to the profile. */
 export const openAgentView = (id: string, view: ProfileView) =>
   router.push({ pathname: "/agent-view/[id]", params: { id, v: view } });
+
+/**
+ * The row of the agent's own email address (ADR 0333), to copy; whoever edits the agent opens its email from it. One
+ * that doesn't work says why in its address's place, to them alone: null to the rest.
+ */
+function useAgentEmailRow(agent: Agent | undefined): GroupedRowProps | null {
+  const { t } = useTranslation();
+  const copy = useCopyAddress();
+  if (!agent?.email) return null;
+  const { address, state } = agent.email;
+  const works = state === "on";
+  const opens = editsAgent(agent);
+  if (!works && !opens) return null;
+  return {
+    icon: "mail",
+    label: t("agentPage.tabs.email"),
+    sub: works ? address : t(`agentEmail.state.${state}`),
+    subLines: 0,
+    ...(works ? { buttons: [{ icon: "copy", label: t("agentEmail.copy"), onPress: () => copy(address) }] } : {}),
+    ...(opens ? { chevron: true, onPress: () => openAgentEmail(agent.id) } : {}),
+  };
+}
 
 /**
  * An agent's profile as a teammate, the web's card as the screen (no views): its sky and living body (its presence on
@@ -279,6 +303,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
     [underBar],
   );
   const agent = dir.agentById.get(id);
+  const emailRow = useAgentEmailRow(agent);
   const models = useModels();
   // Someone it doesn't answer (not its owner, not an admin) sees only its public card: no tools, memory or month.
   const details = seesDetails(agent);
@@ -1019,6 +1044,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
                   onPress={() => openAgentEdit(id)}
                 />
               ) : null}
+              {emailRow ? <GroupedRow {...emailRow} /> : null}
               <GroupedRow
                 icon="shield"
                 label={t("rightHand.profile.permissions")}
@@ -1090,6 +1116,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
                   : {})}
               />
               <GroupedRow key="usage" icon="chart" {...ai.usage} chevron onPress={() => openAgentUsage(id)} />
+              {emailRow ? <GroupedRow key="email" {...emailRow} /> : null}
               <GroupedRow
                 key="memory"
                 icon="brain"

@@ -4596,11 +4596,11 @@
       "attention": "A besoin de vous",
       "records": {
         "title": "Ajoutez ces enregistrements pour {{domain}}",
-        "text": "Collez-les là où vous gérez {{zone}}. Nous continuons de vérifier, vous pouvez donc fermer cette fenêtre.",
+        "text": "Collez-les là où vous gérez {{zone}}. Nous continuons de vérifier, vous pouvez donc fermer cet écran.",
         "conflictTitle": "Supprimez l'autre enregistrement MX de {{domain}}",
-        "conflictText": "Tant qu'il est là, les e-mails de ce domaine n'arrivent pas à vos agents. Supprimez-le là où vous gérez {{zone}}. Nous continuons de vérifier, vous pouvez donc fermer cette fenêtre.",
+        "conflictText": "Tant qu'il est là, les e-mails de ce domaine n'arrivent pas à vos agents. Supprimez-le là où vous gérez {{zone}}. Nous continuons de vérifier, vous pouvez donc fermer cet écran.",
         "makingTitle": "Récupération des enregistrements de {{domain}}",
-        "makingText": "Cela prend environ une minute. Vous pouvez fermer cette fenêtre.",
+        "makingText": "Cela prend environ une minute. Vous pouvez fermer cet écran.",
         "brokenTitle": "{{domain}} ne fonctionne plus",
         "brokenText": "Remettez ce qui manque là où vous gérez {{zone}}, et les agents pourront de nouveau envoyer depuis ce domaine. Ils reçoivent toujours les e-mails.",
         "brokenReceiveText": "Corrigez ceci là où vous gérez {{zone}}. D'ici là, les nouveaux e-mails vers ce domaine n'arrivent pas et les agents ne peuvent pas envoyer depuis celui-ci.",
@@ -4629,9 +4629,9 @@
       },
       "used": {
         "text": "Vos agents écrivent depuis @{{domain}}. Leurs anciennes adresses reçoivent toujours.",
-        "moving_one": "{{count}} agent passe à @{{domain}}. Vous pouvez fermer cette fenêtre.",
-        "moving_many": "{{count}} agents passent à @{{domain}}. Vous pouvez fermer cette fenêtre.",
-        "moving_other": "{{count}} agents passent à @{{domain}}. Vous pouvez fermer cette fenêtre.",
+        "moving_one": "{{count}} agent passe à @{{domain}}. Vous pouvez fermer cet écran.",
+        "moving_many": "{{count}} agents passent à @{{domain}}. Vous pouvez fermer cet écran.",
+        "moving_other": "{{count}} agents passent à @{{domain}}. Vous pouvez fermer cet écran.",
         "stop": "Ne plus l'utiliser",
         "stopped": "Vos agents reviennent à {{domain}}"
       },

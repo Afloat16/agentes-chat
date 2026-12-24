@@ -20,6 +20,7 @@ import { formerById } from "@agenteschat/client/lib/directory";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { clockHour } from "@agenteschat/client/lib/format";
 import { namesComputers } from "@agenteschat/client/lib/machines";
+import { useFocusEffect } from "expo-router";
 import { NavigationContext } from "expo-router/react-navigation";
 import type { TFunction } from "i18next";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -393,6 +394,17 @@ export function usePullRefresh(refetch: () => Promise<unknown>): { refreshing: b
       .finally(() => setRefreshing(false));
   }, []);
   return { refreshing, onRefresh };
+}
+
+/** Reads a list again each time its screen shows again (a screen over it closed), not as it first opens. */
+export function useRefetchOnReturn(refetch: () => Promise<unknown>) {
+  const opened = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (opened.current) void refetch();
+      opened.current = true;
+    }, [refetch]),
+  );
 }
 
 /** `endOnce` for a screen: `ending` from the press that saves it until the screen is gone. */

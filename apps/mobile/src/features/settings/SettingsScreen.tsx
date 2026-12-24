@@ -13,6 +13,7 @@ import { AccessScreen } from "./AccessScreen";
 import { AdvancedScreen } from "./AdvancedScreen";
 import { AppsScreen } from "./AppsScreen";
 import { AuditScreen } from "./AuditScreen";
+import { EmailSettingsScreen } from "./EmailSettingsScreen";
 import { GeneralScreen } from "./GeneralScreen";
 import { usePersonalView } from "./hooks";
 import { ImportScreen } from "./ImportScreen";
@@ -29,6 +30,7 @@ import { WorkspaceScreen } from "./WorkspaceScreen";
  */
 const SETTINGS_PAGE_VIEWS = {
   "/settings/general": () => <GeneralScreen />,
+  "/settings/email": () => <EmailSettingsScreen />,
   "/settings/media": () => <MediaSettingsScreen />,
   "/me/members": () => <MembersPage />,
   "/settings/invites": () => <InvitesScreen />,

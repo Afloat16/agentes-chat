@@ -2423,6 +2423,9 @@
       "other": "An AI app created things for you"
     }
   },
+  "activity.kind.unknown": {
+    "value": "Update the app to see this notification"
+  },
   "activity.markRead": {
     "value": "Mark as read"
   },
@@ -2554,6 +2557,9 @@
   },
   "settingsSearch.workspace": {
     "value": "Workspace settings"
+  },
+  "settingsSearch.words.email": {
+    "value": "address, domain, inbox, mail"
   },
   "settingsSearch.words.status": {
     "value": "away, busy, presence, online"

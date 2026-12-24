@@ -123,7 +123,8 @@ export function useNoticeTitle(n: AppNotification) {
                         service: n.latest.title ?? "",
                       }
                     : {}),
-                  defaultValue: NAMES,
+                  // A kind from a server newer than this app: who did it, else what lets the person read it.
+                  defaultValue: who.first ? NAMES : t("mobile.activity.kind.unknown"),
                 });
   // Agents that failed for one cause close together: one line for all, who they are under it.
   const failed = runFailedLines(t, n, (id) => dir.nameOf({ type: "agent", id }));

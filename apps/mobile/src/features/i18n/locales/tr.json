@@ -1001,7 +1001,8 @@
       "computer_back_one": "Bir bilgisayar geri geldi",
       "computer_back_other": "Bir bilgisayar geri geldi",
       "app_created_one": "Bir yapay zeka uygulaması sizin için bir şeyler oluşturdu",
-      "app_created_other": "Bir yapay zeka uygulaması sizin için bir şeyler oluşturdu"
+      "app_created_other": "Bir yapay zeka uygulaması sizin için bir şeyler oluşturdu",
+      "unknown": "Bu bildirimi görmek için uygulamayı güncelle"
     },
     "markRead": "Okundu olarak işaretle",
     "markUnread": "Okunmadı olarak işaretle",
@@ -1062,6 +1063,7 @@
     "placeholder": "Ayarlarda ara",
     "workspace": "Workspace ayarları",
     "words": {
+      "email": "adres, alan adı, gelen kutusu, posta, mail",
       "status": "uzakta, meşgul, durum, çevrimiçi",
       "account": "ad, fotoğraf, e-posta, saat dilimi, şifre, kullanıcı adı",
       "deleteAccount": "sil, kaldır, hesabı kapat",
