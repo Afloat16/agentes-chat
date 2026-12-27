@@ -32,7 +32,7 @@ import {
   withoutSignIns,
 } from "./accounts";
 import { CODEX_EXEC_NO_ANALYTICS, CODEX_ROUTE_OFF } from "./brain-route";
-import { codexRefused, endedBareCall, ourBareCalls } from "./codex-refused";
+import { codexRefused, endedBareCall, ourBareCalls, saysCodeClosed, startedCodeCall } from "./codex-refused";
 import {
   type CodexWindowsSandbox,
   codexLaunch,
@@ -201,7 +201,7 @@ export interface CodexBrainTurnRequest {
  * or reads something of the computer's. A name Codex doesn't know fails the turn (`Unknown feature flag`). Codex
  * 0.164.0 keeps its `exec` (a JavaScript sandbox with `apply_patch` and MCP resources in it) whatever is off.
  * `code_mode_host` stays off so `exec` fails closed: an `exec` cell, and an `apply_patch` it calls, emit no item for
- * the kill to see.
+ * the kill to see. A call to that `exec` is refused, and the turn goes on (`codex-refused.ts`).
  */
 export const CODEX_CHAT_OFF = [
   ...CODEX_ROUTE_OFF,
@@ -1244,14 +1244,19 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
   const bareCalls = new Map<string, number>();
   const lookups = new Set<Promise<void>>();
   let held: string[] = [];
+  // Codex warned that it can't run code in this turn.
+  let codeClosed = false;
   const neverRan = (ev: Record<string, unknown>, why: string): boolean => {
-    const tool = input.spoken ? null : endedBareCall(ev);
+    if (input.spoken) return false;
+    if (codeClosed && startedCodeCall(ev)) return true;
+    const tool = endedBareCall(ev);
     if (tool === null) return false;
     if (ours.has(tool)) return true;
     const count = (bareCalls.get(tool) ?? 0) + 1;
     bareCalls.set(tool, count);
     const home = envValue(env, "CODEX_HOME", platform) || path.join(homedir(), ".codex");
-    const lookup = codexRefused({ home, thread: mapper.thread, since: startedAt }, tool, count).then((refused) => {
+    const session = { home, thread: mapper.thread, since: startedAt, codeClosed };
+    const lookup = codexRefused(session, tool, count).then((refused) => {
       lookups.delete(lookup);
       if (breach) return;
       if (!refused) return stop(why);
@@ -1268,6 +1273,7 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
     if (input.chat) {
       try {
         const ev = JSON.parse(line) as Record<string, unknown>;
+        codeClosed ||= saysCodeClosed(ev);
         const why = codexChatBreach(ev, !input.spoken);
         if (why && !neverRan(ev, why)) return stop(why);
       } catch {
