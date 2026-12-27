@@ -259,10 +259,13 @@ class FolderPGlite extends PGlite {
     return run;
   }
 
-  /** Queued behind the work that was just asked for, so it runs between transactions, never inside one. */
+  /**
+   * Queued behind the work that was just asked for, so it runs between transactions, never inside one. The looks
+   * are spaced by `performance.now()`: by the computer's clock, one set back would stop them until it caught up.
+   */
   #checkpointWhenDue() {
-    if (this.#closing || Date.now() < this.#lookAt) return;
-    this.#lookAt = Date.now() + CHECKPOINT_LOOK_MS;
+    if (this.#closing || performance.now() < this.#lookAt) return;
+    this.#lookAt = performance.now() + CHECKPOINT_LOOK_MS;
     this.#last = this.#last.then(nextTurn).then(async () => {
       try {
         if (this.#closing) return;
@@ -270,7 +273,7 @@ class FolderPGlite extends PGlite {
         if (rows[0]?.due && !this.#closing) await super.exec("CHECKPOINT");
       } catch (error) {
         if (this.#closing) return;
-        this.#lookAt = Date.now() + CHECKPOINT_RETRY_MS;
+        this.#lookAt = performance.now() + CHECKPOINT_RETRY_MS;
         console.warn("The database could not be checkpointed, so its log keeps growing:", error);
       }
     });

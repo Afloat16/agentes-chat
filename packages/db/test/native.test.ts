@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import fs, {
   type Mode,
   mkdirSync,
@@ -184,6 +184,13 @@ test("a database that stays open is checkpointed as it's written, so its log doe
     return Number(rows[0]?.bytes);
   };
   const size = 8 * 1024 * 1024;
+  // The computer's clock is an hour ahead for one query and then set right: the looks go on.
+  setSystemTime(new Date(Date.now() + 3_600_000));
+  try {
+    await pg.query("select 1");
+  } finally {
+    setSystemTime();
+  }
   // Twice: a checkpoint keeps coming while the database is used.
   for (let round = 0; round < 2; round++) {
     // Messages write log and no rows.
