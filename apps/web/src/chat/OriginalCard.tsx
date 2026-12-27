@@ -7,7 +7,7 @@ import { cx, Icon, type IconName } from "@agenteschat/ui";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AuthorFace } from "@/components/AgentAvatar";
-import { useChannelActions } from "@/components/channel-actions";
+import { useChannelActions, useFolds } from "@/components/channel-actions";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import "./original-card.css";
@@ -123,8 +123,16 @@ export function ReplyCard({ reply, own }: { reply: ReplyRef; own: boolean }) {
   const { t } = useTranslation();
   const open = useOpenOriginal(reply);
   const name = useAuthorName(reply.author, reply.authorName);
+  const folded = useFolds(reply.author);
   if (reply.deleted) return <OriginalCard size="reply" own={own} gone="reply" />;
   if (!reply.messageId) return <OutsidePost post={reply} own={own} />;
+  // Somebody I blocked: the words stay folded here too, and the message itself is a press away.
+  if (folded)
+    return (
+      <OriginalCard size="reply" own={own} onOpen={open}>
+        <Words>{t("moderation.block.foldedLine")}</Words>
+      </OriginalCard>
+    );
   const excerpt = quoteText(t, reply);
   return (
     <OriginalCard size="reply" own={own} onOpen={open} label={t("channel.quoteOf", { name, excerpt })}>

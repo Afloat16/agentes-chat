@@ -85,6 +85,20 @@ test("keeps the lists and the latest messages of a chat, without anything off th
   expect(kept.at(-1)?.id).toBe("m59");
 });
 
+test("the people I blocked are kept with the chats: what they wrote opens folded, before the server answers", async () => {
+  const qc = new QueryClient();
+  const store = memory();
+  qc.setQueryData(keys.me, me("u1"));
+  qc.setQueryData(keys.messages("o1", "c1"), [msg("m1", { author: { type: "person", id: "u2" } })]);
+  qc.setQueryData(keys.personBlocks("o1"), { userIds: ["u2"] });
+  await createSnapshot(qc, store).flush();
+
+  const next = new QueryClient();
+  expect(await createSnapshot(next, store).restore()).toBe(true);
+  expect(next.getQueryData<Message[]>(keys.messages("o1", "c1"))).toHaveLength(1);
+  expect(next.getQueryData<unknown>(keys.personBlocks("o1"))).toEqual({ userIds: ["u2"] });
+});
+
 test("a request that waits for the network isn't kept: what it carries stays in memory", async () => {
   const qc = new QueryClient();
   const store = memory();

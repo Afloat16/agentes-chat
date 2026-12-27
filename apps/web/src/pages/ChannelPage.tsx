@@ -84,6 +84,7 @@ import {
   useDeleteMessage,
   useDmReads,
   useDms,
+  useFoldedPeople,
   useFollowUps,
   useHeldPlaces,
   useJoinChannel,
@@ -99,6 +100,7 @@ import {
   useSendVoice,
   useSettings,
   usesBrowser,
+  useTakesReports,
   useTaskManager,
   useThreadActivity,
   useThreadInfo,
@@ -338,6 +340,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   Children,
+  type ComponentProps,
   createContext,
   Fragment,
   memo,
@@ -455,7 +458,7 @@ import {
   useReplyConsults,
 } from "@/components/ConsultGroup";
 import { CorrectionAsk } from "@/components/CorrectionAsk";
-import { type ChannelActions, ChannelActionsContext, useChannelActions } from "@/components/channel-actions";
+import { type ChannelActions, ChannelActionsContext, useChannelActions, useFolds } from "@/components/channel-actions";
 import { CodeSessionLinkCard } from "@/components/code/CodeSessionLinkCard";
 import { CodeSuggestionCard } from "@/components/code/CodeSuggestionCard";
 import { CodingRef } from "@/components/code/CodingRef";
@@ -519,6 +522,7 @@ import {
 } from "@/components/missions/MissionCards";
 import { MissionCommandCard } from "@/components/missions/MissionCommandCard";
 import { NewMissionDialog } from "@/components/missions/MissionDialogs";
+import { FoldedMessage } from "@/components/moderation/BlockedHere";
 import { NavToggle, useSwipePanel } from "@/components/NavDrawer";
 import { ChannelAccessChoice, channelNameError, typedName } from "@/components/NewChannelDialog";
 import { FailedRunFix, KeyGuardDialog, NoAiBanner, NoAiCard, useNoAiAutoOpen } from "@/components/NoAi";
@@ -651,6 +655,7 @@ import { ThreadPage } from "./ThreadPage";
 
 /** A live file beside the conversation: its editors come when one first opens (or in the background before). */
 const FilePanel = lazyDialog(() => import("@/components/live/FilePanel").then((m) => m.FilePanel));
+const ReportDialog = lazyDialog(() => import("@/components/moderation/ReportDialog").then((m) => m.ReportDialog));
 const MessageHistoryDialog = lazyDialog(() =>
   import("@/chat/MessageHistoryDialog").then((m) => m.MessageHistoryDialog),
 );
@@ -3486,11 +3491,16 @@ function ChannelView({
     return () => window.removeEventListener("keydown", onKey);
   }, [adjusting]);
 
+  const folded = useFoldedPeople(org.id, channel.id);
+  const takesReports = useTakesReports();
+  const [reporting, setReporting] = useState<MessageType | null>(null);
   // The rows read these through context: the value stays the same object across renders (a keystroke
   // in the composer must not redraw every message); each call reaches this render's handlers.
   const latestActions = useRef<Required<ChannelActions>>(null as never);
   latestActions.current = {
     kind,
+    folded,
+    report: setReporting,
     canMoveWork: canAttach,
     insertMention: (handle) => {
       box.set((d) => writeInField(d, inBox(), (words) => `${words.trim() ? `${words.trim()} ` : ""}@${handle} `));
@@ -3665,9 +3675,11 @@ function ChannelView({
       replyToMission: (missionId, label) => now().replyToMission(missionId, label),
       edit: canEdit ? (message) => now().edit(message) : undefined,
       remove: canRemove ? (message) => now().remove(message) : undefined,
+      report: takesReports ? setReporting : undefined,
       kind,
+      folded,
     };
-  }, [channelAgents, channel.name, inThread, replies, canAttach, canEdit, canRemove, kind]);
+  }, [channelAgents, channel.name, inThread, replies, canAttach, canEdit, canRemove, takesReports, kind, folded]);
 
   // A DM with an agent (not one of its threads): its side column.
   const agentDm = Boolean(chrome?.dmAgentId) && !thread;
@@ -4500,6 +4512,7 @@ function ChannelView({
                   {sideColumn}
                 </SideSheet>
               )}
+              {reporting && <ReportDialog message={reporting} onClose={() => setReporting(null)} />}
               {consultId && (
                 /* Rows from more than the two people of a DM: they keep their names there too. */
                 <MessageLookContext.Provider value={namedLook}>
@@ -5830,7 +5843,19 @@ function WorkingApp({ app }: { app: ToolLine }) {
  * answer while it works (its steps, its words arriving, how to stop it): the same component, so the
  * final message takes over in place (`RunBlock`).
  */
-export const TimelineMessage = memo(function TimelineMessage({
+export const TimelineMessage = memo(function TimelineMessage(props: ComponentProps<typeof MessageLine>) {
+  const { message } = props;
+  const [shown, setShown] = useState(false);
+  if (!useFolds(message.author) || message.deleted) return <MessageLine {...props} />;
+  // Somebody I blocked (ADR 0347): one line until I ask for it, then with its author's name, which no line above says.
+  return shown ? (
+    <MessageLine {...props} grouped={false} run="solo" />
+  ) : (
+    <FoldedMessage message={message} onShow={() => setShown(true)} />
+  );
+});
+
+const MessageLine = memo(function MessageLine({
   message: m,
   grouped,
   entering,

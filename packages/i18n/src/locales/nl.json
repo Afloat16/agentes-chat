@@ -924,11 +924,11 @@
       },
       "ai": {
         "title": "Nu de AI waar je al voor betaalt",
-        "later": "Later koppelen",
         "skipTitle": "Doorgaan zonder AI?",
         "skipText": "Zonder AI antwoordt {{name}} niet en maakt de eerste levering niet.",
         "skipGo": "Doorgaan zonder AI",
-        "connectNow": "Nu koppelen"
+        "connectNow": "Nu koppelen",
+        "later": "Later koppelen"
       },
       "account": "Je account",
       "usage": {
@@ -2889,7 +2889,6 @@
       "supervisorCleared_other": "{{count}} agenten van {{sector}} rapporteren niet meer aan een supervisor",
       "nobody": "Niemand",
       "sameName": "Een andere afdeling heeft deze naam.",
-      "none": "Geen",
       "channels": "Kanalen",
       "routines": "Routines",
       "leads": "Hoofd van {{name}}",
@@ -2901,7 +2900,8 @@
       "emptyTitle": "Deel het team in per gebied",
       "empty": "Elke afdeling heeft een hoofd, zodat iedereen ziet wie waarvoor zorgt.",
       "emptyViewerTitle": "Zie wie waarvoor zorgt",
-      "emptyViewer": "Wie de agenten beheert, maakt de afdelingen. Ze verschijnen dan hier."
+      "emptyViewer": "Wie de agenten beheert, maakt de afdelingen. Ze verschijnen dan hier.",
+      "none": "Geen"
     },
     "reportsTo": {
       "label": "Rapporteert aan",
@@ -2927,12 +2927,12 @@
       "activityOne_other": "{{names}} liet {{count}} berichten achter in dit kanaal.",
       "activityMany_one": "{{names}} liet {{count}} berichten achter in dit kanaal.",
       "activityMany_other": "{{names}} lieten {{count}} berichten achter in dit kanaal.",
-      "quiet": "Sindsdien heeft geen agent hier geschreven.",
       "approvals_one": "{{count}} goedkeuring wacht op jou.",
       "approvals_other": "{{count}} goedkeuringen wachten op jou.",
       "dismiss": "Samenvatting sluiten",
       "read": "Lezen",
-      "see": "Bekijken"
+      "see": "Bekijken",
+      "quiet": "Sindsdien heeft geen agent hier geschreven."
     },
     "boot": "Je werkruimte openen",
     "busy": {
@@ -6519,16 +6519,16 @@
     "summaryNothing": "Niets nieuws hier.",
     "brief": {
       "title": "Samenvatting van vandaag",
-      "attention": "Vraagt je aandacht",
       "follow": "Om te volgen",
-      "changed": "Wat er is veranderd",
       "reply": "Antwoord",
       "access": "Toegang",
       "check": "Controle",
       "workspace": "Toegang tot de werkruimte",
       "updates_one": "{{count}} wijziging",
       "updates_other": "{{count}} wijzigingen",
-      "review": "Bekijken"
+      "review": "Bekijken",
+      "attention": "Vraagt je aandacht",
+      "changed": "Wat er is veranderd"
     },
     "readAll": "Alles als gelezen markeren",
     "doneAll": "Alles afronden",
@@ -6632,10 +6632,10 @@
       "browserProfileRequest": "<b>{{name}}</b> vraagt om nog een browserprofiel voor <b>{{agent}}</b>",
       "desktopTaken": "<b>{{name}}</b> heeft het scherm van de computer van <b>{{agent}}</b> overgenomen",
       "planLent": "<b>{{name}}</b> heeft je {{plan}}-abonnement aan <b>{{agent}}</b> gekoppeld",
-      "planNearWeekly": "<b>{{plan}}</b> heeft {{percent}}% van de weeklimiet gebruikt",
-      "planNearMonthly": "<b>{{plan}}</b> heeft {{percent}}% van de maandlimiet gebruikt",
       "planServes": "Je {{plan}} bedient nu de hele workspace",
       "planModelDropped": "{{model}} is uit {{plan}} gehaald. <b>{{name}}</b> gebruikt {{runs}} tot je een ander model kiest.",
+      "planNearWeekly": "<b>{{plan}}</b> heeft {{percent}}% van de weeklimiet gebruikt",
+      "planNearMonthly": "<b>{{plan}}</b> heeft {{percent}}% van de maandlimiet gebruikt",
       "audienceNarrowed": "Alleen jij kunt nu met <b>{{name}}</b> praten: het abonnement van iemand anders is weg, en dat van jou antwoordt alleen jou.",
       "routineWaitingPlan": "<b>{{name}}</b> wacht tot zijn abonnement wordt gereset om een routine uit te voeren",
       "routineWaitingPlanAt_one": "{{count}} routine wacht tot {{plan}} {{when}} terug is",
@@ -7217,8 +7217,8 @@
           "waits": "Bij de limiet wacht het tot het account is gereset.",
           "now": "Gaat intussen verder met {{account}}.",
           "waitsNow": "Wacht tot het account is gereset.",
-          "ownFirst": "Eerst het account van deze computer gebruiken",
-          "otherMaker": "{{account}} ({{maker}})"
+          "otherMaker": "{{account}} ({{maker}})",
+          "ownFirst": "Eerst het account van deze computer gebruiken"
         },
         "pinned": "Alleen dit account",
         "pinnedHint": "Wacht bij een limiet tot dit account is gereset, in plaats van naar het volgende te gaan.",
@@ -9845,7 +9845,6 @@
     "work": {
       "label": "Werk van {{name}}",
       "label_female": "Werk van {{name}}",
-      "downstream": "Gedelegeerd werk",
       "runningTitle": "{{name}} werkt eraan",
       "runningTitle_female": "{{name}} werkt eraan",
       "waitingTitle": "{{name}} wacht op jou",
@@ -9855,6 +9854,7 @@
       "answer": "Antwoorden",
       "stalledTitle": "{{name}} is gestopt {{when}}",
       "stalledTitle_female": "{{name}} is gestopt {{when}}",
+      "downstream": "Gedelegeerd werk",
       "stalledText": "De taak ligt nog bij {{name}}, maar er loopt geen run.",
       "stalledText_female": "De taak ligt nog bij {{name}}, maar er loopt geen run.",
       "started": "begonnen {{when}}",
@@ -10590,8 +10590,6 @@
       "keepUtc": "UTC houden",
       "adjust": "Aanpassen",
       "next": "Volgende",
-      "agent": "Agent",
-      "target": "Waar leveren",
       "what": "Wat te doen",
       "whatPlaceholder": "Bijv.: Vat samen wat er deze week in #eng en #product gebeurde.",
       "name": "Naam (optioneel)",
@@ -10636,7 +10634,9 @@
         "when_past": "Dat moment is al voorbij.",
         "when_nonexistent": "Dat tijdstip bestaat niet in deze tijdzone (zomertijd).",
         "when_unreadable": "Kon niet bepalen wanneer. Probeer “morgen om 9:00”."
-      }
+      },
+      "agent": "Agent",
+      "target": "Waar leveren"
     },
     "copyName": "{{name}} (kopie)",
     "state": {
@@ -12491,7 +12491,6 @@
     "onlyAi": "Er is geen andere AI om te gebruiken",
     "yours": "Jouw AI",
     "onKey": "Voor wie geen eigen AI heeft",
-    "spare": "Als reserve houden",
     "spareSaved": "{{name}} staat klaar als reserve.",
     "connected": "{{name}} is verbonden.",
     "choose": "Een AI kiezen",
@@ -12515,7 +12514,8 @@
     "move_one": "{{count}} agent overzetten",
     "move_other": "{{count}} agents overzetten",
     "eachOwner": "Met deze AI antwoordt elke agent alleen de eigen eigenaar.",
-    "changeOf": "AI van {{name}} wijzigen, nu {{ai}}"
+    "changeOf": "AI van {{name}} wijzigen, nu {{ai}}",
+    "spare": "Als reserve houden"
   },
   "aiHub": {
     "accounts": "Accounts",
@@ -12542,13 +12542,13 @@
       "title": "Gebruiksvolgorde",
       "sub": "Bij een limiet gaan agents door naar het volgende account.",
       "group": "{{maker}} · {{computer}}",
+      "allMakers": "Alle aanbieders",
+      "allMakersHint": "Bij een limiet gaan agents verder met het volgende account dat nog ruimte heeft, van welke aanbieder ook, en keren ze terug naar het eerste zodra dat is gereset. Ze gaan nooit van het ene Gemini-account naar een ander, omdat Google dat niet toestaat.",
       "signedOut": "Uitgelogd · overgeslagen",
       "held": "Geblokkeerd · overgeslagen",
       "oneAgents": "Maar één agent gebruikt het · overgeslagen",
       "fallback": "Doorgaan met de API-sleutel als alle abonnementen hun limiet bereiken",
-      "fallbackHint": "Uit: agents wachten tot het eerste abonnement vernieuwt. Aan: ze gaan door met de API-sleutel van de werkruimte, die per gebruik wordt betaald. Een missie nooit.",
-      "allMakers": "Alle aanbieders",
-      "allMakersHint": "Bij een limiet gaan agents verder met het volgende account dat nog ruimte heeft, van welke aanbieder ook, en keren ze terug naar het eerste zodra dat is gereset. Ze gaan nooit van het ene Gemini-account naar een ander, omdat Google dat niet toestaat."
+      "fallbackHint": "Uit: agents wachten tot het eerste abonnement vernieuwt. Aan: ze gaan door met de API-sleutel van de werkruimte, die per gebruik wordt betaald. Een missie nooit."
     },
     "credits": {
       "label": "ChatGPT-tegoed gebruiken na de limiet",
@@ -14021,11 +14021,11 @@
     "change": "Kleur wijzigen",
     "useDefault": "Standaard gebruiken",
     "suggested": "Voorgestelde kleuren",
+    "reset": "Terug naar de standaardkleur.",
     "sampleMention": "@Agent",
     "sampleLink": "Een link",
     "save": "Kleur opslaan",
-    "saved": "Accentkleur bijgewerkt.",
-    "reset": "Terug naar de standaardkleur."
+    "saved": "Accentkleur bijgewerkt."
   },
   "look": {
     "previous": "Vorige",
@@ -17686,8 +17686,8 @@
     },
     "asksKey": "{{host}} vraagt om een API-sleutel.",
     "nameFromServer": "Komt van de server als je het leeg laat.",
-    "forMe": "Alleen ik",
-    "addAccountOf": "Nog een {{name}}-account toevoegen"
+    "addAccountOf": "Nog een {{name}}-account toevoegen",
+    "forMe": "Alleen ik"
   },
   "connectFlow": {
     "connectTitle": "{{name}} koppelen",
@@ -17760,9 +17760,9 @@
       },
       "phone": {
         "text": "{{name}} maakt alleen verbinding via een app op een computer. Open agentes.chat op je computer om te verbinden.",
+        "share": "Delen",
         "copy": "Link kopiëren",
-        "copied": "Link gekopieerd.",
-        "share": "Delen"
+        "copied": "Link gekopieerd."
       }
     },
     "serverSaid": "De server antwoordde: {{detail}}",
@@ -18514,6 +18514,8 @@
     }
   },
   "errors": {
+    "aiSharing": "Sta eerst het sturen naar AI toe, in je account in de app op je telefoon.",
+    "dmUnavailable": "Je kunt deze persoon hier nu niet bereiken.",
     "planMove": {
       "notPayer": "Alleen wie het abonnement betaalt, kan het verplaatsen.",
       "same": "Kies een andere werkruimte om het abonnement naartoe te verplaatsen.",
@@ -18526,6 +18528,7 @@
       "updateApp": "Werk de agentes.chat-app op deze telefoon bij om aan gesprekken deel te nemen.",
       "agentNotHere": "Alleen de eigen agent van dit gesprek komt in de call. Bel andere agents vanuit hun eigen gesprekken.",
       "agentNotMember": "{{agentName}} zit niet in dit kanaal, en alleen de eigenaar of een admin kan hem toevoegen. Vraag een van hen om hem eerst toe te voegen.",
+      "sharingHeld": "Iemand in het gesprek heeft het sturen naar AI nog niet toegestaan op de telefoon. Tot dan kan er geen agent bij.",
       "removeForbidden": "Alleen eigenaren en admins kunnen iemand uit een gesprek halen.",
       "removeSelf": "Wil je zelf het gesprek verlaten, tik dan op Verlaten.",
       "muteForbidden": "Alleen eigenaren en admins kunnen de microfoon van iemand anders uitzetten.",
@@ -21269,7 +21272,6 @@
     "rotated": "Sleutel vervangen.",
     "revoke": "Intrekken",
     "remove": "Verwijderen",
-    "removeTitle": "{{label}} verwijderen?",
     "removeUnused": "De sleutel is voorgoed weg. Geen enkele agent denkt ermee.",
     "removeUsedOther_one": "{{agents}} denkt met deze sleutel. Zonder hem gaat de agent naar een andere sleutel, of vraagt om een AI als er geen bij zijn model past.",
     "removeUsedOther_other": "{{agents}} denken met deze sleutel. Zonder hem gaan ze naar een andere sleutel, of vragen om een AI als er geen bij hun model past.",
@@ -21350,7 +21352,8 @@
         "jev": "Agents sturen alleen zelf stickers met Jev.",
         "jevLink": "Jev instellen"
       }
-    }
+    },
+    "removeTitle": "{{label}} verwijderen?"
   },
   "personalMode": {
     "toTeam": {
@@ -21531,6 +21534,46 @@
       "cached": "{{percent}} van wat de modellen lazen kwam uit de cache."
     },
     "empty": "Geen AI-gebruik in deze periode."
+  },
+  "moderation": {
+    "report": {
+      "action": "Melden",
+      "title": "Bericht van {{name}} melden",
+      "reasons": "Waarom je het meldt",
+      "reason": {
+        "harassment": "Intimidatie of bedreiging",
+        "hate": "Haat of discriminatie",
+        "sexual": "Seksuele inhoud",
+        "scam": "Oplichting of leugen",
+        "illegal": "Iets illegaals",
+        "other": "Iets anders"
+      },
+      "goesTeam": "Het bericht en je naam gaan naar het team van agentes.chat. {{name}} krijgt dit niet te horen.",
+      "goesServer": "Het bericht en je naam gaan naar wie deze server beheert. {{name}} krijgt dit niet te horen.",
+      "send": "Melding versturen",
+      "sent": "Melding verstuurd",
+      "teamReads": "Het team van agentes.chat bekijkt het. Als er nog iets nodig is, komt het antwoord op {{email}}.",
+      "serverReads": "Wie deze server beheert, bekijkt het. Als er nog iets nodig is, komt het antwoord op {{email}}."
+    },
+    "block": {
+      "action": "{{name}} blokkeren",
+      "title": "{{name}} blokkeren?",
+      "noContact": "Geen direct gesprek en geen oproepen",
+      "noContactNote": "In beide richtingen",
+      "noMentions": "Je krijgt geen melding van vermeldingen door {{name}}",
+      "folded": "In kanalen blijft ingeklapt wat {{name}} schrijft",
+      "foldedNote": "Je toont de berichten één voor één, als je wilt",
+      "stays": "Gedeelde kanalen, taken en bestanden gaan door. {{name}} krijgt geen bericht.",
+      "confirm": "Blokkeren",
+      "blocked": "Je hebt {{name}} geblokkeerd.",
+      "undo": "Deblokkeren",
+      "undoName": "{{name}} deblokkeren",
+      "foldedLine": "Bericht van iemand die je hebt geblokkeerd",
+      "show": "Tonen",
+      "list": "Geblokkeerde mensen",
+      "listNote": "Geldt alleen in {{workspace}}. Om iemand te blokkeren, open je jullie directe gesprek.",
+      "none": "Je hebt niemand geblokkeerd."
+    }
   },
   "forward": {
     "action": "Doorsturen",
@@ -21806,7 +21849,6 @@
     "agent": {
       "title": "Gebruik van {{name}}",
       "empty": "{{name}} heeft in {{month}} nog niets gebruikt.",
-      "sentence": "In {{month}} gebruikte {{name}} {{tokens}} tokens: {{parts}}.",
       "accountPart": "{{percent}} op het account {{account}}",
       "computerPart": "{{percent}} op het eigen account van {{computer}}",
       "sharedPart": "{{percent}} op het account dat je agents delen",
@@ -21831,7 +21873,8 @@
       "old": "{{brand}}, van voor de accounts",
       "oldSub": "Gebruik van voordat het account werd vastgelegd",
       "ofMonth": "{{percent}} van de maand",
-      "shareLabel": "{{source}}: {{percent}} van de maand"
+      "shareLabel": "{{source}}: {{percent}} van de maand",
+      "sentence": "In {{month}} gebruikte {{name}} {{tokens}} tokens: {{parts}}."
     }
   },
   "budget": {
@@ -23660,8 +23703,6 @@
       "chromeMissingAdmin": "{{computer}} heeft geen Google Chrome, waar de browser op draait. De beheerder moet het installatieprogramma van agentes.chat daar opnieuw uitvoeren.",
       "chromeMissingCloud": "Op {{computer}} ontbreekt Google Chrome, en agentes.chat lost dat op. Probeer het later opnieuw.",
       "chromeOutdated": "Google Chrome op {{computer}} is ouder dan de versie waarop deze browser het laatst draaide. Werk het daar bij en probeer het opnieuw.",
-      "backTitle": "Teruggeven aan {{name}}",
-      "backTitle_female": "Teruggeven aan {{name}}",
       "backLabel": "Notitie voor {{name}}",
       "backLabel_female": "Notitie voor {{name}}",
       "backPlaceholder": "Optioneel: iets wat {{name}} moet weten?",
@@ -23670,7 +23711,9 @@
       "typeHint": "Codes en wachtwoorden typ je direct in het veld van de pagina.",
       "noteSecret": "Dit lijkt een code of wachtwoord. Een notitie komt niet in het veld: typ het daar direct in.",
       "typeInPage": "Typen op de pagina",
-      "sendAnyway": "Toch versturen"
+      "sendAnyway": "Toch versturen",
+      "backTitle": "Teruggeven aan {{name}}",
+      "backTitle_female": "Teruggeven aan {{name}}"
     },
     "now": {
       "ready": "Klaar op {{computer}}",
@@ -24997,18 +25040,6 @@
       "people_one": "{{count}} persoon",
       "people_other": "{{count}} personen"
     },
-    "edit": {
-      "label": "Wie bewerkt",
-      "viewers": "Wie het ziet",
-      "owner": "Alleen jij en beheerders",
-      "roles": "Of mensen met deze rollen",
-      "twoRoles": "{{first}} en {{second}}",
-      "manyRoles_one": "{{count}} rol",
-      "manyRoles_other": "{{count}} rollen",
-      "cantSee": "Ziet dit dashboard niet",
-      "someRoles": "Enkele rollen",
-      "rolesNote": "Mensen met deze rollen bewerken het als ze het ook zien. Jij en beheerders altijd."
-    },
     "meta": {
       "by": "Gemaakt door {{name}}",
       "byYou": "Door jou gemaakt",
@@ -25018,18 +25049,18 @@
     },
     "share": {
       "action": "Delen",
-      "access": "Wie toegang heeft",
-      "you": "{{name}} (jij)",
-      "owner": "Eigenaar van de werkruimte",
-      "edits": "Bewerkt",
-      "sees": "Ziet",
-      "none": "Ziet niet",
       "addRole": "Rol toevoegen",
       "admins": "Beheerders zien en bewerken het ook.",
       "save": "Opslaan",
       "nowWorkspace": "“{{title}}” is nu van de werkruimte",
       "nowPrivate": "Alleen jij ziet “{{title}}”",
-      "nowRoles": "{{roles}} zien “{{title}}”"
+      "nowRoles": "{{roles}} zien “{{title}}”",
+      "access": "Wie toegang heeft",
+      "you": "{{name}} (jij)",
+      "owner": "Eigenaar van de werkruimte",
+      "edits": "Bewerkt",
+      "sees": "Ziet",
+      "none": "Ziet niet"
     },
     "proposal": {
       "title": "{{name}} heeft dit dashboard voor je gemaakt",
@@ -25185,6 +25216,18 @@
       "pressInvalid": "Deze widget is intussen veranderd. Probeer het opnieuw.",
       "pressNotReady": "Wacht tot de widget klaar is en druk dan opnieuw.",
       "allowChanged": "Wat deze widget nodig heeft, is veranderd. Bekijk het opnieuw."
+    },
+    "edit": {
+      "label": "Wie bewerkt",
+      "viewers": "Wie het ziet",
+      "owner": "Alleen jij en beheerders",
+      "roles": "Of mensen met deze rollen",
+      "twoRoles": "{{first}} en {{second}}",
+      "manyRoles_one": "{{count}} rol",
+      "manyRoles_other": "{{count}} rollen",
+      "cantSee": "Ziet dit dashboard niet",
+      "someRoles": "Enkele rollen",
+      "rolesNote": "Mensen met deze rollen bewerken het als ze het ook zien. Jij en beheerders altijd."
     }
   },
   "teamPlan": {
@@ -25366,7 +25409,6 @@
     "copy": "Openbare link kopiëren",
     "copied": "Openbare link gekopieerd",
     "manualCopy": "Kopieer de geselecteerde link handmatig.",
-    "workspace": "Interne link kopiëren",
     "create": "Openbare link maken",
     "createDay": "Link voor 24 uur maken",
     "renew": "Voor 24 uur verlengen",
@@ -25407,7 +25449,8 @@
     "permissionPeriod": "{{duration}} · Iedereen kan ‘{{name}}’ zonder inloggen openen. Inbegrepen bestanden · {{total}}",
     "permissionOne": "Iedereen kan ‘{{name}}’ {{minutes}} min. zonder inloggen openen.",
     "permissionPeriodOne": "{{duration}} · Iedereen kan ‘{{name}}’ zonder inloggen openen.",
-    "replace": "Dit vervangt de huidige link."
+    "replace": "Dit vervangt de huidige link.",
+    "workspace": "Interne link kopiëren"
   },
   "share": {
     "button": "Delen",
@@ -25872,8 +25915,8 @@
         "routineTextPersonal": "3 e-mails wachten op antwoord, 1 rekening moet vandaag betaald",
         "askPersonal": "De stroomrekening van € 89 betalen?",
         "asks": "{{name}} vraagt om je akkoord",
-        "refuse": "Weigeren",
-        "approve": "Goedkeuren"
+        "approve": "Goedkeuren",
+        "refuse": "Weigeren"
       },
       "ready": {
         "title": "Alles klaar om te beginnen",

@@ -133,6 +133,11 @@ export interface ComposerProps {
   compactPlaceholder?: string;
   /** May return a promise. `false`: the words didn't go, and come back to the field. */
   onSend: (text: string, how: SendHow) => unknown;
+  /**
+   * Asked before anything leaves the field: true keeps the words (and a take) in it, and `go` sends what is there by
+   * then, without asking again.
+   */
+  hold?: (text: string, go: () => void) => boolean;
   /** Someone is working here (null otherwise). */
   working?: ComposerWorking | null;
   /**
@@ -441,6 +446,7 @@ export function Composer({
   placeholder,
   compactPlaceholder,
   onSend,
+  hold,
   working = null,
   onPlus,
   plusAnchor,
@@ -598,8 +604,9 @@ export function Composer({
     if (value) put(joinDrafts(value, textRef.current));
   };
 
-  const send = (how: SendHow) => {
+  const send = (how: SendHow, asked = false) => {
     const value = textRef.current.trim();
+    if (!asked && !tooLong && (take || value || sendEmpty) && hold?.(value, () => sendHeld(how))) return;
     if (take) {
       if (tooLong) return;
       clear();
@@ -618,6 +625,8 @@ export function Composer({
       if ((await onSend(value, joining)) === false) giveBack(value);
     });
   };
+
+  const sendHeld = useLatest((how: SendHow) => send(how, true));
 
   const wasTaught = () => {
     taught.current ??= readValueSync(STORED.stopSendTaught) === "1";

@@ -596,6 +596,11 @@ export interface User {
   /** Their own area, asked once during the onboarding (`WORK_AREAS`), or `skipped`; null until asked. */
   workArea?: string | null;
   /**
+   * What they send from a phone where agents are may go to AI companies (ADR 0346): null until they choose. Absent: a
+   * server from before the question, which has neither blocks nor reports of messages (ADR 0347).
+   */
+  aiSharing?: boolean | null;
+  /**
    * The server sends product analytics about them where it has it (`AuthConfig.analytics`): what they
    * chose, else on, but off where the law asks first. Absent (a server from before it): on.
    */
@@ -603,6 +608,10 @@ export interface User {
   /** They didn't choose yet and the law asks first where they are: the onboarding asks. */
   productAnalyticsAsk?: boolean;
 }
+
+/** What a report of a message says is wrong (ADR 0347). */
+export const MESSAGE_REPORT_REASONS = ["harassment", "hate", "sexual", "scam", "illegal", "other"] as const;
+export type MessageReportReason = (typeof MESSAGE_REPORT_REASONS)[number];
 
 /** ADR 0056 §8: `hold` pauses the agents, `suspended` closes the workspace. */
 export type StandingState = "active" | "hold" | "suspended";

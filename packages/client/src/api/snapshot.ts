@@ -166,8 +166,8 @@ export function readSnapshot(raw: string | null, now = Date.now()): SavedSnapsho
  * the overview with its count of the approvals waiting for me, so no tool moves in once the server answers; my
  * favorites, whose strip over the phone's conversations came in with the server's answer and pushed every row down, one
  * of them maybe under a finger, and the last places I was, above them too; the agents' sectors, which part the phone's
- * conversations and its agents; and how I look at Tarefas, so the board doesn't open as the default and then turn into
- * my list.
+ * conversations and its agents; how I look at Tarefas, so the board doesn't open as the default and then turn into
+ * my list; and the people I blocked (ADR 0347), so what they wrote in the kept chats opens folded, with no network too.
  */
 const ORG_LISTS = new Set([
   "channels",
@@ -182,6 +182,7 @@ const ORG_LISTS = new Set([
   "recents",
   "overview",
   "issues-view",
+  "person-blocks",
 ]);
 /**
  * `["org", orgId, "channel", channelId, <part>]`: kept for the chats in the snapshot. With its messages, what changes

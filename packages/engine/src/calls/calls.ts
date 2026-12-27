@@ -18,6 +18,7 @@ import {
 import { isFeminineName } from "@agenteschat/i18n/format";
 import { isLiveKind } from "@agenteschat/live";
 import { cameraSceneMeta, defaultCameraScenes } from "@agenteschat/ui/camera/catalog";
+import { requireAiSharing, sharingAsked } from "../ai-sharing";
 import { readableTitles } from "../artifacts";
 import { audienceError, canTalkTo, speakerOf } from "../audience";
 import { rootMessageId, UUID } from "../authority";
@@ -42,6 +43,7 @@ import { callAskOf } from "../notices";
 import { notify, resolveNotifications } from "../notifications";
 import { can, getMembership, type Membership, requireActiveMembership } from "../organizations";
 import { enqueue } from "../outbox";
+import { requireContact } from "../person-blocks";
 import { enqueueRingOver } from "../push";
 import { personLocale } from "../requester";
 import { isRightHand, RIGHT_HAND_AUTO, RIGHT_HAND_DEFAULTS } from "../right-hand";
@@ -636,7 +638,12 @@ async function setPerson(
 ) {
   const by = invited?.by.kind === "person" ? invited.by.id : null;
   const invite = invited ? { invitedByUserId: by, guest: invited.guest } : {};
-  const stamps = state === "joining" ? { leftAt: null } : state === "left" ? { leftAt: now } : ({} as object);
+  const stamps =
+    state === "joining"
+      ? { leftAt: null, sharingAsked: sharingAsked() }
+      : state === "left"
+        ? { leftAt: now }
+        : ({} as object);
   // Rung again, a device that dropped may still come back by itself.
   const settled = state === "ringing" || state === "missed" ? {} : { dropped: false };
   // A guest's Leave has no `leftAt` (`unlessGuest`), and its session may still be going: rung again, the seat
@@ -678,6 +685,20 @@ async function setPerson(
  * out they get no seat.
  */
 async function takeSeat(deps: CallsDeps, call: CallRow, userId: string, now: Date, asGuest = false) {
+  if (sharingAsked()) {
+    const [agent] = await deps.db
+      .select({ id: callParticipants.id })
+      .from(callParticipants)
+      .where(
+        and(
+          eq(callParticipants.callId, call.id),
+          eq(callParticipants.kind, "agent"),
+          inArray(callParticipants.state, ["joining", "in"]),
+        ),
+      )
+      .limit(1);
+    if (agent) await requireAiSharing(deps.db, userId);
+  }
   const theirs = and(eq(callParticipants.callId, call.id), eq(callParticipants.userId, userId));
   const [row] = await deps.db
     .select({
@@ -692,7 +713,10 @@ async function takeSeat(deps: CallsDeps, call: CallRow, userId: string, now: Dat
     .where(theirs);
   if (asGuest && !row?.guest) throw noCall();
   if (row?.state === "in") {
-    await deps.db.update(callParticipants).set({ updatedAt: now }).where(theirs);
+    await deps.db
+      .update(callParticipants)
+      .set({ updatedAt: now, ...(sharingAsked() ? { sharingAsked: true } : {}) })
+      .where(theirs);
     return;
   }
   // Seated before the agents are told: from here on core gives them nothing of the conversation, so none of it can come
@@ -703,7 +727,7 @@ async function takeSeat(deps: CallsDeps, call: CallRow, userId: string, now: Dat
   }
   const seated = await deps.db
     .update(callParticipants)
-    .set({ state: "joining", leftAt: null, dropped: false, updatedAt: now })
+    .set({ state: "joining", sharingAsked: sharingAsked(), leftAt: null, dropped: false, updatedAt: now })
     .where(and(theirs, eq(callParticipants.guest, true)))
     .returning({ id: callParticipants.id });
   if (seated.length === 0) throw noCall();
@@ -914,6 +938,8 @@ export async function startOrJoinCall(
           ?.slice(2)
       : undefined;
   // Refused before anything starts: a call nobody may have with this agent never rings.
+  if (dmAgentId) await requireAiSharing(db, userId);
+  if (kind === "dm") for (const other of dmPeople(channel.dmKey)) await requireContact(db, orgId, userId, other);
   const dmAgent = dmAgentId && (await requireAgentCaller(deps, channel, membership, userId, dmAgentId));
   const now = nowOf(deps);
   let [call] = await db
@@ -1199,6 +1225,10 @@ async function stopRinging(
 export async function callToken(deps: CallsDeps, userId: string, orgId: string, callId: string) {
   const here = await callHere(deps, userId, orgId, callId);
   const { call } = here;
+  if (here.channel.kind === "dm") {
+    for (const other of dmPeople(here.channel.dmKey)) await requireContact(deps.db, orgId, userId, other);
+    if (here.channel.dmKey?.includes("a:")) await requireAiSharing(deps.db, userId);
+  }
   if (call.state !== "live") throw new ConflictError("This call has ended", "call.ended");
   mayPost(here);
   await requireAvailable(deps, orgId);
@@ -1624,6 +1654,22 @@ async function bringAgent(
   if (outside && outside.agentId !== agentId) {
     throw new ConflictError("Only Lodi joins outside meetings.", "meeting.one_agent");
   }
+  await requireAiSharing(deps.db, userId);
+  // What anyone here says goes to the agent: nobody whose phone asked is heard before they said yes (ADR 0346).
+  const [unasked] = await deps.db
+    .select({ id: callParticipants.id })
+    .from(callParticipants)
+    .innerJoin(users, eq(users.id, callParticipants.userId))
+    .where(
+      and(
+        eq(callParticipants.callId, call.id),
+        eq(callParticipants.sharingAsked, true),
+        inArray(callParticipants.state, ["joining", "in"]),
+        sql`${users.aiSharing} is not true`,
+      ),
+    )
+    .limit(1);
+  if (unasked) throw new ForbiddenError("Someone in this call hasn't allowed sending to AI", "call.sharing_held");
   const agent = await requireAgentCaller(deps, channel, membership, userId, agentId);
   if (await seatAgent(deps, call, agentId, userId, firstOnly))
     await voiceAgent(deps, call, agent, userId, outside !== null);
@@ -1755,6 +1801,7 @@ export async function inviteAgent(
  * already is left as they are; someone who declined or missed it is rung again.
  */
 export async function invitePerson(deps: CallsDeps, userId: string, orgId: string, callId: string, personId: string) {
+  await requireContact(deps.db, orgId, userId, personId);
   const { call, channel } = await requireMemberHere(deps, userId, orgId, callId);
   if (call.state !== "live") throw new ConflictError("This call has ended", "call.ended");
   await requireAvailable(deps, orgId);

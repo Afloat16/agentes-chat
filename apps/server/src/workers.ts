@@ -112,6 +112,7 @@ import {
   type WikiGitSyncDeps,
   wakeParkedWithRoom,
   wakeSnoozedNotifications,
+  withSharingAsked,
   workerLive,
 } from "@agenteschat/engine";
 import { isExpectedError } from "./http/errors";
@@ -432,7 +433,8 @@ export function startWorkers(deps: WorkerDeps) {
       }
       running = true;
       try {
-        await job();
+        // Woken from a phone's request, a tick isn't part of it: its jobs are other people's too (ADR 0346).
+        await withSharingAsked(false, job);
       } catch (error) {
         log.error("background job failed", { job: name, error });
       } finally {

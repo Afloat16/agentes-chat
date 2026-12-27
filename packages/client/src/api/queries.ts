@@ -226,6 +226,7 @@ import type {
   MessageCards,
   MessageDeletedEvent,
   MessagePin,
+  MessageReportReason,
   ModelTier,
   MoveAgentsInput,
   MySuggestion,
@@ -735,6 +736,130 @@ export function useAnalyticsSwitch() {
     onError: (_e, _value, was) => was && put(was),
   });
   return { shown, on, ask, set: (value: boolean) => save.mutate(value), saving: save.isPending };
+}
+
+/**
+ * My choice about what I send from a phone where agents are going to AI companies (ADR 0346; the phone app asks, the
+ * web doesn't): `asks` while the server holds it back for my yes, `on` once I gave it. `allow` settles only when the
+ * server has the yes, so nothing leaves on one that wasn't saved; taking it back shows at once, and a save that fails
+ * puts it back.
+ */
+export function useAiSharing() {
+  const api = useApi();
+  const qc = useQueryClient();
+  const choice = useMe().data?.user.aiSharing;
+  const put = (aiSharing: boolean | null) => {
+    const now = qc.getQueryData<Me>(keys.me);
+    if (now) qc.setQueryData<Me>(keys.me, { ...now, user: { ...now.user, aiSharing } });
+  };
+  const save = useMutation({
+    mutationFn: (on: boolean) => api.account.setAiSharing(on),
+    onMutate: (on) => {
+      if (!on) put(false);
+      return { was: choice ?? null };
+    },
+    onSuccess: (_r, on) => put(on),
+    onError: (_e, _on, before) => before && put(before.was),
+    meta: { silent: true },
+  });
+  return {
+    /** The server knows the question (one from before it never holds anything back). */
+    known: choice !== undefined,
+    asks: choice !== undefined && choice !== true,
+    on: choice === true,
+    allow: () => save.mutateAsync(true),
+    set: (on: boolean) => save.mutate(on),
+    saving: save.isPending,
+    failed: save.isError,
+  };
+}
+
+const NOBODY: ReadonlySet<string> = new Set();
+const blockedSet = (blocks: { userIds: string[] }): ReadonlySet<string> =>
+  blocks.userIds.length ? new Set(blocks.userIds) : NOBODY;
+
+/** Whether this server knows blocks (ADR 0347): one that asks about AI does, they came together. */
+export const useTakesBlocks = (): boolean => useMe().data?.user.aiSharing !== undefined;
+
+/** The people I blocked here (ADR 0347), the latest first; empty on a server from before blocks. */
+export function usePersonBlocks(orgId: string) {
+  const api = useApi();
+  const known = useTakesBlocks();
+  return useQuery({
+    queryKey: keys.personBlocks(orgId),
+    queryFn: () => api.moderation.blocks(orgId),
+    enabled: Boolean(orgId) && known,
+  });
+}
+
+/** The same as a set, for a list's rows: who wrote this, and did I block them? */
+export function useBlockedPeople(orgId: string): ReadonlySet<string> {
+  const api = useApi();
+  const known = useTakesBlocks();
+  const { data } = useQuery({
+    queryKey: keys.personBlocks(orgId),
+    queryFn: () => api.moderation.blocks(orgId),
+    enabled: Boolean(orgId) && known,
+    select: blockedSet,
+  });
+  return data ?? NOBODY;
+}
+
+/** The person I blocked whom I talk to in this conversation: a direct one of the two of us, else null. */
+export function useBlockedDm(orgId: string, channelId: string): string | null {
+  const blocked = useBlockedPeople(orgId);
+  const { data } = useQuery({
+    ...dmsQuery(useApi(), orgId),
+    select: useCallback(
+      (dms: DirectMessage[]) => dms.find((d) => d.channelId === channelId && d.with.type === "person")?.with.id ?? null,
+      [channelId],
+    ),
+    enabled: Boolean(orgId) && blocked.size > 0,
+  });
+  return data && blocked.has(data) ? data : null;
+}
+
+/**
+ * Whose messages this conversation shows as one line: the people I blocked, in every place but our own direct
+ * conversation, where what was said before stays readable.
+ */
+export function useFoldedPeople(orgId: string, channelId: string): ReadonlySet<string> {
+  const blocked = useBlockedPeople(orgId);
+  return useBlockedDm(orgId, channelId) ? NOBODY : blocked;
+}
+
+/** Whether this server takes a report of a message (ADR 0347): it knows them, and somebody reads what they bring. */
+export function useTakesReports(): boolean {
+  const known = useTakesBlocks();
+  return Boolean(useAuthConfig().data?.feedback) && known;
+}
+
+/** Blocks a person here, or undoes it. What the lists count and show of them is read again. */
+export function useSetPersonBlock(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const queryKey = keys.personBlocks(orgId);
+  return useMutation({
+    mutationFn: ({ userId, on }: { userId: string; on: boolean }) =>
+      on ? api.moderation.block(orgId, userId) : api.moderation.unblock(orgId, userId),
+    onSuccess: async (_r, { userId, on }) => {
+      await qc.cancelQueries({ queryKey });
+      qc.setQueryData<{ userIds: string[] }>(queryKey, (now) => {
+        const others = now?.userIds.filter((id) => id !== userId) ?? [];
+        return { userIds: on ? [userId, ...others] : others };
+      });
+      for (const key of [queryKey, keys.channels(orgId), keys.dms(orgId)]) void qc.invalidateQueries({ queryKey: key });
+    },
+  });
+}
+
+/** Reports a message to whoever runs the server (ADR 0347). */
+export function useReportMessage(orgId: string) {
+  const api = useApi();
+  return useMutation({
+    mutationFn: ({ messageId, reason }: { messageId: string; reason: MessageReportReason }) =>
+      api.moderation.report(orgId, messageId, reason),
+  });
 }
 
 /**
@@ -10692,6 +10817,10 @@ function patchConversationRow(
     );
   } else {
     const cap = (n: number) => Math.min(n, MAX_CHANNEL_UNREAD);
+    // What someone I blocked says is never for me (ADR 0347), as the server counts.
+    const blocked = qc.getQueryData<{ userIds: string[] }>(keys.personBlocks(orgId))?.userIds;
+    const forMe =
+      (e.mentioned || e.threadId !== null) && !(line.last?.authorId && blocked?.includes(line.last.authorId));
     writeInto<Channel[]>(qc, queryKey, (list) =>
       list?.map((c) =>
         c.id !== e.channelId || !c.isMember
@@ -10700,7 +10829,7 @@ function patchConversationRow(
               ...c,
               unreadCount: cap((c.unreadCount ?? 0) + (unread ? 1 : 0)),
               // A reply reaches me only in a thread I follow or one that names me (`activityAudience`): it's for me.
-              mentionCount: cap((c.mentionCount ?? 0) + (unread && (e.mentioned || e.threadId !== null) ? 1 : 0)),
+              mentionCount: cap((c.mentionCount ?? 0) + (unread && forMe ? 1 : 0)),
               ...(last && top
                 ? {
                     lastMessage: {

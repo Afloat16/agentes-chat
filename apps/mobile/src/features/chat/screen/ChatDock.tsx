@@ -1,4 +1,4 @@
-import type { Message } from "@agenteschat/client";
+import { type Message, useBlockedDm } from "@agenteschat/client";
 import { canTalk, planKeepsOut, writesDm } from "@agenteschat/client/lib/audience";
 import { draftKeyOf } from "@agenteschat/client/lib/composer-drafts";
 import type { Wallpaper } from "@agenteschat/client/lib/wallpaper";
@@ -31,6 +31,7 @@ import {
 import { ComposerFloat, type ComposerFloatSlot } from "@/ui/Composer";
 import { chatDockAnchor, EDGE_BLUR, EdgeBlur } from "@/ui/EdgeBlur";
 import { composerGlass } from "@/ui/field-surface";
+import { BlockedHere } from "../../moderation/BlockedHere";
 import { AskDock } from "../AskDock";
 import { type useAwayAsk, WaitingHereBar } from "../asks";
 import { ChatPeek } from "../ChatPeek";
@@ -130,6 +131,7 @@ export function ChatDock({
   capsuleRest,
   placeholder,
   sendFromField,
+  holdFromField,
   working,
   attachFromPanel,
   plusFromField,
@@ -200,6 +202,7 @@ export function ChatDock({
   Pick<
     ChatSend,
     | "sendFromField"
+    | "holdFromField"
     | "attachFromPanel"
     | "plusFromField"
     | "plusAnchor"
@@ -263,6 +266,8 @@ export function ChatDock({
   // Measuring builds only: where the dock's part of the screen's first render starts (`perf-bench`).
   if (PERF_BENCH) markChatOpening("dock");
   const { t } = useTranslation();
+  // Somebody I blocked: their direct conversation stays readable, with the way back in the field's place (ADR 0347).
+  const blockedId = useBlockedDm(orgId, channelId);
   const composerQuotes = useCallback<NonNullable<ComposerProps["quotes"]>>(
     (draft) => <ComposerQuotes {...draft} onSource={onQuote} />,
     [onQuote],
@@ -311,6 +316,8 @@ export function ChatDock({
   ) : member && dmAgent && planKeepsOut(dmAgent) ? (
     // Its audience takes me, but its plan answers only its owner: why, and the way out, before I write.
     <AgentPlanOwnerOnly agent={dmAgent} />
+  ) : blockedId ? (
+    <BlockedHere userId={blockedId} />
   ) : member && channel?.can?.post === false ? (
     // The channel's exceptions keep me from sending here (ADR 0134): reading stays open.
     <Text variant="footnote" tone="muted" style={styles.readOnly}>
@@ -422,6 +429,7 @@ export function ChatDock({
               placeholder={placeholder}
               compactPlaceholder={t(threadId ? "mobile.chat.reply" : "messageRefs.message")}
               onSend={sendFromField}
+              hold={holdFromField}
               working={working}
               // GIFs and stickers in the "+", with the photos, and beside the mic in the empty field.
               onPlus={plusFromField}

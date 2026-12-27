@@ -416,6 +416,7 @@ function Chat({
     quoteText,
     replyAt,
     sendFromField,
+    holdFromField,
     talkable,
     voiceFromField,
     voiceOn,
@@ -1211,6 +1212,7 @@ function Chat({
                   capsuleRest={capsuleRest}
                   placeholder={placeholder}
                   sendFromField={sendFromField}
+                  holdFromField={holdFromField}
                   working={working}
                   attachFromPanel={attachFromPanel}
                   plusFromField={plusFromField}

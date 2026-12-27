@@ -8,6 +8,7 @@
   {"screen":"account","path":["settings.section.account"],"page":"account","title":"openOnPhone.title"},
   {"screen":"account","path":["settings.section.account"],"page":"account","title":"shell.addPassword"},
   {"screen":"account","path":["settings.section.account"],"page":"account","title":"shell.newPassword"},
+  {"screen":"account","path":["settings.section.account"],"page":"account","title":"moderation.block.list"},
   {"screen":"account","path":["settings.section.account"],"page":"account","card":"signIns.title"},
   {"screen":"account","path":["settings.section.account"],"page":"account","card":"settings.account.plans"},
   {"screen":"account","path":["settings.section.account"],"page":"account","title":"deleteAccount.menu"},

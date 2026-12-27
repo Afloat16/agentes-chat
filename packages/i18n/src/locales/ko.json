@@ -907,11 +907,11 @@
       },
       "ai": {
         "title": "이제, 이미 구독 중인 AI를 연결해요",
-        "later": "나중에 연결",
         "skipTitle": "AI 없이 계속할까요?",
         "skipText": "AI가 없으면 {{name}}은(는) 답하지 않고 첫 결과물도 만들지 않아요.",
         "skipGo": "AI 없이 계속하기",
-        "connectNow": "지금 연결하기"
+        "connectNow": "지금 연결하기",
+        "later": "나중에 연결"
       },
       "account": "내 계정",
       "usage": {
@@ -2781,7 +2781,6 @@
       "supervisorCleared_other": "{{sector}}의 에이전트 {{count}}명이 더 이상 감독에게 보고하지 않아요",
       "nobody": "없음",
       "sameName": "같은 이름의 부서가 있어요.",
-      "none": "없음",
       "channels": "채널",
       "routines": "루틴",
       "leads": "{{name}} 담당자",
@@ -2793,7 +2792,8 @@
       "emptyTitle": "팀을 분야별로 정리해 보세요",
       "empty": "부서마다 담당자가 있어서 누가 무엇을 맡는지 모두가 알 수 있어요.",
       "emptyViewerTitle": "누가 무엇을 맡는지 확인해요",
-      "emptyViewer": "에이전트를 관리하는 사람이 부서를 만들면 여기에 보여요."
+      "emptyViewer": "에이전트를 관리하는 사람이 부서를 만들면 여기에 보여요.",
+      "none": "없음"
     },
     "reportsTo": {
       "label": "보고 대상",
@@ -2817,11 +2817,11 @@
       "lastVisit": "지난 방문: {{when}}",
       "activityOne_other": "{{names}}이(가) 이 채널에 메시지 {{count}}개를 남겼어요.",
       "activityMany_other": "{{names}}이(가) 이 채널에 메시지 {{count}}개를 남겼어요.",
-      "quiet": "그 이후로 여기에 글을 쓴 에이전트가 없어요.",
       "approvals_other": "승인 {{count}}개가 나를 기다리고 있어요.",
       "dismiss": "요약 닫기",
       "read": "읽기",
-      "see": "보기"
+      "see": "보기",
+      "quiet": "그 이후로 여기에 글을 쓴 에이전트가 없어요."
     },
     "boot": "워크스페이스를 여는 중",
     "busy": {
@@ -6256,15 +6256,15 @@
     "summaryNothing": "새로운 소식이 없어요.",
     "brief": {
       "title": "오늘의 요약",
-      "attention": "내가 처리할 일",
       "follow": "참고할 소식",
-      "changed": "변경 사항",
       "reply": "답변",
       "access": "접근",
       "check": "검토",
       "workspace": "워크스페이스 접근 권한",
       "updates_other": "새 소식 {{count}}건",
-      "review": "검토하기"
+      "review": "검토하기",
+      "attention": "내가 처리할 일",
+      "changed": "변경 사항"
     },
     "readAll": "모두 읽음으로 표시",
     "doneAll": "모두 완료",
@@ -6360,10 +6360,10 @@
       "browserProfileRequest": "<b>{{name}}</b> 님이 <b>{{agent}}</b>의 브라우저 프로필을 하나 더 요청해요",
       "desktopTaken": "<b>{{name}}</b> 님이 <b>{{agent}}</b>의 컴퓨터 화면 제어를 넘겨받았어요",
       "planLent": "<b>{{name}}</b> 님이 내 {{plan}} 플랜을 <b>{{agent}}</b>에 연결했어요",
-      "planNearWeekly": "<b>{{plan}}</b>이(가) 주간 한도의 {{percent}}%를 사용했어요",
-      "planNearMonthly": "<b>{{plan}}</b>이(가) 월간 한도의 {{percent}}%를 사용했어요",
       "planServes": "내 {{plan}}이(가) 이제 workspace 전체를 지원해요",
       "planModelDropped": "{{model}} 모델이 {{plan}}에서 빠졌어요. 다른 모델을 고를 때까지 <b>{{name}}</b>은(는) {{runs}}을(를) 써요.",
+      "planNearWeekly": "<b>{{plan}}</b>이(가) 주간 한도의 {{percent}}%를 사용했어요",
+      "planNearMonthly": "<b>{{plan}}</b>이(가) 월간 한도의 {{percent}}%를 사용했어요",
       "audienceNarrowed": "이제 <b>{{name}}</b>와 대화할 수 있는 사람은 나뿐이에요. 다른 사람의 플랜이 빠졌고, 내 플랜은 나에게만 응답해요.",
       "routineWaitingPlan": "<b>{{name}}</b>이(가) 루틴을 실행하려고 요금제 한도가 초기화되기를 기다리고 있어요",
       "routineWaitingPlanAt_other": "루틴 {{count}}개가 {{plan}}이(가) {{when}}에 돌아오기를 기다리고 있어요",
@@ -6911,8 +6911,8 @@
           "waits": "한도에 도달하면 초기화될 때까지 기다려요.",
           "now": "그동안 {{account}}(으)로 이어서 해요.",
           "waitsNow": "초기화될 때까지 기다려요.",
-          "ownFirst": "이 컴퓨터의 계정 먼저 사용",
-          "otherMaker": "{{account}}({{maker}})"
+          "otherMaker": "{{account}}({{maker}})",
+          "ownFirst": "이 컴퓨터의 계정 먼저 사용"
         },
         "pinned": "이 계정만",
         "pinnedHint": "한도에 도달하면 다음 계정으로 넘어가지 않고 이 계정이 초기화될 때까지 기다려요.",
@@ -9435,13 +9435,13 @@
     },
     "work": {
       "label": "{{name}}의 작업",
-      "downstream": "위임한 작업",
       "runningTitle": "{{name}}이(가) 작업 중이에요",
       "waitingTitle": "{{name}}이(가) 나를 기다리고 있어요",
       "finishedTitle": "{{name}}이(가) 마쳤어요",
       "finishedMeta": "{{when}} · {{name}}이(가) 넘김",
       "answer": "답하기",
       "stalledTitle": "{{name}}이(가) {{when}} 멈췄어요",
+      "downstream": "위임한 작업",
       "stalledText": "작업은 아직 {{name}}에게 있지만 진행 중인 실행이 없어요.",
       "started": "{{when}} 시작",
       "starting": "시작하는 중…",
@@ -10161,8 +10161,6 @@
       "keepUtc": "UTC 유지",
       "adjust": "조정",
       "next": "다음",
-      "agent": "에이전트",
-      "target": "전달 위치",
       "what": "할 일",
       "whatPlaceholder": "예: 이번 주 #eng와 #product에서 있었던 일을 요약하세요.",
       "name": "이름(선택 사항)",
@@ -10207,7 +10205,9 @@
         "when_past": "이미 지난 시점이에요.",
         "when_nonexistent": "이 시간대에는 존재하지 않는 시간이에요(서머타임).",
         "when_unreadable": "시점을 이해하지 못했어요. “내일 오전 9시”처럼 입력해 보세요."
-      }
+      },
+      "agent": "에이전트",
+      "target": "전달 위치"
     },
     "copyName": "{{name}}(사본)",
     "state": {
@@ -11934,7 +11934,6 @@
     "onlyAi": "사용할 다른 AI가 없음",
     "yours": "내 AI",
     "onKey": "자기 AI가 없는 사람용",
-    "spare": "예비로 두기",
     "spareSaved": "{{name}}을(를) 예비로 두었어요.",
     "connected": "{{name}}이(가) 연결됐어요.",
     "choose": "AI 선택",
@@ -11955,7 +11954,8 @@
     "noAgents": "아직 에이전트가 없어요.",
     "move_other": "에이전트 {{count}}개 옮기기",
     "eachOwner": "이 AI에서는 각자 자기 소유자에게만 답해요.",
-    "changeOf": "{{name}}의 AI 변경, 현재 {{ai}}"
+    "changeOf": "{{name}}의 AI 변경, 현재 {{ai}}",
+    "spare": "예비로 두기"
   },
   "aiHub": {
     "accounts": "계정",
@@ -11982,13 +11982,13 @@
       "title": "사용 순서",
       "sub": "한도에 이르면 에이전트는 다음 계정으로 넘어갑니다.",
       "group": "{{maker}} · {{computer}}",
+      "allMakers": "모든 제공업체",
+      "allMakersHint": "한도에 도달하면 에이전트는 제공업체와 상관없이 여유가 있는 다음 계정으로 이어서 하고, 첫 계정이 초기화되면 돌아와요. Google이 허용하지 않기 때문에 Gemini 계정에서 다른 Gemini 계정으로는 절대 넘어가지 않아요.",
       "signedOut": "로그아웃됨 · 건너뜀",
       "held": "보류됨 · 건너뜀",
       "oneAgents": "에이전트 하나만 사용 · 건너뜀",
       "fallback": "모든 플랜이 한도에 이르면 API 키로 계속하기",
-      "fallbackHint": "끄기: 에이전트는 첫 플랜이 갱신될 때까지 기다립니다. 켜기: 사용한 만큼 비용을 내는 워크스페이스의 API 키로 계속합니다. 미션은 계속하지 않습니다.",
-      "allMakers": "모든 제공업체",
-      "allMakersHint": "한도에 도달하면 에이전트는 제공업체와 상관없이 여유가 있는 다음 계정으로 이어서 하고, 첫 계정이 초기화되면 돌아와요. Google이 허용하지 않기 때문에 Gemini 계정에서 다른 Gemini 계정으로는 절대 넘어가지 않아요."
+      "fallbackHint": "끄기: 에이전트는 첫 플랜이 갱신될 때까지 기다립니다. 켜기: 사용한 만큼 비용을 내는 워크스페이스의 API 키로 계속합니다. 미션은 계속하지 않습니다."
     },
     "credits": {
       "label": "한도 후 ChatGPT 크레딧 사용",
@@ -13398,11 +13398,11 @@
     "change": "색상 변경",
     "useDefault": "기본값 사용",
     "suggested": "추천 색상",
+    "reset": "기본 색상으로 되돌렸어요.",
     "sampleMention": "@에이전트",
     "sampleLink": "링크",
     "save": "색상 저장",
-    "saved": "강조 색상을 업데이트했어요.",
-    "reset": "기본 색상으로 되돌렸어요."
+    "saved": "강조 색상을 업데이트했어요."
   },
   "look": {
     "previous": "이전",
@@ -16952,8 +16952,8 @@
     },
     "asksKey": "{{host}}에서 API 키를 요청해요.",
     "nameFromServer": "비워 두면 서버에서 가져와요.",
-    "forMe": "나만",
-    "addAccountOf": "다른 {{name}} 계정 추가"
+    "addAccountOf": "다른 {{name}} 계정 추가",
+    "forMe": "나만"
   },
   "connectFlow": {
     "connectTitle": "{{name}} 연결",
@@ -17026,9 +17026,9 @@
       },
       "phone": {
         "text": "{{name}}은(는) 컴퓨터의 앱으로만 연결돼요. 연결하려면 컴퓨터에서 agentes.chat을 여세요.",
+        "share": "공유",
         "copy": "링크 복사",
-        "copied": "링크를 복사했어요.",
-        "share": "공유"
+        "copied": "링크를 복사했어요."
       }
     },
     "serverSaid": "서버 응답: {{detail}}",
@@ -17757,6 +17757,8 @@
     }
   },
   "errors": {
+    "aiSharing": "먼저 휴대폰 앱의 계정 설정에서 AI로 보내기를 허용해 주세요.",
+    "dmUnavailable": "지금은 여기에서 이 사람에게 연락할 수 없어요.",
     "planMove": {
       "notPayer": "요금제를 결제하는 사람만 옮길 수 있어요.",
       "same": "요금제를 옮길 다른 워크스페이스를 골라 주세요.",
@@ -17769,6 +17771,7 @@
       "updateApp": "통화에 참여하려면 이 휴대폰의 agentes.chat 앱을 업데이트하세요.",
       "agentNotHere": "이 대화의 통화에는 이 대화의 에이전트만 참여합니다. 다른 에이전트는 각자의 대화에서 통화하세요.",
       "agentNotMember": "{{agentName}}은(는) 이 채널에 없고, 소유자나 관리자만 추가할 수 있습니다. 그중 한 명에게 먼저 추가해 달라고 요청하세요.",
+      "sharingHeld": "통화 중인 누군가가 휴대폰에서 아직 AI로 보내기를 허용하지 않았어요. 그때까지 에이전트가 들어올 수 없어요.",
       "removeForbidden": "통화에서 다른 사람을 내보낼 수 있는 건 소유자와 관리자뿐이에요.",
       "removeSelf": "직접 통화에서 나가려면 나가기를 누르세요.",
       "muteForbidden": "다른 사람의 마이크를 끌 수 있는 건 소유자와 관리자뿐이에요.",
@@ -20477,7 +20480,6 @@
     "rotated": "키를 교체했어요.",
     "revoke": "취소",
     "remove": "삭제",
-    "removeTitle": "{{label}}을(를) 삭제할까요?",
     "removeUnused": "키가 완전히 사라져요. 이 키로 생각하는 에이전트는 없어요.",
     "removeUsedOther_other": "{{agents}}은(는) 이 키로 생각해요. 키가 사라지면 다른 키로 옮기거나, 모델에 맞는 키가 없으면 AI를 요청해요.",
     "removeUsedNone_other": "{{agents}}은(는) 이 키로 생각하고 다른 것이 없어요. 키가 사라지면 다른 AI를 연결할 때까지 답하지 않아요.",
@@ -20555,7 +20557,8 @@
         "jev": "에이전트가 스스로 스티커를 보내는 건 Jev를 쓸 때만 가능해요.",
         "jevLink": "Jev 설정"
       }
-    }
+    },
+    "removeTitle": "{{label}}을(를) 삭제할까요?"
   },
   "personalMode": {
     "toTeam": {
@@ -20730,6 +20733,46 @@
       "cached": "모델이 읽은 것의 {{percent}}가 캐시에서 나왔습니다."
     },
     "empty": "이 기간에는 AI를 쓰지 않았어요."
+  },
+  "moderation": {
+    "report": {
+      "action": "신고",
+      "title": "{{name}} 님의 메시지 신고",
+      "reasons": "신고하는 이유",
+      "reason": {
+        "harassment": "괴롭힘 또는 위협",
+        "hate": "혐오 또는 차별",
+        "sexual": "성적인 내용",
+        "scam": "사기 또는 거짓말",
+        "illegal": "불법적인 것",
+        "other": "기타"
+      },
+      "goesTeam": "메시지와 내 이름이 agentes.chat 팀에 전달돼요. {{name}} 님에게는 알리지 않아요.",
+      "goesServer": "메시지와 내 이름이 이 서버를 운영하는 사람에게 전달돼요. {{name}} 님에게는 알리지 않아요.",
+      "send": "신고 보내기",
+      "sent": "신고를 보냈어요",
+      "teamReads": "agentes.chat 팀이 살펴볼 거예요. 더 필요한 것이 있으면 {{email}} 주소로 답장이 가요.",
+      "serverReads": "이 서버를 운영하는 사람이 살펴볼 거예요. 더 필요한 것이 있으면 {{email}} 주소로 답장이 가요."
+    },
+    "block": {
+      "action": "{{name}} 님 차단",
+      "title": "{{name}} 님을 차단할까요?",
+      "noContact": "다이렉트 대화와 통화를 할 수 없어요",
+      "noContactNote": "서로 모두",
+      "noMentions": "{{name}} 님의 멘션은 알림이 오지 않아요",
+      "folded": "채널에서 {{name}} 님이 쓴 글은 접혀 있어요",
+      "foldedNote": "원하면 하나씩 볼 수 있어요",
+      "stays": "함께 쓰는 채널, 작업, 파일은 그대로예요. {{name}} 님에게는 알리지 않아요.",
+      "confirm": "차단",
+      "blocked": "{{name}} 님을 차단했어요.",
+      "undo": "차단 해제",
+      "undoName": "{{name}} 님 차단 해제",
+      "foldedLine": "차단한 사람의 메시지",
+      "show": "보기",
+      "list": "차단한 사람",
+      "listNote": "{{workspace}}에서만 적용돼요. 차단하려면 그 사람과의 다이렉트 대화를 여세요.",
+      "none": "차단한 사람이 없어요."
+    }
   },
   "forward": {
     "action": "전달",
@@ -20999,8 +21042,6 @@
       "title_female": "{{name}}의 사용량",
       "empty": "{{name}}은(는) {{month}}에 아직 아무것도 사용하지 않았어요.",
       "empty_female": "{{name}}은(는) {{month}}에 아직 아무것도 사용하지 않았어요.",
-      "sentence": "{{month}}에 {{name}}이(가) 토큰 {{tokens}}개를 사용했어요: {{parts}}.",
-      "sentence_female": "{{month}}에 {{name}}이(가) 토큰 {{tokens}}개를 사용했어요: {{parts}}.",
       "accountPart": "{{account}} 계정 {{percent}}",
       "computerPart": "{{computer}}의 자체 계정 {{percent}}",
       "sharedPart": "에이전트들이 공유하는 계정 {{percent}}",
@@ -21028,7 +21069,9 @@
       "old": "계정 도입 이전 {{brand}}",
       "oldSub": "계정이 기록되기 전의 사용량",
       "ofMonth": "이번 달의 {{percent}}",
-      "shareLabel": "{{source}}: 이번 달의 {{percent}}"
+      "shareLabel": "{{source}}: 이번 달의 {{percent}}",
+      "sentence": "{{month}}에 {{name}}이(가) 토큰 {{tokens}}개를 사용했어요: {{parts}}.",
+      "sentence_female": "{{month}}에 {{name}}이(가) 토큰 {{tokens}}개를 사용했어요: {{parts}}."
     }
   },
   "budget": {
@@ -21112,8 +21155,8 @@
     "moveFailed": "지금은 이 작업을 옮길 수 없습니다.",
     "viewQuestion": "질문 보기",
     "viewApproval": "요청 보기",
-    "openConversation": "대화 열기",
     "lastSaid": "마지막 말 · {{time}}",
+    "openConversation": "대화 열기",
     "plan": "에이전트의 계획",
     "planProgress": "{{total}}개 중 {{done}}개",
     "lastUpdate": "마지막 업데이트",
@@ -22782,14 +22825,14 @@
       "chromeMissingAdmin": "{{computer}}에 브라우저가 쓰는 Google Chrome이 없어요. 관리자가 그 컴퓨터에서 agentes.chat 설치 프로그램을 다시 실행해야 해요.",
       "chromeMissingCloud": "{{computer}}에 Google Chrome이 없어요. agentes.chat에서 해결해요. 나중에 다시 시도하세요.",
       "chromeOutdated": "{{computer}}의 Google Chrome이 이 브라우저가 마지막으로 쓴 버전보다 오래됐어요. 그 컴퓨터에서 업데이트한 뒤 다시 시도하세요.",
-      "backTitle": "{{name}}에게 돌려주기",
       "backLabel": "{{name}}에게 남길 메모",
       "backPlaceholder": "선택 사항: {{name}}이(가) 알아야 할 게 있나요?",
       "addNote": "메모 남기기",
       "typeHint": "코드와 비밀번호는 페이지 입력란에 바로 입력하세요.",
       "noteSecret": "코드나 비밀번호처럼 보여요. 메모는 입력란에 들어가지 않아요. 입력란에 바로 입력하세요.",
       "typeInPage": "페이지에 입력",
-      "sendAnyway": "그래도 보내기"
+      "sendAnyway": "그래도 보내기",
+      "backTitle": "{{name}}에게 돌려주기"
     },
     "now": {
       "ready": "{{computer}}에서 준비됨",
@@ -24021,17 +24064,6 @@
       "noRoles": "워크스페이스에 아직 역할이 없어요.",
       "people_other": "{{count}}명"
     },
-    "edit": {
-      "label": "편집할 수 있는 사람",
-      "viewers": "볼 수 있는 사람",
-      "owner": "나와 관리자만",
-      "roles": "또는 이 역할이 있는 사람",
-      "twoRoles": "{{first}}, {{second}}",
-      "manyRoles_other": "역할 {{count}}개",
-      "cantSee": "이 대시보드를 볼 수 없음",
-      "someRoles": "일부 역할",
-      "rolesNote": "이 역할이 있는 사람은 대시보드를 볼 수 있을 때 편집할 수 있어요. 나와 관리자는 항상 편집할 수 있어요."
-    },
     "meta": {
       "by": "만든 사람: {{name}}",
       "byYou": "내가 만듦",
@@ -24040,18 +24072,18 @@
     },
     "share": {
       "action": "공유",
-      "access": "접근할 수 있는 사람",
-      "you": "{{name}} (나)",
-      "owner": "워크스페이스 소유자",
-      "edits": "편집 가능",
-      "sees": "보기 가능",
-      "none": "볼 수 없음",
       "addRole": "역할 추가",
       "admins": "관리자도 보고 편집할 수 있어요.",
       "save": "저장",
       "nowWorkspace": "이제 “{{title}}”은 워크스페이스의 대시보드예요",
       "nowPrivate": "이제 나만 “{{title}}”을(를) 볼 수 있어요",
-      "nowRoles": "이제 {{roles}}이(가) “{{title}}”을(를) 볼 수 있어요"
+      "nowRoles": "이제 {{roles}}이(가) “{{title}}”을(를) 볼 수 있어요",
+      "access": "접근할 수 있는 사람",
+      "you": "{{name}} (나)",
+      "owner": "워크스페이스 소유자",
+      "edits": "편집 가능",
+      "sees": "보기 가능",
+      "none": "볼 수 없음"
     },
     "proposal": {
       "title": "{{name}}이(가) 나를 위해 이 대시보드를 만들었어요",
@@ -24207,6 +24239,17 @@
       "pressInvalid": "그사이에 이 위젯이 바뀌었어요. 다시 시도하세요.",
       "pressNotReady": "위젯이 준비될 때까지 기다렸다가 다시 눌러 주세요.",
       "allowChanged": "이 위젯에 필요한 것이 바뀌었어요. 다시 확인해 주세요."
+    },
+    "edit": {
+      "label": "편집할 수 있는 사람",
+      "viewers": "볼 수 있는 사람",
+      "owner": "나와 관리자만",
+      "roles": "또는 이 역할이 있는 사람",
+      "twoRoles": "{{first}}, {{second}}",
+      "manyRoles_other": "역할 {{count}}개",
+      "cantSee": "이 대시보드를 볼 수 없음",
+      "someRoles": "일부 역할",
+      "rolesNote": "이 역할이 있는 사람은 대시보드를 볼 수 있을 때 편집할 수 있어요. 나와 관리자는 항상 편집할 수 있어요."
     }
   },
   "teamPlan": {
@@ -24384,7 +24427,6 @@
     "copy": "공개 링크 복사",
     "copied": "공개 링크를 복사했습니다",
     "manualCopy": "선택한 링크를 직접 복사하세요.",
-    "workspace": "내부 링크 복사",
     "create": "공개 링크 만들기",
     "createDay": "24시간 유효한 링크 만들기",
     "renew": "24시간 갱신",
@@ -24425,7 +24467,8 @@
     "permissionPeriod": "{{duration}} · 누구나 로그인 없이 ‘{{name}}’을 열 수 있습니다. 포함된 파일 · {{total}}개",
     "permissionOne": "누구나 {{minutes}}분 동안 로그인 없이 ‘{{name}}’을 열 수 있습니다.",
     "permissionPeriodOne": "{{duration}} · 누구나 로그인 없이 ‘{{name}}’을 열 수 있습니다.",
-    "replace": "현재 링크를 대체합니다."
+    "replace": "현재 링크를 대체합니다.",
+    "workspace": "내부 링크 복사"
   },
   "share": {
     "button": "공유",
@@ -24888,8 +24931,8 @@
         "routineTextPersonal": "답장할 메일 3통, 오늘 마감인 고지서 1건",
         "askPersonal": "전기 요금 8만 9천 원을 낼까요?",
         "asks": "{{name}}이(가) 승인을 요청해요",
-        "refuse": "거절",
-        "approve": "승인"
+        "approve": "승인",
+        "refuse": "거절"
       },
       "ready": {
         "title": "시작할 준비가 다 됐어요",
