@@ -23,6 +23,12 @@ final class RingBookCheck {
         case "shown":
           book.shown(s[1], s[2].equals("on"));
           break;
+        case "silenced":
+          book.silenced(s[1]);
+          break;
+        case "isSilenced":
+          said.add("" + book.isSilenced(s[1]));
+          break;
         case "goOn":
           said.add("" + book.goOn(at(s[1])));
           break;

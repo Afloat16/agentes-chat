@@ -195,7 +195,8 @@ internal object CallRings {
     synchronized(this) {
       if (!bookOf(context).isUp(id, now())) return
       heard[id] = data
-      posted[id] = Posted(built, data, from, quiet)
+      // One silenced here goes up quiet, also after its notification or the app's process went.
+      posted[id] = Posted(built, data, from, quiet || bookOf(context).isSilenced(id))
       show(context, id)
       keep(context) { shown(id, true) }
     }
@@ -211,6 +212,7 @@ internal object CallRings {
     for ((id, it) in posted) {
       if (it.silenced || !isUp(context, id)) continue
       it.silenced = true
+      keep(context) { silenced(id) }
       // Before Android 16 an update stops the sound alone, never the vibration: only its going does both.
       it.anew = it.served || Build.VERSION.SDK_INT < UPDATE_STOPS_BOTH
       if (it.anew) takeDown(context, id)
@@ -369,6 +371,10 @@ internal object CallRings {
       builder.setChannelId(CHANNEL)
         .setTimeoutAfter(bookOf(context).lasts(id, now()))
         .setGroupAlertBehavior(if (it.anew) Notification.GROUP_ALERT_SUMMARY else Notification.GROUP_ALERT_ALL)
+    } else if (it.silenced) {
+      // Android 7 has no channels: each notification says how it sounds, and this one says not at all.
+      @Suppress("DEPRECATION")
+      builder.setDefaults(0).setSound(null).setVibrate(null).setPriority(Notification.PRIORITY_MAX)
     } else {
       @Suppress("DEPRECATION")
       builder.setSound(Settings.System.DEFAULT_RINGTONE_URI, RINGTONE).setVibrate(VIBRATION)

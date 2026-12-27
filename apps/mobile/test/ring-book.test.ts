@@ -128,6 +128,28 @@ rings("ended here, only the first press counts, also after the app's process wen
   ]);
 });
 
+rings("one silenced here stays silenced for as long as it rings, however its notification goes up again", () => {
+  const again = (ms: number) => ring("r1", "back", ms, "-");
+  const steps = [
+    again(0),
+    "shown r1 on",
+    "isSilenced r1",
+    "silenced r1",
+    // Swiped away: the next push finds no notification of it and rings it anew.
+    "shown r1 off",
+    again(5000),
+    "isSilenced r1",
+    // Also after the app's process went away, and after the pushes stopped for a while.
+    "restart",
+    again(30_000),
+    "isSilenced r1",
+    // Another call's ring is a ring of its own.
+    ring("r2", "back", 30_000),
+    "isSilenced r2",
+  ];
+  expect(story(...steps)).toEqual(["RING", "false", "RING", "true", "RING", "true", "RING", "false"]);
+});
+
 rings("between the app and the system a ring goes on in one place, and in none once it is over", () => {
   const steps = [
     ring("r1", "front"),

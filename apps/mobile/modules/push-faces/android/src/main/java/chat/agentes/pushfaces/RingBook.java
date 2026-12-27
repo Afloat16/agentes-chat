@@ -38,6 +38,8 @@ public final class RingBook {
     boolean over;
     /** The system's notification rings for it. */
     boolean shown;
+    /** Silenced on this phone: however its notification goes up again, it goes up quiet. */
+    boolean silenced;
 
     Ring(long endsAt, boolean again) {
       this.endsAt = endsAt;
@@ -142,6 +144,17 @@ public final class RingBook {
     if (ring != null) ring.shown = on && !ring.over;
   }
 
+  /** That ring goes on here without a sound, to its end. */
+  synchronized void silenced(String id) {
+    Ring ring = rings.get(id);
+    if (ring != null) ring.silenced = true;
+  }
+
+  synchronized boolean isSilenced(String id) {
+    Ring ring = rings.get(id);
+    return ring != null && ring.silenced;
+  }
+
   /** The app left the screen, and its ring screen's sound with it: these go on as the system's notification. */
   synchronized List<String> goOn(long now) {
     List<String> out = new ArrayList<>();
@@ -164,7 +177,7 @@ public final class RingBook {
     for (Map.Entry<String, Ring> e : rings.entrySet()) {
       Ring r = e.getValue();
       out.append(e.getKey()).append(' ').append(r.stopAt).append(' ').append(r.over).append(' ').append(r.shown);
-      out.append(' ').append(r.again).append(' ').append(r.endsAt);
+      out.append(' ').append(r.again).append(' ').append(r.endsAt).append(' ').append(r.silenced);
       out.append('\n');
     }
     return out.toString();
@@ -174,12 +187,13 @@ public final class RingBook {
     RingBook book = new RingBook();
     for (String line : saved.split("\n")) {
       String[] parts = line.split(" ");
-      if (parts.length != 6) continue;
+      if (parts.length != 7) continue;
       try {
         Ring ring = new Ring(Long.parseLong(parts[5]), Boolean.parseBoolean(parts[4]));
         ring.stopAt = Long.parseLong(parts[1]);
         ring.over = Boolean.parseBoolean(parts[2]);
         ring.shown = Boolean.parseBoolean(parts[3]);
+        ring.silenced = Boolean.parseBoolean(parts[6]);
         book.rings.put(parts[0], ring);
       } catch (NumberFormatException e) {
         // Not ours to read: as if never heard.

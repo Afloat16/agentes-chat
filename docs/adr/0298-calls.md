@@ -83,7 +83,9 @@ ring's push with `endsAt`, the app away, is one notification in the system's cal
 sounding (`FLAG_INSISTENT`, on the `calls_ring` channel, whose sound is the phone's ringtone) and stops
 (`setTimeoutAfter`): silent mode, Do Not Disturb, a normal call and the volume are Android's to follow, and it goes on
 and stops with the app's process gone (Android 7 can't stop one by itself: there it sounds once). A volume key silences
-it, as any notification from Android 11, and so does a call beginning on the phone (from Android 12). No Telecom.
+it, as any notification from Android 11, and so does a call beginning on the phone (from Android 12). No Telecom. One
+silenced stays quiet to its end: a notification of it that goes up again (swiped away while the server still pushes it,
+or given back by the app's screen) goes up without sound.
 A server that gives no `endsAt` pushes the ring again and again: only the first push posts it, the others keep it going,
 and it stops 12 s after the last, which is how a phone so rung hears of an answer elsewhere. `calls_ring` is made at the
 first such ring and takes over what the person chose on `calls` (off, quieter, no sound, their own sound, no vibration).
