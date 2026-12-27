@@ -3779,7 +3779,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
             approvalsLevelOwn: approvalsLevel !== null,
           });
         if (mailLossSeen && (state.mailLoss?.[agentId] ?? []).some((m) => !mailLossSeen.includes(m.accountId))) {
-          throw new ApiError(409, "agent.mail_loss_changed", "It holds a mailbox you weren't asked about");
+          throw new ApiError(409, "agent.mail_loss_changed", "The agent holds a mailbox you weren't asked about");
         }
         Object.assign(agent, fields);
         // "Who can edit" (ADR 0085 addendum of 2026-11-17): the whole lists, after the owner it has now.

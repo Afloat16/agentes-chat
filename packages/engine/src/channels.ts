@@ -1017,7 +1017,7 @@ async function requirePlacesAgent(
     .where(and(eq(agents.id, agentId), eq(agents.orgId, channel.orgId), isNull(agents.archivedAt)));
   if (!agent) throw new ValidationError("That agent does not exist in this organization");
   if (!ownsAgent(agent, actorId, membership.roleIds) && !managesAgent(agent, actorId, membership)) {
-    throw new ForbiddenError("Only an admin or the agent's owner can change where it works");
+    throw new ForbiddenError("Only an admin or the agent's owner can change where the agent works");
   }
   if (!placesAgentsIn(membership, actorId, channel, await isChannelMember(db, channel.orgId, channel.id, actorId))) {
     throw new ForbiddenError("An agent joins or leaves only the channels you're in or manage");

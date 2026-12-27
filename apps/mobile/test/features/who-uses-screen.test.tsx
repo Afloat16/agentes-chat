@@ -123,7 +123,7 @@ test("Start for free asks for no key: the free models open who uses them, and on
   await show(<WhoUsesScreen source={{ own }} start="none" added={{}} />, mine);
   expect(words()).toContain("Who uses OpenCode's free models?");
   // Nobody's subscription, and nothing added that could wait with nobody on it.
-  expect(words()).toContain("With this AI, each one answers only its own owner.");
+  expect(words()).toContain("With this AI, each one answers only their own owner.");
   expect(controls()).toContain("Save (off)");
   await press("Select all");
   await press("Use on 2 agents");

@@ -142,7 +142,7 @@ describe("devices as extra capacity", () => {
       `Thought on Bruno's MacBook: ${t("computerSetup.title", { org: "Acme" })} was full.`,
     );
     expect(spilledText(t, { spilled: { to: "Bruno's MacBook", from: null, cause: "away" } }, org)).toBe(
-      "Thought on Bruno's MacBook: its computer was away.",
+      "Thought on Bruno's MacBook: their computer was away.",
     );
     expect(spilledText(t, { speedFallback: true }, org)).toBeNull();
     // Its owner uses that computer for their agents' work: nothing was wrong with the agent's own.

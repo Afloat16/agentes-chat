@@ -28,7 +28,8 @@ export const desktopEn = {
       turnOn: "Turn on agentes.chat.",
       turnOnAdd: "Turn on agentes.chat. Not in the list? Click +, then choose agentes.chat in Applications.",
       automation: "Under agentes.chat, turn on the app the agent wants to control.",
-      reopen: "When macOS asks, choose Quit & Reopen: agentes.chat opens again here, and the agent goes on by itself.",
+      reopen:
+        "When macOS asks, choose Quit & Reopen: agentes.chat opens again here, and the agent continues on their own.",
       back: "Come back here and click I allowed it.",
     },
     /** The panes as macOS names them in this language. */
@@ -45,7 +46,7 @@ export const desktopEn = {
     },
     /** Opened again by macOS after the person allowed it. */
     onTitle: "{{permission}} is on",
-    goesOn: "{{agent}} goes on with what it was doing.",
+    goesOn: "{{agent}} goes on with what they were doing.",
     goOn: "The agents that waited on it go on with what they were doing.",
     ok: "Done",
   },
@@ -953,7 +954,7 @@ export const desktopEn = {
     browserName: "Browser",
     browserDesc: "Opens websites for the agents in a browser of their own, without your logins.",
     browserLogins:
-      "Logins an agent makes stay on this {{device}}, in its folder. Use only test accounts or the agent's own.",
+      "Logins an agent makes stay on this {{device}}, in the agent's folder. Use only test accounts or the agent's own.",
   },
   notch: {
     label: "Agents in the notch",
@@ -999,7 +1000,7 @@ export const desktopEn = {
       notifySiteTitle: "Let me know about messages and requests",
       notifySiteDesc: "Mentions, direct messages and what waits for you, while the app is in the background.",
       notifyTitle: "Let me know when an agent asks for a folder",
-      notifyBrowserTitle: "Let me know when an agent needs me in its browser",
+      notifyBrowserTitle: "Let me know when an agent needs me in their browser",
       notifyBrowserDesc: "The request already reaches your phone and the site. This tells you here too.",
       menuBarTitle: "Show in the menu bar",
       notchTitle: "Show the agents in the notch",
@@ -1081,8 +1082,8 @@ export const desktopEn = {
       thisMac: "This {{device}}'s account",
       thisMacHint: "The one in {{tool}}",
       noEmail: "Account without email",
-      help: "Each agent picks its account on its own page. Accounts stay on this {{device}} only.",
-      helpOrg: "Each {{org}} agent picks its account on its own page. Accounts stay on this {{device}} only.",
+      help: "Each agent picks their account on their own page. Accounts stay on this {{device}} only.",
+      helpOrg: "Each {{org}} agent picks their account on their own page. Accounts stay on this {{device}} only.",
       add: "Add account",
       removeTitle: "Remove {{account}}?",
       removeBody:

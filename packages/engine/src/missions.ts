@@ -198,7 +198,7 @@ export function missionExecutors(
 /** Codex asked for a mission's items on a Windows computer (`missionExecutors`): no update makes it run there. */
 const codexWindowsRefusal = (computer: string) =>
   new ConflictError(
-    `Codex can't run a mission's items on ${computer} yet (Windows): choose Claude Code, the agent itself or another computer`,
+    `Codex can't run a mission's items on ${computer} yet (Windows): choose Claude Code, the agent or another computer`,
     "mission.codex_windows",
     { computer },
   );

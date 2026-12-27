@@ -57,7 +57,7 @@
     "value": "Under agentes.chat, turn on the app the agent wants to control."
   },
   "permissionAsk.steps.reopen": {
-    "value": "When macOS asks, choose Quit & Reopen: agentes.chat opens again here, and the agent goes on by itself."
+    "value": "When macOS asks, choose Quit & Reopen: agentes.chat opens again here, and the agent continues on their own."
   },
   "permissionAsk.steps.back": {
     "value": "Come back here and click I allowed it."
@@ -93,7 +93,7 @@
     "value": "{{permission}} is on"
   },
   "permissionAsk.goesOn": {
-    "value": "{{agent}} goes on with what it was doing."
+    "value": "{{agent}} goes on with what they were doing."
   },
   "permissionAsk.goOn": {
     "value": "The agents that waited on it go on with what they were doing."
@@ -2067,7 +2067,7 @@
     "value": "Opens websites for the agents in a browser of their own, without your logins."
   },
   "tools.browserLogins": {
-    "value": "Logins an agent makes stay on this {{device}}, in its folder. Use only test accounts or the agent's own."
+    "value": "Logins an agent makes stay on this {{device}}, in the agent's folder. Use only test accounts or the agent's own."
   },
   "notch.label": {
     "value": "Agents in the notch"
@@ -2184,7 +2184,7 @@
     "value": "Let me know when an agent asks for a folder"
   },
   "prefs.general.notifyBrowserTitle": {
-    "value": "Let me know when an agent needs me in its browser"
+    "value": "Let me know when an agent needs me in their browser"
   },
   "prefs.general.notifyBrowserDesc": {
     "value": "The request already reaches your phone and the site. This tells you here too."
@@ -2382,10 +2382,10 @@
     "value": "Account without email"
   },
   "prefs.accounts.help": {
-    "value": "Each agent picks its account on its own page. Accounts stay on this {{device}} only."
+    "value": "Each agent picks their account on their own page. Accounts stay on this {{device}} only."
   },
   "prefs.accounts.helpOrg": {
-    "value": "Each {{org}} agent picks its account on its own page. Accounts stay on this {{device}} only."
+    "value": "Each {{org}} agent picks their account on their own page. Accounts stay on this {{device}} only."
   },
   "prefs.accounts.add": {
     "value": "Add account"

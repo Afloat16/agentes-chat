@@ -2406,7 +2406,7 @@ export async function setAgentSkills(
   const agent = await getAgent(db, orgId, agentId);
   if (!agent) throw new NotFoundError("Agent not found");
   if (!editsAgent(agent, actorId, membership)) {
-    throw new ForbiddenError("Only who can edit the agent changes its skills");
+    throw new ForbiddenError("Only who can edit the agent changes the agent's skills");
   }
   const ids = [...new Set(input.map((i) => i.skillId))];
   if (ids.length > 0) {

@@ -597,7 +597,7 @@
     "value": "This role is now above yours. Only someone higher can change it."
   },
   "rolesPage.agentsNote": {
-    "value": "Roles are for people. Each agent has its own permissions, on its page."
+    "value": "Roles are for people. Each agent has their own permissions, on their page."
   },
   "rolesPage.adminHint": {
     "value": "Can do everything but what only the owner does. Give it only to whoever runs the workspace."
@@ -657,7 +657,7 @@
     "value": "Everyone sees the checked channels and can join them."
   },
   "rolesPage.channels.hint": {
-    "value": "This is for people. An agent joins a channel when someone adds it."
+    "value": "This is for people. An agent joins a channel when someone adds them."
   },
   "rolesPage.channels.search": {
     "value": "Search channels"
@@ -714,7 +714,7 @@
     "value": "Everyone talks to the checked agents."
   },
   "rolesPage.agents.hint": {
-    "value": "This is about people. What each agent does is on its page."
+    "value": "This is about people. What each agent does is on their page."
   },
   "rolesPage.agents.noTalk": {
     "value": "People with only {{name}} don't talk to agents."
@@ -921,7 +921,7 @@
     "value": "Create routines"
   },
   "permissions.manage_routines.desc": {
-    "value": "Work an agent does on its own at a set time, on the agents they talk to."
+    "value": "Work agents do on their own at a set time, on agents the person talks to."
   },
   "permissions.manage_routines.short": {
     "value": "create routines"
@@ -939,7 +939,7 @@
     "value": "Create agents"
   },
   "permissions.create_agents.desc": {
-    "value": "Whoever creates one is responsible for it."
+    "value": "Whoever creates an agent is responsible for them."
   },
   "permissions.create_agents.short": {
     "value": "create agents"
@@ -2487,7 +2487,7 @@
     "value": "MCP lets your AI app reach this workspace, so it creates the agents here itself."
   },
   "onboarding.import.aiApp.leadDots": {
-    "value": "MCP lets your dot reach this workspace through a plugin you add in ChatGPT, so it creates the agents here itself."
+    "value": "MCP lets your dot reach this workspace through a plugin you add in ChatGPT, so your dot creates the agents here."
   },
   "onboarding.import.aiApp.howTo": {
     "value": "How to connect, app by app"
@@ -2592,25 +2592,25 @@
     "value": "Read in your browser. Nothing changes here until you confirm."
   },
   "onboarding.import.sheet.request.grok-bot.lead": {
-    "value": "The bot writes everything it has as JSON. You paste it here and check it before anything is made."
+    "value": "The bot writes everything they know as JSON. You paste it here and check it before anything is made."
   },
   "onboarding.import.sheet.request.grok-bot.copyStep": {
     "value": "Paste it in your chat with the bot"
   },
   "onboarding.import.sheet.request.grok-bot.answerStep": {
-    "value": "Paste its whole answer here"
+    "value": "Paste their whole answer here"
   },
   "onboarding.import.sheet.request.grok-bot.answerPlaceholder": {
     "value": "The JSON the bot answered"
   },
   "onboarding.import.sheet.request.chatgpt-dots.lead": {
-    "value": "Your dot writes everything it has to a file. You drop it here and check it before anything is made."
+    "value": "Your dot writes everything they know to a file. You drop it here and check it before anything is made."
   },
   "onboarding.import.sheet.request.chatgpt-dots.copyStep": {
     "value": "Paste it in a new chat"
   },
   "onboarding.import.sheet.request.chatgpt-dots.answerStep": {
-    "value": "Drop the file it makes here"
+    "value": "Drop the file they make here"
   },
   "onboarding.import.sheet.request.other.copyStep": {
     "value": "Paste it in a new conversation in the other app"
@@ -2622,13 +2622,13 @@
     "value": "The answer, or a GitHub link"
   },
   "onboarding.import.sheet.request.computer.lead": {
-    "value": "An agent of {{app}} writes down what it knows in a file, and you check it before anything is made."
+    "value": "An agent of {{app}} writes down what they know in a file, and you check it before anything is made."
   },
   "onboarding.import.sheet.request.computer.copyStep": {
     "value": "In a chat with an agent of {{app}}, paste this request"
   },
   "onboarding.import.sheet.request.computer.answerStep": {
-    "value": "Drop the file it makes, or paste its answer"
+    "value": "Drop the file they make, or paste their answer"
   },
   "onboarding.import.sheet.request.computer.answerPlaceholder": {
     "value": "{{app}}'s answer"
@@ -2826,7 +2826,7 @@
     "value": "Paste it in the chat with your bot."
   },
   "onboarding.import.request.grok-bot.back": {
-    "value": "It replies with the JSON: copy the whole reply and paste it in the field below."
+    "value": "They reply with the JSON: copy the whole reply and paste it in the field below."
   },
   "onboarding.import.request.grok-bot.copied": {
     "value": "Now paste it in the chat with your bot."
@@ -2838,7 +2838,7 @@
     "value": "Paste it in a new chat."
   },
   "onboarding.import.request.chatgpt-dots.back": {
-    "value": "Download the file it makes and drop it here."
+    "value": "Download the file they make and drop it here."
   },
   "onboarding.import.request.chatgpt-dots.copied": {
     "value": "Now paste it in a new chat."
@@ -2973,7 +2973,7 @@
     "value": "One with this name already exists here, and it stays as it is."
   },
   "onboarding.import.why.model_not_in_catalog": {
-    "value": "Its model isn't available here: it uses the workspace's default."
+    "value": "Their model isn't available here, so the agent uses the workspace's default."
   },
   "onboarding.import.why.invalid_skill": {
     "value": "The SKILL.md isn't in a format we read."
@@ -3018,13 +3018,13 @@
     "value": "Changed in the other app since the last import: the new version replaces the one here."
   },
   "onboarding.import.asks.always": {
-    "value": "Asks before every change, as it did there."
+    "value": "Asks before every change, as they did there."
   },
   "onboarding.import.asks.never": {
-    "value": "Never asks, as it ran with full access there."
+    "value": "Never asks, as they ran with full access there."
   },
   "onboarding.import.asks.dropped": {
-    "value": "Ran with full access there. Here it asks as the workspace does: only someone who manages agents can make it never ask."
+    "value": "Ran with full access there. Here they ask as the workspace does: only someone who manages agents can make them never ask."
   },
   "onboarding.import.trimmed": {
     "value": "Cut to fit: {{fields}}."
@@ -3109,7 +3109,7 @@
   },
   "onboarding.import.need.path": {
     "value": {
-      "one": "{{who}} points to {{label}} in its instructions, but it didn't come in the import, so the agent can't open it. Add those files to the Drive, or take that path out of the instructions.",
+      "one": "{{who}} points to {{label}} in their instructions, but it didn't come in the import, so the agent can't open it. Add those files to the Drive, or take that path out of the instructions.",
       "other": "{{who}} point to {{label}} in their instructions, but it didn't come in the import, so the agents can't open it. Add those files to the Drive, or take that path out of the instructions."
     }
   },
@@ -3121,13 +3121,13 @@
   },
   "onboarding.import.need.computer": {
     "value": {
-      "one": "{{who}} uses the MCP server {{label}} on its computer. Add it on the agent's computer here, then let the agent use it.",
+      "one": "{{who}} uses the MCP server {{label}} on their computer. Add it on the agent's computer here, then let the agent use it.",
       "other": "{{who}} use the MCP server {{label}} on their computers. Add it on the agents' computers here, then let them use it."
     }
   },
   "onboarding.import.need.computerFolder": {
     "value": {
-      "one": "{{who}} worked in the folder {{label}}. To work there again, give the agent access to it on its computer.",
+      "one": "{{who}} worked in the folder {{label}}. To work there again, give the agent access to it on their computer.",
       "other": "{{who}} worked in the folder {{label}}. To work there again, give the agents access to it on their computers."
     }
   },
@@ -3225,7 +3225,7 @@
     "value": "The workflows"
   },
   "onboarding.import.choose.agentOnly": {
-    "value": "With its instructions from there"
+    "value": "With their instructions from there"
   },
   "onboarding.import.choose.same": {
     "value": "Already here, unchanged"
@@ -3450,7 +3450,7 @@
     "value": "Keys, passwords and chat history never come along."
   },
   "onboarding.import.private": {
-    "value": "New agents answer only you until you share each one on its page."
+    "value": "New agents answer only you until you share each one on their page."
   },
   "onboarding.import.go": {
     "value": {
@@ -3471,10 +3471,10 @@
     "value": "Copy the files to the Drive"
   },
   "onboarding.import.files.help": {
-    "value": "Each agent gets a folder with its name, which the whole workspace sees. What's already there stays as it is."
+    "value": "Each agent gets a folder with their name, which the whole workspace sees. What's already there stays as it is."
   },
   "onboarding.import.files.many": {
-    "value": "That's {{count}} files, so copying starts off. Each agent would get a folder with its name, which the whole workspace sees."
+    "value": "That's {{count}} files, so copying starts off. Each agent would get a folder with their name, which the whole workspace sees."
   },
   "onboarding.import.files.folder": {
     "value": "Drive › {{folder}}"
@@ -3681,7 +3681,7 @@
     "value": "Who thinks"
   },
   "onboarding.brain.failed": {
-    "value": "Some agents couldn't switch to the {{brand}} account on {{computer}}. You can switch each one on its page."
+    "value": "Some agents couldn't switch to the {{brand}} account on {{computer}}. You can switch each one on their page."
   },
   "onboarding.keyStep.title": {
     "value": "Which AI will they use?"
@@ -3969,7 +3969,7 @@
     "value": "2. If something important is missing, interview me: one question at a time, at most 3, starting with the one that changes the recommendation the most. If I don't know an answer, go on with your best guess and say what it was."
   },
   "onboarding.ask.prompt.design": {
-    "value": "3. Pick the 3 repetitive tasks that take most of my time. For each one, design an agent like a job description: a short name, the role, 3 responsibilities (what it does on its own, when it runs and when it calls me), the apps it needs, its routine with day and time, and what it can already deliver on its first day. Order them from the task that takes most of my time to the one that takes the least, and say in one sentence, from what you saw, why you picked each one."
+    "value": "3. Pick the 3 repetitive tasks that take most of my time. For each one, design an agent like a job description: a short name, the role, 3 responsibilities (what the agent does on their own, when they run and when they call me), the apps they need, their routine with day and time, and what they can already deliver on their first day. Order them from the task that takes most of my time to the one that takes the least, and say in one sentence, from what you saw, why you picked each one."
   },
   "onboarding.ask.prompt.json.team": {
     "value": "I want to start using agentes.chat with an AI agent that takes a repetitive piece of work off my day."
@@ -4002,7 +4002,7 @@
     "value": "Other"
   },
   "onboarding.areas.otherLine": {
-    "value": "Create your agent and pick its apps"
+    "value": "Create your agent and pick their apps"
   },
   "onboarding.areas.ask": {
     "value": "Ask your AI"
@@ -4365,8 +4365,7 @@
     "value": "Your first agent"
   },
   "onboarding.meet.apps": {
-    "value": "Connect the apps he works in",
-    "female": "Connect the apps she works in"
+    "value": "Connect the apps they work in"
   },
   "onboarding.meet.connect": {
     "value": "Connect"
@@ -4384,13 +4383,13 @@
     "value": "Name"
   },
   "onboarding.meet.does": {
-    "value": "What does it do?"
+    "value": "What do they do?"
   },
   "onboarding.meet.doesPlaceholder": {
     "value": "E.g. Answers customers and sorts their requests"
   },
   "onboarding.meet.appsUsed": {
-    "value": "Apps it uses"
+    "value": "Apps they use"
   },
   "onboarding.meet.search": {
     "value": "Search apps"
@@ -5125,7 +5124,7 @@
     "value": "Peeking"
   },
   "appIcon.peekBare": {
-    "value": "Peeking, it wears no accessory."
+    "value": "Peeking comes without an accessory."
   },
   "appIcon.expression": {
     "value": "Expression"
@@ -5248,7 +5247,7 @@
     "value": "{{name}} creates and adjusts agents for you"
   },
   "rightHandApprovals.subtitle": {
-    "value": "Only what came from a request of yours. What it wouldn't approve, it passes to you."
+    "value": "Only what came from a request of yours. What your right hand wouldn't approve comes to you."
   },
   "rightHandApprovals.newAgents": {
     "value": "Create agents other agents propose"
@@ -5284,7 +5283,7 @@
     "value": "E.g.: no duplicate agents\nOnly cheap models for new agents\nNever in customer channels"
   },
   "rightHandApprovals.paused": {
-    "value": "Paused: you undid 3 of its decisions this week. Turn it back on when you want."
+    "value": "Paused: you undid 3 of these decisions this week. Turn it back on when you want."
   },
   "rightHandApprovals.card.deciding": {
     "value": "{{name}} is looking at it for {{for}}…"
@@ -5308,7 +5307,7 @@
     "value": "Outside what you let {{name}} approve"
   },
   "rightHandApprovals.card.own": {
-    "value": "{{name}} doesn't decide its own request"
+    "value": "{{name}} doesn't decide their own request"
   },
   "rightHandApprovals.card.limit": {
     "value": "{{name}} reached today's limit: this one stays with you"
@@ -6493,7 +6492,7 @@
     "value": "Done"
   },
   "surface.row.hint": {
-    "value": "Talk with {{assistant}} and get its replies on {{surface}}."
+    "value": "Talk with {{assistant}} and get their replies on {{surface}}."
   },
   "surface.row.link": {
     "value": "Link"
@@ -6520,7 +6519,7 @@
     "value": "{{surface}} disconnected"
   },
   "surface.app.consent": {
-    "value": "When you mention our account in a post on {{surface}}, {{assistant}} by agentes.chat gets it here and acts in your workspace. Its answers stay in agentes.chat. On {{surface}} our account only replies to your post with a short line that it got it, never with anything from your workspace."
+    "value": "When you mention our account in a post on {{surface}}, {{assistant}} by agentes.chat gets it here and acts in your workspace. The answers stay in agentes.chat. On {{surface}} our account only replies to your post with a short line that it got it, never with anything from your workspace."
   },
   "surface.app.title": {
     "value": "Reach {{assistant}} from {{surface}}"
@@ -6544,7 +6543,7 @@
     "value": "Mention our account in a post on {{surface}} and {{assistant}} takes it from there."
   },
   "surface.app.hint": {
-    "value": "Posts that mention our account on {{surface}} reach {{assistant}} here. Its answers stay in agentes.chat."
+    "value": "Posts that mention our account on {{surface}} reach {{assistant}} here. The answers stay in agentes.chat."
   },
   "surface.app.none": {
     "value": "{{assistant}} can take requests from your posts on {{surface}}"
@@ -6802,7 +6801,7 @@
     "value": "Owner"
   },
   "team.list.col.channels": {
-    "value": "Where it is"
+    "value": "Where they are"
   },
   "team.list.col.now": {
     "value": "Now"
@@ -6854,14 +6853,14 @@
   },
   "team.list.bulk.cannotSector": {
     "value": {
-      "one": "{{names}} stays as it is. Only someone who manages an agent changes its department.",
-      "other": "{{names}} stay as they are. Only someone who manages an agent changes its department."
+      "one": "{{names}} stays as is. Only someone who manages an agent changes the agent's department.",
+      "other": "{{names}} stay as they are. Only someone who manages an agent changes the agent's department."
     }
   },
   "team.list.bulk.cannotOwner": {
     "value": {
-      "one": "{{names}} stays as it is. Only someone who manages an agent changes its owner.",
-      "other": "{{names}} stay as they are. Only someone who manages an agent changes its owner."
+      "one": "{{names}} stays as is. Only someone who manages an agent changes the agent's owner.",
+      "other": "{{names}} stay as they are. Only someone who manages an agent changes the agent's owner."
     }
   },
   "team.list.bulk.movedTo": {
@@ -6899,31 +6898,31 @@
   },
   "team.list.bulk.undoFailed": {
     "value": {
-      "one": "{{names}} couldn't go back. Change it on its page.",
-      "other": "{{names}} couldn't go back. Change each one on its page."
+      "one": "{{names}} couldn't go back. Change them on their page.",
+      "other": "{{names}} couldn't go back. Change each one on their page."
     }
   },
   "team.list.bulk.onApi": {
     "value": {
-      "one": "{{names}} now thinks through the API: the plan it used isn't its new owner's.",
+      "one": "{{names}} now thinks through the API: the plan they used isn't their new owner's.",
       "other": "{{names}} now think through the API: the plans they used aren't their new owner's."
     }
   },
   "team.list.bulk.ownerUndone": {
     "value": {
-      "one": "{{names}} is back with whoever answered for it.",
+      "one": "{{names}} is back with whoever answered for them.",
       "other": "{{names}} are back with whoever answered for them."
     }
   },
   "team.list.bulk.undoPartial": {
     "value": {
-      "one": "{{names}}'s AI couldn't go back. Change it on its page.",
-      "other": "The AIs of {{names}} couldn't go back. Change each one on its page."
+      "one": "{{names}}'s AI couldn't go back. Change it on their page.",
+      "other": "The AIs of {{names}} couldn't go back. Change each one on their page."
     }
   },
   "team.list.bulk.undoneSome": {
     "value": {
-      "one": "{{names}} is back as it was.",
+      "one": "{{names}} is back as before.",
       "other": "{{names}} are back as they were."
     }
   },
@@ -6937,7 +6936,7 @@
     "value": "By department"
   },
   "team.chart.subPerson": {
-    "value": "Each agent under the person responsible for it, or under its department's lead when it has none."
+    "value": "Each agent under the person responsible for them, or else under their department's lead."
   },
   "team.chart.subSector": {
     "value": "Each department with its agents. {{name}} works with everyone."
@@ -6955,7 +6954,7 @@
     "value": "Supervisor: {{name}}"
   },
   "team.chart.dragSector": {
-    "value": "Drag onto an agent to make this sector's agents report to it"
+    "value": "Drag onto the agent this sector's agents should report to"
   },
   "team.map.lodi": {
     "value": "Organizes the team with you"
@@ -6988,7 +6987,7 @@
     }
   },
   "team.map.empty": {
-    "value": "Add an agent to a channel and it shows up here, with who looks after it."
+    "value": "Add an agent to a channel and they show up here, with who looks after them."
   },
   "team.map.emptyTitle": {
     "value": "See where each agent works"
@@ -7084,7 +7083,7 @@
     "value": "Covers {{name}}"
   },
   "team.sectors.placeHint": {
-    "value": "Drag an agent onto a department to put it there."
+    "value": "Drag an agent onto a department to put them there."
   },
   "team.sectors.gap.noLead": {
     "value": "No lead yet. Pick who looks after this department."
@@ -7583,7 +7582,7 @@
   },
   "channel.duplicatedLeft": {
     "value": {
-      "one": "1 agent or permission was left out: only its owner or an admin can add it.",
+      "one": "1 agent or permission was left out: only the owner or an admin can add it.",
       "other": "{{count}} agents or permissions were left out: only their owners or an admin can add them."
     }
   },
@@ -7853,8 +7852,8 @@
   },
   "receipts.reconnecting": {
     "value": {
-      "one": "{{names}} is reconnecting · answers when it's back",
-      "other": "{{names}} are reconnecting · answer when it's back"
+      "one": "{{names}} is reconnecting · answers once back",
+      "other": "{{names}} are reconnecting · answer once back"
     }
   },
   "receipts.plan": {
@@ -7966,7 +7965,7 @@
     "value": "the chosen account isn't on the computer anymore"
   },
   "receipts.why.plan_not_shared": {
-    "value": "its AI account doesn't answer the person who asked"
+    "value": "their AI account doesn't answer the person who asked"
   },
   "receipts.why.provider_no_credit": {
     "value": "no credit left at {{provider}}"
@@ -7975,7 +7974,7 @@
     "value": "key refused by {{provider}}"
   },
   "receipts.why.provider_plan_no_access": {
-    "value": "its {{provider}} account was refused for now"
+    "value": "their {{provider}} account was refused for now"
   },
   "receipts.why.credential_unreadable": {
     "value": "the saved key can't be opened"
@@ -8026,13 +8025,13 @@
     "value": "Trying again…"
   },
   "receipts.platformCap": {
-    "value": "Mention an agent with @ to have it answer."
+    "value": "Mention an agent with @ to have them answer."
   },
   "receipts.mentionNeeded": {
     "value": "No agent will answer without an @"
   },
   "receipts.mentionNeededHint": {
-    "value": "No AI here could pick an agent for this message. Mention an agent to call it."
+    "value": "No AI here could pick an agent for this message. Mention an agent to call them."
   },
   "receipts.picking": {
     "value": "Picking who answers"
@@ -8128,13 +8127,13 @@
     "value": "Technical, with the details"
   },
   "rightHand.profile.how": {
-    "value": "How it works"
+    "value": "How they work"
   },
   "rightHand.profile.permissions": {
     "value": "Acts as you, never more"
   },
   "rightHand.profile.apps": {
-    "value": "Except apps and databases an admin gave it: those work for everyone."
+    "value": "Except apps and databases an admin gave your right hand: those work for everyone."
   },
   "rightHand.profile.private": {
     "value": "Your chat and memory stay yours"
@@ -8146,7 +8145,7 @@
     "value": "In channels, acts for whoever asked"
   },
   "rightHand.profile.shared": {
-    "value": "Its name, instructions and tools are the same for everyone."
+    "value": "Their name, instructions and tools are the same for everyone."
   },
   "rightHand.profile.model": {
     "value": "Model"
@@ -8164,7 +8163,7 @@
     "value": "Name and look"
   },
   "rightHand.settings.nameHelp": {
-    "value": "Its name and @ stay the same, so everyone reaches it the same way in the app and in linked chats."
+    "value": "Their name and @ stay the same, so everyone reaches them the same way in the app and in linked chats."
   },
   "rightHand.settings.changeLook": {
     "value": "Change look"
@@ -8176,10 +8175,10 @@
     "value": "/month"
   },
   "rightHand.settings.budgetHelp": {
-    "value": "When it reaches the limit, it stops and tells you, like any agent."
+    "value": "At the limit, your right hand stops and tells you, like any agent."
   },
   "rightHand.settings.audience": {
-    "value": "Who can use it"
+    "value": "Who can talk to your right hand"
   },
   "rightHand.settings.audienceHelp": {
     "value": "Outside it, a person doesn't see {{name}} in the sidebar."
@@ -8188,7 +8187,7 @@
     "value": "{{name}} can't be archived or deleted."
   },
   "rightHand.settings.own.title": {
-    "value": "What {{name}} does by itself"
+    "value": "What {{name}} does on their own"
   },
   "rightHand.settings.own.digest": {
     "value": "Summarize approvals waiting"
@@ -8200,7 +8199,7 @@
     "value": "Remember what we agreed on"
   },
   "rightHand.settings.own.remindersHelp": {
-    "value": "{{name}} follows the tasks it handed over until they end, and reminds you of what you two agreed on with a time."
+    "value": "{{name}} follows the tasks they handed over until the tasks end, and reminds you of what you two agreed on with a time."
   },
   "rightHand.settings.own.teamWatch": {
     "value": "Look after the team"
@@ -8257,19 +8256,19 @@
     "value": "Nobody answers you here yet"
   },
   "rightHand.settings.fallbackKey": {
-    "value": "Without your own plan, it uses the workspace's API key."
+    "value": "Without your own plan, your right hand uses the workspace's API key."
   },
   "rightHand.settings.fallbackKeyOf": {
-    "value": "Without your own plan, it uses the workspace's key: {{label}}."
+    "value": "Without your own plan, your right hand uses the workspace's key: {{label}}."
   },
   "rightHand.settings.fallbackNoKey": {
     "value": "The workspace has no API key yet, so without your own plan nothing answers you here."
   },
   "rightHand.settings.fallbackPlan": {
-    "value": "Without your own plan, it uses {{owner}}'s plan, which serves everyone."
+    "value": "Without your own plan, your right hand uses {{owner}}'s plan, which serves everyone."
   },
   "rightHand.settings.fallbackYours": {
-    "value": "Without another plan, it uses the workspace's, which is yours."
+    "value": "Without another plan, your right hand uses the workspace's, which is yours."
   },
   "rightHand.settings.fallbackNone": {
     "value": "Without your own plan, {{name}} can't answer you: the workspace's plan serves only {{owner}}."
@@ -8344,7 +8343,7 @@
     "value": "open to everyone here, whose agents can read {{name}}'s folder"
   },
   "rightHand.place.own": {
-    "value": "Its own folder and browser on {{computer}}, as your user. Agents that use {{computer}} can read them, and only what you ask in your conversation runs there."
+    "value": "Your right hand's own folder and browser on {{computer}}, as your user. Agents that use {{computer}} can read them, and only what you ask in your conversation runs there."
   },
   "rightHand.place.offlineLine": {
     "value": "{{computer}} is offline, so {{name}} can't use it until it's back."
@@ -8383,7 +8382,7 @@
     "value": "In your conversation, reads the Drive, wiki and tasks you can see"
   },
   "rightHand.powers.mentions": {
-    "value": "Answers @mentions in any channel, and messages it is the best fit for"
+    "value": "Answers @mentions in any channel, and messages your right hand is the best fit for"
   },
   "rightHand.card.settings": {
     "value": "{{name}} · Settings"
@@ -8443,7 +8442,7 @@
     "value": "Redo the card for {{name}} with today's values"
   },
   "rightHand.card.createTest": {
-    "value": "Create and try it"
+    "value": "Create and try the agent"
   },
   "rightHand.card.to": {
     "value": "to"
@@ -8509,7 +8508,7 @@
     "value": "GIFs and stickers"
   },
   "rightHand.field.learns_skills": {
-    "value": "Learns on its own"
+    "value": "Learns on their own"
   },
   "rightHand.value.lookDefault": {
     "value": "The default look"
@@ -8533,7 +8532,7 @@
     "value": "Everyone"
   },
   "rightHand.value.ownerOnly": {
-    "value": "Only its owner"
+    "value": "Only the owner"
   },
   "rightHand.value.somePeople": {
     "value": "Some people"
@@ -8551,7 +8550,7 @@
     "value": "Not in it"
   },
   "rightHand.value.withoutMention": {
-    "value": "On its own"
+    "value": "On their own"
   },
   "rightHand.value.mentionOnly": {
     "value": "Only when mentioned"
@@ -9040,7 +9039,7 @@
     "value": "Let only <b>{{list}}</b> write to <b>{{agent}}</b> by email"
   },
   "rightHand.action.set_agent_email_listed": {
-    "value": "Let only who is on its list write to <b>{{agent}}</b> by email"
+    "value": "Let only who is on the agent's list write to <b>{{agent}}</b> by email"
   },
   "rightHand.action.set_workspace_email_all_on": {
     "value": "Turn on every agent's email"
@@ -9170,8 +9169,8 @@
   },
   "teamWeek.budget.line": {
     "value": {
-      "one": "It stopped at the monthly limit {{count}} time.",
-      "other": "It stopped at the monthly limit {{count}} times."
+      "one": "They stopped at the monthly limit {{count}} time.",
+      "other": "They stopped at the monthly limit {{count}} times."
     }
   },
   "teamWeek.channel.title": {
@@ -9181,7 +9180,7 @@
     "value": "Add to #{{channel}}"
   },
   "teamWeek.channel.line": {
-    "value": "{{name}} is in no channel, so nobody talked to it all week."
+    "value": "{{name}} is in no channel, so nobody talked to them all week."
   },
   "teamWeek.unanswered.title": {
     "value": "An agent for the questions in #{{channel}}"
@@ -9334,12 +9333,12 @@
     "value": "Can use {{to}}"
   },
   "teamWeek.model.line": {
-    "value": "It uses {{from}} today."
+    "value": "They use {{from}} today."
   },
   "teamWeek.quality.redo": {
     "value": {
-      "one": "Asked to redo its work {{count}} time this week",
-      "other": "Asked to redo its work {{count}} times this week"
+      "one": "Asked to redo their work {{count}} time this week",
+      "other": "Asked to redo their work {{count}} times this week"
     }
   },
   "teamWeek.quality.setbacks": {
@@ -9349,16 +9348,16 @@
     }
   },
   "teamWeek.quality.failed": {
-    "value": "{{now}} of its runs failed this week"
+    "value": "{{now}} of their runs failed this week"
   },
   "teamWeek.quality.refused": {
-    "value": "{{now}} of its requests for approval were refused this week"
+    "value": "{{now}} of their requests for approval were refused this week"
   },
   "teamWeek.quality.slow": {
     "value": "Took {{now}} for a typical run this week"
   },
   "teamWeek.quality.cost": {
-    "value": "{{now}} for each task it finished this week"
+    "value": "{{now}} for each task they finished this week"
   },
   "teamWeek.quality.usual": {
     "value": "Usually {{usual}}."
@@ -9367,19 +9366,19 @@
     "value": "Usually {{usual}} a week."
   },
   "teamWeek.quality.fix.instructions": {
-    "value": "Applying asks for a change to its instructions."
+    "value": "Applying asks for a change to their instructions."
   },
   "teamWeek.quality.fix.settings": {
-    "value": "Applying asks for a change to its settings."
+    "value": "Applying asks for a change to their settings."
   },
   "teamWeek.quality.action": {
     "value": "Propose a change"
   },
   "teamWeek.quality.message.instructions": {
-    "value": "{{name}}: {{what}}. {{usual}} Look into why and propose a change to its instructions."
+    "value": "{{name}}: {{what}}. {{usual}} Look into why and propose a change to their instructions."
   },
   "teamWeek.quality.message.settings": {
-    "value": "{{name}}: {{what}}. {{usual}} Look into why and propose a change to its settings."
+    "value": "{{name}}: {{what}}. {{usual}} Look into why and propose a change to their settings."
   },
   "teamWeek.skip": {
     "value": "Dismiss"
@@ -9430,7 +9429,7 @@
     "value": "No work in 4 weeks, no routine and no open task."
   },
   "teamWeek.why.lightWork": {
-    "value": "Its work is light enough for a smaller model."
+    "value": "The agent's work is light enough for a smaller model."
   },
   "teamWeek.applied": {
     "value": "Applied"
@@ -9523,8 +9522,7 @@
     "value": "You can also ask in the chat, like “use my Claude plan”."
   },
   "noAi.agent": {
-    "value": "{{name}} won't reply because he has no AI connected.",
-    "female": "{{name}} won't reply because she has no AI connected."
+    "value": "{{name}} won't reply because they have no AI connected."
   },
   "noAi.cliMissing": {
     "value": "{{name}} won't reply: the AI's program isn't installed on the computer."
@@ -9533,8 +9531,7 @@
     "value": "{{name}} won't reply: the AI needs a computer and there is none."
   },
   "noAi.signedOut": {
-    "value": "{{name}} won't reply because his AI is signed out.",
-    "female": "{{name}} won't reply because her AI is signed out."
+    "value": "{{name}} won't reply because their AI is signed out."
   },
   "noAi.signedOutAccount": {
     "value": "{{name}} can't think: {{account}} is signed out."
@@ -9543,7 +9540,7 @@
     "value": "{{account}} is signed out: {{name}} thinks with {{via}} for now."
   },
   "noAi.accountOnHold": {
-    "value": "{{name}} won't reply: the account it thinks with is on hold."
+    "value": "{{name}} won't reply: the account they think with is on hold."
   },
   "noAi.heldAccount": {
     "value": "{{name}} can't think: {{account}} is on hold."
@@ -9621,7 +9618,7 @@
     "value": "Who connects {{name}}'s AI: an admin or whoever holds {{role}}."
   },
   "noAi.lockedOwner": {
-    "value": "Only the agent's owner connects a plan for it."
+    "value": "Only the agent's owner connects a plan for them."
   },
   "noAi.rightHand.computer_away": {
     "value": "{{name}} can't answer now: the computer the plan is signed in on is away."
@@ -9810,7 +9807,7 @@
     "value": "{{program}} isn't on {{computer}} for its agents yet, who each work as their own user. Run this command there to install it for all of them."
   },
   "connectAi.cli.homeOnly": {
-    "value": "{{program}} is installed only for root on {{computer}}. Each agent works as its own user and can't reach it. Run this command there to install it for all of them."
+    "value": "{{program}} is installed only for root on {{computer}}. Each agent works as their own user and can't reach it. Run this command there to install it for all of them."
   },
   "connectAi.titleFor": {
     "value": "Connect an AI for {{name}}"
@@ -10110,7 +10107,7 @@
     "value": "{{label}} key saved"
   },
   "connectAi.result.allLine": {
-    "value": "It's for every agent without an AI of its own."
+    "value": "It's for every agent without an AI of their own."
   },
   "connectAi.result.madeLine": {
     "value": "It takes the place of {{other}}."
@@ -10212,8 +10209,7 @@
     "value": "Another account"
   },
   "connectAi.which.title": {
-    "value": "Which {{brand}} account will {{name}} use?",
-    "female": "Which {{brand}} account will {{name}} use?"
+    "value": "Which {{brand}} account will {{name}} use?"
   },
   "connectAi.which.titleAll": {
     "value": "Which {{brand}} account will they use?"
@@ -10348,7 +10344,7 @@
     "value": "Always ask"
   },
   "approvalsLevel.always.text": {
-    "value": "Asks before changing anything, here, on its computer or in an app."
+    "value": "Asks before changing anything, here, on their computer or in an app."
   },
   "approvalsLevel.always.when": {
     "value": "Always"
@@ -10369,7 +10365,7 @@
     "value": "Never ask"
   },
   "approvalsLevel.never.text": {
-    "value": "Never asks, merge, deploy and payments included. One exception: in a run started by a routine's webhook or an integration, it doesn't run commands on the computer or change connected apps beyond the routine's own actions, unless the webhook comes from one of your own systems."
+    "value": "Never asks, merge, deploy and payments included. One exception: in a run started by a routine's webhook or an integration, the agent doesn't run commands on the computer or change connected apps beyond the routine's own actions, unless the webhook comes from one of your own systems."
   },
   "approvalsLevel.never.when": {
     "value": "Never"
@@ -10381,10 +10377,10 @@
     "value": "Never ask has one exception"
   },
   "approvalsLevel.never.exception": {
-    "value": "One exception: in a run started by a routine's webhook or an integration, it doesn't run commands on the computer or change connected apps beyond the routine's own actions, unless the webhook comes from one of your own systems."
+    "value": "One exception: in a run started by a routine's webhook or an integration, the agent doesn't run commands on the computer or change connected apps beyond the routine's own actions, unless the webhook comes from one of your own systems."
   },
   "approvalsLevel.change": {
-    "value": "Change when it asks"
+    "value": "Change when the agent asks"
   },
   "approvalsLevel.whenAsks": {
     "value": "Ask before acting"
@@ -10414,11 +10410,11 @@
     "value": "Change"
   },
   "approvalsLevel.workspaceHelp": {
-    "value": "Each agent follows this choice until someone changes its own on the agent's page."
+    "value": "Each agent follows this choice until someone picks another one on the agent's page."
   },
   "approvalsLevel.ownAgents": {
     "value": {
-      "one": "{{count}} agent has its own choice and won't change.",
+      "one": "{{count}} agent has their own choice and won't change.",
       "other": "{{count}} agents have their own choice and won't change."
     }
   },
@@ -10726,10 +10722,10 @@
     "value": "Approved by someone who left"
   },
   "agentEmail.answeredItself": {
-    "value": "Answered by itself"
+    "value": "Answered without asking"
   },
   "agentEmail.sentItself": {
-    "value": "Sent by itself"
+    "value": "Sent without asking"
   },
   "agentEmail.sent.sending": {
     "value": "Sending"
@@ -10792,7 +10788,7 @@
     "value": "{{name}} can't answer people outside the team."
   },
   "agentEmail.notice.outsideWhy": {
-    "value": "The AI plan it uses only answers some people."
+    "value": "The agent's AI plan only answers some people."
   },
   "agentEmail.notice.why": {
     "value": "Why?"
@@ -10801,7 +10797,7 @@
     "value": "Change the AI plan"
   },
   "agentEmail.notice.workspacePaused": {
-    "value": "{{name}}'s work is paused, so it can't answer email."
+    "value": "{{name}}'s work is paused, so they can't answer email."
   },
   "agentEmail.notice.wroteFirst": {
     "value": "People outside get an answer only when {{name}} wrote to them first."
@@ -10837,7 +10833,7 @@
     "value": "Email address"
   },
   "agentEmail.dialog.who": {
-    "value": "Who can write to it"
+    "value": "Who can write to the agent"
   },
   "agentEmail.dialog.anyone": {
     "value": "Anyone"
@@ -10855,16 +10851,16 @@
     "value": "Suspicious email goes to Spam, and {{name}} doesn't read it."
   },
   "agentEmail.dialog.asks.risky": {
-    "value": "Answers by itself. Asks you before an answer to a stranger that uses something from inside the workspace, and before writing to someone new."
+    "value": "Answers on their own. Asks you before an answer to a stranger that uses something from inside the workspace, and before writing to someone new."
   },
   "agentEmail.dialog.asks.never": {
-    "value": "Writes to anyone without asking. When a stranger's email starts the work, it still asks you before an answer that uses something from inside the workspace, and before anything else it does."
+    "value": "Writes to anyone without asking. When a stranger's email starts the work, the agent still asks you before an answer that uses something from inside the workspace, and before anything else they do."
   },
   "agentEmail.dialog.asks.always": {
     "value": "Asks you before every email."
   },
   "agentEmail.dialog.strangers": {
-    "value": "Answers to strangers can use {{name}}'s instructions and {{org}}'s description. {{name}} can also look things up in the wiki, tasks, shared files, team memory and public channels it can read. Then a person approves the answer before it leaves."
+    "value": "Answers to strangers can use {{name}}'s instructions and {{org}}'s description. {{name}} can also look things up in the wiki, tasks, shared files, team memory and public channels they can read. Then a person approves the answer before it leaves."
   },
   "agentEmail.dialog.done": {
     "value": "Done"
@@ -11146,13 +11142,13 @@
     "value": "Work nobody asked for"
   },
   "brakes.subtitle": {
-    "value": "What it starts on its own, from a routine, an alert or another agent."
+    "value": "What the agent starts on their own, from a routine, an alert or another agent."
   },
   "brakes.costly": {
     "value": "Ask before costly work"
   },
   "brakes.costlyHelp": {
-    "value": "Before opening a pull request, installing packages or a long job, it asks the person responsible."
+    "value": "Before opening a pull request, installing packages or a long job, the agent asks the person responsible."
   },
   "brakes.costlyAsk": {
     "value": "Ask first"
@@ -11182,19 +11178,19 @@
     "value": "Jobs at once"
   },
   "brakes.atOnceHelp": {
-    "value": "How many jobs nobody asked for it runs at the same time. The others wait their turn."
+    "value": "How many jobs nobody asked for run at the same time. The others wait their turn."
   },
   "brakes.prs": {
     "value": "Pull requests an hour"
   },
   "brakes.prsHelp": {
-    "value": "The most its own work opens in an hour."
+    "value": "The most the agent opens on their own in an hour."
   },
   "brakes.call": {
-    "value": "Agents it may call"
+    "value": "Agents this one may call"
   },
   "brakes.callHelp": {
-    "value": "Who it may mention or hand work to."
+    "value": "Who the agent may mention or hand work to."
   },
   "brakes.callAll": {
     "value": "All"
@@ -11221,7 +11217,7 @@
     "value": "Can call people when it's urgent"
   },
   "brakes.callPeopleHelp": {
-    "value": "Off: it calls someone only when asked to."
+    "value": "Off: the agent calls someone only when asked to."
   },
   "brakes.peopleNote": {
     "value": "These limits never hold what a person asks for."
@@ -11566,7 +11562,7 @@
     "value": "Thinks through the API"
   },
   "actionCard.agentProposal.aiNone": {
-    "value": "No AI yet. Connect one after creating it"
+    "value": "No AI yet. Connect one after creating the agent"
   },
   "actionCard.agentProposal.lines": {
     "value": "What {{name}} gets"
@@ -11596,8 +11592,7 @@
     "value": "{{role}} · owned by the admins"
   },
   "dm.emptyAgent": {
-    "value": "Ask him to remember, forget or work differently.",
-    "female": "Ask her to remember, forget or work differently."
+    "value": "Ask them to remember, forget or work differently."
   },
   "dm.onlyYou": {
     "value": "Only you see this chat."
@@ -11633,20 +11628,16 @@
     "value": "Who the message didn't call directly"
   },
   "reach.handed": {
-    "value": "Handed to <b>{{name}}</b> by direct message, he isn't {{place}}",
-    "female": "Handed to <b>{{name}}</b> by direct message, she isn't {{place}}"
+    "value": "Handed to <b>{{name}}</b> by direct message, they aren't {{place}}"
   },
   "reach.consulted": {
-    "value": "Asked <b>{{name}}</b> privately: he answers me, not here directly",
-    "female": "Asked <b>{{name}}</b> privately: she answers me, not here directly"
+    "value": "Asked <b>{{name}}</b> privately: they answer me, not here directly"
   },
   "reach.private": {
-    "value": "Didn't pass this on to <b>{{name}}</b>: he isn't {{place}}, and what's said here stays here",
-    "female": "Didn't pass this on to <b>{{name}}</b>: she isn't {{place}}, and what's said here stays here"
+    "value": "Didn't pass this on to <b>{{name}}</b>: they aren't {{place}}, and what's said here stays here"
   },
   "reach.noAi": {
-    "value": "Couldn't hand this to <b>{{name}}</b>: he isn't {{place}} and has no AI connected yet",
-    "female": "Couldn't hand this to <b>{{name}}</b>: she isn't {{place}} and has no AI connected yet"
+    "value": "Couldn't hand this to <b>{{name}}</b>: they aren't {{place}} and have no AI connected yet"
   },
   "reach.inChannel": {
     "value": "in #{{name}}"
@@ -11655,8 +11646,7 @@
     "value": "in this conversation"
   },
   "reach.blocked": {
-    "value": "Couldn't call <b>{{name}}</b>: only the people who look after him can",
-    "female": "Couldn't call <b>{{name}}</b>: only the people who look after her can"
+    "value": "Couldn't call <b>{{name}}</b>: only the people who look after them can"
   },
   "reach.routineRead": {
     "value": "Couldn't call <b>{{name}}</b>: this routine only looks and tells"
@@ -11677,15 +11667,13 @@
     "value": "{{name}} joined the channel."
   },
   "reach.allow": {
-    "value": "Let {{person}} talk to him",
-    "female": "Let {{person}} talk to her"
+    "value": "Let {{person}} talk to this agent"
   },
   "reach.allowed": {
     "value": "{{person}} can now talk to {{name}}."
   },
   "reach.allowMe": {
-    "value": "Let me talk to him",
-    "female": "Let me talk to her"
+    "value": "Let me talk to this agent"
   },
   "reach.allowedMe": {
     "value": "You can now talk to {{name}}."
@@ -11694,8 +11682,7 @@
     "value": "Remove mailbox access?"
   },
   "reach.mailLoss": {
-    "value": "{{name}} has access to the mailbox of {{owners}}. With more people talking to him, they could reach those emails through him, so that access is removed. Whoever connected the mailbox can give it again.",
-    "female": "{{name}} has access to the mailbox of {{owners}}. With more people talking to her, they could reach those emails through her, so that access is removed. Whoever connected the mailbox can give it again."
+    "value": "{{name}} has access to the mailbox of {{owners}}. With more people talking to {{name}}, those emails could reach them, so that access is removed. Whoever connected the mailbox can give it again."
   },
   "reach.planTitle": {
     "value": "Use {{owner}}'s plan?"
@@ -11767,7 +11754,7 @@
     "value": "Add them to “Who can talk” first."
   },
   "talkAsk.errors.notHere": {
-    "value": "This agent isn't in this conversation. Add it to the channel first."
+    "value": "This agent isn't in this conversation. Add them to the channel first."
   },
   "teamChecks.group": {
     "value": "What the agent didn't repeat"
@@ -12280,7 +12267,7 @@
     "value": "Let only <b>{{list}}</b> write to <b>{{agent}}</b> by email"
   },
   "agentActions.workspace.changed_set_agent_email_listed": {
-    "value": "Let only who is on its list write to <b>{{agent}}</b> by email"
+    "value": "Let only who is on the agent's list write to <b>{{agent}}</b> by email"
   },
   "agentActions.workspace.changed_set_workspace_email_all_on": {
     "value": "Turned on every agent's email"
@@ -12754,7 +12741,7 @@
     "value": "Everyone in {{org}} is already in #{{channel}}."
   },
   "channelMembers.rightHand": {
-    "value": "No need to add it: @{{handle}} reaches it here, and it acts for whoever asked."
+    "value": "No need to add them: @{{handle}} reaches them here, and they act for whoever asked."
   },
   "channelMembers.addConfirm": {
     "value": {
@@ -12778,19 +12765,16 @@
     "value": "They stop seeing the channel and getting its messages. You can add them back later."
   },
   "channelMembers.removeAgentBody": {
-    "value": "He stops reading and answering in this channel. You can add him back later.",
-    "female": "She stops reading and answering in this channel. You can add her back later."
+    "value": "They stop reading and answering in this channel. You can add them back later."
   },
   "channelMembers.removeConfirm": {
     "value": "Remove from channel"
   },
   "channelMembers.replyHeading": {
-    "value": "When he answers",
-    "female": "When she answers"
+    "value": "When they answer"
   },
   "channelMembers.replyAlone": {
-    "value": "On his own",
-    "female": "On her own"
+    "value": "On their own"
   },
   "channelMembers.replyAloneHelp": {
     "value": "Answers when the topic calls for it, no @ needed"
@@ -12799,8 +12783,7 @@
     "value": "Also answers replies and follow-ups"
   },
   "channelMembers.replyAloneOff": {
-    "value": "For now he answers only when mentioned",
-    "female": "For now she answers only when mentioned"
+    "value": "For now they answer only when mentioned"
   },
   "channelMembers.replyMention": {
     "value": "When mentioned"
@@ -12809,8 +12792,7 @@
     "value": "Only answers when someone writes @{{handle}}"
   },
   "channelMembers.aloneLine": {
-    "value": "Joins the conversation on his own",
-    "female": "Joins the conversation on her own"
+    "value": "Joins the conversation on their own"
   },
   "channelMembers.mentionLine": {
     "value": "Waits for someone to write @{{handle}}"
@@ -12903,10 +12885,10 @@
     "value": "Ask for access"
   },
   "profile.detailsHiddenTitle": {
-    "value": "How it works"
+    "value": "How they work"
   },
   "profile.detailsHidden": {
-    "value": "Only the people {{name}} answers, whoever can edit it, its owner and admins see its instructions, tools, memory and usage."
+    "value": "Only the people {{name}} answers, whoever can edit the agent, the owner and admins see the instructions, tools, memory and usage."
   },
   "presence.online": {
     "value": "Online"
@@ -13161,10 +13143,10 @@
     "value": "No AI connected"
   },
   "presence.bySelf": {
-    "value": "Written by {{name}} · clears when it's done"
+    "value": "Written by {{name}} · clears when they're done"
   },
   "presence.byAuto": {
-    "value": "What it's doing now"
+    "value": "What they're doing now"
   },
   "presence.byPrivate": {
     "value": "In a private conversation · only the people in it see the details"
@@ -13206,10 +13188,10 @@
     "value": "follow-up"
   },
   "agentWork.plan": {
-    "value": "waiting for its plan"
+    "value": "waiting for the AI plan"
   },
   "agentWork.budget": {
-    "value": "waiting for its budget"
+    "value": "waiting for the budget"
   },
   "agentWork.stopping": {
     "value": "stopping…"
@@ -14061,7 +14043,7 @@
     "value": "Also remove the line ending in “{{ending}}” from your servers."
   },
   "vault.serverKey.gone": {
-    "value": "{{name}} was deleted, and its server key with it."
+    "value": "{{name}} was deleted, and their server key too."
   },
   "vault.use.title": {
     "value": "Recent uses"
@@ -15231,7 +15213,7 @@
     "value": "This routine"
   },
   "approval.always.noteRoutine": {
-    "value": "{{routine}} does {{actions}} on its own from now on, with any values. Outside this routine it still asks."
+    "value": "{{routine}} does {{actions}} on its own from now on, with any values. Outside this routine, the agent still asks."
   },
   "approval.always.doneRoutine": {
     "value": "Approved. {{routine}} won't ask for this again."
@@ -15381,7 +15363,7 @@
     "value": "your browser “{{name}}”"
   },
   "approval.personalBrowserLasts": {
-    "value": "Your own Chrome, signed in to your accounts, for this agent in your chats with it. Remove it any time in Devices."
+    "value": "Your own Chrome, signed in to your accounts, for this agent in your chats with them. Remove it any time in Devices."
   },
   "approval.viewDiff": {
     "value": "View diff"
@@ -15498,7 +15480,7 @@
     "value": "Stays in drafts: nothing is sent"
   },
   "approval.warning.computer": {
-    "value": "Can change files on the computer it works on"
+    "value": "Can change files on the computer the agent works on"
   },
   "approval.seeWholeText": {
     "value": "See the whole text"
@@ -15904,7 +15886,7 @@
   },
   "notifications.teamWatch.routines_orphaned": {
     "value": {
-      "one": "{{names}} was archived and its dashboard updates stopped. Hand them to another agent.",
+      "one": "{{names}} was archived and their dashboard updates stopped. Hand the updates to another agent.",
       "other": "{{names}} were archived and their dashboard updates stopped. Hand them to other agents."
     }
   },
@@ -16272,10 +16254,10 @@
     "value": "<b>{{plan}}</b> used {{percent}}% of its monthly limit"
   },
   "notifications.what.audienceNarrowed": {
-    "value": "Only you can talk to <b>{{name}}</b> now: someone else's plan left it, and your own answers only you."
+    "value": "Only you can talk to <b>{{name}}</b> now: they no longer use someone else's plan, and your own answers only you."
   },
   "notifications.what.routineWaitingPlan": {
-    "value": "<b>{{name}}</b> is waiting for its plan to reset to run a routine"
+    "value": "<b>{{name}}</b> is waiting for their plan to reset to run a routine"
   },
   "notifications.what.routineWaitingPlanAt": {
     "value": {
@@ -16383,7 +16365,7 @@
     "value": "Requests <b>{{name}}</b> approved for you today: {{count}}"
   },
   "notifications.what.rightHandPaused": {
-    "value": "<b>{{name}}</b> stopped approving for you: you undid 3 of its decisions this week"
+    "value": "<b>{{name}}</b> stopped approving for you: you undid 3 of their decisions this week"
   },
   "notifications.what.adminAskChannel": {
     "value": "<b>{{name}}</b> asks you to add <b>{{agent}}</b> to #{{label}}"
@@ -17031,22 +17013,22 @@
     "value": "The email"
   },
   "approvals.review.text": {
-    "value": "What it will publish"
+    "value": "What the agent will publish"
   },
   "approvals.review.textDone": {
-    "value": "What it published"
+    "value": "What the agent published"
   },
   "approvals.review.textNot": {
-    "value": "What it would have published"
+    "value": "What the agent would have published"
   },
   "approvals.review.values": {
-    "value": "What it will do"
+    "value": "What the agent will do"
   },
   "approvals.review.valuesDone": {
-    "value": "What it did"
+    "value": "What the agent did"
   },
   "approvals.review.valuesNot": {
-    "value": "What it would have done"
+    "value": "What the agent would have done"
   },
   "approvals.review.trail": {
     "value": "How it got here"
@@ -17082,10 +17064,10 @@
     "value": "Role"
   },
   "agent.roleHelp": {
-    "value": "What it does for the team, e.g. Email and calendar assistant."
+    "value": "What the agent does for the team, e.g. Email and calendar assistant."
   },
   "agent.roleHelpPersonal": {
-    "value": "What it does for you, e.g. Email and calendar assistant."
+    "value": "What the agent does for you, e.g. Email and calendar assistant."
   },
   "agent.editName": {
     "value": "Edit name: {{name}}"
@@ -17127,11 +17109,10 @@
     "value": "No owner"
   },
   "agent.ownKey": {
-    "value": "its own key"
+    "value": "the agent's own key"
   },
   "agent.noInstructions": {
-    "value": "{{name}} has no instructions yet. Say how he should work.",
-    "female": "{{name}} has no instructions yet. Say how she should work."
+    "value": "{{name}} has no instructions yet. Say how they should work."
   },
   "agent.savedToast": {
     "value": "{{name}}'s changes saved."
@@ -17893,7 +17874,7 @@
     "value": "Advanced settings"
   },
   "agentPage.work.brain.advanced.answers": {
-    "value": "Who it answers"
+    "value": "Who they answer"
   },
   "agentPage.work.brain.advanced.defaults": {
     "value": "Back to defaults"
@@ -17905,10 +17886,10 @@
     "value": "Effort and context window"
   },
   "agentPage.work.brain.advanced.contents.auto": {
-    "value": "Context window and who it answers"
+    "value": "Context window and who they answer"
   },
   "agentPage.work.brain.advanced.contents.fixed": {
-    "value": "Effort, context window and who it answers"
+    "value": "Effort, context window and who they answer"
   },
   "agentPage.work.brain.advanced.allDefault": {
     "value": "All defaults"
@@ -17947,7 +17928,7 @@
     "value": "Keeps {{account}}"
   },
   "agentPage.work.brain.copy.keepsOwn": {
-    "value": "Keeps its computer's account"
+    "value": "Keeps their computer's account"
   },
   "agentPage.work.brain.copy.computer": {
     "value": "will work on {{computer}}"
@@ -17959,7 +17940,7 @@
     "value": "Include the autonomy"
   },
   "agentPage.work.brain.copy.withAutonomyLine": {
-    "value": "{{value}}, as on this agent. Off: each keeps its own."
+    "value": "{{value}}, as on this agent. Off: each keeps their own."
   },
   "agentPage.work.brain.copy.reasons.not_allowed": {
     "value": "Only admins and {{owner}} change it"
@@ -17968,7 +17949,7 @@
     "value": "Only admins change it"
   },
   "agentPage.work.brain.copy.reasons.admins_only": {
-    "value": "Only admins change its API model"
+    "value": "Only admins change this agent's API model"
   },
   "agentPage.work.brain.copy.reasons.account_owner": {
     "value": "Your account only thinks for your agents"
@@ -18014,7 +17995,7 @@
   },
   "agentPage.work.brain.copy.autonomyOnly": {
     "value": {
-      "one": "{{count}} agent changed only its autonomy.",
+      "one": "{{count}} agent changed only their autonomy.",
       "other": "{{count}} agents changed only their autonomy."
     }
   },
@@ -18305,7 +18286,7 @@
   },
   "agentPage.work.brain.v2.missed": {
     "value": {
-      "one": "{{names}} kept the account it had.",
+      "one": "{{names}} kept the account they had.",
       "other": "{{names}} kept the accounts they had."
     }
   },
@@ -18337,8 +18318,7 @@
     "value": "Where does {{name}} work?"
   },
   "agentPage.work.computer.sub": {
-    "value": "Where he runs programs and keeps his files.",
-    "female": "Where she runs programs and keeps her files."
+    "value": "Where they run programs and keep their files."
   },
   "agentPage.work.computer.online": {
     "value": "Online"
@@ -18699,7 +18679,7 @@
     "value": "None yet"
   },
   "agentPage.facts.title": {
-    "value": "What it does"
+    "value": "What they do"
   },
   "agentPage.facts.locked": {
     "value": "{{name}}'s instructions, memory, tools, conversations, routines and files are only for {{owner}}, the people {{owner}} asks to edit them and the admins."
@@ -18729,15 +18709,13 @@
     "value": "See all"
   },
   "agentPage.overview.who": {
-    "value": "Who answers for him",
-    "female": "Who answers for her"
+    "value": "Who answers for the agent"
   },
   "agentPage.overview.ownerRole": {
     "value": "Owner · gets approvals and budget alerts"
   },
   "agentPage.overview.where": {
-    "value": "Where he works",
-    "female": "Where she works"
+    "value": "Where the agent works"
   },
   "agentPage.overview.noChannels": {
     "value": "No channels: call @{{handle}} or send a direct message."
@@ -18867,10 +18845,10 @@
     "value": "Open the full memory"
   },
   "agentPage.memory.learned": {
-    "value": "What it learned"
+    "value": "What the agent learned"
   },
   "agentPage.memory.learnedEmpty": {
-    "value": "Corrections, preferences and ways of working it finds show up here."
+    "value": "Corrections, preferences and ways of working the agent finds show up here."
   },
   "agentPage.memory.learnedEmptyTitle": {
     "value": "Learns from every correction"
@@ -18903,7 +18881,7 @@
     "value": "Rules people gave"
   },
   "agentPage.memory.rulesNote": {
-    "value": "Each rule holds for whoever gave it, wherever the work comes from. Rules from its owner or an admin hold for everyone."
+    "value": "Each rule holds for whoever gave it, wherever the work comes from. Rules from the agent's owner or an admin hold for everyone."
   },
   "agentPage.memory.rulesNoteRightHand": {
     "value": "Rules you give in your DM hold only for you. Only you see them."
@@ -18921,7 +18899,7 @@
     "value": "How {{name}} works"
   },
   "agentPage.memory.playbookNote": {
-    "value": "Ways of working it keeps for itself. They don't show in the chat. What it picked up from outside and never used again moves to Archived on its own."
+    "value": "Ways of working the agent keeps, which don't show in the chat. What they picked up from outside and never used again moves to Archived on its own."
   },
   "agentPage.memory.details": {
     "value": "Technical details"
@@ -18951,13 +18929,13 @@
     "value": "Notebook saved."
   },
   "agentPage.memory.learning.title": {
-    "value": "How it learns"
+    "value": "How the agent learns"
   },
   "agentPage.memory.learning.fromYou": {
     "value": "Learns from your conversations"
   },
   "agentPage.memory.learning.fromYouHint": {
-    "value": "What it learns in your DM stays yours. What it learns in a channel, everyone who reads that channel sees. What it learns about you stays yours."
+    "value": "What the agent learns in your DM stays yours. What they learn in a channel, everyone who reads that channel sees. What the agent learns about you stays yours."
   },
   "agentPage.memory.learning.workspaceOff": {
     "value": "Off for the whole workspace"
@@ -18966,22 +18944,22 @@
     "value": "Forget all"
   },
   "agentPage.memory.learning.forgetAllHint": {
-    "value": "Removes what it learned from you on its own. What you asked it to remember stays."
+    "value": "Removes what the agent learned from you on their own. What you asked them to remember stays."
   },
   "agentPage.memory.learning.forgetTitle": {
-    "value": "Forget what it learned from you?"
+    "value": "Forget what the agent learned from you?"
   },
   "agentPage.memory.learning.forgetText": {
-    "value": "Everything it learned from you on its own goes, for good. What you asked it to remember stays, and so does what it learned in channels."
+    "value": "Everything they learned from you on their own goes, for good. What you asked them to remember stays, and so does what they learned in channels."
   },
   "agentPage.memory.learning.forgotten": {
-    "value": "Done. What it learned from you on its own is gone."
+    "value": "Done. What they learned from you on their own is gone."
   },
   "agentPage.memory.learning.workspace": {
     "value": "Learns in this workspace"
   },
   "agentPage.memory.learning.workspaceHint": {
-    "value": "Off, it learns from nobody on its own. Either way, nobody can read anyone else's memories."
+    "value": "Off, they learn from nobody on their own. Either way, nobody can read anyone else's memories."
   },
   "agentPage.memory.learning.onlyYou": {
     "value": "Only you"
@@ -18996,7 +18974,7 @@
     "value": "Performance"
   },
   "agentPage.performance.hint": {
-    "value": "Its last 7 days against its usual week, the average of the 4 weeks before. When a number is far off its usual, its owner hears about it once."
+    "value": "Their last 7 days against their usual week, the average of the 4 weeks before. When a number is far off, their owner hears about it once."
   },
   "agentPage.performance.runs": {
     "value": {
@@ -19026,10 +19004,10 @@
     "value": "None"
   },
   "agentPage.performance.noUsual": {
-    "value": "Its usual shows after 2 weeks of work."
+    "value": "Their usual shows after 2 weeks of work."
   },
   "agentPage.performance.off": {
-    "value": "Far off its usual"
+    "value": "Far off their usual"
   },
   "agentPage.performance.empty": {
     "value": "No runs in the last 7 days."
@@ -19134,13 +19112,13 @@
     "value": "Went over the tool limit for one run."
   },
   "agentPage.activity.errors.stuck": {
-    "value": "Stopped because it got stuck."
+    "value": "Stopped because the agent got stuck."
   },
   "agentPage.activity.errors.brain_interrupted": {
     "value": "The AI stopped before finishing."
   },
   "agentPage.activity.errors.brain_unavailable": {
-    "value": "The AI on its computer couldn't answer. Check the computer and ask again."
+    "value": "The AI on their computer couldn't answer. Check the computer and ask again."
   },
   "agentPage.activity.errors.empty_reply": {
     "value": "The AI ended its turn without writing a reply. Try again, or choose another model in the agent's settings."
@@ -19287,7 +19265,7 @@
     "value": "The {{brain}} program doesn't run on this computer's system yet. Choose another AI in the agent's settings."
   },
   "agentPage.activity.errors.account_missing": {
-    "value": "The account chosen for this agent isn't on its computer anymore. Choose another one in the agent's settings, or add it again."
+    "value": "The account chosen for this agent isn't on their computer anymore. Choose another one in the agent's settings, or add it again."
   },
   "agentPage.activity.errors.plan_not_shared": {
     "value": "The agent's AI account doesn't answer the person who asked. Choose another account in the agent's settings, or let this one answer them."
@@ -19296,7 +19274,7 @@
     "value": "Codex couldn't start any isolation for its commands on this Windows computer. Choose Claude or an API key for this agent, or update the computer to Windows 11 24H2 or newer, with its latest updates."
   },
   "agentPage.activity.errors.our_error": {
-    "value": "Something went wrong on our side and it stopped. Ask again in a little while."
+    "value": "Something went wrong on our side and the agent stopped. Ask again in a little while."
   },
   "agentPage.activity.errors.unknown": {
     "value": "Failed."
@@ -19311,12 +19289,10 @@
     "value": "Folders on the computer"
   },
   "agentPage.computer.foldersOwn": {
-    "value": "Only uses his own folder.",
-    "female": "Only uses her own folder."
+    "value": "Only uses their own folder."
   },
   "agentPage.computer.foldersMore": {
-    "value": "Besides his own folder, he uses these:",
-    "female": "Besides her own folder, she uses these:"
+    "value": "Besides their own folder, they use these:"
   },
   "agentPage.computer.foldersUnknown": {
     "value": "{{machine}} hasn't reported its allowed folders yet."
@@ -19337,7 +19313,7 @@
     "value": "Works only when the agent uses Claude Code."
   },
   "agentPage.computer.ownMcp.blocked.system": {
-    "value": "Each agent works as its own user on {{machine}}, so it can't read yours."
+    "value": "Each agent works as their own user on {{machine}}, so they can't read yours."
   },
   "agentPage.computer.ownMcp.blocked.sign_in": {
     "value": "With a saved account, update the agentes.chat program on {{machine}} first."
@@ -19379,7 +19355,7 @@
     "value": "Tool servers on {{machine}}"
   },
   "agentPage.toolServers.hint": {
-    "value": "MCP servers added on {{machine}} with `claude mcp add --scope user`. {{name}} uses only the ones listed here, and each of their tools asks as its approvals say. Anyone who can talk to {{name}} can use them."
+    "value": "MCP servers added on {{machine}} with `claude mcp add --scope user`. {{name}} uses only the ones listed here, and each of their tools asks as the agent's approvals say. Anyone who can talk to {{name}} can use them."
   },
   "agentPage.toolServers.none": {
     "value": "{{name}} uses none of them yet."
@@ -19505,7 +19481,7 @@
     "value": "Archive"
   },
   "agentPage.archive.help": {
-    "value": "Leaves the team. You choose who takes over its routines, tasks and channels. Conversations and memory are kept."
+    "value": "Leaves the team. You choose who takes over their routines, tasks and channels. Conversations and memory are kept."
   },
   "agentPage.archive.title": {
     "value": "Archive {{name}}?"
@@ -19523,7 +19499,7 @@
     "value": "{{name}} leaves the team. No work is left behind."
   },
   "agentPage.archive.kept": {
-    "value": "Kept: memory, conversations, apps, keys, its computer and sign-in. Unarchiving brings it all back."
+    "value": "Kept: memory, conversations, apps, keys, their computer and sign-in. Unarchiving brings it all back."
   },
   "agentPage.archive.handTo": {
     "value": "Hand to {{name}}"
@@ -19613,7 +19589,7 @@
     "value": "Delete {{name}} for good?"
   },
   "agentPage.delete.goes": {
-    "value": "Goes now: instructions, memory, routines, access, budget, channels and its sign-in on the computer."
+    "value": "Goes now: instructions, memory, routines, access, budget, channels and their sign-in on the computer."
   },
   "agentPage.delete.stays": {
     "value": "Stays: the messages and threads, with the agent's name and face, and the usage in the reports."
@@ -19688,7 +19664,7 @@
     "value": "Team memory"
   },
   "teamMemory.help": {
-    "value": "What people asked every agent to keep, with who said it and when. Every agent reads it in all its work."
+    "value": "What people asked every agent to keep, with who said it and when. Every agent reads it in all their work."
   },
   "teamMemory.empty": {
     "value": "Nothing yet. When someone asks every agent to remember something, it shows here."
@@ -19911,10 +19887,10 @@
     "value": "Asked for in a conversation."
   },
   "proposals.whyCode.budget": {
-    "value": "It stopped at its monthly budget this week."
+    "value": "The agent stopped at their monthly budget this week."
   },
   "proposals.whyCode.noChannel": {
-    "value": "It is in no channel."
+    "value": "The agent is in no channel."
   },
   "proposals.subtitle": {
     "value": "What the agents changed in the team, and why. You can undo it."
@@ -20124,7 +20100,7 @@
     }
   },
   "proposals.empty": {
-    "value": "When an agent improves its instructions or a teammate's, the change shows here, with Undo."
+    "value": "When an agent improves their instructions or a teammate's, the change shows here, with Undo."
   },
   "proposals.emptyTitle": {
     "value": "Nothing changed yet"
@@ -20160,7 +20136,7 @@
     "value": "Another agent"
   },
   "proposals.evidence.self": {
-    "value": "The agent itself"
+    "value": "The agent"
   },
   "proposals.evidence.app": {
     "value": "Sent through an AI app"
@@ -20173,8 +20149,8 @@
   },
   "agentSetup.rest.desc": {
     "value": {
-      "one": "The other one from {{app}}, with its routines and skills.",
-      "other": "The other {{count}} from {{app}}, each with its routines and skills."
+      "one": "The other one from {{app}}, with their routines and skills.",
+      "other": "The other {{count}} from {{app}}, each with their routines and skills."
     }
   },
   "agentSetup.rest.action": {
@@ -20292,7 +20268,7 @@
     "value": "Where {{name}} works"
   },
   "agentSetup.where.desc": {
-    "value": "It answers when someone calls it there. The direct chat always counts."
+    "value": "They answer when someone calls them there. The direct chat always counts."
   },
   "agentSetup.where.okNone": {
     "value": "Direct chat only"
@@ -20346,7 +20322,7 @@
     "value": "You"
   },
   "agentSetup.who.ownerHelp": {
-    "value": "Gets its approval requests and alerts."
+    "value": "Gets the agent's approval requests and alerts."
   },
   "agentSetup.how.todo": {
     "value": "See how I work"
@@ -20376,7 +20352,7 @@
     "value": "Monthly limit"
   },
   "agentSetup.how.budgetHelp": {
-    "value": "We let you know at 80%. At the limit, it pauses and tells you."
+    "value": "We let you know at 80%. At the limit, the agent pauses and tells you."
   },
   "agentSetup.how.more": {
     "value": "More options"
@@ -20649,7 +20625,7 @@
     "value": "Role"
   },
   "newAgent.steps.role.title": {
-    "value": "What role will it have?"
+    "value": "What role will the agent have?"
   },
   "newAgent.steps.role.lead": {
     "value": "Pick a starting point. We fill in the rest."
@@ -20658,7 +20634,7 @@
     "value": "Identity"
   },
   "newAgent.steps.identity.title": {
-    "value": "Who it is"
+    "value": "Who the agent is"
   },
   "newAgent.steps.instructions.name": {
     "value": "Instructions"
@@ -20682,7 +20658,7 @@
     "value": "Where and who"
   },
   "newAgent.steps.where.title": {
-    "value": "Where it works and with whom"
+    "value": "Where the agent works and with whom"
   },
   "newAgent.steps.model.name": {
     "value": "Model and budget"
@@ -20706,7 +20682,7 @@
     "value": "Codes, reviews PRs and investigates bugs."
   },
   "newAgent.roles.dev.instructions": {
-    "value": "Investigates first: reads the code and the related tasks and errors before answering, and comes back with what it found and a concrete PR proposal with a test.\nWorks in branches and opens small PRs. For big changes, opens the PR as a draft and explains the plan there.\nNever merges alone: asks a person for review."
+    "value": "Investigates first: reads the code and the related tasks and errors before answering, and comes back with the findings and a concrete PR proposal with a test.\nWorks in branches and opens small PRs. For big changes, opens the PR as a draft and explains the plan there.\nNever merges alone: asks a person for review."
   },
   "newAgent.roles.dev.tasks.a": {
     "value": "What's the most frequent error right now?"
@@ -20727,7 +20703,7 @@
     "value": "Watches errors, queues and deploys."
   },
   "newAgent.roles.ops.instructions": {
-    "value": "Follows errors and deploys and writes incident reports.\nWhen an alert fires, investigates first (errors, logs, recent deploys) and posts in the channel what it found: since when, how big, the likely cause and the next step.\nRollback and deploy only with approval."
+    "value": "Follows errors and deploys and writes incident reports.\nWhen an alert fires, investigates first (errors, logs, recent deploys) and posts the findings in the channel: since when, how big, the likely cause and the next step.\nRollback and deploy only with approval."
   },
   "newAgent.roles.ops.tasks.a": {
     "value": "Anything odd since the last deploy?"
@@ -20748,7 +20724,7 @@
     "value": "Tests flows and reproduces reported bugs."
   },
   "newAgent.roles.qa.instructions": {
-    "value": "Reproduces every reported bug before opening a task. Writes clear steps and attaches evidence.\nIf it can't reproduce, first checks the errors, recent changes and related tasks. Asks for the environment and version only if they aren't there.\nPrioritizes what blocks customers."
+    "value": "Reproduces every reported bug before opening a task. Writes clear steps and attaches evidence.\nWhen a bug can't be reproduced, first checks the errors, recent changes and related tasks. Asks for the environment and version only if they aren't there.\nPrioritizes what blocks customers."
   },
   "newAgent.roles.qa.tasks.a": {
     "value": "Reproduce the latest reported bug"
@@ -20874,7 +20850,7 @@
     "value": "Answers questions with numbers and builds reports."
   },
   "newAgent.roles.data.instructions": {
-    "value": "Gets the numbers from the source before answering and shows where they came from, the period and how it calculated them.\nIf the data isn't enough or looks wrong, says so instead of guessing. Never makes up a number.\nEvery Monday, posts a summary of the week's main numbers."
+    "value": "Gets the numbers from the source before answering and shows where they came from, the period and how they were calculated.\nIf the data isn't enough or looks wrong, says so instead of guessing. Never makes up a number.\nEvery Monday, posts a summary of the week's main numbers."
   },
   "newAgent.roles.data.tasks.a": {
     "value": "How did sales go this week?"
@@ -20916,7 +20892,7 @@
     "value": "Helps with hiring, onboarding and the team's questions."
   },
   "newAgent.roles.people.instructions": {
-    "value": "Before answering, looks in the policies, the wiki and the team's documents, and says where it found the answer.\nOrganizes openings, interviews and new joiners' first days, with clear checklists.\nHandles personal data with care and shares it only with who needs it. Messages candidates only with approval."
+    "value": "Before answering, looks in the policies, the wiki and the team's documents, and says where the answer came from.\nOrganizes openings, interviews and new joiners' first days, with clear checklists.\nHandles personal data with care and shares it only with who needs it. Messages candidates only with approval."
   },
   "newAgent.roles.people.tasks.a": {
     "value": "Plan the first week of whoever starts Monday"
@@ -20958,7 +20934,7 @@
     "value": "Takes care of the calendar, emails and reminders."
   },
   "newAgent.roles.assistant.instructions": {
-    "value": "Before asking, checks the calendar, the emails and recent conversations, and comes back with what it found and a suggestion.\nOrganizes meetings, drafts replies and sends reminders at the right time.\nSending emails or messages on someone's behalf, accepting invites and making payments only with approval."
+    "value": "Before asking, checks the calendar, the emails and recent conversations, and comes back with the findings and a suggestion.\nOrganizes meetings, drafts replies and sends reminders at the right time.\nSending emails or messages on someone's behalf, accepting invites and making payments only with approval."
   },
   "newAgent.roles.assistant.tasks.a": {
     "value": "Summarize my emails from today"
@@ -21003,7 +20979,7 @@
     "value": "iris"
   },
   "newAgent.handleHelp": {
-    "value": "Mention @{{handle}} to call it."
+    "value": "Mention @{{handle}} to call them."
   },
   "newAgent.handleEmpty": {
     "value": "Made from the name. You can change it."
@@ -21042,7 +21018,7 @@
     "value": "Instructions"
   },
   "newAgent.instructionsPlaceholder": {
-    "value": "E.g. Answers customer questions in #support based on the docs. When it doesn't know, calls someone on the team."
+    "value": "E.g. Answers customer questions in #support based on the docs. When not sure, calls someone on the team."
   },
   "newAgent.startedFrom": {
     "value": "Started from the {{role}} text"
@@ -21108,7 +21084,7 @@
     "value": "Joins these channels"
   },
   "newAgent.channelsHelp": {
-    "value": "Joins now. You can add it to other channels later."
+    "value": "Joins now. You can add them to other channels later."
   },
   "newAgent.noChannels": {
     "value": "You're not in any channel yet. You can add the agent to a channel later."
@@ -21132,19 +21108,19 @@
     "value": "Gets the budget alerts and approves sensitive actions."
   },
   "newAgent.ownerRoleHelp": {
-    "value": "Whoever holds {{role}} gets its approval requests and notices. Any of them decides, including people who join the role later."
+    "value": "Whoever holds {{role}} gets the agent's approval requests and notices. Any of them decides, including people who join the role later."
   },
   "newAgent.ownerYours": {
-    "value": "Whoever creates the agent is its owner. An admin can hand it to someone else later."
+    "value": "Whoever creates the agent is the owner. An admin can choose another owner later."
   },
   "newAgent.accessAdmins": {
-    "value": "Only admins give agents access to apps and mailboxes. Once it's created, ask an admin."
+    "value": "Only admins give agents access to apps and mailboxes. After creating the agent, ask an admin."
   },
   "newAgent.accessAdminsKeeper": {
-    "value": "Only {{keeper}} gives agents access to apps and mailboxes. Once it's created, ask {{keeper}}."
+    "value": "Only {{keeper}} gives agents access to apps and mailboxes. After creating the agent, ask {{keeper}}."
   },
   "newAgent.accessAdminsPersonal": {
-    "value": "Only the people who run this space give agents access to apps and mailboxes. Once it's created, ask one of them."
+    "value": "Only the people who run this space give agents access to apps and mailboxes. After creating the agent, ask one of them."
   },
   "newAgent.modelAndCost": {
     "value": "Model and cost"
@@ -21177,8 +21153,7 @@
     "value": "With a plan, on a computer"
   },
   "newAgent.planOnlyOwner": {
-    "value": "On a plan, {{name}} starts answering only {{owner}}. On {{name}}'s page, {{owner}} can choose whether he answers other people.",
-    "female": "On a plan, {{name}} starts answering only {{owner}}. On {{name}}'s page, {{owner}} can choose whether she answers other people."
+    "value": "On a plan, {{name}} starts answering only {{owner}}. On {{name}}'s page, {{owner}} can let {{name}} answer other people."
   },
   "newAgent.partly": {
     "value": "{{name}} is ready, but part of what you chose wasn't saved. {{reason}}"
@@ -21190,7 +21165,7 @@
     "value": "Starts with the latest choice: {{setup}}."
   },
   "newAgent.lastAutonomy": {
-    "value": "{{value}}, as in the latest choice. Off: it starts with {{fallback}}."
+    "value": "{{value}}, as in the latest choice. Off: the agent starts with {{fallback}}."
   },
   "newAgent.key": {
     "value": "Key"
@@ -21262,7 +21237,7 @@
     "value": "Only the workspace context"
   },
   "newAgent.noChannelsReview": {
-    "value": "No channels: call it by @ or direct message"
+    "value": "No channels: call them by @ or direct message"
   },
   "newAgent.editSection": {
     "value": "Edit {{section}}"
@@ -21514,7 +21489,7 @@
     "value": "Split up the chores"
   },
   "newAgent.starters.vic.instructions": {
-    "value": "Plans the trip with dates, prices and a day-by-day itinerary.\nCompares flights and places to stay and says why it suggests each one.\nNever books or pays for anything without asking first."
+    "value": "Plans the trip with dates, prices and a day-by-day itinerary.\nCompares flights and places to stay and says why each one is a good choice.\nNever books or pays for anything without asking first."
   },
   "newAgent.starters.vic.tasks.a": {
     "value": "Plan 3 days in Lisbon"
@@ -21550,7 +21525,7 @@
     "value": "AI and apps"
   },
   "newAgentCard.steps.card": {
-    "value": "Make it yours"
+    "value": "Personalize"
   },
   "newAgentCard.list": {
     "value": "Starting points"
@@ -21559,7 +21534,7 @@
     "value": "New agent"
   },
   "newAgentCard.zeroSub": {
-    "value": "From scratch: you say what it does"
+    "value": "From scratch: you say what the agent does"
   },
   "newAgentCard.orTemplate": {
     "value": "Or start from a template"
@@ -21580,7 +21555,7 @@
     "value": "A tip"
   },
   "newAgentCard.tips.what": {
-    "value": "Start with what it will do. The name can come later."
+    "value": "Start with what the agent will do. The name can come later."
   },
   "newAgentCard.tips.one": {
     "value": "One agent per job works better than one that does everything."
@@ -21589,10 +21564,10 @@
     "value": "A template comes with instructions and apps to start from."
   },
   "newAgentCard.tips.apps": {
-    "value": "Give it only the apps it needs, at the right level."
+    "value": "Give the agent only the apps they need, at the right level."
   },
   "newAgentCard.tips.mention": {
-    "value": "Once it's made, call it in the chat by its @."
+    "value": "Call your new agent in the chat by their @."
   },
   "newAgentCard.tips.later": {
     "value": "You can change all of this later, on the agent's page."
@@ -21607,7 +21582,7 @@
     "value": "name"
   },
   "newAgentCard.what": {
-    "value": "What it does"
+    "value": "What they do"
   },
   "newAgentCard.whatPlaceholder": {
     "value": "What will I do for you?"
@@ -21631,7 +21606,7 @@
     "value": "In the chat: @{{handle}}, since another {{name}} is here"
   },
   "newAgentCard.handleBlank": {
-    "value": "The @ to call it in the chat comes from its name"
+    "value": "The @ to call the agent in the chat comes from their name"
   },
   "newAgentCard.similar": {
     "value": "Like {{name}}, who comes ready-made."
@@ -21658,10 +21633,10 @@
     "value": "How {{name}} works"
   },
   "newAgentCard.howBlank": {
-    "value": "How it works"
+    "value": "How the agent works"
   },
   "newAgentCard.instructionsPlaceholder": {
-    "value": "Rules, what it avoids, who it asks for help"
+    "value": "Rules, what to avoid, who to ask for help"
   },
   "newAgentCard.picker.title": {
     "value": "{{name}}'s apps"
@@ -21691,7 +21666,7 @@
     "value": "Create agent"
   },
   "newAgentCard.failed": {
-    "value": "Couldn't create it: {{reason}}"
+    "value": "Couldn't create the agent: {{reason}}"
   },
   "newAgentCard.level.read": {
     "value": "Reads"
@@ -21703,7 +21678,7 @@
     "value": "How far {{name}} goes in {{app}}."
   },
   "newAgentCard.app.leadBlank": {
-    "value": "How far it goes in {{app}}."
+    "value": "How far the agent goes in {{app}}."
   },
   "newAgentCard.app.read": {
     "value": "Read"
@@ -21736,13 +21711,13 @@
     "value": "An AI to think with"
   },
   "newAgentCard.band.asleep": {
-    "value": "Asleep until it has an AI"
+    "value": "Asleep until they have an AI"
   },
   "newAgentCard.skills": {
     "value": "Skills"
   },
   "newAgentCard.skillsHelpBlank": {
-    "value": "Manuals it opens when needed."
+    "value": "Manuals the agent opens when needed."
   },
   "newAgentCard.chooseSkills": {
     "value": "Choose skills"
@@ -21787,7 +21762,7 @@
     "value": "removed"
   },
   "newAgentCard.proposal.changes.how": {
-    "value": "How it works"
+    "value": "How the agent works"
   },
   "newAgentCard.proposal.firstTask": {
     "value": "First task"
@@ -21799,28 +21774,28 @@
     "value": "Ready in your chat with {{name}}. Just send it."
   },
   "newAgentCard.proposal.firstTaskHintBlank": {
-    "value": "Ready in your chat with it. Just send it."
+    "value": "Ready in your chat with the agent. Just send it."
   },
   "newAgentCard.proposal.firstTaskNone": {
     "value": "With no task, the chat opens empty."
   },
   "newAgentCard.proposal.after": {
-    "value": "After it's created"
+    "value": "Once the agent is created"
   },
   "newAgentCard.proposal.afterAi": {
     "value": "Connect an AI for {{name}} to think with"
   },
   "newAgentCard.proposal.afterAiBlank": {
-    "value": "Connect an AI for it to think with"
+    "value": "Connect an AI for the agent to think with"
   },
   "newAgentCard.proposal.afterApp": {
     "value": "Connect {{app}}"
   },
   "newAgentCard.proposal.afterNone": {
-    "value": "Nothing. {{name}} starts working as soon as it's created."
+    "value": "Nothing. {{name}} starts working as soon as they're created."
   },
   "newAgentCard.proposal.afterNoneBlank": {
-    "value": "Nothing. It starts working as soon as it's created."
+    "value": "Nothing. The agent starts working as soon as they're created."
   },
   "newAgentCard.proposal.discard": {
     "value": "Discard proposal"
@@ -21832,19 +21807,19 @@
     "value": "Choose channels"
   },
   "newAgentCard.proposal.channelsNone": {
-    "value": "Only in its chat with you."
+    "value": "Only in their chat with you."
   },
   "newAgentCard.proposal.channel.lead": {
     "value": "Where {{name}} will work."
   },
   "newAgentCard.proposal.channel.leadBlank": {
-    "value": "Where it will work."
+    "value": "Where the agent will work."
   },
   "newAgentCard.proposal.channel.does": {
     "value": "{{name}} answers when called in {{channel}} and reads what goes on there."
   },
   "newAgentCard.proposal.channel.doesBlank": {
-    "value": "It answers when called in {{channel}} and reads what goes on there."
+    "value": "The agent answers when called in {{channel}} and reads what goes on there."
   },
   "newAgentCard.proposal.channel.remove": {
     "value": "Remove from {{channel}}"
@@ -21856,13 +21831,13 @@
     "value": "{{when}}, in {{channel}}."
   },
   "newAgentCard.proposal.routine.leadDm": {
-    "value": "{{when}}, in its chat with you."
+    "value": "{{when}}, in their chat with you."
   },
   "newAgentCard.proposal.routine.starts": {
     "value": "Starts once {{name}} is created. Change its time and text in Routines."
   },
   "newAgentCard.proposal.routine.startsBlank": {
-    "value": "Starts once it's created. Change its time and text in Routines."
+    "value": "Starts once the agent is created. Change its time and text in Routines."
   },
   "newAgentCard.proposal.routine.remove": {
     "value": "Remove the routine"
@@ -21871,7 +21846,7 @@
     "value": "{{name}} opens this manual when the topic comes up. You edit it in Skills."
   },
   "newAgentCard.skill.opensBlank": {
-    "value": "It opens this manual when the topic comes up. You edit it in Skills."
+    "value": "The agent opens this manual when the topic comes up. You edit it in Skills."
   },
   "newAgentCard.skill.remove": {
     "value": "Remove from {{name}}"
@@ -21937,7 +21912,7 @@
     "value": "Your agents answer only you."
   },
   "members.agentsOnlyYouHint": {
-    "value": "You can let each one answer other people on its page."
+    "value": "On each agent's page, you can let them answer other people."
   },
   "members.filters": {
     "value": "Filter people"
@@ -22658,7 +22633,7 @@
     "value": "Reads {{names}}'s email"
   },
   "invites.agent.mailboxHint": {
-    "value": "Opening it to more people takes that access away. Decide on the agent's page."
+    "value": "Opening the agent to more people takes that access away. Decide on the agent's page."
   },
   "invites.agent.plan": {
     "value": "Only answers {{name}}"
@@ -22971,7 +22946,7 @@
     "value": "Remember"
   },
   "scopes.memory_write.description": {
-    "value": "Save and forget its own notes (memories)."
+    "value": "Save and forget the agent's own notes (memories)."
   },
   "scopes.drive_read.label": {
     "value": "Read files"
@@ -23163,7 +23138,7 @@
     "value": "Files only"
   },
   "scopes.sandbox_files.description": {
-    "value": "Read and edit files in its folders on the agent's computer, with no commands."
+    "value": "Read and edit files in the agent's folders on their computer, with no commands."
   },
   "scopes.browser_use.label": {
     "value": "Use a browser"
@@ -23172,10 +23147,10 @@
     "value": "Browse in the agent's own browser or in tabs a person shares through the extension."
   },
   "scopes.desktop_use.label": {
-    "value": "Use its desktop"
+    "value": "Use the desktop"
   },
   "scopes.desktop_use.description": {
-    "value": "Use any app on its own desktop, on the agent's computer. People can watch and take control. It can run anything there, so it also needs Run code and that computer's desktop turned on."
+    "value": "Use any app on the agent's own desktop, on their computer. People can watch and take control. The agent can run anything there, so this also needs Run code and that computer's desktop turned on."
   },
   "scopes.setup_write.label": {
     "value": "Set up the workspace"
@@ -23187,13 +23162,13 @@
     "value": "See the Vault"
   },
   "scopes.vault_read.description": {
-    "value": "See the logins, keys, certificates and contact details the Vault shares with it, and use them. It types saved passwords and uses saved keys without ever seeing them."
+    "value": "See and use the logins, keys, certificates and contact details the Vault shares with the agent. The agent types saved passwords and uses saved keys without ever seeing them."
   },
   "scopes.vault_write.label": {
     "value": "Edit Vault contacts"
   },
   "scopes.vault_write.description": {
-    "value": "Save and update contact details in the Vault, change a saved login's username or a description, make passwords for accounts it creates and its own key for a person's server, and delete what it saved."
+    "value": "Save and update contact details in the Vault, change a saved login's username or a description, make passwords for accounts the agent creates and their own key for a person's server, and delete what they saved."
   },
   "scopes.gitlab_git_read.label": {
     "value": "Clone repositories (git)"
@@ -23793,7 +23768,7 @@
     "value": "Continue all ({{count}})"
   },
   "issues.now.rowSent": {
-    "value": "Asked: picks up where it left off."
+    "value": "Asked: picks up where they left off."
   },
   "issues.now.stalledTitle": {
     "value": "Stopped tasks"
@@ -23865,8 +23840,7 @@
     "value": "Ask to continue"
   },
   "issues.work.resumed": {
-    "value": "Asked. {{name}} picks up where he left off.",
-    "female": "Asked. {{name}} picks up where she left off."
+    "value": "Asked. {{name}} picks up where they left off."
   },
   "issues.work.reason.failed": {
     "value": "The last run failed."
@@ -24610,7 +24584,7 @@
     "value": "Turn on and test"
   },
   "routines.webhook.tested": {
-    "value": "Test sent. The agent gets a sample and says what it would do with a real call."
+    "value": "Test sent. The agent gets a sample and says what they would do with a real call."
   },
   "routines.webhook.calls": {
     "value": "Latest calls"
@@ -25093,10 +25067,10 @@
     "value": "Only this routine's runs use it. A lighter model spends less and handles simple checks."
   },
   "routines.ownActions.hint": {
-    "value": "Every run does these in your connected apps without asking, and other ordinary changes too. Other sends, deletes, payments and invites ask a person first. If the agent always asks, everything asks. If it never asks, nothing does."
+    "value": "Every run does these in your connected apps without asking, and other ordinary changes too. Other sends, deletes, payments and invites ask a person first. If the agent always asks, everything asks. If they never ask, nothing does."
   },
   "routines.ownActions.none": {
-    "value": "In connected apps it makes ordinary changes without asking, as in a chat. Deleting, sending, paying, inviting and what an admin set to ask need a person's approval first. To let it send on its own, tell the agent in the chat which actions it may do. If the agent always asks, everything asks. If it never asks, nothing does."
+    "value": "In connected apps it makes ordinary changes without asking, as in a chat. Deleting, sending, paying, inviting and what an admin set to ask need a person's approval first. To let it send on its own, tell the agent in the chat which actions it may do. If the agent always asks, everything asks. If they never ask, nothing does."
   },
   "routines.ownActions.hintShort": {
     "value": "Every run does these without asking."
@@ -25795,8 +25769,7 @@
     "value": "{{cost}} on the API"
   },
   "routines.reachWarning.blocked": {
-    "value": "This routine won't be able to call <b>{{name}}</b>: only the people who look after him can. The rest of the routine runs as usual.",
-    "female": "This routine won't be able to call <b>{{name}}</b>: only the people who look after her can. The rest of the routine runs as usual."
+    "value": "This routine won't be able to call <b>{{name}}</b>: only the people who look after them can. The rest of the routine runs as usual."
   },
   "routines.report.always": {
     "value": "Every time"
@@ -25985,7 +25958,7 @@
     "value": "Went over the step limit for one run"
   },
   "routines.code.stuck": {
-    "value": "Stopped because it got stuck"
+    "value": "Stopped because the agent got stuck"
   },
   "routines.code.missing_credential": {
     "value": "An API key is missing"
@@ -26042,7 +26015,7 @@
     "value": "The AI program on the computer stopped with an error"
   },
   "routines.code.account_missing": {
-    "value": "The agent's account isn't on its computer anymore"
+    "value": "The agent's account isn't on their computer anymore"
   },
   "routines.code.our_error": {
     "value": "Something went wrong on our side"
@@ -26318,7 +26291,7 @@
     "value": "Missions"
   },
   "missions.subtitle": {
-    "value": "Long work by an agent on its computer, in a thread."
+    "value": "Long work by an agent on their computer, in a thread."
   },
   "missions.search": {
     "value": "Search missions"
@@ -26366,11 +26339,10 @@
     "value": "Codex codes on the computer."
   },
   "missions.executor.agent": {
-    "value": "{{name}} (the agent itself)"
+    "value": "{{name}} (the agent)"
   },
   "missions.executor.agentText": {
-    "value": "{{name}} codes straight on the computer, with his own tools.",
-    "female": "{{name}} codes straight on the computer, with her own tools."
+    "value": "{{name}} codes straight on the computer, with their own tools."
   },
   "missions.readOnlyNote": {
     "value": "You can read along. To ask for something, ask to take part."
@@ -26511,7 +26483,7 @@
     "value": "The mission now runs on {{name}}."
   },
   "missions.commands.mission": {
-    "value": "Start a mission: the agent plans it on its computer"
+    "value": "Start a mission: the agent plans it on their computer"
   },
   "missions.commands.summary": {
     "value": "Where the mission stands (only you see it)"
@@ -27513,8 +27485,7 @@
     "value": "DM with {{name}}"
   },
   "missions.new.homeHint": {
-    "value": "The mission gets a thread: that's where {{name}} talks, asks for decisions and shows his work.",
-    "female": "The mission gets a thread: that's where {{name}} talks, asks for decisions and shows her work."
+    "value": "The mission gets a thread: that's where {{name}} talks, asks for decisions and shows their work."
   },
   "missions.new.offline": {
     "value": "{{name}} is offline. The plan starts when it's back."
@@ -27607,7 +27578,7 @@
     "value": "Already allowed"
   },
   "missions.settings.rules.sub": {
-    "value": "Marked with “Always approve”. It no longer asks in this mission."
+    "value": "Marked with “Always approve”. The agent no longer asks in this mission."
   },
   "missions.settings.rules.emptyTitle": {
     "value": "Nothing allowed yet"
@@ -27670,8 +27641,7 @@
     "value": "Does it on the computer."
   },
   "missions.settings.executor.agentText": {
-    "value": "{{name}} does it, with his own tools.",
-    "female": "{{name}} does it, with her own tools."
+    "value": "{{name}} does it, with their own tools."
   },
   "missions.settings.executor.locked": {
     "value": "It can't change once the mission has started."
@@ -28022,7 +27992,7 @@
     "value": "Waiting for an answer"
   },
   "threads.status.computer": {
-    "value": "Waiting for its computer"
+    "value": "Waiting for the computer"
   },
   "threads.status.queued": {
     "value": "In line"
@@ -28082,7 +28052,7 @@
     "value": "No missions yet"
   },
   "threads.empty.missions": {
-    "value": "A mission is a thread with a plan, decisions and an agent's work on its computer."
+    "value": "A mission is a thread with a plan, decisions and an agent's work on their computer."
   },
   "threads.empty.allTitle": {
     "value": "No threads yet"
@@ -28598,7 +28568,7 @@
     "value": "{{name}}'s models"
   },
   "endpoint.budgetUnpriced": {
-    "value": "This agent's model has no price, so its budget can't count what it spends. Its tokens are counted."
+    "value": "This agent's model has no price, so their budget can't count what they spend. The tokens are counted."
   },
   "timezone.search": {
     "value": "Search time zone"
@@ -29502,7 +29472,7 @@
     "value": "Agents improve skills by themselves"
   },
   "skills.agentsImproveHelp": {
-    "value": "When an agent finds a skill wrong or missing a step, it fixes it right away: a new version you can undo, and whoever made the skill is told."
+    "value": "When an agent finds a skill wrong or missing a step, they fix it right away: a new version you can undo, and whoever made the skill is told."
   },
   "skills.agentsImproveThis": {
     "value": "Agents improve this skill by themselves"
@@ -29856,7 +29826,7 @@
     }
   },
   "skills.teach.savedNobody": {
-    "value": "{{skill}} is ready. Teach it to an agent on its page."
+    "value": "{{skill}} is ready. Teach it to an agent on the agent's page."
   },
   "skills.one.how": {
     "value": "How to do it"
@@ -30042,13 +30012,13 @@
     "value": "What {{name}} knows how to do"
   },
   "skills.agentTab.sub": {
-    "value": "It opens the right skill when the work calls for it."
+    "value": "The agent opens the right skill when the work calls for it."
   },
   "skills.agentTab.emptyTitle": {
     "value": "{{name}} doesn't know any skills yet"
   },
   "skills.agentTab.empty": {
-    "value": "Teach it what the team already knows, or something new, in words."
+    "value": "Teach the agent what the team already knows, or something new, in words."
   },
   "skills.agentTab.week": {
     "value": {
@@ -30072,7 +30042,7 @@
     "value": "{{name}} doesn't know {{skill}} anymore."
   },
   "skills.agentTab.learnedHere": {
-    "value": "learned by it"
+    "value": "self-taught"
   },
   "skills.agentTab.couldLearn": {
     "value": "Could learn"
@@ -30084,10 +30054,10 @@
     "value": "the team's"
   },
   "skills.agentTab.learns": {
-    "value": "Learns on its own"
+    "value": "Learns on their own"
   },
   "skills.agentTab.learnsHelp": {
-    "value": "When {{name}} does something the same way a few times, it keeps it as a skill and improves the ones it uses. It shows here, with Undo."
+    "value": "When {{name}} does something the same way a few times, they keep it as a skill and improve the ones they use. It shows here, with Undo."
   },
   "skills.agentTab.madeMoved": {
     "value": {
@@ -30345,7 +30315,7 @@
     }
   },
   "aiFlow.eachOwner": {
-    "value": "With this AI, each one answers only its own owner."
+    "value": "With this AI, each one answers only their own owner."
   },
   "aiFlow.changeOf": {
     "value": "Change {{name}}'s AI, now {{ai}}"
@@ -30504,7 +30474,7 @@
     "value": "Who they answer"
   },
   "aiHub.detail.replyHint": {
-    "value": "Who an agent on this account answers besides its own owner."
+    "value": "Who an agent on this account answers besides their own owner."
   },
   "aiHub.detail.claudeTerms": {
     "value": "Under Claude's terms a personal plan is one person's. Sharing it is a gray area."
@@ -30606,8 +30576,7 @@
     "value": "{{name}} answers only you, on your {{plan}}."
   },
   "aiAccounts.share.line.on": {
-    "value": "{{name}} answers anyone who can talk to him, on your {{plan}}.",
-    "female": "{{name}} answers anyone who can talk to her, on your {{plan}}."
+    "value": "{{name}} answers anyone who can talk to them, on your {{plan}}."
   },
   "aiAccounts.share.line.offAll": {
     "value": "They answer only you, on your {{plan}}."
@@ -30619,8 +30588,7 @@
     "value": "{{name}} answers only {{owner}}, on {{owner}}'s {{plan}}."
   },
   "aiAccounts.share.lineOf.on": {
-    "value": "{{name}} answers anyone who can talk to him, on {{owner}}'s {{plan}}.",
-    "female": "{{name}} answers anyone who can talk to her, on {{owner}}'s {{plan}}."
+    "value": "{{name}} answers anyone who can talk to them, on {{owner}}'s {{plan}}."
   },
   "aiAccounts.share.plan.own": {
     "value": "{{provider}} plan"
@@ -31028,12 +30996,10 @@
     "value": "Other agents can consult {{name}}"
   },
   "audience.consultableHint": {
-    "value": "For people not on the list, he answers only the agent that asked, never them directly. Sensitive actions still need approval from the people who look after him.",
-    "female": "For people not on the list, she answers only the agent that asked, never them directly. Sensitive actions still need approval from the people who look after her."
+    "value": "For people not on the list, this agent answers only the agent that asked, never the person directly. Sensitive actions still need approval from the people who look after this agent."
   },
   "audience.consultableHintAlone": {
-    "value": "For people not on the list, he answers only the agent that asked, never them directly.",
-    "female": "For people not on the list, she answers only the agent that asked, never them directly."
+    "value": "For people not on the list, this agent answers only the agent that asked, never the person directly."
   },
   "audience.agents.consulted": {
     "value": "This covers people only. Other agents can still consult {{name}} for anyone not on the list."
@@ -31042,7 +31008,7 @@
     "value": "This covers agents too. No other agent can reach {{name}} for anyone not on the list."
   },
   "audience.agents.plan": {
-    "value": "This covers agents too. {{name}} uses its owner's AI plan, which serves only its owner, so no other agent can reach {{name}} for anyone not on the list."
+    "value": "This covers agents too. {{name}} uses their owner's AI plan, which serves only that owner, so no other agent can reach {{name}} for anyone not on the list."
   },
   "audience.mode.everyone": {
     "value": "Everyone in the workspace"
@@ -31174,7 +31140,7 @@
     "value": "Your roles don't include direct conversations with agents. Call {{name}} in a channel, where the team follows along."
   },
   "audience.notice.planOwnerOnly": {
-    "value": "{{name}} thinks with a plan that answers only its owner. Whoever looks after {{name}} can turn on “Answers other people” on its page."
+    "value": "{{name}} thinks with a plan that answers only its owner. Whoever looks after {{name}} can turn on “Answers other people” on the agent's page."
   },
   "audience.worksFor": {
     "value": "{{name}} works only for {{owner}}. To get an answer, talk to {{owner}}."
@@ -31240,7 +31206,7 @@
     "value": "Editing means changing {{name}}'s instructions, role, skills and routines. Apps, budget and owner stay with whoever edits agents."
   },
   "editors.summary.owner": {
-    "value": "Only whoever looks after it"
+    "value": "Only whoever looks after the agent"
   },
   "composer.commands": {
     "value": "Commands"
@@ -31960,7 +31926,7 @@
     "value": "No stickers found."
   },
   "media.stickers.noAgents": {
-    "value": "Add an agent to get its stickers."
+    "value": "Add an agent to get their stickers."
   },
   "correctionAsk.title": {
     "value": "Want {{name}} to redo it or explain what was missing?"
@@ -32392,7 +32358,7 @@
     "value": "No projects available. Open a project in the app and try again."
   },
   "coding.orcaSetup": {
-    "value": "Connect the agent to a computer with the Orca CLI and allow it to run code."
+    "value": "Connect the agent to a computer with the Orca CLI and allow them to run code."
   },
   "coding.disconnected": {
     "value": "App disconnected"
@@ -32773,7 +32739,7 @@
     "value": "Beta"
   },
   "codeSessions.home.noAgents": {
-    "value": "No agent codes on a computer yet. In an agent's settings, give it a computer and a coding app, or let it run code there."
+    "value": "No agent codes on a computer yet. In an agent's settings, give them a computer and a coding app, or let them run code there."
   },
   "codeSessions.home.placeholder": {
     "value": "Describe the change, the bug or the question"
@@ -32857,10 +32823,10 @@
     }
   },
   "codeSessions.writer.main": {
-    "value": "{{agent}} is changing files in the main conversation. Here it only reads until that's done."
+    "value": "{{agent}} is changing files in the main conversation. Here they only read until that's done."
   },
   "codeSessions.writer.other": {
-    "value": "{{agent}} is changing files in “{{name}}”. Here it only reads until that's done."
+    "value": "{{agent}} is changing files in “{{name}}”. Here they only read until that's done."
   },
   "codeSessions.writer.task": {
     "value": "The task “{{title}}” is changing files. Here {{agent}} only reads until it ends."
@@ -33280,8 +33246,7 @@
     "value": "Open in a window now"
   },
   "codeSessions.screen.computer": {
-    "value": "{{name}}'s computer",
-    "female": "{{name}}'s computer"
+    "value": "{{name}}'s computer"
   },
   "codeSessions.screen.exitFull": {
     "value": "Exit full screen"
@@ -33290,8 +33255,7 @@
     "value": "The session is on {{computer}}"
   },
   "codeSessions.screen.elsewhereText": {
-    "value": "{{name}} is on another computer now. The screen comes back here once {{name}} is on {{computer}} again.",
-    "female": "{{name}} is on another computer now. The screen comes back here once {{name}} is on {{computer}} again."
+    "value": "{{name}} is on another computer now. The screen comes back here once {{name}} is on {{computer}} again."
   },
   "codeSessions.screen.alt": {
     "value": "{{name}}'s screen, live: {{state}}."
@@ -35508,7 +35472,7 @@
     "value": "{{name}} reads it at the next pause"
   },
   "run.steer.computer": {
-    "value": "{{name}} reads it when it gets the computer"
+    "value": "{{name}} reads it when they get the computer"
   },
   "run.steer.now": {
     "value": "{{name}} stopped to read it"
@@ -35571,7 +35535,7 @@
     "value": "{{agent}} now thinks with {{model}}."
   },
   "brain.picker.readOnly": {
-    "value": "Only admins and the agent's owner change its model."
+    "value": "Only admins and the agent's owner change the model."
   },
   "brain.title": {
     "value": "Who thinks"
@@ -36204,13 +36168,13 @@
     "value": "Granted tool by tool. Pick a level to simplify it."
   },
   "access.lockedShell": {
-    "value": "Off: it thinks on its computer but acts only through agentes.chat tools, with no shell or files."
+    "value": "Off: the agent thinks on their computer but acts only through agentes.chat tools, with no shell or files."
   },
   "access.filesOnlyShell": {
-    "value": "Files only: it reads and edits files in its folders with its program's own file tools, with no shell."
+    "value": "Files only: the agent reads and edits files in their folders with their program's own file tools, with no shell."
   },
   "access.filesOnlyLocked": {
-    "value": "Files only: this agent's program can't be limited to its file tools, so it reads and edits files through agentes.chat tools instead, with no shell."
+    "value": "Files only: this agent's program can't be limited to its file tools, so they read and edit files through agentes.chat tools instead, with no shell."
   },
   "access.ownMcp.off": {
     "value": "Off"
@@ -36246,7 +36210,7 @@
     }
   },
   "access.noAgents": {
-    "value": "Create an agent to decide which apps it uses and what it does in each."
+    "value": "Create an agent to decide which apps they use and what they do in each."
   },
   "access.noAgentsTitle": {
     "value": "Give each agent the right access"
@@ -36306,8 +36270,7 @@
     "value": "Searches messages, summaries and facts in the channels."
   },
   "access.areaText.context.write": {
-    "value": "Searches the context and keeps his own notes.",
-    "female": "Searches the context and keeps her own notes."
+    "value": "Searches the context and keeps their own notes."
   },
   "access.areaText.drive.read": {
     "value": "Reads Drive files."
@@ -36340,24 +36303,22 @@
     "value": "Creates reminders and routines for whoever asked."
   },
   "access.areaText.sandbox.read": {
-    "value": "Reads and edits files in its folders on its computer, with no commands."
+    "value": "Reads and edits files in their folders on their computer, with no commands."
   },
   "access.areaText.sandbox.write": {
     "value": "Runs code on the agent's computer."
   },
   "access.areaText.browser.write": {
-    "value": "Browses websites in his own browser, on his computer. Logins are kept per agent. Can also use tabs someone explicitly shares through the extension.",
-    "female": "Browses websites in her own browser, on her computer. Logins are kept per agent. Can also use tabs someone explicitly shares through the extension."
+    "value": "Browses websites in their own browser, on their computer. Logins are kept per agent. Can also use tabs someone explicitly shares through the extension."
   },
   "access.areaText.setup.write": {
     "value": "Offers to connect an AI and creates channels for whoever asked."
   },
   "access.areaText.desktop.write": {
-    "value": "Uses any app on his own desktop on his computer, while people watch or take control. Needs Run code too.",
-    "female": "Uses any app on her own desktop on her computer, while people watch or take control. Needs Run code too."
+    "value": "Uses any app on their own desktop on their computer, while people watch or take control. Needs Run code too."
   },
   "access.areaText.vault.read": {
-    "value": "Sees and uses what the Vault shares with it, without seeing passwords or keys."
+    "value": "Sees and uses what the Vault shares with them, without seeing passwords or keys."
   },
   "access.areaText.vault.write": {
     "value": "Also saves and updates contact details in the Vault."
@@ -38358,8 +38319,7 @@
     "value": "The repositories are enforced."
   },
   "repos.realText": {
-    "value": "Outside the list, {{name}} doesn't download or send code or open PRs. He says so in the chat and shows who can allow it.",
-    "female": "Outside the list, {{name}} doesn't download or send code or open PRs. She says so in the chat and shows who can allow it."
+    "value": "Outside the list, {{name}} doesn't download or send code or open PRs. They say so in the chat and show who can allow it."
   },
   "repos.allow": {
     "value": "Allow {{repo}}"
@@ -39533,7 +39493,7 @@
   },
   "connectors.disconnectText": {
     "value": {
-      "one": "{{count}} agent loses access right away. You can connect again later, but its permissions don't come back on their own.",
+      "one": "{{count}} agent loses access right away. You can connect again later, but their permissions don't come back on their own.",
       "other": "{{count}} agents lose access right away. You can connect again later, but their permissions don't come back on their own."
     }
   },
@@ -42670,7 +42630,7 @@
     "value": "Send to drafts"
   },
   "toolReview.title": {
-    "value": "Review what the agent can do on its own"
+    "value": "Review what the agent can do on their own"
   },
   "toolReview.lead": {
     "value": {
@@ -42811,7 +42771,7 @@
     "value": "Done. It's already working."
   },
   "toolReview.doneSub": {
-    "value": "The agent knows what it can do on its own in {{name}}."
+    "value": "The agent knows what they can do on their own in {{name}}."
   },
   "toolReview.later": {
     "value": "You can change all of this later."
@@ -43462,7 +43422,7 @@
     "value": "{{name}} checks the new errors and sends you a DM with what needs attention."
   },
   "connectFlow.routine.noAgent": {
-    "value": "Give an agent access above and it takes care of this for you."
+    "value": "Give an agent access above and they take care of this for you."
   },
   "connectFlow.routine.preparing": {
     "value": "Getting the routine ready…"
@@ -43537,7 +43497,7 @@
     "value": "In Telegram, open @BotFather, send /newbot, pick a name and a username that ends in “bot”, then paste the token it gives you here. To read a group, add the bot to it. To post in a channel, make it an admin there."
   },
   "connectFlow.x.consent": {
-    "value": "Agents you give X post on this account by themselves. Deleting a post asks first, and each agent's page narrows what it may do. An X account works in one workspace at a time."
+    "value": "Agents you give X post on this account by themselves. Deleting a post asks first, and each agent's page narrows what they may do. An X account works in one workspace at a time."
   },
   "database.name": {
     "value": "Database"
@@ -43819,7 +43779,7 @@
     "value": "Rules in {{name}}"
   },
   "database.rulesLead": {
-    "value": "Optional. Choose what each agent reads in {{name}}. Without rules it reads every table, except the hidden columns."
+    "value": "Optional. Choose what each agent reads in {{name}}. Without rules they read every table, except the hidden columns."
   },
   "database.readOnlyChip": {
     "value": "Read-only"
@@ -43834,7 +43794,7 @@
     "value": "{{name}} reconnected."
   },
   "database.rulesRead": {
-    "value": "What it reads"
+    "value": "What they read"
   },
   "database.rulesLimits": {
     "value": "Limits"
@@ -43879,7 +43839,7 @@
     "value": "The rules below apply to every database this agent reads."
   },
   "database.rule.hidden": {
-    "value": "Columns it never sees"
+    "value": "Columns they never see"
   },
   "database.rule.hiddenHelp": {
     "value": "table.column, with names that have capitals, spaces or symbols in double quotes (customers.\"Tax ID\"). We already hid the ones that look like personal data or passwords."
@@ -44095,7 +44055,7 @@
     "value": "Rules in {{name}}"
   },
   "mail.rulesLead": {
-    "value": "Optional. Choose what each agent reads and who it sends to in {{name}}. Without rules it sees every folder and every send asks."
+    "value": "Optional. Choose what each agent reads and who they send to in {{name}}. Without rules they see every folder and every send asks."
   },
   "mail.rulesAgent": {
     "value": "Agent"
@@ -44113,10 +44073,10 @@
     "value": "You can change this later on each agent's page."
   },
   "mail.rulesRead": {
-    "value": "What it reads"
+    "value": "What they read"
   },
   "mail.rulesSend": {
-    "value": "What it sends"
+    "value": "What they send"
   },
   "mail.toolsLead": {
     "value": "What agents can do in {{name}}. Turn off what no agent should do, or ask for approval for drafts and organizing too. Sending, replying and forwarding ask for approval in the chat, showing who it goes to and the text, unless the agent never asks."
@@ -44188,10 +44148,10 @@
     "value": "Delete"
   },
   "mail.action.delete.text": {
-    "value": "Each agent needs its own permission, and it asks for approval unless it never asks."
+    "value": "Each agent needs their own permission, and asks for approval unless they never ask."
   },
   "mail.whoLead": {
-    "value": "Each agent's rules (folders, senders, who it sends to) are on the agent's page."
+    "value": "Each agent's rules (folders, senders, who they send to) are on the agent's page."
   },
   "mail.status.pending": {
     "value": "Connecting"
@@ -44971,7 +44931,7 @@
     "value": "Only this conversation's own agent joins its call. Call other agents from their own conversations."
   },
   "errors.call.agentNotMember": {
-    "value": "{{agentName}} isn't in this channel, and only its owner or an admin can add it. Ask one of them to add it first."
+    "value": "{{agentName}} isn't in this channel, and only their owner or an admin can add them. Ask one of those people first."
   },
   "errors.call.sharingHeld": {
     "value": "Someone in the call hasn't allowed sending to AI on their phone yet. Until then, no agent can join."
@@ -45034,7 +44994,7 @@
     "value": "Lodi is already in this meeting."
   },
   "errors.meeting.otherWorkspace": {
-    "value": "Lodi is already in this meeting, sent from another workspace. The recap goes to whoever sent it."
+    "value": "Lodi is already in this meeting, sent from another workspace. The recap goes to whoever sent Lodi."
   },
   "errors.meeting.notFromHere": {
     "value": "Lodi can't join this meeting from this workspace. Create a new meeting link and send that one."
@@ -45298,7 +45258,7 @@
     "value": "No agent in this conversation can remind you."
   },
   "errors.said.agentCantRead": {
-    "value": "Let the agent read this first, in its access settings."
+    "value": "Let the agent read this first, in their access settings."
   },
   "errors.said.connectionNotYours": {
     "value": "This connection belongs to someone else. Only a routine of theirs can wait on its events."
@@ -45343,7 +45303,7 @@
     "value": "It stays in Spam. It still isn't safe to let through."
   },
   "errors.agentEmail.releaseOff": {
-    "value": "This agent takes no email now. Turn its email on first."
+    "value": "This agent takes no email now. Turn their email on first."
   },
   "errors.agentEmail.heldGone": {
     "value": "This email is no longer kept, so it can't be opened."
@@ -45382,10 +45342,10 @@
     "value": "That's enough new domains for today. Try again tomorrow."
   },
   "errors.codeSession.noComputer": {
-    "value": "This agent has no computer yet. Give it one in its settings to code with it."
+    "value": "This agent has no computer yet. Give them one in their settings to code with them."
   },
   "errors.codeSession.cannotCode": {
-    "value": "This agent can't code on its computer. Give it a coding app in its settings, or let it run code there."
+    "value": "This agent can't code on their computer. Give them a coding app in their settings, or let them run code there."
   },
   "errors.codeSession.repoNotAllowed": {
     "value": "This agent can't work in that repository. Pick another one, or add it in the agent's settings."
@@ -45877,7 +45837,7 @@
     "value": "That coding tool isn't installed on the mission's computer."
   },
   "errors.mission.codexWindows": {
-    "value": "Codex doesn't program missions on Windows yet: choose Claude Code, the agent itself or another computer."
+    "value": "Codex doesn't program missions on Windows yet: choose Claude Code, the agent or another computer."
   },
   "errors.thread.contextNotVisible": {
     "value": "Not everyone in this conversation can see where these messages come from."
@@ -45961,7 +45921,7 @@
     "value": "This plan's window is used up and its paid extra usage is used up or unavailable. It picks up after the reset."
   },
   "errors.routine.actionsNeedApprover": {
-    "value": "Only the agent's owner or someone who approves its actions can let a routine act on its own."
+    "value": "Only the agent's owner or someone who approves the agent's actions can let a routine act on its own."
   },
   "errors.routine.editorOnly": {
     "value": "Only whoever created the routine, the agent's owner, whoever can edit the agent or an admin can change it."
@@ -45973,7 +45933,7 @@
     "value": "This answer can't be continued anymore."
   },
   "errors.run.agentBusy": {
-    "value": "The agent is already working in this conversation. Wait for it to finish to continue."
+    "value": "The agent is already working in this conversation. Wait for them to finish to continue."
   },
   "errors.run.continueForbidden": {
     "value": "Only whoever asked, the agent's owner or an admin can continue it."
@@ -46342,13 +46302,13 @@
     "value": "Two departments are called {{name}}. Rename one of them, then try again."
   },
   "errors.rightHand.permanent": {
-    "value": "The right hand is part of the workspace and stays out of channels. An @mention reaches it in any of them."
+    "value": "The right hand is part of the workspace and stays out of channels. An @mention reaches them in any channel."
   },
   "errors.rightHand.computer": {
-    "value": "Each person picks where their own right hand works, under Computer on its page."
+    "value": "Each person picks where their own right hand works, under Computer on the agent's page."
   },
   "errors.rightHand.name": {
-    "value": "The right hand keeps its name and @, so everyone reaches it the same way in the app and in linked chats."
+    "value": "The right hand keeps the same name and @, so everyone reaches them the same way in the app and in linked chats."
   },
   "errors.rightHand.updateApp": {
     "value": "This app is too old to apply this card. Update it, or make the change in Settings."
@@ -46360,13 +46320,13 @@
     "value": "Only the agent's owner or an admin can do this."
   },
   "errors.agent.detailsHidden": {
-    "value": "Only whoever talks to {{agentName}} sees how it works."
+    "value": "Only whoever talks to {{agentName}} sees how {{agentName}} works."
   },
   "errors.agent.undoForbidden": {
-    "value": "Only the person the agent worked for, its owner or an admin can undo this."
+    "value": "Only the person the agent worked for, the agent's owner or an admin can undo this."
   },
   "errors.agent.undoSkillsAdmins": {
-    "value": "Only whoever can edit the agent can undo or redo a change to its skills."
+    "value": "Only whoever can edit the agent can undo or redo a skill change."
   },
   "errors.agent.ownerBoth": {
     "value": "The owner is a person or a role, not both. Pick one."
@@ -46612,7 +46572,7 @@
     "value": "Desktop use runs on Linux computers with the agents' desktops."
   },
   "machines.reasons.desktop_use_own_user": {
-    "value": "Desktop use needs each agent to work as its own user on this computer (system mode). Here every agent works as the same user, the one agentes.chat runs as."
+    "value": "Desktop use needs each agent to work as their own user on this computer (system mode). Here every agent works as the same user, the one agentes.chat runs as."
   },
   "machines.reasons.desktop_use_install": {
     "value": "Install what desktop use needs on this computer:"
@@ -46933,7 +46893,7 @@
     "value": "Folder:"
   },
   "machines.agentUsers": {
-    "value": "Each agent works as its own user, in its own folder."
+    "value": "Each agent works as their own user, in their own folder."
   },
   "machines.actions": {
     "value": "{{name}} actions"
@@ -47119,12 +47079,10 @@
     "value": "Agents that use this computer"
   },
   "machines.page.agentFolders": {
-    "value": "Uses {{folders}} and his own folder",
-    "female": "Uses {{folders}} and her own folder"
+    "value": "Uses {{folders}} and their own folder"
   },
   "machines.page.agentOwnFolder": {
-    "value": "Only his own folder",
-    "female": "Only her own folder"
+    "value": "Only their own folder"
   },
   "machines.shared.title": {
     "value": "Shared folder"
@@ -47187,7 +47145,7 @@
     "value": "Always. An agent doesn't see another's."
   },
   "machines.access.noFolders": {
-    "value": "No extra folders. Each agent only uses its own folder."
+    "value": "No extra folders. Each agent only uses their own folder."
   },
   "machines.access.noReport": {
     "value": "This computer hasn't said what it allows yet. Update agentes.chat on it."
@@ -47457,7 +47415,7 @@
     "value": "You can go back to the app and ask there."
   },
   "devices.browser.private": {
-    "value": "The agent works only in the tabs it opens or you share."
+    "value": "The agent works only in the tabs they open or you share."
   },
   "devices.browser.generate": {
     "value": "Generate code"
@@ -47487,13 +47445,13 @@
     "value": "Allowed agents"
   },
   "devices.browser.access": {
-    "value": "Ask in a direct message. The agent opens the sites it needs and you can take over at any time."
+    "value": "Ask in a direct message. The agent opens the sites they need and you can take over at any time."
   },
   "devices.browser.none": {
     "value": "No agents allowed"
   },
   "devices.browser.empty": {
-    "value": "Give an agent browser access in its settings to see it here."
+    "value": "Give an agent browser access in their settings to see it here."
   },
   "devices.browser.remove": {
     "value": "Agents will lose access to this browser. Generate a new code to reconnect."
@@ -47805,7 +47763,7 @@
     "value": "When the team's computer is full or away, your agents' replies, asks and routines can think here, using the AI accounts signed in on this computer."
   },
   "devices.spillTeamHint": {
-    "value": "When an agent's computer is full or away, its replies, asks and routines can think here, using the AI account its owner signed in on this computer."
+    "value": "When an agent's computer is full or away, their replies, asks and routines can think here, using the AI account their owner signed in on this computer."
   },
   "devices.spillWorkspaceOff": {
     "value": "An admin turned this off for the workspace."
@@ -48375,7 +48333,7 @@
     "value": "Everyone's agents in {{org}} can run tasks on it, as your user."
   },
   "devices.share.hintServer": {
-    "value": "Everyone's agents in {{org}} can run tasks on it, each as its own user."
+    "value": "Everyone's agents in {{org}} can run tasks on it, each as their own user."
   },
   "devices.request.title": {
     "value": "{{name}} wants to join {{org}}"
@@ -50433,7 +50391,7 @@
     "value": "a routine"
   },
   "audit.behind.unattended": {
-    "value": "on its own"
+    "value": "on their own"
   },
   "audit.where.dm": {
     "value": "private conversation"
@@ -50865,7 +50823,7 @@
     "value": "Asked by"
   },
   "audit.panel.nobody": {
-    "value": "Nobody: the agent did it on its own"
+    "value": "Nobody: the agent did it on their own"
   },
   "audit.panel.routine": {
     "value": "Routine {{name}}"
@@ -51886,13 +51844,13 @@
   },
   "settings.removeUsedOther": {
     "value": {
-      "one": "{{agents}} thinks with this key. Once it's gone, it moves to another key, or asks for an AI if none fits its model.",
+      "one": "{{agents}} thinks with this key. Once it's gone, they move to another key, or ask for an AI if none fits their model.",
       "other": "{{agents}} think with this key. Once it's gone, they move to another key, or ask for an AI if none fits their model."
     }
   },
   "settings.removeUsedNone": {
     "value": {
-      "one": "{{agents}} thinks with this key and has nothing else. Once it's gone, it stops answering until you connect another AI.",
+      "one": "{{agents}} thinks with this key and has nothing else. Once it's gone, they stop answering until you connect another AI.",
       "other": "{{agents}} think with this key and have nothing else. Once it's gone, they stop answering until you connect another AI."
     }
   },
@@ -51918,7 +51876,7 @@
     "value": "Monthly budget per agent (US$)"
   },
   "settings.defaultBudgetHelp": {
-    "value": "Agents without a budget of their own use this one. Change an agent's own budget on its page. Admins see amounts, members see percentages."
+    "value": "Agents without a budget of their own use this one. Change an agent's own budget on their page. Admins see amounts, members see percentages."
   },
   "settings.usageTotal": {
     "value": "{{amount}} in total since {{since}}"
@@ -52005,7 +51963,7 @@
     "value": "{{name}} sends GIFs and stickers"
   },
   "settings.media.agentsNever": {
-    "value": "With Never, no agent sends one on its own. When someone asks, the ones switched on here do."
+    "value": "With Never, no agent sends one on their own. When someone asks, the ones switched on here do."
   },
   "settings.media.noAgents": {
     "value": "No agents in the workspace yet."
@@ -53259,7 +53217,7 @@
     "value": "{{name}}'s part: ≈ {{percent}}"
   },
   "usageViews.agent.estimate": {
-    "value": "{{name}}'s part is the stronger stretch of each bar. {{brand}} only tells how much the whole account used, so each agent's part is an estimate from what it spent."
+    "value": "{{name}}'s part is the stronger stretch of each bar. {{brand}} only tells how much the whole account used, so each agent's part is an estimate from what they spent."
   },
   "usageViews.agent.estimateShort": {
     "value": "An estimate."
@@ -53307,7 +53265,7 @@
     "value": "{{name}} used {{percent}} of this month's budget."
   },
   "budget.exhausted": {
-    "value": "{{name}} reached its budget for the month and paused. It goes on {{when}} or when an admin raises it."
+    "value": "{{name}} reached their budget for the month and paused. They go on {{when}} or when an admin raises it."
   },
   "gallery.title": {
     "value": "Component gallery"
@@ -53715,7 +53673,7 @@
     "value": "Thought on {{to}}: {{from}} was away."
   },
   "chat.spilled.itsComputer": {
-    "value": "its computer"
+    "value": "their computer"
   },
   "chat.spilled.chosen": {
     "value": "Thought on {{to}}, which its owner uses for their agents' work."
@@ -53817,10 +53775,10 @@
     "value": "The AI isn't answering · retries by itself"
   },
   "chat.consultLine.waitingPlan": {
-    "value": "Waiting for its plan to renew"
+    "value": "Waiting for the AI plan to renew"
   },
   "chat.consultLine.waitingBudget": {
-    "value": "Waiting for its budget to renew"
+    "value": "Waiting for the budget to renew"
   },
   "chat.consultLine.waitingAgents": {
     "value": "Handed part of it on, waiting to hear back"
@@ -53853,16 +53811,16 @@
     "value": "Waiting for an answer"
   },
   "chat.talkCard.state.waitingComputer": {
-    "value": "Waiting for its computer"
+    "value": "Waiting for the computer"
   },
   "chat.talkCard.state.waitingProvider": {
     "value": "AI not answering"
   },
   "chat.talkCard.state.waitingPlan": {
-    "value": "Waiting for its plan"
+    "value": "Waiting for the AI plan"
   },
   "chat.talkCard.state.waitingBudget": {
-    "value": "Waiting for its budget"
+    "value": "Waiting for the budget"
   },
   "chat.talkCard.state.waitingYourApproval": {
     "value": "Waiting for your approval"
@@ -53943,16 +53901,16 @@
     "value": "No work on it ever started."
   },
   "chat.consultReason.waitedComputer": {
-    "value": "Its computer couldn't take it for hours."
+    "value": "The computer couldn't take it for hours."
   },
   "chat.consultReason.waitedPlan": {
-    "value": "Its AI plan or budget hit its limit."
+    "value": "The AI plan or budget hit the limit."
   },
   "chat.consultReason.waitedAi": {
-    "value": "Its AI stayed unavailable for hours."
+    "value": "The AI stayed unavailable for hours."
   },
   "chat.consultReason.waitedWork": {
-    "value": "It stayed behind a long task it was already doing."
+    "value": "It stayed behind a long task already in progress."
   },
   "chat.consultReason.again": {
     "value": "{{why}} To try again, talk to {{name}}."
@@ -53985,10 +53943,10 @@
     "value": "{{name}}: the AI isn't answering · retries by itself"
   },
   "chat.consultGroup.waitingPlan": {
-    "value": "{{name}} is waiting for its plan to renew"
+    "value": "{{name}} is waiting for their plan to renew"
   },
   "chat.consultGroup.waitingBudget": {
-    "value": "{{name}} is waiting for its budget to renew"
+    "value": "{{name}} is waiting for their budget to renew"
   },
   "chat.consultGroup.waitingAgents": {
     "value": "{{name}} handed part of it on and is waiting to hear back"
@@ -54012,16 +53970,16 @@
     "value": "waiting for an answer"
   },
   "chat.consultPair.waitingComputer": {
-    "value": "waiting for its computer"
+    "value": "waiting for the computer"
   },
   "chat.consultPair.waitingProvider": {
     "value": "AI not answering"
   },
   "chat.consultPair.waitingPlan": {
-    "value": "waiting for its plan"
+    "value": "waiting for the AI plan"
   },
   "chat.consultPair.waitingBudget": {
-    "value": "waiting for its budget"
+    "value": "waiting for the budget"
   },
   "chat.consultPair.waitingYourApproval": {
     "value": "waiting for your approval"
@@ -54177,7 +54135,7 @@
     "value": "Only some people may call {{agents}}, and {{name}}'s work here didn't come from one of them. Someone who may call {{agents}} can pass the request on."
   },
   "chat.notice.wakeSkippedCallable": {
-    "value": "{{name}}'s settings don't let it call {{agents}} (another project, or not on its list of agents to call). Whoever looks after {{name}} can change that on the agent's page."
+    "value": "{{name}}'s settings don't let them call {{agents}} (another project, or not on their list of agents to call). Whoever looks after {{name}} can change that on the agent's page."
   },
   "chat.notice.github.comment": {
     "value": "{{who}} commented on PR #{{number}} ({{repo}}) on GitHub"
@@ -54249,7 +54207,7 @@
     "value": "while waiting"
   },
   "chat.notice.talkerWaitingTip": {
-    "value": "Answered while its task waits."
+    "value": "Answered while the task waits."
   },
   "chat.notice.askedBy": {
     "value": "on behalf of {{person}}"
@@ -54264,8 +54222,7 @@
     "value": "joined in"
   },
   "chat.joined.tip": {
-    "value": "Nobody called {{name}}. He joined to help.",
-    "female": "Nobody called {{name}}. She joined to help."
+    "value": "Nobody called {{name}}. They joined to help."
   },
   "chat.work.steps": {
     "value": {
@@ -54277,8 +54234,7 @@
     "value": "Couldn't load the steps."
   },
   "chat.work.block": {
-    "value": "What he did",
-    "female": "What she did"
+    "value": "What they did"
   },
   "chat.work.used": {
     "value": {
@@ -54626,7 +54582,7 @@
     "value": "Checked the PC"
   },
   "chat.work.step.checkingUsage": {
-    "value": "Checked its usage"
+    "value": "Checked their own usage"
   },
   "chat.work.step.findingAgent": {
     "value": "Looked up a teammate"
@@ -54779,16 +54735,16 @@
     "value": "Called a person"
   },
   "chat.work.step.settingStatus": {
-    "value": "Updated its status"
+    "value": "Updated their own status"
   },
   "chat.work.step.settingReplyStyle": {
-    "value": "Adjusted how it replies"
+    "value": "Adjusted how they reply"
   },
   "chat.work.step.settingVoice": {
-    "value": "Changed its voice"
+    "value": "Changed their own voice"
   },
   "chat.work.step.sharingScreen": {
-    "value": "Changed its screen sharing in the call"
+    "value": "Changed their screen sharing in the call"
   },
   "chat.work.step.joiningMeeting": {
     "value": "Went to an outside meeting"
@@ -55058,7 +55014,7 @@
     "value": "checking the PC"
   },
   "chat.activity.checkingUsage": {
-    "value": "checking its usage"
+    "value": "checking their own usage"
   },
   "chat.activity.findingAgent": {
     "value": "looking up a teammate"
@@ -55214,16 +55170,16 @@
     "value": "calling a person"
   },
   "chat.activity.settingStatus": {
-    "value": "updating its status"
+    "value": "updating their own status"
   },
   "chat.activity.settingReplyStyle": {
-    "value": "adjusting how it replies"
+    "value": "adjusting how they reply"
   },
   "chat.activity.settingVoice": {
-    "value": "changing its voice"
+    "value": "changing their own voice"
   },
   "chat.activity.sharingScreen": {
-    "value": "changing its screen sharing in the call"
+    "value": "changing their screen sharing in the call"
   },
   "chat.activity.joiningMeeting": {
     "value": "going to an outside meeting"
@@ -55298,7 +55254,7 @@
     "value": "Say hi in #{{channel}}"
   },
   "chat.sayHiText": {
-    "value": "Mention an agent with @ and it joins in."
+    "value": "Mention an agent with @ and they join in."
   },
   "chat.readOnlyEmpty": {
     "value": "Messages show up here"
@@ -55403,16 +55359,16 @@
     "value": "How the team's day went, up to {{day}}"
   },
   "chat.body.no_reply_mention_only": {
-    "value": "Your messages in #{{channel}} got no answer today. {{agent}} answers there only when mentioned. Mention {{agent}}, or set {{agent}} to answer on its own in the channel's members."
+    "value": "Your messages in #{{channel}} got no answer today. {{agent}} answers there only when mentioned. Mention {{agent}}, or set {{agent}} to answer on their own in the channel's members."
   },
   "chat.body.no_reply_may_not_talk": {
-    "value": "Your messages in #{{channel}} got no answer today. {{agent}}, who is responsible for it, isn't set to talk to you. Whoever manages {{agent}} can add you on its page."
+    "value": "Your messages in #{{channel}} got no answer today. {{agent}}, who is responsible for it, isn't set to talk to you. Whoever manages {{agent}} can add you on the agent's page."
   },
   "chat.body.no_reply_no_ai": {
-    "value": "Your messages in #{{channel}} got no answer today. {{agent}}, who is responsible for it, has no AI to think with right now. Connect one on its page."
+    "value": "Your messages in #{{channel}} got no answer today. {{agent}}, who is responsible for it, has no AI to think with right now. Connect one on the agent's page."
   },
   "chat.body.no_reply_budget": {
-    "value": "Your messages in #{{channel}} got no answer today. {{agent}}, who is responsible for it, used up this month's budget. Whoever manages {{agent}} can raise it on its page."
+    "value": "Your messages in #{{channel}} got no answer today. {{agent}}, who is responsible for it, used up this month's budget. Whoever manages {{agent}} can raise it on the agent's page."
   },
   "chat.body.no_reply_cap": {
     "value": "Your messages in #{{channel}} got no answer today. The channel reached its hourly limit of answers nobody asked for by name. Mention {{agent}} to get one."
@@ -55850,7 +55806,7 @@
     "value": "Proposed a change to {{names}}"
   },
   "chat.body.settings_request": {
-    "value": "Asks for a change to its own settings"
+    "value": "Asks for a change to their own settings"
   },
   "chat.body.approval_request": {
     "value": "Approval request: {{title}}"
@@ -55868,7 +55824,7 @@
     "value": "I need help on my computer."
   },
   "chat.body.browser_restarted": {
-    "value": "{{agent}} restarted its browser. {{person}}'s control ended."
+    "value": "{{agent}} restarted their browser. {{person}}'s control ended."
   },
   "chat.body.file_saved": {
     "value": "File saved."
@@ -55988,13 +55944,13 @@
     "value": "Delete from the Vault"
   },
   "builtinTools.vault_delete.description": {
-    "value": "Deletes an item it saved."
+    "value": "Deletes an item the agent saved."
   },
   "builtinTools.vault_make_server_key.label": {
     "value": "Make a server key"
   },
   "builtinTools.vault_make_server_key.description": {
-    "value": "Makes its own key for a person's server and keeps it in the Vault, never seeing the private half."
+    "value": "Makes the agent's own key for a person's server and keeps it in the Vault, never seeing the private half."
   },
   "builtinTools.react.label": {
     "value": "React"
@@ -56024,13 +55980,13 @@
     "value": "Remember"
   },
   "builtinTools.remember.description": {
-    "value": "Saves what it learned: a correction, a preference, a fact."
+    "value": "Saves what the agent learned: a correction, a preference, a fact."
   },
   "builtinTools.notebook_read.label": {
     "value": "Read notebook"
   },
   "builtinTools.notebook_read.description": {
-    "value": "Reads its notebook as it is now."
+    "value": "Reads the agent's notebook as it is now."
   },
   "builtinTools.product_help.label": {
     "value": "Read the help pages"
@@ -56042,13 +55998,13 @@
     "value": "Write notebook"
   },
   "builtinTools.notebook_write.description": {
-    "value": "Keeps its notebook current: what it is working on and what comes next."
+    "value": "Keeps the agent's notebook current: what they are working on and what comes next."
   },
   "builtinTools.save_how_to.label": {
     "value": "Save how-to"
   },
   "builtinTools.save_how_to.description": {
-    "value": "Saves how it did something that took figuring out, to reuse next time."
+    "value": "Saves how the agent did something that took figuring out, to reuse next time."
   },
   "builtinTools.update_memory.label": {
     "value": "Update memory"
@@ -56066,7 +56022,7 @@
     "value": "Propose an instruction change"
   },
   "builtinTools.propose_instruction_change.description": {
-    "value": "Suggests changing its own instructions, other agents' instructions, roles and apps, or the org context. A person decides."
+    "value": "Suggests changing the agent's own instructions, other agents' instructions, roles and apps, or the org context. A person decides."
   },
   "builtinTools.read_artifact.label": {
     "value": "Read file"
@@ -56078,19 +56034,19 @@
     "value": "List files"
   },
   "builtinTools.list_artifacts.description": {
-    "value": "Lists the Drive files it can see."
+    "value": "Lists the Drive files the agent can see."
   },
   "builtinTools.share_artifact.label": {
     "value": "Share file"
   },
   "builtinTools.share_artifact.description": {
-    "value": "Brings into the conversation a file it made in another one (such as a DM), if the person asking has access."
+    "value": "Brings into the conversation a file the agent made in another one (such as a DM), if the person asking has access."
   },
   "builtinTools.send_file_to_url.label": {
     "value": "Send a file to an app"
   },
   "builtinTools.send_file_to_url.description": {
-    "value": "Sends a Drive file to an upload address an app connected here gave it, or a person wrote."
+    "value": "Sends a Drive file to an upload address an app connected here gave the agent, or a person wrote."
   },
   "builtinTools.create_artifact.label": {
     "value": "Create file"
@@ -56198,13 +56154,13 @@
     "value": "Generate images"
   },
   "builtinTools.generate_image.description": {
-    "value": "Makes images with the workspace's image AI, in the conversation or on a canvas. Paid from its budget."
+    "value": "Makes images with the workspace's image AI, in the conversation or on a canvas. Paid from the agent's budget."
   },
   "builtinTools.generate_video.label": {
     "value": "Generate videos"
   },
   "builtinTools.generate_video.description": {
-    "value": "Makes short video clips with the workspace's video AI, posted in the conversation. Paid from its budget."
+    "value": "Makes short video clips with the workspace's video AI, posted in the conversation. Paid from the agent's budget."
   },
   "builtinTools.list_wiki_pages.label": {
     "value": "List wiki pages"
@@ -56288,7 +56244,7 @@
     "value": "Fix skill"
   },
   "builtinTools.update_skill.description": {
-    "value": "Fixes a skill it loaded. A person's skill becomes a proposal."
+    "value": "Fixes a skill the agent loaded. A person's skill becomes a proposal."
   },
   "builtinTools.create_skill.label": {
     "value": "Create skill"
@@ -56534,7 +56490,7 @@
     "value": "Make a password"
   },
   "builtinTools.vault_make_password.description": {
-    "value": "Makes a strong password on its computer and keeps it in the Vault as a key, never seeing it."
+    "value": "Makes a strong password on the agent's computer and keeps it in the Vault as a key, never seeing it."
   },
   "builtinTools.computer_status.label": {
     "value": "Check the computer"
@@ -56624,13 +56580,13 @@
     "value": "Type a password"
   },
   "builtinTools.browser_type_secret.description": {
-    "value": "Types a password you gave it into a password or code field, without seeing it."
+    "value": "Types a password you gave the agent into a password or code field, without seeing it."
   },
   "builtinTools.browser_make_password.label": {
     "value": "Make a password"
   },
   "builtinTools.browser_make_password.description": {
-    "value": "Makes a strong password for a site on its computer, keeps it in the Vault and types it, never seeing it."
+    "value": "Makes a strong password for a site on the agent's computer, keeps it in the Vault and types it, never seeing it."
   },
   "builtinTools.browser_wait.label": {
     "value": "Wait for the page"
@@ -56660,7 +56616,7 @@
     "value": "Switch browser profile"
   },
   "builtinTools.browser_profile.description": {
-    "value": "Switches between the agent's own browser and the shared profiles it may use."
+    "value": "Switches between the agent's own browser and the shared profiles they may use."
   },
   "builtinTools.desktop_ask_person.label": {
     "value": "Ask for help on the desktop"
@@ -56684,7 +56640,7 @@
     "value": "Take a screenshot of the desktop"
   },
   "builtinTools.desktop_screenshot.description": {
-    "value": "Saves an image of the agent's desktop in its folder."
+    "value": "Saves an image of the agent's desktop in their folder."
   },
   "browser.title": {
     "value": "Browser"
@@ -56702,7 +56658,7 @@
     "value": "Can use the browser"
   },
   "browser.agent.useHelp": {
-    "value": "When it needs help signing in to a site, {{name}} asks you in the chat."
+    "value": "When {{name}} needs help signing in to a site, they ask you in the chat."
   },
   "browser.agent.useUnavailable": {
     "value": "Not available on this computer right now."
@@ -56744,8 +56700,7 @@
     "value": "Couldn't save. Try again."
   },
   "browser.agent.signedIn": {
-    "value": "{{name}} stays signed in to the sites he enters, on this computer.",
-    "female": "{{name}} stays signed in to the sites she enters, on this computer."
+    "value": "{{name}} stays signed in to the sites they enter, on this computer."
   },
   "browser.profiles.title": {
     "value": "Browser profiles"
@@ -56754,7 +56709,7 @@
     "value": "Sign in to sites once and choose which agents use each profile."
   },
   "browser.profiles.empty": {
-    "value": "Create a profile, sign in to its sites once and choose which agents may use it. Each agent keeps its own browser."
+    "value": "Create a profile, sign in to its sites once and choose which agents may use it. Each agent keeps their own browser."
   },
   "browser.profiles.emptyTitle": {
     "value": "Sign in just once"
@@ -56883,8 +56838,7 @@
     "value": "{{person}} is using {{profile}}"
   },
   "browser.profiles.waitingNext": {
-    "value": "<who/> goes on by himself when {{holder}} is done",
-    "female": "<who/> goes on by herself when {{holder}} is done"
+    "value": "<who/> continues on their own when {{holder}} is done"
   },
   "browser.profiles.controlSub": {
     "value": "Browser profile · you're in control · the agents wait"
@@ -56989,8 +56943,7 @@
     "value": "Stop"
   },
   "browser.machine.stopConfirm": {
-    "value": "Close {{name}}'s browser now? What he was doing stops here.",
-    "female": "Close {{name}}'s browser now? What she was doing stops here."
+    "value": "Close {{name}}'s browser now? What they were doing stops here."
   },
   "browser.machine.stopped": {
     "value": "{{name}}'s browser closed."
@@ -57776,10 +57729,10 @@
     "value": "This account is blocked while we keep its data for a legal matter. To ask about it, write to {{email}}."
   },
   "standing.cloud.agentNetwork": {
-    "value": "This agent is paused. Our network rules saw signs of abuse in its traffic (Terms, section 5). To contest it, write to {{email}}."
+    "value": "This agent is paused. Our network rules saw signs of abuse in their traffic (Terms, section 5). To contest it, write to {{email}}."
   },
   "standing.cloud.agentOperator": {
-    "value": "This agent is paused while our team reviews its activity (Terms, section 5). To contest it, write to {{email}}."
+    "value": "This agent is paused while our team reviews their activity (Terms, section 5). To contest it, write to {{email}}."
   },
   "standing.cloud.createRefused": {
     "value": "You can't create a workspace while your account or one of your workspaces is restricted. To contest it, write to {{email}}."
@@ -58286,7 +58239,7 @@
     "value": "your agents' computer"
   },
   "computerSetup.users": {
-    "value": "One user per agent: each one has its own folder."
+    "value": "One user per agent: each one has their own folder."
   },
   "computerSetup.specs": {
     "value": "{{cpus}} CPUs · {{memoryGb}} GB of memory · {{storage}} of storage"
@@ -58475,7 +58428,7 @@
     "value": "{{name}} starts using it as soon as it's ready."
   },
   "computerSetup.managedHint": {
-    "value": "The workspace's own computer: always on, with a user of its own for each agent."
+    "value": "The workspace's own computer: always on, with a separate user for each agent."
   },
   "computerSetup.eta.minutes": {
     "value": {
@@ -58673,7 +58626,7 @@
     "value": "Each agent's own screen"
   },
   "desktop.use.description": {
-    "value": "Each agent gets a screen of its own here, apart from yours, and uses apps with windows on it, like a browser or a spreadsheet, the way a person would. You watch from the agent's page. Linux only for now: it can open an extra screen for each agent without touching yours."
+    "value": "Each agent gets a screen of their own here, apart from yours, and uses apps with windows on it, like a browser or a spreadsheet, the way a person would. You watch from the agent's page. Linux only for now: it can open an extra screen for each agent without touching yours."
   },
   "desktop.use.ready": {
     "value": "Ready"
@@ -58694,8 +58647,7 @@
     "value": "This computer needs both the screen and commands on."
   },
   "desktop.use.agent": {
-    "value": "{{name}} can't use apps on his screen on {{computer}} yet.",
-    "female": "{{name}} can't use apps on her screen on {{computer}} yet."
+    "value": "{{name}} can't use apps on their screen on {{computer}} yet."
   },
   "desktop.browserOnly.title": {
     "value": "You're in the browser, not the whole computer"
@@ -58722,7 +58674,7 @@
     "value": "See all"
   },
   "agentSide.thinks": {
-    "value": "How it thinks"
+    "value": "How they think"
   },
   "agentSide.thinksWith": {
     "value": "Thinks with"
@@ -59022,7 +58974,7 @@
     "value": "{{name}} waits for the computer to come back."
   },
   "agentComputer.state.helping": {
-    "value": "Meanwhile, its new work can think on {{names}}."
+    "value": "Meanwhile, the agent's new work can think on {{names}}."
   },
   "agentComputer.state.noRoom": {
     "value": "{{computer}} is showing as many screens as it can. Try again in a moment."
@@ -59079,7 +59031,7 @@
     "value": "until it stops"
   },
   "agentComputer.kept.untilClosed": {
-    "value": "until its browser closes"
+    "value": "until their browser closes"
   },
   "agentComputer.kept.until": {
     "value": "until {{time}}"
@@ -59166,7 +59118,7 @@
     "value": "This session already has {{max}} terminals open. Close one to open another."
   },
   "codeTerminal.ownFull": {
-    "value": "This agent already has {{max}} terminals open in its own folder. Close one to open another."
+    "value": "This agent already has {{max}} terminals open in their own folder. Close one to open another."
   },
   "codeTerminal.machineFull": {
     "value": "This computer already has {{max}} terminals open across all its agents and sessions. Close one to open another."
@@ -59283,7 +59235,7 @@
     "value": "started by the routine {{name}}"
   },
   "taskManager.delegated.stopNote": {
-    "value": "If you stop it, {{name}} is told you did and won't ask again on its own."
+    "value": "If you stop it, {{name}} is told you did and won't ask again on their own."
   },
   "taskManager.pause.button": {
     "value": "Pause all agents and routines"
@@ -59940,7 +59892,7 @@
     "value": "The last update failed."
   },
   "widgets.failure.budget_exceeded": {
-    "value": "{{name}} reached its budget for the month."
+    "value": "{{name}} reached their budget for the month."
   },
   "widgets.failure.waiting_computer": {
     "value": "{{name}}'s computer is away."
@@ -59997,7 +59949,7 @@
     "value": "{{name}}'s AI program isn't installed on the computer."
   },
   "widgets.needsAi.plan_not_shared": {
-    "value": "{{name}}'s plan serves only its owner, so it can't update widgets."
+    "value": "{{name}}'s plan serves only its owner, so {{name}} can't update widgets."
   },
   "widgets.wait.plan": {
     "value": "Waiting for {{name}}'s plan to reset {{when}}"
@@ -61110,7 +61062,7 @@
     "value": "Role"
   },
   "teamPlan.adjust.line": {
-    "value": "What it does"
+    "value": "What they do"
   },
   "teamPlan.adjust.instructions": {
     "value": "Instructions"
@@ -61713,10 +61665,10 @@
     "value": "Error code: {{id}}"
   },
   "teamTemplates.lead": {
-    "value": "A team for {{org}}, each agent in its own channel. You can adjust it before creating."
+    "value": "A team for {{org}}, each agent in their own channel. You can adjust it before creating."
   },
   "teamTemplates.leadPersonal": {
-    "value": "Your agents, each one talking to you in its own chat. You can adjust them before creating."
+    "value": "Your agents, each one talking to you in their own chat. You can adjust them before creating."
   },
   "teamTemplates.life.name": {
     "value": "Life in order"
@@ -61848,7 +61800,7 @@
     "value": "Customer service"
   },
   "teamTemplates.agents.iara.line": {
-    "value": "Answers customers on WhatsApp and email. Calls you when she doesn't know."
+    "value": "Answers customers on WhatsApp and email. Calls you when unsure."
   },
   "teamTemplates.agents.iara.routine": {
     "value": "Sum up what was left unanswered"
@@ -62223,7 +62175,7 @@
     "value": "Hi, I'm {{name}}, HR for the agents."
   },
   "arrival.welcome.computer.title": {
-    "value": "Every agent has its own computer"
+    "value": "Every agent has their own computer"
   },
   "arrival.welcome.computer.text": {
     "value": "On the computer, they open sites, use apps and run code, on their own. Whenever you like, you watch live or take control."
@@ -62301,10 +62253,10 @@
     "value": "A conversation for every subject"
   },
   "arrival.welcome.channels.text": {
-    "value": "Write as you would to someone on the team. Whoever knows the subject answers, person or agent. To talk to an agent, just call it by name."
+    "value": "Write as you would to someone on the team. Whoever knows the subject answers, person or agent. To talk to an agent, just call them by name."
   },
   "arrival.welcome.channels.textPersonal": {
-    "value": "Write as you would to someone you trust. Each agent takes care of its subject, and to talk to one, just call it by name."
+    "value": "Write as you would to someone you trust. Each agent takes care of a subject, and to talk to one, just call them by name."
   },
   "arrival.welcome.channels.list.a": {
     "value": "sales"
@@ -62451,7 +62403,7 @@
     }
   },
   "arrival.welcome.ready.noAi": {
-    "value": "{{name}} has no AI to think with yet. Connect one so its first delivery can start."
+    "value": "{{name}} has no AI to think with yet. Connect one so their first delivery can start."
   },
   "arrival.welcome.ready.feedback": {
     "value": "Tell us what's missing in {{where}}, in the Help menu (?) at the bottom left."
@@ -62463,8 +62415,7 @@
     "value": "{{name}} is still working"
   },
   "arrival.welcome.ready.delivery.workingLine": {
-    "value": "He says so in this conversation when he's done.",
-    "female": "She says so in this conversation when she's done."
+    "value": "They say so in this conversation when they're done."
   },
   "arrival.welcome.ready.delivery.see": {
     "value": "See the delivery"
@@ -67072,10 +67023,10 @@
     "value": "In <b>Users and permissions › Invite new users</b>, with access to the apps {{name}} will look after."
   },
   "plugins.playFlow.waiting": {
-    "value": "Waiting for the invitation. {{name}} checks by itself."
+    "value": "Waiting for the invitation. {{name}} keeps checking."
   },
   "plugins.playFlow.waitingApi": {
-    "value": "Waiting for the API. {{name}} checks by itself."
+    "value": "Waiting for the API. {{name}} keeps checking."
   },
   "plugins.playFlow.apiText": {
     "value": "One more step: turn on the Google Play Developer Reporting API in the service account's project."

@@ -359,7 +359,7 @@ describe("what a press opens in the last message", () => {
         agentRunId: "r-1",
         meta: { work: { steps: 2, calls: [{ name: "web_search" }, { name: "web_fetch" }] } },
       },
-      /^What she did/,
+      /^What they did/,
       "Read",
     ],
     [
@@ -454,7 +454,7 @@ describe("what a press opens in the last message", () => {
   test("so does one step of a done reply's work, opened among the others", async () => {
     const [, held] = OPENED.find(([what]) => what === "a done reply's work") ?? [];
     await withLast(held ?? {});
-    await press(/^What she did/);
+    await press(/^What they did/);
     await withLast(held ?? {});
     expect(follows()).toBe(true);
     await press(/^Read/);

@@ -105,12 +105,12 @@ describe("why an agent's AI can't answer in a call", () => {
 
   test("one sentence per cause, the reason choosing it, never one with a hole in it", () => {
     const line = (ai: CallAgentAi, agent = ada) => callAiLine(t, ai, agent, nameOf).replace(/\s/g, " ");
-    expect(line({ code: "no_ai" })).toBe("Ada won't reply because she has no AI connected.");
-    expect(line({ code: "no_ai", reason: "not_signed_in" })).toBe("Ada won't reply because her AI is signed out.");
+    expect(line({ code: "no_ai" })).toBe("Ada won't reply because they have no AI connected.");
+    expect(line({ code: "no_ai", reason: "not_signed_in" })).toBe("Ada won't reply because their AI is signed out.");
     expect(line({ code: "no_ai", reason: "cli_missing" })).toContain("isn't installed on the computer");
     expect(line({ code: "no_ai", reason: "commands_off" })).toContain("commands are turned off");
     // Names a model the call doesn't say.
-    expect(line({ code: "no_ai", reason: "model_off" })).toBe("Ada won't reply because she has no AI connected.");
+    expect(line({ code: "no_ai", reason: "model_off" })).toBe("Ada won't reply because they have no AI connected.");
     expect(line({ code: "limit" })).toBe("Ada can't answer now: the plan reached its limit.");
     expect(line({ code: "budget" })).toBe("Ada is out of budget.");
     expect(line({ code: "budget", people: ["bo"] })).toBe("You reached your AI usage limit for this month.");

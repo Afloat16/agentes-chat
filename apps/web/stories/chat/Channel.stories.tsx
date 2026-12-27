@@ -166,7 +166,7 @@ const answerRow = async () => {
 };
 
 /**
- * The same, with every agent's work shown: "What she did" on Ada's name's line, quiet as the rest of that line (ADR 0273,
+ * The same, with every agent's work shown: "What they did" on Ada's name's line, quiet as the rest of that line (ADR 0273,
  * addendum of 2026-12-14, second round), never between her words and the merge she asks for.
  */
 export const MessagesWithTheWork: StoryObj = {

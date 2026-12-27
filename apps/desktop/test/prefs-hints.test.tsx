@@ -1421,7 +1421,7 @@ describe("Settings › This computer › Folders and tools", () => {
           "About Claude accounts",
         );
         expect(describedBy(title?.querySelector(":scope > button.ac-hint"))).toBe(
-          "Each Acme agent picks its account on its own page. Accounts stay on this Mac only.",
+          "Each Acme agent picks their account on their own page. Accounts stay on this Mac only.",
         );
       },
     ));
@@ -1600,7 +1600,7 @@ describe("Settings › This computer › App settings", () => {
           },
           { title: "Let me know when an agent asks for a folder", hint: null, line: null },
           {
-            title: "Let me know when an agent needs me in its browser",
+            title: "Let me know when an agent needs me in their browser",
             hint: "The request already reaches your phone and the site. This tells you here too.",
             line: null,
           },

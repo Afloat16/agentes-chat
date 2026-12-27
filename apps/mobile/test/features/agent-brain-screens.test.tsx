@@ -380,7 +380,7 @@ describe("Use on other agents", () => {
   test("the autonomy goes along only while its switch is on, which says whose it is", async () => {
     for (const along of [true, false]) {
       const { state } = await open();
-      expect(words()).toContain("Never ask, as on this agent. Off: each keeps its own.");
+      expect(words()).toContain("Never ask, as on this agent. Off: each keeps their own.");
       const toggle = () => pressable(/^Include the autonomy/)?.getAttribute("aria-checked");
       expect(toggle()).toBe("true");
       if (!along) {
@@ -405,6 +405,6 @@ describe("Use on other agents", () => {
     await open({ [ADA_ID]: { status: "skipped", autonomy: { from: "always", to: "never" } } });
     await press(/^Ada/);
     await press(/^Use on/);
-    expect(words()).toContain("1 agent changed only its autonomy.");
+    expect(words()).toContain("1 agent changed only their autonomy.");
   });
 });

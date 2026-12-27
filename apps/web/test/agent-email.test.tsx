@@ -553,13 +553,13 @@ test("an answer that hasn't arrived says it is on its way after five minutes, un
     );
     await settle(6);
   };
-  expect(answered()).toContain("Answered by itself");
+  expect(answered()).toContain("Answered without asking");
   expect(answered()).not.toContain("Still on its way.");
   setSystemTime(start + 2 * 60_000);
   try {
     // The same answer as before from the server, only later.
     await readAgain();
-    expect(answered()).toContain("Answered by itself");
+    expect(answered()).toContain("Answered without asking");
     expect(answered()).toContain("Still on its way.");
     const answer = fake.conversations.get("quote")?.items.at(-1);
     Object.assign(answer ?? {}, { state: "delivered" });
@@ -652,7 +652,7 @@ test("what a stranger wrote is text: no markup, no picture and no link of theirs
   expect(thread?.textContent).toContain("Approved by someone who left");
   // Not sent yet: nobody says it was.
   const last = [...(thread?.querySelectorAll("li") ?? [])].find((e) => e.textContent?.includes("Sending now"));
-  expect(last?.textContent).not.toContain("by itself");
+  expect(last?.textContent).not.toContain("without asking");
 });
 
 test("a stranger's characters that turn the words around are written out, in every place they reach", async () => {
@@ -723,7 +723,7 @@ test("a conversation longer than what is read says so, and its first answer is s
     },
   });
   expect(shown()).toContain("Earlier emails aren't shown.");
-  expect(shown()).toContain("Answered by itself");
+  expect(shown()).toContain("Answered without asking");
   cleanup();
   await open(`${TAB}&mail=quote`);
   expect(shown()).not.toContain("Earlier emails");
@@ -765,7 +765,7 @@ test("an agent whose list is empty says nobody can write to it, and a paused one
       Object.assign(mail.settings.get(ADA_ID) ?? {}, { state: "creating" });
     },
   });
-  expect(shown()).toContain("Ada's work is paused, so it can't answer email.");
+  expect(shown()).toContain("Ada's work is paused, so they can't answer email.");
 });
 
 /** Ada answers only her owner. */

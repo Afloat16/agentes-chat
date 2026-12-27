@@ -69,7 +69,7 @@ describe("the right hand's settings", () => {
 
   test("the workspace's group is only for who manages it; everyone has their own", async () => {
     await show(screen, { state: team() });
-    const titles = ["Just for you", "What Lodi does by itself", "For the whole workspace · admins only"];
+    const titles = ["Just for you", "What Lodi does on their own", "For the whole workspace · admins only"];
     const at = titles.map((title) => words().indexOf(title));
     expect(at).not.toContain(-1);
     expect(at).toEqual(at.toSorted((a, b) => a - b));
@@ -214,7 +214,7 @@ describe("the right hand's page", () => {
 
   test("its instructions open to who may change them, and nobody else is shown the row", async () => {
     await show(page, { state: team([]) });
-    expect(words()).toContain("How it works");
+    expect(words()).toContain("How they work");
     expect(words()).not.toContain("What Lodi does");
     await show(page, { state: team([], { canEdit: true }) });
     await press("What Lodi does");
@@ -236,8 +236,8 @@ describe("the right hand's memory", () => {
   test("Forget all asks before it forgets anything", async () => {
     const { state } = await show(memory, { state: team([]) });
     await press("Forget all");
-    expect(on().getByRole("alertdialog", { name: "Forget what it learned from you?" }).textContent).toContain(
-      "What you asked it to remember stays",
+    expect(on().getByRole("alertdialog", { name: "Forget what the agent learned from you?" }).textContent).toContain(
+      "What you asked them to remember stays",
     );
     await press("Cancel");
     expect(asked(state, "memory.forgetRightHandLearned")).toEqual([]);
