@@ -4557,6 +4557,9 @@
   "desktopNotice.dm": {
     "value": "New direct message"
   },
+  "desktopNotice.thread_reply": {
+    "value": "New reply in a thread"
+  },
   "desktopNotice.agent_reply": {
     "value": "An agent replied"
   },
@@ -5336,9 +5339,6 @@
   },
   "noticePrefs.phoneOn": {
     "value": "In the phone app, even with the phone locked"
-  },
-  "noticePrefs.mac": {
-    "value": "Mac app"
   },
   "noticePrefs.macHelp": {
     "value": "While the app is open, even in the background"

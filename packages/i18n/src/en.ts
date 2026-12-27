@@ -2108,6 +2108,7 @@ export const en = {
   desktopNotice: {
     mention: "You were mentioned",
     dm: "New direct message",
+    thread_reply: "New reply in a thread",
     agent_reply: "An agent replied",
     agent_question: "A question for you",
     approval: "An approval is waiting for you",
@@ -2433,7 +2434,6 @@ export const en = {
     whatTitle: "What notifies you",
     browser: "This browser",
     phoneOn: "In the phone app, even with the phone locked",
-    mac: "Mac app",
     macHelp: "While the app is open, even in the background",
     failed: "Couldn't save that. Try again.",
     loadFailed: "Couldn't load your choices right now.",

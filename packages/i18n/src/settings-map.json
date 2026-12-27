@@ -50,7 +50,7 @@
   {"screen":"notifications","path":["settings.section.account","settings.section.notifications"],"page":"notifications","card":"noticePrefs.whereTitle"},
   {"screen":"notifications","path":["settings.section.account","settings.section.notifications"],"page":"notifications","card":"noticePrefs.whereTitle","title":"noticePrefs.browser","hint":"shell.browserNoticesHint"},
   {"screen":"notifications","path":["settings.section.account","settings.section.notifications"],"page":"notifications","card":"noticePrefs.whereTitle","title":"settings.section.download"},
-  {"screen":"notifications","path":["settings.section.account","settings.section.notifications"],"page":"notifications","card":"noticePrefs.whereTitle","title":"noticePrefs.mac","hint":"noticePrefs.macHelp","choices":["settings.thisDevice.section.app"]},
+  {"screen":"notifications","path":["settings.section.account","settings.section.notifications"],"page":"notifications","card":"noticePrefs.whereTitle","title":"settings.thisDevice.title","hint":"noticePrefs.macHelp","choices":["settings.thisDevice.section.app"]},
   {"screen":"notifications","path":["settings.section.account","settings.section.notifications"],"page":"notifications","card":"noticePrefs.whatTitle"},
   {"screen":"notifications","path":["settings.section.account","settings.section.notifications"],"page":"notifications","card":"noticePrefs.whatTitle","title":"noticePrefs.category.agentCalls.title","hint":"noticePrefs.category.agentCalls.help"},
   {"screen":"notifications","path":["settings.section.account","settings.section.notifications"],"page":"notifications","card":"noticePrefs.whatTitle","title":"noticePrefs.category.agentMentions.title","hint":"noticePrefs.category.agentCalls.help"},

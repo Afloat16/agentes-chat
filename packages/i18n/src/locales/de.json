@@ -1881,6 +1881,7 @@
   "desktopNotice": {
     "mention": "Du wurdest erwähnt",
     "dm": "Neue Direktnachricht",
+    "thread_reply": "Neue Antwort in einem Thread",
     "agent_reply": "Ein Agent hat geantwortet",
     "agent_question": "Eine Frage an dich",
     "approval": "Eine Freigabe wartet auf dich",
@@ -2177,7 +2178,6 @@
     "whatTitle": "Worüber du benachrichtigt wirst",
     "browser": "Dieser Browser",
     "phoneOn": "In der Handy-App, auch bei gesperrtem Handy",
-    "mac": "Mac-App",
     "macHelp": "Solange die App offen ist, auch im Hintergrund",
     "failed": "Das konnte nicht gespeichert werden. Versuch es noch einmal.",
     "loadFailed": "Deine Auswahl konnte gerade nicht geladen werden.",

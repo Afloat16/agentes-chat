@@ -1878,6 +1878,7 @@
   "desktopNotice": {
     "mention": "Je bent vermeld",
     "dm": "Nieuw direct bericht",
+    "thread_reply": "Nieuw antwoord in een thread",
     "agent_reply": "Een agent heeft geantwoord",
     "agent_question": "Een vraag voor jou",
     "approval": "Er wacht een goedkeuring op jou",
@@ -2174,7 +2175,6 @@
     "whatTitle": "Waarover je meldingen krijgt",
     "browser": "Deze browser",
     "phoneOn": "In de telefoonapp, ook als je telefoon vergrendeld is",
-    "mac": "Mac-app",
     "macHelp": "Zolang de app open is, ook op de achtergrond",
     "failed": "Kon dat niet opslaan. Probeer het opnieuw.",
     "loadFailed": "Kon je keuzes nu niet laden.",

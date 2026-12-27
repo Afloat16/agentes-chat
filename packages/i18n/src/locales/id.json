@@ -1809,6 +1809,7 @@
   "desktopNotice": {
     "mention": "Kamu disebut",
     "dm": "Pesan langsung baru",
+    "thread_reply": "Balasan baru di utas",
     "agent_reply": "Agen membalas",
     "agent_question": "Ada pertanyaan untukmu",
     "approval": "Ada persetujuan yang menunggumu",
@@ -2105,7 +2106,6 @@
     "whatTitle": "Apa yang memberimu notifikasi",
     "browser": "Browser ini",
     "phoneOn": "Di aplikasi ponsel, bahkan saat ponsel terkunci",
-    "mac": "Aplikasi Mac",
     "macHelp": "Selama aplikasi terbuka, bahkan di latar belakang",
     "failed": "Tidak bisa menyimpan. Coba lagi.",
     "loadFailed": "Tidak bisa memuat pilihanmu saat ini.",

@@ -1629,11 +1629,14 @@ fn checked(request: &Value) -> Result<Value, String> {
                 }
                 out["stop"] = json!({ "orgId": org()?, "phoneId": phone });
             }
-            // A call ringing the person (ADR 0298): the icon keeps calling until they come.
-            match request.get("ring") {
-                None => {}
-                Some(Value::Bool(ring)) => out["ring"] = json!(ring),
-                Some(_) => return Err("bad notification".into()),
+            // `ring`: a call ringing the person (ADR 0298), the icon keeps calling until they come. `sound`: the page
+            // left it silent (ADR 0070), the system's sound plays with it.
+            for flag in ["ring", "sound"] {
+                match request.get(flag) {
+                    None => {}
+                    Some(Value::Bool(on)) => out[flag] = json!(on),
+                    Some(_) => return Err("bad notification".into()),
+                }
             }
             Ok(out)
         }
@@ -1708,10 +1711,16 @@ fn notify(app: &AppHandle, request: &Value, site: &Url) {
     });
     let (title, body) = (request["title"].as_str().unwrap_or_default(), request["body"].as_str().unwrap_or_default());
     let ringing = request["ring"].as_bool() == Some(true);
-    show_notice(app, title, body, url, stop, ringing);
+    show_notice(app, title, body, url, stop, ringing, sounds(request));
     if ringing {
         ring(app);
     }
+}
+
+/// A notification's own sound: only for one the page left silent (`sound`, ADR 0070), never a call's, whose ring is
+/// the page's loop. A page from before asks nothing, and its notifications stay silent.
+fn sounds(request: &Value) -> bool {
+    request["sound"].as_bool() == Some(true) && request["ring"].as_bool() != Some(true)
 }
 
 /// The person wants the app's notifications (Preferences › General).
@@ -1732,12 +1741,13 @@ fn ring(app: &AppHandle) {
 /// A notification with the site's limits: `url` (a page of a server of the app's list, the one open or another,
 /// ADR 0154) opens when it is clicked.
 pub fn notice(app: &AppHandle, title: &str, body: &str, url: Url) {
-    show_notice(app, title, body, url, None, false);
+    show_notice(app, title, body, url, None, false, false);
 }
 
 /// `stop`: the server, workspace and phone a Stop button takes back, labelled in the app's language (none before
-/// the labels arrived). `ring`: a call's, which skips the gap between notifications (`notice_fits`).
-fn show_notice(app: &AppHandle, title: &str, body: &str, url: Url, stop: Option<Value>, ring: bool) {
+/// the labels arrived). `ring`: a call's, which skips the gap between notifications (`notice_fits`). `sound`: it plays
+/// the system's (`sounds`).
+fn show_notice(app: &AppHandle, title: &str, body: &str, url: Url, stop: Option<Value>, ring: bool, sound: bool) {
     let in_front = app.get_window(LABEL).and_then(|w| w.is_focused().ok()).unwrap_or(false);
     {
         let notices = app.state::<Notices>();
@@ -1747,6 +1757,9 @@ fn show_notice(app: &AppHandle, title: &str, body: &str, url: Url, stop: Option<
         }
     }
     let mut notice = Notice::new(title, body).opens(&url);
+    if sound {
+        notice = notice.sounds();
+    }
     if let (Some(stop), Some(label)) = (stop, crate::menus::labels(app).get("notifyStop").cloned()) {
         notice = notice.stops(label, stop);
     }
@@ -2547,6 +2560,8 @@ mod tests {
         );
         let call = json!({ "kind": "notify", "title": "Ana is calling", "body": "Voice call", "path": "/org/o1/c/c1", "ring": true });
         assert_eq!(checked(&call).map(|r| r["ring"].clone()), Ok(json!(true)));
+        let silent = json!({ "kind": "notify", "title": "Ana replied", "body": "ok", "path": "/org/o1/c/c1", "sound": true });
+        assert_eq!(checked(&silent).map(|r| r["sound"].clone()), Ok(json!(true)));
         let in_use = json!({ "kind": "notify", "title": "Lia is using Pixel 8", "body": "", "orgId": "o1", "phoneId": "p-1" });
         assert_eq!(checked(&in_use).map(|r| r["stop"].clone()), Ok(json!({ "orgId": "o1", "phoneId": "p-1" })));
         for bad in [
@@ -2559,6 +2574,8 @@ mod tests {
             json!({ "kind": "notify", "title": "x", "body": "", "phoneId": "p-1" }),
             json!({ "kind": "notify", "title": "x", "body": "", "orgId": "o1", "phoneId": "../p" }),
             json!({ "kind": "notify", "title": "x", "body": "", "ring": "yes" }),
+            json!({ "kind": "notify", "title": "x", "body": "", "sound": "default" }),
+            json!({ "kind": "notify", "title": "x", "body": "", "sound": 1 }),
         ] {
             assert!(checked(&bad).is_err(), "{bad}");
         }
@@ -2592,6 +2609,14 @@ mod tests {
             now += 300;
             assert!(loads.again(true, at(now)));
         }
+    }
+
+    #[test]
+    fn the_system_sound_only_for_what_the_page_left_silent() {
+        assert!(sounds(&json!({ "sound": true })));
+        assert!(!sounds(&json!({})), "a page from before asks nothing: silent");
+        assert!(!sounds(&json!({ "sound": false })), "the page played its own");
+        assert!(!sounds(&json!({ "sound": true, "ring": true })), "a call's ring is the page's loop");
     }
 
     #[test]

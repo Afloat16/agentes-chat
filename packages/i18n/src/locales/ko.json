@@ -1809,6 +1809,7 @@
   "desktopNotice": {
     "mention": "나를 멘션했어요",
     "dm": "새 다이렉트 메시지",
+    "thread_reply": "스레드에 새 답장",
     "agent_reply": "에이전트가 답장했어요",
     "agent_question": "나에게 온 질문",
     "approval": "승인을 기다리고 있어요",
@@ -2105,7 +2106,6 @@
     "whatTitle": "알림 받을 항목",
     "browser": "이 브라우저",
     "phoneOn": "휴대폰 앱에서, 휴대폰이 잠겨 있어도",
-    "mac": "Mac 앱",
     "macHelp": "앱이 열려 있는 동안, 백그라운드에서도",
     "failed": "저장하지 못했어요. 다시 시도하세요.",
     "loadFailed": "지금은 설정을 불러올 수 없어요.",

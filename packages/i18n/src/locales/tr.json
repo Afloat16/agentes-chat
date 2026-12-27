@@ -1877,6 +1877,7 @@
   "desktopNotice": {
     "mention": "Sizden bahsedildi",
     "dm": "Yeni doğrudan mesaj",
+    "thread_reply": "Bir ileti dizisinde yeni yanıt",
     "agent_reply": "Bir ajan yanıt verdi",
     "agent_question": "Size bir soru var",
     "approval": "Sizi bekleyen bir onay var",
@@ -2173,7 +2174,6 @@
     "whatTitle": "Neler bildirim gönderir",
     "browser": "Bu tarayıcı",
     "phoneOn": "Telefon uygulamasında, telefon kilitliyken bile",
-    "mac": "Mac uygulaması",
     "macHelp": "Uygulama açıkken, arka planda bile",
     "failed": "Kaydedilemedi. Tekrar deneyin.",
     "loadFailed": "Seçimleriniz şu an yüklenemedi.",
