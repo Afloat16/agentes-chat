@@ -3771,9 +3771,8 @@ html:not([data-pointer]) .channel-ref:focus-visible {
   -webkit-mask: var(--connector-icon) center / contain no-repeat;
   mask: var(--connector-icon) center / contain no-repeat;
 }
-/* A deep brand color (Jira's blue) sinks into a dark plate. */
-[data-theme="dark"] .link-pill__mark {
-  background: color-mix(in srgb, var(--connector-color, var(--ink)) 75%, var(--ink));
+[data-theme="dark"] :is(.link-pill__mark, .connector-icon__mark) {
+  background: var(--connector-color-dark, var(--ink));
 }
 /* Any other site's address (SitePill): its icon (a globe without one) where a service's logo stands, and the words' own
    weight (an address, not a name). */

@@ -1127,6 +1127,9 @@ textarea.ac-input:not(:hover, :focus-visible) {
   color: var(--ink);
   background: var(--raised);
 }
+[data-theme="dark"] .ac-brand {
+  color: var(--brand-dark, var(--ink));
+}
 .ac-brand svg {
   fill: currentColor;
 }
