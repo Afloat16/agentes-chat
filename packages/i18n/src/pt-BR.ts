@@ -18924,6 +18924,7 @@ export const ptBR = {
     connectedToast: "{{address}} conectado.",
     imapText: {
       icloud: "Os agentes entram no seu iCloud com uma senha de app, nunca com a sua senha da Apple.",
+      gmail: "Os agentes entram no seu Gmail com uma senha de app, nunca com a sua senha do Google.",
       other: "Os agentes entram no seu e-mail com uma senha de app (ou a senha da caixa, se o provedor não tiver).",
     },
     provider: "Onde fica o seu e-mail",
@@ -18933,6 +18934,7 @@ export const ptBR = {
     addressInvalid: "Digite um e-mail válido, como voce@empresa.com.br.",
     icloudHint: "Use o endereço do Mail do iCloud, como nome@icloud.com, mesmo que a sua Conta Apple use o {{name}}.",
     password: "Senha de app",
+    gmailAppPasswordNote: "A senha de app exige a verificação em duas etapas ligada na sua Conta Google.",
     passwordInvalid: "Cole a senha de app.",
     whatIs: "O que é uma senha de app?",
     whatIsText:

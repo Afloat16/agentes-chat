@@ -17419,6 +17419,7 @@
     "connectedToast": "{{address}} terhubung.",
     "imapText": {
       "icloud": "Agen masuk ke iCloud-mu dengan kata sandi aplikasi, bukan kata sandi Apple-mu.",
+      "gmail": "Agen masuk ke Gmail-mu dengan kata sandi aplikasi, bukan kata sandi Google-mu.",
       "other": "Agen masuk ke email-mu dengan kata sandi aplikasi (atau kata sandi kotak surat jika penyediamu tidak punya)."
     },
     "provider": "Di mana email-mu berada",
@@ -17428,6 +17429,7 @@
     "addressInvalid": "Ketik email yang valid, seperti kamu@perusahaan.com.",
     "icloudHint": "Pakai alamat iCloud Mail-mu, seperti nama@icloud.com, meskipun Akun Apple-mu memakai {{name}}.",
     "password": "Kata sandi aplikasi",
+    "gmailAppPasswordNote": "Kata sandi aplikasi memerlukan Verifikasi 2 Langkah aktif di akun Google Anda.",
     "passwordInvalid": "Tempel kata sandi aplikasi.",
     "whatIs": "Apa itu kata sandi aplikasi?",
     "whatIsText": "Kata sandi khusus untuk agen. Kamu membuatnya di situs email-mu dan bisa menghapusnya kapan saja, tanpa mengubah kata sandimu sendiri.",

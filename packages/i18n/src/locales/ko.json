@@ -17358,6 +17358,7 @@
     "connectedToast": "{{address}}을(를) 연결했어요.",
     "imapText": {
       "icloud": "에이전트는 Apple 비밀번호가 아니라 앱 비밀번호로 iCloud에 로그인해요.",
+      "gmail": "에이전트는 Google 비밀번호가 아니라 앱 비밀번호로 Gmail에 로그인해요.",
       "other": "에이전트는 앱 비밀번호로 이메일에 로그인해요(제공업체에 앱 비밀번호가 없으면 메일함 비밀번호)."
     },
     "provider": "이메일 위치",
@@ -17367,6 +17368,7 @@
     "addressInvalid": "you@company.com 같은 올바른 이메일을 입력하세요.",
     "icloudHint": "Apple 계정이 {{name}}을(를) 사용하더라도 name@icloud.com 같은 iCloud Mail 주소를 사용하세요.",
     "password": "앱 비밀번호",
+    "gmailAppPasswordNote": "앱 비밀번호를 사용하려면 Google 계정에 2단계 인증을 켜야 합니다.",
     "passwordInvalid": "앱 비밀번호를 붙여넣으세요.",
     "whatIs": "앱 비밀번호가 뭔가요?",
     "whatIsText": "에이전트 전용 비밀번호예요. 이메일 사이트에서 만들 수 있고, 내 비밀번호를 바꾸지 않고도 언제든 삭제할 수 있어요.",

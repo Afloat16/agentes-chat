@@ -18104,6 +18104,7 @@
     "connectedToast": "{{address}} gekoppeld.",
     "imapText": {
       "icloud": "Agents loggen in op je iCloud met een app-wachtwoord, nooit met je Apple-wachtwoord.",
+      "gmail": "Agents loggen in op je Gmail met een app-wachtwoord, nooit met je Google-wachtwoord.",
       "other": "Agents loggen in op je mail met een app-wachtwoord (of het wachtwoord van de mailbox als je provider geen app-wachtwoorden heeft)."
     },
     "provider": "Waar je mail staat",
@@ -18113,6 +18114,7 @@
     "addressInvalid": "Typ een geldig e-mailadres, zoals jij@bedrijf.nl.",
     "icloudHint": "Gebruik je iCloud Mail-adres, zoals naam@icloud.com, ook als je Apple-account {{name}} gebruikt.",
     "password": "App-wachtwoord",
+    "gmailAppPasswordNote": "Een app-wachtwoord vereist dat tweestapsverificatie is ingeschakeld voor je Google-account.",
     "passwordInvalid": "Plak het app-wachtwoord.",
     "whatIs": "Wat is een app-wachtwoord?",
     "whatIsText": "Een wachtwoord alleen voor de agents. Je maakt het aan op de site van je mail en kunt het altijd verwijderen, zonder je eigen wachtwoord te wijzigen.",

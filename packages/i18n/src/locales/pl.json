@@ -19311,6 +19311,7 @@
     "connectedToast": "Połączono {{address}}.",
     "imapText": {
       "icloud": "Agenci logują się do twojego iCloud hasłem aplikacji, nigdy hasłem Apple.",
+      "gmail": "Agenci logują się do twojego Gmail hasłem aplikacji, nigdy hasłem Google.",
       "other": "Agenci logują się do twojej poczty hasłem aplikacji (albo hasłem skrzynki, jeśli twój dostawca nie ma haseł aplikacji)."
     },
     "provider": "Gdzie jest twoja poczta",
@@ -19320,6 +19321,7 @@
     "addressInvalid": "Wpisz prawidłowy adres e-mail, na przykład ty@firma.com.",
     "icloudHint": "Użyj adresu iCloud Mail, na przykład imie@icloud.com, nawet jeśli twoje Konto Apple używa {{name}}.",
     "password": "Hasło aplikacji",
+    "gmailAppPasswordNote": "Hasło aplikacji wymaga włączenia weryfikacji dwuetapowej na Twoim koncie Google.",
     "passwordInvalid": "Wklej hasło aplikacji.",
     "whatIs": "Co to jest hasło aplikacji?",
     "whatIsText": "Hasło tylko dla agentów. Tworzysz je na stronie swojej poczty i możesz je usunąć w dowolnej chwili, bez zmiany własnego hasła.",

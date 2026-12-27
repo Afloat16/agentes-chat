@@ -18680,6 +18680,7 @@
     "connectedToast": "{{address}} collegato.",
     "imapText": {
       "icloud": "Gli agenti accedono al tuo iCloud con una password per app, mai con la tua password Apple.",
+      "gmail": "Gli agenti accedono al tuo Gmail con una password per app, mai con la tua password Google.",
       "other": "Gli agenti accedono alla tua email con una password per app (o la password della casella se il tuo provider non ne ha)."
     },
     "provider": "Dove si trova la tua email",
@@ -18689,6 +18690,7 @@
     "addressInvalid": "Scrivi un'email valida, come tu@azienda.com.",
     "icloudHint": "Usa il tuo indirizzo di iCloud Mail, come nome@icloud.com, anche se il tuo Account Apple usa {{name}}.",
     "password": "Password per app",
+    "gmailAppPasswordNote": "Una password per app richiede la verifica in due passaggi attivata nel tuo account Google.",
     "passwordInvalid": "Incolla la password per app.",
     "whatIs": "Cos'è una password per app?",
     "whatIsText": "Una password solo per gli agenti. La crei sul sito della tua email e puoi eliminarla quando vuoi, senza cambiare la tua password.",
