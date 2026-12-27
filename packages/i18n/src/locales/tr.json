@@ -8025,6 +8025,7 @@
       "corrected": "Bir kişi düzeltti: {{text}}",
       "seen": "Ajan bunu birden çok kez fark etti.",
       "skill": "Bu beceriyi kullanmaktan çıktı.",
+      "outside": "Dışarıdan içerik okunduktan sonra önerildi.",
       "asked": "Bir konuşmada istendi.",
       "budget": "Bu hafta aylık bütçesine ulaşıp durdu.",
       "noChannel": "Hiçbir kanalda değil."

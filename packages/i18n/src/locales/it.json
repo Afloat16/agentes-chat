@@ -8379,6 +8379,7 @@
       "corrected": "Una persona ha corretto: {{text}}",
       "seen": "L’agente lo ha notato più di una volta.",
       "skill": "Viene dall’uso di questa skill.",
+      "outside": "Proposto dopo aver letto contenuti esterni.",
       "asked": "Chiesto in una conversazione.",
       "budget": "Si è fermato questa settimana al budget mensile.",
       "noChannel": "Non è in nessun canale."

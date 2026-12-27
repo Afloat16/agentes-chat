@@ -3435,6 +3435,7 @@ export interface Proposal {
     | "corrected"
     | "seen"
     | "skill"
+    | "outside"
     | "asked"
     | "budget"
     | "no_channel"

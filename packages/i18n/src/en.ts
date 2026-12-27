@@ -9236,6 +9236,7 @@ export const en = {
       corrected: "A person corrected: {{text}}",
       seen: "The agent noticed this more than once.",
       skill: "It came from using this skill.",
+      outside: "Proposed after reading outside content.",
       asked: "Asked for in a conversation.",
       budget: "It stopped at its monthly budget this week.",
       noChannel: "It is in no channel.",

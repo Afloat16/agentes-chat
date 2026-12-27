@@ -19886,6 +19886,9 @@
   "proposals.whyCode.skill": {
     "value": "It came from using this skill."
   },
+  "proposals.whyCode.outside": {
+    "value": "Proposed after reading outside content."
+  },
   "proposals.whyCode.asked": {
     "value": "Asked for in a conversation."
   },

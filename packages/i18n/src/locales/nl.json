@@ -8102,6 +8102,7 @@
       "corrected": "Iemand heeft gecorrigeerd: {{text}}",
       "seen": "De agent zag dit meer dan eens.",
       "skill": "Dit komt uit het gebruik van deze skill.",
+      "outside": "Voorgesteld na het lezen van inhoud van buiten.",
       "asked": "Gevraagd in een gesprek.",
       "budget": "Is deze week gestopt bij het maandbudget.",
       "noChannel": "Zit in geen enkel kanaal."

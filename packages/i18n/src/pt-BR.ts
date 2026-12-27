@@ -8794,6 +8794,7 @@ export const ptBR = {
       corrected: "Uma pessoa corrigiu: {{text}}",
       seen: "O agente notou isso mais de uma vez.",
       skill: "Veio do uso desta skill.",
+      outside: "Proposto depois de ler conteúdo de fora.",
       asked: "Pedido em uma conversa.",
       budget: "Parou no orçamento mensal esta semana.",
       noChannel: "Não está em nenhum canal.",
