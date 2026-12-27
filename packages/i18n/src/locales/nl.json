@@ -10723,6 +10723,9 @@
     "code": {
       "previous_running": "Overgeslagen: de vorige draaide nog",
       "previous_waiting": "Overgeslagen: de vorige wachtte nog op iemand",
+      "previous_in_line": "Overgeslagen: de vorige wachtte nog op ruimte op de computer",
+      "previous_paused": "Overgeslagen: de vorige was na de pauze van de agents nog niet verdergegaan",
+      "previous_outage": "Overgeslagen: de vorige wachtte nog tot de AI weer antwoordde",
       "waiting_computer": "Overgeslagen: wacht op de computer van de agent",
       "waiting_ai": "Overgeslagen: de AI van de agent kon niet op de computer draaien",
       "waiting_plan": "Overgeslagen: wacht op het abonnement",

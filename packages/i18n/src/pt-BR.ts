@@ -11506,6 +11506,9 @@ export const ptBR = {
     code: {
       previous_running: "Pulada: a anterior ainda estava rodando",
       previous_waiting: "Pulada: a anterior ainda esperava alguém",
+      previous_in_line: "Pulada: a anterior ainda esperava vaga no computador",
+      previous_paused: "Pulada: a anterior ainda não tinha retomado depois da pausa dos agentes",
+      previous_outage: "Pulada: a anterior ainda esperava a IA voltar a responder",
       waiting_computer: "Pulada: esperando o computador do agente",
       waiting_ai: "Pulada: a IA do agente não conseguiu rodar no computador",
       waiting_plan: "Pulada: esperando o plano",

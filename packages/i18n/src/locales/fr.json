@@ -11044,6 +11044,9 @@
     "code": {
       "previous_running": "Sautée : la précédente était encore en cours",
       "previous_waiting": "Sautée : la précédente attendait encore quelqu'un",
+      "previous_in_line": "Sautée : la précédente attendait encore une place sur l'ordinateur",
+      "previous_paused": "Sautée : la précédente n'avait pas encore repris après la pause des agents",
+      "previous_outage": "Sautée : la précédente attendait encore que l'IA réponde à nouveau",
       "waiting_computer": "Sautée : en attente de l'ordinateur de l'agent",
       "waiting_ai": "Sautée : l'IA de l'agent n'a pas pu fonctionner sur l'ordinateur",
       "waiting_plan": "Sautée : en attente de l'abonnement",

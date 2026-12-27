@@ -11918,6 +11918,9 @@ export const en = {
     code: {
       previous_running: "Skipped: the previous one was still running",
       previous_waiting: "Skipped: the previous one was still waiting for someone",
+      previous_in_line: "Skipped: the previous one was still waiting for room on the computer",
+      previous_paused: "Skipped: the previous one hadn't resumed yet after the agents' pause",
+      previous_outage: "Skipped: the previous one was still waiting for the AI to answer again",
       waiting_computer: "Skipped: waiting for the agent's computer",
       /** The computer was on, but the agent's AI couldn't work there (signed out, turned off or out of date). */
       waiting_ai: "Skipped: the agent's AI couldn't run on the computer",

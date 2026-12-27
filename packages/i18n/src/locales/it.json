@@ -11060,6 +11060,9 @@
     "code": {
       "previous_running": "Saltata: la precedente era ancora in esecuzione",
       "previous_waiting": "Saltata: la precedente aspettava ancora qualcuno",
+      "previous_in_line": "Saltata: la precedente aspettava ancora spazio sul computer",
+      "previous_paused": "Saltata: la precedente non era ancora ripresa dopo la pausa degli agenti",
+      "previous_outage": "Saltata: la precedente aspettava ancora che l'IA tornasse a rispondere",
       "waiting_computer": "Saltata: in attesa del computer dell'agente",
       "waiting_ai": "Saltata: l'IA dell'agente non è riuscita a funzionare sul computer",
       "waiting_plan": "Saltata: in attesa del piano",

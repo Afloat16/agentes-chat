@@ -10288,6 +10288,9 @@
     "code": {
       "previous_running": "건너뜀: 이전 실행이 아직 진행 중이었어요",
       "previous_waiting": "건너뜀: 이전 실행이 아직 누군가를 기다리고 있었어요",
+      "previous_in_line": "건너뜀: 이전 실행이 아직 컴퓨터에 자리가 나기를 기다리고 있었어요",
+      "previous_paused": "건너뜀: 에이전트 일시 중지 후 이전 실행이 아직 재개되지 않았어요",
+      "previous_outage": "건너뜀: 이전 실행이 아직 AI가 다시 응답하기를 기다리고 있었어요",
       "waiting_computer": "건너뜀: 에이전트의 컴퓨터를 기다리는 중",
       "waiting_ai": "건너뜀: 에이전트의 AI가 컴퓨터에서 실행되지 못했어요",
       "waiting_plan": "건너뜀: 요금제를 기다리는 중",

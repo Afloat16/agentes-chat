@@ -10331,6 +10331,9 @@
     "code": {
       "previous_running": "Dilewati: yang sebelumnya masih berjalan",
       "previous_waiting": "Dilewati: yang sebelumnya masih menunggu seseorang",
+      "previous_in_line": "Dilewati: yang sebelumnya masih menunggu tempat di komputer",
+      "previous_paused": "Dilewati: yang sebelumnya belum berlanjut setelah agen dijeda",
+      "previous_outage": "Dilewati: yang sebelumnya masih menunggu AI menjawab lagi",
       "waiting_computer": "Dilewati: menunggu komputer agen",
       "waiting_ai": "Dilewati: AI agen tidak bisa berjalan di komputer",
       "waiting_plan": "Dilewati: menunggu paket",

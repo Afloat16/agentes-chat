@@ -10629,6 +10629,9 @@
     "code": {
       "previous_running": "Atlandı: önceki hâlâ çalışıyordu",
       "previous_waiting": "Atlandı: önceki hâlâ birini bekliyordu",
+      "previous_in_line": "Atlandı: önceki hâlâ bilgisayarda yer bekliyordu",
+      "previous_paused": "Atlandı: ajanların duraklatılmasından sonra önceki henüz devam etmemişti",
+      "previous_outage": "Atlandı: önceki hâlâ yapay zekanın yeniden yanıt vermesini bekliyordu",
       "waiting_computer": "Atlandı: ajanın bilgisayarı bekleniyor",
       "waiting_ai": "Atlandı: ajanın yapay zekası bilgisayarda çalışamadı",
       "waiting_plan": "Atlandı: plan bekleniyor",

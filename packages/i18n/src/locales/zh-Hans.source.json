@@ -25855,6 +25855,15 @@
   "routines.code.previous_waiting": {
     "value": "Skipped: the previous one was still waiting for someone"
   },
+  "routines.code.previous_in_line": {
+    "value": "Skipped: the previous one was still waiting for room on the computer"
+  },
+  "routines.code.previous_paused": {
+    "value": "Skipped: the previous one hadn't resumed yet after the agents' pause"
+  },
+  "routines.code.previous_outage": {
+    "value": "Skipped: the previous one was still waiting for the AI to answer again"
+  },
   "routines.code.waiting_computer": {
     "value": "Skipped: waiting for the agent's computer"
   },

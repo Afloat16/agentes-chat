@@ -11405,6 +11405,9 @@
     "code": {
       "previous_running": "Pominięto: poprzednie uruchomienie wciąż trwało",
       "previous_waiting": "Pominięto: poprzednie uruchomienie wciąż czekało na kogoś",
+      "previous_in_line": "Pominięto: poprzednie uruchomienie wciąż czekało na miejsce na komputerze",
+      "previous_paused": "Pominięto: poprzednie uruchomienie nie zostało jeszcze wznowione po wstrzymaniu agentów",
+      "previous_outage": "Pominięto: poprzednie uruchomienie wciąż czekało, aż AI znów odpowie",
       "waiting_computer": "Pominięto: czeka na komputer agenta",
       "waiting_ai": "Pominięto: AI agenta nie mogło działać na komputerze",
       "waiting_plan": "Pominięto: czeka na plan",

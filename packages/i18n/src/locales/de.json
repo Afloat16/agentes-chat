@@ -10684,6 +10684,9 @@
     "code": {
       "previous_running": "Übersprungen: Die vorherige lief noch",
       "previous_waiting": "Übersprungen: Die vorherige wartete noch auf jemanden",
+      "previous_in_line": "Übersprungen: Die vorherige wartete noch auf Platz am Computer",
+      "previous_paused": "Übersprungen: Die vorherige lief nach der Pause der Agenten noch nicht weiter",
+      "previous_outage": "Übersprungen: Die vorherige wartete noch darauf, dass die KI wieder antwortet",
       "waiting_computer": "Übersprungen: wartet auf den Computer des Agenten",
       "waiting_ai": "Übersprungen: Die KI des Agenten konnte auf dem Computer nicht laufen",
       "waiting_plan": "Übersprungen: wartet auf das Abo",
