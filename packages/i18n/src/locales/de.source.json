@@ -54874,6 +54874,15 @@
   "chat.webSites.label": {
     "value": "Sites it looked at"
   },
+  "chat.behind.other": {
+    "value": "on another request"
+  },
+  "chat.behind.next": {
+    "value": {
+      "one": "reads it at the next pause",
+      "other": "read it at the next pause"
+    }
+  },
   "chat.activity.schedulingReminder": {
     "value": "scheduling a reminder"
   },

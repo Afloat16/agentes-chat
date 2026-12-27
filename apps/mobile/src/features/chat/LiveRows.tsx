@@ -1,4 +1,11 @@
-import { elapsedClock, type LiveRun, type TypingWho, usesBrowser } from "@agenteschat/client";
+import {
+  elapsedClock,
+  type LiveRun,
+  type Message,
+  type TypingWho,
+  useSteerStore,
+  usesBrowser,
+} from "@agenteschat/client";
 import {
   type ActivityEntry,
   activitySentence,
@@ -16,6 +23,7 @@ import {
 } from "@agenteschat/client/lib/activity";
 import type { WorkBelow } from "@agenteschat/client/lib/long-work";
 import { barApp, barStep, type ToolLine } from "@agenteschat/client/lib/work";
+import { runsOnLine } from "@agenteschat/client/lib/working-line";
 import { type ComponentProps, type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -121,6 +129,8 @@ export function browsingRuns(runs: LiveRun[]): LiveRun[] {
 export function WorkingLine({
   runs,
   works = NO_WORKS,
+  messages = NO_MESSAGES,
+  meId = null,
   consults,
   onOpenBrowser,
   onSeeConsult,
@@ -133,6 +143,9 @@ export function WorkingLine({
   runs: LiveRun[];
   /** Long work whose card is further up (`worksBelow`): the line speaks for it as for a run. Its stop is the card's. */
   works?: readonly WorkBelow[];
+  /** The conversation's messages, oldest first, and who reads: whether the work is at the newest one (`runsOnLine`). */
+  messages?: readonly Message[];
+  meId?: string | null;
   consults: ConsultWithDetails[];
   /** "Ver" on that work: goes to its card. */
   onSeeWork?: (anchorId: string) => void;
@@ -164,7 +177,7 @@ export function WorkingLine({
   const said = useLineText();
   const piece = useLinePiece();
   const agentName = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
-  const atIt = works.length > 0 ? [...works, ...runs] : runs;
+  const atIt = runsOnLine([...works, ...runs], messages, meId, useSteerStore());
   const entries = workingEntries(atIt, consults, agentName);
   const asking = barAsking(entries);
   const agents = entries.filter((e) => e.type === "agent");
@@ -330,6 +343,7 @@ export function WorkingLine({
 }
 
 const NO_WORKS: readonly WorkBelow[] = [];
+const NO_MESSAGES: readonly Message[] = [];
 
 /** A style handed to an animated view (the line's sides, at rest narrower with the field's). */
 type AnimatedViewStyle = ComponentProps<typeof Animated.View>["style"];

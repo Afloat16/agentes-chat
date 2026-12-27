@@ -22434,6 +22434,11 @@
       "more": "{{count}} weitere",
       "label": "Angesehene Websites"
     },
+    "behind": {
+      "other": "an anderer Anfrage",
+      "next_one": "liest es bei der nächsten Pause",
+      "next_other": "lesen es bei der nächsten Pause"
+    },
     "activity": {
       "schedulingReminder": "Planen einer Erinnerung",
       "creatingRoutine": "Erstellen einer Routine",

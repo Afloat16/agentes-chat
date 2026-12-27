@@ -23152,6 +23152,12 @@
       "more": "altri {{count}}",
       "label": "Siti consultati"
     },
+    "behind": {
+      "other": "su un'altra richiesta",
+      "next_one": "lo legge alla prossima pausa",
+      "next_many": "lo leggono alla prossima pausa",
+      "next_other": "lo leggono alla prossima pausa"
+    },
     "activity": {
       "schedulingReminder": "programmando un promemoria",
       "creatingRoutine": "creando una routine",

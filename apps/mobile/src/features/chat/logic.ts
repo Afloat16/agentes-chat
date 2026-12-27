@@ -16,7 +16,14 @@ import type {
 } from "@agenteschat/client";
 import { codingAcknowledged, codingTaskId, codingUpdateLabel } from "@agenteschat/client";
 import { actionCardOf, agentProposalOf, costlyProposalOf } from "@agenteschat/client/lib/action-cards";
-import { type ActivityEntry, barEntries, type barWords, markedPieces, markInk } from "@agenteschat/client/lib/activity";
+import {
+  type ActivityEntry,
+  barEntries,
+  type barWords,
+  markedPieces,
+  markInk,
+  turnAtWork,
+} from "@agenteschat/client/lib/activity";
 import { splitChannelRefs } from "@agenteschat/client/lib/channel-refs";
 import { type RunPosition, runPosition } from "@agenteschat/client/lib/chat";
 import { CHAT_RHYTHM, type ChatStyle, type ChatTextSize, type ChatTone } from "@agenteschat/client/lib/chat-look";
@@ -997,7 +1004,7 @@ export function lineStops(entries: ActivityEntry[], runs: LiveRun[], canStop: (r
 export function awayRun(entries: ActivityEntry[], runs: LiveRun[]): LiveRun | undefined {
   const agents = entries.filter((e) => e.type === "agent");
   const solo = agents.length === 1 ? agents[0] : undefined;
-  return solo ? runs.find((r) => r.agentId === solo.id) : undefined;
+  return solo ? turnAtWork(runs, solo.id) : undefined;
 }
 
 /**

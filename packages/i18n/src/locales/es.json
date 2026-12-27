@@ -23047,6 +23047,12 @@
       "more": "{{count}} más",
       "label": "Sitios que miró"
     },
+    "behind": {
+      "other": "en otro pedido",
+      "next_one": "lo lee en la próxima pausa",
+      "next_many": "lo leen en la próxima pausa",
+      "next_other": "lo leen en la próxima pausa"
+    },
     "activity": {
       "schedulingReminder": "programando un recordatorio",
       "creatingRoutine": "creando una rutina",

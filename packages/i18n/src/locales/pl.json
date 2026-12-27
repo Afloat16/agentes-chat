@@ -23860,6 +23860,13 @@
       "more": "jeszcze {{count}}",
       "label": "Przejrzane strony"
     },
+    "behind": {
+      "other": "przy innej prośbie",
+      "next_one": "przeczyta to przy następnej przerwie",
+      "next_few": "przeczytają to przy następnej przerwie",
+      "next_many": "przeczytają to przy następnej przerwie",
+      "next_other": "przeczytają to przy następnej przerwie"
+    },
     "activity": {
       "schedulingReminder": "planowanie przypomnienia",
       "creatingRoutine": "tworzenie rutyny",

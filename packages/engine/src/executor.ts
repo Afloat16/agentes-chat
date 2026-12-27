@@ -82,6 +82,7 @@ import { judgeAskKind, recordAskKind } from "./asks";
 import {
   accountablePerson,
   actsForNobody,
+  askerHere,
   fedByRoutine,
   fromApp,
   mailFed,
@@ -2091,6 +2092,8 @@ async function executeRunInner(
   // So is work asked out loud in a call, from its first event: a device that missed the delivery's mark still hears it.
   let bg: { background?: true } =
     run.background || run.workId || callAskOf(claimedTrigger?.meta) ? { background: true as const } : {};
+  /** Who asked for it, said with its first step (`askerHere`). */
+  let asker: string | null = null;
   /** For the call to say, handed over by `finished`: its answer (`callAnswer`), or what it wrote as it stopped on a person. */
   let unsaid: string | null = null;
   if (!askingForRoom) {
@@ -2326,6 +2329,7 @@ async function executeRunInner(
     agentId: run.agentId,
     status,
     ...bg,
+    ...(status === "running" && asker ? { askedById: asker } : {}),
     ...(outage ? { outage } : {}),
     ...(computer ? { computer } : {}),
     ...(usage ? { usage } : {}),
@@ -3026,6 +3030,7 @@ async function executeRunInner(
     !run.background &&
     brainOf(agent.brain) === "claude_code" &&
     !runMessageMeta(run, trigger).viaRoutine;
+  asker = await askerHere(db, run, claimedTrigger ?? undefined).catch(() => null);
   if (!askingForRoom) await publishChannelEvent(deps.pubsub, event("running"));
   // Tools on demand (ADR 0043): a new run lists the core tools and the groups the judge expects it to need.
   let toolChoice = null as ToolGroupChoice | null;

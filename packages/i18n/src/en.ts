@@ -24401,6 +24401,14 @@ export const en = {
       /** What a screen reader calls the list. */
       label: "Sites it looked at",
     },
+    /** After an agent's name while they work, under a message that isn't what they are working on. */
+    behind: {
+      /** They work on somebody's request from before that message. Also after several agents' names. */
+      other: "on another request",
+      /** They take that message in at the next pause of their work. Also after several agents' names. */
+      next_one: "reads it at the next pause",
+      next_other: "read it at the next pause",
+    },
     activity: {
       schedulingReminder: "scheduling a reminder",
       creatingRoutine: "creating a routine",

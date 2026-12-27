@@ -504,6 +504,10 @@ export function chatRoutes(deps: AppDeps) {
                 status: z.enum(["queued", "running", "waiting_approval", "waiting_input"]),
                 threadId: z.uuid().nullable(),
                 triggerMessageId: z.uuid(),
+                askedById: z.string().nullable().openapi({
+                  description:
+                    "The person who asked for it, also when an agent's message started it. Null when their request isn't in this conversation, and for a routine's or background work.",
+                }),
                 startedAt: z.string().nullable(),
                 heartbeatAt: z.string().nullable().openapi({ description: "Last sign of life of its worker." }),
                 createdAt: z.string(),

@@ -21739,6 +21739,10 @@
       "more": "{{count}} lagi",
       "label": "Situs yang dilihat"
     },
+    "behind": {
+      "other": "di permintaan lain",
+      "next_other": "membacanya di jeda berikutnya"
+    },
     "activity": {
       "schedulingReminder": "menjadwalkan pengingat",
       "creatingRoutine": "membuat rutinitas",

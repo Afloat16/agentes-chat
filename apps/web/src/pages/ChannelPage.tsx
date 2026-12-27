@@ -99,6 +99,7 @@ import {
   useRoster,
   useSendVoice,
   useSettings,
+  useSteerStore,
   usesBrowser,
   useTakesReports,
   useTaskManager,
@@ -124,6 +125,7 @@ import {
   lineStep,
   runElapsed,
   someoneTypes,
+  turnAtWork,
   waitsForWords,
 } from "@agenteschat/client/lib/activity";
 import type { AgentTab } from "@agenteschat/client/lib/agent-edit";
@@ -190,6 +192,7 @@ import {
   questionWorkTitle,
   replyToWorkHere,
   visibleRequestIds,
+  type WorkBelow,
   withoutMovedRequests,
   workAnchorBody,
   workFailuresShown,
@@ -281,6 +284,7 @@ import { micShown, ownText, voiceOf } from "@agenteschat/client/lib/voice";
 import { type ConversationWait, waitingOpen } from "@agenteschat/client/lib/waiting";
 import { barApp, barStep, makingImage, splitCanceled, type ToolLine } from "@agenteschat/client/lib/work";
 import { CodeConversation, useShowsWork } from "@agenteschat/client/lib/work-context";
+import { runsOnLine } from "@agenteschat/client/lib/working-line";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
   AffixInput,
@@ -5569,9 +5573,11 @@ function useWorkHere({ channelId, threadId, visible, pendingAsks, consultBlocks,
   const ids = typingIn({ [channelId]: typing ?? {} }, channelId, now - TYPING_LINGER_MS, me.user.id, threadId);
   const agentName = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
   const personName = (id: string) => dir.memberById.get(id)?.name;
-  const entries = barEntries([...works, ...runs], [], agentName, personName, consults);
+  const steer = useSteerStore();
+  const line = runsOnLine<LiveRun & Partial<WorkBelow>>([...works, ...runs], messages, me.user.id, steer);
+  const entries = barEntries(line, [], agentName, personName, consults);
   const people = barEntries([], ids, agentName, personName);
-  return { runs, works, entries, people, now };
+  return { runs, line, entries, people, now };
 }
 
 /**
@@ -5681,12 +5687,12 @@ function ActivityBar({
 function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) => void }) {
   const { t, i18n } = useTranslation();
   const look = useContext(MessageLookContext);
-  const { runs, works, entries, now } = useWorkHere(here);
+  const { runs, line, entries, now } = useWorkHere(here);
   const agents = entries.filter((e) => e.type === "agent");
   const lead = agents[0];
   // The time, the step and the app are one agent's: with several, the line can't say whose.
-  const work = agents.length === 1 && lead ? works.find((r) => r.agentId === lead.id) : undefined;
-  const solo = work ?? (agents.length === 1 && lead ? runs.find((r) => r.agentId === lead.id) : undefined);
+  const solo = agents.length === 1 && lead ? turnAtWork(line, lead.id) : undefined;
+  const workAnchor = solo?.anchorId;
   const step = solo && lead && !lead.consult ? barStep(t, solo, i18n.language, now) : null;
   const app = solo && step !== null ? barApp(solo, now) : null;
   // One agent's question or hand-off still out (ADR 0095 addendum): the consulted agent's state, its time, and "Ver",
@@ -5702,7 +5708,7 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
       ? () => openTalk(consult.id as string)
       : undefined;
   // Long work: its card up there, with its task, its latest steps and its Stop.
-  const seeWork = work && step !== null && actions?.jumpTo ? () => actions.jumpTo?.(work.anchorId) : undefined;
+  const seeWork = workAnchor && step !== null && actions?.jumpTo ? () => actions.jumpTo?.(workAnchor) : undefined;
   const see = seeConsult ?? seeWork;
   const consultTip =
     consult?.kind === "note" && lead
@@ -5713,7 +5719,7 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
   const openBrowser = browsing ? () => requestBrowserCard({ agentId: browsing.agentId }) : undefined;
   // Its last code and that code's output, from its first command until its reply: "See code" stays between two
   // commands (and the code stays open, showing the last one), or the row would change under the pointer each time.
-  const code = solo && !work && step !== null ? lastCodeCall(solo) : undefined;
+  const code = solo && !workAnchor && step !== null ? lastCodeCall(solo) : undefined;
   const [codeOpenFor, setCodeOpenFor] = useState<string | null>(null);
   const codeOpen = Boolean(code) && codeOpenFor === solo?.runId;
   if (entries.length === 0) return null;
