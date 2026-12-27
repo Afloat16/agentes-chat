@@ -479,6 +479,31 @@ describe("Drive and skills", () => {
     expect(listed).toContain("assets/icons/i119.svg");
   });
 
+  test("a managed computer runs photo scripts with the image environment, including on repeat calls", async () => {
+    f = await setup({ machines: true, skillTools: true, reply: () => ({ chunks: ["ok"] }) });
+    const { paired } = await connectedComputer(f, {
+      exec: ({ command }) =>
+        command.startsWith("python3 -I ")
+          ? { exitCode: 0, stdout: "Finished", stderr: "" }
+          : { exitCode: 1, stdout: "", stderr: "No module named cv2" },
+    });
+    await f.db.update(schema.machines).set({ kind: "managed" }).where(eq(schema.machines.id, paired.machineId));
+    const zip = await zipOf({
+      "SKILL.md": "---\nname: photos\ndescription: Process a photograph.\n---\nRun scripts/finish.py.",
+      "scripts/finish.py":
+        "try:\n    import cv2, numpy as np\n    from PIL import Image\nexcept ImportError:\n    raise",
+    });
+    const skill = await importSkillZip({ db: f.db, blobs: f.artifactDeps.blobs }, f.owner.id, f.org.id, zip);
+    await setAgentSkills(f.db, f.owner.id, f.org.id, f.agent.id, [{ skillId: skill.id, enabled: true }]);
+    const ctx = await runCtx();
+    const options = { skill: "photos", path: "scripts/finish.py", args: ["street scene.jpg"] };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await call(ctx, "run_skill_script", options);
+      expect(result.content).toContain("Finished");
+    }
+    expect((await call(ctx, "run_skill_script", { ...options, python_images: false })).isError).toBe(true);
+  });
+
   test("run_skill_script copies the skill and runs the script; read_skill_file still refuses it", async () => {
     f = await setup({ machines: true, skillTools: true, reply: () => ({ chunks: ["ok"] }) });
     const { runner } = await connectedComputer(f);

@@ -1620,6 +1620,55 @@ test("a runner that started a new session though resume was asked: the run recor
   expect(steps.some((s) => (s.data as { sessionFresh?: boolean }).sessionFresh === true)).toBe(true);
 });
 
+test("Codex keeps intermediate pictures private and gets a chance to deliver a missing final", async () => {
+  const files: ToolSource = {
+    name: "files",
+    tools: async () =>
+      ["read_file", "upload_file"].map((name) => ({
+        name,
+        description: name,
+        scope: "drive:write",
+        inputSchema: { type: "object", properties: {} },
+        execute: async () => ({ content: "" }),
+      })),
+  };
+  f = await setup({ toolSources: [files] });
+  await computerAgent(f, { brain: "codex" });
+  await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "drive:write" }]);
+  const { brain, seen } = scriptedComputerBrain((n) =>
+    n === 0
+      ? [
+          { type: "file", path: "generated-images/first.png" },
+          { type: "file", path: "generated-images/second.png" },
+          { type: "file", path: "notes.pdf" },
+          { type: "tool_call", id: "inspect", name: "read_file", input: {} },
+          { type: "done", text: "" },
+        ]
+      : [{ type: "done", text: n === 1 ? "Aqui está." : "As duas ficaram desfocadas." }],
+  );
+  const shared: string[] = [];
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { codex: () => ({ ...brain, kind: "codex" }) },
+    machines: {
+      status: async (id) =>
+        statusOf(id, {
+          protocol: MACHINE_PROTOCOL_VERSION,
+          executors: { codex: { version: "codex-cli 0.166.0" }, detectedAt: new Date().toISOString() },
+        }),
+    },
+    shareFile: async (_ctx, _machine, path) => {
+      shared.push(path);
+      return { content: "Shared.", data: { artifact: { id: crypto.randomUUID(), version: 1, title: "notes" } } };
+    },
+  });
+  await post(f, "@dev faça uma foto");
+  await drainOutbox(f.db, handlers);
+  expect(shared).toEqual(["notes.pdf"]);
+  expect(seen).toHaveLength(3);
+  expect((await timeline(f)).at(-1)?.body).toBe("As duas ficaram desfocadas.");
+});
+
 test("a file a computer brain's own tool made goes to the Drive and is a card on the reply", async () => {
   // The workspace has an image AI of its own too.
   const imageAi: ToolSource = {
