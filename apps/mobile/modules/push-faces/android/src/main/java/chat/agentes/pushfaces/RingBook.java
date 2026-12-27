@@ -21,18 +21,32 @@ public final class RingBook {
   /** A ring stays known this long past its end, for what comes late. */
   static final long KEPT_MS = 60_000;
 
+  /**
+   * A server that says no end pushes a ring again every 5 s for as long as it goes on: with none for this long, it
+   * ended. One push may be lost.
+   */
+  static final long AGAIN_MS = 12_000;
+
   /** What a push does here. `APP`: the open app hears it as any push, and rings by itself. */
   public enum Act { AS_TODAY, RING, APP, NOTHING }
 
   private static final class Ring {
-    final long stopAt;
+    /** Its end. One whose pushes don't say it goes on from each to the next, never past this. */
+    final long endsAt;
+    final boolean again;
+    long stopAt;
     boolean over;
     /** The system's notification rings for it. */
     boolean shown;
 
-    Ring(long stopAt, boolean over) {
-      this.stopAt = stopAt;
-      this.over = over;
+    Ring(long endsAt, boolean again) {
+      this.endsAt = endsAt;
+      this.again = again;
+      this.stopAt = endsAt;
+    }
+
+    void pushed(long now) {
+      if (again) stopAt = Math.min(now + AGAIN_MS, endsAt);
     }
   }
 
@@ -54,11 +68,18 @@ public final class RingBook {
       end(line, now);
       return Act.AS_TODAY;
     }
-    // A server that doesn't say when the ring ends pushes it again every few seconds instead.
-    if (!"call_incoming".equals(kind) || empty(id) || empty(endsAt)) return Act.AS_TODAY;
+    if (!"call_incoming".equals(kind) || empty(id)) return Act.AS_TODAY;
     forget(now);
-    if (rings.containsKey(id)) return Act.NOTHING;
-    rings.put(id, new Ring(stopAt(endsAt, now), false));
+    boolean again = empty(endsAt);
+    Ring ring = rings.get(id);
+    if (ring == null) {
+      ring = new Ring(again ? now + RING_MS : stopAt(endsAt, now), again);
+      rings.put(id, ring);
+    } else if (!again || !ring.again || ring.over) {
+      return Act.NOTHING;
+    }
+    ring.pushed(now);
+    if (ring.shown) return Act.NOTHING;
     return inFront ? Act.APP : Act.RING;
   }
 
@@ -81,7 +102,9 @@ public final class RingBook {
     forget(now);
     Ring ring = rings.get(id);
     if (ring == null) {
-      rings.put(id, new Ring(now + RING_MS, true));
+      ring = new Ring(now + RING_MS, false);
+      ring.over = true;
+      rings.put(id, ring);
       return false;
     }
     boolean was = up(ring, now);
@@ -99,6 +122,18 @@ public final class RingBook {
   synchronized long left(String id, long now) {
     Ring ring = rings.get(id);
     return ring != null && up(ring, now) ? ring.stopAt - now : 0;
+  }
+
+  /** After how long Android itself is to take its notification down (ms): its end, whatever the pushes do. */
+  synchronized long lasts(String id, long now) {
+    Ring ring = rings.get(id);
+    return ring != null ? Math.max(ring.endsAt - now, 1) : 1;
+  }
+
+  /** It goes on from push to push, and only this app's own process can end it when they stop. */
+  synchronized boolean goesByPushes(String id) {
+    Ring ring = rings.get(id);
+    return ring != null && ring.again;
   }
 
   /** The system's notification rings for it, or no longer does: the open app's own ring screen took over. */
@@ -129,6 +164,7 @@ public final class RingBook {
     for (Map.Entry<String, Ring> e : rings.entrySet()) {
       Ring r = e.getValue();
       out.append(e.getKey()).append(' ').append(r.stopAt).append(' ').append(r.over).append(' ').append(r.shown);
+      out.append(' ').append(r.again).append(' ').append(r.endsAt);
       out.append('\n');
     }
     return out.toString();
@@ -138,9 +174,11 @@ public final class RingBook {
     RingBook book = new RingBook();
     for (String line : saved.split("\n")) {
       String[] parts = line.split(" ");
-      if (parts.length != 4) continue;
+      if (parts.length != 6) continue;
       try {
-        Ring ring = new Ring(Long.parseLong(parts[1]), Boolean.parseBoolean(parts[2]));
+        Ring ring = new Ring(Long.parseLong(parts[5]), Boolean.parseBoolean(parts[4]));
+        ring.stopAt = Long.parseLong(parts[1]);
+        ring.over = Boolean.parseBoolean(parts[2]);
         ring.shown = Boolean.parseBoolean(parts[3]);
         book.rings.put(parts[0], ring);
       } catch (NumberFormatException e) {
@@ -157,6 +195,33 @@ public final class RingBook {
    */
   static boolean callStyle(int sdk, boolean asked) {
     return sdk >= 31 && asked;
+  }
+
+  /**
+   * Whether the ring is a foreground service's notification (`RingService`), with no full screen asked for: the only
+   * other way to a call's own style, without which a ring from Android 16 is no ringtone, and any notification's sound
+   * ends it. From Android 12 also one that goes on by its pushes: Android freezes a process with no such service some
+   * 10 s after the last, and it couldn't stop the ring.
+   */
+  static boolean byService(int sdk, boolean asked, boolean byPushes) {
+    return !asked && (sdk >= 35 || sdk >= 31 && byPushes);
+  }
+
+  /**
+   * Whether the ring says it is an alarm. From Android 15 a notification is lowered or muted, to its end, when others of
+   * its app sounded within a minute; alarms are spared, calls are not. In Do Not Disturb it is a call, by whose rules
+   * it is let through or not.
+   */
+  static boolean asAlarm(int sdk, boolean doNotDisturb) {
+    return sdk >= 35 && !doNotDisturb;
+  }
+
+  /** Android mutes, to its end, what an app posts within a second of its last sound. This is a bit more. */
+  static final long HUSH_MS = 1_500;
+
+  /** How long a ring waits (ms), so as not to be muted by the notification the app posted this long ago. */
+  static long waits(long sinceLast) {
+    return sinceLast >= 0 && sinceLast < HUSH_MS ? HUSH_MS - sinceLast : 0;
   }
 
   /**

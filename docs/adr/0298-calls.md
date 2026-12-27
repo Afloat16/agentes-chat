@@ -83,11 +83,13 @@ ring's push with `endsAt`, the app away, is one notification in the system's cal
 sounding (`FLAG_INSISTENT`, on the `calls_ring` channel, whose sound is the phone's ringtone) and stops
 (`setTimeoutAfter`): silent mode, Do Not Disturb, a normal call and the volume are Android's to follow, and it goes on
 and stops with the app's process gone (Android 7 can't stop one by itself: there it sounds once). A volume key silences
-it, as any notification from Android 11, and so does a call beginning on the phone (from Android 12). No Telecom, no
-foreground service. `calls_ring` is made at the first such ring and takes over what the person chose on `calls` (off,
-quieter, no sound, their own sound, no vibration). What they chose to hide on a locked phone an app can't copy, so each
-ring reads it: hidden there, it never shows in full. `calls` stays, for servers that push again and again. In front, the
-app's ring screen sounds instead, and each side gives the ring to the other as the app comes and goes. Decline ends it
+it, as any notification from Android 11, and so does a call beginning on the phone (from Android 12). No Telecom.
+A server that gives no `endsAt` pushes the ring again and again: only the first push posts it, the others keep it going,
+and it stops 12 s after the last, which is how a phone so rung hears of an answer elsewhere. `calls_ring` is made at the
+first such ring and takes over what the person chose on `calls` (off, quieter, no sound, their own sound, no vibration).
+What they chose to hide on a locked phone an app can't copy, so each ring reads it: hidden there, it never shows in
+full. `calls` stays, for the choices made there and older apps. In front, the app's ring screen sounds instead, and each
+side gives the ring to the other as the app comes and goes. Decline ends it
 on the phone at once, then runs the app's code with no screen, on the push's own server and account, until the server
 takes it or the ring's time is up; an Answer on a locked phone is tried again as long, and one given up before its call
 began is told by the same task: a seat it asked for is given back, a ring still going is declined. Over the lock screen go two
@@ -111,14 +113,31 @@ notification's channel turned down, Do Not Disturb) the page starts itself as we
 don't, the way back is the call's ongoing notification, as in any calling app. The open app is told that a call records
 on its connection, which the lock closes: there the call is asked every 10 s. Full screen needs
 `USE_FULL_SCREEN_INTENT`, which Google Play wants declared: `RINGS_FULL_SCREEN` in `app.config.ts` gives it to the
-preview app only. Android throws at a call style from an app that doesn't ask for it, so there the ring is a plain
+preview app only.
+
+Android takes a call's style only with full screen or from a foreground service, and the style matters for the sound:
+from Android 16 a ring without it counts as a notification's, never a ringtone's, and any message that comes while it
+rings ends it. So without full screen, from Android 15, the ring is the notification of `RingService`, a foreground
+service the urgent push lets start, to its end. The app's process is then one Android doesn't end by itself. Killed all
+the same, the ring goes with it: Android neither lets such a notification go to ring on by itself nor starts this kind
+of service again. From Android 12 a ring with no end in its pushes is the service's too, since only the app's process
+can tell when they stop. The service's type is `shortService`, the only one with no permission of its own: Google Play
+exempts it from its policy and asks for no declaration. `phoneCall` would need a declaration and `MANAGE_OWN_CALLS`, and
+is for a call that goes on. The app doesn't play the ringtone itself: from Android 17 an app away from the screen is
+silent, whatever service a push started for it.
+
+Two more of Android's rules would hush a ring. From Android 15, in part, a notification is lowered or muted, to its end,
+when others of its app sounded within a minute, and calls aren't spared, only alarms: so the ring's category is `alarm`,
+and `call` while Do Not Disturb is on, for a call's rules to decide there. And whatever an app posts within a second of
+its last sound is muted: a ring waits that second out. Up to Android 10 any notification's sound ends a ring's, so
+`RingService` posts it again as it finds it silent, never after a volume key, which it hears there.
+
+Where Android refuses the service (a push it didn't take as urgent, an app the person restricted) the ring is a plain
 notification with the same two buttons, from Android 15 a message of its caller's conversation: for 2 min after a
 restart, a change of user or the end of airplane mode Android lets such a message be heard and shown, and no plain one.
-From Android 10, Answer on a locked phone there has the person unlock it, and only then opens the app on the call. From
-Android 16 such a ring counts as a notification's sound, never a ringtone's, so a message of the app that comes while it
-rings ends its sound; and the notification cooldown lowers or mutes a ring that follows other notifications of the app.
-A ring pushed once stays so to its end. `ANDROID_RINGS_ALONE_SINCE` is therefore set to the first Android version
-(`apps/mobile/versions.json`) whose ring is heard in those cases too, in the server released with it or later.
+That one a message still cuts off from Android 16. From Android 10, Answer on a locked phone without full screen has the
+person unlock it, and only then opens the app on the call. `ANDROID_RINGS_ALONE_SINCE` is set to the first Android
+version (`apps/mobile/versions.json`) with all of this, in the server released with it or later.
 
 **The phone's call is its own, not a screen's** (`apps/mobile/src/features/calls/session.ts`). It carries the server and
 account it was joined as, its workspace and its name; its requests go there with that session, and it has a live
