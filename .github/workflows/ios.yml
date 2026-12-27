@@ -11,7 +11,8 @@ name: iOS build
 # desktop app's release does; the Android build raises its own. A branch builds the current version.
 # Runs only by hand (Actions → Run workflow). See apps/mobile/README.md, "iOS on GitHub Actions".
 #
-# Secrets (repository settings, never in the repo):
+# Secrets, read from the `release` environment, on main or a release/phone-* branch (never in the repo); a Simulator
+# build uses none:
 #   APPLE_TEAM_ID: the Apple Developer team that owns the app's bundle id
 #   ASC_API_KEY_ID, ASC_API_ISSUER_ID, ASC_API_KEY_P8: an App Store Connect API key (its id, the issuer id and the
 #     .p8 file's text) with the Admin role, which automatic signing needs
@@ -73,18 +74,44 @@ permissions:
   contents: read
 
 concurrency:
-  # Pictures and builds don't cancel each other.
-  group: ios-${{ github.ref }}${{ inputs.screens && '-screens' || '' }}${{ inputs.watch && '-watch' || '' }}${{ inputs.status_build && '-status' || '' }}
+  # Pictures, builds and the status checks of two builds don't cancel each other.
+  group: ios-${{ github.ref }}${{ inputs.screens && '-screens' || '' }}${{ inputs.watch && '-watch' || '' }}${{ inputs.status_build && format('-status-{0}', inputs.status_build) || '' }}
   cancel-in-progress: true
+
+# What a release builds never comes from Actions' cache.
+cache-mode: none
 
 defaults:
   run:
     shell: bash
 
 jobs:
+  # A job that names the release environment never starts on a ref the environment refuses, so the reason is said here.
+  allowed-ref:
+    name: Where a release may run
+    if: ${{ inputs.status_build || (!inputs.screens && !inputs.watch) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: This ref may use the release keys
+        if: ${{ inputs.status_build || !inputs.simulator }}
+        shell: bash
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/main | refs/heads/release/phone-*) ;;
+            *)
+              echo "::error::The release keys are given only on main and on a release/phone-* branch (this run is on $GITHUB_REF): check a build's status from main, push what goes to TestFlight to a release/phone-* branch, or pick simulator for a test build"
+              exit 1
+              ;;
+          esac
+
   status:
+    needs: allowed-ref
     if: ${{ inputs.status_build }}
     runs-on: ubuntu-latest
+    environment:
+      name: release
+      deployment: false
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,8 +133,14 @@ jobs:
   # goes up (apps/mobile/versions.json's ios, the other store's untouched), committed and tagged ios-v<version>
   # on main, as the desktop app's (desktop.yml); elsewhere, with none, or a build kept as an artifact (no upload), the build carries the current version.
   version:
+    needs: allowed-ref
     if: ${{ !inputs.screens && !inputs.watch && !inputs.status_build }}
     runs-on: ubuntu-latest
+    # The release environment holds the keys and takes only the refs above. A test build names one with no key, never
+    # an empty name (which GitHub doesn't document).
+    environment: &environment
+      name: ${{ !inputs.simulator && 'release' || 'test-build' }}
+      deployment: false
     timeout-minutes: 10
     permissions:
       contents: write
@@ -119,7 +152,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+          ssh-key: ${{ !inputs.simulator && secrets.RELEASE_DEPLOY_KEY || '' }}
       - id: version
         uses: ./.github/actions/mobile-version
         with:
@@ -133,6 +166,7 @@ jobs:
     # The App Store takes only builds made with a current Xcode, and the
     # iPhone Duo's layout (the fold's reserved region, its side controls) needs the iOS 27.1 SDK: Xcode 27 (ADR 0212).
     runs-on: xcode-27
+    environment: *environment
     timeout-minutes: 90
     env:
       APP_VARIANT: production
@@ -143,6 +177,7 @@ jobs:
     steps:
       # Fails in seconds, before anything is installed, when the key isn't there.
       - name: Apple secrets are set
+        if: ${{ !inputs.simulator }}
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
@@ -181,7 +216,7 @@ jobs:
       - name: Native project
         working-directory: apps/mobile
         env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_TEAM_ID: ${{ !inputs.simulator && secrets.APPLE_TEAM_ID || '' }}
         run: |
           bunx expo prebuild --platform ios --clean --no-install
           cd ios

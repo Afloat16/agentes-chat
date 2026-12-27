@@ -354,6 +354,9 @@ jobs:
       - name: Bundle budget's own test
         if: success() || failure()
         run: bun test scripts/bundle-budget.test.ts
+      - name: Release keys stay in their environments
+        if: success() || failure()
+        run: bun test scripts/release-keys.test.ts
       - name: UI check's own test
         if: success() || failure()
         run: bun test scripts/ui-check.test.ts scripts/ui-counters.test.ts
@@ -1600,6 +1603,11 @@ jobs:
       github.ref_type == 'tag' && !cancelled() &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
+    # The updater's key: the environment takes `v*` tags. What it signs never comes from Actions' cache.
+    environment:
+      name: release
+      deployment: false
+    cache-mode: none
     timeout-minutes: 20
     permissions:
       contents: write
@@ -1619,6 +1627,15 @@ jobs:
         run: |
           bun run tauri signer sign "$RUNNER_TEMP/native/native.json"
           test -s "$RUNNER_TEMP/native/native.json.sig"
+      # Installed apps and the installer take only what the key they carry signed; the key's id is in both.
+      - name: Signed with the key the apps carry
+        shell: bash
+        run: |
+          id() { base64 -d | sed -n 2p | base64 -d | head -c 10 | tail -c 8 | od -An -tx1; }
+          want=$(jq -r .plugins.updater.pubkey "$GITHUB_WORKSPACE/apps/desktop/src-tauri/tauri.conf.json" | id)
+          for sig in "$RUNNER_TEMP"/native/*.sig; do
+            [ "$(id < "$sig")" = "$want" ] || { echo "::error::$sig isn't signed with the key the apps carry (TAURI_SIGNING_PRIVATE_KEY)"; exit 1; }
+          done
       - name: Attach them to the release
         env:
           GH_TOKEN: ${{ github.token }}
