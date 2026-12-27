@@ -320,6 +320,25 @@ test.skipIf(!posix)("a resumed thread's turn goes on after a refused `exec` too"
   expect(unanswered.end).toMatchObject(stops);
 });
 
+test.skipIf(!posix)("an `exec` let through whose end never comes doesn't pass for done", async () => {
+  const started: Step = { print: bare("exec", "item.started") };
+  const alone = await chatTurn([{ print: noCode }, started]);
+  expect(alone.end).toMatchObject(stops);
+  expect(alone.finished).toBe(true);
+  // Another call's end doesn't close it.
+  const other = { type: "item.completed", item: { id: "item_9", type: "tool_call", tool: "exec" } };
+  const two = await chatTurn([{ print: noCode }, started, { keep: closed("call_1") }, { print: other }]);
+  expect(two.end).toMatchObject(stops);
+  // A turn that failed says why it did.
+  const failed = await chatTurn([
+    { print: noCode },
+    started,
+    { print: { type: "turn.failed", error: { message: "The model is overloaded." } } },
+  ]);
+  expect(failed.end).toMatchObject({ type: "error" });
+  expect(failed.end).not.toMatchObject(stops);
+});
+
 test.skipIf(!posix)(
   "an `exec` that may run still ends the turn",
   async () => {

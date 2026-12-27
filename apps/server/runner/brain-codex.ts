@@ -1246,11 +1246,17 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
   let held: string[] = [];
   // Codex warned that it can't run code in this turn.
   let codeClosed = false;
+  // The starts of `exec` and `wait` let through for that, by item id, until the call's end is seen.
+  const openCodeCalls = new Map<unknown, string>();
   const neverRan = (ev: Record<string, unknown>, why: string): boolean => {
     if (input.spoken) return false;
-    if (codeClosed && startedCodeCall(ev)) return true;
+    if (codeClosed && startedCodeCall(ev)) {
+      openCodeCalls.set((ev.item as Record<string, unknown>).id, why);
+      return true;
+    }
     const tool = endedBareCall(ev);
     if (tool === null) return false;
+    openCodeCalls.delete((ev.item as Record<string, unknown>).id);
     if (ours.has(tool)) return true;
     const count = (bareCalls.get(tool) ?? 0) + 1;
     bareCalls.set(tool, count);
@@ -1343,14 +1349,16 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
     const said = opts.redact ? opts.redact(refused) : refused;
     return fail("codex_failed", `Codex at ${launch.file} (${version}) said: ${said}. Update the Codex at that path.`);
   }
-  for (const event of mapper.finish({
+  const events = mapper.finish({
     exitCode: exit.code,
     lastFile: last,
     sessionId: input.sessionId,
     stderr: stderr.trim(),
-  })) {
-    opts.emit(event);
-  }
+  });
+  // A code call with no end was never checked: the turn doesn't pass for done. A turn that failed says why it did.
+  const unchecked = openCodeCalls.values().next().value;
+  if (unchecked && events.at(-1)?.type === "done") return fail("tools_not_locked", unchecked);
+  for (const event of events) opts.emit(event);
 }
 
 /** What the runner's `brain.turn` handler hands the Codex branch. */
