@@ -15264,7 +15264,7 @@
       "hint": "Le Linux de cet ordinateur bloque les commandes propres à Gemini, donc ses agents mettent plus de temps à exécuter du code.",
       "onPage": "La page de l'ordinateur montre comment les autoriser.",
       "text": "Le Linux de {{computer}} bloque les commandes propres à Gemini, donc ses agents mettent plus de temps à exécuter du code.",
-      "run": "Pour les autoriser, exécutez cette commande sur cet ordinateur."
+      "run": "Pour les autoriser, exécutez cette commande sur cet ordinateur. Elle demande le mot de passe administrateur."
     },
     "notAvailableNow": "Choisi, mais indisponible pour le moment.",
     "offline": "{{computer}} est hors ligne pour le moment.",

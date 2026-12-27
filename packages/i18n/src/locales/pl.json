@@ -15837,7 +15837,7 @@
       "hint": "Linux na tym komputerze blokuje własne polecenia Gemini, więc jego agentom uruchamianie kodu zajmuje więcej czasu.",
       "onPage": "Strona komputera pokazuje, jak na nie zezwolić.",
       "text": "Linux na komputerze {{computer}} blokuje własne polecenia Gemini, więc jego agentom uruchamianie kodu zajmuje więcej czasu.",
-      "run": "Aby na nie zezwolić, uruchom tam to polecenie."
+      "run": "Aby na nie zezwolić, uruchom tam to polecenie. Poprosi ono o hasło administratora."
     },
     "notAvailableNow": "Wybrane, ale teraz niedostępne.",
     "offline": "{{computer}} jest teraz offline.",

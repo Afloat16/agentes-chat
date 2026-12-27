@@ -15754,7 +15754,7 @@ export const ptBR = {
       /** On that computer's page. */
       text: "O Linux do {{computer}} bloqueia os comandos do próprio Gemini, e os agentes demoram mais quando rodam código.",
       /** After it, with the command to copy under it. */
-      run: "Para liberar, rode este comando lá.",
+      run: "Para liberar, rode este comando lá. Ele pede a senha de administrador.",
     },
     notAvailableNow: "Escolhido, mas indisponível agora.",
     offline: "O {{computer}} está offline agora.",

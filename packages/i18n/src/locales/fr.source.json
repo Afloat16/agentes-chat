@@ -35778,7 +35778,7 @@
     "value": "{{computer}}'s Linux blocks Gemini's own commands, so its agents take longer when they run code."
   },
   "brain.geminiHeld.run": {
-    "value": "To allow them, run this command there."
+    "value": "To allow them, run this command there. It asks for the administrator password."
   },
   "brain.notAvailableNow": {
     "value": "Chosen, but unavailable right now."

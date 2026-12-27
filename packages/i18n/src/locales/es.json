@@ -15190,7 +15190,7 @@
       "hint": "El Linux de este equipo bloquea los comandos propios de Gemini, así que sus agentes tardan más cuando ejecutan código.",
       "onPage": "La página del equipo muestra cómo permitirlos.",
       "text": "El Linux de {{computer}} bloquea los comandos propios de Gemini, así que sus agentes tardan más cuando ejecutan código.",
-      "run": "Para permitirlos, ejecuta este comando en ese equipo."
+      "run": "Para permitirlos, ejecuta este comando en ese equipo. Pide la contraseña de administrador."
     },
     "notAvailableNow": "Elegido, pero no disponible ahora.",
     "offline": "{{computer}} está desconectada ahora.",

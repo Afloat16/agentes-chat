@@ -14785,7 +14785,7 @@
       "hint": "De Linux van deze computer blokkeert de eigen opdrachten van Gemini, dus zijn agents doen er langer over als ze code uitvoeren.",
       "onPage": "De pagina van de computer laat zien hoe je ze toestaat.",
       "text": "De Linux van {{computer}} blokkeert de eigen opdrachten van Gemini, dus zijn agents doen er langer over als ze code uitvoeren.",
-      "run": "Voer daar deze opdracht uit om ze toe te staan."
+      "run": "Voer daar deze opdracht uit om ze toe te staan. De opdracht vraagt om het beheerderswachtwoord."
     },
     "notAvailableNow": "Gekozen, maar nu niet beschikbaar.",
     "offline": "{{computer}} is nu offline.",

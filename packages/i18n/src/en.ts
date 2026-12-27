@@ -16177,7 +16177,7 @@ export const en = {
       /** On that computer's page. */
       text: "{{computer}}'s Linux blocks Gemini's own commands, so its agents take longer when they run code.",
       /** After it, with the command to copy under it. */
-      run: "To allow them, run this command there.",
+      run: "To allow them, run this command there. It asks for the administrator password.",
     },
     notAvailableNow: "Chosen, but unavailable right now.",
     offline: "{{computer}} is offline right now.",

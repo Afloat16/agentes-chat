@@ -14174,7 +14174,7 @@
       "hint": "Linux di komputer ini memblokir perintah milik Gemini, jadi agennya butuh waktu lebih lama saat menjalankan kode.",
       "onPage": "Halaman komputer menunjukkan cara mengizinkannya.",
       "text": "Linux di {{computer}} memblokir perintah milik Gemini, jadi agennya butuh waktu lebih lama saat menjalankan kode.",
-      "run": "Untuk mengizinkannya, jalankan perintah ini di sana."
+      "run": "Untuk mengizinkannya, jalankan perintah ini di sana. Perintah ini meminta kata sandi administrator."
     },
     "notAvailableNow": "Dipilih, tapi sedang tidak tersedia.",
     "offline": "{{computer}} sedang offline.",

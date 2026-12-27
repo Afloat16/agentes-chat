@@ -14719,7 +14719,7 @@
       "hint": "Das Linux dieses Computers blockiert die eigenen Befehle von Gemini, deshalb brauchen seine Agenten länger, wenn sie Code ausführen.",
       "onPage": "Die Seite des Computers zeigt, wie du sie erlaubst.",
       "text": "Das Linux von {{computer}} blockiert die eigenen Befehle von Gemini, deshalb brauchen seine Agenten länger, wenn sie Code ausführen.",
-      "run": "Um sie zu erlauben, führe dort diesen Befehl aus."
+      "run": "Um sie zu erlauben, führe dort diesen Befehl aus. Er fragt nach dem Administratorpasswort."
     },
     "notAvailableNow": "Ausgewählt, aber gerade nicht verfügbar.",
     "offline": "{{computer}} ist gerade offline.",

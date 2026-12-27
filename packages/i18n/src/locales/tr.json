@@ -14648,7 +14648,7 @@
       "hint": "Bu bilgisayardaki Linux, Gemini'nin kendi komutlarını engelliyor, bu yüzden ajanları kod çalıştırırken daha uzun sürede yanıt veriyor.",
       "onPage": "Bilgisayarın sayfası bunlara nasıl izin verileceğini gösterir.",
       "text": "{{computer}} bilgisayarındaki Linux, Gemini'nin kendi komutlarını engelliyor, bu yüzden ajanları kod çalıştırırken daha uzun sürede yanıt veriyor.",
-      "run": "İzin vermek için orada bu komutu çalıştır."
+      "run": "İzin vermek için orada bu komutu çalıştır. Komut yönetici parolasını ister."
     },
     "notAvailableNow": "Seçildi ama şu anda kullanılamıyor.",
     "offline": "{{computer}} şu anda çevrimdışı.",
