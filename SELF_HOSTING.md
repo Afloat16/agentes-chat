@@ -1588,7 +1588,9 @@ There are two ways to set the app up:
   app**, chooses **Create the app on GitHub**. GitHub creates the app under their GitHub account with everything
   filled in, and sends them back; the app's keys are kept sealed in the database (they open only with this
   `AGENTES_SECRET`). To own it under a GitHub organization, transfer it on GitHub afterwards. Only the server's
-  owner sees the card. The phone app's **Create in the browser** opens it on the web.
+  owner sees the card. The phone app's **Create in the browser** opens it on the web. A server GitHub can't reach
+  (localhost, a private network, no https) gets an app without a webhook or events, and reads GitHub every minute.
+  Once it is public, delete the app on GitHub, remove it here and create it again.
 - **With environment variables** (they win when set): register a GitHub App by hand and set `GITHUB_APP_ID`,
   `GITHUB_APP_PRIVATE_KEY` (the PEM, raw or base64), `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`,
   `GITHUB_APP_CLIENT_SECRET` and, with a webhook, `GITHUB_APP_WEBHOOK_SECRET`. Register it with:
