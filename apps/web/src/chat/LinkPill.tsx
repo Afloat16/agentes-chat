@@ -37,7 +37,7 @@ export function LinkPill({ href, pill }: { href: string; pill: Pill }) {
         <>
           {pill.name}{" "}
           <span className="link-pill__ref">
-            <Icon name={KIND_ICON[pill.kind]} size={14} />
+            <Icon name={KIND_ICON[pill.kind]} size={14} inline />
             {pill.ref}
           </span>
         </>

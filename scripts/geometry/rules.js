@@ -1653,6 +1653,18 @@
           });
       }
     },
+    /** A card under my own bubble ends on the bubble's edge, whatever box holds it. */
+    ownedge(out) {
+      for (const bubble of document.querySelectorAll(".ac-msg--own > .ac-msg__body > .ac-msg__text")) {
+        if (!seen(bubble)) continue;
+        for (const card of bubble.parentElement.querySelectorAll(".ac-msgcard")) {
+          if (!seen(card) || bubble.contains(card) || card.parentElement.closest(".ac-msgcard")) continue;
+          const px = bubble.getBoundingClientRect().right - card.getBoundingClientRect().right;
+          if (Math.abs(px) > 0.5)
+            out.push({ rule: "ownedge", node: card, el: sig(card), box: sig(card.parentElement), px: +px.toFixed(1) });
+        }
+      }
+    },
     /**
      * A box that scrolls for a few px: margins, a border or rounding past its edge show a scrollbar (and let the wheel
      * nudge it) over content that, to the eye, fits. The check keeps one only if it stays in a taller window
