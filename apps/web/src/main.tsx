@@ -58,6 +58,7 @@ import {
 import { dropKeylessKeyEvents, tolerateForeignDomEdits } from "./lib/dom-guard";
 import { announceConfirmation, emailConfirmedToast } from "./lib/email-confirmation";
 import { catchEarlyErrors, reportError, setErrorScope, startErrorReports } from "./lib/error-reports";
+import { restoreImagePaste } from "./lib/linux-paste";
 import { askStylesAgain } from "./lib/missed-styles";
 import { pageScrollReset } from "./lib/page-scroll";
 import { rememberPublicUrl } from "./lib/public-origin";
@@ -155,6 +156,8 @@ if (platform) {
 // while, only decoration does (`data-sight`, ADR 0228).
 followWindowSeen();
 offerReloadCuts();
+// Linux's web view leaves a copied picture out of a paste.
+if (platform === "linux") restoreImagePaste();
 watchSight();
 // Focus rings only while the keys move the focus (`data-pointer` on <html>, read by the stylesheet).
 trackInput();
