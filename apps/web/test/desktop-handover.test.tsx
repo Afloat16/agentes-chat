@@ -265,6 +265,29 @@ describe("the desktop app's notifications", () => {
     expect(desktopNotice(t, "o1", n({ latest: { text: "x".repeat(400) } }))?.body).toHaveLength(180);
   });
 
+  test("the title says who, in the inbox's words; the plain ones when this page doesn't know them", () => {
+    const agents = (id: string) => (id === "ag_lodi" ? "Lodi" : undefined);
+    const people = (id: string) => (id === "u_ana" ? "Ana <b>Lima</b>" : undefined);
+    const title = (kind: string, actor: object, more: object = {}) =>
+      desktopNotice(t, "o1", n({ kind, actors: [actor], ...more } as Partial<AppNotification>), agents, people)?.title;
+    const ana = { type: "user", id: "u_ana" };
+    const lodi = { type: "agent", id: "ag_lodi" };
+    expect(title("dm", { type: "user", id: "u_bia" })).toBe("New direct message");
+    expect(title("dm", lodi)).toBe("Lodi");
+    expect(title("mention", ana)).toBe("Ana Lima mentioned you");
+    expect(title("agent_reply", lodi)).toBe("Lodi replied");
+    expect(title("agent_question", lodi, { waiting: true })).toBe("Lodi asked a question");
+    expect(title("approval", lodi, { waiting: true })).toMatch(/^Lodi .*approval/);
+    expect(title("routine_failed", lodi)).toBe("A routine didn't finish");
+    expect(title("browser_handoff", lodi)).toBe("Lodi needs you in the browser");
+    expect(title("browser_handoff", lodi, { source: { screen: "desktop" } })).toBe("Lodi needs you on the computer");
+    const sent = n({ kind: "dm", actors: [lodi as never], latest: { text: "The report is ready", onBehalfOf: "Ana" } });
+    expect(desktopNotice(t, "o1", sent, agents)).toMatchObject({
+      title: "Lodi",
+      body: "on behalf of Ana: The report is ready",
+    });
+  });
+
   test("someone's agent on a phone of mine: who, what for whom, the phone's page and its Stop", () => {
     const inUse = n({
       kind: "device.in_use",
