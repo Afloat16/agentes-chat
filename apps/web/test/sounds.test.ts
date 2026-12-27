@@ -124,6 +124,8 @@ test("the Linux app plays the sounds itself, at the chosen volume and before any
     invoke: async (_cmd: string, args: { request: (typeof asked)[number] }) => asked.push(args.request),
   };
   FakeAudio.made = [];
+  // A still clock: a slow first draw of the ring would put the second one past the burst (`REPEAT_MS`).
+  const clock = spyOn(performance, "now").mockReturnValue(1000);
   try {
     const again = "../src/lib/sounds.ts?linux";
     const fresh: typeof import("../src/lib/sounds") = await import(again);
@@ -139,6 +141,7 @@ test("the Linux app plays the sounds itself, at the chosen volume and before any
   } finally {
     delete win.__agentesDesktop;
     delete win.__TAURI_INTERNALS__;
+    clock.mockRestore();
     // "off" and "quiet" are kept: the next copy of the module would start with them.
     localStorage.clear();
   }
