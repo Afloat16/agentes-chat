@@ -75,6 +75,7 @@ import { Trans } from "@/i18n/Trans";
 import { useToast } from "@/lib/toast";
 import { BrowserProfilesCard } from "./browser/BrowserProfiles";
 import { MachineBrowserCard } from "./browser/MachineBrowserCard";
+import { AgentProxyCard } from "./computer/AgentProxy";
 import { Egress } from "./computer/Egress";
 import { MachineDesktopUseCard } from "./desktop/MachineDesktopUseCard";
 import { MachineChip, osOf, TerminalFallback } from "./machine-bits";
@@ -1033,9 +1034,12 @@ export function MachinePage({ machineId }: { machineId: string }) {
         </p>
       )}
       {managed ? (
-        <p className="page__note">
-          <HelpLink slug="workspace-computer">{t("computers.about")}</HelpLink>
-        </p>
+        <>
+          <AgentProxyCard machineId={m.id} canChange={m.canManage} />
+          <p className="page__note">
+            <HelpLink slug="workspace-computer">{t("computers.about")}</HelpLink>
+          </p>
+        </>
       ) : (
         <MachineAccessCards machine={m} />
       )}
