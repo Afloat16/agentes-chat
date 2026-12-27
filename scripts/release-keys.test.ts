@@ -4,9 +4,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const FOLDER = join(import.meta.dir, "../.github/workflows");
-type Step = { name?: string; run?: string };
-type Job = { environment?: string | { name?: string }; "cache-mode"?: string; steps?: Step[] };
-type Workflow = { jobs: Record<string, Job>; "cache-mode"?: string };
+type Step = { name?: string; if?: string; run?: string };
+type Job = {
+  if?: string;
+  needs?: string;
+  environment?: string | { name?: string };
+  "cache-mode"?: string;
+  steps?: Step[];
+};
+type Inputs = Record<string, unknown>;
+type Workflow = {
+  on?: { workflow_dispatch?: { inputs: Record<string, { type: string; default?: unknown; options?: string[] }> } };
+  concurrency?: { group: string; "cancel-in-progress"?: unknown };
+  jobs: Record<string, Job>;
+  "cache-mode"?: string;
+};
 const environmentOf = ({ environment }: Job) =>
   (typeof environment === "string" ? environment : environment?.name) ?? "";
 const read = (file: string) => Bun.YAML.parse(readFileSync(join(FOLDER, file), "utf8")) as Workflow;
@@ -99,6 +111,128 @@ describe("a release on a ref the environment refuses says where one may run", ()
         expect([ref, run.exitCode]).toEqual([ref, allowed.includes(ref) ? 0 : 1]);
         if (run.exitCode) expect(run.stdout.toString()).toContain("::error::The release keys are given only on main");
       }
+    });
+  }
+});
+
+describe("the store steps run only when asked for, and never with a build", () => {
+  const format = (text: string, ...values: unknown[]) => text.replace(/\{(\d)\}/g, (_, i) => String(values[i]));
+  // The operators these expressions use mean the same in JavaScript.
+  const evaluate = (expression: string, inputs: Inputs) =>
+    new Function("inputs", "github", "format", `return ${expression}`)(inputs, { ref: "refs/heads/main" }, format);
+  const holds = (condition: string | undefined, inputs: Inputs) =>
+    !condition || Boolean(evaluate(condition.slice("${{".length, -"}}".length), inputs));
+
+  for (const [file, texts] of Object.entries({
+    "android.yml": ["screens"],
+    "ios.yml": ["screens", "status_build"],
+  })) {
+    const workflow = read(file);
+    const fields = workflow.on?.workflow_dispatch?.inputs ?? {};
+    // Every way to fill in the fields that choose what a run does.
+    let builds: Inputs[] = [
+      Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.default ?? ""])),
+    ];
+    for (const [name, field] of Object.entries(fields)) {
+      const values =
+        field.type === "boolean"
+          ? [false, true]
+          : texts.includes(name)
+            ? ["", "1"]
+            : name === "variant" && field.options;
+      if (values) builds = builds.flatMap((build) => values.map((value) => ({ ...build, [name]: value })));
+    }
+    const starts = (id: string, inputs: Inputs): boolean => {
+      const { needs, if: condition } = workflow.jobs[id] as Job;
+      return holds(condition, inputs) && (!needs || starts(needs, inputs));
+    };
+    const started = (inputs: Inputs) => Object.keys(workflow.jobs).filter((id) => starts(id, inputs));
+    const checked = (name: string, inputs: Inputs) =>
+      starts("allowed-ref", inputs) &&
+      holds(workflow.jobs["allowed-ref"]?.steps?.find((step) => step.name === name)?.if, inputs);
+    const fill = (text: unknown, inputs: Inputs) =>
+      String(text).replace(/\$\{\{(.*?)\}\}/g, (_, inner) => String(evaluate(inner, inputs)));
+
+    test(file, () => {
+      expect(builds.length).toBeGreaterThanOrEqual(8);
+      const steps = fields.distribution?.options?.filter((step) => step !== "none") ?? [];
+      const storeGroup = fill(workflow.concurrency?.group, { ...builds[0], distribution: steps[0] });
+      for (const inputs of builds) {
+        expect(started(inputs)).not.toContain("distribution");
+        expect(started(inputs).length).toBeGreaterThan(0);
+        expect(fill(workflow.concurrency?.group, inputs)).not.toBe(storeGroup);
+        expect(fill(workflow.concurrency?.["cancel-in-progress"], inputs)).toBe("true");
+        expect(checked("A build takes no build_run", inputs)).toBe(false);
+        expect(checked("A build takes no build_run", { ...inputs, build_run: "1" })).toBe(true);
+        expect(checked("A build takes no build_run", { ...inputs, version: "1.2.3" })).toBe(true);
+        for (const distribution of steps) {
+          const asked = { ...inputs, distribution, build_run: "1", version: "1.2.3" };
+          expect(started(asked)).toEqual(["allowed-ref", "distribution"]);
+          expect(checked("This ref may use the release keys", asked)).toBe(true);
+          expect(checked("A build takes no build_run", asked)).toBe(false);
+          // Two store steps are never at the store together, and none is cut in the middle by the next.
+          expect(fill(workflow.concurrency?.group, asked)).toBe(storeGroup);
+          expect(fill(workflow.concurrency?.["cancel-in-progress"], asked)).toBe("false");
+        }
+      }
+    });
+  }
+});
+
+test("a bundle of another version than the one typed never reaches Google Play", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bundle-version-"));
+  try {
+    const manifest = join(dir, "base/manifest");
+    mkdirSync(manifest, { recursive: true });
+    mkdirSync(join(dir, "release"));
+    // As in a bundle's manifest: the name, then the value with its length before it, then the next field.
+    writeFileSync(join(manifest, "AndroidManifest.xml"), "\x12\x0bversionName\x1a\x060.1.40(\x9c");
+    const zip = Bun.spawnSync(["zip", "-q", "-r", "release/release.aab", "base"], { cwd: dir });
+    expect(zip.exitCode).toBe(0);
+    const script = stepNamed(read("android.yml"), "The bundle is of that version");
+    const exitWith = (VERSION: string) =>
+      Bun.spawnSync(["bash", "-eo", "pipefail", "-c", script], {
+        env: { ...process.env, RUNNER_TEMP: dir, RUN: "1", VERSION },
+      }).exitCode;
+    expect(exitWith("0.1.40")).toBe(0);
+    for (const other of ["0.1.4", "0.1.41", "0.1.39", "1.40", "10.1.40"])
+      expect([other, exitWith(other)]).toEqual([other, 1]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("the texts of a version, sent to its store", () => {
+  const scripts = join(import.meta.dir, "../.github/scripts");
+  const texts = JSON.parse(readFileSync(join(scripts, "store-notes.json"), "utf8"));
+  for (const { store, script, MODE, limit } of [
+    { store: "ios", script: "release-testflight.mjs", MODE: "external", limit: 4000 },
+    { store: "android", script: "release-play.mjs", MODE: "internal", limit: 500 },
+  ]) {
+    test(`${store}: in English and Portuguese, within what the store takes`, () => {
+      expect(Object.keys(texts[store].notes).sort()).toEqual(["en-US", "pt-BR"]);
+      for (const lines of Object.values<string[]>(texts[store].notes)) {
+        expect(lines.join("\n").length).toBeWithin(1, limit + 1);
+      }
+    });
+    // No key is given, so a script that went on would stop at its first request with other words.
+    test(`${store}: another version's are refused before the store is asked anything`, () => {
+      const send = (version: string) =>
+        Bun.spawnSync(["node", join(scripts, script)], {
+          env: {
+            PATH: process.env.PATH,
+            HOME: process.env.HOME,
+            MODE,
+            IOS_VERSION: version,
+            PLAY_VERSION: version,
+            IOS_BUILD: "1",
+            PLAY_VERSION_CODE: "1",
+          },
+        });
+      const refused = send("0.0.1");
+      expect(refused.exitCode).toBe(1);
+      expect(refused.stderr.toString()).toContain(`${store} texts of ${texts[store].version}, not of 0.0.1`);
+      expect(send(texts[store].version).stderr.toString()).toContain("Cannot complete the store request");
     });
   }
 });
