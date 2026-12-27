@@ -15,6 +15,7 @@ import {
   inArray,
   isNull,
   or,
+  planOnce,
   rowsOf,
   schema,
   sql,
@@ -971,11 +972,13 @@ export async function listMissions(deps: MissionDeps, userId: string, orgId: str
 /** `{ active, waitingYou, closed }` over the missions the person sees (one query; the sidebar's count). */
 export async function missionCounts(db: Executor, userId: string, orgId: string, input: ListMissionsInput = {}) {
   const rows = rowsOf<{ active: number | string; waiting_you: number | string; closed: number | string }>(
-    await db.execute(sql`select
+    await db.execute(
+      planOnce(sql`select
         count(*) filter (where ${OPEN_SQL})::int as active,
         count(*) filter (where ${OPEN_SQL} and ${waitingYouSql(userId)})::int as waiting_you,
         count(*) filter (where m.status in ('done', 'canceled'))::int as closed
       from ${missions} m where ${missionScope(userId, orgId, input)}`),
+    ),
   );
   const r = rows[0];
   return { active: Number(r?.active ?? 0), waitingYou: Number(r?.waiting_you ?? 0), closed: Number(r?.closed ?? 0) };
