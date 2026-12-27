@@ -1,7 +1,7 @@
 import type { ConnectorDef, CustomServer } from "@agenteschat/client";
 import { markTones } from "@agenteschat/client/lib/brand-look";
 import { codingStoreBrand, isT3Server } from "@agenteschat/client/lib/coding-store";
-import { CONNECTOR_MARK, OWN_MARK, SERVER_ICON } from "@agenteschat/client/lib/connected";
+import { CONNECTOR_MARK, OWN_MARK, SERVER_ICON, serverIconPath } from "@agenteschat/client/lib/connected";
 import { Icon, useDarkTheme } from "@agenteschat/ui";
 import { type CSSProperties, useState } from "react";
 
@@ -55,12 +55,7 @@ export function ConnectorIcon({
       </span>
     );
   }
-  const own =
-    def?.iconUrl && OWN_MARK.test(def.iconUrl)
-      ? def.iconUrl
-      : image && SERVER_ICON.test(image)
-        ? `${image}?on=${dark ? "dark" : "light"}`
-        : null;
+  const own = def?.iconUrl && OWN_MARK.test(def.iconUrl) ? def.iconUrl : serverIconPath(image, dark ? "dark" : "light");
   // A saved call keeps the icon its server had then, and a newer icon deletes that file: the plug instead.
   if (own && own !== failed) {
     return (

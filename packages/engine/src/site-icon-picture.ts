@@ -55,7 +55,7 @@ export async function iconOn(icon: Uint8Array, on: MarkSurface): Promise<Uint8Ar
       withoutEnlargement: true,
     });
     const png = decodePng(await small.png().bytes());
-    const rgb = png?.transparent ? turnedMark(png.rgb, png.alpha, on) : null;
+    const rgb = png?.transparent ? turnedMark(png.rgb, png.alpha, png.width, on) : null;
     if (!png || !rgb) return null;
     const rgba = new Uint8Array(png.alpha.length * 4);
     for (let i = 0; i < png.alpha.length; i++) {

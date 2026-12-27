@@ -1,3 +1,4 @@
+import { type MarkSurface, markQuery } from "@agenteschat/tokens/mark-surface";
 import { parse } from "tldts";
 
 /**
@@ -21,4 +22,4 @@ export const isUnderDomain = (host: string, domain: string) => host === domain |
  * Where this server answers a site's icon (`siteDomain`'s), for everyone alike, drawn to stand `on` a dark or a light
  * surface. A server from before that ignores it.
  */
-export const siteIconPath = (domain: string, on: "dark" | "light") => `/api/site-icons/${domain}.webp?on=${on}`;
+export const siteIconPath = (domain: string, on: MarkSurface) => `/api/site-icons/${domain}.webp?${markQuery(on)}`;

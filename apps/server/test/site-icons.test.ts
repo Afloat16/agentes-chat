@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { eq, schema } from "@agenteschat/db";
-import { browser, createTestServer, signUp, type TestServer } from "./harness";
+import { browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
 
 // ADR 0278 §9: one address per site for everyone, kept by every cache on the way; the server asks a site only for a
 // well-known one someone signed in looked at, or one people named.
@@ -105,4 +105,22 @@ test("GET /api/site-icons/<domain>.webp: a picture for everyone, a day in every 
   );
   expect(tags[1]).toBe(tags[0] as string);
   expect(tags[2]).not.toBe(tags[0] as string);
+});
+
+test("a connected server's own icon: kept for good as its file, a day once drawn for a surface", async () => {
+  t = await createTestServer();
+  const person = browser(t);
+  await signUp(person, "owner@example.com");
+  const { orgId } = await seedOrg(person);
+  const file = `${crypto.randomUUID()}/0123456789abcdef.png`;
+  await t.adapters.platformBlobs.put(`orgs/${orgId}/connector-icons/${file}`, Buffer.from(BLACK_DISC, "base64"), {
+    contentType: "image/png",
+  });
+  const kept = async (query: string) => {
+    const res = await person(`/api/app/connector-icons/${orgId}/${file}${query}`);
+    return [res.headers.get("content-type"), res.headers.get("cache-control")];
+  };
+  expect(await kept("")).toEqual(["image/png", "private, max-age=31536000, immutable"]);
+  expect(await kept("?on=light")).toEqual(["image/png", "private, max-age=86400"]);
+  expect(await kept("?on=dark&v=1")).toEqual(["image/webp", "private, max-age=86400"]);
 });

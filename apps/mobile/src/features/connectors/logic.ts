@@ -22,6 +22,7 @@ import {
   OWN_MARK,
   personalAllowed,
   SERVER_ICON,
+  serverIconPath,
 } from "@agenteschat/client/lib/connected";
 import { checkedLevel, namesAndMore, whoMode } from "@agenteschat/client/lib/connector-use";
 import { heldWhole, joinNames } from "@agenteschat/client/lib/format";
@@ -593,7 +594,8 @@ export function ownMarkUri(base: string, iconUrl: string | null): string | null 
 
 /** A server's own icon's address on the server (`/api/app/connector-icons/…`), drawn for this theme, or null. */
 export function serverIconUri(base: string, image: string | null | undefined, on: "dark" | "light"): string | null {
-  return image && SERVER_ICON.test(image) ? `${base}${image}?on=${on}` : null;
+  const path = serverIconPath(image, on);
+  return path && `${base}${path}`;
 }
 
 /**
