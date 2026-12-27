@@ -24,6 +24,7 @@ import {
   computerKind,
   computerShape,
   computerState,
+  egressOnlyEndedText,
   folderName,
   hostDescKey,
   isPaused,
@@ -946,6 +947,7 @@ export function MachinePage({ machineId }: { machineId: string }) {
   // where agents work and who connected it.
   // The workspace computer's agents have no internet now (lent "only" and that computer carries nothing, or ours).
   const cutOff = Boolean(managed && (m.egressOffline || (m.online && m.egressWaiting) || m.noInternet === "ours"));
+  const onlyEnded = egressOnlyEndedText(t, m);
   const details = [
     m.kind === "host" && (
       <span key="host" className="small">
@@ -1018,6 +1020,11 @@ export function MachinePage({ machineId }: { machineId: string }) {
           )}
           {paused && <span className="small muted">{t("machines.pausedHint")}</span>}
           {cutOff && <Egress machine={m} />}
+          {onlyEnded && (
+            <span role="status" className="setup-line small">
+              {onlyEnded}
+            </span>
+          )}
         </div>
         {details.length > 0 && (
           <Disclosure summary={t("common.details")} className="machine-page__more">
