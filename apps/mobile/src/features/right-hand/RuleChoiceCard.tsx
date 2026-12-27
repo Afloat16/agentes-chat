@@ -126,7 +126,7 @@ export function RuleChoiceView({ message: m, card }: { message: Message; card: R
                   ))}
                 </View>
                 <Text variant="footnote" tone="muted">
-                  <Spans inline={parseInline(c.line)} />
+                  <Spans inline={parseInline(c.line)} line="footnote" />
                 </Text>
               </View>
             ))}

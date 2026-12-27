@@ -215,7 +215,7 @@ import {
   workPlaceOf,
   workStepsOf,
 } from "./logic";
-import { liftedEdge, lookRows, RowPartContext, useRhythm, useRowLook, WordsSurfaceContext } from "./look";
+import { liftedEdge, lookRows, RowPartContext, useChipLine, useRhythm, useRowLook, WordsSurfaceContext } from "./look";
 import { MessageText } from "./MessageText";
 import type { QuotedMessage } from "./OriginalCard";
 import { PageHead } from "./PageHead";
@@ -2190,12 +2190,15 @@ function HelpingTag({ consultation: c, channelId }: { consultation: RunConsultat
   const { t } = useRowEnv();
   const dir = useRowDirectory();
   const from = agentGrammar(dir.agentById.get(c.agentId)?.name ?? t("mobile.chat.someone"));
+  const line = useChipLine("footnote");
   return (
     <>
       <Text variant="footnote" tone="faint" numberOfLines={1} style={styles.shrink}>
-        {withAgentFaces(t("chat.consultPanel.helping", { name: from.name, context: from.context }), [
-          { name: from.name, agentId: c.agentId },
-        ])}
+        {withAgentFaces(
+          t("chat.consultPanel.helping", { name: from.name, context: from.context }),
+          [{ name: from.name, agentId: c.agentId }],
+          line,
+        )}
       </Text>
       <Pressable
         onPress={() => router.push(consultationHref(c.id, channelId))}

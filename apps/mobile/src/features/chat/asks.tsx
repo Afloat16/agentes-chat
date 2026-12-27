@@ -80,6 +80,7 @@ import {
   TOUCH,
   useDecisionMade,
   useReducedMotion,
+  useTextScale,
   useTheme,
 } from "@/ui";
 import { REQUEST_EDGES, SPACE, TOOL_H } from "@/ui/rhythm";
@@ -142,6 +143,7 @@ import {
   workingEntries,
 } from "./logic";
 import {
+  chipLineOf,
   RowPartContext,
   useCardPlace,
   useCardTop,
@@ -840,7 +842,7 @@ export function AskCard({
         </View>
       ) : well.detail ? (
         <Text variant="footnote" tone="muted" style={[styles.lineDetail, untiled]}>
-          <Spans inline={parseInline(well.detail)} />
+          <Spans inline={parseInline(well.detail)} line="footnote" />
         </Text>
       ) : null}
       {more ? (
@@ -866,6 +868,7 @@ export function AskCard({
   // In a conversation, the person's text size for the words, as its bubbles; elsewhere the body's.
   const said = look.text;
   const sized = said ? { maxFontSizeMultiplier: CHAT_TEXT_MAX_SCALE } : {};
+  const saidLine = chipLineOf(told ? said : null, "body", styles.said.lineHeight, useTextScale());
   const titleSize = said ? chatTitleOf(said, page) : null;
   const quietSize = said ? chatQuietOf(said, page) : null;
   // The title's first line as the system's text size draws it (a conversation's words grow up to their cap).
@@ -890,7 +893,14 @@ export function AskCard({
       <Text variant="cardTitle" style={titleSize} {...sized}>
         {/* Another agent than the conversation's own asks here: who, before what it asks. */}
         {asker && !ended ? <RNText style={quiet}>{`${asker} · `}</RNText> : null}
-        {leadTitles ? <Spans inline={parseInline(lead)} /> : titleWords}
+        {leadTitles ? (
+          <Spans
+            inline={parseInline(lead)}
+            line={titleSize ? { ...titleSize, cap: CHAT_TEXT_MAX_SCALE } : "cardTitle"}
+          />
+        ) : (
+          titleWords
+        )}
         {kindNote ? <RNText style={quiet}>{` · ${kindNote}`}</RNText> : null}
       </Text>
     ) : null;
@@ -914,7 +924,10 @@ export function AskCard({
   const why =
     told && whyWords ? (
       <Text variant="footnote" tone="muted" numberOfLines={whyLines} style={quietSize} {...sized}>
-        <Spans inline={parseInline(whyWords)} />
+        <Spans
+          inline={parseInline(whyWords)}
+          line={quietSize ? { ...quietSize, cap: CHAT_TEXT_MAX_SCALE } : "footnote"}
+        />
       </Text>
     ) : null;
   const terms =
@@ -934,7 +947,7 @@ export function AskCard({
         style={[titleLine ? styles.offered : null, said ?? styles.said]}
         {...sized}
       >
-        <Spans inline={parseInline(lead)} />
+        <Spans inline={parseInline(lead)} line={saidLine} />
       </Text>
     ) : null;
   const dots = menu ? (
@@ -1060,18 +1073,18 @@ export function AskCard({
     !told && lead ? (
       heading ? (
         <Text variant="footnote" tone="muted" numberOfLines={reasonLines} style={styles.why}>
-          <Spans inline={parseInline(lead)} />
+          <Spans inline={parseInline(lead)} line="footnote" />
         </Text>
       ) : (
         <Text variant="body" tone="ink" numberOfLines={see ? 3 : undefined} style={styles.said}>
-          <Spans inline={parseInline(lead)} />
+          <Spans inline={parseInline(lead)} line={saidLine} />
         </Text>
       )
     ) : null;
   const awayWhy =
     !told && !heading && whyWords ? (
       <Text variant="footnote" tone="muted" style={styles.why}>
-        <Spans inline={parseInline(whyWords)} />
+        <Spans inline={parseInline(whyWords)} line="footnote" />
       </Text>
     ) : null;
   const awaySee =
@@ -1426,6 +1439,7 @@ export function AskNote({
   const entering = useEntrance(CARD_IN);
   // In a conversation, the person's text size for the agent's words, as its bubbles; elsewhere the body's.
   const said = useRowLook().text;
+  const saidLine = chipLineOf(said, "body", styles.said.lineHeight, useTextScale());
   const heading = title ? <Text variant="cardTitle">{title}</Text> : null;
   const words = (
     <>
@@ -1443,7 +1457,7 @@ export function AskNote({
           style={said ?? styles.said}
           {...(said ? { maxFontSizeMultiplier: CHAT_TEXT_MAX_SCALE } : {})}
         >
-          <Spans inline={parseInline(lead)} />
+          <Spans inline={parseInline(lead)} line={saidLine} />
         </Text>
       ) : null}
       {text ? (

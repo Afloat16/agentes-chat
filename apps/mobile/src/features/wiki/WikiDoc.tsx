@@ -2,7 +2,7 @@ import type { WikiPageSummary } from "@agenteschat/client";
 import { resolveWikiLink } from "@agenteschat/client/lib/wiki";
 import { memo, useMemo } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { Icon, Text } from "@/ui";
+import { Icon, Text, type TextVariant } from "@/ui";
 import { RADIUS } from "@/ui/radius";
 import { TapText } from "@/ui/TapText";
 import { parseInline } from "../chat/logic";
@@ -52,14 +52,18 @@ function Block({
   onToggleTask?: ((line: number) => void) | undefined;
 }) {
   const c = useColors();
-  const runs = (r: DocRun[]) => <Runs runs={r} pages={pages} onOpenLink={onOpenLink} />;
+  const runs = (r: DocRun[], line: TextVariant = "body") => (
+    <Runs runs={r} line={line} pages={pages} onOpenLink={onOpenLink} />
+  );
   switch (b.kind) {
-    case "heading":
+    case "heading": {
+      const variant = b.level <= 2 ? "title2" : "title";
       return (
-        <Text variant={b.level <= 2 ? "title2" : "title"} accessibilityRole="header" style={styles.heading}>
-          {runs(b.runs)}
+        <Text variant={variant} accessibilityRole="header" style={styles.heading}>
+          {runs(b.runs, variant)}
         </Text>
       );
+    }
     case "paragraph":
       return (
         <Text variant="body" tone="ink2" selectable>
@@ -153,10 +157,13 @@ const NEST = 24;
 /** A line's runs: words with the chat's marks, links pressable inline. */
 function Runs({
   runs,
+  line,
   pages,
   onOpenLink,
 }: {
   runs: DocRun[];
+  /** The variant their `Text` is set in. */
+  line: TextVariant;
   pages: WikiPageSummary[];
   onOpenLink: (title: string, page: WikiPageSummary | undefined) => void;
 }) {
@@ -165,7 +172,7 @@ function Runs({
     <>
       {runs.map((r, i) => {
         // biome-ignore lint/suspicious/noArrayIndexKey: runs are positional
-        if (r.kind === "text") return <Spans key={i} inline={r.inline} />;
+        if (r.kind === "text") return <Spans key={i} inline={r.inline} line={line} />;
         const page = resolveWikiLink(pages, r.title);
         return (
           <TapText
@@ -179,7 +186,7 @@ function Runs({
                 : [styles.missing, { color: c.faint, textDecorationColor: c.faint }]
             }
           >
-            <Spans inline={[r.label]} />
+            <Spans inline={[r.label]} line={line} />
           </TapText>
         );
       })}

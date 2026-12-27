@@ -3731,30 +3731,16 @@ html:not([data-pointer]) .channel-ref:focus-visible {
 }
 /* A file's pill (FilePill: a file's link or its id) and what else an id names (IdRef: a task, the pill while it loads):
    laid out as a known service's pill (.link-pill below), its words wrapping like the ones around it and its icon in the
-   padding, never ending a line alone. */
+   padding (`.ac-pillmark`). */
 .id-ref,
 .file-ref {
   position: relative;
   padding-left: calc(1em + 9px);
   overflow-wrap: break-word;
 }
-.id-ref > .ac-icon,
-.file-ref > .ac-icon,
-.account-ref > .ac-brand {
-  position: absolute;
-  top: 0.27em;
-  left: 3px;
-  width: 1em;
-  height: 1em;
-}
-.account-ref > .ac-brand svg {
-  width: 100%;
-  height: 100%;
-}
 /* A known service's address (LinkPill): the #channel pill, led by the service's logo. Its words wrap like the ones around
    it, so a long repository or title never pushes past a narrow bubble; `break-word`, not `anywhere`, which would let a
-   table squeeze the column to a letter per line. The logo sits in the padding, not in the text: a picture in the text
-   could end a line alone, its words on the next. */
+   table squeeze the column to a letter per line. The logo sits in the padding (`.ac-pillmark`). */
 .link-pill {
   position: relative;
   /* Its mark 3 in from the pill's edge and 6 before the words: closer, the mark read as part of the first word. */
@@ -3762,11 +3748,6 @@ html:not([data-pointer]) .channel-ref:focus-visible {
   overflow-wrap: break-word;
 }
 .link-pill__mark {
-  position: absolute;
-  top: 0.27em;
-  left: 3px;
-  width: 1em;
-  height: 1em;
   background: var(--connector-color, var(--ink));
   -webkit-mask: var(--connector-icon) center / contain no-repeat;
   mask: var(--connector-icon) center / contain no-repeat;
@@ -3780,11 +3761,6 @@ html:not([data-pointer]) .channel-ref:focus-visible {
   font-weight: inherit;
 }
 .link-pill__globe {
-  position: absolute;
-  top: 0.27em;
-  left: 3px;
-  width: 1em;
-  height: 1em;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -7265,12 +7241,11 @@ p.run-canceled {
   padding: 0 20px 12px;
   margin-top: -8px;
 }
-/* "✓ Salvo" (SavedNote) beside the dialog's title: no taller than its own words, so the title's line keeps its height
-   (and a page's way back its place beside it) when it shows. */
+/* "✓ Salvo" (SavedNote) beside the dialog's title: as tall as the title's line and hung from its top, so the line keeps
+   its height (and a page's way back its place beside it) when it shows. */
 .channel-topic__saved {
   margin-left: 10px;
-  vertical-align: 2px;
-  line-height: 1;
+  vertical-align: top;
 }
 @media (max-width: 640px) {
   .channel-topic {

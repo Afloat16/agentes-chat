@@ -91,7 +91,7 @@ import {
   turnPhrase,
   workingEntries,
 } from "./logic";
-import { useIsPage, useRowLook } from "./look";
+import { useChipLine, useIsPage, useRowLook } from "./look";
 import { useRowDirectory } from "./row-data";
 import { Sheen } from "./Sheen";
 import { useCallLogo } from "./ToolCalls";
@@ -523,6 +523,12 @@ type LinePiece = (text: string, style?: StyleProp<TextStyle>, onTextLayout?: (e:
 function useLinePiece(): LinePiece {
   const { colors: c } = useTheme();
   const said = useLineText();
+  const own = useChipLine(LINE_VARIANT);
+  const line = {
+    fontSize: said.text.fontSize ?? own.fontSize,
+    lineHeight: said.text.lineHeight ?? own.lineHeight,
+    cap: said.cap,
+  };
   return (text, style, onTextLayout) => (
     <Text
       variant={LINE_VARIANT}
@@ -536,7 +542,7 @@ function useLinePiece(): LinePiece {
         p.agentId ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one sentence, in order
           <RNText key={i} style={{ color: c.ink }}>
-            <AgentWho agentId={p.agentId} name={p.text} size={14} lead={i === 0} />
+            <AgentWho agentId={p.agentId} name={p.text} line={line} lead={i === 0} />
           </RNText>
         ) : p.bold ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one sentence, in order

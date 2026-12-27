@@ -399,6 +399,25 @@ export const capsMiddle = (lineHeight: number) => lineHeight / 2;
 export const CAPS_MIDDLE = 0.355;
 
 /**
+ * How far over the bottom of its line iOS stands a view in a `Text`, whatever the line's type (points, measured at 13 to
+ * 20 on lines of 18 to 27): React Native gives the view's place in the text no font of its own (0.88).
+ */
+const IOS_STAND = 3.15;
+
+/**
+ * How far a view `size` tall goes down in a line of words, `line` as drawn (after every text size), for its middle to be
+ * on the capitals' middle. Android stands it on the letters' baseline, iOS on the line's bottom (`IOS_STAND`).
+ */
+export const inlineDrop = (os: "ios" | "android", size: number, line: { fontSize: number; lineHeight: number }) =>
+  os === "ios" ? size / 2 + IOS_STAND - capsMiddle(line.lineHeight) : size / 2 - CAPS_MIDDLE * line.fontSize;
+
+/**
+ * A mark in a line of words, of its letters' size: 14 beside the default 16 and 17. Under the fonts' ascent, over which
+ * a view in a line pushes the baseline down on Android.
+ */
+export const INLINE_MARK = 0.85;
+
+/**
  * A chip in a line of words (`InlineChip`), at the system's text size `k` in a column `columnWidth` wide: the room it
  * takes in the line (the capitals' height, so its middle is theirs and it never reaches over the font's ascent), the
  * height of the plate it draws over that room (the line's), and its widest (half the column's, so it fits a line of

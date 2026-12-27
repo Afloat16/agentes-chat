@@ -591,7 +591,7 @@ function ApprovalGroupItem({ approval: a, place }: { approval: Approval; place: 
       ) : null}
       {why ? (
         <Text variant="footnote" tone="muted">
-          <Spans inline={parseInline(why)} />
+          <Spans inline={parseInline(why)} line="footnote" />
         </Text>
       ) : null}
       {where.card && where.terms ? (
@@ -1032,7 +1032,7 @@ export function AskChoices({
                 </Text>
                 {o.detail ? (
                   <Text variant="footnote" style={{ color: on ? c.bg : c.muted }}>
-                    <Spans inline={parseInline(o.detail)} ink={on ? c.bg : undefined} />
+                    <Spans inline={parseInline(o.detail)} line="footnote" ink={on ? c.bg : undefined} />
                   </Text>
                 ) : null}
               </View>

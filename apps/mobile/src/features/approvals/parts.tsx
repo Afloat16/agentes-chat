@@ -665,7 +665,7 @@ export function ApprovalDetails({
             style={stacked ? styles.wrapAnywhere : styles.grow}
             numberOfLines={long ? undefined : stacked ? 4 : 2}
           >
-            <Spans inline={parseInline(r.value)} />
+            <Spans inline={parseInline(r.value)} line="small" />
           </Text>
         </View>
       ))}

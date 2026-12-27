@@ -79,3 +79,27 @@ export const CardsInBubbles: StoryObj = screen(ENG, {
 export const CardsInRows: StoryObj = screen(ENG, {
   state: (s) => withChatPrefs(linkCards(s), { channelStyle: "comfortable" }),
 });
+
+const FILE = "019a1b74-5b85-74a8-9ffa-f9a6ace806d8";
+const TASK = "019a1b74-5b85-74a8-9ffa-000000000131";
+const EVERY = `Built from https://github.com/acme/harbor-lights, fares at https://br.trip.com/flights/fares, the notes in ${FILE} and task ${TASK}.`;
+
+/** Every pill's mark in a line of words (a service's, a site's, a file's, a task's), in a sentence and in a heading. */
+export const EveryMark: StoryObj = screen(DM, {
+  state: (s) => {
+    s.idRefs = {
+      [FILE]: {
+        kind: "file",
+        id: FILE,
+        title: "Fare rules.pdf",
+        artifactKind: "file",
+        fileName: "fare-rules.pdf",
+        contentType: "application/pdf",
+      },
+      [TASK]: { kind: "task", id: TASK, number: 131, title: "Booking widget" },
+    };
+    const dm = seedDm(s, { type: "agent", id: ATLAS_ID }, { ago: 5, body: `## Read ${EVERY}\n\n${EVERY}` });
+    s.messages.push(said("links-every", { type: "person", id: s.me?.user.id ?? "" }, EVERY, 2, {}, dm));
+    return s;
+  },
+});

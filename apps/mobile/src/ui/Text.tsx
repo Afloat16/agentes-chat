@@ -102,7 +102,7 @@ export function variantStyle(variant: TextVariant): TextStyle {
 }
 
 /** Variants that are chrome (timestamps, meta) or already big grow less with the text size setting. */
-const MAX_SCALE: Partial<Record<TextVariant, number>> = {
+export const MAX_SCALE: Partial<Record<TextVariant, number>> = {
   display: CHROME_MAX_SCALE,
   display2: CHROME_MAX_SCALE,
   caption: CHROME_MAX_SCALE,

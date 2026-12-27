@@ -93,11 +93,10 @@ export function chipLineOf(
   };
 }
 
-/** The line of a chip whose words don't say theirs (`chipLineOf`): a conversation's words, else the body's. */
-export function useChipLine(line: ChipLine | undefined): ChipLine {
-  const text = useRowLook().text;
+/** The line a chip or a mark stands in: `line`, or a variant's own (a card's footnote). */
+export function useChipLine(line: ChipLine | TextVariant): ChipLine {
   const textScale = useTextScale();
-  return line ?? chipLineOf(text, "body", undefined, textScale);
+  return typeof line === "object" ? line : chipLineOf(null, line, undefined, textScale);
 }
 
 /**

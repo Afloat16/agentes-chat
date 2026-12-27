@@ -32,7 +32,7 @@ export function LinkPill({ href, pill }: { href: string; pill: Pill }) {
       title={href}
       aria-label={linkPillLabel(t, pill)}
     >
-      <span className="link-pill__mark" style={markStyle(pill.iconUrl, pill.brandColor)} />
+      <span className="link-pill__mark ac-pillmark" style={markStyle(pill.iconUrl, pill.brandColor)} />
       {pill.kind ? (
         <>
           {pill.name}{" "}
@@ -64,7 +64,7 @@ export function SitePill({ href, pill }: { href: string; pill: SitePillOf }) {
       className="channel-ref link-pill link-pill--site"
       title={href}
     >
-      <span className="link-pill__globe" aria-hidden="true">
+      <span className="link-pill__globe ac-pillmark" aria-hidden="true">
         <DarkSurface.Provider value={bubble === "strong" || (bubble === "ink" ? !dark : dark)}>
           <SiteIcon host={new URL(href).hostname} fallback={<Icon name="globe" size={14} />} />
         </DarkSurface.Provider>

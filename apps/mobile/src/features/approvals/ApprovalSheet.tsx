@@ -344,7 +344,7 @@ function Request({
       {/* The agent's words, as on its card: the body's size, regular, in ink (code drawn as code). */}
       {lead ? (
         <Text variant="body">
-          <Spans inline={parseInline(lead)} />
+          <Spans inline={parseInline(lead)} line="body" />
         </Text>
       ) : null}
       {heading}
