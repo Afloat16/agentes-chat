@@ -1,4 +1,16 @@
-import { and, type Database, type Executor, eq, isNull, rowsOf, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  type Database,
+  type Executor,
+  eq,
+  isAnyOf,
+  isNull,
+  readTogether,
+  rowsOf,
+  type SQL,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { type ArtifactDeps, fileRefOf, type LiveArtifactKind, liveFileAccess } from "../artifacts";
 import { caches } from "../cache";
 import { NotFoundError, ValidationError } from "../errors";
@@ -543,27 +555,20 @@ export interface FileConversationSummary extends FileConversationRef {
 
 const LIVE_RUN = sql`('queued', 'running', 'waiting_approval', 'waiting_input')`;
 
-/** The conversations of these files that have one, in one query (a page of the Drive), by file id. */
-export async function fileConversationSummaries(
-  db: Executor,
-  orgId: string,
-  artifactIds: readonly string[],
-): Promise<Map<string, FileConversationSummary>> {
-  const out = new Map<string, FileConversationSummary>();
+/** The conversations of these files that have one, in one query (a page of the Drive), for `fileConversationsOf`. */
+export function fileConversationsRead(orgId: string, artifactIds: readonly string[]) {
   const ids = [...new Set(artifactIds.filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
-  if (ids.length === 0) return out;
   const shown = sql`m.org_id = f.org_id and m.channel_id = f.conversation_channel_id
     and m.thread_id = f.conversation_root_id and m.deleted_at is null and not ${quietNoticeSql(sql`m.meta`)}`;
-  const found = rowsOf<{
+  return sql<{
     id: string;
     channel_id: string;
     root_id: string;
-    count: number | string;
-    last_at: Date | string | null;
-    participants: { type: "person" | "agent"; id: string }[] | string | null;
-    working: boolean | string;
-  }>(
-    await db.execute(sql`select f.id, f.conversation_channel_id as channel_id, f.conversation_root_id as root_id,
+    count: number;
+    last_at: string | null;
+    participants: { type: "person" | "agent"; id: string }[];
+    working: boolean;
+  }>`select f.id, f.conversation_channel_id as channel_id, f.conversation_root_id as root_id,
         s.count, s.last_at,
         (select coalesce(json_agg(json_build_object('type', p.author_type, 'id', p.who) order by p.first), '[]')
           from (select m.author_type, coalesce(m.author_user_id, m.author_agent_id::text) as who,
@@ -575,17 +580,27 @@ export async function fileConversationSummaries(
       from ${artifacts} f
       cross join lateral (select count(*)::int as count, max(m.created_at) as last_at from ${messages} m
         where ${shown}) s
-      where f.org_id = ${orgId}::uuid and f.id = any(${`{${ids.join(",")}}`}::uuid[])
-        and f.conversation_channel_id is not null and f.conversation_root_id is not null`),
-  );
-  for (const r of found) {
+      where ${isAnyOf(sql`f.id`, ids, { check: sql`f.org_id = ${orgId}::uuid` })}
+        and f.conversation_channel_id is not null and f.conversation_root_id is not null`;
+}
+
+type FileConversationRow = ReturnType<typeof fileConversationsRead> extends SQL<infer T> ? T : never;
+
+export async function fileConversationSummaries(db: Executor, orgId: string, artifactIds: readonly string[]) {
+  return fileConversationsOf((await readTogether(db, { talks: fileConversationsRead(orgId, artifactIds) })).talks);
+}
+
+/** Each file's conversation, by file id. */
+export function fileConversationsOf(rows: FileConversationRow[]): Map<string, FileConversationSummary> {
+  const out = new Map<string, FileConversationSummary>();
+  for (const r of rows) {
     out.set(r.id, {
       channelId: r.channel_id,
       rootId: r.root_id,
-      count: Number(r.count),
+      count: r.count,
       lastAt: r.last_at === null ? null : new Date(r.last_at).toISOString(),
-      participants: typeof r.participants === "string" ? JSON.parse(r.participants) : (r.participants ?? []),
-      working: r.working === true || r.working === "t",
+      participants: r.participants,
+      working: r.working,
     });
   }
   return out;

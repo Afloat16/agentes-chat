@@ -18,7 +18,6 @@ import {
   linkCodingSessions,
   listChannelMembers,
   listChannels,
-  listMessages,
   listWorkingRuns,
   MAX_MESSAGE_LENGTH,
   MAX_MESSAGE_QUOTES,
@@ -31,6 +30,7 @@ import {
   pendingReturns,
   postPersonMessage,
   QUOTE_TEXT_CHARS,
+  readMessages,
   requireChannelAccess,
   restoreMessage,
   STICKER_MOODS,
@@ -716,7 +716,8 @@ export function chatRoutes(deps: AppDeps) {
       const q = c.req.valid("query");
       const userId = c.get("user").id;
       const include = q.include?.split(",") ?? [];
-      const messages = await listMessages(db, userId, orgId, channelId, {
+      const { workspace } = await requireChannelAccess(db, userId, orgId, channelId);
+      const messages = await readMessages(db, orgId, channelId, {
         threadId: q.threadId,
         before: q.before ? new Date(q.before) : undefined,
         after: q.after ? new Date(q.after) : undefined,
@@ -726,11 +727,9 @@ export function chatRoutes(deps: AppDeps) {
       });
       const artifacts = deps.extras?.artifacts;
       if (!include.includes("cards") || !artifacts) return c.json({ messages }, 200);
-      const cards = await messageCards(artifacts, userId, orgId, messages);
-      return c.json(
-        { messages, cards: { ...cards, artifacts: await withPersonFacts(db, userId, orgId, cards.artifacts) } },
-        200,
-      );
+      const cards = await messageCards(artifacts, userId, orgId, messages, workspace);
+      const files = await withPersonFacts(db, userId, orgId, cards.artifacts, workspace);
+      return c.json({ messages, cards: { ...cards, artifacts: files } }, 200);
     },
   );
 
