@@ -5795,6 +5795,7 @@
       "login": "Login",
       "key": "Chiave",
       "certificate": "Certificato",
+      "server_key": "Chiave del server",
       "contact": "Contatto",
       "loginText": "Nome utente e password di un sito web",
       "keyText": "Una chiave che i tuoi agenti usano in un comando",
@@ -5809,6 +5810,7 @@
       "loginTitle": "Login",
       "keyTitle": "Chiavi",
       "certificateTitle": "Certificati",
+      "server_keyTitle": "Chiavi del server",
       "contactTitle": "Contatti"
     },
     "scope": {
@@ -5900,6 +5902,14 @@
       "deleteTitle": "Eliminare {{title}}?",
       "deleteText": "I tuoi agenti non potranno più usarlo. Non si può annullare.",
       "deleted": "{{title}} eliminato dal Vault"
+    },
+    "serverKey": {
+      "title": "Chiave del server di {{name}}",
+      "line": "Riga da incollare",
+      "text": "Incolla questa riga su ogni server in cui {{name}} deve lavorare. Se elimini questa chiave, togli anche la riga da quei server.",
+      "removeLine": "Togli anche dai tuoi server la riga che finisce con “{{ending}}”.",
+      "gone": "{{name}} è stato eliminato, e con lui la sua chiave del server.",
+      "gone_female": "{{name}} è stata eliminata, e con lei la sua chiave del server."
     },
     "use": {
       "title": "Usi recenti",
@@ -6552,6 +6562,7 @@
       "restoreNamed": "Ripristina {{target}} dal cestino",
       "postInstagram": "Pubblicare su Instagram",
       "vault_make_password": "Crea una password",
+      "vault_make_server_key": "Crea una chiave del server",
       "answer_with_plan": "Rispondere a {{person}} con il piano di {{owner}}",
       "answer_with_plan_routine": "Eseguire la routine «{{routine}}» per {{person}} con il piano di {{owner}}",
       "pg_query": "Interroga {{target}}",
@@ -8225,6 +8236,7 @@
       "title_female": "Eliminare {{name}} per sempre?",
       "goes": "Spariscono subito: istruzioni, memoria, routine, accessi, budget, canali e il suo accesso sul computer.",
       "stays": "Restano: i suoi messaggi e thread, con il nome e il volto, e il suo utilizzo nei report.",
+      "serverKeys": "Anche le chiavi del server di {{name}} vengono eliminate.",
       "typeName": "Scrivi {{name}} per confermare",
       "done": "{{name}} è stato eliminato.",
       "done_female": "{{name}} è stata eliminata."
@@ -9851,7 +9863,7 @@
     },
     "vault_write": {
       "label": "Modificare i contatti del Vault",
-      "description": "Salvare e aggiornare i contatti nel Vault, cambiare il nome utente di un login salvato o una descrizione, creare password per gli account che apre, ed eliminare ciò che ha salvato."
+      "description": "Salvare e aggiornare i contatti nel Vault, cambiare il nome utente di un login salvato o una descrizione, creare password per gli account che apre e la propria chiave per il server di una persona, ed eliminare ciò che ha salvato."
     },
     "gitlab_git_read": {
       "label": "Clonare repository (git)",
@@ -18024,6 +18036,7 @@
       "vault_list": "Elenca password",
       "vault_delete": "Elimina password",
       "vault_make_password": "Crea password",
+      "vault_make_server_key": "Crea una chiave del server",
       "get_my_usage": "Vedi il mio utilizzo",
       "ignore_usage_limit": "Ignora il limite di utilizzo",
       "send_feedback": "Invia feedback",
@@ -23476,6 +23489,10 @@
     "vault_delete": {
       "label": "Elimina dal Vault",
       "description": "Elimina un elemento che ha salvato."
+    },
+    "vault_make_server_key": {
+      "label": "Crea una chiave del server",
+      "description": "Crea la propria chiave per il server di una persona e la conserva nel Vault, senza vedere la metà privata."
     },
     "react": {
       "label": "Reagisci",

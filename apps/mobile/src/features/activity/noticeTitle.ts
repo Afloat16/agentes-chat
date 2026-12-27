@@ -86,7 +86,9 @@ export function useNoticeTitle(n: AppNotification) {
               ? t("routines.outcome.waitingAi")
               : n.kind === "mail_unanswered"
                 ? t("agentEmail.unansweredNotice", { name: NAMES, count: n.count })
-                : null);
+                : n.kind === "server_key_gone"
+                  ? (n.latest.text ?? null)
+                  : null);
   // A widget's alert or failure, an agent asking to publish a dashboard (ADR 0135): the dashboards' own words.
   const template = held
     ? t("standing.notification.agentHold", { name: NAMES })

@@ -344,6 +344,8 @@ export function Headline({
       return k("callMissed", { name });
     case "mail_unanswered":
       return t("agentEmail.unansweredNotice", { name, count: n.count });
+    case "server_key_gone":
+      return n.latest.text ?? name;
     case "agent_reply":
       return label ? k("answeredIn", { name, label }) : k("answered", { name });
     case "agent_question":

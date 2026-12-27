@@ -9042,6 +9042,8 @@ export type NotificationKind =
    * Done by itself once they are read, answered or in Spam.
    */
   | "mail_unanswered"
+  /** ADR 0144: a deleted agent's server key went with it. `latest.text` is all of it, in the person's language. */
+  | "server_key_gone"
   | "thread_reply"
   | "dm"
   | "agent_reply"

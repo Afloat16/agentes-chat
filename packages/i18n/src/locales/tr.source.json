@@ -13739,6 +13739,9 @@
   "vault.kind.certificate": {
     "value": "Certificate"
   },
+  "vault.kind.server_key": {
+    "value": "Server key"
+  },
   "vault.kind.contact": {
     "value": "Contact"
   },
@@ -13774,6 +13777,9 @@
   },
   "vault.kindPlural.certificateTitle": {
     "value": "Certificates"
+  },
+  "vault.kindPlural.server_keyTitle": {
+    "value": "Server keys"
   },
   "vault.kindPlural.contactTitle": {
     "value": "Contacts"
@@ -14005,6 +14011,21 @@
   },
   "vault.item.deleted": {
     "value": "{{title}} deleted from the Vault"
+  },
+  "vault.serverKey.title": {
+    "value": "{{name}}'s server key"
+  },
+  "vault.serverKey.line": {
+    "value": "Line to paste"
+  },
+  "vault.serverKey.text": {
+    "value": "Paste this line on each server {{name}} should work on. If you delete this key, also remove the line from those servers."
+  },
+  "vault.serverKey.removeLine": {
+    "value": "Also remove the line ending in “{{ending}}” from your servers."
+  },
+  "vault.serverKey.gone": {
+    "value": "{{name}} was deleted, and its server key with it."
   },
   "vault.use.title": {
     "value": "Recent uses"
@@ -15586,6 +15607,9 @@
   },
   "approval.titles.vault_make_password": {
     "value": "Make a password"
+  },
+  "approval.titles.vault_make_server_key": {
+    "value": "Make a server key"
   },
   "approval.titles.answer_with_plan": {
     "value": "Answer {{person}} with {{owner}}'s plan"
@@ -19561,6 +19585,9 @@
   "agentPage.delete.stays": {
     "value": "Stays: the messages and threads, with the agent's name and face, and the usage in the reports."
   },
+  "agentPage.delete.serverKeys": {
+    "value": "{{name}}'s server keys are deleted too."
+  },
   "agentPage.delete.typeName": {
     "value": "Type {{name}} to confirm"
   },
@@ -23130,7 +23157,7 @@
     "value": "Edit Vault contacts"
   },
   "scopes.vault_write.description": {
-    "value": "Save and update contact details in the Vault, change a saved login's username or a description, make passwords for accounts it creates, and delete what it saved."
+    "value": "Save and update contact details in the Vault, change a saved login's username or a description, make passwords for accounts it creates and its own key for a person's server, and delete what it saved."
   },
   "scopes.gitlab_git_read.label": {
     "value": "Clone repositories (git)"
@@ -42468,6 +42495,9 @@
   "toolNames.label.vault_make_password": {
     "value": "Make a password"
   },
+  "toolNames.label.vault_make_server_key": {
+    "value": "Make a server key"
+  },
   "toolNames.label.get_my_usage": {
     "value": "See my usage"
   },
@@ -55776,6 +55806,12 @@
   },
   "builtinTools.vault_delete.description": {
     "value": "Deletes an item it saved."
+  },
+  "builtinTools.vault_make_server_key.label": {
+    "value": "Make a server key"
+  },
+  "builtinTools.vault_make_server_key.description": {
+    "value": "Makes its own key for a person's server and keeps it in the Vault, never seeing the private half."
   },
   "builtinTools.react.label": {
     "value": "React"
