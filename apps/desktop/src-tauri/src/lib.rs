@@ -27,6 +27,7 @@ mod dock;
 mod graphics;
 mod health;
 mod host_sync;
+mod listening;
 mod local_server;
 mod main_window;
 mod menus;
@@ -1034,6 +1035,7 @@ pub fn run() {
         .manage(main_window::Notices::default())
         .manage(ring::Ringing::default())
         .manage(workspaces::Workspaces::default())
+        .manage(listening::Listening::default())
         .manage(app_layer::Layer::default())
         .manage(main_window::HealthPublished::default())
         .manage(menus::Zoom::default())
