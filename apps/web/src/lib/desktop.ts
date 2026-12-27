@@ -473,6 +473,17 @@ export const desktopCache = {
   },
 };
 
+/** The app plays the site's sounds itself (`sound`, Linux: apps/desktop sound.rs); apps from before say nothing. */
+export const desktopPlaysSounds = () =>
+  inDesktopApp() && (window as { __agentesDesktop?: { sound?: unknown } }).__agentesDesktop?.sound === true;
+
+/** `pcm`: mono, 16 bits, little-endian, at `SAMPLE_RATE` (@agenteschat/ui/sfx). */
+export function playDesktopSound(pcm: Uint8Array) {
+  let bytes = "";
+  for (const b of pcm) bytes += String.fromCharCode(b);
+  void invoke({ kind: "sound", samples: btoa(bytes) }).catch(() => undefined);
+}
+
 /**
  * The site painted its first screen: the app's cover over the window goes and the app's opening ends (apps/desktop
  * cover.rs). The pages in the site's place (`unavailable.html`, the boot's fallback) say it without `site`: they lift

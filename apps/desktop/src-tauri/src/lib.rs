@@ -47,6 +47,7 @@ mod servers;
 mod sign_in_sheet;
 #[cfg(target_os = "windows")]
 mod snap;
+mod sound;
 mod tailscale;
 mod title_bar;
 mod tray;
@@ -988,6 +989,10 @@ pub fn run() {
     vitals::started();
     // Before any thread starts: WebKitGTK reads how to draw once.
     graphics::choose();
+    // The AppImage's GStreamer hook asks for a process per plugin, and an AppImage reads its plugins again at each
+    // opening: the first clip on screen held the page for seconds. One process reads them all.
+    #[cfg(target_os = "linux")]
+    std::env::remove_var("GST_REGISTRY_REUSE_PLUGIN_SCANNER");
     // Taken once: a later reopen for an update keeps a start at login in the background.
     let reopened = std::env::var_os(REOPENED_VAR).is_some() || std::env::args().any(|a| a == REOPENED_ARG);
     std::env::remove_var(REOPENED_VAR);

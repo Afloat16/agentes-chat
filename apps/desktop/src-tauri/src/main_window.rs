@@ -552,15 +552,20 @@ fn build(app: &AppHandle, page: Option<Url>, opens: Opens) -> Result<(), String>
         // Windows: title_bar.rs), and that it takes the language the site shows, which the app's own windows follow
         // (`locale`), that it frames the server's support chat (`supportChat`, asked first with `this_mac`), and that
         // it floats its window for a call (`callFloat`, call_float.rs: 2, as apps that said `true` could stop for good
-        // doing it, so the site no longer asks those); nothing else.
+        // doing it, so the site no longer asks those), and that it plays the site's sounds itself (`sound`, Linux:
+        // sound.rs); nothing else.
         .initialization_script(format!(
-            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: true, files: true, connectorReturn: true, signedInLink: true, workspaces: true, appIcon: true, settings: 1, connectorRelay: true, cache: true, callFloat: 2, locale: true, supportChat: true, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?}, seen: {seen}, windowButtons: {window_buttons} }});\n{cache_preload}",
+            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: true, files: true, connectorReturn: true, signedInLink: true, workspaces: true, appIcon: true, settings: 1, connectorRelay: true, cache: true, callFloat: 2, locale: true, supportChat: true, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?}, seen: {seen}, windowButtons: {window_buttons}, sound: {sound} }});\n{web_audio}{cache_preload}",
             renderer = crate::graphics::renderer(),
             system = serde_json::to_string(&crate::graphics::system()).unwrap_or_else(|_| "null".into()),
             os_version = serde_json::to_string(&crate::prepare::system_version()).unwrap_or_else(|_| "null".into()),
             arch = std::env::consts::ARCH,
             seen = cfg!(target_os = "windows"),
             window_buttons = crate::title_bar::OWN_BAR,
+            sound = cfg!(target_os = "linux"),
+            // The AppImage's Web Audio holds the page for up to 4 s each time it wakes. The pages that know `sound`
+            // don't use it; an older server's would, and without it they are quiet.
+            web_audio = if std::env::var_os("APPIMAGE").is_some() { "delete window.AudioContext;\n" } else { "" },
         ))
         .on_navigation(move |url| match route_now(&on_nav, url) {
             Route::Stay | Route::Frame => true,
@@ -1578,6 +1583,11 @@ fn checked(request: &Value) -> Result<Value, String> {
             Some(state) if crate::ring::STATES.contains(&state) => Ok(json!({ "kind": "ring", "state": state })),
             _ => Err("unknown ring state".into()),
         },
+        // One of the page's sounds: its samples stay in the original request, as a cache entry's value does.
+        Some("sound") => {
+            text("samples").and_then(crate::sound::samples).ok_or("bad sound")?;
+            Ok(json!({ "kind": "sound" }))
+        }
         Some("localNetwork") => Ok(json!({ "kind": "localNetwork" })),
         // System Settings on one permission's list: the page's way out where the system refused it something.
         Some("privacy") => match text("pane") {
@@ -1948,6 +1958,12 @@ pub async fn this_mac(app: AppHandle, webview: tauri::Webview, request: Value) -
                 .await
                 .map_err(|e| e.to_string())?
                 .map(|()| json!({}));
+        }
+        Some("sound") => {
+            let samples = original["samples"].as_str().and_then(crate::sound::samples).ok_or("bad sound")?;
+            let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+            std::thread::spawn(move || crate::sound::play(&dir, &samples));
+            return Ok(json!({}));
         }
         Some("badge") => {
             let count = |key: &str| u32::try_from(request[key].as_u64().unwrap_or(0)).unwrap_or(u32::MAX);
@@ -2476,6 +2492,8 @@ mod tests {
             Ok(json!({ "kind": "ring", "state": "on" }))
         );
         assert!(checked(&json!({ "kind": "ring", "state": "loud" })).is_err());
+        assert!(checked(&json!({ "kind": "sound", "samples": "AAAA" })).is_err());
+        assert_eq!(checked(&json!({ "kind": "sound", "samples": "AAA=", "x": 1 })), Ok(json!({ "kind": "sound" })));
         assert!(checked(&json!({ "kind": "ring" })).is_err());
         assert_eq!(
             checked(&json!({ "kind": "settings", "section": "folders", "focus": "tools" })),
