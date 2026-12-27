@@ -505,6 +505,7 @@ fn build(app: &AppHandle, page: Option<Url>, opens: Opens) -> Result<(), String>
         .get_webview_window("popover")
         .and_then(|w| w.theme().ok())
         .unwrap_or(Theme::Light);
+    // `additional_browser_args` on any web view drops wry's autoplay default, and sounds wait for a click (ADR 0070).
     let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(start))
         .title("agentes.chat")
         .visible(opens == Opens::Front || (opens != Opens::Hidden && !cfg!(target_os = "linux")))

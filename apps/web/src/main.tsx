@@ -161,7 +161,8 @@ trackInput();
 // Every `title` and icon-only control says its words in the product's tooltip, not the browser's.
 installTitleTips();
 const toasts = createToastStore();
-// The app's sounds (ADR 0070): a click or a key switches audio on; the person's choice is in Sua conta.
+// The app's sounds (ADR 0070): a click or a key switches audio on, and the desktop app needs neither; the person's
+// choice is in Sua conta.
 installSounds();
 // The app icon this device picked (ADR 0179): the tab's, or the desktop app's Dock.
 startAppIcon();
