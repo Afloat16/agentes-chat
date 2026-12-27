@@ -36,7 +36,8 @@ import type { TypingKind } from "./typing";
  *   catch up (`onSubscribed`), and a subscription the server lost without a word is made again.
  * - moves to another process without a gap when a stopping one asks (`move`, only sent to a socket that said `moves=1`):
  *   a second socket opens beside the first and takes over once it hears everything the first does, then both are heard
- *   for `MOVE_OVERLAP_MS`, each event once. Nothing was missed, so nothing reads again and the status stays open.
+ *   for `MOVE_OVERLAP_MS`, each event once. Nothing was missed, so nothing reads again and the status stays open;
+ *   `onMove` says it happened, for what a new server changes besides events (the app's own version).
  *   Whatever goes wrong first leaves this socket as it was: the server closes it in a few seconds, a reconnect as any.
  * - watches agents' browsers with `acks` and `frames` (ADR 0040 §7.1): each watched browser's pictures come as
  *   bytes on a frame socket of their own (`/api/browser/frames`, opened with the ticket `browser.frames` brings),
@@ -226,6 +227,7 @@ export class RealtimeConnection {
   private readonly listeners = new Map<string, Set<EventListener>>();
   private readonly statusListeners = new Set<(status: ConnectionStatus) => void>();
   private readonly reconnectListeners = new Set<() => void>();
+  private readonly moveListeners = new Set<() => void>();
   private readonly catchUpListeners = new Set<(full: boolean) => void>();
   private catchUpTimer: unknown = null;
   private catchUpFull = false;
@@ -431,6 +433,17 @@ export class RealtimeConnection {
     this.reconnectListeners.add(listener);
     return () => {
       this.reconnectListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Called after the connection moved to the next process (`move`). Not a reconnect: nothing was missed, so there is
+   * nothing to read again. A deploy moves the apps too: ask here what it changed besides events.
+   */
+  onMove(listener: () => void) {
+    this.moveListeners.add(listener);
+    return () => {
+      this.moveListeners.delete(listener);
     };
   }
 
@@ -909,6 +922,7 @@ export class RealtimeConnection {
       detach(old, 1000, "moved");
       move.timer = this.timers.setTimeout(() => this.endMove(), MOVE_OVERLAP_MS);
     }, MOVE_OVERLAP_MS);
+    for (const l of this.moveListeners) l();
   }
 
   private lost(code?: number, reason?: string) {

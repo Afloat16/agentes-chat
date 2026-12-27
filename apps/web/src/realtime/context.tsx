@@ -561,6 +561,8 @@ export function RealtimeProvider({
       void checkAppVersion();
       countReconnect();
     });
+    // A deploy that moves the socket to the next process is no reconnect, and asks the same.
+    const offMove = conn.onMove(() => void checkAppVersion());
     // Catch up over HTTP after a reconnect or a server's resync: events sent meanwhile are gone.
     const catchUp = createCatchUp(qc, orgId, batchFrames() ? {} : { restAfterMs: [0, 0] });
     const offCatchUp = conn.onCatchUp(catchUp.run);
@@ -726,6 +728,7 @@ export function RealtimeProvider({
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
       offReconnect();
+      offMove();
       offCatchUp();
       catchUp.stop();
       offOpen();
