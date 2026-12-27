@@ -519,7 +519,7 @@ import {
 } from "@/components/missions/MissionCards";
 import { MissionCommandCard } from "@/components/missions/MissionCommandCard";
 import { NewMissionDialog } from "@/components/missions/MissionDialogs";
-import { NavToggle } from "@/components/NavDrawer";
+import { NavToggle, useSwipePanel } from "@/components/NavDrawer";
 import { ChannelAccessChoice, channelNameError, typedName } from "@/components/NewChannelDialog";
 import { FailedRunFix, KeyGuardDialog, NoAiBanner, NoAiCard, useNoAiAutoOpen } from "@/components/NoAi";
 import { NoInternetFoot } from "@/components/NoInternet";
@@ -3707,6 +3707,8 @@ function ChannelView({
           toggle: () => toggleColumn(dmSidebar),
         }
       : null;
+  const channelSide = { open: !paneOpen && membersColumn.open, toggle: () => toggleColumn(membersColumn) };
+  useSwipePanel(chrome ? side : channelSide);
   // It takes over from the conversation's skeleton (`ChannelSkeleton`): no second entrance of the whole view.
   const [continues] = useState(skeletonOnScreen);
   // Beside the conversation: a DM's details, else a channel's members, unless a file docked there takes the room.
@@ -3794,8 +3796,8 @@ function ChannelView({
                     queueMachine={queueMachine}
                     people={channelPeople}
                     agents={channelAgents}
-                    columnOpen={!paneOpen && membersColumn.open}
-                    onColumn={() => toggleColumn(membersColumn)}
+                    columnOpen={channelSide.open}
+                    onColumn={channelSide.toggle}
                     onSearch={openSearch}
                     searching={searchOpen}
                   />
