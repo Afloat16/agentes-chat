@@ -567,6 +567,45 @@ test("a live reply to a thread open on a read that failed: it reads again, nothi
   off();
 });
 
+test("catching up asks for the news itself when the page it waited for was canceled by a change", async () => {
+  const qc = new QueryClient();
+  const key = keys.messages("o1", "c1");
+  const page = Promise.withResolvers<Message[]>();
+  const old = msg({ id: "m1", createdAt: "2026-10-16T04:21:00.000Z" });
+  qc.setQueryData(key, [old]);
+  const off = new QueryObserver(qc, { queryKey: key, queryFn: () => page.promise }).subscribe(() => {});
+  void qc.refetchQueries({ queryKey: key });
+  const news = msg({ id: "m2", createdAt: "2026-10-16T04:22:00.000Z" });
+  const api = { chat: { messages: async () => [old, news] } } as unknown as ApiClient;
+  const caughtUp = catchUpChannel(api, qc, "o1", "c1", { recent: 20 });
+  // What an optimistic change does before it writes.
+  await qc.cancelQueries({ queryKey: key });
+  await caughtUp;
+  expect(qc.getQueryData<Message[]>(key)?.map((m) => m.id)).toEqual(["m1", "m2"]);
+  off();
+});
+
+test("a message deleted while the news are read doesn't come back with them", async () => {
+  const qc = new QueryClient();
+  const key = keys.messages("o1", "c1");
+  const page = Promise.withResolvers<Message[]>();
+  const answer = Promise.withResolvers<Message[]>();
+  const old = msg({ id: "m1", createdAt: "2026-10-16T04:21:00.000Z" });
+  qc.setQueryData(key, [old]);
+  const off = new QueryObserver(qc, { queryKey: key, queryFn: () => page.promise }).subscribe(() => {});
+  void qc.refetchQueries({ queryKey: key });
+  const api = { chat: { messages: () => answer.promise } } as unknown as ApiClient;
+  const caughtUp = catchUpChannel(api, qc, "o1", "c1", { recent: 20 });
+  await qc.cancelQueries({ queryKey: key });
+  removeMessage(qc, "o1", { channelId: "c1", threadId: null, messageId: "m1" });
+  await tick();
+  // The server answered before the delete reached it.
+  answer.resolve([old, msg({ id: "m2", createdAt: "2026-10-16T04:22:00.000Z" })]);
+  await caughtUp;
+  expect(qc.getQueryData<Message[]>(key)?.map((m) => m.id)).toEqual(["m2"]);
+  off();
+});
+
 test("catching up: only a reply it added refreshes the thread lists", async () => {
   const qc = new QueryClient();
   const key = keys.thread("o1", "c1", "root");
