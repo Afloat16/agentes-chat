@@ -441,6 +441,18 @@ At the limit an agent stops speaking but keeps listening, taking notes and answe
 a call the right hand says so once in that conversation (`chat.body.call_voice_capped`, with the day voice comes
 back). Nothing shows usage before that.
 
+**Hanging up.** Either of the two of a direct call hangs up and it is over for both, at once, as on any phone: the server
+ends it (`personLeft`, `hung_up`), so apps from before this show an ended call too. It also ends where the other is still
+on their way in. It goes on while whoever is left has company there: another person, one who only dropped and may be back
+(`REJOIN_GRACE_MS`), one it still rings, or an agent, since a person and the right hand they brought in can go on
+talking. Somebody taken out hung up on nobody. A channel's call is a room and goes on. Only a Leave is a hang-up: the
+media server's word that a device is gone, a silent phone, a closed app and a seat another device took are not, nor is a
+leave with `failed`, by which an app gives back a seat it couldn't join or reconnect with. An app from before `failed`
+says a plain leave there, which the server can't tell from a hang-up. So its failed answer ends a direct call, and so
+does a phone's that, behind, gives up by itself on a call it couldn't reconnect, three minutes after the drop. A Leave
+pressed with no signal is told again (`ago`, below) and counts though the server took the person for dropped meanwhile.
+The app that hung up shows no call to join from that moment (`hungUp` in `my-seat.ts`), before the server has answered.
+
 **Idle end.** A call ends at once when its last person presses Leave, and with one person who said nothing for five
 minutes (their app asks "Still here?" a minute before). An agent in the call speaking, thinking or at work on a job
 handed over in the call counts as that person's activity: their app pings for it, so neither the prompt nor the end
