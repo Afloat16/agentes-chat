@@ -17886,12 +17886,6 @@
   "agentPage.work.brain.advanced.contents.fixed": {
     "value": "Effort, context window and who it answers"
   },
-  "agentPage.work.brain.advanced.contents.autoSpeed": {
-    "value": "Speed, context window and who it answers"
-  },
-  "agentPage.work.brain.advanced.contents.fixedSpeed": {
-    "value": "Effort, speed, context window and who it answers"
-  },
   "agentPage.work.brain.advanced.allDefault": {
     "value": "All defaults"
   },
@@ -30344,9 +30338,6 @@
   "aiHub.of": {
     "value": "{{name}}'s"
   },
-  "aiHub.moreSpeed": {
-    "value": "Speed and context window"
-  },
   "aiHub.whoThinks": {
     "value": "Who thinks"
   },
@@ -35776,6 +35767,18 @@
   },
   "brain.sandboxPartial": {
     "value": "On this Windows, Codex's commands write only in the agents' folders, but the internet is only partly blocked for them. Windows 11 24H2 or newer, with its latest updates, blocks it fully."
+  },
+  "brain.geminiHeld.hint": {
+    "value": "This computer's Linux blocks Gemini's own commands, so its agents take longer when they run code."
+  },
+  "brain.geminiHeld.onPage": {
+    "value": "The computer's page shows how to allow them."
+  },
+  "brain.geminiHeld.text": {
+    "value": "{{computer}}'s Linux blocks Gemini's own commands, so its agents take longer when they run code."
+  },
+  "brain.geminiHeld.run": {
+    "value": "To allow them, run this command there."
   },
   "brain.notAvailableNow": {
     "value": "Chosen, but unavailable right now."

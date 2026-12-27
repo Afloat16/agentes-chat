@@ -6973,9 +6973,7 @@
             "model": "컨텍스트 창",
             "modelFixed": "사고 수준과 컨텍스트 창",
             "auto": "컨텍스트 창과 답하는 대상",
-            "fixed": "사고 수준, 컨텍스트 창, 답하는 대상",
-            "autoSpeed": "속도, 컨텍스트 창, 답하는 대상",
-            "fixedSpeed": "사고 수준, 속도, 컨텍스트 창, 답하는 대상"
+            "fixed": "사고 수준, 컨텍스트 창, 답하는 대상"
           },
           "allDefault": "모두 기본값",
           "effort": "사고 수준: {{level}}",
@@ -11963,7 +11961,6 @@
     "accounts": "계정",
     "apiKey": "API 키",
     "of": "{{name}} 님의",
-    "moreSpeed": "속도와 컨텍스트 창",
     "whoThinks": "생각하는 주체",
     "bulk": {
       "sub": "AI를 고른 다음 그것을 쓸 에이전트를 고르세요."
@@ -14113,6 +14110,12 @@
       "no_computerCloud": "{{computer}}이(가) 준비되면 바로 쓸 수 있어요."
     },
     "sandboxPartial": "이 Windows에서는 Codex의 명령이 에이전트 폴더에만 쓸 수 있지만, 인터넷은 일부만 차단돼요. 최신 업데이트가 적용된 Windows 11 24H2 이상에서는 완전히 차단돼요.",
+    "geminiHeld": {
+      "hint": "이 컴퓨터의 Linux가 Gemini 자체 명령을 차단해서 Gemini 에이전트가 코드를 실행할 때 더 오래 걸려요.",
+      "onPage": "허용하는 방법은 컴퓨터 페이지에 있어요.",
+      "text": "{{computer}}의 Linux가 Gemini 자체 명령을 차단해서 Gemini 에이전트가 코드를 실행할 때 더 오래 걸려요.",
+      "run": "허용하려면 그 컴퓨터에서 이 명령을 실행하세요."
+    },
     "notAvailableNow": "선택했지만 지금은 사용할 수 없어요.",
     "offline": "지금 {{computer}}이(가) 오프라인이에요.",
     "modelLabel": "모델",
