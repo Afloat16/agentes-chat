@@ -112,8 +112,13 @@ don't, the way back is the call's ongoing notification, as in any calling app. T
 on its connection, which the lock closes: there the call is asked every 10 s. Full screen needs
 `USE_FULL_SCREEN_INTENT`, which Google Play wants declared: `RINGS_FULL_SCREEN` in `app.config.ts` gives it to the
 preview app only. Android throws at a call style from an app that doesn't ask for it, so there the ring is a plain
-notification with the same two buttons. The release that brings this sets `ANDROID_RINGS_ALONE_SINCE` to its own Android
-version (`apps/mobile/versions.json`), in the server released with it.
+notification with the same two buttons, from Android 15 a message of its caller's conversation: for 2 min after a
+restart, a change of user or the end of airplane mode Android lets such a message be heard and shown, and no plain one.
+From Android 10, Answer on a locked phone there has the person unlock it, and only then opens the app on the call. From
+Android 16 such a ring counts as a notification's sound, never a ringtone's, so a message of the app that comes while it
+rings ends its sound; and the notification cooldown lowers or mutes a ring that follows other notifications of the app.
+A ring pushed once stays so to its end. `ANDROID_RINGS_ALONE_SINCE` is therefore set to the first Android version
+(`apps/mobile/versions.json`) whose ring is heard in those cases too, in the server released with it or later.
 
 **The phone's call is its own, not a screen's** (`apps/mobile/src/features/calls/session.ts`). It carries the server and
 account it was joined as, its workspace and its name; its requests go there with that session, and it has a live

@@ -65,6 +65,7 @@ internal object CallRings {
   private const val ANSWER = "answer"
   /** Android says the process has left the screen this long after its last activity did, and a bit more. */
   private const val COVER_MS = 1_000L
+  private const val LOOK_MS = 200L
   /** From Android 16 an update of a ring that says it already alerted stops its vibration as well as its sound. */
   private const val UPDATE_STOPS_BOTH = 36
   private const val KEPT_IN = "chat.agentes.call_rings"
@@ -263,13 +264,12 @@ internal object CallRings {
     val hidden = hiddenWhenLocked(context)
     // Posted anew only to be quiet (`silence`): it comes up over nothing again.
     val anew = it.silenced && Build.VERSION.SDK_INT < UPDATE_STOPS_BOTH
-    // From Android 10 it needs the permission, and without it a call's own style is refused.
-    val full = hidden == null && !anew && (Build.VERSION.SDK_INT < 29 || asksFullScreen(context))
+    val full = hidden == null && !anew && mayRingOverLock(context)
     val rings = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
     val face = Faces.kept(context, it.from)
     val decline = declineIntent(context, id, it.data)
     val answer = RingActivity.pending(context, id, it.data, RingActivity.ANSWER)
-    val builder = Notification.Builder.recoverBuilder(context, it.built)
+    var builder = Notification.Builder.recoverBuilder(context, it.built)
       .setCategory(Notification.CATEGORY_CALL)
       .setVisibility(hidden ?: Notification.VISIBILITY_PUBLIC)
       .setContentTitle(it.from.name)
@@ -304,6 +304,11 @@ internal object CallRings {
         action(context.getString(androidx.core.R.string.call_notification_decline_action), decline),
         action(context.getString(androidx.core.R.string.call_notification_answer_action), answer),
       )
+      if (RingBook.asConversation(Build.VERSION.SDK_INT)) {
+        val from = it.from.copy(line = null)
+        val said = Conversations.dress(context, builder.setLargeIcon(null as Icon?).build(), from, it.built.`when`, face)
+        builder = Notification.Builder.recoverBuilder(context, said)
+      }
     }
     return builder.build().apply { if (rings) flags = flags or Notification.FLAG_INSISTENT }
   }
@@ -369,13 +374,17 @@ internal object CallRings {
   /**
    * Answer, from a ring over the lock screen or its notification. Locked, the call alone goes over the lock screen
    * (`LockedCallActivity`); anything else is the app's, which opens on the call as from any notification's button, once
-   * the phone is unlocked. Until then it rings on. Also where the microphone isn't allowed yet: only the app asks.
+   * the phone is unlocked. Until then it rings on. Also where the microphone isn't allowed yet: only the app asks. And
+   * with no full screen, where nothing rings over the lock screen: Android has the phone unlocked before the
+   * notification's Answer comes here, and for a moment still calls it locked.
    */
   fun answer(activity: Activity, data: Map<String, String>) {
     val id = idOf(data) ?: return
     val locked = keyguard(activity).isDeviceLocked
     val mic = ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO)
-    if (!locked || mic != PackageManager.PERMISSION_GRANTED) return openUnlocked(activity, data)
+    if (!locked || !mayRingOverLock(activity) || mic != PackageManager.PERMISSION_GRANTED) {
+      return openUnlocked(activity, data)
+    }
     LockedCallActivity.open(activity, data)
     silence(activity)
     // Its screen in the app, if one is up behind the lock, closes: the call is answered here.
@@ -384,9 +393,14 @@ internal object CallRings {
     activity.finish()
   }
 
-  /** Opens the app on this ring's call, answered, once the phone is unlocked; `activity` goes with it. */
+  /**
+   * Opens the app on this ring's call, answered, once the phone is unlocked; `activity` goes with it. Android's own word
+   * on that isn't enough: it says "error" both with no lock screen left and, for a page out of sight, with the phone
+   * still locked, and from Android 16 nothing at all where the lock screen is going already. The phone is looked at too.
+   */
   fun openUnlocked(activity: Activity, data: Map<String, String>) {
-    val open = {
+    fun open() {
+      if (activity.isFinishing) return
       // Any other call that rings goes on without a sound: this phone is about to be in one.
       silence(activity)
       idOf(data)?.let { end(activity, it) }
@@ -401,6 +415,19 @@ internal object CallRings {
         override fun onDismissSucceeded() = open()
       },
     )
+    val handler = Handler(Looper.getMainLooper())
+    val asked = SystemClock.elapsedRealtime()
+    var unlocked: Long? = null
+    fun look() {
+      val now = SystemClock.elapsedRealtime()
+      unlocked = if (keyguard.isKeyguardLocked) null else unlocked ?: now
+      when (RingBook.look(unlocked?.let { now - it } ?: -1L, now - asked)) {
+        RingBook.Look.OPEN -> open()
+        RingBook.Look.AGAIN -> handler.postDelayed({ look() }, LOOK_MS)
+        RingBook.Look.LEAVE -> Unit
+      }
+    }
+    look()
   }
 
   /** As expo-notifications' own forwarder does for a button that opens the app: the app hears "answer" on this push. */
@@ -511,6 +538,8 @@ internal object CallRings {
       context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions
         ?.contains(Manifest.permission.USE_FULL_SCREEN_INTENT) == true
     }.getOrDefault(false)
+
+  private fun mayRingOverLock(context: Context) = RingBook.overLock(Build.VERSION.SDK_INT, asksFullScreen(context))
 
   /** This build asks for it and the phone withholds it, which only its settings change (from Android 14). */
   fun fullScreenHeld(context: Context): Boolean =
