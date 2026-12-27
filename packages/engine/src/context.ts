@@ -3657,6 +3657,10 @@ async function lastTalkThere(
             sql`coalesce(${messages.meta}->'via'->>'surface', ${surface.id}) = ${surface.id}`,
           ),
           and(
+            // A person's message has no agent as its author, so `authorAgentId = …` is null for it, not false, and
+            // Postgres goes on to run the subquery below. `authorType` is never null, so it stops here. The rows are
+            // the same: only an agent's message has an agent for its author (the `messages_author` check).
+            eq(messages.authorType, "agent"),
             eq(messages.authorAgentId, agentId),
             // Not `exists`: under this `or`, Postgres answers it for a long conversation by reading the whole table.
             sql`(select true from surface_deliveries d where d.kind = 'reply' and d.message_id = ${messages.id} and (d.outcome is null or d.outcome = 'sent'))`,
