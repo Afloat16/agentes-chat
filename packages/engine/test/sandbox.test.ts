@@ -372,6 +372,16 @@ describe("network", () => {
     expect(out.content).toContain("network failure: this computer is on its own network");
     expect(out.content).not.toContain("no internet");
   });
+
+  test("a Python module that isn't installed is no network failure", async () => {
+    f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+    await connectedComputer(f, {
+      exec: () => ({ exitCode: 1, stdout: "", stderr: "ModuleNotFoundError: No module named 'PIL'" }),
+    });
+    const out = await call(await runCtx(), "run_code", { language: "python", code: "import PIL" });
+    expect(out.content).toContain("No module named 'PIL'");
+    expect(out.content).not.toContain("network failure");
+  });
 });
 
 describe("Drive and skills", () => {

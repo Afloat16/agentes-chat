@@ -549,9 +549,12 @@ const holdUntil = (row: HoldRow) => {
 /** A connected machine that can run background tasks: commands allowed and a runner of protocol 4+. */
 const tasksOn = (info: ComputerInfo) => info.kind === "machine" && info.execAllowed && info.protocol >= TASKS_PROTOCOL;
 
-/** DNS failures and refused or unreachable connections: what a network failure looks like. */
+/**
+ * DNS failures and refused or unreachable connections: what a network failure looks like. Node's codes are whole
+ * words: Python's `ModuleNotFoundError` holds `enotfound` too.
+ */
 const NO_NETWORK =
-  /temporary failure in name resolution|could not resolve host|name or service not known|getaddrinfo|enotfound|eai_again|connection refused|econnrefused|network is unreachable|enetunreach|failed to establish a new connection|newconnectionerror|no address associated with hostname/i;
+  /temporary failure in name resolution|could not resolve host|name or service not known|getaddrinfo|\benotfound\b|eai_again|connection refused|econnrefused|network is unreachable|enetunreach|failed to establish a new connection|newconnectionerror|no address associated with hostname/i;
 
 /** On a connected machine the network is that machine's own: we don't block anything there. */
 export const MACHINE_NETWORK_NOTE =

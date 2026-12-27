@@ -1621,7 +1621,20 @@ test("a runner that started a new session though resume was asked: the run recor
 });
 
 test("a file a computer brain's own tool made goes to the Drive and is a card on the reply", async () => {
-  f = await setup({});
+  // The workspace has an image AI of its own too.
+  const imageAi: ToolSource = {
+    name: "live-files",
+    tools: async () => [
+      {
+        name: "generate_image",
+        description: "Make images.",
+        scope: "drive:write",
+        inputSchema: { type: "object", properties: {} },
+        execute: async () => ({ content: "" }),
+      },
+    ],
+  };
+  f = await setup({ toolSources: [imageAi] });
   const machineId = await computerAgent(f, { brain: "codex" });
   const systems: string[] = [];
   const { brain } = scriptedComputerBrain((_n, turn) => {
@@ -1660,8 +1673,13 @@ test("a file a computer brain's own tool made goes to the Drive and is a card on
     { machineId, path: "generated-images/image-1.png", channelId: f.general.id },
     { machineId, path: "generated-images/image-2.png", channelId: f.general.id },
   ]);
-  // Codex is told its pictures go with its reply, under its words.
+  // Codex is told its pictures go with its reply, under its words, and that its own tool comes first.
   expect(systems[0]).toContain(CODEX_IMAGE_NOTE);
+  expect(systems[0]).toContain("A canvas of pictures from the conversation");
+  expect(systems[0]).not.toContain("prefer it to an image tool of your own");
+  expect(systems[0]).not.toContain("generate_image for new artwork");
+  // A routine's run has no reply to carry a picture: it is told how one goes with its message.
+  expect(systems[0]).toContain("upload_file its copy before hand_off");
   const reply = (await timeline(f)).at(-1);
   expect(reply).toMatchObject({ body: "Aqui está." });
   expect(reply?.meta.artifacts).toEqual([{ id: artifactId, version: 1, title: "image-1.png" }]);
