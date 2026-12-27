@@ -3026,6 +3026,13 @@
     "original": "Ursprünglich",
     "deleted": "Nachricht gelöscht",
     "quoteFull": "Diese Nachricht hat schon {{max}} Zitate. Sende sie und mach in der nächsten weiter.",
+    "draftQuote": {
+      "title": "Zitat",
+      "opening": "Entwurfstext",
+      "comment": "Kommentar",
+      "remove": "Zitat entfernen",
+      "source": "Zur ursprünglichen Nachricht"
+    },
     "selectText": "Text auswählen",
     "selectDone": "Fertig",
     "cancelReply": "Antwort abbrechen",

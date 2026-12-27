@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { ApiError } from "../src/api/http";
 import type { ApiClient, Approval, Message, ThreadInfo, ThreadPage, WaitingList, WorkView } from "../src/index";
 import {
   cacheContinued,
@@ -19,6 +20,7 @@ import {
   repliedThread,
   startThreadCache,
 } from "../src/index";
+import { forgetQuotes, rememberedQuotes, rememberQuote } from "../src/lib/quotes";
 import { withLocalCopies } from "../src/lib/timeline";
 
 const msg = (over: Partial<Message>): Message => ({
@@ -278,6 +280,59 @@ test("catching up takes a message deleted, brought back or without its forward a
   ]);
   expect(now[2]?.meta).toEqual({ forwarded });
   off();
+});
+
+test("unsent quotes hear of what happened to their messages while the conversation was closed", async () => {
+  const qc = new QueryClient();
+  const quoted = (key: string, messageId: string, threadId: string | null | undefined) =>
+    rememberQuote(key, `words of ${messageId}`, {
+      kind: "message",
+      messageId,
+      ...(threadId === undefined ? {} : { threadId }),
+    });
+  quoted("channel:c1", "kept", null);
+  quoted("channel:c1", "changed", null);
+  quoted("channel:c1", "above", null);
+  quoted("channel:c1", "deleted", null);
+  quoted("channel:c1", "unread", null);
+  quoted("channel:c1", "somewhere", undefined);
+  quoted("thread:t1", "r1", "t1");
+  quoted("thread:t1", "r2", "t1");
+  quoted("channel:c2", "elsewhere", null);
+  const lists: [readonly unknown[], Message[]][] = [
+    [
+      keys.messages("o1", "c1"),
+      [msg({ id: "t1" }), msg({ id: "kept", body: "Words of kept." }), msg({ id: "changed", body: "Others" })],
+    ],
+    [keys.thread("o1", "c1", "t1"), [msg({ id: "t1" }), msg({ id: "r2", threadId: "t1", body: "words of r2" })]],
+  ];
+  const asked: unknown[] = [];
+  const api = {
+    chat: {
+      messages: async (_o: string, _c: string, options: { threadId?: string; around?: string }) => {
+        if (!options.around) return lists[options.threadId ? 1 : 0]?.[1];
+        asked.push(options.around);
+        if (options.around === "above") return [msg({ id: "above", body: "words of above" })];
+        throw new ApiError(options.around === "unread" ? 503 : 404, "x", "x");
+      },
+    },
+  } as unknown as ApiClient;
+  const open = lists.map(([queryKey, data]) => {
+    qc.setQueryData(queryKey, data);
+    const options = { queryKey, queryFn: async () => data, staleTime: Number.POSITIVE_INFINITY };
+    return new QueryObserver(qc, options).subscribe(() => {});
+  });
+  await catchUpChannel(api, qc, "o1", "c1");
+  await Bun.sleep(1);
+  const says = (key: string) =>
+    rememberedQuotes(key).map(({ source: s }) =>
+      s?.kind !== "message" ? "" : `${s.messageId}${s.deleted ? " deleted" : ""}${s.editedSince ? " edited" : ""}`,
+    );
+  expect(says("channel:c1")).toEqual(["kept", "changed edited", "above", "deleted deleted", "unread", "somewhere"]);
+  expect(says("thread:t1")).toEqual(["r1 deleted", "r2"]);
+  expect(asked).toEqual(["above", "deleted", "unread", "somewhere"]);
+  for (const off of open) off();
+  for (const key of ["channel:c1", "thread:t1", "channel:c2"]) forgetQuotes(key);
 });
 
 test("a move evicts only the old copy of each pending card before a refetch or a saved chat can replay it", () => {

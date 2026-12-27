@@ -3200,6 +3200,13 @@ export const ptBR = {
     original: "Original",
     deleted: "Mensagem apagada",
     quoteFull: "Esta mensagem já tem {{max}} citações. Envie e continue na próxima.",
+    draftQuote: {
+      title: "Citação",
+      opening: "Texto do rascunho",
+      comment: "Comentário",
+      remove: "Remover citação",
+      source: "Ir para a mensagem original",
+    },
     selectText: "Selecionar texto",
     selectDone: "Pronto",
     cancelReply: "Cancelar resposta",

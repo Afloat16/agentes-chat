@@ -2910,6 +2910,13 @@
     "original": "원본",
     "deleted": "메시지가 삭제되었습니다",
     "quoteFull": "이 메시지에는 이미 인용이 {{max}}개 있습니다. 보낸 뒤 다음 메시지에서 이어서 작성하세요.",
+    "draftQuote": {
+      "title": "인용",
+      "opening": "초안 텍스트",
+      "comment": "댓글",
+      "remove": "인용 삭제",
+      "source": "원본 메시지로 이동"
+    },
     "selectText": "텍스트 선택",
     "selectDone": "완료",
     "cancelReply": "답장 취소",

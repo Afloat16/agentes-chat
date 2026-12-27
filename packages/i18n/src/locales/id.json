@@ -2910,6 +2910,13 @@
     "original": "Asli",
     "deleted": "Pesan dihapus",
     "quoteFull": "Pesan ini sudah berisi {{max}} kutipan. Kirim dulu, lalu lanjutkan di pesan berikutnya.",
+    "draftQuote": {
+      "title": "Kutipan",
+      "opening": "Teks draf",
+      "comment": "Komentar",
+      "remove": "Hapus kutipan",
+      "source": "Buka pesan asli"
+    },
     "selectText": "Pilih teks",
     "selectDone": "Selesai",
     "cancelReply": "Batalkan balasan",

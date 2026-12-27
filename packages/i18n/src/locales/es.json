@@ -3136,6 +3136,13 @@
     "original": "Original",
     "deleted": "Mensaje eliminado",
     "quoteFull": "Este mensaje ya tiene {{max}} citas. Envíalo y sigue en el siguiente.",
+    "draftQuote": {
+      "title": "Cita",
+      "opening": "Texto del borrador",
+      "comment": "Comentario",
+      "remove": "Quitar cita",
+      "source": "Ir al mensaje original"
+    },
     "selectText": "Seleccionar texto",
     "selectDone": "Listo",
     "cancelReply": "Cancelar respuesta",

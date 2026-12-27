@@ -3023,6 +3023,13 @@
     "original": "Origineel",
     "deleted": "Bericht verwijderd",
     "quoteFull": "Dit bericht heeft al {{max}} citaten. Verstuur het en ga verder in het volgende.",
+    "draftQuote": {
+      "title": "Citaat",
+      "opening": "Concepttekst",
+      "comment": "Opmerking",
+      "remove": "Citaat verwijderen",
+      "source": "Ga naar het oorspronkelijke bericht"
+    },
     "selectText": "Tekst selecteren",
     "selectDone": "Klaar",
     "cancelReply": "Antwoord annuleren",

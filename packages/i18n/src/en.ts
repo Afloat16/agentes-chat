@@ -3458,6 +3458,15 @@ export const en = {
     deleted: "Message deleted",
     /** "Quote" refused: one message holds at most {{max}} quotes. */
     quoteFull: "This message already has {{max}} quotes. Send it and continue in the next one.",
+    /** A passage quoted in the message box, opened from its card: its title and what can be done there. */
+    draftQuote: {
+      title: "Quote",
+      /** The words a draft starts with, before its first quote. */
+      opening: "Draft text",
+      comment: "Comment",
+      remove: "Remove quote",
+      source: "Go to source message",
+    },
     /** Phone: a message's menu opens its words in place, to select a passage and copy or quote it. */
     selectText: "Select text",
     /** Phone: ends selecting a message's words in place (the bar over the field). */

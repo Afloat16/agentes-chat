@@ -2910,6 +2910,13 @@
     "original": "元のメッセージ",
     "deleted": "メッセージは削除されました",
     "quoteFull": "このメッセージにはすでに{{max}}件の引用があります。送信して次のメッセージで続けてください。",
+    "draftQuote": {
+      "title": "引用",
+      "opening": "下書きのテキスト",
+      "comment": "コメント",
+      "remove": "引用を削除",
+      "source": "元のメッセージへ移動"
+    },
     "selectText": "テキストを選択",
     "selectDone": "完了",
     "cancelReply": "返信をキャンセル",

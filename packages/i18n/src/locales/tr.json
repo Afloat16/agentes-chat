@@ -3022,6 +3022,13 @@
     "original": "Orijinal",
     "deleted": "Mesaj silindi",
     "quoteFull": "Bu mesajda zaten {{max}} alıntı var. Gönderin ve bir sonrakinde devam edin.",
+    "draftQuote": {
+      "title": "Alıntı",
+      "opening": "Taslak metni",
+      "comment": "Yorum",
+      "remove": "Alıntıyı kaldır",
+      "source": "Kaynak mesaja git"
+    },
     "selectText": "Metni seç",
     "selectDone": "Bitti",
     "cancelReply": "Yanıtı iptal et",

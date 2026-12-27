@@ -3252,6 +3252,13 @@
     "original": "Oryginał",
     "deleted": "Wiadomość usunięta",
     "quoteFull": "Ta wiadomość ma już {{max}} cytatów. Wyślij ją i kontynuuj w następnej.",
+    "draftQuote": {
+      "title": "Cytat",
+      "opening": "Tekst szkicu",
+      "comment": "Komentarz",
+      "remove": "Usuń cytat",
+      "source": "Przejdź do oryginalnej wiadomości"
+    },
     "selectText": "Zaznacz tekst",
     "selectDone": "Gotowe",
     "cancelReply": "Anuluj odpowiedź",

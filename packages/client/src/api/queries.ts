@@ -40,6 +40,7 @@ import { planMoveTargets } from "../lib/billing";
 import { newerBlockState, stateChanges, stateForPage } from "../lib/blocks";
 import type { ChatPrefs } from "../lib/chat-look";
 import type { ChoiceAnswer } from "../lib/choices";
+import { draftKeyOf } from "../lib/composer-drafts";
 import { newerSetup } from "../lib/computer";
 import { CONSULT_CONVERSATION_POLL_MS, CONSULT_GROUP_POLL_MS } from "../lib/consult-group";
 import { forPeople } from "../lib/consultations";
@@ -72,7 +73,7 @@ import {
 import { applyEdits, type CacheEdit, edit, editAll, editWhere, optimistic, patchIn, without } from "../lib/optimistic";
 import { workspaceUsesApi } from "../lib/plan-usage";
 import { learnPlanModels } from "../lib/plans";
-import { postedQuotes, withQuotesOf } from "../lib/quotes";
+import { postedQuotes, quotedSources, requoteDrafts, withQuotesOf } from "../lib/quotes";
 import { setMyReaction } from "../lib/reactions";
 import { goneReply, quoteExcerpt, replyOf } from "../lib/reply";
 import { firstVisitOf, teamAnswered } from "../lib/right-hand";
@@ -2998,6 +2999,7 @@ export function removeMessage(qc: QueryClient, orgId: string, event: Omit<Messag
   const held = cachedMessage(qc, orgId, event.channelId, event.messageId);
   if (held) rememberPlace(qc, held);
   applyEdits(qc, deletedEdits(orgId, event));
+  requoteDrafts(event.messageId, null);
   // Gone from here already, by who deleted it without knowing that it had replies.
   if (event.tombstone) placeMessage(qc, orgId, event.tombstone);
   rereadAround(qc, orgId, event);
@@ -3015,6 +3017,7 @@ export function changeMessage(qc: QueryClient, orgId: string, message: Message, 
     qc,
     editLists(orgId, channelId, (list) => withChanged(list, message, back)),
   );
+  requoteDrafts(id, wordsGone(message) ? null : message);
   if (back) placeMessage(qc, orgId, message);
   // A reply that said it was gone lost its author's name with it: only the server has it.
   const said = qc.getQueriesData<Message[]>({
@@ -3101,6 +3104,38 @@ const listedMessages = (qc: QueryClient, prefix: readonly unknown[]) =>
 const idsInLists = (qc: QueryClient, prefix: readonly unknown[]) =>
   new Set(listedMessages(qc, prefix).map((m) => m.id));
 
+/**
+ * What the unsent quotes of a conversation, and of its threads `rootIds`, say of their messages, as those are now: an
+ * edit or a delete while no screen had it open was told to nobody. One the lists don't hold is asked for alone.
+ */
+async function recheckQuotes(
+  api: ApiClient,
+  qc: QueryClient,
+  orgId: string,
+  channelId: string,
+  rootIds: readonly string[],
+) {
+  const drafts = [null, ...rootIds].map((id) => draftKeyOf(channelId, id));
+  for (const source of quotedSources(drafts)) {
+    const { messageId, threadId } = source;
+    let now: Message | null | undefined = cachedMessage(qc, orgId, channelId, messageId);
+    if (!now && threadId) {
+      const list = qc.getQueryData<Message[]>(keys.thread(orgId, channelId, threadId));
+      const oldest = list?.[1];
+      // Before a full page's replies it may be there still: nothing reads one reply alone.
+      if (list && (list.length <= THREAD_PAGE || (oldest && oldest.id < messageId))) now = null;
+    } else if (!now)
+      now = await api.chat.messages(orgId, channelId, { around: messageId, limit: 1 }).then(
+        (page) => page.find((m) => m.id === messageId),
+        // Not found is deleted, unless it may be a thread's reply, which this doesn't read.
+        (error) => (threadId === null && error instanceof ApiError && error.status === 404 ? null : undefined),
+      );
+    // One that changed meanwhile was told of it live.
+    if (now === undefined || !quotedSources(drafts).includes(source)) continue;
+    requoteDrafts(messageId, now && !wordsGone(now) ? now : null);
+  }
+}
+
 /** What tells one state of a message from another: its last edit, and whether it, or what it passed on, was deleted. */
 const saysOf = (m: Message) => `${m.editedAt ?? ""} ${Boolean(m.deleted)} ${lostForward(m.meta)}`;
 
@@ -3184,6 +3219,14 @@ export async function catchUpChannel(
   }
   // Only what it added: this runs on every channel opened, and a reconnect reads the thread lists on its own.
   for (const threadId of new Set(added.flatMap((m) => m.threadId ?? []))) refreshRepliedThread(qc, orgId, threadId);
+  const threads = qc.getQueryCache().findAll({ queryKey: [...prefix, "thread"], type: "active" });
+  void recheckQuotes(
+    api,
+    qc,
+    orgId,
+    channelId,
+    threads.map((q) => String(q.queryKey[5])),
+  );
   return got;
 }
 
