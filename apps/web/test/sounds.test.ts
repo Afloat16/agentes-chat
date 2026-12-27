@@ -1,4 +1,4 @@
-import { beforeAll, expect, test } from "bun:test";
+import { beforeAll, expect, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -138,6 +138,9 @@ test("a context that starts running still lets the device wake before the first 
   FakeAudio.initial = "running";
   const app = window as { __agentesDesktop?: unknown };
   app.__agentesDesktop = { platform: "windows" };
+  // The clock stands still: the first play also synthesizes its sound, which counts toward the device's wake and on a
+  // busy machine takes long enough to move the start under the bound below.
+  const clock = spyOn(performance, "now").mockReturnValue(1000);
   try {
     // A fourth copy of the module, as the desktop app's page starts it: its web view makes the context running.
     const again = "../src/lib/sounds.ts?running";
@@ -149,6 +152,7 @@ test("a context that starts running still lets the device wake before the first 
     expect(audio?.started).toBe(1);
     expect(audio?.startedAt[0]).toBeGreaterThan(0.1);
   } finally {
+    clock.mockRestore();
     FakeAudio.initial = "suspended";
     delete app.__agentesDesktop;
   }
