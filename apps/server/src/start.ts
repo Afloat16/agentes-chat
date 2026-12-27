@@ -1042,8 +1042,8 @@ async function boot(
     const drainMs =
       config.SHUTDOWN_RUN_DRAIN_MS ?? (config.INSTALL_MODE === "desktop" ? DESKTOP_RUN_DRAIN_MS : RUN_DRAIN_MS);
     // One by one, so no computer is away for more than its own dial. The runs go on meanwhile, so this comes out of
-    // their time to finish below. People's apps go one by one too, over all of that time: each reads what is on its
-    // screen again, and all of them at once would fill the next process's database pool.
+    // their time to finish below. People's apps go one by one too, over all of that time: an older one reads what is on
+    // its screen again, and all of them at once would fill the next process's database pool.
     const handingFrom = Date.now();
     const appsGone = handOverMs > 0 ? realtime.leaveOneByOne(drainMs) : undefined;
     if (handOverMs > 0) {
