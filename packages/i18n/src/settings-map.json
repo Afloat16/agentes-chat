@@ -267,6 +267,7 @@
   {"screen":"devices","path":["settings.section.devices"],"page":"computers","title":"agentProxy.replace","hint":"agentProxy.address","choices":["agentProxy.example"]},
   {"screen":"devices","path":["settings.section.devices"],"page":"computers","card":"agentProxy.title"},
   {"screen":"devices","path":["settings.section.devices"],"page":"computers","card":"machines.access.folders"},
+  {"screen":"devices","path":["settings.section.devices"],"page":"computers","card":"machines.access.folders","title":"machines.page.agents","choices":["vault.access.allAgents"]},
   {"screen":"devices","path":["settings.section.devices"],"page":"computers","card":"machines.access.tools"},
   {"screen":"devices","path":["settings.section.devices"],"page":"computers","card":"browser.title"},
   {"screen":"devices","path":["settings.section.devices"],"page":"computers","card":"problemReport.title"},
