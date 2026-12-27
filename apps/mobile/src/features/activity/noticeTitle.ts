@@ -56,7 +56,12 @@ export function useNoticeTitle(n: AppNotification) {
               ? `admin_ask_${n.latest.reason ?? "create_agents"}`
               : n.kind === "proposal_applied"
                 ? proposalAppliedKind(who)
-                : n.kind;
+                : n.kind === "change_request" &&
+                    n.source.proposalId &&
+                    n.actors[0]?.type === "agent" &&
+                    (!n.source.agentId || n.actors[0].id === n.source.agentId)
+                  ? "proposal_waiting"
+                  : n.kind;
   const device = deviceNoticeOf(n);
   const person = useNoticePerson(n);
   const orgName = useOrg().org?.name ?? "";
