@@ -353,11 +353,7 @@ export function RenameConnectionScreen({ id }: { id: string }) {
             onSubmitEditing={save}
             accessibilityLabel={t("connectFlow.name")}
           />
-          {error ? (
-            <Text variant="footnote" tone="danger" style={styles.error} accessibilityLiveRegion="polite">
-              {error}
-            </Text>
-          ) : null}
+          {error ? <GroupedFooter wrong>{error}</GroupedFooter> : null}
         </>
       ) : loading ? (
         <SkeletonList rows={1} />
@@ -375,5 +371,4 @@ const styles = StyleSheet.create({
   button: { alignSelf: "stretch", marginTop: 12 },
   // What isn't a grouped list (what went wrong, GitHub's organizations) keeps the lists' rhythm.
   block: { gap: 12, paddingTop: 16 },
-  error: { paddingTop: 8, paddingHorizontal: 16 },
 });

@@ -550,7 +550,7 @@ function HeldEmail({ threadId, item, agent }: { threadId: string; item: AgentEma
 
 const styles = StyleSheet.create({
   asks: { paddingTop: SPACE[3] },
-  outside: { paddingHorizontal: SPACE[4], paddingTop: SPACE[3] },
+  outside: { paddingHorizontal: SPACE[1], paddingTop: SPACE[3] },
   email: { padding: SPACE[4], gap: SPACE[3] },
   pressed: { opacity: 0.6 },
   when: { flexDirection: "row", alignItems: "center", gap: SPACE[1] },

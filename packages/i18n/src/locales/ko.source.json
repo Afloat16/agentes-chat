@@ -42911,9 +42911,6 @@
   "connectorUse.advanced": {
     "value": "Advanced settings"
   },
-  "connectorUse.advancedHide": {
-    "value": "Hide advanced settings"
-  },
   "connectorUse.howIn": {
     "value": "How to sign in"
   },

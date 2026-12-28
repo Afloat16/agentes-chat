@@ -264,7 +264,7 @@ const styles = StyleSheet.create({
     marginRight: ANDROID ? -12 : -8,
   },
   body: { gap: 16 },
-  // On the page's ground, its words on the cards' own edge.
-  status: { paddingHorizontal: 16, gap: 8 },
+  // On the page's ground, its words on the page title's line.
+  status: { paddingHorizontal: 4, gap: 8 },
   acts: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 16, rowGap: 8 },
 });

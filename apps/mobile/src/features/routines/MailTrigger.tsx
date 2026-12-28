@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { Button, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, GroupedTextField, Text } from "@/ui";
 import { router } from "@/ui/navigation";
-import { GROUPED_ROW, SPACE } from "@/ui/rhythm";
+import { SPACE } from "@/ui/rhythm";
 import { Note } from "../ai/parts";
 import { Gap } from "../settings/parts";
 import { useDirectory, useOrgId } from "../shared/hooks";
@@ -268,14 +268,7 @@ function Filters({
         {children}
       </GroupedList>
       {bad ? (
-        <Text
-          variant="footnote"
-          tone="danger"
-          style={{ paddingTop: SPACE[2], paddingHorizontal: GROUPED_ROW.padX }}
-          accessibilityLiveRegion="polite"
-        >
-          {t("mail.list.invalid")}
-        </Text>
+        <GroupedFooter wrong>{t("mail.list.invalid")}</GroupedFooter>
       ) : (
         <GroupedFooter>{t("mail.routine.fromHelp")}</GroupedFooter>
       )}

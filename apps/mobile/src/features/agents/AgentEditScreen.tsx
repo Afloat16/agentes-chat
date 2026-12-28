@@ -52,7 +52,7 @@ import { AgentMissing } from "./AgentMissing";
 import { BudgetSection } from "./BudgetSection";
 import { EditorsSection } from "./EditorsSection";
 import { type AgentDraft, agentChanges, editableFields, fullLook } from "./edit";
-import { ErrorLine, HandleInput } from "./HandleInput";
+import { HandleInput } from "./HandleInput";
 import { LookRow } from "./LookRow";
 import { openAgentMore } from "./more-link";
 import { RoleInput } from "./RoleInput";
@@ -247,9 +247,7 @@ function EditForm({ id }: { id: string }) {
             />
           </GroupedList>
           {nameMissing ? (
-            <View style={styles.foot}>
-              <ErrorLine text={t("newAgent.errors.nameRequired")} />
-            </View>
+            <GroupedFooter wrong>{t("newAgent.errors.nameRequired")}</GroupedFooter>
           ) : moved && !handleIssue ? (
             <GroupedFooter>{t("agent.handleMoves", { handle: draft.handle, old: agent.handle })}</GroupedFooter>
           ) : null}
@@ -267,11 +265,7 @@ function EditForm({ id }: { id: string }) {
               {t("agentEmail.addressStays", { ...agentGrammar(draft.name), address: agent.email.address })}
             </GroupedFooter>
           ) : null}
-          {handleIssue ? (
-            <View style={styles.foot}>
-              <ErrorLine text={handleIssue} />
-            </View>
-          ) : null}
+          {handleIssue ? <GroupedFooter wrong>{handleIssue}</GroupedFooter> : null}
         </>
       ) : rightHand ? (
         <>
@@ -367,11 +361,7 @@ function EditForm({ id }: { id: string }) {
           {admin ? (
             <>
               <BudgetSection agent={agent} value={budgetText} onChangeText={setBudget} />
-              {budget.invalid ? (
-                <View style={styles.foot}>
-                  <ErrorLine text={t("agent.budgetInvalid")} />
-                </View>
-              ) : null}
+              {budget.invalid ? <GroupedFooter wrong>{t("agent.budgetInvalid")}</GroupedFooter> : null}
             </>
           ) : null}
           {instructions}
@@ -400,5 +390,4 @@ const styles = StyleSheet.create({
     paddingVertical: GROUPED_ROW.tallPadY,
   },
   bare: { borderWidth: 0, borderRadius: 0, backgroundColor: "transparent" },
-  foot: { paddingTop: 7, paddingHorizontal: 16 },
 });

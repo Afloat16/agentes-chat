@@ -404,14 +404,8 @@ function InviteForm({ family }: { family: boolean }) {
         />
       )}
       {lines.map((l) => (
-        <GroupedFooter key={l.text}>
-          {l.danger ? (
-            <Text variant="footnote" tone="danger">
-              {l.text}
-            </Text>
-          ) : (
-            l.text
-          )}
+        <GroupedFooter key={l.text} wrong={l.danger}>
+          {l.text}
         </GroupedFooter>
       ))}
       {mode === "link" ? <InviteLinkTerms draftKey={KEY} draft={draft} /> : null}

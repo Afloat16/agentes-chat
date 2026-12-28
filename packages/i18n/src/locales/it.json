@@ -18239,7 +18239,6 @@
     "loses_other": "{{names}} perdono subito l’accesso. Ricollegando, tornano tutti a usarlo.",
     "losesMore": "{{names}} e altri {{count}} perdono subito l’accesso. Ricollegando, tornano tutti a usarlo.",
     "advanced": "Impostazioni avanzate",
-    "advancedHide": "Nascondi impostazioni avanzate",
     "howIn": "Come accedere",
     "how": {
       "auto": "Automatico",

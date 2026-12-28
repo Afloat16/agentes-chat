@@ -30,6 +30,7 @@ import {
   ProviderLogo,
   Segmented,
   Text,
+  UnderGroup,
   useTheme,
 } from "@/ui";
 import { DRAG_DISMISS } from "@/ui/auth/AuthScaffold";
@@ -264,14 +265,15 @@ export function AddressScreen({
                 sight at once, under the address. */}
           {needs && way === "key" && !advanced ? keyRows : null}
           {closed ? null : (
-            <View style={styles.more}>
+            <UnderGroup>
               <Button
                 variant="text"
                 size="sm"
-                label={advanced ? t("connectorUse.advancedHide") : t("connectorUse.advanced")}
+                label={t("connectorUse.advanced")}
+                expanded={advanced}
                 onPress={() => setAdvanced(!advanced)}
               />
-            </View>
+            </UnderGroup>
           )}
           {advanced ? (
             <>
@@ -279,6 +281,7 @@ export function AddressScreen({
               <GroupedList>
                 <GroupedTextField
                   label={t("connectFlow.name")}
+                  headed
                   value={label}
                   onChangeText={setLabel}
                   placeholder={host || undefined}
@@ -368,6 +371,4 @@ const styles = StyleSheet.create({
   groups: { paddingHorizontal: 16 },
   // What isn't a grouped list (what went wrong, the headers, the own app's fields) keeps the lists' rhythm.
   problem: { paddingTop: 16 },
-  // Its words where the groups' headers and footers start, 16 in from the cards.
-  more: { alignItems: "flex-start", paddingTop: 8, paddingHorizontal: 16 },
 });

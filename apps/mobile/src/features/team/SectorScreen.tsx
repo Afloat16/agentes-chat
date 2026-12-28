@@ -1,36 +1,34 @@
 import { type AgentGroup, useAgentGroupAction, useAgentGroups, useMembers } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, TextInput } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
   confirmAction,
   EmptyState,
   GROUPED_ROW,
-  GroupedField,
   GroupedFooter,
   GroupedHeader,
   GroupedList,
   GroupedRow,
   haptics,
   RowBones,
-  useFieldText,
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { plainRole } from "../agents/logic";
-import { chooseAction, Gap, SettingsPage, useUnsavedGuard } from "../settings/parts";
+import { chooseAction, Gap, SettingsPage } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
-import { useColors, useDirectory, useOrgId } from "../shared/hooks";
+import { useDirectory, useOrgId } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
+import { PromptForm } from "../shared/PromptForm";
 import { goBack, successHaptic, useLatest } from "../shared/parts";
 import { NOBODY, nobodyOption, personOptions } from "../shared/pick-options";
+import { SheetHostProvider, useSheet } from "../shared/SheetHost";
 
 /** The web's name field (the server takes up to this many characters). */
-const NAME_MAX = 80;
+const NAME = { max: 80 };
 
 /** "Excluir setor", asked in the system's alert: its agents go back to Agentes. `done` runs once it is gone. */
 export function useDeleteSector() {
@@ -122,15 +120,22 @@ export function useSectorMenu() {
 }
 
 /**
- * One setor (ADR 0148), from Equipe's list and a setor's menu in Agentes: its name (who manages agents renames it
- * here, saved from the bar), who cares for it and who stands in (picked by who manages agents), its agents (each opens
- * its profile), merging it into another, and, last, deleting it as a red row the system's alert confirms, saying its
- * agents go back to Agentes. Its look and its channels stay on the web.
+ * One setor (ADR 0148), from Equipe's list and a setor's menu in Agentes: its name, who cares for it and who stands in
+ * (each a row, changed where it is pressed by who manages agents), its agents (each opens its profile), merging it into
+ * another, and, last, deleting it as a red row the system's alert confirms, saying its agents go back to Agentes. Its
+ * look and its channels stay on the web.
  */
 export function SectorScreen({ id }: { id: string }) {
+  return (
+    <SheetHostProvider>
+      <Sector id={id} />
+    </SheetHostProvider>
+  );
+}
+
+function Sector({ id }: { id: string }) {
   const { t } = useTranslation();
-  const c = useColors();
-  const words = useFieldText("body");
+  const sheet = useSheet();
   const orgId = useOrgId();
   const { org } = useOrg();
   const dir = useDirectory();
@@ -140,7 +145,6 @@ export function SectorScreen({ id }: { id: string }) {
   const action = useAgentGroupAction(orgId);
   const remove = useDeleteSector();
   const merge = useMergeSector();
-  const [name, setName] = useState<string | null>(null);
   const group = groups.data?.find((g) => g.id === id);
   const manages = can(org, "manage_agents");
   const failed = (e: unknown) => toast({ title: errorText(t, e), icon: "x" });
@@ -149,9 +153,6 @@ export function SectorScreen({ id }: { id: string }) {
     if (group && userId !== (group[field] ?? null))
       action.mutate({ type: "update", groupId: group.id, [field]: userId }, { onError: failed });
   });
-  // A new name typed and not saved: leaving asks first, as every form with a Save in its bar.
-  const typed = name?.trim() ?? "";
-  const leave = useUnsavedGuard(Boolean(group && name !== null && typed && typed !== group.name && !action.isPending));
   if (!group) {
     return (
       <SettingsPage title={t("agentGroups.group")}>
@@ -184,20 +185,25 @@ export function SectorScreen({ id }: { id: string }) {
     });
     if (who) setPerson(field, who === NOBODY ? null : who);
   };
-  const renamed = (name ?? group.name).trim();
-  const rename = () => {
-    if (!renamed || renamed === group.name) return;
-    action.mutate(
-      { type: "update", groupId: group.id, name: renamed },
-      {
-        onSuccess: () => {
-          successHaptic();
-          setName(null);
-        },
-        onError: failed,
-      },
+  const rename = () =>
+    sheet.open(
+      <PromptForm
+        title={t("agentGroups.nameLabel")}
+        placeholder={t("agentGroups.namePlaceholder")}
+        submitLabel={t("common.save")}
+        initial={group.name}
+        limit={NAME}
+        onSubmit={async (name) => {
+          try {
+            if (name !== group.name) await action.mutateAsync({ type: "update", groupId: group.id, name });
+            successHaptic();
+            sheet.close();
+          } catch (error) {
+            failed(error);
+          }
+        }}
+      />,
     );
-  };
   const agents = group.agentIds.flatMap((agentId) => {
     const a = dir.agentById.get(agentId);
     return a ? [a] : [];
@@ -208,28 +214,11 @@ export function SectorScreen({ id }: { id: string }) {
       // A change on its way: the bar's spinner where Save was, the page locked under it.
       busy={action.isPending}
       locked={remove.pending || merge.pending}
-      {...(manages && renamed && renamed !== group.name
-        ? { action: { label: t("common.save"), onPress: rename } }
-        : {})}
     >
       <Gap />
       <GroupedList>
         {manages ? (
-          <GroupedField label={t("agentGroups.nameLabel")}>
-            {/* The whole name in sight, wrapped: on one line a long one showed only its end. */}
-            <TextInput
-              value={name ?? group.name}
-              onChangeText={setName}
-              maxLength={NAME_MAX}
-              autoCapitalize="words"
-              multiline
-              submitBehavior="blurAndSubmit"
-              returnKeyType="done"
-              onSubmitEditing={rename}
-              accessibilityLabel={t("agentGroups.nameLabel")}
-              style={[styles.input, words, { color: c.ink }]}
-            />
-          </GroupedField>
+          <GroupedRow icon="pen" label={t("agentGroups.nameLabel")} value={group.name} chevron onPress={rename} />
         ) : null}
         <GroupedRow
           icon="person"
@@ -268,36 +257,12 @@ export function SectorScreen({ id }: { id: string }) {
           <Gap />
           <GroupedList>
             {merge.can ? (
-              <GroupedRow
-                icon="join"
-                label={t("agentGroups.merge")}
-                chevron
-                onPress={() =>
-                  merge.ask(group, () => {
-                    leave();
-                    goBack();
-                  })
-                }
-              />
+              <GroupedRow icon="join" label={t("agentGroups.merge")} chevron onPress={() => merge.ask(group, goBack)} />
             ) : null}
-            <GroupedRow
-              icon="trash"
-              label={t("agentGroups.delete")}
-              danger
-              onPress={() =>
-                remove.ask(group, () => {
-                  leave();
-                  goBack();
-                })
-              }
-            />
+            <GroupedRow icon="trash" label={t("agentGroups.delete")} danger onPress={() => remove.ask(group, goBack)} />
           </GroupedList>
         </>
       ) : null}
     </SettingsPage>
   );
 }
-
-const styles = StyleSheet.create({
-  input: { flex: 1, paddingVertical: 12, paddingHorizontal: 0 },
-});

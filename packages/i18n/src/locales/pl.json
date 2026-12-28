@@ -18856,7 +18856,6 @@
     "loses_other": "{{names}} od razu tracą dostęp. Po ponownym połączeniu wszyscy znów go używają.",
     "losesMore": "{{names}} i jeszcze {{count}} od razu tracą dostęp. Po ponownym połączeniu wszyscy znów go używają.",
     "advanced": "Ustawienia zaawansowane",
-    "advancedHide": "Ukryj ustawienia zaawansowane",
     "howIn": "Jak się zalogować",
     "how": {
       "auto": "Automatycznie",

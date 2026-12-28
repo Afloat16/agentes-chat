@@ -129,7 +129,7 @@ function Tasks() {
   const ask = useAskGlass({
     agent: hand,
     hint: hand && isPersonal(org) ? t("issues.askButton", agentGrammar(hand.name)) : t("mobile.issues.ask"),
-    keep: "ask:tasks",
+    keep: `ask:tasks:${orgId}`,
     send: (words) => say(hand?.id ?? "", words),
   });
   const finds = empty || failed ? null : search.shape;

@@ -53,6 +53,7 @@ import {
   Segmented,
   SkeletonList,
   Text,
+  UnderGroup,
   useTheme,
 } from "@/ui";
 import { router } from "@/ui/navigation";
@@ -413,14 +414,14 @@ function Form({
         <KeyField value={key} onChange={setKey} label={keyLabel} onSubmit={() => void submitKey()} />
       </GroupedList>
       {keyPage ? (
-        <View style={styles.guide}>
+        <UnderGroup>
           <Button
             variant="text"
             size="card"
             label={t("secret.items.help", { host: siteHost(keyPage) })}
             onPress={() => void WebBrowser.openBrowserAsync(keyPage)}
           />
-        </View>
+        </UnderGroup>
       ) : null}
       {keyHelp ? <GroupedFooter>{keyHelp}</GroupedFooter> : null}
     </>
@@ -528,14 +529,15 @@ function Form({
       ) : null}
       {wayInAdvanced ? null : wayFields}
       {hasAdvanced ? (
-        <View style={styles.more}>
+        <UnderGroup>
           <Button
             variant="text"
             size="sm"
-            label={advanced ? t("connectorUse.advancedHide") : t("connectorUse.advanced")}
+            label={t("connectorUse.advanced")}
+            expanded={advanced}
             onPress={() => setAdvanced(!advanced)}
           />
-        </View>
+        </UnderGroup>
       ) : null}
       {hasAdvanced && advanced ? (
         <>
@@ -696,7 +698,5 @@ const styles = StyleSheet.create({
   recipients: { gap: 8, paddingHorizontal: 4 },
   // What isn't a grouped list (the headers, the own app's fields, what went wrong) keeps the lists' rhythm.
   block: { paddingTop: 16 },
-  // Its words where the groups' headers and footers start, 16 in from the cards.
-  more: { alignItems: "flex-start", paddingTop: 8, paddingHorizontal: 16 },
-  guide: { gap: 8, paddingHorizontal: 16 },
+  guide: { gap: 8, paddingHorizontal: 4 },
 });

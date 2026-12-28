@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { AgentGroup, Machine, Memory, TeamAgentDraft, VaultItemDetail } from "@agenteschat/client";
+import type { Machine, Memory, TeamAgentDraft, VaultItemDetail } from "@agenteschat/client";
 import { type ComponentType, useState } from "react";
 import { notification } from "../../../web/test/fakes/notifications";
 import {
@@ -40,14 +40,12 @@ const { RoutineForm } = await import("../../src/features/routines/RoutineForm");
 const { RenameMachineScreen } = await import("../../src/features/settings/MachineScreen");
 const { openTeamAdjust, TeamAdjustScreen } = await import("../../src/features/right-hand/TeamAdjustScreen");
 const { StorageScreen } = await import("../../src/features/settings/StorageScreen");
-const { SectorScreen } = await import("../../src/features/team/SectorScreen");
 const { VaultAccessScreen } = await import("../../src/features/vault/VaultAccessScreen");
 const { VaultConnectScreen } = await import("../../src/features/vault/VaultConnectScreen");
 const { VaultEnvScreen } = await import("../../src/features/vault/VaultEnvScreen");
 const { VaultItemScreen } = await import("../../src/features/vault/VaultItemScreen");
 const { VaultNewScreen } = await import("../../src/features/vault/VaultNewScreen");
 
-const group = { id: "g1", name: "Support", agentIds: [ADA_ID], position: 0, leadUserId: null, backupUserId: null };
 const machine = { id: "m1", name: "Studio", kind: "own", agents: [] };
 const login = {
   id: "v1",
@@ -99,7 +97,6 @@ const TeamAdjust = () => {
 
 const open = async (Screen: ComponentType) => {
   const state = seedState();
-  state.agentGroups = [group as unknown as AgentGroup];
   state.notifications = [structuredClone(question)];
   for (const agent of state.agents) if (agent.id === ATLAS_ID) agent.setup = { role: null, done: [] };
   return show(<Screen />, {
@@ -154,7 +151,6 @@ const FORMS: [string, ComponentType, () => Promise<void>, string?][] = [
   ["who edits it", () => <AgentEditorsScreen agentId={ADA_ID} />, () => pick("Walter"), "Save"],
   ["my account", AccountPage, () => type("Your @", "grace"), "Save"],
   ["a computer's name", () => <RenameMachineScreen machineId="m1" />, () => type("Computer name", "Grace"), "Save"],
-  ["a department's name", () => <SectorScreen id="g1" />, () => type("Name", "Grace")],
   ["a connection's name", () => <RenameConnectionScreen id="conn-gh" />, () => type("Name", "Code"), "Save"],
   ["a new mission", () => <NewMissionScreen channelId={ENG_ID} threadId={null} />, () => type(/get done/, "Ship it")],
   ["an agent of a team not made yet", TeamAdjust, () => type("Name", "Grace")],
@@ -255,14 +251,6 @@ test("agents pasted and imported: there is nothing left to discard", async () =>
   await press("Read");
   await press(/^Import/);
   await swipeBack();
-  expect(phone.back).toBe(1);
-});
-
-test("a department deleted leaves without asking about the name typed on it", async () => {
-  await open(() => <SectorScreen id="g1" />);
-  await type("Name", "Grace");
-  await press("Delete department");
-  await press(/Delete/);
   expect(phone.back).toBe(1);
 });
 

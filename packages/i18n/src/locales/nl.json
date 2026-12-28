@@ -17673,7 +17673,6 @@
     "loses_other": "{{names}} verliezen meteen de toegang. Koppel opnieuw en ze zijn allemaal terug.",
     "losesMore": "{{names}} en nog {{count}} verliezen meteen de toegang. Koppel opnieuw en ze zijn allemaal terug.",
     "advanced": "Geavanceerde instellingen",
-    "advancedHide": "Geavanceerde instellingen verbergen",
     "howIn": "Hoe je inlogt",
     "how": {
       "auto": "Automatisch",

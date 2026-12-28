@@ -451,9 +451,7 @@ function BucketForm({ config }: { config: StorageConfig }) {
           </GroupedField>
         </GroupedList>
         {touched && missing.fields ? (
-          <Text variant="footnote" tone="danger" style={styles.error}>
-            {t("storage.required")}
-          </Text>
+          <GroupedFooter wrong>{t("storage.required")}</GroupedFooter>
         ) : (
           <GroupedFooter>
             {t("common.joinSentences", { a: t("storage.endpointHelp"), b: t("storage.prefixHelp") })}
@@ -469,9 +467,7 @@ function BucketForm({ config }: { config: StorageConfig }) {
           </GroupedField>
         </GroupedList>
         {touched && missing.keys ? (
-          <Text variant="footnote" tone="danger" style={styles.error}>
-            {t("storage.keysRequired")}
-          </Text>
+          <GroupedFooter wrong>{t("storage.keysRequired")}</GroupedFooter>
         ) : saved ? (
           <GroupedFooter>
             {[
@@ -546,6 +542,5 @@ const styles = StyleSheet.create({
   input: { flex: 1, paddingVertical: 12, paddingHorizontal: 0 },
   progress: { gap: 8, paddingHorizontal: 14, paddingVertical: 14 },
   swatch: { width: 10, height: 10, borderRadius: 2 },
-  error: { paddingTop: 8, paddingHorizontal: 16 },
   buttons: { gap: 10, paddingTop: 20 },
 });

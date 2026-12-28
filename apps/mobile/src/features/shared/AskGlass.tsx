@@ -362,7 +362,10 @@ export function useAskGlass({
   short?: string;
   /** What the page shows now that the words are about (a day of the calendar), unless they are of all of it. */
   about?: string | null;
-  /** Where the words not sent yet are kept (`drafts`): a key of the page's own, or that of the conversation they go to. */
+  /**
+   * Where the words not sent yet are kept (`drafts`): a key of the page's own in this workspace (who is asked is of it
+   * alone), or that of the conversation they go to.
+   */
   keep: string;
   send: (words: string, about: string | null) => Promise<AskSent>;
   /** Said once the words went, where what comes of them shows on the page itself: there is nowhere to go then. */

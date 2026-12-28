@@ -18944,7 +18944,6 @@ export const en = {
     /** More agents than the sentence names: `count` is how many more (always 2 or more). */
     losesMore: "{{names}} and {{count}} more lose access right away. Connect again and they're all back.",
     advanced: "Advanced settings",
-    advancedHide: "Hide advanced settings",
     howIn: "How to sign in",
     how: { auto: "Automatic", key: "API key", own: "Own OAuth app" },
     byAddress: {

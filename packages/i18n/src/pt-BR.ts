@@ -18484,7 +18484,6 @@ export const ptBR = {
     /** More agents than the sentence names: `count` is how many more (always 2 or more). */
     losesMore: "{{names}} e mais {{count}} perdem o acesso na hora. Conectando de novo, todos voltam a usar.",
     advanced: "Configurações avançadas",
-    advancedHide: "Ocultar configurações avançadas",
     howIn: "Como entrar",
     how: { auto: "Automático", key: "Chave de API", own: "App OAuth próprio" },
     byAddress: {

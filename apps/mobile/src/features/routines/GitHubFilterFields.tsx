@@ -10,7 +10,7 @@ import {
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TextInput } from "react-native";
-import { fieldText, GroupedField, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, Text } from "@/ui";
+import { fieldText, GroupedField, GroupedFooter, GroupedHeader, GroupedList, GroupedRow } from "@/ui";
 import { Gap } from "../settings/parts";
 import { useColors, useDirectory } from "../shared/hooks";
 import { pickSeveral } from "../shared/PickerSheet";
@@ -79,11 +79,7 @@ export function GitHubFilterFields({
           />
         </GroupedField>
       </GroupedList>
-      {bad(key) ? (
-        <Text variant="footnote" tone="danger" style={styles.error} accessibilityLiveRegion="polite">
-          {invalid}
-        </Text>
-      ) : null}
+      {bad(key) ? <GroupedFooter wrong>{invalid}</GroupedFooter> : null}
     </>
   );
   return (
@@ -155,9 +151,7 @@ export function GitHubFilterFields({
         </GroupedField>
       </GroupedList>
       {capBad ? (
-        <Text variant="footnote" tone="danger" style={styles.error} accessibilityLiveRegion="polite">
-          {t("routines.github.capInvalid", { max: MAX_RUNS_PER_PR })}
-        </Text>
+        <GroupedFooter wrong>{t("routines.github.capInvalid", { max: MAX_RUNS_PER_PR })}</GroupedFooter>
       ) : (
         <GroupedFooter>{t("routines.github.capExample", { max: MAX_RUNS_PER_PR })}</GroupedFooter>
       )}
@@ -167,5 +161,4 @@ export function GitHubFilterFields({
 
 const styles = StyleSheet.create({
   input: { paddingVertical: 2, paddingHorizontal: 0 },
-  error: { paddingTop: 7, paddingHorizontal: 16 },
 });

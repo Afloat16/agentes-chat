@@ -368,14 +368,26 @@ function HintedHeader({ children, note, aside, hint }: GroupedHeaderProps & { hi
 /** A group's name and its footer stand 4 in from the card's edge, on the page title's line; on a sheet, on its margin. */
 const useHeadSides = () => useContext(SheetInset) ?? SPACE[1];
 
-/** The quiet explanation under a group. */
+/**
+ * The room of what stands right under a group and is more than its footer's words (a line with its icon, a quiet
+ * button): its start on the footer's line, as far under the group (`UnderGroup`).
+ */
+export const useUnderGroup = () => (useContext(SheetInset) === null ? styles.under : styles.sheetUnder);
+
+export function UnderGroup({ children }: { children: ReactNode }) {
+  return <View style={useUnderGroup()}>{children}</View>;
+}
+
+/** The quiet explanation under a group; `wrong`, what is wrong with what it holds, in red and heard as it comes. */
 export function GroupedFooter({
   children,
   hint,
+  wrong = false,
 }: {
   children: ReactNode;
   /** An ⓘ after the footer's one sentence, with the rest of the explanation; its text shows under the sentence. */
   hint?: { name: string; text: string };
+  wrong?: boolean | undefined;
 }) {
   const bleed = useSheetBleed();
   const sides = useHeadSides();
@@ -390,7 +402,7 @@ export function GroupedFooter({
       </View>
     );
   return (
-    <Text variant="footnote" style={room}>
+    <Text variant="footnote" {...(wrong ? { tone: "danger", accessibilityLiveRegion: "polite" } : {})} style={room}>
       {words}
     </Text>
   );
@@ -1386,6 +1398,9 @@ const styles = StyleSheet.create({
   sheetAside: { paddingBottom: SPACE[1] },
   footer: { paddingTop: SPACE[2] },
   sheetFooter: { paddingTop: SPACE[1] },
+  under: { paddingTop: SPACE[2], paddingHorizontal: SPACE[1] },
+  // The body's own margin is the footer's line there.
+  sheetUnder: { paddingTop: SPACE[1], paddingHorizontal: 0 },
   row: {
     flexDirection: "row",
     alignItems: "center",

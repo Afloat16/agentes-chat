@@ -18216,7 +18216,6 @@
     "loses_other": "{{names}} perdent l’accès tout de suite. En reconnectant, tous le retrouvent.",
     "losesMore": "{{names}} et {{count}} autres perdent l’accès tout de suite. En reconnectant, tous le retrouvent.",
     "advanced": "Paramètres avancés",
-    "advancedHide": "Masquer les paramètres avancés",
     "howIn": "Comment se connecter",
     "how": {
       "auto": "Automatique",

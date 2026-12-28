@@ -144,7 +144,7 @@ function Memories({ first }: { first?: string | undefined }) {
   const ask = useAskGlass({
     agent: hand && mayAsk(org, hand) ? hand : null,
     hint: t("mobile.memory.ask"),
-    keep: "ask:memory",
+    keep: `ask:memory:${orgId}`,
     send: (words) => say(hand?.id ?? "", t("mobile.memory.tell", { text: words })),
   });
   const finds = some ? search.shape : null;

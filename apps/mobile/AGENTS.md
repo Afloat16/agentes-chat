@@ -55,7 +55,9 @@ check. [advisory]: nothing fails yet.
   `features/shared/KeepsKeys.tsx`), or what floats over the keyboard jumps. Glass comes and goes by its `on`,
   never by an opacity. [advisory]
 - Words in a box of a set height are given all the height they take (`RichBlock`), and the box cuts what passes it: an
-  iPhone otherwise cuts the last line in the middle of a word. [advisory]
+  iPhone otherwise cuts the last line in the middle of a word. A box with a `maxHeight` hands it down as well, so a long
+  text in it measures no taller than the cut. One that asks how tall its text is, to offer the rest, cuts it with
+  `overflow: "scroll"` (`Excerpt`) or a point past what it asks (`PAST_RULE`). [advisory]
 - Every word through `t()`: no literal JSX text, `accessibilityLabel`, `placeholder` or `title`. [`test/i18n-guard.test.ts`]
   Keys in `src/i18n/keys.en.ts` and `keys.pt-BR.ts` (the app) or `src/features/i18n` (features), every ready language
   too; no semicolon, no em dash. [`test/i18n-keys.test.ts`]

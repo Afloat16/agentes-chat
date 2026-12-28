@@ -18142,7 +18142,6 @@
     "loses_other": "{{names}} pierden el acceso al instante. Si vuelves a conectar, todos vuelven a usarlo.",
     "losesMore": "{{names}} y {{count}} más pierden el acceso al instante. Si vuelves a conectar, todos vuelven a usarlo.",
     "advanced": "Ajustes avanzados",
-    "advancedHide": "Ocultar ajustes avanzados",
     "howIn": "Cómo entrar",
     "how": {
       "auto": "Automático",

@@ -17012,7 +17012,6 @@
     "loses_other": "{{names}}会立即失去访问权限。重新连接后即可恢复使用。",
     "losesMore": "{{names}}和另外{{count}}个会立即失去访问权限。重新连接后即可恢复使用。",
     "advanced": "高级设置",
-    "advancedHide": "隐藏高级设置",
     "howIn": "登录方式",
     "how": {
       "auto": "自动",

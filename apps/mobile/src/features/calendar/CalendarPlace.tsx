@@ -50,7 +50,7 @@ export function CalendarPlace({ first }: { first: CalendarHalf }) {
 function Place({ first }: { first: CalendarHalf }) {
   const { t, i18n } = useTranslation();
   const { colors } = useTheme();
-  const { org } = useOrg();
+  const { org, orgId } = useOrg();
   const dir = useDirectory();
   const { day: linked } = useLocalSearchParams<{ day?: string }>();
   const [half, setHalf] = useState(first);
@@ -96,13 +96,13 @@ function Place({ first }: { first: CalendarHalf }) {
           dateFormat(i18n.language, { weekday: "long", day: "numeric", month: "long" }).format(day),
           i18n.language,
         ),
-    keep: "ask:calendar",
+    keep: `ask:calendar:${orgId}`,
     send: (words, about) => say(hand?.id ?? "", about ? `${about}: ${words}` : words),
   });
   const askRoutine = useAskGlass({
     agent: hand,
     hint: t("mobile.routines.ask", named),
-    keep: "ask:routines",
+    keep: `ask:routines:${orgId}`,
     send: (words) => say(hand?.id ?? "", words),
   });
   const finds = many || search.on ? search.shape : null;

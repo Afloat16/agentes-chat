@@ -17535,7 +17535,6 @@
     "loses_other": "{{names}} erişimlerini hemen kaybeder. Yeniden bağlarsanız hepsi tekrar kullanır.",
     "losesMore": "{{names}} ve {{count}} tane daha erişimini hemen kaybeder. Yeniden bağlarsanız hepsi tekrar kullanır.",
     "advanced": "Gelişmiş ayarlar",
-    "advancedHide": "Gelişmiş ayarları gizle",
     "howIn": "Nasıl giriş yapılır",
     "how": {
       "auto": "Otomatik",

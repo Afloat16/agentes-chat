@@ -35,7 +35,6 @@ import {
   Locked,
   SearchField,
   Segmented,
-  Text,
   useTheme,
 } from "@/ui";
 import { useUnsavedGuard } from "../settings/parts";
@@ -263,13 +262,7 @@ export function EndpointForm({
           </GroupedField>
         </GroupedList>
         {/* Under the field, on the footers' edge: what it said about what was typed. */}
-        {typedWrong ? (
-          <GroupedFooter>
-            <Text variant="footnote" tone="danger" accessibilityLiveRegion="polite">
-              {t("endpoint.modelInvalid")}
-            </Text>
-          </GroupedFooter>
-        ) : null}
+        {typedWrong ? <GroupedFooter wrong>{t("endpoint.modelInvalid")}</GroupedFooter> : null}
         {listError ? (
           <Note icon="x" inset>
             {t("endpoint.listFailed", { error: listError })}
@@ -342,10 +335,8 @@ export function EndpointForm({
                       />
                     </GroupedList>
                     {problem ? (
-                      <GroupedFooter>
-                        <Text variant="footnote" tone="danger" accessibilityLiveRegion="polite">
-                          {t(problem === "both" ? "endpoint.priceBoth" : "endpoint.priceInvalid")}
-                        </Text>
+                      <GroupedFooter wrong>
+                        {t(problem === "both" ? "endpoint.priceBoth" : "endpoint.priceInvalid")}
                       </GroupedFooter>
                     ) : null}
                   </View>

@@ -29,6 +29,7 @@ import {
   PAGE_X,
   SCREEN_X,
   Text,
+  UnderGroup,
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
@@ -368,15 +369,11 @@ function Form({
             returnKeyType="done"
             maxLength={300}
           />
-          {preview.error ? (
-            <Text variant="footnote" tone="danger" style={styles.under} accessibilityLiveRegion="polite">
-              {preview.error}
-            </Text>
-          ) : null}
+          {preview.error ? <GroupedFooter wrong>{preview.error}</GroupedFooter> : null}
           {preview.retry ? (
-            <View style={styles.under}>
+            <UnderGroup>
               <Button size="sm" variant="secondary" label={t("common.retry")} onPress={preview.retry} />
-            </View>
+            </UnderGroup>
           ) : null}
         </>
       ) : null}
@@ -625,7 +622,6 @@ const WHAT_LEAST = SPACE[8] * 4;
 const styles = StyleSheet.create({
   // On the title's own edge: the page gives its cards the rest.
   says: { paddingHorizontal: PAGE_X - SCREEN_X, paddingTop: SPACE[2], gap: SPACE[4], alignItems: "flex-start" },
-  under: { paddingTop: SPACE[2], paddingHorizontal: GROUPED_ROW.padX },
   bold: { fontWeight: weights.semibold },
-  warning: { paddingTop: SPACE[2], paddingHorizontal: GROUPED_ROW.padX, gap: SPACE[2], alignItems: "flex-start" },
+  warning: { paddingTop: SPACE[2], paddingHorizontal: SPACE[1], gap: SPACE[2], alignItems: "flex-start" },
 });

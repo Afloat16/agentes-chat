@@ -17610,7 +17610,6 @@
     "loses_other": "{{names}} verlieren sofort den Zugriff. Verbinde neu, dann sind alle wieder da.",
     "losesMore": "{{names}} und {{count}} weitere verlieren sofort den Zugriff. Verbinde neu, dann sind alle wieder da.",
     "advanced": "Erweiterte Einstellungen",
-    "advancedHide": "Erweiterte Einstellungen ausblenden",
     "howIn": "Wie du dich anmeldest",
     "how": {
       "auto": "Automatisch",

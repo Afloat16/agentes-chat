@@ -1414,9 +1414,9 @@ const styles = StyleSheet.create({
   body: { paddingHorizontal: SCREEN_X },
   stack: { gap: SPACE[4] },
   // Where the flow stands, on the headers' edge, as Connect an AI's steps say it.
-  step: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12 },
+  step: { paddingHorizontal: SPACE[1], paddingTop: 4, paddingBottom: 12 },
   // "Ou comece por um modelo", a group's room above it; the groups' own headers follow.
-  or: { paddingHorizontal: 16, paddingTop: 24 },
+  or: { paddingHorizontal: SPACE[1], paddingTop: 24 },
   gap: { height: 24 },
   // Not clipped: on a pull the sky grows up into the gap above the content.
   cover: { height: COVER_HEIGHT, alignItems: "center", justifyContent: "flex-end", paddingBottom: COVER_FOOT },
@@ -1431,5 +1431,5 @@ const styles = StyleSheet.create({
   handle: { paddingTop: 4 },
   bare: { borderWidth: 0, borderRadius: 0, backgroundColor: "transparent" },
   // How it works, asked for: a text button on the headers' edge, a group's room above it.
-  howAsk: { alignItems: "flex-start", paddingHorizontal: 16, paddingTop: 24 },
+  howAsk: { alignItems: "flex-start", paddingHorizontal: SPACE[1], paddingTop: 24 },
 });
