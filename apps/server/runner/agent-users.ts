@@ -904,6 +904,8 @@ export function ensureContainers(u: AgentUser, run: RunCommand = runSync, etc = 
     if (same && state !== "deactivating") return null;
     // It returns once the service has ended, one already told to end too: until then its name is taken.
     run("systemctl", ["stop", unit]);
+    // A stop that timed out leaves it failed, still holding the name.
+    run("systemctl", ["reset-failed", unit]);
   }
   const r = run(file, [`--description=${description}`, ...args]);
   return r.code === 0 ? null : `${file} failed (${r.code}): ${r.output.slice(0, 300)}`;
