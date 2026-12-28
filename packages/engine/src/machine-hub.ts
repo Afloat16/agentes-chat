@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   ACCOUNTS_PROTOCOL,
   BROWSER_PROTOCOL,
+  type BrainTurnRequest,
   type BrowserHandoffInfo,
   brainTopic,
   CLAUDE_SHARED_PROTOCOL,
@@ -302,7 +303,11 @@ export interface MachineCaller {
    * How the run's last turn there ended, when the process that asked for it was gone by then and nobody used it: the
    * process holding the socket kept the answer in its row. `waitMs`: how long to wait for one just being written.
    */
-  savedTurn?(machineId: string, runId: string, waitMs?: number): Promise<MachineReplies["brain.turn"] | null>;
+  savedTurn?(
+    machineId: string,
+    turn: Pick<BrainTurnRequest, "runId" | "turnId">,
+    waitMs?: number,
+  ): Promise<MachineReplies["brain.turn"] | null>;
   /** Who a workspace's computers serve changed (a new seat of the right hand): they are told before this resolves. */
   agentsChanged?(orgId: string): Promise<void>;
   /**
@@ -2694,7 +2699,11 @@ export function createMachineHub(deps: MachineHubDeps) {
     }
   }
 
-  async function savedTurn(machineId: string, runId: string, waitMs = 0) {
+  async function savedTurn(
+    machineId: string,
+    { runId, turnId }: Pick<BrainTurnRequest, "runId" | "turnId">,
+    waitMs = 0,
+  ) {
     for (const until = Date.now() + waitMs; ; await Bun.sleep(rpcPollMs)) {
       const rows = await db
         .select({
@@ -2709,18 +2718,21 @@ export function createMachineHub(deps: MachineHubDeps) {
             eq(machineRpc.machineId, machineId),
             sql`${machineRpc.request}->>'op' = 'brain.turn'`,
             sql`${machineRpc.request}->>'runId' = ${runId}`,
+            sql`${machineRpc.request}->>'turnId' is not distinct from ${turnId ?? null}`,
           ),
         )
         .orderBy(desc(machineRpc.createdAt))
         .limit(SAVED_TURN_ROWS);
-      // The ask that started the last turn, and those that took it over since: an earlier turn's answer is not this one's.
-      const first = rows.findIndex((r) => r.reattach === null);
+      // A server from before `turnId` named no turn. Of its asks, the one that started the last turn, and those that
+      // took it over since: an earlier turn's answer is not this one's.
+      const first = turnId ? rows.length - 1 : rows.findIndex((r) => r.reattach === null);
       if (first === -1) return null;
       const last = rows.slice(0, first + 1).filter((r) => r.reattach !== "stop");
       const reply = last
         .map((r) => (r.status === "done" ? (r.reply as RpcReply | null) : null))
         .flatMap((r) => (r?.ok ? [r.data as MachineReplies["brain.turn"]] : []))
         .find((data) => (data?.final as { type?: string } | undefined)?.type === "done");
+      if (reply && turnId) return reply;
       if (reply) {
         const [used] = await db
           .select({ id: agentRunSteps.id })

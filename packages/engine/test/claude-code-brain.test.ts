@@ -601,14 +601,16 @@ describe("a turn whose computer dropped mid-way (HELD_TURN_PROTOCOL)", () => {
       const { brain, calls, hub } = takingHub(pubsub, false);
       const asks: number[] = [];
       Object.assign(hub, {
-        savedTurn: async (_machineId: string, runId: string, waitMs: number) => {
+        savedTurn: async (_machineId: string, asked: { runId: string; turnId?: string }, waitMs: number) => {
+          expect(asked.turnId).toBe("turn-1");
           asks.push(waitMs);
-          return landed || asks.length > 1 ? { runId, final } : null;
+          return landed || asks.length > 1 ? { runId: asked.runId, final } : null;
         },
       });
-      const events = await collect(brain.run({ ...turn(), reattach: true }, io()));
+      const events = await collect(brain.run({ ...turn(), reattach: true, turnId: "turn-1" }, io()));
       expect(events).toEqual([expect.objectContaining({ type: "done", text: "Done." })]);
       expect(calls).toHaveLength(landed ? 0 : 1);
+      if (!landed) expect(calls[0]).toMatchObject({ turnId: "turn-1", reattach: true });
       // A turn this process starts has no answer saved: nobody asks for one.
       asks.length = 0;
       await collect(brain.run(turn(), io()));

@@ -458,7 +458,7 @@ export async function callTurnThroughDrops(
   let until = 0;
   const stopping = () => call.signal?.aborted === true && isShutdown(call.signal.reason);
   const saved = async (waitMs = 0) =>
-    (reattach && (await hub.savedTurn?.(machineId, request.runId, waitMs).catch(() => null))) || null;
+    (reattach && (await hub.savedTurn?.(machineId, request, waitMs).catch(() => null))) || null;
   const ended = await saved();
   if (ended) return ended;
   for (let drops = 0; ; ) {
@@ -743,6 +743,7 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
         const apart = (status?.protocol ?? 0) >= CONVERSATION_PROTOCOL;
         const request: BrainTurnRequest = {
           runId: turn.runId,
+          ...(turn.turnId ? { turnId: turn.turnId } : {}),
           kind: "claude_code",
           session: { id: session.id, resume: session.resume },
           cwd: code?.cwd || session.cwd,
