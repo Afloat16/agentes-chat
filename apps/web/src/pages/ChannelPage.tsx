@@ -245,6 +245,7 @@ import {
   openDraftQuotes,
   passageOf,
   quotedDraft,
+  quotesAlone,
   recallQuotes,
   rememberedQuotes,
   rememberQuote,
@@ -252,7 +253,7 @@ import {
   writeInField,
 } from "@agenteschat/client/lib/quotes";
 import { reachOf } from "@agenteschat/client/lib/reach";
-import { localMeta, outsideQuotesOf, replyOf } from "@agenteschat/client/lib/reply";
+import { localMeta, outsideQuotesOf, replyOf, sentWith } from "@agenteschat/client/lib/reply";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import {
   isReminderMessage,
@@ -391,7 +392,7 @@ import { LinkPreviews } from "@/chat/LinkPreviews";
 import { LongDraftNotice } from "@/chat/LongDraftNotice";
 import { useConversationLook, useConversationWallpaper } from "@/chat/look";
 import { MessageBody } from "@/chat/MessageBody";
-import { AnsweredLine, PassageCard, ReplyCard } from "@/chat/OriginalCard";
+import { PassageCard, ReplyCard } from "@/chat/OriginalCard";
 import { firstTimelineRow, READING_TOP_PAD, readingLanding } from "@/chat/reading";
 import {
   blockRowByRun,
@@ -939,9 +940,9 @@ function DraftComposer({
 function QuoteBar({ reply, onCancel }: { reply?: ReplyRef; onCancel: () => void }) {
   const { t } = useTranslation();
   return (
-    <div className="composer-quote ac-iconline" data-esc-layer="">
+    <div className={cx("composer-quote", reply ? "composer-quote--card" : "ac-iconline")} data-esc-layer="">
       {reply ? (
-        <AnsweredLine reply={reply} />
+        <ReplyCard reply={reply} own={false} answering />
       ) : (
         <>
           <Icon name="edit" size={16} />
@@ -3120,10 +3121,11 @@ function ChannelView({
     document.addEventListener("paste", paste);
     return () => document.removeEventListener("paste", paste);
   }, [takesFiles]);
-  // A draft past the length limit goes as a text file instead, which agents open like any other.
+  // A draft past the length limit goes as a text file instead, which agents open like any other. What it quotes stays
+  // in the box, with where it is from.
   const draftAsFile = () => {
     addFiles([new File([draft.get()], t("channel.tooLong.fileName"), { type: "text/plain" })]);
-    setDraft("");
+    setDraft(quotesAlone(quoteKey, draft.get()));
   };
   const { attached, uploading } = composerFiles;
 
@@ -3136,6 +3138,12 @@ function ChannelView({
     editOf?: string;
   } | null>(null);
   if (keyAsk && keyAsk.editOf !== edit.message?.id) setKeyAsk(null);
+  /** "Citar": the passages `text` still quotes go in `meta`, each with where it came from, and leave the draft. */
+  const takeQuotes = (meta: Record<string, unknown>, text: string) => {
+    const quotes = draftQuotes(quoteKey, text);
+    if (quotes.length > 0) meta.quotes = quotes.map((q) => ({ ...q, source: withAuthor(q.source) }));
+    forgetQuotes(quoteKey);
+  };
   const onSend = (text: string, opts?: { interrupt?: boolean; keyChecked?: boolean }) => {
     if (!editing && (uploading || (!text && attached.length === 0))) return;
     const found = opts?.keyChecked ? null : looksLikeApiKey(text);
@@ -3168,10 +3176,7 @@ function ChannelView({
     setDraft("");
     const meta = answerMeta(attached);
     setQuote(null);
-    // "Citar": the passages still quoted in the words, each with where it came from.
-    const quotes = draftQuotes(quoteKey, text);
-    if (quotes.length > 0) meta.quotes = quotes.map((q) => ({ ...q, source: withAuthor(q.source) }));
-    forgetQuotes(quoteKey);
+    takeQuotes(meta, text);
     if (askOnce.length > 0) meta[ASK_ONCE] = askOnce;
     setAskOnce([]);
     setOffer(null);
@@ -3257,6 +3262,7 @@ function ChannelView({
             const sentFiles = files.filter((f) => f.status === "done" && f.ref);
             const uploading = setInterval(() => sendTyping(undefined, "voice", true), 1000);
             const meta = answerMeta(attached);
+            if (text) takeQuotes(meta, text);
             const openThread = Boolean(thread && chrome?.openThread);
             // A failed send keeps the recording, with what was typed and attached, on its own "Não enviada" row.
             withAbout((liveRef) => {
@@ -3560,7 +3566,7 @@ function ChannelView({
       setDraft((now) => joinDrafts(local.body, now));
       composer.current?.focus();
     },
-    resend: (body) => send(body, null, UNTYPED),
+    resend: (body, of) => send(body, thread?.id ?? null, { ...UNTYPED, ...sentWith(of?.meta) }),
     focusComposer: () => composer.current?.focus(),
     fillComposer: (text) => {
       edit.stop();
@@ -3659,7 +3665,7 @@ function ChannelView({
       quote: canAttach ? (text, source) => now().quote(text, source) : undefined,
       retry: (local) => now().retry(local),
       editUnsent: (local) => now().editUnsent(local),
-      resend: (body) => now().resend(body),
+      resend: (body, of) => now().resend(body, of),
       focusComposer: () => now().focusComposer(),
       fillComposer: (text) => now().fillComposer(text),
       followBottom: () => now().followBottom(),

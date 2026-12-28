@@ -60,7 +60,6 @@
   "src/features/chat/MessageSpans.tsx": 2,
   "src/features/chat/MessageText.tsx": 4,
   "src/features/chat/PlanOwnerOnly.tsx": 2,
-  "src/features/chat/QuoteLine.tsx": 3,
   "src/features/chat/ReachLines.tsx": 4,
   "src/features/chat/Receipts.tsx": 4,
   "src/features/chat/Returns.tsx": 5,

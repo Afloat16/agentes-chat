@@ -11029,9 +11029,9 @@ html:not([data-pointer]) .ac-voice__more:focus-visible {
   margin-inline: calc(-1 * var(--voice-out));
 }
 /* Under what stands over it in the bubble (the words typed beside it, a quote), 4 under it, as its words stand under
-   the player. */
+   the player. `--voice-under`: more, where what stands there is a card. */
 .ac-voice--bubble:not(:first-child) .ac-voice__bar {
-  margin-top: var(--space-1);
+  margin-top: var(--voice-under, var(--space-1));
 }
 /* My bubble in Confortável stands 7 over and under its words: one that holds a voice keeps 8, as in Bolhas. */
 .ac-msg--own .ac-msg__text:has(> .ac-voice--bubble) {

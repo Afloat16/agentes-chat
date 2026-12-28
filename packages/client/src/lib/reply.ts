@@ -84,6 +84,18 @@ export const goneReply = ({ media: _, ...ref }: ReplyRef): ReplyRef => ({
   deleted: true,
 });
 
+/**
+ * What the words of a message going again (`retryAnswer`) take with them: the message it answers, unless that was deleted
+ * (the server refuses one), and where its quoted passages are from.
+ */
+export function sentWith(meta: Record<string, unknown> | undefined): Record<string, unknown> {
+  const answers = replyOf(meta);
+  return {
+    ...(answers && !answers.deleted ? { replyTo: answers } : {}),
+    ...(Array.isArray(meta?.quotes) ? { quotes: meta.quotes } : {}),
+  };
+}
+
 /** The optimistic `meta` of a message being sent (the server writes the real one). */
 export function localMeta(quote: Message | null, authorName: string, files: ArtifactRef[]): Record<string, unknown> {
   const meta: Record<string, unknown> = {};

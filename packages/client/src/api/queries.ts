@@ -3897,7 +3897,8 @@ const VOICE_SERVER_TRIES = 2;
  * `clientId`, so a send whose answer was lost is stored once. A failure on the server's side (a 5xx, a timeout, a busy
  * limit) is tried again by itself a few times. Whatever still fails keeps the recording: its bubble turns "Não
  * enviada" with why and a retry (`retryVoice`), and `onRefused` hears it. Never lost to a failed send.
- * `text` and the files in `meta.artifacts` (as `localMeta` writes them) go in the same message, and stay with it.
+ * `text`, the files in `meta.artifacts` (as `localMeta` writes them) and the passages in `meta.quotes` go in the same
+ * message, and stay with it.
  * Resolves whether it went.
  */
 export function useSendVoice(
@@ -3948,6 +3949,7 @@ export async function sendVoiceMessage(
   const { blob, durationMs, peaks, threadId, replyTo, language, meta, liveRef, openThread } = input;
   const text = input.text?.trim() ?? "";
   const attachments = artifactRefs(meta).map((r) => r.id);
+  const quotes = postedQuotes(meta);
   const clientId = newClientId();
   voiceLocal.set(clientId, URL.createObjectURL(blob));
   const local: Message = {
@@ -3988,6 +3990,7 @@ export async function sendVoiceMessage(
           ...(attachments.length > 0 ? { attachments } : {}),
           ...(liveRef ? { liveRef } : {}),
           ...(openThread ? { openThread } : {}),
+          ...(quotes.length > 0 ? { quotes } : {}),
         });
         voiceAgain.delete(clientId);
         mark({ waiting: false });

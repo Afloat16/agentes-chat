@@ -1850,7 +1850,7 @@ export async function postPersonMessage(
      * "Citar": the passages quoted in `body`, in order, each with the message (of this conversation, as `replyTo`) or
      * this conversation's file it came from. Stored as `meta.quotes` (`quoteRefsFor`).
      */
-    quotes?: { text: string; messageId?: string | null; artifactId?: string | null }[];
+    quotes?: QuoteInput[];
     /**
      * "Encaminhar" (ADR 0337): a message of any conversation the person reads, passed on here with `body` as their own
      * comment (may be empty). Stored as `meta.forwarded`, its files with this message's (`forwardParts`).
@@ -2570,6 +2570,13 @@ function replyRefOf(row: QuotedRow): ReplyRef {
   return wordsGone(row) ? goneReply(ref) : ref;
 }
 
+/** A quoted passage as an app sends it: its words and the message or the file they are from (`quoteRefsFor` checks). */
+export interface QuoteInput {
+  text: string;
+  messageId?: string | null;
+  artifactId?: string | null;
+}
+
 /** `meta.quotes` ("Citar"): the passages a message quotes, in order, each with where it came from. */
 export interface QuoteRef {
   text: string;
@@ -2689,7 +2696,7 @@ async function quoteRefsFor(
   db: Database,
   orgId: string,
   channel: { id: string; kind: string },
-  raw: { text: string; messageId?: string | null; artifactId?: string | null }[],
+  raw: QuoteInput[],
   threadId?: string | null,
 ): Promise<QuoteRef[]> {
   const asked = raw

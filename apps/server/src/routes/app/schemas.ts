@@ -11,8 +11,10 @@ import {
   CHAT_TEXT_SIZES,
   CHAT_TONES,
   CHAT_WIDTHS,
+  MAX_MESSAGE_QUOTES,
   MAX_PHOTO_DIM,
   ONBOARDING_STEPS,
+  QUOTE_TEXT_CHARS,
   SHOWN_MAINTENANCE_KINDS,
   STANDING_STATES,
   START_PAGES,
@@ -100,6 +102,17 @@ export const LiveSelection = z
       .openapi({ description: "That element's markup as the browser had it (kept to 1,000 characters)." }),
   })
   .openapi("LiveSelection");
+
+/** The passages a message quotes, each with the message or the file it is from: a typed message's and a recording's. */
+export const PostedQuotes = z
+  .array(
+    z.object({
+      text: z.string().max(QUOTE_TEXT_CHARS * 2),
+      messageId: z.uuid().optional(),
+      artifactId: z.uuid().optional(),
+    }),
+  )
+  .max(MAX_MESSAGE_QUOTES);
 
 /** `meta.liveRef` as the chat reads it (ADR 0199): the live file a message is about and what was selected in it. */
 export const LiveRef = z

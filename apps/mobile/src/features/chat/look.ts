@@ -272,6 +272,9 @@ export function useWordsCard(): { fill: string; edge: string } {
  */
 export const WordsSurfaceContext = createContext<string | null>(null);
 
+/** Whether what is drawn stands on my bubble of a light tint, where a gray plate would leave its words too faint. */
+export const MyTintContext = createContext(false);
+
 /**
  * What a block lying flat on a message's words paints where it must hide what is under it (a chart's open points, a
  * table's standing column and its fade): the color its row says, else the look's own (the bubble's gray, lifted over a

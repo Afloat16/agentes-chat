@@ -215,11 +215,20 @@ import {
   workPlaceOf,
   workStepsOf,
 } from "./logic";
-import { liftedEdge, lookRows, RowPartContext, useChipLine, useRhythm, useRowLook, WordsSurfaceContext } from "./look";
+import {
+  liftedEdge,
+  lookRows,
+  MyTintContext,
+  RowPartContext,
+  useChipLine,
+  useRhythm,
+  useRowLook,
+  WordsSurfaceContext,
+} from "./look";
 import { MessageText } from "./MessageText";
-import type { QuotedMessage } from "./OriginalCard";
+import { type QuotedMessage, ReplyCard } from "./OriginalCard";
 import { PageHead } from "./PageHead";
-import { aboveInset, QuoteAbove, QuoteLine, QuotePlate } from "./QuoteLine";
+import { aboveInset, QuoteAbove } from "./QuoteLine";
 import { ReachLines } from "./ReachLines";
 import { Receipts } from "./Receipts";
 import { ReportLine, type ReportSays, ReportWords, RoutineName } from "./RoutineReport";
@@ -227,7 +236,6 @@ import { answeredReport, keepReading, reportLineKey, reportOf, reportPartsOf } f
 import {
   useRowConsultsPart,
   useRowDirectory,
-  useRowFolds,
   useRowMeId,
   useRowMyHandle,
   useRowNamesComputers,
@@ -698,13 +706,7 @@ function RowBody({
   // ponytail: a message from an outside surface shows the first post it replied to or quoted (`outsideQuotesOf`) in
   // the reply's place, the web all of them. Several lines here once a surface sends more than one.
   const answers = replyOf(meta) ?? outsideQuotesOf(meta)[0] ?? null;
-  // Of somebody I blocked, the quote says only that, as their message does (`FoldedMessage`).
-  const quoteFolds = useRowFolds(answers?.author);
-  const quote = asked
-    ? t("call.missed.asked", { words: asked })
-    : quoteFolds
-      ? t("moderation.block.foldedLine")
-      : answers;
+  const quote = asked ? t("call.missed.asked", { words: asked }) : answers;
   // Apart from the height an app that drew a quoted passage whole saved for it: taller, it would keep the words folded.
   const quotesPart = meta?.quotes ? "quotes" : undefined;
   // The picture and caption meet at the speaker's side. Replies still lead with what they answer.
@@ -881,6 +883,9 @@ function RowBody({
   // A voice message keeps its player and its words together in one bubble, under the byline.
   const voiced = bubbled && Boolean(voiceOf(meta)) && !brainWait && !deviceWait && !choiceReply;
   const inBubble = (bubbled && Boolean(body || passedWords) && !brainWait && !deviceWait && !choiceReply) || voiced;
+  // Over a recording's player: typed words end on a line with room of its own, a quoted passage's card doesn't, and what
+  // it answers alone (`quoteOver`) has brought its gap.
+  const overPlayer = !body ? 0 : endsInWords(body) ? SPACE[1] : SPACE[2];
   // On a page a quote opens the message that answers it, under its writer's name.
   const quoteAbove = Boolean(quote && !inBubble && !page);
   // In bubbles the time is the bubble's, after its words with the receipt beside it (where a phone's chat puts it),
@@ -958,18 +963,12 @@ function RowBody({
       <VoiceMessage
         message={m}
         bare
-        under={Boolean(body || quote)}
+        under={overPlayer}
         own={solidInk ? { ink: solidInk, fill: myFill } : undefined}
         behind={[myFill]}
       />
     ) : null;
-    const quoted = !quote ? null : page ? (
-      <View style={styles.myQuote}>
-        <QuoteLine block reply={quote} onJump={onQuote} />
-      </View>
-    ) : (
-      <QuotePlate reply={quote} onJump={onQuote} {...(solidInk ? { ink: solidInk } : {})} />
-    );
+    const quoted = quote ? <ReplyCard reply={quote} onJump={onQuote} ink={solidInk} style={styles.quoteOver} /> : null;
     // A choice's answer or my bubble. Media and files keep their own place even when there are no typed words.
     const lead = choiceReply ? (
       <View style={styles.meFiles}>{choiceReply}</View>
@@ -986,31 +985,33 @@ function RowBody({
         ]}
       >
         <ThreadBubbleVeil corners={shape} />
-        {quoted}
-        {body ? (
-          <ClippedMessage
-            id={m.id}
-            part={quotesPart}
-            behind={[myFill]}
-            ink={solidInk}
-            stamp={stampOf(true, solidInk)}
-            lift={stampLift}
-          >
-            <MentionedSessions meta={m.meta} readOnly={readOnly}>
-              <MessageText
-                body={body}
-                selectable={false}
-                accent={accent}
-                channelRefs={channelRefsOf(m.meta)}
-                everyone={m.meta?.mentionsEveryone === true}
-                quotes={m.meta?.quotes}
-                onQuote={onQuote}
-                {...(solidInk ? { ink: solidInk } : {})}
-                {...(stampWords ? { stamp: stampWords } : {})}
-              />
-            </MentionedSessions>
-          </ClippedMessage>
-        ) : null}
+        <MyTintContext.Provider value={!solidInk}>
+          {quoted}
+          {body ? (
+            <ClippedMessage
+              id={m.id}
+              part={quotesPart}
+              behind={[myFill]}
+              ink={solidInk}
+              stamp={stampOf(true, solidInk)}
+              lift={stampLift}
+            >
+              <MentionedSessions meta={m.meta} readOnly={readOnly}>
+                <MessageText
+                  body={body}
+                  selectable={false}
+                  accent={accent}
+                  channelRefs={channelRefsOf(m.meta)}
+                  everyone={m.meta?.mentionsEveryone === true}
+                  quotes={m.meta?.quotes}
+                  onQuote={onQuote}
+                  {...(solidInk ? { ink: solidInk } : {})}
+                  {...(stampWords ? { stamp: stampWords } : {})}
+                />
+              </MentionedSessions>
+            </ClippedMessage>
+          ) : null}
+        </MyTintContext.Provider>
         {player}
         {passed(myFill, Boolean(body || player || quote), solidInk)}
       </View>
@@ -1054,11 +1055,7 @@ function RowBody({
               {/* With no words there is no bubble to hold it. */}
               {quote && ((!body && !player && !passedWords) || choiceReply) ? (
                 <View style={styles.meEnd}>
-                  {page ? (
-                    <QuoteLine block reply={quote} onJump={onQuote} />
-                  ) : (
-                    <QuotePlate reply={quote} onJump={onQuote} />
-                  )}
+                  <ReplyCard reply={quote} onJump={onQuote} />
                 </View>
               ) : null}
               {captioned ? attachments : null}
@@ -1436,7 +1433,7 @@ function RowBody({
         <View style={lookRows.bubbleAuthor}>{who()}</View>
       </View>
     ) : null;
-  const quoteUnder = page && quote ? <QuoteLine block reply={quote} onJump={onQuote} /> : null;
+  const quoteUnder = page && quote ? <ReplyCard reply={quote} onJump={onQuote} style={styles.quoteFit} /> : null;
   // A stopped reply with no words: its line is the first thing under the name (or a bubble's byline), where the words
   // would start.
   const stopFirst =
@@ -1603,7 +1600,7 @@ function RowBody({
                             ]}
                           >
                             <ThreadBubbleVeil corners={textShape} />
-                            {quote ? <QuotePlate reply={quote} onJump={onQuote} /> : null}
+                            {quote ? <ReplyCard reply={quote} onJump={onQuote} style={styles.quoteOver} /> : null}
                             {opener}
                             {words}
                             {passedPart}
@@ -1611,7 +1608,7 @@ function RowBody({
                               <VoiceMessage
                                 message={m}
                                 bare
-                                under={Boolean(quote || opener || words)}
+                                under={overPlayer}
                                 behind={[otherBubble]}
                                 {...(voiceColor ? { tone: voiceColor } : {})}
                               />
@@ -2412,6 +2409,8 @@ const styles = StyleSheet.create({
     rowGap: 4,
   },
   quoteOver: { marginBottom: SPACE[2] },
+  // On a page, no wider than what it says.
+  quoteFit: { alignSelf: "flex-start", maxWidth: "100%" },
   // A person's name line keeps room at its end for the receipt's mark, with or without one, so a mark that comes
   // never wraps the line.
   whoRoom: { paddingRight: 40 },
@@ -2456,8 +2455,6 @@ const styles = StyleSheet.create({
   meEnd: { alignSelf: "flex-end" },
   // Mine on a page: one line of words 46 tall, the bubble round to its middle.
   bubble: { maxWidth: "100%", paddingVertical: 10, paddingHorizontal: SPACE[4] },
-  // What it answers, over its words: no wider than a glance, so a short answer keeps a short bubble.
-  myQuote: { maxWidth: 240, marginTop: SPACE[1] / 2, marginBottom: SPACE[2] },
   meFiles: { alignSelf: "stretch" },
   meStatus: { textAlign: "right" },
   status: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 18 },
