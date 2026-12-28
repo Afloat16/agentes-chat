@@ -1150,9 +1150,19 @@ export const CLI_RELEASES_PROTOCOL = 122;
 /**
  * From this protocol on (ADR 0328), `push` may say `partSize`: a file larger than it goes in parts (`POST` the upload's
  * URL + `/parts`, `PUT` each `/parts/{number}`, `POST` `/finish`), read from the disk one part at a time. An older
- * runner reads the file whole and sends it in one request, so the server asks it for 256 MB at most.
+ * runner reads the file whole and sends it in one request, so the server asks it for 256 MB at most. Where the start's
+ * answer says `direct`, a runner that knows it asks for each part's `PartAddress` (`POST …/parts/{number}/address`) and
+ * sends the part there; one that doesn't, or whose computer can't reach the bucket, sends it to the server.
  */
 export const PUSH_PARTS_PROTOCOL = 123;
+/**
+ * Where one part goes in the server's bucket, and the headers its request carries besides the ones every request has:
+ * signed for that part's bytes and size alone, for minutes.
+ */
+export interface PartAddress {
+  url: string;
+  headers: Record<string, string>;
+}
 /**
  * From this protocol on, `brain.turn` and `brain.warm` read `voice`: an agent's spoken answer in a call, by a process
  * of its own that can use no tool. An older runner would run it as an ordinary turn, so the server never sends it one.

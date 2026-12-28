@@ -2315,6 +2315,43 @@ test("push in parts: each step goes to its own address under the upload, one aft
   await push;
 });
 
+test("push in parts: root itself sends a part to the server's bucket, and the worker never sees its address", async () => {
+  const sent: string[] = [];
+  const fetch: FetchLike = async (url, init) => {
+    const token = JSON.stringify(init.headers ?? {}).includes("Bearer");
+    sent.push(`${init.method} ${url}${token ? " with the token" : ""}`);
+    if (!url.endsWith("/address")) return new Response(null, { status: 200, headers: { etag: '"1"' } });
+    return Response.json({ address: { url: "https://files.example.com/k?partNumber=1", headers: {} } });
+  };
+  const t = setup({ fetch, server: "http://127.0.0.1:3000" });
+  t.sup.boot();
+  t.sup.attach();
+  const uploadId = "11111111-1111-4111-8111-111111111111";
+  const url = "https://agentes.test/api/machines/uploads/1";
+  const req = { op: "push", path: "a.bin", url, uploadId, maxBytes: 1000, partSize: 4, agent: ANA } as MachineRequest;
+  const push = handleRequest(t.ctx, req, scope().scope);
+  await waitFor(() => t.workers.length === 1);
+  const ana = t.last(ANA.id);
+  ana.hello();
+  const q = await requestOn(ana);
+  // Only a part has an address: `direct` on any other step means nothing.
+  for (const [i, step] of ["1", "finish"].entries()) {
+    ana.send({ type: "upload.chunk", uploadId, data: Buffer.from(step).toString("base64") });
+    ana.send({ type: "upload.end", uploadId, contentType: "", name: "", sha256: "a".repeat(64), step, direct: true });
+    await waitFor(() => ana.of("upload.reply").length === i + 1);
+  }
+  const at = "http://127.0.0.1:3000/api/machines/uploads/1";
+  expect(sent).toEqual([
+    `POST ${at}/parts/1/address with the token`,
+    "HEAD https://files.example.com",
+    "PUT https://files.example.com/k?partNumber=1",
+    `POST ${at}/finish with the token`,
+  ]);
+  expect(JSON.stringify(ana.of("upload.reply"))).not.toContain("files.example.com");
+  ana.send({ type: "result", id: q.id, ok: true, data: {} });
+  await push;
+});
+
 test("a worker gets its agent's desktop from root only while it serves a request the server sent that uses it", async () => {
   const asked: [AgentScope, string][] = [];
   const desktop: WorkerDesktop = {

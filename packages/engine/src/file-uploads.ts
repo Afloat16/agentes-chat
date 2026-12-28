@@ -1,4 +1,10 @@
-import { type BlobStore, type PartedUpload, StorageError, type StoredPart } from "@agenteschat/adapters";
+import {
+  type BlobStore,
+  type PartAddress,
+  type PartedUpload,
+  StorageError,
+  type StoredPart,
+} from "@agenteschat/adapters";
 import { and, asc, type Database, eq, inArray, isNotNull, isNull, lt, or, schema, sql } from "@agenteschat/db";
 import { uploadPartBytes } from "@agenteschat/tokens/files";
 import {
@@ -157,6 +163,12 @@ export async function startFileUpload(
   }
 }
 
+/**
+ * A computer writes to the server's own bucket alone: the server is what the owner of a workspace's own storage let in,
+ * so no address there is ever signed for a computer.
+ */
+const onlyThroughServer = (row: FileUploadRow) => row.artifactUploadId !== null && row.storageConfigId !== null;
+
 const isUnfinished = inArray(fileUploads.status, ["open", "stored"]);
 
 async function viewOf(store: BlobStore, row: FileUploadRow, received: StoredPart[]): Promise<FileUploadView> {
@@ -166,7 +178,8 @@ async function viewOf(store: BlobStore, row: FileUploadRow, received: StoredPart
     partSize: row.partSize,
     parts: partCount(row),
     received: received.filter((p) => p.size === partLength(row, p.number)).map((p) => p.number),
-    direct: (await store.parts.signedUrl(atStore(row), 1, { expiresInSeconds: 60 })) !== null,
+    direct:
+      !onlyThroughServer(row) && (await store.parts.signedUrl(atStore(row), 1, { expiresInSeconds: 60 })) !== null,
   };
 }
 
@@ -247,6 +260,24 @@ export async function signFileParts(
     links.push({ number, url });
   }
   return links;
+}
+
+/**
+ * One part's `PUT` straight to the bucket, for an agent's computer: only these bytes, for a few minutes
+ * (`BlobParts.signedPart`). Null in a workspace's own storage (`onlyThroughServer`) and where the store signs none.
+ */
+export async function signFilePart(
+  deps: ArtifactDeps,
+  owner: UploadOwner,
+  orgId: string,
+  uploadId: string,
+  number: number,
+  sha256: string,
+): Promise<PartAddress | null> {
+  const { row, bytes: size } = await filePartSlot(deps, owner, orgId, uploadId, number);
+  if (onlyThroughServer(row)) return null;
+  const store = await deps.blobs.forConfig(orgId, row.storageConfigId);
+  return (await store.parts.signedPart?.(atStore(row), number, { sha256, size })) ?? null;
 }
 
 /** How many bytes a part must be: asked before its body is read. */

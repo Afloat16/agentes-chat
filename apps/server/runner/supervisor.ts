@@ -50,7 +50,15 @@ import type { WrittenCall } from "./mcp";
 import { type NetworkConfig, networkConfig, networkKey } from "./network-state";
 import { type ParkedCli, type ParkedClis, parseParked } from "./parked-clis";
 import { PULL_TIMEOUT_MS } from "./pull";
-import { type FetchLike, FOLDER_ZIP_BYTES, pushStep, UPLOAD_TIMEOUT_MS, uploadUrl } from "./push";
+import {
+  type FetchLike,
+  FOLDER_ZIP_BYTES,
+  PUSH_DIRECT_HEADER,
+  pushStep,
+  UPLOAD_TIMEOUT_MS,
+  uploadUrl,
+  withDirectParts,
+} from "./push";
 import type { ScopeKind } from "./scope-gate";
 import { type ActivatedSecret, activatedSecret, handedSiteSecret, handleSecret, handOffSiteSecret } from "./secrets";
 import { agentCategorySlice, agentSlice, scopeOomPolicy } from "./service";
@@ -265,8 +273,16 @@ export type WorkerLinkFrame =
   | { type: "upload.reply"; uploadId: string; status?: number; body?: string; error?: string }
   /** From the worker: a piece of a `push`'s bytes (base64). */
   | { type: "upload.chunk"; uploadId: string; data: string }
-  /** From the worker: every piece was sent; upload them. */
-  | { type: "upload.end"; uploadId: string; contentType: string; name: string; sha256: string; step?: string }
+  /** From the worker: every piece was sent; upload them. `direct`: a part the server's bucket takes (`withDirectParts`). */
+  | {
+      type: "upload.end";
+      uploadId: string;
+      contentType: string;
+      name: string;
+      sha256: string;
+      step?: string;
+      direct?: boolean;
+    }
   /** From the worker: fetch the file of its `pull` request of this id, whose URL root takes from the request itself. */
   | { type: "pull.start"; pullId: string }
   /** To the worker: the server's status for its `pull`; the body's pieces follow. */
@@ -2185,6 +2201,8 @@ export class Supervisor {
     }
   }
 
+  private readonly uploadFetch = withDirectParts((url, init) => (this.opts.fetch ?? fetch)(url, init));
+
   /** To the request's upload on the server this computer is paired with, with the machine token; from the worker only the file's name, type and hash. */
   private async upload(req: Push, body: Buffer, end: Record<string, unknown>, signal: AbortSignal) {
     const base = uploadUrl(this.opts.server, req.url);
@@ -2193,10 +2211,9 @@ export class Supervisor {
     const step = typeof end.step === "string" ? pushStep(end.step) : { method: "PUT", path: "" };
     if (!step) return { error: "Unknown upload step" };
     const target = `${base}${step.path}`;
-    const doFetch: FetchLike = this.opts.fetch ?? ((url, init) => fetch(url, init));
     const sha256 = typeof end.sha256 === "string" && /^[0-9a-f]{64}$/.test(end.sha256) ? end.sha256 : "";
     try {
-      const res = await doFetch(target, {
+      const res = await this.uploadFetch(target, {
         method: step.method,
         body: body as unknown as RequestInit["body"],
         headers: {
@@ -2206,6 +2223,7 @@ export class Supervisor {
           "x-agentes-file-name": typeof end.name === "string" ? end.name : "",
           "x-agentes-sha256": sha256,
           "x-agentes-upload-id": req.uploadId,
+          ...(end.direct === true && step.method === "PUT" && step.path ? { [PUSH_DIRECT_HEADER]: "1" } : {}),
         },
         signal: AbortSignal.any([AbortSignal.timeout(UPLOAD_TIMEOUT_MS), signal]),
       });
