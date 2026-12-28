@@ -202,7 +202,7 @@ export function MillionSendTriggerFields({ agentId, value, onChange, onValid }: 
  * Its agent can't read what the trigger needs (none of the mailboxes, the picked one, a connection), as the web's: the
  * cause, and its page, where who connected it gives the agent access.
  */
-function AgentAccessNote({
+export function AgentAccessNote({
   agentId,
   words,
   values,

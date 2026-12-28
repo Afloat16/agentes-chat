@@ -786,7 +786,7 @@ describe("the app store: plugins (ADR 0280)", () => {
     const id = fake.installs.at(-1)?.id as string;
     let working = dialogNamed("X API na Ada");
     expect(stepsOf(working)).toBe("Passo 1 de 4 · Instalando no computador");
-    expect(noteOf(working)).toBe("Segue sozinho. Pode fechar esta janela.");
+    expect(noteOf(working)).toBe("Segue sozinho. Não precisa esperar aqui.");
     expect(left).toEqual([]);
 
     // X's page opens by itself once it's ready, for who just sent the keys from here; once.

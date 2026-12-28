@@ -31,10 +31,12 @@ import { type WorkMove, workThreadAction } from "@agenteschat/client/lib/long-wo
 import { mayDelete, mayEdit } from "@agenteschat/client/lib/message-changes";
 import { messagePath } from "@agenteschat/client/lib/message-links";
 import { summaryParts } from "@agenteschat/client/lib/missions";
-import { sectionOfChannel } from "@agenteschat/client/lib/sidebar-view";
+import { isRightHand } from "@agenteschat/client/lib/right-hand";
+import { favoriteKey, sectionOfChannel } from "@agenteschat/client/lib/sidebar-view";
 import { stopThreadWork } from "@agenteschat/client/lib/threads";
 import { listedText } from "@agenteschat/client/lib/voice";
 import { conversationWallpaperOf } from "@agenteschat/client/lib/wallpaper";
+import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { chartBlocksOf } from "@agenteschat/ui/widgets/spec";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
@@ -64,6 +66,7 @@ import { sectorHref } from "../channel-sectors/logic";
 import { useMovesChannel } from "../channel-sectors/menus";
 import { threadTitle } from "../chats/logic";
 import { askThreadWork } from "../chats/thread-work";
+import { useMyList } from "../chats/useMyList";
 import { type CodingRoot, codingSessionHref } from "../coding/logic";
 import { setPinDraft } from "../dashboards/logic";
 import { setForwarding } from "../forward/draft";
@@ -880,11 +883,11 @@ export interface ChannelOptionsOf {
 }
 
 /**
- * A channel's or a DM's options: searching it (a DM), who is in it, its pins, its section, whether agents reply in
- * threads, its wallpaper and the agent's profile, each where it applies. None for `of` null (a bar that lists no
- * options, which reads its hooks all the same): its pins, the person's sections and its picks of the lists are not
- * asked for then (who may change it reads the channel list the conversation holds anyway), and the person's sections
- * only for a channel, the one whose row says its section.
+ * A channel's or a DM's options: searching it (a DM), who is in it, its pins, its section (a channel's or an agent's),
+ * a hidden agent back on the person's list, whether agents reply in threads, its wallpaper and the agent's profile, each
+ * where it applies. None for `of` null (a bar that lists no options, which reads its hooks all the same): its pins, the
+ * person's sections and its picks of the lists are not asked for then (who may change it reads the channel list the
+ * conversation holds anyway).
  */
 export function useChannelOptionRows(of: ChannelOptionsOf | null): OptionRow[] {
   const { t, i18n } = useTranslation();
@@ -920,11 +923,18 @@ export function useChannelOptionRows(of: ChannelOptionsOf | null): OptionRow[] {
     onSettled: () => qc.invalidateQueries({ queryKey: keys.channels(orgId) }),
     onError: (e) => toast({ title: errorText(t, e, i18n.language), icon: "x" }),
   });
-  // The person's own section it sits in (ADR 0260).
-  const ownSections = useSidebarView(orgId, channelRows).sections ?? [];
-  const sectionName = ownSections.find((s) => s.id === sectionOfChannel(ownSections, channelId))?.name;
-  // This conversation's own background, mine alone; none of its own: it follows the others.
   const { org } = useOrg();
+  // The agent of a DM, never the right hand: its place on the person's own list is theirs to change, as a channel's.
+  const { agentById } = useDirectory();
+  const agent = of?.agentId ? agentById.get(of.agentId) : undefined;
+  const mate = isRightHand(agent) ? undefined : agent;
+  // The person's own section it sits in (ADR 0260); a personal workspace has none for its agents.
+  const entry = channelRows ? { channelId } : mate && !isPersonal(org) ? { agentId: mate.id } : null;
+  const ownSections = useSidebarView(orgId, entry !== null).sections ?? [];
+  const inSection = sectionOfChannel(ownSections, mate ? favoriteKey("agent", mate.id) : channelId);
+  const sectionName = ownSections.find((s) => s.id === inSection)?.name;
+  const myList = useMyList(mate !== undefined);
+  // This conversation's own background, mine alone; none of its own: it follows the others.
   const dm = useQuery({ ...dmsQuery(api, orgId), select: isDm, enabled: of !== null }).data === true;
   const ownWallpaper = conversationWallpaperOf(org?.chatPrefs, channelId);
   const nameOf = useWallpaperName();
@@ -988,7 +998,7 @@ export function useChannelOptionRows(of: ChannelOptionsOf | null): OptionRow[] {
             : undefined,
       onPress: onPins,
     },
-    ...(onMembers
+    ...(entry
       ? [
           {
             key: "sector",
@@ -999,7 +1009,21 @@ export function useChannelOptionRows(of: ChannelOptionsOf | null): OptionRow[] {
             sub: section,
             onPress: () => {
               sheet.close();
-              router.push(sectorHref(channelId));
+              router.push(sectorHref(entry));
+            },
+          },
+        ]
+      : []),
+    ...(mate && myList.hidden.has(mate.id)
+      ? [
+          {
+            key: "showInList",
+            icon: "eye" as const,
+            sf: "eye" as const,
+            label: t("contextMenu.showInList"),
+            onPress: () => {
+              sheet.close();
+              myList.show(mate.id);
             },
           },
         ]

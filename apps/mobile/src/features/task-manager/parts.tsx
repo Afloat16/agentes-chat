@@ -1,5 +1,6 @@
-import { type ManagedTask, useContinueTasks } from "@agenteschat/client";
+import { type AgentsPause, type ManagedTask, useContinueTasks } from "@agenteschat/client";
 import {
+  pausedByText,
   type TaskWaitGroup,
   taskTime,
   taskWaitGroups,
@@ -10,9 +11,21 @@ import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
-import { Button, Icon, LineIcon, PixelStop, PixelStopped, Text, useReducedMotion } from "@/ui";
+import {
+  Button,
+  Icon,
+  LineIcon,
+  Notice,
+  PixelStop,
+  PixelStopped,
+  SCREEN_X,
+  Text,
+  useReducedMotion,
+  weights,
+} from "@/ui";
+import { SPACE } from "@/ui/rhythm";
 import { useFailed } from "../routines/hooks";
-import { useColors, useDirectory, useOrgId } from "../shared/hooks";
+import { useColors, useDirectory, useMeId, useNow, useOrgId } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { isHeld, type RowState, taskStateWords } from "./logic";
 
@@ -112,6 +125,35 @@ export function StateLine({
   );
 }
 
+/** Every agent is paused: who did it and since when, and Resume (`onResume` null: not this person's to press). */
+export function AgentsPaused({
+  paused,
+  onResume,
+  resuming,
+}: {
+  paused: AgentsPause;
+  onResume: (() => void) | null;
+  resuming: boolean;
+}) {
+  const { t } = useTranslation();
+  const meId = useMeId();
+  const now = useNow(60_000);
+  return (
+    <Notice
+      icon="pause"
+      style={styles.paused}
+      {...(onResume ? { action: { label: t("taskManager.pause.resume"), onPress: onResume, loading: resuming } } : {})}
+    >
+      <Text variant="small" tone="ink2">
+        <Text variant="small" tone="ink" style={styles.strong}>
+          {t("taskManager.pause.title")}
+        </Text>
+        {`\n${pausedByText(t, paused, meId, now)}`}
+      </Text>
+    </Notice>
+  );
+}
+
 /** The lines over several tasks waiting on the same limit. */
 export function WaitLines({ tasks, now }: { tasks: ManagedTask[]; now: number }) {
   return taskWaitGroups(tasks).map((group) => <WaitLine key={group.key} group={group} now={now} />);
@@ -137,7 +179,7 @@ function WaitLine({ group, now }: { group: TaskWaitGroup; now: number }) {
           size="sm"
           label={t("usageCard.continue")}
           loading={go.isPending}
-          onPress={() => go.mutate(group.continuable, { onError: failed })}
+          onPress={() => void go.mutateAsync(group.continuable).catch(failed)}
         />
       ) : null}
     </View>
@@ -206,6 +248,8 @@ const styles = StyleSheet.create({
   stack: { gap: 2, minWidth: 0 },
   // Under the state's words: past its mark's box and the row's gap.
   starts: { marginLeft: MARK + 4 + 6 },
+  paused: { marginHorizontal: SCREEN_X, marginTop: SPACE[4] },
+  strong: { fontWeight: weights.semibold },
   // Said once over the tasks it holds: a line on the 16 margin, never a plate.
   waitLine: { gap: 8, alignItems: "flex-start", paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12 },
   // As tall as the button it stands in for, so the row doesn't move.

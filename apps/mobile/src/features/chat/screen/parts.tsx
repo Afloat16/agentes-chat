@@ -45,6 +45,7 @@ import type { VoiceTarget } from "../../voice/useVoiceTake";
 import { ChannelWelcome } from "../ChannelWelcome";
 import { type DockHeight, jumpRise } from "../dock-height";
 import { readMark } from "../logic";
+import { BesideTake } from "../OutsideAgentLine";
 import type { Unseen } from "../scroll";
 import { DOCK_SIDE, JUMP, JUMP_AFTER_MS, JUMP_AT, JUMP_END } from "./constants";
 import { useValueOf, type ValueStore } from "./hooks";
@@ -229,7 +230,11 @@ export const ChatComposer = memo(function ChatComposer({
     if (taking) taking.current = active;
   }, [taking, active]);
   if (PERF_BENCH) markChatOpening("voice");
-  return <Composer {...composer} words={field} voice={voice} liquid />;
+  return (
+    <BesideTake value={Boolean(voice?.active)}>
+      <Composer {...composer} words={field} voice={voice} liquid />
+    </BesideTake>
+  );
 });
 
 const ANDROID = Platform.OS === "android";

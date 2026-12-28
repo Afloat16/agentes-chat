@@ -4,7 +4,7 @@
  */
 import type { ActiveRun, ApiClient, ChannelEvent, Message, UserEvent } from "@agenteschat/client";
 import { type ReactNode, useState } from "react";
-import { act } from "../../../packages/ui/node_modules/@testing-library/react";
+import { act, fireEvent } from "../../../packages/ui/node_modules/@testing-library/react";
 import { FakeSocket } from "../../web/test/fake-socket";
 import {
   audio,
@@ -26,6 +26,7 @@ import {
   asked,
   ENG_ID,
   type FakeState,
+  field,
   ORG_ID,
   on,
   phone,
@@ -101,9 +102,9 @@ function Conversation(props: Parameters<typeof ChatScreen>[0]) {
   return here ? <ChatScreen {...props} /> : null;
 }
 
-/** `over`: what the app keeps over every screen. `keepFiles`: the files left unsent there stay. */
+/** `over`: what the app keeps over every screen. `keepWords`, `keepFiles`: what was left unsent there stays. */
 type Options = NonNullable<Parameters<typeof show>[1]> &
-  Partial<Parameters<typeof ChatScreen>[0]> & { over?: ReactNode; keepFiles?: boolean };
+  Partial<Parameters<typeof ChatScreen>[0]> & { over?: ReactNode; keepWords?: boolean; keepFiles?: boolean };
 
 /** Opens a conversation (#eng), its list shown and its socket connected. */
 export async function openChat({
@@ -112,6 +113,7 @@ export async function openChat({
   params,
   seed,
   over,
+  keepWords,
   keepFiles,
   channelId = ENG_ID,
   ...props
@@ -128,7 +130,7 @@ export async function openChat({
   // Behind another app it opens no socket.
   if (now.app === "active") await connect(channelId);
   // What an earlier test left written there, as the app keeps it.
-  if (on().queryByLabelText(FIELD, { selector: "textarea" }) && draft()) await type(FIELD, "");
+  if (!keepWords && on().queryByLabelText(FIELD, { selector: "textarea" }) && draft()) await type(FIELD, "");
   if (!keepFiles) for (const x of on().queryAllByLabelText(/^Remove .+\.\w+$/)) await press(x);
   return drawn;
 }
@@ -144,6 +146,16 @@ const FIELD = /^(Message|Reply)/;
 export async function say(text: string) {
   await type(FIELD, text);
   await press("Send");
+  await pass();
+}
+/** Picks Atlas from the "@" list, or presses what else its row has. */
+export async function pickAtlas(control = "Atlas, @atlas") {
+  const box = field(FIELD);
+  await act(async () => box.focus());
+  await type(FIELD, "@atl");
+  // The phone tells where the caret went after the words.
+  await act(async () => void fireEvent.select(box));
+  await press(control);
   await pass();
 }
 /** Writes in the field and holds Send for as long as its ring takes. */

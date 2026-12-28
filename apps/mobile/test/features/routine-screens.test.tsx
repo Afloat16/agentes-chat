@@ -3,11 +3,13 @@ import {
   type AgentProposalCard,
   type ApiClient,
   ApiError,
+  type Connection,
   type MailAccount,
   type Routine,
   type RoutinePatch,
   type RoutineRun,
 } from "@agenteschat/client";
+import { act } from "react";
 import { fakeMailOf } from "../../../web/test/fake-api";
 import type { WhenWay } from "../../src/features/routines/useRoutineSentence";
 import {
@@ -21,7 +23,9 @@ import {
   on,
   phone,
   press,
+  pressAction,
   seedState,
+  settle,
   show,
   type,
   words,
@@ -436,6 +440,15 @@ test("Run now is pressed once: what the agent does takes its place, with the way
   expect(words()).toMatch(/Next/);
 });
 
+test("a routine its agent ended says why it is off, with its switch to turn it on again", async () => {
+  const { server } = keeps({ active: false, state: "paused", pausedReason: "done" });
+  await show(page, { server });
+  expect(words()).toContain("Ended: its goal is met");
+  expect(controls()).toContain("Active");
+  await show(page, { server: keeps({ active: false, state: "paused" }).server });
+  expect(words()).not.toContain("Ended");
+});
+
 test("the page's glass asks its agent, with the routine's name before the words", async () => {
   const state = seedState();
   await show(page, { state, server: keeps().server });
@@ -503,4 +516,122 @@ test("a routine that watches a mailbox its reader isn't given says so, with no a
   await show(<RoutineForm editId="rt" />, { server });
   expect(words()).toMatch(/Mailbox\s*A mailbox/);
   expect(words()).not.toContain("someone-elses");
+});
+
+const BOT: Connection = {
+  id: "conn-tg",
+  connector: "telegram",
+  label: "Telegram",
+  serverUrl: "https://api.telegram.org",
+  authType: "api_key",
+  accountLabel: "@acme_bot",
+  tokenExpiresAt: null,
+  createdAt: "2026-12-01T12:00:00.000Z",
+  revokedAt: null,
+};
+const HEARS = "When a Telegram message arrives";
+const NO_BOT = "Connect a Telegram bot first.";
+/** The bot is on these agents, as a first connection is on all of them. */
+const onAgents = (api: ApiClient, ids: string[]) =>
+  (api.access as ApiClient["access"] & { connected: (id: string, agents: string[]) => void }).connected(BOT.id, ids);
+
+test("a Telegram message is a choice of its own, and picking it with no bot opens Telegram's page over the form", async () => {
+  const state = seedState();
+  const { api, client } = await show(
+    <>
+      <RoutineForm editId={null} forAgent={ATLAS_ID} />
+      <PickerHost />
+    </>,
+    { state },
+  );
+  await type("What to do", "Answer who writes.");
+  await press("When");
+  await press("When an event happens");
+  await press("Event");
+  expect(controls().filter((name) => /Telegram/.test(name))).toEqual([]);
+  await press("PR opened on GitHub");
+  await press("When");
+  await press(HEARS);
+  expect(phone.opened.at(-1)).toMatch(/service\/telegram/);
+  expect(words()).toContain(NO_BOT);
+  expect(controls()).toContain("Create (off)");
+  const again = async () => {
+    await act(async () => void (await client.invalidateQueries()));
+    await settle();
+  };
+  // The bot connected, its agent reads it: the form goes on as it was.
+  state.connections.push(BOT);
+  await again();
+  expect(words()).toContain("Atlas can't read Telegram yet.");
+  expect(controls()).toContain("Create (off)");
+  onAgents(api, [ATLAS_ID]);
+  await again();
+  expect(words()).not.toContain("can't read Telegram");
+  const made: unknown[] = [];
+  const { create } = api.routines;
+  api.routines.create = async (org, input) => {
+    made.push(input);
+    return create(org, input);
+  };
+  await press("Create");
+  expect(made).toMatchObject([{ prompt: "Answer who writes.", trigger: { type: "event", event: "telegram.message" } }]);
+});
+
+test("a saved Telegram routine reads so, and a rename leaves its start alone", async () => {
+  const state = seedState();
+  state.connections.push(BOT);
+  const { sent, server } = keeps({ trigger: { type: "event", event: "telegram.message" } });
+  const hears = (api: ApiClient) => {
+    server(api);
+    onAgents(api, [ADA_ID]);
+  };
+  await show(<RoutineForm editId="rt" />, { state, server: hears });
+  expect(controls()).toContain(`When, ${HEARS}`);
+  await type("Title", "Front desk");
+  await press("Save");
+  expect(sent).toEqual([{ name: "Front desk" }]);
+});
+
+test("a Telegram routine whose bot is gone is still renamed, and given to another agent only once that one hears it", async () => {
+  const { sent, server } = keeps({ trigger: { type: "event", event: "telegram.message", lacks: "bot" } });
+  const form = (
+    <>
+      <RoutineForm editId="rt" />
+      <PickerHost />
+    </>
+  );
+  await show(form, { server });
+  expect(words()).toContain(NO_BOT);
+  await type("Title", "Front desk");
+  await press("Save");
+  expect(sent).toEqual([{ name: "Front desk" }]);
+  await show(form, { server });
+  await press("Who does it");
+  await press("Atlas");
+  expect(controls()).toContain("Save (off)");
+});
+
+test("a Telegram routine that hears no bot says why on its page, with the way out, and not while it is paused", async () => {
+  const lacks = (what: "bot" | "access" | null, over: Partial<Routine> = {}) =>
+    routineIs({
+      state: "active",
+      active: true,
+      trigger: { type: "event", event: "telegram.message", lacks: what },
+      ...over,
+    });
+  await show(<RoutineScreen id="rt" />, { server: lacks("access") });
+  expect(words()).toContain("Ada can't read Telegram yet.");
+  await pressAction("Ada can't read Telegram yet.", "Give access");
+  expect(phone.opened.at(-1)).toBe(`/agent/${ADA_ID}`);
+  await show(<RoutineScreen id="rt" />, { server: lacks("bot") });
+  expect(words()).toContain(NO_BOT);
+  await pressAction(NO_BOT, "Open the app store");
+  expect(phone.opened.at(-1)).toMatch(/service\/telegram/);
+  for (const server of [lacks(null), lacks("bot", { active: false, state: "paused" })]) {
+    await show(<RoutineScreen id="rt" />, { server });
+    expect(words()).not.toMatch(/can't read Telegram|Connect a Telegram bot/);
+  }
+  // Someone else's own bot isn't listed here: what their routine lacks is the server's word.
+  await show(<RoutineForm editId="rt" />, { server: lacks(null, { createdByUserId: "u-joao" }) });
+  expect(words()).not.toContain(NO_BOT);
 });

@@ -25,6 +25,7 @@
   "sections": {
     "title": "Sectie",
     "where": "Waar #{{channel}} voor jou staat",
+    "whereAgent": "Waar {{name}} voor jou staat",
     "whereHelp": "Alleen jouw lijst verandert. Iedereen ordent zijn eigen secties.",
     "none": "Geen sectie",
     "order": "Plek in de sectie",
@@ -460,6 +461,7 @@
     "copied": "Gekopieerd",
     "seeAgent": "{{name}} bekijken",
     "summaryMessage": "Vat het gesprek voor me samen: wat is er gebeurd terwijl ik weg was?",
+    "summedUp": "{{name}} heeft het gesprek samengevat",
     "noMission": "Dit gesprek heeft geen missie.",
     "missionDone": {
       "pause": "Missie gepauzeerd",
@@ -875,7 +877,7 @@
         "hermes": "Hermes exporteert vanuit een terminal (`hermes profile export`), als .tar.gz die de telefoon niet kan openen. Importeer het op de computer, of kies hier de .md- en .yaml-bestanden van het profiel.",
         "openclaw": "OpenClaw bewaart agents in de map `~/.openclaw` op de computer. Kies hier de .md-bestanden van een werkruimte, of importeer de hele map op de computer.",
         "paperclip": "Plak hieronder de GitHub-link van het pakket, of kies de COMPANY.md en de andere .md-bestanden.",
-        "agenteschat": "In de andere werkruimte: Instellingen › Importeren en exporteren › Het bestand downloaden. Kies daarna hier de .json."
+        "agenteschat": "In de andere werkruimte: Instellingen › Importeren en exporteren › Het bestand downloaden. In de app Bestanden pak je het met één tik uit: kies hier de agentes-chat.json die erin zit."
       },
       "pick": "Bestanden kiezen",
       "pasteTitle": "Of plak het antwoord van de andere app of een GitHub-link",
@@ -1042,7 +1044,6 @@
       "plan_lent_female_other": "{{names}} hebben je {{plan}}-abonnement aan {{agent}} gekoppeld",
       "plan_serves_one": "Je {{plan}} bedient nu de hele workspace",
       "plan_serves_other": "Je {{plan}} bedient nu de hele workspace",
-      "plan_near_limit": "{{plan}} heeft {{percent}}% van de limiet gebruikt",
       "plan_model_dropped_one": "{{model}} is uit {{plan}} gehaald. {{names}} gebruikt voorlopig {{runs}}",
       "plan_model_dropped_other": "{{model}} is uit {{plan}} gehaald. {{names}} gebruikt voorlopig {{runs}}",
       "audience_narrowed_one": "Alleen jij kunt nu met {{names}} praten: het abonnement van iemand anders is weg",
@@ -1211,6 +1212,7 @@
     "off": "Uit",
     "notificationsPhone": "Meldingen op deze telefoon",
     "chatOpenAtHelp": "Waar je gebleven was, markeert een regel “Nieuw” wat daarna kwam.",
+    "linksNone": "Hier is niets om aan je account te koppelen.",
     "notificationsOnHint": "Ze komen ook binnen in de browser en de desktop-app, als ze daar aan staan.",
     "notificationsOffHint": "Zet ze aan om hier meldingen te krijgen. De soorten hieronder gelden voor al je apparaten.",
     "notificationsKindsHint": "Activiteit bewaart alles. Dit geldt voor deze werkruimte, op al je apparaten.",
@@ -1373,9 +1375,15 @@
     "viewBoard": "Bord",
     "search": "Taken zoeken",
     "ask": "Vraag het team iets",
+    "show": {
+      "team": "Team",
+      "all": "Alle",
+      "mine": "Voor mij",
+      "done": "Klaar"
+    },
     "list": {
-      "in_progress": "Bezig",
       "in_review": "Ter beoordeling",
+      "in_progress": "Bezig",
       "todo": "Te doen",
       "doneToday": "Vandaag afgerond",
       "doneBefore": "Eerder afgerond"
@@ -1444,12 +1452,6 @@
         "nextWeek": "Over een week"
       },
       "created": "Taak #{{number}} aangemaakt"
-    },
-    "show": {
-      "team": "Team",
-      "all": "Alle",
-      "mine": "Voor mij",
-      "done": "Klaar"
     }
   },
   "drive": {
@@ -1603,6 +1605,7 @@
     "task": "Taak",
     "conversation": "Gesprek",
     "deleteAsk": "Deze afspraak verwijderen?",
+    "cancelReminderAsk": "Deze herinnering annuleren?",
     "starts": "Begint",
     "ends": "Eindigt",
     "addPeople": "Persoon of agent toevoegen"
@@ -1655,8 +1658,7 @@
     "allSteps_other": "Alle {{count}} stappen bekijken",
     "stopAll_one": "De taak stoppen",
     "stopAll_other": "Alle {{count}} taken stoppen",
-    "request": "Verzoek",
-    "stopTitle": "“{{title}}” stoppen?"
+    "request": "Verzoek"
   },
   "homeNow": {
     "working_one": "{{count}} aan het werk",
@@ -2626,11 +2628,6 @@
       "team": "Team",
       "personal": "Persoonlijk",
       "connections": "Koppelingen"
-    },
-    "kind": {
-      "login": "Login",
-      "key": "Sleutel",
-      "contact": "Contact"
     },
     "kinds": {
       "all": "Alles",

@@ -26,7 +26,10 @@ import { HALF_HOURS, nextDays, onceAt, presetOf, withPreset } from "./rule";
 import { fillSentence, type Piece, rulePieces } from "./sentence";
 
 /** What a "when" needs more than a pick for: the person's own words, or what the trigger is about. */
-const WHEN_WAYS = ["write", "event", "email", "webhook", "connector"] as const satisfies ("write" | TriggerKind)[];
+const WHEN_WAYS = ["write", "event", "email", "telegram", "webhook", "connector"] as const satisfies (
+  | "write"
+  | TriggerKind
+)[];
 export type WhenWay = (typeof WHEN_WAYS)[number];
 
 /** The same as a link's own word says it. */
@@ -107,7 +110,7 @@ export function useRoutineSentence({
         ...starts([
           { key: "write", label: t("mobile.routines.when.write") },
           // A reminder is a message at an hour: nothing else starts one.
-          ...(reminder ? [] : routineTriggerOptions(t, mail, millionSends.length > 0))
+          ...(reminder ? [] : routineTriggerOptions(t, mail, millionSends.length > 0, true))
             .filter((o) => o.value !== "schedule")
             .map((o) => ({ key: o.value, label: o.label, labelLines: 0, sub: o.description, subLines: 0 })),
         ]),

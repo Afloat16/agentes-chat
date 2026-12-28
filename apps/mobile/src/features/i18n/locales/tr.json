@@ -25,6 +25,7 @@
   "sections": {
     "title": "Bölüm",
     "where": "#{{channel}} senin listende nerede",
+    "whereAgent": "{{name}} senin listende nerede",
     "whereHelp": "Yalnızca senin listen değişir. Herkes kendi bölümlerini düzenler.",
     "none": "Bölüm yok",
     "order": "Bölümdeki yeri",
@@ -460,6 +461,7 @@
     "copied": "Kopyalandı",
     "seeAgent": "{{name}} profilini gör",
     "summaryMessage": "Sohbeti benim için özetle: ben yokken neler oldu?",
+    "summedUp": "{{name}} sohbeti özetledi",
     "noMission": "Bu sohbette misyon yok.",
     "missionDone": {
       "pause": "Misyon duraklatıldı",
@@ -875,7 +877,7 @@
         "hermes": "Hermes terminalden dışa aktarır (`hermes profile export`), telefonun açamadığı bir .tar.gz olarak. Bilgisayardan içe aktarın ya da profilin .md ve .yaml dosyalarını burada seçin.",
         "openclaw": "OpenClaw ajanları bilgisayardaki `~/.openclaw` klasöründe tutar. Bir çalışma alanının .md dosyalarını burada seçin ya da tüm klasörü bilgisayardan içe aktarın.",
         "paperclip": "Paketin GitHub bağlantısını aşağıya yapıştırın ya da COMPANY.md ve diğer .md dosyalarını seçin.",
-        "agenteschat": "Diğer çalışma alanında: Ayarlar › İçe ve dışa aktar › Dosyayı indir. Sonra .json dosyasını burada seçin."
+        "agenteschat": "Diğer çalışma alanında: Ayarlar › İçe ve dışa aktar › Dosyayı indir. Dosyalar uygulamasında bir dokunuş arşivi açar: içindeki agentes-chat.json dosyasını burada seçin."
       },
       "pick": "Dosya seç",
       "pasteTitle": "Ya da diğer uygulamanın yanıtını veya bir GitHub bağlantısını yapıştırın",
@@ -1042,7 +1044,6 @@
       "plan_lent_female_other": "{{names}}, {{plan}} planını {{agent}} ajanına bağladı",
       "plan_serves_one": "{{plan}} artık tüm workspace'e hizmet ediyor",
       "plan_serves_other": "{{plan}} artık tüm workspace'e hizmet ediyor",
-      "plan_near_limit": "{{plan}} limitinin %{{percent}} kadarını kullandı",
       "plan_model_dropped_one": "{{model}}, {{plan}} listesinden çıktı. {{names}} şimdilik {{runs}} kullanıyor",
       "plan_model_dropped_other": "{{model}}, {{plan}} listesinden çıktı. {{names}} şimdilik {{runs}} kullanıyor",
       "audience_narrowed_one": "Artık {{names}} ile yalnızca sen konuşabilirsin: başka birinin planı ayrıldı",
@@ -1211,6 +1212,7 @@
     "off": "Kapalı",
     "notificationsPhone": "Bu telefondaki bildirimler",
     "chatOpenAtHelp": "Kaldığınız yerde bir “Yeni” çizgisi sonradan geleni işaretler.",
+    "linksNone": "Burada hesabınıza bağlanacak bir şey yok.",
     "notificationsOnHint": "Açıksa tarayıcıya ve masaüstü uygulamasına da gelir.",
     "notificationsOffHint": "Burada bildirim almak için açın. Aşağıdaki türler tüm cihazlarınız için geçerlidir.",
     "notificationsKindsHint": "Etkinlik her şeyi tutar. Bu ayar, tüm cihazlarınızda bu çalışma alanı için geçerlidir.",
@@ -1373,9 +1375,15 @@
     "viewBoard": "Pano",
     "search": "Görevlerde ara",
     "ask": "Ekipten bir şey iste",
+    "show": {
+      "team": "Ekip",
+      "all": "Tümü",
+      "mine": "Benim için",
+      "done": "Tamamlananlar"
+    },
     "list": {
-      "in_progress": "Devam ediyor",
       "in_review": "İncelemede",
+      "in_progress": "Devam ediyor",
       "todo": "Yapılacak",
       "doneToday": "Bugün tamamlananlar",
       "doneBefore": "Daha önce tamamlananlar"
@@ -1444,12 +1452,6 @@
         "nextWeek": "Bir hafta sonra"
       },
       "created": "#{{number}} numaralı görev oluşturuldu"
-    },
-    "show": {
-      "team": "Ekip",
-      "all": "Tümü",
-      "mine": "Benim için",
-      "done": "Tamamlananlar"
     }
   },
   "drive": {
@@ -1603,6 +1605,7 @@
     "task": "Görev",
     "conversation": "Sohbet",
     "deleteAsk": "Bu etkinlik silinsin mi?",
+    "cancelReminderAsk": "Bu hatırlatıcı iptal edilsin mi?",
     "starts": "Başlar",
     "ends": "Biter",
     "addPeople": "Kişi veya ajan ekle"
@@ -1655,8 +1658,7 @@
     "allSteps_other": "{{count}} adımın hepsini gör",
     "stopAll_one": "Görevi durdur",
     "stopAll_other": "{{count}} görevin hepsini durdur",
-    "request": "İstek",
-    "stopTitle": "“{{title}}” durdurulsun mu?"
+    "request": "İstek"
   },
   "homeNow": {
     "working_one": "{{count}} çalışıyor",
@@ -2626,11 +2628,6 @@
       "team": "Ekip",
       "personal": "Kişisel",
       "connections": "Bağlantılar"
-    },
-    "kind": {
-      "login": "Giriş bilgisi",
-      "key": "Anahtar",
-      "contact": "İletişim"
     },
     "kinds": {
       "all": "Tümü",

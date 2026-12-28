@@ -1,5 +1,6 @@
 import { type Message, type PackageCard, useDecidePackage } from "@agenteschat/client";
 import { packageFan, packageWords } from "@agenteschat/client/lib/action-cards";
+import { PRIVATE_AUDIENCE } from "@agenteschat/client/lib/audience";
 import { MCP_ICON } from "@agenteschat/client/lib/connector-use";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { messagePath } from "@agenteschat/client/lib/message-links";
@@ -29,6 +30,7 @@ import {
   useTheme,
 } from "@/ui";
 import { variantStyle } from "@/ui/Text";
+import { NewAudienceLine } from "../agents/NewAudience";
 import { AskButtons, AskDone, AskWaiting } from "../chat/asks";
 import { ConnectorIcon } from "../connectors/ConnectorIcon";
 import { openConnectForm, openConnection, openWho } from "../connectors/connect";
@@ -373,7 +375,7 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
   const mine = card.forUserId === useMeId();
   const decide = useDecidePackage(useOrgId(), messageId, card.digest);
   const { notes, end, detail } = packageWords(t, card);
-  const [choice] = usePackageChoice(messageId);
+  const [choice, setChoice] = usePackageChoice(messageId);
   const taken = useTakenHandles();
   // The package as its sender left it in the review: its agents renamed, and the requests of those that come.
   const choosing = mine && card.state === "pending";
@@ -433,6 +435,10 @@ export function AgentPackageCard({ message, card }: { message: Message; card: Pa
           {decide.isError ? <Text tone="danger">{errorText(t, decide.error, i18n.language)}</Text> : null}
           {mine ? (
             <Locked when={decide.isPending} style={styles.fields}>
+              <NewAudienceLine
+                value={choice.audience ?? PRIVATE_AUDIENCE}
+                onChange={(audience) => setChoice((was) => ({ ...was, audience }))}
+              />
               <AskButtons
                 primary={
                   <Button

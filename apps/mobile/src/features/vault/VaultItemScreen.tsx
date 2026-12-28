@@ -11,7 +11,7 @@ import {
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { canMoveVaultItem, deleteWords, ownKeyFirst } from "@agenteschat/client/lib/vault";
+import { CERTIFICATE_NAME_MAX, canMoveVaultItem, deleteWords, ownKeyFirst } from "@agenteschat/client/lib/vault";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -50,7 +50,7 @@ import {
   vaultHref,
   websiteOrigin,
 } from "./logic";
-import { AccessRows, InputField, SavedValue, useVaultNames } from "./parts";
+import { AccessRows, CertificateFields, InputField, SavedValue, useVaultNames } from "./parts";
 
 /**
  * An item's page (ADR 0144), the web's item dialog as a pushed screen: its fields by kind (a password or a key only
@@ -237,14 +237,14 @@ function ItemPage({ item }: { item: VaultItemDetail }) {
             returnKeyType="done"
           />
         ) : null}
-        {item.kind === "key" || item.kind === "server_key" ? (
+        {item.kind === "key" || item.kind === "certificate" || item.kind === "server_key" ? (
           <InputField
             label={t("mobile.vault.field.keyName")}
             value={form.keyName}
             onChange={(keyName) => set({ keyName: keyNameFrom(keyName) })}
             editable={editable}
             mono
-            maxLength={LIMITS.keyName}
+            maxLength={item.kind === "certificate" ? CERTIFICATE_NAME_MAX : LIMITS.keyName}
             autoCapitalize="characters"
             returnKeyType="done"
           />
@@ -269,6 +269,18 @@ function ItemPage({ item }: { item: VaultItemDetail }) {
         <GroupedFooter>{t("mobile.vault.item.externalText", { name: item.sourceName ?? "" })}</GroupedFooter>
       ) : hasValue && !item.hasSecret ? (
         <GroupedFooter>{t("mobile.vault.item.noValue")}</GroupedFooter>
+      ) : null}
+
+      {item.kind === "certificate" ? (
+        <>
+          <Gap />
+          <CertificateFields
+            value={form.certificate}
+            saved={item.keyHint}
+            editable={ownFields}
+            onChange={(certificate) => set({ certificate })}
+          />
+        </>
       ) : null}
 
       {hasValue && ownFields ? (

@@ -99,7 +99,7 @@ export interface ListRowProps extends Omit<PressableProps, "style" | "children">
   dimmed?: boolean;
 }
 
-const DIMMED = 0.45;
+export const DIMMED = 0.45;
 
 /**
  * One full-width row of a list: no card, the

@@ -271,3 +271,27 @@ test("the task's name is written from the page's menu", async () => {
   expect(sent).toEqual([{ title: "Shelves for the shop" }]);
   expect(words()).toContain("Shelves for the shop");
 });
+
+test("a merge by somebody with no account here goes by their GitHub name, not by who linked the pull request", async () => {
+  await open(
+    {},
+    {
+      server: (api) => {
+        api.issues.activity = async () => [
+          {
+            id: "merged",
+            kind: "event",
+            event: "pr_merged",
+            author: JOAO,
+            text: "octo-dev merged pull request #42",
+            textCode: "pr_merged",
+            textParams: { login: "octo-dev", number: "42" },
+            createdAt: new Date().toISOString(),
+          },
+        ];
+      },
+    },
+  );
+  expect(words()).toContain("octo-dev merged PR #42");
+  expect(words()).not.toContain("João");
+});

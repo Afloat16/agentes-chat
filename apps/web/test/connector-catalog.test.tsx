@@ -481,9 +481,9 @@ describe("the app store: a dialog", () => {
     await searchStore(store, "notion");
     const notion = line(store, "Notion");
     expect(notion.textContent).toContain("Páginas e bancos de dados.");
-    // No tags on a line: no category, no "One click".
+    // No tags on a line: no category, no way in.
     expect(notion.querySelectorAll(".ac-chip")).toHaveLength(0);
-    expect(notion.textContent).not.toContain("Um clique");
+    expect(notion.textContent).not.toContain("Você entra na conta");
     // No Connect of its own: the whole line opens the service's dialog, an arrow at its end.
     expect(within(notion).queryByRole("button", { name: "Conectar Notion" })).toBeNull();
     expect(within(notion).getByRole("button", { name: "Notion" })).toBeTruthy();
@@ -567,7 +567,7 @@ describe("the app store: a dialog", () => {
     expect(dialog.textContent).toContain("Ver agentes de voz e suas conversas");
     expect(dialog.textContent).toContain("Gerar fala e criar agentes de voz");
     expect([...dialog.querySelectorAll(".store-strip > div")].map((d) => d.textContent)[0]).toBe(
-      "Como conectaUm clique",
+      "Como conectaVocê entra na conta",
     );
     await click(within(dialog).getByRole("button", { name: "Configurações avançadas" }));
     await settle(4);
@@ -674,7 +674,7 @@ describe("the app store: a dialog", () => {
     expect(runway.textContent).toContain("Gerar e editar vídeos e imagens");
     expect(runway.querySelector("[data-asks]")?.textContent).toBe("Cada geração pede sua aprovação");
     expect([...runway.querySelectorAll(".store-strip > div")].map((d) => d.textContent)[0]).toBe(
-      "Como conectaUm clique",
+      "Como conectaVocê entra na conta",
     );
     await backToList();
     await searchStore(storeRoot(), "contas a pagar");
@@ -861,7 +861,7 @@ describe("the app store: a dialog", () => {
     expect(notion.textContent).toContain("Buscar e ler páginas");
     // The strip: how it connects, who uses it.
     const strip = [...notion.querySelectorAll(".store-strip > div")].map((d) => d.textContent);
-    expect(strip).toEqual(["Como conectaUm clique", "Quem usaTodos os agentesAlterar"]);
+    expect(strip).toEqual(["Como conectaVocê entra na conta", "Quem usaTodos os agentesAlterar"]);
     // The strip already says who uses it: nothing under it says it again.
     expect(within(notion).queryByRole("heading", { level: 4, name: "Depois de conectar" })).toBeNull();
     // Who manages connectors may change what connecting assumes: the foot offers it beside Connect.
@@ -877,7 +877,7 @@ describe("the app store: a dialog", () => {
     // What always asks for approval is marked in what agents could do, and said there alone: the strip doesn't repeat it.
     expect(github.querySelector("[data-asks]")?.textContent).toBe("Por padrão, merge e deploy pedem sua aprovação");
     expect([...github.querySelectorAll(".store-strip > div")].map((d) => d.textContent)).toEqual([
-      "Como conectaUm clique ou chave de API",
+      "Como conectaVocê entra na conta ou usa uma chave de API",
       "Quem usaTodos os agentesAlterar",
     ]);
   });

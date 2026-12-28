@@ -12,6 +12,7 @@ import {
   type Level,
   type LevelState,
   rulesAt,
+  toolLabel,
 } from "@agenteschat/client/lib/access-levels";
 import { approvalsLevelOf } from "@agenteschat/client/lib/approvals-level";
 import { runCodeNote } from "@agenteschat/client/lib/brain";
@@ -49,7 +50,6 @@ import {
   PersonalTag,
   ResourceIcon,
   resourceName,
-  toolLabel,
   useConnectedById,
 } from "@/components/AccessLevels";
 import { useOpenAppStore } from "@/components/app-store-context";

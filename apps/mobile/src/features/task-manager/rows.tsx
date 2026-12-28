@@ -5,10 +5,11 @@ import {
   type ManagedTask,
   type PendingReturn,
   useCancelFollowUp,
+  useContinueTasks,
 } from "@agenteschat/client";
 import { returnClock, returnWhen } from "@agenteschat/client/lib/agent-work";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { formatLineTime } from "@agenteschat/client/lib/format";
+import { dayLabel, daysBetween, formatLineTime } from "@agenteschat/client/lib/format";
 import {
   endedState,
   endedText,
@@ -20,12 +21,13 @@ import {
   taskTitle,
 } from "@agenteschat/client/lib/task-manager";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
-import { memo, type ReactNode, useMemo } from "react";
+import { memo, type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
 import { STORED } from "@/lib/storage";
 import {
+  Button,
   Disclosure,
   Icon,
   LIST_PREVIEW,
@@ -49,13 +51,14 @@ import { listRowBand } from "@/ui/list-row";
 import { router } from "@/ui/navigation";
 import { os } from "@/ui/Text";
 import { useFontScale } from "@/ui/text-scale";
+import { CHROME_MAX_SCALE } from "@/ui/type-scale";
 import { approvalHeadline } from "../approvals/parts";
 import { CollapsibleSection, useCollapsedSections } from "../chats/HomeSection";
 import { latestFirst } from "../chats/logic";
 import { chatHref } from "../links/logic";
 import { useOpenQueue } from "../queue/QueueSheet";
 import { AgentFace, OpensAgent } from "../shared/Face";
-import { useColors, useDirectory, useMeId, useNow, useOrgId, useWhen } from "../shared/hooks";
+import { useColors, useDirectory, useErrorToast, useMeId, useNow, useOrgId, useWhen } from "../shared/hooks";
 import { type ActionItem, ActionList } from "../shared/parts";
 import { useWaitingApprovals } from "../shared/queries";
 import { useSheet } from "../shared/SheetHost";
@@ -75,8 +78,8 @@ import { useAgentColor, WaitLines } from "./parts";
  * The task manager's rows and sections (ADR 0128), the list's and an agent's tasks' alike: by how each task stands,
  * not by who asked. "Esperando você" and "Trabalhando" with their counts; "Mais tarde" (what waits its turn, is held or
  * waits on someone else, and the returns agents set), with why its line waits said once at its top; "Terminadas
- * hoje" folded until opened (remembered). Each row is two lines: its agent's face, the title and its time, a chevron;
- * under them how it stands, in its color.
+ * hoje" folded until opened (remembered), or open while something in it can go on. Each row is two lines: its agent's
+ * face, the title and its time, a chevron; under them how it stands, in its color.
  */
 
 /** Rows whose agent moves (a long list stays light). */
@@ -124,15 +127,19 @@ export function TaskSections({
   computers,
   stopping,
   faces,
+  most,
 }: {
   tasks: readonly ManagedTask[];
   returns: readonly PendingReturn[];
+  /** What ended today, and what a lack of credit stopped before that can go on (`endedOf`). */
   ended: readonly EndedTask[];
   canceled: readonly CanceledReturn[];
   computers: readonly ComputerSummary[];
   /** Tasks being stopped from here or their screens read "Parando…". */
   stopping: ReadonlySet<string>;
   faces: boolean;
+  /** How many of what ended are drawn so far (`useGrowingList`): days with no credit leave hundreds. */
+  most: number;
 }) {
   const { t, i18n } = useTranslation();
   const meId = useMeId();
@@ -163,6 +170,22 @@ export function TaskSections({
       ].sort((a, b) => latestFirst(a.at, b.at)),
     [ended, canceled],
   );
+  const goOn = useContinueTasks(useOrgId());
+  const failed = useErrorToast();
+  const going = goOn.isPending ? goOn.variables : null;
+  const continuable = ended.filter((e) => e.canContinue).map((e) => e.runId);
+  // Pressed here: it stays as it was left, also once nothing in it can go on anymore.
+  const [endedChoice, setEndedChoice] = useState<boolean | null>(null);
+  const endedOpen = endedChoice ?? (opened.includes("ended") || continuable.length > 0);
+  const toggleEnded = () => {
+    setEndedChoice(!endedOpen);
+    if (opened.includes("ended") === endedOpen) toggle("ended");
+  };
+  const continueEnded = (runIds: string[]) => {
+    setEndedChoice(true);
+    // Not `mutate`'s own callback: it says nothing once the person left the list.
+    void goOn.mutateAsync(runIds).catch(failed);
+  };
   const rowNow = (task: ManagedTask) => (showsSeconds(task, now) ? now : minuteNow);
   const rows = (list: ManagedTask[]) =>
     list.map((task, i) => (
@@ -180,7 +203,6 @@ export function TaskSections({
       </Animated.View>
     ));
   const later = by.later.length + returns.length;
-  const endedOpen = opened.includes("ended");
   return (
     <>
       {by.you.length > 0 ? (
@@ -216,14 +238,33 @@ export function TaskSections({
       {endedRows.length > 0 ? (
         <Animated.View {...fade} layout={layout}>
           <CollapsibleSection
-            title={t("taskManager.ended.title")}
+            title={t(ended.some(earlier) ? "missions.list.ended" : "taskManager.ended.title")}
             collapsed={!endedOpen}
-            onToggle={() => toggle("ended")}
+            onToggle={toggleEnded}
           >
-            {endedRows.map((e, i) => (
+            {continuable.length > 1 ? (
+              <View style={styles.all}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  label={t("issues.now.continueAllCount", { count: continuable.length })}
+                  loading={going !== null && going.length > 1}
+                  disabled={going !== null}
+                  onPress={() => continueEnded(continuable)}
+                />
+              </View>
+            ) : null}
+            {endedRows.slice(0, most).map((e, i) => (
               <Animated.View key={e.key} {...fade} layout={layout}>
                 {e.task ? (
-                  <EndedRow task={e.task} face={faces} divider={i > 0} meId={meId} />
+                  <EndedRow
+                    task={e.task}
+                    face={faces}
+                    divider={i > 0}
+                    meId={meId}
+                    going={going}
+                    onContinue={continueEnded}
+                  />
                 ) : e.canceled ? (
                   <CanceledReturnRow item={e.canceled} face={faces} divider={i > 0} meId={meId} />
                 ) : null}
@@ -235,6 +276,9 @@ export function TaskSections({
     </>
   );
 }
+
+/** It ended before today. */
+const earlier = (task: EndedTask) => daysBetween(task.finishedAt, new Date()) > 0;
 
 /** "O computador do escritório está ocupado. Ver fila": over "Mais tarde", its line opens in a sheet (`QueueSheet`). */
 function BusyLine({ computer }: { computer: ComputerSummary }) {
@@ -281,6 +325,7 @@ function TwoLineRow({
   tone,
   divider,
   chevron = true,
+  action,
   onPress,
   said,
 }: {
@@ -296,6 +341,8 @@ function TwoLineRow({
   divider: boolean;
   /** It opens a screen of its own (a task's); a return's row opens its sheet. */
   chevron?: boolean;
+  /** Its button at the row's end, in the chevron's place, or under the words when the letters are large. */
+  action?: ReactNode;
   onPress: () => void;
   /** What VoiceOver reads for the row. */
   said: string;
@@ -313,14 +360,14 @@ function TwoLineRow({
       lines: 2,
     }),
   };
-  return (
+  const row = (
     <RowPressable
       hold={chevron}
       onPress={onPress}
       {...(chevron ? {} : { onLongPress: onPress })}
       accessibilityRole="button"
       accessibilityLabel={said}
-      style={[styles.row, face ? null : styles.bare]}
+      style={[styles.row, face ? null : styles.bare, action && fontScale <= CHROME_MAX_SCALE ? styles.beside : null]}
     >
       {divider ? (
         <View style={[styles.divider, face ? styles.faceDivider : null, { backgroundColor: c.separator }]} />
@@ -343,13 +390,14 @@ function TwoLineRow({
                 {time}
               </Text>
             ) : null}
-            {chevron ? <Disclosure /> : null}
+            {chevron && !action ? <Disclosure /> : null}
           </View>
           <View style={styles.state}>
             {mark}
             <Text
               variant="small"
-              numberOfLines={1}
+              // Beside a button they have less room, and end with when it stopped.
+              numberOfLines={action ? 2 : 1}
               {...(color === "amber" ? {} : { tone: color })}
               style={[LIST_PREVIEW, styles.shrink, color === "amber" ? { color: c.amber } : null]}
             >
@@ -359,6 +407,19 @@ function TwoLineRow({
         </View>
       </View>
     </RowPressable>
+  );
+  if (!action) return row;
+  // Beside large letters the button would leave the title a few of them: it goes under the words.
+  return fontScale > CHROME_MAX_SCALE ? (
+    <View>
+      {row}
+      <View style={[styles.actionUnder, face ? styles.faceUnder : null]}>{action}</View>
+    </View>
+  ) : (
+    <View style={styles.withAction}>
+      {row}
+      {action}
+    </View>
   );
 }
 
@@ -425,31 +486,54 @@ const TaskRow = memo(function TaskRow({
   );
 });
 
-/** One that ended today: "Terminou", "Não conseguiu", "Você parou" with its mark, and when. It opens its screen too. */
+/**
+ * One that ended: "Terminou", "Não conseguiu", "Você parou" with its mark, and when (the day, for one from before
+ * today). It opens its screen too. One that a lack of credit stopped has Continue at its end, and when under its title.
+ */
 function EndedRow({
   task,
   face,
   divider,
   meId,
+  going,
+  onContinue,
 }: {
   task: EndedTask;
   face: boolean;
   divider: boolean;
   meId: string | null;
+  /** The ones being continued now: one press at a time. */
+  going: readonly string[] | null;
+  onContinue: (runIds: string[]) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const dir = useDirectory();
   const when = useWhen();
   const title = taskTitle(t, task);
   const how = endedText(t, task, meId, (id) => dir.nameOf({ type: "agent", id }) || undefined);
   const state = endedState(task);
-  const at = when.time(task.finishedAt);
+  const at = earlier(task) ? dayLabel(t, i18n.language, task.finishedAt) : when.time(task.finishedAt);
+  const goesOn = task.canContinue === true;
   return (
     <TwoLineRow
       agentId={task.agentId}
       face={face}
       title={title}
-      time={at}
+      time={goesOn ? null : at}
+      action={
+        goesOn ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            label={t("common.continue")}
+            hint={title}
+            centered
+            loading={going?.includes(task.runId)}
+            disabled={going !== null}
+            onPress={() => onContinue([task.runId])}
+          />
+        ) : null
+      }
       mark={
         state === "done" ? (
           <PixelDone size={MARK} />
@@ -459,7 +543,8 @@ function EndedRow({
           <PixelStopped size={MARK - 2} />
         )
       }
-      words={how}
+      // Beside its button, the reason has one line: the day stays, today's hour is only said.
+      words={goesOn && earlier(task) ? `${how} · ${at}` : how}
       tone={state === "done" ? "ok" : state === "failed" ? "danger" : "muted"}
       divider={divider}
       onPress={() => router.push(taskScreenHref(task.runId))}
@@ -654,6 +739,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   bare: { minHeight: 60 },
+  // A row and the button at its end, which stands on the 16 margin.
+  withAction: { flexDirection: "row", alignItems: "center", paddingRight: 16 },
+  beside: { flex: 1, minWidth: 0, paddingRight: 12 },
+  actionUnder: { alignItems: "flex-start", paddingHorizontal: 16, paddingBottom: 12 },
+  faceUnder: { paddingLeft: 16 + FACE + 12 },
+  // "Continue all", over the rows it takes on.
+  all: { alignItems: "flex-start", paddingHorizontal: 16, paddingBottom: 8 },
   // The face and the words, as tall as the taller of them, centred in the row; the words centred in it.
   parts: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 12 },
   // The face's column, down the words as far as its band: their first line, never their middle.

@@ -26,6 +26,9 @@ class File {
   textSync() {
     return new TextDecoder().decode(this.read());
   }
+  async text() {
+    return this.textSync();
+  }
   async bytes() {
     return this.read();
   }

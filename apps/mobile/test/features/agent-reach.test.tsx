@@ -115,7 +115,7 @@ describe("an archived agent", () => {
     const state = archived(true);
     await show(<AgentsScreen />, { state });
     await press("Show agents");
-    await press("Archived");
+    await press("Archived · 1");
     await press(/^Olga/);
     expect(asked(state, "agents.unarchive")).toEqual([]);
     await press("Restore");
@@ -123,12 +123,21 @@ describe("an archived agent", () => {
     expect(words()).not.toContain("Archived");
   });
 
+  test("with nobody else on the team they start folded, with how many", async () => {
+    const state = archived(true);
+    state.agents = [];
+    await show(<AgentsScreen />, { state });
+    expect(words()).not.toContain("Olga");
+    await press(/^Archived · 1/);
+    expect(words()).toContain("Olga");
+  });
+
   test("shows only to who manages it", async () => {
     await show(<AgentsScreen />, { state: archived(false) });
     expect(offers("Ada")).toBe(true);
     await press("Show agents");
     expect(offers("Select")).toBe(true);
-    expect(offers("Archived")).toBe(false);
+    expect(words()).not.toContain("Archived");
   });
 });
 

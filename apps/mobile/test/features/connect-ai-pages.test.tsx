@@ -179,3 +179,10 @@ test("asked for a key, the flow opens on its field only for who may add one to t
     expect(words()).toContain(admin ? "Paste" : "Claude");
   }
 });
+
+test("a later page opened with no flow under it goes to the first one", async () => {
+  for (const name of ["have", "key", "plan"] as const) {
+    await page(<ConnectAiPushed page={name} />, { params: { s: "gone", d: "2" } });
+    expect(phone.opened).toEqual(["/connect-ai"]);
+  }
+});

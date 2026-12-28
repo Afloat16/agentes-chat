@@ -7,6 +7,7 @@ import {
   type CardState,
   cardStateText,
   cardWaits,
+  idleDays,
   isAssignee,
   isOpen,
   STATUSES,
@@ -194,17 +195,20 @@ export function taskGroups(
 
 /**
  * What a task's row says under its title, in one sentence: what its agent is doing or waits for, why it stopped, else
- * who has it (`who`).
+ * who has it (`who`), and for how long nobody has touched it once that is a month.
  */
 export function taskLine(
   t: TFunction,
-  i: Pick<Issue, "work">,
+  i: Pick<Issue, "work" | "idleSince">,
   state: CardState | null,
   agent: { id: string; name: string } | null,
   who: string,
   now = new Date(),
 ): string {
-  if (!state) return who;
+  if (!state) {
+    const days = idleDays(i, now.getTime());
+    return days === null ? who : `${who} · ${t("issues.idle.chip", { count: days })}`;
+  }
   // What asks for work stopped says why in words of its own, so who has it goes before them.
   if (state.kind === "blocked") return `${who} · ${cardStateText(t, state, now)}`;
   if (!agent) return cardStateText(t, state, now);

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { type Agent, ApiError, keys } from "@agenteschat/client";
+import { PRIVATE_AUDIENCE } from "@agenteschat/client/lib/audience";
 import type { QueryClient } from "@tanstack/react-query";
 import { act } from "../../../../packages/ui/node_modules/@testing-library/react";
 import { flickDown } from "../native";
@@ -135,6 +136,7 @@ test("a new agent is made with the look it was left with", async () => {
     accountId: null,
     levels: {},
     mail: {},
+    audience: PRIVATE_AUDIENCE,
   });
   const { state } = await show(<NewAgentCardScreen />);
   await press("Look");

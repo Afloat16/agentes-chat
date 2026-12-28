@@ -1,6 +1,8 @@
 import {
   type AgentProposal,
   ApiError,
+  useAgentGroupAction,
+  useAgentGroups,
   useAgentProposal,
   useAiAccounts,
   useAiHub,
@@ -21,8 +23,10 @@ import {
 } from "@agenteschat/client";
 import { type Level, saveLevels } from "@agenteschat/client/lib/access-levels";
 import { draftLevels, draftMailLevels, proposedAudience, suggestedAiText } from "@agenteschat/client/lib/action-cards";
+import { NO_GROUP } from "@agenteschat/client/lib/agent-groups";
 import { newAgentStart, newAgentStartText } from "@agenteschat/client/lib/agent-setup";
 import { aiChoiceRows } from "@agenteschat/client/lib/ai-choice";
+import { audiencePatch, startingAudience } from "@agenteschat/client/lib/audience";
 import {
   brainPickOptions,
   newPlanAccountOption,
@@ -83,6 +87,7 @@ import {
   IconTile,
   Locked,
   PressScale,
+  RoleMark,
   RowBones,
   SCREEN_X,
   Sky,
@@ -123,6 +128,7 @@ import { type FullLook, fullLook } from "./edit";
 import { ImportPicker, ImportPreview } from "./ImportAgents";
 import { arrivedAgents, IMPORT_PREVIEW_HREF, landingOf, reportCounts } from "./import";
 import { LookRow } from "./LookRow";
+import { pickedAudience, useNewAudienceRow } from "./NewAudience";
 import {
   cardHandle,
   cardReady,
@@ -172,11 +178,11 @@ const WHAT_MAX = 500;
  * "Criar agente" on the phone, the web's three steps (ADR 0164, addendum of 2026-12-13) on screens of the stack: how it
  * starts (the list: Novo agente first, then a personal workspace's starters or a team's ready-made roles), its AI and
  * apps (who thinks, the apps it uses at their levels, where it works), then its card, each pushed over the one before
- * (the system's back, bar and edge swipe go back a step). Over every step the agent stands in its sky: on the card it
- * says who it is in a bubble, its name (its @ comes from it) and what it does in its own voice, then its look, its role
- * and how it works. Budget and who it answers start at the workspace's defaults and change on its page. Created, it
- * opens the direct conversation with it, where its setup checklist takes the rest (ADR 0155 §2). Bringing agents from
- * another app lives in Configurações › Importar e exportar.
+ * (the system's back, bar and edge swipe go back a step). Over every step the agent stands in their sky: on the card
+ * they say who they are in a bubble, their name (their @ comes from it) and what they do in their own voice, then their
+ * look, their role and how they work, and who will talk to them. Their budget starts at the workspace's default and
+ * changes on their page. Created, the direct conversation with them opens, where their setup checklist takes the rest
+ * (ADR 0155 §2). Bringing agents from another app lives in Configurações › Importar e exportar.
  *
  * This is the flow's first screen (`/new-agent`): the list, or another step when its address starts it. `initialWhat`
  * (an example in the empty Conversas) starts from scratch with that sentence, at its AI and apps. `proposalId` (an
@@ -261,6 +267,10 @@ function FlowStart({
       accountId,
       levels: proposed && can(org, "manage_agents") ? draftLevels(proposed) : {},
       mail: proposed && meId ? draftMailLevels(proposed, meId) : {},
+      // The pick made on the proposal's card comes along, as on the web.
+      audience:
+        (from && pickedAudience(from.messageId)) ??
+        startingAudience(from ?? { forUserId: null }, meId ?? "", proposedAudience(proposed)),
     });
   });
   const d = useDraft() ?? first;
@@ -544,6 +554,10 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
   const connections = useConnections(orgId);
   const servers = useCustomServers(orgId);
   const library = useSkills(orgId);
+  const departments = useAgentGroups(orgId).data ?? [];
+  // One deleted meanwhile is none.
+  const department = departments.find((g) => g.id === d.groupId);
+  const moveAgent = useAgentGroupAction(orgId);
   const deny = useDenyAgentProposal(orgId);
   const myChannels = useMyChannels(d.from);
   const leaveFlow = useLeaveFlow();
@@ -551,6 +565,12 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
   const [busy, setBusy] = useState(false);
   const { from, pick, name, what, look, instructions, mailLevels, withRoutine } = d;
   const proposed = from?.params.draft;
+  const talksRow = useNewAudienceRow({
+    value: d.audience,
+    onChange: (audience) => changeCard({ audience }),
+    // An older server holds whom the proposal says over what the form sends.
+    anyServer: !proposedAudience(proposed),
+  });
   const role = roleOf(pick);
   const starter = starterOf(pick);
 
@@ -749,10 +769,9 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
           apps: setupApps,
         },
         ownerUserId: meId ?? null,
-        // Who its proposal said may talk to it, from its first moment; else a personal workspace's new agent answers
-        // its owner only (ADR 0159 §3a): someone who joins later is not answered by every agent made while the person
-        // was alone.
-        audience: proposedAudience(from?.params.draft) ?? { mode: personal ? "owner" : "everyone", userIds: [] },
+        audience: audiencePatch(d.audience),
+        // Without it the server takes "everyone" from a phone for nobody's choice, as an older app sent it unasked.
+        audienceChosen: true,
         credentialId: thinks.credentialId,
         monthlyBudgetUsd: null,
         appearance: look,
@@ -773,6 +792,10 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
             agent.id,
             joined.map((ch) => ({ channelId: ch.id })),
           ),
+        );
+      if (department && managesAgents)
+        await savePart(failures, () =>
+          moveAgent.mutateAsync({ type: "move", agentId: agent.id, groupId: department.id }),
         );
       // Every connected app comes on with it (`createAgent`): a catalog app the card doesn't give goes to none, as the
       // web's card does, and so does any app the card holds at none (a custom server a proposal listed, turned off).
@@ -1038,6 +1061,45 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
       </GroupedList>
     </>
   ) : null;
+  const chooseDepartment = async () => {
+    const key = await pickOne({
+      title: t("agentGroups.group"),
+      value: department?.id ?? NO_GROUP,
+      options: [
+        { key: NO_GROUP, label: t("agentGroups.none") },
+        ...departments.map((d) => ({
+          key: d.id,
+          label: d.name,
+          leading: {
+            kind: "node" as const,
+            node: <RoleMark color={d.color ?? "graphite"} icon={d.icon ?? "person"} />,
+          },
+        })),
+      ],
+    });
+    if (key) changeCard({ groupId: key === NO_GROUP ? null : key });
+  };
+  // Who talks to them, and their department, for who may put them in one and once there is one.
+  const departmentRow = managesAgents && departments.length > 0;
+  const place =
+    talksRow || departmentRow ? (
+      <>
+        <View style={styles.gap} />
+        <GroupedList>
+          {talksRow ? <GroupedRow {...talksRow} /> : null}
+          {departmentRow ? (
+            <GroupedRow
+              icon="grid"
+              label={t("agentGroups.group")}
+              value={department?.name ?? t("agentGroups.none")}
+              wholeValue
+              menu
+              onPress={() => void chooseDepartment()}
+            />
+          ) : null}
+        </GroupedList>
+      </>
+    ) : null;
   // On the card's step a button brings the field in (`howShown`): what it does, in the bubble, already says the job.
   const how = !howShown({ part, asked: howAsked, instructions }) ? (
     <View style={styles.howAsk}>
@@ -1161,6 +1223,7 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
         {bubble}
         {lookPart}
         {roleField}
+        {place}
         {emailField}
         {how}
       </>
@@ -1169,6 +1232,7 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
         {bubble}
         {lookPart}
         {roleField}
+        {place}
         {emailField}
         {uses}
         {how}

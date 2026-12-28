@@ -84,17 +84,17 @@ import { useTheme } from "./theme";
 import { CHROME_MAX_SCALE, CONTENT_MAX_SCALE, weights } from "./type-scale";
 import { OnGlass, Rises } from "./useFieldSurface";
 
-/** The "@" (or, with `sigil: "#"`, the channel) being typed right before the caret. */
+/** The "@" (or, with `sigil`, the channel or the skill) being typed right before the caret. */
 export interface ComposerToken {
   start: number;
   query: string;
-  sigil?: "#";
+  sigil?: "#" | "/";
 }
 
 export interface ComposerMentionState {
-  /** What follows "@" ("th"), or "#" when `sigil` says so. */
+  /** What follows "@" ("th"), or "#" or "/" when `sigil` says so. */
   query: string;
-  sigil?: "#";
+  sigil?: "#" | "/";
   /** Replaces "@th" with "@handle " and puts the caret after it. */
   pick: (handle: string) => void;
 }
@@ -170,7 +170,7 @@ export interface ComposerProps {
   inputNativeID?: string;
   /** While "@…" is typed right before the caret (and the field is focused): the card above the field. */
   mention?: (state: ComposerMentionState) => ReactNode;
-  /** The "@" (or "#") token at the caret (`mentionQuery`); the composer doesn't know the rules itself. */
+  /** The "@" (or "#", or "/") token at the caret (`mentionQuery`); the composer doesn't know the rules itself. */
   mentionAt?: (text: string, caret: number) => ComposerToken | null;
   /** The text after a pick (`insertMention`). */
   insertMention?: (text: string, token: ComposerToken, handle: string) => { text: string; caret: number };
@@ -546,9 +546,12 @@ export function Composer({
   };
 
   const prefillAt = prefill?.at;
+  const handedAt = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per request (its time), whatever the text
   useEffect(() => {
-    if (!prefill) return;
+    // Of its two senders (the screen, words that came back), the older one shows again once the newer is taken.
+    if (!prefill || prefill.at <= handedAt.current) return;
+    handedAt.current = prefill.at;
     const handed = prefill.text;
     const current = textRef.current;
     const next = prefill.join ? joinDrafts(handed, current) : current.trim() ? current : handed;

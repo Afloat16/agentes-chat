@@ -5,14 +5,15 @@ import { StyleSheet, View } from "react-native";
 import Animated, { LayoutAnimationConfig } from "react-native-reanimated";
 import { Disclosure, EmptyState, Icon, type IconName, RowPressable, SkeletonList, Text } from "@/ui";
 import { router } from "@/ui/navigation";
+import { LIST_FIRST } from "../chats/logic";
 import { AgentFace, OpensAgent } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
-import { useColors, useDirectory, usePullRefresh } from "../shared/hooks";
+import { useColors, useDirectory, useGrowingList, usePullRefresh } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { PaperScreen } from "../shared/PaperScreen";
 import { SheetHostProvider } from "../shared/SheetHost";
 import { useAgentTasks, useStopper } from "./hooks";
-import type { Place } from "./logic";
+import { endedOf, type Place } from "./logic";
 import { TaskSections, useRowMotion } from "./rows";
 
 /**
@@ -44,11 +45,12 @@ function AgentTasks({ agentId, from }: { agentId: string; from: Place | null }) 
     () => ({
       tasks: (view?.rows ?? []).map((r) => r.task),
       returns: (data?.followUps ?? []).filter((r) => r.agentId === agentId),
-      ended: (data?.ended ?? []).filter((e) => e.agentId === agentId),
+      ended: endedOf(data).filter((e) => e.agentId === agentId),
       canceled: (data?.canceledFollowUps ?? []).filter((r) => r.agentId === agentId),
     }),
-    [view?.rows, data?.followUps, data?.ended, data?.canceledFollowUps, agentId],
+    [view?.rows, data, agentId],
   );
+  const { rows, more } = useGrowingList(agentId, LIST_FIRST);
   const hidden = hiddenCount(data?.hidden, agentId);
   const stoppable = view?.stoppable ?? [];
   const helpers = helpersOf(mine.tasks.filter((task) => stoppable.includes(task.runId)));
@@ -61,6 +63,7 @@ function AgentTasks({ agentId, from }: { agentId: string; from: Place | null }) 
         </OpensAgent>
       }
       pull={pull}
+      grows={{ of: agentId, more }}
     >
       {query.isLoading ? (
         <SkeletonList rows={4} />
@@ -85,6 +88,7 @@ function AgentTasks({ agentId, from }: { agentId: string; from: Place | null }) 
               canceled={mine.canceled}
               computers={data?.computers ?? NO_COMPUTERS}
               stopping={stopping}
+              most={rows}
               faces={false}
             />
             <View style={styles.actions}>

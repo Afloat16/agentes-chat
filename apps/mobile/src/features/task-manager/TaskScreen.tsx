@@ -1,10 +1,11 @@
-import { type Approval, type EndedTask, type ManagedTask, useTaskSteps } from "@agenteschat/client";
+import { type Approval, type EndedTask, type ManagedTask, useContinueTasks, useTaskSteps } from "@agenteschat/client";
 import { approvalDetail } from "@agenteschat/client/lib/approval-review";
 import { opensDetails } from "@agenteschat/client/lib/audience";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { endedState, endedText, linePlace, taskTitle } from "@agenteschat/client/lib/task-manager";
 import { formatDuration, toolPhrase } from "@agenteschat/client/lib/work";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
+import { useNavigation } from "expo-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type LayoutChangeEvent, Platform, StyleSheet, View } from "react-native";
@@ -50,12 +51,21 @@ import { chatHref } from "../links/logic";
 import { useOpenQueue } from "../queue/QueueSheet";
 import { AgentFace, Face, OpensAgent } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
-import { useColors, useDirectory, useMeId, useNow, useOrgId, usePullRefresh, useWhen } from "../shared/hooks";
+import {
+  useColors,
+  useDirectory,
+  useErrorToast,
+  useMeId,
+  useNow,
+  useOrgId,
+  usePullRefresh,
+  useWhen,
+} from "../shared/hooks";
 import { PaperScreen } from "../shared/PaperScreen";
 import { useWaitingApprovals } from "../shared/queries";
 import { SheetHostProvider } from "../shared/SheetHost";
 import { useStopper, useTasksToday } from "./hooks";
-import { heldRow, requestWords, rowState, taskHref, taskNowWords, taskSection, taskStepLines } from "./logic";
+import { endedOf, heldRow, requestWords, rowState, taskHref, taskNowWords, taskSection, taskStepLines } from "./logic";
 import { StateLine, useAgentColor } from "./parts";
 
 const ANDROID = Platform.OS === "android";
@@ -81,7 +91,7 @@ function Task({ runId }: { runId: string }) {
   const { t } = useTranslation();
   const tasks = useTasksToday();
   const task = tasks.data?.tasks.find((x) => x.runId === runId) ?? null;
-  const ended = task ? null : (tasks.data?.ended.find((x) => x.runId === runId) ?? null);
+  const ended = task ? null : (endedOf(tasks.data).find((x) => x.runId === runId) ?? null);
   if (!task && !ended)
     return (
       <PaperScreen title="">
@@ -111,7 +121,7 @@ function Live({ task }: { task: ManagedTask }) {
   const { t, i18n } = useTranslation();
   const meId = useMeId();
   const now = useNow(1000);
-  const { stopping, stop } = useStopper();
+  const { stopping, stopTask } = useStopper();
   const approvals = useWaitingApprovals();
   const state = rowState(task, stopping);
   const title = taskTitle(t, task);
@@ -119,7 +129,7 @@ function Live({ task }: { task: ManagedTask }) {
   const dir = useDirectory();
   const nameOf = (id: string) => dir.anyAgent(id)?.name;
   const name = nameOf(task.agentId) ?? t("channel.unknownAgent");
-  const ask = () => stop([task.runId], name, task.helpers);
+  const ask = () => stopTask(task, name);
   const working = state === "working";
   // It waits on you: what for, in its line's words, and the request itself when you may decide it.
   const waitsOnYou = state !== "stopping" && taskSection(task) === "you";
@@ -161,13 +171,25 @@ function Live({ task }: { task: ManagedTask }) {
   );
 }
 
-/** A task that ended today: how (done, stopped and by whom, couldn't), and how long it took. */
+/**
+ * A task that ended: how (done, stopped and by whom, couldn't), and how long it took. One that a lack of credit stopped
+ * goes on from here. What goes on is another run, so the screen gives way to the list that has it.
+ */
 function Ended({ task }: { task: EndedTask }) {
   const { t } = useTranslation();
   const meId = useMeId();
   const dir = useDirectory();
   const state = endedState(task);
   const title = taskTitle(t, task);
+  const goOn = useContinueTasks(useOrgId());
+  const failed = useErrorToast();
+  const navigation = useNavigation();
+  // Not `mutate`'s own callbacks: once the list is read without this task they never run, and the person would stay on
+  // a page that says it is gone. One who went on to another screen isn't taken back from there.
+  const goesOn = () =>
+    void goOn.mutateAsync([task.runId]).then(() => {
+      if (navigation.isFocused()) router.back();
+    }, failed);
   const took = Date.parse(task.finishedAt) - Date.parse(task.startedAt ?? task.finishedAt);
   return (
     <Page
@@ -197,7 +219,13 @@ function Ended({ task }: { task: EndedTask }) {
       working={false}
       now={null}
       plan={null}
-      ask={null}
+      ask={
+        task.canContinue ? (
+          <View style={styles.apart}>
+            <Button variant="primary" wide label={t("common.continue")} loading={goOn.isPending} onPress={goesOn} />
+          </View>
+        ) : null
+      }
       request={requestWords(t, task, meId, (id) => dir.anyAgent(id)?.name)}
       steps={{ calls: 0, live: false, waiting: false }}
       stop={null}

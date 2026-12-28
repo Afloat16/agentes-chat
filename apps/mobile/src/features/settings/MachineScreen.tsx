@@ -239,6 +239,8 @@ function MachinePage({ machineId }: { machineId: string }) {
   const pausedNow = isPaused(m);
   // Pause from here: whoever connected it and admins, while it's online; never the workspace's own computer.
   const pausable = m.canManage && m.online && !managed;
+  // The server gives the details of a connected computer to who manages it alone.
+  const detailed = m.canManage || managed;
 
   // What we do to it (ADR 0257): away, said instead of offline; its line and details under the computer's row.
   const told = maintenanceOf(m);
@@ -317,8 +319,7 @@ function MachinePage({ machineId }: { machineId: string }) {
           label={state.label}
           labelTone={state.tone}
           {...(what ? { sub: what } : {})}
-          chevron
-          onPress={() => open("/settings/computers/details")}
+          {...(detailed ? { chevron: true, onPress: () => open("/settings/computers/details") } : {})}
         />
       </GroupedList>
       {notes.length > 0 ? <GroupedFooter>{notes.join(" ")}</GroupedFooter> : null}

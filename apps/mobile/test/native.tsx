@@ -126,6 +126,8 @@ export const phone = {
   noMenus: false,
   /** What the system's files picker hands over: none, the person closed it. */
   picks: [] as { uri: string; name: string; size?: number }[],
+  /** What the app asked of the picker of files, each time. */
+  pickerAsked: [] as unknown[],
   /** The rows a list was told to go to by itself (`scrollToIndex`), in order. */
   rows: [] as number[],
   /** The window's width: a phone's held upright; a large screen's shows two panes. */
@@ -287,6 +289,7 @@ export function resetPhone() {
     noSheets: false,
     noMenus: false,
     picks: [],
+    pickerAsked: [],
     rows: [],
     width: 390,
     height: 844,
@@ -745,6 +748,8 @@ function PlainInput({ ref, value, defaultValue, onChangeText, onSubmitEditing, e
     autoFocus: p.autoFocus,
     disabled: !editable,
     onChange: (e: Any) => onChangeText?.(e.target.value),
+    onSelect: ({ currentTarget: { selectionStart: start, selectionEnd: end } }: Any) =>
+      p.onSelectionChange?.({ nativeEvent: { selection: { start, end } } }),
     onFocus: (e: Any) => {
       lastField = e.currentTarget;
       p.onFocus?.(press());
@@ -1233,7 +1238,7 @@ export const navigation = only("navigation", {
   goBack: router.back,
   getParent: () => undefined,
   getState: () => ({ routes: [{ key: "under", name: "under" }], index: 0 }),
-  isFocused: () => true,
+  isFocused: () => now.focused,
   canGoBack: () => true,
 });
 standIn("expo-router", () => ({
@@ -1864,9 +1869,17 @@ standIn("react-native-screens/experimental", () => ({ ScrollToTopGuard: View }))
 
 // ---------------------------------------------------------------- the phone's own services
 
+/** The system's "Save to", which refuses what isn't in the cache's `files`, as `modules/file-export` does. */
+const FILE_EXPORT = {
+  save: async (uri: string) => {
+    if (!uri.startsWith("cache/files/")) throw new Error("ERR_EXPORT_SOURCE");
+    phone.shared.push(uri);
+    return true;
+  },
+};
+const NATIVE: Record<string, unknown> = { FingerMenu: FINGER_MENU, EdgeGrip: {}, FileExport: FILE_EXPORT };
 standIn("expo", () => ({
-  requireOptionalNativeModule: (name: string) =>
-    name === "FingerMenu" ? FINGER_MENU : name === "EdgeGrip" ? {} : null,
+  requireOptionalNativeModule: (name: string) => NATIVE[name] ?? null,
   // What Android's way back leaves alone is told from any other view: nothing of it is seen.
   requireNativeView: (name: string) => (name === "EdgeGrip" ? () => <i data-testid="edge-grip" /> : View),
   useEventListener: noop,
@@ -2167,8 +2180,14 @@ class Directory {
     this.uri = addressOf(parts);
   }
   create = noop;
+  delete = noop;
 }
 class File {
+  /** What comes down holds the address it came from. */
+  static downloadFileAsync = async (from: string, to: File) => {
+    to.write(from);
+    return to;
+  };
   uri: string;
   constructor(...parts: unknown[]) {
     this.uri = addressOf(parts);
@@ -2213,7 +2232,10 @@ standIn("expo-sharing", () => ({
   shareAsync: async (uri: string) => void phone.shared.push(uri),
 }));
 standIn("expo-document-picker", () => ({
-  getDocumentAsync: async () => ({ canceled: phone.picks.length === 0, assets: phone.picks }),
+  getDocumentAsync: async (asked: unknown) => {
+    phone.pickerAsked.push(asked);
+    return { canceled: phone.picks.length === 0, assets: phone.picks };
+  },
 }));
 standIn("expo-media-library", () => ({ usePermissions: () => [null, unasked, unasked] }));
 standIn("expo-camera", () => ({ useCameraPermissions: () => [null, unasked, unasked], CameraView: nothing }));

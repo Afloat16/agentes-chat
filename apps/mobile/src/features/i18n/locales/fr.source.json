@@ -56,6 +56,9 @@
   "sections.where": {
     "value": "Where #{{channel}} sits for you"
   },
+  "sections.whereAgent": {
+    "value": "Where {{name}} sits for you"
+  },
   "sections.whereHelp": {
     "value": "Only your list changes. Each person arranges their own sections."
   },
@@ -1108,6 +1111,9 @@
   "chat.summaryMessage": {
     "value": "Sum up the chat for me: what happened while I was away?"
   },
+  "chat.summedUp": {
+    "value": "{{name}} summed up the chat"
+  },
   "chat.noMission": {
     "value": "This chat has no mission."
   },
@@ -2055,7 +2061,7 @@
     "value": "Paste the package's GitHub link below, or pick its COMPANY.md and the other .md files."
   },
   "newAgent.import.where.agenteschat": {
-    "value": "In the other workspace: Settings › Import and export › Download the file. Then pick the .json here."
+    "value": "In the other workspace: Settings › Import and export › Download the file. In the Files app, a tap unzips it: pick the agentes-chat.json inside."
   },
   "newAgent.import.pick": {
     "value": "Choose files"
@@ -2513,9 +2519,6 @@
       "other": "Your {{plan}} now serves the whole workspace"
     }
   },
-  "activity.kind.plan_near_limit": {
-    "value": "{{plan}} used {{percent}}% of its limit"
-  },
   "activity.kind.plan_model_dropped": {
     "value": {
       "one": "{{model}} left {{plan}}. {{names}} is using {{runs}} for now",
@@ -2948,6 +2951,9 @@
   "me.chatOpenAtHelp": {
     "value": "A “New” line marks where you left off."
   },
+  "me.linksNone": {
+    "value": "Nothing to link to your account here."
+  },
   "me.notificationsOnHint": {
     "value": "They also arrive in the browser and the desktop app, if they're on there."
   },
@@ -3368,11 +3374,23 @@
   "issues.ask": {
     "value": "Ask the team for something"
   },
-  "issues.list.in_progress": {
-    "value": "In progress"
+  "issues.show.team": {
+    "value": "Team"
+  },
+  "issues.show.all": {
+    "value": "All"
+  },
+  "issues.show.mine": {
+    "value": "For me"
+  },
+  "issues.show.done": {
+    "value": "Done"
   },
   "issues.list.in_review": {
     "value": "In review"
+  },
+  "issues.list.in_progress": {
+    "value": "In progress"
   },
   "issues.list.todo": {
     "value": "To do"
@@ -3922,6 +3940,9 @@
   "calendar.deleteAsk": {
     "value": "Delete this event?"
   },
+  "calendar.cancelReminderAsk": {
+    "value": "Cancel this reminder?"
+  },
   "calendar.starts": {
     "value": "Starts"
   },
@@ -4046,9 +4067,6 @@
   },
   "taskManager.request": {
     "value": "Request"
-  },
-  "taskManager.stopTitle": {
-    "value": "Stop “{{title}}”?"
   },
   "homeNow.working": {
     "value": {
@@ -6383,15 +6401,6 @@
   "vault.tab.connections": {
     "value": "Connections"
   },
-  "vault.kind.login": {
-    "value": "Login"
-  },
-  "vault.kind.key": {
-    "value": "Key"
-  },
-  "vault.kind.contact": {
-    "value": "Contact"
-  },
   "vault.kinds.all": {
     "value": "All"
   },
@@ -8677,17 +8686,5 @@
   },
   "phoneCall.voiceWords.bold": {
     "value": "Bold"
-  },
-  "issues.show.team": {
-    "value": "Team"
-  },
-  "issues.show.all": {
-    "value": "All"
-  },
-  "issues.show.mine": {
-    "value": "For me"
-  },
-  "issues.show.done": {
-    "value": "Done"
   }
 }

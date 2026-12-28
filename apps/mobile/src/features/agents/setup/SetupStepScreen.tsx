@@ -5,6 +5,7 @@ import {
   useAgentBrain,
   useAgentDetail,
   useApi,
+  useApprovalRules,
   useCatalog,
   useConfirmSetup,
   useConnections,
@@ -345,6 +346,7 @@ function AppsStep({ agent }: { agent: Agent }) {
   const { t } = useTranslation();
   const { orgId, org } = useOrg();
   const access = useAgentAccess(orgId, agent.id);
+  const rules = useApprovalRules(orgId, agent.id).data ?? null;
   const items = useConnectedById();
   const setLevels = useSetLevels();
   const { busy, run } = useStepSave(agent, "apps");
@@ -397,7 +399,7 @@ function AppsStep({ agent }: { agent: Agent }) {
             const name = resourceName(t, r, items);
             const item = r.connectionId ? items.get(r.connectionId) : undefined;
             const l = level(r);
-            const asks = asksAt(r, l, agent.approvalsLevel).length > 0;
+            const asks = asksAt(r, l, agent.approvalsLevel, rules).length > 0;
             return (
               <GroupedRow
                 key={r.id}

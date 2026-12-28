@@ -1,6 +1,13 @@
-import { useMoveConnectionToTeam, useRenameConnection } from "@agenteschat/client";
+import { useConnections, useMoveConnectionToTeam, useRenameConnection } from "@agenteschat/client";
 import { connectRoutineOf } from "@agenteschat/client/lib/connect-routines";
-import { accountUnchecked, connectionActs, itemName, reconnectAddsText } from "@agenteschat/client/lib/connected";
+import {
+  accountUnchecked,
+  connectionActs,
+  connectionReplaced,
+  itemName,
+  reconnectAddsText,
+  replacesText,
+} from "@agenteschat/client/lib/connected";
 import { knownErrorText } from "@agenteschat/client/lib/errors";
 import { appAccountsText } from "@agenteschat/client/lib/github-app";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -78,6 +85,7 @@ function Connection({ id }: { id: string }) {
   const toast = useToast();
   const sheet = useSheet();
   const connect = useConnectNow();
+  const connections = useConnections(orgId);
   const { item, loading, failed: notLoaded, retry, error } = useConnectionItem(id);
   const { using, total } = useConnectionUsers(item);
   // The team's: who manages connectors changes it. One's own: its person, who may also hand it to the team.
@@ -103,6 +111,14 @@ function Connection({ id }: { id: string }) {
         : null;
   // The request headers a server by address is also sent, by name: their values are never shown.
   const sent = item?.server?.headerNames ?? [];
+  // What a new sign-in takes the place of; an account the server can't name says so under its rows instead.
+  const replaces =
+    !mayReconnect || !item || (item.custom && accountUnchecked([item.server]))
+      ? null
+      : replacesText(
+          t,
+          (item.server ?? connectionReplaced(connections.data, item.def?.id, item.ownerUserId))?.accountLabel,
+        );
   const reconnect = () => void (item && connect.run({ def: item.def, item, mode: "reconnect" }));
   const toTeam = () =>
     confirmAction({
@@ -130,6 +146,7 @@ function Connection({ id }: { id: string }) {
                 icon: "replay" as const,
                 sf: "arrow.clockwise" as const,
                 label: t("connectors.detail.reconnect"),
+                ...(replaces ? { sub: replaces } : {}),
                 onPress: reconnect,
               },
             ]
@@ -226,6 +243,11 @@ function Connection({ id }: { id: string }) {
                 onPress={reconnect}
               />
             </View>
+          ) : null}
+          {need && replaces ? (
+            <Text variant="footnote" tone="muted" style={styles.center}>
+              {replaces}
+            </Text>
           ) : null}
         </>
       }

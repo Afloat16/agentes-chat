@@ -17,6 +17,7 @@ import { useOrg } from "@/providers/org";
 import { Button, confirmAction, type HeaderMenuItem, Locked, SheetFoot, SheetTitle, Text, TOUCH, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { useShareWork } from "../chat/WorkLine";
+import { askToStopRun } from "../routines/hooks";
 import { type ActionChoice, chooseAction } from "../settings/parts";
 import { useDirectory, useErrorToast, useMeId, useOrgId } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
@@ -355,12 +356,16 @@ export function useIssueMenu(
     });
   if (w?.state === "running" && w.runId) {
     const runId = w.runId;
+    const end = () => stop.mutate(runId, { onError: failed });
     items.push({
       label: t("issues.work.stop"),
       icon: "pause",
       sf: "stop.circle",
       section: "end",
-      onPress: () => stop.mutate(runId, { onError: failed }),
+      onPress: () =>
+        w.background
+          ? askToStopRun(t, { title: null, agent: dir.nameOf({ type: "agent", id: w.agentId }) }, end)
+          : end(),
     });
   }
   if (isOpen(i))
