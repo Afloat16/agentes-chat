@@ -32270,6 +32270,9 @@
   "coding.t3Access": {
     "value": "Connect the app for your team and approve supervised access in T3 Code. Check which agents can use the connection and which tools they can use."
   },
+  "coding.t3AboveAccess": {
+    "value": "T3 Code refused this. The session has more access there than agentes.chat does. Set it back to Supervised or reply in T3 Code."
+  },
   "coding.askExample": {
     "value": "Use {{app}} to fix the cart total and test the change."
   },

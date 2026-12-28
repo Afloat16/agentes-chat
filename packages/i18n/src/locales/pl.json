@@ -14268,6 +14268,7 @@
     "storeCanFollow": "Śledzić postępy i wysyłać instrukcje",
     "t3Setup": "W T3 Code otwórz Settings → Sharing & access i skopiuj adres URL serwera MCP. Jeśli komputer jest w sieci prywatnej, włącz T3 Connect.",
     "t3Access": "Połącz aplikację dla zespołu i zezwól na nadzorowany dostęp w T3 Code. Sprawdź, którzy agenci mogą korzystać z połączenia i jakie narzędzia są dozwolone.",
+    "t3AboveAccess": "T3 Code odrzucił to działanie. Sesja ma tam szerszy dostęp niż agentes.chat. Przywróć tryb Supervised albo odpowiedz w T3 Code.",
     "askExample": "Użyj {{app}}, aby poprawić sumę w koszyku i przetestować zmianę.",
     "askHint": "Przykładowa prośba na czacie",
     "agentReply": "Rozmawiasz z {{agent}}. {{agent}} przekazuje Twoje prośby do {{app}} i udostępnia pytania oraz wyniki w tym wątku.",
