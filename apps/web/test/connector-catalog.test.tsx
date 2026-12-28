@@ -410,7 +410,8 @@ describe("coding apps in the store", () => {
     expect(state.calls.filter((c) => c.method === "customConnectors.connect")).toHaveLength(1);
   });
 
-  test("a T3 Code connection's Full access saves only from its own button", async () => {
+  /** A T3 Code connection's page, the modes saved from it, and what opens its default thread permission. */
+  const t3Mode = async () => {
     const state = seedState({ connections: [] });
     const api = createFakeApi(state);
     await api.customConnectors.connect(ORG_ID, { serverUrl: "https://oauth.t3.example.com/mcp", returnTo: "/" });
@@ -437,6 +438,11 @@ describe("coding apps in the store", () => {
       await settle(2);
       return within(screen().getByRole("dialog", { name: "Permissão padrão das threads" }));
     };
+    return { api, row, saved, choices };
+  };
+
+  test("a T3 Code connection's Full access saves only from its own button", async () => {
+    const { row, saved, choices } = await t3Mode();
     const first = await choices();
     expect(first.getAllByRole("radio")).toHaveLength(4);
     await click(first.getByRole("radio", { name: /Automático/ }));
@@ -452,6 +458,37 @@ describe("coding apps in the store", () => {
     await click(again.getByRole("button", { name: "Dar acesso total" }));
     await settle(4);
     expect(saved()).toEqual(["auto", "full"]);
+  });
+
+  test("another mode takes Full access's confirmation back, also while it saves", async () => {
+    const { api, saved, choices } = await t3Mode();
+    const save = api.customConnectors.setCodingMode;
+    let land = () => {};
+    const landing = new Promise<void>((done) => {
+      land = done;
+    });
+    api.customConnectors.setCodingMode = async (...args) => {
+      const server = await save(...args);
+      await landing;
+      return server;
+    };
+    const dialog = await choices();
+    const marked = () =>
+      dialog
+        .getAllByRole("radio")
+        .filter((radio) => radio.getAttribute("aria-checked") === "true")
+        .map((radio) => radio.textContent);
+    await click(dialog.getByRole("radio", { name: /Acesso total/ }));
+    expect(marked()).toEqual([expect.stringContaining("Acesso total")]);
+    await click(dialog.getByRole("radio", { name: /Automático/ }));
+    await settle(2);
+    expect(saved()).toEqual(["auto"]);
+    expect(marked()).toEqual([expect.stringContaining("Automático")]);
+    expect(dialog.queryByRole("alert")).toBeNull();
+    expect(dialog.queryByRole("button", { name: "Dar acesso total" })).toBeNull();
+    land();
+    await settle(4);
+    expect(screen().queryByRole("dialog", { name: "Permissão padrão das threads" })).toBeNull();
   });
 
   test("the Orca computer is listed by name in Apps and can be managed from the store", async () => {

@@ -33,6 +33,10 @@ export function CodingModeRow({ server, name, editable }: { server: CustomServer
         },
       },
     );
+  const choose = (mode: CodingMode) => {
+    pick(mode === "full" ? mode : null);
+    if (mode !== "full") save(mode);
+  };
   const close = (next: boolean) => {
     if (next) return;
     pick(null);
@@ -59,7 +63,7 @@ export function CodingModeRow({ server, name, editable }: { server: CustomServer
             aria-label={t("coding.mode.title")}
             value={picked ?? saved}
             disabled={set.isPending}
-            onValueChange={(mode) => (mode === "full" ? pick(mode) : save(mode))}
+            onValueChange={choose}
             options={CODING_MODES.map((mode) => ({
               value: mode,
               title: t(`coding.mode.${mode}.title`),
