@@ -148,6 +148,18 @@ describe("the wiki's list", () => {
     expect(words()).not.toContain("This folder has no pages any more.");
   });
 
+  test("deleting a folder counts every page in it, whatever its search shows", async () => {
+    await show(<WikiScreen folder="Processos" />);
+    await press("Search");
+    for (const found of ["Deploy", "zzz"]) {
+      await type("Search", found);
+      await press("More options");
+      await press("Delete the folder Processos");
+      expect(words()).toContain("Move 2 pages to trash");
+      await press("Cancel");
+    }
+  });
+
   test("the right hand is asked where the answer is: in the wiki, or in the folder one is in", async () => {
     const sent = async (folder: string) => {
       const { state } = await show(<WikiScreen folder={folder} />, { state: withRightHand(seedState()) });

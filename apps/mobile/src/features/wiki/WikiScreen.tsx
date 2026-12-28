@@ -91,11 +91,10 @@ function Pages({ folder }: { folder: string }) {
   );
   const held = (groups ?? []).reduce((n, g) => n + g.items.length, 0);
   const { rows, more } = useGrowingList(q, FIRST);
+  // Every page of the folder, whatever the search shows: what deleting it takes.
+  const ofFolder = useMemo(() => (pages ?? []).filter((p) => inFolder(p, folder)), [pages, folder]);
   // All that is here or was found, whatever a folder shows of it: what "Select all" picks.
-  const here = useMemo(
-    () => (q ? (groups ?? []).flatMap((g) => g.items) : (pages ?? []).filter((p) => inFolder(p, folder))),
-    [q, groups, pages, folder],
-  );
+  const here = useMemo(() => (q ? (groups ?? []).flatMap((g) => g.items) : ofFolder), [q, groups, ofFolder]);
   const chosen = picks ? (pages ?? []).filter((p) => picks.has(p.id)) : [];
   const stop = () => setPicks(null);
 
@@ -169,7 +168,7 @@ function Pages({ folder }: { folder: string }) {
           } satisfies HeaderMenuItem,
         ]
       : []),
-    ...(folder && writes && here.length > 0
+    ...(folder && writes && ofFolder.length > 0
       ? [
           {
             icon: "trash",
@@ -181,8 +180,8 @@ function Pages({ folder }: { folder: string }) {
             onPress: () =>
               bulkDelete.ask(
                 { folder },
-                here.length,
-                t("wiki.bulk.deleteFolderTitle", { folder: pathSaid(folder), count: here.length }),
+                ofFolder.length,
+                t("wiki.bulk.deleteFolderTitle", { folder: pathSaid(folder), count: ofFolder.length }),
                 () => {
                   out.current = true;
                   goBack();
