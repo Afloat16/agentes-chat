@@ -215,217 +215,112 @@
     }
   },
   "android": {
-    "version": "0.1.42",
+    "version": "0.1.43",
     "notes": {
       "en-US": [
-        "A new look. Edit documents, spreadsheets and the wiki right on the page.",
+        "Create a task, an event or a routine by writing a single line. The app picks up the day and the time.",
         "",
         "Calls",
-        "- A call goes on when you leave the app for a few minutes.",
-        "- When your phone is locked, a call now fills the screen, with Answer and Decline.",
-        "- A call rings to the end.",
-        "",
-        "Messages and notifications",
-        "- With one workspace open, the others' notifications arrive too.",
-        "- Edit, delete or forward a message.",
-        "- The app opens on what it showed last, even offline.",
-        "- Report a message or block a person."
+        "- Tapping the word under a call button now works too, such as Answer or Decline.",
+        "- Tapping a call's notification opens the call right away, with no empty screen first."
       ],
       "de-DE": [
-        "Neues Design. Dokumente, Tabellen und Wiki direkt auf der Seite bearbeiten.",
+        "Erstelle eine Aufgabe, einen Termin oder eine Routine mit einer einzigen Zeile. Die App erkennt Tag und Uhrzeit.",
         "",
         "Anrufe",
-        "- Anrufe laufen weiter, wenn du die App kurz verlässt.",
-        "- Bei gesperrtem Handy füllt ein Anruf jetzt den Bildschirm, mit Annehmen und Ablehnen.",
-        "- Es klingelt bis zum Ende.",
-        "",
-        "Nachrichten und Mitteilungen",
-        "- Mitteilungen anderer Workspaces kommen auch an.",
-        "- Nachrichten bearbeiten, löschen oder weiterleiten.",
-        "- Die App öffnet sich, wo du zuletzt warst, auch offline.",
-        "- Melde eine Nachricht oder blockiere eine Person."
+        "- Auch ein Tipp auf das Wort unter einer Anruftaste wirkt jetzt, etwa Annehmen oder Ablehnen.",
+        "- Ein Tipp auf die Anrufmitteilung öffnet den Anruf sofort, ohne leeren Bildschirm davor."
       ],
       "es-419": [
-        "Nuevo diseño. Edita documentos, hojas de cálculo y la wiki en la misma página.",
+        "Crea una tarea, un evento o una rutina escribiendo una sola línea. La app reconoce el día y la hora.",
         "",
         "Llamadas",
-        "- La llamada sigue cuando sales de la app unos minutos.",
-        "- Con el teléfono bloqueado, la llamada ahora llena la pantalla, con Contestar y Rechazar.",
-        "- El tono suena hasta el final.",
-        "",
-        "Mensajes y notificaciones",
-        "- También llegan los avisos de tus otros espacios de trabajo.",
-        "- Edita, elimina o reenvía un mensaje.",
-        "- La app se abre donde la dejaste, también sin conexión.",
-        "- Denuncia un mensaje o bloquea a una persona."
+        "- Ahora también puedes tocar la palabra debajo de un botón de la llamada, como Contestar o Rechazar.",
+        "- Al tocar la notificación de una llamada, esta se abre al momento, sin una pantalla vacía antes."
       ],
       "es-ES": [
-        "Nuevo diseño. Edita documentos, hojas de cálculo y la wiki en la misma página.",
+        "Crea una tarea, un evento o una rutina escribiendo una sola línea. La app reconoce el día y la hora.",
         "",
         "Llamadas",
-        "- La llamada sigue cuando sales de la app unos minutos.",
-        "- Con el teléfono bloqueado, la llamada ahora llena la pantalla, con Contestar y Rechazar.",
-        "- El tono suena hasta el final.",
-        "",
-        "Mensajes y notificaciones",
-        "- También llegan los avisos de tus otros espacios de trabajo.",
-        "- Edita, elimina o reenvía un mensaje.",
-        "- La app se abre donde la dejaste, también sin conexión.",
-        "- Denuncia un mensaje o bloquea a una persona."
+        "- Ahora también puedes tocar la palabra debajo de un botón de la llamada, como Contestar o Rechazar.",
+        "- Al tocar la notificación de una llamada, esta se abre al momento, sin una pantalla vacía antes."
       ],
       "fr-FR": [
-        "Nouveau design. Modifiez documents, feuilles de calcul et wiki sur la page.",
+        "Créez une tâche, un événement ou une routine en écrivant une seule ligne. L'app reconnaît le jour et l'heure.",
         "",
         "Appels",
-        "- L'appel continue si vous quittez l'app quelques minutes.",
-        "- Téléphone verrouillé : l'appel remplit maintenant l'écran, avec Répondre et Refuser.",
-        "- La sonnerie va jusqu'au bout.",
-        "",
-        "Messages et notifications",
-        "- Les notifications de vos autres espaces arrivent aussi.",
-        "- Modifiez, supprimez ou transférez un message.",
-        "- L'app s'ouvre là où vous étiez, même hors ligne.",
-        "- Signalez un message ou bloquez une personne."
+        "- Toucher le mot sous un bouton d'appel fonctionne aussi, comme Répondre ou Refuser.",
+        "- Toucher la notification d'un appel l'ouvre tout de suite, sans écran vide avant."
       ],
       "id": [
-        "Tampilan baru. Edit dokumen, spreadsheet, dan wiki langsung di halamannya.",
+        "Buat tugas, acara, atau rutinitas cukup dengan menulis satu baris. Aplikasi mengenali hari dan jamnya.",
         "",
         "Panggilan",
-        "- Panggilan tetap berjalan saat kamu keluar dari aplikasi beberapa menit.",
-        "- Saat ponsel terkunci, panggilan kini memenuhi layar, dengan Jawab dan Tolak.",
-        "- Panggilan berdering sampai selesai.",
-        "",
-        "Pesan dan notifikasi",
-        "- Notifikasi dari ruang kerja lain juga masuk.",
-        "- Edit, hapus, atau teruskan pesan.",
-        "- Aplikasi terbuka di tampilan terakhir, juga saat offline.",
-        "- Laporkan pesan atau blokir seseorang."
+        "- Mengetuk kata di bawah tombol panggilan kini juga berfungsi, seperti Jawab atau Tolak.",
+        "- Mengetuk notifikasi panggilan langsung membuka panggilan, tanpa layar kosong dulu."
       ],
       "it-IT": [
-        "Nuovo look. Modifica documenti, fogli di calcolo e wiki sulla pagina stessa.",
+        "Crea un'attività, un evento o una routine scrivendo una sola riga. L'app riconosce il giorno e l'ora.",
         "",
         "Chiamate",
-        "- La chiamata continua se esci dall'app per qualche minuto.",
-        "- A telefono bloccato, la chiamata ora riempie lo schermo, con Rispondi e Rifiuta.",
-        "- La suoneria arriva fino alla fine.",
-        "",
-        "Messaggi e notifiche",
-        "- Arrivano anche le notifiche degli altri spazi di lavoro.",
-        "- Modifica, elimina o inoltra un messaggio.",
-        "- L'app si apre dove l'avevi lasciata, anche offline.",
-        "- Segnala un messaggio o blocca una persona."
+        "- Ora funziona anche toccare la parola sotto un pulsante della chiamata, come Rispondi o Rifiuta.",
+        "- Toccando la notifica di una chiamata, questa si apre subito, senza schermata vuota prima."
       ],
       "ja-JP": [
-        "デザインを一新。ドキュメント、スプレッドシート、Wikiをページ上で直接編集できます。",
+        "1行書くだけで、タスク、予定、ルーティンを作成できます。日付と時刻はアプリが読み取ります。",
         "",
         "通話",
-        "- アプリを数分離れても通話が続きます。",
-        "- 画面ロック中の着信が全画面で表示され、「応答」と「拒否」を選べるようになりました。",
-        "- 着信音が最後まで鳴ります。",
-        "",
-        "メッセージと通知",
-        "- 開いていないワークスペースの通知も届きます。",
-        "- メッセージを編集、削除、転送できます。",
-        "- オフラインでも、最後に見ていた画面から開きます。",
-        "- メッセージの報告や、人のブロックができます。"
+        "- 「応答」や「拒否」など、通話ボタンの下の文字をタップしても操作できるようになりました。",
+        "- 着信の通知をタップすると、空の画面を挟まずにすぐ通話画面が開きます。"
       ],
       "ko-KR": [
-        "새로운 디자인. 문서, 스프레드시트, Wiki를 페이지에서 바로 편집하세요.",
+        "한 줄만 쓰면 작업, 일정, 루틴을 만들 수 있어요. 날짜와 시간은 앱이 알아서 읽어요.",
         "",
         "통화",
-        "- 앱을 몇 분 동안 벗어나도 통화가 이어져요.",
-        "- 휴대폰이 잠겨 있을 때 전화가 오면 이제 전체 화면에 받기와 거절이 표시돼요.",
-        "- 벨소리가 끝까지 울려요.",
-        "",
-        "메시지와 알림",
-        "- 열려 있지 않은 워크스페이스의 알림도 와요.",
-        "- 메시지를 편집, 삭제, 전달하세요.",
-        "- 오프라인에서도 마지막으로 보던 화면으로 열려요.",
-        "- 메시지를 신고하거나 사람을 차단하세요."
+        "- 이제 받기, 거절 등 통화 버튼 아래의 글자를 눌러도 작동해요.",
+        "- 통화 알림을 누르면 빈 화면 없이 바로 통화 화면이 열려요."
       ],
       "nl-NL": [
-        "Nieuw uiterlijk. Bewerk documenten, spreadsheets en de wiki direct op de pagina.",
+        "Maak een taak, afspraak of routine door één regel te schrijven. De app herkent de dag en de tijd.",
         "",
         "Gesprekken",
-        "- Een gesprek loopt door als je de app een paar minuten verlaat.",
-        "- Is je telefoon vergrendeld, dan vult een oproep het hele scherm, met Opnemen en Weigeren.",
-        "- De beltoon klinkt tot het einde.",
-        "",
-        "Berichten en meldingen",
-        "- Meldingen van je andere werkruimtes komen ook binnen.",
-        "- Een bericht bewerken, verwijderen of doorsturen.",
-        "- De app opent waar je was, ook offline.",
-        "- Meld een bericht of blokkeer een persoon."
+        "- Tikken op het woord onder een gespreksknop werkt nu ook, zoals Opnemen of Weigeren.",
+        "- Tik op de melding van een oproep en die opent meteen, zonder eerst een leeg scherm."
       ],
       "pl-PL": [
-        "Nowy wygląd. Edytuj dokumenty, arkusze i wiki wprost na stronie.",
+        "Utwórz zadanie, wydarzenie lub rutynę, pisząc jedną linijkę. Aplikacja rozpozna dzień i godzinę.",
         "",
         "Rozmowy",
-        "- Rozmowa trwa, gdy wyjdziesz z aplikacji na kilka minut.",
-        "- Gdy telefon jest zablokowany, połączenie zajmuje teraz cały ekran, z Odbierz i Odrzuć.",
-        "- Dzwonek słychać do końca.",
-        "",
-        "Wiadomości i powiadomienia",
-        "- Przychodzą też powiadomienia z innych przestrzeni.",
-        "- Edytuj, usuń lub przekaż wiadomość.",
-        "- Aplikacja otwiera się tam, gdzie była, także offline.",
-        "- Zgłoś wiadomość lub zablokuj osobę."
+        "- Działa też dotknięcie słowa pod przyciskiem połączenia, np. Odbierz lub Odrzuć.",
+        "- Dotknięcie powiadomienia o połączeniu od razu je otwiera, bez pustego ekranu."
       ],
       "pt-BR": [
-        "Visual novo. Edite documentos, planilhas e a wiki direto na página.",
+        "Crie uma tarefa, um evento ou uma rotina escrevendo uma linha só. O app entende o dia e a hora.",
         "",
         "Chamadas",
-        "- A chamada continua se você sai do app por uns minutos.",
-        "- Com o celular bloqueado, a chamada agora ocupa a tela toda, com Atender e Recusar.",
-        "- O toque da chamada vai até o fim.",
-        "",
-        "Mensagens e avisos",
-        "- Com um workspace aberto, chegam também os avisos dos outros.",
-        "- Edite, apague ou encaminhe uma mensagem.",
-        "- O app abre no que mostrou por último, mesmo sem internet.",
-        "- Denuncie uma mensagem ou bloqueie uma pessoa."
+        "- Tocar na palavra embaixo de um botão da chamada agora também funciona, como Atender ou Recusar.",
+        "- Tocar na notificação de uma chamada abre a chamada na hora, sem uma tela vazia antes."
       ],
       "ru-RU": [
-        "Новый дизайн. Правьте документы, таблицы и Wiki на странице.",
+        "Создавайте задачу, событие или регулярную задачу одной строкой. Приложение само распознает день и время.",
         "",
         "Звонки",
-        "- Звонок не прерывается, если выйти из приложения на пару минут.",
-        "- Когда телефон заблокирован, звонок теперь на весь экран, с кнопками «Ответить» и «Отклонить».",
-        "- Звонок звучит до конца.",
-        "",
-        "Сообщения и уведомления",
-        "- Приходят уведомления и из других рабочих пространств.",
-        "- Изменяйте, удаляйте и пересылайте сообщения.",
-        "- Приложение открывается там, где вы были, даже без сети.",
-        "- Пожалуйтесь на сообщение или заблокируйте человека."
+        "- Теперь можно нажимать и на слово под кнопкой звонка, например «Ответить» или «Отклонить».",
+        "- Нажатие на уведомление о звонке сразу открывает звонок, без пустого экрана."
       ],
       "tr-TR": [
-        "Yeni görünüm. Belgeleri, e-tabloları ve wiki'yi doğrudan sayfada düzenleyin.",
+        "Tek bir satır yazarak görev, etkinlik veya rutin oluşturun. Uygulama günü ve saati anlar.",
         "",
         "Aramalar",
-        "- Uygulamadan birkaç dakika çıksanız da arama sürer.",
-        "- Telefonunuz kilitliyken arama artık tüm ekranı kaplar, Yanıtla ve Reddet ile.",
-        "- Zil sonuna kadar çalar.",
-        "",
-        "Mesajlar ve bildirimler",
-        "- Diğer çalışma alanlarının bildirimleri de gelir.",
-        "- Bir mesajı düzenleyin, silin veya iletin.",
-        "- Uygulama, çevrimdışıyken bile kaldığınız yerden açılır.",
-        "- Bir mesajı şikayet edin veya bir kişiyi engelleyin."
+        "- Arama düğmesinin altındaki sözcüğe dokunmak da artık çalışıyor, örneğin Yanıtla veya Reddet.",
+        "- Arama bildirimine dokununca arama hemen açılır, önce boş ekran görünmez."
       ],
       "zh-CN": [
-        "全新外观。文档、电子表格和 Wiki 可直接在页面上编辑。",
+        "只需写一行字，就能创建任务、日程或例行工作。应用会识别日期和时间。",
         "",
         "通话",
-        "- 离开应用几分钟，通话也不会中断。",
-        "- 手机锁屏时，来电现在会全屏显示，可选择“接听”或“拒绝”。",
-        "- 铃声会完整响到最后。",
-        "",
-        "消息和通知",
-        "- 其他工作区的通知也会送达。",
-        "- 编辑、删除或转发消息。",
-        "- 打开应用就回到上次的界面，离线时也一样。",
-        "- 举报消息或屏蔽他人。"
+        "- 现在点按通话按钮下方的文字也有效，例如“接听”或“拒绝”。",
+        "- 点按来电通知会立即打开通话，不再先出现空白屏幕。"
       ]
     }
   }
