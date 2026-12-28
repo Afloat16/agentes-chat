@@ -651,7 +651,7 @@ export function useChatSend({
     const dir = new Directory(Paths.cache, "drafts", String(Date.now()));
     dir.create({ intermediates: true, idempotent: true });
     const file = new File(dir, t("channel.tooLong.fileName"));
-    file.write(text);
+    file.writeSync(text);
     addPending([{ uri: file.uri, name: file.name, type: "text/plain" }]);
     return quotesAlone(quoteKey, text);
   };
@@ -887,7 +887,7 @@ export function useChatSend({
         const dir = new Directory(Paths.cache, "pasted", String(Date.now()));
         dir.create({ intermediates: true, idempotent: true });
         const file = new File(dir, "image.png");
-        file.write(image.data.slice(image.data.indexOf(",") + 1), { encoding: "base64" });
+        file.writeSync(image.data.slice(image.data.indexOf(",") + 1), { encoding: "base64" });
         addPending([
           {
             uri: file.uri,

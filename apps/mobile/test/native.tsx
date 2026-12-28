@@ -2182,8 +2182,13 @@ class File {
   get size() {
     return files.get(this.uri)?.length ?? 0;
   }
-  write = (what: string | Uint8Array) =>
+  writeSync = (what: string | Uint8Array) =>
     void files.set(this.uri, typeof what === "string" ? what : String.fromCharCode(...what));
+  /** As on the phone: only queued. What must be there at once uses `writeSync`. */
+  write = async (what: string | Uint8Array) => {
+    await null;
+    this.writeSync(what);
+  };
   textSync = () => files.get(this.uri) ?? "";
   base64 = async () => btoa(this.textSync());
   bytes = async () => {

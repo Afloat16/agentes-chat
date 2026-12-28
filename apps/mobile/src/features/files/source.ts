@@ -277,7 +277,7 @@ export async function localCopy(
   const source = shareSource(a);
   const file = cacheFile(a, safeFileName(source.name));
   if (source.from === "text") {
-    file.write(source.text);
+    file.writeSync(source.text);
     return { uri: file.uri, source };
   }
   // The original we just uploaded has the right bytes. Avoid asking for a link and downloading
@@ -344,7 +344,7 @@ export function madeFile(name: string, content: string | Uint8Array): string {
   dir.create({ intermediates: true, idempotent: true });
   const file = new File(dir, safeFileName(name));
   if (file.exists) file.delete();
-  file.write(content);
+  file.writeSync(content);
   return file.uri;
 }
 

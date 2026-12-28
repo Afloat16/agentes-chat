@@ -29,7 +29,12 @@ class File {
   async bytes() {
     return this.read();
   }
-  write(text: string) {
+  /** As on the phone: only queued, so what closes the app right after finds nothing written. */
+  async write(text: string) {
+    await null;
+    this.writeSync(text);
+  }
+  writeSync(text: string) {
     if (!folders.has(this.uri.slice(0, this.uri.lastIndexOf("/")))) throw new Error(`no folder for ${this.uri}`);
     disk.set(this.uri, new TextEncoder().encode(text));
   }
