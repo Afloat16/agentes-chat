@@ -103,38 +103,47 @@ began is told by the same task: a seat it asked for is given back, a ring still 
 activities alone: the ring's, and `LockedCallActivity`, a root with the answered call and nothing else. The app's own
 activity never does, so Android keeps the rest behind the lock. React Native isn't told of the locked call's activity,
 so the app behind it stays in the background: it marks nothing read, opens no socket, shows no dialog there, and loses
-none of its open sheets as the call ends. The ring over the lock screen is the open app's ring screen (`RingPage`) drawn
-again in Android's views (`RingScene`), as none of the app's code runs yet: the same sky, face, sizes and icons. What it
-can't work out there the app saves ahead beside the push faces: an agent's drawings, as numbers for the drawer the app's
-faces use, the app's own light or dark, and its words in its language. Why an agent calls shows there only where the
-phone lets notifications show what they say on the lock screen. The answered call keeps that sky, face and name, and the
-app's code draws only what is under them: what happens to the call, or its clock, or that the caller speaks or thinks,
-the workspace and how many are in it, never who. Once the phone is unlocked with that page in front, and the call
-connected, the app's own page of the call takes over. The swipe that unlocks a phone puts that page away first, and
-Android lets no app out of sight open a screen, nor one still in view once its launcher has said the person goes home
-(`stopAppSwitches`, which One UI's does on that swipe and the Home button everywhere). What the system itself opens is
-never refused: so as the page is swiped away on a locked phone, a notification with no sound asks for it full screen
-(`CallRings.comeBack`), and it waits behind the lock for 15 s, in front if the phone is unlocked by then. Left for
-longer, or by Back or the Home button, nothing comes up. Where Android may not open it (no full screen for the app, that
-notification's channel turned down, Do Not Disturb) the page starts itself as well, which some phones allow. Where they
-don't, the way back is the call's ongoing notification, as in any calling app. The open app is told that a call records
-on its connection, which the lock closes: there the call is asked every 10 s. Full screen needs
-`USE_FULL_SCREEN_INTENT`, which Google Play wants declared: `RINGS_FULL_SCREEN` in `app.config.ts` gives it to the
-preview app only.
+none of its open sheets as the call ends. Nor does Reanimated know that window: it mounts what waits as it hears of an
+event, but not while the app's own window is drawn. So an icon tells its size once the drawing is over
+(`patches/react-native-svg@15.16.0.patch`), or it would take views away from under it, which closes the app. The ring
+over the lock screen is the open app's ring screen (`RingPage`) drawn again in Android's views (`RingScene`), as none of
+the app's code runs yet: the same sky, face, sizes and icons. What it can't work out there the app saves ahead beside
+the push faces: an agent's drawings, as numbers for the drawer the app's faces use, the app's own light or dark, and its
+words in its language. Why an agent calls shows there only where the phone lets notifications show what they say on the
+lock screen. The answered call keeps that sky, face and name, and the app's code draws only what is under them: what
+happens to the call, or its clock, or that the caller speaks or thinks, the workspace and how many are in it, never who.
+Once the phone is unlocked with that page in front, and the call connected, the app's own page of the call takes over.
+The swipe that unlocks a phone puts that page away first, and Android lets no app out of sight open a screen, nor one
+still in view once its launcher has said the person goes home (`stopAppSwitches`, which One UI's does on that swipe and
+the Home button everywhere). What the system itself opens is never refused: so as the page is swiped away on a locked
+phone, a notification with no sound asks for it full screen (`CallRings.comeBack`), and it waits behind the lock for 15
+s, in front if the phone is unlocked by then. Left for longer, or by Back or the Home button, nothing comes up. Where
+Android may not open it (no full screen for the app, that notification's channel turned down, Do Not Disturb) the page
+starts itself as well, which some phones allow. Where they don't, the way back is the call's ongoing notification, as in
+any calling app. The open app is told that a call records on its connection, which the lock closes: there the call is
+asked every 10 s. Full screen needs
+`USE_FULL_SCREEN_INTENT`, which Google Play wants declared by each Play account for its own app and then grants at
+install. Every build asks for it, but one made with `RINGS_FULL_SCREEN=0` (`app.config.ts`). From Android 14 the person
+or the phone may withhold it: the ring is then a notification alone and asks for none, as in a build that never asks,
+and the app's page of notifications has a row that opens the phone's switch. A ring that asks and is refused keeps its
+banner for a minute, on the lock screen too, and on Android 17 what comes up as the phone is unlocked (below) waits
+behind it.
 
 Android takes a call's style only with full screen or from a foreground service, and the style matters for the sound:
 from Android 16 a ring without it counts as a notification's, never a ringtone's, and any message that comes while it
-rings ends it. So without full screen, from Android 14, the ring is the notification of `RingService`, a foreground
-service the urgent push lets start, to its end. Android 14 needs it for the unlocking (below): an app that showed a
-screen before is frozen some 10 s after the push without one, and hears of nothing until it is thawed. The app's process is then one Android doesn't end by itself. Killed all
-the same, the ring goes with it: Android neither lets such a notification go to ring on by itself nor starts this kind
-of service again. From Android 12 a ring with no end in its pushes is the service's too, since only the app's process
-can tell when they stop. Android gives no service's notification a time, so the service takes it down, and keeps the
-phone awake until then. Nor does it leave one hidden: on a channel that is off it turns the channel on. So with calls
-turned off the ring isn't the service's, and Android drops it. The service's type is `shortService`, the only one with
-no permission of its own: Google Play exempts it from its policy and asks for no declaration. `phoneCall` would need a
-declaration and `MANAGE_OWN_CALLS`, and is for a call that goes on. The app doesn't play the ringtone itself: from
-Android 17 an app away from the screen is silent, whatever service a push started for it.
+rings ends it. And an app that showed a screen before is frozen some 10 s after the push without such a service: it
+hears of nothing until it is thawed. So from Android 14 the ring is the notification of `RingService`, a foreground
+service the urgent push lets start, to its end, whether the phone gives full screen or not: the page may be left, or
+full screen taken back, and the ring still has to come up as the phone is unlocked (below). The app's process is then
+one Android doesn't end by itself. Killed all the same, the ring goes with it: Android neither lets such a notification
+go to ring on by itself nor starts this kind of service again. From Android 12 a ring with no end in its pushes is the
+service's too, since only the app's process can tell when they stop. Android gives no service's notification a time, so
+the service takes it down, and keeps the phone awake until then. Nor does it leave one hidden: on a channel that is off
+it turns the channel on. So with calls turned off the ring isn't the service's, and Android drops it. The service's type
+is `shortService`, the only one with no permission of its own: Google Play exempts it from its policy and asks for no
+declaration. `phoneCall` would need a declaration and `MANAGE_OWN_CALLS`, and is for a call that goes on. The app
+doesn't play the ringtone itself: from Android 17 an app away from the screen is silent, whatever service a push started
+for it.
 
 Two more of Android's rules would hush a ring. From Android 15, in part, a notification is lowered or muted, to its end,
 when others of its app sounded within a minute, and calls aren't spared, only alarms: so the ring's category is `alarm`,
@@ -144,35 +153,41 @@ its last sound is muted: a ring waits that second out. Up to Android 10 any noti
 
 Two calls at once: from Android 11 a ring posted while another sounds is mute, and Android decides again only as it is
 posted. So once the first is over, what rang after it is posted anew. What rang before it isn't, as that had its sound,
-nor what the person silenced. From Android 11 no app is told of the volume key, nor of the opened shade, which silences
-a notification too. So as a ring ends the app looks: with nothing playing on a phone that isn't on silent or vibrate,
-every ring up for 5 s was silenced, and stays so. It doesn't judge while it has rings to post anew, 1.5 s after it took
-one down: nothing plays then because of the app itself. One is spared: a ring still mute behind the first as the person
-declines that, which is done from the shade. A ring counts as behind another that sounds, or that went up within the
-last 5 s: a sound takes a moment to start. In vibrate mode there is nothing to look at: a second call silenced
-there buzzes again once the first is over. From Android 16 the app looks as another ring comes, too, at the one that
-holds the service alone, since the others may be mute behind one yet to sound: a silenced one gives the service up,
-without which any message would end the new one's sound.
+nor what the person silenced. One that sounds as the service takes it over goes down first, or its own sound would keep
+it mute. From Android 11 no app is told of the volume key, nor of the opened shade, which silences a notification too.
+So as a ring ends the app looks: with nothing playing on a phone that isn't on silent or vibrate, every ring up for 5 s
+was silenced, and stays so. It doesn't judge while it has rings to post anew, 1.5 s after it took one down: nothing
+plays then because of the app itself. One is spared: a ring still mute behind the first as the person declines that,
+which is done from the shade. A ring counts as behind another that sounds, or that went up within the last 5 s: a sound
+takes a moment to start. In vibrate mode there is nothing to look at: a second call silenced there buzzes again once the
+first is over. From Android 16 the app looks as another ring comes, too, at the one that holds the service alone, since
+the others may be mute behind one yet to sound: a silenced one gives the service up, without which any message would end
+the new one's sound.
 
-A phone unlocked while it rings: without full screen the ring was a notification alone, which some phones show on the
-lock screen as a small icon, and Android brings one up over the screen only as it is posted. `RingService` hears the
-unlocking (`ACTION_USER_PRESENT`), and the ring comes up with Decline and Answer (`CallRings.unlocked`), the same as the
-screen comes on where a phone has no lock screen. A ring that sounds is posted again, which from Android 13 leaves its
-sound as it is. Any other would then ring or vibrate anew, since Android doesn't tell whether a volume key silenced it,
-and up to Android 12, or with two calls at once, the sound would start over or end. So that one is left as it is, and a
-second notification of it, on a channel with no sound (`calls_banner`), comes up and goes 8 s later. Nor does Android
-tell whose ringtone plays, which may be the phone's own call after the key silenced ours. So the app listens to what
-plays (`RingBook.heard`), and takes the sound for the ring's own only while one ringtone has played, alone and without a
-break, since just after the ring went up. Nothing comes up
-over the app itself, which has its own ring screen, nor once Answer was pressed on the lock screen, nor where the person
-turned calls down. In Do Not Disturb Android says whether it does, as on an unlocked phone.
+Two calls on the full-screen page: Android shows the second as a banner over the first one's page, which is the
+second's once the first is over. It is posted anew then, also where it sounds already or was silenced, and asks for no
+full screen over its own page: with it, its banner would stay there to the ring's end.
+
+A phone unlocked while it rings: without full screen, or with its page left by Back, the ring is a notification alone,
+which some phones show on the lock screen as a small icon, and Android brings one up over the screen only as it is
+posted. `RingService` hears the unlocking (`ACTION_USER_PRESENT`), and the ring comes up with Decline and Answer
+(`CallRings.unlocked`), the same as the screen comes on where a phone has no lock screen. A ring that sounds is posted
+again, which from Android 13 leaves its sound as it is. Any other would then ring or vibrate anew, since Android doesn't
+tell whether a volume key silenced it, and up to Android 12, or with two calls at once, the sound would start over or
+end. So that one is left as it is, and a second notification of it, on a channel with no sound (`calls_banner`), comes
+up and goes 8 s later. Nor does Android tell whose ringtone plays, which may be the phone's own call after the key
+silenced ours. So the app listens to what plays (`RingBook.heard`), and takes the sound for the ring's own only while
+one ringtone has played, alone and without a break, since just after the ring went up. Nothing comes up over the ring's
+own page, nor over the app itself, which has its own ring screen, nor once Answer was pressed on the lock screen, nor
+where the person turned calls down. In Do Not Disturb Android says whether it does, as on an unlocked phone.
 
 Where Android refuses the service (a push it didn't take as urgent, an app the person restricted) the ring is a plain
 notification with the same two buttons, from Android 15 a message of its caller's conversation: for 2 min after a
 restart, a change of user or the end of airplane mode Android lets such a message be heard and shown, and no plain one.
-That one a message still cuts off from Android 16. From Android 10, Answer on a locked phone without full screen has the
-person unlock it, and only then opens the app on the call. `ANDROID_RINGS_ALONE_SINCE` is set to the first Android
-version (`apps/mobile/versions.json`) with all of this, in the server released with it or later.
+That one a message still cuts off from Android 16, unless the phone gives full screen: it has a call's style then.
+From Android 10, Answer on a locked phone without full screen has the person unlock it, and only then opens the app on
+the call. `ANDROID_RINGS_ALONE_SINCE` is set to the first Android version (`apps/mobile/versions.json`) with all of
+this, in the server released with it or later.
 
 **The phone's call is its own, not a screen's** (`apps/mobile/src/features/calls/session.ts`). It carries the server and
 account it was joined as, its workspace and its name; its requests go there with that session, and it has a live
