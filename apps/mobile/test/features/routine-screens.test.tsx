@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 import {
   type AgentProposalCard,
   type ApiClient,
@@ -57,6 +57,8 @@ const adaIsPrivate = () => {
     if (agent.id === ADA_ID) agent.audience = { mode: "owner", userIds: [], roleIds: [] };
   return state;
 };
+
+afterEach(() => void setSystemTime());
 
 test("a routine is made, copied or kept from a proposal only for an agent that answers who does it", async () => {
   const choices = async (editId: string | null) => {
@@ -408,6 +410,8 @@ test("who only reads a routine reads its sentence, and is offered nothing the se
 });
 
 test("Run now is pressed once: what the agent does takes its place, with the way to stop it", async () => {
+  // The seed's routine runs on Mondays at 9:00: in the minute before, it says "Runs now" in place of when.
+  setSystemTime(new Date("2026-11-18T15:00:00Z"));
   let ran = 0;
   const { server } = keeps();
   await show(page, {
