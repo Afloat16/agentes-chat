@@ -21,15 +21,14 @@ import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { gradientOf } from "@agenteschat/ui/agent/engine";
 import { type ReactNode, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { Button, Icon, InfoHint, ProviderLogo, RefreshControl, SkeletonList, Text } from "@/ui";
+import { Button, Icon, InfoHint, ProviderLogo, SkeletonList, Text } from "@/ui";
 import { openAgentAi } from "../ai/AgentAiScreen";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useOwnsAgent, usePullRefresh } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
-import { PushedHeader } from "../shared/parts";
+import { PaperScreen } from "../shared/PaperScreen";
 import { monthDays } from "./logic";
 import { AccountHead, PlanMeter, PlanModels, Swatch, UsageCard } from "./parts";
 import { UsageDays } from "./UsageDays";
@@ -47,7 +46,6 @@ export function AgentUsageScreen({ agentId }: { agentId: string }) {
   const c = useColors();
   const dir = useDirectory();
   const owns = useOwnsAgent();
-  const insets = useSafeAreaInsets();
   const usage = useAgentPlanUsage(orgId, agentId);
   const agent = dir.agentById.get(agentId);
   const name = agent?.name ?? "";
@@ -84,13 +82,8 @@ export function AgentUsageScreen({ agentId }: { agentId: string }) {
     tones.set(s.key, s.type === "api" ? apiTone : (planTones[plans++ % planTones.length] ?? apiTone));
   }
   return (
-    <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-      <PushedHeader title={t("usageViews.agent.title", agentGrammar(name))} solid={false} grouped />
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
-        contentContainerStyle={[styles.in, { paddingBottom: insets.bottom + 24 }]}
-      >
+    <PaperScreen title={t("usageViews.agent.title", agentGrammar(name))} pull={pull}>
+      <View style={styles.in}>
         {usage.isLoading ? <SkeletonList rows={3} /> : null}
         {!usage.isLoading && !data ? (
           <LoadFailed error={usage.error} onRetry={() => void usage.refetch()} size="page" />
@@ -109,8 +102,8 @@ export function AgentUsageScreen({ agentId }: { agentId: string }) {
             ) : null}
           </View>
         ) : null}
-      </ScrollView>
-    </View>
+      </View>
+    </PaperScreen>
   );
 }
 
@@ -329,8 +322,7 @@ function BySource({
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  in: { paddingHorizontal: 16, paddingTop: 8, gap: 14 },
+  in: { paddingHorizontal: 16, gap: 14 },
   // The page's own gap, for the cards that fade in together.
   stack: { gap: 14 },
   grow: { flex: 1, minWidth: 0 },

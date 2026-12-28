@@ -163,7 +163,6 @@ export function ProxyScreen({ machineId }: { machineId: string | null }) {
           <GroupedList>
             <GroupedRow
               label={act.test.isPending ? t("mobile.settings.machine.proxyTesting") : t("agentProxy.test")}
-              accent
               disabled={busy || (!typed && !own)}
               onPress={runTest}
             />

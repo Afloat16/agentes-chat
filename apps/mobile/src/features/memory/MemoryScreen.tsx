@@ -16,9 +16,8 @@ import { memoryLine } from "@agenteschat/client/lib/proposals";
 import { memoryAudienceGroups, rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { useDeferredValue, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
 import {
   Button,
@@ -29,7 +28,6 @@ import {
   GroupedRow,
   LIST_AVATAR,
   ListRow,
-  RefreshControl,
   SCREEN_X,
   SearchField,
   SectionHeader,
@@ -49,8 +47,8 @@ import { Face } from "../shared/Face";
 import { FirstUse, LoadFailed, NoMatch } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId, useOrgId, usePullRefresh } from "../shared/hooks";
 import { genderOf } from "../shared/logic";
-import { PushedLargeTitle } from "../shared/PushedLargeTitle";
-import { goBack, PushedHeader, successHaptic } from "../shared/parts";
+import { PaperScreen } from "../shared/PaperScreen";
+import { goBack, successHaptic } from "../shared/parts";
 import { SheetHostProvider, useSheet } from "../shared/SheetHost";
 import { agentFilters, inAgent, justLearned, mostUsed, searchMemories } from "./logic";
 
@@ -97,10 +95,7 @@ export function MemoryScreen({ agent: initialAgent }: { agent?: string } = {}) {
   const recent = useMemo(() => justLearned(shown), [shown]);
   const used = useMemo(() => mostUsed(shown), [shown]);
   return (
-    <PushedLargeTitle
-      title={t("mobile.memory.title")}
-      refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
-    >
+    <PaperScreen title={t("mobile.memory.title")} pull={pull}>
       {/* A search over memories there are: none over a list that failed or has nothing yet. */}
       {(memories.data ?? []).length > 0 ? (
         <View style={styles.search}>
@@ -181,7 +176,7 @@ export function MemoryScreen({ agent: initialAgent }: { agent?: string } = {}) {
           }
         />
       ) : null}
-    </PushedLargeTitle>
+    </PaperScreen>
   );
 }
 
@@ -278,7 +273,6 @@ function MemoryDetail({ id }: { id: string }) {
   const meId = useMeId();
   const { org } = useOrg();
   const dir = useDirectory();
-  const insets = useSafeAreaInsets();
   const toast = useToast();
   const failed = useFailed();
   const sheet = useSheet();
@@ -295,18 +289,15 @@ function MemoryDetail({ id }: { id: string }) {
   if (!m) {
     // Still loading: the rows' shape; a list that didn't load is not a memory that's gone.
     return (
-      <View style={[styles.fill, { backgroundColor: c.bg }]}>
-        <PushedHeader title={t("mobile.memory.title")} solid={false} />
-        <ScrollView contentInsetAdjustmentBehavior="automatic">
-          {memories.isLoading ? (
-            <SkeletonList rows={3} />
-          ) : memories.isError && !memories.data ? (
-            <LoadFailed error={memories.error} onRetry={() => void memories.refetch()} size="page" />
-          ) : (
-            <EmptyState size="page" icon="brain" title={t("mobile.memory.gone")} />
-          )}
-        </ScrollView>
-      </View>
+      <PaperScreen title={t("mobile.memory.title")}>
+        {memories.isLoading ? (
+          <SkeletonList rows={3} />
+        ) : memories.isError && !memories.data ? (
+          <LoadFailed error={memories.error} onRetry={() => void memories.refetch()} size="page" />
+        ) : (
+          <EmptyState size="page" icon="brain" title={t("mobile.memory.gone")} />
+        )}
+      </PaperScreen>
     );
   }
   const forget = () =>
@@ -376,67 +367,55 @@ function MemoryDetail({ id }: { id: string }) {
     { label: t("common.more"), cancel: t("common.cancel") },
   );
   return (
-    <View style={[styles.fill, { backgroundColor: c.bg }]}>
-      {/* Named as the list it opens from, never a bar with only its back. */}
-      <PushedHeader title={t("mobile.memory.title")} solid={false} {...(more ? { actions: [more] } : {})} />
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}
-      >
-        <View style={styles.body}>
-          <View style={styles.who}>
-            <Face who={{ type: "agent", id: agentId }} size={20} />
-            <Text variant="subhead" tone="faint" style={styles.shrink}>
-              {t("mobile.memory.of", { name })}
+    <PaperScreen title={t("mobile.memory.title")} {...(more ? { actions: [more] } : {})}>
+      <View style={styles.body}>
+        <View style={styles.who}>
+          <Face who={{ type: "agent", id: agentId }} size={20} />
+          <Text variant="subhead" tone="faint" style={styles.shrink}>
+            {t("mobile.memory.of", { name })}
+          </Text>
+        </View>
+        <Text variant="title2" accessibilityRole="header">
+          {m.summary ?? memoryLine(t, m)}
+        </Text>
+        {m.summary ? (
+          <View style={styles.details}>
+            <Button
+              variant="text"
+              size="sm"
+              label={t("mobile.memory.details")}
+              expanded={details}
+              onPress={() => setDetails((v) => !v)}
+            />
+            {details ? (
+              <Animated.View entering={reduced ? undefined : FadeIn.duration(160)}>
+                <Text variant="subhead" tone="muted" selectable>
+                  {memoryLine(t, m)}
+                </Text>
+              </Animated.View>
+            ) : null}
+          </View>
+        ) : null}
+        {/* Its facts on one faint line: confirmed only when a person did (ADR 0219), how often used, where from. */}
+        <Text variant="subhead" tone="muted">
+          {[m.verified ? t("mobile.memory.confirmed") : null, t("mobile.memory.uses", { count: m.uses }), originText(m)]
+            .filter(Boolean)
+            .join(" · ")}
+        </Text>
+        {m.supersedes ? (
+          <View style={[styles.before, { backgroundColor: c.sunken }]}>
+            <Text variant="subhead" tone="muted">
+              {t("mobile.memory.before", { text: m.supersedes })}
             </Text>
           </View>
-          <Text variant="title2" accessibilityRole="header">
-            {m.summary ?? memoryLine(t, m)}
-          </Text>
-          {m.summary ? (
-            <View style={styles.details}>
-              <Button
-                variant="text"
-                size="sm"
-                label={t("mobile.memory.details")}
-                expanded={details}
-                onPress={() => setDetails((v) => !v)}
-              />
-              {details ? (
-                <Animated.View entering={reduced ? undefined : FadeIn.duration(160)}>
-                  <Text variant="subhead" tone="muted" selectable>
-                    {memoryLine(t, m)}
-                  </Text>
-                </Animated.View>
-              ) : null}
-            </View>
-          ) : null}
-          {/* Its facts on one faint line: confirmed only when a person did (ADR 0219), how often used, where from. */}
-          <Text variant="subhead" tone="muted">
-            {[
-              m.verified ? t("mobile.memory.confirmed") : null,
-              t("mobile.memory.uses", { count: m.uses }),
-              originText(m),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </Text>
-          {m.supersedes ? (
-            <View style={[styles.before, { backgroundColor: c.sunken }]}>
-              <Text variant="subhead" tone="muted">
-                {t("mobile.memory.before", { text: m.supersedes })}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      </ScrollView>
-    </View>
+        ) : null}
+      </View>
+    </PaperScreen>
   );
 }
 
 const styles = StyleSheet.create({
   shrink: { flexShrink: 1 },
-  fill: { flex: 1 },
   // 10 between the field and the agents' chips under it, as Drive and Routines: with 4 they touched the field.
   search: { paddingHorizontal: SCREEN_X, paddingTop: 12, paddingBottom: 10 },
   body: { paddingHorizontal: SCREEN_X, paddingTop: 14, gap: 10 },

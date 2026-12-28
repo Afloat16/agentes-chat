@@ -128,13 +128,14 @@ describe("the Drive and messages know the three kinds", () => {
     expect(kindKey(item("file", "plano.pptx"))).toBe("slides");
   });
 
-  test("New makes the three kinds for whoever may add files", () => {
+  test("New makes the four kinds for whoever may add files", () => {
     expect(createItems({ permissions: ["upload_files"] }, { createsRoutines: false })).toEqual([
+      "document",
       "spreadsheet",
       "slides",
       "canvas",
     ]);
-    for (const item of ["spreadsheet", "slides", "canvas"] as const)
+    for (const item of ["document", "spreadsheet", "slides", "canvas"] as const)
       expect(mayCreate({ permissions: ["read"] }, item)).toBe(false);
     expect(src("features/live-files/shared/useCreateLive.ts")).toContain("t(`live.kinds.untitled.");
   });

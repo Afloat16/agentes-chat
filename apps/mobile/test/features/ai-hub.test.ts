@@ -16,7 +16,7 @@ import {
   withModel,
   withPicks,
 } from "../../src/features/ai/hub";
-import { sectionsOf } from "../../src/features/shared/picker-sections";
+import { sectionsOf, startOf } from "../../src/features/shared/picker-sections";
 import { reorderTarget } from "../../src/ui/reorder";
 import { translator } from "./fixtures";
 
@@ -256,5 +256,14 @@ describe("the one choice", () => {
       ["Suas", ["a", "b"]],
       ["Chaves de API", ["k"]],
     ]);
+  });
+
+  test("a long list opens with the chosen one in sight, a short one at its top", () => {
+    const hours = { count: 48, height: 48 * 54 };
+    const nine = startOf(18, hours.count, hours.height);
+    expect(nine).toBeLessThan(18 * 54);
+    expect(nine).toBeGreaterThan(14 * 54);
+    expect(startOf(3, 48, hours.height)).toBe(0);
+    expect(startOf(-1, 48, hours.height)).toBe(0);
   });
 });

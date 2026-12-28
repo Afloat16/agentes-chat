@@ -12,11 +12,11 @@ import { Fragment, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { STORED } from "@/lib/storage";
-import { Button, type HeaderAction, PAGE_X, RefreshControl, SkeletonList, Text, useToast } from "@/ui";
+import { Button, type HeaderAction, PAGE_X, SkeletonList, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { LoadFailed } from "../shared/FirstUse";
 import { useOrgId, usePullRefresh } from "../shared/hooks";
-import { PushedLargeTitle } from "../shared/PushedLargeTitle";
+import { PaperScreen } from "../shared/PaperScreen";
 import { THREAD_LIST } from "../shared/queries";
 import { TeamSkyEmpty } from "../shared/TeamSkyEmpty";
 import { ConversationItem } from "./ConversationRowView";
@@ -114,11 +114,7 @@ export function ThreadsScreen() {
       ];
   let live = 0;
   return (
-    <PushedLargeTitle
-      title={t("mobile.threads.title")}
-      {...(actions.length > 0 ? { actions } : {})}
-      refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
-    >
+    <PaperScreen title={t("mobile.threads.title")} {...(actions.length > 0 ? { actions } : {})} pull={pull}>
       {list.loading ? (
         // The sections as they will stand (closed if closed, no count until known): nothing moves when rows land.
         <>
@@ -219,7 +215,7 @@ export function ThreadsScreen() {
           })}
         </>
       )}
-    </PushedLargeTitle>
+    </PaperScreen>
   );
 }
 

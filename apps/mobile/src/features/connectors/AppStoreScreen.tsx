@@ -5,12 +5,12 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { CodeWords, GroupedList, GroupedRow, Locked, RefreshControl, SearchField, SkeletonList, Text } from "@/ui";
+import { CodeWords, GroupedList, GroupedRow, Locked, SearchField, SkeletonList, Text } from "@/ui";
 import type { HeaderAction } from "@/ui/headerActions";
 import { router } from "@/ui/navigation";
 import { LoadFailed, NoResults } from "../shared/FirstUse";
 import { usePullRefresh } from "../shared/hooks";
-import { PushedLargeTitle } from "../shared/PushedLargeTitle";
+import { PaperScreen } from "../shared/PaperScreen";
 import { SheetHostProvider } from "../shared/SheetHost";
 import { AddressRow, kindOf, Lockup, openCategory, ShelfRow, useGallery, useStoreWords } from "./ConnectorsScreen";
 import { openAddress as openAddressScreen } from "./connect";
@@ -147,13 +147,11 @@ function Store({ personal: asked, fromApps }: { personal: boolean | undefined; f
     : [];
 
   return (
-    <PushedLargeTitle
+    <PaperScreen
       title={t("appStore.title")}
-      grouped
       {...(bar.length > 0 ? { actions: bar } : {})}
-      refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
+      pull={pull}
       // The search's results make room for the keyboard, which a drag takes away.
-      keyboard
     >
       {failed && !catalog.data ? null : (
         <View style={styles.search}>
@@ -240,7 +238,7 @@ function Store({ personal: asked, fromApps }: { personal: boolean | undefined; f
           <CodeWords text={composioOff} />
         </Text>
       ) : null}
-    </PushedLargeTitle>
+    </PaperScreen>
   );
 }
 

@@ -1,7 +1,7 @@
 import { useAgentDetail, useAgentForYou } from "@agenteschat/client";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { GroupedFooter, GroupedList, GroupedRow, Text, useRevealCount } from "@/ui";
+import { GroupedFooter, GroupedList, GroupedRow, useRevealCount } from "@/ui";
 import { SPACE } from "@/ui/rhythm";
 import { LoadFailed } from "../../shared/FirstUse";
 import { useNow, useOrgId, useWhen } from "../../shared/hooks";
@@ -41,9 +41,7 @@ export function DidView({ id }: { id: string }) {
         <View style={styles.pixels}>
           <MonthPixels perDay={detail.data.runsByDay} color={agentLook(agent).color} label={month} />
           {/* What the strip is, in sight under it (a strip of pixels alone read as a picture that failed). */}
-          <Text variant="footnote" tone="muted" style={styles.caption}>
-            {month}
-          </Text>
+          <GroupedFooter>{month}</GroupedFooter>
         </View>
       ) : null}
       {forYou.data ? (
@@ -74,6 +72,5 @@ export function DidView({ id }: { id: string }) {
 }
 
 const styles = StyleSheet.create({
-  pixels: { marginBottom: SPACE[3] },
-  caption: { marginTop: SPACE[2] },
+  pixels: { marginBottom: SPACE[4] },
 });

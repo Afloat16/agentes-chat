@@ -16,7 +16,6 @@ import { titleOfSlug, toggleTask, wikiImportOf } from "@agenteschat/client/lib/w
 import { type DiffLine, diffLines } from "@agenteschat/ui/diff";
 import { useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useIsFocused, useNavigation } from "expo-router";
-import { useHeaderHeight } from "expo-router/react-navigation";
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, BackHandler, Platform, StyleSheet, TextInput, View } from "react-native";
@@ -24,7 +23,6 @@ import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { readValueSync, STORED, writeValueSync } from "@/lib/storage";
 import { useOrg } from "@/providers/org";
-import { Sky } from "@/sky/Sky";
 import {
   Button,
   confirmAction,
@@ -36,13 +34,15 @@ import {
   GroupedList,
   GroupedRow,
   type HeaderAction,
+  Icon,
   IconButton,
   type IconName,
   LIST_AVATAR,
   ListRow,
   Locked,
+  PAGE_X,
+  PageChip,
   padPastFold,
-  RefreshControl,
   Row,
   SCREEN_X,
   SearchField,
@@ -52,14 +52,12 @@ import {
   Text,
   useFieldText,
   useFoldRoom,
-  useInfoHint,
-  useLargeTitleScroll,
   usePulse,
   useReducedMotion,
   useToast,
 } from "@/ui";
-import { FadingHeaderTitle } from "@/ui/cover";
 import { router } from "@/ui/navigation";
+import { SPACE } from "@/ui/rhythm";
 import { Constellation } from "../constellation/Constellation";
 import { aroundStar, linksOutOf, pagesMap } from "../constellation/logic";
 import { chatHref } from "../links/logic";
@@ -68,9 +66,8 @@ import { chooseAction, Gap, NEXT_FIELD, SettingsPage, useUnsavedGuard } from "..
 import { Face } from "../shared/Face";
 import { FirstUse, LoadFailed, NoMatch, useEmptyLook } from "../shared/FirstUse";
 import { useColors, useDirectory, useOrgId, usePullRefresh } from "../shared/hooks";
-import { agentLook } from "../shared/logic";
-import { PushedLargeTitle } from "../shared/PushedLargeTitle";
-import { copyText, goBack, PushedHeader, successHaptic, Tile } from "../shared/parts";
+import { PaperScreen } from "../shared/PaperScreen";
+import { copyText, goBack, successHaptic, Tile } from "../shared/parts";
 import {
   continueReading,
   foldersIn,
@@ -309,13 +306,11 @@ export function WikiScreen({ folder = "" }: { folder?: string }) {
   ) : null;
   const chosenTitle = chosen.size ? t("wiki.bulk.selected", { count: chosen.size }) : t("wiki.bulk.select");
   return (
-    // The large title's scroll view is the screen's own first view (the system folds the title as it scrolls): the bar
-    // of a selection goes in its dock, never in a view around it.
-    <PushedLargeTitle
+    <PaperScreen
       title={CONTEXTUAL && selecting ? chosenTitle : title}
-      bottomInset={selecting ? 96 : 24}
+      dockHeight={selecting ? 72 : 0}
       dock={pickBar}
-      refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
+      pull={pull}
       // Choosing pages, the bar's word ends the choice (Android: its close button, above); otherwise the system's own
       // "+" and "…" (its menu on iOS).
       {...(selecting
@@ -459,7 +454,7 @@ export function WikiScreen({ folder = "" }: { folder?: string }) {
       ) : tree.isSuccess && pages.length > 0 ? (
         <EmptyState size="panel" icon="drive" title={t("mobile.wiki.folderGone")} />
       ) : null}
-    </PushedLargeTitle>
+    </PaperScreen>
   );
 }
 
@@ -470,14 +465,6 @@ const CONTEXTUAL = Platform.OS === "android";
 const ROW_TILE = LIST_AVATAR;
 /** A page's small sky of itself and its neighbours. */
 const AROUND_HEIGHT = 168;
-/**
- * Where a page's heading starts under the bar (the band's 8 + 96, the page's 16 above its words) and how far it runs
- * (its title's line; a folder's line and its 4 above the title): the bar's title fades in over that span, as the
- * heading leaves.
- */
-const TITLE_IN_BAR_FROM = 8 + 96 + 16;
-const TITLE_IN_BAR_SPAN = 36;
-const FOLDER_LINE = 22;
 
 const inFolder = (p: WikiPageSummary, folder: string) => p.folder === folder || p.folder.startsWith(`${folder}/`);
 
@@ -529,15 +516,14 @@ interface MenuItem {
 }
 
 /**
- * A page: its own sky band with who wrote it, its folder, the title once, who wrote it (and at whose request) and
- * when, the text (links open or create; tasks check with a tap for whoever may edit), then its connections: the page
- * and its neighbours as a small sky (a tapped neighbour lights its lines, then opens), "Liga para", "Mencionada em",
- * the agents that use it and the history. The bar: "Editar" (the writing screen) and "…" (Copiar link, Renomear ou
- * mover, Fixar, Trancar, Histórico, Apagar), the system's own buttons and menu on iOS.
+ * A page: its title, its folder, who wrote it (and at whose request) and when, which leads to its history, whether it
+ * is for some alone; the text (links open or create; tasks check with a tap for whoever may edit), then its
+ * connections: the page and its neighbours as a small sky (a tapped neighbour lights its lines, then opens), "Liga
+ * para", "Mencionada em", the agents that use it and the history. The bar: "Editar" (the writing screen) and "…"
+ * (Copiar link, Renomear ou mover, Fixar, Trancar, Apagar), the system's own buttons and menu on iOS.
  */
 export function WikiPageScreen({ slug }: { slug: string }) {
   const { t, i18n } = useTranslation();
-  const c = useColors();
   const dir = useDirectory();
   const toast = useToast();
   const failed = useFailed();
@@ -557,9 +543,8 @@ export function WikiPageScreen({ slug }: { slug: string }) {
   const graph = useWikiGraph(orgId, true);
   // A pull reads the page again, with the links around it.
   const pull = usePullRefresh(() => Promise.allSettled([page.refetch(), graph.refetch()]));
-  const insets = useSafeAreaInsets();
-  const headerHeight = useHeaderHeight();
   const p = page.data;
+  const history = () => router.push({ pathname: "/wiki-history", params: { slug: p?.slug ?? slug } });
   const editable = p ? writes && (!p.locked || admin) : false;
   const pages = useMemo(() => tree.data ?? [], [tree.data]);
   const readers = useMemo(() => p?.reads?.agents ?? [], [p?.reads?.agents]);
@@ -772,187 +757,167 @@ export function WikiPageScreen({ slug }: { slug: string }) {
         .filter(Boolean)
         .join(" · ")
     : "";
-  // The band takes the writer's sky: an agent's color, the app's sky for a person.
-  const bandColor = p?.updatedBy.type === "agent" ? agentLook(dir.anyAgent(p.updatedBy.id)).color : ("sky" as const);
-  // Read from where the content rests under the bar (iOS insets it by the bar's height).
-  const scroll = useLargeTitleScroll(Platform.OS === "ios" ? headerHeight : 0, { snap: false });
   return (
-    <View style={[styles.fill, { backgroundColor: c.bg }]}>
-      {/* The page's title comes into the bar as its own heading scrolls under it, so a long page keeps its name. */}
-      <PushedHeader
-        solid={false}
-        {...(p
-          ? {
-              title: (
-                <FadingHeaderTitle
-                  y={scroll.y}
-                  from={TITLE_IN_BAR_FROM}
-                  to={TITLE_IN_BAR_FROM + (p.folder ? TITLE_IN_BAR_SPAN + FOLDER_LINE : TITLE_IN_BAR_SPAN)}
-                  text={p.title}
-                />
-              ),
-            }
-          : {})}
-        actions={barActions}
-      />
-      <Animated.ScrollView
-        ref={scroll.ref}
-        onScroll={scroll.onScroll}
-        scrollEventThrottle={16}
-        contentInsetAdjustmentBehavior="automatic"
-        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}
-      >
-        {/* Loading: the page's own shape (its band, its title, its lines), never a spinner. */}
-        {page.isLoading ? <PageSkeleton /> : null}
-        {page.isError && !p ? (
-          (page.error as { code?: string } | null)?.code === "wiki.no_access" ? (
-            <EmptyState icon="lock" title={t("wiki.noAccessTitle")} subtitle={t("wiki.noAccessText")} />
-          ) : (page.error as { status?: number } | null)?.status === 404 ? (
-            <EmptyState
-              size="panel"
-              agent={look}
-              title={t("wiki.missingTitle")}
-              subtitle={t(writes ? "wiki.missingText" : "wiki.missingViewer")}
-              {...(writes
-                ? {
-                    action: (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        icon="plus"
-                        label={t("wiki.createPage")}
-                        onPress={() => newWikiPage({ title: capitalize(titleOfSlug(slug), i18n.language) })}
-                      />
-                    ),
-                  }
-                : {})}
-            />
-          ) : (
-            <LoadFailed error={page.error} onRetry={() => void page.refetch()} />
-          )
-        ) : null}
-        {p ? (
+    <PaperScreen
+      title={p?.title ?? ""}
+      subtitle={p?.folder || undefined}
+      actions={barActions}
+      pull={pull}
+      chips={
+        p ? (
           <>
-            {/* The page's own sky, its writer's face framed on the horizon, low and to the left. */}
-            <View style={styles.band} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <Sky color={bandColor} fade={0.45} style={StyleSheet.absoluteFill} />
-              <View style={styles.bandFace}>
-                <Face who={p.updatedBy} size={36} framed live={false} />
-              </View>
-            </View>
-            <View style={styles.page}>
-              {p.folder ? (
-                <Text variant="footnote" tone="faint" numberOfLines={1} ellipsizeMode="middle">
-                  {p.folder}
-                </Text>
-              ) : null}
-              <Text variant="display2" accessibilityRole="header" style={styles.title}>
-                {p.title}
-              </Text>
-              <PageByline
-                by={by}
-                facts={[
-                  p.audience ? t("wiki.restrictedHint") : p.agentIds ? t("wiki.audienceAgentsOnlyHint") : null,
-                  p.canEdit === false ? t("wiki.readOnlyHint") : null,
-                  p.locked ? t("wiki.lockedHint") : null,
-                ].filter((f): f is string => f !== null)}
-                icon={p.locked || p.canEdit === false ? "lock" : "eye"}
+            <PageChip label={by} leading={<Face who={p.updatedBy} size={CHIP_FACE} live={false} />} onPress={history} />
+            {p.audience || p.agentIds ? (
+              <PageChip
+                label={t("wiki.restricted")}
+                said={t(p.audience ? "wiki.restrictedHint" : "wiki.audienceAgentsOnlyHint")}
+                leading={(color) => <Icon name="eye" size={18} color={color} />}
+                onPress={
+                  choosesAudience ? () => router.push({ pathname: "/who-sees", params: { slug: p.slug } }) : undefined
+                }
               />
-              <View style={styles.body}>
-                {body.trim() ? (
-                  <WikiDoc
-                    body={body}
-                    pages={pages}
-                    onOpenLink={openWikiLink}
-                    onToggleTask={editable ? toggle : undefined}
-                  />
-                ) : (
-                  <Text variant="body" tone="faint">
-                    {t("mobile.wiki.blank")}
-                  </Text>
-                )}
-              </View>
-            </View>
-            {around ? (
-              <>
-                <SectionHeader title={t("mobile.wiki.graph")} />
-                <View style={styles.around}>
-                  <Constellation
-                    map={around}
-                    selected={neighbour ?? p.slug}
-                    height={AROUND_HEIGHT}
-                    explore={false}
-                    onSelect={(id) => {
-                      if (id === p.slug || neighbour) return;
-                      setNeighbour(id);
-                      // Its lines draw bright (240 ms), then the page opens on them; at once with reduced motion.
-                      opening.current = setTimeout(() => openWikiPage(id), reducedMotion ? 0 : 260);
-                    }}
-                  />
-                </View>
-              </>
             ) : null}
-            {linksOut.length > 0 ? (
-              <>
-                <SectionHeader title={t("mobile.wiki.linksOut")} count={linksOut.length} />
-                {linksOut.map((x, i) => (
-                  <ListRow
-                    key={x.id}
-                    divider={i > 0}
-                    leading={<PageTile page={x} />}
-                    title={x.title}
-                    titleLines={2}
-                    sub={x.folder || t("wiki.root")}
-                    subLines={1}
-                    chevron
-                    onPress={() => openWikiPage(x.slug)}
-                  />
-                ))}
-              </>
+            {p.locked ? (
+              <PageChip
+                label={t("wiki.locked")}
+                said={t("wiki.lockedHint")}
+                leading={(color) => <Icon name="lock" size={18} color={color} />}
+              />
+            ) : p.canEdit === false ? (
+              <PageChip
+                label={t("mobile.live.status.readOnly")}
+                said={t("wiki.readOnlyHint")}
+                leading={(color) => <Icon name="eye" size={18} color={color} />}
+              />
             ) : null}
-            {p.backlinks.length > 0 ? (
-              <>
-                <SectionHeader title={t("wiki.backlinks")} count={p.backlinks.length} />
-                {p.backlinks.map((b, i) => (
-                  <BacklinkRow key={backlinkKey(b)} link={b} divider={i > 0} />
-                ))}
-              </>
-            ) : null}
-            {readers.length > 0 ? (
-              <>
-                <SectionHeader title={t("mobile.wiki.usedBy")} />
-                <ListRow
-                  leading={
-                    <Face who={{ type: "agent", id: readers[0]?.agentId ?? null }} size={ROW_TILE} live={false} />
-                  }
-                  title={readers.map((r) => dir.nameOf({ type: "agent", id: r.agentId })).join(", ")}
-                  titleLines={2}
-                  sub={t("mobile.wiki.readsWeek", { count: p.reads?.total ?? 0 })}
-                  subLines={1}
-                />
-              </>
-            ) : null}
-            <SectionHeader title={t("wiki.history")} />
-            <ListRow
-              leading={<Tile icon="clock" size={ROW_TILE} />}
-              title={t("wiki.allVersions", { count: p.version })}
-              sub={t("wiki.historyText")}
-              subLines={2}
-              chevron
-              onPress={() => router.push({ pathname: "/wiki-history", params: { slug: p.slug } })}
-            />
           </>
-        ) : null}
-      </Animated.ScrollView>
-    </View>
+        ) : undefined
+      }
+    >
+      {/* Loading: the page's own shape (its title, its lines), never a spinner. */}
+      {page.isLoading ? <PageSkeleton /> : null}
+      {page.isError && !p ? (
+        (page.error as { code?: string } | null)?.code === "wiki.no_access" ? (
+          <EmptyState icon="lock" title={t("wiki.noAccessTitle")} subtitle={t("wiki.noAccessText")} />
+        ) : (page.error as { status?: number } | null)?.status === 404 ? (
+          <EmptyState
+            size="panel"
+            agent={look}
+            title={t("wiki.missingTitle")}
+            subtitle={t(writes ? "wiki.missingText" : "wiki.missingViewer")}
+            {...(writes
+              ? {
+                  action: (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      icon="plus"
+                      label={t("wiki.createPage")}
+                      onPress={() => newWikiPage({ title: capitalize(titleOfSlug(slug), i18n.language) })}
+                    />
+                  ),
+                }
+              : {})}
+          />
+        ) : (
+          <LoadFailed error={page.error} onRetry={() => void page.refetch()} />
+        )
+      ) : null}
+      {p ? (
+        <>
+          <View style={styles.words}>
+            {body.trim() ? (
+              <WikiDoc
+                body={body}
+                pages={pages}
+                onOpenLink={openWikiLink}
+                onToggleTask={editable ? toggle : undefined}
+              />
+            ) : (
+              <Text variant="body" tone="faint">
+                {t("mobile.wiki.blank")}
+              </Text>
+            )}
+          </View>
+          {around ? (
+            <>
+              <SectionHeader title={t("mobile.wiki.graph")} />
+              <View style={styles.around}>
+                <Constellation
+                  map={around}
+                  selected={neighbour ?? p.slug}
+                  height={AROUND_HEIGHT}
+                  explore={false}
+                  onSelect={(id) => {
+                    if (id === p.slug || neighbour) return;
+                    setNeighbour(id);
+                    // Its lines draw bright (240 ms), then the page opens on them; at once with reduced motion.
+                    opening.current = setTimeout(() => openWikiPage(id), reducedMotion ? 0 : 260);
+                  }}
+                />
+              </View>
+            </>
+          ) : null}
+          {linksOut.length > 0 ? (
+            <>
+              <SectionHeader title={t("mobile.wiki.linksOut")} count={linksOut.length} />
+              {linksOut.map((x, i) => (
+                <ListRow
+                  key={x.id}
+                  divider={i > 0}
+                  leading={<PageTile page={x} />}
+                  title={x.title}
+                  titleLines={2}
+                  sub={x.folder || t("wiki.root")}
+                  subLines={1}
+                  chevron
+                  onPress={() => openWikiPage(x.slug)}
+                />
+              ))}
+            </>
+          ) : null}
+          {p.backlinks.length > 0 ? (
+            <>
+              <SectionHeader title={t("wiki.backlinks")} count={p.backlinks.length} />
+              {p.backlinks.map((b, i) => (
+                <BacklinkRow key={backlinkKey(b)} link={b} divider={i > 0} />
+              ))}
+            </>
+          ) : null}
+          {readers.length > 0 ? (
+            <>
+              <SectionHeader title={t("mobile.wiki.usedBy")} />
+              <ListRow
+                leading={<Face who={{ type: "agent", id: readers[0]?.agentId ?? null }} size={ROW_TILE} live={false} />}
+                title={readers.map((r) => dir.nameOf({ type: "agent", id: r.agentId })).join(", ")}
+                titleLines={2}
+                sub={t("mobile.wiki.readsWeek", { count: p.reads?.total ?? 0 })}
+                subLines={1}
+              />
+            </>
+          ) : null}
+          <SectionHeader title={t("wiki.history")} />
+          <ListRow
+            leading={<Tile icon="clock" size={ROW_TILE} />}
+            title={t("wiki.allVersions", { count: p.version })}
+            sub={t("wiki.historyText")}
+            subLines={2}
+            chevron
+            onPress={history}
+          />
+        </>
+      ) : null}
+    </PaperScreen>
   );
 }
+
+/** The writer's face in the chip under a page's title. */
+const CHIP_FACE = 22;
 
 /** The widths of the text lines a page's skeleton draws (a paragraph's ragged edge). */
 const SKELETON_LINES = [92, 86, 95, 64] as const;
 
-/** A page while it loads: its band, its title and the start of its text, pulsing together, where they will be. */
+/** A page while it loads: its title and the start of its text, pulsing together, where they will be. */
 function PageSkeleton() {
   const { t } = useTranslation();
   const c = useColors();
@@ -965,8 +930,7 @@ function PageSkeleton() {
       accessibilityRole="progressbar"
       accessibilityLabel={t("common.loadingPage")}
     >
-      <View style={[styles.band, bone]} />
-      <View style={[styles.page, styles.bones]}>
+      <View style={styles.bones}>
         <View style={[styles.boneTitle, bone]} />
         <View style={[styles.boneLine, styles.boneBy, bone]} />
         {SKELETON_LINES.map((w) => (
@@ -1061,10 +1025,7 @@ export function WikiHistoryScreen({ slug }: { slug: string }) {
   const noteOf = (v: WikiVersion) =>
     v.noteCode ? t(`wiki.note.${v.noteCode}`, v.noteParams ?? {}) : (v.note ?? undefined);
   return (
-    <PushedLargeTitle
-      title={t("wiki.history")}
-      refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
-    >
+    <PaperScreen title={t("wiki.history")} pull={pull}>
       {/* Under "Histórico", whose page it is (never "Histórico de …" again under the same word). */}
       {page.data ? (
         <Text variant="subhead" tone="muted" numberOfLines={2} style={styles.lead}>
@@ -1109,7 +1070,7 @@ export function WikiHistoryScreen({ slug }: { slug: string }) {
           </View>
         );
       })}
-    </PushedLargeTitle>
+    </PaperScreen>
   );
 }
 
@@ -1177,6 +1138,7 @@ export function WikiMoveScreen({ slug }: { slug: string }) {
       action={{ label: t("common.save"), onPress: () => void save(), disabled: saving || !dirty }}
       busy={saving}
     >
+      <Gap />
       <GroupedList>
         <GroupedField label={t("wiki.form.title")}>
           <TextInput
@@ -1210,23 +1172,6 @@ export function WikiMoveScreen({ slug }: { slug: string }) {
         </>
       ) : null}
     </SettingsPage>
-  );
-}
-
-/** Who wrote it and when, then one mark for who sees or edits the page: a tap says it, under the line. */
-function PageByline({ by, facts, icon }: { by: string; facts: string[]; icon: IconName }) {
-  const { t } = useTranslation();
-  const hint = useInfoHint({ name: t("whoSees.label"), text: facts.join(" "), icon, size: 14 });
-  return (
-    <View style={styles.byline}>
-      <View style={styles.bylineRow}>
-        <Text variant="footnote" tone="muted" style={styles.grow}>
-          {by}
-        </Text>
-        {facts.length > 0 ? hint.button : null}
-      </View>
-      {facts.length > 0 ? hint.text : null}
-    </View>
   );
 }
 
@@ -1265,12 +1210,6 @@ const styles = StyleSheet.create({
   lead: { paddingHorizontal: SCREEN_X, marginTop: -4 },
   // Right under the large title, as Drive's.
   search: { paddingHorizontal: SCREEN_X, paddingBottom: 10 },
-  // Folder 4 over the title, the title 8 over who wrote it (the 8 rhythm, tighter inside one heading group).
-  title: { marginTop: 4 },
-  byline: { marginTop: 8 },
-  bylineRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  band: { height: 96, marginHorizontal: 16, marginTop: 8, borderRadius: 20, overflow: "hidden" },
-  bandFace: { position: "absolute", left: 16, bottom: 12 },
   around: { marginHorizontal: 16, borderRadius: 20, overflow: "hidden" },
   pickBar: {
     position: "absolute",
@@ -1283,12 +1222,10 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  page: { paddingHorizontal: SCREEN_X, paddingTop: 16 },
-  // The note's own 4 at its sides cancelled: its mark on the title's and byline's edge.
-  body: { paddingTop: 24 },
+  words: { paddingHorizontal: PAGE_X, paddingTop: SPACE[4] },
   diffWrap: { paddingHorizontal: SCREEN_X, paddingBottom: 12, gap: 8 },
   // A page's skeleton: the title's 28-point line, the byline's, then the text's lines on the body's rhythm.
-  bones: { gap: 12 },
+  bones: { gap: 12, paddingHorizontal: PAGE_X },
   boneTitle: { height: 28, width: "70%", borderRadius: 8, marginTop: 4 },
   boneLine: { height: 14, borderRadius: 6 },
   boneBy: { width: "40%", marginBottom: 12 },

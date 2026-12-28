@@ -3,13 +3,14 @@ import { levelOf, resourcesOf } from "@agenteschat/client/lib/access-levels";
 import { canTalk } from "@agenteschat/client/lib/audience";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { GROUPED_ROW, GroupedFooter, GroupedList, GroupedRow, SearchField, Text, useTheme } from "@/ui";
+import { StyleSheet, View } from "react-native";
+import { GROUPED_ROW, GroupedFooter, GroupedList, GroupedRow, SearchField, Text } from "@/ui";
+import { Gap } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
 import { NoMatch } from "../shared/FirstUse";
 import { useDirectory, useOrgId } from "../shared/hooks";
-import { goBack, PushedHeader } from "../shared/parts";
+import { PaperScreen } from "../shared/PaperScreen";
+import { goBack } from "../shared/parts";
 import { chooseAgent, useAgentPick } from "./agent-pick";
 import { AGENT_SEARCH_FROM, agentsMatching } from "./logic";
 
@@ -22,8 +23,6 @@ import { AGENT_SEARCH_FROM, agentsMatching } from "./logic";
  */
 export function AgentPickScreen() {
   const { t } = useTranslation();
-  const { colors: c } = useTheme();
-  const insets = useSafeAreaInsets();
   const dir = useDirectory();
   const pick = useAgentPick();
   const [query, setQuery] = useState("");
@@ -44,14 +43,8 @@ export function AgentPickScreen() {
     goBack();
   };
   return (
-    <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-      <PushedHeader title={pick?.title ?? t("dashboards.newWidget.who")} solid={false} grouped />
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        contentContainerStyle={[styles.in, { paddingBottom: 24 + insets.bottom }]}
-      >
+    <PaperScreen title={pick?.title ?? t("dashboards.newWidget.who")}>
+      <View style={styles.in}>
         {agents.length >= AGENT_SEARCH_FROM ? (
           <View style={styles.search}>
             <SearchField
@@ -61,7 +54,9 @@ export function AgentPickScreen() {
               accessibilityLabel={t("mobile.dashboards.agentPick.search")}
             />
           </View>
-        ) : null}
+        ) : (
+          <Gap />
+        )}
         {pick && shown.length > 0 ? (
           <GroupedList>
             {shown.map((a) => (
@@ -79,8 +74,8 @@ export function AgentPickScreen() {
           )
         ) : null}
         {pick && shown.length > 0 && note ? <GroupedFooter>{note}</GroupedFooter> : null}
-      </ScrollView>
-    </View>
+      </View>
+    </PaperScreen>
   );
 }
 
@@ -124,8 +119,7 @@ function useAgentApps(agentId: string) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  in: { paddingHorizontal: 16, paddingTop: 4 },
+  in: { paddingHorizontal: 16 },
   search: { paddingBottom: 12 },
   empty: { textAlign: "center", paddingVertical: 24 },
 });

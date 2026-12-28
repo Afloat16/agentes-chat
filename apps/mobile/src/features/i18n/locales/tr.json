@@ -121,7 +121,8 @@
   "menu": {
     "title": "Menü",
     "close": "Menüyü kapat",
-    "more": "Daha fazla",
+    "forToday_one": "Bugün {{count}}",
+    "forToday_other": "Bugün {{count}}",
     "allWorkspaces": "Tümünü gör",
     "unreadElsewhere": "Diğer çalışma alanlarında okunmamış mesaj var"
   },
@@ -318,6 +319,8 @@
     "create": "Oluştur",
     "routineHint": "Bir ajan bunu kendi başına, planlanan saatte yapar",
     "wikiPage": "Wiki sayfası",
+    "event": "Etkinlik",
+    "talk": "Biriyle sohbet et",
     "inviteHint": "E-posta veya bağlantıyla",
     "agent": {
       "question": "Bu ajan ne yapacak?"
@@ -1105,8 +1108,6 @@
     "added": "{{name}} kanala katıldı"
   },
   "settingsSearch": {
-    "open": "Ayarlarda ara",
-    "title": "Ara",
     "placeholder": "Ayarlarda ara",
     "workspace": "Workspace ayarları",
     "words": {
@@ -1129,7 +1130,7 @@
       "language": "dil, Türkçe, İngilizce",
       "about": "sürüm, lisanslar",
       "aiAccounts": "anahtar, API, sağlayıcı, plan, model",
-      "general": "ad, logo, saat dilimi, bağlam",
+      "general": "ad, logo, renk, saat dilimi, bağlam",
       "media": "GIF'ler, çıkartmalar",
       "members": "üyeler, kişiler, ekip",
       "invites": "davet et, davet, bağlantı",
@@ -1199,8 +1200,6 @@
     "issuesWithMe_one": "{{count}} tanesi sizde",
     "issuesWithMe_other": "{{count}} tanesi sizde",
     "connectors": "Uygulamalar",
-    "preferences": "Tercihler",
-    "yourAgents": "Ajanlarınız",
     "newAgent": "Yeni",
     "thinksWith": "Düşündükleri model",
     "on": "Açık",
@@ -1225,7 +1224,6 @@
     "workspaceMoreElsewhere_other": "{{count}} tane daha, başka bir sunucuda",
     "workspaceMoreServers_one": "{{count}} tane daha, başka sunucularda",
     "workspaceMoreServers_other": "{{count}} tane daha, başka sunucularda",
-    "allAgents": "Tümünü gör",
     "work": "İş",
     "dashboards": "Panolar",
     "agentStyle": "Ajanlar nasıl konuşur",
@@ -1369,12 +1367,13 @@
     "viewList": "Liste",
     "viewBoard": "Pano",
     "search": "Görevlerde ara",
+    "ask": "Ekipten bir şey iste",
     "list": {
-      "mine": "Sizin için",
       "in_progress": "Devam ediyor",
       "in_review": "İncelemede",
       "todo": "Yapılacak",
-      "doneToday": "Bugün tamamlananlar"
+      "doneToday": "Bugün tamamlananlar",
+      "doneBefore": "Daha önce tamamlananlar"
     },
     "unreadElsewhere": "Okunmamış, aşağıda görünmeyenler",
     "filters": "Görevleri filtrele",
@@ -1398,10 +1397,6 @@
       "canceled": "İptal edildi"
     },
     "until": "son tarih {{date}}",
-    "createdBy": "oluşturan: {{name}}",
-    "fromMessage": "bir mesajdan",
-    "fromAgent": "bir ajana yapılan istekten",
-    "fromWebhook": "kaynak: {{provider}}",
     "workingFor_one": "{{count}} dakikadır çalışıyor",
     "workingFor_other": "{{count}} dakikadır çalışıyor",
     "justStarted": "yeni başladı",
@@ -1413,17 +1408,14 @@
     "removeFileText": "Dosya Drive'da kalır.",
     "subIssues": "Alt görevler",
     "talk": "Sohbet et",
+    "addDescription": "Açıklama yaz",
     "finish": "Tamamlandı olarak işaretle",
     "reopen": "Yeniden aç",
     "finished": "#{{number}} tamamlandı",
     "reopened": "#{{number}} yeniden açıldı",
     "changed": "Görev güncellendi",
-    "moved": "#{{number}} taşındı: {{column}}",
     "more": "Diğer seçenekler",
     "actions": {
-      "status": "Sütun",
-      "priority": "Öncelik",
-      "assignee": "Kim yapacak",
       "cancel": "Görevi iptal et",
       "canceled": "#{{number}} iptal edildi",
       "cancelTitle": "#{{number}} numaralı görev iptal edilsin mi?",
@@ -1447,6 +1439,12 @@
         "nextWeek": "Bir hafta sonra"
       },
       "created": "#{{number}} numaralı görev oluşturuldu"
+    },
+    "show": {
+      "team": "Ekip",
+      "all": "Tümü",
+      "mine": "Benim için",
+      "done": "Tamamlananlar"
     }
   },
   "drive": {
@@ -1552,33 +1550,51 @@
   },
   "routines": {
     "create": "Oluştur",
+    "ask": "{{name}} bir rutin kursun",
+    "later": "Daha sonra",
+    "active_one": "{{count}} etkin rutin",
+    "active_other": "{{count}} etkin rutin",
     "when": {
       "custom": "Size özel",
       "write": "Kendiniz yazın",
       "day": "Gün",
       "monthDay": "Ayın {{day}}. günü",
       "lastDay": "Ayın son günü"
-    }
+    },
+    "sentence": {
+      "posts": "{{when}}, {{agent}} {{where}} paylaşır, {{report}}",
+      "whenNew": "yalnızca yeni bir şey olduğunda",
+      "always": "her seferinde",
+      "someAgent": "bir ajan",
+      "reminds": "{{when}}, {{agent}} {{where}} anımsatıcı gönderir",
+      "updates": "{{when}}, {{agent}} {{where}} widget'ını günceller",
+      "byDm": "doğrudan mesajla",
+      "inDrive": "Drive'da bir belgede"
+    },
+    "lastTimes": "Son çalıştırmalar",
+    "askAbout": "“{{name}}” rutini hakkında: {{text}}"
   },
   "calendar": {
-    "proposalBy": "{{name}} adlı ajanın önerisi",
-    "withNames": "Katılanlar: {{names}}",
     "tomorrow": "Yarın",
-    "earlier": "Bugün daha önce",
     "line": "{{what}}, {{more}}",
     "event": "Etkinlik",
     "call": "Arama",
     "callIn": "{{place}} kanalında arama",
     "callWith": "Arama: {{name}}",
     "taskDue": "Görevin son günü",
-    "allDay": "tüm gün",
     "areIn_one": "{{names}} aramada",
     "areIn_other": "{{names}} aramada",
     "lodiJoins": "{{name}} katılır",
     "callInChannel": "Bir kanalda arama",
-    "nothingThatDay": "Planlanan bir şey yok.",
+    "nothingThatDay": "Planlanan bir şey yok",
+    "nextUp": "Sıradaki: {{what}}, {{when}}",
+    "suggests": "{{name}} bu zamanı öneriyor",
+    "suggestsWith": "{{name}} bu zamanı öneriyor. Katılanlar: {{names}}",
+    "ask": "{{name}} senin için planlasın",
     "repeats": "Tekrarlanır",
     "going": "Katılıyor musun?",
+    "youGo": "Katılacaksın",
+    "youDont": "Katılmayacaksın",
     "timeRange": "{{from}} - {{to}}",
     "dayRange": "{{from}} - {{to}}",
     "noAnswer": "Henüz yanıt yok",
@@ -2384,10 +2400,9 @@
   },
   "settings": {
     "onWebsite": "Web sitesini açar",
-    "edit": "Çalışma alanını düzenle",
     "group": {
-      "org": "Çalışma alanı",
-      "people": "Kişiler"
+      "agents": "Yapay zeka ve ajanlar",
+      "connections": "Bağlantılar"
     },
     "section": {
       "roles": "Roller",
@@ -2800,6 +2815,7 @@
   },
   "status": {
     "title": "Durum",
+    "write": "Durum yaz",
     "doing": "Ne yapıyorsunuz",
     "placeholder": "Toplantıda, öğle yemeğinde…",
     "noEmoji": "Emoji yok",

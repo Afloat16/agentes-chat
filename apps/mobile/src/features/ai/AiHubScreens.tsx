@@ -53,7 +53,7 @@ import { ReorderList } from "@/ui/ReorderList";
 import { SCREEN_X, SPACE } from "@/ui/rhythm";
 import { useAiAccountsOnScreen } from "../island/island";
 import { CargoMark } from "../roles/parts";
-import { chooseAction, SettingsPage } from "../settings/parts";
+import { chooseAction, Gap, SettingsPage } from "../settings/parts";
 import { AgentFace, Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useEndOnce } from "../shared/hooks";
@@ -249,6 +249,7 @@ export function AiAccountScreen({ accountId }: { accountId: string }) {
         : {})}
       locked={set.isPending}
     >
+      <Gap />
       {a.hold ? <HeldRows account={a} /> : null}
       {signedOut && !a.hold ? (
         // Signed out, it thinks for nobody: the way back in leads, and its last limits stay out.
@@ -357,14 +358,14 @@ function HeldRows({ account }: { account: AiHubAccount }) {
       <GroupedRow icon="pause" label={t("aiAccounts.held.note", { maker: holderOf(account) })} labelLines={4} />
       {appealUrl ? (
         <GroupedRow
+          icon="compose"
           label={t("aiAccounts.held.appeal")}
-          accent
           chevron
           onPress={() => void WebBrowser.openBrowserAsync(appealUrl)}
         />
       ) : null}
       {account.rights.canManage ? (
-        <GroupedRow label={t("aiAccounts.held.retry")} accent disabled={busy} onPress={() => void retry()} />
+        <GroupedRow icon="replay" label={t("aiAccounts.held.retry")} disabled={busy} onPress={() => void retry()} />
       ) : null}
     </GroupedList>
   );
@@ -453,6 +454,7 @@ export function AccountAudienceScreen({
         <EmptyState size="inline" title={t("common.gone")} />
       ) : (
         <>
+          <Gap />
           <GroupedList>
             {options.map((o) => (
               <GroupedRow

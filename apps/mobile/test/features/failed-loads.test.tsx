@@ -19,7 +19,7 @@ const { openTaskPick } = await import("../../src/features/issues/pick");
 const { TaskPickScreen } = await import("../../src/features/issues/TaskPickScreen");
 const { VoicePickScreen } = await import("../../src/features/calls/VoiceSection");
 const { MemoryScreen } = await import("../../src/features/memory/MemoryScreen");
-const { RoutinesScreen } = await import("../../src/features/routines/RoutinesScreen");
+const { CalendarPlace } = await import("../../src/features/calendar/CalendarPlace");
 const { SearchResults } = await import("../../src/features/search/SearchResults");
 const { SectorScreen } = await import("../../src/features/team/SectorScreen");
 const { TeamScreen } = await import("../../src/features/team/TeamScreen");
@@ -63,7 +63,8 @@ const SCREENS: [string, ReactNode, string][] = [
   ["the team", <TeamScreen key="" />, "agentGroups.list"],
   ["a department", <SectorScreen key="" id="g1" />, "agentGroups.list"],
   ["tasks", <IssuesScreen key="" />, "issues.list"],
-  ["routines", <RoutinesScreen key="" />, "routines.list"],
+  ["the calendar", <CalendarPlace key="" first="agenda" />, "calendar.range"],
+  ["routines", <CalendarPlace key="" first="routines" />, "routines.list"],
   ["Drive", <DriveScreen key="" />, "artifacts.page"],
   ["the wiki", <WikiScreen key="" />, "wiki.tree"],
   ["the projects of a task", <ProjectsPicked key="" />, "issues.projects"],

@@ -1,10 +1,9 @@
 import { hidesAgentPage } from "@agenteschat/client/lib/agent-facts";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
 import { EmptyState } from "@/ui";
-import { useColors, useDirectory } from "../shared/hooks";
-import { PushedHeader } from "../shared/parts";
+import { useDirectory } from "../shared/hooks";
+import { PaperScreen } from "../shared/PaperScreen";
 import { SheetHostProvider } from "../shared/SheetHost";
 
 /** An agent's page or a part of it, where it opens for me; else why it doesn't, under a bar that goes back. */
@@ -18,14 +17,8 @@ export function AgentGate({ id, children }: { id: string; children: ReactNode })
   return <SheetHostProvider>{children}</SheetHostProvider>;
 }
 
-function Closed({ name, why }: { name: string; why: string }) {
-  const c = useColors();
-  return (
-    <View style={[styles.screen, { backgroundColor: c.bg }]}>
-      <PushedHeader title={name} solid={false} />
-      <EmptyState size="page" icon="agent" title={why} />
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({ screen: { flex: 1 } });
+const Closed = ({ name, why }: { name: string; why: string }) => (
+  <PaperScreen title={name}>
+    <EmptyState size="page" icon="agent" title={why} />
+  </PaperScreen>
+);

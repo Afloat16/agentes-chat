@@ -86,6 +86,7 @@ export function ApprovalsPage() {
           {solo && !cover ? null : (
             <>
               {/* What the cover decides and what always stays the person's, behind the row's ⓘ. */}
+              <Gap />
               <GroupedList>
                 <GroupedRow
                   icon="person"

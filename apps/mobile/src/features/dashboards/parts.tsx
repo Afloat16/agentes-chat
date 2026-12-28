@@ -39,8 +39,9 @@ import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useOrgId } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
+import { PaperScreen } from "../shared/PaperScreen";
 import { pickOne } from "../shared/PickerSheet";
-import { PushedHeader, successHaptic, useSurface } from "../shared/parts";
+import { successHaptic, useSurface } from "../shared/parts";
 import { DitherShape } from "./Dither";
 import { useAgentLook, useCustomRoles } from "./hooks";
 import { roleNamesOf, roundRectPath, thumbRects, widgetTones } from "./logic";
@@ -66,11 +67,9 @@ export function MissingScreen({
   gone: string;
 }) {
   const { t } = useTranslation();
-  const { colors: c } = useTheme();
   return (
-    <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-      <PushedHeader title={title} solid={false} grouped />
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.missing}>
+    <PaperScreen title={title}>
+      <View style={styles.missing}>
         {state === "loading" ? (
           <SkeletonList rows={3} />
         ) : state === "failed" ? (
@@ -78,8 +77,8 @@ export function MissingScreen({
         ) : (
           <EmptyState size="panel" icon="search" title={t("mobile.notFound.title")} subtitle={gone} />
         )}
-      </ScrollView>
-    </View>
+      </View>
+    </PaperScreen>
   );
 }
 
@@ -424,8 +423,7 @@ export function SizeFootprint({ size }: { size: WidgetSize }) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  missing: { paddingHorizontal: 16, paddingTop: 8 },
+  missing: { paddingHorizontal: 16 },
   grow: { flex: 1, minWidth: 0 },
   shrink: { flexShrink: 1 },
   semibold: { fontWeight: "600" },

@@ -191,10 +191,11 @@ export function RolesScreen() {
         </>
       ) : null}
       <GroupedHeader
+        note={String(list.length + 1)}
         hint={{ name: t("common.about", { label: title }), text: t("mobile.roles.orderHint") }}
         aside={headerWord}
       >
-        {`${title} · ${list.length + 1}`}
+        {title}
       </GroupedHeader>
       <GroupedList>
         {showOwner ? (

@@ -67,6 +67,36 @@ export interface AppColors extends ThemeColors {
   ripple: string;
 }
 
+/**
+ * What tells one kind of thing from another where many stand together (a calendar's day): `tone` for a mark, `tint` for
+ * the ground of a block and `word` for the words on it, which read at 4.5:1 there in both themes.
+ */
+export interface HueTones {
+  tone: string;
+  tint: string;
+  word: string;
+}
+export type Hue = "violet" | "amber" | "sky" | "rose" | "green" | "indigo";
+
+export const HUES: Record<Scheme, Record<Hue, HueTones>> = {
+  light: {
+    violet: { tone: "#8a63e4", tint: "#efe8fd", word: "#4b2a9d" },
+    amber: { tone: "#dc9c1f", tint: "#fdf1d8", word: "#7c4f04" },
+    sky: { tone: "#3d8ff0", tint: "#e2effe", word: "#064a9e" },
+    rose: { tone: "#e2597f", tint: "#fde6ec", word: "#97254a" },
+    green: { tone: "#37a968", tint: "#e0f5e8", word: "#14643a" },
+    indigo: { tone: "#5f6eea", tint: "#e8ebfe", word: "#2f3cab" },
+  },
+  dark: {
+    violet: { tone: "#8a63e4", tint: "#271c44", word: "#cdbafb" },
+    amber: { tone: "#dc9c1f", tint: "#35270b", word: "#f6d28a" },
+    sky: { tone: "#3d8ff0", tint: "#0b2748", word: "#a9d1ff" },
+    rose: { tone: "#e2597f", tint: "#3e1624", word: "#ffb7ca" },
+    green: { tone: "#37a968", tint: "#0f301e", word: "#9fe6bd" },
+    indigo: { tone: "#5f6eea", tint: "#1c2150", word: "#bcc4ff" },
+  },
+};
+
 /** Light, native: what changes from the tokens. */
 const NATIVE_LIGHT: Partial<ThemeColors> = {
   bg: "#ffffff",

@@ -127,13 +127,7 @@ export function EmailSettingsScreen() {
               {...(own.data?.inUse ? {} : { value: t("agentEmail.workspace.ready"), valueTone: "ok" as const })}
             />
             {ownDomain && own.data === null ? (
-              <GroupedRow
-                icon="plus"
-                accent
-                label={t("agentEmail.domain.use")}
-                labelLines={0}
-                onPress={openEmailDomain}
-              />
+              <GroupedRow icon="plus" label={t("agentEmail.domain.use")} labelLines={0} onPress={openEmailDomain} />
             ) : null}
           </GroupedList>
         ) : own.isError ? (

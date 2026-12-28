@@ -284,8 +284,11 @@
   "menu.close": {
     "value": "Close menu"
   },
-  "menu.more": {
-    "value": "More"
+  "menu.forToday": {
+    "value": {
+      "one": "{{count}} for today",
+      "other": "{{count}} for today"
+    }
   },
   "menu.allWorkspaces": {
     "value": "See all"
@@ -742,6 +745,12 @@
   },
   "new.wikiPage": {
     "value": "Wiki page"
+  },
+  "new.event": {
+    "value": "Event"
+  },
+  "new.talk": {
+    "value": "Chat with someone"
   },
   "new.inviteHint": {
     "value": "By email or link"
@@ -2663,12 +2672,6 @@
   "mention.added": {
     "value": "{{name}} joined the channel"
   },
-  "settingsSearch.open": {
-    "value": "Search settings"
-  },
-  "settingsSearch.title": {
-    "value": "Search"
-  },
   "settingsSearch.placeholder": {
     "value": "Search settings"
   },
@@ -2733,7 +2736,7 @@
     "value": "key, API, provider, plan, model"
   },
   "settingsSearch.words.general": {
-    "value": "name, logo, time zone, context"
+    "value": "name, logo, color, time zone, context"
   },
   "settingsSearch.words.media": {
     "value": "GIFs, stickers"
@@ -2918,12 +2921,6 @@
   "me.connectors": {
     "value": "Apps"
   },
-  "me.preferences": {
-    "value": "Preferences"
-  },
-  "me.yourAgents": {
-    "value": "Your agents"
-  },
   "me.newAgent": {
     "value": "New"
   },
@@ -2995,9 +2992,6 @@
       "one": "{{count}} more, on other servers",
       "other": "{{count}} more, on other servers"
     }
-  },
-  "me.allAgents": {
-    "value": "See all"
   },
   "me.work": {
     "value": "Work"
@@ -3362,8 +3356,8 @@
   "issues.search": {
     "value": "Search tasks"
   },
-  "issues.list.mine": {
-    "value": "For you"
+  "issues.ask": {
+    "value": "Ask the team for something"
   },
   "issues.list.in_progress": {
     "value": "In progress"
@@ -3376,6 +3370,9 @@
   },
   "issues.list.doneToday": {
     "value": "Done today"
+  },
+  "issues.list.doneBefore": {
+    "value": "Done before"
   },
   "issues.unreadElsewhere": {
     "value": "Unread, not shown below"
@@ -3431,18 +3428,6 @@
   "issues.until": {
     "value": "due {{date}}"
   },
-  "issues.createdBy": {
-    "value": "created by {{name}}"
-  },
-  "issues.fromMessage": {
-    "value": "from a message"
-  },
-  "issues.fromAgent": {
-    "value": "from a request to an agent"
-  },
-  "issues.fromWebhook": {
-    "value": "from {{provider}}"
-  },
   "issues.workingFor": {
     "value": {
       "one": "working for {{count}} min",
@@ -3476,6 +3461,9 @@
   "issues.talk": {
     "value": "Chat"
   },
+  "issues.addDescription": {
+    "value": "Write a description"
+  },
   "issues.finish": {
     "value": "Mark done"
   },
@@ -3491,20 +3479,8 @@
   "issues.changed": {
     "value": "Task updated"
   },
-  "issues.moved": {
-    "value": "#{{number}} moved to {{column}}"
-  },
   "issues.more": {
     "value": "More options"
-  },
-  "issues.actions.status": {
-    "value": "Column"
-  },
-  "issues.actions.priority": {
-    "value": "Priority"
-  },
-  "issues.actions.assignee": {
-    "value": "Who does it"
   },
   "issues.actions.cancel": {
     "value": "Cancel task"
@@ -3817,6 +3793,18 @@
   "routines.create": {
     "value": "Create"
   },
+  "routines.ask": {
+    "value": "Ask {{name}} for a routine"
+  },
+  "routines.later": {
+    "value": "Later"
+  },
+  "routines.active": {
+    "value": {
+      "one": "{{count}} active routine",
+      "other": "{{count}} active routines"
+    }
+  },
   "routines.when.custom": {
     "value": "Your own way"
   },
@@ -3832,18 +3820,38 @@
   "routines.when.lastDay": {
     "value": "Last day"
   },
-  "calendar.proposalBy": {
-    "value": "{{name}}'s proposal",
-    "female": "{{name}}'s proposal"
+  "routines.sentence.posts": {
+    "value": "{{when}}, {{agent}} posts {{where}}, {{report}}"
   },
-  "calendar.withNames": {
-    "value": "With {{names}}"
+  "routines.sentence.whenNew": {
+    "value": "only when there's something new"
+  },
+  "routines.sentence.always": {
+    "value": "every time"
+  },
+  "routines.sentence.someAgent": {
+    "value": "an agent"
+  },
+  "routines.sentence.reminds": {
+    "value": "{{when}}, {{agent}} sends a reminder {{where}}"
+  },
+  "routines.sentence.updates": {
+    "value": "{{when}}, {{agent}} updates the {{where}} widget"
+  },
+  "routines.sentence.byDm": {
+    "value": "by DM"
+  },
+  "routines.sentence.inDrive": {
+    "value": "in a Drive document"
+  },
+  "routines.lastTimes": {
+    "value": "Recent runs"
+  },
+  "routines.askAbout": {
+    "value": "About the routine “{{name}}”: {{text}}"
   },
   "calendar.tomorrow": {
     "value": "Tomorrow"
-  },
-  "calendar.earlier": {
-    "value": "Earlier today"
   },
   "calendar.line": {
     "value": "{{what}}, {{more}}"
@@ -3863,9 +3871,6 @@
   "calendar.taskDue": {
     "value": "Task due"
   },
-  "calendar.allDay": {
-    "value": "all day"
-  },
   "calendar.areIn": {
     "value": {
       "one": "{{names}} is in",
@@ -3879,13 +3884,31 @@
     "value": "Call in a channel"
   },
   "calendar.nothingThatDay": {
-    "value": "Nothing planned."
+    "value": "Nothing planned"
+  },
+  "calendar.nextUp": {
+    "value": "Next: {{what}}, {{when}}"
+  },
+  "calendar.suggests": {
+    "value": "{{name}} suggests this time"
+  },
+  "calendar.suggestsWith": {
+    "value": "{{name}} suggests this time, with {{names}}"
+  },
+  "calendar.ask": {
+    "value": "Ask {{name}} to book something"
   },
   "calendar.repeats": {
     "value": "Repeats"
   },
   "calendar.going": {
     "value": "Are you going?"
+  },
+  "calendar.youGo": {
+    "value": "You're going"
+  },
+  "calendar.youDont": {
+    "value": "You're not going"
   },
   "calendar.timeRange": {
     "value": "{{from}} to {{to}}"
@@ -5813,14 +5836,11 @@
   "settings.onWebsite": {
     "value": "Opens the website"
   },
-  "settings.edit": {
-    "value": "Edit workspace"
+  "settings.group.agents": {
+    "value": "AI and agents"
   },
-  "settings.group.org": {
-    "value": "Workspace"
-  },
-  "settings.group.people": {
-    "value": "People"
+  "settings.group.connections": {
+    "value": "Connections"
   },
   "settings.section.roles": {
     "value": "Roles"
@@ -6818,6 +6838,9 @@
   },
   "status.title": {
     "value": "Status"
+  },
+  "status.write": {
+    "value": "Write a status"
   },
   "status.doing": {
     "value": "What you're doing"
@@ -8675,5 +8698,17 @@
   },
   "phoneCall.voiceWords.bold": {
     "value": "Bold"
+  },
+  "issues.show.team": {
+    "value": "Team"
+  },
+  "issues.show.all": {
+    "value": "All"
+  },
+  "issues.show.mine": {
+    "value": "For me"
+  },
+  "issues.show.done": {
+    "value": "Done"
   }
 }

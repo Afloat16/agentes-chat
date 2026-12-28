@@ -12,7 +12,7 @@ import { layoutToSize, sizeText, sizeToLayout, type WidgetSize } from "@agentesc
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { GestureDetector, ScrollView, usePanGesture } from "react-native-gesture-handler";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   Easing,
   FadeOut,
@@ -22,7 +22,6 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import {
   Button,
@@ -31,16 +30,18 @@ import {
   haptics,
   IconButton,
   Locked,
+  SCREEN_X,
   Text,
   useReducedMotion,
-  useTheme,
   useToast,
 } from "@/ui";
+import { SPACE } from "@/ui/rhythm";
 import { useFailed } from "../routines/hooks";
 import { useUnsavedGuard } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
 import { useDirectory, useOrgId } from "../shared/hooks";
-import { goBack, PushedHeader, successHaptic, useSurface } from "../shared/parts";
+import { PaperScreen } from "../shared/PaperScreen";
+import { goBack, successHaptic, useSurface } from "../shared/parts";
 import { useBoard } from "./hooks";
 import { layoutChanged, moveWidgetItem, shownWidgetTitle, widgetPlace } from "./logic";
 import { dragTarget, moveIndex, orderWidgets } from "./organize-logic";
@@ -80,8 +81,6 @@ export function OrganizeScreen({ id }: { id: string }) {
 
 function Arrange({ board }: { board: Dashboard }) {
   const { t } = useTranslation();
-  const { colors: c } = useTheme();
-  const insets = useSafeAreaInsets();
   const orgId = useOrgId();
   const toast = useToast();
   const failed = useFailed();
@@ -187,19 +186,13 @@ function Arrange({ board }: { board: Dashboard }) {
     });
   const motion: RowMotion = { order, held, from, offset, step, settled, reduced };
   return (
-    <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-      <PushedHeader
-        title={t("widgets.organize.start")}
-        subtitle={home ? t("dashboards.home") : board.title}
-        solid={false}
-        grouped
-        action={{ label: t("widgets.organize.done"), disabled: save.isPending, onPress: done }}
-      />
-      <ScrollView
-        scrollEnabled={lifted === null}
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={[styles.in, { paddingBottom: 24 + insets.bottom }]}
-      >
+    <PaperScreen
+      title={t("widgets.organize.start")}
+      subtitle={home ? t("dashboards.home") : board.title}
+      action={{ label: t("widgets.organize.done"), disabled: save.isPending, onPress: done }}
+      still={lifted !== null}
+    >
+      <View style={styles.in}>
         {widgets.length === 0 ? <EmptyState size="inline" title={t("dashboards.empty.text")} /> : null}
         <Locked when={save.isPending}>
           <View style={{ height: widgets.length ? widgets.length * (rowH + GAP) - GAP : 0 }}>
@@ -220,8 +213,8 @@ function Arrange({ board }: { board: Dashboard }) {
             ))}
           </View>
         </Locked>
-      </ScrollView>
-    </View>
+      </View>
+    </PaperScreen>
   );
 }
 
@@ -368,8 +361,7 @@ function OrganizeRow({
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  in: { paddingHorizontal: 16, paddingTop: 4, gap: 10 },
+  in: { paddingHorizontal: SCREEN_X, paddingTop: SPACE[2], gap: SPACE[2] },
   slot: { position: "absolute", top: 0, left: 0, right: 0 },
   row: {
     borderTopLeftRadius: 20,

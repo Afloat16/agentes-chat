@@ -8,25 +8,15 @@ import {
 import { chartBlockToWidgetSpec, sizeToLayout, type WidgetSize } from "@agenteschat/ui/widgets/spec";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import {
-  EmptyState,
-  Filters,
-  GroupedFooter,
-  GroupedHeader,
-  GroupedList,
-  GroupedRow,
-  Locked,
-  useTheme,
-  useToast,
-} from "@/ui";
+import { StyleSheet, View } from "react-native";
+import { EmptyState, Filters, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, Locked, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { useFailed } from "../routines/hooks";
 import { Gap } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { useOrgId } from "../shared/hooks";
-import { goBack, PushedHeader, successHaptic } from "../shared/parts";
+import { PaperScreen } from "../shared/PaperScreen";
+import { goBack, successHaptic } from "../shared/parts";
 import { useAgentLook } from "./hooks";
 import { destinationsOf, HOME, pinDraftNow, realBoardId, sizeFor } from "./logic";
 import { closeOptionPick, openOptionPick } from "./option-pick";
@@ -41,8 +31,6 @@ import { WidgetCard } from "./WidgetView";
  */
 export function PinScreen() {
   const { t } = useTranslation();
-  const { colors: c } = useTheme();
-  const insets = useSafeAreaInsets();
   const orgId = useOrgId();
   const toast = useToast();
   const failed = useFailed();
@@ -106,17 +94,11 @@ export function PinScreen() {
     );
   };
   return (
-    <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-      <PushedHeader
-        title={t("widgets.pin.label")}
-        solid={false}
-        grouped
-        action={{ label: t("dashboards.newWidget.pin"), disabled: !ready, onPress: submit }}
-      />
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={[styles.in, { paddingBottom: 24 + insets.bottom }]}
-      >
+    <PaperScreen
+      title={t("widgets.pin.label")}
+      action={{ label: t("dashboards.newWidget.pin"), disabled: !ready, onPress: submit }}
+    >
+      <View style={styles.in}>
         <Locked when={pin.isPending}>
           {draft && chart ? (
             <>
@@ -200,14 +182,13 @@ export function PinScreen() {
             <EmptyState size="panel" icon="chart" title={t("dashboards.errors.blockNotFound")} />
           )}
         </Locked>
-      </ScrollView>
-    </View>
+      </View>
+    </PaperScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  in: { paddingHorizontal: 16, paddingTop: 8 },
+  in: { paddingHorizontal: 16 },
   preview: { paddingTop: 4 },
   bleed: { marginHorizontal: -16 },
 });

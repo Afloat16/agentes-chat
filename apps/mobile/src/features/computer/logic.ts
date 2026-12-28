@@ -1,9 +1,4 @@
-import {
-  type AgentComputerFacts,
-  type EntryState,
-  entryButton,
-  surfaceOf,
-} from "@agenteschat/client/lib/agent-computer";
+import { type AgentComputerFacts, surfaceOf } from "@agenteschat/client/lib/agent-computer";
 import { type EtaView, etaLine, type SetupView, setupNoticeStatusKey } from "@agenteschat/client/lib/computer";
 import { DEFAULT_DESKTOP } from "@agenteschat/client/lib/screen-view";
 import { endSentence } from "@agenteschat/client/lib/text";
@@ -52,9 +47,6 @@ export function phoneStage(f: AgentComputerFacts): PhoneStage {
   if (!f.machine) return f.edition === "cloud" ? "joining" : "noComputer";
   return f.desktop?.reason === "no_desktop" && !f.browserGranted ? "noScreen" : "unavailable";
 }
-
-/** The entry's one button on the phone: no computer picker (Open says why there is none). */
-export const phoneEntryButton = (s: EntryState): "help" | "open" => (entryButton(s) === "help" ? "help" : "open");
 
 /** "Trocar computador" on an offline computer: only on self-host (the Cloud has no other), for who manages it. */
 export const offersSwitch = (f: Pick<AgentComputerFacts, "edition">, manages: boolean, hasOutage: boolean) =>

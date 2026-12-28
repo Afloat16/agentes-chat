@@ -115,7 +115,7 @@
   "menu": {
     "title": "메뉴",
     "close": "메뉴 닫기",
-    "more": "더 보기",
+    "forToday_other": "오늘 {{count}}개",
     "allWorkspaces": "모두 보기",
     "unreadElsewhere": "다른 워크스페이스에 읽지 않은 메시지가 있음"
   },
@@ -310,6 +310,8 @@
     "create": "만들기",
     "routineHint": "에이전트가 일정에 맞춰 알아서 해요",
     "wikiPage": "Wiki 페이지",
+    "event": "일정",
+    "talk": "누군가와 대화하기",
     "inviteHint": "이메일 또는 링크로",
     "agent": {
       "question": "어떤 일을 하나요?"
@@ -1021,8 +1023,6 @@
     "added": "{{name}}이(가) 채널에 참여했어요"
   },
   "settingsSearch": {
-    "open": "설정 검색",
-    "title": "검색",
     "placeholder": "설정에서 검색",
     "workspace": "워크스페이스 설정",
     "words": {
@@ -1045,7 +1045,7 @@
       "language": "언어, 한국어, 영어",
       "about": "버전, 라이선스",
       "aiAccounts": "키, API, 공급자, 요금제, 모델",
-      "general": "이름, 로고, 시간대, 컨텍스트",
+      "general": "이름, 로고, 색상, 시간대, 컨텍스트",
       "media": "GIF, 스티커",
       "members": "멤버, 사람, 팀",
       "invites": "초대, 초대장, 링크",
@@ -1114,8 +1114,6 @@
     "issues": "작업",
     "issuesWithMe_other": "나와 관련된 작업 {{count}}개",
     "connectors": "앱",
-    "preferences": "환경설정",
-    "yourAgents": "내 에이전트",
     "newAgent": "새로 만들기",
     "thinksWith": "사용하는 AI",
     "on": "켜짐",
@@ -1137,7 +1135,6 @@
     "workspaceMore_other": "외 {{count}}개",
     "workspaceMoreElsewhere_other": "외 {{count}}개, 다른 서버에 있어요",
     "workspaceMoreServers_other": "외 {{count}}개, 여러 서버에 있어요",
-    "allAgents": "모두 보기",
     "work": "업무",
     "dashboards": "대시보드",
     "agentStyle": "에이전트가 말하는 방식",
@@ -1277,12 +1274,13 @@
     "viewList": "목록",
     "viewBoard": "보드",
     "search": "작업 검색",
+    "ask": "팀에 부탁하기",
     "list": {
-      "mine": "내 작업",
       "in_progress": "진행 중",
       "in_review": "검토 중",
       "todo": "할 일",
-      "doneToday": "오늘 완료"
+      "doneToday": "오늘 완료",
+      "doneBefore": "이전에 완료"
     },
     "unreadElsewhere": "읽지 않음, 아래에 없는 작업",
     "filters": "작업 필터",
@@ -1306,10 +1304,6 @@
       "canceled": "취소됨"
     },
     "until": "마감 {{date}}",
-    "createdBy": "{{name}}이(가) 만듦",
-    "fromMessage": "메시지에서",
-    "fromAgent": "에이전트 요청에서",
-    "fromWebhook": "{{provider}}에서",
     "workingFor_other": "{{count}}분째 작업 중",
     "justStarted": "방금 시작함",
     "waitsYou": "나를 기다리고 있어요",
@@ -1320,17 +1314,14 @@
     "removeFileText": "파일은 Drive에 그대로 남아요.",
     "subIssues": "하위 작업",
     "talk": "채팅",
+    "addDescription": "설명 작성",
     "finish": "완료로 표시",
     "reopen": "다시 열기",
     "finished": "#{{number}} 완료",
     "reopened": "#{{number}} 다시 열림",
     "changed": "작업이 업데이트됐어요",
-    "moved": "#{{number}}을(를) {{column}}(으)로 옮겼어요",
     "more": "더 많은 옵션",
     "actions": {
-      "status": "열",
-      "priority": "우선순위",
-      "assignee": "담당자",
       "cancel": "작업 취소",
       "canceled": "#{{number}} 취소됨",
       "cancelTitle": "작업 #{{number}}을(를) 취소할까요?",
@@ -1354,6 +1345,12 @@
         "nextWeek": "일주일 후"
       },
       "created": "작업 #{{number}}을(를) 만들었어요"
+    },
+    "show": {
+      "team": "팀",
+      "all": "전체",
+      "mine": "내 작업",
+      "done": "완료"
     }
   },
   "drive": {
@@ -1453,32 +1450,49 @@
   },
   "routines": {
     "create": "만들기",
+    "ask": "{{name}}에게 루틴 맡기기",
+    "later": "이후",
+    "active_other": "활성 루틴 {{count}}개",
     "when": {
       "custom": "직접 설정",
       "write": "직접 입력",
       "day": "날짜",
       "monthDay": "{{day}}일",
       "lastDay": "마지막 날"
-    }
+    },
+    "sentence": {
+      "posts": "{{when}}, {{agent}}이(가) {{where}}에 게시, {{report}}",
+      "whenNew": "새로운 내용이 있을 때만",
+      "always": "매번",
+      "someAgent": "에이전트",
+      "reminds": "{{when}}, {{agent}}이(가) {{where}}에 리마인더 전송",
+      "updates": "{{when}}, {{agent}}이(가) {{where}} 위젯 업데이트",
+      "byDm": "DM",
+      "inDrive": "Drive 문서"
+    },
+    "lastTimes": "최근 실행",
+    "askAbout": "루틴 “{{name}}”에 대해: {{text}}"
   },
   "calendar": {
-    "proposalBy": "{{name}}의 제안",
-    "withNames": "참석자: {{names}}",
     "tomorrow": "내일",
-    "earlier": "오늘 지난 일정",
     "line": "{{what}}, {{more}}",
     "event": "일정",
     "call": "통화",
     "callIn": "{{place}}에서 통화",
     "callWith": "{{name}}님과 통화",
     "taskDue": "작업 마감",
-    "allDay": "하루 종일",
     "areIn_other": "{{names}}님이 통화 중",
     "lodiJoins": "{{name}} 참여",
     "callInChannel": "채널에서 통화",
-    "nothingThatDay": "예정된 일이 없어요.",
+    "nothingThatDay": "예정된 일 없음",
+    "nextUp": "다음: {{what}}, {{when}}",
+    "suggests": "{{name}}의 제안 시간",
+    "suggestsWith": "{{name}}의 제안 시간, 참석자: {{names}}",
+    "ask": "{{name}}에게 일정 맡기기",
     "repeats": "반복",
     "going": "참석하나요?",
+    "youGo": "참석 예정",
+    "youDont": "참석하지 않음",
     "timeRange": "{{from}}~{{to}}",
     "dayRange": "{{from}}~{{to}}",
     "noAnswer": "아직 응답 없음",
@@ -2267,10 +2281,9 @@
   },
   "settings": {
     "onWebsite": "웹사이트가 열려요",
-    "edit": "워크스페이스 편집",
     "group": {
-      "org": "워크스페이스",
-      "people": "사람"
+      "agents": "AI와 에이전트",
+      "connections": "연결"
     },
     "section": {
       "roles": "역할",
@@ -2670,6 +2683,7 @@
   },
   "status": {
     "title": "상태",
+    "write": "상태 입력",
     "doing": "지금 하는 일",
     "placeholder": "회의 중, 점심 중…",
     "noEmoji": "이모지 없음",

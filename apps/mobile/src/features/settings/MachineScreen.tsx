@@ -309,7 +309,8 @@ function MachinePage({ machineId }: { machineId: string }) {
           : t("desktop.use.unavailable");
 
   return (
-    <SettingsPage title={title} largeTitle>
+    <SettingsPage title={title}>
+      <Gap />
       <GroupedList>
         <GroupedRow
           leading={<ComputerPortrait kind={computerShape(m)} state={computerState(m)} size={48} />}

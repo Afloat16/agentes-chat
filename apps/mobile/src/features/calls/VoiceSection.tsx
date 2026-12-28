@@ -25,7 +25,7 @@ import { router } from "@/ui/navigation";
 import { firstArrival } from "@/ui/picture-carousel";
 import { SPACE } from "@/ui/rhythm";
 import { useFailed } from "../routines/hooks";
-import { SettingsPage } from "../settings/parts";
+import { Gap, SettingsPage } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useOrgId } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
@@ -184,28 +184,31 @@ export function VoicePickScreen({ agentId }: { agentId: string }) {
       ) : !voices.data?.length ? (
         <EmptyState icon="sound" title={t("mobile.phoneCall.voice.none")} />
       ) : (
-        <GroupedList>
-          {voiceLabels(voices.data).map((label) => {
-            const v = voices.data.find((x) => x.id === label.id) as VoiceOption;
-            const name = voiceName(t, label);
-            return (
-              <GroupedRow
-                key={v.id}
-                label={name}
-                checked={chosen === v.id}
-                disabled={set.isPending}
-                onPress={() => {
-                  if (chosen !== v.id) set.mutate({ voiceId: v.id }, { onError: failed });
-                }}
-                action={{
-                  label: t(playing === v.id ? "mobile.phoneCall.voice.stop" : "mobile.phoneCall.voice.play"),
-                  said: t("mobile.phoneCall.voice.playSaid", { voice: name }),
-                  onPress: () => void play(v),
-                }}
-              />
-            );
-          })}
-        </GroupedList>
+        <>
+          <Gap />
+          <GroupedList>
+            {voiceLabels(voices.data).map((label) => {
+              const v = voices.data.find((x) => x.id === label.id) as VoiceOption;
+              const name = voiceName(t, label);
+              return (
+                <GroupedRow
+                  key={v.id}
+                  label={name}
+                  checked={chosen === v.id}
+                  disabled={set.isPending}
+                  onPress={() => {
+                    if (chosen !== v.id) set.mutate({ voiceId: v.id }, { onError: failed });
+                  }}
+                  action={{
+                    label: t(playing === v.id ? "mobile.phoneCall.voice.stop" : "mobile.phoneCall.voice.play"),
+                    said: t("mobile.phoneCall.voice.playSaid", { voice: name }),
+                    onPress: () => void play(v),
+                  }}
+                />
+              );
+            })}
+          </GroupedList>
+        </>
       )}
     </SettingsPage>
   );
@@ -298,6 +301,7 @@ export function CameraPickScreen({ agentId }: { agentId: string }) {
         />
       </GroupedList>
       <GroupedFooter>{t("agentPage.camera.sub", { name: agent?.name ?? "" })}</GroupedFooter>
+      <Gap />
       <GroupedList>
         <GroupedRow
           label={t("agentPage.camera.shareOffice")}

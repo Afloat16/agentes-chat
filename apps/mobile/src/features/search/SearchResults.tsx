@@ -12,7 +12,7 @@ import { useOpenFile } from "../files/open";
 import { chatHref } from "../links/logic";
 import { useWarm } from "../links/warm";
 import { useOpenDm } from "../new/useOpenDm";
-import { PATH_SEPARATOR, useFoundSettings, useOpenSetting } from "../settings/SettingsSearchScreen";
+import { PATH_SEPARATOR, useFoundSettings, useOpenSetting } from "../settings/found";
 import { AgentFace, Face } from "../shared/Face";
 import { LoadFailed, NoMatch } from "../shared/FirstUse";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";

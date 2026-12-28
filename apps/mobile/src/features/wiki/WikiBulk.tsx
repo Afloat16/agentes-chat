@@ -16,7 +16,6 @@ import {
   GroupedRow,
   Locked,
   padPastFold,
-  RefreshControl,
   SCREEN_X,
   SkeletonList,
   Text,
@@ -29,7 +28,7 @@ import { useFailed } from "../routines/hooks";
 import { Gap, SettingsPage, useUnsavedGuard } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useOrgId, usePullRefresh } from "../shared/hooks";
-import { PushedLargeTitle } from "../shared/PushedLargeTitle";
+import { PaperScreen } from "../shared/PaperScreen";
 import { successHaptic } from "../shared/parts";
 
 /** The wiki's Lixeira on the phone. */
@@ -159,14 +158,7 @@ export function WikiTrashScreen() {
       </View>
     ) : null;
   return (
-    // The large title's scroll view is the screen's own first view (the system folds the title as it scrolls): the
-    // chosen pages' bar goes in its dock, never in a view around it.
-    <PushedLargeTitle
-      title={t("wiki.trash.title")}
-      bottomInset={picked.size ? 110 : 24}
-      dock={bar}
-      refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
-    >
+    <PaperScreen title={t("wiki.trash.title")} dockHeight={picked.size ? 72 : 0} dock={bar} pull={pull}>
       <Text variant="subhead" tone="muted" style={styles.lead}>
         {t("wiki.trash.text")}
       </Text>
@@ -216,7 +208,7 @@ export function WikiTrashScreen() {
           ) : null}
         </Locked>
       ) : null}
-    </PushedLargeTitle>
+    </PaperScreen>
   );
 }
 
@@ -253,6 +245,7 @@ export function WikiAgentsScreen({ ids }: { ids: string[] }) {
       action={{ label: t("common.save"), onPress: save, disabled: bulk.isPending }}
       busy={bulk.isPending}
     >
+      <Gap />
       <GroupedList>
         <GroupedRow label={t("wiki.audienceAgentsAll")} toggle={all} onPress={() => setAll(!all)} />
       </GroupedList>

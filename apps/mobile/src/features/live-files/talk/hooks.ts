@@ -34,6 +34,7 @@ import { requestComposerText } from "../../chat/composer-request";
 import { useOpenFile } from "../../files/open";
 import { chatHref } from "../../links/logic";
 import { useConnection, useDirectory, useErrorToast, useOrgId } from "../../shared/hooks";
+import { useLatest } from "../../shared/parts";
 import { liveRoute } from "../routes";
 import {
   fileAgentId,
@@ -271,7 +272,7 @@ export function useMediaPins(
   );
 }
 
-/** What in the conversation changes its line: a message, an agent starting, stepping or ending its turn. */
+/** What in a conversation changes its line: a message, an agent starting, stepping or ending its turn. */
 const RUN_EVENTS: ReadonlySet<string> = new Set([
   "message.created",
   "agent.thinking",
@@ -285,16 +286,28 @@ const RUN_EVENTS: ReadonlySet<string> = new Set([
   "run.finished",
   "run.canceled",
 ]);
-/** A burst of them (an agent's steps) reads the file's head and the messages once. */
+/** A burst of them (an agent's steps) reads the page and the messages again once. */
 const REFRESH_MS = 1000;
 const AT_WORK: ReadonlySet<string> = new Set(["thinking", "queued", "running"]);
 
+/** `useTalkRuns` of a file's conversation: its news reads the file's head again (count, who took part). */
+export function useFileRuns(fileId: string, talk: FileConversationRef | null | undefined): LiveRun[] {
+  const orgId = useOrgId();
+  const qc = useQueryClient();
+  return useTalkRuns(talk, () => {
+    void qc.invalidateQueries({ queryKey: keys.artifact(orgId, fileId), exact: true });
+  });
+}
+
 /**
- * The agents at work in the file's conversation now, live while the file's screen is in view (its channel's events,
- * the server's active runs on open and after a reconnect); a burst of news reads the file's head (count, who took
- * part) and the conversation's messages again, once.
+ * The agents at work now in the conversation of what a page shows (a file's, a task's), live while the page is in view:
+ * its channel's events, the server's active runs on open and after a reconnect. A burst of news reads the page
+ * (`onNews`) and the conversation's messages again, once.
  */
-export function useTalkRuns(fileId: string, talk: FileConversationRef | null | undefined): LiveRun[] {
+export function useTalkRuns(
+  talk: { channelId: string; rootId: string } | null | undefined,
+  onNews: () => void,
+): LiveRun[] {
   const orgId = useOrgId();
   const api = useApi();
   const qc = useQueryClient();
@@ -304,18 +317,19 @@ export function useTalkRuns(fileId: string, talk: FileConversationRef | null | u
   const channelId = talk?.channelId ?? null;
   const rootId = talk?.rootId ?? null;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Back on the file (its conversation was over it): its head is read again, what was said there may have moved it.
+  const news = useLatest(onNews);
+  // Back on the page (its conversation was over it): it is read again, what was said there may have moved it.
   const shown = useRef(false);
   useEffect(() => {
     if (!channelId || !rootId || !focused) return;
-    if (shown.current) void qc.invalidateQueries({ queryKey: keys.artifact(orgId, fileId), exact: true });
+    if (shown.current) news();
     shown.current = true;
     let alive = true;
     const refresh = () => {
       if (timer.current) return;
       timer.current = setTimeout(() => {
         timer.current = null;
-        void qc.invalidateQueries({ queryKey: keys.artifact(orgId, fileId), exact: true });
+        news();
         void qc.invalidateQueries({ queryKey: keys.thread(orgId, channelId, rootId) });
       }, REFRESH_MS);
     };
@@ -347,7 +361,7 @@ export function useTalkRuns(fileId: string, talk: FileConversationRef | null | u
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
     };
-  }, [channelId, rootId, focused, api, orgId, fileId, qc, connection]);
+  }, [channelId, rootId, focused, api, orgId, news, qc, connection]);
   return useMemo(
     () => (channelId ? runsInChannel(streams, channelId).filter((r) => AT_WORK.has(r.status)) : []),
     [streams, channelId],

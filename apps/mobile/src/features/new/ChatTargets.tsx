@@ -147,7 +147,6 @@ function Recipients<T>({
           <GroupedRow
             label={t("mobile.activity.more")}
             value={String(remaining)}
-            accent
             onPress={() => setExpanded({ query, pages: pages + 1 })}
           />
         ) : null}

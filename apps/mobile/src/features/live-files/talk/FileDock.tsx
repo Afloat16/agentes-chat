@@ -5,70 +5,38 @@ import {
   keys,
   type LiveSelection,
   type Message,
-  newClientId,
-  postMessageMutation,
   type TalkKind,
   useApi,
   useFileUnread,
 } from "@agenteschat/client";
-import { activityText } from "@agenteschat/client/lib/activity";
 import { looksLikeApiKey } from "@agenteschat/client/lib/api-key-text";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { textOrMedia } from "@agenteschat/client/lib/media";
 import { joinDrafts, tooLongToSend } from "@agenteschat/client/lib/message-length";
 import { can } from "@agenteschat/client/lib/permissions";
-import { MutationObserver, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AccessibilityInfo, StyleSheet, type TextInputInstance, View } from "react-native";
 import { drafts } from "@/lib/drafts";
 import { useOrg } from "@/providers/org";
-import {
-  Button,
-  Count,
-  corners,
-  DOCK,
-  type DockShape,
-  Icon,
-  type IconName,
-  PressScale,
-  SOFT_BUTTON,
-  Text,
-  TOUCH,
-  useTheme,
-  useToast,
-} from "@/ui";
-import { FIELD_COLUMNS } from "@/ui/Composer";
-import { SPACE } from "@/ui/rhythm";
-import { os } from "@/ui/Text";
-import { CHROME_MAX_SCALE } from "@/ui/type-scale";
-import { FitText } from "@/ui/WordCutText";
-import { nameInk, workingEntries } from "../../chat/logic";
+import { DOCK, type DockShape, useToast } from "@/ui";
 import { ComposerQuote } from "../../chat/QuoteLine";
 import { useKeyGuard } from "../../chat/useKeyGuard";
-import { AgentFace } from "../../shared/Face";
-import { useDirectory, useErrorToast, useMeId, useOrgId } from "../../shared/hooks";
-import { agentLook } from "../../shared/logic";
-import { MentionCount, useLatest } from "../../shared/parts";
+import { ASK_MISSED, type AskEnd, AskField, AskSaid, MISSED_MS, SAID_MS } from "../../shared/AskGlass";
+import { FIELD_LEAST } from "../../shared/GlassField";
+import { useErrorToast, useOrgId } from "../../shared/hooks";
+import { useLatest } from "../../shared/parts";
 import { useSheet } from "../../shared/SheetHost";
-import { FIELD_LEAST, GlassField } from "../shared/GlassField";
-import { letKeysGo } from "../shared/KeepsKeys";
-import { dockLine, dockSend } from "./dock";
-import { type TalkFile, useFileAgent, useOpenFileTalk, useTalkMessages, useTalkRuns } from "./hooks";
+import { TalkRests } from "../../shared/TalkRests";
+import { useSayIn } from "../../shared/useSayIn";
+import { dockSend } from "./dock";
+import { type TalkFile, useFileAgent, useFileRuns, useOpenFileTalk, useTalkMessages } from "./hooks";
 import { aboutWords, talkKindOf } from "./logic";
 import { fileWords, keepFileWords, useFileWords, wordsToTalk } from "./store";
 
-/** The agent's face in the glass, in each of its shapes. */
-export const DOCK_FACE = 32;
-/** How long it says that the words went, and what didn't go, which one reads and may want to look into. */
-const SAID_MS = 3200;
-const MISSED_MS = 8000;
-
-type How = "sent" | "waits" | "refused";
 /** What the glass holds over the page's own: the place to write, then what became of the words. */
 type Now =
   | { at: "write"; about: LiveSelection | null; words: string; opened: number }
-  | { at: "said"; how: How; to: string | null };
+  | { at: "said"; how: AskEnd; to: string | null };
 
 export interface FileDock {
   /** The file's agent (`useFileAgent`), whose face asks for a change in every shape of the glass. */
@@ -98,9 +66,9 @@ export function useFileDock(
   const { t } = useTranslation();
   const orgId = useOrgId();
   const { org } = useOrg();
-  const meId = useMeId();
   const api = useApi();
   const qc = useQueryClient();
+  const sayIn = useSayIn();
   const toast = useToast();
   const failed = useErrorToast();
   const askAboutKey = useKeyGuard(useSheet());
@@ -135,12 +103,13 @@ export function useFileDock(
   }, []);
 
   /** What became of the words, unless the person is already writing others: then it is said over the page. */
-  const say = (how: How, to: string | null) => {
-    if (isWriting.current && how !== "sent") toast({ title: t(SAYS[how]), icon: how === "waits" ? "clock" : "x" });
+  const say = (how: AskEnd, to: string | null) => {
+    if (isWriting.current && how !== "sent")
+      toast({ title: t(ASK_MISSED[how]), icon: how === "waits" ? "clock" : "x" });
     else setNow({ at: "said", how, to });
   };
   const send = useLatest((typed: string, on: LiveSelection | null, sure: boolean) => {
-    if (!file || !kind || !meId || !typed.trim()) return;
+    if (!file || !kind || !typed.trim()) return;
     if (tooLongToSend(typed)) {
       // The conversation's own field says why they can't go, and offers to send them as a file.
       openTalk();
@@ -166,23 +135,16 @@ export function useFileDock(
     about.current = null;
     setTall(FIELD_LEAST);
     say("sent", to);
-    const post = (at: FileConversationRef) =>
-      new MutationObserver(
-        qc,
-        postMessageMutation(api, qc, orgId, at.channelId, {
-          me: { id: meId },
-          mentioned: () => (called && asked ? [asked.id] : []),
-          // The message is in the conversation either way, with its reason and its retry.
-          onFailed: (_error, { waits }) => say(waits ? "waits" : "refused", to),
-        }),
-      )
-        .mutate({
-          body,
-          clientId: newClientId(),
-          threadId: at.rootId,
-          ...(on ? { meta: { liveRef: { artifactId: file.id, kind, title: file.title, selection: on } } } : {}),
-        })
-        .catch(() => {});
+    const post = async (at: FileConversationRef) => {
+      const how = await sayIn({
+        channelId: at.channelId,
+        threadId: at.rootId,
+        body,
+        calls: called && asked ? [asked.id] : [],
+        ...(on ? { meta: { liveRef: { artifactId: file.id, kind, title: file.title, selection: on } } } : {}),
+      });
+      if (how !== "sent") say(how, to);
+    };
     if (talk) {
       void post(talk);
       return;
@@ -236,7 +198,7 @@ export function useFileDock(
       return {
         key: `said-${now.how}`,
         height: DOCK.height,
-        content: <Said how={now.how} to={now.to} onOpen={openTalk} />,
+        content: <AskSaid how={now.how} to={now.to} onOpen={openTalk} />,
       };
     return {
       key: "write",
@@ -284,132 +246,47 @@ export function useFileDock(
   return { agent, label, shape, rest, write, messages };
 }
 
-/**
- * The glass with nothing in one's hands: the agent's face and what to do with it (`dockLine`), then the conversation,
- * once something was said there. It hears that conversation by itself, so its news never draws the file again.
- */
+/** The glass with nothing in one's hands. It hears the file's conversation by itself, so its news never draws the file. */
 const Rests = memo(function Rests({
   file,
-  agentId,
-  hint,
-  short,
-  writes,
-  end,
   onWrite,
-  onOpen,
+  ...glass
 }: {
   file: TalkFile;
-  /** Whom it asks; null: it only talks about the file. */
   agentId: string | null;
-  /** "Ask Flor for a change", "Talk about this document"; and in less room. */
   hint: string;
   short: string;
-  /** I may write there. */
   writes: boolean;
   end: ReactNode;
   onWrite: () => void;
   onOpen: () => void;
 }) {
-  const { t } = useTranslation();
-  const { colors, scheme } = useTheme();
-  const orgId = useOrgId();
-  const meId = useMeId();
-  const dir = useDirectory();
   const talk = file.conversation ?? null;
   const messages = useTalkMessages(talk);
-  const runs = useTalkRuns(file.id, talk);
-  const { unread, mentions } = useFileUnread(orgId, file.id);
+  const runs = useFileRuns(file.id, talk);
+  const { unread, mentions } = useFileUnread(useOrgId(), file.id);
   const draft = useFileWords(file.id, talk);
-  const line = useMemo(() => {
-    const entries = workingEntries(runs, [], (id) => dir.anyAgent(id)?.name ?? "");
-    const worker = entries.find((e) => e.type === "agent");
-    const said = unread > 0 ? messages.findLast((m) => m.author.id !== meId) : undefined;
-    return dockLine({
-      draft,
-      working: worker ? { agentId: worker.id, text: activityText(t, entries) } : null,
-      unread: said ? { name: dir.nameOf(said.author), text: textOrMedia(t, said.body, said.meta) } : null,
-    });
-  }, [draft, runs, unread, messages, meId, dir, t]);
-  // The file says how many as it was last read, and what was said since then stands in the conversation already.
-  const count = Math.max(talk?.count ?? 0, messages.length);
-  const face = line.kind === "working" ? line.agentId : agentId;
-  const words = line.kind === "hint" ? hint : line.text;
-  const color =
-    line.kind === "working"
-      ? nameInk(agentLook(dir.anyAgent(line.agentId)).color, scheme === "dark")
-      : line.kind === "hint"
-        ? colors.muted
-        : colors.ink;
-  const reads = line.kind === "unread" || !writes;
   return (
-    <View style={styles.rest}>
-      <PressScale
-        haptic={false}
-        onPress={reads ? onOpen : () => onWrite()}
-        accessibilityRole="button"
-        accessibilityLabel={line.kind === "draft" ? `${t("mobile.chats.draft")} ${words}` : words}
-        {...(reads ? { accessibilityHint: t("mobile.live.talk.openHint") } : {})}
-        style={styles.fill}
-        contentStyle={styles.ask}
-      >
-        <Who agentId={face} works={line.kind === "working"} />
-        <FitText
-          variant="body"
-          whole={words}
-          short={line.kind === "hint" ? short : words}
-          maxFontSizeMultiplier={CHROME_MAX_SCALE}
-          style={[line.kind === "unread" || line.kind === "working" ? styles.strong : null, { color }]}
-        />
-      </PressScale>
-      {count > 0 || mentions > 0 ? (
-        <PressScale
-          onPress={onOpen}
-          accessibilityRole="button"
-          accessibilityLabel={[
-            t("live.conversation.toggle", { count }),
-            mentions > 0 ? t("shell.unreadMentions", { count: mentions }) : null,
-          ]
-            .filter(Boolean)
-            .join(", ")}
-          hitSlop={{ top: SLOP, bottom: SLOP }}
-          style={[styles.talk, { backgroundColor: colors.tonal }]}
-          contentStyle={styles.talkIn}
-        >
-          <Icon name="chat" size={18} color={colors.ink2} />
-          {mentions > 0 ? <MentionCount count={mentions} /> : <Count value={count} max={99} color={colors.ink2} />}
-        </PressScale>
-      ) : null}
-      {end}
-    </View>
+    <TalkRests
+      {...glass}
+      draft={draft}
+      runs={runs}
+      messages={messages}
+      count={talk?.count ?? 0}
+      unread={unread}
+      mentions={mentions}
+      onWrite={() => onWrite()}
+    />
   );
 });
 
-/** Who is asked, at the start of the glass: the agent's face, in its aura while it works, or the conversation's mark. */
-function Who({ agentId, works = false }: { agentId: string | null; works?: boolean }) {
-  const { colors } = useTheme();
-  if (agentId)
-    return (
-      <AgentFace agentId={agentId} size={DOCK_FACE} live={false} mode={works ? "run" : "idle"} auraSize={DOCK.height} />
-    );
-  return (
-    <View style={styles.mark}>
-      <Icon name="chat" size={22} color={colors.muted} />
-    </View>
-  );
-}
-
-/** The place to write, over the keyboard: the conversation's own field, with what the words are about over them. */
+/** The place to write, with what the words are about over them. */
 function Writes({
-  agentId,
   kind,
-  hint,
   about,
-  words,
-  onWords,
   onAbout,
-  onHeight,
   onSend,
-  onClose,
+  ...field
 }: {
   agentId: string | null;
   kind: TalkKind | null;
@@ -423,31 +300,11 @@ function Writes({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const { colors } = useTheme();
-  const input = useRef<TextInputInstance | null>(null);
-  const [text, setText] = useState(words);
   const [on, setOn] = useState(about);
-  const typed = text.trim().length > 0;
-  // The words go as the keyboard does, once.
-  const sends = useRef(false);
-  const over = useRef(false);
-  const ends = useLatest(() => {
-    if (over.current) return;
-    over.current = true;
-    if (sends.current) onSend(text, on);
-    else onClose();
-  });
   return (
-    <GlassField
-      input={input}
-      value={text}
-      onChangeText={(next) => {
-        setText(next);
-        onWords(next);
-      }}
-      hint={hint}
-      onHeight={onHeight}
-      onClose={ends}
+    <AskField
+      {...field}
+      onSend={(words) => onSend(words, on)}
       over={
         on && kind ? (
           <ComposerQuote
@@ -460,81 +317,6 @@ function Writes({
           />
         ) : null
       }
-      start={<Who agentId={agentId} />}
-      end={
-        <PressScale
-          to={0.9}
-          unstable_pressDelay={0}
-          disabled={!typed}
-          onPress={() => {
-            sends.current = true;
-            letKeysGo(input, ends);
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={t("mobile.a11y.send")}
-          accessibilityState={{ disabled: !typed }}
-          hitSlop={FIELD_COLUMNS.inset}
-          {...(typed ? { ripple: { color: colors.bg } } : {})}
-          style={[styles.send, { backgroundColor: typed ? colors.ink : colors.tonal }]}
-          contentStyle={styles.middle}
-        >
-          <Icon name="send" size={os === "ios" ? 18 : 24} color={typed ? colors.bg : colors.muted} />
-        </PressScale>
-      }
     />
   );
 }
-
-const SAYS = { waits: "voice.waiting", refused: "mobile.live.dock.notSent" } as const;
-const MARKS: Record<How, IconName> = { sent: "check", waits: "clock", refused: "info" };
-
-/** What became of the words, with the conversation a touch away. */
-function Said({ how, to, onOpen }: { how: How; to: string | null; onOpen: () => void }) {
-  const { t } = useTranslation();
-  const { colors } = useTheme();
-  const words =
-    how === "sent" ? (to ? t("mobile.live.dock.sentTo", agentGrammar(to)) : t("mobile.live.dock.sent")) : t(SAYS[how]);
-  useEffect(() => AccessibilityInfo.announceForAccessibility(words), [words]);
-  const fill = how === "sent" ? colors.ink : how === "waits" ? colors.tonal : colors.danger;
-  return (
-    <View style={styles.said}>
-      <View style={[styles.done, { backgroundColor: fill }]}>
-        <Icon name={MARKS[how]} size={14} color={how === "waits" ? colors.ink2 : colors.bg} weight="semibold" />
-      </View>
-      <Text variant="cardTitle" numberOfLines={2} maxFontSizeMultiplier={CHROME_MAX_SCALE} style={styles.saidWords}>
-        {words}
-      </Text>
-      <Button variant="secondary" size="sm" centered label={t("island.open")} onPress={onOpen} />
-    </View>
-  );
-}
-
-/** What a soft button in the glass reaches past itself, up and down. */
-const SLOP = (TOUCH - SOFT_BUTTON) / 2;
-const styles = StyleSheet.create({
-  rest: { flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE[2], paddingEnd: SPACE[2] },
-  fill: { flex: 1, minWidth: 0 },
-  ask: { flexDirection: "row", alignItems: "center", gap: SPACE[3], paddingStart: SPACE[2], height: DOCK.height },
-  strong: { fontWeight: "500" },
-  mark: { width: DOCK_FACE, height: DOCK_FACE, alignItems: "center", justifyContent: "center" },
-  talk: { height: SOFT_BUTTON, borderRadius: SOFT_BUTTON / 2 },
-  talkIn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: SPACE[1],
-    paddingHorizontal: SPACE[3],
-  },
-  send: { width: FIELD_COLUMNS.button, height: FIELD_COLUMNS.button, borderRadius: FIELD_COLUMNS.button / 2 },
-  middle: { alignItems: "center", justifyContent: "center" },
-  said: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SPACE[3],
-    paddingStart: SPACE[3],
-    paddingEnd: SPACE[2],
-  },
-  done: { width: 26, height: 26, ...corners(13, 13, 13, 4), alignItems: "center", justifyContent: "center" },
-  saidWords: { flex: 1, minWidth: 0, fontWeight: "500" },
-});

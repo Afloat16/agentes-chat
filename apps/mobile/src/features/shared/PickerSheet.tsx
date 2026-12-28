@@ -27,6 +27,7 @@ import {
   type Tray,
   takeTouch,
   trayInFront,
+  useSheetWay,
   useTheme,
 } from "@/ui";
 import { useRowDirectory } from "../chat/row-data";
@@ -36,7 +37,7 @@ import { useColors } from "./hooks";
 import { agentLook } from "./logic";
 import { ActionList, useLatest } from "./parts";
 import { menuOf } from "./picker-menu";
-import { sectionsOf } from "./picker-sections";
+import { sectionsOf, startOf } from "./picker-sections";
 import { setSheetUp } from "./sheet-up";
 import { useSteadyHeight } from "./steady";
 
@@ -92,6 +93,8 @@ export interface PickAsk {
   question?: boolean | undefined;
   /** The options are things to do, which may open something of their own: a sheet's pick is told once that is gone. */
   acts?: boolean | undefined;
+  /** What one picks from isn't a list (a month's days): drawn by the caller, its head too, with no `options`. */
+  draw?: ((pick: (key: string) => void) => ReactNode) | undefined;
 }
 
 const ANDROID = Platform.OS === "android";
@@ -356,6 +359,23 @@ function PickList({
   const searchable = searchedOf(ask);
   const { style: tall, onLayout } = useSteadyHeight(steady && searchable);
   const typed = query.trim();
+  // A long list opens where the chosen one stands (an hour of the day), and at its top as soon as one searches.
+  const { startAt } = useSheetWay();
+  const begun = useRef(false);
+  const begin = (height: number) => {
+    if (begun.current) return;
+    begun.current = true;
+    const y = startOf(
+      options.findIndex((o) => o.key === ask.value),
+      options.length,
+      height,
+    );
+    if (y > 0) startAt?.(y);
+  };
+  const search = (words: string) => {
+    setQuery(words);
+    if (words.trim() !== typed) startAt?.(0);
+  };
   // Every typed word, accents and case aside, in the option's name or its line (as the app's other pickers search).
   const shown = useMemo(
     () =>
@@ -363,6 +383,11 @@ function PickList({
     [options, typed],
   );
   const live = options.length <= LIVE_UP_TO;
+  const picks = (key: string) => {
+    pickMade();
+    onPick(key);
+  };
+  if (ask.draw) return ask.draw(picks);
   const head = ask.title ? (
     <SheetTitle
       title={ask.title}
@@ -371,7 +396,7 @@ function PickList({
         searchable ? (
           <SearchField
             value={query}
-            onChangeText={setQuery}
+            onChangeText={search}
             onFocus={() => onTyping?.(true)}
             onBlur={() => onTyping?.(false)}
             placeholder={t("mobile.search.placeholder")}
@@ -399,10 +424,7 @@ function PickList({
             ...(ask.value != null && o.key === ask.value
               ? { trailing: <Icon name="check" size={CHECK} color={c.ink} /> }
               : {}),
-            onPress: () => {
-              pickMade();
-              onPick(o.key);
-            },
+            onPress: () => picks(o.key),
           }))}
         />
       </>
@@ -410,7 +432,13 @@ function PickList({
   return (
     <>
       {head}
-      <View style={[styles.list, tall]} {...(onLayout ? { onLayout } : {})}>
+      <View
+        style={[styles.list, tall]}
+        onLayout={(e) => {
+          onLayout?.(e);
+          begin(e.nativeEvent.layout.height);
+        }}
+      >
         {sectionsOf(shown).map((group) => (
           <Fragment key={group.key}>
             {group.title ? <GroupedHeader>{group.title}</GroupedHeader> : null}
@@ -445,10 +473,7 @@ function PickList({
                     {...(ask.lit ? { selected: picked } : { checked: picked })}
                     faint={Boolean(o.disabled)}
                     disabled={Boolean(o.disabled)}
-                    onPress={() => {
-                      pickMade();
-                      onPick(o.key);
-                    }}
+                    onPress={() => picks(o.key)}
                   />
                 );
               })}

@@ -32,7 +32,7 @@ export function useDriveCreate({
       icon: LIVE_ICON[kind],
       sf: LIVE_SF[kind],
       label: t(`live.kinds.${kind}`),
-      onPress: () => void maker.make(kind, { folderId }),
+      onPress: () => maker.make(kind, { folderId }),
     })),
     { icon: "drive", sf: "folder.badge.plus", label: t("drive.newFolder"), onPress: () => void newFolder(folderId) },
     { icon: "upload", sf: "arrow.up.to.line", label: t("files.upload"), onPress: uploader.pick },
@@ -42,6 +42,8 @@ export function useDriveCreate({
         label: t("live.kinds.newMenu"),
         disabled: uploader.busy || maker.busy !== null,
         onPress: () => chooseAction(t("live.kinds.newMenu"), items, t("mobile.common.cancel")),
+        // The bar at the tabs' foot has them in its glass.
+        makes: items,
       }
     : null;
   /** The same in a bar of the system's, whose button opens its own menu. */

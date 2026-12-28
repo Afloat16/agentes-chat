@@ -137,8 +137,9 @@ export const featureKeysEn = {
     /** Read aloud with what opens it: the workspace's name over the list. */
     title: "Menu",
     close: "Close menu",
-    /** The row that unfolds the rest of the places. */
-    more: "More",
+    /** My tasks due by today, at the end of their row. */
+    forToday_one: "{{count}} for today",
+    forToday_other: "{{count}} for today",
     /** Under the workspaces, when there are more than it lists. */
     allWorkspaces: "See all",
     unreadElsewhere: "Unread in other workspaces",
@@ -366,6 +367,9 @@ export const featureKeysEn = {
     create: "Create",
     routineHint: "An agent does it on their own, on a schedule",
     wikiPage: "Wiki page",
+    event: "Event",
+    /** The strip of people and agents under what there is to start. */
+    talk: "Chat with someone",
     inviteHint: "By email or link",
     agent: {
       question: "What will this agent do?",
@@ -1235,8 +1239,6 @@ export const featureKeysEn = {
    * setting answers to (comma-separated, never shown).
    */
   settingsSearch: {
-    open: "Search settings",
-    title: "Search",
     placeholder: "Search settings",
     workspace: "Workspace settings",
     words: {
@@ -1259,7 +1261,7 @@ export const featureKeysEn = {
       language: "English, Portuguese, Spanish",
       about: "version, licenses",
       aiAccounts: "key, API, provider, plan, model",
-      general: "name, logo, time zone, context",
+      general: "name, logo, color, time zone, context",
       media: "GIFs, stickers",
       members: "members, people, team",
       invites: "invite, link",
@@ -1337,8 +1339,6 @@ export const featureKeysEn = {
     issuesWithMe_one: "{{count}} with you",
     issuesWithMe_other: "{{count}} with you",
     connectors: "Apps",
-    preferences: "Preferences",
-    yourAgents: "Your agents",
     newAgent: "New",
     thinksWith: "They think with",
     on: "On",
@@ -1373,7 +1373,6 @@ export const featureKeysEn = {
     workspaceMoreServers_one: "{{count}} more, on other servers",
     workspaceMoreServers_other: "{{count}} more, on other servers",
     /** The last row of your agents on Você: the Agents tab. */
-    allAgents: "See all",
     /** The group of what you work on (tasks, routines, wiki, drive, dashboards, memory). */
     work: "Work",
     dashboards: "Dashboards",
@@ -1541,19 +1540,23 @@ export const featureKeysEn = {
   issues: {
     title: "Tasks",
     new: "New task",
-    /** The two views on Tarefas' segmented control. */
+    /** Its two views, in its menu. */
     viewList: "List",
     viewBoard: "Board",
     search: "Search tasks",
-    /** The list's sections, in order. */
+    /** The glass at its foot, which asks the workspace's right hand. */
+    ask: "Ask the team for something",
+    /** The words over the list, each a few letters long. `all` stands in `team`'s place where one works alone. */
+    show: { team: "Team", all: "All", mine: "For me", done: "Done" },
+    /** The list's groups, in order. */
     list: {
-      mine: "For you",
-      in_progress: "In progress",
       in_review: "In review",
+      in_progress: "In progress",
       todo: "To do",
       doneToday: "Done today",
+      doneBefore: "Done before",
     },
-    /** A section over the list and the board: tasks with unread messages that neither shows below. */
+    /** Over the list and the board: tasks with unread messages that neither shows below. */
     unreadElsewhere: "Unread, not shown below",
     filters: "Filter tasks",
     section: {
@@ -1576,10 +1579,6 @@ export const featureKeysEn = {
       canceled: "Canceled",
     },
     until: "due {{date}}",
-    createdBy: "created by {{name}}",
-    fromMessage: "from a message",
-    fromAgent: "from a request to an agent",
-    fromWebhook: "from {{provider}}",
     workingFor_one: "working for {{count}} min",
     workingFor_other: "working for {{count}} min",
     justStarted: "just started",
@@ -1592,17 +1591,15 @@ export const featureKeysEn = {
     removeFileText: "The file stays in the Drive.",
     subIssues: "Subtasks",
     talk: "Chat",
+    /** On an open task with none: a tap writes it. */
+    addDescription: "Write a description",
     finish: "Mark done",
     reopen: "Reopen",
     finished: "#{{number}} done",
     reopened: "#{{number}} reopened",
     changed: "Task updated",
-    moved: "#{{number}} moved to {{column}}",
     more: "More options",
     actions: {
-      status: "Column",
-      priority: "Priority",
-      assignee: "Who does it",
       cancel: "Cancel task",
       canceled: "#{{number}} canceled",
       /** The system alert before cancelling a task from its menu. */
@@ -1738,6 +1735,13 @@ export const featureKeysEn = {
   // Rotinas (the rest of its words are the web's, `routines.*`).
   routines: {
     create: "Create",
+    /** The page's glass at rest: words for the workspace's coordinator, who makes the routine. */
+    ask: "Ask {{name}} for a routine",
+    /** Over the routines that run after tomorrow, under "Today" and "Tomorrow". */
+    later: "Later",
+    /** The page's own title: how many are on. */
+    active_one: "{{count}} active routine",
+    active_other: "{{count}} active routines",
     /** The form's "when" as rows, each value picked from the system's list. */
     when: {
       /** Repetição's value for a rule only the written phrase says (every 2 weeks, several times a day…). */
@@ -1749,18 +1753,35 @@ export const featureKeysEn = {
       monthDay: "Day {{day}}",
       lastDay: "Last day",
     },
+    /**
+     * A routine read as one sentence, each gap a part one presses to change it. {{when}} begins it: "Every Wednesday at
+     * 9:00 AM", "New Sentry issue". {{where}} brings its own preposition: "in #general".
+     */
+    sentence: {
+      posts: "{{when}}, {{agent}} posts {{where}}, {{report}}",
+      /** {{report}}, in the middle of the sentence. */
+      whenNew: "only when there's something new",
+      always: "every time",
+      /** {{agent}}, while nobody is picked. */
+      someAgent: "an agent",
+      /** A plain reminder from the chat: a message at a time, with no run. */
+      reminds: "{{when}}, {{agent}} sends a reminder {{where}}",
+      /** A widget's own routine, {{where}} being the widget's name. */
+      updates: "{{when}}, {{agent}} updates the {{where}} widget",
+      /** {{where}}, for a routine that posts in its owner's DM with the agent. */
+      byDm: "by DM",
+      /** {{where}}, for one that writes a document in the Drive. */
+      inDrive: "in a Drive document",
+    },
+    /** Over what a routine did the last times it ran. */
+    lastTimes: "Recent runs",
+    /** What the agent hears when a person asks for a change from the routine's page. */
+    askAbout: "About the routine “{{name}}”: {{text}}",
   },
   // Calendário (the web's words are `calendar.*`; these are the phone's own).
   calendar: {
-    /** An agent's proposed time among the day's rows, under its title. */
-    proposalBy: "{{name}}'s proposal",
-    proposalBy_female: "{{name}}'s proposal",
-    /** Who a proposal is with, under where it is held: people and agents. */
-    withNames: "With {{names}}",
-    /** A day's heading in the schedule, before its weekday. */
+    /** Over the routines that run then. */
     tomorrow: "Tomorrow",
-    /** A quiet button over today's rows: shows what is already over today. */
-    earlier: "Earlier today",
     /** A line of two facts: "Google Meet, 45 min", "Today, 2:00 PM to 2:45 PM". */
     line: "{{what}}, {{more}}",
     /** What an event is, when it names no place. `call`: a call (a noun) in a channel this person can't see. */
@@ -1771,8 +1792,6 @@ export const featureKeysEn = {
     callWith: "Call with {{name}}",
     /** A task due that day, under its title. */
     taskDue: "Task due",
-    /** After "Event" or its place, for one that takes the whole day. */
-    allDay: "all day",
     /** On an event's page, under its call: who is in it now ("Walter and Maya are in"). */
     areIn_one: "{{names}} is in",
     areIn_other: "{{names}} are in",
@@ -1780,11 +1799,20 @@ export const featureKeysEn = {
     lodiJoins: "{{name}} joins",
     /** The event form's row that picks the channel to hold a call in, and that list's title. */
     callInChannel: "Call in a channel",
-    /** A day with nothing on it. */
-    nothingThatDay: "Nothing planned.",
+    /** A day with nothing on it, and under it what comes after: "Next: Planning, Fri, Dec 4, 3:00 PM". */
+    nothingThatDay: "Nothing planned",
+    nextUp: "Next: {{what}}, {{when}}",
+    /** On a time an agent proposes, over its two answers: `names` are the others it would be with. */
+    suggests: "{{name}} suggests this time",
+    suggestsWith: "{{name}} suggests this time, with {{names}}",
+    /** The page's glass at rest: words for the workspace's coordinator, who books it. */
+    ask: "Ask {{name}} to book something",
     repeats: "Repeats",
     /** Over the reader's answer to an event they're invited to: Going / Not going. */
     going: "Are you going?",
+    /** The reader's own answer, already given. */
+    youGo: "You're going",
+    youDont: "You're not going",
     /** An event's times: "2:00 PM to 3:00 PM". */
     timeRange: "{{from}} to {{to}}",
     /** Its days when it takes several: "Thu, Dec 4 to Sat, Dec 6". */
@@ -2691,11 +2719,10 @@ export const featureKeysEn = {
   },
   settings: {
     onWebsite: "Opens the website",
-    edit: "Edit workspace",
-    /** The page's four groups. */
+    /** The page's groups that have a name. */
     group: {
-      org: "Workspace",
-      people: "People",
+      agents: "AI and agents",
+      connections: "Connections",
     },
     /** Shorter names for the rows whose group already says the rest (the web's are `settings.section.*`). */
     section: {
@@ -3152,6 +3179,7 @@ export const featureKeysEn = {
   },
   status: {
     title: "Status",
+    write: "Write a status",
     doing: "What you're doing",
     placeholder: "In a meeting, at lunch…",
     noEmoji: "No emoji",

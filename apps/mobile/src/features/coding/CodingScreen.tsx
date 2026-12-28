@@ -9,7 +9,6 @@ import {
   GroupedHeader,
   GroupedList,
   GroupedRow,
-  RefreshControl,
   SCREEN_X,
   SkeletonList,
   Text,
@@ -20,7 +19,7 @@ import { useOpenDm } from "../new/useOpenDm";
 import { AgentFace } from "../shared/Face";
 import { FirstUse, LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useOrgId, usePullRefresh } from "../shared/hooks";
-import { PushedLargeTitle } from "../shared/PushedLargeTitle";
+import { PaperScreen } from "../shared/PaperScreen";
 import { RowWorkingLine } from "../shared/RowWorkingLine";
 import { usePresenceOf } from "../status/hooks";
 import { CODING_NEW_HREF, sessionChatHref, sessionStateKey, sessionsByRepo, statWords } from "./logic";
@@ -59,11 +58,10 @@ export function CodingScreen() {
   const openNew = () => router.push(CODING_NEW_HREF as never);
   let row = 0;
   return (
-    <PushedLargeTitle
+    <PaperScreen
       title={t("codeSessions.title")}
-      grouped
       actions={[{ icon: "plus", sf: "plus", label: t("codeSessions.list.new"), onPress: openNew }]}
-      refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
+      pull={pull}
     >
       <Text variant="footnote" tone="muted" style={styles.notice}>
         {t("coding.retiring")}{" "}
@@ -111,7 +109,7 @@ export function CodingScreen() {
           </LayoutAnimationConfig>
         </Animated.View>
       )}
-    </PushedLargeTitle>
+    </PaperScreen>
   );
 }
 

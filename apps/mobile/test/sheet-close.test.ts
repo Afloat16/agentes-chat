@@ -4,16 +4,8 @@ import { join } from "node:path";
 // React Native as the tests run it (iOS), mocked before the rhythm loads.
 import "./app-state";
 
-const {
-  BAR_BEFORE_26,
-  BAR_BUTTON,
-  BAR_GLASS_TINT_26,
-  BAR_SYMBOL_INK,
-  barGlassTint,
-  barSymbolInk,
-  barSymbolOf,
-  glassBars,
-} = await import("../src/ui/bar-button");
+const { BAR_BEFORE_26, BAR_BUTTON, BAR_GLASS_TINT_26, BAR_SYMBOL_INK, barGlassTint, barSymbolInk, barSymbolOf } =
+  await import("../src/ui/bar-button");
 const { SF_SYMBOLS } = await import("../src/ui/icons.sf");
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../src", path), "utf8");
@@ -31,8 +23,6 @@ describe("a sheet's close is the system's bar button, wherever the bar is drawn"
     expect(barSymbolOf("x")).toBe(BAR_BUTTON.symbol);
     expect(barSymbolOf("plus")).toBe(BAR_BUTTON.symbol);
     expect(barSymbolOf("back")).toBe(BAR_BUTTON.back);
-    expect(glassBars("ios", "26.0")).toBe(true);
-    expect(glassBars("ios", "27.2")).toBe(true);
     // The same symbols as the native bar's close and back.
     expect(SF_SYMBOLS.x?.sf).toBe("xmark");
     expect(SF_SYMBOLS.back?.sf).toBe("chevron.left");
@@ -44,8 +34,6 @@ describe("a sheet's close is the system's bar button, wherever the bar is drawn"
     expect(BAR_BEFORE_26).toEqual({ row: 56, symbol: { size: 17, scale: "large", weight: "regular" } });
     expect(barSymbolOf("x", false)).toBe(BAR_BEFORE_26.symbol);
     expect(barSymbolOf("back", false)).toBe(BAR_BUTTON.back);
-    for (const version of ["16.4", "17.5", "18.6", undefined]) expect(glassBars("ios", version)).toBe(false);
-    expect(glassBars("android", 36)).toBe(false);
     // A bar takes its symbol by the glass the button draws.
     expect(src("ui/BarButton.tsx")).toContain("const symbol = barSymbolOf(icon, liquidHere);");
   });

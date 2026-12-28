@@ -4,7 +4,7 @@ import { PixelRatio, type StyleProp, StyleSheet, View, type ViewStyle } from "re
 import { useLivePaused } from "@/agent/live";
 import { ditherPixels, hasPixels, keepPixels, type PixelPictureProps, PixelPictureView } from "@/lib/app-perf";
 import { useReducedMotion, useTheme } from "@/ui/theme";
-import { LIGHT_CELLS, lightCells } from "./clear-sky";
+import { LIGHT_CELLS, lightCells, type SkyLightName } from "./clear-sky";
 import {
   CLOUD_ART,
   type CloudShape,
@@ -194,7 +194,19 @@ export const SkyStars = memo(function SkyStars({
  * how it comes up the first time.
  */
 export const SkyLight = memo(function SkyLight({ rise }: { rise?: PixelPictureProps["rise"] }) {
-  const name = isDarkSurface(useTheme().colors.bg) ? "moon" : "sun";
+  return <SkyLightPicture name={isDarkSurface(useTheme().colors.bg) ? "moon" : "sun"} rise={rise} />;
+});
+
+/** The sun or the moon by its name, its cells `cell` points each. */
+export const SkyLightPicture = memo(function SkyLightPicture({
+  name,
+  cell = SKY_CELL,
+  rise,
+}: {
+  name: SkyLightName;
+  cell?: number;
+  rise?: PixelPictureProps["rise"] | undefined;
+}) {
   const picture = useMemo(
     () =>
       kept(`light ${name}`, (key) => {
@@ -204,7 +216,7 @@ export const SkyLight = memo(function SkyLight({ rise }: { rise?: PixelPicturePr
     [name],
   );
   return (
-    <View style={styles.light}>
+    <View style={{ width: LIGHT_CELLS.columns * cell, height: LIGHT_CELLS.rows * cell }}>
       {PixelPictureView ? (
         <PixelPictureView picture={picture} {...(rise ? { rise } : {})} style={StyleSheet.absoluteFill} />
       ) : null}
@@ -218,5 +230,4 @@ export const FROM_LEFT = { direction: "ltr" } as const;
 const styles = StyleSheet.create({
   drawing: { position: "absolute", left: 0 },
   foot: { bottom: 0 },
-  light: { width: LIGHT_CELLS.columns * SKY_CELL, height: LIGHT_CELLS.rows * SKY_CELL },
 });

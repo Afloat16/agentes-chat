@@ -13,7 +13,7 @@ import {
 import { matchesWords } from "@agenteschat/ui/search";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import { GROUPED_ROW, GroupedFooter, GroupedList, GroupedRow, Locked, SearchField, SkeletonList } from "@/ui";
 import { router } from "@/ui/navigation";
@@ -21,8 +21,9 @@ import { useFailed } from "../routines/hooks";
 import { SettingsPage } from "../settings/parts";
 import { Face } from "./Face";
 import { LoadFailed, NoMatch } from "./FirstUse";
-import { useColors, useDirectory, useMeId, useOrgId } from "./hooks";
-import { goBack, PushedHeader, successHaptic } from "./parts";
+import { useDirectory, useMeId, useOrgId } from "./hooks";
+import { PaperScreen } from "./PaperScreen";
+import { goBack, successHaptic } from "./parts";
 
 const KINDS: { kind: AudienceKind; icon: "globe" | "lock" | "person"; label: string }[] = [
   { kind: "everyone", icon: "globe", label: "whoSees.everyone" },
@@ -231,16 +232,9 @@ function Form({
   onMore?: () => void;
 }) {
   const { t } = useTranslation();
-  const c = useColors();
   return (
-    <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-      <PushedHeader
-        title={title}
-        solid={false}
-        grouped
-        action={{ label: t("common.save"), disabled: saving || !draft.ready, onPress: onSave }}
-      />
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.in}>
+    <PaperScreen title={title} action={{ label: t("common.save"), disabled: saving || !draft.ready, onPress: onSave }}>
+      <View style={styles.in}>
         <Locked when={saving} style={styles.fields}>
           {/* No "Who sees it" over the rows: the bar's title asks it already ("Who sees this task"). */}
           <View>
@@ -253,13 +247,12 @@ function Form({
             </GroupedList>
           ) : null}
         </Locked>
-      </ScrollView>
-    </View>
+      </View>
+    </PaperScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  in: { padding: 16, paddingBottom: 40 },
+  in: { padding: 16 },
   fields: { gap: 16 },
 });

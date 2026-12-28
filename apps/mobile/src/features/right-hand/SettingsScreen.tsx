@@ -46,7 +46,6 @@ import {
   GroupedRow,
   ProviderLogo,
   RowBones,
-  SectionHeader,
   Text,
   useToast,
 } from "@/ui";
@@ -63,7 +62,7 @@ import { useAgentComputer } from "../computer/useAgentComputer";
 import { computerIcon } from "../outages/logic";
 import { useFailed } from "../routines/hooks";
 import { usePersonalView } from "../settings/hooks";
-import { Gap, SettingsPage } from "../settings/parts";
+import { Gap, PartHeader, SettingsPage } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
 import { type Directory, useDirectory, useEdition, useMeId } from "../shared/hooks";
 import { type PickOption, pickOne } from "../shared/PickerSheet";
@@ -93,7 +92,7 @@ export function RightHandSettingsScreen() {
     // The budget's number pad and the guidance have no key that closes them: the system's bar over the keyboard does.
     <SettingsPage title={agent.name} subtitle={t("rightHand.label")} toolbar>
       <Computer agentId={agent.id} name={agent.name} />
-      <SectionHeader title={t("rightHand.settings.groupMine")} />
+      <PartHeader>{t("rightHand.settings.groupMine")}</PartHeader>
       <GroupedHeader>{t("rightHand.settings.mine")}</GroupedHeader>
       <RightHandMine agent={agent} />
       <RightHandApprovalsGroup />
@@ -101,7 +100,7 @@ export function RightHandSettingsScreen() {
       {managesAgent(agent) ? (
         <>
           {/* Who sees the group, after its name: only who manages it (the server's `canManage`). */}
-          <SectionHeader title={`${t("rightHand.settings.groupWorkspace")} · ${t("rightHand.settings.groupAdmins")}`} />
+          <PartHeader>{`${t("rightHand.settings.groupWorkspace")} · ${t("rightHand.settings.groupAdmins")}`}</PartHeader>
           <Form agent={agent} />
         </>
       ) : null}
@@ -595,7 +594,7 @@ function OwnRows({ name }: { name: string }) {
       : [];
   return (
     <>
-      <SectionHeader title={t("rightHand.settings.own.title", g)} />
+      <GroupedHeader>{t("rightHand.settings.own.title", g)}</GroupedHeader>
       <GroupedList>
         <GroupedRow
           icon="clock"

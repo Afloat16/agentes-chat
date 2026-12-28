@@ -2,12 +2,12 @@ import { pickGroups } from "@agenteschat/client/lib/brain-picker";
 import { matchesWords } from "@agenteschat/ui/search";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, SCREEN_X, SearchField, useTheme } from "@/ui";
+import { StyleSheet, View } from "react-native";
+import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, SCREEN_X, SearchField } from "@/ui";
 import { Gap } from "../settings/parts";
 import { NoMatch } from "../shared/FirstUse";
-import { goBack, PushedHeader } from "../shared/parts";
+import { PaperScreen } from "../shared/PaperScreen";
+import { goBack } from "../shared/parts";
 import { chooseOption, PICK_SEARCH_FROM, pickText, useOptionPick } from "./option-pick";
 
 /**
@@ -18,8 +18,6 @@ import { chooseOption, PICK_SEARCH_FROM, pickText, useOptionPick } from "./optio
  */
 export function OptionPickScreen() {
   const { t } = useTranslation();
-  const { colors: c } = useTheme();
-  const insets = useSafeAreaInsets();
   const pick = useOptionPick();
   const [query, setQuery] = useState("");
   // Opened with no form under it (its address on its own): nothing to pick for.
@@ -41,19 +39,11 @@ export function OptionPickScreen() {
   };
   const searchLabel = pick?.searchLabel ?? t("mobile.search.placeholder");
   return (
-    <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-      <PushedHeader
-        title={pick?.title ?? ""}
-        solid={false}
-        grouped
-        {...(many ? { action: { label: t("mobile.common.done"), onPress: goBack } } : {})}
-      />
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        contentContainerStyle={[styles.in, { paddingBottom: 24 + insets.bottom }]}
-      >
+    <PaperScreen
+      title={pick?.title ?? ""}
+      {...(many ? { action: { label: t("mobile.common.done"), onPress: goBack } } : {})}
+    >
+      <View style={styles.in}>
         {searchable ? (
           <View style={styles.search}>
             <SearchField
@@ -95,13 +85,12 @@ export function OptionPickScreen() {
           : null}
         {pick && typed && groups.length === 0 ? <NoMatch q={typed} onClear={() => setQuery("")} /> : null}
         {pick?.note && groups.length > 0 ? <GroupedFooter>{pick.note}</GroupedFooter> : null}
-      </ScrollView>
-    </View>
+      </View>
+    </PaperScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  in: { paddingHorizontal: SCREEN_X, paddingTop: 4 },
+  in: { paddingHorizontal: SCREEN_X },
   search: { paddingBottom: 12 },
 });

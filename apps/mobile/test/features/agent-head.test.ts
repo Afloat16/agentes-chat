@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { Agent, OrgSummary } from "@agenteschat/client";
 import { agentLayout } from "../../src/agent/poses";
-import { BODY, bodyBox, bodyMode, doorsOf, ROOM, ROOM_TOP, standing, TAKES } from "../../src/features/agents/page/head";
+import { BODY, bodyBox, bodyMode, doorsOf, ROOM, ROOM_TOP, SHRINKS, TAKES } from "../../src/features/agents/page/head";
+import { standing } from "../../src/features/shared/sky-head";
 
 describe("the agent at the head of its page", () => {
-  const up = (y: number) => standing(y, false);
+  const up = (y: number) => standing(y, SHRINKS, false);
 
   test("it shrinks onto its name as the page goes up, and is gone by the time the bar says who", () => {
     expect(up(0)).toEqual({ scale: 1, opacity: 1 });
@@ -27,7 +28,8 @@ describe("the agent at the head of its page", () => {
   });
 
   test("with reduced motion it only fades", () => {
-    for (const y of [-80, 0, 90, TAKES]) expect(standing(y, true)).toEqual({ scale: 1, opacity: up(y).opacity });
+    for (const y of [-80, 0, 90, TAKES])
+      expect(standing(y, SHRINKS, true)).toEqual({ scale: 1, opacity: up(y).opacity });
   });
 
   test("every agent has the same body, whatever it wears", () => {

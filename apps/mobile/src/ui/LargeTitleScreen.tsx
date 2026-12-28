@@ -1,21 +1,19 @@
 import { type NativeStackNavigationOptions, Stack, useIsFocused } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type LayoutChangeEvent, Platform, type ScrollEvent, StyleSheet, View, type ViewStyle } from "react-native";
+import { Platform, type ScrollEvent, StyleSheet, View, type ViewStyle } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, {
   type AnimatedRef,
   type AnimatedStyle,
   LayoutAnimationConfig,
   type SharedValue,
-  useAnimatedReaction,
   useAnimatedRef,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { scheduleOnRN } from "react-native-worklets";
 import { frameClock } from "@/agent/clock";
 import { LivePause, useStillWhileScrolling } from "@/agent/live";
 import { BarGround } from "./BarFade";
@@ -25,7 +23,7 @@ import { type HeaderAction, useHeaderActionOptions } from "./headerActions";
 import { LargeTitleHead, useLargeTitleScroll } from "./LargeTitleHead";
 import { ListGlide, useListGlide } from "./list-glide";
 import { useScrollUnderPushedOptions } from "./navigation";
-import { type Grows, nearsEnd } from "./near-end";
+import type { Grows } from "./near-end";
 import { PullDown, PulledContent, type PulledPage, useBouncePull, useFinger, usePulledPage } from "./PullDown";
 import { PullOrbit } from "./PullOrbit";
 import { ReadableColumn, usePane, usePaneHeader } from "./pane";
@@ -42,6 +40,7 @@ import { TextCap } from "./text-scale";
 import { useTheme } from "./theme";
 import { systemHoldsTitle, titleFold } from "./title-snap";
 import { CONTENT_MAX_SCALE } from "./type-scale";
+import { useNearEnd } from "./useNearEnd";
 import { useRestingBar } from "./useRestingBar";
 
 /** A pull to refresh: whether it is reloading, and what a pull does (`usePullRefresh`). */
@@ -171,7 +170,7 @@ export interface ListSight {
 
 /**
  * A tab's root screen (Conversas, Drive, Agentes, Caixa, Buscar). On iOS the large title is the system's, as on
- * the pushed screens (`PushedLargeTitle`): it folds into the bar as the list scrolls and the bar takes the system's
+ * the pushed screens (`PaperScreen`): it folds into the bar as the list scrolls and the bar takes the system's
  * material over what passes under it, so the title and the buttons always read. Where art stands behind the bar
  * (`drawnTitle`), and on Android, the title is drawn in the content instead. Agents inside stop moving while the
  * screen is not showing.
@@ -202,7 +201,7 @@ export function LargeTitleScreen(own: LargeTitleScreenProps) {
  * The list's drag and glide handlers that hold the idle faces still while it moves, as a conversation's do
  * (`useStillWhileScrolling`: their frames share the thread that places the rows; an agent at work keeps moving): a
  * drag or a glide holds them, its end lets them go. Each also runs the screen's own handler for that event (`then`),
- * and either end the screen's `onScrollEnd`, as the pushed screens' large title does (`PushedLargeTitle`).
+ * and either end the screen's `onScrollEnd`, as the pushed screens' large title does (`PaperScreen`).
  */
 function useStillList(then: {
   onScrollBeginDrag?: (() => void) | undefined;
@@ -636,39 +635,6 @@ function useHeldPlace({
     setHeld({ of, least: Math.max(0, y.get() + screen.get() - inset) });
   }, [of, shows, y, screen, inset]);
   return held.of === of ? held.least : 0;
-}
-
-/**
- * Asks a list for more rows as the end of the ones it holds comes within reach (`grows`), read from its scroll on the
- * UI thread and asked once for each length its content has.
- */
-function useNearEnd(y: SharedValue<number>, grows: LargeTitleScreenProps["grows"]) {
-  const screen = useSharedValue(0);
-  const content = useSharedValue(0);
-  const told = useSharedValue(0);
-  const latest = useRef(grows);
-  latest.current = grows;
-  const [tell] = useState(() => () => latest.current?.more());
-  const of = grows?.of;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another list may be just as long as the one asked before it
-  useEffect(() => told.set(0), [of, told]);
-  useAnimatedReaction(
-    () => {
-      const length = content.get();
-      return nearsEnd(y.get(), screen.get(), length) && length !== told.get() ? length : 0;
-    },
-    (length) => {
-      if (length === 0) return;
-      told.set(length);
-      scheduleOnRN(tell);
-    },
-  );
-  return {
-    screen,
-    content,
-    onLayout: (e: LayoutChangeEvent) => screen.set(e.nativeEvent.layout.height),
-    onContentSizeChange: (_width: number, height: number) => content.set(height),
-  };
 }
 
 /** Keep the outgoing title, art and scroll view out of a focus change. The clock already holds the

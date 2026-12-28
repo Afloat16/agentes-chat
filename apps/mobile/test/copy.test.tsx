@@ -8,6 +8,7 @@ const { Platform } = await import("react-native");
 const { CommandBlock } = await import("../src/features/settings/parts");
 const { ConnectScreen } = await import("../src/features/devices/ConnectScreen");
 const { WebhookCard } = await import("../src/features/routines/WebhookCard");
+const { SheetHostProvider } = await import("../src/features/shared/SheetHost");
 
 test.each([
   ["ios", "26.0", true],
@@ -62,7 +63,12 @@ test("a webhook's address, which starts its agent, is a secret to copy, and so i
     );
     return phone.copied.at(-1);
   };
-  await show(<WebhookCard routine={routine} runs={[]} />, {
+  const card = (
+    <SheetHostProvider>
+      <WebhookCard routine={routine} runs={[]} />
+    </SheetHostProvider>
+  );
+  await show(card, {
     state,
     server: (server) => {
       const { newHookSecret } = api.routines;
@@ -74,6 +80,7 @@ test("a webhook's address, which starts its agent, is a secret to copy, and so i
     },
   });
   expect(await copyAt(0)).toEqual({ secret: expect.stringMatching(/^https:/) });
+  await press("More options");
   expect(await copyAt(-1)).toEqual({ secret: expect.stringMatching(/^curl /) });
   await press("Require a signature");
   expect(await copyAt(-1)).toEqual({ secret: expect.stringContaining("SECRET='made-up-secret'") });
@@ -133,7 +140,7 @@ const PLAIN = [
   "features/onboarding/AskSheet.tsx: text",
   "features/onboarding/AskSheet.tsx: prompt",
   "features/report/ReportProblemSheet.tsx: text",
-  "features/routines/RoutineScreen.tsx: text",
+  "features/routines/RoutineRuns.tsx: text",
   "features/settings/AppsScreen.tsx: data.serverUrl",
   "features/settings/AuditScreen.tsx: row.id",
   "features/settings/EmailDomainScreen.tsx: text",

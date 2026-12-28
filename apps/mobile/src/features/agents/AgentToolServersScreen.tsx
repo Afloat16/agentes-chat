@@ -146,7 +146,6 @@ export function AgentToolServersScreen({ agentId, server }: { agentId: string; s
         {addable.length > 0 ? (
           <GroupedRow
             icon="plus"
-            accent
             label={t("agentPage.toolServers.add")}
             disabled={set.isPending}
             onPress={() =>
@@ -197,7 +196,6 @@ function ServerDetail({
           ) : (
             <GroupedRow
               icon="lock"
-              accent
               label={t("agentPage.toolServers.openVault")}
               onPress={() => router.push(vaultHref.list as never)}
             />
@@ -262,7 +260,6 @@ function ServerDetail({
             {choices.length > 0 ? (
               <GroupedRow
                 icon="plus"
-                accent
                 label={t("agentPage.computer.ownMcp.keys.add")}
                 disabled={pending}
                 onPress={() =>

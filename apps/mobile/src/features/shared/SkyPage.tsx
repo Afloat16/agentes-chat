@@ -9,6 +9,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { useStillWhileScrolling } from "@/agent/live";
+import { useStageScroll } from "@/features/preview/stage";
 import { progress } from "@/lib/parallax";
 import type { SkyLook } from "@/sky/PixelSky";
 import { PlaceSky, PlaceSkyBar } from "@/sky/PlaceSky";
@@ -22,6 +23,7 @@ import { SCROLL_BARS } from "@/ui/scroll-bars";
 import { closeWaitingRows } from "@/ui/swipe-open";
 import { useColors, usePushEnded } from "./hooks";
 import { PushedHeader } from "./parts";
+import { standing } from "./sky-head";
 import { usePageBar } from "./usePageBar";
 
 /** The room under the page, over the system's own. */
@@ -49,7 +51,7 @@ export interface SkyPageProps {
 }
 
 /**
- * The page of someone (an agent): they stand large in a sky of their own, which goes with the page and melts into it,
+ * The page of someone (an agent, you): they stand large in a sky of their own, which goes with the page and melts into it,
  * and once the page has taken them under the bar the bar says who, small. The bar's own sky comes in only then, so it
  * never covers what the page is about while that is still there. In a pane of a large screen (ADR 0212) the sky runs edge
  * to edge and the content keeps to the readable column.
@@ -62,6 +64,8 @@ export function SkyPage({ look, tall, melt, head, small, takes, actions, toTop =
   const side = useReadableSide();
   const list = useAnimatedRef<Animated.ScrollView>();
   const glide = useListGlide(list);
+  // A measuring build's preview takes the page under the bar; nothing in any other build.
+  useStageScroll(list);
   const { hold, settle } = useStillWhileScrolling();
   const { y, onScroll } = useCoverScroll();
   const nothing = useSharedValue(0);
@@ -128,6 +132,18 @@ export function SkyPage({ look, tall, melt, head, small, takes, actions, toTop =
       <PushedHeader title="" plate solid={false} {...(actions ? { actions } : {})} />
     </View>
   );
+}
+
+/** Who the page is about stands on its name (`useStands`). */
+export const FEET = { transformOrigin: "50% 100%" } as const;
+
+/** They shrink onto their name as the page goes up, over `shrinks` points of it, until the bar says who (`standing`). */
+export function useStands({ y }: ArtPlace, shrinks: number) {
+  const reduced = useReducedMotion();
+  return useAnimatedStyle(() => {
+    const { scale, opacity } = standing(y.value, shrinks, reduced);
+    return { opacity, transform: [{ scale }] };
+  });
 }
 
 const styles = StyleSheet.create({

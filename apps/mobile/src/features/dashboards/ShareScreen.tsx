@@ -13,18 +13,17 @@ import {
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { GROUPED_ROW, GroupedFooter, Locked, RoleMark, useTheme, useToast } from "@/ui";
-import { SCREEN_X } from "@/ui/rhythm";
+import { GROUPED_ROW, GroupedFooter, Locked, RoleMark, SCREEN_X, useToast } from "@/ui";
 import { useFailed } from "../routines/hooks";
-import { useUnsavedGuard } from "../settings/parts";
+import { Gap, Lead, useUnsavedGuard } from "../settings/parts";
 import { AccessList, type AccessListRow } from "../shared/AccessList";
 import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useMeId, useOrgId } from "../shared/hooks";
-import { goBack, PushedHeader, successHaptic } from "../shared/parts";
+import { PaperScreen } from "../shared/PaperScreen";
+import { goBack, successHaptic } from "../shared/parts";
 import { useCustomRoles } from "./hooks";
 import { roleNamesOf } from "./logic";
 import { MissingScreen } from "./parts";
@@ -50,8 +49,6 @@ export function ShareScreen({ id }: { id: string }) {
 
 function Form({ board }: { board: Dashboard }) {
   const { t } = useTranslation();
-  const { colors: c } = useTheme();
-  const insets = useSafeAreaInsets();
   const orgId = useOrgId();
   const { org } = useOrg();
   const meId = useMeId();
@@ -137,22 +134,17 @@ function Form({ board }: { board: Dashboard }) {
     };
   });
   return (
-    <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-      <PushedHeader
-        title={t("dashboards.share.action")}
-        subtitle={board.title}
-        solid={false}
-        grouped
-        action={{ label: t("dashboards.share.save"), disabled: !ready, onPress: save }}
-      />
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={{ paddingHorizontal: SCREEN_X, paddingTop: 16, paddingBottom: 24 + insets.bottom }}
-      >
+    <PaperScreen
+      title={t("dashboards.share.action")}
+      subtitle={board.title}
+      action={{ label: t("dashboards.share.save"), disabled: !ready, onPress: save }}
+    >
+      <View style={styles.sides}>
         {board.kind === "home" ? (
-          <GroupedFooter>{t("dashboards.errors.homeFixed")}</GroupedFooter>
+          <Lead>{t("dashboards.errors.homeFixed")}</Lead>
         ) : (
           <Locked when={share.isPending}>
+            <Gap />
             <AccessList levelName={levelName} rows={baseRows} />
             <GroupedFooter>{t("widgets.exposure")}</GroupedFooter>
             <AccessList title={t("share.groupRoles")} levelName={levelName} rows={roleRows} />
@@ -161,11 +153,11 @@ function Form({ board }: { board: Dashboard }) {
             ) : null}
           </Locked>
         )}
-      </ScrollView>
-    </View>
+      </View>
+    </PaperScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
+  sides: { paddingHorizontal: SCREEN_X },
 });

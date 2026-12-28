@@ -8,6 +8,7 @@ import {
   useIssueProjects,
 } from "@agenteschat/client";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
+import { dueLabel, upperFirst } from "@agenteschat/client/lib/format";
 import { pickableProjects } from "@agenteschat/client/lib/issue-projects";
 import { assigneeNames, PRIORITIES } from "@agenteschat/client/lib/issues";
 import { aiStateOf } from "@agenteschat/client/lib/no-ai";
@@ -24,9 +25,10 @@ import { useDirectory, useErrorToast, useMeId, useOrgId } from "../shared/hooks"
 import { goBack, successHaptic } from "../shared/parts";
 import { overLimit, TextArea } from "../shared/TextArea";
 import { useWhoSeesLabel } from "../shared/WhoSees";
-import { columnOfIssue, DUE_CHOICES, type DueChoice, dueDateOf } from "./logic";
+import { columnOfIssue } from "./logic";
 import { ProjectDot, useColumnLabel } from "./parts";
 import { audienceReady, openTaskPick, type TaskPick } from "./pick";
+import { pickDue } from "./pick-due";
 import { useStartAgent } from "./useStartAgent";
 
 const DESCRIPTION_LIMIT = { max: FIELD_LIMITS.issueDescription };
@@ -43,7 +45,8 @@ const close = () => goBack("/issues");
  * project's tasks (`project`), it starts in that project; from an agent (`agent`), with it on the task.
  */
 export function NewIssueForm() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.language;
   const toast = useToast();
   const failed = useErrorToast();
   const dir = useDirectory();
@@ -66,7 +69,7 @@ export function NewIssueForm() {
   const who: Actor[] =
     picked ?? (from.agent && dir.agentById.has(from.agent) ? [{ type: "agent", id: from.agent }] : []);
   const [priority, setPriority] = useState<IssuePriority>("normal");
-  const [due, setDue] = useState<DueChoice>("none");
+  const [due, setDue] = useState<string | null>(null);
   const [audience, setAudience] = useState<AudienceChoice>(EVERYONE);
   const seesLabel = useWhoSeesLabel();
   const ready =
@@ -90,7 +93,7 @@ export function NewIssueForm() {
           description: text.trim(),
           assignees: who.filter((a) => a !== starter),
           priority,
-          dueDate: dueDateOf(due),
+          dueDate: due,
           ...(project ? { projectId: project.id } : {}),
           audience,
         },
@@ -132,16 +135,10 @@ export function NewIssueForm() {
       })),
       t("common.cancel"),
     );
-  const pickDue = () =>
-    chooseAction(
-      t("mobile.issues.form.due"),
-      DUE_CHOICES.map((d) => ({
-        label: t(`mobile.issues.form.dueChoice.${d}`),
-        checked: d === due,
-        onPress: () => setDue(d),
-      })),
-      t("common.cancel"),
-    );
+  const askDue = async () => {
+    const day = await pickDue(t, due);
+    if (day !== undefined) setDue(day);
+  };
   return (
     <SettingsPage
       title={t("mobile.issues.form.title")}
@@ -221,9 +218,9 @@ export function NewIssueForm() {
             <GroupedRow
               icon="clock"
               label={t("mobile.issues.form.due")}
-              value={t(`mobile.issues.form.dueChoice.${due}`)}
+              value={due ? upperFirst(dueLabel(t, locale, due), locale) : t("mobile.issues.form.dueChoice.none")}
               menu
-              onPress={pickDue}
+              onPress={() => void askDue()}
             />
             <GroupedRow
               icon={audience.mode === "everyone" ? "globe" : "lock"}

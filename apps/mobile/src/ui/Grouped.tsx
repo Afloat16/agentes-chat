@@ -505,8 +505,6 @@ interface RowProps {
   danger?: boolean;
   /** The label alone in the middle of the row: a lone action in its own group ("Apagar evento"), as the system's. */
   centered?: boolean;
-  /** The label in the accent: a row that adds to the list above it ("Adicionar pessoa ou agente"), as the system's. */
-  accent?: boolean;
   /** The label in faint: something listed that won't count. */
   faint?: boolean;
   /**
@@ -615,7 +613,6 @@ function Row({
   toggle,
   danger = false,
   centered = false,
-  accent = false,
   faint = false,
   labelTone,
   action,
@@ -666,17 +663,15 @@ function Row({
     ? c.faint
     : danger
       ? c.danger
-      : accent
-        ? c.agent
-        : faint
-          ? c.faint
-          : labelTone === "ok"
-            ? c.ok
-            : labelTone === "amber"
-              ? c.amberInk
-              : labelTone === "quiet"
-                ? quiet
-                : c.ink;
+      : faint
+        ? c.faint
+        : labelTone === "ok"
+          ? c.ok
+          : labelTone === "amber"
+            ? c.amberInk
+            : labelTone === "quiet"
+              ? quiet
+              : c.ink;
   const valueColor =
     valueTone === "ok"
       ? c.ok

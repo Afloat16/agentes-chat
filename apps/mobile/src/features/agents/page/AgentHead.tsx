@@ -44,10 +44,11 @@ import { AgentFace } from "../../shared/Face";
 import { useColors, useOrgId } from "../../shared/hooks";
 import { agentLook } from "../../shared/logic";
 import { useWorkingNow } from "../../shared/queries";
+import { FEET, useStands } from "../../shared/SkyPage";
 import { useAgentPresence, useAgentProfileStatus } from "../../status/hooks";
 import { useAgentRights } from "../rights";
 import { useAgentDm, useCallAgent } from "../useCallAgent";
-import { type AgentDoor, BODY, bodyBox, bodyMode, doorsOf, ROOM, ROOM_TOP, SMILES, STARTLED, standing } from "./head";
+import { type AgentDoor, BODY, bodyBox, bodyMode, doorsOf, ROOM, ROOM_TOP, SHRINKS, SMILES, STARTLED } from "./head";
 
 /** Its name, from the team or, for one no longer on it, from its page's own read. */
 export function useAgentName(id: string): string {
@@ -138,7 +139,7 @@ function Standing({
   look,
   mode,
   said,
-  at: { y },
+  at,
   arrived,
 }: {
   look: AgentLookInput;
@@ -157,10 +158,7 @@ function Standing({
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: it reads what is under way as the page goes
   useEffect(() => forget, []);
-  const stands = useAnimatedStyle(() => {
-    const { scale, opacity } = standing(y.value, reducedMotion);
-    return { opacity, transform: [{ scale }] };
-  });
+  const stands = useStands(at, SHRINKS);
   const hops = useAnimatedStyle(() => ({ transform: [{ scale: hop.get() }] }));
   const touch = () => {
     haptics.light();
@@ -172,9 +170,9 @@ function Standing({
   };
   const expression = mood ?? (hello && mode === "idle" ? "happy" : undefined);
   return (
-    <Animated.View style={[styles.feet, stands]} {...(said ? { accessible: true, accessibilityLabel: said } : {})}>
+    <Animated.View style={[FEET, stands]} {...(said ? { accessible: true, accessibilityLabel: said } : {})}>
       <Pressable accessible={false} onPress={touch}>
-        <Animated.View style={[styles.feet, hops]}>
+        <Animated.View style={[FEET, hops]}>
           <AgentAvatar
             agent={look}
             size={bodyBox(BODY, Boolean(look.accessory && look.accessory !== "none"))}
@@ -361,7 +359,6 @@ function Closed({ agent, id }: { agent: Agent; id: string }) {
 const styles = StyleSheet.create({
   head: { paddingTop: ROOM_TOP },
   room: { height: ROOM, alignItems: "center", justifyContent: "flex-end" },
-  feet: { transformOrigin: "50% 100%" },
   words: { marginTop: SPACE[2], paddingHorizontal: PAGE_X, gap: SPACE[1] },
   center: { textAlign: "center" },
   smallName: { marginLeft: SPACE[2], flexShrink: 1 },

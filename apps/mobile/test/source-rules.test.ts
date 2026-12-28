@@ -149,13 +149,6 @@ test("what makes room for the keyboard knows where it stands: a call's bar moves
   expect(blind).toEqual(["features/devices/PhoneLive.tsx"]);
 });
 
-test("no face draws itself again on each frame: only a routine's pixels do, a few times a second", () => {
-  expect(where((code) => code.includes("useFrameTime("))).toEqual([
-    "src/agent/live.tsx",
-    "src/features/routines/RunPixels.tsx",
-  ]);
-});
-
 test("each piece of work with no screen of its own is mounted by the app", () => {
   const works = where((code, path) => code.includes(`export function ${path.match(/(\w+Work)\.tsx$/)?.[1]}(`));
   expect(works.length).toBeGreaterThan(1);

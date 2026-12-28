@@ -115,7 +115,7 @@ export function MembersPage() {
         )}
       </Locked>
 
-      <GroupedHeader>{list ? `${t("members.people")} · ${list.length}` : t("members.people")}</GroupedHeader>
+      <GroupedHeader note={list ? String(list.length) : undefined}>{t("members.people")}</GroupedHeader>
       {list ? (
         <Loaded>
           <GroupedList>

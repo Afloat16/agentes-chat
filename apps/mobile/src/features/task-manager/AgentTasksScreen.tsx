@@ -3,13 +3,13 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import Animated, { LayoutAnimationConfig } from "react-native-reanimated";
-import { Disclosure, EmptyState, Icon, type IconName, RefreshControl, RowPressable, SkeletonList, Text } from "@/ui";
+import { Disclosure, EmptyState, Icon, type IconName, RowPressable, SkeletonList, Text } from "@/ui";
 import { router } from "@/ui/navigation";
 import { AgentFace, OpensAgent } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, usePullRefresh } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
-import { PushedLargeTitle } from "../shared/PushedLargeTitle";
+import { PaperScreen } from "../shared/PaperScreen";
 import { SheetHostProvider } from "../shared/SheetHost";
 import { useAgentTasks, useStopper } from "./hooks";
 import type { Place } from "./logic";
@@ -53,14 +53,14 @@ function AgentTasks({ agentId, from }: { agentId: string; from: Place | null }) 
   const stoppable = view?.stoppable ?? [];
   const helpers = helpersOf(mine.tasks.filter((task) => stoppable.includes(task.runId)));
   return (
-    <PushedLargeTitle
+    <PaperScreen
       title={t("taskManager.agentTasks", { name })}
       right={
         <OpensAgent agentId={agentId}>
           <AgentFace agentId={agentId} size={28} mode={view && view.working > 0 ? "run" : "idle"} />
         </OpensAgent>
       }
-      refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
+      pull={pull}
     >
       {query.isLoading ? (
         <SkeletonList rows={4} />
@@ -105,7 +105,7 @@ function AgentTasks({ agentId, from }: { agentId: string; from: Place | null }) 
           </LayoutAnimationConfig>
         </Animated.View>
       )}
-    </PushedLargeTitle>
+    </PaperScreen>
   );
 }
 

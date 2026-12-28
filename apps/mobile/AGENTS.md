@@ -5,11 +5,12 @@ systems (ADR 0339), over each one's own switches, alerts, menus, icons, keyboard
 `packages/ui` it takes only logic and drawings (faces, sky, search, widgets), never a component. Each rule names its
 check. [advisory]: nothing fails yet.
 
-- A screen stands on one of the five moulds: a place (`features/shared/PlaceScreen.tsx`), a page (`PaperPage.tsx`:
-  `usePaper`, `PaperHead`, `PaperBar`), an agent's page (`SkyPage.tsx`), a sheet (`SheetScreen` with `SheetTitle` and
-  `SheetFoot`, or `useSheet` over a page), a menu at the finger (`pickOne`, `showActionSheet`). What floats at a page's
-  foot is one `Dock` that takes the shape of what is in one's hands, never a second bar. No soft card inside another,
-  no drawn window of another app around a page. [advisory]
+- A screen stands on one of the five moulds: a place (`features/shared/PlaceScreen.tsx`), a page (`PaperScreen.tsx`, or
+  `PaperList.tsx` when its rows are too many to be drawn whole; one that scrolls its own way takes their parts from
+  `PaperPage.tsx`: `usePaper`, `PaperHead`, `PaperBar`), an agent's page (`SkyPage.tsx`), a sheet (`SheetScreen` with
+  `SheetTitle` and `SheetFoot`, or `useSheet` over a page), a menu at the finger (`pickOne`, `showActionSheet`). What
+  floats at a page's foot is one `Dock` that takes the shape of what is in one's hands, or the page's one action
+  (`foot`), never a second bar. No soft card inside another, no drawn window of another app around a page. [advisory]
 - Build screens from `src/ui` (`Button`, `IconButton`, `Toggle`, `Segmented`, `SearchField`, `Grouped`, `ListRow`,
   `Sheet`, `Text`), never a raw `Pressable`, `TextInput` or `Switch` in a feature. [advisory]
 - What none of those draws is pressed through the kit's `Pressable`, not React Native's: where something scrolls, a
@@ -49,7 +50,7 @@ check. [advisory]: nothing fails yet.
   `Animated.View` stands outside, its `GestureDetector` inside. A handle near a side of the screen holds an `EdgeGrip`,
   or the way back takes the finger. [advisory]
 - A field lets go of the keyboard first and the page changes after it (`onceDrawn` in
-  `features/live-files/shared/KeepsKeys.tsx`), or what floats over the keyboard jumps. Glass comes and goes by its `on`,
+  `features/shared/KeepsKeys.tsx`), or what floats over the keyboard jumps. Glass comes and goes by its `on`,
   never by an opacity. [advisory]
 - Words in a box of a set height are given all the height they take (`RichBlock`), and the box cuts what passes it: an
   iPhone otherwise cuts the last line in the middle of a word. [advisory]

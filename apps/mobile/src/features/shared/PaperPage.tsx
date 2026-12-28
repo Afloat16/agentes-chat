@@ -8,7 +8,7 @@ import { CoverBarBackdrop, useCoverScroll } from "@/ui/cover";
 import { chatScrollAnchor } from "@/ui/EdgeBlur";
 import { usePane, useReadableSide } from "@/ui/pane";
 import { SPACE } from "@/ui/rhythm";
-import { PushedHeader } from "./parts";
+import { type HeaderWordAction, PushedHeader } from "./parts";
 import { usePageBar } from "./usePageBar";
 
 const IOS = Platform.OS === "ios";
@@ -49,17 +49,20 @@ export function usePaper(moved?: SharedValue<number>) {
 }
 
 /**
- * The page's title and its facts (`PageChip`), at the top of what scrolls. `wide`: what is under it runs from one side
- * of a large screen to the other (a grid), and so it starts at the page's own edge there too.
+ * The page's title and its facts (`PageChip`), at the top of what scrolls. `line`: whose it is or where it stands, in
+ * one quiet line under the title. `wide`: what is under it runs from one side of a large screen to the other (a grid),
+ * and so it starts at the page's own edge there too.
  */
 export function PaperHead({
   paper,
   title,
+  line,
   chips,
   wide = false,
 }: {
   paper: Paper;
   title: string;
+  line?: string | undefined;
   chips?: ReactNode;
   wide?: boolean;
 }) {
@@ -77,6 +80,11 @@ export function PaperHead({
           {title}
         </Text>
       </View>
+      {line ? (
+        <Text variant="small" tone="muted" style={[styles.line, { paddingHorizontal: side }]}>
+          {line}
+        </Text>
+      ) : null}
       {chips ? (
         <View style={styles.chips}>
           <PageChips wide={wide}>{chips}</PageChips>
@@ -94,6 +102,14 @@ export function PaperAnchor() {
   return usePane() ? null : chatScrollAnchor;
 }
 
+/** What a page's bar holds at its end (`PushedHeader`): its buttons, the word that saves it, a view of its own. */
+export interface PaperBarEnd {
+  actions?: HeaderAction[] | undefined;
+  action?: HeaderWordAction | undefined;
+  /** In place of `actions`: a face, a spinner. */
+  right?: ReactNode;
+}
+
 /**
  * The page's bar: the way back, its buttons, its title once the large one is under it, and the ground it takes when
  * something scrolls there. `always`: a page whose content has no title of its own (a drawing that runs to the screen's
@@ -104,15 +120,16 @@ export function PaperBar({
   paper,
   title,
   actions,
+  action,
+  right,
   always = false,
   joined = false,
 }: {
   paper: Paper;
   title: string;
-  actions?: HeaderAction[] | undefined;
   always?: boolean;
   joined?: boolean;
-}) {
+} & PaperBarEnd) {
   const { colors } = useTheme();
   const { row, end: endRoom } = usePageBar();
   const reduced = useReducedMotion();
@@ -122,7 +139,7 @@ export function PaperBar({
     const k = always ? 1 : end > 0 ? progress(y.get(), end - TAKES, end) : 0;
     return { opacity: k, transform: [{ translateY: reduced ? 0 : (1 - k) * FROM_UNDER }] };
   }, [y, gone, always, reduced]);
-  const end = endRoom(actions?.length ?? 0);
+  const end = endRoom((actions?.length ?? 0) + (right ? 1 : 0), action?.label);
   return (
     <>
       {IOS || joined ? (
@@ -149,7 +166,14 @@ export function PaperBar({
         </Text>
         <View style={[styles.after, { width: end }]} />
       </Animated.View>
-      <PushedHeader title="" plate solid={false} {...(actions ? { actions } : {})} />
+      <PushedHeader
+        name={title}
+        plate
+        solid={false}
+        right={right}
+        {...(actions ? { actions } : {})}
+        {...(action ? { action } : {})}
+      />
     </>
   );
 }
@@ -158,6 +182,7 @@ export function PaperBar({
 const BACK_ROOM = IOS ? 72 : 64;
 
 const styles = StyleSheet.create({
+  line: { marginTop: SPACE[1] },
   chips: { marginTop: SPACE[4] },
   small: { position: "absolute", left: 0, right: 0, flexDirection: "row", alignItems: "center" },
   // On the iPhone the title stands in the bar's middle while it fits there, then gives up the room before it first. As

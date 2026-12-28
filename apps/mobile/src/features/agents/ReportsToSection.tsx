@@ -79,7 +79,7 @@ export function ReportsToSection({ agentId }: { agentId: string }) {
   };
   return (
     <>
-      {/* Its one row says its name: a headerless group's gap, as Settings' `loneGroup`, never the name twice. */}
+      {/* Its one row says its name: a headerless group's gap, never the name twice. */}
       <Gap />
       <GroupedList>
         <GroupedRow

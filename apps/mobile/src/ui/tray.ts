@@ -192,6 +192,8 @@ export interface SheetWay {
   back?: (() => void) | undefined;
   /** `gone`: once, when that page is left, whichever way. */
   push?: ((content: ReactNode, gone?: () => void) => void) | undefined;
+  /** This page begins scrolled to `y`, or goes there at once: a long list opens where what is chosen stands. */
+  startAt?: ((y: number) => void) | undefined;
   /** This page has something not saved: what would take it away asks first. Returns what lets go of it. */
   hold?: ((ask: TrayHold) => () => void) | undefined;
 }

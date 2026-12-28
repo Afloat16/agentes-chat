@@ -206,7 +206,8 @@ function StatusEditor() {
                   <PresenceBadge presence={p} cell={1.4} ring={null} />
                 </View>
               }
-              label={t(`presence.${p}`)}
+              // The word the way here (Você's menu) says too.
+              label={t(`presence.${p === "online" ? "available" : p}`)}
               // Only Invisible needs its line: the other names say what they are.
               {...(a === "hidden" ? { sub: t(`presence.help.${a}`), subLines: 3 } : {})}
               checked={d.availability === a}

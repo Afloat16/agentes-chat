@@ -55,8 +55,8 @@ export function SignedOutRows({ agentIds }: { agentIds: readonly string[] }) {
             mine && hold.appealUrl ? (
               <GroupedRow
                 key={`${agentId} appeal`}
+                icon="compose"
                 label={t("aiAccounts.held.appeal")}
-                accent
                 chevron
                 onPress={() => void WebBrowser.openBrowserAsync(hold.appealUrl as string)}
               />

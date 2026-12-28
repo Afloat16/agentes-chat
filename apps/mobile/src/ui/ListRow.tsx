@@ -6,7 +6,7 @@ import { useRowSize } from "./RoomyPage";
 import { Disclosure } from "./RowMarks";
 import { RowPressable } from "./RowPressable";
 import { rippleOf } from "./ripple";
-import { os, Text, textLineOf } from "./Text";
+import { os, Text, type TextTone, textLineOf } from "./Text";
 import { useRowType } from "./text-scale";
 import { useTheme } from "./theme";
 import { rowLines, weights } from "./type-scale";
@@ -58,6 +58,8 @@ export interface ListRowProps extends Omit<PressableProps, "style" | "children">
   titleLines?: number;
   /** On the right of line 1 (the time, faint; darker when unread). */
   time?: string | null;
+  /** The tone of a conversation's row's time, when it says something by itself (a task's date that passed). */
+  timeTone?: TextTone;
   /** A small faint line under the title (what and where: "Missão · #canal"). */
   over?: ReactNode;
   /** Line 2 (a string is drawn in the readable secondary color, up to two lines), or it given how many lines it has. */
@@ -118,6 +120,7 @@ export function ListRow({
   titleLines = 1,
   titleAside,
   time,
+  timeTone = "muted",
   over,
   sub,
   subLines = 2,
@@ -220,7 +223,7 @@ export function ListRow({
                 {dotOnTitle}
                 {roomy ? null : pinMark}
                 {time && roomy ? (
-                  <Text variant="footnote" tone="muted" style={LIST_TIME}>
+                  <Text variant="footnote" tone={timeTone} style={LIST_TIME}>
                     {time}
                   </Text>
                 ) : time ? (

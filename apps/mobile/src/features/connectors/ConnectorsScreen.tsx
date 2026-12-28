@@ -50,8 +50,8 @@ import {
   GroupedRow,
   Locked,
   PressScale,
-  RefreshControl,
   RowPressable,
+  SCREEN_X,
   SectionHeader,
   Segmented,
   SideScroll,
@@ -61,12 +61,13 @@ import {
 } from "@/ui";
 import type { HeaderAction } from "@/ui/headerActions";
 import { router } from "@/ui/navigation";
+import { SPACE } from "@/ui/rhythm";
 import { openComputer } from "../devices/DevicesScreen";
 import { useDevices } from "../devices/queries";
 import { chooseAction } from "../settings/parts";
 import { FirstUse, LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useErrorToast, useMeId, useOrgId, usePullRefresh } from "../shared/hooks";
-import { PushedLargeTitle } from "../shared/PushedLargeTitle";
+import { PaperScreen } from "../shared/PaperScreen";
 import { useSurface } from "../shared/parts";
 import { SheetHostProvider, useSheet } from "../shared/SheetHost";
 import { ConnectorIcon } from "./ConnectorIcon";
@@ -357,12 +358,11 @@ function Apps() {
     : [];
 
   return (
-    <PushedLargeTitle
+    <PaperScreen
       title={t("mobile.connectors.title")}
-      grouped
       // Adding an app lives in the bar, as every list's "+": the app store.
       {...(bar.length > 0 ? { actions: bar } : {})}
-      refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
+      pull={pull}
     >
       {composio.data && nearComposioLimit(composio.data) ? (
         <Text variant="small" tone="muted" style={styles.usage}>
@@ -409,7 +409,7 @@ function Apps() {
               under them as the group's footer, in the header's column. */}
           {personal && mailboxes.length > 0 ? (
             <View style={styles.group}>
-              <GroupedHeader>{`${t("connectors.personal.mailTitle")} · ${mailboxes.length}`}</GroupedHeader>
+              <GroupedHeader note={String(mailboxes.length)}>{t("connectors.personal.mailTitle")}</GroupedHeader>
               <GroupedList>{mailboxes.map(mailRow)}</GroupedList>
               <GroupedFooter>{t("connectors.personal.mailNote")}</GroupedFooter>
             </View>
@@ -424,6 +424,7 @@ function Apps() {
             <View style={styles.group}>
               {/* Personal's rule behind the header's ⓘ: the list itself is what the person came for. */}
               <GroupedHeader
+                note={failed ? undefined : String(connectedCount)}
                 {...(personal
                   ? {
                       hint: {
@@ -433,7 +434,7 @@ function Apps() {
                     }
                   : {})}
               >
-                {failed ? t("mobile.connectors.connected") : `${t("mobile.connectors.connected")} · ${connectedCount}`}
+                {t("mobile.connectors.connected")}
               </GroupedHeader>
               <GroupedList>
                 {/* Mailboxes first, as on the web, by their name ("Suporte"). */}
@@ -482,7 +483,7 @@ function Apps() {
           ) : null}
         </>
       )}
-    </PushedLargeTitle>
+    </PaperScreen>
   );
 }
 
@@ -514,7 +515,7 @@ function Category({ category, personal }: { category: string; personal: boolean 
     ...plugins.filter((p) => p.category === category).map((p) => ({ def: p, connected: p.on.size > 0 })),
   ];
   return (
-    <PushedLargeTitle title={t(`connectors.category.${category}`)} grouped>
+    <PaperScreen title={t(`connectors.category.${category}`)}>
       {failed && catalog.data ? <LoadFailed error={failed.error} onRetry={failed.retry} /> : null}
       {catalog.isLoading || connections.isLoading || servers.isLoading ? (
         <SkeletonList rows={4} />
@@ -538,7 +539,7 @@ function Category({ category, personal }: { category: string; personal: boolean 
           ))}
         </Locked>
       )}
-    </PushedLargeTitle>
+    </PaperScreen>
   );
 }
 
@@ -625,7 +626,7 @@ function OthersPersonal({
       .join(", ");
   return (
     <>
-      <GroupedHeader>{`${t("connectors.personal.others")} · ${items.length + mailboxes.length}`}</GroupedHeader>
+      <GroupedHeader note={String(items.length + mailboxes.length)}>{t("connectors.personal.others")}</GroupedHeader>
       <View style={styles.others}>
         <GroupedList>
           {mailboxes.map((m) => {
@@ -886,7 +887,7 @@ export function Lockup({
 
 const styles = StyleSheet.create({
   tabs: { paddingHorizontal: 16, paddingBottom: 12 },
-  group: { paddingHorizontal: 16, paddingTop: 8 },
+  group: { paddingHorizontal: SCREEN_X, paddingTop: SPACE[4] },
   others: { paddingHorizontal: 16 },
   usage: { paddingHorizontal: 16, paddingBottom: 8 },
   grow: { flex: 1, minWidth: 0 },

@@ -28,7 +28,6 @@ import { pageGapKey, stepText } from "../../src/features/browser/logic";
 import {
   coverFrame,
   offersSwitch,
-  phoneEntryButton,
   phoneStage,
   pictureIn,
   setupNoticeLine,
@@ -282,18 +281,6 @@ describe("the agent's computer full screen on the phone: what its stage shows", 
 });
 
 describe("the profile's Computador entry on the phone", () => {
-  test("Help for a request of this person's, in the agent's browser or on its screen", () => {
-    expect(phoneEntryButton(entryState(facts({ handoff: request() }), NOW))).toBe("help");
-    const screenAsk = entryState(facts({ handoff: request({ screen: "desktop" }) }), NOW);
-    expect(screenAsk.kind).toBe("needsYou");
-    expect(phoneEntryButton(screenAsk)).toBe("help");
-    // A request for someone else, and no computer (the phone has no picker): Open.
-    expect(phoneEntryButton(entryState(facts({ handoff: request({ requestedForUserId: "ana" }) }), NOW))).toBe("open");
-    const none = entryState(facts({ edition: "selfhost", machine: null, desktop: null, browser: false }), NOW);
-    expect(none.kind).toBe("noComputer");
-    expect(phoneEntryButton(none)).toBe("open");
-  });
-
   test("the web's status line, in each edition's words", async () => {
     const t = await translator("pt-BR");
     const words: EntryWords = {

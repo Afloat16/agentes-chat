@@ -15,6 +15,7 @@ import {
   type HeaderAction,
   type HeaderMenuItem,
   type IconName,
+  PageChip,
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
@@ -23,7 +24,7 @@ import { chooseAction, Gap, SettingsPage } from "../settings/parts";
 import { Face } from "../shared/Face";
 import { goBack, successHaptic } from "../shared/parts";
 import { OWNER_ROLE, tabValues } from "./logic";
-import { ask, CargoHead, CargoMark, Gone, rolesHref, useFail, useRolesData, Waiting } from "./parts";
+import { ask, CargoMark, Gone, rolesHref, useFail, useRolesData, Waiting } from "./parts";
 
 /** A cargo's page (`owner`: the owners'). */
 export function RoleScreen({ roleId }: { roleId: string }) {
@@ -157,8 +158,18 @@ function CargoPage({ role, people }: { role: OrgRole; people: Person[] }) {
     menu: choices,
   };
   return (
-    <SettingsPage title={name} locked={busy} actions={[more]}>
-      <CargoHead role={role} people={holders.length} />
+    <SettingsPage
+      title={name}
+      locked={busy}
+      actions={[more]}
+      chips={
+        <PageChip
+          leading={<CargoMark role={role} />}
+          label={holders.length > 0 ? t("rolesPage.people", { count: holders.length }) : t("mobile.roles.nobody")}
+          {...(base ? {} : { onPress: tab("people") })}
+        />
+      }
+    >
       {locked ? (
         <View style={styles.note}>
           <Note icon="lock">{t(`rolesPage.locked.${locked}`)}</Note>
@@ -231,10 +242,13 @@ function OwnerScreen({ people }: { people: Person[] }) {
     );
   };
   return (
-    <SettingsPage title={owner} locked={change.isPending}>
-      <View style={styles.head}>
-        <CargoMark role={OWNER_ROLE} size={56} />
-      </View>
+    <SettingsPage
+      title={owner}
+      locked={change.isPending}
+      chips={
+        <PageChip leading={<CargoMark role={OWNER_ROLE} />} label={t("rolesPage.people", { count: owners.length })} />
+      }
+    >
       <GroupedHeader>{t("rolesPage.owner.title")}</GroupedHeader>
       <GroupedList>
         {OWNER_ITEMS.map((i) => (
@@ -285,5 +299,4 @@ function OwnerScreen({ people }: { people: Person[] }) {
 
 const styles = StyleSheet.create({
   note: { paddingHorizontal: 4, paddingTop: 10 },
-  head: { alignItems: "center", paddingTop: 12 },
 });

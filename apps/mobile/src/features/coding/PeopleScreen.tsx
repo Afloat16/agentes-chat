@@ -2,23 +2,15 @@ import { keys, useApi, useChannelMembers, useCodeSession } from "@agenteschat/cl
 import { can } from "@agenteschat/client/lib/permissions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import {
-  confirmAction,
-  GROUPED_ROW,
-  GroupedFooter,
-  GroupedList,
-  GroupedRow,
-  SCREEN_X,
-  SkeletonList,
-  useTheme,
-} from "@/ui";
+import { confirmAction, GROUPED_ROW, GroupedFooter, GroupedList, GroupedRow, SCREEN_X, SkeletonList } from "@/ui";
 import { router } from "@/ui/navigation";
+import { SPACE } from "@/ui/rhythm";
 import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useErrorToast, useMeId, useOrgId } from "../shared/hooks";
-import { PushedHeader } from "../shared/parts";
+import { PaperScreen } from "../shared/PaperScreen";
 import { CODING_HREF } from "./logic";
 
 /**
@@ -28,7 +20,6 @@ import { CODING_HREF } from "./logic";
  */
 export function PeopleScreen({ sessionId }: { sessionId: string }) {
   const { t } = useTranslation();
-  const c = useTheme().colors;
   const orgId = useOrgId();
   const { org } = useOrg();
   const meId = useMeId();
@@ -57,13 +48,8 @@ export function PeopleScreen({ sessionId }: { sessionId: string }) {
     .sort((a, b) => rank(a) - rank(b));
   const manages = Boolean(session && (session.createdBy === meId || can(org, "manage_channels")));
   return (
-    <>
-      <PushedHeader title={t("codeSessions.who.label")} grouped />
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        style={{ backgroundColor: c.grouped }}
-        contentContainerStyle={styles.body}
-      >
+    <PaperScreen title={t("codeSessions.who.label")}>
+      <View style={styles.body}>
         {read.isError && !session ? (
           <LoadFailed error={read.error} onRetry={() => void read.refetch()} />
         ) : members.isError && !members.data ? (
@@ -107,11 +93,11 @@ export function PeopleScreen({ sessionId }: { sessionId: string }) {
             <GroupedFooter>{t("codeSessions.who.invite")}</GroupedFooter>
           </>
         )}
-      </ScrollView>
-    </>
+      </View>
+    </PaperScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: SCREEN_X, paddingTop: 12, paddingBottom: 40 },
+  body: { paddingHorizontal: SCREEN_X, paddingTop: SPACE[4] },
 });

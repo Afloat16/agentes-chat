@@ -189,13 +189,15 @@ function Invites() {
           <Locked when={frozen} readable>
             {waiting.length > 0 ? (
               <>
-                <GroupedHeader>{`${t("members.waitingTitle")} · ${formatInt(i18n.language, waiting.length)}`}</GroupedHeader>
+                <GroupedHeader note={formatInt(i18n.language, waiting.length)}>
+                  {t("members.waitingTitle")}
+                </GroupedHeader>
                 <GroupedList>{waiting.map(request)}</GroupedList>
               </>
             ) : null}
             {linkList.length > 0 ? (
               <>
-                <GroupedHeader>{`${t("invites.links")} · ${formatInt(i18n.language, linkList.length)}`}</GroupedHeader>
+                <GroupedHeader note={formatInt(i18n.language, linkList.length)}>{t("invites.links")}</GroupedHeader>
                 <GroupedList>
                   {linkList.map((l) => (
                     <LinkRow key={l.id} link={l} onPress={() => sheet.open(<LinkSheet link={l} />)} />
@@ -205,7 +207,7 @@ function Invites() {
             ) : null}
             {sent.length > 0 ? (
               <>
-                <GroupedHeader>{`${t("invites.emails")} · ${formatInt(i18n.language, sent.length)}`}</GroupedHeader>
+                <GroupedHeader note={formatInt(i18n.language, sent.length)}>{t("invites.emails")}</GroupedHeader>
                 <GroupedList>
                   {sent.map((inv) => (
                     <GroupedRow

@@ -17,7 +17,7 @@ import {
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
-import { SettingsPage } from "../settings/parts";
+import { Gap, SettingsPage } from "../settings/parts";
 import { LoadFailed, NoMatch } from "../shared/FirstUse";
 import { useDirectory, useOrgId } from "../shared/hooks";
 
@@ -122,11 +122,14 @@ export function MergeReposScreen({ agentId }: { agentId: string }) {
         />
       ) : loading ? (
         // The rows' own shape while they load, never a spinner.
-        <GroupedList>
-          <RowBones />
-          <RowBones name={56} />
-          <RowBones name={34} />
-        </GroupedList>
+        <>
+          <Gap />
+          <GroupedList>
+            <RowBones />
+            <RowBones name={56} />
+            <RowBones name={34} />
+          </GroupedList>
+        </>
       ) : (
         <>
           {choices.length > 0 ? (

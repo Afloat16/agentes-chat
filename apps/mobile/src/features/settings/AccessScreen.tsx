@@ -59,7 +59,7 @@ export function AccessScreen() {
   const locked = !admin || (all.length > 0 && list.length === 0);
   const refresh = () => Promise.allSettled([agents.refetch(), qc.invalidateQueries({ queryKey: keys.access(orgId) })]);
   return (
-    <SettingsPage title={t("settings.section.access")} largeTitle {...(locked ? {} : { onRefresh: refresh })}>
+    <SettingsPage title={t("settings.section.access")} {...(locked ? {} : { onRefresh: refresh })}>
       {locked ? (
         <ReadOnlyNote />
       ) : access.unavailable ? (

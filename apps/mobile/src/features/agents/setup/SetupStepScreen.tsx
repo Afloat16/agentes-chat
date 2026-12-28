@@ -73,7 +73,7 @@ import { ConnectorIcon } from "../../connectors/ConnectorIcon";
 import { openTemplatesAfterAbout } from "../../right-hand/FirstRun";
 import { useFailed } from "../../routines/hooks";
 import { resourceName, useConnectedById, useSetLevels } from "../../settings/hooks";
-import { Gap, SettingsPage, useUnsavedGuard } from "../../settings/parts";
+import { Gap, Lead, SettingsPage, useUnsavedGuard } from "../../settings/parts";
 import { Face } from "../../shared/Face";
 import { LoadFailed } from "../../shared/FirstUse";
 import { useDirectory, useMeId, useOwnsAgent } from "../../shared/hooks";
@@ -202,7 +202,8 @@ function AboutYouStep({ typed }: { typed: string | null }) {
           ),
       }}
     >
-      <GroupedFooter>{t("agentSetup.firstRun.about.descPersonal")}</GroupedFooter>
+      <Lead>{t("agentSetup.firstRun.about.descPersonal")}</Lead>
+      <Gap />
       <GroupedList>
         {LIFE_AREAS.map((area) => (
           <GroupedRow

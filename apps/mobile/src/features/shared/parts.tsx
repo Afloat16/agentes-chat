@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { Platform, StyleSheet, type TextLayoutEvent, useWindowDimensions, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { needsHeaderBlur, TAB_BADGE } from "@/lib/nav";
+import { useScreenReaderOn } from "@/lib/screen-reader";
 import {
   BarPressable,
   Button,
@@ -35,10 +36,9 @@ import {
 } from "@/ui";
 import { BAR_SUBTITLE, BAR_TITLE } from "@/ui/cover";
 import { ROW_ICON, ROW_SMALL, useRowPlace } from "@/ui/Grouped";
-import { usePane, usePaneHeader, useReadableSide } from "@/ui/pane";
+import { usePane, usePaneHeader } from "@/ui/pane";
 import { usePaneBack } from "@/ui/pane-back";
 import { SOFT_RADIUS } from "@/ui/radius";
-import { useToastAnchor } from "@/ui/Toast";
 import { SWITCH_H } from "@/ui/Toggle";
 import { useFontScale } from "@/ui/text-scale";
 import { leadBox } from "@/ui/type-scale";
@@ -244,6 +244,11 @@ const liquidGlass = IOS && !needsHeaderBlur(Platform.OS, Platform.Version);
 export interface PushedHeaderProps {
   title?: ReactNode;
   /**
+   * A page that draws its title itself (`PaperBar`): what the system calls it, in the list of screens a long press on
+   * the way back opens. Nothing of it is drawn in the bar.
+   */
+  name?: string;
+  /**
    * A line under the title (the step, the board, who sent a file), drawn with it in a view of our own: on iOS kept
    * clear of the wider side (`titleSide`) so the bar centres both instead of pushing them against the back button,
    * on Android at the bar's start.
@@ -274,11 +279,6 @@ export interface PushedHeaderProps {
   back?: string | null;
   /** The screen sits on the grouped gray (the bar matches it where it is opaque: Android). */
   grouped?: boolean;
-  /**
-   * iOS: the system's large title (a string `title`), over a scroll view that is the screen's first child: it folds
-   * into the bar as the list scrolls, and the bar takes the system's material over what passes under it.
-   */
-  largeTitle?: boolean;
 }
 
 /**
@@ -340,16 +340,19 @@ function PaneHeader({
   return null;
 }
 
+/** A bar with no title: a view with nothing in it, since with none the system draws the screen's own. */
+const NO_TITLE = () => <View />;
+
 /** `PushedHeader` as the navigator's bar: the screen's header options. */
 function NativeHeader({
   title,
+  name,
   right,
   action,
   plate = false,
   solid = true,
   back,
   grouped = false,
-  largeTitle = false,
   actions,
   lead,
   subtitle,
@@ -360,7 +363,7 @@ function NativeHeader({
   const backWord = t("mobile.common.back");
   const scrollUnder = useScrollUnderPushedOptions();
   const barTone = grouped && Platform.OS === "android" ? colors.grouped : null;
-  const text = typeof title === "string" ? title : "";
+  const text = name ?? (typeof title === "string" ? title : "");
   const titleNode = useHeaderSlot(typeof title === "string" ? null : title);
   const rightNode = useHeaderSlot(right);
   // The bar of the navigator the app uses has no subtitle: a title with a line is drawn, both, in a view of our own.
@@ -371,6 +374,7 @@ function NativeHeader({
   // What stands on the right, which a drawn title and its line keep clear of on both sides.
   const rightCount = (actions?.length ?? 0) + (lead != null ? 1 : 0) + (right ? 1 : 0);
   const hasRight = Boolean(right);
+  const named = name !== undefined;
   // The action's press always reaches its latest handler; the options change only with its word and state.
   const press = useRef(action?.onPress);
   useLayoutEffect(() => {
@@ -380,6 +384,7 @@ function NativeHeader({
   const wordOff = action?.disabled ?? false;
   const wordOpens = action?.opens ?? false;
   const wordBusy = action?.busy ?? false;
+  const quiet = useScreenReaderOn() ? null : colors.faint;
   const actionOptions = useHeaderActionOptions({ right: actions, lead });
   const hasActions = (actions?.length ?? 0) > 0 || lead != null;
   // Stable options: `setOptions` runs when the title or the presence of actions change, not on
@@ -388,45 +393,30 @@ function NativeHeader({
     () => ({
       ...(plate ? coverBarOptions : solid ? {} : scrollUnder),
       ...(barTone && !plate ? { headerStyle: { backgroundColor: barTone } } : null),
-      // Said either way: the screen's options merge, so one set without it kept the large title an earlier render
-      // turned on (an empty band over a view that draws none, a search that never folded the title away).
-      ...(IOS ? { headerLargeTitleEnabled: largeTitle } : null),
-      // Said either way too, once a screen says what its back button carries.
+      // Said either way, once a screen says what its back button carries: the screen's options merge.
       ...(IOS && back !== undefined
         ? { headerBackTitle: back ?? backWord, headerBackButtonDisplayMode: back ? "default" : "minimal" }
-        : null),
-      ...(largeTitle && IOS
-        ? { headerLargeTitleShadowVisible: false, headerLargeTitleStyle: { color: colors.ink } }
         : null),
       title: text,
       // Words alone are the system's own title, however long: it centres them when they fit and lays them out and
       // cuts them itself when they don't, as on every other pushed screen.
-      headerTitle: custom
-        ? () => (
-            <HeaderTitle
-              text={line !== undefined ? text : ""}
-              node={titleNode}
-              line={line}
-              lineColor={subtitleColor}
-              side={line !== undefined ? titleSide(word, rightCount) : word !== null ? 100 : 75}
-            />
-          )
-        : text,
+      headerTitle: named
+        ? NO_TITLE
+        : custom
+          ? () => (
+              <HeaderTitle
+                text={line !== undefined ? text : ""}
+                node={titleNode}
+                line={line}
+                lineColor={subtitleColor}
+                side={line !== undefined ? titleSide(word, rightCount) : word !== null ? 100 : 75}
+              />
+            )
+          : text,
       ...(word !== null && IOS
-        ? {
-            unstable_headerRightItems: () => [
-              {
-                type: "button" as const,
-                label: word,
-                accessibilityLabel: word,
-                variant: wordVariant(wordOpens, wordOff),
-                disabled: wordOff,
-                onPress: () => press.current?.(),
-              },
-            ],
-          }
-        : // Said either way, as the large title: a screen's options merge, so a bar that drops its system buttons for
-          // `right` would keep them from the earlier options, and they hide `right` on iOS.
+        ? { unstable_headerRightItems: () => [wordItem(word, wordOff, wordOpens, quiet, () => press.current?.())] }
+        : // Said either way: a screen's options merge, so a bar that drops its system buttons for `right` would keep
+          // them from the earlier options, and they hide `right` on iOS.
           IOS
           ? { unstable_headerRightItems: undefined }
           : null),
@@ -454,7 +444,9 @@ function NativeHeader({
               </View>
             )
           : undefined,
-      ...(hasActions ? withWord(actionOptions, word, wordOff, wordOpens, wordBusy, () => press.current?.()) : null),
+      ...(hasActions
+        ? withWord(actionOptions, word, wordOff, wordOpens, wordBusy, quiet, () => press.current?.())
+        : null),
     }),
     [
       hasActions,
@@ -463,11 +455,10 @@ function NativeHeader({
       solid,
       scrollUnder,
       barTone,
-      largeTitle,
       back,
       backWord,
-      colors.ink,
       text,
+      named,
       custom,
       line,
       subtitleColor,
@@ -479,6 +470,7 @@ function NativeHeader({
       wordOff,
       wordOpens,
       wordBusy,
+      quiet,
     ],
   );
   // Nothing of its own in the screen, only its options: the navigator finds a screen's list through its first
@@ -503,6 +495,23 @@ const wordVariant = (opens: boolean, disabled: boolean) =>
   opens || (disabled && liquidGlass) ? ("plain" as const) : liquidGlass ? ("prominent" as const) : ("done" as const);
 
 /**
+ * The word as an item of the iPhone's bar. One that can't be pressed yet ("Create" with nothing written) is quiet but
+ * still read, as the bar's other words (`useHeaderActionOptions`): over glass the system dims one it has off to a shade
+ * off the page. So it stays on there, in the `quiet` ink, and does nothing here. Null: a screen reader has to say it is
+ * off.
+ */
+const wordItem = (label: string, off: boolean, opens: boolean, quiet: string | null, onPress: () => void) => ({
+  type: "button" as const,
+  label,
+  accessibilityLabel: label,
+  variant: wordVariant(opens, off),
+  ...(off && quiet ? { labelStyle: { color: quiet } } : { disabled: off }),
+  onPress: () => {
+    if (!off) onPress();
+  },
+});
+
+/**
  * A word and buttons together on a bar (a task's "Mark done" beside its "…"): on iOS the word at the bar's end, the
  * system's own buttons before it. On Android the word's button first, then our icon buttons: Material 3's top app bar
  * ends with its overflow menu, so the "…" stays the last thing in the bar. While what the word does is under way
@@ -514,6 +523,7 @@ function withWord(
   disabled: boolean,
   opens: boolean,
   busy: boolean,
+  quiet: string | null,
   onPress: () => void,
 ): NativeStackNavigationOptions {
   if (word === null) return opts;
@@ -522,14 +532,7 @@ function withWord(
     return {
       ...opts,
       unstable_headerRightItems: (props) => [
-        {
-          type: "button" as const,
-          label: word,
-          accessibilityLabel: word,
-          variant: wordVariant(opens, disabled),
-          disabled,
-          onPress,
-        },
+        wordItem(word, disabled, opens, quiet, onPress),
         ...(items?.(props) ?? []),
       ],
     };
@@ -685,54 +688,8 @@ export function Loaded({ children }: { children: ReactNode }) {
   return <Animated.View entering={reducedMotion ? undefined : LOADED_IN}>{children}</Animated.View>;
 }
 
-/**
- * The bar's room above and under its action: iOS's 10, over a hairline on the grouped gray. Android's is Material 3's
- * bottom app bar: 12 above and under its action and 16 at its sides, in the bars' own tone (SurfaceContainer), with no
- * divider.
- */
-const BAR_ROOM = Platform.OS === "android" ? 12 : 10;
-
-/**
- * A screen's one action, pinned under its scroll over the home indicator: always at hand, however long the list. On
- * Android, while its screen is in view, the snackbar keeps over it, as Material 3's stacks over a bottom bar
- * (`useToastAnchor`, its measured height); `ridesKeyboard`: the bar rises with the keyboard (a form's docked action),
- * so the snackbar keeps over it there too.
- */
-export function BottomBar({
-  bottom,
-  ridesKeyboard = false,
-  children,
-}: {
-  bottom: number;
-  ridesKeyboard?: boolean;
-  children: ReactNode;
-}) {
-  const c = useColors();
-  // On a large screen its action keeps to the page's readable column (ADR 0212).
-  const side = useReadableSide();
-  const focused = useIsFocused();
-  const [height, setHeight] = useState(0);
-  useToastAnchor(focused && height > 0 ? { height, ridesKeyboard } : null);
-  return (
-    <View
-      onLayout={IOS ? undefined : (e) => setHeight(Math.round(e.nativeEvent.layout.height))}
-      style={[
-        styles.bar,
-        // The page's own gray in both themes: the bars' tone (Android) stood out as a band in dark only, being the
-        // page's own in light.
-        { backgroundColor: c.grouped },
-        IOS ? { borderTopColor: c.line2 } : null,
-        { paddingHorizontal: 16 + side, paddingBottom: bottom + BAR_ROOM },
-      ]}
-    >
-      {children}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   unreadDot: { width: 8, height: 8, borderRadius: 4 },
-  bar: { paddingTop: BAR_ROOM, borderTopWidth: IOS ? StyleSheet.hairlineWidth : 0 },
   tile: { alignItems: "center", justifyContent: "center" },
   channelTile: { alignItems: "center", justifyContent: "center", borderCurve: "continuous" },
   action: {

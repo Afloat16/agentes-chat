@@ -96,7 +96,7 @@ export function GlassTabs<K extends string>({
             contentContainerStyle={styles.words}
           >
             <View style={styles.tabs} {...(ANDROID ? { accessibilityRole: "tablist", accessibilityLabel: label } : {})}>
-              {at ? <Plate at={at} color={colors.tonal} /> : null}
+              {at ? <SlidingPlate at={at} color={colors.tonal} /> : null}
               {items.map((item) => {
                 const on = item.key === value;
                 return (
@@ -194,10 +194,10 @@ function Bed({ glass, children }: { glass: boolean; children: ReactNode }) {
   );
 }
 
-type TabBox = { x: number; width: number };
+export type TabBox = { x: number; width: number };
 
-/** The one plate, under the words: it starts on its word and slides to the next one picked. */
-function Plate({ at, color }: { at: TabBox; color: string }) {
+/** The one plate, under the words: it starts on its word and slides to the next one picked. As tall as what holds it. */
+export function SlidingPlate({ at, color }: { at: TabBox; color: string }) {
   const { reducedMotion } = useTheme();
   const from = useRef(at.x);
   const left = useSharedValue(at.x);

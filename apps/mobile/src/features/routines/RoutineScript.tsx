@@ -4,7 +4,7 @@ import { highlightCode } from "@agenteschat/client/lib/code";
 import { formatShortDate } from "@agenteschat/client/lib/format";
 import { habitShown, habitStatus, routineScriptWords, runScriptLine } from "@agenteschat/client/lib/routine-script";
 import { toolWords } from "@agenteschat/client/lib/work";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet, View } from "react-native";
 import {
@@ -32,45 +32,58 @@ const SEND_BACK = {
   undo: { title: "routines.script.undoTitle", body: "routines.script.undoBody" },
 } as const;
 
-/** The same setting on the routine and in the edit form. The entire row changes one value. */
+/**
+ * "Pode virar hábito", the same setting on the routine and in the edit form: the entire row changes one value. `record`:
+ * what its habit has done, under it, where the page says it (`RoutineScriptRecord`).
+ */
 export function RoutineHabitPermission({
   routine,
   agent,
   allowed = routine.scriptsAllowed,
   disabled = false,
+  record = null,
   onChange,
 }: {
   routine: Routine;
   agent: string;
   allowed?: boolean;
   disabled?: boolean;
+  record?: ReactNode;
   onChange: (allowed: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
   const shown = habitShown(routine);
-  if (!shown?.toggle || allowed === undefined) return null;
-  const { script } = shown;
+  const switches = shown?.toggle && allowed !== undefined;
+  if (!switches && !record) return null;
+  const script = shown?.script ?? null;
   const stopping = script && script.status !== "retired" && !allowed;
   return (
     <View style={styles.habit}>
       <GroupedList>
-        <GroupedRow
-          label={t("routines.script.allow")}
-          sub={
-            stopping ? t("routines.script.stopWhenOff", { name: agent }) : habitStatus(t, script, agent, i18n.language)
-          }
-          labelLines={0}
-          subLines={0}
-          toggle={allowed}
-          disabled={disabled}
-          onPress={() => onChange(!allowed)}
-        />
+        {switches ? (
+          <GroupedRow
+            key="allow"
+            label={t("routines.script.allow")}
+            sub={
+              stopping
+                ? t("routines.script.stopWhenOff", { name: agent })
+                : // Its record under it says how it is going.
+                  habitStatus(t, record ? null : script, agent, i18n.language)
+            }
+            labelLines={0}
+            subLines={0}
+            toggle={allowed}
+            disabled={disabled}
+            onPress={() => onChange(!allowed)}
+          />
+        ) : null}
+        {record}
       </GroupedList>
     </View>
   );
 }
 
-/** The record and its actions live with the runs the habit handled. */
+/** What its habit has done, with its code and the way back to its agent. */
 export function RoutineScriptRecord({
   routine: r,
   title,

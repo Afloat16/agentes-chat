@@ -56,6 +56,7 @@ import { NEXT_FIELD } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { useHoldScreen } from "../shared/hold-screen";
 import { useColors, useOrgId } from "../shared/hooks";
+import { PaperScreen } from "../shared/PaperScreen";
 import { goBack, MONO, PushedHeader, successHaptic, Tile, tapHaptic } from "../shared/parts";
 import { useWhoSeesDraft, WhoSeesRows } from "../shared/WhoSees";
 import { foldersIn, suggestPages } from "./logic";
@@ -92,15 +93,10 @@ export function WikiWriteScreen(props: { slug: string } | { title: string; folde
 
 function WriterWaiting({ error, retry }: { error: unknown; retry: () => void }) {
   const { t } = useTranslation();
-  const c = useColors();
   return (
-    <View style={[styles.fill, { backgroundColor: c.bg }]}>
-      {/* The writing's opaque bar from the first frame (a clear one here stayed clear over the text once it came). */}
-      <PushedHeader title={t("wiki.edit")} />
-      <ScrollView contentInsetAdjustmentBehavior="automatic">
-        {error ? <LoadFailed error={error} onRetry={retry} /> : <SkeletonList rows={4} />}
-      </ScrollView>
-    </View>
+    <PaperScreen title={t("wiki.edit")}>
+      {error ? <LoadFailed error={error} onRetry={retry} /> : <SkeletonList rows={4} />}
+    </PaperScreen>
   );
 }
 
@@ -228,9 +224,8 @@ function Writer({
 
   if (conflict && page) {
     return (
-      <View style={[styles.fill, { backgroundColor: c.bg }]}>
-        <PushedHeader title={t("wiki.conflictTitle")} />
-        <ScrollView contentContainerStyle={[styles.conflict, { paddingBottom: insets.bottom + 24 }]}>
+      <PaperScreen title={t("wiki.conflictTitle")}>
+        <View style={styles.conflict}>
           {/* The bar says what this is ("Conflito"); the words under it say what happened. */}
           <Text variant="subhead" tone="muted">
             {t("mobile.wiki.conflictText", { version: conflict.version })}
@@ -258,8 +253,8 @@ function Writer({
               }}
             />
           </View>
-        </ScrollView>
-      </View>
+        </View>
+      </PaperScreen>
     );
   }
 
@@ -495,7 +490,7 @@ const styles = StyleSheet.create({
   suggestRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 8 },
   preview: { paddingHorizontal: SCREEN_X, paddingTop: 12, gap: 4 },
   body: { paddingTop: 14 },
-  conflict: { paddingHorizontal: 16, paddingTop: 12, gap: 8 },
+  conflict: { paddingHorizontal: 16, gap: 8 },
   gapTop: { marginTop: 8 },
   acts: { gap: 6, marginTop: 12 },
   // A form field's input in its row (the label's column beside it).

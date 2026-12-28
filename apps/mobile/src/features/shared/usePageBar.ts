@@ -11,19 +11,26 @@ const IOS = Platform.OS === "ios";
 /** iOS 26's bar goes on for this much under its buttons. */
 const UNDER_BUTTONS = IOS && !needsHeaderBlur(Platform.OS, Platform.Version) ? 10 : 0;
 
-/** What the bar's buttons take at its end, with some air before them. */
-const endRoom = (buttons: number) => (IOS ? 24 + 44 * Math.max(1, buttons) : 12 + 48 * buttons);
-/** The same on iOS 26, whose buttons share one glass capsule: 54 each, 10 from the screen's edge. */
-const capsuleRoom = (buttons: number) => 20 + 54 * Math.max(1, buttons);
+/** A letter of the bar's word, about, and the air round it. */
+const LETTER = 9;
+const WORD_AIR = 32;
+/** What the bar's buttons take at its end, with some air before them, a word that saves among them. */
+const endRoom = (buttons: number, word = "") => {
+  const said = word ? WORD_AIR + LETTER * word.length : 0;
+  return IOS ? 24 + Math.max(44, 44 * buttons + said) : 12 + 48 * buttons + said;
+};
+/** The same on iOS 26, whose buttons share one glass capsule: 54 each, 10 from the screen's edge. A word has its own. */
+const capsuleRoom = (buttons: number, word = "") =>
+  20 + Math.max(54, 54 * buttons + (word ? WORD_AIR + LETTER * word.length + 8 : 0));
 
 /**
  * The bar over a page that runs under it: where it ends (`bar`), and for a small title the page draws there itself, the
- * line its buttons stand on (`row`) and the room so many of them take at its end (`end`).
+ * line its buttons stand on (`row`) and the room so many of them, and its word, take at its end (`end`).
  */
 export function usePageBar(): {
   bar: number;
   row: { top: number; height: number };
-  end: (buttons: number) => number;
+  end: (buttons: number, word?: string) => number;
 } {
   const { top } = useSafeAreaInsets();
   // The stack's own measure (Android's toolbar is taller than iOS's bar, a pane's bar is its own), read without

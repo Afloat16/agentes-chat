@@ -31,8 +31,9 @@ const LEAST_FOOT = 12;
 export const footOver = (os: OS, inset: number): number =>
   inset <= 0 ? LEAST_FOOT : os === "ios" ? Math.max(LEAST_FOOT, inset - 8) : inset + 4;
 
-/** The room a page keeps at its end, so its last line rests clear of the glass. */
-export const dockRoom = (os: OS, inset: number): number => footOver(os, inset) + DOCK.height + DOCK.air;
+/** The room a page keeps at its end, so its last line rests clear of the glass (`height` 0 where it has none). */
+export const dockRoom = (os: OS, inset: number, height: number = DOCK.height): number =>
+  footOver(os, inset) + height + DOCK.air;
 
 export const dockCorner = (height: number): number => Math.min(DOCK.corner, height / 2);
 

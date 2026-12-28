@@ -115,7 +115,7 @@
   "menu": {
     "title": "Menu",
     "close": "Tutup menu",
-    "more": "Lainnya",
+    "forToday_other": "{{count}} untuk hari ini",
     "allWorkspaces": "Lihat semua",
     "unreadElsewhere": "Belum dibaca di ruang kerja lain"
   },
@@ -310,6 +310,8 @@
     "create": "Buat",
     "routineHint": "Agen mengerjakannya sendiri, sesuai jadwal",
     "wikiPage": "Halaman wiki",
+    "event": "Acara",
+    "talk": "Mengobrol dengan seseorang",
     "inviteHint": "Lewat email atau tautan",
     "agent": {
       "question": "Apa yang akan dikerjakannya?"
@@ -1021,8 +1023,6 @@
     "added": "{{name}} bergabung ke kanal"
   },
   "settingsSearch": {
-    "open": "Cari pengaturan",
-    "title": "Cari",
     "placeholder": "Cari di pengaturan",
     "workspace": "Pengaturan workspace",
     "words": {
@@ -1045,7 +1045,7 @@
       "language": "bahasa, Indonesia, Inggris",
       "about": "versi, lisensi",
       "aiAccounts": "kunci, API, penyedia, paket, model",
-      "general": "nama, logo, zona waktu, konteks",
+      "general": "nama, logo, warna, zona waktu, konteks",
       "media": "GIF, stiker",
       "members": "anggota, orang, tim",
       "invites": "undang, undangan, tautan",
@@ -1114,8 +1114,6 @@
     "issues": "Tugas",
     "issuesWithMe_other": "{{count}} bersamamu",
     "connectors": "Aplikasi",
-    "preferences": "Preferensi",
-    "yourAgents": "Agenmu",
     "newAgent": "Baru",
     "thinksWith": "Mereka berpikir dengan",
     "on": "Nyala",
@@ -1137,7 +1135,6 @@
     "workspaceMore_other": "{{count}} lainnya",
     "workspaceMoreElsewhere_other": "{{count}} lainnya, di server lain",
     "workspaceMoreServers_other": "{{count}} lainnya, di beberapa server lain",
-    "allAgents": "Lihat semua",
     "work": "Pekerjaan",
     "dashboards": "Dasbor",
     "agentStyle": "Cara agen berbicara",
@@ -1277,12 +1274,13 @@
     "viewList": "Daftar",
     "viewBoard": "Papan",
     "search": "Cari tugas",
+    "ask": "Minta sesuatu ke tim",
     "list": {
-      "mine": "Untukmu",
       "in_progress": "Sedang dikerjakan",
       "in_review": "Sedang ditinjau",
       "todo": "Akan dikerjakan",
-      "doneToday": "Selesai hari ini"
+      "doneToday": "Selesai hari ini",
+      "doneBefore": "Selesai sebelumnya"
     },
     "unreadElsewhere": "Belum dibaca, tidak tampil di bawah",
     "filters": "Saring tugas",
@@ -1306,10 +1304,6 @@
       "canceled": "Dibatalkan"
     },
     "until": "tenggat {{date}}",
-    "createdBy": "dibuat oleh {{name}}",
-    "fromMessage": "dari pesan",
-    "fromAgent": "dari permintaan ke agen",
-    "fromWebhook": "dari {{provider}}",
     "workingFor_other": "bekerja selama {{count}} mnt",
     "justStarted": "baru dimulai",
     "waitsYou": "sedang menunggumu",
@@ -1320,17 +1314,14 @@
     "removeFileText": "File tetap ada di Drive.",
     "subIssues": "Subtugas",
     "talk": "Obrolan",
+    "addDescription": "Tulis deskripsi",
     "finish": "Tandai selesai",
     "reopen": "Buka lagi",
     "finished": "#{{number}} selesai",
     "reopened": "#{{number}} dibuka lagi",
     "changed": "Tugas diperbarui",
-    "moved": "#{{number}} dipindah ke {{column}}",
     "more": "Opsi lainnya",
     "actions": {
-      "status": "Kolom",
-      "priority": "Prioritas",
-      "assignee": "Siapa yang mengerjakan",
       "cancel": "Batalkan tugas",
       "canceled": "#{{number}} dibatalkan",
       "cancelTitle": "Batalkan tugas #{{number}}?",
@@ -1354,6 +1345,12 @@
         "nextWeek": "Dalam seminggu"
       },
       "created": "Tugas #{{number}} dibuat"
+    },
+    "show": {
+      "team": "Tim",
+      "all": "Semua",
+      "mine": "Untukku",
+      "done": "Selesai"
     }
   },
   "drive": {
@@ -1453,32 +1450,49 @@
   },
   "routines": {
     "create": "Buat",
+    "ask": "Minta rutinitas ke {{name}}",
+    "later": "Nanti",
+    "active_other": "{{count}} rutinitas aktif",
     "when": {
       "custom": "Caramu sendiri",
       "write": "Tulis dengan caramu",
       "day": "Tanggal",
       "monthDay": "Tanggal {{day}}",
       "lastDay": "Hari terakhir"
-    }
+    },
+    "sentence": {
+      "posts": "{{when}}, {{agent}} memposting {{where}}, {{report}}",
+      "whenNew": "hanya kalau ada yang baru",
+      "always": "setiap kali",
+      "someAgent": "seorang agen",
+      "reminds": "{{when}}, {{agent}} mengirim pengingat {{where}}",
+      "updates": "{{when}}, {{agent}} memperbarui widget {{where}}",
+      "byDm": "lewat DM",
+      "inDrive": "di dokumen Drive"
+    },
+    "lastTimes": "Terakhir dijalankan",
+    "askAbout": "Tentang rutinitas “{{name}}”: {{text}}"
   },
   "calendar": {
-    "proposalBy": "Usulan {{name}}",
-    "withNames": "Bersama {{names}}",
     "tomorrow": "Besok",
-    "earlier": "Lebih awal hari ini",
     "line": "{{what}}, {{more}}",
     "event": "Acara",
     "call": "Panggilan",
     "callIn": "Panggilan di {{place}}",
     "callWith": "Panggilan dengan {{name}}",
     "taskDue": "Tenggat tugas",
-    "allDay": "sepanjang hari",
     "areIn_other": "{{names}} ada di panggilan",
     "lodiJoins": "{{name}} ikut",
     "callInChannel": "Panggilan di kanal",
-    "nothingThatDay": "Tidak ada jadwal.",
+    "nothingThatDay": "Tidak ada jadwal",
+    "nextUp": "Berikutnya: {{what}}, {{when}}",
+    "suggests": "{{name}} mengusulkan waktu ini",
+    "suggestsWith": "{{name}} mengusulkan waktu ini, dengan {{names}}",
+    "ask": "Minta {{name}} menjadwalkan",
     "repeats": "Berulang",
     "going": "Kamu ikut?",
+    "youGo": "Kamu ikut",
+    "youDont": "Kamu tidak ikut",
     "timeRange": "{{from}} sampai {{to}}",
     "dayRange": "{{from}} sampai {{to}}",
     "noAnswer": "Belum menjawab",
@@ -2267,10 +2281,9 @@
   },
   "settings": {
     "onWebsite": "Membuka situs web",
-    "edit": "Ubah ruang kerja",
     "group": {
-      "org": "Ruang kerja",
-      "people": "Orang"
+      "agents": "AI dan agen",
+      "connections": "Koneksi"
     },
     "section": {
       "roles": "Peran",
@@ -2670,6 +2683,7 @@
   },
   "status": {
     "title": "Status",
+    "write": "Tulis status",
     "doing": "Yang sedang kamu lakukan",
     "placeholder": "Sedang rapat, makan siang…",
     "noEmoji": "Tanpa emoji",

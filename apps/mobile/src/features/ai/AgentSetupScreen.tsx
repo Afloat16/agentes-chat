@@ -247,6 +247,7 @@ export function AgentSetupScreen({
         />
       ) : (
         <>
+          <Gap />
           <AiChoiceFields
             target={target}
             value={

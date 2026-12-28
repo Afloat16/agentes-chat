@@ -29,7 +29,6 @@ import {
   LIST_AVATAR,
   ListRow,
   PressScale,
-  RefreshControl,
   RoleMark,
   RowPressable,
   SCREEN_X,
@@ -46,7 +45,7 @@ import { AgentFace, Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useOrgId, usePullRefresh } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
-import { PushedLargeTitle } from "../shared/PushedLargeTitle";
+import { PaperScreen } from "../shared/PaperScreen";
 import { Tile, useSurface } from "../shared/parts";
 import { type ChartColumn, chartRows, rolesFirst, teamSections } from "./logic";
 
@@ -115,7 +114,7 @@ export function TeamScreen() {
     .filter(Boolean)
     .join(" · ");
   return (
-    <PushedLargeTitle
+    <PaperScreen
       title={t("team.title")}
       {...(arranges
         ? {
@@ -124,7 +123,7 @@ export function TeamScreen() {
             ],
           }
         : {})}
-      refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
+      pull={pull}
     >
       {lost.length > 0 ? (
         // A team that didn't load is not an empty one: what happened, and the way to ask again.
@@ -155,7 +154,7 @@ export function TeamScreen() {
           roles={roles.data?.roles}
         />
       )}
-    </PushedLargeTitle>
+    </PaperScreen>
   );
 }
 

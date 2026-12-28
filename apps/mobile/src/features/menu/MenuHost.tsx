@@ -13,7 +13,7 @@ import { withAlpha } from "@/ui/palette";
 import { closeWaitingRows } from "@/ui/swipe-open";
 import { useWide } from "@/ui/TwoPane";
 import { TextCap } from "@/ui/text-scale";
-import { useTheme } from "@/ui/theme";
+import { Paper, useTheme } from "@/ui/theme";
 import { CONTENT_MAX_SCALE } from "@/ui/type-scale";
 import { useAfterLaunch } from "../launch/after-launch";
 import { WORKSPACES_ACROSS } from "../me/WorkspacesPages";
@@ -199,16 +199,18 @@ export function MenuHost({ children }: { children: ReactNode }) {
           >
             {(drawn || live) && !wide ? (
               <TextCap max={CONTENT_MAX_SCALE}>
-                <MenuPanel
-                  x={x}
-                  width={width}
-                  under={corner}
-                  awake={awake}
-                  open={open}
-                  live={live}
-                  onPick={onPick}
-                  close={close}
-                />
+                <Paper>
+                  <MenuPanel
+                    x={x}
+                    width={width}
+                    under={corner}
+                    awake={awake}
+                    open={open}
+                    live={live}
+                    onPick={onPick}
+                    close={close}
+                  />
+                </Paper>
               </TextCap>
             ) : null}
           </Animated.View>

@@ -26,7 +26,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FlatList, StyleSheet, TextInput, type TextInputInstance, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { authClient } from "@/lib/auth";
 import { serverUrl } from "@/lib/server";
 import { useOrg, useOrgMaybe } from "@/providers/org";
@@ -41,6 +40,7 @@ import {
   GroupedPiece,
   GroupedRow,
   PersonAvatar,
+  SCREEN_X,
   SearchField,
   SHEET_X,
   Sheet,
@@ -56,10 +56,11 @@ import { openOwnPage } from "../ai/parts";
 import { useWhoReceives } from "../ai-sharing/AiSharingHost";
 import { useLinkGitHubHere } from "../connectors/GitHubApp";
 import { useBlockedPeopleRow } from "../moderation/BlockedPeople";
-import { ResendCode, Uploading, useUnsavedGuard } from "../settings/parts";
+import { Gap, ResendCode, Uploading, useUnsavedGuard } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId } from "../shared/hooks";
-import { goBack, PushedHeader } from "../shared/parts";
+import { PaperList } from "../shared/PaperList";
+import { goBack } from "../shared/parts";
 import { usePersonPhoto } from "../shared/photo";
 import { useLeavePage } from "../shared/SplitPanes";
 import { type AccountDraft, accountChanges, accountProblem, handleErrorKey } from "./logic";
@@ -457,6 +458,7 @@ export function EmailPage() {
         </Text>
       ) : (
         <>
+          <Gap />
           <GroupedList>
             <GroupedField label={t("shell.email.new")}>
               <TextInput
@@ -738,8 +740,6 @@ function ZonePicker({
   people: string;
 }) {
   const { t, i18n } = useTranslation();
-  const c = useColors();
-  const insets = useSafeAreaInsets();
   const [query, setQuery] = useState("");
   const options = useZoneOptions(value, orgZone, people);
   const q = query.trim();
@@ -758,50 +758,45 @@ function ZonePicker({
   };
 
   return (
-    <View style={[styles.fill, { backgroundColor: c.grouped }]}>
-      <PushedHeader title={title} solid={false} grouped />
-      <FlatList
-        data={rows}
-        keyExtractor={(r) => ("header" in r ? `h:${r.header}` : r.zone)}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        automaticallyAdjustKeyboardInsets
-        initialNumToRender={20}
-        contentContainerStyle={[styles.zoneList, { paddingBottom: 24 + insets.bottom }]}
-        ListHeaderComponent={
-          <>
-            <View style={styles.search}>
-              <SearchField value={query} onChangeText={setQuery} placeholder={t("mobile.me.zone.search")} />
-            </View>
-            {q || !withWorkspace ? null : (
-              <GroupedList>
-                <GroupedRow
-                  label={t("mobile.me.zone.useOrg")}
-                  {...(orgZone ? { sub: zoneName(orgZone, i18n.language) } : {})}
-                  checked={value === null}
-                  onPress={() => onPick(null)}
-                />
-              </GroupedList>
-            )}
-          </>
-        }
-        ListEmptyComponent={<GroupedFooter>{t("common.noMatch", { q: q })}</GroupedFooter>}
-        renderItem={({ item, index }) =>
-          "header" in item ? (
-            <GroupedHeader>{item.header}</GroupedHeader>
-          ) : (
-            <ZoneRow
-              option={item}
-              checked={item.zone === zoneId(value ?? "")}
-              first={edge(index - 1)}
-              last={edge(index + 1)}
-              onPick={onPick}
-            />
-          )
-        }
-      />
-    </View>
+    <PaperList
+      title={title}
+      side={SCREEN_X}
+      data={rows}
+      keyExtractor={(r) => ("header" in r ? `h:${r.header}` : r.zone)}
+      automaticallyAdjustKeyboardInsets
+      initialNumToRender={20}
+      head={
+        <>
+          <View style={styles.search}>
+            <SearchField value={query} onChangeText={setQuery} placeholder={t("mobile.me.zone.search")} />
+          </View>
+          {q || !withWorkspace ? null : (
+            <GroupedList>
+              <GroupedRow
+                label={t("mobile.me.zone.useOrg")}
+                {...(orgZone ? { sub: zoneName(orgZone, i18n.language) } : {})}
+                checked={value === null}
+                onPress={() => onPick(null)}
+              />
+            </GroupedList>
+          )}
+        </>
+      }
+      ListEmptyComponent={<GroupedFooter>{t("common.noMatch", { q: q })}</GroupedFooter>}
+      renderItem={({ item, index }) =>
+        "header" in item ? (
+          <GroupedHeader>{item.header}</GroupedHeader>
+        ) : (
+          <ZoneRow
+            option={item}
+            checked={item.zone === zoneId(value ?? "")}
+            first={edge(index - 1)}
+            last={edge(index + 1)}
+            onPick={onPick}
+          />
+        )
+      }
+    />
   );
 }
 
@@ -851,6 +846,5 @@ const styles = StyleSheet.create({
   acts: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 4, paddingTop: 4 },
   web: { gap: 10, paddingHorizontal: 16, paddingTop: 8 },
   gapBig: { height: 24 },
-  search: { paddingTop: 4, paddingBottom: 8 },
-  zoneList: { paddingHorizontal: 16 },
+  search: { paddingTop: SPACE[2], paddingBottom: SPACE[2] },
 });

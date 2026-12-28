@@ -164,7 +164,7 @@ export function AgentEmailSettingsScreen({ id }: { id: string }) {
                       submitBehavior="submit"
                       onSubmitEditing={add}
                     />
-                    {typed.trim() ? <GroupedRow icon="plus" accent label={t("mail.list.add")} onPress={add} /> : null}
+                    {typed.trim() ? <GroupedRow icon="plus" label={t("mail.list.add")} onPress={add} /> : null}
                   </GroupedList>
                   {wrong ? <Problem text={t("mail.list.invalid")} /> : null}
                 </>

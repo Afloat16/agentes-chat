@@ -12,7 +12,7 @@ import { StyleSheet, View } from "react-native";
 import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, SearchField, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { Note } from "../ai/parts";
-import { SettingsPage } from "../settings/parts";
+import { Gap, SettingsPage } from "../settings/parts";
 import { LoadFailed, NoMatch } from "../shared/FirstUse";
 import { goBack, successHaptic, tapHaptic } from "../shared/parts";
 import {
@@ -197,6 +197,7 @@ export function RoleChannelsScreen({ roleId }: { roleId: string }) {
           {onlyGeneral ? (
             <>
               <GroupedFooter>{t("mobile.roles.channels.onlyGeneral")}</GroupedFooter>
+              <Gap />
               <GroupedList>
                 <GroupedRow
                   icon="plus"

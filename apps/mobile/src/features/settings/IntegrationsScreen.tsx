@@ -126,6 +126,7 @@ export function IntegrationsScreen() {
             <GroupedHeader>{t("integrations.tokenTitle", { name: shown.name })}</GroupedHeader>
             <CommandBlock command={shown.token} copiedTitle={t("apps.tokens.copied")} sensitive />
             <GroupedFooter>{t("apps.tokens.once")}</GroupedFooter>
+            <Gap />
             <GroupedList>
               <GroupedRow icon="check" label={t("apps.tokens.done")} onPress={() => setShown(null)} />
             </GroupedList>

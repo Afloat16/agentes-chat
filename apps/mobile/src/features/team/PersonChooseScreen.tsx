@@ -2,12 +2,13 @@ import { PEOPLE_SEARCH_FROM } from "@agenteschat/client/lib/roles";
 import { matchesWords } from "@agenteschat/ui/search";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { GROUPED_ROW, GroupedList, GroupedRow, SearchField, useTheme } from "@/ui";
+import { StyleSheet, View } from "react-native";
+import { GROUPED_ROW, GroupedList, GroupedRow, SearchField } from "@/ui";
+import { Gap } from "../settings/parts";
 import { Face } from "../shared/Face";
 import { NoMatch } from "../shared/FirstUse";
-import { goBack, PushedHeader, tapHaptic } from "../shared/parts";
+import { PaperScreen } from "../shared/PaperScreen";
+import { goBack, tapHaptic } from "../shared/parts";
 import { choosePerson, usePersonChoose } from "./person-choose";
 
 /**
@@ -17,8 +18,6 @@ import { choosePerson, usePersonChoose } from "./person-choose";
  */
 export function PersonChooseScreen() {
   const { t } = useTranslation();
-  const { colors: c } = useTheme();
-  const insets = useSafeAreaInsets();
   const pick = usePersonChoose();
   const [query, setQuery] = useState("");
   // Opened with no form under it (its address on its own): nothing to choose for.
@@ -34,14 +33,8 @@ export function PersonChooseScreen() {
     goBack();
   };
   return (
-    <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-      <PushedHeader title={pick?.title ?? ""} solid={false} grouped />
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        contentContainerStyle={[styles.in, { paddingBottom: 24 + insets.bottom }]}
-      >
+    <PaperScreen title={pick?.title ?? ""}>
+      <View style={styles.in}>
         {people.length > PEOPLE_SEARCH_FROM ? (
           <View style={styles.search}>
             <SearchField
@@ -51,7 +44,9 @@ export function PersonChooseScreen() {
               accessibilityLabel={t("rolesPage.searchPeople")}
             />
           </View>
-        ) : null}
+        ) : (
+          <Gap />
+        )}
         {pick && (shown.length > 0 || (pick.none && !searching)) ? (
           <GroupedList>
             {pick.none && !searching ? (
@@ -79,13 +74,12 @@ export function PersonChooseScreen() {
           // A search that names nobody says so, and offers to clear it.
           <NoMatch q={query} onClear={() => setQuery("")} />
         ) : null}
-      </ScrollView>
-    </View>
+      </View>
+    </PaperScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  in: { paddingHorizontal: 16, paddingTop: 4 },
+  in: { paddingHorizontal: 16 },
   search: { paddingBottom: 12 },
 });

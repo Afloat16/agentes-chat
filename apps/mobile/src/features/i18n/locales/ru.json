@@ -133,7 +133,10 @@
   "menu": {
     "title": "Меню",
     "close": "Закрыть меню",
-    "more": "Ещё",
+    "forToday_one": "{{count}} на сегодня",
+    "forToday_few": "{{count}} на сегодня",
+    "forToday_many": "{{count}} на сегодня",
+    "forToday_other": "{{count}} на сегодня",
     "allWorkspaces": "Показать все",
     "unreadElsewhere": "Непрочитанное в других рабочих пространствах"
   },
@@ -334,6 +337,8 @@
     "create": "Создать",
     "routineHint": "Агент делает это сам, по расписанию",
     "wikiPage": "Страница в Wiki",
+    "event": "Событие",
+    "talk": "Написать кому-нибудь",
     "inviteHint": "По почте или по ссылке",
     "agent": {
       "question": "Что он будет делать?"
@@ -1273,8 +1278,6 @@
     "added": "{{name}} теперь в канале"
   },
   "settingsSearch": {
-    "open": "Поиск в настройках",
-    "title": "Поиск",
     "placeholder": "Искать в настройках",
     "workspace": "Настройки воркспейса",
     "words": {
@@ -1297,7 +1300,7 @@
       "language": "язык, русский, английский",
       "about": "версия, лицензии",
       "aiAccounts": "ключ, API, провайдер, тариф, модель",
-      "general": "название, логотип, часовой пояс, контекст",
+      "general": "название, логотип, цвет, часовой пояс, контекст",
       "media": "GIF, стикеры",
       "members": "участники, люди, команда",
       "invites": "пригласить, приглашение, ссылка",
@@ -1369,8 +1372,6 @@
     "issuesWithMe_many": "{{count}} у вас",
     "issuesWithMe_other": "{{count}} у вас",
     "connectors": "Приложения",
-    "preferences": "Предпочтения",
-    "yourAgents": "Ваши агенты",
     "newAgent": "Новый",
     "thinksWith": "Чем они думают",
     "on": "Вкл.",
@@ -1401,7 +1402,6 @@
     "workspaceMoreServers_few": "Ещё {{count}}, на других серверах",
     "workspaceMoreServers_many": "Ещё {{count}}, на других серверах",
     "workspaceMoreServers_other": "Ещё {{count}}, на других серверах",
-    "allAgents": "Показать всех",
     "work": "Работа",
     "dashboards": "Дашборды",
     "agentStyle": "Как общаются агенты",
@@ -1553,12 +1553,13 @@
     "viewList": "Список",
     "viewBoard": "Доска",
     "search": "Поиск задач",
+    "ask": "Попросить команду",
     "list": {
-      "mine": "Для вас",
       "in_progress": "В работе",
       "in_review": "На проверке",
       "todo": "К выполнению",
-      "doneToday": "Выполнено сегодня"
+      "doneToday": "Выполнено сегодня",
+      "doneBefore": "Выполнено раньше"
     },
     "unreadElsewhere": "Непрочитанные, которых нет ниже",
     "filters": "Фильтр задач",
@@ -1582,10 +1583,6 @@
       "canceled": "Отменено"
     },
     "until": "срок {{date}}",
-    "createdBy": "автор: {{name}}",
-    "fromMessage": "из сообщения",
-    "fromAgent": "из запроса к агенту",
-    "fromWebhook": "из {{provider}}",
     "workingFor_one": "работает {{count}} мин",
     "workingFor_few": "работает {{count}} мин",
     "workingFor_many": "работает {{count}} мин",
@@ -1599,17 +1596,14 @@
     "removeFileText": "Файл останется в Drive.",
     "subIssues": "Подзадачи",
     "talk": "Чат",
+    "addDescription": "Написать описание",
     "finish": "Отметить выполненной",
     "reopen": "Открыть снова",
     "finished": "#{{number}} выполнена",
     "reopened": "#{{number}} открыта снова",
     "changed": "Задача обновлена",
-    "moved": "#{{number}} перемещена в «{{column}}»",
     "more": "Другие действия",
     "actions": {
-      "status": "Колонка",
-      "priority": "Приоритет",
-      "assignee": "Исполнитель",
       "cancel": "Отменить задачу",
       "canceled": "#{{number}} отменена",
       "cancelTitle": "Отменить задачу #{{number}}?",
@@ -1633,6 +1627,12 @@
         "nextWeek": "Через неделю"
       },
       "created": "Задача #{{number}} создана"
+    },
+    "show": {
+      "team": "Команда",
+      "all": "Все",
+      "mine": "Для меня",
+      "done": "Готовые"
     }
   },
   "drive": {
@@ -1750,35 +1750,55 @@
   },
   "routines": {
     "create": "Создать",
+    "ask": "Попросите у {{name}} регулярную задачу",
+    "later": "Позже",
+    "active_one": "{{count}} активная задача",
+    "active_few": "{{count}} активные задачи",
+    "active_many": "{{count}} активных задач",
+    "active_other": "{{count}} активной задачи",
     "when": {
       "custom": "По-своему",
       "write": "Написать по-своему",
       "day": "День",
       "monthDay": "{{day}}-е число",
       "lastDay": "Последний день"
-    }
+    },
+    "sentence": {
+      "posts": "{{when}}: {{agent}} пишет {{where}}, {{report}}",
+      "whenNew": "только когда есть что-то новое",
+      "always": "каждый раз",
+      "someAgent": "агент",
+      "reminds": "{{when}}: {{agent}} отправляет напоминание {{where}}",
+      "updates": "{{when}}: {{agent}} обновляет виджет {{where}}",
+      "byDm": "в личных сообщениях",
+      "inDrive": "в документ в Drive"
+    },
+    "lastTimes": "Последние запуски",
+    "askAbout": "О регулярной задаче «{{name}}»: {{text}}"
   },
   "calendar": {
-    "proposalBy": "Предложение {{name}}",
-    "withNames": "Участники: {{names}}",
     "tomorrow": "Завтра",
-    "earlier": "Ранее сегодня",
     "line": "{{what}}, {{more}}",
     "event": "Событие",
     "call": "Звонок",
     "callIn": "Звонок в {{place}}",
     "callWith": "Звонок: {{name}}",
     "taskDue": "Срок задачи",
-    "allDay": "весь день",
     "areIn_one": "В звонке {{names}}",
     "areIn_few": "В звонке {{names}}",
     "areIn_many": "В звонке {{names}}",
     "areIn_other": "В звонке {{names}}",
     "lodiJoins": "{{name}} участвует",
     "callInChannel": "Звонок в канале",
-    "nothingThatDay": "Ничего не запланировано.",
+    "nothingThatDay": "Ничего не запланировано",
+    "nextUp": "Далее: {{what}}, {{when}}",
+    "suggests": "{{name}} предлагает это время",
+    "suggestsWith": "{{name}} предлагает это время. Участники: {{names}}",
+    "ask": "Попросите {{name}} назначить",
     "repeats": "Повторяется",
     "going": "Вы пойдёте?",
+    "youGo": "Вы придёте",
+    "youDont": "Вы не придёте",
     "timeRange": "С {{from}} до {{to}}",
     "dayRange": "С {{from}} по {{to}}",
     "noAnswer": "Пока нет ответа",
@@ -2618,10 +2638,9 @@
   },
   "settings": {
     "onWebsite": "Открывает сайт",
-    "edit": "Изменить рабочее пространство",
     "group": {
-      "org": "Рабочее пространство",
-      "people": "Люди"
+      "agents": "ИИ и агенты",
+      "connections": "Подключения"
     },
     "section": {
       "roles": "Роли",
@@ -3060,6 +3079,7 @@
   },
   "status": {
     "title": "Статус",
+    "write": "Написать статус",
     "doing": "Чем вы заняты",
     "placeholder": "На встрече, на обеде…",
     "noEmoji": "Без эмодзи",

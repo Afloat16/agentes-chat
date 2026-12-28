@@ -1,10 +1,10 @@
 import { useCodeFiles, useCodeSession } from "@agenteschat/client";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet } from "react-native";
-import { RefreshControl, SCREEN_X, SkeletonList, useTheme } from "@/ui";
+import { StyleSheet, View } from "react-native";
+import { SCREEN_X, SkeletonList } from "@/ui";
 import { LoadFailed } from "../shared/FirstUse";
 import { useOrgId, usePullRefresh } from "../shared/hooks";
-import { PushedHeader } from "../shared/parts";
+import { PaperScreen } from "../shared/PaperScreen";
 import { splitPath } from "./logic";
 import { FilesPane } from "./SessionCodeScreen";
 
@@ -14,7 +14,6 @@ import { FilesPane } from "./SessionCodeScreen";
  */
 export function FolderScreen({ sessionId, dir }: { sessionId: string; dir: string }) {
   const { t } = useTranslation();
-  const c = useTheme().colors;
   const orgId = useOrgId();
   const read = useCodeSession(orgId, sessionId);
   const session = read.data;
@@ -22,15 +21,8 @@ export function FolderScreen({ sessionId, dir }: { sessionId: string; dir: strin
   const pull = usePullRefresh(files.refetch);
   const { name, dir: parent } = splitPath(dir);
   return (
-    <>
-      <PushedHeader title={name || t("codeSessions.files.label")} {...(parent ? { subtitle: parent } : {})} grouped />
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        style={{ backgroundColor: c.grouped }}
-        contentContainerStyle={styles.body}
-        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
-      >
+    <PaperScreen title={name || t("codeSessions.files.label")} {...(parent ? { subtitle: parent } : {})} pull={pull}>
+      <View style={styles.body}>
         {session ? (
           <FilesPane session={session} files={files} dir={dir} />
         ) : read.isError ? (
@@ -38,11 +30,11 @@ export function FolderScreen({ sessionId, dir }: { sessionId: string; dir: strin
         ) : (
           <SkeletonList rows={6} />
         )}
-      </ScrollView>
-    </>
+      </View>
+    </PaperScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: SCREEN_X, paddingTop: 8, paddingBottom: 40 },
+  body: { paddingHorizontal: SCREEN_X },
 });

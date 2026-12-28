@@ -248,7 +248,7 @@ export function AccessView({ id }: { id: string }) {
             ) : null}
             {apps.add ? (
               // One of the workspace's apps it doesn't use yet, or the store, as the web overview's "Add an app".
-              <GroupedRow key="add" icon="plus" accent label={t("connectors.add")} onPress={apps.add} />
+              <GroupedRow key="add" icon="plus" label={t("connectors.add")} onPress={apps.add} />
             ) : decides ? (
               // A new app for this agent starts in the app store (who uses it is chosen as it connects).
               <GroupedRow

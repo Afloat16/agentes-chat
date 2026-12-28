@@ -127,7 +127,9 @@
   "menu": {
     "title": "Menu",
     "close": "Chiudi menu",
-    "more": "Altro",
+    "forToday_one": "{{count}} per oggi",
+    "forToday_many": "{{count}} per oggi",
+    "forToday_other": "{{count}} per oggi",
     "allWorkspaces": "Vedi tutti",
     "unreadElsewhere": "Non letti in altri spazi di lavoro"
   },
@@ -326,6 +328,8 @@
     "create": "Crea",
     "routineHint": "Un agente lo fa da solo, all'orario previsto",
     "wikiPage": "Pagina wiki",
+    "event": "Evento",
+    "talk": "Parla con qualcuno",
     "inviteHint": "Via email o link",
     "agent": {
       "question": "Cosa farà?"
@@ -1189,8 +1193,6 @@
     "added": "{{name}} è entrato nel canale"
   },
   "settingsSearch": {
-    "open": "Cerca nelle impostazioni",
-    "title": "Cerca",
     "placeholder": "Cerca nelle impostazioni",
     "workspace": "Impostazioni del workspace",
     "words": {
@@ -1213,7 +1215,7 @@
       "language": "lingua, italiano, inglese",
       "about": "versione, licenze",
       "aiAccounts": "chiave, API, fornitore, piano, modello",
-      "general": "nome, logo, fuso orario, contesto",
+      "general": "nome, logo, colore, fuso orario, contesto",
       "media": "GIF, sticker",
       "members": "membri, persone, team",
       "invites": "invita, invito, link",
@@ -1284,8 +1286,6 @@
     "issuesWithMe_many": "{{count}} con te",
     "issuesWithMe_other": "{{count}} con te",
     "connectors": "App",
-    "preferences": "Preferenze",
-    "yourAgents": "I tuoi agenti",
     "newAgent": "Nuovo",
     "thinksWith": "Pensano con",
     "on": "Attive",
@@ -1310,7 +1310,6 @@
     "workspaceMoreElsewhere_other": "{{count}} in più, su un altro server",
     "workspaceMoreServers_one": "{{count}} in più, su altri server",
     "workspaceMoreServers_other": "{{count}} in più, su altri server",
-    "allAgents": "Vedi tutti",
     "work": "Lavoro",
     "dashboards": "Dashboard",
     "agentStyle": "Come parlano gli agenti",
@@ -1458,12 +1457,13 @@
     "viewList": "Elenco",
     "viewBoard": "Bacheca",
     "search": "Cerca attività",
+    "ask": "Chiedi qualcosa al team",
     "list": {
-      "mine": "Per te",
       "in_progress": "In corso",
       "in_review": "In revisione",
       "todo": "Da fare",
-      "doneToday": "Completate oggi"
+      "doneToday": "Completate oggi",
+      "doneBefore": "Completate prima"
     },
     "unreadElsewhere": "Non lette, assenti dall'elenco qui sotto",
     "filters": "Filtra attività",
@@ -1487,10 +1487,6 @@
       "canceled": "Annullata"
     },
     "until": "scade {{date}}",
-    "createdBy": "creata da {{name}}",
-    "fromMessage": "da un messaggio",
-    "fromAgent": "da una richiesta a un agente",
-    "fromWebhook": "da {{provider}}",
     "workingFor_one": "al lavoro da {{count}} min",
     "workingFor_many": "al lavoro da {{count}} min",
     "workingFor_other": "al lavoro da {{count}} min",
@@ -1503,17 +1499,14 @@
     "removeFileText": "Il file resta nel Drive.",
     "subIssues": "Sottoattività",
     "talk": "Chatta",
+    "addDescription": "Scrivi una descrizione",
     "finish": "Segna come completata",
     "reopen": "Riapri",
     "finished": "#{{number}} completata",
     "reopened": "#{{number}} riaperta",
     "changed": "Attività aggiornata",
-    "moved": "#{{number}} spostata in {{column}}",
     "more": "Altre opzioni",
     "actions": {
-      "status": "Colonna",
-      "priority": "Priorità",
-      "assignee": "Chi la fa",
       "cancel": "Annulla attività",
       "canceled": "#{{number}} annullata",
       "cancelTitle": "Annullare l’attività #{{number}}?",
@@ -1537,6 +1530,12 @@
         "nextWeek": "Tra una settimana"
       },
       "created": "Attività #{{number}} creata"
+    },
+    "show": {
+      "team": "Del team",
+      "all": "Tutte",
+      "mine": "Per me",
+      "done": "Completate"
     }
   },
   "drive": {
@@ -1647,34 +1646,53 @@
   },
   "routines": {
     "create": "Crea",
+    "ask": "Chiedi una routine a {{name}}",
+    "later": "Più avanti",
+    "active_one": "{{count}} routine attiva",
+    "active_many": "{{count}} di routine attive",
+    "active_other": "{{count}} routine attive",
     "when": {
       "custom": "A modo tuo",
       "write": "Scrivilo a modo tuo",
       "day": "Giorno",
       "monthDay": "Giorno {{day}}",
       "lastDay": "Ultimo giorno"
-    }
+    },
+    "sentence": {
+      "posts": "{{when}}, {{agent}} pubblica {{where}}, {{report}}",
+      "whenNew": "solo quando c'è qualcosa di nuovo",
+      "always": "ogni volta",
+      "someAgent": "un agente",
+      "reminds": "{{when}}, {{agent}} invia un promemoria {{where}}",
+      "updates": "{{when}}, {{agent}} aggiorna il widget {{where}}",
+      "byDm": "con un messaggio diretto",
+      "inDrive": "in un documento nel Drive"
+    },
+    "lastTimes": "Ultime volte",
+    "askAbout": "Sulla routine “{{name}}”: {{text}}"
   },
   "calendar": {
-    "proposalBy": "Proposta di {{name}}",
-    "withNames": "Con {{names}}",
     "tomorrow": "Domani",
-    "earlier": "Prima, oggi",
     "line": "{{what}}, {{more}}",
     "event": "Evento",
     "call": "Chiamata",
     "callIn": "Chiamata in {{place}}",
     "callWith": "Chiamata con {{name}}",
     "taskDue": "Scadenza dell'attività",
-    "allDay": "tutto il giorno",
     "areIn_one": "{{names}} è nella chiamata",
     "areIn_many": "{{names}} sono nella chiamata",
     "areIn_other": "{{names}} sono nella chiamata",
     "lodiJoins": "{{name}} partecipa",
     "callInChannel": "Chiamata in un canale",
-    "nothingThatDay": "Niente in programma.",
+    "nothingThatDay": "Niente in programma",
+    "nextUp": "Prossimo: {{what}}, {{when}}",
+    "suggests": "{{name}} propone questo orario",
+    "suggestsWith": "{{name}} propone questo orario, con {{names}}",
+    "ask": "Chiedi a {{name}} di fissarlo",
     "repeats": "Si ripete",
     "going": "Partecipi?",
+    "youGo": "Parteciperai",
+    "youDont": "Non parteciperai",
     "timeRange": "Dalle {{from}} alle {{to}}",
     "dayRange": "Dal {{from}} al {{to}}",
     "noAnswer": "Non ha ancora risposto",
@@ -2497,10 +2515,9 @@
   },
   "settings": {
     "onWebsite": "Apre il sito",
-    "edit": "Modifica spazio di lavoro",
     "group": {
-      "org": "Spazio di lavoro",
-      "people": "Persone"
+      "agents": "IA e agenti",
+      "connections": "Collegamenti"
     },
     "section": {
       "roles": "Ruoli",
@@ -2920,6 +2937,7 @@
   },
   "status": {
     "title": "Stato",
+    "write": "Scrivi uno stato",
     "doing": "Cosa stai facendo",
     "placeholder": "In riunione, a pranzo…",
     "noEmoji": "Nessuna emoji",

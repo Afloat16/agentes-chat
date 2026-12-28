@@ -5077,6 +5077,7 @@
       "arrival.tour.live",
       "dashboards.example.status1",
       "dashboards.example.share1",
+      "issues.show.team",
       "live.doc.styles.code",
       "devices.status.offline",
       "devices.os.android",
@@ -5225,6 +5226,7 @@
     ],
     "nl": [
       "agent.computerLive",
+      "issues.show.team",
       "me.help",
       "arrival.tour.live",
       "dashboards.example.rank1",
@@ -5322,6 +5324,7 @@
       "aiHub.choice.api",
       "aiHub.missionAi",
       "taskManager.sections.later",
+      "routines.later",
       "taskManager.routine",
       "voice.nowPlayingFile",
       "settings.machine.agents",

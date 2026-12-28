@@ -115,7 +115,7 @@
   "menu": {
     "title": "メニュー",
     "close": "メニューを閉じる",
-    "more": "その他",
+    "forToday_other": "今日 {{count}} 件",
     "allWorkspaces": "すべて表示",
     "unreadElsewhere": "他のワークスペースに未読があります"
   },
@@ -310,6 +310,8 @@
     "create": "作成",
     "routineHint": "エージェントが予定どおり自動で実行",
     "wikiPage": "Wikiページ",
+    "event": "予定",
+    "talk": "誰かと話す",
     "inviteHint": "メールまたはリンクで",
     "agent": {
       "question": "何をしますか？"
@@ -1021,8 +1023,6 @@
     "added": "{{name}}がチャンネルに参加しました"
   },
   "settingsSearch": {
-    "open": "設定を検索",
-    "title": "検索",
     "placeholder": "設定を検索",
     "workspace": "ワークスペースの設定",
     "words": {
@@ -1045,7 +1045,7 @@
       "language": "言語, 日本語, 英語",
       "about": "バージョン, ライセンス",
       "aiAccounts": "キー, API, プロバイダ, プラン, モデル",
-      "general": "名前, ロゴ, タイムゾーン, コンテキスト",
+      "general": "名前, ロゴ, 色, タイムゾーン, コンテキスト",
       "media": "GIF, ステッカー",
       "members": "メンバー, チーム",
       "invites": "招待, 招待状, リンク",
@@ -1114,8 +1114,6 @@
     "issues": "タスク",
     "issuesWithMe_other": "あなた担当: {{count}}件",
     "connectors": "アプリ",
-    "preferences": "環境設定",
-    "yourAgents": "あなたのエージェント",
     "newAgent": "新規",
     "thinksWith": "使用しているAI",
     "on": "オン",
@@ -1137,7 +1135,6 @@
     "workspaceMore_other": "ほか{{count}}個",
     "workspaceMoreElsewhere_other": "ほか{{count}}個（別のサーバー）",
     "workspaceMoreServers_other": "ほか{{count}}個（複数の別サーバー）",
-    "allAgents": "すべて表示",
     "work": "仕事",
     "dashboards": "ダッシュボード",
     "agentStyle": "エージェントの話し方",
@@ -1277,12 +1274,13 @@
     "viewList": "リスト",
     "viewBoard": "ボード",
     "search": "タスクを検索",
+    "ask": "チームに頼む",
     "list": {
-      "mine": "あなた担当",
       "in_progress": "進行中",
       "in_review": "レビュー中",
       "todo": "未着手",
-      "doneToday": "今日完了"
+      "doneToday": "今日完了",
+      "doneBefore": "以前に完了"
     },
     "unreadElsewhere": "未読（下に表示されていないもの）",
     "filters": "タスクを絞り込む",
@@ -1306,10 +1304,6 @@
       "canceled": "キャンセル済み"
     },
     "until": "期限 {{date}}",
-    "createdBy": "作成者: {{name}}",
-    "fromMessage": "メッセージから",
-    "fromAgent": "エージェントへの依頼から",
-    "fromWebhook": "{{provider}}から",
     "workingFor_other": "{{count}}分間作業中",
     "justStarted": "開始したばかり",
     "waitsYou": "があなたを待っています",
@@ -1320,17 +1314,14 @@
     "removeFileText": "ファイルはDriveに残ります。",
     "subIssues": "サブタスク",
     "talk": "チャット",
+    "addDescription": "説明を書く",
     "finish": "完了にする",
     "reopen": "再開する",
     "finished": "#{{number}}を完了しました",
     "reopened": "#{{number}}を再開しました",
     "changed": "タスクを更新しました",
-    "moved": "#{{number}}を{{column}}に移動しました",
     "more": "その他のオプション",
     "actions": {
-      "status": "列",
-      "priority": "優先度",
-      "assignee": "担当者",
       "cancel": "タスクをキャンセル",
       "canceled": "#{{number}}をキャンセルしました",
       "cancelTitle": "タスク #{{number}} をキャンセルしますか？",
@@ -1354,6 +1345,12 @@
         "nextWeek": "1週間後"
       },
       "created": "タスク#{{number}}を作成しました"
+    },
+    "show": {
+      "team": "チーム",
+      "all": "すべて",
+      "mine": "自分",
+      "done": "完了"
     }
   },
   "drive": {
@@ -1453,32 +1450,49 @@
   },
   "routines": {
     "create": "作成",
+    "ask": "{{name}}にルーティンを頼む",
+    "later": "それ以降",
+    "active_other": "有効なルーティン {{count}}件",
     "when": {
       "custom": "カスタム",
       "write": "自由に書く",
       "day": "日",
       "monthDay": "{{day}}日",
       "lastDay": "末日"
-    }
+    },
+    "sentence": {
+      "posts": "{{when}}、{{agent}}が{{where}}に投稿、{{report}}",
+      "whenNew": "新しい情報があるときだけ",
+      "always": "毎回",
+      "someAgent": "エージェント",
+      "reminds": "{{when}}、{{agent}}が{{where}}にリマインダーを送信",
+      "updates": "{{when}}、{{agent}}がウィジェット{{where}}を更新",
+      "byDm": "DM",
+      "inDrive": "Driveのドキュメント"
+    },
+    "lastTimes": "最近の実行",
+    "askAbout": "ルーティン「{{name}}」について：{{text}}"
   },
   "calendar": {
-    "proposalBy": "{{name}}の提案",
-    "withNames": "参加者: {{names}}",
     "tomorrow": "明日",
-    "earlier": "今日のこれまで",
     "line": "{{what}}、{{more}}",
     "event": "予定",
     "call": "通話",
     "callIn": "{{place}}での通話",
     "callWith": "{{name}}との通話",
     "taskDue": "タスクの期限",
-    "allDay": "終日",
     "areIn_other": "{{names}}が通話中",
     "lodiJoins": "{{name}}が参加する",
     "callInChannel": "チャンネルで通話",
-    "nothingThatDay": "予定はありません。",
+    "nothingThatDay": "予定なし",
+    "nextUp": "次: {{what}}、{{when}}",
+    "suggests": "{{name}}がこの日時を提案しています",
+    "suggestsWith": "{{name}}がこの日時を提案しています。参加者: {{names}}",
+    "ask": "{{name}}に予定を頼む",
     "repeats": "繰り返し",
     "going": "参加しますか？",
+    "youGo": "参加します",
+    "youDont": "参加しません",
     "timeRange": "{{from}}〜{{to}}",
     "dayRange": "{{from}}〜{{to}}",
     "noAnswer": "未回答",
@@ -2267,10 +2281,9 @@
   },
   "settings": {
     "onWebsite": "ウェブサイトを開きます",
-    "edit": "ワークスペースを編集",
     "group": {
-      "org": "ワークスペース",
-      "people": "人"
+      "agents": "AIとエージェント",
+      "connections": "接続"
     },
     "section": {
       "roles": "ロール",
@@ -2670,6 +2683,7 @@
   },
   "status": {
     "title": "ステータス",
+    "write": "ステータスを書く",
     "doing": "今していること",
     "placeholder": "会議中、昼食中…",
     "noEmoji": "絵文字なし",

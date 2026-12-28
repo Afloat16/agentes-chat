@@ -5,7 +5,7 @@ import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import { EmptyState, GroupedList, RowBones } from "@/ui";
 import { router } from "@/ui/navigation";
-import { SettingsPage } from "../settings/parts";
+import { Gap, SettingsPage } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { useMeId } from "../shared/hooks";
 import { useConnectionItem } from "./Access";
@@ -46,10 +46,13 @@ export function ToolsScreen({ connectionId }: { connectionId: string }) {
         </View>
       ) : loading ? (
         // The rows' shape while the connection is read, never a bare spinner.
-        <GroupedList>
-          <RowBones />
-          <RowBones name={56} />
-        </GroupedList>
+        <>
+          <Gap />
+          <GroupedList>
+            <RowBones />
+            <RowBones name={56} />
+          </GroupedList>
+        </>
       ) : failed ? (
         // Not loaded is not gone: what happened, and the way to ask again.
         <LoadFailed error={error} onRetry={retry} />
@@ -74,9 +77,12 @@ export function InstructionsScreen({ connectionId }: { connectionId: string }) {
       {item?.server ? (
         <ServerInstructions server={item.server} name={name} />
       ) : loading ? (
-        <GroupedList>
-          <RowBones />
-        </GroupedList>
+        <>
+          <Gap />
+          <GroupedList>
+            <RowBones />
+          </GroupedList>
+        </>
       ) : failed ? (
         <LoadFailed error={error} onRetry={retry} />
       ) : (

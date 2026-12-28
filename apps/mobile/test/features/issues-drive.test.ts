@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Artifact, Issue, IssueColumn } from "@agenteschat/client";
 import { githubLinkLabel, isGithubLink } from "@agenteschat/client/lib/github-link";
-import { conversationLine, withoutOwnNumber } from "@agenteschat/client/lib/issues";
+import { cardState, conversationLine, withoutOwnNumber } from "@agenteschat/client/lib/issues";
 import { cardColumns, cardShape, driveSections, kindKey, matchesType } from "../../src/features/drive/logic";
 import {
   columnChoices,
@@ -9,17 +9,16 @@ import {
   criteriaProgress,
   currentStep,
   dueDateOf,
-  isLate,
   issueBoard,
   issueNumberOf,
   issueSections,
   issueState,
   latestPr,
-  listState,
   minutesSince,
   passesFilter,
   taskConversationHref,
-  taskListSections,
+  taskGroups,
+  taskLine,
   waitsOnYou,
   workLines,
 } from "../../src/features/issues/logic";
@@ -59,22 +58,6 @@ const work = (state: NonNullable<Issue["work"]>["state"], steps: { tool: string;
   state,
   since: at(6, NOW),
   steps,
-});
-
-describe("a row's state in the list", () => {
-  test("says only what its section doesn't", () => {
-    // The section already says these.
-    expect(listState(issue({ number: 1 }))).toBeNull();
-    expect(listState(issue({ number: 2, status: "in_progress" }))).toBeNull();
-    expect(listState(issue({ number: 3, status: "in_review" }))).toBeNull();
-    expect(listState(issue({ number: 4, status: "done" }))).toBeNull();
-    // What happens inside a section shows.
-    expect(listState(issue({ number: 5, status: "in_progress", work: work("running") }))).toBe("running");
-    expect(listState(issue({ number: 6, work: work("waiting_input") }))).toBe("waiting");
-    expect(listState(issue({ number: 7, status: "in_progress", work: work("stalled") }))).toBe("stalled");
-    const pr = [{ number: 212, url: "https://x", openedBy: null }];
-    expect(listState(issue({ number: 8, status: "in_review", pullRequests: pr }))).toBe("review");
-  });
 });
 
 describe("issue state", () => {
@@ -130,11 +113,10 @@ describe("issue filters and sections", () => {
       list.filter((i) => passesFilter(i, f, "me")).map((i) => i.number);
     expect(nums("open")).toEqual([134, 131, 129, 127, 126]);
     expect(nums("mine")).toEqual([129, 126]);
-    expect(nums("agents")).toEqual([134, 131, 129, 127]);
     expect(nums("done")).toEqual([120, 119]);
   });
 
-  test("a task several have is mine when I am one of them, and an agent's when one of them is an agent", () => {
+  test("a task several have is mine when I am one of them", () => {
     const shared = issue({
       number: 140,
       assignees: [
@@ -151,7 +133,6 @@ describe("issue filters and sections", () => {
       ],
     });
     expect([shared, people].map((i) => passesFilter(i, "mine", "me"))).toEqual([true, false]);
-    expect([shared, people].map((i) => passesFilter(i, "agents", "me"))).toEqual([true, false]);
   });
 
   test("the board: always four columns in the web's order, what waits first, canceled under Feito", () => {
@@ -347,13 +328,6 @@ describe("issue row details", () => {
       ).at(-1)?.text;
     expect(on(129)).toBe("Updated a task");
     expect(on(130)).toBe("Updated a task · #129");
-    expect(await read("issues/IssueScreen.tsx")).toContain("taskSteps(w.steps, i.number)");
-  });
-
-  test("late only while open", () => {
-    expect(isLate(issue({ number: 1, dueDate: "2026-10-16" }), NOW)).toBe(true);
-    expect(isLate(issue({ number: 2, dueDate: "2026-10-17" }), NOW)).toBe(false);
-    expect(isLate(issue({ number: 3, dueDate: "2026-10-16", status: "done" }), NOW)).toBe(false);
   });
 
   test("due choices (Saturday 17 Oct 2026)", () => {
@@ -469,8 +443,6 @@ describe("drive", () => {
   });
 });
 
-const read = (file: string) => Bun.file(new URL(`../../src/features/${file}`, import.meta.url).pathname).text();
-
 describe("a task's GitHub link", () => {
   test("its chip says the repository and the number; only an issue or a PR is a link", () => {
     expect(githubLinkLabel("https://github.com/acme/app/pull/40/files")).toBe("app#40");
@@ -482,7 +454,7 @@ describe("a task's GitHub link", () => {
 });
 
 describe("Tarefas as one list", () => {
-  test("for you first, then each open stage without what is above, then what was finished today", () => {
+  test("by state, what asks for a look first; mine and what waits on me; what is over, the newest first", () => {
     const agent = { type: "agent" as const, id: "a1" };
     const me = { type: "person" as const, id: "me" };
     const list = [
@@ -495,18 +467,43 @@ describe("Tarefas as one list", () => {
       issue({ number: 7, status: "done", updatedAt: new Date(2026, 9, 15, 10, 0).toISOString() }),
       issue({ number: 8, status: "canceled" }),
     ];
-    const shape = taskListSections(list, "me", NOW).map((s) => [s.key, s.items.map((i) => i.number)]);
-    expect(shape).toEqual([
-      // What waits on you comes before what is simply yours.
-      ["mine", [2, 3]],
-      ["in_progress", [1]],
+    const shape = (...of: Parameters<typeof taskGroups>) =>
+      taskGroups(...of).map((g) => [String(g.key), g.items.map((i) => i.number)]);
+    const open = [
       ["in_review", [4]],
-      ["todo", [5]],
+      // What waits on somebody comes before what moves.
+      ["in_progress", [2, 1]],
+      ["todo", [5, 3]],
+    ];
+    const over = [
       ["doneToday", [6]],
+      ["doneBefore", [7]],
+      ["canceled", [8]],
+    ];
+    expect(shape(list, "team", "me", NOW)).toEqual(open);
+    expect(shape(list, "mine", "me", NOW)).toEqual([
+      ["in_progress", [2]],
+      ["todo", [3]],
     ]);
-    // Each task once, and nothing left as an empty section.
-    const doneOnly = [issue({ number: 9, status: "done", updatedAt: at(30, NOW) })];
-    expect(taskListSections(doneOnly, null, NOW).map((s) => s.key)).toEqual(["doneToday"]);
-    expect(taskListSections([], "me", NOW)).toEqual([]);
+    expect(shape(list, "done", "me", NOW)).toEqual(over);
+    // A search looks in all of them.
+    expect(shape(list, "all", "me", NOW)).toEqual([...open, ...over]);
+    expect(shape([], "team", "me", NOW)).toEqual([]);
+  });
+
+  test("a row's sentence: what its agent does or waits for, why it stopped, else who has it", async () => {
+    const t = await translator("pt-BR");
+    const ada = { id: "a1", name: "Ada" };
+    const says = (over: Partial<Issue>, agent: typeof ada | null = ada) => {
+      const i = issue({ number: 1, status: "in_progress", ...over });
+      return taskLine(t, i, cardState(i), agent, "Ada e Otto", NOW);
+    };
+    expect(says({})).toBe("Ada e Otto");
+    expect(says({ work: work("running", [{ tool: "web_search", at: at(1, NOW) }]) })).toMatch(/^Ada está .*…$/);
+    expect(says({ work: work("waiting_approval") })).toBe("A Ada espera você");
+    expect(says({ work: work("stalled") })).toMatch(/^A Ada parou /);
+    expect(says({ blocked: { reason: "paused" } as Issue["blocked"] })).toBe("Ada e Otto · Pausado · limite do plano");
+    // Its agent is gone, or none is on it: the state alone.
+    expect(says({ work: work("waiting_input") }, null)).toBe("Pergunta algo");
   });
 });

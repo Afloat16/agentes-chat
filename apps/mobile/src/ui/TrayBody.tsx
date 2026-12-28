@@ -43,6 +43,9 @@ const AWAY = 10_000;
 const COMES = { duration: motion.base, easing: motion.easeOut };
 const GOES = { duration: motion.fast, easing: motion.easeOut };
 
+/** For how long a page that begins further down is held there: the sheet takes its height as it opens. */
+const BEGINS_MS = 800;
+
 const NEVER = () => false;
 
 /**
@@ -91,6 +94,17 @@ export function TrayBody({
     scroll.current?.scrollTo({ y: at.current.get(top) ?? 0, animated: false });
   }, [top, scroll]);
 
+  const begins = useRef<{ page: string; y: number; until: number } | null>(null);
+  const goThere = () => {
+    const to = begins.current;
+    if (to && to.page === was.current && Date.now() < to.until) scroll.current?.scrollTo({ y: to.y, animated: false });
+  };
+  const startAt = (page: string, y: number) => {
+    at.current.set(page, y);
+    begins.current = { page, y, until: Date.now() + BEGINS_MS };
+    goThere();
+  };
+
   const deep = pages.length > 0;
   useEffect(() => {
     if (!deep) return;
@@ -109,6 +123,7 @@ export function TrayBody({
       over={key !== FIRST_PAGE}
       fill={fill}
       scrolled={() => at.current.get(key) ?? 0}
+      startAt={(y) => startAt(key, y)}
     >
       {content}
     </Page>
@@ -124,6 +139,11 @@ export function TrayBody({
         showsVerticalScrollIndicator={false}
         onScroll={keep}
         scrollEventThrottle={64}
+        onLayout={goThere}
+        onContentSizeChange={goThere}
+        onScrollBeginDrag={() => {
+          begins.current = null;
+        }}
       >
         {page(FIRST_PAGE, tray.slots, children)}
         {pages.map((p) => page(p.key, p.slots, p.content))}
@@ -177,6 +197,7 @@ function Page({
   over,
   fill,
   scrolled,
+  startAt,
   children,
 }: {
   name: string;
@@ -189,10 +210,16 @@ function Page({
   fill: boolean;
   /** Where it was scrolled to as it was left. */
   scrolled: () => number;
+  startAt: (y: number) => void;
   children: ReactNode;
 }) {
   const { reducedMotion } = useTheme();
-  const way = useMemo<SheetWay>(() => ({ ...ways, hold: (ask) => tray.hold(name, ask) }), [ways, tray, name]);
+  const starts = useRef(startAt);
+  starts.current = startAt;
+  const way = useMemo<SheetWay>(
+    () => ({ ...ways, startAt: (y) => starts.current(y), hold: (ask) => tray.hold(name, ask) }),
+    [ways, tray, name],
+  );
   const headed = useSays(slots.head) || over;
   const footed = useSays(slots.foot);
   const body = useSheetBody(headed ? 0 : SHEET_TOP, fill);

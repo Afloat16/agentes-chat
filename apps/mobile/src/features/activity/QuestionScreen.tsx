@@ -22,7 +22,7 @@ import { notificationHref } from "../links/logic";
 import { useUnsavedGuard } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useErrorToast, useOrgId, useWhen } from "../shared/hooks";
-import { PushedLargeTitle } from "../shared/PushedLargeTitle";
+import { PaperScreen } from "../shared/PaperScreen";
 import { goBack, successHaptic } from "../shared/parts";
 import { TextArea } from "../shared/TextArea";
 import { placeOf } from "./logic";
@@ -57,7 +57,7 @@ export function QuestionScreen({ id }: { id: string }) {
 
   if (!n)
     return (
-      <PushedLargeTitle title="" collapsed>
+      <PaperScreen title="">
         {list.isPending ? (
           <SkeletonList rows={2} />
         ) : list.isError ? (
@@ -66,7 +66,7 @@ export function QuestionScreen({ id }: { id: string }) {
           // Answered somewhere else in the meantime: nothing waits here.
           <EmptyState size="inline" title={t("notifications.noneWaiting")} />
         )}
-      </PushedLargeTitle>
+      </PaperScreen>
     );
 
   const { target, suggestions, readOnly } = quickReply(n, deleting);
@@ -108,7 +108,7 @@ export function QuestionScreen({ id }: { id: string }) {
       ]
     : [];
   return (
-    <PushedLargeTitle title="" collapsed grouped keyboard actions={actions}>
+    <PaperScreen title="" actions={actions}>
       <OpenItemHead agentId={who?.type === "agent" ? who.id : null} grouped />
       <View style={styles.in}>
         <View style={styles.words}>
@@ -162,7 +162,7 @@ export function QuestionScreen({ id }: { id: string }) {
           </GroupedList>
         )}
       </View>
-    </PushedLargeTitle>
+    </PaperScreen>
   );
 }
 

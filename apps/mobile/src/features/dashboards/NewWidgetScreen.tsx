@@ -50,7 +50,7 @@ import {
 import { router } from "@/ui/navigation";
 import { boardHref } from "../links/logic";
 import { useFailed } from "../routines/hooks";
-import { SettingsPage, useUnsavedGuard } from "../settings/parts";
+import { Gap, SettingsPage, useUnsavedGuard } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useNow, useOrgId } from "../shared/hooks";
@@ -527,6 +527,7 @@ export function NewWidgetScreen({ dashboardId }: { dashboardId: string }) {
 
   return (
     <SettingsPage title={t("dashboards.newWidget.title")} bottom={bottom}>
+      <Gap />
       <WidgetCard
         big={isTall(layout.h)}
         widget={{

@@ -2,7 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { accentPalette } from "@agenteschat/tokens/accent";
 import { contrastOf } from "@agenteschat/ui/agent/engine";
 import { searchHint } from "../src/ui/field-surface";
-import { type AppColors, appColors, solidOver as over, pageColors, sheetColors, withAccent } from "../src/ui/palette";
+import {
+  type AppColors,
+  appColors,
+  HUES,
+  solidOver as over,
+  pageColors,
+  sheetColors,
+  withAccent,
+} from "../src/ui/palette";
 
 // ADR 0035, addendum of 2026-12-22: the phone's own neutrals. What is held here is that words read on whatever they
 // stand on and that a card stands apart from the page, never a value.
@@ -60,6 +68,16 @@ describe("the phone's palette", () => {
         expect(colors.bubble).not.toBe(colors.bg);
         if (accent) expect(colors.bubble).not.toBe(accentPalette(accent)[scheme].agentSoft);
       }
+  });
+
+  test("what is written on a calendar's colors keeps 4.5:1", () => {
+    const low: string[] = [];
+    for (const scheme of SCHEMES)
+      for (const [hue, { tint, word }] of Object.entries(HUES[scheme])) {
+        const ratio = contrastOf(word, tint);
+        if (ratio < 4.5) low.push(`${scheme} ${hue}: ${ratio.toFixed(2)}`);
+      }
+    expect(low).toEqual([]);
   });
 
   test("a control's edge is 3:1 on the page", () => {

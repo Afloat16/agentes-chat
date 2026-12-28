@@ -457,10 +457,10 @@ describe("the choices pushed over a form", () => {
   });
 });
 
-describe("Configurações › Pessoas: Membros · Convites · Cargos", () => {
+describe("Configurações: the workspace, then Pessoas · Convites · Cargos", () => {
   test("Convites sits between Membros and Cargos, for whoever invites, with the requests waiting as its value", async () => {
-    const people = SETTINGS_SECTIONS.filter((s) => s.group === "people").map((s) => s.id);
-    expect(people).toEqual(["members", "invites", "roles"]);
+    const first = SETTINGS_SECTIONS.filter((s) => s.group === "org").map((s) => s.id);
+    expect(first).toEqual(["general", "members", "invites", "roles"]);
     const invites = SETTINGS_SECTIONS.find((s) => s.id === "invites");
     expect(invites?.allowed({ id: "o", name: "Acme", role: "member", permissions: ["read"] })).toBe(false);
     expect(invites?.allowed({ id: "o", name: "Acme", role: "member", permissions: ["invite_people"] })).toBe(true);

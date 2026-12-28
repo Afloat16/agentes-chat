@@ -253,6 +253,8 @@ function AppSheets() {
       <Sheet.Screen name="push-ask" options={auto} />
       {/* A request to approve, sized to what it holds, over any screen. */}
       <Sheet.Screen name="approval/[id]" options={auto} />
+      {/* An event, over the day it is on. */}
+      <Sheet.Screen name="calendar/event" options={auto} />
       {/* The welcome (ADR 0264's addendum), opened in turn by `useArrival`: each sheet sized to what it holds, the
           tour as tall as its tallest page (a page of the screen's height left an empty band over its foot). */}
       <Sheet.Screen name="arrival-ai" options={auto} />

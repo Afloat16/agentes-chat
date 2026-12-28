@@ -9,7 +9,7 @@ import { isStill, STILL_PARAM } from "@/features/links/landing";
 import { ScreenError } from "@/features/shared/ScreenError";
 import { androidStackProps, type NativeStackRoute } from "@/lib/nav";
 import { markChatOpening, PERF_BENCH } from "@/lib/perf-bench";
-import { coverBarOptions, usePushedOptions, useScrollUnderPushedOptions, useTheme } from "@/ui";
+import { coverBarOptions, usePushedOptions, useTheme } from "@/ui";
 import { AndroidTabsShown, chatBarOptions } from "@/ui/navigation";
 import { Paper } from "@/ui/theme";
 import { noteTransitionEnd } from "@/ui/transition";
@@ -81,9 +81,9 @@ const screenLayout = ({ route, children }: { route: { name: string }; children: 
  * it (`../_layout.tsx`). Header options are set here so the first frame of a push already has its bar; `PushedHeader`
  * fills in the title and actions.
  *
- * Every screen is pushed with its bar over content that scrolls under it unless it is listed in `own`: a new route
- * never ships without a bar and a way back. A screen opened in place (`stillHref`: the start screen at launch) comes
- * in without its slide.
+ * Every screen is pushed as a page (ADR 0339): a clear bar, the system's way back over what the page draws under it
+ * (`PaperBar`, a sky), unless it is listed in `own`: a new route never ships without a bar and a way back. A screen
+ * opened in place (`stillHref`: the start screen at launch) comes in without its slide.
  */
 export default function AppScreens() {
   const defaults = useScreenOptions();
@@ -121,7 +121,6 @@ const iosVersion = Platform.OS === "ios" ? Number.parseInt(Platform.Version, 10)
 function useScreenOptions() {
   const { colors, reducedMotion } = useTheme();
   const pushed = usePushedOptions();
-  const scrollUnder = useScrollUnderPushedOptions();
   return useMemo(() => {
     const base: NativeStackNavigationOptions = {
       headerShown: false,
@@ -130,10 +129,8 @@ function useScreenOptions() {
     };
     // Pushed with the opaque bar: lists and composers lay out below it.
     const solid = { ...base, ...pushed };
-    // The default: pushed, its content scrolling under the bar.
-    const page = { ...solid, ...scrollUnder };
-    // Over a full-bleed cover (a sky): a clear bar, the back button over the art.
-    const cover = { ...solid, ...coverBarOptions };
+    // The default: pushed, a clear bar over the page, which starts at the screen's own top.
+    const page = { ...solid, ...coverBarOptions };
     // A transparent header can end up behind the list when Android reattaches a DM after a pop: there the native stack
     // reserves its space, in the page's own color, so the bar and the conversation are one ground.
     const chat = { ...solid, ...chatBarOptions };
@@ -149,25 +146,6 @@ function useScreenOptions() {
       "block/[id]": solid,
       // A message's table in full screen: its header row stands below an opaque bar as the rows scroll under it.
       table: solid,
-      "agent/[id]": cover,
-      // The wiki's graph: its night fills the screen behind the bar.
-      "wiki-map": cover,
-      "connectors/[id]": cover,
-      // A connection's "Who uses it": the connection's own art under a clear bar, as on its screen.
-      "connectors/who": cover,
-      // A service's own page: its sky under a clear bar, the system's back over it.
-      "connectors/service/[id]": cover,
-      // A plugin's page in the store (ADR 0280): its sky under a clear bar, as a service's.
-      "connectors/plugin/[id]": cover,
-      // Connecting by an address: a plug's art under a clear bar, as a service's page.
-      "connectors/address": cover,
-      // Você: a pushed page with a clear bar over its sky.
-      "me/index": cover,
-      // On the sign-in's ruler, its own sky (the scanner: the camera): a clear bar, the system's back over it.
-      "me/team-server": cover,
-      "me/scan": cover,
-      // A background photo's preview: the photo fills the screen, a clear bar and the back button over it.
-      "me/chat-wallpaper-photo": cover,
       "connectors/oauth": bare,
       "connectors/plugin-return": bare,
       // A bare link to a browser request: finds its conversation and replaces itself with it.
@@ -185,13 +163,10 @@ function useScreenOptions() {
       },
       // A file: pushed with its bar opaque over the file itself (a web view lays out below it, as a block does).
       "file/[id]": solid,
-      // A live document and a live presentation: pages with a clear bar that takes their own ground (`PaperBar`).
-      "document/[id]": cover,
-      "slides/[id]": cover,
-      // A live spreadsheet and a live canvas, the same: a finger takes the cells and the plane wherever it goes, and only
-      // the screen's edge goes back.
-      "spreadsheet/[id]": { ...cover, fullScreenGestureEnabled: false },
-      "canvas/[id]": { ...cover, fullScreenGestureEnabled: false },
+      // A live spreadsheet and a live canvas: a finger takes the cells and the plane wherever it goes, and only the
+      // screen's edge goes back.
+      "spreadsheet/[id]": { ...page, fullScreenGestureEnabled: false },
+      "canvas/[id]": { ...page, fullScreenGestureEnabled: false },
       // Presenting: no bar, black around the slides, faded in; the edge swipe is the pager's (× leaves). Never a
       // modal, as the computer's screen below (the app's toasts present over it).
       "slides-show/[id]": {
@@ -227,5 +202,5 @@ function useScreenOptions() {
       }
       return options;
     };
-  }, [colors, pushed, scrollUnder, reducedMotion]);
+  }, [colors, pushed, reducedMotion]);
 }

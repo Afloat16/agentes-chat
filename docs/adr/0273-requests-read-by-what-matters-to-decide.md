@@ -350,7 +350,7 @@ names nobody shows its time alone. The same on the web, the phone and an outside
 
 Code: `packages/client/src/lib/calendar.ts` (`proposalDetail`, `proposalConfirmText`, `proposalConfirmedText`), web
 `components/calendar/ProposalCard.tsx`, `pages/CalendarPage.tsx`, phone `features/ai/OfferCard.tsx`,
-`features/calendar/CalendarScreen.tsx`, `packages/engine/src/surfaces/questions.ts`; tests
+`features/calendar/EventBlock.tsx`, `packages/engine/src/surfaces/questions.ts`; tests
 `packages/client/test/calendar-lib.test.ts`, `apps/web/test/action-card.test.tsx`,
 `packages/engine/test/surfaces-questions.test.ts`.
 

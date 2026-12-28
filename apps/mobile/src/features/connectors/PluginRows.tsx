@@ -74,7 +74,7 @@ export function InstalledPlugins({
   };
   return (
     <>
-      <GroupedHeader>{`${t("plugins.settings.title")} · ${list.length}`}</GroupedHeader>
+      <GroupedHeader note={String(list.length)}>{t("plugins.settings.title")}</GroupedHeader>
       <GroupedList>
         {list.map((p) => {
           const recipe = recipes.find((r) => r.id === p.plugin) as PluginRecipe;

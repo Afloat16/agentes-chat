@@ -121,7 +121,8 @@
   "menu": {
     "title": "Menu",
     "close": "Menu sluiten",
-    "more": "Meer",
+    "forToday_one": "{{count}} voor vandaag",
+    "forToday_other": "{{count}} voor vandaag",
     "allWorkspaces": "Alles bekijken",
     "unreadElsewhere": "Ongelezen in andere werkruimtes"
   },
@@ -318,6 +319,8 @@
     "create": "Maken",
     "routineHint": "Een agent doet het zelf, volgens schema",
     "wikiPage": "Wikipagina",
+    "event": "Afspraak",
+    "talk": "Met iemand chatten",
     "inviteHint": "Via e-mail of link",
     "agent": {
       "question": "Wat gaat hij doen?"
@@ -1105,8 +1108,6 @@
     "added": "{{name}} is lid geworden van het kanaal"
   },
   "settingsSearch": {
-    "open": "Instellingen zoeken",
-    "title": "Zoeken",
     "placeholder": "Zoeken in instellingen",
     "workspace": "Workspace-instellingen",
     "words": {
@@ -1129,7 +1130,7 @@
       "language": "taal, Nederlands, Engels",
       "about": "versie, licenties",
       "aiAccounts": "sleutel, API, aanbieder, abonnement, model",
-      "general": "naam, logo, tijdzone, context",
+      "general": "naam, logo, kleur, tijdzone, context",
       "media": "GIF's, stickers",
       "members": "leden, mensen, team",
       "invites": "uitnodigen, uitnodiging, link",
@@ -1199,8 +1200,6 @@
     "issuesWithMe_one": "{{count}} bij jou",
     "issuesWithMe_other": "{{count}} bij jou",
     "connectors": "Apps",
-    "preferences": "Voorkeuren",
-    "yourAgents": "Je agents",
     "newAgent": "Nieuw",
     "thinksWith": "Ze denken met",
     "on": "Aan",
@@ -1225,7 +1224,6 @@
     "workspaceMoreElsewhere_other": "Nog {{count}}, op een andere server",
     "workspaceMoreServers_one": "Nog {{count}}, op andere servers",
     "workspaceMoreServers_other": "Nog {{count}}, op andere servers",
-    "allAgents": "Alles bekijken",
     "work": "Werk",
     "dashboards": "Dashboards",
     "agentStyle": "Hoe agents praten",
@@ -1369,12 +1367,13 @@
     "viewList": "Lijst",
     "viewBoard": "Bord",
     "search": "Taken zoeken",
+    "ask": "Vraag het team iets",
     "list": {
-      "mine": "Voor jou",
       "in_progress": "Bezig",
       "in_review": "Ter beoordeling",
       "todo": "Te doen",
-      "doneToday": "Vandaag afgerond"
+      "doneToday": "Vandaag afgerond",
+      "doneBefore": "Eerder afgerond"
     },
     "unreadElsewhere": "Ongelezen, niet hieronder",
     "filters": "Taken filteren",
@@ -1398,10 +1397,6 @@
       "canceled": "Geannuleerd"
     },
     "until": "uiterlijk {{date}}",
-    "createdBy": "aangemaakt door {{name}}",
-    "fromMessage": "vanuit een bericht",
-    "fromAgent": "vanuit een verzoek aan een agent",
-    "fromWebhook": "vanuit {{provider}}",
     "workingFor_one": "al {{count}} min aan het werk",
     "workingFor_other": "al {{count}} min aan het werk",
     "justStarted": "net begonnen",
@@ -1413,17 +1408,14 @@
     "removeFileText": "Het bestand blijft in de Drive.",
     "subIssues": "Subtaken",
     "talk": "Gesprek",
+    "addDescription": "Beschrijving schrijven",
     "finish": "Afvinken",
     "reopen": "Heropenen",
     "finished": "#{{number}} klaar",
     "reopened": "#{{number}} heropend",
     "changed": "Taak bijgewerkt",
-    "moved": "#{{number}} verplaatst naar {{column}}",
     "more": "Meer opties",
     "actions": {
-      "status": "Kolom",
-      "priority": "Prioriteit",
-      "assignee": "Wie doet het",
       "cancel": "Taak annuleren",
       "canceled": "#{{number}} geannuleerd",
       "cancelTitle": "Taak #{{number}} annuleren?",
@@ -1447,6 +1439,12 @@
         "nextWeek": "Over een week"
       },
       "created": "Taak #{{number}} aangemaakt"
+    },
+    "show": {
+      "team": "Team",
+      "all": "Alle",
+      "mine": "Voor mij",
+      "done": "Klaar"
     }
   },
   "drive": {
@@ -1552,33 +1550,51 @@
   },
   "routines": {
     "create": "Aanmaken",
+    "ask": "Vraag {{name}} om een routine",
+    "later": "Later",
+    "active_one": "{{count}} actieve routine",
+    "active_other": "{{count}} actieve routines",
     "when": {
       "custom": "Op jouw manier",
       "write": "Schrijf het op jouw manier",
       "day": "Dag",
       "monthDay": "Dag {{day}}",
       "lastDay": "Laatste dag"
-    }
+    },
+    "sentence": {
+      "posts": "{{when}}: {{agent}} post {{where}}, {{report}}",
+      "whenNew": "alleen als er iets nieuws is",
+      "always": "elke keer",
+      "someAgent": "een agent",
+      "reminds": "{{when}}: {{agent}} stuurt een herinnering {{where}}",
+      "updates": "{{when}}: {{agent}} werkt de widget {{where}} bij",
+      "byDm": "via een DM",
+      "inDrive": "in een document in de Drive"
+    },
+    "lastTimes": "Laatste keren",
+    "askAbout": "Over de routine “{{name}}”: {{text}}"
   },
   "calendar": {
-    "proposalBy": "Voorstel van {{name}}",
-    "withNames": "Met {{names}}",
     "tomorrow": "Morgen",
-    "earlier": "Eerder vandaag",
     "line": "{{what}}, {{more}}",
     "event": "Afspraak",
     "call": "Gesprek",
     "callIn": "Gesprek in {{place}}",
     "callWith": "Gesprek met {{name}}",
     "taskDue": "Deadline van taak",
-    "allDay": "hele dag",
     "areIn_one": "{{names}} doet mee",
     "areIn_other": "{{names}} doen mee",
     "lodiJoins": "{{name}} doet mee",
     "callInChannel": "Gesprek in een kanaal",
-    "nothingThatDay": "Niets gepland.",
+    "nothingThatDay": "Niets gepland",
+    "nextUp": "Volgende: {{what}}, {{when}}",
+    "suggests": "{{name}} stelt dit tijdstip voor",
+    "suggestsWith": "{{name}} stelt dit tijdstip voor, met {{names}}",
+    "ask": "Vraag {{name}} iets te plannen",
     "repeats": "Herhaalt",
     "going": "Ga je?",
+    "youGo": "Je gaat",
+    "youDont": "Je gaat niet",
     "timeRange": "{{from}} tot {{to}}",
     "dayRange": "{{from}} t/m {{to}}",
     "noAnswer": "Nog geen antwoord",
@@ -2384,10 +2400,9 @@
   },
   "settings": {
     "onWebsite": "Opent de website",
-    "edit": "Werkruimte bewerken",
     "group": {
-      "org": "Werkruimte",
-      "people": "Mensen"
+      "agents": "AI en agents",
+      "connections": "Koppelingen"
     },
     "section": {
       "roles": "Rollen",
@@ -2800,6 +2815,7 @@
   },
   "status": {
     "title": "Status",
+    "write": "Status schrijven",
     "doing": "Wat je aan het doen bent",
     "placeholder": "In een vergadering, aan de lunch…",
     "noEmoji": "Geen emoji",

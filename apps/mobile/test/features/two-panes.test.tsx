@@ -29,7 +29,8 @@ test("another row asks before it replaces a form with changes, and only then", a
   await press("Discard");
   expect(words()).toContain("What notifies you");
   await press("Edit");
-  await press("Set status");
+  await press("Status, Available");
+  await press("Write a status");
   expect(words()).toContain("What you're doing");
 });
 

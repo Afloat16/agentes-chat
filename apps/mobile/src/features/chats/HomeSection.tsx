@@ -24,13 +24,13 @@ import {
   ROOMY_ROW,
   ROW_PRESS_DELAY,
   RowPressable,
-  SCREEN_X,
   Text,
   useReducedMotion,
   useTheme,
 } from "@/ui";
 import { FADE_IN_LATE, FADE_OUT } from "@/ui/entrances";
 import { heldTouch } from "@/ui/held-touch";
+import { useRowSize } from "@/ui/RoomyPage";
 import { HAS_SYSTEM_MENU, type MenuSymbol, SystemMenu, SystemMenuActions } from "@/ui/SystemMenu";
 import { useColors } from "../shared/hooks";
 import { showActionSheet } from "../shared/PickerSheet";
@@ -180,20 +180,19 @@ export interface SectionHold {
 }
 
 /**
- * A section of a list: the title (20, semibold: a step over the rows' 17-point names, so a section reads above its
- * rows) and a chevron that turns when collapsed; tapping the header collapses or opens it. No count of its rows beside
- * the title (owner's decision: the titles stand alone); closed, an unread count still says what waits in it.
+ * A section of a list: a small title on its rows' margins, as every other heading of a list (`SectionHeader`), and
+ * right after it a chevron that turns when collapsed. Tapping the header collapses or opens it. No count of its rows
+ * beside the title (owner's decision: the titles stand alone); closed, an unread count still says what waits in it.
  *
- * In a list of conversations (`roomy`) the title is a quiet word over its rows, on their margins, the chevron right
- * after it: the names are what the list is read by, and a heading a step over them on every group spoke louder than
- * any conversation. On the app's other lists (`Paper`) it is in the ink, as every heading there. What says by itself
- * what it is (the widgets' cards, the favorites' faces) needs no title while it is open (`bare`): one closed before
- * keeps its title, which opens it again. Without `children` it is its header alone: its rows stand beside it in the
- * list, where one of them can travel to another section (`LandRow`'s `folds`).
+ * Over conversations the title is quiet: the names are what the list is read by, and a heading a step over them on
+ * every group spoke louder than any conversation. On the app's other lists (`Paper`) it is in the ink, as every heading
+ * there. What says by itself what it is (the widgets' cards, the favorites' faces) needs no title while it is open
+ * (`bare`): one closed before keeps its title, which opens it again. Without `children` it is its header alone: its
+ * rows stand beside it in the list, where one of them can travel to another section (`LandRow`'s `folds`).
  */
 export function CollapsibleSection({
   title,
-  roomy = false,
+  roomy,
   bare = false,
   collapsed,
   onToggle,
@@ -205,7 +204,7 @@ export function CollapsibleSection({
   children,
 }: {
   title: string;
-  /** A section of a list of conversations (`ROOMY_ROW`): a quiet title on its rows' margins. */
+  /** Over rows on a conversation's own measures (`ROOMY_ROW`), where the page itself doesn't say so (`RoomyPage`). */
   roomy?: boolean;
   /** No title while open: what it holds says what it is. */
   bare?: boolean;
@@ -231,7 +230,7 @@ export function CollapsibleSection({
   children?: ReactNode;
 }) {
   const { colors: c, paper } = useTheme();
-  const quiet = roomy && !paper;
+  const { side } = useRowSize(roomy);
   const system = hold && !menu && HAS_SYSTEM_MENU ? hold : null;
   const sheet =
     hold && !system ? { label: hold.label, onPress: () => void showActionSheet(title, hold.actions) } : undefined;
@@ -242,7 +241,7 @@ export function CollapsibleSection({
   }));
   const turning = (
     <Animated.View style={chevron}>
-      <Icon name="chev" size={roomy ? 12 : 14} color={c.faint} />
+      <Icon name="chev" size={12} color={c.faint} />
     </Animated.View>
   );
   // A full-width row: it lights a beat after the finger lands, as the list's rows do (not when a scroll starts).
@@ -268,25 +267,25 @@ export function CollapsibleSection({
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ expanded: !collapsed }}
-      style={({ pressed }) => [styles.head, roomy && styles.roomyHead, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.head, { paddingHorizontal: side }, pressed && styles.pressed]}
     >
       {mark}
       <Text
-        variant={roomy ? "small" : "title3"}
-        tone={quiet ? "muted" : "ink"}
-        style={[styles.title, quiet && styles.quietTitle]}
+        variant="small"
+        tone={paper ? "ink" : "muted"}
+        style={[styles.title, !paper && styles.quietTitle]}
         accessibilityRole="header"
         numberOfLines={1}
       >
         {title}
       </Text>
-      {roomy ? turning : null}
+      {turning}
       {collapsed && unread && unread.count > 0 ? (
         <Count
           value={unread.count}
           max={99}
           inverted
-          inRow={roomy}
+          inRow
           {...(unread.hot ? { fill: TAB_BADGE.background, color: TAB_BADGE.text } : {})}
         />
       ) : null}
@@ -296,7 +295,6 @@ export function CollapsibleSection({
           <IconButton icon="more" small label={menu.label} onPress={menu.onPress} />
         </View>
       ) : null}
-      {roomy ? null : turning}
     </Pressable>
   );
   const header = system ? (
@@ -353,18 +351,8 @@ export function SeeAllRow({ label, onPress }: { label: string; onPress: () => vo
 }
 
 const styles = StyleSheet.create({
-  // The screen's sides (SCREEN_X), 28 above (one step between the home's blocks, from the right hand's field on) and 10
-  // below, over what the section holds.
-  head: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingTop: 28,
-    paddingHorizontal: SCREEN_X,
-    paddingBottom: 10,
-  },
-  // A quiet word over a list of conversations: on its rows' margins, a wide step above it and a small one below.
-  roomyHead: { gap: 4, paddingTop: 24, paddingBottom: 8, paddingHorizontal: PAGE_X },
+  // On its rows' margins, a wide step above it and a small one below.
+  head: { flexDirection: "row", alignItems: "center", gap: 4, paddingTop: 24, paddingBottom: 8 },
   quietTitle: { fontWeight: "500" },
   pressed: { opacity: 0.6 },
   title: { fontWeight: "600", flexShrink: 1 },

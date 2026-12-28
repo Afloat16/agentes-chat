@@ -6,8 +6,10 @@
   §3, 0128 §5, 0196 §5 and §9, 0199 §9, 0200 §5. On every app: 0199 §3 and 0276 §5
 - Code: under `apps/mobile/src`: the kit `ui/{palette,rhythm,radius,type-scale,entrances}.ts`, `ui/Dock.tsx` over
   `ui/dock-shape.ts`, `ui/PageChip.tsx`, `ui/Glass.tsx`, `ui/GlassTabs.tsx`, `ui/SheetHead.tsx`, `ui/tray.ts`,
-  `ui/finger-menu.ts`, `ui/scroll-physics.ts`; the moulds `features/shared/{PlaceScreen,PaperPage,SkyPage}.tsx`,
-  `features/shared/{SheetHost,PickerSheet,WaitingCard}.tsx`; the agent's page `features/agents/page/*`; the live files
+  `ui/finger-menu.ts`, `ui/scroll-physics.ts`; the moulds
+  `features/shared/{PlaceScreen,PaperScreen,PaperList,PaperPage,SkyPage}.tsx`,
+  `features/shared/{SheetHost,PickerSheet,WaitingCard}.tsx`; "New" `features/tabs/BarGlass.tsx`,
+  `features/new/MakeGrid.tsx`; the agent's page `features/agents/page/*`; the live files
   `features/live-files/*`; native modules `modules/{finger-menu,edge-grip}`; `patches/react-native-reanimated@*.patch`
 
 ## Context
@@ -42,11 +44,20 @@ now only the small ones inside a conversation keep their corner of 30%.
   filters, a list on the paper. The four share it, so a finger finds the same thing in the same place. What arrives in
   the strip while someone looks stands after what is there, and the strip keeps its height: nothing takes the place of
   what a finger is about to press.
-- **A page** (`PaperPage`): the way back and at most two buttons; the title large in the content, small in the bar once
-  it went under it; what one must know as chips under the title; one glass at its foot. The bar stands on the page's
-  own color, with the system's edge effect off. On Android it takes its tone as something scrolls under it, unless what
-  stands under the bar stays there (a sheet's letters). Over a drawing that runs to the screen's edges the facts float,
-  each on a glass of its own, and say only what one must know now.
+- **A page** (`PaperScreen`): the way back and at most two buttons; the title large in the content, small in the bar
+  once it went under it; what one must know as chips under the title; one glass at its foot, or its one action. The
+  title is the name of what the page is about (a task's, a routine's, an event's), not of its kind. The bar stands on
+  the page's own color, with the system's edge effect off. On Android it takes its tone as something scrolls under it,
+  unless what stands under the bar stays there (a sheet's letters). Over a drawing that runs to the screen's edges the
+  facts float, each on a glass of its own, and say only what one must know now.
+- **A place of two halves** (`CalendarPlace`: the agenda and the routines) has their names in its bar, as one capsule in
+  the title's place, and each half stays where one left it. The agenda is a day on its hours under a head that stays:
+  its week, which unfolds into the month under the finger, and what the day has with no hour. The hours never move as
+  the head changes. An event opens in a tray over its day, and a time an agent proposes is answered among the hours.
+- **A routine reads as one sentence** (`RoutineSentence`): when it runs, who does it, where it delivers and when it
+  posts. Each of those parts is pressed to change it, and its page saves it as it is picked. What a pick can't hold (an
+  event and its filters, words of one's own) goes on in the form, which is the same sentence over what isn't saved yet.
+  A when the app can't take apart is said whole and never replaced by a pick made on its hour.
 - **An agent's page** (`SkyPage`): the agent on its sky, what it does now and its computer, what waits, what it does by
   itself, what it uses, its month. Each thing is said once and changed where it is said. It has no message field.
 - **A sheet**: one head with its title and its ×, one foot. A foot has one button, or two side by side with the main
@@ -66,6 +77,14 @@ with the conversation a touch away. With something chosen it holds what can be d
 cell's words, a drawing's tools. The agent's face is in every shape, so a change to what is in one's hands is asked for
 from there without leaving the file. Words left unsent are the conversation's own draft. Where there is no room for all
 it says, it leaves out the agent's name, whose face is beside it.
+
+A page with a conversation of its own (a file, a task) is written to there. One without (the tasks, the calendar, a
+routine) names its agent and is written to in one's own conversation with them.
+
+"New" is a shape of the same kind, at the foot of the four places: the search's glass grows upwards into a tile for each
+thing one may start (a task, an event, a live file, or what the place in front makes) and the faces one may talk to, the
+last ones first. The field stays where it was, and what is typed in it then finds a person or an agent. A wide window,
+which has no such bar, keeps the sheet with the same things as rows.
 
 What one is doing stays under the thumb and the page never jumps. On an iPhone a field asks for the keyboard two frames
 after it is drawn. On both systems it lets go of the keyboard first and the page changes after it. The glass goes up
@@ -128,8 +147,8 @@ Each of these goes when its library does the same:
 - The kit's rules, and the ones the platforms force on whoever writes a screen, are in `apps/mobile/AGENTS.md`, each
   with the check that holds it.
 - The web keeps its look. What the two share is their words, their rules and the agents.
-- What isn't on its mould yet (the viewer of photos, videos and uploads, the calendar, a task, a routine, the left
-  menu, Você, the settings) already wears the sheets, menus, rows and colors.
+- What isn't on its mould yet (the viewer of photos, videos and uploads) already wears the sheets, menus, rows and
+  colors.
 
 ## Rejected
 

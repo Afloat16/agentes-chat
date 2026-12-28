@@ -16,7 +16,6 @@ import {
   Button,
   EmptyState,
   PAGE_X,
-  RefreshControl,
   Refreshing,
   RoomyPage,
   SearchField,
@@ -33,8 +32,8 @@ import { moreAction } from "../settings/parts";
 import { BackClears } from "../shared/BackClears";
 import { FirstUse, LoadFailed, NoneHere, NoResults } from "../shared/FirstUse";
 import { useOrgId, usePullRefresh, useSavedTab } from "../shared/hooks";
+import { PaperScreen } from "../shared/PaperScreen";
 import { PlaceScreen } from "../shared/PlaceScreen";
-import { PushedLargeTitle } from "../shared/PushedLargeTitle";
 import { SheetHostProvider } from "../shared/SheetHost";
 import { RetryLine } from "../shared/TeamSkyEmpty";
 import { useBarCreate, useInFront } from "../tabs/use-bar";
@@ -221,10 +220,10 @@ function FolderPage({ folderId }: { folderId: string }) {
   );
   return (
     <RoomyPage>
-      <PushedLargeTitle
+      <PaperScreen
         title={title}
         actions={[making.inBar, more].filter((action) => action !== null)}
-        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
+        pull={pull}
         grows={{ of: list.of, more: list.more }}
         onScrollEnd={noteCardsScrolled}
       >
@@ -260,7 +259,7 @@ function FolderPage({ folderId }: { folderId: string }) {
           }
           noMatch={null}
         />
-      </PushedLargeTitle>
+      </PaperScreen>
     </RoomyPage>
   );
 }

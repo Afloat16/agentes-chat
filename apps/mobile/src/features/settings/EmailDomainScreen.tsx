@@ -177,7 +177,6 @@ export function EmailDomainScreen() {
           <GroupedRow
             label={t("agentEmail.domain.used.stop")}
             labelLines={0}
-            accent
             centered
             onPress={() =>
               use.mutate(false, {

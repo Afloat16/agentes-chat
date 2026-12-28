@@ -115,7 +115,7 @@
   "menu": {
     "title": "菜单",
     "close": "关闭菜单",
-    "more": "更多",
+    "forToday_other": "今天 {{count}} 项",
     "allWorkspaces": "查看全部",
     "unreadElsewhere": "其他工作区有未读消息"
   },
@@ -310,6 +310,8 @@
     "create": "创建",
     "routineHint": "智能体按计划自行完成",
     "wikiPage": "Wiki 页面",
+    "event": "日程",
+    "talk": "和某人聊天",
     "inviteHint": "通过邮箱或链接",
     "agent": {
       "question": "它要做什么？"
@@ -1021,8 +1023,6 @@
     "added": "{{name}} 加入了频道"
   },
   "settingsSearch": {
-    "open": "搜索设置",
-    "title": "搜索",
     "placeholder": "搜索设置",
     "workspace": "工作区设置",
     "words": {
@@ -1045,7 +1045,7 @@
       "language": "语言, 中文, 英语",
       "about": "版本, 许可",
       "aiAccounts": "密钥, API, 提供商, 套餐, 模型",
-      "general": "名称, 标志, 时区, 上下文",
+      "general": "名称, 标志, 颜色, 时区, 上下文",
       "media": "GIF, 贴纸",
       "members": "成员, 团队",
       "invites": "邀请, 邀请函, 链接",
@@ -1114,8 +1114,6 @@
     "issues": "任务",
     "issuesWithMe_other": "{{count}} 个与你有关",
     "connectors": "应用",
-    "preferences": "偏好设置",
-    "yourAgents": "你的智能体",
     "newAgent": "新建",
     "thinksWith": "它们使用的模型",
     "on": "开",
@@ -1137,7 +1135,6 @@
     "workspaceMore_other": "还有 {{count}} 个",
     "workspaceMoreElsewhere_other": "还有 {{count}} 个，在另一台服务器上",
     "workspaceMoreServers_other": "还有 {{count}} 个，在其他服务器上",
-    "allAgents": "查看全部",
     "work": "工作",
     "dashboards": "仪表盘",
     "agentStyle": "智能体的说话方式",
@@ -1277,12 +1274,13 @@
     "viewList": "列表",
     "viewBoard": "看板",
     "search": "搜索任务",
+    "ask": "向团队提个请求",
     "list": {
-      "mine": "给你的",
       "in_progress": "进行中",
       "in_review": "审阅中",
       "todo": "待办",
-      "doneToday": "今天完成"
+      "doneToday": "今天完成",
+      "doneBefore": "之前完成"
     },
     "unreadElsewhere": "未读，未在下方显示",
     "filters": "筛选任务",
@@ -1306,10 +1304,6 @@
       "canceled": "已取消"
     },
     "until": "{{date}} 截止",
-    "createdBy": "由 {{name}} 创建",
-    "fromMessage": "来自一条消息",
-    "fromAgent": "来自对智能体的请求",
-    "fromWebhook": "来自 {{provider}}",
     "workingFor_other": "已工作 {{count}} 分钟",
     "justStarted": "刚刚开始",
     "waitsYou": "正在等你处理",
@@ -1320,17 +1314,14 @@
     "removeFileText": "文件仍保留在 Drive 中。",
     "subIssues": "子任务",
     "talk": "聊天",
+    "addDescription": "写一段描述",
     "finish": "标为完成",
     "reopen": "重新打开",
     "finished": "#{{number}} 已完成",
     "reopened": "#{{number}} 已重新打开",
     "changed": "任务已更新",
-    "moved": "#{{number}} 已移至 {{column}}",
     "more": "更多选项",
     "actions": {
-      "status": "列",
-      "priority": "优先级",
-      "assignee": "负责人",
       "cancel": "取消任务",
       "canceled": "#{{number}} 已取消",
       "cancelTitle": "取消任务 #{{number}}？",
@@ -1354,6 +1345,12 @@
         "nextWeek": "一周后"
       },
       "created": "任务 #{{number}} 已创建"
+    },
+    "show": {
+      "team": "团队",
+      "all": "全部",
+      "mine": "给我的",
+      "done": "已完成"
     }
   },
   "drive": {
@@ -1453,32 +1450,49 @@
   },
   "routines": {
     "create": "创建",
+    "ask": "请 {{name}} 建一个例行工作",
+    "later": "之后",
+    "active_other": "{{count}} 个运行中的例行工作",
     "when": {
       "custom": "自定义",
       "write": "用自己的话写",
       "day": "日",
       "monthDay": "{{day}} 日",
       "lastDay": "最后一天"
-    }
+    },
+    "sentence": {
+      "posts": "{{when}}，{{agent}} {{where}}发布，{{report}}",
+      "whenNew": "仅在有新内容时",
+      "always": "每次",
+      "someAgent": "一个智能体",
+      "reminds": "{{when}}，{{agent}} {{where}}发送提醒",
+      "updates": "{{when}}，{{agent}} 更新小组件 {{where}}",
+      "byDm": "通过私信",
+      "inDrive": "在 Drive 文档中"
+    },
+    "lastTimes": "最近运行",
+    "askAbout": "关于例行工作“{{name}}”：{{text}}"
   },
   "calendar": {
-    "proposalBy": "{{name}} 的提议",
-    "withNames": "参与者：{{names}}",
     "tomorrow": "明天",
-    "earlier": "今天早些时候",
     "line": "{{what}}，{{more}}",
     "event": "活动",
     "call": "通话",
     "callIn": "在{{place}}通话",
     "callWith": "与{{name}}通话",
     "taskDue": "任务截止",
-    "allDay": "全天",
     "areIn_other": "{{names}}正在通话",
     "lodiJoins": "{{name}}参加",
     "callInChannel": "在频道中通话",
-    "nothingThatDay": "没有安排。",
+    "nothingThatDay": "没有安排",
+    "nextUp": "下一项：{{what}}，{{when}}",
+    "suggests": "{{name}} 建议这个时间",
+    "suggestsWith": "{{name}} 建议这个时间，参与者：{{names}}",
+    "ask": "请 {{name}} 安排日程",
     "repeats": "重复",
     "going": "你参加吗？",
+    "youGo": "你会参加",
+    "youDont": "你不参加",
     "timeRange": "{{from}} 至 {{to}}",
     "dayRange": "{{from}} 至 {{to}}",
     "noAnswer": "尚未回复",
@@ -2267,10 +2281,9 @@
   },
   "settings": {
     "onWebsite": "会打开网站",
-    "edit": "编辑工作区",
     "group": {
-      "org": "工作区",
-      "people": "人员"
+      "agents": "AI 和智能体",
+      "connections": "连接"
     },
     "section": {
       "roles": "角色",
@@ -2670,6 +2683,7 @@
   },
   "status": {
     "title": "状态",
+    "write": "编写状态",
     "doing": "你在做什么",
     "placeholder": "开会中、午餐中…",
     "noEmoji": "无表情",

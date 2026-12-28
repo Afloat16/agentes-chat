@@ -7,7 +7,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { GroupedHeader, GroupedList, ROLE_MARK, RoleMark, RowBones, Text, useToast } from "@/ui";
+import { GroupedHeader, GroupedList, ROLE_MARK, RoleMark, RowBones, useToast } from "@/ui";
 import { Note } from "../ai/parts";
 import { SettingsPage } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
@@ -197,22 +197,6 @@ export function Waiting({
 }
 
 /**
- * A cargo's head on its page, under the bar that names it: its mark and how many people hold it, as the owners' page
- * shows their mark. The name is the bar's title, and the rows under it count the rest.
- */
-export function CargoHead({ role, people }: { role: OrgRole; people: number }) {
-  const { t } = useTranslation();
-  return (
-    <View style={styles.head}>
-      <CargoMark role={role} size={56} />
-      <Text variant="footnote" tone="muted" style={styles.center}>
-        {people > 0 ? t("rolesPage.people", { count: people }) : t("mobile.roles.nobody")}
-      </Text>
-    </View>
-  );
-}
-
-/**
  * A cargo that is gone (someone deleted it, or a link to one that never was): it says so, and the bar's back is the way
  * out, as on any pushed screen; never a row drawn as a second back.
  */
@@ -229,6 +213,4 @@ export function Gone({ title }: { title: string }) {
 
 const styles = StyleSheet.create({
   note: { paddingHorizontal: 4, paddingVertical: 10 },
-  head: { alignItems: "center", gap: 6, paddingTop: 12, paddingBottom: 8, paddingHorizontal: 16 },
-  center: { textAlign: "center" },
 });

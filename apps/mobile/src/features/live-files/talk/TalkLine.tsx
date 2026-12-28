@@ -24,7 +24,7 @@ import { Face } from "../../shared/Face";
 import { useDirectory, useOrgId } from "../../shared/hooks";
 import { agentLook } from "../../shared/logic";
 import { MentionCount } from "../../shared/parts";
-import { useOpenFileTalk, useTalkMessages, useTalkRuns } from "./hooks";
+import { useFileRuns, useOpenFileTalk, useTalkMessages } from "./hooks";
 import { talkKindOf, talkLine } from "./logic";
 
 /** The line's height, and the least room under it (over a phone with no home indicator). */
@@ -75,7 +75,7 @@ export function FileTalkLine({
   const keyboardUp = useKeyboardState((state) => state.isVisible);
   const talk = file?.conversation ?? null;
   const messages = useTalkMessages(talk);
-  const runs = useTalkRuns(file?.id ?? "", talk);
+  const runs = useFileRuns(file?.id ?? "", talk);
   const { mentions } = useFileUnread(orgId, file?.id ?? "");
   const open = useOpenFileTalk(file);
   const foldSide = useFoldRoom();

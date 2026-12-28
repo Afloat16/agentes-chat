@@ -28,7 +28,7 @@ const { ActivityScreen } = await import("../../src/features/activity/ActivityScr
 const { chooseAgents } = await import("../../src/features/agents/agent-choose");
 const { ReportsToSection } = await import("../../src/features/agents/ReportsToSection");
 const { CliFetchNote } = await import("../../src/features/ai/CliFetchNote");
-const { EventScreen } = await import("../../src/features/calendar/EventScreen");
+const { EventTray } = await import("../../src/features/calendar/EventTray");
 const { ChatScreen } = await import("../../src/features/chat/ChatScreen");
 const { PinsSheet } = await import("../../src/features/chat/PinsSheet");
 const { useReact } = await import("../../src/features/chat/row-reactions");
@@ -102,7 +102,10 @@ const CHANGES: [string, Change][] = [
             .slice(0, 1)
             .map((r) => ({ ...r, agentId: ADA_ID, name: "Digest", ownActions: ["vault:DEPLOY"], id: "rt" }));
       },
-      act: () => press("Ask again before using DEPLOY"),
+      act: async () => {
+        await press("Vault keys it uses");
+        await press("Ask again before using DEPLOY");
+      },
       method: "routines.update",
     },
   ],
@@ -226,7 +229,7 @@ test("deleting an event goes back at once, and still says why when refused", asy
   };
   await show(
     <Left>
-      <EventScreen />
+      <EventTray />
     </Left>,
     {
       params: { key: "ev" },
@@ -237,10 +240,9 @@ test("deleting an event goes back at once, and still says why when refused", asy
         }),
     },
   );
-  await press("Options");
+  await press("More options");
   await press("Delete");
   await press("Delete");
-  await press("Leave");
   await held.refuseFirst();
   await until(() => expect(words()).toMatch(NO));
 });

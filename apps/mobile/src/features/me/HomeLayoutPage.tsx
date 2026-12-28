@@ -109,7 +109,11 @@ export function HomeLayoutPage() {
         <>
           <View style={styles.reset} />
           <GroupedList>
-            <GroupedRow label={t("mobile.homeLayout.reset")} accent onPress={() => setHomeLayout(DEFAULT_LAYOUT)} />
+            <GroupedRow
+              icon="undo"
+              label={t("mobile.homeLayout.reset")}
+              onPress={() => setHomeLayout(DEFAULT_LAYOUT)}
+            />
           </GroupedList>
         </>
       )}

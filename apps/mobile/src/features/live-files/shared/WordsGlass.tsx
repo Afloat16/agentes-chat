@@ -4,8 +4,8 @@ import { Keyboard, type TextInputInstance } from "react-native";
 import type * as Y from "yjs";
 import { DOCK, type DockShape } from "@/ui";
 import { FIELD_COLUMNS } from "@/ui/Composer";
-import { DOCK_FACE } from "../talk/FileDock";
-import { FIELD_LEAST, GlassField } from "./GlassField";
+import { ASK_FACE } from "../../shared/AskGlass";
+import { FIELD_LEAST, GlassField } from "../../shared/GlassField";
 import { AskFace, type GlassAsk, GlassDone } from "./GlassTools";
 import { useSharedWords } from "./useSharedWords";
 
@@ -59,7 +59,7 @@ export function WordsGlass({
       label={label}
       onHeight={onHeight}
       onClose={onClose}
-      start={ask ? <AskFace {...ask} size={DOCK_FACE} reach={FIELD_COLUMNS.inset} /> : null}
+      start={ask ? <AskFace {...ask} size={ASK_FACE} reach={FIELD_COLUMNS.inset} /> : null}
       end={<GlassDone size={FIELD_COLUMNS.button} label={t("mobile.common.done")} onPress={() => Keyboard.dismiss()} />}
     />
   );

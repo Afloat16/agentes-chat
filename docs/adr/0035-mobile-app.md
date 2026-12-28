@@ -659,7 +659,8 @@ places under it as icons alone. Here that field is the search.
 - **The field** is Liquid Glass on iOS 26, the rows passing behind its upper edge, and elsewhere the message field's own
   fill, edge and shadow. At its end stands the face of who is at work, in the aura that says so (it opens that work, or
   the task manager when there are several), then "+", the one mark in the ink. The "+" does what the place in front
-  makes: a file in the Drive, an agent in Agentes, the app's "New" in the others.
+  makes: a file in the Drive, an agent in Agentes, the app's "New" in the others. Since ADR 0339 §3 what there is to
+  choose from opens in the field's own glass, where it was a sheet.
 - **The search opens where the thumb is.** A tap on the field opens it over whatever place is in front: the field rides
   the keyboard point for point and the page comes in as it goes. The place under it is never drawn again, and is there
   as it was when the search closes. The "+" turns into the one ×: it empties the words while they are being typed, and

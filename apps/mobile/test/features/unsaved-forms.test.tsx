@@ -43,6 +43,7 @@ const { NewIssueForm } = await import("../../src/features/issues/NewIssueForm");
 const { AccountPage } = await import("../../src/features/me/AccountPage");
 const { FeedbackSheet } = await import("../../src/features/me/FeedbackSheet");
 const { SuggestPersonScreen } = await import("../../src/features/members/SuggestPerson");
+const { RoutineForm } = await import("../../src/features/routines/RoutineForm");
 const { RenameMachineScreen } = await import("../../src/features/settings/MachineScreen");
 const { openTeamAdjust, TeamAdjustScreen } = await import("../../src/features/right-hand/TeamAdjustScreen");
 const { InstallSkillScreen, SkillScreen } = await import("../../src/features/settings/SkillsScreen");
@@ -209,6 +210,8 @@ const FORMS: [string, ComponentType, () => Promise<void>, string?][] = [
   ],
   ["a password app's token", () => <VaultConnectScreen kind="passwords" />, () => type("Token", "made-up"), "Connect"],
   ["a new task", NewIssueForm, () => type("Title", "Ship it"), "Create"],
+  // Who does it and where it delivers are filled in as the lists load: no change of the person's.
+  ["a new routine", () => <RoutineForm editId={null} />, () => type("What to do", "Count the orders"), "Create"],
   ["agents pasted to import", NewAgentImportScreen, () => type(PASTE_FIELD, "Nina, sales")],
   ["the files' own bucket", StorageScreen, () => press("Your own storage").then(() => type("Bucket", "files"))],
 ];
@@ -282,7 +285,7 @@ test("agents pasted and imported: there is nothing left to discard", async () =>
 test("a skill installed from a link leaves without asking about one half written by hand", async () => {
   await open(InstallSkillScreen);
   await writeOnlyItsText();
-  await press("GitHub link");
+  await press("GitHub");
   await type(/./, "https://github.com/acme/skills/tree/main/report");
   await press("Install");
   expect(phone.opened).toEqual([expect.stringMatching(/^\/settings\/skills\//)]);

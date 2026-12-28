@@ -95,6 +95,6 @@ export function UsualConnectionRow({ lent }: { lent: Lent }) {
   const { t } = useTranslation();
   const usual = useUsualConnection(lent);
   return usual.may ? (
-    <GroupedRow label={t("chat.noInternet.useUsual")} accent disabled={usual.pending} onPress={usual.press} />
+    <GroupedRow label={t("chat.noInternet.useUsual")} disabled={usual.pending} onPress={usual.press} />
   ) : null;
 }
