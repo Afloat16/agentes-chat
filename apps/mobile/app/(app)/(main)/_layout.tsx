@@ -88,6 +88,7 @@ const screenLayout = ({ route, children }: { route: { name: string }; children: 
 export default function AppScreens() {
   const defaults = useScreenOptions();
   const tabsShown = useRef(false);
+  const opaque = useRef(new Set<string>());
   const screenOptions = useMemo(() => {
     if (Platform.OS !== "android") return defaults;
     return ({
@@ -98,11 +99,12 @@ export default function AppScreens() {
       navigation: { getState(): { routes: readonly NativeStackRoute[] } | undefined };
     }): NativeStackNavigationOptions => {
       const options = defaults({ route });
-      if (route.name === "(tabs)" || options.animation === "none") return options;
-      return {
-        ...options,
-        unstable_nativeProps: androidStackProps(tabsShown.current, navigation.getState()?.routes, route),
-      };
+      if (route.name === "(tabs)") return options;
+      // A screen that comes in place is opaque, and `androidStackProps` is told of it so it stays so.
+      const moves = options.animation !== "none";
+      const routes = navigation.getState()?.routes;
+      const native = androidStackProps(moves && tabsShown.current, routes, route, opaque.current);
+      return moves ? { ...options, unstable_nativeProps: native } : options;
     };
   }, [defaults]);
   return (
