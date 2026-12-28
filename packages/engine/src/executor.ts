@@ -405,7 +405,7 @@ import {
   publishAccountsChanged,
   touchMachineAccount,
 } from "./machine-accounts";
-import { computerBackSoon, type MachineCaller } from "./machine-hub";
+import { computerBackSoon, type MachineCaller, stopHeldTurn } from "./machine-hub";
 import { TASK_OFFLINE_GRACE_MS } from "./machine-tasks";
 import { wakeForRuns } from "./machine-wake";
 import { getMachine, platformRecovering, reconnectEnds, reconnectedWithin } from "./machines";
@@ -2622,6 +2622,10 @@ async function executeRunInner(
     // run back here as a turn cut, told what it did.
     if (transcript?.reattach) {
       if (deps.pubsub) await cancelTurnThere({ db, pubsub: deps.pubsub }, run.orgId, run.id).catch(() => {});
+      // Nobody asked for it since: told once, as the run may be resumed there by the time a computer away is back.
+      const hub = deps.machines;
+      if (hub?.call)
+        void stopHeldTurn(hub as Pick<MachineCaller, "call" | "status">, transcript.reattach.machineId, run.id, 0);
       return turnGone();
     }
     const wait: NonNullable<Transcript["waitingForBrain"]> = {

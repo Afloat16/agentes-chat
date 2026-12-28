@@ -403,6 +403,11 @@ export async function callWhenBack<T>(
  */
 export const HELD_TURN_WAIT_MS = 90_000;
 /**
+ * The longest a runner holds a turn after a drop (its `HELD_STOP_MS`): how long a turn nobody wants any more is told to
+ * stop, once its computer is back.
+ */
+export const HELD_TURN_LONGEST_MS = 5 * 60_000;
+/**
  * Drops one turn, or one command, rides through: a computer that keeps dropping is left to the caller's own wait. Our
  * own server's stops and hand-overs (`serverStop`) aren't its drops.
  */
@@ -497,6 +502,16 @@ export async function stopHeld(
     if (Date.now() >= until) return;
   }
 }
+
+/** `stopHeld` for a run's turn. Asked twice, the second finds nothing there. */
+export const stopHeldTurn = (
+  hub: Pick<MachineCaller, "call" | "status">,
+  machineId: string,
+  runId: string,
+  waitMs = HELD_TURN_LONGEST_MS,
+) =>
+  // The runner reads its run alone to end it.
+  stopHeld(hub, machineId, { op: "brain.turn", runId } as Extract<MachineRequest, { op: "brain.turn" }>, waitMs);
 
 /**
  * How long a person's request waits for a computer in standby to wake: well under the server's 120 s idle timeout
@@ -768,6 +783,9 @@ export function isNewWork(request: MachineRequest) {
     // A command taken over already runs there.
     case "exec":
       return request.reattach === undefined;
+    // So does a turn told to end. One taken over goes on working, which a hold on its workspace or agent is to end.
+    case "brain.turn":
+      return request.reattach !== "stop";
     case "secret":
       return request.action !== "discard" && request.action !== "remove" && request.action !== "activate";
     // Watching a desktop isn't (the runner starts one that isn't running, and it stays on); taking control of it
@@ -2404,7 +2422,9 @@ export function createMachineHub(deps: MachineHubDeps) {
       }
       const id = crypto.randomUUID();
       const timeoutMs = options.timeoutMs ?? requestTimeoutMs(request);
-      const turn = request.op === "brain.turn" ? (request as Extract<MachineRequest, { op: "brain.turn" }>) : null;
+      // A turn's stop is no turn: nobody hears events of it, and it carries its run alone (`stopHeldTurn`).
+      const asked = request.op === "brain.turn" ? (request as Extract<MachineRequest, { op: "brain.turn" }>) : null;
+      const turn = asked?.reattach === "stop" ? null : asked;
       const brain = turn
         ? { runId: turn.runId, token: turn.mcp.token, kind: turn.kind, asker: other?.from }
         : undefined;

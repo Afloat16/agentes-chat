@@ -257,8 +257,8 @@ export interface BrainReclaimed {
 export type WorkerLinkFrame =
   /** To the worker. */
   | ({ type: "worker.state" } & WorkerState)
-  /** To the worker: its session ends (the server's did); it dials again and says hello. */
-  | { type: "worker.close" }
+  /** To the worker: its session ends (the server's did, `serverLeft`: by its own doing); it dials again and says hello. */
+  | { type: "worker.close"; serverLeft?: true }
   /** To the worker: a person takes control of its agent's desktop, which root sees and the worker's input doesn't. */
   | { type: "desktop.taken" }
   /** To the worker: how its upload went (the server's status and body), or why it didn't go. */
@@ -947,12 +947,12 @@ export class Supervisor {
   }
 
   /** The server's socket is gone: the workers' sessions end too. */
-  detach() {
+  detach(serverLeft = false) {
     this.online = false;
     this.handoffs.clear();
     for (const w of this.workers.values()) {
       if (!w.ready) continue;
-      this.send(w, { type: "worker.close" });
+      this.send(w, { type: "worker.close", ...(serverLeft ? { serverLeft: true } : {}) });
       w.ready = false;
       this.endSession(w, "The computer lost its connection to agentes.chat");
     }

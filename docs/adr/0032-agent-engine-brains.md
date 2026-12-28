@@ -493,3 +493,15 @@ and names it in `image_preview`. The engine checks the preview's digest. Only or
 limit use streaming. The agent is responsible for making the preview from the original and comparing the
 result with the brief, references and previous rejections. The engine cannot verify that correspondence
 or judge the quality of the comparison.
+
+## Addendum (2026-12-28): a turn outlives a planned stop of every server
+
+The two minutes a runner holds a turn after a drop are for a blip or a deploy, where another server is there at once. When every server is away at the same time (the machine they run on restarts), the links close one after another before it and the computers dial back over the minute after it, so an outage of about a minute is over two for many of them, and their turns were cut and sent again.
+
+- **Held five minutes where the server closed the link itself** (`HELD_STOP_MS`): 1001 as it stops, 1012 as it hands its computers over. In system mode the agent's own worker hears why its session ended (`worker.close` with `serverLeft`). Any other drop keeps `HELD_TURN_MS`: there the server is up and goes on without the turn after 90 s (`HELD_TURN_WAIT_MS`), so a longer hold would only keep alive what nobody takes back.
+- **At most two minutes past the next welcome.** A server that is there again asks for what it still wants; what it doesn't (a run stopped meanwhile) must not work on.
+- **Past the first two minutes only `reattach` takes it over.** The server that comes back asks so for each turn that was handed back. An ask without it comes from a server that took the turn for ended, as it was after two minutes: the held turn ends, and the ask starts its own once the CLI has closed. Within the two minutes such an ask takes the turn over, as after any drop: the engine counts on that for a computer that came back after `HELD_TURN_WAIT_MS`.
+- **A stop reaches it for as long** (`HELD_TURN_LONGEST_MS`). `stopHeld` told an absent computer only while its turn's own wait lasted, and nobody told it where no worker waited any more: a run parked for its computer, or handed back and not claimed yet. The turn then ended with its two minutes. Now a cancel names the computer that may still hold the turn (`heldOn` on `RUN_CANCEL_TOPIC`), and the workers tell it once it is back. A paused computer takes it: what is told to end already runs there. After an admin's pause of all agents it is told only as before, since the run comes back under the same id and its next turn there could be the one that ends.
+- **Its worker's death is no drop.** A held turn whose worker process died has nothing to hand over: the next server hears `not_found` and resumes the run as one cut, told of its open calls, instead of counting another drop of the computer's.
+- **Commands sent with `hold` keep `HELD_TURN_MS`.** A server that gave one up tries to stop it for 90 s more (`stopHeld`), so one held longer could run on beside the agent's second try.
+- **Not longer:** past six minutes our tools' calls give up (`TOOL_CALL_TIMEOUT_MS`), and the agent reads that its tools are gone.

@@ -226,11 +226,11 @@ export class WorkerLink {
     };
   };
 
-  private end(handlers: SocketHandlers | null) {
+  private end(handlers: SocketHandlers | null, code = 1000) {
     if (!handlers || this.session !== handlers) return;
     this.session = null;
     this.unanswered("The computer lost its connection to agentes.chat");
-    queueMicrotask(() => handlers.onClose(1000, ""));
+    queueMicrotask(() => handlers.onClose(code, ""));
   }
 
   private write(data: string) {
@@ -246,7 +246,8 @@ export class WorkerLink {
     }
     switch (f?.type) {
       case "worker.close":
-        this.end(this.session);
+        // As a hand-over, never as a stop (1001): the worker dials root, which is here, and has nothing to wait for.
+        this.end(this.session, f.serverLeft === true ? 1012 : 1000);
         return;
       case "worker.state": {
         const state = parseWorkerState(f);

@@ -1730,6 +1730,34 @@ test("a worker's browser frames go to its agent's live view when it takes them, 
   await run;
 });
 
+test("the server closed the link itself: every worker hears so, and its session ends as a hand-over, which holds its turns longer", async () => {
+  const t = setup();
+  t.sup.boot();
+  t.sup.attach();
+  const run = handleRequest(t.ctx, exec(ANA, "true"), scope().scope);
+  await waitFor(() => t.workers.length === 1);
+  const ana = t.last(ANA.id);
+  ana.hello();
+  ana.send({ type: "result", id: (await requestOn(ana)).id, ok: true, data: execDone });
+  await run;
+  t.sup.detach();
+  ana.hello();
+  t.sup.attach();
+  t.sup.detach(true);
+  expect(ana.of("worker.close")).toEqual([{ type: "worker.close" }, { type: "worker.close", serverLeft: true }]);
+
+  const fromRoot = new PassThrough();
+  const link = new WorkerLink(fromRoot, new PassThrough());
+  const codes: number[] = [];
+  for (const frame of ana.of("worker.close")) {
+    link.dial("", { onOpen: () => {}, onMessage: () => {}, onClose: (code) => codes.push(code) });
+    fromRoot.write(`${JSON.stringify(frame)}\n`);
+    const heard = codes.length;
+    await waitFor(() => codes.length > heard);
+  }
+  expect(codes).toEqual([1000, 1012]);
+});
+
 test("a worker hears root's word on its live view's room; nothing else does", async () => {
   const fromRoot = new PassThrough();
   const link = new WorkerLink(fromRoot, new PassThrough());

@@ -39,6 +39,7 @@ import {
   invokeToolForRun,
   issueRunToolToken,
   listApprovals,
+  listenForRunCancels,
   listMachineOutages,
   MAX_COMPUTER_DROPS,
   MAX_EARLY_COMPUTER_DROPS,
@@ -1238,6 +1239,38 @@ test("stopped by a person between the two workers, the turn left on the computer
   await cancelRun({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, run.id);
   await until(() => told.length > 0);
   expect(told).toEqual([{ type: "machine.rpc.cancel", rpcId: rpc?.id }]);
+});
+
+test("before: stopped with nobody asking for the turn left on its computer, it worked on there; now that computer is told", async () => {
+  for (const parked of [false, true]) {
+    f = await setup();
+    const told: string[][] = [];
+    const off = listenForRunCancels(f.pubsub, (...stop) => told.push(stop));
+    let machineId: string;
+    if (parked) {
+      // Its worker gave up waiting: the run is parked, the turn still held there.
+      machineId = await computerAgent(f);
+      let online = true;
+      const { brain } = scriptedComputerBrain(async function* () {
+        online = false;
+        yield offline;
+      });
+      const handlers = createJobHandlers({
+        ...f.jobDeps,
+        brains: { claude_code: () => brain },
+        machines: { status: async (id) => statusOf(id, { online }) },
+      });
+      await post(f, "@dev oi");
+      await drainOutbox(f.db, handlers);
+    } else ({ machineId } = await leftByAStoppingServer(f, []));
+    const [run] = await f.db.select().from(schema.agentRuns);
+    expect(run?.status).toBe(parked ? "waiting_input" : "running");
+    await cancelRun({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, run?.id ?? "");
+    await until(() => told.length > 0);
+    expect(told).toEqual([[machineId, run?.id ?? ""]]);
+    off();
+    if (!parked) await f.close();
+  }
 });
 
 test("a computer just gone keeps its turn from the sweep while it may still hold it; one long gone doesn't", async () => {

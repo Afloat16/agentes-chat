@@ -85,6 +85,7 @@ import {
   shownMaintenance,
   shownMoving,
   shownReconnecting,
+  stopHeldTurn,
   TASK_OFFLINE_GRACE_MS,
   type ToolContext,
   TurnLeftError,
@@ -3814,6 +3815,29 @@ describe("a command whose computer dropped mid-way (HELD_EXEC_PROTOCOL)", () => 
     expect(error).toMatchObject({ message: DROPPED, serverStop: true });
     // Nobody is left to take it over: it ends with the link.
     expect(last.sent).toContainEqual({ type: "cancel", id: c.asks.at(-1)?.id as string });
+  }, 20_000);
+
+  test("a turn nobody wants any more: its stop reaches the computer once it is back, paused too, from the process with the link and from another", async () => {
+    const c = await computer();
+    const worker = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "worker", rpcPollMs: 10 });
+    hubs.push(worker);
+    for (const hub of [c.hub, worker]) {
+      const runId = crypto.randomUUID();
+      const told = stopHeldTurn(hub, c.id, runId, 10_000);
+      const runner = await c.link(c.hub, HELD_EXEC_PROTOCOL, { paused: { paused: true, until: null } });
+      const stops = () => runner.sent.filter((s) => s.type === "request" && s.op === "brain.turn");
+      await until(() => stops().length === 1, "the stop");
+      expect(stops()[0]).toMatchObject({ runId, reattach: "stop" });
+      await runner.frame({
+        type: "result",
+        id: stops()[0]?.id,
+        ok: false,
+        error: { code: "internal", message: "Canceled" },
+      });
+      await told;
+      expect(stops()).toHaveLength(1);
+      await runner.disconnect();
+    }
   }, 20_000);
 
   test("canceled while the link is down: canceled at once, and the computer, back by itself, is told to stop it", async () => {
