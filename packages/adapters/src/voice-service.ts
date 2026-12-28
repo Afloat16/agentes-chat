@@ -226,6 +226,10 @@ export interface VoiceService {
   config(): Promise<VoiceServiceConfig>;
   /** Opens the call's room; calling it again for the same call is a no-op. */
   createCall(input: { callId: string; orgId: string; kind: "dm" | "channel"; title: string }): Promise<void>;
+  /**
+   * A join to the call's room, which may still be on its way (`createCall` not answered yet). The service opens it, or
+   * answers 404: core then asks for the room again and once more for the join, so that 404 must not end the call.
+   */
   token(
     orgId: string,
     callId: string,
