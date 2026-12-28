@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ApiError, type Issue } from "@agenteschat/client";
+import { type ApiClient, ApiError, type Issue } from "@agenteschat/client";
 import { LODI_ID, withRightHand } from "../../../web/test/fake-api";
 import { asked, controls, meWithRole, phone, press, pull, seedState, show, type, words } from "../render";
 
@@ -15,10 +15,11 @@ const TASKS: Record<number, Partial<Issue> & { title: string }> = {
 };
 
 /** The workspace's tasks: one in review, two being done, one of mine to do, one done today. */
-async function open(state = seedState()) {
+async function open(state = seedState(), more: (api: ApiClient) => void = () => {}) {
   await show(<IssuesScreen />, {
     state,
     server: (api) => {
+      more(api);
       const { list } = api.issues;
       api.issues.list = async (...args) =>
         (await list(...args))
@@ -84,6 +85,25 @@ test("the page's glass asks the right hand for something, in their conversation"
   expect(sent).toMatchObject({ body: "Photos of the new shelves by Friday" });
   expect(asked(state, "dms.open").at(-1)?.at(-1)).toMatchObject({ agentId: LODI_ID });
   expect(words()).toContain("Sent to Lodi");
+  expect(phone.opened).toEqual([]);
+});
+
+test("a new task is written where the page asks: of the project in sight, and what was asked there waits", async () => {
+  const project = { id: "p-1", name: "Spring", color: "graphite", archived: false, open: 1 } as const;
+  await open(withRightHand(seedState()), (api) => {
+    api.issues.projects = async () => ({ projects: [project], unfiled: 0 });
+  });
+  await press("More options");
+  await press(/^Project/);
+  await press(/^Spring/);
+  await press("Ask the team for something");
+  await type("Ask the team for something", "Photos of the new shelves");
+  await press("New task");
+  expect(controls()).toContain("Spring, Project");
+  await press("Close");
+  // The page's own glass, at rest: what was typed there is on it, and its search beside.
+  expect(words()).toContain("Photos of the new shelves");
+  expect(controls()).toContain("Search tasks");
   expect(phone.opened).toEqual([]);
 });
 

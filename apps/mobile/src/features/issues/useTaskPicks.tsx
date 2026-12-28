@@ -54,12 +54,19 @@ export function useTaskPicks() {
   const dot = (color?: string): PickOption["leading"] => ({ kind: "logo", logo: <ProjectDot color={color} /> });
   const none: PickOption = { key: NO_PROJECT, label: t("issues.projects.none"), leading: dot() };
 
-  /** The projects in use and the task's own even archived, or none. Told only when it is another one. */
-  const pickProject = async (value: IssueProjectRef | null, apply: (projectId: string | null) => void) => {
+  /**
+   * The projects in use and the task's own even archived, or none. Told only when it is another one. `ask`: as
+   * `useRoutineSentence` has it.
+   */
+  const pickProject = async (
+    value: IssueProjectRef | null,
+    apply: (projectId: string | null) => void,
+    ask: typeof pickOne = pickOne,
+  ) => {
     const list = await known();
     if (!list) return;
     const now = value?.id ?? NO_PROJECT;
-    const key = await pickOne({
+    const key = await ask({
       title: t("issues.projects.label"),
       value: now,
       options: [

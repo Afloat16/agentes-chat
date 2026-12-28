@@ -89,17 +89,17 @@ const zoneLabel = (zone: string, locale: string) =>
 /**
  * A routine being made, or changed whole: the sentence its page reads as (ADR 0339), over what isn't saved yet, then what
  * its "when" needs more than a pick for, what its agent has to do, and what is seldom touched. The bar's word saves, only
- * what changed, and a back swipe asks first. `forAgent`: a new one begun on that agent's page is that agent's until the
- * person picks another. `when`: the "when" that was asked for on the routine's page, which is set here.
+ * what changed, and a back swipe asks first. `when`: the "when" that was asked for where it comes from, which is set
+ * here. `begun`: what a new one has already, from the line it was begun in.
  */
 export function RoutineForm({
   editId,
-  forAgent = null,
   when = null,
+  begun = null,
 }: {
   editId: string | null;
-  forAgent?: string | null;
   when?: WhenWay | null;
+  begun?: RoutineDraft | null;
 }) {
   const { t } = useTranslation();
   const routines = useRoutines(useOrgId());
@@ -113,17 +113,17 @@ export function RoutineForm({
         gone={t("mobile.notFound.subtitle")}
       />
     );
-  return <Form key={routine?.id ?? "new"} routine={routine} forAgent={forAgent} asked={when} />;
+  return <Form key={routine?.id ?? "new"} routine={routine} asked={when} begun={begun} />;
 }
 
 function Form({
   routine,
-  forAgent,
   asked,
+  begun,
 }: {
   routine: Routine | undefined;
-  forAgent: string | null;
   asked: WhenWay | null;
+  begun: RoutineDraft | null;
 }) {
   const { t, i18n } = useTranslation();
   const orgId = useOrgId();
@@ -136,7 +136,7 @@ function Form({
   const myZone = useMyZone();
   const startZone = zoneOf(routine) || myZone;
   const [draft, setDraft] = useState<RoutineDraft>(() => ({
-    ...draftOf(routine, startZone),
+    ...(begun ?? draftOf(routine, startZone)),
     ...(asked && asked !== "write" ? { kind: asked } : {}),
   }));
   // Its "when" in the person's own words, which the server reads into a rule, and whether they typed them just now.
@@ -151,7 +151,7 @@ function Form({
   const preview = useRoutineSchedule(t, orgId, draft.rule, written, schedule && !bare);
   const d = { ...draft, rule: preview.rule };
   // Anything the person changed (the defaults filled in as lists load are not theirs): a back swipe asks first.
-  const [touched, setTouched] = useState(false);
+  const [touched, setTouched] = useState(Boolean(begun?.prompt));
   const leave = useUnsavedGuard(touched);
   const edit = useCallback((next: (x: RoutineDraft) => RoutineDraft, filled = false) => {
     if (!filled) setTouched(true);
@@ -215,9 +215,9 @@ function Form({
   }, [zone, setZone]);
   useEffect(() => () => setRoutineZone(null), []);
 
-  // The agent it was begun for, or the first one this person makes routines for, and the first channel, until they pick.
+  // The first agent this person makes routines for, and the first channel, until they pick.
   const agents = useMemo(() => dir.agents.filter(createsRoutinesFor), [dir.agents]);
-  const firstAgent = (agents.find((a) => a.id === forAgent) ?? agents[0])?.id;
+  const firstAgent = agents[0]?.id;
   // A workspace with no channel (one's own, often) hears it by DM.
   const firstChannel = channels.data && (channels.data[0]?.id ?? TARGET_DM);
   useEffect(() => {

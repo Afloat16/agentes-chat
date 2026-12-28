@@ -21,6 +21,7 @@ import {
   show as draw,
   ENG_ID,
   type FakeState,
+  field,
   meWithRole,
   ORG_ID,
   phone,
@@ -28,6 +29,7 @@ import {
   seedState,
   settle,
   tell,
+  toPress,
   type,
   words,
 } from "../render";
@@ -45,7 +47,7 @@ const show: typeof draw = async (ui, options = {}) => {
 
 const { CalendarPlace } = await import("../../src/features/calendar/CalendarPlace");
 const { EventTray } = await import("../../src/features/calendar/EventTray");
-const { EventForm, NewEventRoute } = await import("../../src/features/calendar/EventForm");
+const { EventForm } = await import("../../src/features/calendar/EventForm");
 const { OfferCard } = await import("../../src/features/ai/OfferCard");
 
 const MEET = "https://meet.google.com/abc-defg-hij";
@@ -231,7 +233,7 @@ test("its two halves each keep what they show, and a link to a day opens the cal
   expect(controls()).toContain("New routine");
   await press("Schedule");
   await press("New event");
-  expect(phone.opened).toEqual(["/calendar/new?day=2026-11-20"]);
+  expect(controls()).toContain("Nov 20, Start date");
 });
 
 test("words for the right hand say the day in sight, unless it is today or it was taken off", async () => {
@@ -252,10 +254,17 @@ test("words for the right hand say the day in sight, unless it is today or it wa
   expect(await sent("2026-11-18", "Coffee at four")).toEqual(["Coffee at four"]);
 });
 
-test("an hour that was held starts the event it makes", async () => {
-  await show(<NewEventRoute />, { params: { day: "2026-11-20", at: "14:30" } });
-  expect(words()).toContain("Fri, Nov 202:30 PM");
-  expect(words()).toContain("Fri, Nov 203:00 PM");
+test("a finger that stays on an empty hour begins the event of that hour", async () => {
+  const start = new Date(2026, 10, 20, 9).toISOString();
+  const end = new Date(2026, 10, 20, 10).toISOString();
+  await agenda({ params: { day: "2026-11-20" }, server: calendarIs([event({ start, end })]) });
+  const there = toPress(/^Launch review/);
+  const hours = [...document.querySelectorAll("[aria-hidden=true]")].find((el) =>
+    el.nextElementSibling?.contains(there),
+  );
+  // The stand-in's finger is at the top of what it touches: midnight.
+  await press(hours as HTMLElement, { hold: 600 });
+  expect(controls()).toEqual(expect.arrayContaining(["Nov 20, Start date", "12:00 AM, Start"]));
 });
 
 test("an agent's proposal in the chat says where it is held: the service, or the channel of its call", async () => {
@@ -868,4 +877,17 @@ test("while the picked ones change, nothing more is picked", async () => {
   await press(/^Digest/);
   await press("Pause");
   expect(controls()).toContain("Select all (off)");
+});
+
+test("picking routines takes the glass from the one being written, whose words wait", async () => {
+  await show(<CalendarPlace first="routines" />, { server: routinesAre({ name: "Digest" }) });
+  await press("New routine");
+  await type("What should be done, and when?", "Sum up the sales every Friday");
+  await press(/^More options$/);
+  await press("Select");
+  await press(/^Digest/);
+  expect(words()).toContain("1 routine");
+  await press("Stop selecting");
+  await press("New routine");
+  expect(field("What should be done, and when?").value).toBe("Sum up the sales every Friday");
 });

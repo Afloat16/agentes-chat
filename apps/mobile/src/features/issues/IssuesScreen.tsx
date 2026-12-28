@@ -19,10 +19,10 @@ import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controlle
 import { readCached, writeCached } from "@/lib/storage";
 import { useOrg } from "@/providers/org";
 import { DOCK, Dock, IconButton, PageChip, Refreshing, type RowMenuItem, SectionHeader, SkeletonList } from "@/ui";
-import { router } from "@/ui/navigation";
 import { RoomyPage } from "@/ui/RoomyPage";
 import { LIST_FIRST } from "../chats/logic";
 import { mayCreate } from "../new/logic";
+import { useWriting } from "../new/useWriting";
 import { useAskGlass } from "../shared/AskGlass";
 import { FirstUse, LoadFailed, NoMatch, NoneHere, NoResults } from "../shared/FirstUse";
 import { useDirectory, useGrowingList, useMeId, useOrgId, usePullRefresh } from "../shared/hooks";
@@ -52,7 +52,7 @@ const VIEW = "tasks-view";
  * Tasks, from the menu (ADR 0339): one page with the words over it that say which ones it shows (everyone's, mine, the
  * ones nobody touched for a month while there are any, the ones done), then the tasks by state, each as a conversation
  * is in Conversas: who has it, how it stands in a sentence, when it is for. Its glass asks the right hand for something
- * without leaving the page, and holds the search, which looks in every task.
+ * without leaving the page, holds the search, which looks in every task, and is where a new one is written.
  *
  * The menu at the words' end turns the list into the board, whose stages take the words' place and are swiped one at a
  * time, and picks a project: the page then shows that project's tasks alone (or those with none), which the server
@@ -124,11 +124,6 @@ function Tasks() {
   const of = `${view}|${filter}|${shown}|${query}`;
   const { rows, more } = useGrowingList(of, LIST_FIRST);
 
-  const mayNew = mayCreate(org, "task");
-  const openNew = () =>
-    project && !project.archived
-      ? router.push({ pathname: "/issues/new", params: { project: project.id } })
-      : router.push("/issues/new");
   const { pickFilter } = useTaskPicks();
   const pickProject = () => void pickFilter(shown, setPicked);
   const see = (next: TaskView) => {
@@ -147,14 +142,23 @@ function Tasks() {
     keep: `ask:tasks:${orgId}`,
     send: (words) => say(hand?.id ?? "", words),
   });
+  const mayNew = mayCreate(org, "task");
+  const writing = useWriting({
+    onWrite: () => {
+      search.close();
+      ask?.close();
+    },
+  });
+  const openNew = () => writing.write("task", project && !project.archived ? { projectId: project.id } : {});
   const finds = empty || failed ? null : search.shape;
   const glass =
-    search.on || !ask
+    writing.shape ??
+    (search.on || !ask
       ? finds
       : (ask.shape ??
         ask.rest(
           finds ? <IconButton soft icon="search" label={t("mobile.issues.search")} onPress={search.open} /> : null,
-        ));
+        )));
 
   // The word picked stays while another project's count is read.
   const words: readonly Shown[] = idle.data || filter === "idle" ? ["team", "mine", "idle", "done"] : FILTERS;
@@ -201,7 +205,8 @@ function Tasks() {
       pull={pull}
       scroll={page}
       {...(held > rows ? { grows: { of: `${of}|${rows}`, more } } : {})}
-      {...(glass ? { dock: <Dock shape={glass} />, dockHeight: DOCK.height } : {})}
+      dock={<Dock shape={glass} />}
+      dockHeight={glass ? DOCK.height : 0}
     >
       {all.isLoading ? (
         // Loading: the rows' own shape, never a spinner.

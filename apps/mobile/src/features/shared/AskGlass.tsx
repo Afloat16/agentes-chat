@@ -285,11 +285,14 @@ export function GlassSaid({
   words,
   sub = null,
   onOpen,
+  onTall,
 }: {
   how: AskEnd;
   words: string;
   sub?: string | null;
   onOpen?: () => void;
+  /** How tall its words are, for a glass that follows them. */
+  onTall?: (height: number) => void;
 }) {
   const { t } = useTranslation();
   const { colors } = useTheme();
@@ -301,7 +304,7 @@ export function GlassSaid({
       <View style={[styles.done, { backgroundColor: fill }]}>
         <Icon name={MARKS[how]} size={14} color={how === "waits" ? colors.ink2 : colors.bg} weight="semibold" />
       </View>
-      <View style={styles.fill}>
+      <View style={styles.fill} onLayout={onTall && ((e) => onTall(Math.round(e.nativeEvent.layout.height)))}>
         <Text variant="cardTitle" numberOfLines={2} maxFontSizeMultiplier={CHROME_MAX_SCALE} style={styles.strong}>
           {words}
         </Text>
@@ -329,6 +332,8 @@ export interface AskGlass {
   rest: (end?: ReactNode) => DockShape;
   /** The place to write, with `words` in it unless some were left there. */
   write: (words?: string) => void;
+  /** Out of the place to write, the words kept for the next time: the page's glass is for something else for a moment. */
+  close: () => void;
 }
 
 /** What the glass holds over the page's own: the place to write, then what became of the words. */
@@ -508,7 +513,7 @@ export function useAskGlass({
     }),
     [agentId, mine, hint, short, t, colors, write],
   );
-  return writes && (agent || alone) ? { shape, rest, write } : null;
+  return writes && (agent || alone) ? { shape, rest, write, close } : null;
 }
 
 /** What a soft button in the glass reaches past itself, up and down. */

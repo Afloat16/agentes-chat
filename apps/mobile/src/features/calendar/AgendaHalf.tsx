@@ -9,13 +9,11 @@ import {
 } from "@agenteschat/client/lib/calendar";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { toYmd } from "@agenteschat/client/lib/format";
-import { can } from "@agenteschat/client/lib/permissions";
 import { useIsFocused } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useOrg } from "@/providers/org";
 import { CHROME_MAX_SCALE, haptics, Pressable, useToast } from "@/ui";
 import { DOCK, dockRoom } from "@/ui/dock-shape";
 import { router } from "@/ui/navigation";
@@ -40,7 +38,6 @@ import { listedParams, useCallPlaces, useJoin, useWhoIsIn } from "./hooks";
 import { hoursShape } from "./hours-shape";
 import {
   calendarSpan,
-  clockOf,
   comesNext,
   type DayBlock,
   dayAt,
@@ -66,16 +63,18 @@ export const AgendaHalf = memo(function AgendaHalf({
   aside,
   day,
   onDay: setDay,
+  onNew,
 }: {
   aside: boolean;
   day: Date;
   onDay: (day: Date) => void;
+  /** An event at an hour of a day; null for who makes none. */
+  onNew: ((day: Date, minutes: number) => void) | null;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
   const toast = useToast();
   const orgId = useOrgId();
-  const { org } = useOrg();
   const dir = useDirectory();
   const meId = useMeId();
   // What is on now and what is over follow this clock, a tick a minute; the day changes with it at midnight.
@@ -222,13 +221,6 @@ export const AgendaHalf = memo(function AgendaHalf({
     setAsked((n) => n + 1);
   }, [onDay, today]);
   const onOpen = useCallback((open: boolean) => setUnfolded(open ? dayMonth : null), [dayMonth]);
-  const onNew = useMemo(
-    () =>
-      can(org, "post")
-        ? (d: Date, minutes: number) => router.push(`/calendar/new?day=${toYmd(d)}&at=${clockOf(minutes)}` as never)
-        : null,
-    [org],
-  );
   // At midnight today's own page goes on to the new day, when it is the one in sight.
   const last = useRef(today);
   useEffect(() => {

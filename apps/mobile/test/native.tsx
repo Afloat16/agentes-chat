@@ -1372,8 +1372,14 @@ const MENU_PARTS = {
   Text: inside,
   TrailingContent: nothing,
 };
-/** A window of its own over the app, from where it stands. */
-function ComposeMenu({ expanded, onDismissRequest, children }: Props) {
+/** A window of its own over the app, from where it stands. One that takes the focus takes the keyboard down. */
+function ComposeMenu({ expanded, onDismissRequest, properties, children }: Props) {
+  const takesFocus = properties?.focusable !== false;
+  useEffect(() => {
+    if (!expanded || !takesFocus || !now.keyboard) return;
+    hideKeyboard();
+    tell("keyboardDidHide");
+  }, [expanded, takesFocus]);
   useEffect(() => {
     if (!expanded) return;
     systemMenu.set({ rows: children, leave: onDismissRequest });

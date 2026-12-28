@@ -325,6 +325,17 @@
     "inviteHint": "Per E-Mail oder Link",
     "agent": {
       "question": "Was soll er machen?"
+    },
+    "kind": "Was erstellt wird",
+    "write": {
+      "task": "Was soll erledigt werden?",
+      "event": "Was steht an?",
+      "routine": "Was soll passieren, und wann?"
+    },
+    "made": {
+      "task": "Aufgabe erstellt",
+      "event": "Termin erstellt",
+      "routine": "Routine erstellt"
     }
   },
   "along": {

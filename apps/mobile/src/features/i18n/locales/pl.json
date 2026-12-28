@@ -343,6 +343,17 @@
     "inviteHint": "Przez e-mail lub link",
     "agent": {
       "question": "Czym będzie się zajmować?"
+    },
+    "kind": "Co utworzyć",
+    "write": {
+      "task": "Co trzeba zrobić?",
+      "event": "Co się wydarzy?",
+      "routine": "Co trzeba zrobić i kiedy?"
+    },
+    "made": {
+      "task": "Utworzono zadanie",
+      "event": "Utworzono wydarzenie",
+      "routine": "Utworzono rutynę"
     }
   },
   "along": {

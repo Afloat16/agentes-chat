@@ -12,21 +12,22 @@ import { Keyboard, StyleSheet, View } from "react-native";
 import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
 import { useOrg } from "@/providers/org";
 import { Dock, type HeaderAction, IconButton, useTheme } from "@/ui";
-import { NavBarScrim, router } from "@/ui/navigation";
+import { NavBarScrim } from "@/ui/navigation";
 import { RoomyPage } from "@/ui/RoomyPage";
 import { useTransitionDone } from "@/ui/transition";
 import { mayCreate } from "../new/logic";
+import { useWriting } from "../new/useWriting";
 import { RoutinesHalf } from "../routines/RoutinesHalf";
 import { useRoutinePicks } from "../routines/useRoutinePicks";
 import { useAskGlass } from "../shared/AskGlass";
 import { BarTabs } from "../shared/BarTabs";
 import { useDirectory, useOrgId } from "../shared/hooks";
-import { FocusLive, PushedHeader } from "../shared/parts";
+import { FocusLive, PushedHeader, useLatest } from "../shared/parts";
 import { useSearchDock } from "../shared/SearchDock";
 import { SheetHostProvider } from "../shared/SheetHost";
 import { useSayToAgent } from "../shared/useSayToAgent";
 import { AgendaHalf } from "./AgendaHalf";
-import { dayOfYmd } from "./logic";
+import { clockOf, dayOfYmd } from "./logic";
 
 type CalendarHalf = "agenda" | "routines";
 const NONE: Routine[] = [];
@@ -38,7 +39,7 @@ const OTHER_HALF_MS = 1000;
  * The calendar's place, from the menu (ADR 0339): what people have at its hour and what the agents do by themselves, two
  * halves of one page chosen in its bar (ADR 0053: a routine doesn't stand among a day's hours). Both keep all they show
  * while the other is up. One glass at their foot asks the right hand: for a time on the day in sight, or for a routine,
- * and holds the routines' search once there are enough of them.
+ * holds the routines' search once there are enough of them, and is where an event or a routine is written.
  */
 export function CalendarPlace({ first }: { first: CalendarHalf }) {
   return (
@@ -112,9 +113,17 @@ function Place({ first }: { first: CalendarHalf }) {
     keep: `ask:routines:${orgId}`,
     send: (words) => say(hand?.id ?? "", words),
   });
+  const writing = useWriting({
+    onWrite: () => {
+      search.close();
+      askTime?.close();
+      askRoutine?.close();
+    },
+  });
   const finds = many || search.on ? search.shape : null;
   const glass =
-    half === "agenda"
+    writing.shape ??
+    (half === "agenda"
       ? askTime && (askTime.shape ?? askTime.rest())
       : (picks.shape ??
         (search.on || !askRoutine
@@ -122,19 +131,29 @@ function Place({ first }: { first: CalendarHalf }) {
           : (askRoutine.shape ??
             askRoutine.rest(
               finds ? <IconButton soft icon="search" label={t("routines.search")} onPress={search.open} /> : null,
-            ))));
+            )))));
 
+  const mayEvent = can(org, "post");
   const mayRoutine = mayCreate(org, "routine", { createsRoutines: dir.agents.some((a) => createsRoutinesFor(a)) });
-  const newRoutine = useCallback(() => router.push("/routines/new"), []);
+  // On the day in sight; today's goes unsaid, and an hour gone by is tomorrow's.
+  const newEvent = useLatest((on: Date, minutes?: number) =>
+    writing.write("event", {
+      ...(sameDay(on, new Date()) ? {} : { day: toYmd(on) }),
+      ...(minutes === undefined ? {} : { at: clockOf(minutes) }),
+    }),
+  );
+  const { write, quit } = writing;
+  const newRoutine = useCallback(() => write("routine"), [write]);
+  // What is being written keeps its words for later: the glass is for what is picked.
+  const { start } = picks;
+  const pickSome = useCallback(() => {
+    quit();
+    start();
+  }, [quit, start]);
   const add: HeaderAction | null =
     half === "agenda"
-      ? can(org, "post")
-        ? {
-            icon: "plus",
-            sf: "plus",
-            label: t("calendar.new"),
-            onPress: () => router.push(`/calendar/new?day=${toYmd(day)}` as never),
-          }
+      ? mayEvent
+        ? { icon: "plus", sf: "plus", label: t("calendar.new"), onPress: () => newEvent(day) }
         : null
       : picks.picked
         ? picks.all && {
@@ -165,7 +184,9 @@ function Place({ first }: { first: CalendarHalf }) {
         {...(add ? { actions: [add] } : {})}
       />
       <FocusLive>
-        {half === "agenda" || both ? <AgendaHalf aside={half !== "agenda"} day={day} onDay={setDay} /> : null}
+        {half === "agenda" || both ? (
+          <AgendaHalf aside={half !== "agenda"} day={day} onDay={setDay} onNew={mayEvent ? newEvent : null} />
+        ) : null}
         {half === "routines" || both ? (
           <RoutinesHalf
             aside={half !== "routines"}
@@ -181,11 +202,12 @@ function Place({ first }: { first: CalendarHalf }) {
             picking={picks.busy}
             onPick={picks.toggle}
             // What is looked for is in the glass, which picking takes.
-            onSelect={picks.may && !search.on ? picks.start : null}
+            onSelect={picks.may && !search.on ? pickSome : null}
           />
         ) : null}
       </FocusLive>
-      {glass ? <Dock shape={glass} /> : <NavBarScrim color={colors.bg} />}
+      {glass ? null : <NavBarScrim color={colors.bg} />}
+      <Dock shape={glass} />
     </View>
   );
 }

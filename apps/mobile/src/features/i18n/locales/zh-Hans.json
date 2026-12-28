@@ -316,6 +316,17 @@
     "inviteHint": "通过邮箱或链接",
     "agent": {
       "question": "它要做什么？"
+    },
+    "kind": "创建什么",
+    "write": {
+      "task": "需要做什么？",
+      "event": "有什么安排？",
+      "routine": "要做什么，什么时候做？"
+    },
+    "made": {
+      "task": "任务已创建",
+      "event": "日程已创建",
+      "routine": "例行工作已创建"
     }
   },
   "along": {

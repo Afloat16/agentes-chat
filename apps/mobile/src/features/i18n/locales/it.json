@@ -334,6 +334,17 @@
     "inviteHint": "Via email o link",
     "agent": {
       "question": "Cosa farà?"
+    },
+    "kind": "Cosa creare",
+    "write": {
+      "task": "Cosa bisogna fare?",
+      "event": "Cosa succederà?",
+      "routine": "Cosa bisogna fare, e quando?"
+    },
+    "made": {
+      "task": "Attività creata",
+      "event": "Evento creato",
+      "routine": "Routine creata"
     }
   },
   "along": {

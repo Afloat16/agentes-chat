@@ -325,6 +325,17 @@
     "inviteHint": "Via e-mail of link",
     "agent": {
       "question": "Wat gaat hij doen?"
+    },
+    "kind": "Wat je maakt",
+    "write": {
+      "task": "Wat moet er gebeuren?",
+      "event": "Wat staat er op de planning?",
+      "routine": "Wat moet er gebeuren, en wanneer?"
+    },
+    "made": {
+      "task": "Taak gemaakt",
+      "event": "Afspraak gemaakt",
+      "routine": "Routine gemaakt"
     }
   },
   "along": {

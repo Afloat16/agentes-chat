@@ -761,6 +761,27 @@
   "new.agent.question": {
     "value": "What will this agent do?"
   },
+  "new.kind": {
+    "value": "What to make"
+  },
+  "new.write.task": {
+    "value": "What needs to be done?"
+  },
+  "new.write.event": {
+    "value": "What's happening?"
+  },
+  "new.write.routine": {
+    "value": "What should be done, and when?"
+  },
+  "new.made.task": {
+    "value": "Task created"
+  },
+  "new.made.event": {
+    "value": "Event created"
+  },
+  "new.made.routine": {
+    "value": "Routine created"
+  },
   "along.agent": {
     "value": "An agent"
   },

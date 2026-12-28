@@ -471,6 +471,9 @@ export function eventsByKey(range: CalendarRange | undefined): Map<string, Calen
 /** A recurring event: a change or a delete asks which occurrences. */
 export const isSeries = (e: CalendarEvent | undefined) => Boolean(e?.rule && e.rule.freq !== "once");
 
+/** What an event just made is in the calendar: of one that repeats, its first day (`eventsByKey`). */
+export const madeKey = (e: CalendarEvent) => (isSeries(e) ? `${e.seriesId ?? e.id}@${e.start}` : e.id);
+
 /** What a change of one occurrence of a series says, given which ones it reaches. */
 export const seriesOf = (e: CalendarEvent, scope: SeriesScope) => ({
   scope,

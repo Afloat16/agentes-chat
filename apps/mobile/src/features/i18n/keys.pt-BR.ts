@@ -360,6 +360,17 @@ export const featureKeysPtBR = {
     agent: {
       question: "O que esse agente vai fazer?",
     },
+    kind: "O que criar",
+    write: {
+      task: "O que precisa ser feito?",
+      event: "O que vai acontecer?",
+      routine: "O que fazer, e quando?",
+    },
+    made: {
+      task: "Tarefa criada",
+      event: "Evento criado",
+      routine: "Rotina criada",
+    },
   },
   /** The line over the tab bar that goes with you while an agent does long work or waits on you. */
   along: {

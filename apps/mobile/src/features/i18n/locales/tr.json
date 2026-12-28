@@ -325,6 +325,17 @@
     "inviteHint": "E-posta veya bağlantıyla",
     "agent": {
       "question": "Bu ajan ne yapacak?"
+    },
+    "kind": "Ne oluşturulsun",
+    "write": {
+      "task": "Ne yapılması gerekiyor?",
+      "event": "Ne olacak?",
+      "routine": "Ne yapılsın ve ne zaman?"
+    },
+    "made": {
+      "task": "Görev oluşturuldu",
+      "event": "Etkinlik oluşturuldu",
+      "routine": "Rutin oluşturuldu"
     }
   },
   "along": {

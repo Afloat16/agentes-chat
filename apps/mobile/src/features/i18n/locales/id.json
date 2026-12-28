@@ -316,6 +316,17 @@
     "inviteHint": "Lewat email atau tautan",
     "agent": {
       "question": "Apa yang akan dikerjakannya?"
+    },
+    "kind": "Yang dibuat",
+    "write": {
+      "task": "Apa yang perlu dikerjakan?",
+      "event": "Acara apa?",
+      "routine": "Apa yang dikerjakan, dan kapan?"
+    },
+    "made": {
+      "task": "Tugas dibuat",
+      "event": "Acara dibuat",
+      "routine": "Rutinitas dibuat"
     }
   },
   "along": {

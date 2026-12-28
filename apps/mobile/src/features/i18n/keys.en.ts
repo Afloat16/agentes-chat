@@ -375,6 +375,19 @@ export const featureKeysEn = {
     agent: {
       question: "What will this agent do?",
     },
+    /** The glass where one line makes a task, an event or a routine: the choice of which, what its field asks, and what
+     * it says once it is made. */
+    kind: "What to make",
+    write: {
+      task: "What needs to be done?",
+      event: "What's happening?",
+      routine: "What should be done, and when?",
+    },
+    made: {
+      task: "Task created",
+      event: "Event created",
+      routine: "Routine created",
+    },
   },
   /** Recording a voice message in the composer (the shared `voice.*` strings hold the rest). */
   /** The line over the tab bar that goes with you while an agent does long work or waits on you. */
