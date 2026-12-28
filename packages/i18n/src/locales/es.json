@@ -12991,7 +12991,8 @@
       "held": "En espera",
       "owner_left": "{{owner}} salió del workspace",
       "owner_only": "Solo {{owner}} la usa",
-      "not_allowed": "No está abierta a tus agentes"
+      "not_allowed": "No está abierta a tus agentes",
+      "no_computer": "Necesita una computadora primero"
     },
     "unnamed": "Cuenta sin nombre",
     "rename": {

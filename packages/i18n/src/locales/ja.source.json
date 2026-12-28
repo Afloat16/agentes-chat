@@ -30524,6 +30524,9 @@
   "aiAccounts.useReason.not_allowed": {
     "value": "Not open to your agents"
   },
+  "aiAccounts.useReason.no_computer": {
+    "value": "Needs a computer first"
+  },
   "aiAccounts.unnamed": {
     "value": "Unnamed account"
   },

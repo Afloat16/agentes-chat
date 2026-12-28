@@ -12512,7 +12512,8 @@
       "held": "Askıda",
       "owner_left": "{{owner}} workspace'ten ayrıldı",
       "owner_only": "Yalnızca {{owner}} kullanıyor",
-      "not_allowed": "Ajanlarına açık değil"
+      "not_allowed": "Ajanlarına açık değil",
+      "no_computer": "Önce bir bilgisayar gerekiyor"
     },
     "unnamed": "Adsız hesap",
     "rename": {

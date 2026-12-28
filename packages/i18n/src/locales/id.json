@@ -12112,7 +12112,8 @@
       "held": "Ditangguhkan",
       "owner_left": "{{owner}} sudah keluar dari workspace",
       "owner_only": "Hanya {{owner}} yang memakainya",
-      "not_allowed": "Tidak dibuka untuk agenmu"
+      "not_allowed": "Tidak dibuka untuk agenmu",
+      "no_computer": "Butuh komputer dulu"
     },
     "unnamed": "Akun tanpa nama",
     "rename": {

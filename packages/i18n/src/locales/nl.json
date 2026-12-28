@@ -12617,7 +12617,8 @@
       "held": "Geblokkeerd",
       "owner_left": "{{owner}} heeft de workspace verlaten",
       "owner_only": "Alleen {{owner}} gebruikt het",
-      "not_allowed": "Niet open voor je agents"
+      "not_allowed": "Niet open voor je agents",
+      "no_computer": "Heeft eerst een computer nodig"
     },
     "unnamed": "Account zonder naam",
     "rename": {

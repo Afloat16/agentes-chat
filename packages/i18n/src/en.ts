@@ -13799,6 +13799,8 @@ export const en = {
       owner_left: "{{owner}} left the workspace",
       owner_only: "Only {{owner}} uses it",
       not_allowed: "Not open to your agents",
+      /** The agent has no computer, and a plan thinks on its account's computer (`AiChoiceReason`). */
+      no_computer: "Needs a computer first",
     },
     /** An account of the viewer's that says no email and has no name of theirs yet (Claude's token for all agents). */
     unnamed: "Unnamed account",

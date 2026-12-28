@@ -12578,7 +12578,8 @@
       "held": "Gesperrt",
       "owner_left": "{{owner}} hat den Workspace verlassen",
       "owner_only": "Nur {{owner}} nutzt es",
-      "not_allowed": "Nicht für deine Agenten freigegeben"
+      "not_allowed": "Nicht für deine Agenten freigegeben",
+      "no_computer": "Braucht zuerst einen Computer"
     },
     "unnamed": "Konto ohne Namen",
     "rename": {

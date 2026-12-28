@@ -12055,7 +12055,8 @@
       "held": "보류됨",
       "owner_left": "{{owner}} 님이 워크스페이스를 떠났어요",
       "owner_only": "{{owner}} 님만 사용해요",
-      "not_allowed": "내 에이전트에는 열려 있지 않아요"
+      "not_allowed": "내 에이전트에는 열려 있지 않아요",
+      "no_computer": "먼저 컴퓨터가 필요해요"
     },
     "unnamed": "이름 없는 계정",
     "rename": {

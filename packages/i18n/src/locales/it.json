@@ -13066,7 +13066,8 @@
       "held": "Sospeso",
       "owner_left": "{{owner}} ha lasciato il workspace",
       "owner_only": "Lo usa solo {{owner}}",
-      "not_allowed": "Non aperto ai tuoi agenti"
+      "not_allowed": "Non aperto ai tuoi agenti",
+      "no_computer": "Serve prima un computer"
     },
     "unnamed": "Account senza nome",
     "rename": {

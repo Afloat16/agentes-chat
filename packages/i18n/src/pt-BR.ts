@@ -13385,6 +13385,8 @@ export const ptBR = {
       owner_left: "{{owner}} saiu do workspace",
       owner_only: "Só {{owner}} usa",
       not_allowed: "Não liberada para os seus agentes",
+      /** The agent has no computer, and a plan thinks on its account's computer (`AiChoiceReason`). */
+      no_computer: "Precisa de um computador antes",
     },
     /** An account of the viewer's that says no email and has no name of theirs yet (Claude's token for all agents). */
     unnamed: "Conta sem nome",

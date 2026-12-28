@@ -12102,7 +12102,8 @@
       "held": "已暂停",
       "owner_left": "{{owner}} 已离开工作区",
       "owner_only": "只有 {{owner}} 使用",
-      "not_allowed": "未向你的智能体开放"
+      "not_allowed": "未向你的智能体开放",
+      "no_computer": "需要先有一台电脑"
     },
     "unnamed": "未命名账号",
     "rename": {

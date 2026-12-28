@@ -13514,7 +13514,8 @@
       "held": "Wstrzymane",
       "owner_left": "{{owner}} opuścił(a) workspace",
       "owner_only": "Używa go tylko {{owner}}",
-      "not_allowed": "Niedostępne dla twoich agentów"
+      "not_allowed": "Niedostępne dla twoich agentów",
+      "no_computer": "Najpierw potrzebny komputer"
     },
     "unnamed": "Konto bez nazwy",
     "rename": {

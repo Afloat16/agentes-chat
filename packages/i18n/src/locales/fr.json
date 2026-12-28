@@ -13039,7 +13039,8 @@
       "held": "Suspendu",
       "owner_left": "{{owner}} a quitté le workspace",
       "owner_only": "Seul {{owner}} l'utilise",
-      "not_allowed": "Pas ouvert à vos agents"
+      "not_allowed": "Pas ouvert à vos agents",
+      "no_computer": "Besoin d'un ordinateur d'abord"
     },
     "unnamed": "Compte sans nom",
     "rename": {

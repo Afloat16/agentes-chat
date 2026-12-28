@@ -68,6 +68,13 @@ export interface AiChoice {
 export type AiChoiceGroup = "workspace" | "yours" | "others" | "keys";
 export const AI_CHOICE_GROUPS: readonly AiChoiceGroup[] = ["workspace", "yours", "others", "keys"];
 
+/**
+ * Why a row is dimmed: an account's own `useReason`, or `no_computer`, which the server doesn't send: a plan thinks on
+ * the computer its account is signed in on, so an agent without a computer can take none of them (the server refuses
+ * to save one with `brain.no_computer`).
+ */
+export type AiChoiceReason = AccountUseReason | "no_computer";
+
 /** One option of the "Conta" select. */
 export interface AiChoiceRow {
   /** Stable: the account's id (its first login's), `key:` and the key's id, a brain kind (a mission), or `workspace`. */
@@ -80,7 +87,7 @@ export interface AiChoiceRow {
   apiKey?: AiHubKey;
   /** Picking it works; else it shows dimmed with `reason`. */
   usable: boolean;
-  reason?: AccountUseReason;
+  reason?: AiChoiceReason;
   selected: boolean;
 }
 
@@ -92,6 +99,8 @@ export interface AiChoiceContext {
   machineId?: string | null;
   /** The accounts that may think for the target as the server says (an agent's "Quem pensa", `usable`). */
   usable?: ReadonlySet<string>;
+  /** The agent has no computer yet (its brain view says `computer: null`): no plan can think for it. */
+  noComputer?: true;
   /** A mission's brains (it picks a brain and a model, never an account). */
   brains?: readonly BrainOption[];
 }
@@ -124,9 +133,11 @@ export const keyChosen = (c: AiChoice, k: AiHubKey): boolean =>
 const takesKeys = (t: AiChoiceTarget) => t.kind !== "mission" && !(t.kind === "lodi" && t.scope === "mine");
 
 /** Why an account can't think for the target, or null when it can. */
-function blocked(a: AiHubAccount, ctx: AiChoiceContext): AccountUseReason | null {
+function blocked(a: AiHubAccount, ctx: AiChoiceContext): AiChoiceReason | null {
   if (a.status !== "active") return "signed_out";
   if (a.hold) return "held";
+  // The server lists no account for an agent without a computer, so `usable` is empty and would read "not allowed".
+  if (ctx.noComputer) return "no_computer";
   if (ctx.usable) return ctx.usable.has(a.id) ? null : (a.rights.useReason ?? "not_allowed");
   if (ctx.target.kind === "lodi" && ctx.target.scope === "workspace")
     return a.permissions.use.mode === "everyone" ? null : (a.rights.useReason ?? "not_allowed");
