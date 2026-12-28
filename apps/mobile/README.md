@@ -75,7 +75,7 @@ ear, with the network gone, through a phone call and once the server stops answe
 ## Taking a build further in its store
 
 A release on main leaves its build with Google Play's internal track (as a draft) or in TestFlight. To take it further:
-1. Write its test notes and "What's new", with its version, in `.github/scripts/store-notes.json`, in a pull request.
+1. Write its test notes and "What's new", with its version and in every language of the app, in `.github/scripts/store-notes.json`, in a pull request.
 2. Run the same workflow on main with `distribution`, `build_run` (the id of the run that made the build) and `version`.
    Only the account that started the build can. iOS: `external` gives it to TestFlight's public group and sends it to
    Beta App Review. Android: `internal` rolls it out to the internal testers; `production` does that, then sends it to
