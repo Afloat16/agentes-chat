@@ -1003,6 +1003,12 @@ test("ensureContainers: started when it isn't, left when it runs as it would sta
   expect(calls[1]).toEqual(["systemctl", "stop", "agentes-containers-21003.service"]);
   expect(calls[2]?.[1]).not.toBe(description);
   expect(calls[2]).toContain(ROOT_TOOL);
+  // Already told to end: waited for, then started again, though its command is the same.
+  shown = shown.replace("active", "deactivating");
+  calls.length = 0;
+  expect(ensureContainers(user, run, etc)).toBeNull();
+  expect(calls.slice(0, 2)).toEqual([show, ["systemctl", "stop", "agentes-containers-21003.service"]]);
+  expect(calls[2]?.[1]).toBe(description);
   const refused: RunCommand = (f) =>
     f === "systemctl" ? { code: 0, output: "ActiveState=inactive\n" } : { code: 1, output: "Unit was already loaded" };
   expect(ensureContainers(user, refused, etc)).toBe("/usr/bin/systemd-run failed (1): Unit was already loaded");
