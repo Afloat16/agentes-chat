@@ -13365,7 +13365,7 @@
     "storeCanCode": "Codewijzigingen aanvragen en tests uitvoeren",
     "storeCanFollow": "Voortgang volgen en instructies sturen",
     "t3Setup": "Open in T3 Code Settings → Sharing & access en kopieer het adres onder ‘MCP URL’. Schakel T3 Connect in als je computer op een privénetwerk zit.",
-    "t3Access": "Koppel de app voor je team en geef in T3 Code toestemming voor toegang onder toezicht. Controleer welke agenten de verbinding mogen gebruiken en welke hulpmiddelen zijn toegestaan.",
+    "t3Access": "Koppel de app voor je team en geef in T3 Code toestemming voor toegang. Controleer welke agenten de verbinding mogen gebruiken en welke hulpmiddelen zijn toegestaan.",
     "t3AboveAccess": "T3 Code heeft dit geweigerd. De sessie heeft daar meer toegang dan agentes.chat. Zet haar terug op Supervised of antwoord in T3 Code.",
     "askExample": "Gebruik {{app}} om het totaalbedrag in het winkelwagentje te corrigeren en de wijziging te testen.",
     "askHint": "Voorbeeld van een verzoek in de chat",

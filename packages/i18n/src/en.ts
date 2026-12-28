@@ -14636,7 +14636,7 @@ export const en = {
     t3Setup:
       "In T3 Code, open Settings → Sharing & access and copy the MCP URL. If your computer is on a private network, turn on T3 Connect.",
     t3Access:
-      "Connect the app for your team and approve supervised access in T3 Code. Check which agents can use the connection and which tools they can use.",
+      "Connect the app for your team and approve access in T3 Code. Check which agents can use the connection and which tools they can use.",
     /** A message, answer or stop T3 Code refused. "Supervised" is the mode's name in T3 Code, which is in English. */
     t3AboveAccess:
       "T3 Code refused this. The session has more access there than agentes.chat does. Set it back to Supervised or reply in T3 Code.",

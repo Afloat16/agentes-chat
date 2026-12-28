@@ -14245,7 +14245,7 @@ export const ptBR = {
     t3Setup:
       "No T3 Code, abra Settings → Sharing & access e copie a MCP URL. Se o computador estiver em uma rede privada, ative o T3 Connect.",
     t3Access:
-      "Conecte para a equipe e autorize o acesso supervisionado no T3 Code. Confira quais agentes podem usar a conexão e as ferramentas permitidas.",
+      "Conecte para a equipe e autorize o acesso no T3 Code. Confira quais agentes podem usar a conexão e as ferramentas permitidas.",
     t3AboveAccess:
       "O T3 Code recusou. Lá, a sessão tem mais acesso que o agentes.chat. Volte a sessão para Supervised ou responda no T3 Code.",
     askExample: "Use o {{app}} para corrigir o total do carrinho e testar o ajuste.",

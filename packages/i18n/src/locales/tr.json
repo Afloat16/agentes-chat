@@ -13230,7 +13230,7 @@
     "storeCanCode": "Kod değişikliği isteme ve testleri çalıştırma",
     "storeCanFollow": "İlerlemeyi takip etme ve talimat gönderme",
     "t3Setup": "T3 Code’da Settings → Sharing & access bölümünü açın ve MCP URL’sini kopyalayın. Bilgisayarınız özel bir ağa bağlıysa T3 Connect’i etkinleştirin.",
-    "t3Access": "Uygulamayı ekibiniz için bağlayın ve T3 Code’da gözetimli erişime izin verin. Hangi ajanların bağlantıyı kullanabileceğini ve hangi araçlara izin verildiğini kontrol edin.",
+    "t3Access": "Uygulamayı ekibiniz için bağlayın ve T3 Code’da erişime izin verin. Hangi ajanların bağlantıyı kullanabileceğini ve hangi araçlara izin verildiğini kontrol edin.",
     "t3AboveAccess": "T3 Code bunu reddetti. Oturumun oradaki erişimi agentes.chat’inkinden daha geniş. Oturumu yeniden Supervised moduna alın veya T3 Code’da yanıtlayın.",
     "askExample": "{{app}} ile sepet toplamını düzelt ve değişikliği test et.",
     "askHint": "Sohbette örnek istek",
