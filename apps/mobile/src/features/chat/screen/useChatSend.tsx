@@ -290,7 +290,7 @@ export function useChatSend({
   const onResend = useCallback(
     (m: Message) =>
       retryAnswer(api, orgId, m, () => {
-        sendRef.current(m.body, threadId, { ...UNTYPED, ...sentWith(m.meta) });
+        sendRef.current(m.body, threadId, { ...UNTYPED, ...sentWith(m.meta, threadId) });
         toEnd();
       }).catch((error) => toast({ title: errorText(t, error), icon: "x" })),
     [api, orgId, threadId, toEnd, toast, t],

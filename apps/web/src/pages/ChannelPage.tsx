@@ -3566,7 +3566,7 @@ function ChannelView({
       setDraft((now) => joinDrafts(local.body, now));
       composer.current?.focus();
     },
-    resend: (body, of) => send(body, thread?.id ?? null, { ...UNTYPED, ...sentWith(of?.meta) }),
+    resend: (body, of) => send(body, thread?.id ?? null, { ...UNTYPED, ...sentWith(of?.meta, thread?.id ?? null) }),
     focusComposer: () => composer.current?.focus(),
     fillComposer: (text) => {
       edit.stop();

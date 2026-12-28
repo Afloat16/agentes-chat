@@ -85,13 +85,15 @@ export const goneReply = ({ media: _, ...ref }: ReplyRef): ReplyRef => ({
 });
 
 /**
- * What the words of a message going again (`retryAnswer`) take with them: the message it answers, unless that was deleted
- * (the server refuses one), and where its quoted passages are from.
+ * What the words of a message going again (`retryAnswer`) take with them into `threadId` (null = the main timeline): the
+ * message it answers, unless the server would refuse it there (deleted, or outside that thread), and where its quoted
+ * passages are from.
  */
-export function sentWith(meta: Record<string, unknown> | undefined): Record<string, unknown> {
+export function sentWith(meta: Record<string, unknown> | undefined, threadId: string | null): Record<string, unknown> {
   const answers = replyOf(meta);
+  const inPlace = !threadId || answers?.messageId === threadId || answers?.threadId === threadId;
   return {
-    ...(answers && !answers.deleted ? { replyTo: answers } : {}),
+    ...(answers && !answers.deleted && inPlace ? { replyTo: answers } : {}),
     ...(Array.isArray(meta?.quotes) ? { quotes: meta.quotes } : {}),
   };
 }
