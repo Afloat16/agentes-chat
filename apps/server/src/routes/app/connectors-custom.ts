@@ -466,7 +466,7 @@ export function customConnectorRoutes(deps: AppDeps) {
       security,
       summary: "Save the label and the classification of each tool",
       description:
-        "Sensitive tools may only be `approval` or `off` (400 otherwise). Only the tools given change. `confirmed: false` applies a level but leaves a guessed tool marked new. `useInstructions`, when given, turns the server's own instructions on or off for agents.",
+        "Sensitive tools may only be `approval` or `off` (400 otherwise). Only the tools given change. `confirmed: false` applies a level but leaves a guessed tool marked new, and one the server marks destructive goes on asking. `useInstructions`, when given, turns the server's own instructions on or off for agents.",
       request: {
         params: ServerParams,
         body: body(

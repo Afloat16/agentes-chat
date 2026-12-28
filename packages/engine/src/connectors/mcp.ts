@@ -69,6 +69,7 @@ import {
   instructionsOf,
   isCustom,
   keepInstructions,
+  levelsBehind,
   SERVER_INSTRUCTIONS_MAX_CHARS,
   syncCustomTools,
   type ToolAccess,
@@ -887,7 +888,12 @@ export function createConnectorToolSource(
     const reclassify = isCustom(connection)
       ? () => syncCustomTools({ ...deps, connect }, connection).finally(() => reclassified++)
       : undefined;
-    const tools = await applyToolPins({ ...deps, reclassify }, connection, listed.tools, pinnedTool(connection));
+    const behind =
+      isCustom(connection) &&
+      !composioServiceOf(connection.serverUrl) &&
+      (await levelsBehind(deps.db, connection, listed.tools));
+    const pinned = pinnedTool(connection);
+    const tools = await applyToolPins({ ...deps, reclassify, behind }, connection, listed.tools, pinned);
     // What its screen shows is what agents read: a server that changed its words alone is kept here.
     if (isCustom(connection)) await keepInstructions(deps.db, connection, listed.instructions).catch(() => {});
     return { tools, instructions: listed.instructions, serves: listed.serves };
@@ -1081,7 +1087,8 @@ export function createConnectorToolSource(
       const sqlArg = composio ? null : sqlArgOf(tool, preset);
       // Our rules for a Composio action as they are now (its entry's `ask`, its tags at the pinned version), not only
       // as the row stored them at the last sync: an action they make ask asks on every connection at once.
-      const asks = composio !== null && tool.destructiveHint === true;
+      // Any other server's warning its stored level doesn't know of yet asks until the level is worked out again.
+      const asks = tool.destructiveHint === true && (composio !== null || row.destructiveHint !== true);
       const said = executor
         ? [EXECUTOR_NOTE, tool.description].filter(Boolean).join(" ")
         : (tool.description ?? tool.name);
