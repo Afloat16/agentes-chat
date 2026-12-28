@@ -2948,7 +2948,7 @@
       "responsible": "Responsables: {{names}}",
       "lodi": "sigue todo contigo",
       "supervisor": "Supervisor: {{name}}",
-      "dragSector": "Arrastra hasta un agente para que los agentes de este sector le respondan"
+      "dragSector": "Arrastra hasta un agente para que los agentes de este departamento le respondan"
     },
     "map": {
       "lodi": "Organiza el equipo contigo",

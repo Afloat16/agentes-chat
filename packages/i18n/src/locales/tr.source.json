@@ -6951,7 +6951,7 @@
     "value": "Supervisor: {{name}}"
   },
   "team.chart.dragSector": {
-    "value": "Drag onto the agent this sector's agents should report to"
+    "value": "Drag onto the agent this department's agents should report to"
   },
   "team.map.lodi": {
     "value": "Organizes the team with you"

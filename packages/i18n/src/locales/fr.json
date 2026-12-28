@@ -2950,7 +2950,7 @@
       "responsible": "Responsables : {{names}}",
       "lodi": "suit tout avec vous",
       "supervisor": "Superviseur : {{name}}",
-      "dragSector": "Glissez sur un agent pour que les agents de ce secteur lui rendent compte"
+      "dragSector": "Glissez sur un agent pour que les agents de ce service lui rendent compte"
     },
     "map": {
       "lodi": "Organise l'équipe avec vous",

@@ -2845,7 +2845,7 @@
       "responsible": "Verantwoordelijk: {{names}}",
       "lodi": "volgt alles met je",
       "supervisor": "Supervisor: {{name}}",
-      "dragSector": "Sleep op een agent zodat de agenten van deze sector aan hem rapporteren"
+      "dragSector": "Sleep op een agent zodat de agenten van deze afdeling aan hem rapporteren"
     },
     "map": {
       "lodi": "Organiseert het team met jou",

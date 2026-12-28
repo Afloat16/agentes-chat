@@ -2844,7 +2844,7 @@
       "responsible": "Sorumlular: {{names}}",
       "lodi": "her şeyi seninle takip eder",
       "supervisor": "Yönetici: {{name}}",
-      "dragSector": "Bu sektörün ajanları ona rapor versin diye bir ajanın üstüne sürükle"
+      "dragSector": "Bu departmanın ajanları ona rapor versin diye bir ajanın üstüne sürükle"
     },
     "map": {
       "lodi": "Ekibi sizinle düzenler",

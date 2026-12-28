@@ -2848,7 +2848,7 @@
       "responsible": "Verantwortlich: {{names}}",
       "lodi": "begleitet alles mit dir",
       "supervisor": "Supervisor: {{name}}",
-      "dragSector": "Auf einen Agenten ziehen, damit die Agenten dieses Bereichs ihm berichten"
+      "dragSector": "Auf einen Agenten ziehen, damit die Agenten dieser Abteilung ihm berichten"
     },
     "map": {
       "lodi": "Organisiert das Team mit dir",

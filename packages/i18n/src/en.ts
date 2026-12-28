@@ -3264,7 +3264,7 @@ export const en = {
       /** Lodi beside the workspace, out of the reporting line. */
       lodi: "follows everything with you",
       supervisor: "Supervisor: {{name}}",
-      dragSector: "Drag onto the agent this sector's agents should report to",
+      dragSector: "Drag onto the agent this department's agents should report to",
     },
     /** The team map: people on top, a column per channel, the right hand below. */
     map: {

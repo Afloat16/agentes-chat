@@ -2742,7 +2742,7 @@
       "responsible": "Penanggung jawab: {{names}}",
       "lodi": "mengikuti semuanya bersamamu",
       "supervisor": "Supervisor: {{name}}",
-      "dragSector": "Seret ke sebuah agen agar agen di sektor ini melapor kepadanya"
+      "dragSector": "Seret ke sebuah agen agar agen di departemen ini melapor kepadanya"
     },
     "map": {
       "lodi": "Menata tim bersamamu",
