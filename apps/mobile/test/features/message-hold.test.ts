@@ -49,6 +49,25 @@ describe("a held message's menu", () => {
     expect(keys(menu.more)).toEqual(["mission", "link", "dashboard", "agent"]);
   });
 
+  test("a message that can be changed: Edit leads what comes after its text, on a tall one too, Delete behind More and last", () => {
+    const mine = actions("reply", "edit", "forward", "thread", "copy", "select", "pin", "remind", "link", "delete");
+    const menu = holdMenuOf(mine);
+    expect(menu.groups.map(keys)).toEqual([
+      ["reply", "copy", "select"],
+      ["edit", "thread", "forward", "pin"],
+    ]);
+    expect(keys(menu.more)).toEqual(["remind", "link", "delete"]);
+    const tall = holdRowsFor({
+      actions: mine,
+      room: 680,
+      reactions: 56,
+      message: 600,
+      gap: 8,
+      menu: { row: 44, pad: 6, rule: 9 },
+    });
+    expect(holdMenuOf(mine, tall).groups.map(keys)).toEqual([["reply", "copy", "select"], ["edit"]]);
+  });
+
   test("captioned albums and single photos keep Select text direct without pushing Reply in thread, Forward or Pin to More", () => {
     const captionedAlbum = actions(
       "reply",

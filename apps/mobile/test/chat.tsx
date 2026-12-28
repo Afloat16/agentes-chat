@@ -34,6 +34,7 @@ import {
   seedState,
   settle,
   show,
+  toPress,
   type,
 } from "./render";
 
@@ -88,6 +89,18 @@ export function Before({ set }: { set: () => void }) {
   return null;
 }
 
+let leave = () => {};
+/** The person goes to another screen, and the conversation's is gone. */
+export async function leaveChat() {
+  await act(async () => leave());
+  await pass();
+}
+function Conversation(props: Parameters<typeof ChatScreen>[0]) {
+  const [here, setHere] = useState(true);
+  leave = () => setHere(false);
+  return here ? <ChatScreen {...props} /> : null;
+}
+
 /** `over`: what the app keeps over every screen. `keepFiles`: the files left unsent there stay. */
 type Options = NonNullable<Parameters<typeof show>[1]> &
   Partial<Parameters<typeof ChatScreen>[0]> & { over?: ReactNode; keepFiles?: boolean };
@@ -106,7 +119,7 @@ export async function openChat({
   sockets.length = 0;
   const drawn = await show(
     <RealtimeProvider>
-      <ChatScreen channelId={channelId} {...props} />
+      <Conversation channelId={channelId} {...props} />
       {over}
     </RealtimeProvider>,
     { state: state ?? seedState(), ...(server ? { server } : {}), ...(params ? { params } : {}), seed: seed ?? true },
@@ -293,6 +306,26 @@ export async function rest(el: Element, ms: number) {
       await pass();
     },
   };
+}
+
+/** Holds the message that says `text`, up to its menu (`HoldMenu`, in `over`). */
+export async function holdMessage(text: string) {
+  const pan = pansOf(on().getByText(text)).find((p) => p.activateAfterLongPress && isOn(p));
+  await act(async () => pan?.onActivate({ absoluteX: 0, absoluteY: 0 }));
+  await pass();
+  const sized = [...above(toPress("Close"))].find((at) => given.get(at)?.onLayout) as Element;
+  await act(async () => layOut(sized, { width: 390, height: 844 }));
+  await pass();
+}
+
+/** Opens the menu's "More", measured as a phone does. */
+export async function more() {
+  await press("More");
+  const sized = [...document.querySelectorAll("*")].filter(
+    (at) => given.get(at)?.onLayout && at.textContent?.includes("Copy message link"),
+  );
+  await act(async () => layOut(sized.at(-1) as Element, { width: 250, height: 300 }));
+  await pass();
 }
 
 /** A conversation whose request ("Deploy") can't be taken back: its approval is held. */

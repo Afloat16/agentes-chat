@@ -942,7 +942,7 @@ function DraftComposer({
  * On top of the composer, what is in it: the message it answers, or a message of mine being edited (`reply` absent);
  * its × or Esc drops it. Marked so Esc goes here before the panel.
  */
-function QuoteBar({ reply, onCancel }: { reply?: ReplyRef; onCancel: () => void }) {
+function QuoteBar({ reply, busy, onCancel }: { reply?: ReplyRef; busy?: boolean; onCancel: () => void }) {
   const { t } = useTranslation();
   return (
     <div className={cx("composer-quote", reply ? "composer-quote--card" : "ac-iconline")} data-esc-layer="">
@@ -958,6 +958,7 @@ function QuoteBar({ reply, onCancel }: { reply?: ReplyRef; onCancel: () => void 
         type="button"
         className="composer-reply__close"
         aria-label={t(reply ? "channel.cancelReply" : "common.cancel")}
+        disabled={busy}
         onClick={onCancel}
       >
         <Icon name="close" size={14} />
@@ -4290,7 +4291,7 @@ function ChannelView({
                                   edit={
                                     editing
                                       ? {
-                                          header: <QuoteBar onCancel={edit.cancel} />,
+                                          header: <QuoteBar busy={edit.saving} onCancel={edit.cancel} />,
                                           label: t("channel.editing"),
                                           canSendEmpty:
                                             artifactRefs(edit.message?.meta).length > 0 ||

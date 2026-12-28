@@ -782,6 +782,9 @@ const blockedSet = (blocks: { userIds: string[] }): ReadonlySet<string> =>
 /** Whether this server knows blocks (ADR 0347): one that asks about AI does, they came together. */
 export const useTakesBlocks = (): boolean => useMe().data?.user.aiSharing !== undefined;
 
+/** Whether this server edits and deletes messages (ADR 0336): one that knows blocks does, as those came later. */
+export const useTakesMessageChanges = useTakesBlocks;
+
 /** The people I blocked here (ADR 0347), the latest first; empty on a server from before blocks. */
 export function usePersonBlocks(orgId: string) {
   const api = useApi();
@@ -2956,12 +2959,7 @@ export function repliedThread(event: Extract<ChannelEvent, { type: "message.crea
  */
 export function refreshRepliedThread(qc: ReturnType<typeof useQueryClient>, orgId: string, threadId: string) {
   const place = leftPlace(qc, threadId);
-  if (place) {
-    placeMessage(qc, orgId, place);
-    qc.setQueryData<Message[]>(keys.thread(orgId, place.channelId, threadId), (list) =>
-      list && !list.some((m) => m.id === threadId) ? [place, ...list] : list,
-    );
-  }
+  if (place) placeMessage(qc, orgId, place);
   void qc.invalidateQueries({
     queryKey: keys.threads(orgId),
     predicate: (q) => q.queryKey[3] !== "one" || q.queryKey[4] === threadId,
@@ -3155,11 +3153,15 @@ function rereadAround(qc: QueryClient, orgId: string, m: { channelId: string; me
 
 /**
  * `message` where the conversation's loaded lists reach and don't have it: one brought back, or the place a deleted one
- * keeps for its thread. Older than all of them, it comes with its page: as the first row of a list, the page above
- * would be read from there and what came in between never show.
+ * keeps for its thread, whose own list it opens. Older than all of them, it comes with its page: as the first row of a
+ * list, the page above would be read from there and what came in between never show.
  */
 function placeMessage(qc: QueryClient, orgId: string, message: Message) {
   const { id, channelId, threadId, createdAt } = message;
+  if (!threadId)
+    qc.setQueryData<Message[]>(keys.thread(orgId, channelId, id), (list) =>
+      list && !list.some((m) => m.id === id) ? [message, ...list] : list,
+    );
   const key = threadId ? keys.thread(orgId, channelId, threadId) : keys.messages(orgId, channelId);
   const list = qc.getQueryData<Message[]>(key);
   if (!list || list.some((m) => m.id === id)) return;
@@ -3273,9 +3275,15 @@ export function deletedAs(qc: QueryClient, orgId: string, m: Message): Omit<Mess
 export function useDeleteMessage(orgId: string) {
   const api = useApi();
   const qc = useQueryClient();
+  const leaves = optimistic(qc, (m: Message) => deletedEdits(orgId, deletedAs(qc, orgId, m)));
   return useMutation({
     mutationFn: ({ id }: Message) => api.chat.deleteMessage(orgId, id),
-    ...optimistic(qc, (m: Message) => deletedEdits(orgId, deletedAs(qc, orgId, m))),
+    ...leaves,
+    onError: (error, m, context) => {
+      // Kept, a reply to the message that stayed would show it deleted.
+      leftPlaces.get(qc)?.delete(m.id);
+      leaves.onError(error, m, context);
+    },
     onSuccess: (_v, { id, channelId }) => rereadAround(qc, orgId, { channelId, messageId: id }),
   });
 }

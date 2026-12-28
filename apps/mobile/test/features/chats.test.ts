@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Channel, DirectMessage, OrgSummary } from "@agenteschat/client";
+import type { Channel, DirectMessage, OrgSummary, ThreadInfo } from "@agenteschat/client";
 import { previewBody, serverBody } from "@agenteschat/client/lib/message-body";
 import { resources } from "@agenteschat/i18n";
 import i18next from "i18next";
@@ -198,6 +198,14 @@ describe("where a thread or mission lives", () => {
       thread({ id: "t2", channelId: "dm-67aa", channelName: "dm-67aa4c9adff8625b9433", channelKind: "dm", mission }),
       thread({ id: "t3", channelId: "dm-zz", channelName: "dm-zz", channelKind: "dm", mission }),
     ],
+  });
+  test("whose first message was deleted says so in the reader's language, unless it has a title", () => {
+    const gone = thread({ id: "t4", mission, title: null, rootText: "Message deleted", rootDeleted: true });
+    const titles = (made: ThreadInfo[]) =>
+      buildConversations({ channels: [], dms: [], threads: made, gone: "Mensagem apagada" }).map((r) =>
+        "title" in r ? r.title : "",
+      );
+    expect(titles([gone, { ...gone, id: "t5", title: "Launch" }]).sort()).toEqual(["Launch", "Mensagem apagada"]);
   });
   const place = (key: string, nameOf?: (who: { type: string; id: string | null }) => string) => {
     const r = rows.find((x) => x.key === key);

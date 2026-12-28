@@ -85,6 +85,7 @@ import { lockedIn, TalkComposerHint } from "../TalkAsks";
 import { useKeyGuard } from "../useKeyGuard";
 import { useLatest } from "./hooks";
 import type { ChatData } from "./useChatData";
+import { useMessageChanges } from "./useMessageChanges";
 
 const boxes = createDraftFiles<PendingFile>();
 
@@ -131,10 +132,12 @@ export function useChatSend({
   leavePlace: () => void;
   data: Pick<
     ChatData,
+    | "changeOlder"
     | "channel"
     | "dm"
     | "dmAgentId"
     | "isThread"
+    | "leaveOlder"
     | "list"
     | "live"
     | "mentionMembers"
@@ -254,9 +257,10 @@ export function useChatSend({
   };
   const takeQuote = (files: ArtifactRef[] = []) => {
     const liveRef = takeAbout();
-    if (!quote) return files.length > 0 ? { ...localMeta(null, "", files), ...liveRef } : about ? liveRef : undefined;
+    if (!answered)
+      return files.length > 0 ? { ...localMeta(null, "", files), ...liveRef } : about ? liveRef : undefined;
     setQuote(null);
-    return { ...localMeta(quote, dir.nameOf(quote.author), files), ...liveRef };
+    return { ...localMeta(answered, dir.nameOf(answered.author), files), ...liveRef };
   };
   const qc = useQueryClient();
   const voiceRefused = useSayVoiceRefusal();
@@ -591,6 +595,17 @@ export function useChatSend({
     }
   };
   const [captionBack, setCaptionBack] = useState<{ text: string; at: number; join?: boolean } | null>(null);
+  const { cancelEdit, editing, endEdit, onDelete, onEdit, saveEdit } = useMessageChanges({
+    orgId,
+    channelId,
+    asked: [replyAt, quoteInsert?.at, captionBack?.at].join(),
+    answering: quote !== null,
+    askAboutKey,
+    // What answers it says so, and holds none of its words.
+    onGone: (id) =>
+      setQuote((q) => (q?.id === id && !q.deleted ? { ...q, body: "", meta: {}, deleted: true as const } : q)),
+    data,
+  });
   // The local files a take carried, by their uploaded ids: a refused take puts them back above the field.
   const sentWithVoice = useRef(new Map<string, PendingFile>());
   const voiceTakeBack = useCallback(
@@ -664,7 +679,7 @@ export function useChatSend({
   // the server's copy takes its place. One that can't go up turns "Not sent" with "Try again".
   const sendWithFiles = (text: string, how: SendHow, files: readonly PendingFile[] = pending) => {
     if (files.length === 0) return;
-    const replyTo = quote;
+    const replyTo = answered;
     if (replyTo) setQuote(null);
     const liveRef = takeAbout();
     const clientId = newClientId();
@@ -949,6 +964,10 @@ export function useChatSend({
     },
     [dir.agents, talks],
   );
+  // It is about the field in front, which an edit changes.
+  const editedId = editing?.message.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each time that field changes
+  useEffect(() => setHeld(null), [editedId]);
   const reviewHeld = useLatest(() => {
     const go = held?.go;
     void askSharing(Boolean(go)).then((allowed) => {
@@ -957,17 +976,24 @@ export function useChatSend({
       go?.();
     });
   });
+  // Whom the draft names: an edit calls nobody.
+  const namesLocked = locked.length > 0 && !editedId;
   const composerBanner = useMemo(
     () =>
-      locked.length > 0 || held ? (
+      namesLocked || held ? (
         <>
-          {locked.length > 0 ? <TalkComposerHint agents={locked} /> : null}
+          {namesLocked ? <TalkComposerHint agents={locked} /> : null}
           {held ? <HeldLine onReview={reviewHeld} /> : null}
         </>
       ) : undefined,
-    [locked, held, reviewHeld],
+    [namesLocked, locked, held, reviewHeld],
   );
-  const answers = useMemo(() => replyOf(localMeta(quote, quote ? dir.nameOf(quote.author) : "", [])), [quote, dir]);
+  // With what it says now.
+  const answered = useMemo(() => quote && (list.find((m) => m.id === quote.id) ?? quote), [quote, list]);
+  const answers = useMemo(
+    () => replyOf(localMeta(answered, answered ? dir.nameOf(answered.author) : "", [])),
+    [answered, dir],
+  );
   // What the next message answers, the field's own first row. `onJump` goes to it.
   const composerQuote = useCallback(
     (onJump: (to: QuotedMessage) => void) => {
@@ -1011,16 +1037,21 @@ export function useChatSend({
     attachFromPanel,
     attachLink,
     canAttach,
+    cancelEdit,
     captionBack,
     channelAgents,
     composerAttachments,
     composerBanner,
     composerQuote,
     composerMedia,
+    editing,
+    endEdit,
     helloAgent,
     holdFromField,
     longFromField,
     mentionCard,
+    onDelete,
+    onEdit,
     onRecording,
     onReply,
     onResend,
@@ -1038,6 +1069,7 @@ export function useChatSend({
     quoteInsert,
     quoteText,
     replyAt,
+    saveEdit,
     sendFromField,
     talkable,
     voiceFromField,

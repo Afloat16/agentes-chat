@@ -118,7 +118,9 @@ export function isListedThread(t: Pick<ThreadInfo, "mission" | "title" | "contex
   return t.participants.filter((p) => p.type === "person" && p.id).length >= 2;
 }
 
-export const threadTitle = (t: Pick<ThreadInfo, "title" | "rootText">) => t.title?.trim() || previewOf(t.rootText);
+/** `gone`: what says its first message was deleted, in the reader's language (the server says it in English). */
+export const threadTitle = (t: Pick<ThreadInfo, "title" | "rootText" | "rootDeleted">, gone?: string) =>
+  t.title?.trim() || (t.rootDeleted && gone) || previewOf(t.rootText);
 
 export { hiddenAgentIds, latestFirst };
 
@@ -134,6 +136,8 @@ export function buildConversations(input: {
   hiddenAgents?: ReadonlySet<string>;
   /** A personal workspace (ADR 0159): its channels are group conversations, shown by their agents. */
   personal?: boolean;
+  /** `threadTitle`'s. */
+  gone?: string;
 }): ConversationRow[] {
   const rows: ConversationRow[] = [];
   const dmWith = new Map(input.dms.map((d) => [d.channelId, d.with]));
@@ -145,7 +149,7 @@ export function buildConversations(input: {
       key: `t:${t.id}`,
       channelId: t.channelId,
       threadId: t.id,
-      title: threadTitle(t),
+      title: threadTitle(t, input.gone),
       channelName: t.channelName,
       channelKind: t.channelKind,
       dmWith: t.channelKind === "dm" ? (dmWith.get(t.channelId) ?? null) : null,

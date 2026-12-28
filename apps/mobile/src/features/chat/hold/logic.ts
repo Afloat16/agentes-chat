@@ -45,10 +45,26 @@ export function holdBlurAt(progress: number): { blur: number }[] {
   return progress > 0 ? [{ blur: HOLD_BLUR * Math.min(progress, 1) }] : [];
 }
 
-/** The actions first in the menu, in this order: answering and text, the album's pictures, then passing it on and keeping it. */
-const FIRST = ["reply", "copy", "select", "album", "save", "thread", "forward", "pin", "resolve", "remind", "mission"];
+/**
+ * The actions first in the menu, in this order: answering and text, the album's pictures, changing it, then passing it
+ * on and keeping it.
+ */
+const FIRST = [
+  "reply",
+  "copy",
+  "select",
+  "album",
+  "save",
+  "edit",
+  "thread",
+  "forward",
+  "pin",
+  "resolve",
+  "remind",
+  "mission",
+];
 /** What is rarely reached for: behind "More", whatever the room. */
-const LATER = ["work", "report", "link", "dashboard", "agent", "denounce"];
+const LATER = ["work", "report", "link", "dashboard", "agent", "delete", "denounce"];
 
 export interface HoldMenu<T> {
   /** The menu's groups, a divider between them. */

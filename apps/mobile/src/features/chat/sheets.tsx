@@ -28,6 +28,7 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { formatInt } from "@agenteschat/client/lib/format";
 import { canForward } from "@agenteschat/client/lib/forward";
 import { type WorkMove, workThreadAction } from "@agenteschat/client/lib/long-work";
+import { mayDelete, mayEdit } from "@agenteschat/client/lib/message-changes";
 import { messagePath } from "@agenteschat/client/lib/message-links";
 import { summaryParts } from "@agenteschat/client/lib/missions";
 import { sectionOfChannel } from "@agenteschat/client/lib/sidebar-view";
@@ -37,7 +38,7 @@ import { conversationWallpaperOf } from "@agenteschat/client/lib/wallpaper";
 import { chartBlocksOf } from "@agenteschat/ui/widgets/spec";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { type ReactNode, useCallback } from "react";
+import { type ReactNode, type RefObject, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { serverUrl } from "@/lib/server";
@@ -61,6 +62,7 @@ import { router } from "@/ui/navigation";
 import type { MenuSymbol } from "@/ui/SystemMenu";
 import { sectorHref } from "../channel-sectors/logic";
 import { useMovesChannel } from "../channel-sectors/menus";
+import { threadTitle } from "../chats/logic";
 import { askThreadWork } from "../chats/thread-work";
 import { type CodingRoot, codingSessionHref } from "../coding/logic";
 import { setPinDraft } from "../dashboards/logic";
@@ -84,6 +86,19 @@ import { wallpaperHrefs } from "./wallpaper-logic";
 
 // ── Long press on a message ──────────────────────────────────────────────────
 
+/** Editing and deleting messages where the menu opened: what the place allows, and what decides for each message. */
+export interface MessageChanges {
+  /** Absent where I can't write. */
+  onEdit?: (m: Message) => void;
+  /** A voice message is being recorded in the field, which an edit would cover. */
+  taking?: RefObject<boolean>;
+  /** Absent where the place takes no change. */
+  onDelete?: (m: Message) => void;
+  administrator: boolean;
+  /** The conversation's: an administrator deletes others' messages in a channel and its threads alone. */
+  kind: ThreadInfo["channelKind"];
+}
+
 /** What a message's menu is about, beyond the message: what the screen can do with it. */
 export interface MessageActionsContext {
   message: Message;
@@ -106,6 +121,7 @@ export interface MessageActionsContext {
   onMoreReactions?: ((m: Message) => void) | undefined;
   /** Where the message's work posts its updates, changed: in a thread of its own or back here. Absent with `onReply`. */
   onMoveWork?: ((change: WorkMove) => void) | undefined;
+  changes?: MessageChanges | undefined;
   /** On a page, what a routine's message answers: its row shows it over the words. The other looks say it by the name. */
   onReport?: (() => void) | undefined;
 }
@@ -155,6 +171,7 @@ export function messageActionsOf(
     onReply,
     onSelectText,
     onMoveWork,
+    changes,
     onReport,
   } = context;
   const { t, orgId, meId, dir, toast, qc, toggle, pin, resolve, reports = false } = hands;
@@ -216,6 +233,20 @@ export function messageActionsOf(
             onPress: () => {
               close();
               onReply(m);
+            },
+          },
+        ]
+      : []),
+    ...(changes?.onEdit && !changes.taking?.current && meId && mayEdit(m, meId)
+      ? [
+          {
+            key: "edit",
+            icon: "pen" as const,
+            symbol: "pencil" as const,
+            label: t("contextMenu.edit"),
+            onPress: () => {
+              close();
+              changes.onEdit?.(m);
             },
           },
         ]
@@ -389,6 +420,22 @@ export function messageActionsOf(
               close();
               router.push(`/agent/${m.author.id}`);
             },
+          },
+        ]
+      : []),
+    // The toast that says so has the way back.
+    ...(changes?.onDelete &&
+    meId &&
+    mayDelete(m, { userId: meId, administrator: changes.administrator, kind: changes.kind })
+      ? [
+          {
+            key: "delete",
+            icon: "trash" as const,
+            symbol: "trash" as const,
+            label: t("contextMenu.delete"),
+            danger: true,
+            // The row goes: once its words are back in it.
+            onPress: () => close(() => changes.onDelete?.(m)),
           },
         ]
       : []),
@@ -805,7 +852,7 @@ export function ThreadOptions(of: ThreadOptionsOf) {
   const { thread, mission } = of;
   const [first, second] = useThreadOptionRows(of);
   // A thread on a GIF or a sticker has no words of its own to title it (ADR 0091).
-  const title = thread.title?.trim() || previewOf(thread.rootText) || t("mobile.chat.thread");
+  const title = threadTitle(thread, t("channel.deleted")) || t("mobile.chat.thread");
   const subtitle = threadMenuSubtitle(t, thread, Boolean(mission));
   return (
     <>

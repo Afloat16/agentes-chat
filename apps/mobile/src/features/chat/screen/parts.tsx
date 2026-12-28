@@ -8,6 +8,7 @@ import {
   createContext,
   memo,
   type ReactNode,
+  type RefObject,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -182,6 +183,7 @@ export const ChatComposer = memo(function ChatComposer({
   prepareVoice,
   voiceAsk,
   onRecording,
+  taking,
   ...composer
 }: Omit<ComposerProps, "voice"> & {
   orgId: string;
@@ -200,6 +202,8 @@ export const ChatComposer = memo(function ChatComposer({
   voiceAsk: NonNullable<VoiceTarget["ask"]>;
   /** While a take records: the others see "recording audio…" (throttled by the caller). */
   onRecording: () => void;
+  /** Whether a take is under way: read by a message's menu, whose Edit would cover it. */
+  taking?: RefObject<boolean>;
 }) {
   // Measuring builds only (`perf-bench`): the field's voice is timed apart from the rest of the dock.
   if (PERF_BENCH) markChatOpening("composer");
@@ -220,6 +224,10 @@ export const ChatComposer = memo(function ChatComposer({
     afterSend: onVoiceSent,
     onRecording,
   });
+  const active = voice?.active === true;
+  useEffect(() => {
+    if (taking) taking.current = active;
+  }, [taking, active]);
   if (PERF_BENCH) markChatOpening("voice");
   return <Composer {...composer} words={field} voice={voice} liquid />;
 });
