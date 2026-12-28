@@ -613,6 +613,7 @@ import { useFileDrop } from "@/hooks/useFileDrop";
 import { useDmSidebar, useMembersColumn } from "@/hooks/useMembersColumn";
 import { useMentionSearch } from "@/hooks/useMentionSearch";
 import { useMessageEdit } from "@/hooks/useMessageEdit";
+import { measureOverflowsIn } from "@/hooks/useOverflows";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { useAgentLines } from "@/hooks/usePresence";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
@@ -1773,6 +1774,10 @@ function ChannelView({
   );
   const [newerLoading, setNewerLoading] = useState(false);
   const anchor = useRef<{ row: HTMLElement; top: number } | null>(null);
+  /** Each row's height as last seen, where the page holds the place by itself: what a row grew or shrank from. */
+  const rowHeights = useRef(new WeakMap<Element, number>());
+  /** Rows that landed above what is read, until their first look: the long ones among them fold before the next frame. */
+  const justLanded = useRef(new WeakSet<Element>());
   /** Keeps what's on screen where it is as older rows land: the list moves down by what lands above its first row. */
   const keepPlace = () => {
     const el = scroller.current;
@@ -1998,7 +2003,14 @@ function ChannelView({
     // where a row on screen let it: rows drawn above right as the list reached them have none (`anchorOnScreen`).
     if (anchorsScroll() && el.scrollTop > 0 && anchorOnScreen(el)) return;
     // By what came above, not back to where the list was: the person may have scrolled on since the page was asked for.
-    if (a.row.isConnected) listMover(el).by(topInList(el, a.row) - a.top);
+    if (!a.row.isConnected) return;
+    const landed = topInList(el, a.row) - a.top;
+    // At their height now, which this moves the list by: a long message is still whole.
+    for (let row = a.row.previousElementSibling; row instanceof HTMLElement; row = row.previousElementSibling) {
+      rowHeights.current.set(row, row.offsetHeight);
+      justLanded.current.add(row);
+    }
+    listMover(el).by(landed);
   }, [older, drawAll, drawnTop]);
   // Older pages reached the conversation's first message (or it has no older ones): what stands above that message, a
   // group's cover or a DM's intro, shows only then. Shown sooner, older messages would land under it, and the list,
@@ -2179,7 +2191,8 @@ function ChannelView({
     if (farFrame.current) return;
     farFrame.current = requestAnimationFrame(() => {
       farFrame.current = 0;
-      setFar(!farPinned.current && screenAboveEnd(el.scrollHeight - el.scrollTop - el.clientHeight, el.clientHeight));
+      const below = el.scrollHeight - el.scrollTop - listMover(el).held - el.clientHeight;
+      setFar(!farPinned.current && screenAboveEnd(below, el.clientHeight));
     });
   };
   useLayoutEffect(
@@ -2289,7 +2302,13 @@ function ChannelView({
     movedByPerson.current = true;
     autoScrollUntil.current = 0;
     trimPending.current?.();
-    // The rows drawn stay while the person reads up there: new messages below take none away above.
+    keepDrawn();
+  };
+  /**
+   * The rows drawn stay while the person reads away from the end: new messages below take none away above. Safari holds
+   * no place by itself, so each row gone up there moved what they read by its height.
+   */
+  const keepDrawn = () => {
     const top = lazyRows ? timeline[firstRow]?.key : undefined;
     if (top !== undefined && drawnTop === null) setDrawnTop((now) => now ?? top);
   };
@@ -2387,6 +2406,8 @@ function ChannelView({
   const follow = (smooth = false) => {
     const el = scroller.current;
     if (!el) return;
+    // Back at the end with a shift still held: drawn as much further down than the end, the list would be blank.
+    listMover(el).leave();
     const row = newestAnswer();
     const id = row?.dataset.readId;
     // Rows there while the conversation opens were already read: it opens at the end.
@@ -2407,6 +2428,7 @@ function ChannelView({
       if (land.held) {
         landed.current.add(id);
         stick.current = false;
+        keepDrawn();
         setHold(true);
         clearUnseen();
         if (smooth && !reducedMotionRef.current && typeof el.scrollTo === "function") {
@@ -2438,7 +2460,7 @@ function ChannelView({
   // then, or at the new "Novas" line. `null` on mounting. Kept a microtask after the cleanup: StrictMode's second run
   // of a mount comes in the same task, and isn't a return.
   const savedActivityScroll = useRef<{ top: number; newest: string | undefined } | "end" | null>(null);
-  const toBottomRef = useRef<() => void>(() => {});
+  const toBottomRef = useRef<(smooth?: boolean, sent?: boolean) => void>(() => {});
   // biome-ignore lint/correctness/useExhaustiveDependencies: on mounting and on every reveal, with what refs hold then
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -2453,6 +2475,7 @@ function ChannelView({
       }
     }
     return () => {
+      if (el) listMover(el).leave();
       const left =
         el && (movedByPerson.current || holdingRef.current) && !stick.current
           ? { top: el.scrollTop, newest: newestLine() }
@@ -2498,9 +2521,14 @@ function ChannelView({
     };
     // Reading further up in a browser with no scroll anchoring: rows drawn late above the top edge would push what
     // is on screen down, so the list moves by as much (`anchorShift`). Pinned to the end, `pin` already follows.
-    const heights = anchorsScroll() ? null : new WeakMap<Element, number>();
+    const heights = new WeakMap<Element, number>();
+    rowHeights.current = heights;
     const hold = (entries: ResizeObserverEntry[]) => {
-      if (!heights) return;
+      if (anchorsScroll()) return;
+      // The long ones fold first, whichever observer the browser runs first: folding after this one had its turn, what
+      // is on screen moved for a frame, or went blank.
+      const landed = entries.map((entry) => entry.target).filter((row) => justLanded.current.has(row));
+      if (landed.length) measureOverflowsIn(landed);
       const holding = !stick.current && Date.now() >= autoScrollUntil.current;
       const scrollTop = holding ? el.scrollTop : 0;
       const listTop = holding ? el.getBoundingClientRect().top - scrollTop : 0;
@@ -2512,15 +2540,20 @@ function ChannelView({
         const before = heights.get(target);
         // Prefer the ResizeObserver's own measured block size to avoid forcing a synchronous offsetHeight layout pass
         // across every mounted row on WebKit; fall back to offsetHeight in minimal DOMs without borderBoxSize.
-        const boxSize = entry.borderBoxSize?.[0]?.blockSize;
+        // A row that just landed can have folded since it was measured, in this very frame (`useOverflows`).
+        const measured = entry.borderBoxSize?.[0]?.blockSize;
+        const boxSize = justLanded.current.delete(target) ? undefined : measured;
         const after = typeof boxSize === "number" && boxSize > 0 ? Math.round(boxSize) : target.offsetHeight;
         heights.set(target, after);
-        if (before === undefined) first.push(target);
-        else if (holding && before !== after)
+        // Folded since: Safari still remembers it whole, and skipped now, it would stand that tall again. Its next entry,
+        // at the height it has now, marks it.
+        const folded = boxSize === undefined && measured !== undefined && Math.abs(measured - after) > 1;
+        if (target.dataset.sized === undefined && !folded) first.push(target);
+        if (before !== undefined && holding && before !== after)
           resized.push({ top: target.getBoundingClientRect().top - listTop, before, after });
       }
       // Marking a row enables content-visibility on WebKit. Finish measuring the batch before any style changes.
-      for (const row of first) if (row.dataset.sized === undefined) row.dataset.sized = "";
+      for (const row of first) row.dataset.sized = "";
       if (resized.length) move.by(anchorShift(resized, scrollTop));
     };
     // What stands above the list folding away (the day's greeting, a bar) moves its top edge up: read further up, the
@@ -2572,6 +2605,7 @@ function ChannelView({
    */
   const toBottom = (smooth = false, sent = false) => {
     const el = scroller.current;
+    if (el && listMover(el).waits(() => toBottomRef.current(smooth, sent))) return;
     const glide = smooth && !reducedMotion && typeof el?.scrollTo === "function";
     // Far from the end, or away from the latest page, a glide would run through every row in the way, each drawn and
     // measured as it passes: it froze and went on, again and again. Back to the latest page with its last rows drawn
@@ -2601,6 +2635,8 @@ function ChannelView({
     movedByPerson.current = false;
     setHold(false);
     clearUnseen();
+    // The rows kept while they read up there leave again, as when the person scrolls down here by themselves.
+    if (drawnTop !== null) trimSoon();
   };
   toBottomRef.current = toBottom;
   const previousSlots = useRef(slotsKey);
@@ -2957,7 +2993,11 @@ function ChannelView({
    */
   const revealAbove = (hold = true) => {
     if (firstRow === 0) return false;
-    if (revealTo.current !== null) return true;
+    if (revealTo.current !== null) {
+      // On their way since the list was pinned to its end, with no place to hold: the person scrolls up now.
+      if (hold && anchor.current === null) keepPlace();
+      return true;
+    }
     const top = timeline[Math.max(0, firstRow - REVEAL_ROWS)]?.key;
     if (top === undefined) return false;
     if (hold) keepPlace();
@@ -2965,16 +3005,24 @@ function ChannelView({
     startTransition(() => setDrawnTop(top));
     return true;
   };
-  // Rows too short to fill the screen above the newest get more at once: nothing would scroll to bring them, and the
-  // conversation would look as if it began there. A list with no layout to read (a test's page) gets every row.
   const rowsAbove = firstRow > 0;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: checked as the rows drawn change, and once there are rows above them
-  useLayoutEffect(() => {
+  // A mouse or a trackpad points at the list: it can scroll any moment.
+  const pointed = useRef(false);
+  /**
+   * Rows too short to fill the screen above the newest get more at once: nothing would scroll to bring them, and the
+   * conversation would look as if it began there. Pointed at, a list Safari holds no place in gets as many as a scroll
+   * keeps ahead: with one screen, the first swipe ran into the list's top before it could move by the rows landing
+   * above, and stopped there. A list with no layout to read (a test's page) gets every row.
+   */
+  const fillAbove = () => {
     const el = scroller.current;
     if (!el || !rowsReady || !rowsAbove) return;
+    const screens = pointed.current && !anchorsScroll() ? PAGE_AHEAD_SCREENS : 1;
     if (el.clientHeight === 0) setDrawAll(true);
-    else if (stick.current && el.scrollHeight - el.clientHeight < el.clientHeight) revealAbove(false);
-  }, [rowsReady, drawnTop, rowsAbove]);
+    else if (stick.current && el.scrollHeight - el.clientHeight < el.clientHeight * screens) revealAbove(false);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: checked as the rows drawn change, and once there are rows above them
+  useLayoutEffect(fillAbove, [rowsReady, drawnTop, rowsAbove]);
   // Before paint: the rows show at the message in the frame they first draw.
   // biome-ignore lint/correctness/useExhaustiveDependencies: steps while the timeline grows
   useLayoutEffect(() => {
@@ -3072,12 +3120,14 @@ function ChannelView({
   }, [found, focusDone, focusTarget, serverRead, introPending, around, messages.isFetching]);
   /** A quote was clicked: the original on screen, or paged in like `?m=`. */
   const jumpTo = (messageId: string, quiet = false) => {
+    if (scroller.current && listMover(scroller.current).waits(() => jumpLatest.current(messageId, quiet))) return;
     quietJump.current = quiet;
     if (highlightMessage(scroller.current, messageId)) {
       goingTo.current = { id: messageId, landed: true };
       jumping.current = false;
       setFocusDone(true);
       stick.current = false;
+      keepDrawn();
       if (!panel) setSearchOpen(false);
       return;
     }
@@ -3435,6 +3485,8 @@ function ChannelView({
           landChatItem(el, line, "start");
           return;
         }
+        // Past the divider already, still for a while over a long answer: that is reading, never taken back up.
+        if (top < el.scrollTop) return;
         autoScrollUntil.current = Date.now() + 600;
         if (!reducedMotion && typeof el.scrollTo === "function") el.scrollTo({ top: top - 12, behavior: "smooth" });
         else el.scrollTop = top - 12;
@@ -3979,6 +4031,13 @@ function ChannelView({
                             aria-label={t("channel.messages")}
                             aria-live="polite"
                             aria-relevant="additions"
+                            onPointerEnter={(e) => {
+                              pointed.current = e.pointerType === "mouse";
+                              fillAbove();
+                            }}
+                            onPointerLeave={() => {
+                              pointed.current = false;
+                            }}
                             onWheel={(e) => {
                               markScrollGesture();
                               if (e.deltaY < 0) {
@@ -3988,7 +4047,8 @@ function ChannelView({
                                 // where the wheel takes it when the rows above land without moving it. The wheel brings
                                 // the rows above itself, and once every row is drawn, the page before.
                                 const el = e.currentTarget;
-                                if (el.scrollTop <= el.clientHeight * PAGE_AHEAD_SCREENS && !revealAbove()) loadOlder();
+                                const readTop = el.scrollTop + listMover(el).held;
+                                if (readTop <= el.clientHeight * PAGE_AHEAD_SCREENS && !revealAbove()) loadOlder();
                               } else markGesture();
                             }}
                             onTouchMove={() => {
