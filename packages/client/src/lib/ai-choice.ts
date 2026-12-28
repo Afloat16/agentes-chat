@@ -216,7 +216,11 @@ export function aiChoiceRows(hub: AiHub | null | undefined, ctx: AiChoiceContext
   return AI_CHOICE_GROUPS.flatMap((g) => rows.filter((r) => r.group === g));
 }
 
-/** The models an API key calls, Automático first: its provider's in the catalog, or its endpoint's own. */
+/**
+ * The models an API key calls, Automático first: its provider's in the catalog, or its endpoint's own. All of them, in
+ * the server's order (OpenRouter's good picks, then the rest of its list, ADR 0087 §9): `pick: false` only keeps the
+ * long list from a workspace without the key, and here there is one.
+ */
 export function apiKeyModels(
   t: TFunction,
   key: { provider: string | null; endpointKey: string | null },
@@ -224,7 +228,7 @@ export function apiKeyModels(
   models: readonly Model[],
 ): ModelRow[] {
   const list = models.filter((m) =>
-    key.endpointKey ? m.endpoint?.credentialId === key.endpointKey : m.provider === key.provider && m.pick !== false,
+    key.endpointKey ? m.endpoint?.credentialId === key.endpointKey : m.provider === key.provider,
   );
   return [
     {

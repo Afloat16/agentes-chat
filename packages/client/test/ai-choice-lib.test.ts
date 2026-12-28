@@ -251,6 +251,49 @@ describe("what a row chooses and saves", () => {
     expect(aiChoiceEfforts(k, custom, [], [{ id: custom }])).toEqual(["low", "medium", "high"]);
   });
 
+  test("an OpenRouter key offers its whole list, picks first, so a :free model can be chosen", () => {
+    const [k] = aiChoiceRows(hub([], [key("or", { provider: "openrouter" })]), ctx());
+    if (!k) throw new Error("row");
+    const priced = { inputUsdPerMTok: 1, outputUsdPerMTok: 1 };
+    const listed = (id: string, label: string, pick: boolean): Model => ({
+      id,
+      label,
+      provider: "openrouter",
+      pick,
+      ...priced,
+    });
+    // As GET …/models sends them: the picks (`pick: true`), then the rest of OpenRouter's list (`pick: false`).
+    const models: Model[] = [
+      listed("~z-ai/glm-latest", "Z.ai: GLM Latest", true),
+      listed("z-ai/glm-5.3:free", "Z.ai: GLM 5.3 (free)", false),
+      listed("qwen/qwen3.7-flash", "Qwen: Qwen3.7 Flash", false),
+      listed("google/gemma-4-31b-it:free", "Google: Gemma 4 31B (free)", false),
+      // Another provider's models stay out of this key's list, whatever their `pick`.
+      { id: "claude-a", label: "Claude A", provider: "anthropic", ...priced },
+      { id: "gpt-b", label: "GPT B (free)", provider: "openai", pick: false, ...priced },
+    ];
+    const rows = aiChoiceModels(t, k, { current: null, options: [], models });
+    expect(rows.map((r) => r.value)).toEqual([
+      "auto",
+      "~z-ai/glm-latest",
+      "z-ai/glm-5.3:free",
+      "qwen/qwen3.7-flash",
+      "google/gemma-4-31b-it:free",
+    ]);
+    // What typing "fre" in the select's search finds.
+    expect(rows.filter((r) => r.label.toLowerCase().includes("fre")).map((r) => r.value)).toEqual([
+      "z-ai/glm-5.3:free",
+      "google/gemma-4-31b-it:free",
+    ]);
+    // A model off the picks can be the one chosen.
+    const chosen = aiChoiceModels(t, k, {
+      current: { brain: "model", model: "z-ai/glm-5.3:free" },
+      options: [],
+      models,
+    });
+    expect(chosen.filter((r) => r.checked).map((r) => r.value)).toEqual(["z-ai/glm-5.3:free"]);
+  });
+
   test("the current choice as each target's own view says it", () => {
     expect(
       currentOf(
