@@ -1,7 +1,14 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createFakeVoiceService, type FakeVoiceService, userTopic } from "@agenteschat/adapters";
 import { and, eq, gte, schema } from "@agenteschat/db";
-import { forgetVoiceConfig, type JudgeRequest, SURFACE_PREFIX, WHO_KIND } from "@agenteschat/engine";
+import {
+  type CallsEngine,
+  forgetVoiceConfig,
+  type JudgeRequest,
+  SURFACE_PREFIX,
+  WHO_KIND,
+  WHO_TIMEOUT_MS,
+} from "@agenteschat/engine";
 import type { ModelRequest } from "@agenteschat/providers";
 import { cameraSceneMeta } from "@agenteschat/ui/camera/catalog";
 import { createLogger } from "../src/logger";
@@ -51,7 +58,7 @@ beforeAll(async () => {
       if (kind !== WHO_KIND) return undefined;
       whoAsked.push(request);
       const turn = String(state.turn);
-      if (turn === "slow") throw new Error("no answer in time");
+      if (turn === "down") throw new Error("no answer");
       return WHO_PICKS[turn];
     },
   });
@@ -537,7 +544,8 @@ test("who answers a turn: the router's judge, when chosen, picks among the agent
   // Each pick is logged with its reason and time, never the turn's words: a turn nobody answered can be traced here.
   const picks = logged.filter((l) => l.msg === "voice who").map((l) => l.fields);
   expect(picks.at(-2)).toMatchObject({ callId, answer: [org.agentId], reason: expect.stringMatching(/^agent /) });
-  expect(picks.at(-1)).toMatchObject({ callId, answer: [], reason: expect.stringMatching(/^nobody /) });
+  expect(picks.at(-1)).toMatchObject({ callId, answer: [], reason: expect.stringMatching(/^nobody /), named: true });
+  expect(picks.at(-1)?.failed).toBeUndefined();
   expect(typeof picks.at(-1)?.ms).toBe("number");
   expect(JSON.stringify(picks)).not.toContain("privado");
   expect(await answer("Bom dia, pessoal!")).toEqual([org.agentId, other]);
@@ -555,10 +563,20 @@ test("who answers a turn: the router's judge, when chosen, picks among the agent
   // The name the service heard in the turn, misheard or not, reaches the judge.
   await who("Deve, qual é o prazo?", org.agentId, "Dev");
   expect(whoAsked.at(-1)?.state).toMatchObject({ turn: "Deve, qual é o prazo?", possiblySaid: "Dev" });
-  // No answer in time: a conflict, and nobody answers the turn.
-  const slow = await who("slow");
-  expect(slow.status).toBe(409);
-  expect(((await slow.json()) as { error: { code: string } }).error.code).toBe("call.who_failed");
+  // No answer: a conflict, and nobody answers the turn.
+  const down = await who("down");
+  expect(down.status).toBe(409);
+  expect(((await down.json()) as { error: { code: string } }).error.code).toBe("call.who_failed");
+  const last = () => logged.filter((l) => l.msg === "voice who").at(-1)?.fields;
+  expect(last()).toMatchObject({ callId, answer: [], named: false, failed: "Error", ms: expect.any(Number) });
+  // The agent it asks answers all the same, and only the log says the decision failed: here, late.
+  const engine = t.engine.calls as CallsEngine;
+  const { judge } = engine;
+  engine.judge = { ask: () => Bun.sleep(WHO_TIMEOUT_MS + 50).then(() => Promise.reject(new Error("no answer"))) };
+  const late = await who("Dev, qual é o prazo?");
+  engine.judge = judge;
+  expect(await late.json()).toEqual({ answer: [org.agentId], reason: "named" });
+  expect(last()).toMatchObject({ answer: [org.agentId], reason: "named", named: true, failed: "late" });
   expect((await who("Bom dia, pessoal!", other)).status).toBe(403);
   // A turn keeping the agents out: nobody answers, and the service is told to hold them out until one is named.
   const out = (await (await who("essa parte a gente resolve sozinho")).json()) as { answer: string[]; aside?: boolean };

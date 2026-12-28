@@ -376,7 +376,15 @@ any agent gets exactly one; "go on" right after an agent spoke gives it the floo
 is theirs; a line that names an agent of the call and gives it something to do is for that agent, also when it sounds
 like an aside; a line said to a name that isn't in the call is for nobody. Recorded as usage kind `router` with the workspace and the agent the service expected, within the
 workspace's standing. The server waits 2.8 s, the service 3.5 s (a live call's judge took up to 2.5 s end to end); no
-answer in time, or an error, means nobody answers that turn (logged). When the
+answer in time, an error, or a reply that can't be read is a decision that failed, never "nobody". The one agent the
+turn calls or asks then answers it (`calledAgent`): its name set off by punctuation, opening a sentence or a clause, or
+anywhere in a question, in that order. The turn's last sentence with such a name decides; a question with none goes to
+the name the service heard. When two names fit alike there, or the name is a person's too, nobody answers. Nor does
+anyone for a name inside a statement ("I sent it to Ada"), so such a mention doesn't end a keep-out. A statement that
+opens with a name ("Ada sent it") can't be told from a request, and goes to that agent, whose own prompt lets it keep
+quiet. In an outside meeting nobody answers a turn whose decision failed: an agent that cuts in on outsiders is worse
+than one asked twice. Each pick is logged ("voice who") with its time and whether the turn names an agent, and a failed
+one with why (`failed`: `late`, `unreadable`, or the error's code or name), never with words of the call. When the
 service hangs up on the request, the model call stops with it. The service decides alone only for the app's "talk to"
 pick and one person alone with one agent. It asks early, at the first pause inside a turn, and once more at a later
 pause only after about six more words of speech; it uses that answer when the turn ends with the same words and
@@ -488,8 +496,11 @@ plan never leaves its computer.
 - **Who answers next** is decided the same way (`decideOnOwnAi`), on the first agent to have joined whose AI answers at
   once: the workspace's key, on its small model, or a plan whose CLI's process stays open, on its everyday model, in a
   process apart from those that speak and only where the plan serves who brought that agent. When none can now, as when
-  the processes that speak take all the room there is, or the one asked refuses, a rule picks: the agent the line names,
-  else the one whose words came last, else the only one there, else nobody. The agent's seat shows nothing of it. Usage
+  the processes that speak take all the room there is, or the one asked refuses, a rule picks: the agent the line calls,
+  else the first it names, else the one whose words came last, else the only one there, else nobody. An AI that refuses
+  once, or fails twice in a row (late, or a reply that can't be read), isn't asked for a while, and another agent's
+  decides; an unreadable reply counts only with another agent in the call, and in an outside meeting neither counts. The
+  agent's seat shows nothing of it. Usage
   is kind `voice`. Any process of the server may be asked, and each remembers only what it opened itself. So the one told
   that an agent left tells the others (`shareCallAgents`), and closes the session that decides by its id too, in case
   whoever opened it stopped since. That id is found from the AI the agent has as it leaves: where that changed since, as
