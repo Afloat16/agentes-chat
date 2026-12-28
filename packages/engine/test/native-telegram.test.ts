@@ -606,6 +606,79 @@ test("a text document comes back as its words, cut, inside one outside-content b
   expect(cut.content.length).toBeLessThan(long.length);
 });
 
+/** A bot heard Ada send `rest`; its file server answers `served`. Without `artifacts`, the server keeps no files. */
+async function botSentBy(rest: Record<string, unknown>, served: () => Response, artifacts = true) {
+  const tg = fakeTelegram({ getFile: (body) => ({ file_id: body.file_id, file_path: "documents/file_1.bin" }) });
+  const fetched: string[] = [];
+  const http = (async (url: string | URL | Request, init?: RequestInit) => {
+    if (!String(url).includes("/file/bot")) return tg.http(url, init);
+    fetched.push(String(url));
+    return served();
+  }) as typeof fetch;
+  f = await setup({
+    toolSources: [
+      {
+        name: "native",
+        tools: (ctx) =>
+          createNativeConnectorToolSource({
+            ...deps(http),
+            ...(artifacts ? { artifacts: f.artifactDeps } : {}),
+          }).tools(ctx),
+      },
+    ],
+  });
+  const ctx = await runContext(f);
+  const row = await createApiKeyConnection(deps(http), f.owner.id, f.org.id, { connector: "telegram", apiKey: TOKEN });
+  const secret = String(tg.calls.find((c) => c.method === "setWebhook")?.body.secret_token);
+  const update = JSON.stringify({
+    update_id: 40,
+    message: {
+      message_id: 40,
+      date: 1,
+      chat: { id: 5150, type: "private", first_name: "Ada" },
+      from: { id: 5150, first_name: "Ada" },
+      ...rest,
+    },
+  });
+  await handleTelegramWebhook(deps(http), row.id, secret, update);
+  const download = () => call(ctx, "telegram_download_file", { chat_id: "5150", message_id: 40 });
+  return { tg, fetched, download };
+}
+
+const DOCUMENT = { document: { file_id: "doc-1", file_name: "report.bin" } };
+
+test("an empty list of photo sizes is no file, and the message is still heard", async () => {
+  await botSentBy({ photo: [], caption: "Acme invoice" }, () => new Response("x"));
+  const [kept] = await f.db.select().from(schema.telegramUpdates);
+  expect(kept).toMatchObject({ text: "Acme invoice", fileId: null, fileName: null });
+});
+
+test("a download that breaks off halfway says so and keeps nothing", async () => {
+  let pulls = 0;
+  const broken = () =>
+    new Response(
+      new ReadableStream({
+        pull(controller) {
+          if (pulls++ === 0) controller.enqueue(new Uint8Array([1, 2, 3]));
+          else controller.error(new TypeError("The socket connection was closed unexpectedly."));
+        },
+      }),
+    );
+  const { download } = await botSentBy(DOCUMENT, broken);
+  const out = await download();
+  expect(out).toMatchObject({ isError: true, data: { code: "connector.failed" } });
+  expect(out.content).toContain("broke off before the whole file came: nothing was kept");
+  expect(await f.db.select().from(schema.artifacts)).toHaveLength(0);
+});
+
+test("a server that keeps no files says so before it asks Telegram for one", async () => {
+  const { tg, fetched, download } = await botSentBy(DOCUMENT, () => new Response("x"), false);
+  const out = await download();
+  expect(out).toMatchObject({ isError: true, content: expect.stringContaining("nothing was downloaded") });
+  expect(tg.calls.some((c) => c.method === "getFile")).toBe(false);
+  expect(fetched).toHaveLength(0);
+});
+
 test("a server the internet doesn't reach polls its bots instead", async () => {
   const tg = fakeTelegram({ getUpdates: () => [privateMessage(10, "Olá")] });
   await world(tg.http, "http://localhost:3000");

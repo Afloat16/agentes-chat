@@ -66,10 +66,18 @@ async function downloadTelegramFile(http: typeof fetch, secret: ConnectionSecret
   }
   const parts: Uint8Array[] = [];
   let size = 0;
-  for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
-    size += part.byteLength;
-    if (size > DOWNLOAD_MAX) return null;
-    parts.push(part);
+  try {
+    for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
+      size += part.byteLength;
+      if (size > DOWNLOAD_MAX) return null;
+      parts.push(part);
+    }
+  } catch {
+    // A connection that drops, or the time running out, halfway through the body.
+    throw new NativeError(
+      "connector.failed",
+      "The download from Telegram broke off before the whole file came: nothing was kept. Try again in a minute.",
+    );
   }
   const bytes = new Uint8Array(size);
   let at = 0;
@@ -184,7 +192,7 @@ const chatTitle = (c: TgChat) =>
 /** What a message holds when it has no text: "[photo]", "[file report.pdf]". */
 function bodyOf(m: TgMessage) {
   const text = m.text ?? m.caption ?? "";
-  const media = m.photo
+  const media = m.photo?.length
     ? "[photo]"
     : m.document
       ? `[file ${m.document.file_name ?? ""}]`.replace(" ]", "]")
@@ -228,7 +236,8 @@ export interface TgKeptFile {
  */
 export function fileOf(m: TgMessage): TgKeptFile | null {
   const area = (p: { width?: number; height?: number }) => (p.width ?? 0) * (p.height ?? 0);
-  const photo = m.photo?.reduce((a, b) => (area(b) >= area(a) ? b : a));
+  // `reduce` throws on an empty list, and one bad update would stop every one after it.
+  const photo = m.photo?.length ? m.photo.reduce((a, b) => (area(b) >= area(a) ? b : a)) : undefined;
   if (photo?.file_id) {
     return { id: photo.file_id, name: `photo-${m.message_id}.jpg`, type: "image/jpeg", size: photo.file_size ?? null };
   }
@@ -539,6 +548,9 @@ const tools: Record<string, NativeTool> = {
       required: ["chat_id", "message_id"],
     },
     async run(input, call) {
+      if (!call.keep) {
+        throw new NativeError("connector.failed", "This server can't keep files for agents: nothing was downloaded.");
+      }
       const messageId = Math.trunc(Number(input.message_id));
       const [row] = await call.db
         .select({
@@ -574,9 +586,6 @@ const tools: Record<string, NativeTool> = {
       if (!found.file_path || (found.file_size ?? 0) > DOWNLOAD_MAX) return { content: tooBig, isError: true };
       const bytes = await downloadTelegramFile(call.http, call.secret, found.file_path);
       if (!bytes) return { content: tooBig, isError: true };
-      if (!call.keep) {
-        throw new NativeError("connector.failed", "This server can't keep files for agents: nothing was downloaded.");
-      }
       return call.keep(
         { name, contentType: row.fileType ?? "application/octet-stream", bytes },
         `sent on Telegram to ${call.connection.accountLabel ?? "the bot"}`,
