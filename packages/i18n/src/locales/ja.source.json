@@ -68137,5 +68137,47 @@
   },
   "accountSwitch.wentOn": {
     "value": "Went on with <to></to>"
+  },
+  "coding.launch.mode": {
+    "value": "{{app}} refused the thread permission set on this connection. Choose another one in the connection, or approve more access in {{app}}, and try again."
+  },
+  "coding.mode.title": {
+    "value": "Default thread permission"
+  },
+  "coding.mode.ask.title": {
+    "value": "Supervised"
+  },
+  "coding.mode.ask.description": {
+    "value": "Asks before running commands and changing files."
+  },
+  "coding.mode.auto.title": {
+    "value": "Auto"
+  },
+  "coding.mode.auto.description": {
+    "value": "The AI approves routine actions and asks about risky ones. Where Auto isn't available, threads run in Auto-accept edits or Supervised. OpenCode always asks."
+  },
+  "coding.mode.full.title": {
+    "value": "Full access"
+  },
+  "coding.mode.full.description": {
+    "value": "Runs commands and changes files without asking."
+  },
+  "coding.mode.fullConfirm": {
+    "value": "Threads agents start through this connection will change files and run commands without asking anyone."
+  },
+  "coding.mode.fullAction": {
+    "value": "Give full access"
+  },
+  "coding.mode.approvals": {
+    "value": "Approvals in agentes.chat still apply, and agents set to Always ask still ask for approval."
+  },
+  "coding.audit.mode_changed": {
+    "value": "Set the coding app's permissions to {{mode}}"
+  },
+  "coding.mode.edits.title": {
+    "value": "Auto-accept edits"
+  },
+  "coding.mode.edits.description": {
+    "value": "Approves edits and asks before other actions."
   }
 }

@@ -13923,6 +13923,7 @@
       "worktree": "{{app}} n’a pas pu démarrer. La branche de départ est introuvable.",
       "chooseModel": "Aucun modèle par défaut n’est défini dans T3 Code pour {{project}}. Quel modèle voulez-vous utiliser pour cette session ? Vous pouvez saisir fournisseur/modèle.",
       "missingModel": "{{app}} n’a pas pu démarrer la session sans modèle par défaut. Choisissez-en un dans les paramètres du projet et réessayez.",
+      "mode": "{{app}} a refusé l’autorisation des fils définie sur cette connexion. Choisissez-en une autre dans la connexion ou accordez plus d’accès dans {{app}}, puis réessayez.",
       "parameters": "{{app}} a refusé les paramètres de la session. Vérifiez l’intégration avant de réessayer.",
       "unconfirmed": "{{app}} n’a pas confirmé le démarrage de la session. Vérifiez dans l’application avant de réessayer."
     },
@@ -13941,7 +13942,30 @@
       "started": "A lancé une tâche de développement",
       "sent": "A envoyé des instructions pour une tâche de développement",
       "stopped": "A arrêté une tâche de développement",
-      "merged": "A fusionné la PR d'une session de code"
+      "merged": "A fusionné la PR d'une session de code",
+      "mode_changed": "A réglé les autorisations de l’application de développement sur {{mode}}"
+    },
+    "mode": {
+      "title": "Autorisation par défaut des fils",
+      "ask": {
+        "title": "Supervisé",
+        "description": "Demande avant de lancer des commandes et de modifier des fichiers."
+      },
+      "edits": {
+        "title": "Accepter les modifications",
+        "description": "Approuve les modifications et demande avant les autres actions."
+      },
+      "auto": {
+        "title": "Automatique",
+        "description": "L’IA approuve les actions courantes et demande pour celles à risque. Là où ce mode n’est pas disponible, les fils utilisent Accepter les modifications ou Supervisé. OpenCode demande toujours."
+      },
+      "full": {
+        "title": "Accès complet",
+        "description": "Lance des commandes et modifie des fichiers sans demander."
+      },
+      "fullConfirm": "Les fils que les agents ouvrent par cette connexion modifieront des fichiers et lanceront des commandes sans rien demander à personne.",
+      "fullAction": "Donner l’accès complet",
+      "approvals": "Les approbations d’agentes.chat s’appliquent toujours, et les agents réglés sur Toujours demander demandent toujours l’approbation."
     }
   },
   "codeSessions": {

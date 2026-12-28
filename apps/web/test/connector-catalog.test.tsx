@@ -410,6 +410,50 @@ describe("coding apps in the store", () => {
     expect(state.calls.filter((c) => c.method === "customConnectors.connect")).toHaveLength(1);
   });
 
+  test("a T3 Code connection's Full access saves only from its own button", async () => {
+    const state = seedState({ connections: [] });
+    const api = createFakeApi(state);
+    await api.customConnectors.connect(ORG_ID, { serverUrl: "https://oauth.t3.example.com/mcp", returnTo: "/" });
+    const list = api.customConnectors.list;
+    const launch = {
+      name: "t3_thread_launch",
+      label: "Launch",
+      description: "",
+      access: null,
+      readOnlyHint: false,
+      firstSeenAt: "2026-01-01T12:00:00.000Z",
+    };
+    api.customConnectors.list = async (orgId) =>
+      (await list(orgId)).map((s) => ({ ...s, codingMode: s.codingMode ?? "ask", tools: [launch] }));
+    const saved = () => state.calls.filter((c) => c.method === "customConnectors.setCodingMode").map((c) => c.args[2]);
+    const { store } = await open(state, api);
+    const detail = await openService(store, "T3 Code");
+    await click(within(detail).getByRole("button", { name: "Gerenciar conexão" }));
+    await settle(4);
+    const row = () => within(conn()).getByRole("button", { name: /Permissão padrão das threads/ });
+    expect(row().textContent).toContain("Supervisionado");
+    const choices = async () => {
+      await click(row());
+      await settle(2);
+      return within(screen().getByRole("dialog", { name: "Permissão padrão das threads" }));
+    };
+    const first = await choices();
+    expect(first.getAllByRole("radio")).toHaveLength(4);
+    await click(first.getByRole("radio", { name: /Automático/ }));
+    await settle(4);
+    expect(saved()).toEqual(["auto"]);
+    expect(row().textContent).toContain("Automático");
+    const again = await choices();
+    await click(again.getByRole("radio", { name: /Acesso total/ }));
+    await settle(2);
+    // One click on Full access saves nothing: it says what it does and waits for its own button.
+    expect(saved()).toEqual(["auto"]);
+    expect(again.getByRole("alert").textContent).toContain("sem perguntar a ninguém");
+    await click(again.getByRole("button", { name: "Dar acesso total" }));
+    await settle(4);
+    expect(saved()).toEqual(["auto", "full"]);
+  });
+
   test("the Orca computer is listed by name in Apps and can be managed from the store", async () => {
     const state = seedState({ connections: [] });
     const api = createFakeApi(state);

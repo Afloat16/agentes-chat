@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { BlobStore, PubSub } from "@agenteschat/adapters";
 import { and, asc, type Database, type Executor, eq, inArray, isNull, like, schema, sql } from "@agenteschat/db";
+import type { CodingMode } from "@agenteschat/providers/coding";
 import { releaseUnasked } from "../approvals";
 import { recordAudit } from "../audit";
 import { caches } from "../cache";
@@ -241,6 +242,8 @@ export interface CustomServerView {
   instructions: { text: string; cut: boolean; maxChars: number } | null;
   /** Agents granted its tools get `instructions`: on unless who may change the connection turned it off. */
   useInstructions: boolean;
+  /** A coding app's connection: how much the app does on its own in an agent's session (ADR 0320, 2026-12-26). */
+  codingMode: CodingMode;
   reviewedAt: string | null;
   createdAt: string;
   /**
@@ -387,6 +390,7 @@ function view(c: ConnectorConnection, tools: ToolRow[], whole = true, actorId?: 
       events: [],
       instructions: null,
       useInstructions: c.useInstructions,
+      codingMode: c.codingMode,
       reviewedAt: null,
       createdAt: c.createdAt.toISOString(),
       ownerUserId: c.ownerUserId,
@@ -410,13 +414,14 @@ function view(c: ConnectorConnection, tools: ToolRow[], whole = true, actorId?: 
     events: connectorEventsOf(c.serverUrl),
     instructions: whole ? instructionsShown(c.instructions) : null,
     useInstructions: c.useInstructions,
+    codingMode: c.codingMode,
     reviewedAt: c.reviewedAt ? c.reviewedAt.toISOString() : null,
     createdAt: c.createdAt.toISOString(),
     ownerUserId: c.ownerUserId,
   };
 }
 
-async function loadCustom(db: Database, orgId: string, id: string) {
+export async function loadCustom(db: Database, orgId: string, id: string) {
   const [c] = await db
     .select()
     .from(connectorConnections)
@@ -964,7 +969,8 @@ export async function syncCustomTools(deps: CustomDeps, c: ConnectorConnection) 
 }
 
 /** The server as stored now (a listing may have just changed its icon). */
-async function serverView(db: Database, orgId: string, id: string) {
+/** One server by address as the apps read it, after a change of one of its settings elsewhere. */
+export async function serverView(db: Database, orgId: string, id: string) {
   return view(await loadCustom(db, orgId, id), await toolRows(db, [id]));
 }
 

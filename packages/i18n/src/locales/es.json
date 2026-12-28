@@ -13851,6 +13851,7 @@
       "worktree": "{{app}} no pudo empezar. No encontró la rama desde la que trabajar.",
       "chooseModel": "T3 Code no tiene un modelo predeterminado para {{project}}. ¿Qué modelo quieres usar en esta sesión? Puedes escribir proveedor/modelo.",
       "missingModel": "{{app}} no pudo iniciar la sesión porque falta un modelo predeterminado. Elige uno en la configuración del proyecto y vuelve a intentarlo.",
+      "mode": "{{app}} rechazó el permiso de los hilos de esta conexión. Elige otro en la conexión o aprueba más acceso en {{app}} y vuelve a intentarlo.",
       "parameters": "{{app}} rechazó los parámetros de la sesión. Revisa la integración antes de volver a intentarlo.",
       "unconfirmed": "{{app}} no confirmó si se inició la sesión. Compruébalo en la aplicación antes de volver a intentarlo."
     },
@@ -13869,7 +13870,30 @@
       "started": "Inició una tarea de programación",
       "sent": "Envió instrucciones a una tarea de programación",
       "stopped": "Detuvo una tarea de programación",
-      "merged": "Integró la PR de una sesión de código"
+      "merged": "Integró la PR de una sesión de código",
+      "mode_changed": "Cambió los permisos en la app de programación a {{mode}}"
+    },
+    "mode": {
+      "title": "Permiso predeterminado de los hilos",
+      "ask": {
+        "title": "Supervisado",
+        "description": "Pregunta antes de ejecutar comandos y cambiar archivos."
+      },
+      "edits": {
+        "title": "Aceptar ediciones",
+        "description": "Aprueba las ediciones y pregunta antes de otras acciones."
+      },
+      "auto": {
+        "title": "Automático",
+        "description": "La IA aprueba acciones rutinarias y pregunta por las arriesgadas. Donde este modo no está disponible, los hilos usan Aceptar ediciones o Supervisado. OpenCode siempre pregunta."
+      },
+      "full": {
+        "title": "Acceso total",
+        "description": "Ejecuta comandos y cambia archivos sin preguntar."
+      },
+      "fullConfirm": "Los hilos que los agentes abran por esta conexión cambiarán archivos y ejecutarán comandos sin preguntar a nadie.",
+      "fullAction": "Dar acceso total",
+      "approvals": "Las aprobaciones de agentes.chat siguen aplicándose, y los agentes en Preguntar siempre siguen pidiendo aprobación."
     }
   },
   "codeSessions": {

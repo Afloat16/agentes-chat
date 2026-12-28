@@ -13484,6 +13484,7 @@
       "worktree": "{{app}} kon niet starten. De branch om vanaf te werken is niet gevonden.",
       "chooseModel": "In T3 Code is geen standaardmodel ingesteld voor {{project}}. Welk model wil je voor deze sessie gebruiken? Je kunt aanbieder/model invoeren.",
       "missingModel": "{{app}} kon de sessie niet starten zonder standaardmodel. Kies er een in de projectinstellingen en probeer het opnieuw.",
+      "mode": "{{app}} heeft de threadmachtiging van deze verbinding geweigerd. Kies een andere in de verbinding of keur meer toegang goed in {{app}} en probeer het opnieuw.",
       "parameters": "{{app}} heeft de sessieparameters geweigerd. Controleer de integratie voordat je het opnieuw probeert.",
       "unconfirmed": "{{app}} heeft niet bevestigd of de sessie is gestart. Controleer dit in de app voordat je het opnieuw probeert."
     },
@@ -13502,7 +13503,30 @@
       "started": "Heeft een programmeertaak gestart",
       "sent": "Heeft instructies gestuurd voor een programmeertaak",
       "stopped": "Heeft een programmeertaak gestopt",
-      "merged": "Voegde de PR van een codesessie samen"
+      "merged": "Voegde de PR van een codesessie samen",
+      "mode_changed": "Heeft de rechten van de programmeerapp op {{mode}} gezet"
+    },
+    "mode": {
+      "title": "Standaardrecht van threads",
+      "ask": {
+        "title": "Onder toezicht",
+        "description": "Vraagt voordat het commando’s uitvoert en bestanden wijzigt."
+      },
+      "edits": {
+        "title": "Wijzigingen accepteren",
+        "description": "Keurt wijzigingen goed en vraagt vóór andere acties."
+      },
+      "auto": {
+        "title": "Automatisch",
+        "description": "De AI keurt routineacties goed en vraagt bij riskante. Waar deze modus niet beschikbaar is, gebruiken threads Wijzigingen accepteren of Onder toezicht. OpenCode vraagt altijd."
+      },
+      "full": {
+        "title": "Volledige toegang",
+        "description": "Voert commando’s uit en wijzigt bestanden zonder te vragen."
+      },
+      "fullConfirm": "Threads die agenten via deze verbinding starten, wijzigen bestanden en voeren commando’s uit zonder iemand te vragen.",
+      "fullAction": "Volledige toegang geven",
+      "approvals": "Goedkeuringen in agentes.chat gelden nog steeds, en agenten op Altijd vragen vragen nog steeds om goedkeuring."
     }
   },
   "codeSessions": {

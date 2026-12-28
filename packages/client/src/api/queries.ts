@@ -1,3 +1,4 @@
+import type { CodingMode } from "@agenteschat/providers/coding";
 import type { PackageCard, PackageChoices } from "@agenteschat/tokens/agent-package";
 import { DRIVE_LINK_DEFAULT_MINUTES, type DriveLinkMinutes } from "@agenteschat/tokens/files";
 import { BoundedMap } from "@agenteschat/ui/bounded-map";
@@ -6845,6 +6846,13 @@ export function useCustomServerAction(orgId: string) {
         useInstructions?: boolean;
       }) => api.customConnectors.saveTools(orgId, id, input),
       onSuccess: done,
+    }),
+    /** A coding app's mode (ADR 0320 addendum of 2026-12-26); the dialog says its own failure. */
+    codingMode: useMutation({
+      mutationFn: ({ id, mode }: { id: string; mode: CodingMode }) =>
+        api.customConnectors.setCodingMode(orgId, id, mode),
+      onSuccess: done,
+      meta: { silent: true },
     }),
     disconnect: useMutation({
       mutationFn: (id: string) => api.customConnectors.disconnect(orgId, id),

@@ -13418,6 +13418,7 @@
       "worktree": "{{app}} konnte nicht starten. Der Branch, von dem aus gearbeitet werden soll, wurde nicht gefunden.",
       "chooseModel": "Für {{project}} ist in T3 Code kein Standardmodell festgelegt. Welches Modell soll ich für diese Sitzung verwenden? Du kannst Anbieter/Modell eingeben.",
       "missingModel": "{{app}} konnte die Sitzung ohne Standardmodell nicht starten. Wähle in den Projekteinstellungen ein Modell aus und versuche es erneut.",
+      "mode": "{{app}} hat die Thread-Berechtigung dieser Verbindung abgelehnt. Wähle in der Verbindung eine andere oder genehmige in {{app}} mehr Zugriff und versuche es erneut.",
       "parameters": "{{app}} hat die Sitzungsparameter abgelehnt. Prüfe die Integration vor einem neuen Versuch.",
       "unconfirmed": "{{app}} hat den Start der Sitzung nicht bestätigt. Sieh in der App nach, bevor du es erneut versuchst."
     },
@@ -13436,7 +13437,30 @@
       "started": "Hat eine Programmieraufgabe gestartet",
       "sent": "Hat Anweisungen zu einer Programmieraufgabe gesendet",
       "stopped": "Hat eine Programmieraufgabe gestoppt",
-      "merged": "Hat den PR einer Code-Sitzung zusammengeführt"
+      "merged": "Hat den PR einer Code-Sitzung zusammengeführt",
+      "mode_changed": "Hat die Berechtigungen der Programmier-App auf {{mode}} gesetzt"
+    },
+    "mode": {
+      "title": "Standardberechtigung der Threads",
+      "ask": {
+        "title": "Beaufsichtigt",
+        "description": "Fragt, bevor Befehle laufen und Dateien geändert werden."
+      },
+      "edits": {
+        "title": "Änderungen annehmen",
+        "description": "Genehmigt Änderungen und fragt vor anderen Aktionen."
+      },
+      "auto": {
+        "title": "Automatisch",
+        "description": "Die KI genehmigt Routineaktionen und fragt bei riskanten nach. Wo dieser Modus nicht verfügbar ist, laufen Threads mit „Änderungen annehmen“ oder „Beaufsichtigt“. OpenCode fragt immer."
+      },
+      "full": {
+        "title": "Vollzugriff",
+        "description": "Führt Befehle aus und ändert Dateien ohne Nachfrage."
+      },
+      "fullConfirm": "Threads, die Agenten über diese Verbindung starten, ändern Dateien und führen Befehle aus, ohne jemanden zu fragen.",
+      "fullAction": "Vollzugriff geben",
+      "approvals": "Freigaben in agentes.chat gelten weiterhin, und Agenten auf Immer fragen fragen weiterhin nach Freigabe."
     }
   },
   "codeSessions": {

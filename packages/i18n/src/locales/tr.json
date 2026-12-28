@@ -13349,6 +13349,7 @@
       "worktree": "{{app}} başlayamadı. Çalışmaya başlanacak dal bulunamadı.",
       "chooseModel": "T3 Code’da {{project}} için varsayılan model ayarlanmamış. Bu oturumda hangi modeli kullanmamı istersiniz? Sağlayıcı/model biçiminde yazabilirsiniz.",
       "missingModel": "Varsayılan model seçilmediği için {{app}} oturumu başlatamadı. Proje ayarlarından varsayılan bir model seçip tekrar deneyin.",
+      "mode": "{{app}} bu bağlantıdaki ileti dizisi iznini reddetti. Bağlantıda başka bir izin seçin veya {{app}} içinde daha geniş erişimi onaylayıp tekrar deneyin.",
       "parameters": "{{app}} oturum parametrelerini reddetti. Tekrar denemeden önce entegrasyonu kontrol edin.",
       "unconfirmed": "{{app}} oturumun başlayıp başlamadığını doğrulamadı. Tekrar denemeden önce uygulamadan kontrol edin."
     },
@@ -13367,7 +13368,30 @@
       "started": "Kodlama görevi başlattı",
       "sent": "Kodlama görevine talimat gönderdi",
       "stopped": "Kodlama görevini durdurdu",
-      "merged": "Bir kodlama oturumunun PR'ını birleştirdi"
+      "merged": "Bir kodlama oturumunun PR'ını birleştirdi",
+      "mode_changed": "Kodlama uygulamasının izinlerini {{mode}} olarak değiştirdi"
+    },
+    "mode": {
+      "title": "Varsayılan ileti dizisi izni",
+      "ask": {
+        "title": "Denetimli",
+        "description": "Komut çalıştırmadan ve dosya değiştirmeden önce sorar."
+      },
+      "edits": {
+        "title": "Düzenlemeleri kabul et",
+        "description": "Düzenlemeleri onaylar, diğer işlemlerden önce sorar."
+      },
+      "auto": {
+        "title": "Otomatik",
+        "description": "Yapay zekâ rutin işlemleri onaylar, riskli olanları sorar. Bu modun kullanılamadığı yerlerde ileti dizileri Düzenlemeleri kabul et veya Denetimli modunda çalışır. OpenCode her zaman sorar."
+      },
+      "full": {
+        "title": "Tam erişim",
+        "description": "Sormadan komut çalıştırır ve dosya değiştirir."
+      },
+      "fullConfirm": "Ajanların bu bağlantı üzerinden başlattığı ileti dizileri kimseye sormadan dosyaları değiştirecek ve komut çalıştıracak.",
+      "fullAction": "Tam erişim ver",
+      "approvals": "agentes.chat onayları yine geçerlidir ve Her zaman sor ayarlı ajanlar onay istemeye devam eder."
     }
   },
   "codeSessions": {

@@ -105,6 +105,13 @@ export const connectorConnections = pgTable(
     instructions: text(),
     /** A server by address: agents granted its tools get `instructions` (who may change the connection turns it off). */
     useInstructions: boolean().notNull().default(true),
+    /**
+     * A coding app's connection (ADR 0320, addendum of 2026-12-26): how much the app does on its own in a session an
+     * agent starts through it, `ask`, `edits` (file edits accepted), `auto` (the default: the AI approves
+     * routine actions) or `full` (everything). Validated in code (`CODING_MODES`), read at each launch and narrowed to `ask` for an agent whose approvals level is
+     * `always`.
+     */
+    codingMode: text().$type<"ask" | "edits" | "auto" | "full">().notNull().default("auto"),
     /** `active`, or `needs_reconnect` (a Composio account that stopped working: no tools until Reconectar). */
     status: text().notNull().default("active"),
     /** Why it needs reconnecting. */

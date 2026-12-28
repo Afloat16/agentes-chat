@@ -3592,6 +3592,13 @@
       "when": 1798472124988,
       "tag": "0558_telegram_update_files",
       "breakpoints": true
+    },
+    {
+      "idx": 559,
+      "version": "7",
+      "when": 1798477370377,
+      "tag": "0559_connection_coding_mode",
+      "breakpoints": true
     }
   ]
 }

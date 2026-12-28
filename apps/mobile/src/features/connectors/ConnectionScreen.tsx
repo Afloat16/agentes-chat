@@ -41,6 +41,7 @@ import { errorHaptic, goBack, successHaptic } from "../shared/parts";
 import { SheetHostProvider, useSheet } from "../shared/SheetHost";
 import { TextArea } from "../shared/TextArea";
 import { AgentFaces, DisconnectSheet, useConnectionItem, useConnectionUsers } from "./Access";
+import { CodingModeRow } from "./CodingModeRow";
 import { ConnectionCover } from "./ConnectionCover";
 import { openWho, useConnectNow } from "./connect";
 import { GitHubAppGroup } from "./GitHubApp";
@@ -289,6 +290,7 @@ function Connection({ id }: { id: string }) {
               chevron
               onPress={() => openTools(item.id)}
             />
+            {item.server ? <CodingModeRow server={item.server} editable={acts.change} /> : null}
             {routine ? <RoutineRow item={item} /> : null}
           </GroupedList>
           {item.custom && accountUnchecked([item.server]) ? (
