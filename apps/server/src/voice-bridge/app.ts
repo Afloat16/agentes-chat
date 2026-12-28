@@ -27,6 +27,7 @@ import { apiError, domainErrorResponse, errorResponse, routeOf, validationHook }
 import type { Logger } from "../logger";
 import { json } from "../routes/app/context";
 import {
+  unreadKinds,
   VoiceChat,
   VoiceContext,
   VoiceControl,
@@ -92,12 +93,16 @@ export function createVoiceBridgeApp(calls: CallsEngine, token: string, version:
       path: "/events",
       tags,
       summary: "What happened in calls: who came and went, agents' states, activity, what was said, rooms closed",
-      description: "Each event is safe to send twice. Up to 200 a request, applied in order.",
+      description:
+        "Each event is safe to send twice. Up to 200 a request, applied in order. One this server can't read is left out.",
       request: { body: body(VoiceEvents) },
       responses: { 200: json(VoiceOk), ...errors },
     }),
     async (c) => {
       const { events } = c.req.valid("json");
+      const sent = (await c.req.json()) as { events: unknown[] };
+      if (events.length < sent.events.length)
+        log?.warn("voice events left out: this server can't read them", { kinds: unreadKinds(sent.events) });
       await applyVoiceEvents(calls, events.filter((e) => !e.type.startsWith("seat")) as VoiceEvent[]);
       // After what was said: a meeting's end closes its call, which its last words come before.
       for (const event of events) {

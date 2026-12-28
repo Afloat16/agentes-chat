@@ -1571,7 +1571,7 @@
       "post": {
         "tags": ["Voice"],
         "summary": "What happened in calls: who came and went, agents' states, activity, what was said, rooms closed",
-        "description": "Each event is safe to send twice. Up to 200 a request, applied in order.",
+        "description": "Each event is safe to send twice. Up to 200 a request, applied in order. One this server can't read is left out.",
         "requestBody": {
           "required": true,
           "content": {
