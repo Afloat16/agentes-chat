@@ -6110,6 +6110,16 @@
         "draft": "保存草稿"
       },
       "deleteNamed": "删除 {{target}}",
+      "personal_browser": {
+        "payment": "确认这笔付款",
+        "paymentNamed": "确认“{{target}}”",
+        "access": "更改谁有权限",
+        "accessNamed": "用“{{target}}”更改权限",
+        "destruction": "永久删除",
+        "destructionNamed": "确认“{{target}}”，无法撤销",
+        "disclosure": "发送私密数据",
+        "disclosureNamed": "用“{{target}}”发送私密数据"
+      },
       "replaceNamed": "替换 {{target}}",
       "replaceNamedWith": "将 {{target}} 替换为 {{source}}",
       "replaceWith": "将文件替换为 {{source}}",
@@ -21587,6 +21597,7 @@
         "why": {
           "app": "这次运行由集成的消息发起",
           "webhook": "这次运行由 Webhook 调用发起",
+          "watch": "这次运行由浏览器监视的页面发起",
           "notLent": "例行工作没有借出 {{keys}}",
           "computer": "电脑无法接收它的 Vault 密钥",
           "vaultOff": "此智能体的“查看 Vault”已关闭",

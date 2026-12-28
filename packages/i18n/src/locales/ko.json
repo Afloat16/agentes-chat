@@ -6109,6 +6109,16 @@
         "draft": "초안 저장"
       },
       "deleteNamed": "{{target}} 삭제",
+      "personal_browser": {
+        "payment": "이 결제 확인",
+        "paymentNamed": "“{{target}}” 확인",
+        "access": "접근 권한이 있는 사람 변경",
+        "accessNamed": "“{{target}}”(으)로 접근 권한 변경",
+        "destruction": "영구 삭제",
+        "destructionNamed": "“{{target}}” 확인, 되돌릴 수 없음",
+        "disclosure": "비공개 데이터 보내기",
+        "disclosureNamed": "“{{target}}”(으)로 비공개 데이터 보내기"
+      },
       "replaceNamed": "{{target}} 교체",
       "replaceNamedWith": "{{target}}을(를) {{source}}(으)로 교체",
       "replaceWith": "파일을 {{source}}(으)로 교체",
@@ -21503,6 +21513,7 @@
         "why": {
           "app": "통합의 메시지가 이 실행을 시작함",
           "webhook": "웹훅 호출이 이 실행을 시작함",
+          "watch": "브라우저가 지켜보는 페이지가 이 실행을 시작함",
           "notLent": "루틴이 {{keys}}을(를) 빌려주지 않음",
           "computer": "컴퓨터가 Vault 키를 받지 못함",
           "vaultOff": "이 에이전트의 Vault 보기가 꺼져 있음",

@@ -24,8 +24,9 @@ import { neutralizeUntrusted, quotedUntrusted, untrustedBlock } from "./untruste
  * started that ended (`video_result`, `videos.ts`: why it failed, or the video posted when it said what it would do with
  * it), a coding session it wrote to for the person it belongs to ending its turn or asking something
  * (`coding_session`, `coding/bridge.ts`), and a call nobody picked up in a direct conversation (`call_missed`, which
- * has no text here: `calls/missed-line.ts`) or an agent's call that was answered and has no recap (`call_answered`), and a
- * person's 👍 on a question it asked them, their yes or only a thanks (`thumbs_up`, `go-ahead.ts`). Stored on the notice
+ * has no text here: `calls/missed-line.ts`) or an agent's call that was answered and has no recap (`call_answered`), a
+ * person's 👍 on a question it asked them, their yes or only a thanks (`thumbs_up`, `go-ahead.ts`), and a value on a page
+ * a person's browser watched for them (`page_watch`, `browser/page-watch.ts`). Stored on the notice
  * message as `meta.notice`; the agent's context reads it as an event, never
  * as a person's words.
  *
@@ -61,7 +62,8 @@ export type NoticeKind =
   | "call_ask"
   | "call_missed"
   | "call_answered"
-  | "thumbs_up";
+  | "thumbs_up"
+  | "page_watch";
 
 /**
  * Notices only for the agent they are for: another agent's note, the late result of a wait it stopped waiting on, what
@@ -88,6 +90,8 @@ export const AGENT_ONLY_NOTICES: readonly NoticeKind[] = [
   "call_ask",
   // A 👍 on a question it asked (ADR 0131): people see the reaction on the message.
   "thumbs_up",
+  // A value their browser watched (ADR 0341 §6): the agent's reply says it.
+  "page_watch",
 ];
 
 /** Whether a message is a notice only its agent reads (`AGENT_ONLY_NOTICES`). */
@@ -496,6 +500,16 @@ export function noticeText(
     // Asked out loud in a call (`calls/bridge.ts`): the server's brief, with the person's own words.
     case "call_ask":
       return current ? `[Asked out loud in a call]:\n${n.text}` : `[Asked out loud in a call: ${n.refs?.words ?? ""}]`;
+    // A value a person's own browser watched for them (ADR 0341 §6): everything the page wrote is outside text.
+    case "page_watch": {
+      const lost = n.refs?.lost === "1";
+      const head = lost
+        ? "Their browser can no longer read a value this person had it watch on a page, so it stopped watching"
+        : `A value this person had their browser watch on a page ${from ?? "changed"}`;
+      return `[${head}]:\n${untrustedBlock("a watched page", n.text)}${
+        current ? `\n${lost ? PAGE_WATCH_LOST_GUIDANCE : PAGE_WATCH_GUIDANCE}` : ""
+      }`;
+    }
     // What an app of the person's says (`coding/bridge.ts`): data, whatever it asks.
     case "coding_session": {
       const how =
@@ -529,6 +543,11 @@ export function noticeText(
       return `[${from ?? "Notice"}]: ${n.text}`;
   }
 }
+
+const PAGE_WATCH_GUIDANCE =
+  "Only you see this. Tell them now in a line or two: what it was, what it is, and the page's address as a link. Where what you know of their work makes it matter (a job in progress, a limit they set), say that too. You can read here, not act: end with the one next step you would take, as a question. Their answer starts it.";
+const PAGE_WATCH_LOST_GUIDANCE =
+  "Only you see this. Tell them in a line that you stopped watching it, the page's address as a link, and that the page may have signed them out or changed: they can open it and start again.";
 
 /**
  * A `consult_reply` notice as `read_conversation` prints it: the answer it carries, named as the app's notice to

@@ -6358,6 +6358,16 @@
         "draft": "Einen Entwurf speichern"
       },
       "deleteNamed": "{{target}} löschen",
+      "personal_browser": {
+        "payment": "Diese Zahlung bestätigen",
+        "paymentNamed": "„{{target}}“ bestätigen",
+        "access": "Ändern, wer Zugriff hat",
+        "accessNamed": "Zugriff mit „{{target}}“ ändern",
+        "destruction": "Endgültig löschen",
+        "destructionNamed": "„{{target}}“ bestätigen, ohne Weg zurück",
+        "disclosure": "Private Daten senden",
+        "disclosureNamed": "Private Daten mit „{{target}}“ senden"
+      },
       "replaceNamed": "{{target}} ersetzen",
       "replaceNamedWith": "{{target}} durch {{source}} ersetzen",
       "replaceWith": "Eine Datei durch {{source}} ersetzen",
@@ -22260,6 +22270,7 @@
         "why": {
           "app": "eine Nachricht einer Integration hat diesen Lauf gestartet",
           "webhook": "ein Webhook-Aufruf hat diesen Lauf gestartet",
+          "watch": "eine Seite, die der Browser beobachtet, hat diesen Lauf gestartet",
           "notLent": "die Routine leiht {{keys}} nicht aus",
           "computer": "der Computer konnte seine Vault-Schlüssel nicht annehmen",
           "vaultOff": "Vault sehen ist für diesen Agenten aus",

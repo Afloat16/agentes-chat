@@ -6128,6 +6128,16 @@
         "draft": "Menyimpan draf"
       },
       "deleteNamed": "Hapus {{target}}",
+      "personal_browser": {
+        "payment": "Konfirmasi pembayaran ini",
+        "paymentNamed": "Konfirmasi “{{target}}”",
+        "access": "Ubah siapa yang punya akses",
+        "accessNamed": "Ubah akses dengan “{{target}}”",
+        "destruction": "Hapus permanen",
+        "destructionNamed": "Konfirmasi “{{target}}”, tidak bisa diurungkan",
+        "disclosure": "Kirim data pribadi",
+        "disclosureNamed": "Kirim data pribadi dengan “{{target}}”"
+      },
       "replaceNamed": "Ganti {{target}}",
       "replaceNamedWith": "Ganti {{target}} dengan {{source}}",
       "replaceWith": "Ganti file dengan {{source}}",
@@ -21566,6 +21576,7 @@
         "why": {
           "app": "pesan dari integrasi memulai proses ini",
           "webhook": "panggilan webhook memulai proses ini",
+          "watch": "halaman yang dipantau browser memulai proses ini",
           "notLent": "rutinitas tidak meminjamkan {{keys}}",
           "computer": "komputer tidak bisa menerima kunci Vault-nya",
           "vaultOff": "Melihat Vault mati untuk agen ini",

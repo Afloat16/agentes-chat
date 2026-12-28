@@ -6557,6 +6557,16 @@
         "draft": "Salvare una bozza"
       },
       "deleteNamed": "Elimina {{target}}",
+      "personal_browser": {
+        "payment": "Conferma questo pagamento",
+        "paymentNamed": "Conferma “{{target}}”",
+        "access": "Cambia chi ha accesso",
+        "accessNamed": "Cambia l'accesso con “{{target}}”",
+        "destruction": "Elimina per sempre",
+        "destructionNamed": "Conferma “{{target}}”, senza poter tornare indietro",
+        "disclosure": "Invia dati privati",
+        "disclosureNamed": "Invia dati privati con “{{target}}”"
+      },
       "replaceNamed": "Sostituisci {{target}}",
       "replaceNamedWith": "Sostituisci {{target}} con {{source}}",
       "replaceWith": "Sostituisci un file con {{source}}",
@@ -22978,6 +22988,7 @@
         "why": {
           "app": "un messaggio di un'integrazione ha avviato questa esecuzione",
           "webhook": "una chiamata webhook ha avviato questa esecuzione",
+          "watch": "una pagina che il browser tiene d'occhio ha avviato questa esecuzione",
           "notLent": "la routine non presta {{keys}}",
           "computer": "il computer non ha potuto ricevere le sue chiavi del Vault",
           "vaultOff": "Vedere il Vault è disattivato per questo agente",

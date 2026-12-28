@@ -7303,6 +7303,17 @@ export const en = {
       },
       /** A deletion whose call names what goes (a key, a file, a page). */
       deleteNamed: "Delete {{target}}",
+      /** What an agent is about to do in the person's own browser. `target`: the button's name on the page. */
+      personal_browser: {
+        payment: "Confirm this payment",
+        paymentNamed: "Confirm “{{target}}”",
+        access: "Change who has access",
+        accessNamed: "Change access with “{{target}}”",
+        destruction: "Delete for good",
+        destructionNamed: "Confirm “{{target}}”, with no way back",
+        disclosure: "Send private data",
+        disclosureNamed: "Send private data with “{{target}}”",
+      },
       /** What a call does to a file of a connected Google Drive, by the file's own name. */
       replaceNamed: "Replace {{target}}",
       replaceNamedWith: "Replace {{target}} with {{source}}",
@@ -24178,6 +24189,7 @@ export const en = {
         why: {
           app: "an integration's message started this run",
           webhook: "a webhook's call started this run",
+          watch: "a page the browser watches started this run",
           notLent: "the routine doesn't lend {{keys}}",
           computer: "the computer couldn't take its Vault keys",
           vaultOff: "See the Vault is off for this agent",

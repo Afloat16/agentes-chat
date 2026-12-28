@@ -6111,6 +6111,16 @@
         "draft": "下書きを保存"
       },
       "deleteNamed": "{{target}}を削除",
+      "personal_browser": {
+        "payment": "この支払いを確定",
+        "paymentNamed": "「{{target}}」を確定",
+        "access": "アクセスできる人を変更",
+        "accessNamed": "「{{target}}」でアクセス権を変更",
+        "destruction": "完全に削除",
+        "destructionNamed": "「{{target}}」を確定（元に戻せません）",
+        "disclosure": "非公開データを送信",
+        "disclosureNamed": "「{{target}}」で非公開データを送信"
+      },
       "replaceNamed": "{{target}}を置換",
       "replaceNamedWith": "{{target}}を{{source}}に置換",
       "replaceWith": "ファイルを{{source}}に置換",
@@ -21511,6 +21521,7 @@
         "why": {
           "app": "連携のメッセージがこの実行を始めたため",
           "webhook": "Webhook の呼び出しがこの実行を始めたため",
+          "watch": "ブラウザが見張っているページがこの実行を始めたため",
           "notLent": "ルーティンが{{keys}}を貸していないため",
           "computer": "コンピューターがVaultのキーを受け取れなかったため",
           "vaultOff": "このエージェントの「Vaultを見る」がオフのため",
