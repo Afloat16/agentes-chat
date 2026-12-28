@@ -39281,6 +39281,12 @@
   "connectors.can.runway.ask": {
     "value": "Each generation asks for your approval"
   },
+  "connectors.can.kling.1": {
+    "value": "Generate and edit videos and images"
+  },
+  "connectors.can.kling.ask": {
+    "value": "Each generation asks for your approval"
+  },
   "connectors.can.huggingface.1": {
     "value": "Search models, datasets and papers"
   },
@@ -39850,6 +39856,9 @@
   },
   "connectors.descriptions.runway": {
     "value": "Video, image and audio generation."
+  },
+  "connectors.descriptions.kling": {
+    "value": "Video and image generation."
   },
   "connectors.descriptions.huggingface": {
     "value": "Models, datasets, Spaces and papers."

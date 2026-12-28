@@ -263,6 +263,48 @@ describe("one-click MCP connectors", () => {
     expect(classifyByRules({ name: "text_to_speech", readOnlyHint: true })?.level).toBe("read");
   });
 
+  test("Kling AI: credit-spending generations ask even with readOnlyHint, lookups read, uploads write, deletes stay locked", () => {
+    const url = "https://kling.ai/mcp";
+    for (const cloud of [true, false]) {
+      expect(connectorListing({ oauthApps: {}, cloud }).find((e) => e.id === "kling")).toMatchObject({
+        kind: "remote_mcp",
+        label: "Kling AI",
+        category: "marketing",
+        serverUrl: url,
+        available: true,
+        soon: false,
+        auth: ["oauth", "api_key"],
+        iconUrl: "/connectors/kling.svg",
+      });
+    }
+    expect(presetForServer(`${url}/`)).toMatchObject({ id: "kling" });
+    const preset = mcpPreset("kling");
+    const classify = (name: string, readOnlyHint?: boolean) =>
+      classifyByRules({ name, readOnlyHint }, preset?.readTools, [], preset?.askTools);
+    for (const name of [
+      "text_to_image",
+      "text_to_video",
+      "draft_to_final_video",
+      "motion_control",
+      "audio_edit",
+      "logout",
+    ]) {
+      for (const hint of [undefined, true]) {
+        expect(classify(name, hint)).toEqual({
+          level: "approval",
+          source: "preset",
+          reason: "preset_ask",
+          sensitive: false,
+        });
+      }
+    }
+    for (const name of ["who_am_i", "skill_catalog", "query_tasks", "query_membership_and_credits", "element_list"]) {
+      expect(classify(name, true)).toMatchObject({ level: "read" });
+    }
+    expect(classify("file_upload")).toMatchObject({ level: "write", sensitive: false });
+    expect(classify("element_delete")).toMatchObject({ level: "approval", sensitive: true });
+  });
+
   test("Executor: one click at its hosted server, or the address of one's own; code-mode runs ask, lookups read", () => {
     const url = "https://mcp.executor.sh/mcp";
     for (const cloud of [true, false]) {

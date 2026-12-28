@@ -16204,6 +16204,10 @@
         "1": "Video ve görsel üretme ve düzenleme",
         "ask": "Her üretim onayınızı ister"
       },
+      "kling": {
+        "1": "Video ve görsel üretme ve düzenleme",
+        "ask": "Her üretim onayınızı ister"
+      },
       "huggingface": {
         "1": "Model, veri kümesi ve makale arama"
       },
@@ -16466,6 +16470,7 @@
       "tiktok": "TikTok profiliniz ve videolarınız, taslaklarınıza gönderilen videolar.",
       "descript": "Dökümü üzerinden düzenlenen video ve podcast projeleri.",
       "runway": "Video, görsel ve ses üretimi.",
+      "kling": "Video ve görsel üretimi.",
       "huggingface": "Modeller, veri kümeleri, Spaces ve makaleler.",
       "apollo": "Kişi ve şirket arama, zenginleştirme, kişiler ve diziler.",
       "mailchimp": "Kitleler, kampanyalar ve raporlar.",

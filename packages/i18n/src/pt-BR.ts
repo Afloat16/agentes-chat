@@ -17207,6 +17207,7 @@ export const ptBR = {
         ask: "O editor de IA e os cortes para redes sociais pedem sua aprovação",
       },
       runway: { "1": "Gerar e editar vídeos e imagens", ask: "Cada geração pede sua aprovação" },
+      kling: { "1": "Gerar e editar vídeos e imagens", ask: "Cada geração pede sua aprovação" },
       huggingface: { "1": "Buscar modelos, datasets e artigos" },
       apollo: {
         "1": "Encontrar e enriquecer pessoas e empresas",
@@ -17417,6 +17418,7 @@ export const ptBR = {
       tiktok: "Seu perfil e vídeos do TikTok, e vídeos enviados aos seus rascunhos.",
       descript: "Projetos de vídeo e podcast, editados pela transcrição.",
       runway: "Geração de vídeo, imagem e áudio.",
+      kling: "Geração de vídeo e imagem.",
       huggingface: "Modelos, datasets, Spaces e artigos.",
       apollo: "Busca e enriquecimento de pessoas e empresas, contatos e sequências.",
       mailchimp: "Públicos, campanhas e relatórios.",

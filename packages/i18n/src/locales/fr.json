@@ -16865,6 +16865,10 @@
         "1": "Générer et modifier des vidéos et des images",
         "ask": "Chaque génération demande votre approbation"
       },
+      "kling": {
+        "1": "Générer et modifier des vidéos et des images",
+        "ask": "Chaque génération demande votre approbation"
+      },
       "huggingface": {
         "1": "Rechercher des modèles, jeux de données et articles"
       },
@@ -17131,6 +17135,7 @@
       "tiktok": "Votre profil et vos vidéos TikTok, et des vidéos envoyées à vos brouillons.",
       "descript": "Projets vidéo et podcast, modifiés à partir de leur transcription.",
       "runway": "Génération de vidéos, d’images et d’audio.",
+      "kling": "Génération de vidéos et d’images.",
       "huggingface": "Modèles, jeux de données, Spaces et articles.",
       "apollo": "Recherche et enrichissement de personnes et d’entreprises, contacts et séquences.",
       "mailchimp": "Audiences, campagnes et rapports.",

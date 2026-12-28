@@ -16791,6 +16791,10 @@
         "1": "Generar y editar vídeos e imágenes",
         "ask": "Cada generación pide tu aprobación"
       },
+      "kling": {
+        "1": "Generar y editar vídeos e imágenes",
+        "ask": "Cada generación pide tu aprobación"
+      },
       "huggingface": {
         "1": "Buscar modelos, conjuntos de datos y artículos"
       },
@@ -17057,6 +17061,7 @@
       "tiktok": "Tu perfil y videos de TikTok, y videos enviados a tus borradores.",
       "descript": "Proyectos de vídeo y pódcast, editados a través de su transcripción.",
       "runway": "Generación de vídeo, imagen y audio.",
+      "kling": "Generación de vídeo e imagen.",
       "huggingface": "Modelos, conjuntos de datos, Spaces y artículos.",
       "apollo": "Búsqueda y enriquecimiento de personas y empresas, contactos y secuencias.",
       "mailchimp": "Audiencias, campañas e informes.",

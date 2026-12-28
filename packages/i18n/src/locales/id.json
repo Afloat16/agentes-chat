@@ -15689,6 +15689,10 @@
         "1": "Buat dan edit video dan gambar",
         "ask": "Setiap pembuatan meminta persetujuanmu"
       },
+      "kling": {
+        "1": "Buat dan edit video dan gambar",
+        "ask": "Setiap pembuatan meminta persetujuanmu"
+      },
       "huggingface": {
         "1": "Cari model, dataset, dan makalah"
       },
@@ -15947,6 +15951,7 @@
       "tiktok": "Profil dan video TikTok Anda, serta video yang dikirim ke draf Anda.",
       "descript": "Proyek video dan podcast, diedit lewat transkripnya.",
       "runway": "Pembuatan video, gambar, dan audio.",
+      "kling": "Pembuatan video dan gambar.",
       "huggingface": "Model, dataset, Spaces, dan makalah.",
       "apollo": "Pencarian dan pengayaan data orang dan perusahaan, kontak, dan sequence.",
       "mailchimp": "Audiens, kampanye, dan laporan.",

@@ -16279,6 +16279,10 @@
         "1": "Videos und Bilder erzeugen und bearbeiten",
         "ask": "Jede Erzeugung fragt nach deiner Freigabe"
       },
+      "kling": {
+        "1": "Videos und Bilder erzeugen und bearbeiten",
+        "ask": "Jede Erzeugung fragt nach deiner Freigabe"
+      },
       "huggingface": {
         "1": "Modelle, Datensätze und Paper suchen"
       },
@@ -16541,6 +16545,7 @@
       "tiktok": "Dein TikTok-Profil und deine Videos, und Videos in deinen Entwürfen.",
       "descript": "Video- und Podcast-Projekte, bearbeitet über ihr Transkript.",
       "runway": "Video-, Bild- und Audioerzeugung.",
+      "kling": "Video- und Bilderzeugung.",
       "huggingface": "Modelle, Datensätze, Spaces und Paper.",
       "apollo": "Personen- und Firmensuche, Anreicherung, Kontakte und Sequenzen.",
       "mailchimp": "Zielgruppen, Kampagnen und Berichte.",

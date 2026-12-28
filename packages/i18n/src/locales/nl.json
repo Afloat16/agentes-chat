@@ -16342,6 +16342,10 @@
         "1": "Video's en afbeeldingen genereren en bewerken",
         "ask": "Elke generatie vraagt om jouw goedkeuring"
       },
+      "kling": {
+        "1": "Video's en afbeeldingen genereren en bewerken",
+        "ask": "Elke generatie vraagt om jouw goedkeuring"
+      },
       "huggingface": {
         "1": "Modellen, datasets en papers zoeken"
       },
@@ -16604,6 +16608,7 @@
       "tiktok": "Je TikTok-profiel en video's, en video's naar je concepten.",
       "descript": "Video- en podcastprojecten, bewerkt via hun transcriptie.",
       "runway": "Video-, beeld- en audiogeneratie.",
+      "kling": "Video- en beeldgeneratie.",
       "huggingface": "Modellen, datasets, Spaces en papers.",
       "apollo": "Personen en bedrijven zoeken en verrijken, contacten en sequenties.",
       "mailchimp": "Doelgroepen, campagnes en rapporten.",

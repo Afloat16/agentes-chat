@@ -17485,6 +17485,10 @@
         "1": "Generować i edytować wideo i obrazy",
         "ask": "Każde generowanie prosi o twoje zatwierdzenie"
       },
+      "kling": {
+        "1": "Generować i edytować wideo i obrazy",
+        "ask": "Każde generowanie prosi o twoje zatwierdzenie"
+      },
       "huggingface": {
         "1": "Szukać modeli, zbiorów danych i artykułów"
       },
@@ -17755,6 +17759,7 @@
       "tiktok": "Twój profil i filmy w TikToku oraz filmy wysłane do wersji roboczych.",
       "descript": "Projekty wideo i podcastów, edytowane przez transkrypcję.",
       "runway": "Generowanie wideo, obrazów i dźwięku.",
+      "kling": "Generowanie wideo i obrazów.",
       "huggingface": "Modele, zbiory danych, Spaces i artykuły.",
       "apollo": "Wyszukiwanie i wzbogacanie danych osób i firm, kontakty i sekwencje.",
       "mailchimp": "Odbiorcy, kampanie i raporty.",
