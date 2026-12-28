@@ -703,7 +703,7 @@ impl Launch {
 /// `agentes-server <args> --data <folder>` from `entry` (a version's copy, or the app's own files).
 fn server_command(bun: &Path, entry: &Path, folder: &Folder, args: &[&str]) -> Command {
     let mut command = Command::new(bun);
-    crate::no_console(&mut command)
+    crate::outside::program(&mut command)
         .arg(entry)
         .args(args)
         .arg("--data")
@@ -788,7 +788,7 @@ fn stop_pid(pid: u32, grace: Duration, gone: impl Fn() -> bool) {
             std::thread::sleep(Duration::from_millis(100));
         }
         if !gone() {
-            let _ = crate::no_console(&mut Command::new("taskkill"))
+            let _ = crate::outside::program(&mut Command::new("taskkill"))
                 .args(["/PID", &pid.to_string(), "/T", "/F"])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -826,7 +826,8 @@ fn command_line(pid: u32) -> Option<String> {
         if !pid_alive(pid) {
             return None;
         }
-        let out = Command::new("ps").args(["-o", "command=", "-p", &pid.to_string()]).output().ok()?;
+        let mut ps = Command::new("ps");
+        let out = crate::outside::program(ps.args(["-o", "command=", "-p", &pid.to_string()])).output().ok()?;
         Some(String::from_utf8_lossy(&out.stdout).into_owned())
     }
     #[cfg(windows)]
@@ -1432,7 +1433,7 @@ fn system_name() -> Option<String> {
     #[cfg(all(unix, not(target_os = "macos")))]
     let out = {
         let user = std::env::var("USER").ok()?;
-        Command::new("getent").args(["passwd", &user]).output().ok()?
+        crate::outside::program(Command::new("getent").args(["passwd", &user])).output().ok()?
     };
     #[cfg(unix)]
     {
@@ -2819,7 +2820,13 @@ fn backup(app: &AppHandle) -> Result<String, String> {
     // Under a temporary name until it's whole: a quit in the middle (the night's update) never leaves a cut file
     // that lists as the newest backup.
     let tmp = folder.backups().join(format!("{name}.tmp"));
-    let tar = crate::no_console(&mut Command::new("tar")).arg("-czf").arg(&tmp).arg("-C").arg(&folder.0).args(&parts).status();
+    let tar = crate::outside::program(&mut Command::new("tar"))
+        .arg("-czf")
+        .arg(&tmp)
+        .arg("-C")
+        .arg(&folder.0)
+        .args(&parts)
+        .status();
     let tar = tar.and_then(|s| if s.success() { fs::rename(&tmp, &out).map(|()| s) } else { Ok(s) });
     if !tar.as_ref().is_ok_and(|s| s.success()) {
         let _ = fs::remove_file(&tmp);
@@ -2968,7 +2975,7 @@ fn restore(app: &AppHandle, file: &str) -> Result<(), String> {
     let at = stamp();
     let unpacked = folder.backups().join(format!("restore-{at}.tmp"));
     make_private_dir(&unpacked).map_err(|e| e.to_string())?;
-    let tar = crate::no_console(&mut Command::new("tar")).arg("-xzf").arg(&file).arg("-C").arg(&unpacked).status();
+    let tar = crate::outside::program(&mut Command::new("tar")).arg("-xzf").arg(&file).arg("-C").arg(&unpacked).status();
     if !tar.is_ok_and(|s| s.success()) || !unpacked.join("db").is_dir() {
         let _ = fs::remove_dir_all(&unpacked);
         return Err("unreadable".into());
