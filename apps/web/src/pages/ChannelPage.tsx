@@ -277,6 +277,7 @@ import {
   buildTimeline,
   lastPostedId,
   mergeTimeline,
+  rowsReread,
   type TimelineItem,
   upsertMessage,
 } from "@agenteschat/client/lib/timeline";
@@ -342,7 +343,7 @@ import {
   skeletonOnScreen,
   type VoiceNotice,
 } from "@agenteschat/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { QueryObserver, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   Children,
@@ -814,6 +815,8 @@ export const trimming = {
     return () => clearTimeout(timer);
   },
 };
+/** How many of the messages above the latest page are read again at a time: the most the server gives in one read. */
+const OLDER_REREAD_PAGE = 200;
 /** Older pages a channel already loaded, whether there are no more, and the message they lead into (`joins`). */
 type OlderPages = { pages: MessageType[]; done: boolean; joins?: string };
 /** Scrolls to a message on screen and gives it the soft highlight; false when it isn't there. */
@@ -1751,6 +1754,9 @@ function ChannelView({
   const olderEpoch = useRef(0);
   // A page asked for, until it answers: a wheel and the scroll it brings, in one frame, both read the state still idle.
   const olderAsked = useRef(false);
+  const olderAgainKey = keys.olderReread(org.id, channel.id);
+  /** Changes as the rows above are replaced: what was still to be read again of the ones before is not. */
+  const [olderPlace, setOlderPlace] = useState(0);
   // Going to a message shows the page around it (`older`, with the newer pages read below it): joined to the latest
   // page where they meet, else on its own (`gap`), newer pages coming as the person scrolls down until they reach it.
   // Decided against the latest page as it is now: a saved copy that showed first gives way to the server's page, which
@@ -1835,6 +1841,8 @@ function ChannelView({
     setAroundPage(false);
     setOlderState("idle");
     qc.removeQueries({ queryKey: olderKey, exact: true });
+    qc.removeQueries({ queryKey: olderAgainKey, exact: true });
+    setOlderPlace((n) => n + 1);
   };
   /**
    * Shows the page around a message (`aroundPage`). Kept out of the older pages' cache: where it meets the latest page
@@ -1899,6 +1907,56 @@ function ChannelView({
     answeredGone(event.messageId);
     leaveOlder(event);
   });
+  // Back from a lost connection, only the latest page is read again by itself. This query stands for the rows above it:
+  // on screen, it has its turn after the conversation's own reads, and in a hidden tab once that shows
+  // (`createCatchUp`). Nothing else has it read.
+  const olderNow = useRef({ older, gap, latestStart, olderState, aroundPage });
+  olderNow.current = { older, gap, latestStart, olderState, aroundPage };
+  const holdsOlder = readable && !thread && !away && older.length > 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: anew as the rows above are replaced, whose reads it had
+  useEffect(() => {
+    if (!holdsOlder) return;
+    return new QueryObserver(qc, {
+      queryKey: olderAgainKey,
+      initialData: null,
+      staleTime: Number.POSITIVE_INFINITY,
+      refetchOnReconnect: false,
+      queryFn: async ({ signal }) => {
+        const epoch = olderEpoch.current;
+        // Opened again with this still owed, the latest page is on its way: these rows may leave with it.
+        const latest = { queryKey: keys.messages(org.id, channel.id), exact: true, fetchStatus: "fetching" } as const;
+        await qc.refetchQueries(latest, { cancelRefetch: false });
+        const { older: asked, olderState: state } = olderNow.current;
+        const [first, last] = [asked[0], asked.at(-1)];
+        if (signal.aborted || !first || !last) return null;
+        const read: MessageType[] = [];
+        // From the conversation's start when they reach it: one brought back before their first shows too.
+        let from: string | undefined = new Date(state === "done" ? 0 : Date.parse(first.createdAt) - 1).toISOString();
+        while (from !== undefined) {
+          const page: MessageType[] = await api.chat.messages(org.id, channel.id, {
+            after: from,
+            limit: OLDER_REREAD_PAGE,
+            onCards: cardsInto(qc, org.id),
+          });
+          // The person left, or went to other messages.
+          if (signal.aborted || epoch !== olderEpoch.current) return null;
+          read.push(...page);
+          const end = page.at(-1)?.createdAt;
+          from = page.length < OLDER_REREAD_PAGE || !end || end >= last.createdAt ? undefined : end;
+        }
+        const { gap: apart, latestStart: start, aroundPage: around } = olderNow.current;
+        const theirs = read.filter(
+          (m) => m.createdAt <= last.createdAt || (!apart && start !== undefined && m.createdAt < start),
+        );
+        setOlder((rows) => {
+          const next = rowsReread(rows, asked, theirs);
+          if (!around) qc.setQueryData<OlderPages>(olderKey, (kept) => kept && { ...kept, pages: next });
+          return next;
+        });
+        return null;
+      },
+    }).subscribe(() => {});
+  }, [qc, api, org.id, channel.id, holdsOlder, olderPlace]);
   const loadNewer = () => {
     const newest = older.at(-1);
     if (!gap || newerLoading || !newest) return;

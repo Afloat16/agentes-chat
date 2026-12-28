@@ -2965,6 +2965,47 @@ export async function readMessages(
   return options.includeReplies ? withReplies(db, orgId, rows) : withReceipts(db, orgId, rows);
 }
 
+/**
+ * What was edited, deleted or brought back in a channel in the last two minutes, whoever did it: its top-level messages
+ * as they are now, and the ids of those no longer there. For an app back from a connection lost for a few seconds, whose
+ * read of what is new says nothing of the messages it had. Two minutes hold such a gap, the silence before it was noticed
+ * and the wait of the read.
+ */
+export async function changedMessages(
+  db: Database,
+  orgId: string,
+  channelId: string,
+): Promise<{ messages: MessageView[]; gone: string[] }> {
+  const v = schema.messageVersions;
+  const changes = await db
+    .selectDistinct({ id: v.messageId })
+    .from(v)
+    .where(and(eq(v.orgId, orgId), eq(v.channelId, channelId), gt(v.createdAt, sql`now() - interval '2 minutes'`)));
+  if (changes.length === 0) return { messages: [], gone: [] };
+  const rows = await db
+    .select({ message: messages, shown: sql<boolean>`${holdsThreadSql(orgId)}` })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, orgId),
+        eq(messages.channelId, channelId),
+        isNull(messages.threadId),
+        isAnyOf(
+          messages.id,
+          changes.map((c) => c.id),
+        ),
+      ),
+    );
+  return {
+    messages: await withReceipts(
+      db,
+      orgId,
+      rows.flatMap((r) => (r.shown ? [r.message] : [])),
+    ),
+    gone: rows.flatMap((r) => (r.shown ? [] : [r.message.id])),
+  };
+}
+
 /** These messages with how many replies each one's thread has, when the last came, and the last three (with usage). */
 async function withReplies(db: Database, orgId: string, roots: Message[]): Promise<MessageView[]> {
   const ids = roots.map((r) => r.id);
