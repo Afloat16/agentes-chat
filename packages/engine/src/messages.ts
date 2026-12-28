@@ -22,7 +22,7 @@ import {
 import { isEveryoneWord, mentionsEveryone, unquoted } from "@agenteschat/i18n/everyone";
 import { HANDLE_END } from "@agenteschat/tokens/handle-end";
 import { CHANNEL_REF, channelRefNames } from "@agenteschat/ui/channel-refs";
-import { plainLine } from "@agenteschat/ui/markdown";
+import { ownLine, plainLine } from "@agenteschat/ui/markdown";
 import { type AgentActionView, actionsOf, actionsRead } from "./agent-actions";
 import { currentHandles } from "./agents";
 import { accountNameColumns, publicAccountName } from "./ai-accounts/name";
@@ -232,9 +232,10 @@ export const REPLY_EXCERPT_LENGTH = 200;
 
 /** One line of a message for a quote: its plain words, ~200 chars. */
 export function replyExcerpt(body: string, max = REPLY_EXCERPT_LENGTH): string {
-  const line = plainLine(body, max);
-  return line.length > max ? `${cutText(line, max - 1).trimEnd()}…` : line;
+  return cutLine(plainLine(body, max), max);
 }
+
+const cutLine = (line: string, max: number) => (line.length > max ? `${cutText(line, max - 1).trimEnd()}…` : line);
 
 /** Files a person may attach to one message. */
 export const MAX_MESSAGE_ATTACHMENTS = 10;
@@ -2563,7 +2564,7 @@ function replyRefOf(row: QuotedRow): ReplyRef {
     threadId: row.threadId,
     ...quotedAuthor(row),
     // A file with no words is quoted by its name, so people and agents still see what is answered.
-    excerpt: replyExcerpt(readableBody(row.body, row.meta) || fileNamesOf(row.meta)[0] || ""),
+    excerpt: cutLine(ownLine(readableBody(row.body, row.meta) || fileNamesOf(row.meta)[0] || ""), REPLY_EXCERPT_LENGTH),
     // A voice message with typed text is quoted by that text (`readableBody`), else named as one.
     ...(voice ? (voice.text ? {} : { mediaKind: "voice" as const }) : media ? { mediaKind: media.kind } : {}),
   };

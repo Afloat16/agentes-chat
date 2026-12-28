@@ -87,7 +87,7 @@ import { workspaceUsesApi } from "../lib/plan-usage";
 import { learnPlanModels } from "../lib/plans";
 import { postedQuotes, quotedSources, requoteDrafts, withQuotesOf } from "../lib/quotes";
 import { setMyReaction } from "../lib/reactions";
-import { goneReply, quoteExcerpt, replyOf } from "../lib/reply";
+import { goneReply, replyLine, replyOf } from "../lib/reply";
 import { firstVisitOf, teamAnswered } from "../lib/right-hand";
 import { type LodiPrefs, type LodiPrefsPatch, legacyPatch } from "../lib/right-hand-prefs";
 import type { RoutineRunRef } from "../lib/routine-run-line";
@@ -3074,7 +3074,7 @@ export function withChanged(list: Message[], message: Message, back = true): Mes
   const own = held ? list.map((m) => (m.id === id ? { ...m, deleted: undefined, ...message } : m)) : list;
   if (wordsGone(message)) return patchCopies(own, id, null, goneReply);
   return patchCopies(own, id, message, (ref) =>
-    ref.deleted ? ref : { ...ref, excerpt: quoteExcerpt(listedText(message.body, message.meta)) || ref.excerpt },
+    ref.deleted ? ref : { ...ref, excerpt: replyLine(listedText(message.body, message.meta)) || ref.excerpt },
   );
 }
 

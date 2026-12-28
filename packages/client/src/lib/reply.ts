@@ -1,15 +1,21 @@
 import type { ArtifactRef, Message, ReplyRef } from "../api/types";
 import { artifactRefs } from "./artifacts";
 import { httpsUrl } from "./guards";
-import { plainLine } from "./markdown";
+import { ownLine, plainLine } from "./markdown";
 import { mediaKindOf, messageMediaOf } from "./media";
 import { wordsGone } from "./message-changes";
 import { listedText, voiceOf } from "./voice";
 
+const cutLine = (line: string, max: number) => (line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line);
+
 /** Same rule as the server (`replyExcerpt`): one line of plain words, ~200 characters. */
 export function quoteExcerpt(body: string, max = 200): string {
-  const line = plainLine(body);
-  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+  return cutLine(plainLine(body), max);
+}
+
+/** What a reply shows of the message it answers, as the server writes it: its author's own words (`ownLine`). */
+export function replyLine(body: string): string {
+  return cutLine(ownLine(body), 200);
 }
 
 /** `meta.replyTo` when it is well formed. */
@@ -113,9 +119,7 @@ export function localMeta(quote: Message | null, authorName: string, files: Arti
       author: quote.author,
       authorName,
       // A quote of a voice message names it: its words never travel.
-      excerpt: bare
-        ? ""
-        : quoteExcerpt(listedText(quote.body, quote.meta) || (artifactRefs(quote.meta)[0]?.title ?? "")),
+      excerpt: bare ? "" : replyLine(listedText(quote.body, quote.meta) || (artifactRefs(quote.meta)[0]?.title ?? "")),
       ...(media ? { media } : {}),
     };
     meta.replyTo = wordsGone(quote) ? goneReply(ref) : ref;
