@@ -783,10 +783,15 @@
   },
   "threads": {
     "title": "Utas",
+    "ask": "Apa yang masih terbuka?",
     "section": {
       "missions": "Misi",
       "threads": "Utas"
     }
+  },
+  "picks": {
+    "all": "Pilih semua",
+    "stop": "Berhenti memilih"
   },
   "agents": {
     "title": "Agen",
@@ -1392,12 +1397,11 @@
   },
   "memory": {
     "title": "Memori",
+    "line": "Yang sudah dipelajari agenmu",
     "search": "Cari memori",
-    "all": "Semua",
-    "recent": "Baru dipelajari",
-    "mostUsed": "Paling sering dipakai",
+    "ask": "Ceritakan hal untuk diingat",
+    "tell": "Simpan ini untuk semua agen: {{text}}",
     "gone": "Memori ini sudah tidak ada.",
-    "of": "Memori {{name}}",
     "uses_other": "Dipakai {{count}} kali",
     "confirmed": "Dikonfirmasi oleh seseorang",
     "details": "Detail teknis",

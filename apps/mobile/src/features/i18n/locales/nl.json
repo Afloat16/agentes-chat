@@ -810,10 +810,15 @@
   },
   "threads": {
     "title": "Threads",
+    "ask": "Wat staat er nog open?",
     "section": {
       "missions": "Missies",
       "threads": "Threads"
     }
+  },
+  "picks": {
+    "all": "Alles selecteren",
+    "stop": "Stoppen met selecteren"
   },
   "agents": {
     "title": "Agents",
@@ -1488,12 +1493,11 @@
   },
   "memory": {
     "title": "Geheugen",
+    "line": "Wat je agents hebben geleerd",
     "search": "Herinneringen doorzoeken",
-    "all": "Alles",
-    "recent": "Net geleerd",
-    "mostUsed": "Meest gebruikt",
+    "ask": "Vertel iets om te onthouden",
+    "tell": "Onthoud dit voor alle agents: {{text}}",
     "gone": "Deze herinnering bestaat niet meer.",
-    "of": "Herinnering van {{name}}",
     "uses_one": "{{count}} keer gebruikt",
     "uses_other": "{{count}} keer gebruikt",
     "confirmed": "Bevestigd door een persoon",

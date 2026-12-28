@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
 import { useOrg } from "@/providers/org";
-import { Button, type HeaderAction, Segmented, useTheme } from "@/ui";
+import { DOCK, Dock, type HeaderAction, Segmented, useTheme } from "@/ui";
 import { SCREEN_X, SPACE } from "@/ui/rhythm";
 import { AccountsTab, useAddsAi } from "../ai/AccountsTab";
 import { AgentsAiTab, useAgentPicks } from "../ai/AgentsAiTab";
@@ -16,6 +16,7 @@ import { useAiAccountsOnScreen } from "../island/island";
 import { usePersonalView } from "../settings/hooks";
 import { useMeId, usePullRefresh } from "../shared/hooks";
 import { PaperScreen } from "../shared/PaperScreen";
+import { picksShape } from "../shared/PicksGlass";
 import { SheetHostProvider } from "../shared/SheetHost";
 import { type AiUsageTab, tabKeys } from "./logic";
 import { MyUsageCard, PeopleList } from "./people";
@@ -96,22 +97,27 @@ function AiAndUsage({ opens }: { opens: AiUsageTab }) {
   return (
     <PaperScreen
       title={t("settings.section.usage")}
-      {...(picks.picking ? { action: { label: t("common.cancel"), onPress: picks.stop } } : { actions })}
+      {...(picks.picking ? {} : { actions })}
       pull={pull}
       scroll={scroll}
       // The default budget's field: iOS's number pad has no return key, and Done over it closes it. Android's has its own.
       toolbar={tab === "usage" ? "done" : false}
-      foot={
-        picks.picking ? (
-          <Button
-            variant="primary"
-            wide
-            label={count > 0 ? t("agentsBulk.aiFor", { count }) : t("team.list.bulk.ai")}
-            disabled={count === 0}
-            onPress={picks.change}
-          />
-        ) : null
+      dock={
+        <Dock
+          shape={
+            picks.picking
+              ? picksShape({
+                  count,
+                  said: t("newChannel.selected", { count }),
+                  hint: t("team.list.bulk.select"),
+                  act: { label: t("team.list.bulk.ai"), onPress: picks.change },
+                  onClose: picks.stop,
+                })
+              : null
+          }
+        />
       }
+      dockHeight={picks.picking ? DOCK.height : 0}
     >
       <View style={styles.in}>
         <Segmented

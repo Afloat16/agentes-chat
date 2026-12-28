@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { ApiError, type Memory, type Message } from "@agenteschat/client";
 import { fakeAgentBrain, fakeMachinesOf, LODI_ID, withRightHand } from "../../../web/test/fake-api";
 import {
-  ADA_ID,
   asked,
   controls,
   type FakeState,
@@ -234,9 +233,15 @@ describe("the right hand's page", () => {
 
 describe("the right hand's memory", () => {
   const memory = <MemoryScreen agent={LODI_ID} />;
+  const learns = async (state: ReturnType<typeof team>) => {
+    const shown = await show(memory, { state });
+    await press("More options");
+    await press("How the agent learns");
+    return shown;
+  };
 
   test("Forget all asks before it forgets anything", async () => {
-    const { state } = await show(memory, { state: team([]) });
+    const { state } = await learns(team([]));
     await press("Forget all");
     expect(on().getByRole("alertdialog", { name: "Forget what the agent learned from you?" }).textContent).toContain(
       "What you asked them to remember stays",
@@ -250,21 +255,14 @@ describe("the right hand's memory", () => {
 
   test("each person turns off learning from them; for the whole workspace, only who configures it", async () => {
     const [mine, workspace] = ["Learns from your conversations", "Learns in this workspace"] as const;
-    const { state } = await show(memory, { state: team([]) });
+    const { state } = await learns(team([]));
     expect([isOn(mine), offered(workspace)]).toEqual([true, false]);
     await press(mine);
     expect(isOn(mine)).toBe(false);
     expect(asked(state, "orgs.setTeamWeek")).toEqual([[ORG_ID, { learnOff: true }]]);
-    const admin = await show(memory, { state: team(["configure"]) });
+    const admin = await learns(team(["configure"]));
     await press(workspace);
     expect(asked(admin.state, "orgs.updateSettings")).toEqual([[ORG_ID, { rightHandLearns: false }]]);
-  });
-
-  test("no other agent's memories have its switches", async () => {
-    await show(<MemoryScreen agent={ADA_ID} />, { state: team() });
-    expect(words()).toContain("Memory");
-    expect(on().queryAllByRole("switch").length).toBe(0);
-    expect(offered("Forget all")).toBe(false);
   });
 
   test("what only I can read is told from what a channel reads", async () => {
@@ -277,10 +275,9 @@ describe("the right hand's memory", () => {
       { ...learned, id: "l2", text: "Prefers short answers", onlyYou: true },
     ];
     await show(memory, { state });
-    const said = words();
-    const at = ["Only you", "Prefers short answers", "#general", "Ships on Mondays"].map((w) => said.indexOf(w));
-    expect(at).not.toContain(-1);
-    expect(at).toEqual(at.toSorted((a, b) => a - b));
+    expect(controls()).toEqual(
+      expect.arrayContaining(["Prefers short answers, Only you, Lodi", "Ships on Mondays, Everyone in #general, Lodi"]),
+    );
   });
 });
 

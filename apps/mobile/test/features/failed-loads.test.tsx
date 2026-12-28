@@ -18,6 +18,7 @@ const { IssuesScreen } = await import("../../src/features/issues/IssuesScreen");
 const { openTaskPick } = await import("../../src/features/issues/pick");
 const { TaskPickScreen } = await import("../../src/features/issues/TaskPickScreen");
 const { VoicePickScreen } = await import("../../src/features/calls/VoiceSection");
+const { HowItLearns } = await import("../../src/features/memory/HowItLearns");
 const { MemoryScreen } = await import("../../src/features/memory/MemoryScreen");
 const { CalendarPlace } = await import("../../src/features/calendar/CalendarPlace");
 const { SearchResults } = await import("../../src/features/search/SearchResults");
@@ -112,7 +113,7 @@ const PARTS: [string, ReactNode, string, string, string[]?][] = [
   ["the app store", <AppStoreScreen key="" />, "customConnectors.list", "Payments"],
   ["a computer's proxy", <ProxyScreen key="" machineId="m1" />, "machines.list", "socks5://proxy.example.com:1080", []],
   ["the team", <TeamScreen key="" />, "chat.channels", "Atlas"],
-  ["what the right hand learns", <MemoryScreen key="" agent={LODI_ID} />, "orgs.teamWeek", "Learns in this workspace"],
+  ["how the right hand learns", <HowItLearns key="" agentId={LODI_ID} />, "orgs.teamWeek", "Learns in this workspace"],
   [
     "who sees a channel",
     <ChannelWhoScreen key="" roleId="role-everyone" channelId={ENG_ID} />,

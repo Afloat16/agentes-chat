@@ -1918,11 +1918,20 @@
   "threads.title": {
     "value": "Threads"
   },
+  "threads.ask": {
+    "value": "What's still open?"
+  },
   "threads.section.missions": {
     "value": "Missions"
   },
   "threads.section.threads": {
     "value": "Threads"
+  },
+  "picks.all": {
+    "value": "Select all"
+  },
+  "picks.stop": {
+    "value": "Stop selecting"
   },
   "agents.title": {
     "value": "Agents"
@@ -3629,23 +3638,20 @@
   "memory.title": {
     "value": "Memory"
   },
+  "memory.line": {
+    "value": "What your agents have learned"
+  },
   "memory.search": {
     "value": "Search memories"
   },
-  "memory.all": {
-    "value": "All"
+  "memory.ask": {
+    "value": "Share something to remember"
   },
-  "memory.recent": {
-    "value": "Just learned"
-  },
-  "memory.mostUsed": {
-    "value": "Most used"
+  "memory.tell": {
+    "value": "Save this for every agent to remember: {{text}}"
   },
   "memory.gone": {
     "value": "This memory no longer exists."
-  },
-  "memory.of": {
-    "value": "{{name}}'s memory"
   },
   "memory.uses": {
     "value": {

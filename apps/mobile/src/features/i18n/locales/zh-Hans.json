@@ -783,10 +783,15 @@
   },
   "threads": {
     "title": "话题",
+    "ask": "还有什么没处理完？",
     "section": {
       "missions": "专项任务",
       "threads": "话题"
     }
+  },
+  "picks": {
+    "all": "全选",
+    "stop": "停止选择"
   },
   "agents": {
     "title": "智能体",
@@ -1392,12 +1397,11 @@
   },
   "memory": {
     "title": "记忆",
+    "line": "智能体学到的内容",
     "search": "搜索记忆",
-    "all": "全部",
-    "recent": "刚学到的",
-    "mostUsed": "最常用",
+    "ask": "说点需要记住的事",
+    "tell": "请为所有智能体记住：{{text}}",
     "gone": "这条记忆已不存在。",
-    "of": "{{name}} 的记忆",
     "uses_other": "已使用 {{count}} 次",
     "confirmed": "已由成员确认",
     "details": "技术细节",

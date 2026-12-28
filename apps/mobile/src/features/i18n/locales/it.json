@@ -837,10 +837,15 @@
   },
   "threads": {
     "title": "Thread",
+    "ask": "Cosa è rimasto aperto?",
     "section": {
       "missions": "Missioni",
       "threads": "Thread"
     }
+  },
+  "picks": {
+    "all": "Seleziona tutto",
+    "stop": "Smetti di selezionare"
   },
   "agents": {
     "title": "Agenti",
@@ -1581,12 +1586,11 @@
   },
   "memory": {
     "title": "Memoria",
+    "line": "Cosa hanno imparato i tuoi agenti",
     "search": "Cerca nei ricordi",
-    "all": "Tutti",
-    "recent": "Appena imparati",
-    "mostUsed": "Più usati",
+    "ask": "Racconta qualcosa da ricordare",
+    "tell": "Ricorda questo per tutti gli agenti: {{text}}",
     "gone": "Questo ricordo non esiste più.",
-    "of": "La memoria di {{name}}",
     "uses_one": "Usato {{count}} volta",
     "uses_many": "Usato {{count}} volte",
     "uses_other": "Usato {{count}} volte",

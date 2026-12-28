@@ -903,10 +903,17 @@ export const featureKeysEn = {
   },
   threads: {
     title: "Threads",
+    /** What the page's glass offers to ask the right hand. */
+    ask: "What's still open?",
     section: {
       missions: "Missions",
       threads: "Threads",
     },
+  },
+  /** A page's glass while several of its rows are being picked. */
+  picks: {
+    all: "Select all",
+    stop: "Stop selecting",
   },
   agents: {
     title: "Agents",
@@ -1659,12 +1666,12 @@ export const featureKeysEn = {
   },
   memory: {
     title: "Memory",
+    line: "What your agents have learned",
     search: "Search memories",
-    all: "All",
-    recent: "Just learned",
-    mostUsed: "Most used",
+    /** The glass at the page's foot, and what it sends the right hand in front of the person's words. */
+    ask: "Share something to remember",
+    tell: "Save this for every agent to remember: {{text}}",
     gone: "This memory no longer exists.",
-    of: "{{name}}'s memory",
     uses_one: "Used {{count}} time",
     uses_other: "Used {{count}} times",
     confirmed: "Confirmed by a person",

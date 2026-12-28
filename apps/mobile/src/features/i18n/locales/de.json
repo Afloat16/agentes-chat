@@ -810,10 +810,15 @@
   },
   "threads": {
     "title": "Threads",
+    "ask": "Was ist noch offen?",
     "section": {
       "missions": "Missionen",
       "threads": "Threads"
     }
+  },
+  "picks": {
+    "all": "Alles auswählen",
+    "stop": "Auswahl beenden"
   },
   "agents": {
     "title": "Agenten",
@@ -1488,12 +1493,11 @@
   },
   "memory": {
     "title": "Gedächtnis",
+    "line": "Was deine Agenten gelernt haben",
     "search": "Erinnerungen durchsuchen",
-    "all": "Alle",
-    "recent": "Gerade gelernt",
-    "mostUsed": "Am meisten genutzt",
+    "ask": "Etwas zum Merken sagen",
+    "tell": "Merke dir das für alle Agenten: {{text}}",
     "gone": "Diese Erinnerung gibt es nicht mehr.",
-    "of": "Gedächtnis von {{name}}",
     "uses_one": "{{count}}-mal genutzt",
     "uses_other": "{{count}}-mal genutzt",
     "confirmed": "Von einer Person bestätigt",

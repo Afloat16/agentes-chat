@@ -783,10 +783,15 @@
   },
   "threads": {
     "title": "스레드",
+    "ask": "아직 안 끝난 것은?",
     "section": {
       "missions": "미션",
       "threads": "스레드"
     }
+  },
+  "picks": {
+    "all": "모두 선택",
+    "stop": "선택 그만하기"
   },
   "agents": {
     "title": "에이전트",
@@ -1392,12 +1397,11 @@
   },
   "memory": {
     "title": "메모리",
+    "line": "에이전트가 배운 것",
     "search": "메모리 검색",
-    "all": "전체",
-    "recent": "방금 배운 것",
-    "mostUsed": "가장 많이 쓴 것",
+    "ask": "기억할 내용 알려 주기",
+    "tell": "모든 에이전트를 위해 기억해 줘: {{text}}",
     "gone": "이 메모리는 더 이상 없어요.",
-    "of": "{{name}}의 메모리",
     "uses_other": "{{count}}번 사용됨",
     "confirmed": "사람이 확인함",
     "details": "기술 세부 정보",

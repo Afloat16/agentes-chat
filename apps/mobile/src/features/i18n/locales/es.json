@@ -837,10 +837,15 @@
   },
   "threads": {
     "title": "Hilos",
+    "ask": "¿Qué quedó abierto?",
     "section": {
       "missions": "Misiones",
       "threads": "Hilos"
     }
+  },
+  "picks": {
+    "all": "Seleccionar todo",
+    "stop": "Dejar de seleccionar"
   },
   "agents": {
     "title": "Agentes",
@@ -1581,12 +1586,11 @@
   },
   "memory": {
     "title": "Memoria",
+    "line": "Lo que tus agentes han aprendido",
     "search": "Buscar recuerdos",
-    "all": "Todos",
-    "recent": "Recién aprendido",
-    "mostUsed": "Más usados",
+    "ask": "Contar algo para recordar",
+    "tell": "Guarda esto para todos los agentes: {{text}}",
     "gone": "Este recuerdo ya no existe.",
-    "of": "Memoria de {{name}}",
     "uses_one": "Usado {{count}} vez",
     "uses_many": "Usado {{count}} veces",
     "uses_other": "Usado {{count}} veces",

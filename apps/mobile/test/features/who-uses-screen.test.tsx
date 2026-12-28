@@ -143,11 +143,12 @@ test("a computer's Claude sign-in that is gone offers nobody the free models in 
   expect(controls().some((c) => c.startsWith("Select all"))).toBe(false);
 });
 
-test("on Agents, Select all then one button change the AI of everyone but the right hand", async () => {
+test("on Agents, Select all then the glass change the AI of everyone but the right hand", async () => {
   await show(<UsageScreen opens="agents" />, team());
   await press("Select all");
   expect(controls()).toContain("Select all, 2 of 2");
-  await press("Change AI for 2 agents");
+  expect(words()).toContain("2 selected");
+  await press("Change AI");
   expect(phone.opened).toEqual([`/agents-ai?ids=${encodeURIComponent([ADA_ID, ATLAS_ID].join(","))}`]);
   // Back here, the rows open each one's own again.
   await press(/^Atlas/);

@@ -810,10 +810,15 @@
   },
   "threads": {
     "title": "İleti dizileri",
+    "ask": "Açık kalan ne var?",
     "section": {
       "missions": "Misyonlar",
       "threads": "İleti dizileri"
     }
+  },
+  "picks": {
+    "all": "Tümünü seç",
+    "stop": "Seçmeyi bırak"
   },
   "agents": {
     "title": "Ajanlar",
@@ -1488,12 +1493,11 @@
   },
   "memory": {
     "title": "Bellek",
+    "line": "Ajanlarınızın öğrendikleri",
     "search": "Bellekte ara",
-    "all": "Tümü",
-    "recent": "Yeni öğrenilenler",
-    "mostUsed": "En çok kullanılanlar",
+    "ask": "Hatırlanacak bir şey söyle",
+    "tell": "Bunu tüm ajanlar için hatırla: {{text}}",
     "gone": "Bu bellek kaydı artık yok.",
-    "of": "{{name}} adlı ajanın bellek kaydı",
     "uses_one": "{{count}} kez kullanıldı",
     "uses_other": "{{count}} kez kullanıldı",
     "confirmed": "Bir kişi tarafından onaylandı",

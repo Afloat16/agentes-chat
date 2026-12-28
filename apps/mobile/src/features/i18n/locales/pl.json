@@ -864,10 +864,15 @@
   },
   "threads": {
     "title": "Wątki",
+    "ask": "Co jest jeszcze otwarte?",
     "section": {
       "missions": "Misje",
       "threads": "Wątki"
     }
+  },
+  "picks": {
+    "all": "Zaznacz wszystko",
+    "stop": "Zakończ zaznaczanie"
   },
   "agents": {
     "title": "Agenci",
@@ -1680,12 +1685,11 @@
   },
   "memory": {
     "title": "Pamięć",
+    "line": "Czego nauczyli się Twoi agenci",
     "search": "Szukaj wspomnień",
-    "all": "Wszystko",
-    "recent": "Świeżo nauczone",
-    "mostUsed": "Najczęściej używane",
+    "ask": "Powiedz, co zapamiętać",
+    "tell": "Zapamiętaj to dla wszystkich agentów: {{text}}",
     "gone": "To wspomnienie już nie istnieje.",
-    "of": "Pamięć: {{name}}",
     "uses_one": "Użyte {{count}} raz",
     "uses_few": "Użyte {{count}} razy",
     "uses_many": "Użyte {{count}} razy",

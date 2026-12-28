@@ -859,10 +859,17 @@ export const featureKeysPtBR = {
   },
   threads: {
     title: "Threads",
+    /** What the page's glass offers to ask the right hand. */
+    ask: "O que ficou aberto?",
     section: {
       missions: "Missões",
       threads: "Threads",
     },
+  },
+  /** A page's glass while several of its rows are being picked. */
+  picks: {
+    all: "Selecionar tudo",
+    stop: "Parar de selecionar",
   },
   agents: {
     title: "Agentes",
@@ -1565,12 +1572,11 @@ export const featureKeysPtBR = {
   },
   memory: {
     title: "Memória",
+    line: "O que seus agentes já aprenderam",
     search: "Buscar nas lembranças",
-    all: "Tudo",
-    recent: "Aprenderam agora há pouco",
-    mostUsed: "Mais usadas",
+    ask: "Contar algo para lembrar",
+    tell: "Guarde isto para todos os agentes: {{text}}",
     gone: "Esta lembrança não existe mais.",
-    of: "Lembrança de {{name}}",
     uses_one: "Usada {{count}} vez",
     uses_other: "Usada {{count}} vezes",
     confirmed: "Confirmada por uma pessoa",

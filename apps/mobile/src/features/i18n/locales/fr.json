@@ -837,10 +837,15 @@
   },
   "threads": {
     "title": "Fils",
+    "ask": "Qu'est-ce qui reste ouvert ?",
     "section": {
       "missions": "Missions",
       "threads": "Fils"
     }
+  },
+  "picks": {
+    "all": "Tout sélectionner",
+    "stop": "Arrêter la sélection"
   },
   "agents": {
     "title": "Agents",
@@ -1581,12 +1586,11 @@
   },
   "memory": {
     "title": "Mémoire",
+    "line": "Ce que vos agents ont appris",
     "search": "Rechercher dans les souvenirs",
-    "all": "Tout",
-    "recent": "Tout juste appris",
-    "mostUsed": "Les plus utilisés",
+    "ask": "Dire quelque chose à retenir",
+    "tell": "Retiens ceci pour tous les agents : {{text}}",
     "gone": "Ce souvenir n'existe plus.",
-    "of": "Mémoire de {{name}}",
     "uses_one": "Utilisé {{count}} fois",
     "uses_many": "Utilisé {{count}} fois",
     "uses_other": "Utilisé {{count}} fois",

@@ -36,7 +36,7 @@ export interface PaperScreenProps extends PaperBarEnd {
   grows?: Grows;
   /** The page's one action, at its foot over the keyboard (`PageFoot`). */
   foot?: ReactNode;
-  /** What floats at the page's foot by itself (`Dock`, a choice's bar), and the room the page keeps for it. */
+  /** The glass at the page's foot (`Dock`), and the room the page keeps for it: 0 while it says no shape. */
   dock?: ReactNode;
   dockHeight?: number;
   /** A form of several fields: iOS's ‹ › and Done over the keyboard (`KeyboardBar`). `done`: Done alone, for one field
@@ -143,7 +143,10 @@ export function PaperScreen({
           {foot}
         </PageFoot>
       ) : (
-        (dock ?? <NavBarScrim color={c.bg} />)
+        <>
+          {dock && stands ? null : <NavBarScrim color={c.bg} />}
+          {dock}
+        </>
       )}
       {toolbar ? <KeyboardBar arrows={toolbar !== "done"} /> : null}
     </View>

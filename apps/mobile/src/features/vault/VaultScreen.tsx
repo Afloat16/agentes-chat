@@ -8,9 +8,10 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { serverUrl } from "@/lib/server";
 import {
-  Button,
   Chip,
   confirmAction,
+  DOCK,
+  Dock,
   Filters,
   GroupedFooter,
   GroupedHeader,
@@ -31,6 +32,7 @@ import { openPage } from "../ai/parts";
 import { chooseAction, Gap, SettingsPage } from "../settings/parts";
 import { FirstUse, LoadFailed, NoResults } from "../shared/FirstUse";
 import { useColors, useNow, useOrgId } from "../shared/hooks";
+import { picksShape } from "../shared/PicksGlass";
 import { Loaded, MONO, successHaptic } from "../shared/parts";
 import { SiteIcon } from "../shared/SiteIcon";
 import {
@@ -158,7 +160,7 @@ export function VaultScreen() {
           },
         ];
   const header = picked
-    ? { action: { label: t("common.cancel"), onPress: () => setPicked(null) } }
+    ? {}
     : {
         actions: [
           ...(choosable
@@ -188,36 +190,29 @@ export function VaultScreen() {
       };
   return (
     // "+" in the bar, as every list that adds: the tabs keep their place whichever tab is shown. Choosing items, the
-    // bar's word ends the choice and what to do with them is docked at the foot.
+    // page's glass holds the choice and what to do with it.
     <SettingsPage
       title={title}
       {...header}
       locked={bulk.isPending}
-      {...(picked
-        ? {
-            bottom: (
-              <View style={styles.bulk}>
-                <Button
-                  variant="secondary"
-                  label={t("vault.bulk.access")}
-                  disabled={chosen.length === 0 || bulk.isPending}
-                  onPress={changeAccess}
-                />
-                <View style={styles.grow}>
-                  <Button
-                    variant="secondary"
-                    danger
-                    wide
-                    label={chosen.length ? t("vault.bulk.deleteGo", { count: chosen.length }) : t("vault.bulk.delete")}
-                    loading={bulk.isPending}
-                    disabled={chosen.length === 0 || bulk.isPending}
-                    onPress={remove}
-                  />
-                </View>
-              </View>
-            ),
+      dock={
+        <Dock
+          shape={
+            picked
+              ? picksShape({
+                  count: chosen.length,
+                  said: t("vault.bulk.selected", { count: chosen.length }),
+                  hint: t("vault.bulk.select"),
+                  act: { label: t("vault.bulk.access"), onPress: changeAccess },
+                  others: [{ icon: "trash", label: t("vault.bulk.delete"), onPress: remove }],
+                  busy: bulk.isPending,
+                  onClose: () => setPicked(null),
+                })
+              : null
           }
-        : {})}
+        />
+      }
+      dockHeight={picked ? DOCK.height : 0}
     >
       <Loaded>
         {/* Each tab says what it holds under it: no line for the whole page over the tabs. */}
@@ -419,7 +414,7 @@ function ItemRow({
         </>
       }
       {...(pick
-        ? { checked: pick.on, onPress: () => pick.toggle(item.id) }
+        ? { checked: pick.on, many: true, onPress: () => pick.toggle(item.id) }
         : { chevron: true, onPress: () => router.push(vaultHref.item(item.id) as never) })}
     />
   );
@@ -505,8 +500,6 @@ function ConnectionRow({ icon, conn, now }: { icon: IconName; conn: VaultConnect
 }
 
 const styles = StyleSheet.create({
-  bulk: { flexDirection: "row", gap: 10 },
-  grow: { flex: 1, minWidth: 0 },
   // On the page's edge, where the cards under them start.
   tabs: { paddingTop: 8, paddingBottom: 4 },
   search: { paddingTop: 12, paddingBottom: 4 },

@@ -17,13 +17,13 @@ import { AgentLead, SelectAllRow } from "./WhoUses";
 
 /*
  * IA e uso › Agentes on the phone, as the web's `AgentsAiTab`: each agent with the AI it thinks with, its row opening
- * where that changes. "Selecionar todos" over them checks every one the viewer may change, and the button docked under
- * the page changes them together.
+ * where that changes. "Selecionar todos" over them checks every one the viewer may change, and the page's glass changes
+ * them together.
  */
 
 /**
- * The agents being chosen on Agentes, none while its rows open each one's AI. The screen holds it: its bar starts and
- * ends the choice, and the docked button goes on with it.
+ * The agents being chosen on Agentes, none while its rows open each one's AI. The screen holds it: its bar starts the
+ * choice, and its glass ends it or goes on with it.
  */
 export function useAgentPicks() {
   const { org } = useOrg();
