@@ -1158,14 +1158,15 @@ export function createConnectorToolSource(
                 if (!sensitive && files.length === 0 && preparedIn(input).length === 0) return true;
                 // With two accounts of the network in reach, which one it is counts too.
                 const several = run.connections.filter((c) => presetOf(c)?.id === preset).length > 1;
-                return askedToPost(deps.judge, ctx, {
+                const call = {
                   connectionId: connection.id,
                   app: several ? named : posting.preset.label,
                   action: tool.name,
                   input,
                   files,
                   fileArgs: postFiles,
-                });
+                };
+                return askedToPost(deps.judge, ctx, call, deps.artifacts?.blobs);
               },
             }
           : {}),
@@ -1193,7 +1194,8 @@ export function createConnectorToolSource(
           : {}),
         ...(media
           ? {
-              ownFiles: (input: Record<string, unknown>, person: string) => ownPostFiles(ctx, person, filesOf(input)),
+              ownFiles: (input: Record<string, unknown>, person: string) =>
+                ownPostFiles(ctx, person, filesOf(input), deps.artifacts?.blobs),
               // The files by their names, on one line before the call's own (`postOf`, in the client).
               cardDetail: async (input: Record<string, unknown>, ctx: ToolContext) => {
                 const given = postFiles.flatMap((arg) => input[arg] ?? []);

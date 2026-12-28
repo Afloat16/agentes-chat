@@ -331,7 +331,7 @@ export async function finishMachineParts(
   const parts = await partsOf(deps.db, row.id);
   if (!parts) throw new NotFoundError("Upload not found", "upload.not_found");
   const { artifact } = await storeUpload(deps, row, { size: parts.size, sha256: input.sha256 }, (actor) =>
-    finishFileUpload(deps.artifacts, actor, { artifactUploadId: row.id }, row.orgId, parts.id),
+    finishFileUpload(deps.artifacts, actor, { artifactUploadId: row.id }, row.orgId, parts.id, input.sha256),
   );
   return { artifactId: artifact.id, version: artifact.shownVersion };
 }
