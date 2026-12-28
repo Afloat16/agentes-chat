@@ -124,6 +124,8 @@ export const phone = {
   noSheets: false,
   /** The system opens no menu at the finger. */
   noMenus: false,
+  /** How often the iPhone's keyboard gave way to a menu that wasn't told somebody was writing. */
+  gaveWay: 0,
   /** What the system's files picker hands over: none, the person closed it. */
   picks: [] as { uri: string; name: string; size?: number }[],
   /** What the app asked of the picker of files, each time. */
@@ -243,8 +245,9 @@ export const leaveMenu = () => systemMenu.get()?.leave();
 const FINGER_MENU = {
   available: true,
   place: async () => ({ x: 0, y: 0, width: 44, height: 44 }),
-  show: async ({ entries }: { entries: MenuEntry[] }) => {
+  show: async ({ entries, overKeys }: { entries: MenuEntry[]; overKeys: boolean }) => {
     if (phone.noMenus) throw new Error("no menu showed");
+    if (now.keyboard && !overKeys) phone.gaveWay++;
     return new Promise<string | null>((done) => {
       const answer = (id: string | null) => {
         systemMenu.set(null);
@@ -288,6 +291,7 @@ export function resetPhone() {
     back: 0,
     noSheets: false,
     noMenus: false,
+    gaveWay: 0,
     picks: [],
     pickerAsked: [],
     rows: [],

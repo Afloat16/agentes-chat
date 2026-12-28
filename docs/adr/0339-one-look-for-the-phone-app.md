@@ -100,6 +100,8 @@ now only the small ones inside a conversation keep their corner of 30%.
   a tree, people's faces or logos keeps the sheet, and so does a press no finger made (a screen reader's). On Android
   the menu is white, with its check before the words, 8 from the screen's side. A pick is done, and what it opens comes,
   as the menu begins to leave: the end the system tells of comes over a second after the menu is out of sight.
+  One opened while somebody writes leaves the keyboard, and what stands on it, where they are: Android's takes no focus,
+  and the iPhone's opens in a window of its own that is never the key one.
 - **A choice is made where it is pressed** (`pickOne`, `pickSeveral`), over the page or the sheet that asks for it and
   never on a page of its own: an option, an agent, a person, a project, a column. Where several may be in (who a task is
   for, an event's guests, who may call an agent) the sheet stays, each touch counts at once and there is nothing to

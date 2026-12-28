@@ -41,6 +41,7 @@ export async function openFingerMenu(touch: Touch, rows: readonly FingerMenuRow[
     });
   return fingerMenu.show({
     ...at,
+    overKeys: Keyboard.isVisible(),
     entries: rows.map((r) => ({
       id: r.key,
       title: r.label,
