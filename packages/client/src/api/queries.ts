@@ -2564,6 +2564,9 @@ function withMissed(
   );
 }
 
+/** For each read of only what is new on its way, the deletes that came live since it was asked for, per query client. */
+const deletedDuringReads = new WeakMap<QueryClient, Set<Omit<MessageDeletedEvent, "type">[]>>();
+
 /**
  * The latest page of a conversation. Cached per channel and fresh for 30 s
  * (real-time events keep it current, and what they missed before the
@@ -2575,7 +2578,8 @@ function withMissed(
  * A list a screen kept current since its last whole read (open the whole time, its live events applied, nothing
  * marked it out of date: `keptLive`) reads only what came after its newest message, with a margin
  * (`NEWER_READ_MARGIN_MS`), and adds it, with what was edited, deleted or brought back a moment ago further up
- * (`withMissed`): the same answer for a fraction of the bytes. Anything else, a saved copy from
+ * (`withMissed`): the same answer for a fraction of the bytes. What is deleted live while that read is out is deleted
+ * from its answer too, which may be older than the delete. Anything else, a saved copy from
  * an earlier run, a list whose conversation closed in between, one marked out of date (a long time away), reads the
  * whole page, as does a newer read that fills a page (more came than a page holds).
  */
@@ -2590,16 +2594,26 @@ export const messagesQuery = (api: ApiClient, orgId: string, channelId: string) 
       if (newest && start) {
         const after = new Date(Date.parse(newest.createdAt) - NEWER_READ_MARGIN_MS).toISOString();
         let changes: MessageChanges = { messages: [], gone: [] };
-        const newer = await api.chat.messages(orgId, channelId, {
-          after,
-          limit: MESSAGES_PAGE,
-          onCards,
-          onChanges: (c) => {
-            changes = c;
-          },
-        });
+        const deleted: Omit<MessageDeletedEvent, "type">[] = [];
+        const reads = deletedDuringReads.get(client) ?? new Set();
+        deletedDuringReads.set(client, reads.add(deleted));
+        const newer = await api.chat
+          .messages(orgId, channelId, {
+            after,
+            limit: MESSAGES_PAGE,
+            onCards,
+            onChanges: (c) => {
+              changes = c;
+            },
+          })
+          .finally(() => reads.delete(deleted));
         const now = client.getQueryData<Message[]>(queryKey);
-        const list = newer.length < MESSAGES_PAGE && withMissed(now ?? start, start, newer, changes);
+        // One the list holds again was brought back since.
+        const gone = deleted.filter((e) => !now?.some((m) => m.id === e.messageId && !m.deleted));
+        const left = (answer: Message[]) => gone.reduce(withoutMessage, answer);
+        const list =
+          newer.length < MESSAGES_PAGE &&
+          withMissed(now ?? start, start, left(newer), { ...changes, messages: left(changes.messages) });
         if (list) return withLocalCopies(list, now, outbox.has, start);
       }
       const read = await api.chat.messages(orgId, channelId, { limit: MESSAGES_PAGE, onCards });
@@ -3200,6 +3214,7 @@ export const leftPlace = (qc: QueryClient, id: string): Message | undefined => l
 export function removeMessage(qc: QueryClient, orgId: string, event: Omit<MessageDeletedEvent, "type">) {
   const held = cachedMessage(qc, orgId, event.channelId, event.messageId);
   if (held) rememberPlace(qc, held);
+  for (const deleted of deletedDuringReads.get(qc) ?? []) deleted.push(event);
   applyEdits(qc, deletedEdits(orgId, event));
   requoteDrafts(event.messageId, null);
   // Gone from here already, by who deleted it without knowing that it had replies.
