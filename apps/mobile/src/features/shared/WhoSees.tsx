@@ -1,4 +1,3 @@
-import { useWikiAction, useWikiPage } from "@agenteschat/client";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
   type AudienceChoice,
@@ -7,34 +6,20 @@ import {
   audienceOfKind,
   pickedOf,
   whoSeesLabel,
-  wikiAudienceOf,
 } from "@agenteschat/client/lib/who-sees";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import { useOrg } from "@/providers/org";
-import {
-  Button,
-  GroupedFooter,
-  GroupedList,
-  GroupedRow,
-  Locked,
-  SheetFoot,
-  SheetTitle,
-  SkeletonList,
-  useSheetWay,
-} from "@/ui";
-import { router } from "@/ui/navigation";
+import { Button, GroupedFooter, GroupedList, GroupedRow, Locked, SheetFoot, SheetTitle, useSheetWay } from "@/ui";
 import { useFailed } from "../routines/hooks";
 import { usePersonalView } from "../settings/hooks";
-import { SettingsPage, useUnsavedGuard } from "../settings/parts";
-import { LoadFailed } from "./FirstUse";
+import { useUnsavedGuard } from "../settings/parts";
 import { useHoldWhileBusy } from "./hold-screen";
-import { useDirectory, useMeId, useOrgId } from "./hooks";
-import { PaperScreen } from "./PaperScreen";
+import { useDirectory, useMeId } from "./hooks";
 import { pickSeveral } from "./PickerSheet";
-import { goBack, successHaptic } from "./parts";
+import { successHaptic } from "./parts";
 import { personOptions } from "./pick-options";
 
 /** Who sees something, as it comes: everyone here, or a list of people. */
@@ -155,27 +140,34 @@ export function WhoWillSeeTray({
 export function WhoSeesTray({
   title,
   value,
+  listed = false,
   note,
+  more,
   saving,
   save,
 }: {
   title: string;
   value: Sees;
-  /** What else is true of it, said before the administrators' line. */
-  note?: string;
+  /** Others than people stay on its list (`useWhoSeesDraft`). */
+  listed?: boolean;
+  /** What else is true of it with this choice, said before the administrators' line. */
+  note?: string | ((kind: AudienceKind) => string | undefined);
+  /** What the three choices don't hold, after them. */
+  more?: ReactNode;
   saving: boolean;
-  save: (choice: AudienceChoice) => Promise<unknown>;
+  save: (choice: AudienceChoice, kind: AudienceKind) => Promise<unknown>;
 }) {
   const { t } = useTranslation();
   const failed = useFailed();
   const { close } = useSheetWay();
-  const draft = useWhoSeesDraft(value);
-  const [opened] = useState(() => JSON.stringify(draft.choice));
-  const changed = JSON.stringify(draft.choice) !== opened;
+  const draft = useWhoSeesDraft(value, listed);
+  const now = JSON.stringify([draft.kind, draft.choice]);
+  const [opened] = useState(now);
+  const changed = now !== opened;
   const leave = useUnsavedGuard(changed);
   const saved = useHoldWhileBusy(saving);
   const keep = () =>
-    void save(draft.choice).then(() => {
+    void save(draft.choice, draft.kind).then(() => {
       successHaptic();
       leave();
       saved(close);
@@ -185,7 +177,8 @@ export function WhoSeesTray({
       <SheetTitle title={title} />
       <Locked when={saving}>
         <WhoSeesRows draft={draft} />
-        <SeesNote more={note} />
+        <SeesNote more={typeof note === "function" ? note(draft.kind) : note} />
+        {more}
       </Locked>
       <SheetFoot>
         <Button
@@ -200,76 +193,3 @@ export function WhoSeesTray({
     </>
   );
 }
-
-/** A wiki page's "Quem vê" (`slug`), saved from the bar. */
-export function WhoSeesScreen({ slug }: { slug: string }) {
-  const { t } = useTranslation();
-  const page = useWikiPage(useOrgId(), slug);
-  const p = page.data;
-  if (!p)
-    return (
-      <SettingsPage title={t("whoSees.pageTitle")}>
-        {page.isError ? (
-          <LoadFailed error={page.error} onRetry={() => void page.refetch()} />
-        ) : (
-          <SkeletonList rows={3} />
-        )}
-      </SettingsPage>
-    );
-  return (
-    <PageForm
-      key={p.id}
-      slug={p.slug}
-      roleIds={p.audience?.roleIds ?? []}
-      value={p.audience ? { mode: "people", userIds: p.audience.userIds } : { mode: "everyone" }}
-    />
-  );
-}
-
-function PageForm({ slug, roleIds, value }: { slug: string; roleIds: string[]; value: Sees }) {
-  const { t } = useTranslation();
-  const failed = useFailed();
-  const { org } = useOrg();
-  const action = useWikiAction(useOrgId());
-  const draft = useWhoSeesDraft(value, roleIds.length > 0);
-  const save = () =>
-    action.mutate(
-      { type: "who", slug, audience: wikiAudienceOf(draft.choice, roleIds, draft.kind) },
-      {
-        onSuccess: () => {
-          successHaptic();
-          goBack();
-        },
-        onError: failed,
-      },
-    );
-  return (
-    <PaperScreen
-      title={t("whoSees.pageTitle")}
-      action={{ label: t("common.save"), disabled: action.isPending, onPress: save }}
-    >
-      <View style={styles.in}>
-        <Locked when={action.isPending} style={styles.fields}>
-          <View>
-            <WhoSeesRows draft={draft} />
-            <SeesNote more={roleIds.length > 0 && draft.kind === "people" ? t("whoSees.rolesToo") : undefined} />
-          </View>
-          {can(org, "manage_roles") ? (
-            <GroupedList>
-              <GroupedRow
-                label={t("whoSees.moreOptions")}
-                chevron
-                onPress={() => router.replace({ pathname: "/wiki-audience", params: { slug } })}
-              />
-            </GroupedList>
-          ) : null}
-        </Locked>
-      </View>
-    </PaperScreen>
-  );
-}
-
-const styles = StyleSheet.create({
-  in: { padding: 16 },
-  fields: { gap: 16 },
-});

@@ -3724,6 +3724,18 @@
   "wiki.noPages": {
     "value": "No pages yet."
   },
+  "wiki.ask": {
+    "value": "Ask the wiki"
+  },
+  "wiki.askAbout": {
+    "value": "Ask about this page"
+  },
+  "wiki.tell": {
+    "value": "Check the wiki: {{text}}"
+  },
+  "wiki.tellFolder": {
+    "value": "Check the wiki, in {{folder}}: {{text}}"
+  },
   "wiki.graph": {
     "value": "Connections"
   },
@@ -3739,29 +3751,11 @@
   "wiki.continue": {
     "value": "Keep reading"
   },
-  "wiki.more": {
-    "value": "More options"
-  },
-  "wiki.usedBy": {
-    "value": "Agents that use it"
-  },
-  "wiki.readsWeek": {
-    "value": {
-      "one": "{{count}} read this week",
-      "other": "{{count}} reads this week"
-    }
-  },
   "wiki.blank": {
     "value": "Blank page."
   },
   "wiki.folderGone": {
     "value": "This folder has no pages any more."
-  },
-  "wiki.reads": {
-    "value": {
-      "one": "{{count}} time",
-      "other": "{{count}} times"
-    }
   },
   "wiki.taskConflict": {
     "value": "The page changed and is up to date now. Check it again."
@@ -3780,21 +3774,6 @@
   },
   "wiki.createLink": {
     "value": "Create “{{title}}”"
-  },
-  "wiki.discardTitle": {
-    "value": "Leave without saving?"
-  },
-  "wiki.discardText": {
-    "value": "What you wrote here will be lost."
-  },
-  "wiki.discard": {
-    "value": "Discard"
-  },
-  "wiki.conflictText": {
-    "value": "The saved version is now v{{version}}. See the difference and choose which one stays."
-  },
-  "wiki.conflictDiff": {
-    "value": "Difference: saved → yours"
   },
   "wiki.createAndWrite": {
     "value": "Create and write"

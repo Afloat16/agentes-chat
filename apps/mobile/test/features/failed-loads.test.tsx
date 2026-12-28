@@ -25,7 +25,11 @@ const { VaultConnectScreen } = await import("../../src/features/vault/VaultConne
 const { VaultConnectionScreen } = await import("../../src/features/vault/VaultConnectionScreen");
 const { VaultItemScreen } = await import("../../src/features/vault/VaultItemScreen");
 const { VaultScreen } = await import("../../src/features/vault/VaultScreen");
+const { WikiHistoryScreen } = await import("../../src/features/wiki/WikiHistory");
+const { WikiPageScreen } = await import("../../src/features/wiki/WikiPageScreen");
 const { WikiScreen } = await import("../../src/features/wiki/WikiScreen");
+const { WikiTrashScreen } = await import("../../src/features/wiki/WikiTrash");
+const { WikiWriteScreen } = await import("../../src/features/wiki/WikiWrite");
 
 const { AndroidSetupScreen } = await import("../../src/features/devices/AndroidSetupScreen");
 const { ProxyScreen } = await import("../../src/features/devices/ProxySection");
@@ -65,6 +69,10 @@ const SCREENS: [string, ReactNode, string][] = [
   ["routines", <CalendarPlace key="" first="routines" />, "routines.list"],
   ["Drive", <DriveScreen key="" />, "artifacts.page"],
   ["the wiki", <WikiScreen key="" />, "wiki.tree"],
+  ["a wiki page", <WikiPageScreen key="" slug="deploy" />, "wiki.get"],
+  ["what was changed in a wiki page", <WikiHistoryScreen key="" slug="deploy" />, "wiki.history"],
+  ["a wiki page to write in", <WikiWriteScreen key="" slug="deploy" />, "wiki.get"],
+  ["the wiki's trash", <WikiTrashScreen key="" />, "wiki.trash"],
   ["the voices of an agent", <VoicePickScreen key="" agentId={ADA_ID} />, "calls.voices"],
   ["the memory", <MemoryScreen key="" />, "memory.listAll"],
   ["a board", <BoardScreen key="" id="b1" />, "dashboards.get"],

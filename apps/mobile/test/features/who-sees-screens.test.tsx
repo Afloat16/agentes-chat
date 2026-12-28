@@ -22,7 +22,8 @@ import {
 const { ChatScreen } = await import("../../src/features/chat/ChatScreen");
 const { IssueScreen } = await import("../../src/features/issues/IssueScreen");
 const { NewIssueForm } = await import("../../src/features/issues/NewIssueForm");
-const { WikiNewSheet, WikiWriteScreen } = await import("../../src/features/wiki/WikiWrite");
+const { WikiNewSheet } = await import("../../src/features/wiki/WikiNew");
+const { WikiWriteScreen } = await import("../../src/features/wiki/WikiWrite");
 
 const SEES = ["Everyone in the workspace", "Only me", "Specific people"];
 /** The one of the three that is chosen, in the tray in front. */
@@ -173,9 +174,11 @@ test("an administrator reads a channel they aren't in, and joins it from where t
 test("a new page is written for whom its sheet says, the choice in sight from the start", async () => {
   await show(<WikiNewSheet title="Payroll" />);
   expect(field("Title").value).toBe("Payroll");
-  expect(field("Folder (optional)").value).toBe("");
-  expect(controls()).toEqual(expect.arrayContaining(["Everyone in the workspace", "Only me", "Specific people"]));
+  expect(pressable("Who sees it, Everyone in the workspace")).not.toBeNull();
+  await press("Who sees it");
   await press("Only me");
+  await press("Back");
+  expect(pressable("Who sees it, Only me")).not.toBeNull();
   await press("Create and write");
   const params = { title: "Payroll", folder: "", who: "u-walter" };
   expect(phone.opened).toEqual([{ pathname: "/wiki-write", params }]);

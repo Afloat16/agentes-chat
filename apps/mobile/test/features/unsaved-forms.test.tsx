@@ -32,6 +32,7 @@ const { handKeyToVault } = await import("../../src/features/chat/key-guard");
 const { NewMissionScreen } = await import("../../src/features/chat/NewMissionScreen");
 const { NewCodingScreen } = await import("../../src/features/coding/NewCodingScreen");
 const { RenameConnectionScreen } = await import("../../src/features/connectors/ConnectionScreen");
+const { IssueDescriptionScreen } = await import("../../src/features/issues/IssueDescriptionScreen");
 const { NewIssueForm } = await import("../../src/features/issues/NewIssueForm");
 const { AccountPage } = await import("../../src/features/me/AccountPage");
 const { FeedbackSheet } = await import("../../src/features/me/FeedbackSheet");
@@ -45,6 +46,7 @@ const { VaultConnectScreen } = await import("../../src/features/vault/VaultConne
 const { VaultEnvScreen } = await import("../../src/features/vault/VaultEnvScreen");
 const { VaultItemScreen } = await import("../../src/features/vault/VaultItemScreen");
 const { VaultNewScreen } = await import("../../src/features/vault/VaultNewScreen");
+const { WikiWriteScreen } = await import("../../src/features/wiki/WikiWrite");
 
 const machine = { id: "m1", name: "Studio", kind: "own", agents: [] };
 const login = {
@@ -182,6 +184,14 @@ const FORMS: [string, ComponentType, () => Promise<void>, string?][] = [
   ],
   ["a password app's token", () => <VaultConnectScreen kind="passwords" />, () => type("Token", "made-up"), "Connect"],
   ["a new task", NewIssueForm, () => type("Title", "Ship it"), "Create"],
+  ["a task's description", () => <IssueDescriptionScreen number={131} />, () => type("Description", "Ship it"), "Save"],
+  ["a wiki page", () => <WikiWriteScreen slug="deploy" />, () => type(/^Text of/, "Every day."), "Save"],
+  [
+    "a wiki page not made yet",
+    () => <WikiWriteScreen title="Days off" folder="" />,
+    () => type(/^Text of/, "Ask a month ahead."),
+    "Save",
+  ],
   // Who does it and where it delivers are filled in as the lists load: no change of the person's.
   ["a new routine", () => <RoutineForm editId={null} />, () => type("What to do", "Count the orders"), "Create"],
   ["agents pasted to import", NewAgentImportScreen, () => type(PASTE_FIELD, "Nina, sales")],

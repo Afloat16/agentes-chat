@@ -1712,6 +1712,12 @@ export const featureKeysEn = {
   },
   wiki: {
     noPages: "No pages yet.",
+    /** The glass at the wiki's foot, which asks the right hand, and at a page's where one only reads it. */
+    ask: "Ask the wiki",
+    askAbout: "Ask about this page",
+    /** What the right hand gets with the words typed there: where to look. */
+    tell: "Check the wiki: {{text}}",
+    tellFolder: "Check the wiki, in {{folder}}: {{text}}",
     /** The wiki's links as a sky: a page's section over its neighbours. */
     graph: "Connections",
     /** Under a page's title in the graph: how many links touch it. */
@@ -1721,26 +1727,14 @@ export const featureKeysEn = {
     linksOut: "Links to",
     /** The wiki home: the pages last opened on this phone. */
     continue: "Keep reading",
-    /** The wiki bar's "…": who sees it, the map, choosing pages, the trash. */
-    more: "More options",
-    usedBy: "Agents that use it",
-    readsWeek_one: "{{count}} read this week",
-    readsWeek_other: "{{count}} reads this week",
     blank: "Blank page.",
     folderGone: "This folder has no pages any more.",
-    reads_one: "{{count}} time",
-    reads_other: "{{count}} times",
     taskConflict: "The page changed and is up to date now. Check it again.",
     view: "View",
     notSaved: "Preview · not saved yet",
     placeholder: "Write here. [[ links another page.",
     hideKeyboard: "Hide the keyboard",
     createLink: "Create “{{title}}”",
-    discardTitle: "Leave without saving?",
-    discardText: "What you wrote here will be lost.",
-    discard: "Discard",
-    conflictText: "The saved version is now v{{version}}. See the difference and choose which one stays.",
-    conflictDiff: "Difference: saved → yours",
     createAndWrite: "Create and write",
     exists: "A page with this title already exists.",
     openExisting: "Open the page",

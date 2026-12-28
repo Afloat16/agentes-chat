@@ -7,7 +7,7 @@ import { router } from "@/ui/navigation";
 import { LIVE_ICON } from "../live-files/routes";
 import { useCreateLive } from "../live-files/shared/useCreateLive";
 import { useDirectory } from "../shared/hooks";
-import { newWikiPage } from "../wiki/WikiScreen";
+import { newWikiPage } from "../wiki/open";
 import { type CreateItem, createItems } from "./logic";
 
 /** One thing "New" may start. */

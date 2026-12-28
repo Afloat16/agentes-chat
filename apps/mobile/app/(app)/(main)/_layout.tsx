@@ -141,10 +141,6 @@ function useScreenOptions() {
     const own: Record<string, NativeStackNavigationOptions> = {
       "(tabs)": base,
       "chat/[channelId]": chat,
-      // Writing a wiki page: its text and the tools over the keys lay out below an opaque bar (nothing under it).
-      "wiki-write": solid,
-      // A task's description: its text and the tools over the keys, as a wiki page's.
-      "issue-description": solid,
       "block/[id]": solid,
       // A message's table in full screen: its header row stands below an opaque bar as the rows scroll under it.
       table: solid,
