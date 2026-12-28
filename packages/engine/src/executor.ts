@@ -540,6 +540,7 @@ import { noteUpdateWay } from "./runner-update";
 import {
   type AgentRun,
   addRunStep,
+  beatNow,
   brainFailureText,
   COMPUTER_RECOVERING,
   COMPUTER_TOOLS,
@@ -1712,7 +1713,7 @@ export async function executeRun(deps: EngineDeps, runId: string, options: RunJo
   const beat = () =>
     deps.db
       .update(agentRuns)
-      .set({ heartbeatAt: new Date() })
+      .set(beatNow())
       .where(and(eq(agentRuns.id, runId), eq(agentRuns.status, "running")))
       .catch(() => undefined);
   const heartbeat = setInterval(() => {
@@ -1961,7 +1962,7 @@ async function executeRunInner(
       // recovery sweep can't take it from this worker. A sweep that took it first ended this job.
       await db
         .update(agentRuns)
-        .set({ heartbeatAt: new Date() })
+        .set(beatNow())
         .where(and(eq(agentRuns.id, run.id), eq(agentRuns.status, "running")));
       if (options.owned && !(await options.owned())) return;
       // The attempt before this one may have done more than the transcript says (`sentBeforeCut`).

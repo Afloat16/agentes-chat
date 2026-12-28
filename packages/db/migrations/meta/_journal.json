@@ -3606,6 +3606,13 @@
       "when": 1798482215905,
       "tag": "0560_version_sender_sha256",
       "breakpoints": true
+    },
+    {
+      "idx": 561,
+      "version": "7",
+      "when": 1798499979598,
+      "tag": "0561_run_bridge",
+      "breakpoints": true
     }
   ]
 }
