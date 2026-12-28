@@ -3,6 +3,7 @@ import { caches, cachesEnabled } from "./cache";
 import { threadIsConfidential } from "./confidential";
 import { asksAsPerson } from "./message-origin";
 import { OPEN_MISSION_STATUSES } from "./mission-limits";
+import { PERSON_NOTICES } from "./notices";
 import { getMembership, outsideOfMember } from "./organizations";
 import { type RoutineBrief, routineBriefOf } from "./routine-brief";
 import { RUN_STATE_KEYS, runState } from "./run-state";
@@ -382,13 +383,7 @@ async function walkRoot(
     // person, not who asked for the work. A first delivery (`first-delivery.ts`, ADR 0264 addendum): the person who
     // asked for it as they set the agent up on the onboarding. Work asked out loud in a call (ADR 0298): who said it. A 👍
     // on a question of the agent's (`go-ahead.ts`): who gave it.
-    if (
-      notice?.kind === "github_event" ||
-      notice?.kind === "work_follow_up" ||
-      notice?.kind === "first_delivery" ||
-      notice?.kind === "call_ask" ||
-      notice?.kind === "thumbs_up"
-    ) {
+    if (notice && PERSON_NOTICES.some((kind) => kind === notice.kind)) {
       const personId = notice.refs?.personId;
       if (typeof personId !== "string" || !personId) return { kind: "agent", at };
       const { relayed, apart } = notice.refs ?? {};
