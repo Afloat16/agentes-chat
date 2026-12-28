@@ -3580,6 +3580,7 @@ html:not([data-pointer]) .ac-menu__item:focus-visible,
 }
 /* Its items set the menu's width, never its heading: a long name over them (a channel's, 80 characters) wraps there. */
 .ac-menu__heading {
+  flex: none;
   contain: inline-size;
   overflow-wrap: anywhere;
   padding: 6px var(--menu-item-px) 2px;

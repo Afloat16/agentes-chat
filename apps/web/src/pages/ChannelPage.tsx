@@ -1527,6 +1527,11 @@ function ChannelView({
   }, []);
   // Opened from a sidebar row's "Adicionar pessoas ou agentes": straight to adding, and closing that closes it all.
   const [addFirst, setAddFirst] = useState(false);
+  const [removingAgent, setRemovingAgent] = useState<RemovingChannelMember | null>(null);
+  const removeAgent = useCallback(
+    (agent: Pick<Agent, "id" | "name">) => setRemovingAgent({ kind: "agent", id: agent.id, name: agent.name }),
+    [],
+  );
   // The members column's "Adicionar pessoa ou agente": the details' add flow alone, as from a sidebar row.
   const addsMembers = isMember && managesChannel(channel, me.user.id, org);
   const addMembers = () => {
@@ -3887,6 +3892,7 @@ function ChannelView({
         pending={!members.data || dir.loading}
         onClose={() => toggleColumn(membersColumn)}
         {...(addsMembers ? { onAdd: addMembers } : {})}
+        onRemoveAgent={removeAgent}
       />
     );
 
@@ -4535,15 +4541,22 @@ function ChannelView({
                     )}
 
                     {!chrome?.header && (
-                      <ChannelDetails
-                        open={detailsOpen}
-                        onOpenChange={(open) => {
-                          setDetailsOpen(open);
-                          if (!open) setAddFirst(false);
-                        }}
-                        channel={channel}
-                        startAdding={addFirst}
-                      />
+                      <>
+                        <ChannelDetails
+                          open={detailsOpen}
+                          onOpenChange={(open) => {
+                            setDetailsOpen(open);
+                            if (!open) setAddFirst(false);
+                          }}
+                          channel={channel}
+                          startAdding={addFirst}
+                        />
+                        <RemoveChannelMemberDialog
+                          channel={channel}
+                          removing={removingAgent}
+                          onClose={() => setRemovingAgent(null)}
+                        />
+                      </>
                     )}
                     {missionDraft !== null && (
                       <NewMissionDialog
@@ -4696,6 +4709,7 @@ function ChannelView({
                         },
                       }
                     : {})}
+                  onRemoveAgent={removeAgent}
                   onClose={membersColumn.closeSheet}
                 />
               )}
@@ -7019,6 +7033,54 @@ type SettingsPage = "main" | "permissions" | "members";
 /** Faces before the members' count on their row. */
 const SETTINGS_FACES = 3;
 
+type RemovingChannelMember = { kind: "person" | "agent"; id: string; name: string };
+
+function RemoveChannelMemberDialog({
+  channel,
+  removing,
+  onClose,
+}: {
+  channel: Channel;
+  removing: RemovingChannelMember | null;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const api = useApi();
+  const qc = useQueryClient();
+  const remove = useMutation({
+    mutationFn: (r: RemovingChannelMember) =>
+      api.chat.removeMember(org.id, channel.id, r.kind === "agent" ? { agentId: r.id } : { userId: r.id }),
+    onSuccess: (_, r) => {
+      void qc.invalidateQueries({ queryKey: keys.roster(org.id, channel.id) });
+      void qc.invalidateQueries({ queryKey: keys.channelMembers(org.id, channel.id) });
+      if (r.kind === "agent" && channel.leadAgentId === r.id)
+        void qc.invalidateQueries({ queryKey: keys.channels(org.id) });
+      onClose();
+    },
+  });
+  return (
+    <Dialog
+      open={Boolean(removing)}
+      onOpenChange={(o) => !o && onClose()}
+      title={t(modeKey(org, "channelMembers.removeTitle"), { name: removing?.name ?? "", channel: channel.name })}
+      description={t(
+        removing?.kind === "agent" ? "channelMembers.removeAgentBody" : "channelMembers.removePersonBody",
+        agentGrammar(removing?.name ?? ""),
+      )}
+      closeLabel={t("common.close")}
+      size="sm"
+    >
+      <DialogFooter>
+        <Button onClick={onClose}>{t("common.cancel")}</Button>
+        <Button variant="danger" loading={remove.isPending} onClick={() => removing && remove.mutate(removing)}>
+          {t("channelMembers.removeConfirm")}
+        </Button>
+      </DialogFooter>
+    </Dialog>
+  );
+}
+
 /**
  * A channel's settings, for who manages it: one page, its name (not #general's, which never changes) and its
  * description edited in place (saved on blur, Enter or close), then the app's settings rows: where agents answer, its
@@ -7091,7 +7153,7 @@ function ChannelDetails({
     else saveAccess(next);
   };
   // Who is about to be removed: asked first, in a dialog of its own.
-  const [removing, setRemoving] = useState<{ kind: "person" | "agent"; id: string; name: string } | null>(null);
+  const [removing, setRemoving] = useState<RemovingChannelMember | null>(null);
   // The last description sent: blur and close both save, and closing with the X does both.
   const sentTopic = useRef<string | null>(null);
   useEffect(() => {
@@ -7177,14 +7239,6 @@ function ChannelDetails({
     void qc.invalidateQueries({ queryKey: keys.roster(org.id, channel.id) });
     void qc.invalidateQueries({ queryKey: keys.channelMembers(org.id, channel.id) });
   };
-  const remove = useMutation({
-    mutationFn: (r: { kind: "person" | "agent"; id: string }) =>
-      api.chat.removeMember(org.id, channel.id, r.kind === "agent" ? { agentId: r.id } : { userId: r.id }),
-    onSuccess: () => {
-      refresh();
-      setRemoving(null);
-    },
-  });
   const autoReply = useMutation({
     mutationFn: ({ agentId, on }: { agentId: string; on: boolean }) =>
       api.chat.setAutoReply(org.id, channel.id, agentId, on),
@@ -7559,24 +7613,11 @@ function ChannelDetails({
         onClose={() => setDeleting(false)}
         onDeleted={() => onOpenChange(false)}
       />
-      <Dialog
-        open={open && Boolean(removing)}
-        onOpenChange={(o) => !o && setRemoving(null)}
-        title={t(modeKey(org, "channelMembers.removeTitle"), { name: removing?.name ?? "", channel: channel.name })}
-        description={t(
-          removing?.kind === "agent" ? "channelMembers.removeAgentBody" : "channelMembers.removePersonBody",
-          agentGrammar(removing?.name ?? ""),
-        )}
-        closeLabel={t("common.close")}
-        size="sm"
-      >
-        <DialogFooter>
-          <Button onClick={() => setRemoving(null)}>{t("common.cancel")}</Button>
-          <Button variant="danger" loading={remove.isPending} onClick={() => removing && remove.mutate(removing)}>
-            {t("channelMembers.removeConfirm")}
-          </Button>
-        </DialogFooter>
-      </Dialog>
+      <RemoveChannelMemberDialog
+        channel={channel}
+        removing={open ? removing : null}
+        onClose={() => setRemoving(null)}
+      />
       <Dialog
         open={open && goingPublic}
         onOpenChange={(o) => !o && setGoingPublic(false)}
