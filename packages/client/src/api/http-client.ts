@@ -1566,15 +1566,17 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         const { threadId, before, after, around, limit, onCards } = options;
         const query = { threadId, before, after, around, limit, include: onCards ? "cards" : undefined };
         const asked = performance.now();
+        const askedAt = Date.now();
         const { messages, cards } = await request<{ messages: Message[]; cards?: MessageCards }>(path, { query });
         if (before && !threadId) sampleVital("historyPageMs", performance.now() - asked);
-        steerStore.seed(channelId, messages);
+        steerStore.seed(channelId, messages, askedAt);
         if (cards) onCards?.(cards);
         return messages;
       },
       post: async (orgId, channelId, input) => {
+        const askedAt = Date.now();
         const message = await request<Message>(`${org(orgId)}/channels/${enc(channelId)}/messages`, { json: input });
-        steerStore.seed(channelId, [message]);
+        steerStore.seed(channelId, [message], askedAt);
         return message;
       },
     },
