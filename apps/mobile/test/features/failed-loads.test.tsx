@@ -110,7 +110,7 @@ test.each(SCREENS)(
 /** Each screen fed by several reads, the one that didn't answer, what the others brought, and who looks (an owner). */
 const PARTS: [string, ReactNode, string, string, string[]?][] = [
   ["what is connected", <ConnectorsScreen key="" />, "customConnectors.list", "GitHub"],
-  ["the app store", <AppStoreScreen key="" />, "customConnectors.list", "Payments"],
+  ["the app store", <AppStoreScreen key="" />, "customConnectors.list", "Development"],
   ["a computer's proxy", <ProxyScreen key="" machineId="m1" />, "machines.list", "socks5://proxy.example.com:1080", []],
   ["the team", <TeamScreen key="" />, "chat.channels", "Atlas"],
   ["how the right hand learns", <HowItLearns key="" agentId={LODI_ID} />, "orgs.teamWeek", "Learns in this workspace"],

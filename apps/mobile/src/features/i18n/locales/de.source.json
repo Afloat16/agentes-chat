@@ -5426,8 +5426,8 @@
   "connectors.nonePicked": {
     "value": "None picked yet"
   },
-  "connectors.search": {
-    "value": "Search or paste an address"
+  "connectors.ask": {
+    "value": "What do you want to connect?"
   },
   "connectors.connected": {
     "value": "Connected"

@@ -2336,7 +2336,7 @@ export const featureKeysPtBR = {
   connectors: {
     title: "Aplicativos",
     nonePicked: "Nenhum escolhido ainda",
-    search: "Buscar ou colar um endereço",
+    ask: "O que você quer conectar?",
     connected: "Conectados",
     seeAll: "Ver todos",
     adminsOnly: "Só um admin da {{org}} conecta apps. Peça para um deles.",

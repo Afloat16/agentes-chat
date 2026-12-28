@@ -1,5 +1,4 @@
 import {
-  type ConnectorDef,
   type MailAccount,
   useCatalog,
   useComposioUsage,
@@ -31,30 +30,20 @@ import { serverAppToSetUp } from "@agenteschat/client/lib/github-app";
 import { useMaestri } from "@agenteschat/client/lib/maestri";
 import { choiceOf, MAIL_BRANDS, mailboxName } from "@agenteschat/client/lib/mail";
 import { can } from "@agenteschat/client/lib/permissions";
-import { pluginName, pluginWords } from "@agenteschat/client/lib/plugins";
-import { connectorDescription, connectorName } from "@agenteschat/client/lib/scopes";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
-  Button,
   confirmAction,
-  Disclosure,
-  EmptyState,
   GroupedFooter,
   GroupedHeader,
   GroupedList,
   GroupedRow,
-  Locked,
-  PressScale,
-  RowPressable,
   SCREEN_X,
-  SectionHeader,
   Segmented,
-  SideScroll,
   SkeletonList,
   Text,
   useToast,
@@ -66,21 +55,19 @@ import { openComputer } from "../devices/DevicesScreen";
 import { useDevices } from "../devices/queries";
 import { chooseAction } from "../settings/parts";
 import { FirstUse, LoadFailed } from "../shared/FirstUse";
-import { useColors, useDirectory, useErrorToast, useMeId, useOrgId, usePullRefresh } from "../shared/hooks";
+import { useDirectory, useErrorToast, useMeId, useOrgId, usePullRefresh } from "../shared/hooks";
 import { PaperScreen } from "../shared/PaperScreen";
-import { useSurface } from "../shared/parts";
 import { SheetHostProvider, useSheet } from "../shared/SheetHost";
 import { ConnectorIcon } from "./ConnectorIcon";
 import { openAddress as openAddressScreen, openConnection, useConnectNow } from "./connect";
 import { ServerAppStep } from "./GitHubApp";
-import { KindTag, type StoreKind, useKindWord } from "./KindTag";
 import {
   type ConnectionTab,
   codingTiles,
   connectionBrand,
   connectionTabs,
   galleryTiles,
-  shelfColumns,
+  itemState,
   shownMailboxes,
 } from "./logic";
 import { MaestriSheet } from "./MaestriSheet";
@@ -88,18 +75,7 @@ import { MailboxSheet } from "./MailboxSheet";
 import { connectorsHref } from "./nav";
 import { InstalledPlugins } from "./PluginRows";
 import { isPluginTile, type PluginTile, pluginTiles, type StoreDef } from "./plugins";
-
-/** What a store row draws of a service or a plugin: its key, its mark. */
-type StoreMark = Pick<ConnectorDef, "id" | "iconUrl" | "brandColor">;
-
-/** A catalog row's mark; the text column starts after it, where its hairline does. */
-const LOCKUP_MARK = 44;
-const LOCKUP_GAP = 12;
-/** Between a shelf's columns, and how much of the next one shows past the screen's edge (the shelf slides on). */
-const SHELF_GAP = 16;
-const SHELF_PEEK = 78;
-/** A shelf's column on a wide screen: never wider than a phone's. */
-const SHELF_MAX = 360;
+import { needsText } from "./store-words";
 
 /** A service's own page (`ServicePage`), from Pessoal (`personal`) or the team's. */
 export const openService = (id: string, personal: boolean) =>
@@ -124,36 +100,13 @@ export const openStore = (personal?: boolean, fromApps = false) =>
 /** A plugin's own page (`PluginPage`, ADR 0280), by its id. */
 export const openPlugin = (id: string) => router.push(connectorsHref(`/plugin/${encodeURIComponent(id)}`) as never);
 
-/** What a store row is beside its name: a plugin, an MCP server or a computer. */
-export const kindOf = (d: StoreDef): StoreKind =>
-  "provider" in d && d.target === "computer" ? "computer" : isPluginTile(d) ? "plugin" : "mcp";
-
-/** A store row's name and its line in the app's language: a catalog service's, or a plugin's. */
-export function useStoreWords() {
-  const { t } = useTranslation();
-  return useMemo(
-    () => ({
-      name: (d: StoreDef) =>
-        "provider" in d ? d.label : isPluginTile(d) ? pluginName(t, d.recipe.id) : connectorName(t, d),
-      text: (d: StoreDef) =>
-        "provider" in d
-          ? t(d.description)
-          : isPluginTile(d)
-            ? t(`plugins.${pluginWords(d.recipe.id)}.text`)
-            : connectorDescription(t, d),
-    }),
-    [t],
-  );
-}
-
 /**
- * Apps ("Aplicativos", ADR 0016 addendum of 2026-12-13) on the phone, Settings' page of what is connected: the large
- * title with "+" in the bar (the app store), on the grouped gray of the system's settings: "Equipe | Pessoal" where
- * the workspace splits them, the way to the app store with how many apps wait to be connected, then what is connected
- * as a grouped list (its mark, its name, its account or how many tools; what waits on the person in amber in its
- * place, a tap going where it is decided). With nothing connected yet, what connecting gives and the store as its one
- * button. A connection opens its own screen; a mailbox, of any kind, opens a sheet of who uses it. Finding and
- * connecting a new app is the app store's (`AppStoreScreen`).
+ * Apps ("Aplicativos", ADR 0016 addendum of 2026-12-13) on the phone, Settings' page of what is connected, with "+" in
+ * the bar (the app store): "Equipe | Pessoal" where the workspace splits them, the way to the app store with how many
+ * apps wait to be connected, then what is connected as a list (its mark, its name, its account or how many tools; what
+ * waits on the person said in its place, a tap going where it is decided). With nothing connected yet, what connecting
+ * gives and the store as its one button. A connection opens its own screen; a mailbox, of any kind, opens a sheet of who
+ * uses it. Finding and connecting a new app is the app store's (`AppStoreScreen`).
  */
 export function ConnectorsScreen() {
   return (
@@ -199,7 +152,7 @@ export function useGallery(picked: ConnectionTab | null) {
     picked,
   });
   const personal = tabs.tab === "personal";
-  // GitHub connects for the team only: not offered on Pessoal.
+  // What connects for the team alone isn't offered on Pessoal.
   const list = useMemo(
     () => (catalog.data?.connectors ?? []).filter((d) => !personal || personalAllowed(d.id)),
     [catalog.data, personal],
@@ -487,62 +440,6 @@ function Apps() {
   );
 }
 
-/**
- * A category's every service, from its shelf's "Ver todos" (`/connectors/category?c=<category>`, `personal=1` on
- * Pessoal): the large title in the category's name, one column of the catalog's rows, what is connected with its
- * check and no button (a tap opens its connection).
- */
-export function ConnectorCategoryScreen({ category, personal }: { category: string; personal: boolean }) {
-  return (
-    <SheetHostProvider>
-      <Category category={category} personal={personal} />
-    </SheetHostProvider>
-  );
-}
-
-function Category({ category, personal }: { category: string; personal: boolean }) {
-  const { t } = useTranslation();
-  const { catalog, failed, connections, servers, tabs, list, frozen, open, plugins, coding } = useGallery(
-    personal ? "personal" : "team",
-  );
-  const words = useStoreWords();
-  const rows: { def: StoreDef; connected: boolean }[] = [
-    ...coding.filter((app) => app.category === category).map((def) => ({ def, connected: def.connected })),
-    ...galleryTiles(
-      list.filter((d) => d.category === category),
-      tabs.items,
-    ).filter((x) => x.opens),
-    ...plugins.filter((p) => p.category === category).map((p) => ({ def: p, connected: p.on.size > 0 })),
-  ];
-  return (
-    <PaperScreen title={t(`connectors.category.${category}`)}>
-      {failed && catalog.data ? <LoadFailed error={failed.error} onRetry={failed.retry} /> : null}
-      {catalog.isLoading || connections.isLoading || servers.isLoading ? (
-        <SkeletonList rows={4} />
-      ) : failed && !catalog.data ? (
-        <LoadFailed error={failed.error} onRetry={failed.retry} />
-      ) : rows.length === 0 ? (
-        <EmptyState size="inline" title={t("connectors.emptyCategory")} />
-      ) : (
-        <Locked when={frozen} readable style={styles.results}>
-          {rows.map(({ def: d, connected }, i) => (
-            <Lockup
-              key={d.id}
-              def={d}
-              name={words.name(d)}
-              text={words.text(d)}
-              kind={kindOf(d)}
-              connected={connected}
-              divider={i > 0}
-              onPress={() => open(d)}
-            />
-          ))}
-        </Locked>
-      )}
-    </PaperScreen>
-  );
-}
-
 /** The Pessoal side's own empty words. */
 const PERSONAL_EMPTY = { title: "connectors.personal.emptyTitle", text: "connectors.personal.emptyText" };
 
@@ -688,44 +585,6 @@ function UsedBy({ names }: { names: string }) {
   );
 }
 
-/** Searching with an address: connecting a server by it, one tap. */
-export function AddressRow({ url, onPress }: { url: string; onPress: () => void }) {
-  const { t } = useTranslation();
-  const surface = useSurface();
-  // The suggestions' own card, with "Conectar" where the eye lands: it pushes a screen, so no haptic of its own.
-  return (
-    <PressScale
-      haptic={false}
-      fill={false}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${t("connectors.otherConnect")}. ${url}`}
-      style={[styles.card, styles.address, surface]}
-      contentStyle={styles.cardIn}
-    >
-      <View style={styles.grow}>
-        <Text variant="body" numberOfLines={1} style={styles.bold}>
-          {t("connectors.otherConnect")}
-        </Text>
-        <Text variant="subhead" tone="muted" numberOfLines={1}>
-          {url}
-        </Text>
-      </View>
-      <ConnectWord />
-    </PressScale>
-  );
-}
-
-/** "Conectar" in words at a row's or a card's end: the whole row is the button, this is where the eye lands. */
-function ConnectWord() {
-  const { t } = useTranslation();
-  return (
-    <Text variant="subhead" tone="ink2" style={styles.bold}>
-      {t("mobile.connectors.connect")}
-    </Text>
-  );
-}
-
 /**
  * A connection in the grouped list: its mark, its name, and under it its account (or how many tools it gives); when
  * it waits on the person (its sign-in stopped working, or its tools couldn't be read), that, in amber, in its place.
@@ -734,11 +593,7 @@ function ConnectWord() {
 function ConnectedRow({ item, onPress }: { item: ConnectedItem; onPress: () => void }) {
   const { t } = useTranslation();
   const name = itemName(t, item);
-  const why = item.needsReconnect
-    ? t("connectors.composio.needsReconnect")
-    : item.toolsError
-      ? t("connectors.noToolsNow")
-      : null;
+  const why = needsText(t, itemState(item));
   const fact = item.account ?? (item.tools > 0 ? t("connectors.toolsCount", { count: item.tools }) : null);
   return (
     <GroupedRow
@@ -751,167 +606,9 @@ function ConnectedRow({ item, onPress }: { item: ConnectedItem; onPress: () => v
   );
 }
 
-/**
- * A shelf of the catalog: its header ("Ver todos ›" opening the whole category, when there is more than its first
- * column), then its columns of three sliding sideways, each snapping to the screen's side with the next one's edge in
- * sight, so the shelf reads as going on.
- */
-export function ShelfRow<T extends StoreMark>({
-  title,
-  defs,
-  name,
-  text,
-  kind,
-  connected,
-  onOpen,
-  onAll,
-  grouped = false,
-}: {
-  title: string;
-  defs: readonly T[];
-  name: (d: T) => string;
-  text: (d: T) => string;
-  /** What each one is, beside its name (a plugin, or MCP). */
-  kind?: (d: T) => StoreKind;
-  /** The check on its mark: a plugin some agent has already (it stays on the shelf, for another agent). */
-  connected?: (d: T) => boolean;
-  onOpen: (d: T) => void;
-  onAll?: () => void;
-  /** Under the grouped lists' own header (a service's page, where every section has it). */
-  grouped?: boolean;
-}) {
-  const { t } = useTranslation();
-  const { width } = useWindowDimensions();
-  const c = useColors();
-  const column = Math.min(width - SHELF_PEEK, SHELF_MAX);
-  const columns = shelfColumns(defs);
-  return (
-    <View>
-      {grouped ? (
-        <View style={styles.groupedHead}>
-          <GroupedHeader
-            aside={
-              onAll ? (
-                <Button variant="text" size="sm" label={t("mobile.connectors.seeAll")} onPress={onAll} />
-              ) : undefined
-            }
-          >
-            {title}
-          </GroupedHeader>
-        </View>
-      ) : (
-        <SectionHeader
-          title={title}
-          {...(onAll ? { action: { label: t("mobile.connectors.seeAll"), onPress: onAll } } : {})}
-        />
-      )}
-      <SideScroll
-        fade={c.grouped}
-        // A column at a time, as the system's shelves move: snapped to the screen's side, never left between two; a
-        // fade at the edge where more columns wait.
-        snapToInterval={column + SHELF_GAP}
-        decelerationRate="fast"
-        disableIntervalMomentum
-        scrollEnabled={columns.length > 1}
-        contentContainerStyle={styles.shelf}
-      >
-        {columns.map((col) => (
-          <View key={col[0]?.id} style={{ width: column }}>
-            {col.map((d, i) => (
-              <Lockup
-                key={d.id}
-                def={d}
-                name={name(d)}
-                text={text(d)}
-                {...(kind ? { kind: kind(d) } : {})}
-                connected={connected?.(d) ?? false}
-                divider={i > 0}
-                onPress={() => onOpen(d)}
-              />
-            ))}
-          </View>
-        ))}
-      </SideScroll>
-    </View>
-  );
-}
-
-/**
- * One service of the catalog: its mark at 44 (a check on it once it is connected), its name, one line of what it is,
- * and the chevron: the whole row opens it, as a store's row opens its app (no button of its own in the list).
- */
-export function Lockup({
-  def,
-  name,
-  text,
-  kind,
-  connected,
-  divider,
-  onPress,
-}: {
-  def: StoreMark;
-  name: string;
-  text: string;
-  kind?: StoreKind;
-  connected: boolean;
-  divider: boolean;
-  onPress: () => void;
-}) {
-  const c = useColors();
-  const word = useKindWord();
-  return (
-    // A row of a list: it lights as the settings' rows do, a beat late so a scroll never flashes it.
-    <RowPressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={kind ? `${name}, ${word(kind)}. ${text}` : `${name}. ${text}`}
-      style={styles.lockup}
-    >
-      {divider ? <View style={[styles.lockupLine, { backgroundColor: c.separator }]} /> : null}
-      <ConnectorIcon def={def} label={name} size={LOCKUP_MARK} check={connected} />
-      <View style={styles.grow}>
-        <View style={styles.nameRow}>
-          <Text variant="body" numberOfLines={1} style={[styles.bold, styles.name]}>
-            {name}
-          </Text>
-          {kind ? <KindTag kind={kind} /> : null}
-        </View>
-        <Text variant="footnote" tone="faint" numberOfLines={1}>
-          {text}
-        </Text>
-      </View>
-      <Disclosure />
-    </RowPressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  tabs: { paddingHorizontal: 16, paddingBottom: 12 },
+  tabs: { paddingHorizontal: SCREEN_X, paddingBottom: SPACE[3] },
   group: { paddingHorizontal: SCREEN_X, paddingTop: SPACE[4] },
-  others: { paddingHorizontal: 16 },
-  usage: { paddingHorizontal: 16, paddingBottom: 8 },
-  grow: { flex: 1, minWidth: 0 },
-  bold: { fontWeight: "600" },
-  // A name and its kind on one line, the kind centered on it; a long name gives way first.
-  nameRow: { flexDirection: "row", alignItems: "center", gap: 4 },
-  name: { flexShrink: 1 },
-  // A grouped header over a shelf: at the screen's sides, as the grouped lists over it.
-  groupedHead: { paddingHorizontal: 16 },
-  // The app's card with its cut corner (no hairline box), as every card standing on the page.
-  card: { borderRadius: 20, borderBottomLeftRadius: 6 },
-  cardIn: { flexDirection: "row", alignItems: "center", gap: 12, padding: 16 },
-  address: { marginHorizontal: 16, marginTop: 8 },
-  // A shelf's columns, at the screen's sides, the next one's edge past the right one.
-  shelf: { gap: SHELF_GAP, paddingHorizontal: 16 },
-  // A search's matches: one column at the screen's sides.
-  results: { paddingHorizontal: 16, paddingTop: 4 },
-  lockup: { flexDirection: "row", alignItems: "center", gap: LOCKUP_GAP, minHeight: 66, paddingVertical: 10 },
-  // The hairline starts where the text does.
-  lockupLine: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    left: LOCKUP_MARK + LOCKUP_GAP,
-    height: StyleSheet.hairlineWidth,
-  },
+  others: { paddingHorizontal: SCREEN_X },
+  usage: { paddingHorizontal: SCREEN_X, paddingBottom: SPACE[2] },
 });

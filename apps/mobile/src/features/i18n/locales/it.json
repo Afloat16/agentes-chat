@@ -2336,7 +2336,7 @@
   "connectors": {
     "title": "App",
     "nonePicked": "Ancora nessuno scelto",
-    "search": "Cerca o incolla un indirizzo",
+    "ask": "Cosa vuoi collegare?",
     "connected": "Connessi",
     "seeAll": "Vedi tutti",
     "adminsOnly": "Solo un admin di {{org}} collega le app. Chiedi a uno di loro.",

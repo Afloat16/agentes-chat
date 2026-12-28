@@ -30,11 +30,12 @@ import { PushedHeader } from "../shared/parts";
 import { SheetHostProvider } from "../shared/SheetHost";
 import { BrandArt } from "./BrandArt";
 import { ConnectorIcon, MARK_SHADOW } from "./ConnectorIcon";
-import { useGallery, useStoreWords } from "./ConnectorsScreen";
+import { useGallery } from "./ConnectorsScreen";
 import { openAddress, openConnectForm, openConnection, useConnectNow } from "./connect";
 import { connectChoices, connectionOf, galleryTiles, storeDetails } from "./logic";
 import { MaestriSheet } from "./MaestriSheet";
 import type { CodingTile } from "./plugins";
+import { useStoreWords } from "./store-words";
 
 /** The page's brand art, behind the bar and the mark, going into the page under it. */
 const SKY = 300;

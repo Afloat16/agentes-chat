@@ -2110,7 +2110,7 @@
   "connectors": {
     "title": "应用",
     "nonePicked": "尚未选择",
-    "search": "搜索或粘贴地址",
+    "ask": "想连接什么？",
     "connected": "已连接",
     "seeAll": "查看全部",
     "adminsOnly": "只有 {{org}} 的管理员可以连接应用。请联系其中一位。",

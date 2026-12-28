@@ -2225,7 +2225,7 @@
   "connectors": {
     "title": "Apps",
     "nonePicked": "Noch keiner ausgewählt",
-    "search": "Suchen oder Adresse einfügen",
+    "ask": "Was möchtest du verbinden?",
     "connected": "Verbunden",
     "seeAll": "Alle anzeigen",
     "adminsOnly": "Nur ein Admin von {{org}} verbindet Apps. Frag einen von ihnen.",

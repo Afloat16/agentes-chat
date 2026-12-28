@@ -3,7 +3,8 @@
 - Status: Accepted
 - Date: 2026-12-27
 - Amends, on the phone: 0035 (its look), 0273 and 0277 (a request's sheet, which buttons are capsules), 0218 §6, 0148
-  §3, 0128 §5, 0196 §5 and §9, 0199 §9, 0200 §5. On every app: 0199 §3 and 0276 §5
+  §3, 0128 §5, 0196 §5 and §9, 0199 §9, 0200 §5, 0016 (the app store, addenda of 2026-12-13 and 2026-12-17), 0280 §11.
+  On every app: 0199 §3 and 0276 §5
 - Code: under `apps/mobile/src`: the kit `ui/{palette,rhythm,radius,type-scale,entrances}.ts`, `ui/Dock.tsx` over
   `ui/dock-shape.ts`, `ui/PageChip.tsx`, `ui/Glass.tsx`, `ui/GlassTabs.tsx`, `ui/SheetHead.tsx`, `ui/tray.ts`,
   `ui/finger-menu.ts`, `ui/scroll-physics.ts`; the moulds
@@ -58,6 +59,12 @@ now only the small ones inside a conversation keep their corner of 30%.
   posts. Each of those parts is pressed to change it, and its page saves it as it is picked. What a pick can't hold (an
   event and its filters, words of one's own) goes on in the form, which is the same sentence over what isn't saved yet.
   A when the app can't take apart is said whole and never replaced by a pick made on its hour.
+- **The app store** (`AppStoreScreen`) has apps as a phone's own screen has them: a mark on a soft tile over its name,
+  four to a row. What is connected leads the page with a pixel on its corner, as the face of somebody who is here has
+  one, and opens its connection. What waits for the person comes first there, its pixel red and what for under its name.
+  The page's glass looks for an app as one types, among what is connected too, by the name it has in the workspace.
+  Found there, or on its category's page, an app is a row with its kind and what it does, which its tile says to a
+  screen reader alone.
 - **An agent's page** (`SkyPage`): the agent on its sky, what it does now and its computer, what waits, what it does by
   itself, what it uses, its month. Each thing is said once and changed where it is said. It has no message field.
 - **A sheet**: one head with its title and its ×, one foot. A foot has one button, or two side by side with the main

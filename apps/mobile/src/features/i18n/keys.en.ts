@@ -2515,8 +2515,8 @@ export const featureKeysEn = {
     title: "Apps",
     /** "Pick agents" under Specific agents while none is picked. */
     nonePicked: "None picked yet",
-    /** The gallery's search: a pasted address connects that server. */
-    search: "Search or paste an address",
+    /** The app store's glass, which looks for one as it is typed: an address pasted there connects that server. */
+    ask: "What do you want to connect?",
     connected: "Connected",
     /** A category's shelf: its whole list, on a screen of its own. */
     seeAll: "See all",

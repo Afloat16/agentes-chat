@@ -2225,7 +2225,7 @@
   "connectors": {
     "title": "Apps",
     "nonePicked": "Nog geen gekozen",
-    "search": "Zoek of plak een adres",
+    "ask": "Wat wil je koppelen?",
     "connected": "Verbonden",
     "seeAll": "Alles bekijken",
     "adminsOnly": "Alleen een beheerder van {{org}} koppelt apps. Vraag het een van hen.",

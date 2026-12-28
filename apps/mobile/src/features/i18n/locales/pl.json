@@ -2455,7 +2455,7 @@
   "connectors": {
     "title": "Aplikacje",
     "nonePicked": "Jeszcze nikogo nie wybrano",
-    "search": "Szukaj albo wklej adres",
+    "ask": "Co chcesz połączyć?",
     "connected": "Połączone",
     "seeAll": "Zobacz wszystkie",
     "adminsOnly": "Aplikacje łączy tylko administrator {{org}}. Poproś któregoś z nich.",

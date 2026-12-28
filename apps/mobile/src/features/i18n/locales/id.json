@@ -2110,7 +2110,7 @@
   "connectors": {
     "title": "Aplikasi",
     "nonePicked": "Belum ada yang dipilih",
-    "search": "Cari atau tempel alamat",
+    "ask": "Mau menghubungkan apa?",
     "connected": "Terhubung",
     "seeAll": "Lihat semua",
     "adminsOnly": "Hanya admin {{org}} yang bisa menghubungkan aplikasi. Minta ke salah satunya.",

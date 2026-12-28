@@ -2110,7 +2110,7 @@
   "connectors": {
     "title": "앱",
     "nonePicked": "아직 선택하지 않음",
-    "search": "검색하거나 주소 붙여넣기",
+    "ask": "무엇을 연결할까요?",
     "connected": "연결됨",
     "seeAll": "모두 보기",
     "adminsOnly": "{{org}}의 관리자만 앱을 연결할 수 있어요. 관리자에게 요청하세요.",

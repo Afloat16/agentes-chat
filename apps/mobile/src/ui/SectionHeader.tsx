@@ -31,9 +31,10 @@ export interface SectionHeaderProps {
   mark?: ReactNode;
   /**
    * A way on at the header's right ("Gerenciador de tarefas ›"), as Meu Início's "Ver todos ›". `chevron: false`
-   * for an act done in place (the recent searches' "Clear"): it goes nowhere, so it has no chevron.
+   * for an act done in place (the recent searches' "Clear"): it goes nowhere, so it has no chevron. `said`: it names
+   * the section to a screen reader too, on a page that has several with the same words.
    */
-  action?: { label: string; onPress: () => void; chevron?: boolean; expanded?: boolean } | null;
+  action?: { label: string; onPress: () => void; chevron?: boolean; expanded?: boolean; said?: boolean } | null;
 }
 
 /**
@@ -50,7 +51,7 @@ export function SectionHeader({ title, count, mark, action }: SectionHeaderProps
   // Several sections can have the same "See more" action. Name the section and announce its state too.
   const disclosure =
     action?.expanded === undefined
-      ? { accessibilityLabel: action?.label }
+      ? { accessibilityLabel: action?.said ? `${title}, ${action.label}` : action?.label }
       : { accessibilityLabel: `${title}, ${action.label}`, accessibilityState: { expanded: action.expanded } };
   return (
     <View

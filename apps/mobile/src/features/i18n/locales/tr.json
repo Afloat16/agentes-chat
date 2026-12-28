@@ -2225,7 +2225,7 @@
   "connectors": {
     "title": "Uygulamalar",
     "nonePicked": "Henüz seçilen yok",
-    "search": "Arayın veya bir adres yapıştırın",
+    "ask": "Neyi bağlamak istiyorsunuz?",
     "connected": "Bağlı",
     "seeAll": "Tümünü gör",
     "adminsOnly": "Uygulamaları yalnızca {{org}} yöneticileri bağlayabilir. Birinden isteyin.",
