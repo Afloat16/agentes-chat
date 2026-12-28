@@ -327,6 +327,7 @@ import {
   computerWork,
   continuationVerdict,
   decideTurnEnd,
+  droppedNudge,
   heldNudge,
   heldReplyRead,
   type LearnSignal,
@@ -911,6 +912,11 @@ export interface Transcript {
    * next turn drops that way are still judged: a promise only repeated is still unkept.
    */
   addsTo?: true | "promise";
+  /**
+   * The run's work (`workDone`) when it posted the promise that is still its last message. More work since, and a turn
+   * that ends without a word leaves what it found untold (`TurnEnd.owed`).
+   */
+  promisedAt?: number;
   /**
    * A reply held for its wording (`tool_names`, `local_paths`, `language`), or because more was asked in the call before
    * it was heard (`UNHEARD_NOTE`), always one the run would otherwise have posted: unseen, and never merged into its next
@@ -3725,6 +3731,7 @@ async function executeRunInner(
       delete transcript.heldWording;
       delete transcript.workDraft;
       delete transcript.addsTo;
+      delete transcript.promisedAt;
     }
     return m;
   };
@@ -4741,6 +4748,7 @@ async function executeRunInner(
     delete t.continuation;
     delete t.followThroughVerdict;
     delete t.addsTo;
+    delete t.promisedAt;
     // What they wrote may be what it lacked: its repetition so far no longer counts, unless it is already ending.
     if (t.stuck?.endAt === undefined) delete t.stuck;
     if (!run.background && !t.steeredBy) {
@@ -9594,6 +9602,11 @@ async function executeRunInner(
           !viaRoutine &&
           !words &&
           (sentinelOnly || Boolean(noReply) || (!text && (!anythingPosted || pendingOffer))),
+        owed:
+          !silent && !viaRoutine && !words && !said && t.promisedAt !== undefined && work > t.promisedAt
+            ? t.lastPosted
+            : "",
+        lastTurn: capped,
         unreached,
         judged: owesAnswer && !capped ? judged : "",
         mission: Boolean(plan.missionId),
@@ -9754,6 +9767,7 @@ async function executeRunInner(
         unbacked: "unbacked",
         unposted: "unposted",
         uncalled: "uncalled",
+        owed: "owed",
         open_request: "open_request",
         undone: "undone",
         tool_names: "tool_names",
@@ -9804,7 +9818,10 @@ async function executeRunInner(
         const nudge = withLanguageLine(
           // A call it owes is told whole: "that reply already gives them what they asked" is how it was missed.
           shown && decision.rule !== "uncalled"
-            ? shownNudge(decision.nudge)
+            ? // Its words were dropped as a repeat of its last message (`heldWords`): nobody read them.
+              !text && t.lastPosted
+              ? droppedNudge(decision.nudge, t.lastPosted)
+              : shownNudge(decision.nudge)
             : decision.rule === "untried" && !decision.judgeError
               ? heldNudge(decision.nudge)
               : decision.nudge,
@@ -9825,6 +9842,7 @@ async function executeRunInner(
         if (
           decision.rule === "decision" ||
           decision.rule === "answer" ||
+          decision.rule === "owed" ||
           holdUntried ||
           decision.rule === "meanwhile" ||
           decision.rule === "secret" ||
@@ -9857,8 +9875,9 @@ async function executeRunInner(
         if (shown) addsTo = decision.rule === "promise" ? "promise" : true;
       }
       // No words after being asked for them: a computer brain's CLI answered nothing (`cli_empty`, whose line says to
-      // ask again and check that program there); the API's model fails saying how its last call ended.
-      if (!text && !anythingPosted && !silent)
+      // ask again and check that program there); the API's model fails saying how its last call ended. The same when all
+      // people have is its promise and what it did since was never told (`owed_cap`).
+      if (!text && !silent && (!anythingPosted || decision.rule === "owed_cap"))
         return fail(
           isComputerBrain(plan.kind)
             ? `cli_empty: ${BRAIN_NAMES[plan.kind]}`
@@ -9933,19 +9952,24 @@ async function executeRunInner(
           await saveTranscript(db, t);
           continue;
         }
+        const markAdds = () => {
+          if (addsTo) t.addsTo = addsTo;
+          // A promise only repeated keeps the mark of the one people read (`post` drops it).
+          if (addsTo === "promise") t.promisedAt ??= work;
+        };
         const posted =
           text && !repeatsLastPost(text)
             ? await db.transaction(async (tx) => {
                 const m = await post(tx, replyThreadId, text, withFallback(t, withCode(takeMemoryUpdates(t), code)));
                 t.postedUpTo = t.messages.length;
                 t.postedCount++;
-                if (addsTo) t.addsTo = addsTo;
+                markAdds();
                 await addRunStep(tx, run, "message", { messageId: m.id });
                 await saveTranscript(tx, t);
                 return m;
               })
             : null;
-        if (addsTo) t.addsTo = addsTo;
+        markAdds();
         if (posted) {
           const [view] = await withWikiLinks(db, run.orgId, [messageView(posted)]);
           // Not its end: the apps keep its working row while it reads on.
