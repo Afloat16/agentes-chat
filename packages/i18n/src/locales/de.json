@@ -25780,6 +25780,7 @@
     "aboutThis": "Zu dem, was du angeklickt hast",
     "aboutDrop": "Diesen Ausschnitt nicht senden",
     "attach": "Foto oder Video anhängen",
+    "drop": "Zum Anhängen loslassen",
     "filesHint": "Bis zu {{images}} Fotos mit {{imageMb}} MB und ein Video mit {{videoMb}} MB, {{days}} Tage aufbewahrt.",
     "removeFile": "{{name}} entfernen",
     "uploading": "{{name}} wird gesendet",

@@ -25958,6 +25958,7 @@
     "aboutThis": "Over waar je op klikte",
     "aboutDrop": "Dit fragment niet versturen",
     "attach": "Foto of video toevoegen",
+    "drop": "Loslaten om toe te voegen",
     "filesHint": "Maximaal {{images}} foto's van {{imageMb}} MB en één video van {{videoMb}} MB, {{days}} dagen bewaard.",
     "removeFile": "{{name}} verwijderen",
     "uploading": "{{name}} wordt verstuurd",

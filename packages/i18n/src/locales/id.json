@@ -25079,6 +25079,7 @@
     "aboutThis": "Tentang yang kamu klik",
     "aboutDrop": "Jangan kirim kutipan ini",
     "attach": "Lampirkan foto atau video",
+    "drop": "Lepaskan untuk melampirkan",
     "filesHint": "Hingga {{images}} foto berukuran {{imageMb}} MB dan satu video {{videoMb}} MB, disimpan selama {{days}} hari.",
     "removeFile": "Hapus {{name}}",
     "uploading": "Mengirim {{name}}",
