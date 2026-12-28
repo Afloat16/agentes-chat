@@ -523,6 +523,14 @@ export const telegramUpdates = pgTable(
     /** `message`, `edited`, `sent` (the bot's own) or `member` (the bot added, removed or made admin: `status`). */
     kind: text().notNull(),
     status: text(),
+    /**
+     * The file a message carried (a photo, document, video, audio or voice message): Telegram's `file_id`, which only
+     * this bot's token downloads (`getFile`), with its name, type and size, so `download_file` can fetch it later.
+     */
+    fileId: text(),
+    fileName: text(),
+    fileType: text(),
+    fileSize: bigint({ mode: "number" }),
     receivedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
