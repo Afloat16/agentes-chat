@@ -27,7 +27,7 @@ import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { browserTimezone, zoneDisplayName } from "@agenteschat/client/lib/routines";
 import { eventMeeting, LOCATION_MAX } from "@agenteschat/ui/meeting-link";
 import { useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
@@ -46,7 +46,7 @@ import {
   useTheme,
   useToast,
 } from "@/ui";
-import { goBack, router } from "@/ui/navigation";
+import { goBack } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
 import { useCallsAvailable, useMeetingWays } from "../calls/queries";
 import { ZoneSheet } from "../me/AccountPage";
@@ -55,8 +55,9 @@ import { chooseAction, NEXT_FIELD, SettingsPage, useUnsavedGuard } from "../sett
 import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useMeId } from "../shared/hooks";
-import { pickOne } from "../shared/PickerSheet";
+import { pickOne, pickSeveral } from "../shared/PickerSheet";
 import { successHaptic } from "../shared/parts";
+import { actorKey, actorOf, actorOption, inGroup, sameActor } from "../shared/pick-options";
 import { overLimit, TextArea } from "../shared/TextArea";
 import { pickDay } from "./DayPick";
 import { useCallPlaces, useListedEvent } from "./hooks";
@@ -72,7 +73,6 @@ import {
   shortDate,
   whereText,
 } from "./logic";
-import { closePeoplePick, openPeoplePick, sameActor } from "./people-pick";
 
 const DESCRIPTION_LIMIT = { max: FIELD_LIMITS.eventDescription };
 const BACK = "/calendar";
@@ -158,7 +158,6 @@ export function EventForm({
     title.trim().length > 0 && duration > 0 && !overLimit(description, DESCRIPTION_LIMIT) && !action.isPending;
   const [opened] = useState(() => JSON.stringify(fields));
   const leave = useUnsavedGuard(JSON.stringify(fields) !== opened);
-  useEffect(() => () => closePeoplePick(), []);
 
   const submit = () => {
     if (!ready) return;
@@ -250,10 +249,32 @@ export function EventForm({
         onPress: () => set({ rule: repeatEvent(rule, p) }),
       })),
     );
-  const addPeople = () => {
-    openPeoplePick({ value: people, organizer: event?.createdBy, apply: (people) => set({ people }) });
-    router.push("/calendar/people" as never);
-  };
+  // Whoever made it is always in it, even while someone else edits it: they aren't among the ones to pick.
+  const organizer: Actor | null = event?.createdBy ?? (meId ? { type: "person", id: meId } : null);
+  const others = <T extends { name: string }>(type: Actor["type"], all: T[], idOf: (one: T) => string) =>
+    all
+      .filter((one) => !organizer || !sameActor(organizer, { type, id: idOf(one) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  const addPeople = () =>
+    void pickSeveral({
+      title: t("calendar.form.participants"),
+      options: [
+        ...inGroup(
+          t("calendar.filter.person"),
+          others("person", [...dir.memberById.values()], (m) => m.userId).map((m) =>
+            actorOption({ type: "person", id: m.userId }, m.name, m.handle ? `@${m.handle}` : null),
+          ),
+        ),
+        ...inGroup(
+          t("calendar.filter.agent"),
+          others("agent", [...dir.agents], (a) => a.id).map((a) =>
+            actorOption({ type: "agent", id: a.id }, a.name, a.role),
+          ),
+        ),
+      ],
+      values: people.map(actorKey),
+      apply: (keys) => set({ people: keys.map(actorOf) }),
+    });
   const pickCall = async () => {
     const icon = (ch: Channel): IconName => (ch.voice ? "sound" : ch.visibility === "private" ? "lock" : "hash");
     const picked = await pickOne({

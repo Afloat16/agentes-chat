@@ -32,10 +32,10 @@ import { SheetHostProvider } from "../shared/SheetHost";
 import { useSayToAgent } from "../shared/useSayToAgent";
 import { issueBoard, passesFilter, type TaskFilter, type TaskGroup, taskGroups, taskTitleText } from "./logic";
 import { ProjectDot } from "./parts";
-import { openTaskPick } from "./pick";
 import { StateMark } from "./StateMark";
 import { type BoardPager, TaskBoard } from "./TaskBoard";
 import { TaskRow, UnreadTaskRow } from "./TaskRow";
+import { useTaskPicks } from "./useTaskPicks";
 
 /** Rows whose agent moves (a long list stays light). */
 const LIVE_ROWS = 8;
@@ -114,10 +114,8 @@ function Tasks() {
     project && !project.archived
       ? router.push({ pathname: "/issues/new", params: { project: project.id } })
       : router.push("/issues/new");
-  const pickProject = () => {
-    openTaskPick({ what: "projectFilter", value: shown, apply: setPicked });
-    router.push("/issues/pick");
-  };
+  const { pickFilter } = useTaskPicks();
+  const pickProject = () => void pickFilter(shown, setPicked);
   const see = (next: TaskView) => {
     setView(next);
     writeCached(VIEW, next);

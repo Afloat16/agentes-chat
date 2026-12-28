@@ -2768,12 +2768,6 @@
       "addHome": "ホームに追加",
       "addTo": "{{where}}に追加"
     },
-    "agentPick": {
-      "search": "エージェントを検索",
-      "note": "各エージェントは、アクセス権のあるアプリだけを読み取ります。",
-      "reads": "{{apps}}を読みます",
-      "noApps": "接続されたアプリなし"
-    },
     "notice": {
       "widget_alert_other": "{{names}}がウィジェットでアラートを出しました",
       "widget_failed_other": "{{names}}がウィジェットを更新できませんでした",

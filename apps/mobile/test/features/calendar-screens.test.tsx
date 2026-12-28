@@ -418,6 +418,23 @@ test("create a call in a channel, only where there are calls", async () => {
   expect(controls()).not.toContain("Call in a channel");
 });
 
+test("who goes is picked from the people and the agents at once, whoever makes the event left out", async () => {
+  const state = seedState();
+  await create(state);
+  await type("Title", "Daily");
+  await press("Add a person or agent");
+  expect(controls().filter((name) => name.startsWith("Walter"))).toEqual([]);
+  await press(/^João/);
+  await press(/^Ada/);
+  await press("Close");
+  expect(words()).toMatch(/João.*Ada/s);
+  await press("Create");
+  const ada = { type: "agent", id: ADA_ID };
+  expect(asked(state, "calendar.create")).toEqual([
+    [expect.objectContaining({ title: "Daily", participants: [walter, joao, ada] })],
+  ]);
+});
+
 test("what the first look leaves out is one press away, open when the event uses it", async () => {
   await create(seedState());
   expect(controls()).not.toContain("All day");

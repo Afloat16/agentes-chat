@@ -3050,13 +3050,6 @@ export const featureKeysPtBR = {
       addHome: "Adicionar ao Início",
       addTo: "Adicionar em {{where}}",
     },
-    /** "Who looks after it", pushed from New widget's card. */
-    agentPick: {
-      search: "Buscar agentes",
-      note: "Cada agente lê só os apps a que tem acesso.",
-      reads: "Lê {{apps}}",
-      noApps: "Nenhum app conectado",
-    },
     notice: {
       widget_alert_one: "{{names}} sinalizou um widget",
       widget_alert_other: "{{names}} sinalizaram um widget",

@@ -55,7 +55,7 @@ import { HeaderHeightContext } from "expo-router/react-navigation";
 import { Fragment, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TextInput, type TextInputInstance, View } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { KeyboardAwareScrollView, type KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
 import Animated, {
   FadeIn,
   type SharedValue,
@@ -116,12 +116,13 @@ import { useColors, useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { PaperScreen } from "../shared/PaperScreen";
 import { pickOne } from "../shared/PickerSheet";
 import { FocusLive, goBack, PushedHeader, successHaptic, tapHaptic } from "../shared/parts";
+import { SheetHostProvider } from "../shared/SheetHost";
 import { TextArea } from "../shared/TextArea";
 import { markArrived } from "./arrival";
 import { type FullLook, fullLook } from "./edit";
 import { ImportPicker, ImportPreview } from "./ImportAgents";
 import { arrivedAgents, IMPORT_PREVIEW_HREF, landingOf, reportCounts } from "./import";
-import { LookList } from "./LookPicker";
+import { LookRow } from "./LookRow";
 import {
   cardHandle,
   cardReady,
@@ -447,9 +448,11 @@ type CardPart = "setup" | "card" | "all";
 /** The card: what lives on it (the agent in its sky) holds still while another screen is over it. */
 function Card({ d, part }: { d: NewAgentDraft; part: CardPart }) {
   return (
-    <FocusLive>
-      <CardBody d={d} part={part} />
-    </FocusLive>
+    <SheetHostProvider>
+      <FocusLive>
+        <CardBody d={d} part={part} />
+      </FocusLive>
+    </SheetHostProvider>
   );
 }
 
@@ -554,6 +557,7 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
   // The cover's sky lags behind the scroll and stretches on pull; the agent fades as it nears the bar, whose title is
   // its name once the bubble has gone under it (set when the scroll crosses that line, never per frame).
   const { y, onScroll } = useCoverScroll();
+  const page = useRef<KeyboardAwareScrollViewRef>(null);
   const [foot, setFoot] = useState<number>(BUTTON_SIZES.md.height);
   const barBottom = useContext(HeaderHeightContext) || insets.top + PEEK_BAR;
   const underBar = FACE_TOP - barBottom;
@@ -1136,7 +1140,13 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
       </GroupedList>
     </>
   ) : null;
-  const lookPart = <LookList look={look} onChange={(value: FullLook) => changeCard({ look: value })} />;
+  const lookPart = (
+    <LookRow
+      look={look}
+      onChange={(value) => changeCard({ look: value })}
+      onOpen={() => page.current?.scrollTo({ y: 0 })}
+    />
+  );
   // Who thinks and what it uses first, then where it works; the card, then who it is; a proposal, all of it.
   const parts =
     part === "setup" ? (
@@ -1171,6 +1181,7 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
   return (
     <View style={[styles.fill, { backgroundColor: c.bg }]}>
       <KeyboardAwareScrollView
+        ref={page}
         onScroll={onScroll}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={DRAG_DISMISS}

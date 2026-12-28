@@ -2901,12 +2901,6 @@
       "addHome": "Toevoegen aan Start",
       "addTo": "Toevoegen aan {{where}}"
     },
-    "agentPick": {
-      "search": "Agents zoeken",
-      "note": "Elke agent leest alleen de apps waar hij toegang toe heeft.",
-      "reads": "Leest {{apps}}",
-      "noApps": "Geen gekoppelde apps"
-    },
     "notice": {
       "widget_alert_one": "{{names}} heeft een widget gemarkeerd",
       "widget_alert_other": "{{names}} hebben een widget gemarkeerd",

@@ -9,7 +9,6 @@ import {
   useUpdateInvitation,
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { formatShortDate } from "@agenteschat/client/lib/format";
 import { changedLists, inviteRefusal, inviteRefusalText, type RefusedPick } from "@agenteschat/client/lib/invite-start";
 import { sendsEmail } from "@agenteschat/client/lib/join-requests";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -35,9 +34,10 @@ import { LoadFailed } from "../shared/FirstUse";
 import { useHoldWhileBusy } from "../shared/hold-screen";
 import { errorHaptic, goBack, successHaptic } from "../shared/parts";
 import { EMPTY_INVITE, useDraftStart, useInviteDraft } from "./draft";
-import { openPick, useStartFields } from "./InviteFields";
+import { useStartFields } from "./InviteFields";
 import { InviteLinkList } from "./InviteLinkList";
-import { draftFrom, invitationExpired, linkChanges, maxWord, ttlWord } from "./logic";
+import { InviteLinkTerms } from "./InviteLinkTerms";
+import { draftFrom, invitationExpired, linkChanges } from "./logic";
 
 /** A form's refused pick: its line, its token marked, and a haptic; anything else goes back to the caller. */
 function useRefusal() {
@@ -158,7 +158,6 @@ export function EditLinkScreen() {
       </SettingsPage>
     );
   const url = link.url;
-  const uses = link.uses ?? 0;
   return (
     <SettingsPage
       title={title}
@@ -174,26 +173,7 @@ export function EditLinkScreen() {
       <GroupedHeader>{t("invites.onJoin")}</GroupedHeader>
       <GroupedList>{start.fields}</GroupedList>
       <Lines refused={refused} lines={start.lines} />
-      <GroupedHeader>{t("invites.theLink")}</GroupedHeader>
-      <GroupedList>
-        <GroupedRow
-          label={t("invites.expiresIn")}
-          value={
-            draft.expiresIn
-              ? ttlWord(t, draft.expiresIn)
-              : t("invites.untilDate", { date: formatShortDate(i18n.language, link.expiresAt) })
-          }
-          chevron
-          onPress={() => openPick(key, "ttl")}
-        />
-        <GroupedRow
-          label={t("invites.maxUses")}
-          value={maxWord(t, draft.maxUses)}
-          chevron
-          onPress={() => openPick(key, "max")}
-        />
-      </GroupedList>
-      {uses > 0 ? <GroupedFooter>{t("invites.usedSoFar", { count: uses })}</GroupedFooter> : null}
+      <InviteLinkTerms draftKey={key} draft={draft} />
       <Gap />
       <GroupedList>
         <GroupedRow label={t("invites.turnOff")} danger centered disabled={busy} onPress={confirmOff} />

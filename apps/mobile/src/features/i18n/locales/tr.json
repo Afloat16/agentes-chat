@@ -2901,12 +2901,6 @@
       "addHome": "Ana sayfaya ekle",
       "addTo": "Şuraya ekle: {{where}}"
     },
-    "agentPick": {
-      "search": "Ajan ara",
-      "note": "Her ajan yalnızca erişim verilen uygulamaları okur.",
-      "reads": "{{apps}} okur",
-      "noApps": "Bağlı uygulama yok"
-    },
     "notice": {
       "widget_alert_one": "{{names}} bir widget için uyardı",
       "widget_alert_other": "{{names}} bir widget için uyardı",

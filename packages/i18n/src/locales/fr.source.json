@@ -33914,21 +33914,6 @@
   "look.parts": {
     "value": "Look parts"
   },
-  "look.use": {
-    "value": "Use this look"
-  },
-  "look.inUse": {
-    "value": "In use"
-  },
-  "look.position": {
-    "value": "{{n}} of {{total}}"
-  },
-  "look.previousOne": {
-    "value": "Previous"
-  },
-  "look.nextOne": {
-    "value": "Next"
-  },
   "look.color": {
     "value": "Color"
   },

@@ -3167,12 +3167,6 @@
       "addHome": "Dodaj do Startu",
       "addTo": "Dodaj do: {{where}}"
     },
-    "agentPick": {
-      "search": "Szukaj agentów",
-      "note": "Każdy agent czyta tylko aplikacje, do których ma dostęp.",
-      "reads": "Czyta: {{apps}}",
-      "noApps": "Brak połączonych aplikacji"
-    },
     "notice": {
       "widget_alert_one": "{{names}} zgłasza alert widżetu",
       "widget_alert_few": "{{names}} zgłaszają alert widżetu",

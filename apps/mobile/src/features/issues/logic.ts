@@ -1,4 +1,4 @@
-import type { Issue, IssueColumn, IssueConversationRef, IssueStatus, IssueWork } from "@agenteschat/client";
+import type { Actor, Issue, IssueColumn, IssueConversationRef, IssueStatus, IssueWork } from "@agenteschat/client";
 import { activityText, toolActivity } from "@agenteschat/client/lib/activity";
 import { toYmd } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
@@ -15,6 +15,7 @@ import { codeAndBoldParts } from "@agenteschat/client/lib/markdown";
 import { foldSteps, stepPhrase } from "@agenteschat/client/lib/work";
 import type { TFunction } from "i18next";
 import { chatHref } from "../links/logic";
+import { sameActor } from "../shared/pick-options";
 
 /**
  * Tasks ("Tarefas", internally issues) on the phone: the list by stage
@@ -264,6 +265,15 @@ export function issueBoard(list: Issue[], columns: IssueColumn[] = []): BoardCol
 export function columnChoices(columns: IssueColumn[]): { stage: IssueStatus; columns: IssueColumn[] }[] {
   return STATUSES.map((stage) => ({ stage, columns: stageColumns(columns, stage) })).filter((s) => s.columns.length);
 }
+
+/**
+ * The agent a change of a task's assignees puts on it as its first agent (`next` adds an agent while `was` has none):
+ * that agent is asked and starts. With an agent on it already, another one only gets the task (ADR 0188).
+ */
+export const firstAgentAdded = (was: readonly Actor[], next: readonly Actor[]): Actor | null =>
+  was.some((a) => a.type === "agent")
+    ? null
+    : (next.find((a) => a.type === "agent" && !was.some((w) => sameActor(w, a))) ?? null);
 
 /** Criteria checked and in all ("2/4"); null without criteria. */
 export function criteriaProgress(i: Pick<Issue, "criteria">): { done: number; total: number } | null {

@@ -2768,12 +2768,6 @@
       "addHome": "홈에 추가",
       "addTo": "{{where}}에 추가"
     },
-    "agentPick": {
-      "search": "에이전트 검색",
-      "note": "각 에이전트는 접근 권한이 있는 앱만 읽어요.",
-      "reads": "{{apps}}을(를) 읽어요",
-      "noApps": "연결된 앱 없음"
-    },
     "notice": {
       "widget_alert_other": "{{names}}이(가) 위젯에 알림을 보냈어요",
       "widget_failed_other": "{{names}}이(가) 위젯을 업데이트하지 못했어요",

@@ -7043,18 +7043,6 @@
   "dashboards.newWidget.addTo": {
     "value": "Add to {{where}}"
   },
-  "dashboards.agentPick.search": {
-    "value": "Search agents"
-  },
-  "dashboards.agentPick.note": {
-    "value": "Each agent reads only the apps they were given access to."
-  },
-  "dashboards.agentPick.reads": {
-    "value": "Reads {{apps}}"
-  },
-  "dashboards.agentPick.noApps": {
-    "value": "No connected apps"
-  },
   "dashboards.notice.widget_alert": {
     "value": {
       "one": "{{names}} flagged a widget",

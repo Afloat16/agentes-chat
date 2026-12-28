@@ -464,7 +464,6 @@ export function WikiNewSheet({
         <Button
           variant="primary"
           wide
-          disabled={!sees.ready}
           label={existing ? t("mobile.wiki.openExisting") : t("mobile.wiki.createAndWrite")}
           onPress={go}
         />

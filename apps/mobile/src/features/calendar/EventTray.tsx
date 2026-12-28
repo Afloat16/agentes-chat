@@ -51,10 +51,10 @@ import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useErrorToast, useMeId, useNow, useOrgId } from "../shared/hooks";
 import { successHaptic } from "../shared/parts";
+import { sameActor } from "../shared/pick-options";
 import { listedParams, useCallPlaces, useJoin, useListedEvent, useWhoIsIn } from "./hooks";
 import { KindIcon } from "./KindIcon";
 import { eventTimes, isSeries, joinsNow, offersLodi, repeatWord, seriesOf, whereText } from "./logic";
-import { sameActor } from "./people-pick";
 
 /** Who goes, at the row's end: this many faces, this tall. */
 const FACES = 4;

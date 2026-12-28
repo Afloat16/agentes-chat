@@ -3282,13 +3282,6 @@ export const featureKeysEn = {
       addHome: "Add to Home",
       addTo: "Add to {{where}}",
     },
-    /** "Who looks after it", pushed from New widget's card. */
-    agentPick: {
-      search: "Search agents",
-      note: "Each agent reads only the apps they were given access to.",
-      reads: "Reads {{apps}}",
-      noApps: "No connected apps",
-    },
     notice: {
       widget_alert_one: "{{names}} flagged a widget",
       widget_alert_other: "{{names}} flagged a widget",

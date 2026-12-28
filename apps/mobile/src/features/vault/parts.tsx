@@ -1,12 +1,12 @@
 import { useRoles, type VaultAccess, type VaultScope } from "@agenteschat/client";
-import { type ReactNode, type Ref, useEffect, useMemo } from "react";
+import { type ReactNode, type Ref, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TextInput, type TextInputInstance, type TextInputProps, View } from "react-native";
 import { fieldText, GROUPED_ROW, GroupedField, GroupedHeader, GroupedList, GroupedRow, SecretInput, Text } from "@/ui";
-import { router } from "@/ui/navigation";
-import { closeAgentChoose, openAgentChoose } from "../agents/agent-choose";
 import { useColors, useDirectory, useOrgId } from "../shared/hooks";
+import { pickSeveral } from "../shared/PickerSheet";
 import { MONO } from "../shared/parts";
+import { agentOptions } from "../shared/pick-options";
 import { agentsSummary, type Names, peopleSummary } from "./logic";
 
 /*
@@ -204,8 +204,8 @@ export function AccessRows({
 }
 
 /**
- * The agents that may use it: "All agents" (new ones included) or, with it off, the ones chosen on a screen of their
- * own. Personal items say they're used only when their owner asks.
+ * The agents that may use it: "All agents" (new ones included) or, with it off, the ones chosen. Personal items say
+ * they're used only when their owner asks.
  */
 export function AgentRows({
   scope,
@@ -221,17 +221,14 @@ export function AgentRows({
   const { t } = useTranslation();
   const agents = usePickableAgents();
   const names = useVaultNames();
-  useEffect(() => () => closeAgentChoose(), []);
-  const choose = () => {
-    openAgentChoose({
+  const choose = () =>
+    void pickSeveral({
       title: t("mobile.vault.agents.title"),
-      ids: agents.map((a) => a.id),
-      picked: access.agentIds,
-      multi: true,
+      options: agentOptions(agents, { roles: true }),
+      none: t("rolesPage.agents.none"),
+      values: access.agentIds,
       apply: (agentIds) => onChange({ ...access, agentIds }),
     });
-    router.push("/agent-choose");
-  };
   return (
     <>
       <GroupedHeader
@@ -257,7 +254,7 @@ export function AgentRows({
           <GroupedRow
             label={t("mobile.vault.access.agents")}
             value={agentsSummary(t, access, names)}
-            chevron
+            menu
             disabled={disabled}
             onPress={choose}
           />

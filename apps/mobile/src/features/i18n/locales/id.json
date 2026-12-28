@@ -2768,12 +2768,6 @@
       "addHome": "Tambah ke Beranda",
       "addTo": "Tambah ke {{where}}"
     },
-    "agentPick": {
-      "search": "Cari agen",
-      "note": "Setiap agen hanya membaca aplikasi yang boleh ia akses.",
-      "reads": "Membaca {{apps}}",
-      "noApps": "Tidak ada aplikasi terhubung"
-    },
     "notice": {
       "widget_alert_other": "{{names}} menandai sebuah widget",
       "widget_failed_other": "{{names}} tidak bisa memperbarui sebuah widget",

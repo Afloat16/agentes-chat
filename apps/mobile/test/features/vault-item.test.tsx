@@ -3,7 +3,6 @@ import type { ApiClient, VaultItem } from "@agenteschat/client";
 import { ADA_ID } from "../../../web/test/fake-api";
 import { controls, press, show, type, words } from "../render";
 
-const { OptionPickScreen } = await import("../../src/features/dashboards/OptionPickScreen");
 const { VaultAccessScreen } = await import("../../src/features/vault/VaultAccessScreen");
 const { VaultItemScreen } = await import("../../src/features/vault/VaultItemScreen");
 const { VaultScreen } = await import("../../src/features/vault/VaultScreen");
@@ -114,13 +113,7 @@ test("deleting an agent says which line it leaves on the person's servers", asyn
 });
 
 test("a role in an item's access says how many people hold it", async () => {
-  const both = (
-    <>
-      <VaultAccessScreen itemId={team.id} />
-      <OptionPickScreen />
-    </>
-  );
-  await show(both, vault([team]));
+  await show(<VaultAccessScreen itemId={team.id} />, vault([team]));
   await press("Roles");
   expect(words()).toMatch(/\d+ members?/);
 });

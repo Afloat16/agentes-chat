@@ -24,6 +24,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import { Button, Icon, InfoHint, ProviderLogo, SkeletonList, Text } from "@/ui";
+import { SCREEN_X, SPACE } from "@/ui/rhythm";
 import { openAgentAi } from "../ai/AgentAiScreen";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useOwnsAgent, usePullRefresh } from "../shared/hooks";
@@ -322,9 +323,8 @@ function BySource({
 }
 
 const styles = StyleSheet.create({
-  in: { paddingHorizontal: 16, gap: 14 },
-  // The page's own gap, for the cards that fade in together.
-  stack: { gap: 14 },
+  in: { paddingHorizontal: SCREEN_X },
+  stack: { paddingTop: SPACE[4], gap: SPACE[4] },
   grow: { flex: 1, minWidth: 0 },
   bold: { fontWeight: "600" },
   tabular: { fontVariant: ["tabular-nums"] },

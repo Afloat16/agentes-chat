@@ -15374,14 +15374,6 @@ export const en = {
     next: "Next",
     change: "Change look",
     parts: "Look parts",
-    use: "Use this look",
-    /** The same button when what is shown is what the agent wears. */
-    inUse: "In use",
-    /** Where the choice shown is among them all. */
-    position: "{{n}} of {{total}}",
-    /** The chevrons over a picker that shows one choice at a time (the eyes, the accessory). */
-    previousOne: "Previous",
-    nextOne: "Next",
     color: "Color",
     eyes: "Eyes",
     accessory: "Accessory",

@@ -2,7 +2,7 @@ import { useWikiBulk, useWikiTrash, type WikiBulkTarget } from "@agenteschat/cli
 import { purgeAtOf } from "@agenteschat/client/lib/drive";
 import { formatShortDate, joinNames, relativeTime } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -23,13 +23,14 @@ import {
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
-import { closeAgentChoose, openAgentChoose } from "../agents/agent-choose";
 import { useFailed } from "../routines/hooks";
 import { Gap, SettingsPage, useUnsavedGuard } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useOrgId, usePullRefresh } from "../shared/hooks";
 import { PaperScreen } from "../shared/PaperScreen";
+import { pickSeveral } from "../shared/PickerSheet";
 import { successHaptic } from "../shared/parts";
+import { agentOptions } from "../shared/pick-options";
 
 /** The wiki's Lixeira on the phone. */
 export const openWikiTrash = () => router.push("/wiki-trash");
@@ -223,7 +224,6 @@ export function WikiAgentsScreen({ ids }: { ids: string[] }) {
   const [all, setAll] = useState(true);
   const [picked, setPicked] = useState<string[]>([]);
   const leave = useUnsavedGuard((!all || picked.length > 0) && !bulk.isSuccess);
-  useEffect(() => () => closeAgentChoose(), []);
   const names = picked.flatMap((id) => dir.agentById.get(id)?.name ?? []);
   const save = () =>
     bulk.mutate(
@@ -257,17 +257,15 @@ export function WikiAgentsScreen({ ids }: { ids: string[] }) {
             <GroupedRow
               icon="agent"
               label={names.length > 0 ? joinNames(names, t) : t("repos.choose")}
-              chevron
-              onPress={() => {
-                openAgentChoose({
+              menu
+              onPress={() =>
+                void pickSeveral({
                   title: t("wiki.audienceAgents"),
-                  ids: dir.agents.map((a) => a.id),
-                  picked,
-                  multi: true,
+                  options: agentOptions(dir.agents, { roles: true }),
+                  values: picked,
                   apply: setPicked,
-                });
-                router.push("/agent-choose");
-              }}
+                })
+              }
             />
           </GroupedList>
         </>

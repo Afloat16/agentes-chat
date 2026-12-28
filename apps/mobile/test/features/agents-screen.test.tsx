@@ -23,7 +23,6 @@ import {
 import { agent, managedTask } from "./fixtures";
 
 const { AgentsScreen } = await import("../../src/features/agents/AgentsScreen");
-const { OptionPickScreen } = await import("../../src/features/dashboards/OptionPickScreen");
 const { STORED, writeValue } = await import("../../src/lib/storage");
 
 const NINA = "a-nina";
@@ -190,13 +189,7 @@ test("several are picked to change together, only the ones I may change, and sta
   meWithRole(state, ["post"]);
   for (const a of state.agents)
     Object.assign(a, { canManage: a.id !== ATLAS_ID, canEdit: a.id !== ATLAS_ID, ownerUserId: "u-joao" });
-  await show(
-    <>
-      <AgentsScreen />
-      <OptionPickScreen />
-    </>,
-    { state },
-  );
+  await show(<AgentsScreen />, { state });
   await choose("Select");
   expect(controls().slice(0, 2)).toEqual(["Cancel", "Change (off)"]);
   expect(controls().filter((name) => name.endsWith("(off)"))).toHaveLength(2);
@@ -211,7 +204,7 @@ test("several are picked to change together, only the ones I may change, and sta
   expect(words()).toContain("2 selected");
   await press("Cancel");
   expect(words()).not.toContain("selected");
-  expect(phone.opened).toEqual(["/option-pick"]);
+  expect(phone.opened).toEqual([]);
 });
 
 test("a team that didn't load says so and asks again, never that there is none", async () => {

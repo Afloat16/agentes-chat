@@ -3024,12 +3024,6 @@
       "addHome": "Aggiungi alla Home",
       "addTo": "Aggiungi a {{where}}"
     },
-    "agentPick": {
-      "search": "Cerca agenti",
-      "note": "Ogni agente legge solo le app a cui ha accesso.",
-      "reads": "Legge {{apps}}",
-      "noApps": "Nessuna app collegata"
-    },
     "notice": {
       "widget_alert_one": "{{names}} ha segnalato un widget",
       "widget_alert_many": "{{names}} hanno segnalato un widget",

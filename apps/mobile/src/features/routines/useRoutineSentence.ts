@@ -5,9 +5,9 @@ import { routineTriggerOptions } from "@agenteschat/client/lib/routines";
 import { type RecurrenceRule, WEEKDAYS } from "@agenteschat/ui/recurrence";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { agentOptions } from "../shared/agent-options";
 import { useDirectory, useOrgId } from "../shared/hooks";
 import { type PickOption, pickOne } from "../shared/PickerSheet";
+import { agentOptions } from "../shared/pick-options";
 import { type RoutineEventTrigger, useMillionSends, useTargetLabel, useWhenText } from "./hooks";
 import {
   draftTrigger,

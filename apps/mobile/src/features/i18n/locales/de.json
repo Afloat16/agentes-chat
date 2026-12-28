@@ -2901,12 +2901,6 @@
       "addHome": "Zum Start hinzufügen",
       "addTo": "Zu {{where}} hinzufügen"
     },
-    "agentPick": {
-      "search": "Agenten suchen",
-      "note": "Jeder Agent liest nur die Apps, auf die er Zugriff hat.",
-      "reads": "Liest {{apps}}",
-      "noApps": "Keine verbundenen Apps"
-    },
     "notice": {
       "widget_alert_one": "{{names}} hat ein Widget markiert",
       "widget_alert_other": "{{names}} haben ein Widget markiert",
