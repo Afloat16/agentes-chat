@@ -90,7 +90,7 @@ describe("a mark of several parts", () => {
     (left: number, top: number, right: number, bottom: number): Shape =>
     (x, y) =>
       x > left && x < right && y > top && y < bottom;
-  /** Shapes painted one over the other, their edges smoothed as a real icon's are. */
+  /** Shapes painted one over the other, their edges smoothed as a real icon's are; `#rrggbbaa` is a see-through one. */
   function picture(...layers: [Shape, string | ((x: number) => number[])][]) {
     const rgb = new Uint8Array(BIG * BIG * 3);
     const alpha = new Uint8Array(BIG * BIG);
@@ -100,15 +100,18 @@ describe("a mark of several parts", () => {
         fine.flatMap((dx) => {
           const [x, y] = [(i % BIG) + dx, Math.floor(i / BIG) + dy];
           const top = layers.filter(([shape]) => shape(x, y)).at(-1)?.[1];
-          return top ? [typeof top === "string" ? bytes(top) : top(x)] : [];
+          if (!top) return [];
+          const solid = typeof top === "string" && top.length > 7 ? Number.parseInt(top.slice(7), 16) / 255 : 1;
+          return [{ ink: typeof top === "string" ? bytes(top) : top(x), solid }];
         }),
       );
       if (hits.length === 0) continue;
+      const paint = hits.reduce((sum, { solid }) => sum + solid, 0);
       rgb.set(
-        [0, 1, 2].map((c) => hits.reduce((sum, hit) => sum + (hit[c] as number), 0) / hits.length),
+        [0, 1, 2].map((c) => hits.reduce((sum, { ink, solid }) => sum + (ink[c] as number) * solid, 0) / paint),
         i * 3,
       );
-      alpha[i] = (hits.length / 16) * 255;
+      alpha[i] = (paint / 16) * 255;
     }
     return { rgb, alpha };
   }
@@ -133,6 +136,20 @@ describe("a mark of several parts", () => {
         const [x, y] = other(52, 12) ? [52, 12] : other(30, 10) ? [30, 10] : [55, 40];
         expect(inkOn(made, on, x, y)).toBe(ink);
       }
+    });
+
+    test(`on ${on}, a soft fringe too faint to be seen there never passes for the shape it runs around`, () => {
+      const gray = on === "dark" ? "#64646496" : "#aaaaaa96";
+      for (const [shape, around] of [
+        [box(6, 18, 44, 58), box(4, 16, 46, 60)],
+        [disc(24, 40, 16), disc(24, 40, 18)],
+        [disc(24, 40, 16), disc(24, 40, 22)],
+      ] as const)
+        for (const dot of [[], [[disc(55, 12, 7), RED] as [Shape, string]]]) {
+          const made = picture([around, gray], [shape, sunk], ...dot);
+          expect(reads(inkOn(made, on, 24, 40), on)).toBe(true);
+          if (dot.length) expect(inkOn(made, on, 55, 12)).toBe(RED);
+        }
     });
 
     test(`on ${on}, a part drawn on another, or carrying one, is as its maker drew it`, () => {
@@ -194,6 +211,39 @@ describe("a mark of several parts", () => {
     expect(word).toEqual(Array(3).fill(word[0]));
     expect(reads(word[0] as string, "dark")).toBe(true);
     expect(inkOn(made, "dark", 5, 32)).toBe(RED);
+  });
+
+  test("near-blacks are one ink: no letter is left with dark spots", () => {
+    const made = picture([box(6, 18, 44, 58), "#000000"], [box(24, 40, 26, 42), "#0b0b0b"], [disc(54, 10, 8), RED]);
+    expect(reads(inkOn(made, "dark", 24, 40), "dark")).toBe(true);
+  });
+
+  test("a band on a hat whose paint is all but solid is as its maker drew it", () => {
+    const hat = disc(32, 32, 30);
+    const made = picture([hat, `${RED}f5`], [(x, y) => hat(x, y) && box(0, 26.5, 64, 38.5)(x, y), "#000000f5"]);
+    expect(turnedMark(made.rgb, made.alpha, BIG, "dark")).toBeNull();
+  });
+
+  test("a faint halo around a thin deep blue ring is as drawn, and doesn't keep the ring dark", () => {
+    const ring =
+      (from: number, to: number): Shape =>
+      (x, y) =>
+        !disc(32, 32, from)(x, y) && disc(32, 32, to)(x, y);
+    const made = picture([ring(15, 27), "#3c82ff4d"], [ring(20, 22), "#14264d"]);
+    expect(reads(inkOn(made, "dark", 52, 32), "dark")).toBe(true);
+    expect(inkOn(made, "dark", 56, 32)).toBe("#3c82ff");
+  });
+
+  test("a letter's smoothed edge moves with it, also where its color only just stands", () => {
+    const frame: Shape = (x, y) => !disc(32, 32, 27)(x, y) && disc(32, 32, 30)(x, y);
+    const made = picture(
+      [frame, "#015664"],
+      [box(24, 16, 40, 48), "#01525fcc"],
+      [box(24, 30, 26, 34), "#015664cc"],
+      [box(26, 18, 38, 46), "#01525f"],
+    );
+    expect(reads(inkOn(made, "dark", 32, 32), "dark")).toBe(true);
+    expect(reads(inkOn(made, "dark", 24, 32), "dark")).toBe(true);
   });
 
   test("two dark parts beside a dot each read, the black one in white, the blue one in its own hue", () => {

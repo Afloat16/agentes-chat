@@ -9,6 +9,7 @@ import {
   connectCustomServer,
   connectorIconFile,
   createOrganization,
+  enableCaches,
   iconCandidates,
   imageDimensions,
   type McpConnect,
@@ -26,6 +27,7 @@ let f: Fixture;
 afterEach(async () => {
   const current = f;
   f = undefined as unknown as Fixture;
+  enableCaches(false);
   await current?.close();
 });
 
@@ -217,8 +219,14 @@ describe("a custom server's own icon", () => {
     await blobs.put(at, black, { contentType: "image/png" });
     const on = (surface: "dark" | "light") =>
       connectorIconFile({ db: f.db, blobs }, f.owner.id, f.org.id, id, file, surface);
-    expect((await on("dark")).contentType).toBe("image/webp");
+    enableCaches();
+    const [first, second] = await Promise.all([on("dark"), on("dark")]);
+    expect(first.contentType).toBe("image/webp");
+    // Drawn once, for asks at the same time and for later ones.
+    expect(second.body).toBe(first.body);
+    expect((await on("dark")).body).toBe(first.body);
     expect(Buffer.from((await on("light")).body)).toEqual(Buffer.from(black));
+    enableCaches(false);
     if (before) await blobs.put(at, before.body, { contentType: "image/png" });
     const outsider = await addUser(f.db, "zed");
     await createOrganization(f.db, outsider.id, { name: "Other" });

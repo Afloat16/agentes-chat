@@ -254,6 +254,7 @@ export async function connectorIconFile(
   });
   const object = await deps.blobs.get(blobKey(orgId, connectionId, file));
   if (!object) throw new NotFoundError("Not found");
-  const turned = on ? await iconOn(object.body, on) : null;
+  const turned =
+    on && (await caches.serverIcons.getOrLoad(`${orgId}:${connectionId}:${file}:${on}`, () => iconOn(object.body, on)));
   return turned ? { ...object, body: turned, contentType: "image/webp" } : object;
 }
