@@ -175,13 +175,19 @@ pub fn current(app: &AppHandle) -> Option<Url> {
 /// `origin` becomes the server the main window opens.
 pub fn choose(app: &AppHandle, origin: &str) {
     grant(app, origin);
-    let file = {
+    let (file, new) = {
         let mut file = lock(app);
+        let new = !file.servers.iter().any(|s| s == origin);
         file.choose(origin);
-        file.clone()
+        (file.clone(), new)
     };
     write(app, &file);
     crate::menus::servers_changed(app);
+    // Connections of this computer to it that waited for the person to open it here (`ownership::own_home`).
+    if new {
+        let app = app.clone();
+        std::thread::spawn(move || app.state::<crate::runners::Runners>().rescan(&app));
+    }
 }
 
 pub fn replace(app: &AppHandle, old: &str, new: &str) {
@@ -216,6 +222,7 @@ pub fn remove(app: &AppHandle, origin: &str) {
         file.clone()
     };
     write(app, &file);
+    crate::listening::close(app, origin);
     crate::menus::servers_changed(app);
 }
 
@@ -326,8 +333,8 @@ pub async fn server_sign_out(app: AppHandle, server: String) -> Result<(), Strin
     let showing = page.url().is_ok_and(|u| u.origin().ascii_serialization() == server);
     let asking = server.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let cookies: Vec<_> =
-            crate::cookies::read(&page).into_iter().filter(|c| crate::workspaces::sent_to(c, &url)).collect();
+        let window = crate::cookies::read(&page).unwrap_or_default();
+        let cookies: Vec<_> = window.into_iter().filter(|c| crate::workspaces::sent_to(c, &url)).collect();
         let cookie = crate::workspaces::cookie_header(cookies.iter().map(|c| (c.name(), c.value())));
         if !cookie.is_empty() {
             let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(10)).redirects(0).build();
@@ -342,6 +349,7 @@ pub async fn server_sign_out(app: AppHandle, server: String) -> Result<(), Strin
     })
     .await
     .map_err(|e| e.to_string())?;
+    crate::listening::close(&app, &server);
     crate::workspaces::trigger(&app);
     if showing {
         let login: Url = format!("{server}/login").parse().map_err(|_| "not a URL")?;

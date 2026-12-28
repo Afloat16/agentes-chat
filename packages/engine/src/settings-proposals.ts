@@ -7,6 +7,7 @@ import {
   archiveAgent,
   getAgent,
   HANDLE_PATTERN,
+  HANDLES_KEPT,
   takenHandles,
   unarchiveAgent,
   updateAgent,
@@ -233,7 +234,10 @@ async function departmentOf(db: Executor, agent: Agent) {
   return row?.name ?? null;
 }
 
-/** Department names aren't unique: a name two of them share is refused, never resolved to one of them. */
+/**
+ * A workspace made before names were unique may hold two departments of one name: that name is refused, never resolved
+ * to one of them.
+ */
 function departmentsNamed(db: Executor, orgId: string, name: string) {
   return db
     .select({ id: agentGroups.id })
@@ -285,7 +289,10 @@ export async function setValue(
         getAgent(db, orgId, agentId),
       ]);
       if (!can(membership, "review_memory") && !(agent && editsAgent(agent, actorId, membership)))
-        throw new ForbiddenError("Only its owner or an admin can put its instructions back", "action.not_allowed");
+        throw new ForbiddenError(
+          "Only the agent's owner or an admin can put the agent's instructions back",
+          "action.not_allowed",
+        );
       await db
         .update(agents)
         .set({ instructions: String(value), updatedAt: new Date() })
@@ -325,7 +332,11 @@ export async function setValue(
     case "group": {
       const name = typeof value === "string" && value.trim() ? value.trim() : null;
       const named = name ? await departmentsNamed(db, orgId, name) : [];
-      if (name && named.length === 0) throw new NotFoundError("That department is gone", "agent_group.not_found");
+      if (name && named.length === 0)
+        throw new NotFoundError(
+          `There is no department called ${name}: create it first, then move the agent`,
+          "agent_group.not_found",
+        );
       if (named.length > 1)
         throw new ValidationError(`Two departments are called ${name}`, "agent_group.ambiguous", { name: name ?? "" });
       const [group] = named;
@@ -500,7 +511,6 @@ const RIGHT_HAND_SETTINGS: ReadonlySet<SettingField> = new Set([
   "effort",
   "budget",
   "audience",
-  "name",
   "look",
   "skill",
 ]);
@@ -709,7 +719,7 @@ async function refusal(
     case "handle": {
       const handle = String(w.to ?? "");
       if (!HANDLE_PATTERN.test(handle)) return "a handle is 2–32 lower-case letters, digits, - or _.";
-      return (await takenHandles(db, orgId, agent.id)).has(handle) ? `@${handle} is taken.` : null;
+      return (await takenHandles(db, orgId, agent.id)).has(handle) ? `@${handle} is taken (${HANDLES_KEPT}).` : null;
     }
     case "owner_role": {
       const roleId = (w.to as OwnerValue | null)?.roleId;
@@ -755,7 +765,9 @@ async function refusal(
       const name = w.to.trim();
       const named = await departmentsNamed(db, orgId, name);
       if (named.length > 1) return `two departments are called "${name}": ask the person to rename one of them first.`;
-      return named.length ? null : `there is no department called "${name}" here.`;
+      return named.length
+        ? null
+        : `there is no department called "${name}" here: create it first (workspace_action department, or ask the person to), then propose the move again. Already asked for and not made yet: wait, you are woken once it is.`;
     }
     default: {
       const [channel] = await db

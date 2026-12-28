@@ -7,8 +7,7 @@ import { formatDuration, toolPhrase } from "@agenteschat/client/lib/work";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type LayoutChangeEvent, Platform, ScrollView, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { type LayoutChangeEvent, Platform, StyleSheet, View } from "react-native";
 import {
   Button,
   Disclosure,
@@ -24,7 +23,6 @@ import {
   PixelFail,
   PixelOrbit,
   PixelStopped,
-  RefreshControl,
   ROW_MARK,
   RowPressable,
   SCREEN_X,
@@ -34,22 +32,29 @@ import {
 } from "@/ui";
 import { listRowBand, pastTwoLines } from "@/ui/list-row";
 import { router } from "@/ui/navigation";
+import { SPACE } from "@/ui/rhythm";
 import { os } from "@/ui/Text";
 import { useFontScale } from "@/ui/text-scale";
 import { leadBox } from "@/ui/type-scale";
 import { ApprovalDecision, useApprovalEntries } from "../approvals/ApprovalDecision";
-import { approvalAction, approvalRisk } from "../approvals/logic";
-import { ApprovalMark, approvalHeadline, useApprovalWhere, useApproveNow, useRefuseApproval } from "../approvals/parts";
+import {
+  ApprovalMark,
+  approvalHeadline,
+  decisionLabels,
+  useApprovalWhere,
+  useApproveNow,
+  useRefuseApproval,
+} from "../approvals/parts";
 import { WHERE_MARK, WhereLine } from "../chat/asks";
 import { chatHref } from "../links/logic";
 import { useOpenQueue } from "../queue/QueueSheet";
 import { AgentFace, Face, OpensAgent } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId, useNow, useOrgId, usePullRefresh, useWhen } from "../shared/hooks";
-import { PushedHeader } from "../shared/parts";
+import { PaperScreen } from "../shared/PaperScreen";
 import { useWaitingApprovals } from "../shared/queries";
 import { SheetHostProvider } from "../shared/SheetHost";
-import { askToStop, useStopper, useTasksToday } from "./hooks";
+import { useStopper, useTasksToday } from "./hooks";
 import { heldRow, requestWords, rowState, taskHref, taskNowWords, taskSection, taskStepLines } from "./logic";
 import { StateLine, useAgentColor } from "./parts";
 
@@ -74,31 +79,27 @@ export function TaskScreen({ runId }: { runId: string }) {
 
 function Task({ runId }: { runId: string }) {
   const { t } = useTranslation();
-  const c = useColors();
   const tasks = useTasksToday();
   const task = tasks.data?.tasks.find((x) => x.runId === runId) ?? null;
   const ended = task ? null : (tasks.data?.ended.find((x) => x.runId === runId) ?? null);
   if (!task && !ended)
     return (
-      <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-        <PushedHeader title="" solid={false} grouped />
-        <ScrollView contentInsetAdjustmentBehavior="automatic">
-          {tasks.isLoading ? (
-            // Loading: the rows' own shape, never a spinner.
-            <SkeletonList rows={3} />
-          ) : tasks.isError && !tasks.data ? (
-            <LoadFailed onRetry={() => void tasks.refetch()} />
-          ) : (
-            // Ended before today, or out of reach: said in the page's middle, as an empty place is.
-            <EmptyState
-              size="page"
-              icon="clock"
-              title={t("mobile.taskManager.gone")}
-              subtitle={t("mobile.taskManager.goneWhy")}
-            />
-          )}
-        </ScrollView>
-      </View>
+      <PaperScreen title="">
+        {tasks.isLoading ? (
+          // Loading: the rows' own shape, never a spinner.
+          <SkeletonList rows={3} />
+        ) : tasks.isError && !tasks.data ? (
+          <LoadFailed error={tasks.error} onRetry={() => void tasks.refetch()} />
+        ) : (
+          // Ended before today, or out of reach: said in the page's middle, as an empty place is.
+          <EmptyState
+            size="page"
+            icon="clock"
+            title={t("mobile.taskManager.gone")}
+            subtitle={t("mobile.taskManager.goneWhy")}
+          />
+        )}
+      </PaperScreen>
     );
   if (task) return <Live task={task} />;
   if (ended) return <Ended task={ended} />;
@@ -118,7 +119,7 @@ function Live({ task }: { task: ManagedTask }) {
   const dir = useDirectory();
   const nameOf = (id: string) => dir.anyAgent(id)?.name;
   const name = nameOf(task.agentId) ?? t("channel.unknownAgent");
-  const ask = () => askToStop(t, task, title, name, stop);
+  const ask = () => stop([task.runId], name, task.helpers);
   const working = state === "working";
   // It waits on you: what for, in its line's words, and the request itself when you may decide it.
   const waitsOnYou = state !== "stopping" && taskSection(task) === "you";
@@ -248,8 +249,6 @@ function Page({
   stopNote: string | null;
 }) {
   const { t } = useTranslation();
-  const c = useColors();
-  const insets = useSafeAreaInsets();
   const openQueue = useOpenQueue();
   const pull = usePullRefresh(useTasksToday().refetch);
   const requester = task.requester ?? null;
@@ -257,17 +256,8 @@ function Page({
   // Another agent asked: its face, which opens it; a person's otherwise; the agent's own for work nobody asked.
   const asker = task.delegation?.agentId ?? (requester ? null : task.agentId);
   return (
-    <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-      <PushedHeader title="" solid={false} grouped />
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
-        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 32 }]}
-      >
-        {/* The title whole, at the top of the page: the bar stays clear. */}
-        <Text variant="display2" style={styles.title}>
-          {title}
-        </Text>
+    <PaperScreen title={title} pull={pull}>
+      <View style={styles.scroll}>
         <GroupedList>
           <WhoRow agentId={task.agentId} working={working} state={state} />
           {now ? (
@@ -287,7 +277,7 @@ function Page({
                   <AgentFace agentId={asker} size={28} live={false} />
                 </OpensAgent>
               ) : requester ? (
-                <Face who={{ type: "person", id: requester.userId }} size={28} />
+                <Face who={{ type: "person", id: requester.userId }} size={GROUPED_ROW.lead} />
               ) : null
             }
             label={request.who}
@@ -318,8 +308,8 @@ function Page({
             {stopNote ? <GroupedFooter>{stopNote}</GroupedFooter> : null}
           </View>
         ) : null}
-      </ScrollView>
-    </View>
+      </View>
+    </PaperScreen>
   );
 }
 
@@ -387,7 +377,7 @@ export function WhoRow({ agentId, working, state }: { agentId: string; working: 
  */
 function AskOk({ approval: a, name }: { approval: Approval; name: string }) {
   const { t, i18n } = useTranslation();
-  const { approve, pending } = useApproveNow(a);
+  const { approve, pending, high } = useApproveNow(a);
   const { refuse, pending: refusing } = useRefuseApproval(a);
   const more = useApprovalEntries(a, name, () => approve(true));
   const title = approvalHeadline(t, a, i18n.language);
@@ -411,15 +401,8 @@ function AskOk({ approval: a, name }: { approval: Approval; name: string }) {
           ) : null}
           <View style={styles.decide}>
             <ApprovalDecision
-              high={approvalRisk(a) === "high"}
-              label={
-                approvalRisk(a) === "high"
-                  ? t("mobile.approval.hold")
-                  : approvalAction(a) === "draft"
-                    ? t("approval.approve.draft")
-                    : t("mobile.approval.approve")
-              }
-              refuseLabel={t("mobile.approval.refuse")}
+              high={high}
+              {...decisionLabels(t, a, high)}
               onApprove={() => approve()}
               onRefuse={refuse}
               disabled={pending || refusing}
@@ -514,9 +497,7 @@ function TaskSteps({
   const last = lines ? lines.length - 1 : -1;
   return (
     <>
-      <GroupedHeader>
-        {count > 0 ? `${t("taskManager.panel.steps")} · ${count}` : t("taskManager.panel.steps")}
-      </GroupedHeader>
+      <GroupedHeader note={count > 0 ? String(count) : undefined}>{t("taskManager.panel.steps")}</GroupedHeader>
       <GroupedList>
         {!lines ? (
           <GroupedRow label={run.isError ? t("chat.work.failed") : t("mobile.common.loading")} faint />
@@ -610,11 +591,7 @@ export function StepRow({
 
 const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0, gap: 2 },
-  screen: { flex: 1 },
-  scroll: { paddingTop: 4, paddingHorizontal: SCREEN_X },
-  // The title over the page's groups, on their left edge, where every large title starts (4 in, it lined up with
-  // nothing).
-  title: { paddingTop: 4, paddingBottom: 16 },
+  scroll: { paddingHorizontal: SCREEN_X, paddingTop: SPACE[4] },
   row: { flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 },
   num: { fontVariant: ["tabular-nums"] },
   // A group with no header of its own: 20 under the one before.

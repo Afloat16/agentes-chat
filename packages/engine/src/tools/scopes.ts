@@ -13,15 +13,17 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
+import { codingToolBaseName } from "@agenteschat/providers/coding";
 import { managesAgent, REACH_COLUMNS } from "../audience";
 import { recordAudit } from "../audit";
 import { caches } from "../cache";
+import { fullToolScope } from "../connectors/catalog";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { requirePermission } from "../organizations";
 import { isRightHand, RIGHT_HAND_GRANTS } from "../right-hand";
 import type { ToolDefinition } from "./types";
 
-const { agentScopes, agents, mailAccounts, dbConnections, users } = schema;
+const { agentScopes, agents, connectorConnections, mailAccounts, dbConnections, users } = schema;
 
 /**
  * Mail grants (`agent_scopes` rows whose connection is a mailbox, ADR 0038)
@@ -185,7 +187,7 @@ export const BUILTIN_SCOPES: Record<string, { label: string; description: string
     description: "Browse in the agent's own browser or in tabs a person shares through the extension.",
   },
   "desktop:use": {
-    label: "Use its desktop",
+    label: "Use the desktop",
     description:
       "Use any app on its own desktop on the agent's computer; people can watch and take control. It can run anything there, so it also needs Run code, and the desktop turned on on that computer.",
   },
@@ -197,12 +199,12 @@ export const BUILTIN_SCOPES: Record<string, { label: string; description: string
   "vault:read": {
     label: "See the Vault",
     description:
-      "See the logins, keys and contact details the Vault shares with it, and use them: it types saved passwords and uses saved keys without ever seeing them.",
+      "See the logins, keys, certificates and contact details the Vault shares with it, and use them: it types saved passwords and uses saved keys without ever seeing them.",
   },
   "vault:write": {
     label: "Edit Vault contacts",
     description:
-      "Save and update contact details in the Vault, change a saved login's username or a description, make passwords for accounts it creates, and delete what it saved.",
+      "Save and update contact details in the Vault, change a saved login's username or a description, make passwords for accounts it creates and its own key for a person's server, and delete what it saved.",
   },
 };
 
@@ -292,10 +294,13 @@ export type AccessState = "granted" | "inherited" | "denied" | "off";
  */
 export function toolAccess(
   granted: Set<string>,
-  tool: { name: string; scope: string; connectionId?: string | null },
+  tool: Pick<ToolDefinition, "name" | "scope" | "connectionId" | "wraps">,
 ): AccessState {
   const conn = tool.connectionId ?? null;
   if (granted.has(grantKey(conn, toolDenyScope(tool.name)))) return "denied";
+  const base = codingToolBaseName(tool.name);
+  if (base !== tool.name && granted.has(grantKey(conn, toolDenyScope(base)))) return "denied";
+  if (conn && tool.wraps) return toolAccess(granted, { name: tool.wraps[0], connectionId: conn, scope: tool.scope });
   if (granted.has(grantKey(conn, toolAllowScope(tool.name)))) return "granted";
   if (tool.scope === "" && !conn) return "inherited";
   if (conn && granted.has(grantKey(conn, CONNECTOR_ALL))) return "inherited";
@@ -323,7 +328,7 @@ export function impliedByWrite(scope: string) {
   return m ? `${m[1]}:write` : null;
 }
 
-/** Scopes that "all tools" (`*`) doesn't cover: the agent's computer (commands, its browser, its desktop). */
+/** Computer access always needs separate explicit grants. */
 export const NOT_IN_ALL: ReadonlySet<string> = new Set(["sandbox:run", "sandbox:files", "browser:use", "desktop:use"]);
 
 export const isAllowed = (state: AccessState) => state === "granted" || state === "inherited";
@@ -331,7 +336,7 @@ export const isAllowed = (state: AccessState) => state === "granted" || state ==
 /** `toolAccess` with the tool it needs too (`ToolDefinition.needs`): the first not allowed decides, `of` says which. */
 export function accessWithNeeds(
   granted: Set<string>,
-  tool: Pick<ToolDefinition, "name" | "scope" | "connectionId" | "needs">,
+  tool: Pick<ToolDefinition, "name" | "scope" | "connectionId" | "needs" | "wraps">,
 ) {
   const own = toolAccess(granted, tool);
   return tool.needs && isAllowed(own)
@@ -349,12 +354,35 @@ export async function freshGrantedKeys(db: Executor, orgId: string, agentId: str
   return loadScopeKeys(db, orgId, agentId);
 }
 
+/**
+ * Agents' grants as everything reads them, oldest first: one tool's under the name the agent calls (`fullToolScope`),
+ * once, however its row was stored. Whoever compares a grant's tool reads it here, never from the table.
+ */
+export async function grantRows(db: Executor, where: SQL | undefined) {
+  const rows = await db
+    .select({
+      agentId: agentScopes.agentId,
+      connectionId: agentScopes.connectionId,
+      scope: agentScopes.scope,
+      connector: connectorConnections.connector,
+      toolPrefix: connectorConnections.toolPrefix,
+    })
+    .from(agentScopes)
+    .leftJoin(connectorConnections, eq(connectorConnections.id, agentScopes.connectionId))
+    .where(where)
+    .orderBy(asc(agentScopes.createdAt), asc(agentScopes.scope));
+  const out = new Map<string, ScopeGrant & { agentId: string }>();
+  for (const { agentId, connectionId, scope: stored, connector, toolPrefix } of rows) {
+    const scope = connector && toolPrefix ? fullToolScope({ connector, toolPrefix }, stored) : stored;
+    const key = `${agentId}|${grantKey(connectionId, scope)}`;
+    if (!out.has(key)) out.set(key, { agentId, connectionId, scope });
+  }
+  return [...out.values()];
+}
+
 async function loadScopeKeys(db: Executor, orgId: string, agentId: string): Promise<Set<string>> {
   const [rows, [agent]] = await Promise.all([
-    db
-      .select({ connectionId: agentScopes.connectionId, scope: agentScopes.scope })
-      .from(agentScopes)
-      .where(and(eq(agentScopes.orgId, orgId), eq(agentScopes.agentId, agentId))),
+    grantRows(db, and(eq(agentScopes.orgId, orgId), eq(agentScopes.agentId, agentId))),
     db
       .select({ builtin: schema.agents.builtin })
       .from(schema.agents)
@@ -379,11 +407,8 @@ export async function hasScope(
 }
 
 export async function listAgentScopes(db: Database, orgId: string, agentId: string): Promise<ScopeGrant[]> {
-  return db
-    .select({ connectionId: agentScopes.connectionId, scope: agentScopes.scope })
-    .from(agentScopes)
-    .where(and(eq(agentScopes.orgId, orgId), eq(agentScopes.agentId, agentId)))
-    .orderBy(asc(agentScopes.createdAt));
+  const rows = await grantRows(db, and(eq(agentScopes.orgId, orgId), eq(agentScopes.agentId, agentId)));
+  return rows.map(({ connectionId, scope }) => ({ connectionId, scope }));
 }
 
 /**
@@ -415,15 +440,19 @@ export async function setAgentScopes(
   if (!agent) throw new NotFoundError("Agent not found");
   if (!managesAgent(agent, actorId, membership)) throw new ForbiddenError();
   // What is off for the right hand is kept tool by tool (`setAgentAccess`), which a plain list of scopes can't carry.
-  if (isRightHand(agent)) throw new ValidationError("Set what it may use on its page, under what it can use");
+  if (isRightHand(agent))
+    throw new ValidationError("Set what the right hand may use on the agent's page, under what they can use");
   // Mail grants stay as they are (the mail API manages them); any sent back here are ignored.
   const mail = await mailConnectionIds(
     db,
     orgId,
     grants.map((g) => g.connectionId),
   );
+  const held = await freshGrantedKeys(db, orgId, agentId);
   for (const grant of grants) {
     if (grant.connectionId && mail.has(grant.connectionId)) continue;
+    // A built-in row the catalog has since dropped may be sent back as held (`setAgentAccess`).
+    if (!grant.connectionId && held.has(grantKey(null, grant.scope))) continue;
     const problem =
       (await builtinOnly(db, orgId, grant)) ?? (grant.connectionId ? await validate(db, orgId, grant) : null);
     if (problem) throw new ValidationError(problem);
@@ -442,7 +471,6 @@ export async function setAgentScopes(
           ne(schema.connectorConnections.ownerUserId, actorId),
         ),
       );
-    const held = await freshGrantedKeys(db, orgId, agentId);
     for (const g of grants)
       if (theirs.some((t) => t.id === g.connectionId) && !held.has(grantKey(g.connectionId, g.scope)))
         throw new ForbiddenError("Only its person gives a personal connection to an agent");

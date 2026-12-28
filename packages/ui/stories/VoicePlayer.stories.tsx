@@ -10,6 +10,8 @@ const labels: VoicePlayerLabels = {
   expired: "No longer available",
   cantPlay: "The audio could not be played.",
   retry: "Try again",
+  more: "See more",
+  less: "Show less",
 };
 
 const peaks = Array.from({ length: 48 }, (_, i) => 0.15 + 0.8 * Math.abs(Math.sin(i * 0.7) * Math.cos(i * 0.23)));
@@ -21,7 +23,7 @@ const meta = {
   args: { src: "/voice/ada.ogg", peaks, durationMs: 12_000, labels },
   decorators: [
     (Story) => (
-      <div style={{ width: 340 }}>
+      <div style={{ width: 340, maxWidth: "100%" }}>
         <Story />
       </div>
     ),

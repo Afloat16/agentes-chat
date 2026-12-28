@@ -1,16 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createMemoryPubSub, createPostgresPubSub, orgTopic } from "@agenteschat/adapters";
-import { type Database, eq, schema } from "@agenteschat/db";
+import { type Database, eq, rowsOf, schema, sql } from "@agenteschat/db";
 import { createTestDatabase } from "@agenteschat/db/testing";
 import {
   type AgentGroupView,
   archiveAgent,
+  ConflictError,
   createAgent,
   createAgentGroup,
   createOrganization,
   deleteAgentGroup,
   ForbiddenError,
   listAgentGroups,
+  mergeAgentGroups,
   moveAgentToGroup,
   NotFoundError,
   updateAgentGroup,
@@ -33,7 +35,13 @@ async function workspace() {
   const owner = await addUser(db, "ana");
   const { organization: org } = await createOrganization(db, owner.id, { name: "Acme" });
   const agent = (name: string) =>
-    createAgent(db, owner.id, org.id, { name, handle: name.toLowerCase() }, { model: "claude-sonnet-5-5" });
+    createAgent(
+      db,
+      owner.id,
+      org.id,
+      { name, handle: name.toLowerCase(), audienceMode: "everyone" },
+      { model: "claude-sonnet-5-5" },
+    );
   const ada = await agent("Ada");
   const bia = await agent("Bia");
   const caio = await agent("Caio");
@@ -49,6 +57,19 @@ const shape = (groups: AgentGroupView[], names: Record<string, string>) =>
   groups.map((g) => [g.name, g.agentIds.map((id) => names[id] ?? id)]);
 
 describe("agent groups", () => {
+  test("a name is set under the workspace's lock, held until it is committed", async () => {
+    const w = await workspace();
+    const held = async (set: (deps: { db: Database }) => Promise<unknown>) =>
+      w.db.transaction(async (tx) => {
+        await set({ db: tx as unknown as Database });
+        const locks = await tx.execute(sql`select 1 from pg_locks where locktype = 'advisory'`);
+        return rowsOf(locks).length > 0;
+      });
+    expect(await held((d) => createAgentGroup(d, w.owner.id, w.org.id, { name: "Sales" }))).toBe(true);
+    const [sales] = await listAgentGroups(w.db, w.owner.id, w.org.id);
+    expect(await held((d) => updateAgentGroup(d, w.owner.id, w.org.id, sales?.id ?? "", { name: "Ops" }))).toBe(true);
+  });
+
   test("a group goes after the others with its agents in order; rename and reorder; everyone reads them", async () => {
     const w = await workspace();
     const names = { [w.ada.id]: "Ada", [w.bia.id]: "Bia", [w.caio.id]: "Caio" };
@@ -69,6 +90,59 @@ describe("agent groups", () => {
     groups = await updateAgentGroup(w.deps, w.owner.id, w.org.id, produto, { index: 9 });
     expect(groups.map((g) => g.name)).toEqual(["Integrations", "Produto e marketing"]);
     expect(await listAgentGroups(w.db, w.member.id, w.org.id)).toEqual(groups);
+  });
+
+  test("a second sector of the same name, in any case or spacing, is refused; so is renaming onto one", async () => {
+    const w = await workspace();
+    const [financeiro] = await createAgentGroup(w.deps, w.owner.id, w.org.id, { name: "Financeiro" });
+    const taken = {
+      name: "ConflictError",
+      code: "agent_group.name_taken",
+      params: { name: "Financeiro", id: financeiro?.id },
+    };
+    await expect(createAgentGroup(w.deps, w.owner.id, w.org.id, { name: " financeiro  " })).rejects.toMatchObject(
+      taken,
+    );
+    const groups = await createAgentGroup(w.deps, w.owner.id, w.org.id, { name: "Vendas" });
+    const vendas = groups[1]?.id ?? "";
+    await expect(updateAgentGroup(w.deps, w.owner.id, w.org.id, vendas, { name: "FINANCEIRO" })).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    // Its own name in another case is a rename, not a clash.
+    const renamed = await updateAgentGroup(w.deps, w.owner.id, w.org.id, financeiro?.id ?? "", { name: "financeiro" });
+    expect(renamed.map((g) => g.name)).toEqual(["financeiro", "Vendas"]);
+    // Cut at 80, in the middle of an emoji or after a space, it is still the same name.
+    for (const long of [`${"y".repeat(79)}🚀`, `${"z".repeat(79)} e mais`]) {
+      const cut = await createAgentGroup(w.deps, w.owner.id, w.org.id, { name: long });
+      expect(cut.at(-1)?.name).toBe(long.slice(0, 79));
+      await expect(createAgentGroup(w.deps, w.owner.id, w.org.id, { name: long })).rejects.toMatchObject({
+        code: "agent_group.name_taken",
+      });
+    }
+  });
+
+  test("merging: agents and channels go to the end of the other sector, its empty lead is filled, the first is gone", async () => {
+    const w = await workspace();
+    const names = { [w.ada.id]: "Ada", [w.bia.id]: "Bia", [w.caio.id]: "Caio" };
+    await createAgentGroup(w.deps, w.owner.id, w.org.id, { name: "Financeiro", agentIds: [w.ada.id] });
+    let groups = await createAgentGroup(w.deps, w.owner.id, w.org.id, {
+      name: "Financeiro Norte",
+      agentIds: [w.caio.id, w.bia.id],
+    });
+    const [into, from] = groups;
+    await updateAgentGroup(w.deps, w.owner.id, w.org.id, from?.id ?? "", { leadUserId: w.member.id });
+    await expect(
+      mergeAgentGroups(w.deps, w.member.id, w.org.id, from?.id ?? "", into?.id ?? ""),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(mergeAgentGroups(w.deps, w.owner.id, w.org.id, from?.id ?? "", from?.id ?? "")).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+    groups = await mergeAgentGroups(w.deps, w.owner.id, w.org.id, from?.id ?? "", into?.id ?? "");
+    expect(shape(groups, names)).toEqual([["Financeiro", ["Ada", "Caio", "Bia"]]]);
+    expect(groups[0]?.leadUserId).toBe(w.member.id);
+    await expect(mergeAgentGroups(w.deps, w.owner.id, w.org.id, from?.id ?? "", into?.id ?? "")).rejects.toMatchObject(
+      GONE,
+    );
   });
 
   test("moving an agent: to a place in a group, to another group, out of any; one group at most", async () => {
@@ -156,7 +230,7 @@ describe("agent groups", () => {
       w.db,
       w.owner.id,
       other.organization.id,
-      { name: "Zed", handle: "zed" },
+      { name: "Zed", handle: "zed", audienceMode: "everyone" },
       { model: "claude-sonnet-5-5" },
     );
     const theirGroups = await createAgentGroup(w.deps, w.owner.id, other.organization.id, { name: "Deles" });

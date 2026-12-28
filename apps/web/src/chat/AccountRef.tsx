@@ -7,9 +7,10 @@ import {
   runAccountName,
 } from "@agenteschat/client/lib/ai-accounts";
 import { PlanMeter, Popover, ProviderLogo, useHoverCard } from "@agenteschat/ui";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { HOVER_OPEN_MS } from "@/components/ProfileCard";
+import { Trans } from "@/i18n/Trans";
 import { planMeterText } from "@/lib/plan-usage";
 
 /**
@@ -38,7 +39,7 @@ export function AccountRef({ account }: { account: RunAccount }) {
           aria-label={t("accountRef.label", { name })}
           aria-haspopup="dialog"
         >
-          {found && <ProviderLogo id={accountMark(found.account)} size="xs" />}
+          {found && <ProviderLogo id={accountMark(found.account)} size="xs" className="ac-pillmark" />}
           {name}
         </button>
       }

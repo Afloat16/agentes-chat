@@ -3,9 +3,11 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, StyleSheet, TextInput } from "react-native";
+import { StyleSheet, TextInput } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
+  confirmAction,
+  EmptyState,
   GROUPED_ROW,
   GroupedField,
   GroupedFooter,
@@ -13,12 +15,13 @@ import {
   GroupedList,
   GroupedRow,
   haptics,
+  RowBones,
   useFieldText,
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { plainRole } from "../agents/logic";
-import { RowBones } from "../roles/parts";
+import { closeOptionPick, openOptionPick } from "../dashboards/option-pick";
 import { chooseAction, Gap, SettingsPage, useUnsavedGuard } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
@@ -35,25 +38,69 @@ export function useDeleteSector() {
   const toast = useToast();
   const action = useAgentGroupAction(useOrgId());
   const ask = (group: AgentGroup, done?: () => void) =>
-    Alert.alert(t("agentGroups.deleteTitle", { name: group.name }), t("agentGroups.deleteText"), [
-      { text: t("common.cancel"), style: "cancel" },
-      {
-        text: t("agentGroups.delete"),
-        style: "destructive",
-        onPress: () =>
-          action.mutate(
-            { type: "remove", groupId: group.id },
-            {
-              onSuccess: () => {
-                haptics.medium();
-                done?.();
-              },
-              onError: (e) => toast({ title: errorText(t, e), icon: "x" }),
+    confirmAction({
+      title: t("agentGroups.deleteTitle", { name: group.name }),
+      text: t("agentGroups.deleteText"),
+      action: t("agentGroups.delete"),
+      onConfirm: () =>
+        action.mutate(
+          { type: "remove", groupId: group.id },
+          {
+            onSuccess: () => {
+              haptics.medium();
+              done?.();
             },
-          ),
-      },
-    ]);
+            onError: (e) => toast({ title: errorText(t, e), icon: "x" }),
+          },
+        ),
+    });
   return { ask, pending: action.isPending };
+}
+
+/**
+ * "Juntar com outro setor": the sector it goes into on the pick screen (another one of the same name first), then the
+ * system's alert says what moves. Its agents and channels go to that one and it is deleted. `done` runs once it is gone.
+ */
+export function useMergeSector() {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const orgId = useOrgId();
+  const groups = useAgentGroups(orgId).data ?? [];
+  const action = useAgentGroupAction(orgId);
+  const ask = (group: AgentGroup, done?: () => void) => {
+    const same = (g: AgentGroup) => g.name.trim().toLowerCase() === group.name.trim().toLowerCase();
+    const others = groups.filter((g) => g.id !== group.id).sort((a, b) => Number(same(b)) - Number(same(a)));
+    openOptionPick({
+      title: t("agentGroups.mergeTitle", { name: group.name }),
+      value: null,
+      note: t("agentGroups.mergeText", { name: group.name }),
+      options: others.map((g) => ({ key: g.id, label: g.name })),
+      apply: (into) => {
+        closeOptionPick();
+        const target = others.find((g) => g.id === into);
+        if (!target) return;
+        confirmAction({
+          title: t("agentGroups.mergeTitle", { name: group.name }),
+          text: `${t("agentGroups.mergeInto")}: ${target.name}`,
+          action: t("agentGroups.mergeAction"),
+          destructive: false,
+          onConfirm: () =>
+            action.mutate(
+              { type: "merge", groupId: group.id, into },
+              {
+                onSuccess: () => {
+                  haptics.medium();
+                  done?.();
+                },
+                onError: (e) => toast({ title: errorText(t, e), icon: "x" }),
+              },
+            ),
+        });
+      },
+    });
+    router.push("/option-pick");
+  };
+  return { ask, pending: action.isPending, can: groups.length > 1 };
 }
 
 /**
@@ -63,11 +110,15 @@ export function useDeleteSector() {
 export function useSectorMenu() {
   const { t } = useTranslation();
   const remove = useDeleteSector();
+  const merge = useMergeSector();
   return (group: AgentGroup) =>
     chooseAction(
       group.name,
       [
         { icon: "pen", label: t("agentGroups.rename"), onPress: () => router.push(`/sector/${group.id}`) },
+        ...(merge.can
+          ? [{ icon: "join" as const, label: t("agentGroups.merge"), onPress: () => merge.ask(group) }]
+          : []),
         { icon: "trash", label: t("agentGroups.delete"), destructive: true, onPress: () => remove.ask(group) },
       ],
       t("common.cancel"),
@@ -77,8 +128,8 @@ export function useSectorMenu() {
 /**
  * One setor (ADR 0148), from Equipe's list and a setor's menu in Agentes: its name (who manages agents renames it
  * here, saved from the bar), who cares for it and who stands in (a tap opens the people on a screen of their own, for
- * who manages agents), its agents (each opens its profile), and, last, deleting it as a red row the system's alert
- * confirms, saying its agents go back to Agentes. Its look and its channels stay on the web.
+ * who manages agents), its agents (each opens its profile), merging it into another, and, last, deleting it as a red
+ * row the system's alert confirms, saying its agents go back to Agentes. Its look and its channels stay on the web.
  */
 export function SectorScreen({ id }: { id: string }) {
   const { t } = useTranslation();
@@ -92,6 +143,7 @@ export function SectorScreen({ id }: { id: string }) {
   const members = useMembers(orgId);
   const action = useAgentGroupAction(orgId);
   const remove = useDeleteSector();
+  const merge = useMergeSector();
   const [name, setName] = useState<string | null>(null);
   const group = groups.data?.find((g) => g.id === id);
   const manages = can(org, "manage_agents");
@@ -120,8 +172,10 @@ export function SectorScreen({ id }: { id: string }) {
               <RowBones name={56} />
             </GroupedList>
           </>
+        ) : groups.data ? (
+          <EmptyState size="page" title={t("common.gone")} />
         ) : (
-          <LoadFailed onRetry={() => void groups.refetch()} size="page" />
+          <LoadFailed error={groups.error} onRetry={() => void groups.refetch()} size="page" />
         )}
       </SettingsPage>
     );
@@ -166,7 +220,7 @@ export function SectorScreen({ id }: { id: string }) {
       title={group.name}
       // A change on its way: the bar's spinner where Save was, the page locked under it.
       busy={action.isPending}
-      locked={remove.pending}
+      locked={remove.pending || merge.pending}
       {...(manages && renamed && renamed !== group.name
         ? { action: { label: t("common.save"), onPress: rename } }
         : {})}
@@ -214,19 +268,31 @@ export function SectorScreen({ id }: { id: string }) {
               key={a.id}
               leading={<AgentFace agentId={a.id} size={GROUPED_ROW.lead} live={false} />}
               label={a.name}
-              labelLines={2}
               {...(does ? { sub: does } : {})}
               chevron
               onPress={() => router.push(`/agent/${a.id}`)}
             />
           );
         })}
-        {agents.length === 0 ? <GroupedRow label={t("team.sectors.none")} faint /> : null}
+        {agents.length === 0 ? <GroupedRow label={t("team.sectors.nobody")} faint /> : null}
       </GroupedList>
       {manages ? (
         <>
           <Gap />
           <GroupedList>
+            {merge.can ? (
+              <GroupedRow
+                icon="join"
+                label={t("agentGroups.merge")}
+                chevron
+                onPress={() =>
+                  merge.ask(group, () => {
+                    leave();
+                    goBack();
+                  })
+                }
+              />
+            ) : null}
             <GroupedRow
               icon="trash"
               label={t("agentGroups.delete")}

@@ -146,6 +146,14 @@ export interface LiveDeps extends ArtifactDeps {
   log: LiveLog;
   now?: () => Date;
   timing?: Partial<LiveTiming>;
+  /** An agent's run came into a file (`here`) or left it, in this process: the call it works for shows the file. */
+  onAgentHere?(input: {
+    orgId: string;
+    fileId: string;
+    agentId: string;
+    runId: string;
+    here: boolean;
+  }): Promise<unknown>;
 }
 
 /** A person's socket as a document sees it. */
@@ -302,6 +310,7 @@ interface Hosted {
 interface AgentHere {
   orgId: string;
   fileId: string;
+  runId: string;
   clientId: number;
   user: PeerUser;
   state: PeerState;
@@ -794,6 +803,17 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
     a.clock = nextClock(a.clock);
     publishAgent(a, null);
     board.changed(a.fileId);
+    agentHere(a, false);
+  }
+
+  function agentHere(a: AgentHere, here: boolean) {
+    const told = deps.onAgentHere?.({ orgId: a.orgId, fileId: a.fileId, agentId: a.user.id, runId: a.runId, here });
+    if (!told) return;
+    inBackground(
+      told.catch((error: unknown) =>
+        log.warn("live agent presence hook failed", { fileId: a.fileId, error: String(error) }),
+      ),
+    );
   }
 
   async function setAgent(
@@ -822,8 +842,9 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
     }
     let a = list.get(clientId);
     if (!a) {
-      a = { orgId, fileId, clientId, user, state, clock: 0, until, held: 0, renew: null };
+      a = { orgId, fileId, runId: who.runId, clientId, user, state, clock: 0, until, held: 0, renew: null };
       list.set(clientId, a);
+      agentHere(a, true);
     }
     a.state = state;
     a.until = until;
@@ -1561,9 +1582,9 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
         }
       }
       await Promise.all(held.map((h) => lastStore(h)));
+      for (const list of [...agents.values()]) for (const a of [...list.values()]) removeAgent(a);
       // What the documents started on their own ends before the database closes after this (`startServer`'s stop).
       await Promise.race([Promise.allSettled([...background]), Bun.sleep(timing.stopRetryMs)]);
-      for (const list of [...agents.values()]) for (const a of [...list.values()]) removeAgent(a);
       await board.stop();
       for (const h of held) if (h.users === 0) dispose(h);
     },

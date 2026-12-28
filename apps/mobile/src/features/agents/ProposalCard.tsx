@@ -35,7 +35,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { AgentAvatar, Button, Icon, LineIcon, ProviderLogo, Text, useTheme } from "@/ui";
+import { AgentAvatar, Button, CodeWords, Icon, LineIcon, ProviderLogo, Text, useTheme } from "@/ui";
 import { router } from "@/ui/navigation";
 import { openConnectAi } from "../ai/NoAiCard";
 import { ASK_FACE, type AskAnswer, AskButtons, AskCard, AskFoot, useAskStore } from "../chat/asks";
@@ -45,6 +45,7 @@ import { chatHref } from "../links/logic";
 import { useFailed } from "../routines/hooks";
 import { proposedRoutineWhen } from "../routines/rule";
 import { useDirectory, useMeId, useWhen } from "../shared/hooks";
+import { showActionSheet } from "../shared/PickerSheet";
 import { fullLook } from "./edit";
 import { useDelegateUndoAction } from "./RightHandDelegate";
 
@@ -216,68 +217,38 @@ export function AgentProposalView({
           </Text>
         ) : undefined
       }
+      menu={
+        decides
+          ? {
+              label: t("common.more"),
+              disabled: busy,
+              onPress: () => showActionSheet(draft.name, [{ label: t("rightHand.card.dismiss"), onPress: dismiss }]),
+            }
+          : null
+      }
       foot={
         <AskFoot>
-          {decides && rightHand ? (
-            <>
-              <Button
-                variant="primary"
-                size="card"
-                wide
-                icon={test ? "bolt" : undefined}
-                label={test ? t("rightHand.card.createTest") : t("newAgent.create", { name: draft.name })}
-                disabled={busy}
-                onPress={createIt}
-              />
-              <AskButtons
-                primary={
-                  <Button
-                    variant="secondary"
-                    size="card"
-                    wide
-                    label={t("rightHand.card.editFirst")}
-                    disabled={busy}
-                    onPress={edit}
-                  />
-                }
-                secondary={
-                  <Button
-                    variant="ghost"
-                    size="card"
-                    wide
-                    label={t("rightHand.card.dismiss")}
-                    disabled={busy}
-                    onPress={dismiss}
-                  />
-                }
-              />
-            </>
-          ) : decides ? (
-            <>
-              <AskButtons
-                primary={
-                  <Button
-                    variant="primary"
-                    size="card"
-                    wide
-                    label={t("newAgent.create", { name: draft.name })}
-                    disabled={busy}
-                    onPress={createIt}
-                  />
-                }
-                secondary={
-                  <Button
-                    variant="secondary"
-                    size="card"
-                    wide
-                    label={t("actionCard.agentProposal.review")}
-                    disabled={busy}
-                    onPress={edit}
-                  />
-                }
-              />
-              <Button variant="ghost" size="card" wide label={t("approval.refuse")} disabled={busy} onPress={dismiss} />
-            </>
+          {decides ? (
+            <AskButtons
+              primary={
+                <Button
+                  variant="primary"
+                  size="ask"
+                  label={test ? t("rightHand.card.createTest") : t("newAgent.create", { name: draft.name })}
+                  disabled={busy}
+                  onPress={createIt}
+                />
+              }
+              secondary={
+                <Button
+                  variant="secondary"
+                  size="ask"
+                  label={t(rightHand ? "rightHand.card.editFirst" : "actionCard.agentProposal.review")}
+                  disabled={busy}
+                  onPress={edit}
+                />
+              }
+            />
           ) : sent ? (
             <View style={styles.sent}>
               <LineIcon variant="small" name="send" size={15} color={colors.muted} />
@@ -290,7 +261,6 @@ export function AgentProposalView({
               variant="primary"
               size="card"
               wide
-              icon="send"
               label={t("rightHand.card.askAdmin")}
               loading={ask.isPending}
               onPress={() => ask.mutate(messageId, { onError: failed })}
@@ -420,7 +390,7 @@ function Lines({ lines, draft }: { lines: ProposalLine[]; draft: AgentDraft }) {
             <View style={styles.mark}>{l.given ? <Icon name="check" size={13} color={colors.success} /> : icon}</View>
             <View style={styles.fill}>
               <Text variant="footnote" tone="ink2">
-                {text}
+                <CodeWords text={text} />
                 {/* Someone else gives it: it doesn't wait on the viewer, so no amber. */}
                 {who ? <Text style={{ color: colors.muted }}>{` · ${who}`}</Text> : null}
               </Text>

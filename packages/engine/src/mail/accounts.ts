@@ -313,7 +313,8 @@ async function assertAddressFree(db: Database, orgId: string, address: string, e
  */
 export function mailSlugs(accounts: { id: string; address: string }[]) {
   const out = new Map<string, string>();
-  const used = new Set<string>();
+  // `mail_own_…` are the tools of the agent's own address.
+  const used = new Set(["own"]);
   for (const a of accounts) {
     const local = a.address.split("@")[0] ?? "";
     const base =
@@ -1010,10 +1011,12 @@ export async function suggestMailAddresses(deps: MailDeps, actorId: string, orgI
 
 /** Which paths this server offers (`GET …/mail/providers`). */
 export function mailProviders(mail: MailAdapters | null | undefined) {
+  const presets = mail?.imap?.presets ?? [];
   return {
     composio: !!mail?.composio,
     imap: !!mail?.imap,
-    presets: mail?.imap?.presets ?? [],
+    // Gmail by OAuth is the Composio path (ADR 0038); its IMAP preset is the fallback for a server without it.
+    presets: mail?.composio ? presets.filter((preset) => preset.id !== "gmail") : presets,
   };
 }
 

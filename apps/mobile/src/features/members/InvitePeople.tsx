@@ -13,7 +13,7 @@ import {
   useWorkspaceLimits,
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { formatShortDate, heldWhole } from "@agenteschat/client/lib/format";
+import { formatShortDate } from "@agenteschat/client/lib/format";
 import { useHeldWhile } from "@agenteschat/client/lib/hold";
 import {
   INVITE_LINK_DEFAULTS,
@@ -31,17 +31,17 @@ import { overLimitText } from "@agenteschat/client/lib/message-length";
 import { aiStateOf, onlyOwnerReplies } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
 import { playSound } from "@agenteschat/client/lib/sounds";
-import { breaksAfterSlashes } from "@agenteschat/client/lib/text";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
-import { useLocalSearchParams, usePreventRemove } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Share, StyleSheet, TextInput, type TextInputInstance, View } from "react-native";
+import { StyleSheet, TextInput, type TextInputInstance, View } from "react-native";
 import { paysHere } from "@/lib/store";
 import { useOrg } from "@/providers/org";
 import {
   Button,
   fieldText,
+  focusField,
   GroupedField,
   GroupedFooter,
   GroupedHeader,
@@ -57,11 +57,12 @@ import {
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
-import { Note, usePlanHold } from "../ai/parts";
+import { usePlanHold } from "../ai/parts";
 import { Page } from "../me/parts";
 import { Gap } from "../settings/parts";
+import { useHoldWhileBusy } from "../shared/hold-screen";
 import { useColors, useMeId } from "../shared/hooks";
-import { copyText, errorHaptic, goBack, successHaptic } from "../shared/parts";
+import { errorHaptic, goBack, successHaptic } from "../shared/parts";
 import { overLimit } from "../shared/TextArea";
 import {
   EMPTY_INVITE,
@@ -72,6 +73,7 @@ import {
   useInviteDraft,
 } from "./draft";
 import { openPick, type StartFields, useStartFields } from "./InviteFields";
+import { InviteLinkList } from "./InviteLinkList";
 import {
   addressesLeft,
   addressState,
@@ -85,13 +87,10 @@ import {
   withAddresses,
 } from "./logic";
 import { MembersFullNote } from "./MembersFullNote";
+import { NoInvites } from "./NoInvites";
 
 /** Convidar pessoas' form, for the choices pushed over it. */
 const KEY = "invite";
-/** How long "Copiado" stays on the copy row. */
-const COPIED_MS = 1800;
-/** The address row while the workspace's link is first made: the three lines its address takes, so nothing moves. */
-const ADDRESS_PENDING = "…\n\u00a0\n\u00a0";
 
 /**
  * Convidar pessoas (ADR 0090 §5, 0184), the web's one-screen dialog as a pushed screen: E-mail or Link on top, then
@@ -113,17 +112,7 @@ export function InvitePeopleScreen() {
   if (!allowed)
     return (
       <Page title={t("members.inviteTitle")}>
-        <Note icon="lock" inset>
-          {t("common.notAllowed")}
-        </Note>
-        <Gap />
-        <GroupedList>
-          <GroupedRow
-            icon="plus"
-            label={t("members.suggest.button")}
-            onPress={() => router.replace("/suggest-person")}
-          />
-        </GroupedList>
+        <NoInvites replace />
       </Page>
     );
   if (held)
@@ -193,11 +182,7 @@ function InviteForm({ family }: { family: boolean }) {
   const draft = useInviteDraft(KEY) ?? opening;
   const start = useStartFields(KEY, draft, { refused });
   const sending = inviteMany.isPending || make.isPending;
-  // While it sends, nothing goes back from under it; a finished send goes back itself, before the screen has seen it end.
-  const leaving = useRef(false);
-  usePreventRemove(sending, ({ repeat }) => {
-    if (leaving.current) repeat();
-  });
+  const sent = useHoldWhileBusy(sending);
 
   // Who is in already, and who has an invitation waiting: said on their token and left out of the send.
   const members = useHeldWhile(new Set(people.map((m) => m.email.toLowerCase())), inviteMany.isPending);
@@ -236,7 +221,7 @@ function InviteForm({ family }: { family: boolean }) {
     commit();
     remove(a.email);
     setTyped(a.email);
-    input.current?.focus();
+    focusField(input.current);
   };
   const refusedBy = (e: unknown) => {
     const r = inviteRefusal(e);
@@ -247,7 +232,7 @@ function InviteForm({ family }: { family: boolean }) {
   };
 
   const send = async () => {
-    if (ready.length === 0 || full || longNote || inviteMany.isPending) return;
+    if (ready.length === 0 || full || longNote || !start.loaded || inviteMany.isPending) return;
     const { roleIds, channelIds, agentIds } = start.send;
     try {
       const results = await inviteMany.mutateAsync({
@@ -276,12 +261,8 @@ function InviteForm({ family }: { family: boolean }) {
       const left = addressesLeft(all, results);
       updateInviteDraft(KEY, (d) => ({ ...d, addresses: left }));
       setTyped("");
-      if (left.length === 0) {
-        leaving.current = true;
-        // Sent: the whole flow goes, the question under the form included (never back onto it).
-        if (family && router.canDismiss()) router.dismiss(2);
-        else goBack();
-      }
+      // Sent: the whole flow goes, the question under the form included (never back onto it).
+      if (left.length === 0) sent(() => (family && router.canDismiss() ? router.dismiss(2) : goBack()));
     } catch (e) {
       // The form stays as it was, to send again.
       if (!refusedBy(e)) toast({ title: errorText(t, e, i18n.language), icon: "x" });
@@ -318,7 +299,7 @@ function InviteForm({ family }: { family: boolean }) {
                 variant="primary"
                 wide
                 label={ready.length > 0 ? t("members.dialog.send", { count: ready.length }) : t("members.invite")}
-                disabled={ready.length === 0 || full || longNote}
+                disabled={ready.length === 0 || full || longNote || !start.loaded}
                 loading={inviteMany.isPending}
                 onPress={() => void send()}
               />
@@ -402,7 +383,14 @@ function InviteForm({ family }: { family: boolean }) {
           </GroupedList>
         </>
       ) : (
-        <LinkMode draft={draft} start={start} make={make} onRefused={refusedBy} listed={listedPlainLink(links)} />
+        <LinkMode
+          draft={draft}
+          start={start}
+          make={make}
+          onMade={sent}
+          onRefused={refusedBy}
+          listed={listedPlainLink(links)}
+        />
       )}
       {lines.map((l) => (
         <GroupedFooter key={l.text}>
@@ -448,6 +436,7 @@ function LinkMode({
   draft,
   start,
   make,
+  onMade,
   onRefused,
   listed,
 }: {
@@ -455,18 +444,18 @@ function LinkMode({
   start: StartFields;
   /** Making a link with these choices: the form is locked while it runs. */
   make: ReturnType<typeof useMakeInviteLink>;
+  onMade: () => void;
   onRefused: (e: unknown) => boolean;
   /** The workspace's link as listed (`listedPlainLink`): renewing keeps its address. */
   listed: (InviteLink & { url: string }) | undefined;
 }) {
   const { t, i18n } = useTranslation();
-  const { orgId, org } = useOrg();
+  const { orgId } = useOrg();
   const toast = useToast();
   // The workspace's own link, renewed as the mode opens: quick, so nothing locks for it.
   const renew = useMakeInviteLink(orgId);
   const [workspace, setWorkspace] = useState<InviteLinkMade | null>(null);
   const [made, setMade] = useState<{ choices: LinkChoices; link: InviteLinkMade } | null>(null);
-  const [copied, setCopied] = useState(false);
   const choices: LinkChoices = { ...start.send, expiresIn: draft.expiresIn ?? INVITE_LINK_TTL, maxUses: draft.maxUses };
   const plain = plainLink(choices);
   const failedText = (e: unknown) => t("invites.linkFailed", { cause: errorText(t, e, i18n.language) });
@@ -481,11 +470,6 @@ function LinkMode({
       toast({ title: t("invites.linkFailed", { cause: errorText(t, e, i18n.language) }), icon: "x" });
     });
   }, [plain, renew, toast, t, i18n.language]);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), COPIED_MS);
-    return () => clearTimeout(timer);
-  }, [copied]);
   const shown =
     (made && sameChoices(made.choices, choices) ? made.link : null) ??
     (plain ? (workspace ?? (renew.isError ? null : (listed ?? null))) : null);
@@ -498,6 +482,7 @@ function LinkMode({
       const link = await make.mutateAsync(choices);
       setMade({ choices, link });
       successHaptic();
+      onMade();
     } catch (e) {
       if (!onRefused(e)) toast({ title: failedText(e), icon: "x" });
     }
@@ -517,57 +502,18 @@ function LinkMode({
       >
         {t("invites.byLink")}
       </GroupedHeader>
-      <GroupedList>
-        {shown || renewing
-          ? [
-              // Broken after its slashes, never at a hyphen.
-              <GroupedRow
-                key="url"
-                icon="link"
-                label={shown ? breaksAfterSlashes(heldWhole(shown.url)) : ADDRESS_PENDING}
-                labelLines={0}
-                faint={!shown}
-              />,
-              <GroupedRow
-                key="copy"
-                icon={copied ? "check" : "copy"}
-                label={copied ? t("common.copied") : t("members.copyLink")}
-                disabled={unconfirmed}
-                onPress={() =>
-                  shown
-                    ? void copyText(shown.url).then((ok) => {
-                        // A copy the system refused says so, never a row that did nothing.
-                        if (!ok) return toast({ title: t("mobile.app.failed"), icon: "x" });
-                        successHaptic();
-                        setCopied(true);
-                      })
-                    : undefined
-                }
-              />,
-              <GroupedRow
-                key="share"
-                icon="share"
-                label={t("mobile.joinRequests.share")}
-                disabled={unconfirmed}
-                onPress={() =>
-                  shown
-                    ? void Share.share({
-                        message: t("mobile.onb.shareMessage", { org: org?.name ?? "", url: shown.url }),
-                      }).catch(() => undefined)
-                    : undefined
-                }
-              />,
-            ]
-          : [
-              <GroupedRow
-                key="make"
-                icon="plus"
-                label={t("members.link.make")}
-                disabled={make.isPending}
-                onPress={() => void create()}
-              />,
-            ]}
-      </GroupedList>
+      {shown || renewing ? (
+        <InviteLinkList url={shown?.url ?? null} off={unconfirmed} />
+      ) : (
+        <GroupedList>
+          <GroupedRow
+            icon="plus"
+            label={t("members.link.make")}
+            disabled={make.isPending || !start.loaded}
+            onPress={() => void create()}
+          />
+        </GroupedList>
+      )}
       <GroupedFooter>{until}</GroupedFooter>
       <GroupedHeader>{t("invites.onJoin")}</GroupedHeader>
       <GroupedList>{start.fields}</GroupedList>

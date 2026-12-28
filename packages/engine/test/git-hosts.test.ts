@@ -36,6 +36,7 @@ import {
 import { readAdvertisement } from "../src/git/hosts/plain";
 import { codeCommitAuthor } from "../src/git/person-account";
 import { listOrgRepositories } from "../src/git/repo-listing";
+import { allowOutbound } from "../src/net-guard";
 import { checkToolCall } from "../src/tools/checks";
 import { type Fixture, SECRET, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
@@ -154,6 +155,8 @@ function fakeGitLab(
     descends?: string[];
     /** Tokens GitLab refuses for git. */
     refuses?: string[];
+    /** The type its answer to `info/refs` carries. */
+    refsType?: string;
   } = {},
 ) {
   const calls: { url: string; method: string; auth: string | null; text?: string }[] = [];
@@ -218,7 +221,10 @@ function fakeGitLab(
           .toString("utf8")
           .split(":")[1] ?? "";
       if (options.refuses?.includes(token)) return new Response("denied", { status: 403 });
-      if (url.includes("/info/refs")) return new Response("001e# service=git-upload-pack\n0000");
+      if (url.includes("/info/refs"))
+        return new Response("001e# service=git-upload-pack\n0000", {
+          headers: { "content-type": options.refsType ?? "application/x-git-upload-pack-advertisement" },
+        });
       if (url.endsWith("/git-receive-pack")) return new Response("000eunpack ok\n0000");
       return new Response("0008NAK\n");
     }
@@ -516,6 +522,81 @@ describe("signing in to a git host", () => {
   });
 });
 
+describe("a git host at an address of one's own", () => {
+  const host = "git.corp.example";
+  const accountFetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url === `https://${host}/api/v4/user`) return Response.json({ id: 9, username: "corp-bot" });
+    return new Response("not found", { status: 404 });
+  }) as typeof fetch;
+  const depsOf = (over: Partial<ConnectorDeps> = {}): ConnectorDeps => ({
+    db: f.db,
+    keyWrappers: [f.keyWrapper],
+    publicUrl: PUBLIC_URL,
+    http: accountFetch,
+    resolveHost: async () => ["10.0.0.5"],
+    ...over,
+  });
+
+  test("a bare host gets https://, and a private address passes when the operator allowed it", async () => {
+    f = await setup();
+    const deps = depsOf();
+    await expect(
+      createApiKeyConnection(deps, f.owner.id, f.org.id, {
+        connector: "gitlab",
+        apiKey: TEAM_TOKEN,
+        serverUrl: host,
+      }),
+    ).rejects.toMatchObject({ code: "url.internal", params: { host } });
+    try {
+      allowOutbound({ hosts: [host] });
+      const named = await createApiKeyConnection(deps, f.owner.id, f.org.id, {
+        connector: "gitlab",
+        apiKey: TEAM_TOKEN,
+        serverUrl: host,
+      });
+      expect(named).toMatchObject({
+        connector: "gitlab",
+        serverUrl: `https://${host}`,
+        accountLabel: "corp-bot",
+        accountId: "9",
+      });
+      allowOutbound({ cidrs: ["10.0.0.0/8"] });
+      const ranged = await createApiKeyConnection(deps, f.owner.id, f.org.id, {
+        connector: "gitlab",
+        apiKey: TEAM_TOKEN,
+        serverUrl: `https://${host}/`,
+      });
+      expect(ranged).toMatchObject({ serverUrl: `https://${host}`, accountLabel: "corp-bot" });
+    } finally {
+      allowOutbound();
+    }
+  });
+
+  test("a host this server cannot resolve says so, and another scheme is refused", async () => {
+    f = await setup();
+    const unresolved = depsOf({
+      resolveHost: async () => {
+        throw new Error("ENOTFOUND");
+      },
+    });
+    await expect(
+      createApiKeyConnection(unresolved, f.owner.id, f.org.id, {
+        connector: "gitlab",
+        apiKey: TEAM_TOKEN,
+        serverUrl: `https://${host}`,
+      }),
+    ).rejects.toMatchObject({ code: "url.not_found", params: { host } });
+    await expect(
+      createApiKeyConnection(depsOf(), f.owner.id, f.org.id, {
+        connector: "gitlab",
+        apiKey: TEAM_TOKEN,
+        serverUrl: `ftp://${host}`,
+      }),
+    ).rejects.toMatchObject({ code: "url.https_required" });
+  });
+});
+
 describe("the git proxy on another host", () => {
   test("connecting asks GitLab whose token it is", async () => {
     const w = await world();
@@ -533,6 +614,17 @@ describe("the git proxy on another host", () => {
       url: "https://gitlab.com/acme/web/app.git/info/refs?service=git-upload-pack",
       auth: basicOf(`oauth2:${TEAM_TOKEN}`),
     });
+  });
+
+  test("only git's own types are passed on: whatever else a host answers with is plain text", async () => {
+    const refs = async (refsType?: string) => {
+      const w = await world(fakeGitLab(refsType ? { refsType } : {}));
+      const res = await w.call("acme/web/app.git/info/refs", { query: "?service=git-upload-pack" });
+      return res.headers.get("content-type");
+    };
+    expect(await refs()).toBe("application/x-git-upload-pack-advertisement");
+    for (const type of ["text/html", "image/svg+xml", "application/x-git-x, text/html"])
+      expect(await refs(type)).toBe("text/plain; charset=utf-8");
   });
 
   test("the agent's own branch goes; another one is refused with this host's tool named", async () => {

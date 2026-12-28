@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { initLiveDoc, LOCAL } from "@agenteschat/live";
 import type { Peer, PeerState } from "@agenteschat/live/awareness";
@@ -9,15 +9,19 @@ import {
   elementTextFragment,
   readSlide,
   SLIDE_LAYOUTS,
+  setDeckFonts,
   slideIdsOf,
   updateElement,
 } from "@agenteschat/live/slides";
 import * as Y from "yjs";
+import { partActs, slideActs } from "../../src/features/live-files/slides/acts";
 import {
+  deckFaces,
   drawnParagraphs,
   editorText,
   elementFrame,
   fitSlide,
+  hintSize,
   LINE_BREAK,
   layoutKey,
   listNumbers,
@@ -35,10 +39,8 @@ import {
   slideScale,
   touchSlop,
 } from "../../src/features/live-files/slides/logic";
-import { slideLayoutRoute, slideRoute, slideShowRoute, textRoute } from "../../src/features/live-files/slides/routes";
-import { MAIN, mainLayout, ownOptionsOf } from "../main-stack";
+import { slideRoute, slideShowRoute } from "../../src/features/live-files/slides/routes";
 
-const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 const en = readFileSync(join(import.meta.dir, "../../../../packages/i18n/src/en.ts"), "utf8");
 
 const peer = (clientId: number, id: string, state: Partial<PeerState>, self = false): Peer => ({
@@ -104,9 +106,34 @@ describe("a slide drawn on the phone, in its own units scaled to the screen (ADR
     expect(partOf({ type: "shape", role: "title" })).toBe("shape");
     expect(partOf({ type: "text" })).toBe("text");
   });
+
+  test("what an empty box says stays on one line of it, however large its words will be", () => {
+    const hint = "Tap to add a title";
+    expect(hintSize(72, hint, 1600)).toBe(72);
+    const number = hintSize(240, hint, 1600);
+    expect(number).toBeLessThan(170);
+    expect(number).toBeGreaterThan(120);
+    // A letter of these takes twice the room.
+    expect(hintSize(240, "タップしてタイトルを追加", 1600) * 12).toBeLessThanOrEqual(1600);
+  });
 });
 
 describe("texts as the web draws them", () => {
+  test("its words are in the deck's own fonts, a box's or a table's too: each is asked for once", () => {
+    const doc = new Y.Doc();
+    initLiveDoc(doc, "slides");
+    setDeckFonts(doc, { heading: "syne", body: "inter" }, LOCAL);
+    const [slide = ""] = slideIdsOf(doc);
+    const box = { x: 0, y: 0, w: 900, h: 300 };
+    addElement(doc, slide, { ...box, type: "text", text: "Ribbon", style: { font: "doto", weight: 400 } }, LOCAL);
+    addElement(doc, slide, { ...box, type: "table", table: { header: true, rows: [["Kit"], ["Tea"]] } }, LOCAL);
+    const faces = deckFaces(doc).map(({ ref, weight }) => `${ref} ${weight}`);
+    expect(faces).toContain("doto 400");
+    expect(faces).toContain("inter 700");
+    expect(faces.some((face) => face.startsWith("syne"))).toBe(true);
+    expect(new Set(faces).size).toBe(faces.length);
+  });
+
   test("ordered lists count per level and start again after a break, as the web's", () => {
     const doc: RichDoc = [
       { list: "ordered", runs: [{ text: "a" }] },
@@ -231,6 +258,57 @@ describe("who is on which slide, and who presents", () => {
   });
 });
 
+describe("what may be done to a slide, and to what stands on it", () => {
+  const writes = { edits: true, asks: true };
+  const reads = { edits: false, asks: true };
+
+  test("whoever only reads the file asks about a slide and presents from one that is shown", () => {
+    expect(slideActs({ index: 1 }, { ...reads, count: 3 })).toEqual([["ask"], ["present"]]);
+    expect(slideActs({ index: 1, hidden: true }, { ...reads, count: 3 })).toEqual([["ask"]]);
+    expect(slideActs({ index: 1, hidden: true }, { edits: false, asks: false, count: 3 })).toEqual([]);
+  });
+
+  test("it moves only to where there is a place, and a hidden one is shown again", () => {
+    expect(slideActs({ index: 0 }, { ...writes, count: 2 })[2]).toEqual(["down"]);
+    expect(slideActs({ index: 1 }, { ...writes, count: 2 })[2]).toEqual(["up"]);
+    expect(slideActs({ index: 0, hidden: true }, { ...writes, count: 1 })).toEqual([
+      ["ask"],
+      ["after", "duplicate"],
+      ["show", "delete"],
+    ]);
+  });
+
+  test("the longest of its menus is still one the system's holds", () => {
+    expect(slideActs({ index: 1 }, { ...writes, count: 3 }).flat()).toHaveLength(8);
+  });
+
+  test("words are written and copied, by whoever reads them only copied", () => {
+    const words = { type: "text" as const, text: [{ runs: [{ text: "Twelve boxes" }] }] };
+    const alone = { at: 0, count: 1 };
+    expect(partActs(words, { ...writes, ...alone })).toEqual([["ask"], ["edit", "copy"], ["delete"]]);
+    expect(partActs(words, { ...reads, ...alone })).toEqual([["ask"], ["copy"]]);
+    // An empty one has nothing to copy.
+    expect(partActs({ type: "text", text: [{ runs: [] }] }, { ...writes, ...alone })).toEqual([
+      ["ask"],
+      ["edit"],
+      ["delete"],
+    ]);
+  });
+
+  test("a picture is changed for another and fills its box or shows whole, once there is one", () => {
+    const at = { at: 0, count: 1, edits: true, asks: false };
+    expect(partActs({ type: "image" }, at)).toEqual([["photo"], ["delete"]]);
+    expect(partActs({ type: "image", asset: "a", fit: "cover" }, at)[0]).toEqual(["photo", "contain"]);
+    expect(partActs({ type: "image", asset: "a", fit: "contain" }, at)[0]).toEqual(["photo", "cover"]);
+    expect(partActs({ type: "image", asset: "a" }, { ...at, edits: false })).toEqual([]);
+  });
+
+  test("a part goes over the others or under them only where it isn't already", () => {
+    const at = (i: number) => partActs({ type: "chart" }, { at: i, count: 3, edits: true, asks: false })[0];
+    expect([at(0), at(1), at(2)]).toEqual([["front"], ["front", "back"], ["back"]]);
+  });
+});
+
 describe("layouts, routes and screens", () => {
   test("every layout has its words in the shared strings", () => {
     for (const layout of SLIDE_LAYOUTS) expect(en).toContain(`${layoutKey(layout)}: "`);
@@ -238,52 +316,9 @@ describe("layouts, routes and screens", () => {
     expect(layoutKey("big-number")).toBe("bigNumber");
   });
 
-  test("each screen is its own push with the system's back", () => {
+  test("a screen of the slides opens where it was asked to, at the first of them (0) too", () => {
     expect(slideRoute("f1", "s2")).toEqual({ pathname: "/slides/[id]", params: { id: "f1", slide: "s2" } });
     expect(slideShowRoute("f1")).toEqual({ pathname: "/slides-show/[id]", params: { id: "f1" } });
     expect(slideShowRoute("f1", { follow: 0 }).params).toEqual({ id: "f1", follow: "0" });
-    expect(textRoute("f1", { shape: "n1" }).params).toEqual({ id: "f1", shape: "n1" });
-    expect(slideLayoutRoute("f1", { at: 0 }).params).toEqual({ id: "f1", at: "0" });
-    expect(slideLayoutRoute("f1", { slide: "s1" }).params).toEqual({ id: "f1", slide: "s1" });
-    for (const name of ["slides/[id]", "slides-show/[id]", "slide-text/[id]", "slide-layout/[id]"]) {
-      const file = join(MAIN, `${name}.tsx`);
-      expect({ name, exists: existsSync(file) }).toEqual({ name, exists: true });
-      expect(readFileSync(file, "utf8")).toContain("isSafeId(id)");
-    }
-    // The slides and a text box's words lay out below an opaque bar; presenting has none, on black, and fades in.
-    expect(ownOptionsOf("slides/[id]")).toBe("solid,");
-    expect(ownOptionsOf("slide-text/[id]")).toBe("solid,");
-    expect(mainLayout()).toContain('"slides-show/[id]": {');
-    expect(mainLayout()).toMatch(
-      /"slides-show\/\[id\]": \{\s+\.\.\.base,\s+animation: "fade",\s+gestureEnabled: false/,
-    );
-    // The layouts lay out below the bar too (their loading shape included).
-    expect(ownOptionsOf("slide-layout/[id]")).toBe("solid,");
-  });
-
-  test("a slide is a picture with words: never scaled by the person's text size", () => {
-    const view = src("features/live-files/slides/SlideView.tsx");
-    const texts = view.match(/<RNText\b/g)?.length ?? 0;
-    const fixed = view.match(/<RNText\s+allowFontScaling=\{false\}/g)?.length ?? 0;
-    // Runs nest inside their paragraph's text and take its setting.
-    expect(fixed).toBe(texts - 1);
-  });
-
-  test("the slides' screens follow the app's rules", () => {
-    const list = src("features/live-files/slides/SlidesScreen.tsx");
-    // Opening a slide is navigation: no haptic.
-    expect(list).toMatch(/<PressScale\s+haptic=\{false\}/);
-    const focus = src("features/live-files/slides/SlideFocus.tsx");
-    expect(focus).toContain("<TextArea");
-    expect(focus).not.toContain("<TextInput");
-    const text = src("features/live-files/slides/SlideTextScreen.tsx");
-    expect(text).toContain("editParagraphTexts(fragment, texts, LOCAL)");
-    // Photos go up as parts with their bytes (Expo's fetch refuses `{ uri }` parts).
-    expect(src("features/live-files/slides/photos.ts")).toContain("uploadPart(file)");
-    // An uploaded deck (ADR 0198) is drawn by the same slide view, at its own size (a 4:3 deck stays 4:3).
-    const office = src("features/live-files/office/OfficePages.tsx");
-    expect(office).toMatch(/<SlideView[^>]*deck=\{deck\}[^>]*mode="thumb"/);
-    // Presenting lies the phone down, through the app's one way to landscape.
-    expect(src("features/live-files/slides/ShowScreen.tsx")).toContain("useSideways(true)");
   });
 });

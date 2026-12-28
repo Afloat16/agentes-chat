@@ -2,14 +2,26 @@ import { gradientOf, isHexColor } from "@agenteschat/ui/agent/engine";
 import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AgentAvatar, GROUPED_ROW, GroupedHeader, GroupedList, GroupedRow, Icon, PressScale, useTheme } from "@/ui";
+import { StyleSheet, View } from "react-native";
+import {
+  AgentAvatar,
+  Button,
+  GroupedHeader,
+  GroupedList,
+  GroupedRow,
+  Icon,
+  PictureCarousel,
+  PressScale,
+  Text,
+} from "@/ui";
 import { router } from "@/ui/navigation";
+import { SPACE } from "@/ui/rhythm";
 import { AGENT_ACCESSORIES, AGENT_COLORS, AGENT_EYES } from "../shared/logic";
-import { goBack, PushedHeader, tapHaptic } from "../shared/parts";
+import { PaperScreen } from "../shared/PaperScreen";
+import { goBack, tapHaptic } from "../shared/parts";
 import { ColorSheet } from "./ColorSheet";
 import { type FullLook, shuffleLook } from "./edit";
+import { RAINBOW } from "./LookTray";
 import { chooseLook, closeLookPart, type LookPart, openLookPart, useLookPart } from "./look-part";
 
 /**
@@ -152,20 +164,18 @@ function Swatches({
 }
 
 /**
- * The eyes or the accessory, pushed from the look's row (ADR 0135: screens, never sheets): each choice drawn on the
- * agent as it looks now (the eyes bare, so the face is what changes), the one it wears checked; a tap wears it and goes
- * back.
+ * The eyes or the accessory, pushed from the look's row (ADR 0135: screens, never sheets): one choice at a time, drawn
+ * large on the agent as it looks now (the eyes bare, so the face is what changes), starting at the one it wears, its
+ * name and place under it; "Use this look" wears the one shown and goes back.
  */
 export function LookPartScreen() {
   const { t } = useTranslation();
-  const { colors: c } = useTheme();
-  const insets = useSafeAreaInsets();
   const pick = useLookPart();
   // Opened with no form under it (its address on its own): nothing to choose for.
   useEffect(() => {
     if (!pick) goBack();
   }, [pick]);
-  // `drawn`: how the row shows it; `wear`: the look it gives.
+  // `drawn`: how the slide shows it; `wear`: the look it gives.
   const options = (
     look: FullLook,
     part: LookPart["part"],
@@ -184,39 +194,72 @@ export function LookPartScreen() {
           wear: { ...look, accessory },
         }));
   const value = !pick ? null : pick.part === "eyes" ? pick.look.eyes : pick.look.accessory;
+  const all = pick ? options(pick.look, pick.part) : [];
+  const [index, setIndex] = useState(() =>
+    Math.max(
+      0,
+      all.findIndex((o) => o.key === value),
+    ),
+  );
+  const shown = all[index];
+  const title = pick?.part === "accessory" ? t("look.accessory") : t("look.eyes");
   return (
-    <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-      <PushedHeader title={pick?.part === "accessory" ? t("look.accessory") : t("look.eyes")} solid={false} grouped />
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={[styles.page, { paddingBottom: 24 + insets.bottom }]}
-      >
-        <GroupedList>
-          {(pick ? options(pick.look, pick.part) : []).map((o) => (
-            <GroupedRow
-              key={o.key}
-              leading={<AgentAvatar agent={o.drawn} size={GROUPED_ROW.lead} live={false} />}
-              label={o.label}
-              checked={o.key === value}
+    <PaperScreen title={title}>
+      <View style={styles.page}>
+        {shown ? (
+          <View style={styles.pick}>
+            <PictureCarousel
+              label={title}
+              previousLabel={t("look.previousOne")}
+              nextLabel={t("look.nextOne")}
+              count={all.length}
+              index={index}
+              onIndex={setIndex}
+              aspect={LOOK_ASPECT}
+              slide={(i, near, _width, height) => {
+                const o = all[i];
+                return o && near ? (
+                  <View style={styles.face}>
+                    <AgentAvatar agent={o.drawn} size={Math.round(height * 0.6)} live={false} />
+                  </View>
+                ) : null;
+              }}
+            />
+            <View style={styles.about} accessible accessibilityLiveRegion="polite">
+              <Text variant="title" style={styles.center}>
+                {shown.label}
+              </Text>
+              <Text variant="footnote" tone="muted" style={styles.center}>
+                {t("look.position", { n: index + 1, total: all.length })}
+              </Text>
+            </View>
+            <Button
+              variant="primary"
+              wide
+              label={shown.key === value ? t("look.inUse") : t("look.use")}
+              disabled={shown.key === value}
               onPress={() => {
                 tapHaptic();
-                chooseLook(o.wear);
+                chooseLook(shown.wear);
                 goBack();
               }}
             />
-          ))}
-        </GroupedList>
-      </ScrollView>
-    </View>
+          </View>
+        ) : null}
+      </View>
+    </PaperScreen>
   );
 }
 
-/** The ninth swatch before a custom color is picked: the presets' tops, as a rainbow. */
-const RAINBOW = ["#f58aa6", "#f3c25c", "#5fcf8b", "#8cc3ff", "#ae8cf7"] as const;
+/** The look's slides: shorter than a camera's room, the agent alone in the middle. */
+const LOOK_ASPECT = 3 / 4;
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  page: { paddingHorizontal: 16, paddingTop: 4 },
+  page: { paddingHorizontal: 16 },
+  pick: { gap: SPACE[3] },
+  about: { gap: SPACE[1] },
+  center: { textAlign: "center" },
+  face: { flex: 1, alignItems: "center", justifyContent: "center" },
   // Nine across a phone's list: spread over the row, onto a second line only on the narrowest screens.
   swatchRow: {
     flexDirection: "row",

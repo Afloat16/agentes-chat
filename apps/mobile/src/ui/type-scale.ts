@@ -3,7 +3,7 @@
  *
  * Body and UI text use the system font (SF Pro on iOS, Roboto on Android) at the platform's own sizes:
  * Apple's HIG text styles at the default Dynamic Type size, Material 3's type scale on Android (each style one of its
- * roles, in the role's weight and tracking). The brand stays in
+ * roles, in the role's weight, set closer than Material's own: `androidTracking`). The brand stays in
  * a rare hero number (Doto, `Count hero`) and code (mono); large titles are the system's own (bold on iOS,
  * like Mail and Settings). Counts, badges, times and countdowns are the system font, semibold, tabular (`countStyle`).
  * Every style scales with the person's text size setting; dense chrome caps its growth with
@@ -70,12 +70,31 @@ export interface TypeMetrics {
   fontSize: number;
   lineHeight: number;
   fontWeight: Weight;
-  /** Tracking (sp): Material 3's own for each role on Android; the iOS scale sets none. */
+  /** Tracking (sp), on Android (`androidTracking`); the iOS scale sets none. */
   letterSpacing?: number;
 }
 
 /** The most a dense piece of chrome (tab labels, chips, badges, timestamps) grows with the text size setting. */
 export const CHROME_MAX_SCALE = 1.3;
+
+/**
+ * The most the words of a conversation, of a tab's list and of the menu grow with the system's text size: every
+ * Android scale (up to 2) and iOS's larger sizes up to its second accessibility one. Past it a row's column holds a
+ * word or two a line, and a name breaks in the middle.
+ */
+export const CONTENT_MAX_SCALE = 2;
+
+/**
+ * The lines a list row's name and its preview may take. From iOS's accessibility sizes on one line holds two or three
+ * words, so each takes a second.
+ */
+export const rowLines = (fontScale: number, lines = 1) => (lines > 0 && fontScale > 1.5 ? Math.max(2, lines) : lines);
+
+/** The most a text grows inside a box with a cap of its own (`TextCap`): the lower of the two. A cap of 0 is none. */
+export function capWithin(own: number | null | undefined, box: number | undefined): number | undefined {
+  if (box === undefined) return own ?? undefined;
+  return own != null && own > 0 ? Math.min(own, box) : box;
+}
 
 /** Three labels plus their counts compete for a compact phone's width as the type grows.
  * Move all counts to the second line together, even if only one of the labels is long. */
@@ -90,13 +109,13 @@ export const fullWidthRowText = (width: number, fontScale: number) => fontScale 
 export const inlineFigure = (fullWidth: boolean, value: string | undefined) => !fullWidth || (value?.length ?? 0) <= 4;
 
 /** At accessibility sizes share the width vertically. Zero lines means no limit in React Native. */
-export function listTextLayout(os: OS, fontScale: number, labelLines = 1, subLines = 1, hasSwitch = false) {
+export function listTextLayout(fontScale: number, labelLines = 1, subLines = 1, hasSwitch = false) {
   const expanded = fontScale > CHROME_MAX_SCALE;
   const lines = (n: number) => (expanded && n > 0 ? Math.max(3, n) : n);
   return {
-    stacked: os === "android" || expanded,
+    stacked: expanded,
     // A switch's label must tell the whole effect of changing the setting, even beside a hint.
-    labelLines: expanded && hasSwitch ? 0 : lines(labelLines),
+    labelLines: hasSwitch ? 0 : lines(labelLines),
     subLines: lines(subLines),
     summaryLines: lines(2),
   };
@@ -124,24 +143,18 @@ const IOS: Record<TypeStyle, TypeMetrics> = {
 };
 
 /**
- * Material 3's tracking (sp) for one of its sizes, set in regular or in medium and bold (TypeScaleTokens): at 16 body
- * large 0.5 and title medium 0.15; at 14 body medium 0.25, title small and label large 0.1; at 12 body small 0.4 and
- * label medium 0.5; at 11 label small 0.5; none on titles and headlines (22 and up).
+ * The room between letters on Android (sp): none, and a hair at 12 and under, where small letters need the air. Material
+ * 3's own (0.5 at 16, 0.25 at 14, 0.4 and 0.5 at 12 and 11) pulls the words apart: beside a conversation's, whose 17
+ * Material never sets and so has none, a name, a placeholder and a time read as set in another font.
  */
-function materialTracking(fontSize: number, fontWeight: Weight): number {
-  const strong = fontWeight !== weights.regular;
-  if (fontSize === 16) return strong ? 0.15 : 0.5;
-  if (fontSize === 14) return strong ? 0.1 : 0.25;
-  if (fontSize === 12) return strong ? 0.5 : 0.4;
-  return fontSize === 11 ? 0.5 : 0;
-}
+export const androidTracking = (fontSize: number): number => (fontSize <= 12 ? 0.1 : 0);
 
-/** One of Material 3's roles: its size and line (sp), its weight and its tracking. */
+/** One of Material 3's roles: its size and line (sp) and its weight, with our tracking. */
 const role = (fontSize: number, lineHeight: number, fontWeight: Weight = weights.regular): TypeMetrics => ({
   fontSize,
   lineHeight,
   fontWeight,
-  letterSpacing: materialTracking(fontSize, fontWeight),
+  letterSpacing: androidTracking(fontSize),
 });
 
 /**
@@ -214,7 +227,9 @@ export type TextVariant =
   | "label"
   | "caption"
   | "cardTitle"
-  | "cardKind";
+  | "cardKind"
+  | "section"
+  | "sheetTitle";
 
 /**
  * Where each variant sits on each system's scale: a style, and the weight it sets over it.
@@ -225,12 +240,14 @@ export type TextVariant =
  * said as a word), caption 12/16. A card in a message has one hierarchy, a step under the message's words (17):
  * `cardKind` what it is, over its title (13 semibold, muted: "Mission", "Approval"); `cardTitle` its title (15
  * semibold, ink); `small` its own text (15); `footnote` what supports it (13); `label` an action said as a word.
+ * `section` is a group's name over its card (15 semibold, ink), `sheetTitle` a sheet's own title (22 bold).
  *
- * Android: each variant one Material 3 role, its headlines and title large in regular as Material 3 sets them. display
- * and display2 are headline medium (28/36), title2 title large (22/28); a list's section and a day's heading (title3)
- * title medium (16/24 medium, as title): Material 3 has nothing between 22 and 16, and the 22 is the bar's title. An
- * action said as a word is label large (14/20 medium), a card's title title small (14/20 medium) and what it is label
- * medium (12/16 medium).
+ * Android: each variant one Material 3 role. display and display2 are headline medium (28/36), bold as on the iPhone:
+ * a tab's title stands where the workspace's name does on the one beside it, and Material 3's regular read as another
+ * app's. title2 is title large (22/28, regular); a list's section and a day's heading (title3) title medium (16/24
+ * medium, as title): Material 3 has nothing between 22 and 16, and the 22 is the bar's title. An action said as a word
+ * is label large (14/20 medium), a card's title title small (14/20 medium) and what it is label medium (12/16 medium).
+ * A group's name is title small, and a sheet's title title large in bold, as a tab's is.
  */
 const VARIANT_STYLE: Record<OS, Record<TextVariant, readonly [TypeStyle, Weight?]>> = {
   ios: {
@@ -248,10 +265,12 @@ const VARIANT_STYLE: Record<OS, Record<TextVariant, readonly [TypeStyle, Weight?
     caption: ["caption"],
     cardTitle: ["subhead", weights.semibold],
     cardKind: ["footnote", weights.semibold],
+    section: ["subhead", weights.semibold],
+    sheetTitle: ["title2", weights.bold],
   },
   android: {
-    display: ["largeTitle"],
-    display2: ["title1"],
+    display: ["largeTitle", weights.bold],
+    display2: ["title1", weights.bold],
     title2: ["title2"],
     title3: ["headline"],
     title: ["headline"],
@@ -264,6 +283,8 @@ const VARIANT_STYLE: Record<OS, Record<TextVariant, readonly [TypeStyle, Weight?
     caption: ["caption"],
     cardTitle: ["subhead", weights.medium],
     cardKind: ["footnote", weights.medium],
+    section: ["subhead", weights.medium],
+    sheetTitle: ["title2", weights.bold],
   },
 };
 
@@ -290,10 +311,8 @@ export function variantMetrics(os: OS, variant: TextVariant, fontWeight?: Weight
 
 /**
  * A variant's role under a text that sets its own size or font (`Text`'s own style). A font of its own (code's mono, a
- * document's) keeps that font's spacing: no tracking. On Android a size of its own takes Material 3's tracking for that
- * size, not the variant's: body large's 0.5 belongs to 16, and the conversation's words at 17 carried it, a word or two
- * less on each line than the same words on iOS (Material 3 tracks no size it doesn't set, so 17 has none). iOS's
- * tracking is the system font's own, whatever the size.
+ * document's) keeps that font's spacing: no tracking. On Android a size of its own takes that size's tracking, not the
+ * variant's (a caption set at 16 has none of 12's). iOS's tracking is the system font's own, whatever the size.
  */
 export function ownTracking(
   os: OS,
@@ -305,7 +324,7 @@ export function ownTracking(
     return rest;
   }
   if (os !== "android" || own?.fontSize == null) return role;
-  return { ...role, letterSpacing: materialTracking(own.fontSize, role.fontWeight) };
+  return { ...role, letterSpacing: androidTracking(own.fontSize) };
 }
 
 /**
@@ -348,6 +367,13 @@ export function countBadge(fontSize: number) {
 }
 
 /**
+ * A count's pill at the system's text size: it grows both ways with its figures, as far as chrome does. A line that grew
+ * by itself left one digit in a standing oval.
+ */
+export const countSide = (side: number, fontScale: number) =>
+  Math.round(side * Math.min(CHROME_MAX_SCALE, Math.max(1, fontScale)));
+
+/**
  * A tile's initial (a person's face, a maker without a mark, a voter): one line exactly the tile's height, centred both
  * ways, Android's extra font padding off, as a count sits in its pill (`countBadge`). With no line height the line box
  * centres instead of the letter.
@@ -376,6 +402,38 @@ export const readingMiddle = (fontSize: number, lineHeight: number) => lineHeigh
  * `readingMiddle` the words read higher than it.
  */
 export const capsMiddle = (lineHeight: number) => lineHeight / 2;
+
+/** How far over the baseline the capitals' middle stands, of the font's size (SF Pro and Roboto: 0.70–0.71 caps). */
+export const CAPS_MIDDLE = 0.355;
+
+/**
+ * How far over the bottom of its line iOS stands a view in a `Text`, whatever the line's type (points, measured at 13 to
+ * 20 on lines of 18 to 27): React Native gives the view's place in the text no font of its own (0.88).
+ */
+const IOS_STAND = 3.15;
+
+/**
+ * How far a view `size` tall goes down in a line of words, `line` as drawn (after every text size), for its middle to be
+ * on the capitals' middle. Android stands it on the letters' baseline, iOS on the line's bottom (`IOS_STAND`).
+ */
+export const inlineDrop = (os: "ios" | "android", size: number, line: { fontSize: number; lineHeight: number }) =>
+  os === "ios" ? size / 2 + IOS_STAND - capsMiddle(line.lineHeight) : size / 2 - CAPS_MIDDLE * line.fontSize;
+
+/**
+ * A mark in a line of words, of its letters' size: 14 beside the default 16 and 17. Under the fonts' ascent, over which
+ * a view in a line pushes the baseline down on Android.
+ */
+export const INLINE_MARK = 0.85;
+
+/**
+ * A chip in a line of words (`InlineChip`), at the system's text size `k` in a column `columnWidth` wide: the room it
+ * takes in the line (the capitals' height, so its middle is theirs and it never reaches over the font's ascent), the
+ * height of the plate it draws over that room (the line's), and its widest (half the column's, so it fits a line of
+ * any message: a chip wider than what's left of a line moved to the next on Android, but was drawn where it was).
+ */
+export function inlineChipBox(line: { fontSize: number; lineHeight: number }, k: number, columnWidth: number) {
+  return { room: 2 * CAPS_MIDDLE * line.fontSize * k, height: line.lineHeight * k, maxWidth: columnWidth / 2 };
+}
 
 /** The box that sets a lead `size` tall (an icon, a maker's mark) on a line's reading middle, never above its top. */
 export function leadBox(line: { height: number; middle: number }, size: number) {

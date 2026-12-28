@@ -82,7 +82,14 @@ test("B3: rarely used conversation tools wait behind find_tools; the team block 
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "Ops", handle: "ops", role: "DevOps", instructions: "", credentialId: f.credential.id },
+    {
+      name: "Ops",
+      handle: "ops",
+      role: "DevOps",
+      instructions: "",
+      credentialId: f.credential.id,
+      audienceMode: "everyone",
+    },
     { model: "claude-sonnet-5-5" },
   );
   await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev oi" });
@@ -106,7 +113,14 @@ test("B5: two agents of a workspace send the same bytes up to the organization's
     f.db,
     f.owner.id,
     f.org.id,
-    { name: "Ops", handle: "ops", role: "DevOps", instructions: "Keep it up.", credentialId: f.credential.id },
+    {
+      name: "Ops",
+      handle: "ops",
+      role: "DevOps",
+      instructions: "Keep it up.",
+      credentialId: f.credential.id,
+      audienceMode: "everyone",
+    },
     { model: "claude-sonnet-5-5" },
   );
   // Each one's first message in its DM: no history yet, so the organization's breakpoint is sent (with history the
@@ -529,7 +543,7 @@ test("B12: expand reopens a cut call from an earlier run of the same computer se
   expect((await expand(later))?.content).toBe(
     `Tool call read_log {"note":"xxxxxxxxxx","page":4}\n\nResult:\n${"linha 4 ".repeat(400)}`,
   );
-  expect(await expand(other)).toMatchObject({ isError: true, content: "Not found." });
+  expect((await expand(other))?.content).toStartWith("Nothing you can open here has that id");
   if (!first.runId) throw new Error("missing first run");
   const ids = new Set(["toolu_4"]);
   const messages = compactToolResults(original, ids, new Set(), ids);
@@ -539,10 +553,10 @@ test("B12: expand reopens a cut call from an earlier run of the same computer se
     .set({ transcript: { messages, savedTools } })
     .where(eq(schema.agentRuns.id, first.runId));
   expect((await expand(first))?.content).toContain("linha 4 ".repeat(400));
-  expect(await expand(later)).toMatchObject({ isError: true, content: "Not found." });
+  expect((await expand(later))?.content).toStartWith("Nothing you can open here has that id");
   // An evicted call must not tell the model to expand the same id again.
   await f.db.update(schema.agentRuns).set({ transcript: { messages } }).where(eq(schema.agentRuns.id, first.runId));
-  expect(await expand(first)).toMatchObject({ isError: true, content: "Not found." });
+  expect((await expand(first))?.content).toStartWith("Nothing you can open here has that id");
 });
 
 test("B10: while the person is still typing, the first call's prompt is pre-warmed: the same request with no output", async () => {
@@ -590,7 +604,7 @@ test("B10: no pre-warm when nobody is typing: it would only delay the first call
  * Issues group for it) and a reply in its thread (a resumed session). Each turn keeps its `BrainTurn`, what it would
  * say, and the tools the bridge lists for its run.
  */
-async function claudeCodeTurns(fx: Fixture, loadIssues: () => void) {
+async function claudeCodeTurns(fx: Fixture, loadIssues: () => void, kind: "claude_code" | "codex" = "claude_code") {
   const paired = await pairMachine({ db: fx.db, pubsub: fx.pubsub }, fx.owner.id, fx.org.id, {
     name: "MacBook",
     hostname: "mac",
@@ -603,13 +617,20 @@ async function claudeCodeTurns(fx: Fixture, loadIssues: () => void) {
   });
   await fx.db
     .update(schema.agents)
-    .set({ machineId: paired.machineId, brain: "claude_code" })
+    .set({ machineId: paired.machineId, brain: kind })
     .where(eq(schema.agents.id, fx.agent.id));
   await createAgent(
     fx.db,
     fx.owner.id,
     fx.org.id,
-    { name: "Ops", handle: "ops", role: "DevOps", instructions: "", credentialId: fx.credential.id },
+    {
+      name: "Ops",
+      handle: "ops",
+      role: "DevOps",
+      instructions: "",
+      credentialId: fx.credential.id,
+      audienceMode: "everyone",
+    },
     { model: "claude-sonnet-5-5" },
   );
   const status = (id: string): MachineStatus => ({
@@ -620,15 +641,19 @@ async function claudeCodeTurns(fx: Fixture, loadIssues: () => void) {
     execAllowed: true,
     os: "darwin",
     protocol: MACHINE_PROTOCOL_VERSION,
-    executors: { claude: { version: "2.1.300", loggedIn: true }, detectedAt: new Date().toISOString() },
+    executors: {
+      claude: { version: "2.1.300", loggedIn: true },
+      codex: { version: "0.170.0", loggedIn: true },
+      detectedAt: new Date().toISOString(),
+    },
   });
   const seen: { turn: BrainTurn; prompt: string; tools: string }[] = [];
   const handlers = createJobHandlers({
     ...fx.jobDeps,
     brains: {
-      claude_code: () => ({
-        kind: "claude_code",
-        async *run(turn) {
+      [kind]: () => ({
+        kind,
+        async *run(turn: BrainTurn) {
           const tools = await bridgeToolsFor(
             { db: fx.db, pubsub: fx.pubsub, tools: fx.tools },
             { orgId: fx.org.id, agentId: fx.agent.id, runId: turn.runId, machineId: paired.machineId },
@@ -717,6 +742,25 @@ const toolsSetup = (judge?: NonNullable<Parameters<typeof setup>[0]>["judge"], t
     ...(judge ? { judge } : {}),
     reply: () => ({ chunks: ["ok"] }),
   });
+
+test("Codex: what a chat asks for every day is listed from its first turn, whatever the judge says", async () => {
+  // Its CLI restarts for a tool that comes later, and the provider then reads the whole prompt again (ADR 0043).
+  f = await toolsSetup(() => 0);
+  await grantScopes(
+    f.db,
+    f.org.id,
+    f.agent.id,
+    ["issues:write", "drive:write", "schedule:write"].map((scope) => ({ connectionId: null, scope })),
+  );
+  const { dmTurn, channelTurn } = await claudeCodeTurns(f, () => {}, "codex");
+  const listed = (turn: { tools: string }) => (JSON.parse(turn.tools) as { name: string }[]).map((t) => t.name);
+  // A greeting already has them, so the first task or reminder asked for adds no tool.
+  expect(listed(dmTurn)).toEqual(expect.arrayContaining(["create_issue", "schedule_reminder", "create_artifact"]));
+  expect(listed(channelTurn)).toEqual(listed(dmTurn));
+  // The rest stays a search away.
+  expect(listed(dmTurn)).toContain("find_tools");
+  expect(listed(dmTurn)).not.toContain("create_spreadsheet");
+});
 
 test("Claude Code: two sessions of one agent list the same tools, every one it has, whoever asks and whatever ran before", async () => {
   let issues = 0;

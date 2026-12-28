@@ -56,6 +56,22 @@ export function parseRepo(input: string) {
   return { owner: m[1] as string, repo: m[2] as string };
 }
 
+const PULL_REQUEST = /^https:\/\/(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?:[/?#]\S*)?$/i;
+
+/** The GitHub pull request an address opens, whichever of its pages it names, with its plain address; null for any other. */
+export function pullRequestOf(url: string) {
+  const m = PULL_REQUEST.exec(url.trim());
+  return m
+    ? { repo: m[1] as string, number: Number(m[2]), url: `https://github.com/${m[1]}/pull/${Number(m[2])}` }
+    : null;
+}
+
+/** Two addresses of one pull request. Whatever the case: GitHub's names don't tell it apart. */
+export function samePullRequest(a: string, b: string) {
+  const [x, y] = [pullRequestOf(a), pullRequestOf(b)];
+  return x && y ? x.url.toLowerCase() === y.url.toLowerCase() : a === b;
+}
+
 /** Whether GitHub's `owner/repo` is in the list (an empty list allows everything). Case-insensitive, like GitHub. */
 export const repoInList = (list: readonly string[], owner: string, repo: string) => refInList(list, `${owner}/${repo}`);
 
@@ -126,12 +142,14 @@ export async function setAgentRepositories(
   if (!agent) throw new NotFoundError("Agent not found");
   const admin = managesAgent(agent, actorId, membership);
   if (!admin && !ownsAgent(agent, actorId, membership.roleIds)) {
-    throw new ForbiddenError("Only an admin or the agent's owner can change its repositories");
+    throw new ForbiddenError("Only an admin or the agent's owner can change the agent's repositories");
   }
   const { list, invalid } = cleanRepoList(repositories);
   if (invalid.length > 0) throw new ValidationError(`Not a repository (owner/name or owner/*): ${invalid.join(", ")}`);
   if (!admin && !withinRepos(await agentRepositoryList(db, orgId, agentId), list)) {
-    throw new ForbiddenError("Only an admin can give an agent more repositories. Its owner can only take some away.");
+    throw new ForbiddenError(
+      "Only an admin can give an agent more repositories. The agent's owner can only take some away.",
+    );
   }
   if (list.length > MAX_AGENT_REPOSITORIES) {
     throw new ValidationError(`At most ${MAX_AGENT_REPOSITORIES} repositories per agent`);
@@ -211,7 +229,7 @@ export async function setAgentMergeRepositories(
   const agent = await getAgent(db, orgId, agentId);
   if (!agent) throw new NotFoundError("Agent not found");
   if (!managesAgent(agent, actorId, membership) && !ownsAgent(agent, actorId, membership.roleIds)) {
-    throw new ForbiddenError("Only an admin or the agent's owner can change where it merges without asking");
+    throw new ForbiddenError("Only an admin or the agent's owner can change where the agent merges without asking");
   }
   const { list, invalid } = cleanRepoList(repositories);
   const whole = list.filter((entry) => entry.endsWith("/*"));
@@ -423,14 +441,14 @@ export function codePrompt(input: {
     const start = `Read it freely; to change code, create a branch agentes/${input.handle}/<topic> there, push it (git push -u origin agentes/${input.handle}/<topic>)`;
     lines.push(
       onlyGitHub(hosts)
-        ? `${start} and open a PR with open_pull_request. Delete branches with delete_branches; to push to someone else's branch, ask with request_branch_push first.`
+        ? `${start} and open a PR with open_pull_request. Delete branches with delete_branches; to push to someone else's branch, ask with request_branch_push first, unless you never ask: then just push.`
         : `${start} and open a pull or merge request with the tool of the repository's host (${each(hosts, (h) =>
             GIT_HOSTS[h].openPullRequest
               ? gitToolName(h, "open_pull_request")
               : "give the person the link the server prints after the push",
           ).join(
             "; ",
-          )}). Deleting branches (${each(hosts, (h) => (GIT_HOSTS[h].deleteBranch ? gitToolName(h, "delete_branches") : null)).join("; ")}) and pushing to someone else's branch (${each(hosts, (h) => gitToolName(h, "request_branch_push")).join("; ")}) are asked for with the host's tool first.`,
+          )}). Deleting branches (${each(hosts, (h) => (GIT_HOSTS[h].deleteBranch ? gitToolName(h, "delete_branches") : null)).join("; ")}) and pushing to someone else's branch (${each(hosts, (h) => gitToolName(h, "request_branch_push")).join("; ")}) are asked for with the host's tool first; if you never ask, just push to the branch.`,
     );
   }
   const cloneWith = (repos: readonly string[]) => {

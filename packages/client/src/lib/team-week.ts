@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import { type Approval, type Proposal, QUALITY_MEASURES, type QualityMeasure, type WaitingItem } from "../api/types";
-import { durationText, formatInt, formatPercent, formatUsd, keepWhole } from "./format";
+import { clockHour, durationText, formatInt, formatPercent, formatShortDate, formatUsd, keepWhole } from "./format";
 import { agentGrammar } from "./grammar";
 
 /**
@@ -191,6 +191,8 @@ export function teamWeekRowState(
   live: {
     proposals: Proposal[];
     approvals: Approval[] | undefined;
+    /** `approvals` is only what the phone kept of them: one missing there may still wait. */
+    partial?: boolean;
     /** The inbox rows that wait on the reader now (absent: not read yet). */
     waiting?: string[];
   },
@@ -201,9 +203,8 @@ export function teamWeekRowState(
     return !live.waiting || row.ids.some((id) => live.waiting?.includes(id)) ? "open" : "done";
   if (row.kind === "approvals") {
     if (!live.approvals) return "open";
-    return row.approvalIds.some((id) => live.approvals?.find((a) => a.id === id)?.status === "pending")
-      ? "open"
-      : "done";
+    const waits = (a: Approval | undefined) => (a ? a.status === "pending" : live.partial === true);
+    return row.approvalIds.some((id) => waits(live.approvals?.find((a) => a.id === id))) ? "open" : "done";
   }
   if ("proposalId" in row) {
     const p = live.proposals.find((x) => x.id === row.proposalId);
@@ -293,17 +294,14 @@ export function teamWeekRowPlace(row: TeamWeekRow): TeamWeekPlace | null {
 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** "28 out." — a card's day, in the reader's language; the date is the workspace's, never shifted by the device. */
+/** "28 out" — a card's day, in the reader's language; the date is the workspace's, never shifted by the device. */
 export function weekDay(locale: string, ymd: string) {
-  const m = DATE.exec(ymd);
-  if (!m) return ymd;
-  const at = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12));
-  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" }).format(at);
+  return DATE.test(ymd) ? formatShortDate(locale, `${ymd}T12:00:00Z`, false, "UTC") : ymd;
 }
 
 /** "17:00" / "5:00 PM": an hour of the day in the reader's language. */
 export const hourText = (locale: string, hour: number) =>
-  new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(
+  new Intl.DateTimeFormat(locale, { hour: clockHour(locale), minute: "2-digit", timeZone: "UTC" }).format(
     new Date(Date.UTC(2026, 10, 1, hour)),
   );
 

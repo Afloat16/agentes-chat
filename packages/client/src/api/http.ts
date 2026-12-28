@@ -36,6 +36,16 @@ export class NetworkError extends TypeError {
   }
 }
 
+/**
+ * A throw of `fetch` that means no answer came. The browser's `fetch` throws a `TypeError`; the phone's is Expo's, which
+ * throws a plain `Error` "fetch failed: …" for any native request failure (offline, out of reach, TLS). Read as anything
+ * but a `NetworkError`, a message sent from a phone with no signal turned "Não enviada" instead of waiting for the
+ * connection (`sendWaits`). A request its caller stopped (a Cancel) stays what it was: Expo says that one the same way.
+ */
+const noAnswerThrown = (error: unknown, init: RequestInit) =>
+  error instanceof TypeError ||
+  (error instanceof Error && error.message.startsWith("fetch failed: ") && !init.signal?.aborted);
+
 export type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -78,6 +88,11 @@ export interface TransportOptions {
   baseUrl?: string;
   fetch?: FetchLike;
   headers?: HeadersSource;
+  /**
+   * A write was refused with what the person can settle now (the phone's yes to AI companies, ADR 0346): true sends it
+   * once more, as it was.
+   */
+  onRefused?: (error: ApiError) => Promise<boolean>;
   /** `READ_TIMEOUT_MS` unless given. */
   readTimeoutMs?: number;
 }
@@ -101,7 +116,7 @@ function transport(options: TransportOptions): Transport {
       try {
         return await send(input, init);
       } catch (error) {
-        throw error instanceof TypeError ? new NetworkError(error) : error;
+        throw noAnswerThrown(error, init) ? new NetworkError(error) : error;
       }
     },
     ownFetch: Boolean(options.fetch),
@@ -115,7 +130,7 @@ function transport(options: TransportOptions): Transport {
 interface Xhr {
   open(method: string, url: string): void;
   setRequestHeader(name: string, value: string): void;
-  send(body: string | FormData): void;
+  send(body: string | FormData | Blob): void;
   abort(): void;
   withCredentials: boolean;
   readonly status: number;
@@ -128,49 +143,117 @@ interface Xhr {
 }
 const platformXhr = () => (globalThis as { XMLHttpRequest?: new () => Xhr }).XMLHttpRequest;
 
-/** A `POST` with the share of its body sent so far, as the platform's `XMLHttpRequest` reports it. */
+/** A `POST` (or `method`) with the share of its body sent so far, as the platform's `XMLHttpRequest` reports it. */
 function sendWithProgress(
   Request: new () => Xhr,
   url: string,
   init: {
     headers: Record<string, string>;
-    body: string | FormData;
+    body: string | FormData | Blob;
     credentials: Transport["credentials"];
     signal?: AbortSignal;
+    method?: Method;
+    /** Cut off as a `NetworkError` once this long passes with nothing sent and no answer. */
+    quietMs?: number;
   },
   onProgress: (sent: number) => void,
 ): Promise<Response> {
   return new Promise((resolve, reject) => {
     const xhr = new Request();
-    xhr.open("POST", url);
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    let wentQuiet = false;
+    const heard = () => {
+      clearTimeout(quiet);
+      if (!init.quietMs) return;
+      quiet = setTimeout(() => {
+        wentQuiet = true;
+        xhr.abort();
+      }, init.quietMs);
+    };
+    const stop = () => xhr.abort();
+    const settled = () => {
+      clearTimeout(quiet);
+      init.signal?.removeEventListener("abort", stop);
+    };
+    xhr.open(init.method ?? "POST", url);
     xhr.withCredentials = init.credentials !== "omit";
     for (const [k, v] of Object.entries(init.headers)) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = (e) => {
+      heard();
       if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total);
     };
-    xhr.onload = () =>
+    xhr.onload = () => {
+      settled();
       resolve(
         new Response(xhr.status === 204 ? null : xhr.responseText, { status: xhr.status, statusText: xhr.statusText }),
       );
-    xhr.onerror = () => reject(new NetworkError(new TypeError("Network request failed")));
-    // An Error named as `fetch`'s: React Native has no DOMException.
-    const aborted = () => reject(Object.assign(new Error("The operation was aborted."), { name: "AbortError" }));
-    xhr.onabort = aborted;
-    if (init.signal?.aborted) return aborted();
-    init.signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+    };
+    xhr.onerror = () => {
+      settled();
+      reject(new NetworkError(new TypeError("Network request failed")));
+    };
+    xhr.onabort = () => {
+      settled();
+      reject(wentQuiet ? new NetworkError(new Error(`nothing sent in ${init.quietMs} ms`)) : abortError());
+    };
+    if (init.signal?.aborted) return reject(abortError());
+    init.signal?.addEventListener("abort", stop, { once: true });
+    heard();
     xhr.send(init.body);
   });
 }
+
+/** The longest one part's bytes may take from a phone: 8 MB at about 30 KB/s. */
+const BYTES_MS = 5 * 60_000;
+
+/** `send`, stopped with `signal`, or as a `NetworkError` once `ms` pass. */
+async function cutAfter<T>(ms: number, signal: AbortSignal | undefined, send: (cut: AbortSignal) => Promise<T>) {
+  const cut = new AbortController();
+  const stop = () => cut.abort();
+  let late = false;
+  const timer = setTimeout(() => {
+    late = true;
+    stop();
+  }, ms);
+  if (signal?.aborted) stop();
+  signal?.addEventListener("abort", stop);
+  try {
+    return await send(cut.signal);
+  } catch (error) {
+    if (signal?.aborted) throw abortError();
+    throw late ? new NetworkError(new Error(`not sent in ${ms} ms`)) : error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
+/** An Error named as `fetch`'s for a request its caller stopped: React Native has no DOMException. */
+export const abortError = () => Object.assign(new Error("The operation was aborted."), { name: "AbortError" });
 
 let writing = 0;
 
 /** Writes on their way now (a message sent, an upload), from every requester: a page reloading would cut them. */
 export const writesInFlight = () => writing;
 
+/** `send`, and once more when its refusal was settled (`onRefused`). */
+async function settling<T>(onRefused: TransportOptions["onRefused"], send: () => Promise<T>): Promise<T> {
+  try {
+    return await send();
+  } catch (error) {
+    if (!onRefused || !(error instanceof ApiError) || !(await onRefused(error))) throw error;
+    return await send();
+  }
+}
+
 export function createRequester(options: TransportOptions = {}) {
   const t = transport(options);
   const readTimeoutMs = options.readTimeoutMs ?? READ_TIMEOUT_MS;
-  return async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { onRefused } = options;
+  return <T>(path: string, options: RequestOptions = {}): Promise<T> =>
+    settling(onRefused, () => request<T>(path, options));
+
+  async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
     const method = options.method ?? (options.json === undefined ? "GET" : "POST");
     const headers: Record<string, string> = {
       ...(t.headers ? await t.headers() : {}),
@@ -221,7 +304,7 @@ export function createRequester(options: TransportOptions = {}) {
       if (timer) clearTimeout(timer);
       if (counted) writing--;
     }
-  };
+  }
 }
 
 /** JSON body, or `ApiError` from `{ error: { code, message } }`. */
@@ -231,7 +314,9 @@ export async function parseResponse<T>(res: Response): Promise<T> {
   let data: unknown;
   try {
     data = text ? JSON.parse(text) : undefined;
-  } catch {
+  } catch (error) {
+    // A page where our answer should be (a hotel's Wi-Fi sign-in, a proxy's own page): the server didn't answer.
+    if (res.ok) throw new NetworkError(error);
     data = undefined;
   }
   if (!res.ok) {
@@ -260,45 +345,99 @@ export type Requester = ReturnType<typeof createRequester>;
  */
 export function createFileRequester(options: TransportOptions = {}) {
   const t = transport(options);
+  const download = async (path: string) => {
+    const res = await t.fetch(t.base + path, {
+      method: "GET",
+      headers: t.headers ? await t.headers() : {},
+      credentials: t.credentials,
+    });
+    if (!res.ok) await parseResponse<never>(res);
+    return res;
+  };
+  async function sendForm<T>(path: string, form: FormData, upload?: UploadOptions): Promise<T> {
+    writing++;
+    try {
+      const headers = { ...(t.headers ? await t.headers() : {}), accept: "application/json" };
+      const Xhr = upload?.onProgress && !t.ownFetch ? platformXhr() : undefined;
+      const res =
+        Xhr && upload?.onProgress
+          ? await sendWithProgress(
+              Xhr,
+              t.base + path,
+              { headers, body: form, credentials: t.credentials, signal: upload.signal },
+              upload.onProgress,
+            )
+          : await t.fetch(t.base + path, {
+              method: "POST",
+              headers,
+              credentials: t.credentials,
+              body: form,
+              ...(upload?.signal ? { signal: upload.signal } : {}),
+            });
+      return await parseResponse<T>(res);
+    } finally {
+      writing--;
+    }
+  }
   return {
     /** `POST` a form; the platform sets the multipart boundary. With `onProgress`, by `XMLHttpRequest` where there is one. */
-    async upload<T>(path: string, form: FormData, upload?: UploadOptions): Promise<T> {
+    upload: <T>(path: string, form: FormData, upload?: UploadOptions): Promise<T> =>
+      settling(options.onRefused, () => sendForm<T>(path, form, upload)),
+    /** `run` counted as one write from its start to its end (`writesInFlight`): an upload of many requests. */
+    async asOneWrite<T>(run: () => Promise<T>): Promise<T> {
       writing++;
       try {
-        const headers = { ...(t.headers ? await t.headers() : {}), accept: "application/json" };
-        const Xhr = upload?.onProgress && !t.ownFetch ? platformXhr() : undefined;
-        const res =
-          Xhr && upload?.onProgress
-            ? await sendWithProgress(
-                Xhr,
-                t.base + path,
-                { headers, body: form, credentials: t.credentials, signal: upload.signal },
-                upload.onProgress,
-              )
-            : await t.fetch(t.base + path, {
-                method: "POST",
-                headers,
-                credentials: t.credentials,
-                body: form,
-                ...(upload?.signal ? { signal: upload.signal } : {}),
-              });
-        return await parseResponse<T>(res);
+        return await run();
       } finally {
         writing--;
       }
     },
+    /**
+     * `PUT`s bytes: to a path of the API, or (an absolute `https:` or `http:` address) to a signed link of a bucket,
+     * which gets neither the cookie nor a header of ours. Cut off after `quietMs` with nothing sent; bytes in memory
+     * (the phone's, whose `fetch` can't tell what went) after `BYTES_MS` in all.
+     */
+    async put(
+      path: string,
+      body: Blob | Uint8Array<ArrayBuffer>,
+      upload: UploadOptions & { quietMs?: number } = {},
+    ): Promise<void> {
+      const signed = /^https?:/.test(path);
+      const headers: Record<string, string> = signed
+        ? {}
+        : {
+            ...(t.headers ? await t.headers() : {}),
+            accept: "application/json",
+            "content-type": "application/octet-stream",
+          };
+      const credentials = signed ? "omit" : t.credentials;
+      const url = signed ? path : t.base + path;
+      const { signal, onProgress = () => {}, quietMs } = upload;
+      if (body instanceof Uint8Array) {
+        const res = await cutAfter(BYTES_MS, signal, (cut) =>
+          t.fetch(url, { method: "PUT", headers, body, credentials, signal: cut }),
+        );
+        if (!res.ok) await parseResponse<never>(res);
+        return;
+      }
+      const Xhr = t.ownFetch ? undefined : platformXhr();
+      const res = Xhr
+        ? await sendWithProgress(Xhr, url, { method: "PUT", headers, body, credentials, signal, quietMs }, onProgress)
+        : await t.fetch(url, { method: "PUT", headers, body, credentials, ...(signal ? { signal } : {}) });
+      if (!res.ok) await parseResponse<never>(res);
+    },
     /** The bytes of a download. */
     async blob(path: string): Promise<Blob> {
-      const res = await t.fetch(t.base + path, {
-        method: "GET",
-        headers: t.headers ? await t.headers() : {},
-        credentials: t.credentials,
-      });
-      if (!res.ok) await parseResponse<never>(res);
       // Bun's and React Native's Blob types differ from the DOM's; the value is the platform's Blob.
-      return (await res.blob()) as unknown as Blob;
+      return (await (await download(path)).blob()) as unknown as Blob;
+    },
+    /** The same for the phone too, where a Blob gives no bytes back. */
+    async bytes(path: string): Promise<Uint8Array<ArrayBuffer>> {
+      return new Uint8Array(await (await download(path)).arrayBuffer());
     },
   };
 }
+
+export type FileRequester = ReturnType<typeof createFileRequester>;
 
 export const enc = encodeURIComponent;

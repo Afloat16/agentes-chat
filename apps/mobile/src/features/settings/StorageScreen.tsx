@@ -14,7 +14,7 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { formatBytes } from "@agenteschat/client/lib/files";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { STORAGE_PARTS, storageLevel, storageUse } from "@agenteschat/client/lib/limits";
-import { computerStorage } from "@agenteschat/client/lib/machines";
+import { agentsOnDisk, computerStorage, DISK_AGENTS_INLINE } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { storageUsageLine } from "@agenteschat/client/lib/storage";
@@ -24,7 +24,9 @@ import { Platform, StyleSheet, TextInput, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
   Button,
+  confirmAction,
   fieldText,
+  GROUPED_ROW,
   GroupedField,
   GroupedFooter,
   GroupedHeader,
@@ -38,11 +40,12 @@ import {
   useToast,
 } from "@/ui";
 import { useOpenDm } from "../new/useOpenDm";
+import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useEdition } from "../shared/hooks";
 import { successHaptic } from "../shared/parts";
 import { platformText, type S3Form, s3FormOf, s3Missing, storageKey, toS3Input } from "./logic";
-import { confirmAction, Gap, Meter, NEXT_FIELD, ReadOnlyNote, SettingsPage, useUnsavedGuard } from "./parts";
+import { Gap, Meter, NEXT_FIELD, ReadOnlyNote, SettingsPage, useUnsavedGuard } from "./parts";
 
 type Choice = "agentes" | "s3";
 
@@ -83,7 +86,7 @@ export function StorageScreen() {
       {admin ? <StorageUse /> : null}
       {admin && (storage.isLoading || (storage.data && !edition)) ? <SkeletonList rows={2} /> : null}
       {admin && storage.isError && !storage.data ? (
-        <LoadFailed onRetry={() => void storage.refetch()} size="page" />
+        <LoadFailed error={storage.error} onRetry={() => void storage.refetch()} size="page" />
       ) : null}
       {config && edition ? (
         <>
@@ -111,6 +114,7 @@ export function StorageScreen() {
         </>
       ) : null}
       {admin ? <ComputerStorage /> : null}
+      {admin ? <ComputerAgents /> : null}
     </SettingsPage>
   );
 }
@@ -243,6 +247,39 @@ function ComputerStorage() {
   );
 }
 
+/** What each agent keeps on the workspace's own Cloud computer, as the web's: the largest first, the first few, then all. */
+function ComputerAgents() {
+  const { t, i18n } = useTranslation();
+  const { orgId } = useOrg();
+  const [all, setAll] = useState(false);
+  const rows = agentsOnDisk(
+    useMachines(orgId).data?.find((m) => m.kind === "managed")?.disk ?? null,
+    useDirectory().agents,
+  );
+  if (rows.length === 0) return null;
+  return (
+    <>
+      <GroupedHeader>{t("storage.computer.agents")}</GroupedHeader>
+      <GroupedList>
+        {(all ? rows : rows.slice(0, DISK_AGENTS_INLINE)).map(({ agent, gb }) => (
+          <GroupedRow
+            key={agent.id}
+            leading={<AgentFace agentId={agent.id} size={GROUPED_ROW.lead} live={false} />}
+            label={agent.name}
+            value={formatBytes(i18n.language, gb * 2 ** 30)}
+          />
+        ))}
+        {rows.length > DISK_AGENTS_INLINE ? (
+          <GroupedRow
+            label={all ? t("folded.less") : t("storage.computer.agentsAll", { count: rows.length })}
+            onPress={() => setAll(!all)}
+          />
+        ) : null}
+      </GroupedList>
+    </>
+  );
+}
+
 /** On the workspace's own bucket: which one, copying the files kept before, and the way back. */
 function InUse({ config, place }: { config: StorageConfig; place: string }) {
   const { t } = useTranslation();
@@ -254,7 +291,6 @@ function InUse({ config, place }: { config: StorageConfig; place: string }) {
       title: t("storage.backTitle", { place }),
       text: t("storage.backText", { place }),
       action: t("storage.back", { place }),
-      cancel: t("common.cancel"),
       destructive: false,
       onConfirm: () =>
         save.mutate(
@@ -281,13 +317,7 @@ function InUse({ config, place }: { config: StorageConfig; place: string }) {
       <CopyFiles config={config} place={place} />
       <Gap />
       <GroupedList>
-        <GroupedRow
-          icon="undo"
-          label={t("storage.back", { place })}
-          labelLines={2}
-          disabled={save.isPending}
-          onPress={back}
-        />
+        <GroupedRow icon="undo" label={t("storage.back", { place })} disabled={save.isPending} onPress={back} />
       </GroupedList>
     </>
   );

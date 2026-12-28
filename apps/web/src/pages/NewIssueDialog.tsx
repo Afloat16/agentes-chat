@@ -1,8 +1,9 @@
 import type { Actor, Issue, IssueColumn, IssuePriority } from "@agenteschat/client";
-import { useIssueAction, useIssueProjects, useStartAgentOnTask } from "@agenteschat/client";
+import { useIssueAction, useIssueProjects, useMaxFileBytes, useStartAgentOnTask } from "@agenteschat/client";
+import { approvalsLevelOf, asksLine } from "@agenteschat/client/lib/approvals-level";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
-import { MAX_UPLOAD_MB } from "@agenteschat/client/lib/files";
+import { formatBytes } from "@agenteschat/client/lib/files";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { NO_PROJECT, pickableProjects } from "@agenteschat/client/lib/issue-projects";
 import { type AudienceChoice, EVERYONE } from "@agenteschat/client/lib/who-sees";
@@ -10,6 +11,7 @@ import {
   Button,
   CloseButton,
   ColorDot,
+  ComposerFiles,
   cx,
   DatePicker,
   DetailsSection,
@@ -74,6 +76,7 @@ export function NewIssueDialog({
 }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
+  const maxFileBytes = useMaxFileBytes();
   const toast = useToast();
   const columnTitle = useColumnTitle();
   const todoColumns = columnsOf(columns, "todo");
@@ -232,10 +235,13 @@ export function NewIssueDialog({
     <p className="issue-agent-note ac-iconline">
       <Icon name="shield" size={14} />
       <span>
-        {t(
-          files.items.length > 0 || wide ? "issues.form.agentStartsAll" : "issues.form.agentStarts",
-          agentGrammar(agent.name),
-        )}
+        {t("common.joinSentences", {
+          a: t(
+            files.items.length > 0 || wide ? "issues.form.agentStartsAll" : "issues.form.agentStarts",
+            agentGrammar(agent.name),
+          ),
+          b: asksLine(t, t("issues.form.asks"), approvalsLevelOf(agent), agent),
+        })}
       </span>
     </p>
   );
@@ -335,7 +341,7 @@ export function NewIssueDialog({
       <span className="issue-new__drop-in">
         <Icon name="upload" />
         <b>{t("issues.form.drop")}</b>
-        <span>{t("issues.form.dropText", { max: MAX_UPLOAD_MB })}</span>
+        <span>{t("issues.form.dropText", { max: formatBytes(i18n.language, maxFileBytes) })}</span>
       </span>
     </div>
   );
@@ -504,9 +510,7 @@ export function NewIssueDialog({
                 aria-label={t("issues.form.description")}
               />
               <LimitLine id="ni-text-limit" value={text} limit={limit} />
-              {files.attachments && (
-                <div className="ac-composer__attachments issue-new__files">{files.attachments}</div>
-              )}
+              {files.attachments && <ComposerFiles>{files.attachments}</ComposerFiles>}
               {quickCriteria.length > 0 && (
                 <p className="issue-new__hint small muted" aria-live="polite">
                   <Icon name="checks" size={14} />

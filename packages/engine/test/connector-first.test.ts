@@ -140,9 +140,15 @@ test("a person's own word still gets a key; words nobody wrote don't", async () 
   expect(await ask(ctx, { ...KEY, person_said: "usa este token" })).toBe(CARD);
 });
 
-test("the agent's words aren't a person's", async () => {
+test("the agent's words aren't a person's, nor are they in the question a person answered", async () => {
   const ctx = await world();
   await connectGithub();
+  const question = "Use an access token for this?";
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+    body: `${question} no`,
+    meta: { choiceReply: { answers: [{ question, answer: "no" }] } },
+  });
+  expect(await ask(ctx, { ...KEY, person_said: "use an access token" })).toStartWith("`person_said`");
   await f.db.insert(schema.messages).values({
     orgId: f.org.id,
     channelId: f.general.id,
@@ -273,6 +279,8 @@ test("a service's sites and other names find its connector", () => {
   expect(connectorsForUrl("https://docs.google.com/spreadsheets/d/1")).toEqual(["google-sheets"]);
   expect(connectorsForUrl("https://docs.google.com/document/d/1")).toEqual(["google-docs"]);
   expect(connectorsForUrl("https://acme.atlassian.net/jira")).toEqual(["atlassian"]);
+  expect(connectorsForUrl("https://kling.ai/")).toEqual(["kling"]);
+  expect(connectorsForUrl("https://klingai.com/")).toEqual([]);
   expect(connectorsForUrl("https://acme.github.io/")).toEqual([]);
   expect(connectorsForUrl("https://github.com.example.com/")).toEqual([]);
   expect(connectorsForUrl("not a url")).toEqual([]);

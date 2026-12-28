@@ -1,3 +1,4 @@
+import { codingToolBaseName } from "@agenteschat/providers/coding";
 import type { TFunction } from "i18next";
 import type { AgentStatusLine, ConsultationWait, RunConsultation } from "../api/types";
 import type { LiveConsult, LiveConsultStatus } from "../realtime/consults";
@@ -60,6 +61,9 @@ export type ActivityKind =
   | "listingTasks"
   | "checkingTask"
   | "cancelingTask"
+  | "listingProjects"
+  | "addingProject"
+  | "sendingInstructions"
   | "keepingRunning"
   | "uploadingArtifact"
   | "gettingContext"
@@ -121,9 +125,19 @@ export type ActivityKind =
   | "sendingDm"
   | "settingStatus"
   | "settingReplyStyle"
+  | "settingVoice"
+  | "sharingScreen"
+  | "joiningMeeting"
+  | "leavingMeeting"
+  | "speakingInMeeting"
+  | "showingInMeeting"
+  | "writingInMeeting"
+  | "invitingToCall"
+  | "callingPerson"
   | "settingCommitLine"
   | "sendingFeedback"
   | "offeringFeedback"
+  | "offeringContact"
   | "deletingRoutine"
   | "runningRoutine"
   | "proposingTeam"
@@ -239,6 +253,7 @@ const BUILTIN: Record<string, ActivityKind> = {
   notebook_write: "updatingMemory",
   propose_instruction_change: "updatingMemory",
   list_events: "checkingCalendar",
+  get_event: "checkingCalendar",
   find_free_time: "checkingCalendar",
   propose_event: "schedulingEvent",
   ask_user: "askingQuestion",
@@ -263,6 +278,8 @@ const BUILTIN: Record<string, ActivityKind> = {
   schedule_reminder: "schedulingReminder",
   create_routine: "creatingRoutine",
   update_routine: "updatingRoutine",
+  // A routine's run writing the script its next firings may run as (ADR 0317): it changes how the routine runs.
+  propose_routine_script: "updatingRoutine",
   read_skill_file: "consultingSkill",
   update_skill: "consultingSkill",
   // Missions (the agent's tools and the executor's MCP tools).
@@ -303,6 +320,7 @@ const BUILTIN: Record<string, ActivityKind> = {
   offer_install_skill: "offeringSkill",
   update_skill_from_source: "updatingSkills",
   create_skill: "creatingSkill",
+  change_skill_scope: "updatingSkills",
   propose_agent: "proposingAgent",
   // Another agent of the team (the consultation card says who and what it answered).
   ask_agent: "askingAgent",
@@ -354,6 +372,7 @@ const BUILTIN: Record<string, ActivityKind> = {
   vault_save: "usingVault",
   vault_delete: "usingVault",
   vault_make_password: "makingPassword",
+  vault_make_server_key: "usingVault",
   work_in_background: "startingWork",
   steer_work: "updatingWork",
   stop_work: "updatingWork",
@@ -377,9 +396,19 @@ const BUILTIN: Record<string, ActivityKind> = {
   send_dm: "sendingDm",
   set_status: "settingStatus",
   set_reply_style: "settingReplyStyle",
+  set_call_voice: "settingVoice",
+  share_call_screen: "sharingScreen",
+  join_meeting: "joiningMeeting",
+  leave_meeting: "leavingMeeting",
+  say_in_meeting: "speakingInMeeting",
+  show_in_meeting: "showingInMeeting",
+  write_in_meeting: "writingInMeeting",
+  invite_to_call: "invitingToCall",
+  call_person: "callingPerson",
   commit_co_author: "settingCommitLine",
   send_feedback: "sendingFeedback",
   offer_feedback: "offeringFeedback",
+  offer_contact_us: "offeringContact",
   delete_routine: "deletingRoutine",
   run_routine_now: "runningRoutine",
   propose_team: "proposingTeam",
@@ -395,6 +424,18 @@ const BUILTIN: Record<string, ActivityKind> = {
   add_agent_to_channel: "addingAgent",
   set_channel_lead: "settingChannelLead",
 };
+
+/** Coding calls keep their app label when available. A saved step without one still says what it did. */
+const CODING_ACTIVITIES = new Map<string, ActivityKind>([
+  ["coding_projects", "listingProjects"],
+  ["import_coding_project", "addingProject"],
+  ["start_coding_task", "startingTask"],
+  ["coding_task_status", "checkingTask"],
+  ["read_coding_session", "checkingTask"],
+  ["send_coding_message", "sendingInstructions"],
+  ["write_to_coding_session", "sendingInstructions"],
+  ["stop_coding_task", "cancelingTask"],
+]);
 
 /** A computer brain's own tools (`agent.step`: Claude Code's, Codex's, OpenCode's, Grok Build's), lower-cased. */
 const OWN_TOOLS: Record<string, ActivityKind> = {
@@ -416,6 +457,8 @@ const OWN_TOOLS: Record<string, ActivityKind> = {
   bash: "runningCommandAny",
   shell: "runningCommandAny",
   toolsearch: "findingTools",
+  websearch: "searchingWeb",
+  webfetch: "readingWeb",
 };
 
 /** Catalog connectors (packages/engine/src/connectors/catalog.ts): tools are exposed as `<id>_<tool>`. */
@@ -490,7 +533,8 @@ export function toolActivity(
 }
 
 function activityOf(tool: string | null | undefined, connector?: string | null, detail?: string | null): Activity {
-  let name = (tool ?? "").trim().toLowerCase();
+  const raw = (tool ?? "").trim();
+  let name = raw.toLowerCase();
   if (!name) return { kind: "thinking" };
   // An executor's MCP tool (`mcp__agentes__update_plan`): ours by its own name; another server's is that app.
   const mcp = /^mcp__([^_]+(?:_[^_]+)*)__(.+)$/.exec(name);
@@ -523,6 +567,8 @@ function activityOf(tool: string | null | undefined, connector?: string | null, 
     if (isDrive(serviceKey(label))) return { kind: "readingDrive" };
     return { kind: "consulting", app: label };
   }
+  const coding = CODING_ACTIVITIES.get(codingToolBaseName(mcp ? name : raw));
+  if (coding) return { kind: coding };
   // The org's databases (`pg_<slug>_query`, ADR 0039) when the event names no connection.
   if (name.startsWith("pg_")) return { kind: "queryingDatabase" };
   const prefix = name.split(/[_.:]/)[0] ?? "";
@@ -537,6 +583,8 @@ export interface ActivityEntry {
   type: "agent" | "person";
   name: string;
   activity: Activity;
+  /** Its work hasn't taken in the newest message here (`runsOnLine`). */
+  behind?: LiveRun["behind"];
   /** The agent is asking another agent (or just heard back): its own phrase, never grouped. */
   consult?: EntryConsult;
 }
@@ -678,13 +726,17 @@ export function barEntries(
     // Only work in progress: a run waiting (an approval, an answer, its computer) or ended isn't "working".
     if (!BAR_STATUSES.has(r.status) || seen.has(r.agentId)) continue;
     seen.add(r.agentId);
+    const at = turnAtWork(runs, r.agentId) ?? r;
     out.push({
       id: r.agentId,
       type: "agent",
       name: agentName(r.agentId),
       // `running` with no call out: its words are on their way (they show whole, once posted).
       activity:
-        r.status === "running" && !r.tool ? { kind: "writing" } : toolActivity(r.tool, r.connector, r.toolDetail, r),
+        at.status === "running" && !at.tool
+          ? { kind: "writing" }
+          : toolActivity(at.tool, at.connector, at.toolDetail, at),
+      ...(at.behind ? { behind: at.behind } : {}),
     });
   }
   for (const { id, kind } of typing) {
@@ -748,14 +800,23 @@ export function barAsking(entries: ActivityEntry[]): EntryConsult | undefined {
 export const RUN_CLOCK_AFTER_MS = 60_000;
 
 /**
- * The turn the bar tells for one agent on its own, its phrase and its time alike: a turn that failed can still be
- * listed beside the one at work.
+ * The turn the bar tells for one agent, its phrase and its time alike. With several at work, the one at the newest
+ * message leads, then the one that reads it next (`runsOnLine`). A guess the server hasn't confirmed comes last.
  */
-const turnAtWork = (runs: LiveRun[], agentId: string) =>
-  runs.find((r) => r.agentId === agentId && r.status !== "failed");
+export function turnAtWork<R extends LiveRun>(runs: readonly R[], agentId: string): R | undefined {
+  const own = runs.filter((r) => r.agentId === agentId && BAR_STATUSES.has(r.status));
+  const heard = own.filter((r) => !r.provisional);
+  return heard.find((r) => !r.behind) ?? heard.find((r) => r.behind === "next") ?? heard[0] ?? own[0];
+}
 
 /** How long a run has been at it ("1 min", "2 min"), from a minute on: the bar's time and its live row's alike. */
-export function runElapsed(t: TFunction, run: Pick<LiveRun, "startedAt" | "workingSince">, now: number): string | null {
+export function runElapsed(
+  t: TFunction,
+  run: Pick<LiveRun, "startedAt" | "workingSince" | "behind">,
+  now: number,
+): string | null {
+  // Beside "reads it at the next pause", the work's time would read as how long that takes.
+  if (run.behind === "next") return null;
   // The work it is doing now (`workingSince`), not the run's first start: a run that posted or waited counts again.
   const took = now - (run.workingSince ?? run.startedAt ?? now);
   return took < RUN_CLOCK_AFTER_MS ? null : durationText(t, took);
@@ -985,6 +1046,10 @@ export function consultLines(t: TFunction, locale: string, entries: ActivityEntr
 const doingPhrase = (t: TFunction, names: string[], activity: Activity, mark: MarkName) =>
   t("chat.doing", { count: names.length, names: listNames(t, names, mark), doing: activityVerb(t, activity) });
 
+/** Where work that isn't at the newest message stands with it (`runsOnLine`), after the names of the `count` agents. */
+export const behindText = (t: TFunction, behind: NonNullable<LiveRun["behind"]>, count: number) =>
+  t(`chat.behind.${behind}`, { count });
+
 /** The agents' part: one says what it does (or whom it asks); several just work, their blocks say the rest. */
 function agentsPhrase(t: TFunction, entries: ActivityEntry[], mark: MarkName, face?: MarkFace) {
   const agents = entries.filter((e) => e.type === "agent");
@@ -992,6 +1057,10 @@ function agentsPhrase(t: TFunction, entries: ActivityEntry[], mark: MarkName, fa
   if (only?.consult) return consultPhrase(t, only, only.consult, mark, face);
   if (agents.length === 0) return "";
   const names = agents.map((e) => e.name);
+  // None of them is at the newest message here: said as one agent's step is, after the names.
+  const behind = agents[0]?.behind;
+  if (behind && agents.every((e) => e.behind === behind))
+    return `${listNames(t, names, mark)} ${behindText(t, behind, names.length)}`;
   return doingPhrase(t, names, only?.activity ?? { kind: "thinking" }, mark);
 }
 

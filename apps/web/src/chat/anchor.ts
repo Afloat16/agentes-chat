@@ -6,6 +6,60 @@
  * screen shifts. Safari has none: there the list is moved by hand, by what `anchorShift` says.
  */
 
+/** Each list's jump under way: one of its own even to the same item, so an earlier jump's end is never a later one's. */
+const centering = new WeakMap<HTMLElement, AbortController>();
+/** Frames a jump is looked after for: the rows it brings on screen have their heights by then, on a slow computer too. */
+const LOOKS = 12;
+
+/**
+ * Rows outside the viewport can still have estimated heights. Lay out the list before the jump so
+ * Chromium can anchor it, then center again as the frames after it draw the surrounding rows.
+ * A smooth scroll across skipped rows can stop at the old position, leaving the choices offscreen.
+ * Only glide to a target already overlapping the viewport. A newer jump wins on the same list.
+ */
+export function centerChatItem(list: HTMLElement, item: HTMLElement, smooth = false) {
+  void list.scrollHeight;
+  centering.delete(list);
+  if (smooth) {
+    const view = list.getBoundingClientRect();
+    const box = item.getBoundingClientRect();
+    if (box.bottom > view.top && box.top < view.bottom) {
+      item.scrollIntoView?.({ block: "center", behavior: "smooth" });
+      return;
+    }
+  }
+  landChatItem(list, item, "center");
+}
+
+/** Takes the list to `item` at once, and keeps it there while the rows around it take their heights. */
+export function landChatItem(list: HTMLElement, item: HTMLElement, block: "center" | "start") {
+  item.scrollIntoView?.({ block });
+  // Layout follows the frame callbacks. Wait for a task after the frame, as the card can grow then. The rows above can
+  // take their heights frames later still, and the browser lets go of the place when the list itself is resized in that
+  // frame (the bar that led here leaves): look a while longer, and go back only for a list that changed. A person who
+  // moves it meanwhile keeps it where they take it.
+  const over = new AbortController();
+  centering.set(list, over);
+  for (const gesture of ["wheel", "touchstart", "pointerdown", "keydown"])
+    list.addEventListener(gesture, () => over.abort(), { passive: true, signal: over.signal });
+  let size = "";
+  const look = (left: number) =>
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        if (centering.get(list) !== over) return over.abort();
+        if (!left || over.signal.aborted || !list.contains(item)) {
+          over.abort();
+          return void centering.delete(list);
+        }
+        const now = `${list.scrollHeight} ${list.clientHeight}`;
+        if (now !== size) item.scrollIntoView?.({ block });
+        size = now;
+        look(left - 1);
+      }, 0),
+    );
+  look(LOOKS);
+}
+
 /** A row whose height changed: its top now, in the list's content (0 = the content's top), and its height before and now. */
 export interface RowResize {
   top: number;
@@ -69,6 +123,22 @@ export function markDrawn(list: HTMLElement) {
   // Captured: the event doesn't bubble.
   list.addEventListener("contentvisibilityautostatechange", drawn, true);
   return () => list.removeEventListener("contentvisibilityautostatechange", drawn, true);
+}
+
+/**
+ * Whether the browser has a row on screen to keep the list's place by: one it may anchor to (`overflow-anchor`,
+ * layout.css). Rows that just came on screen aren't marked drawn yet (`markDrawn`): rows landing above them then push
+ * what is read down, the browser holding nothing. Read after the landing's layout.
+ */
+export function anchorOnScreen(list: HTMLElement) {
+  const box = list.getBoundingClientRect();
+  for (const row of list.children) {
+    const r = row.getBoundingClientRect();
+    if (r.bottom <= box.top) continue;
+    if (r.top >= box.bottom) break;
+    if (getComputedStyle(row).overflowAnchor !== "none") return true;
+  }
+  return false;
 }
 
 /** Where `row` stands in `list`'s content (0 = its top): what scrolling never changes, nor a held shift. */

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import { Avatar } from "../src/components/Avatar";
 import { Field } from "../src/components/Field";
 import { SearchSelect } from "../src/components/SearchSelect";
@@ -34,7 +34,6 @@ const meta = {
     labels: {
       search: "Search models",
       searchPlaceholder: "Search models",
-      noResults: "No model matches",
       empty: "No models yet",
       list: "Models",
     },
@@ -55,6 +54,9 @@ export const Closed: Story = {};
 export const Open: Story = { args: { defaultOpen: true } };
 export const Placeholder: Story = { args: { value: undefined } };
 export const Disabled: Story = { args: { disabled: true } };
+/** A settings row's control: the 32 trigger, as `Select size="sm"`. */
+export const Small: Story = { args: { size: "sm" } };
+export const SmallOpen: Story = { name: "Small open", args: { size: "sm", defaultOpen: true } };
 export const WithLeadingFaces: Story = {
   name: "With leading faces",
   args: { options: PEOPLE, value: "ada", defaultOpen: true },
@@ -74,6 +76,15 @@ export const WithFooter: Story = {
 export const NoOptions: Story = {
   name: "No options",
   args: { options: [], value: undefined, defaultOpen: true },
+};
+export const NothingFound: Story = {
+  name: "Nothing found",
+  args: { defaultOpen: true },
+  play: async () => {
+    const page = within(document.body);
+    await userEvent.type(await page.findByRole("combobox", { name: "Search models" }), "zzz");
+    await expect(await page.findByText("Nothing found for “zzz”.")).toBeVisible();
+  },
 };
 export const InAField: Story = {
   name: "In a field",

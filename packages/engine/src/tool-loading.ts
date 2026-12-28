@@ -5,6 +5,8 @@ import { isConfidentialRun } from "./confidential";
 import { cutText } from "./format";
 import { JevOffError } from "./jev-key";
 import type { Judge, JudgeGroup } from "./judge";
+import { askedFromOutside } from "./outsider";
+import { isPlatformCapError, PLATFORM_CAP } from "./platform-cap";
 import { inChannelRun } from "./run-scope";
 import { replyThreadOf } from "./runs";
 import { deferrableGroups, type ToolGroup, toolGroupKey } from "./tools/directory";
@@ -185,7 +187,10 @@ async function askToolGroups(
   } catch (error) {
     // A confidential thread's run is never judged (ADR 0190): its refusal is no outage.
     if (error instanceof JevOffError || isConfidentialRun(input.runId)) return none("error");
-    const reason = cutText(error instanceof Error ? error.message : String(error), 200);
+    // Past the platform AI, the workspace's own key refusing the small model is the cap too (ADR 0079).
+    const reason = isPlatformCapError(error)
+      ? PLATFORM_CAP
+      : cutText(error instanceof Error ? error.message : String(error), 200);
     // Another agent's words name the task, and every group would be most of a wake's prompt (each note pays it).
     if (input.lean) return { ...none("error"), reason };
     return { groups: [...kept, ...groups.map((g) => g.key)], scores: {}, source: "error", kept, reason };
@@ -199,12 +204,12 @@ const RECENT_MESSAGES = 6;
 
 /**
  * The latest messages where the run answers, oldest first, for the judge:
- * the thread when it has replies, else the channel's top level. Only the
- * last week (the table is partitioned by time).
+ * the thread when it has replies, else the channel's top level (never for an
+ * agent asked from outside the channel, `askedFromOutside`). Only the last week (the table is partitioned by time).
  */
 export async function recentForJudge(
   db: Database,
-  run: { orgId: string; channelId: string; threadRootId: string; triggerMessageId: string },
+  run: { orgId: string; agentId: string; channelId: string; threadRootId: string; triggerMessageId: string },
 ): Promise<string[]> {
   const m = schema.messages;
   const since = gt(m.createdAt, new Date(Date.now() - 7 * 24 * 3600_000));
@@ -216,7 +221,7 @@ export async function recentForJudge(
     .where(and(base, or(eq(m.threadId, run.threadRootId), eq(m.id, run.threadRootId))))
     .orderBy(desc(m.createdAt))
     .limit(RECENT_MESSAGES + 1);
-  if (rows.length <= 1) {
+  if (rows.length <= 1 && !(await askedFromOutside(db, run))) {
     rows = await db
       .select(pick)
       .from(m)

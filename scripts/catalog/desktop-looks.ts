@@ -26,6 +26,7 @@ export const UNSEEN: Record<string, string> = {
   "realtime/context.tsx#RealtimeProvider": "the system's notifications while the window is away",
   "components/DesktopMenus.tsx#MenuBarActions": "the Dock's badge and the menu bar's actions, outside the page",
   "pages/OnboardingPage.tsx#OnboardingPage": "the workspaces it hands the menu bar's Go menu",
+  "routes/index.tsx": "which page someone signed out goes to from the browser extension's link: both are pictured",
   "components/Connectors.tsx#ConnectorsSection": "where a connector's sign-in comes back",
   "components/ConnectFlow.tsx#ConnectStep": "where a connector's sign-in comes back",
   "components/MailConnect.tsx#OAuthStep": "where a mailbox's sign-in comes back",
@@ -38,7 +39,7 @@ export const UNSEEN: Record<string, string> = {
   "components/artifacts/ArtifactCard.tsx#AudioAttachment": "a right click on a link or a picture: the menu is pictured",
   "components/artifacts/ArtifactCard.tsx#Tile": "a right click on a link or a picture: the menu is pictured",
   "components/live/LiveHeader.tsx#LiveHeader": "a right click on a link or a picture: the menu is pictured",
-  "pages/ChannelPage.tsx#TimelineMessage": "a right click on a link or a picture: the menu is pictured",
+  "pages/ChannelPage.tsx#MessageLine": "a right click on a link or a picture: the menu is pictured",
   "css/html[data-sight=hidden] *, html[data-sight=hidden] *::before, html[data-sight=hidden] *::after":
     "loops end out of sight, in a browser tab too: a still picture is the same",
   "css/html[data-sight=away]": "the frame rate of a light over words while another window has the focus",

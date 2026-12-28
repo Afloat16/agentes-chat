@@ -3,6 +3,20 @@
     "failed": "Ça n'a pas marché. Réessayez.",
     "send": "Envoyer"
   },
+  "aiSharing": {
+    "title": "Autoriser l'envoi à l'IA ?",
+    "text": "Pour que les agents répondent, ce que vous envoyez là où ils sont, votre nom et la conversation autour sont transmis à des entreprises d'IA.",
+    "who": "Voir qui le reçoit et comment",
+    "allowSend": "Autoriser et envoyer",
+    "allow": "Autoriser",
+    "notNow": "Pas maintenant",
+    "held": "Non envoyé. L'IA n'est pas encore autorisée.",
+    "review": "Revoir",
+    "viewOnly": "Les agents lisent ce fichier. Pour le modifier ici, autorisez l'envoi à l'IA.",
+    "allowed": "Autoriser l'envoi à l'IA",
+    "allowedNote": "Sans cela, vous n'envoyez pas de messages là où il y a des agents. Ce qui a déjà été envoyé ne revient pas.",
+    "whoGets": "Qui le reçoit"
+  },
   "categories": {
     "up": "Monter",
     "down": "Descendre",
@@ -53,7 +67,6 @@
   },
   "chart": {
     "table": "Tableau",
-    "item": "Élément",
     "share": "Partager",
     "gone": "Ce graphique n'est plus ouvert."
   },
@@ -111,9 +124,14 @@
     "search": "Recherche",
     "withCount": "{{label}}, {{count}}"
   },
-  "dock": {
-    "goTo": "Aller à",
-    "goToWaiting": "{{label}}, {{waiting}}"
+  "menu": {
+    "title": "Menu",
+    "close": "Fermer le menu",
+    "forToday_one": "{{count}} pour aujourd’hui",
+    "forToday_many": "{{count}} pour aujourd’hui",
+    "forToday_other": "{{count}} pour aujourd’hui",
+    "allWorkspaces": "Tout voir",
+    "unreadElsewhere": "Non lus dans d'autres espaces de travail"
   },
   "home": {
     "greeting": {
@@ -186,15 +204,6 @@
     "onlyOwnerRole": "Seules les personnes ayant le rôle {{role}} ou un admin peuvent décider.",
     "onlyAdmins": "Seul un admin peut décider.",
     "notFound": "Cette demande n'existe plus ou vous n'y avez pas accès.",
-    "trait": {
-      "production": "Pour tout le monde, en production",
-      "irreversible": "Irréversible",
-      "reversible": "Réversible",
-      "external": "Sort de l'entreprise",
-      "externalPersonal": "Sort de votre espace de travail",
-      "unsent": "Rien n'est envoyé",
-      "deletable": "Peut être supprimé"
-    },
     "status": {
       "approved": "Déjà approuvé.",
       "refused": "Déjà refusé.",
@@ -212,15 +221,18 @@
       "kept": "Affichage de ce qui était déjà dans l'app."
     },
     "favorites": "Favoris",
+    "firstWidget": "Ajoutez votre premier widget",
     "recent": "Récents",
     "view": {
       "title": "Afficher les conversations",
       "sections": "Sections",
+      "sectors": "Services",
       "dms": "Messages directs",
       "channels": "Canaux"
     },
     "seeAll": "Voir toutes les discussions",
     "splitEmpty": "Vos discussions s'ouvrent ici.",
+    "draft": "Brouillon :",
     "wait": {
       "verb": {
         "approval": "a besoin de votre accord",
@@ -233,7 +245,6 @@
         "question": "Question",
         "mission": "Mission"
       },
-      "review": "Examiner",
       "more_one": "et {{count}} autre vous attend",
       "more_many": "et {{count}} autres vous attendent",
       "more_other": "et {{count}} autres vous attendent",
@@ -266,7 +277,20 @@
     "waitIn": "dans {{where}}",
     "swipe": {
       "mute": "Sourdine",
-      "unmute": "Réactiver"
+      "unmute": "Réactiver",
+      "favorite": "Favori",
+      "read": "Lu",
+      "unread": "Non lu",
+      "restore": "Restaurer"
+    },
+    "mutedMark": "en sourdine",
+    "filter": {
+      "label": "Discussions à afficher",
+      "all": "Toutes",
+      "unread": "Non lues",
+      "waiting": "En attente",
+      "noUnread": "Vous avez tout lu",
+      "noWaiting": "Rien ne vous attend"
     },
     "first": {
       "title": "Commencez par votre premier agent",
@@ -304,6 +328,8 @@
     "create": "Créer",
     "routineHint": "Un agent s'en charge seul, à l'heure prévue",
     "wikiPage": "Page du wiki",
+    "event": "Événement",
+    "talk": "Discuter avec quelqu'un",
     "inviteHint": "Par e-mail ou lien",
     "agent": {
       "question": "Que va-t-il faire ?"
@@ -327,6 +353,7 @@
     "waiting": "Réception…",
     "nothing": "Rien à partager",
     "nothingHint": "Ouvrez ce que vous voulez envoyer et touchez Partager.",
+    "noneTakes": "Aucun agent ici ne reçoit vos messages",
     "noAgents": "Aucun agent pour l'instant",
     "noAgentsHint": "Créez-en un et il apparaît ici, prêt à recevoir.",
     "createAgent": "Créer un agent"
@@ -386,16 +413,12 @@
     "headerAgent": "{{who}}. Ouvrir le profil",
     "headerChannel": "{{who}}. Options",
     "headerMembers": "{{who}}. Voir qui est là",
-    "inPortrait": "Sur l’image du groupe",
-    "otherParticipants": "Autres participants ({{count}})",
-    "seeParticipants": "Voir tous les participants ({{count}})",
     "switchHint": "Maintenez pour changer de conversation",
     "switchTitle": "Changer de conversation",
     "switchSearch": "Rechercher des conversations",
     "switchAgents": "Agents",
     "switchChannels": "Canaux",
     "switchPeople": "Personnes",
-    "switchNone": "Aucune conversation à ce nom.",
     "switchWorking": "au travail",
     "join": "Rejoindre le canal",
     "sending": "Envoi…",
@@ -415,8 +438,6 @@
     "stopped": {
       "by": "{{name}} l'a arrêté ici",
       "plain": "Arrêté ici",
-      "limit": "Limite d'étapes atteinte",
-      "stuck": "Arrêté car bloqué",
       "continue": "Continuer",
       "failed": "Impossible de continuer. Réessayez."
     },
@@ -465,6 +486,19 @@
     "uploadFailed": "Impossible d'envoyer le fichier.",
     "doubleTapHint": "Toucher deux fois = 👍",
     "react": "Réagir",
+    "hold": {
+      "more": "Plus",
+      "moreReactions": "Plus de réactions",
+      "seePhotos_one": "Voir la photo",
+      "seePhotos_many": "Voir les {{count}} photos",
+      "seePhotos_other": "Voir les {{count}} photos",
+      "seeVideos_one": "Voir la vidéo",
+      "seeVideos_many": "Voir les {{count}} vidéos",
+      "seeVideos_other": "Voir les {{count}} vidéos",
+      "seeAll_one": "Voir",
+      "seeAll_many": "Tout voir ({{count}})",
+      "seeAll_other": "Tout voir ({{count}})"
+    },
     "attach": {
       "remove": "Retirer {{name}}",
       "waiting": "{{name}}, en attente d'envoi",
@@ -815,15 +849,23 @@
     "subtitle_many": "{{count}} dans l'équipe · {{working}} au travail",
     "subtitle_other": "{{count}} dans l'équipe · {{working}} au travail",
     "free": "Libre",
-    "workingLabel": "{{name}}, au travail",
     "new": "Nouvel agent",
     "create": "Créer l'agent",
     "created": "{{name}} a rejoint l'équipe",
-    "noGroupSection": "Sans service",
     "workingSection": "Au travail",
-    "teamSection": "Équipe",
-    "teamSectionPersonal": "Vos agents",
-    "managerQuiet": "Rien en cours",
+    "filter": {
+      "label": "Agents à afficher",
+      "all": "Tous",
+      "free": "Libres",
+      "archived": "Archivés",
+      "noneFree": "Aucun agent n'est libre en ce moment"
+    },
+    "order": {
+      "title": "Afficher les agents",
+      "sector": "Par service",
+      "recent": "Par dernière conversation",
+      "name": "Par nom"
+    },
     "state": {
       "noAi": "Aucune IA connectée",
       "connect": "Connecter",
@@ -838,13 +880,13 @@
     "sectorBackup": "{{name}} supplée"
   },
   "agentEdit": {
+    "reports": "Qui rend compte à {{name}} : {{names}}.",
     "missing": "Cet agent n'existe plus.",
     "saved": "Modifications enregistrées",
     "adminsOnly": "Seules les personnes qui peuvent modifier cet agent changent son rôle et ses instructions. Son nom, seuls les admins.",
     "discardTitle": "Abandonner vos modifications ?",
     "discardText": "Vos modifications ne sont pas encore enregistrées.",
-    "discard": "Abandonner",
-    "keepEditing": "Continuer à modifier"
+    "discard": "Abandonner"
   },
   "newAgent": {
     "planHint": "Ou connectez votre abonnement IA : {{name}} s'en servira pour réfléchir, sans utiliser la clé.",
@@ -879,9 +921,18 @@
     "owner": "responsable : {{name}}",
     "cantTalk": "Cet agent ne travaille pas avec vous.",
     "now": "Maintenant",
+    "computerLive": "en direct",
+    "asleep": "En veille",
+    "lastTime": "Dernière activité {{when}}",
     "does": "Ce qu'il fait",
     "canUse": "Peut utiliser",
+    "toolsOn": "{{on}} sur {{total}}",
     "month": "Ce mois-ci",
+    "monthDone_one": "travail terminé",
+    "monthDone_many": "travaux terminés",
+    "monthDone_other": "travaux terminés",
+    "monthPerDay": "{{n}} par jour en moyenne",
+    "lookSaved": "{{name}} a un nouveau look.",
     "ofMonthBudget": "du budget de ce mois",
     "exhaustedF": "{{name}} a utilisé tout le budget de ce mois.",
     "exhaustedM": "{{name}} a utilisé tout le budget de ce mois.",
@@ -937,6 +988,8 @@
       "agent_question_one": "{{names}} demande",
       "agent_question_many": "{{names}} demandent",
       "agent_question_other": "{{names}} demandent",
+      "call_incoming": "{{names}} vous appelle",
+      "call_missed": "{{names}} a essayé de vous appeler",
       "issue_assigned_one": "Une tâche pour vous",
       "issue_assigned_many": "Des tâches pour vous",
       "issue_assigned_other": "Des tâches pour vous",
@@ -972,6 +1025,9 @@
       "routine_paused_one": "Routine en pause",
       "routine_paused_many": "Routines en pause",
       "routine_paused_other": "Routines en pause",
+      "routine_script_one": "Routine devenue une habitude",
+      "routine_script_many": "Routines devenues des habitudes",
+      "routine_script_other": "Routines devenues des habitudes",
       "routine_stalled_one": "Routine en attente de l'ordinateur",
       "routine_stalled_many": "Routines en attente de l'ordinateur",
       "routine_stalled_other": "Routines en attente de l'ordinateur",
@@ -1059,9 +1115,13 @@
       "plan_serves_one": "Votre {{plan}} sert désormais tout le workspace",
       "plan_serves_many": "Votre {{plan}} sert désormais tout le workspace",
       "plan_serves_other": "Votre {{plan}} sert désormais tout le workspace",
+      "plan_near_limit": "{{plan}} a utilisé {{percent}} % de sa limite",
       "plan_model_dropped_one": "{{model}} a quitté {{plan}}. {{names}} utilise {{runs}} pour l’instant",
       "plan_model_dropped_many": "{{model}} a quitté {{plan}}. {{names}} utilise {{runs}} pour l’instant",
       "plan_model_dropped_other": "{{model}} a quitté {{plan}}. {{names}} utilise {{runs}} pour l’instant",
+      "audience_narrowed_one": "Vous êtes désormais seul à pouvoir parler à {{names}} : le forfait d'une autre personne a été retiré",
+      "audience_narrowed_many": "Vous êtes désormais seul à pouvoir parler à {{names}} : le forfait d'une autre personne a été retiré",
+      "audience_narrowed_other": "Vous êtes désormais seul à pouvoir parler à {{names}} : le forfait d'une autre personne a été retiré",
       "computer_disk_full_one": "Le disque d'un ordinateur est presque plein",
       "computer_disk_full_many": "Le disque d'un ordinateur est presque plein",
       "computer_disk_full_other": "Le disque d'un ordinateur est presque plein",
@@ -1076,7 +1136,8 @@
       "computer_back_other": "Un ordinateur est de retour",
       "app_created_one": "Une app d'IA a créé des choses pour vous",
       "app_created_many": "Une app d'IA a créé des choses pour vous",
-      "app_created_other": "Une app d'IA a créé des choses pour vous"
+      "app_created_other": "Une app d'IA a créé des choses pour vous",
+      "unknown": "Mettez à jour l'app pour voir cette notification"
     },
     "markRead": "Marquer comme lu",
     "markUnread": "Marquer comme non lu",
@@ -1101,7 +1162,6 @@
     "filter": {
       "all": "Tout"
     },
-    "nothing": "Rien pour « {{q}} ».",
     "filters": "Filtres",
     "filterWord": {
       "from": "De",
@@ -1133,11 +1193,10 @@
     "added": "{{name}} a rejoint le canal"
   },
   "settingsSearch": {
-    "open": "Rechercher dans les réglages",
-    "title": "Rechercher",
     "placeholder": "Rechercher dans les réglages",
     "workspace": "Réglages du workspace",
     "words": {
+      "email": "adresse, domaine, boîte de réception, courriel, mail",
       "status": "absent, occupé, présence, en ligne",
       "account": "nom, photo, e-mail, fuseau horaire, mot de passe, identifiant",
       "deleteAccount": "supprimer, effacer, fermer le compte",
@@ -1156,9 +1215,9 @@
       "language": "langue, français, anglais",
       "about": "version, licences",
       "aiAccounts": "clé, API, fournisseur, forfait, modèle",
-      "general": "nom, logo, fuseau horaire, contexte",
+      "general": "nom, logo, couleur, fuseau horaire, contexte",
       "media": "GIF, stickers",
-      "members": "personnes, équipe",
+      "members": "membres, personnes, équipe",
       "invites": "inviter, invitation, lien",
       "roles": "autorisations, rôles",
       "usage": "coûts, dépenses, forfait, tokens, budget, graphiques d’utilisation de l’IA, consommation, modèles",
@@ -1169,8 +1228,11 @@
       "apps": "apps d'IA, MCP",
       "computers": "appareils, machines, ordinateur, téléphone",
       "storage": "fichiers, S3, stockage",
+      "captcha": "captcha, vérification, navigateur, HTTPS, quota",
       "import": "exporter, importer, migrer",
-      "audit": "journal, historique"
+      "audit": "journal, historique",
+      "contact": "aide, support, contact, question, chat",
+      "feedback": "bug, problème, idée, suggestion, signaler"
     }
   },
   "homeLayout": {
@@ -1178,6 +1240,7 @@
     "top": "En haut",
     "field": "Champ de {{name}}",
     "fieldHint": "Pour parler à {{name}} sous le titre",
+    "favoritesHint": "Sur une bande de visages, et non en haut de la liste",
     "parts": "Ce qui s’affiche",
     "reset": "Rétablir par défaut",
     "move": "Déplacer {{name}}",
@@ -1223,8 +1286,6 @@
     "issuesWithMe_many": "{{count}} avec vous",
     "issuesWithMe_other": "{{count}} avec vous",
     "connectors": "Applications",
-    "preferences": "Préférences",
-    "yourAgents": "Vos agents",
     "newAgent": "Nouveau",
     "thinksWith": "Ils réfléchissent avec",
     "on": "Activé",
@@ -1240,13 +1301,15 @@
     "edit": "Modifier",
     "status": "Statut",
     "workspace": "Espace de travail",
+    "help": "Aide",
+    "helpCenter": "Centre d'aide",
+    "whatsNew": "Nouveautés",
     "workspaceMore_one": "{{count}} de plus",
     "workspaceMore_other": "{{count}} de plus",
     "workspaceMoreElsewhere_one": "{{count}} de plus, sur un autre serveur",
     "workspaceMoreElsewhere_other": "{{count}} de plus, sur un autre serveur",
     "workspaceMoreServers_one": "{{count}} de plus, sur d'autres serveurs",
     "workspaceMoreServers_other": "{{count}} de plus, sur d'autres serveurs",
-    "allAgents": "Tout voir",
     "work": "Travail",
     "dashboards": "Tableaux de bord",
     "agentStyle": "Comment parlent les agents",
@@ -1254,8 +1317,7 @@
     "workspacesFoot": "Vous restez connecté à chacun et recevez les notifications de tous.",
     "workspacesUnreachable": "Pas de réponse pour l’instant",
     "addWorkspace": "Ajouter un workspace",
-    "addWorkspaceCreate": "Créer un nouveau workspace",
-    "addWorkspaceCreateSub": "Sur agentes.chat",
+    "addWorkspaceCreate": "Nouvel espace de travail sur agentes.chat",
     "workspacesHoldHint": "Maintenez pour changer d'espace de travail",
     "addWorkspaceTeamShort": "Se connecter à un serveur",
     "addWorkspaceTeamSubShort": "Adresse ou QR code de l'ordinateur",
@@ -1274,7 +1336,6 @@
     },
     "account": {
       "title": "Compte",
-      "save": "OK",
       "changePhoto": "Changer la photo",
       "fromLibrary": "Choisir dans la photothèque",
       "fromCamera": "Prendre une photo",
@@ -1303,8 +1364,7 @@
       "search": "Chercher une ville ou un fuseau",
       "useOrg": "Utiliser le fuseau horaire de l'espace de travail",
       "suggested": "Suggérés",
-      "all": "Tous",
-      "none": "Aucun fuseau horaire à ce nom"
+      "all": "Tous"
     }
   },
   "delete": {
@@ -1337,6 +1397,7 @@
     "sendCopy": "Envoyer une copie",
     "savePhotos": "Enregistrer dans Photos",
     "drive": "Voir dans Drive",
+    "showInChat": "Afficher dans la conversation",
     "saved": "Enregistré dans Photos",
     "photosDenied": "Pas d'accès à Photos",
     "photosDeniedSub": "Autorisez-le dans les Réglages pour enregistrer des images.",
@@ -1350,6 +1411,23 @@
     "next": "Image suivante",
     "noPreviewTitle": "Aucun aperçu",
     "noPreview": "Ce fichier ne s'ouvre pas dans l'app. Envoyez-le vers une autre app pour l'ouvrir.",
+    "album": {
+      "photos_one": "{{count}} photo",
+      "photos_many": "{{count}} photos",
+      "photos_other": "{{count}} photos",
+      "videos_one": "{{count}} vidéo",
+      "videos_many": "{{count}} vidéos",
+      "videos_other": "{{count}} vidéos",
+      "both": "{{photos}}, {{videos}}",
+      "videoOf": "Vidéo {{index}} sur {{count}}",
+      "saveAll_one": "Enregistrer dans Photos",
+      "saveAll_many": "Enregistrer les {{count}} dans Photos",
+      "saveAll_other": "Enregistrer les {{count}} dans Photos",
+      "saving": "Enregistrement dans Photos…",
+      "savedAll_one": "Enregistré dans Photos",
+      "savedAll_many": "{{count}} enregistrés dans Photos",
+      "savedAll_other": "{{count}} enregistrés dans Photos"
+    },
     "video": {
       "play": "Lire",
       "pause": "Pause",
@@ -1379,14 +1457,15 @@
     "viewList": "Liste",
     "viewBoard": "Tableau",
     "search": "Rechercher des tâches",
-    "noMatch": "Aucune tâche à ce nom.",
+    "ask": "Demander quelque chose à l'équipe",
     "list": {
-      "mine": "Pour vous",
       "in_progress": "En cours",
       "in_review": "En revue",
       "todo": "À faire",
-      "doneToday": "Terminées aujourd'hui"
+      "doneToday": "Terminées aujourd'hui",
+      "doneBefore": "Terminées avant"
     },
+    "unreadElsewhere": "Non lues, absentes de la liste ci-dessous",
     "filters": "Filtrer les tâches",
     "section": {
       "todo": "À faire",
@@ -1408,10 +1487,6 @@
       "canceled": "Annulé"
     },
     "until": "échéance {{date}}",
-    "createdBy": "créée par {{name}}",
-    "fromMessage": "depuis un message",
-    "fromAgent": "depuis une demande à un agent",
-    "fromWebhook": "depuis {{provider}}",
     "workingFor_one": "au travail depuis {{count}} min",
     "workingFor_many": "au travail depuis {{count}} min",
     "workingFor_other": "au travail depuis {{count}} min",
@@ -1424,17 +1499,14 @@
     "removeFileText": "Le fichier reste dans le Drive.",
     "subIssues": "Sous-tâches",
     "talk": "Discuter",
+    "addDescription": "Écrire une description",
     "finish": "Marquer comme terminée",
     "reopen": "Rouvrir",
     "finished": "#{{number}} terminée",
     "reopened": "#{{number}} rouverte",
     "changed": "Tâche mise à jour",
-    "moved": "#{{number}} déplacée vers {{column}}",
     "more": "Plus d'options",
     "actions": {
-      "status": "Colonne",
-      "priority": "Priorité",
-      "assignee": "Qui s'en charge",
       "cancel": "Annuler la tâche",
       "canceled": "#{{number}} annulée",
       "cancelTitle": "Annuler la tâche #{{number}} ?",
@@ -1457,8 +1529,13 @@
         "friday": "Vendredi",
         "nextWeek": "Dans une semaine"
       },
-      "created": "Tâche #{{number}} créée",
-      "createFailed": "Impossible de créer la tâche."
+      "created": "Tâche #{{number}} créée"
+    },
+    "show": {
+      "team": "Équipe",
+      "all": "Toutes",
+      "mine": "Pour moi",
+      "done": "Terminées"
     }
   },
   "drive": {
@@ -1489,8 +1566,15 @@
       "file": "Fichier"
     },
     "by": "{{name}} · {{when}}",
-    "noResults": "Rien avec ces filtres.",
-    "more": "Afficher plus"
+    "editing_one": "{{names}} y travaille",
+    "editing_many": "{{names}} y travaillent",
+    "editing_other": "{{names}} y travaillent",
+    "noResults": "Rien de ce type pour l'instant",
+    "more": "Afficher plus",
+    "latest": "Derniers fichiers",
+    "allFolders_one": "Voir {{count}} dossier",
+    "allFolders_many": "Voir les {{count}} dossiers",
+    "allFolders_other": "Voir les {{count}} dossiers"
   },
   "constellation": {
     "openHint": "Ouvre ce que vous avez touché dans le ciel"
@@ -1501,7 +1585,6 @@
     "all": "Tout",
     "recent": "Tout juste appris",
     "mostUsed": "Les plus utilisés",
-    "noMatch": "Aucun souvenir avec ça.",
     "gone": "Ce souvenir n'existe plus.",
     "of": "Mémoire de {{name}}",
     "uses_one": "Utilisé {{count}} fois",
@@ -1530,6 +1613,7 @@
     "undoneByYou": "Annulé par vous"
   },
   "wiki": {
+    "noPages": "Aucune page pour l'instant.",
     "graph": "Connexions",
     "links_one": "{{count}} lien",
     "links_other": "{{count}} liens",
@@ -1554,7 +1638,6 @@
     "discardTitle": "Partir sans enregistrer ?",
     "discardText": "Ce que vous avez écrit ici sera perdu.",
     "discard": "Abandonner",
-    "keepWriting": "Continuer à écrire",
     "conflictText": "La version enregistrée est maintenant la v{{version}}. Voyez la différence et choisissez celle qui reste.",
     "conflictDiff": "Différence : enregistrée → la vôtre",
     "createAndWrite": "Créer et écrire",
@@ -1563,40 +1646,61 @@
   },
   "routines": {
     "create": "Créer",
+    "ask": "Demander une routine à {{name}}",
+    "later": "Plus tard",
+    "active_one": "{{count}} routine active",
+    "active_many": "{{count}} de routines actives",
+    "active_other": "{{count}} routines actives",
     "when": {
       "custom": "À votre façon",
       "write": "L'écrire à votre façon",
       "day": "Jour",
       "monthDay": "Le {{day}}",
       "lastDay": "Dernier jour"
-    }
+    },
+    "sentence": {
+      "posts": "{{when}}, {{agent}} publie {{where}}, {{report}}",
+      "whenNew": "seulement quand il y a du nouveau",
+      "always": "à chaque fois",
+      "someAgent": "un agent",
+      "reminds": "{{when}}, {{agent}} envoie un rappel {{where}}",
+      "updates": "{{when}}, {{agent}} met à jour le widget {{where}}",
+      "byDm": "par message direct",
+      "inDrive": "dans un document du Drive"
+    },
+    "lastTimes": "Dernières exécutions",
+    "askAbout": "À propos de la routine « {{name}} » : {{text}}"
   },
   "calendar": {
-    "proposalBy": "Proposition de {{name}}",
-    "confirm": "Confirmer",
-    "due": "échéance",
-    "allDay": "toute la journée",
-    "until": "jusqu’à {{time}}",
-    "nothingThatDay": "Rien de prévu.",
-    "after": "Ensuite",
-    "showWeek": "Afficher seulement la semaine",
-    "showMonth": "Afficher le mois",
-    "day": "Jour",
-    "time": "Horaire",
+    "tomorrow": "Demain",
+    "line": "{{what}}, {{more}}",
+    "event": "Événement",
+    "call": "Appel",
+    "callIn": "Appel dans {{place}}",
+    "callWith": "Appel avec {{name}}",
+    "taskDue": "Échéance de la tâche",
+    "areIn_one": "{{names}} est dans l'appel",
+    "areIn_many": "{{names}} sont dans l'appel",
+    "areIn_other": "{{names}} sont dans l'appel",
+    "lodiJoins": "{{name}} participe",
+    "callInChannel": "Appel dans un canal",
+    "nothingThatDay": "Rien de prévu",
+    "nextUp": "Ensuite : {{what}}, {{when}}",
+    "suggests": "{{name}} propose cet horaire",
+    "suggestsWith": "{{name}} propose cet horaire, avec {{names}}",
+    "ask": "Demander à {{name}} de planifier",
     "repeats": "Se répète",
     "going": "Vous venez ?",
-    "participantsCount": "Participants · {{count}}",
+    "youGo": "Vous venez",
+    "youDont": "Vous ne venez pas",
     "timeRange": "De {{from}} à {{to}}",
     "dayRange": "Du {{from}} au {{to}}",
     "noAnswer": "Pas encore répondu",
-    "agentPrepares": "Prépare un résumé avant le début",
     "task": "Tâche",
     "conversation": "Conversation",
-    "deleteEvent": "Supprimer l’événement",
     "deleteAsk": "Supprimer cet événement ?",
     "starts": "Début",
     "ends": "Fin",
-    "noRepeat": "Ne se répète pas",
     "addPeople": "Ajouter une personne ou un agent"
   },
   "coding": {
@@ -1650,8 +1754,7 @@
     "stopAll_many": "Arrêter les {{count}} tâches",
     "stopAll_other": "Arrêter les {{count}} tâches",
     "request": "Demande",
-    "stopTitle": "Arrêter « {{title}} » ?",
-    "stopBody": "{{name}} s'arrête maintenant et dit dans la conversation ce qui a déjà été fait."
+    "stopTitle": "Arrêter « {{title}} » ?"
   },
   "homeNow": {
     "working_one": "{{count}} au travail",
@@ -1661,6 +1764,16 @@
       "approval": "vous attend",
       "question": "attend votre réponse",
       "mission": "attend votre avis"
+    },
+    "waitLead": {
+      "approval": "Attend votre accord :",
+      "question": "Demande :",
+      "mission": "Attend votre relecture :"
+    },
+    "waitLeadBy": {
+      "approval": "{{name}} attend votre accord :",
+      "question": "{{name}} demande :",
+      "mission": "{{name}} attend votre relecture :"
     },
     "doingLabel": "en cours : {{what}}",
     "first": {
@@ -1683,7 +1796,7 @@
     "open": "Ouvrir",
     "clear": {
       "title": "Rien ne vous attend",
-      "text": "Quand un agent a besoin de vous, ça apparaît d'abord ici."
+      "text": "L'équipe continue toute seule"
     },
     "next": {
       "title": "Ensuite : {{name}}",
@@ -1692,14 +1805,14 @@
       "today": "aujourd'hui à {{time}}",
       "tomorrow": "demain à {{time}}",
       "later": "{{day}} à {{time}}"
-    }
+    },
+    "prefs": "Ce qui me notifie"
   },
   "intentAgents": {
     "waitingSection": "Vous attend",
     "waitingMore_one": "{{title}} · et {{count}} autre vous attend",
     "waitingMore_many": "{{title}} · et {{count}} autres vous attendent",
     "waitingMore_other": "{{title}} · et {{count}} autres vous attendent",
-    "waitingLabel": "{{name}}, vous attend",
     "owner": "Responsable : {{name}}",
     "ownerYou": "Responsable : vous",
     "did": {
@@ -1808,7 +1921,6 @@
     "switch": "Changer d'ordinateur",
     "dismiss": "Fermer l'avis",
     "rowWaiting": "En attente de {{computer}}",
-    "rowWaitingLabel": "{{name}}, en attente de {{computer}}",
     "waiting": {
       "routines_one": "{{count}} routine en attente",
       "routines_many": "{{count}} routines en attente",
@@ -1829,7 +1941,6 @@
       "submit_one": "Déplacer {{count}} agent",
       "submit_many": "Déplacer {{count}} agents",
       "submit_other": "Déplacer {{count}} agents",
-      "later": "Plus tard",
       "on": "Allumé",
       "cloudTag": "Toujours allumé",
       "managedDesc": "Rien que pour cet espace de travail · un utilisateur par agent",
@@ -2203,7 +2314,6 @@
       "internet_shared": "Les agents ouvrent désormais les sites web via la connexion internet de {{device}}",
       "allowOnce": "Autoriser une fois",
       "always": "Toujours autoriser {{name}}",
-      "no": "Non",
       "stop": "Arrêter",
       "stopTitle": "Arrêter d’utiliser {{device}} ?"
     },
@@ -2225,8 +2335,6 @@
     "search": "Rechercher ou coller une adresse",
     "connected": "Connectés",
     "seeAll": "Tout voir",
-    "noResults": "Aucune app à ce nom. Essayez son adresse.",
-    "soon": "Bientôt",
     "adminsOnly": "Seul un admin de {{org}} connecte des apps. Demandez à l'un d'eux.",
     "adminsOnlyPersonal": "Seule la personne qui gère cet espace de travail connecte des applications. Demandez-lui.",
     "asks": "{{text}} · demande votre approbation",
@@ -2256,7 +2364,6 @@
       "custom": "À votre façon"
     },
     "safe": "Supprimer et publier demandent toujours votre accord d'abord.",
-    "done": "Terminé",
     "disconnect": "Déconnecter",
     "disconnected": "{{name}} déconnecté.",
     "usedBy_one": "{{names}} l'utilise",
@@ -2269,7 +2376,6 @@
       "canTitle": "Ce que les agents en font",
       "address": "Adresse"
     },
-    "fromAgent": "Connecter une app",
     "githubApp": {
       "createInBrowser": "Créer dans le navigateur"
     },
@@ -2315,6 +2421,7 @@
     "blocked": "La vérification ne s'est pas chargée. Essayez un autre réseau."
   },
   "invitePeople": {
+    "noChannels": "Aucun canal pour l'instant.",
     "optional": "Facultatif",
     "ok": "OK",
     "noteHelp": "Il apparaît dans l'e-mail avec votre nom. Jusqu'à {{max}} caractères.",
@@ -2378,7 +2485,6 @@
     "dontRunTitle": "Ne pas exécuter cette demande ?",
     "dontRunText": "Elle est annulée et ne s’exécutera pas quand la limite reviendra.",
     "change": "Changer",
-    "how": "Comment se connecter",
     "whose": "Clé de qui",
     "meanwhile": "En attendant, les agents peuvent réfléchir avec une clé API.",
     "failed": "Impossible d'enregistrer cette clé. Vérifiez qu'elle est correcte et réessayez.",
@@ -2394,13 +2500,7 @@
     "audience": "À qui il répond",
     "audience_female": "À qui elle répond",
     "another": "Une autre IA",
-    "question": "Comment réfléchira {{name}} ?",
-    "questionAny": "Comment réfléchiront les agents ?",
-    "planRow": "Mon abonnement IA",
-    "planRowSub": "Se connecte sur l'ordinateur de l'agent, sans clé",
-    "keyRow": "Une clé",
-    "keyRowSub": "Vous payez à l'usage, directement au fournisseur",
-    "stepOf": "{{step}} sur {{total}}",
+    "whoUses": "Qui utilise cette IA ?",
     "useOn": "Utiliser pour {{name}}",
     "useOn_female": "Utiliser pour {{name}}"
   },
@@ -2414,13 +2514,12 @@
     "home": "Aller aux discussions"
   },
   "settings": {
-    "edit": "Modifier l'espace de travail",
+    "onWebsite": "Ouvre le site",
     "group": {
-      "org": "Espace de travail",
-      "people": "Personnes"
+      "agents": "IA et agents",
+      "connections": "Connexions"
     },
     "section": {
-      "members": "Membres",
       "roles": "Rôles",
       "access": "Accès des agents",
       "connectors": "Applications"
@@ -2446,7 +2545,7 @@
       "toolsHowOwner": "Touchez un outil pour l'activer ou le désactiver.",
       "agents": "Agents",
       "seeScreen": "Voir l'écran",
-      "specs": "{{cpus}} CPU · {{memoryGb}} Go · {{diskGb}} Go de disque",
+      "specs": "{{cpus}} CPU · {{memoryGb}} Go · {{storage}} de stockage",
       "folders": "Dossiers",
       "toolsOn_one": "{{count}} activé",
       "toolsOn_many": "{{count}} activés",
@@ -2473,7 +2572,7 @@
       "browserOnly": "Seulement {{sites}}",
       "browserHelping": "Une personne a la main",
       "version": "Version",
-      "disk": "Disque"
+      "disk": "Stockage"
     },
     "import": {
       "preparing": "Préparation du fichier…",
@@ -2491,9 +2590,7 @@
     "down": "Descendre {{name}}",
     "orderChanged": "La liste des rôles a changé pendant que vous la déplaciez. Rechargez et réessayez.",
     "none": "Pas encore de rôle. Créez-en un pour donner plus à certaines personnes.",
-    "noMatch": "Aucun rôle ne correspond à “{{q}}”.",
     "tooMany": "Cet espace de travail a déjà 100 rôles. Supprimez-en un pour en créer un autre.",
-    "loadFailed": "Impossible de charger les rôles. {{cause}}",
     "nobody": "Personne",
     "reach": {
       "permissions_one": "{{count}} permission",
@@ -2540,7 +2637,6 @@
     "everyoneCan": "Tout le monde peut",
     "only": "Seulement {{names}}",
     "notHeld": "Vous n'avez pas cette permission.",
-    "noPermissionMatch": "Aucune permission ne correspond à “{{q}}”.",
     "advanced": "Avancé",
     "peopleOnly": "Les rôles sont pour les personnes. Chaque agent a ses propres permissions, sur sa page.",
     "nowAbove": "Ce rôle est maintenant au-dessus du vôtre. Seul quelqu'un de plus haut le modifie.",
@@ -2586,7 +2682,7 @@
       "everyone": "Tout le monde le voit",
       "private": "Privé",
       "general": "Tout le monde reste dans #general.",
-      "locked": "Seul qui a créé #{{channel}} ou organise les canaux change qui le voit.",
+      "locked": "Seules les personnes qui ont créé #{{channel}} ou organisent les canaux changent qui le voit.",
       "leaveTitle": "Retirer #{{channel}} de {{name}} ?",
       "leave_one": "{{names}} quitte le canal.",
       "leave_many": "{{names}} quittent le canal.",
@@ -2599,10 +2695,9 @@
       "openAllText": "Tout l'historique s'ouvre à l'espace de travail.",
       "admin": "Avec Administrateur, qui a {{name}} voit tous les canaux.",
       "onlyGeneral": "Il n'y a que #general pour l'instant.",
-      "noMatch": "Aucun canal ne correspond à “{{q}}”.",
       "ungrouped": "Canaux",
       "whoSees": "Qui voit",
-      "invited": "Seulement qui est ajouté",
+      "invited": "Seulement les personnes ajoutées",
       "unsee": "Qui y est reste. Ne le voient plus : {{names}}."
     },
     "agents": {
@@ -2631,15 +2726,17 @@
       "title_other": "Des agents perdent {{count}} boîtes mail",
       "loses": "{{agent}} perd {{address}}, la boîte mail de {{owner}}.",
       "losesAddress": "{{agent}} perd la boîte mail {{address}}.",
-      "only": "Seul qui a donné une boîte mail peut la redonner.",
+      "only": "Seule la personne qui a donné une boîte mail peut la redonner.",
       "addAnyway": "Ajouter quand même",
       "giveAnyway": "Donner quand même"
     }
   },
   "vault": {
+    "env": {
+      "tapToSee": "Touchez une clé pour voir sa valeur."
+    },
     "newItem": "Nouvel élément",
     "search": "Chercher dans le Vault",
-    "noResults": "Rien ne correspond à “{{q}}”.",
     "missing": "Introuvable",
     "usedAt": "utilisé {{when}}",
     "neverUsed": "pas encore utilisé",
@@ -2792,12 +2889,8 @@
       "onlyYou": "Vous seul",
       "everyone": "Tout l'espace de travail",
       "everyoneText": "Toute personne d'ici le voit, et les agents l'utilisent pour elle.",
-      "everyoneIn": "Oui",
-      "everyoneOut": "Non",
-      "levelIn": "A accès",
-      "levelOut": "Aucun accès",
       "managersHelp": "Les personnes qui gèrent les clés de l'espace de travail voient toujours les éléments de l'équipe.",
-      "managersOnly": "Seulement qui gère les clés",
+      "managersOnly": "Seulement les personnes qui gèrent les clés",
       "inRole": "les personnes du rôle {{role}}",
       "saved": "Accès enregistré",
       "useConnection": "Suivre l'accès de la connexion",
@@ -2844,6 +2937,7 @@
   },
   "status": {
     "title": "Statut",
+    "write": "Écrire un statut",
     "doing": "Ce que vous faites",
     "placeholder": "En réunion, en pause déjeuner…",
     "noEmoji": "Pas d'emoji",
@@ -2907,7 +3001,10 @@
       "share1": "Équipe",
       "share2": "Personnel",
       "share3": "Entreprise",
-      "share4": "Gratuit"
+      "share4": "Gratuit",
+      "customUnit": "jours",
+      "customCaption": "Record : {record} jours",
+      "customButton": "Remettre à zéro"
     },
     "formatAuto": "{{name}} choisit le meilleur",
     "newWidget": {
@@ -2920,7 +3017,6 @@
     },
     "agentPick": {
       "search": "Rechercher des agents",
-      "noMatch": "Aucun agent avec ce nom ou ce rôle.",
       "note": "Chaque agent ne lit que les apps auxquelles il a accès.",
       "reads": "Lit {{apps}}",
       "noApps": "Aucune app connectée"
@@ -3069,7 +3165,7 @@
       "text": "Connectez une app et réglez ici l'accès de chaque agent.",
       "viewerTitle": "L'accès de chaque agent apparaît ici",
       "viewerText": "La personne qui gère les applications connecte la première.",
-      "action": "Connecter une app"
+      "action": "Ajouter une app"
     },
     "board": {
       "title": "Voyez l'essentiel sur un seul tableau",
@@ -3115,13 +3211,6 @@
     },
     "here": {
       "title": "Qui est là",
-      "faces_one": "{{count}} de plus ici. Voir qui",
-      "faces_many": "{{count}} de plus ici. Voir qui",
-      "faces_other": "{{count}} de plus ici. Voir qui",
-      "group": {
-        "editing": "En modification",
-        "viewing": "En consultation"
-      },
       "editing": "modifie",
       "viewing": "consulte",
       "editingAt": "modifie {{where}}",
@@ -3132,8 +3221,7 @@
       "editingShapes_many": "modifie {{count}} éléments",
       "editingShapes_other": "modifie {{count}} éléments",
       "followingName": "Vous suivez {{name}}",
-      "stop": "Arrêter",
-      "aloneHint": "Toute personne qui ouvre ce fichier apparaît ici."
+      "stop": "Arrêter"
     },
     "card": {
       "sheets_one": "{{count}} feuille",
@@ -3152,15 +3240,17 @@
       "editing": "Modification de {{cell}}",
       "placeholder": "Saisissez une valeur ou =",
       "empty": "Vide",
+      "col": "Colonne {{name}}",
+      "row": "Ligne {{n}}",
+      "nextCol": "Colonne suivante",
+      "prevCol": "Colonne précédente",
       "cancel": "La laisser comme avant",
       "done": "Terminé",
       "typeKey": "Saisir {{key}}",
-      "stats": "Somme {{sum}} · Moyenne {{average}} · Nombre {{count}}",
-      "countOnly": "Nombre {{count}}",
-      "cantDo": "Impossible de faire cela ici",
       "copied": "Copié",
       "newSheet": "Nouvelle feuille",
       "sheetWord": "Feuille",
+      "renameSheet": "Renommer la feuille",
       "duplicateSheet": "Dupliquer la feuille",
       "copyOf": "{{name}} (copie)",
       "deleteSheet": "Supprimer la feuille",
@@ -3182,6 +3272,8 @@
         "colsRight_one": "Insérer une colonne à droite",
         "colsRight_many": "Insérer {{count}} colonnes à droite",
         "colsRight_other": "Insérer {{count}} colonnes à droite",
+        "rowsCols": "Lignes et colonnes",
+        "sort": "Trier",
         "sortUp": "Trier de A à Z",
         "sortDown": "Trier de Z à A",
         "deleteRows_one": "Supprimer la ligne",
@@ -3230,7 +3322,7 @@
       "openHint": "Ouvre la diapositive",
       "editHint": "Modifie le texte",
       "place": "Diapositive {{n}} sur {{count}}",
-      "placeHidden": "Diapositive {{n}} sur {{count}} · masquée pendant la présentation",
+      "skipped": "Masquée pendant la présentation",
       "deleteTitle": "Supprimer la diapositive {{n}} ?",
       "deleteText": "Elle disparaît pour tous dans le fichier. Annuler la fait revenir.",
       "notesPlaceholder": "Écrivez ce qu'il faut dire sur cette diapositive",
@@ -3238,16 +3330,14 @@
       "tools": {
         "text": "Texte",
         "photo": "Photo",
-        "sending": "Envoi…"
+        "sending": "Envoi…",
+        "add": "Ajouter"
       }
     },
     "text": {
       "title": "Texte",
-      "noteTitle": "Note",
-      "done": "OK",
       "placeholder": "Saisissez le texte",
-      "titlePlaceholder": "Saisissez le titre",
-      "hint": "Chaque ligne est un paragraphe."
+      "titlePlaceholder": "Saisissez le titre"
     },
     "show": {
       "nothing": "Toutes les diapositives sont masquées, il n'y a donc rien à montrer.",
@@ -3274,11 +3364,9 @@
         "star": "Étoile",
         "line": "Ligne"
       },
-      "penHint": "Dessinez avec le doigt. Deux doigts déplacent le tableau blanc.",
-      "arrowHint": "Faites glisser d'un endroit à un autre",
       "commentHint": "Touchez l'endroit à commenter",
       "pin": "Commentaire {{n}} de {{name}}",
-      "addToSelection": "Choisir aussi celle-ci",
+      "several": "En choisir d'autres aussi",
       "emptyText": "Ajoutez une note ou une photo, ou demandez à un agent dans la conversation."
     },
     "talk": {
@@ -3295,6 +3383,24 @@
       "imported": "Importé depuis {{file}} par <0>{{name}}</0>",
       "variationsText": "fais des variantes de cette image"
     },
+    "dock": {
+      "ask": "Demander un changement à {{name}}",
+      "askShort": "Demander un changement",
+      "sentTo": "Envoyé à {{name}}",
+      "sent": "Envoyé",
+      "notSent": "Non envoyé"
+    },
+    "now": {
+      "document_one": "{{names}} écrit",
+      "document_many": "{{names}} écrivent",
+      "document_other": "{{names}} écrivent",
+      "canvas_one": "{{names}} dessine",
+      "canvas_many": "{{names}} dessinent",
+      "canvas_other": "{{names}} dessinent",
+      "here_one": "{{names}} est là",
+      "here_many": "{{names}} sont là",
+      "here_other": "{{names}} sont là"
+    },
     "doc": {
       "styles": {
         "paragraph": "Texte",
@@ -3309,7 +3415,6 @@
       "italic": "Italique",
       "bullets": "Liste à puces",
       "numbers": "Liste numérotée",
-      "quote": "Citation",
       "link": "Ajouter un lien",
       "linkChoose": "Choisissez d'abord les mots du lien",
       "linkBad": "Cette adresse ne peut pas servir de lien",
@@ -3318,17 +3423,15 @@
       "placeholder": "Écrivez ici",
       "add": "Ajouter un paragraphe",
       "editHint": "Modifie cette partie",
-      "notHere": "Cette partie se modifie sur ordinateur"
+      "chooseHint": "Sélectionne jusqu'ici",
+      "deleted": "Supprimé"
     }
   },
   "aiHub": {
-    "accounts": "Comptes",
-    "accountsHint": "Tous les abonnements et clés d'API de ce workspace, quelle que soit la personne qui les a connectés. Touchez un compte pour voir ses limites et qui peut l'utiliser.",
+    "ownerSignsIn": "{{name}} doit se reconnecter.",
     "order": "Ordre d'utilisation",
     "orderSub": "À la limite, les agents passent au compte suivant.",
-    "skipped": "ignoré",
     "orderGroup": "{{plan}} · {{computer}}",
-    "noOrder": "Avec deux comptes de la même IA sur un ordinateur, leur ordre apparaît ici.",
     "keyFallback": "Continuer avec la clé d'API quand tous les abonnements sont à la limite",
     "keyFallbackHint": "Après le dernier compte, les agents continuent avec la clé d'API du workspace, facturée à l'usage. Les missions ne passent jamais à la clé.",
     "keyFallbackLocked": "Seul un admin modifie ceci.",
@@ -3384,7 +3487,9 @@
     "on": "Activé",
     "codeText": "Envoyez le message qui s'ouvre là-bas, puis revenez ici.",
     "openFailed": "Impossible d'ouvrir {{surface}} sur ce téléphone. Envoyez-lui plutôt le code ci-dessous.",
-    "orType": "Ou envoyez ce code là-bas"
+    "orType": "Ou envoyez ce code là-bas",
+    "appCodeText": "Connectez-vous avec {{surface}} sur la page qui s'ouvre, puis revenez ici.",
+    "appOpenFailed": "Impossible d'ouvrir la page sur ce téléphone. Réessayez, ou liez-le depuis un ordinateur."
   },
   "arrival": {
     "ai": {
@@ -3446,29 +3551,41 @@
     "liveHere_one": "Un appel est en cours ici avec {{count}} personne",
     "liveHere_many": "Un appel est en cours ici avec {{count}} personnes",
     "liveHere_other": "Un appel est en cours ici avec {{count}} personnes",
+    "liveIn_one": "Un appel est en cours avec {{count}} personne",
+    "liveIn_many": "Un appel est en cours avec {{count}} personnes",
+    "liveIn_other": "Un appel est en cours avec {{count}} personnes",
+    "inElsewhere": "Vous êtes dans cet appel sur un autre appareil",
+    "inElsewhereHome": "Vous êtes dans un appel sur un autre appareil",
     "minimize": "Réduire l'appel",
     "openChat": "Ouvrir le chat",
     "mute": "Couper le micro",
     "unmute": "Réactiver le micro",
-    "cameraOn": "Caméra",
-    "cameraOff": "Couper la caméra",
+    "microphone": "Micro",
+    "camera": "Caméra",
     "speaker": "Haut-parleur",
+    "earpiece": "Téléphone",
+    "headphones": "Casque",
     "more": "Plus",
     "leave": "Quitter",
     "captionsOn": "Afficher les sous-titres",
     "captionsOff": "Masquer les sous-titres",
-    "inviteAgent": "Inviter un agent",
-    "inviteTitle": "Inviter un agent à l'appel",
+    "inviteAgent": "Inviter",
+    "inviteTitle": "Inviter à l'appel",
     "you": "Vous",
     "speaking": "{{name}} parle",
+    "thinking": "{{name}} réfléchit",
+    "otherCall": "Vous êtes sur un autre appel",
     "chip": {
       "thinking": "Réfléchit",
+      "working": "Travaille",
       "ringing": "Sonne",
-      "joining": "{{name}} arrive dans un instant"
+      "sharing": "Partage son écran"
     },
+    "watchScreen": "Voir l'écran de {{name}}",
     "connecting": "Connexion",
     "reconnecting": "Reconnexion",
     "micBlocked": "Votre micro est bloqué, personne ne vous entend. Autorisez-le dans Réglages.",
+    "micTroubleBody": "Vérifiez que rien ne le couvre et qu'il n'est pas coupé sur le casque, puis réessayez.",
     "openSettings": "Ouvrir Réglages",
     "cameraBlocked": "Votre caméra est bloquée. Autorisez-la dans Réglages pour l'allumer.",
     "stillHereTitle": "Toujours là ?",
@@ -3482,9 +3599,12 @@
     "decline": "Refuser",
     "answer": "Répondre",
     "endedTitle": "Appel terminé",
+    "endedRemoved": "Vous ne faites plus partie de l'appel.",
     "endedIdle": "L'appel s'est terminé après un moment de silence.",
     "endedLength": "Il a duré {{time}}.",
     "endedOther": "Tout le monde a quitté l'appel.",
+    "movedText": "Vous avez rejoint cet appel sur un autre appareil.",
+    "joinHere": "Rejoindre ici",
     "failedTitle": "L'appel n'a pas abouti",
     "failedText": "Vérifiez votre connexion, puis rappelez.",
     "close": "Fermer",
@@ -3492,14 +3612,20 @@
     "voiceNoteWaits": "Les messages vocaux attendent la fin de l'appel",
     "channel": "Appels",
     "channelDescription": "Quelqu'un vous appelle",
+    "fullScreen": "Appels en plein écran",
+    "fullScreenHint": "Votre téléphone affiche les appels dans une bannière. Autorisez le plein écran pour les voir sur l'écran de verrouillage.",
     "recap": {
       "title": "Compte rendu de l'appel",
+      "outside": "Réunion externe",
       "meta_one": "{{count}} minute · {{people}} dans l'appel",
       "meta_many": "{{count}} minutes · {{people}} dans l'appel",
       "meta_other": "{{count}} minutes · {{people}} dans l'appel",
       "minutes_one": "{{count}} min",
       "minutes_many": "{{count}} min",
       "minutes_other": "{{count}} min",
+      "seconds_one": "{{count}} seconde",
+      "seconds_many": "{{count}} secondes",
+      "seconds_other": "{{count}} secondes",
       "actionItems": "Prochaines étapes",
       "decisions": "Décisions",
       "summary": "Résumé",
@@ -3513,11 +3639,84 @@
       "open": "Ouvrir le compte rendu",
       "tabRecap": "Compte rendu",
       "tabTranscript": "Transcription",
+      "shareText": "Partager en texte",
+      "shareCsv": "Partager en CSV",
       "noTranscript": "Cet appel n'a pas de transcription",
       "missing": "Ouvrez le compte rendu depuis son message dans le chat",
       "writing": "Rédaction du résumé",
       "failed": "Le résumé n'a pas pu être rédigé",
       "readTranscript": "Lire la transcription"
+    },
+    "recording": {
+      "record": "Enregistrer",
+      "stop": "Arrêter l’enregistrement",
+      "starting": "Démarrage de l’enregistrement",
+      "mark": "Enregistrement",
+      "markSaid": "Enregistrement, {{time}}",
+      "confirmTitle": "Enregistrer cet appel ?",
+      "confirmText": "Tous les participants seront prévenus et verront que l’appel est enregistré. La vidéo est enregistrée dans cette conversation.",
+      "toast": {
+        "youStarted": "Vous avez lancé l’enregistrement",
+        "started": "{{name}} a lancé l’enregistrement",
+        "youStopped": "Vous avez arrêté l’enregistrement",
+        "stopped": "{{name}} a arrêté l’enregistrement",
+        "stoppedOther": "L’enregistrement s’est arrêté",
+        "callEnded": "L’enregistrement s’est arrêté : l’appel est terminé",
+        "limit": "L’enregistrement s’est arrêté à la limite de 3 heures",
+        "noStart": "L’enregistrement n’a pas démarré. Réessayez dans une minute.",
+        "recorder": "L’enregistrement s’est arrêté : l’enregistreur a échoué. Relancez-le pour continuer.",
+        "disk": "L’enregistrement s’est arrêté : le serveur d’enregistrement n’a plus d’espace. Réessayez plus tard.",
+        "beingRecorded": "Cet appel est enregistré"
+      },
+      "cardTitle": "Enregistrement de l’appel",
+      "saving": "Sauvegarde de l’enregistrement",
+      "download": "Télécharger",
+      "failed": {
+        "recorder": "L’enregistreur s’est arrêté, cet appel n’a donc pas de vidéo.",
+        "upload": "La vidéo n’a pas pu être sauvegardée dans le Drive.",
+        "disk": "Le serveur d’enregistrement n’avait plus d’espace, cet appel n’a donc pas de vidéo.",
+        "storage": "Le stockage de fichiers du workspace a refusé la vidéo. Un admin peut le vérifier dans Réglages › Stockage."
+      }
+    },
+    "meeting": {
+      "starting": "Lodi arrive",
+      "waiting": "Lodi demande à entrer. L'organisateur doit accepter.",
+      "admit": {
+        "meet": "Dans Meet, ouvre la liste des participants. Dans la partie des risques possibles, appuie sur ⋮ à côté de Lodi AI, puis accepte l'entrée.",
+        "teams": "Dans Teams, ouvre la liste des participants et accepte Lodi AI. Regarde aussi parmi les menaces possibles."
+      },
+      "in": "Lodi est dans la réunion",
+      "sees": {
+        "file": "La réunion voit « {{title}} »",
+        "someFile": "La réunion voit un fichier",
+        "screen": "La réunion voit l'écran de {{name}}",
+        "someScreen": "La réunion voit l'écran d'un agent"
+      },
+      "stopShowing": "Ne plus montrer",
+      "again": "Redemander",
+      "otherLink": "Envoyer un autre lien",
+      "sameLink": "Renvoyer le lien",
+      "copySetting": "Copier le nom du réglage",
+      "otherWorks": "Un lien {{place}} fonctionne.",
+      "ended": {
+        "not_admitted": "Personne n'a laissé entrer Lodi",
+        "refused_by_host": "L'organisateur a refusé",
+        "refused_by_platform": "{{place}} a refusé Lodi avant que l'organisateur ne voie quoi que ce soit",
+        "sign_in_needed": "Cette réunion n'accepte que les personnes connectées à un compte, donc Lodi ne peut pas la rejoindre",
+        "check_needed": "Cette réunion a demandé une vérification que seule une personne peut faire, donc Lodi est parti",
+        "bots_blocked": "Cette entreprise n'accepte pas les invités IA. Son administrateur Teams peut changer cela.",
+        "removed": "Lodi a été retiré de la réunion",
+        "meeting_ended": "La réunion est terminée",
+        "asked_to_leave": "On a demandé à Lodi de partir",
+        "alone": "Tout le monde est parti, donc Lodi aussi",
+        "quiet": "Personne n'a parlé pendant 15 minutes, donc Lodi est parti",
+        "time_limit": "Lodi est parti après 3 heures",
+        "lost": "Lodi a perdu la connexion",
+        "page_changed": "Lodi n'a pas pu entrer dans {{place}}. Nous nous en occupons.",
+        "left": "Lodi a quitté la réunion",
+        "canceled": "Lodi a cessé de demander à entrer",
+        "other": "Lodi n'est plus dans la réunion"
+      }
     },
     "voice": {
       "title": "Voix et appels",

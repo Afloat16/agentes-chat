@@ -217,6 +217,7 @@ export function useTilePicture(
       source: picture.source,
       failed: picture.failed,
       onError: picture.onError,
+      retry: picture.retry,
       drawn: () => pictureDrawn(picture.key),
     };
   return {
@@ -228,6 +229,7 @@ export function useTilePicture(
       setWhole(true);
       return true;
     },
+    retry: picture.retry,
     drawn: () => {
       pictureDrawn(source.cacheKey);
       if (id !== null) standIns.set(pictureKey(id, version), source);
@@ -336,12 +338,27 @@ export async function downloadFile(copy: LocalCopy): Promise<boolean> {
   return false;
 }
 
+/** What the app made (a call's transcript, a picture of the usage) as a file under its own name. */
+export function madeFile(name: string, content: string | Uint8Array): string {
+  const dir = new Directory(Paths.cache, "made");
+  dir.create({ intermediates: true, idempotent: true });
+  const file = new File(dir, safeFileName(name));
+  if (file.exists) file.delete();
+  file.write(content);
+  return file.uri;
+}
+
+/** The same, in the share sheet. */
+export async function shareMade(name: string, content: string | Uint8Array, mime: string): Promise<void> {
+  await sendCopy({ uri: madeFile(name, content), source: { name, mime } });
+}
+
 /** The system share sheet with the real file (Salvar imagem, Salvar em Arquivos, other apps). */
 export async function shareFile(api: ApiClient, orgId: string, a: ArtifactDetail): Promise<void> {
   return sendCopy(await localCopy(api, orgId, a));
 }
 
-async function sendCopy({ uri, source }: LocalCopy) {
+async function sendCopy({ uri, source }: { uri: string; source: Pick<LocalCopy["source"], "name" | "mime"> }) {
   if (!(await Sharing.isAvailableAsync())) throw new Error("sharing unavailable");
   // On iOS the name already carries the extension; a MIME type there would add a second one.
   await Sharing.shareAsync(

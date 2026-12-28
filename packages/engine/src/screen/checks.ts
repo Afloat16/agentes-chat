@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { cutText, plainWords } from "../format";
+import { JevOffError } from "../jev-off";
 import type { Judge, JudgeAnswer } from "../judge";
 import {
   clipLines,
@@ -102,6 +103,10 @@ const leftOut = (omitted: number, of: number) =>
       }
     : {};
 
+/** Why a check has no answer on a server with no judge, and how the next one gets one. */
+const UNCHECKED =
+  'nothing here can judge that in your words: a check for text the screen shows, in quotes ("Order saved"), always works';
+
 /** A vision check reads the page's text from the top, up to this much of it. */
 const IMAGE_TEXT_CHARS = 60_000;
 
@@ -122,7 +127,7 @@ export async function checkCondition(input: ConditionInput): Promise<ConditionRe
         changes: input.changes,
         words: input.focus ? `${condition} ${input.focus}` : condition,
       });
-  const answers = await input.judge.ask({
+  const asked = input.judge.ask({
     orgId: input.orgId,
     agentId: input.agentId,
     runId: input.runId,
@@ -150,6 +155,22 @@ export async function checkCondition(input: ConditionInput): Promise<ConditionRe
       },
     },
   });
+  let answers: Record<string, JudgeAnswer>;
+  try {
+    answers = await asked;
+  } catch (error) {
+    // Nobody to weigh it, and a line of the screen reads just like it ("4460", "Order saved"): it shows.
+    if (
+      condition.length <= LITERAL_MAX &&
+      plainWords(condition) &&
+      linesWith(input.observation.lines, condition).length
+    )
+      return { met: true, p: 1 };
+    if (!(error instanceof JevOffError)) throw error;
+    // Words in quotes need no judge to say they aren't there (yet).
+    if (literal) return { met: false, p: 0 };
+    throw new Error(UNCHECKED);
+  }
   const p = answers.holds?.noul ?? 0;
   if (p >= TRUE_AT) return { met: true, p };
   if (p < FALSE_BELOW) return { met: false, p };
@@ -211,26 +232,30 @@ function windowsOf(lines: string[]): Window[] {
   return out;
 }
 
-/** All the windows, or on a page too long for that, the ones with the most of the question's words. */
-function windowsToAsk(windows: Window[], lines: string[], question: string): Window[] {
-  if (windows.length <= MAX_WINDOWS) return windows;
+/**
+ * All the windows, or on a page too long for that, the ones with the most of the question's words; in page order, each
+ * with its score.
+ */
+function windowsToAsk(windows: Window[], lines: string[], question: string): { w: Window; score: number }[] {
   const scores = termScores(
     windows.map((w) => lines.slice(w.from, w.to).join("\n")),
     question,
   );
-  return windows
-    .map((w, order) => ({ w, order, score: scores[order] as number }))
+  const scored = windows.map((w, order) => ({ w, order, score: scores[order] as number }));
+  if (windows.length <= MAX_WINDOWS) return scored;
+  return scored
     .sort((a, b) => b.score - a.score || a.order - b.order)
     .slice(0, MAX_WINDOWS)
-    .sort((a, b) => a.order - b.order)
-    .map((s) => s.w);
+    .sort((a, b) => a.order - b.order);
 }
 
 /**
  * Where on the page `question` is answered ("the order total", "is the
  * export done?"): the lines themselves, not the whole page. Each window of
  * lines is one request (a Choice over its lines, and whether they answer it
- * at all), all at once: a long page takes about as long as a short one.
+ * at all). On a page of several windows, the one with the most of the question's
+ * words goes first, alone: when it answers, the others are never asked (each
+ * window is a few thousand judge tokens); else the rest go all at once.
  */
 type FindInput = Ids & { question: string; observation: ScreenObservation; maxChars?: number };
 
@@ -246,60 +271,77 @@ export async function findInPage(input: FindInput): Promise<FoundInPage> {
     return { answered: "yes", text: cutText(withContext(lines, at), input.maxChars ?? 6000) };
   }
   const windows = windowsToAsk(windowsOf(lines), lines, question);
-  const asked = await Promise.allSettled(
-    windows.map((w) => {
-      const numbered: string[] = [];
-      const criteria: Record<string, string> = {};
-      for (let i = w.from; i < w.to; i++) {
-        const line = (lines[i] as string).trim();
-        numbered.push(`${id(i)}: ${cutText(line, LINE_CHARS)}`);
-        // The line's text is in `state` already, the option only names it.
-        criteria[id(i)] = `line ${id(i)}`;
-      }
-      criteria.none = "No line here answers it.";
-      return input.judge.ask({
-        orgId: input.orgId,
-        agentId: input.agentId,
-        runId: input.runId,
-        kind: "screen_find",
-        state: { question, page: { address: input.observation.url, lines: numbered.join("\n") } },
-        questions: {
-          answers: {
-            type: "noul",
-            instructions: "Do the lines of `page` answer `question` (state it, or show it)?",
-            criteria: {
-              true: "At least one of these lines states or clearly shows the answer.",
-              false: "None of these lines addresses it.",
-            },
+  const ask = (w: Window) => {
+    const numbered: string[] = [];
+    const criteria: Record<string, string> = {};
+    for (let i = w.from; i < w.to; i++) {
+      const line = (lines[i] as string).trim();
+      numbered.push(`${id(i)}: ${cutText(line, LINE_CHARS)}`);
+      // The line's text is in `state` already, the option only names it.
+      criteria[id(i)] = `line ${id(i)}`;
+    }
+    criteria.none = "No line here answers it.";
+    return input.judge.ask({
+      orgId: input.orgId,
+      agentId: input.agentId,
+      runId: input.runId,
+      kind: "screen_find",
+      state: { question, page: { address: input.observation.url, lines: numbered.join("\n") } },
+      questions: {
+        answers: {
+          type: "noul",
+          instructions: "Do the lines of `page` answer `question` (state it, or show it)?",
+          criteria: {
+            true: "At least one of these lines states or clearly shows the answer.",
+            false: "None of these lines addresses it.",
           },
-          where: { type: "choice", instructions: "Which line of `page` best answers `question`?", criteria },
         },
-      });
-    }),
-  );
-  const failed = asked.find((a): a is PromiseRejectedResult => a.status === "rejected");
-  if (failed && asked.every((a) => a.status === "rejected")) throw failed.reason;
+        where: { type: "choice", instructions: "Which line of `page` best answers `question`?", criteria },
+      },
+    });
+  };
+  const askAll = async (ws: Window[]) => {
+    const asked = await Promise.allSettled(ws.map(ask));
+    return asked.map((a, k) => ({ w: ws[k] as Window, a }));
+  };
+  // Ties go to the earlier window. No window with the question's words (another language, the question in other
+  // words): every window goes at once.
+  const best = windows.length > 1 ? windows.reduce((b, s) => (s.score > b.score ? s : b)) : null;
+  const lead = best && best.score > 0 ? best.w : null;
+  const leadAsked = lead ? await askAll([lead]) : [];
+  const leadFound = lead ? foundIn(lines, leadAsked, input.maxChars) : null;
+  if (leadFound?.answered === "yes") return leadFound;
+  const asked = [...leadAsked, ...(await askAll(windows.map((s) => s.w).filter((w) => w !== lead)))];
+  const failed = asked.find((x) => x.a.status === "rejected")?.a as PromiseRejectedResult | undefined;
+  if (failed && asked.every((x) => x.a.status === "rejected")) throw failed.reason;
+  return foundIn(lines, asked, input.maxChars);
+}
+
+/** What the asked windows of a page found: the lines the judge points at, most likely first, shown in page order. */
+function foundIn(
+  lines: string[],
+  asked: { w: Window; a: PromiseSettledResult<Record<string, JudgeAnswer>> }[],
+  maxChars = 6000,
+): FoundInPage {
   let exists = 0;
   let searched = 0;
-  // Each line the judge points at, with its probability: the most likely are kept, then shown in page order.
   const hits = new Map<number, number>();
-  asked.forEach((a, k) => {
-    if (a.status !== "fulfilled") return;
-    const w = windows[k] as Window;
+  for (const { w, a } of asked) {
+    if (a.status !== "fulfilled") continue;
     searched += w.to - w.from;
     exists = Math.max(exists, a.value.answers?.noul ?? 0);
     for (const [key, p] of Object.entries(a.value.where?.probabilities ?? {})) {
       const m = /^L(\d+)$/.exec(key);
       if (m && p >= 0.2) hits.set(Number(m[1]) - 1, p);
     }
-  });
+  }
   const top = [...hits].sort((a, b) => b[1] - a[1]).slice(0, 8);
   const text = cutText(
     withContext(
       lines,
       top.map(([i]) => i),
     ),
-    input.maxChars ?? 6000,
+    maxChars,
   );
   const answered = exists >= 0.7 && text ? "yes" : exists >= 0.35 && text ? "partly" : "no";
   return { answered, text, ...(searched < lines.length ? { searched: { lines: searched, of: lines.length } } : {}) };

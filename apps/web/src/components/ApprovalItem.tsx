@@ -1,5 +1,6 @@
 import type { Agent, Approval, Member } from "@agenteschat/client";
 import { useCancelApproval, useDecideApproval, useDecideApprovals, useRoutineZone } from "@agenteschat/client";
+import { approveAlwaysKinds } from "@agenteschat/client/lib/approval-card";
 import {
   type ApprovalAction,
   aheadPhase,
@@ -11,16 +12,19 @@ import {
 } from "@agenteschat/client/lib/approval-kind";
 import {
   alwaysRoutineName,
-  approveAlwaysHint,
+  approvalTitle,
   approveAlwaysLabel,
+  approveAlwaysMenuHint,
+  approveAlwaysOffWhy,
+  approveAlwaysSeveralHint,
   decisionOutcome,
 } from "@agenteschat/client/lib/approval-words";
 import { formatTime, nextLabel, whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { Button, cx, Icon, MenuItem, MoreMenu } from "@agenteschat/ui";
+import { Button, cx, Icon, MenuItem, MenuSeparator, MoreMenu } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { useContext, useRef } from "react";
+import { type ReactNode, useContext, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useWhenAsksChoice } from "@/components/ApprovalsLevelDialog";
 import { OpenDetailsContext } from "@/components/details-link";
@@ -66,26 +70,10 @@ export function decisionLabel(
 }
 
 /**
- * The ⋯ at the end of a request's one row of buttons: "Aprovar sempre" ("Aprovar sempre leituras" for a SQL tool's
- * reads) where the request offers it, saying under its name exactly what it covers and where to undo it, and "Mudar
- * quando perguntar" with the agent's choice now, for who may set it. Nothing when neither applies.
- *
- * "Aprovar sempre" approves this one and the agent's next calls of its kind, and with it `also` (the requests of that
- * kind waiting beside it, `approveAlwaysAlso`). `always: false` on a row whose run's ⋯ holds it already.
+ * "Aprovar sempre" on a request: approves it and the agent's next calls of its kind, then `also` (the requests of that
+ * kind waiting beside it, `approveAlwaysAlso`), and says in a toast where to undo it.
  */
-export function ApprovalMore({
-  approval,
-  agent,
-  also = [],
-  always = true,
-  when = true,
-}: {
-  approval: Approval;
-  agent: Agent | undefined;
-  also?: string[];
-  always?: boolean;
-  when?: boolean;
-}) {
+function useApproveAlways(agent: Agent | undefined) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const toast = useToast();
@@ -94,26 +82,21 @@ export function ApprovalMore({
   const decide = useDecideApproval(org.id);
   const others = useDecideApprovals(org.id);
   const details = useContext(OpenDetailsContext);
-  const choice = useWhenAsksChoice(approval, agent);
-  // The burst leaves from the card's face: the menu's item is gone by the time the reply comes.
-  const spot = useRef<HTMLSpanElement>(null);
-  const offered = always && approval.canDecide && approveAlwaysOffered(approval);
-  const changes = when && choice.shown;
-  if (!offered && !changes) return null;
   const g = agentGrammar(agent?.name ?? t("channel.unknownAgent"));
-  const kind = approval.approveAlways;
-  const routine = alwaysRoutineName(t, approval);
-  // In a conversation: the agent's Acesso in the panel beside it; elsewhere, its page.
-  const open = () =>
-    openPanel
-      ? openPanel(approval.agentId, "access")
-      : void navigate({
-          to: "/org/$orgId/agents/$agentId",
-          params: { orgId: org.id, agentId: approval.agentId },
-          search: { tab: "access" },
-        });
-  const approveAlways = () => {
-    const burst = spot.current ? prepareBurst(spot.current) : () => {};
+  const run = (approval: Approval, also: string[], from: HTMLElement | null) => {
+    // The burst leaves from the card's face: the menu's item is gone by the time the reply comes.
+    const burst = from ? prepareBurst(from) : () => {};
+    const kind = approval.approveAlways;
+    const routine = alwaysRoutineName(t, approval);
+    // In a conversation: the agent's Acesso in the panel beside it; elsewhere, its page.
+    const open = () =>
+      openPanel
+        ? openPanel(approval.agentId, "access")
+        : void navigate({
+            to: "/org/$orgId/agents/$agentId",
+            params: { orgId: org.id, agentId: approval.agentId },
+            search: { tab: "access" },
+          });
     // Not `mutate`'s own onSuccess: the decided event can unmount this menu before the reply, and that callback
     // would then never send `also`. A failure is shown by the query client's mutation cache.
     decide.mutateAsync({ id: approval.id, decision: "approve", always: true }).then(
@@ -146,11 +129,58 @@ export function ApprovalMore({
       () => {},
     );
   };
+  return { run, name: g.name, busy: decide.isPending || others.isPending, loading: decide.isPending };
+}
+
+/**
+ * The ⋯ at the end of a request's one row of buttons: "Aprovar sempre" ("Aprovar sempre leituras" for a SQL tool's
+ * reads) where the request offers it, saying under its name exactly what it covers, waiting requests too, else faint
+ * with why it's off for this person (ADR 0273, addendum of 2026-12-16), never hidden from who decides it; and "Mudar
+ * quando perguntar" with the agent's choice now, for who may set it.
+ *
+ * "Aprovar sempre" approves this one and the agent's next calls of its kind, and with it `also` (the requests of that
+ * kind waiting beside it, `approveAlwaysAlso`). `always: false` on a row whose card's ⋯ holds it already.
+ */
+export function ApprovalMore({
+  approval,
+  agent,
+  also = [],
+  always = true,
+  when = true,
+  children,
+}: {
+  approval: Approval;
+  agent: Agent | undefined;
+  also?: string[];
+  always?: boolean;
+  when?: boolean;
+  /** More entries after its own, in groups of theirs: the inbox's open item has one ⋯ for the request and the item. */
+  children?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const choice = useWhenAsksChoice(approval, agent);
+  const forGood = useApproveAlways(agent);
+  const spot = useRef<HTMLSpanElement>(null);
+  const decides = always && approval.status === "pending" && approval.canDecide;
+  const offered = decides && approveAlwaysOffered(approval);
+  const why = decides && !offered ? approveAlwaysOffWhy(t, approval, forGood.name) : null;
+  const changes = when && choice.shown;
+  if (!offered && !why && !changes && !children) return null;
   return (
     <span ref={spot} className="ap-more">
-      <MoreMenu disabled={decide.isPending || others.isPending || choice.saving} loading={decide.isPending}>
-        {offered && (
-          <MenuItem icon="check" description={approveAlwaysHint(t, approval, g.name)} onSelect={approveAlways}>
+      <MoreMenu
+        disabled={forGood.busy || choice.saving}
+        loading={forGood.loading}
+        // First on a card's row of buttons, last on the inbox's header: the menu opens over what it is about.
+        align={children ? "end" : "start"}
+      >
+        {(offered || why) && (
+          <MenuItem
+            icon={offered ? "check" : "lock"}
+            disabled={!offered}
+            description={why ?? approveAlwaysMenuHint(t, approval, forGood.name)}
+            onSelect={() => forGood.run(approval, also, spot.current)}
+          >
             {approveAlwaysLabel(t, approval)}
           </MenuItem>
         )}
@@ -159,8 +189,64 @@ export function ApprovalMore({
             {t("approvalsLevel.change")}
           </MenuItem>
         )}
+        {children && (offered || why || changes) && <MenuSeparator />}
+        {children}
       </MoreMenu>
       {changes && choice.dialog}
+    </span>
+  );
+}
+
+/**
+ * The ⋯ at the foot of a card of several (ADR 0273, addendum of 2026-12-16), after "Aprovar tudo" and "Recusar todos":
+ * "Aprovar sempre: <request>" for each kind offered there, approving the card's requests of that kind and the agent's
+ * next ones (the other kinds keep waiting); faint with why when none is; and "Mudar quando perguntar".
+ */
+export function ApprovalGroupMore({
+  items,
+  agent,
+  children,
+}: {
+  items: Approval[];
+  agent: Agent | undefined;
+  /** As `ApprovalMore`'s. */
+  children?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const { kinds, faint } = approveAlwaysKinds(items);
+  const choice = useWhenAsksChoice(kinds[0]?.approval ?? faint ?? items[0], agent);
+  const forGood = useApproveAlways(agent);
+  const spot = useRef<HTMLSpanElement>(null);
+  const why = faint ? approveAlwaysOffWhy(t, faint, forGood.name) : null;
+  const own = kinds.length > 0 || Boolean(why) || choice.shown;
+  if (!own && !children) return null;
+  return (
+    <span ref={spot} className="ap-more">
+      <MoreMenu disabled={forGood.busy || choice.saving} loading={forGood.loading} align={children ? "end" : "start"}>
+        {kinds.map(({ approval, also }) => (
+          <MenuItem
+            key={approval.id}
+            icon="check"
+            description={approveAlwaysSeveralHint(t, approval, also.length, forGood.name)}
+            onSelect={() => forGood.run(approval, also, spot.current)}
+          >
+            {t("approval.valueLine", { label: approveAlwaysLabel(t, approval), value: approvalTitle(t, approval) })}
+          </MenuItem>
+        ))}
+        {faint && why && (
+          <MenuItem icon="lock" disabled description={why}>
+            {approveAlwaysLabel(t, faint)}
+          </MenuItem>
+        )}
+        {choice.shown && (
+          <MenuItem icon="shield" hint={choice.value} onSelect={choice.open}>
+            {t("approvalsLevel.change")}
+          </MenuItem>
+        )}
+        {children && own && <MenuSeparator />}
+        {children}
+      </MoreMenu>
+      {choice.shown && choice.dialog}
     </span>
   );
 }

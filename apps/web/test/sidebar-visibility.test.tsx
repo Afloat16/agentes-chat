@@ -94,6 +94,34 @@ describe("what a member's sidebar lists", () => {
     expect(agentRows()).toEqual(["Atlas"]);
   });
 
+  test("owned agents appear as defaults only after preferences load, never over a saved empty list", async () => {
+    for (const empty of [true, false]) {
+      const state = acme("owner");
+      const atlas = state.agents.find((a) => a.id === ATLAS_ID);
+      if (!atlas || !state.me) throw new Error("Missing agent fixture");
+      atlas.ownerUserId = state.me.user.id;
+      const api = createFakeApi(state);
+      let resume = () => {};
+      const delay = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      api.orgs.sidebarView = async () => {
+        await delay;
+        return { agentSort: "workspace", pins: null, favorites: empty ? [] : null };
+      };
+      await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+      await settle(8);
+      const scroll = nav().querySelector(".sidebar__scroll");
+      expect(scroll?.getAttribute("data-pending")).toBe("true");
+      expect(nav().querySelector('[data-section="favorites"]')).toBeNull();
+      resume();
+      await settle(8);
+      expect(scroll?.hasAttribute("data-pending")).toBe(false);
+      expect(!!nav().querySelector('[data-section="favorites"]')).toBe(!empty);
+      cleanup();
+    }
+  });
+
   test("a private agent that wrote them can be a favorite: its row moves to Favoritos and stays there", async () => {
     const state = acme("member");
     state.sidebarView = { agentSort: "workspace", pins: null, favorites: [`agent:${ADA_ID}`] };
@@ -237,13 +265,17 @@ describe("Equipe, a tile of the tool column", () => {
 });
 
 describe("bringing agents from another app, where agents are made", () => {
-  const toImport = () => screen().queryByRole("link", { name: "Trazer agentes de outro app" });
-
   const importButton = () => screen().queryByRole("button", { name: "Trazer agentes de outro app" });
 
-  test("Equipe links to Importar e exportar for who creates agents; Criar agente opens the import in place", async () => {
+  test("Equipe and Criar agente open the import in place for who creates agents", async () => {
     await go(as("owner"), "team");
-    expect(toImport()?.getAttribute("href")).toBe(`/org/${ORG_ID}/settings/import`);
+    // Beside "Criar agente", behind the page's "…".
+    const more = document.querySelector('.page.team header [aria-haspopup="menu"]');
+    await act(async () => {
+      fireEvent.keyDown(more as Element, { key: "Enter" });
+      fireEvent.keyUp(more as Element, { key: "Enter" });
+    });
+    expect(screen().getByRole("menuitem", { name: "Trazer agentes de outro app" })).toBeTruthy();
     cleanup();
     await go(as("owner"), "agents/new");
     expect(importButton()).not.toBeNull();
@@ -251,11 +283,11 @@ describe("bringing agents from another app, where agents are made", () => {
 
   test("members, who don't create agents, get neither", async () => {
     await go(as("member"), "team");
-    expect(toImport()).toBeNull();
+    expect(importButton()).toBeNull();
+    expect(document.querySelector('.page.team header [aria-haspopup="menu"]')).toBeNull();
     cleanup();
     await go(as("member"), "agents/new");
     expect(screen().getByText(/Só admins e donos criam agentes/)).toBeTruthy();
-    expect(toImport()).toBeNull();
     expect(importButton()).toBeNull();
   });
 });

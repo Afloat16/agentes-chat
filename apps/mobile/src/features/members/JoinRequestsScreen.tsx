@@ -40,12 +40,14 @@ import { Note } from "../ai/parts";
 import { SettingsPage } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors } from "../shared/hooks";
+import { useKeptText } from "../shared/kept-text";
 import { errorHaptic, successHaptic, useSurface } from "../shared/parts";
 import { overLimit, TextArea } from "../shared/TextArea";
 import { EMPTY_INVITE, useDraftStart, useInviteDraft } from "./draft";
 import { useStartFields } from "./InviteFields";
 import { draftFrom, focusedFirst, requestChips } from "./logic";
 import { MembersFullNote } from "./MembersFullNote";
+import { NoInvites } from "./NoInvites";
 
 const REASON_LIMIT = { max: JOIN_REASON_MAX };
 /**
@@ -71,12 +73,13 @@ export function JoinRequestsScreen({ focus }: { focus?: string | undefined }) {
     void Share.share({ message: t("mobile.onb.shareMessage", { org: orgName, url }) }).catch(() => undefined);
 
   let body: ReactNode;
-  if (!allowed) body = <EmptyState size="inline" title={t("common.notAllowed")} />;
+  if (!allowed) body = <NoInvites />;
   // The cargos too before any card: each card starts on its link's choices from its first frame.
   else if (!list.data || !roles.data)
     body =
       list.isError || roles.isError ? (
         <LoadFailed
+          error={list.error ?? roles.error}
           onRetry={() => {
             if (list.isError) void list.refetch();
             if (roles.isError) void roles.refetch();
@@ -193,7 +196,7 @@ function RequestCard({
   const [refused, setRefused] = useState<RefusedPick | null>(null);
   const start = useStartFields(key, draft, { refused });
   const [denying, setDenying] = useState(false);
-  const [reason, setReason] = useState("");
+  const { text: reason, write: setReason, forget } = useKeptText(`join-refusal:${r.id}`);
   const busy = approve.isPending || deny.isPending;
   const linkFull = r.link?.full === true;
   const waits = waitsForRoom(r, full);
@@ -235,6 +238,7 @@ function RequestCard({
     if (overLimit(reason, REASON_LIMIT)) return;
     try {
       await deny.mutateAsync({ id: r.id, ...(reason.trim() ? { reason: reason.trim() } : {}) });
+      forget();
       toast({ title: t("members.requests.denied") });
     } catch (e) {
       failed(e);
@@ -289,6 +293,7 @@ function RequestCard({
             <View style={styles.grow}>
               <Button
                 variant="primary"
+                danger
                 size="card"
                 wide
                 label={t("members.requests.deny")}

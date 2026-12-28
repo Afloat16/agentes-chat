@@ -36,6 +36,7 @@ const COVERED: Record<string, string> = {
   "DELETE /agents/:agentId": "agent_lifecycle.archive",
   "POST /agents/:agentId/archive": "agent_lifecycle.archive",
   "POST /agents/:agentId/usage-queue/cancel": "agent_lifecycle.cancel_usage_queue",
+  "POST /agents/:agentId/usage-queue/retry": "agent_lifecycle.retry_usage_queue",
   "PATCH /agents/:agentId/setup": "agent_lifecycle.close_setup",
   "POST /runs/:runId/continue": "agent_lifecycle.continue_run",
   "POST /agent-setup": "agent_lifecycle.copy_setup",
@@ -45,10 +46,12 @@ const COVERED: Record<string, string> = {
   "POST /agent-groups": "agent_lifecycle.department_create",
   "DELETE /agent-groups/:groupId": "agent_lifecycle.department_delete",
   "PATCH /agent-groups/:groupId": "agent_lifecycle.department_rename",
+  "POST /agent-groups/:groupId/merge": "agent_lifecycle.department_merge",
   "DELETE /context-items/:itemId": "agent_lifecycle.memory_delete",
   "PATCH /context-items/:itemId": "agent_lifecycle.memory_edit",
   "PATCH /memories/:memoryId": "agent_lifecycle.memory_edit",
   "PUT /agents/:agentId/notebook": "agent_lifecycle.notebook",
+  "POST /agents/:agentId/duplicate": "agent_lifecycle.duplicate",
   "PUT /agent-lines": "agent_lifecycle.reports_to",
   "POST /agents/:agentId/setup/:step": "agent_lifecycle.setup_step",
   "POST /runs/:runId/cancel": "agent_lifecycle.stop_run",
@@ -282,6 +285,7 @@ const COVERED: Record<string, string> = {
   "POST /dms": "send_message",
   // update_agent
   "PATCH /agents/:agentId": "update_agent",
+  "PATCH /agents/:agentId/email/settings": "update_agent",
   "PUT /agents/:agentId/brain": "update_agent",
   "PUT /agents/:agentId/channels": "update_agent",
   "PUT /agents/:agentId/group": "update_agent",
@@ -312,6 +316,12 @@ const COVERED: Record<string, string> = {
   "PUT /issues/:issueId/audience": "work.audience",
   "DELETE /reminders/:reminderId": "work.cancel_reminder",
   "PUT /issues/:issueId/criteria/:criterionId": "work.check_criterion",
+  "POST /calendar/events": "work.event_create",
+  "DELETE /calendar/events/:eventId": "work.event_delete",
+  "PATCH /calendar/events/:eventId": "work.event_update",
+  "POST /calendar/events/:eventId/rsvp": "work.event_respond",
+  "POST /calendar/proposals/:proposalId/confirm": "work.event_confirm",
+  "POST /calendar/proposals/:proposalId/dismiss": "work.event_dismiss",
   "POST /issue-columns": "work.column_create",
   "DELETE /issue-columns/:columnId": "work.column_delete",
   "PATCH /issue-columns/:columnId": "work.column_update",
@@ -328,6 +338,10 @@ const COVERED: Record<string, string> = {
   "PATCH /issues/:issueId": "work.update",
   // workspace_admin
   "PUT /accent": "workspace_admin.accent",
+  "POST /email/domain": "workspace_admin.email_domain",
+  "POST /email/domain/check": "workspace_admin.email_domain",
+  "PATCH /email/domain": "workspace_admin.email_domain",
+  "DELETE /email/domain": "workspace_admin.email_domain",
   "POST /billing-link": "workspace_admin.billing_link",
   "DELETE /join-requests/:requestId": "workspace_admin.cancel_suggestion",
   "POST /task-manager/continue": "workspace_admin.continue_paused",
@@ -352,6 +366,7 @@ const COVERED: Record<string, string> = {
   "DELETE /members/:userId": "workspace_admin.member_remove",
   "PATCH /members/:userId": "workspace_admin.member_role",
   "PUT /members/:userId/roles": "workspace_admin.member_roles",
+  "PATCH /email": "workspace_admin.email_settings",
   "PATCH /onboarding": "workspace_admin.onboarding",
   "PATCH /": "workspace_admin.organization",
   "POST /members/:userId/password-link": "workspace_admin.password_link",
@@ -387,11 +402,21 @@ const COVERED: Record<string, string> = {
 const AGENT_PACKAGES = "only the sender can decide on the package in Lodi's preview (ADR 0301)";
 const ANALYTICS = "the person's consent to the app's own analytics, given in the app";
 const APPS_AND_TOKENS = "an app could mint itself more access or outlive its revocation";
+const APPROVED_AHEAD =
+  "an app approves for good what an agent asked for; before anything was asked, that is the person's own press in the app";
 const AT_THE_DEVICE = "needs the person at the screen or the device";
+const WORK_DESTINATION = "the requester chooses where work continues on the progress card in chat (ADR 0121)";
+const WORKSPACE_SWITCH = "the workspace's own CAPTCHA switch and cancellation controls, not a general agent action";
+const AGENTS_PAUSE =
+  "an admin's own switch over every agent, pressed in the task manager: no program or agent stops or starts them all (ADR 0340)";
 const BILLING = "payment and plan changes stay on the billing pages; workspace_admin billing_link opens them";
+const CODING =
+  "a connected coding app can read a task, but choosing a destination and directly steering its sessions stay in chat (ADR 0320)";
 const EDITOR_HELP =
   "the editor's own help while typing: agentes.chat's model drafts, or links are checked as they are typed; an app writes the text itself and saves it with the same tools";
 const EMAIL_CODE = "needs a code sent by email to the person";
+const AGENT_MAILBOX =
+  "what a person has read of an agent's email, and Spam: an email held there is looked at and let out by a person in the app, never by a program (ADR 0333)";
 const FIRST_AGENTS =
   "the person picks the first agents their AI proposed in the app (ADR 0264); propose_first_agents sends the options";
 const IDENTITY = "proves who the person is: an app acting as them proves nothing";
@@ -406,25 +431,53 @@ const PROVIDER_CONSENT = "the provider's own consent page; the MCP returns the s
 const PUBLIC_LINK = "a person must confirm and manage public Drive access in the app (ADR 0300)";
 const SCREENS = "state of the app's own screens";
 const SEALED = "the secret is sealed in the person's browser";
+const OWN_SUMMARY = "an AI app reads the conversation (read_conversation) and sums it up itself";
+const WIKI_GIT_SYNC =
+  "a manager controls publication to the repository and reviews competing versions in the app (ADR 0319)";
 const GAP_AGENT_STEPS = "not in the MCP yet: these agent proposal, memory and run steps";
 const GAP_BROWSER = "not in the MCP yet: starting, restarting or stopping an agent's browser";
-const GAP_CALENDAR = "not in the MCP yet: calendar events";
 const GAP_CODE_SESSIONS = "not in the MCP yet: code sessions";
 const GAP_DASHBOARDS = "not in the MCP yet: dashboards and their widgets";
 const GAP_ENDPOINTS = "not in the MCP yet: a custom endpoint's model list and its copies";
 const GAP_FEEDBACK = "not in the MCP yet: feedback to agentes.chat";
 const GAP_IMPORTS = "not in the MCP yet: imports from other tools";
-const GAP_MESSAGE_STEPS = "not in the MCP yet: answer-now, follow-up cancel and GitHub answers on a message";
+const GAP_MESSAGE_STEPS =
+  "not in the MCP yet: edit, delete and restore, answer-now, follow-up cancel and GitHub answers on a message";
 const GAP_MISSIONS = "not in the MCP yet: missions";
 const GAP_PROPOSALS = "not in the MCP yet: memory and autonomy proposals";
 const GAP_STEP = "not in the MCP yet: this step";
 const GAP_THREADS = "not in the MCP yet: thread archive, close, move, reopen and return";
 const GAP_WEBHOOKS = "not in the MCP yet: incoming webhooks (GitHub, Sentry)";
 
+const OWN_SAFETY = "the person's own word: their yes to AI, a report and a block, never said for them by an AI";
+
 /** Write routes that stay in the app, with why. The `GAP_` ones are owed: the next tool actions to add. */
 const APP_ONLY: Record<string, string> = {
+  "PUT /api/app/me/ai-sharing": OWN_SAFETY,
+  "POST /messages/:messageId/report": OWN_SAFETY,
+  "PUT /me/blocks/:userId": OWN_SAFETY,
+  "DELETE /me/blocks/:userId": OWN_SAFETY,
+  // A large file in parts (ADR 0328): bytes on their way from a device. An AI app sends its files with upload_file.
+  "POST /uploads": "bytes from a device, in parts",
+  "POST /uploads/:uploadId/links": "bytes from a device, in parts",
+  "PUT /uploads/:uploadId/parts/:number": "bytes from a device, in parts",
+  "POST /uploads/:uploadId/finish": "bytes from a device, in parts",
+  "DELETE /uploads/:uploadId": "bytes from a device, in parts",
+  "POST /runs/:runId/work-thread": WORK_DESTINATION,
+  "POST /agents-pause": AGENTS_PAUSE,
+  "DELETE /agents-pause": AGENTS_PAUSE,
+  "POST /channels/:channelId/summary": OWN_SUMMARY,
+  "PUT /captcha": WORKSPACE_SWITCH,
+  "POST /captcha/:attemptId/cancel": WORKSPACE_SWITCH,
   // AGENT_PACKAGES
   "POST /agent-packages/:messageId": AGENT_PACKAGES,
+  // AGENT_MAILBOX
+  "POST /agents/:agentId/email/read": AGENT_MAILBOX,
+  "POST /agents/:agentId/email/threads/:threadId/read": AGENT_MAILBOX,
+  "DELETE /agents/:agentId/email/threads/:threadId/read": AGENT_MAILBOX,
+  "POST /agents/:agentId/email/threads/:threadId/spam": AGENT_MAILBOX,
+  "DELETE /agents/:agentId/email/threads/:threadId/spam": AGENT_MAILBOX,
+  "POST /agents/:agentId/email/threads/:threadId/items/:itemId/release": AGENT_MAILBOX,
   // ANALYTICS
   "POST /api/app/client-vitals": ANALYTICS,
   "PUT /api/app/me/product-analytics": ANALYTICS,
@@ -438,7 +491,16 @@ const APP_ONLY: Record<string, string> = {
   "DELETE /apps/:grantId": APPS_AND_TOKENS,
   "POST /tokens": APPS_AND_TOKENS,
   "DELETE /tokens/:grantId": APPS_AND_TOKENS,
+  // CODING
+  "POST /agents/:agentId/approval-rules": APPROVED_AHEAD,
+  "PUT /agents/:agentId/coding": CODING,
+  "POST /agents/:agentId/coding/projects": CODING,
+  "POST /coding-tasks/:id": CODING,
+  "POST /coding-tasks/:id/merge": CODING,
   // AT_THE_DEVICE
+  // The computer's owner enters the Wire code and controls disconnection in the app (ADR 0323).
+  "POST /maestri": AT_THE_DEVICE,
+  "DELETE /maestri/:id": AT_THE_DEVICE,
   "POST /agents/:agentId/browser/takeover": AT_THE_DEVICE,
   "POST /agents/:agentId/desktop/takeover": AT_THE_DEVICE,
   "POST /api/app/view/approval/decide": AT_THE_DEVICE,
@@ -505,6 +567,9 @@ const APP_ONLY: Record<string, string> = {
   "POST /api/app/device-accounts/switch": IDENTITY,
   "POST /api/app/email-undo": IDENTITY,
   "POST /api/app/github-link-undo": IDENTITY,
+  "POST /api/app/me/meeting-google": IDENTITY,
+  "DELETE /api/app/me/meeting-google": IDENTITY,
+  "POST /api/app/me/meeting-google/skip": IDENTITY,
   "POST /api/app/me/password": IDENTITY,
   "DELETE /api/app/me/sign-ins/:provider": IDENTITY,
   "DELETE /api/app/me/surface-links/:id": IDENTITY,
@@ -590,6 +655,12 @@ const APP_ONLY: Record<string, string> = {
   "POST /api/app/view/secret/answer": SEALED,
   "POST /machines/:machineId/account-logins/:loginId/code": SEALED,
   "POST /secret-requests/:requestId/deliver": SEALED,
+  // WIKI_GIT_SYNC
+  "PUT /wiki/git-sync": WIKI_GIT_SYNC,
+  "PATCH /wiki/git-sync": WIKI_GIT_SYNC,
+  "DELETE /wiki/git-sync": WIKI_GIT_SYNC,
+  "POST /wiki/git-sync/run": WIKI_GIT_SYNC,
+  "POST /wiki/git-sync/conflicts/:conflictId": WIKI_GIT_SYNC,
   // GAP_AGENT_STEPS
   "POST /agent-proposals/:messageId/ask": GAP_AGENT_STEPS,
   "POST /agent-proposals/:messageId/routine": GAP_AGENT_STEPS,
@@ -601,13 +672,6 @@ const APP_ONLY: Record<string, string> = {
   "POST /agents/:agentId/browser/open": GAP_BROWSER,
   "POST /agents/:agentId/browser/restart": GAP_BROWSER,
   "POST /agents/:agentId/browser/stop": GAP_BROWSER,
-  // GAP_CALENDAR
-  "POST /calendar/events": GAP_CALENDAR,
-  "DELETE /calendar/events/:eventId": GAP_CALENDAR,
-  "PATCH /calendar/events/:eventId": GAP_CALENDAR,
-  "POST /calendar/events/:eventId/rsvp": GAP_CALENDAR,
-  "POST /calendar/proposals/:proposalId/confirm": GAP_CALENDAR,
-  "POST /calendar/proposals/:proposalId/dismiss": GAP_CALENDAR,
   // GAP_CODE_SESSIONS
   "POST /code-sessions": GAP_CODE_SESSIONS,
   "DELETE /code-sessions/:sessionId": GAP_CODE_SESSIONS,
@@ -639,7 +703,9 @@ const APP_ONLY: Record<string, string> = {
   "PATCH /widgets/:widgetId": GAP_DASHBOARDS,
   "POST /widgets/:widgetId/change": GAP_DASHBOARDS,
   "POST /widgets/:widgetId/confirm": GAP_DASHBOARDS,
+  "POST /widgets/:widgetId/press": GAP_DASHBOARDS,
   "POST /widgets/:widgetId/refresh": GAP_DASHBOARDS,
+  "POST /widgets/:widgetId/allow": GAP_DASHBOARDS,
   // GAP_ENDPOINTS
   "PUT /credentials/:credentialId/models": GAP_ENDPOINTS,
   "POST /credentials/:credentialId/remove-copies": GAP_ENDPOINTS,
@@ -656,6 +722,9 @@ const APP_ONLY: Record<string, string> = {
   "POST /imports": GAP_IMPORTS,
   "POST /imports/files": GAP_IMPORTS,
   // GAP_MESSAGE_STEPS
+  "PATCH /messages/:messageId": GAP_MESSAGE_STEPS,
+  "DELETE /messages/:messageId": GAP_MESSAGE_STEPS,
+  "POST /messages/:messageId/restore": GAP_MESSAGE_STEPS,
   "POST /messages/:messageId/answer-now": GAP_MESSAGE_STEPS,
   "POST /messages/:messageId/cancel-follow-up": GAP_MESSAGE_STEPS,
   "POST /messages/:messageId/github-answer": GAP_MESSAGE_STEPS,
@@ -705,15 +774,31 @@ const APP_ONLY: Record<string, string> = {
   "POST /channels/:channelId/voice": GAP_STEP,
   "POST /channels/:channelId/call": AT_THE_DEVICE,
   "POST /calls/:callId/token": AT_THE_DEVICE,
+  "POST /calls/:callId/media/steps": AT_THE_DEVICE,
   "POST /calls/:callId/leave": AT_THE_DEVICE,
   "POST /calls/:callId/decline": AT_THE_DEVICE,
   "POST /calls/:callId/activity": AT_THE_DEVICE,
+  "POST /calls/:callId/media": AT_THE_DEVICE,
   "POST /calls/:callId/agents": AT_THE_DEVICE,
+  "POST /calls/:callId/people": AT_THE_DEVICE,
   "DELETE /calls/:callId/agents/:agentId": AT_THE_DEVICE,
+  "POST /calls/:callId/agents/:agentId/quiet": AT_THE_DEVICE,
+  "DELETE /calls/:callId/agents/:agentId/screen": AT_THE_DEVICE,
+  "DELETE /calls/:callId/people/:userId": AT_THE_DEVICE,
+  "POST /calls/:callId/people/:userId/mute": AT_THE_DEVICE,
+  "POST /calls/:callId/recordings": AT_THE_DEVICE,
+  "DELETE /calls/:callId/recordings/:recordingId": AT_THE_DEVICE,
+  "POST /channels/:channelId/meetings": AT_THE_DEVICE,
+  "POST /meetings/:meetingId/leave": AT_THE_DEVICE,
+  "POST /meetings/:meetingId/again": AT_THE_DEVICE,
+  "PUT /meetings/:meetingId/file": AT_THE_DEVICE,
+  "POST /meeting-invites/:inviteId": AT_THE_DEVICE,
   "POST /calls/:callId/recap/tasks": GAP_STEP,
+  "PUT /calls/:callId/agent-call": GAP_STEP,
   "PUT /first-delivery": GAP_STEP,
   "POST /plugins/:pluginId/restart": GAP_STEP,
   "POST /right-hand/forget-learned": GAP_STEP,
+  "DELETE /routines/:routineId/script": GAP_STEP,
   "POST /secret-requests/:requestId/decline": GAP_STEP,
   "POST /secret-requests/:requestId/share": GAP_STEP,
   "POST /secret-requests/:requestId/vault": GAP_STEP,

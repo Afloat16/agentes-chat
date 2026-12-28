@@ -1,5 +1,5 @@
 import { useChannels, useDms, useSetChatPrefs, useSetConversationWallpaper } from "@agenteschat/client";
-import { chatLookOf, textSizeOf } from "@agenteschat/client/lib/chat-look";
+import { phoneLookOf, textSizeOf } from "@agenteschat/client/lib/chat-look";
 import {
   conversationWallpaperOf,
   defaultWallpaperOf,
@@ -37,7 +37,7 @@ import { type WallpaperTarget, wallpaperHrefs, wallpaperKey } from "../chat/wall
 import { pickWallpaperPhoto, setPickedWallpaperPhoto } from "../chat/wallpaper-photo";
 import { useDirectory } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
-import { PushedLargeTitle } from "../shared/PushedLargeTitle";
+import { PaperScreen } from "../shared/PaperScreen";
 import { ChatPreview, SAMPLE_HUE } from "./ChatLookPage";
 
 const ANDROID = Platform.OS === "android";
@@ -147,7 +147,7 @@ export function WallpaperPage({ target }: { target: WallpaperTarget }) {
   const ownHue: WallpaperHue | null = !dm ? null : agent ? wallpaperHueOf(color) : sampleHue;
   // For every conversation "auto" follows each one: its tile shows a band of a few agents' colors.
   const autoBands = !one;
-  const { style, tone } = chatLookOf(prefs, dm);
+  const { style, tone } = phoneLookOf(prefs, dm);
   const mine = bubbleFill(dm ? color : "sky", tone, colors, scheme === "dark");
   const others = defaultWallpaperOf(prefs);
   const own = one ? conversationWallpaperOf(prefs, one) : undefined;
@@ -191,7 +191,7 @@ export function WallpaperPage({ target }: { target: WallpaperTarget }) {
   const tileWidth = Math.floor((screenWidth - SCREEN_X * 2 - GAP * 3) / 4);
   const photoOn = chosen?.kind === "photo" ? chosen : null;
   return (
-    <PushedLargeTitle title={title} grouped>
+    <PaperScreen title={title}>
       <View style={styles.body}>
         {/* One chat's wallpaper says whose it is; the page for all of them needs no line. */}
         {one ? (
@@ -266,7 +266,7 @@ export function WallpaperPage({ target }: { target: WallpaperTarget }) {
           />
         </GroupedList>
       </View>
-    </PushedLargeTitle>
+    </PaperScreen>
   );
 }
 

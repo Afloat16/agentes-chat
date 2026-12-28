@@ -1,5 +1,5 @@
-import type { PlanAccountUsage, PlanServes, PlanUseKind } from "@agenteschat/client";
-import { keys, useAiAccounts, useApi, usePlanUsage } from "@agenteschat/client";
+import type { PlanAccountUsage, PlanUseKind } from "@agenteschat/client";
+import { useAiAccounts, useApi, usePlanUsage } from "@agenteschat/client";
 import { computerNameOf } from "@agenteschat/client/lib/computer";
 import { formatTokensShort, formatUsd } from "@agenteschat/client/lib/format";
 import {
@@ -10,7 +10,6 @@ import {
   groupUsageAccounts,
   noWindowsText,
   planMeterText,
-  servesTerms,
   shareCells,
   splitUsage,
 } from "@agenteschat/client/lib/plan-usage";
@@ -18,48 +17,34 @@ import { planName } from "@agenteschat/client/lib/plans";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { gradientOf } from "@agenteschat/ui/agent/engine";
 import { planState } from "@agenteschat/ui/plan-state";
-import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import {
-  GROUPED_ROW,
-  GroupedFooter,
-  GroupedHeader,
-  GroupedList,
-  GroupedRow,
-  RefreshControl,
-  SkeletonList,
-  Text,
-  useToast,
-} from "@/ui";
+import { GROUPED_ROW, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, SkeletonList, Text } from "@/ui";
 import { router } from "@/ui/navigation";
 import { CreditsRow } from "../ai/parts";
 import { useOpenDm } from "../new/useOpenDm";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
-import { useColors, useDirectory, useErrorToast, usePullRefresh } from "../shared/hooks";
+import { useDirectory, usePullRefresh } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
-import { PushedHeader } from "../shared/parts";
+import { PaperScreen } from "../shared/PaperScreen";
 import { PlanMeter, PlanModels } from "./parts";
 
 /*
- * A plan account's usage, pushed from its row on Uso (ADR 0063), as the web's open `AccountRow`: every window with when
- * it renews and its quotas per model; behind one "Detalhes" row, each agent with its part (a row to that agent's usage),
- * what the use was for, the month's tokens, its address and computer; and, for whoever connected it, who uses it
- * (ADR 0059 §3) and the way to the AI accounts screen where they rename it, sign in again or disconnect it.
+ * A plan account's usage (ADR 0063), pushed from its page or, for a computer's own sign-in, from its row on Contas, as
+ * the web's open `AccountRow`: every window with when it renews and its quotas per model; behind one "Detalhes" row,
+ * each agent with its part (a row to that agent's usage), what the use was for, the month's tokens, its address and
+ * computer.
  */
 
-/** Opens an account of Uso by its row's key (one person's logins of one account are one row). */
+/** Opens an account's usage by its key (one person's logins of one account are one). */
 export const openUsageAccount = (key: string) => router.push(`/usage-account?key=${encodeURIComponent(key)}` as never);
 
 export function UsageAccountScreen({ accountKey }: { accountKey: string }) {
   const { t } = useTranslation();
   const { orgId } = useOrg();
-  const c = useColors();
-  const insets = useSafeAreaInsets();
   const api = useApi();
   const usage = usePlanUsage(orgId);
   const mine = useAiAccounts(orgId);
@@ -69,7 +54,8 @@ export function UsageAccountScreen({ accountKey }: { accountKey: string }) {
     return Promise.allSettled([usage.refetch(), mine.refetch()]);
   });
   const accounts = usage.data ? groupUsageAccounts(usage.data.accounts, mine.data) : [];
-  const account = accounts.find((a) => a.key === accountKey);
+  // A computer's own sign-in may be read as one with an account on the same seat: Contas opens it by its own key.
+  const account = [...accounts, ...(usage.data?.accounts ?? [])].find((a) => a.key === accountKey);
   const several = new Set(accounts.map((a) => a.machineId)).size > 1;
   const subtitle = [
     account?.plan ? planName(account.plan) : null,
@@ -78,27 +64,21 @@ export function UsageAccountScreen({ accountKey }: { accountKey: string }) {
     .filter(Boolean)
     .join(" · ");
   return (
-    <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-      <PushedHeader
-        title={account ? accountName(t, account) : t("settings.section.usage")}
-        subtitle={subtitle || undefined}
-        solid={false}
-        grouped
-      />
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
-        contentContainerStyle={[styles.in, { paddingBottom: insets.bottom + 24 }]}
-      >
+    <PaperScreen
+      title={account ? accountName(t, account) : t("settings.section.usage")}
+      subtitle={subtitle || undefined}
+      pull={pull}
+    >
+      <View style={styles.in}>
         {usage.isLoading ? (
           <SkeletonList rows={3} />
         ) : !account ? (
-          <LoadFailed onRetry={() => void usage.refetch()} />
+          <LoadFailed error={usage.error} onRetry={() => void usage.refetch()} />
         ) : (
           <Detail account={account} money={usage.data?.money === true} several={several} />
         )}
-      </ScrollView>
-    </View>
+      </View>
+    </PaperScreen>
   );
 }
 
@@ -172,6 +152,7 @@ function Detail({ account, money, several }: { account: PlanAccountUsage; money:
                       key={a.agentId}
                       leading={<AgentFace agentId={a.agentId} size={GROUPED_ROW.lead} live={false} />}
                       label={dir.agentById.get(a.agentId)?.name ?? a.name}
+                      labelLines={0}
                       {...(cells.tokens ? { sub: cells.tokens } : {})}
                       {...(cells.share ? { value: cells.share } : {})}
                       chevron
@@ -228,17 +209,6 @@ function Detail({ account, money, several }: { account: PlanAccountUsage; money:
           />
         </>
       ) : null}
-      {account.mine && account.accountId && account.serves ? (
-        <WhoUses accountId={account.accountId} account={account} />
-      ) : null}
-      {account.mine && account.accountId ? (
-        <>
-          <View style={styles.gap} />
-          <GroupedList>
-            <GroupedRow icon="brain" label={t("mobile.ai.row")} chevron onPress={() => router.push("/ai-accounts")} />
-          </GroupedList>
-        </>
-      ) : null}
     </>
   );
 }
@@ -275,65 +245,8 @@ function HandoffNudge({ account }: { account: PlanAccountUsage }) {
   );
 }
 
-/**
- * "Quem usa" (ADR 0059 §3), for whoever connected the plan, as on the web: two choices, the one in force checked, saved
- * at once; its terms behind the header's ⓘ.
- */
-function WhoUses({ accountId, account }: { accountId: string; account: PlanAccountUsage }) {
-  const { t } = useTranslation();
-  const { orgId } = useOrg();
-  const api = useApi();
-  const qc = useQueryClient();
-  const toast = useToast();
-  const failed = useErrorToast();
-  const [busy, setBusy] = useState<PlanServes | null>(null);
-  const saved = account.serves ?? "everyone";
-  // The choice moves on the tap; a refusal puts it back.
-  const serves = busy ?? saved;
-  const terms = servesTerms(t, account);
-  const choose = async (next: PlanServes) => {
-    if (next === serves || busy) return;
-    setBusy(next);
-    try {
-      await api.machines.setAccountServes(orgId, accountId, next);
-      toast({
-        title: t(next === "owner" ? "usageViews.serves.savedOwner" : "usageViews.serves.savedEveryone"),
-        icon: "check",
-      });
-      for (const key of [keys.planUsage(orgId), keys.aiAccounts(orgId), keys.agents(orgId), keys.aiStatus(orgId)])
-        await qc.invalidateQueries({ queryKey: key });
-    } catch (error) {
-      failed(error);
-    } finally {
-      setBusy(null);
-    }
-  };
-  return (
-    <>
-      <GroupedHeader hint={{ name: t("common.about", { label: t("aiAccounts.share.terms.about") }), text: terms.text }}>
-        {t("usageViews.serves.label")}
-      </GroupedHeader>
-      <GroupedList>
-        <GroupedRow
-          icon="members"
-          label={t("usageViews.serves.all")}
-          checked={serves === "everyone"}
-          onPress={() => void choose("everyone")}
-        />
-        <GroupedRow
-          icon="person"
-          label={t("usageViews.serves.me")}
-          checked={serves === "owner"}
-          onPress={() => void choose("owner")}
-        />
-      </GroupedList>
-    </>
-  );
-}
-
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  in: { paddingHorizontal: 16, paddingTop: 8 },
+  in: { paddingHorizontal: 16 },
   // The bars in a grouped row, on its edges.
   meter: { paddingHorizontal: GROUPED_ROW.padX, paddingVertical: 12, gap: 10 },
   // A list without a header: the room of one above it.

@@ -1,3 +1,4 @@
+import { useWorkspaceApprovalsLevel } from "@agenteschat/client";
 import { brandLook } from "@agenteschat/client/lib/brand-look";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { PLUGIN_OTHER, pluginCapabilities, pluginName, pluginWords } from "@agenteschat/client/lib/plugins";
@@ -27,16 +28,15 @@ import { router } from "@/ui/navigation";
 import { closeAgentChoose, openAgentChoose } from "../agents/agent-choose";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
-import { useDirectory } from "../shared/hooks";
+import { useDirectory, useOrgId } from "../shared/hooks";
 import { PushedHeader } from "../shared/parts";
 import { SheetHostProvider } from "../shared/SheetHost";
 import { BrandArt } from "./BrandArt";
-import { ConnectorIcon } from "./ConnectorIcon";
+import { ConnectorIcon, MARK_SHADOW } from "./ConnectorIcon";
 import { openService, useGallery } from "./ConnectorsScreen";
 import { KindTag } from "./KindTag";
 import { noticeIcon, PluginSheet } from "./PluginFlow";
 import { defaultPluginAgent, type PluginTile, pluginAgents } from "./plugins";
-import { MARK_SHADOW } from "./ServicePage";
 
 /** The page's brand art, behind the bar and the mark, going into the page under it (a service page's). */
 const SKY = 300;
@@ -75,7 +75,7 @@ function Plugin({ id }: { id: string }) {
         ) : g.pluginCatalog.isLoading || g.installs.isLoading ? (
           <SkeletonList rows={4} />
         ) : g.pluginCatalog.isError ? (
-          <LoadFailed onRetry={() => void g.pluginCatalog.refetch()} />
+          <LoadFailed error={g.pluginCatalog.error} onRetry={() => void g.pluginCatalog.refetch()} />
         ) : (
           <EmptyState size="inline" title={t("plugins.error.not_found")} />
         )}
@@ -96,7 +96,8 @@ function Page({ plugin, g }: { plugin: PluginTile; g: ReturnType<typeof useGalle
   const [picked, setPicked] = useState<string | null>(null);
   const agent = defaultPluginAgent(agents, plugin.on, picked);
   const grammar = agent ? agentGrammar(agent.name) : null;
-  const caps = pluginCapabilities(t, (k) => i18n.exists(k), recipe.id);
+  const level = useWorkspaceApprovalsLevel(useOrgId());
+  const caps = pluginCapabilities(t, (k) => i18n.exists(k), recipe.id, level);
   // The store's other way to its service, when it opens here (WhatsApp Business, the X connector).
   const otherId = PLUGIN_OTHER[recipe.id];
   const other = otherId ? g.list.find((d) => d.id === otherId && d.available) : undefined;
@@ -195,7 +196,7 @@ function Page({ plugin, g }: { plugin: PluginTile; g: ReturnType<typeof useGalle
               />
               {other ? (
                 <GroupedRow
-                  leading={<ConnectorIcon def={other} label="" size={30} />}
+                  logo={<ConnectorIcon def={other} label="" size="row" />}
                   label={t(`plugins.${words}.notice.other`)}
                   labelLines={0}
                   chevron
