@@ -222,7 +222,7 @@ rings("Android's call style only where it doesn't throw", () => {
 });
 
 rings("a ring with no full screen is a service's own where Android wants it, or where only the app can end it", () => {
-  expect(story("byService 37 not once", "byService 35 not once", "byService 34 not once")).toEqual([
+  expect(story("byService 37 not once", "byService 34 not once", "byService 33 not once")).toEqual([
     "true",
     "true",
     "false",
@@ -265,6 +265,23 @@ rings("one that went up a moment ago counts as sounding, unless it is known to b
 
 rings("it waits out the second in which Android mutes what follows the app's last notification", () => {
   expect(story("waits 0", "waits 400", "waits 1500", "waits 90000")).toEqual(["1500", "1100", "0", "0"]);
+});
+
+rings("a phone unlocked posts again only a ring whose sound that leaves as it is", () => {
+  const steps = ["33 ITS 1 5000", "37 ITS 1 1500", "36 ITS 1 1400", "36 UNSURE 1 5000", "36 ITS 2 5000"];
+  const old = ["32 ITS 1 5000", "36 AWAITED 1 5000"];
+  expect(story(...[...steps, ...old].map((s) => `comesUpAgain ${s}`))).toEqual([
+    ...["true", "true", "false", "false", "false"],
+    ...["false", "false"],
+  ]);
+});
+
+rings("what is heard is a ring's own only while it plays alone, without a break, from just after it went up", () => {
+  const hears = (...steps: string[]) => story(...steps.map((s) => `heard ${s}`));
+  expect(hears("AWAITED 0 900", "AWAITED 1 900", "ITS 1 30000")).toEqual(["AWAITED", "ITS", "ITS"]);
+  // A volume key, and then the phone's own call: never its own again. Nor with another beside it, or one that began late.
+  expect(hears("ITS 0 9000", "UNSURE 1 12000")).toEqual(["UNSURE", "UNSURE"]);
+  expect(hears("ITS 2 9000", "AWAITED 2 900", "AWAITED 1 5000")).toEqual(["UNSURE", "UNSURE", "UNSURE"]);
 });
 
 rings("with no call style a ring is a conversation's message, which Android 15 doesn't hush", () => {
