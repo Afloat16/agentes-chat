@@ -14,8 +14,8 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { type LayoutChangeEvent, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
-import { KeyboardStickyView, type useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
-import Animated, { type SharedValue } from "react-native-reanimated";
+import type { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
+import Animated, { type SharedValue, useAnimatedStyle } from "react-native-reanimated";
 import { markChatOpening, PERF_BENCH } from "@/lib/perf-bench";
 import {
   Button,
@@ -41,7 +41,7 @@ import { WallpaperUnder } from "../ChatWallpaper";
 import { ComposerQuotes } from "../ComposerQuotes";
 import type { useComposerRequest } from "../composer-request";
 import { DockPillRow } from "../DockPill";
-import { dockFade } from "../dock-height";
+import { composerLift, dockFade } from "../dock-height";
 import type { KeyboardValues } from "../list-end";
 import { isPage } from "../logic";
 import { RowLookContext } from "../look";
@@ -276,6 +276,9 @@ export function ChatDock({
   );
   const answered = useMemo(() => composerQuote(onQuote), [composerQuote, onQuote]);
   const room = useFoldRoom();
+  const rise = useAnimatedStyle(() => ({
+    transform: [{ translateY: -composerLift(keyboardAt.height.get(), keyboardAt.progress.get(), lift) }],
+  }));
   // A request waiting out of view, or one that waits elsewhere: a pill over the field, whose place the dock takes back
   // as it starts to fade.
   const pill = useLeaving(
@@ -344,7 +347,7 @@ export function ChatDock({
     </>
   );
   return (
-    <KeyboardStickyView offset={{ opened: lift }} style={styles.composerDock} pointerEvents="box-none">
+    <Animated.View style={[styles.composerDock, rise]} pointerEvents="box-none">
       {/* Right above the composer and its working line, in the same dock: it rides the keyboard with them and
           moves with the box in the same frame when the field grows a line (placed from the box's measured
           height it came a render later). */}
@@ -473,7 +476,7 @@ export function ChatDock({
           </Animated.View>
         )}
       </DockBox>
-    </KeyboardStickyView>
+    </Animated.View>
   );
 }
 

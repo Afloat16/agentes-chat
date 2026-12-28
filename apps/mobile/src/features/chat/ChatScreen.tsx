@@ -654,8 +654,8 @@ function Chat({
     if (prefill.reply) replyRef.current(prefill.reply);
   }, [prefill]);
 
-  // The composer floats over the list's bottom and rides the keyboard (KeyboardStickyView, on the keyboard library's
-  // values and nothing else); the list ends where the composer starts (`useListEnd`, below).
+  // The composer floats over the list's bottom and rides the keyboard. The list ends where the composer
+  // starts (`useListEnd`, below).
   // The "@" picker floats above the box, outside what is measured (`ComposerFloat`): it comes and goes as the person
   // types and the conversation stays where it is. No suggestion pills over the conversation: always there, they read
   // as noise (the owner had them removed).
