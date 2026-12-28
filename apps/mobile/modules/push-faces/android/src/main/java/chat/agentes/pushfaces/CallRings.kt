@@ -81,6 +81,13 @@ internal object CallRings {
   private val ID = Regex("^[A-Za-z0-9_-]{1,64}$")
   private val VIBRATION = longArrayOf(0, 1000, 1000)
 
+  /** What a ring's sound counts as: from Android 16 a ringtone's only in a call's style. */
+  private val NOTICES = setOf(
+    AudioAttributes.USAGE_NOTIFICATION_RINGTONE,
+    AudioAttributes.USAGE_NOTIFICATION,
+    AudioAttributes.USAGE_NOTIFICATION_EVENT,
+  )
+
   /** `anew`: posted again only to be quiet, it comes up over nothing. */
   private class Posted(val built: Notification, val data: Map<String, String>, val from: Sender, var anew: Boolean) {
     /** Up as the service's own notification (`numberOf`), not under the ring's id. */
@@ -88,6 +95,9 @@ internal object CallRings {
 
     /** When it last went up (`elapsedRealtime`). */
     var at = SystemClock.elapsedRealtime()
+
+    /** Another sounded as it went up, and kept it mute: it had no sound to silence. Nor has one that isn't up yet. */
+    var behind = true
   }
 
   private var book: RingBook? = null
@@ -100,6 +110,9 @@ internal object CallRings {
   fun said() {
     saidAt = SystemClock.elapsedRealtime()
   }
+
+  /** When the app last took a ring down with others to post anew: until they are, nothing plays because of the app. */
+  private var hushedAt = -RingBook.HUSH_MS
 
   /** Hears each ring that ended, by its id: the full-screen ring closes. */
   val ended = CopyOnWriteArraySet<(String) -> Unit>()
@@ -237,15 +250,49 @@ internal object CallRings {
   fun sounds(audio: AudioManager) =
     audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_NOTIFICATION_RINGTONE }
 
+  /** Any notification sounds on this phone. */
+  private fun plays(context: Context) = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+    context.getSystemService(AudioManager::class.java).activePlaybackConfigurations
+      .any { it.audioAttributes.usage in NOTICES }
+
+  /** Whether another ring keeps this one mute as it goes up: a sound just posted takes a moment to be heard. */
+  private fun isBehind(context: Context, id: String): Boolean {
+    val now = SystemClock.elapsedRealtime()
+    return plays(context) || posted.any { (other, it) ->
+      other != id && RingBook.mayPlay(now - it.at, bookOf(context).isSilenced(other), it.behind)
+    }
+  }
+
+  /**
+   * Has the book know what the person silenced without the app being told (`RingBook.silencedByHand`), of every ring or
+   * of `only` one. `declined`: they just declined a call, from the opened shade maybe, which silenced it: one that had
+   * no sound yet is to have it now.
+   */
+  private fun markSilenced(context: Context, declined: Boolean = false, only: String? = null) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+    val hasSound = context.getSystemService(AudioManager::class.java).ringerMode == AudioManager.RINGER_MODE_NORMAL &&
+      notices(context).getNotificationChannel(CHANNEL)?.sound != null
+    val plays = plays(context)
+    val now = SystemClock.elapsedRealtime()
+    for ((id, it) in posted) {
+      if (only != null && id != only || declined && it.behind) continue
+      if (!RingBook.silencedByHand(hasSound, plays, now - it.at, now - hushedAt)) continue
+      keep(context) { silenced(id) }
+    }
+  }
+
   /**
    * These rings are over: their notifications go. Android kept mute what rang after them, and decides again only as it
-   * is posted. Not what rang before: that had its sound, and Android doesn't tell of a volume key that ended it.
+   * is posted. Not what rang before, which had its sound, nor what the person silenced.
    */
-  private fun putAway(context: Context, ids: List<String>) {
+  private fun putAway(context: Context, ids: List<String>, declined: Boolean = false) {
+    // One that is gone already took its sound with it: that nothing plays says no more then.
+    if (ids.any { isUp(context, it) }) markSilenced(context, declined)
     val since = ids.minOfOrNull { posted.remove(it)?.at ?: 0 } ?: return
     for (id in ids) takeDown(context, id)
-    if (posted.isEmpty()) return
+    if (posted.none { (id, it) -> it.at >= since && !bookOf(context).isSilenced(id) }) return
     val then = SystemClock.elapsedRealtime()
+    hushedAt = then
     val audio = context.getSystemService(AudioManager::class.java)
     Handler(Looper.getMainLooper()).postDelayed({
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !sounds(audio)) again(context, then, since)
@@ -281,12 +328,12 @@ internal object CallRings {
   }
 
   /** That ring is over on this phone. True when it was going on. */
-  fun end(context: Context, id: String): Boolean {
+  fun end(context: Context, id: String, declined: Boolean = false): Boolean {
     val was = synchronized(this) {
       val was = keep(context) { end(id, now()) }
       heard.remove(id)
       // Never one that was over already: its missed call may be up in its place.
-      if (was || id in posted) putAway(context, listOf(id))
+      if (was || id in posted) putAway(context, listOf(id), declined)
       was
     }
     for (hear in ended) hear(id)
@@ -297,7 +344,7 @@ internal object CallRings {
   /** Takes down what is past its time. How long until the next one is (ms), 0 with none left. */
   fun lapse(context: Context): Long {
     val (gone, left) = synchronized(this) {
-      val gone = posted.keys.filter { !bookOf(context).isUp(it, now()) }
+      val gone = (keep(context) { lapsed(now()) } + posted.keys.filter { !bookOf(context).isUp(it, now()) }).distinct()
       putAway(context, gone)
       gone to (bookOf(context).showing(now()).minOfOrNull { bookOf(context).left(it, now()) } ?: 0L)
     }
@@ -331,10 +378,24 @@ internal object CallRings {
   fun serve(service: RingService, id: String) {
     val it = posted[id] ?: return
     if (!bookOf(service).isUp(id, now())) return
+    if (RingBook.cutByMessages(Build.VERSION.SDK_INT)) makeWay(service, id)
+    it.behind = isBehind(service, id)
     if (!service.hold(id, dress(service, id, it, plain = false, served = true))) return post(service, id)
     it.served = true
     it.at = SystemClock.elapsedRealtime()
     notices(service).cancel(id, 0)
+  }
+
+  /**
+   * The service is for the ring that sounds: one the person silenced goes on as the app's own, quiet. Only that one is
+   * judged: the others may be mute behind one that has yet to sound.
+   */
+  private fun makeWay(service: RingService, id: String) {
+    val holds = posted.keys.firstOrNull { it != id && posted[it]?.served == true } ?: return
+    markSilenced(service, only = holds)
+    if (!bookOf(service).isSilenced(holds)) return
+    posted[holds]?.anew = true
+    post(service, holds)
   }
 
   /** The ring's notification as the app's own. */
@@ -346,6 +407,7 @@ internal object CallRings {
     if (it.served || Build.VERSION.SDK_INT in Build.VERSION_CODES.R..Build.VERSION_CODES.S_V2) takeDown(context, id)
     it.served = false
     it.at = SystemClock.elapsedRealtime()
+    it.behind = isBehind(context, id)
     try {
       notices(context).notify(id, 0, dress(context, id, it, plain = false))
     } catch (e: IllegalArgumentException) {
@@ -482,7 +544,7 @@ internal object CallRings {
   /** Silent and gone at once, then told to the server by the app's own code, once however often it is pressed. */
   fun decline(context: Context, data: Map<String, String>) {
     val id = idOf(data) ?: return
-    if (end(context, id)) DeclineService.start(context, data["body"] ?: return)
+    if (end(context, id, declined = true)) DeclineService.start(context, data["body"] ?: return)
   }
 
   /**

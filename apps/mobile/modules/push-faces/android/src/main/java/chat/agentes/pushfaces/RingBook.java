@@ -172,6 +172,21 @@ public final class RingBook {
     return ring != null && ring.silenced;
   }
 
+  /**
+   * The rings still marked as shown whose time is past, each named once. Also those a process that is gone showed: up to
+   * Android 11 the notification outlives it.
+   */
+  synchronized List<String> lapsed(long now) {
+    List<String> out = new ArrayList<>();
+    for (Map.Entry<String, Ring> e : rings.entrySet()) {
+      Ring ring = e.getValue();
+      if (!ring.shown || up(ring, now)) continue;
+      ring.shown = false;
+      out.add(e.getKey());
+    }
+    return out;
+  }
+
   /** The app left the screen, and its ring screen's sound with it: these go on as the system's notification. */
   synchronized List<String> goOn(long now) {
     List<String> out = new ArrayList<>();
@@ -250,6 +265,28 @@ public final class RingBook {
   /** Android mutes, to its end, what an app posts within a second of its last sound. This is a bit more. */
   static final long HUSH_MS = 1_500;
 
+  /** A ring that is to sound does within this long of going up, on a slow phone too. */
+  static final long PLAYS_MS = 5_000;
+
+  /**
+   * Whether the person silenced a ring that is up, from Android 11, where the app isn't told of the volume key, nor of
+   * the opened shade, which silences too: it sees only that nothing plays. That says nothing on a phone, or a channel,
+   * that makes no sound, nor while the app itself keeps it quiet.
+   *
+   * @param sinceHush since the app took down a ring whose place others take `HUSH_MS` later (ms)
+   */
+  static boolean silencedByHand(boolean hasSound, boolean plays, long upFor, long sinceHush) {
+    return hasSound && !plays && upFor >= PLAYS_MS && sinceHush >= HUSH_MS;
+  }
+
+  /**
+   * Whether a ring that went up this long ago sounds, or is about to, though nothing is heard yet: Android keeps mute
+   * what is posted after it. In doubt it does: a call heard again is a lesser fault than one never heard.
+   */
+  static boolean mayPlay(long upFor, boolean silenced, boolean behind) {
+    return upFor < PLAYS_MS && !silenced && !behind;
+  }
+
   /** How long a ring waits (ms), so as not to be muted by the notification the app posted this long ago. */
   static long waits(long sinceLast) {
     return sinceLast >= 0 && sinceLast < HUSH_MS ? HUSH_MS - sinceLast : 0;
@@ -269,6 +306,11 @@ public final class RingBook {
    */
   static boolean overLock(int sdk, boolean asked) {
     return sdk < 29 || asked;
+  }
+
+  /** Whether any message cuts off a ring that isn't the service's: that one is no ringtone, for want of a call's style. */
+  static boolean cutByMessages(int sdk) {
+    return sdk >= 36;
   }
 
   /** What an Answer waiting for the lock screen to go does each time it looks at the phone. */

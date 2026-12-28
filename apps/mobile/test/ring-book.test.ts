@@ -98,6 +98,15 @@ rings("of several pushes that come together one posts it, also with the app leav
   expect(story(ring("r1", "back"), `end r1 ${at(10)}`, up(20))).toEqual(["RING", "true", "false"]);
 });
 
+rings("one past its time is named once, to be taken down, also by a process that never posted it", () => {
+  const push = (ms: number) => ring("r1", "back", ms, "-");
+  const steps = [push(0), up(0), "restart", push(5000), `lapsed ${at(16_999)}`, `lapsed ${at(17_000)}`];
+  expect(story(...steps, `lapsed ${at(17_001)}`)).toEqual(["RING", "true", "NOTHING", "[]", "[r1]", "[]"]);
+  // Nor one that was ended, or that the open app's own screen rings for.
+  expect(story(push(0), up(0), `end r1 ${at(1)}`, `lapsed ${at(20_000)}`)).toEqual(["RING", "true", "true", "[]"]);
+  expect(story(push(0), up(0), "gone r1", `lapsed ${at(20_000)}`)).toEqual(["RING", "true", "[]"]);
+});
+
 rings("it stops at its end by this phone's clock, kept within one ring's length when the clock is off", () => {
   expect(story(ring("r1", "back", 30_000), `left r1 ${at(30_000)}`, `left r1 ${at(45_000)}`)).toEqual([
     "RING",
@@ -232,6 +241,26 @@ rings("it is an alarm where Android lowers what follows other notifications, but
     "false",
     "false",
   ]);
+});
+
+rings("nothing playing, a ring that had time to sound was silenced by the person", () => {
+  expect(story("silencedByHand sound silent 5000 1500", "silencedByHand sound silent 40000 90000")).toEqual([
+    "true",
+    "true",
+  ]);
+  // It plays, it was posted just now, the phone makes no sound anyway, or the app has just taken down the one before it.
+  const not = [
+    "silencedByHand sound plays 9000 90000",
+    "silencedByHand sound silent 4999 90000",
+    "silencedByHand mute silent 9000 90000",
+    "silencedByHand sound silent 9000 1499",
+  ];
+  expect(story(...not)).toEqual(["false", "false", "false", "false"]);
+});
+
+rings("one that went up a moment ago counts as sounding, unless it is known to be quiet", () => {
+  expect(story("mayPlay 0 not not", "mayPlay 4999 not not", "mayPlay 5000 not not")).toEqual(["true", "true", "false"]);
+  expect(story("mayPlay 0 silenced not", "mayPlay 0 not behind")).toEqual(["false", "false"]);
 });
 
 rings("it waits out the second in which Android mutes what follows the app's last notification", () => {
