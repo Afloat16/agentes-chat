@@ -66,7 +66,7 @@ import { useWaitingApprovals } from "../shared/queries";
 import { SheetHostProvider } from "../shared/SheetHost";
 import { useStopper, useTasksToday } from "./hooks";
 import { endedOf, heldRow, requestWords, rowState, taskHref, taskNowWords, taskSection, taskStepLines } from "./logic";
-import { StateLine, useAgentColor } from "./parts";
+import { EndMark, HowLong, MarkedLine, StateLine, useAgentColor } from "./parts";
 
 const ANDROID = Platform.OS === "android";
 
@@ -196,25 +196,10 @@ function Ended({ task }: { task: EndedTask }) {
       task={task}
       title={title}
       state={
-        <View style={styles.row}>
-          {state === "done" ? (
-            <PixelDone size={12} />
-          ) : state === "failed" ? (
-            <PixelFail size={12} />
-          ) : (
-            <PixelStopped size={10} />
-          )}
-          <Text
-            variant="small"
-            tone={state === "done" ? "ok" : state === "failed" ? "danger" : "muted"}
-            numberOfLines={1}
-          >
-            {endedText(t, task, meId, (id) => dir.anyAgent(id)?.name)}
-          </Text>
-          <Text variant="small" tone="faint" style={styles.num}>
-            {`· ${formatDuration(t, took)}`}
-          </Text>
-        </View>
+        <MarkedLine mark={<EndMark state={state} />} tone={state === "failed" ? "ink" : "ink2"}>
+          {endedText(t, task, meId, (id) => dir.anyAgent(id)?.name)}
+          <HowLong>{formatDuration(t, took)}</HowLong>
+        </MarkedLine>
       }
       working={false}
       now={null}
@@ -469,10 +454,11 @@ function AskInChat({
         <View style={styles.ask}>
           <Text variant="title">{said}</Text>
           {open ? (
-            <View style={styles.acts}>
+            <View style={styles.decide}>
               <Button
                 variant="primary"
-                size="card"
+                size="ask"
+                wide
                 label={asked ? t("mobile.taskManager.answer") : t("taskManager.actions.open")}
                 onPress={() => router.push(open)}
               />
@@ -488,7 +474,8 @@ function AskInChat({
 const SHOWN = 4;
 
 /**
- * "Passos · N": a row each, its mark (done, the orbit while it runs, amber while it waits on you), what it did and when.
+ * "Passos · N": a row each, its mark (done, the orbit while it runs, the waiting mark while it waits on you), what it
+ * did and when.
  * With many, the last few and "Ver os N passos", which shows them all in place. Asked again when its count moves.
  */
 function TaskSteps({
@@ -552,7 +539,7 @@ function TaskSteps({
   );
 }
 
-/** A step's mark: done, the orbit while it runs, amber while it waits on you, stopped, or failed. */
+/** A step's mark: done, the orbit while it runs, the waiting mark while it waits on you, stopped, or failed. */
 export function StepMark({
   state,
   held,
@@ -563,7 +550,7 @@ export function StepMark({
   color: AgentColorName;
 }) {
   const c = useColors();
-  if (held) return <Icon name="wait" size={13} color={c.amber} />;
+  if (held) return <Icon name="wait" size={13} color={c.ink} />;
   if (state === "run") return <PixelOrbit color={color} size={12} />;
   if (state === "fail") return <PixelFail size={12} />;
   if (state === "stop") return <PixelStopped size={10} />;
@@ -588,7 +575,6 @@ export function StepRow({
   time: string | null;
   held: boolean;
 }) {
-  const c = useColors();
   // The mark's box: as tall as the words' line, the mark on its middle (the capitals', where a mark beside words sits).
   const line = textLineOf("small", useFontScale()).height;
   const [lines, setLines] = useState(1);
@@ -602,9 +588,9 @@ export function StepRow({
       <View style={[styles.lead, { height: line }]}>{leading}</View>
       <Text
         variant="small"
-        tone="ink2"
+        tone={held ? "ink" : "ink2"}
         onTextLayout={(e) => setLines(Math.max(1, e.nativeEvent.lines.length))}
-        style={[styles.grow, held ? { color: c.amber } : null]}
+        style={styles.grow}
       >
         {label}
       </Text>
@@ -620,7 +606,6 @@ export function StepRow({
 const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0, gap: 2 },
   scroll: { paddingHorizontal: SCREEN_X, paddingTop: SPACE[4] },
-  row: { flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 },
   num: { fontVariant: ["tabular-nums"] },
   // A group with no header of its own: 20 under the one before.
   apart: { marginTop: 20 },
@@ -639,7 +624,6 @@ const styles = StyleSheet.create({
   ask: { gap: 4, paddingHorizontal: GROUPED_ROW.padX, paddingTop: 14, paddingBottom: 16 },
   // Its decision 12 under its words, as a card's foot.
   decide: { marginTop: 8 },
-  acts: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 8 },
   step: {
     flexDirection: "row",
     alignItems: "center",

@@ -6,7 +6,8 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native";
 import Animated, { LayoutAnimationConfig } from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
-import { EmptyState, SCREEN_X, SkeletonList, Text } from "@/ui";
+import { EmptyState, PAGE_X, RoomyPage, SkeletonList, Text } from "@/ui";
+import { SPACE } from "@/ui/rhythm";
 import { LIST_FIRST } from "../chats/logic";
 import { moreAction } from "../settings/parts";
 import { LoadFailed, useEmptyLook } from "../shared/FirstUse";
@@ -23,15 +24,17 @@ const NONE: never[] = [];
 
 /**
  * The task manager (ADR 0128), pushed from Agentes under its large title "Em andamento": the tasks by how each stands
- * (`TaskSections`), what waits on you first, then what works, what comes later and what ended today, each a two-line
- * row that opens its own screen, where it is said whole and where it is stopped. The tasks the viewer may not see are
- * counted in one faint line; with nothing on, the empty state says so. Admins pause every agent from the bar's "…"
+ * (`TaskSections`), what waits on you first, then what works, what comes later and what ended today, each a row as
+ * Conversas' that opens its own screen, where it is said whole and where it is stopped. The tasks the viewer may not
+ * see are counted in one faint line; with nothing on, the empty state says so. Admins pause every agent from the bar's "…"
  * (ADR 0340); while they are paused, who did it leads the page, with Resume for admins.
  */
 export function TaskManagerScreen() {
   return (
     <SheetHostProvider>
-      <TaskManager />
+      <RoomyPage>
+        <TaskManager />
+      </RoomyPage>
     </SheetHostProvider>
   );
 }
@@ -126,5 +129,5 @@ function TaskManager() {
 
 const styles = StyleSheet.create({
   // Under the large title's words, before the sections.
-  hidden: { paddingHorizontal: SCREEN_X, paddingTop: 4 },
+  hidden: { paddingHorizontal: PAGE_X, paddingTop: SPACE[1] },
 });

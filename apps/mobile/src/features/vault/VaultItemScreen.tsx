@@ -50,7 +50,7 @@ import {
   vaultHref,
   websiteOrigin,
 } from "./logic";
-import { AccessRows, CertificateFields, InputField, SavedValue, useVaultNames } from "./parts";
+import { AccessRows, CertificateFields, DescriptionField, InputField, SavedValue, useVaultNames } from "./parts";
 
 /**
  * An item's page (ADR 0144), the web's item dialog as a pushed screen: its fields by kind (a password or a key only
@@ -319,22 +319,14 @@ function ItemPage({ item }: { item: VaultItemDetail }) {
         />
       ) : null}
 
-      {item.kind !== "contact" ? (
+      {item.kind !== "contact" && (editable || form.description) ? (
         <>
           <Gap />
           <GroupedList>
-            <InputField
-              label={t("mobile.vault.field.description")}
-              hint={{
-                name: t("common.about", { label: t("mobile.vault.field.description") }),
-                text: t("mobile.vault.field.descriptionHelp"),
-              }}
+            <DescriptionField
               value={form.description}
               onChange={(description) => set({ description })}
               editable={editable}
-              maxLength={LIMITS.description}
-              autoCapitalize="sentences"
-              placeholder={t("mobile.vault.field.descriptionPlaceholder")}
             />
           </GroupedList>
         </>

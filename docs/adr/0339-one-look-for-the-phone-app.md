@@ -135,6 +135,11 @@ each language (`read-words.ts`), so it answers at every letter and with no conne
 and what it didn't understand stays in the name. "More options" goes on in the whole form with all of it. Once made, the
 same glass says so, with the way there. Closed, or refused by the server, nothing written is lost.
 
+The message field says things of its own the same way. What there is to know about a message before it goes (an agent it
+names isn't in the channel or won't answer, the text is too long, AI isn't allowed yet) is a row of the field's own
+glass, over what it answers and its files, never a bar on top of it. Its mark stands over the "+", its words start where
+the message's do and its close is over the send button.
+
 What one is doing stays under the thumb and the page never jumps. On an iPhone a field asks for the keyboard two frames
 after it is drawn. On both systems it lets go of the keyboard first and the page changes after it. The glass goes up
 and down with the keyboard, in the keyboard's own animation.

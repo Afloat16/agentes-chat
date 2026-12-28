@@ -1,9 +1,7 @@
 import { useWorkspaceApprovalsLevel } from "@agenteschat/client";
-import { brandLook } from "@agenteschat/client/lib/brand-look";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { PLUGIN_OTHER, pluginCapabilities, pluginName, pluginWords } from "@agenteschat/client/lib/plugins";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
-import { useHeaderHeight } from "expo-router/react-navigation";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -23,25 +21,20 @@ import {
   Text,
   useTheme,
 } from "@/ui";
-import { CoverBarBackdrop, CoverParallax, useCoverScroll } from "@/ui/cover";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useOrgId } from "../shared/hooks";
+import { PaperBar, usePaper } from "../shared/PaperPage";
 import { pickOne } from "../shared/PickerSheet";
 import { PushedHeader } from "../shared/parts";
 import { agentOptions } from "../shared/pick-options";
 import { SheetHostProvider } from "../shared/SheetHost";
-import { BrandArt } from "./BrandArt";
-import { ConnectorIcon, MARK_SHADOW } from "./ConnectorIcon";
+import { BRAND_ART, BRAND_MARK, BrandHero } from "./BrandHero";
+import { ConnectorIcon } from "./ConnectorIcon";
 import { openService, useGallery } from "./ConnectorsScreen";
 import { KindTag } from "./KindTag";
 import { noticeIcon, PluginSheet } from "./PluginFlow";
 import { defaultPluginAgent, type PluginTile, pluginAgents } from "./plugins";
-
-/** The page's brand art, behind the bar and the mark, going into the page under it (a service page's). */
-const SKY = 300;
-/** The plugin's mark over its art. */
-const MARK = 100;
 
 /**
  * A plugin of the store (ADR 0280) on a page of its own, as a service's page and the web's plugin dialog: its mark on
@@ -87,7 +80,7 @@ function Plugin({ id }: { id: string }) {
 
 function Page({ plugin, g }: { plugin: PluginTile; g: ReturnType<typeof useGallery> }) {
   const { t, i18n } = useTranslation();
-  const { colors: c, scheme } = useTheme();
+  const { colors: c } = useTheme();
   const insets = useSafeAreaInsets();
   const dir = useDirectory();
   const { recipe } = plugin;
@@ -109,13 +102,10 @@ function Page({ plugin, g }: { plugin: PluginTile; g: ReturnType<typeof useGalle
     if (id) setPicked(id);
   };
   const install = () => agent && g.sheet.open(<PluginSheet plugin={recipe.id} agentId={agent.id} />);
-  const { y, onScroll } = useCoverScroll();
-  const headerHeight = useHeaderHeight();
+  const { paper, onScroll } = usePaper();
 
   return (
-    <View style={[styles.fill, { backgroundColor: c.grouped }]}>
-      {/* The clear bar over the art: the system's back alone (nothing of ours in it). */}
-      <PushedHeader title="" plate solid={false} grouped />
+    <View style={[styles.fill, { backgroundColor: c.bg }]}>
       <Animated.ScrollView
         style={styles.fill}
         onScroll={onScroll}
@@ -123,60 +113,46 @@ function Page({ plugin, g }: { plugin: PluginTile; g: ReturnType<typeof useGalle
         contentInsetAdjustmentBehavior="never"
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
       >
-        <View>
-          <CoverParallax y={y} style={styles.sky}>
-            <BrandArt
-              look={brandLook(plugin.iconUrl, plugin.brandColor)}
-              template="pattern"
-              surface={c.grouped}
-              dark={scheme === "dark"}
-              words="down"
-            />
-          </CoverParallax>
-          <View style={[styles.hero, { paddingTop: insets.top + 58 }]}>
-            <View style={[styles.mark, { boxShadow: MARK_SHADOW }]}>
-              <ConnectorIcon def={plugin} label={name} size={MARK} />
-            </View>
-            <View style={styles.nameRow}>
-              <Text variant="display2" style={styles.shrink} numberOfLines={2}>
-                {name}
+        <BrandHero
+          paper={paper}
+          brand={plugin}
+          mark={<ConnectorIcon def={plugin} label={name} size={BRAND_MARK} />}
+          title={name}
+          tag={<KindTag kind="plugin" />}
+        >
+          <Text variant="small" tone="muted" style={styles.center} numberOfLines={3}>
+            {t(`plugins.${words}.text`)}
+          </Text>
+          <View style={styles.act}>
+            {agent && grammar ? (
+              <>
+                <RowPressable
+                  onPress={() => void choose()}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${t("plugins.on")} ${agent.name}`}
+                  accessibilityHint={t("plugins.agentLabel")}
+                  style={styles.on}
+                >
+                  <Text variant="small" tone="muted">
+                    {t("plugins.on")}
+                  </Text>
+                  <AgentFace agentId={agent.id} size={20} live={false} />
+                  <Text variant="small" style={styles.bold} numberOfLines={1}>
+                    {agent.name}
+                  </Text>
+                  <Disclosure />
+                </RowPressable>
+                <View style={styles.button}>
+                  <Button variant="primary" size="md" wide label={t("plugins.install", grammar)} onPress={install} />
+                </View>
+              </>
+            ) : (
+              <Text variant="small" tone="muted" style={styles.center}>
+                {t("plugins.noAgents")}
               </Text>
-              <KindTag kind="plugin" />
-            </View>
-            <Text variant="small" tone="muted" style={styles.center} numberOfLines={3}>
-              {t(`plugins.${words}.text`)}
-            </Text>
-            <View style={styles.act}>
-              {agent && grammar ? (
-                <>
-                  <RowPressable
-                    onPress={() => void choose()}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${t("plugins.on")} ${agent.name}`}
-                    accessibilityHint={t("plugins.agentLabel")}
-                    style={styles.on}
-                  >
-                    <Text variant="small" tone="muted">
-                      {t("plugins.on")}
-                    </Text>
-                    <AgentFace agentId={agent.id} size={20} live={false} />
-                    <Text variant="small" style={styles.bold} numberOfLines={1}>
-                      {agent.name}
-                    </Text>
-                    <Disclosure />
-                  </RowPressable>
-                  <View style={styles.button}>
-                    <Button variant="primary" size="md" wide label={t("plugins.install", grammar)} onPress={install} />
-                  </View>
-                </>
-              ) : (
-                <Text variant="small" tone="muted" style={styles.center}>
-                  {t("plugins.noAgents")}
-                </Text>
-              )}
-            </View>
+            )}
           </View>
-        </View>
+        </BrandHero>
 
         <View style={styles.groups}>
           {/* What to know first, as a row of its own; the store's other way to the service under it. */}
@@ -217,19 +193,13 @@ function Page({ plugin, g }: { plugin: PluginTile; g: ReturnType<typeof useGalle
           <GroupedFooter>{t(`plugins.${words}.needs`)}</GroupedFooter>
         </View>
       </Animated.ScrollView>
-      <CoverBarBackdrop y={y} from={SKY - headerHeight - 24} to={SKY - headerHeight} height={headerHeight} />
+      <PaperBar paper={paper} title={name} cover={BRAND_ART} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  sky: { position: "absolute", top: 0, left: 0, right: 0, height: SKY },
-  hero: { alignItems: "center", gap: 4, paddingHorizontal: 16, paddingBottom: 16 },
-  mark: { marginBottom: 8, borderRadius: Math.round(MARK * 0.3) },
-  // The name and "Plugin" on one line, centered on it (never on its baseline); a long name gives way first.
-  nameRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, maxWidth: "100%" },
-  shrink: { flexShrink: 1, textAlign: "center" },
   center: { textAlign: "center" },
   act: { alignSelf: "stretch", alignItems: "center", gap: 4, marginTop: 12 },
   on: {

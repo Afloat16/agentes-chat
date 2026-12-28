@@ -151,7 +151,8 @@ export function ChatDock({
   captionBack,
   quoteInsert,
   replyAt,
-  composerBanner,
+  callStrip,
+  composerNotes,
   composerQuote,
   composerAttachments,
   pending,
@@ -223,7 +224,7 @@ export function ChatDock({
     | "captionBack"
     | "quoteInsert"
     | "replyAt"
-    | "composerBanner"
+    | "composerNotes"
     | "composerQuote"
     | "composerAttachments"
     | "pending"
@@ -267,6 +268,8 @@ export function ChatDock({
     /** Whether that greeting is on the screen now: it says so itself (most channels have none to show). */
     greeted: ValueStore<boolean>;
     banner: ReturnType<typeof noAiBanner>;
+    /** A call going on in this conversation: who is in it and Join, over the field. */
+    callStrip?: ReactNode;
     awayAsk: ReturnType<typeof useAwayAsk>;
     /** The conversation's messages, whose waiting requests the dock over the composer draws (`AskDock`). */
     asking: readonly Message[];
@@ -461,11 +464,13 @@ export function ChatDock({
                 mention={mentionCard}
                 quotes={composerQuotes}
                 focusAt={EDIT_FOCUS}
-                banner={composerBanner}
+                banner={callStrip}
+                notes={composerNotes}
                 quote={
                   // The save can't be called back once asked.
                   <Locked when={editing.saving} keepKeyboard>
                     <ComposerQuote
+                      alone
                       title={t("channel.editing")}
                       cancelLabel={t("common.cancel")}
                       onCancel={cancelEdit}
@@ -496,7 +501,8 @@ export function ChatDock({
                 insert={quoteInsert}
                 quotes={composerQuotes}
                 focusAt={replyAt}
-                banner={editing ? undefined : composerBanner}
+                banner={editing ? undefined : callStrip}
+                notes={editing ? undefined : composerNotes}
                 quote={answered}
                 attachments={composerAttachments}
                 sendEmpty={pending.length > 0}

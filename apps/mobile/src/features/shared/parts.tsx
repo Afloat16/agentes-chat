@@ -34,7 +34,7 @@ import {
   useScrollUnderPushedOptions,
   useTheme,
 } from "@/ui";
-import { BAR_SUBTITLE, BAR_TITLE } from "@/ui/cover";
+import { BAR_MAX_SCALE, BAR_SUBTITLE, BAR_TITLE } from "@/ui/cover";
 import { ROW_ICON, ROW_SMALL, useRowPlace } from "@/ui/Grouped";
 import { usePane, usePaneHeader } from "@/ui/pane";
 import { usePaneBack } from "@/ui/pane-back";
@@ -612,7 +612,12 @@ function HeaderTitle({
   return (
     <View style={[styles.headerTitle, IOS ? { maxWidth: width - 2 * side } : styles.titleEnd]}>
       {text ? (
-        <Text variant={BAR_TITLE.variant} numberOfLines={1} style={BAR_TITLE.style}>
+        <Text
+          variant={BAR_TITLE.variant}
+          numberOfLines={1}
+          maxFontSizeMultiplier={BAR_MAX_SCALE}
+          style={BAR_TITLE.style}
+        >
           {text}
         </Text>
       ) : (
@@ -625,6 +630,7 @@ function HeaderTitle({
         <Text
           variant={BAR_SUBTITLE.variant}
           numberOfLines={1}
+          maxFontSizeMultiplier={BAR_MAX_SCALE}
           style={[BAR_SUBTITLE.style, { color: lineColor ?? c.muted }]}
         >
           {line}

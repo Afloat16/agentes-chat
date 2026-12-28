@@ -139,6 +139,7 @@ function Choices({
         variant="secondary"
         size="sm"
         expanded={false}
+        wrap
         label={t(`peopleUsage.period.${period}`)}
         hint={t("peopleUsage.periodLabel")}
         onPress={pickPeriod}
@@ -253,7 +254,7 @@ function Limits({ view, source }: { view: UsageOverview; source: OverviewSource 
 
 const styles = StyleSheet.create({
   bold: { fontWeight: "600" },
-  // A long account's name takes a line of its own under the period.
+  // A long account's name takes a line of its own under the period. Both may wrap, so both are as tall.
   choices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   // On the card's first line, its icons on the card's own edge: the room around them hangs out of the line.
   tell: {

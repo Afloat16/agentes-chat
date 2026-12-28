@@ -90,6 +90,7 @@ export function HomeLayoutPage() {
       <GroupedHeader>{t("mobile.homeLayout.parts")}</GroupedHeader>
       <GroupedList>
         <ReorderList
+          bare
           items={items}
           keyOf={(item) => item}
           movable={layout.order.length}

@@ -391,7 +391,7 @@ function Chat({
     captionBack,
     channelAgents,
     composerAttachments,
-    composerBanner,
+    composerNotes,
     composerQuote,
     composerMedia,
     cancelEdit,
@@ -1245,16 +1245,8 @@ function Chat({
                   captionBack={captionBack}
                   quoteInsert={quoteInsert}
                   replyAt={replyAt}
-                  composerBanner={
-                    callStrip ? (
-                      <>
-                        {callStrip}
-                        {composerBanner}
-                      </>
-                    ) : (
-                      composerBanner
-                    )
-                  }
+                  callStrip={callStrip}
+                  composerNotes={composerNotes}
                   composerQuote={composerQuote}
                   composerAttachments={composerAttachments}
                   pending={pending}

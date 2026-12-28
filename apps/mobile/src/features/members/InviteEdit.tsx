@@ -240,11 +240,10 @@ export function EditInvitationScreen() {
   return (
     <SettingsPage
       title={title}
+      subtitle={t("members.invitations.label", { email: inv.email })}
       action={{ label: t("common.save"), onPress: () => void save(), disabled: !changed || expired || !start.loaded }}
       busy={busy}
     >
-      {/* Whose it is, whole: a long address wraps here, where the bar would cut it. */}
-      <GroupedFooter>{t("members.invitations.label", { email: inv.email })}</GroupedFooter>
       {expired ? (
         <>
           <Note icon="clock" inset>

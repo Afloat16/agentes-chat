@@ -74,7 +74,7 @@ import { ConnectorIcon } from "../../connectors/ConnectorIcon";
 import { openTemplatesAfterAbout } from "../../right-hand/FirstRun";
 import { useFailed } from "../../routines/hooks";
 import { resourceName, useConnectedById, useSetLevels } from "../../settings/hooks";
-import { Gap, Lead, SettingsPage, useUnsavedGuard } from "../../settings/parts";
+import { Gap, SettingsPage, useUnsavedGuard } from "../../settings/parts";
 import { Face } from "../../shared/Face";
 import { LoadFailed } from "../../shared/FirstUse";
 import { useDirectory, useMeId, useOwnsAgent } from "../../shared/hooks";
@@ -183,6 +183,7 @@ function AboutYouStep({ typed }: { typed: string | null }) {
   return (
     <SettingsPage
       title={t("agentSetup.firstRun.about.titlePersonal")}
+      subtitle={t("agentSetup.firstRun.about.descPersonal")}
       // Saving: the bar's spinner where Save was, the page locked under it.
       busy={save.isPending}
       action={{
@@ -203,7 +204,6 @@ function AboutYouStep({ typed }: { typed: string | null }) {
           ),
       }}
     >
-      <Lead>{t("agentSetup.firstRun.about.descPersonal")}</Lead>
       <Gap />
       <GroupedList>
         {LIFE_AREAS.map((area) => (
@@ -483,10 +483,10 @@ function WhereStep({ agent }: { agent: Agent }) {
   return (
     <SettingsPage
       title={t("agentSetup.where.title", g)}
+      subtitle={t("agentSetup.where.desc")}
       busy={busy}
       action={{ label: ok, onPress: () => void save(), disabled: !ready }}
     >
-      <GroupedFooter>{t("agentSetup.where.desc")}</GroupedFooter>
       <Gap />
       {ready ? null : (detail.isError && !detail.data) || visible.failed ? (
         <LoadFailed

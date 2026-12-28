@@ -33,7 +33,7 @@ import {
   vaultHref,
   websiteOrigin,
 } from "./logic";
-import { AccessRows, CertificateFields, InputField, ScopeRows } from "./parts";
+import { AccessRows, CertificateFields, DescriptionField, InputField, ScopeRows } from "./parts";
 import { openDraftAccess } from "./VaultAccessScreen";
 import { contactKeyboard, MatchRows } from "./VaultItemScreen";
 
@@ -221,15 +221,7 @@ export function VaultNewScreen({ scope: asked }: { scope: VaultScope }) {
               autoCapitalize="none"
               {...NEXT_FIELD}
             />
-            <InputField
-              label={t("mobile.vault.field.description")}
-              value={form.description}
-              onChange={(description) => set({ description })}
-              maxLength={LIMITS.description}
-              autoCapitalize="sentences"
-              placeholder={t("mobile.vault.field.descriptionPlaceholder")}
-              returnKeyType="done"
-            />
+            <DescriptionField value={form.description} onChange={(description) => set({ description })} />
           </GroupedList>
           <GroupedFooter>{keyHint}</GroupedFooter>
         </>
@@ -261,15 +253,7 @@ export function VaultNewScreen({ scope: asked }: { scope: VaultScope }) {
               autoCapitalize="characters"
               {...NEXT_FIELD}
             />
-            <InputField
-              label={t("mobile.vault.field.description")}
-              value={form.description}
-              onChange={(description) => set({ description })}
-              maxLength={LIMITS.description}
-              autoCapitalize="sentences"
-              placeholder={t("mobile.vault.field.descriptionPlaceholder")}
-              returnKeyType="done"
-            />
+            <DescriptionField value={form.description} onChange={(description) => set({ description })} />
           </GroupedList>
           <GroupedFooter>{keyHint}</GroupedFooter>
         </>

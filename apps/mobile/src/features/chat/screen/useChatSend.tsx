@@ -9,6 +9,7 @@ import {
   outbox,
   sendHelpers,
   UNTYPED,
+  useAiSharing,
   type useApi,
   useCreateMission,
   useMaxFileBytes,
@@ -430,9 +431,10 @@ export function useChatSend({
   // refused by the server and asked then (`settleSharing`).
   const toAgents = (text: string) =>
     Boolean(dmAgentId) || channelAgents.length > 0 || dir.agents.some((a) => mentionsHandle(text, a.handle));
-  // What "Agora não" kept from going: the line over the field, whose "Rever" asks again and sends it (`go`), or leaves
-  // it in the field (a take, what another app shared).
-  const [held, setHeld] = useState<{ go?: () => void } | null>(null);
+  // What "Agora não" kept from going: the note in the field, whose "Rever" asks again and sends it (`go`), or leaves it
+  // in the field (a take, what another app shared). Allowed meanwhile (in Conta, on another phone), nothing is missing.
+  const [notSent, setHeld] = useState<{ go?: () => void } | null>(null);
+  const held = useAiSharing().asks ? notSent : null;
   /** Sends with `go` once I said yes; false when there is nothing to ask here. */
   const holdForYes = (text: string, go: () => void, kept?: () => void): boolean => {
     if (!sharingAsks(qc) || !toAgents(text)) return false;
@@ -1035,7 +1037,8 @@ export function useChatSend({
   const namesLocked = locked.length > 0 && !editedId;
   // Gone as they join, whoever added them.
   const outside = offer && !editedId && !mentionMembers?.has(`agent:${offer}`) ? dir.agentById.get(offer) : undefined;
-  const composerBanner = useMemo(
+  // What to know before the message goes: the field's own first rows.
+  const composerNotes = useMemo(
     () =>
       namesLocked || held || (outside && channel) ? (
         <>
@@ -1120,7 +1123,7 @@ export function useChatSend({
     captionBack,
     channelAgents,
     composerAttachments,
-    composerBanner,
+    composerNotes,
     composerQuote,
     composerMedia,
     editing,

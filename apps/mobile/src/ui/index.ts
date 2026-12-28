@@ -32,6 +32,7 @@ export {
   type ComposerWorking,
   type SendHow,
 } from "./Composer";
+export { ComposerNote, FieldDrop, NOTE_FACE } from "./ComposerNote";
 export { Count, type CountProps } from "./Count";
 export { STRIP_GAP, stripStops } from "./card-strip";
 export { confirmAction } from "./confirm";

@@ -5,14 +5,24 @@ import { type ReactNode, type Ref, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TextInput, type TextInputInstance, type TextInputProps, View } from "react-native";
 import { pickSecretFile } from "@/lib/picked-secret";
-import { fieldText, GROUPED_ROW, GroupedField, GroupedHeader, GroupedList, GroupedRow, SecretInput, Text } from "@/ui";
+import {
+  fieldText,
+  GROUPED_ROW,
+  GroupedField,
+  GroupedHeader,
+  GroupedList,
+  GroupedRow,
+  GroupedTextField,
+  SecretInput,
+  Text,
+} from "@/ui";
 import { SPACE } from "@/ui/rhythm";
 import { Note } from "../ai/parts";
 import { useColors, useDirectory, useOrgId } from "../shared/hooks";
 import { pickSeveral } from "../shared/PickerSheet";
 import { MONO } from "../shared/parts";
 import { agentOptions } from "../shared/pick-options";
-import { agentsSummary, type Names, peopleSummary } from "./logic";
+import { agentsSummary, LIMITS, type Names, peopleSummary } from "./logic";
 
 /*
  * What the Vault's screens share (ADR 0144): names for the summaries, a field row, the scope choice, who has access,
@@ -118,6 +128,44 @@ export function InputField({
           {value}
         </Text>
       )}
+    </GroupedField>
+  );
+}
+
+/**
+ * What an item is for, read whole: its words wrap under their label. Return closes the keyboard, as in a form's last
+ * field, and the line breaks of what is pasted become spaces.
+ */
+export function DescriptionField({
+  value,
+  onChange,
+  editable = true,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  editable?: boolean;
+}) {
+  const { t } = useTranslation();
+  const label = t("mobile.vault.field.description");
+  const hint = { name: t("common.about", { label }), text: t("mobile.vault.field.descriptionHelp") };
+  return editable ? (
+    <GroupedTextField
+      label={label}
+      hint={hint}
+      multiline
+      value={value}
+      onChangeText={(text) => onChange(text.replace(/[\r\n]+/g, " "))}
+      maxLength={LIMITS.description}
+      autoCapitalize="sentences"
+      placeholder={t("mobile.vault.field.descriptionPlaceholder")}
+      returnKeyType="done"
+      submitBehavior="blurAndSubmit"
+    />
+  ) : (
+    <GroupedField label={label} hint={hint} stacked>
+      <Text variant="callout" selectable>
+        {value}
+      </Text>
     </GroupedField>
   );
 }
@@ -306,9 +354,15 @@ export function CertificateFields({
         <GroupedRow
           icon="file"
           label={t("vault.field.certificateFile")}
-          {...(name ? { sub: name, subLines: 0, media: true } : {})}
+          {...(name ? { sub: name, subLines: 0 } : {})}
           {...(editable
-            ? { value: t(name ? "plugins.flow.changeFile" : "plugins.flow.chooseFile"), onPress: () => void pick() }
+            ? {
+                action: {
+                  label: t(name ? "plugins.flow.changeFile" : "plugins.flow.chooseFile"),
+                  onPress: () => void pick(),
+                },
+                onPress: () => void pick(),
+              }
             : {})}
         />
         {value.file ? (

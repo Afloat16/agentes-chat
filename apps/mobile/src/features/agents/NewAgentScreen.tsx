@@ -55,22 +55,19 @@ import { modelChoices, usableModels } from "@agenteschat/client/lib/providers";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { mailLocalPart } from "@agenteschat/tokens/names";
 import { useNavigation } from "expo-router";
-import { HeaderHeightContext } from "expo-router/react-navigation";
-import { Fragment, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TextInput, type TextInputInstance, View } from "react-native";
 import { KeyboardAwareScrollView, type KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
 import Animated, {
   FadeIn,
   type SharedValue,
-  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withSequence,
   withSpring,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { scheduleOnRN } from "react-native-worklets";
 import { useOrg } from "@/providers/org";
 import {
   AgentAvatar,
@@ -98,7 +95,7 @@ import {
 } from "@/ui";
 import { DRAG_DISMISS } from "@/ui/auth/AuthScaffold";
 import { BUTTON_SIZES } from "@/ui/Button";
-import { CoverBarBackdrop, CoverParallax, useCoverScroll, useScrollFade } from "@/ui/cover";
+import { CoverParallax, useScrollFade } from "@/ui/cover";
 import { router } from "@/ui/navigation";
 import { PageFoot } from "@/ui/PageFoot";
 import { useReadableSide } from "@/ui/pane";
@@ -118,9 +115,10 @@ import { useFailed } from "../routines/hooks";
 import { proposedRoutineWhen } from "../routines/rule";
 import { Gap, SettingsPage, useUnsavedGuard } from "../settings/parts";
 import { useColors, useDirectory, useMeId, useOrgId } from "../shared/hooks";
+import { PaperBar, usePaper } from "../shared/PaperPage";
 import { PaperScreen } from "../shared/PaperScreen";
 import { pickOne } from "../shared/PickerSheet";
-import { FocusLive, goBack, PushedHeader, successHaptic, tapHaptic } from "../shared/parts";
+import { FocusLive, goBack, successHaptic, tapHaptic } from "../shared/parts";
 import { SheetHostProvider } from "../shared/SheetHost";
 import { TextArea } from "../shared/TextArea";
 import { markArrived } from "./arrival";
@@ -575,20 +573,13 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
   const starter = starterOf(pick);
 
   // The cover's sky lags behind the scroll and stretches on pull; the agent fades as it nears the bar, whose title is
-  // its name once the bubble has gone under it (set when the scroll crosses that line, never per frame).
-  const { y, onScroll } = useCoverScroll();
+  // its name once the bubble has gone under it.
+  const { paper, onScroll } = usePaper();
+  const { y, bar, gone } = paper;
   const page = useRef<KeyboardAwareScrollViewRef>(null);
   const [foot, setFoot] = useState<number>(BUTTON_SIZES.md.height);
-  const barBottom = useContext(HeaderHeightContext) || insets.top + PEEK_BAR;
-  const underBar = FACE_TOP - barBottom;
-  const [named, setNamed] = useState(false);
-  useAnimatedReaction(
-    () => y.get() > underBar + NAME_UNDER_BAR,
-    (now, before) => {
-      if (now !== before) scheduleOnRN(setNamed, now);
-    },
-    [underBar],
-  );
+  const underBar = FACE_TOP - bar;
+  useEffect(() => gone.set(underBar + NAME_UNDER_BAR), [gone, underBar]);
   // On a large screen the card keeps to the readable column under its sky, which runs edge to edge (ADR 0212).
   const side = useReadableSide();
   const sides = side > 0 ? { paddingHorizontal: SCREEN_X + side } : null;
@@ -1296,14 +1287,7 @@ function CardBody({ d, part }: { d: NewAgentDraft; part: CardPart }) {
           />
         )}
       </PageFoot>
-      {/* What the clear bar becomes behind the name once the cover is under it (the system draws it on iOS 26). */}
-      <CoverBarBackdrop y={y} from={underBar - 30} to={underBar + 70} height={barBottom} />
-      <PushedHeader
-        // The bar has no title while the cover shows: the name comes in once the bubble has gone under it.
-        title={named ? name.trim() || t("newAgent.title") : ""}
-        plate
-        solid={false}
-      />
+      <PaperBar paper={paper} title={name.trim() || t("newAgent.title")} cover={COVER_HEIGHT} />
     </View>
   );
 }
@@ -1464,8 +1448,6 @@ const FACE = 96;
 const COVER_FOOT = 14;
 /** Where the agent's top sits in the cover. */
 const FACE_TOP = COVER_HEIGHT - COVER_FOOT - FACE;
-/** The bar's height where no stack measures one: the iPhone's. */
-const PEEK_BAR = 44;
 /** How far the bubble scrolls past the bar's foot before the bar takes the name as its title. */
 const NAME_UNDER_BAR = 70;
 /** A name idea is a 24-point tag: 10 more around it reach the 44 a finger needs. */

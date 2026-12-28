@@ -31,6 +31,7 @@ import {
   GroupedHeader,
   GroupedList,
   GroupedRow,
+  GroupedTextField,
   IconButton,
   Locked,
   SearchField,
@@ -169,18 +170,14 @@ export function EndpointForm({
     <View style={styles.gap}>
       <Locked when={locked} style={styles.gap}>
         <GroupedList>
-          <GroupedField label={t("endpoint.name")}>
-            <TextInput
-              value={draft.name}
-              onChangeText={(name) => set({ name })}
-              placeholder={t("endpoint.namePlaceholder")}
-              placeholderTextColor={c.faint}
-              maxLength={80}
-              autoCorrect={false}
-              accessibilityLabel={t("endpoint.name")}
-              style={input}
-            />
-          </GroupedField>
+          <GroupedTextField
+            label={t("endpoint.name")}
+            value={draft.name}
+            onChangeText={(name) => set({ name })}
+            placeholder={t("endpoint.namePlaceholder")}
+            maxLength={80}
+            autoCorrect={false}
+          />
         </GroupedList>
         <View>
           <GroupedHeader>{t("endpoint.style")}</GroupedHeader>
@@ -192,34 +189,25 @@ export function EndpointForm({
           />
         </View>
         <GroupedList>
-          <GroupedField label={t("endpoint.address")}>
-            <TextInput
-              value={draft.baseURL}
-              onChangeText={(baseURL) => set({ baseURL })}
-              placeholder={endpointBaseExample(draft.style)}
-              placeholderTextColor={c.faint}
-              keyboardType="url"
-              autoCapitalize="none"
-              autoCorrect={false}
-              spellCheck={false}
-              accessibilityLabel={t("endpoint.address")}
-              style={input}
-            />
-          </GroupedField>
-          <GroupedField
+          <GroupedTextField
+            label={t("endpoint.address")}
+            value={draft.baseURL}
+            onChangeText={(baseURL) => set({ baseURL })}
+            placeholder={endpointBaseExample(draft.style)}
+            keyboardType="url"
+            autoCapitalize="none"
+            autoCorrect={false}
+            spellCheck={false}
+          />
+          <GroupedTextField
             label={t("endpoint.key")}
             hint={{ name: t("common.about", { label: t("endpoint.key") }), text: t("endpoint.keyHelp") }}
-          >
-            <TextInput
-              value={draft.apiKey}
-              onChangeText={(apiKey) => set({ apiKey })}
-              secureTextEntry
-              autoCapitalize="none"
-              autoCorrect={false}
-              accessibilityLabel={t("endpoint.key")}
-              style={input}
-            />
-          </GroupedField>
+            value={draft.apiKey}
+            onChangeText={(apiKey) => set({ apiKey })}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
         </GroupedList>
         <GroupedFooter>{t("endpoint.addressHelp", { example: endpointBaseExample(draft.style) })}</GroupedFooter>
       </Locked>

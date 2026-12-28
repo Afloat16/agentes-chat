@@ -26,7 +26,6 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   Platform,
-  Pressable,
   Text as RNText,
   ScrollView,
   StyleSheet,
@@ -66,9 +65,11 @@ import { scheduleOnRN } from "react-native-worklets";
 import { PixelStop } from "@/agent/PixelMarks";
 import { drafts } from "@/lib/drafts";
 import { readValueSync, STORED, writeValueSync } from "@/lib/storage";
+import { ComposerNote } from "./ComposerNote";
 import { composerLayout, hintFits, hintWords, noteHint, recordingHintInset } from "./composer-layout";
 import { PasteAnchor, type PastedImage } from "./EdgeBlur";
 import { FADE_OUT } from "./entrances";
+import { FIELD, FIELD_GAP, INSET, SEND, WORDS_IN } from "./field-columns";
 import { composerContent, composerGlass, composerSurface } from "./field-surface";
 import { focusField } from "./focus-field";
 import { Glass, liquidHere } from "./Glass";
@@ -76,12 +77,12 @@ import { haptics } from "./haptics";
 import { Icon } from "./Icon";
 import { PRESS_IN, PRESS_OUT, PressScale } from "./PressScale";
 import { withAlpha } from "./palette";
-import { TOUCH } from "./rhythm";
+import { RowAction } from "./RowAction";
 import { rippleOf } from "./ripple";
 import { os, systemText } from "./Text";
 import { useToast } from "./Toast";
 import { useTheme } from "./theme";
-import { CHROME_MAX_SCALE, CONTENT_MAX_SCALE, weights } from "./type-scale";
+import { CHROME_MAX_SCALE, CONTENT_MAX_SCALE } from "./type-scale";
 import { OnGlass, Rises } from "./useFieldSurface";
 
 /** The "@" (or, with `sigil`, the channel or the skill) being typed right before the caret. */
@@ -131,6 +132,8 @@ export interface PlusAnchor {
   ref: RefObject<ComponentRef<typeof View> | null>;
   out: SharedValue<number>;
 }
+
+export { FIELD_COLUMNS } from "./field-columns";
 
 export interface ComposerProps {
   /** Liquid Glass over a conversation's soft edge on supported iPhones. */
@@ -187,8 +190,13 @@ export interface ComposerProps {
   insert?: { at: number; apply: (text: string, caret: number) => { text: string; caret: number } | null } | null;
   /** A change here brings the keyboard up ("Responder" on a message). */
   focusAt?: number;
-  /** Right above the field (a call going on, an agent it names that can't answer). */
+  /** Right above the field, on a surface of its own (a call going on). */
   banner?: ReactNode;
+  /**
+   * What to know about the message before it goes (an agent it names who isn't here or won't answer), a `ComposerNote`
+   * each: the field's own first rows, over all the rest so that nothing under them moves as one comes.
+   */
+  notes?: ReactNode;
   /** What the next message answers (a message, part of a live file): the field's own first row, over its files. */
   quote?: ReactNode;
   /**
@@ -246,8 +254,6 @@ export interface ComposerProps {
 
 const ANDROID = Platform.OS === "android";
 
-/** The capsule's one-line height: iOS's round buttons 8 inside it, on Android Material's 40dp icon buttons 6 inside it. */
-const FIELD = 52;
 /**
  * The field's one-line height: the dock's first guess at its own height (`ChatScreen`'s `DOCK_LINE`) and the circle
  * the attachment panel grows from (`useAttachPanel`) read it.
@@ -275,11 +281,6 @@ const COVER = { transitionTimingFunction: cubicBezier(0.23, 1, 0.32, 1) };
 const UNCOVER = { transitionTimingFunction: "ease-in-out" as const };
 
 /**
- * The round buttons in the capsule (the "+", the stickers, send, stop, the mic): 36 on iOS; on Android Material's icon
- * button, a 40dp container (IconButtonSmallTokens).
- */
-const SEND = ANDROID ? 40 : 36;
-/**
  * The formatting bar's buttons: 36 on iOS, the bar 44 tall with its 4 around them (a finger's target); Android's 40dp
  * icon buttons in a 48dp bar.
  */
@@ -289,23 +290,10 @@ const ANDROID_GLYPH = 24;
 /** How far the "+"'s glyph slides as the attachment panel takes its place. */
 const PLUS_SLIDE = 12;
 /**
- * Space around the round buttons inside the capsule: they sit centered on the first line. It is also the slop that
- * takes a button to the capsule's height under the finger, up to its own edges.
- */
-const INSET = (FIELD - SEND) / 2;
-/**
  * The corner of a card in the field's row of files (`attachments`): it sits `INSET` from the field's top and side, so
  * its corner is concentric with the field's.
  */
 export const COMPOSER_FILE_RADIUS = FIELD / 2 - INSET;
-/** Between the capsule's parts: the "+", the words, the stickers and the button at its end. */
-const FIELD_GAP = 8;
-/**
- * The capsule's columns, for what lines up with it over the field (the working line, `WorkingLine`): its inset, the
- * round buttons' size (the "+" at its start, the filled circle at its end) and the gap before the words. The words
- * start at `inset + button + gap` from the capsule's edge; the last button ends `inset` from the other.
- */
-export const FIELD_COLUMNS = { inset: INSET, button: SEND, gap: FIELD_GAP } as const;
 /**
  * The slop of a button's own box in the capsule, on Android: a touch outside a view's box never reaches what is inside
  * it there, so the box takes the button's slop too, and the capsule's height reaches the button.
@@ -364,11 +352,6 @@ const BAR_OUT = FadeOut.duration(100);
  */
 const FORMAT_GAP = ANDROID ? 8 : 2;
 const FORMAT_SLOP = ANDROID ? 4 : { top: 4, bottom: 4 };
-/**
- * "Enviar como arquivo" on Android: its line takes the room of a 48dp target inside its own box, a touch outside the
- * box never reaching it there.
- */
-const AS_FILE_PAD = (TOUCH - (systemText("footnote").lineHeight ?? TOUCH)) / 2;
 
 /** Where a composer's floating parts go when the screen draws them outside its measured box (`ComposerProps.float`). */
 export interface ComposerFloatSlot {
@@ -474,6 +457,7 @@ export function Composer({
   insert,
   focusAt,
   banner,
+  notes,
   quote,
   quotes,
   attachments,
@@ -577,7 +561,8 @@ export function Composer({
   const has = typed || sendEmpty || Boolean(take);
   // The mic held: the field is the recording, nothing else shows around it.
   const holding = Boolean(voice?.overlay);
-  const hintsInTray = recordingHintInset(FIELD, { glass, holding, tray: Boolean(attachments || quote || prefix) });
+  const tray = Boolean(notes || tooLong || quote || prefix || attachments);
+  const hintsInTray = recordingHintInset(FIELD, { glass, holding, tray });
   const shownToken = focused && mention ? token : null;
   const stopMode = Boolean(working?.stop) && !has && !voice?.active;
   const button = has || stopMode;
@@ -785,41 +770,6 @@ export function Composer({
     <View>
       {float ? null : floating}
       {banner}
-      {tooLong ? (
-        <View
-          accessibilityRole="alert"
-          style={[styles.tooLong, ANDROID && styles.tooLongCentered, glass && styles.glassAlert]}
-        >
-          {glass ? <ComposerBackdrop radius={16} /> : null}
-          <RNText
-            maxFontSizeMultiplier={CHROME_MAX_SCALE}
-            style={[systemText("footnote", weights.regular), { color: colors.danger }]}
-          >
-            {tooLongText(t, i18n.language, text.trim().length)}
-            {onLongAsFile ? "" : ` ${t("channel.tooLong.fix")}`}
-          </RNText>
-          {onLongAsFile ? (
-            // iOS: an 18-point line, 13 of slop around it gives the 44-point target. Android: the line in a 48dp box of
-            // its own (`AS_FILE_PAD`), Material's press drawn over it.
-            <Pressable
-              accessibilityRole="button"
-              hitSlop={ANDROID ? undefined : 13}
-              android_ripple={rippleOf(colors.ripple)}
-              style={ANDROID ? styles.asFile : undefined}
-              onPress={() => {
-                put(onLongAsFile(textRef.current.trim()));
-              }}
-            >
-              <RNText
-                maxFontSizeMultiplier={CHROME_MAX_SCALE}
-                style={[systemText("footnote", weights.semibold), styles.tooLongAct, { color: colors.ink }]}
-              >
-                {t("channel.tooLong.asFile")}
-              </RNText>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
       {hintsInTray ? null : glass && holding && voice?.above ? (
         <View pointerEvents="none" style={styles.guides}>
           <ComposerBackdrop radius={16} />
@@ -847,13 +797,33 @@ export function Composer({
           pointerEvents={holding ? "none" : "auto"}
           style={[
             styles.field,
-            { paddingLeft: onPlus ? INSET : 16, paddingRight: button || mediaButton || mic ? INSET : 14 },
+            { paddingLeft: onPlus ? INSET : WORDS_IN, paddingRight: button || mediaButton || mic ? INSET : 14 },
             composerContent(glass, holding, reducedMotion),
             glass && (holding ? COVER : UNCOVER),
           ]}
         >
-          {/* What the message answers and what goes with it: a row each across the field, over the words and the send
-              button. */}
+          {/* What to know before it goes, what the message answers and what goes with it: a row each across the field,
+              over the words and the send button. */}
+          {notes ? <View style={onPlus ? styles.ownRow : styles.noteRow}>{notes}</View> : null}
+          {tooLong ? (
+            <View style={onPlus ? styles.ownRow : styles.noteRow}>
+              <ComposerNote
+                icon="alert"
+                wrong
+                acts={
+                  onLongAsFile ? (
+                    <RowAction
+                      strong
+                      label={t("channel.tooLong.asFile")}
+                      onPress={() => put(onLongAsFile(textRef.current.trim()))}
+                    />
+                  ) : null
+                }
+              >
+                {`${tooLongText(t, i18n.language, text.trim().length)}${onLongAsFile ? "" : ` ${t("channel.tooLong.fix")}`}`}
+              </ComposerNote>
+            </View>
+          ) : null}
           {quote ? (
             <View hitSlop={BOX_SLOP} style={styles.ownRow}>
               {quote}
@@ -1401,21 +1371,7 @@ export const placeholderText: TextStyle = {
 };
 
 const styles = StyleSheet.create({
-  // Why the words can't go, then the way out after them, or under them when it doesn't fit.
-  tooLong: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    columnGap: 12,
-    rowGap: 4,
-    paddingHorizontal: 16,
-    paddingBottom: 8,
-  },
-  // Android: the line and "Enviar como arquivo" on one middle line, the latter in its 48dp box.
-  tooLongCentered: { alignItems: "center" },
-  glassAlert: { paddingTop: 8, marginBottom: 4 },
   guides: { marginBottom: 4 },
-  asFile: { paddingVertical: AS_FILE_PAD },
-  tooLongAct: { textDecorationLine: "underline" },
   measure: { position: "absolute", top: 0, opacity: 0 },
   // The whole hint laid out unseen in the shown one's room: a second line says it doesn't fit (`noteHint`).
   hintRoom: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0 },
@@ -1426,6 +1382,8 @@ const styles = StyleSheet.create({
   spacer: { flex: 1 },
   // The field's whole width: a quote, or its files' cards as far from its top as from its side (`COMPOSER_FILE_RADIUS`).
   ownRow: { width: "100%" },
+  // Where there is no "+" the words start 16 in: a note's mark does too, and it keeps the field's whole width.
+  noteRow: { flexBasis: "100%", flexGrow: 1, marginLeft: INSET - WORDS_IN },
   trayHints: { ...StyleSheet.absoluteFill, justifyContent: "center" },
   inputFill: { flex: 0, width: "100%" },
   // Over the empty field's one line, centered on it.

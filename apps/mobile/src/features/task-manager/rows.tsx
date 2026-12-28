@@ -9,7 +9,7 @@ import {
 } from "@agenteschat/client";
 import { returnClock, returnWhen } from "@agenteschat/client/lib/agent-work";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { dayLabel, daysBetween, formatLineTime } from "@agenteschat/client/lib/format";
+import { dayLabel, daysBetween, formatLineTime, keepWhole } from "@agenteschat/client/lib/format";
 import {
   endedState,
   endedText,
@@ -28,36 +28,31 @@ import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanim
 import { STORED } from "@/lib/storage";
 import {
   Button,
-  Disclosure,
   Icon,
   LIST_PREVIEW,
-  PixelDone,
-  PixelFail,
+  ListRow,
   PixelOrbit,
   PixelStopped,
   Pressable,
-  RowPressable,
   SectionHeader,
   SheetTitle,
   slopOf,
   Text,
-  type TextTone,
-  textLineOf,
+  useFontScale,
   useReducedMotion,
+  useRowSize,
   useToast,
   weights,
 } from "@/ui";
-import { listRowBand } from "@/ui/list-row";
 import { router } from "@/ui/navigation";
-import { os } from "@/ui/Text";
-import { useFontScale } from "@/ui/text-scale";
-import { CHROME_MAX_SCALE } from "@/ui/type-scale";
+import { SPACE } from "@/ui/rhythm";
+import { CHROME_MAX_SCALE, rowLines } from "@/ui/type-scale";
 import { approvalHeadline } from "../approvals/parts";
 import { CollapsibleSection, useCollapsedSections } from "../chats/HomeSection";
 import { latestFirst } from "../chats/logic";
 import { chatHref } from "../links/logic";
 import { useOpenQueue } from "../queue/QueueSheet";
-import { AgentFace, OpensAgent } from "../shared/Face";
+import { Face, OpensAgent } from "../shared/Face";
 import { useColors, useDirectory, useErrorToast, useMeId, useNow, useOrgId, useWhen } from "../shared/hooks";
 import { type ActionItem, ActionList } from "../shared/parts";
 import { useWaitingApprovals } from "../shared/queries";
@@ -72,14 +67,14 @@ import {
   taskSection,
   tasksByState,
 } from "./logic";
-import { useAgentColor, WaitLines } from "./parts";
+import { EndMark, MarkedLine, useAgentColor, WaitLines } from "./parts";
 
 /**
  * The task manager's rows and sections (ADR 0128), the list's and an agent's tasks' alike: by how each task stands,
  * not by who asked. "Esperando você" and "Trabalhando" with their counts; "Mais tarde" (what waits its turn, is held or
  * waits on someone else, and the returns agents set), with why its line waits said once at its top; "Terminadas
- * hoje" folded until opened (remembered), or open while something in it can go on. Each row is two lines: its agent's
- * face, the title and its time, a chevron; under them how it stands, in its color.
+ * hoje" folded until opened (remembered), or open while something in it can go on. Each row is a list's own, a line
+ * each: its agent's face, the title and its time, and under them how it stands.
  */
 
 /** Rows whose agent moves (a long list stays light). */
@@ -195,7 +190,6 @@ export function TaskSections({
           state={rowState(task, stopping)}
           face={faces}
           live={i < LIVE_ROWS}
-          divider={i > 0}
           now={rowNow(task)}
           meId={meId}
           okWhat={okWhat.get(task.runId) ?? null}
@@ -203,6 +197,7 @@ export function TaskSections({
       </Animated.View>
     ));
   const later = by.later.length + returns.length;
+  const { side } = useRowSize();
   return (
     <>
       {by.you.length > 0 ? (
@@ -226,9 +221,9 @@ export function TaskSections({
           ))}
           <WaitLines tasks={by.later} now={minuteNow} />
           {rows(by.later)}
-          {returns.map((r, i) => (
+          {returns.map((r) => (
             <Animated.View key={r.messageId} {...fade} layout={layout}>
-              <ReturnRow item={r} face={faces} divider={by.later.length + i > 0} now={minuteNow} />
+              <ReturnRow item={r} face={faces} now={minuteNow} />
             </Animated.View>
           ))}
         </Animated.View>
@@ -243,7 +238,7 @@ export function TaskSections({
             onToggle={toggleEnded}
           >
             {continuable.length > 1 ? (
-              <View style={styles.all}>
+              <View style={[styles.all, { paddingHorizontal: side }]}>
                 <Button
                   variant="primary"
                   size="sm"
@@ -254,19 +249,12 @@ export function TaskSections({
                 />
               </View>
             ) : null}
-            {endedRows.slice(0, most).map((e, i) => (
+            {endedRows.slice(0, most).map((e) => (
               <Animated.View key={e.key} {...fade} layout={layout}>
                 {e.task ? (
-                  <EndedRow
-                    task={e.task}
-                    face={faces}
-                    divider={i > 0}
-                    meId={meId}
-                    going={going}
-                    onContinue={continueEnded}
-                  />
+                  <EndedRow task={e.task} face={faces} meId={meId} going={going} onContinue={continueEnded} />
                 ) : e.canceled ? (
-                  <CanceledReturnRow item={e.canceled} face={faces} divider={i > 0} meId={meId} />
+                  <CanceledReturnRow item={e.canceled} face={faces} meId={meId} />
                 ) : null}
               </Animated.View>
             ))}
@@ -283,37 +271,26 @@ const earlier = (task: EndedTask) => daysBetween(task.finishedAt, new Date()) > 
 /** "O computador do escritório está ocupado. Ver fila": over "Mais tarde", its line opens in a sheet (`QueueSheet`). */
 function BusyLine({ computer }: { computer: ComputerSummary }) {
   const { t } = useTranslation();
-  const c = useColors();
   const openQueue = useOpenQueue();
+  const { side } = useRowSize();
   return (
     <Pressable onPress={() => openQueue(computer.id)} accessibilityRole="link" hitSlop={slopOf(26)}>
-      <Text variant="small" tone="muted" style={[LIST_PREVIEW, styles.why]}>
+      <Text variant="small" tone="muted" style={[LIST_PREVIEW, styles.why, { paddingHorizontal: side }]}>
         {t("mobile.taskManager.computerBusy", { name: computer.name })}{" "}
-        <Text variant="small" style={[styles.semibold, { color: c.agent }]}>
-          {t("taskManager.queue.see")}
+        <Text variant="small" tone="ink" style={styles.semibold}>
+          {keepWhole(t("taskManager.queue.see"))}
         </Text>
       </Text>
     </Pressable>
   );
 }
 
-/** The words' color on a row's second line, by how it stands. */
-const TONE: Record<LineTone | "ok" | "danger" | "muted", TextTone | "amber"> = {
-  you: "amber",
-  working: "muted",
-  later: "faint",
-  stopping: "muted",
-  ok: "ok",
-  danger: "danger",
-  muted: "muted",
-};
-
 /**
- * A row, two lines (the lists' rows' look): its agent's face (with `face`; in its aura while it works), the title and
- * its time (faint, tabular) and a chevron; under them how it stands, its mark first, in its color. Hairlines from the
- * words' column.
+ * A row, as any list's (`ListRow`): its agent's face (with `face`; in its aura while it works), the title and its
+ * time, a line each, and under them how it stands, its mark first. It is quiet, and in the ink when it wants something
+ * of the reader (`calls`), as in Conversas.
  */
-function TwoLineRow({
+function StandsRow({
   agentId,
   face,
   working = false,
@@ -322,9 +299,8 @@ function TwoLineRow({
   time,
   mark,
   words,
-  tone,
-  divider,
-  chevron = true,
+  calls = false,
+  opens = true,
   action,
   onPress,
   said,
@@ -337,88 +313,53 @@ function TwoLineRow({
   time: string | null;
   mark?: ReactNode;
   words: string;
-  tone: keyof typeof TONE;
-  divider: boolean;
+  calls?: boolean;
   /** It opens a screen of its own (a task's); a return's row opens its sheet. */
-  chevron?: boolean;
-  /** Its button at the row's end, in the chevron's place, or under the words when the letters are large. */
-  action?: ReactNode;
+  opens?: boolean;
+  /** Its button at the row's end, or under the words when the letters are large (`under`). */
+  action?: ((under: boolean) => ReactNode) | null;
   onPress: () => void;
   /** What VoiceOver reads for the row. */
   said: string;
 }) {
-  const c = useColors();
-  const color = TONE[tone];
-  // The face on the words' first line, as the list's rows (`listRowBand`): its top with the title's beside the two
-  // lines (on Android centred on them, as Material's two-line item), at a large text size on the title's middle.
+  const { avatar, inset, side } = useRowSize();
   const fontScale = useFontScale();
-  const title1 = textLineOf("body", fontScale);
-  const band = {
-    maxHeight: listRowBand(os, FACE, {
-      title: title1,
-      twoLine: title1.height + 2 + textLineOf("small", fontScale, LIST_PREVIEW).height,
-      lines: 2,
-    }),
-  };
   const row = (
-    <RowPressable
-      hold={chevron}
+    <ListRow
+      {...(face
+        ? {
+            leading: (
+              <OpensAgent agentId={agentId}>
+                <Face who={{ type: "agent", id: agentId }} size={avatar} mode={working ? "run" : "idle"} live={live} />
+              </OpensAgent>
+            ),
+          }
+        : {})}
+      title={title}
+      time={time}
+      sub={
+        // Beside a button the words have less room, and end with when it stopped.
+        <MarkedLine mark={mark} tone={calls ? "ink" : "muted"} lines={rowLines(fontScale, action ? 2 : 1)}>
+          {words}
+        </MarkedLine>
+      }
+      opens={opens}
       onPress={onPress}
-      {...(chevron ? {} : { onLongPress: onPress })}
       accessibilityRole="button"
       accessibilityLabel={said}
-      style={[styles.row, face ? null : styles.bare, action && fontScale <= CHROME_MAX_SCALE ? styles.beside : null]}
-    >
-      {divider ? (
-        <View style={[styles.divider, face ? styles.faceDivider : null, { backgroundColor: c.separator }]} />
-      ) : null}
-      <View style={styles.parts}>
-        {face ? (
-          <View style={[styles.face, band]}>
-            <OpensAgent agentId={agentId}>
-              <AgentFace agentId={agentId} size={FACE} mode={working ? "run" : "idle"} live={live} />
-            </OpensAgent>
-          </View>
-        ) : null}
-        <View style={styles.words}>
-          <View style={styles.line}>
-            <Text variant="body" numberOfLines={1} style={styles.grow}>
-              {title}
-            </Text>
-            {time ? (
-              <Text variant="small" tone="faint" style={styles.num}>
-                {time}
-              </Text>
-            ) : null}
-            {chevron && !action ? <Disclosure /> : null}
-          </View>
-          <View style={styles.state}>
-            {mark}
-            <Text
-              variant="small"
-              // Beside a button they have less room, and end with when it stopped.
-              numberOfLines={action ? 2 : 1}
-              {...(color === "amber" ? {} : { tone: color })}
-              style={[LIST_PREVIEW, styles.shrink, color === "amber" ? { color: c.amber } : null]}
-            >
-              {words}
-            </Text>
-          </View>
-        </View>
-      </View>
-    </RowPressable>
+    />
   );
   if (!action) return row;
   // Beside large letters the button would leave the title a few of them: it goes under the words.
   return fontScale > CHROME_MAX_SCALE ? (
     <View>
       {row}
-      <View style={[styles.actionUnder, face ? styles.faceUnder : null]}>{action}</View>
+      <View style={[styles.under, { paddingLeft: face ? inset : side, paddingRight: side }]}>{action(true)}</View>
     </View>
   ) : (
-    <View style={styles.withAction}>
-      {row}
-      {action}
+    <View style={[styles.withAction, { paddingRight: side }]}>
+      <View style={[styles.beside, { marginRight: SPACE[3] - side }]}>{row}</View>
+      {action(false)}
     </View>
   );
 }
@@ -427,7 +368,7 @@ function TwoLineRow({
  * A task's mark on its second line: the agent's orbit while it works where no face leads the row (an agent's own
  * tasks; with its face, the face's aura says it: ADR 0084 §26), the stop's square while it stops.
  */
-function LineMark({ tone, color, face }: { tone: LineTone; color: AgentColorName; face: boolean }) {
+function lineMark(tone: LineTone, color: AgentColorName, face: boolean): ReactNode {
   if (tone === "working") return face ? null : <PixelOrbit color={color} size={MARK} />;
   if (tone === "stopping") return <PixelStopped size={MARK - 2} />;
   return null;
@@ -442,7 +383,6 @@ const TaskRow = memo(function TaskRow({
   state,
   face,
   live,
-  divider,
   now,
   meId,
   okWhat,
@@ -451,7 +391,6 @@ const TaskRow = memo(function TaskRow({
   state: RowState;
   face: boolean;
   live: boolean;
-  divider: boolean;
   now: number;
   meId: string | null;
   okWhat: string | null;
@@ -469,17 +408,16 @@ const TaskRow = memo(function TaskRow({
   // A clock while it works, how long it has waited on you; what comes later has no time of its own yet.
   const time = line.tone === "working" || line.tone === "you" ? taskTime(t, task, now) : null;
   return (
-    <TwoLineRow
+    <StandsRow
       agentId={task.agentId}
       face={face}
       working={line.tone === "working"}
       live={live}
       title={title}
       time={time}
-      mark={<LineMark tone={line.tone} color={color} face={face} />}
+      mark={lineMark(line.tone, color, face)}
       words={line.text}
-      tone={line.tone}
-      divider={divider}
+      calls={line.tone === "you"}
       onPress={() => router.push(taskScreenHref(task.runId))}
       said={[title, line.text, time].filter(Boolean).join(", ")}
     />
@@ -493,14 +431,12 @@ const TaskRow = memo(function TaskRow({
 function EndedRow({
   task,
   face,
-  divider,
   meId,
   going,
   onContinue,
 }: {
   task: EndedTask;
   face: boolean;
-  divider: boolean;
   meId: string | null;
   /** The ones being continued now: one press at a time. */
   going: readonly string[] | null;
@@ -515,38 +451,31 @@ function EndedRow({
   const at = earlier(task) ? dayLabel(t, i18n.language, task.finishedAt) : when.time(task.finishedAt);
   const goesOn = task.canContinue === true;
   return (
-    <TwoLineRow
+    <StandsRow
       agentId={task.agentId}
       face={face}
       title={title}
       time={goesOn ? null : at}
       action={
-        goesOn ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            label={t("common.continue")}
-            hint={title}
-            centered
-            loading={going?.includes(task.runId)}
-            disabled={going !== null}
-            onPress={() => onContinue([task.runId])}
-          />
-        ) : null
+        goesOn
+          ? (under) => (
+              <Button
+                variant="secondary"
+                size="sm"
+                label={t("common.continue")}
+                hint={title}
+                centered={!under}
+                loading={going?.includes(task.runId)}
+                disabled={going !== null}
+                onPress={() => onContinue([task.runId])}
+              />
+            )
+          : null
       }
-      mark={
-        state === "done" ? (
-          <PixelDone size={MARK} />
-        ) : state === "failed" ? (
-          <PixelFail size={MARK} />
-        ) : (
-          <PixelStopped size={MARK - 2} />
-        )
-      }
+      mark={<EndMark state={state} />}
       // Beside its button, the reason has one line: the day stays, today's hour is only said.
       words={goesOn && earlier(task) ? `${how} · ${at}` : how}
-      tone={state === "done" ? "ok" : state === "failed" ? "danger" : "muted"}
-      divider={divider}
+      calls={state === "failed"}
       onPress={() => router.push(taskScreenHref(task.runId))}
       said={[title, how, at].join(", ")}
     />
@@ -560,12 +489,10 @@ function EndedRow({
 const ReturnRow = memo(function ReturnRow({
   item,
   face,
-  divider,
   now,
 }: {
   item: PendingReturn;
   face: boolean;
-  divider: boolean;
   /** The minute's time: the row says a time of day. */
   now: number;
 }) {
@@ -597,15 +524,13 @@ const ReturnRow = memo(function ReturnRow({
     );
   };
   return (
-    <TwoLineRow
+    <StandsRow
       agentId={item.agentId}
       face={face}
       title={item.about}
       time={time}
       words={words}
-      tone="later"
-      divider={divider}
-      chevron={false}
+      opens={false}
       onPress={open}
       said={[item.about, agent, words].filter(Boolean).join(", ")}
     />
@@ -613,17 +538,7 @@ const ReturnRow = memo(function ReturnRow({
 });
 
 /** A return that won't come, among what ended today: who canceled it (nobody: its time found it couldn't). */
-function CanceledReturnRow({
-  item,
-  face,
-  divider,
-  meId,
-}: {
-  item: CanceledReturn;
-  face: boolean;
-  divider: boolean;
-  meId: string | null;
-}) {
+function CanceledReturnRow({ item, face, meId }: { item: CanceledReturn; face: boolean; meId: string | null }) {
   const { t, i18n } = useTranslation();
   const c = useColors();
   const dir = useDirectory();
@@ -641,16 +556,14 @@ function CanceledReturnRow({
       />,
     );
   return (
-    <TwoLineRow
+    <StandsRow
       agentId={item.agentId}
       face={face}
       title={item.about}
       time={at}
-      mark={<Icon name="clock" size={MARK + 1} color={c.faint} />}
+      mark={<Icon name="clock" size={MARK} color={c.faint} />}
       words={how}
-      tone="muted"
-      divider={divider}
-      chevron={false}
+      opens={false}
       onPress={open}
       said={[item.about, how, at].join(", ")}
     />
@@ -724,43 +637,18 @@ function ReturnSheet({
   );
 }
 
-/** A row's face: the lists' rows' size a step down, so two lines sit beside it. */
-const FACE = 40;
-/** A mark on a row's second line. */
+/** A mark before what a row's second line says. */
 const MARK = 12;
 
 const styles = StyleSheet.create({
-  // Two lines: 10 above and below them, at least 64 with a face (60 without).
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    minHeight: 64,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-  },
-  bare: { minHeight: 60 },
-  // A row and the button at its end, which stands on the 16 margin.
-  withAction: { flexDirection: "row", alignItems: "center", paddingRight: 16 },
-  beside: { flex: 1, minWidth: 0, paddingRight: 12 },
-  actionUnder: { alignItems: "flex-start", paddingHorizontal: 16, paddingBottom: 12 },
-  faceUnder: { paddingLeft: 16 + FACE + 12 },
-  // "Continue all", over the rows it takes on.
-  all: { alignItems: "flex-start", paddingHorizontal: 16, paddingBottom: 8 },
-  // The face and the words, as tall as the taller of them, centred in the row; the words centred in it.
-  parts: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 12 },
-  // The face's column, down the words as far as its band: their first line, never their middle.
-  face: { alignSelf: "stretch", justifyContent: "center" },
-  words: { flex: 1, minWidth: 0, gap: 2 },
-  line: { flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 },
-  // How it stands: its mark 6 before its words.
-  state: { flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 },
-  grow: { flex: 1, minWidth: 0 },
-  shrink: { flexShrink: 1, minWidth: 0 },
-  num: { fontVariant: ["tabular-nums"] },
   semibold: { fontWeight: weights.semibold },
-  divider: { position: "absolute", top: 0, right: 0, left: 16, height: StyleSheet.hairlineWidth },
-  // Under the words, past the face: 16 + 40 + 12.
-  faceDivider: { left: 16 + FACE + 12 },
-  // Said once over "Mais tarde"'s rows, on the 16 margin.
-  why: { paddingHorizontal: 16, paddingBottom: 6 },
+  // A row and the button at its end.
+  withAction: { flexDirection: "row", alignItems: "center" },
+  beside: { flex: 1, minWidth: 0 },
+  // From where the row's words start.
+  under: { alignItems: "flex-start", paddingBottom: SPACE[3] },
+  // "Continue all", over the rows it takes on.
+  all: { alignItems: "flex-start", paddingBottom: SPACE[2] },
+  // Said once over "Mais tarde"'s rows.
+  why: { paddingBottom: SPACE[1] },
 });

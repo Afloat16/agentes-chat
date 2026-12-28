@@ -21,7 +21,6 @@ import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
   Button,
-  Disclosure,
   EmptyState,
   EventPillAction,
   EventPillText,
@@ -123,7 +122,7 @@ export function PeopleList() {
               size="row"
               face={<Face who={{ type: "person", id: p.userId }} size={MEDIA_ROW.row.face} live={false} />}
               name={p.name}
-              end={<Disclosure />}
+              chevron
             >
               <Text variant="footnote" tone="ink2" style={styles.tabular}>
                 {use}

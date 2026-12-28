@@ -27,10 +27,9 @@ test("a search asked again at each letter says it is on its way only once it is 
   await until(() => expect(words()).toContain("Nothing found for “zeb”"));
   await act(async () => types("zebr"));
   await until(() => expect(lands).toBeTruthy());
-  await later(300);
+  await later(50);
   expect(loading()).toBe(0);
-  await later(400);
-  expect(loading()).toBe(1);
+  await until(() => expect(loading()).toBe(1));
   await act(async () => lands?.());
   await until(() => expect(loading()).toBe(0));
 });

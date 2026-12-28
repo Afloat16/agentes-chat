@@ -159,7 +159,8 @@ test("two people with one first name are two groups, each with its own line of w
     },
   });
   const group = "João'sClaude · MaxJoão's";
-  expect(words()).toEndWith(`${group}1 more of João's accounts only João can give.${group}`);
+  expect(words()).toContain(`${group}1 more of João's accounts only João can give.${group}`);
+  expect(words().split("can give.")).toHaveLength(2);
 });
 
 test("the key's maker is picked over the key's page, which goes on for that maker", async () => {

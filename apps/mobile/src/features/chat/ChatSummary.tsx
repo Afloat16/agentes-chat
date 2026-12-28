@@ -9,12 +9,13 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { serverUrl } from "@/lib/server";
 import { useOrg } from "@/providers/org";
-import { Button, EmptyState, GROUPED_ROW, SheetTitle, SkeletonList } from "@/ui";
+import { Button, EmptyState, GROUPED_ROW, SheetTitle, textLineOf, useFontScale } from "@/ui";
 import { useOpenDm } from "../new/useOpenDm";
 import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory } from "../shared/hooks";
 import { useSheet } from "../shared/SheetHost";
+import { TextBones } from "../shared/TextBones";
 import { requestComposerText } from "./composer-request";
 import { MessageText } from "./MessageText";
 
@@ -45,6 +46,7 @@ export function ChatSummary({
   const dir = useDirectory();
   const sheet = useSheet();
   const openDm = useOpenDm();
+  const { height } = textLineOf("body", useFontScale());
   // Asked once as it opens and again only by hand: each one is a model's work, and nothing here goes stale by itself.
   const { mutate, data, error, isError } = useMutation({
     mutationFn: () => api.chat.summary(orgId, channelId, threadId ?? undefined),
@@ -85,7 +87,7 @@ export function ChatSummary({
     <>
       <SheetTitle title={t("mobile.plus.summary")} />
       {!isError ? (
-        <SkeletonList rows={3} />
+        <TextBones line={height} />
       ) : noModel || isGone(error) || errorCode(error) === "summary.nothing" ? (
         <EmptyState
           size="inline"

@@ -1408,8 +1408,7 @@ export function FolderScreen({ machineId, path }: { machineId: string; path: str
   const grant = m?.access?.folders.find((f) => f.path === path);
   const folder = folderName(path);
   return (
-    <SettingsPage title={folder}>
-      <GroupedFooter>{path}</GroupedFooter>
+    <SettingsPage title={folder} subtitle={path}>
       {machines.isLoading ? <SkeletonList rows={2} /> : null}
       {machines.isError && !machines.data ? (
         <LoadFailed error={machines.error} onRetry={() => void machines.refetch()} />

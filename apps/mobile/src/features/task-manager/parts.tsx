@@ -1,5 +1,7 @@
 import { type AgentsPause, type ManagedTask, useContinueTasks } from "@agenteschat/client";
+import { keepUnits } from "@agenteschat/client/lib/format";
 import {
+  type endedState,
   pausedByText,
   type TaskWaitGroup,
   taskTime,
@@ -8,6 +10,7 @@ import {
   waitsOnYou,
 } from "@agenteschat/client/lib/task-manager";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
@@ -16,11 +19,15 @@ import {
   Icon,
   LineIcon,
   Notice,
+  PixelDone,
+  PixelFail,
   PixelStop,
   PixelStopped,
   SCREEN_X,
   Text,
+  type TextTone,
   useReducedMotion,
+  useRowSize,
   weights,
 } from "@/ui";
 import { SPACE } from "@/ui/rhythm";
@@ -39,8 +46,8 @@ const MARK = 12;
 
 /**
  * A task's mark: the clock in ink while it works (the agent's face beside it, in its aura, says it works: ADR 0084
- * §26), the waiting mark (amber: it waits on you), the faint clock while queued, held or waiting on someone else
- * (`yours` false), stopping.
+ * §26), the waiting mark (it waits on you), the faint clock while queued, held or waiting on someone else (`yours`
+ * false), stopping.
  */
 export function TaskMark({
   state,
@@ -63,9 +70,55 @@ export function TaskMark({
       ) : state === "queued" || isHeld(state) || !yours ? (
         <Icon name="clock" size={size + 1} color={c.faint} />
       ) : (
-        <Icon name="wait" size={size + 1} color={c.amber} />
+        <Icon name="wait" size={size + 1} color={c.ink} />
       )}
     </View>
+  );
+}
+
+/** How a task ended, as its mark: done, couldn't, stopped. */
+export function EndMark({ state }: { state: ReturnType<typeof endedState> }) {
+  if (state === "done") return <PixelDone size={MARK} />;
+  return state === "failed" ? <PixelFail size={MARK} /> : <PixelStopped size={MARK - 2} />;
+}
+
+/** How something stands: its mark, which keeps to the first line of its words however many they take. */
+export function MarkedLine({
+  mark,
+  size = MARK,
+  tone = "ink2",
+  lines,
+  children,
+}: {
+  /** None: the words alone. */
+  mark?: ReactNode;
+  /** As tall as the mark is. */
+  size?: number;
+  tone?: TextTone;
+  /** The most lines the words take (all they need when unsaid). */
+  lines?: number;
+  children: ReactNode;
+}) {
+  return (
+    <View style={styles.first}>
+      {mark ? (
+        <LineIcon variant="small" size={size} mark>
+          {mark}
+        </LineIcon>
+      ) : null}
+      <Text variant="small" tone={tone} numberOfLines={lines} style={styles.shrink}>
+        {children}
+      </Text>
+    </View>
+  );
+}
+
+/** How long, after the words of how it stands. */
+export function HowLong({ children }: { children: string }) {
+  return (
+    <Text variant="small" tone="faint" style={styles.num}>
+      {` · ${keepUnits(children)}`}
+    </Text>
   );
 }
 
@@ -75,9 +128,8 @@ export function useAgentColor(agentId: string): AgentColorName {
 }
 
 /**
- * "Trabalhando · 6:12", "Quer seu ok · 18 min" (amber: it waits on you; someone else's ok stays ink), "Parando…"
- * under the agent's name on a task's screen; a wait wraps whole, its mark on its first line's capitals, with what comes
- * next under it ("Volta sáb às 18:00", or when it should start in the computer's line). `said`: the words in place of
+ * "Trabalhando · 6:12", "Quer seu ok · 18 min" (it waits on you: in the ink), "Parando…" under the agent's name on a
+ * task's screen; a wait wraps whole, its mark on its first line's capitals, with what comes next under it ("Volta sáb às 18:00", or when it should start in the computer's line). `said`: the words in place of
  * the state's own (what it asks of you, which its screen's request says next, so nothing more goes under them).
  */
 export function StateLine({
@@ -92,27 +144,19 @@ export function StateLine({
   said?: string | null;
 }) {
   const { t, i18n } = useTranslation();
-  const c = useColors();
   const waits = (state === "ok" || state === "answer") && waitsOnYou(task);
   const own = taskStateWords(t, i18n.language, task, state, now);
   const words = said ? { state: said, next: null } : own;
   const line = (
-    <View style={styles.first}>
-      {/* At work, the agent's face over it wears its aura (ADR 0084 §26): the words alone say what it does. */}
-      {state === "working" ? null : (
-        <LineIcon variant="small" size={MARK + 4} mark>
-          <TaskMark state={state} yours={waits} />
-        </LineIcon>
-      )}
-      <Text variant="small" style={[styles.shrink, { color: waits ? c.amber : c.ink2 }]}>
-        {words.state}
-        {state === "stopping" ? null : (
-          <Text variant="small" tone="faint" style={styles.num}>
-            {` · ${taskTime(t, task, now)}`}
-          </Text>
-        )}
-      </Text>
-    </View>
+    <MarkedLine
+      // At work, the agent's face over it wears its aura (ADR 0084 §26): the words alone say what it does.
+      mark={state === "working" ? null : <TaskMark state={state} yours={waits} />}
+      size={MARK + 4}
+      tone={waits ? "ink" : "ink2"}
+    >
+      {words.state}
+      {state === "stopping" ? null : <HowLong>{taskTime(t, task, now)}</HowLong>}
+    </MarkedLine>
   );
   if (!words.next) return line;
   return (
@@ -168,8 +212,9 @@ function WaitLine({ group, now }: { group: TaskWaitGroup; now: number }) {
   const orgId = useOrgId();
   const failed = useFailed();
   const go = useContinueTasks(orgId);
+  const { side } = useRowSize();
   return (
-    <View style={styles.waitLine}>
+    <View style={[styles.waitLine, { paddingHorizontal: side }]}>
       <Text variant="subhead" tone="muted">
         {taskWaitGroupText(t, i18n.language, group, now)}
       </Text>
@@ -250,8 +295,8 @@ const styles = StyleSheet.create({
   starts: { marginLeft: MARK + 4 + 6 },
   paused: { marginHorizontal: SCREEN_X, marginTop: SPACE[4] },
   strong: { fontWeight: weights.semibold },
-  // Said once over the tasks it holds: a line on the 16 margin, never a plate.
-  waitLine: { gap: 8, alignItems: "flex-start", paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12 },
+  // Said once over the tasks it holds: a line on their margin, never a plate.
+  waitLine: { gap: SPACE[2], alignItems: "flex-start", paddingBottom: SPACE[3] },
   // As tall as the button it stands in for, so the row doesn't move.
   stopping: { minWidth: 36, height: 36, alignItems: "center", justifyContent: "center" },
   stopCompact: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
