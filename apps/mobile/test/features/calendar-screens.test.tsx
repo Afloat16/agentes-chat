@@ -181,7 +181,7 @@ test("a proposal names the service and who comes, and is confirmed there", async
   await show(<CalendarScreen />, { server: calendarIs([], { proposals: [proposal] }) });
   expect(words()).toContain("Teams, 45 min");
   expect(words()).toContain("With João and Ada");
-  expect(controls()).toEqual(expect.arrayContaining(["Confirm", "Another time"]));
+  expect(controls()).toEqual(expect.arrayContaining(["Confirm and invite", "Another time"]));
 });
 
 test("an agent's proposal in the chat says where it is held: the service, or the channel of its call", async () => {

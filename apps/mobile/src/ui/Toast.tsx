@@ -446,7 +446,8 @@ function ToastView({ item, replaced, onGone }: { item: Shown; replaced: boolean;
             <Icon name={item.icon ?? "check"} size={18} color={toneColor(colors, tone)} />
           )}
           <View style={styles.words}>
-            <Text variant="subhead" numberOfLines={1} style={styles.title}>
+            {/* Two lines either way: the title takes the second where nothing stands under it, as Android's does. */}
+            <Text variant="subhead" numberOfLines={item.subtitle ? 1 : 2} style={styles.title}>
               <CodeWords text={item.title} />
             </Text>
             {item.subtitle ? (

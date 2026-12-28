@@ -18,14 +18,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { frameClock } from "@/agent/clock";
 import { LivePause, useStillWhileScrolling } from "@/agent/live";
-import { BarFade } from "./BarFade";
-import { BAR_FADE } from "./bar-fade";
-import { CoverBarBackdrop, FadingHeaderTitle, useScrollFade } from "./cover";
+import { BarGround } from "./BarFade";
+import { CoverBarBackdrop, FadingHeaderTitle } from "./cover";
 import { chatScrollAnchor } from "./EdgeBlur";
 import { type HeaderAction, useHeaderActionOptions } from "./headerActions";
 import { LargeTitleHead, useLargeTitleScroll } from "./LargeTitleHead";
 import { ListGlide, useListGlide } from "./list-glide";
 import { useScrollUnderPushedOptions } from "./navigation";
+import { type Grows, nearsEnd } from "./near-end";
 import { PullDown, PulledContent, type PulledPage, useBouncePull, useFinger, usePulledPage } from "./PullDown";
 import { PullOrbit } from "./PullOrbit";
 import { ReadableColumn, usePane, usePaneHeader } from "./pane";
@@ -33,6 +33,7 @@ import { PULL_HOLDS } from "./pull-down";
 import { type PullStage, usePullStage } from "./pull-stage";
 import { RefreshControl } from "./RefreshControl";
 import { SCREEN_X } from "./rhythm";
+import { SCROLL_BARS } from "./scroll-bars";
 import { closeWaitingRows } from "./swipe-open";
 import { FootFollow, FootGround } from "./TabFoot";
 import { os, Text } from "./Text";
@@ -109,10 +110,10 @@ export interface LargeTitleScreenProps {
    */
   shows?: string;
   /**
-   * A list that holds a few rows and takes some more (`more`) each time its end comes near (`NEAR_END`): asked once for
-   * each length it has, and again when it is another list (`of`). Used with `drawnTitle`.
+   * A list that holds a few rows and takes some more (`more`) each time its end comes near (`nearsEnd`): asked once
+   * for each length it has, and again when it is another list (`of`). Used with `drawnTitle`.
    */
-  grows?: { of: string; more: () => void };
+  grows?: Grows;
   /**
    * Drawn fixed over the screen's foot, under the bar's band and the tab foot, never scrolling: what shows as the list
    * is pulled past its end (Conversas: the team peeking up from behind the tab bar) or what is out of view in it, handed
@@ -303,6 +304,7 @@ function SystemTitleScreen({
         <Animated.ScrollView
           ref={list}
           contentInsetAdjustmentBehavior="automatic"
+          showsVerticalScrollIndicator={SCROLL_BARS}
           style={[styles.screen, { backgroundColor: ground }]}
           // The search over it takes the tap on the status bar while it is open: with two lists it goes to neither.
           scrollsToTop={!covered}
@@ -502,6 +504,7 @@ function DrawnTitleScreen({
   const list = (
     <Animated.ScrollView
       ref={scroll.ref}
+      showsVerticalScrollIndicator={SCROLL_BARS}
       // The search over it takes the tap on the status bar while it is open: with two lists it goes to neither.
       scrollsToTop={!covered}
       onScroll={scroll.onScroll}
@@ -595,25 +598,6 @@ function DrawnTitleScreen({
   );
 }
 
-/** The scroll over which the bar's ground comes in on iOS: whole before what stands first reaches the bar. */
-const GROUND_IN = 16;
-
-/**
- * iOS: what a bar over a drawn title stands on once the list goes under it, as a conversation's does (`BarFade`). The
- * system's own ended in a hairline that cut the rows, and on a black page it was a gray box.
- */
-function BarGround({ y, bar, color }: { y: SharedValue<number>; bar: number; color: string }) {
-  const seen = useScrollFade(y, 0, GROUND_IN, true);
-  return (
-    <Animated.View pointerEvents="none" style={[styles.ground, { height: bar + BAR_FADE }, seen]}>
-      <BarFade color={color} bar={bar} />
-    </Animated.View>
-  );
-}
-
-/** How much of the list is left under the screen when its end counts as near, in screens: read ahead of a fling. */
-const NEAR_END = 1.5;
-
 /** Another list in the same place (`of`) starts at its top, `rest` over it, with nothing seen to scroll. */
 function useStartsOver(list: AnimatedRef<Animated.ScrollView>, rest: number, of: string | undefined) {
   const shown = useRef(of);
@@ -671,9 +655,7 @@ function useNearEnd(y: SharedValue<number>, grows: LargeTitleScreenProps["grows"
   useAnimatedReaction(
     () => {
       const length = content.get();
-      const tall = screen.get();
-      const near = length > 0 && tall > 0 && length - y.get() - tall < tall * NEAR_END;
-      return near && length !== told.get() ? length : 0;
+      return nearsEnd(y.get(), screen.get(), length) && length !== told.get() ? length : 0;
     },
     (length) => {
       if (length === 0) return;
@@ -741,7 +723,6 @@ const PULL_MARK = 56;
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  ground: { position: "absolute", top: 0, left: 0, right: 0 },
   // Under the system's large title, at the screen's sides as the lists and cards under it.
   subtitle: { paddingHorizontal: SCREEN_X, paddingBottom: 10 },
   // Above the content's top edge: only a pull-down brings it into view (the system's wheel sits there too).

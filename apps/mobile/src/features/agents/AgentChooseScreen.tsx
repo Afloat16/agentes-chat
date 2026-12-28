@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GROUPED_ROW, GroupedFooter, GroupedList, GroupedRow, haptics, SearchField, useTheme } from "@/ui";
 import { AGENT_SEARCH_FROM, agentsMatching } from "../dashboards/logic";
 import { AgentFace } from "../shared/Face";
+import { NoMatch } from "../shared/FirstUse";
 import { useDirectory } from "../shared/hooks";
 import { goBack, PushedHeader } from "../shared/parts";
 import { chooseAgents, useAgentChoose } from "./agent-choose";
@@ -88,12 +89,7 @@ export function AgentChooseScreen() {
         ) : null}
         {pick && searching && shown.length === 0 ? (
           // A search that names nobody says so, and offers to clear it.
-          <>
-            <GroupedFooter>{t("common.noMatch", { q: query.trim() })}</GroupedFooter>
-            <GroupedList>
-              <GroupedRow icon="x" label={t("filters.clearSearch")} onPress={() => setQuery("")} />
-            </GroupedList>
-          </>
+          <NoMatch q={query} onClear={() => setQuery("")} />
         ) : null}
         {pick && agents.length === 0 && !pick.none ? <GroupedFooter>{t("rolesPage.agents.none")}</GroupedFooter> : null}
         {pick?.note && !searching ? <GroupedFooter>{pick.note}</GroupedFooter> : null}

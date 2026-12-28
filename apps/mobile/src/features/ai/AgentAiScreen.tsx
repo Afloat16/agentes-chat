@@ -570,7 +570,7 @@ function AgentAiPage({ agentId }: { agentId: string }) {
         ) : brain.isPending ? (
           <SkeletonList rows={3} />
         ) : !view ? (
-          <LoadFailed onRetry={() => void brain.refetch()} />
+          <LoadFailed error={brain.error} onRetry={() => void brain.refetch()} />
         ) : (
           <>
             {/* Where it goes at its limit is read on a tap: the rows say what it thinks with now. */}
@@ -827,7 +827,7 @@ export function AgentModelScreen({ agentId, scope }: { agentId: string; scope?: 
           <SkeletonList rows={4} />
         ) : !view || view.brain === "model" ? (
           // An agent on an API key has no plan's models to pick here: what opened this can't be shown, as a failed load.
-          <LoadFailed onRetry={() => void brain.refetch()} />
+          <LoadFailed error={brain.error} onRetry={() => void brain.refetch()} />
         ) : (
           modelSections(rows).map((s) => (
             <Fragment key={s.maker ?? ""}>
@@ -844,7 +844,7 @@ export function AgentModelScreen({ agentId, scope }: { agentId: string; scope?: 
                       {...(r.note ? { hint: { name: t("common.about", { label: r.label }), text: r.note } } : {})}
                       {...(isAuto(r.value)
                         ? { icon: "sparkle" as const }
-                        : { leading: <ProviderLogo id={r.maker ?? mark} size="row" /> })}
+                        : { logo: <ProviderLogo id={r.maker ?? mark} size="row" /> })}
                       checked={checked}
                       disabled={!view.canEdit}
                       onPress={() => {

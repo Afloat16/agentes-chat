@@ -6,6 +6,8 @@ import { holdsAll, isEveryone, peopleWith, roleLock, roleName } from "@agentesch
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import {
+  confirmAction,
+  GROUPED_ROW,
   GroupedFooter,
   GroupedHeader,
   GroupedList,
@@ -13,12 +15,11 @@ import {
   type HeaderAction,
   type HeaderMenuItem,
   type IconName,
-  rowFace,
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { Note } from "../ai/parts";
-import { chooseAction, confirmAction, Gap, SettingsPage } from "../settings/parts";
+import { chooseAction, Gap, SettingsPage } from "../settings/parts";
 import { Face } from "../shared/Face";
 import { goBack, successHaptic } from "../shared/parts";
 import { OWNER_ROLE, tabValues } from "./logic";
@@ -106,7 +107,6 @@ function CargoPage({ role, people }: { role: OrgRole; people: Person[] }) {
       title: t("rolesPage.deleteTitle", { name }),
       text: t("common.joinSentences", { a: t("rolesPage.deleteText"), b: t("common.cantUndo") }),
       action: t("rolesPage.delete"),
-      cancel: t("common.cancel"),
       onConfirm: () =>
         remove.mutate(role.id, {
           onSuccess: () => {
@@ -124,7 +124,7 @@ function CargoPage({ role, people }: { role: OrgRole; people: Person[] }) {
       ? [
           {
             label: t("mobile.roles.inviteWith"),
-            icon: "person" as const,
+            icon: "personAdd" as const,
             sf: "person.badge.plus" as const,
             onPress: () => router.push({ pathname: "/invite-people", params: { role: role.id } }),
           },
@@ -132,7 +132,12 @@ function CargoPage({ role, people }: { role: OrgRole; people: Person[] }) {
       : []),
     ...(mine
       ? [
-          { label: t("rolesPage.duplicate"), icon: "copy" as const, sf: "doc.on.doc" as const, onPress: duplicate },
+          {
+            label: t("rolesPage.duplicate"),
+            icon: "duplicate" as const,
+            sf: "plus.square.on.square" as const,
+            onPress: duplicate,
+          },
           {
             label: t("rolesPage.delete"),
             icon: "trash" as const,
@@ -146,7 +151,7 @@ function CargoPage({ role, people }: { role: OrgRole; people: Person[] }) {
   const more: HeaderAction = {
     icon: "more",
     sf: "ellipsis",
-    label: name,
+    label: t("common.more"),
     disabled: busy,
     onPress: () => chooseAction(name, choices, t("common.cancel")),
     menu: choices,
@@ -202,7 +207,6 @@ function OwnerScreen({ people }: { people: Person[] }) {
           title: t("mobile.roles.people.selfTitle", { name: owner }),
           text: t("mobile.roles.people.selfText", { name: owner }),
         },
-        t("common.cancel"),
         t("rolesPage.remove"),
         true,
       );
@@ -218,7 +222,7 @@ function OwnerScreen({ people }: { people: Person[] }) {
             icon: "check",
             action: {
               label: t("members.undo"),
-              onPress: () => change.mutate({ userId: p.userId, role: "owner" }, { onError: fail }),
+              onPress: () => void change.mutateAsync({ userId: p.userId, role: "owner" }).catch(fail),
             },
           });
         },
@@ -238,7 +242,6 @@ function OwnerScreen({ people }: { people: Person[] }) {
             key={i.key}
             icon={i.icon}
             label={t(`rolesPage.owner.${i.key}`)}
-            labelLines={2}
             hint={{
               name: t("common.about", { label: t(`rolesPage.owner.${i.key}`) }),
               text: t(`rolesPage.owner.${i.key}Desc`),
@@ -259,7 +262,7 @@ function OwnerScreen({ people }: { people: Person[] }) {
         {owners.map((p) => (
           <GroupedRow
             key={p.userId}
-            leading={<Face who={{ type: "person", id: p.userId }} size={rowFace(30)} live={false} />}
+            leading={<Face who={{ type: "person", id: p.userId }} size={GROUPED_ROW.lead} live={false} />}
             label={p.userId === viewer.userId ? `${p.name}${t("common.youSuffix")}` : p.name}
             sub={p.email}
             subLines={2}

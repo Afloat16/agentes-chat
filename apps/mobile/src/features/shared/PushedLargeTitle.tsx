@@ -5,7 +5,9 @@ import { LayoutAnimationConfig } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { HeaderAction } from "@/ui";
 import { NavBarScrim, useScrolledBar } from "@/ui/navigation";
+import { type Grows, useGrowsNearEnd } from "@/ui/near-end";
 import { ReadableColumn, usePane } from "@/ui/pane";
+import { SCROLL_BARS } from "@/ui/scroll-bars";
 import { closeWaitingRows } from "@/ui/swipe-open";
 import { useColors } from "./hooks";
 import { FocusLive, type HeaderWordAction, PushedHeader } from "./parts";
@@ -21,6 +23,8 @@ type PushedLargeTitleProps = {
   onScrollBeginDrag?: () => void;
   /** The content came to rest after a scroll (let go without a glide, or at the glide's end). */
   onScrollEnd?: () => void;
+  /** A list that holds a few rows and takes more each time its end comes near (`useGrowsNearEnd`). */
+  grows?: Grows;
   /** Room under the content (a bottom bar over it needs more). */
   bottomInset?: number;
   /** The large title folded away (a search in progress). */
@@ -60,6 +64,7 @@ function SystemLargeTitle({
   refreshControl,
   onScrollBeginDrag,
   onScrollEnd,
+  grows,
   bottomInset = 24,
   collapsed = false,
   grouped = false,
@@ -72,6 +77,18 @@ function SystemLargeTitle({
   const page = grouped ? c.grouped : c.bg;
   // In a pane (ADR 0212) the bar is the pane's: no navigator's bar to tone.
   const onScroll = useScrolledBar(usePane() === null);
+  const nearEnd = useGrowsNearEnd(grows);
+  const scrolls =
+    onScroll && nearEnd
+      ? {
+          ...nearEnd,
+          scrollEventThrottle: 16,
+          onScroll: (e: Parameters<typeof onScroll>[0]) => {
+            onScroll(e);
+            nearEnd.onScroll(e);
+          },
+        }
+      : (nearEnd ?? (onScroll ? { onScroll, scrollEventThrottle: 16 } : null));
   return (
     <>
       <PushedHeader
@@ -87,6 +104,7 @@ function SystemLargeTitle({
         <PageScroll
           aware={keyboard && !IOS}
           contentInsetAdjustmentBehavior="automatic"
+          showsVerticalScrollIndicator={SCROLL_BARS}
           style={[styles.screen, { backgroundColor: page }]}
           onScrollBeginDrag={() => {
             closeWaitingRows();
@@ -94,7 +112,7 @@ function SystemLargeTitle({
           }}
           onScrollEndDrag={onScrollEnd}
           onMomentumScrollEnd={onScrollEnd}
-          {...(onScroll ? { onScroll, scrollEventThrottle: 16 } : {})}
+          {...scrolls}
           refreshControl={refreshControl}
           // Android has no interactive dismissal (it reads as "none"): there a drag takes the keyboard away at once.
           keyboardDismissMode={keyboard && IOS ? "interactive" : "on-drag"}

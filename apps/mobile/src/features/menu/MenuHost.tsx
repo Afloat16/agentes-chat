@@ -37,9 +37,10 @@ const COVERED_MS = 600;
 const TABS_ROUTE = "(tabs)";
 
 /**
- * The menu under the app's home (ADR 0035, addendum of 2026-12-22): the workspaces, the places of the one you are in
- * and you. The tabs lie over it and slide off to the right, under the finger that pulls Conversas or at a tap on its
- * name; a strip of the home stays in sight, and a tap on it, a pull to the left or Android's back brings it over again.
+ * The menu under the app's four places (ADR 0035, addendum of 2026-12-22; ADR 0339): the workspaces, the places of the
+ * one you are in and you. The tabs lie over it and slide off to the right, under the finger that pulls the place in
+ * front or at a tap on its name; a strip of it stays in sight, and a tap on that, a pull to the left or Android's back
+ * brings it over again.
  *
  * It holds the tabs in every layout, so they are never mounted again as a window turns wide, where there is no menu
  * (`control` null: the panes and the tab bar are in sight there). Its own state redraws the panel alone: the tabs keep
@@ -130,19 +131,19 @@ export function MenuHost({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [focused, open, navigation, rest]);
 
-  // Another place, or the search, brought to the front from elsewhere (a notice, a link): it comes whole over the menu,
-  // which is Conversas' own.
+  // Another place than the one it was opened from, or the search, brought to the front from elsewhere (a notice, a
+  // link): it comes whole over the menu.
   const isOpen = useRef(open);
   isOpen.current = open;
   const bar = useBarControl();
-  useEffect(
-    () =>
-      bar?.subscribe(() => {
-        const { tab, searching } = bar.get();
-        if (isOpen.current && (searching || tab !== "chats")) close();
-      }),
-    [bar, close],
-  );
+  useEffect(() => {
+    if (!open || !bar) return;
+    const from = bar.get().tab;
+    return bar.subscribe(() => {
+      const { tab, searching } = bar.get();
+      if (searching || tab !== from) close();
+    });
+  }, [open, bar, close]);
 
   useEffect(() => {
     if (!open || !focused) return;

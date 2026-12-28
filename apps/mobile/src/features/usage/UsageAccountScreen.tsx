@@ -91,7 +91,7 @@ export function UsageAccountScreen({ accountKey }: { accountKey: string }) {
         {usage.isLoading ? (
           <SkeletonList rows={3} />
         ) : !account ? (
-          <LoadFailed onRetry={() => void usage.refetch()} />
+          <LoadFailed error={usage.error} onRetry={() => void usage.refetch()} />
         ) : (
           <Detail account={account} money={usage.data?.money === true} several={several} />
         )}

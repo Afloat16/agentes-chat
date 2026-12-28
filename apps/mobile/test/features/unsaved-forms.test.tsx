@@ -28,7 +28,8 @@ import {
 
 const { QuestionScreen } = await import("../../src/features/activity/QuestionScreen");
 const { AgentEditScreen } = await import("../../src/features/agents/AgentEditScreen");
-const { AgentProfileScreen, MemoryFix } = await import("../../src/features/agents/AgentProfileScreen");
+const { MemoryFix } = await import("../../src/features/agents/MemoryFix");
+const { AgentViewScreen } = await import("../../src/features/agents/views/AgentViewScreen");
 const { NewAgentImportPreviewScreen, NewAgentImportScreen } = await import("../../src/features/agents/NewAgentScreen");
 const { useAgentImport } = await import("../../src/features/agents/useAgentImport");
 const { AgentEditorsScreen } = await import("../../src/features/agents/AgentEditorsScreen");
@@ -171,7 +172,7 @@ const PASTE_FIELD = /paste/i;
 const FORMS: [string, ComponentType, () => Promise<void>, string?][] = [
   ["an agent", () => <AgentEditScreen id={ADA_ID} />, () => type("Name", "Grace"), "Save"],
   ["who edits it", () => <AgentEditorsScreen agentId={ADA_ID} />, () => pick("Walter"), "Save"],
-  ["my account", AccountPage, () => type("Your @", "grace"), "OK"],
+  ["my account", AccountPage, () => type("Your @", "grace"), "Save"],
   ["a computer's name", () => <RenameMachineScreen machineId="m1" />, () => type("Computer name", "Grace"), "Save"],
   ["a department's name", () => <SectorScreen id="g1" />, () => type("Name", "Grace")],
   ["a connection's name", () => <RenameConnectionScreen id="conn-gh" />, () => type("Name", "Code"), "Save"],
@@ -179,7 +180,7 @@ const FORMS: [string, ComponentType, () => Promise<void>, string?][] = [
   ["an agent of a team not made yet", TeamAdjust, () => type("Name", "Grace")],
   ["a new Vault item", () => <VaultNewScreen scope="personal" />, () => fillLogin(), "Save"],
   ["a Vault item", () => <VaultItemScreen id="v1" />, () => type("Name", "Invoices")],
-  ["who uses a Vault item", () => <VaultAccessScreen itemId="v1" />, () => press("Ada"), "Save"],
+  ["who uses a Vault item", () => <VaultAccessScreen itemId="v1" />, () => press(/^All agents/), "Save"],
   ["a .env pasted for the Vault", () => <VaultEnvScreen scope="personal" />, () => type(/paste/, "API_KEY=made-up")],
   ["a skill's text", ReportSkill, () => press("Edit").then(() => type("Text", "Only what changed."))],
   ["a new skill, written by hand", InstallSkillScreen, writeSkill, "Install"],
@@ -219,7 +220,7 @@ test.each(FORMS)(
     await change();
     await swipeBack();
     expect(phone.back).toBe(0);
-    await press("Keep editing");
+    await press("Cancel");
     expect(phone.back).toBe(0);
     await swipeBack();
     await press("Discard");
@@ -364,7 +365,7 @@ test("a personal workspace's sentence about its person is asked about too, and s
   await show(<SetupStepScreen agentId={ATLAS_ID} step="about" />, { state });
   await type(/about you/i, "I run a bakery");
   await swipeBack();
-  await press("Keep editing");
+  await press("Cancel");
   expect(phone.back).toBe(0);
   await press("Save");
   expect(phone.back).toBe(1);
@@ -380,7 +381,7 @@ const SHEETS = [
     "Notebook",
     async (saved: string, state = seedState()) => {
       state.notebooks = { [ADA_ID]: { shared: notebookPage(saved), mine: notebookPage("") } } as never;
-      await show(<AgentProfileScreen id={ADA_ID} view="memory" />, { state });
+      await show(<AgentViewScreen id={ADA_ID} view="memory" />, { state });
       await press(saved);
       return state;
     },

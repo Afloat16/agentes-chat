@@ -51,7 +51,7 @@ export interface FileConversationRef {
 /**
  * What a person had selected in the file when they wrote (`meta.liveRef.selection`), as the apps describe it: a range
  * of a sheet, a slide, canvas shapes, a point on the canvas (a comment pinned there, in world units), a quote of a
- * document and its block; on a picture, a video or a PDF (ADR 0208) a mark (a point or an area, in fractions of the
+ * document and its blocks; on a picture, a video or a PDF (ADR 0208) a mark (a point or an area, in fractions of the
  * picture, the video's frame or the page), the video's moment, the PDF's page, the version it was made on and the
  * two pictures the app took of it; on a page, the element (its CSS path, its words in `text`, its markup).
  */
@@ -66,8 +66,10 @@ export interface LiveAskSelection {
   point?: { x: number; y: number };
   /** A document's quoted words (at most 200 characters). */
   text?: string;
-  /** A document's block id. */
+  /** A document's block id: the first, when it goes over several. */
   block?: string;
+  /** The last of them. */
+  toBlock?: string;
   /** A point (`w` and `h` absent) or an area of a picture, a video's frame or a PDF's page, in fractions (0 to 1). */
   mark?: { x: number; y: number; w?: number; h?: number };
   /** A video's moment, in seconds. */
@@ -154,7 +156,10 @@ export function cleanSelection(raw: LiveAskSelection | undefined): LiveAskSelect
   if (x !== null && y !== null) out.point = { x, y };
   const text = textOf(raw.text, 200);
   if (text) out.text = text;
-  if (typeof raw.block === "string" && ID.test(raw.block)) out.block = raw.block;
+  if (typeof raw.block === "string" && ID.test(raw.block)) {
+    out.block = raw.block;
+    if (typeof raw.toBlock === "string" && ID.test(raw.toBlock) && raw.toBlock !== raw.block) out.toBlock = raw.toBlock;
+  }
   const mark = cleanMark(raw.mark);
   if (mark) out.mark = mark;
   if (typeof raw.time === "number" && Number.isFinite(raw.time) && raw.time >= 0 && raw.time <= MAX_TIME_S) {
@@ -300,7 +305,7 @@ export function liveRefLine(meta: Record<string, unknown> | null | undefined): s
     slide ? `slide id ${slide}` : "",
     s.shapes?.length ? `shapes ${s.shapes.slice(0, 20).join(", ")}` : "",
     s.point ? `a comment pinned at x ${s.point.x}, y ${s.point.y}` : "",
-    s.block ? `block ${s.block}` : "",
+    s.toBlock ? `blocks ${s.block} to ${s.toBlock}` : s.block ? `block ${s.block}` : "",
     isMediaKind(ref.kind) && isPinned(s) ? markWords(ref.kind, s) : "",
   ].filter(Boolean);
   const label = untrustedBlock("what the person selected, as their app names it", s.label, 200);

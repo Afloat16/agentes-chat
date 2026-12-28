@@ -944,8 +944,7 @@
         "skipTitle": "Continuare senza un'IA?",
         "skipText": "Senza un'IA, {{name}} non risponde e non fa la prima consegna.",
         "skipGo": "Continua senza IA",
-        "connectNow": "Collega ora",
-        "later": "Collega dopo"
+        "connectNow": "Collega ora"
       },
       "account": "Il tuo account",
       "usage": {
@@ -3008,8 +3007,7 @@
       "emptyTitle": "Organizza il team per area",
       "empty": "Ogni reparto ha un responsabile, così tutti vedono chi si occupa di cosa.",
       "emptyViewerTitle": "Vedi chi si occupa di cosa",
-      "emptyViewer": "I reparti li crea chi gestisce gli agenti, e poi appaiono qui.",
-      "none": "Nessuna"
+      "emptyViewer": "I reparti li crea chi gestisce gli agenti, e poi appaiono qui."
     },
     "reportsTo": {
       "label": "Risponde a",
@@ -3042,8 +3040,7 @@
       "approvals_other": "{{count}} approvazioni ti aspettano.",
       "dismiss": "Chiudi riepilogo",
       "read": "Leggi",
-      "see": "Vedi",
-      "quiet": "Da allora nessun agente ha scritto qui."
+      "see": "Vedi"
     },
     "boot": "Apertura del tuo spazio di lavoro",
     "busy": {
@@ -4157,8 +4154,7 @@
       "onlyOwner_other": "Ancora {{count}} account che solo {{name}} può dare.",
       "moreAgents_one": "e {{count}} altro agente",
       "moreAgents_many": "e altri {{count}} agenti",
-      "moreAgents_other": "e altri {{count}} agenti",
-      "plenty": "Ampio margine"
+      "moreAgents_other": "e altri {{count}} agenti"
     },
     "chat": {
       "mine": "I tuoi",
@@ -6746,9 +6742,7 @@
       "updates_one": "{{count}} novità",
       "updates_many": "{{count}} novità",
       "updates_other": "{{count}} novità",
-      "review": "Esamina",
-      "attention": "Richiede la tua attenzione",
-      "changed": "Cosa è cambiato"
+      "review": "Esamina"
     },
     "readAll": "Segna tutto come letto",
     "doneAll": "Completa tutte",
@@ -6859,10 +6853,10 @@
       "browserProfileRequest": "<b>{{name}}</b> chiede un profilo browser in più per <b>{{agent}}</b>",
       "desktopTaken": "<b>{{name}}</b> ha preso il controllo dello schermo del computer di <b>{{agent}}</b>",
       "planLent": "<b>{{name}}</b> ha collegato il tuo piano {{plan}} a <b>{{agent}}</b>",
-      "planServes": "Il tuo {{plan}} ora serve tutto il workspace",
-      "planModelDropped": "{{model}} è uscito da {{plan}}. <b>{{name}}</b> usa {{runs}} finché non scegli un altro modello.",
       "planNearWeekly": "<b>{{plan}}</b> ha usato il {{percent}}% del suo limite settimanale",
       "planNearMonthly": "<b>{{plan}}</b> ha usato il {{percent}}% del suo limite mensile",
+      "planServes": "Il tuo {{plan}} ora serve tutto il workspace",
+      "planModelDropped": "{{model}} è uscito da {{plan}}. <b>{{name}}</b> usa {{runs}} finché non scegli un altro modello.",
       "audienceNarrowed": "Ora solo tu puoi parlare con <b>{{name}}</b>: il piano di un'altra persona non c'è più e il tuo risponde solo a te.",
       "routineWaitingPlan": "<b>{{name}}</b> aspetta che il suo piano si azzeri per eseguire una routine",
       "routineWaitingPlanAt_one": "{{count}} routine aspetta che {{plan}} torni {{when}}",
@@ -7458,8 +7452,8 @@
           "waits": "Al limite, aspetta che l'account si azzeri.",
           "now": "Nel frattempo continua con {{account}}.",
           "waitsNow": "Aspetta che l'account si azzeri.",
-          "otherMaker": "{{account}} ({{maker}})",
-          "ownFirst": "Usa prima l'account di questo computer"
+          "ownFirst": "Usa prima l'account di questo computer",
+          "otherMaker": "{{account}} ({{maker}})"
         },
         "pinned": "Solo questo account",
         "pinnedHint": "Al limite, aspetta che questo account si azzeri invece di passare al successivo.",
@@ -10162,6 +10156,7 @@
     "work": {
       "label": "Lavoro di {{name}}",
       "label_female": "Lavoro di {{name}}",
+      "downstream": "Lavoro delegato",
       "runningTitle": "{{name}} ci sta lavorando",
       "runningTitle_female": "{{name}} ci sta lavorando",
       "waitingTitle": "{{name}} ti sta aspettando",
@@ -10171,7 +10166,6 @@
       "answer": "Rispondi",
       "stalledTitle": "{{name}} si è fermato {{when}}",
       "stalledTitle_female": "{{name}} si è fermata {{when}}",
-      "downstream": "Lavoro delegato",
       "stalledText": "L'attività è ancora di {{name}}, ma non c'è nessuna esecuzione in corso.",
       "stalledText_female": "L'attività è ancora di {{name}}, ma non c'è nessuna esecuzione in corso.",
       "started": "iniziata {{when}}",
@@ -10965,9 +10959,7 @@
         "when_past": "Quel momento è già passato.",
         "when_nonexistent": "Quell'orario non esiste in questo fuso orario (ora legale).",
         "when_unreadable": "Non sono riuscito a capire quando. Prova con “domani alle 9”."
-      },
-      "agent": "Agente",
-      "target": "Dove consegnare"
+      }
     },
     "copyName": "{{name}} (copia)",
     "state": {
@@ -12950,8 +12942,7 @@
       "usage": "Consumi"
     },
     "limit": {
-      "title": "Quando un account raggiunge il limite",
-      "next": "Passa all'account successivo"
+      "title": "Quando un account raggiunge il limite"
     },
     "pass_one": "Passa {{count}} agente a {{name}}",
     "pass_many": "Passa {{count}} agenti a {{name}}",
@@ -12961,8 +12952,7 @@
     "move_many": "Passa {{count}} agenti",
     "move_other": "Passa {{count}} agenti",
     "eachOwner": "Con questa IA, ognuno risponde solo al proprio proprietario.",
-    "changeOf": "Cambia l'IA di {{name}}, ora {{ai}}",
-    "spare": "Tieni di riserva"
+    "changeOf": "Cambia l'IA di {{name}}, ora {{ai}}"
   },
   "aiHub": {
     "accounts": "Account",
@@ -12989,13 +12979,14 @@
       "title": "Ordine di utilizzo",
       "sub": "Al limite, gli agenti passano all'account successivo.",
       "group": "{{maker}} · {{computer}}",
-      "allMakers": "Tutti i fornitori",
-      "allMakersHint": "Al limite, gli agenti continuano con l'account successivo che ha margine, di qualunque fornitore, e tornano al primo quando si azzera. Non passano mai da un account Gemini a un altro, perché Google non lo consente.",
       "signedOut": "Sessione chiusa · saltato",
       "held": "Sospeso · saltato",
       "oneAgents": "Lo usa un solo agente · saltato",
+      "none": "Con due account su un computer, il loro ordine compare qui.",
       "fallback": "Continuare con la chiave API quando tutti i piani sono al limite",
-      "fallbackHint": "Spento: gli agenti aspettano il rinnovo del primo piano. Acceso: continuano con la chiave API dello spazio di lavoro, pagata a consumo. Mai per una missione."
+      "fallbackHint": "Spento: gli agenti aspettano il rinnovo del primo piano. Acceso: continuano con la chiave API dello spazio di lavoro, pagata a consumo. Mai per una missione.",
+      "allMakers": "Tutti i fornitori",
+      "allMakersHint": "Al limite, gli agenti continuano con l'account successivo che ha margine, di qualunque fornitore, e tornano al primo quando si azzera. Non passano mai da un account Gemini a un altro, perché Google non lo consente."
     },
     "credits": {
       "label": "Usa i crediti ChatGPT dopo il limite",
@@ -14501,11 +14492,9 @@
     "change": "Cambia colore",
     "useDefault": "Usa quello predefinito",
     "suggested": "Colori suggeriti",
-    "reset": "Di nuovo il colore predefinito.",
     "sampleMention": "@Agente",
     "sampleLink": "Un link",
-    "save": "Salva colore",
-    "saved": "Colore di accento aggiornato."
+    "reset": "Di nuovo il colore predefinito."
   },
   "look": {
     "previous": "Precedente",
@@ -18257,8 +18246,7 @@
     },
     "asksKey": "{{host}} chiede una chiave API.",
     "nameFromServer": "Arriva dal server se lo lasci vuoto.",
-    "addAccountOf": "Aggiungi un altro account {{name}}",
-    "forMe": "Solo io"
+    "addAccountOf": "Aggiungi un altro account {{name}}"
   },
   "connectFlow": {
     "connectTitle": "Collega {{name}}",
@@ -18331,9 +18319,7 @@
       },
       "phone": {
         "text": "{{name}} si collega solo tramite un'app su un computer. Apri agentes.chat sul tuo computer per collegarlo.",
-        "share": "Condividi",
-        "copy": "Copia link",
-        "copied": "Link copiato."
+        "share": "Condividi"
       }
     },
     "serverSaid": "Il server ha risposto: {{detail}}",
@@ -21980,8 +21966,7 @@
         "jev": "Gli agenti inviano sticker di loro iniziativa solo con Jev.",
         "jevLink": "Configura Jev"
       }
-    },
-    "removeTitle": "Eliminare {{label}}?"
+    }
   },
   "personalMode": {
     "toTeam": {
@@ -22515,8 +22500,7 @@
       "old": "{{brand}}, da prima degli account",
       "oldSub": "Consumi di prima che l'account venisse registrato",
       "ofMonth": "{{percent}} del mese",
-      "shareLabel": "{{source}}: {{percent}} del mese",
-      "sentence": "A {{month}}, {{name}} ha usato {{tokens}} token: {{parts}}."
+      "shareLabel": "{{source}}: {{percent}} del mese"
     }
   },
   "budget": {
@@ -22609,8 +22593,8 @@
     "postInMain": "Pubblica gli aggiornamenti nella chat",
     "moveFailed": "Al momento non è possibile spostare questa attività.",
     "viewQuestion": "Vedi la domanda",
-    "viewApproval": "Vedi la richiesta",
     "lastSaid": "Ultimo messaggio · {{time}}",
+    "viewApproval": "Vedi la richiesta",
     "openConversation": "Apri conversazione",
     "plan": "Il piano dell'agente",
     "planProgress": "{{done}} di {{total}}",
@@ -24377,9 +24361,7 @@
       "typeHint": "Codici e password vanno direttamente nel campo della pagina.",
       "noteSecret": "Sembra un codice o una password. La nota non finisce nel campo: digitalo direttamente lì.",
       "typeInPage": "Digita nella pagina",
-      "sendAnyway": "Invia comunque",
-      "backTitle": "Restituisci a {{name}}",
-      "backTitle_female": "Restituisci a {{name}}"
+      "sendAnyway": "Invia comunque"
     },
     "now": {
       "ready": "Pronto su {{computer}}",
@@ -25755,13 +25737,7 @@
       "save": "Salva",
       "nowWorkspace": "“{{title}}” ora è dello spazio di lavoro",
       "nowPrivate": "Solo tu vedi “{{title}}”",
-      "nowRoles": "{{roles}} vedono “{{title}}”",
-      "access": "Chi ha accesso",
-      "you": "{{name}} (tu)",
-      "owner": "Proprietario dello spazio di lavoro",
-      "edits": "Modifica",
-      "sees": "Vede",
-      "none": "Non vede"
+      "nowRoles": "{{roles}} vedono “{{title}}”"
     },
     "proposal": {
       "title": "{{name}} ha creato questa dashboard per te",
@@ -25917,19 +25893,6 @@
       "pressInvalid": "Questo widget è cambiato nel frattempo. Riprova.",
       "pressNotReady": "Aspetta che il widget sia pronto, poi premi di nuovo.",
       "allowChanged": "Quello che serve a questo widget è cambiato. Controlla di nuovo."
-    },
-    "edit": {
-      "label": "Chi la modifica",
-      "viewers": "Chi la vede",
-      "owner": "Solo tu e gli admin",
-      "roles": "Oppure chi ha questi ruoli",
-      "twoRoles": "{{first}} e {{second}}",
-      "manyRoles_one": "{{count}} ruolo",
-      "manyRoles_many": "{{count}} ruoli",
-      "manyRoles_other": "{{count}} ruoli",
-      "cantSee": "Non vede questa dashboard",
-      "someRoles": "Alcuni ruoli",
-      "rolesNote": "Chi ha questi ruoli la modifica se la vede anche. Tu e gli admin sempre."
     }
   },
   "teamPlan": {
@@ -26152,8 +26115,7 @@
     "permissionPeriod": "{{duration}} · Chiunque potrà aprire «{{name}}» senza accedere. File inclusi · {{total}}",
     "permissionOne": "Chiunque potrà aprire «{{name}}» senza accedere per {{minutes}} min.",
     "permissionPeriodOne": "{{duration}} · Chiunque potrà aprire «{{name}}» senza accedere.",
-    "replace": "Il link attuale verrà sostituito.",
-    "workspace": "Copia link interno"
+    "replace": "Il link attuale verrà sostituito."
   },
   "share": {
     "button": "Condividi",
@@ -26620,8 +26582,7 @@
         "routineTextPersonal": "3 email aspettano risposta, 1 bolletta scade oggi",
         "askPersonal": "Pagare la bolletta della luce da 89 €?",
         "asks": "{{name}} chiede il tuo ok",
-        "approve": "Approva",
-        "refuse": "Rifiuta"
+        "approve": "Approva"
       },
       "ready": {
         "title": "Tutto pronto per iniziare",

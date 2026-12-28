@@ -269,7 +269,7 @@ export function AgentEmailThreadScreen({
       ) : thread.isPending && thread.fetchStatus === "paused" ? (
         <LoadFailed title={t("common.offline")} onRetry={() => void thread.refetch()} />
       ) : thread.isError ? (
-        <LoadFailed onRetry={() => void thread.refetch()} />
+        <LoadFailed error={thread.error} onRetry={() => void thread.refetch()} />
       ) : (
         <SkeletonList rows={3} />
       )}

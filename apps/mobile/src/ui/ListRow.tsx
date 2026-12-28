@@ -93,7 +93,11 @@ export interface ListRowProps extends Omit<PressableProps, "style" | "children">
   opens?: boolean;
   /** Pinned on top: a small pin before the time, so what the person pinned reads as pinned. */
   pinned?: boolean;
+  /** Out of reach among rows that aren't (one that can't be picked while others are): it steps back. */
+  dimmed?: boolean;
 }
+
+const DIMMED = 0.45;
 
 /**
  * One full-width row of a list: no card, the
@@ -125,6 +129,7 @@ export function ListRow({
   chevron = false,
   pinned = false,
   opens = true,
+  dimmed = false,
   ...press
 }: ListRowProps) {
   const { colors: c } = useTheme();
@@ -170,7 +175,12 @@ export function ListRow({
       android_ripple={rippleOf(c.ripple)}
       {...press}
       hold={opens && !ANDROID}
-      style={[styles.row, size.row, background ? { backgroundColor: background } : null]}
+      style={[
+        styles.row,
+        size.row,
+        background ? { backgroundColor: background } : null,
+        dimmed ? { opacity: DIMMED } : null,
+      ]}
     >
       {showDivider ? (
         <View style={[styles.divider, separate && styles.fullDivider, { backgroundColor: c.separator }]} />

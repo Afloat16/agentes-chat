@@ -10,7 +10,15 @@ import {
   useRoles,
   useSetAccountPermissions,
 } from "@agenteschat/client";
-import { accountMark, orderAcrossMakers, orderDrop, orderStep, signInNote } from "@agenteschat/client/lib/ai-accounts";
+import {
+  accountMark,
+  hasOrder,
+  orderAcrossMakers,
+  orderDrop,
+  orderSkipText,
+  orderStep,
+  signInNote,
+} from "@agenteschat/client/lib/ai-accounts";
 import { accountFacts } from "@agenteschat/client/lib/ai-choice";
 import { accountAgentIds } from "@agenteschat/client/lib/ai-hub";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -27,13 +35,14 @@ import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
   Button,
+  EmptyState,
   FacePile,
+  GROUPED_ROW,
   GroupedFooter,
   GroupedHeader,
   GroupedList,
   GroupedRow,
   ProviderLogo,
-  rowFace,
   SkeletonList,
   Text,
   type TextTone,
@@ -49,7 +58,7 @@ import { AgentFace, Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useEndOnce } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
-import { errorHaptic, successHaptic } from "../shared/parts";
+import { errorHaptic, goBack, successHaptic } from "../shared/parts";
 import { PlanMeter } from "../usage/parts";
 import { openUsageAccount } from "../usage/UsageAccountScreen";
 import { useAccountActions } from "./AiAccounts";
@@ -143,7 +152,13 @@ export function AiAccountScreen({ accountId }: { accountId: string }) {
   if (!hub || !a)
     return (
       <SettingsPage title={t("aiAccounts.page.title")}>
-        {ai.isPending ? <SkeletonList rows={3} /> : <LoadFailed onRetry={() => void ai.refetch()} />}
+        {ai.isPending ? (
+          <SkeletonList rows={3} />
+        ) : hub ? (
+          <EmptyState size="inline" title={t("common.gone")} />
+        ) : (
+          <LoadFailed error={ai.error} onRetry={() => void ai.refetch()} />
+        )}
       </SettingsPage>
     );
   const plan = planOf(a.provider);
@@ -210,7 +225,7 @@ export function AiAccountScreen({ accountId }: { accountId: string }) {
             icon: "trash" as const,
             sf: "trash" as const,
             destructive: true,
-            onPress: () => remove(a),
+            onPress: () => remove(a, goBack),
           },
         ]
       : []),
@@ -385,15 +400,16 @@ export function AccountAudienceScreen({
     mode === "roles"
       ? (roles.data?.roles ?? [])
           .filter((r) => !isEveryone(r))
-          .map((r) => ({ id: r.id, label: roleName(t, r), lead: <CargoMark role={r} size={rowFace(30)} /> }))
+          .map((r) => ({ id: r.id, label: roleName(t, r), lead: <CargoMark role={r} /> }))
       : (members.data ?? [])
           .filter((m) => m.userId !== a?.ownerId)
           .map((m) => ({
             id: m.userId,
             label: m.name,
-            lead: <Face who={{ type: "person", id: m.userId }} size={rowFace(30)} live={false} />,
+            lead: <Face who={{ type: "person", id: m.userId }} size={GROUPED_ROW.lead} live={false} />,
           }));
-  const loading = ai.isPending || (mode === "roles" ? roles.isPending : members.isPending);
+  const list = mode === "roles" ? roles : members;
+  const loading = ai.isPending || list.isPending;
   const save = async () => {
     if (!a || chosen.size === 0) return false;
     const ids = [...chosen];
@@ -425,8 +441,16 @@ export function AccountAudienceScreen({
     >
       {loading ? (
         <SkeletonList rows={4} />
+      ) : !hub || !list.data ? (
+        <LoadFailed
+          error={ai.error ?? list.error}
+          onRetry={() => {
+            if (!hub) void ai.refetch();
+            if (!list.data) void list.refetch();
+          }}
+        />
       ) : !a ? (
-        <LoadFailed onRetry={() => void ai.refetch()} />
+        <EmptyState size="inline" title={t("common.gone")} />
       ) : (
         <>
           <GroupedList>
@@ -490,8 +514,8 @@ export function AccountOrderScreen() {
     <SettingsPage title={t("mobile.aiHub.order")} onRefresh={() => order.refetch()}>
       <GroupedFooter>{t("mobile.aiHub.orderSub")}</GroupedFooter>
       {order.isPending ? <SkeletonList rows={3} /> : null}
-      {order.isError && !order.data ? <LoadFailed onRetry={() => void order.refetch()} /> : null}
-      {order.isSuccess && groups.length === 0 ? <GroupedFooter>{t("mobile.aiHub.noOrder")}</GroupedFooter> : null}
+      {order.isError && !order.data ? <LoadFailed error={order.error} onRetry={() => void order.refetch()} /> : null}
+      {order.isSuccess && !hasOrder(groups) ? <GroupedFooter>{t("aiHub.order.none")}</GroupedFooter> : null}
       {groups.map((g) => {
         const rows = draft?.group === groupKey(g) ? draft.rows : orderRows(g);
         const placed = rows.filter((r) => r.place !== null).length;
@@ -592,9 +616,7 @@ function OrderAccountRow({
   const a = row.account;
   const state = hubState(t, locale, a);
   const skipped = row.place === null;
-  const stateText = skipped
-    ? [state?.text ?? t("usageViews.signedOut"), t("mobile.aiHub.skipped")].join(" · ")
-    : state?.text;
+  const stateText = skipped ? orderSkipText(t, a) : state?.text;
   const place = (
     <Text variant="callout" tone="muted" style={styles.place}>
       {row.place ?? ""}

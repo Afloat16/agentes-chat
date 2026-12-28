@@ -16,14 +16,15 @@ import {
   type RoutineFix,
   routineChannelOf,
   runPixels,
+  stopWordsKey,
   WAITING_KEYS,
   type Words,
 } from "@agenteschat/client/lib/routine-view";
 import { browserTimezone, onceParts, routineHookUrl, routineZoneNote } from "@agenteschat/client/lib/routines";
+import type { TFunction } from "i18next";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert } from "react-native";
-import { type HeaderAction, type HeaderMenuItem, useToast } from "@/ui";
+import { confirmAction, type HeaderAction, type HeaderMenuItem, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { shortDate } from "../calendar/logic";
 import { widgetHref } from "../links/logic";
@@ -51,10 +52,10 @@ export function useSay() {
 }
 
 /** My time zone: my profile's in this workspace, else the phone's. */
-export function useMyZone(fallback = "UTC"): string {
+export function useMyZone(): string {
   const dir = useDirectory();
   const meId = useMeId();
-  return (meId ? dir.memberById.get(meId)?.timezone : null) || browserTimezone() || fallback;
+  return (meId ? dir.memberById.get(meId)?.timezone : null) || browserTimezone() || "UTC";
 }
 
 /**
@@ -238,6 +239,17 @@ export function useFailed() {
   );
 }
 
+/** Stopping a routine's run asks first: it ends with nothing posted, so there is no reply to press Continue on. */
+export function askToStopRun(t: TFunction, r: Pick<Routine, "name" | "state">, onConfirm: () => void) {
+  confirmAction({
+    ...(r.state === "usage_paused"
+      ? { title: t("mobile.ai.dontRunTitle"), text: t("mobile.ai.dontRunText") }
+      : { title: t("mobile.taskManager.stopTitle", { title: r.name }) }),
+    action: t(stopWordsKey(r)),
+    onConfirm,
+  });
+}
+
 /** Pause, resume, run, stop and the one-tap fixes: one place for the toasts they say (as the web's). */
 export function useRoutineControls(r: Routine) {
   const { t } = useTranslation();
@@ -265,13 +277,15 @@ export function useRoutineControls(r: Routine) {
       ),
     run: () => action.mutate({ type: "run", id: r.id }, { onSuccess: successHaptic, onError: failed }),
     stop: () =>
-      action.mutate(
-        { type: "stop", id: r.id },
-        {
-          onSuccess: () =>
-            say(t(r.state === "usage_paused" ? "routines.usagePause.canceledToast" : "routines.stoppedToast")),
-          onError: failed,
-        },
+      askToStopRun(t, r, () =>
+        action.mutate(
+          { type: "stop", id: r.id },
+          {
+            onSuccess: () =>
+              say(t(r.state === "usage_paused" ? "routines.usagePause.canceledToast" : "routines.stoppedToast")),
+            onError: failed,
+          },
+        ),
       ),
     /** "Voltar ao agente", or "Parar o teste" while it is tested (ADR 0317): its agent does every run again. */
     undoScript: (testing: boolean) =>
@@ -340,32 +354,26 @@ export function useRoutineMenu(
   const dir = useDirectory();
   const title = routineTitle(r);
   const remove = () =>
-    Alert.alert(
-      t("routines.deleteTitle", { name: title }),
-      t("common.joinSentences", {
+    confirmAction({
+      title: t("routines.deleteTitle", { name: title }),
+      text: t("common.joinSentences", {
         a: isRunning(r) ? t("routines.deleteBodyRunning") : t("routines.deleteBody"),
         b: t("common.cantUndo"),
       }),
-      [
-        { text: t("mobile.common.cancel"), style: "cancel" },
-        {
-          text: t("routines.deleteConfirm"),
-          style: "destructive",
-          onPress: () =>
-            action.mutate(
-              { type: "delete", id: r.id },
-              {
-                onSuccess: () => {
-                  successHaptic();
-                  toast({ title: t("routines.deleted") });
-                  onDeleted?.();
-                },
-                onError: failed,
-              },
-            ),
-        },
-      ],
-    );
+      action: t("routines.deleteConfirm"),
+      onConfirm: () =>
+        action.mutate(
+          { type: "delete", id: r.id },
+          {
+            onSuccess: () => {
+              successHaptic();
+              toast({ title: t("routines.deleted") });
+              onDeleted?.();
+            },
+            onError: failed,
+          },
+        ),
+    });
   const duplicate = () =>
     action.mutate(
       { type: "duplicate", id: r.id, name: t("routines.copyName", { name: r.name }) },
@@ -406,7 +414,7 @@ export function useRoutineMenu(
   // A copy is a new routine, its copier's: only for who may make one for its agent (`createsRoutinesFor`, ADR 0085
   // addendum of 2026-11-17), not for its creator alone, who still edits it.
   if (!widget && createsRoutinesFor(dir.agentById.get(r.agentId)))
-    items.push({ icon: "copy", sf: "plus.square.on.square", label: t("routines.duplicate"), onPress: duplicate });
+    items.push({ icon: "duplicate", sf: "plus.square.on.square", label: t("routines.duplicate"), onPress: duplicate });
   if (r.canManage && hookUrl)
     items.push({ icon: "link", sf: "link", label: t("routines.copyWebhook"), onPress: () => void copyWebhook() });
   if (r.canManage)

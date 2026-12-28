@@ -2,8 +2,20 @@ import { markOnDark } from "@agenteschat/tokens/mark-surface";
 import { markOf, PROVIDER_MARKS } from "@agenteschat/ui/brand/marks";
 import type { Scheme } from "./palette";
 
-/** Box and drawing per size, in points: the web's sizes, and `hero` (a page's head, on a raised tile). */
-export const LOGO_SIZES = { xs: [14, 14], chip: [20, 12], sm: [30, 16], tile: [48, 26], hero: [64, 34] } as const;
+/**
+ * Box and drawing per size, in points: the web's sizes, `row` (a list row's lead: the mark alone in a line icon's box,
+ * drawn a little inside it since a logo fills its box where a line icon leaves air), `head` (a sheet's head) and `hero`
+ * (a page's, on a raised tile).
+ */
+export const LOGO_SIZES = {
+  xs: [14, 14],
+  chip: [20, 12],
+  row: [22, 20],
+  sm: [30, 16],
+  head: [44, 24],
+  tile: [48, 26],
+  hero: [64, 34],
+} as const;
 export type LogoSize = keyof typeof LOGO_SIZES;
 
 /** The id of the gradient a mark's main shape is filled with, inside its own drawing. */

@@ -128,7 +128,7 @@ export function NewCodingScreen() {
           {start.isLoading ? (
             <SkeletonList rows={3} />
           ) : start.isError && !start.data ? (
-            <LoadFailed onRetry={() => void start.refetch()} size="page" />
+            <LoadFailed error={start.error} onRetry={() => void start.refetch()} size="page" />
           ) : agents.length === 0 ? (
             // Nothing to start with yet: what to do, and the way to the agents to do it (Start would stay off).
             <EmptyState

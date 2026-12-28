@@ -1,5 +1,6 @@
 import { useIssue, useIssueAction, useWikiAction, useWikiPage } from "@agenteschat/client";
 import { can } from "@agenteschat/client/lib/permissions";
+import { PEOPLE_SEARCH_FROM } from "@agenteschat/client/lib/roles";
 import {
   type AudienceChoice,
   type AudienceKind,
@@ -9,14 +10,17 @@ import {
   whoSeesLabel,
   wikiAudienceOf,
 } from "@agenteschat/client/lib/who-sees";
+import { matchesWords } from "@agenteschat/ui/search";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { GROUPED_ROW, GroupedFooter, GroupedList, GroupedRow, Locked } from "@/ui";
+import { GROUPED_ROW, GroupedFooter, GroupedList, GroupedRow, Locked, SearchField, SkeletonList } from "@/ui";
 import { router } from "@/ui/navigation";
 import { useFailed } from "../routines/hooks";
+import { SettingsPage } from "../settings/parts";
 import { Face } from "./Face";
+import { LoadFailed, NoMatch } from "./FirstUse";
 import { useColors, useDirectory, useMeId, useOrgId } from "./hooks";
 import { goBack, PushedHeader, successHaptic } from "./parts";
 
@@ -63,6 +67,9 @@ export function WhoSeesRows({ draft }: { draft: ReturnType<typeof useWhoSeesDraf
   const dir = useDirectory();
   const meId = useMeId();
   const stays = !can(useOrg().org, "administrator");
+  const [query, setQuery] = useState("");
+  const people = [...dir.memberById.values()];
+  const shown = query.trim() ? people.filter((m) => matchesWords(`${m.name} ${m.email}`, query)) : people;
   return (
     <>
       <GroupedList>
@@ -76,9 +83,18 @@ export function WhoSeesRows({ draft }: { draft: ReturnType<typeof useWhoSeesDraf
           />
         ))}
       </GroupedList>
+      {draft.kind === "people" && people.length > PEOPLE_SEARCH_FROM ? (
+        <SearchField
+          value={query}
+          onChangeText={setQuery}
+          placeholder={t("rolesPage.searchPeople")}
+          accessibilityLabel={t("rolesPage.searchPeople")}
+        />
+      ) : null}
+      {draft.kind === "people" && shown.length === 0 ? <NoMatch q={query} onClear={() => setQuery("")} /> : null}
       {draft.kind === "people" ? (
         <GroupedList>
-          {[...dir.memberById.values()].map((m) => (
+          {shown.map((m) => (
             <GroupedRow
               key={m.userId}
               label={m.name}
@@ -96,17 +112,27 @@ export function WhoSeesRows({ draft }: { draft: ReturnType<typeof useWhoSeesDraf
 
 /** The screen: a task's (`number`) or a wiki page's (`slug`) "Quem vê", saved from the bar. */
 export function WhoSeesScreen({ number, slug }: { number?: number; slug?: string }) {
+  const { t } = useTranslation();
   const orgId = useOrgId();
   const issue = useIssue(orgId, number ?? 0, number !== undefined);
   const page = useWikiPage(orgId, slug ?? null);
-  if (number !== undefined) {
-    const i = issue.data;
-    return i ? (
+  const i = number !== undefined ? issue.data : undefined;
+  if (i)
+    return (
       <IssueForm key={i.id} id={i.id} audience={i.audience ?? { mode: "everyone", userIds: [], channelId: null }} />
-    ) : null;
-  }
-  const p = page.data;
-  if (!p) return null;
+    );
+  const p = number === undefined ? page.data : undefined;
+  const read = number === undefined ? page : issue;
+  if (!p)
+    return (
+      <SettingsPage title={t(number === undefined ? "whoSees.pageTitle" : "whoSees.taskTitle")}>
+        {read.isError ? (
+          <LoadFailed error={read.error} onRetry={() => void read.refetch()} />
+        ) : (
+          <SkeletonList rows={3} />
+        )}
+      </SettingsPage>
+    );
   return (
     <PageForm
       key={p.id}

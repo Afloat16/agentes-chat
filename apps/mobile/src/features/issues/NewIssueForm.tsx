@@ -16,11 +16,11 @@ import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, OPTION_ROW, useToast } from "@/ui";
+import { GROUPED_ROW, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { chooseAction, NEXT_FIELD, SettingsPage, useUnsavedGuard } from "../settings/parts";
 import { Face } from "../shared/Face";
-import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
+import { useDirectory, useErrorToast, useMeId, useOrgId } from "../shared/hooks";
 import { goBack, successHaptic } from "../shared/parts";
 import { overLimit, TextArea } from "../shared/TextArea";
 import { useWhoSeesLabel } from "../shared/WhoSees";
@@ -40,11 +40,12 @@ const close = () => goBack("/issues");
  * on its own), its project, the priority, the due date and who sees it. Who does it, the project and who sees it are
  * picked on their own pushed screen (`TaskPickScreen`), the priority and the due date in the app's menu of choices:
  * nothing opens inside the form. From a board column's "+" (`column`), it goes in that column; from a
- * project's tasks (`project`), it starts in that project.
+ * project's tasks (`project`), it starts in that project; from an agent (`agent`), with it on the task.
  */
 export function NewIssueForm() {
   const { t } = useTranslation();
   const toast = useToast();
+  const failed = useErrorToast();
   const dir = useDirectory();
   const meId = useMeId();
   const orgId = useOrgId();
@@ -53,14 +54,17 @@ export function NewIssueForm() {
   const ai = useAiStatus(orgId);
   const columns = useIssueColumns(orgId);
   const columnLabel = useColumnLabel();
-  const { column: columnId, project: fromProject } = useLocalSearchParams<{ column?: string; project?: string }>();
+  const from = useLocalSearchParams<{ column?: string; project?: string; agent?: string }>();
   const projects = pickableProjects(useIssueProjects(orgId).data?.projects ?? []);
-  const [projectId, setProjectId] = useState<string | null>(fromProject ?? null);
+  const [projectId, setProjectId] = useState<string | null>(from.project ?? null);
   const project = projects.find((p) => p.id === projectId) ?? null;
-  const column = columnId ? columns.data?.find((c) => c.id === columnId) : undefined;
+  const column = from.column ? columns.data?.find((c) => c.id === from.column) : undefined;
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
-  const [who, setWho] = useState<Actor[]>([]);
+  // Until somebody is picked, the agent it was begun from, once the workspace's agents are known.
+  const [picked, setPicked] = useState<Actor[] | null>(null);
+  const who: Actor[] =
+    picked ?? (from.agent && dir.agentById.has(from.agent) ? [{ type: "agent", id: from.agent }] : []);
   const [priority, setPriority] = useState<IssuePriority>("normal");
   const [due, setDue] = useState<DueChoice>("none");
   const [audience, setAudience] = useState<AudienceChoice>(EVERYONE);
@@ -96,7 +100,7 @@ export function NewIssueForm() {
           const issue = created as Issue;
           // New tasks land in A fazer's first column; another one was picked by its "+" (an agent's moves on).
           if (column && !starter && columnOfIssue(issue, columns.data ?? [])?.id !== column.id)
-            action.mutate({ type: "update", id: issue.id, patch: { columnId: column.id } });
+            void action.mutateAsync({ type: "update", id: issue.id, patch: { columnId: column.id } }).catch(failed);
           // An agent picked here starts right away: assigned, its run linked, in progress (as on the web).
           if (starter) start.run(issue, starter.id, { created: true });
           successHaptic();
@@ -107,7 +111,7 @@ export function NewIssueForm() {
           leave();
           close();
         },
-        onError: () => toast({ title: t("mobile.issues.form.createFailed"), icon: "x" }),
+        onError: failed,
       },
     );
   };
@@ -176,11 +180,11 @@ export function NewIssueForm() {
                     )
                   : whoName(null)
               }
-              leading={only ? <Face who={only} size={OPTION_ROW.face} live={false} /> : undefined}
+              leading={only ? <Face who={only} size={GROUPED_ROW.lead} live={false} /> : undefined}
               icon={only ? undefined : "agent"}
               value={whoRole || undefined}
               chevron
-              onPress={() => pickOn({ what: "who", value: who, apply: setWho })}
+              onPress={() => pickOn({ what: "who", value: who, apply: setPicked })}
             />
           </GroupedList>
           {starter ? (
@@ -225,6 +229,7 @@ export function NewIssueForm() {
               icon={audience.mode === "everyone" ? "globe" : "lock"}
               label={t("whoSees.label")}
               value={seesLabel(audience)}
+              wholeValue
               chevron
               onPress={() => pickOn({ what: "sees", value: audience, apply: setAudience })}
             />

@@ -10,7 +10,7 @@ import { GroupedHeader, GroupedList, GroupedRow, SearchField, useTheme } from "@
 import { router } from "@/ui/navigation";
 import { useAppIcon } from "../me/app-icon";
 import { useMePickers } from "../me/pickers";
-import { NoResults } from "../shared/FirstUse";
+import { NoMatch } from "../shared/FirstUse";
 import { PushedHeader } from "../shared/parts";
 import { usePersonalView } from "./hooks";
 import { type FoundSetting, findSettings, prepareSettings, type SettingEntry, settingsIndex } from "./settings-search";
@@ -124,13 +124,7 @@ export function SettingsSearchScreen() {
             </View>
           ) : null,
         )}
-        {q.trim() && found.length === 0 ? (
-          <NoResults
-            title={t("common.noMatch", { q: q.trim() })}
-            label={t("filters.clearSearch")}
-            onPress={() => setQ("")}
-          />
-        ) : null}
+        {q.trim() && found.length === 0 ? <NoMatch q={q} onClear={() => setQ("")} /> : null}
       </ScrollView>
     </View>
   );

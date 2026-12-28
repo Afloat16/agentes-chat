@@ -120,7 +120,7 @@ export function NoAnswer({
         {isGone(error) ? (
           <EmptyState size="page" icon="chat" title={t("common.gone")} />
         ) : (
-          <LoadFailed size="page" busy={asking} onRetry={ask} />
+          <LoadFailed size="page" error={error} busy={asking} onRetry={ask} />
         )}
       </ScrollView>
     </Animated.View>

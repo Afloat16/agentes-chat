@@ -54,7 +54,11 @@ export function ChangeScreen({ id, path, readOnly }: { id: string; path: string;
       ) : (
         <>
           <PushedHeader title={name} />
-          {task.isError ? <LoadFailed onRetry={() => void task.refetch()} /> : <SkeletonList rows={8} />}
+          {task.isError ? (
+            <LoadFailed error={task.error} onRetry={() => void task.refetch()} />
+          ) : (
+            <SkeletonList rows={8} />
+          )}
         </>
       )}
     </SheetHostProvider>
@@ -146,7 +150,7 @@ function Change({
           diff.data ? (
             <EmptyState size="panel" icon="file" title={t("coding.session.noCode")} />
           ) : diff.isError ? (
-            <LoadFailed onRetry={() => void diff.refetch()} />
+            <LoadFailed error={diff.error} onRetry={() => void diff.refetch()} />
           ) : (
             <SkeletonList rows={8} />
           )

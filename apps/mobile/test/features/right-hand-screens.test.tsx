@@ -195,7 +195,7 @@ describe("the AI that answers me", () => {
     });
     await press("Account");
     const choices = controls();
-    expect(choices[0]).toStartWith("The workspace's");
+    expect(choices.slice(0, 2)).toEqual(["Close", expect.stringMatching(/^The workspace's/)]);
     expect(choices.at(-1)).toBe("Connect an AI");
     // The same screen opened twice in a moment is one double tap (`pushOnce`): the test before this one opened it.
     await Bun.sleep(AGAIN_MS);
@@ -212,19 +212,21 @@ describe("the AI that answers me", () => {
 describe("the right hand's page", () => {
   const page = <AgentProfileScreen id={LODI_ID} />;
 
-  test("its instructions open to who may change them, and nobody else is shown the row", async () => {
-    await show(page, { state: team([]) });
+  test("what they do is there for who may change it, and nobody else", async () => {
+    const told = { instructions: "Answers for the team." };
+    await show(page, { state: team([], told) });
     expect(words()).toContain("How they work");
-    expect(words()).not.toContain("What Lodi does");
-    await show(page, { state: team([], { canEdit: true }) });
-    await press("What Lodi does");
-    expect(phone.opened).toEqual([{ pathname: "/agent-edit", params: { id: LODI_ID } }]);
+    expect(words()).not.toContain("What they do");
+    await show(page, { state: team([], { ...told, canEdit: true }) });
+    await press(/^What they do, Answers for the team/);
+    expect(field("What Lodi does").disabled).toBe(false);
     await show(<AgentEditScreen id={LODI_ID} />, { state: team([], { canEdit: true }) });
     expect(field("Instructions").disabled).toBe(false);
   });
 
   test("its settings open from there for everyone", async () => {
     await show(page, { state: team([]) });
+    await press("More options");
     await press("Configure");
     expect(phone.opened).toEqual(["/settings/right-hand"]);
   });

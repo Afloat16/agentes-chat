@@ -44,7 +44,7 @@ export function FileScreen({ sessionId, path }: { sessionId: string; path: strin
         {file.isLoading ? (
           <SkeletonList rows={8} />
         ) : file.isError || !data ? (
-          <LoadFailed onRetry={() => void file.refetch()} />
+          <LoadFailed error={file.error} onRetry={() => void file.refetch()} />
         ) : data.state !== "ok" ? (
           <View style={styles.why}>
             <EmptyState size="panel" icon="file" title={t(`codeSessions.files.state.${data.state}`)} />

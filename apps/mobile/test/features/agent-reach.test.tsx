@@ -8,6 +8,7 @@ const { AgentEditorsScreen } = await import("../../src/features/agents/AgentEdit
 const { AgentEditScreen } = await import("../../src/features/agents/AgentEditScreen");
 const { AgentMoreScreen } = await import("../../src/features/agents/AgentMoreScreen");
 const { AgentProfileScreen } = await import("../../src/features/agents/AgentProfileScreen");
+const { AgentViewScreen } = await import("../../src/features/agents/views/AgentViewScreen");
 const { AgentsScreen } = await import("../../src/features/agents/AgentsScreen");
 
 type State = ReturnType<typeof seedState>;
@@ -109,6 +110,8 @@ describe("an archived agent", () => {
   test("comes back from Agents, after a choice and not by the tap alone", async () => {
     const state = archived(true);
     await show(<AgentsScreen />, { state });
+    await press("Show agents");
+    await press("Archived");
     await press(/^Olga/);
     expect(asked(state, "agents.unarchive")).toEqual([]);
     await press("Restore");
@@ -119,7 +122,9 @@ describe("an archived agent", () => {
   test("shows only to who manages it", async () => {
     await show(<AgentsScreen />, { state: archived(false) });
     expect(offers("Ada")).toBe(true);
-    expect(words()).not.toContain("Olga");
+    await press("Show agents");
+    expect(offers("Select")).toBe(true);
+    expect(offers("Archived")).toBe(false);
   });
 });
 
@@ -137,15 +142,12 @@ describe("what an agent does on its own, who it reports to, where it merges and 
   test.each([
     ["personal", false],
     ["team", true],
-  ] as const)("a %s workspace: on its own pages %p", async (mode, here) => {
+  ] as const)("a %s workspace: where it merges is on its profile %p, the rest under Advanced", async (mode, here) => {
     await show(<AgentEditScreen id={ADA_ID} />, { state: workspace(mode) });
-    expect(LATER.filter(offers)).toEqual(here ? LATER : []);
-    expect(offers("Advanced")).toBe(!here);
-    if (!here) {
-      await press("Advanced");
-      expect(phone.opened).toEqual([`/agent-more/${ADA_ID}`]);
-    }
-    await show(<AgentProfileScreen id={ATLAS_ID} view="access" />, { state: workspace(mode) });
+    expect(LATER.filter(offers)).toEqual([]);
+    await press("Advanced");
+    expect(phone.opened).toEqual([`/agent-more/${ADA_ID}`]);
+    await show(<AgentViewScreen id={ATLAS_ID} view="access" />, { state: workspace(mode) });
     expect(words().includes(REPOS)).toBe(here);
     expect(offers("Advanced")).toBe(!here);
     if (!here) {
@@ -161,19 +163,16 @@ describe("what an agent does on its own, who it reports to, where it merges and 
       Object.assign(state.agents.find((a) => a.id === ADA_ID) ?? {}, { canEdit: true, canManage });
       return state;
     };
-    for (const Screen of [
-      ({ id }: { id: string }) => <AgentEditScreen id={id} />,
-      ({ id }: { id: string }) => <AgentMoreScreen agentId={id} />,
-    ]) {
-      await show(<Screen id={ADA_ID} />, { state: editor(true) });
-      expect(offers("Delete")).toBe(true);
-      await show(<Screen id={ADA_ID} />, { state: editor(false) });
-      expect(controls()).not.toEqual([]);
-      expect(offers("Delete")).toBe(false);
-      await show(<Screen id={LODI_ID} />, { state: withRightHand(workspace("team"), { canManage: true }) });
-      expect(words()).not.toBe("");
-      expect(offers("Delete")).toBe(false);
-    }
+    await show(<AgentMoreScreen agentId={ADA_ID} />, { state: editor(true) });
+    expect(offers("Delete")).toBe(true);
+    await show(<AgentMoreScreen agentId={ADA_ID} />, { state: editor(false) });
+    expect(controls()).not.toEqual([]);
+    expect(offers("Delete")).toBe(false);
+    await show(<AgentMoreScreen agentId={LODI_ID} />, {
+      state: withRightHand(workspace("team"), { canManage: true }),
+    });
+    expect(words()).not.toBe("");
+    expect(offers("Delete")).toBe(false);
   });
 
   test("Advanced has them all", async () => {

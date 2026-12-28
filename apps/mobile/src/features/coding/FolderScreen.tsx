@@ -2,6 +2,7 @@ import { useCodeFiles, useCodeSession } from "@agenteschat/client";
 import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet } from "react-native";
 import { RefreshControl, SCREEN_X, SkeletonList, useTheme } from "@/ui";
+import { LoadFailed } from "../shared/FirstUse";
 import { useOrgId, usePullRefresh } from "../shared/hooks";
 import { PushedHeader } from "../shared/parts";
 import { splitPath } from "./logic";
@@ -15,7 +16,8 @@ export function FolderScreen({ sessionId, dir }: { sessionId: string; dir: strin
   const { t } = useTranslation();
   const c = useTheme().colors;
   const orgId = useOrgId();
-  const session = useCodeSession(orgId, sessionId).data;
+  const read = useCodeSession(orgId, sessionId);
+  const session = read.data;
   const files = useCodeFiles(orgId, sessionId, true, session?.work === "working");
   const pull = usePullRefresh(files.refetch);
   const { name, dir: parent } = splitPath(dir);
@@ -29,7 +31,13 @@ export function FolderScreen({ sessionId, dir }: { sessionId: string; dir: strin
         contentContainerStyle={styles.body}
         refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
       >
-        {session ? <FilesPane session={session} files={files} dir={dir} /> : <SkeletonList rows={6} />}
+        {session ? (
+          <FilesPane session={session} files={files} dir={dir} />
+        ) : read.isError ? (
+          <LoadFailed error={read.error} onRetry={() => void read.refetch()} />
+        ) : (
+          <SkeletonList rows={6} />
+        )}
       </ScrollView>
     </>
   );

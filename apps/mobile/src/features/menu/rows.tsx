@@ -76,8 +76,8 @@ export function MenuRow({
   accessibilityState?: AccessibilityState;
 }) {
   const { minHeight, radius } = ROWS[look];
-  // At the largest text sizes a word takes the lines it needs, as a settings row's.
-  const { labelLines, subLines } = listTextLayout("ios", useFontScale());
+  // A long name takes a second line, and at the largest text sizes the lines it needs, as a settings row's.
+  const { labelLines, subLines } = listTextLayout(useFontScale(), 2, 2);
   return (
     <RowPressable
       onPress={onPress}

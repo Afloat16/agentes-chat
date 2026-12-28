@@ -34,15 +34,15 @@ import {
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
-import { MemoryFix } from "../agents/AgentProfileScreen";
 import { WorkspaceApprovalsRow } from "../agents/ApprovalsLevelRow";
+import { MemoryFix } from "../agents/MemoryFix";
 import { useMemoryOriginText, useMemoryRowOrigin } from "../agents/useMemoryOriginText";
 import { ZoneList } from "../me/AccountPage";
 import { PHOTO_MAX_BASE64, photoContentType } from "../me/logic";
 import { useProblemReports } from "../report/ReportProblemButton";
 import { ReportProblemSheet } from "../report/ReportProblemSheet";
 import { LoadFailed } from "../shared/FirstUse";
-import { useColors } from "../shared/hooks";
+import { useColors, useErrorToast } from "../shared/hooks";
 import { OrgAvatar } from "../shared/OrgAvatar";
 import { errorHaptic, goBack, MONO, successHaptic } from "../shared/parts";
 import { SheetHostProvider, useSheet } from "../shared/SheetHost";
@@ -326,7 +326,6 @@ export function GeneralScreen() {
     <GroupedList>
       <GroupedRow
         label={actionCheck}
-        labelLines={2}
         hint={{ name: t("common.about", { label: actionCheck }), text: t(modeKey(org, "settings.actionCheckHelp")) }}
         toggle={settings.data?.actionCheck ?? true}
         disabled={!editable || !settings.data}
@@ -418,7 +417,7 @@ export function GeneralScreen() {
       {/* The form fills from the settings: until they come, the rows' shape (typing into an empty form would be lost). */}
       {!settings.data ? (
         settings.isError ? (
-          <LoadFailed onRetry={() => void settings.refetch()} />
+          <LoadFailed error={settings.error} onRetry={() => void settings.refetch()} />
         ) : (
           <SkeletonList rows={3} />
         )
@@ -483,7 +482,14 @@ function TeamMemoryList() {
   const originText = useMemoryOriginText();
   const rowOrigin = useMemoryRowOrigin();
   const reviews = can(org, "review_memory");
-  if (!list.data) return null;
+  if (!list.data)
+    return list.isError ? (
+      <>
+        <Gap />
+        <GroupedHeader>{t("teamMemory.title")}</GroupedHeader>
+        <LoadFailed error={list.error} onRetry={() => void list.refetch()} />
+      </>
+    ) : null;
   const fix = (m: Memory) =>
     sheet.open(
       <MemoryFix
@@ -528,11 +534,17 @@ function TeamMemoryList() {
  */
 function UsageStatistics() {
   const { t } = useTranslation();
-  const toast = useToast();
+  const failed = useErrorToast();
   const telemetry = useServerTelemetry();
   const set = useSetServerTelemetry();
   const data = telemetry.data;
-  if (!data) return null;
+  if (!data)
+    return telemetry.isError ? (
+      <>
+        <GroupedHeader>{t("settings.telemetry.title")}</GroupedHeader>
+        <LoadFailed error={telemetry.error} onRetry={() => void telemetry.refetch()} />
+      </>
+    ) : null;
   // What is being saved shows at once: the switch moves as it is tapped, not when the server answers.
   const on = (set.isPending ? set.variables : undefined) ?? (data.enabled && !data.envOff);
   const envOff = data.envOff
@@ -551,7 +563,7 @@ function UsageStatistics() {
           }}
           toggle={on}
           disabled={data.envOff}
-          onPress={() => set.mutate(!on, { onError: () => toast({ title: t("mobile.app.failed"), icon: "x" }) })}
+          onPress={() => set.mutate(!on, { onError: failed })}
         />
         <GroupedRow label={t("settings.telemetry.see")} chevron onPress={() => router.push("/settings/telemetry")} />
       </GroupedList>
@@ -603,7 +615,7 @@ export function TelemetryScreen() {
           </ScrollView>
         </GroupedList>
       ) : telemetry.isError ? (
-        <LoadFailed onRetry={() => void refetch()} />
+        <LoadFailed error={telemetry.error} onRetry={() => void refetch()} />
       ) : telemetry.isLoading ? (
         <SkeletonList rows={3} />
       ) : null}

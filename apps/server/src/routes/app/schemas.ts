@@ -74,7 +74,12 @@ export const LiveSelection = z
       .max(400)
       .optional()
       .openapi({ description: "A document's quoted words (kept to 200 characters)." }),
-    block: z.string().max(64).optional().openapi({ description: "A document's block id." }),
+    block: z
+      .string()
+      .max(64)
+      .optional()
+      .openapi({ description: "A document's block id: the first, when what was selected goes over several." }),
+    toBlock: z.string().max(64).optional().openapi({ description: "The last of those blocks." }),
     mark: z
       .object({
         x: z.number().min(0).max(1),

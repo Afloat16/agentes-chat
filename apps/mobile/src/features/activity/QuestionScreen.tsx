@@ -21,7 +21,7 @@ import { FoldedBody } from "../chat/FoldedBody";
 import { notificationHref } from "../links/logic";
 import { useUnsavedGuard } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
-import { useDirectory, useOrgId, useWhen } from "../shared/hooks";
+import { useDirectory, useErrorToast, useOrgId, useWhen } from "../shared/hooks";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
 import { goBack, successHaptic } from "../shared/parts";
 import { TextArea } from "../shared/TextArea";
@@ -39,6 +39,7 @@ export function QuestionScreen({ id }: { id: string }) {
   const dir = useDirectory();
   const when = useWhen();
   const toast = useToast();
+  const failed = useErrorToast();
   const deleting = Boolean(useOrg().org?.deletion);
   const list = useNotifications(orgId, "waiting");
   const n = list.data?.pages.flatMap((p) => p.items).find((x) => x.id === id);
@@ -60,7 +61,7 @@ export function QuestionScreen({ id }: { id: string }) {
         {list.isPending ? (
           <SkeletonList rows={2} />
         ) : list.isError ? (
-          <LoadFailed onRetry={() => void list.refetch()} />
+          <LoadFailed error={list.error} onRetry={() => void list.refetch()} />
         ) : (
           // Answered somewhere else in the meantime: nothing waits here.
           <EmptyState size="inline" title={t("notifications.noneWaiting")} />
@@ -91,7 +92,7 @@ export function QuestionScreen({ id }: { id: string }) {
           leave();
           goBack();
         },
-        onError: () => toast({ title: t("mobile.app.failed"), icon: "x" }),
+        onError: failed,
       },
     );
   };

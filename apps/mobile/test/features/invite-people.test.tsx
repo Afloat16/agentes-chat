@@ -26,7 +26,7 @@ test("a person's roles open from their row, and a role's menu invites people wit
   expect(phone.opened).toHaveLength(1);
   expect(JSON.stringify(phone.opened)).toContain("u-joao");
   await show(<RoleScreen roleId="role-admin" />);
-  await press("Admin");
+  await press("More options");
   await press("Invite with this role");
   expect(phone.opened).toEqual([{ pathname: "/invite-people", params: { role: "role-admin" } }]);
 });

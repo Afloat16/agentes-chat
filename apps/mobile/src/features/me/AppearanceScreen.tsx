@@ -1,11 +1,11 @@
 import { PHONE_APP_ICON } from "@agenteschat/client/lib/app-icons";
 import { SOUND_GROUPS } from "@agenteschat/client/lib/sounds";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
 import { setSoundGroupOn, useSoundChoice, useSoundPrefs } from "@/lib/sounds";
 import { useOrg } from "@/providers/org";
 import { GroupedHeader, GroupedList, GroupedRow, useTheme } from "@/ui";
 import { router } from "@/ui/navigation";
+import { Gap } from "../settings/parts";
 import { AppIconPicture, useAppIconName } from "./AppIconPage";
 import { useAppIcon } from "./app-icon";
 import { Page } from "./parts";
@@ -29,7 +29,7 @@ export function AppearancePage() {
   const push = (href: string) => () => router.push(href as never);
   return (
     <Page title={t("mobile.me.appearance")}>
-      <View style={styles.gap} />
+      <Gap />
       <GroupedList>
         <GroupedRow
           icon={theme.scheme === "dark" ? "moon" : "sun"}
@@ -94,7 +94,3 @@ export function AppearancePage() {
     </Page>
   );
 }
-
-const styles = StyleSheet.create({
-  gap: { height: 16 },
-});

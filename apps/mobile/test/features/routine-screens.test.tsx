@@ -92,7 +92,7 @@ test("each Vault key a routine's commands use is taken out alone, only by who ch
   const state = seedState();
   await show(<RoutineScreen id="rt" />, { state, server: routineIs({ ownActions }) });
   expect(words()).toContain("Vault keys it uses");
-  await press("DEPLOY");
+  await press("Ask again before using DEPLOY");
   const left = ["SLACK_SEND_MESSAGE", "vault:STAGING"];
   expect(asked(state, "routines.update")).toEqual([["rt", { ownActions: left }]]);
   await show(<RoutineScreen id="rt" />, { server: routineIs({ ownActions, canManage: false }) });

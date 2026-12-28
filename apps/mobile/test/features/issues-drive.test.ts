@@ -2,15 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Artifact, Issue, IssueColumn } from "@agenteschat/client";
 import { githubLinkLabel, isGithubLink } from "@agenteschat/client/lib/github-link";
 import { conversationLine, withoutOwnNumber } from "@agenteschat/client/lib/issues";
-import {
-  cardPreview,
-  cardShape,
-  driveColumns,
-  driveSections,
-  gridRows,
-  kindKey,
-  matchesType,
-} from "../../src/features/drive/logic";
+import { cardColumns, cardShape, driveSections, kindKey, matchesType } from "../../src/features/drive/logic";
 import {
   columnChoices,
   columnOfIssue,
@@ -355,9 +347,7 @@ describe("issue row details", () => {
       ).at(-1)?.text;
     expect(on(129)).toBe("Updated a task");
     expect(on(130)).toBe("Updated a task · #129");
-    expect(await read("issues/IssueScreen.tsx")).toContain(
-      "shownSteps(w.steps).map((s) => withoutOwnNumber(s, i.number))",
-    );
+    expect(await read("issues/IssueScreen.tsx")).toContain("taskSteps(w.steps, i.number)");
   });
 
   test("late only while open", () => {
@@ -444,104 +434,38 @@ describe("drive", () => {
     expect(kindKey(artifact({ id: "8", kind: "file", title: "x.zip" }))).toBe("file");
   });
 
-  test("sections: today, this week, then by month, newest first", () => {
+  test("the headings say why each file stands where it is: its day, its kind, and nothing over a list by name", () => {
     const list = [
-      artifact({ id: "old", updatedAt: new Date(2026, 7, 3, 10).toISOString() }),
       artifact({ id: "today", updatedAt: at(30, NOW) }),
+      artifact({ id: "week", updatedAt: new Date(2026, 9, 14, 10).toISOString(), kind: "table" }),
+      artifact({ id: "sep1", updatedAt: new Date(2026, 8, 20, 10).toISOString(), kind: "table" }),
       artifact({ id: "sep2", updatedAt: new Date(2026, 8, 2, 10).toISOString() }),
-      artifact({ id: "week", updatedAt: new Date(2026, 9, 14, 10).toISOString() }),
-      artifact({ id: "sep1", updatedAt: new Date(2026, 8, 20, 10).toISOString() }),
+      artifact({ id: "lastYear", updatedAt: new Date(2025, 8, 2, 10).toISOString() }),
     ];
-    const s = driveSections(list, NOW);
-    expect(s.map((x) => [x.key, x.items.map((a) => a.id)])).toEqual([
+    const under = (order: Parameters<typeof driveSections>[1]) =>
+      driveSections(list, order, NOW).map(({ key, files }) => [key, files.map((a) => a.id)]);
+    expect(under("recent")).toEqual([
       ["today", ["today"]],
       ["week", ["week"]],
       ["2026-09", ["sep1", "sep2"]],
-      ["2026-08", ["old"]],
+      ["2025-09", ["lastYear"]],
     ]);
-    expect(s[2]?.label).toEqual({ kind: "month", year: 2026, month: 8 });
-    expect(gridRows([1, 2, 3])).toEqual([[1, 2], [3]]);
+    expect(driveSections(list, "recent", NOW)[2]?.label).toEqual({ kind: "month", year: 2026, month: 8 });
+    const kinds = list.toSorted((a, b) => a.kind.localeCompare(b.kind));
+    expect(driveSections(kinds, "kind", NOW).map(({ label, files }) => [label, files.length])).toEqual([
+      [{ kind: "type", type: "document" }, 3],
+      [{ kind: "type", type: "table" }, 2],
+    ]);
+    expect(driveSections(list, "name", NOW)).toEqual([{ key: "all", label: null, files: list }]);
   });
 
-  test("a larger file name gets the whole row on a phone but the same order in a wide pane", () => {
-    expect(driveColumns(328, 1)).toBe(2);
-    expect(driveColumns(328, 1.3)).toBe(2);
-    expect(driveColumns(328, 2)).toBe(1);
-    expect(driveColumns(370, 3)).toBe(1);
-    expect(driveColumns(640, 2)).toBe(2);
-    expect(gridRows([1, 2, 3], driveColumns(328, 2))).toEqual([[1], [2], [3]]);
-  });
-
-  test("previews: a video is its still over its type's tile; a video the phone doesn't play, a file", () => {
-    const file = { kind: "file" as const, size: 1, sha256: "" };
-    expect(cardPreview("x", { ...file, name: "demo.mp4", contentType: "video/mp4" })).toEqual({
-      kind: "video",
-      ext: "MP4",
-    });
-    expect(cardPreview("x", { ...file, name: "tela.mov", contentType: "video/quicktime" })).toEqual({
-      kind: "video",
-      ext: "MOV",
-    });
-    // Its name says nothing: the title's does.
-    expect(cardPreview("Gravação.webm", { ...file, name: "gravacao", contentType: "video/webm" })).toEqual({
-      kind: "video",
-      ext: "WEBM",
-    });
-    expect(cardPreview("x", { ...file, name: "antigo.avi", contentType: "video/x-msvideo" })).toEqual({
-      kind: "file",
-      ext: "AVI",
-    });
-  });
-
-  test("previews: document, table, diff, file", () => {
-    expect(
-      cardPreview("T", { kind: "document", markdown: "# Resultado\n\nVendas *subiram*.\n- 12%\n```\ncode\n```\nFim" }),
-    ).toEqual({
-      kind: "document",
-      head: "Resultado",
-      lines: ["Vendas subiram.", "12%", "Fim"],
-    });
-    expect(cardPreview("T", { kind: "document", markdown: "" })).toEqual({ kind: "document", head: "T", lines: [] });
-    expect(
-      cardPreview("T", {
-        kind: "table",
-        columns: ["Mês", "Meta", "Real", "Obs"],
-        rows: [
-          ["Set", "120k", "134k", "x"],
-          ["Ago", "110k"],
-          ["Jul", "1", "2"],
-          ["Jun", "1", "2"],
-          ["Mai", "1", "2"],
-        ],
-      }),
-    ).toEqual({
-      kind: "table",
-      columns: ["Mês", "Meta", "Real"],
-      rows: [
-        ["Set", "120k", "134k"],
-        ["Ago", "110k", ""],
-        ["Jul", "1", "2"],
-        ["Jun", "1", "2"],
-      ],
-    });
-    const patch =
-      "--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n ctx\n-if (token) redirect()\n+if (token && !expired)\n+  redirect(next)\n same\n";
-    expect(cardPreview("T", { kind: "diff", files: [{ path: "x", patch }] })).toEqual({
-      kind: "diff",
-      lines: [
-        { kind: "del", text: "if (token) redirect()" },
-        { kind: "add", text: "if (token && !expired)" },
-        { kind: "add", text: "  redirect(next)" },
-        { kind: "same", text: "same" },
-      ],
-    });
-    const file = { kind: "file" as const, size: 1, sha256: "" };
-    expect(cardPreview("x", { ...file, name: "a.png", contentType: "image/png" })).toEqual({ kind: "image" });
-    expect(cardPreview("x", { ...file, name: "contrato.pdf", contentType: "application/pdf" })).toEqual({
-      kind: "file",
-      ext: "PDF",
-    });
-    expect(cardPreview("x", { kind: "html", html: "" })).toEqual({ kind: "file", ext: "HTML" });
+  test("two cards stand side by side on every phone, one where large text leaves no room for a name", () => {
+    // From the page's margin to the other, on the narrowest phone and on a common one.
+    expect(cardColumns(320 - 40, 8, 1)).toBe(2);
+    expect(cardColumns(390 - 40, 8, 1.3)).toBe(2);
+    expect(cardColumns(390 - 40, 8, 2)).toBe(1);
+    expect(cardColumns(320 - 40, 8, 3)).toBe(1);
+    expect(cardColumns(660, 8, 2)).toBe(2);
   });
 });
 

@@ -40,6 +40,7 @@ import {
   GroupedRow,
   type IconName,
   PressScale,
+  Sheet,
   SkeletonList,
   Text,
   useSystemText,
@@ -50,7 +51,7 @@ import { goBack, router } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
 import { useCallsAvailable, useMeetingWays } from "../calls/queries";
 import { ZoneSheet } from "../me/AccountPage";
-import { HALF_HOURS, nextDays } from "../routines/rule";
+import { HALF_HOURS } from "../routines/rule";
 import { chooseAction, NEXT_FIELD, SettingsPage, useUnsavedGuard } from "../settings/parts";
 import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
@@ -58,6 +59,7 @@ import { useDirectory, useMeId } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
 import { successHaptic } from "../shared/parts";
 import { overLimit, TextArea } from "../shared/TextArea";
+import { DayPick } from "./DayPick";
 import { useListedEvent } from "./EventScreen";
 import { useCallPlaces } from "./hooks";
 import { KindIcon } from "./KindIcon";
@@ -66,15 +68,8 @@ import { closePeoplePick, openPeoplePick, sameActor } from "./people-pick";
 
 const DESCRIPTION_LIMIT = { max: FIELD_LIMITS.eventDescription };
 const BACK = "/calendar";
-/** The days the Data rows offer: from today (or the event's own day, earlier), four months ahead. */
-const DAYS_AHEAD = 120;
-/** A participant's face, filling the grouped row's leading column. */
-const FACE = GROUPED_ROW.lead;
 /** The icon of where it is held. */
 const ICON = 22;
-
-const daysBetween = (a: string, b: string) =>
-  Math.round(((dayOfYmd(b)?.getTime() ?? 0) - (dayOfYmd(a)?.getTime() ?? 0)) / 86_400_000);
 
 /** "Novo evento", pushed from the calendar's "+" (`?day=`: the day chosen under the month). */
 export function NewEventRoute() {
@@ -93,7 +88,7 @@ export function EditEventRoute() {
       {range.isLoading ? (
         <SkeletonList rows={3} />
       ) : range.isError ? (
-        <LoadFailed onRetry={() => void range.refetch()} />
+        <LoadFailed error={range.error} onRetry={() => void range.refetch()} />
       ) : (
         <EmptyState size="panel" title={t("common.gone")} />
       )}
@@ -190,6 +185,7 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
           onPress: () => run(scope),
         })),
         t("common.cancel"),
+        { question: true },
       );
     else run();
   };
@@ -203,30 +199,12 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
     }).then((key) => {
       if (key !== null) options[Number(key)]?.onPress();
     });
+  // `n`: each opening starts on the month of the day it changes.
+  const [picking, setPicking] = useState({ day: "start" as "start" | "end", open: false, n: 0 });
+  const pickDay = (day: "start" | "end") => setPicking((p) => ({ day, open: true, n: p.n + 1 }));
+  const closeDays = () => setPicking((p) => ({ ...p, open: false }));
   const dayWord = (ymd: string) => shortDate(locale, dayOfYmd(ymd) ?? new Date());
   const hourWord = (hhmm: string) => formatWallTime(locale, hhmm);
-  const dayList = (from: string, current: string) => {
-    const today = toYmd(new Date());
-    const first = from < today ? from : today;
-    const list = nextDays(dayOfYmd(first) ?? new Date(), DAYS_AHEAD + daysBetween(first, today));
-    return list.includes(current) ? list : [...list, current].sort();
-  };
-  const pickStartDay = () =>
-    choose(
-      t("calendar.form.startDate"),
-      dayList(startDay, startDay).map((ymd) => ({
-        label: dayWord(ymd),
-        checked: ymd === startDay,
-        onPress: () => setFields(moveEventStart(fields, { startDay: ymd })),
-      })),
-    );
-  const pickEndDay = () =>
-    choose(
-      t("calendar.form.endDate"),
-      dayList(startDay, endDay)
-        .filter((ymd) => ymd >= startDay)
-        .map((ymd) => ({ label: dayWord(ymd), checked: ymd === endDay, onPress: () => set({ endDay: ymd }) })),
-    );
   const timeList = (current: string) => (HALF_HOURS.includes(current) ? HALF_HOURS : [...HALF_HOURS, current].sort());
   const pickStartTime = () =>
     choose(
@@ -286,11 +264,11 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
   const override = event?.seriesId && event.seriesId !== event.id;
 
   const startChips: WhenChip[] = [
-    { key: "day", label: dayWord(startDay), onPress: pickStartDay },
+    { key: "day", label: dayWord(startDay), onPress: () => pickDay("start") },
     ...(allDay ? [] : [{ key: "time", label: hourWord(startTime), onPress: pickStartTime }]),
   ];
   const endChips: WhenChip[] = [
-    { key: "day", label: dayWord(endDay), onPress: pickEndDay },
+    { key: "day", label: dayWord(endDay), onPress: () => pickDay("end") },
     ...(allDay ? [] : [{ key: "time", label: hourWord(endTime), onPress: pickEndTime }]),
   ];
 
@@ -346,7 +324,6 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
               key="call"
               leading={<KindIcon kind="call" size={ICON} />}
               label={whereText(t, "call", null, placeOf(callIn))}
-              labelLines={2}
               remove={{
                 label: t("common.removeName", { name: whereText(t, "call", null, placeOf(callIn)) }),
                 onPress: () => set({ callIn: null }),
@@ -393,7 +370,7 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
               .map((p) => (
                 <GroupedRow
                   key={`${p.type}:${p.id}`}
-                  leading={<Face who={p} size={FACE} live={false} />}
+                  leading={<Face who={p} size={GROUPED_ROW.lead} live={false} />}
                   label={nameOf(p)}
                   remove={{
                     label: t("common.removeName", { name: nameOf(p) }),
@@ -405,7 +382,7 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
             {lodiSwitch ? (
               <GroupedRow
                 key="lodi"
-                leading={<Face who={{ type: "agent", id: lodiSwitch.id }} size={FACE} live={false} />}
+                leading={<Face who={{ type: "agent", id: lodiSwitch.id }} size={GROUPED_ROW.lead} live={false} />}
                 label={t("mobile.calendar.lodiJoins", { name: lodiSwitch.name })}
                 toggle={lodiIn}
                 onPress={() =>
@@ -461,6 +438,20 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
           setShowZone(false);
         }}
       />
+      <Sheet open={picking.open} onClose={closeDays}>
+        <DayPick
+          key={picking.n}
+          title={t(picking.day === "start" ? "calendar.form.startDate" : "calendar.form.endDate")}
+          value={dayOfYmd(picking.day === "start" ? startDay : endDay) ?? day}
+          {...(picking.day === "end" ? { min: dayOfYmd(startDay) ?? undefined } : {})}
+          onPick={(picked) => {
+            const ymd = toYmd(picked);
+            if (picking.day === "start") setFields(moveEventStart(fields, { startDay: ymd }));
+            else set({ endDay: ymd });
+            closeDays();
+          }}
+        />
+      </Sheet>
     </SettingsPage>
   );
 }

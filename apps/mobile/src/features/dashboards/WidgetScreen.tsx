@@ -26,12 +26,13 @@ import { WIDGET_SCHEDULES } from "@agenteschat/ui/widgets/spec";
 import { LinearGradient } from "expo-linear-gradient";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Platform, StyleSheet, TextInput, View } from "react-native";
+import { Platform, StyleSheet, TextInput, View } from "react-native";
 import { KeyboardAwareScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
 import {
   Button,
+  confirmAction,
   GroupedHeader,
   GroupedList,
   GroupedRow,
@@ -50,7 +51,7 @@ import { router } from "@/ui/navigation";
 import { ToastAnchorInView } from "@/ui/Toast";
 import { openAgentEdit } from "../agents/AgentEditScreen";
 import { openAgentAi } from "../ai/AgentAiScreen";
-import { openComputer } from "../computer/AgentComputerRow";
+import { openComputer } from "../computer/open";
 import { HomeWidgetRow } from "../home-widgets/HomeWidgetRow";
 import { homeWidgets } from "../home-widgets/store";
 import { boardHref, routineHref } from "../links/logic";
@@ -155,49 +156,42 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
     );
   // The same words as the web's confirmation (ADR 0135): its routine stops and its history goes.
   const confirmRemove = () =>
-    Alert.alert(
-      t("widgets.removeConfirm.title", { title: shown }),
-      w.schedule === "manual"
-        ? t("widgets.removeConfirm.textManual")
-        : t("widgets.removeConfirm.textRoutine", { name: look.name || t("channel.unknownAgent") }),
-      [
-        { text: t("mobile.common.cancel"), style: "cancel" },
-        {
-          text: t("widgets.removeConfirm.confirm"),
-          style: "destructive",
-          onPress: () =>
-            remove.mutate(w.id, {
-              onSuccess: () => {
-                successHaptic();
-                toast({ title: t("mobile.dashboards.widget.removed") });
-                goBack();
-              },
-              onError: failed,
-            }),
-        },
-      ],
-    );
+    confirmAction({
+      title: t("widgets.removeConfirm.title", { title: shown }),
+      text:
+        w.schedule === "manual"
+          ? t("widgets.removeConfirm.textManual")
+          : t("widgets.removeConfirm.textRoutine", { name: look.name || t("channel.unknownAgent") }),
+      action: t("widgets.removeConfirm.confirm"),
+      onConfirm: () =>
+        remove.mutate(w.id, {
+          onSuccess: () => {
+            successHaptic();
+            toast({ title: t("mobile.dashboards.widget.removed") });
+            goBack();
+          },
+          onError: failed,
+        }),
+    });
 
   // "Allow" (ADR 0135, addendum of 2026-12-23): what its agent may use from now on is said before it is allowed, in
   // the web's words.
   const toAllow = w.failure?.allow ?? [];
   const confirmAllow = () => {
     const said = widgetAllowWords(t, toAllow, look.name || t("channel.unknownAgent"));
-    Alert.alert(
-      said.title,
-      [said.body, ...said.tools.map((tool) => [tool.covers, tool.caution].filter(Boolean).join(" "))].join("\n\n"),
-      [
-        { text: t("mobile.common.cancel"), style: "cancel" },
-        {
-          text: t("widgets.failure.allow.action"),
-          onPress: () =>
-            allow.mutate(
-              { widgetId: w.id, keys: toAllow.map((a) => a.key) },
-              { onSuccess: successHaptic, onError: failed },
-            ),
-        },
-      ],
-    );
+    confirmAction({
+      title: said.title,
+      text: [said.body, ...said.tools.map((tool) => [tool.covers, tool.caution].filter(Boolean).join(" "))].join(
+        "\n\n",
+      ),
+      action: t("widgets.failure.allow.action"),
+      destructive: false,
+      onConfirm: () =>
+        allow.mutate(
+          { widgetId: w.id, keys: toAllow.map((a) => a.key) },
+          { onSuccess: successHaptic, onError: failed },
+        ),
+    });
   };
 
   const alertLine = w.alert.enabled
@@ -237,7 +231,7 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
           ? {
               actions: [
                 {
-                  icon: "play" as const,
+                  icon: "replay" as const,
                   sf: "arrow.clockwise" as const,
                   label: t("widgets.menu.refresh"),
                   disabled: busy,
@@ -370,7 +364,6 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
               <GroupedRow
                 icon="bell"
                 label={alertLine}
-                labelLines={2}
                 // Where an alert goes, only with one set (as the web's): under "No alerts" it read as a broken line.
                 sub={w.alert.enabled ? t("widgets.alert.where") : undefined}
                 chevron={w.canEdit}
@@ -380,7 +373,6 @@ function Detail({ widget: w, refetch }: { widget: WidgetDetail; refetch: () => P
                 <GroupedRow
                   icon="server"
                   label={w.sources.join(" · ")}
-                  labelLines={2}
                   sub={t("widgets.panel.reads", { name: look.name })}
                 />
               ) : null}

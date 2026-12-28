@@ -13,20 +13,20 @@ import { knownErrorText } from "@agenteschat/client/lib/errors";
 import { can } from "@agenteschat/client/lib/permissions";
 import { removalLines } from "@agenteschat/client/lib/removal";
 import { isBelow, leaves, removes } from "@agenteschat/client/lib/roles";
-import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { useQueryClient } from "@tanstack/react-query";
 import { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
+  confirmAction,
+  GROUPED_ROW,
   GroupedHeader,
   GroupedList,
   GroupedRow,
   Locked,
   PersonAvatar,
+  RowBones,
   type RowMenuItem,
-  rowFace,
   useRevealCount,
   useToast,
 } from "@/ui";
@@ -34,7 +34,7 @@ import { router } from "@/ui/navigation";
 import { openAgentAi } from "../ai/AgentAiScreen";
 import { Page } from "../me/parts";
 import { useOpenDm } from "../new/useOpenDm";
-import { RowBones, rolesHref } from "../roles/parts";
+import { rolesHref } from "../roles/parts";
 import { Gap } from "../settings/parts";
 import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
@@ -100,13 +100,7 @@ export function MembersPage() {
 
   return (
     <Page
-      title={
-        isPersonal(org)
-          ? t("settings.section.membersPersonal")
-          : invites
-            ? t("settings.section.members")
-            : t("members.title")
-      }
+      title={t("settings.section.membersPersonal")}
       // A pull reads the people and their roles again.
       onRefresh={() => Promise.allSettled([people.refetch(), rolesQ.refetch()])}
     >
@@ -144,7 +138,7 @@ export function MembersPage() {
         </Loaded>
       ) : people.isError ? (
         // A list that didn't load is not a spinner forever: what happened, and the way to ask again (or the pull).
-        <LoadFailed onRetry={() => void people.refetch()} />
+        <LoadFailed error={people.error} onRetry={() => void people.refetch()} />
       ) : (
         // The rows' shape while they load: nothing jumps when they come.
         <GroupedList>
@@ -206,10 +200,11 @@ const MemberRow = memo(function MemberRow({
   ];
   return (
     <GroupedRow
-      leading={<Face who={{ type: "person", id: m.userId }} size={rowFace(30)} live={false} presence ring={ring} />}
+      leading={
+        <Face who={{ type: "person", id: m.userId }} size={GROUPED_ROW.lead} live={false} presence ring={ring} />
+      }
       label={mine ? `${m.name}${t("common.youSuffix")}` : m.name}
       // A long name wraps: the row is the only place it is read whole.
-      labelLines={2}
       sub={sub}
       {...(outside ? { belowText: outside } : {})}
       {...(mine ? {} : { onPress: () => onMessage(m) })}
@@ -267,22 +262,14 @@ export function useRemoveFlow() {
         failed(e);
       }
     };
-    Alert.alert(
-      mine
+    confirmAction({
+      title: mine
         ? t("members.remove.leaveTitle", { org: orgName })
         : t("members.remove.title", { name: m.name, org: orgName }),
-      lines.join("\n\n"),
-      [
-        { text: t("mobile.common.back"), style: "cancel" },
-        {
-          text: mine
-            ? t("members.remove.confirmLeave", { org: orgName })
-            : t("members.remove.confirm", { name: m.name }),
-          style: "destructive",
-          onPress: () => void go(),
-        },
-      ],
-    );
+      text: lines.join("\n\n"),
+      action: mine ? t("members.remove.confirmLeave", { org: orgName }) : t("members.remove.confirm", { name: m.name }),
+      onConfirm: () => void go(),
+    });
   };
 }
 
@@ -308,10 +295,11 @@ function Suggestions() {
     }
   };
   const confirmCancel = (id: string, email: string) =>
-    Alert.alert(t("members.suggest.cancelOf", { email }), undefined, [
-      { text: t("mobile.common.back"), style: "cancel" },
-      { text: t("common.cancel"), style: "destructive", onPress: () => void cancelIt(id) },
-    ]);
+    confirmAction({
+      title: t("members.suggest.cancelOf", { email }),
+      action: t("members.suggest.cancel"),
+      onConfirm: () => void cancelIt(id),
+    });
 
   return (
     <>
@@ -325,9 +313,8 @@ function Suggestions() {
             {waiting.map((s) => (
               <GroupedRow
                 key={s.id}
-                leading={<PersonAvatar name={s.email} size={rowFace(30)} />}
+                leading={<PersonAvatar name={s.email} size={GROUPED_ROW.lead} />}
                 label={s.email}
-                labelLines={2}
                 sub={t("members.suggest.waiting", { when: whenWords(t, i18n.language, s.createdAt) })}
                 media
                 {...(s.note ? { belowText: s.note } : {})}

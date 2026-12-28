@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { FlatList, type ListRenderItemInfo, Platform, Text as RNText, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { CHROME_MAX_SCALE, Glass, Icon, PictureEdge, PressScale, SCREEN_X } from "@/ui";
+import { CHROME_MAX_SCALE, Glass, Icon, PictureEdge, Pressable, PressScale, SCREEN_X, systemText, Text } from "@/ui";
 import { EdgeBlur } from "@/ui/EdgeBlur";
 import { NavBarScrim, router, useScrolledBar } from "@/ui/navigation";
 import { useContentWidth, usePane, useReadableSide } from "@/ui/pane";
@@ -336,11 +336,7 @@ function PictureFace({ item, width }: { item: Item; width: number }) {
           style={StyleSheet.absoluteFill}
         />
       ) : null}
-      {failed ? (
-        <View style={styles.center}>
-          <Icon name="image" size={22} color={c.faint} />
-        </View>
-      ) : null}
+      {failed ? <NotLoaded onRetry={picture.retry} /> : null}
       <PictureEdge radius={RADIUS} />
     </Animated.View>
   );
@@ -375,11 +371,34 @@ function VideoFace({ item }: { item: Item; width: number }) {
         />
       ) : null}
       <PictureEdge radius={RADIUS} />
-      <View style={styles.center} pointerEvents="none">
-        <PlayMark />
-      </View>
+      {link.isError ? (
+        <NotLoaded onRetry={() => void link.refetch()} />
+      ) : (
+        <View style={styles.center} pointerEvents="none">
+          <PlayMark />
+        </View>
+      )}
       {still?.duration ? <Length seconds={still.duration} /> : null}
     </Animated.View>
+  );
+}
+
+/** An item that didn't come: it says so in its place, and a tap asks for it again. */
+function NotLoaded({ onRetry }: { onRetry: () => void }) {
+  const { t } = useTranslation();
+  const c = useColors();
+  return (
+    <Pressable
+      onPress={onRetry}
+      accessibilityRole="button"
+      accessibilityLabel={`${t("mobile.common.loadFailedTitle")}. ${t("common.retry")}`}
+      style={[styles.center, styles.notLoaded]}
+    >
+      <Icon name="replay" size={24} color={c.muted} />
+      <Text variant="footnote" tone="muted">
+        {t("mobile.common.loadFailedTitle")}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -410,6 +429,7 @@ function Length({ seconds }: { seconds: number }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  notLoaded: { gap: 8 },
   gap: { paddingBottom: GAP },
   item: { borderRadius: RADIUS, overflow: "hidden" },
   center: {
@@ -435,5 +455,5 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: "rgba(0,0,0,0.42)",
   },
-  lengthText: { color: "#fff", fontSize: 13, lineHeight: 18, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  lengthText: { ...systemText("footnote", "600"), color: "#fff", fontVariant: ["tabular-nums"] },
 });

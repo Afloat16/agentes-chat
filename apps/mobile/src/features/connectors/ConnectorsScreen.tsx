@@ -41,6 +41,7 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
   Button,
+  confirmAction,
   Disclosure,
   EmptyState,
   GroupedFooter,
@@ -62,7 +63,7 @@ import type { HeaderAction } from "@/ui/headerActions";
 import { router } from "@/ui/navigation";
 import { openComputer } from "../devices/DevicesScreen";
 import { useDevices } from "../devices/queries";
-import { chooseAction, confirmAction } from "../settings/parts";
+import { chooseAction } from "../settings/parts";
 import { FirstUse, LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useErrorToast, useMeId, useOrgId, usePullRefresh } from "../shared/hooks";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
@@ -93,8 +94,6 @@ type StoreMark = Pick<ConnectorDef, "id" | "iconUrl" | "brandColor">;
 /** A catalog row's mark; the text column starts after it, where its hairline does. */
 const LOCKUP_MARK = 44;
 const LOCKUP_GAP = 12;
-/** A connected row's mark, the grouped list's leading size. */
-const ROW_MARK = 30;
 /** Between a shelf's columns, and how much of the next one shows past the screen's edge (the shelf slides on). */
 const SHELF_GAP = 16;
 const SHELF_PEEK = 78;
@@ -225,11 +224,15 @@ export function useGallery(picked: ConnectionTab | null) {
       }),
     [manages, personal, pair, servers.data, devices.data, maestri.data],
   );
+  // Any of these unread is not "nothing connected".
+  const unread = [catalog, connections, servers].filter((q) => q.isError && !q.data);
+  const failed = unread[0] ? { error: unread[0].error, retry: () => unread.forEach((q) => void q.refetch()) } : null;
   const open = (def: StoreDef) => (isPluginTile(def) ? openPlugin(def.recipe.id) : openService(def.id, personal));
   return {
     org,
     sheet,
     catalog,
+    failed,
     connections,
     servers,
     mailAccounts,
@@ -264,6 +267,7 @@ function Apps() {
     org,
     sheet,
     catalog,
+    failed,
     connections,
     servers,
     mailAccounts,
@@ -319,7 +323,7 @@ function Apps() {
   const mailRow = (a: (typeof mailboxes)[number]) => (
     <GroupedRow
       key={a.id}
-      leading={<ConnectorIcon def={MAIL_BRANDS[choiceOf(a)] ?? null} label={a.label} size={ROW_MARK} />}
+      logo={<ConnectorIcon def={MAIL_BRANDS[choiceOf(a)] ?? null} label={a.label} size="row" />}
       label={a.label}
       {...(a.status === "needs_reconnect"
         ? { sub: t("connectors.composio.needsReconnect"), subTone: "amber" as const }
@@ -346,8 +350,6 @@ function Apps() {
     if (def) void connectNow.run({ def, personal: theirs });
     else openAddressScreen({ url: mcp || undefined, personal: theirs });
   });
-  const catalogFailed = catalog.isError && !catalog.data;
-  const listFailed = [connections, servers].find((q) => q.isError && !q.data);
   const loading = catalog.isLoading || connections.isLoading || servers.isLoading || (!personal && maestri.isLoading);
   const empty = connectedCount === 0 && installed.length === 0 && !(personal && mailboxes.length > 0);
   const bar: HeaderAction[] = mayAdd
@@ -367,8 +369,8 @@ function Apps() {
           {composioUsageText(t, i18n.language, composio.data)}
         </Text>
       ) : null}
-      {/* A catalog that didn't load leaves nothing to switch between: only what happened and its retry. */}
-      {tabs.shown && connections.isSuccess && servers.isSuccess && !catalogFailed ? (
+      {/* A list that didn't load leaves nothing to switch between: only what happened and its retry. */}
+      {tabs.shown && connections.isSuccess && servers.isSuccess && !failed ? (
         <View style={styles.tabs}>
           <Segmented
             wide
@@ -385,11 +387,8 @@ function Apps() {
       {loading ? (
         // Loading: the rows' own shape, never a spinner.
         <SkeletonList rows={4} />
-      ) : catalogFailed ? (
-        // A catalog that didn't load is not an empty one: what happened, and the way to ask again.
-        <LoadFailed onRetry={() => void catalog.refetch()} size="panel" />
-      ) : listFailed ? (
-        <LoadFailed onRetry={() => void listFailed.refetch()} size="panel" />
+      ) : failed && (!catalog.data || connectedCount === 0) ? (
+        <LoadFailed error={failed.error} onRetry={failed.retry} size="panel" />
       ) : (
         <>
           {/* The way to the app store, with how many apps wait there, as the web's band over what is connected. */}
@@ -399,7 +398,7 @@ function Apps() {
                 <GroupedRow
                   icon="apps"
                   label={t("connectors.store.browse")}
-                  {...(offered > 0 ? { sub: t("connectors.store.bandTitle", { count: offered }) } : {})}
+                  {...(offered > 0 && !failed ? { sub: t("connectors.store.bandTitle", { count: offered }) } : {})}
                   chevron
                   onPress={toStore}
                 />
@@ -434,7 +433,7 @@ function Apps() {
                     }
                   : {})}
               >
-                {`${t("mobile.connectors.connected")} · ${connectedCount}`}
+                {failed ? t("mobile.connectors.connected") : `${t("mobile.connectors.connected")} · ${connectedCount}`}
               </GroupedHeader>
               <GroupedList>
                 {/* Mailboxes first, as on the web, by their name ("Suporte"). */}
@@ -447,7 +446,7 @@ function Apps() {
                   computerApp.targets.map((device) => (
                     <GroupedRow
                       key={`${computerApp.id}:${device.id}`}
-                      leading={<ConnectorIcon def={computerApp} label={computerApp.label} size={ROW_MARK} />}
+                      logo={<ConnectorIcon def={computerApp} label={computerApp.label} size="row" />}
                       label={computerApp.label}
                       sub={device.name}
                       chevron
@@ -472,6 +471,7 @@ function Apps() {
               />
             </View>
           )}
+          {failed ? <LoadFailed error={failed.error} onRetry={failed.retry} /> : null}
           {installed.length > 0 ? (
             <View style={styles.group}>
               <InstalledPlugins installs={installed} recipes={pluginCatalog.data?.plugins ?? []} />
@@ -501,7 +501,7 @@ export function ConnectorCategoryScreen({ category, personal }: { category: stri
 
 function Category({ category, personal }: { category: string; personal: boolean }) {
   const { t } = useTranslation();
-  const { catalog, connections, servers, tabs, list, frozen, open, plugins, coding } = useGallery(
+  const { catalog, failed, connections, servers, tabs, list, frozen, open, plugins, coding } = useGallery(
     personal ? "personal" : "team",
   );
   const words = useStoreWords();
@@ -515,10 +515,11 @@ function Category({ category, personal }: { category: string; personal: boolean 
   ];
   return (
     <PushedLargeTitle title={t(`connectors.category.${category}`)} grouped>
+      {failed && catalog.data ? <LoadFailed error={failed.error} onRetry={failed.retry} /> : null}
       {catalog.isLoading || connections.isLoading || servers.isLoading ? (
         <SkeletonList rows={4} />
-      ) : catalog.isError && !catalog.data ? (
-        <LoadFailed onRetry={() => void catalog.refetch()} />
+      ) : failed && !catalog.data ? (
+        <LoadFailed error={failed.error} onRetry={failed.retry} />
       ) : rows.length === 0 ? (
         <EmptyState size="inline" title={t("connectors.emptyCategory")} />
       ) : (
@@ -574,7 +575,6 @@ function OthersPersonal({
     confirmAction({
       title: t("connectors.personal.removeTitle", { name }),
       action: t("connectors.personal.remove"),
-      cancel: t("common.cancel"),
       onConfirm: () =>
         run({
           onSuccess: () => toast({ title: t("mobile.connectors.disconnected", { name }), icon: "check" }),
@@ -597,6 +597,7 @@ function OthersPersonal({
           ),
       })),
       t("common.cancel"),
+      { question: true },
     );
   const actions = (item: ConnectedItem) => {
     const name = itemName(t, item);
@@ -660,7 +661,7 @@ function OthersPersonal({
           {items.map((item) => (
             <GroupedRow
               key={item.id}
-              leading={<ConnectorIcon def={item.def} image={item.image} label={itemName(t, item)} size={30} />}
+              logo={<ConnectorIcon def={item.def} image={item.image} label={itemName(t, item)} size="row" />}
               label={itemName(t, item)}
               sub={ownerOf(item.ownerUserId)}
               labelLines={0}
@@ -740,7 +741,7 @@ function ConnectedRow({ item, onPress }: { item: ConnectedItem; onPress: () => v
   const fact = item.account ?? (item.tools > 0 ? t("connectors.toolsCount", { count: item.tools }) : null);
   return (
     <GroupedRow
-      leading={<ConnectorIcon def={connectionBrand(item)} image={item.image} label={name} size={ROW_MARK} />}
+      logo={<ConnectorIcon def={connectionBrand(item)} image={item.image} label={name} size="row" />}
       label={name}
       {...(why ? { sub: why, subTone: "amber" as const } : fact ? { sub: fact } : {})}
       chevron

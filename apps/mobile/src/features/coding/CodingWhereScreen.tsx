@@ -2,8 +2,9 @@ import { looksLikeRepo } from "@agenteschat/client";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet, View } from "react-native";
-import { GroupedHeader, GroupedList, GroupedRow, SCREEN_X, SearchField, useTheme } from "@/ui";
+import { EmptyState, GroupedHeader, GroupedList, GroupedRow, SCREEN_X, SearchField, useTheme } from "@/ui";
 import { router } from "@/ui/navigation";
+import { NoResults } from "../shared/FirstUse";
 import { PushedHeader } from "../shared/parts";
 import { codeDraft } from "./draft";
 
@@ -92,7 +93,20 @@ export function CodingWhereScreen() {
               ))}
             </GroupedList>
           </>
-        ) : null}
+        ) : creates ? null : query ? (
+          <NoResults
+            title={t("common.noMatch", { q: query })}
+            label={t("filters.clearSearch")}
+            onPress={() => setQ("")}
+          />
+        ) : (
+          <EmptyState
+            size="panel"
+            icon="gitPull"
+            title={t("codeSessions.home.repoPlaceholder")}
+            subtitle={t("codeSessions.home.repoSearch")}
+          />
+        )}
       </ScrollView>
     </>
   );

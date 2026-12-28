@@ -37,7 +37,8 @@ export function DeleteWorkspaceScreen({ reset = false }: { reset?: boolean }) {
   const api = useApi();
   const toast = useToast();
   const { orgId, org } = useOrg();
-  const me = useMe().data;
+  const meQuery = useMe();
+  const me = meQuery.data;
   const config = useAuthConfig().data;
   const deletion = useDeleteWorkspace(orgId);
   const restart = useResetWorkspace(orgId);
@@ -167,9 +168,12 @@ export function DeleteWorkspaceScreen({ reset = false }: { reset?: boolean }) {
         ) : null}
         {proof === "addPassword" ? (
           me?.user.confirmsOnThisMac ? (
-            <Text variant="body" tone="ink2" style={styles.words}>
-              {t("mobile.delete.onThisComputer")}
-            </Text>
+            <>
+              <Text variant="body" tone="ink2" style={styles.words}>
+                {t("mobile.delete.onThisComputer")}
+              </Text>
+              <Button variant="ghost" label={t("mobile.common.retry")} onPress={() => void meQuery.refetch()} />
+            </>
           ) : (
             <>
               <Text variant="body" tone="ink2" style={styles.words}>
@@ -180,6 +184,7 @@ export function DeleteWorkspaceScreen({ reset = false }: { reset?: boolean }) {
                 label={t("mobile.delete.addPasswordWeb")}
                 onPress={() => openWebPath(`/org/${orgId}?account=password`)}
               />
+              <Button variant="ghost" label={t("mobile.common.retry")} onPress={() => void meQuery.refetch()} />
             </>
           )
         ) : null}

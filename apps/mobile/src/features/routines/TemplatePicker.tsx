@@ -63,7 +63,7 @@ export function TemplatePicker({
           group: o.group,
           keywords: o.keywords,
           ...(app
-            ? { leading: <ConnectorIcon def={app} label={app.label} size={30} /> }
+            ? { logo: <ConnectorIcon def={app} label={app.label} size="row" /> }
             : { icon: o.template.kind === "email" ? ("mail" as const) : AREA_ICON[o.template.area] }),
         };
       }),

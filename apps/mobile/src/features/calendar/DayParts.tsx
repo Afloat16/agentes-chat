@@ -183,7 +183,7 @@ export function rowProps(row: DayRow, ctx: RowContext): CalRowProps {
           <Button
             variant="primary"
             size="sm"
-            label={t("mobile.calendar.confirm")}
+            label={t("calendar.confirm")}
             disabled={ctx.busy}
             onPress={() => ctx.onAnswer(p, "confirm")}
           />

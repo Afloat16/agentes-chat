@@ -340,3 +340,12 @@ export const lookRows = StyleSheet.create({
     borderRadius: BUBBLE_RADIUS,
   },
 });
+
+/** A flat card in a conversation: a hairline and the app's cut corner, top left. */
+export const CUT_CARD = {
+  borderWidth: StyleSheet.hairlineWidth,
+  borderTopLeftRadius: 6,
+  borderTopRightRadius: 14,
+  borderBottomRightRadius: 14,
+  borderBottomLeftRadius: 14,
+} as const;

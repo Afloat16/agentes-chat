@@ -17,21 +17,18 @@ const SITE_INK = "#111111";
  * the site. While it loads, the empty tile; with none, the site's first letter, or `fallback` (a globe where one stood),
  * asking again a little later in case the server was still fetching it. One `size`-point box whatever it shows, so the
  * line never shifts: the picture alone, with no paper or ring (a white plate under a favicon read as a box), the letter
- * on the site's paper. `tile`: it leads a list row among other rows' tiles, on a tile of the theme (as the web's vault
- * sets it). The server turns a mark that would vanish on what is under it: the theme's surfaces, or a solid one whose
- * words are `ink` (a bubble of mine, the browser's frame). Decorative: the words beside name it.
+ * on the site's paper. The server turns a mark that would vanish on what is under it: the theme's surfaces, or a solid
+ * one whose words are `ink` (a bubble of mine, the browser's frame). Decorative: the words beside name it.
  */
 export function SiteIcon({
   host,
   size = 18,
   fallback,
-  tile = false,
   ink,
 }: {
   host: string;
   size?: number;
   fallback?: ReactNode;
-  tile?: boolean;
   ink?: string | undefined;
 }) {
   const { colors: c, scheme } = useTheme();
@@ -40,23 +37,15 @@ export function SiteIcon({
   if (fallback && (!domain || waiting)) return fallback;
   const on = ink ? (isDarkSurface(ink) ? "light" : "dark") : scheme;
   const uri = domain && !waiting ? `${serverUrl()}${siteIconPath(domain, on)}` : null;
-  const framed = tile || !uri;
-  const inner = Math.round(size * (framed ? 0.78 : 0.9));
+  const inner = Math.round(size * 0.9);
   return (
     <View
       style={[
         styles.siteIcon,
         { width: size, height: size },
-        framed
-          ? [
-              styles.tile,
-              {
-                borderRadius: Math.round(size * 0.28),
-                borderColor: c.line2,
-                backgroundColor: uri ? c.sunken : SITE_PAPER,
-              },
-            ]
-          : null,
+        uri
+          ? null
+          : [styles.tile, { borderRadius: Math.round(size * 0.28), borderColor: c.line2, backgroundColor: SITE_PAPER }],
       ]}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
@@ -65,7 +54,7 @@ export function SiteIcon({
         <SiteImage
           source={{ uri }}
           cachePolicy="memory-disk"
-          style={{ width: inner, height: inner, borderRadius: framed ? 0 : 2 }}
+          style={{ width: inner, height: inner, borderRadius: 2 }}
           contentFit="contain"
           onError={missed}
         />

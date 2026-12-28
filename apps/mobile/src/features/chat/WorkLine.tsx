@@ -13,7 +13,6 @@ import {
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { type ConsultPairItem, workPairItem } from "@agenteschat/client/lib/consult-group";
 import { relativeTime, upperFirst } from "@agenteschat/client/lib/format";
-import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { handedFinished, heldBack } from "@agenteschat/client/lib/issues";
 import {
   blockedText,
@@ -35,12 +34,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { createContext, type ReactNode, useCallback, useContext, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { Alert, type StyleProp, StyleSheet, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { type StyleProp, StyleSheet, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { useOrg } from "@/providers/org";
-import { Button, haptics, Icon, IconButton, LineIcon, Pressable, Text, useToast } from "@/ui";
+import { Button, haptics, Icon, IconButton, LineIcon, Pressable, slopOf, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { CHAT_CARD_EDGES, SPACE, TOUCH } from "@/ui/rhythm";
 import { chatHref, routineHref } from "../links/logic";
+import { askToStopRun } from "../routines/hooks";
 import { AgentFace } from "../shared/Face";
 import { useColors, useNow, useOrgId } from "../shared/hooks";
 import { ownsIn } from "../shared/owner";
@@ -189,23 +189,11 @@ function Line({
       label: t("work.stop"),
       danger: true,
       disabled: stop.isPending,
-      // Asked first, in the system's alert, as a task's stop: it ends work that can't be taken back.
-      onPress: () =>
-        Alert.alert(
-          t("mobile.taskManager.stopTitle", { title: work.title }),
-          t("mobile.taskManager.stopBody", agentGrammar(line.agentName)),
-          [
-            { text: t("common.cancel"), style: "cancel" },
-            {
-              text: t("taskManager.confirm.stop", { count: 1 }),
-              style: "destructive",
-              onPress: () => {
-                haptics.firm();
-                stop.mutate(runId);
-              },
-            },
-          ],
-        ),
+      // At once: Continue picks it up.
+      onPress: () => {
+        haptics.firm();
+        stop.mutate(runId);
+      },
     });
   }
   const kept = new Set(
@@ -394,7 +382,7 @@ function WorkBubble({
                 }}
                 accessibilityRole="button"
                 accessibilityState={{ expanded: open }}
-                hitSlop={SPACE[1]}
+                hitSlop={slopOf(20)}
                 style={styles.stepsNow}
               >
                 <Text
@@ -467,7 +455,6 @@ export function RoutineRunBubble({ routineRef }: { routineRef: RoutineRunRef }) 
   if (!routine || !run) return null;
   const line = routineRunLine(t, run, now, (id) => dir.memberById.get(id)?.name ?? null);
   const result = line.result;
-  const agentName = dir.anyAgent(routine.agentId)?.name ?? "";
   const go: WorkAction = result
     ? {
         key: "result",
@@ -485,26 +472,14 @@ export function RoutineRunBubble({ routineRef }: { routineRef: RoutineRunRef }) 
           label: t("work.stop"),
           danger: true,
           disabled: stop.isPending,
-          // Asked first, in the system's alert, as a task's stop: it ends work that can't be taken back.
           onPress: () =>
-            Alert.alert(
-              t("mobile.taskManager.stopTitle", { title: routine.name }),
-              t("mobile.taskManager.stopBody", agentGrammar(agentName)),
-              [
-                { text: t("common.cancel"), style: "cancel" },
-                {
-                  text: t("taskManager.confirm.stop", { count: 1 }),
-                  style: "destructive",
-                  onPress: () => {
-                    haptics.firm();
-                    stop.mutate(
-                      { type: "stop", id: routine.id },
-                      { onError: () => toast({ title: t("work.stopFailed"), icon: "x" }) },
-                    );
-                  },
-                },
-              ],
-            ),
+            askToStopRun(t, routine, () => {
+              haptics.firm();
+              stop.mutate(
+                { type: "stop", id: routine.id },
+                { onError: () => toast({ title: t("work.stopFailed"), icon: "x" }) },
+              );
+            }),
         }
       : undefined;
   return (

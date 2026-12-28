@@ -251,8 +251,7 @@ describe("Effort", () => {
     );
     expect(controls()[0]).toEndWith(", High");
     await press(/^Effort/);
-    const choices = controls();
-    expect(choices).toEqual(["Automatic", "Low", "Medium", "High"]);
+    expect(controls()).toEqual(["Automatic", "Low", "Medium", "High"]);
     await press("High");
     expect(saved).toEqual([]);
     await press(/^Effort/);

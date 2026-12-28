@@ -12,7 +12,7 @@ import { formatDuration } from "@agenteschat/client/lib/work";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { Button, GroupedList, GroupedRow, Sheet } from "@/ui";
+import { Button, Sheet, SheetFoot, SheetTitle, Text } from "@/ui";
 import { router } from "@/ui/navigation";
 import { Note } from "../ai/parts";
 import { chatHref } from "../links/logic";
@@ -22,8 +22,8 @@ import { useRunWords, useSay } from "./hooks";
 import { RunStrip } from "./RunPixels";
 
 /**
- * A routine's last runs as bars, as the web's row: a tap on one opens its details in a sheet (how it went, when, how
- * long), with the way to the message it left.
+ * A routine's last runs as bars, as the web's row: a tap on one opens its details in a sheet (when, how long, how it
+ * went), with the way to the message it left at the foot.
  */
 export function RoutineRunBars({ routine: r, running }: { routine: Routine; running: boolean }) {
   const { t, i18n } = useTranslation();
@@ -61,21 +61,20 @@ export function RoutineRunBars({ routine: r, running }: { routine: Routine; runn
       />
       {picked ? (
         <Sheet open={open} onClose={() => setOpen(false)} onGone={() => setPicked(null)}>
-          <GroupedList>
-            <GroupedRow
-              label={say(runOutcome(picked, (id) => dir.memberById.get(id)?.name ?? null))}
-              labelLines={0}
-              sub={head}
-            />
-            {link ? (
-              <GroupedRow
-                icon="message"
+          <SheetTitle title={head} />
+          <Text variant="body" tone="ink2">
+            {say(runOutcome(picked, (id) => dir.memberById.get(id)?.name ?? null))}
+          </Text>
+          {link ? (
+            <SheetFoot>
+              <Button
+                variant="primary"
+                wide
                 label={t("routines.openInChat")}
-                chevron
                 onPress={() => go(chatHref(link.channelId, link.threadId))}
               />
-            ) : null}
-          </GroupedList>
+            </SheetFoot>
+          ) : null}
         </Sheet>
       ) : null}
     </>

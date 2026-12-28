@@ -22,6 +22,7 @@ import { AGENT_ACCESSORIES, AGENT_COLORS, AGENT_EYES } from "../shared/logic";
 import { goBack, PushedHeader, tapHaptic } from "../shared/parts";
 import { ColorSheet } from "./ColorSheet";
 import { type FullLook, shuffleLook } from "./edit";
+import { RAINBOW } from "./LookTray";
 import { chooseLook, closeLookPart, type LookPart, openLookPart, useLookPart } from "./look-part";
 
 /**
@@ -259,9 +260,6 @@ export function LookPartScreen() {
 
 /** The look's slides: shorter than a camera's room, the agent alone in the middle. */
 const LOOK_ASPECT = 3 / 4;
-
-/** The ninth swatch before a custom color is picked: the presets' tops, as a rainbow. */
-const RAINBOW = ["#f58aa6", "#f3c25c", "#5fcf8b", "#8cc3ff", "#ae8cf7"] as const;
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },

@@ -133,7 +133,7 @@ export function RecapScreen({ callId }: { callId: string }) {
         ) : transcript.isPending ? (
           <SkeletonList rows={6} />
         ) : transcript.isError ? (
-          <LoadFailed onRetry={() => void transcript.refetch()} />
+          <LoadFailed error={transcript.error} onRetry={() => void transcript.refetch()} />
         ) : (transcript.data?.items.length ?? 0) === 0 ? (
           <EmptyState icon="captions" title={t("mobile.phoneCall.recap.noTranscript")} size="inline" />
         ) : (

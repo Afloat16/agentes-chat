@@ -185,7 +185,7 @@ export function AgentAdvancedScreen({ agentId }: { agentId: string }) {
         {brain.isPending ? (
           <SkeletonList rows={4} />
         ) : !view || !now || !shown ? (
-          <LoadFailed onRetry={() => void brain.refetch()} />
+          <LoadFailed error={brain.error} onRetry={() => void brain.refetch()} />
         ) : (
           <>
             {kind || view.brain === "model" ? (

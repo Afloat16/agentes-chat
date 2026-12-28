@@ -160,8 +160,8 @@ describe("Convites' rows (ADR 0184)", () => {
 
   test("a link's name is its cargos, Membro with none; its line, how full it is, when it ends and whose", async () => {
     const pt = await translator("pt-BR");
-    expect(linkTitle(pt, ROLES, link())).toBe("Membro");
-    expect(linkTitle(pt, ROLES, link({ roleIds: ["fin", "suporte"] }))).toBe("Suporte e Financeiro");
+    expect(linkTitle(pt, ROLES, link())).toBe("Link de Membro");
+    expect(linkTitle(pt, ROLES, link({ roleIds: ["fin", "suporte"] }))).toBe("Link de Suporte e Financeiro");
     expect(linkLine(pt, "pt-BR", link({ maxUses: 1 }), "u-me", NOW)).toBe(
       "0 de 1 pessoa · expira em 6 dias · de Ana Souza",
     );
@@ -498,8 +498,9 @@ describe("the arrival card (#general for a newcomer's first day)", () => {
     });
     const card = src("features/chat/ChannelWelcome.tsx");
     expect(card).toContain('t("members.arrival.alsoIn", { channels: namesText(t, arrival.alsoIn, 3) })');
-    // Three buttons as wide as the card: say hi here, talk to the first agent, meet the team.
-    expect(card.match(/variant="(primary|ghost)"\s+wide/g)?.length).toBe(3);
+    // Three buttons as wide as the card, each quieter than the one before: say hi here, talk to the first agent, meet
+    // the team.
+    expect([...card.matchAll(/variant="(\w+)"\s+wide/g)].map(([, look]) => look)).toEqual(["primary", "ghost", "text"]);
     expect(card).toContain('requestComposerText(channelId, "");');
   });
 });
@@ -526,7 +527,7 @@ describe("the worst case (break-ui): long names, one of each, a thousand of them
     const roles = [...ROLES, LONG_CARGO, VIET];
     // Every cargo is named on the link's row; it wraps as far as it needs.
     expect(linkTitle(pt, roles, { roleIds: ["long", "viet", "fin"] })).toBe(
-      "Financeiro, Desenvolvimento de Produto e Engenharia! e Đặng Thị Ngọc Hân",
+      "Link de Financeiro, Desenvolvimento de Produto e Engenharia! e Đặng Thị Ngọc Hân",
     );
     // What a link gives names two of each and counts the rest, so its line stays short.
     const channels = Array.from({ length: 12 }, (_, i) => ({

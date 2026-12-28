@@ -129,7 +129,7 @@ function ConversationList({ show }: { show: ListFilter }) {
             list.loading ? (
               <SkeletonList rows={6} roomy />
             ) : list.failed && rows.length === 0 ? (
-              <LoadFailed onRetry={() => void list.refetch()} size="page" />
+              <LoadFailed error={list.error} onRetry={() => void list.refetch()} size="page" />
             ) : show !== "all" ? (
               <NoneLeft filter={show} />
             ) : (

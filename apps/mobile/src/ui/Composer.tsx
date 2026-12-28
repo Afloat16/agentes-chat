@@ -1286,7 +1286,7 @@ function HoldSendButton({
 const body = systemText("body");
 /** The field's padding over and under its words on iOS: one line of them (about 21) in the round buttons' 36. */
 const IOS_PAD_V = 7;
-const inputText: TextStyle = {
+export const inputText: TextStyle = {
   flex: 1,
   minWidth: 0,
   minHeight: SEND,
@@ -1312,7 +1312,7 @@ const inputText: TextStyle = {
  * One line of the field on iOS at the system's text size: the body's line (the font's size and a fifth, as SF draws
  * it) and the padding over and under it, never under the send button's height.
  */
-const oneLineIos = (fontScale: number) =>
+export const oneLineIos = (fontScale: number) =>
   Math.max(SEND, Math.ceil((body.fontSize ?? 17) * fontScale * 1.2) + IOS_PAD_V * 2);
 
 /**
@@ -1366,7 +1366,7 @@ function FieldHint({
 }
 
 /** The placeholder's words, as the field's own text sits on its first line. */
-const placeholderText: TextStyle = {
+export const placeholderText: TextStyle = {
   fontSize: body.fontSize,
   fontWeight: body.fontWeight,
   letterSpacing: body.letterSpacing,

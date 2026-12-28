@@ -161,9 +161,6 @@
   "chart.table": {
     "value": "Table"
   },
-  "chart.item": {
-    "value": "Item"
-  },
   "chart.share": {
     "value": "Share"
   },
@@ -560,13 +557,10 @@
   "chats.wait.chip.mission": {
     "value": "Mission"
   },
-  "chats.wait.review": {
-    "value": "Review"
-  },
   "chats.wait.more": {
     "value": {
-      "one": "and {{count}} more waiting on you",
-      "other": "and {{count}} more waiting on you"
+      "one": "and {{count}} more waiting for you",
+      "other": "and {{count}} more waiting for you"
     }
   },
   "chats.wait.open": {
@@ -579,7 +573,7 @@
     "value": "working…"
   },
   "chats.missionState.waiting": {
-    "value": "Waiting on you"
+    "value": "Waiting for you"
   },
   "chats.missionState.paused": {
     "value": "Paused"
@@ -799,6 +793,9 @@
   },
   "share.nothingHint": {
     "value": "Open what you want to send and tap Share."
+  },
+  "share.noneTakes": {
+    "value": "No agent here takes messages from you"
   },
   "share.noAgents": {
     "value": "No agents yet"
@@ -1933,9 +1930,6 @@
   "agents.free": {
     "value": "Free"
   },
-  "agents.workingLabel": {
-    "value": "{{name}}, working"
-  },
   "agents.new": {
     "value": "New agent"
   },
@@ -1945,20 +1939,35 @@
   "agents.created": {
     "value": "{{name}} joined the team"
   },
-  "agents.noGroupSection": {
-    "value": "No department"
-  },
   "agents.workingSection": {
     "value": "Working"
   },
-  "agents.teamSection": {
-    "value": "Team"
+  "agents.filter.label": {
+    "value": "Which agents to show"
   },
-  "agents.teamSectionPersonal": {
-    "value": "Your agents"
+  "agents.filter.all": {
+    "value": "All"
   },
-  "agents.managerQuiet": {
-    "value": "Nothing in progress"
+  "agents.filter.free": {
+    "value": "Free"
+  },
+  "agents.filter.archived": {
+    "value": "Archived"
+  },
+  "agents.filter.noneFree": {
+    "value": "No agent is free right now"
+  },
+  "agents.order.title": {
+    "value": "Show agents"
+  },
+  "agents.order.sector": {
+    "value": "By department"
+  },
+  "agents.order.recent": {
+    "value": "By latest conversation"
+  },
+  "agents.order.name": {
+    "value": "By name"
   },
   "agents.state.noAi": {
     "value": "No AI connected"
@@ -1984,6 +1993,9 @@
   "team.sectorBackup": {
     "value": "{{name}} stands in"
   },
+  "agentEdit.reports": {
+    "value": "Who reports to {{name}}: {{names}}."
+  },
   "agentEdit.missing": {
     "value": "This agent no longer exists."
   },
@@ -2001,9 +2013,6 @@
   },
   "agentEdit.discard": {
     "value": "Discard"
-  },
-  "agentEdit.keepEditing": {
-    "value": "Keep editing"
   },
   "newAgent.planHint": {
     "value": "Or connect your AI plan: {{name}} then thinks with it instead of the key.",
@@ -2081,14 +2090,38 @@
   "agent.now": {
     "value": "Now"
   },
+  "agent.computerLive": {
+    "value": "live"
+  },
+  "agent.asleep": {
+    "value": "Asleep"
+  },
+  "agent.lastTime": {
+    "value": "Last worked {{when}}"
+  },
   "agent.does": {
     "value": "What they do"
   },
   "agent.canUse": {
     "value": "Can use"
   },
+  "agent.toolsOn": {
+    "value": "{{on}} of {{total}}"
+  },
   "agent.month": {
     "value": "This month"
+  },
+  "agent.monthDone": {
+    "value": {
+      "one": "job done",
+      "other": "jobs done"
+    }
+  },
+  "agent.monthPerDay": {
+    "value": "{{n}} a day on average"
+  },
+  "agent.lookSaved": {
+    "value": "{{name}} has a new look."
   },
   "agent.ofMonthBudget": {
     "value": "of this month's budget"
@@ -2198,6 +2231,12 @@
       "one": "{{names}} asks",
       "other": "{{names}} ask"
     }
+  },
+  "activity.kind.call_incoming": {
+    "value": "{{names}} is calling you"
+  },
+  "activity.kind.call_missed": {
+    "value": "{{names}} tried to call you"
   },
   "activity.kind.issue_assigned": {
     "value": {
@@ -2456,14 +2495,14 @@
       "other": "Your {{plan}} now serves the whole workspace"
     }
   },
+  "activity.kind.plan_near_limit": {
+    "value": "{{plan}} used {{percent}}% of its limit"
+  },
   "activity.kind.plan_model_dropped": {
     "value": {
       "one": "{{model}} left {{plan}}. {{names}} is using {{runs}} for now",
       "other": "{{model}} left {{plan}}. {{names}} is using {{runs}} for now"
     }
-  },
-  "activity.kind.plan_near_limit": {
-    "value": "{{plan}} used {{percent}}% of its limit"
   },
   "activity.kind.audience_narrowed": {
     "value": {
@@ -2700,7 +2739,7 @@
     "value": "GIFs, stickers"
   },
   "settingsSearch.words.members": {
-    "value": "people, team"
+    "value": "members, people, team"
   },
   "settingsSearch.words.invites": {
     "value": "invite, link"
@@ -2982,10 +3021,7 @@
     "value": "Add workspace"
   },
   "me.addWorkspaceCreate": {
-    "value": "Create a new workspace"
-  },
-  "me.addWorkspaceCreateSub": {
-    "value": "On agentes.chat"
+    "value": "New workspace on agentes.chat"
   },
   "me.workspacesHoldHint": {
     "value": "Hold to switch workspace"
@@ -3031,9 +3067,6 @@
   },
   "me.account.title": {
     "value": "Account"
-  },
-  "me.account.save": {
-    "value": "OK"
   },
   "me.account.changePhoto": {
     "value": "Change photo"
@@ -3530,9 +3563,6 @@
   "issues.form.created": {
     "value": "Task #{{number}} created"
   },
-  "issues.form.createFailed": {
-    "value": "Couldn't create the task."
-  },
   "drive.title": {
     "value": "Drive"
   },
@@ -3543,7 +3573,7 @@
     "value": "All"
   },
   "drive.type.documents": {
-    "value": "Documents"
+    "value": "Docs"
   },
   "drive.type.spreadsheets": {
     "value": "Spreadsheets"
@@ -3596,11 +3626,26 @@
   "drive.by": {
     "value": "{{name}} · {{when}}"
   },
+  "drive.editing": {
+    "value": {
+      "one": "{{names}} is editing",
+      "other": "{{names}} are editing"
+    }
+  },
   "drive.noResults": {
-    "value": "Nothing with these filters."
+    "value": "Nothing of this type yet"
   },
   "drive.more": {
     "value": "Show more"
+  },
+  "drive.latest": {
+    "value": "Latest files"
+  },
+  "drive.allFolders": {
+    "value": {
+      "one": "See {{count}} folder",
+      "other": "See all {{count}} folders"
+    }
   },
   "constellation.openHint": {
     "value": "Opens what you tapped in the sky"
@@ -3685,6 +3730,9 @@
   "proposals.undoneByYou": {
     "value": "Undone by you"
   },
+  "wiki.noPages": {
+    "value": "No pages yet."
+  },
   "wiki.graph": {
     "value": "Connections"
   },
@@ -3751,9 +3799,6 @@
   "wiki.discard": {
     "value": "Discard"
   },
-  "wiki.keepWriting": {
-    "value": "Keep writing"
-  },
   "wiki.conflictText": {
     "value": "The saved version is now v{{version}}. See the difference and choose which one stays."
   },
@@ -3793,9 +3838,6 @@
   },
   "calendar.withNames": {
     "value": "With {{names}}"
-  },
-  "calendar.confirm": {
-    "value": "Confirm"
   },
   "calendar.tomorrow": {
     "value": "Tomorrow"
@@ -3909,7 +3951,7 @@
     "value": "Commit {{short}}"
   },
   "coding.waiting": {
-    "value": "Waiting on you"
+    "value": "Waiting for you"
   },
   "coding.next.pr": {
     "value": "Branch pushed, no pull request yet"
@@ -3939,7 +3981,7 @@
     "value": "In progress"
   },
   "taskManager.sections.you": {
-    "value": "Waiting on you"
+    "value": "Waiting for you"
   },
   "taskManager.sections.working": {
     "value": "Working"
@@ -3990,10 +4032,6 @@
   },
   "taskManager.stopTitle": {
     "value": "Stop “{{title}}”?"
-  },
-  "taskManager.stopBody": {
-    "value": "{{name}} stops now and tells the conversation what was done so far.",
-    "female": "{{name}} stops now and tells the conversation what was done so far."
   },
   "homeNow.working": {
     "value": {
@@ -4068,10 +4106,10 @@
     "value": "Open"
   },
   "activityNow.clear.title": {
-    "value": "Nothing waiting on you"
+    "value": "Nothing waiting for you"
   },
   "activityNow.clear.text": {
-    "value": "When an agent needs you, it shows up here first."
+    "value": "The team is on it"
   },
   "activityNow.next.title": {
     "value": "Next: {{name}}"
@@ -4091,17 +4129,17 @@
   "activityNow.next.later": {
     "value": "{{day}} at {{time}}"
   },
+  "activityNow.prefs": {
+    "value": "What notifies me"
+  },
   "intentAgents.waitingSection": {
-    "value": "Waiting on you"
+    "value": "Waiting for you"
   },
   "intentAgents.waitingMore": {
     "value": {
-      "one": "{{title}} · and {{count}} more waiting on you",
-      "other": "{{title}} · and {{count}} more waiting on you"
+      "one": "{{title}} · and {{count}} more waiting for you",
+      "other": "{{title}} · and {{count}} more waiting for you"
     }
-  },
-  "intentAgents.waitingLabel": {
-    "value": "{{name}}, waiting for you"
   },
   "intentAgents.owner": {
     "value": "Owner: {{name}}"
@@ -4360,9 +4398,6 @@
   "outage.rowWaiting": {
     "value": "Waiting for {{computer}}"
   },
-  "outage.rowWaitingLabel": {
-    "value": "{{name}}, waiting for {{computer}}"
-  },
   "outage.waiting.routines": {
     "value": {
       "one": "{{count}} routine waiting",
@@ -4401,9 +4436,6 @@
       "one": "Switch {{count}} agent",
       "other": "Switch {{count}} agents"
     }
-  },
-  "outage.sheet.later": {
-    "value": "Not now"
   },
   "outage.sheet.on": {
     "value": "On"
@@ -5326,9 +5358,6 @@
   "devices.notice.always": {
     "value": "Always allow {{name}}"
   },
-  "devices.notice.no": {
-    "value": "No"
-  },
   "devices.notice.stop": {
     "value": "Stop"
   },
@@ -5458,9 +5487,6 @@
   "connectors.safe": {
     "value": "Deleting and publishing always ask you first."
   },
-  "connectors.done": {
-    "value": "Done"
-  },
   "connectors.disconnect": {
     "value": "Disconnect"
   },
@@ -5575,6 +5601,9 @@
   },
   "humanCheck.blocked": {
     "value": "The check didn't load. Try another network."
+  },
+  "invitePeople.noChannels": {
+    "value": "No channels yet."
   },
   "invitePeople.optional": {
     "value": "Optional"
@@ -5781,6 +5810,9 @@
   "notFound.home": {
     "value": "Go to chats"
   },
+  "settings.onWebsite": {
+    "value": "Opens the website"
+  },
   "settings.edit": {
     "value": "Edit workspace"
   },
@@ -5789,9 +5821,6 @@
   },
   "settings.group.people": {
     "value": "People"
-  },
-  "settings.section.members": {
-    "value": "Members"
   },
   "settings.section.roles": {
     "value": "Roles"
@@ -5975,9 +6004,6 @@
   },
   "roles.tooMany": {
     "value": "This workspace already has 100 roles. Delete one to create another."
-  },
-  "roles.loadFailed": {
-    "value": "Couldn't load the roles. {{cause}}"
   },
   "roles.nobody": {
     "value": "Nobody"
@@ -6238,7 +6264,7 @@
     "value": "Who sees"
   },
   "roles.channels.invited": {
-    "value": "Only who is added"
+    "value": "Only people added"
   },
   "roles.channels.unsee": {
     "value": "Those in it stay. No longer see it: {{names}}."
@@ -6309,6 +6335,9 @@
   },
   "roles.mail.giveAnyway": {
     "value": "Give it anyway"
+  },
+  "vault.env.tapToSee": {
+    "value": "Tap a key to see its value."
   },
   "vault.newItem": {
     "value": "New item"
@@ -6679,23 +6708,11 @@
   "vault.access.everyoneText": {
     "value": "Anyone here sees it, and agents use it for them."
   },
-  "vault.access.everyoneIn": {
-    "value": "Yes"
-  },
-  "vault.access.everyoneOut": {
-    "value": "No"
-  },
-  "vault.access.levelIn": {
-    "value": "Has access"
-  },
-  "vault.access.levelOut": {
-    "value": "No access"
-  },
   "vault.access.managersHelp": {
     "value": "People who manage the workspace's keys always see team items."
   },
   "vault.access.managersOnly": {
-    "value": "Only who manages keys"
+    "value": "Only whoever manages keys"
   },
   "vault.access.inRole": {
     "value": "people in {{role}}"
@@ -7381,18 +7398,6 @@
   "live.here.title": {
     "value": "Who's here"
   },
-  "live.here.faces": {
-    "value": {
-      "one": "{{count}} more here. See who",
-      "other": "{{count}} more here. See who"
-    }
-  },
-  "live.here.group.editing": {
-    "value": "Editing"
-  },
-  "live.here.group.viewing": {
-    "value": "Looking"
-  },
   "live.here.editing": {
     "value": "editing"
   },
@@ -7422,9 +7427,6 @@
   },
   "live.here.stop": {
     "value": "Stop"
-  },
-  "live.here.aloneHint": {
-    "value": "Whoever opens this file shows up here."
   },
   "live.card.sheets": {
     "value": {
@@ -7459,6 +7461,18 @@
   "live.sheet.empty": {
     "value": "Empty"
   },
+  "live.sheet.col": {
+    "value": "Column {{name}}"
+  },
+  "live.sheet.row": {
+    "value": "Row {{n}}"
+  },
+  "live.sheet.nextCol": {
+    "value": "Next column"
+  },
+  "live.sheet.prevCol": {
+    "value": "Previous column"
+  },
   "live.sheet.cancel": {
     "value": "Leave it as it was"
   },
@@ -7468,15 +7482,6 @@
   "live.sheet.typeKey": {
     "value": "Type {{key}}"
   },
-  "live.sheet.stats": {
-    "value": "Sum {{sum}} · Average {{average}} · Count {{count}}"
-  },
-  "live.sheet.countOnly": {
-    "value": "Count {{count}}"
-  },
-  "live.sheet.cantDo": {
-    "value": "That can't be done here"
-  },
   "live.sheet.copied": {
     "value": "Copied"
   },
@@ -7485,6 +7490,9 @@
   },
   "live.sheet.sheetWord": {
     "value": "Sheet"
+  },
+  "live.sheet.renameSheet": {
+    "value": "Rename sheet"
   },
   "live.sheet.duplicateSheet": {
     "value": "Duplicate sheet"
@@ -7533,6 +7541,12 @@
       "one": "Insert a column to the right",
       "other": "Insert {{count}} columns to the right"
     }
+  },
+  "live.sheet.menu.rowsCols": {
+    "value": "Rows and columns"
+  },
+  "live.sheet.menu.sort": {
+    "value": "Sort"
   },
   "live.sheet.menu.sortUp": {
     "value": "Sort A to Z"
@@ -7645,8 +7659,8 @@
   "live.slides.place": {
     "value": "Slide {{n}} of {{count}}"
   },
-  "live.slides.placeHidden": {
-    "value": "Slide {{n}} of {{count}} · hidden when presenting"
+  "live.slides.skipped": {
+    "value": "Hidden when presenting"
   },
   "live.slides.deleteTitle": {
     "value": "Delete slide {{n}}?"
@@ -7669,23 +7683,17 @@
   "live.slides.tools.sending": {
     "value": "Sending…"
   },
+  "live.slides.tools.add": {
+    "value": "Add"
+  },
   "live.text.title": {
     "value": "Text"
-  },
-  "live.text.noteTitle": {
-    "value": "Note"
-  },
-  "live.text.done": {
-    "value": "Done"
   },
   "live.text.placeholder": {
     "value": "Type the text"
   },
   "live.text.titlePlaceholder": {
     "value": "Type the title"
-  },
-  "live.text.hint": {
-    "value": "Each line is a paragraph."
   },
   "live.show.nothing": {
     "value": "Every slide is hidden, so there is nothing to show."
@@ -7741,20 +7749,14 @@
   "live.canvas.shapes.line": {
     "value": "Line"
   },
-  "live.canvas.penHint": {
-    "value": "Draw with your finger. Two fingers move the canvas."
-  },
-  "live.canvas.arrowHint": {
-    "value": "Drag from one place to another"
-  },
   "live.canvas.commentHint": {
     "value": "Tap where you want to comment"
   },
   "live.canvas.pin": {
     "value": "Comment {{n}} by {{name}}"
   },
-  "live.canvas.addToSelection": {
-    "value": "Choose this too"
+  "live.canvas.several": {
+    "value": "Choose others too"
   },
   "live.canvas.emptyText": {
     "value": "Add a note or a photo, or ask an agent in the conversation."
@@ -7789,6 +7791,39 @@
   "live.talk.variationsText": {
     "value": "make variations of this image"
   },
+  "live.dock.ask": {
+    "value": "Ask {{name}} for a change"
+  },
+  "live.dock.askShort": {
+    "value": "Ask for a change"
+  },
+  "live.dock.sentTo": {
+    "value": "Sent to {{name}}"
+  },
+  "live.dock.sent": {
+    "value": "Sent"
+  },
+  "live.dock.notSent": {
+    "value": "Not sent"
+  },
+  "live.now.document": {
+    "value": {
+      "one": "{{names}} is writing",
+      "other": "{{names}} are writing"
+    }
+  },
+  "live.now.canvas": {
+    "value": {
+      "one": "{{names}} is drawing",
+      "other": "{{names}} are drawing"
+    }
+  },
+  "live.now.here": {
+    "value": {
+      "one": "{{names}} is here",
+      "other": "{{names}} are here"
+    }
+  },
   "live.doc.styles.paragraph": {
     "value": "Text"
   },
@@ -7822,9 +7857,6 @@
   "live.doc.numbers": {
     "value": "Numbered list"
   },
-  "live.doc.quote": {
-    "value": "Quote"
-  },
   "live.doc.link": {
     "value": "Add a link"
   },
@@ -7849,8 +7881,14 @@
   "live.doc.editHint": {
     "value": "Edits this part"
   },
-  "live.doc.notHere": {
-    "value": "This part is edited on the computer"
+  "live.doc.chooseHint": {
+    "value": "Selects up to here"
+  },
+  "live.doc.deleted": {
+    "value": "Deleted"
+  },
+  "aiHub.ownerSignsIn": {
+    "value": "{{name}} has to sign in again."
   },
   "aiHub.order": {
     "value": "Order of use"
@@ -7858,14 +7896,8 @@
   "aiHub.orderSub": {
     "value": "At a limit, agents go on with the next account."
   },
-  "aiHub.skipped": {
-    "value": "skipped"
-  },
   "aiHub.orderGroup": {
     "value": "{{plan}} · {{computer}}"
-  },
-  "aiHub.noOrder": {
-    "value": "With two accounts on one computer, their order shows here."
   },
   "aiHub.keyFallback": {
     "value": "Go on with the API key when every plan is at its limit"

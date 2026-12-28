@@ -80,7 +80,7 @@ export function DashboardsScreen() {
           // Loading: the rows' own shape, never a spinner.
           <SkeletonList rows={4} />
         ) : list.isError && !list.data ? (
-          <LoadFailed onRetry={() => void list.refetch()} />
+          <LoadFailed error={list.error} onRetry={() => void list.refetch()} />
         ) : any ? (
           <>
             {group(t("dashboards.groups.workspace"), groups.workspace)}

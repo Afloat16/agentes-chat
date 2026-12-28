@@ -95,11 +95,7 @@ export function RuleChoiceView({ message: m, card }: { message: Message; card: R
   );
   const all = card.choices.find((c) => c.key === "all");
   const decision = mine ? (
-    <AskButtons
-      request
-      primary={all ? button(all) : null}
-      secondary={card.choices.filter((c) => c !== all).map(button)}
-    />
+    <AskButtons primary={all ? button(all) : null} secondary={card.choices.filter((c) => c !== all).map(button)} />
   ) : null;
   return (
     <AskCard

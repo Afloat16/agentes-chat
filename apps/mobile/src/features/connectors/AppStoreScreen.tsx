@@ -56,6 +56,7 @@ function Store({ personal: asked, fromApps }: { personal: boolean | undefined; f
   const side = (asked ?? !can(org, "manage_connectors")) ? "personal" : "team";
   const {
     catalog,
+    failed,
     connections,
     servers,
     mailAccounts,
@@ -139,7 +140,6 @@ function Store({ personal: asked, fromApps }: { personal: boolean | undefined; f
   const address = mayAdd && isServerUrl(q.trim()) ? q.trim() : undefined;
   const openAddress = () => openAddressScreen({ url: address, personal });
   const shelfTitle = (shelf: Shelf<StoreDef>) => t(`connectors.category.${shelf.key}`);
-  const catalogFailed = catalog.isError && !catalog.data;
   const connected = items.length + mailboxes.length + computerApps.reduce((sum, app) => sum + app.targets.length, 0);
   // A server the store doesn't list connects by its address, in the bar as every list's "+".
   const bar: HeaderAction[] = mayAdd
@@ -155,7 +155,7 @@ function Store({ personal: asked, fromApps }: { personal: boolean | undefined; f
       // The search's results make room for the keyboard, which a drag takes away.
       keyboard
     >
-      {catalogFailed ? null : (
+      {failed && !catalog.data ? null : (
         <View style={styles.search}>
           <SearchField
             value={q}
@@ -173,19 +173,20 @@ function Store({ personal: asked, fromApps }: { personal: boolean | undefined; f
             <GroupedRow
               icon="plug"
               label={t("appStore.manage")}
-              {...(connected > 0 ? { value: String(connected), figure: true } : {})}
+              {...(connected > 0 && !failed ? { value: String(connected), figure: true } : {})}
               chevron
               onPress={() => router.push(CONNECTORS as never)}
             />
           </GroupedList>
         </View>
       )}
+      {/* The store is all here: only what is already connected isn't known. */}
+      {failed && catalog.data ? <LoadFailed error={failed.error} onRetry={failed.retry} /> : null}
       {catalog.isLoading || connections.isLoading || servers.isLoading ? (
         // Loading: the rows' own shape, never a spinner.
         <SkeletonList rows={4} />
-      ) : catalogFailed ? (
-        // A catalog that didn't load is not an empty one: what happened, and the way to ask again.
-        <LoadFailed onRetry={() => void catalog.refetch()} size="panel" />
+      ) : failed && !catalog.data ? (
+        <LoadFailed error={failed.error} onRetry={failed.retry} size="panel" />
       ) : searching ? (
         <>
           {/* A pasted address connects a server by it, from the search itself. */}

@@ -5,26 +5,27 @@ import { webSettingsUrl } from "@agenteschat/client/lib/server";
 import { deleteWords, vaultNoAgents } from "@agenteschat/client/lib/vault";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { serverUrl } from "@/lib/server";
 import {
   Button,
   Chip,
+  confirmAction,
   Filters,
   GroupedFooter,
   GroupedHeader,
   GroupedList,
   GroupedRow,
   type HeaderMenuItem,
+  Icon,
   type IconName,
-  IconTile,
+  ROW_ICON,
   SearchField,
   Segmented,
   SkeletonList,
   Text,
   useToast,
 } from "@/ui";
-import { ROW_TILE } from "@/ui/IconTile";
 import { router } from "@/ui/navigation";
 import { openPage } from "../ai/parts";
 import { chooseAction, Gap, SettingsPage } from "../settings/parts";
@@ -48,7 +49,7 @@ import {
   vaultList,
 } from "./logic";
 import { useVaultNames } from "./parts";
-import { openBulkAccess } from "./VaultAccessScreen";
+import { openDraftAccess } from "./VaultAccessScreen";
 
 /** Above this many items a tab gets its search (a few rows read faster than a search box). */
 const SEARCH_FROM = 6;
@@ -73,7 +74,11 @@ export function VaultScreen() {
   if (!data) {
     return (
       <SettingsPage title={title}>
-        {vault.isError ? <LoadFailed onRetry={() => void vault.refetch()} size="page" /> : <SkeletonList rows={4} />}
+        {vault.isError ? (
+          <LoadFailed error={vault.error} onRetry={() => void vault.refetch()} size="page" />
+        ) : (
+          <SkeletonList rows={4} />
+        )}
       </SettingsPage>
     );
   }
@@ -95,40 +100,34 @@ export function VaultScreen() {
     });
   const failed = (err: unknown) => toast({ title: errorText(t, err, i18n.language), icon: "x" });
   const remove = () =>
-    Alert.alert(
-      t("vault.bulk.deleteTitle", { count: chosen.length }),
-      deleteWords(t, t("vault.bulk.deleteText"), chosen),
-      [
-        { text: t("common.cancel"), style: "cancel" },
-        {
-          text: t("vault.bulk.deleteGo", { count: chosen.length }),
-          style: "destructive",
-          onPress: () =>
-            bulk.mutate(
-              { type: "delete", ids: chosen.map((i) => i.id) },
-              {
-                onSuccess: (r) => {
-                  successHaptic();
-                  toast({
-                    title: [
-                      t("vault.bulk.deleted", { count: r.count }),
-                      r.kept ? t("vault.bulk.kept", { count: r.kept }) : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" "),
-                  });
-                  setPicked(null);
-                },
-                onError: failed,
-              },
-            ),
-        },
-      ],
-    );
+    confirmAction({
+      title: t("vault.bulk.deleteTitle", { count: chosen.length }),
+      text: deleteWords(t, t("vault.bulk.deleteText"), chosen),
+      action: t("vault.bulk.deleteGo", { count: chosen.length }),
+      onConfirm: () =>
+        bulk.mutate(
+          { type: "delete", ids: chosen.map((i) => i.id) },
+          {
+            onSuccess: (r) => {
+              successHaptic();
+              toast({
+                title: [
+                  t("vault.bulk.deleted", { count: r.count }),
+                  r.kept ? t("vault.bulk.kept", { count: r.kept }) : "",
+                ]
+                  .filter(Boolean)
+                  .join(" "),
+              });
+              setPicked(null);
+            },
+            onError: failed,
+          },
+        ),
+    });
   const changeAccess = () => {
     const first = chosen[0];
     if (!first || current === "connections") return;
-    openBulkAccess({ ids: chosen.map((i) => i.id), scope: current, access: first.access });
+    openDraftAccess({ ids: chosen.map((i) => i.id), scope: current, access: first.access });
     setPicked(null);
   };
   const addChoices: HeaderMenuItem[] =
@@ -206,7 +205,8 @@ export function VaultScreen() {
                 />
                 <View style={styles.grow}>
                   <Button
-                    variant="primary"
+                    variant="secondary"
+                    danger
                     wide
                     label={chosen.length ? t("vault.bulk.deleteGo", { count: chosen.length }) : t("vault.bulk.delete")}
                     loading={bulk.isPending}
@@ -393,7 +393,11 @@ function ItemRow({
   return (
     <GroupedRow
       {...(host
-        ? { leading: <SiteIcon host={host} size={ROW_TILE} tile fallback={<IconTile icon={icon} />} /> }
+        ? {
+            logo: (
+              <SiteIcon host={host} size={ROW_ICON} fallback={<Icon name={icon} size={ROW_ICON} color={c.ink2} />} />
+            ),
+          }
         : { icon })}
       label={item.title}
       {...(line ? { sub: line } : {})}
@@ -402,7 +406,7 @@ function ItemRow({
       below={
         <>
           {item.kind === "key" && item.keyName ? (
-            <Text numberOfLines={1} style={[styles.code, { color: c.ink2 }]}>
+            <Text variant="caption" numberOfLines={1} style={[styles.code, { color: c.ink2 }]}>
               {item.keyName}
             </Text>
           ) : null}
@@ -509,5 +513,5 @@ const styles = StyleSheet.create({
   // The pills scroll to the screen's edges; their row has its own inset.
   filters: { marginHorizontal: -16, paddingTop: 10, paddingBottom: 10 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6, paddingTop: 4 },
-  code: { fontFamily: MONO, fontSize: 12, lineHeight: 17, paddingTop: 2 },
+  code: { fontFamily: MONO, paddingTop: 2 },
 });

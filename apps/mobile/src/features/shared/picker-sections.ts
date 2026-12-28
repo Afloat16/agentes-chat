@@ -6,7 +6,7 @@ export function sectionsOf(options: readonly PickOption[]): { key: string; title
   for (const o of options) {
     const last = out.at(-1);
     if (last && (o.section === undefined || o.section === last.title)) last.options.push(o);
-    else out.push({ key: o.section ?? o.key, ...(o.section ? { title: o.section } : {}), options: [o] });
+    else out.push({ key: o.section || o.key, ...(o.section ? { title: o.section } : {}), options: [o] });
   }
   return out;
 }

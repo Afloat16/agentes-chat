@@ -74,5 +74,25 @@ export function setupNoticeLine(t: TFunction, view: SetupView, eta: EtaView | nu
     : t(status);
 }
 
+/**
+ * What stands at the top of a computer's screen over what is on it, of its whole height: its browser's tabs and
+ * address, a window's title.
+ */
+const SCREEN_HEAD = 88 / 900;
+
+/**
+ * Where the last picture of a screen stands in a box: over all of it, from its left and from the top of what is on it.
+ * Drawn small, the browser's own bar is noise over the page. A picture kept of the browser is of its page alone.
+ */
+export function pictureIn(
+  box: { width: number; height: number },
+  picture: { width: number; height: number; kept?: true | undefined },
+): { width: number; height: number; top: number; left: number } {
+  const head = picture.kept ? 0 : SCREEN_HEAD;
+  const scale = Math.max(box.width / picture.width, box.height / (picture.height * (1 - head)));
+  const height = picture.height * scale;
+  return { width: picture.width * scale, height, top: head === 0 ? 0 : -head * height, left: 0 };
+}
+
 /** The full screen's header while the workspace's computer is on its way: the chip's word ("Na fila"). */
 export const setupSub = (t: TFunction, view: SetupView): string => t(view.chipKey);

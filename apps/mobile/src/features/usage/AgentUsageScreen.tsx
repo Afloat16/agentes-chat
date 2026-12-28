@@ -92,7 +92,9 @@ export function AgentUsageScreen({ agentId }: { agentId: string }) {
         contentContainerStyle={[styles.in, { paddingBottom: insets.bottom + 24 }]}
       >
         {usage.isLoading ? <SkeletonList rows={3} /> : null}
-        {!usage.isLoading && !data ? <LoadFailed onRetry={() => void usage.refetch()} size="page" /> : null}
+        {!usage.isLoading && !data ? (
+          <LoadFailed error={usage.error} onRetry={() => void usage.refetch()} size="page" />
+        ) : null}
         {data ? (
           <View style={styles.stack}>
             <Month data={data} name={name} tones={tones} />
@@ -122,6 +124,8 @@ function Month({ data, name, tones }: { data: AgentPlanUsage; name: string; tone
   const series = used.map((s) => ({
     key: s.key,
     name: usageSourceName(t, s),
+    // Its part of the month, in the legend.
+    part: usageSourcePart(t, i18n.language, s),
     color: tones.get(s.key) ?? c.muted,
   }));
   return (
@@ -134,15 +138,7 @@ function Month({ data, name, tones }: { data: AgentPlanUsage; name: string; tone
       ) : (
         <>
           <Text variant="body" tone="ink" style={styles.sentence}>
-            {t("usageViews.agent.sentence", {
-              ...g,
-              month,
-              tokens: formatTokensShort(t, i18n.language, data.tokens),
-              parts: joinNames(
-                used.map((s) => usageSourcePart(t, i18n.language, s)),
-                t,
-              ),
-            })}
+            {t("usageViews.monthTokens", { tokens: formatTokensShort(t, i18n.language, data.tokens) })}
           </Text>
           {typeof data.equivalentUsd === "number" && data.equivalentUsd > 0 ? (
             <InfoHint
@@ -167,7 +163,7 @@ function Month({ data, name, tones }: { data: AgentPlanUsage; name: string; tone
               <View key={s.key} style={styles.legendItem}>
                 <Swatch color={s.color} />
                 <Text variant="small" tone="muted" style={styles.sourceName}>
-                  {s.name}
+                  {s.part}
                 </Text>
               </View>
             ))}

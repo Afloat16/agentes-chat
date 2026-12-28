@@ -16,12 +16,13 @@ import { memoryLine } from "@agenteschat/client/lib/proposals";
 import { memoryAudienceGroups, rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { useDeferredValue, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
 import {
   Button,
+  confirmAction,
   EmptyState,
   Filters,
   GroupedList,
@@ -38,14 +39,14 @@ import {
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
-import { MemoryFix } from "../agents/AgentProfileScreen";
 import { canEditMemories } from "../agents/logic";
+import { MemoryFix } from "../agents/MemoryFix";
 import { useMemoryOriginText } from "../agents/useMemoryOriginText";
 import { useOpenDm } from "../new/useOpenDm";
 import { useFailed } from "../routines/hooks";
-import { confirmAction, Gap, moreAction } from "../settings/parts";
+import { Gap, moreAction } from "../settings/parts";
 import { Face } from "../shared/Face";
-import { FirstUse, LoadFailed, NoResults } from "../shared/FirstUse";
+import { FirstUse, LoadFailed, NoMatch } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId, useOrgId, usePullRefresh } from "../shared/hooks";
 import { genderOf } from "../shared/logic";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
@@ -114,7 +115,9 @@ export function MemoryScreen({ agent: initialAgent }: { agent?: string } = {}) {
       ) : null}
       {/* Loading: the rows' own shape; failed: what happened and the way to ask again. */}
       {memories.isLoading ? <SkeletonList rows={4} /> : null}
-      {memories.isError && !memories.data ? <LoadFailed onRetry={() => void memories.refetch()} size="page" /> : null}
+      {memories.isError && !memories.data ? (
+        <LoadFailed error={memories.error} onRetry={() => void memories.refetch()} size="page" />
+      ) : null}
       {memories.isSuccess && (memories.data ?? []).length === 0 ? (
         <FirstUse
           place="memory"
@@ -140,15 +143,7 @@ export function MemoryScreen({ agent: initialAgent }: { agent?: string } = {}) {
       ) : null}
       {search ? (
         <Animated.View key="found" {...fade}>
-          {found.length === 0 ? (
-            <NoResults
-              title={t("common.noMatch", { q: q.trim() })}
-              label={t("filters.clearSearch")}
-              onPress={() => setQ("")}
-            />
-          ) : (
-            found.map(row)
-          )}
+          {found.length === 0 ? <NoMatch q={q} onClear={() => setQ("")} /> : found.map(row)}
         </Animated.View>
       ) : shown.length > 0 ? (
         <Animated.View key="lists" {...fade}>
@@ -199,9 +194,11 @@ function RightHandLearning({ agentId }: { agentId: string }) {
   const orgId = useOrgId();
   const { org } = useOrg();
   const toast = useToast();
-  const prefs = useTeamWeekPrefs(orgId).data;
+  const prefsQ = useTeamWeekPrefs(orgId);
+  const prefs = prefsQ.data;
   const setPrefs = useSetTeamWeekPrefs(orgId);
-  const settings = useSettings(orgId).data;
+  const settingsQ = useSettings(orgId);
+  const settings = settingsQ.data;
   const setSettings = useUpdateSettings(orgId);
   const forget = useForgetRightHandLearned(orgId, agentId);
   const failed = (e: unknown) => toast({ title: errorText(t, e), icon: "x" });
@@ -209,19 +206,22 @@ function RightHandLearning({ agentId }: { agentId: string }) {
   const fromYou = t("agentPage.memory.learning.fromYou");
   const workspace = t("agentPage.memory.learning.workspace");
   const forgetAll = t("agentPage.memory.learning.forgetAll");
+  const lost = [prefsQ, settingsQ].filter((q) => q.isError && !q.data);
+  if (lost.length === 0 && (!prefs || !settings)) return <SkeletonList rows={2} />;
   return (
     <>
       <Gap />
       <GroupedList>
-        <GroupedRow
-          label={fromYou}
-          labelLines={2}
-          hint={{ name: t("common.about", { label: fromYou }), text: t("agentPage.memory.learning.fromYouHint") }}
-          {...(!workspaceOn ? { status: t("agentPage.memory.learning.workspaceOff") } : {})}
-          toggle={workspaceOn && !prefs?.learnOff}
-          disabled={!prefs || !workspaceOn}
-          onPress={() => setPrefs.mutate({ learnOff: !prefs?.learnOff }, { onError: failed })}
-        />
+        {prefs && settings ? (
+          <GroupedRow
+            label={fromYou}
+            hint={{ name: t("common.about", { label: fromYou }), text: t("agentPage.memory.learning.fromYouHint") }}
+            {...(!workspaceOn ? { status: t("agentPage.memory.learning.workspaceOff") } : {})}
+            toggle={workspaceOn && !prefs.learnOff}
+            disabled={!workspaceOn}
+            onPress={() => setPrefs.mutate({ learnOff: !prefs.learnOff }, { onError: failed })}
+          />
+        ) : null}
         <GroupedRow
           label={forgetAll}
           danger
@@ -232,7 +232,6 @@ function RightHandLearning({ agentId }: { agentId: string }) {
               title: t("agentPage.memory.learning.forgetTitle"),
               text: t("agentPage.memory.learning.forgetText"),
               action: forgetAll,
-              cancel: t("common.cancel"),
               onConfirm: () =>
                 forget.mutate(undefined, {
                   onSuccess: () => toast({ title: t("agentPage.memory.learning.forgotten"), icon: "check" }),
@@ -241,10 +240,9 @@ function RightHandLearning({ agentId }: { agentId: string }) {
             })
           }
         />
-        {can(org, "configure") && settings ? (
+        {settings && can(org, "configure") ? (
           <GroupedRow
             label={workspace}
-            labelLines={2}
             hint={{ name: t("common.about", { label: workspace }), text: t("agentPage.memory.learning.workspaceHint") }}
             toggle={workspaceOn}
             disabled={setSettings.isPending}
@@ -252,6 +250,14 @@ function RightHandLearning({ agentId }: { agentId: string }) {
           />
         ) : null}
       </GroupedList>
+      {lost.length > 0 ? (
+        <LoadFailed
+          error={lost[0]?.error}
+          onRetry={() => {
+            for (const q of lost) void q.refetch();
+          }}
+        />
+      ) : null}
     </>
   );
 }
@@ -295,7 +301,7 @@ function MemoryDetail({ id }: { id: string }) {
           {memories.isLoading ? (
             <SkeletonList rows={3} />
           ) : memories.isError && !memories.data ? (
-            <LoadFailed onRetry={() => void memories.refetch()} size="page" />
+            <LoadFailed error={memories.error} onRetry={() => void memories.refetch()} size="page" />
           ) : (
             <EmptyState size="page" icon="brain" title={t("mobile.memory.gone")} />
           )}
@@ -304,25 +310,23 @@ function MemoryDetail({ id }: { id: string }) {
     );
   }
   const forget = () =>
-    Alert.alert(t("mobile.memory.forgetTitle"), t("mobile.memory.forgetText", { name }), [
-      { text: t("common.cancel"), style: "cancel" },
-      {
-        text: t("mobile.intentAgents.fix.forget"),
-        style: "destructive",
-        onPress: () =>
-          action.mutate(
-            { type: "archive", id: m.id, archived: true },
-            {
-              onSuccess: () => {
-                successHaptic();
-                toast({ title: t("mobile.intentAgents.fix.forgotten"), agentId });
-                goBack();
-              },
-              onError: failed,
+    confirmAction({
+      title: t("mobile.memory.forgetTitle"),
+      text: t("mobile.memory.forgetText", { name }),
+      action: t("mobile.intentAgents.fix.forget"),
+      onConfirm: () =>
+        action.mutate(
+          { type: "archive", id: m.id, archived: true },
+          {
+            onSuccess: () => {
+              successHaptic();
+              toast({ title: t("mobile.intentAgents.fix.forgotten"), agentId });
+              goBack();
             },
-          ),
-      },
-    ]);
+            onError: failed,
+          },
+        ),
+    });
   // Tornar do time (ADR 0167): who reviews memory makes it every agent's, its copies archived.
   const teams = can(org, "review_memory") && !m.howTo && !m.playbook && m.kind !== "lesson";
   const makeTeam = () =>
@@ -390,16 +394,14 @@ function MemoryDetail({ id }: { id: string }) {
             {m.summary ?? memoryLine(t, m)}
           </Text>
           {m.summary ? (
-            <Pressable
-              onPress={() => setDetails((v) => !v)}
-              accessibilityRole="button"
-              accessibilityState={{ expanded: details }}
-              hitSlop={12}
-              style={({ pressed }) => [styles.details, pressed && styles.pressed]}
-            >
-              <Text variant="subhead" tone="ink2" style={styles.bold}>
-                {t("mobile.memory.details")}
-              </Text>
+            <View style={styles.details}>
+              <Button
+                variant="text"
+                size="sm"
+                label={t("mobile.memory.details")}
+                expanded={details}
+                onPress={() => setDetails((v) => !v)}
+              />
               {details ? (
                 <Animated.View entering={reduced ? undefined : FadeIn.duration(160)}>
                   <Text variant="subhead" tone="muted" selectable>
@@ -407,7 +409,7 @@ function MemoryDetail({ id }: { id: string }) {
                   </Text>
                 </Animated.View>
               ) : null}
-            </Pressable>
+            </View>
           ) : null}
           {/* Its facts on one faint line: confirmed only when a person did (ADR 0219), how often used, where from. */}
           <Text variant="subhead" tone="muted">
@@ -441,6 +443,4 @@ const styles = StyleSheet.create({
   who: { flexDirection: "row", alignItems: "center", gap: 6 },
   before: { borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12 },
   details: { gap: 6 },
-  pressed: { opacity: 0.6 },
-  bold: { fontWeight: "600" },
 });

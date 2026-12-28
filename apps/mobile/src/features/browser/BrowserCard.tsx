@@ -44,13 +44,14 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused } from "expo-router";
 import { memo, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, ScrollView, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
+import { ScrollView, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { INACTIVE_GRACE_MS, useAppActive } from "@/lib/useAppActive";
 import { useOrg } from "@/providers/org";
 import { Sky } from "@/sky/Sky";
 import {
   Button,
+  confirmAction,
   Glass,
   Icon,
   IconButton,
@@ -67,14 +68,15 @@ import {
 } from "@/ui";
 import { useChipLine } from "../chat/look";
 import { useRowDirectory, useRowMeId } from "../chat/row-data";
-import { openComputer } from "../computer/AgentComputerRow";
 import { LastPicture, LastPictureContext } from "../computer/Cover";
+import { openComputer } from "../computer/open";
 import { ScreenWatch, type ScreenWatchHandle } from "../computer/ScreenWatch";
 import { MachineToolButton } from "../devices/ToolOneClick";
 import { ReportProblemButton } from "../report/ReportProblemButton";
 import { withAgentFaces } from "../shared/Face";
-import { useColors, useEdition, useOrgId, useWhen } from "../shared/hooks";
+import { useColors, useEdition, useErrorToast, useOrgId, useWhen } from "../shared/hooks";
 import { agentLook, genderOf } from "../shared/logic";
+import { showActionSheet } from "../shared/PickerSheet";
 import { successHaptic, useSurface } from "../shared/parts";
 import { framesWanted, isShut, pageGapKey, pageNoteOf, skyBehind, stepIcon, stepText, waitsForPage } from "./logic";
 import {
@@ -287,7 +289,6 @@ export const BrowserCard = memo(function BrowserCard({
   useEffect(() => {
     if (mine && live.lost) toast({ title: t(live.lost.words), icon: "x" });
   }, [live.lost]);
-  const doneLabel = handoff?.kind === "takeover" ? t("browser.inCard.handBack") : t("browser.inCard.done");
   // Stop here: the card says so until a new page comes, which only its frames tell (the browser is closed meanwhile).
   const [stoppedAt, setStoppedAt] = useState<string | null>(null);
   useEffect(() => {
@@ -308,14 +309,14 @@ export const BrowserCard = memo(function BrowserCard({
     actions.takeControl(handoff.id).catch(() => {});
   }, [claim, handoff, actions]);
 
-  const failedToast = () => toast({ title: t("mobile.app.failed"), icon: "x" });
+  const failedToast = useErrorToast();
   const cancelAttempt = async () => {
     if (!captcha) return;
     try {
       const result = await cancelCaptcha.mutateAsync(captcha.attemptId);
       if (!result.cancellationRequested) toast({ title: t("browser.watch.captchaCancelRefused"), icon: "x" });
-    } catch {
-      toast({ title: t("browser.watch.captchaCancelFailed"), icon: "x" });
+    } catch (err) {
+      failedToast(err);
     }
   };
   const solving = captcha?.phase === "solving";
@@ -360,7 +361,7 @@ export const BrowserCard = memo(function BrowserCard({
             <Button
               variant="text"
               size="sm"
-              label={t("browser.inCard.takeover")}
+              label={t("desktop.takeover")}
               disabled={taking || cancelCaptcha.isPending}
               onPress={() => void manualTakeover()}
             />
@@ -374,8 +375,8 @@ export const BrowserCard = memo(function BrowserCard({
     if (handoff?.status !== "pending") return;
     try {
       await actions.takeControl(handoff.id);
-    } catch {
-      failedToast();
+    } catch (err) {
+      failedToast(err);
     }
   };
   const manualTakeover = async () => {
@@ -393,7 +394,7 @@ export const BrowserCard = memo(function BrowserCard({
       }
     } catch (err) {
       if ((err as { status?: number }).status === 409) toast({ title: t("browser.card.busy"), icon: "x" });
-      else failedToast();
+      else failedToast(err);
     } finally {
       setTaking(false);
     }
@@ -412,7 +413,13 @@ export const BrowserCard = memo(function BrowserCard({
       failedToast,
     );
   };
-  const finishing = useFinishHandoff(handoff, name, doneLabel, undefined, profile ? undefined : pageTyping.onText);
+  const finishing = useFinishHandoff(
+    handoff,
+    name,
+    t("browser.inCard.handBack"),
+    undefined,
+    profile ? undefined : pageTyping.onText,
+  );
   const couldnt = finishing.couldnt;
   // A profile's control has no task to report on: Hand back just hands it back.
   const handBack = () => {
@@ -420,14 +427,11 @@ export const BrowserCard = memo(function BrowserCard({
     void profileActions.handback.mutateAsync(profile.id).then(successHaptic, failedToast);
   };
   const stop = () => {
-    Alert.alert(t(`mobile.browser.card.stopAsk${g}`, { name }), undefined, [
-      { text: t("mobile.common.cancel"), style: "cancel" },
-      {
-        text: t("browser.watch.stop"),
-        style: "destructive",
-        onPress: () => void actions.stop(agentId).then(() => setStoppedAt(new Date().toISOString()), failedToast),
-      },
-    ]);
+    confirmAction({
+      title: t(`mobile.browser.card.stopAsk${g}`, { name }),
+      action: t("browser.watch.stop"),
+      onConfirm: () => void actions.stop(agentId).then(() => setStoppedAt(new Date().toISOString()), failedToast),
+    });
   };
   // Who may drive it restarts the browser, then watches again (this card's own watch may be what was refused);
   // someone who only watches watches again.
@@ -591,7 +595,13 @@ export const BrowserCard = memo(function BrowserCard({
               ) : null}
             </View>
             {mine && handoff ? (
-              <Button variant="primary" size="sm" label={doneLabel} loading={finishing.finishing} onPress={handBack} />
+              <Button
+                variant="primary"
+                size="sm"
+                label={t("browser.inCard.handBack")}
+                loading={finishing.finishing}
+                onPress={handBack}
+              />
             ) : null}
           </View>
         </EndBand>
@@ -777,7 +787,7 @@ export const BrowserCard = memo(function BrowserCard({
                     <Button
                       variant="secondary"
                       size="sm"
-                      label={shut ? t("browser.inCard.openBrowser") : t("browser.inCard.takeover")}
+                      label={shut ? t("browser.inCard.openBrowser") : t("desktop.takeover")}
                       loading={taking}
                       onPress={() => void manualTakeover()}
                     />
@@ -840,15 +850,21 @@ export const BrowserCard = memo(function BrowserCard({
             <View style={styles.control}>
               {typing}
               {typeHint}
-              {/* The way back to the agent, as the web's: a word for it, Give up on a request, the main one last. */}
+              {/* The way back to the agent, the main one last. On a request the note waits behind the ⋯. */}
               <View style={styles.back}>
-                {profile ? null : (
-                  <Text variant="footnote" tone="ink" numberOfLines={1} style={styles.semibold}>
-                    {t("browser.inCard.backTitle", grammar)}
-                  </Text>
-                )}
                 <View style={styles.ways}>
-                  {profile ? null : (
+                  {profile ? null : ask ? (
+                    <IconButton
+                      icon="more"
+                      small
+                      label={t("common.more")}
+                      onPress={() =>
+                        showActionSheet(t("browser.inCard.group", grammar), [
+                          { label: t("browser.inCard.addNote"), icon: "pen", onPress: finishing.leaveNote },
+                        ])
+                      }
+                    />
+                  ) : (
                     <Button
                       variant="text"
                       size="sm"
@@ -858,12 +874,12 @@ export const BrowserCard = memo(function BrowserCard({
                   )}
                   <View style={styles.spacer} />
                   {ask ? (
-                    <Button variant="secondary" size="sm" label={t("browser.inCard.giveUp")} onPress={couldnt} />
+                    <Button variant="secondary" size="sm" label={t("mobile.browser.live.couldnt")} onPress={couldnt} />
                   ) : null}
                   <Button
                     variant="primary"
                     size="sm"
-                    label={profile ? t("browser.profiles.handBack") : doneLabel}
+                    label={t("browser.inCard.handBack")}
                     loading={finishing.finishing}
                     onPress={handBack}
                   />
@@ -908,7 +924,7 @@ export const BrowserCard = memo(function BrowserCard({
               variant="secondary"
               size="sm"
               icon="check"
-              label={doneLabel}
+              label={t("browser.inCard.handBack")}
               loading={finishing.finishing}
               onPress={handBack}
             />

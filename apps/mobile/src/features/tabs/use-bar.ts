@@ -1,6 +1,6 @@
-import { useFocusEffect, useNavigation, useRoute } from "expo-router";
+import { useFocusEffect, useIsFocused, useNavigation, useRoute } from "expo-router";
 import { CommonActions } from "expo-router/react-navigation";
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useSyncExternalStore } from "react";
 import { BAR_ROUTE, type BarTab } from "./bar";
 import { useBarControl } from "./control";
 
@@ -28,6 +28,19 @@ export function useGoToPlace(): (tab: BarTab) => void {
 export function useBarTab(tab: BarTab) {
   const bar = useBarControl();
   useFocusEffect(useCallback(() => bar?.arrive(tab), [bar, tab]));
+}
+
+const nothing = () => () => {};
+
+/**
+ * Whether a place is the one in front, also while something of its own stands over it (a tray, a screen it opened).
+ * Under the system's own bar only its focus tells.
+ */
+export function useInFront(tab: BarTab): boolean {
+  const bar = useBarControl();
+  const focused = useIsFocused();
+  const front = useSyncExternalStore(bar?.subscribe ?? nothing, () => bar?.get().tab === tab);
+  return bar ? front : focused;
 }
 
 /** The search's own place, which a phone has none of: it opens over the conversations. */

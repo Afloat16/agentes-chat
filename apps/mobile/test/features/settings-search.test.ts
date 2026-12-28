@@ -41,6 +41,12 @@ describe("settings found by name (Você's magnifier, the Buscar tab)", () => {
     }
   });
 
+  test("the workspace's people are People, and the word members still finds them", () => {
+    const entries = settingsIndex({ org: org(["read"], { mode: "team" }), others: 3 });
+    const [found] = findSettings("members", prepareSettings(entries, words("en")));
+    expect([found?.name, found?.entry.href]).toEqual(["People", "/me/members"]);
+  });
+
   test("every name, place and word it reads exists in both languages", () => {
     const everything = (["team", "personal"] as const).flatMap((mode) =>
       settingsIndex({

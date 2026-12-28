@@ -39,12 +39,6 @@ type TalkFile = Pick<Artifact, "id" | "kind" | "title" | "conversation" | "creat
   content?: ArtifactDetail["content"];
 };
 
-/** The room the line takes at the bottom of a file's screen, the home indicator's with it: what floats clears it. */
-export function useTalkLineRoom(): number {
-  const insets = useSafeAreaInsets();
-  return TALK_LINE_H + Math.max(insets.bottom, SIDE) + 8;
-}
-
 /**
  * The conversation under a live file (ADR 0199, the task's conversation row in glass), a picture, a video or a PDF
  * (ADR 0208): the faces of who took part, the agent at work there first in its aura (ADR 0084 §26), then what it is

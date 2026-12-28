@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { accentPalette } from "@agenteschat/tokens/accent";
 import { contrastOf } from "@agenteschat/ui/agent/engine";
 import { searchHint } from "../src/ui/field-surface";
-import { type AppColors, appColors, sheetColors, withAccent } from "../src/ui/palette";
+import { type AppColors, appColors, solidOver as over, pageColors, sheetColors, withAccent } from "../src/ui/palette";
 
 // ADR 0035, addendum of 2026-12-22: the phone's own neutrals. What is held here is that words read on whatever they
 // stand on and that a card stands apart from the page, never a value.
@@ -19,26 +19,13 @@ const grounds = (c: AppColors) => ({
   chrome: c.chrome,
 });
 
-/** A fill over an opaque ground: a translucent one ("rgba(…)") mixed with it, an opaque one as it is. */
-function over(fill: string, ground: string): string {
-  if (fill.startsWith("#")) return fill;
-  const [r = 0, g = 0, b = 0, a = 1] = (fill.match(/[\d.]+/g) ?? []).map(Number);
-  const under = [1, 3, 5].map((i) => Number.parseInt(ground.slice(i, i + 2), 16));
-  return `#${[r, g, b]
-    .map((c, i) =>
-      Math.round(c * a + (under[i] ?? 0) * (1 - a))
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("")}`;
-}
-
 describe("the phone's palette", () => {
-  test("every word keeps 4.5:1 on every ground, on a screen and in a sheet", () => {
+  test("every word keeps 4.5:1 on every ground, in a conversation, on a screen and in a sheet", () => {
     const low: string[] = [];
     for (const scheme of SCHEMES)
       for (const [place, colors] of [
-        ["screen", appColors(scheme)],
+        ["conversation", appColors(scheme)],
+        ["screen", pageColors(appColors(scheme), scheme)],
         ["sheet", sheetColors(appColors(scheme), scheme)],
       ] as const)
         for (const [ground, fill] of Object.entries(grounds(colors)))

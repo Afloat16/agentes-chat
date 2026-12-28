@@ -2261,9 +2261,6 @@
   "onboarding.flow.ai.connectNow": {
     "value": "Connect now"
   },
-  "onboarding.flow.ai.later": {
-    "value": "Connect later"
-  },
   "onboarding.flow.account": {
     "value": "Your account"
   },
@@ -7100,9 +7097,6 @@
   "team.sectors.emptyViewer": {
     "value": "Whoever manages the agents creates departments, and they show up here."
   },
-  "team.sectors.none": {
-    "value": "None"
-  },
   "team.reportsTo.label": {
     "value": "Reports to"
   },
@@ -7168,9 +7162,6 @@
   },
   "sky.welcome.see": {
     "value": "See"
-  },
-  "sky.welcome.quiet": {
-    "value": "No agent has written here since then."
   },
   "sky.boot": {
     "value": "Opening your workspace"
@@ -8726,12 +8717,6 @@
   "rightHand.action.set_notifications_off": {
     "value": "Turn off your notifications for <b>{{category}}</b>"
   },
-  "rightHand.action.set_notifications_calls_on": {
-    "value": "Let agents call you <b>when it's urgent</b>"
-  },
-  "rightHand.action.set_notifications_calls_off": {
-    "value": "Let agents call you <b>only when you ask</b>"
-  },
   "rightHand.action.set_my_timezone": {
     "value": "Set your time zone to <b>{{timezone}}</b>"
   },
@@ -9829,9 +9814,6 @@
       "one": "and {{count}} more agent",
       "other": "and {{count}} more agents"
     }
-  },
-  "connectAi.have.plenty": {
-    "value": "Plenty left"
   },
   "connectAi.chat.mine": {
     "value": "Yours"
@@ -11213,12 +11195,6 @@
   "brakes.otherProjects": {
     "value": "May call agents of other projects"
   },
-  "brakes.callPeople": {
-    "value": "Can call people when it's urgent"
-  },
-  "brakes.callPeopleHelp": {
-    "value": "Off: the agent calls someone only when asked to."
-  },
   "brakes.peopleNote": {
     "value": "These limits never hold what a person asks for."
   },
@@ -11977,12 +11953,6 @@
   },
   "agentActions.workspace.changed_set_notifications_off": {
     "value": "Turned off your notifications for <b>{{category}}</b>"
-  },
-  "agentActions.workspace.changed_set_notifications_calls_on": {
-    "value": "Agents can now call you <b>when it's urgent</b>"
-  },
-  "agentActions.workspace.changed_set_notifications_calls_off": {
-    "value": "Agents now call you <b>only when you ask</b>"
   },
   "agentActions.workspace.changed_set_my_timezone": {
     "value": "Set your time zone to <b>{{timezone}}</b>"
@@ -13315,9 +13285,6 @@
   },
   "accountSwitch.not_shared": {
     "value": "Went on with the <to/> account because the <from/> account doesn't answer the person who asked"
-  },
-  "accountSwitch.wentOn": {
-    "value": "Went on with <to></to>"
   },
   "channelRefs.list": {
     "value": "Channels"
@@ -15971,12 +15938,6 @@
   "notifications.brief.review": {
     "value": "Review"
   },
-  "notifications.brief.attention": {
-    "value": "Needs your attention"
-  },
-  "notifications.brief.changed": {
-    "value": "What changed"
-  },
   "notifications.readAll": {
     "value": "Mark all as read"
   },
@@ -16241,17 +16202,17 @@
   "notifications.what.planLent": {
     "value": "<b>{{name}}</b> connected your {{plan}} plan to <b>{{agent}}</b>"
   },
-  "notifications.what.planServes": {
-    "value": "Your {{plan}} now serves the whole workspace"
-  },
-  "notifications.what.planModelDropped": {
-    "value": "{{model}} left {{plan}}. <b>{{name}}</b> is using {{runs}} until you choose another model."
-  },
   "notifications.what.planNearWeekly": {
     "value": "<b>{{plan}}</b> used {{percent}}% of its weekly limit"
   },
   "notifications.what.planNearMonthly": {
     "value": "<b>{{plan}}</b> used {{percent}}% of its monthly limit"
+  },
+  "notifications.what.planServes": {
+    "value": "Your {{plan}} now serves the whole workspace"
+  },
+  "notifications.what.planModelDropped": {
+    "value": "{{model}} left {{plan}}. <b>{{name}}</b> is using {{runs}} until you choose another model."
   },
   "notifications.what.audienceNarrowed": {
     "value": "Only you can talk to <b>{{name}}</b> now: they no longer use someone else's plan, and your own answers only you."
@@ -17746,9 +17707,6 @@
   },
   "agentPage.work.brain.limit.waitsNow": {
     "value": "Waits for it to reset."
-  },
-  "agentPage.work.brain.limit.otherMaker": {
-    "value": "{{account}} ({{maker}})"
   },
   "agentPage.work.brain.limit.ownFirst": {
     "value": "Use this computer's account first"
@@ -23791,6 +23749,9 @@
   "issues.work.label": {
     "value": "{{name}}'s work"
   },
+  "issues.work.downstream": {
+    "value": "Delegated work"
+  },
   "issues.work.runningTitle": {
     "value": "{{name}} is working on it"
   },
@@ -23808,9 +23769,6 @@
   },
   "issues.work.stalledTitle": {
     "value": "{{name}} stopped {{when}}"
-  },
-  "issues.work.downstream": {
-    "value": "Delegated work"
   },
   "issues.work.stalledText": {
     "value": "The task is still with {{name}}, but nothing is running."
@@ -25644,12 +25602,6 @@
   },
   "routines.form.parseError.when_unreadable": {
     "value": "Couldn't tell when. Try “tomorrow at 9am”."
-  },
-  "routines.form.agent": {
-    "value": "Agent"
-  },
-  "routines.form.target": {
-    "value": "Where to deliver"
   },
   "routines.copyName": {
     "value": "{{name}} (copy)"
@@ -30296,9 +30248,6 @@
   "aiFlow.limit.title": {
     "value": "When an account hits its limit"
   },
-  "aiFlow.limit.next": {
-    "value": "Move on to the next account"
-  },
   "aiFlow.pass": {
     "value": {
       "one": "Move {{count}} agent to {{name}}",
@@ -30319,9 +30268,6 @@
   },
   "aiFlow.changeOf": {
     "value": "Change {{name}}'s AI, now {{ai}}"
-  },
-  "aiFlow.spare": {
-    "value": "Keep as backup"
   },
   "aiHub.accounts": {
     "value": "Accounts"
@@ -30374,12 +30320,6 @@
   "aiHub.order.group": {
     "value": "{{maker}} · {{computer}}"
   },
-  "aiHub.order.allMakers": {
-    "value": "All providers"
-  },
-  "aiHub.order.allMakersHint": {
-    "value": "At a limit, agents go on with the next account that has room, whatever its provider, and go back to the first when it resets. They never go from one Gemini account to another, because Google doesn't allow it."
-  },
   "aiHub.order.signedOut": {
     "value": "Signed out · skipped"
   },
@@ -30388,6 +30328,9 @@
   },
   "aiHub.order.oneAgents": {
     "value": "Only one agent uses it · skipped"
+  },
+  "aiHub.order.none": {
+    "value": "With two accounts on one computer, their order shows here."
   },
   "aiHub.order.fallback": {
     "value": "Continue with the API key when every plan is at its limit"
@@ -33923,20 +33866,14 @@
   "orgAccent.suggested": {
     "value": "Suggested colors"
   },
-  "orgAccent.reset": {
-    "value": "Back to the default color."
-  },
   "orgAccent.sampleMention": {
     "value": "@Agent"
   },
   "orgAccent.sampleLink": {
     "value": "A link"
   },
-  "orgAccent.save": {
-    "value": "Save color"
-  },
-  "orgAccent.saved": {
-    "value": "Accent color updated."
+  "orgAccent.reset": {
+    "value": "Back to the default color."
   },
   "look.previous": {
     "value": "Previous"
@@ -42992,9 +42929,6 @@
   "connectorUse.addAccountOf": {
     "value": "Add another {{name}} account"
   },
-  "connectorUse.forMe": {
-    "value": "Only me"
-  },
   "connectFlow.connectTitle": {
     "value": "Connect {{name}}"
   },
@@ -43177,12 +43111,6 @@
   },
   "connectFlow.computer.phone.share": {
     "value": "Share"
-  },
-  "connectFlow.computer.phone.copy": {
-    "value": "Copy link"
-  },
-  "connectFlow.computer.phone.copied": {
-    "value": "Link copied."
   },
   "connectFlow.serverSaid": {
     "value": "The server answered: {{detail}}"
@@ -52037,9 +51965,6 @@
   "settings.media.giphy.jevLink": {
     "value": "Set up Jev"
   },
-  "settings.removeTitle": {
-    "value": "Delete {{label}}?"
-  },
   "personalMode.toTeam.title": {
     "value": "Switch to a team workspace"
   },
@@ -53266,9 +53191,6 @@
   },
   "usageViews.agent.shareLabel": {
     "value": "{{source}}: {{percent}} of the month"
-  },
-  "usageViews.agent.sentence": {
-    "value": "In {{month}}, {{name}} used {{tokens}} tokens: {{parts}}."
   },
   "budget.warning": {
     "value": "{{name}} used {{percent}} of this month's budget."
@@ -55403,9 +55325,6 @@
   "chat.body.call_missed": {
     "value": "Missed call"
   },
-  "chat.body.call_answered": {
-    "value": "Answered call"
-  },
   "chat.body.routine_declined": {
     "value": "Ok, I won't run it this time. It runs again {{when}}."
   },
@@ -57475,9 +57394,6 @@
   },
   "browser.inCard.sendAnyway": {
     "value": "Send anyway"
-  },
-  "browser.inCard.backTitle": {
-    "value": "Hand back to {{name}}"
   },
   "browser.now.ready": {
     "value": "Ready on {{computer}}"
@@ -60404,6 +60320,12 @@
       "other": "{{count}} people"
     }
   },
+  "dashboards.edit.manyRoles": {
+    "value": {
+      "one": "{{count}} role",
+      "other": "{{count}} roles"
+    }
+  },
   "dashboards.meta.by": {
     "value": "Created by {{name}}"
   },
@@ -60439,24 +60361,6 @@
   },
   "dashboards.share.nowRoles": {
     "value": "{{roles}} see “{{title}}”"
-  },
-  "dashboards.share.access": {
-    "value": "Who has access"
-  },
-  "dashboards.share.you": {
-    "value": "{{name}} (you)"
-  },
-  "dashboards.share.owner": {
-    "value": "Workspace owner"
-  },
-  "dashboards.share.edits": {
-    "value": "Edits"
-  },
-  "dashboards.share.sees": {
-    "value": "Sees"
-  },
-  "dashboards.share.none": {
-    "value": "Doesn't see"
   },
   "dashboards.proposal.title": {
     "value": "{{name}} built this dashboard for you"
@@ -60862,36 +60766,6 @@
   },
   "dashboards.errors.allowChanged": {
     "value": "What this widget needs has changed. Check it again."
-  },
-  "dashboards.edit.label": {
-    "value": "Who edits"
-  },
-  "dashboards.edit.viewers": {
-    "value": "Whoever sees it"
-  },
-  "dashboards.edit.owner": {
-    "value": "Only you and admins"
-  },
-  "dashboards.edit.roles": {
-    "value": "Or people with these roles"
-  },
-  "dashboards.edit.twoRoles": {
-    "value": "{{first}} and {{second}}"
-  },
-  "dashboards.edit.manyRoles": {
-    "value": {
-      "one": "{{count}} role",
-      "other": "{{count}} roles"
-    }
-  },
-  "dashboards.edit.cantSee": {
-    "value": "Doesn't see this dashboard"
-  },
-  "dashboards.edit.someRoles": {
-    "value": "Some roles"
-  },
-  "dashboards.edit.rolesNote": {
-    "value": "People with these roles edit it when they also see it. You and admins always do."
   },
   "teamPlan.start.templates": {
     "value": "See team templates"
@@ -61471,9 +61345,6 @@
   },
   "publicLink.replace": {
     "value": "This replaces the current link."
-  },
-  "publicLink.workspace": {
-    "value": "Copy internal link"
   },
   "share.button": {
     "value": "Share"
@@ -62395,9 +62266,6 @@
   },
   "arrival.welcome.routines.approve": {
     "value": "Approve"
-  },
-  "arrival.welcome.routines.refuse": {
-    "value": "Refuse"
   },
   "arrival.welcome.ready.title": {
     "value": "All set to begin"
@@ -67715,24 +67583,6 @@
   "call.missed.callBack": {
     "value": "Call back"
   },
-  "call.missed.declined": {
-    "value": "Declined call"
-  },
-  "call.missed.why": {
-    "value": "{{said}}. {{reason}}"
-  },
-  "call.missed.asked": {
-    "value": "You asked: “{{words}}”"
-  },
-  "call.dontCall.ask": {
-    "value": "Don't call me for this"
-  },
-  "call.dontCall.done": {
-    "value": "No more calls about this"
-  },
-  "call.dontCall.undo": {
-    "value": "Undo"
-  },
   "call.problem.micBlocked": {
     "value": "Your microphone is blocked for this site. Allow it in the browser's site settings, then try again."
   },
@@ -68245,5 +68095,56 @@
   },
   "callRecap.handDown": {
     "value": "(lowered their hand)"
+  },
+  "rightHand.action.set_notifications_calls_on": {
+    "value": "Let agents call you <b>when it's urgent</b>"
+  },
+  "rightHand.action.set_notifications_calls_off": {
+    "value": "Let agents call you <b>only when you ask</b>"
+  },
+  "brakes.callPeople": {
+    "value": "Can call people when it's urgent"
+  },
+  "brakes.callPeopleHelp": {
+    "value": "Off: the agent calls someone only when asked to."
+  },
+  "agentActions.workspace.changed_set_notifications_calls_on": {
+    "value": "Agents can now call you <b>when it's urgent</b>"
+  },
+  "agentActions.workspace.changed_set_notifications_calls_off": {
+    "value": "Agents now call you <b>only when you ask</b>"
+  },
+  "call.missed.declined": {
+    "value": "Declined call"
+  },
+  "call.missed.why": {
+    "value": "{{said}}. {{reason}}"
+  },
+  "call.missed.asked": {
+    "value": "You asked: “{{words}}”"
+  },
+  "call.dontCall.ask": {
+    "value": "Don't call me for this"
+  },
+  "call.dontCall.done": {
+    "value": "No more calls about this"
+  },
+  "call.dontCall.undo": {
+    "value": "Undo"
+  },
+  "chat.body.call_answered": {
+    "value": "Answered call"
+  },
+  "aiHub.order.allMakers": {
+    "value": "All providers"
+  },
+  "aiHub.order.allMakersHint": {
+    "value": "At a limit, agents go on with the next account that has room, whatever its provider, and go back to the first when it resets. They never go from one Gemini account to another, because Google doesn't allow it."
+  },
+  "agentPage.work.brain.limit.otherMaker": {
+    "value": "{{account}} ({{maker}})"
+  },
+  "accountSwitch.wentOn": {
+    "value": "Went on with <to></to>"
   }
 }

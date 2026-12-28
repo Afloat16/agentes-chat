@@ -164,7 +164,7 @@ export function CalendarScreen() {
       {loading ? (
         <SkeletonList rows={4} />
       ) : range.isError && !range.data ? (
-        <LoadFailed onRetry={() => void range.refetch()} />
+        <LoadFailed error={range.error} onRetry={() => void range.refetch()} />
       ) : (
         <>
           {shown.days.map(({ day, rows }) => (

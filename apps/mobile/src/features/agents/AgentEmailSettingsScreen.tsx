@@ -72,7 +72,7 @@ export function AgentEmailSettingsScreen({ id }: { id: string }) {
     >
       {!shown ? (
         settings.isError ? (
-          <LoadFailed onRetry={() => void settings.refetch()} />
+          <LoadFailed error={settings.error} onRetry={() => void settings.refetch()} />
         ) : (
           <SkeletonList rows={4} />
         )

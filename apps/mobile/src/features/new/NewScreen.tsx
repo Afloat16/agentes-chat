@@ -4,29 +4,9 @@ import { useTrueSheetNavigation } from "@lodev09/react-native-true-sheet/navigat
 import { useIsFocused } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  BackHandler,
-  Keyboard,
-  ScrollView,
-  type ScrollViewInstance,
-  StyleSheet,
-  type TextInputInstance,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BackHandler, Keyboard, type TextInputInstance } from "react-native";
 import { useOrg } from "@/providers/org";
-import {
-  GroupedHeader,
-  GroupedList,
-  GroupedRow,
-  type IconName,
-  SearchField,
-  SHEET_X,
-  SheetBar,
-  SheetSurface,
-  useRouteSheetScrollable,
-} from "@/ui";
-import { SheetLists } from "@/ui/Grouped";
+import { GroupedHeader, GroupedList, GroupedRow, type IconName, SearchField, SheetScreen, SheetTitle } from "@/ui";
 import { router } from "@/ui/navigation";
 import { busyAgents } from "../agents/logic";
 import { useCreateLive } from "../live-files/shared/useCreateLive";
@@ -42,20 +22,16 @@ import { useOpenDm } from "./useOpenDm";
 const DETENTS_TYPING = [1];
 
 /**
- * "New", the "+" of the tabs, as the system's new message: a sheet over the list (the native form sheet: it tracks
- * the finger, a drag or a flick puts it away, the screen behind steps back), on the grouped gray, the task sheets'
- * bar (`SheetBar`, × in its corner) and the "Para:" field on top (nothing focused until the person taps). Under it,
- * everything as rows: what to start, each with its icon on a soft tile of its color (found at a glance); the agents,
- * the one you talked to last first, a tap opening your conversation in this sheet's place (its keyboard down, as
- * every screen opens: the person taps the field); then the people, and "Invite people" at their end. Typing raises
- * the sheet to the full detent with the keyboard and filters the same agents and people (what to start steps aside,
- * at once, as the system's own search lists do); × puts the sheet away. On Android the lists lie flat on the sheet
- * from edge to edge, as every sheet's (`SheetLists`), each thing to start led by the list's plain icon.
+ * "New", the "+" of the tabs, as the system's new message: a sheet over the list, the "Para:" field in its head
+ * (nothing focused until the person taps). Under it, everything as rows: what to start; the agents, the one you talked
+ * to last first, a tap opening your conversation in this sheet's place (its keyboard down, as every screen opens: the
+ * person taps the field); then the people, and "Invite people" at their end. Typing raises the sheet to the full detent
+ * with the keyboard and filters the same agents and people (what to start steps aside, at once, as the system's own
+ * search lists do).
  */
 export function NewScreen() {
   const { t } = useTranslation();
   const focused = useIsFocused();
-  const insets = useSafeAreaInsets();
   const navigation = useTrueSheetNavigation();
   const { org } = useOrg();
   const dir = useDirectory();
@@ -93,65 +69,40 @@ export function NewScreen() {
     return () => sub.remove();
   });
 
-  // The list is the sheet's scroll view (dragging at its top moves the sheet, the keyboard insets it).
-  const scroll = useRef<ScrollViewInstance>(null);
-  useRouteSheetScrollable(scroll);
-
   return (
-    <SheetSurface>
-      <ScrollView
-        ref={scroll}
-        style={styles.fill}
-        // The bar rides at the top of the scroll view, pinned, on the sheet's color as the list passes under it.
-        stickyHeaderIndices={[0]}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        showsVerticalScrollIndicator={false}
-        automaticallyAdjustKeyboardInsets
-        contentContainerStyle={{ paddingBottom: 24 + insets.bottom }}
-      >
-        <SheetBar title={t("mobile.new.title")} onClose={cancel} />
-        <View>
-          <View style={styles.search}>
-            <SearchField
-              ref={field}
-              value={q}
-              onChangeText={setQ}
-              onFocus={() => setTyping(true)}
-              onBlur={() => setTyping(false)}
-              recipientLabel={t("mobile.new.to")}
-              placeholder={t("mobile.new.search")}
-              accessibilityLabel={t("mobile.new.chatSearch")}
-              autoCapitalize="words"
-              raised
-              showCancel={false}
-            />
-          </View>
-          <View style={styles.lists}>
-            <SheetLists inset={SHEET_X}>
-              {!typed ? <CreateList items={items.filter((i) => i !== "invite")} /> : null}
-              <ChatTargets
-                q={typed}
-                recent={list.rows}
-                busy={busy}
-                invite={invite}
-                onAgent={(agentId) => void openDm({ agentId }, { replace: true })}
-                onPerson={(userId) => void openDm({ userId }, { replace: true })}
-                onClear={() => setQ("")}
-              />
-            </SheetLists>
-          </View>
-        </View>
-      </ScrollView>
-    </SheetSurface>
+    <SheetScreen>
+      <SheetTitle
+        title={t("mobile.new.title")}
+        onClose={cancel}
+        under={
+          <SearchField
+            ref={field}
+            value={q}
+            onChangeText={setQ}
+            onFocus={() => setTyping(true)}
+            onBlur={() => setTyping(false)}
+            recipientLabel={t("mobile.new.to")}
+            placeholder={t("mobile.new.search")}
+            accessibilityLabel={t("mobile.new.chatSearch")}
+            autoCapitalize="words"
+            showCancel={false}
+          />
+        }
+      />
+      {!typed ? <CreateList items={items.filter((i) => i !== "invite")} /> : null}
+      <ChatTargets
+        q={typed}
+        recent={list.rows}
+        busy={busy}
+        invite={invite}
+        onAgent={(agentId) => void openDm({ agentId }, { replace: true })}
+        onPerson={(userId) => void openDm({ userId }, { replace: true })}
+        onClear={() => setQ("")}
+      />
+    </SheetScreen>
   );
 }
 
-/**
- * Each thing to start on the system Settings' tile (`IconTile`): its color comes with its icon (`TILE_TINTS`), so it is
- * found without reading and reads the same on every screen. On Android the same icon is the plain one of a list on a
- * sheet, with no tile.
- */
 const CREATE_ICON: Record<Exclude<CreateItem, "invite">, IconName> = {
   agent: "agent",
   channel: "hash",
@@ -164,8 +115,7 @@ const CREATE_ICON: Record<Exclude<CreateItem, "invite">, IconName> = {
 };
 
 /**
- * What to start, as rows: the system Settings' tile for it, a short name and a hint under it (every row has one, so
- * the rows line up). A personal workspace's channel is a group conversation, and its wiki is for its person's agents (ADR 0159). A
+ * What to start, as rows. A personal workspace's channel is a group conversation, and its wiki is for its person's agents (ADR 0159). A
  * spreadsheet, a presentation or a canvas is made in the Drive at once and opens on its own screen (ADR 0196 §9).
  */
 function CreateList({ items }: { items: CreateItem[] }) {
@@ -223,10 +173,3 @@ function CreateList({ items }: { items: CreateItem[] }) {
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  search: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4 },
-  // The sheet's sides, which its lists reach past on Android (`SheetLists`).
-  lists: { paddingHorizontal: SHEET_X, paddingBottom: 24 },
-});

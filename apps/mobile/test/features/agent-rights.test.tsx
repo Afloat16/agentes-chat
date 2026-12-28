@@ -19,6 +19,7 @@ import {
 } from "../render";
 
 const { AgentProfileScreen } = await import("../../src/features/agents/AgentProfileScreen");
+const { AgentViewScreen } = await import("../../src/features/agents/views/AgentViewScreen");
 const { AgentEditScreen } = await import("../../src/features/agents/AgentEditScreen");
 const { AgentAiScreen } = await import("../../src/features/ai/AgentAiScreen");
 const { AgentToolServersScreen } = await import("../../src/features/agents/AgentToolServersScreen");
@@ -99,7 +100,7 @@ describe("who edits an agent", () => {
 
 describe("when an agent asks before acting", () => {
   test("on its page, only who manages it changes it, for that agent alone", async () => {
-    const page = <AgentProfileScreen id={ADA_ID} view="access" />;
+    const page = <AgentViewScreen id={ADA_ID} view="access" />;
     const { state } = await show(page, { state: as("manage_agents") });
     await press("Approvals");
     expect(words()).toContain("Never asks, merge, deploy and payments included.");
@@ -125,7 +126,7 @@ describe("when an agent asks before acting", () => {
   });
 
   test("what it does without asking is listed; its owner and who decides approvals take one back", async () => {
-    const access = <AgentProfileScreen id={ADA_ID} view="access" />;
+    const access = <AgentViewScreen id={ADA_ID} view="access" />;
     const ruled = (state: FakeState) =>
       Object.assign(state, { approvalRules: { [ADA_ID]: [published], ...state.approvalRules } });
     const { state } = await show(access, { state: ruled(as("approve_actions")) });

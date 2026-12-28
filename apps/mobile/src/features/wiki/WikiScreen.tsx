@@ -19,7 +19,7 @@ import { useFocusEffect, useIsFocused, useNavigation } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Alert, BackHandler, Platform, StyleSheet, TextInput, View } from "react-native";
+import { ActivityIndicator, BackHandler, Platform, StyleSheet, TextInput, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { readValueSync, STORED, writeValueSync } from "@/lib/storage";
@@ -27,14 +27,15 @@ import { useOrg } from "@/providers/org";
 import { Sky } from "@/sky/Sky";
 import {
   Button,
+  confirmAction,
   DiffView,
   EmptyState,
   Filters,
   GroupedField,
   GroupedHeader,
   GroupedList,
+  GroupedRow,
   type HeaderAction,
-  Icon,
   IconButton,
   type IconName,
   LIST_AVATAR,
@@ -63,9 +64,9 @@ import { Constellation } from "../constellation/Constellation";
 import { aroundStar, linksOutOf, pagesMap } from "../constellation/logic";
 import { chatHref } from "../links/logic";
 import { useFailed } from "../routines/hooks";
-import { chooseAction, NEXT_FIELD, SettingsPage } from "../settings/parts";
+import { chooseAction, Gap, NEXT_FIELD, SettingsPage, useUnsavedGuard } from "../settings/parts";
 import { Face } from "../shared/Face";
-import { FirstUse, LoadFailed, NoResults, useEmptyLook } from "../shared/FirstUse";
+import { FirstUse, LoadFailed, NoMatch, useEmptyLook } from "../shared/FirstUse";
 import { useColors, useDirectory, useOrgId, usePullRefresh } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
@@ -172,30 +173,21 @@ export function WikiScreen({ folder = "" }: { folder?: string }) {
   const fade = reduced ? {} : { entering: FadeIn.duration(160), exiting: FadeOut.duration(120) };
   // Who changed it last and when; a pinned page says what it is about instead.
   const byLine = (p: WikiPageSummary) => `${dir.nameOf(p.updatedBy)} · ${when(p.updatedAt)}`;
-  // A page chosen or let go, by its id: one function for every row (the rows are memoized).
-  const toggle = useCallback(
-    (id: string) =>
-      setChosen((was) => {
-        const next = new Set(was);
-        if (next.has(id)) next.delete(id);
-        else next.add(id);
-        return next;
-      }),
-    [],
-  );
+  const toggle = (id: string) =>
+    setChosen((was) => {
+      const next = new Set(was);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
   const pageRow = (p: WikiPageSummary, i: number, sub: string, icon?: "pin") => (
     <WikiPageRow
       key={p.id}
-      id={p.id}
       slug={p.slug}
       title={p.title}
       sub={sub}
       locked={Boolean(p.locked)}
       pinned={icon === "pin"}
       divider={i > 0}
-      selecting={selecting}
-      selected={chosen.has(p.id)}
-      onToggle={toggle}
     />
   );
   const inThisFolder = folder ? pages.filter((p) => inFolder(p, folder)).length : 0;
@@ -297,7 +289,8 @@ export function WikiScreen({ folder = "" }: { folder?: string }) {
       ) : null}
       <View style={styles.grow}>
         <Button
-          variant="primary"
+          variant="secondary"
+          danger
           wide
           label={chosen.size ? t("wiki.bulk.deleteGo", { count: chosen.size }) : t("wiki.bulk.delete")}
           loading={bulkDelete.pending}
@@ -370,7 +363,7 @@ export function WikiScreen({ folder = "" }: { folder?: string }) {
       ) : null}
       {/* Loading: the rows' own shape; failed: what happened and the way to ask again. */}
       {tree.isLoading ? <SkeletonList rows={5} /> : null}
-      {failed ? <LoadFailed onRetry={() => void tree.refetch()} size="page" /> : null}
+      {failed ? <LoadFailed error={tree.error} onRetry={() => void tree.refetch()} size="page" /> : null}
       {empty ? (
         <FirstUse
           place="wiki"
@@ -386,16 +379,38 @@ export function WikiScreen({ folder = "" }: { folder?: string }) {
             title={chosen.size ? t("wiki.bulk.selected", { count: chosen.size }) : t("wiki.bulk.select")}
             count={choosable.length}
           />
-          <Locked when={bulkDelete.pending}>{choosable.map((p, i) => pageRow(p, i, p.folder || byLine(p)))}</Locked>
+          <Locked when={bulkDelete.pending}>
+            {choosable.length > 1 && choosable.some((p) => !chosen.has(p.id)) ? (
+              <>
+                <GroupedList>
+                  <GroupedRow
+                    icon="checkc"
+                    label={t("vault.bulk.selectAll", { count: choosable.length })}
+                    onPress={() => setChosen(new Set(choosable.map((p) => p.id)))}
+                  />
+                </GroupedList>
+                <Gap />
+              </>
+            ) : null}
+            <GroupedList>
+              {choosable.map((p) => (
+                <GroupedRow
+                  key={p.id}
+                  icon={p.locked ? "lock" : "file"}
+                  label={p.title}
+                  sub={p.folder || byLine(p)}
+                  many
+                  checked={chosen.has(p.id)}
+                  onPress={() => toggle(p.id)}
+                />
+              ))}
+            </GroupedList>
+          </Locked>
         </>
       ) : search ? (
         found.length === 0 ? (
           pages.length > 0 ? (
-            <NoResults
-              title={t("common.noMatch", { q: q.trim() })}
-              label={t("filters.clearSearch")}
-              onPress={() => setQ("")}
-            />
+            <NoMatch q={q} onClear={() => setQ("")} />
           ) : null
         ) : (
           <Animated.View key="found" {...fade}>
@@ -424,8 +439,9 @@ export function WikiScreen({ folder = "" }: { folder?: string }) {
                 <ListRow
                   key={f.path}
                   divider={i > 0}
-                  leading={<Tile icon="archive" size={ROW_TILE} />}
+                  leading={<Tile icon="drive" size={ROW_TILE} />}
                   title={f.name}
+                  titleLines={2}
                   sub={t("wiki.pageCount", { count: f.count })}
                   subLines={1}
                   onPress={() => router.push({ pathname: "/wiki", params: { folder: f.path } })}
@@ -441,7 +457,7 @@ export function WikiScreen({ folder = "" }: { folder?: string }) {
           ) : null}
         </Animated.View>
       ) : tree.isSuccess && pages.length > 0 ? (
-        <EmptyState size="panel" icon="archive" title={t("mobile.wiki.folderGone")} />
+        <EmptyState size="panel" icon="drive" title={t("mobile.wiki.folderGone")} />
       ) : null}
     </PushedLargeTitle>
   );
@@ -466,47 +482,33 @@ const FOLDER_LINE = 22;
 const inFolder = (p: WikiPageSummary, folder: string) => p.folder === folder || p.folder.startsWith(`${folder}/`);
 
 /**
- * A page in the wiki's lists: its tile, its title and its line; choosing pages, the check on the right and a tap
- * chooses it, else a tap opens it. Drawn again only when what it shows changes.
+ * A page in the wiki's lists: its tile, its title and its line; a tap opens it. Drawn again only when what it shows
+ * changes.
  */
 const WikiPageRow = memo(function WikiPageRow({
-  id,
   slug,
   title,
   sub,
   locked,
   pinned,
   divider,
-  selecting,
-  selected,
-  onToggle,
 }: {
-  id: string;
   slug: string;
   title: string;
   sub: string;
   locked: boolean;
   pinned: boolean;
   divider: boolean;
-  selecting: boolean;
-  selected: boolean;
-  onToggle: (id: string) => void;
 }) {
-  const c = useColors();
   return (
     <ListRow
       divider={divider}
       leading={<PageTile page={{ locked }} icon={pinned ? "pin" : undefined} />}
       title={title}
+      titleLines={2}
       sub={sub}
       subLines={1}
-      {...(selecting
-        ? {
-            trailing: <Icon name={selected ? "checkc" : "circle"} size={22} color={selected ? c.ink : c.faint} />,
-            accessibilityState: { selected },
-            onPress: () => onToggle(id),
-          }
-        : { onPress: () => openWikiPage(slug) })}
+      onPress={() => openWikiPage(slug)}
     />
   );
 });
@@ -610,23 +612,21 @@ export function WikiPageScreen({ slug }: { slug: string }) {
 
   const remove = () => {
     if (!p) return;
-    Alert.alert(t("wiki.deleteTitle", { title: p.title }), t("wiki.deleteText"), [
-      { text: t("common.cancel"), style: "cancel" },
-      {
-        text: t("wiki.delete"),
-        style: "destructive",
-        onPress: () =>
-          void api.wiki
-            .remove(orgId, p.slug)
-            .then(() => {
-              successHaptic();
-              void qc.invalidateQueries({ queryKey: keys.wiki(orgId) });
-              toast({ title: t("wiki.deleted", { title: p.title }) });
-              goBack();
-            })
-            .catch(failed),
-      },
-    ]);
+    confirmAction({
+      title: t("wiki.deleteTitle", { title: p.title }),
+      text: t("wiki.deleteText"),
+      action: t("wiki.delete"),
+      onConfirm: () =>
+        void api.wiki
+          .remove(orgId, p.slug)
+          .then(() => {
+            successHaptic();
+            void qc.invalidateQueries({ queryKey: keys.wiki(orgId) });
+            toast({ title: t("wiki.deleted", { title: p.title }) });
+            goBack();
+          })
+          .catch(failed),
+    });
   };
 
   // The page's "…": iOS's own menu from the bar button; Android lists the same choices in the app's sheet.
@@ -646,7 +646,7 @@ export function WikiPageScreen({ slug }: { slug: string }) {
     if (editable)
       items.push({
         key: "move",
-        icon: "archive",
+        icon: "drive",
         sf: "folder",
         label: t("wiki.renameOrMove"),
         run: () => router.push({ pathname: "/wiki-move", params: { slug: p.slug } }),
@@ -701,13 +701,7 @@ export function WikiPageScreen({ slug }: { slug: string }) {
             },
           ),
       });
-    items.push({
-      key: "history",
-      icon: "clock",
-      sf: "clock",
-      label: t("wiki.history"),
-      run: () => router.push({ pathname: "/wiki-history", params: { slug: p.slug } }),
-    });
+
     if (editable)
       items.push({ key: "delete", icon: "trash", sf: "trash", label: t("wiki.delete"), danger: true, run: remove });
     const imported = writes ? wikiImportOf(pages, p) : null;
@@ -835,7 +829,7 @@ export function WikiPageScreen({ slug }: { slug: string }) {
                 : {})}
             />
           ) : (
-            <LoadFailed onRetry={() => void page.refetch()} />
+            <LoadFailed error={page.error} onRetry={() => void page.refetch()} />
           )
         ) : null}
         {p ? (
@@ -908,6 +902,7 @@ export function WikiPageScreen({ slug }: { slug: string }) {
                     divider={i > 0}
                     leading={<PageTile page={x} />}
                     title={x.title}
+                    titleLines={2}
                     sub={x.folder || t("wiki.root")}
                     subLines={1}
                     chevron
@@ -932,6 +927,7 @@ export function WikiPageScreen({ slug }: { slug: string }) {
                     <Face who={{ type: "agent", id: readers[0]?.agentId ?? null }} size={ROW_TILE} live={false} />
                   }
                   title={readers.map((r) => dir.nameOf({ type: "agent", id: r.agentId })).join(", ")}
+                  titleLines={2}
                   sub={t("mobile.wiki.readsWeek", { count: p.reads?.total ?? 0 })}
                   subLines={1}
                 />
@@ -993,6 +989,7 @@ function BacklinkRow({ link: b, divider }: { link: WikiBacklink; divider: boolea
           divider={divider}
           leading={<Tile icon="file" size={ROW_TILE} />}
           title={b.title}
+          titleLines={2}
           {...(b.excerpt ? { sub: b.excerpt, subLines: 2 } : {})}
           chevron
           onPress={() => openWikiPage(b.slug)}
@@ -1016,6 +1013,7 @@ function BacklinkRow({ link: b, divider }: { link: WikiBacklink; divider: boolea
           divider={divider}
           leading={<Tile icon="checkc" size={ROW_TILE} />}
           title={b.title}
+          titleLines={2}
           sub={`#${b.number}`}
           subLines={1}
           chevron
@@ -1075,7 +1073,9 @@ export function WikiHistoryScreen({ slug }: { slug: string }) {
       ) : null}
       {/* Loading: the rows' own shape; failed: what happened and the way to ask again. */}
       {history.isLoading ? <SkeletonList rows={4} /> : null}
-      {history.isError && !history.data ? <LoadFailed onRetry={() => void history.refetch()} /> : null}
+      {history.isError && !history.data ? (
+        <LoadFailed error={history.error} onRetry={() => void history.refetch()} />
+      ) : null}
       {(history.data ?? []).map((v, i) => {
         const person = v.author.onBehalfOf ? dir.memberById.get(v.author.onBehalfOf)?.name : undefined;
         const who = person ? t("wiki.byFor", { name: dir.nameOf(v.author), person }) : dir.nameOf(v.author);
@@ -1148,6 +1148,7 @@ export function WikiMoveScreen({ slug }: { slug: string }) {
         current = await action.mutateAsync({ type: "rename", slug: current.slug, title: nextTitle });
       successHaptic();
       toast({ title: nextTitle !== p.title ? t("wiki.renamed") : t("wiki.saved") });
+      leave();
       router.dismissTo(`/wiki/${encodeURIComponent(current.slug)}`);
     } catch (e) {
       failed(e);
@@ -1158,17 +1159,28 @@ export function WikiMoveScreen({ slug }: { slug: string }) {
   const words = useFieldText("body");
   const input = [styles.input, words, { color: c.ink }];
   const dirty = Boolean(p) && (nextTitle !== p?.title || nextFolder !== p?.folder);
+  const leave = useUnsavedGuard(dirty && !saving);
+  if (!p)
+    return (
+      <SettingsPage title={t("wiki.renameOrMove")}>
+        {page.isError ? (
+          <LoadFailed error={page.error} onRetry={() => void page.refetch()} />
+        ) : (
+          <SkeletonList rows={2} />
+        )}
+      </SettingsPage>
+    );
   return (
     // A settings form: the fields in a group on the grouped gray, Salvar in the bar.
     <SettingsPage
       title={t("wiki.renameOrMove")}
-      action={{ label: t("common.save"), onPress: () => void save(), disabled: saving || !p || !dirty }}
+      action={{ label: t("common.save"), onPress: () => void save(), disabled: saving || !dirty }}
       busy={saving}
     >
       <GroupedList>
         <GroupedField label={t("wiki.form.title")}>
           <TextInput
-            value={title ?? p?.title ?? ""}
+            value={title ?? p.title}
             onChangeText={setTitle}
             accessibilityLabel={t("wiki.form.title")}
             placeholder={t("wiki.form.titlePlaceholder")}
@@ -1179,7 +1191,7 @@ export function WikiMoveScreen({ slug }: { slug: string }) {
         </GroupedField>
         <GroupedField label={t("wiki.form.folder")}>
           <TextInput
-            value={folder ?? p?.folder ?? ""}
+            value={folder ?? p.folder}
             onChangeText={setFolder}
             accessibilityLabel={t("wiki.form.folder")}
             placeholder={t("wiki.form.folderPlaceholder")}

@@ -15,7 +15,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  Alert,
   Keyboard,
   Pressable,
   ScrollView,
@@ -30,6 +29,7 @@ import Animated, { FadeInDown, FadeOut, useAnimatedStyle } from "react-native-re
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   Button,
+  confirmAction,
   DiffView,
   GroupedField,
   GroupedFooter,
@@ -40,14 +40,17 @@ import {
   RowPressable,
   SCREEN_X,
   Segmented,
+  SheetFoot,
   SheetScreen,
+  SheetTitle,
+  SkeletonList,
+  systemText,
   Text,
   useFieldText,
   useReducedMotion,
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
-import { SheetHeader } from "../new/parts";
 import { useFailed } from "../routines/hooks";
 import { NEXT_FIELD } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
@@ -76,7 +79,7 @@ export function WikiWriteScreen(props: { slug: string } | { title: string; folde
   const page = useWikiPage(orgId, slug);
   // The page to edit not here yet (it usually is: it was just open): its bar from the first frame, and if it failed
   // to load, what happened and the way to ask again, never a blank screen.
-  if (slug && !page.data) return <WriterWaiting failed={page.isError} retry={() => void page.refetch()} />;
+  if (slug && !page.data) return <WriterWaiting error={page.error} retry={() => void page.refetch()} />;
   return (
     <Writer
       page={page.data ?? null}
@@ -87,14 +90,16 @@ export function WikiWriteScreen(props: { slug: string } | { title: string; folde
   );
 }
 
-function WriterWaiting({ failed, retry }: { failed: boolean; retry: () => void }) {
+function WriterWaiting({ error, retry }: { error: unknown; retry: () => void }) {
   const { t } = useTranslation();
   const c = useColors();
   return (
     <View style={[styles.fill, { backgroundColor: c.bg }]}>
       {/* The writing's opaque bar from the first frame (a clear one here stayed clear over the text once it came). */}
       <PushedHeader title={t("wiki.edit")} />
-      <ScrollView>{failed ? <LoadFailed onRetry={retry} /> : null}</ScrollView>
+      <ScrollView contentInsetAdjustmentBehavior="automatic">
+        {error ? <LoadFailed error={error} onRetry={retry} /> : <SkeletonList rows={4} />}
+      </ScrollView>
     </View>
   );
 }
@@ -145,17 +150,15 @@ function Writer({
   // Leaving with changes asks first (back, the edge swipe, close).
   useHoldScreen(dirty, ({ repeat }) => {
     if (leaving.current) return repeat();
-    Alert.alert(t("mobile.wiki.discardTitle"), t("mobile.wiki.discardText"), [
-      { text: t("mobile.wiki.keepWriting"), style: "cancel" },
-      {
-        text: t("mobile.wiki.discard"),
-        style: "destructive",
-        onPress: () => {
-          leaving.current = true;
-          repeat();
-        },
+    confirmAction({
+      title: t("mobile.wiki.discardTitle"),
+      text: t("mobile.wiki.discardText"),
+      action: t("mobile.wiki.discard"),
+      onConfirm: () => {
+        leaving.current = true;
+        repeat();
       },
-    ]);
+    });
   });
 
   const apply = (r: { text: string; start: number; end: number }) => {
@@ -422,7 +425,7 @@ export function WikiNewSheet({
   const input = [styles.input, words, { color: c.ink }];
   return (
     <SheetScreen fit>
-      <SheetHeader title={t("wiki.newPage")} />
+      <SheetTitle title={t("wiki.newPage")} />
       <View>
         <GroupedList>
           <GroupedField label={t("wiki.form.title")}>
@@ -462,13 +465,15 @@ export function WikiNewSheet({
           </View>
         </View>
       )}
-      <Button
-        variant="primary"
-        wide
-        disabled={!sees.ready}
-        label={existing ? t("mobile.wiki.openExisting") : t("mobile.wiki.createAndWrite")}
-        onPress={go}
-      />
+      <SheetFoot>
+        <Button
+          variant="primary"
+          wide
+          disabled={!sees.ready}
+          label={existing ? t("mobile.wiki.openExisting") : t("mobile.wiki.createAndWrite")}
+          onPress={go}
+        />
+      </SheetFoot>
     </SheetScreen>
   );
 }
@@ -479,7 +484,7 @@ const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   head: { paddingHorizontal: SCREEN_X, paddingTop: 10, gap: 2 },
   folder: { flexDirection: "row", alignItems: "center", gap: 6 },
-  source: { flex: 1, paddingHorizontal: SCREEN_X, paddingTop: 10, fontFamily: MONO, fontSize: 15, lineHeight: 23 },
+  source: { ...systemText("subhead"), flex: 1, paddingHorizontal: SCREEN_X, paddingTop: 10, fontFamily: MONO },
   suggest: {
     marginHorizontal: 12,
     marginBottom: 8,

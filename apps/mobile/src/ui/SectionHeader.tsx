@@ -2,7 +2,6 @@ import { Platform, StyleSheet, View } from "react-native";
 import { ACT_LINE } from "./ActLine";
 import { Count } from "./Count";
 import { Icon } from "./Icon";
-import { ROOMY_ROW } from "./list-row";
 import { Pressable } from "./Pressable";
 import { useRowSize } from "./RoomyPage";
 import { rippleOf } from "./ripple";
@@ -33,13 +32,11 @@ export interface SectionHeaderProps {
  * The header over a full-width list, as Conversas' sections: 15 semibold ink, the count after it (medium, faint), and a
  * way on at its right (medium, faint, with its chevron), under the title from its start once the title takes more
  * than its line (`ACT_LINE`). On Android Material's title small (14/20 medium), the count its size, and the way on a
- * text button in the brand's ink with no chevron. On a page of the conversations' measures (`RoomyPage`) it is as quiet
- * as their sections' titles, so the rows under it are what is read.
+ * text button in the brand's ink with no chevron. At its page's own sides (`RoomyPage`).
  */
 export function SectionHeader({ title, count, action }: SectionHeaderProps) {
   const { colors } = useTheme();
   const size = useRowSize();
-  const quiet = size === ROOMY_ROW;
   const stacked = useFontScale() > CHROME_MAX_SCALE && Boolean(action);
   // Several sections can have the same "See more" action. Name the section and announce its state too.
   const disclosure =
@@ -58,9 +55,9 @@ export function SectionHeader({ title, count, action }: SectionHeaderProps) {
     >
       <Text
         variant="small"
-        tone={quiet ? "muted" : "ink"}
+        tone="ink"
         accessibilityRole="header"
-        style={[ACT_LINE.text, styles.title, ANDROID || quiet ? m3.title : null, stacked && styles.full]}
+        style={[ACT_LINE.text, styles.title, ANDROID ? m3.title : null, stacked && styles.full]}
       >
         {title}
         {/* In the title's words, so a wrapped title keeps it on its last line; an en space, the row's 8. */}

@@ -420,7 +420,7 @@ describe("what a press opens in the last message", () => {
           feedbackOffer: { id: "f1", forUserId: "u-walter", summary: "a bug", text: "The list jumps.", state: "open" },
         },
       },
-      /report/,
+      /^Report ready/,
       "The list jumps.",
     ],
     ["a mission's text", { meta: { missionReview: { id: "rv", missionId: "ms" } } }, MORE, "a long summary"],

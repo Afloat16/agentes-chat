@@ -47,7 +47,7 @@ function TaskManager() {
         // Loading: the rows' own shape, never a spinner.
         <SkeletonList rows={4} />
       ) : tasks.isError && !view ? (
-        <LoadFailed onRetry={() => void tasks.refetch()} />
+        <LoadFailed error={tasks.error} onRetry={() => void tasks.refetch()} />
       ) : (
         // Loaded, the list fades in over the skeleton; the rows it starts with don't each fade again.
         <Animated.View {...fade}>

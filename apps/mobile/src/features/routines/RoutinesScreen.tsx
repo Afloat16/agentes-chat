@@ -101,7 +101,7 @@ export function RoutinesScreen() {
         // Loading: the rows' own shape, never a spinner.
         <SkeletonList rows={4} />
       ) : routines.isError && !routines.data ? (
-        <LoadFailed onRetry={() => void refetch()} size="page" />
+        <LoadFailed error={routines.error} onRetry={() => void refetch()} size="page" />
       ) : list.length === 0 ? (
         <FirstUse place="routines" acts={mayNew} label={t("routines.new")} onPress={openNew} />
       ) : (

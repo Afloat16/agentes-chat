@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 import { useOrg } from "@/providers/org";
 import { EmptyState, GroupedList, GroupedRow, ProviderLogo, SearchField, SkeletonList } from "@/ui";
 import { openRightHandSettings } from "../right-hand/SettingsScreen";
-import { LoadFailed, NoResults } from "../shared/FirstUse";
+import { LoadFailed, NoMatch } from "../shared/FirstUse";
 import { useDirectory, useMeId } from "../shared/hooks";
 import { openAgentAi } from "./AgentAiScreen";
 import { openAgentsAi } from "./AgentSetupScreen";
@@ -63,7 +63,7 @@ export function AgentsAiTab({ picks }: { picks: AgentPicks }) {
   const aiOf = useAgentAi(orgId);
   const [q, setQ] = useState("");
   if (agents.isPending || status.isPending || ai.isPending) return <SkeletonList rows={4} />;
-  if (!agents.data) return <LoadFailed onRetry={() => void agents.refetch()} />;
+  if (!agents.data) return <LoadFailed error={agents.error} onRetry={() => void agents.refetch()} />;
   const all = agents.data.filter((a) => a.listed !== false);
   if (all.length === 0) return <EmptyState size="panel" icon="members" title={t("aiFlow.noAgents")} />;
   const query = q.trim().toLowerCase();
@@ -105,14 +105,10 @@ export function AgentsAiTab({ picks }: { picks: AgentPicks }) {
   return (
     <>
       {all.length >= WHO_SEARCH_FROM ? (
-        <SearchField raised value={q} onChangeText={setQ} placeholder={t("agentPage.work.brain.copy.search")} />
+        <SearchField value={q} onChangeText={setQ} placeholder={t("agentPage.work.brain.copy.search")} />
       ) : null}
       {shown.length === 0 ? (
-        <NoResults
-          title={t("common.noMatch", { q: q.trim() })}
-          label={t("filters.clearSearch")}
-          onPress={() => setQ("")}
-        />
+        <NoMatch q={q} onClear={() => setQ("")} />
       ) : (
         <GroupedList>
           {reach.length < 2 ? null : picks.picking ? (

@@ -1,6 +1,6 @@
 # 0035. Mobile app: Expo + React Native with shared logic
 
-- Status: Accepted. Amended 2026-10-30 by ADR 0088 (§5: deleting an account takes proof that it's you and reads a preflight first, the web deletes accounts too, and the account's own workspaces close for 7 days), and 2026-10-31 by ADR 0088 (§5: the proof is a code emailed to the person)
+- Status: Accepted. Amended 2026-10-30 by ADR 0088 (§5: deleting an account takes proof that it's you and reads a preflight first, the web deletes accounts too, and the account's own workspaces close for 7 days), and 2026-10-31 by ADR 0088 (§5: the proof is a code emailed to the person), and 2026-12-27 by ADR 0339 (the look: one for both systems, where the addenda from 2026-11-17 on drew each system's own; what they say of the system's switches, alerts, menus, scrolling, icons and way back stays)
 - Date: 2026-10-17
 - Extends: ADR 0007 (keys never reach clients), the in-app notifications (`packages/engine/src/notifications.ts`)
 

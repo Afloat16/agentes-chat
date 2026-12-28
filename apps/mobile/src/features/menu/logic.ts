@@ -5,9 +5,10 @@ import { type WorkRow, workRows } from "../me/logic";
 import type { ServerWorkspaces } from "../me/workspaces-logic";
 
 /**
- * The menu under Conversas (ADR 0035, addendum of 2026-12-22): its numbers, the math of the finger that uncovers it
- * (worklets, run on the UI thread) and what it lists, tested without a phone. The home lies over the menu and slides off
- * to the right with the finger, point for point; what is in the menu follows it, each row a little behind the one above.
+ * The menu under the app's places (ADR 0035, addendum of 2026-12-22): its numbers, the math of the finger that uncovers
+ * it (worklets, run on the UI thread) and what it lists, tested without a phone. The home lies over the menu and slides
+ * off to the right with the finger, point for point; what is in the menu follows it, each row a little behind the one
+ * above.
  */
 
 /**
@@ -103,7 +104,7 @@ export function lift(x: number): number {
 }
 
 /**
- * The workspace's name over Conversas: its size beside a large title's (28), and how much of it is left once the list
+ * A place's name in its bar (`BarTitle`): its size beside a large title's (28), and how much of it is left once the list
  * has scrolled `TITLE_FOLD` under the bar.
  */
 export const TITLE = { size: 0.9, folded: 0.76 } as const;
@@ -121,7 +122,7 @@ export const PLACES: Record<WorkRow, { label: string; icon: IconName; href: stri
   calendar: { label: "calendar.title", icon: "calendar", href: "/calendar" },
   dashboards: { label: "mobile.me.dashboards", icon: "chart", href: "/dashboards" },
   store: { label: "appStore.title", icon: "apps", href: "/connectors/store" },
-  members: { label: "members.title", icon: "members", href: "/me/members" },
+  members: { label: "settings.section.membersPersonal", icon: "members", href: "/me/members" },
   team: { label: "team.title", icon: "members", href: "/team" },
   skills: { label: "skills.title", icon: "sparkle", href: "/settings/skills" },
   code: { label: "shell.code", icon: "code", href: "/coding" },

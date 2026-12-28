@@ -38,7 +38,7 @@ export function useUsualConnection(lent: Lent | null | undefined) {
                   title: t("chat.noInternet.usedUsual"),
                   action: {
                     label: t("chat.noInternet.undo"),
-                    onPress: () => update.mutate({ id: lent.machineId, only: true }, { onError: fail }),
+                    onPress: () => void update.mutateAsync({ id: lent.machineId, only: true }).catch(fail),
                   },
                 }
               : {

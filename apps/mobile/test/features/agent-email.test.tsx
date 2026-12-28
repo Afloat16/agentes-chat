@@ -1160,15 +1160,15 @@ test("email an agent left without an answer: the notice counts it and opens wher
       id: "n1",
       kind: "mail_unanswered",
       count,
-      actors: [{ type: "agent", id: "ada" }],
+      actors: [{ type: "agent", id: ADA_ID }],
       source: { agentId: "ada", ...source },
       latest: { text: "What the server says of it to an older app" },
     });
   const Title = ({ count }: { count: number }) => useNoticeTitle(left(count, {})).title;
   await show(<Title count={1} />);
-  expect(words()).toContain("has 1 unanswered email conversation from outside");
+  expect(words()).toContain("Ada has 1 unanswered email conversation from outside");
   await show(<Title count={3} />);
-  expect(words()).toContain("has 3 unanswered email conversations from outside");
+  expect(words()).toContain("Ada has 3 unanswered email conversations from outside");
   expect(subtitleOf(left(3, {}), (w) => w.key)).toBe("");
   expect(notificationHref(left(3, {}))).toBe("/agent-email/ada");
   expect(notificationHref(left(1, { mailThreadId: "t1" }))).toBe("/agent-email-thread/ada?thread=t1");

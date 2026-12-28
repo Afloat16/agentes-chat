@@ -11,7 +11,7 @@ import {
 import { layoutToSize, sizeText, sizeToLayout, type WidgetSize } from "@agenteschat/ui/widgets/spec";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { GestureDetector, ScrollView, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   Easing,
@@ -24,7 +24,18 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
-import { Button, EmptyState, haptics, IconButton, Locked, Text, useReducedMotion, useTheme, useToast } from "@/ui";
+import {
+  Button,
+  confirmAction,
+  EmptyState,
+  haptics,
+  IconButton,
+  Locked,
+  Text,
+  useReducedMotion,
+  useTheme,
+  useToast,
+} from "@/ui";
 import { useFailed } from "../routines/hooks";
 import { useUnsavedGuard } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
@@ -153,32 +164,27 @@ function Arrange({ board }: { board: Dashboard }) {
   };
   // The same words as the web's confirmation (ADR 0135): its routine stops and its history goes.
   const confirmRemove = (item: Extract<BoardItem, { type: "widget" }>) =>
-    Alert.alert(
-      t("widgets.removeConfirm.title", {
+    confirmAction({
+      title: t("widgets.removeConfirm.title", {
         title: shownWidgetTitle(item.widget.title, item.widget.kind, (k) => t(k)),
       }),
-      item.widget.schedule === "manual"
-        ? t("widgets.removeConfirm.textManual")
-        : t("widgets.removeConfirm.textRoutine", {
-            name: dir.anyAgent(item.widget.agentId)?.name ?? t("channel.unknownAgent"),
-          }),
-      [
-        { text: t("mobile.common.cancel"), style: "cancel" },
-        {
-          text: t("widgets.removeConfirm.confirm"),
-          style: "destructive",
-          onPress: () =>
-            remove.mutate(item.id, {
-              onSuccess: () => {
-                successHaptic();
-                setItems((list) => list.filter((x) => x.id !== item.id));
-                toast({ title: t("mobile.dashboards.widget.removed") });
-              },
-              onError: failed,
+      text:
+        item.widget.schedule === "manual"
+          ? t("widgets.removeConfirm.textManual")
+          : t("widgets.removeConfirm.textRoutine", {
+              name: dir.anyAgent(item.widget.agentId)?.name ?? t("channel.unknownAgent"),
             }),
-        },
-      ],
-    );
+      action: t("widgets.removeConfirm.confirm"),
+      onConfirm: () =>
+        remove.mutate(item.id, {
+          onSuccess: () => {
+            successHaptic();
+            setItems((list) => list.filter((x) => x.id !== item.id));
+            toast({ title: t("mobile.dashboards.widget.removed") });
+          },
+          onError: failed,
+        }),
+    });
   const motion: RowMotion = { order, held, from, offset, step, settled, reduced };
   return (
     <View style={[styles.screen, { backgroundColor: c.grouped }]}>

@@ -54,7 +54,7 @@ export function ProfileLoginScreen({ profileId }: { profileId: string }) {
             />
           ) : profiles.isError ? (
             // A list that didn't load is not a profile that's gone: what happened, and the way to ask again.
-            <LoadFailed onRetry={() => void profiles.refetch()} />
+            <LoadFailed error={profiles.error} onRetry={() => void profiles.refetch()} />
           ) : profiles.data ? (
             // Removed meanwhile (on the computer's page, or the web): said, never a blank screen.
             <EmptyState size="inline" title={t("common.gone")} />

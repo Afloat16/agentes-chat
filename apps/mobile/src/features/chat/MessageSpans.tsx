@@ -18,7 +18,7 @@ import {
 import { ScrollView as GestureScrollView } from "react-native-gesture-handler";
 import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { serverUrl } from "@/lib/server";
-import { type ChipLine, InlineMark, Pressable, Text, type TextVariant, useTheme } from "@/ui";
+import { type ChipLine, InlineMark, Pressable, slopOf, Text, type TextVariant, useTheme } from "@/ui";
 import { router } from "@/ui/navigation";
 import { withAlpha } from "@/ui/palette";
 import { SPACE } from "@/ui/rhythm";
@@ -274,7 +274,11 @@ function siteCellOf(cell: Inline[]): { href: string; label: string; host: string
  * thread. `surface`: the color under the table (the standing column's and the fade's), the chat's background unless
  * said. `bare`: lying flat on a message's words with no box of its own (`TableCard`): the header on a faint band with
  * round ends, the first column in semibold, the cells 8 from their edges. `full`: the whole screen's (`/table`), the
- * header staying on top as the rows scroll up under it, `bottom` points of room under the last row.
+ * header staying on top as the rows scroll up under it, `bottom` points of room under the last row. A header that says
+ * nothing (a table with none) takes no row.
+ *
+ * `draw`: a cell's words as the caller writes them, in the cell's own look. `pressedWhole`: what it stands in is
+ * pressed and held through it (a document's block); a message's table takes its own touches.
  */
 export function Table({
   header,
@@ -284,11 +288,15 @@ export function Table({
   bare = false,
   full = false,
   bottom = 0,
+  draw,
+  pressedWhole = false,
 }: Pick<TableBlock, "header" | "rows" | "align"> & {
   surface?: string;
   bare?: boolean;
   full?: boolean;
   bottom?: number;
+  draw?: ((cell: Inline[]) => ReactNode) | undefined;
+  pressedWhole?: boolean;
 }) {
   const c = useColors();
   const { fontScale } = useRowEnv();
@@ -395,7 +403,7 @@ export function Table({
         style={[textStyle(col, head), names(col, head) && styles.bold]}
         maxFontSizeMultiplier={sized ? CHAT_TEXT_MAX_SCALE : undefined}
       >
-        <Spans inline={inline} line={cell ? { ...cell, cap: CHAT_TEXT_MAX_SCALE } : variant} />
+        {draw ? draw(inline) : <Spans inline={inline} line={cell ? { ...cell, cap: CHAT_TEXT_MAX_SCALE } : variant} />}
       </Text>
     );
   };
@@ -428,11 +436,11 @@ export function Table({
         {words(inline, col, head)}
       </View>
     );
-  const headRow = (
+  const headRow = header.some((h) => cellText(h).trim()) ? (
     <View style={[styles.tr, !bare && styles.head, { borderBottomColor: edge }]}>
       {header.map((h, col) => cell(h, col, true))}
     </View>
-  );
+  ) : null;
   const row = (r: Inline[][], j: number) => (
     <View key={j} style={[styles.tr, j > 0 && styles.trLine, { borderTopColor: bare ? edge : c.line }]}>
       {header.map((_, col) => cell(r[col] ?? [], col, false))}
@@ -452,6 +460,8 @@ export function Table({
     <TableScroller
       horizontal
       style={full ? styles.fill : styles.sideways}
+      // React Native's scroll view takes a tap to put the keyboard away before what it stands in hears of it.
+      {...(pressedWhole ? { keyboardShouldPersistTaps: "always" } : {})}
       directionalLockEnabled
       nestedScrollEnabled
       alwaysBounceHorizontal={false}
@@ -532,8 +542,9 @@ export function Table({
         <View
           style={bare ? undefined : [styles.table, { borderColor: edge }]}
           onLayout={onFrame}
-          onStartShouldSetResponder={() => true}
-          onResponderTerminationRequest={() => true}
+          {...(pressedWhole
+            ? {}
+            : { onStartShouldSetResponder: () => true, onResponderTerminationRequest: () => true })}
         >
           {scroller(
             <View style={{ width: total }}>
@@ -566,7 +577,13 @@ function SiteCell({
     else openLink(site.href);
   };
   return (
-    <Pressable onPress={open} accessibilityRole="link" accessibilityHint={site.href} style={styles.site}>
+    <Pressable
+      onPress={open}
+      accessibilityRole="link"
+      accessibilityHint={site.href}
+      hitSlop={slopOf(20)}
+      style={styles.site}
+    >
       <SiteIcon host={site.host} />
       <RNText numberOfLines={1} style={[style, styles.siteName, { color: c.ink2 }]}>
         {site.label}

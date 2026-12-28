@@ -11,10 +11,10 @@ const FIELDS = [
   "TextInput",
   "TextArea",
   "InputField",
+  "TextField",
   "GroupedTextField",
   "AuthField",
   "PasteField",
-  "Input",
   "TypeBar",
 ];
 /** What a field holds or is called, read off its `value`, label or placeholder, or the helper that spreads them. */
@@ -43,7 +43,6 @@ test("a field that takes a secret hides what is typed in it", () => {
     "features/browser/parts.tsx",
     "features/computer/AgentScreen.tsx",
     "features/connectors/ConnectForm.tsx",
-    "features/connectors/PluginFlow.tsx",
     "features/connectors/PluginFlow.tsx",
     "features/connectors/RequestHeaders.tsx",
     "features/vault/VaultConnectScreen.tsx",
@@ -104,6 +103,24 @@ test("what one system's screen reader skips, the other's skips too", () => {
   expect(
     where((code) => drawn.some((tag) => jsxTags(code, tag).some(({ props }) => /aria-hidden/.test(props)))),
   ).toEqual([]);
+});
+
+test("a view that holds others outside its box has a size, or an iPhone cuts them all to an older box", () => {
+  const sizeless = where((code) =>
+    [...code.matchAll(/\{[^{}]*\}/g)].some(
+      ([style]) => /position: "absolute"/.test(style) && /\bwidth: 0\b/.test(style) && /\bheight: 0\b/.test(style),
+    ),
+  );
+  // These hold nothing: they tell the app's own native code where to look.
+  expect(sizeless).toEqual(["src/ui/Composer.tsx", "src/ui/EdgeBlur.tsx"]);
+});
+
+test("what is scaled within a file's zoom is scaled flat, or an iPhone draws its words at one dot a point", () => {
+  const deep = where(
+    (code, path) =>
+      /\/features\/(?:live-files|files)\//.test(path) && /\btransform\s*[:=]\s*\[[^\]]*\{ scale(?::| \})/.test(code),
+  );
+  expect(deep).toEqual([]);
 });
 
 test("the iPhone's widgets are loaded by the iPhone's files alone: Android has nothing behind them", () => {

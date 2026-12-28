@@ -5,7 +5,9 @@
 - Extends: 0145 (a task's conversation is a chat thread of its own), 0196 (live files), 0157 (who sees a file), 0029
   (threads), 0071 (agent replies notify)
 - Amends: 0196 §6 ("Ask an agent" posts in the file's own conversation)
-- Amended by: 0208 (pictures, videos and PDFs have one too, with comments pinned on a place)
+- Amended by: 0208 (pictures, videos and PDFs have one too, with comments pinned on a place), 0339 (§3 a document's
+  selection over several blocks says the last one too, `toBlock`; §9 on the phone the line is a glass where one asks
+  the file's agent without leaving the file)
 - Code: engine `packages/engine/src/live/conversation.ts` (`ensureFileConversation`, `openFileConversation`,
   `admitFileAgents`, `fileConversationSummaries`, `fileConversationBrief`, `fileConversationOf`, `cleanSelection`,
   `liveRefFor`, `liveRefOf`, `liveRefLine`, `conversationFileId`), `task-access.ts` (`fileConversationReaderSql`,

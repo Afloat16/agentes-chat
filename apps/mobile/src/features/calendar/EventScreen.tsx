@@ -30,6 +30,7 @@ import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
   Button,
+  confirmAction,
   EmptyState,
   GROUPED_ROW,
   GroupedHeader,
@@ -81,7 +82,7 @@ export const listedParams = (key: string, from: string, to: string) =>
  * held with who is in the call, and Join; "Are you going?" for who is invited (the answer saved at once); who else
  * takes part, each person's answer in its color, and the switch that sends the coordinator to an outside meeting; the
  * description; the task or the conversation it belongs to. The bar's menu has Edit (the form of Novo evento, filled in)
- * and Delete, asked first. A change of a recurring event asks which occurrences it reaches, in the app's own menu.
+ * and Delete, asked first. A change of a recurring event asks which occurrences it reaches, in the app's own sheet.
  */
 export function EventScreen() {
   const { t, i18n } = useTranslation();
@@ -110,7 +111,7 @@ export function EventScreen() {
         {range.isLoading ? (
           <SkeletonList rows={3} />
         ) : range.isError ? (
-          <LoadFailed onRetry={() => void range.refetch()} />
+          <LoadFailed error={range.error} onRetry={() => void range.refetch()} />
         ) : (
           <EmptyState size="panel" title={t("common.gone")} />
         )}
@@ -136,24 +137,19 @@ export function EventScreen() {
         onPress: () => run(scope),
       })),
       t("common.cancel"),
+      { question: true },
     );
   };
   const remove = () => {
     const run = (scope?: SeriesScope) => {
-      action.mutate(
-        { type: "remove", id: event.id, ...(scope ? { series: seriesOf(event, scope) } : {}) },
-        { onError: failed },
-      );
+      void action
+        .mutateAsync({ type: "remove", id: event.id, ...(scope ? { series: seriesOf(event, scope) } : {}) })
+        .catch(failed);
       // Gone from the list at once (a single event; a series once the answer comes): back to it.
       goBack(BACK);
     };
     if (isSeries(event)) askScope(t("calendar.series.deleteTitle"), run, true);
-    else
-      chooseAction(
-        t("mobile.calendar.deleteAsk"),
-        [{ label: t("calendar.delete"), destructive: true, onPress: () => run() }],
-        t("common.cancel"),
-      );
+    else confirmAction({ title: t("mobile.calendar.deleteAsk"), action: t("calendar.delete"), onConfirm: () => run() });
   };
   const menu = [
     { label: t("calendar.edit"), icon: "pen" as const, sf: "pencil" as const, onPress: edit },
@@ -321,7 +317,7 @@ export function EventScreen() {
               {others.map((p) => (
                 <GroupedRow
                   key={`${p.type}:${p.id}`}
-                  leading={<Face who={p} size={FACE} live={false} />}
+                  leading={<Face who={p} size={GROUPED_ROW.lead} live={false} />}
                   label={dir.nameOf(p)}
                   {...(p.type === "person" ? answerOf(p) : {})}
                 />
@@ -329,7 +325,7 @@ export function EventScreen() {
               {lodiSwitch ? (
                 <GroupedRow
                   key="lodi"
-                  leading={<Face who={{ type: "agent", id: lodiSwitch.id }} size={FACE} live={false} />}
+                  leading={<Face who={{ type: "agent", id: lodiSwitch.id }} size={GROUPED_ROW.lead} live={false} />}
                   label={t("mobile.calendar.lodiJoins", { name: lodiSwitch.name })}
                   toggle={lodiIn}
                   disabled={action.isPending}

@@ -33,6 +33,7 @@ import { ComposerFloat, type ComposerFloatSlot } from "@/ui/Composer";
 import { chatDockAnchor, EDGE_BLUR, EdgeBlur } from "@/ui/EdgeBlur";
 import { composerGlass } from "@/ui/field-surface";
 import { BlockedHere } from "../../moderation/BlockedHere";
+import { useErrorToast } from "../../shared/hooks";
 import { AskDock } from "../AskDock";
 import { type useAwayAsk, WaitingHereBar } from "../asks";
 import { ChatPeek } from "../ChatPeek";
@@ -304,6 +305,7 @@ export function ChatDock({
   const lineAtEnd = Boolean(
     member && showList && atEnd && !isPage(rowLook.style) && (runs.length > 0 || lineBase.length > 0),
   );
+  const failed = useErrorToast();
   // Read-only messages and the join button still need a solid background in place of the glass field.
   const replacement = org?.deletion ? (
     // Being deleted, it reads as ever and takes no message, nor anyone joining (ADR 0088 §7).
@@ -337,7 +339,7 @@ export function ChatDock({
         wide
         label={t("mobile.chat.join")}
         disabled={join.isPending}
-        onPress={() => join.mutate()}
+        onPress={() => join.mutate(undefined, { onError: failed })}
       />
     </>
   );

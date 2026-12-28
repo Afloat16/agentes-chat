@@ -77,7 +77,7 @@ describe("an account's lines", () => {
     ).toEqual({ text: "Em espera", tone: "danger" });
     expect(hubState(t, "pt-BR", account({ usage: week(100) as never }), NOW)?.tone).toBe("danger");
     expect(hubState(t, "pt-BR", account({ usage: week(88) as never }), NOW)).toEqual({
-      text: "semana 88%",
+      text: "Semana 88% usado",
       tone: "amber",
     });
     expect(hubState(t, "pt-BR", account({ usage: week(30) as never }), NOW)).toBeNull();
@@ -88,7 +88,7 @@ describe("an account's lines", () => {
         usage: { ...week(100), credits: { left: true }, ...(on ? { creditsOn: true } : {}) } as never,
       });
     expect(hubState(t, "pt-BR", gpt(false), NOW)?.tone).toBe("danger");
-    expect(hubState(t, "pt-BR", gpt(true), NOW)).toEqual({ text: "semana 100%", tone: "amber" });
+    expect(hubState(t, "pt-BR", gpt(true), NOW)).toEqual({ text: "Semana 100% usado", tone: "amber" });
     const only = account({ permissions: { ...account().permissions, use: nobody } });
     expect(hubState(t, "pt-BR", only, NOW)).toEqual({ text: "Só Walter usa", tone: "muted" });
   });
