@@ -66,8 +66,9 @@ export function Segmented({ items, value, onChange, wide: asked = false, size }:
     const spaced = past.every(({ label }) => typeof label === "string" && label.trim().includes(" "));
     setTried({ of, at: spaced ? WRAPS : trying, done: true });
   });
-  // The phone turned: there may be room for them as they were asked for.
+  // Its box changed, as when the phone turns: what they take is read again, from how they were asked for.
   const room = useRef(0);
+  const stretched = Boolean(wide) || stack;
   const segment = size === "page" ? PAGE_SEGMENT_H : SEGMENT_H;
   const height = segment + 2 * PAD;
   const { colors } = useTheme();
@@ -89,13 +90,15 @@ export function Segmented({ items, value, onChange, wide: asked = false, size }:
         padding: PAD,
         borderRadius: height / 2,
         backgroundColor: colors.tonal,
-        alignSelf: wide || stack ? "stretch" : "flex-start",
+        alignSelf: stretched ? "stretch" : "flex-start",
       }}
       accessibilityRole="tablist"
       onLayout={(e) => {
         const { width } = e.nativeEvent.layout;
-        if (room.current && width > room.current + 1 && trying > 0) setTried({ of, at: 0, done: false });
-        room.current = Math.max(room.current, width);
+        const was = room.current;
+        // A track as wide as its words narrows with their letters: there, only more room than ever is its box's doing.
+        room.current = stretched ? width : Math.max(was, width);
+        if (was && Math.abs(room.current - was) > 1) setTried({ of, at: 0, done: false });
       }}
     >
       {at ? <SlidingMark at={at} style={selection} /> : null}
