@@ -1,6 +1,7 @@
 import type { ApiClient, EndedTask, ManagedTask, TaskManagerView } from "@agenteschat/client";
 import { ADA_ID, ATLAS_ID, ENG_ID, type FakeState, fakeMachinesOf, NOW } from "../../web/test/fake-api";
 import { notification } from "../../web/test/fakes/notifications";
+import { reposOfTheApp, reposOfTheAppToAsk, skillJustInstalled } from "./skills";
 
 /**
  * States of the made-up workspace a picture is taken of, one at a time: a manual launch names the one it opens with
@@ -338,4 +339,10 @@ export const SAMPLES: Record<string, Sample> = {
       };
     },
   },
+  /** `/settings/skills/skill-new?teach=1`: a team skill just installed asks which agents know it. */
+  "skill-installed": { server: skillJustInstalled },
+  /** `/settings/skills`, New › Bring from a GitHub link: why some repositories are missing, with an account to connect. */
+  "skill-repos": { state: reposOfTheApp },
+  /** The same place, for who doesn't manage apps: whom to ask. */
+  "skill-repos-ask": { state: reposOfTheAppToAsk },
 };

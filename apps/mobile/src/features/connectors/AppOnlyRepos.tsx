@@ -2,10 +2,8 @@ import { useCatalog, useConnections } from "@agenteschat/client";
 import { githubAppAlone } from "@agenteschat/client/lib/connected";
 import { can } from "@agenteschat/client/lib/permissions";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { Button, GroupedFooter } from "@/ui";
-import { SPACE } from "@/ui/rhythm";
+import { Button, GroupedFooter, UnderGroup } from "@/ui";
 import { useConnectNow } from "./connect";
 
 /**
@@ -25,7 +23,7 @@ export function AppOnlyRepos() {
     <>
       <GroupedFooter>{t(connects ? "repos.appOnly" : "repos.appOnlyAsk")}</GroupedFooter>
       {def && connects ? (
-        <View style={styles.act}>
+        <UnderGroup>
           <Button
             variant="text"
             size="sm"
@@ -33,13 +31,8 @@ export function AppOnlyRepos() {
             loading={connect.busy}
             onPress={() => void connect.run({ def, account: true })}
           />
-        </View>
+        </UnderGroup>
       ) : null}
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  // From where the footer's words start.
-  act: { paddingHorizontal: SPACE[1], paddingTop: SPACE[2] },
-});
