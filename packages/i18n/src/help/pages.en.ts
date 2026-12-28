@@ -41,7 +41,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
               "**Open at login** turns on by itself after the setup.",
               "On a Mac, turn on **Automatic login** in **System Settings\u00a0›\u00a0Users & Groups**, so the app opens after a restart. FileVault turns automatic login off.",
               "On a Mac, turn on **Start up automatically after a power failure** in **System Settings\u00a0›\u00a0Energy**.",
-              "A Mac stays awake while the server runs and **Reach it from your phone and teammates** is on. On Windows and Linux, turn sleep off in the system's power settings.",
+              "A Mac stays awake while the server runs and **Access from other devices** is on. On Windows and Linux, turn sleep off in the system's power settings.",
             ],
           },
         ],
@@ -66,7 +66,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         id: "reach",
         heading: "From your phone and your team",
         blocks: [
-          "**Reach it from your phone and teammates** puts agentes.chat on Tailscale, a private network for your devices: your phone and the people you invite join it, and nobody else can reach agentes.chat. Tailscale is free: https://tailscale.com/download. With it off, agentes.chat works only on this computer.",
+          "**Access from other devices** puts agentes.chat on Tailscale, a private network for your devices: your phone and the people you invite join it, and nobody else can reach agentes.chat. Tailscale is free: https://tailscale.com/download. With it off, agentes.chat works only on this computer.",
           "If this computer already shares something else on Tailscale's port 443, agentes.chat takes 8443, and its address ends in `:8443`.",
         ],
       },
@@ -74,7 +74,7 @@ export const helpEn: Record<HelpSlug, HelpDocument> = {
         id: "password",
         heading: "Signing in from other devices",
         blocks: [
-          "The owner starts with no password: the app signs you in on this computer. To sign in from a browser on another computer, add one in **Settings\u00a0›\u00a0Your account**. Until you do, **Settings\u00a0›\u00a0This computer\u00a0›\u00a0Server on this computer** says so, and **Add a password** opens that page. The phone app connects by scanning the QR code under **On your phone**, in **Settings\u00a0›\u00a0This computer\u00a0›\u00a0Server on this computer**. The QR code needs **Reach it from your phone and teammates** on.",
+          "The owner starts with no password: the app signs you in on this computer. To sign in from a browser on another computer, add one in **Settings\u00a0›\u00a0Your account**. Until you do, **Settings\u00a0›\u00a0This computer\u00a0›\u00a0Server on this computer** says so, and **Add a password** opens that page. The phone app connects by scanning the QR code under **On your phone**, in **Settings\u00a0›\u00a0This computer\u00a0›\u00a0Server on this computer**. The QR code needs **Access from other devices** on.",
           "When the owner deletes their account, in **Settings\u00a0›\u00a0Your account**, it goes for good 7 days later, and the workspaces only they were in go with it. Until then, sign in and press **Restore account** to bring it back. Once it's gone, if no account is left, the app opens its welcome window to make a new owner. If other people still have accounts, each of them signs in with their own email.",
         ],
       },

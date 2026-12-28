@@ -11097,7 +11097,7 @@
     "value": "We let {{domain}} go"
   },
   "agentEmail.domain.expired.letGoText": {
-    "value": "Its records were gone for 30 days. Your agents write from {{home}} again. Start again to get new records."
+    "value": "Its records were missing for 30 days. Your agents write from {{home}} again. Start again to get new records."
   },
   "agentEmail.domain.expired.again": {
     "value": "Start again"
@@ -22654,7 +22654,7 @@
     "value": "This server only opens on the computer it runs on, so the people you invite can't open their invitation."
   },
   "invites.localOnlyHow": {
-    "value": "In the agentes.chat app on that computer, turn on Reach it from your phone and teammates in Settings › Server on this {{device}}, or run agentes.chat on a server they can open. Then invite them."
+    "value": "In the agentes.chat app on that computer, turn on Access from other devices in Settings › Server on this {{device}}, or run agentes.chat on a server they can open. Then invite them."
   },
   "invites.never": {
     "value": "Never expires"

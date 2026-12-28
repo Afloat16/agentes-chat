@@ -5290,7 +5290,7 @@ export const en = {
         text: "Its records weren't all found in 3 days, so we stopped checking. Start again to get new ones.",
         letGoTitle: "We let {{domain}} go",
         letGoText:
-          "Its records were gone for 30 days. Your agents write from {{home}} again. Start again to get new records.",
+          "Its records were missing for 30 days. Your agents write from {{home}} again. Start again to get new records.",
         again: "Start again",
       },
       remove: "Remove domain",
@@ -10490,7 +10490,7 @@ export const en = {
     localOnly:
       "This server only opens on the computer it runs on, so the people you invite can't open their invitation.",
     localOnlyHow:
-      "In the agentes.chat app on that computer, turn on Reach it from your phone and teammates in Settings › Server on this {{device}}, or run agentes.chat on a server they can open. Then invite them.",
+      "In the agentes.chat app on that computer, turn on Access from other devices in Settings › Server on this {{device}}, or run agentes.chat on a server they can open. Then invite them.",
     never: "Never expires",
     untilDate: "Until {{date}}",
     validFor: "Works for {{ttl}} once made.",
