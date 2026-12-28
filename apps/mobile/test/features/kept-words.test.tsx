@@ -156,8 +156,8 @@ const PLACES: [
   [
     "what to change in a widget",
     <WidgetScreen key="" id="w1" />,
-    async () => {},
-    "Ask for a change",
+    () => press(/^(Ask Ada|Draft)/),
+    "Ask Ada for a change",
     "Send",
     "dashboards.askWidgetChange",
   ],

@@ -278,6 +278,8 @@ export function PartHeader({ children }: { children: string }) {
 
 export interface ActionChoice {
   label: string;
+  /** What it holds now, under its name. */
+  sub?: string | undefined;
   /** What leads its row. Every choice of a menu has one, or none does. */
   icon?: IconName;
   destructive?: boolean;
@@ -352,6 +354,7 @@ export function moreAction(
           .filter((i) => !i.disabled)
           .map((i, at, all) => ({
             label: i.label,
+            sub: i.sub,
             icon: i.icon,
             destructive: i.destructive,
             checked: i.checked,

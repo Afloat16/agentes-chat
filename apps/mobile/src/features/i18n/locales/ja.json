@@ -2701,30 +2701,29 @@
   "dashboards": {
     "create": "作成",
     "routineTarget": "そのウィジェット",
+    "ask": "数字について聞く",
+    "askAbout": "ダッシュボード「{{name}}」について：{{text}}",
+    "publish": {
+      "workspace": "このダッシュボードをワークスペース全体に公開しますか？",
+      "roles": "このダッシュボードを{{roles}}に公開しますか？",
+      "now": "今はあなただけが見られます。",
+      "act": "公開する",
+      "show": "公開する"
+    },
     "pin": {
       "which": "どのグラフ"
     },
     "organize": {
-      "holdHint": "長押ししてドラッグすると移動できます。",
       "up": "上へ移動",
       "down": "下へ移動",
-      "position": "{{count}}個中{{at}}番目",
       "saved": "ダッシュボードを並べ替えました"
-    },
-    "edit": {
-      "saved": "ダッシュボードを保存しました"
     },
     "pinned": "上部に固定しました",
     "unpinned": "固定を解除しました",
     "widget": {
-      "refreshing": "{{name}}が更新しています。",
-      "scheduleSaved": "{{schedule}}更新するようにしました",
-      "alertSaved": "アラートを保存しました",
-      "removed": "ウィジェットを削除しました。ルーティンは停止しました。",
-      "routine": "ルーティン",
+      "fresh": "{{ago}}に更新、次は{{next}}",
       "title": "タイトル",
       "titlePlaceholder": "ウィジェットの短い名前",
-      "titleSaved": "タイトルを保存しました",
       "screenAdd": "ホーム画面に追加",
       "screenTitle": "ホーム画面のウィジェット",
       "screenPrivacy": "このウィジェットはスマートフォンのウィジェットギャラリーに表示されます。ホーム画面が見える人はデータを読めます。",

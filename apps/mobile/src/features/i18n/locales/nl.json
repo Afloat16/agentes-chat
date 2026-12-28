@@ -2834,30 +2834,29 @@
   "dashboards": {
     "create": "Maken",
     "routineTarget": "zijn widget",
+    "ask": "Vraag naar de cijfers",
+    "askAbout": "Over het dashboard “{{name}}”: {{text}}",
+    "publish": {
+      "workspace": "Dit dashboard in de hele werkruimte publiceren?",
+      "roles": "Dit dashboard aan {{roles}} tonen?",
+      "now": "Vandaag zie alleen jij het.",
+      "act": "Publiceren",
+      "show": "Tonen"
+    },
     "pin": {
       "which": "Welke grafiek"
     },
     "organize": {
-      "holdHint": "Vasthouden en slepen om hem te verplaatsen.",
       "up": "Omhoog",
       "down": "Omlaag",
-      "position": "{{at}} van {{count}}",
       "saved": "Dashboard geordend"
-    },
-    "edit": {
-      "saved": "Dashboard opgeslagen"
     },
     "pinned": "Bovenaan vastgezet",
     "unpinned": "Losgemaakt",
     "widget": {
-      "refreshing": "{{name}} werkt hem bij.",
-      "scheduleSaved": "Hij werkt nu {{schedule}} bij",
-      "alertSaved": "Melding opgeslagen",
-      "removed": "Widget verwijderd. Zijn routine is gestopt.",
-      "routine": "Zijn routine",
+      "fresh": "{{ago}} bijgewerkt, opnieuw {{next}}",
       "title": "Titel",
       "titlePlaceholder": "Een korte naam voor de widget",
-      "titleSaved": "Titel opgeslagen",
       "screenAdd": "Voeg toe aan beginscherm",
       "screenTitle": "Widget op het beginscherm",
       "screenPrivacy": "Deze widget komt in de widgetgalerie van je telefoon. Iedereen die je beginscherm ziet, kan de gegevens lezen.",
