@@ -1507,6 +1507,11 @@
     "forgetTitle": "Bu bellek kaydı unutulsun mu?",
     "forgetText": "{{name}} sonraki sohbetlerde bunu kullanmayı bırakır."
   },
+  "skills": {
+    "linkOrName": "Bağlantı veya depo adı",
+    "installMany_one": "{{count}} beceriyi yükle",
+    "installMany_other": "{{count}} beceriyi yükle"
+  },
   "proposals": {
     "title": "Ajan iyileştirmeleri",
     "emptyTitle": "Henüz hiçbir şey değişmedi",

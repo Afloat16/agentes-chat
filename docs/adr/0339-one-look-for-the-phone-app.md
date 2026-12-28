@@ -65,6 +65,11 @@ now only the small ones inside a conversation keep their corner of 30%.
   The page's glass looks for an app as one types, among what is connected too, by the name it has in the workspace.
   Found there, or on its category's page, an app is a row with its kind and what it does, which its tile says to a
   screen reader alone.
+- **Skills** (`features/skills`) are what the agents know how to do, each with the faces of who knows it. One teaches
+  them something new in the page's glass, in one's own words: it comes back written, to read, to give to agents and to
+  save. A skill's page is there to be read (who knows it, its steps, where it was used, what changed in it), and its
+  glass takes what should change, shown beside what it says today before it is applied. What a link or a .zip holds is
+  read on a page of its own before any of it is installed.
 - **An agent's page** (`SkyPage`): the agent on its sky, what it does now and its computer, what waits, what it does by
   itself, what it uses, its month. Each thing is said once and changed where it is said. It has no message field.
 - **A sheet**: one head with its title and its ×, one foot. A foot has one button, or two side by side with the main

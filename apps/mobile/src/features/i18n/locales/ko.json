@@ -1410,6 +1410,10 @@
     "forgetTitle": "이 메모리를 잊게 할까요?",
     "forgetText": "{{name}}이(가) 앞으로 대화에서 이 내용을 쓰지 않아요."
   },
+  "skills": {
+    "linkOrName": "링크 또는 저장소 이름",
+    "installMany_other": "스킬 {{count}}개 설치"
+  },
   "proposals": {
     "title": "에이전트 개선",
     "emptyTitle": "아직 바뀐 것이 없어요",

@@ -3677,6 +3677,15 @@
   "memory.forgetText": {
     "value": "{{name}} stops using this in future conversations."
   },
+  "skills.linkOrName": {
+    "value": "Link or repository name"
+  },
+  "skills.installMany": {
+    "value": {
+      "one": "Install {{count}} skill",
+      "other": "Install {{count}} skills"
+    }
+  },
   "proposals.title": {
     "value": "Agent improvements"
   },

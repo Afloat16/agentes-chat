@@ -1685,6 +1685,13 @@ export const featureKeysEn = {
    * Agent improvements (ADR 0219): what agents changed in their own or their teammates' instructions, roles, apps and
    * settings, a skill or the workspace's context. Their review applies each change or leaves it out; nobody is asked.
    */
+  skills: {
+    /** The field a GitHub link is pasted in, where it finds one of the connected repositories by its name too. */
+    linkOrName: "Link or repository name",
+    /** The button that installs the ones picked of a link's or a .zip's. */
+    installMany_one: "Install {{count}} skill",
+    installMany_other: "Install {{count}} skills",
+  },
   proposals: {
     title: "Agent improvements",
     emptyTitle: "Nothing changed yet",

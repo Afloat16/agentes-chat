@@ -1601,6 +1601,12 @@
     "forgetTitle": "¿Olvidar este recuerdo?",
     "forgetText": "{{name}} deja de usarlo en las próximas conversaciones."
   },
+  "skills": {
+    "linkOrName": "Enlace o nombre del repositorio",
+    "installMany_one": "Instalar {{count}} habilidad",
+    "installMany_many": "Instalar {{count}} habilidades",
+    "installMany_other": "Instalar {{count}} habilidades"
+  },
   "proposals": {
     "title": "Mejoras de los agentes",
     "emptyTitle": "Todavía no cambió nada",

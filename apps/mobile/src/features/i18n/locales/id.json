@@ -1410,6 +1410,10 @@
     "forgetTitle": "Lupakan memori ini?",
     "forgetText": "{{name}} berhenti memakai ini di percakapan berikutnya."
   },
+  "skills": {
+    "linkOrName": "Tautan atau nama repositori",
+    "installMany_other": "Pasang {{count}} skill"
+  },
   "proposals": {
     "title": "Perbaikan agen",
     "emptyTitle": "Belum ada yang berubah",

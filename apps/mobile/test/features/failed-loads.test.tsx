@@ -35,6 +35,7 @@ const { AndroidSetupScreen } = await import("../../src/features/devices/AndroidS
 const { ProxyScreen } = await import("../../src/features/devices/ProxySection");
 const { ConnectorsScreen } = await import("../../src/features/connectors/ConnectorsScreen");
 const { AppStoreScreen } = await import("../../src/features/connectors/AppStoreScreen");
+const { InstallScreen } = await import("../../src/features/skills/InstallScreen");
 const { IssueDescriptionScreen } = await import("../../src/features/issues/IssueDescriptionScreen");
 const { ChatScreen } = await import("../../src/features/chat/ChatScreen");
 const { ConversationSwitcher } = await import("../../src/features/chat/ConversationSwitcher");
@@ -52,6 +53,11 @@ const SCREENS: [string, ReactNode, string][] = [
   ["a conversation", <ChatScreen key="" channelId={GENERAL_ID} />, "chat.messages"],
   ["what is connected", <ConnectorsScreen key="" />, "connectors.list"],
   ["the app store", <AppStoreScreen key="" />, "connectors.list"],
+  [
+    "what a link holds to install",
+    <InstallScreen key="" source={{ from: "link", url: "https://github.com/acme/skills" }} />,
+    "skills.import",
+  ],
   ["the agents' proxy", <ProxyScreen key="" machineId={null} />, "agentProxies.list"],
   ["connecting this phone", <AndroidSetupScreen key="" />, "devices.list"],
   ["a task's description", <IssueDescriptionScreen key="" number={1} />, "issues.get"],

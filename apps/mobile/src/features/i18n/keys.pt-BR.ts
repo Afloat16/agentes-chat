@@ -1586,6 +1586,11 @@ export const featureKeysPtBR = {
     forgetTitle: "Esquecer esta lembrança?",
     forgetText: "{{name}} para de usar isso nas próximas conversas.",
   },
+  skills: {
+    linkOrName: "Link ou nome do repositório",
+    installMany_one: "Instalar {{count}} skill",
+    installMany_other: "Instalar {{count}} skills",
+  },
   proposals: {
     title: "Melhorias dos agentes",
     emptyTitle: "Nada mudou ainda",

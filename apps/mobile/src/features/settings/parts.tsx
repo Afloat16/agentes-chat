@@ -354,6 +354,7 @@ export function moreAction(
             label: i.label,
             icon: i.icon,
             destructive: i.destructive,
+            checked: i.checked,
             starts: at > 0 && i.section !== all[at - 1]?.section,
             onPress: i.onPress,
           })),

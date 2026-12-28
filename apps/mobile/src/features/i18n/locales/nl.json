@@ -1507,6 +1507,11 @@
     "forgetTitle": "Deze herinnering vergeten?",
     "forgetText": "{{name}} gebruikt dit niet meer in toekomstige gesprekken."
   },
+  "skills": {
+    "linkOrName": "Link of naam van de repository",
+    "installMany_one": "{{count}} skill installeren",
+    "installMany_other": "{{count}} skills installeren"
+  },
   "proposals": {
     "title": "Verbeteringen van agents",
     "emptyTitle": "Nog niets veranderd",

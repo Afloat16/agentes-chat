@@ -1410,6 +1410,10 @@
     "forgetTitle": "このメモリを忘れますか？",
     "forgetText": "{{name}}は今後の会話でこれを使わなくなります。"
   },
+  "skills": {
+    "linkOrName": "リンクまたはリポジトリ名",
+    "installMany_other": "{{count}}件のスキルをインストール"
+  },
   "proposals": {
     "title": "エージェントの改善",
     "emptyTitle": "まだ何も変わっていません",

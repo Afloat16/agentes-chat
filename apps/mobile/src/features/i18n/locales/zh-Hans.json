@@ -1410,6 +1410,10 @@
     "forgetTitle": "忘记这条记忆？",
     "forgetText": "{{name}} 在以后的对话中将不再使用这条记忆。"
   },
+  "skills": {
+    "linkOrName": "链接或仓库名称",
+    "installMany_other": "安装 {{count}} 个技能"
+  },
   "proposals": {
     "title": "智能体改进",
     "emptyTitle": "还没有任何更改",
