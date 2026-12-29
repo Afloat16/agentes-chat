@@ -29,14 +29,13 @@ import { isPlatformCapError } from "./platform-cap";
 import { ANSWER_NUDGE } from "./reply-policy";
 import { personLocale } from "./requester";
 import { isMailRoomKey } from "./routine-brief";
-import { RUN_CODE_TOOL } from "./routine-keys";
 import { deliverNoticeToRun } from "./run-resume";
 import type { AgentRun } from "./runs";
 import { isSayNow, isWorkCall } from "./say-now";
 import { runStretchOf } from "./stretch";
 import { handOverStep } from "./tools/directory";
 import { type PolicyTool, toolKind } from "./tools/run-policy";
-import { neutralizeUntrusted, untrustedBlock } from "./untrusted";
+import { neutralizeUntrusted, untrustedBlock, withoutMarkers } from "./untrusted";
 
 /**
  * The continuation controller (ADR 0097): every turn of every run kind that reaches its final answer ends in exactly
@@ -990,9 +989,6 @@ const LEARN_QUESTION_PERSONAL = {
   },
 };
 
-/** The head of a result is all a line shows: an envelope's own tags there would take the place of what it says. */
-const ENVELOPE_TAG = /<\/?external_data[^<>]{0,120}>/g;
-
 /**
  * One tool call as the judge reads it: `name(argument) → outcome`, short. A run of code shows its code and what it
  * printed: with neither, a reply that gives the result reads as backed by nothing.
@@ -1006,18 +1002,21 @@ export function callLine(name: string, input: unknown, result?: { content: strin
   const asked = Array.isArray(i.questions)
     ? i.questions.map((q) => (q as { question?: unknown } | null)?.question).filter((q) => typeof q === "string")
     : [];
+  // A skill's script (run_skill_script) reads as what ran: its skill, its path and its arguments.
+  const script =
+    typeof i.skill === "string" && typeof i.path === "string"
+      ? [`${i.skill}/${i.path}`, ...(Array.isArray(i.args) ? i.args : [])].join(" ")
+      : "";
+  // Antigravity capitalizes its own tools' arguments (`CommandLine`, `Path`).
+  const keys = "query url command CommandLine q prompt question message text path Path name code".split(" ");
   // A plan in the person's browser is a whole piece of work in one call: cut like the others, work that was done reads
   // as only claimed, or as still to do.
   const plan = name === PERSONAL_BROWSER;
-  const arg = (
-    plan ? ["do"] : ["query", "url", "command", "q", "prompt", "question", "message", "text", "path", "name"]
-  )
-    .map((k) => i[k])
-    .concat(name === RUN_CODE_TOOL ? i.code : undefined)
+  const arg = [script, ...(plan ? ["do"] : keys).map((k) => i[k])]
     .concat(asked.join(" / "), Array.isArray(i.urls) ? i.urls.join(" ") : "")
     .find((v): v is string => typeof v === "string" && v.trim() !== "");
   const [asks, says] = plan ? [600, 900] : [80, 90];
-  const content = (plan ? result?.content : result?.content.slice(0, 600))?.replace(ENVELOPE_TAG, " ") ?? "";
+  const content = withoutMarkers((plan ? result?.content : result?.content.slice(0, 600)) ?? "");
   // What a plan had left as it was answered is over when a turn ends (`ToolDefinition.left`): read as still being done,
   // finished work is sent back. What colleagues did in the same tab is none of its own work, and what the page shows
   // now, which proves the reply, no longer fits after it.
