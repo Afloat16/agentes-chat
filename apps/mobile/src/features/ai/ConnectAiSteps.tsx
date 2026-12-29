@@ -518,7 +518,13 @@ export function PlanWithoutAgent({
       ) : null}
       {free ? (
         <GroupedList>
-          <GroupedRow label={t("connectAi.own.free")} chevron onPress={() => onFree(free.machineId)} />
+          <GroupedRow
+            label={t("connectAi.own.free")}
+            // One of the two choices, as the key under it: on Android the same mark leads both, so their words line up.
+            checked={false}
+            chevron
+            onPress={() => onFree(free.machineId)}
+          />
           <GroupedRow
             label={t("agentPage.work.brain.add.title.opencode")}
             checked={withKey}
@@ -726,6 +732,7 @@ export function PlanSteps({
             <GroupedRow
               label={kind === "opencode" ? t("connectAi.own.free") : t("connectAi.own.shared")}
               {...(ownPlan ? { sub: `${planLabel(t, choice)} ${ownPlan}` } : {})}
+              checked={false}
               onPress={() => void saveOwn()}
             />
           ) : null}
