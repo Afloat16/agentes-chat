@@ -136,7 +136,7 @@ async function connected() {
   const id = started.server.id;
   await acceptCustomSuggestion(deps, f.owner.id, f.org.id, id);
   const ctx = await runContext(f);
-  // A new source each time: its 60 s listing cache would hide the server's change.
+  // A new source each time: its listing cache would hide the server's change.
   const seen = async (name = "search_articles") => {
     const tools = await createConnectorToolSource(deps).tools(ctx);
     const tool = tools.find((t) => t.name.endsWith(name));
@@ -191,15 +191,20 @@ test("a changed description reaches agents at once: no notice, nothing waiting, 
   });
 });
 
-test("with caches on, a listing like the last one reads neither its pins nor its tools again", async () => {
+test("with caches on, a claim with a kept listing reads no tools, and a listing like the last one no pins", async () => {
   const w = await connected();
   enableCaches();
   try {
-    expect((await w.seen()).description).toContain(V1);
+    const source = createConnectorToolSource(w.deps);
+    const ctx = await runContext(f);
+    const claimed = async () => (await source.tools(ctx)).map((t) => t.description).join("\n");
+    expect(await claimed()).toContain(V1);
     // Kept: rows changed behind the server's back go unseen for a moment.
     await f.db.delete(schema.connectorToolPins).where(eq(schema.connectorToolPins.connectionId, w.id));
     await f.db.update(schema.customTools).set({ label: "Renamed" }).where(eq(schema.customTools.connectionId, w.id));
-    expect((await w.seen()).description).not.toContain("Renamed");
+    expect(await claimed()).not.toContain("Renamed");
+    // A listing reads the tools' levels once more: its words may be newer than the ones kept.
+    expect((await w.seen()).description).toContain("Renamed");
     // Not read: a read would have found no pin and pinned the listing again.
     expect(await f.db.select().from(schema.connectorToolPins)).toEqual([]);
     // An admin's classification forgets the kept tools at once.

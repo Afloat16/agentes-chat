@@ -91,7 +91,7 @@ Four ways out stayed open after ADR 0109:
 2. **MCP tools keep the text an admin approved** (`connector_tool_pins`, migration 0167; `connectors/pins.ts`).
    Each tool's description and input schema are pinned by sha256 of their canonical JSON: a custom server's from
    the same listing its admin classifies (`syncCustomTools`), a catalog connector's (and a custom tool missed
-   there) the first time an agent lists it (inside the 60 s listing cache). Connections that exist at deploy are
+   there) the first time an agent lists it (inside the listing cache). Connections that exist at deploy are
    pinned to whatever their server lists then. (What follows, the review of a changed tool, is replaced by
    "Addendum: changed tools apply themselves".) A later listing that differs serves the pinned
    version, keeps the new one as pending (`changed_at` from its first sighting), and tells who manages connectors

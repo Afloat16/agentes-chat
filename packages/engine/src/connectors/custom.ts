@@ -1004,7 +1004,9 @@ export async function syncCustomTools(deps: CustomDeps, c: ConnectorConnection, 
     await tx
       .update(connectorConnections)
       .set({
-        updatedAt: new Date(),
+        // It keys the listing agents read: moved by that very listing, a server whose schemas are never twice the same
+        // would be listed again by every run.
+        ...(read ? {} : { updatedAt: new Date() }),
         instructions,
         ...(c.status === "needs_reconnect" ? {} : { lastError: null }),
       })
@@ -1435,8 +1437,9 @@ export async function saveCustomTools(
 
 /**
  * Classified, still-listed tools of a custom connection (the tool source exposes only these), read for every run's
- * tool list: kept as `caches.connections`' `orgId:tools:id`, forgotten by a listing that stores new tools
- * (`syncCustomTools`) and by an admin's classification (`saveCustomTools`).
+ * tool list: kept as `caches.connections`' `orgId:tools:id`, forgotten here by a listing
+ * (`forgetToolRows`), and everywhere by one that stores new tools (`syncCustomTools`) and by an admin's classification
+ * (`saveCustomTools`).
  */
 export async function classifiedTools(db: Database, connection: { id: string; orgId: string }) {
   const rows = await keptToolRows(db, connection);
@@ -1448,6 +1451,13 @@ const toolsKey = (c: { id: string; orgId: string }) => `${c.orgId}:tools:${c.id}
 /** `storedTools`, kept. */
 export const keptToolRows = async (db: Database, c: { id: string; orgId: string }) =>
   (await caches.connections.getOrLoad(toolsKey(c), () => storedTools(db, c.id))) as ToolRow[];
+
+/**
+ * Has this process read them again, once it read a tool's words or its pin: the pin moves after the level is stored,
+ * so the levels it reads next are never older than those words, also when another process stored them and its message
+ * is late or lost.
+ */
+export const forgetToolRows = (c: { id: string; orgId: string }) => caches.connections.apply("delete", toolsKey(c));
 
 /**
  * Applies our suggestion to every tool with no level yet (admins), in one call:

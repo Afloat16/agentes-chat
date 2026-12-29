@@ -38,6 +38,8 @@ export async function applyToolPins(
     reclassify?: () => Promise<unknown>;
     /** The levels stored are behind this listing in something no pin holds: they are worked out again too. */
     behind?: boolean;
+    /** Agents get other tools than before, and a changed one's level is stored: a pin moves, or a tool was added. */
+    onMoved?: () => void;
     log?: { warn(message: string, data?: Record<string, unknown>): void };
   },
   connection: Pick<ConnectorConnection, "id" | "orgId" | "label" | "accountLabel" | "ownerUserId">,
@@ -91,6 +93,7 @@ export async function applyToolPins(
       return pin ? { ...t, description: pin.description, inputSchema: pin.inputSchema } : t;
     });
   }
+  if (changed.length > 0 || (fresh.length > 0 && rows.length > 0)) deps.onMoved?.();
   if (fresh.length > 0) await deps.db.insert(pins).values(fresh).onConflictDoNothing();
   if (changed.length === 0) {
     // Every pin holds this very listing: the next listings like it need no read.
