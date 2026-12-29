@@ -120,6 +120,7 @@ import { cutText } from "./format";
 import type { GitHubAppAccess } from "./git/github-call";
 import { GITHUB_EVENT_JOB, type GitHubAppEvent, handleGitHubAppEvent } from "./git/github-events";
 import { GITHUB_ROUTINE_JOB, type GitHubPrEvent, handleGitHubRoutineEvent } from "./git/github-routines";
+import { OFFER_CARD_JOB } from "./held-offers";
 import { wakeForRestartedHolds } from "./holds-restarted";
 import { FILE_JOIN_REQUEST_JOB, fileJoinRequest } from "./invite-requests";
 import { TASK_WORK_ENDED_JOB } from "./issue-work";
@@ -155,6 +156,7 @@ import { type MissionDeps, missionOfThread, missionRole, reactivateMission } fro
 import { KEEP_GOING_JOB, keepMissionGoing, type MissionEngine } from "./missions-engine";
 import { NO_INTERNET_NOTICE_JOB, noticeAgentsNoInternet } from "./no-internet-notice";
 import { notifyAudienceNarrowed, notifyMessage } from "./notification-producers";
+import { followPostedOffer, OFFER_CARD_FOLLOW_JOB, postDueOffers } from "./offer-cards";
 import { ORG_FILES_PURGE_ATTEMPTS, ORG_FILES_PURGE_JOB, USER_FILES_PURGE_JOB } from "./organizations";
 import { outOfOfficeIds } from "./out-of-office";
 import { completeJob, enqueue, isHandback, type JobHandlers, type OutboxJob, PermanentJobError } from "./outbox";
@@ -1099,6 +1101,8 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
       );
       if (res.applied.length > 0) await publishListChanged(deps.pubsub, orgOf(job), "memory");
     },
+    [OFFER_CARD_JOB]: (job) => postDueOffers({ db: deps.db, pubsub: deps.pubsub }, job),
+    [OFFER_CARD_FOLLOW_JOB]: (job) => followPostedOffer({ db: deps.db, pubsub: deps.pubsub }, job),
     // A change a person asked for, checked once the turn that held the only plan that can check it ended.
     [ASKED_JOB]: (job) =>
       settleAskedLater(

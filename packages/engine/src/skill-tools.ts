@@ -12,19 +12,18 @@ import { askedWords, proposeSettings } from "./context/proposals";
 import type { ContextDeps } from "./context/summaries";
 import { memoryResult, showRows } from "./context/tools";
 import { ForbiddenError } from "./errors";
-import { publishAgentsChanged, publishMessageCreated } from "./events";
+import { publishAgentsChanged } from "./events";
 import { copyToComputer, type StoredFile } from "./file-pulls";
 import { cutText, formatBytes } from "./format";
 import type { Judge } from "./judge";
-import { insertMessage, messageView } from "./messages";
-import { cardAskGroup, notifyCardWaits } from "./notification-producers";
+import { postOffer } from "./offer-cards";
 import { can, getMembership } from "./organizations";
 import { personBehindCall, personLocale } from "./requester";
 import { bodyCode } from "./run-tools";
 import { replyThreadOf } from "./runs";
 import { type SandboxDeps, withSandbox } from "./sandbox";
 import { sessionFolder, shownPath } from "./session-paths";
-import { cardsLeft, hopOf, NOBODY_READS, REQUEST_SETTINGS_TOOL, whoActs } from "./setup-tools";
+import { cardsLeft, NOBODY_READS, REQUEST_SETTINGS_TOOL, whoActs } from "./setup-tools";
 import { recordSkillUse } from "./skill-library";
 import { changeSkillScope, requireOwnSkill, type SkillScope } from "./skill-scope";
 import { updateSkillFromSource } from "./skill-updates";
@@ -278,17 +277,8 @@ export function createSkillToolSource(
     body: string,
     code: string,
     card: InstallSkillCard | UpdateSkillsCard,
-  ) => {
-    const message = await insertMessage(ctx.db, {
-      orgId: ctx.orgId,
-      ...at,
-      author: { type: "agent", agentId: ctx.agentId, runId: ctx.runId, hop: await hopOf(ctx) },
-      body,
-      meta: { ...bodyCode(code), actionCard: card },
-    });
-    if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
-    return message;
-  };
+    follow: Pick<Parameters<typeof postOffer>[3], "waits"> = {},
+  ) => postOffer(deps, ctx, at, { body, meta: { ...bodyCode(code), actionCard: card }, ...follow });
   /** Posts the install card (`offer_install_skill`), a link's or a .zip's, where someone who may install skills reads it. */
   const offerInstall = async (
     ctx: ToolContext,
@@ -308,24 +298,20 @@ export function createSkillToolSource(
     }
     const full = await cardsLeft(ctx);
     if (full) return full;
-    const message = await postCard(ctx, at, body, INSTALL_SKILL_CARD, { kind: "install_skill", forUserId, params });
-    await notifyCardWaits(
-      { db: ctx.db, pubsub: deps.pubsub },
-      {
-        orgId: ctx.orgId,
-        messageId: message.id,
-        ...at,
-        agentId: ctx.agentId,
+    const card = { kind: "install_skill" as const, forUserId, params };
+    const { messageId, where } = await postCard(ctx, at, body, INSTALL_SKILL_CARD, card, {
+      waits: {
+        what: "card",
         forUserId,
         needs: "manage_agents",
-        groupKey: cardAskGroup(message.id),
         why: params.why,
         of: { action: "install_skill", label: "url" in params ? skillNameOfLink(params.url) : params.name },
       },
-    ).catch(() => {});
+    });
     return {
-      content: `Posted the card to install the skill: a person picks and installs it in the app's dialog.${acts === "person" ? "" : " The person who asked can't install skills: someone who manages agents here does it from the card. Say so."} Installed from the card, it goes on for you too. Don't install it anywhere yourself, and don't say it's installed until it shows in your skills.`,
-      data: { actionCard: { messageId: message.id } },
+      content:
+        `Posted the card to install the skill: a person picks and installs it in the app's dialog.${acts === "person" ? "" : " The person who asked can't install skills: someone who manages agents here does it from the card. Say so."} Installed from the card, it goes on for you too. Don't install it anywhere yourself, and don't say it's installed until it shows in your skills. ${where}`.trim(),
+      data: { actionCard: { messageId } },
     };
   };
   /**
@@ -947,7 +933,7 @@ export function createSkillToolSource(
             const full = await cardsLeft(ctx);
             if (full) return full;
             const ids = rows.map((r) => r.id);
-            const message = await postCard(
+            const { messageId, where } = await postCard(
               ctx,
               at,
               `Update ${names(ids)}${why ? `: ${why}` : ""}`,
@@ -959,8 +945,9 @@ export function createSkillToolSource(
               },
             );
             return {
-              content: `The person who asked can't update skills: posted a card for someone who manages agents here to update ${names(ids)}. Say so.`,
-              data: { actionCard: { messageId: message.id } },
+              content:
+                `The person who asked can't update skills: posted a card for someone who manages agents here to update ${names(ids)}. Say so. ${where}`.trim(),
+              data: { actionCard: { messageId } },
             };
           }
           const lines: string[] = [];
@@ -1000,7 +987,7 @@ export function createSkillToolSource(
             const full = at ? await cardsLeft(ctx) : NOBODY_READS;
             if (full) card = `\n${full.content}`;
             else if (at) {
-              await postCard(
+              const { where } = await postCard(
                 ctx,
                 at,
                 `Review the update of ${names(waiting)}${why ? `: ${why}` : ""}`,
@@ -1011,7 +998,8 @@ export function createSkillToolSource(
                   params: { skillIds: waiting, why },
                 },
               );
-              card = "\nPosted a card: a person who manages skills reviews the files that run and applies it.";
+              card =
+                `\nPosted a card: a person who manages skills reviews the files that run and applies it. ${where}`.trimEnd();
             }
           }
           const more =

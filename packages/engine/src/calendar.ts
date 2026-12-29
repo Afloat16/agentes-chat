@@ -25,10 +25,11 @@ import { publicChannelIds } from "./channels";
 import { zonedParts, zonedTime } from "./cron";
 import { type EmailLocale, emailLocale, modeStamp, queueEmail } from "./email";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
-import { publishChannelEvent, publishListChanged, publishMessageCreated, publishUserEvent } from "./events";
+import { publishChannelEvent, publishListChanged, publishUserEvent } from "./events";
 import { assigneesOf } from "./issue-assignees";
 import { getOrgSettings } from "./management";
-import { insertMessage, messageView } from "./messages";
+import type { Message } from "./messages";
+import { postOffer } from "./offer-cards";
 import { can, getMembership, requireActiveMembership, requirePermission } from "./organizations";
 import { rightHandId } from "./right-hand";
 import { calendarReminders, routineSeer, routineSlots } from "./routines";
@@ -1399,52 +1400,54 @@ export async function proposeCalendarEvent(
   // What their yes would be refused for is said now, to the agent, rather than on a card that can't be confirmed.
   if (callChannelId) await requirePlace(deps, db, trigger.userId, run.orgId, { call: true, channelId: callChannelId });
   await requireMaySend(deps, db, trigger.userId, run.orgId, location, input.participants);
-  const proposal = await db.transaction(async (tx) => {
-    const [row] = await tx
-      .insert(calendarProposals)
-      .values({
-        orgId: run.orgId,
-        agentId: run.agentId,
-        runId: run.runId,
-        requesterUserId: trigger.userId as string,
-        channelId: run.channelId,
-        title: input.title.trim().slice(0, 200),
-        description: (input.description ?? "").slice(0, 10_000),
-        startAt: start,
-        endAt: end,
-        participants: uniqueActors(input.participants),
-        rule: rule as Record<string, unknown> | null,
-        location,
-        callChannelId,
-        note: input.note?.slice(0, 300) ?? null,
-      })
-      .returning();
-    if (!row) throw new Error("proposal insert returned nothing");
-    const card = await insertMessage(tx, {
+  const [row] = await db
+    .insert(calendarProposals)
+    .values({
       orgId: run.orgId,
+      agentId: run.agentId,
+      runId: run.runId,
+      requesterUserId: trigger.userId as string,
       channelId: run.channelId,
-      threadId: replyThreadOf({ ...run, replyInThread: run.replyInThread === true }),
-      author: { type: "agent", agentId: run.agentId, runId: run.runId, hop: 1 },
-      body: `Event proposal: ${row.title}`,
-      meta: {
-        calendarProposalId: row.id,
-        calendarProposal: proposalView(row),
-        ...bodyCode("calendar_proposal", { title: row.title }),
-      },
-    });
-    const [linked] = await tx
-      .update(calendarProposals)
-      .set({ messageId: card.id })
-      .where(eq(calendarProposals.id, row.id))
-      .returning();
-    return { row: linked ?? row, card };
+      title: input.title.trim().slice(0, 200),
+      description: (input.description ?? "").slice(0, 10_000),
+      startAt: start,
+      endAt: end,
+      participants: uniqueActors(input.participants),
+      rule: rule as Record<string, unknown> | null,
+      location,
+      callChannelId,
+      note: input.note?.slice(0, 300) ?? null,
+    })
+    .returning();
+  if (!row) throw new Error("proposal insert returned nothing");
+  const at = {
+    channelId: run.channelId,
+    threadId: replyThreadOf({ ...run, replyInThread: run.replyInThread === true }),
+  };
+  const { messageId } = await postOffer(deps, { ...run, db }, at, {
+    body: `Event proposal: ${row.title}`,
+    meta: {
+      calendarProposalId: row.id,
+      calendarProposal: proposalView(row),
+      ...bodyCode("calendar_proposal", { title: row.title }),
+    },
+    calendarProposalId: row.id,
   });
-  if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(proposal.card));
-  await publishUserEvent(deps.pubsub, run.orgId, trigger.userId, {
-    type: "calendar.proposal",
-    proposal: proposalView(proposal.row),
-  });
-  return proposalView(proposal.row);
+  const proposal = proposalView({ ...row, messageId });
+  await publishUserEvent(deps.pubsub, run.orgId, trigger.userId, { type: "calendar.proposal", proposal });
+  return proposal;
+}
+
+/** The proposal's card is there: as decided meanwhile from the calendar, and later decisions find it. */
+export async function showProposalOn(tx: Executor, id: string, card: Pick<Message, "id" | "meta">) {
+  const [row] = await tx
+    .update(calendarProposals)
+    .set({ messageId: card.id })
+    .where(eq(calendarProposals.id, id))
+    .returning();
+  if (!row || row.status === "pending") return;
+  card.meta = { ...card.meta, calendarProposal: proposalView(row) };
+  await tx.update(schema.messages).set({ meta: card.meta }).where(eq(schema.messages.id, card.id));
 }
 
 async function decideProposalRow(db: Database, userId: string, orgId: string, id: string) {

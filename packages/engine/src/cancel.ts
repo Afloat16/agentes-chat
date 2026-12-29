@@ -15,8 +15,9 @@ import { publishChannelEvent, publishMessageCreated } from "./events";
 import { queueLiveActivityRun } from "./live-activity-queue";
 import type { MachineHub } from "./machine-hub";
 import { cancelOrgTasks, type TaskCall } from "./machine-tasks";
-import { insertMessage, type Message, messageView } from "./messages";
+import { type Message, messageView } from "./messages";
 import { resolveQuestionNotifications } from "./notification-producers";
+import { insertReplyWithOffers } from "./offer-cards";
 import { can, type Membership, requireActiveMembership } from "./organizations";
 import { enqueue, jobsOfRun, type OutboxPump, releaseJobs } from "./outbox";
 import { type AgentQuestionRow, publishQuestion, syncQuestionMessage } from "./questions";
@@ -500,7 +501,7 @@ export async function stopRun(
           sent || !actor.agentId
             ? []
             : await tx.select({ name: agents.name }).from(agents).where(eq(agents.id, actor.agentId));
-        heldPost = await insertMessage(tx, {
+        heldPost = await insertReplyWithOffers(tx, {
           orgId,
           channelId: moved.channelId,
           threadId: replyThreadOf(moved),

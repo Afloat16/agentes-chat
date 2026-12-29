@@ -349,7 +349,7 @@ function OpenScreen({ message, card }: { message: Message; card: Extract<Card, {
   const web = appPagePath(page.web, card);
   const allowed = Boolean(here || web) && (!page.may || can(org, page.may));
   const agentId = message.author.id ?? "";
-  const { lead, button } = openPageWords(t, card, message, {
+  const { title, lead, button } = openPageWords(t, card, message, {
     screen,
     web: !here,
     locale: i18n.language,
@@ -357,6 +357,7 @@ function OpenScreen({ message, card }: { message: Message; card: Extract<Card, {
   return (
     <AskNote
       agentId={agentId}
+      title={allowed ? title : undefined}
       lead={lead}
       // Who may not open it reads why, with no dead button over the line that says it.
       text={allowed ? undefined : t("rightHand.open.notAllowed", { screen })}

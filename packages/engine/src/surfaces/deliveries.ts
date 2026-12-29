@@ -34,7 +34,7 @@ import { runAuthorityById } from "../authority";
 import { markChannelRead } from "../dms";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import { firstName } from "../format";
-import { isMediaAfterReply, mediaOf } from "../media";
+import { isCardAfterReply, isMediaAfterReply, mediaOf } from "../media";
 import { fileLink, messageLink, publicPageLink } from "../message-links";
 import { inMillisecondOf, postedBySql, readMarkFor } from "../message-place";
 import { fileIdsOf, mentionsAsNames, parseMentionHandles } from "../messages";
@@ -319,7 +319,8 @@ export async function queueSurfaceDelivery(db: Database, orgId: string, messageI
       ),
     );
   if (!message?.runId || message.builtin !== RIGHT_HAND || message.channelKind !== "dm") return false;
-  if (quietForPeople(message.meta) || isMediaAfterReply(message.meta)) return false;
+  if (quietForPeople(message.meta) || (isMediaAfterReply(message.meta) && !isCardAfterReply(message.meta)))
+    return false;
   // A card a surface turn posted only as the record of what it made at once: its reply says it, and the app's
   // notification would say it again.
   if (message.meta.doneOnSurface === true) return true;

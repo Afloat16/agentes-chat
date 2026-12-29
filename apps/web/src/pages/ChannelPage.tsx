@@ -6220,7 +6220,8 @@ const MessageLine = memo(function MessageLine({
   const voice = useMemo(() => voiceOf(m.meta), [m.meta]);
   const callRecap = useMemo(() => callRecapOf(m.meta), [m.meta]);
   const callRecording = useMemo(() => callRecordingOf(m.meta), [m.meta]);
-  // The one an agent adds after its own reply: a message of its own, not a reply (no feedback, no run's cards).
+  // What an agent adds after its own reply (a sticker, a card it offers): a message of its own, not a reply (no
+  // feedback, no run's cards).
   const mediaAfter = isMediaAfterReply(m.meta);
   // The run this message answers for (its steps, its browser, the questions it asked): none for that one.
   const replyRun = mediaAfter || m.deleted ? null : m.agentRunId;
@@ -6353,7 +6354,7 @@ const MessageLine = memo(function MessageLine({
     agentName: agent?.name ?? t("channel.unknownAgent"),
   });
   // A row with a bar has the same actions in a menu a long press opens on touch (an agent's sticker gets a person's).
-  const personBar = (m.author.type === "person" || mediaAfter) && !m.local && !m.deleted;
+  const personBar = (m.author.type === "person" || (mediaAfter && !card)) && !m.local && !m.deleted;
   const clockWords = formatTime(i18n.language, m.createdAt);
   const barred = !readOnly && (feedback || personBar);
   // Watched live here: the steps it took stay in the block, folded ("3 passos"), instead of the summary.

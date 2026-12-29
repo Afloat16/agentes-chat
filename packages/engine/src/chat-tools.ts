@@ -4,7 +4,7 @@ import { type ArtifactDeps, shareArtifact } from "./artifacts";
 import { recordAudit } from "./audit";
 import { channelNameIs, typedChannelName } from "./channels";
 import { POST_MESSAGE_TOOL, SEND_DM_TOOL } from "./chat-tool-names";
-import { answersAgentsOnly, answersQuestion, askerSpeaksIn } from "./consultations";
+import { answersAgentsOnly, answersQuestion, askerSpeaksIn, handedBackTo } from "./consultations";
 import { addAgentReaction, isValidReaction, normalizeReaction } from "./context/feedback";
 import { openPersonAgentDm } from "./dms";
 import { publishMessageCreated } from "./events";
@@ -17,10 +17,12 @@ import {
   insertMessage,
   isThreadArchived,
   messageView,
+  type NewMessage,
   unreachedAgents,
   unreachedNote,
   unreachedPeople,
 } from "./messages";
+import { insertReplyWithOffers } from "./offer-cards";
 import { enqueue } from "./outbox";
 import { runReadOutsideById } from "./outside";
 import { readThreadOf } from "./outsider";
@@ -569,7 +571,7 @@ export function createChatToolSource(deps: {
             body: text,
           });
           const missed = await unreachedPeople(ctx.db, { orgId: ctx.orgId, channelId: channel.id, body: text });
-          const message = await insertMessage(ctx.db, {
+          const words: NewMessage = {
             orgId: ctx.orgId,
             channelId: channel.id,
             threadId,
@@ -584,7 +586,13 @@ export function createChatToolSource(deps: {
               ...(missed.length > 0 ? { unreachedPeople: missed } : {}),
               ...((await runReadOutsideById(ctx.db, ctx.orgId, ctx.runId)) ? { readOutside: true } : {}),
             },
-          });
+          };
+          const message = asReply
+            ? await ctx.db.transaction(async (tx) => {
+                const read = ctx.triggerMessageId ? [ctx.triggerMessageId] : [];
+                return insertReplyWithOffers(tx, words, (await handedBackTo(tx, ctx.orgId, null, read)).answers);
+              })
+            : await insertMessage(ctx.db, words);
           if (asReply) {
             if (deps.pubsub) {
               const [view] = await withWikiLinks(ctx.db, ctx.orgId, [messageView(message)]);

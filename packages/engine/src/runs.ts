@@ -21,6 +21,7 @@ import { BRAIN_NAMES, type ComputerBrainKind, planName, SYSTEM_REFUSED } from ".
 import { kickSignInLine } from "./computer-queue";
 import { UNREADABLE_KEY } from "./errors";
 import { cutText, pgSafeJson } from "./format";
+import { wakeOffers } from "./held-offers";
 import { queueTaskWorkEnded } from "./issue-work";
 import { recordRunFinished } from "./operator-events";
 import { wakeNextRoutine } from "./routine-line";
@@ -906,6 +907,8 @@ export async function transitionRun(
     | undefined;
   if (from === "running" && ask?.machineId && ask.signIn)
     await kickSignInLine(db, ask.machineId, ask.signIn).catch(() => {});
+  // Its held cards had no reply to go under: a reply takes them with it, in its own transaction.
+  if (from === "running" && !(to === "done" && set.replyMessageId)) await wakeOffers(db, runId);
   // A routine's run no longer at work, ended or parked: its agent's next routine may start.
   if (row.background && (from === "queued" || from === "running") && to !== "running")
     await wakeNextRoutine(db, row.orgId, row.agentId, now).catch(() => {});

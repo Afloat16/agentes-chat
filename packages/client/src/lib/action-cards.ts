@@ -30,6 +30,7 @@ import { type ConnectedItem, connectionActs } from "./connected";
 import { isHttpsUrl, serverCovers } from "./custom-tools";
 import { formatUsd, joinNames } from "./format";
 import { agentGrammar } from "./grammar";
+import { isMediaAfterReply } from "./media";
 import { serverBody } from "./message-body";
 import { aiStateOf, PLAN_BRAIN } from "./no-ai";
 import type { Permission } from "./permissions";
@@ -181,27 +182,29 @@ export interface OpenPageCard {
  * What an Open card says: the step the person takes there (its why), else its message's own words (the right hand's
  * note on messages nobody answered), else nothing; then its button, which names where it goes. `screen` is the screen's name as the app shows it, an agent's or a
  * channel's (no `#`) for those pages, quoted so it reads in every language whatever its gender or case; `web`: the
- * phone opens it on the website.
+ * phone opens it on the website. With no words, right under its reply (`meta.mediaAfter`) it is the button alone; on its
+ * own, the screen's name titles it, and the button says only Open (`full`: the whole of it, for a screen reader).
  */
 export function openPageWords(
   t: TFunction,
   card: OpenPageCard,
   message: { body: string; meta?: Record<string, unknown> | null },
   { screen, web = false, locale }: { screen: string; web?: boolean; locale?: string },
-): { lead: string; button: string } {
+): { title: string; lead: string; button: string; full: string } {
   // The words every offer's message carries for pushes ("Open a screen") say nothing the button doesn't.
   const words =
     message.meta?.bodyCode === "action_open_page"
       ? ""
       : serverBody(t, message.body, message.meta ?? undefined, locale).trim();
   const lead = card.why.trim() || words;
-  const button =
+  const full =
     card.page === "agent"
       ? t("rightHand.open.agent", agentGrammar(screen))
       : card.page === "channel"
         ? t("rightHand.open.channel", { channel: screen })
         : t(web ? "rightHand.open.screenWeb" : "rightHand.open.screen", { screen });
-  return { lead, button };
+  const title = lead || isMediaAfterReply(message.meta) ? "" : card.page === "channel" ? `#${screen}` : screen;
+  return { title, lead, button: title && !web ? t("rightHand.open.open") : full, full };
 }
 
 /** "Ligar mensagens de voz" (`offer_voice_setup`): one click for the server's owner, an ask for anyone else. */
