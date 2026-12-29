@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -656,6 +656,89 @@ test("a newer pin that comes while a look is past its CLI is fetched right after
   await (cli as unknown as { running: Promise<void> | null }).running;
   expect(fetched).toHaveLength(2);
   expect(pickedCli("agy")).toContain("antigravity-10.0.1");
+});
+
+test("a newer pin doesn't wait out the failed download of the one before it", async () => {
+  const { at, fetched, sent } = sleeper();
+  await sent("10.0.0");
+  at.online = false;
+  at.now += 8 * 3600_000;
+  await sent("10.0.0");
+  expect(fetched).toHaveLength(1);
+  at.online = true;
+  at.now += 1;
+  await sent("10.0.1");
+  expect(fetched).toHaveLength(1);
+  at.now += 25 * 60_000;
+  await sent("10.0.1");
+  expect(fetched).toHaveLength(2);
+  expect(pickedCli("agy")).toContain("antigravity-10.0.1");
+});
+
+test("a newer pin that comes while a turn downloads the one before it is fetched right after, whether that lands or fails", async () => {
+  const made = tarball("antigravity", "9.9.9");
+  for (const end of ["lands", "fails"]) {
+    const [began, held] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    let wait = 60 * 60_000;
+    let calls = 0;
+    const { cli, told } = copies({
+      pins: pinsFor(made),
+      jitterMs: () => wait,
+      fetch: (async () => {
+        if (++calls === 2) {
+          began.resolve();
+          await held.promise;
+        }
+        return new Response(made.bytes);
+      }) as unknown as typeof fetch,
+    });
+    await cli.check();
+    // Its background fetch waits for its moment; a turn starts it now, and runs 9.9.9 meanwhile.
+    await cli.setPins(pinsFor(made, "10.0.0"));
+    await cli.ensure("antigravity");
+    await began.promise;
+    expect(pickedCli("agy")).toContain("antigravity-9.9.9");
+    wait = 0;
+    await cli.setPins(pinsFor(made, "10.0.1"));
+    if (end === "lands") held.resolve();
+    else held.reject(new TypeError("offline"));
+    await (cli as unknown as { running: Promise<void> | null }).running;
+    const versions = told.filter(([, s]) => s.state === "fetching").map(([, s]) => s.version);
+    expect([...new Set(versions)]).toEqual(["9.9.9", "10.0.0", "10.0.1"]);
+    expect(calls).toBe(3);
+    expect(pickedCli("agy")).toContain("antigravity-10.0.1");
+    setCliPick("agy", undefined);
+  }
+});
+
+test("of two lists that come at once, the last one stays, also for the next start", async () => {
+  const made = tarball("antigravity", "9.9.9");
+  const { cli, home } = copies({ bytes: made.bytes, sha256: made.sha256 });
+  await Promise.all([
+    cli.setPins(pinsFor(made, "10.0.0"), ["antigravity"]),
+    cli.setPins(pinsFor(made, "10.0.1"), ["antigravity"]),
+  ]);
+  expect(cli.file("antigravity")).toContain("antigravity-10.0.1");
+  const kept = JSON.parse(readFileSync(path.join(home, "cli-pins.json"), "utf8")) as CliPins;
+  expect(kept.antigravity.version).toBe("10.0.1");
+  await (cli as unknown as { running: Promise<void> | null }).running;
+});
+
+test("a timer that fires a millisecond before its time by the clock still fetches", async () => {
+  const { cli, at, made, fetched } = sleeper();
+  const timers = spyOn(globalThis, "setTimeout");
+  try {
+    await cli.setPins(pinsFor(made, "10.0.0"));
+    const [look, wait] = timers.mock.calls.find(([, ms]) => (ms ?? 0) >= 25 * 60_000) as [() => void, number];
+    await (cli as unknown as { running: Promise<void> | null }).running;
+    expect(fetched).toEqual([]);
+    at.now += wait - 1;
+    look();
+  } finally {
+    timers.mockRestore();
+  }
+  await (cli as unknown as { running: Promise<void> | null }).running;
+  expect(fetched).toHaveLength(1);
 });
 
 test("a newer pin at each wake doesn't put off a computer that slept past its moment; an awake one waits anew", async () => {

@@ -209,7 +209,7 @@ export class CliCopies {
   private pins: CliPins;
   private readonly platform: PinPlatform | null;
   private running: Promise<void> | null = null;
-  private readonly fetching = new Map<PinCli, Promise<Fetched>>();
+  private readonly fetching = new Map<PinCli, { version: string; done: Promise<Fetched> }>();
   private readonly failedAt = new Map<PinCli, number>();
   private readonly picked = new Map<PinCli, string | undefined>();
   private readonly states = new Map<PinCli, CliFetchState>();
@@ -283,21 +283,25 @@ export class CliCopies {
     }
     const sent = [...(Array.isArray(released) ? released : []), ...theirs];
     const follow = new Set([...this.released, ...sent.filter(isPinCli)]);
-    const samePins = JSON.stringify(next) === JSON.stringify(this.pins);
-    if (samePins && follow.size === this.released.size) {
+    const moved = PIN_CLIS.filter((cli) => JSON.stringify(next[cli]) !== JSON.stringify(this.pins[cli]));
+    const newlyReleased = follow.size !== this.released.size;
+    if (moved.length === 0 && !newlyReleased) {
       // Sent again at each reconnect, so also as a computer wakes: a download whose moment passed meanwhile is due now,
       // not at the next timed look, which a computer awake for a few minutes may never get to.
       if (this.waits && this.now() >= this.fetchFrom) this.lookAgain();
       return;
     }
-    if (follow.size !== this.released.size) {
-      this.released = follow;
+    // Both set before any write: a newer list that comes during one is never undone by this one.
+    this.released = follow;
+    this.pins = next;
+    // An earlier build's failure says nothing of the new one.
+    for (const cli of moved) this.failedAt.delete(cli);
+    if (newlyReleased) {
       await writeFile(path.join(this.opts.home, RELEASED_FILE), JSON.stringify([...follow]), { mode: 0o600 }).catch(
         () => undefined,
       );
     }
-    if (!samePins) {
-      this.pins = next;
+    if (moved.length > 0 && this.pins === next) {
       const list = JSON.stringify({ ...given, ...kept });
       await writeFile(path.join(this.opts.home, "cli-pins.json"), list, { mode: 0o600 }).catch(() => undefined);
     }
@@ -308,7 +312,8 @@ export class CliCopies {
     const wait = slept ? 0 : (this.opts.jitterMs?.() ?? 0);
     this.fetchFrom = this.now() + wait;
     this.lookAgain();
-    if (wait > 0) setTimeout(() => this.lookAgain(), wait).unref?.();
+    // A ms past the moment: Node's timers may fire one before it by the clock, and that look would leave the download.
+    if (wait > 0) setTimeout(() => this.lookAgain(), wait + 1).unref?.();
   }
 
   /** A look that begins after this: one already running may have passed the CLI that moved. */
@@ -373,7 +378,7 @@ export class CliCopies {
     return this.running;
   }
 
-  private async look(cli: PinCli) {
+  private async look(cli: PinCli): Promise<void> {
     const pin = this.pins[cli];
     const own = await this.ownOf(cli);
     if (own && ownCopyServes(pin, own.version)) return this.use(cli, undefined);
@@ -387,6 +392,12 @@ export class CliCopies {
     if ((failed && this.now() - failed < RETRY_MS) || this.now() < this.fetchFrom) {
       this.waits = true;
       return;
+    }
+    // A turn still fetches an earlier pin's build: this one's comes after it.
+    const going = this.fetching.get(cli);
+    if (going && going.version !== this.pins[cli].version) {
+      await going.done.catch(() => undefined);
+      return this.look(cli);
     }
     await this.useFetched(cli, await this.fetchOnce(cli));
   }
@@ -512,7 +523,7 @@ export class CliCopies {
    * which the pin may have moved past meanwhile.
    */
   private fetchOnce(cli: PinCli): Promise<Fetched> {
-    let running = this.fetching.get(cli);
+    let running = this.fetching.get(cli)?.done;
     if (!running) {
       const pin = this.pins[cli];
       const version = pin.version;
@@ -523,14 +534,15 @@ export class CliCopies {
           return { file, pin };
         })
         .catch((err: unknown) => {
-          this.failedAt.set(cli, this.now());
+          // Of a pin moved past meanwhile, it holds nothing back.
+          if (this.pins[cli].version === version) this.failedAt.set(cli, this.now());
           const reason = failureOf(err);
           this.opts.log(`${cli}: couldn't fetch ${version}: ${err instanceof Error ? err.message : String(err)}`);
           this.tell(cli, { state: "failed", version, reason });
           throw err;
         })
         .finally(() => this.fetching.delete(cli));
-      this.fetching.set(cli, running);
+      this.fetching.set(cli, { version, done: running });
     }
     return running;
   }
