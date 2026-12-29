@@ -84,13 +84,20 @@ function notesMcp() {
   return { connect, state };
 }
 
-/** Says every tool it is asked about changes data. */
+const DELETES = "Deletes the workspace's notes";
+
+/** Says every tool it is asked about changes data, or asks first when its words say it deletes. */
 const judge: Judge = {
   name: "fake",
-  ask: async ({ questions }) =>
-    Object.fromEntries(
-      Object.keys(questions).map((k) => [k, { choice: k.startsWith("level_") ? "write" : "changes_undoable" }]),
-    ),
+  ask: async ({ questions, state }) => {
+    const { tools } = state as { tools: Record<string, { description: string }> };
+    return Object.fromEntries(
+      Object.keys(questions).map((k) => {
+        const level = tools[k.split("_")[1] ?? ""]?.description === DELETES ? "approval" : "write";
+        return [k, { choice: k.startsWith("level_") ? level : "changes_undoable" }];
+      }),
+    );
+  },
 };
 
 async function connected() {
@@ -360,13 +367,52 @@ test("a tool that stops saying it only reads is a write, with the same words", a
   expect((await w.seen("workspace_notes")).scope).toBe(`custom:${w.id}:write`);
 });
 
-test("a destructive tool asks from the listing that says so, even when its level can't be worked out", async () => {
+test("a destructive tool asks from the listing that says so, even when its level can't be stored", async () => {
   const w = await connected();
   w.mcp.state.notesDestructive = true;
-  // The first session lists the tools; the one that works out the levels isn't answered.
-  let sessions = 0;
-  w.deps.connect = (...args) =>
-    sessions++ === 0 ? w.mcp.connect(...args) : Promise.reject(new Error("connect ETIMEDOUT"));
+  // Postgres keeps no NUL in a text: the levels of this listing are refused whole.
+  w.mcp.state.description = "\u0000";
   expect((await w.seen("workspace_notes")).sensitive).toBe(true);
   expect((await w.row()).access).toBe("read");
+});
+
+test("a tool's level comes from the very listing agents get, while its server is being updated", async () => {
+  const w = await connected();
+  w.mcp.state.notesReadOnly = false;
+  await w.seen("workspace_notes");
+  const old = w.mcp.state.notes;
+  // The first session reaches the new version of the server, the next one an instance still on the old.
+  let sessions = 0;
+  w.deps.connect = (...args) => {
+    w.mcp.state.notes = sessions++ === 1 ? old : DELETES;
+    return w.mcp.connect(...args);
+  };
+  for (let i = 0; i < 3; i++) await w.seen("workspace_notes");
+  const tool = await w.seen("workspace_notes");
+  expect(tool.description).toContain(DELETES);
+  expect(tool.sensitive).toBe(true);
+});
+
+test("a tool sent along undecided keeps the level a listing or another person gave it meanwhile", async () => {
+  const w = await connected();
+  w.mcp.state.notesReadOnly = false;
+  w.mcp.state.notes = DELETES;
+  expect((await w.seen("workspace_notes")).sensitive).toBe(true);
+  // A screen read before that turns another tool off.
+  const other = { name: "search_articles", access: "off" as const, label: "Search", confirmed: true };
+  const along = (access: "read" | "write") =>
+    saveCustomTools(w.deps, f.owner.id, f.org.id, w.id, {
+      label: "Notes",
+      tools: [other, { name: "workspace_notes", access, label: "Notes", confirmed: false }],
+    });
+  await along("read");
+  expect(await w.row()).toMatchObject({ access: "approval", confirmedAt: null });
+  expect((await w.row("search_articles")).access).toBe("off");
+  await w.save("read");
+  await along("write");
+  expect((await w.row()).access).toBe("read");
+  // Stored free before it was known to be sensitive.
+  await f.db.update(schema.customTools).set({ sensitive: true }).where(eq(schema.customTools.name, "workspace_notes"));
+  await along("write");
+  expect((await w.row()).access).toBe("approval");
 });

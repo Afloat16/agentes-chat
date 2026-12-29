@@ -1334,20 +1334,12 @@ describe("the connect flow: straight to the service, one notice with Ajustar, th
     await pressEsc(menu);
     await settle(2);
 
-    // A pick saves at once, the whole list as it now is.
+    // A pick saves at once, and names that tool alone: the others' levels may have changed since the page read them.
     await setUse("delete_customer", "Desligada");
-    expect(savedTools(state)).toEqual([
-      {
-        list_tickets: "read",
-        get_ticket: "read",
-        create_ticket: "write",
-        close_ticket: "approval",
-        delete_customer: "off",
-      },
-    ]);
+    expect(savedTools(state)).toEqual([{ delete_customer: "off" }]);
     // "Usa sozinho" on the undecided one: the level the classifier suggested, and it is no longer new.
     await setUse("close_ticket", "Usa sozinho");
-    expect(savedTools(state).at(-1)).toMatchObject({ close_ticket: "write", delete_customer: "off" });
+    expect(savedTools(state).at(-1)).toEqual({ close_ticket: "write" });
     const sent = state.calls.filter((c) => c.method === "customConnectors.saveTools").at(-1)?.args[2] as {
       tools: { name: string; confirmed: boolean }[];
     };

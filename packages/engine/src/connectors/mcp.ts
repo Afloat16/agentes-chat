@@ -69,6 +69,7 @@ import {
   instructionsOf,
   isCustom,
   keepInstructions,
+  keptToolRows,
   levelsBehind,
   SERVER_INSTRUCTIONS_MAX_CHARS,
   syncCustomTools,
@@ -471,7 +472,8 @@ export async function mcpSessionOver(transport: Transport): Promise<McpSession> 
         cursor = res.nextCursor;
         if (!cursor) break;
       }
-      return tools;
+      // A name listed twice is one tool, the last.
+      return [...new Map(tools.map((t) => [t.name, t])).values()];
     },
     async callTool(name, args, meta) {
       const res = (await client.callTool({ name, arguments: args, ...(meta ? { _meta: meta } : {}) })) as {
@@ -880,18 +882,25 @@ export function createConnectorToolSource(
         ? await githubListingHeaders(deps, deps.githubApp, { db: deps.db, orgId: connection.orgId }, connection)
         : undefined;
     if (auth === null) throw new NoGitHubAppToken("no installation of the GitHub App to list GitHub's tools with");
+    const existing = isCustom(connection) ? await keptToolRows(deps.db, connection) : [];
     const listed = await withSession(
       connection,
-      async (s) => ({ tools: await s.listTools(), instructions: instructionsOf(s), serves: servedAgentsOf(s) }),
+      async (s) => ({
+        tools: await s.listTools(),
+        info: s.serverInfo?.() ?? null,
+        instructions: instructionsOf(s),
+        serves: servedAgentsOf(s),
+      }),
       auth,
     );
     const reclassify = isCustom(connection)
-      ? () => syncCustomTools({ ...deps, connect }, connection).finally(() => reclassified++)
+      ? () =>
+          syncCustomTools(deps, connection, { ...listed, listed: listed.tools, existing, account: null }).finally(
+            () => reclassified++,
+          )
       : undefined;
     const behind =
-      isCustom(connection) &&
-      !composioServiceOf(connection.serverUrl) &&
-      (await levelsBehind(deps.db, connection, listed.tools));
+      isCustom(connection) && !composioServiceOf(connection.serverUrl) && levelsBehind(existing, listed.tools);
     const pinned = pinnedTool(connection);
     const tools = await applyToolPins({ ...deps, reclassify, behind }, connection, listed.tools, pinned);
     // What its screen shows is what agents read: a server that changed its words alone is kept here.

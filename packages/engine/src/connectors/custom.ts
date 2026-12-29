@@ -299,6 +299,11 @@ async function toolRows(db: Executor, connectionIds: string[]) {
 }
 
 type ToolRow = typeof customTools.$inferSelect;
+
+/** Every tool a connection ever listed, those its server took away too. */
+const storedTools = (db: Executor, connectionId: string): Promise<ToolRow[]> =>
+  db.select().from(customTools).where(eq(customTools.connectionId, connectionId)).orderBy(asc(customTools.name));
+
 const AMBIGUOUS: readonly string[] = ["judge", "judge_failed"];
 const isPending = (t: ToolRow) => AMBIGUOUS.includes(t.suggestionSource ?? "") && t.confirmedAt === null;
 
@@ -827,6 +832,9 @@ async function readServer(deps: CustomDeps, c: ConnectorConnection) {
   });
 }
 
+/** What a listing for agents read of a server, and the tools stored for it before it was asked (`keptToolRows`). */
+export type ServerRead = Awaited<ReturnType<typeof readServer>> & { existing: ToolRow[] };
+
 /** The server couldn't be reached or its tools couldn't be listed; the reason is kept as the server's `toolsError`. */
 export class ToolsUnreadable extends Error {}
 
@@ -840,9 +848,9 @@ const warned = (t: { destructiveHint?: boolean | null } | undefined) => t?.destr
  * Whether a listing says of a tool what its level wasn't worked out from: a tool with no row, a destructive warning
  * its row lacks, a read-only word taken back. A tool's pin holds none of them.
  */
-export async function levelsBehind(db: Database, connection: { id: string; orgId: string }, listed: ToolToClassify[]) {
-  const rows = new Map((await keptToolRows(db, connection)).map((t) => [t.name, t]));
-  return [...new Map(listed.map((t) => [t.name, t])).values()].some((tool) => {
+export function levelsBehind(existing: ToolRow[], listed: ToolToClassify[]) {
+  const rows = new Map(existing.filter((t) => !t.removedAt).map((t) => [t.name, t]));
+  return listed.some((tool) => {
     const row = rows.get(tool.name);
     return !row || (warned(tool) && !warned(row)) || (row.readOnlyHint === true && tool.readOnlyHint !== true);
   });
@@ -859,12 +867,14 @@ export async function levelsBehind(db: Database, connection: { id: string; orgId
  * nobody set by hand follows a stricter suggestion (a read that became a write);
  * no level ever gets looser here, whichever of two listings ends last: each writes over the rows as they are once it
  * has the lock (`lockLevels`), not as they were before it asked the server and the judge.
+ * `read`: a listing the caller just made. Asked again, a server being updated may answer with other words than the ones
+ * agents are about to get.
  */
-export async function syncCustomTools(deps: CustomDeps, c: ConnectorConnection) {
+export async function syncCustomTools(deps: CustomDeps, c: ConnectorConnection, read?: ServerRead) {
   const preset = presetOf(c);
   // Read before the server is asked: a tool that comes in meanwhile isn't one this listing says is gone.
-  const existing = await deps.db.select().from(customTools).where(eq(customTools.connectionId, c.id));
-  const { listed, info, instructions, account } = await readServer(deps, c).catch(async (error: unknown) => {
+  const existing = read?.existing ?? (await storedTools(deps.db, c.id));
+  const unreadable = async (error: unknown) => {
     const reason = oneLine(error instanceof Error ? error.message : String(error), 200) || "failed";
     deps.log?.warn("custom connector tools unreadable", { orgId: c.orgId, connectionId: c.id, reason });
     // A connection marked to reconnect keeps its own reason, and one signed in again meanwhile has none: a Reconnect
@@ -880,7 +890,8 @@ export async function syncCustomTools(deps: CustomDeps, c: ConnectorConnection) 
         ),
       );
     throw new ToolsUnreadable(reason, { cause: error });
-  });
+  };
+  const { listed, info, instructions, account } = read ?? (await readServer(deps, c).catch(unreadable));
   if (account) await keepAccount(deps.db, c, account);
   const composio = composioServiceOf(c.serverUrl);
   const writeTools = composio
@@ -912,11 +923,10 @@ export async function syncCustomTools(deps: CustomDeps, c: ConnectorConnection) 
   });
   await deps.db.transaction(async (tx) => {
     await lockLevels(tx, c.id);
-    const rows = await tx.select().from(customTools).where(eq(customTools.connectionId, c.id));
+    const rows = await storedTools(tx, c.id);
     const byName = new Map(rows.map((t) => [t.name, t]));
     const seen = new Set<string>();
-    // The last of two tools with one name is the one agents get.
-    for (const tool of new Map(listed.map((t) => [t.name, t])).values()) {
+    for (const tool of listed) {
       seen.add(tool.name);
       const old = byName.get(tool.name);
       // Another listing brought its warning while this one was read and judged, and may be the newer: its word stays.
@@ -1312,8 +1322,8 @@ export async function refreshCustomServer(deps: CustomDeps, actorId: string, org
 }
 
 /**
- * A person's decision on one tool. `confirmed: false` = the suggestion applies, but it still waits for a decision, and
- * a tool that asks since its server marked it destructive goes on asking.
+ * A person's decision on one tool. `confirmed: false` = nobody's: it gives a level to a tool that has none, which still
+ * waits for a decision, and leaves any other as it is.
  */
 export interface ToolDecisionInput {
   name: string;
@@ -1349,8 +1359,16 @@ export async function saveCustomTools(
     await lockLevels(tx, c.id);
     const rows = await toolRows(tx, [c.id]);
     const known = new Map(rows.map((t) => [t.name, t]));
+    const isFree = (t: { access: string | null }) => t.access === "read" || t.access === "write";
     const given = typeof input.tools === "function" ? input.tools(rows) : input.tools;
-    for (const t of given) {
+    const tools = given.flatMap((t): ToolDecisionInput[] => {
+      const row = known.get(t.name);
+      if (t.confirmed !== false || !row || !DECISIONS.includes(row.access as ToolDecision)) return [t];
+      // A level nobody chose is the one a screen read, maybe before a listing or another person changed it: the row's
+      // stays, but for a sensitive tool stored as free, which may only ask or be off.
+      return row.sensitive && isFree(row) ? [{ ...t, access: "approval" }] : [];
+    });
+    for (const t of tools) {
       if (!DECISIONS.includes(t.access)) throw new ValidationError(`Invalid access for ${t.name}`);
       const row = known.get(t.name);
       if (!row) throw new ValidationError(`Unknown tool ${t.name}`);
@@ -1362,13 +1380,6 @@ export async function saveCustomTools(
         );
       }
     }
-    const isFree = (t: ToolDecisionInput) => t.access === "read" || t.access === "write";
-    // A level nobody chose is the one a screen read, maybe before the server's warning: it never frees the tool.
-    const tools = given.map((t) => {
-      const row = known.get(t.name);
-      const stale = t.confirmed === false && isFree(t) && warned(row) && row?.access === "approval";
-      return stale ? { ...t, access: "approval" as const } : t;
-    });
     const asked = input.label.trim();
     const label = asked && asked !== c.label ? await checkLabel(tx, orgId, asked, c) : c.label;
     for (const t of tools) {
@@ -1417,13 +1428,14 @@ export async function saveCustomTools(
  */
 export async function classifiedTools(db: Database, connection: { id: string; orgId: string }) {
   const rows = await keptToolRows(db, connection);
-  return rows.filter((t) => ACCESS.includes(t.access as ToolAccess));
+  return rows.filter((t) => !t.removedAt && ACCESS.includes(t.access as ToolAccess));
 }
 
 const toolsKey = (c: { id: string; orgId: string }) => `${c.orgId}:tools:${c.id}`;
 
-const keptToolRows = async (db: Database, c: { id: string; orgId: string }) =>
-  (await caches.connections.getOrLoad(toolsKey(c), () => toolRows(db, [c.id]))) as ToolRow[];
+/** `storedTools`, kept. */
+export const keptToolRows = async (db: Database, c: { id: string; orgId: string }) =>
+  (await caches.connections.getOrLoad(toolsKey(c), () => storedTools(db, c.id))) as ToolRow[];
 
 /**
  * Applies our suggestion to every tool with no level yet (admins), in one call:

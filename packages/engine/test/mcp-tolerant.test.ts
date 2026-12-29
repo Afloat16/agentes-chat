@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { schema } from "@agenteschat/db";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { connectCustomServer, type McpConnect, mcpSessionOver, refreshCustomServer, tolerantMcpFetch } from "../src";
@@ -160,6 +161,8 @@ describe("a server whose tools can't be read", () => {
       ["buscar_empresas", "a segunda"],
       ["consultar_cnpj", "Consulta um CNPJ"],
     ]);
+    const pins = await f.db.select().from(schema.connectorToolPins).orderBy(schema.connectorToolPins.toolName);
+    expect(pins.map((p) => p.description)).toEqual(["a segunda", "Consulta um CNPJ"]);
   });
 
   test("a failure after the tools were read is still an error, not a quiet refresh", async () => {
