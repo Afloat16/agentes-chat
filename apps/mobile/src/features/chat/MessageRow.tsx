@@ -1039,9 +1039,9 @@ function RowBody({
               </MentionedSessions>
             </ClippedMessage>
           ) : null}
+          {player}
+          {passed(myFill, Boolean(body || player || quote), solidInk)}
         </MyTintContext.Provider>
-        {player}
-        {passed(myFill, Boolean(body || player || quote), solidInk)}
       </View>
     ) : null;
     return shaking(
