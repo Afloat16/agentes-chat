@@ -28,6 +28,8 @@
 - A retried job continues from the saved transcript. A crash between running a non-sensitive tool and saving can repeat that tool; sensitive actions can't repeat (`executed_at`).
 - Tool results are capped at 50 000 characters for the model and 4 000 in steps.
 
+*Amended 2026-12-29:* the cap stays, and a text longer than one result is read in parts, never with a piece missing. `read_file` cut the middle of a long file and had no way to ask for it, so of a 90-minute meeting's transcript (about 120 000 characters) an agent read the first 24 000 and the last 16 000. `read_file`, `read_artifact`, `read_wiki_page` and the skills' readers now share one rule (`textPage` in `packages/engine/src/text-pages.ts`): 40 000 characters from `offset`, with how long the text is and the offset that goes on said before the part and after it. For a computer brain a part is at most 35 000 bytes instead: measured on Codex 0.177.3, a result past 48 000 bytes (10 000 tokens of 4 bytes and a fifth more) loses its middle inside Codex. There every part of a text is as long, the most whole thousands of characters that fit in its heaviest stretch: Claude asks for several at once, counting the offsets by itself, and where the parts differed a little it skipped a line between two and had to read them again. What a command prints is still cut in the middle: its start and its end are what matters there.
+
 ## Addendum (2026-10-30): "Aprovar sempre"
 
 Amended by ADR 0182 (2026-11-13): runs sharing an approval card run their approved actions in the order the agent asked; a run whose decisions are all in may first wait for another run's request asked before its own, and an action approved before an earlier request was refused or expired doesn't run.

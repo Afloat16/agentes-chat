@@ -47,6 +47,7 @@ import {
   skillZipOfFile,
 } from "./skills";
 import { notSaidOnSurface, surfaceSetup, undoOnSurface, waitsInApp } from "./surfaces/setup-words";
+import { OFFSET_INPUT, textPage } from "./text-pages";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 
 export const OFFER_INSTALL_SKILL_TOOL = "offer_install_skill";
@@ -194,27 +195,10 @@ async function skillToRead(ctx: ToolContext, name: string) {
   return skill ? { skill, managed: true } : null;
 }
 
-const OFFSET_INPUT = { type: "integer", minimum: 0, maximum: 2_147_483_647 };
-
-/** The start of a text that fits in `max` bytes of UTF-8, never with half a character at its end. */
-const cutBytes = (text: string, max: number) =>
-  new TextDecoder("utf-8", { ignoreBOM: true }).decode(new TextEncoder().encode(text).subarray(0, max), {
-    stream: true,
-  });
-
-/**
- * A skill's text from `input.offset` on, as much as one call shows; more left says the offset that goes on, before
- * the text too: said only after a long page, a model follows the half it has as if it were the whole. Through the
- * bridge a page is smaller, and measured in bytes (`bridgeReadBytes`).
- */
+/** A skill's text as one call shows it (`textPage`). */
 function pageOf(text: string, input: Record<string, unknown>, ctx: ToolContext): string {
-  const offset = typeof input.offset === "number" ? input.offset : 0;
-  const page = cutText(text.slice(offset, offset + SKILL_LIMITS.fileReadChars + 1), SKILL_LIMITS.fileReadChars);
-  const part = ctx.bridge ? cutBytes(page, SKILL_LIMITS.bridgeReadBytes) : page;
-  const next = offset + part.length;
-  const left = text.length - next;
-  if (left <= 0 || !part) return part;
-  return `[Not the whole text: ${left} more characters follow this part. Read them (offset ${next}) before you act on it.]\n${part}\n[${left} more characters: call this again with offset ${next}]`;
+  const { before, part, after } = textPage(text, input, ctx);
+  return `${before}${part}${after}`;
 }
 
 /** The files `load_skill` names one by one: the list goes into the conversation of every run that loads the skill. */
