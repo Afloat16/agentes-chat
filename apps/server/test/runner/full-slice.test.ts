@@ -116,6 +116,16 @@ test("a slice is full with under 64 left; no limit, no cgroups or an agent's own
   expect(fullSlice(UID, open.root)).toBeNull();
 });
 
+test("an empty scope, whose program has just ended, is left alone: only what makes room is ended", async () => {
+  const pc = computer();
+  pc.add("run-u1.scope", { tasks: 600, procs: [{ pid: 11 }] });
+  pc.add("run-u2.scope", { tasks: 400, procs: [{ pid: 21 }] });
+  pc.add("run-u3.scope", { tasks: 0 });
+  expect(await pc.free({ kept: () => ({ held: { pids: [11], browser: false, all: false } }) })).toBeNull();
+  expect(pc.ran).toEqual(["stop --no-block run-u2.scope"]);
+  expect(pc.left()).toEqual(["run-u1.scope", "run-u3.scope"]);
+});
+
 test("what the agent left running is ended, the biggest first and only until half the limit is free", async () => {
   const pc = computer();
   pc.add("run-u1.scope", { tasks: 30, procs: [{ pid: 11 }] });

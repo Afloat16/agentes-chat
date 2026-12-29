@@ -22,6 +22,7 @@ import {
   agentGid,
   agentSubids,
   agentTmpMemoryBytes,
+  containersUnit,
   idleTmpLines,
   readAgentUsers,
   systemLauncher,
@@ -35,7 +36,7 @@ import {
 import { browserBand, browserPortsForUid } from "../../runner/browser-ports";
 import { CallPriority } from "../../runner/call-priority";
 import { freeSlice, fullSlice, SliceFull } from "../../runner/full-slice";
-import { defaultSystem, Holds } from "../../runner/holds";
+import { defaultSystem, Holds, keepScope } from "../../runner/holds";
 import { LoopbackGuard, RUNNER_NFT_TABLE } from "../../runner/loopback-guard";
 import {
   AGENT_DISK_TMP_ROOT,
@@ -197,6 +198,8 @@ let C: AgentUser | undefined;
 let D: AgentUser | undefined;
 /** The fifth: its /tmp in the agents' pool. */
 let E: AgentUser | undefined;
+/** The sixth: its slice filled by what it left running. */
+let F: AgentUser | undefined;
 let guard: LoopbackGuard;
 let policy: BindPolicyOptions;
 const running: ChildProcess[] = [];
@@ -350,12 +353,15 @@ function ours() {
 
 const alive = (pid: number) => existsSync(`/proc/${pid}`);
 
-/** A program `user` left running: a scope of its own, its starter gone. Its pid. */
-async function left(user: AgentUser, command: string) {
-  runAs(user, ["/bin/sh", "-c", `setsid ${command} >/dev/null 2>&1 </dev/null &`]);
-  const found = () => runSync("pgrep", ["-u", String(user.uid), "-x", "-f", command]).output.trim();
-  await until(() => /^\d+$/.test(found()), 10_000);
-  return Number(found());
+/** A program `user` left running (`vars`: set for it alone): a scope of its own, its starter gone. Its pid. */
+async function left(user: AgentUser, command: string, vars = "") {
+  runAs(user, ["/bin/sh", "-c", `${vars} setsid ${command} >/dev/null 2>&1 </dev/null &`]);
+  let found = "";
+  await until(() => {
+    found = runSync("pgrep", ["-u", String(user.uid), "-x", "-f", command]).output.trim();
+    return /^\d+$/.test(found);
+  }, 10_000);
+  return Number(found);
 }
 
 /** A Python program in the agent's home: the command that runs it. */
@@ -365,11 +371,11 @@ function script(user: AgentUser, name: string, text: string) {
   return `${PYTHON} ${file}`;
 }
 
-/** Lowers an agent's limit of processes to 300 more than twice what it has; `back` undoes it. */
-function lowerLimit(user: AgentUser) {
+/** Lowers an agent's limit of processes to `room` more than twice what it has; `back` undoes it. */
+function lowerLimit(user: AgentUser, room = 300) {
   const slice = agentSlice(user.uid);
   const limit = runSync("systemctl", ["show", "--property=TasksMax", "--value", slice]).output.trim();
-  const max = 2 * Number(readFileSync(path.join(agentCgroup(user.uid), "pids.current"), "utf8")) + 300;
+  const max = 2 * Number(readFileSync(path.join(agentCgroup(user.uid), "pids.current"), "utf8")) + room;
   const set = (value: string) => must("systemctl", ["set-property", "--runtime", slice, `TasksMax=${value}`]);
   set(String(max));
   return { max, back: () => set(limit) };
@@ -411,7 +417,7 @@ describe.if(ROOT)("the agents' isolation on this computer, as root", () => {
     runSync("ip", ["link", "del", GUEST.bridge]);
     runSync("ip", ["link", "del", GUEST.veth]);
     runSync("ip", ["netns", "del", GUEST.ns]);
-    for (const u of [A, B, C, D, E]) {
+    for (const u of [A, B, C, D, E, F]) {
       if (!u) continue;
       runSync("systemctl", ["stop", agentSlice(u.uid)]);
       runSync("userdel", ["-r", u.user]);
@@ -1240,6 +1246,113 @@ while True:
       back();
       for (const pid of [fill, program]) if (pid && alive(pid)) process.kill(pid, "SIGKILL");
       runSync("pkill", ["-KILL", "-u", String(A.uid), "-x", "-f", "sleep 900"]);
+    }
+  });
+
+  test("a server left running whose threads fill an agent's slice ends whole and alone: what the agent uses beside it stays, and it starts again", async () => {
+    if (!has("/usr/bin/systemd-inhibit") || ours() === null) {
+      console.log("no logind here");
+      return;
+    }
+    F = users.ensure({ id: "f0000000-0000-4000-8000-000000000006", handle: "f", name: "Agent F" });
+    const agent = F;
+    const slice = agentSlice(agent.uid);
+    if (BPF) ensureBrowserBindPolicy(agent, RUNNER, policy);
+    else must("systemctl", ["start", slice]);
+    const tasksIn = (dir: string) => Number(readFileSync(path.join(dir, "pids.current"), "utf8"));
+    const cgroupOf = (pid: number) =>
+      `/sys/fs/cgroup${readFileSync(`/proc/${pid}/cgroup`, "utf8").trim().slice("0::".length)}`;
+    // Many threads in few processes, each the last one's child. Refused one, it goes on asking: the slice stays full.
+    const server = `import subprocess, sys, threading, time
+def again(start):
+    while True:
+        try:
+            return start()
+        except (OSError, RuntimeError):
+            time.sleep(0.01)
+for _ in range(40):
+    again(lambda: threading.Thread(target=time.sleep, args=(900,)).start())
+again(lambda: subprocess.Popen([sys.executable, __file__, "helper"]))
+`;
+    const threads =
+      "import threading, time\nfor _ in range(350): threading.Thread(target=time.sleep, args=(900,)).start()\n";
+    const display = 77;
+    const containers = containersUnit(agent.uid);
+    const holds = new Holds({ home: HOME, log: (line) => console.log(`holds: ${line}`) });
+    const ids: string[] = [];
+    const locks = () => ids.map((id) => path.join(agentCgroup(agent.uid), keepScope(id)));
+    const keep = async (pid: number) => {
+      const holdId = `c0000000-0000-4000-8000-0000000000b${ids.length}`;
+      await holds.start({ id: agent.id, handle: "f" }, agent, { op: "keep.start", holdId, pid });
+      ids.push(holdId);
+      return pid;
+    };
+    let back = () => {};
+    try {
+      // Its desktop's own process, a program on its screen, its containers' service and a program it keeps running.
+      const session = await left(agent, "sleep 903");
+      const stays = [session, await left(agent, "sleep 904", `DISPLAY=:${display}`)];
+      must("systemd-run", ["--quiet", "--collect", `--unit=${containers}`, `--slice=${slice}`, "/bin/sleep", "905"]);
+      stays.push(Number(must("systemctl", ["show", "--property=MainPID", "--value", containers])));
+      stays.push(await keep(await left(agent, "sleep 906")));
+      const limit = lowerLimit(agent, 600);
+      const { max } = limit;
+      back = limit.back;
+      for (const biggest of [false, true]) {
+        // The second time it also keeps one with more threads than the server: the biggest there, so looked at first.
+        const big = biggest ? await left(agent, script(agent, "big.py", threads)) : 0;
+        if (big) {
+          await until(() => tasksIn(cgroupOf(big)) > 350, 30_000);
+          stays.push(await keep(big));
+        }
+        const orphan = await left(agent, script(agent, "server.py", server));
+        const scope = cgroupOf(orphan);
+        const full = () => tasksIn(agentCgroup(agent.uid)) >= max;
+        await until(full, 60_000);
+        // A lock goes at its next look there, as the test above waits for: now, so nothing else changes meanwhile.
+        for (const id of ids) runSync("systemctl", ["kill", "--signal=SIGKILL", keepScope(id)]);
+        await until(() => !locks().some(existsSync) && full(), 30_000);
+
+        const tasks = tasksIn(scope);
+        const processes = readFileSync(path.join(scope, "cgroup.procs"), "utf8").trim().split("\n").length;
+        console.log(`the server left running: ${tasks} of ${max} processes and threads, in ${processes} processes`);
+        expect(tasks).toBeGreaterThan(10 * processes);
+        if (big) expect(tasksIn(cgroupOf(big))).toBeGreaterThan(tasks);
+        else expect(tasks).toBeGreaterThan(0.9 * max);
+        const found = fullSlice(agent.uid);
+        expect(found).toEqual({ slice, max, shared: false });
+        if (!found) return;
+        expect(runAs(agent, ["/bin/echo", "works"]).out).toContain("Cannot fork");
+        if (BPF) {
+          expect(() => ensureBrowserBindPolicy(agent, RUNNER, policy)).toThrow(
+            /isolation check couldn't run: (.|\n)*Cannot fork/,
+          );
+        }
+
+        const lines: string[] = [];
+        const why = await freeSlice(new SliceFull(agent.uid, found, ""), {
+          kept: () => ({ desktop: { pids: [session], display }, held: holds.keeps(agent.id) }),
+          idle: () => true,
+          log: (line) => lines.push(line),
+        });
+        console.log(`freed: ${lines.join(" | ")}`);
+        expect(why).toBeNull();
+        expect(lines).toEqual([expect.stringContaining(`ending what it left in ${path.basename(scope)} (`)]);
+        // What it says ended is every thread, not the processes alone.
+        expect(Number(/\((\d+) of them, mostly python3/.exec(lines[0] ?? "")?.[1])).toBeGreaterThanOrEqual(tasks);
+        await until(() => !existsSync(scope), 10_000);
+        expect(alive(orphan)).toBe(false);
+        expect(stays.map(alive)).toEqual(stays.map(() => true));
+        expect(holds.report().live).toEqual(ids);
+        // The same slice, with nothing restarted.
+        expect(runAs(agent, ["/bin/echo", "works"]).out).toBe("works");
+        if (BPF) ensureBrowserBindPolicy(agent, RUNNER, policy);
+      }
+    } finally {
+      holds.close();
+      back();
+      runSync("systemctl", ["stop", containers]);
+      runSync("pkill", ["-KILL", "-u", String(agent.uid)]);
     }
   });
 

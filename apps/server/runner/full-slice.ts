@@ -121,7 +121,10 @@ export function isTaskWrapper(argv: string[]): boolean {
   return argv.length > 2 && (via === "task-wrapper" || path.basename(via) === "wrap.mjs");
 }
 
-/** The scopes in the agent's slice and its sub-slices, biggest first; never a hold's lock, nor the containers' service. */
+/**
+ * The scopes in the agent's slice and its sub-slices, biggest first; never a hold's lock, nor the containers' service,
+ * nor an empty one, whose program has just ended (the check that found the slice full): ending it frees nothing.
+ */
 async function scopesOf(uid: number, slice: string): Promise<Scope[]> {
   const lock = keepScope("").replace(/\.scope$/, "");
   const list = async (at: string, browser: boolean) => {
@@ -138,7 +141,10 @@ async function scopesOf(uid: number, slice: string): Promise<Scope[]> {
     list(path.join(slice, agentCategorySlice(uid, "cli")), false),
     list(path.join(slice, agentCategorySlice(uid, "browser")), true),
   ]);
-  return found.flat().sort((a, b) => b.tasks - a.tasks);
+  return found
+    .flat()
+    .filter((scope) => scope.tasks > 0)
+    .sort((a, b) => b.tasks - a.tasks);
 }
 
 /** What a scope is in use for, null when nothing: `name` is then the program most of its processes run. */
