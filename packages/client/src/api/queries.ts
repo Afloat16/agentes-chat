@@ -6232,6 +6232,8 @@ export const useRun = (orgId: string, runId: string | null) => {
     queryKey: keys.run(orgId, runId ?? ""),
     queryFn: () => api.agents.run(orgId, runId ?? ""),
     enabled: runId !== null,
+    // One still going has more steps each time it is opened.
+    staleTime: (query) => (query.state.data?.run?.finishedAt ? 30_000 : 0),
   });
 };
 

@@ -226,10 +226,35 @@ export const ToolsAndAccessDrive: StoryObj = screen(page("?tab=access"), {
 export const Skills: StoryObj = screen(page("?tab=skills"));
 export const Memory: StoryObj = screen(page("?tab=memory"));
 export const Activity: StoryObj = screen(page("?tab=activity"));
+/** A run's recorded steps, unfolded: what one wrote, and one that failed. */
+export const ActivitySteps: StoryObj = screen(page("?tab=activity"), {
+  state: (state) => {
+    const run = state.runs.find((r) => r.agentId === ADA_ID);
+    const at = run?.createdAt ?? "";
+    const calls = [
+      ["write_file", { path: "src/login.ts", content: "export const ok = true;\n" }, "Wrote src/login.ts.", false],
+      ["read_file", { path: "src/session.ts" }, "src/session.ts not found", true],
+    ] as const;
+    if (run)
+      state.runSteps = {
+        [run.id]: calls.flatMap(([name, input, content, isError], i) => [
+          { seq: i * 2, kind: "tool_call", data: { toolUseId: `t${i}`, name, input }, createdAt: at },
+          { seq: i * 2 + 1, kind: "tool_result", data: { toolUseId: `t${i}`, name, content, isError }, createdAt: at },
+        ]),
+      };
+    return state;
+  },
+  play: async () => {
+    await userEvent.click(await onPage(".agp-run .ac-disclosure__summary"));
+    const lines = '.agp-run .ac-tools [aria-expanded="false"]';
+    await onPage(lines);
+    for (const line of document.querySelectorAll(lines)) await userEvent.click(line);
+  },
+});
 /** Under the runs, the month's and the week's numbers, unfolded. */
 export const ActivityPerformance: StoryObj = screen(page("?tab=activity"), {
   play: async () => {
-    await userEvent.click(await onPage(".ac-disclosure__summary"));
+    await userEvent.click(await onPage(".agp-foldhead"));
     (await body().findByText("runs per day", {}, { timeout: 5000 })).scrollIntoView({ block: "center" });
   },
 });

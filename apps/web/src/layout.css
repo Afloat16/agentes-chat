@@ -10813,7 +10813,7 @@ html:not([data-pointer]) .agp-chipbtn:focus-visible {
   gap: 5px;
   min-width: 0;
 }
-.agp-run__t b {
+.agp-run__t > b {
   font-size: var(--text-md);
   font-weight: 600;
   overflow-wrap: anywhere;

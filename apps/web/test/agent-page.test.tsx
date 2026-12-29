@@ -1502,6 +1502,76 @@ describe("agent page: activity", () => {
     expect(runs.textContent).not.toContain("- Verificado");
   });
 
+  test("a run opens on its recorded steps, each on what its tool was given and answered; a private one doesn't", async () => {
+    const at = NOW.toISOString();
+    const state = seedState();
+    state.runs = [
+      extra({ id: "run-s", what: "corrige o login", finishedAt: at }),
+      extra({ id: "run-p", what: "", private: true, finishedAt: at }),
+    ];
+    const step = (seq: number, kind: string, data: Record<string, unknown>) => ({ seq, kind, data, createdAt: at });
+    state.runSteps = {
+      "run-s": [
+        step(1, "tool_call", { toolUseId: "a", name: "write_file", input: { path: "login.ts", content: "ok = 1;" } }),
+        step(2, "tool_result", { toolUseId: "a", name: "write_file", isError: false, content: "Wrote login.ts." }),
+        step(3, "tool_call", { toolUseId: "b", name: "read_file", input: { path: "gone.ts" } }),
+        step(4, "tool_result", { toolUseId: "b", name: "read_file", isError: true, content: "gone.ts not found" }),
+      ],
+    };
+    await go("?tab=activity", state);
+    const runs = screen().getByRole("region", { name: "Execuções" });
+    // Two runs, one of them private: one fold.
+    const fold = within(runs).getByText("Ver passos").closest("details") as HTMLDetailsElement;
+    expect(fold.textContent).not.toContain("login.ts");
+    await act(async () => {
+      fold.open = true;
+      fireEvent(fold, new Event("toggle"));
+    });
+    await settle(4);
+    for (const line of within(fold).getAllByRole("button", { expanded: false })) await click(line);
+    expect(fold.textContent).toContain("+ ok = 1;");
+    expect(fold.textContent).toContain("Wrote login.ts.");
+    expect(fold.textContent).toContain("gone.ts not found");
+  });
+
+  test("a run of 200 calls opens on its last 20, the earlier ones 20 at a time, and folds back to them", async () => {
+    const at = NOW.toISOString();
+    const state = seedState();
+    state.runs = [extra({ id: "run-l", what: "revisa a wiki", finishedAt: at })];
+    state.runSteps = {
+      "run-l": Array.from({ length: 200 }, (_, i) => {
+        const call = { toolUseId: `call-${i}`, name: "read_file" };
+        return [
+          { seq: i * 2, kind: "tool_call", data: { ...call, input: { path: `page-${i}.md` } }, createdAt: at },
+          { seq: i * 2 + 1, kind: "tool_result", data: { ...call, content: `answer ${i}.` }, createdAt: at },
+        ];
+      }).flat(),
+    };
+    await go("?tab=activity", state);
+    const fold = screen().getByText("Ver passos").closest("details") as HTMLDetailsElement;
+    await act(async () => {
+      fold.open = true;
+      fireEvent(fold, new Event("toggle"));
+    });
+    await settle(4);
+    const lines = () => within(fold).getAllByRole("button", { expanded: false });
+    expect(lines()).toHaveLength(20);
+    await click(lines()[19] as HTMLElement);
+    expect(fold.textContent).toContain("answer 199.");
+    await click(lines()[0] as HTMLElement);
+    expect(fold.textContent).toContain("answer 180.");
+    expect(within(fold).queryByRole("button", { name: "Mostrar menos" })).toBeNull();
+    // Nine times 20 are the other 180: nothing earlier is left to ask for.
+    for (let i = 0; i < 9; i++) await click(within(fold).getByRole("button", { name: "Mostrar os 20 anteriores" }));
+    expect(within(fold).queryByRole("button", { name: /anterior/ })).toBeNull();
+    await click(lines()[0] as HTMLElement);
+    expect(fold.textContent).toContain("answer 0.");
+    await click(within(fold).getByRole("button", { name: "Mostrar menos" }));
+    expect(document.activeElement?.textContent).toContain("Usou 200 ferramentas");
+    expect(fold.textContent).not.toContain("answer 0.");
+    expect(fold.textContent).toContain("answer 199.");
+  });
+
   test("by day, with tokens; filters for failures and waiting; search", async () => {
     const state = seedState();
     state.runs.push(
